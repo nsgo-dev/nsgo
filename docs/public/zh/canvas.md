@@ -46,7 +46,7 @@ core.Canvas{
 
 ## 文本、图片与部件
 
-`MeasureText`、`TextMetrics` 和 `SetTextAlign` 用平台的文本引擎排版，因此标签与应用其余部分使用相同的字体。`DrawImage`、`DrawImageIn` 和 `DrawImageFrom` 绘制图片，`DrawSVG` 和 `DrawSVGIn` 将解析后的 `*core.SVG` 文档（`core.ParseSVG`）按固有尺寸或适配到目标矩形绘制到画布上——其中的 `<text>` 和 `<tspan>` 元素由平台自身的文本引擎测量和绘制，`currentColor` 取画布当前的填充色——`OnPress` 可以用 `IsPointInPath` 和 `IsPointInStroke` 测试最后一次绘制。
+`MeasureText`、`TextMetrics` 和 `SetTextAlign` 用平台的文本引擎排版，因此标签与应用其余部分使用相同的字体。`FillTextBox` 和 `StrokeTextBox` 按给定宽度换行绘制文字，每行按 `SetTextAlign` 在宽度内对齐；`WrapText` 返回这些行，最后一行的底边就是段落的高度。`DrawImage`、`DrawImageIn` 和 `DrawImageFrom` 绘制图片，`DrawSVG` 和 `DrawSVGIn` 将解析后的 `*core.SVG` 文档（`core.ParseSVG`）按固有尺寸或适配到目标矩形绘制到画布上——其中的 `<text>` 和 `<tspan>` 元素由平台自身的文本引擎测量和绘制，`currentColor` 取画布当前的填充色——`OnPress` 可以用 `IsPointInPath` 和 `IsPointInStroke` 测试最后一次绘制。
 
 ```go
 badge := core.MustParseSVG([]byte(`<svg viewBox="0 0 120 40">
@@ -144,7 +144,7 @@ d.ClearShader()
 
 ## 导出绘制
 
-调用 `cx.RenderDrawing(d, size, scale, done)` 可在不打开窗口的情况下把已记录的 `*core.Drawing` 离屏光栅化为 `image.Image`（`*image.RGBA`），用于 `image/png` 导出或生成缩略图。`cx.Env().CanRenderDrawings()` 报告当前平台是否支持（macOS、iOS、tvOS、watchOS、Windows、Linux 和 Web）；不支持的平台会直接返回 `core.CodeUnavailable`。`size` 单位为点，`scale` 为每点像素数（均须为有限正数，总像素不超过 16 Mi），且绘制中的动画槽与视图画笔须已解析。
+调用 `cx.RenderDrawing(d, size, scale, done)` 可在不打开窗口的情况下把已记录的 `*core.Drawing` 离屏光栅化为 `image.Image`（`*image.RGBA`），用于 `image/png` 导出或生成缩略图。`cx.Env().CanRenderDrawings()` 报告当前平台是否支持（macOS、iOS、tvOS、watchOS、Windows、Linux 和 Web）；不支持的平台会直接返回 `core.CodeUnavailable`。`size` 单位为点，`scale` 为每点像素数（均须为有限正数，总像素不超过 16 Mi），且绘制中的动画槽与视图画笔须已解析。在画布之外记录的绘制（比如交给 `RenderDrawing` 或 `nsgotest.Render` 的）用 `core.NewDrawing(engine)` 给它的引擎测量文字，例如 `nsgotest.PlatformTextEngine()`；零值的 `core.Drawing` 只做估算，居中和末端对齐的文字位置会有偏差。
 
 ## 下一步
 

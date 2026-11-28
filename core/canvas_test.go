@@ -210,3 +210,14 @@ func TestCanvasBufferReuseRespectsPlatformRetain(t *testing.T) {
 		t.Fatalf("released drawing was not reused: d1=%p d4=%p d4.X=%v", d1, d4, d4.Ops[0].X)
 	}
 }
+
+func TestNewDrawingWrapsWithItsEngine(t *testing.T) {
+	d := NewDrawing(ApproxTextEngine{})
+	lines := d.WrapText("aaaa bb", 30, Font{Size: 10})
+	if len(lines) != 2 || lines[0].Text != "aaaa" || lines[1].Text != "bb" {
+		t.Fatalf("lines = %+v, want the engine's two", lines)
+	}
+	if lines[1].Bounds.Origin.Y <= lines[0].Bounds.Origin.Y {
+		t.Fatalf("second line should sit below the first: %+v", lines)
+	}
+}

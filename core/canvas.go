@@ -404,6 +404,13 @@ func (t *Tree) canvasNodeAccepts(n *node, nodeID, action string) bool {
 	return !cn.Disabled && cn.HasAction(action)
 }
 
+// NewDrawing returns an empty drawing that measures, aligns and wraps its
+// text with text, as a Canvas records its drawings, for a drawing played
+// outside a canvas, such as by Scope.RenderDrawing or nsgotest.Render with
+// nsgotest.PlatformTextEngine. A nil engine approximates, as a zero
+// Drawing does.
+func NewDrawing(text TextEngine) *Drawing { return driver.NewDrawing(text) }
+
 // MeasureText returns the advance width and the metrics of text's first
 // line in font, laid out by the platform's text engine as a canvas measures
 // it (Drawing.TextMetrics): a column fitted to its widest text, a

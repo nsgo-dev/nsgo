@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -272,5 +273,45 @@ func TestWindowlessScopeRenderDrawingService(t *testing.T) {
 	right := color.RGBAModel.Convert(decoded.At(235, 150)).(color.RGBA)
 	if left.B <= left.G || right.G <= right.B {
 		t.Fatalf("gradient pixels unexpected: left=%v right=%v", left, right)
+	}
+}
+
+func TestWindowlessTextBoxWrapsAndCenters(t *testing.T) {
+	requireWindowlessHost(t)
+	const w, h = 200, 120
+	font := core.Font{Size: 20}
+	text := "The quick brown fox jumps over the lazy dog"
+	d := core.NewDrawing(PlatformTextEngine())
+	lines := d.WrapText(text, w-20, font)
+	if len(lines) < 2 {
+		t.Fatalf("lines = %+v, want the text wrapped", lines)
+	}
+	for _, l := range lines {
+		if lw := d.MeasureText(strings.TrimSpace(l.Text), font); lw > w-20+0.5 {
+			t.Fatalf("line %q is %v wide, past %v", l.Text, lw, w-20)
+		}
+	}
+	d.SetFillColor(core.RGB(0)).SetTextAlign(core.TextAlignCenter).FillTextBox(text, 10, 10, w-20, font)
+	img, err := Render(d, core.Size{Width: w, Height: h}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minX, maxX, maxY := w, -1, -1
+	for y := range h {
+		for x := range w {
+			if img.RGBAAt(x, y).A != 0 {
+				minX, maxX, maxY = min(minX, x), max(maxX, x), max(maxY, y)
+			}
+		}
+	}
+	if maxX < 0 {
+		t.Fatal("the text box drew no pixels")
+	}
+	if left, right := minX-10, w-10-1-maxX; left < 0 || right < 0 || math.Abs(float64(left-right)) > 3 {
+		t.Fatalf("ink spans x %d–%d, want it centered in 10–%d", minX, maxX, w-10)
+	}
+	last := lines[len(lines)-1].Bounds
+	if bottom := 10 + int(last.Origin.Y+last.Size.Height); maxY > bottom+1 {
+		t.Fatalf("ink reaches y %d, below the last line's bottom %d", maxY, bottom)
 	}
 }

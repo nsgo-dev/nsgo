@@ -48,7 +48,7 @@ core.Canvas{
 
 ## Text, images and parts
 
-`MeasureText`, `TextMetrics` and `SetTextAlign` lay text out on the platform's text engine, so labels use the same fonts as the rest of the app. `DrawImage`, `DrawImageIn` and `DrawImageFrom` draw pictures, `DrawSVG` and `DrawSVGIn` draw parsed `*core.SVG` documents (`core.ParseSVG`) at their intrinsic size or fitted into a rectangle — with `<text>` and `<tspan>` elements measured and rendered by the platform's own text engine and `currentColor` taken from the drawing's fill color — and `OnPress` can test the last drawing with `IsPointInPath` and `IsPointInStroke`. Native backends cache the 64 most recently drawn unkept canvas image sources; call `release := cx.KeepImage(src)` to pin sprite atlases or long-lived textures out of that eviction bound until `release()` runs or `cx` disposes.
+`MeasureText`, `TextMetrics` and `SetTextAlign` lay text out on the platform's text engine, so labels use the same fonts as the rest of the app. `FillTextBox` and `StrokeTextBox` draw text wrapped at a width, each line aligned within it by `SetTextAlign`, and `WrapText` returns those lines, so a paragraph's height is the last line's bottom. `DrawImage`, `DrawImageIn` and `DrawImageFrom` draw pictures, `DrawSVG` and `DrawSVGIn` draw parsed `*core.SVG` documents (`core.ParseSVG`) at their intrinsic size or fitted into a rectangle — with `<text>` and `<tspan>` elements measured and rendered by the platform's own text engine and `currentColor` taken from the drawing's fill color — and `OnPress` can test the last drawing with `IsPointInPath` and `IsPointInStroke`. Native backends cache the 64 most recently drawn unkept canvas image sources; call `release := cx.KeepImage(src)` to pin sprite atlases or long-lived textures out of that eviction bound until `release()` runs or `cx` disposes.
 
 ```go
 badge := core.MustParseSVG([]byte(`<svg viewBox="0 0 120 40">
@@ -169,7 +169,7 @@ d.ClearShader()
 
 ## Exporting a drawing
 
-Call `cx.RenderDrawing(d, size, scale, done)` to rasterize a recorded `*core.Drawing` off the screen into an `image.Image` (`*image.RGBA`) without opening a window, ready for `image/png` export or thumbnailing. `cx.Env().CanRenderDrawings()` reports whether the target supports it (macOS, iOS, tvOS, watchOS, Windows, Linux and the web); elsewhere `RenderDrawing` calls `done` with `core.CodeUnavailable`. `size` is in points, `scale` is pixels per point (both finite and positive, up to 16 Mi pixels), and animation slots and view paints must already be resolved.
+Call `cx.RenderDrawing(d, size, scale, done)` to rasterize a recorded `*core.Drawing` off the screen into an `image.Image` (`*image.RGBA`) without opening a window, ready for `image/png` export or thumbnailing. `cx.Env().CanRenderDrawings()` reports whether the target supports it (macOS, iOS, tvOS, watchOS, Windows, Linux and the web); elsewhere `RenderDrawing` calls `done` with `core.CodeUnavailable`. `size` is in points, `scale` is pixels per point (both finite and positive, up to 16 Mi pixels), and animation slots and view paints must already be resolved. A drawing recorded outside a canvas, such as for `RenderDrawing` or `nsgotest.Render`, measures its text with the engine `core.NewDrawing(engine)` gives it, such as `nsgotest.PlatformTextEngine()`; a zero `core.Drawing` approximates, placing centered and end-aligned text by an estimate.
 
 ## Next
 
