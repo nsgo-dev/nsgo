@@ -117,7 +117,8 @@ func TestToastSurfaceStyles(t *testing.T) {
 		if s.Background != want.fill || s.BorderColor != want.border || s.BorderWidth != want.width || s.CornerRadius != want.radius {
 			t.Errorf("%s surface: background %x, border %x at %v pt, radius %v", want.id, s.Background, s.BorderColor, s.BorderWidth, s.CornerRadius)
 		}
-		if s.Transition.Duration != 200*time.Millisecond || s.Opacity != 1 {
+		// The motion is Sonner's entering duration, the app's Motion's.
+		if s.Transition.Duration != toast.SonnerMotion().Duration || s.Opacity != 1 {
 			t.Errorf("%s lost its transition or starting phase did not end", want.id)
 		}
 	}
@@ -320,8 +321,8 @@ func TestToastsExpandedTakePresses(t *testing.T) {
 	})
 }
 
-// TestToastLimit keeps Limit toasts showing and tells a toast's OnClose
-// when it has gone, replaced or timed out.
+// TestToastLimit keeps Limit toasts showing, the oldest first, and tells
+// a toast's OnClose when it has gone, merged into or timed out.
 func TestToastLimit(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		var toaster *Toaster
@@ -334,12 +335,13 @@ func TestToastLimit(t *testing.T) {
 		toaster.Show(toastOf("a", ToastPlain, "A", "", "", nil))
 		toaster.Show(toastOf("b", ToastPlain, "B", "", "", nil))
 		app.Advance(100 * time.Millisecond)
-		if app.Exists("a") || !app.Exists("b") {
-			t.Fatal("Limit 1 did not show the newest alone")
+		if !app.Exists("a") || app.Exists("b") {
+			t.Fatal("Limit 1 did not show the oldest alone")
 		}
 		onClose := func() { closed++ }
-		toaster.Show(ToastContent{ID: "c", Title: "C", Duration: time.Second, OnClose: onClose})
-		toaster.Show(ToastContent{ID: "c", Title: "C again", Duration: time.Second, OnClose: onClose})
+		// An error shows over them, and a repeat of it merges into it.
+		toaster.Show(ToastContent{ID: "c", Type: ToastError, Title: "C", Duration: time.Second, OnClose: onClose})
+		toaster.Show(ToastContent{ID: "c", Type: ToastError, Title: "C again", Duration: time.Second, OnClose: onClose})
 		if closed != 1 {
 			t.Fatalf("replacing a toast closed %d", closed)
 		}
@@ -414,4 +416,206 @@ func toastY(app *nsgotest.App, id string) core.Points {
 // toastOf is a toast's content, short.
 func toastOf(id string, kind ToastType, title, description, action string, onAction func()) ToastContent {
 	return ToastContent{ID: id, Type: kind, Title: title, Description: description, Action: action, OnAction: onAction}
+}
+
+// TestToastsQueue shows toasts in turn with a limit, an error before
+// those waiting, a polite status region, and timeouts paused while the
+// app is in the background.
+func TestToastsQueue(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var toaster *Toaster
+		var waiting int
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			toaster = NewToaster(cx)
+			toaster.Limit = 1
+			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				core.Dynamic(func(*core.Scope) core.Node { waiting = toaster.Waiting(); return core.View{} }),
+				Toasts{Toaster: toaster, TestID: "toasts", Polite: true},
+			}}
+		})
+		toaster.Show(ToastContent{ID: "first", Title: "First", Duration: 2 * time.Second})
+		toaster.Show(ToastContent{ID: "second", Title: "Second", Duration: 2 * time.Second})
+		app.Advance(time.Second)
+		if waiting != 1 || !app.Exists("first") || app.Exists("second") {
+			t.Fatalf("waiting %d, want the first showing and one behind it\n%s", waiting, app.Dump())
+		}
+		if v := app.Find("first"); v.Props.Role != core.RoleStatus {
+			t.Errorf("a polite toast reads %v, want a status region", v.Props.Role)
+		}
+		// An error shows before the toasts waiting.
+		toaster.Show(ToastContent{ID: "bad", Type: ToastError, Title: "Bad", Duration: 2 * time.Second})
+		app.Advance(time.Second)
+		if waiting != 2 || !app.Exists("bad") {
+			t.Fatalf("waiting %d, want the error showing and two behind it\n%s", waiting, app.Dump())
+		}
+		if v := app.Find("bad"); v.Props.Role != core.RoleAlert {
+			t.Errorf("an error reads %v, want an alert", v.Props.Role)
+		}
+		// A window in the background holds them.
+		app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+		app.Advance(5 * time.Second)
+		if !app.Exists("bad") {
+			t.Fatal("a toast timed out while the app was in the background")
+		}
+		// Returning to the foreground resumes the timeout and lets it expire.
+		app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleActive})
+		app.Advance(3 * time.Second)
+		if app.Exists("bad") || !app.Exists("first") {
+			t.Fatalf("after returning to foreground: bad=%v first=%v\n%s", app.Exists("bad"), app.Exists("first"), app.Dump())
+		}
+		// A visible but unfocused window (LifecycleInactive) keeps counting down.
+		app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleInactive})
+		toaster.Show(ToastContent{ID: "inactive", Type: ToastError, Title: "Inactive", Duration: 2 * time.Second})
+		app.Advance(time.Second)
+		if !app.Exists("inactive") {
+			t.Fatal("toast disappeared early while inactive")
+		}
+		app.Advance(2 * time.Second)
+		if app.Exists("inactive") {
+			t.Fatal("a toast paused while the app was inactive instead of only in the background")
+		}
+	})
+}
+
+func TestToastsMotionAndReduceMotion(t *testing.T) {
+	var toaster *Toaster
+	custom := toast.Motion{Duration: 800 * time.Millisecond, ExitDuration: 600 * time.Millisecond}
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		toaster = NewToaster(cx)
+		return Toasts{Toaster: toaster, Motion: custom, CloseLabel: "Close"}
+	})
+	toaster.Show(ToastContent{ID: "slow", Title: "Slow", Duration: -1})
+	app.Advance(time.Second)
+	if got := app.Find("slow").Style.Transition.Duration; got != custom.Duration {
+		t.Fatalf("enter transition = %v, want %v", got, custom.Duration)
+	}
+	toaster.Dismiss("slow")
+	app.Advance(300 * time.Millisecond)
+	if !app.Exists("slow") {
+		t.Fatal("toast left before custom ExitDuration (600ms)")
+	}
+	if got := app.FindMounted("id:slow").Style.Transition.Duration; got != custom.ExitDuration {
+		t.Fatalf("exit transition = %v, want %v", got, custom.ExitDuration)
+	}
+	app.Advance(400 * time.Millisecond)
+	if app.Exists("slow") {
+		t.Fatal("toast stayed after custom ExitDuration")
+	}
+
+	// Runtime ReduceMotion switches transitions to 0 and skips exit wait.
+	toaster.Show(ToastContent{ID: "live", Title: "Live", Duration: -1})
+	app.Advance(time.Second)
+	app.SetEnvironment(core.Environment{ReduceMotion: true})
+	if got := app.Find("id:live").Style.Transition.Duration; got != 0 {
+		t.Fatalf("transition under ReduceMotion = %v, want 0", got)
+	}
+	toaster.Dismiss("live")
+	app.Advance(100 * time.Millisecond)
+	if app.Exists("id:live") {
+		t.Fatal("toast waited for ExitDuration under ReduceMotion")
+	}
+
+	// Turning ReduceMotion back off restores the configured motion.
+	app.SetEnvironment(core.Environment{ReduceMotion: false})
+	toaster.Show(ToastContent{ID: "back", Title: "Back", Duration: -1})
+	app.Advance(time.Second)
+	if got := app.Find("back").Style.Transition.Duration; got != custom.Duration {
+		t.Fatalf("transition after leaving ReduceMotion = %v, want %v", got, custom.Duration)
+	}
+}
+
+func TestToastsDismissWaitingNeverShowsOrAnnounces(t *testing.T) {
+	var toaster *Toaster
+	var waiting int
+	firstClosed, secondClosed, thirdClosed := 0, 0, 0
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		toaster = NewToaster(cx)
+		toaster.Limit = 1
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node { waiting = toaster.Waiting(); return core.View{} }),
+			Toasts{Toaster: toaster, TestID: "toasts"},
+		}}
+	})
+	toaster.Show(ToastContent{ID: "first", Title: "First", Duration: -1, Priority: toast.PriorityNormal, OnClose: func() { firstClosed++ }})
+	toaster.Show(ToastContent{ID: "second", Title: "Second", Duration: -1, Priority: toast.PriorityNormal, OnClose: func() { secondClosed++ }})
+	toaster.Show(ToastContent{ID: "third", Title: "Third", Duration: -1, Priority: toast.PriorityNormal, OnClose: func() { thirdClosed++ }})
+	app.Advance(100 * time.Millisecond)
+	if waiting != 2 || !app.Exists("first") || app.Exists("second") || app.Exists("third") {
+		t.Fatalf("initial state: waiting=%d first=%v second=%v third=%v", waiting, app.Exists("first"), app.Exists("second"), app.Exists("third"))
+	}
+
+	toaster.Dismiss("second")
+	if app.Exists("second") || waiting != 1 {
+		t.Fatalf("after dismissing waiting toast: exists=%v waiting=%d", app.Exists("second"), waiting)
+	}
+	app.Advance(100 * time.Millisecond)
+	if secondClosed != 1 {
+		t.Fatalf("second OnClose = %d, want 1", secondClosed)
+	}
+	if slices.Contains(app.Announced, "Second") {
+		t.Fatalf("dismissed waiting toast was announced: %v", app.Announced)
+	}
+
+	toaster.DismissAll()
+	if app.Exists("third") || waiting != 0 {
+		t.Fatalf("after DismissAll: third=%v waiting=%d", app.Exists("third"), waiting)
+	}
+	app.Advance(time.Second)
+	if firstClosed != 1 || thirdClosed != 1 {
+		t.Fatalf("OnClose counts: first=%d third=%d, want 1 each", firstClosed, thirdClosed)
+	}
+	if slices.Contains(app.Announced, "Third") {
+		t.Fatalf("waiting toast dismissed by DismissAll was announced: %v", app.Announced)
+	}
+}
+
+func TestToastsPriorityOptOutAndPoliteMergeAndLimitChange(t *testing.T) {
+	var toaster *Toaster
+	var waiting int
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		toaster = NewToaster(cx)
+		toaster.Limit = 1
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node { waiting = toaster.Waiting(); return core.View{} }),
+			Toasts{Toaster: toaster, TestID: "toasts", Polite: true},
+		}}
+	})
+
+	// Explicit PriorityNormal on a sticky toast and an error keeps them in turn.
+	toaster.Show(ToastContent{ID: "job", Type: ToastInfo, Title: "Uploading", Duration: -1, Priority: toast.PriorityNormal})
+	toaster.Show(ToastContent{ID: "minor", Type: ToastError, Title: "Minor error", Duration: -1, Priority: toast.PriorityNormal})
+	app.Advance(time.Second)
+	if !app.Exists("job") || app.Exists("minor") || waiting != 1 {
+		t.Fatalf("explicit PriorityNormal error preempted queue: job=%v minor=%v waiting=%d", app.Exists("job"), app.Exists("minor"), waiting)
+	}
+
+	// Polite info toast is RoleStatus with LiveRegionPolite and is not double-announced.
+	if v := app.Find("job"); v.Props.Role != core.RoleStatus || v.Props.LiveRegion != core.LiveRegionPolite {
+		t.Fatalf("polite info toast: role=%v live=%v, want status+polite", v.Props.Role, v.Props.LiveRegion)
+	}
+	if slices.Contains(app.Announced, "Uploading") {
+		t.Fatalf("polite status toast also triggered Announce: %v", app.Announced)
+	}
+
+	// Merging ToastInfo -> ToastError in place switches RoleStatus -> RoleAlert and announces the error.
+	toaster.Show(ToastContent{ID: "job", Type: ToastError, Title: "Upload failed", Duration: -1, Priority: toast.PriorityNormal})
+	app.Advance(100 * time.Millisecond)
+	if v := app.Find("job"); v.Props.Role != core.RoleAlert || v.Props.LiveRegion != core.LiveRegionNone {
+		t.Fatalf("merged error toast: role=%v live=%v, want alert+none", v.Props.Role, v.Props.LiveRegion)
+	}
+	if !slices.Contains(app.Announced, "Upload failed") {
+		t.Fatalf("merged error toast was not announced: %v", app.Announced)
+	}
+
+	// Changing Toaster.Limit at runtime updates shown and waiting.
+	toaster.Limit = 2
+	app.Advance(100 * time.Millisecond)
+	if !app.Exists("job") || !app.Exists("minor") || waiting != 0 {
+		t.Fatalf("after raising Toaster.Limit: job=%v minor=%v waiting=%d", app.Exists("job"), app.Exists("minor"), waiting)
+	}
+	toaster.Limit = 1
+	app.Advance(100 * time.Millisecond)
+	if !app.Exists("job") || app.Exists("minor") || waiting != 1 {
+		t.Fatalf("after lowering Toaster.Limit: job=%v minor=%v waiting=%d", app.Exists("job"), app.Exists("minor"), waiting)
+	}
 }

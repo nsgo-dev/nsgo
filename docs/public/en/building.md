@@ -31,6 +31,17 @@ Each file is named `<name>-<version>-<system>-<arch>`, such as `hello-1.2.0-wind
 
 The web site includes `.wasm.br` and `.wasm.gz` when they are smaller than the original module. Enable precompressed files on hosts that support them. Serve them at the original `.wasm` URL with `Content-Type: application/wasm`, the matching `Content-Encoding`, and `Vary: Accept-Encoding`. The original module works on any static host. [Publishing on the web](web.md) covers semantic headings, browser links, per-page metadata and CDN loading.
 
+### Web storage
+
+The default browser backend is `localStorage`, with the existing 5 MiB app quota. Set `web.storage` to `indexeddb` in `nsgo.yaml` to raise the app quota to 64 MiB, subject to the browser's own quota and storage policy. The setting applies to the standalone page and the web loader's embedded mounts.
+
+```yaml
+web:
+  storage: indexeddb
+```
+
+Data is tied to the page's origin and app ID. Switching backends does not migrate data; the former backend still holds its entries. See [Storage](services.md#storage) for handling read and write errors.
+
 ### Offline web packages
 
 Set `web.offline: true` in `nsgo.yaml` to cache a web release on its first online launch.
@@ -86,6 +97,7 @@ dev:
 build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
+  release_tags: [release]  # additional Go build tags for release builds
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building
   installers: true      # false leaves out the disk image, the Windows installer and the Linux packages
@@ -130,6 +142,10 @@ Flags replace the values they name, such as `-target`, `-version` or `-output`; 
 `build.ldflags` holds the app's own linker flags, each written as go build's `-ldflags` takes it, such as `-X main.releaseDate=2026-11-17` or `-X 'main.channel=beta builds'`. Every build that links the app takes them: `dev` and its reloads, `build` with `-embed` too and `test` with `-target` too, on every target. `-ldflags` on `build` and `test` adds to them rather than replacing them, repeated for more. They come before the tool's own `-X` flags, and the linker keeps a variable's last, so the name, ID and version in `core.App` stay those of `nsgo.yaml`. The tool passes go its own `-ldflags`, which replaces one in `GOFLAGS`, so linker flags belong here; a headless `test`'s `-ldflags` after the directory is go test's and replaces them all.
 
 Every go command the tool runs for the app takes `build.tags`, in `dev` and its reloads, `build` with `-embed` too, `test` with `-target` too and `check`, on every target. NSGo's own tags, such as `nsgodev` in `dev` or `nsgotest` in target tests, are added to them, as are the tags of `-tags` in `GOFLAGS`, which would otherwise be replaced; the rest of `GOFLAGS` applies as it is.
+
+`build.release_tags` adds tags to `build.tags` for `nsgo build -release` (including with `-embed`) and builds using the `store` or `steam` channel, whether chosen by `-channel` or `updates.channel`. Plain builds without either channel, `nsgo dev` (even with `-release`) and `nsgo test` do not add them. `nsgo check` runs `go vet` with and without the extra tags for the host or each requested target. Both lists take one Go build tag per item.
+
+Publishing Go app artifacts does not rebuild them. Build first with `nsgo build -release` for direct distribution, or with the appropriate store channel. Signed TSX packages built by `nsgo publish` do not compile Go.
 
 `apple.info.LSMinimumSystemVersion` raises the macOS package's minimum, and `apple.info.MinimumOSVersion` raises the selected iOS, tvOS or watchOS package's. Write quoted version strings, such as `"14.2"` or `"18.0"`, with one to three numeric parts. The runtime floors are macOS 13.0 (Go 1.27), iOS 15.0, tvOS 17.0 and watchOS 26.0; lower or malformed values fail. The mobile key must meet every selected mobile target's floor. App Clips keep their own `app_clip.minimum`. The values reach package metadata, asset compilation, signing projects and the app's linker; embedded iOS frameworks use them too, with Mac Catalyst at least 16.0 for Go's macOS 13 runtime.
 
@@ -790,9 +806,10 @@ sign:
   # share_profile: assets/Share.mobileprovision      # signs the IPA's share extension
   # clip_profile: assets/Clip.mobileprovision        # signs the IPA's App Clip
   # quicklook_profile: assets/QuickLook.provisionprofile  # signs the Mac App Store QuickLook preview extension
+  # quicklook_thumbnail_profile: assets/Thumbnail.provisionprofile  # signs the Mac App Store QuickLook thumbnail extension
 ```
 
-The keystore's passwords come from `NSGO_KEYSTORE_PASSWORD` and `NSGO_KEY_PASSWORD`. `-team` signs the iPhone's package. `-profile`, `-watch-profile`, `-widgets-profile`, `-share-profile`, `-clip-profile`, `-quicklook-profile` and `-macos-profile` replace the app's, the watch app's, the widget extension's, the share extension's, the App Clip's, the Mac App Store QuickLook extension's and the Mac App Store's provisioning profiles from the command line. `-installer` replaces the Mac Installer Distribution identity.
+The keystore's passwords come from `NSGO_KEYSTORE_PASSWORD` and `NSGO_KEY_PASSWORD`. `-team` signs the iPhone's package. `-profile`, `-watch-profile`, `-widgets-profile`, `-share-profile`, `-clip-profile`, `-quicklook-profile`, `-quicklook-thumbnail-profile` and `-macos-profile` replace the app's, the watch app's, the widget extension's, the share extension's, the App Clip's, the Mac App Store QuickLook preview and thumbnail extensions' and the Mac App Store's provisioning profiles from the command line. `-installer` replaces the Mac Installer Distribution identity.
 
 For `-target watchos`, `nsgo build` keeps the standalone `<name>.app` for `-run` device installs and writes `<name>.ipa` (copied to `dist/releases` as `<slug>-<version>-watchos.ipa`) containing Xcode's watch-only iOS stub (`ITSWatchOnlyContainer`), the nested watchOS app (`<id>.watchkitapp`) and `WatchKitSupport2/WK`. For App Store Connect, set `sign.profile` for `<id>` and `sign.watch_profile` for `<id>.watchkitapp` from the same team (or a single wildcard `sign.profile` covering both); the build validates both profiles and signs inside-out.
 
@@ -839,16 +856,22 @@ sign:
 
 ## QuickLook previews
 
-On macOS, `quicklook` embeds a QuickLook Preview Extension (`Contents/PlugIns/QuickLookPreview.appex`) so Finder previews the app's documents with an NSGo view:
+On macOS, `quicklook` embeds a QuickLook Preview Extension (`Contents/PlugIns/QuickLookPreview.appex`) so Finder previews the app's documents with an NSGo view, and `quicklook_thumbnail` a Thumbnail Extension (`Contents/PlugIns/QuickLookThumbnail.appex`) so Finder's icons, Cover Flow and Dock stacks show them drawn by NSGo; an app may have either or both:
 
 ```yaml
 quicklook:
   main: ./cmd/quicklook      # Go main package calling nsgo.RunQuickLook
   # id: dev.example.app.quicklook  # <id>.quicklook by default
   # types: [dev.example.app.doc]   # defaults to all UTIs declared in file_types
+quicklook_thumbnail:
+  main: ./cmd/thumbnail      # Go main package calling nsgo.RunQuickLookThumbnail
+  # id: dev.example.app.thumbnail  # <id>.thumbnail by default
+  # types: [dev.example.app.doc]   # defaults to all UTIs declared in file_types
 ```
 
-The entry package calls `nsgo.RunQuickLook(Preview)` (accepting `nsgo.WindowSize` for the preview's preferred content size, `nsgo.Fonts`, `nsgo.Appearance`, `nsgo.Component`, `nsgo.DataDir` and `nsgo.OnError`). `Preview` receives the selected file's path directly, and `"path"` and `"url"` are also available in `cx.HostParams()`. macOS runs the extension inside App Sandbox with read access granted only to the selected file URL. `build` signs the `.appex` with `com.apple.security.app-sandbox` before signing the app — ad hoc for local builds and `dev` (which registers it with `pluginkit -a`), with `sign.identity` and hardened runtime/timestamp when notarizing, and with `sign.quicklook_profile` (`-quicklook-profile`) from the same team for provisioned Mac App Store builds — and `macos_universal` joins its binary with `lipo`.
+The preview's entry package calls `nsgo.RunQuickLook(Preview)` (accepting `nsgo.WindowSize` for the preview's preferred content size, `nsgo.Fonts`, `nsgo.Appearance`, `nsgo.Component`, `nsgo.DataDir` and `nsgo.OnError`). `Preview` receives the selected file's path directly, and `"path"` and `"url"` are also available in `cx.HostParams()`. The thumbnail's entry package calls `nsgo.RunQuickLookThumbnail(Thumbnail)` (accepting `nsgo.Fonts`, `nsgo.Appearance`, `nsgo.Component`, `nsgo.DataDir` and `nsgo.OnError`). `Thumbnail` receives the file's path and the largest size in points Finder asks for, which its root fills; `"path"`, `"url"`, `"width"`, `"height"` and `"scale"` are also in `cx.HostParams()`. Each thumbnail renders in a window that never shows and is drawn off the screen at the request's scale, without what only the GPU draws: GPU and shader views, video, web pages, backdrop blur and glass. Finder asks for many at once; four render together, and one not drawn within ten seconds, or whose view draws nothing, fails, so Finder keeps the file's icon.
+
+macOS runs both extensions inside App Sandbox with read access granted only to the requested file URL. `build` signs each `.appex` with `com.apple.security.app-sandbox` before signing the app — ad hoc for local builds and `dev` (which registers it with `pluginkit -a`), with `sign.identity` and hardened runtime/timestamp when notarizing, and for provisioned Mac App Store builds with `sign.quicklook_profile` (`-quicklook-profile`) for the preview and `sign.quicklook_thumbnail_profile` (`-quicklook-thumbnail-profile`) for the thumbnail, from the same team — and `macos_universal` joins their binaries with `lipo`.
 
 ## Android App Links
 
