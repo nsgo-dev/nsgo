@@ -55,6 +55,7 @@ Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_scre
 ```sh
 nsgo build                       # every target nsgo.yaml lists
 nsgo build -target web           # or all, macos, windows, macos_arm64, ios, android_arm64, miniprogram_wechat, ...
+nsgo build -release              # add build.release_tags to build.tags
 nsgo build -run -device "iPhone" # build and start or install it
 nsgo build -channel store        # store packages instead of installers and self-updates
 nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
@@ -62,6 +63,8 @@ nsgo build -release-notes notes.md  # the release's notes, which the update prom
 ```
 
 Packages land in `dist/<name>-<version>-<target>`, and everything to hand out in `dist/releases`, each file named `<name>-<version>-<system>-<arch>` with its `.sha256`. Direct releases with macOS or Windows installers also write a Homebrew cask (`dist/releases/homebrew/<slug>.rb`, with `auto_updates true`) and a winget multi-file manifest (`dist/releases/winget/`). Builds are release builds; `nsgo dev -release` runs one with hot reload for measuring.
+
+Set `build.release_tags: [release]` to select Go files guarded by `//go:build release` only for `build -release` (including `-embed`) or the store and Steam channels. Plain builds, dev and tests do not add these tags; `nsgo check` vets both variants. Build Go artifacts with the appropriate flags before publishing; publish does not rebuild them.
 
 On a headless Mac, set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to keep the signed `.app` and build the other desktop installers without mounting a DMG. [Installers](https://nsgo.dev/docs/building.md#installers)
 
@@ -80,6 +83,8 @@ For Google Play, build with `-target android -channel store`, then use `nsgo pub
 For Steam, upload the desktop target directories directly. Use `steam-launch.sh` for Linux x64 and upload `nsgo-gtk/` with it. Native dev with `steam.app_id` writes `steam_appid.txt` into its build and starts there. The depot output excludes that file, installers and self-updaters.
 
 Set `web.offline: true` in `nsgo.yaml` to cache a published web build and its packaged resources for offline launch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/building.md#offline-web-packages).
+
+For larger browser saves use `web.storage: indexeddb` in `nsgo.yaml`. It raises the app's quota from 5 MiB to 64 MiB subject to browser limits; it applies to standalone and embedded apps and does not migrate `localStorage` data. [Web storage](https://nsgo.dev/docs/building.md#web-storage)
 
 Mac App Store builds use Apple's lookup and native store page. A Google Play install's manual `updater.Check` enters Play's immediate update flow when allowed; other store installs stay managed, and no store install reads a direct appcast. Embedded Android hosts supply `com.google.android.play:app-update:2.1.0` and its [shrink rules](https://nsgo.dev/docs/embedding.md#android).
 

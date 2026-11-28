@@ -30,6 +30,7 @@ import (
 // buildAll writes one directory per target: <output>/<name>-<version>-<target>.
 func buildAll(ctx context.Context, p *project) error {
 	p.Release = true
+	p.buildReleaseTags = p.buildReleaseTags || p.channel() == channelStore || p.channel() == channelSteam
 	p.packageLicenses = !p.buildEmbed
 	if err := p.readReleaseNotes(); err != nil {
 		return err
@@ -653,10 +654,8 @@ func signUniversalAdHoc(ctx context.Context, p *project, app string) error {
 			return err
 		}
 	}
-	if appex := macQuickLookAppex(app); p.QuickLook != nil {
-		if err := signMacQuickLook(ctx, p, appex, "-"); err != nil {
-			return err
-		}
+	if err := signMacQuickLooks(ctx, p, app, "-"); err != nil {
+		return err
 	}
 	err := filepath.WalkDir(filepath.Join(app, "Contents"), func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(path, ".dylib") {
@@ -765,7 +764,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		// rather than compiling as it starts, which a phone or a page
 		// takes seconds for; the tests still link the compiler for their
 		// own files.
-		bundle, err := p.bundleFile()
+		bundle, err := p.bundleFile(ctx, env, tags, extra.flags)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -773,7 +772,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			files["zz_nsgo_bundle.go"] = bundle
 		}
 	} else {
-		bundle, err := p.bundleFile()
+		bundle, err := p.bundleFile(ctx, env, tags, extra.flags)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1354,6 +1353,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		return err
 	}
 	wasm := filepath.Join(dir, "app.wasm")
+	env := []string{"GOOS=js", "GOARCH=wasm"}
 	offline := !dev && p.Web.Offline
 	var published []string
 	publish := func(name string) {
@@ -1366,7 +1366,18 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		// import() names when the import runs. Its files hold the scripts
 		// the page's realm runs, wrapped so the runtime finds them by name.
 		stage(ctx, "compiling TSX")
-		split, err := compileSplit(p.Dir, func(file, name string, data []byte) (string, error) {
+		var tags []string
+		if len(p.Build.ReleaseTags) > 0 {
+			tags, err = goTags(ctx, p, env)
+			if err != nil {
+				return err
+			}
+		}
+		entries, err := p.buildTSXEntries(ctx, env, tags, nil)
+		if err != nil {
+			return err
+		}
+		split, err := compileSplit(p.Dir, entries, func(file, name string, data []byte) (string, error) {
 			data = []byte(websrc.Bundle(name, string(data)))
 			file = hashedName(file, data)
 			publish(file)
@@ -1386,7 +1397,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		p.split = split
 		defer func() { p.split = nil }()
 	}
-	if err := goBuild(ctx, p, wasm, []string{"GOOS=js", "GOARCH=wasm"}); err != nil {
+	if err := goBuild(ctx, p, wasm, env); err != nil {
 		return err
 	}
 	stage(ctx, "writing the site")
@@ -1409,7 +1420,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if err != nil {
 		return err
 	}
-	app := webApp{Version: p.Version, Release: !dev, UpdateChannel: p.Updates.Channel, Wasm: "app.wasm", WasmSize: info.Size(), Base: base}
+	app := webApp{Version: p.Version, Release: !dev, UpdateChannel: p.Updates.Channel, Wasm: "app.wasm", WasmSize: info.Size(), Base: base, Storage: p.Web.Storage}
 	// write puts data in dir, by its content's name in a release, and
 	// returns the name.
 	write := func(name string, data []byte) (string, error) {
@@ -1567,6 +1578,7 @@ type webApp struct {
 	Worker        string `json:"worker,omitempty"`
 	Loader        string `json:"loader"`
 	Host          string `json:"host,omitempty"`
+	Storage       string `json:"storage,omitempty"`
 	// Runtime is the script that gives the page's realm the runtime's
 	// programs, and Scripts the app's bundles: the loader runs them in the
 	// realm before the app starts, so a Content-Security-Policy needs no

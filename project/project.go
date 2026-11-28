@@ -119,6 +119,9 @@ type Config struct {
 	// QuickLook is the app's macOS QuickLook Preview Extension
 	// (com.apple.quicklook.preview), embedded in Contents/PlugIns.
 	QuickLook *QuickLook `yaml:"quicklook"`
+	// QuickLookThumbnail is the app's macOS QuickLook Thumbnail Extension
+	// (com.apple.quicklook.thumbnail), embedded in Contents/PlugIns.
+	QuickLookThumbnail *QuickLook `yaml:"quicklook_thumbnail"`
 	// Android is the Android target's configuration.
 	Android    AndroidConfig   `yaml:"android"`
 	Compliance StoreCompliance `yaml:"compliance"`
@@ -264,6 +267,8 @@ type WebConfig struct {
 	Offline bool   `yaml:"offline"`
 	// Base fixes assets to an absolute deployment path for deep links.
 	Base string `yaml:"base"`
+	// Storage is localstorage (default) or indexeddb.
+	Storage string `yaml:"storage"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.
@@ -369,15 +374,19 @@ type AppClip struct {
 	Location      bool     `yaml:"location"`
 }
 
-// QuickLook is nsgo.yaml's quicklook section: a macOS QuickLook Preview
-// Extension (com.apple.quicklook.preview) embedded in Contents/PlugIns.
+// QuickLook is nsgo.yaml's quicklook and quicklook_thumbnail sections: a
+// macOS QuickLook Preview Extension (com.apple.quicklook.preview) or
+// Thumbnail Extension (com.apple.quicklook.thumbnail) embedded in
+// Contents/PlugIns.
 type QuickLook struct {
-	// Main is the Go main package path of the QuickLook preview extension,
-	// such as ./cmd/quicklook.
+	// Main is the Go main package path of the extension, such as
+	// ./cmd/quicklook.
 	Main string `yaml:"main"`
-	// ID is the extension's bundle identifier: <app id>.quicklook by default.
+	// ID is the extension's bundle identifier: <app id>.quicklook for the
+	// preview and <app id>.thumbnail for the thumbnail by default.
 	ID string `yaml:"id"`
-	// Types are the UTIs the extension previews (QLSupportedContentTypes).
+	// Types are the UTIs the extension previews or draws thumbnails of
+	// (QLSupportedContentTypes).
 	// When omitted, all UTIs declared in file_types are used.
 	Types []string `yaml:"types"`
 }
@@ -536,14 +545,16 @@ type Signing struct {
 	AssetPacksProfile string `yaml:"asset_packs_profile"`
 	ClipProfile       string `yaml:"clip_profile"`
 	QuickLookProfile  string `yaml:"quicklook_profile"`
-	MacOSProfile      string `yaml:"macos_profile"`
-	Installer         string `yaml:"installer"`
-	Keystore          string `yaml:"keystore"`
-	KeyAlias          string `yaml:"key_alias"`
-	Notarize          string `yaml:"notarize"`
-	Certificate       string `yaml:"certificate"`
-	SignCommand       string `yaml:"sign_command"`
-	TimestampURL      string `yaml:"timestamp_url"`
+	// QuickLookThumbnailProfile signs the Mac App Store QuickLook thumbnail extension.
+	QuickLookThumbnailProfile string `yaml:"quicklook_thumbnail_profile"`
+	MacOSProfile              string `yaml:"macos_profile"`
+	Installer                 string `yaml:"installer"`
+	Keystore                  string `yaml:"keystore"`
+	KeyAlias                  string `yaml:"key_alias"`
+	Notarize                  string `yaml:"notarize"`
+	Certificate               string `yaml:"certificate"`
+	SignCommand               string `yaml:"sign_command"`
+	TimestampURL              string `yaml:"timestamp_url"`
 }
 
 // BuildConfig is nsgo.yaml's build section.
@@ -552,6 +563,7 @@ type BuildConfig struct {
 	Targets          []string `yaml:"targets"`
 	LDFlags          []string `yaml:"ldflags"`
 	Tags             []string `yaml:"tags"`
+	ReleaseTags      []string `yaml:"release_tags"`
 	Open             *bool    `yaml:"open"`
 	FPS              any      `yaml:"fps"`
 	Installers       *bool    `yaml:"installers"`
@@ -626,6 +638,11 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("nsgo.yaml: appearance is %q; use light, dark or leave it out", c.Appearance)
 	}
+	switch c.Web.Storage {
+	case "", "localstorage", "indexeddb":
+	default:
+		return fmt.Errorf("nsgo.yaml: web.storage is %q; use localstorage or indexeddb", c.Web.Storage)
+	}
 	if err := c.validateLaunchScreen(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
@@ -653,9 +670,14 @@ func (c *Config) Validate() error {
 		}
 		c.MiniProgram.WeChatSpeechPlugin = v
 	}
-	for _, tag := range c.Build.Tags {
-		if !ValidTag(tag) {
-			return fmt.Errorf("nsgo.yaml: build.tags has %q; a build tag is letters, digits, underscores and dots, one to an item", tag)
+	for _, field := range []struct {
+		name string
+		tags []string
+	}{{"build.tags", c.Build.Tags}, {"build.release_tags", c.Build.ReleaseTags}} {
+		for _, tag := range field.tags {
+			if !ValidTag(tag) {
+				return fmt.Errorf("nsgo.yaml: %s has %q; a build tag is letters, digits, underscores and dots, one to an item", field.name, tag)
+			}
 		}
 	}
 	if c.Dev.Target == "" {
@@ -737,7 +759,7 @@ func (c *Config) Validate() error {
 	}
 	for _, path := range []*string{
 		&c.Sign.Profile, &c.Sign.WatchProfile, &c.Sign.WidgetsProfile, &c.Sign.ShareProfile,
-		&c.Sign.AssetPacksProfile, &c.Sign.ClipProfile, &c.Sign.QuickLookProfile, &c.Sign.MacOSProfile,
+		&c.Sign.AssetPacksProfile, &c.Sign.ClipProfile, &c.Sign.QuickLookProfile, &c.Sign.QuickLookThumbnailProfile, &c.Sign.MacOSProfile,
 		&c.Sign.Keystore, &c.Sign.Certificate,
 	} {
 		if *path != "" {
