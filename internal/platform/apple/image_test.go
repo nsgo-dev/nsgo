@@ -88,17 +88,59 @@ func TestCanvasFramesKeepTheLatest(t *testing.T) {
 	if again := canvasImage(src, CanvasHost{}); again != im {
 		t.Fatal("the same copy made a new image")
 	}
+	runMain()
+	// A stream, a new copy each pass, keeps a few.
 	for range maxCanvasFrames + 2 {
 		canvasImage(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 1, 1))}, CanvasHost{})
+		runMain()
 	}
 	if len(canvasFrames) != maxCanvasFrames {
 		t.Fatalf("kept %d frames, want %d", len(canvasFrames), maxCanvasFrames)
 	}
+	// Passes that draw more copies than that keep them all, making none anew (#2743).
+	frames := make([]*image.RGBA, 3*maxCanvasFrames)
+	images := make([]*loadedImage, len(frames))
+	for i := range frames {
+		frames[i] = image.NewRGBA(image.Rect(0, 0, 2, 2))
+	}
+	for pass := range 3 {
+		for i, p := range frames {
+			im := canvasImage(driver.ImageSource{Pixels: p}, CanvasHost{})
+			if pass == 0 {
+				images[i] = im
+			} else if im != images[i] {
+				t.Fatalf("pass %d made copy %d anew", pass, i)
+			}
+		}
+		runMain()
+	}
+	// A pass that draws them no more lets them go, down to the bounds.
+	canvasImage(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 1, 1))}, CanvasHost{})
+	runMain()
+	if len(canvasFrames) != maxCanvasFrames {
+		t.Fatalf("kept %d frames after they were drawn no more, want %d", len(canvasFrames), maxCanvasFrames)
+	}
 	// Frames over half the pixel budget each keep only the latest.
 	for range 3 {
 		canvasImage(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 2048, 2049))}, CanvasHost{})
+		runMain()
 	}
 	if len(canvasFrames) != 1 || canvasFramePixels != 2048*2049 {
 		t.Fatalf("kept %d frames of %d pixels, want the latest alone", len(canvasFrames), canvasFramePixels)
+	}
+}
+
+// BenchmarkCanvasFramesPerPass draws twice as many pixel copies a pass as maxCanvasFrames, a HUD's icons and a ground, as a game does each frame (#2743).
+func BenchmarkCanvasFramesPerPass(b *testing.B) {
+	frames := make([]*image.RGBA, 2*maxCanvasFrames)
+	for i := range frames {
+		frames[i] = image.NewRGBA(image.Rect(0, 0, 256, 256))
+	}
+	frames[0] = image.NewRGBA(image.Rect(0, 0, 1200, 880))
+	for b.Loop() {
+		for _, p := range frames {
+			canvasImage(driver.ImageSource{Pixels: p}, CanvasHost{})
+		}
+		runMain()
 	}
 }

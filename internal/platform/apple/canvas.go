@@ -896,10 +896,11 @@ func tintedImage(image uintptr, tint driver.Color) uintptr {
 	return rgbaImage(pix, w, h)
 }
 
-// canvasImageUse counts the images drawn; canvasPass is its value when the last pass of drawing ended, so images used since are the current pass's, which eviction keeps; canvasPassPosted says an endCanvasPass is posted.
+// canvasImageUse counts the images drawn; canvasPass is its value when the last pass of drawing ended, so images used since are the current pass's, which eviction keeps, and canvasLastPass its value when the pass before ended; canvasPassPosted says an endCanvasPass is posted.
 var (
 	canvasImageUse        uint64
 	canvasPass            uint64
+	canvasLastPass        uint64
 	canvasPassPosted      bool
 	canvasImageBytesLimit int64 = driver.DefaultImageCacheLimit
 )
@@ -921,7 +922,8 @@ func SetImageCacheLimit(maxBytes int64) {
 // endCanvasPass ends the pass of drawing that used the images so far: they may be evicted from now on.
 func endCanvasPass() {
 	canvasPassPosted = false
-	canvasPass = canvasImageUse
+	canvasLastPass, canvasPass = canvasPass, canvasImageUse
+	trimCanvasFrames(0, 0)
 }
 
 // KeepCanvasImage pins key in the canvas and encoded image caches on behalf of owner so it is never evicted while kept; main thread only.
@@ -1031,6 +1033,16 @@ func evictCanvasImages(reserve int) {
 	}
 }
 
+// useCanvasImage counts an image drawn, in the pass under way.
+func useCanvasImage() {
+	canvasImageUse++
+	if !canvasPassPosted {
+		// Core Animation draws the layers a transaction changed before the main queue runs posted work.
+		canvasPassPosted = true
+		OnMain(endCanvasPass)
+	}
+}
+
 // canvasImage returns src's image, or nil while it loads, and has the
 // host draw again once it has loaded.
 func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
@@ -1038,12 +1050,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 		return canvasFrame(src)
 	}
 	key := src.Key()
-	canvasImageUse++
-	if !canvasPassPosted {
-		// Core Animation draws the layers a transaction changed before the main queue runs posted work.
-		canvasPassPosted = true
-		OnMain(endCanvasPass)
-	}
+	useCanvasImage()
 	if im := canvasImages[key]; im != nil {
 		im.used = canvasImageUse
 		if im.image == 0 && !im.failed && host.Redraw != nil {
@@ -1098,15 +1105,17 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 	return nil
 }
 
-// canvasFrames are the images canvases drew last from pixels, by the core's copy, the most recently drawn last: a few stay, so a canvas that draws again at the same versions makes none anew, and the rest go, as each version is a copy of its own; main thread only.
+// canvasFrames are the images canvases drew from pixels, by the core's copy, the least recently drawn first: those the last two passes of drawing drew all stay, so a canvas that draws again at the same versions makes none anew however many it draws, and of the others only a few, as each version is a copy of its own; main thread only.
 var canvasFrames []pixelFrame
 
 type pixelFrame struct {
 	pixels *image.RGBA
 	image  *loadedImage
+	// used is canvasImageUse as it was last drawn.
+	used uint64
 }
 
-// maxCanvasFrames and maxCanvasFramePixels bound the images kept from pixels, by count and by their pixels together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again.
+// maxCanvasFrames and maxCanvasFramePixels bound the images kept from pixels, but for those the last two passes drew, by count and by the pixels of all of them together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again.
 const (
 	maxCanvasFrames      = 8
 	maxCanvasFramePixels = 1 << 23
@@ -1119,8 +1128,10 @@ func pixelCount(p *image.RGBA) int { return p.Rect.Dx() * p.Rect.Dy() }
 
 // canvasFrame returns the image of src's pixels, made at once.
 func canvasFrame(src driver.ImageSource) *loadedImage {
+	useCanvasImage()
 	for i, f := range canvasFrames {
 		if f.pixels == src.Pixels {
+			f.used = canvasImageUse
 			canvasFrames = append(append(canvasFrames[:i:i], canvasFrames[i+1:]...), f)
 			return f.image
 		}
@@ -1130,14 +1141,20 @@ func canvasFrame(src driver.ImageSource) *loadedImage {
 	if size := src.Size; size.Width > 0 && size.Height > 0 {
 		im.points = size
 	}
-	for len(canvasFrames) > 0 && (len(canvasFrames) >= maxCanvasFrames || canvasFramePixels+pixelCount(src.Pixels) > maxCanvasFramePixels) {
+	trimCanvasFrames(1, pixelCount(src.Pixels))
+	canvasFramePixels += pixelCount(src.Pixels)
+	canvasFrames = append(canvasFrames, pixelFrame{src.Pixels, im, canvasImageUse})
+	return im
+}
+
+// trimCanvasFrames releases the least recently drawn frames until frames more of pixels more fit the bounds, keeping those the last two passes drew: evicting one would make it again at the next pass, every pass, for a canvas that draws more than the bounds hold (#2743).
+func trimCanvasFrames(frames, pixels int) {
+	for len(canvasFrames) > 0 && canvasFrames[0].used <= canvasLastPass &&
+		(len(canvasFrames)+frames > maxCanvasFrames || canvasFramePixels+pixels > maxCanvasFramePixels) {
 		canvasFramePixels -= pixelCount(canvasFrames[0].pixels)
 		canvasFrames[0].image.release()
 		canvasFrames = slices.Delete(canvasFrames, 0, 1)
 	}
-	canvasFramePixels += pixelCount(src.Pixels)
-	canvasFrames = append(canvasFrames, pixelFrame{src.Pixels, im})
-	return im
 }
 
 // Tint paints c over what ctx holds in r, where it holds anything: a

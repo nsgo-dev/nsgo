@@ -143,6 +143,24 @@ func onMain(fn func()) {
 	<-done
 }
 
+// native runs fn on the main thread once the sound queue ran what was queued before, so fn may read the engine and the voices' nodes.
+func (ta *testAudio) native(fn func()) {
+	onMain(func() {
+		ta.audio.flush()
+		fn()
+	})
+}
+
+// engineStarts reports whether the sounds' engine starts, starting it.
+func (ta *testAudio) engineStarts() bool {
+	var started bool
+	onMain(func() {
+		ta.audio.queue.push(func() { started = ta.audio.startEngine() != 0 })
+		ta.audio.flush()
+	})
+	return started
+}
+
 func (ta *testAudio) send(id uint32, r driver.AudioRequest) {
 	onMain(func() { ta.audio.Handle(id, &r) })
 }
@@ -245,30 +263,33 @@ func TestASoundReusesMixerAcrossFormats(t *testing.T) {
 		})
 		ta.wait(id, driver.AudioLoaded, 5*time.Second, nil)
 	}
-	onMain(func() {
-		if !ta.enableOfflineRendering() {
-			return
+	var offline bool
+	onMain(func() { offline = ta.enableOfflineRendering() })
+	if !offline {
+		return
+	}
+	ta.native(func() {
+		// Offline, nothing renders, so every playback goes on.
+		for range driver.MaxSoundVoices {
+			ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Rate: 1})
 		}
-		engine := ta.audio.startEngine()
-		if engine == 0 {
+		ta.audio.flush()
+		engine := ta.audio.engine
+		if !objc.Send[bool](engine, sel("isRunning")) {
 			t.Error("the offline engine did not start")
 			return
-		}
-
-		now := time.Now()
-		for i := range driver.MaxSoundVoices {
-			v := ta.audio.voiceFor(engine, ta.audio.sounds[1], driver.MaxSoundVoices, false)
-			if v == nil {
-				t.Error("a mono voice could not be connected")
-				return
-			}
-			v.sound, v.started = 1, now.Add(time.Duration(i))
 		}
 		first := ta.audio.voices[0]
 		mixer := first.mixer
 		mainBus := first.mainBus
-		reused := ta.audio.voiceFor(engine, ta.audio.sounds[2], driver.MaxSoundVoices, false)
-		if reused != first || reused.mixer != mixer {
+		if len(ta.audio.voices) != driver.MaxSoundVoices || mixer == 0 {
+			t.Error("the mono voices were not connected")
+			return
+		}
+		ta.audio.Handle(2, &driver.AudioRequest{Command: driver.AudioPlay, Rate: 1})
+		ta.audio.flush()
+		reused := ta.audio.voices[0]
+		if reused != first || reused.sound != 2 || reused.mixer != mixer {
 			t.Error("taking the oldest voice for a stereo sound replaced its mixer")
 			return
 		}
@@ -307,24 +328,19 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 			onMain(func() { mixer.Send(sel("removeTapOnBus:"), uint(0)) })
 		}
 	})
-	onMain(func() {
-		engine := ta.audio.audioEngine()
-		format := ta.audio.sounds[1].format
-		for range 2 {
-			voice := newVoice(engine, format)
-			if voice == nil {
-				return
-			}
-			ta.audio.voices = append(ta.audio.voices, voice)
+	if !ta.engineStarts() {
+		t.Skip("AVAudioEngine cannot open the test host's audio output")
+	}
+	// Reuse nodes that have already played a buffer, as a running app does when it schedules the next pair of sounds.
+	warm := driver.AudioRequest{Command: driver.AudioPlay, Rate: 1}
+	ta.send(1, warm)
+	ta.send(1, warm)
+	time.Sleep(150 * time.Millisecond)
+	ta.native(func() {
+		if len(ta.audio.voices) != 2 {
+			t.Errorf("%d voices warmed, want 2", len(ta.audio.voices))
 		}
-		if ta.audio.startEngine() == 0 {
-			return
-		}
-		// Reuse nodes that have already played a buffer, as a running app does when it schedules the next pair of sounds.
-		warm := driver.AudioRequest{Command: driver.AudioPlay, Rate: 1}
-		ta.audio.Handle(1, &warm)
-		ta.audio.Handle(1, &warm)
-		time.Sleep(150 * time.Millisecond)
+		engine := ta.audio.engine
 		mixer = engine.Send(sel("mainMixerNode"))
 		outputFormat := mixer.Send(sel("outputFormatForBus:"), uint(0))
 		rate := objc.Send[float64](outputFormat, sel("sampleRate"))
@@ -382,7 +398,7 @@ func TestStoppingAScheduledSoundLetsTheEngineIdle(t *testing.T) {
 	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
 	engineRunning := func() bool {
 		var running bool
-		onMain(func() {
+		ta.native(func() {
 			engine := ta.audio.engine
 			running = engine != 0 && objc.Send[bool](engine, sel("isRunning"))
 		})
@@ -433,6 +449,7 @@ func TestALoopingSoundRendersAMinuteContinuously(t *testing.T) {
 		}
 		engine.Send(sel("mainMixerNode"))
 		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Loop: true})
+		ta.audio.flush()
 		if len(ta.audio.voices) != 1 {
 			t.Error("the looping sound took no voice")
 			return
@@ -487,9 +504,8 @@ func TestRaisedSoundPlaybackLimitKeepsTheRestrictedCap(t *testing.T) {
 	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: wav(5 * time.Second)},
 		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
 	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
-	var available bool
+	available := ta.engineStarts()
 	onMain(func() {
-		available = ta.audio.startEngine() != 0
 		if !available {
 			return
 		}
@@ -1010,6 +1026,7 @@ func TestASoundPansStereo(t *testing.T) {
 						return
 					}
 					ta.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Pan: pan})
+					ta.audio.flush()
 					if len(ta.audio.voices) == 0 {
 						t.Fatal("no voice")
 					}
@@ -1074,6 +1091,7 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 			ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: id, Volume: 0.05, Rate: 1})
 		}
 		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 2, Volume: 0, Rate: 2})
+		ta.audio.flush()
 		voices := 0
 		for _, v := range ta.audio.voices {
 			if v.sound != 0 {
