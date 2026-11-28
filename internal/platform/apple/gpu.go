@@ -67,6 +67,8 @@ type gpuRender struct {
 type gpuTexture struct {
 	object objc.ID
 	desc   driver.GPUTextureDesc
+	// external marks a texture GPUOpImportTexture opened, which is only sampled.
+	external bool
 }
 
 // gpuBindingSlot mirrors msl.BindingSlot without naming its package, so an
@@ -190,7 +192,7 @@ func (l *GPULayer) Resize(w, h, scale float64) {
 		ev.Limits = driver.DefaultGPULimits()
 		ev.Limits.MaxTextureDimension2D = 8192
 		ev.Limits.MaxTextureDimension3D = 2048
-		ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true}
+		ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true, ImportIOSurface: true}
 	}
 	r.emit(ev)
 }
@@ -343,6 +345,10 @@ func gpuPixelFormat(f driver.GPUTextureFormat) uint {
 		return mtlPixelFormatRG8Unorm
 	case driver.GPUFormatR8Unorm:
 		return mtlPixelFormatR8Unorm
+	case driver.GPUFormatR16Unorm:
+		return mtlPixelFormatR16Unorm
+	case driver.GPUFormatRG16Unorm:
+		return mtlPixelFormatRG16Unorm
 	case driver.GPUFormatRGBA16Float:
 		return mtlPixelFormatRGBA16Float
 	case driver.GPUFormatRGB10A2Unorm:
@@ -753,6 +759,23 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			old.object.Send(selRelease)
 		}
 		r.textures[op.ID] = &gpuTexture{object: o, desc: *op.Texture}
+	case driver.GPUOpImportTexture:
+		if op.External == nil {
+			return
+		}
+		o, err := importTexture(op.External)
+		if err != nil {
+			r.fail(driver.GPUErrorInvalidDescriptor, "%v", err)
+			return
+		}
+		if old := r.textures[op.ID]; old != nil {
+			old.object.Send(selRelease)
+		}
+		ext := op.External
+		r.textures[op.ID] = &gpuTexture{object: o, desc: driver.GPUTextureDesc{
+			Label: ext.Label, Dimension: driver.GPUDim2D, Width: ext.Width, Height: ext.Height,
+			Layers: 1, MipLevels: 1, SampleCount: 1, Format: ext.Format, Usage: driver.GPUTextureSampled,
+		}, external: true}
 	case driver.GPUOpWriteTexture:
 		r.writeTexture(f, op)
 	case driver.GPUOpDestroyTexture:
@@ -815,7 +838,7 @@ func mipSize(desc driver.GPUTextureDesc, level uint32) (uint32, uint32) {
 
 func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 	t := r.textures[op.TextureDst.Texture]
-	if t == nil {
+	if t == nil || t.external {
 		return
 	}
 	bpp := t.desc.Format.BytesPerPixel()

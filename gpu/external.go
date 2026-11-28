@@ -15,6 +15,8 @@ const (
 	ExternalD3D11Shared ExternalTextureKind = ExternalTextureKind(driver.GPUExternalD3D11Shared)
 	// ExternalDMABuf is a Linux DMA-BUF, such as a VAAPI surface exported with vaExportSurfaceHandle or a GBM buffer. Linux only, where GTK's GL context runs on EGL.
 	ExternalDMABuf ExternalTextureKind = ExternalTextureKind(driver.GPUExternalDMABuf)
+	// ExternalIOSurface is an IOSurface, or a CVPixelBuffer backed by one, such as a VideoToolbox decoder's frame. macOS and iOS only, where Metal draws.
+	ExternalIOSurface ExternalTextureKind = ExternalTextureKind(driver.GPUExternalIOSurface)
 )
 
 // DRMFormatModInvalid is DRM_FORMAT_MOD_INVALID, the ExternalTextureDesc.Modifier of a DMA-BUF whose layout its driver implies.
@@ -31,7 +33,7 @@ type DMABufPlane struct {
 //
 // An import is one plane sampled as a plain 2D texture: import a planar NV12 frame as two textures, its luma as FormatR8Unorm and its chroma as FormatRG8Unorm at half the size, and convert to RGB in the shader. A 10-bit P010 frame's planes are FormatR16Unorm and FormatRG16Unorm.
 //
-// The caller keeps ownership of Handle and the planes' FDs: keep them open until the FrameFence of the first frame submitted after ImportTexture completes, after which the backend holds its own reference, and close them yourself.
+// The caller keeps ownership of Handle and the planes' FDs: keep them open, or an IOSurface or CVPixelBuffer retained, until the FrameFence of the first frame submitted after ImportTexture completes, after which the backend holds its own reference, and close or release them yourself.
 type ExternalTextureDesc struct {
 	Label string
 	Kind  ExternalTextureKind
@@ -40,9 +42,9 @@ type ExternalTextureDesc struct {
 	// Format is the plane's format as the shader samples it: FormatR8Unorm, FormatRG8Unorm, FormatR16Unorm, FormatRG16Unorm, FormatRGBA8Unorm or FormatBGRA8Unorm.
 	Format TextureFormat
 
-	// Handle is the shared texture's NT handle (ExternalD3D11Shared).
+	// Handle is the shared texture's NT handle (ExternalD3D11Shared), or an IOSurfaceRef or a CVPixelBufferRef backed by an IOSurface (ExternalIOSurface).
 	Handle uintptr
-	// Plane picks the plane of an NV12 or P010 texture: 0 for luma, 1 for chroma (ExternalD3D11Shared).
+	// Plane picks the plane of an NV12 or P010 texture: 0 for luma, 1 for chroma (ExternalD3D11Shared, ExternalIOSurface).
 	Plane uint32
 	// KeyedMutex makes the backend hold the texture's IDXGIKeyedMutex while a submitted frame reads it, acquiring AcquireKey and releasing ReleaseKey (ExternalD3D11Shared). The texture must have been created with D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX; with both keys 0 it is a plain mutex. Each submitted frame that binds the texture takes AcquireKey and releases ReleaseKey again, so use keys that allow repeated reads (such as equal keys) or sample each import in one frame only.
 	KeyedMutex bool
@@ -67,6 +69,8 @@ func (d *Device) SupportsExternalTexture(kind ExternalTextureKind) bool {
 		return d.features.ImportD3D11Shared
 	case ExternalDMABuf:
 		return d.features.ImportDMABuf
+	case ExternalIOSurface:
+		return d.features.ImportIOSurface
 	default:
 		return false
 	}
@@ -94,9 +98,9 @@ func (d *Device) ImportTexture(cx *core.Scope, desc ExternalTextureDesc) (*Textu
 		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("textures cannot be imported in format %s", desc.Format)}
 	}
 	switch desc.Kind {
-	case ExternalD3D11Shared:
+	case ExternalD3D11Shared, ExternalIOSurface:
 		if desc.Handle == 0 {
-			return nil, Error{Code: ErrInvalidDescriptor, Message: "ExternalD3D11Shared requires a shared Handle"}
+			return nil, Error{Code: ErrInvalidDescriptor, Message: "ExternalD3D11Shared and ExternalIOSurface require a Handle"}
 		}
 		if desc.Plane > 1 {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("plane %d does not exist (0 is luma, 1 is chroma)", desc.Plane)}

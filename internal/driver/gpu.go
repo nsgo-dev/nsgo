@@ -735,9 +735,10 @@ type GPUFeatures struct {
 	StencilTest bool
 	// MipmapGeneration reports support for GPUOpGenerateMipmaps (box-filtered mip chains generated on the device).
 	MipmapGeneration bool
-	// ImportD3D11Shared and ImportDMABuf report support for GPUOpImportTexture of each GPUExternalTextureKind.
+	// ImportD3D11Shared, ImportDMABuf and ImportIOSurface report support for GPUOpImportTexture of each GPUExternalTextureKind.
 	ImportD3D11Shared bool
 	ImportDMABuf      bool
+	ImportIOSurface   bool
 	// Texture3D reports support for GPUDim3D (volume) textures.
 	Texture3D bool
 }
@@ -749,6 +750,8 @@ func (f GPUFeatures) SupportsImport(kind GPUExternalTextureKind) bool {
 		return f.ImportD3D11Shared
 	case GPUExternalDMABuf:
 		return f.ImportDMABuf
+	case GPUExternalIOSurface:
+		return f.ImportIOSurface
 	default:
 		return false
 	}
@@ -875,6 +878,8 @@ const (
 	GPUExternalD3D11Shared GPUExternalTextureKind = iota + 1
 	// GPUExternalDMABuf is a Linux DMA-BUF imported through EGL_EXT_image_dma_buf_import.
 	GPUExternalDMABuf
+	// GPUExternalIOSurface is an Apple IOSurface, or a CVPixelBuffer backed by one, imported through newTextureWithDescriptor:iosurface:plane:.
+	GPUExternalIOSurface
 )
 
 // GPUDMABufPlane is one plane of a DMA-BUF: its file descriptor, byte offset and row pitch.
@@ -895,7 +900,7 @@ type GPUExternalTextureDesc struct {
 	Height uint32
 	Format GPUTextureFormat
 
-	// D3D11: the shared NT handle, the plane of a planar texture (0 luma, 1 chroma for NV12 and P010), and the keyed mutex to hold while reading it.
+	// D3D11: the shared NT handle, the plane of a planar texture (0 luma, 1 chroma for NV12 and P010), and the keyed mutex to hold while reading it. IOSurface: the IOSurfaceRef or CVPixelBufferRef and the plane.
 	Handle     uintptr
 	Plane      uint32
 	KeyedMutex bool
