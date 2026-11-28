@@ -9,7 +9,7 @@ import (
 
 func TestImportTextureUnsupported(t *testing.T) {
 	dev := NewSoftwareRenderer(8, 8, FormatUndefined).Device()
-	for _, kind := range []ExternalTextureKind{ExternalD3D11Shared, ExternalDMABuf} {
+	for _, kind := range []ExternalTextureKind{ExternalD3D11Shared, ExternalDMABuf, ExternalIOSurface} {
 		if dev.SupportsExternalTexture(kind) {
 			t.Errorf("software device supports importing kind %d", kind)
 		}
@@ -29,6 +29,7 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	dev := NewSoftwareRenderer(8, 8, FormatUndefined).Device()
 	dev.features.ImportD3D11Shared = true
 	dev.features.ImportDMABuf = true
+	dev.features.ImportIOSurface = true
 	var frames []driver.GPUFrame
 	dev.submitFn = func(f driver.GPUFrame) {
 		frames = append(frames, f)
@@ -38,14 +39,16 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	}
 
 	for name, bad := range map[string]ExternalTextureDesc{
-		"no size":        {Kind: ExternalD3D11Shared, Format: FormatR8Unorm, Handle: 1},
-		"bad format":     {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatRGBA16Float, Handle: 1},
-		"no handle":      {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatR8Unorm},
-		"third plane":    {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatR8Unorm, Handle: 1, Plane: 2},
-		"no fourcc":      {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, Planes: []DMABufPlane{{FD: 3}}},
-		"no planes":      {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1},
-		"negative fd":    {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1, Planes: []DMABufPlane{{FD: -1}}},
-		"over the limit": {Kind: ExternalD3D11Shared, Width: 1 << 20, Height: 4, Format: FormatR8Unorm, Handle: 1},
+		"no size":             {Kind: ExternalD3D11Shared, Format: FormatR8Unorm, Handle: 1},
+		"bad format":          {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatRGBA16Float, Handle: 1},
+		"no handle":           {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatR8Unorm},
+		"third plane":         {Kind: ExternalD3D11Shared, Width: 4, Height: 4, Format: FormatR8Unorm, Handle: 1, Plane: 2},
+		"no surface":          {Kind: ExternalIOSurface, Width: 4, Height: 4, Format: FormatR8Unorm},
+		"third surface plane": {Kind: ExternalIOSurface, Width: 4, Height: 4, Format: FormatR8Unorm, Handle: 1, Plane: 2},
+		"no fourcc":           {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, Planes: []DMABufPlane{{FD: 3}}},
+		"no planes":           {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1},
+		"negative fd":         {Kind: ExternalDMABuf, Width: 4, Height: 4, Format: FormatR8Unorm, FourCC: 1, Planes: []DMABufPlane{{FD: -1}}},
+		"over the limit":      {Kind: ExternalD3D11Shared, Width: 1 << 20, Height: 4, Format: FormatR8Unorm, Handle: 1},
 	} {
 		if _, err := dev.ImportTexture(nil, bad); !errors.Is(err, ErrInvalidDescriptor) {
 			t.Errorf("%s: ImportTexture = %v, want ErrInvalidDescriptor", name, err)
@@ -61,6 +64,10 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	}
 	plane, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: ExternalDMABuf, Width: 8, Height: 4, Format: FormatR8Unorm, FourCC: 0x20203852, Modifier: DRMFormatModInvalid, Planes: []DMABufPlane{{FD: 9, Offset: 16, Pitch: 64}}})
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dev.ImportTexture(nil, ExternalTextureDesc{Kind: ExternalIOSurface, Width: 8, Height: 4, Format: FormatRG8Unorm, Handle: 0x55, Plane: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,14 +98,17 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 			}
 		}
 	}
-	if len(imports) != 2 {
-		t.Fatalf("imports sent = %d, want 2", len(imports))
+	if len(imports) != 3 {
+		t.Fatalf("imports sent = %d, want 3", len(imports))
 	}
 	if d := imports[0]; d.Kind != driver.GPUExternalD3D11Shared || d.Handle != 0x44 || d.Plane != 1 || !d.KeyedMutex || d.AcquireKey != 1 || d.Format != driver.GPUFormatRG16Unorm {
 		t.Errorf("D3D11 import = %+v", d)
 	}
 	if d := imports[1]; d.Kind != driver.GPUExternalDMABuf || d.FourCC != 0x20203852 || d.Modifier != driver.GPUDRMFormatModInvalid || len(d.Planes) != 1 || d.Planes[0] != (driver.GPUDMABufPlane{FD: 9, Offset: 16, Pitch: 64}) {
 		t.Errorf("DMA-BUF import = %+v", d)
+	}
+	if d := imports[2]; d.Kind != driver.GPUExternalIOSurface || d.Handle != 0x55 || d.Plane != 1 || d.Format != driver.GPUFormatRG8Unorm || d.Width != 8 {
+		t.Errorf("IOSurface import = %+v", d)
 	}
 
 	frames = nil

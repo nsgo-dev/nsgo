@@ -60,7 +60,7 @@ func testPixelBuffer(t *testing.T, pixel uint32, width, height int, fill func(pl
 		lock     func(uintptr, uint64) int32
 		unlock   func(uintptr, uint64) int32
 		planes   func(uintptr) int
-		base     func(uintptr, int) uintptr
+		base     func(uintptr, int) unsafe.Pointer
 		stride   func(uintptr, int) int
 		planeRow func(uintptr, int) int
 	)
@@ -88,7 +88,7 @@ func testPixelBuffer(t *testing.T, pixel uint32, width, height int, fill func(pl
 		b, s := base(pb, p), stride(pb, p)
 		for y := range planeRow(pb, p) {
 			row := fill(p, y)
-			copy(unsafe.Slice((*byte)(unsafe.Pointer(b+uintptr(y*s))), len(row)), row)
+			copy(unsafe.Slice((*byte)(unsafe.Add(b, y*s)), len(row)), row)
 		}
 	}
 	unlock(pb, 0)
