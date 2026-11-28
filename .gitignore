@@ -20,3 +20,6 @@
 *.pem
 *.key
 !cmd/nsgo/apk/testdata/**
+._*
+Thumbs.db
+desktop.ini
