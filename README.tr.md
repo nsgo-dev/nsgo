@@ -88,6 +88,7 @@ Uygulamalar ayrıca mevcut iOS, Android, Go masaüstü ve web uygulamalarının 
 
 ```sh
 brew install nsgo-dev/tap/nsgo
+curl -fsSL https://nsgo.dev/install.sh | sh # ya da Homebrew olmadan, macOS ve Linux'ta
 nsgo init -module example.com/hello hello   # TSX uygulaması için -template tsx
 cd hello
 nsgo dev    # başka yerde çalıştırmak için -target web, ios_simulator, tvos_simulator, watchos_simulator, android veya miniprogram_wechat
