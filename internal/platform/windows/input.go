@@ -282,7 +282,7 @@ func (in *textInput) onRichEditChange() {
 	in.reportSelection()
 	in.wakeCaret()
 	in.caretMoved()
-	in.w.placeIME()
+	in.w.followCaretIME()
 	if in.v != nil {
 		in.w.redrawView(in.v)
 	}
@@ -296,7 +296,7 @@ func (in *textInput) onRichEditSelChange() {
 	in.syncFromRichEdit()
 	in.reportSelection()
 	in.caretMoved()
-	in.w.placeIME()
+	in.w.followCaretIME()
 	if in.v != nil {
 		in.w.redrawView(in.v)
 	}
@@ -1336,11 +1336,6 @@ func (w *window) placeIME() {
 	if in == nil || w.hwnd == 0 {
 		return
 	}
-	// RichEdit positions its own IME. Reapplying IMM placement from its
-	// caret callbacks scrolls the caret into view and undoes user scrolling.
-	if in.re != nil {
-		return
-	}
 	x, y, h, ok := in.caretRect()
 	if !ok {
 		return
@@ -1363,6 +1358,15 @@ func (w *window) placeIME() {
 		immSetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp)))
 		immSetCandidateWindow.Call(himc, uintptr(unsafe.Pointer(&cand)))
 	})
+}
+
+// followCaretIME places the IME's windows after RichEdit moves the caret,
+// when imeFollowsCaret says to.
+func (w *window) followCaretIME() {
+	if in := w.focusedField(); in != nil && !imeFollowsCaret(in.re != nil, in.re != nil && in.re.composing) {
+		return
+	}
+	w.placeIME()
 }
 
 // compositionUnits returns a composition string of the context

@@ -338,3 +338,16 @@ func TestRichEditCaretAndScrollState(t *testing.T) {
 		t.Fatalf("horizontal scroll state = %+v", sc)
 	}
 }
+
+func TestRichEditIMEFollowsCaretOnlyWhileComposing(t *testing.T) {
+	for _, c := range []struct{ richEdit, composing, want bool }{
+		{false, false, true},
+		{false, true, true},
+		{true, false, false},
+		{true, true, true},
+	} {
+		if got := imeFollowsCaret(c.richEdit, c.composing); got != c.want {
+			t.Errorf("imeFollowsCaret(richEdit %v, composing %v) = %v, want %v", c.richEdit, c.composing, got, c.want)
+		}
+	}
+}

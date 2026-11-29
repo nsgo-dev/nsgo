@@ -6,12 +6,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// A pasted reply and caret navigation must leave the last page filled.
+var immGetCompositionWindow = imm32.NewProc("ImmGetCompositionWindow")
+
+// A pasted reply and caret navigation must leave the last page filled, and
+// RichEdit's caret moves outside a composition must leave the IME's windows
+// where they are: placing them scrolls the caret back into view (#2661).
 func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -39,6 +44,13 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 			t.Error("focused field did not initialize RichEdit")
 			return
 		}
+		// A sentinel composition window, which placing the IME would move;
+		// a window with no input context, as over SSH, checks nothing here.
+		sentinel := point{-7, -9}
+		w.withContext(func(himc uintptr) {
+			comp := compositionForm{style: cfsPoint, pos: sentinel}
+			immSetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp)))
+		})
 		check := func(stage string) {
 			t.Helper()
 			w.redrawAll()
@@ -53,6 +65,12 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 			if pos > maximum+float32(in.config.Style.LineHeight) || pos < 0 {
 				t.Errorf("%s: offset %.1f exceeds last page %.1f (content %.1f, viewport %.1f)", stage, pos, maximum, height, in.height)
 			}
+			w.withContext(func(himc uintptr) {
+				var comp compositionForm
+				if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp))); r != 0 && comp.pos != sentinel {
+					t.Errorf("%s: the IME's composition window moved to %v outside a composition", stage, comp.pos)
+				}
+			})
 		}
 		// insert is the native clipboard path after Unicode text is read.
 		in.insert(strings.Repeat("## Reply\n\n多行内容应保留换行，并填满可视区域。\n\n", 30) + "Last line.")
@@ -81,9 +99,9 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 				}
 			}
 		}
-		in.config.Content.Size.Height = 360
+		in.setSize(in.width, 360)
 		check("grow viewport")
-		in.config.Content.Size.Height = 120
+		in.setSize(in.width, 120)
 		in.re.scrollCaret()
 		check("shrink viewport")
 	})

@@ -802,7 +802,7 @@ func reHostTxSetCaretPos(h *richEditHost, x, y uintptr) uintptr {
 	h.caret.setPos(int32(x), int32(y))
 	if h.in != nil && h.in.w != nil {
 		h.in.caretMoved()
-		h.in.w.placeIME()
+		h.in.w.followCaretIME()
 		if h.in.v != nil {
 			h.in.w.redrawView(h.in.v)
 		}

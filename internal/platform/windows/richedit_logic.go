@@ -747,3 +747,11 @@ func (s *richEditScrollState) setPos(bar, pos int32) {
 		s.hPos = pos
 	}
 }
+
+// imeFollowsCaret reports whether a caret move places the IME's windows. A
+// RichEdit field's do only while it composes: WM_IME_STARTCOMPOSITION places
+// them for each composition, and placing them on every caret move outside
+// one scrolls the caret back into view, undoing the user's scrolling (#2661).
+func imeFollowsCaret(richEdit, composing bool) bool {
+	return !richEdit || composing
+}
