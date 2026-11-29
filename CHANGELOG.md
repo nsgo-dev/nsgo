@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29
+
+- `nsgo init` takes the template as its first of two arguments, such as `nsgo init tsx hello`, and a name that is neither built in nor a module path, such as `platformer2d`, creates the app from NSGo Game's template of that name (#2756 by @houko).
+- A share extension whose executable has no `LC_MAIN` entry point is refused with the `_NSExtensionMain` entry App Store Connect requires, as one entering elsewhere is (#2756 by @houko).
+- A single-line input on iOS draws a value longer than it on one line, clipped, while it is not being edited, instead of wrapping it under its height (#2724 by @houko).
+- A single-line input on iOS ends a value longer than it in an ellipsis at its content box while it is not being edited, instead of drawing it on past its padding and its edge (#2749 by @houko).
+- Land an animated `Ref.ScrollToIndexAt` on its row when the rows on the way are measured, even hundreds of rows past the measured ones, instead of stopping short of it with the list still pinned (#2719 by @houko).
+- Fill the whole QuickLook thumbnail at Retina scale instead of its bottom-left quarter (#2731 by @oneo-me).
+- Show the app's icon and name in the iOS share extension and say the share was saved and to open the app, or why it failed, in the app's languages, then close the whole share sheet, which completing before the extension's view appeared had left open over an undismissable view; a failure cancels the request with its error and a provider that never answers times out after 30 seconds (#2668 by @houko).
+- Link the iOS share extension with `_NSExtensionMain` as its entry point, which App Store Connect requires (error 90898), and fail `nsgo build` when it is not (#2718 by @houko).
+- Measure a wrapped text on Apple platforms at the width it is drawn at, so a line that fits by under half a point no longer leaves a blank line under the paragraph (#2733 by @houko).
+- Scroll a scroll view in `nsgotest` `Drag` and `Scroll` on watchOS simulators whose SwiftUI ignores the simulated finger (#2734).
+
 ## [0.4.0] - 2026-11-28
 
 - Add an opt-in Android `dataSync` foreground service keep-alive (`android.data_sync: true` and `mobile.StartDataSync`) for Go-managed downloads, uploads and sync transfers (#2365).
