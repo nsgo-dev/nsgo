@@ -261,6 +261,12 @@ type Tree struct {
 	suspended map[*node]bool
 	// gpuSubmit forwards off-commit GPUFrames directly to the platform backend.
 	gpuSubmit func(driver.GPUFrame)
+	// gpuAuto is set while gpuSubmit is the one connectGPU chose.
+	gpuAuto bool
+	// reconnectGPU, set once a GPU view mounts, connects gpuSubmit again when the platform changes.
+	reconnectGPU func()
+	// platform is the backend surface t's batches mount on (SetPlatform); a window's differs from the text engine, which every surface shares.
+	platform any
 }
 
 // report is a handler to run under owner after the commit.

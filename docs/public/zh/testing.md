@@ -102,7 +102,7 @@ func TestMain(m *testing.M) {
 
 `app.Find(selector).Kind` 的类型是 `nsgotest.ViewKind`。需要检查挂载视图的形式时，可将它与 `nsgotest.KindText`、`KindInput`、`KindCanvas` 或 `KindGPU` 等常量比较。
 
-无头 GPU 测试可用 `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` 读取对应窗口的软件 GPU 像素。`Surface.TriggerGPUDeviceLost` 和 `Surface.RestoreGPUDevice` 模拟该窗口的设备丢失与恢复，并使用该窗口的像素比例。即使不同窗口中的视图 ID 相同，设备和回读回调也各自独立；`app.GPUFrames()` 记录整个应用的提交。这些辅助方法作用于无头软件 GPU 模型。
+无头 GPU 测试可用 `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` 读取对应窗口的软件 GPU 像素。`Surface.TriggerGPUDeviceLost` 和 `Surface.RestoreGPUDevice` 模拟该窗口的设备丢失与恢复，并使用该窗口的像素比例。即使不同窗口中的视图 ID 相同，设备和回读回调也各自独立；`app.GPUFrames()` 记录整个应用的提交。`GPUReadPixels` 在无头模式下读取软件 GPU；在 `nsgo test -target` 下则从窗口截图中裁出该视图，返回平台 GPU 实际显示的像素，会被祖先视图裁剪，颜色为截图的 sRGB，测试需等待帧呈现。其他辅助方法作用于无头软件 GPU 模型。
 
 要在不打开 GPU 设备的情况下检查着色器的各后端代码生成，可对 `*core.ShaderProgram`（来自 `core.CompileShader` 或 `core.CompileWGSL`）调用 `nsgotest.TranslateShader`，或对 `*gpu.ShaderModule`（来自 `gpu.CompileWGSL` 或 `gpu.CompileKage`）调用 `gpu.TranslateShaderModule`。片段着色器辅助函数返回包含 MSL、HLSL、GLSL 和 GLES 源码的 `nsgotest.ShaderSources`。管线辅助函数返回包含分阶段 MSL、HLSL、GLSL、GLES 和 WGSL 源码以及各后端独立错误的 `gpu.PipelineSources`。两者都会报告翻译错误，包括恢复的 translator panic，并在错误中标明失败的后端。
 

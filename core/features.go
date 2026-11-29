@@ -50,14 +50,26 @@ func (t *Tree) enableNative() {
 	}
 }
 
+// enableGPU links the backend's GPU views and connects t's frames to its surface.
 func (t *Tree) enableGPU() {
-	p := unwrapPlatform(t.text)
-	if e, ok := p.(driver.GPUEnabler); ok {
+	if e, ok := unwrapPlatform(t.text).(driver.GPUEnabler); ok {
 		e.EnableGPU()
 	}
-	if t.gpuSubmit == nil {
-		if s, ok := p.(driver.GPUSubmitter); ok {
-			t.SetGPUSubmitter(s.SubmitGPU)
-		}
+	// SetPlatform reconnects through this hook, so an app with no GPU view links no submitter.
+	t.reconnectGPU = t.connectGPU
+	t.connectGPU()
+}
+
+// connectGPU sends t's GPU frames to the surface t mounts on, once the engine names it (SetPlatform), or else to the text engine's: a window's frames must reach its own surface, which holds its views' layers, not the first window's (#2760). A submitter set with SetGPUSubmitter stays.
+func (t *Tree) connectGPU() {
+	if t.gpuSubmit != nil && !t.gpuAuto {
+		return
+	}
+	p := t.platform
+	if p == nil {
+		p = unwrapPlatform(t.text)
+	}
+	if s, ok := p.(driver.GPUSubmitter); ok {
+		t.gpuSubmit, t.gpuAuto = s.SubmitGPU, true
 	}
 }

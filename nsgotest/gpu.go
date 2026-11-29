@@ -1,8 +1,10 @@
 package nsgotest
 
 import (
+	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -277,7 +279,11 @@ func (a *App) GPUFrames() []GPUFrameRecord {
 }
 
 // GPUReadPixels returns an independent RGBA snapshot of the rendered pixels in
-// the KindGPU view matching selector.
+// the KindGPU view matching selector: headless, its software device's surface;
+// under nsgo test -target, the view's area of a capture of the window (Capture),
+// so the platform's GPU output shows as the window composites it, clipped by its
+// ancestors and in the capture's pixels and color space. A frame on a target is
+// presented asynchronously, so a test waits for its pixels.
 func (a *App) GPUReadPixels(selector string) (*image.RGBA, error) {
 	a.t.Helper()
 	v := a.Find(selector)
@@ -287,11 +293,40 @@ func (a *App) GPUReadPixels(selector string) (*image.RGBA, error) {
 	if v.Kind != KindGPU {
 		return nil, fmt.Errorf("nsgotest: view %q is %s, not gpu", selector, v.Kind)
 	}
+	if a.target != nil {
+		return a.capturedGPUPixels(v)
+	}
 	st := a.gpuViews[v.ID]
 	if st == nil || st.soft == nil {
 		return nil, fmt.Errorf("nsgotest: gpu view %q has no active software surface", selector)
 	}
 	return st.soft.SurfaceImage(), nil
+}
+
+// capturedGPUPixels crops a capture of v's window to v's frame, scaled from the window's points to the capture's pixels.
+func (a *App) capturedGPUPixels(v *View) (*image.RGBA, error) {
+	img := a.Capture()
+	root := v
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	if root.Frame.Size.Width <= 0 || root.Frame.Size.Height <= 0 {
+		return nil, errors.New("nsgotest: the window has no size")
+	}
+	b := img.Bounds()
+	sx := float64(b.Dx()) / float64(root.Frame.Size.Width)
+	sy := float64(b.Dy()) / float64(root.Frame.Size.Height)
+	f := v.WindowFrame()
+	r := image.Rect(
+		int(math.Ceil(float64(f.Origin.X)*sx)), int(math.Ceil(float64(f.Origin.Y)*sy)),
+		int(math.Floor(float64(f.Origin.X+f.Size.Width)*sx)), int(math.Floor(float64(f.Origin.Y+f.Size.Height)*sy)),
+	).Add(b.Min).Intersect(b)
+	if r.Empty() {
+		return nil, fmt.Errorf("nsgotest: gpu view %v is outside the window", f)
+	}
+	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
+	return out, nil
 }
 
 // TriggerGPUDeviceLost simulates a GPU device/context loss on the KindGPU view

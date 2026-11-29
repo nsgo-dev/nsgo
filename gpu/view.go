@@ -45,7 +45,7 @@ type ViewProps struct {
 	OnDeviceRestored func(dev *Device)
 	// OnSuspend runs when the app or surface enters the background and GPU frame submission is automatically paused.
 	OnSuspend func()
-	// OnResume runs when the app or surface returns to the active state and GPU frame submission resumes.
+	// OnResume runs when the app or surface shows again, active or, except on iOS, inactive, and GPU frame submission resumes.
 	OnResume func()
 	// OnError reports asynchronous GPU validation, unsupported, or OOM errors.
 	OnError func(Error)
@@ -145,7 +145,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 		stopFrame = cx.RequestAnimationFrame(tick)
 	}
 
-	// Gate GPU frame submission on app/window lifecycle so backgrounded apps (especially iOS Metal and Android Activity pause) never submit GPU work.
+	// Gate GPU frame submission on app/window lifecycle so backgrounded apps (especially iOS Metal and Android Activity pause) never submit GPU work. Elsewhere a view that shows draws, focused or not: a desktop window starts in the background until it is ordered in, and may then show without the focus (#2760). iOS reports inactive as it enters the foreground, while UIKit still counts it in the background and Metal refuses its work, so there only active resumes.
 	cx.Effect(func() {
 		lc := cx.Env().Lifecycle()
 		if lc == core.LifecycleBackground {
@@ -161,7 +161,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 			}
 			return
 		}
-		if lc == core.LifecycleActive && suspended {
+		if suspended && (lc == core.LifecycleActive || cx.Env().OS() != core.OSIOS) {
 			suspended = false
 			if activeDev != nil {
 				activeDev.setSuspended(false)

@@ -124,6 +124,29 @@ func TestFeatureEnablersCalledOnDemand(t *testing.T) {
 		}
 	})
 
+	t.Run("gpu submitter follows the surface the engine attaches", func(t *testing.T) {
+		// A window's tree shares the first surface's text engine and mounts before the engine attaches its own surface, whose layers its frames draw (#2760).
+		shared, own := &spyFeatures{}, &spyFeatures{}
+		root := testRoot(RootOptions{})
+		defer root.Dispose()
+		tree := NewTree(root, shared)
+		tree.Resize(Size{Width: 100, Height: 100}, Geometry{})
+		tree.Mount(func(*Scope) Node { return GPUView{} })
+		tree.Commit()
+		tree.SetPlatform(own)
+		tree.gpuSubmit(driver.GPUFrame{})
+		if own.gpuSubmit != 1 || shared.gpuSubmit != 0 {
+			t.Fatalf("own=%d shared=%d, want own=1 shared=0", own.gpuSubmit, shared.gpuSubmit)
+		}
+		custom := 0
+		tree.SetGPUSubmitter(func(driver.GPUFrame) { custom++ })
+		tree.SetPlatform(shared)
+		tree.gpuSubmit(driver.GPUFrame{})
+		if custom != 1 || shared.gpuSubmit != 0 {
+			t.Fatalf("custom=%d shared=%d, want a set submitter kept", custom, shared.gpuSubmit)
+		}
+	})
+
 	t.Run("gpu view", func(t *testing.T) {
 		spy := run(t, true, func(*Scope) Node { return GPUView{} })
 		if spy.gpu == 0 || spy.shaders != 0 || spy.canvas != 0 || spy.video != 0 || spy.web != 0 || spy.native != 0 {

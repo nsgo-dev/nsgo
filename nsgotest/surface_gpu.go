@@ -2,7 +2,7 @@ package nsgotest
 
 import "image"
 
-// GPUReadPixels returns this window's independent software GPU snapshot, as App.GPUReadPixels does for the main window.
+// GPUReadPixels returns the pixels of this window's GPU view, as App.GPUReadPixels does for the main window.
 func (s *Surface) GPUReadPixels(selector string) (*image.RGBA, error) {
 	s.app.t.Helper()
 	return s.open().GPUReadPixels(selector)

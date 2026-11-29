@@ -152,8 +152,16 @@ func (t *Tree) mountGPU(cx *Scope, parent *node, v GPUView) {
 	}
 }
 
+// SetPlatform names the backend surface t mounts on, whose optional features t connects as it needs them, such as its GPU views' frames. Called by internal/engine; never by apps.
+func (t *Tree) SetPlatform(p any) {
+	t.platform = p
+	if t.reconnectGPU != nil {
+		t.reconnectGPU()
+	}
+}
+
 // SetGPUSubmitter connects the off-commit GPU frame submission hook for this
 // surface. Called by internal/engine and nsgotest; never by apps.
 func (t *Tree) SetGPUSubmitter(fn func(driver.GPUFrame)) {
-	t.gpuSubmit = fn
+	t.gpuSubmit, t.gpuAuto = fn, false
 }

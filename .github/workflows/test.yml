@@ -114,6 +114,9 @@ jobs:
       - name: Test terminal actions on macOS
         if: matrix.shard == 1
         run: go tool nsgo test -target macos -run '^TestTerminal(KeybindOverridesZoomAndFocus|DefaultContextMenuActionsAndLanguage|SecondaryClickPolicyAndCustomMenu)$' -screenshots terminal-actions-screenshots ./base/terminal -- -count=1
+      - name: Test GPU view pixels on macOS
+        if: matrix.shard == 2
+        run: go tool nsgo test -target macos -screenshots gpu-screenshots ./internal/testhost/testdata/gpupixels
       - name: Run the many-sprite and mesh canvas scenarios
         if: matrix.shard == 1
         env:
@@ -128,6 +131,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gallery.xml
             gallery-screenshots
+            gpu-screenshots
             formula-screenshots
             terminal-actions-screenshots
           if-no-files-found: warn

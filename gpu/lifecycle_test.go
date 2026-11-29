@@ -695,3 +695,40 @@ func TestClosedRetainedResourcesNotRestoredAfterDeviceLoss(t *testing.T) {
 		t.Fatalf("expected closed resources to stay invalid after restore")
 	}
 }
+
+// TestGPUDesktopWindowShowingInactiveDraws checks that a desktop window's GPU view draws once it shows, focused or not: a macOS window is in the background until it is ordered in, then inactive while another app has the focus (#2760).
+func TestGPUDesktopWindowShowingInactiveDraws(t *testing.T) {
+	env := func(lc core.Lifecycle) core.Environment {
+		return core.Environment{OS: core.OSMacOS, GPU: true, Lifecycle: lc}
+	}
+	frames, resumes := 0, 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return gpu.View(cx, gpu.ViewProps{
+			TestID: "viewport", Style: core.Style{FlexGrow: 1},
+			OnFrame: func(f *gpu.Frame) {
+				frames++
+				pass := f.BeginRenderPass(gpu.RenderPassDesc{})
+				pass.ClearColor(core.RGB(0xff0000))
+				pass.End()
+				f.Submit()
+			},
+			OnResume: func() { resumes++ },
+		})
+	}, nsgotest.Size(64, 64), nsgotest.ManualFrames(), nsgotest.Environment(env(core.LifecycleBackground)))
+	app.Advance(16 * time.Millisecond)
+	if frames != 0 || len(app.GPUFrames()) != 0 {
+		t.Fatalf("drew %d frames, submitted %d, in the background", frames, len(app.GPUFrames()))
+	}
+	app.SetEnvironment(env(core.LifecycleInactive))
+	app.Advance(16 * time.Millisecond)
+	if resumes != 1 || frames == 0 || len(app.GPUFrames()) == 0 {
+		t.Fatalf("an inactive window resumed %d times, drew %d frames and submitted %d; want it to draw", resumes, frames, len(app.GPUFrames()))
+	}
+	img, err := app.GPUReadPixels("id:viewport")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := img.RGBAAt(32, 32); got != (color.RGBA{R: 255, A: 255}) {
+		t.Fatalf("center pixel = %v, want red", got)
+	}
+}
