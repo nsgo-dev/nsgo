@@ -17,7 +17,10 @@ func TestPinProcessStart(t *testing.T) {
 		}
 		seen := make(chan time.Time, 1)
 		app := Start(t, func(*core.Scope) core.Node {
-			seen <- core.ProcessStart()
+			select {
+			case seen <- core.ProcessStart():
+			default:
+			}
 			return core.View{}
 		})
 		if got := <-seen; got != stamp {
