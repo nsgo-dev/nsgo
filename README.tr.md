@@ -144,7 +144,7 @@ Kodlama ajanları NSGo'yu `bunx skills add nsgo-dev/nsgo` becerisinden öğrenir
 Oyunlar için [NSGo Game](https://github.com/nsgo-dev/game), NSGo üzerinde Go ile 2D ve 3D oyunlar geliştirir; sahne düzenleyici ve proje şablonları içerir. 2D platform oyunu gibi bir şablonla başlayın ya da [şablonlarından](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md) başka birini seçin:
 
 ```sh
-nsgo init -template github.com/nsgo-dev/game/template/platformer2d -module example.com/mygame mygame
+nsgo init -template github.com/nsgo-dev/game/template/platformer2d mygame
 ```
 
 ## Geliştirme

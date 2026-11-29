@@ -144,7 +144,7 @@ Les agents de code apprennent NSGo grâce à sa skill, `bunx skills add nsgo-dev
 Pour les jeux, [NSGo Game](https://github.com/nsgo-dev/game) crée des jeux 2D et 3D sur NSGo en Go, avec un éditeur de scènes et des modèles de projet. Partez de l'un d'eux, comme le jeu de plateforme 2D, ou choisissez-en un autre parmi [ses modèles](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md) :
 
 ```sh
-nsgo init -template github.com/nsgo-dev/game/template/platformer2d -module example.com/mygame mygame
+nsgo init -template github.com/nsgo-dev/game/template/platformer2d mygame
 ```
 
 ## Développement
