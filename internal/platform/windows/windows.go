@@ -439,8 +439,12 @@ type window struct {
 	// applying is set while batches are applied; resized is the commit
 	// at a size resize stopped waiting for, until it lands.
 	applying bool
-	resized  <-chan struct{}
-	scale    float64 // pixels per point
+	// reapply says a drain was asked for while applying: what it would
+	// have taken waits for the applying one, as the queue wakes once per
+	// drain.
+	reapply bool
+	resized <-chan struct{}
+	scale   float64 // pixels per point
 	// placing is set while setWindowPosAt moves the window to pixels it chose (wmDPIChanged).
 	placing bool
 	// Frame motion belongs to panels; a newer frame request can land in synchronous WM_SIZE.
@@ -1318,16 +1322,24 @@ func (w *window) RequestFrame() {
 // a batch is being applied: one can resize the window.
 func (w *window) applyBatches() {
 	if w.applying {
+		w.reapply = true
 		return
 	}
 	w.applying = true
+	w.reapply = false
 	defer func() { w.applying = false }()
 	done := w.measuring(true)
-	for _, b := range w.batches.Drain() {
-		if w.hud != nil && !b.Sent.IsZero() {
-			w.hud.monitor.RecordLatency(time.Since(b.Sent))
+	for batches := w.batches.Drain(); len(batches) > 0; batches = w.batches.Drain() {
+		for _, b := range batches {
+			if w.hud != nil && !b.Sent.IsZero() {
+				w.hud.monitor.RecordLatency(time.Since(b.Sent))
+			}
+			driver.Apply(b, w.apply)
 		}
-		driver.Apply(b, w.apply)
+		if !w.reapply {
+			break
+		}
+		w.reapply = false
 	}
 	done()
 }

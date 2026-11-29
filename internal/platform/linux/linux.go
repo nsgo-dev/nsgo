@@ -208,6 +208,8 @@ type window struct {
 	tasks []func()
 	// applying prevents a size allocation caused while a mount batch is being applied from recursively draining the batch queue.
 	applying bool
+	// reapply says a drain was asked for while applying: what it would have taken waits for the applying one, as the queue wakes once per drain.
+	reapply bool
 	// allocating counts the surface's size allocations in progress, which drain mount batches as they resize (resize).
 	allocating int
 	// deferAllocate counts synchronous resize drains inside allocateSurface: while positive, queueAllocate marks the Go view tree for immediate placement in the same size_allocate pass instead of calling gtk_widget_queue_allocate on widgets GTK is allocating.
@@ -955,20 +957,28 @@ func applyCallback(data uintptr) int32 {
 // applyBatches applies every mount batch currently queued for the window. A resize may call this from GTK's allocation callback while it waits for the engine's matching commit, so keep the drain re-entrancy safe.
 func (w *window) applyBatches() {
 	if w.applying {
+		w.reapply = true
 		return
 	}
 	w.applying = true
+	w.reapply = false
 	defer func() { w.applying = false }()
 	done := w.measuring(true)
-	for _, b := range w.batches.Drain() {
-		if w.destroyPending {
-			// Nothing follows the surface's last item.
+	for batches := w.batches.Drain(); len(batches) > 0; batches = w.batches.Drain() {
+		for _, b := range batches {
+			if w.destroyPending {
+				// Nothing follows the surface's last item.
+				break
+			}
+			if w.hud != nil && !b.Sent.IsZero() {
+				w.hud.monitor.RecordLatency(time.Since(b.Sent))
+			}
+			driver.Apply(b, w.apply)
+		}
+		if !w.reapply || w.destroyPending {
 			break
 		}
-		if w.hud != nil && !b.Sent.IsZero() {
-			w.hud.monitor.RecordLatency(time.Since(b.Sent))
-		}
-		driver.Apply(b, w.apply)
+		w.reapply = false
 	}
 	done()
 }

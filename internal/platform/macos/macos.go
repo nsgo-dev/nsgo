@@ -366,6 +366,9 @@ type surface struct {
 	dragTarget  *view           // the view files are dragged over
 	dragFiles   bool            // whether the drag carries files
 	applying    bool            // whether batches are applying
+	// reapply says a nested run loop delivered Mount's wakeup while
+	// batches applied: what it queued waits for the applying call.
+	reapply bool
 	// repick says a batch may have changed what is under the mouse;
 	// repicking that a scroll put the pick off, until repickAt.
 	repick    bool
@@ -3988,6 +3991,10 @@ func (s *surface) applyQueued() {
 // own, outside a frame's.
 func (s *surface) applyBatches(budget time.Duration, alone bool) {
 	if s.applying {
+		// A batch spun a run loop, as performClose: does on a key window,
+		// which delivered this wakeup. Mount wakes once per drain, so the
+		// applying call takes what it queued.
+		s.reapply = true
 		return
 	}
 	s.waiting = append(s.waiting, s.batches.Drain()...)
@@ -4005,6 +4012,10 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 			s.perf.RecordLatency(time.Since(b.Sent))
 		}
 		driver.Apply(b, s.apply)
+		if s.reapply {
+			s.reapply = false
+			s.waiting = append(s.waiting, s.batches.Drain()...)
+		}
 		if budget > 0 && time.Since(start) >= budget {
 			break
 		}
