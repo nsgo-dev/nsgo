@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -296,6 +297,9 @@ func uploadGooglePlayBundle(ctx context.Context, c *googlePlayClient, app apk.Bu
 	if o.fraction != nil {
 		release.Status = "inProgress"
 		release.UserFraction = o.fraction
+		// Keep only the completed release that serves everyone else; drafts and
+		// halted releases would otherwise be sent back with the new one.
+		current.Releases = slices.DeleteFunc(current.Releases, func(r playRelease) bool { return r.Status != "completed" })
 	} else {
 		current.Releases = current.Releases[:0]
 	}
@@ -306,8 +310,9 @@ func uploadGooglePlayBundle(ctx context.Context, c *googlePlayClient, app apk.Bu
 	return c.commitEdit(ctx, editPath, o.changesNotSentForReview)
 }
 
-// updateGooglePlayRollout changes the only staged release in place. Other
-// releases on the track, including the serving fallback, are left untouched.
+// updateGooglePlayRollout changes the only staged release in place. Increase,
+// halt and resume leave the other releases on the track, including the serving
+// fallback, untouched; complete leaves the completed release alone on it.
 func updateGooglePlayRollout(ctx context.Context, c *googlePlayClient, pkg string, o playPublishOptions) (err error) {
 	if err := o.validate(); err != nil {
 		return err
@@ -358,6 +363,8 @@ func updateGooglePlayRollout(ctx context.Context, c *googlePlayClient, pkg strin
 			staged.Status = "completed"
 			staged.UserFraction = nil
 			staged.CountryTargeting = nil
+			// The completed release now serves everyone, replacing the previous one.
+			current.Releases = []playRelease{*staged}
 		}
 	}
 	if err := c.writeTrack(ctx, editPath, current); err != nil {

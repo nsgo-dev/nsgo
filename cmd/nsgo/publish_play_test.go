@@ -1140,7 +1140,8 @@ google_play:
 			o.track = "production"
 			o.client = mockPlay(t, []playExchange{
 				{http.MethodPost, testPlayEdits, `{}`, `{"id":"edit1"}`, 0},
-				{http.MethodGet, testPlayProd, "", prefix + previous + `]}`, 0},
+				// A notes-only draft and a halted release do not survive either upload.
+				{http.MethodGet, testPlayProd, "", prefix + previous + `,{"status":"draft","releaseNotes":[{"language":"en-US","text":"Draft notes"}]},{"versionCodes":["17"],"status":"halted"}]}`, 0},
 				{http.MethodPost, testPlayUpload, bundle.String(), `{"versionCode":19}`, 0},
 				{http.MethodPut, testPlayProd, tc.body, `{}`, 0},
 				{http.MethodPost, testPlayEdit + ":commit" + tc.commitQuery, "", `{"id":"edit1"}`, 0},
@@ -1172,7 +1173,7 @@ func TestPlayRolloutActions(t *testing.T) {
 		{"increase", active, strings.Replace(active, `"userFraction":0.1`, `"userFraction":0.3`, 1), &fraction},
 		{"halt", active, halted, nil},
 		{"resume", halted, active, nil},
-		{"complete", active, prefix + `completed","name":"Current"` + suffix, nil},
+		{"complete", active, `{"track":"production","releases":[{"versionCodes":["19"],"status":"completed","name":"Current"` + suffix, nil},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			c := mockPlay(t, []playExchange{
