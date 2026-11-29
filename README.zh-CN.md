@@ -144,7 +144,7 @@ NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases]
 做游戏可以用 [NSGo Game](https://github.com/nsgo-dev/game)，它在 NSGo 上用 Go 开发 2D 和 3D 游戏，带场景编辑器和项目模板。可以从模板开始，例如 2D 平台跳跃，其他模板见[模板列表](https://github.com/nsgo-dev/game/blob/main/docs/zh/templates.md)：
 
 ```sh
-nsgo init -template github.com/nsgo-dev/game/template/platformer2d mygame
+nsgo init platformer2d mygame
 ```
 
 ## 开发

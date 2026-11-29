@@ -144,7 +144,7 @@ Coding agents learn NSGo from its skill, `bunx skills add nsgo-dev/nsgo`, and re
 For games, [NSGo Game](https://github.com/nsgo-dev/game) builds 2D and 3D games on NSGo in Go, with a scene editor and project templates. Start from one, such as the 2D platformer, or pick another from [its templates](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md):
 
 ```sh
-nsgo init -template github.com/nsgo-dev/game/template/platformer2d mygame
+nsgo init platformer2d mygame
 ```
 
 ## Development

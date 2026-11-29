@@ -144,7 +144,7 @@ NSGo は開発の初期段階にあり、API はまだ安定していません�
 ゲームには [NSGo Game](https://github.com/nsgo-dev/game) があり、NSGo の上で Go を使って 2D と 3D のゲームを作れます。シーンエディターとプロジェクトテンプレート付きです。2D プラットフォーマーなどのテンプレートから始められ、ほかは[テンプレート一覧](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md)にあります：
 
 ```sh
-nsgo init -template github.com/nsgo-dev/game/template/platformer2d mygame
+nsgo init platformer2d mygame
 ```
 
 ## 開発
