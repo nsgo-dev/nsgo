@@ -64,14 +64,14 @@ func TestParseFragment(t *testing.T) {
 		t.Errorf("added bullets %q", got)
 	}
 	for data, want := range map[string]string{
-		"- No heading.\n":                      "under a ### heading",
-		"### Improved\n- Something.\n":         "one of Breaking, Added",
-		"## Fixed\n- Something.\n":             "one of Breaking, Added",
-		"### Fixed\n- One line\n  continued\n": "only a Breaking bullet",
+		"- No heading.\n":                       "under a ### heading",
+		"### Improved\n- Something.\n":          "one of Breaking, Added",
+		"## Fixed\n- Something.\n":              "one of Breaking, Added",
+		"### Fixed\n- One line\n  continued\n":  "only a Breaking bullet",
 		"### Breaking\n  Not after a bullet.\n": "only ### headings",
-		"### Fixed\n":                          "no bullets",
-		"### Fixed\n-\n":                       "only ### headings",
-		"":                                     "no bullets",
+		"### Fixed\n":                           "no bullets",
+		"### Fixed\n-\n":                        "only ### headings",
+		"":                                      "no bullets",
 	} {
 		if _, err := parseFragment("x.md", []byte(data)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want an error containing %q", data, err, want)
