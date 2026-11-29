@@ -191,6 +191,15 @@ func TestTextsArePlacedByAlignAndBaseline(t *testing.T) {
 	if op := d.Ops[len(d.Ops)-1]; op.X1 != -6 {
 		t.Fatalf("restore lost the alignment: %+v", op)
 	}
+	// Right is end and left is start, whatever the text's direction.
+	d.SetTextAlign(TextAlignRight).FillText("ab", 0, 0, font)
+	if op := d.Ops[len(d.Ops)-1]; op.X1 != -12 {
+		t.Fatalf("right-aligned text = %+v, want 12 left of 0", op)
+	}
+	d.SetTextAlign(TextAlignLeft).StrokeText("שלום", 0, 0, font)
+	if op := d.Ops[len(d.Ops)-1]; op.X1 != 0 {
+		t.Fatalf("left-aligned right-to-left text = %+v, want at 0", op)
+	}
 	if w := d.MeasureText("abc", font); w != 18 {
 		t.Fatalf("width = %v, want 18", w)
 	}

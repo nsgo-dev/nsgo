@@ -315,3 +315,41 @@ func TestWindowlessTextBoxWrapsAndCenters(t *testing.T) {
 		t.Fatalf("ink reaches y %d, below the last line's bottom %d", maxY, bottom)
 	}
 }
+
+func TestWindowlessTextAlignsRightAndLeft(t *testing.T) {
+	requireWindowlessHost(t)
+	const w, h = 200, 40
+	font := core.Font{Size: 20}
+	// ink is the horizontal span of the pixels a text drew.
+	ink := func(align core.TextAlign, text string, x float32) (int, int) {
+		t.Helper()
+		d := core.NewDrawing(PlatformTextEngine())
+		d.SetFillColor(core.RGB(0)).SetTextAlign(align).FillText(text, x, 28, font)
+		img, err := Render(d, core.Size{Width: w, Height: h}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		minX, maxX := w, -1
+		for y := range h {
+			for x := range w {
+				if img.RGBAAt(x, y).A != 0 {
+					minX, maxX = min(minX, x), max(maxX, x)
+				}
+			}
+		}
+		if maxX < 0 {
+			t.Fatalf("%v text drew no pixels", align)
+		}
+		return minX, maxX
+	}
+	if minX, maxX := ink(core.TextAlignRight, "Hello", 190); maxX > 190 || maxX < 185 || minX < 100 {
+		t.Fatalf("right-aligned ink spans x %d–%d, want it ending at 190", minX, maxX)
+	}
+	endMin, endMax := ink(core.TextAlignEnd, "Hello", 190)
+	if rightMin, rightMax := ink(core.TextAlignRight, "Hello", 190); rightMin != endMin || rightMax != endMax {
+		t.Fatalf("right-aligned ink spans x %d–%d, end-aligned %d–%d", rightMin, rightMax, endMin, endMax)
+	}
+	if minX, maxX := ink(core.TextAlignLeft, "שלום", 10); minX < 10 || minX > 15 || maxX > 100 {
+		t.Fatalf("left-aligned right-to-left ink spans x %d–%d, want it starting at 10", minX, maxX)
+	}
+}

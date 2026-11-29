@@ -1244,12 +1244,13 @@ func (d *Drawing) drawText(kind DrawKind, text string, x, y float32, font Font) 
 	op := DrawOp{Kind: kind, Text: text, X: x, Y: y, Font: font}
 	t := d.tracked()
 	op.TextAlign, op.TextBaseline = t.st.align, t.st.baseline
-	if op.TextAlign == TextAlignCenter || op.TextAlign == TextAlignEnd || op.TextBaseline != BaselineAlphabetic {
+	if op.TextAlign == TextAlignCenter || op.TextAlign == TextAlignEnd || op.TextAlign == TextAlignRight ||
+		op.TextBaseline != BaselineAlphabetic {
 		m := d.TextMetrics(text, font)
 		switch op.TextAlign {
 		case TextAlignCenter:
 			op.X1 = -m.Width / 2
-		case TextAlignEnd:
+		case TextAlignEnd, TextAlignRight:
 			op.X1 = -m.Width
 		}
 		switch op.TextBaseline {
