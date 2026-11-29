@@ -140,7 +140,11 @@ Die [Dokumentation](https://nsgo.dev/de/docs/) behandelt Komponenten und Zustand
 
 Coding-Agents lernen NSGo über seinen Skill, `bunx skills add nsgo-dev/nsgo`, und lesen die Dokumentation als Markdown über [llms.txt](https://nsgo.dev/llms.txt).
 
-Für Spiele erstellt [NSGo Game](https://github.com/nsgo-dev/game) 2D- und 3D-Spiele auf NSGo in Go, mit Szeneneditor und Projektvorlagen.
+Für Spiele erstellt [NSGo Game](https://github.com/nsgo-dev/game) 2D- und 3D-Spiele auf NSGo in Go, mit Szeneneditor und Projektvorlagen. Beginne mit einer davon, etwa dem 2D-Platformer, oder wähle eine andere aus [seinen Vorlagen](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md):
+
+```sh
+nsgo init -template github.com/nsgo-dev/game/template/platformer2d -module example.com/mygame mygame
+```
 
 ## Entwicklung
 

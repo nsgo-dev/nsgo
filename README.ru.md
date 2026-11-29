@@ -140,7 +140,11 @@ NSGo находится на ранней стадии, и его API пока �
 
 ИИ-агенты для программирования изучают NSGo по его навыку, `bunx skills add nsgo-dev/nsgo`, и читают документацию в Markdown через [llms.txt](https://nsgo.dev/llms.txt).
 
-Для игр есть [NSGo Game](https://github.com/nsgo-dev/game): 2D- и 3D-игры на NSGo на Go, с редактором сцен и шаблонами проектов.
+Для игр есть [NSGo Game](https://github.com/nsgo-dev/game): 2D- и 3D-игры на NSGo на Go, с редактором сцен и шаблонами проектов. Начните с шаблона, например 2D-платформера, или выберите другой из [списка шаблонов](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md):
+
+```sh
+nsgo init -template github.com/nsgo-dev/game/template/platformer2d -module example.com/mygame mygame
+```
 
 ## Разработка
 

@@ -140,7 +140,11 @@ NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases]
 
 编程智能体可以通过 NSGo 的技能学习它（`bunx skills add nsgo-dev/nsgo`），并从 [llms.txt](https://nsgo.dev/llms.txt) 以 Markdown 阅读文档。
 
-做游戏可以用 [NSGo Game](https://github.com/nsgo-dev/game)，它在 NSGo 上用 Go 开发 2D 和 3D 游戏，带场景编辑器和项目模板。
+做游戏可以用 [NSGo Game](https://github.com/nsgo-dev/game)，它在 NSGo 上用 Go 开发 2D 和 3D 游戏，带场景编辑器和项目模板。可以从模板开始，例如 2D 平台跳跃，其他模板见[模板列表](https://github.com/nsgo-dev/game/blob/main/docs/zh/templates.md)：
+
+```sh
+nsgo init -template github.com/nsgo-dev/game/template/platformer2d -module example.com/mygame mygame
+```
 
 ## 开发
 
