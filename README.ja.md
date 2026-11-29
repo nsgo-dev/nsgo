@@ -140,7 +140,7 @@ NSGo は開発の初期段階にあり、API はまだ安定していません�
 
 コーディングエージェントは NSGo のスキル（`bunx skills add nsgo-dev/nsgo`）で NSGo を学び、[llms.txt](https://nsgo.dev/llms.txt) からドキュメントを Markdown で読めます。
 
-ゲームには [NSGo Game](https://github.com/nsgo-dev/game) があり、固定ステップのループ、入力アクション、スプライト、タイルマップ、シーンを提供します。まず 2D、次に 3D です。
+ゲームには [NSGo Game](https://github.com/nsgo-dev/game) があり、NSGo の上で Go を使って 2D と 3D のゲームを作れます。シーンエディターとプロジェクトテンプレート付きです。
 
 ## 開発
 

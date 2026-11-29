@@ -140,7 +140,7 @@ NSGo는 초기 단계이며 API는 아직 안정적이지 않습니다. 각 릴�
 
 코딩 에이전트는 NSGo의 스킬(`bunx skills add nsgo-dev/nsgo`)로 NSGo를 익히고, [llms.txt](https://nsgo.dev/llms.txt)에서 문서를 Markdown으로 읽을 수 있습니다.
 
-게임에는 [NSGo Game](https://github.com/nsgo-dev/game)이 고정 스텝 루프, 입력 액션, 스프라이트, 타일맵, 씬을 제공하며, 2D를 먼저 지원하고 이어서 3D를 지원합니다.
+게임에는 [NSGo Game](https://github.com/nsgo-dev/game)으로 NSGo 위에서 Go로 2D와 3D 게임을 만들 수 있으며, 씬 에디터와 프로젝트 템플릿을 제공합니다.
 
 ## 개발
 

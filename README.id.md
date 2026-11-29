@@ -140,7 +140,7 @@ NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo
 
 Agen pemrograman mempelajari NSGo dari skill-nya, `bunx skills add nsgo-dev/nsgo`, dan membaca dokumentasi dalam format Markdown dari [llms.txt](https://nsgo.dev/llms.txt).
 
-Untuk game, [NSGo Game](https://github.com/nsgo-dev/game) menambahkan loop langkah tetap, aksi input, sprite, tilemap, dan scene, dimulai dari 2D lalu 3D.
+Untuk game, [NSGo Game](https://github.com/nsgo-dev/game) membangun game 2D dan 3D di atas NSGo dengan Go, lengkap dengan editor scene dan template proyek.
 
 ## Pengembangan
 

@@ -140,7 +140,7 @@ NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](h
 
 Kodlama ajanları NSGo'yu `bunx skills add nsgo-dev/nsgo` becerisinden öğrenir ve belgeleri [llms.txt](https://nsgo.dev/llms.txt) üzerinden Markdown olarak okur.
 
-Oyunlar için [NSGo Game](https://github.com/nsgo-dev/game) sabit adımlı döngü, girdi eylemleri, sprite'lar, tilemap'ler ve sahneler ekler; önce 2D, ardından 3D.
+Oyunlar için [NSGo Game](https://github.com/nsgo-dev/game), NSGo üzerinde Go ile 2D ve 3D oyunlar geliştirir; sahne düzenleyici ve proje şablonları içerir.
 
 ## Geliştirme
 

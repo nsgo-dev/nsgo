@@ -140,7 +140,7 @@ NSGo còn ở giai đoạn đầu và API chưa ổn định. [Releases](https:/
 
 Các coding agent học NSGo từ skill của nó, `bunx skills add nsgo-dev/nsgo`, và đọc tài liệu dạng Markdown từ [llms.txt](https://nsgo.dev/llms.txt).
 
-Để làm game, [NSGo Game](https://github.com/nsgo-dev/game) bổ sung vòng lặp bước cố định, hành động nhập liệu, sprite, tilemap và scene, trước tiên là 2D rồi đến 3D.
+Để làm game, [NSGo Game](https://github.com/nsgo-dev/game) xây dựng game 2D và 3D trên NSGo bằng Go, kèm trình chỉnh sửa scene và các template dự án.
 
 ## Phát triển
 
