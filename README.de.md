@@ -140,6 +140,8 @@ Die [Dokumentation](https://nsgo.dev/de/docs/) behandelt Komponenten und Zustand
 
 Coding-Agents lernen NSGo über seinen Skill, `bunx skills add nsgo-dev/nsgo`, und lesen die Dokumentation als Markdown über [llms.txt](https://nsgo.dev/llms.txt).
 
+Für Spiele ergänzt [NSGo Game](https://github.com/nsgo-dev/game) eine Schleife mit festem Zeitschritt, Eingabeaktionen, Sprites, Tilemaps und Szenen, zuerst in 2D und dann in 3D.
+
 ## Entwicklung
 
 ```sh

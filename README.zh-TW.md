@@ -140,6 +140,8 @@ NSGo 仍處於早期階段，API 尚未穩定。各版本的變更請見 [Releas
 
 程式設計代理可以透過 NSGo 的技能學習它（`bunx skills add nsgo-dev/nsgo`），並從 [llms.txt](https://nsgo.dev/llms.txt) 以 Markdown 閱讀文件。
 
+做遊戲可以用 [NSGo Game](https://github.com/nsgo-dev/game)，它提供固定步長迴圈、輸入動作、精靈、瓦片地圖和場景，先做 2D，再做 3D。
+
 ## 開發
 
 ```sh

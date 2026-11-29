@@ -140,6 +140,8 @@ The [docs](https://nsgo.dev/docs/) cover components and state, layout, styles, n
 
 Coding agents learn NSGo from its skill, `bunx skills add nsgo-dev/nsgo`, and read the docs as Markdown from [llms.txt](https://nsgo.dev/llms.txt).
 
+For games, [NSGo Game](https://github.com/nsgo-dev/game) adds a fixed-step loop, input actions, sprites, tilemaps and scenes, 2D first and then 3D.
+
 ## Development
 
 ```sh

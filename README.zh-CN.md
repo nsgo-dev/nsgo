@@ -140,6 +140,8 @@ NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases]
 
 编程智能体可以通过 NSGo 的技能学习它（`bunx skills add nsgo-dev/nsgo`），并从 [llms.txt](https://nsgo.dev/llms.txt) 以 Markdown 阅读文档。
 
+做游戏可以用 [NSGo Game](https://github.com/nsgo-dev/game)，它提供固定步长循环、输入动作、精灵、瓦片地图和场景，先做 2D，再做 3D。
+
 ## 开发
 
 ```sh
