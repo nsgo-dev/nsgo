@@ -32,6 +32,24 @@ func LayerGeometry(layer, root objc.ID) (driver.Matrix3D, driver.Size, bool) {
 	if a, b := layer.Send(Sel("presentationLayer")), root.Send(Sel("presentationLayer")); a != 0 && b != 0 {
 		layer, root = a, b
 	}
+	return layerGeometry(layer, root)
+}
+
+// layerGeometryUncommitted reports whether layer's geometry in root has changed since Core Animation last committed: the presentation layers show the committed state until the next commit, so geometry read now is stale.
+func layerGeometryUncommitted(layer, root objc.ID) bool {
+	if layer == 0 || root == 0 {
+		return false
+	}
+	a, b := layer.Send(Sel("presentationLayer")), root.Send(Sel("presentationLayer"))
+	if a == 0 || b == 0 {
+		return false
+	}
+	pm, ps, pok := layerGeometry(a, b)
+	m, size, ok := layerGeometry(layer, root)
+	return pok != ok || ps != size || pm != m
+}
+
+func layerGeometry(layer, root objc.ID) (driver.Matrix3D, driver.Size, bool) {
 	b := objc.Send[CGRect](layer, Sel("bounds"))
 	r := objc.Send[CGRect](root, Sel("bounds"))
 	var points [4]driver.Point
@@ -91,19 +109,22 @@ func geometryAnimation(animation objc.ID, finite bool) bool {
 // NativeViews yields a surface's mounted views, each ID with its native view, for the geometry helpers below that macOS and iOS share.
 type NativeViews = func(yield func(driver.NodeID, objc.ID) bool)
 
-// ReportLayerGeometry sends observer the presented geometry of each view's layer in root's coordinates, when it observes, and reports whether a layer still animates its geometry, so the surface keeps its frames coming.
+// ReportLayerGeometry sends observer the presented geometry of each view's layer in root's coordinates, when it observes, and reports whether a layer still animates its geometry or has geometry Core Animation has not committed yet, so the surface keeps its frames coming and reports again once the presentation catches up: a non-animated change such as setContentOffset: moves the presentation layers only at the next commit, and nothing else would report it.
 func ReportLayerGeometry(observer *driver.GeometryObserver, root objc.ID, views NativeViews) bool {
 	if !observer.Active() {
 		return false
 	}
 	geometry := map[driver.NodeID]driver.ViewGeometry{}
+	uncommitted := false
 	for id, native := range views {
-		if m, size, ok := LayerGeometry(native.Send(objc.RegisterName("layer")), root); ok {
+		layer := native.Send(objc.RegisterName("layer"))
+		if m, size, ok := LayerGeometry(layer, root); ok {
 			geometry[id] = driver.ViewGeometry{Frame: driver.Bounds{Size: size}, Matrix: m}
 		}
+		uncommitted = uncommitted || layerGeometryUncommitted(layer, root)
 	}
 	observer.Notify(driver.ProjectGeometry(geometry))
-	return LayersAnimating(observer, views)
+	return uncommitted || LayersAnimating(observer, views)
 }
 
 // LayersAnimating reports whether, while observer observes, a view's layer still animates its geometry.
