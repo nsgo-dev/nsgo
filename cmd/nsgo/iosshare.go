@@ -236,6 +236,9 @@ func shareLinkArgs(flags []string, archive, out string) []string {
 // checkShareEntry fails unless the executable's entry point (LC_MAIN) is the stub of NSExtensionMain, so a build App Store Connect would reject stops here.
 func checkShareEntry(path string) error {
 	got, err := machoEntrySymbol(path)
+	if errors.Is(err, errNoMachoMain) {
+		return fmt.Errorf("the share extension %s has no LC_MAIN entry point; App Store Connect requires %s", filepath.Base(path), shareEntry)
+	}
 	if err != nil {
 		return fmt.Errorf("the share extension %s: %w", filepath.Base(path), err)
 	}
@@ -251,6 +254,9 @@ const (
 	machoSection64Len = 80
 	machoSegment64Len = 72
 )
+
+// errNoMachoMain is an executable without LC_MAIN, such as one Go's internal linker writes.
+var errNoMachoMain = errors.New("no LC_MAIN entry point")
 
 // machoEntrySymbol names what a Mach-O executable's LC_MAIN enters: an imported function's name when the entry is the stub that calls it, as an extension's is, or the address otherwise. It reads the stub sections' indirect symbol indices (reserved1 and reserved2), which debug/macho does not expose, from the segment commands.
 func machoEntrySymbol(path string) (string, error) {
@@ -268,7 +274,7 @@ func machoEntrySymbol(path string) (string, error) {
 		}
 	}
 	if !found {
-		return "", errors.New("no LC_MAIN entry point")
+		return "", errNoMachoMain
 	}
 	for _, load := range f.Loads {
 		seg, ok := load.(*macho.Segment)

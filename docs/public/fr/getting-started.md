@@ -36,6 +36,8 @@ go tool nsgo init
 
 `go tool nsgo init -template tsx` écrit à la place une application TSX, et `-template mixed` une application Go dont le point d’entrée TSX utilise ses propres composants Go.
 
+Deux arguments sont le modèle et le répertoire : `nsgo init tsx hello` équivaut à `nsgo init -template tsx hello`. Un nom de modèle qui n'est ni intégré ni un chemin de module, comme `platformer2d`, est le modèle de ce nom de [NSGo Game](https://github.com/nsgo-dev/game), le module `github.com/nsgo-dev/game/template/<name>`, avec un `@version` facultatif : `nsgo init platformer2d mygame`.
+
 Ajoutez des bibliothèques avec `nsgo add <module>` plutôt qu’avec `go get` : il montre ce que recevraient `go.mod` et `go.sum` avant de les écrire, et ne sort jamais le NSGo du projet de ses versions publiées ([Ajouter des bibliothèques](building.md#ajouter-des-bibliothèques)).
 
 ### Modèles issus de modules Go

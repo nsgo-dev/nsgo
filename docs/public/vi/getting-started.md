@@ -36,6 +36,8 @@ go tool nsgo init
 
 `go tool nsgo init -template tsx` tạo một ứng dụng TSX thay thế, còn `-template mixed` tạo một ứng dụng Go mà điểm vào TSX của nó dùng các thành phần Go của chính ứng dụng.
 
+Hai đối số là template và thư mục: `nsgo init tsx hello` tương đương `nsgo init -template tsx hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
+
 Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](building.md#thêm-thư-viện)).
 
 ### Mẫu từ module Go

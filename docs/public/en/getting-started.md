@@ -57,6 +57,8 @@ cd hello
 
 In a module of your own, `nsgo init` without `-module` writes the app into the current directory, and adds NSGo's `require` and `tool` lines to `go.mod` when it lacks them, changing nothing else. A development build of `nsgo`, with no version to require, writes `go.mod` without them and prints the `go get` commands that add them. `nsgo init -template tsx` writes a TSX app instead, and `-template mixed` a Go app whose TSX entry uses Go components of its own.
 
+Two arguments are the template and the directory: `nsgo init tsx hello` is `nsgo init -template tsx hello`. A template name that is neither built in nor a module path, such as `platformer2d`, is the [NSGo Game](https://github.com/nsgo-dev/game) template of that name, the module `github.com/nsgo-dev/game/template/<name>`, with an optional `@version`: `nsgo init platformer2d mygame`.
+
 ### The project's NSGo
 
 The `tool` line in `go.mod` pins the project to the version of NSGo it requires; `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` writes it into a module that lacks it. Inside the project, an installed `nsgo` at another version runs the pinned one, `go tool nsgo`, with the same arguments, so everyone builds the project with the same NSGo whatever they installed; `nsgo version` says which ran ([The module's nsgo](building.md#the-modules-nsgo)). `go tool nsgo` also works on its own, without installing anything, as in CI and for teammates who have not installed `nsgo`:

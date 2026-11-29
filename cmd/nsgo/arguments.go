@@ -22,10 +22,18 @@ func parseCommand(fs *flag.FlagSet, args []string, paths int) error {
 		return nil
 	}
 	if paths > 0 {
-		if err := misplacedFlags(fs, fs.Args()[:paths], fs.Args()[paths:], nil); err != nil {
+		// The positional arguments are those before the first flag left after them, up to paths of them.
+		n := 0
+		for n < paths && !strings.HasPrefix(fs.Arg(n), "-") {
+			n++
+		}
+		if err := misplacedFlags(fs, fs.Args()[:n], fs.Args()[n:], nil); err != nil {
 			return err
 		}
-		return fmt.Errorf("%s: takes one path, not %q as well", fs.Name(), fs.Arg(paths))
+		if paths == 1 {
+			return fmt.Errorf("%s: takes one path, not %q as well", fs.Name(), fs.Arg(paths))
+		}
+		return fmt.Errorf("%s: takes at most %d arguments, not %q as well", fs.Name(), paths, fs.Arg(paths))
 	}
 	return fmt.Errorf("%s: takes no positional arguments, got %q", fs.Name(), fs.Arg(0))
 }

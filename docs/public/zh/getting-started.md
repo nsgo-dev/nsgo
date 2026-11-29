@@ -57,6 +57,8 @@ cd hello
 
 在已有的模块里，不带 `-module` 的 `nsgo init` 把应用写进当前目录；`go.mod` 缺少 NSGo 的 `require` 和 `tool` 行时会补上，其余内容不变。`nsgo` 的开发构建没有可依赖的版本，写出的 `go.mod` 不含这两行，并打印补上它们的 `go get` 命令。`nsgo init -template tsx` 会生成 TSX 应用，`-template mixed` 则生成一个入口用 TSX、内部使用 Go 组件的应用。
 
+给两个参数时，分别是模板和目录：`nsgo init tsx hello` 等同于 `nsgo init -template tsx hello`。既不是内置模板也不是模块路径的模板名（例如 `platformer2d`）指 [NSGo Game](https://github.com/nsgo-dev/game) 中同名的模板，即模块 `github.com/nsgo-dev/game/template/<name>`，可以加 `@version`：`nsgo init platformer2d mygame`。
+
 ### 项目的 NSGo
 
 `go.mod` 里的 `tool` 行把项目固定在它依赖的 NSGo 版本上；缺少这一行的模块可以用 `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` 写入。在项目里，版本不同的已安装 `nsgo` 会用同样的参数运行固定的那个，即 `go tool nsgo`，所以无论各人安装的是哪个版本，项目都用同一个 NSGo 构建；`nsgo version` 会说明运行的是哪一个（[模块的 nsgo](building.md#模块的-nsgo)）。`go tool nsgo` 也能单独使用，无需安装任何东西，比如在 CI 里，或者给没有安装 `nsgo` 的队友：

@@ -114,9 +114,9 @@ func main() {
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
 		name := fs.String("name", "", "the app's name (default: the directory's)")
 		module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
-		kind := fs.String("template", "go", "the app to write: go, tsx, mixed, or a module path with optional @version and #name")
+		kind := fs.String("template", "go", "the app to write: go, tsx, mixed, an NSGo Game template such as platformer2d, or a module path with optional @version and #name; also the first of two arguments")
 		list := fs.Bool("list", false, "list available templates")
-		if err = parseCommand(fs, args, 1); err != nil {
+		if err = parseCommand(fs, args, 2); err != nil {
 			break
 		}
 		if *list {
@@ -127,7 +127,17 @@ func main() {
 			err = listInitTemplates(ctx, os.Stdout, *kind)
 			break
 		}
+		// One argument is the directory; two are the template and the directory.
 		dir := fs.Arg(0)
+		if fs.NArg() == 2 {
+			templateSet := false
+			fs.Visit(func(f *flag.Flag) { templateSet = templateSet || f.Name == "template" })
+			if templateSet {
+				err = errors.New("init: name the template as the first argument or with -template, not both")
+				break
+			}
+			*kind, dir = fs.Arg(0), fs.Arg(1)
+		}
 		if dir == "" {
 			dir = "."
 		}

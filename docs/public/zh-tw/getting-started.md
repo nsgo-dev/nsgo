@@ -36,6 +36,8 @@ go tool nsgo init
 
 改用 `go tool nsgo init -template tsx` 則會產生 TSX 應用程式，而 `-template mixed` 會產生一個以 TSX 為進入點並使用自有 Go 元件的 Go 應用程式。
 
+給兩個參數時，分別是範本和目錄：`nsgo init tsx hello` 等同於 `nsgo init -template tsx hello`。既不是內建範本也不是模組路徑的範本名稱（例如 `platformer2d`）指 [NSGo Game](https://github.com/nsgo-dev/game) 中同名的範本，即模組 `github.com/nsgo-dev/game/template/<name>`，可以加上 `@version`：`nsgo init platformer2d mygame`。
+
 新增函式庫時，請用 `nsgo add <模組>` 取代 `go get`：它會在寫入前先列出 `go.mod` 與 `go.sum` 將有的變化，而且絕不會把專案的 NSGo 移到正式版本之外（[新增函式庫](building.md#新增函式庫)）。
 
 ### 來自 Go 模組的範本

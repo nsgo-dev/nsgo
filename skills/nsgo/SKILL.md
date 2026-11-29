@@ -28,7 +28,7 @@ nsgo dev           # hot reload; -target web, ios_simulator, android, tvos_simul
 nsgo doctor        # which targets this machine builds and runs, and what it lacks
 ```
 
-Commands are written `nsgo X`, the installed command (`brew install nsgo-dev/tap/nsgo`, `curl -fsSL https://nsgo.dev/install.sh | sh` or `go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest`). Where `nsgo` is not on `PATH`, as in CI, run `go tool nsgo X` in the module instead, at the version its `tool` line, which `nsgo init` writes, pins. In an existing module, `nsgo init` adds only the `require` and `tool` lines `go.mod` lacks.
+Commands are written `nsgo X`, the installed command (`brew install nsgo-dev/tap/nsgo`, `curl -fsSL https://nsgo.dev/install.sh | sh` or `go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest`). Where `nsgo` is not on `PATH`, as in CI, run `go tool nsgo X` in the module instead, at the version its `tool` line, which `nsgo init` writes, pins. In an existing module, `nsgo init` adds only the `require` and `tool` lines `go.mod` lacks. `nsgo init <template> <dir>` takes the template first, as `-template` does; a name that is neither built in nor a module path, such as `platformer2d`, is NSGo Game's template `github.com/nsgo-dev/game/template/<name>`.
 
 Any command `X` that `nsgo` does not build in runs an extension: the module's `go.mod` tool named `X` with `go tool`, else `nsgo-X` on `PATH`; built-ins win. An `nsgo` on `PATH` runs the module's pinned `go tool nsgo` first when the versions differ (`NSGO_NO_DELEGATE=1` turns it off); `nsgo version` says which ran. [Extensions](https://nsgo.dev/docs/building.md#extensions)
 

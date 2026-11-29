@@ -11,10 +11,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 )
+
+// gameTemplates is the module path that, followed by a template's name, is one of NSGo Game's templates, so that nsgo init platformer2d mygame needs no module path.
+const gameTemplates = "github.com/nsgo-dev/game/template/"
+
+const gameTemplateList = "https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md"
+
+var gameTemplateName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(@[^@#/]+)?$`)
+
+// expandGameTemplate turns a template name that is neither built in nor a module path, with an optional @version, into the module of NSGo Game's template of that name.
+func expandGameTemplate(kind string) (string, bool) {
+	if slices.Contains(templates, kind) || !gameTemplateName.MatchString(kind) {
+		return kind, false
+	}
+	return gameTemplates + kind, true
+}
+
+func noTemplateError(kind string) error {
+	return fmt.Errorf("init: no template %q; use %s, an NSGo Game template such as platformer2d (%s), or a module path with optional @version and #name", kind, strings.Join(templates, ", "), gameTemplateList)
+}
 
 func parseModuleTemplate(kind string) (module, version, name string, ok bool) {
 	spec, rawName, hasName := strings.Cut(kind, "#")
@@ -54,12 +74,17 @@ func openModuleTemplateRoot(moduleDir, module, name string) (*os.Root, error) {
 
 // initModuleTemplate writes the template kind names into dir. Its go.mod.tmpl, or else the go.mod init writes as for a built-in template outside any module or with -module, makes dir a new module, which completeModule completes as it does a built-in template's, keeping the template's own lines; otherwise the module enclosing dir, at enclosing, gets the lines it lacks.
 func initModuleTemplate(ctx context.Context, dir, kind string, data initData, enclosing string) error {
+	given := kind
+	kind, game := expandGameTemplate(kind)
 	module, version, name, ok := parseModuleTemplate(kind)
 	if !ok {
-		return fmt.Errorf("init: no template %q; use %s or a module path with optional @version and #name", kind, strings.Join(templates, ", "))
+		return noTemplateError(given)
 	}
 	moduleDir, err := downloadInitModule(ctx, module+"@"+version)
 	if err != nil {
+		if game {
+			return fmt.Errorf("%w: %w", noTemplateError(given), err)
+		}
 		return err
 	}
 	src, err := openModuleTemplateRoot(moduleDir, module, name)
@@ -93,9 +118,11 @@ func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
 		}
 		return nil
 	}
+	given := kind
+	kind, _ = expandGameTemplate(kind)
 	module, version, name, ok := parseModuleTemplate(kind)
 	if !ok {
-		return fmt.Errorf("init: no template %q; use %s or a module path with optional @version and #name", kind, strings.Join(templates, ", "))
+		return noTemplateError(given)
 	}
 	if name != "" {
 		return errors.New("init: -list does not take a #template name")

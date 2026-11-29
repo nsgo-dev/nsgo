@@ -291,3 +291,59 @@ func TestInitModuleNamedTemplates(t *testing.T) {
 		t.Errorf("single-template module list = %q, want %q", got, want)
 	}
 }
+
+// A template name nsgo does not know, such as platformer2d, is the NSGo Game template of that name.
+func TestInitGameTemplateName(t *testing.T) {
+	const module = gameTemplates + "platformer2d"
+	proxy := t.TempDir()
+	for _, version := range []string{"v1.0.0", "v1.1.0"} {
+		addTemplateVersion(t, proxy, module, version, map[string][]byte{
+			"nsgo.yaml": []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
+			"main.go":   []byte("package main\nfunc main() { println(\"" + version + "\") }\n"),
+		})
+	}
+	server := httptest.NewServer(http.FileServer(http.Dir(proxy)))
+	t.Cleanup(server.Close)
+	t.Setenv("GOFLAGS", "-modcacherw")
+	t.Setenv("GOPROXY", server.URL+",direct")
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GONOPROXY", "*")
+	t.Setenv("GOMODCACHE", t.TempDir())
+
+	for kind, want := range map[string]string{"platformer2d": "v1.1.0", "platformer2d@v1.0.0": "v1.0.0"} {
+		dir := filepath.Join(t.TempDir(), "mygame")
+		if err := initApp(t.Context(), dir, "", "example.com/mygame", kind); err != nil {
+			t.Fatalf("initApp(%q): %v", kind, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || !strings.Contains(string(got), want) {
+			t.Errorf("initApp(%q) main.go = %q, %v; want %s", kind, got, err, want)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := listInitTemplates(t.Context(), &buf, "platformer2d"); err != nil || buf.String() != "(default)\n" {
+		t.Errorf("listInitTemplates(platformer2d) = %q, %v; want (default)", buf.String(), err)
+	}
+
+	err := initApp(t.Context(), filepath.Join(t.TempDir(), "mygame"), "", "example.com/mygame", "nosuch")
+	if err == nil || !strings.Contains(err.Error(), `no template "nosuch"`) || !strings.Contains(err.Error(), gameTemplateList) {
+		t.Errorf("initApp(nosuch) = %v, want a refusal naming the template and NSGo Game's list", err)
+	}
+}
+
+func TestExpandGameTemplate(t *testing.T) {
+	for kind, want := range map[string]string{
+		"go":                    "go",
+		"tsx":                   "tsx",
+		"platformer2d":          gameTemplates + "platformer2d",
+		"fps3d@v0.3.1":          gameTemplates + "fps3d@v0.3.1",
+		"example.com/templates": "example.com/templates",
+		"Platformer":            "Platformer",
+		"rpg2d#town":            "rpg2d#town",
+		"../escape":             "../escape",
+	} {
+		if got, _ := expandGameTemplate(kind); got != want {
+			t.Errorf("expandGameTemplate(%q) = %q, want %q", kind, got, want)
+		}
+	}
+}
