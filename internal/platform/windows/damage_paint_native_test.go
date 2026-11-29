@@ -105,3 +105,36 @@ func far(a, b color.RGBA) bool {
 	d := func(x, y uint8) bool { return int(x) > int(y)+3 || int(y) > int(x)+3 }
 	return d(a.R, b.R) || d(a.G, b.G) || d(a.B, b.B) || d(a.A, b.A)
 }
+
+// TestPartialFrameWithNoAreasDrawsNothing checks that a partial frame
+// whose areas are none, as when all it changes lies outside the window,
+// skips the tree and leaves every pixel as it was.
+func TestPartialFrameWithNoAreasDrawsNothing(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	const width, height = 40, 30
+	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
+	root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
+	w.root, w.views = root.id, []*view{nil, root}
+	m := measuring{w: w}
+	m.visit(root, identity, 0, 0, rectF{0, 0, width, height}, true, false)
+	img := drawImage(t, g, width, height, func(p *painter) {
+		p.pushAreas([]rect{}, colorF{0, 0, 1, 1})
+		if !p.skips(root) {
+			t.Error("a frame with no areas draws the tree")
+		}
+		p.draw(root, identity, 0, 0)
+		p.popAreas()
+	}, w)
+	white := color.RGBA{0xff, 0xff, 0xff, 0xff}
+	for y := range img.Rect.Dy() {
+		for x := range img.Rect.Dx() {
+			if c := img.RGBAAt(x, y); far(c, white) {
+				t.Fatalf("%d,%d: %v; want the white it had", x, y, c)
+			}
+		}
+	}
+}

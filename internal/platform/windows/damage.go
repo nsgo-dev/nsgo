@@ -394,10 +394,16 @@ func (p *painter) paintsOwn(v *view) bool {
 }
 
 // pushAreas clips what the pass draws to areas, in pixels, after
-// clearing them to clear; the clip stays until the pass ends.
+// clearing them to clear; the clip stays until the pass ends. With no
+// areas, as when all a frame changes lies outside the window, the pass
+// draws nothing.
 func (p *painter) pushAreas(areas []rect, clear colorF) {
 	k := 1 / p.scale
+	// Non-nil even when empty: nil areas mean a whole frame.
 	p.areas = p.areas[:0]
+	if p.areas == nil {
+		p.areas = make([]rectF, 0, len(areas))
+	}
 	for _, a := range areas {
 		p.areas = append(p.areas, rectF{float32(a.Left) * k, float32(a.Top) * k, float32(a.Right) * k,
 			float32(a.Bottom) * k})
@@ -408,8 +414,11 @@ func (p *painter) pushAreas(areas []rect, clear colorF) {
 		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
 		p.dc.call(rtPopAxisAlignedClip)
 	}
-	if len(p.areas) == 1 {
-		r := p.areas[0]
+	if len(p.areas) <= 1 {
+		var r rectF
+		if len(p.areas) == 1 {
+			r = p.areas[0]
+		}
 		p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
 		p.areaClip = 1
 		return
