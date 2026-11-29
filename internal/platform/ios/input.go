@@ -655,7 +655,8 @@ func setFieldAttributes(f, font, color objc.ID, align int, language string, kern
 	attrs.Send(sel("setObject:forKey:"), color, a.color)
 	if a.paragraph != 0 {
 		para := newParagraph(0, align, language, rtl)
-		para.Send(sel("setLineBreakMode:"), nsLineBreakByClipping)
+		// The value ends in an ellipsis at the field's edge while it is not being edited, as UITextField's own does: clipping only keeps it on one line, and UIKit draws a clipped line on past the field's text rect, under its padding and beyond its edge.
+		para.Send(sel("setLineBreakMode:"), nsLineBreakByTruncatingTail)
 		attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
 		para.Send(selRelease)
 	}
@@ -897,5 +898,5 @@ func (v *view) scrollInputTo(p driver.Point, animated bool) {
 	}
 }
 
-// nsLineBreakByClipping is NSLineBreakByClipping.
-const nsLineBreakByClipping = 2
+// nsLineBreakByTruncatingTail is NSLineBreakByTruncatingTail.
+const nsLineBreakByTruncatingTail = 4
