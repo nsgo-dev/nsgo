@@ -1115,7 +1115,7 @@ type pixelFrame struct {
 	used uint64
 }
 
-// maxCanvasFrames and maxCanvasFramePixels bound the images kept from pixels, but for those the last two passes drew, by count and by the pixels of all of them together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again.
+// maxCanvasFrames and maxCanvasFramePixels bound the images kept from pixels, but for those the last two passes drew, by count and by the pixels of all of them together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again. The bounds do not cap what the last two passes drew, so a canvas drawing more than they hold in a pass keeps two passes of its copies.
 const (
 	maxCanvasFrames      = 8
 	maxCanvasFramePixels = 1 << 23

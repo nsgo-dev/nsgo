@@ -71,7 +71,8 @@ func TestShortSoundsLeaveTheMainThreadFree(t *testing.T) {
 	}
 	t.Logf("play on the main thread: mean %v, p95 %v, longest %v; main-queue waits: longest %v, %d over 4ms",
 		total/plays, handles[plays*95/100], handles[plays-1], waits.longest, waits.long)
-	if longest := handles[plays-1]; longest > 2*time.Millisecond {
-		t.Errorf("a play held the main thread %v", longest)
+	// The 95th percentile, not the longest: one garbage collection or scheduling pause on a shared runner can hold a single play past the bound, while the main-thread engine work this guards against cost every play about 9 ms (#2743).
+	if p95 := handles[plays*95/100]; p95 > 2*time.Millisecond {
+		t.Errorf("plays held the main thread %v at the 95th percentile", p95)
 	}
 }
