@@ -13,10 +13,10 @@ func TestMobileAssetPackIsOutsideBaseResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"nsgo.yaml":                 "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: resources/levels, delivery: install-time}\n",
+		"nsgo.yaml":                  "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: resources/levels, delivery: install-time}\n",
 		"resources/levels/level.txt": "separate",
-		"resources/levels/.env":     "hidden fixture",
-		"resources/icon.txt":        "base",
+		"resources/levels/.env":      "hidden fixture",
+		"resources/icon.txt":         "base",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(data), 0o644); err != nil {
 			t.Fatal(err)

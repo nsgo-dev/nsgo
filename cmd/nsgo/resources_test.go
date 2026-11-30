@@ -40,13 +40,13 @@ func TestPackagedResourceSafety(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	files := map[string]string{
-		"launch":                 "executable fixture",
-		".env":                   "unshipped fixture",
-		".public":                "public dotfile fixture",
-		".git/config":            "unshipped directory fixture",
-		".well-known/site.txt":   "well-known fixture",
-		".well-known/.local":     "unshipped nested dotfile fixture",
-		".well-known/.cache/log": "unshipped nested dot-directory fixture",
+		"launch":                  "executable fixture",
+		".env":                    "unshipped fixture",
+		".public":                 "public dotfile fixture",
+		".git/config":             "unshipped directory fixture",
+		".well-known/site.txt":    "well-known fixture",
+		".well-known/.local":      "unshipped nested dotfile fixture",
+		".well-known/.cache/log":  "unshipped nested dot-directory fixture",
 		".well-known/test.CA.PEM": "public certificate fixture",
 	}
 	for _, tc := range []struct {
@@ -129,7 +129,7 @@ func TestPackagedResourceSafety(t *testing.T) {
 func TestResourcePackagingRefusesUnsafeFiles(t *testing.T) {
 	for _, tc := range []struct {
 		name, file, bytes, allow, reason string
-		link                            bool
+		link                             bool
 	}{
 		{"credential name", "resources/creds/service-account-prod.JSON", "fake", "", "credential-like filename", false},
 		{"private key header", "resources/game.txt", "fixture\n-----BEGIN OPENSSH PRIVATE KEY-----\nnot a key", "", "PEM private-key header", false},
