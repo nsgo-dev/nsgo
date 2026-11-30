@@ -189,6 +189,34 @@ func TestTurnFolds(t *testing.T) {
 	})
 }
 
+// TestTurnAuthors checks that a turn signs the prompt and the answer below
+// them with its user and agent, whose
+// avatars assistive technology skips for the names beside them.
+func TestTurnAuthors(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		app := start(t, e, func(cx *core.Scope) core.Node {
+			return Turn{Status: func() Status { return Completed }, HasFinal: func() bool { return true },
+				Prompt: func(*core.Scope) core.Node { return core.Text{Content: "Question"} },
+				Final:  func(*core.Scope) core.Node { return core.Text{Content: "Answer"} },
+				User:   Author{Name: "Robin Lee"}, Agent: Author{Name: "Helper", Icon: lucide.Sparkles}}
+		})
+		user, agent := app.Find("text:Robin Lee").Bounds().Origin, app.Find("text:Helper").Bounds().Origin
+		question, answer := app.Find("text:Question").Bounds().Origin, app.Find("text:Answer").Bounds().Origin
+		if user.Y <= question.Y || agent.Y <= answer.Y {
+			t.Fatalf("authors at %v and %v, prompt at %v, answer at %v", user, agent, question, answer)
+		}
+		for _, name := range []string{"role:image Robin Lee", "text:RL"} {
+			hidden := false
+			for v := app.Find(name); v != nil && !hidden; v = v.Parent {
+				hidden = v.Props.ElementsHidden
+			}
+			if !hidden {
+				t.Fatalf("assistive technology reads %s beside the name", name)
+			}
+		}
+	})
+}
+
 // TestTurnReadsItsStepsOnce checks that what reads a turn's steps shares one
 // computation of them.
 func TestTurnReadsItsStepsOnce(t *testing.T) {

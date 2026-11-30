@@ -1,6 +1,9 @@
 package main
 
 import (
+	"math/rand/v2"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
@@ -11,8 +14,9 @@ import (
 
 // conversationDemo is ui/chat as an app puts it together: the transcript with
 // a turn in each state it can be in, a panel on the glass, and the composer
-// with its attachments, choices and toolbar. Its controls keep their own state
-// and nothing behind them runs.
+// with its attachments, choices and toolbar. The running turn's reply streams
+// in at a fast pace, its characters fading in. Its controls keep their own
+// state and nothing behind them runs.
 func conversationDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
@@ -43,19 +47,23 @@ func conversationDemo(cx *core.Scope) core.Node {
 	}
 	prompt := func(s scenario) chat.View {
 		return func(*core.Scope) core.Node {
-			var nodes core.Group
+			var files []core.Node
 			if hasImage(s.image) {
-				nodes = append(nodes, chat.AttachmentPreview{Label: tr.ChatPhoto(), Image: s.image})
+				files = append(files, chat.Attachment{Label: chatPhotoFile.name, Detail: chatPhotoFile.size, Image: s.image})
 			}
 			if s.file != nil {
-				nodes = append(nodes, chat.Attachment{Label: s.file.name, Detail: s.file.size})
+				files = append(files, chat.Attachment{Label: s.file.name, Detail: s.file.size})
 			}
-			return append(nodes, core.Text{Content: s.prompt, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13, LineHeight: 19}})
+			text := core.Text{Content: s.prompt, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13, LineHeight: 19}}
+			if files == nil {
+				return text
+			}
+			return core.Group{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: files}, text}
 		}
 	}
-	markdown := func(md string, streaming bool) chat.View {
+	markdown := func(md string) chat.View {
 		return func(*core.Scope) core.Node {
-			return chatMarkdown(func() string { return md }, func() bool { return streaming })
+			return chatMarkdown(func() string { return md }, func() bool { return false })
 		}
 	}
 	thought := func(seconds int, text string) chat.Activity {
@@ -78,7 +86,12 @@ func conversationDemo(cx *core.Scope) core.Node {
 		return []chat.Step{{ID: "work", Title: title, Activities: activities}}
 	}
 	turn := func(status chat.Status, s scenario, steps []chat.Step, final string, footer chat.View) core.Node {
+		agent := s.model
+		if agent == "" {
+			agent = "Swift"
+		}
 		t := chat.Turn{Status: func() chat.Status { return status }, Conversation: state, Prompt: prompt(s), Footer: footer,
+			User: chat.Author{Name: demoPeople[0]}, Agent: chat.Author{Name: string(agent), Icon: lucide.Sparkles},
 			Steps:    func() []chat.Step { return steps },
 			Summary:  func() string { return tr.ChatWorked(0, 12) },
 			Working:  func() string { return tr.ChatWorking(tr.ChatRunning(), 0, 12) },
@@ -92,7 +105,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 				}
 			}}
 		if final != "" {
-			t.Final = markdown(final, false)
+			t.Final = markdown(final)
 		}
 		return t
 	}
@@ -108,6 +121,27 @@ func conversationDemo(cx *core.Scope) core.Node {
 	offline, _, _, _ := script("offline")
 	search, searchSay, searchTool, _ := script("search")
 	files := scenario{prompt: "Draft the launch plan and what goes with it."}
+
+	// reply is the running turn's reply as it streams in, about 140 tokens a
+	// second at an uneven pace, until Stop; Send streams it again.
+	reply := core.NewSignal(cx, "")
+	run := 0
+	streamReply := func() {
+		run++
+		mine := run
+		reply.Set("")
+		tokens := streamTokens(searchSay)
+		var next func(i int)
+		next = func(i int) {
+			if mine != run || i >= len(tokens) || !writing.GetUntracked() {
+				return
+			}
+			reply.Set(reply.GetUntracked() + tokens[i])
+			later(cx, time.Duration(float64(time.Second)/140*(0.2+1.6*rand.Float64())), func() { next(i + 1) })
+		}
+		later(cx, 400*time.Millisecond, func() { next(0) })
+	}
+	streamReply()
 
 	results := []chat.SummaryItem{
 		{ID: "plan", Label: "launch-plan.md", Detail: "12 KB"},
@@ -132,13 +166,13 @@ func conversationDemo(cx *core.Scope) core.Node {
 		turn(chat.Cancelled, reason, nil, "The ball costs", note(tr.ChatYouStoppedThisReply())),
 		turn(chat.Waiting, offline, nil, "", note(tr.ChatWaitingForAConnection())),
 		turn(chat.Running, search, append(work(tr.ChatWebSearch(), activity(searchTool, toolRunning, chat.Running)),
-			chat.Step{ID: "reply", Message: markdown(searchSay, true)}), "", nil),
+			chat.Step{ID: "reply", Message: func(*core.Scope) core.Node { return chatMarkdown(reply.Get, func() bool { return true }) }}), "", nil),
 	}}
 
 	attachments := func(*core.Scope) core.Node {
 		return core.Group{
 			core.Show{When: photo.Get, Then: func(*core.Scope) core.Node {
-				return chat.AttachmentPreview{Label: tr.ChatPhoto(), RemoveLabel: tr.ChatRemoveFile(), Image: core.Src(chatPhoto), OnRemove: func() { photo.Set(false) }}
+				return chat.Attachment{Label: chatPhotoFile.name, Detail: chatPhotoFile.size, Image: core.Src(chatPhoto), RemoveLabel: tr.ChatRemoveFile(), OnRemove: func() { photo.Set(false) }}
 			}},
 			core.Show{When: file.Get, Then: func(*core.Scope) core.Node {
 				return chat.Attachment{Label: "trip-notes.pdf", Detail: "2.4 MB", RemoveLabel: tr.ChatRemoveFile(), OnRemove: func() { file.Set(false) }}
@@ -225,7 +259,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 			ui.Icon(lucide.CircleAlert, 14, colors.Danger), ui.Text(tr.ChatYourMessageSendsWhenThe(), 12.5, ui.Regular, colors.Danger),
 		}}}},
 		chat.Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: tr.ChatMessage(), Placeholder: tr.ChatPlaceholder(), SendLabel: tr.ChatSend(), StopLabel: tr.ChatStop(),
-			Running: writing.Get, OnSend: func() { draft.Set(""); writing.Set(true) }, OnStop: func() { writing.Set(false) }, Glass: true, State: state,
+			Running: writing.Get, OnSend: func() { draft.Set(""); writing.Set(true); streamReply() }, OnStop: func() { writing.Set(false) }, Glass: true, State: state,
 			Accessory: accessory, Trailing: trailing, Footer: footer, Attachments: attachments, HasAttachments: func() bool { return photo.Get() || file.Get() }},
 	}}
 

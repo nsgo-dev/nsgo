@@ -101,6 +101,9 @@ type chatAttachment struct {
 
 const chatPhoto = "https://picsum.photos/seed/harbor/640/480"
 
+// chatPhotoFile is chatPhoto as a file the user attached.
+var chatPhotoFile = fileRef{"harbor.jpg", "1.2 MB"}
+
 const chatGuide = `## Rendering a long list
 A list only keeps the rows **near the viewport** alive; the rest exist as *data*. Three ideas make it fast:
 

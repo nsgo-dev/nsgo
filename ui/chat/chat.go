@@ -79,9 +79,53 @@ type Turn struct {
 	ShowActions     func() bool
 	// HoldOpen delays folding while the user reads older content, as being
 	// above the latest turn of Conversation does on its own.
-	HoldOpen     func() bool
+	HoldOpen func() bool
+	// User signs the prompt below it at the trailing edge and Agent the
+	// response below it, before Actions; a zero Author shows nothing.
+	User, Agent  Author
 	Conversation *ConversationState
 	TestID       string
+}
+
+// Author is who writes one side of a turn, shown as a 28-point avatar
+// beside Name: Image, else Icon on the accent's tint, else Name's
+// initials. Assistive technology reads Name alone.
+type Author struct {
+	Name  string
+	Image core.ImageSource
+	Icon  func() *core.SVG
+}
+
+// shown reports whether the author shows anything.
+func (a Author) shown() bool { return a.Name != "" || hasImage(a.Image) || a.Icon != nil }
+
+// chatAuthor is an author's row: the avatar leads it, or trails it at the
+// trailing edge for an outgoing message.
+func chatAuthor(cx *core.Scope, a Author, outgoing bool) core.Node {
+	colors := tonesOf(cx)
+	var mark core.Node
+	if a.Icon != nil && !hasImage(a.Image) {
+		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Accent(), 0.14)} },
+			Children:  []core.Node{ui.Icon(a.Icon, 16, colors.Accent)}}
+	} else {
+		mark = ui.Avatar{Name: a.Name, Image: a.Image, Size: 28}
+	}
+	mark = core.View{ImportantForAccessibility: core.ImportantNoHideDescendants, Style: core.Style{FlexShrink: 0}, Children: []core.Node{mark}}
+	name := ui.Text(a.Name, 13, ui.Semibold, colors.Text)
+	name.MaxLines = 1
+	name.Style.MinWidth, name.Style.FlexShrink = core.Pt(0), 1
+	children := []core.Node{mark, name}
+	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), Height: core.Pt(28)}
+	if outgoing {
+		// It follows the bubble in the same message, which has no gap.
+		children = []core.Node{name, mark}
+		s.Margin = core.Edges{Top: 8}
+	}
+	if a.Name == "" {
+		children = []core.Node{mark}
+	}
+	return core.View{Style: s, Children: children}
 }
 
 // Render implements core.Node.
@@ -121,7 +165,11 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 	foldable := func() bool { return t.Status() == Completed && final() && len(steps()) > 0 }
 	var children []core.Node
 	if t.Prompt != nil {
-		children = append(children, Message{Outgoing: true, Children: []core.Node{Bubble{Children: []core.Node{core.Func(t.Prompt)}}}})
+		prompt := []core.Node{Bubble{Children: []core.Node{core.Func(t.Prompt)}}}
+		if t.User.shown() {
+			prompt = append(prompt, chatAuthor(cx, t.User, true))
+		}
+		children = append(children, Message{Outgoing: true, Children: prompt})
 	}
 	if t.Reasoning != nil {
 		children = append(children, core.Func(t.Reasoning))
@@ -153,6 +201,9 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 	}
 	if t.Footer != nil {
 		children = append(children, core.Func(t.Footer))
+	}
+	if t.Agent.shown() {
+		children = append(children, chatAuthor(cx, t.Agent, false))
 	}
 	if t.Actions != nil {
 		children = append(children, core.Show{When: func() bool { return t.ShowActions == nil || t.ShowActions() }, Then: func(*core.Scope) core.Node {
