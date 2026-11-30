@@ -696,5 +696,5 @@ func hitTests(cx *core.Scope) core.Node {
 // canvasDemo is core.Canvas: a 2D context recorded on the engine and
 // played by the platform, its arguments bound to animated values.
 func canvasDemo(cx *core.Scope) core.Node {
-	return demoPage(cx, pageProps{columns: 3}, dial, areaChart, ridgeline, dotMatrix, dumbbell, clock, paths, compositing, sketch, hitTests)
+	return demoPage(cx, pageProps{columns: 3}, dial, areaChart, ridgeline, dotMatrix, dumbbell, clock, paths, measuring, compositing, sketch, hitTests)
 }

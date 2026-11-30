@@ -1341,6 +1341,14 @@ const (
 	textCanvasALoop
 	textCanvasPaths
 	textCanvasSvgPathDataParsedBy
+	textCanvasMeasuringPaths
+	textCanvasLengthPointTrimSegments
+	textCanvasMeasuredPaths
+	textCanvasPlay
+	textCanvasPause
+	textCanvasProgress
+	textCanvasLength
+	textCanvasPoint
 	textCanvasCompositing
 	textCanvasClipShadowDestinationoutDashes
 	textCanvasClippedImage
@@ -3663,6 +3671,14 @@ var keyOfText = [numTexts]string{
 	"canvasALoop",
 	"canvasPaths",
 	"canvasSvgPathDataParsedBy",
+	"canvasMeasuringPaths",
+	"canvasLengthPointTrimSegments",
+	"canvasMeasuredPaths",
+	"canvasPlay",
+	"canvasPause",
+	"canvasProgress",
+	"canvasLength",
+	"canvasPoint",
 	"canvasCompositing",
 	"canvasClipShadowDestinationoutDashes",
 	"canvasClippedImage",
@@ -5983,6 +5999,14 @@ var textsEn = i18n.NewTexts(""+
 	"A loop"+
 	"Paths"+
 	"SVG path data, parsed by core"+
+	"Measuring paths"+
+	"Length, a point and its tangent, trims and segments"+
+	"A wave drawn on with an arrow along it, and a part running around a rounded rectangle"+
+	"Play"+
+	"Pause"+
+	"Progress"+
+	"Length"+
+	"Point and tangent"+
 	"Compositing"+
 	"Clip, shadow, DestinationOut, dashes"+
 	"Clipped image"+
@@ -8300,6 +8324,14 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		5,
 		29,
+		15,
+		51,
+		85,
+		4,
+		5,
+		8,
+		6,
+		17,
 		11,
 		36,
 		13,
@@ -10620,6 +10652,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"一个循环"+
 	"路径"+
 	"SVG 路径数据，由 core 解析"+
+	"测量路径"+
+	"长度、某点及切线、裁剪和段"+
+	"一条逐渐描出、箭头沿其移动的波浪线，和绕圆角矩形转动的一段"+
+	"播放"+
+	"暂停"+
+	"进度"+
+	"长度"+
+	"点和切线"+
 	"合成"+
 	"裁剪、阴影、DestinationOut、虚线"+
 	"裁剪的图片"+
@@ -12937,6 +12977,14 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		6,
 		34,
+		12,
+		39,
+		87,
+		6,
+		6,
+		6,
+		6,
+		12,
 		6,
 		41,
 		15,
@@ -22371,6 +22419,66 @@ func CanvasSvgPathDataParsedBy(cx *core.Scope) string { return For(cx).CanvasSvg
 func (msgs Messages) CanvasSvgPathDataParsedBy() string {
 	return msgs.text(textCanvasSvgPathDataParsedBy)
 }
+
+// CanvasMeasuringPaths says "Measuring paths"
+// in the language the app shows under cx.
+func CanvasMeasuringPaths(cx *core.Scope) string { return For(cx).CanvasMeasuringPaths() }
+
+// CanvasMeasuringPaths is the package's CanvasMeasuringPaths in the language of msgs.
+func (msgs Messages) CanvasMeasuringPaths() string { return msgs.text(textCanvasMeasuringPaths) }
+
+// CanvasLengthPointTrimSegments says "Length, a point and its tangent, trims and segments"
+// in the language the app shows under cx.
+func CanvasLengthPointTrimSegments(cx *core.Scope) string {
+	return For(cx).CanvasLengthPointTrimSegments()
+}
+
+// CanvasLengthPointTrimSegments is the package's CanvasLengthPointTrimSegments in the language of msgs.
+func (msgs Messages) CanvasLengthPointTrimSegments() string {
+	return msgs.text(textCanvasLengthPointTrimSegments)
+}
+
+// CanvasMeasuredPaths says "A wave drawn on with an arrow along it, and a part running around a rounded rectangle"
+// in the language the app shows under cx.
+func CanvasMeasuredPaths(cx *core.Scope) string { return For(cx).CanvasMeasuredPaths() }
+
+// CanvasMeasuredPaths is the package's CanvasMeasuredPaths in the language of msgs.
+func (msgs Messages) CanvasMeasuredPaths() string { return msgs.text(textCanvasMeasuredPaths) }
+
+// CanvasPlay says "Play"
+// in the language the app shows under cx.
+func CanvasPlay(cx *core.Scope) string { return For(cx).CanvasPlay() }
+
+// CanvasPlay is the package's CanvasPlay in the language of msgs.
+func (msgs Messages) CanvasPlay() string { return msgs.text(textCanvasPlay) }
+
+// CanvasPause says "Pause"
+// in the language the app shows under cx.
+func CanvasPause(cx *core.Scope) string { return For(cx).CanvasPause() }
+
+// CanvasPause is the package's CanvasPause in the language of msgs.
+func (msgs Messages) CanvasPause() string { return msgs.text(textCanvasPause) }
+
+// CanvasProgress says "Progress"
+// in the language the app shows under cx.
+func CanvasProgress(cx *core.Scope) string { return For(cx).CanvasProgress() }
+
+// CanvasProgress is the package's CanvasProgress in the language of msgs.
+func (msgs Messages) CanvasProgress() string { return msgs.text(textCanvasProgress) }
+
+// CanvasLength says "Length"
+// in the language the app shows under cx.
+func CanvasLength(cx *core.Scope) string { return For(cx).CanvasLength() }
+
+// CanvasLength is the package's CanvasLength in the language of msgs.
+func (msgs Messages) CanvasLength() string { return msgs.text(textCanvasLength) }
+
+// CanvasPoint says "Point and tangent"
+// in the language the app shows under cx.
+func CanvasPoint(cx *core.Scope) string { return For(cx).CanvasPoint() }
+
+// CanvasPoint is the package's CanvasPoint in the language of msgs.
+func (msgs Messages) CanvasPoint() string { return msgs.text(textCanvasPoint) }
 
 // CanvasCompositing says "Compositing"
 // in the language the app shows under cx.
