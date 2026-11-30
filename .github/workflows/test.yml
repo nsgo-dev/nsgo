@@ -778,7 +778,7 @@ jobs:
           done
   apple:
     needs: changes
-    # Skips a pull request that cannot affect Apple's targets (apple-changes.yml) unless all-jobs is set; a failed changes job runs it.
+    # Skips a pull request that cannot affect Apple's targets (apple-changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ !cancelled() && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     runs-on: depot-macos-26
     timeout-minutes: 40
@@ -794,16 +794,6 @@ jobs:
           cache: true
       - name: Grant the runner the microphone
         run: .github/scripts/grant-microphone.sh
-      - name: Check that a session owns the display
-        id: window-session
-        # Depot's macOS VMs, which have run this pool since 2026-11-29, have no logged-in session owning the display, so an app there never becomes active and no window takes a key, a minimise or a composited capture. The tests that need those skip with what is missing; this step says so once, and the step below, whose subject is that capability, has nothing to judge on such a machine (#2771).
-        run: |
-          if go tool nsgo test -env NSGO_TEST_WINDOW_SERVER=1 -run '^TestWindowServerProbe$' ./internal/platform/macos; then
-            echo "have=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "have=no" >> "$GITHUB_OUTPUT"
-            echo "The runner has no window session: an app cannot become active or make a window key on it, so the macOS tests that need one were skipped (#2771)." >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Mark the job's start for crash reports
         run: touch "$RUNNER_TEMP/apple-start"
       - name: Vet
@@ -819,7 +809,8 @@ jobs:
       - name: Test public unified-log diagnostics
         run: go tool nsgo test -env NSGO_TEST_UNIFIED_LOG=1 ./internal/platform/applelog
       - name: Test macOS backend
-        run: go tool nsgo test ./internal/platform/macos
+        # The four tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
+        run: go tool nsgo test ./internal/platform/macos -- -skip '^(TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' 
       - name: Test native input isolation
         run: go tool nsgo test -target macos ./testdata/inputisolation
       - name: Test terminal mouse routing
@@ -833,11 +824,6 @@ jobs:
           if-no-files-found: warn
       - name: Test macOS DevTools presentation bounds
         run: go tool nsgo test -target macos -timeout 1m ./testdata/devtools-geometry
-      - name: Test keyboard activation
-        if: steps.window-session.outputs.have == 'yes'
-        env:
-          NSGO_TARGET_E2E: "1"
-        run: go tool nsgo test -run '^TestMacOSActivationEndToEnd$' ./cmd/nsgo
       - name: Stress Objective-C blocks under GC and the race detector
         env:
           GOGC: "1"
@@ -862,10 +848,6 @@ jobs:
         run: go tool nsgo test -target macos -run TestWindowStateReadsNativeVisibility ./internal/testhost/testdata/windowstate
       - name: Test native radio and tab focus
         run: go tool nsgo test -target macos -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
-      - name: Test native shader pixel frames
-        # Asks for -activate, which a machine without a session cannot honour, and this VM's renderer draws other pixels than a real Mac's (PR #2787 drew red where blue was expected).
-        if: steps.window-session.outputs.have == 'yes'
-        run: go tool nsgo test -target macos -activate ./internal/testhost/testdata/shaderpixels
       - name: Test composited captures
         run: go tool nsgo test -target macos ./internal/testhost/testdata/capture
       - name: Test pull PCM audio
@@ -880,6 +862,53 @@ jobs:
               find "$reports" -type f -newer "$RUNNER_TEMP/apple-start" \( -name '*.ips' -o -name '*.crash' \) -print -exec cat {} \;
             fi
           done
+
+  # Runs the tests that need a live window session on the macOS 15 pool, which
+  # serves one: the four in internal/platform/macos that drive a window, the
+  # keyboard activation end to end, and the shader pixel frames that ask for
+  # -activate. The apple job keeps the macOS 26 coverage for everything else; its
+  # instances sometimes come up in the first-boot Setup Assistant, which holds
+  # activation and leaves those tests nothing to judge (#2771). Move them back
+  # into apple once the macos-26 image starts without it.
+  apple-window:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
+    runs-on: depot-macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Fails here, in one line, rather than through the tests that then cannot run.
+      - name: Prepare the window session
+        run: |
+          session() { go tool nsgo test -env NSGO_TEST_WINDOW_SERVER=1 -run '^TestWindowServerProbe$' ./internal/platform/macos; }
+          frontmost() { lsappinfo info -only name "$(lsappinfo front)" 2>&1 | head -1; }
+          if session; then
+            exit 0
+          fi
+          echo "no session, frontmost: $(frontmost)"
+          sudo launchctl asuser "$(id -u)" osascript -e 'tell application "Finder" to activate' || true
+          sleep 3
+          if session; then
+            exit 0
+          fi
+          echo "::error::$(hostname) has no window session (frontmost: $(frontmost)); the live-window tests cannot run here (#2771)"
+          exit 1
+      - name: Test the live windows
+        run: go tool nsgo test -run '^(TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' ./internal/platform/macos -- -count=1
+      - name: Test keyboard activation
+        env:
+          NSGO_TARGET_E2E: "1"
+        run: go tool nsgo test -run '^TestMacOSActivationEndToEnd$' ./cmd/nsgo
+      - name: Test native shader pixel frames
+        run: go tool nsgo test -target macos -activate ./internal/testhost/testdata/shaderpixels
 
   # The stress loop below starts a fresh process 200 times and takes about 6m41s, while the rest of the apple job takes about 4 minutes beside it.
   apple-stress:

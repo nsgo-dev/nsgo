@@ -57,7 +57,6 @@ func TestChildWindowUsesItsOwnAppParent(t *testing.T) {
 }
 
 func TestChildWindowFollowsParent(t *testing.T) {
-	requireWindowServer(t)
 	onMain(func() {
 		loadAppKit()
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)

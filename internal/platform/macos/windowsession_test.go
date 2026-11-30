@@ -3,13 +3,8 @@
 package macos
 
 import (
-	"bufio"
-	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,71 +18,13 @@ import (
 // windowServerMarker starts the line TestWindowServerProbe reports through.
 const windowServerMarker = "window server: "
 
-var (
-	probeOnce   sync.Once
-	probeReason string
-)
-
-// requireWindowServer skips the test, naming the capability this machine lacks,
-// when its window server cannot put a window on screen, make the app active with
-// that window key, or minimise it. The tests here drive a live window, so a
-// machine without those cannot run them whatever the code does.
-//
-// Depot's macOS VMs, which have run the apple job since 2026-11-29, answer none
-// of the three and failed these tests on every run (#2771). The capability
-// belongs to the machine, not to NSGo, so the tests say what is missing instead
-// of reporting a backend regression on every pull request.
-func requireWindowServer(t *testing.T) {
-	t.Helper()
-	probeOnce.Do(probeWindowServer)
-	if probeReason != "" {
-		t.Skip(probeReason)
-	}
-}
-
-// probeWindowServer asks TestWindowServerProbe, in a process of its own because
-// it starts an app's loop, what this machine's window server can do. The probe
-// answers before it stops the loop: stopping it blocks on a machine without a
-// session, so the process is killed once its line arrives.
-func probeWindowServer() {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWindowServerProbe$", "-test.v")
-	cmd.Env = append(os.Environ(), "NSGO_TEST_WINDOW_SERVER=1")
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		probeReason = fmt.Sprintf("the window server probe did not run: %v", err)
-		return
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		probeReason = fmt.Sprintf("the window server probe did not run: %v", err)
-		return
-	}
-	defer func() {
-		cancel()
-		cmd.Wait()
-	}()
-	scanner := bufio.NewScanner(stdout)
-	for scanner.Scan() {
-		reason, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), windowServerMarker)
-		if !ok {
-			continue
-		}
-		if reason != "ok" {
-			probeReason = reason
-		}
-		return
-	}
-	probeReason = fmt.Sprintf("the window server probe answered nothing (%v):\n%s", ctx.Err(), stderr.String())
-}
-
 // TestWindowServerProbe reports, as windowServerMarker and then either ok or
-// what this machine cannot do, whether a plain window can be the session's.
+// what this machine cannot do, whether a plain window can be the session's: the
+// apple and apple-window jobs run it before the tests that need a live window,
+// to say in one line whether this instance can run them (#2771).
 func TestWindowServerProbe(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WINDOW_SERVER") != "1" {
-		t.Skip("requireWindowServer runs this probe in a process of its own")
+		t.Skip("the apple jobs run this probe with NSGO_TEST_WINDOW_SERVER=1 before the window tests")
 	}
 	onMain(func() {
 		loadAppKit()

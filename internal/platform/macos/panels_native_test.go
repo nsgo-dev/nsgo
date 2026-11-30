@@ -18,7 +18,6 @@ import (
 )
 
 func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
-	requireWindowServer(t)
 	if os.Getenv("NSGO_TEST_PANELS_PROCESS") != t.Name() {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 		defer cancel()
