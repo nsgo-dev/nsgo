@@ -138,7 +138,12 @@ func packageIOSAssetPacks(ctx context.Context, p *project, dir string) error {
 		return nil
 	}
 	stage(ctx, "packaging Background Assets")
-	packs, err := p.storeAssetPacks()
+	stageDir, err := os.MkdirTemp("", "nsgo-asset-packs-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	packs, err := p.storeAssetPacks(stageDir)
 	if err != nil {
 		return err
 	}
@@ -146,7 +151,7 @@ func packageIOSAssetPacks(ctx context.Context, p *project, dir string) error {
 	if err := os.MkdirAll(assetDir, 0o755); err != nil {
 		return err
 	}
-	for i, pack := range packs {
+	for _, pack := range packs {
 		policy := "prefetch"
 		if pack.Delivery == "install-time" {
 			policy = "essential"
@@ -173,7 +178,7 @@ func packageIOSAssetPacks(ctx context.Context, p *project, dir string) error {
 		}
 		file := filepath.Join(assetDir, pack.Name+".aar")
 		cmd := exec.CommandContext(ctx, "xcrun", "ba-package", "package", manifestPath, "--output-path", file, "--quiet")
-		cmd.Dir = p.Mobile.AssetPacks[i].Dir
+		cmd.Dir = filepath.Join(stageDir, pack.Name)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("package Background Assets %s: %w\n%s", pack.Name, err, out)
 		}

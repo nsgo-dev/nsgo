@@ -109,6 +109,7 @@ func (ps *previewSession) project() (*project, error) {
 		p.Dev.Target = "native"
 	}
 	p.Build.Tags = append(slices.Clone(config.Build.Tags), previewTag)
+	p.Build.AllowResources = config.Build.AllowResources
 	p.Mobile = config.Mobile
 	if config.Theme != "" {
 		p.Theme = config.resolve(config.Theme)

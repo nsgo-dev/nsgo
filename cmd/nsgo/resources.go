@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,53 +23,58 @@ const resourcesDir = "resources"
 // package's resource root, where "asset:" images resolve. An executable
 // stays executable, for programs the app ships and starts.
 func copyResources(p *project, root string) error {
-	return copyWalked(p, root, func(p *project, write func(string, []byte) error) error {
-		return walkResources(p, func(rel string, data []byte) error {
-			if (p.channel() == channelSteam || p.steamDevelopment()) && strings.EqualFold(filepath.Base(rel), steamAppIDFile) {
-				return nil
-			}
-			return write(rel, data)
-		})
+	return walkResourcesFiltered(p, nil, func(rel string, data []byte, mode fs.FileMode) error {
+		if (p.channel() == channelSteam || p.steamDevelopment()) && strings.EqualFold(path.Base(rel), steamAppIDFile) {
+			return nil
+		}
+		return writeResource(root, rel, data, mode)
 	})
 }
 
 // copyMobileResources is copyResources for a phone's package.
 func copyMobileResources(p *project, root string) error {
-	return copyWalked(p, root, walkMobileResources)
+	return walkResourcesFiltered(p, p.excludeMobileResource, func(rel string, data []byte, mode fs.FileMode) error {
+		return writeResource(root, rel, data, mode)
+	})
 }
 
-func copyWalked(p *project, root string, walk func(*project, func(string, []byte) error) error) error {
-	return walk(p, func(rel string, data []byte) error {
-		out := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return err
-		}
-		mode := fs.FileMode(0o644)
-		if info, err := os.Stat(filepath.Join(p.resourceRoot(), rel)); err == nil && info.Mode()&0o111 != 0 {
-			mode = 0o755
-		}
-		if err := os.WriteFile(out, data, mode); err != nil {
-			return err
-		}
-		// WriteFile keeps the mode of a file that was there.
-		return os.Chmod(out, mode)
-	})
+func writeResource(root, rel string, data []byte, mode fs.FileMode) error {
+	out := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, data, mode); err != nil {
+		return err
+	}
+	// WriteFile keeps the mode of a file that was there.
+	return os.Chmod(out, mode)
+}
+
+func resourceMode(info fs.FileInfo) fs.FileMode {
+	if info.Mode()&0o111 != 0 {
+		return 0o755
+	}
+	return 0o644
 }
 
 // walkMobileResources is walkResources without what nsgo.yaml's
 // mobile.exclude_resources leaves out of phones' packages.
 func walkMobileResources(p *project, f func(rel string, data []byte) error) error {
-	return walkResourcesFiltered(p, func(rel string) bool {
-		if p.inAssetPack(filepath.Join(p.resourceRoot(), filepath.FromSlash(rel))) {
+	return walkResourcesFiltered(p, p.excludeMobileResource, func(rel string, data []byte, _ fs.FileMode) error {
+		return f(rel, data)
+	})
+}
+
+func (p *project) excludeMobileResource(rel string) bool {
+	if p.inAssetPack(filepath.Join(p.resourceRoot(), filepath.FromSlash(rel))) {
+		return true
+	}
+	for _, out := range p.Mobile.ExcludeResources {
+		if out = strings.Trim(out, "/"); rel == out || strings.HasPrefix(rel, out+"/") {
 			return true
 		}
-		for _, out := range p.Mobile.ExcludeResources {
-			if out = strings.Trim(out, "/"); rel == out || strings.HasPrefix(rel, out+"/") {
-				return true
-			}
-		}
-		return false
-	}, f)
+	}
+	return false
 }
 
 func (p *project) resourceRoot() string {
@@ -76,44 +87,210 @@ func (p *project) resourceRoot() string {
 // walkResources calls f with each file under the app's resources
 // directory, by its slash-separated path inside it.
 func walkResources(p *project, f func(rel string, data []byte) error) error {
-	return walkResourcesFiltered(p, nil, f)
+	return walkResourcesFiltered(p, nil, func(rel string, data []byte, _ fs.FileMode) error {
+		return f(rel, data)
+	})
 }
 
-func walkResourcesFiltered(p *project, excluded func(string) bool, f func(string, []byte) error) error {
-	src := p.resourceRoot()
-	if _, err := os.Stat(src); !os.IsNotExist(err) {
-		if err := walkResourceDir(src, func(rel string, data []byte) error {
-			if rel == noticesName && p.thirdPartyNotices != "" {
-				return fmt.Errorf("resources/%s is reserved for generated license notices", noticesName)
-			}
-			if excluded != nil && excluded(rel) {
-				return nil
-			}
-			return f(rel, data)
-		}); err != nil {
+func walkResourcesFiltered(p *project, excluded func(string) bool, f func(string, []byte, fs.FileMode) error) error {
+	filter := func(rel string) (bool, error) {
+		if rel == noticesName && p.thirdPartyNotices != "" {
+			return false, fmt.Errorf("resources/%s is reserved for generated license notices", noticesName)
+		}
+		return excluded != nil && excluded(rel), nil
+	}
+	err := p.walkResourceDir(p.resourceRoot(), true, filter, func(rel, name string, file *os.File, info fs.FileInfo, allowed bool) error {
+		var buf bytes.Buffer
+		if size := info.Size(); size > 0 && size <= int64(math.MaxInt-bytes.MinRead) {
+			buf.Grow(int(size) + bytes.MinRead)
+		}
+		if _, err := buf.ReadFrom(file); err != nil {
 			return err
 		}
+		data := buf.Bytes()
+		if !allowed && privateKeyHeader.Match(data) {
+			return credentialResourceError(name, "contains a PEM private-key header")
+		}
+		return f(rel, data, resourceMode(info))
+	})
+	if err != nil {
+		return err
 	}
 	if p.thirdPartyNotices != "" {
-		return f(noticesName, []byte(p.thirdPartyNotices))
+		return f(noticesName, []byte(p.thirdPartyNotices), 0o644)
 	}
 	return nil
 }
 
-func walkResourceDir(src string, f func(rel string, data []byte) error) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+// walkResourceDir visits vetted regular files through an open directory
+// tree. Names in errors and the allowlist are relative to nsgo.yaml.
+func (p *project) walkResourceDir(src string, optional bool, filter func(string) (bool, error), visit func(rel, name string, file *os.File, info fs.FileInfo, allowed bool) error) error {
+	base := p.Dir
+	if p.resourceDir != "" {
+		base = filepath.Dir(p.resourceDir)
+	}
+	prefix, err := filepath.Rel(base, src)
+	allow := p.Build.AllowResources
+	if err != nil || !filepath.IsLocal(prefix) {
+		// Explicit asset pack directories may be outside the project, but
+		// project-relative exceptions never apply to them.
+		base, prefix = filepath.Dir(src), filepath.Base(src)
+		allow = nil
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return err
+	}
+	defer func() { root.Close() }()
+	name := "."
+	for part := range strings.SplitSeq(filepath.ToSlash(prefix), "/") {
+		if part == "." {
+			continue
 		}
-		rel, err := filepath.Rel(src, path)
+		name = path.Join(name, part)
+		next, err := openResourceDir(root, part, name)
+		if optional && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		rel = filepath.ToSlash(rel)
-		data, err := os.ReadFile(path)
-		if err != nil {
+		root.Close()
+		root = next
+		if hiddenResource(part) && !slices.Contains(allow, name+"/") {
+			return nil
+		}
+	}
+	return walkResourceTree(root, name, "", allow, filter, visit)
+}
+
+func openResourceDir(root *os.Root, part, name string) (*os.Root, error) {
+	info, err := root.Lstat(part)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil, resourceLinkError(name)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("resource %q must be a directory", name)
+	}
+	child, err := root.OpenRoot(part)
+	if err != nil {
+		return nil, fmt.Errorf("opening resource %q: %w", name, err)
+	}
+	opened, err := child.Stat(".")
+	if err == nil && !os.SameFile(info, opened) {
+		err = fmt.Errorf("resource directory %q changed during packaging", name)
+	}
+	if err != nil {
+		child.Close()
+		return nil, err
+	}
+	return child, nil
+}
+
+func walkResourceTree(root *os.Root, prefix, dir string, allow []string, filter func(string) (bool, error), visit func(rel, name string, file *os.File, info fs.FileInfo, allowed bool) error) error {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return fmt.Errorf("reading resource directory %q: %w", path.Join(prefix, dir), err)
+	}
+	for _, entry := range entries {
+		part := entry.Name()
+		rel := path.Join(dir, part)
+		name := path.Join(prefix, rel)
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return resourceLinkError(name)
+		}
+		key := name
+		if entry.IsDir() {
+			key += "/"
+		}
+		allowed := slices.Contains(allow, key)
+		if hiddenResource(part) && !allowed {
+			continue
+		}
+		if entry.IsDir() {
+			child, err := openResourceDir(root, part, name)
+			if err != nil {
+				return err
+			}
+			err = walkResourceTree(child, prefix, rel, allow, filter, visit)
+			child.Close()
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if filter != nil {
+			skip, err := filter(rel)
+			if err != nil {
+				return err
+			}
+			if skip {
+				continue
+			}
+		}
+		if !allowed && credentialResourceName(part) {
+			return credentialResourceError(name, "has a credential-like filename")
+		}
+		if err := visitResourceFile(root, part, name, func(file *os.File, info fs.FileInfo) error {
+			return visit(rel, name, file, info, allowed)
+		}); err != nil {
 			return err
 		}
-		return f(rel, data)
-	})
+	}
+	return nil
+}
+
+func visitResourceFile(root *os.Root, part, name string, visit func(*os.File, fs.FileInfo) error) error {
+	info, err := root.Lstat(part)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return resourceLinkError(name)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("resource %q must be a regular file", name)
+	}
+	file, err := root.Open(part)
+	if err != nil {
+		return fmt.Errorf("opening resource %q: %w", name, err)
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	// The root stops escapes during open. Compare the opened file with the
+	// entry inspected above before consuming bytes, and use its own mode.
+	if !os.SameFile(info, opened) {
+		return fmt.Errorf("resource %q changed during packaging", name)
+	}
+	return visit(file, opened)
+}
+
+func hiddenResource(part string) bool {
+	return strings.HasPrefix(part, ".")
+}
+
+func credentialResourceName(name string) bool {
+	name = strings.ToLower(name)
+	switch path.Ext(name) {
+	case ".pem", ".key", ".p8", ".p12", ".pfx", ".jks", ".keystore":
+		return true
+	}
+	return name == "credentials.json" || strings.HasPrefix(name, "id_rsa") || strings.HasPrefix(name, "id_ed25519") ||
+		strings.HasPrefix(name, "service-account") && strings.HasSuffix(name, ".json")
+}
+
+var privateKeyHeader = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9-]+ )*PRIVATE KEY-----`)
+
+func resourceLinkError(name string) error {
+	return fmt.Errorf("resource %q is a symbolic link; remove it or replace it with a regular file or directory", name)
+}
+
+func credentialResourceError(name, reason string) error {
+	return fmt.Errorf("resource %q %s; move it out of the packaged directory or, only if safe to ship, list the exact file under build.allow_resources in nsgo.yaml", name, reason)
 }

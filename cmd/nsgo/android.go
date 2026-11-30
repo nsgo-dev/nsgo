@@ -86,7 +86,15 @@ func buildAndroidAPK(ctx context.Context, p *project, dir, goarch string) (strin
 
 // buildAndroidAAB writes one signed Android App Bundle for the selected ABIs.
 func buildAndroidAAB(ctx context.Context, p *project, dir string, goarches ...string) (string, error) {
-	packs, err := p.storeAssetPacks()
+	if len(p.Mobile.AssetPacks) == 0 {
+		return buildAndroidPackage(ctx, p, dir, ".aab", apk.WriteBundle, goarches...)
+	}
+	stageDir, err := os.MkdirTemp("", "nsgo-asset-packs-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(stageDir)
+	packs, err := p.storeAssetPacks(stageDir)
 	if err != nil {
 		return "", err
 	}

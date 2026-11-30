@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"mime"
 	"net"
 	"net/url"
@@ -230,6 +231,16 @@ func (c *Config) validateIPadMultitasking() error {
 	return nil
 }
 
+func validateAllowResources(paths []string) error {
+	for _, entry := range paths {
+		name := strings.TrimSuffix(entry, "/")
+		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:*?[]{}\x00\r\n") {
+			return fmt.Errorf("nsgo.yaml: build.allow_resources entry %q must be an exact project-relative path with forward slashes and no globs", entry)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateAssetPacks() error {
 	names := map[string]bool{}
 	for i := range c.Mobile.AssetPacks {
@@ -250,6 +261,13 @@ func (c *Config) validateAssetPacks() error {
 		info, err := os.Lstat(pack.Dir)
 		if err != nil {
 			return fmt.Errorf("mobile.asset_packs %s: %w", pack.Name, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			name, err := filepath.Rel(c.Dir, pack.Dir)
+			if err != nil || !filepath.IsLocal(name) {
+				name = filepath.Base(pack.Dir)
+			}
+			return fmt.Errorf("mobile.asset_packs %s: %q is a symbolic link; use a real directory", pack.Name, filepath.ToSlash(name))
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("mobile.asset_packs %s: %s must be a directory", pack.Name, rel(pack.Dir))

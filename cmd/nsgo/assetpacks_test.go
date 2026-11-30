@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -12,9 +13,10 @@ func TestMobileAssetPackIsOutsideBaseResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"nsgo.yaml":                  "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: resources/levels, delivery: install-time}\n",
+		"nsgo.yaml":                 "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: resources/levels, delivery: install-time}\n",
 		"resources/levels/level.txt": "separate",
-		"resources/icon.txt":         "base",
+		"resources/levels/.env":     "hidden fixture",
+		"resources/icon.txt":        "base",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
@@ -31,8 +33,71 @@ func TestMobileAssetPackIsOutsideBaseResources(t *testing.T) {
 	}); err != nil || len(resources) != 1 || resources[0] != "icon.txt" {
 		t.Fatalf("base resources = %v, %v", resources, err)
 	}
-	packs, err := p.storeAssetPacks()
+	packs, err := p.storeAssetPacks(t.TempDir())
 	if err != nil || len(packs) != 1 || len(packs[0].Files) != 1 || packs[0].Files[0].Name != "level.txt" {
 		t.Fatalf("asset pack files = %+v, %v", packs, err)
+	}
+	src := packs[0].Files[0].Source
+	if src == filepath.Join(dir, "resources", "levels", "level.txt") {
+		t.Fatal("packager would reopen the untrusted source")
+	}
+	if data, err := os.ReadFile(src); err != nil || string(data) != "separate" {
+		t.Fatalf("staged file = %q, %v", data, err)
+	}
+}
+
+func TestMobileAssetPackResourceSafety(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, data, reason string
+		link                     bool
+	}{
+		{"credential name", "service-account.json", "fake", "credential-like filename", false},
+		{"header across buffer boundary", "payload.txt", strings.Repeat("x", (32<<10)-6) + "\n-----BEGIN RSA PRIVATE KEY-----\nnot a key", "PEM private-key header", false},
+		{"allowed linked file", "alias.txt", "", "symbolic link", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			name := "large-assets/levels/" + tc.file
+			yaml := "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: large-assets/levels, delivery: install-time}\n"
+			if tc.link {
+				yaml += "build: {allow_resources: [" + name + "]}\n"
+				makeResourceSymlink(t, filepath.Join(t.TempDir(), "missing.txt"), filepath.Join(dir, name))
+			} else {
+				writeFiles(t, dir, map[string]string{name: tc.data})
+			}
+			writeFiles(t, dir, map[string]string{"nsgo.yaml": yaml})
+			p, err := load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.storeAssetPacks(t.TempDir()); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("storeAssetPacks = %v, want %s and %s", err, name, tc.reason)
+			}
+			if tc.link {
+				return
+			}
+			p.Build.AllowResources = []string{name}
+			packs, err := p.storeAssetPacks(t.TempDir())
+			if err != nil || len(packs) != 1 || len(packs[0].Files) != 1 {
+				t.Fatalf("allowlisted asset pack files = %+v, %v", packs, err)
+			}
+			if data, err := os.ReadFile(packs[0].Files[0].Source); err != nil || string(data) != tc.data {
+				t.Errorf("staged allowlisted resource differs from source: %v", err)
+			}
+		})
+	}
+}
+
+func TestMobileAssetPackRefusesLinkedAncestor(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	writeFiles(t, outside, map[string]string{"levels/example.txt": "outside fixture"})
+	makeResourceSymlink(t, outside, filepath.Join(dir, "linked"))
+	writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: linked/levels, delivery: install-time}\n"})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.storeAssetPacks(t.TempDir()); err == nil || !strings.Contains(err.Error(), `"linked" is a symbolic link`) {
+		t.Fatalf("storeAssetPacks = %v, want linked ancestor error", err)
 	}
 }

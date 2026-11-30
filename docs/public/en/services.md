@@ -142,6 +142,19 @@ On iOS, put `NSPhotoLibraryAddUsageDescription` in `apple.info`; the service ask
 
 Put files under the app's `resources/` directory and use `cx.ReadAsset("asset:maps/level.bin", done)` to read them from Go. The callback receives `([]byte, error)` on the engine's goroutine after the read and is dropped if its owner goes away or runs again. Use `errors.Is(err, core.ErrAssetNotFound)` to identify missing files. The read loads the entire file into memory.
 
+Packages skip dotfiles and dot-directories under `resources/`. A symbolic link encountered while packaging, including a linked `resources/` directory, is an error and cannot be allowed. Files with credential-like names (`*.pem`, `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `service-account*.json`, `credentials.json`) or a PEM private-key header fail packaging. Keep secrets outside packaged directories; files that ship on the web can be downloaded by anyone.
+
+For safe files you intend to ship, list exact paths relative to `nsgo.yaml`, with forward slashes and no globs:
+
+```yaml
+build:
+  allow_resources:
+    - resources/.well-known/
+    - resources/certs/public-ca.pem
+```
+
+Use a trailing slash for a dot-directory. This lets ordinary files inside it ship; each nested dotfile, dot-directory, or credential-like file still needs its own entry. Use `mobile.exclude_resources` with paths relative to `resources/` to leave files out of the base mobile package; `build.allow_resources` does not override those exclusions.
+
 ## Pull PCM audio
 
 Use `audio.NewOutput(cx, audio.OutputConfig{SampleRate: 48000, Channels: 2, Render: render})` to play interleaved Float32 PCM your app decodes or synthesizes. `Start` begins pulling samples, `Pause` stops the pulls and the owning scope closes the output as it goes. macOS, iOS, Android, Windows, Linux and the web support this stream. Other targets return `audio.ErrUnsupported`.

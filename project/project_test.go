@@ -385,6 +385,28 @@ func TestLoadValidationErrors(t *testing.T) {
 	}
 }
 
+func TestLoadResourceAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nbuild: {allow_resources: [resources/.well-known/, resources/certs/public-ca.pem]}\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"resources/.well-known/", "resources/certs/public-ca.pem"}
+	if !slices.Equal(cfg.Build.AllowResources, want) {
+		t.Fatalf("allow_resources = %v, want %v", cfg.Build.AllowResources, want)
+	}
+	for _, path := range []string{"", ".", "..", "/resources/file", "C:/resources/file", `resources\file`, "resources/../file", "resources/./file", "resources//file", "resources/.well-known//", "resources/*.pem", "resources/cert?.pem", "resources/[ab].pem"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "name: App\nbuild: {allow_resources: ['"+path+"']}\n")
+			if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "build.allow_resources") {
+				t.Fatalf("Load allow_resources entry %q: %v", path, err)
+			}
+		})
+	}
+}
+
 func TestLoadAllTargetsAndLaunchColor(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, `name: App

@@ -570,6 +570,10 @@ type BuildConfig struct {
 	SkipInstallers   []string `yaml:"skip_installers"`
 	Jobs             int      `yaml:"jobs"`
 	HarmonyosBundles string   `yaml:"harmonyos_bundles"`
+
+	// AllowResources lists exact project-relative files and dot-directories
+	// to include despite the default resource packaging checks.
+	AllowResources []string `yaml:"allow_resources"`
 }
 
 // Load reads dir's nsgo.yaml strictly, refuses what nsgo build refuses with
@@ -662,6 +666,9 @@ func (c *Config) Validate() error {
 	}
 	if err := ValidateSkipInstallers(c.Build.SkipInstallers); err != nil {
 		return fmt.Errorf("nsgo.yaml: build.skip_installers: %w", err)
+	}
+	if err := validateAllowResources(c.Build.AllowResources); err != nil {
+		return err
 	}
 	if c.MiniProgram.WeChatSpeechPlugin != "" {
 		v := strings.TrimSpace(c.MiniProgram.WeChatSpeechPlugin)

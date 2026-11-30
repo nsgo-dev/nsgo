@@ -98,6 +98,7 @@ build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
   release_tags: [release]  # additional Go build tags for release builds
+  # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building
   installers: true      # false leaves out the disk image, the Windows installer and the Linux packages
@@ -553,6 +554,8 @@ The tool checks the bundle's build number before uploading, then reports Apple's
 ## Store asset packs
 
 Declare large asset directories in `mobile.asset_packs`. Files within those directories are delivered separately from the base Android App Bundle and iOS app. Pack names start with a lowercase letter and can contain lowercase letters, digits and underscores.
+
+The [bundled asset checks](services.md#bundled-assets) also apply to asset packs. For a pack inside the project, `build.allow_resources` paths are relative to `nsgo.yaml`, not to that pack. Packs outside the project cannot use exceptions.
 
 ```yaml
 mobile:
