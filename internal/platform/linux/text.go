@@ -277,13 +277,20 @@ func (w *window) releaseTextContexts() {
 // fontDescriptionString returns font's absolute-size Pango description string
 // on the engine thread, retaining a bounded map of PangoFont refs so repeated
 // runs in the same font pay one map lookup instead of allocating C strings.
-func (w *window) fontDescriptionString(font uintptr) string {
+// When reqSize > 0, it overrides the described size so Fontconfig-scaled
+// bitmap fonts (such as Noto Color Emoji, whose pango_font_describe_with_absolute_size
+// reports the native strike size rather than the FC_MATRIX-scaled size) reload
+// at the requested size on the main thread.
+func (w *window) fontDescriptionString(font uintptr, reqSize driver.Points) string {
 	if s, ok := w.fontDescs[font]; ok {
 		return s
 	}
 	desc := pangoFontDescribeWithAbsoluteSize(font)
 	if desc == 0 {
 		return ""
+	}
+	if reqSize > 0 {
+		pangoFontDescriptionSetAbsoluteSize(desc, float64(reqSize*pangoScale))
 	}
 	cs := pangoFontDescriptionToString(desc)
 	s := goString(cs)
@@ -713,7 +720,15 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		if font == 0 {
 			continue
 		}
-		desc := p.w.fontDescriptionString(font)
+		style := p.style
+		if !ellipsis && len(p.spans) > 0 {
+			style = p.styleAt(offset)
+		}
+		reqSize := style.Font.Size
+		if reqSize <= 0 {
+			reqSize = p.style.Font.Size
+		}
+		desc := p.w.fontDescriptionString(font, reqSize)
 		if desc == "" {
 			l.runs = nil
 			return
@@ -721,10 +736,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		var logical pangoRectangle
 		pangoLayoutIterGetRunExtents(iter, nil, &logical)
 		baseline := pangoLayoutIterGetBaseline(iter)
-		color := p.style.Color
-		if !ellipsis && len(p.spans) > 0 {
-			color = p.styleAt(offset).Color
-		}
+		color := style.Color
 		if color&0xff == 0 {
 			continue
 		}

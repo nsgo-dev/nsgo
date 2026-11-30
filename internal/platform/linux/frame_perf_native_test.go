@@ -113,6 +113,11 @@ func TestDirectTextNodeMatchesPangoLayoutPixels(t *testing.T) {
 			text:  driver.AttributedText{Text: "Underline", Style: decoStyle},
 			width: driver.Auto,
 		},
+		{
+			name:  "color-emoji",
+			text:  driver.AttributedText{Text: "Hi 🙌 🚀", Style: textStyle},
+			width: driver.Auto,
+		},
 	}
 
 	for _, tc := range cases {
