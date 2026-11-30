@@ -218,3 +218,44 @@ func TestButtonStyleSizesTheFaceOnce(t *testing.T) {
 		t.Fatalf("plain face corners = %v, want %v", got, RadiusControl)
 	}
 }
+
+// TestButtonIconFollowsItsFunc gives a button an Icon that reads a signal and sees the glyph it draws change with the signal, as its TextFunc's label does.
+func TestButtonIconFollowsItsFunc(t *testing.T) {
+	one := core.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>`))
+	two := core.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect width="10" height="24"/><rect x="14" width="10" height="24"/></svg>`))
+	each(t, func(t *testing.T, e core.Environment) {
+		var on *core.Signal[bool]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			on = core.NewSignal(cx, false)
+			return Button{TestID: "b", Text: "Save", Icon: func() *core.SVG {
+				if on.Get() {
+					return two
+				}
+				return one
+			}}
+		})
+		ops := func() int {
+			var n int
+			var walk func(v *nsgotest.View)
+			walk = func(v *nsgotest.View) {
+				if v.Drawing != nil {
+					n += len(v.Ops)
+				}
+				for _, c := range v.Children {
+					walk(c)
+				}
+			}
+			walk(app.Find("b"))
+			return n
+		}
+		before := ops()
+		if before == 0 {
+			t.Fatal("the button drew no glyph")
+		}
+		app.Post(func() { on.Set(true) })
+		app.Settle()
+		if after := ops(); after == before {
+			t.Fatalf("the glyph drew %d operations before and after its signal changed; want the other glyph", after)
+		}
+	})
+}

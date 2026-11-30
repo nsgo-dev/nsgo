@@ -41,7 +41,9 @@ type Button struct {
 	Variant   ButtonVariant
 	// Color fills it with that color instead.
 	Color func() core.Color
-	Icon  func() *core.SVG
+	// Icon is the leading glyph, which the button follows: a func that reads
+	// signals redraws the glyph when they change.
+	Icon func() *core.SVG
 	// Label is what assistive technology reads, Text when empty: give it
 	// to a button of an icon alone.
 	Label     string
@@ -150,7 +152,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 		if tint == nil {
 			tint = fg
 		}
-		children = append(children, Icon(b.Icon, glyph, tint))
+		children = append(children, IconOf(b.Icon, glyph, tint))
 	}
 	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}.Merge(b.TextStyle)
 	labelStyle := func() core.Style { return core.Style{Color: cmp.Or(b.TextStyle.Color, fg())} }
