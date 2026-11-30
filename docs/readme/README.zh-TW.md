@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo：每個平台的原生 UI，以 Go 撰寫" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo：每個平台的原生 UI，以 Go 撰寫" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <strong>繁體中文</strong> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="macOS 上 gallery 的 Stocks 範例" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="macOS 上 gallery 的 Stocks 範例" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="手機上 gallery 的元件清單" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="手機上 gallery 的元件清單" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | 鴻蒙 | ArkUI | 預覽 |
 | 微信、QQ、支付寶與抖音小程式 | 各平台自己的視圖 | 實驗性，受小程式 2 MB 的大小限制 |
 
-應用程式也可以嵌入既有的 iOS、Android、Go 桌面與 Web 應用程式。各目標平台如何對接系統，請參閱 [ARCHITECTURE.md](ARCHITECTURE.md#platforms)。
+應用程式也可以嵌入既有的 iOS、Android、Go 桌面與 Web 應用程式。各目標平台如何對接系統，請參閱 [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms)。
 
 ## 快速開始
 
-安裝 [Go](https://go.dev/dl/) 1.27.3 或更新版本（建置 iOS、tvOS 與 watchOS 還需要 Xcode）與 `nsgo`（[其他安裝方式](docs/public/en/getting-started.md#install-nsgo)）後，建立應用程式並以熱重載執行：
+安裝 [Go](https://go.dev/dl/) 1.27.3 或更新版本（建置 iOS、tvOS 與 watchOS 還需要 Xcode）與 `nsgo`（[其他安裝方式](../../docs/public/en/getting-started.md#install-nsgo)）後，建立應用程式並以熱重載執行：
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ func TestPress(t *testing.T) {
 
 ## 狀態
 
-NSGo 仍處於早期階段，API 尚未穩定。各版本的變更請見 [Releases](https://github.com/nsgo-dev/nsgo/releases)，尚缺少的部分請見[路線圖](docs/roadmap.md)。
+NSGo 仍處於早期階段，API 尚未穩定。各版本的變更請見 [Releases](https://github.com/nsgo-dev/nsgo/releases)，尚缺少的部分請見[路線圖](../../docs/roadmap.md)。
 
 ## 文件
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # 檢查所有套件
 go tool nsgo test                   # 執行所有套件的測試
 ```
 
-其餘的開發環境設定請見[開發環境設定](https://nsgo.dev/zh-tw/docs/contributing/)。修改程式碼前請先閱讀 [ARCHITECTURE.md](ARCHITECTURE.md) 與 [AGENTS.md](AGENTS.md)，上次發布以來的變更請見 [CHANGELOG.md](CHANGELOG.md)。
+其餘的開發環境設定請見[開發環境設定](https://nsgo.dev/zh-tw/docs/contributing/)。修改程式碼前請先閱讀 [ARCHITECTURE.md](../../ARCHITECTURE.md) 與 [AGENTS.md](../../AGENTS.md)，上次發布以來的變更請見 [CHANGELOG.md](../../CHANGELOG.md)。
 
 ## 社群
 
 歡迎到 Telegram 群組 nsgo-dev-community（[@nsgo_dev](https://t.me/nsgo_dev)）提問、交流想法，或分享你用 NSGo 打造的作品。Bug 與修改建議請提交到 [issues](https://github.com/nsgo-dev/nsgo/issues)。
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="Telegram 群組 @nsgo_dev 的 QR 碼" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram 群組 @nsgo_dev 的 QR 碼" width="200"></a>
 </p>
 
 ## 贊助
@@ -171,13 +171,13 @@ go tool nsgo test                   # 執行所有套件的測試
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## 授權
 
-本專案採用 [Apache License 2.0](LICENSE) 授權。NSGo 是 NSH 的移植版本，[NOTICE](NOTICE) 記載了移植所需的署名。
+本專案採用 [Apache License 2.0](../../LICENSE) 授權。NSGo 是 NSH 的移植版本，[NOTICE](../../NOTICE) 記載了移植所需的署名。
 
 除非你另有明確聲明，否則你有意提交以納入 NSGo 的任何貢獻，依 Apache-2.0 授權條款的定義，皆以 Apache-2.0 授權，不附加任何額外條款或條件。

@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo：あらゆるプラットフォームのネイティブ UI を Go で" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo：あらゆるプラットフォームのネイティブ UI を Go で" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <strong>日本語</strong> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="macOS で動くギャラリーの Stocks デモ" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="macOS で動くギャラリーの Stocks デモ" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="スマートフォンで表示したギャラリーのコンポーネント一覧" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="スマートフォンで表示したギャラリーのコンポーネント一覧" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | プレビュー |
 | WeChat、QQ、Alipay、Douyin のミニプログラム | 各プラットフォームのビュー | 実験的。2 MB の制限内で動作 |
 
-アプリは既存の iOS、Android、Go デスクトップ、Web アプリに組み込むこともできます。各ターゲットがどのようにシステムとつながるかは [ARCHITECTURE.md](ARCHITECTURE.md#platforms) を参照してください。
+アプリは既存の iOS、Android、Go デスクトップ、Web アプリに組み込むこともできます。各ターゲットがどのようにシステムとつながるかは [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) を参照してください。
 
 ## はじめに
 
-[Go](https://go.dev/dl/) 1.27.3 以降（iOS、tvOS、watchOS 向けには Xcode も）を用意して `nsgo` をインストールし（[ほかの方法](docs/public/en/getting-started.md#install-nsgo)）、アプリを作成してホットリロードで実行します：
+[Go](https://go.dev/dl/) 1.27.3 以降（iOS、tvOS、watchOS 向けには Xcode も）を用意して `nsgo` をインストールし（[ほかの方法](../../docs/public/en/getting-started.md#install-nsgo)）、アプリを作成してホットリロードで実行します：
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ func TestPress(t *testing.T) {
 
 ## 現状
 
-NSGo は開発の初期段階にあり、API はまだ安定していません。各リリースの変更点は [Releases](https://github.com/nsgo-dev/nsgo/releases) に、まだ足りないものは[ロードマップ](docs/roadmap.md)にまとめています。
+NSGo は開発の初期段階にあり、API はまだ安定していません。各リリースの変更点は [Releases](https://github.com/nsgo-dev/nsgo/releases) に、まだ足りないものは[ロードマップ](../../docs/roadmap.md)にまとめています。
 
 ## ドキュメント
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # すべてのパッケージを検査
 go tool nsgo test                   # すべてのパッケージのテストを実行
 ```
 
-ほかのセットアップは[開発セットアップ](https://nsgo.dev/ja/docs/contributing/)にあります。コードを変更する前に [ARCHITECTURE.md](ARCHITECTURE.md) と [AGENTS.md](AGENTS.md) を読み、前回のリリース以降の変更は [CHANGELOG.md](CHANGELOG.md) で確認してください。
+ほかのセットアップは[開発セットアップ](https://nsgo.dev/ja/docs/contributing/)にあります。コードを変更する前に [ARCHITECTURE.md](../../ARCHITECTURE.md) と [AGENTS.md](../../AGENTS.md) を読み、前回のリリース以降の変更は [CHANGELOG.md](../../CHANGELOG.md) で確認してください。
 
 ## コミュニティ
 
 質問やアイデア、NSGo で作ったものの共有は、Telegram グループ nsgo-dev-community（[@nsgo_dev](https://t.me/nsgo_dev)）で歓迎しています。バグの報告や変更の提案は [issues](https://github.com/nsgo-dev/nsgo/issues) へどうぞ。
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="Telegram グループ @nsgo_dev の QR コード" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram グループ @nsgo_dev の QR コード" width="200"></a>
 </p>
 
 ## スポンサー
@@ -171,13 +171,13 @@ go tool nsgo test                   # すべてのパッケージのテストを
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE) のもとで提供しています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](NOTICE) に記載しています。
+[Apache License 2.0](../../LICENSE) のもとで提供しています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](../../NOTICE) に記載しています。
 
 明示的に別段の定めをしない限り、あなたが NSGo に含めることを意図して提出したコントリビューションは、Apache-2.0 ライセンスの定義に従い、追加の条項や条件なしに Apache-2.0 のもとでライセンスされるものとします。

@@ -77,5 +77,5 @@ Every workflow runs on its own: `test.yml` and `codeql.yml`, which test and scan
 - Keep only what is not released in `CHANGELOG.md`: once a version's GitHub release is published, remove its section, whose notes then live on [Releases](https://github.com/nsgo-dev/nsgo/releases).
 - Repair documents you touch instead of only appending to them.
 - Keep `docs/public/` and `skills/nsgo/` current with the code: when what an app writes, the tool's commands and flags, testing, packaging or a rule above that app authors share changes, update the public docs and the skill in the same change. The skill, which agents install with `bunx skills add nsgo-dev/nsgo`, holds only what an agent needs to follow and links the docs for the rest; `skills_test.go` checks the names it mentions, and the website generates `llms.txt` from `docs/public/en/`.
-- Keep `README.md` and `README.zh-CN.md` equivalent; everything else, including code comments, is English.
+- Keep `README.md` and `docs/readme/README.zh-CN.md` equivalent; everything else, including code comments, is English.
 - Keep documentation on the code branch and reconcile it during merges.

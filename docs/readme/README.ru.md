@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo: нативный интерфейс на каждой платформе, написанный на Go" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: нативный интерфейс на каждой платформе, написанный на Go" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="Демо Stocks из галереи на macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="Демо Stocks из галереи на macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="Список компонентов галереи на телефоне" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Список компонентов галереи на телефоне" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | Предпросмотр |
 | Мини-программы WeChat, QQ, Alipay и Douyin | Представления каждой платформы | Экспериментально, в пределах их лимита в 2 МБ |
 
-Приложения также встраиваются в собственные iOS-, Android-, десктопные Go- и веб-приложения. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) описывает, как каждая целевая платформа обращается к своей системе.
+Приложения также встраиваются в собственные iOS-, Android-, десктопные Go- и веб-приложения. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) описывает, как каждая целевая платформа обращается к своей системе.
 
 ## Начало работы
 
-С [Go](https://go.dev/dl/) 1.27.3 или новее, а также Xcode для iOS, tvOS и watchOS, установите `nsgo` ([другие способы](docs/public/en/getting-started.md#install-nsgo)), затем создайте приложение и запустите его с горячей перезагрузкой:
+С [Go](https://go.dev/dl/) 1.27.3 или новее, а также Xcode для iOS, tvOS и watchOS, установите `nsgo` ([другие способы](../../docs/public/en/getting-started.md#install-nsgo)), затем создайте приложение и запустите его с горячей перезагрузкой:
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ func TestPress(t *testing.T) {
 
 ## Статус
 
-NSGo находится на ранней стадии, и его API пока не стабилен. В [Releases](https://github.com/nsgo-dev/nsgo/releases) перечислено, что изменилось в каждом релизе, а в [дорожной карте](docs/roadmap.md) — чего ещё не хватает.
+NSGo находится на ранней стадии, и его API пока не стабилен. В [Releases](https://github.com/nsgo-dev/nsgo/releases) перечислено, что изменилось в каждом релизе, а в [дорожной карте](../../docs/roadmap.md) — чего ещё не хватает.
 
 ## Документация
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # проверить каждый пакет
 go tool nsgo test                   # тесты каждого пакета
 ```
 
-В разделе [«Участие в разработке»](https://nsgo.dev/ru/docs/contributing/) описана остальная настройка. Прочитайте [ARCHITECTURE.md](ARCHITECTURE.md) и [AGENTS.md](AGENTS.md), прежде чем менять код, а в [CHANGELOG.md](CHANGELOG.md) смотрите, что изменилось с последнего релиза.
+В разделе [«Участие в разработке»](https://nsgo.dev/ru/docs/contributing/) описана остальная настройка. Прочитайте [ARCHITECTURE.md](../../ARCHITECTURE.md) и [AGENTS.md](../../AGENTS.md), прежде чем менять код, а в [CHANGELOG.md](../../CHANGELOG.md) смотрите, что изменилось с последнего релиза.
 
 ## Сообщество
 
 Вопросы, идеи и то, что вы создаёте с NSGo, приветствуются в nsgo-dev-community — группе в Telegram [@nsgo_dev](https://t.me/nsgo_dev). Сообщайте об ошибках и предлагайте изменения в [issues](https://github.com/nsgo-dev/nsgo/issues).
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="QR-код группы в Telegram @nsgo_dev" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="QR-код группы в Telegram @nsgo_dev" width="200"></a>
 </p>
 
 ## Спонсоры
@@ -171,13 +171,13 @@ go tool nsgo test                   # тесты каждого пакета
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## Лицензия
 
-Распространяется по [лицензии Apache версии 2.0](LICENSE). NSGo — порт NSH, и в [NOTICE](NOTICE) указано авторство, которым этот порт обязан.
+Распространяется по [лицензии Apache версии 2.0](../../LICENSE). NSGo — порт NSH, и в [NOTICE](../../NOTICE) указано авторство, которым этот порт обязан.
 
 Если вы явно не укажете иное, любой вклад, намеренно отправленный вами для включения в NSGo, как определено в лицензии Apache-2.0, лицензируется по Apache-2.0 без каких-либо дополнительных условий.

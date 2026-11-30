@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo: Go ile yazılmış her platformda yerel arayüz" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: Go ile yazılmış her platformda yerel arayüz" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="macOS üzerinde galerinin Stocks demosu" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="macOS üzerinde galerinin Stocks demosu" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="Telefonda galerinin bileşen listesi" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Telefonda galerinin bileşen listesi" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | Önizleme |
 | WeChat, QQ, Alipay ve Douyin mini programları | Her platformun kendi görünümleri | Deneysel, 2 MB sınırları içinde |
 
-Uygulamalar ayrıca mevcut iOS, Android, Go masaüstü ve web uygulamalarının içine de gömülebilir. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) her hedefin sistemine nasıl ulaştığını açıklar.
+Uygulamalar ayrıca mevcut iOS, Android, Go masaüstü ve web uygulamalarının içine de gömülebilir. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) her hedefin sistemine nasıl ulaştığını açıklar.
 
 ## Başlarken
 
-[Go](https://go.dev/dl/) 1.27.3 veya üzeri (ve iOS, tvOS, watchOS için Xcode) ile `nsgo` aracını kurun ([diğer yöntemler](docs/public/en/getting-started.md#install-nsgo)), ardından bir uygulama oluşturup sıcak yeniden yükleme ile çalıştırın:
+[Go](https://go.dev/dl/) 1.27.3 veya üzeri (ve iOS, tvOS, watchOS için Xcode) ile `nsgo` aracını kurun ([diğer yöntemler](../../docs/public/en/getting-started.md#install-nsgo)), ardından bir uygulama oluşturup sıcak yeniden yükleme ile çalıştırın:
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ Yayımlanmadan önce `main` üzerindeki yenilikleri denemek için `go get github
 
 ## Durum
 
-NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](https://github.com/nsgo-dev/nsgo/releases) her sürümde nelerin değiştiğini, [yol haritası](docs/roadmap.md) ise hâlâ nelerin eksik olduğunu listeler.
+NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](https://github.com/nsgo-dev/nsgo/releases) her sürümde nelerin değiştiğini, [yol haritası](../../docs/roadmap.md) ise hâlâ nelerin eksik olduğunu listeler.
 
 ## Belgeler
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # tüm paketleri denetle
 go tool nsgo test                   # tüm paketlerin testlerini çalıştır
 ```
 
-Kurulumun geri kalanı [Katkıda Bulunma](https://nsgo.dev/tr/docs/contributing/) sayfasındadır. Kod değiştirmeden önce [ARCHITECTURE.md](ARCHITECTURE.md) ve [AGENTS.md](AGENTS.md) dosyalarını, son sürümden beri değişenler için [CHANGELOG.md](CHANGELOG.md) dosyasını okuyun.
+Kurulumun geri kalanı [Katkıda Bulunma](https://nsgo.dev/tr/docs/contributing/) sayfasındadır. Kod değiştirmeden önce [ARCHITECTURE.md](../../ARCHITECTURE.md) ve [AGENTS.md](../../AGENTS.md) dosyalarını, son sürümden beri değişenler için [CHANGELOG.md](../../CHANGELOG.md) dosyasını okuyun.
 
 ## Topluluk
 
 Sorularınız, fikirleriniz ve NSGo ile geliştirdikleriniz için `nsgo-dev-community` Telegram grubuna [@nsgo_dev](https://t.me/nsgo_dev) katılabilirsiniz. Hataları bildirmek ve değişiklik önermek için [issues](https://github.com/nsgo-dev/nsgo/issues) kullanın.
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="@nsgo_dev Telegram grubu QR kodu" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="@nsgo_dev Telegram grubu QR kodu" width="200"></a>
 </p>
 
 ## Sponsorlar
@@ -171,13 +171,13 @@ Sorularınız, fikirleriniz ve NSGo ile geliştirdikleriniz için `nsgo-dev-comm
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## Lisans
 
-[Apache License, Version 2.0](LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](NOTICE) bu portun atıf kayıtlarını içerir.
+[Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir.
 
 Aksi açıkça belirtilmedikçe, Apache-2.0 lisansında tanımlandığı şekilde NSGo'ya dahil edilmek üzere tarafınızdan bilerek gönderilen her katkı, ek şart veya koşul olmaksızın Apache-2.0 kapsamında lisanslanır.

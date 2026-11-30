@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo: UI native di setiap platform, ditulis dengan Go" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: UI native di setiap platform, ditulis dengan Go" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="Demo Stocks dari gallery di macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="Demo Stocks dari gallery di macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="Daftar komponen gallery di ponsel" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Daftar komponen gallery di ponsel" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | Pratinjau |
 | Program mini WeChat, QQ, Alipay, dan Douyin | View masing-masing platform | Eksperimental, dalam batas 2 MB mereka |
 
-Aplikasi juga dapat disematkan ke dalam aplikasi iOS, Android, desktop Go, dan web yang sudah ada. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) menjelaskan bagaimana setiap target menjangkau sistemnya.
+Aplikasi juga dapat disematkan ke dalam aplikasi iOS, Android, desktop Go, dan web yang sudah ada. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) menjelaskan bagaimana setiap target menjangkau sistemnya.
 
 ## Mulai
 
-Dengan [Go](https://go.dev/dl/) 1.27.3 atau lebih baru, serta Xcode untuk iOS, tvOS, dan watchOS, pasang `nsgo` ([cara lain](docs/public/en/getting-started.md#install-nsgo)), lalu buat aplikasi dan jalankan dengan hot reload:
+Dengan [Go](https://go.dev/dl/) 1.27.3 atau lebih baru, serta Xcode untuk iOS, tvOS, dan watchOS, pasang `nsgo` ([cara lain](../../docs/public/en/getting-started.md#install-nsgo)), lalu buat aplikasi dan jalankan dengan hot reload:
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ Untuk mencoba apa yang ada di `main` sebelum dirilis, jalankan `go get github.co
 
 ## Status
 
-NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo-dev/nsgo/releases) mencantumkan perubahan di setiap rilis, dan [peta jalan](docs/roadmap.md) mencantumkan apa yang masih kurang.
+NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo-dev/nsgo/releases) mencantumkan perubahan di setiap rilis, dan [peta jalan](../../docs/roadmap.md) mencantumkan apa yang masih kurang.
 
 ## Dokumentasi
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # memeriksa setiap paket
 go tool nsgo test                   # pengujian setiap paket
 ```
 
-[Pengaturan pengembangan](https://nsgo.dev/id/docs/contributing/) berisi sisa penyiapannya. Baca [ARCHITECTURE.md](ARCHITECTURE.md) dan [AGENTS.md](AGENTS.md) sebelum mengubah kode, dan [CHANGELOG.md](CHANGELOG.md) untuk apa yang berubah sejak rilis terakhir.
+[Pengaturan pengembangan](https://nsgo.dev/id/docs/contributing/) berisi sisa penyiapannya. Baca [ARCHITECTURE.md](../../ARCHITECTURE.md) dan [AGENTS.md](../../AGENTS.md) sebelum mengubah kode, dan [CHANGELOG.md](../../CHANGELOG.md) untuk apa yang berubah sejak rilis terakhir.
 
 ## Komunitas
 
 Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-community, grup Telegram [@nsgo_dev](https://t.me/nsgo_dev). Laporkan bug dan usulkan perubahan di [issue](https://github.com/nsgo-dev/nsgo/issues).
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="Kode QR grup Telegram @nsgo_dev" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Kode QR grup Telegram @nsgo_dev" width="200"></a>
 </p>
 
 ## Sponsor
@@ -171,13 +171,13 @@ Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-commu
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## Lisensi
 
-Dilisensikan di bawah [Apache License, Version 2.0](LICENSE). NSGo adalah port dari NSH, dan [NOTICE](NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.
+Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.
 
 Kecuali Anda menyatakan sebaliknya secara eksplisit, setiap kontribusi yang Anda kirimkan dengan sengaja untuk disertakan dalam NSGo, sebagaimana didefinisikan dalam lisensi Apache-2.0, akan dilisensikan di bawah Apache-2.0, tanpa syarat atau ketentuan tambahan apa pun.

@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo: native Oberflächen auf jeder Plattform, geschrieben in Go" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: native Oberflächen auf jeder Plattform, geschrieben in Go" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="Die Stocks-Demo der Galerie unter macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="Die Stocks-Demo der Galerie unter macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="Die Komponentenliste der Galerie auf einem Smartphone" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Die Komponentenliste der Galerie auf einem Smartphone" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | Vorschau |
 | Mini-Programme für WeChat, QQ, Alipay und Douyin | Die Views der jeweiligen Plattform | Experimentell, innerhalb ihrer 2-MB-Grenze |
 
-Apps lassen sich auch in eigene iOS-, Android-, Go-Desktop- und Web-Apps einbetten. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) beschreibt, wie jede Zielplattform ihr System erreicht.
+Apps lassen sich auch in eigene iOS-, Android-, Go-Desktop- und Web-Apps einbetten. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) beschreibt, wie jede Zielplattform ihr System erreicht.
 
 ## Erste Schritte
 
-Installieren Sie mit [Go](https://go.dev/dl/) 1.27.3 oder neuer, und Xcode für iOS, tvOS und watchOS, `nsgo` ([andere Wege](docs/public/en/getting-started.md#install-nsgo)), erstellen Sie dann eine App und führen Sie sie mit Hot Reload aus:
+Installieren Sie mit [Go](https://go.dev/dl/) 1.27.3 oder neuer, und Xcode für iOS, tvOS und watchOS, `nsgo` ([andere Wege](../../docs/public/en/getting-started.md#install-nsgo)), erstellen Sie dann eine App und führen Sie sie mit Hot Reload aus:
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ Um den Stand von `main` vor einem Release auszuprobieren, führen Sie `go get gi
 
 ## Status
 
-NSGo ist noch früh in der Entwicklung, und seine API ist noch nicht stabil. Die [Releases](https://github.com/nsgo-dev/nsgo/releases) listen auf, was sich mit jedem Release geändert hat, und die [Roadmap](docs/roadmap.md), was noch fehlt.
+NSGo ist noch früh in der Entwicklung, und seine API ist noch nicht stabil. Die [Releases](https://github.com/nsgo-dev/nsgo/releases) listen auf, was sich mit jedem Release geändert hat, und die [Roadmap](../../docs/roadmap.md), was noch fehlt.
 
 ## Dokumentation
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # jedes Paket prüfen
 go tool nsgo test                   # die Tests jedes Pakets
 ```
 
-[Mitwirken](https://nsgo.dev/de/docs/contributing/) beschreibt die restliche Einrichtung. Lesen Sie [ARCHITECTURE.md](ARCHITECTURE.md) und [AGENTS.md](AGENTS.md), bevor Sie Code ändern, und [CHANGELOG.md](CHANGELOG.md) für die Änderungen seit dem letzten Release.
+[Mitwirken](https://nsgo.dev/de/docs/contributing/) beschreibt die restliche Einrichtung. Lesen Sie [ARCHITECTURE.md](../../ARCHITECTURE.md) und [AGENTS.md](../../AGENTS.md), bevor Sie Code ändern, und [CHANGELOG.md](../../CHANGELOG.md) für die Änderungen seit dem letzten Release.
 
 ## Community
 
 Fragen, Ideen und alles, was Sie mit NSGo bauen, sind in nsgo-dev-community willkommen, der Telegram-Gruppe [@nsgo_dev](https://t.me/nsgo_dev). Melden Sie Fehler und schlagen Sie Änderungen in den [Issues](https://github.com/nsgo-dev/nsgo/issues) vor.
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="Der QR-Code der Telegram-Gruppe @nsgo_dev" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Der QR-Code der Telegram-Gruppe @nsgo_dev" width="200"></a>
 </p>
 
 ## Sponsoren
@@ -171,13 +171,13 @@ Fragen, Ideen und alles, was Sie mit NSGo bauen, sind in nsgo-dev-community will
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## Lizenz
 
-Lizenziert unter der [Apache License, Version 2.0](LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](NOTICE) hält die Namensnennung fest, die diese Portierung schuldet.
+Lizenziert unter der [Apache License, Version 2.0](../../LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](../../NOTICE) hält die Namensnennung fest, die diese Portierung schuldet.
 
 Sofern Sie nicht ausdrücklich etwas anderes angeben, wird jeder Beitrag, den Sie absichtlich zur Aufnahme in NSGo einreichen, wie in der Apache-2.0-Lizenz definiert, unter Apache-2.0 lizenziert, ohne zusätzliche Bedingungen.

@@ -1,12 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner/en-dark.webp">
-    <img src=".github/banner/en-light.webp" alt="NSGo: giao diện gốc trên mọi nền tảng, viết bằng Go" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: giao diện gốc trên mọi nền tảng, viết bằng Go" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="README.md">English</a> |
+  <a href="../../README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
   <a href="README.zh-TW.md">繁體中文</a> |
   <a href="README.ja.md">日本語</a> |
@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../../LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="website/src/assets/screens/desktop-en-light.jpg" alt="Bản demo Stocks của gallery trên macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
+    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="Bản demo Stocks của gallery trên macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screens/phone-en-dark.jpg">
-    <img src="website/src/assets/screens/phone-en-light.jpg" alt="Danh sách component của gallery trên điện thoại" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
+    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Danh sách component của gallery trên điện thoại" width="21.6%">
   </picture>
 </p>
 
@@ -80,11 +80,11 @@
 | HarmonyOS | ArkUI | Xem trước |
 | Mini program WeChat, QQ, Alipay và Douyin | View của từng nền tảng | Thử nghiệm, trong giới hạn 2 MB của chúng |
 
-Ứng dụng cũng có thể nhúng vào các ứng dụng iOS, Android, desktop Go và web có sẵn. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) mô tả cách mỗi nền tảng đích tiếp cận hệ thống của nó.
+Ứng dụng cũng có thể nhúng vào các ứng dụng iOS, Android, desktop Go và web có sẵn. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) mô tả cách mỗi nền tảng đích tiếp cận hệ thống của nó.
 
 ## Bắt đầu
 
-Với [Go](https://go.dev/dl/) 1.27.3 trở lên, cùng Xcode cho iOS, tvOS và watchOS, hãy cài `nsgo` ([cách khác](docs/public/en/getting-started.md#install-nsgo)), rồi tạo một ứng dụng và chạy nó với hot reload:
+Với [Go](https://go.dev/dl/) 1.27.3 trở lên, cùng Xcode cho iOS, tvOS và watchOS, hãy cài `nsgo` ([cách khác](../../docs/public/en/getting-started.md#install-nsgo)), rồi tạo một ứng dụng và chạy nó với hot reload:
 
 ```sh
 brew install nsgo-dev/tap/nsgo
@@ -133,7 +133,7 @@ func TestPress(t *testing.T) {
 
 ## Trạng thái
 
-NSGo còn ở giai đoạn đầu và API chưa ổn định. [Releases](https://github.com/nsgo-dev/nsgo/releases) liệt kê những thay đổi của mỗi bản phát hành, còn [lộ trình](docs/roadmap.md) liệt kê những gì vẫn còn thiếu.
+NSGo còn ở giai đoạn đầu và API chưa ổn định. [Releases](https://github.com/nsgo-dev/nsgo/releases) liệt kê những thay đổi của mỗi bản phát hành, còn [lộ trình](../../docs/roadmap.md) liệt kê những gì vẫn còn thiếu.
 
 ## Tài liệu
 
@@ -155,14 +155,14 @@ go tool nsgo check                  # kiểm tra mọi package
 go tool nsgo test                   # kiểm thử của mọi package
 ```
 
-[Thiết lập môi trường phát triển](https://nsgo.dev/vi/docs/contributing/) có phần thiết lập còn lại. Hãy đọc [ARCHITECTURE.md](ARCHITECTURE.md) và [AGENTS.md](AGENTS.md) trước khi sửa mã, và [CHANGELOG.md](CHANGELOG.md) để biết những gì đã thay đổi kể từ bản phát hành gần nhất.
+[Thiết lập môi trường phát triển](https://nsgo.dev/vi/docs/contributing/) có phần thiết lập còn lại. Hãy đọc [ARCHITECTURE.md](../../ARCHITECTURE.md) và [AGENTS.md](../../AGENTS.md) trước khi sửa mã, và [CHANGELOG.md](../../CHANGELOG.md) để biết những gì đã thay đổi kể từ bản phát hành gần nhất.
 
 ## Cộng đồng
 
 Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều được chào đón tại nsgo-dev-community, nhóm Telegram [@nsgo_dev](https://t.me/nsgo_dev). Hãy báo lỗi và đề xuất thay đổi trong [issues](https://github.com/nsgo-dev/nsgo/issues).
 
 <p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="docs/assets/telegram-qr.png" alt="Mã QR của nhóm Telegram @nsgo_dev" width="200"></a>
+  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Mã QR của nhóm Telegram @nsgo_dev" width="200"></a>
 </p>
 
 ## Nhà tài trợ
@@ -171,13 +171,13 @@ Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều đư
 
 <p align="center">
   <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/sponsors/depot-dark.svg">
-    <img src="website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
+    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
   </picture></a>
 </p>
 
 ## Giấy phép
 
-Phát hành theo [Apache License, Version 2.0](LICENSE). NSGo là bản port của NSH, và [NOTICE](NOTICE) ghi nhận phần ghi công mà bản port này cần có.
+Phát hành theo [Apache License, Version 2.0](../../LICENSE). NSGo là bản port của NSH, và [NOTICE](../../NOTICE) ghi nhận phần ghi công mà bản port này cần có.
 
 Trừ khi bạn nêu rõ khác đi, mọi đóng góp bạn chủ ý gửi để đưa vào NSGo, theo định nghĩa của giấy phép Apache-2.0, sẽ được cấp phép theo Apache-2.0, không kèm bất kỳ điều khoản hay điều kiện bổ sung nào.
