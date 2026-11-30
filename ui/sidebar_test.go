@@ -31,6 +31,10 @@ func TestSidebar(t *testing.T) {
 			t.Fatal("pressing Website did not select it alone")
 		}
 		app.Find("Projects")
+		// The rows are buttons in a group, not in a button of their own: the press that takes the keys leaves the list a group.
+		if got := app.Find("sidebar").Children[0].Props.Role; got != core.RoleGroup {
+			t.Fatalf("the rows' list has role %v, want a group", got)
+		}
 	})
 }
 

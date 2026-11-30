@@ -261,7 +261,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		return nil
 	}}
 	return core.Scroll{Ref: scroll, TestID: s.TestID, Style: FillRest, OnScroll: func(e core.ScrollEvent) { offset = e.Offset.Y },
-		Children: []core.Node{core.View{Ref: content, OnPress: func(core.PressEvent) { take() },
+		// The press that takes the keys makes the list pressable, which platforms would expose as one button holding every row: it is a group of the rows' buttons.
+		Children: []core.Node{core.View{Ref: content, Role: core.RoleGroup, OnPress: func(core.PressEvent) { take() },
 			OnFocus: func() { focused.Set(true); take() }, OnBlur: func() { focused.Set(false); taking.Set(0) },
 			Style: core.Style{Padding: core.Edges{Right: 10, Bottom: 12, Left: 10}, Gap: 10}, Children: []core.Node{body, bindings}}}}
 }
