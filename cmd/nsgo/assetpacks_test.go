@@ -52,7 +52,8 @@ func TestMobileAssetPackResourceSafety(t *testing.T) {
 		link                     bool
 	}{
 		{"credential name", "service-account.json", "fake", "credential-like filename", false},
-		{"header across buffer boundary", "payload.txt", strings.Repeat("x", (32<<10)-6) + "\n-----BEGIN RSA PRIVATE KEY-----\nnot a key", "PEM private-key header", false},
+		{"header across buffer boundary", "payload.txt", strings.Repeat("x", packScanChunk-12) + "\n-----BEGIN RSA PRIVATE KEY-----\nnot a key", "PEM private-key header", false},
+		{"header across the second chunk", "payload.bin", strings.Repeat("x", 2*packScanChunk-20) + "-----BEGIN PRIVATE KEY-----", "PEM private-key header", false},
 		{"allowed linked file", "alias.txt", "", "symbolic link", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,5 +100,29 @@ func TestMobileAssetPackRefusesLinkedAncestor(t *testing.T) {
 	}
 	if _, err := p.storeAssetPacks(t.TempDir()); err == nil || !strings.Contains(err.Error(), `"linked" is a symbolic link`) {
 		t.Fatalf("storeAssetPacks = %v, want linked ancestor error", err)
+	}
+}
+
+func TestMobileAssetPackCopiesLargeFilesIntact(t *testing.T) {
+	dir := t.TempDir()
+	data := make([]byte, 3*packScanChunk+123)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	name := "large-assets/levels/blob.bin"
+	writeFiles(t, dir, map[string]string{
+		name:        string(data),
+		"nsgo.yaml": "name: Test\nmobile:\n  asset_packs:\n  - {name: levels, dir: large-assets/levels, delivery: install-time}\n",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packs, err := p.storeAssetPacks(t.TempDir())
+	if err != nil || len(packs) != 1 || len(packs[0].Files) != 1 {
+		t.Fatalf("asset pack files = %+v, %v", packs, err)
+	}
+	if staged, err := os.ReadFile(packs[0].Files[0].Source); err != nil || string(staged) != string(data) {
+		t.Fatalf("staged file differs from source (%d of %d bytes): %v", len(staged), len(data), err)
 	}
 }

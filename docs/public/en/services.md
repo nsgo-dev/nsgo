@@ -153,7 +153,7 @@ build:
     - resources/certs/public-ca.pem
 ```
 
-Use a trailing slash for a dot-directory. This lets ordinary files inside it ship; each nested dotfile, dot-directory, or credential-like file still needs its own entry. Use `mobile.exclude_resources` with paths relative to `resources/` to leave files out of the base mobile package; `build.allow_resources` does not override those exclusions.
+Listing a dot-directory, with or without a trailing slash, lets ordinary files inside it ship; each nested dotfile, dot-directory, or credential-like file still needs its own entry. Use `mobile.exclude_resources` with paths relative to `resources/` to leave files out of the base mobile package; `build.allow_resources` does not override those exclusions.
 
 ## Pull PCM audio
 

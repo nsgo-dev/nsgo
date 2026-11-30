@@ -157,7 +157,7 @@ func (p *project) walkResourceDir(src string, optional bool, filter func(string)
 		}
 		root.Close()
 		root = next
-		if hiddenResource(part) && !slices.Contains(allow, name+"/") {
+		if hiddenResource(part) && !allowsResource(allow, name, true) {
 			return nil
 		}
 	}
@@ -202,11 +202,7 @@ func walkResourceTree(root *os.Root, prefix, dir string, allow []string, filter 
 		if entry.Type()&fs.ModeSymlink != 0 {
 			return resourceLinkError(name)
 		}
-		key := name
-		if entry.IsDir() {
-			key += "/"
-		}
-		allowed := slices.Contains(allow, key)
+		allowed := allowsResource(allow, name, entry.IsDir())
 		if hiddenResource(part) && !allowed {
 			continue
 		}
@@ -269,6 +265,12 @@ func visitResourceFile(root *os.Root, part, name string, visit func(*os.File, fs
 		return fmt.Errorf("resource %q changed during packaging", name)
 	}
 	return visit(file, opened)
+}
+
+// allowsResource reports whether build.allow_resources names the file or
+// directory name. A directory matches with or without a trailing slash.
+func allowsResource(allow []string, name string, dir bool) bool {
+	return slices.Contains(allow, name) || dir && slices.Contains(allow, name+"/")
 }
 
 func hiddenResource(part string) bool {

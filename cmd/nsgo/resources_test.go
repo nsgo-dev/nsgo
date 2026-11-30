@@ -55,6 +55,7 @@ func TestPackagedResourceSafety(t *testing.T) {
 	}{
 		{"defaults", "", []string{"launch"}},
 		{"explicit exceptions", "build: {allow_resources: [resources/.public, resources/.well-known/, resources/.well-known/test.CA.PEM]}\n", []string{"launch", ".public", ".well-known/site.txt", ".well-known/test.CA.PEM"}},
+		{"directory without trailing slash", "build: {allow_resources: [resources/.well-known, resources/.well-known/test.CA.PEM]}\n", []string{"launch", ".well-known/site.txt", ".well-known/test.CA.PEM"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

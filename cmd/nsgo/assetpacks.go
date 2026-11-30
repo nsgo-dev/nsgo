@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"io/fs"
@@ -54,27 +53,40 @@ func copyPackResource(out, name string, file *os.File, mode fs.FileMode, allowed
 		_, err = io.Copy(dst, file)
 		return err
 	}
-	// Stream large assets rather than loading them into memory. The regexp
-	// API reports only matches, so keep I/O errors from the staging copy.
-	r := &packResourceReader{Reader: io.TeeReader(file, dst)}
-	if privateKeyHeader.MatchReader(bufio.NewReaderSize(r, 32<<10)) {
-		return credentialResourceError(name, "contains a PEM private-key header")
+	// Stream large assets rather than loading them into memory, scanning
+	// each chunk with the bytes matcher, whose literal prefix search is
+	// far faster than MatchReader's rune-by-rune scan. The tail of the
+	// previous chunk is kept so a header split across chunks still matches.
+	buf := make([]byte, packScanOverlap+packScanChunk)
+	kept := 0
+	for {
+		n, readErr := io.ReadFull(file, buf[kept:])
+		if n > 0 {
+			if _, err := dst.Write(buf[kept : kept+n]); err != nil {
+				return err
+			}
+			if privateKeyHeader.Match(buf[:kept+n]) {
+				return credentialResourceError(name, "contains a PEM private-key header")
+			}
+			total := kept + n
+			kept = min(total, packScanOverlap)
+			copy(buf, buf[total-kept:total])
+		}
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
 	}
-	return r.err
 }
 
-type packResourceReader struct {
-	io.Reader
-	err error
-}
-
-func (r *packResourceReader) Read(b []byte) (int, error) {
-	n, err := r.Reader.Read(b)
-	if err != nil && err != io.EOF {
-		r.err = err
-	}
-	return n, err
-}
+// packScanOverlap is longer than any PEM private-key header, such as
+// "-----BEGIN ENCRYPTED PRIVATE KEY-----", so one never straddles two scans.
+const (
+	packScanChunk   = 1 << 20
+	packScanOverlap = 1 << 10
+)
 
 func (p *project) inAssetPack(path string) bool {
 	for _, pack := range p.Mobile.AssetPacks {
