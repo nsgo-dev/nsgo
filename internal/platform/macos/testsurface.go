@@ -417,6 +417,7 @@ var (
 	cgWindowListCreateImage          func(bounds apple.CGRect, option uint32, window uint32, imageOption uint32) uintptr
 	cgWindowListCreateImageFromArray func(bounds apple.CGRect, windows uintptr, imageOption uint32) uintptr
 	cfWindowIDArrayCreate            func(allocator uintptr, values *uintptr, count int, callbacks uintptr) uintptr
+	cgImageCreateWithImageInRect     func(image uintptr, r apple.CGRect) uintptr
 	cgPopupMenuLevel                 int32
 	screenshotFallbackOnce           sync.Once
 )
@@ -437,6 +438,7 @@ func loadCG() {
 	// Deprecated since macOS 14; a system without it captures through AppKit instead of failing to load.
 	if _, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil {
 		purego.RegisterLibFunc(&cgWindowListCreateImage, cg, "CGWindowListCreateImage")
+		purego.RegisterLibFunc(&cgImageCreateWithImageInRect, cg, "CGImageCreateWithImageInRect")
 	}
 	if addr, err := purego.Dlsym(cg, "CGWindowListCreateImageFromArray"); err == nil {
 		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW)
@@ -1090,7 +1092,7 @@ func (t *testSurface) compositedAttempt(bounds apple.CGRect) (data []byte, retry
 	const imageOptions = windowImageBoundsIgnoreFrame | windowImageBestResolution
 	image := t.popupImage(rect, uint32(number), imageOptions)
 	if image == 0 && cgWindowListCreateImage != nil {
-		image = cgWindowListCreateImage(rect, windowListIncludingWindow, uint32(number), imageOptions)
+		image = t.windowImage(w, rect, uint32(number), windowListIncludingWindow, imageOptions)
 	}
 	if image == 0 {
 		return nil, true
@@ -1215,6 +1217,27 @@ func imageIsAllTransparent(img image.Image) bool {
 		}
 	}
 	return true
+}
+
+// windowImage captures the whole window and crops it to rect, in the global top-left coordinates CGWindowListCreateImage takes. A capture of rect itself keeps only the part of the window that is on a screen and leaves the rest transparent, as when a window larger than its screen is centred on it; the whole window's composite does not depend on the screen. https://github.com/nsgo-dev/nsgo/issues/2788
+func (t *testSurface) windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint32) uintptr {
+	whole := cgWindowListCreateImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), option, number, imageOptions)
+	if whole == 0 {
+		return 0
+	}
+	defer apple.Release(whole)
+	frame := objc.Send[apple.CGRect](w, sel("frame"))
+	main := objc.ID(apple.Class("NSScreen")).Send(sel("screens")).Send(sel("objectAtIndex:"), uint(0))
+	top := objc.Send[apple.CGRect](main, sel("frame")).Size.Height - frame.Origin.Y - frame.Size.Height
+	// A composite that is not yet the window's current size is stale; the caller tries again.
+	scale := objc.Send[float64](w, sel("backingScaleFactor"))
+	width, height := apple.ImageSize(whole)
+	if width != int(math.Round(frame.Size.Width*scale)) || height != int(math.Round(frame.Size.Height*scale)) {
+		return 0
+	}
+	return cgImageCreateWithImageInRect(whole, apple.Rect(
+		math.Round((rect.Origin.X-frame.Origin.X)*scale), math.Round((rect.Origin.Y-top)*scale),
+		math.Round(rect.Size.Width*scale), math.Round(rect.Size.Height*scale)))
 }
 
 // popupImage uses only explicit window IDs: other apps' windows must never
