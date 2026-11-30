@@ -4,6 +4,7 @@ package apple
 
 import (
 	"math"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -13,19 +14,22 @@ const (
 	maxAtlasCropPixels    = 8 << 20
 )
 
-var atlasCropPixels int // main thread, with the canvas images that own the crops
+// atlasCropPixels counts the pixels of the atlas crops cached, by the main thread's canvas images and by RenderDrawing's, which run on goroutines of their own.
+var atlasCropPixels atomic.Int64
 
 func (im *loadedImage) release() {
 	for _, crop := range im.atlasCrops {
 		Release(crop)
 	}
-	atlasCropPixels -= im.atlasPixels
+	atlasCropPixels.Add(-int64(im.atlasPixels))
 	im.atlasPixels, im.atlasCrops = 0, nil
 	im.meshPixels = nil
 	Release(im.image)
 	im.image = 0
-	Release(im.canvasTint)
-	im.canvasTint = 0
+	for _, t := range im.tints {
+		Release(t.image)
+	}
+	im.tints = nil
 	if im.metal != 0 {
 		im.metal.Send(selRelease)
 		im.metal = 0
@@ -43,7 +47,7 @@ func (im *loadedImage) crop(b driver.Bounds) (tile uintptr, temporary bool) {
 	w, h := float64(b.Size.Width)*k, float64(b.Size.Height)*k
 	tile = cgImageCreateWithImageInRect(im.image, Rect(x, y, w, h))
 	area := (math.Ceil(x+w) - math.Floor(x)) * (math.Ceil(y+h) - math.Floor(y))
-	if tile == 0 || len(im.atlasCrops) >= maxAtlasCropsPerImage || area > float64(maxAtlasCropPixels-atlasCropPixels) {
+	if tile == 0 || len(im.atlasCrops) >= maxAtlasCropsPerImage || area > float64(maxAtlasCropPixels-atlasCropPixels.Load()) {
 		return tile, true
 	}
 	if im.atlasCrops == nil {
@@ -51,7 +55,7 @@ func (im *loadedImage) crop(b driver.Bounds) (tile uintptr, temporary bool) {
 	}
 	im.atlasCrops[b] = tile
 	im.atlasPixels += int(area)
-	atlasCropPixels += int(area)
+	atlasCropPixels.Add(int64(area))
 	return tile, false
 }
 

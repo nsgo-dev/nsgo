@@ -144,6 +144,33 @@ func TestWindowlessConcurrentImageRenders(t *testing.T) {
 	}
 }
 
+// One image drawn with alternating tints, with and without an explicit size, renders each tint (#2807).
+func TestWindowlessAlternatingTints(t *testing.T) {
+	requireWindowlessHost(t)
+	tints := []core.Color{core.RGB(0xff0000), core.RGB(0x00ff00), core.RGB(0xff0000), core.RGB(0x00ff00)}
+	want := []color.RGBA{{255, 0, 0, 255}, {0, 255, 0, 255}, {255, 0, 0, 255}, {0, 255, 0, 255}}
+	for _, size := range []core.Size{{}, {Width: 4, Height: 4}} {
+		px := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		for i := range px.Pix {
+			px.Pix[i] = 0xff
+		}
+		src := core.ImageSource{Pixels: px, Size: size}
+		d := &core.Drawing{}
+		for i, c := range tints {
+			d.DrawTintedImageIn(src, c, float32(i*8), 0, 8, 8)
+		}
+		img, err := Render(d, core.Size{Width: 32, Height: 8}, 1)
+		if err != nil {
+			t.Fatalf("size %v: %v", size, err)
+		}
+		for i, w := range want {
+			if got := img.RGBAAt(i*8+4, 4); got != w {
+				t.Errorf("size %v: draw %d pixel = %v, want %v", size, i, got, w)
+			}
+		}
+	}
+}
+
 func TestWindowlessRegisteredFontAndMetrics(t *testing.T) {
 	requireWindowlessHost(t)
 	data, err := os.ReadFile("../base/formula/fonts/NewCMMath-Book.otf")

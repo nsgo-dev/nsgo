@@ -859,31 +859,49 @@ var (
 
 // loadedImage is an image canvases draw, or one loading.
 type loadedImage struct {
-	canvasTint      uintptr
-	canvasTintColor driver.Color
-	image           uintptr
-	width, height   float64 // pixels
-	points          driver.Size
-	bytes           int64  // encoded image bytes
-	meshPixels      []byte // BGRA, fetched only when a mesh uses the image
-	failed          bool
-	waiting         map[any]func()
-	atlasCrops      map[driver.Bounds]uintptr
-	atlasPixels     int
+	// tints are the tinted copies drawn lately, the least recently drawn first.
+	tints         []imageTint
+	image         uintptr
+	width, height float64 // pixels
+	points        driver.Size
+	bytes         int64  // encoded image bytes
+	meshPixels    []byte // BGRA, fetched only when a mesh uses the image
+	failed        bool
+	waiting       map[any]func()
+	atlasCrops    map[driver.Bounds]uintptr
+	atlasPixels   int
 	// metal is the image's Metal texture, made once a shaded op reads it.
 	metal  objc.ID
 	used   uint64
 	cancel context.CancelFunc
 }
 
-// tinted keeps one premultiplied sRGB copy of the image.
+type imageTint struct {
+	color driver.Color
+	image uintptr
+}
+
+// maxImageTints bounds the tinted copies an image keeps, so a sprite drawn in a few colors, such as team colors and a hit flash, tints its bitmap once per color rather than at every draw.
+const maxImageTints = 4
+
+// tinted returns a premultiplied sRGB copy of the image multiplied by tint, or 0, which the image owns: it keeps the last maxImageTints drawn.
 func (img *loadedImage) tinted(tint driver.Color) uintptr {
-	if img.canvasTint != 0 && img.canvasTintColor == tint {
-		return img.canvasTint
+	for i, t := range img.tints {
+		if t.color == tint {
+			img.tints = append(append(img.tints[:i], img.tints[i+1:]...), t)
+			return t.image
+		}
 	}
-	Release(img.canvasTint)
-	img.canvasTint, img.canvasTintColor = tintedImage(img.image, tint), tint
-	return img.canvasTint
+	tinted := tintedImage(img.image, tint)
+	if tinted == 0 {
+		return 0
+	}
+	if len(img.tints) >= maxImageTints {
+		Release(img.tints[0].image)
+		img.tints = append(img.tints[:0], img.tints[1:]...)
+	}
+	img.tints = append(img.tints, imageTint{tint, tinted})
+	return tinted
 }
 
 // tintedImage returns a new premultiplied sRGB copy of image with its channels multiplied by tint, or 0; the caller releases it.
