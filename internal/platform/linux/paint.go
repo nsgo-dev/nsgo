@@ -443,7 +443,9 @@ type rect struct {
 	x, y, w, h, r float64
 }
 
-// roundRect adds a rounded rectangle to the current path.
+// roundRect adds a rounded rectangle to the current path, from its top
+// edge clockwise as the web's roundRect goes, so a canvas's dashes start
+// where they do on the other targets.
 func roundRect(cr uintptr, r rect) {
 	if r.w <= 0 || r.h <= 0 {
 		return
@@ -454,7 +456,7 @@ func roundRect(cr uintptr, r rect) {
 		return
 	}
 	x, y, w, h := r.x, r.y, r.w, r.h
-	cairoNewSubPath(cr)
+	cairoMoveTo(cr, x+radius, y)
 	cairoArc(cr, x+w-radius, y+radius, radius, -math.Pi/2, 0)
 	cairoArc(cr, x+w-radius, y+h-radius, radius, 0, math.Pi/2)
 	cairoArc(cr, x+radius, y+h-radius, radius, math.Pi/2, math.Pi)

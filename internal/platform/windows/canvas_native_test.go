@@ -51,6 +51,39 @@ func TestCanvasSamples(t *testing.T) {
 	}
 }
 
+// TestPathPairs plays each pair of canvastest.PathPairs and compares
+// their pixels: a trimmed path against a dash over the same part, and a
+// path rebuilt from its segments against the path.
+func TestPathPairs(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
+	for _, s := range canvastest.PathPairs(w) {
+		t.Run(s.Name, func(t *testing.T) {
+			draw := func(name string, d *driver.Drawing) *image.RGBA {
+				img := drawImage(t, g, s.Width, s.Height, func(p *painter) {
+					p.canvas(&view{drawing: d}, float32(s.Width), float32(s.Height))
+				}, w)
+				if dir := os.Getenv("NSGO_CANVAS_PNG"); dir != "" {
+					if f, err := os.Create(dir + "/windows-" + s.Name + "-" + name + ".png"); err == nil {
+						png.Encode(f, img)
+						f.Close()
+					}
+				}
+				return img
+			}
+			// Direct2D anti-aliases a dashed stroke's edges up to a fifth
+			// apart from a solid one's, the same path's too.
+			s.Tolerance = max(s.Tolerance, 64)
+			if msg := s.Compare(draw("want", s.Want), draw("got", s.Got)); msg != "" {
+				t.Error(msg)
+			}
+		})
+	}
+}
+
 // TestCanvasResolution plays a canvas at half the screen's density into a
 // bitmap with half the pixels a side, stretched to the canvas smoothly and
 // to the nearest pixel.

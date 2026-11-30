@@ -151,6 +151,10 @@ type (
 	LineDash = driver.LineDash
 	// Path is a path to fill, stroke or clip with, as the web's Path2D.
 	Path = driver.Path
+	// PathSegment is a piece of a path, as Path.Segments reads it.
+	PathSegment = driver.PathSegment
+	// PathSegmentKind is what a PathSegment draws.
+	PathSegmentKind = driver.PathSegmentKind
 	// Paint is what Fill and Stroke paint with: a color, nothing or the
 	// text color. The zero Paint is unset, so the property inherits.
 	Paint = driver.Paint
@@ -703,6 +707,14 @@ const (
 const (
 	NonZero = driver.NonZero
 	EvenOdd = driver.EvenOdd
+)
+
+const (
+	PathMoveTo  = driver.PathMoveTo
+	PathLineTo  = driver.PathLineTo
+	PathQuadTo  = driver.PathQuadTo
+	PathCubicTo = driver.PathCubicTo
+	PathClose   = driver.PathClose
 )
 
 const (

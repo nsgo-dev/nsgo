@@ -239,12 +239,17 @@ func Split(text driver.TextEngine) []*Sample {
 
 // Differ counts the pixels of a and b that differ by more than
 // anti-aliasing may, and returns the first.
-func Differ(a, b *image.RGBA) (int, image.Point) {
+func Differ(a, b *image.RGBA) (int, image.Point) { return DifferBy(a, b, 3) }
+
+// DifferBy counts the pixels of a and b with a channel that differs by
+// more than tolerance, and returns the first.
+func DifferBy(a, b *image.RGBA, tolerance uint8) (int, image.Point) {
+	off := func(c, d uint8) bool { return int(c) > int(d)+int(tolerance) || int(d) > int(c)+int(tolerance) }
 	n, first := 0, image.Point{}
 	for y := a.Rect.Min.Y; y < a.Rect.Max.Y; y++ {
 		for x := a.Rect.Min.X; x < a.Rect.Max.X; x++ {
 			c, d := a.RGBAAt(x, y), b.RGBAAt(x, y)
-			if far(c.R, d.R) || far(c.G, d.G) || far(c.B, d.B) || far(c.A, d.A) {
+			if off(c.R, d.R) || off(c.G, d.G) || off(c.B, d.B) || off(c.A, d.A) {
 				if n == 0 {
 					first = image.Pt(x, y)
 				}

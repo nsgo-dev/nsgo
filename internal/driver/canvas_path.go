@@ -7,8 +7,9 @@ import "math"
 // take the drawing's transform where it is used. Its arcs of ellipses and
 // per-corner rectangles are cubic Béziers.
 type Path struct {
-	ops   []DrawOp
-	track *drawTrack
+	ops     []DrawOp
+	track   *drawTrack
+	measure *pathMeasure
 }
 
 // ParsePath reads SVG path data ("M 0 0 L 10 10 Z") into a path. It

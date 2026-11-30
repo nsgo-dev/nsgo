@@ -42,7 +42,7 @@ func allowedPublicDriverType(name string) bool {
 		"NodeID", "OS", "OSVersion", "ObjectPosition",
 		"Obstruction", "OfferPaymentMode", "Orientation", "Outline",
 		"Paint", "PaintStyle", "PanActivation", "PasteBehavior",
-		"PasteEvent", "PastedFile", "Path", "PeriodUnit",
+		"PasteEvent", "PastedFile", "Path", "PathSegment", "PathSegmentKind", "PeriodUnit",
 		"PickFormat", "PickedFile", "PictureInPictureState", "Pictures",
 		"Point", "Pointer", "PointerEvents", "Points", "PositionAxis",
 		"PreparedText", "Product", "ProductType", "PromotionalOffer",

@@ -463,11 +463,17 @@ func (p *player) play(at int) {
 		cgContextAddRects(ctx, p.rects)
 		p.moveTo(f(op.X), f(op.Y))
 	case driver.DrawRoundRect:
+		// From the top edge clockwise on screen, as the web's roundRect
+		// goes, so dashes start where they do on the other targets.
+		x, y := f(op.X), f(op.Y)
 		w, h := max(f(op.W), 0), max(f(op.H), 0)
 		r := min(max(f(op.R), 0), w/2, h/2)
-		path := cgPathCreateWithRoundedRect(Rect(f(op.X), f(op.Y), w, h), r, r, 0)
-		cgContextAddPath(ctx, path)
-		Release(path)
+		cgContextMoveToPoint(ctx, x+r, y)
+		cgContextAddArc(ctx, x+w-r, y+r, r, -math.Pi/2, 0, 0)
+		cgContextAddArc(ctx, x+w-r, y+h-r, r, 0, math.Pi/2, 0)
+		cgContextAddArc(ctx, x+r, y+h-r, r, math.Pi/2, math.Pi, 0)
+		cgContextAddArc(ctx, x+r, y+r, r, math.Pi, 3*math.Pi/2, 0)
+		cgContextClosePath(ctx)
 		p.path = pathUnknown
 	case driver.DrawEllipse:
 		cgContextAddEllipseInRect(ctx, Rect(f(op.X-op.R), f(op.Y-op.RY), 2*f(op.R), 2*f(op.RY)))

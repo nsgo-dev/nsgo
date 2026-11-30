@@ -9,6 +9,7 @@
 - State: `Save` and `Restore`, `Translate`, `Scale`, `Rotate`, `Transform`, `SetTransform` and `ResetTransform`, alpha, and `SetComposite`, Porter-Duff operators and blend modes named as `globalCompositeOperation`.
 - Lines and text: widths, caps, joins, `SetMiterLimit`, `SetLineDash` (an odd list repeats, as the web's) and its offset, `SetShadow`, `SetTextAlign` and `SetTextBaseline`.
 - Paths: lines, curves, `Arc`, `ArcTo`, `EllipseArc` for rotated ellipses, `RoundRectCorners` for per-corner radii, and `Path` values, which `ParsePath` makes from SVG path data.
+- `Path.Segments` reads a path as players draw it, with arcs, ellipses and rectangles in the web's lines and cubic curves, starting where the web starts them, as every player's rounded rectangle does, so a dash starts at the same point everywhere. `Length`, `PointAt` and `TangentAt` measure those segments, curves by adaptive Gauss–Legendre quadrature, and `Trim` splits them by de Casteljau's algorithm, so a trimmed path strokes what a dash over the same part does (`canvastest.PathPairs`).
 - `FillPath`, `StrokePath` and `ClipPath` use a `Path` without touching the current path; `FillEvenOdd` and `ClipEvenOdd` take the even-odd rule.
 - Paints: colors, and `CanvasLinear`, `CanvasRadial` and `CanvasConic` gradients.
 - Text: `FillText` and `StrokeText` in a `Font`, and `FillTextBox` and `StrokeTextBox` wrapped at a width. These record one text op per line of `WrapText`, which the drawing's `TextEngine` breaks (`NewDrawing` gives one to a drawing outside a canvas), so backends draw only single lines.
