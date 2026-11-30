@@ -11,7 +11,7 @@ func TestZoomContentUsesImageBounds(t *testing.T) {
 	app := Start(t, func(*core.Scope) core.Node {
 		return core.Scroll{TestID: "zoom", Ref: &ref, MinZoomScale: 1, MaxZoomScale: 4, CenterContent: true,
 			Style:    core.Style{Width: core.Pt(300), Height: core.Pt(600)},
-			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(600), FlexShrink: 0}}}}
+			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(600), FlexShrink: core.NoShrink}}}}
 	}, Size(300, 600))
 	v := app.Find("zoom")
 	if v.Content.Width != 180 || v.Content.Height != 600 {
@@ -31,8 +31,8 @@ func TestZoomContentIncludesVisibleOverflow(t *testing.T) {
 			return core.Scroll{TestID: "zoom", MinZoomScale: 1, MaxZoomScale: 4, CenterContent: true,
 				Style: core.Style{Width: core.Pt(300), Height: core.Pt(600)},
 				Children: []core.Node{core.View{
-					Style:    core.Style{Width: core.Pt(180), Height: core.Pt(100), FlexShrink: 0, Overflow: overflow},
-					Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(900), FlexShrink: 0}}},
+					Style:    core.Style{Width: core.Pt(180), Height: core.Pt(100), FlexShrink: core.NoShrink, Overflow: overflow},
+					Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(900), FlexShrink: core.NoShrink}}},
 				}}}
 		}, Size(300, 600))
 		want := core.Points(900)
@@ -63,7 +63,7 @@ func TestZoomContentKeepsLayoutPlacement(t *testing.T) {
 			style := c.style
 			style.Width, style.Height = core.Pt(300), core.Pt(600)
 			child := c.child
-			child.Width, child.Height, child.FlexShrink = core.Pt(180), core.Pt(100), 0
+			child.Width, child.Height, child.FlexShrink = core.Pt(180), core.Pt(100), core.NoShrink
 			return core.Scroll{TestID: "zoom", MinZoomScale: 1, MaxZoomScale: 4, CenterContent: true,
 				Style: style, Children: []core.Node{core.View{Style: child}}}
 		}, Size(300, 600))
@@ -77,7 +77,7 @@ func TestZoomContentWithoutCenteringFillsTheViewport(t *testing.T) {
 	app := Start(t, func(*core.Scope) core.Node {
 		return core.Scroll{TestID: "zoom", MinZoomScale: 1, MaxZoomScale: 4,
 			Style:    core.Style{Width: core.Pt(300), Height: core.Pt(600)},
-			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(100), FlexShrink: 0}}}}
+			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(100), FlexShrink: core.NoShrink}}}}
 	}, Size(300, 600))
 	if got := app.Find("zoom").Content; got != (core.Size{Width: 300, Height: 600}) {
 		t.Errorf("content = %+v, want the viewport's", got)
