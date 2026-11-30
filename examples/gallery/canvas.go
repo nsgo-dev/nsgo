@@ -656,14 +656,14 @@ func hitTests(cx *core.Scope) core.Node {
 	selected := core.NewSignal(cx, -1)
 	var last *core.Drawing
 	shapes := make([]*core.Path, len(values))
-	lineC, accentC := colors.Raised, colors.Accent
+	barC, accentC := colors.Track, colors.Accent
 	draw := func(d *core.Drawing, size core.Size) {
 		w, h := float32(size.Width), float32(size.Height)
 		slot := w / float32(len(values))
 		for i, v := range values {
 			x, bh := float32(i)*slot+slot*0.15, v*(h-24)
 			shapes[i] = new(core.Path).RoundRect(x, h-12-bh, slot*0.7, bh, 6)
-			fillC := lineC
+			fillC := barC
 			if selected.Get() == i {
 				fillC = accentC
 			}
