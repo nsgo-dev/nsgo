@@ -25,6 +25,7 @@ import (
 //   - marked text still composed on blur (or moving focus to another input) is committed and reported with OnCompositionChange{Composing:false} before OnBlur, leaving hasMarkedText false;
 //   - firstRectForCharacterRange:actualRange: on a 1pt-wide editor sink opens candidates beside the sink's caret in screen coordinates rather than at (0, 0) (#1562).
 func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
+	requireWindowServer(t)
 	if os.Getenv("NSGO_TEST_IME_PROCESS") != t.Name() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

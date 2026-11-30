@@ -794,6 +794,16 @@ jobs:
           cache: true
       - name: Grant the runner the microphone
         run: .github/scripts/grant-microphone.sh
+      - name: Check that a session owns the display
+        id: window-session
+        # Depot's macOS VMs, which have run this pool since 2026-11-29, have no logged-in session owning the display, so an app there never becomes active and no window takes a key, a minimise or a composited capture. The tests that need those skip with what is missing; this step says so once, and the step below, whose subject is that capability, has nothing to judge on such a machine (#2771).
+        run: |
+          if go tool nsgo test -env NSGO_TEST_WINDOW_SERVER=1 -run '^TestWindowServerProbe$' ./internal/platform/macos; then
+            echo "have=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=no" >> "$GITHUB_OUTPUT"
+            echo "The runner has no window session: an app cannot become active or make a window key on it, so the macOS tests that need one were skipped (#2771)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Mark the job's start for crash reports
         run: touch "$RUNNER_TEMP/apple-start"
       - name: Vet
@@ -824,6 +834,7 @@ jobs:
       - name: Test macOS DevTools presentation bounds
         run: go tool nsgo test -target macos -timeout 1m ./testdata/devtools-geometry
       - name: Test keyboard activation
+        if: steps.window-session.outputs.have == 'yes'
         env:
           NSGO_TARGET_E2E: "1"
         run: go tool nsgo test -run '^TestMacOSActivationEndToEnd$' ./cmd/nsgo
@@ -852,6 +863,8 @@ jobs:
       - name: Test native radio and tab focus
         run: go tool nsgo test -target macos -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
       - name: Test native shader pixel frames
+        # Asks for -activate, which a machine without a session cannot honour, and this VM's renderer draws other pixels than a real Mac's (PR #2787 drew red where blue was expected).
+        if: steps.window-session.outputs.have == 'yes'
         run: go tool nsgo test -target macos -activate ./internal/testhost/testdata/shaderpixels
       - name: Test composited captures
         run: go tool nsgo test -target macos ./internal/testhost/testdata/capture

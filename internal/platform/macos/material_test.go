@@ -194,6 +194,7 @@ func aBareBackdropBlurFollowsItsRadius(t *testing.T) {
 
 // TestBackdropColorFiltersChangeWhatIsBehind puts a backdrop with filters over the right half of a red window and reads the window as WindowServer composites it, as CSS's backdrop-filter draws them: a brightness of a half darkens the red behind with no blur, an invert turns it cyan, a blur with saturate(0) greys it, and taking the filters away leaves the red. A named material does not stand in for color filters without a blur.
 func TestBackdropColorFiltersChangeWhatIsBehind(t *testing.T) {
+	requireWindowServer(t)
 	onMain(func() { backdropColorFiltersChangeWhatIsBehind(t) })
 }
 
