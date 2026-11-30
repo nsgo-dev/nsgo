@@ -559,7 +559,7 @@ type App struct {
 	LayoutAnimation *driver.LayoutAnimation
 
 	mu    sync.Mutex
-	posts []func()
+	posts []queuedPost
 	// frameWanted is set while the graph waits for a display frame.
 	frameWanted bool
 
@@ -780,12 +780,8 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	a.root = core.NewRoot(core.RootOptions{
 		// Tests check that each commit sends all that changed; a running app the automation follows lays each commit out once, as its users' does.
 		CheckCommits: !automationBuild,
-		Post: func(fn func()) {
-			a.mu.Lock()
-			a.posts = append(a.posts, fn)
-			a.mu.Unlock()
-		},
-		Clock: a.Clock,
+		Post:         a.postFromCaller,
+		Clock:        a.Clock,
 		Report: func(err error) {
 			if a.report != nil {
 				a.report(err)
@@ -823,9 +819,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	a.seed()
 	a.start = a.Clock.Now()
 	a.anim = driver.NewAnimator(func(ev driver.Event) {
-		a.mu.Lock()
-		a.posts = append(a.posts, func() { a.tree.Dispatch(ev) })
-		a.mu.Unlock()
+		a.postTest(func() { a.tree.Dispatch(ev) })
 	})
 	var engine driver.TextEngine = core.ApproxTextEngine{}
 	if a.textEngine != nil {
@@ -886,7 +880,7 @@ func (a *App) Storage() core.Storage {
 	return a.root.Storage()
 }
 
-// Settle runs what the app's goroutines posted and applies the commits that follow, until nothing is left. On a target it first waits for the engine to hand its pending commits to the platform, then until no batch came and nothing finite animated for 100 ms, checking the engine again before it returns, five seconds at most in all.
+// Settle runs what the app's goroutines posted and applies the commits that follow, until nothing is left. Headless it stops after a bounded number of passes, logging where the busiest poster called from and leaving remaining callbacks queued. On a target it first waits for the engine to hand its pending commits to the platform, then until no batch came and nothing finite animated for 100 ms, checking the engine again before it returns, five seconds at most in all.
 func (a *App) Settle() {
 	if a.owner != nil {
 		a.owner.Settle()
@@ -896,13 +890,24 @@ func (a *App) Settle() {
 		a.target.settle()
 		return
 	}
-	for {
+	var sites map[uintptr]int
+	var busiest uintptr
+	for range settlePassLimit {
 		a.mu.Lock()
 		posts := a.posts
 		a.posts = nil
 		a.mu.Unlock()
-		for _, fn := range posts {
-			fn()
+		for _, post := range posts {
+			if post.pc != 0 {
+				if sites == nil {
+					sites = make(map[uintptr]int)
+				}
+				sites[post.pc]++
+				if sites[post.pc] > sites[busiest] {
+					busiest = post.pc
+				}
+			}
+			post.run()
 		}
 		began := time.Now()
 		var batches int
@@ -975,6 +980,13 @@ func (a *App) Settle() {
 			}
 		}
 	}
+	a.t.Helper()
+	poster := ""
+	if busiest != 0 {
+		frame, _ := runtime.CallersFrames([]uintptr{busiest}).Next()
+		poster = fmt.Sprintf("; busiest poster: %s:%d (%d callbacks)", frame.File, frame.Line, sites[busiest])
+	}
+	a.t.Logf("nsgotest: Settle reached its %d-pass limit; remaining callbacks stay queued%s", settlePassLimit, poster)
 }
 
 // yieldToPage lets the page's engine run what it queued, as the reactions
@@ -987,13 +999,12 @@ func (a *App) yieldToPage() bool {
 	return len(a.posts) > 0
 }
 
-// Post runs fn on the app's graph goroutine as the next step or wait settles: the test goroutine headless, the engine goroutine on a target. It is safe to call from any goroutine, fn may read or set the app's signals and post more, and the step settles what they post too. As fn may run off the test goroutine, it takes no steps and does not call t.Fatal or t.FailNow: check what it did after the step.
+// Post runs fn on the app's graph goroutine as the next step or wait settles: the test goroutine headless, the engine goroutine on a target. It is safe to call from any goroutine, fn may read or set the app's signals and post more, and the step processes those posts within its Settle limit. As fn may run off the test goroutine, it takes no steps and does not call t.Fatal or t.FailNow: check what it did after the step.
 func (a *App) Post(fn func()) {
 	if a.owner != nil {
-		a.owner.Post(fn)
-		return
+		a = a.owner
 	}
-	a.postTest(func() { a.postGraph(fn) })
+	a.postFromCaller(func() { a.postGraph(fn) })
 }
 
 // postGraph hands a queued test function to the graph on its owning goroutine.
@@ -1005,16 +1016,39 @@ func (a *App) postGraph(fn func()) {
 	fn()
 }
 
+type queuedPost struct {
+	run func()
+	pc  uintptr // return PC of the poster, when recorded headless
+}
+
+// postFromCaller records where Scope.Post, App.Post or Surface.Post was called
+// without collecting stacks in the runtime or resolving source locations on every post.
+func (a *App) postFromCaller(fn func()) {
+	var pc [1]uintptr
+	if a.target == nil {
+		runtime.Callers(3, pc[:]) // skip Callers, postFromCaller and the public Post wrapper
+	}
+	a.enqueuePost(queuedPost{run: fn, pc: pc[0]})
+}
+
 // postTest queues fn to run on the test goroutine as the next step or wait settles, also on a target.
 func (a *App) postTest(fn func()) {
+	a.enqueuePost(queuedPost{run: fn})
+}
+
+func (a *App) enqueuePost(post queuedPost) {
 	a.mu.Lock()
-	a.posts = append(a.posts, fn)
+	a.posts = append(a.posts, post)
 	a.mu.Unlock()
 }
 
 // settleLimit is how long of the clock's time a step waits for the app
 // to be quiet.
 const settleLimit = 2 * time.Second
+
+// A headless Settle gets one pass for each frame in the step's settle budget,
+// without moving the app's clock or depending on how long a commit takes.
+const settlePassLimit = int((settleLimit + driver.FrameInterval - 1) / driver.FrameInterval)
 
 // step starts the step name: the alerts the last one left unanswered get
 // their default answer.

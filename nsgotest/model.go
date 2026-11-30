@@ -1883,9 +1883,7 @@ func (a *App) postTo(tree *core.Tree, ev driver.Event) {
 		a.owner.postTo(tree, ev)
 		return
 	}
-	a.mu.Lock()
-	a.posts = append(a.posts, func() { tree.Dispatch(ev) })
-	a.mu.Unlock()
+	a.postTest(func() { tree.Dispatch(ev) })
 }
 
 // applyClipboard applies a request to the test's own clipboard.

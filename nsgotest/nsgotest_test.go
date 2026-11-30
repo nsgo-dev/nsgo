@@ -85,6 +85,89 @@ func TestWaitForGoneFinishesSheetClosedByPost(t *testing.T) {
 	app.WaitForGone("id:sheet", time.Second)
 }
 
+type settleLogTB struct {
+	testing.TB
+	log []string
+}
+
+func (t *settleLogTB) Logf(format string, args ...any) {
+	t.log = append(t.log, fmt.Sprintf(format, args...))
+}
+
+func TestHeadlessSettleBoundsBusyPosts(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless settling")
+	}
+	tb := &settleLogTB{TB: t}
+	var scope *core.Scope
+	app := Start(tb, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	})
+
+	replenish, posted := make(chan struct{}), make(chan string)
+	defer close(replenish)
+	post := func() string {
+		replenish <- struct{}{}
+		return <-posted
+	}
+	ran := 0
+	noop := func() {
+		ran++
+		// Keep at least one post waiting every pass until just past the limit.
+		// The test can then fail promptly even if Settle has no limit.
+		if ran <= settlePassLimit {
+			post()
+		}
+	}
+	go func() {
+		for range replenish {
+			_, file, line, _ := runtime.Caller(0)
+			scope.Post(noop)
+			posted <- fmt.Sprintf("%s:%d", file, line+1)
+		}
+	}()
+	app.Post(func() {}) // A one-off post must not be reported as the busiest.
+	site := post()
+	before := app.Clock.Now()
+	app.Settle()
+	if ran != settlePassLimit {
+		t.Fatalf("Settle ran %d callbacks, want %d before the limit", ran, settlePassLimit)
+	}
+	if after := app.Clock.Now(); after != before {
+		t.Fatalf("Settle moved the test clock by %v", after.Sub(before))
+	}
+	if want := "busiest poster: " + site; len(tb.log) != 1 || !strings.Contains(tb.log[0], want) {
+		t.Fatalf("Settle logged %q, want one diagnostic with %q", tb.log, want)
+	}
+	app.Settle()
+	if ran != settlePassLimit+1 || len(tb.log) != 1 {
+		t.Fatalf("second Settle ran %d callbacks total and logged %q, want one more callback and no fresh diagnostic", ran, tb.log)
+	}
+}
+
+func TestHeadlessSettleCommitsFinitePostChain(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless settling")
+	}
+	var scope *core.Scope
+	var text *core.Signal[string]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		text = core.NewSignal(cx, "pending")
+		return core.Text{ContentFunc: text.Get}
+	})
+	app.Post(func() {
+		scope.Post(func() {
+			scope.Post(func() { text.Set("done") })
+		})
+	})
+	app.Settle()
+	if got := app.Texts(); !slices.Equal(got, []string{"done"}) {
+		t.Fatalf("after Settle, app shows %q, want [done]", got)
+	}
+}
+
 func TestManualFramesKeepsTheClockStillDuringWaits(t *testing.T) {
 	app := Start(t, func(*core.Scope) core.Node { return core.View{} }, ManualFrames())
 	before := app.Clock.Now()

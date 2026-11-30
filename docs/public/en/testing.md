@@ -150,7 +150,9 @@ Go tests and `check` use the same JSON policy as `build`: they select the first 
 
 Tests check reactive graph ownership: access signals and scopes on the app's goroutine, and use `cx.Post` from workers. A call from another goroutine that lands while the app is idle panics with a `Scope.Post` diagnostic; `-race` catches the rest. Internal engine panics still fail tests; in a shipped app they stop the affected engine and report its stack to the host. Development builds also check ownership; release builds omit the check; WebAssembly development and test builds omit the goroutine-ID assertion because browser callbacks may resume on a browser-managed goroutine; the other test checks still run there.
 
-`app.Post(func() { state.Set(value) })` queues work on the app's graph goroutine as the next step or wait settles: the test goroutine headless, the engine goroutine on a target. Call it from a test or a stubbed worker, then use `app.Settle()` or a wait to read the resulting views. The function may post more, which the same step runs; it takes no steps and does not call `t.Fatal`, as on a target it runs off the test goroutine.
+`app.Post(func() { state.Set(value) })` queues work on the app's graph goroutine as the next step or wait settles: the test goroutine headless, the engine goroutine on a target. Call it from a test or a stubbed worker, then use `app.Settle()` or a wait to read the resulting views. The function may post more; it takes no steps and does not call `t.Fatal`, as on a target it runs off the test goroutine.
+
+Headless, settling runs posts and the commits they cause until the app is quiet, for at most 120 passes without advancing the test clock. A worker posting continuously, even without changing a view, can reach the limit. The test log names the busiest poster's call site, and queued callbacks remain for the next settle. Use `WaitUntil` to wait for a specific result from a worker rather than assuming `Settle` drained a busy queue.
 
 Headless `cx.ReadAsset` reads the project's `resources/` directory. Under `-target`, it reads the resources packaged for the test.
 

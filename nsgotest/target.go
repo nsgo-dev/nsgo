@@ -242,11 +242,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	// The test's own graph shares the app's store, as another window
 	// would, for Storage.
 	a.root = core.NewRoot(core.RootOptions{
-		Post: func(fn func()) {
-			a.mu.Lock()
-			a.posts = append(a.posts, fn)
-			a.mu.Unlock()
-		},
+		Post:  a.postTest,
 		Clock: a.Clock, Storage: a.store, Secrets: a.Secrets,
 	})
 	a.t.Cleanup(func() {
@@ -622,8 +618,8 @@ func (t *target) runPosts() bool {
 	posts := t.a.posts
 	t.a.posts = nil
 	t.a.mu.Unlock()
-	for _, fn := range posts {
-		fn()
+	for _, post := range posts {
+		post.run()
 	}
 	return len(posts) > 0
 }
