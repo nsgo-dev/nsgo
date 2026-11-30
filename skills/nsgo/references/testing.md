@@ -61,7 +61,7 @@ Use `app.Post(func() { signal.Set(value) })` from a test or stubbed worker to qu
 
 `PressWith(selector, core.Modifiers{Shift: true})` and `PressAtWith(selector, at, mods)` hold `Shift`, `Control`, `Alt` or `Platform` for that press only, including its down and up events. Plain presses carry no modifiers. These steps use native input on a target; watchOS rejects modified presses.
 
-`PressAt` takes viewport points. Pointer picks, visibility and scroll limits include nested and fractional scroll content zoom; `Bounds()` remains the layout frame before transforms.
+`PressAt` takes viewport points. Headless it hits the frontmost pointer-accepting view or its pressable ancestor, not a control behind it. Pointer picks, visibility and scroll limits include nested and fractional scroll content zoom; `Bounds()` remains the layout frame before transforms.
 
 For trusted events inside a native `WebView`, check `Env.CanSendInput` and call `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for page readiness, and for acknowledged focus before `core.WebText`; Linux needs X11 and XTest. [Testing](https://nsgo.dev/docs/testing.md)
 

@@ -449,6 +449,48 @@ func TestPressOnTouchChildStillPressesItsButton(t *testing.T) {
 	}
 }
 
+func TestPressAtDoesNotPassThroughAnOverlay(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		pointer     core.PointerEvents
+		parent      bool
+		wantPresses string
+	}{
+		{name: "blocked"},
+		{name: "pointer transparent", pointer: core.PointerEventsNone, wantPresses: "under"},
+		{name: "bubbles to parent", parent: true, wantPresses: "parent"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var presses string
+			press := func(tb testing.TB) {
+				app := Start(tb, func(*core.Scope) core.Node {
+					fill := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0),
+						Right: core.Pt(0), Bottom: core.Pt(0)}
+					root := core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}, Children: []core.Node{
+						core.View{TestID: "under", Style: fill, OnPress: func(core.PressEvent) { presses += "under" }},
+						core.View{TestID: "over", Style: fill, PointerEvents: c.pointer},
+					}}
+					if c.parent {
+						root.OnPress = func(core.PressEvent) { presses += "parent" }
+					}
+					return root
+				}, Size(200, 200))
+				app.PressAt("id:over", core.Point{X: 100, Y: 100})
+			}
+			if c.wantPresses == "" {
+				if msg := fails(t, press); !strings.Contains(msg, "nothing pressable at") {
+					t.Errorf("PressAt failure = %q, want nothing pressable", msg)
+				}
+			} else {
+				press(t)
+			}
+			if presses != c.wantPresses {
+				t.Errorf("presses = %q, want %q", presses, c.wantPresses)
+			}
+		})
+	}
+}
+
 func TestDragAtStartsWhereItSays(t *testing.T) {
 	var start core.Point
 	app := Start(t, func(cx *core.Scope) core.Node {

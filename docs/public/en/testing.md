@@ -62,6 +62,8 @@ A surface has `App`'s view queries, input and gesture steps, media reports, capt
 
 Target steps reveal a scrolled control above native bars covering a viewport edge, respecting nested viewports and scroll axes. `app.ScrollIntoView(selector)` (and `Surface.ScrollIntoView`) scrolls the nearest enclosing scroll view until the match's frame is visible inside its content-inset viewport—or aligned to the nearest edge when larger than the viewport—doing nothing when it is already in view and failing when no scrollable view encloses it. `PressAt` uses points in the named view's viewport. Pointer targeting, visibility and scroll limits account for scroll content zoom, including nested or fractional scales, headless and in the target model. A view's `Bounds()` keeps its layout frame before transforms, as `Ref.Bounds` does, while `WindowFrame()` returns its bounding frame in window points including scroll offsets, content zoom and style transforms.
 
+Headless `PressAt` takes the frontmost view that accepts pointer input at the point, or a pressable ancestor of that view. A non-pressable overlay blocks a control behind it; set `PointerEvents: core.PointerEventsNone` on a decorative overlay to let the press through. Plain `Press(selector)` still targets the selected view directly.
+
 After the app locks the pointer, `app.PointerDelta(dx, dy)` sends relative motion to the locked view. Headless tests enable it with `nsgotest.Environment(core.Environment{CanLockPointer: true})`. Escape releases the lock in both headless and target tests.
 
 A press can name a text field directly. Headless and on every target, read `app.Find("id:field").Focused` immediately after the press, including when the pressed view's handler focuses the field.

@@ -160,9 +160,9 @@ func (a *App) PressWith(selector string, mods driver.Modifiers) {
 	a.done()
 }
 
-// PressAt presses the view selector matches at a point in it, or what is
-// pressable there, as Press does its middle: for what finds its own
-// targets under the pointer, such as a canvas.
+// PressAt presses at a point in the view selector matches, as Press does
+// its middle. Headless, the point hits the frontmost view that accepts
+// pointer input; only that view or one of its ancestors can take the press.
 func (a *App) PressAt(selector string, at driver.Point) {
 	a.t.Helper()
 	a.PressAtWith(selector, at, driver.Modifiers{})
@@ -311,14 +311,30 @@ func walk(v *View, fn func(*View)) {
 	}
 }
 
-// pressableAt returns the topmost visible view at the surface point p
-// that takes presses, following visible overflow until a view that clips
-// stops it, as a pointer there finds it.
+// pressableAt finds the press target at p. Headless, views without press
+// handlers can still hit-test, so search only within the hit's ancestor
+// chain. A touch-only descendant does not take the press from a button.
 func (a *App) pressableAt(p driver.Point) *View {
-	if v := a.viewAt(p, primaryPressTarget); v != nil {
-		return v
+	if a.target != nil {
+		// Native input goes through the platform's own hit testing.
+		if v := a.viewAt(p, primaryPressTarget); v != nil {
+			return v
+		}
+		return a.viewAt(p, pointerPressable)
 	}
-	return a.viewAt(p, pointerPressable)
+	var touch *View
+	for v := a.viewAt(p, func(*View) bool { return true }); v != nil; v = v.Parent {
+		if v.Props.PointerEvents == driver.PointerEventsBoxNone {
+			continue
+		}
+		if primaryPressTarget(v) {
+			return v
+		}
+		if touch == nil && pointerPressable(v) {
+			touch = v
+		}
+	}
+	return touch
 }
 
 // viewAt returns the topmost visible view at the surface point p that ok
