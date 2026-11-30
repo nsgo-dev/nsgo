@@ -224,6 +224,7 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	a.inputBy(driver.ModalityPointer)
 	a.touchAt(driver.GestureBegan, at, 0)
 	a.pressOutside(v, at)
+	a.keyboardAwayOnTap(v)
 	// A pointer's press takes the keyboard focus off pressable views and moves it into an editable field it hits.
 	for _, o := range a.views {
 		if o.Focused && (o.Kind != KindInput && a.tabs() || field && o != v) {
@@ -1630,4 +1631,47 @@ func (a *App) Back() {
 	}
 	a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
 	a.done()
+}
+
+// keyboardAwayOnTap puts the software keyboard away for a tap on v, as the scroll view v is in does while a field shows it on iOS and Android, by KeyboardShouldPersistTaps (driver.KeyboardTaps): KeyboardTapsNever, the default, on every tap but one in a field, KeyboardTapsHandled on one on nothing that takes presses, KeyboardTapsAlways never. The tap goes on to what it landed on either way, as UIKit's recognizer cancels no touches (internal/platform/ios/behavior.go, newScroll) and Android's dismisses the keyboard beside the tap (Scrolling.java, tapped).
+func (a *App) keyboardAwayOnTap(v *View) {
+	if a.env == nil || a.env.Idiom == driver.IdiomTV || (a.env.OS != driver.OSIOS && a.env.OS != driver.OSAndroid) || v.Kind == KindInput {
+		return
+	}
+	var field *View
+	for _, o := range a.views {
+		if o.Focused && o.Kind == KindInput {
+			field = o
+			break
+		}
+	}
+	if field == nil {
+		return
+	}
+	var scroll *View
+	handled := false
+	for p := v; p != nil; p = p.Parent {
+		if p.Kind == KindInput {
+			// A tap in a field, as on its caret, is the field's.
+			return
+		}
+		if p.Kind == KindScroll {
+			scroll = p
+			break
+		}
+		handled = handled || pointerPressable(p)
+	}
+	if scroll == nil {
+		return
+	}
+	switch scroll.Scroll.Behavior.KeyboardShouldPersistTaps {
+	case driver.KeyboardTapsAlways:
+		return
+	case driver.KeyboardTapsHandled:
+		if handled {
+			return
+		}
+	}
+	a.setFocus(field, false)
+	a.Settle()
 }

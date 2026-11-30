@@ -94,8 +94,9 @@ type KeyboardDismissMode uint8
 type KeyboardTaps uint8
 
 const (
-	// KeyboardTapsNever dismisses the keyboard, and the tap reaches
-	// nothing else.
+	// KeyboardTapsNever dismisses the keyboard on any tap but one in a
+	// field. The tap still reaches what it lands on, which the page moving
+	// as the keyboard goes can take from under the finger.
 	KeyboardTapsNever KeyboardTaps = iota
 	// KeyboardTapsAlways never dismisses it.
 	KeyboardTapsAlways

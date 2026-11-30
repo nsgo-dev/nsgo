@@ -297,7 +297,8 @@ func (p View) Render(cx *core.Scope) core.Node {
 		Role: core.RoleGroup, Label: p.Label,
 		Children: []core.Node{
 			v.sinkView(),
-			core.Scroll{Ref: v.vs, TestID: "rich-editor-scroll",
+			// A tap in the editor's text is the editor's: its own scroll view keeps the software keyboard the editor shows, which the default would put away and the editor bring back.
+			core.Scroll{Ref: v.vs, TestID: "rich-editor-scroll", Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: core.KeyboardTapsAlways},
 				Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
 				OnScroll: func(e core.ScrollEvent) { v.scrollY.Set(e.Offset.Y) },
 				OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
