@@ -3,6 +3,7 @@ package core
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -144,7 +145,7 @@ func TestDragFilesOutReachesProps(t *testing.T) {
 	var ended []DragOperation
 	var files *Signal[[]string]
 	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-		files = NewSignal(cx, []string{"/tmp/a.mov"})
+		files = NewSignalFunc(cx, []string{"/tmp/a.mov"}, slices.Equal[[]string])
 		return View{TestID: "thumb", Desktop: DesktopViewProps{DragFiles: files.Get, DragFilesMove: true,
 			OnDragFilesEnd: func(op DragOperation) { ended = append(ended, op) }}}
 	})

@@ -39,7 +39,7 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 	}
 	var files []uintptr
 	for _, path := range v.props.DragFileList() {
-		files = append(files, gFileNewForPath(path))
+		files = append(files, gFileNewForPath(cstr(path)))
 	}
 	defer func() {
 		for _, f := range files {
@@ -123,7 +123,6 @@ var (
 	gtkDragSourceSetActions                            func(uintptr, uint32)
 	gdkDragGetSelectedAction                           func(uintptr) uint32
 	gdkContentProviderNewForValue                      func(uintptr) uintptr
-	gFileNewForPath                                    func(string) uintptr
 	cbFileDragPrepare, cbFileDragCancel, cbFileDragEnd uintptr
 )
 
@@ -134,7 +133,6 @@ func bindFileDrag() {
 	gtk(&gtkDragSourceSetActions, "gtk_drag_source_set_actions")
 	gtk(&gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
 	gtk(&gdkContentProviderNewForValue, "gdk_content_provider_new_for_value")
-	purego.RegisterLibFunc(&gFileNewForPath, gioLib, "g_file_new_for_path")
 }
 
 func init() {

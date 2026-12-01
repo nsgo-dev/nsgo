@@ -97,7 +97,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	// Presses on a field, a page or a video's controls are theirs, even
 	// where they bubble up here.
 	if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
-		w.pressConsumed, w.pressedDown = true, false
+		w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
 		return
 	}
 	if w.embedded && w.focusedView() == nil {
@@ -122,6 +122,8 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 	w.engine.InputModality(driver.ModalityPointer)
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
+	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
+	w.dragOut.from = nil
 	if button == 1 && !isTouch(device) {
 		root := w.view(w.root)
 		var target *view
@@ -224,7 +226,7 @@ func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr)
 
 // pointerUp follows the release of a press at surface point at.
 func (w *window) pointerUp(at driver.Point) {
-	w.windowMove = nil
+	w.windowMove, w.dragOut.from = nil, nil // a press released short of GTK's drag threshold drags nothing later
 	w.selectUp()
 	w.touch(w.fingers.Up(at))
 	w.cancelLongPress()
