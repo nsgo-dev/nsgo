@@ -70,7 +70,7 @@ func skipTaskbarHint() bool {
 	return display != 0 && gTypeIsA(display, gdkX11DisplayGetType()) != 0
 }
 
-// applyLook opens the window as opts ask: transparent, without a shadow, off the task list.
+// applyLook opens the window as opts ask: transparent, without a shadow, off the task list, with its title bar hidden.
 func (w *window) applyLook(opts Options) {
 	if opts.Transparent {
 		w.setTransparent(true)
@@ -80,6 +80,11 @@ func (w *window) applyLook(opts Options) {
 	}
 	if opts.SkipTaskbar {
 		w.setSkipTaskbar(true)
+	}
+	// Undecorated before GTK first maps the window, so its decorations never show; the environment the window first reports has the bar's height.
+	if opts.TitleBar == driver.TitleBarHidden {
+		w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
+		gtkWindowSetDecorated(w.win, 0)
 	}
 }
 

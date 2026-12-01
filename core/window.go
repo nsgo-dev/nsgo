@@ -72,6 +72,9 @@ type WindowOptions struct {
 	ExcludeFromCapture bool
 	// Maximized opens the window maximized, zoomed on macOS, rather than showing it at Width and Height first: desktop.Maximized reads true in it from its first frame, and restoring it gives back Width and Height, or Frame. Constraints with NoMaximize, or NoResize, leave it at its size. desktop.SetMaximized changes it later.
 	Maximized bool
+	// TitleBar and TitleBarHeight open the window with its title bar so, as desktop.SetTitleBar sets it later: with TitleBarHidden the content fills the window up to its top edge from its first frame, and the system's title bar never shows first. TitleBarHeight is the app's bar's height, 0 to 200 points, in which the platform centers its window controls; 0 is the platform's. desktop.TitleBar reads TitleBarHeight on top as the content mounts, and the area the platform's controls keep from the first frame the window shows.
+	TitleBar       TitleBarStyle
+	TitleBarHeight Points
 }
 
 // PanelDock is the core's part of desktop.PanelDock, which apps use to keep a panel centered along a display's usable edge. Its zero value is undocked.
@@ -186,7 +189,8 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 	w := rt.openSurface(cx, parent, driver.SurfaceConfig{Kind: driver.SurfaceWindow, Title: opts.Title,
 		Width: size.Width, Height: size.Height, Frame: opts.Frame, Hidden: opts.Hidden, Material: opts.Material, Constraints: limits,
 		Workspaces: opts.Workspaces, PointerEvents: cx.windowPointer(opts.PointerEvents),
-		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Maximized: opts.Maximized && !limits.NoMaximize, Main: main}, content)
+		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Maximized: opts.Maximized && !limits.NoMaximize,
+		TitleBar: opts.TitleBar, TitleBarHeight: titleBarHeight(opts.TitleBarHeight), Main: main}, content)
 	if opts.Key != "" {
 		w.key = opts.Key
 		if rt.keyed == nil {
@@ -245,6 +249,10 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	// It starts in the app's environment until its platform reports its own, maximized as it opens (WindowOptions.Maximized), so its content never mounts reading otherwise.
 	env := app.reported
 	env.TitleBar, env.Maximized, env.FullScreen, env.WindowFrame, env.WindowMaterial = Edges{}, cfg.Maximized, false, WindowFrame{}, cfg.Material
+	// A window opened with a hidden title bar starts with the bar's height on top, so its content never mounts under the controls; the platform's report adds the widths its controls keep and its own height for 0. A transparent window has no title bar to keep clear of, as the platforms report.
+	if cfg.Kind == driver.SurfaceWindow && cfg.TitleBar == driver.TitleBarHidden && !cfg.Transparent {
+		env.TitleBar = Edges{Top: cfg.TitleBarHeight}
+	}
 	// It has no native window until its platform reports the one it created.
 	env.NativeWindow = NativeHandle{}
 	// A window or a panel opened transparent starts so (WindowOptions.Transparent, PanelOptions.Transparent).

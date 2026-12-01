@@ -256,6 +256,9 @@ type SurfaceConfig struct {
 	ExcludeFromCapture bool
 	// Maximized opens a window maximized, zoomed on macOS, before it first shows, so it never shows at its size first (WindowSetMaximized); the platform reports it in Environment.Maximized from the start. Constraints with NoMaximize leave it at its size.
 	Maximized bool
+	// TitleBar and TitleBarHeight open a window with its title bar so, applied before it first shows, as WindowSetTitleBar's TitleBar and Height set it later, so a hidden title bar never shows the system's first; the platform reports the area its controls keep in Environment.TitleBar from its first report.
+	TitleBar       TitleBarStyle
+	TitleBarHeight Points
 	// Tray is the tray icon a SurfaceTrayIcon draws.
 	Tray uint32
 	// Scene is the platform's number for the scene a SurfaceScene shows in, EventOpenScene's Count.

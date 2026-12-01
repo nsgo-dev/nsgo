@@ -91,6 +91,9 @@ type Options struct {
 	ExcludeFromCapture bool
 	// Maximized opens the window maximized (nsgo.WindowMaximized, SurfaceConfig.Maximized).
 	Maximized bool
+	// TitleBar and TitleBarHeight open the window with its title bar so (nsgo.WindowTitleBar, SurfaceConfig.TitleBar, openTitleBar).
+	TitleBar       driver.TitleBarStyle
+	TitleBarHeight driver.Points
 	// Fonts are font files under the app's resources, registered before
 	// the first view.
 	Fonts []string
@@ -793,6 +796,11 @@ func Run(app engine.App, opts Options) {
 	// Nothing has the focus yet: typing must not open a composition.
 	w.updateIME()
 	w.configureGestures()
+	// A hidden root is no window the app shows: the main window the app opens takes it.
+	hideTitleBar := opts.TitleBar == driver.TitleBarHidden && !opts.Hidden
+	if hideTitleBar {
+		w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
+	}
 	w.env = w.environment()
 	w.devFrame.start(w)
 	defer w.devFrame.close()
@@ -813,6 +821,9 @@ func Run(app engine.App, opts Options) {
 	size := w.point(client.Right, client.Bottom)
 	prepareWinSparkle(opts.Updates, hwnd)
 	w.startEngine(app, opts, driver.Size{Width: size.X, Height: size.Y})
+	if hideTitleBar {
+		w.openTitleBar(!frameToPlace.Move && !fullScreen, opts.test == nil)
+	}
 	defer untrackLiveWindow(0, w)
 	if single != nil {
 		single.setDelivery(func(args launch) { w.post(func() { w.launched(args) }) })
@@ -1022,7 +1033,8 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
 			Frame: opts.Frame, Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent,
-			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized}
+			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized,
+			TitleBar: opts.TitleBar, TitleBarHeight: opts.TitleBarHeight}
 	}
 	data, cache, logs := engine.AppDirs(opts.ID)
 	eopts.SetDirs(data, cache, logs)
@@ -1083,6 +1095,10 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && (cfg.Kind == driver.SurfaceWindow || cfg.Kind == driver.SurfacePanel), cfg.NoShadow,
 		cfg.SkipTaskbar && cfg.Kind == driver.SurfaceWindow
 	opts.Maximized = cfg.Maximized && cfg.Kind == driver.SurfaceWindow
+	opts.TitleBar, opts.TitleBarHeight = driver.TitleBarDefault, 0
+	if cfg.Kind == driver.SurfaceWindow {
+		opts.TitleBar, opts.TitleBarHeight = cfg.TitleBar, cfg.TitleBarHeight
+	}
 	if cfg.Kind == driver.SurfaceTrayIcon {
 		// The tree is rendered into the notification icon, never a visible window.
 		opts.Hidden = true
@@ -1166,6 +1182,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	hearTaskbarButton(hwnd)
 	child.updateIME()
 	child.configureGestures()
+	if opts.TitleBar == driver.TitleBarHidden {
+		child.chrome.titleBar, child.chrome.height = opts.TitleBar, opts.TitleBarHeight
+	}
 	child.env = child.environment()
 	child.appearance = opts.Appearance
 	child.darkTitleBar(child.shownDark())
@@ -1198,6 +1217,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.engine.Resize(driver.Size{Width: size.X, Height: size.Y}, driver.Geometry{})
 	child.engine.SetEnvironment(child.env)
 	child.reportFrameWindow()
+	if opts.TitleBar == driver.TitleBarHidden {
+		child.openTitleBar(!opts.Frame.Move, true)
+	}
 	// Shown with its first batch (presentFirst), as on macOS, and only while its owner shows.
 	child.showFirst.arm(opts.Hidden || !child.parentVisible())
 }

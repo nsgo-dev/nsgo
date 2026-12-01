@@ -1924,6 +1924,34 @@ func TestWindowRecordsSetMaximized(t *testing.T) {
 	}
 }
 
+// A window opened with a hidden title bar is recorded with its style and height, and the main window with the system's (#2851).
+func TestWindowRecordsOpeningTitleBar(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var bar core.Edges
+	app := StartApp(t, func(cx *core.Scope) {
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: "arena", TitleBar: desktop.TitleBarHidden, TitleBarHeight: 44},
+			func(cx *core.Scope) core.Node {
+				bar = desktop.TitleBar(cx)
+				return core.View{}
+			})
+		cx.SetMainView(func(cx *core.Scope) core.Node { return core.View{} })
+	}, Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	if len(app.Opened) != 2 {
+		t.Fatalf("opened %+v", app.Opened)
+	}
+	if arena := app.Opened[0]; arena.Title != "arena" || arena.TitleBar != core.TitleBarHidden || arena.TitleBarHeight != 44 {
+		t.Fatalf("the arena opened as %+v", arena)
+	}
+	if main := app.Opened[1]; main.TitleBar != core.TitleBarDefault || main.TitleBarHeight != 0 {
+		t.Fatalf("the main window opened as %+v", main)
+	}
+	if bar != (core.Edges{Top: 44}) {
+		t.Fatalf("the arena mounted reading TitleBar %+v, want its bar's height on top", bar)
+	}
+}
+
 // FrameAt stamps the waiting frame with the time a display will show it, without moving the clock, and runs nothing when no frame waits (#2256).
 func TestFrameAtStampsTheWaitingFrame(t *testing.T) {
 	for _, tc := range []struct {

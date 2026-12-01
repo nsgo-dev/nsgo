@@ -52,6 +52,9 @@ type Options struct {
 	Hidden bool
 	// Maximized opens the main window maximized (nsgo.WindowMaximized).
 	Maximized bool
+	// TitleBar and TitleBarHeight open the main window with its title bar so (nsgo.WindowTitleBar).
+	TitleBar       core.TitleBarStyle
+	TitleBarHeight core.Points
 	// Parent is the window NewView's view is made in (Windows).
 	Parent uintptr
 }

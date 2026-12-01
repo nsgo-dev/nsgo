@@ -20,8 +20,11 @@ func (cx *Scope) window(c driver.WindowCommand) {
 
 // SetTitleBar is the core's part of desktop.SetTitleBar, which apps use.
 func (cx *Scope) SetTitleBar(style TitleBarStyle, height Points) {
-	cx.window(driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: style, Height: min(max(height, 0), 200)})
+	cx.window(driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: style, Height: titleBarHeight(height)})
 }
+
+// titleBarHeight keeps an app's title bar height within what the platforms center their controls in: 0, the platform's, to 200 points.
+func titleBarHeight(height Points) Points { return min(max(height, 0), 200) }
 
 // MinimizeWindow is the core's part of desktop.MinimizeWindow, which apps use.
 func (cx *Scope) MinimizeWindow() { cx.window(driver.WindowCommand{Action: driver.WindowMinimize}) }

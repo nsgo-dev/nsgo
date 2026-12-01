@@ -681,6 +681,64 @@ func TestMaximizedWindowReadsItFromTheStart(t *testing.T) {
 	}
 }
 
+// A window opened with a hidden title bar asks its platform to open it so, its height kept to what SetTitleBar takes, and its content reads the bar's height from its first frame, before the platform's first report adds the controls' widths, as the main window opened so does; a transparent window and one with the system's title bar read none (#2851).
+func TestHiddenTitleBarWindowReadsItFromTheStart(t *testing.T) {
+	var bare, tall, clear, plain *Window
+	var shown []Edges
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		bare = cx.OpenWindow(WindowOptions{TitleBar: TitleBarHidden, TitleBarHeight: 40}, func(cx *Scope) Node {
+			cx.Effect(func() { shown = append(shown, cx.Env().TitleBar()) })
+			return View{}
+		})
+		tall = cx.OpenWindow(WindowOptions{TitleBar: TitleBarHidden, TitleBarHeight: 500}, func(cx *Scope) Node { return View{} })
+		clear = cx.OpenWindow(WindowOptions{TitleBar: TitleBarHidden, TitleBarHeight: 40, Transparent: true}, func(cx *Scope) Node { return View{} })
+		plain = cx.OpenWindow(WindowOptions{TitleBarHeight: 40}, func(cx *Scope) Node { return View{} })
+	})
+	type bar struct {
+		style  TitleBarStyle
+		height Points
+	}
+	opened := map[uint32]bar{}
+	for _, it := range w.take(0, driver.ItemOpenSurface) {
+		opened[it.Surface.ID] = bar{it.Surface.TitleBar, it.Surface.TitleBarHeight}
+	}
+	want := map[uint32]bar{bare.t.id: {TitleBarHidden, 40}, tall.t.id: {TitleBarHidden, 200}, clear.t.id: {TitleBarHidden, 40}, plain.t.id: {TitleBarDefault, 40}}
+	if !maps.Equal(opened, want) {
+		t.Fatalf("opened with title bars %v, want %v", opened, want)
+	}
+	if got := tall.t.root.Env().TitleBar(); got != (Edges{Top: 200}) {
+		t.Errorf("a window opened with a 500-point bar reads %+v", got)
+	}
+	if clear.t.root.Env().TitleBar() != (Edges{}) || plain.t.root.Env().TitleBar() != (Edges{}) {
+		t.Error("a transparent window or one with the system's title bar reads a title bar")
+	}
+	// The platform's reports then hold: its controls' area, then none in full screen.
+	big := Edges{Top: 40, Left: 78}
+	bare.t.SetEnvironment(Environment{TitleBar: big})
+	w.commit()
+	bare.t.SetEnvironment(Environment{FullScreen: true})
+	w.commit()
+	if !slices.Equal(shown, []Edges{{Top: 40}, big, {}}) {
+		t.Fatalf("the window saw TitleBar %v", shown)
+	}
+
+	var mainShown []Edges
+	main := newWindowsWith(t, WindowOptions{Width: 400, Height: 300, TitleBar: TitleBarHidden, TitleBarHeight: 52}, func(app *Scope) {
+		app.SetMainView(func(cx *Scope) Node {
+			cx.Effect(func() { mainShown = append(mainShown, cx.Env().TitleBar()) })
+			return View{}
+		})
+	})
+	if got := main.take(0, driver.ItemOpenSurface); len(got) != 1 || got[0].Surface.TitleBar != TitleBarHidden || got[0].Surface.TitleBarHeight != 52 || !got[0].Surface.Main {
+		t.Fatalf("the main window opened with %+v", got)
+	}
+	main.commit()
+	if !slices.Equal(mainShown, []Edges{{Top: 52}}) {
+		t.Fatalf("the main window opened with a hidden title bar saw %v", mainShown)
+	}
+}
+
 // SetMaximized asks for a state, where ToggleMaximize flips it, so content can set it as it mounts without reading Maximized first (#2816).
 func TestSetMaximizedAsksForAState(t *testing.T) {
 	var win *Window

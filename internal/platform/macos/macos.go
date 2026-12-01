@@ -41,6 +41,9 @@ type Options struct {
 	Hidden bool
 	// Maximized opens the main window zoomed (nsgo.WindowMaximized).
 	Maximized bool
+	// TitleBar and TitleBarHeight open the main window with its title bar so (nsgo.WindowTitleBar).
+	TitleBar       driver.TitleBarStyle
+	TitleBarHeight driver.Points
 	// ID names the app's directories and storage (engine.AppDirs).
 	ID string
 	// Updates is the build's update channel and defaults.

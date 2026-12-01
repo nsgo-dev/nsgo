@@ -44,7 +44,8 @@ func startOwn(app engine.App, opts Options) *surface {
 		Appearance: opts.Appearance, Host: opts.Host, Secrets: apple.Keychain{},
 		Windows: &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height, Frame: opts.Frame,
 			Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow,
-			SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.Hidden, Maximized: opts.Maximized}}
+			SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.Hidden, Maximized: opts.Maximized,
+			TitleBar: opts.TitleBar, TitleBarHeight: opts.TitleBarHeight}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
 	downloadDir := eopts.DataDir
@@ -164,6 +165,12 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		s.setExcludedFromCapture(true)
 	}
 	if cfg.Kind == driver.SurfaceWindow {
+		if cfg.TitleBar == driver.TitleBarHidden {
+			// Before it is placed and attached, so it never shows AppKit's title bar and the app's first layout and environment have the full-size content and the controls' area; the content, now the whole window, keeps the size asked for.
+			s.titleBar, s.titleHeight = cfg.TitleBar, cfg.TitleBarHeight
+			s.applyTitleBar()
+			window.Send(sel("setContentSize:"), apple.CGSize{Width: float64(cfg.Width), Height: float64(cfg.Height)})
+		}
 		s.applyBackground()
 		window.Send(selSetHasShadow, !cfg.NoShadow)
 		s.setSkipTaskbar(cfg.SkipTaskbar)

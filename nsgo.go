@@ -144,6 +144,11 @@ func WindowMaximized() Option {
 	return func(o *options) { o.platform.Maximized = true }
 }
 
+// WindowTitleBar opens the main window with its title bar so on macOS, Windows and Linux, as desktop.WindowOptions.TitleBar and TitleBarHeight do: with core.TitleBarHidden the app fills the window up to its top edge from the first frame, and the system's title bar never shows first, as a game's or an immersive app's window wants. height is the app's bar's height, 0 to 200 points, in which the platform centers its window controls, 0 being the platform's; desktop.TitleBar reports the area the controls keep, and views with Desktop.WindowDrag move the window. desktop.SetTitleBar changes it later. Phones and the web ignore it.
+func WindowTitleBar(style core.TitleBarStyle, height core.Points) Option {
+	return func(o *options) { o.platform.TitleBar, o.platform.TitleBarHeight = style, height }
+}
+
 // WindowConstraints limits the main window's content size and what the
 // user may do to it: desktop.SetWindowConstraints says how, and changes
 // them later. desktop.OpenWindow's windows take their own from

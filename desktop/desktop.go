@@ -132,15 +132,12 @@ func QuickLook(cx *core.Scope, paths []string, index int) bool {
 // SetTitle sets the window's title on desktops and the page's on the web.
 func SetTitle(cx *core.Scope, title string) { cx.SetTitle(title) }
 
-// SetTitleBar hides the system's title bar so the app can draw its own height points tall (0: the platform's height), or restores it. The platform centers its window controls in that height. TitleBar then reports the area they keep. A window with a hidden title bar has no menu bar on Windows and Linux; on Windows, Alt and F10 open the application menu as a popup from the window's top corner instead, and Alt with a top-level item's first letter opens that item's menu.
+// SetTitleBar hides the system's title bar so the app can draw its own height points tall (0: the platform's height), or restores it. The platform centers its window controls in that height. A window that should never show the system's title bar opens with WindowOptions.TitleBar and TitleBarHeight instead, the main window with nsgo.WindowTitleBar. TitleBar then reports the area they keep. A window with a hidden title bar has no menu bar on Windows and Linux; on Windows, Alt and F10 open the application menu as a popup from the window's top corner instead, and Alt with a top-level item's first letter opens that item's menu.
 func SetTitleBar(cx *core.Scope, style TitleBarStyle, height core.Points) {
 	cx.SetTitleBar(style, height)
 }
 
-// TitleBar returns what a hidden title bar covers: Top is its height,
-// Left and Right the widths the system's window controls take at its
-// ends. It is zero while the system draws the title bar, in full screen
-// and off desktops.
+// TitleBar returns what a hidden title bar covers: Top is its height, Left and Right the widths the system's window controls take at its ends. It is zero while the system draws the title bar, in a transparent window, in full screen and off desktops. A window opened with a hidden title bar (WindowOptions.TitleBar, nsgo.WindowTitleBar) reads the bar's height on top as its content mounts, and the platform's area, the controls' widths and its own height for 0 included, from the first frame it shows; one hidden with SetTitleBar reads it once the platform applies it.
 func TitleBar(cx *core.Scope) core.Edges { return cx.Env().TitleBar() }
 
 // SetWindowControls hides the system's window controls in a hidden

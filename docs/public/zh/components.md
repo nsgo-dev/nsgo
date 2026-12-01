@@ -122,6 +122,8 @@ core.Text{Content: "Done", Class: "self-start rounded-full bg-zinc-100 px-3 py-1
 
 用 `desktop.WindowOptions{Maximized: true}` 打开的窗口，或用 `nsgo.WindowMaximized()` 打开的主窗口，会直接以最大化（macOS 上为缩放）状态打开，不会先以原尺寸显示；窗口内的 `desktop.Maximized` 从第一帧起就为 true，还原后回到原尺寸。之后可以用 `desktop.SetMaximized` 设置这一状态；在内容挂载时调用它，窗口同样会以该状态打开。`desktop.ToggleMaximize` 则是在当前状态之间切换。
 
+用 `desktop.WindowOptions{TitleBar: desktop.TitleBarHidden, TitleBarHeight: 40}` 打开的窗口，或用 `nsgo.WindowTitleBar(core.TitleBarHidden, 40)` 打开的主窗口，没有系统标题栏，适合游戏和沉浸式应用，也不会先显示系统标题栏：内容以请求的尺寸铺满到窗口顶边，平台在这一标题栏高度内居中放置窗口控件，高度为 0 时使用平台自己的高度。内容挂载时 `desktop.TitleBar` 读到顶部的标题栏高度；从窗口显示的第一帧起，它还包含控件占用的区域：macOS 的红绿灯在左侧，Windows 的标题按钮在右侧；Linux 不绘制控件，只报告高度。和 `desktop.SetTitleBar` 一样，给标题栏背景加上 `Desktop.WindowDrag`，窗口仍可拖动；之后可以用 `desktop.SetTitleBar` 修改标题栏。`WindowDrag` 是视图的属性：canvas 绘制的内容没有自己的拖动区域，canvas 应用需要在 `desktop.TitleBar` 报告的那条区域上放一个带 `Desktop.WindowDrag` 的视图。全屏时窗口没有标题栏，`desktop.TitleBar` 为零；macOS 会在指针移到屏幕顶部时显示系统标题栏和红绿灯，退出全屏后标题栏再次隐藏。
+
 `desktop.SetWindowLevel` 让窗口保持在其他窗口之上（比如计时器或桌面宠物），或置于其下；`desktop.SetWindowFrame` 移动窗口并调整大小。`desktop.CanSetWindowLevel` 和 `desktop.CanPlaceWindows` 说明它们在窗口的 scope 中是否生效：macOS、Windows 和 Linux 的 X11 下二者都生效；普通 Wayland 顶层窗口的层叠和位置由合成器决定，二者均不支持。
 
 用 `desktop.WindowOptions{Transparent: true}` 打开的窗口，或用 `nsgo.WindowTransparent()` 打开的主窗口，没有背景和边框，应用不绘制的地方都会露出桌面，适合桌面宠物或小组件；带 `Desktop.WindowDrag` 的视图可以拖动它。`NoShadow` 去掉系统阴影，`SkipTaskbar` 让窗口不出现在 Windows 任务栏和 Alt+Tab 以及 X11 的任务列表中；之后可以用 `desktop.SetWindowTransparent`、`SetWindowShadow` 和 `SetSkipTaskbar` 修改它们。Windows 只能在以透明方式打开的窗口中切换透明，这种窗口没有阴影；Wayland 没有让窗口不出现在任务列表中的提示。`desktop.CanMakeWindowsTransparent` 和 `desktop.CanSkipTaskbar` 说明它们在窗口的 scope 中是否生效：Windows 上透明需要 DirectComposition，Linux 上需要合成器（没有合成器的 X11 不支持）；在 macOS 上用 `desktop.SetDockVisible` 让应用不出现在程序坞中。

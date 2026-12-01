@@ -288,6 +288,15 @@ func (w *window) frameChanged() {
 	setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate)
 }
 
+// openTitleBar gives a window that has not shown yet the title bar it opened with (SurfaceConfig.TitleBar), whose chrome and environment already have it: its frame follows once the engine has the window, as the sizes the frame change sends reach the engine, which a window without one would start (wmSize). A window placed by its size (placeNew) is placed again so its client area, now reaching the window's top, keeps that size; one opened at a frame keeps the frame, which is the window's outer rectangle (windowFrame). It first shows after, with its first batch (presentFirst), so the system's title bar never shows.
+func (w *window) openTitleBar(placeBySize, fit bool) {
+	w.frameChanged()
+	w.chromeChanged()
+	if placeBySize {
+		w.placeNew(w.opts.Width, w.opts.Height, fit)
+	}
+}
+
 // chromeChanged follows a change of the title bar or full screen: the
 // menu bar, the area reported to the app and the drawing.
 func (w *window) chromeChanged() {

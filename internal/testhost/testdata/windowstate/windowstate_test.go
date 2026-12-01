@@ -62,6 +62,46 @@ func TestWindowOpensMaximized(t *testing.T) {
 	}
 }
 
+// A window opened with a hidden title bar shows without the system's: its content fills the window at the size it asked for, the window's frame having no title bar above it, and the content reads the bar's height from its first frame and the area the platform's controls keep once the window shows, macOS's traffic lights on the left and Windows' caption buttons on the right (#2851).
+func TestWindowOpensWithHiddenTitleBar(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+	default:
+		t.Skip("requires native desktop windows")
+	}
+	var seen []core.Edges
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		cx.OpenWindow(core.WindowOptions{Width: 320, Height: 200, TitleBar: core.TitleBarHidden, TitleBarHeight: 40}, func(cx *core.Scope) core.Node {
+			cx.Effect(func() { seen = append(seen, cx.Env().TitleBar()) })
+			return core.View{TestID: "bare", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+		})
+	})
+	bare := app.Surface("id:bare")
+	app.WaitUntil(5*time.Second, func() bool { return bare.WindowState().Visible })
+	app.WaitUntil(5*time.Second, func() bool {
+		size := bare.Find("id:bare").Frame.Size
+		return math.Abs(float64(size.Width-320)) <= 1 && math.Abs(float64(size.Height-200)) <= 1
+	})
+	// Windows keeps its resize border below and beside the client area, a few points, where a title bar takes about 30.
+	if frame := bare.WindowState().Frame; frame.Height-200 >= 20 {
+		t.Fatalf("the window's frame %+v has a title bar above its 200-point content", frame)
+	}
+	if len(seen) == 0 || slices.ContainsFunc(seen, func(e core.Edges) bool { return e.Top != 40 }) {
+		t.Fatalf("the window's content read TitleBar %v, want 40 points on top from its first frame", seen)
+	}
+	last := seen[len(seen)-1]
+	switch nsgotest.Target() {
+	case "macos":
+		if last.Left <= 0 || last.Right != 0 {
+			t.Fatalf("TitleBar %+v, want the traffic lights' width on the left", last)
+		}
+	case "windows":
+		if last.Right <= 0 || last.Left != 0 {
+			t.Fatalf("TitleBar %+v, want the caption buttons' width on the right", last)
+		}
+	}
+}
+
 func checkPanelPlacement(t *testing.T, mixedScale bool) {
 	t.Helper()
 	switch nsgotest.Target() {
