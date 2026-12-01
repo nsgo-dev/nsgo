@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | 應用程式本體，一個計數器：包含 `Root` 元件與呼叫 `nsgo.Run(Root)` 的 `main` |
 | `app_test.go` | 按下按鈕的測試 |
 | `nsgo.yaml` | 應用程式的名稱、ID、版本與目標平台 |
+| `.gitignore` | 忽略 `nsgo` 寫入的 `.nsgo/` 和 `dist/`；目錄中已有的 `.gitignore` 保持不變 |
 
 改用 `go tool nsgo init -template tsx` 則會產生 TSX 應用程式，而 `-template mixed` 會產生一個以 TSX 為進入點並使用自有 Go 元件的 Go 應用程式。
 

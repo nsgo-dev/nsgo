@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | Aplikasi penghitung: komponen `Root` dan `main`, yang memanggil `nsgo.Run(Root)` |
 | `app_test.go` | Pengujian yang menekan tombol |
 | `nsgo.yaml` | Nama, id, versi, dan target aplikasi |
+| `.gitignore` | Mengabaikan `.nsgo/` dan `dist/`, yang ditulis `nsgo`; `.gitignore` yang sudah ada di direktori dipertahankan |
 
 `go tool nsgo init -template tsx` membuat aplikasi TSX, dan `-template mixed` membuat aplikasi Go yang entry TSX-nya menggunakan komponen Go miliknya sendiri.
 

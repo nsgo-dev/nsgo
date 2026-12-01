@@ -264,6 +264,8 @@ func TestInitWritesGitignore(t *testing.T) {
 		})
 		for _, c := range []struct{ name, ignore, warning string }{
 			{"complete", "*.log\n/.nsgo\ndist\n", ""},
+			{"globbed", "**/.nsgo/\n/dist/*\n", ""},
+			{"globbed contents", ".nsgo/**\n**/dist/\n", ""},
 			{"partial", "*.log\n.nsgo/\n", "does not ignore dist/"},
 			{"unrelated", "*.log\n", "does not ignore .nsgo/ or dist/"},
 		} {
@@ -283,6 +285,21 @@ func TestInitWritesGitignore(t *testing.T) {
 				}
 			})
 		}
+		// A .gitignore init cannot read, here a directory, only warns: failing would leave the app written and a rerun refused.
+		t.Run(kind+"/unreadable", func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, ".gitignore"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			out := captureStderr(t, func() { err = initApp(t.Context(), dir, "Hello", "", kind) })
+			if err != nil {
+				t.Fatalf("init failed over an unreadable .gitignore: %v", err)
+			}
+			if !strings.Contains(out, "could not be checked") {
+				t.Errorf("init printed\n%s\nwant a warning that the .gitignore could not be checked", out)
+			}
+		})
 	}
 }
 

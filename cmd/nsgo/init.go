@@ -112,11 +112,10 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 		done("create %s", rel(filepath.Join(dir, file)))
 	}
 	if ignore != "" {
-		lacks, err := gitignoreLacks(ignore)
-		if err != nil {
-			return err
-		}
-		if len(lacks) > 0 {
+		// The check is advisory: the app is already written, so an unreadable .gitignore only warns rather than failing an init a rerun would refuse.
+		if lacks, err := gitignoreLacks(ignore); err != nil {
+			warn("%s is kept and could not be checked for .nsgo/ and dist/: %v", rel(ignore), err)
+		} else if len(lacks) > 0 {
 			warn("%s is kept and does not ignore %s, which nsgo writes", rel(ignore), strings.Join(lacks, " or "))
 		}
 	}
@@ -480,7 +479,7 @@ var ignoredDirs = []string{".nsgo/", "dist/"}
 
 var initIgnore = template.Must(template.New("ignore").Parse(strings.Join(ignoredDirs, "\n") + "\n"))
 
-// gitignoreLacks is the ignoredDirs the .gitignore at path has no line for, written as dir, dir/, /dir or /dir/.
+// gitignoreLacks is the ignoredDirs the .gitignore at path has no line for, written as dir with an optional leading / or **/ and an optional trailing /, /* or /**.
 func gitignoreLacks(path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -488,7 +487,10 @@ func gitignoreLacks(path string) ([]string, error) {
 	}
 	have := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
-		have[strings.Trim(strings.TrimSpace(line), "/")] = true
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(strings.TrimPrefix(line, "**/"), "/")
+		line = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(line, "/**"), "/*"), "/")
+		have[line] = true
 	}
 	var lacks []string
 	for _, d := range ignoredDirs {

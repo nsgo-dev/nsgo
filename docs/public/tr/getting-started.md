@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | Uygulama, bir sayaç: bir `Root` bileşeni ve `nsgo.Run(Root)` çağıran `main` |
 | `app_test.go` | Düğmeye basan bir test |
 | `nsgo.yaml` | Uygulamanın adı, kimliği, sürümü ve hedefleri |
+| `.gitignore` | `nsgo`'nun yazdığı `.nsgo/` ve `dist/` dizinlerini yok sayar; dizinde zaten bulunan bir `.gitignore` korunur |
 
 `go tool nsgo init -template tsx` bunun yerine bir TSX uygulaması yazar; `-template mixed` ise TSX girişi kendi Go bileşenlerini kullanan bir Go uygulaması yazar.
 

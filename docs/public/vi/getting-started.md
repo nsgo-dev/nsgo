@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | Ứng dụng, một bộ đếm: một thành phần `Root` và `main`, hàm gọi `nsgo.Run(Root)` |
 | `app_test.go` | Một bài kiểm thử nhấn vào nút |
 | `nsgo.yaml` | Tên, id, phiên bản và các nền tảng đích của ứng dụng |
+| `.gitignore` | Bỏ qua `.nsgo/` và `dist/` mà `nsgo` ghi ra; `.gitignore` đã có sẵn trong thư mục được giữ nguyên |
 
 `go tool nsgo init -template tsx` tạo một ứng dụng TSX thay thế, còn `-template mixed` tạo một ứng dụng Go mà điểm vào TSX của nó dùng các thành phần Go của chính ứng dụng.
 

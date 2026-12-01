@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | アプリ本体（カウンター）：`Root` コンポーネントと、`nsgo.Run(Root)` を呼び出す `main` |
 | `app_test.go` | ボタンを押すテスト |
 | `nsgo.yaml` | アプリの名前、ID、バージョン、ターゲット |
+| `.gitignore` | `nsgo` が書き込む `.nsgo/` と `dist/` を無視する。ディレクトリにすでにある `.gitignore` はそのまま残る |
 
 代わりに `go tool nsgo init -template tsx` とすると TSX アプリが生成され、`-template mixed` とすると、TSX エントリから独自の Go コンポーネントを利用する Go アプリが生成されます。
 

@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | 카운터 앱: `Root` 컴포넌트와 `nsgo.Run(Root)`를 호출하는 `main` 함수 |
 | `app_test.go` | 버튼을 누르는 테스트 |
 | `nsgo.yaml` | 앱의 이름, ID, 버전 및 대상 |
+| `.gitignore` | `nsgo`가 쓰는 `.nsgo/`와 `dist/`를 무시합니다. 디렉터리에 이미 있는 `.gitignore`는 그대로 둡니다 |
 
 `go tool nsgo init -template tsx`는 대신 TSX 앱을 생성하며, `-template mixed`는 TSX 진입점이 자체 Go 컴포넌트를 사용하는 Go 앱을 생성합니다.
 

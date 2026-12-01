@@ -33,6 +33,7 @@ go tool nsgo init
 | `app.go` | Die App, ein Zähler: eine `Root`-Komponente und `main`, die `nsgo.Run(Root)` aufruft |
 | `app_test.go` | Ein Test, der den Button drückt |
 | `nsgo.yaml` | Name, ID, Version und Zielplattformen der App |
+| `.gitignore` | Ignoriert `.nsgo/` und `dist/`, die `nsgo` schreibt; eine `.gitignore`, die schon im Verzeichnis liegt, bleibt erhalten |
 
 `go tool nsgo init -template tsx` schreibt stattdessen eine TSX-App, und `-template mixed` eine Go-App, deren TSX-Einstiegspunkt eigene Go-Komponenten verwendet.
 
