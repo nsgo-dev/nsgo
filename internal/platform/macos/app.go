@@ -159,6 +159,10 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 	}
 	s.setMaterial(cfg.Material)
 	s.setPointerEvents(cfg.PointerEvents)
+	// Before the window first shows, so no frame of it is ever captured.
+	if cfg.ExcludeFromCapture {
+		s.setExcludedFromCapture(true)
+	}
 	if cfg.Kind == driver.SurfaceWindow {
 		s.applyBackground()
 		window.Send(selSetHasShadow, !cfg.NoShadow)

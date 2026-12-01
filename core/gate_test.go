@@ -120,7 +120,7 @@ var exempt = map[string][]string{
 	"the app's windows, menus, lifecycle and hand-offs to the system, which no capability holds": {"AppURL", "SetAppURL", "OnAppURLChange", "SetTitleBar",
 		"MinimizeWindow", "ToggleMaximize", "SetMaximized", "ToggleFullScreen", "SetFullScreen", "CloseWindow", "SetWindowFrame", "SetWindowLevel",
 		"SetWindowWorkspaces", "SetWindowConstraints", "OrderFront", "SetMenuBar", "SetWindowControls", "SetWindowMaterial", "SetWindowTransparent",
-		"SetWindowShadow", "SetSkipTaskbar", "RequestOrientation",
+		"SetWindowShadow", "SetSkipTaskbar", "SetWindowExcludedFromCapture", "RequestOrientation",
 		"SetApplicationMenu", "ExitApp", "RequestQuit", "RequestRestart", "OnQuitRequest", "OnQuit", "Quit", "Restart",
 		"SetShutdownMode", "SetMainWindow", "OnReopen", "NewTray", "RegisterHotKey", "SetDockVisible",
 		"SetLaunchAtLogin", "OnOpenFiles", "OnOpenLinks", "OnShared", "CheckForUpdates", "UpdateActive", "InstallPackage", "CanInstallPackages",

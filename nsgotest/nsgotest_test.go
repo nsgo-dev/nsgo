@@ -1903,7 +1903,7 @@ func TestWindowRecordsSetFullScreen(t *testing.T) {
 	if !slices.Equal(app.Window, want) {
 		t.Fatalf("window requests = %+v; want %+v", app.Window, want)
 	}
-	for a := driver.WindowSetTitleBar; a <= driver.WindowSetMaximized; a++ {
+	for a := driver.WindowSetTitleBar; a <= driver.WindowSetExcludedFromCapture; a++ {
 		if _, ok := windowActions[a]; !ok {
 			t.Errorf("driver window action %d has no WindowAction name", a)
 		}
@@ -2014,5 +2014,42 @@ func TestShaderImagesFollowImagesFunc(t *testing.T) {
 	second := app.Find("id:shader").Shader
 	if second == first || len(second.Images) != 1 || second.Images[0].Version != 2 {
 		t.Fatalf("a new version recorded %+v, want version 2", second)
+	}
+}
+
+// A window and a panel opened out of captures are recorded so, SetWindowExcludedFromCapture is recorded with the state it asks for, and CanExcludeWindowsFromCapture follows the environment (#2826).
+func TestWindowExcludedFromCaptureIsRecorded(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var main *core.Scope
+	app := StartApp(t, func(cx *core.Scope) {
+		desktop.OpenPanel(cx, desktop.PanelOptions{Width: 220, Height: 48, NoActivate: true, ExcludeFromCapture: true},
+			func(cx *core.Scope) core.Node { return core.View{} })
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			main = cx
+			return core.Show{When: func() bool { return desktop.CanExcludeWindowsFromCapture(cx) },
+				Then: func(*core.Scope) core.Node { return core.Text{Content: "hidden from recordings"} },
+				Else: func(*core.Scope) core.Node { return core.Text{Content: "recorded"} }}
+		})
+	}, Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+	if len(app.Opened) != 2 {
+		t.Fatalf("opened %+v", app.Opened)
+	}
+	if hud := app.Opened[0]; hud.Kind != SurfacePanel || !hud.ExcludeFromCapture {
+		t.Fatalf("the HUD opened as %+v", hud)
+	}
+	if w := app.Opened[1]; w.ExcludeFromCapture {
+		t.Fatalf("the main window opened as %+v", w)
+	}
+	app.Find("text:recorded")
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, CanExcludeFromCapture: true})
+	app.Find("text:hidden from recordings")
+	desktop.SetWindowExcludedFromCapture(main, true)
+	desktop.SetWindowExcludedFromCapture(main, false)
+	app.Settle()
+	want := []WindowRequest{{Action: WindowSetExcludedFromCapture, On: true}, {Action: WindowSetExcludedFromCapture}}
+	if !slices.Equal(app.Window, want) {
+		t.Fatalf("the main window was sent %+v; want %+v", app.Window, want)
 	}
 }

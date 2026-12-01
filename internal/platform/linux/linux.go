@@ -2038,6 +2038,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.setLevel(c.Level)
 	case driver.WindowSetWorkspaces:
 		w.setWorkspaces(c.Workspaces)
+	case driver.WindowSetExcludedFromCapture:
+		// Neither X11 nor Wayland has a hint that keeps a window out of screenshots or screen casts, so the window stays captured and the environment leaves CanExcludeFromCapture false.
 	}
 }
 

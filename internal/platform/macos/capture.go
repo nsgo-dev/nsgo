@@ -24,6 +24,9 @@ var loadCapture = sync.OnceFunc(func() {
 	}
 })
 
+// errExcludedFromCapture answers a capture of a window kept out of captures (desktop.SetWindowExcludedFromCapture).
+var errExcludedFromCapture = errors.New("macos: the window is excluded from capture")
+
 var captureLegacyWindow func(apple.CGRect, uint32, uint32, uint32) uintptr
 
 func (s *surface) capture(id driver.NodeID, count uint32) {
@@ -38,6 +41,11 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 		w := s.native.Send(sel("window"))
 		if w == 0 {
 			answer(nil, errors.New("macos: capture has no window"))
+			return
+		}
+		if s.excludedFromCapture {
+			// What the system's capture makes of a window without sharing differs by API and macOS version, so none is attempted.
+			answer(nil, errExcludedFromCapture)
 			return
 		}
 		number := objc.Send[int](w, sel("windowNumber"))

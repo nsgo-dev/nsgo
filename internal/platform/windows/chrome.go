@@ -404,6 +404,10 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		if w.kind == driver.SurfaceWindow && !(w.primary && w.opts.Hidden) {
 			w.setSkipTaskbar(c.On)
 		}
+	case driver.WindowSetExcludedFromCapture:
+		if w.canExcludeFromCapture() {
+			w.setExcludedFromCapture(c.On)
+		}
 	case driver.WindowSetShadow:
 		if !w.embedded && w.kind == driver.SurfaceWindow && !(w.primary && w.opts.Hidden) {
 			w.setShadow(c.On)

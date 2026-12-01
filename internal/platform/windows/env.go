@@ -126,6 +126,7 @@ func (w *window) environment() driver.Environment {
 		// Only a window opened transparent has the composition that shows what is behind it (look.go); a transparent panel's is its own.
 		CanMakeWindowsTransparent: w.canTransparent && !w.embedded && w.kind == driver.SurfaceWindow,
 		CanSkipTaskbar:            w.kind == driver.SurfaceWindow && !w.embedded && !(w.primary && w.opts.Hidden),
+		CanExcludeFromCapture:     w.canExcludeFromCapture(),
 
 		// The foreground window says which app is in front to every app.
 		CanReadFrontmostApp: true,

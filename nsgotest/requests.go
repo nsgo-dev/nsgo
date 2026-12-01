@@ -41,6 +41,8 @@ const (
 	WindowSetSkipTaskbar   WindowAction = "setSkipTaskbar"
 	WindowFitSize          WindowAction = "fitSize"
 	WindowSetMaximized     WindowAction = "setMaximized"
+	// WindowSetExcludedFromCapture keeps the window out of captures when On (desktop.SetWindowExcludedFromCapture).
+	WindowSetExcludedFromCapture WindowAction = "setExcludedFromCapture"
 )
 
 // WindowRequest records a window action and the options it was given.
@@ -62,7 +64,7 @@ type WindowRequest struct {
 	Placement     core.WindowPlacement
 	Workspaces    core.WindowWorkspaces
 	PointerEvents core.WindowPointerEvents
-	// On enables transparency, the window shadow, skipping the taskbar, entering full screen, or maximizing, according to Action.
+	// On enables transparency, the window shadow, skipping the taskbar, entering full screen, maximizing, or exclusion from capture, according to Action.
 	On bool
 	// DisplayID is the display WindowSetFullScreen enters on, empty for the
 	// window's current display.
@@ -70,30 +72,31 @@ type WindowRequest struct {
 }
 
 var windowActions = map[driver.WindowAction]WindowAction{
-	driver.WindowSetTitleBar:      WindowSetTitleBar,
-	driver.WindowMinimize:         WindowMinimize,
-	driver.WindowToggleMaximize:   WindowToggleMaximize,
-	driver.WindowToggleFullScreen: WindowToggleFullScreen,
-	driver.WindowClose:            WindowClose,
-	driver.WindowSetFrame:         WindowSetFrame,
-	driver.WindowSetLevel:         WindowSetLevel,
-	driver.WindowOrderFront:       WindowOrderFront,
-	driver.WindowSetMenuBar:       WindowSetMenuBar,
-	driver.WindowSetControls:      WindowSetControls,
-	driver.WindowSetMaterial:      WindowSetMaterial,
-	driver.WindowSetConstraints:   WindowSetConstraints,
-	driver.WindowShow:             WindowShow,
-	driver.WindowHide:             WindowHide,
-	driver.WindowDestroy:          WindowDestroy,
-	driver.WindowSetAnchor:        WindowSetAnchor,
-	driver.WindowSetWorkspaces:    WindowSetWorkspaces,
-	driver.WindowSetPointerEvents: WindowSetPointerEvents,
-	driver.WindowSetTransparent:   WindowSetTransparent,
-	driver.WindowSetShadow:        WindowSetShadow,
-	driver.WindowSetSkipTaskbar:   WindowSetSkipTaskbar,
-	driver.WindowFitSize:          WindowFitSize,
-	driver.WindowSetFullScreen:    WindowSetFullScreen,
-	driver.WindowSetMaximized:     WindowSetMaximized,
+	driver.WindowSetTitleBar:            WindowSetTitleBar,
+	driver.WindowMinimize:               WindowMinimize,
+	driver.WindowToggleMaximize:         WindowToggleMaximize,
+	driver.WindowToggleFullScreen:       WindowToggleFullScreen,
+	driver.WindowClose:                  WindowClose,
+	driver.WindowSetFrame:               WindowSetFrame,
+	driver.WindowSetLevel:               WindowSetLevel,
+	driver.WindowOrderFront:             WindowOrderFront,
+	driver.WindowSetMenuBar:             WindowSetMenuBar,
+	driver.WindowSetControls:            WindowSetControls,
+	driver.WindowSetMaterial:            WindowSetMaterial,
+	driver.WindowSetConstraints:         WindowSetConstraints,
+	driver.WindowShow:                   WindowShow,
+	driver.WindowHide:                   WindowHide,
+	driver.WindowDestroy:                WindowDestroy,
+	driver.WindowSetAnchor:              WindowSetAnchor,
+	driver.WindowSetWorkspaces:          WindowSetWorkspaces,
+	driver.WindowSetPointerEvents:       WindowSetPointerEvents,
+	driver.WindowSetTransparent:         WindowSetTransparent,
+	driver.WindowSetShadow:              WindowSetShadow,
+	driver.WindowSetSkipTaskbar:         WindowSetSkipTaskbar,
+	driver.WindowFitSize:                WindowFitSize,
+	driver.WindowSetFullScreen:          WindowSetFullScreen,
+	driver.WindowSetMaximized:           WindowSetMaximized,
+	driver.WindowSetExcludedFromCapture: WindowSetExcludedFromCapture,
 }
 
 func windowRequest(c *driver.WindowCommand) WindowRequest {

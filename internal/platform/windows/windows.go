@@ -400,6 +400,8 @@ type window struct {
 	showFirst firstShow
 	// maximizeFirst shows the window maximized as it first shows (firstShowCommand): it opened so (SurfaceConfig.Maximized) or was asked to be before it showed (WindowSetMaximized).
 	maximizeFirst bool
+	// excludedFromCapture is set while the window's display affinity leaves it out of captures (look.go), which Scope.Capture then refuses.
+	excludedFromCapture bool
 	// pointerMode is where the window takes the pointer (windowpointer.go).
 	pointerMode driver.WindowPointerEvents
 	focused     bool
@@ -1154,6 +1156,10 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	windows[hwnd] = child
 	child.setPointerEvents(cfg.PointerEvents)
+	// Before it first shows, so no frame of it is ever captured.
+	if cfg.ExcludeFromCapture && child.canExcludeFromCapture() {
+		child.setExcludedFromCapture(true)
+	}
 	child.maximizeFirst = opts.Maximized && !opts.Constraints.NoMaximize
 	hearTaskbarButton(hwnd)
 	child.updateIME()

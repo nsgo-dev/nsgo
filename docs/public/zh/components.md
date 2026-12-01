@@ -126,6 +126,8 @@ core.Text{Content: "Done", Class: "self-start rounded-full bg-zinc-100 px-3 py-1
 
 用 `desktop.WindowOptions{Transparent: true}` 打开的窗口，或用 `nsgo.WindowTransparent()` 打开的主窗口，没有背景和边框，应用不绘制的地方都会露出桌面，适合桌面宠物或小组件；带 `Desktop.WindowDrag` 的视图可以拖动它。`NoShadow` 去掉系统阴影，`SkipTaskbar` 让窗口不出现在 Windows 任务栏和 Alt+Tab 以及 X11 的任务列表中；之后可以用 `desktop.SetWindowTransparent`、`SetWindowShadow` 和 `SetSkipTaskbar` 修改它们。Windows 只能在以透明方式打开的窗口中切换透明，这种窗口没有阴影；Wayland 没有让窗口不出现在任务列表中的提示。`desktop.CanMakeWindowsTransparent` 和 `desktop.CanSkipTaskbar` 说明它们在窗口的 scope 中是否生效：Windows 上透明需要 DirectComposition，Linux 上需要合成器（没有合成器的 X11 不支持）；在 macOS 上用 `desktop.SetDockVisible` 让应用不出现在程序坞中。
 
+在 `desktop.WindowOptions` 或 `desktop.PanelOptions` 中设置 `ExcludeFromCapture: true` 打开的窗口或面板，从第一帧起就不会出现在截图、录屏和屏幕共享中，适合录屏工具的控制条、倒计时或密码输入框；之后可以用 `desktop.SetWindowExcludedFromCapture` 打开或关闭。`desktop.CanExcludeWindowsFromCapture` 说明它在窗口的 scope 中是否生效：macOS，以及 Windows 10 版本 2004 及更高版本，捕获结果中会显示窗口后面的内容。Linux、手机和 Web 没有这种设置。macOS 会把窗口的共享类型设为 none，AppKit 的文档说明这会阻止其他进程读取窗口内容；录屏工具是否遵守取决于它使用的捕获 API，请检查对应用重要的录屏工具。窗口被排除期间，对它调用 `Scope.Capture` 会返回错误而不是图像。
+
 ## 终端
 
 导入 `base/terminal`，使用 `terminal.New(terminal.Options{Conn: conn})` 连接远程字节流，或设置 `Command` 在 macOS、Linux、Windows 上运行本地程序。通过 `terminal.View{Terminal: session}` 显示终端，会话结束时调用 `Close`。`Options.ImageLimit` 限制 Kitty 图像存储的字节数：零使用 64 MiB，负值禁用图像。程序可以发送 RGB、RGBA、PNG 图像和 Unicode 占位符布局。

@@ -52,6 +52,7 @@ type Env struct {
 	cloudStorage            *Signal[bool]
 	scheduled               *Signal[bool]
 	transparent, taskbar    *Signal[bool]
+	excludeCapture          *Signal[bool]
 	fontScale, ratio        *Signal[float32]
 	// locale and systemRTL are the platform's or the host's; forced is
 	// the locale Scope.SetLocale forces.
@@ -153,6 +154,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		scheduled:         NewSignal(cx, false),
 		transparent:       NewSignal(cx, false),
 		taskbar:           NewSignal(cx, false),
+		excludeCapture:    NewSignal(cx, false),
 		fontScale:         NewSignal(cx, float32(1)),
 		ratio:             NewSignal(cx, float32(1)),
 		locale:            NewSignal(cx, ""),
@@ -296,6 +298,7 @@ func (e *Env) set(v Environment) {
 	e.scheduled.Set(v.ScheduledNotifications)
 	e.transparent.Set(v.CanMakeWindowsTransparent)
 	e.taskbar.Set(v.CanSkipTaskbar)
+	e.excludeCapture.Set(v.CanExcludeFromCapture)
 	e.fontScale.Set(v.FontScale)
 	e.ratio.Set(v.PixelRatio)
 	e.locale.Set(v.Locale)
@@ -526,6 +529,9 @@ func (e *Env) CanMakeWindowsTransparent() bool { return e.transparent.Get() }
 
 // CanSkipTaskbar reports whether WindowOptions.SkipTaskbar and SetSkipTaskbar keep the scope's desktop window off the taskbar: the core's part of desktop.CanSkipTaskbar, which apps use.
 func (e *Env) CanSkipTaskbar() bool { return e.taskbar.Get() }
+
+// CanExcludeWindowsFromCapture reports whether WindowOptions.ExcludeFromCapture, PanelOptions.ExcludeFromCapture and SetWindowExcludedFromCapture keep the scope's desktop window or panel out of screenshots, screen recordings and screen sharing: the core's part of desktop.CanExcludeWindowsFromCapture, which apps use.
+func (e *Env) CanExcludeWindowsFromCapture() bool { return e.excludeCapture.Get() }
 
 // SupportsCustomCursor reports whether the platform shows image-based custom
 // cursors (Style.CursorImage): true on macOS, Windows, Linux and the web;

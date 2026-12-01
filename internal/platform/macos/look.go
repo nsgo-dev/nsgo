@@ -71,6 +71,20 @@ func (s *surface) setSkipTaskbar(on bool) {
 	w.Send(sel("setCollectionBehavior:"), behavior)
 }
 
+// setExcludedFromCapture sets the window's sharing type to none, which AppKit documents as keeping its contents from other processes, so screenshots, screen recordings and screen sharing leave it out, or back to read-only, AppKit's default.
+func (s *surface) setExcludedFromCapture(on bool) {
+	if s.window == 0 {
+		return
+	}
+	const sharingNone, sharingReadOnly = 0, 1
+	sharing := uint(sharingReadOnly)
+	if on {
+		sharing = sharingNone
+	}
+	s.excludedFromCapture = on
+	s.window.Send(sel("setSharingType:"), sharing)
+}
+
 // ownWindow reports whether the surface shows in a window of its own, which turns transparent and leaves the Window menu: not a view a host embeds, the app's own surface or a tray icon's, which show in none, or a panel.
 func (s *surface) ownWindow() bool {
 	return !s.embedded && s.window != 0 && s.kind == driver.SurfaceWindow

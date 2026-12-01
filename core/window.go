@@ -68,6 +68,8 @@ type WindowOptions struct {
 	NoShadow bool
 	// SkipTaskbar keeps the window off the Windows taskbar and Alt+Tab, off the task list on X11, and out of macOS's Window menu and Cmd+`; the Dock is the app's (desktop.SetDockVisible), and Wayland has no such hint (desktop.CanSkipTaskbar).
 	SkipTaskbar bool
+	// ExcludeFromCapture keeps the window out of screenshots, screen recordings and screen sharing from its first frame, as a recorder's controls or a password prompt needs, where desktop.CanExcludeWindowsFromCapture says the platform can: macOS and Windows 10 version 2004 and later. desktop.SetWindowExcludedFromCapture changes it later.
+	ExcludeFromCapture bool
 	// Maximized opens the window maximized, zoomed on macOS, rather than showing it at Width and Height first: desktop.Maximized reads true in it from its first frame, and restoring it gives back Width and Height, or Frame. Constraints with NoMaximize, or NoResize, leave it at its size. desktop.SetMaximized changes it later.
 	Maximized bool
 }
@@ -102,6 +104,8 @@ type PanelOptions struct {
 	Material WindowMaterial
 	// PointerEvents is where the panel takes the pointer (SetWindowPointerEvents), from its first frame.
 	PointerEvents WindowPointerEvents
+	// ExcludeFromCapture keeps the panel out of screenshots, screen recordings and screen sharing from its first frame, as WindowOptions.ExcludeFromCapture does a window.
+	ExcludeFromCapture bool
 }
 
 // Window is a window or a panel the app opened: the core's part of
@@ -182,7 +186,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 	w := rt.openSurface(cx, parent, driver.SurfaceConfig{Kind: driver.SurfaceWindow, Title: opts.Title,
 		Width: size.Width, Height: size.Height, Frame: opts.Frame, Hidden: opts.Hidden, Material: opts.Material, Constraints: limits,
 		Workspaces: opts.Workspaces, PointerEvents: cx.windowPointer(opts.PointerEvents),
-		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Maximized: opts.Maximized && !limits.NoMaximize, Main: main}, content)
+		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Maximized: opts.Maximized && !limits.NoMaximize, Main: main}, content)
 	if opts.Key != "" {
 		w.key = opts.Key
 		if rt.keyed == nil {
@@ -206,7 +210,7 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 	}
 	cfg := driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: opts.Width, Height: opts.Height, Hidden: true,
 		HideOnBlur: opts.HideOnBlur, NoActivate: opts.NoActivate, Material: opts.Material,
-		PointerEvents: cx.windowPointer(opts.PointerEvents), Transparent: opts.Transparent}
+		PointerEvents: cx.windowPointer(opts.PointerEvents), Transparent: opts.Transparent, ExcludeFromCapture: opts.ExcludeFromCapture}
 	if opts.Dock.Edge >= PlaceBottom && opts.Dock.Edge <= PlaceRight {
 		margin := opts.Dock.Margin
 		if math.IsNaN(float64(margin)) || math.IsInf(float64(margin), 0) {

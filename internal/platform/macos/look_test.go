@@ -138,3 +138,53 @@ func TestTitleBarLayoutOutlivesItsWindow(t *testing.T) {
 		}
 	})
 }
+
+// A window excluded from capture keeps its contents from other processes, its sharing type none, and has AppKit's read-only sharing back once it is not; a window and a panel of their own report that they can be, and a view a host embeds cannot (#2826).
+func TestWindowExcludedFromCapture(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 160, Height: 100}, false)
+		s.window, s.id = window, 1
+		window.Send(sel("setContentView:"), s.native)
+		defer apple.OnMain(func() {
+			delete(surfaces, s)
+			delete(views, s.native)
+			s.native.Send(selRelease)
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		})
+		const sharingNone, sharingReadOnly = 0, 1
+		sharing := func() uint { return objc.Send[uint](window, sel("sharingType")) }
+		if got := sharing(); got != sharingReadOnly {
+			t.Fatalf("a new window has sharing type %d; want read-only", got)
+		}
+
+		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture, On: true})
+		if got := sharing(); got != sharingNone || !s.excludedFromCapture {
+			t.Errorf("an excluded window has sharing type %d; want none", got)
+		}
+		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture})
+		if got := sharing(); got != sharingReadOnly || s.excludedFromCapture {
+			t.Errorf("a window no longer excluded has sharing type %d; want read-only", got)
+		}
+
+		if !s.environment().CanExcludeFromCapture {
+			t.Error("a window of its own says it cannot be excluded from capture")
+		}
+		s.kind = driver.SurfacePanel
+		if !s.environment().CanExcludeFromCapture {
+			t.Error("a panel says it cannot be excluded from capture")
+		}
+		s.kind = driver.SurfaceWindow
+		s.embedded = true
+		if s.environment().CanExcludeFromCapture {
+			t.Error("a view a host embeds says it can be excluded from capture")
+		}
+		s.embedded = false
+	})
+}

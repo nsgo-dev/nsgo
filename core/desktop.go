@@ -172,6 +172,11 @@ func (cx *Scope) SetSkipTaskbar(on bool) {
 	cx.window(driver.WindowCommand{Action: driver.WindowSetSkipTaskbar, On: on})
 }
 
+// SetWindowExcludedFromCapture is the core's part of desktop.SetWindowExcludedFromCapture, which apps use.
+func (cx *Scope) SetWindowExcludedFromCapture(on bool) {
+	cx.window(driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture, On: on})
+}
+
 // MenuItem is one item of a menu: an action, a submenu when it has
 // Items, or a line between groups when Separator. Apps name it
 // desktop.MenuItem.

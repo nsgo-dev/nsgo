@@ -216,6 +216,8 @@ func (s *surface) command(c *driver.WindowCommand) {
 		if s.kind == driver.SurfaceWindow {
 			s.setSkipTaskbar(c.On)
 		}
+	case driver.WindowSetExcludedFromCapture:
+		s.setExcludedFromCapture(c.On)
 	case driver.WindowFitSize:
 		if s.kind == driver.SurfacePanel {
 			s.fitPanel(c.Frame)

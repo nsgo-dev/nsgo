@@ -1332,3 +1332,52 @@ func TestPlatformMainWindowNativeHandle(t *testing.T) {
 		t.Errorf("a window opened beside the platform main reports its handle %+v", got)
 	}
 }
+
+// A window and a panel open out of captures as their options ask, SetWindowExcludedFromCapture changes it later, and Env reports whether it takes effect as the environment says (#2826).
+func TestWindowExcludedFromCapture(t *testing.T) {
+	var cx *Scope
+	w := newWindows(t, func(app *Scope) {
+		app.OpenWindow(WindowOptions{ExcludeFromCapture: true}, func(c *Scope) Node {
+			cx = c
+			return View{}
+		})
+		app.OpenPanel(PanelOptions{ExcludeFromCapture: true}, func(*Scope) Node { return View{} })
+		app.OpenWindow(WindowOptions{}, func(*Scope) Node { return View{} })
+	})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 3 {
+		t.Fatalf("opened %d surfaces", len(opened))
+	}
+	if s := opened[0].Surface; !s.ExcludeFromCapture {
+		t.Fatalf("an excluded window opened %+v", s)
+	}
+	if s := opened[1].Surface; s.Kind != driver.SurfacePanel || !s.ExcludeFromCapture {
+		t.Fatalf("an excluded panel opened %+v", s)
+	}
+	if s := opened[2].Surface; s.ExcludeFromCapture {
+		t.Fatalf("a plain window opened %+v", s)
+	}
+	cx.SetWindowExcludedFromCapture(false)
+	cx.SetWindowExcludedFromCapture(true)
+	w.commit()
+	var sent []driver.WindowCommand
+	for _, it := range w.take(opened[0].Surface.ID, driver.ItemWindow) {
+		sent = append(sent, *it.Window)
+	}
+	want := []driver.WindowCommand{{Action: driver.WindowSetExcludedFromCapture}, {Action: driver.WindowSetExcludedFromCapture, On: true}}
+	if !slices.Equal(sent, want) {
+		t.Fatalf("the window was sent %+v; want %+v", sent, want)
+	}
+
+	var can []bool
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		cx.Effect(func() { can = append(can, cx.Env().CanExcludeWindowsFromCapture()) })
+		return View{}
+	})
+	h.commit()
+	h.tree.SetEnvironment(Environment{CanExcludeFromCapture: true})
+	h.commit()
+	if !slices.Equal(can, []bool{false, true}) {
+		t.Fatalf("CanExcludeWindowsFromCapture = %v", can)
+	}
+}

@@ -31,6 +31,11 @@ func (w *window) capture(id driver.NodeID, count uint32) {
 	w.post(func() {
 		hwnd := w.hwnd
 		dispatch := w.engine.Dispatch
+		if w.excludedFromCapture {
+			// What Windows Graphics Capture makes of it is not the app's view, and PrintWindow would bypass what the app asked for.
+			dispatch(driver.CaptureResult(count, nil, errors.New("windows: the window is excluded from capture")))
+			return
+		}
 		var client rect
 		if ok, _, _ := captureClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 || client.empty() {
 			dispatch(driver.CaptureResult(count, nil, errors.New("windows: capture has no client area")))

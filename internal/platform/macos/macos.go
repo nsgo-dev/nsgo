@@ -311,6 +311,8 @@ type surface struct {
 	keyLayoutType            uint8
 	webFocus                 *view  // the page holding the window's first responder
 	stopWebFocus             func() // ends first-responder observation in the current window
+	// excludedFromCapture keeps the window's contents from other processes, so screenshots and recordings leave it out, and Scope.Capture refuses it (look.go).
+	excludedFromCapture bool
 	// keysHeld are the keys whose down was reported, by AppKit key code: the view the down went to, 0 for none, and the name it reported, which the key's up reports wherever the focus has gone since.
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
@@ -1320,6 +1322,8 @@ func (s *surface) environment() driver.Environment {
 		// Any window of the surface's own turns transparent and leaves the Window menu (look.go); a panel's look is its own.
 		CanMakeWindowsTransparent: s.ownWindow(),
 		CanSkipTaskbar:            s.ownWindow(),
+		// A window or a panel of the surface's own keeps its contents from other processes (look.go).
+		CanExcludeFromCapture: !s.embedded && s.window != 0,
 
 		// NSWorkspace says which app is in front to every app.
 		CanReadFrontmostApp: true,
