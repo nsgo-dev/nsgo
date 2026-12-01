@@ -4,10 +4,12 @@ package tsx
 
 import (
 	"errors"
+	"reflect"
 	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
@@ -369,5 +371,51 @@ func TestMemoryCollectsBeforeStopping(t *testing.T) {
 	r := limited(32 << 20)
 	if _, err := r.vm.RunString(`for (let i = 0; i < 128; i++) new Uint8Array(1 << 20)[0] = i`); err != nil {
 		t.Fatalf("stopped with %v", err)
+	}
+}
+
+// TestMemoryLetsAClosedRuntimeGo checks that a runtime which charged allocations to its quota is collected once nothing holds it: the cleanup that releases a charge must not reach the allocation through the quota, or neither the allocation nor the runtime is ever collected (nsgo-dev/nsgo#2823).
+func TestMemoryLetsAClosedRuntimeGo(t *testing.T) {
+	gone := func() weak.Pointer[runtime] {
+		r := limited(64 << 20)
+		if _, err := r.vm.RunString(`globalThis.kept = [new ArrayBuffer(1 << 20), "x".repeat(1 << 16), new Array(1 << 12).fill(1)]`); err != nil {
+			t.Fatal(err)
+		}
+		if r.used() == 0 {
+			t.Fatal("the allocations were not charged")
+		}
+		return weak.Make(r)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for gone.Value() != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("a runtime that charged allocations is never collected")
+		}
+		goruntime.GC()
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestBoundInstanceLetsAClosedRuntimeGo checks that a runtime whose JS keeps an instance of a Go class is collected once nothing holds it: the cleanup that forgets the instance's object must not reach the runtime, which reaches the object, or neither is ever collected (nsgo-dev/nsgo#2823).
+func TestBoundInstanceLetsAClosedRuntimeGo(t *testing.T) {
+	def := &classDef{name: "Kept", key: func(p any) any { return weak.Make(p.(*int)) }}
+	gone := func() weak.Pointer[runtime] {
+		r := bare()
+		r.classes.slot = js.NewSymbol("nsgo.instance")
+		r.classes.objs = map[any]weak.Pointer[js.Object]{}
+		o := r.vm.NewObject()
+		r.bind(def, o, reflect.ValueOf(new(int)))
+		if err := r.vm.Set("kept", o); err != nil {
+			t.Fatal(err)
+		}
+		return weak.Make(r)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for gone.Value() != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("a runtime that keeps a Go class's instance is never collected")
+		}
+		goruntime.GC()
+		time.Sleep(10 * time.Millisecond)
 	}
 }

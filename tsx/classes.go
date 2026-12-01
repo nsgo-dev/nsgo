@@ -238,7 +238,13 @@ func (r *runtime) bind(def *classDef, o *js.Object, v reflect.Value) {
 	r.classes.mu.Lock()
 	r.classes.objs[key] = weak.Make(o)
 	r.classes.mu.Unlock()
+	// The cleanup holds the runtime weakly: the runtime's values can reach o, and a cleanup that reaches o never runs nor lets o, or the runtime, be collected. A runtime that is gone has no objects left to forget (nsgo-dev/nsgo#2823).
+	wr := weak.Make(r)
 	goruntime.AddCleanup(o, func(key any) {
+		r := wr.Value()
+		if r == nil {
+			return
+		}
 		r.classes.mu.Lock()
 		if w, ok := r.classes.objs[key]; ok && w.Value() == nil {
 			delete(r.classes.objs, key)

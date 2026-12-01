@@ -703,7 +703,13 @@ func hold[T any](r *runtime, p *T, n int64) {
 	over := m.used > m.limit
 	m.mu.Unlock()
 	if !ok {
-		goruntime.AddCleanup(p, m.release, any(key))
+		// The cleanup holds the quota weakly: the quota reaches the runtime (pin, iterate, project), whose values reach p, and a cleanup that reaches p never runs nor lets p, or the runtime, be collected. A runtime that is gone has no quota left to release into (nsgo-dev/nsgo#2823).
+		wm := weak.Make(m)
+		goruntime.AddCleanup(p, func(key any) {
+			if m := wm.Value(); m != nil {
+				m.release(key)
+			}
+		}, any(key))
 	}
 	if over && m.collect() < 0 {
 		r.exceedMemory()
