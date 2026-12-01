@@ -421,12 +421,16 @@ jobs:
     name: Linux audio (GStreamer 1.28)
     runs-on: depot-ubuntu-24.04-4
     container:
-      image: ubuntu:26.04
+      image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
     timeout-minutes: 15
     steps:
       - name: Install native audio test dependencies
         run: |
           export DEBIAN_FRONTEND=noninteractive
+          # archive.ubuntu.com can be unreachable during a Canonical outage; its
+          # Azure mirror carries the same suites.
+          sed -i 's|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i 's|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           apt-get update
           apt-get install -y ca-certificates curl git libgtk-4-dev libgtk-4-media-gstreamer xvfb pulseaudio gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-pulseaudio gstreamer1.0-libav
           gst-inspect-1.0 --version
