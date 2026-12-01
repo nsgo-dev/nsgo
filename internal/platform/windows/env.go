@@ -107,6 +107,7 @@ func (w *window) environment() driver.Environment {
 		FullScreen:            w.chrome.fullScreen,
 		Minimized:             w.minimized(),
 		WindowFrame:           w.windowFrame(),
+		NativeWindow:          w.nativeWindow(),
 		CanDockPanels:         !w.embedded,
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),
@@ -555,3 +556,11 @@ func cursorPoint() (driver.Point, bool) {
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.
 func (w *window) motionReduced() bool { return driver.Pinned(w.env, w.envPin).ReduceMotion }
+
+// nativeWindow is the surface's own top-level window's identity (core.Window.NativeHandle), its HWND, which CreateWindowExW returned before the surface reports its first environment; none for a view a host embeds, a child of the host's window, and a tray icon's surface, which shows in no window.
+func (w *window) nativeWindow() driver.NativeHandle {
+	if w.embedded || w.hwnd == 0 || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
+		return driver.NativeHandle{}
+	}
+	return driver.NativeHandle{Kind: driver.NativeHandleWin32, Handle: w.hwnd}
+}

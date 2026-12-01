@@ -86,6 +86,29 @@ func (w *window) x11Window() (display, xid uintptr, ok bool) {
 	return display, xid, true
 }
 
+// nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request, so it has none there; neither has a view a host embeds, in the host's window, or a tray icon's surface.
+func (w *window) nativeWindow() driver.NativeHandle {
+	if w.embedded || w.win == 0 || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
+		return driver.NativeHandle{}
+	}
+	if bindX11Panels(); !x11PanelsReady {
+		return driver.NativeHandle{}
+	}
+	gdk := gdkDisplayGetDefault()
+	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+		return driver.NativeHandle{}
+	}
+	surface := gtkNativeGetSurface(w.win)
+	if surface == 0 {
+		return driver.NativeHandle{}
+	}
+	xid := gdkX11SurfaceGetXID(surface)
+	if xid == 0 {
+		return driver.NativeHandle{}
+	}
+	return driver.NativeHandle{Kind: driver.NativeHandleX11, Handle: xid}
+}
+
 // leaveUnmanaged makes a panel's X window override-redirect before it first maps, so that no window manager ever manages it; false where GDK does not draw on X11, as on Wayland, whose compositor focuses the panel as it shows.
 func (w *window) leaveUnmanaged() bool {
 	display, xid, ok := w.x11Window()

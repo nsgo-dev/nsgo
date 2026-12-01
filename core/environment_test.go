@@ -19,6 +19,7 @@ func TestWindowEnvironmentReportsStayIncremental(t *testing.T) {
 		{TitleBar: Edges{Top: 24}},
 		{ThermalState: ThermalFair},
 		{LowPowerMode: LowPowerOn},
+		{NativeWindow: NativeHandle{Kind: NativeHandleX11, Handle: 9}},
 	} {
 		h.tree.SetEnvironment(env)
 		if h.tree.full {

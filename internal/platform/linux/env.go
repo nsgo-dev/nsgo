@@ -114,6 +114,7 @@ func (w *window) environment() driver.Environment {
 		FullScreen:        w.chrome.fullScreen,
 		Minimized:         minimized,
 		WindowFrame:       frame,
+		NativeWindow:      w.nativeWindow(),
 		CanDockPanels:     w.canDockPanels(),
 		Lifecycle:         w.lifecycle(),
 		LowPowerMode:      lowPowerMode(),

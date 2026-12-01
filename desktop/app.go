@@ -31,6 +31,22 @@ type (
 	// TrayOptions are a tray icon's image or view, and what its clicks
 	// show.
 	TrayOptions = core.TrayOptions
+	// NativeHandle is a window's identity on its platform, which Window.NativeHandle returns for system APIs NSGo does not wrap.
+	NativeHandle = core.NativeHandle
+	// NativeHandleKind names the platform handle a NativeHandle holds.
+	NativeHandleKind = core.NativeHandleKind
+)
+
+// The kinds of NativeHandle.
+const (
+	// NativeHandleNone is no handle, as Window.NativeHandle reports false.
+	NativeHandleNone = core.NativeHandleNone
+	// NativeHandleAppKit is a macOS window: Handle is its windowNumber, a CGWindowID, and Object its NSWindow.
+	NativeHandleAppKit = core.NativeHandleAppKit
+	// NativeHandleWin32 is a Windows top-level window: Handle is its HWND.
+	NativeHandleWin32 = core.NativeHandleWin32
+	// NativeHandleX11 is an X11 window: Handle is its XID.
+	NativeHandleX11 = core.NativeHandleX11
 )
 
 const (

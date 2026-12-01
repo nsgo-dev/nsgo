@@ -1307,6 +1307,7 @@ func (s *surface) environment() driver.Environment {
 		FullScreen:         !s.embedded && s.window != 0 && !s.fullScreenEntering && objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0,
 		Minimized:          s.window != 0 && objc.Send[bool](s.window, sel("isMiniaturized")),
 		WindowFrame:        s.windowFrame(),
+		NativeWindow:       s.nativeWindow(),
 		Lifecycle:          s.lifecycle(),
 		ThermalState:       thermal,
 		LowPowerMode:       lowPower,
@@ -1342,6 +1343,18 @@ func (s *surface) environment() driver.Environment {
 
 		AudioPlaybackControls: apple.AudioAvailable(),
 	}
+}
+
+// nativeWindow is the surface's own window's identity (core.Window.NativeHandle): its windowNumber, the CGWindowID ScreenCaptureKit and CGWindowListCopyWindowInfo name it by, and the NSWindow. Windows and panels are created with defer: false, so the number is assigned as they open; a view a host embeds is in the host's window, and the app's own surface and a tray icon's in none of their own.
+func (s *surface) nativeWindow() driver.NativeHandle {
+	if s.embedded || s.window == 0 || (s.kind != driver.SurfaceWindow && s.kind != driver.SurfacePanel) {
+		return driver.NativeHandle{}
+	}
+	n := objc.Send[int](s.window, sel("windowNumber"))
+	if n <= 0 {
+		return driver.NativeHandle{}
+	}
+	return driver.NativeHandle{Kind: driver.NativeHandleAppKit, Handle: uintptr(n), Object: uintptr(s.window)}
 }
 
 // lifecycle is the lifecycle of the surface's window, an embedded surface's host window: in the background while the app is hidden or the window is not visible, minimized or covered, active while the app is the active one. The app's own surface, in no window, and a tray icon's take the app's, appLifecycle. A test host's window ignores occlusionState so headless CI runners and occluded desktop test runs stay visible while isVisible is true.

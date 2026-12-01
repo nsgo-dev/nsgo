@@ -43,6 +43,27 @@ core.Native{
 }
 ```
 
+### A window's handle
+
+`Window.NativeHandle` returns what system APIs take to name one of the app's windows or panels, once its platform has created it: on macOS `Handle` is the `NSWindow`'s `windowNumber`, the `CGWindowID` that ScreenCaptureKit and `CGWindowListCopyWindowInfo` match, and `Object` the `NSWindow` itself, for AppKit calls in a native component on the main thread; on Windows `Handle` is the top-level `HWND`; on X11 it is the window's XID. It is tracked, so an effect hears it arrive. It returns false on a closed window, on Wayland, which gives a window no global ID, and on phones, the web and in `nsgotest`.
+
+```go
+cx.Effect(func() {
+	h, ok := desktop.MainWindow(cx).NativeHandle()
+	if !ok {
+		return // not created yet, closed, or no handle on this platform
+	}
+	switch h.Kind {
+	case desktop.NativeHandleAppKit:
+		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
+	case desktop.NativeHandleWin32:
+		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
+	case desktop.NativeHandleX11:
+		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
+	}
+})
+```
+
 ### macOS, iOS and tvOS
 
 Reach Objective-C classes with purego's `objc` package; the Go program is the app's process.

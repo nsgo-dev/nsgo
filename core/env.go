@@ -21,6 +21,7 @@ type Env struct {
 	fullScreen              *Signal[bool]
 	minimized               *Signal[bool]
 	windowFrame             *Signal[WindowFrame]
+	nativeWindow            *Signal[NativeHandle]
 	keyboard                *Signal[Points]
 	keyboardDuration        *Signal[time.Duration]
 	dark, reduce, reader    *Signal[bool]
@@ -113,6 +114,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		fullScreen:        NewSignal(cx, false),
 		minimized:         NewSignal(cx, false),
 		windowFrame:       NewSignal(cx, WindowFrame{}),
+		nativeWindow:      NewSignal(cx, NativeHandle{}),
 		keyboard:          NewSignal(cx, Points(0)),
 		keyboardDuration:  NewSignal(cx, 250*time.Millisecond),
 		dark:              NewSignal(cx, false),
@@ -253,6 +255,7 @@ func (e *Env) set(v Environment) {
 	e.fullScreen.Set(v.FullScreen)
 	e.minimized.Set(v.Minimized)
 	e.windowFrame.Set(v.WindowFrame)
+	e.nativeWindow.Set(v.NativeWindow)
 	e.keyboard.Set(v.KeyboardHeight)
 	e.keyCodeNames.Set(maps.Clone(v.KeyCodeNames))
 	e.keyboardDuration.Set(v.KeyboardDuration)

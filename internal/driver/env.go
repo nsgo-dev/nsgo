@@ -42,6 +42,8 @@ type Environment struct {
 	// takes them; zero without a window, and a position only where the
 	// platform knows one (Move).
 	WindowFrame WindowFrame
+	// NativeWindow is the surface's own window's handle on its platform (core.Window.NativeHandle); none for a surface in no window of its own, as an embedded view's, the app's own surface and a tray icon's.
+	NativeWindow NativeHandle
 	// KeyboardHeight is how much of the bottom the software keyboard
 	// covers; KeyboardDuration is how long it takes to move.
 	KeyboardHeight   Points

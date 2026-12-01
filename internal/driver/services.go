@@ -353,6 +353,42 @@ type WindowFrame struct {
 	Animated bool
 }
 
+// NativeHandleKind names the platform handle a NativeHandle holds.
+type NativeHandleKind uint8
+
+const (
+	// NativeHandleNone is no handle: a surface in no window of its own, a window the platform has not created yet, or a platform without one, as Wayland, phones, the web and nsgotest.
+	NativeHandleNone NativeHandleKind = iota
+	// NativeHandleAppKit is a macOS window: Handle is its windowNumber, the CGWindowID that ScreenCaptureKit and CGWindowListCopyWindowInfo name it by, and Object its NSWindow.
+	NativeHandleAppKit
+	// NativeHandleWin32 is a Windows top-level window: Handle is its HWND.
+	NativeHandleWin32
+	// NativeHandleX11 is an X11 window: Handle is its XID.
+	NativeHandleX11
+)
+
+// String returns the kind's name: "none", "appkit", "win32" or "x11".
+func (k NativeHandleKind) String() string {
+	switch k {
+	case NativeHandleAppKit:
+		return "appkit"
+	case NativeHandleWin32:
+		return "win32"
+	case NativeHandleX11:
+		return "x11"
+	}
+	return "none"
+}
+
+// NativeHandle is a desktop window's identity on its platform, which the platform reports with the window's environment (Environment.NativeWindow) once it has created the window, so the engine reads it without calling main-thread-only APIs.
+type NativeHandle struct {
+	Kind NativeHandleKind
+	// Handle is the window's ID as Kind says: a CGWindowID, an HWND or an XID.
+	Handle uintptr
+	// Object is the NSWindow on macOS, for AppKit calls made on the main thread while the window is open; zero elsewhere.
+	Object uintptr
+}
+
 // The part of a window's top edge a screen must show for the user to
 // reach it and drag it back: its title bar's height, and this much wide.
 const (

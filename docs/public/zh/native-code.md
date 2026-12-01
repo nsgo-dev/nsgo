@@ -43,6 +43,27 @@ core.Native{
 }
 ```
 
+### 窗口句柄
+
+`Window.NativeHandle` 返回系统 API 用来指代应用某个窗口或面板的值，在平台创建该窗口之后可用：macOS 上 `Handle` 是 `NSWindow` 的 `windowNumber`，即 ScreenCaptureKit 和 `CGWindowListCopyWindowInfo` 匹配的 `CGWindowID`，`Object` 是 `NSWindow` 本身，供原生组件在主线程上调用 AppKit；Windows 上 `Handle` 是顶层 `HWND`；X11 上是窗口的 XID。它会被追踪，所以 effect 能在它到达时重新运行。窗口关闭后、Wayland 上（窗口没有全局 ID）以及手机、Web 和 `nsgotest` 中，它返回 false。
+
+```go
+cx.Effect(func() {
+	h, ok := desktop.MainWindow(cx).NativeHandle()
+	if !ok {
+		return // not created yet, closed, or no handle on this platform
+	}
+	switch h.Kind {
+	case desktop.NativeHandleAppKit:
+		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
+	case desktop.NativeHandleWin32:
+		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
+	case desktop.NativeHandleX11:
+		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
+	}
+})
+```
+
 ### macOS、iOS 和 tvOS
 
 用 purego 的 `objc` 包访问 Objective-C 类；Go 程序就是应用的进程。

@@ -399,6 +399,10 @@ type (
 	WindowFrame = driver.WindowFrame
 	// WindowLevel is where a window stacks among the others.
 	WindowLevel = driver.WindowLevel
+	// NativeHandle is a desktop window's identity on its platform: the core's part of desktop.NativeHandle, which apps use.
+	NativeHandle = driver.NativeHandle
+	// NativeHandleKind names the platform handle a NativeHandle holds: the core's part of desktop.NativeHandleKind, which apps use.
+	NativeHandleKind = driver.NativeHandleKind
 	// WindowWorkspaces are the workspaces a window shows on.
 	WindowWorkspaces = driver.WindowWorkspaces
 	// WindowPointerEvents is where a desktop window takes the pointer: the core's part of desktop.WindowPointerEvents, which apps use.
@@ -449,6 +453,14 @@ type (
 	// WindowMaterial is a translucent material behind a desktop window's
 	// content, where the app draws nothing opaque.
 	WindowMaterial = driver.WindowMaterial
+)
+
+// The kinds of NativeHandle: the core's part of desktop.NativeHandleAppKit and the others, which apps use.
+const (
+	NativeHandleNone   = driver.NativeHandleNone
+	NativeHandleAppKit = driver.NativeHandleAppKit
+	NativeHandleWin32  = driver.NativeHandleWin32
+	NativeHandleX11    = driver.NativeHandleX11
 )
 
 const (

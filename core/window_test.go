@@ -1240,3 +1240,50 @@ func TestExplicitScopeOwnsOpenedWindowPanelAndTray(t *testing.T) {
 		t.Fatalf("app-owned resources survived app dispose: settings=%v panel=%v tray=%v", settings.Closed(), panel.Closed(), tray.removed)
 	}
 }
+
+// A window's native handle is what its platform reports with its environment, tracked: none before the report, never the app's or another window's, and none again once the window closes or where it is nil (#2827).
+func TestWindowNativeHandleFollowsItsPlatform(t *testing.T) {
+	var win, panel *Window
+	var seen []NativeHandle
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		win = cx.OpenWindow(WindowOptions{}, func(cx *Scope) Node { return View{} })
+		panel = cx.OpenPanel(PanelOptions{}, func(cx *Scope) Node { return View{} })
+		cx.Effect(func() {
+			h, _ := win.NativeHandle()
+			seen = append(seen, h)
+		})
+	})
+	if _, ok := win.NativeHandle(); ok {
+		t.Fatal("a window reports a native handle before its platform did")
+	}
+	handle := NativeHandle{Kind: NativeHandleAppKit, Handle: 42, Object: 0x1000}
+	win.t.SetEnvironment(Environment{NativeWindow: handle})
+	w.commit()
+	if got, ok := win.NativeHandle(); !ok || got != handle {
+		t.Fatalf("the window reports %+v, %v; want %+v", got, ok, handle)
+	}
+	if _, ok := panel.NativeHandle(); ok {
+		t.Error("a panel reports its sibling's native handle")
+	}
+	if !slices.Equal(seen, []NativeHandle{{}, handle}) {
+		t.Fatalf("an effect reading the handle saw %+v", seen)
+	}
+
+	// A window opened later starts with none, though the app's own surface reported one.
+	w.app.SetEnvironment(Environment{NativeWindow: NativeHandle{Kind: NativeHandleWin32, Handle: 7}})
+	late := w.root.OpenWindow(WindowOptions{}, func(cx *Scope) Node { return View{} })
+	w.commit()
+	if got, ok := late.NativeHandle(); ok {
+		t.Errorf("a window opened later inherits %+v", got)
+	}
+
+	win.Close()
+	w.commit()
+	if _, ok := win.NativeHandle(); ok {
+		t.Error("a closed window still reports a native handle")
+	}
+	if _, ok := (*Window)(nil).NativeHandle(); ok {
+		t.Error("a nil window reports a native handle")
+	}
+}
