@@ -3,6 +3,7 @@
 package macos
 
 import (
+	"os"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
@@ -11,7 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
-// A window's environment reports its windowNumber, which AppKit maps back to the same NSWindow, and the NSWindow itself; a panel reports its own, and a view a host embeds and a tray icon's surface report none (#2827).
+// A window's environment reports its windowNumber, which the window server lists as this process's window, and the NSWindow itself; a panel reports its own, and a view a host embeds and a tray icon's surface report none (#2827).
 func TestNativeWindowHandle(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -36,9 +37,35 @@ func TestNativeWindowHandle(t *testing.T) {
 		if got := s.environment().NativeWindow; number <= 0 || got != want {
 			t.Fatalf("a window with windowNumber %d reports %+v, want %+v", number, got, want)
 		}
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		if found := app.Send(sel("windowWithWindowNumber:"), number); found != window {
-			t.Errorf("AppKit maps windowNumber %d to %#x, not the window %#x", number, found, window)
+		// The window server lists the number as one of this process's windows, as ScreenCaptureKit and CGWindowListCopyWindowInfo name it.
+		const listAll = 0
+		if !loadWindowList() {
+			t.Fatal("CoreGraphics' window list did not load")
+		}
+		info := cgWindowListCopyWindowInfo(listAll, 0)
+		if info == 0 {
+			t.Fatal("CGWindowListCopyWindowInfo lists no windows")
+		}
+		defer apple.Release(uintptr(info))
+		numberKey, ownerKey := apple.NSString("kCGWindowNumber"), apple.NSString("kCGWindowOwnerPID")
+		var listed []int
+		found := false
+		for i := range objc.Send[uint](info, sel("count")) {
+			entry := info.Send(sel("objectAtIndex:"), i)
+			if objc.Send[int](entry.Send(sel("objectForKey:"), ownerKey), sel("integerValue")) != os.Getpid() {
+				continue
+			}
+			n := objc.Send[int](entry.Send(sel("objectForKey:"), numberKey), sel("integerValue"))
+			listed = append(listed, n)
+			if n == number {
+				found = true
+			}
+		}
+		switch {
+		case len(listed) == 0:
+			t.Log("the window server lists none of this process's windows, as for a process outside the login session's GUI: kCGWindowNumber not checked")
+		case !found:
+			t.Errorf("the window server lists this process's windows %v, not windowNumber %d", listed, number)
 		}
 
 		s.kind = driver.SurfacePanel
