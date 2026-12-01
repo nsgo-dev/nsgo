@@ -810,8 +810,25 @@ func (p *player) image(op *driver.DrawOp) {
 	if w == 0 && h == 0 {
 		w, h = float64(points.Width), float64(points.Height)
 	}
+	tint := untinted
+	if op.Tinted {
+		tint = op.Color
+	}
+	part := op.X2 != 0 || op.Y2 != 0
+	if part && loaded != nil {
+		// A sprite-sheet frame drawn again reuses its crop rather than cutting a new CGImage at every draw (#2814).
+		tile, temporary := loaded.crop(driver.Bounds{Origin: driver.Point{X: driver.Points(op.X1), Y: driver.Points(op.Y1)}, Size: driver.Size{Width: driver.Points(op.X2), Height: driver.Points(op.Y2)}}, tint)
+		if tile == 0 {
+			return
+		}
+		if temporary {
+			defer Release(tile)
+		}
+		p.drawImage(tile, f(op.X), f(op.Y), w, h, op.Sampling)
+		return
+	}
 	src := cgImg
-	if op.Tinted && op.Color != 0xffffffff {
+	if tint != untinted {
 		if loaded != nil {
 			src = loaded.tinted(op.Color)
 		} else if src = tintedImage(cgImg, op.Color); src != 0 {
@@ -821,7 +838,7 @@ func (p *player) image(op *driver.DrawOp) {
 			return
 		}
 	}
-	if op.X2 != 0 || op.Y2 != 0 {
+	if part {
 		// The part named in points of the image, in its pixels.
 		k := imgWidth / max(float64(points.Width), 1e-9)
 		src = cgImageCreateWithImageInRect(src, Rect(f(op.X1)*k, f(op.Y1)*k, f(op.X2)*k, f(op.Y2)*k))
@@ -868,8 +885,8 @@ type loadedImage struct {
 	meshPixels    []byte // BGRA, fetched only when a mesh uses the image
 	failed        bool
 	waiting       map[any]func()
-	atlasCrops    map[driver.Bounds]uintptr
-	atlasPixels   int
+	crops         map[cropKey]uintptr // parts of the image drawn by DrawImageFrom and DrawAtlas
+	cropPixels    int
 	// metal is the image's Metal texture, made once a shaded op reads it.
 	metal  objc.ID
 	used   uint64
@@ -881,10 +898,14 @@ type imageTint struct {
 	image uintptr
 }
 
-// maxImageTints bounds the tinted copies an image keeps, so a sprite drawn in a few colors, such as team colors and a hit flash, tints its bitmap once per color rather than at every draw.
-const maxImageTints = 4
+// An image keeps the tinted copies drawn lately, so a sprite drawn in a few colors, such as team colors, hit flashes and effects, tints its bitmap once per color rather than at every draw: as many as fit in maxImageTintPixels, between minImageTints for large images and maxImageTints for small ones (#2814).
+const (
+	minImageTints      = 4
+	maxImageTints      = 16
+	maxImageTintPixels = 4 << 20
+)
 
-// tinted returns a premultiplied sRGB copy of the image multiplied by tint, or 0, which the image owns: it keeps the last maxImageTints drawn.
+// tinted returns a premultiplied sRGB copy of the image multiplied by tint, or 0, which the image owns: it keeps the last few drawn, and drops the crops of one it lets go.
 func (img *loadedImage) tinted(tint driver.Color) uintptr {
 	for i, t := range img.tints {
 		if t.color == tint {
@@ -896,8 +917,10 @@ func (img *loadedImage) tinted(tint driver.Color) uintptr {
 	if tinted == 0 {
 		return 0
 	}
-	if len(img.tints) >= maxImageTints {
+	limit := min(maxImageTints, max(minImageTints, maxImageTintPixels/max(cgImageGetWidth(img.image)*cgImageGetHeight(img.image), 1)))
+	for len(img.tints) >= limit {
 		Release(img.tints[0].image)
+		img.dropCrops(img.tints[0].color)
 		img.tints = append(img.tints[:0], img.tints[1:]...)
 	}
 	img.tints = append(img.tints, imageTint{tint, tinted})

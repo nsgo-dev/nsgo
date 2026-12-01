@@ -10,19 +10,28 @@ import (
 )
 
 const (
-	maxAtlasCropsPerImage = 1024
-	maxAtlasCropPixels    = 8 << 20
+	maxCropsPerImage = 1024
+	maxCropPixels    = 8 << 20
 )
 
-// atlasCropPixels counts the pixels of the atlas crops cached, by the main thread's canvas images and by RenderDrawing's, which run on goroutines of their own.
-var atlasCropPixels atomic.Int64
+// cropPixels counts the pixels of the crops cached, by the main thread's canvas images and by RenderDrawing's, which run on goroutines of their own.
+var cropPixels atomic.Int64
+
+// untinted is the tint that leaves an image as it is.
+const untinted = driver.Color(0xffffffff)
+
+// cropKey names a cached crop: a part of the image, in its points, cut from the image itself or from its copy in a tint.
+type cropKey struct {
+	rect driver.Bounds
+	tint driver.Color
+}
 
 func (im *loadedImage) release() {
-	for _, crop := range im.atlasCrops {
+	for _, crop := range im.crops {
 		Release(crop)
 	}
-	atlasCropPixels.Add(-int64(im.atlasPixels))
-	im.atlasPixels, im.atlasCrops = 0, nil
+	cropPixels.Add(-int64(im.cropPixels))
+	im.cropPixels, im.crops = 0, nil
 	im.meshPixels = nil
 	Release(im.image)
 	im.image = 0
@@ -36,27 +45,53 @@ func (im *loadedImage) release() {
 	}
 }
 
-// crop returns a retained tile, with temporary true when the caller owns
-// it. The cache shares the lifetime of its decoded source image.
-func (im *loadedImage) crop(b driver.Bounds) (tile uintptr, temporary bool) {
-	if tile = im.atlasCrops[b]; tile != 0 {
-		return tile, false
-	}
+// cropRect is b, in the image's points, in its pixels, with the pixels a crop of it holds.
+func (im *loadedImage) cropRect(b driver.Bounds) (r CGRect, area int) {
 	k := im.width / max(float64(im.points.Width), 1e-9)
 	x, y := float64(b.Origin.X)*k, float64(b.Origin.Y)*k
 	w, h := float64(b.Size.Width)*k, float64(b.Size.Height)*k
-	tile = cgImageCreateWithImageInRect(im.image, Rect(x, y, w, h))
-	area := (math.Ceil(x+w) - math.Floor(x)) * (math.Ceil(y+h) - math.Floor(y))
-	if tile == 0 || len(im.atlasCrops) >= maxAtlasCropsPerImage || area > float64(maxAtlasCropPixels-atlasCropPixels.Load()) {
+	return Rect(x, y, w, h), int((math.Ceil(x+w) - math.Floor(x)) * (math.Ceil(y+h) - math.Floor(y)))
+}
+
+// crop returns a retained tile of the part b of the image in tint, untinted for the image itself, or 0, with temporary true when the caller owns it. The cache shares the lifetime of its decoded source image, and a tint's crops that of the tint (#2814).
+func (im *loadedImage) crop(b driver.Bounds, tint driver.Color) (tile uintptr, temporary bool) {
+	src := im.image
+	if tint != untinted {
+		// Looked up at every draw, so the tints of cached crops stay the most recently drawn.
+		if src = im.tinted(tint); src == 0 {
+			return 0, false
+		}
+	}
+	key := cropKey{b, tint}
+	if tile = im.crops[key]; tile != 0 {
+		return tile, false
+	}
+	r, area := im.cropRect(b)
+	tile = cgImageCreateWithImageInRect(src, r)
+	if tile == 0 || len(im.crops) >= maxCropsPerImage || int64(area) > maxCropPixels-cropPixels.Load() {
 		return tile, true
 	}
-	if im.atlasCrops == nil {
-		im.atlasCrops = map[driver.Bounds]uintptr{}
+	if im.crops == nil {
+		im.crops = map[cropKey]uintptr{}
 	}
-	im.atlasCrops[b] = tile
-	im.atlasPixels += int(area)
-	atlasCropPixels.Add(int64(area))
+	im.crops[key] = tile
+	im.cropPixels += area
+	cropPixels.Add(int64(area))
 	return tile, false
+}
+
+// dropCrops releases the crops cut from the image in tint, as the tint they hold goes.
+func (im *loadedImage) dropCrops(tint driver.Color) {
+	for key, crop := range im.crops {
+		if key.tint != tint {
+			continue
+		}
+		_, area := im.cropRect(key.rect)
+		Release(crop)
+		delete(im.crops, key)
+		im.cropPixels -= area
+		cropPixels.Add(-int64(area))
+	}
 }
 
 func (p *player) atlas(op *driver.DrawOp) {
@@ -103,7 +138,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		setImageSampling(ctx, op.Sampling)
 		alpha := st.alpha
 		for _, sprite := range sprites {
-			tile, temporary := im.crop(sprite.Rect)
+			tile, temporary := im.crop(sprite.Rect, untinted)
 			if tile == 0 {
 				continue
 			}
@@ -122,7 +157,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		return
 	}
 	for _, sprite := range sprites {
-		tile, temporary := im.crop(sprite.Rect)
+		tile, temporary := im.crop(sprite.Rect, untinted)
 		if tile == 0 {
 			continue
 		}
