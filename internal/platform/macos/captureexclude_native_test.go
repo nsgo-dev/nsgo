@@ -118,7 +118,7 @@ func TestWindowExcludedFromScreenCapture(t *testing.T) {
 		s := &surface{window: window}
 		show(window)
 		if ok, seen := wait(window, true, 3*time.Second); !ok {
-			t.Skipf("the screen shows %s, not the window: no display, or no Screen Recording permission for this process", seen)
+			t.Skipf("the screen under the window reads %s, not its magenta: no display, or no Screen Recording permission for this process", seen)
 		}
 		gated = true
 
