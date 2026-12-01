@@ -1151,6 +1151,7 @@ func (w *window) releaseSurface() {
 		}
 	}
 	w.settingsHandlers = nil
+	w.removeTitleBarColor()
 	if w.contrastHandler != 0 {
 		gSignalHandlerDisconnect(gnomeA11ySettingsForWatch(), w.contrastHandler)
 		w.contrastHandler = 0
@@ -1965,9 +1966,15 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowSetTitleBar:
 		w.chrome.titleBar = c.TitleBar
 		w.chrome.height = c.Height
-		gtkWindowSetDecorated(w.win, boolInt(c.TitleBar == driver.TitleBarDefault && !w.transparent))
+		gtkWindowSetDecorated(w.win, boolInt(c.TitleBar != driver.TitleBarHidden && !w.transparent))
 		w.showMenuBar()
+		w.applyTitleBarColor()
 		w.updateEnvironment()
+	case driver.WindowSetBackground:
+		if c.Color != w.chrome.background {
+			w.chrome.background = c.Color
+			w.applyTitleBarColor()
+		}
 	case driver.WindowMinimize:
 		w.minimize()
 	case driver.WindowToggleMaximize:

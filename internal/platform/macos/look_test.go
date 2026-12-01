@@ -210,3 +210,67 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		s.embedded = false
 	})
 }
+
+// The default title bar blends with the content: given the color along its top, the window's background takes it and the bar turns transparent over it, the content staying below the bar with the title shown, and the bar reads in the appearance of that color. Without a color, with TitleBarSystem or behind a material, the bar is AppKit's opaque one over its window color (#2852).
+func TestDefaultTitleBarBlends(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 160, Height: 100}, false)
+		s.window, s.id = window, 1
+		window.Send(sel("setContentView:"), s.native)
+		// Torn down on the main queue, after the layout applyTitleBar queues there (TestTransparentWindow).
+		defer apple.OnMain(func() {
+			delete(surfaces, s)
+			delete(views, s.native)
+			s.native.Send(selRelease)
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		})
+		windowColor := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
+		check := func(name string, transparent bool, background objc.ID, look string) {
+			t.Helper()
+			if got := objc.Send[bool](window, sel("titlebarAppearsTransparent")); got != transparent {
+				t.Errorf("%s: titlebarAppearsTransparent = %t, want %t", name, got, transparent)
+			}
+			if mask := objc.Send[uint](window, selStyleMask); mask&maskFullSize != 0 {
+				t.Errorf("%s: style mask %#x has a full-size content view", name, mask)
+			}
+			if v := objc.Send[int](window, sel("titleVisibility")); v != titleVisible {
+				t.Errorf("%s: title visibility %d", name, v)
+			}
+			if !objc.Send[bool](window, sel("isOpaque")) || !objc.Send[bool](window.Send(sel("backgroundColor")), sel("isEqual:"), background) {
+				t.Errorf("%s: background %s, want %s", name, apple.GoString(window.Send(sel("backgroundColor")).Send(sel("description"))), apple.GoString(background.Send(sel("description"))))
+			}
+			got := ""
+			if a := window.Send(selStandardButton, 0).Send(selSuperview).Send(sel("appearance")); a != 0 {
+				got = apple.GoString(a.Send(sel("name")))
+			}
+			if got != look {
+				t.Errorf("%s: title bar appearance %q, want %q", name, got, look)
+			}
+		}
+		dark, light := driver.RGB(0x1e2030), driver.RGB(0xf6f6f6)
+		check("before a color", false, windowColor, "")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: dark})
+		check("dark content", true, nsColor(dark), "NSAppearanceNameDarkAqua")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: light})
+		check("light content", true, nsColor(light), "NSAppearanceNameAqua")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarSystem})
+		check("system title bar", false, windowColor, "")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarDefault})
+		check("default again", true, nsColor(light), "NSAppearanceNameAqua")
+		s.setMaterial(driver.WindowMaterialSidebar)
+		if objc.Send[bool](window, sel("titlebarAppearsTransparent")) || objc.Send[bool](window, sel("isOpaque")) {
+			t.Error("a window behind a material blends its title bar or is opaque")
+		}
+		s.setMaterial(driver.WindowMaterialNone)
+		check("material gone", true, nsColor(light), "NSAppearanceNameAqua")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetBackground})
+		check("no color", false, windowColor, "")
+	})
+}

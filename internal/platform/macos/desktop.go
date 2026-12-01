@@ -14,23 +14,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/menutext"
 )
 
-// The window's chrome, as NSH's macOS chrome.rs does it. A hidden title
-// bar gives the window a full-size content view under a transparent,
-// untitled title bar, with the traffic lights centered in the app's bar,
-// where NSGo puts them: 16 points in from the left edge, or where the
-// app's WindowControls put them, as MyGo's TrafficLightPosition does.
-// Env.TitleBar reports the bar's height and the traffic lights' width,
-// nothing in full screen. A left press on a window drag handle moves the
-// window with AppKit's own drag, and a double click does what the user
-// chose in System Settings. The application menu is an NSMenu bar: role
-// items send AppKit's standard actions down the responder chain, the
-// others report their ID with EventMenu.
+// The window's chrome, as NSH's macOS chrome.rs does it. The default title bar blends with the app: once the core says what color the top of the content shows (WindowSetBackground), the window's background takes it and the title bar turns transparent over it, the content staying below the bar, and the bar's title and traffic lights take the light or dark appearance that color reads in. Without such a color, or with TitleBarSystem, a transparent window or a material, the bar is AppKit's opaque one over its window color. A hidden title bar gives the window a full-size content view under a transparent, untitled title bar, with the traffic lights centered in the app's bar, where NSGo puts them: 16 points in from the left edge, or where the app's WindowControls put them, as MyGo's TrafficLightPosition does. Env.TitleBar reports the bar's height and the traffic lights' width, nothing in full screen. A left press on a window drag handle moves the window with AppKit's own drag, and a double click does what the user chose in System Settings. The application menu is an NSMenu bar: role items send AppKit's standard actions down the responder chain, the others report their ID with EventMenu.
 
 // chrome is a surface's window state.
 type chrome struct {
 	titleBar    driver.TitleBarStyle
 	titleHeight driver.Points
-	controls    driver.WindowControls
+	// background is the opaque color along the top of the content, which the default title bar blends with, or 0 when the core knows none (WindowSetBackground).
+	background driver.Color
+	controls   driver.WindowControls
 	// placed is set while the traffic lights are where layoutTrafficLights
 	// put them rather than where AppKit does.
 	placed bool
@@ -142,6 +134,11 @@ func (s *surface) command(c *driver.WindowCommand) {
 		// A title bar's change keeps the content's size, not the frame's.
 		if s.openFrame.Move {
 			s.setWindowFrame(s.openFrame)
+		}
+	case driver.WindowSetBackground:
+		if s.background != c.Color {
+			s.background = c.Color
+			s.applyTitleBarLook()
 		}
 	case driver.WindowMinimize:
 		w.Send(sel("miniaturize:"), objc.ID(0))
@@ -302,7 +299,7 @@ func (s *surface) applyTitleBar() {
 		mask &^= maskFullSize
 	}
 	w.Send(sel("setStyleMask:"), mask)
-	w.Send(sel("setTitlebarAppearsTransparent:"), hidden)
+	s.applyTitleBarLook()
 	visibility := titleVisible
 	if hidden {
 		visibility = titleHidden
@@ -327,9 +324,46 @@ func (s *surface) applyTitleBar() {
 		if objc.Send[apple.CGRect](content, sel("frame")).Size != size {
 			content.Send(selSetFrameSize, size)
 		}
+		s.applyTitleBarLook()
 		s.layoutTrafficLights()
 		s.refresh()
 	})
+}
+
+// blendsTitleBar reports whether the default title bar shows the color along the top of the content: the core knows one, and the window draws an opaque background, being neither transparent nor behind a material.
+func (s *surface) blendsTitleBar() bool {
+	return s.kind == driver.SurfaceWindow && !s.embedded && s.titleBar == driver.TitleBarDefault && s.background != 0 && !s.transparent && s.effect == 0
+}
+
+// applyTitleBarLook makes the title bar transparent while it is hidden or blends with the content, over the window's background (applyBackground), and has a blending bar's title and traffic lights read in the appearance of the color under them; otherwise they follow the window's.
+func (s *surface) applyTitleBarLook() {
+	w := s.window
+	if w == 0 || s.kind == driver.SurfacePanel {
+		return
+	}
+	blends := s.blendsTitleBar()
+	w.Send(sel("setTitlebarAppearsTransparent:"), s.titleBar == driver.TitleBarHidden || blends)
+	if s.embedded || s.kind != driver.SurfaceWindow {
+		return // the host's window
+	}
+	s.applyBackground()
+	// The close button's superview is the title bar's view, whose appearance its title and buttons draw in.
+	close := w.Send(selStandardButton, 0)
+	if close == 0 {
+		return
+	}
+	bar := close.Send(selSuperview)
+	if bar == 0 {
+		return
+	}
+	look := driver.AppearanceSystem
+	if blends {
+		look = driver.AppearanceLight
+		if s.background.Dark() {
+			look = driver.AppearanceDark
+		}
+	}
+	bar.Send(sel("setAppearance:"), nsAppearance(look))
 }
 
 // layoutTrafficLights puts the traffic lights in the app's bar: the

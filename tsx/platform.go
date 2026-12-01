@@ -208,7 +208,7 @@ func (r *runtime) windowModule() js.Value {
 	}
 	set("setTitle", func(call js.FunctionCall) { desktop.SetTitle(r.cx, arg(call, 0).String()) })
 	set("setTitleBar", func(call js.FunctionCall) {
-		style := map[string]core.TitleBarStyle{"default": core.TitleBarDefault, "hidden": core.TitleBarHidden}[stringOf(arg(call, 0))]
+		style := map[string]core.TitleBarStyle{"default": core.TitleBarDefault, "hidden": core.TitleBarHidden, "system": core.TitleBarSystem}[stringOf(arg(call, 0))]
 		var h core.Points
 		if defined(arg(call, 1)) {
 			h = core.Points(arg(call, 1).ToFloat())

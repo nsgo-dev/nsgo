@@ -69,12 +69,14 @@ const (
 type TitleBarStyle uint8
 
 const (
-	// TitleBarDefault is the system's title bar, above the app.
+	// TitleBarDefault is the system's title bar, above the app, blending with it: in the color the top of the app's content shows (WindowSetBackground), with the title, window controls, dragging and menus as the system's. A window whose content shows no opaque color at its top keeps the system's colors.
 	TitleBarDefault TitleBarStyle = iota
 	// TitleBarHidden lets the app fill the window up to its top edge and
 	// draw its own title bar. The system's window controls stay, in the
 	// area Env.TitleBar reports.
 	TitleBarHidden
+	// TitleBarSystem is the system's opaque title bar, above the app, in the system's colors whatever the app's content shows.
+	TitleBarSystem
 )
 
 // WindowDrag marks a view as a handle that moves the desktop window, or
@@ -190,6 +192,8 @@ const (
 	WindowSetMaximized
 	// WindowSetExcludedFromCapture keeps a window or a panel out of screenshots, screen recordings and screen sharing when On, or lets them capture it again (SurfaceConfig.ExcludeFromCapture).
 	WindowSetExcludedFromCapture
+	// WindowSetBackground gives a window's default title bar Color, the opaque color along the top of its content, or the system's colors when Color is 0 (TitleBarDefault). The core sends it as the color changes.
+	WindowSetBackground
 )
 
 // SurfaceKind is what an opened surface shows in.
@@ -312,6 +316,8 @@ type WindowCommand struct {
 	DisplayID string
 	// On is what WindowSetTransparent, WindowSetShadow, WindowSetSkipTaskbar, WindowSetFullScreen, WindowSetMaximized and WindowSetExcludedFromCapture set.
 	On bool
+	// Color is what WindowSetBackground sets.
+	Color Color
 }
 
 // WindowControlsStyle chooses the appearance of caption buttons a desktop backend draws in a hidden title bar.

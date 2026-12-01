@@ -487,6 +487,8 @@ type App struct {
 	Menu     []MenuItem
 	DockMenu []MenuItem
 	Window   []WindowRequest
+	// WindowBackground is the color a window's default title bar takes, the opaque color along the top of its content as the window that sent it last shows it, or 0 for the system's colors.
+	WindowBackground core.Color
 
 	// Opened are the surfaces the app opened, oldest first, as it opened them: with a desktop environment its windows, panels and tray views, a window's transparency, shadow and taskbar button among what it asked for, and on Android its overlays.
 	Opened []SurfaceConfig

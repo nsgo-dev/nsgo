@@ -26,3 +26,15 @@ func TestModernCSSColors(t *testing.T) {
 		t.Error("a mix of no color reads")
 	}
 }
+
+// Dark picks the text color that contrasts more: white on dark grays and saturated blues, black on light grays and yellows (#2852).
+func TestColorDark(t *testing.T) {
+	for c, want := range map[Color]bool{
+		RGB(0x000000): true, RGB(0x1e1e1e): true, RGB(0x005a9e): true, RGB(0x707070): true,
+		RGB(0xffffff): false, RGB(0xf3f3f3): false, RGB(0xffcc00): false, RGB(0x8a8a8a): false,
+	} {
+		if got := c.Dark(); got != want {
+			t.Errorf("%08x.Dark() = %t, want %t", uint32(c), got, want)
+		}
+	}
+}

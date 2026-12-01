@@ -942,8 +942,12 @@ const (
 )
 
 const (
+	// TitleBarDefault is the system's title bar, blending with the app: in the color along the top of its content, with the system's title, window controls, dragging and menus. Content without an opaque color at its top keeps the system's colors.
 	TitleBarDefault = driver.TitleBarDefault
-	TitleBarHidden  = driver.TitleBarHidden
+	// TitleBarHidden lets the app fill the window up to its top edge and draw its own title bar.
+	TitleBarHidden = driver.TitleBarHidden
+	// TitleBarSystem is the system's opaque title bar in the system's colors, whatever the app's content shows.
+	TitleBarSystem = driver.TitleBarSystem
 )
 
 const (

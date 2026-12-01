@@ -413,7 +413,7 @@ func (w *window) updateEnvironment() {
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	w.env = env
 	if w.shownDark() != dark {
-		w.darkTitleBar(w.shownDark())
+		w.applyCaption()
 		w.refreshMaterial()
 		if w.chrome.bar != 0 && menuHasTemplateIcon(w.chrome.menu) {
 			w.showMenuBar()
@@ -435,15 +435,25 @@ func (w *window) reportFrameWindow() {
 	w.engine.SetFrameWindow(visible, visible && foreground == w.owner())
 }
 
-// darkTitleBar matches the title bar to the appearance, where DWM can.
-func (w *window) darkTitleBar(dark bool) {
+// blendsCaption reports whether the default title bar takes the color along the top of the content: the core knows one, and DWM draws the caption of a framed window of the app's own, with no backdrop material showing through it.
+func (w *window) blendsCaption() bool {
+	return w.chrome.titleBar == driver.TitleBarDefault && w.chrome.background != 0 && !w.transparent && !w.embedded &&
+		w.kind == driver.SurfaceWindow && w.material == driver.WindowMaterialNone
+}
+
+// applyCaption has DWM draw the title bar as captionLookFor says: blending with the content in its color on Windows 11, and on Windows 10, which has no caption colors, in the dark mode that color reads in; else the system's in the window's appearance.
+func (w *window) applyCaption() {
 	if dwmSetWindowAttribute.Find() != nil {
 		return
 	}
-	on := int32(boolArg(dark))
+	l := captionLookFor(w.blendsCaption(), w.chrome.background, w.shownDark())
+	on := int32(boolArg(l.dark))
 	if r, _, _ := dwmSetWindowAttribute.Call(w.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&on)), 4); r != 0 {
 		dwmSetWindowAttribute.Call(w.hwnd, dwmwaUseImmersiveDarkModeOld, uintptr(unsafe.Pointer(&on)), 4)
 	}
+	// Each fails quietly before Windows 11.
+	dwmSetWindowAttribute.Call(w.hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&l.caption)), 4)
+	dwmSetWindowAttribute.Call(w.hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&l.text)), 4)
 }
 
 // regDWORD reads a DWORD under HKEY_CURRENT_USER, or returns fallback.

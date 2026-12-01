@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -107,9 +108,48 @@ func (w *window) setTransparent(on bool) {
 	w.transparent = on
 	w.setCSSClass("background", !on)
 	w.setCSSClass("nsgo-transparent", on)
-	gtkWindowSetDecorated(w.win, boolInt(!on && w.chrome.titleBar == driver.TitleBarDefault))
+	gtkWindowSetDecorated(w.win, boolInt(!on && w.chrome.titleBar != driver.TitleBarHidden))
 	w.showMenuBar()
+	w.applyTitleBarColor()
 	w.updateEnvironment()
+}
+
+// titleBarCSS paints the title bar GTK draws for the window named name, its own or the header bar the window's limits give it (constraints.go), in background, an opaque color, with its title and buttons in the text color that reads on it, unfocused ones dimmer, as the theme's does.
+func titleBarCSS(name string, background driver.Color) string {
+	fg := "rgba(0, 0, 0, 0.8)"
+	if background.Dark() {
+		fg = "#ffffff"
+	}
+	bg := fmt.Sprintf("#%06x", uint32(background>>8))
+	return fmt.Sprintf(`#%[1]s .titlebar { background: %[2]s; color: %[3]s; box-shadow: none; }
+#%[1]s .titlebar:backdrop { background: %[2]s; color: alpha(%[3]s, 0.6); }
+`, name, bg, fg)
+}
+
+// applyTitleBarColor paints the default title bar of a decorated window of the app's own in the color along the top of its content (titleBarCSS), or leaves it to the theme without such a color, with TitleBarSystem, a hidden title bar or a transparent window. It is a style under the window's name, above the theme, as embedded views' schemes are (scheme.go).
+func (w *window) applyTitleBarColor() {
+	blends := w.ownWindow() && w.chrome.titleBar == driver.TitleBarDefault && w.chrome.background&0xff == 0xff && !w.transparent
+	w.removeTitleBarColor()
+	if !blends {
+		return
+	}
+	if w.chrome.titleName == "" {
+		w.chrome.titleName = fmt.Sprintf("nsgo-window-%d", surfaceNames.Add(1))
+		gtkWidgetSetName(w.win, cstr(w.chrome.titleName))
+	}
+	w.chrome.titleProvider = gtkCssProviderNew()
+	gtkCssProviderLoadFromString(w.chrome.titleProvider, cstr(titleBarCSS(w.chrome.titleName, w.chrome.background)))
+	gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), w.chrome.titleProvider, 700)
+}
+
+// removeTitleBarColor takes applyTitleBarColor's style away.
+func (w *window) removeTitleBarColor() {
+	if w.chrome.titleProvider == 0 {
+		return
+	}
+	gtkStyleContextRemoveDisplay(gdkDisplayGetDefault(), w.chrome.titleProvider)
+	gObjectUnref(w.chrome.titleProvider)
+	w.chrome.titleProvider = 0
 }
 
 // setShadow keeps the shadow GTK draws around the window, or clears it.

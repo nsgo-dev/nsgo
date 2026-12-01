@@ -18,6 +18,42 @@ func (cx *Scope) window(c driver.WindowCommand) {
 	}
 }
 
+// emitWindowBackground sends WindowSetBackground when the color along the top of the window's content changed, which a default title bar blends with. Platforms without desktop windows ignore it.
+func (t *Tree) emitWindowBackground() {
+	if c := t.view.topBackground(); c != t.topBackground {
+		t.topBackground = c
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Window: &driver.WindowCommand{Action: driver.WindowSetBackground, Color: c}})
+	}
+}
+
+// topBackground returns the opaque color that n, as the platform was last sent it, shows along its whole top edge: its own background when that is a solid opaque color, else that of the topmost child that spans the edge, or 0 when none does or something between, such as an opacity, a transform, a gradient or a material, changes what shows.
+func (n *node) topBackground() Color {
+	for range 64 {
+		vs := n.sent.viewStyle
+		if vs.Hidden || vs.Opacity < 1 || vs.Transform != (driver.Transform{}) || vs.Material != 0 || vs.Glass != 0 ||
+			vs.Effects != nil && (len(vs.Effects.Gradients) > 0 || len(vs.Effects.Filters) > 0) {
+			return 0
+		}
+		if vs.Background&0xff == 0xff {
+			return vs.Background
+		}
+		width := n.sent.frame.Size.Width
+		var top *node
+		for _, c := range slices.Backward(n.sent.children) {
+			f := c.sent.frame
+			if !c.deleted && f.Origin.X <= 0 && f.Origin.Y <= 0 && f.Origin.X+f.Size.Width >= width && f.Origin.Y+f.Size.Height > 0 && !c.sent.viewStyle.Hidden {
+				top = c
+				break
+			}
+		}
+		if top == nil {
+			return 0
+		}
+		n = top
+	}
+	return 0
+}
+
 // SetTitleBar is the core's part of desktop.SetTitleBar, which apps use.
 func (cx *Scope) SetTitleBar(style TitleBarStyle, height Points) {
 	cx.window(driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: style, Height: titleBarHeight(height)})

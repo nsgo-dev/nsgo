@@ -145,6 +145,7 @@ func (w *window) setMaterial(m driver.WindowMaterial) {
 	default:
 		w.backdrop = backdropNone
 	}
+	w.applyCaption()
 	w.updateEnvironment()
 	w.redrawAll()
 }

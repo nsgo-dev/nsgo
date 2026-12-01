@@ -580,3 +580,49 @@ func TestMenuIconsCarriedAndCloned(t *testing.T) {
 		t.Fatalf("dockMenu = %+v", dockMenu)
 	}
 }
+
+// The default title bar takes the opaque color along the top of the window's content: the topmost view spanning the root's top edge with a solid background, sent again only as it changes, and 0, the system's colors, when nothing opaque spans the edge (#2852).
+func TestWindowBackgroundFollowsTopOfContent(t *testing.T) {
+	var bg *Signal[Color]
+	var half, faded *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		bg, half, faded = NewSignal(cx, RGB(0x202020)), NewSignal(cx, false), NewSignal(cx, false)
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			View{StyleFunc: func() Style {
+				s := Style{FlexGrow: 1, Background: bg.Get()}
+				if half.Get() {
+					s.Width = Pct(50)
+				}
+				if faded.Get() {
+					s.Opacity = Alpha(0.5)
+				}
+				return s
+			}, Children: []Node{View{Style: Style{Height: Pt(20), Background: RGB(0xff0000)}}}},
+		}}
+	})
+	backgrounds := func(b *driver.MountBatch) []Color {
+		var out []Color
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowSetBackground {
+				out = append(out, it.Window.Color)
+			}
+		}
+		return out
+	}
+	step := func(name string, change func(), want ...Color) {
+		t.Helper()
+		if change != nil {
+			change()
+		}
+		if got := backgrounds(h.commit()); !slices.Equal(got, want) {
+			t.Fatalf("%s: backgrounds = %v, want %v", name, got, want)
+		}
+	}
+	step("first", nil, RGB(0x202020))
+	step("unchanged", func() { h.tree.markLayout(h.tree.view) })
+	step("recolored", func() { bg.Set(RGB(0xfafafa)) }, RGB(0xfafafa))
+	step("see-through, the child's red shows", func() { bg.Set(RGBA(0xfafafa, 0.5)) }, RGB(0xff0000))
+	step("faded", func() { bg.Set(RGB(0x101010)); faded.Set(true) }, 0)
+	step("opaque again", func() { faded.Set(false) }, RGB(0x101010))
+	step("not spanning the edge", func() { half.Set(true) }, 0)
+}

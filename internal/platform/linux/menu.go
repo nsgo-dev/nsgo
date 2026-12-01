@@ -115,7 +115,7 @@ func (w *window) showMenuBar() {
 		gtkPopoverPopdown(w.popover)
 	}
 	c := &w.chrome
-	if c.menu == nil || c.titleBar != driver.TitleBarDefault || c.fullScreen || w.transparent ||
+	if c.menu == nil || c.titleBar == driver.TitleBarHidden || c.fullScreen || w.transparent ||
 		c.menuBar == driver.MenuBarAutoHide && !c.revealed {
 		w.clearMenuBar()
 		return

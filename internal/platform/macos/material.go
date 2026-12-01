@@ -77,6 +77,7 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 			s.effect.Send(sel("removeFromSuperview"))
 			s.effect = 0
 			s.applyBackground()
+			s.applyTitleBarLook()
 		}
 		s.material = driver.WindowMaterialNone
 		return
@@ -90,6 +91,7 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 		s.native.Send(selAddSubviewPositioned, s.effect, viewBelow, objc.ID(0))
 		s.effect.Send(selRelease)
 		s.applyBackground()
+		s.applyTitleBarLook()
 	}
 	s.effect.Send(selSetMaterial, code)
 	s.material = m

@@ -416,6 +416,8 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 
 `desktop.RegisterHotKey` 绑定全局快捷键，无论哪个应用在前台都生效，支持 macOS、Linux，以及用 `nsgo.Run(App)` 运行的 Windows 应用。它返回的句柄的 `State` 说明系统是否接受了它：系统答复前是 `HotKeyPending`，之后是 `HotKeyRegistered`；组合键已被其他注册占用时是 `HotKeyTaken`；按键或平台不支持全局快捷键时是 `HotKeyUnsupported`。快捷键录制器据此可以请用户换一个组合。在 macOS 上，只有应用自己已注册、或其他应用以独占方式注册的组合键才算被占用。在 Wayland 上由合成器请用户绑定快捷键，用户绑定后才是已注册；用户或合成器没有绑定的是已占用。测试中用 `nsgotest.HotKeyTaken` 和 `nsgotest.HotKeyUnsupported` 让组合键这样答复。
 
+窗口的默认标题栏 `desktop.TitleBarDefault` 与应用融为一体：它采用内容顶部的不透明颜色，即根视图的背景，或第一个铺满窗口顶边且有不透明背景的视图的背景，标题和按钮也换成在这个颜色上清晰可读的样式。macOS 上标题栏变为透明，窗口背景取这个颜色，内容仍排在标题栏下方；Windows 11 用这个颜色绘制标题栏，Windows 10 选用与之最接近的浅色或深色标题栏；Linux 用它绘制 GTK 的标题栏。标题、拖动、双击缩放、Windows 11 的贴靠布局和菜单都保持系统的行为，内容或外观变化时颜色随之更新。内容顶部没有不透明颜色或窗口使用材质时，保留系统标题栏。`desktop.SetTitleBar(cx, desktop.TitleBarSystem, 0)` 无论内容如何都保留系统的不透明标题栏。测试中 `nsgotest.App.WindowBackground` 是标题栏采用的颜色。
+
 使用 `desktop.TitleBarHidden` 时，Windows 和 Linux 会在单独按下并松开 Alt 或按下 F10 时弹出应用菜单。Alt 加顶层标签的第一个字母或数字会打开该子菜单或选择该命令，也支持非拉丁文字。应用绑定仍优先接收自己的按键；Shift+F10 仍用于上下文菜单，其他 Alt 组合键留给系统。Escape 关闭弹出菜单并恢复键盘焦点。
 
 ```go

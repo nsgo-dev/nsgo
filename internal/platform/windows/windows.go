@@ -805,7 +805,7 @@ func Run(app engine.App, opts Options) {
 	w.devFrame.start(w)
 	defer w.devFrame.close()
 	w.appearance = opts.Appearance
-	w.darkTitleBar(w.shownDark())
+	w.applyCaption()
 	darkMenus(w.appearance)
 	if w.baseComposed {
 		if w.applyMaterial() {
@@ -1187,7 +1187,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.env = child.environment()
 	child.appearance = opts.Appearance
-	child.darkTitleBar(child.shownDark())
+	child.applyCaption()
 	darkMenus(child.appearance)
 	if child.baseComposed {
 		if child.applyMaterial() {

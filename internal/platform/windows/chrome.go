@@ -186,7 +186,9 @@ type monitorInfo struct {
 type chrome struct {
 	titleBar driver.TitleBarStyle
 	height   driver.Points // the app's title bar height; 0 for the default
-	controls driver.WindowControlsStyle
+	// background is the opaque color along the top of the content, which the default title bar blends with, or 0 when the core knows none (WindowSetBackground).
+	background driver.Color
+	controls   driver.WindowControlsStyle
 	// noButtons is set while the app draws its own caption buttons.
 	noButtons bool
 	hover     uint32 // the caption button under the mouse (HT*), 0 for none
@@ -331,6 +333,12 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			w.chrome.titleBar, w.chrome.height = c.TitleBar, c.Height
 			w.frameChanged()
 			w.chromeChanged()
+			w.applyCaption()
+		}
+	case driver.WindowSetBackground:
+		if c.Color != w.chrome.background {
+			w.chrome.background = c.Color
+			w.applyCaption()
 		}
 	case driver.WindowMinimize:
 		w.minimize()
@@ -1215,7 +1223,7 @@ func (w *window) showMenuBar() {
 	shown := c.menuBar == driver.MenuBarShown || c.revealed || c.menuOpen
 	// A hidden root only ever shows as an app-modal alert's window (showAlertWindow), which must not offer the app's menus while the alert waits.
 	hiddenRoot := w.primary && w.opts.Hidden
-	if c.menu == nil || c.titleBar != driver.TitleBarDefault || c.fullScreen || !shown || hiddenRoot || w.transparent {
+	if c.menu == nil || c.titleBar == driver.TitleBarHidden || c.fullScreen || !shown || hiddenRoot || w.transparent {
 		c.entries = nil
 		if c.bar == 0 {
 			return

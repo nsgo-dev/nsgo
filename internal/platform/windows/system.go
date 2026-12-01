@@ -1231,7 +1231,7 @@ func (w *window) setAppearance(a driver.Appearance) {
 	dark := w.shownDark()
 	w.appearance = a
 	next := w.shownDark()
-	w.darkTitleBar(next)
+	w.applyCaption()
 	if next != dark {
 		w.refreshMaterial()
 	}

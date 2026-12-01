@@ -15,15 +15,18 @@ import (
 
 var selSetHasShadow = sel("setHasShadow:")
 
-// applyBackground makes the window clear behind the app's views while it is transparent or shows a material, else opaque in AppKit's window color.
+// applyBackground makes the window clear behind the app's views while it is transparent or shows a material, else opaque in the color along the top of its content where the default title bar blends with it (blendsTitleBar), or in AppKit's window color.
 func (s *surface) applyBackground() {
 	clear := s.transparent || s.effect != 0
-	color := sel("windowBackgroundColor")
-	if clear {
-		color = selClearColor
+	color := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
+	switch {
+	case clear:
+		color = objc.ID(apple.Class("NSColor")).Send(selClearColor)
+	case s.blendsTitleBar():
+		color = nsColor(s.background)
 	}
 	s.window.Send(selSetOpaque, !clear)
-	s.window.Send(selSetBackgroundColor, objc.ID(apple.Class("NSColor")).Send(color))
+	s.window.Send(selSetBackgroundColor, color)
 }
 
 // setTransparent makes a window borderless and clear, or gives it back its title bar and background.

@@ -2081,3 +2081,33 @@ func TestWindowExcludedFromCaptureIsRecorded(t *testing.T) {
 		t.Fatalf("the main window was sent %+v; want %+v", app.Window, want)
 	}
 }
+
+// WindowBackground is the color the default title bar takes, following the top of the content, and stays out of the app's window requests; TitleBarSystem is recorded as the app asked (#2852).
+func TestWindowBackgroundFollowsContent(t *testing.T) {
+	var dark *core.Signal[bool]
+	var scope *core.Scope
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope, dark = cx, core.NewSignal(cx, false)
+		return core.View{StyleFunc: func() core.Style {
+			bg := core.RGB(0xf6f6f6)
+			if dark.Get() {
+				bg = core.RGB(0x1e2030)
+			}
+			return core.Style{FlexGrow: 1, Background: bg}
+		}, Children: []core.Node{core.Text{Content: "content"}}}
+	})
+	app.Find("text:content")
+	if app.WindowBackground != core.RGB(0xf6f6f6) {
+		t.Fatalf("WindowBackground = %08x", uint32(app.WindowBackground))
+	}
+	dark.Set(true)
+	app.Settle()
+	if app.WindowBackground != core.RGB(0x1e2030) {
+		t.Fatalf("WindowBackground after the change = %08x", uint32(app.WindowBackground))
+	}
+	desktop.SetTitleBar(scope, desktop.TitleBarSystem, 0)
+	app.Settle()
+	if want := []WindowRequest{{Action: WindowSetTitleBar, TitleBar: desktop.TitleBarSystem}}; !slices.Equal(app.Window, want) {
+		t.Fatalf("window requests = %+v; want %+v", app.Window, want)
+	}
+}

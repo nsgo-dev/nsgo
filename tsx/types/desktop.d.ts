@@ -24,7 +24,7 @@ export declare const Menu: MenuModule;
 /** Whether the window's menu bar shows (Windows, Linux). */
 export type MenuBarMode = "shown" | "autoHide";
 /** How the window's title bar looks. */
-export type TitleBarStyle = "default" | "hidden";
+export type TitleBarStyle = "default" | "hidden" | "system";
 /** A window's frame: the part of it to move, in points; a field left out keeps its value. */
 export interface WindowFrame { origin?: Partial<Point>; size?: Partial<Size>; animated?: boolean }
 /** What limits the window: its content's sizes in points, and what the user may do to it. A field left out limits nothing. */

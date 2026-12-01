@@ -93,11 +93,13 @@ type Tree struct {
 	headerViews         []*node
 	inputBars           []*node
 	status              statusBars
-	pageHead            pageHeads
-	orientations        orientationRequests
-	anim                animations
-	layoutAnim          *LayoutAnimation
-	fontScale           float32
+	// topBackground is the color WindowSetBackground last gave the window's default title bar (emitWindowBackground).
+	topBackground Color
+	pageHead      pageHeads
+	orientations  orientationRequests
+	anim          animations
+	layoutAnim    *LayoutAnimation
+	fontScale     float32
 	// ratio is the device pixels per point layout rounds to.
 	ratio      float32
 	alerts     map[uint32]alertWait

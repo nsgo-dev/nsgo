@@ -1308,6 +1308,11 @@ func (a *App) apply(b *driver.MountBatch) {
 			// The app has one, whichever surface set it last.
 			a.dockMenu, a.DockMenu, a.dockTree = it.Menu, menuItems(it.Menu), a.responseTree
 		case driver.ItemWindow:
+			if it.Window.Action == driver.WindowSetBackground {
+				// The core's, not the app's: what the default title bar shows.
+				a.WindowBackground = it.Window.Color
+				break
+			}
 			a.Window = append(a.Window, windowRequest(it.Window))
 		case driver.ItemOpenSurface:
 			a.Opened = append(a.Opened, surfaceRecord(it.Surface))

@@ -186,8 +186,12 @@ func (v *view) detach() {
 
 // chrome is the desktop window's title bar and application menu.
 type chrome struct {
-	titleBar          driver.TitleBarStyle
-	height            driver.Points // the app's title bar height
+	titleBar driver.TitleBarStyle
+	height   driver.Points // the app's title bar height
+	// background is the opaque color along the top of the content, which the default title bar blends with, or 0 when the core knows none (WindowSetBackground); titleProvider is the style that paints the bar in it, under the window's titleName.
+	background        driver.Color
+	titleProvider     uintptr
+	titleName         string
 	fullScreen        bool
 	fullScreenRequest *fullScreenRequest
 	// constraints are the app's limits on the window.

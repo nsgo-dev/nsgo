@@ -333,6 +333,7 @@ func (t *Tree) commitRound() {
 		t.followHome()
 	}
 	t.emitStatusBar()
+	t.emitWindowBackground()
 	t.emitPageHead()
 	t.emitHistory()
 	t.items = append(t.items, t.commands...)

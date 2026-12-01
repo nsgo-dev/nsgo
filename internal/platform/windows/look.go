@@ -86,6 +86,7 @@ func (w *window) setTransparent(on bool) {
 	w.transparent = on
 	w.clearCaptionState()
 	w.applyBare()
+	w.applyCaption()
 	if w.chrome.fullScreen {
 		w.chrome.savedStyle = w.frameStyle(w.chrome.savedStyle)
 		w.chromeChanged()
