@@ -1,0 +1,243 @@
+name: Nightly
+
+# Cuts a nightly prerelease from main at 00:00 UTC (and on demand via workflow_dispatch), named X.Y.(Z+1)-nightly.YYYYMMDD after the highest stable vX.Y.Z tag and the UTC date.
+#
+# When main's tip already carries a release or nightly tag, the run skips publishing unless workflow_dispatch sets force=true. It refuses a ref other than main, a commit main has moved past, a tag that already exists and a version the Go module proxy already serves. It builds the prebuilt nsgo archives and checksums.txt through release-assets.yml without re-running test.yml, since main receives only commits tested by the merge queue. Only after the archives build and verify cleanly does it create the annotated tag vX.Y.(Z+1)-nightly.YYYYMMDD on the built commit, publish it as a GitHub prerelease with those archives attached and announce the version to the Go module proxy. A tag created with GITHUB_TOKEN does not trigger release.yml.
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even if main's tip already carries a release or nightly tag."
+        type: boolean
+        default: false
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Compute the nightly version
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      should_release: ${{ steps.version.outputs.should_release }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compute the version and notes
+        id: version
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Nightly releases run on main, not $GITHUB_REF. Run it with --ref main."
+            exit 1
+          fi
+          tip=$(git rev-parse origin/main)
+          if [ "$GITHUB_SHA" != "$tip" ]; then
+            echo "::error::The run is on $GITHUB_SHA, but main's tip is now $tip. Run the nightly workflow again."
+            exit 1
+          fi
+
+          # Skip when no new commits landed on main since the last release or nightly tag, unless forced.
+          point_tags=$(git tag --points-at HEAD --sort=-v:refname)
+          existing=$(printf '%s\n' "$point_tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' | head -n 1 || true)
+          if [ -n "$existing" ] && [ "${FORCE:-false}" != true ]; then
+            echo "HEAD ($GITHUB_SHA) already carries tag $existing; skipping nightly release."
+            {
+              echo "## Nightly skipped"
+              echo
+              echo "\`$GITHUB_SHA\` already carries tag \`$existing\`, so no new commits have landed on \`main\` since the last release."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Derive the next patch base from the highest stable vX.Y.Z tag so every nightly sorts above the latest stable release and below the next one in Go's MVS.
+          all_tags=$(git tag --sort=-v:refname)
+          latest_stable=$(printf '%s\n' "$all_tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$latest_stable" ]; then
+            base=${latest_stable#v}
+            IFS=. read -r major minor patch <<< "$base"
+            next_base="$major.$minor.$((10#$patch + 1))"
+          else
+            next_base="0.0.1"
+          fi
+          today=$(date -u +%Y%m%d)
+          version="${next_base}-nightly.${today}"
+          tag="v${version}"
+
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error::The tag $tag already exists."
+            exit 1
+          fi
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::The remote already has the tag $tag."
+            exit 1
+          elif [ "$status" -ne 2 ]; then
+            echo "::error::git ls-remote failed with $status, so whether $tag exists is unknown."
+            exit 1
+          fi
+          # Ask the proxy's cache alone, as release.yml does, without caching the tag's absence.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 -H 'Disable-Module-Fetch: true' "https://proxy.golang.org/github.com/${GITHUB_REPOSITORY}/@v/${tag}.info")
+          case "$code" in
+            200)
+              echo "::error::proxy.golang.org already serves $tag, so the version is taken for good."
+              exit 1 ;;
+            404 | 410) ;;
+            *)
+              echo "::error::proxy.golang.org answered $code, so whether it serves $tag is unknown."
+              exit 1 ;;
+          esac
+
+          short_sha=$(git rev-parse --short HEAD)
+          prev_tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)
+          {
+            echo "Nightly prerelease built from \`main\` at \`$short_sha\`."
+            echo
+            echo "This is a rolling nightly build carrying recent changes from \`main\`. If you run into any issue, please open an issue with commit \`$short_sha\` and your target."
+            echo
+            cat <<'EOF'
+          ### Install
+
+          ```sh
+          EOF
+            printf 'curl -fsSL https://nsgo.dev/install.sh | NSGO_VERSION=%s sh\n' "$tag"
+            cat <<'EOF'
+          ```
+
+          ```sh
+          EOF
+            printf 'go get github.com/%s@%s\n' "$GITHUB_REPOSITORY" "$tag"
+            cat <<'EOF'
+          ```
+          EOF
+            if [ -n "$prev_tag" ]; then
+              commits=$(git log --no-merges --pretty=format:'- %s (%h)' "${prev_tag}..HEAD")
+              echo
+              echo "### Changes since $prev_tag"
+              echo
+              if [ -n "$commits" ]; then
+                printf '%s\n' "$commits"
+              else
+                echo "No new commits since \`$prev_tag\`."
+              fi
+              echo
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${prev_tag}...${tag}"
+            else
+              commits=$(git log --no-merges -n 50 --pretty=format:'- %s (%h)' HEAD)
+              if [ -n "$commits" ]; then
+                echo
+                echo "### Changes"
+                echo
+                printf '%s\n' "$commits"
+              fi
+            fi
+          } > notes.md
+
+          {
+            echo "should_release=true"
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+      - name: Upload nightly notes
+        if: ${{ steps.version.outputs.should_release == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-notes
+          path: notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  assets:
+    name: Build the release archives
+    needs: prepare
+    if: ${{ needs.prepare.outputs.should_release == 'true' }}
+    uses: ./.github/workflows/release-assets.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Tag and publish the nightly release
+    needs: [prepare, assets]
+    if: ${{ needs.prepare.outputs.should_release == 'true' && needs.assets.result == 'success' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that writes: it creates the tag and the prerelease.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-notes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Check the archives against their checksums
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          # The six archives and checksums.txt the assets job verified, checked again after the artifact's round trip and before anything is tagged.
+          sha256sum -c --strict checksums.txt
+          count=$(find . -maxdepth 1 -type f | wc -l)
+          if [ "$count" -ne 7 ]; then
+            echo "::error::The release-assets artifact holds $count files, want six archives and checksums.txt."
+            exit 1
+          fi
+      - name: Create the tag on the built commit
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          case "$status" in
+            ahead | identical) ;;
+            *)
+              echo "::error::$GITHUB_SHA is no longer on main ($status). Run the nightly workflow again."
+              exit 1 ;;
+          esac
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 -H 'Disable-Module-Fetch: true' "https://proxy.golang.org/github.com/${GITHUB_REPOSITORY}/@v/${TAG}.info")
+          if [ "$code" != 404 ] && [ "$code" != 410 ]; then
+            echo "::error::proxy.golang.org answered $code for $TAG, so the version may be taken. Nothing was tagged."
+            exit 1
+          fi
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" \
+            -f tag="$TAG" -f message="NSGo $VERSION" -f object="$GITHUB_SHA" -f type=commit \
+            -f 'tagger[name]=github-actions[bot]' -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
+            --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$object" > /dev/null
+          echo "Tagged $GITHUB_SHA as $TAG."
+      - name: Create the GitHub prerelease
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --prerelease --title "NSGo $VERSION" --notes-file notes.md assets/*
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Announce the version to the Go module proxy
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3 4 5; do
+            GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "github.com/${GITHUB_REPOSITORY}@${TAG}" && exit 0
+            sleep 30
+          done
+          echo "::warning::The module proxy did not list $TAG yet; it will on the first request that needs it."

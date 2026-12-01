@@ -62,9 +62,13 @@ Linux 宿主可用 Docker 时，运行 `go tool nsgo test -run '^TestLinuxPackag
 
 ## 发布版本
 
-下游项目需要带标签的版本，或维护者有可以发布的改动时，NSGo 会按需发布。为下游库请求发布时，请链接依赖的工作，并注明包含该库所需最后一项 NSGo 改动的提交。第一个包含该提交的发布标签，就是该库可以依赖的版本。
+NSGo 提供三种版本渠道：
 
-要在打标签前测试已合入的改动，可以在下游模块中运行 `go get github.com/nsgo-dev/nsgo@main`。也可以用提交 ID 代替 `main`，选定已验证的版本。Go 会把生成的伪版本记录在 `go.mod` 中。
+- **正式版本（`vX.Y.Z`）**：遵循严格的版本发布流程，在 `main` 最新提交上校验更新日志、Android 运行时以及 `test.yml` 的全量检查与测试（包含 Apple 模拟器任务），全部通过后才打标签并发布，适合生产应用与下游库依赖。
+- **Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：滚动更新近期特性。[Nightly 工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/nightly.yml)每天 UTC 00:00 在 `main` 有新提交时自动发布，版本号取最新正式版标签 `vX.Y.Z` 的下一个修订号加上 UTC 日期，附带各平台预编译的 `nsgo` 压缩包与 `checksums.txt`，并标记为 GitHub prerelease，不影响 `latest` 正式版。
+- **`main` 提交哈希（`@main` 或 `@<commit>`）**：用于快速尝鲜刚合入的改动，可在下游模块中运行 `go get github.com/nsgo-dev/nsgo@main` 或指定提交 ID（Go 会将其记录为伪版本）。如果在 Nightly 或 `main` 上遇到问题，欢迎携带提交哈希和目标平台[提交 issue](https://github.com/nsgo-dev/nsgo/issues) 及时反馈。
+
+下游项目需要带标签的正式版本，或维护者有可以发布的改动时，NSGo 会按需发布正式版。为下游库请求发布时，请链接依赖的工作，并注明包含该库所需最后一项 NSGo 改动的提交。第一个包含该提交的发布标签，就是该库可以依赖的版本。
 
 维护者在基于最新 `main` 的 `chore/release-X.Y.Z` 分支上运行 `go run ./tools/changelog release X.Y.Z`，在 `CHANGELOG.md` 中为改动写上版本和日期并留出新的 Unreleased 小节。如果 `classes.dex` 和 `classes.jar` 上次重新构建之后，有提交修改了 Android 运行时的 Java 代码或构建输入，它还会用 `gh` 在 `main` 上启动 [Android 运行时工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)，等它完成后把构建出的文件写入 `internal/platform/android/runtime/`，由同一个拉取请求提交；这需要 `gh` 已登录并有权运行工作流。如果运行时已经在 `bot/android-runtime` 拉取请求中用 `build.sh` 手动重新构建过，可以加 `-no-runtime` 跳过这一步。维护者把拉取请求合并到 `main` 后，以这个版本运行[发布工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/release.yml)：`gh workflow run release.yml -f version=X.Y.Z`。工作流在 `main` 的最新提交上跑完所有检查和测试，全部通过后才为该提交打上 `vX.Y.Z` 标签并发布，失败时版本号不会被占用；发布后这一节从 `CHANGELOG.md` 中移除，`CHANGELOG.md` 只保留尚未发布的改动，已发布的说明见 [Releases](https://github.com/nsgo-dev/nsgo/releases)。
 

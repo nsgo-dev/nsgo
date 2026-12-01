@@ -34,7 +34,7 @@ Or with Go, on any system, Windows included:
 go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 ```
 
-`nsgo version` prints the version installed.
+`nsgo version` prints the version installed. By default these install the latest official release; to track recent changes with a nightly prerelease (`vX.Y.(Z+1)-nightly.YYYYMMDD`) or try a `main` commit directly, see [Releases](contributing.md#releases).
 
 ## Create an app
 

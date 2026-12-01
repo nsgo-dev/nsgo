@@ -1,8 +1,8 @@
 name: Release assets
 
-# Builds the prebuilt nsgo binaries a release attaches, with tools/release: an archive per platform and checksums.txt, from the checked-out commit, uploaded as the release-assets artifact. release.yml calls it with the release's version before anything is tagged, and its publish job attaches the artifact. A pull request that changes the build runs it with a check version and publishes nothing.
+# Builds the prebuilt nsgo binaries a release attaches, with tools/release: an archive per platform and checksums.txt, from the checked-out commit, uploaded as the release-assets artifact. release.yml and nightly.yml call it with the release's version before anything is tagged, and their publish jobs attach the artifact. A pull request that changes the build runs it with a check version and publishes nothing.
 #
-# The tag Go stamps into each binary, which nsgo version prints, is created here in the checkout alone and never pushed: release.yml tags the remote only after every check, this build included, has passed.
+# The tag Go stamps into each binary, which nsgo version prints, is created here in the checkout alone and never pushed: release.yml and nightly.yml tag the remote only after every check, this build included, has passed.
 
 on:
   pull_request:
@@ -10,6 +10,7 @@ on:
       - "tools/release/**"
       - ".github/workflows/release-assets.yml"
       - ".github/workflows/release.yml"
+      - ".github/workflows/nightly.yml"
   workflow_call:
     inputs:
       version:

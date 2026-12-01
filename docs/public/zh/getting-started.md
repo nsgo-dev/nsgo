@@ -34,7 +34,7 @@ curl -fsSL https://nsgo.dev/install.sh | sh
 go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 ```
 
-`nsgo version` 打印安装的版本。
+`nsgo version` 打印安装的版本。以上方式默认安装最新正式版；如需通过 Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）滚动体验近期特性，或通过 `main` 提交哈希快速尝鲜，见[发布版本](contributing.md#发布版本)。
 
 ## 创建应用
 
