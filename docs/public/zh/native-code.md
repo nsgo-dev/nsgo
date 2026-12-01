@@ -82,6 +82,21 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 }
 ```
 
+NSGo 的 `apple` 包把它自己的后端所用的能力提供给这类代码，写在为 Apple 目标构建的文件里：
+
+- `apple.NewBlock` 和 `apple.NewBlockWithCleanup` 创建 completion handler 和枚举所接收的 Objective-C block。请用它们，不要用 purego 的 `objc.NewBlock`，后者的 block 可能指向已经移动过的 Go 栈。接收它的 API 复制了 block 之后，释放返回的 block。
+- `apple.OnMain` 在主线程上运行一个函数且不等待，用于只有主线程才能调用的接口，例如弹出系统选择器；应用自身的代码运行在引擎的 goroutine 上。这些函数只在主线程的 run loop 运行时执行：在运行中的应用里，以及 `nsgo test -target macos` 或其他 Apple 目标上，无头测试中永远不会执行。
+- `apple.WithAutoreleasePool` 在一个 OS 线程上、在 autorelease pool 内运行一个函数，用于 goroutine 发起的 Objective-C 调用，例如追加捕获流送来的每一帧。
+
+```go
+//go:build darwin
+
+handler := apple.NewBlock(func(_ objc.Block, content, err objc.ID) { /* … */ })
+objc.ID(objc.GetClass("SCShareableContent")).Send(sel("getShareableContentWithCompletionHandler:"), handler)
+handler.Release() // the framework copied it
+apple.OnMain(func() { /* present SCContentSharingPicker */ })
+```
+
 回调需要的 target 和 delegate 用 `objc.RegisterClass` 创建。只有 Swift 才能访问的能力，用 Xcode 构建一个以 `@_cdecl` 导出 C 函数的动态框架，在某个 Go 包的 `nsgo-natives.yaml` 中把它的二进制声明在 `ios` 和 `ios_simulator` 下（macOS 则以 dylib 声明在 `macos_arm64` 下），再用 `purego.Dlopen` 从可执行文件旁的 `Frameworks` 目录加载（[原生库](native-libraries.md#打包与加载)）。
 
 ### Windows

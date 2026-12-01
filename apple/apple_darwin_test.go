@@ -139,6 +139,9 @@ func TestNewBlockReceivesItsArgumentsFromFoundation(t *testing.T) {
 		const enumerationConcurrent = 1
 		numbers.Send(sel("enumerateObjectsWithOptions:usingBlock:"), uint(enumerationConcurrent), block)
 	})
+	// The enumeration's threads wrote these under mu; only native code orders those writes before this read.
+	mu.Lock()
+	defer mu.Unlock()
 	if calls != n {
 		t.Fatalf("the block ran %d times, want %d", calls, n)
 	}

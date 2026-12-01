@@ -1,7 +1,9 @@
 package moduletest
 
 import (
+	"go/ast"
 	"go/importer"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -14,13 +16,16 @@ import (
 // skillPackages are the packages the skill names by their last element.
 var skillPackages = map[string]string{
 	"nsgo": "", "core": "core", "base": "base", "ui": "ui", "mobile": "mobile", "desktop": "desktop",
-	"gamepad": "gamepad", "gameservices": "gameservices", "nsgotest": "nsgotest", "tsx": "tsx", "compiler": "tsx/compiler", "updater": "updater", "cloud": "cloud", "project": "project",
+	"gamepad": "gamepad", "gameservices": "gameservices", "nsgotest": "nsgotest", "tsx": "tsx", "compiler": "tsx/compiler", "updater": "updater", "cloud": "cloud", "project": "project", "apple": "apple",
 }
+
+// skillAnyTarget are the skill's packages built only for some targets, which the test reads from all their files instead of those the host builds.
+var skillAnyTarget = map[string]bool{"apple": true}
 
 var (
 	skillName     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	skillLink     = regexp.MustCompile(`\]\(([^)#\s]+)(#[^)]*)?\)`)
-	skillIdent    = regexp.MustCompile(`\b(nsgo|core|base|ui|mobile|desktop|gamepad|gameservices|nsgotest|tsx|compiler|updater|cloud|project)\.([A-Z]\w*)(?:\.([A-Z]\w*))?`)
+	skillIdent    = regexp.MustCompile(`\b(nsgo|core|base|ui|mobile|desktop|gamepad|gameservices|nsgotest|tsx|compiler|updater|cloud|project|apple)\.([A-Z]\w*)(?:\.([A-Z]\w*))?`)
 	skillMethod   = regexp.MustCompile("(?:`|\\b)(cx|app)\\.([A-Z]\\w*)\\(")
 	skillPackage  = regexp.MustCompile("`((?:base|ui|tsx|icons)/[a-z]+)`")
 	skillReceiver = map[string][2]string{"cx": {"core", "Scope"}, "app": {"nsgotest", "App"}}
@@ -61,8 +66,10 @@ func TestSkills(t *testing.T) {
 		if sub := skillPackages[name]; sub != "" {
 			path += "/" + sub
 		}
-		p, err := imp.Import(path)
-		if err != nil {
+		var p *types.Package
+		if skillAnyTarget[name] {
+			p = skillCheckAllFiles(t, imp, path, skillPackages[name])
+		} else if p, err = imp.Import(path); err != nil {
 			t.Fatalf("import %s: %v", path, err)
 		}
 		pkgs[name] = p
@@ -139,4 +146,31 @@ func skillHas(t types.Type, name string) bool {
 	}
 	obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name)
 	return obj != nil
+}
+
+// skillCheckAllFiles type-checks every non-test file in dir, whatever its build constraints, and returns the package with its declarations. Errors are ignored: the host may not build the package's imports, and the declarations are recorded regardless.
+func skillCheckAllFiles(t *testing.T, imp types.Importer, path, dir string) *types.Package {
+	t.Helper()
+	fset := token.NewFileSet()
+	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []*ast.File
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	if len(files) == 0 {
+		t.Fatalf("package %s has no Go files", path)
+	}
+	conf := types.Config{Importer: imp, Error: func(error) {}}
+	p, _ := conf.Check(path, fset, files, nil)
+	return p
 }
