@@ -1287,3 +1287,48 @@ func TestWindowNativeHandleFollowsItsPlatform(t *testing.T) {
 		t.Error("a nil window reports a native handle")
 	}
 }
+
+// Where the platform shows the root view in its own main window (PlatformMain), no Window stands for that window, so MainWindow is nil, but the root view's environment carries the handle its platform reports, while a window opened beside it has its own (#2827).
+func TestPlatformMainWindowNativeHandle(t *testing.T) {
+	root := testRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)),
+		Windows: &WindowOptions{Width: 400, Height: 300}, PlatformMain: true})
+	app := NewTree(root, ApproxTextEngine{})
+	var main, second *Scope
+	var seen []NativeHandle
+	app.Mount(func(cx *Scope) Node {
+		main = cx
+		cx.OpenWindow(WindowOptions{Width: 200, Height: 100}, func(cx *Scope) Node {
+			second = cx
+			return View{}
+		})
+		cx.Effect(func() {
+			h, _ := cx.Env().NativeWindow()
+			seen = append(seen, h)
+		})
+		return View{}
+	})
+	commit := func() {
+		for _, t := range append([]*Tree{app}, app.Surfaces()...) {
+			t.Commit()
+		}
+	}
+	commit()
+	if main.MainWindow() != nil {
+		t.Fatal("a platform main has a Window")
+	}
+	if _, ok := main.Env().NativeWindow(); ok {
+		t.Fatal("the root view reports a native handle before its platform did")
+	}
+	handle := NativeHandle{Kind: NativeHandleWin32, Handle: 0x10}
+	app.SetEnvironment(Environment{NativeWindow: handle})
+	commit()
+	if got, ok := main.Env().NativeWindow(); !ok || got != handle {
+		t.Fatalf("the root view reports %+v, %v; want %+v", got, ok, handle)
+	}
+	if !slices.Equal(seen, []NativeHandle{{}, handle}) {
+		t.Fatalf("an effect reading the handle saw %+v", seen)
+	}
+	if got, ok := second.Env().NativeWindow(); ok {
+		t.Errorf("a window opened beside the platform main reports its handle %+v", got)
+	}
+}

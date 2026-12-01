@@ -357,7 +357,7 @@ type WindowFrame struct {
 type NativeHandleKind uint8
 
 const (
-	// NativeHandleNone is no handle: a surface in no window of its own, a window the platform has not created yet, or a platform without one, as Wayland, phones, the web and nsgotest.
+	// NativeHandleNone is no handle: a surface in no window of its own, a window the platform has not created yet, or a platform without one, as Wayland, phones, the web and nsgotest's headless model.
 	NativeHandleNone NativeHandleKind = iota
 	// NativeHandleAppKit is a macOS window: Handle is its windowNumber, the CGWindowID that ScreenCaptureKit and CGWindowListCopyWindowInfo name it by, and Object its NSWindow.
 	NativeHandleAppKit

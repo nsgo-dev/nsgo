@@ -458,13 +458,12 @@ func (w *Window) Visible() bool { return w != nil && !w.closed && w.visible.Get(
 // Closed reports whether the window is closed.
 func (w *Window) Closed() bool { return w == nil || w.closed }
 
-// NativeHandle returns the window's identity on its platform, tracked, for system APIs NSGo does not wrap, such as capture filters and portal dialogs' parent: the NSWindow's windowNumber (a CGWindowID) and the NSWindow on macOS, the top-level HWND on Windows, the XID on X11. Its platform reports it once it created the window, and it holds while the window is open. It returns false on a nil or closed window, before the platform reported it, and where the platform has none: Wayland, phones, the web and nsgotest.
+// NativeHandle returns the window's identity on its platform, tracked, for system APIs NSGo does not wrap, such as capture filters and portal dialogs' parent: the NSWindow's windowNumber (a CGWindowID) and the NSWindow on macOS, the top-level HWND on Windows, the XID on X11. Its platform reports it once it created the window, on Linux as the window first shows, and it holds while the window is open. It returns false on a nil or closed window, before the platform reported it, and where the platform has none: Wayland, phones, the web and nsgotest's headless model. Env.NativeWindow is the same for the window a scope is in, the main window the platform opens for a root view included.
 func (w *Window) NativeHandle() (NativeHandle, bool) {
 	if w == nil || w.closed {
 		return NativeHandle{}, false
 	}
-	h := w.t.root.Env().nativeWindow.Get()
-	return h, h.Kind != NativeHandleNone
+	return w.t.root.Env().NativeWindow()
 }
 
 // OnClosing runs fn when the user asks to close the window, newest first,

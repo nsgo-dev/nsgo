@@ -1359,6 +1359,42 @@ func TestOneWindowsEnvironment(t *testing.T) {
 	}
 }
 
+// A native window handle set with SetEnvironment reaches no window, as each window's is its own, and SetWindowEnvironment gives one window its handle alone (#2827).
+func TestNativeWindowHandleIsEachWindowsOwn(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var app, main, settings *core.Scope
+	a := StartApp(t, func(cx *core.Scope) {
+		app = cx
+		desktop.OpenWindow(cx, desktop.WindowOptions{Width: 200, Height: 100, Title: "Settings"}, func(cx *core.Scope) core.Node {
+			settings = cx
+			return core.Text{Content: "settings"}
+		})
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			main = cx
+			return core.Text{Content: "main", TestID: "main"}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS}))
+	a.Find("id:main")
+
+	a.SetEnvironment(core.Environment{OS: core.OSMacOS, NativeWindow: desktop.NativeHandle{Kind: desktop.NativeHandleAppKit, Handle: 7}})
+	for name, cx := range map[string]*core.Scope{"the app's own scope": app, "the main window": main, "Settings": settings} {
+		if h, ok := desktop.NativeWindow(cx); ok {
+			t.Errorf("%s reports %+v from the app's environment", name, h)
+		}
+	}
+
+	handle := desktop.NativeHandle{Kind: desktop.NativeHandleAppKit, Handle: 9}
+	a.SetWindowEnvironment("Settings", func(env *core.Environment) { env.NativeWindow = handle })
+	if h, ok := desktop.NativeWindow(settings); !ok || h != handle {
+		t.Errorf("Settings reports %+v, %v; want %+v", h, ok, handle)
+	}
+	if h, ok := desktop.NativeWindow(main); ok {
+		t.Errorf("the main window reports Settings' handle %+v", h)
+	}
+}
+
 // A window the app opens transparent, shadowless and off the taskbar is recorded so, and the main window's changes to them reach Window.
 func TestTransparentWindowsAreRecorded(t *testing.T) {
 	if Target() != "" {

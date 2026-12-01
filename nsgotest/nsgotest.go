@@ -1225,10 +1225,11 @@ func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	}
 }
 
-// surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state.
+// surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle is each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.
 func (a *App) surfaceEnv(surface *core.Tree, env driver.Environment) driver.Environment {
 	env.ClipboardItems = true
 	env.WindowTransparent = a.clear[surface.ID()]
+	env.NativeWindow = driver.NativeHandle{}
 	for _, change := range a.own[surface.ID()] {
 		change(&env)
 	}
@@ -1272,8 +1273,9 @@ func (a *App) SetEnvironment(env driver.Environment) {
 		a.cloud.setAvailable(env.CloudStorage)
 	}
 	if a.appTree != nil {
-		// Every window shares the app's environment, and those it opens later start from it.
+		// Every window shares the app's environment, and those it opens later start from it. The app's own surface is in no window here, as where a platform hides it, so it has no native handle.
 		a.own = nil
+		env.NativeWindow = driver.NativeHandle{}
 		a.appTree.SetEnvironment(env)
 		for _, surface := range a.appTree.Surfaces() {
 			if !surface.Closed() {

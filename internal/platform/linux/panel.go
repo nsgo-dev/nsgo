@@ -86,9 +86,9 @@ func (w *window) x11Window() (display, xid uintptr, ok bool) {
 	return display, xid, true
 }
 
-// nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request, so it has none there; neither has a view a host embeds, in the host's window, or a tray icon's surface.
+// nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle), the primary's too where it is the main window (Options.PlatformMain): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again, so a window opened hidden has none until it first shows. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request, so it has none there; neither has the hidden primary of an app that opens its windows itself, a view a host embeds, in the host's window, or a tray icon's surface.
 func (w *window) nativeWindow() driver.NativeHandle {
-	if w.embedded || w.win == 0 || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
+	if w.embedded || w.win == 0 || (w.primary && w.opts.Hidden) || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
 		return driver.NativeHandle{}
 	}
 	if bindX11Panels(); !x11PanelsReady {

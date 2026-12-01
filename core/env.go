@@ -393,6 +393,12 @@ func (e *Env) Minimized() bool { return e.minimized.Get() }
 // of desktop.Frame, which apps use.
 func (e *Env) WindowFrame() WindowFrame { return e.windowFrame.Get() }
 
+// NativeWindow returns the identity on its platform of the window cx is in, tracked, and false where it has none: the core's part of desktop.NativeWindow and Window.NativeHandle, which apps use.
+func (e *Env) NativeWindow() (NativeHandle, bool) {
+	h := e.nativeWindow.Get()
+	return h, h.Kind != NativeHandleNone
+}
+
 // CanSetWindowLevel reports whether SetWindowLevel stacks the scope's desktop window: the core's part of desktop.CanSetWindowLevel, which apps use.
 func (e *Env) CanSetWindowLevel() bool { return e.level.Get() }
 

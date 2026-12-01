@@ -557,9 +557,9 @@ func cursorPoint() (driver.Point, bool) {
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.
 func (w *window) motionReduced() bool { return driver.Pinned(w.env, w.envPin).ReduceMotion }
 
-// nativeWindow is the surface's own top-level window's identity (core.Window.NativeHandle), its HWND, which CreateWindowExW returned before the surface reports its first environment; none for a view a host embeds, a child of the host's window, and a tray icon's surface, which shows in no window.
+// nativeWindow is the surface's own top-level window's identity (core.Window.NativeHandle), its HWND, which CreateWindowExW returned before the surface reports its first environment, the primary's too where it is the main window (Options.PlatformMain); none for the hidden primary of an app that opens its windows itself, a view a host embeds, a child of the host's window, and a tray icon's surface, which shows in no window.
 func (w *window) nativeWindow() driver.NativeHandle {
-	if w.embedded || w.hwnd == 0 || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
+	if w.embedded || w.hwnd == 0 || (w.primary && w.opts.Hidden) || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
 		return driver.NativeHandle{}
 	}
 	return driver.NativeHandle{Kind: driver.NativeHandleWin32, Handle: w.hwnd}
