@@ -107,7 +107,7 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 	}
 }
 
-// TestWindowExcludedFromCapture reads the screen under an opaque magenta window: the screen shows it until the window is excluded from capture, shows what is behind it instead while it is, and shows it again once it is not; a window opened with ExcludeFromCapture has the display affinity from the start (#2826).
+// TestWindowExcludedFromCapture reads the screen under an opaque magenta window and a smaller green one it owns, which stays above it, the green one opened with ExcludeFromCapture: the screen shows magenta where the green window is until that window is no longer excluded, then green; the magenta window shows until it is excluded from capture, what is behind it while it is, and itself again once it is not (#2826).
 func TestWindowExcludedFromCapture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -123,44 +123,62 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		}
 		return got
 	}
-	const magenta = 0xff00ff
-	fill := func(*core.Scope) core.Node {
-		return core.View{Style: core.Style{Height: core.Pct(100), Background: core.RGB(magenta)}}
+	const magenta, green = 0xff00ff, 0x00ff00
+	fill := func(rgb uint32) func(*core.Scope) core.Node {
+		return func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1, Background: driver.RGB(rgb)}}
+		}
 	}
-	const openedTitle = "nsgo-capture-excluded-opened"
-	hwnd := startAppWith(t, func(cx *core.Scope) core.Node {
-		cx.OpenWindow(core.WindowOptions{Title: openedTitle, Width: 120, Height: 80, ExcludeFromCapture: true}, fill)
-		return fill(cx)
-	}, Options{Title: "nsgo-capture-excluded", Width: 200, Height: 140})
-	opened := waitForWindow(t, openedTitle, nil)
-	if got := affinity(opened); got != wdaExcludeFromCapture {
+	backTitle, frontTitle := "nsgo-capture-excluded-back", "nsgo-capture-excluded-front"
+	root := startAppWith(t, core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		back := cx.OpenWindow(core.WindowOptions{Title: backTitle, Width: 200, Height: 140}, fill(magenta))
+		cx.OpenWindow(core.WindowOptions{Title: frontTitle, Width: 120, Height: 80, Parent: back, ExcludeFromCapture: true}, fill(green))
+	}), Options{Title: "nsgo-capture-excluded-host", Width: 200, Height: 100, Hidden: true})
+	back, front := waitForWindow(t, backTitle, nil), waitForWindow(t, frontTitle, nil)
+	if got := affinity(front); got != wdaExcludeFromCapture {
 		t.Errorf("a window opened with ExcludeFromCapture has display affinity %#x; want %#x", got, wdaExcludeFromCapture)
 	}
-	// It opens centered over the window the screen is read under, which it would hide were it captured.
-
-	var x, y int32
-	onMain(t, hwnd, func(w *window) {
-		x, y = w.px(100), w.px(70)
+	// Both have the same frame, so placed at the same corner the green window's client area covers the top left of the magenta one's.
+	var under, beside [2]int32
+	onMain(t, root, func(*window) {
+		for _, hwnd := range []uintptr{back, front} {
+			setWindowPos.Call(hwnd, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+		}
+	})
+	onMain(t, back, func(w *window) {
+		under, beside = [2]int32{w.px(60), w.px(40)}, [2]int32{w.px(180), w.px(120)}
 		if !w.environment().CanExcludeFromCapture {
 			t.Error("a window of its own on Windows 10 version 2004 or later says it cannot be excluded from capture")
 		}
 	})
-	if got, ok := waitForPixel(t, hwnd, x, y, magenta, 5*time.Second); !ok {
+	if got, ok := waitForPixel(t, back, beside[0], beside[1], magenta, 5*time.Second); !ok {
 		t.Skipf("the screen shows %06x, not the window, as in a session without a display", got)
 	}
-	set := func(on bool) {
+	set := func(hwnd uintptr, on bool) {
 		onMain(t, hwnd, func(w *window) {
 			w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture, On: on})
 		})
 	}
 
-	set(true)
-	if got := affinity(hwnd); got != wdaExcludeFromCapture {
+	if got, ok := waitForPixel(t, back, under[0], under[1], magenta, 3*time.Second); !ok {
+		t.Errorf("the screen shows %06x where a window opened with ExcludeFromCapture is; want the magenta window behind it", got)
+	}
+	set(front, false)
+	if got := affinity(front); got != wdaNone {
+		t.Errorf("a window no longer excluded has display affinity %#x; want none", got)
+	}
+	if got, ok := waitForPixel(t, back, under[0], under[1], green, 3*time.Second); !ok {
+		t.Errorf("the screen shows %06x where a window no longer excluded is; want its %06x", got, green)
+	}
+
+	set(back, true)
+	if got := affinity(back); got != wdaExcludeFromCapture {
 		t.Errorf("an excluded window has display affinity %#x; want %#x", got, wdaExcludeFromCapture)
 	}
 	gone := false
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
-		if _, shown := waitForPixel(t, hwnd, x, y, magenta, 100*time.Millisecond); !shown {
+		if _, shown := waitForPixel(t, back, beside[0], beside[1], magenta, 100*time.Millisecond); !shown {
 			gone = true
 			break
 		}
@@ -169,11 +187,11 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		t.Error("the screen still shows a window excluded from capture")
 	}
 
-	set(false)
-	if got := affinity(hwnd); got != wdaNone {
+	set(back, false)
+	if got := affinity(back); got != wdaNone {
 		t.Errorf("a window no longer excluded has display affinity %#x; want none", got)
 	}
-	if got, ok := waitForPixel(t, hwnd, x, y, magenta, 3*time.Second); !ok {
+	if got, ok := waitForPixel(t, back, beside[0], beside[1], magenta, 3*time.Second); !ok {
 		t.Errorf("the screen shows %06x under a window no longer excluded; want the window's %06x", got, magenta)
 	}
 }

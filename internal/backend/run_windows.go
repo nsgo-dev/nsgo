@@ -12,6 +12,6 @@ func run(root engine.App, app func(*core.Scope), o Options) {
 	root, app = hiddenMain(root, app, o)
 	windows.Run(rootOf(root, app), windows.Options{Title: name, Width: o.Width, Height: o.Height, Frame: o.Frame, Hidden: app != nil, PlatformMain: app == nil, MainHidden: o.Hidden, ID: id,
 		Components: o.Components, Material: o.Material, Constraints: o.Constraints, Fonts: o.Fonts, Appearance: o.Appearance, Perf: o.Monitor,
-		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, Maximized: o.Maximized,
+		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, ExcludeFromCapture: o.ExcludeFromCapture, Maximized: o.Maximized,
 		Updates: updateConfig(), RegisterToast: launch.registerToast, UnregisterToast: launch.unregisterToast, DockTask: launch.dockTask, LaunchedAtLogin: launch.launchedAtLogin, InstanceKey: o.InstanceKey, LaunchFiles: o.LaunchFiles})
 }

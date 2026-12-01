@@ -87,6 +87,8 @@ type Options struct {
 	Constraints driver.WindowConstraints
 	// Transparent opens the window without a background or frame, NoShadow without DWM's shadow where its title bar is hidden (a transparent one has none), and SkipTaskbar off the taskbar (look.go).
 	Transparent, NoShadow, SkipTaskbar bool
+	// ExcludeFromCapture keeps the main window out of captures from its first frame (nsgo.WindowExcludedFromCapture, look.go).
+	ExcludeFromCapture bool
 	// Maximized opens the window maximized (nsgo.WindowMaximized, SurfaceConfig.Maximized).
 	Maximized bool
 	// Fonts are font files under the app's resources, registered before
@@ -1020,7 +1022,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
 			Frame: opts.Frame, Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent,
-			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden, Maximized: opts.Maximized}
+			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized}
 	}
 	data, cache, logs := engine.AppDirs(opts.ID)
 	eopts.SetDirs(data, cache, logs)

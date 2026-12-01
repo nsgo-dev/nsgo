@@ -46,6 +46,8 @@ type Options struct {
 	HideDock bool
 	// Transparent, NoShadow and SkipTaskbar are the main window's (core.WindowOptions).
 	Transparent, NoShadow, SkipTaskbar bool
+	// ExcludeFromCapture keeps the main window out of screenshots, recordings and screen sharing from its first frame (nsgo.WindowExcludedFromCapture).
+	ExcludeFromCapture bool
 	// Hidden opens the main window without showing it (nsgo.StartHidden).
 	Hidden bool
 	// Maximized opens the main window maximized (nsgo.WindowMaximized).

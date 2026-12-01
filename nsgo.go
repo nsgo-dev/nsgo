@@ -183,6 +183,11 @@ func SkipTaskbar() Option {
 	return func(o *options) { o.platform.SkipTaskbar = true }
 }
 
+// WindowExcludedFromCapture keeps the main window out of screenshots, screen recordings and screen sharing from its first frame, on macOS and on Windows 10 version 2004 and later (desktop.WindowOptions.ExcludeFromCapture); desktop.SetWindowExcludedFromCapture changes it later, and desktop.CanExcludeWindowsFromCapture says whether it takes effect.
+func WindowExcludedFromCapture() Option {
+	return func(o *options) { o.platform.ExcludeFromCapture = true }
+}
+
 // Fonts registers the font files at paths, slash-separated under the
 // app's resources directory (TrueType, OpenType or collections), before
 // the first view: text names them by their families, as Font.Family or a

@@ -52,6 +52,8 @@ type Options struct {
 	Material driver.WindowMaterial
 	// Transparent, NoShadow and SkipTaskbar are the main window's (nsgo.WindowTransparent, nsgo.WindowNoShadow, nsgo.SkipTaskbar).
 	Transparent, NoShadow, SkipTaskbar bool
+	// ExcludeFromCapture keeps the main window out of captures from its first frame (nsgo.WindowExcludedFromCapture).
+	ExcludeFromCapture bool
 	// Frame is where the main window opens (nsgo.WindowFrame).
 	Frame driver.WindowFrame
 	// Constraints limit the main window (nsgo.WindowConstraints).

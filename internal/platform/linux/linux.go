@@ -80,6 +80,8 @@ type Options struct {
 	Constraints driver.WindowConstraints
 	// Transparent opens the window undecorated and clear wherever the app draws nothing, NoShadow without the shadow GTK draws, and SkipTaskbar off the X11 task list (look.go).
 	Transparent, NoShadow, SkipTaskbar bool
+	// ExcludeFromCapture is the main window's nsgo.WindowExcludedFromCapture, which X11 and Wayland have no hint for, so it has no effect.
+	ExcludeFromCapture bool
 	// Maximized opens the window maximized (nsgo.WindowMaximized, SurfaceConfig.Maximized).
 	Maximized bool
 	// Perf shows the performance monitor over the app (perf.go).
@@ -568,7 +570,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	}
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
-			Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden, Maximized: opts.Maximized}
+			Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized}
 	}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
