@@ -19,6 +19,6 @@ func run(root engine.App, app func(*core.Scope), o Options) {
 		Hidden:     o.Hidden,
 		Components: o.Components, Perf: o.Monitor, Material: o.Material, Constraints: o.Constraints, Fonts: o.Fonts,
 		Appearance: o.Appearance, HideDock: o.HideDock, LaunchedAtLogin: launch.launchedAtLogin,
-		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar,
+		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, Maximized: o.Maximized,
 	})
 }

@@ -33,6 +33,8 @@ type SurfaceConfig struct {
 	PointerEvents                  core.WindowPointerEvents
 	Transparent, NoShadow          bool
 	SkipTaskbar                    bool
+	// Maximized reports a window opened maximized (core.WindowOptions.Maximized).
+	Maximized bool
 	// Tray and Scene identify an existing tray icon or system scene,
 	// when the surface was opened for one.
 	Tray, Scene uint32
@@ -56,7 +58,7 @@ func surfaceRecord(c *driver.SurfaceConfig) SurfaceConfig {
 		Material: c.Material, Constraints: c.Constraints, HideOnBlur: c.HideOnBlur, NoActivate: c.NoActivate,
 		Dock:          core.PanelDock{Edge: dockEdge(c.Dock.Edge), Display: c.Dock.Display, Margin: c.Dock.Margin},
 		PointerEvents: c.PointerEvents, Transparent: c.Transparent, NoShadow: c.NoShadow, SkipTaskbar: c.SkipTaskbar,
-		Tray: c.Tray, Scene: c.Scene, Workspaces: c.Workspaces, Main: c.Main,
+		Maximized: c.Maximized, Tray: c.Tray, Scene: c.Scene, Workspaces: c.Workspaces, Main: c.Main,
 	}
 }
 

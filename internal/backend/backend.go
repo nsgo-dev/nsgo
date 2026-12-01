@@ -48,6 +48,8 @@ type Options struct {
 	Transparent, NoShadow, SkipTaskbar bool
 	// Hidden opens the main window without showing it (nsgo.StartHidden).
 	Hidden bool
+	// Maximized opens the main window maximized (nsgo.WindowMaximized).
+	Maximized bool
 	// Parent is the window NewView's view is made in (Windows).
 	Parent uintptr
 }

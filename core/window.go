@@ -68,6 +68,8 @@ type WindowOptions struct {
 	NoShadow bool
 	// SkipTaskbar keeps the window off the Windows taskbar and Alt+Tab, off the task list on X11, and out of macOS's Window menu and Cmd+`; the Dock is the app's (desktop.SetDockVisible), and Wayland has no such hint (desktop.CanSkipTaskbar).
 	SkipTaskbar bool
+	// Maximized opens the window maximized, zoomed on macOS, rather than showing it at Width and Height first: desktop.Maximized reads true in it from its first frame, and restoring it gives back Width and Height, or Frame. Constraints with NoMaximize, or NoResize, leave it at its size. desktop.SetMaximized changes it later.
+	Maximized bool
 }
 
 // PanelDock is the core's part of desktop.PanelDock, which apps use to keep a panel centered along a display's usable edge. Its zero value is undocked.
@@ -180,7 +182,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 	w := rt.openSurface(cx, parent, driver.SurfaceConfig{Kind: driver.SurfaceWindow, Title: opts.Title,
 		Width: size.Width, Height: size.Height, Frame: opts.Frame, Hidden: opts.Hidden, Material: opts.Material, Constraints: limits,
 		Workspaces: opts.Workspaces, PointerEvents: cx.windowPointer(opts.PointerEvents),
-		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Main: main}, content)
+		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Maximized: opts.Maximized && !limits.NoMaximize, Main: main}, content)
 	if opts.Key != "" {
 		w.key = opts.Key
 		if rt.keyed == nil {
@@ -236,9 +238,9 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	}
 	t.window = w
 	rt.surfaces = append(rt.surfaces, t)
-	// It starts in the app's environment until its platform reports its own.
+	// It starts in the app's environment until its platform reports its own, maximized as it opens (WindowOptions.Maximized), so its content never mounts reading otherwise.
 	env := app.reported
-	env.TitleBar, env.Maximized, env.FullScreen, env.WindowFrame, env.WindowMaterial = Edges{}, false, false, WindowFrame{}, cfg.Material
+	env.TitleBar, env.Maximized, env.FullScreen, env.WindowFrame, env.WindowMaterial = Edges{}, cfg.Maximized, false, WindowFrame{}, cfg.Material
 	// A window or a panel opened transparent starts so (WindowOptions.Transparent, PanelOptions.Transparent).
 	env.WindowTransparent = cfg.Transparent
 	t.SetEnvironment(env)

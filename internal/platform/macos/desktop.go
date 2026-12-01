@@ -147,6 +147,8 @@ func (s *surface) command(c *driver.WindowCommand) {
 		w.Send(sel("miniaturize:"), objc.ID(0))
 	case driver.WindowToggleMaximize:
 		w.Send(sel("zoom:"), objc.ID(0))
+	case driver.WindowSetMaximized:
+		s.setMaximized(c.On)
 	case driver.WindowToggleFullScreen:
 		w.Send(sel("toggleFullScreen:"), objc.ID(0))
 	case driver.WindowSetFullScreen:
@@ -231,6 +233,14 @@ func (s *surface) command(c *driver.WindowCommand) {
 			s.applyPanelFrame(frame)
 		}
 	}
+}
+
+// setMaximized zooms the window to its screen's visible frame, or back to the frame it had, unless it already is so: zoom: as ToggleMaximize sends it, which windowShouldZoom:toFrame: declines under NoMaximize and which a window not shown yet takes without showing.
+func (s *surface) setMaximized(on bool) {
+	if s.window == 0 || s.kind != driver.SurfaceWindow || s.embedded || objc.Send[bool](s.window, sel("isZoomed")) == on {
+		return
+	}
+	s.window.Send(sel("zoom:"), objc.ID(0))
 }
 
 // setConstraints limits the window, a panel being the app's to size.

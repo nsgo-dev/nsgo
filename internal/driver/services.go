@@ -186,6 +186,8 @@ const (
 	WindowFitSize
 	// WindowSetFullScreen enters or leaves full screen (On, DisplayID).
 	WindowSetFullScreen
+	// WindowSetMaximized maximizes (zooms) the window when On, or restores it, doing nothing when it already is so; a window not shown yet takes it as it first shows, without showing first at another size (SurfaceConfig.Maximized).
+	WindowSetMaximized
 )
 
 // SurfaceKind is what an opened surface shows in.
@@ -248,6 +250,8 @@ type SurfaceConfig struct {
 	NoShadow bool
 	// SkipTaskbar keeps a window off the Windows taskbar and Alt+Tab, the X11 task list, and macOS's Window menu and Cmd+` (WindowSetSkipTaskbar).
 	SkipTaskbar bool
+	// Maximized opens a window maximized, zoomed on macOS, before it first shows, so it never shows at its size first (WindowSetMaximized); the platform reports it in Environment.Maximized from the start. Constraints with NoMaximize leave it at its size.
+	Maximized bool
 	// Tray is the tray icon a SurfaceTrayIcon draws.
 	Tray uint32
 	// Scene is the platform's number for the scene a SurfaceScene shows in, EventOpenScene's Count.
@@ -299,7 +303,7 @@ type WindowCommand struct {
 	PointerEvents WindowPointerEvents
 	// DisplayID is the desktop display WindowSetFullScreen enters on. Empty uses the window's current display.
 	DisplayID string
-	// On is what WindowSetTransparent, WindowSetShadow, WindowSetSkipTaskbar and WindowSetFullScreen set.
+	// On is what WindowSetTransparent, WindowSetShadow, WindowSetSkipTaskbar, WindowSetFullScreen and WindowSetMaximized set.
 	On bool
 }
 

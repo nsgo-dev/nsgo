@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -629,6 +630,74 @@ func TestTransparentWindowReportsIt(t *testing.T) {
 	main.commit()
 	if !slices.Equal(mainShown, []bool{true}) {
 		t.Fatalf("the main window opened transparent saw %v", mainShown)
+	}
+}
+
+// A window opened Maximized asks its platform to open it so and reads Maximized from its first frame, before the platform's first report, as the main window opened so does; one whose constraints forbid maximizing opens at its size, reading false (#2816).
+func TestMaximizedWindowReadsItFromTheStart(t *testing.T) {
+	var big, fixed, plain *Window
+	var shown []bool
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		big = cx.OpenWindow(WindowOptions{Maximized: true}, func(cx *Scope) Node {
+			cx.Effect(func() { shown = append(shown, cx.Env().Maximized()) })
+			return View{}
+		})
+		fixed = cx.OpenWindow(WindowOptions{Maximized: true, Constraints: WindowConstraints{NoResize: true}}, func(cx *Scope) Node { return View{} })
+		plain = cx.OpenWindow(WindowOptions{}, func(cx *Scope) Node { return View{} })
+	})
+	opened := map[uint32]bool{}
+	for _, it := range w.take(0, driver.ItemOpenSurface) {
+		opened[it.Surface.ID] = it.Surface.Maximized
+	}
+	if want := map[uint32]bool{big.t.id: true, fixed.t.id: false, plain.t.id: false}; !maps.Equal(opened, want) {
+		t.Fatalf("opened maximized %v, want %v", opened, want)
+	}
+	if fixed.t.root.Env().Maximized() || plain.t.root.Env().Maximized() {
+		t.Error("a window not opened maximized reads Maximized")
+	}
+	// The platform's reports then hold: the user restoring the window, then maximizing it again.
+	big.t.SetEnvironment(Environment{})
+	w.commit()
+	big.t.SetEnvironment(Environment{Maximized: true})
+	w.commit()
+	if !slices.Equal(shown, []bool{true, false, true}) {
+		t.Fatalf("the window saw Maximized %v", shown)
+	}
+
+	var mainShown []bool
+	main := newWindowsWith(t, WindowOptions{Width: 400, Height: 300, Maximized: true}, func(app *Scope) {
+		app.SetMainView(func(cx *Scope) Node {
+			cx.Effect(func() { mainShown = append(mainShown, cx.Env().Maximized()) })
+			return View{}
+		})
+	})
+	if got := main.take(0, driver.ItemOpenSurface); len(got) != 1 || !got[0].Surface.Maximized || !got[0].Surface.Main {
+		t.Fatalf("the main window opened with %+v", got)
+	}
+	main.commit()
+	if !slices.Equal(mainShown, []bool{true}) {
+		t.Fatalf("the main window opened maximized saw %v", mainShown)
+	}
+}
+
+// SetMaximized asks for a state, where ToggleMaximize flips it, so content can set it as it mounts without reading Maximized first (#2816).
+func TestSetMaximizedAsksForAState(t *testing.T) {
+	var win *Window
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		win = cx.OpenWindow(WindowOptions{}, func(cx *Scope) Node {
+			cx.SetMaximized(true)
+			cx.SetMaximized(false)
+			return View{}
+		})
+	})
+	var got []driver.WindowCommand
+	for _, it := range w.take(win.t.id, driver.ItemWindow) {
+		got = append(got, *it.Window)
+	}
+	if want := []driver.WindowCommand{{Action: driver.WindowSetMaximized, On: true}, {Action: driver.WindowSetMaximized}}; !slices.Equal(got, want) {
+		t.Fatalf("window commands %+v, want %+v", got, want)
 	}
 }
 

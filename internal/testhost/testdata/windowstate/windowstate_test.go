@@ -2,6 +2,7 @@ package windowstate_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -34,6 +35,31 @@ func TestWindowStateReadsNativeVisibility(t *testing.T) {
 	}
 	app.Post(func() { scope.MainWindow().Show() })
 	app.WaitUntil(5*time.Second, func() bool { return window.WindowState().Visible })
+}
+
+// A window opened maximized shows maximized, larger than the size it asked for, and its content reads Maximized from its first frame rather than after the platform's first report (#2816).
+func TestWindowOpensMaximized(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+	default:
+		t.Skip("requires native desktop windows")
+	}
+	var seen []bool
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		cx.OpenWindow(core.WindowOptions{Width: 320, Height: 200, Maximized: true}, func(cx *core.Scope) core.Node {
+			cx.Effect(func() { seen = append(seen, cx.Env().Maximized()) })
+			return core.View{TestID: "big", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+		})
+	})
+	big := app.Surface("id:big")
+	app.WaitUntil(5*time.Second, func() bool { return big.WindowState().Visible })
+	app.WaitUntil(5*time.Second, func() bool {
+		size := big.Find("id:big").Frame.Size
+		return size.Width > 320 && size.Height > 200
+	})
+	if len(seen) == 0 || slices.Contains(seen, false) {
+		t.Fatalf("the window's content read Maximized %v, want true from its first frame", seen)
+	}
 }
 
 func checkPanelPlacement(t *testing.T, mixedScale bool) {

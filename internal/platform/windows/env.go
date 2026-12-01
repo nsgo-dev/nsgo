@@ -103,7 +103,7 @@ func (w *window) environment() driver.Environment {
 		Idiom:                 driver.IdiomDesktop,
 		TitleBar:              w.titleBarArea(),
 		WindowMaterial:        w.material,
-		Maximized:             w.zoomed(),
+		Maximized:             w.zoomed() || w.maximizeFirst && !w.chrome.fullScreen,
 		FullScreen:            w.chrome.fullScreen,
 		Minimized:             w.minimized(),
 		WindowFrame:           w.windowFrame(),

@@ -845,7 +845,7 @@ jobs:
       - name: Test native photo pick answers
         run: go tool nsgo test -target macos ./internal/testhost/testdata/pick
       - name: Test native window visibility
-        run: go tool nsgo test -target macos -run TestWindowStateReadsNativeVisibility ./internal/testhost/testdata/windowstate
+        run: go tool nsgo test -target macos -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized)$' ./internal/testhost/testdata/windowstate
       - name: Test native radio and tab focus
         run: go tool nsgo test -target macos -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
       - name: Test composited captures
@@ -1116,7 +1116,7 @@ jobs:
       - name: Test native canvas compositing inside clips
         run: go tool nsgo test -run '^TestCanvasCompositeInClip$' ./internal/platform/windows
       - name: Test native window visibility
-        run: go tool nsgo test -target windows -run TestWindowStateReadsNativeVisibility ./internal/testhost/testdata/windowstate
+        run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized)$' ./internal/testhost/testdata/windowstate
       - name: Test caption buttons, materials and appearance refresh
         run: go tool nsgo test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
       - name: Compare Direct2D atlas pixels in direct and cached drawing

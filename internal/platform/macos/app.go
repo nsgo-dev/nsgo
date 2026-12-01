@@ -44,7 +44,7 @@ func startOwn(app engine.App, opts Options) *surface {
 		Appearance: opts.Appearance, Host: opts.Host, Secrets: apple.Keychain{},
 		Windows: &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height, Frame: opts.Frame,
 			Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow,
-			SkipTaskbar: opts.SkipTaskbar, Hidden: opts.Hidden}}
+			SkipTaskbar: opts.SkipTaskbar, Hidden: opts.Hidden, Maximized: opts.Maximized}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
 	downloadDir := eopts.DataDir
@@ -174,6 +174,10 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 			s.centerOverParent()
 		} else {
 			window.Send(sel("center"))
+		}
+		if cfg.Maximized {
+			// Zoomed from the frame it would have shown at, which zooming back restores, before it attaches, so the app's first layout and environment already have the zoomed frame and the window never shows at its size first.
+			s.setMaximized(true)
 		}
 	}
 	// Attach once the frame is set so the app's first layout sees the

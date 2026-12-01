@@ -80,6 +80,8 @@ type Options struct {
 	Constraints driver.WindowConstraints
 	// Transparent opens the window undecorated and clear wherever the app draws nothing, NoShadow without the shadow GTK draws, and SkipTaskbar off the X11 task list (look.go).
 	Transparent, NoShadow, SkipTaskbar bool
+	// Maximized opens the window maximized (nsgo.WindowMaximized, SurfaceConfig.Maximized).
+	Maximized bool
 	// Perf shows the performance monitor over the app (perf.go).
 	Perf bool
 	// Updates is how the app updates (updates.go).
@@ -510,6 +512,10 @@ func start(app engine.App, opts Options) (*window, error) {
 	w.createWindow(opts)
 	if !opts.Hidden {
 		w.applyLook(opts)
+		// A hidden root is no window the app shows: the main window the app opens takes it.
+		if opts.Maximized {
+			w.setMaximized(true)
+		}
 	}
 	w.devFrame.start(w)
 	w.env = w.environment()
@@ -561,7 +567,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	}
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
-			Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden}
+			Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden, Maximized: opts.Maximized}
 	}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
@@ -594,6 +600,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	// Only a window is transparent, shadowless or off the task list of its own choice.
 	normalWindow := cfg.Kind == driver.SurfaceWindow
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && normalWindow, cfg.NoShadow && normalWindow, cfg.SkipTaskbar && normalWindow
+	opts.Maximized = cfg.Maximized && normalWindow
 	if cfg.Kind == driver.SurfaceTrayIcon {
 		// The status item is still registered, but Linux does not yet draw a
 		// surface into it. Keep the attached tree out of sight until that
@@ -621,6 +628,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		child.setupDock()
 	}
 	child.applyLook(opts)
+	if opts.Maximized {
+		child.setMaximized(true)
+	}
 	child.setupSettings()
 	child.visible = !opts.Hidden
 	if cfg.Kind == driver.SurfacePanel {
@@ -845,9 +855,8 @@ func (w *window) createWindow(opts Options) {
 	gtkWindowSetTitle(w.win, cstr(title))
 	gtkWindowSetDefaultSize(w.win, int32(opts.Width), int32(opts.Height))
 	w.lastWidth, w.lastHeight = opts.Width, opts.Height
-	if opts.test != nil && w.kind != driver.SurfacePanel {
-		// A fixed size has tiling compositors float a test's window at the
-		// test's size instead of resizing it as another opens.
+	if opts.test != nil && w.kind != driver.SurfacePanel && !opts.Maximized {
+		// A fixed size has tiling compositors float a test's window at the test's size instead of resizing it as another opens; one opened maximized is to fill the screen, which a window manager refuses a window that does not resize.
 		gtkWindowSetResizable(w.win, 0)
 	}
 
@@ -1952,6 +1961,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.minimize()
 	case driver.WindowToggleMaximize:
 		w.toggleMaximize()
+	case driver.WindowSetMaximized:
+		w.setMaximized(c.On)
 	case driver.WindowToggleFullScreen:
 		w.toggleFullScreen()
 	case driver.WindowSetFullScreen:

@@ -87,6 +87,8 @@ type Options struct {
 	Constraints driver.WindowConstraints
 	// Transparent opens the window without a background or frame, NoShadow without DWM's shadow where its title bar is hidden (a transparent one has none), and SkipTaskbar off the taskbar (look.go).
 	Transparent, NoShadow, SkipTaskbar bool
+	// Maximized opens the window maximized (nsgo.WindowMaximized, SurfaceConfig.Maximized).
+	Maximized bool
 	// Fonts are font files under the app's resources, registered before
 	// the first view.
 	Fonts []string
@@ -396,6 +398,8 @@ type window struct {
 	visible          bool
 	// showFirst waits for the first mount batch before showing a newly opened window or panel, so no empty frame flashes before the app mounts.
 	showFirst firstShow
+	// maximizeFirst shows the window maximized as it first shows (firstShowCommand): it opened so (SurfaceConfig.Maximized) or was asked to be before it showed (WindowSetMaximized).
+	maximizeFirst bool
 	// pointerMode is where the window takes the pointer (windowpointer.go).
 	pointerMode driver.WindowPointerEvents
 	focused     bool
@@ -776,6 +780,8 @@ func Run(app engine.App, opts Options) {
 		// regular style is the one it takes after showing.
 		w.chrome.savedStyle |= wsVisible
 	}
+	// A hidden root is no window the app shows: the main window the app opens takes it.
+	w.maximizeFirst = opts.Maximized && !opts.Hidden && !fullScreen && !opts.Constraints.NoMaximize
 	windows[hwnd] = w
 	hearTaskbarButton(hwnd)
 	beginToastActivation(w)
@@ -1012,7 +1018,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
 			Frame: opts.Frame, Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent,
-			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden}
+			NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, Hidden: opts.MainHidden, Maximized: opts.Maximized}
 	}
 	data, cache, logs := engine.AppDirs(opts.ID)
 	eopts.SetDirs(data, cache, logs)
@@ -1072,6 +1078,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	// A window or a panel is transparent of its own choice, a panel drawing its own corners and shadow (applyBare), and only a window is off the taskbar of its own, as a panel never shows there.
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && (cfg.Kind == driver.SurfaceWindow || cfg.Kind == driver.SurfacePanel), cfg.NoShadow,
 		cfg.SkipTaskbar && cfg.Kind == driver.SurfaceWindow
+	opts.Maximized = cfg.Maximized && cfg.Kind == driver.SurfaceWindow
 	if cfg.Kind == driver.SurfaceTrayIcon {
 		// The tree is rendered into the notification icon, never a visible window.
 		opts.Hidden = true
@@ -1147,6 +1154,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	windows[hwnd] = child
 	child.setPointerEvents(cfg.PointerEvents)
+	child.maximizeFirst = opts.Maximized && !opts.Constraints.NoMaximize
 	hearTaskbarButton(hwnd)
 	child.updateIME()
 	child.configureGestures()
@@ -2044,7 +2052,19 @@ func (w *window) presentFirst() {
 		w.orderFront()
 		return
 	}
-	showWindow.Call(w.hwnd, swShow)
+	showWindow.Call(w.hwnd, w.firstShowCommand(swShow))
+}
+
+// firstShowCommand is how ShowWindow shows the window, cmd, but maximized the first time it shows when it is to open so (maximizeFirst): SW_SHOWMAXIMIZED sizes it to its monitor's work area before it is revealed, so it never shows at its size first.
+func (w *window) firstShowCommand(cmd uintptr) uintptr {
+	if !w.maximizeFirst {
+		return cmd
+	}
+	w.maximizeFirst = false
+	if w.chrome.fullScreen || w.chrome.constraints.NoMaximize {
+		return cmd
+	}
+	return swMaximize
 }
 
 func (w *window) create(id driver.NodeID, kind driver.ViewKind) {

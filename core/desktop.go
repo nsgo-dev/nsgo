@@ -31,6 +31,11 @@ func (cx *Scope) ToggleMaximize() {
 	cx.window(driver.WindowCommand{Action: driver.WindowToggleMaximize})
 }
 
+// SetMaximized is the core's part of desktop.SetMaximized, which apps use.
+func (cx *Scope) SetMaximized(on bool) {
+	cx.window(driver.WindowCommand{Action: driver.WindowSetMaximized, On: on})
+}
+
 // ToggleFullScreen is the core's part of desktop.ToggleFullScreen, which apps use.
 func (cx *Scope) ToggleFullScreen() {
 	cx.window(driver.WindowCommand{Action: driver.WindowToggleFullScreen})

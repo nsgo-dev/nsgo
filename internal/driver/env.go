@@ -32,8 +32,7 @@ type Environment struct {
 	WindowMaterial WindowMaterial
 	// WindowTransparent is whether the surface's window or panel draws nothing of its own now: a panel opened with SurfaceConfig.Transparent, or a window opened so or made so by WindowSetTransparent; false where the platform could not make it so, and for any other surface. CanMakeWindowsTransparent is whether a window could be.
 	WindowTransparent bool
-	// Maximized is whether the window is maximized or zoomed, so an
-	// app-drawn maximize button can show restore.
+	// Maximized is whether the window is maximized or zoomed, so an app-drawn maximize button can show restore; a window opened maximized (SurfaceConfig.Maximized), or asked to be before it first shows (WindowSetMaximized), reports it before it shows.
 	Maximized bool
 	// FullScreen is whether the window fills its screen in full screen.
 	FullScreen bool

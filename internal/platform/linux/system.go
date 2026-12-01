@@ -759,6 +759,18 @@ func (w *window) toggleMaximize() {
 	}
 }
 
+// setMaximized maximizes the window, or restores it, unless it already is so. GTK maximizes a window it has not mapped yet as it maps it, and gtk_window_is_maximized reports it at once, so a window opened maximized never shows at its size first and its environment says so from the start.
+func (w *window) setMaximized(on bool) {
+	if w.win == 0 || (gtkWindowIsMaximized(w.win) != 0) == on {
+		return
+	}
+	if !on {
+		gtkWindowUnmaximize(w.win)
+	} else if !w.chrome.constraints.NoMaximize {
+		gtkWindowMaximize(w.win)
+	}
+}
+
 // setConstraints limits the surface's size, which the window's follows around its menu bar and title bar. A fixed window takes its natural size from the request; nonfixed X11 maximums use WM_NORMAL_HINTS.
 func (w *window) setConstraints(c driver.WindowConstraints) {
 	if w.win == 0 {

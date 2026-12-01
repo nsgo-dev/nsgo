@@ -39,6 +39,8 @@ type Options struct {
 	Width, Height driver.Points
 	// Hidden opens the main window without showing it (nsgo.StartHidden).
 	Hidden bool
+	// Maximized opens the main window zoomed (nsgo.WindowMaximized).
+	Maximized bool
 	// ID names the app's directories and storage (engine.AppDirs).
 	ID string
 	// Updates is the build's update channel and defaults.

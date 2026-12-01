@@ -1835,10 +1835,24 @@ func TestWindowRecordsSetFullScreen(t *testing.T) {
 	if !slices.Equal(app.Window, want) {
 		t.Fatalf("window requests = %+v; want %+v", app.Window, want)
 	}
-	for a := driver.WindowSetTitleBar; a <= driver.WindowSetFullScreen; a++ {
+	for a := driver.WindowSetTitleBar; a <= driver.WindowSetMaximized; a++ {
 		if _, ok := windowActions[a]; !ok {
 			t.Errorf("driver window action %d has no WindowAction name", a)
 		}
+	}
+}
+
+// SetMaximized is recorded with the state it asks for (#2816).
+func TestWindowRecordsSetMaximized(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			desktop.SetMaximized(cx, true)
+			desktop.SetMaximized(cx, false)
+		})
+		return core.View{}
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	if want := []WindowRequest{{Action: WindowSetMaximized, On: true}, {Action: WindowSetMaximized}}; !slices.Equal(app.Window, want) {
+		t.Fatalf("window requests = %+v; want %+v", app.Window, want)
 	}
 }
 

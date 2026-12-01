@@ -318,6 +318,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.minimize()
 	case driver.WindowToggleMaximize:
 		w.toggleMaximize()
+	case driver.WindowSetMaximized:
+		w.setMaximized(c.On)
 	case driver.WindowToggleFullScreen:
 		w.toggleFullScreen()
 	case driver.WindowSetFullScreen:
@@ -347,8 +349,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			}
 			w.orderFront()
 		} else {
-			// Without taking the focus from another app (core.Window.Show).
-			showWindow.Call(w.hwnd, swShowNA)
+			// Without taking the focus from another app (core.Window.Show), unless it first shows maximized, which SW_SHOWMAXIMIZED activates.
+			showWindow.Call(w.hwnd, w.firstShowCommand(swShowNA))
 		}
 	case driver.WindowHide:
 		w.cancelPanelFrame()
@@ -506,6 +508,7 @@ func (w *window) minMaxInfo(lParam uintptr) {
 
 func (w *window) minimize() {
 	if !w.chrome.constraints.NoMinimize {
+		w.maximizeFirst = false
 		w.cancelPanelFrame()
 		w.showFirst.cancel()
 		showWindow.Call(w.hwnd, swMinimize)
@@ -514,6 +517,12 @@ func (w *window) minimize() {
 
 func (w *window) toggleMaximize() {
 	if w.chrome.fullScreen {
+		return
+	}
+	if w.maximizeFirst {
+		// Not shown yet, and reported maximized: it shows at its size instead.
+		w.maximizeFirst = false
+		w.updateEnvironment()
 		return
 	}
 	if w.zoomed() {
@@ -526,6 +535,21 @@ func (w *window) toggleMaximize() {
 		w.showFirst.cancel()
 		w.visible = true
 		showWindow.Call(w.hwnd, swMaximize)
+	}
+}
+
+// setMaximized maximizes the window, or restores it, unless it already is so. A window that does not show and is not maximized only takes it as it next shows (firstShowCommand), as one opened maximized does, rather than showing now at its size first; the environment reports it at once.
+func (w *window) setMaximized(on bool) {
+	if w.chrome.fullScreen || w.hwnd == 0 {
+		return
+	}
+	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 && !w.zoomed() {
+		w.maximizeFirst = on && !w.chrome.constraints.NoMaximize
+		w.updateEnvironment()
+		return
+	}
+	if w.zoomed() != on {
+		w.toggleMaximize()
 	}
 }
 

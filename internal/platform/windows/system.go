@@ -1573,7 +1573,7 @@ func (w *window) orderFront() {
 	if isIconicWindow(w.hwnd) {
 		showWindow.Call(w.hwnd, swRestore)
 	} else {
-		showWindow.Call(w.hwnd, swShow)
+		showWindow.Call(w.hwnd, w.firstShowCommand(swShow))
 	}
 	w.raiseTopmost()
 	bringWindowToTop.Call(w.hwnd)

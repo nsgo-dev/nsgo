@@ -50,7 +50,7 @@ func (w *window) syncOwnedVisibility() {
 		if show != (shown != 0) {
 			mode := uintptr(swHide)
 			if show {
-				mode = swShowNA
+				mode = child.firstShowCommand(swShowNA)
 			}
 			showWindow.Call(child.hwnd, mode)
 		}

@@ -139,6 +139,11 @@ func StartHidden() Option {
 	return func(o *options) { o.platform.Hidden = true }
 }
 
+// WindowMaximized opens the main window maximized, zoomed on macOS, on macOS, Windows and Linux, rather than showing it at WindowSize first (desktop.WindowOptions.Maximized): desktop.Maximized reads true from its first frame, and restoring the window gives back WindowSize or WindowFrame. desktop.SetMaximized changes it later. Phones and the web ignore it.
+func WindowMaximized() Option {
+	return func(o *options) { o.platform.Maximized = true }
+}
+
 // WindowConstraints limits the main window's content size and what the
 // user may do to it: desktop.SetWindowConstraints says how, and changes
 // them later. desktop.OpenWindow's windows take their own from

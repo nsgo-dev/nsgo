@@ -40,6 +40,7 @@ const (
 	WindowSetShadow        WindowAction = "setShadow"
 	WindowSetSkipTaskbar   WindowAction = "setSkipTaskbar"
 	WindowFitSize          WindowAction = "fitSize"
+	WindowSetMaximized     WindowAction = "setMaximized"
 )
 
 // WindowRequest records a window action and the options it was given.
@@ -61,8 +62,7 @@ type WindowRequest struct {
 	Placement     core.WindowPlacement
 	Workspaces    core.WindowWorkspaces
 	PointerEvents core.WindowPointerEvents
-	// On enables transparency, the window shadow, skipping the taskbar, or
-	// entering full screen, according to Action.
+	// On enables transparency, the window shadow, skipping the taskbar, entering full screen, or maximizing, according to Action.
 	On bool
 	// DisplayID is the display WindowSetFullScreen enters on, empty for the
 	// window's current display.
@@ -93,6 +93,7 @@ var windowActions = map[driver.WindowAction]WindowAction{
 	driver.WindowSetSkipTaskbar:   WindowSetSkipTaskbar,
 	driver.WindowFitSize:          WindowFitSize,
 	driver.WindowSetFullScreen:    WindowSetFullScreen,
+	driver.WindowSetMaximized:     WindowSetMaximized,
 }
 
 func windowRequest(c *driver.WindowCommand) WindowRequest {
