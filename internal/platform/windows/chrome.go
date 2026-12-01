@@ -297,6 +297,15 @@ func (w *window) openTitleBar(placeBySize, fit bool) {
 	}
 }
 
+// openTitleBarHeld is openTitleBar for a window waiting for its first batch (showFirst): the frame change resizes the window, which applies the engine's batches at once (resize), so a first batch arriving then shows the window only once it is placed.
+func (w *window) openTitleBarHeld(placeBySize, fit bool) {
+	w.showFirst.hold()
+	w.openTitleBar(placeBySize, fit)
+	if w.showFirst.release(w.destroying) {
+		w.presentFirst()
+	}
+}
+
 // chromeChanged follows a change of the title bar or full screen: the
 // menu bar, the area reported to the app and the drawing.
 func (w *window) chromeChanged() {

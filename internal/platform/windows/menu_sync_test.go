@@ -407,3 +407,43 @@ func TestWinFirstShowStateTransitions(t *testing.T) {
 		t.Fatal("consumed flag was not cleared when closed")
 	}
 }
+
+// A window placed while it waits for its first batch (openTitleBarHeld) shows once placed when that batch arrived meanwhile, and on the batch otherwise (#2851).
+func TestWinFirstShowHeldWhilePlaced(t *testing.T) {
+	var fs firstShow
+	fs.arm(false)
+	fs.hold()
+	if fs.consume(false) {
+		t.Fatal("a batch applied while held showed the window before it was placed")
+	}
+	if !fs.release(false) {
+		t.Fatal("release did not show the window whose first batch arrived while held")
+	}
+	if fs.consume(false) || fs.release(false) {
+		t.Fatal("the window showed twice")
+	}
+
+	fs.arm(false)
+	fs.hold()
+	if fs.release(false) {
+		t.Fatal("release showed a window with no batch yet")
+	}
+	if !fs.consume(false) {
+		t.Fatal("the first batch after release did not show the window")
+	}
+
+	fs.arm(false)
+	fs.hold()
+	fs.consume(false)
+	fs.command(driver.WindowHide)
+	if fs.release(false) {
+		t.Fatal("release showed a window the app hid while it was held")
+	}
+
+	fs.arm(false)
+	fs.hold()
+	fs.consume(false)
+	if fs.release(true) {
+		t.Fatal("release showed a window destroyed while it was held")
+	}
+}

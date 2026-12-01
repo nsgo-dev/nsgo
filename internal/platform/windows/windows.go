@@ -821,8 +821,10 @@ func Run(app engine.App, opts Options) {
 	size := w.point(client.Right, client.Bottom)
 	prepareWinSparkle(opts.Updates, hwnd)
 	w.startEngine(app, opts, driver.Size{Width: size.X, Height: size.Y})
+	// Shown once its first batch is applied (presentFirst), so Windows does not reveal an unpainted window before the app's title bar, menu bar and first views arrive.
+	w.showFirst.arm(opts.Hidden)
 	if hideTitleBar {
-		w.openTitleBar(!frameToPlace.Move && !fullScreen, opts.test == nil)
+		w.openTitleBarHeld(!frameToPlace.Move && !fullScreen, opts.test == nil)
 	}
 	defer untrackLiveWindow(0, w)
 	if single != nil {
@@ -830,8 +832,6 @@ func Run(app engine.App, opts Options) {
 	}
 	attachToastActivation(w, w.engine)
 	w.rearmToastRepeats()
-	// Shown once its first batch is applied (presentFirst), so Windows does not reveal an unpainted window before the app's title bar, menu bar and first views arrive.
-	w.showFirst.arm(opts.Hidden)
 	if opts.test != nil {
 		opts.test.ready <- w
 	} else if args.Task != "" {
@@ -1217,11 +1217,11 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.engine.Resize(driver.Size{Width: size.X, Height: size.Y}, driver.Geometry{})
 	child.engine.SetEnvironment(child.env)
 	child.reportFrameWindow()
-	if opts.TitleBar == driver.TitleBarHidden {
-		child.openTitleBar(!opts.Frame.Move, true)
-	}
 	// Shown with its first batch (presentFirst), as on macOS, and only while its owner shows.
 	child.showFirst.arm(opts.Hidden || !child.parentVisible())
+	if opts.TitleBar == driver.TitleBarHidden {
+		child.openTitleBarHeld(!opts.Frame.Move, true)
+	}
 }
 
 // View is an app in a child window of an embedding host's window, which

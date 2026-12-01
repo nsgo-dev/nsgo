@@ -266,26 +266,45 @@ func shortcutLabel(key string) string {
 // firstShow tracks a newly opened window waiting for its first mount batch before it shows, as macOS's surface.showFirst does.
 type firstShow struct {
 	pending bool
+	// held defers the show while the window is still being placed (hold), and due records that the first batch arrived meanwhile, so release shows it then.
+	held, due bool
 }
 
-func (f *firstShow) arm(hidden bool) { f.pending = !hidden }
+func (f *firstShow) arm(hidden bool) { f.pending, f.due = !hidden, false }
 
-func (f *firstShow) cancel() { f.pending = false }
+func (f *firstShow) cancel() { f.pending, f.due = false, false }
 
 // command cancels the pending show when the app shows, hides, closes or destroys the window itself first.
 func (f *firstShow) command(action driver.WindowAction) {
 	switch action {
 	case driver.WindowShow, driver.WindowOrderFront, driver.WindowHide,
 		driver.WindowClose, driver.WindowDestroy:
-		f.pending = false
+		f.pending, f.due = false, false
 	}
 }
 
-// consume reports whether this batch should show the window, once.
+// consume reports whether this batch should show the window, once. While held, the batch is remembered for release instead.
 func (f *firstShow) consume(closed bool) bool {
 	if !f.pending {
 		return false
 	}
+	if f.held {
+		f.due = true
+		return false
+	}
 	f.pending = false
 	return !closed
+}
+
+// hold defers showing the window while it is placed: a resize there applies the engine's batches at once (resize), which may include the first one.
+func (f *firstShow) hold() { f.held = true }
+
+// release ends hold and reports whether the window should show now, its first batch having been applied while held.
+func (f *firstShow) release(closed bool) bool {
+	f.held = false
+	if !f.due {
+		return false
+	}
+	f.due = false
+	return f.consume(closed)
 }
