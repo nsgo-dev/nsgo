@@ -105,16 +105,16 @@ func chatAuthor(cx *core.Scope, a Author, outgoing bool) core.Node {
 	colors := tonesOf(cx)
 	var mark core.Node
 	if a.Icon != nil && !hasImage(a.Image) {
-		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Accent(), 0.14)} },
 			Children:  []core.Node{ui.Icon(a.Icon, 16, colors.Accent)}}
 	} else {
 		mark = ui.Avatar{Name: a.Name, Image: a.Image, Size: 28}
 	}
-	mark = core.View{ImportantForAccessibility: core.ImportantNoHideDescendants, Style: core.Style{FlexShrink: 0}, Children: []core.Node{mark}}
+	mark = core.View{ImportantForAccessibility: core.ImportantNoHideDescendants, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{mark}}
 	name := ui.Text(a.Name, 13, ui.Semibold, colors.Text)
 	name.MaxLines = 1
-	name.Style.MinWidth, name.Style.FlexShrink = core.Pt(0), 1
+	name.Style.MinWidth, name.Style.FlexShrink = core.Pt(0), core.Shrink(1)
 	children := []core.Node{mark, name}
 	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), Height: core.Pt(28)}
 	if outgoing {
