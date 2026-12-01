@@ -464,6 +464,8 @@ type segWriter struct {
 	start  [2]float32
 	has    bool
 	closed bool // whether the subpath was closed with nothing after
+	// expanded holds the plain ops an arc, ellipse or round rect expands to while add writes them, reused across shapes.
+	expanded []DrawOp
 }
 
 func (w *segWriter) emit(s PathSegment) {
@@ -503,9 +505,8 @@ func (w *segWriter) add(op *DrawOp) {
 		w.begin(op.X1, op.Y1)
 		w.emit(PathSegment{Kind: PathCubicTo, X1: op.X1, Y1: op.Y1, X2: op.X2, Y2: op.Y2, X: op.X, Y: op.Y})
 	case DrawArc:
-		for _, o := range appendEllipseArc(nil, w.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW) {
-			w.add(&o)
-		}
+		w.expanded = appendEllipseArc(w.expanded[:0], w.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW)
+		w.addAll(w.expanded)
 	case DrawRect:
 		x, y, wd, h := op.X, op.Y, op.W, op.H
 		w.moveTo(x, y)
@@ -516,17 +517,22 @@ func (w *segWriter) add(op *DrawOp) {
 		w.moveTo(x, y)
 	case DrawRoundRect:
 		r := op.R
-		for _, o := range appendRoundRect(nil, op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r}) {
-			w.add(&o)
-		}
+		w.expanded = appendRoundRect(w.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
+		w.addAll(w.expanded)
 	case DrawEllipse:
 		w.moveTo(op.X+op.R, op.Y)
-		for _, o := range appendEllipseArc(nil, true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)[1:] {
-			w.add(&o)
-		}
+		w.expanded = appendEllipseArc(w.expanded[:0], true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)
+		w.addAll(w.expanded[1:])
 		w.closePath()
 	case DrawClosePath:
 		w.closePath()
+	}
+}
+
+// addAll writes ops by index, as drawTrack.addAll adds them.
+func (w *segWriter) addAll(ops []DrawOp) {
+	for i := range ops {
+		w.add(&ops[i])
 	}
 }
 

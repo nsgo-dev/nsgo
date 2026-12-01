@@ -16,6 +16,8 @@ type drawTrack struct {
 	pathOps    []pathOp
 	cur, start cpoint // in the canvas's points
 	has        bool
+	// expanded holds the plain ops an arc, ellipse or round rect expands to while add replays them, reused so tracking a shape does not allocate.
+	expanded []DrawOp
 }
 
 type trackState struct {
@@ -143,9 +145,8 @@ func (t *drawTrack) add(op *DrawOp, m canvasMatrix) {
 		}
 		t.cubic(pt(op.X1, op.Y1), pt(op.X2, op.Y2), pt(op.X, op.Y))
 	case DrawArc:
-		for _, o := range appendEllipseArc(nil, t.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW) {
-			t.add(&o, m)
-		}
+		t.expanded = appendEllipseArc(t.expanded[:0], t.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW)
+		t.addAll(t.expanded, m)
 	case DrawRect:
 		x, y, w, h := op.X, op.Y, op.W, op.H
 		t.moveTo(pt(x, y))
@@ -156,17 +157,22 @@ func (t *drawTrack) add(op *DrawOp, m canvasMatrix) {
 		t.moveTo(pt(x, y))
 	case DrawRoundRect:
 		r := op.R
-		for _, o := range appendRoundRect(nil, op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r}) {
-			t.add(&o, m)
-		}
+		t.expanded = appendRoundRect(t.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
+		t.addAll(t.expanded, m)
 	case DrawEllipse:
 		t.moveTo(pt(op.X+op.R, op.Y))
-		for _, o := range appendEllipseArc(nil, true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)[1:] {
-			t.add(&o, m)
-		}
+		t.expanded = appendEllipseArc(t.expanded[:0], true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)
+		t.addAll(t.expanded[1:], m)
 		t.closePath()
 	case DrawClosePath:
 		t.closePath()
+	}
+}
+
+// addAll adds ops through m, by index so no op is copied to the heap. Given t.expanded, they are only moves, lines, cubics and closes, which never expand again, so t.expanded stays as it is while they are added.
+func (t *drawTrack) addAll(ops []DrawOp, m canvasMatrix) {
+	for i := range ops {
+		t.add(&ops[i], m)
 	}
 }
 
