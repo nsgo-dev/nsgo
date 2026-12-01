@@ -169,9 +169,31 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 			t.Errorf("an excluded window has sharing type %d; want none", got)
 		}
 		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture})
-		if got := sharing(); got != sharingReadOnly || s.excludedFromCapture {
+		if got := sharing(); got == sharingNone {
+			// macOS 26 was seen to keep a window that has its window server window at none in a session without a display; the surface then still refuses Scope.Capture, as it is still excluded.
+			if !s.excludedFromCapture {
+				t.Error("a window the window server keeps out of captures says it is not excluded")
+			}
+			t.Log("the window server kept the window's sharing type at none")
+		} else if got != sharingReadOnly || s.excludedFromCapture {
 			t.Errorf("a window no longer excluded has sharing type %d; want read-only", got)
 		}
+
+		// A deferred window, which has no window server window yet, as one about to first show, takes both.
+		deferred := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), true)
+		deferred.Send(sel("setReleasedWhenClosed:"), false)
+		defer apple.OnMain(func() { deferred.Send(selRelease) })
+		s.window = deferred
+		s.setExcludedFromCapture(true)
+		if got := objc.Send[uint](deferred, sel("sharingType")); got != sharingNone || !s.excludedFromCapture {
+			t.Errorf("an excluded deferred window has sharing type %d; want none", got)
+		}
+		s.setExcludedFromCapture(false)
+		if got := objc.Send[uint](deferred, sel("sharingType")); got != sharingReadOnly || s.excludedFromCapture {
+			t.Errorf("a deferred window no longer excluded has sharing type %d; want read-only", got)
+		}
+		s.window = window
 
 		if !s.environment().CanExcludeFromCapture {
 			t.Error("a window of its own says it cannot be excluded from capture")
