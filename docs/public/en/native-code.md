@@ -82,6 +82,21 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 }
 ```
 
+NSGo's `apple` package gives such code what its own backends use, in files built for Apple's targets:
+
+- `apple.NewBlock` and `apple.NewBlockWithCleanup` make the Objective-C blocks that completion handlers and enumerations take. Use them, not purego's `objc.NewBlock`, whose block can point into a Go stack that has since moved. Release the returned block once the API it was passed to has copied it.
+- `apple.OnMain` runs a function on the main thread without waiting, for what only the main thread may call, such as presenting a system picker; the app's own code runs on the engine's goroutine.
+- `apple.WithAutoreleasePool` runs a function in an autorelease pool on one OS thread, for Objective-C calls a goroutine makes, such as appending each frame a capture stream delivers.
+
+```go
+//go:build darwin
+
+handler := apple.NewBlock(func(_ objc.Block, content, err objc.ID) { /* … */ })
+objc.ID(objc.GetClass("SCShareableContent")).Send(sel("getShareableContentWithCompletionHandler:"), handler)
+handler.Release() // the framework copied it
+apple.OnMain(func() { /* present SCContentSharingPicker */ })
+```
+
 `objc.RegisterClass` makes the targets and delegates that callbacks need. For what only Swift reaches, build a dynamic framework with Xcode that exports C functions with `@_cdecl`, declare its binary under `ios` and `ios_simulator` (or `macos_arm64` as a dylib) in a Go package's `nsgo-natives.yaml`, and load it with `purego.Dlopen` from the app's `Frameworks` directory beside the executable ([Native libraries](native-libraries.md#package-and-load)).
 
 ### Windows
