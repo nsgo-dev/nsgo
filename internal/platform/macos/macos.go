@@ -263,6 +263,9 @@ type surface struct {
 	// stops end the surface's observations as it closes.
 	stops  []func()
 	closed bool
+	// refreshes coalesces the refreshes notifications request; headroom rate-limits the environments that change only displays' HDR headroom (refresh.go).
+	refreshes coalescer
+	headroom  headroomGate
 	// pointer is where the window takes the pointer (windowpointer.go).
 	pointer windowPointer
 	// appearance is the one the app forces, host the one an embedding
@@ -555,12 +558,19 @@ func loadAppKit() {
 			v.surface.refresh()
 		}
 	}
+	// A display's brightness ramp or scale change can call it on every frame.
+	requestRefresh := func(self objc.ID, cmd objc.SEL) {
+		apple.Super(self, cmd)
+		if v := views[self]; v != nil {
+			v.surface.requestRefresh()
+		}
+	}
 	classSurface = register("NsgoSurface", nsView, nil, append(common,
 		objc.MethodDef{Cmd: sel("setFrameSize:"), Fn: surfaceSetFrameSize},
 		objc.MethodDef{Cmd: sel("viewDidMoveToWindow"), Fn: surfaceMoved},
 		objc.MethodDef{Cmd: selApply, Fn: surfaceApply},
 		objc.MethodDef{Cmd: sel("viewDidChangeEffectiveAppearance"), Fn: refresh},
-		objc.MethodDef{Cmd: sel("viewDidChangeBackingProperties"), Fn: refresh},
+		objc.MethodDef{Cmd: sel("viewDidChangeBackingProperties"), Fn: requestRefresh},
 		objc.MethodDef{Cmd: sel("acceptsFirstResponder"), Fn: func(objc.ID, objc.SEL) bool { return true }},
 		// It holds selections, but Tab passes it by.
 		objc.MethodDef{Cmd: sel("canBecomeKeyView"), Fn: func(objc.ID, objc.SEL) bool { return false }},
@@ -1250,6 +1260,7 @@ func (s *surface) environment() driver.Environment {
 	thermal, lowPower := apple.ProcessPower()
 	appearance := apple.GoString(s.native.Send(sel("effectiveAppearance")).Send(sel("name")))
 	displays, displayID := displaySnapshot(s.window.Send(sel("screen")))
+	hasCamera := camera.Available()
 	return driver.Environment{
 		DeviceName:       deviceName,
 		DeviceModel:      deviceModel,
@@ -1261,8 +1272,8 @@ func (s *surface) environment() driver.Environment {
 		ScreenColor:      true,
 
 		DiscoverServices:   true,
-		ScanCode:           apple.ScanCamera() != 0,
-		Camera:             apple.ScanCamera() != 0,
+		ScanCode:           hasCamera,
+		Camera:             hasCamera,
 		Speech:             apple.SpeechAvailable(),
 		Speak:              apple.SpeakAvailable(),
 		Audio:              apple.AudioAvailable(),
@@ -1383,6 +1394,7 @@ func (s *surface) refresh() {
 	if s == nil || s.engine == nil || s.settingPanelFrame {
 		return
 	}
+	s.refreshes.done()
 	if lockedPointer.owner == s && !s.canHoldPointer() {
 		s.releasePointer(true)
 	}
@@ -1390,6 +1402,15 @@ func (s *surface) refresh() {
 	env := s.environment()
 	s.reportFrameWindow(env)
 	if !env.Equal(s.env) {
+		if wait, schedule := s.headroom.hold(s.env, env, time.Now()); wait > 0 {
+			if schedule {
+				s.later(wait, func() {
+					s.headroom.fired()
+					s.refresh()
+				})
+			}
+			return
+		}
 		rescale := env.PixelRatio != s.env.PixelRatio
 		redock := s.dock.Edge != driver.WindowPlaceDefault && !slices.Equal(env.Displays, s.env.Displays)
 		s.env = env
@@ -1401,6 +1422,15 @@ func (s *surface) refresh() {
 			s.placeDockedPanel()
 		}
 	}
+}
+
+// requestRefresh refreshes the surface on the main queue's next turn, once however many requests arrive before then. Notifications that can come in storms request it rather than refresh at once: a display's change of parameters, profile or backing scale, and a camera coming or going.
+func (s *surface) requestRefresh() {
+	s.refreshes.request(apple.OnMain, func() {
+		if !s.closed {
+			s.refresh()
+		}
+	})
 }
 
 func (s *surface) reportFrameWindow(env driver.Environment) {
@@ -1449,7 +1479,11 @@ func (s *surface) observe() {
 			case "NSWindowDidEnterFullScreenNotification", "NSWindowDidExitFullScreenNotification":
 				s.fullScreenEntering = false
 			}
-			s.refresh()
+			if name == "NSWindowDidChangeScreenNotification" || name == "NSWindowDidChangeScreenProfileNotification" {
+				s.requestRefresh()
+			} else {
+				s.refresh()
+			}
 			if name == "NSWindowDidEnterFullScreenNotification" || name == "NSWindowDidExitFullScreenNotification" {
 				// AppKit lays the bar out again as it leaves full screen, after the notification. A surface closed by then may have let its window go.
 				apple.OnMain(func() {
@@ -1524,9 +1558,16 @@ func observeApp() {
 	})
 	for _, name := range []string{"NSApplicationDidBecomeActiveNotification", "NSApplicationDidResignActiveNotification",
 		"NSApplicationDidHideNotification", "NSApplicationDidUnhideNotification",
-		"NSApplicationDidChangeOcclusionStateNotification", "NSApplicationDidChangeScreenParametersNotification"} {
+		"NSApplicationDidChangeOcclusionStateNotification"} {
 		apple.Observe(center, apple.Global(appKitPath, name), refresh)
 	}
+	requestRefresh := func() {
+		for s := range surfaces {
+			s.requestRefresh()
+		}
+	}
+	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeScreenParametersNotification"), func(objc.ID) { requestRefresh() })
+	camera.OnChange(requestRefresh)
 	appObserver = objc.ID(classObserver).Send(selNew)
 	ws.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("voiceOverEnabled"), uint(0), uintptr(0))
 }
