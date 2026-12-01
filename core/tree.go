@@ -524,6 +524,7 @@ type handlers struct {
 	wheel                                func(WheelEvent)
 	fileEnter, fileLeave                 func()
 	fileDrop                             func([]string)
+	dragFilesEnd                         func(DragOperation)
 	action                               func(string)
 	canvasAction                         func(CanvasActionEvent)
 	transitionEnd                        func()
@@ -547,7 +548,7 @@ func (h *handlers) empty() bool {
 		h.progress == nil && h.load == nil && h.loadError == nil &&
 		h.pan == nil && h.pinch == nil && h.rotation == nil &&
 		h.wheel == nil &&
-		h.fileEnter == nil && h.fileLeave == nil && h.fileDrop == nil &&
+		h.fileEnter == nil && h.fileLeave == nil && h.fileDrop == nil && h.dragFilesEnd == nil &&
 		h.action == nil && h.canvasAction == nil && h.transitionEnd == nil
 }
 
@@ -2041,6 +2042,9 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	if v.Disabled != nil {
 		t.bindBool(cx, n, v.Disabled, &n.ownProps().Disabled)
 	}
+	if files := v.Desktop.DragFiles; files != nil {
+		cx.renderEffect(func() { t.setDragFiles(n, files()) })
+	}
 	if v.Follow != nil {
 		t.bindFollow(cx, n, v)
 	}
@@ -2136,7 +2140,7 @@ func (t *Tree) setViewParts(n *node, v View) {
 		textSelection: v.OnTextSelection,
 		layout:        v.OnLayout, contextMenu: v.OnContextMenu, touch: v.OnTouch, touchCapture: v.OnTouchCapture,
 		pan: v.OnPan, pinch: v.OnPinch, rotation: v.OnRotation, wheel: v.OnWheel,
-		fileEnter: v.OnFileDragEnter, fileLeave: v.OnFileDragLeave, fileDrop: v.OnFileDrop,
+		fileEnter: v.OnFileDragEnter, fileLeave: v.OnFileDragLeave, fileDrop: v.OnFileDrop, dragFilesEnd: v.Desktop.OnDragFilesEnd,
 		focus: v.OnFocus, blur: v.OnBlur, keyDown: v.OnKeyDown, keyUp: v.OnKeyUp, transitionEnd: v.OnTransitionEnd,
 		action: v.OnAccessibilityAction})
 	if v.Responder != nil || n.nodeExtra != &zeroExtra {
@@ -2148,7 +2152,7 @@ func (t *Tree) setViewParts(n *node, v View) {
 	n.setProps(driver.ViewProps{Role: v.Role, Label: v.Label, Hint: v.Hint, Description: v.AccessibilityDescription,
 		LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: v.TestID, MultiSelectable: v.MultiSelectable, WindowDrag: v.Desktop.WindowDrag, SelectionArea: v.Selectable, PointerEvents: v.PointerEvents, HitSlop: v.HitSlop,
 		DelayLongPress: v.DelayLongPress, NoFocus: v.NoFocus, Ripple: v.Android.Ripple,
-		PanActivation: v.PanActivation, PanScrollHandoff: v.PanScrollHandoff})
+		PanActivation: v.PanActivation, PanScrollHandoff: v.PanScrollHandoff, DragFilesMove: v.Desktop.DragFilesMove})
 	if v.IOS.BackdropMaterial != 0 || v.Android.Elevation != 0 || n.nodeExtra != &zeroExtra {
 		ex := n.ownExtra()
 		ex.material, ex.elevation = v.IOS.BackdropMaterial, v.Android.Elevation
@@ -2624,6 +2628,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	}
 	if ev.Kind == driver.EventKeyUp {
 		t.keyUp(ev)
+		return
+	}
+	// A drag of files out of a view ends with EventOpenURL's kind, an answer that names no view.
+	if ev.Kind == driver.EventDragFilesEnd && ev.ID != 0 {
+		if n := t.node(ev.ID); n != nil && n.h.dragFilesEnd != nil {
+			end := n.h.dragFilesEnd
+			t.within(n.owner, func() { end(DragOperation(ev.Index)) })
+		}
 		return
 	}
 	// A mouse button down shares its kind with EventAlert, which carries no Button: a mouse button down always has Button != MouseButtonNone.
@@ -3386,7 +3398,7 @@ func (n *node) takesPresses() bool {
 func (n *node) events() driver.EventMask {
 	h, s := n.h, n.style
 	if h == &noHandlers && n.cls == nil && n.nodeExtra == &zeroExtra &&
-		!n.panning && !n.pinching && !n.rotating && !n.props.Focusable &&
+		!n.panning && !n.pinching && !n.rotating && !n.props.Focusable && n.props.DragFiles == nil &&
 		n.kind != driver.KindInput && n.kind != driver.KindWeb &&
 		s.Group == "" && s.Hover == nil && s.Focus == nil && s.FocusVisible == nil && s.Active == nil {
 		return 0
@@ -3453,6 +3465,7 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventFileDragEnter, h.fileEnter != nil)
 	bit(driver.EventFileDragLeave, h.fileLeave != nil)
 	bit(driver.EventFileDrop, h.fileDrop != nil)
+	bit(driver.EventDragFilesEnd, n.props.DragFiles != nil)
 	bit(driver.EventAccessibilityAction, h.action != nil || h.canvasAction != nil)
 	if n.native != nil {
 		bit(driver.EventNative, n.native.event != nil)

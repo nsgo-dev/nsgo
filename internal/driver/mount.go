@@ -1199,6 +1199,22 @@ type ViewProps struct {
 	// Ripple is Android's press ripple, nil for none. It is shared and
 	// never changed, as Actions is.
 	Ripple *Ripple
+	// DragFiles are the absolute paths of the local files a drag on the view carries out of the app, on the desktops (core.DesktopViewProps.DragFiles), nil for none; the view's events then hold EventDragFilesEnd. The list is shared and never changed, as Actions is; read it with DragFileList. DragFilesMove lets the destination move them rather than copy them.
+	DragFiles     *[]string
+	DragFilesMove bool
+}
+
+// DragFileList returns the files a drag on the view carries out, or nil.
+func (p *ViewProps) DragFileList() []string {
+	if p.DragFiles == nil {
+		return nil
+	}
+	return *p.DragFiles
+}
+
+// DragsFiles reports whether a drag on a view with events and props p starts a drag of files out of the app now: it offers files and is enabled. A backend starts it once the press moves past its drag distance, so a press that moves less stays a press.
+func DragsFiles(events EventMask, p *ViewProps) bool {
+	return events.Has(EventDragFilesEnd) && p.DragFiles != nil && len(*p.DragFiles) > 0 && !p.Disabled
 }
 
 // HelpText is what a platform with one place for what is read after the

@@ -783,6 +783,25 @@ func (a *App) DropFiles(selector string, uris ...string) {
 	a.dispatch(driver.Event{Kind: driver.EventFileDrop, ID: v.ID, URIs: uris})
 }
 
+// DragFilesOut drags files out of the app from the view selector matches, as a desktop does when the user drags them to Finder, Explorer or another app: from the match or the nearest view around it with Desktop.DragFiles, within the modal it is in. It returns the paths the drag carries, then ends the drag with op, which OnDragFilesEnd receives; DragCancelled is a drag dropped where nothing took the files. It fails when that view offers no files or is disabled, or there is none.
+func (a *App) DragFilesOut(selector string, op core.DragOperation) []string {
+	a.t.Helper()
+	v := a.pick(selector, "view dragging files out", func(m *View) (*View, bool) {
+		for p := m; p != nil; p = p.Parent {
+			if p.Events.Has(driver.EventDragFilesEnd) {
+				return p, !p.disabled(nil) && len(p.Props.DragFileList()) > 0
+			}
+			if p.Kind == KindModal {
+				break
+			}
+		}
+		return nil, false
+	})
+	files := slices.Clone(v.Props.DragFileList())
+	a.dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.ID, Index: int(op)})
+	return files
+}
+
 // Emit reports that the component of the native view selector matches
 // emitted name with data. The view need only be mounted: headless, a
 // component that sizes itself, such as the system's tab bar, has no size.

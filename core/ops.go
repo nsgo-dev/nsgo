@@ -209,6 +209,13 @@ func (t *Tree) setView(n *node, v View) {
 	if v.AccessibilityLevel != nil {
 		p.Level = v.AccessibilityLevel()
 	}
+	p.DragFiles = nil
+	if v.Desktop.DragFiles != nil {
+		if files := v.Desktop.DragFiles(); len(files) > 0 {
+			files = slices.Clone(files)
+			p.DragFiles = &files
+		}
+	}
 	n.setProps(p)
 	var part PartStates
 	if v.PartStates != nil {

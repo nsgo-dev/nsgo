@@ -357,6 +357,12 @@ func (s *Surface) DropFiles(selector string, uris ...string) {
 	s.open().DropFiles(selector, uris...)
 }
 
+// DragFilesOut delegates to App.DragFilesOut in this surface.
+func (s *Surface) DragFilesOut(selector string, op core.DragOperation) []string {
+	s.app.t.Helper()
+	return s.open().DragFilesOut(selector, op)
+}
+
 // AccessibilityAction delegates to App.AccessibilityAction in this surface.
 func (s *Surface) AccessibilityAction(selector, name string) {
 	s.app.t.Helper()

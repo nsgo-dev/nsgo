@@ -139,6 +139,57 @@ func TestFileDropReachesHandlers(t *testing.T) {
 	}
 }
 
+// A view offering files to drag out sends their snapshot and the bit that says it drags files, follows the list as it changes, and hears how the drag ended; an answer to an OpenURL, which shares the kind, names no view and stays an answer.
+func TestDragFilesOutReachesProps(t *testing.T) {
+	var ended []DragOperation
+	var files *Signal[[]string]
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		files = NewSignal(cx, []string{"/tmp/a.mov"})
+		return View{TestID: "thumb", Desktop: DesktopViewProps{DragFiles: files.Get, DragFilesMove: true,
+			OnDragFilesEnd: func(op DragOperation) { ended = append(ended, op) }}}
+	})
+	h.commit()
+	n := h.find("thumb")
+	if got := n.props.DragFileList(); len(got) != 1 || got[0] != "/tmp/a.mov" || !n.props.DragFilesMove {
+		t.Fatalf("props %v move %v", got, n.props.DragFilesMove)
+	}
+	if !n.events().Has(driver.EventDragFilesEnd) || !driver.DragsFiles(n.events(), n.props) {
+		t.Fatalf("mask %b", n.events())
+	}
+	shown := n.props.DragFiles
+	files.Set([]string{"/tmp/a.mov", "/tmp/b.png"})
+	b := h.commit()
+	if n.props.DragFiles == shown || len(n.props.DragFileList()) != 2 {
+		t.Fatalf("changed files %v kept the old snapshot", n.props.DragFileList())
+	}
+	sent := false
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemViewProps && it.ID == n.id && len(it.ViewProps.DragFileList()) == 2 {
+			sent = true
+		}
+	}
+	if !sent {
+		t.Fatal("the changed files were not sent")
+	}
+	files.Set(nil)
+	h.commit()
+	if n.props.DragFiles != nil || n.events().Has(driver.EventDragFilesEnd) {
+		t.Fatalf("no files left %v and mask %b", n.props.DragFileList(), n.events())
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: n.id, Index: driver.DragOperationCopy})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: n.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventOpenURL, Count: 99, Finished: true})
+	if len(ended) != 2 || ended[0] != DragCopied || ended[1] != DragCancelled {
+		t.Fatalf("ended %v", ended)
+	}
+	for op, want := range map[DragOperation]int{DragCancelled: driver.DragOperationNone, DragCopied: driver.DragOperationCopy,
+		DragMoved: driver.DragOperationMove, DragLinked: driver.DragOperationLink} {
+		if int(op) != want {
+			t.Errorf("%v is %d, the driver's %d", op, op, want)
+		}
+	}
+}
+
 func TestAnimatedValuesBindAndRunOnAnAnimator(t *testing.T) {
 	var fade *AnimatedValue
 	var finished []bool

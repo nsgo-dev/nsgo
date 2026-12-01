@@ -1109,7 +1109,7 @@ func takesPointer(v *view) bool {
 			return true
 		}
 	}
-	return false
+	return v.dragsFiles()
 }
 
 // setMenu replaces the application menu; nil is Windows' default, none.

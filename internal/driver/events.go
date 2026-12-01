@@ -326,6 +326,17 @@ const EventKeyDown EventKind = EventKey
 // EventMouseDown reports a mouse button going down on view ID (Button, Count the consecutive click count, Point in the view, Page in its root view, Modifiers the keys held), or with ID 0 when no view under the pointer hears mouse buttons and the surface asked for held mouse buttons (MountItem.HeldMouseButtons). Its bit in a view's mask means the view hears mouse buttons, going down and coming up (EventMouseUp). An EventMask has no room for another kind, so it shares EventAlert's, an answer that names no view and never carries a Button: a mouse button down always has Button != MouseButtonNone.
 const EventMouseDown EventKind = EventAlert
 
+// EventDragFilesEnd reports that a drag of files out of the app, which a press on view ID started from its ViewProps.DragFiles, ended: Index is the DragOperation the destination took, DragOperationNone when the drag was cancelled or dropped where nothing took the files. Its bit in a view's mask means a drag on the view carries files out. An EventMask has no room for another kind, so it shares EventOpenURL's, an answer that names no view: one with an ID is a drag's end.
+const EventDragFilesEnd EventKind = EventOpenURL
+
+// What the destination of a drag of files out of the app did with them, in EventDragFilesEnd's Index, as core.DragOperation.
+const (
+	DragOperationNone = iota
+	DragOperationCopy
+	DragOperationMove
+	DragOperationLink
+)
+
 // EventVideoPlay reports that the platform played video ID, not the app's Paused. It shares EventMenuClosed's kind as EventVideoPause shares EventImageInfo's.
 const EventVideoPlay EventKind = EventMenuClosed
 

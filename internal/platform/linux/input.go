@@ -722,6 +722,7 @@ func (w *window) setupInputs() {
 	gSignalConnect(drag, "drag-update", cbDragUpdate, w.handle)
 	gSignalConnect(drag, "drag-end", cbDragEnd, w.handle)
 	gtkWidgetAddController(w.surface, drag)
+	w.setupFileDrag()
 
 	zoom := gtkGestureZoomNew()
 	gSignalConnect(zoom, "scale-changed", cbZoomChanged, w.handle)
@@ -766,11 +767,19 @@ func (w *window) hitEvent(p driver.Point, kind driver.EventKind) *view {
 	return hit(root, p, func(v *view) bool { return v.events.Has(kind) })
 }
 
-// panDown starts following a drag at p if a view there follows pans.
+// panDown starts following a drag at p if a view there follows pans, or notes the view a drag there would drag files out of.
 func (w *window) panDown(p driver.Point) {
-	w.panning = nil
-	v := w.hitEvent(p, driver.EventPan)
+	w.panning, w.dragOut.from = nil, nil
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	v := hit(root, p, func(v *view) bool { return v.events.Has(driver.EventPan) || v.dragsFiles() })
 	if v == nil {
+		return
+	}
+	if v.dragsFiles() {
+		w.dragOut.from = v // the surface's drag source takes it past GTK's drag threshold
 		return
 	}
 	w.panning = &pan{v: v, start: p, last: p, lastTime: time.Now(), activation: v.props.PanActivation}
@@ -925,7 +934,7 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 		return false
 	}
 	if control := hit(root, at, func(v *view) bool {
-		return v.events.Has(driver.EventPress) || v.events.Has(driver.EventPan) || v.kind == driver.KindInput || v.kind == driver.KindWeb
+		return v.events.Has(driver.EventPress) || v.events.Has(driver.EventPan) || v.dragsFiles() || v.kind == driver.KindInput || v.kind == driver.KindWeb
 	}); control != nil && control != drag && descendant(control, drag) {
 		return false
 	}

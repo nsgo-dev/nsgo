@@ -50,10 +50,10 @@ func gestureView(native objc.ID, kind driver.EventKind) *view {
 }
 
 // startPan follows a mouse down on native for the pan of the view
-// around it, if one pans.
+// around it, if one pans or drags files out.
 func (s *surface) startPan(native, event objc.ID) {
 	s.pan = nil
-	v := gestureView(native, driver.EventPan)
+	v := panView(native)
 	if v == nil {
 		return
 	}
@@ -94,6 +94,12 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 			if p := t.pressed; p != nil && p.pressing.Swap(false) {
 				p.longFired.Store(true)
 				p.pressed(driver.EventPressUp)
+			}
+			// A view offering files drags them out of the app instead: AppKit's session takes the mouse until it ends.
+			if t.view.dragsFiles() {
+				v.surface.pan = nil
+				t.view.dragFilesOut(event)
+				return
 			}
 		case -1:
 			v.surface.pan = nil

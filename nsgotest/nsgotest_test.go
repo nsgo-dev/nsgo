@@ -546,6 +546,38 @@ func TestDropFilesUsesTheNearestEnabledDropAncestor(t *testing.T) {
 	}
 }
 
+// A drag out of the app starts from the nearest view around the match offering files, returns them and ends with the operation given; a view offering none fails the step.
+func TestDragFilesOutUsesTheNearestSource(t *testing.T) {
+	var ended []core.DragOperation
+	presses := 0
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thumb", Style: core.Style{Width: core.Pt(100), Height: core.Pt(40)},
+			OnPress: func(core.PressEvent) { presses++ },
+			Desktop: core.DesktopViewProps{DragFiles: func() []string { return []string{"/rec/take 1.mov"} },
+				OnDragFilesEnd: func(op core.DragOperation) { ended = append(ended, op) }},
+			Children: []core.Node{core.Text{Content: "Recording", TestID: "label"}}}
+	})
+	if got := app.Find("id:thumb").Props.DragFileList(); len(got) != 1 || got[0] != "/rec/take 1.mov" {
+		t.Fatalf("offered %q", got)
+	}
+	got := app.DragFilesOut("id:label", core.DragCopied)
+	if len(got) != 1 || got[0] != "/rec/take 1.mov" || len(ended) != 1 || ended[0] != core.DragCopied {
+		t.Fatalf("dragged %q, ended %v", got, ended)
+	}
+	app.Press("id:thumb")
+	if presses != 1 {
+		t.Fatalf("presses = %d after a drag, want the press to stay one", presses)
+	}
+	if msg := fails(t, func(tb testing.TB) {
+		Start(tb, func(cx *core.Scope) core.Node {
+			return core.View{Desktop: core.DesktopViewProps{DragFiles: func() []string { return nil }},
+				Children: []core.Node{core.Text{Content: "empty", TestID: "label"}}}
+		}).DragFilesOut("id:label", core.DragCopied)
+	}); !strings.Contains(msg, "no view dragging files out matches") {
+		t.Errorf("a drag from a view offering no files failed with %q", msg)
+	}
+}
+
 // Bounds is the frame Press aims at, in surface points: its ancestors' origins less the scroll offsets of the scroll views around it.
 func TestViewBoundsUsesSurfaceCoordinates(t *testing.T) {
 	app := Start(t, func(cx *core.Scope) core.Node {

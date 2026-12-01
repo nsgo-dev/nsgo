@@ -1,6 +1,6 @@
 ---
 title: Drag and drop
-description: Transfer application values between views in one window.
+description: Transfer application values between views in one window, and drag files out of the app.
 group: Core concepts
 order: 57
 ---
@@ -38,6 +38,25 @@ dragdrop.Area{Children: []core.Node{
 
 Targets need `OnDrop` to accept a value. The innermost target gets the first chance; when `Accept` rejects it, an accepting ancestor may take it. `OnEnter`, `OnMove` and `OnLeave` can update the target's appearance. Each event carries `Data`, `Position` in the target and `PagePosition` in the surface. Disabling or removing the active target clears its entered state; release checks acceptance again. A target behind another view, clipped, disabled or below a modal cannot receive the drop.
 
-`OnStart` and `OnEnd` describe the source's session. `OnEnd` receives `Result{Data, Dropped, Target}`. Escape, native touch cancellation, disabling or removing the source, or releasing outside an accepting target ends without dropping. Target placement uses the last committed geometry; native animations between commits are not sampled. This transfers values within the window; system files still use `OnFileDrop`.
+`OnStart` and `OnEnd` describe the source's session. `OnEnd` receives `Result{Data, Dropped, Target}`. Escape, native touch cancellation, disabling or removing the source, or releasing outside an accepting target ends without dropping. Target placement uses the last committed geometry; native animations between commits are not sampled. This transfers values within the window; files from other apps arrive through `OnFileDrop`, and files leave through `Desktop.DragFiles` below.
 
 Keep a menu, keyboard command or accessible action that performs the same operation. Dragging is a shortcut to that action. Tests use `app.DragTo("id:poster", "id:playlist")`, or a selected surface's `DragTo`; TSX tests use `await app.dragTo("id:poster", "id:playlist")`. Both views must already fit in the visible window; the step sends a touch sequence through the responder without synthesizing a drop or scrolling during the drag. See [Testing](testing.md).
+
+## Files out of the app
+
+On macOS, Windows and Linux a view drags files the app made out to Finder, Explorer, a file manager, a mail draft, a chat window or any other app that takes files. `Desktop.DragFiles` returns their absolute paths; the drag starts once the press moves past the platform's drag distance, so a shorter press stays a press:
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+The destination copies the files, or links to them when the user asks for an alias or a shortcut; `DragFilesMove` lets it move them, as Finder and Explorer do within one volume. `OnDragFilesEnd` receives `core.DragCopied`, `DragMoved`, `DragLinked` or `DragCancelled`, for example to remove a moved item from a list. While `DragFiles` returns none, or the view is disabled, the view drags nothing out and keeps its pan. A drop back on the app's own `OnFileDrop` view delivers the files' `file:` URLs. Mobile platforms and the web ignore `DragFiles`. Offer a press, menu item or keyboard command for the same action, such as `desktop.RevealFile`.
+
+`app.DragFilesOut("id:recording", core.DragCopied)` returns the paths the nearest view around the match offers and ends the drag with the operation given; a view's `Props.DragFileList()` shows what it offers.

@@ -127,6 +127,20 @@ func (t *Tree) updateAccessibilityActions(n *node, actions []AccessibilityAction
 	t.touch(n)
 }
 
+// setDragFiles publishes a stable snapshot of the files a drag on n carries out of the app, nil for none.
+func (t *Tree) setDragFiles(n *node, files []string) {
+	if slices.Equal(n.props.DragFileList(), files) && (n.props.DragFiles == nil) == (len(files) == 0) {
+		return
+	}
+	p := n.ownProps()
+	p.DragFiles = nil
+	if len(files) > 0 {
+		snapshot := slices.Clone(files)
+		p.DragFiles = &snapshot
+	}
+	t.touch(n)
+}
+
 // bindAccessibilityText updates a spoken name, hint or description on the same view.
 func (t *Tree) bindAccessibilityText(cx *Scope, n *node, dst *string, text func() string) {
 	if text != nil {

@@ -110,10 +110,14 @@ func (w *window) gestureView(p driver.Point, kind driver.EventKind) *view {
 	return hit(root, p, func(v *view) bool { return v.events.Has(kind) })
 }
 
-// panDown starts following a drag at p, if a view there follows pans.
+// panDown starts following a drag at p, if a view there follows pans or drags files out.
 func (w *window) panDown(p driver.Point) {
 	w.pan = nil
-	v := w.gestureView(p, driver.EventPan)
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	v := hit(root, p, func(v *view) bool { return v.events.Has(driver.EventPan) || v.dragsFiles() })
 	if v == nil {
 		return
 	}
@@ -146,6 +150,18 @@ func (w *window) panMove(p driver.Point) {
 	if !g.active {
 		switch g.activation.Decide(d) {
 		case 1:
+			if g.v.dragsFiles() {
+				// The view drags its files out of the app instead, which takes the mouse until the drag ends.
+				w.endPan()
+				w.pressCancel()
+				w.dragFilesOut(g.v)
+				// The button went up within the drag, which kept its release from the window.
+				w.mouseButtonUp(driver.MouseButtonLeft, p)
+				if !touchMouse() {
+					w.touch(w.fingers.Up(p))
+				}
+				return
+			}
 			g.active = true
 			g.last, g.lastTime, g.lastPage = d, now, p
 			w.pressCancel() // the pan took the press

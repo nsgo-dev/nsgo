@@ -720,6 +720,7 @@ func bind() {
 	bindRasterGTK()
 	bindDecor()
 	bindFileDrop()
+	bindFileDrag()
 	bindPaste()
 	bindSystem()
 	bindEditing()

@@ -494,6 +494,7 @@ func loadAppKit() {
 	}
 	common = append(common, accessMethods()...)
 	common = append(common, axScrollMethods()...)
+	common = append(common, fileDragMethods()...)
 	classView = register("NsgoView", nsView, nil, append(common, focusMethods()...))
 	// NSGo's own windows place the traffic lights again after each layout
 	// pass: macOS 27's AppKit puts them back whenever it lays the title
@@ -3089,7 +3090,7 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 			if v.kind == driver.KindVideo && v.native != n {
 				return hit // the player's controls
 			}
-			if (v.pressable() || v.events.Has(driver.EventPan)) && v.native == n {
+			if (v.pressable() || v.events.Has(driver.EventPan) || v.dragsFiles()) && v.native == n {
 				if v.glassInteractive && v.glassContent != 0 {
 					return v.glassContent
 				}

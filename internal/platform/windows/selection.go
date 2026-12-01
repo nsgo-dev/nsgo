@@ -34,7 +34,7 @@ func (w *window) areaAt(p driver.Point) *view {
 		case v.kind == driver.KindInput || v.kind == driver.KindWeb || v.kind == driver.KindNative:
 			return textselect.Keeps
 		case v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
-			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan):
+			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) || v.dragsFiles():
 			return textselect.Keeps
 		case v.props.SelectionArea:
 			return textselect.Area
