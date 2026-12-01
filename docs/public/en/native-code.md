@@ -45,11 +45,11 @@ core.Native{
 
 ### A window's handle
 
-`Window.NativeHandle` returns what system APIs take to name one of the app's windows or panels, once its platform has created it: on macOS `Handle` is the `NSWindow`'s `windowNumber`, the `CGWindowID` that ScreenCaptureKit and `CGWindowListCopyWindowInfo` match, and `Object` the `NSWindow` itself, for AppKit calls in a native component on the main thread; on Windows `Handle` is the top-level `HWND`; on X11 it is the window's XID. It is tracked, so an effect hears it arrive. It returns false on a closed window, on Wayland, which gives a window no global ID, and on phones, the web and in `nsgotest`.
+`desktop.NativeWindow(cx)` returns what system APIs take to name the window or panel `cx`'s view is in, and `Window.NativeHandle` the same for a window or panel the app holds, once its platform has created it: on macOS `Handle` is the `NSWindow`'s `windowNumber`, the `CGWindowID` that ScreenCaptureKit and `CGWindowListCopyWindowInfo` match, and `Object` the `NSWindow` itself, for AppKit calls in a native component on the main thread; on Windows `Handle` is the top-level `HWND`; on X11 it is the window's XID, which GTK creates as the window first shows, so a window opened hidden has none until then. `desktop.NativeWindow` also reaches the main window that Windows and Linux open for `nsgo.Run(Root)`, for which `desktop.MainWindow` returns nil. Both are tracked, so an effect hears the handle arrive. They return false on a closed window, in the app's own scope where that is no window, on Wayland, which gives a window no global ID, on phones, on the web and in `nsgotest`'s headless model, where `App.SetWindowEnvironment` gives one window a handle.
 
 ```go
 cx.Effect(func() {
-	h, ok := desktop.MainWindow(cx).NativeHandle()
+	h, ok := desktop.NativeWindow(cx) // or w.NativeHandle() for a window the app opened
 	if !ok {
 		return // not created yet, closed, or no handle on this platform
 	}
