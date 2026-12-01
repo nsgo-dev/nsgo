@@ -52,6 +52,7 @@ cd hello
 | `app.go` | 应用，一个计数器：一个 `Root` 组件，以及调用 `nsgo.Run(Root)` 的 `main` |
 | `app_test.go` | 一个按下按钮的测试 |
 | `nsgo.yaml` | 应用的名称、id、版本和目标 |
+| `.gitignore` | 忽略 `nsgo` 写入的 `.nsgo/` 和 `dist/`；目录里已有的 `.gitignore` 保持不变 |
 | `go.mod` | 模块，名称取自 `-module`，未指定时取目录名；依赖运行 `init` 的那个 NSGo，并把它作为工具运行 |
 | `go.sum` | 应用所需依赖的校验和，由 `init` 用 `go mod tidy` 填好 |
 

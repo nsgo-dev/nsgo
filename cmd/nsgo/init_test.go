@@ -248,6 +248,44 @@ func TestInitDevelopmentBuildPrintsGoGet(t *testing.T) {
 	}
 }
 
+// Every template writes a .gitignore for .nsgo/ and dist/, which nsgo writes into any app, and keeps one the directory already has, warning when it lacks either (#2830).
+func TestInitWritesGitignore(t *testing.T) {
+	offlineInit(t, "", "off")
+	t.Setenv("NSGO_DELEGATED", "1")
+	for _, kind := range templates {
+		t.Run(kind, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "hello")
+			if err := initApp(t.Context(), dir, "Hello", "", kind); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || string(got) != ".nsgo/\ndist/\n" {
+				t.Errorf(".gitignore = %q, %v; want .nsgo/ and dist/", got, err)
+			}
+		})
+		for _, c := range []struct{ name, ignore, warning string }{
+			{"complete", "*.log\n/.nsgo\ndist\n", ""},
+			{"partial", "*.log\n.nsgo/\n", "does not ignore dist/"},
+			{"unrelated", "*.log\n", "does not ignore .nsgo/ or dist/"},
+		} {
+			t.Run(kind+"/"+c.name, func(t *testing.T) {
+				dir := t.TempDir()
+				writeFiles(t, dir, map[string]string{".gitignore": c.ignore})
+				var err error
+				out := captureStderr(t, func() { err = initApp(t.Context(), dir, "Hello", "", kind) })
+				if err != nil {
+					t.Fatalf("init refused a directory with a .gitignore: %v", err)
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || string(got) != c.ignore {
+					t.Errorf(".gitignore = %q, %v; want it kept as %q", got, err, c.ignore)
+				}
+				if c.warning == "" && strings.Contains(out, "does not ignore") || c.warning != "" && !strings.Contains(out, c.warning) {
+					t.Errorf("init printed\n%s\nwant warning %q", out, c.warning)
+				}
+			})
+		}
+	}
+}
+
 func TestRequirableVersion(t *testing.T) {
 	for version, want := range map[string]bool{
 		"v0.31.0": true, "v0.31.1-0.20261120000000-0123456789ab": true, "v2.0.0+incompatible": true,

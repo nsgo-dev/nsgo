@@ -22,7 +22,7 @@ Bind translated control words with their `…Func` fields to keep focus and inpu
 ## Create and run
 
 ```sh
-nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, go.mod pinning this nsgo; -template tsx or -template mixed
+nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, .gitignore, go.mod pinning this nsgo; -template tsx or -template mixed
 cd hello
 nsgo dev           # hot reload; -target web, ios_simulator, android, tvos_simulator, watchos_simulator
 nsgo doctor        # which targets this machine builds and runs, and what it lacks

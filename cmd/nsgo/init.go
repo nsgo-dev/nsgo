@@ -40,9 +40,7 @@ func moduleCollidesWithStd(path string) bool {
 	return false
 }
 
-// initApp writes a new app of template kind into dir: nsgo.yaml, a main
-// package and tests; a TSX app's entry, its tests, tsconfig.json and
-// .gitignore. Outside any module, or with -module, it writes the app's go.mod too, and completeModule then makes the module build.
+// initApp writes a new app of template kind into dir: nsgo.yaml, a main package, tests and a .gitignore for what the tool writes; a TSX app's entry, its tests and tsconfig.json. Outside any module, or with -module, it writes the app's go.mod too, and completeModule then makes the module build. A .gitignore already in dir, such as a repository's own, is kept, with a warning naming the entries it lacks.
 func initApp(ctx context.Context, dir, name, module, kind string) error {
 	if name == "" {
 		var err error
@@ -77,7 +75,7 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	files := map[string]*template.Template{"nsgo.yaml": initYAML, "app.go": initApp_, "app_test.go": initTest}
+	files := map[string]*template.Template{"nsgo.yaml": initYAML, "app.go": initApp_, "app_test.go": initTest, ".gitignore": initIgnore}
 	if kind != "go" {
 		files = map[string]*template.Template{"nsgo.yaml": initYAML, "main.go": initTSXMain, "App.tsx": initTSX,
 			"app.test.tsx": initTSXTest, "tsconfig.json": initTSConfig, ".gitignore": initIgnore}
@@ -87,6 +85,12 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 	}
 	if newModule {
 		files["go.mod"] = initMod
+	}
+	ignore := filepath.Join(dir, ".gitignore")
+	if _, err := os.Stat(ignore); err == nil {
+		delete(files, ".gitignore")
+	} else {
+		ignore = ""
 	}
 	names := slices.Sorted(maps.Keys(files))
 	for _, file := range names {
@@ -106,6 +110,15 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 			return err
 		}
 		done("create %s", rel(filepath.Join(dir, file)))
+	}
+	if ignore != "" {
+		lacks, err := gitignoreLacks(ignore)
+		if err != nil {
+			return err
+		}
+		if len(lacks) > 0 {
+			warn("%s is kept and does not ignore %s, which nsgo writes", rel(ignore), strings.Join(lacks, " or "))
+		}
 	}
 	if err := completeModule(ctx, dir, enclosing, newModule); err != nil {
 		return err
@@ -462,6 +475,26 @@ var initTSConfig = template.Must(template.New("tsconfig").Parse(`{
 }
 `))
 
-var initIgnore = template.Must(template.New("ignore").Parse(`.nsgo/
-dist/
-`))
+// ignoredDirs are the directories nsgo writes into an app, the tool's own files and build's packages, which the .gitignore init writes lists.
+var ignoredDirs = []string{".nsgo/", "dist/"}
+
+var initIgnore = template.Must(template.New("ignore").Parse(strings.Join(ignoredDirs, "\n") + "\n"))
+
+// gitignoreLacks is the ignoredDirs the .gitignore at path has no line for, written as dir, dir/, /dir or /dir/.
+func gitignoreLacks(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for line := range strings.Lines(string(data)) {
+		have[strings.Trim(strings.TrimSpace(line), "/")] = true
+	}
+	var lacks []string
+	for _, d := range ignoredDirs {
+		if !have[strings.TrimSuffix(d, "/")] {
+			lacks = append(lacks, d)
+		}
+	}
+	return lacks, nil
+}

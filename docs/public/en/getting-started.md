@@ -52,6 +52,7 @@ cd hello
 | `app.go` | The app, a counter: a `Root` component and `main`, which calls `nsgo.Run(Root)` |
 | `app_test.go` | A test that presses the button |
 | `nsgo.yaml` | The app's name, id, version and targets |
+| `.gitignore` | Ignores `.nsgo/` and `dist/`, which `nsgo` writes; a `.gitignore` already in the directory is kept |
 | `go.mod` | The module, named by `-module` or else after the directory, requiring the NSGo that ran `init` and running it as a tool |
 | `go.sum` | The checksums of what the app needs, which `init` fills with `go mod tidy` |
 
