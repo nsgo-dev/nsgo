@@ -374,6 +374,8 @@ func TestInitNSGoTemplateName(t *testing.T) {
 		addTemplateVersion(t, proxy, nsgoModule, version, map[string][]byte{
 			"tsx/nsgo.yaml": []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
 			"tsx/main.go":   []byte("package main\nfunc main() { println(\"" + version + "\") }\n"),
+			// A template named with a version requires NSGo at that version, whose nsgo tool the app's go.mod then names.
+			"../cmd/nsgo/main.go": []byte("package main\nfunc main() {}\n"),
 		})
 	}
 	// main resolves to v1.0.0, older than the latest release, as main's tip does to a pseudo-version.
