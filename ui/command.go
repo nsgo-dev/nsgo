@@ -48,6 +48,11 @@ type Command struct {
 	TestID string
 	// Style merges over the palette's.
 	Style core.Style
+	// Header shows above the search bar, Footer under the rows and SearchSuffix at the field's end, as base.Command's; EmptyView takes the place of Empty's words while none matches.
+	Header, Footer, SearchSuffix, EmptyView core.Node
+	// RenderItem draws a row in place of CommandRow, which it may wrap, and RenderGroup a section's heading in place of its text, in the palette's row and heading boxes.
+	RenderItem  func(base.CommandEntry) core.Node
+	RenderGroup func(base.CommandGroup) core.Node
 }
 
 // Render implements core.Node.
@@ -75,6 +80,14 @@ func (c Command) Render(cx *core.Scope) core.Node {
 	}
 	group, groupLook := listGroupStyle(cx)
 	group.Padding = core.Symmetric(8, 10)
+	emptyView := c.EmptyView
+	if emptyView == nil {
+		emptyView = commandMessage(cx, empty)
+	}
+	renderItem := c.RenderItem
+	if renderItem == nil {
+		renderItem = func(e base.CommandEntry) core.Node { return CommandRow(cx, e) }
+	}
 	return base.Command{Items: c.Items, Query: c.Query, DefaultQuery: c.DefaultQuery, OnQueryChange: c.OnQueryChange, Filter: c.Filter, NoFilter: c.NoFilter,
 		Placeholder: placeholder, SearchLabel: searchLabel, AutoFocus: c.AutoFocus, Ref: c.Ref, OnSelect: c.OnSelect, OnHighlightChange: c.OnHighlightChange,
 		OnCancel: c.OnCancel, ExpandOnSearch: c.ExpandOnSearch, ExpandedStyle: expanded, Loading: c.Loading, Error: c.Error,
@@ -94,9 +107,9 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			return core.Style{Focus: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Checked: &core.Style{Background: Alpha(colors.Text(), 0.04)}}
 		},
 		GroupStyle: group, GroupStyleFunc: groupLook, NoSeparator: true,
-		Empty: commandMessage(cx, empty), Pending: commandMessage(cx, loading),
+		Empty: emptyView, Pending: commandMessage(cx, loading),
 		RenderError: func(message string) core.Node { return commandMessage(cx, message) },
-		RenderItem:  func(e base.CommandEntry) core.Node { return commandRow(cx, e) }}
+		Header:      c.Header, Footer: c.Footer, SearchSuffix: c.SearchSuffix, RenderItem: renderItem, RenderGroup: c.RenderGroup}
 }
 
 // commandMessage is what shows in a palette's rows' place.
@@ -106,8 +119,8 @@ func commandMessage(cx *core.Scope, text string) core.Node {
 			StyleFunc: Colored(ColorsOf(cx).Muted)}}}
 }
 
-// commandRow draws what a palette's row shows.
-func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
+// CommandRow draws what a Command's row shows: e's leading content or icon, its label over its description, then its Trailing and shortcut. A RenderItem may wrap it.
+func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 	colors := ColorsOf(cx)
 	var children []core.Node
 	switch {

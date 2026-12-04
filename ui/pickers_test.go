@@ -232,6 +232,50 @@ func TestCommandDialogCancelsAfterClearing(t *testing.T) {
 	})
 }
 
+func TestCommandDialogTakesTheAppsParts(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var open *core.Signal[bool]
+		ran, toggled := "", false
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return CommandDialog{Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Command: Command{
+				Items: func() []base.CommandItem {
+					return []base.CommandItem{{ID: "a", Label: "Alpha", Group: "Letters"}, {ID: "b", Label: "Beta", Group: "Letters"}}
+				},
+				OnSelect:     func(id string) { ran = id },
+				Header:       core.Text{Content: "Top"},
+				Footer:       core.Text{Content: "2 results"},
+				SearchSuffix: IconButton{Icon: lucide.CaseSensitive, Label: "Match case", OnPress: func() { toggled = !toggled }},
+				EmptyView:    Button{Text: "Search everywhere"},
+				RenderGroup:  func(g base.CommandGroup) core.Node { return core.Text{Content: g.Heading + " (2)"} },
+				RenderItem: func(e base.CommandEntry) core.Node {
+					return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{CommandRow(cx, e), core.Text{Content: "row " + e.ID}}}
+				},
+			}}
+		})
+		for _, want := range []string{"text:Top", "text:2 results", "text:Letters (2)", "text:row a", "text:Alpha"} {
+			app.Find(want)
+		}
+		app.Press("label:Match case")
+		if !toggled {
+			t.Fatal("the field's suffix did not take the press")
+		}
+		app.Key("down")
+		app.Key("enter")
+		if ran != "b" {
+			t.Fatalf("Return ran %q", ran)
+		}
+		app.Press("role:option Alpha")
+		if ran != "a" {
+			t.Fatalf("a press ran %q", ran)
+		}
+		app.Type("role:textbox", "zz")
+		if !app.Exists("text:Search everywhere") || app.Exists("text:No matching commands") {
+			t.Fatal("EmptyView did not take the words' place")
+		}
+	})
+}
+
 func TestCommandDialogFitsTheFieldUntilASearch(t *testing.T) {
 	var open *core.Signal[bool]
 	app, _ := start(t, envs()[0].Environment, func(cx *core.Scope) core.Node {
