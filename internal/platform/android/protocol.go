@@ -638,6 +638,9 @@ const capFetchNoRedirect = 64
 // capDataSync is the fourth capability byte's bit for a runtime that reads extDataSync and runs DataSyncService (Protocol.CAP_DATA_SYNC): Go sends extDataSync only when this bit is set.
 const capDataSync = 128
 
+// capNowPlaying is the fifth capability byte's bit for a runtime that reads extNowPlaying and publishes through a MediaSession (Protocol.CAP_NOW_PLAYING): older runtimes omit the fifth byte and report Env.CanShowNowPlaying false.
+const capNowPlaying = 1
+
 // readEnvironmentCapabilities reads the environment as readEnvironment does, with the third and fourth capability bytes, which say what the runtime itself can do (cap* bits) rather than the device, so they stay out of driver.Environment.
 func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	env := driver.Environment{
@@ -740,6 +743,12 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	if len(r.buf) > 0 {
 		fourth = r.byte()
 	}
+	// The fourth capability byte's bits are all taken; a fifth ends the environment, so a runtime built before it reads as having none of them. Its bits: capNowPlaying.
+	var fifth byte
+	if len(r.buf) > 0 {
+		fifth = r.byte()
+	}
+	env.NowPlaying = fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
 	return env, third, fourth
 }
 
