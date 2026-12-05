@@ -306,6 +306,8 @@ const (
 	EventTrayVisible
 	// EventIdleTime answers ItemIdleTime Count. Finished reports availability, and Duration is the time since the user's last input in any app. It has no EventMask bit.
 	EventIdleTime
+	// EventSelectionAction is a custom action chosen from a selection area's native selection menu (Text is the SelectionAction's ID). It has no EventMask bit.
+	EventSelectionAction
 )
 
 // SharedItem is text or a file copied from an incoming share.
