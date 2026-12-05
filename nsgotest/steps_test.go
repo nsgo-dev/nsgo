@@ -697,6 +697,60 @@ func TestSelectableAreaClipboardAndFormats(t *testing.T) {
 	}
 }
 
+// SelectionBounds reports the tight glyph box of the selected range rather than the whole text frame.
+func TestSelectableAreaSelectionBounds(t *testing.T) {
+	var sel core.TextSelection
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:          "area",
+			Selectable:      true,
+			OnTextSelection: func(s core.TextSelection) { sel = s },
+			Style:           core.Style{Width: core.Pt(400)},
+			Children: []core.Node{
+				core.Text{
+					Content: "Prefix words followed by target phrase and trailing words",
+					Style:   core.Style{Width: core.Pt(400)},
+				},
+				core.Text{
+					Content: "Next paragraph",
+				},
+			},
+		}
+	})
+	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 25, "text:Prefix words followed by target phrase and trailing words", 38)
+	if sel.Text != "target phrase" {
+		t.Fatalf("sel.Text = %q, want %q", sel.Text, "target phrase")
+	}
+	if sel.SelectionBounds.Size.Width <= 0 || sel.SelectionBounds.Size.Height <= 0 {
+		t.Fatalf("SelectionBounds = %+v, want non-empty tight box", sel.SelectionBounds)
+	}
+	if sel.SelectionBounds.Origin.X <= sel.Bounds.Origin.X {
+		t.Errorf("SelectionBounds.Origin.X = %v, want > Bounds.Origin.X (%v)", sel.SelectionBounds.Origin.X, sel.Bounds.Origin.X)
+	}
+	if sel.SelectionBounds.Size.Width >= sel.Bounds.Size.Width {
+		t.Errorf("SelectionBounds.Size.Width = %v, want < full text Bounds.Size.Width (%v)", sel.SelectionBounds.Size.Width, sel.Bounds.Size.Width)
+	}
+	if sel.FocusBounds.Size.Width != 0 || sel.FocusBounds.Size.Height <= 0 {
+		t.Fatalf("forward FocusBounds = %+v, want zero-width line-high caret", sel.FocusBounds)
+	}
+	if wantX := sel.SelectionBounds.Origin.X + sel.SelectionBounds.Size.Width; sel.FocusBounds.Origin.X != wantX {
+		t.Errorf("forward FocusBounds.Origin.X = %v, want selection right edge %v", sel.FocusBounds.Origin.X, wantX)
+	}
+	// Reverse selection places FocusBounds on the left (focus) end.
+	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 38, "text:Prefix words followed by target phrase and trailing words", 25)
+	if sel.FocusBounds.Origin.X != sel.SelectionBounds.Origin.X {
+		t.Errorf("reverse FocusBounds.Origin.X = %v, want selection left edge %v", sel.FocusBounds.Origin.X, sel.SelectionBounds.Origin.X)
+	}
+	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 25, "text:Next paragraph", 0)
+	if len(sel.Ranges) != 1 || sel.FocusBounds.Origin.Y < sel.SelectionBounds.Origin.Y+sel.SelectionBounds.Size.Height {
+		t.Fatalf("focus at the start of the next text = %+v, selected glyphs = %+v, ranges = %v", sel.FocusBounds, sel.SelectionBounds, sel.Ranges)
+	}
+	app.Key("Escape")
+	if sel.SelectionBounds != (core.Bounds{}) || sel.FocusBounds != (core.Bounds{}) {
+		t.Errorf("cleared bounds = (%+v, %+v), want zero", sel.SelectionBounds, sel.FocusBounds)
+	}
+}
+
 // An app looks up what the user selected in the system's dictionary, at the selection's box in the surface; a platform without the panel shows none.
 func TestLookUpTheSelection(t *testing.T) {
 	for _, can := range []bool{true, false} {
