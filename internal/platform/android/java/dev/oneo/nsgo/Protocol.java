@@ -253,6 +253,8 @@ final class Protocol {
     static final int CAP_WEB_SUBRESOURCES = 2;
     /** The fifth capability byte's bit for a runtime that reads WEB_SNAPSHOT and answers it with CAPTURE_REPLY (capWebSnapshot in protocol.go); Go sends the command only to a runtime that sets it. */
     static final int CAP_WEB_SNAPSHOT = 1;
+    /** The fifth capability byte's bit for a runtime that reads ITEM_NOW_PLAYING and runs MediaPlaybackService (capNowPlaying in protocol.go). */
+    static final int CAP_NOW_PLAYING = 4;
     /** A full native tree follows: surface ID and its attachment generation (ViewAttachment). */
     static final int EXT_SURFACE_RESET = 11;
     /** Answers a PHYSICAL_KEY down that asked: surface, request and whether the focused view consumed it (HardwareKeys). */
@@ -567,6 +569,7 @@ final class Protocol {
     static final int ITEM_SYSTEM_GESTURES = 121;
     static final int ITEM_HAPTIC_PATTERN = 124;
     static final int ITEM_EDIT_MENU = 126;
+    static final int ITEM_NOW_PLAYING = 131;
     static final int ITEM_CAPTURE = 132;
     static final int ITEM_SAVE_PHOTO = 136;
 
@@ -635,6 +638,8 @@ final class Protocol {
     static final int EVENT_SCROLL = 11;
     /** A video paused by the system or its native controls; index is the reason. */
     static final int EVENT_VIDEO_PAUSE = 42;
+    /** System media transport command from MediaSession / MediaStyle notification; index is MediaCommandKind, time is seek position in ms. */
+    static final int EVENT_MEDIA_COMMAND = 108;
     static final int EVENT_LOAD_START = 12;
     static final int EVENT_PROGRESS = 13;
     static final int EVENT_LOAD = 14;
