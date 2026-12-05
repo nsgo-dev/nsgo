@@ -20,6 +20,7 @@ import (
 //
 //	listen PORT [WANT_PORT] [STARTS_FILE] [CHILD_PID_FILE]
 //	exit
+//	exists FILE
 //	sleep
 //
 // listen serves 200 on PORT, after checking that WANT_PORT (0 for none) accepts connections, appending a line to STARTS_FILE, and starting a sleep child that writes its pid to CHILD_PID_FILE (each "-" for none).
@@ -31,6 +32,12 @@ func TestDevServiceHelper(t *testing.T) {
 	switch args[0] {
 	case "exit":
 		os.Exit(3)
+	case "exists":
+		// A ready command: exits 0 once the file named after it exists.
+		if _, err := os.Stat(args[1]); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(time.Hour)
 		os.Exit(0)
@@ -212,12 +219,68 @@ func TestDevServiceRestartsOnWatchedChange(t *testing.T) {
 	}
 }
 
+func TestDevServiceReadyCommand(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	dir := t.TempDir()
+	port, starts := freePort(t), filepath.Join(dir, "starts")
+	// The command answers only once the service has written starts, whatever else listens.
+	p := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", port, "0", starts, "-"), Ready: helperRun("exists", starts)})
+	ds, err := startDevServices(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ds.stop()
+	if _, err := os.Stat(starts); err != nil {
+		t.Fatalf("startDevServices returned before the ready command could answer: %v", err)
+	}
+}
+
+func TestDevServiceReadyCommandFails(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	missing := filepath.Join(t.TempDir(), "never")
+	if devServiceReady(ctx, helperRun("exists", missing), t.TempDir()) {
+		t.Fatal("a ready command that exits 1 answered")
+	}
+	if err := os.WriteFile(missing, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !devServiceReady(ctx, helperRun("exists", missing), t.TempDir()) {
+		t.Fatal("a ready command that exits 0 did not answer")
+	}
+}
+
+func TestReloadDevServices(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	dir := t.TempDir()
+	oldPort, newPort := freePort(t), freePort(t)
+	cur := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", oldPort, "0", "-", "-"), Ready: "127.0.0.1:" + oldPort})
+	ds, err := startDevServices(t.Context(), cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := servicesProject(dir, cur.Dev.Services...)
+	if got := reloadDevServices(t.Context(), ds, cur, same); got != ds || !listening(oldPort) {
+		ds.stop()
+		t.Fatal("reloading the same dev.services restarted them")
+	}
+	next := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", newPort, "0", "-", "-"), Ready: "127.0.0.1:" + newPort})
+	got := reloadDevServices(t.Context(), ds, cur, next)
+	defer got.stop()
+	if got == ds || listening(oldPort) || !listening(newPort) {
+		t.Fatalf("after changing dev.services, the old one listens %v and the new one %v", listening(oldPort), listening(newPort))
+	}
+}
+
 func TestDevServiceEnv(t *testing.T) {
 	got := devServiceEnv(map[string]string{"SERVER_URL": "http://localhost:8080", "A": "1"})
 	if want := []string{"A=1", "SERVER_URL=http://localhost:8080"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("devServiceEnv = %v, want %v", got, want)
 	}
-	opts := devOptions{server: &devServer{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}, token: "t"}, env: got}
+	srv := &devServer{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}, token: "t"}
+	srv.setAppEnv(got)
+	opts := devOptions{server: srv}
 	env := strings.Join(devEnv(opts), "\n")
 	if !strings.Contains(env, "SERVER_URL=http://localhost:8080") {
 		t.Errorf("devEnv lacks dev.env: %s", env)
