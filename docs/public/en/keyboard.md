@@ -15,6 +15,8 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 ```
 
 - `mod` is Command on Apple platforms and Control elsewhere.
+- Write `+` for the plus key alone and `mod++` or `shift++` with modifiers. `Mod + +` is the same shortcut as `mod++`.
+  A literal plus is not shorthand for the US layout's `shift+=`.
 - `cx.OnKeyWith` takes options, such as a `Title` that lists the shortcut in iPad's keyboard menu.
 - `cx.KeyLabel` writes a shortcut the platform's way, such as `⌘K` or `Ctrl+K`.
 - The application menu's edit items act on the focused field.
