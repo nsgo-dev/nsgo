@@ -800,6 +800,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      *
      * The host owns the mediaPlayback foreground service and retains the view and engine. The view keeps its Activity as its context, so the host calls detachFromEngine or engine.destroy from that Activity's onDestroy. Explicit detachFromEngine (or stop) still releases the tree. Turning this off also releases the tree if the host-owned view is outside its window; call attachToEngine again when putting the view back. Defaults to false. Call on the UI thread.
      */
+    void mediaCommand(long revision, int cmdKind, long positionMs) {
+        event(Protocol.EVENT_MEDIA_COMMAND, 0, revision, 0, 0, "", 0, 0, cmdKind,
+                0, 0, 0, 0, null, positionMs, 0, false, "", false);
+    }
+
     public void setBackgroundVideoPlaybackEnabled(boolean enabled) {
         if (backgroundVideoPlayback == enabled) return;
         backgroundVideoPlayback = enabled;
@@ -1762,8 +1767,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT and Protocol.CAP_WEB_SUBRESOURCES.
-            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES);
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES and Protocol.CAP_NOW_PLAYING.
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -4237,6 +4242,39 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_CLOSE_NOTIFICATION:
                 Notifications.close(getContext(), Protocol.readString(in));
                 break;
+            case Protocol.ITEM_NOW_PLAYING: {
+                long rev = in.readInt() & 0xffffffffL;
+                int flags = in.readUnsignedByte();
+                boolean present = Protocol.flag(flags, 0);
+                boolean handlesCommands = Protocol.flag(flags, 1);
+                if (!present) {
+                    MediaPlaybackService.clear(this);
+                    setBackgroundVideoPlaybackEnabled(false);
+                } else {
+                    String title = Protocol.readString(in);
+                    String artist = Protocol.readString(in);
+                    String album = Protocol.readString(in);
+                    long durationMs = in.readLong();
+                    long positionMs = in.readLong();
+                    float rate = in.readFloat();
+                    int cmdCount = in.readInt();
+                    byte[] cmds = new byte[Math.max(0, Math.min(cmdCount, 64))];
+                    for (int i = 0; i < cmdCount; i++) {
+                        int b = in.readUnsignedByte();
+                        if (i < cmds.length) cmds[i] = (byte) b;
+                    }
+                    int artLen = in.readInt();
+                    byte[] art = null;
+                    if (artLen > 0) {
+                        art = new byte[artLen];
+                        in.readFully(art);
+                    }
+                    setBackgroundVideoPlaybackEnabled(true);
+                    MediaPlaybackService.update(getContext(), this, rev, handlesCommands,
+                            title, artist, album, durationMs, positionMs, rate, cmds, art);
+                }
+                break;
+            }
             case Protocol.ITEM_BADGE:
                 Notifications.badge = in.readInt();
                 break;

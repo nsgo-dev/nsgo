@@ -626,6 +626,9 @@ const capWebSnapshot = 1
 // capWebSubresources is the fifth capability byte's bit for a runtime that reads WebConfig.Subresources after a web view's headers and refuses the requests it does not allow (Protocol.CAP_WEB_SUBRESOURCES): one built before it would misread the rest of the batch, so Go sends it no policy and the view no page (filterWebSubresources).
 const capWebSubresources = 2
 
+// capNowPlaying is the fifth capability byte's bit for a runtime that reads ItemNowPlaying and runs MediaPlaybackService (Protocol.CAP_NOW_PLAYING).
+const capNowPlaying = 4
+
 // readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot and capWebSubresources.
 func readFifthCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
@@ -868,6 +871,10 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 	if ev.Kind == driver.EventAccessibilityAction && data != "" {
 		// A canvas node action carries its node ID in data and optional progress flag in finished.
 		ev.CanvasNode, ev.HasValue, ev.Finished, data = data, ev.Finished, false, ""
+	}
+	if ev.Kind == driver.EventMediaCommand {
+		ev.Data = driver.MediaCommand{Kind: driver.MediaCommandKind(ev.Index), Position: ev.Time}
+		ev.Index, ev.Time = 0, 0
 	}
 	return from, ev, data
 }

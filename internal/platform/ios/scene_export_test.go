@@ -33,6 +33,22 @@ func SceneReconnectForTest() (kept, shown bool) {
 	return kept, shown
 }
 
+// DiscardConnectedSceneForTest delivers application:didDiscardSceneSessions: for the runner's currently connected scene session, as UIKit can shortly after a rapid kill-and-relaunch, and reports whether the surface kept its live key window.
+func DiscardConnectedSceneForTest() (keptWindow, shown bool) {
+	onMainSync(func() {
+		old := runner.window
+		scene := old.Send(sel("windowScene"))
+		session := scene.Send(sel("session"))
+		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+		delegate := app.Send(sel("delegate"))
+		set := objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), session)
+		delegate.Send(sel("application:didDiscardSceneSessions:"), app, set)
+		keptWindow = runner.window != 0 && runner.window == old && !runner.discarded
+		shown = runner.uiWindow() == runner.window && objc.Send[bool](runner.window, sel("isKeyWindow")) && !objc.Send[bool](runner.window, sel("isHidden"))
+	})
+	return keptWindow, shown
+}
+
 // SystemGestureEdgesForTest asks UIKit's root controller for its preference.
 func SystemGestureEdgesForTest() uint {
 	var edges uint
