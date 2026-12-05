@@ -336,3 +336,105 @@ func TestPastePastMaxLengthAndUndo(t *testing.T) {
 		})
 	}
 }
+
+// TestMaskedInputPasteAndToggle checks that a masked single-line UITextField advertises paste: in canPerformAction:withSender:, accepts paste: and pasteAndMatchStyle: (even before becoming first responder), and preserves its text when Masked toggles while focused.
+func TestMaskedInputPasteAndToggle(t *testing.T) {
+	const wait = 5 * time.Second
+	var (
+		mu       sync.Mutex
+		lastVal  string
+		pasted   []string
+		setVal   func(string)
+		setMask  func(bool)
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		val := core.NewSignal(cx, "")
+		masked := core.NewSignal(cx, true)
+		setVal = val.Set
+		setMask = masked.Set
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node {
+				return core.Input{
+					TestID: "secret",
+					Label:  "Secret",
+					Masked: masked.Get(),
+					Value:  val.Get,
+					OnChange: func(s string) {
+						val.Set(s)
+						mu.Lock()
+						lastVal = s
+						mu.Unlock()
+					},
+					OnPaste: func(p core.PasteEvent) {
+						mu.Lock()
+						pasted = append(pasted, p.Text)
+						mu.Unlock()
+					},
+					Style: core.Style{Width: core.Pt(280), Height: core.Pt(44)},
+				}
+			}),
+		}}
+	})
+	app.WaitFor("id:secret", wait)
+
+	waitValue := func(want string) {
+		t.Helper()
+		app.WaitUntil(wait, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return lastVal == want
+		})
+	}
+
+	// 1. Pasting into an unfocused masked field recovers selection and inserts text.
+	got, canPerform, isSecure, ok := ios.InputPasteActionForTest("secret", "paste:", "tok-unfocused", false)
+	if !ok {
+		t.Fatal("masked input did not mount")
+	}
+	if !isSecure {
+		t.Fatal("expected isSecureTextEntry to be true")
+	}
+	if !canPerform {
+		t.Fatal("canPerformAction(paste:) = false on masked input with string on pasteboard, want true")
+	}
+	if got != "tok-unfocused" {
+		t.Fatalf("after unfocused paste: native text = %q, want %q", got, "tok-unfocused")
+	}
+	waitValue("tok-unfocused")
+
+	// 2. Clear, then paste via pasteAndMatchStyle: while focused.
+	app.Post(func() { setVal("") })
+	app.WaitUntil(wait, func() bool {
+		_, text, ok := ios.InputIsSecureForTest("secret")
+		return ok && text == ""
+	})
+	got, canPerform, isSecure, ok = ios.InputPasteActionForTest("secret", "pasteAndMatchStyle:", "tok-match-style\n", true)
+	if !ok || !canPerform {
+		t.Fatal("masked input did not offer pasteAndMatchStyle: with string on pasteboard")
+	}
+	if !isSecure {
+		t.Fatal("expected isSecureTextEntry to remain true")
+	}
+	if got != "tok-match-style " {
+		t.Fatalf("after pasteAndMatchStyle: native text = %q, want %q", got, "tok-match-style ")
+	}
+	waitValue("tok-match-style ")
+
+	// 3. Toggling Masked false -> true while focused preserves existing text.
+	app.Post(func() { setMask(false) })
+	app.WaitUntil(wait, func() bool {
+		sec, text, ok := ios.InputIsSecureForTest("secret")
+		return ok && !sec && text == "tok-match-style "
+	})
+	app.Post(func() { setMask(true) })
+	app.WaitUntil(wait, func() bool {
+		sec, text, ok := ios.InputIsSecureForTest("secret")
+		return ok && sec && text == "tok-match-style "
+	})
+
+	app.WaitUntil(wait, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(pasted) >= 2
+	})
+}

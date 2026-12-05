@@ -35,9 +35,17 @@ func pasteMethods() []objc.MethodDef {
 		if !insert {
 			return
 		}
-		if shouldPasteSelf(in.fs.Config) {
+		if cmd == sel("pasteAndMatchStyle:") {
 			in.pasteText(pb, text, hasText)
 			return
+		}
+		if shouldPasteSelf(in.fs.Config) {
+			if in.pasteText(pb, text, hasText) {
+				return
+			}
+			if in.fs.Config.MaxLength > 0 || in.fs.Events.Has(driver.EventPaste) {
+				return
+			}
 		}
 		apple.Super(self, cmd, sender)
 	}
@@ -51,6 +59,7 @@ func pasteMethods() []objc.MethodDef {
 	}
 	return []objc.MethodDef{
 		{Cmd: sel("paste:"), Fn: paste},
+		{Cmd: sel("pasteAndMatchStyle:"), Fn: paste},
 		{Cmd: sel("cut:"), Fn: editAction(driver.EditCut)},
 		{Cmd: sel("copy:"), Fn: editAction(driver.EditCopy)},
 		{Cmd: sel("selectAll:"), Fn: editAction(driver.EditSelectAll)},
@@ -61,11 +70,14 @@ func pasteMethods() []objc.MethodDef {
 			if in := inputOf(self); in != nil && in.fs.Config.Readonly && readonlyRefuses[action] {
 				return false
 			}
-			if in := inputOf(self); action == sel("paste:") && in != nil && in.fs.Events.Has(driver.EventPaste) &&
-				!in.fs.Config.Readonly {
-				pb := generalPasteboard()
-				if objc.Send[bool](pb, sel("hasImages")) || objc.Send[bool](pb, sel("hasURLs")) {
-					return true // images and files too
+			if in := inputOf(self); (action == sel("paste:") || action == sel("pasteAndMatchStyle:")) && in != nil && !in.fs.Config.Readonly && !in.fs.Config.Disabled {
+				if pb := generalPasteboard(); pb != 0 {
+					if objc.Send[bool](pb, sel("hasStrings")) {
+						return true
+					}
+					if action == sel("paste:") && in.fs.Events.Has(driver.EventPaste) && (objc.Send[bool](pb, sel("hasImages")) || objc.Send[bool](pb, sel("hasURLs"))) {
+						return true // images and files too
+					}
 				}
 			}
 			return apple.SendSuper[bool](self, cmd, action, sender)
@@ -188,28 +200,45 @@ func (in *input) pasteEvent(pb objc.ID) (text string, hasText, insert bool) {
 	return p.Text, true, p.Text != "" && len(p.URIs) == 0 && in.fs.Config.PasteBehavior == driver.PasteInsert
 }
 
-// pasteText inserts text from pb (or the text already read by pasteEvent) into in, clipped to MaxLength on a composed character sequence boundary, asking the delegate and calling insertText: so UIKit registers an undo step matching the inserted text rather than the unclipped pasteboard string.
-func (in *input) pasteText(pb objc.ID, text string, hasText bool) {
+// pasteText inserts text from pb (or the text already read by pasteEvent) into in, clipped to MaxLength on a composed character sequence boundary, asking the delegate and calling insertText: so UIKit registers an undo step matching the inserted text rather than the unclipped pasteboard string. It returns false only when no pasteboard string was available so the caller may fall back to super paste:.
+func (in *input) pasteText(pb objc.ID, text string, hasText bool) bool {
 	if !hasText {
+		if pb == 0 {
+			return false
+		}
 		ns := pb.Send(sel("string"))
 		if ns == 0 {
-			return
+			return false
 		}
 		text = apple.GoString(ns)
 	}
 	selRange, ok := in.selection()
-	if !ok {
-		return
+	if !ok && !objc.Send[bool](in.field, sel("isFirstResponder")) {
+		in.field.Send(selBecomeFirst)
+		selRange, ok = in.selection()
 	}
-	out, replaced, ok := preparePasteText(text, in.multiline, in.text(), selRange, in.fs.Config.MaxLength, clipComposedUTF16)
+	current := in.text()
+	fallbackReplace := false
 	if !ok {
-		return
+		n := driver.UTF16Len(current)
+		selRange = driver.TextRange{Start: n, End: n}
+		fallbackReplace = true
+	}
+	out, replaced, ok := preparePasteText(text, in.multiline, current, selRange, in.fs.Config.MaxLength, clipComposedUTF16)
+	if !ok {
+		return true
 	}
 	nsRange := apple.NSRange{Location: uint(selRange.Start), Length: uint(replaced)}
 	if !in.shouldChange(nsRange, out) {
-		return
+		return true
+	}
+	if fallbackReplace {
+		in.replaceText(replaceUTF16Range(current, selRange, out))
+		in.changed()
+		return true
 	}
 	in.field.Send(sel("insertText:"), apple.NSString(out))
+	return true
 }
 
 // clipComposedUTF16 trims s to at most maxUnits UTF-16 code units without splitting a composed character sequence (surrogate pairs, combining marks, ZWJ emoji or CRLF).

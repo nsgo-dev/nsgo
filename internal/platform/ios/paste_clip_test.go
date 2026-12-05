@@ -37,6 +37,11 @@ func TestShouldPasteSelf(t *testing.T) {
 			cfg:  driver.InputConfig{Multiline: false, MaxLength: 10},
 			want: true,
 		},
+		{
+			name: "masked single-line pastes itself",
+			cfg:  driver.InputConfig{Multiline: false, Masked: true},
+			want: true,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := shouldPasteSelf(c.cfg); got != c.want {
@@ -179,6 +184,51 @@ func TestPreparePasteText(t *testing.T) {
 			if gotOut != c.wantOut || gotRepl != c.wantRepl || gotOK != c.wantOK {
 				t.Errorf("preparePasteText() = (%q, %d, %v), want (%q, %d, %v)",
 					gotOut, gotRepl, gotOK, c.wantOut, c.wantRepl, c.wantOK)
+			}
+		})
+	}
+}
+
+func TestReplaceUTF16Range(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		current string
+		sel     driver.TextRange
+		insert  string
+		want    string
+	}{
+		{
+			name:    "append to empty",
+			current: "",
+			sel:     driver.TextRange{Start: 0, End: 0},
+			insert:  "secret-token",
+			want:    "secret-token",
+		},
+		{
+			name:    "append at end",
+			current: "tok-",
+			sel:     driver.TextRange{Start: 4, End: 4},
+			insert:  "123",
+			want:    "tok-123",
+		},
+		{
+			name:    "replace across surrogate pair",
+			current: "a😀b",
+			sel:     driver.TextRange{Start: 1, End: 3},
+			insert:  "X",
+			want:    "aXb",
+		},
+		{
+			name:    "clamp out-of-bounds range",
+			current: "abc",
+			sel:     driver.TextRange{Start: -2, End: 99},
+			insert:  "xyz",
+			want:    "xyz",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := replaceUTF16Range(c.current, c.sel, c.insert); got != c.want {
+				t.Errorf("replaceUTF16Range(%q, %+v, %q) = %q, want %q", c.current, c.sel, c.insert, got, c.want)
 			}
 		})
 	}

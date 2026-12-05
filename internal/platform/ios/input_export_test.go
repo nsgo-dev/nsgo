@@ -127,6 +127,46 @@ func InputPasteForTest(testID, text string, selRange *driver.TextRange) (got str
 	return got, ok
 }
 
+// InputPasteActionForTest sets text on the general pasteboard, optionally focuses the mounted input with testID, checks canPerformAction:withSender: for action (e.g. "paste:" or "pasteAndMatchStyle:"), invokes that action, and returns the resulting editor text.
+func InputPasteActionForTest(testID, action, text string, focus bool) (got string, canPerform, isSecure, ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.props.TestID != testID {
+				continue
+			}
+			ok = true
+			in := v.input
+			if focus && !objc.Send[bool](in.field, sel("isFirstResponder")) {
+				in.field.Send(selBecomeFirst)
+			}
+			generalPasteboard().Send(sel("setString:"), apple.NSString(text))
+			act := sel(action)
+			isSecure = objc.Send[bool](in.field, sel("isSecureTextEntry"))
+			canPerform = objc.Send[bool](in.field, sel("canPerformAction:withSender:"), act, objc.ID(0))
+			in.field.Send(act, objc.ID(0))
+			got = in.text()
+			return
+		}
+	})
+	return got, canPerform, isSecure, ok
+}
+
+// InputIsSecureForTest reports isSecureTextEntry and the current native text for the mounted input with testID.
+func InputIsSecureForTest(testID string) (secure bool, text string, ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.props.TestID != testID {
+				continue
+			}
+			ok = true
+			secure = objc.Send[bool](v.input.field, sel("isSecureTextEntry"))
+			text = v.input.text()
+			return
+		}
+	})
+	return secure, text, ok
+}
+
 // InputUndoForTest runs undo on the mounted input editor's NSUndoManager on the main thread and returns the editor's resulting text and whether an undo action was registered.
 func InputUndoForTest(testID string) (text string, canUndo, ok bool) {
 	onMainSync(func() {

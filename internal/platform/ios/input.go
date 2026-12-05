@@ -775,7 +775,25 @@ func (v *view) configure(c *driver.InputConfig) {
 		}
 	}
 	apple.Release(font)
-	f.Send(selSetSecure, c.Masked && !c.Multiline)
+	wantSecure := c.Masked && !c.Multiline
+	if objc.Send[bool](f, sel("isSecureTextEntry")) != wantSecure {
+		if !in.multiline && in.focused {
+			selRange, hasSel := in.selection()
+			existing := in.text()
+			f.Send(selSetSecure, wantSecure)
+			if existing != "" {
+				in.applying = true
+				f.Send(selSetText, apple.NSString(""))
+				f.Send(sel("insertText:"), apple.NSString(existing))
+				in.applying = false
+			}
+			if hasSel {
+				in.selectRange(selRange)
+			}
+		} else {
+			f.Send(selSetSecure, wantSecure)
+		}
+	}
 	f.Send(selSetKeyboardType, keyboards[c.KeyboardType])
 	f.Send(sel("setReturnKeyType:"), returnKeys[c.ReturnKey])
 	f.Send(sel("setAutocapitalizationType:"), capitalizations[c.AutoCapitalize])

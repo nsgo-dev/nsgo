@@ -1,6 +1,8 @@
 package ios
 
 import (
+	"unicode/utf16"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
@@ -49,4 +51,16 @@ func preparePasteText(text string, multiline bool, current string, sel driver.Te
 		return "", replaced, false
 	}
 	return text, replaced, true
+}
+
+// replaceUTF16Range replaces the UTF-16 range sel in current with insert.
+func replaceUTF16Range(current string, sel driver.TextRange, insert string) string {
+	units := utf16.Encode([]rune(current))
+	start := min(max(sel.Start, 0), len(units))
+	end := min(max(sel.End, start), len(units))
+	out := make([]uint16, 0, start+len(units)-end+len(insert))
+	out = append(out, units[:start]...)
+	out = append(out, utf16.Encode([]rune(insert))...)
+	out = append(out, units[end:]...)
+	return string(utf16.Decode(out))
 }
