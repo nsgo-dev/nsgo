@@ -49,6 +49,30 @@ func TestSceneReconnectKeepsTheEngine(t *testing.T) {
 	}
 }
 
+// TestSceneDiscardIgnoresConnectedScene checks that a delayed application:didDiscardSceneSessions: for a session whose scene is still connected does not detach the live key window or leave the app black and unresponsive.
+func TestSceneDiscardIgnoresConnectedScene(t *testing.T) {
+	const wait = 5 * time.Second
+	var presses atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		count := core.NewSignal(cx, 0)
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.View{TestID: "add", Style: core.Style{Width: core.Pt(160), Height: core.Pt(60), Background: core.RGB(0x3366cc)},
+				OnPress: func(core.PressEvent) {
+					count.Update(func(n int) int { return n + 1 })
+					presses.Store(int32(count.Get()))
+				}},
+			core.Text{TestID: "count", ContentFunc: func() string { return fmt.Sprint(count.Get()) }},
+		}}
+	})
+	app.WaitFor("id:add", wait)
+	keptWindow, shown := ios.DiscardConnectedSceneForTest()
+	if !keptWindow || !shown {
+		t.Fatalf("didDiscardSceneSessions detached a connected scene: keptWindow=%v shown=%v", keptWindow, shown)
+	}
+	app.Press("id:add")
+	app.WaitUntil(wait, func() bool { return presses.Load() == 1 })
+}
+
 // sceneCounter is an app whose root builds once a scene, each build counting its own presses of "add".
 type sceneCounter struct {
 	built   atomic.Int32

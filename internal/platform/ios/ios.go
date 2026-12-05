@@ -684,9 +684,21 @@ func attachScene(cfg driver.SurfaceConfig) {
 	}
 }
 
+// sceneConnected reports whether scene is still among UIApplication's connectedScenes.
+func sceneConnected(scene objc.ID) bool {
+	if scene == 0 {
+		return false
+	}
+	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+	return objc.Send[bool](app.Send(sel("connectedScenes")), sel("containsObject:"), scene)
+}
+
 // sceneDidDisconnect lets go of the window of the scene UIKit releases, as it may a scene in the background while the process lives, and of the display link, which holds the surface view. The engine, the scene's tree, its surface view and its controller stay for the scene to connect again (reconnect); the engine closes only as the app terminates, and a further scene's tree as the system discards its session (discardScene).
 func sceneDidDisconnect(self objc.ID, _ objc.SEL, scene objc.ID) {
 	if s := sceneSurface(sessionID(scene.Send(sel("session")))); s != nil {
+		if s.window != 0 && s.window.Send(sel("windowScene")) != scene {
+			return
+		}
 		s.detach()
 	}
 }
@@ -695,6 +707,10 @@ func sceneDidDisconnect(self objc.ID, _ objc.SEL, scene objc.ID) {
 func discardScene(id string) {
 	s := sceneSurface(id)
 	if s == nil {
+		return
+	}
+	// UIKit can deliver a delayed didDiscardSceneSessions for a previously killed launch's session after the relaunched app has already connected a live scene with the same persistentIdentifier; keep a surface whose scene is still connected.
+	if s.window != 0 && sceneConnected(s.window.Send(sel("windowScene"))) {
 		return
 	}
 	s.detach()

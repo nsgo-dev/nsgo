@@ -237,6 +237,8 @@ type surface struct {
 	webSubresources atomic.Bool
 	// webSnapshots is set once the runtime's environment says it renders a web view's page for a WebSnapshot command (capWebSnapshot); until then Go answers snapshots unavailable.
 	webSnapshots atomic.Bool
+	// nowPlaying is set once the runtime's environment says it handles ItemNowPlaying via MediaPlaybackService (capNowPlaying).
+	nowPlaying atomic.Bool
 	// videoPiP is set once the runtime's environment says it answers native video PiP commands (capVideoPiP); until then Go reports PiP unsupported.
 	videoPiP atomic.Bool
 	// folderHandles is set once the runtime's environment says it keeps opened document descriptors across folder reads (capFolderHandles).
@@ -582,6 +584,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			fifth := readFifthCapabilities(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
+			s.nowPlaying.Store(fifth&capNowPlaying != 0)
+			env.NowPlaying = fifth&capNowPlaying != 0
 			s.extendedMessages.Store(third&capExtendedMessages != 0)
 			s.fetchToFile.Store(third&capFetchToFile != 0)
 			s.playUpdates.Store(third&capPlayUpdates != 0)
@@ -1328,9 +1332,10 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		if sh := shaders.Load(); sh != nil {
 			shaderItems, pending = sh.track(s, v, batch)
 		}
+		notifExtras := s.webSnapshots.Load() || s.webSubresources.Load()
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encode(w, batch, first, requests, nativeItems, shaderItems, canvasesMap)
+			encodeWithNotifExtras(w, batch, first, requests, nativeItems, shaderItems, canvasesMap, notifExtras)
 		})
 		if err != nil || len(pending) == 0 {
 			break
@@ -1769,6 +1774,10 @@ var defaults = sync.OnceValue(func() []byte {
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeWithNotifExtras(w, b, first, requests, nativeItems, shaderItems, canvasesMap, true)
+}
+
+func encodeWithNotifExtras(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string, notifExtras bool) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2017,11 +2026,37 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			}
 			w.u64(uint64(at))
 			w.byte(byte(n.Repeat))
-			w.str(notificationActionsJSON(n.Actions))
-			// The sound's file in the APK's assets, "" for the default.
-			w.str(n.Sound.File)
+			if notifExtras {
+				w.str(notificationActionsJSON(n.Actions))
+				// The sound's file in the APK's assets, "" for the default.
+				w.str(n.Sound.File)
+			}
 		case driver.ItemCloseNotification:
 			w.str(it.Value)
+		case driver.ItemNowPlaying:
+			w.u32(it.Count)
+			if it.NowPlaying == nil {
+				w.flags(false, false)
+			} else {
+				info := it.NowPlaying.Info
+				w.flags(true, it.NowPlaying.HandlesCommands)
+				w.str(info.Title)
+				w.str(info.Artist)
+				w.str(info.Album)
+				w.u64(uint64(max(info.Duration.Milliseconds(), 0)))
+				w.u64(uint64(max(info.Position.Milliseconds(), 0)))
+				w.float(info.Rate)
+				w.u32(uint32(len(info.Commands)))
+				for _, cmd := range info.Commands {
+					w.byte(byte(cmd))
+				}
+				var art []byte
+				if info.Artwork != nil && len(info.Artwork.Data) > 0 && len(info.Artwork.Data) <= 512<<10 {
+					art = info.Artwork.Data
+				}
+				w.u32(uint32(len(art)))
+				w.buf = append(w.buf, art...)
+			}
 		case driver.ItemPickImages, driver.ItemTakePhoto:
 			// The request, as NsgoView reads it: the limit, the longest
 			// side (0: any), the JPEG quality (0: the default, keeping
