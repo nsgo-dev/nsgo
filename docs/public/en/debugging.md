@@ -43,18 +43,18 @@ dev:
   services:
     - name: db
       run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
-      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+      ready: docker compose exec -T db pg_isready -U app -d app  # a command line exiting 0, run as run is
     - name: server
       run: go run ./cmd/server
-      ready: http://127.0.0.1:8080/healthz
+      ready: http://127.0.0.1:8080/healthz   # or an http(s) URL answering below 400, or a host:port accepting TCP
       watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
   env:
     SERVER_URL: http://localhost:8080
 ```
 
-Each service's output shows above `dev`'s lines after its name. A service that exits before its `ready` answers fails `dev`; one that exits later is reported and, with `watch`, starts again on the next change. `dev` stops each service's whole process group, so a program `go run` built stops with it. Changes to `dev.services` apply the next time `dev` starts. A server taking the dev server's port moves the dev server to the next free one.
+`ready` is told apart by its form: a command line has a space, a URL `://`, and a host:port neither. A command runs each second, for up to 10 seconds, its output dropped; prefer it where another process may already answer on the address, as another Postgres may on 5432. Each service's output shows above `dev`'s lines after its name. A service that exits before its `ready` answers fails `dev`; one that exits later is reported and, with `watch`, starts again on the next change. `dev` stops each service's whole process group, so a program `go run` built stops with it. Saving `nsgo.yaml` with other `dev.services` stops the running ones and starts the new before the next build, and a changed `dev.env` reaches the app that build starts. A server taking the dev server's port moves the dev server to the next free one.
 
-`dev.env` is added to the environment of the apps `dev` starts on this machine: the desktop, `tui` and the simulators. A phone, an Android emulator and the web get none. `-services=false` runs the app without the services and `dev.env`.
+`dev.env` is added to the environment of the apps `dev` starts on this machine: the desktop, `tui` and the simulators. A phone, the Android emulator and the web, which `dev` cannot start with an environment, get it built into their dev builds and set before the app's packages initialize, unless the process has it already: on Android, `adb reverse` carries the ports of its URLs naming `localhost` or a loopback address; on an iPhone, Apple TV or Apple Watch, such URLs name the address the device reaches the dev server at; the browser takes them as they are. Mini programs get none. Values built in are in the app's binary: keep secrets out of `dev.env`. `-services=false` runs the app without the services and `dev.env`.
 
 ## Go debugger
 
