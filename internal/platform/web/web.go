@@ -1558,7 +1558,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		}
 		switch it.Kind {
 		case driver.ItemAnimation:
-			s.animator.Apply(it.Animation)
+			s.animator.Apply(it.Animation())
 			continue
 		case driver.ItemCreate:
 			v := s.create(it.ID, it.View)
@@ -1571,7 +1571,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAlert:
-			s.showAlert(it.Alert)
+			s.showAlert(it.Alert())
 			continue
 		case driver.ItemDismissKeyboard:
 			if el := s.doc.Get("activeElement"); editing(el) {
@@ -1588,7 +1588,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.diskSpace(it.Count)
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data.([]byte); ok {
+			if data, ok := it.Data().([]byte); ok {
 				s.setClipboardImage(data)
 			}
 			continue
@@ -1596,7 +1596,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.openURL(it.Value, it.Count)
 			continue
 		case driver.ItemKeepAwake:
-			if it.Awake != nil && it.Awake.Display {
+			if it.Awake() != nil && it.Awake().Display {
 				s.keepDisplayAwake(it.Count)
 			}
 			continue
@@ -1610,21 +1610,21 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.engine.Dispatch(driver.NoBiometric(it))
 			continue
 		case driver.ItemAuthSession:
-			s.authSession(it.Count, *it.Auth)
+			s.authSession(it.Count, *it.Auth())
 			continue
 		case driver.ItemAudio:
-			if s.audio == nil && (it.Audio.Command == driver.AudioLoad || it.Audio.Command == driver.AudioOpen || it.Audio.Command == driver.AudioReadLatency) {
+			if s.audio == nil && (it.Audio().Command == driver.AudioLoad || it.Audio().Command == driver.AudioOpen || it.Audio().Command == driver.AudioReadLatency) {
 				s.audio = newWebAudio(s.doc, s.engine.Dispatch, s.audioGesture)
 			}
 			if s.audio != nil {
-				s.audio.handle(it.Count, it.Audio)
+				s.audio.handle(it.Count, it.Audio())
 			}
 			continue
 		case driver.ItemSpeech:
-			speech(it.Count, *it.Speech, s.engine.Dispatch)
+			speech(it.Count, *it.Speech(), s.engine.Dispatch)
 			continue
 		case driver.ItemSpeak:
-			speak(it.Count, *it.Speak, s.engine.Dispatch)
+			speak(it.Count, *it.Speak(), s.engine.Dispatch)
 			continue
 		case driver.ItemWebCookies:
 			// A page reaches no frame's cookie store, and none of another origin's or an HttpOnly one at all.
@@ -1634,19 +1634,19 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.notify(it)
 			continue
 		case driver.ItemPermission:
-			s.permission(it.Count, *it.Permission)
+			s.permission(it.Count, *it.Permission())
 			continue
 		case driver.ItemPickImages:
-			s.pickImages(*it.Pick, it.Count)
+			s.pickImages(*it.Pick(), it.Count)
 			continue
 		case driver.ItemTakePhoto:
-			s.takePhoto(*it.Pick, it.Count)
+			s.takePhoto(*it.Pick(), it.Count)
 			continue
 		case driver.ItemScanCode:
-			s.scanCode(*it.Scan, it.Count)
+			s.scanCode(*it.Scan(), it.Count)
 			continue
 		case driver.ItemPickFiles:
-			s.pickFiles(*it.Files, it.Count)
+			s.pickFiles(*it.Files(), it.Count)
 			continue
 		case driver.ItemPickDirectories:
 			s.pickDirectories(it.Count)
@@ -1671,16 +1671,16 @@ func (s *surface) mount(b *driver.MountBatch) {
 			continue
 		case driver.ItemRenderDrawing:
 			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(s, it.Count, it.RenderDrawing)
+				ch.renderDrawing(s, it.Count, it.RenderDrawing())
 			} else {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
 			continue
 		case driver.ItemShare:
-			s.share(*it.Share, it.Count)
+			s.share(*it.Share(), it.Count)
 			continue
 		case driver.ItemSaveFile:
-			s.saveFile(*it.Save, it.Count)
+			s.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemAppearance:
 			s.setAppearance(it.Appearance)
@@ -1719,17 +1719,17 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.announce(it.Value)
 			continue
 		case driver.ItemHapticPattern:
-			s.playHapticPattern(it.HapticPattern)
+			s.playHapticPattern(it.HapticPattern())
 			continue
 		case driver.ItemKeymap:
-			s.setKeymap(it.Keys, it.HeldKeys, it.HeldMouseButtons)
+			s.setKeymap(it.Keys(), it.HeldKeys, it.HeldMouseButtons)
 			continue
 		case driver.ItemTitle:
 			s.setPageTitle(it.Value)
 			continue
 		case driver.ItemPageHead:
-			if it.Head != nil {
-				s.setPageHead(*it.Head)
+			if it.Head() != nil {
+				s.setPageHead(*it.Head())
 			}
 			continue
 		case driver.ItemStatusBar, driver.ItemBackUnhandled, driver.ItemBackPreview, driver.ItemMenu, driver.ItemRequestReview:
@@ -1737,13 +1737,13 @@ func (s *surface) mount(b *driver.MountBatch) {
 			// the browser's back is its own.
 			continue
 		case driver.ItemHistory:
-			s.setHistory(int(it.Count), it.Address)
+			s.setHistory(int(it.Count), it.Address())
 			continue
 		case driver.ItemOrientation:
 			s.setOrientation(driver.Orientation(it.Count))
 			continue
 		case driver.ItemWindow:
-			s.windowCommand(it.Window)
+			s.windowCommand(it.Window())
 			continue
 		case driver.ItemBlockNative:
 			s.touch.blocked = it.ID != 0
@@ -1893,7 +1893,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			case v.track.Truthy():
 				s.dom.flush()
 				s.placeTrack(v)
-			case s.dom.ok && lb == nil && it.Transition == nil && v.layoutMotion == nil:
+			case s.dom.ok && lb == nil && it.Transition() == nil && v.layoutMotion == nil:
 				s.dom.frame(opFrame, v.id, it.Frame, v.placed, !v.placedOK)
 				v.placed, v.placedOK = it.Frame, true
 			default:
@@ -1944,21 +1944,21 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 		case driver.ItemNative:
 			if nh := natives.Load(); nh != nil {
-				nh.configure(s, v, it.Native)
+				nh.configure(s, v, it.Native())
 			}
 		case driver.ItemNativeCommand:
 			if nh := natives.Load(); nh != nil {
-				nh.command(v, it.Value, it.Data)
+				nh.command(v, it.Value, it.Data())
 			}
 		case driver.ItemText:
 			s.setText(v, it.Text)
 		case driver.ItemInput:
-			s.setInput(v, it.Input)
+			s.setInput(v, it.Input())
 		case driver.ItemImage:
-			s.setImage(v, it.Image)
+			s.setImage(v, it.Image())
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
-				wh.setWeb(s, v, it.Web)
+				wh.setWeb(s, v, it.Web())
 			}
 		case driver.ItemWebCommand:
 			if it.WebCommand == driver.WebSnapshotPage {
@@ -1967,12 +1967,12 @@ func (s *surface) mount(b *driver.MountBatch) {
 				continue
 			}
 			if wh := webViews.Load(); wh != nil {
-				wh.command(s, v, it.WebCommand, it.Value, it.Data)
+				wh.command(s, v, it.WebCommand, it.Value, it.Data())
 			}
 		case driver.ItemVideo:
 			if v.video != nil {
 				if vh := videos.Load(); vh != nil {
-					vh.setVideo(s, v, it.Video)
+					vh.setVideo(s, v, it.Video())
 				}
 			}
 		case driver.ItemVideoSeek:
@@ -1984,7 +1984,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				v.video.pip.command(it.Count)
 			}
 		case driver.ItemModal:
-			v.modal = it.Modal.Animation
+			v.modal = it.Modal().Animation
 		case driver.ItemCanvas:
 			if v.kind == driver.KindCanvas {
 				if ch := canvases.Load(); ch != nil {
@@ -1993,10 +1993,10 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 		case driver.ItemShader:
 			if sh := shaders.Load(); sh != nil {
-				if v.gl != nil && it.Shader != nil && it.Shader.Role == driver.ShaderFill {
-					sh.setShader(s, v, it.Shader)
+				if v.gl != nil && it.Shader() != nil && it.Shader().Role == driver.ShaderFill {
+					sh.setShader(s, v, it.Shader())
 				} else {
-					sh.setEffect(s, v, it.Shader)
+					sh.setEffect(s, v, it.Shader())
 				}
 			}
 		case driver.ItemShaderTransition:
@@ -2009,9 +2009,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.startTicking()
 			}
 		case driver.ItemGPU:
-			if v.gpu != nil && it.GPU != nil {
+			if v.gpu != nil && it.GPU() != nil {
 				if g := gpus.Load(); g != nil {
-					g.configure(s, v, *it.GPU)
+					g.configure(s, v, *it.GPU())
 				}
 			}
 		case driver.ItemScrollTo:
@@ -2033,11 +2033,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 		case driver.ItemStickyCells:
 			if v.kind == driver.KindScroll {
-				s.setSticky(v, it.Sticky)
+				s.setSticky(v, it.Sticky())
 			}
 		case driver.ItemZoomTo:
 			if v.kind == driver.KindScroll {
-				s.zoomCommand(v, it.Zoom, it.Animated)
+				s.zoomCommand(v, it.Zoom(), it.Animated)
 			}
 		case driver.ItemInputValue:
 			if v.input != nil {
@@ -2074,7 +2074,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 		case driver.ItemScrollConfig:
 			if v.kind == driver.KindScroll {
-				s.configureScroll(v, it.Scroll)
+				s.configureScroll(v, it.Scroll())
 			}
 		case driver.ItemScrollContent:
 			v.scroll = it.Size
