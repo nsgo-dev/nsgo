@@ -538,3 +538,33 @@ func TestGPUSoftwarePipelinedSharedRingZeroCorruption(t *testing.T) {
 		t.Errorf("frame 1 pixel = %+v, want green", got)
 	}
 }
+
+func TestGPUSoftwareRejectsVoidFragmentWithColorTargets(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@vertex fn vs_main(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 1.0);
+}
+@fragment fn fs_shadow() {
+	discard;
+}
+`)
+	if err != nil {
+		t.Fatalf("CompilePipeline: %v", err)
+	}
+	dev := NewGPUSoftwareDevice(4, 4, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+	_, err = dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{{
+			Kind: GPUOpCreatePipeline,
+			ID:   1,
+			Pipeline: &GPUPipelineDesc{
+				Vertex:       GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+				Fragment:     GPUShaderStage{IR: prog.IR, EntryPoint: "fs_shadow"},
+				Targets:      []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm}},
+				DepthStencil: &GPUDepthStencilState{Format: GPUFormatDepth32Float, DepthWrite: true, DepthCompare: GPUCompareLess},
+			},
+		}},
+	})
+	if err == nil {
+		t.Fatal("expected GPUSoftwareDevice to reject void @fragment when color targets are attached")
+	}
+}
