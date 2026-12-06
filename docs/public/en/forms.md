@@ -21,6 +21,8 @@ ui.Input{
 }
 ```
 
+Single-line `ui.Input` and the editor in `ui.FormField` are 44 points tall on native touch devices, matching a default button, and 28 points on desktops and the web. `ui.TagInput` uses these as minimum heights so wrapped tags can grow the field.
+
 - `Masked` hides characters; `Multiline` wraps and grows.
 - `Readonly` allows selecting but not editing; `Disabled` turns it off.
 - `KeyboardType` picks the phone keyboard, such as `core.KeyboardEmail`.

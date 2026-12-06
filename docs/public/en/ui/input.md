@@ -42,7 +42,7 @@ ui.Input{Masked: true, Value: password.Get, OnChange: password.Set,
 
 ## Style
 
-`Style` replaces only what it sets: height, font, colors. `ui.Field` is a field with no frame of its own, for text that looks plain but edits:
+A single-line input is 28 points tall on desktops and the web and 44 points on native touch devices, matching a default button. A multiline input still grows from three lines. `Style` replaces only what it sets, such as height, font or colors. `ui.Field` is a field with no frame of its own, for text that looks plain but edits:
 
 ```go
 ui.Input{Placeholder: "Filter", Style: core.Style{Height: core.Pt(ui.SizeSmall.Height()), FontSize: 12}}

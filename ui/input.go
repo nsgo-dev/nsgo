@@ -5,7 +5,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Input is the platform's text field with base.Input's fields, styled as a text box 28 pt tall with 13 pt text, or Multiline growing from three lines: its rim darker under the pointer and the accent while focused. Its Style and then its StyleFunc merge over that look, so the focus and hover rims stay while neither sets BorderColor or Hover. Its Padding replaces ui's 10 points a side, and core.Zero takes it away.
+// Input is the platform's text field with base.Input's fields and 13 pt text.
+// A single-line box is 28 pt tall, or 44 pt on native touch devices; Multiline
+// grows from three lines. Style and then StyleFunc merge over this look, keeping
+// the hover and focus rims unless they set BorderColor or Hover. Padding replaces
+// ui's 10 points a side, and core.Zero takes it away.
 type Input base.Input
 
 // Render implements core.Node.
@@ -26,10 +30,12 @@ func (f Input) Render(cx *core.Scope) core.Node {
 			onBlur()
 		}
 	}
-	shape := core.Style{Height: core.Pt(ButtonHeight), Padding: core.Symmetric(0, 10), FontSize: 13}
+	shape := core.Style{Padding: core.Symmetric(0, 10), FontSize: 13}
 	if in.Multiline {
 		// A multiline field's three-line floor is in the look below, where the caller's height can drop it: a minimum would outgrow a smaller height.
 		shape = core.Style{Padding: core.Symmetric(6, 10), TextAlignVertical: core.TextAlignVerticalTop, FontSize: 13}
+	} else {
+		shape.Height = core.Pt(fieldHeight(cx))
 	}
 	// The caller's style goes over the look's colors as well as its shape: the core merges a dynamic style over a static one, so a static color would otherwise lose to the look's.
 	static, own := in.Style, in.StyleFunc

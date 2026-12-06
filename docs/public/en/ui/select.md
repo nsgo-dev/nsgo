@@ -37,7 +37,7 @@ ui.Select[string]{
 
 ## Size
 
-A select is 200 points wide unless `Style` says otherwise. Its height and font follow `Style`, so it can line up with a small button:
+A select is 200 points wide and 28 points tall by default, with a 44-point height on native touch devices. Set its height and font with `Style`, for example to line it up with a small desktop button:
 
 ```go
 ui.Select[string]{Options: sizes, Value: size.Get, OnChange: size.Set, Label: "Size",

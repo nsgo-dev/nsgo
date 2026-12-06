@@ -36,6 +36,12 @@ func (s Size) heightFor(touch bool) core.Points {
 	return sized[core.Points](s, 44, 40, 48)
 }
 
+// fieldHeight matches the default button on touch devices, except that
+// fields keep their compact size in browsers.
+func fieldHeight(cx *core.Scope) core.Points {
+	return SizeDefault.heightFor(Touch(cx) && core.Untracked(cx, cx.Env().OS) != core.OSWeb)
+}
+
 // text is the type of a control of the size.
 func (s Size) text() core.Style {
 	return sized(s, TypeBody, TypeCaption, core.Style{FontSize: 14, LineHeight: 20})

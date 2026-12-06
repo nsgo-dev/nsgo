@@ -192,24 +192,25 @@ func TestOtpInputCellStyles(t *testing.T) {
 	}
 }
 
-// TestTouchControlSizes lays out a full-width Button, OtpInputs and form rows on phones and tablets of both mobile platforms, where they reach touch sizes and a six-digit code fits a phone's column, and on desktops and a TV, which keep the compact sizes; each still takes presses and typing.
+// TestTouchControlSizes checks that fields line up with the default button on native touch devices, preserve their sizes elsewhere, and keep custom heights. It also checks the large button, form rows and OTP cells.
 func TestTouchControlSizes(t *testing.T) {
 	headless(t)
 	for _, c := range []struct {
-		name              string
-		os                core.OS
-		idiom             core.Idiom
-		button, cell, row core.Points
+		name                     string
+		os                       core.OS
+		idiom                    core.Idiom
+		button, cell, row, field core.Points
 	}{
-		{"ios", core.OSIOS, core.IdiomPhone, 48, 44, 48},
-		{"android", core.OSAndroid, core.IdiomPhone, 48, 44, 48},
-		{"ipad", core.OSIOS, core.IdiomTablet, 48, 44, 48},
-		{"android-tablet", core.OSAndroid, core.IdiomTablet, 48, 44, 48},
-		{"macos", core.OSMacOS, core.IdiomDesktop, 32, 36, 40},
-		{"windows", core.OSWindows, core.IdiomDesktop, 32, 36, 40},
-		{"linux", core.OSLinux, core.IdiomDesktop, 32, 36, 40},
-		{"web", core.OSWeb, core.IdiomDesktop, 32, 36, 40},
-		{"tv", core.OSAndroid, core.IdiomTV, 32, 36, 40},
+		{"ios", core.OSIOS, core.IdiomPhone, 48, 44, 48, 44},
+		{"android", core.OSAndroid, core.IdiomPhone, 48, 44, 48, 44},
+		{"ipad", core.OSIOS, core.IdiomTablet, 48, 44, 48, 44},
+		{"android-tablet", core.OSAndroid, core.IdiomTablet, 48, 44, 48, 44},
+		{"macos", core.OSMacOS, core.IdiomDesktop, 32, 36, 40, 28},
+		{"windows", core.OSWindows, core.IdiomDesktop, 32, 36, 40, 28},
+		{"linux", core.OSLinux, core.IdiomDesktop, 32, 36, 40, 28},
+		{"web", core.OSWeb, core.IdiomDesktop, 32, 36, 40, 28},
+		{"web-touch", core.OSWeb, core.IdiomPhone, 48, 44, 48, 28},
+		{"tv", core.OSAndroid, core.IdiomTV, 32, 36, 40, 28},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			pressed := 0
@@ -217,16 +218,48 @@ func TestTouchControlSizes(t *testing.T) {
 			app, _ := start(t, core.Environment{OS: c.os, Idiom: c.idiom}, func(*core.Scope) core.Node {
 				return core.View{TestID: "column", Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 					Button{Text: "Action", Size: SizeLarge, Style: core.Style{Width: core.Pct(100)}, TestID: "button", OnPress: func() { pressed++ }},
+					core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
+						Input{TestID: "search", Placeholder: "Search", Style: core.Style{FlexGrow: 1}},
+						Button{TestID: "search-button", Text: "Search"},
+					}},
+					Select[string]{TestID: "select", Placeholder: "Choose fruit", Options: fruitOptions()},
+					DatePicker{TestID: "date", Placeholder: "Choose a date"},
+					TagInput{TestID: "tags", Label: "Tags"},
+					TagInput{TestID: "compact-tags", Label: "Compact tags", Style: core.Style{Height: core.Pt(36)}},
+					TagInput{TestID: "capped-tags", Label: "Capped tags", Style: core.Style{MaxHeight: core.Pt(36)}, Tags: func() []string { return []string{"Go"} }},
 					OtpInput{Length: 6, Groups: 2, TestID: "otp", Label: "Code", OnComplete: func(code string) { completed = code }},
 					OtpInput{Length: 4, Size: 50, TestID: "custom-otp", Label: "Custom code"},
 					FormRow{Title: "Setting", OnPress: func() { pressed++ }, TestID: "row"},
 					FormRow{Title: "Read only", TestID: "plain-row"},
-					FormField{Title: "Name", TestID: "field"},
+					FormField{Title: "Name", TestID: "field", Input: base.Input{TestID: "name", Style: core.Style{Width: core.Pt(100)}}},
+					FormField{Title: "Summary", Input: base.Input{TestID: "summary", Multiline: true, Style: core.Style{Width: core.Pt(100)}}},
+					FormField{Title: "Alias", Input: base.Input{TestID: "alias", Style: core.Style{Width: core.Pt(100), Height: core.Pt(36)}}},
 				}}
 			})
 			button := app.Find("button")
 			if got := button.Frame.Size; got.Width != 320 || got.Height != c.button || button.Children[0].Frame.Size != got {
 				t.Fatalf("button and face = %v, %v; want 320 x %v", got, button.Children[0].Frame.Size, c.button)
+			}
+			for _, id := range []string{"search", "select", "date", "tags", "name"} {
+				if got := app.Find("id:" + id).Frame.Size.Height; got != c.field {
+					t.Errorf("%s height = %v, want %v", id, got, c.field)
+				}
+			}
+			if c.name != "web-touch" {
+				if got := app.Find("id:search-button").Frame.Size.Height; got != c.field {
+					t.Errorf("default button height = %v, want %v to match the fields", got, c.field)
+				}
+			}
+			for _, id := range []string{"compact-tags", "alias"} {
+				if got := app.Find("id:" + id).Frame.Size.Height; got != 36 {
+					t.Errorf("%s height = %v, want the styled 36", id, got)
+				}
+			}
+			if got := app.Find("id:capped-tags").Frame.Size.Height; got > 36 {
+				t.Errorf("capped tags height = %v, want no more than 36", got)
+			}
+			if got := app.Find("id:summary").Frame.Size.Height; got != 28 {
+				t.Errorf("multiline FormField input height = %v, want 28", got)
 			}
 			otp := app.Find("otp")
 			for _, group := range otp.Children[:len(otp.Children)-1] {

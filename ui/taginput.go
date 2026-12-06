@@ -118,8 +118,13 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 			focused.Set(false)
 			draft.Set(add(draft.GetUntracked()))
 		}}
+	minHeight := ButtonHeight
+	// A caller's height or maximum can still choose a more compact field.
+	if in.Style.Height == (core.Length{}) && in.Style.MaxHeight == (core.Length{}) {
+		minHeight = fieldHeight(cx)
+	}
 	return core.View{TestID: in.TestID, Disabled: in.Disabled,
-		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(ButtonHeight),
+		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(minHeight),
 			Padding: core.Symmetric(3, 4), CornerRadius: RadiusControl, BorderWidth: 1, Cursor: core.CursorText, Transition: quick},
 		StyleFunc: func() core.Style {
 			return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(), Color: colors.Text(),

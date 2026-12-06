@@ -8,6 +8,7 @@ import (
 // FormField is a row of a FormSection that edits text: Title, then the
 // Input with no box of its own, filling the rest of the row and aligned
 // to its end. The Input's Label is Title unless it has one.
+// Its single-line input matches the default Input's height unless styled.
 type FormField struct {
 	Title  string
 	Input  base.Input
@@ -21,7 +22,14 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 	if in.Label == "" {
 		in.Label = f.Title
 	}
-	in.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(ButtonHeight), FontSize: 13,
+	rowHeight := formRowHeightFor(cx)
+	height, pad := ButtonHeight, core.Points(6)
+	if !in.Multiline && in.Style.Height == (core.Length{}) {
+		height = fieldHeight(cx)
+		// Fit the touch field in the existing row without shrinking the input.
+		pad = min(pad, (rowHeight-height)/2)
+	}
+	in.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(height), FontSize: 13,
 		TextAlign: core.TextAlignEnd, Disabled: Dimmed()}.Merge(in.Style)
 	in.StyleFunc = func() core.Style {
 		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
@@ -29,6 +37,6 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 	title := Text(f.Title, 13, Regular, colors.Text)
 	title.Style.FlexShrink = core.NoShrink
 	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap,
-		MinHeight: core.Pt(formRowHeightFor(cx)), Padding: core.Symmetric(6, formRowPad)},
+		MinHeight: core.Pt(rowHeight), Padding: core.Symmetric(pad, formRowPad)},
 		Children: []core.Node{title, in}}
 }

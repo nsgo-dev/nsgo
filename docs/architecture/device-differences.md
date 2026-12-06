@@ -4,13 +4,13 @@ Every place a component in `base` or `ui` changes on its own by device, without 
 
 ## Rules
 
-- Keep a control's look the same on every device, and its size but for the touch targets listed under [touch input](#touch-input): `ui`'s buttons, code cells and form rows, and a resize handle's 3-point band, which a finger cannot take. `core` and `base` never change a size by device.
+- Keep a control's look the same on every device, and its size but for the [touch targets](#touch-input). `core` and `base` never change a size by device.
 - Let the app ask for a different size or form through a field or style.
 - Branch only for what a device cannot do, such as hover without a pointer, for the touch sizes above, or for a form listed under [presentation](#presentation).
 - Never branch by device in `core` or `base` ([principles](../../AGENTS.md#principles)); the branches of `base` below follow what an input can do, such as hover or a held finger.
 - Use `ui.Touch` for a branch on input. Use `Env.Idiom` or `Env.OS` only when touch is not the reason. A TV takes no touches: its remote moves a focus, so `ui.Touch` is false there and `ui` presents as on a desktop.
 
-Other sizes are constants: `ui.ButtonHeight` is a desktop button's 28 points, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `ui.Input`, `ui.Select` and the other fields stay 28 points tall on phones, so a field beside a button is shorter than the button there unless the app sizes one of them; `Button.Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions on any device.
+Other sizes are constants: `ui.ButtonHeight` is a desktop button's 28 points, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` is 36 on every device. An app can override the controls' default sizes with `Style`, or `Size`, `CellWidth` and `CellHeight` on `OtpInput`.
 
 ## Presentation
 
@@ -45,6 +45,8 @@ Touch screens have no pointer, so these exist on desktops alone.
 | --- | --- | --- |
 | `base.ResizeHandle`, `base.ResizablePanelGroup` | 3-point band | 10 more points either side, since 3 points cannot take a finger |
 | `ui.Button`, and `ui.Menu` and `ui.Popover` triggers drawn by one | 24, 28 and 32 points tall for `SizeSmall`, `SizeDefault` and `SizeLarge` | 40, 44 and 48 points, the platforms' touch targets |
+| Single-line `ui.Input`, the input in `ui.FormField`, and the `ui.Select` and `ui.DatePicker` faces | 28 points tall | 44 points outside the web; 28 on the web |
+| `ui.TagInput` | At least 28 points tall | At least 44 points outside the web; 28 on the web |
 | `ui.OtpInput` | 36-point cells | 44-point cells |
 | `ui.FormRow`, `ui.FormField` and `ui.Settings` rows | At least 40 points tall | At least 48 points tall |
 | `base.Popover` | A press outside closes and goes on | A transparent backdrop takes the press |

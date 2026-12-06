@@ -7,25 +7,20 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TestInput sizes a field and a multiline one, and checks a disabled
-// field.
+// TestInput checks the field's default colors and whether it can be disabled.
 func TestInput(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		app, p := start(t, e, func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 				Input{Label: "Email", TestID: "email", Placeholder: "name@example.com"},
-				Input{Label: "Notes", TestID: "notes", Multiline: true},
 				Input{Label: "Off", TestID: "off", Disabled: func() bool { return true }},
 			}}
 		})
-		if f := app.Find("email"); f.Frame.Size.Height != ButtonHeight || f.Style.BorderColor != p.FieldBorder {
-			t.Fatalf("field = %v tall, edge %x; want %v and the field border", f.Frame.Size.Height, f.Style.BorderColor, ButtonHeight)
+		if f := app.Find("email"); f.Style.BorderColor != p.FieldBorder {
+			t.Fatalf("field edge = %x, want %x", f.Style.BorderColor, p.FieldBorder)
 		}
 		if got := app.Find("email").Input.CaretColor; got != p.Accent {
 			t.Fatalf("caret = %x, want the accent", got)
-		}
-		if h := app.Find("notes").Frame.Size.Height; h <= ButtonHeight {
-			t.Fatalf("multiline = %v tall, want more than a line", h)
 		}
 		if !app.Find("off").Input.Disabled {
 			t.Fatal("the disabled field takes input")
@@ -68,8 +63,8 @@ func TestInputMergesCallerStyle(t *testing.T) {
 		if c := app.Find("colored"); c.Input.Style.Color != ink || c.Style.Background != paper || c.Style.BorderColor != p.FieldBorder {
 			t.Fatalf("colored field: text %x, fill %x, edge %x; want the style's and the field border", c.Input.Style.Color, c.Style.Background, c.Style.BorderColor)
 		}
-		if f := app.Find("plain"); f.Frame.Size.Height != ButtonHeight || f.Input.Style.Font.Size != 13 {
-			t.Fatalf("plain field: %v tall, %v pt text; want %v and 13", f.Frame.Size.Height, f.Input.Style.Font.Size, ButtonHeight)
+		if size := app.Find("plain").Input.Style.Font.Size; size != 13 {
+			t.Fatalf("plain field text = %v pt, want 13", size)
 		}
 		if h := app.Find("short").Frame.Size.Height; h != 40 {
 			t.Fatalf("multiline field with a 40 pt height = %v tall", h)

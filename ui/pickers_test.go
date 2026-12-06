@@ -554,7 +554,7 @@ func TestSelectLaysItsChoiceOverTheField(t *testing.T) {
 
 // TestPickerStyle gives a Select's and a DatePicker's field the height and
 // type their Style sets, as an Input's, so a small one lines up with a
-// SizeSmall Button, and leaves the field 28 pt in the body's type without.
+// SizeSmall Button, and uses the body's type without a style.
 func TestPickerStyle(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		small := core.Style{Width: core.Pt(160), Height: core.Pt(SizeSmall.Height()), FontSize: 12}
@@ -572,9 +572,6 @@ func TestPickerStyle(t *testing.T) {
 			if got := app.Find("text:" + text).TextStyle.Font.Size; got != 12 {
 				t.Errorf("%s's text is %v pt, want 12", id, got)
 			}
-		}
-		if h := app.Find("plain").Frame.Size.Height; h != ButtonHeight {
-			t.Errorf("a field of no style is %v tall, want %v", h, ButtonHeight)
 		}
 		if got := app.Find("text:Plain fruit").TextStyle.Font.Size; got != TypeBody.FontSize {
 			t.Errorf("a field of no style sets its text at %v, want the body's %v", got, TypeBody.FontSize)
