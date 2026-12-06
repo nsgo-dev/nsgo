@@ -141,7 +141,6 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	if t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
 	}
-	t.noteGeometryVersion(t.items)
 	if t.highlights != nil {
 		t.noteChanges(t.items)
 	}
@@ -358,6 +357,9 @@ func (t *Tree) commitRound() {
 	}
 	t.checkPointerLock()
 	t.makeCommanded()
+	if t.pendingCreate > 0 {
+		t.items = slices.Grow(t.items, t.pendingCreate*4)
+	}
 	t.emit(t.view)
 	t.syncPaced()
 	for _, n := range t.transits {
@@ -970,6 +972,9 @@ func (t *Tree) emitParts(n *node) bool {
 			t.matchNew = append(t.matchNew, n)
 		}
 		n.created, n.pace = true, 0
+		if t.pendingCreate > 0 {
+			t.pendingCreate--
+		}
 		t.views.made++
 	}
 	// What goes into an item is a copy made only when it is sent: the
@@ -982,21 +987,27 @@ func (t *Tree) emitParts(n *node) bool {
 		n.flags &^= flagSentVSOwned
 	}
 	if vs := n.viewStyle(); vs != *n.sent.viewStyle {
+		var sent *driver.ViewStyle
 		switch {
 		case vs == defaultViewStyle:
 			n.sent.viewStyle = &defaultViewStyle
 			n.flags &^= flagSentVSOwned
+			sent = n.sent.viewStyle
 		case n.hasFlag(flagSentVSOwned):
 			*n.sent.viewStyle = vs
+			cp := vs
+			sent = &cp
 		case n.dyn != nil && !first:
 			cp := vs
 			n.sent.viewStyle = &cp
 			n.flags |= flagSentVSOwned
+			cp2 := vs
+			sent = &cp2
 		default:
 			n.sent.viewStyle = t.rt.internViewStyle(vs)
+			sent = n.sent.viewStyle
 		}
-		sent := vs
-		add(driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: &sent})
+		add(driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: sent})
 		styled = true
 	}
 	if p := n.sentProps(); p != *n.sent.props {
@@ -1004,12 +1015,7 @@ func (t *Tree) emitParts(n *node) bool {
 		// app state (a count, a price).
 		rest := p
 		rest.Label = n.sent.props.Label
-		if !first && rest == *n.sent.props {
-			add(driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
-		} else {
-			sent := p
-			add(driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: &sent})
-		}
+		labelOnly := !first && rest == *n.sent.props
 		switch p {
 		case zeroViewProps:
 			n.sent.props = &zeroViewProps
@@ -1018,6 +1024,11 @@ func (t *Tree) emitParts(n *node) bool {
 		default:
 			cp := p
 			n.sent.props = &cp
+		}
+		if labelOnly {
+			add(driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
+		} else {
+			add(driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: n.sent.props})
 		}
 	}
 	if n.style.Animated != nil || n.anim != nil {
@@ -1415,6 +1426,40 @@ func (t *Tree) emitDeletes() {
 // removal loses (a web page's scroll offsets).
 func (t *Tree) syncChildren(p *node, want []*node) {
 	old := p.sent.children
+	if len(old) == 0 {
+		if len(want) == 0 {
+			return
+		}
+		t.items = slices.Grow(t.items, len(want))
+		var moving []bool
+		for i := len(want) - 1; i >= 0; i-- {
+			c := want[i]
+			if from := c.sent.parent; from != nil && from != p || c.sent.removed {
+				if moving == nil {
+					moving = make([]bool, len(want))
+				}
+				moving[i] = true
+				m := move{view: c, parent: p}
+				if i+1 < len(want) {
+					m.before = want[i+1]
+				}
+				t.moves = append(t.moves, m)
+				c.sent.parent, c.sent.removed = p, false
+				continue
+			}
+			var before NodeID
+			for j := i + 1; j < len(want); j++ {
+				if moving == nil || !moving[j] {
+					before = want[j].id
+					break
+				}
+			}
+			c.sent.parent = p
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: before})
+		}
+		p.sent.children = append(p.sent.children[:0], want...)
+		return
+	}
 	pos := make(map[*node]int, len(old))
 	for i, c := range old {
 		if !c.deleted && c.sent.parent == p {

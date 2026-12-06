@@ -1051,21 +1051,25 @@ func (c *classCond) matchesPointer(p Pointer) bool {
 // of states in its state fields, then what important classes give, and
 // the props they set.
 func (l *classList) resolve(env *classEnv) (normal, important Style, p classProps) {
-	parts := map[*Style]*classProps{}
-	var order []*Style
+	var normalProps, importantProps classProps
+	p = l.resolveInto(env, &normal, &important, &normalProps, &importantProps)
+	return normal, important, p
+}
+
+// resolveInto resolves l into caller-supplied normal/important Style and
+// classProps scratch buffers so hot paths avoid heap-allocating them when
+// passing pointers to dynamic classDecl functions.
+func (l *classList) resolveInto(env *classEnv, normal, important *Style, normalProps, importantProps *classProps) classProps {
+	*normal = Style{}
+	*important = Style{}
+	*normalProps = classProps{}
+	*importantProps = classProps{}
+	hasImportant := false
 	type stateFill struct{ background, gradient bool }
-	resolvedFills := map[*Style]stateFill{}
-	propsOf := func(s *Style) *classProps {
-		if c := parts[s]; c != nil {
-			return c
-		}
-		c := &classProps{state: s != &normal && s != &important}
-		parts[s] = c
-		order = append(order, s)
-		return c
-	}
-	propsOf(&normal)
-	propsOf(&important)
+	var normalFill, importantFill stateFill
+	var parts map[*Style]*classProps
+	var order []*Style
+	var resolvedFills map[*Style]stateFill
 	for i := range l.rules {
 		r := &l.rules[i]
 		if len(r.relations) > 0 {
@@ -1074,9 +1078,10 @@ func (l *classList) resolve(env *classEnv) (normal, important Style, p classProp
 		if !r.cond.matches(env) {
 			continue
 		}
-		base := &normal
+		base := normal
 		if r.important {
-			base = &important
+			base = important
+			hasImportant = true
 		}
 		target := base
 		switch c := &r.cond; {
@@ -1107,27 +1112,65 @@ func (l *classList) resolve(env *classEnv) (normal, important Style, p classProp
 		case c.states != 0 || c.data != "":
 			target = stateStyle(c.states, c.data, base.states())
 		}
-		tp := propsOf(target)
+		var tp *classProps
+		switch target {
+		case normal:
+			tp = normalProps
+		case important:
+			tp = importantProps
+		default:
+			if parts == nil {
+				parts = map[*Style]*classProps{}
+			}
+			if tp = parts[target]; tp == nil {
+				tp = &classProps{state: true}
+				parts[target] = tp
+				order = append(order, target)
+			}
+		}
 		if r.resolvedState {
 			var probe Style
 			var pp classProps
 			for _, d := range r.decls {
 				d(&probe, &pp, env)
 			}
-			fill := resolvedFills[target]
-			fill.background = fill.background || probe.Background != 0
-			fill.gradient = fill.gradient || probe.Gradients != nil || pp.gradient != (gradientParts{})
-			resolvedFills[target] = fill
+			bg := probe.Background != 0
+			grad := probe.Gradients != nil || pp.gradient != (gradientParts{})
+			switch target {
+			case normal:
+				normalFill.background = normalFill.background || bg
+				normalFill.gradient = normalFill.gradient || grad
+			case important:
+				importantFill.background = importantFill.background || bg
+				importantFill.gradient = importantFill.gradient || grad
+			default:
+				if resolvedFills == nil {
+					resolvedFills = map[*Style]stateFill{}
+				}
+				fill := resolvedFills[target]
+				fill.background = fill.background || bg
+				fill.gradient = fill.gradient || grad
+				resolvedFills[target] = fill
+			}
 		}
 		for _, d := range r.decls {
 			d(target, tp, env)
 		}
 	}
-	for _, s := range order {
-		if s != &normal && s != &important {
-			parts[s].gradient.inherit(parts[&normal].gradient)
+	normalProps.finish(normal)
+	if normalFill.background && !normalFill.gradient {
+		normal.Gradients = []Gradient{}
+	}
+	if hasImportant {
+		importantProps.finish(important)
+		if importantFill.background && !importantFill.gradient {
+			important.Gradients = []Gradient{}
 		}
-		parts[s].finish(s)
+	}
+	for _, s := range order {
+		sp := parts[s]
+		sp.gradient.inherit(normalProps.gradient)
+		sp.finish(s)
 		if fill := resolvedFills[s]; fill.background && !fill.gradient {
 			s.Gradients = []Gradient{}
 		}
@@ -1142,18 +1185,18 @@ func (l *classList) resolve(env *classEnv) (normal, important Style, p classProp
 		}
 	}
 	// The view's props: the important classes' over the others'.
-	p = *parts[&normal]
+	p := *normalProps
 	// Important spacing wins over the children's own margins.
-	if ip := parts[&important]; ip.hasSpaceX || ip.hasSpaceY {
-		if ip.hasSpaceX {
-			p.spaceX, p.hasSpaceX, p.reverseX = ip.spaceX, true, ip.reverseX || p.reverseX
+	if hasImportant && (importantProps.hasSpaceX || importantProps.hasSpaceY) {
+		if importantProps.hasSpaceX {
+			p.spaceX, p.hasSpaceX, p.reverseX = importantProps.spaceX, true, importantProps.reverseX || p.reverseX
 		}
-		if ip.hasSpaceY {
-			p.spaceY, p.hasSpaceY, p.reverseY = ip.spaceY, true, ip.reverseY || p.reverseY
+		if importantProps.hasSpaceY {
+			p.spaceY, p.hasSpaceY, p.reverseY = importantProps.spaceY, true, importantProps.reverseY || p.reverseY
 		}
 		p.spaceImportant = true
 	}
-	return normal, important, p
+	return p
 }
 
 // stateStyle returns the style of the state core merges last among

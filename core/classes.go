@@ -191,17 +191,17 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 		env.has = func(s *classSelector) bool { return s.has(t, n) }
 	}
 	env.position = position
-	normal, important, props := c.list.resolve(&env)
+	props := c.list.resolveInto(&env, &t.cnormal, &t.cimportant, &t.cnormalProps, &t.cimportantProps)
 	if g := c.list.groups; len(g) > 0 {
 		// An unnamed group takes a name, as only named groups are groups
 		// to Style; GroupStyle's empty Name follows any.
-		normal.Group = g[len(g)-1]
-		if normal.Group == "" {
-			normal.Group = "group"
+		t.cnormal.Group = g[len(g)-1]
+		if t.cnormal.Group == "" {
+			t.cnormal.Group = "group"
 		}
 	}
-	c.normal = t.internStyle(&normal)
-	c.important = t.internStyle(&important)
+	c.normal = t.internStyle(&t.cnormal)
+	c.important = t.internStyle(&t.cimportant)
 	c.props = props
 }
 

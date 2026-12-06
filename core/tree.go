@@ -56,8 +56,9 @@ type Tree struct {
 	deleted      []NodeID // retired nodes kept for command cancellation, created or not
 	commands     []driver.MountItem
 	hapticActive bool
-	moves        []move
-	items        []driver.MountItem
+	moves         []move
+	items         []driver.MountItem
+	pendingCreate int
 	laidOut      []*node
 	transits     []*node // nodes whose next frame their layout transition moves
 	ending       []*node // nodes with OnTransitionEnd restyled since the last commit
@@ -254,9 +255,12 @@ type Tree struct {
 	// XFunc beside them replaces (twins.go).
 	replacing map[reflect.Type][]twin
 	// lscratch and sscratch are where restyle builds layout and resolved styles
-	// without escaping locals to the heap on every restyle.
-	lscratch layout.Style
-	sscratch Style
+	// without escaping locals to the heap on every restyle. cnormal/cimportant
+	// and cnormalProps/cimportantProps do the same for classList.resolveInto.
+	lscratch                      layout.Style
+	sscratch                      Style
+	cnormal, cimportant           Style
+	cnormalProps, cimportantProps classProps
 	// lastItems is how many items the last commit sent, lastShared
 	// whether its batch was these items (CommitShared), and sharedBatch
 	// the MountBatch header reused by CommitShared.
@@ -1186,6 +1190,7 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 	}
 	t.pointersMoved = t.pointerStyled
 	if kind != 0 {
+		t.pendingCreate++
 		if k := len(t.free); k > 0 {
 			n.id = t.free[k-1]
 			t.free = t.free[:k-1]
@@ -1385,6 +1390,9 @@ func (t *Tree) discard(n *node) {
 		t.markAll() // the inputs naming it
 	}
 	if n.kind != 0 {
+		if !n.created && t.pendingCreate > 0 {
+			t.pendingCreate--
+		}
 		t.deleted = append(t.deleted, n.id)
 		if n.created && n.match != "" {
 			t.matchGone = append(t.matchGone, n)
@@ -2104,28 +2112,28 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
 	}
-	if v.HitSlopFunc != nil {
+	if hitSlop := v.HitSlopFunc; hitSlop != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if e := v.HitSlopFunc(); e != p.HitSlop {
+			if e := hitSlop(); e != p.HitSlop {
 				p.HitSlop = e
 				t.touch(n)
 			}
 		})
 	}
-	if v.AccessibilityLevel != nil {
+	if accLevel := v.AccessibilityLevel; accLevel != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if l := v.AccessibilityLevel(); l != p.Level {
+			if l := accLevel(); l != p.Level {
 				p.Level = l
 				t.touch(n)
 			}
 		})
 	}
-	if v.AccessibilityPosition != nil {
+	if accPos := v.AccessibilityPosition; accPos != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if at := v.AccessibilityPosition(); at != p.Position {
+			if at := accPos(); at != p.Position {
 				p.Position = at
 				t.touch(n)
 			}
@@ -2135,11 +2143,12 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 		n.ownProps().Href = href
 	}
 	if v.Web.HrefFunc != nil {
-		t.bindAccessibilityText(cx, n, &n.ownProps().Href, func() string { return v.Web.href(n.owner) })
+		web := v.Web
+		t.bindAccessibilityText(cx, n, &n.ownProps().Href, func() string { return web.href(n.owner) })
 	}
-	if v.PartStates != nil {
+	if partStates := v.PartStates; partStates != nil {
 		cx.renderEffect(func() {
-			t.partStates(n, v.PartStates())
+			t.partStates(n, partStates())
 			if t.restyle(n) {
 				t.markLayout(n)
 			}
@@ -2223,10 +2232,10 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 		Selectable: v.Selectable, PointerEvents: v.PointerEvents})
 	n.ownPointer = v.PointerEvents
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc})
-	if v.AccessibilityLevel != nil {
+	if accLevel := v.AccessibilityLevel; accLevel != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if level := v.AccessibilityLevel(); level != p.Level {
+			if level := accLevel(); level != p.Level {
 				p.Level = level
 				t.touch(n)
 			}
@@ -2281,9 +2290,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 		}
 	}
 	t.followSpanClasses(n)
-	if v.SpansFunc != nil {
+	if spansFunc := v.SpansFunc; spansFunc != nil {
 		cx.renderEffect(func() {
-			spans := v.SpansFunc()
+			spans := spansFunc()
 			for i, sp := range spans {
 				if sp.StyleFunc != nil {
 					spans[i].Style = sp.Style.Merge(sp.StyleFunc())
@@ -2375,9 +2384,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			t.markResolve(n)
 		})
 	}
-	if v.ContentFunc != nil {
+	if contentFunc := v.ContentFunc; contentFunc != nil {
 		cx.renderEffect(func() {
-			if s := v.ContentFunc(); s != n.text.content || n.text.prepared == nil {
+			if s := contentFunc(); s != n.text.content || n.text.prepared == nil {
 				n.text.content = s
 				n.text.stale = true
 				t.markResolve(n) // which lays it out unless it measures as before
@@ -2484,18 +2493,18 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	}
 	t.bindInputTheme(cx, n)
 	t.bindBool(cx, n, v.Disabled, &in.config.Disabled)
-	if v.PlaceholderFunc != nil {
+	if placeholder := v.PlaceholderFunc; placeholder != nil {
 		cx.renderEffect(func() {
-			if p := v.PlaceholderFunc(); p != in.config.Placeholder {
+			if p := placeholder(); p != in.config.Placeholder {
 				in.config.Placeholder = p
 				t.markResolve(n) // a field fits it
 				t.mark(n)
 			}
 		})
 	}
-	if v.Value != nil {
+	if valueFn := v.Value; valueFn != nil {
 		cx.renderEffect(func() {
-			in.value = v.Value()
+			in.value = valueFn()
 			if s := in.suggest; s != nil {
 				value := in.value
 				cx.Untrack(func() { s.sync(value) })
@@ -2503,26 +2512,26 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 			t.markResolve(n) // a multiline field measures it
 		})
 	}
-	if v.ReadonlyFunc != nil {
+	if readonly := v.ReadonlyFunc; readonly != nil {
 		cx.renderEffect(func() {
-			if r := v.ReadonlyFunc(); r != in.config.Readonly {
+			if r := readonly(); r != in.config.Readonly {
 				in.config.Readonly = r
 				t.touch(n)
 			}
 		})
 	}
-	if v.KeyboardTypeFunc != nil {
+	if keyboardType := v.KeyboardTypeFunc; keyboardType != nil {
 		cx.renderEffect(func() {
-			if k := v.KeyboardTypeFunc(); k != in.config.KeyboardType {
+			if k := keyboardType(); k != in.config.KeyboardType {
 				in.config.KeyboardType = k
 				t.touch(n)
 			}
 		})
 	}
-	if v.SelectedRange != nil {
+	if selectedRange := v.SelectedRange; selectedRange != nil {
 		// After the value, which the commit sends before its commands.
 		cx.renderEffect(func() {
-			r := v.SelectedRange()
+			r := selectedRange()
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSelection, ID: n.id, Selection: r})
 			t.changed = true
 		})

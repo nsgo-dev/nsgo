@@ -602,84 +602,46 @@ const (
 
 // MountItem is one change to the native views. Kind says which fields
 // are set; the large groups are pointers so items stay small.
+// Fields are ordered pointer-bearing first (by alignment) and scalars last
+// to eliminate interior padding and keep GC pointer-scan prefix minimal.
 type MountItem struct {
-	Kind   ItemKind
-	Head   *PageHead // ItemPageHead
-	ID     NodeID
-	View   ViewKind // ItemCreate
-	Parent NodeID   // ItemInsert
-	Before NodeID   // ItemInsert
-	Frame  Bounds   // ItemFrame
-	Size   Size     // ItemScrollContent
-	Value  string   // ItemInputValue
-	Count  uint32   // ItemInputValue
+	// Keys are ItemKeymap's bindings, oldest first; see FindKey.
+	Keys      []KeyBinding
+	Menu      []MenuEntry
+	Animation []AnimationOp
+	// Sticky are ItemStickyCells' cells.
+	Sticky []StickyCell
+
+	Value    string // ItemInputValue
+	Language string
+	// Data is ItemNativeCommand's argument.
+	Data any
+
+	Head *PageHead // ItemPageHead
 	// Address is ItemHistory's optional application address, applied after reconciling Count's navigation depth. Push asks for an entry of its own.
 	Address *PageAddress
 	// Transition, when set, moves an ItemFrame's view from where it shows
 	// to Frame, as a batch's LayoutAnimation Update does, which wins.
-	Transition *LayoutTransition
-	// Uncovered is ItemBackPreview's: the view its ID uncovers, which an
-	// app's own back preview names (core.BackOptions.Preview), or 0 for a
-	// screen of a stack.
-	Uncovered NodeID
-	// Scrim is ItemBackPreview's view over Uncovered that fades out with
-	// the gesture, or 0.
-	Scrim NodeID
-	// BackTaken is ItemHistory's: whether the app takes back now, rather
-	// than leave it to the system. Android hands back to the system while
-	// it does not, which shows its predictive back to the home screen.
-	BackTaken bool
-	// Point and Animated are ItemScrollTo's.
-	Point    Point
-	Animated bool
-	// Transformed is ItemOverflow's.
-	Transformed bool
-	// Clipboard is what an ItemReadClipboard reads.
-	Clipboard ClipboardRead
-	// Appearance is ItemAppearance's, RTL, Language and Forced
-	// ItemDirection's.
-	Appearance Appearance
-	RTL        bool
-	Language   string
-	Forced     bool
-	Events     EventMask
-
-	ViewStyle *ViewStyle
-	Text      *TextContent
-	Input     *InputConfig
-	ViewProps *ViewProps
-	Scroll    *ScrollConfig
-	Image     *ImageConfig
-	Modal     *ModalConfig
-	Alert     *AlertConfig
-	Drawing   *Drawing
-	Shader    *Shader
-	GPU       *GPUViewConfig
-	// Keys are ItemKeymap's bindings, oldest first; see FindKey.
-	Keys []KeyBinding
-	// HeldKeys is ItemKeymap's ask for every key going down and up on the surface, not only those of a focused view that hears keys: the platform reports a down no such view hears with ID 0 (EventKeyDown) and its up (EventKeyUp), for core.KeysDown. It leaves out keys typed while a text input or a web view has the focus or an input method composes, as for a view's keys.
-	HeldKeys bool
-	// HeldMouseButtons is ItemKeymap's ask for every mouse button going down and up on the surface, not only those on a view that hears mouse buttons: the platform reports a button press no such view hears with ID 0 (EventMouseDown) and its release (EventMouseUp), for core.MouseButtonsDown.
-	HeldMouseButtons bool
+	Transition       *LayoutTransition
+	ViewStyle        *ViewStyle
+	Text             *TextContent
+	Input            *InputConfig
+	ViewProps        *ViewProps
+	Scroll           *ScrollConfig
+	Image            *ImageConfig
+	Modal            *ModalConfig
+	Alert            *AlertConfig
+	Drawing          *Drawing
+	Shader           *Shader
+	GPU              *GPUViewConfig
 	Window           *WindowCommand
-	Menu             []MenuEntry
 	Web              *WebConfig
-	// WebCommand is ItemWebCommand's.
-	WebCommand       WebCommand
 	PictureInPicture *PictureInPictureConfig
 	Video            *VideoConfig
-	Time             time.Duration // ItemVideoSeek
 	Native           *NativeConfig
-	// Data is ItemNativeCommand's argument.
-	Data      any
-	Animation []AnimationOp
-	Zoom      *ZoomRequest
-	// Selection is ItemSelection's range.
-	Selection TextRange
-	// Sticky are ItemStickyCells' cells.
-	Sticky    []StickyCell
-	StatusBar *StatusBarConfig
-	Screen    *ScreenConfig
+	Zoom             *ZoomRequest
+	StatusBar        *StatusBarConfig
+	Screen           *ScreenConfig
 	// Pick is ItemPickImages' and ItemTakePhoto's request.
 	Pick *PickRequest
 	// Scan is ItemScanCode's request.
@@ -733,13 +695,58 @@ type MountItem struct {
 	UpdatePreference *UpdatePreference
 	// Update narrows the releases ItemCheckForUpdates may offer; nil offers the default stream's, ignoring phased rollouts.
 	Update *UpdateRequest
-	On     bool
+	// RenderDrawing is ItemRenderDrawing's request.
+	RenderDrawing *RenderDrawingRequest
+
+	// Scalar fields below contain no pointers and are skipped by GC scanning.
+	// Selection is ItemSelection's range.
+	Selection TextRange
+	Events    EventMask
+	Time      time.Duration // ItemVideoSeek
 	// OffscreenID is the resource ID of an ItemReleaseOffscreen.
 	OffscreenID uint64
 	// Bytes is ItemImageCacheLimit's memory budget in bytes.
 	Bytes int64
-	// RenderDrawing is ItemRenderDrawing's request.
-	RenderDrawing *RenderDrawingRequest
+
+	Frame  Bounds // ItemFrame
+	Size   Size   // ItemScrollContent
+	Point  Point  // ItemScrollTo
+	ID     NodeID
+	Parent NodeID // ItemInsert
+	Before NodeID // ItemInsert
+	Count  uint32 // ItemInputValue
+	// Uncovered is ItemBackPreview's: the view its ID uncovers, which an
+	// app's own back preview names (core.BackOptions.Preview), or 0 for a
+	// screen of a stack.
+	Uncovered NodeID
+	// Scrim is ItemBackPreview's view over Uncovered that fades out with
+	// the gesture, or 0.
+	Scrim NodeID
+
+	Kind ItemKind
+	View ViewKind // ItemCreate
+	// Clipboard is what an ItemReadClipboard reads.
+	Clipboard ClipboardRead
+	// Appearance is ItemAppearance's, RTL, Language and Forced
+	// ItemDirection's.
+	Appearance Appearance
+	// WebCommand is ItemWebCommand's.
+	WebCommand WebCommand
+	// BackTaken is ItemHistory's: whether the app takes back now, rather
+	// than leave it to the system. Android hands back to the system while
+	// it does not, which shows its predictive back to the home screen.
+	BackTaken bool
+	// Animated is ItemScrollTo's.
+	Animated bool
+	// Transformed is ItemOverflow's.
+	Transformed bool
+	RTL         bool
+	Forced      bool
+	// HeldKeys is ItemKeymap's ask for every key going down and up on the surface, not only those of a focused view that hears keys: the platform reports a down no such view hears with ID 0 (EventKeyDown) and its up (EventKeyUp), for core.KeysDown. It leaves out keys typed while a text input or a web view has the focus or an input method composes, as for a view's keys.
+	HeldKeys bool
+	// HeldMouseButtons is ItemKeymap's ask for every mouse button going down and up on the surface, not only those on a view that hears mouse buttons: the platform reports a button press no such view hears with ID 0 (EventMouseDown) and its release (EventMouseUp), for core.MouseButtonsDown.
+	HeldMouseButtons bool
+	On               bool
 }
 
 // QuickLookRequest is an ItemQuickLook's files, regular files the core checked, and the index of the one shown first, within them.
