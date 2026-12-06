@@ -82,7 +82,7 @@ func rectContains(r Rect2, pt core.Point, slop float64) bool {
 	return x >= r.X-slop && x <= r.X+r.Width+slop && y >= r.Y-slop && y <= r.Y+r.Height+slop
 }
 
-// sweepSelection is the selection a long-press sweep makes from the pressed word to the word under the finger: the pressed word and every word up to the finger's.
+// sweepSelection keeps the initial range and extends it to the target range.
 func sweepSelection(wordFrom, wordTo, atFrom, atTo int) (anchor, head int) {
 	switch {
 	case atTo > wordTo:
@@ -321,7 +321,7 @@ func (v *rv) wordUnder(pt core.Point, pos int) (int, int, bool) {
 	if !r.Parent().InlineContent() {
 		return 0, 0, false
 	}
-	a, z := wordAround(r)
+	a, z := v.wordAt(pt, pos)
 	if a >= z {
 		return 0, 0, false
 	}
@@ -398,7 +398,7 @@ func (v *rv) sweepTo(page core.Point) {
 	r := doc.Resolve(pos)
 	a, z := pos, pos
 	if r.Parent().InlineContent() {
-		wa, wz := wordAround(r)
+		wa, wz := v.wordAt(at, pos)
 		if wa < wz {
 			a, z = wa, wz
 		}
