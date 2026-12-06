@@ -58,7 +58,7 @@ Only macOS lists inputs so far; elsewhere the default records.
 
 ## Now Playing
 
-`cx.SetNowPlaying` shows the current track in macOS's Control Center, with its title, artwork, position and rate. `cx.OnMediaCommand` handles play, pause and seek; `cx.ClearNowPlaying()` removes it.
+`cx.SetNowPlaying` shows the current track in macOS's Control Center and Android's media controls, with its title, artwork, position and rate. `cx.OnMediaCommand` handles play, pause and seek; `cx.ClearNowPlaying()` removes it. On Android, enable `android.media_playback: true` in `nsgo.yaml` to declare `MediaPlaybackService` (`foregroundServiceType="mediaPlayback"`), report `cx.Env().CanShowNowPlaying()`, and keep playback alive in the background.
 
 ## Speech recognition
 
