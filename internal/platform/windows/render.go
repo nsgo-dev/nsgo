@@ -48,9 +48,17 @@ func (p *painter) canvasImage(src driver.ImageSource) *imageSlot {
 	return p.w.canvasImage(src)
 }
 
-// RenderDrawing plays a recording into owned premultiplied RGBA pixels without
-// opening a window. Its synchronous image resolver never touches window caches.
+// RenderDrawing plays a recording into owned premultiplied RGBA pixels without opening a window. Its synchronous image resolver never touches window caches.
+//
+// It bypasses core, which enables canvas images and meshes before an ItemRenderDrawing, so it enables them itself: the players skip image, atlas and vertex ops until they are (#3357).
 func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
+	(*window)(nil).EnableCanvasImages()
+	(*window)(nil).EnableCanvasVertices()
+	return rasterizeDrawing(d, size, scale)
+}
+
+// rasterizeDrawing is RenderDrawing for a drawing whose canvas features core has already enabled, so that renderDrawing links no image code of its own.
+func rasterizeDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
 	width, height, err := driver.RenderPixelSize(d, size, scale)
 	if err != nil {
 		return nil, fmt.Errorf("windows: %w", err)
@@ -281,7 +289,7 @@ func (w *window) renderDrawing(count uint32, req *driver.RenderDrawingRequest) {
 		return
 	}
 	go func() {
-		img, err := RenderDrawing(req.Drawing, req.Size, req.Scale)
+		img, err := rasterizeDrawing(req.Drawing, req.Size, req.Scale)
 		w.engine.Dispatch(driver.RenderDrawingResult(count, img, err))
 	}()
 }

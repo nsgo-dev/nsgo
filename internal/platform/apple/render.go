@@ -21,14 +21,22 @@ func RenderDrawingAsync(req *driver.RenderDrawingRequest, count uint32, dispatch
 		return
 	}
 	go func() {
-		img, err := RenderDrawing(req.Drawing, req.Size, req.Scale)
+		img, err := rasterizeDrawing(req.Drawing, req.Size, req.Scale)
 		dispatch(driver.RenderDrawingResult(count, img, err))
 	}()
 }
 
-// RenderDrawing plays a recording into owned RGBA pixels without a window.
-// Its synchronous image resolver has no access to the view caches or main queue.
+// RenderDrawing plays a recording into owned RGBA pixels without a window. Its synchronous image resolver has no access to the view caches or main queue.
+//
+// It bypasses core, which enables canvas images and meshes before an ItemRenderDrawing, so it enables them itself: the players skip image, atlas and vertex ops until they are (#3357).
 func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
+	EnableCanvasImages()
+	EnableCanvasVertices()
+	return rasterizeDrawing(d, size, scale)
+}
+
+// rasterizeDrawing is RenderDrawing for a drawing whose canvas features core has already enabled, so that RenderDrawingAsync links no image code of its own.
+func rasterizeDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	r := &drawingRenderer{ctx: ctx, images: map[renderImageKey]*loadedImage{}, visiting: map[*driver.OffscreenCanvas]bool{}}
