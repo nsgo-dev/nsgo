@@ -1,6 +1,10 @@
 package core
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // scrollAnchor is the view a Scroll with AnchorContent keeps in place through a commit's layout: the first one showing at the viewport's start, at where it stood in the content before the layout. revealed is set once a Reveal placed something in the scroll view in the same commit, which then decides where it is.
 type scrollAnchor struct {
@@ -97,14 +101,18 @@ func (n *node) firstShowing(off Points) (*node, Points) {
 	}
 }
 
-// contentAt is where v starts along scroll view n's axis in its content, and false when v is no longer inside it.
+// contentAt is where v starts along scroll view n's axis in its content, and false when v is no longer inside it. It adds the origins from the content down, in the order firstShowing does: float32 addition is not associative, and keepAnchors compares the two sums exactly, so summing them in different orders would find an anchor "moved" by one ULP at a non-dyadic origin (a 3x display's 1/3 pt) and scroll by it every round.
 func (n *node) contentAt(v *node) (Points, bool) {
-	var at Points
+	var chain []*node
 	for c := v; c != nil; c = c.nativeParent() {
 		if c == n {
+			var at Points
+			for _, c := range slices.Backward(chain) {
+				at += n.scroll.main(c.frame.Origin)
+			}
 			return at, true
 		}
-		at += n.scroll.main(c.frame.Origin)
+		chain = append(chain, c)
 	}
 	return 0, false
 }
