@@ -6,6 +6,8 @@ func init() {
 	var w *window
 	w.EnableShaders()
 	w.EnableCanvas()
+	w.EnableCanvasImages()
+	w.EnableCanvasVertices()
 	w.EnableCanvasShaders()
 	w.EnableVideo()
 	w.EnableWebView()
