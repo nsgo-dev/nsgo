@@ -172,7 +172,7 @@ type Tree struct {
 	// the round running; checking is set during checkCommit's verification pass.
 	full, fullRound, checking bool
 	// boundaries are the relayout boundaries a change inside marked.
-	boundaries []*node
+	boundaries    []*node
 	canvases      []*node
 	offscreens    map[uint64]*OffscreenImage
 	measures      measureCache
