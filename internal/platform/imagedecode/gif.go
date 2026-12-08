@@ -30,10 +30,11 @@ func decodeGIF(data []byte) (*Image, error) {
 	if err := checkBitmap(w, h); err != nil {
 		return nil, err
 	}
+	outW, outH := animationOutputSize(w, h, len(g.Image))
 	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
 	img := &Image{
-		Width:  w,
-		Height: h,
+		Width:  outW,
+		Height: outH,
 		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
 		Plays:  gifPlays(g.LoopCount),
 	}
@@ -52,7 +53,7 @@ func decodeGIF(data []byte) (*Image, error) {
 		if i < len(g.Delay) {
 			delay = time.Duration(g.Delay[i]) * 10 * time.Millisecond
 		}
-		img.Frames = append(img.Frames, Frame{Pix: bytes.Clone(canvas.Pix), Delay: frameDelay(delay)})
+		img.Frames = append(img.Frames, Frame{Pix: snapshotFrame(canvas, outW, outH), Delay: frameDelay(delay)})
 		switch disposal {
 		case gif.DisposalBackground:
 			// Browsers clear to transparent, not to the background color.
@@ -123,8 +124,8 @@ scan:
 		return nil, fmt.Errorf("%w: a %d×%d animation", ErrTooLarge, w, h)
 	}
 	keep := min(len(ends), MaxFrames)
-	if keep*w*h*4 > MaxAnimationBytes {
-		keep = 1
+	if w > 0 && h > 0 && int64(keep)*int64(w)*int64(h) > MaxAnimationBytes {
+		keep = max(1, int(MaxAnimationBytes/(int64(w)*int64(h))))
 	}
 	if keep == 0 || keep == len(ends) {
 		return data, nil

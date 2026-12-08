@@ -108,9 +108,8 @@ func decodeWebP(data []byte, straight bool) (*Image, error) {
 		}
 	}
 	keep := min(len(frames), MaxFrames)
-	if keep*cw*ch*4 > MaxAnimationBytes {
-		keep = 1
-	}
+	outW, outH := animationOutputSize(cw, ch, keep)
+	img.Width, img.Height = outW, outH
 	canvas := image.NewRGBA(image.Rect(0, 0, cw, ch))
 	var dispose image.Rectangle
 	for i, f := range frames[:keep] {
@@ -129,7 +128,7 @@ func decodeWebP(data []byte, straight bool) (*Image, error) {
 			op = draw.Src
 		}
 		draw.Draw(canvas, r, m, b.Min.Add(r.Min.Sub(image.Pt(x, y))), op)
-		img.Frames = append(img.Frames, Frame{Pix: bytes.Clone(canvas.Pix), Delay: frameDelay(delay)})
+		img.Frames = append(img.Frames, Frame{Pix: snapshotFrame(canvas, outW, outH), Delay: frameDelay(delay)})
 		dispose = image.Rectangle{}
 		if flags&0x01 != 0 {
 			dispose = r

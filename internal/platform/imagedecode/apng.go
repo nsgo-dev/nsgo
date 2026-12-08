@@ -133,9 +133,9 @@ func decodePNG(data []byte, straight bool) (*Image, error) {
 		}
 	}
 parsedHeader:
-	if !hasACTL || numFrames <= 1 || len(ihdr) < 13 {
-		return decodeStill(data, PNG, straight)
-	}
+		if !hasACTL || numFrames <= 1 || len(ihdr) < 13 {
+			return decodeStill(data, PNG, straight)
+		}
 
 	cw32 := binary.BigEndian.Uint32(ihdr[0:4])
 	ch32 := binary.BigEndian.Uint32(ihdr[4:8])
@@ -204,14 +204,13 @@ parsedHeader:
 	}
 
 	keep := min(len(frames), MaxFrames)
-	if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
-		keep = 1
-	}
+	outW, outH := animationOutputSize(cw, ch, keep)
 
 	plays := int(min(uint64(numPlays), uint64(math.MaxInt)))
+
 	img := &Image{
-		Width:  cw,
-		Height: ch,
+		Width:  outW,
+		Height: outH,
 		Plays:  plays,
 		Size:   driver.Size{Width: driver.Points(cw), Height: driver.Points(ch)},
 	}
@@ -259,7 +258,7 @@ parsedHeader:
 			op = draw.Src
 		}
 		draw.Draw(canvas, r, m, b.Min.Add(r.Min.Sub(image.Pt(fx, fy))), op)
-		img.Frames = append(img.Frames, Frame{Pix: bytes.Clone(canvas.Pix), Delay: frameDelay(f.delay)})
+		img.Frames = append(img.Frames, Frame{Pix: snapshotFrame(canvas, outW, outH), Delay: frameDelay(f.delay)})
 
 		switch f.disposeOp {
 		case 1: // APNG_DISPOSE_OP_BACKGROUND
