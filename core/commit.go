@@ -381,6 +381,7 @@ func (t *Tree) commitRound() {
 	t.updateClassKids()
 	t.resolve(t.view, textFields{Language: lang}, false)
 	if t.updateLabels() {
+		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
 	}
 	if len(t.anchoredScrolls) > 0 {
