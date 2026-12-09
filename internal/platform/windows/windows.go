@@ -657,6 +657,8 @@ type window struct {
 		target *view
 	}
 	down driver.Event // the left button's last press: modifiers and count
+	// pressFrom is the press target (pressTarget) under the left button's last press, which its release clicks only over that view.
+	pressFrom *view
 	// fingers are the views' touches: the mouse as finger 0, a touchscreen's from 1 (touch.go).
 	fingers finger.Fingers
 	// pressing is the left button's press on a view, as it happens.
@@ -3255,8 +3257,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmRButtonDown {
 			w.mouseButtonDown(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam))
 		}
-		if message == wmLButtonDown && w.pressBar(at) {
-			return 0
+		if message == wmLButtonDown {
+			w.pressFrom = nil
+			if w.pressBar(at) {
+				return 0
+			}
 		}
 		if message == wmLButtonDown && !touchMouse() {
 			// A touchscreen's fingers are reported by their pointers (touch.go).
@@ -3277,6 +3282,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				return 0
 			}
 			w.pressDown(at)
+			w.pressFrom = w.pressTarget(at)
 			w.panDown(at)
 		}
 	case wmRButtonUp:
@@ -3357,9 +3363,14 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.redrawAll()
 			return 0
 		}
+		from := w.pressFrom
+		w.pressFrom = nil
 		consumed := w.pressUp()
+		// A release over another view than the press's, such as after dragging a scroll bar's thumb, clicks neither, as on the other desktops.
 		if !w.panUp(at) && !consumed {
-			w.press(at)
+			if v := w.pressTarget(at); v != nil && v == from {
+				w.pressOn(v, at)
+			}
 		}
 		return 0
 	case wmCaptureChanged:
