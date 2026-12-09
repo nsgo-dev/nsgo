@@ -333,6 +333,8 @@ type window struct {
 	hiddenCanvases []*view
 	revealDue      bool
 	revealClock    uintptr
+	// rasterCache shares static canvas rasters across views and remounts (raster.go).
+	rasterCache *canvasRasterCache
 	// hud is the performance panel, when the app shows one (perf.go).
 	hud *hud
 	// stickyBound are the scroll views with sticky cells whose insets
@@ -975,6 +977,7 @@ func (w *window) stop() {
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
 		fn(w)
 	}
+	w.releaseRasterCache()
 	w.releaseTextContextsLocked()
 	// The handle stays registered: GTK may still call a callback of a
 	// window whose loop has stopped as its widgets are finalized.
@@ -1481,6 +1484,7 @@ func (w *window) releaseSurface() {
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
 		fn(w)
 	}
+	w.releaseRasterCache()
 	w.closeText()
 	drainPangoWork(false)
 	w.releaseTextContextsLocked()
