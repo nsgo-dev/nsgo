@@ -863,6 +863,39 @@ func localeSettings() driver.LocaleSettings {
 	return s
 }
 
+var defaultSchemaLookup func(schema string) bool
+
+func bindSchemaLookup() bool {
+	if defaultSchemaLookup != nil {
+		return true
+	}
+	source, err := purego.Dlsym(gioLib, "g_settings_schema_source_get_default")
+	if err != nil {
+		return false
+	}
+	lookup, err := purego.Dlsym(gioLib, "g_settings_schema_source_lookup")
+	if err != nil {
+		return false
+	}
+	src, _, _ := purego.SyscallN(source)
+	if src == 0 {
+		return false
+	}
+	defaultSchemaLookup = func(schema string) bool {
+		found, _, _ := purego.SyscallN(lookup, src, uintptr(unsafe.Pointer(cstr(schema))), 1)
+		return found != 0
+	}
+	return true
+}
+
+// hasGSettingsSchema must run on the GTK thread.
+func hasGSettingsSchema(schema string) bool {
+	if !bindSchemaLookup() {
+		return false
+	}
+	return defaultSchemaLookup(schema)
+}
+
 // gnomeClockFormat is GNOME's clock-format setting, "" where its schema
 // is not installed.
 func gnomeClockFormat() string {
