@@ -34,6 +34,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	select {
 	case <-loads:
 	case err := <-failures:
+		skipWithoutPlayer(t, err)
 		t.Fatal(err)
 	// GStreamer starts the pipeline on its own thread, and a runner building
 	// other packages at the same time can take longer than ten seconds to get
@@ -137,4 +138,12 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	configure(func(c *driver.VideoConfig) { c.Paused = true })
 	quiet()
 	check(false)
+}
+
+// skipWithoutPlayer skips a test whose video failed because GStreamer has no playbin3 to play it with.
+func skipWithoutPlayer(t *testing.T, err error) {
+	t.Helper()
+	if me, ok := err.(*core.MediaError); ok && me.Reason == core.MediaErrorNoPlayer {
+		t.Skip(err)
+	}
 }
