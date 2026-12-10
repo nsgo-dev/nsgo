@@ -133,9 +133,9 @@ func decodePNG(data []byte, straight bool) (*Image, error) {
 		}
 	}
 parsedHeader:
-		if !hasACTL || numFrames <= 1 || len(ihdr) < 13 {
-			return decodeStill(data, PNG, straight)
-		}
+	if !hasACTL || numFrames <= 1 || len(ihdr) < 13 {
+		return decodeStill(data, PNG, straight)
+	}
 
 	cw32 := binary.BigEndian.Uint32(ihdr[0:4])
 	ch32 := binary.BigEndian.Uint32(ihdr[4:8])
@@ -207,7 +207,6 @@ parsedHeader:
 	outW, outH := animationOutputSize(cw, ch, keep)
 
 	plays := int(min(uint64(numPlays), uint64(math.MaxInt)))
-
 	img := &Image{
 		Width:  outW,
 		Height: outH,

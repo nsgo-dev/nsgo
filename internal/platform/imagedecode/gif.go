@@ -81,8 +81,9 @@ func gifPlays(loops int) int {
 }
 
 // limitGIF cuts a GIF after the frames decodeGIF keeps, since image/gif
-// decodes all frames at once: MaxFrames, or the first alone when they
-// would take more than MaxAnimationBytes. It refuses an animation's canvas
+// decodes all frames at once: MaxFrames, or fewer when the full-size
+// canvases would take more than MaxAnimationBytes between them;
+// decodeGIF downscales what it keeps to fit that budget. It refuses an animation's canvas
 // over MaxPixels and leaves bytes it cannot follow to image/gif to report.
 func limitGIF(data []byte) ([]byte, error) {
 	if len(data) < 13 {
