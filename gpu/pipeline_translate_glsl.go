@@ -3,6 +3,7 @@
 package gpu
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -16,6 +17,9 @@ func translatePipelineGLSL(prog *shaderir.Program, art *driver.GPUPipelineArtifa
 	ps.GLSLError = runPipelineBackend("GLSL", func() error {
 		glSrc, err := glsl.CompilePipeline(prog, glsl.GLSLVersionDefault)
 		if err != nil {
+			if errors.Is(err, glsl.ErrUnsupportedVersion) {
+				return unsupportedTranslationError{err: err}
+			}
 			return err
 		}
 		if glSrc.VertexSource == "" && glSrc.FragmentSource == "" && glSrc.ComputeSource == "" {

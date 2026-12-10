@@ -2250,7 +2250,7 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 		return nil, err
 	}
 	if d.cache != nil {
-		art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd)
+		art, err := d.compileOrLoadPipelineArtifacts(d.cache, key, dd)
 		if err != nil {
 			return nil, err
 		}
@@ -2316,7 +2316,7 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 	cache := d.cache
 	gen := d.generation
 	go func() {
-		art, compileErr := compileOrLoadPipelineArtifacts(cache, key, dd)
+		art, compileErr := d.compileOrLoadPipelineArtifacts(cache, key, dd)
 		finish := func() {
 			if p.closed || !d.alive() || gen != d.generation {
 				errOut := compileErr
@@ -2646,7 +2646,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		if d.cache != nil {
-			if art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd); err == nil {
+			if art, err := d.compileOrLoadPipelineArtifacts(d.cache, key, dd); err == nil {
 				dd.CachedArtifacts = art
 			}
 		}

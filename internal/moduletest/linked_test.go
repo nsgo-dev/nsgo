@@ -982,3 +982,16 @@ func TestGPUAppShaderTranslatorLinks(t *testing.T) {
 		})
 	}
 }
+
+// TestGPUSoftwareStorageBufferPipelineWithoutAllShaders runs TestSoftwareStorageBufferPipelineWithCache outside the nsgotest/nsgocheck/nsgo_allshaders tags so per-target translator gating (such as GLSL 3.30 / GLSL ES 3.00 on Linux) is exercised directly (#3686).
+func TestGPUSoftwareStorageBufferPipelineWithoutAllShaders(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestSoftwareStorageBufferPipelineWithCache$", "./gpu")
+	cmd.Dir = moduleRoot
+	cmd.Env = append(os.Environ(), "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("plain go test of software storage-buffer pipeline with cache failed: %v\n%s", err, out)
+	}
+}

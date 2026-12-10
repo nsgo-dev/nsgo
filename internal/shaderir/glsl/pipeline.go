@@ -1,12 +1,21 @@
 package glsl
 
 import (
+	"errors"
 	"fmt"
 	"go/constant"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
+
+// ErrUnsupportedVersion reports that a pipeline shader uses a feature (compute, storage buffers or storage textures) that the requested GLSL version does not support.
+var ErrUnsupportedVersion = errors.New("glsl: feature requires GLSL 4.30 or GLSL ES 3.10")
+
+type unsupportedVersionError struct{ msg string }
+
+func (e unsupportedVersionError) Error() string { return e.msg }
+func (e unsupportedVersionError) Unwrap() error { return ErrUnsupportedVersion }
 
 // UniformBlockSlot records the GLSL uniform block name and flattened binding
 // slot for a @group(G) @binding(B) uniform buffer.
@@ -67,7 +76,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 	}
 	supportsCompute := version == GLSLVersion430 || version == GLSLVersionES310
 	if (p.ComputeFunc.Block != nil || len(p.Workgroups) > 0) && !supportsCompute {
-		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
+		return PipelineSource{}, unsupportedVersionError{msg: "glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)"}
 	}
 	w := &pipeWriter{
 		p:           p,
@@ -91,7 +100,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			uboSlot++
 		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
 			if !supportsCompute {
-				return PipelineSource{}, fmt.Errorf("glsl: storage buffers require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
+				return PipelineSource{}, unsupportedVersionError{msg: "glsl: storage buffers require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)"}
 			}
 			w.bindingSlot[i] = ssboSlot
 			w.storageBuffers = append(w.storageBuffers, StorageBufferSlot{
@@ -104,7 +113,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			ssboSlot++
 		case shaderir.BindingStorageTexture:
 			if !supportsCompute {
-				return PipelineSource{}, fmt.Errorf("glsl: storage textures require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
+				return PipelineSource{}, unsupportedVersionError{msg: "glsl: storage textures require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)"}
 			}
 			w.bindingSlot[i] = imgSlot
 			w.storageImages = append(w.storageImages, StorageImageSlot{

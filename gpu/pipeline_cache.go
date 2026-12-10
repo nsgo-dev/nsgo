@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -446,6 +447,12 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+type unsupportedTranslationError struct{ err error }
+
+func (e unsupportedTranslationError) Error() string        { return e.err.Error() }
+func (e unsupportedTranslationError) Unwrap() error        { return e.err }
+func (e unsupportedTranslationError) Is(target error) bool { return target == ErrUnsupported }
+
 func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error) {
 	if cache != nil {
 		if art, ok := cache.lookup(key); ok {
@@ -460,4 +467,18 @@ func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.
 		cache.store(key, dd.Label, art)
 	}
 	return art, nil
+}
+
+// allowMissingArtifacts reports whether d may proceed without native cached artifacts after err. Software devices execute shader IR directly, so a pipeline rejected only because the linked native translators lack a feature the software device supports (such as storage buffers on GLSL 3.30 / GLSL ES 3.00) still runs.
+func (d *Device) allowMissingArtifacts(err error) bool {
+	return err != nil && d.adapter.API == APISoftware && errors.Is(err, ErrUnsupported)
+}
+
+// compileOrLoadPipelineArtifacts compiles or reuses cached native shader artifacts for d.
+func (d *Device) compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error) {
+	art, err := compileOrLoadPipelineArtifacts(cache, key, dd)
+	if d.allowMissingArtifacts(err) {
+		return nil, nil
+	}
+	return art, err
 }

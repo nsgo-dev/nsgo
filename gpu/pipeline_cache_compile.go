@@ -3,6 +3,7 @@
 package gpu
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -55,18 +56,43 @@ func mergePipelineIR(vs, fs *shaderir.Program) *shaderir.Program {
 }
 
 func compilePipelineArtifacts(dd driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error) {
+	return compilePipelineArtifactsWith(dd, translatePipelineIR)
+}
+
+func compilePipelineArtifactsWith(dd driver.GPUPipelineDesc, translate func(*shaderir.Program) (*driver.GPUPipelineArtifacts, PipelineSources)) (*driver.GPUPipelineArtifacts, error) {
 	prog := mergePipelineIR(dd.Vertex.IR, dd.Fragment.IR)
 	if prog == nil {
 		return nil, Error{Code: ErrShaderCompile, Message: "missing shader IR for pipeline compilation"}
 	}
-	art, ps := translatePipelineIR(prog)
+	art, ps := translate(prog)
 	if !hasPipelineSource(ps) {
 		if err := ps.Err(); err != nil {
-			return nil, Error{Code: ErrShaderCompile, Message: err.Error(), Cause: err}
+			cause := err
+			if allPipelineErrorsUnsupported(ps) {
+				cause = unsupportedTranslationError{err: err}
+			}
+			return nil, Error{Code: ErrShaderCompile, Message: err.Error(), Cause: cause}
+		}
+		if !pipelineMSLEnabled && !pipelineHLSLEnabled && !pipelineGLSLEnabled && !pipelineGLESEnabled && !pipelineWGSLEnabled {
+			return nil, Error{Code: ErrUnsupported, Message: "no shader backend translator is linked in this build"}
 		}
 		return nil, Error{Code: ErrShaderCompile, Message: "shader pipeline produced no backend output"}
 	}
 	return art, nil
+}
+
+func allPipelineErrorsUnsupported(ps PipelineSources) bool {
+	var saw bool
+	for _, err := range []error{ps.MSLError, ps.HLSLError, ps.GLSLError, ps.GLESError, ps.WGSLError} {
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, ErrUnsupported) {
+			return false
+		}
+		saw = true
+	}
+	return saw
 }
 
 func hasPipelineSource(ps PipelineSources) bool {
