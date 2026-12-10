@@ -920,6 +920,12 @@ func (c *Config) validateQuickLookExtension(ql *QuickLook, key, suffix string) e
 		}
 		seen[uti] = true
 	}
+	for _, entry := range ql.ExcludeResources {
+		trimmed := strings.TrimSuffix(entry, "/")
+		if trimmed == "" || trimmed == "." || !fs.ValidPath(trimmed) || strings.ContainsAny(trimmed, "\\:\x00\r\n") {
+			return fmt.Errorf("%s.exclude_resources: %q must be a relative path under resources/ with forward slashes", key, entry)
+		}
+	}
 	return nil
 }
 

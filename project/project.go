@@ -546,6 +546,8 @@ type QuickLook struct {
 	// (QLSupportedContentTypes).
 	// When omitted, all UTIs declared in file_types are used.
 	Types []string `yaml:"types"`
+	// ExcludeResources leaves the listed files or directories under resources/ out of the extension, which gets all of them otherwise, such as programs only the app runs.
+	ExcludeResources []string `yaml:"exclude_resources"`
 }
 
 // Keyboard is nsgo.yaml's keyboard section: a system keyboard extension or

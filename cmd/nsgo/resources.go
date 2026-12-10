@@ -23,7 +23,16 @@ const resourcesDir = "resources"
 // package's resource root, where "asset:" images resolve. An executable
 // stays executable, for programs the app ships and starts.
 func copyResources(p *project, root string) error {
-	return walkResourcesFiltered(p, nil, func(rel string, data []byte, mode fs.FileMode) error {
+	return copyResourcesExcept(p, root, nil)
+}
+
+// copyResourcesExcept is copyResources without the files and directories under resources/ that excluded lists, such as what an app extension never reads.
+func copyResourcesExcept(p *project, root string, excluded []string) error {
+	var filter func(string) bool
+	if len(excluded) > 0 {
+		filter = func(rel string) bool { return excludedResource(rel, excluded) }
+	}
+	return walkResourcesFiltered(p, filter, func(rel string, data []byte, mode fs.FileMode) error {
 		if (p.channel() == channelSteam || p.steamDevelopment()) && strings.EqualFold(path.Base(rel), steamAppIDFile) {
 			return nil
 		}
@@ -69,12 +78,12 @@ func (p *project) excludeMobileResource(rel string) bool {
 	if p.inAssetPack(filepath.Join(p.resourceRoot(), filepath.FromSlash(rel))) {
 		return true
 	}
-	for _, out := range p.Mobile.ExcludeResources {
-		if out = strings.Trim(out, "/"); rel == out || strings.HasPrefix(rel, out+"/") {
-			return true
-		}
-	}
-	for _, out := range p.androidExtraExcludes {
+	return excludedResource(rel, p.Mobile.ExcludeResources) || excludedResource(rel, p.androidExtraExcludes)
+}
+
+// excludedResource reports whether rel, a path under resources/, is one of the files or directories excluded lists.
+func excludedResource(rel string, excluded []string) bool {
+	for _, out := range excluded {
 		if out = strings.Trim(out, "/"); rel == out || strings.HasPrefix(rel, out+"/") {
 			return true
 		}

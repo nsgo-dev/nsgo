@@ -34,6 +34,39 @@ func TestWalkMobileResourcesLeavesOutExcludedPaths(t *testing.T) {
 	}
 }
 
+func TestCopyResourcesExceptLeavesOutExcludedPaths(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"bin/kiln", "bin/kiln-LICENSE.txt", "binary.txt", "skills/a.md"} {
+		path := filepath.Join(dir, resourcesDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &project{Dir: dir}
+	out := t.TempDir()
+	if err := copyResourcesExcept(p, out, []string{"bin/"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	err := filepath.WalkDir(out, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(out, path)
+			got = append(got, filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{"binary.txt", "skills/a.md"}; !slices.Equal(got, want) {
+		t.Fatalf("copied %q, want %q", got, want)
+	}
+}
+
 func TestPackagedResourceSafety(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")

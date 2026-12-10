@@ -106,6 +106,7 @@ quicklook:
   main: ./cmd/quicklook      # Go main package calling nsgo.RunQuickLook
   # id: dev.example.app.quicklook  # <id>.quicklook by default
   # types: [dev.example.app.doc]   # defaults to all UTIs declared in file_types
+  # exclude_resources: [bin/]       # resources/ paths the extension leaves out, all copied by default
 quicklook_thumbnail:
   main: ./cmd/thumbnail      # Go main package calling nsgo.RunQuickLookThumbnail
   # id: dev.example.app.thumbnail  # <id>.thumbnail by default

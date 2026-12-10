@@ -57,6 +57,7 @@ quicklook:
   types:
     - dev.example.scenra.scenra
     - public.json
+  exclude_resources: [bin/, large.dat]
 `)
 	cfg, err := project.Load(dir)
 	if err != nil {
@@ -67,6 +68,9 @@ quicklook:
 	}
 	if want := []string{"dev.example.scenra.scenra", "public.json"}; !slices.Equal(cfg.QuickLook.Types, want) {
 		t.Errorf("QuickLook.Types = %v, want %v", cfg.QuickLook.Types, want)
+	}
+	if want := []string{"bin/", "large.dat"}; !slices.Equal(cfg.QuickLook.ExcludeResources, want) {
+		t.Errorf("QuickLook.ExcludeResources = %v, want %v", cfg.QuickLook.ExcludeResources, want)
 	}
 }
 
@@ -110,6 +114,11 @@ func TestLoadQuickLookValidationErrors(t *testing.T) {
 			name: "duplicate uti",
 			yaml: "name: App\nid: dev.example.app\nquicklook:\n  main: ./ql\n  types: [dev.example.app.doc, dev.example.app.doc]\n",
 			want: "listed twice",
+		},
+		{
+			name: "exclude outside resources",
+			yaml: "name: App\nid: dev.example.app\nquicklook_thumbnail:\n  main: ./th\n  types: [dev.example.app.doc]\n  exclude_resources: [../bin]\n",
+			want: "quicklook_thumbnail.exclude_resources",
 		},
 	}
 	for _, tc := range cases {
