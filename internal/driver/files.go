@@ -305,6 +305,8 @@ const (
 	NoFileRevealer = "this platform has no file manager"
 	NoTrash        = "the volume has no trash"
 	NoInstaller    = "core: update installer is unavailable"
+	// NoFileChooser is a Linux session where GTK cannot show its file chooser, as its GSettings schemas are not installed, and no desktop portal shows one.
+	NoFileChooser = "no file chooser: GTK's GSettings schemas are not installed and no desktop portal shows one"
 )
 
 // NoPackageInstaller answers a package install on a platform without one.
