@@ -11,13 +11,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 )
 
-// macDevBundle tracks the last full macOS .app bundle built during a dev
-// session so Go-only edits can replace Contents/MacOS/<name> and re-sign in
-// place, and asset-only edits can sync Contents/Resources and re-sign without
-// recompiling Go.
+// macDevBundle tracks the last full macOS .app bundle built during a dev session so Go-only edits can replace Contents/MacOS/<name> and re-sign in place, asset-only edits can sync Contents/Resources and re-sign without recompiling Go, and full rebuilds stage into a sibling directory so a failed build never breaks the running app's bundle.
 type macDevBundle struct {
+	macDevBuilt
+
+	mu      sync.Mutex
+	retired []string
+}
+
+// macDevBuilt is what the last full build of a macDevBundle was built from.
+type macDevBuilt struct {
 	dir, name, id, arch string
 	configInputs        string
 	resourcesInputs     string
@@ -30,6 +37,7 @@ type macDevBundle struct {
 // resources changed, falling back to a full buildMacApp rebuild when bundle
 // metadata, icons, catalogs, native libraries, commands or bundle files changed.
 func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) (inPlace bool, err error) {
+	b.cleanupRetired()
 	configInputs := macConfigInputs(p)
 	resourcesInputs := desktopResourcesInputs(p)
 	app := filepath.Join(dir, p.Name+".app")
@@ -64,28 +72,27 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 			}
 		}
 	}
-	os.RemoveAll(dir)
-	builtApp, err := buildMacApp(ctx, p, dir, arch)
+	builtApp, err := b.stageFull(ctx, p, dir, arch)
 	if err != nil {
-		*b = macDevBundle{}
+		b.macDevBuilt = macDevBuilt{}
 		return false, err
 	}
 	if len(p.Widgets) > 0 {
 		// The app starts from its binary, which registers no extension
 		// with the system: register its widgets.
 		if err := run(ctx, "pluginkit", "-a", macWidgetsAppex(builtApp)); err != nil {
-			*b = macDevBundle{}
+			b.macDevBuilt = macDevBuilt{}
 			return false, err
 		}
 	}
 	for _, ext := range p.quickLookExtensions() {
 		if err := run(ctx, "pluginkit", "-a", ext.appex(builtApp)); err != nil {
-			*b = macDevBundle{}
+			b.macDevBuilt = macDevBuilt{}
 			return false, err
 		}
 	}
 	nativeInputs, _ := macNativeInputs(ctx, p, arch)
-	*b = macDevBundle{
+	b.macDevBuilt = macDevBuilt{
 		dir:             dir,
 		name:            p.Name,
 		id:              p.ID,
@@ -98,6 +105,63 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 	}
 	p.devBuildMode = "full"
 	return false, nil
+}
+
+// stageFull builds the whole bundle into a sibling of dir and only once that succeeds swaps it into dir, retiring the previous build for cleanupRetired to remove once the process running from it has stopped. It returns the .app's path in dir, where pluginkit then registers its extensions.
+func (b *macDevBundle) stageFull(ctx context.Context, p *project, dir, arch string) (string, error) {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	stageDir, err := os.MkdirTemp(parent, ".nsgo-macos-stage-*")
+	if err != nil {
+		return "", err
+	}
+	builtApp, err := buildMacApp(ctx, p, stageDir, arch)
+	if err != nil {
+		os.RemoveAll(stageDir)
+		return "", err
+	}
+	var retiredDir string
+	if _, err := os.Stat(dir); err == nil {
+		retiredDir = fmt.Sprintf("%s.retired-%d", dir, time.Now().UnixNano())
+		if err := os.Rename(dir, retiredDir); err != nil {
+			os.RemoveAll(stageDir)
+			return "", err
+		}
+	}
+	if err := os.Rename(stageDir, dir); err != nil {
+		if retiredDir != "" {
+			os.Rename(retiredDir, dir)
+		}
+		os.RemoveAll(stageDir)
+		return "", err
+	}
+	if retiredDir != "" {
+		b.mu.Lock()
+		b.retired = append(b.retired, retiredDir)
+		b.mu.Unlock()
+	}
+	return filepath.Join(dir, filepath.Base(builtApp)), nil
+}
+
+// cleanupRetired removes the bundles full rebuilds replaced, keeping those that cannot be removed yet for a later call.
+func (b *macDevBundle) cleanupRetired() {
+	b.mu.Lock()
+	dirs := b.retired
+	b.retired = nil
+	b.mu.Unlock()
+	var keep []string
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil && !os.IsNotExist(err) {
+			keep = append(keep, d)
+		}
+	}
+	if len(keep) > 0 {
+		b.mu.Lock()
+		b.retired = append(b.retired, keep...)
+		b.mu.Unlock()
+	}
 }
 
 // macAppBundleReady reports whether app already holds an Info.plist and main

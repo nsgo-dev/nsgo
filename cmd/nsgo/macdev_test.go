@@ -297,3 +297,73 @@ func TestDevServerStateHandoffAndOverlapReady(t *testing.T) {
 		t.Fatalf("preserved exit error = %v, want %v", err, wantErr)
 	}
 }
+
+func TestMacDevFailedFullBuildKeepsTheRunningBundle(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS .app bundle build needs darwin codesign")
+	}
+	dir := t.TempDir()
+	// A command makes every rebuild a full one.
+	writeFiles(t, dir, map[string]string{
+		"go.mod":             "module macdevstage\n\ngo 1.26\n",
+		"nsgo.yaml":          "name: Probe\nid: dev.nsgo.macdevstage\nversion: 1.0.0\ncommands: [{name: tool, package: ./cmd/tool}]\n",
+		"main.go":            "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v1\") }\n",
+		"cmd/tool/main.go":   "package main\nfunc main() {}\n",
+		"resources/note.txt": "r1",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.prepareDev(devOptions{})
+	parent := t.TempDir()
+	outDir := filepath.Join(parent, "macos")
+	app := filepath.Join(outDir, p.Name+".app")
+	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
+	output := func() string {
+		t.Helper()
+		out, err := exec.Command(bin).Output()
+		if err != nil {
+			t.Fatalf("running %s: %v", bin, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	var bundle macDevBundle
+	if _, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{"main.go": "package main\nfunc main() { invalid }\n"})
+	if _, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH); err == nil {
+		t.Fatal("invalid Go code unexpectedly built")
+	}
+	if p.devBuildMode != "full" {
+		t.Fatalf("build mode = %q, want full", p.devBuildMode)
+	}
+	for _, rel := range []string{"Contents/Info.plist", "Contents/Resources/note.txt", "Contents/MacOS/tool"} {
+		if _, err := os.Stat(filepath.Join(app, rel)); err != nil {
+			t.Errorf("the failed full rebuild removed the running bundle's %s: %v", rel, err)
+		}
+	}
+	if got := output(); got != "v1" {
+		t.Fatalf("bundle binary after the failed rebuild prints %q, want v1", got)
+	}
+	if entries, _ := os.ReadDir(parent); len(entries) != 1 {
+		t.Errorf("the failed rebuild left %v beside the bundle, want only macos", entries)
+	}
+
+	writeFiles(t, dir, map[string]string{"main.go": "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v2\") }\n"})
+	if _, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH); err != nil {
+		t.Fatal(err)
+	}
+	if got := output(); got != "v2" {
+		t.Fatalf("bundle binary after the full rebuild prints %q, want v2", got)
+	}
+	if err := run(t.Context(), "codesign", "--verify", "--strict", app); err != nil {
+		t.Fatalf("staged bundle signature: %v", err)
+	}
+	bundle.cleanupRetired()
+	if entries, _ := os.ReadDir(parent); len(entries) != 1 {
+		t.Errorf("the replaced bundle was not cleaned up: %v", entries)
+	}
+}

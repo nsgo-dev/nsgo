@@ -1468,9 +1468,19 @@ func macSession(opts devOptions) session {
 		start: func(ctx context.Context, p *project) (app, error) {
 			dir := opts.desktopBuildDir(p, "macos")
 			bin := filepath.Join(dir, p.Name+".app", "Contents", "MacOS", p.Name)
-			return startDesktopDev(p, opts, dir, bin)
+			a, err := startDesktopDev(p, opts, dir, bin)
+			if err != nil {
+				return app{}, err
+			}
+			stop := a.stop
+			a.stop = func() {
+				stop()
+				bundle.cleanupRetired()
+			}
+			return a, nil
 		},
 		watch:   macBundleInputs,
+		close:   bundle.cleanupRetired,
 		overlap: !opts.release && opts.debugger == nil && !opts.automation,
 	}
 }
