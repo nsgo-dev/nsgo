@@ -520,6 +520,7 @@ func TestFrameworkAttributeIDs(t *testing.T) {
 		"host":                        0x01010028,
 		"autoVerify":                  0x010104ee,
 		"exported":                    0x01010010,
+		"permission":                  0x01010006,
 		"stateNotNeeded":              0x01010016,
 		"authorities":                 0x01010018,
 		"grantUriPermissions":         0x0101001b,
@@ -704,6 +705,41 @@ func TestEncodeManifestDataSync(t *testing.T) {
 	}
 	if !bytes.Contains(proto, pbVarint(nil, 5, 0x01010599)) || !bytes.Contains(proto, []byte(DataSyncService)) {
 		t.Error("the bundle's manifest lacks DataSyncService or its foregroundServiceType")
+	}
+}
+
+func TestEncodeManifestBackgroundRefresh(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", BackgroundRefresh: enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := decodeXML(t, data).root
+		asked := 0
+		for _, kid := range root.kids {
+			if kid.name == "uses-permission" && kid.string(t, "name") == BootCompletedPermission {
+				asked++
+			}
+		}
+		var job *xmlNode
+		for _, kid := range root.child(t, "application").kids {
+			if kid.name == "service" && kid.string(t, "name") == BackgroundRefreshService {
+				job = kid
+			}
+		}
+		if !enabled {
+			// The runtime asks for the permission itself, to arm scheduled notifications again after a restart.
+			if job != nil {
+				t.Error("an app without background.refresh declares BackgroundRefreshService")
+			}
+			continue
+		}
+		if asked != 1 || job == nil {
+			t.Fatalf("an app with background.refresh asks for %s %d times, declares the job: %v", BootCompletedPermission, asked, job != nil)
+		}
+		if job.value(t, "exported") != 0 || job.string(t, "permission") != "android.permission.BIND_JOB_SERVICE" {
+			t.Errorf("BackgroundRefreshService exported %d, permission %q", job.value(t, "exported"), job.string(t, "permission"))
+		}
 	}
 }
 

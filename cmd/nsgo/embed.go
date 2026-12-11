@@ -467,8 +467,8 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 	return nil
 }
 
-// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync or media playback declares those foreground services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
-func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback bool, widgetReceivers string) string {
+// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync, media playback or background refresh declares those services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
+func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh bool, widgetReceivers string) string {
 	perms, services := "", ""
 	hasFGS := false
 	hasPostNotifications := false
@@ -525,6 +525,11 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
 		}
 		services += `
         <service android:name="` + apk.MediaPlaybackService + `" android:exported="false" android:foregroundServiceType="mediaPlayback" />`
+	}
+	// The manifest asks for RECEIVE_BOOT_COMPLETED already, which persists the job.
+	if backgroundRefresh {
+		services += `
+        <service android:name="` + apk.BackgroundRefreshService + `" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />`
 	}
 	var uses strings.Builder
 	for _, lib := range libraries {
@@ -622,7 +627,7 @@ func writeAndroidAAR(f io.Writer, p *project, runtimeJar []byte, libraries []str
 		name string
 		data []byte
 	}{
-		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, widgets.Receivers))},
+		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, widgets.Receivers))},
 		{"classes.jar", classes},
 		{"R.txt", widgets.Symbols},
 		{"jni/" + abi + "/libnsgo.so", app},

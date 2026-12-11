@@ -39,6 +39,44 @@ func TestAppleInfoArrays(t *testing.T) {
 	}
 }
 
+func TestBackgroundRefreshInfoPlist(t *testing.T) {
+	for _, tc := range []struct{ yaml, modes, tasks string }{
+		{"id: dev.example.kube\nbackground:\n  refresh: true\n", "<string>fetch</string>", "<string>dev.example.kube.refresh</string>"},
+		// The app's own entries come first, and an entry it gives already is not repeated.
+		{"id: dev.example.kube\nbackground:\n  refresh: true\napple:\n  info:\n    UIBackgroundModes: [audio, fetch]\n    BGTaskSchedulerPermittedIdentifiers: [dev.example.kube.sync]\n",
+			"<string>audio</string><string>fetch</string></array>", "<string>dev.example.kube.sync</string><string>dev.example.kube.refresh</string></array>"},
+	} {
+		var p project
+		if err := yaml.Unmarshal([]byte(tc.yaml), &p); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "Info.plist")
+		if err := writePlist(path, &p, iosPlist, ""); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plist := string(b)
+		if !strings.Contains(plist, "<key>UIBackgroundModes</key><array>") || !strings.Contains(plist, tc.modes) ||
+			!strings.Contains(plist, "<key>BGTaskSchedulerPermittedIdentifiers</key><array>") || !strings.Contains(plist, tc.tasks) || strings.Count(plist, "fetch") != 1 {
+			t.Errorf("%s: Info.plist %s", tc.yaml, plist)
+		}
+	}
+	var p project
+	if err := yaml.Unmarshal([]byte("id: dev.example.kube\nbackground:\n  refresh: true\napple:\n  info:\n    UIBackgroundModes: fetch\n"), &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.InfoPlist(); err == nil || !strings.Contains(err.Error(), "UIBackgroundModes must be a list") {
+		t.Errorf("UIBackgroundModes as a string: %v", err)
+	}
+	p.Background.Refresh = false
+	if info, err := p.InfoPlist(); err != nil || info["UIBackgroundModes"] != "fetch" || info["BGTaskSchedulerPermittedIdentifiers"] != nil {
+		t.Errorf("without background.refresh: %v, %v", info, err)
+	}
+}
+
 func TestSensorAppleInfoDictionaryAndLocationEntitlement(t *testing.T) {
 	var p project
 	if err := yaml.Unmarshal([]byte("apple:\n  info:\n    NSLocationWhenInUseUsageDescription: Nearby places\n    UIBackgroundModes: [location]\n    NSLocationTemporaryUsageDescriptionDictionary:\n      route: A precise route\n"), &p); err != nil {

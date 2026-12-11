@@ -280,5 +280,6 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		BackgroundDownloads:     p.Android.BackgroundDownloads,
 		DataSync:                p.Android.DataSync,
 		MediaPlayback:           p.Android.MediaPlayback,
+		BackgroundRefresh:       p.Background.Refresh,
 	}, nil
 }

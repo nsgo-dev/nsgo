@@ -120,6 +120,8 @@ type Config struct {
 	// LiveActivities turns on the app's Live Activities, which the iOS widget
 	// extension draws and Android shows as notifications.
 	LiveActivities LiveActivities `yaml:"live_activities"`
+	// Background declares the work the system runs while the app is in the background.
+	Background Background `yaml:"background"`
 	// AppClip is the app's App Clip, which nsgo build nests in its iOS package.
 	AppClip *AppClip `yaml:"app_clip"`
 	// QuickLook is the app's macOS QuickLook Preview Extension
@@ -871,6 +873,12 @@ type StoreVitalsConfig struct {
 type ItchConfig struct {
 	Project  string            `yaml:"project"`
 	Channels map[string]string `yaml:"channels"`
+}
+
+// Background is nsgo.yaml's background section.
+type Background struct {
+	// Refresh lets the app run core.OnBackgroundRefresh's handler in the background: the iOS and tvOS packages permit its BGTaskScheduler task in Info.plist with UIBackgroundModes fetch, and Android's declare the runtime's BackgroundRefreshService job with RECEIVE_BOOT_COMPLETED. macOS needs no declaration.
+	Refresh bool `yaml:"refresh"`
 }
 
 // MobileConfig is nsgo.yaml's mobile section.

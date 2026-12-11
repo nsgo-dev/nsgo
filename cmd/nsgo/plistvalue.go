@@ -19,25 +19,50 @@ func (p *project) SetsInfo(key string) bool {
 	return ok
 }
 
-// InfoPlist is apple.info as the Info.plist holds it: with NSLocalNetworkUsageDescription, NSBonjourServices also lists the Bonjour type core.PermissionLocalNetwork asks with (appstartup.LocalNetworkProbeType), after the app's own, as iOS refuses to browse a type it does not list.
+// InfoPlist is apple.info as the Info.plist holds it: with NSLocalNetworkUsageDescription, NSBonjourServices also lists the Bonjour type core.PermissionLocalNetwork asks with (appstartup.LocalNetworkProbeType), after the app's own, as iOS refuses to browse a type it does not list; with background.refresh, BGTaskSchedulerPermittedIdentifiers lists the app refresh task core.OnBackgroundRefresh runs in (backgroundRefreshTask) and UIBackgroundModes has fetch, after the app's own.
 func (p *project) InfoPlist() (map[string]any, error) {
-	if _, ok := p.Apple.Info["NSLocalNetworkUsageDescription"]; !ok {
+	_, network := p.Apple.Info["NSLocalNetworkUsageDescription"]
+	if !network && !p.Background.Refresh {
 		return p.Apple.Info, nil
 	}
 	info := maps.Clone(p.Apple.Info)
-	var services []any
-	switch v := info["NSBonjourServices"].(type) {
+	if info == nil {
+		info = map[string]any{}
+	}
+	if network {
+		if err := appendInfoList(info, "NSBonjourServices", appstartup.LocalNetworkProbeType, "service types, such as [_example._tcp]"); err != nil {
+			return nil, err
+		}
+	}
+	if p.Background.Refresh {
+		if err := appendInfoList(info, "BGTaskSchedulerPermittedIdentifiers", p.backgroundRefreshTask(), "task identifiers"); err != nil {
+			return nil, err
+		}
+		if err := appendInfoList(info, "UIBackgroundModes", "fetch", "background modes, such as [audio]"); err != nil {
+			return nil, err
+		}
+	}
+	return info, nil
+}
+
+// backgroundRefreshTask is the identifier of the BGTaskScheduler task core.OnBackgroundRefresh runs in on iOS and tvOS, which the backend registers as the bundle's identifier with this suffix.
+func (p *project) backgroundRefreshTask() string { return p.ID + ".refresh" }
+
+// appendInfoList appends value to info's list key, unless it lists it already, as apple.info may give the key itself; what describes the list's values in the error for a key that is not a list.
+func appendInfoList(info map[string]any, key, value, what string) error {
+	var list []any
+	switch v := info[key].(type) {
 	case nil:
 	case []any:
-		services = slices.Clone(v)
+		list = slices.Clone(v)
 	default:
-		return nil, fmt.Errorf("apple.info: NSBonjourServices must be a list of service types, such as [_example._tcp]")
+		return fmt.Errorf("apple.info: %s must be a list of %s", key, what)
 	}
-	if !slices.Contains(services, any(appstartup.LocalNetworkProbeType)) {
-		services = append(services, appstartup.LocalNetworkProbeType)
+	if !slices.Contains(list, any(value)) {
+		list = append(list, value)
 	}
-	info["NSBonjourServices"] = services
-	return info, nil
+	info[key] = list
+	return nil
 }
 
 // InfoValue writes the types apple.info can express in an Info.plist.

@@ -72,6 +72,8 @@ type Manifest struct {
 	MediaPlayback bool
 	// Motion declares the finite shortService for explicit background motion.
 	Motion bool
+	// BackgroundRefresh declares the runtime's BackgroundRefreshService, the JobService core.OnBackgroundRefresh's handler runs in, with RECEIVE_BOOT_COMPLETED, which keeps its job across restarts of the device.
+	BackgroundRefresh bool
 	// Location declares the runtime's LocationService, the location foreground service a background location stream runs in (core.LocationOptions.Background), for an app whose Permissions name FOREGROUND_SERVICE_LOCATION; an app without it declares no such service, which Google Play would ask it to justify.
 	Location bool
 	// Libraries are the shared libraries of the device the app uses where it has them, by name, as uses-library elements that do not require them.
@@ -172,6 +174,7 @@ var androidAttrs = map[string]attrSpec{
 	"autoVerify":          {0x010104ee, typeBool, parseBool},
 	"label":               {0x01010001, typeString, nil},
 	"exported":            {0x01010010, typeBool, parseBool},
+	"permission":          {0x01010006, typeString, nil},
 	"stateNotNeeded":      {0x01010016, typeBool, parseBool},
 	"authorities":         {0x01010018, typeString, nil},
 	"grantUriPermissions": {0x0101001b, typeBool, parseBool},
@@ -224,7 +227,10 @@ const (
 	LocationService      = "dev.oneo.nsgo.LocationService"
 	MotionService        = "dev.oneo.nsgo.MotionService"
 	SensorRegionReceiver = "dev.oneo.nsgo.SensorRegionReceiver"
-	OverlaySubtype       = "Keeps a window the user opened over other apps showing"
+	// BackgroundRefreshService is the runtime's JobService for background refreshes (Manifest.BackgroundRefresh), and BootCompletedPermission what persists its job.
+	BackgroundRefreshService = "dev.oneo.nsgo.BackgroundRefreshService"
+	BootCompletedPermission  = "android.permission.RECEIVE_BOOT_COMPLETED"
+	OverlaySubtype           = "Keeps a window the user opened over other apps showing"
 )
 
 // styles are the framework styles a manifest may name. A reference needs
@@ -458,6 +464,9 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.MediaPlayback {
 		perms = append(slices.Clip(perms), mediaPlaybackPermissions...)
 	}
+	if m.BackgroundRefresh {
+		perms = append(slices.Clip(perms), BootCompletedPermission)
+	}
 	for _, perm := range perms {
 		if err := validPermission(perm); err != nil {
 			return nil, err
@@ -487,6 +496,13 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	}
 	if m.Motion {
 		app.kids = append(app.kids, foregroundService(MotionService, "shortService"))
+	}
+	if m.BackgroundRefresh {
+		job := &node{name: xml.Name{Local: "service"}}
+		setAttr(job, androidNS, "name", BackgroundRefreshService)
+		setAttr(job, androidNS, "exported", "false")
+		setAttr(job, androidNS, "permission", "android.permission.BIND_JOB_SERVICE")
+		app.kids = append(app.kids, job)
 	}
 	receiver := &node{name: xml.Name{Local: "receiver"}}
 	setAttr(receiver, androidNS, "name", SensorRegionReceiver)
