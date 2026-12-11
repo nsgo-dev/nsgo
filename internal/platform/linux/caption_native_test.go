@@ -35,18 +35,40 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 	app := func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(360), Height: core.Pt(240), Background: driver.RGB(0xffffff)}}
 	}
-	w := startTestWindow(t, app, Options{Title: "nsgo-caption-buttons", Width: 360, Height: 240, TitleBar: driver.TitleBarHidden})
 	var prevLayout string
-	w.onLoop(t, func() {
-		prevLayout = settingString(gtkSettingsGetDefault(), "gtk-decoration-layout")
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
-	})
+	var layoutChanged bool
+	// Register before startTestWindow so LIFO cleanup runs after the window has
+	// closed and the shared GTK thread is idle on testWindowCalls; this test
+	// presses the close button before returning, which stops w.run() before
+	// cleanup runs and would make w.onLoop time out.
 	t.Cleanup(func() {
-		w.onLoop(t, func() {
+		if !layoutChanged {
+			return
+		}
+		restored := make(chan struct{})
+		restore := func() {
+			defer close(restored)
 			if settings := gtkSettingsGetDefault(); settings != 0 {
 				setString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
 			}
-		})
+		}
+		select {
+		case testWindowCalls() <- restore:
+		case <-time.After(10 * time.Second):
+			t.Error("the GTK thread did not accept decoration-layout cleanup")
+			return
+		}
+		select {
+		case <-restored:
+		case <-time.After(10 * time.Second):
+			t.Error("the GTK thread did not finish decoration-layout cleanup")
+		}
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-caption-buttons", Width: 360, Height: 240, TitleBar: driver.TitleBarHidden})
+	w.onLoop(t, func() {
+		prevLayout = settingString(gtkSettingsGetDefault(), "gtk-decoration-layout")
+		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
+		layoutChanged = true
 	})
 
 	var width driver.Points

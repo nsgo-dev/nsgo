@@ -41,6 +41,46 @@ func runFonts(st driver.TextStyle, text string) []runFontInfo {
 	return out
 }
 
+// coreTextHonorsCascadeMatrix reports whether this OS's CoreText propagates
+// kCTFontMatrixAttribute from a kCTFontCascadeListAttribute descriptor onto
+// fallback runs when the primary font has an identity matrix. macOS 27+ does;
+// macOS 26 and earlier overwrite the fallback run with the primary matrix.
+func coreTextHonorsCascadeMatrix() bool {
+	fbFamily := CFString("Hiragino Sans")
+	defer Release(fbFamily)
+	fbAttrs := dictionary([]uintptr{attrFamilyName, attrMatrix}, []uintptr{fbFamily, syntheticObliqueData})
+	defer Release(fbAttrs)
+	fbDesc := ctFontDescriptorCreateWithAttrs(fbAttrs)
+	defer Release(fbDesc)
+	list := cfArray([]uintptr{fbDesc})
+	defer Release(list)
+
+	priFamily := CFString("Menlo")
+	defer Release(priFamily)
+	priAttrs := dictionary([]uintptr{attrFamilyName, attrCascadeList}, []uintptr{priFamily, list})
+	defer Release(priAttrs)
+	priDesc := ctFontDescriptorCreateWithAttrs(priAttrs)
+	defer Release(priDesc)
+	pri := ctFontCreateWithDescriptor(priDesc, 16, 0)
+	defer Release(pri)
+
+	s := CFString("a中")
+	defer Release(s)
+	strAttrs := dictionary([]uintptr{attrFont}, []uintptr{pri})
+	defer Release(strAttrs)
+	as := cfAttributedStringCreate(0, s, strAttrs)
+	defer Release(as)
+	line := ctLineCreateWithAttrString(as)
+	defer Release(line)
+	runs := ctLineGetGlyphRuns(line)
+	if cfArrayGetCount(runs) < 2 {
+		return false
+	}
+	run := cfArrayGetValueAtIndex(runs, 1)
+	font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
+	return math.Abs(ctFontGetMatrix(font).C-syntheticObliqueMatrix.C) < 1e-4
+}
+
 func assertNear(t *testing.T, label string, got, want float64) {
 	t.Helper()
 	if math.Abs(got-want) > 1e-4 {
@@ -264,7 +304,10 @@ func TestSyntheticObliqueCascadeAvoidsDoubleSlant(t *testing.T) {
 	}
 
 	// Native-italic primary (Menlo) + upright-only fallback (Hiragino Sans):
-	// Menlo stays native Menlo-Italic with identity matrix; Hiragino Sans gets synthetic oblique.
+	// Menlo stays native Menlo-Italic with identity matrix; Hiragino Sans's
+	// cascade descriptor carries syntheticObliqueMatrix (which CoreText
+	// propagates onto the fallback run on macOS 27+, while macOS 26 and
+	// earlier stamp the primary font's identity matrix onto cascade runs).
 	if probe := familyFont(driver.Family{Name: "Hiragino Sans"}, 16, ""); probe != 0 {
 		Release(probe)
 		t.Run("native-primary-upright-fallback", func(t *testing.T) {
@@ -277,6 +320,24 @@ func TestSyntheticObliqueCascadeAvoidsDoubleSlant(t *testing.T) {
 				},
 				Color: driver.RGB(0),
 			}
+			// Verify styledCascade attached syntheticObliqueMatrix to the
+			// Hiragino Sans descriptor regardless of OS cascade propagation.
+			font := Font(st.Font)
+			defer Release(font)
+			fDesc := ctFontCopyFontDescriptor(font)
+			defer Release(fDesc)
+			cascade := ctFontDescriptorCopyAttr(fDesc, attrCascadeList)
+			if cascade == 0 || cfArrayGetCount(cascade) == 0 {
+				t.Fatalf("Font(%q) has empty cascade list", st.Font.Family)
+			}
+			defer Release(cascade)
+			fbDesc := cfArrayGetValueAtIndex(cascade, 0)
+			fbFont := ctFontCreateWithDescriptor(fbDesc, float64(st.Font.Size), 0)
+			defer Release(fbFont)
+			if ctFontGetSymbolicTraits(fbFont)&ctFontItalicTrait == 0 {
+				assertNear(t, "cascade Hiragino Sans descriptor matrix.C", ctFontGetMatrix(fbFont).C, wantC)
+			}
+
 			runs := runFonts(st, "a中")
 			if len(runs) != 2 {
 				t.Fatalf("got %d runs %+v, want 2", len(runs), runs)
@@ -287,8 +348,10 @@ func TestSyntheticObliqueCascadeAvoidsDoubleSlant(t *testing.T) {
 			assertNear(t, "primary Menlo-Italic matrix.C", runs[0].matrix.C, 0)
 			if runs[1].italicTrait {
 				assertNear(t, "fallback native italic matrix.C", runs[1].matrix.C, 0)
-			} else {
+			} else if coreTextHonorsCascadeMatrix() {
 				assertNear(t, "fallback Hiragino Sans matrix.C", runs[1].matrix.C, wantC)
+			} else {
+				assertNear(t, "fallback Hiragino Sans matrix.C (macOS <= 26 ignores cascade matrices)", runs[1].matrix.C, 0)
 			}
 		})
 	}
