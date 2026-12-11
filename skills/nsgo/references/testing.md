@@ -99,7 +99,7 @@ For headless GPU checks in another window, use `Surface.GPUReadPixels`, `Surface
 
 Read mounted image, input, modal, screen, scroll, video and Picture in Picture settings through `nsgotest` records. `View.Sticky` contains `nsgotest.StickyCell` values. Image variant maps and scroll lists are snapshots.
 
-The test's private clipboard models `ReadClipboardItems`, `WriteClipboardItems`, `WriteClipboardFiles` and `ClipboardChangeCount` alongside its text, image and file calls. Inspect `app.ClipboardItems`, `app.ClipboardFiles` (file: URLs) and `app.ClipboardChangeCount` after settling the app.
+The test's private clipboard models `ReadClipboardItems`, `WriteClipboardItems`, `WriteClipboardFiles` and `ClipboardChangeCount` alongside its text, image and file calls. Inspect `app.ClipboardItems`, `app.ClipboardFiles` (file: URLs), `app.ClipboardChangeCount` and `app.ClipboardSensitive` (the last text write's `Sensitive` mark) after settling the app; an expiring write empties `app.Clipboard` once `Advance` passes its `Expire`, unless the test changed it since.
 
 ## Tests that fail only sometimes
 

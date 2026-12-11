@@ -667,6 +667,7 @@ domains:
     items:
       - ItemSetClipboard
       - ItemReadClipboard
+      - ItemClearClipboard
       - ItemSetClipboardImage
       - ItemSetClipboardItems
       - ItemSetClipboardFiles

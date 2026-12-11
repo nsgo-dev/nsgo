@@ -31,6 +31,13 @@ cx.ReadClipboard(func(text string) { pasted.Set(text) })
 cx.SetClipboard("Hello")
 ```
 
+- A secret, such as a password or a token, takes `ClipboardOptions`: `Sensitive` keeps it out of clipboard history, clipboard managers and other devices where the platform can say so, and `Expire` empties the clipboard after that long if it still holds the text:
+
+```go
+cx.SetClipboard(token, core.ClipboardOptions{Sensitive: true, Expire: time.Minute})
+```
+
+  iOS expires it itself, even once the app is suspended; elsewhere the engine empties it while the app runs. HarmonyOS keeps it on the device but cannot expire it, the web expires it only where the page may already read the clipboard, and mini programs do neither. A test reads the mark in `App.ClipboardSensitive` and sees the clipboard empty once `Advance` passes the expiry.
 - `SetClipboardImage` and `ReadClipboardImage` handle images.
 - On desktops, `WriteClipboardFiles` copies files as a file manager does:
 
