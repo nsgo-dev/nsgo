@@ -42,6 +42,35 @@ err := widget.Update("counter", widget.Entry{
 - 在后台时，iOS 每天只允许几十次更新。
 - `widget.Available` 说明小组件是否可用；它可以在 `nsgo.Run` 之前运行。
 
+## 可配置的小组件
+
+带 `parameters` 的种类让用户在添加或编辑每个小组件时选择它显示什么，例如多个账户中的一个：
+
+```yaml
+widgets:
+  - kind: account
+    name: Account
+    parameters:
+      - name: account
+        title: Account   # 文案键或文本；为空时用 name
+```
+
+应用设置每个参数的选项，并为小组件可能显示的每种配置发布一条时间线：
+
+```go
+var options []widget.Option
+for _, a := range accounts {
+	options = append(options, widget.Option{ID: a.ID, Title: a.Name})
+	widget.UpdateConfigured("account", widget.Configuration{"account": a.ID}, entryFor(a))
+}
+err := widget.SetOptions("account", "account", options...)
+```
+
+- 系统的编辑界面列出最后设置的选项，不需要应用；新的小组件显示第一个。
+- 小组件显示其配置的时间线，没有时显示 `widget.Update` 设置的该种类的时间线。
+- 不带条目的 `UpdateConfigured` 删除该配置的时间线。
+- iOS 17 和 macOS 14 起可以配置小组件，更早的系统显示该种类的时间线。Android 启动器在添加小组件时询问，Android 12 起也可以重新配置。
+
 ## 视图
 
 小组件的视图按 SwiftUI 的方式布局：`Text`、`Symbol`、`Image`、`Column`、`Row`、`Stack`、`Spacer`、`Divider`、`Rectangle`、`Progress`、`Gauge` 和 `Date`，`Date` 的 `Timer` 和 `Relative` 格式会自己计时：

@@ -121,7 +121,7 @@ Keep a test off the network and disk the user owns: inject the fetcher or the `h
 
 Set the app's picker, camera or save hook to answer a request in an app test. The hooks receive the `nsgotest` records `ImagePick`, `CodeScan`, `FilePick`, `DirectoryPick` and `FileSave`. Persistent directory picks are kept in `nsgotest.App.PersistedDirectories`, answered by `nsgotest.App.OpenDirectory` and released via `nsgotest.App.ReleaseDirectory` (recorded in `nsgotest.App.ReleasedDirectories`). [Photos and files](https://nsgo.dev/docs/files.md#photos-and-files)
 
-Use `nsgotest.Widgets(true)` and `nsgotest.LiveActivities(true)` to inspect publications with `App.Widgets` and `App.LiveActivities`. Run tests using these process-wide services sequentially. [Testing widgets and Live Activities](https://nsgo.dev/docs/testing.md#widgets-and-live-activities).
+Use `nsgotest.Widgets(true)` and `nsgotest.LiveActivities(true)` to inspect publications with `App.Widgets`, `App.WidgetTimeline` (what a configured widget shows), `App.WidgetOptions` and `App.LiveActivities`. Run tests using these process-wide services sequentially. [Testing widgets and Live Activities](https://nsgo.dev/docs/testing.md#widgets-and-live-activities).
 
 In headless Linux and Android tests, read `app.Installs` and set `app.InstallPackage` to simulate an installer error.
 

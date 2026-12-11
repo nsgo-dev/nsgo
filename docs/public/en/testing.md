@@ -137,7 +137,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 
 ## Widgets and Live Activities
 
-`nsgotest.Widgets(true)` records what the app publishes; `app.Widgets()` reads the timelines. `nsgotest.LiveActivities(true)` records Live Activities; `app.LiveActivities()` reads them. Passing `false` tests the unavailable case.
+`nsgotest.Widgets(true)` records what the app publishes; `app.Widgets()` reads the timelines, `app.WidgetTimeline(kind, config)` what a configured widget shows and `app.WidgetOptions(kind, parameter)` the options it offers. `nsgotest.LiveActivities(true)` records Live Activities; `app.LiveActivities()` reads them. Passing `false` tests the unavailable case.
 
 ## Media reports
 

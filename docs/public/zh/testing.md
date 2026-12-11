@@ -127,7 +127,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 
 ## 小组件与实时活动
 
-`nsgotest.Widgets(true)` 记录应用发布的内容；`app.Widgets()` 读取时间线。`nsgotest.LiveActivities(true)` 记录实时活动；`app.LiveActivities()` 读取它们。传入 `false` 测试不可用的情况。
+`nsgotest.Widgets(true)` 记录应用发布的内容；`app.Widgets()` 读取时间线，`app.WidgetTimeline(kind, config)` 读取某个配置的小组件显示的内容，`app.WidgetOptions(kind, parameter)` 读取它提供的选项。`nsgotest.LiveActivities(true)` 记录实时活动；`app.LiveActivities()` 读取它们。传入 `false` 测试不可用的情况。
 
 ## 媒体报告
 

@@ -42,6 +42,35 @@ err := widget.Update("counter", widget.Entry{
 - In the background, iOS allows a few dozen updates a day.
 - `widget.Available` says whether widgets work; it can run before `nsgo.Run`.
 
+## Configurable widgets
+
+A kind with `parameters` lets the user pick, for each widget, what it shows, such as one account of several, as they add or edit it:
+
+```yaml
+widgets:
+  - kind: account
+    name: Account
+    parameters:
+      - name: account
+        title: Account   # a catalog key or text; the name when empty
+```
+
+The app sets each parameter's options, and publishes a timeline for each configuration a widget may show:
+
+```go
+var options []widget.Option
+for _, a := range accounts {
+	options = append(options, widget.Option{ID: a.ID, Title: a.Name})
+	widget.UpdateConfigured("account", widget.Configuration{"account": a.ID}, entryFor(a))
+}
+err := widget.SetOptions("account", "account", options...)
+```
+
+- The system's editor lists the options set last, without the app; a new widget shows the first.
+- A widget shows its configuration's timeline, else the kind's from `widget.Update`.
+- `UpdateConfigured` without entries removes a configuration's timeline.
+- iOS 17 and macOS 14 configure widgets; on earlier systems they show the kind's timeline. Android's launcher asks as the widget is added, and from Android 12 when it is reconfigured.
+
 ## Views
 
 Widget views lay out as SwiftUI does: `Text`, `Symbol`, `Image`, `Column`, `Row`, `Stack`, `Spacer`, `Divider`, `Rectangle`, `Progress`, `Gauge` and `Date`, whose `Timer` and `Relative` formats count by themselves:
