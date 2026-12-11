@@ -958,8 +958,7 @@ func (t *target) takeFrames() {
 		t.stepFrame()
 		t.syncSurface()
 		t.drain()
-		t.a.stepAllAnim()
-		t.a.syncAllAnim()
+		t.a.stepAllLayoutMotions()
 		if !ending() {
 			break
 		}
@@ -1032,8 +1031,7 @@ func (t *target) advance(d time.Duration, run bool) {
 		t.stepFrame()
 		t.syncSurface()
 		t.drain()
-		t.a.stepAllAnim()
-		t.a.syncAllAnim()
+		t.a.stepAllLayoutMotions()
 		t.settle()
 		return
 	}
@@ -1048,8 +1046,7 @@ func (t *target) advance(d time.Duration, run bool) {
 		t.stepFrame()
 		t.syncSurface()
 		t.drain()
-		t.a.stepAllAnim()
-		t.a.syncAllAnim()
+		t.a.stepAllLayoutMotions()
 	}
 	t.settle()
 }

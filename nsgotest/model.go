@@ -276,6 +276,13 @@ func (a *App) stepAnim() {
 	if a.anim.Running() {
 		a.anim.Step(now)
 	}
+	a.stepLayoutMotions(now)
+}
+
+// stepLayoutMotions advances only layout motions to now, leaving a.anim alone
+// on real targets where the platform drives ItemAnimation in wall time rather
+// than on the test's manual clock.
+func (a *App) stepLayoutMotions(now time.Duration) {
 	for _, v := range a.views {
 		if v.motion != nil {
 			shown, done := v.motion.Step(now)

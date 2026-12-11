@@ -1592,6 +1592,16 @@ func (a *App) stepAllAnim() {
 	}
 }
 
+func (a *App) stepAllLayoutMotions() {
+	now := a.Clock.Now().Sub(a.start)
+	a.stepLayoutMotions(now)
+	for _, s := range a.surfaceModels {
+		if s.model != a {
+			s.model.stepLayoutMotions(now)
+		}
+	}
+}
+
 func (a *App) syncAllAnim() {
 	a.syncAnim()
 	for _, s := range a.surfaceModels {

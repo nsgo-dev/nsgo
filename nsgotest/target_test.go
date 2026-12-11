@@ -1000,3 +1000,71 @@ func TestTargetPressWhileSynchronizesOnPressDownWithoutSleeping(t *testing.T) {
 		}
 	})
 }
+
+// TestTargetTakeFramesDoesNotFreezeWallClockItemAnimations guards against
+// stepping a.anim on ManualClock during target takeFrames/advance: real targets
+// run driver.ItemAnimation on the platform's own wall-clock animator, so
+// copying partial ManualClock values into v.Animated shifts View.center() away
+// from where the platform already settled the view.
+func TestTargetTakeFramesDoesNotFreezeWallClockItemAnimations(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clk := core.NewManualClock(t0)
+	app := &App{
+		t:     t,
+		Clock: clk,
+		start: clk.Now(),
+		size:  driver.Size{Width: 400, Height: 200},
+		views: map[driver.NodeID]*View{},
+		edits: map[driver.NodeID]uint32{},
+		anim:  driver.NewAnimator(func(driver.Event) {}),
+	}
+	tg := &target{
+		a:       app,
+		surface: settlingSurface{sync: func() {}},
+	}
+	tg.source = tg.surface
+	app.target = tg
+
+	// Mount a card with an ItemAnimation (TranslateY: 14 -> 0 over 220ms) and a
+	// child control inside it.
+	tg.observe(0, &driver.MountBatch{
+		Root: 1,
+		Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+			{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}}},
+			{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+			{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 20}, Size: driver.Size{Width: 100, Height: 24}}},
+			{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
+				{Kind: driver.AnimCreateValue, Node: 1, Value: 14},
+				{Kind: driver.AnimBind, Node: 1, View: 1, Prop: driver.PropTranslateY},
+				{Kind: driver.AnimStart, ID: 1, Animation: &driver.Animation{
+					Kind:   driver.AnimationTiming,
+					Value:  1,
+					To:     0,
+					Timing: driver.TimingConfig{Duration: 220 * time.Millisecond},
+				}},
+			}},
+		},
+	})
+	tg.drain()
+
+	// Simulate a short style transition ending after one frame, as happens on
+	// page navigation alongside an Appear enter animation.
+	frames := 0
+	tg.transitionsEnding = func() bool {
+		frames++
+		return frames <= 2
+	}
+	tg.takeFrames()
+
+	child := app.views[2]
+	if got := app.views[1].Animated.TranslateY; got != 0 {
+		t.Fatalf("card Animated.TranslateY = %v after takeFrames, want 0 (unmodified on target)", got)
+	}
+	_, center := child.center()
+	want := driver.Point{X: 60, Y: 32}
+	if center != want {
+		t.Fatalf("child center = %v, want %v", center, want)
+	}
+}
