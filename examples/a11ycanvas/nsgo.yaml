@@ -1,0 +1,9 @@
+name: A11y Canvas
+id: dev.oneo.nsgo.a11ycanvas
+version: 0.1.0
+
+dev:
+  target: native
+
+build:
+  targets: [all]

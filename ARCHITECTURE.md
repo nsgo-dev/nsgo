@@ -74,6 +74,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |
 | `examples/hello` | — | A greeting in English and Chinese, built for every target but mini programs, whose 2 MB it is past, and an App Clip greeting the name its link gives, to try the packages and installers, with tests |
 | `examples/nativeext` | — | A desktop host exposing command and declarative UI contribution points to an in-process C native extension (`plugin/wordcount.c`), with lifecycle tests |
+| `examples/a11ycanvas` | — | The release-gate screen-reader fixture: a `Canvas` of `CanvasNode` controls (slider, tri-state checkbox, disclosure, disabled, busy, polite and assertive live regions, scroll/dismiss) and the buttons the [checklist](docs/architecture/accessibility.md#release-gate-real-screen-reader-verification-checklist) presses, with tests |
 | `targets` | — | The build target names `nsgo` accepts and their group expansion (`all`, `tui`, `miniprogram`, bare OS names), shared with external tools |
 | `toolplugin` | — | The contract of the tool's plugins, the Go tools an app's `go.mod` pins that join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)) |
 | `project` | — | `nsgo.yaml`'s typed configuration (`Config`), strict loader (`Load`) with validation and defaults without network or Git calls, and effective channel resolution (`Channel`), shared by `cmd/nsgo` and external tools |

@@ -113,13 +113,13 @@ Automated semantic-tree and bridge tests verify serialization, event dispatch, a
 
 ### Test fixture requirements
 
-Mount a `core.Canvas` containing at least six `CanvasNode` controls (matching the scenario in `nsgotest/canvas_node_test.go` and `nsgotest/a11y_contract_test.go`):
+Mount a `core.Canvas` containing at least six `CanvasNode` controls (matching the scenario in `nsgotest/canvas_node_test.go` and `nsgotest/a11y_contract_test.go`). `examples/a11ycanvas` is this fixture: run it with `go tool nsgo dev -target <target> examples/a11ycanvas` and its buttons drive every step below.
 
 1. **Adjustable slider** (`ID: "volume"`, `RoleAdjustable`, `Label: "Master volume"`, `Hint`, `Min: 0`, `Max: 100`, `Step: 10`, `ValueText: "50%"`) handled by `OnAccessibilityAction`.
 2. **Tri-state checkbox** (`ID: "mute"`, `RoleCheckbox`, `Label: "Audio channels"`, cycling `CheckedMixed` → `CheckedTrue` → `CheckedFalse`).
 3. **Expandable disclosure button** (`ID: "menu"`, `RoleButton`, `Label: "Graphics"`, toggling `ExpandedFalse` ↔ `ExpandedTrue`).
 4. **Disabled button** (`ID: "locked"`, `RoleButton`, `Label: "Continue"`, `Disabled: true`).
-5. **Polite & assertive live-region nodes** (`ID: "score"`, `RoleStatus`, `LiveRegionPolite`; `ID: "alert"`, `RoleAlert`, `LiveRegionAssertive`) updated dynamically by a control or timer.
+5. **Polite & assertive live-region nodes** (`ID: "score"`, `RoleStatus`, `LiveRegionPolite`; `ID: "alert"`, `RoleAlert`, `LiveRegionAssertive`) updated dynamically by a control or timer, plus a **busy node** (`ID: "sync"`, `RoleStatus`, `Busy` toggled by a control).
 6. **Scroll/dismiss node + dynamic geometry node** (`ID: "feed"`, `Actions: CanvasActionScroll | CanvasActionDismiss`, plus a button that moves a sibling node's `Bounds` and toggles adding/removing a node and calls `Ref.SetAccessibilityFocusNode("volume")`).
 
 ### Universal pass criteria (every supported target)
@@ -127,7 +127,7 @@ Mount a `core.Canvas` containing at least six `CanvasNode` controls (matching th
 Check all six criteria on each target below:
 
 - [ ] **Focus traversal & hit-testing**: Navigating sequentially visits every canvas node in drawing order with the screen reader's highlight aligned to each node's visual `Bounds`; moving a node's `Bounds` moves the highlight to the new rect.
-- [ ] **Spoken name, role, hint, value & states**: Screen reader speaks the node's `Label`, role, `Hint` (after pause/description), `ValueText` / numeric value, tri-state checked (`mixed`/`checked`/`unchecked`), `expanded`/`collapsed`, `disabled`/`dimmed`, and `busy` state without duplicating text.
+- [ ] **Spoken name, role, hint, value & states**: Screen reader speaks the node's `Label`, role, `Hint` (after a pause, or inline right after the node on TalkBack), `ValueText` / numeric value, tri-state checked (`mixed`/`checked`/`unchecked`), `expanded`/`collapsed`, `disabled`/`dimmed`, and `busy` state without duplicating text.
 - [ ] **Programmatic focus**: Triggering `Ref.SetAccessibilityFocusNode("volume")` moves screen-reader focus directly to `"Master volume"`, and focus stays on `"Master volume"` while its value changes; removing the focused node does not trap focus or crash.
 - [ ] **Actions & disabled rejection**: Invoking increment/decrement updates `"Master volume"` and speaks the new value; activating `"Audio channels"` and `"Graphics"` transitions and speaks their new states; `"Continue"` (`Disabled: true`) refuses activation; center-press fallback works on a canvas without `OnAccessibilityAction`.
 - [ ] **Live-region announcements**: Updating `"score"` announces `"Score, <new>"` politely without interrupting current speech; updating `"alert"` interrupts promptly; unchanged redraws produce zero duplicate speech.
@@ -138,8 +138,8 @@ Check all six criteria on each target below:
 #### 1. macOS — VoiceOver (AppKit `NSAccessibility`)
 
 - Enable VoiceOver (`Cmd+F5`) on a desktop macOS session (macOS 14+).
-- Traverse into the canvas with `VO+Right` / `VO+Left` (and interact with `VO+Shift+Down` if grouped).
-- Adjust `"Master volume"` with `VO+Up` / `VO+Down` (or `VO+Shift+Space` + arrows) and verify `accessibilityPerformIncrement` / `accessibilityPerformDecrement`.
+- Move to the canvas with `VO+Right` / `VO+Left`, then enter it with `VO+Shift+Down` to reach its nodes; `VO+Shift+Up` stops interacting.
+- Adjust `"Master volume"` by interacting with the slider (`VO+Shift+Down`) and pressing `VO+Right` / `VO+Left`, and verify `accessibilityPerformIncrement` / `accessibilityPerformDecrement`. `VO+Up` / `VO+Down` move to the item above or below; they do not adjust.
 - Activate `"Audio channels"` and `"Graphics"` with `VO+Space`.
 - Open VoiceOver Actions menu (`VO+Cmd+Space`) on `"feed"` to verify the `scroll` custom action, and press `Escape` (`AXCancel`) to verify `dismiss`.
 - Verify live-region updates post announcements without stealing focus from `"Master volume"`.
@@ -157,10 +157,13 @@ Check all six criteria on each target below:
 
 - Enable TalkBack on a physical Android device or API 35 emulator (prebuilt `classes.dex` includes `CanvasNode` accessibility since 0.6.0).
 - Swipe right/left and explore-by-touch over the canvas to verify virtual child bounds (`boundsInScreen`) and hover routing (`dispatchHoverEvent`).
-- On `"Master volume"`, swipe up/down or use volume keys (`ACTION_SCROLL_FORWARD` / `ACTION_SCROLL_BACKWARD` / `ACTION_SET_PROGRESS`) to adjust and hear the updated value.
+- On `"Master volume"`, swipe up/down, or pick the "adjust slider" reading control and swipe up/down, to adjust and hear the updated value. Both send `ACTION_SCROLL_FORWARD` / `ACTION_SCROLL_BACKWARD`, not `ACTION_SET_PROGRESS`; the volume keys change the device volume, not the slider.
+- TalkBack speaks a node's `Hint` inline, right after its label, role and state (`"50%. Master volume. Slider. Swipe up or down to change volume"`), not after a pause.
 - Double-tap `"Audio channels"` and `"Graphics"` (`ACTION_CLICK`) and verify localized role/state descriptions (`Accessibility.describe`).
 - Perform dismiss action (`ACTION_DISMISS`) on `"feed"` via TalkBack's actions menu and verify `CanvasActionEvent{Action: "dismiss"}`.
-- Trigger live-region updates on `"score"` and `"alert"` and verify `announceForAccessibility` speech.
+- Trigger live-region updates on `"score"` and `"alert"` and verify each update is spoken exactly once: `"score"` queued after current speech, `"alert"` interrupting it.
+
+Optional automation aid: TalkBack ignores `adb shell input` swipes and key events, and `input tap` reaches the app without TalkBack, so they cannot drive it. A virtual USB HID keyboard can: `tail -f cmds | adb -s <serial> shell hid -` reads JSON commands written to `cmds`: a `register` with a keyboard report descriptor creates the device, and each `report` presses or releases keys, and TalkBack's keyboard shortcuts (TalkBack settings → Keyboard shortcuts, the enhanced keymap with the action key, Meta, as modifier) then move (`Meta+Right` / `Meta+Left`), activate (`Meta+Space`), open the actions menu (`Meta+Ctrl+A`), cycle reading controls (`Meta+Shift+Right`) and adjust (`Meta+Shift+Up` / `Meta+Shift+Down`). With Developer settings → "Enable diagnostic mode" (verbose logging) on, every utterance is logged as `action=SPEAK text="..."` with its `queueMode`; read it from a continuous `adb logcat -v time` stream, as `logcat -d` loses lines to pruning, and avoid `uiautomator dump` while it runs, which restarts TalkBack. This records what TalkBack says; it does not replace listening on a device for the release gate.
 
 #### 4. Windows — Narrator & NVDA (UI Automation)
 
