@@ -72,7 +72,7 @@ func TestCanvasArgumentsQueueWhatTheyChange(t *testing.T) {
 	if d.whole || len(d.queued) > 0 || len(d.old) != 1 {
 		t.Fatalf("the change queued whole %v, views %d, areas %d; want one area", d.whole, len(d.queued), len(d.old))
 	}
-	area := pixels(d.old[0], w.scale)
+	area := pixels(d.old[0].rect, w.scale)
 	if canvasArea := int64(ring.Width*ring.Height) * canvastest.Scale * canvastest.Scale; area.area()*4 > canvasArea {
 		t.Errorf("the change queued %v, %d pixels of the canvas's %d", area, area.area(), canvasArea)
 	}

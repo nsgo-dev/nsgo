@@ -115,10 +115,10 @@ func (w *window) updatePerf() {
 	h.text = utf16.Encode([]rune(readings))
 	h.lines = strings.Count(readings, "\n") + 1
 	if !h.shown.empty() {
-		w.damage.old = append(w.damage.old, h.shown)
+		w.redrawOverlay(h.shown)
 	}
 	if area := w.perfArea(); !area.empty() {
-		w.damage.old = append(w.damage.old, area)
+		w.redrawOverlay(area)
 	}
 	w.redrawPending()
 }

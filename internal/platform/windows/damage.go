@@ -42,13 +42,23 @@ import (
 // those extra layers draw and present partial frames just like opaque
 // windows.
 
+// damagedArea is a window-point area queued for redraw along with the parent
+// of the view that produced it (captured at queue time so detach/reparenting
+// preserves where the change came from). overlay marks window-level overlays
+// drawn after the entire view tree (such as the performance HUD).
+type damagedArea struct {
+	rect    rectF
+	parent  *view
+	overlay bool
+}
+
 // damage is what the next frame draws again.
 type damage struct {
 	whole bool
 	// old are the areas, in the window's points, the queued views and
 	// those taken out painted in the last frame, and those redrawArea
 	// draws again.
-	old    []rectF
+	old    []damagedArea
 	queued []*view
 	// last is what the last frame changed, in pixels, all of it when
 	// lastWhole.
@@ -118,10 +128,18 @@ func (w *window) redrawView(v *view) {
 		v.queued = true
 		d.queued = append(d.queued, v)
 		if !v.tree.empty() {
-			d.old = append(d.old, v.tree)
+			d.old = append(d.old, damagedArea{rect: v.tree, parent: up(v)})
 		}
 	}
 	w.redrawPending()
+}
+
+// redrawOverlay queues area, in window points, for a window overlay drawn
+// after the entire view tree (such as the performance HUD).
+func (w *window) redrawOverlay(area rectF) {
+	if !area.empty() {
+		w.damage.old = append(w.damage.old, damagedArea{rect: area, overlay: true})
+	}
 }
 
 // redrawArea has the next frame draw again area, in v's points, where v
@@ -141,7 +159,7 @@ func (w *window) redrawArea(v *view, area rectF) {
 	size := frameOf(v).Size
 	area = area.intersect(rectF{0, 0, float32(size.Width), float32(size.Height)})
 	if r := mapBounds(v.world, area).intersect(v.seen); !r.empty() {
-		d.old = append(d.old, r)
+		d.old = append(d.old, damagedArea{rect: r, parent: up(v)})
 		w.redrawPending()
 	}
 }
@@ -208,15 +226,13 @@ func filterPadding(world matrix, filters []driver.Filter) rectF {
 	return mapBounds(lin, local)
 }
 
-// measure records where root's subtree draws now: all of it, or only
-// the paths down to the queued views and their subtrees.
-func (w *window) measure(all bool) {
+// measure records where root's subtree draws now inside client: all of it, or
+// only the paths down to the queued views and their subtrees.
+func (w *window) measure(client rect, all bool) {
 	root := w.view(w.root)
 	if root == nil {
 		return
 	}
-	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
 	k := float32(1 / w.scale)
 	window := rectF{0, 0, float32(client.Right) * k, float32(client.Bottom) * k}
 	m := measuring{w: w}
@@ -236,16 +252,29 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 	if v.props.BeyondWindow && m.w.popupOf(v) != nil {
 		// Its popup draws it: nothing of the window.
 		v.area, v.tree, v.filtered = noArea, noArea, false
+		v.glass.invalidate()
+		delete(m.w.backdrops, v)
 		m.forget(v)
 		return
 	}
 	pl, ok := m.w.place(v, parent, x, y, m.perspective, m.of)
 	if !ok {
 		v.area, v.tree, v.filtered = noArea, noArea, false
+		v.glass.invalidate()
+		delete(m.w.backdrops, v)
 		m.forget(v)
 		return
 	}
 	s := pl.s
+	if viewReadsBackdrop(v, s) {
+		if m.w.backdrops == nil {
+			m.w.backdrops = map[*view]struct{}{}
+		}
+		m.w.backdrops[v] = struct{}{}
+	} else {
+		delete(m.w.backdrops, v)
+		v.glass.invalidate()
+	}
 	nonFlat = nonFlat || !pl.flat
 	prevInFilter, prevOutClip, prevPad := m.inFilter, m.outClip, m.pad
 	if pl.filters && !nonFlat {
@@ -327,6 +356,8 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 // forget clears what v's subtree recorded, which draws nothing now.
 func (m *measuring) forget(v *view) {
 	for _, c := range v.children {
+		c.glass.invalidate()
+		delete(m.w.backdrops, c)
 		if !c.queued && !c.below && !c.filtered && c.area == noArea && c.tree == noArea {
 			continue
 		}
@@ -336,6 +367,8 @@ func (m *measuring) forget(v *view) {
 	}
 	for _, l := range v.leaving {
 		lv := l.v
+		lv.glass.invalidate()
+		delete(m.w.backdrops, lv)
 		if !lv.queued && !lv.below && !lv.filtered && lv.area == noArea && lv.tree == noArea {
 			continue
 		}
@@ -402,28 +435,32 @@ func (w *window) frameDamage(client rect, whole bool) (changed, drawn []rect, ch
 			u.below = true
 		}
 	}
-	w.measure(changedAll)
+	w.measure(client, changedAll)
 	if !changedAll {
 		areas := d.old
 		for _, v := range d.queued {
 			if !v.deleted || v.retired {
-				areas = append(areas, v.tree)
+				areas = append(areas, damagedArea{rect: v.tree, parent: up(v)})
 			}
 		}
 		for _, a := range areas {
-			if unknown(a) {
+			if unknown(a.rect) {
 				changedAll = true
 				break
 			}
-			if r := pixels(a, w.scale).intersect(client); !r.empty() {
+			if r := pixels(a.rect, w.scale).intersect(client); !r.empty() {
 				changed = append(changed, r)
 			}
+		}
+		if !changedAll && len(w.backdrops) > 0 && w.backdropsNeedWhole(areas, changed, client) {
+			changedAll = true
 		}
 	}
 	for _, v := range d.queued {
 		v.queued = false
 	}
 	clear(d.queued)
+	clear(d.old)
 	d.queued, d.old, d.whole = d.queued[:0], d.old[:0], false
 	drawAll = changedAll || d.lastWhole
 	if changedAll {
@@ -442,6 +479,162 @@ func (w *window) frameDamage(client rect, whole bool) (changed, drawn []rect, ch
 func pixels(r rectF, scale float64) rect {
 	return rect{int32(math.Floor(float64(r.left) * scale)), int32(math.Floor(float64(r.top) * scale)),
 		int32(math.Ceil(float64(r.right) * scale)), int32(math.Ceil(float64(r.bottom) * scale))}
+}
+
+// viewReadsBackdrop reports whether v reads pixels already drawn to the target
+// behind it (Liquid Glass, backdrop filters, blend modes or scroll edge effects).
+func viewReadsBackdrop(v *view, s *driver.ViewStyle) bool {
+	if s.Glass != driver.GlassNone {
+		return true
+	}
+	if s.Effects != nil && len(s.Effects.BackdropFilters) > 0 {
+		return true
+	}
+	if s.BlendMode != driver.BlendNormal {
+		return true
+	}
+	return v.kind == driver.KindScroll && scrollHasEdges(v)
+}
+
+func scrollHasEdges(v *view) bool {
+	for side := range v.scroll.Edges {
+		if v.scroll.Edges[side].Band() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAncestor reports whether start or any of its ancestors is ancestor.
+func hasAncestor(start, ancestor *view) bool {
+	for u := start; u != nil; u = up(u) {
+		if u == ancestor {
+			return true
+		}
+	}
+	return false
+}
+
+// backdropSampleBounds returns the window-point rectangle of the target that
+// v's backdrop-reading effect reads from.
+func backdropSampleBounds(v *view, s *driver.ViewStyle) rectF {
+	sample := noArea
+	expand := func(r rectF, margin float32) rectF {
+		if r.empty() {
+			return noArea
+		}
+		return rectF{r.left - margin, r.top - margin, r.right + margin, r.bottom + margin}
+	}
+	if s.Glass != driver.GlassNone {
+		size := frameOf(v).Size
+		blur := glassBlurRadius(s.Glass, float32(size.Width), float32(size.Height))
+		if s.Effects != nil && len(s.Effects.BackdropFilters) > 0 {
+			_, _, bf, _ := driver.SplitFilters(s.Effects.BackdropFilters)
+			blur = max(blur, float32(bf))
+		}
+		sample = union(sample, expand(v.area, 3*blur+2))
+	} else if s.Effects != nil && len(s.Effects.BackdropFilters) > 0 {
+		_, _, blur, _ := driver.SplitFilters(s.Effects.BackdropFilters)
+		var margin float32
+		if blur > 0 {
+			margin = 3*float32(blur) + 2
+		}
+		sample = union(sample, expand(v.area, margin))
+	}
+	if s.BlendMode != driver.BlendNormal {
+		sample = union(sample, v.area)
+	}
+	if v.kind == driver.KindScroll && scrollHasEdges(v) {
+		size := frameOf(v).Size
+		for side := range v.scroll.Edges {
+			e := &v.scroll.Edges[side]
+			band := e.Band()
+			if band <= 0 {
+				continue
+			}
+			r := driver.BandRect(driver.Side(side), size, band)
+			local := rectF{float32(r.Origin.X), float32(r.Origin.Y),
+				float32(r.Origin.X + r.Size.Width), float32(r.Origin.Y + r.Size.Height)}
+			bandWin := mapBounds(v.world, local).intersect(v.seen)
+			sigma := float32(driver.HardEdgeBlur)
+			if e.Drawn() == driver.EdgeEffectSoft {
+				sigma = float32(driver.SoftEdgeBlur)
+			}
+			sample = union(sample, expand(bandWin, 3*sigma+2))
+		}
+	}
+	return sample
+}
+
+// backdropsNeedWhole reports whether any backdrop-reading view requires a
+// whole-frame redraw rather than a partial frame so that it never samples stale
+// pixels outside the cleared damage areas.
+//
+// A Liquid Glass view with a valid cached glass texture stays on the partial
+// path when only its strict descendants or window overlays intersect its sample
+// bounds (drawGlass reuses the cached glass texture directly). Any other
+// intersection invalidates the cache and promotes the frame to a whole redraw.
+func (w *window) backdropsNeedWhole(areas []damagedArea, changed []rect, client rect) bool {
+	d := &w.damage
+	multiDrawn := len(changed) > 1 || (!d.lastWhole && len(changed)+len(d.last) > 1)
+	needWhole := false
+	for v := range w.backdrops {
+		if v.deleted && !v.retired {
+			delete(w.backdrops, v)
+			continue
+		}
+		if v.filtered || v.area.empty() || unknown(v.area) {
+			continue
+		}
+		s := w.styleOf(v)
+		if !viewReadsBackdrop(v, s) {
+			delete(w.backdrops, v)
+			v.glass.invalidate()
+			continue
+		}
+		samplePx := pixels(backdropSampleBounds(v, s), w.scale).intersect(client)
+		if samplePx.empty() {
+			continue
+		}
+		touched, nonDescendant := false, false
+		for _, a := range areas {
+			if pixels(a.rect, w.scale).intersect(client).intersect(samplePx).empty() {
+				continue
+			}
+			touched = true
+			if !a.overlay && !hasAncestor(a.parent, v) {
+				nonDescendant = true
+			}
+		}
+		if !touched && !d.lastWhole {
+			for _, r := range d.last {
+				if !r.intersect(samplePx).empty() {
+					touched = true
+					break
+				}
+			}
+		}
+		if !touched {
+			continue
+		}
+		if s.Glass != driver.GlassNone {
+			if nonDescendant {
+				v.glass.invalidate()
+				needWhole = true
+			} else if !v.glass.cached() {
+				needWhole = true
+			}
+		} else if s.Effects != nil && len(s.Effects.BackdropFilters) > 0 {
+			needWhole = true
+		}
+		if v.kind == driver.KindScroll && scrollHasEdges(v) {
+			needWhole = true
+		}
+		if s.BlendMode != driver.BlendNormal && multiDrawn {
+			needWhole = true
+		}
+	}
+	return needWhole
 }
 
 // skips reports whether the pass leaves v and its subtree out: they show

@@ -10,4 +10,8 @@ type glassView struct{}
 
 func (*glassView) release() {}
 
+func (*glassView) cached() bool { return false }
+
+func (*glassView) invalidate() {}
+
 func (*painter) drawGlass(*view, *driver.ViewStyle, *box, matrix) bool { return false }

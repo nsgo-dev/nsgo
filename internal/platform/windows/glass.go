@@ -174,6 +174,7 @@ type glassParams struct {
 type glassTexture struct {
 	tex, view, bitmap *comObject // view is its resource or render target view
 	pw, ph            uint32
+	scale             float32
 	generation        uint64
 }
 
@@ -182,7 +183,7 @@ func (t *glassTexture) release() { releaseAll(&t.bitmap, &t.view, &t.tex) }
 // make makes t pw by ph for g's device, Direct2D drawing into it when
 // target is set and reading it otherwise.
 func (t *glassTexture) make(p *painter, pw, ph uint32, target bool) bool {
-	if t.tex != nil && t.pw == pw && t.ph == ph && t.generation == gfxGeneration {
+	if t.tex != nil && t.pw == pw && t.ph == ph && t.scale == p.scale && t.generation == gfxGeneration {
 		return true
 	}
 	t.release()
@@ -215,20 +216,50 @@ func (t *glassTexture) make(p *painter, pw, ph uint32, target bool) bool {
 		t.release()
 		return false
 	}
-	t.pw, t.ph, t.generation = pw, ph, gfxGeneration
+	t.pw, t.ph, t.scale, t.generation = pw, ph, p.scale, gfxGeneration
 	return true
+}
+
+// glassKey is everything a cached Liquid Glass texture depends on besides the
+// backdrop pixels behind the view.
+type glassKey struct {
+	pw, ph       uint32
+	scale        float32
+	world        matrix
+	params       glassParams
+	blur         float32
+	bg           driver.Color
+	effects      *driver.Effects
+	borderWidth  driver.Points
+	borders      driver.Edges
+	borderColor  driver.Color
+	borderColors driver.EdgeColors
+	generation   uint64
 }
 
 // glassView is a glass view's textures: the blurred backdrop and the
 // glass drawn from it.
 type glassView struct {
 	backdrop, glass glassTexture
+	key             glassKey
+	valid           bool
 }
 
 func (gv *glassView) release() {
 	if gv != nil {
 		gv.backdrop.release()
 		gv.glass.release()
+		gv.valid = false
+	}
+}
+
+func (gv *glassView) cached() bool {
+	return gv != nil && gv.valid && gv.glass.bitmap != nil && gv.glass.generation == gfxGeneration
+}
+
+func (gv *glassView) invalidate() {
+	if gv != nil {
+		gv.valid = false
 	}
 }
 
@@ -238,13 +269,9 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 	gp := glassShaders.program(p.g)
 	pw, ph := uint32(math.Ceil(float64(b.w*p.scale))), uint32(math.Ceil(float64(b.h*p.scale)))
 	if gp == nil || pw == 0 || ph == 0 || world.b != 0 || world.c != 0 {
+		v.glass.invalidate()
 		return false
 	}
-	copied := p.backdrop()
-	if copied == nil {
-		return false
-	}
-	defer copied.release()
 	scale := p.scale
 	m := min(b.w, b.h)
 	bezel := min(36, m/2)
@@ -256,25 +283,56 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		p3: [4]float32{0, 1},
 	}
 	// The material, as MyGo measured macOS 27's: larger panes blur more.
-	blur := min(max(m*0.035, 1), 10)
+	blur := glassBlurRadius(s.Glass, b.w, b.h)
 	switch {
 	case s.Glass == driver.GlassClear:
-		blur = 1
 		params.p2 = [4]float32{0.125, 1.082, 1, 1}
 	case p.w.shownDark():
 		params.p2 = [4]float32{0.15, 0.51, 2, 2.2}
 	default:
 		params.p2 = [4]float32{0.541, 1, 1.2, 1}
 	}
+	key := glassKey{
+		pw: pw, ph: ph, scale: scale, world: world, params: params, blur: blur,
+		bg: s.Background, effects: s.Effects,
+		borderWidth: s.BorderWidth, borders: s.Borders,
+		borderColor: s.BorderColor, borderColors: s.BorderColors,
+		generation: gfxGeneration,
+	}
+	// On a partial frame, pixels outside p.areas still hold the previous frame's
+	// rendered glass and children instead of the clean backdrop behind the view;
+	// sampling and blurring them would re-apply glassTone to the damaged rect.
+	// Reuse the clean glass texture computed on the last whole frame instead.
+	if p.areas != nil && v.glass != nil && v.glass.valid && v.glass.key == key &&
+		v.glass.glass.bitmap != nil && v.glass.glass.pw == pw && v.glass.glass.ph == ph &&
+		v.glass.glass.scale == scale && v.glass.glass.generation == gfxGeneration {
+		if p.hasEffectLayer() {
+			p.flatten(func() {})
+		}
+		p.setTransform(world)
+		p.pushClipBox(b)
+		dst := rectF{0, 0, b.w, b.h}
+		p.dc.callF(rtDrawBitmap, 0b100, v.glass.glass.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		p.pop()
+		return true
+	}
+	copied := p.backdrop()
+	if copied == nil {
+		v.glass.invalidate()
+		return false
+	}
+	defer copied.release()
 	if v.glass == nil {
 		v.glass = &glassView{}
 	}
 	gv := v.glass
 	if !gv.backdrop.make(p, pw, ph, true) || !gv.glass.make(p, pw, ph, false) {
+		gv.valid = false
 		return false
 	}
 	image, release := p.blurBackdrop(copied, blur)
 	if image == nil {
+		gv.valid = false
 		return false
 	}
 	defer release()
@@ -298,6 +356,7 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 	var ctx *comObject
 	p.g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
 	if ctx == nil {
+		gv.valid = false
 		return false
 	}
 	defer ctx.release()
@@ -319,6 +378,9 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
 	var none uintptr
 	ctx.call(ctxPSSetShaderResources, 0, 1, uintptr(unsafe.Pointer(&none)))
+	// Only cache the rendered glass when computed from a clean whole-frame target.
+	gv.key = key
+	gv.valid = p.areas == nil
 	p.setTransform(world)
 	p.pushClipBox(b)
 	dst := rectF{0, 0, b.w, b.h}

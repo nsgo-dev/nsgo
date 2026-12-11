@@ -191,6 +191,15 @@ func classifyInnerClip(inner [4][2]float64, continuous bool) (float32, innerClip
 	return 0, innerClipPath
 }
 
+// glassBlurRadius returns the Gaussian blur sigma in DIPs used by Liquid Glass
+// for a box of width w by height h.
+func glassBlurRadius(glass driver.GlassEffect, w, h float32) float32 {
+	if glass == driver.GlassClear {
+		return 1
+	}
+	return min(max(min(w, h)*0.035, 1), 10)
+}
+
 // formatKey identifies a reusable configured IDWriteTextFormat.
 type formatKey struct {
 	family   string

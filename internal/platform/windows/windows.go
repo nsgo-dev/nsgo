@@ -440,6 +440,10 @@ type window struct {
 	rtl bool
 	// damage is what the next frame draws again (damage.go).
 	damage damage
+	// backdrops are the measured views that read pixels behind them (Liquid
+	// Glass, backdrop filters, blend modes or scroll edge effects), checked by
+	// frameDamage (damage.go).
+	backdrops map[*view]struct{}
 	// hud is the performance panel, when the app shows one (perf.go).
 	hud *hud
 	// embedded is set for a host's child window (NewView): the host owns
@@ -2266,6 +2270,7 @@ func (w *window) destroy(v *view) {
 		g.release(v.gpuView)
 	}
 	v.glass.release()
+	delete(w.backdrops, v)
 	v.gpuView = nil
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)

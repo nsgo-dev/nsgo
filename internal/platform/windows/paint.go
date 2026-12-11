@@ -362,6 +362,17 @@ func (p *painter) flatten(between func()) {
 	p.setTransform(current)
 }
 
+// hasEffectLayer reports whether p.pushed holds any non-clip, non-damage layer
+// (such as an opacity, mask or rounded-clip layer) that flatten would split.
+func (p *painter) hasEffectLayer() bool {
+	for _, q := range p.pushed {
+		if !q.clip && !q.aliased {
+			return true
+		}
+	}
+	return false
+}
+
 // clipBounds returns what the clips pushed so far leave visible, in the
 // target's DIPs.
 func (p *painter) clipBounds() rectF {
