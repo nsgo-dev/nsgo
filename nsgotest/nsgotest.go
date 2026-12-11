@@ -330,6 +330,8 @@ type App struct {
 	// microphone is MicrophoneInput's fake recorder.
 	microphone *Microphone
 	widgets    *widgetServices
+	// background is the BackgroundRefresh option's model of the system's schedule.
+	background *backgroundRefresh
 	// gameServices is this app's isolated in-memory fake for package gameservices.
 	gameServices *fakeGameServices
 	// attest is this app's isolated in-memory fake for package attest.
@@ -817,6 +819,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	}
 	if a.widgets != nil {
 		a.widgets.connect(a)
+	}
+	if a.background != nil {
+		a.background.connect(a)
 	}
 	if a.trace != nil && !driver.TraceCauses {
 		// Sites name the computations each step's commit ran, while the test runs.

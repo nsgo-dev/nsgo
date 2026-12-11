@@ -1030,17 +1030,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			shown := a.notificationPermission() == core.NotificationsGranted
 			if shown {
-				d := it.Notification()
-				n := core.Notification{ID: d.ID, Title: d.Title, Body: d.Body, Silent: d.Silent, Sound: core.NotificationSound(d.Sound), At: d.At, Repeat: core.NotificationRepeat(d.Repeat)}
-				for _, a := range d.Actions {
-					n.Actions = append(n.Actions, core.NotificationAction(a))
-				}
-				a.PendingNotifications = slices.DeleteFunc(a.PendingNotifications, func(o core.Notification) bool { return o.ID == n.ID })
-				if n.At.IsZero() {
-					a.showNotification(n)
-				} else {
-					a.PendingNotifications = append(a.PendingNotifications, n)
-				}
+				a.takeNotification(*it.Notification())
 			}
 			answer(driver.Event{Kind: driver.EventNotification, Count: it.Count, Finished: shown})
 		case driver.ItemCloseNotification:
@@ -1992,6 +1982,20 @@ func (a *App) CloseGuide() {
 	}
 	a.endGuide()
 	a.Settle()
+}
+
+// takeNotification shows d, or keeps it pending for its At, replacing the one of its ID, shown or pending.
+func (a *App) takeNotification(d driver.Notification) {
+	n := core.Notification{ID: d.ID, Title: d.Title, Body: d.Body, Silent: d.Silent, Sound: core.NotificationSound(d.Sound), At: d.At, Repeat: core.NotificationRepeat(d.Repeat)}
+	for _, action := range d.Actions {
+		n.Actions = append(n.Actions, core.NotificationAction(action))
+	}
+	a.PendingNotifications = slices.DeleteFunc(a.PendingNotifications, func(o core.Notification) bool { return o.ID == n.ID })
+	if n.At.IsZero() {
+		a.showNotification(n)
+	} else {
+		a.PendingNotifications = append(a.PendingNotifications, n)
+	}
 }
 
 // showNotification shows n, replacing the one of its ID.

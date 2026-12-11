@@ -1,0 +1,88 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// MinBackgroundRefreshInterval is the shortest interval ScheduleBackgroundRefresh asks for: Android's shortest period, which NSGo keeps on every platform.
+const MinBackgroundRefreshInterval = 15 * time.Minute
+
+// ErrBackgroundRefreshUnavailable is what ScheduleBackgroundRefresh, CancelBackgroundRefresh and BackgroundRefresh.Notify report where Env.CanBackgroundRefresh is false.
+var ErrBackgroundRefreshUnavailable = fmt.Errorf("nsgo: background refresh needs macOS, or iOS, tvOS or Android with background.refresh in nsgo.yaml, and a started app: %w", errors.ErrUnsupported)
+
+// ErrNoBackgroundRefreshHandler is what ScheduleBackgroundRefresh reports in an app that set no handler with OnBackgroundRefresh.
+var ErrNoBackgroundRefreshHandler = errors.New("nsgo: background refresh needs a handler: call core.OnBackgroundRefresh in main, before nsgo.Run")
+
+// BackgroundRefresh is one run of the handler OnBackgroundRefresh sets, in the time the system grants the app.
+type BackgroundRefresh struct {
+	ctx  context.Context
+	host *driver.BackgroundRefreshHost
+}
+
+// Context ends as the system takes the app's time back, or as the handler returns: give it to the network requests the handler makes, and return soon after it ends.
+func (r *BackgroundRefresh) Context() context.Context { return r.ctx }
+
+// Notify shows n, or schedules it for its At, as Scope.ShowNotification does, without a view: it reports whether the system took it, false without the notification permission, which only the app's views can ask for. It returns ErrNotification for n ShowNotification refuses, and the context's error once it ends. Presses and actions reach Scope.OnNotificationPress and OnNotificationAction as the app's views start.
+func (r *BackgroundRefresh) Notify(n Notification) (shown bool, err error) {
+	dn, err := n.driverNotification(time.Now())
+	if err != nil {
+		return false, err
+	}
+	if err := r.ctx.Err(); err != nil {
+		return false, err
+	}
+	return r.host.Notify(r.ctx, dn)
+}
+
+// OnBackgroundRefresh sets fn to run each time the system grants the app time in the background, as ScheduleBackgroundRefresh asks: on iOS and tvOS through BGTaskScheduler's app refresh tasks, on Android through a periodic JobScheduler job that waits for a network, and on macOS through NSBackgroundActivityScheduler while the app runs. Set it in main, before nsgo.Run, so it is ready when the system starts the app for a run: iOS and Android then run fn without the app's views, and iOS registers its task only during launch.
+//
+// fn runs on a goroutine of its own, never on the engine's, one run at a time, also while the app's views show; reach them through a Scope's Post. It may update widgets (widget.Update) and show notifications (BackgroundRefresh.Notify), and returns once its work is done or r.Context ends: an error tells iOS the run failed and has Android retry it sooner. Each run keeps the schedule.
+func OnBackgroundRefresh(fn func(r *BackgroundRefresh) error) {
+	if fn == nil {
+		driver.SetBackgroundRefresh(nil)
+		return
+	}
+	driver.SetBackgroundRefresh(func(ctx context.Context, host *driver.BackgroundRefreshHost) error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		return fn(&BackgroundRefresh{ctx: ctx, host: host})
+	})
+}
+
+// ScheduleBackgroundRefresh asks the system to run OnBackgroundRefresh's handler again and again, no more often than every, MinBackgroundRefreshInterval at least, replacing what an earlier call asked for. The system picks the times, often later than asked, and fewer while the battery is low or the user rarely opens the app; Android waits for a network. The schedule outlives the app on iOS, tvOS and Android, across restarts of the device on Android, until CancelBackgroundRefresh; macOS keeps it only while the app runs, so call it as the app starts. Call it once the app has started, from its views or the handler: before nsgo.Run it reports ErrBackgroundRefreshUnavailable.
+func ScheduleBackgroundRefresh(every time.Duration) error {
+	host := driver.CurrentBackgroundRefreshHost()
+	if host == nil {
+		return ErrBackgroundRefreshUnavailable
+	}
+	if !driver.BackgroundRefreshHandled() {
+		return ErrNoBackgroundRefreshHandler
+	}
+	return backgroundRefreshError(host.Schedule(max(every, MinBackgroundRefreshInterval)))
+}
+
+// CancelBackgroundRefresh stops the runs ScheduleBackgroundRefresh asked for; one that has started goes on until its handler returns.
+func CancelBackgroundRefresh() error {
+	host := driver.CurrentBackgroundRefreshHost()
+	if host == nil {
+		return ErrBackgroundRefreshUnavailable
+	}
+	return backgroundRefreshError(host.Cancel())
+}
+
+func backgroundRefreshError(err error) error {
+	if errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
+		return ErrBackgroundRefreshUnavailable
+	}
+	return err
+}
+
+// CanBackgroundRefresh reports whether ScheduleBackgroundRefresh runs OnBackgroundRefresh's handler here: on macOS, and on iOS, tvOS and Android in an app built with background.refresh in nsgo.yaml, or in a test app with nsgotest.BackgroundRefresh. Elsewhere (Windows, Linux, the web, watchOS, HarmonyOS, mini programs and the terminal) it is false.
+func (e *Env) CanBackgroundRefresh() bool {
+	return driver.CurrentBackgroundRefreshHost() != nil
+}

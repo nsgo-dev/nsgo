@@ -140,20 +140,9 @@ func (cx *Scope) notificationPermission(ask bool, done func(NotificationPermissi
 
 // ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, with a Repeat but no At, with an action without an ID or a title or with another's ID, or with a Sound.File that is not a path in the app's resources.
 func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
-	if n.ID == "" || n.Title == "" || n.Repeat > NotificationWeekly || n.Repeat != NotificationOnce && n.At.IsZero() {
-		return ErrNotification
-	}
-	actions := make([]driver.NotificationAction, len(n.Actions))
-	for i, a := range n.Actions {
-		if a.ID == "" || a.Title == "" || slices.ContainsFunc(n.Actions[:i], func(o NotificationAction) bool { return o.ID == a.ID }) {
-			return ErrNotification
-		}
-		actions[i] = driver.NotificationAction(a)
-	}
-	if f := n.Sound.File; f != "" {
-		if p, err := assetPath("asset:" + f); err != nil || p != f {
-			return ErrNotification
-		}
+	dn, err := n.driverNotification(cx.WallTime())
+	if err != nil {
+		return err
 	}
 	answer := func(shown bool) {
 		if done != nil {
@@ -165,18 +154,6 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 		answer(false)
 		return nil
 	}
-	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
-	if !n.Silent {
-		dn.Sound = driver.NotificationSound(n.Sound)
-	}
-	if len(actions) > 0 {
-		dn.Actions = actions
-	}
-	if now := cx.WallTime(); n.Repeat != NotificationOnce {
-		dn.At = nextRepeat(n.At, n.Repeat, now)
-	} else if n.At.After(now) {
-		dn.At = n.At
-	}
 	if !dn.At.IsZero() && !Untracked(cx, cx.Env().CanScheduleNotifications) {
 		answer(false)
 		return nil
@@ -185,6 +162,38 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 	t.request(cx, driver.MountItem{Kind: driver.ItemShowNotification, Payload: &dn},
 		func(ev driver.Event) { answer(ev.Finished) })
 	return nil
+}
+
+// driverNotification is n as the platforms show it at now, or ErrNotification for n without an ID or a title, with a Repeat but no At, with an action without an ID or a title or with another's ID, or with a Sound.File that is not a path in the app's resources.
+func (n Notification) driverNotification(now time.Time) (driver.Notification, error) {
+	if n.ID == "" || n.Title == "" || n.Repeat > NotificationWeekly || n.Repeat != NotificationOnce && n.At.IsZero() {
+		return driver.Notification{}, ErrNotification
+	}
+	actions := make([]driver.NotificationAction, len(n.Actions))
+	for i, a := range n.Actions {
+		if a.ID == "" || a.Title == "" || slices.ContainsFunc(n.Actions[:i], func(o NotificationAction) bool { return o.ID == a.ID }) {
+			return driver.Notification{}, ErrNotification
+		}
+		actions[i] = driver.NotificationAction(a)
+	}
+	if f := n.Sound.File; f != "" {
+		if p, err := assetPath("asset:" + f); err != nil || p != f {
+			return driver.Notification{}, ErrNotification
+		}
+	}
+	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
+	if !n.Silent {
+		dn.Sound = driver.NotificationSound(n.Sound)
+	}
+	if len(actions) > 0 {
+		dn.Actions = actions
+	}
+	if n.Repeat != NotificationOnce {
+		dn.At = nextRepeat(n.At, n.Repeat, now)
+	} else if n.At.After(now) {
+		dn.At = n.At
+	}
+	return dn, nil
 }
 
 // nextRepeat is the first time after now that a notification repeated as r shows: at's clock reading in its location, on at's weekday for a weekly one.
