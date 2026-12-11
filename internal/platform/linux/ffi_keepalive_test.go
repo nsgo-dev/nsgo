@@ -215,7 +215,7 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		if err := openCanvasLibs(); err != nil {
 			t.Skip(err)
 		}
-		w := &window{env: driver.Environment{PixelRatio: 2}}
+		w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2}}
 		d := &driver.Drawing{}
 		d.SetShadow(driver.RGBA(0x000000, 0.5), 4, 4, 12)
 		d.SetFillColor(driver.RGB(0x224488))
