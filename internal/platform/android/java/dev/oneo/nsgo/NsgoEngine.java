@@ -534,12 +534,12 @@ public final class NsgoEngine {
         return !closed && (process != null ? process.isAlive() : socket != null && out != null);
     }
 
-    /** Writes a message, letting text replies pass between bulk reply fragments. */
-    void write(int kind, byte[] payload) {
+    /** Writes a message, letting text replies pass between bulk reply fragments, and reports whether the process took all of it. */
+    boolean write(int kind, byte[] payload) {
         if (kind == Protocol.TEXT_REPLY) {
             bulkPriority.writeLock().lock();
             try {
-                writeFrame(kind, payload, 0, payload.length, false);
+                return writeFrame(kind, payload, 0, payload.length, false);
             } finally {
                 bulkPriority.writeLock().unlock();
             }
@@ -550,16 +550,16 @@ public final class NsgoEngine {
                     int length = Math.min(Protocol.BULK_CHUNK, payload.length - offset);
                     bulkPriority.readLock().lock();
                     try {
-                        if (!writeFrame(kind, payload, offset, length, true)) return;
+                        if (!writeFrame(kind, payload, offset, length, true)) return false;
                     } finally {
                         bulkPriority.readLock().unlock();
                     }
                     offset += length;
                 }
             }
-        } else {
-            writeFrame(kind, payload, 0, payload.length, false);
+            return true;
         }
+        return writeFrame(kind, payload, 0, payload.length, false);
     }
 
     private synchronized boolean writeFrame(int kind, byte[] payload, int offset, int length, boolean fragment) {
