@@ -1197,10 +1197,12 @@ func (t *target) hold(key string, down bool) {
 
 // releaseHeld lets every key KeyDown or KeyCodeDown and mouse button MouseDown still holds come up as the test ends, every other key, by name or by position, before any modifier, so neither the platform nor, on the web, the page keeps one held into the next app the test process opens, such as a later subtest's, and each key comes up with the modifiers it went down with. A key or button a window that has closed held is gone with it; such an up's error is ignored.
 func (t *target) releaseHeld() {
+	released := false
 	if s, ok := t.surface.(testhost.MouseButtonSurface); ok {
 		for b := driver.MouseButtonLeft; b <= driver.MouseButtonForward; b++ {
 			if at, held := t.heldButtons[b]; held {
 				_ = s.MouseUp(at, b, driver.Modifiers{})
+				released = true
 			}
 		}
 	}
@@ -1214,6 +1216,7 @@ func (t *target) releaseHeld() {
 			for _, name := range names {
 				if modifierKey(name) == modifiers {
 					_ = byName.KeyUp(t.held[name])
+					released = true
 				}
 			}
 		}
@@ -1221,12 +1224,18 @@ func (t *target) releaseHeld() {
 			for _, code := range codes {
 				if modifierKey(t.heldCodes[code]) == modifiers {
 					_ = byCode.KeyCodeUp(code, t.heldCodes[code])
+					released = true
 				}
 			}
 		}
 	}
 	t.held = nil
 	t.heldCodes = nil
+	if released && t.surface != nil {
+		// Wait for the engine to deliver the trailing up events before the
+		// following test cleanup closes it.
+		t.surface.Sync()
+	}
 }
 
 // holdCode presses the physical position code, with the key name the US layout puts there for a host whose layout names no key there, and holds it, or lets it come up, where the surface presses positions (testhost.KeyCodeSurface); elsewhere the test skips.

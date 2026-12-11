@@ -943,6 +943,9 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 	t.onLoop(func() {
 		w := t.w
 		if w.popover == 0 {
+			w.applyBatches()
+		}
+		if w.popover == 0 {
 			root := w.launcherRoot()
 			for _, tr := range root.trays {
 				if tr.popupID == 0 {
@@ -977,11 +980,32 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		poppedDown = true
 	})
 	if poppedDown {
-		// popoverClosedCallback posts unparent + EventMenuClosed to the next GTK
-		// idle tick so an item's activate handler runs first. Drain that idle
-		// callback and sync the engine before returning so test cleanup does not
-		// mark the window closing and drop EventMenuClosed.
-		t.onLoop(func() {})
+		// Wait for GTK's "closed" signal so popoverClosedCallback clears w.popover
+		// and enqueues its deferred EventMenuClosed task onto w.tasks.
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			var open bool
+			t.onLoop(func() {
+				open = t.w.popover != 0 && !t.w.closing.Load()
+			})
+			if !open || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if poppedDown || (id == 0 && err == nil) {
+		// popoverClosedCallback posts unparent + EventMenuClosed via w.post (w.tasks,
+		// drained by GLib's cbRun idle callback, not loopCalls). Queue a FIFO barrier
+		// on w.post and sync the engine before returning so test cleanup does not mark
+		// the window closing and drop EventMenuClosed.
+		done := make(chan struct{})
+		if t.w.post(func() { close(done) }) {
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+			}
+		}
 		t.Sync()
 	}
 	return err
