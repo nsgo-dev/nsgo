@@ -56,7 +56,7 @@ func StartBackgroundRefresh(appID string) {
 	})
 }
 
-// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0, and keeps one that repeats every already, as a new one starts its interval anew. The replaced scheduler is invalidated and released after the lock is let go, so that a run starting on its queue meanwhile sees it replaced (currentBackgroundScheduler) and never touches it.
+// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0, and keeps one that repeats every already, as a new one starts its interval anew. The replaced scheduler is invalidated and released after the lock is let go, so that a run starting on its queue meanwhile sees it replaced (retainBackgroundScheduler) and never touches it.
 func scheduleBackgroundActivity(every time.Duration) {
 	backgroundActivity.Lock()
 	if backgroundActivity.scheduler != 0 && backgroundActivity.every == every {
@@ -114,7 +114,9 @@ func retainBackgroundScheduler(scheduler objc.ID) bool {
 // runBackgroundActivity runs the app's handler for one of the scheduler's runs, its context cancelled as the scheduler says the system wants the time back, and calls the run's completion: finished, or deferred when the time ran out so the scheduler tries again soon. It takes over the reference retainBackgroundScheduler took.
 func runBackgroundActivity(scheduler, completion objc.ID) {
 	ctx, cancel := context.WithCancel(context.Background())
+	pollDone := make(chan struct{})
 	go func() {
+		defer close(pollDone)
 		ticker := time.NewTicker(backgroundDeferPoll)
 		defer ticker.Stop()
 		for {
@@ -133,6 +135,7 @@ func runBackgroundActivity(scheduler, completion objc.ID) {
 		err := driver.RunBackgroundRefresh(ctx)
 		deferred := ctx.Err() != nil && err != nil
 		cancel()
+		<-pollDone
 		result := uintptr(backgroundActivityFinished)
 		if deferred {
 			result = backgroundActivityDeferred
