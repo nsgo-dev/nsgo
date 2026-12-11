@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // backgroundRefreshEnv is set to "1" by the runtime that starts the app where its manifest declares BackgroundRefreshService (background.refresh in nsgo.yaml), also for a process the service starts without a view.
@@ -108,7 +108,7 @@ func (b *backgroundRefresh) notify(ctx context.Context, n driver.Notification) (
 func (b *backgroundRefresh) report(payload []byte) {
 	var r backgroundReport
 	if err := json.Unmarshal(payload, &r); err != nil {
-		log.Print("nsgo: background refresh report: ", err)
+		logging.Errorf("nsgo: background refresh report: %v", err)
 		return
 	}
 	switch r.Op {
@@ -145,10 +145,10 @@ func (b *backgroundRefresh) run(ctx context.Context, id int64) {
 		cancel()
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		log.Print("nsgo: background refresh: ", err)
+		logging.Errorf("nsgo: background refresh: %v", err)
 	}
 	if err := b.command(backgroundCommand{Op: "done", Run: id, OK: err == nil}); err != nil {
-		log.Print("nsgo: background refresh: ", err)
+		logging.Errorf("nsgo: background refresh: %v", err)
 	}
 }
 
