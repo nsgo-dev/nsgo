@@ -203,7 +203,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 			t.emit(driver.Event{Kind: driver.EventImageInfo, Count: it.Count, Text: "images are not supported by the terminal backend"})
 		case driver.ItemDismissKeyboard:
 			t.setFocus(nil)
-		case driver.ItemSetClipboard, driver.ItemReadClipboard, driver.ItemSetClipboardImage:
+		case driver.ItemSetClipboard, driver.ItemClearClipboard, driver.ItemReadClipboard, driver.ItemSetClipboardImage:
 			if ev, answer, _ := t.clipboard.Take(&it); answer {
 				t.emit(ev)
 			}

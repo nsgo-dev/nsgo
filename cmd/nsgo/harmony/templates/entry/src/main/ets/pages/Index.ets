@@ -1122,9 +1122,9 @@ class Bridge {
     }
   }
 
-  clipset(text: string): void {
+  clipset(text: string, sensitive?: boolean): void {
     if (this.host !== undefined) {
-      this.host.clipset(text);
+      this.host.clipset(text, sensitive);
     }
   }
 
@@ -1383,9 +1383,14 @@ struct Index {
     });
   }
 
-  // clipset replaces the clipboard with text.
-  clipset(text: string): void {
+  // clipset replaces the clipboard with text, which stays on this device when it is sensitive.
+  clipset(text: string, sensitive?: boolean): void {
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    if (sensitive === true) {
+      const property = data.getProperty();
+      property.shareOption = pasteboard.ShareOption.LOCALDEVICE;
+      data.setProperty(property);
+    }
     pasteboard.getSystemPasteboard().setData(data).catch((e: Error) => {
       console.error('NSGO harmony: clipboard: ' + e);
     });

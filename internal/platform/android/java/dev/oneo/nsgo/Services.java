@@ -19,6 +19,7 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.PersistableBundle;
 import android.os.ext.SdkExtensions;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
@@ -149,6 +150,39 @@ final class Services {
             }
         }
         data[0] = out.toString();
+    }
+
+    /** The text this runtime last put on the clipboard with setClipboardText and its clip's timestamp, so an expiry clears only that; on the UI thread. */
+    private static String clipboardText;
+    private static long clipboardStamp;
+
+    /**
+     * Puts text on the clipboard. A sensitive one carries ClipDescription.EXTRA_IS_SENSITIVE, by its key as Android's docs ask before Android 13, so the system's copy preview and keyboards' clipboard suggestions hide it.
+     */
+    static void setClipboardText(ClipboardManager cm, String text, boolean sensitive) {
+        if (cm == null) return;
+        ClipData clip = ClipData.newPlainText("", text);
+        if (sensitive) {
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(extras);
+        }
+        cm.setPrimaryClip(clip);
+        ClipDescription d = cm.getPrimaryClipDescription();
+        clipboardText = text;
+        clipboardStamp = d == null ? 0 : d.getTimestamp();
+    }
+
+    /**
+     * Empties the clipboard if it still holds the clip setClipboardText put there for text. The description's timestamp tells a later copy apart without reading the clip, which would show Android's paste notice.
+     */
+    static void clearClipboardText(ClipboardManager cm, String text) {
+        if (cm == null || text.isEmpty() || !text.equals(clipboardText) || clipboardStamp == 0) return;
+        ClipDescription d = cm.getPrimaryClipDescription();
+        if (d == null || d.getTimestamp() != clipboardStamp) return;
+        cm.clearPrimaryClip();
+        clipboardText = null;
+        clipboardStamp = 0;
     }
 
     /**

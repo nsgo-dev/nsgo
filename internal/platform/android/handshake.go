@@ -29,6 +29,8 @@ const (
 	featProcessChannel    uint64 = 1 << 4
 	featNativeCheckpoint  uint64 = 1 << 5
 	featTextBatch         uint64 = 1 << 6
+	// featClipboard is a runtime that reads extClipboard: sensitive writes and the clears of expiring ones.
+	featClipboard uint64 = 1 << 7
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -36,7 +38,8 @@ const (
 		featGenerationFencing |
 		featProcessChannel |
 		featNativeCheckpoint |
-		featTextBatch
+		featTextBatch |
+		featClipboard
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -163,8 +166,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, or text batch extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch or clipboard extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

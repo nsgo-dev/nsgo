@@ -106,6 +106,47 @@ func setClipboardText(pb objc.ID, text string) {
 	pb.Send(sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 }
 
+// The types nspasteboard.org defines for what clipboard managers should hide (concealed) and not record (transient), which 1Password and most managers follow.
+const (
+	pasteboardConcealed = "org.nspasteboard.ConcealedType"
+	pasteboardTransient = "org.nspasteboard.TransientType"
+)
+
+// nsPasteboardContentsCurrentHostOnly is NSPasteboardContentsOptions' bit that keeps contents off other devices (Universal Clipboard).
+const nsPasteboardContentsCurrentHostOnly = 1
+
+// pasteboardWrite is the text the app last put on a pasteboard with ItemSetClipboard and the change count that left, so an expiry clears only that.
+type pasteboardWrite struct {
+	text  string
+	count int64
+}
+
+// generalWrite is the general pasteboard's, on the main thread, shared by every window as the pasteboard is.
+var generalWrite pasteboardWrite
+
+// setClipboard answers an ItemSetClipboard: the text, and for a sensitive one the concealed and transient markers, kept on this Mac.
+func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) {
+	if !sensitive {
+		setClipboardText(pb, text)
+	} else {
+		pb.Send(sel("prepareForNewContentsWithOptions:"), uint(nsPasteboardContentsCurrentHostOnly))
+		pb.Send(sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+		empty := objc.ID(apple.Class("NSData")).Send(sel("data"))
+		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardConcealed))
+		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardTransient))
+	}
+	*w = pasteboardWrite{text: text, count: pasteboardChangeCount(pb)}
+}
+
+// clearClipboard answers an ItemClearClipboard: it empties the pasteboard if nothing changed it since setClipboard put text there.
+func (w *pasteboardWrite) clearClipboard(pb objc.ID, text string) {
+	if text == "" || w.text != text || w.count != pasteboardChangeCount(pb) {
+		return
+	}
+	pb.Send(sel("clearContents"))
+	*w = pasteboardWrite{}
+}
+
 // writeClipboardFiles replaces the pasteboard's contents with the files at paths as file NSURLs, which Finder pastes as copies.
 func writeClipboardFiles(pb objc.ID, paths []string) error {
 	list := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))

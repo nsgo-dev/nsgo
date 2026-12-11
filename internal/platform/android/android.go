@@ -202,6 +202,8 @@ const (
 	extEngineHandshake = 21
 	// extPurchase sends an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases.java), answered by msgPurchaseReply.
 	extPurchase = 22
+	// extClipboard puts text on the clipboard, marked sensitive or not, or clears it if it still holds the text this runtime last put there (clipboard.go, Services.java), where the runtime negotiated featClipboard.
+	extClipboard = 23
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -1982,6 +1984,8 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	if fn, ok := andAudioLimit.Get(); ok {
 		b = fn(s, v.id, b)
 	}
+	// A runtime that reads extClipboard takes every text write through it, so writes keep their order.
+	clipboardExt := s.protocolFeatures.Load()&featClipboard != 0
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. A test's observer may hold the batch, so filter these items from a copy.
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
@@ -1991,6 +1995,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
 			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemTrimMemory ||
 			it.Kind == driver.ItemClearTextSelection ||
+			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -2033,6 +2038,12 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 						Count: it.Count,
 						Data:  &driver.PurchaseAnswer{Error: driver.PurchasesUnavailable},
 					})
+				}
+			case driver.ItemSetClipboard:
+				s.sendClipboard(clipboardSet, it.Value, it.On)
+			case driver.ItemClearClipboard:
+				if clipboardExt {
+					s.sendClipboard(clipboardClear, it.Value, false)
 				}
 			case driver.ItemTrimMemory:
 				imageload.Trim()
@@ -2480,6 +2491,13 @@ func cloudStorageUnavailable(command []byte) []byte {
 var errNoExtendedMessages = errors.New("the Android runtime does not read extended messages")
 
 // sendExtended writes a msgExtended message of the extended kind ext, whose payload body writes after the sub-kind byte, as send does. It writes nothing and returns errNoExtendedMessages until the runtime's environment, which comes before msgStart, has said it reads them, since a runtime built before them would end the pipe.
+// sendClipboard sends an extClipboard message; only a runtime that negotiated featClipboard gets one.
+func (s *surface) sendClipboard(op byte, text string, sensitive bool) {
+	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, text, sensitive) }); err != nil {
+		log.Print("nsgo: clipboard: ", err)
+	}
+}
+
 func (s *surface) sendExtended(ext byte, body func(w *writer)) error {
 	if !s.extendedMessages.Load() {
 		return errNoExtendedMessages

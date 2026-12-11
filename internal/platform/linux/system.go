@@ -30,6 +30,7 @@ var (
 	gBytesNew                                 func(data unsafe.Pointer, size uintptr) uintptr
 	gdkTextureNewFromBytes                    func(bytes uintptr, err uintptr) uintptr
 	gdkClipboardSetTexture                    func(clip, texture uintptr)
+	gdkClipboardGetContent                    func(clip uintptr) uintptr
 	gtkURILauncherNew                         func(uri *byte) uintptr
 	gtkURILauncherLaunch                      func(launcher, parent, cancellable, callback, data uintptr)
 	gtkURILauncherLaunchFinish                func(launcher, result, err uintptr) int32
@@ -90,6 +91,7 @@ func bindSystem() {
 	gtk(&gtkGetMinorVersion, "gtk_get_minor_version")
 	gtk(&gdkTextureNewFromBytes, "gdk_texture_new_from_bytes")
 	gtk(&gdkClipboardSetTexture, "gdk_clipboard_set_texture")
+	gtk(&gdkClipboardGetContent, "gdk_clipboard_get_content")
 	gtk(&gtkURILauncherNew, "gtk_uri_launcher_new")
 	gtk(&gtkURILauncherLaunch, "gtk_uri_launcher_launch")
 	gtk(&gtkURILauncherLaunchFinish, "gtk_uri_launcher_launch_finish")

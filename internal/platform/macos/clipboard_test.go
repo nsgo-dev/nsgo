@@ -171,3 +171,43 @@ func TestNativeFormulaClipboardMIME(t *testing.T) {
 		}
 	})
 }
+
+// TestNativeSensitiveClipboard marks a sensitive write concealed and transient, and clears it on expiry only while the pasteboard still holds it.
+func TestNativeSensitiveClipboard(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		if pb == 0 {
+			t.Error("cannot create a named pasteboard")
+			return
+		}
+		defer pb.Send(sel("releaseGlobally"))
+
+		var w pasteboardWrite
+		w.setClipboard(pb, "s3cret", true)
+		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "s3cret" {
+			t.Errorf("text = %q", got)
+		}
+		for _, marker := range []string{pasteboardConcealed, pasteboardTransient} {
+			if availableType(pb, []string{marker}) != marker {
+				t.Errorf("the sensitive write lacks %s", marker)
+			}
+		}
+		w.clearClipboard(pb, "s3cret")
+		if got := availableType(pb, []string{pasteboardText}); got != "" {
+			t.Errorf("the expired secret stayed as %q", got)
+		}
+
+		w.setClipboard(pb, "s3cret", true)
+		setClipboardText(pb, "the user's copy")
+		w.clearClipboard(pb, "s3cret")
+		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "the user's copy" {
+			t.Errorf("the expiry cleared a later copy: %q", got)
+		}
+
+		w.setClipboard(pb, "plain", false)
+		if availableType(pb, []string{pasteboardConcealed}) != "" {
+			t.Error("a plain write is marked concealed")
+		}
+	})
+}

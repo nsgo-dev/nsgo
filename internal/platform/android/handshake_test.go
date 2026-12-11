@@ -68,6 +68,9 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_PROCESS_CHANNEL", featProcessChannel)
 	checkBit("FEAT_NATIVE_CHECKPOINT", featNativeCheckpoint)
 	checkBit("FEAT_TEXT_BATCH", featTextBatch)
+	checkBit("FEAT_CLIPBOARD", featClipboard)
+	checkInt("CLIPBOARD_SET", uint32(clipboardSet))
+	checkInt("CLIPBOARD_CLEAR", uint32(clipboardClear))
 }
 
 // TestHandshakeCompatibilityMatrix verifies protocol negotiation across matching peers,
@@ -354,4 +357,14 @@ func TestAndroidWebAndVideoCheckpointRestore(t *testing.T) {
 		runJavaAlgorithm(t, "videoalpha", "VideoCheckpointCheck", nil,
 			"Protocol", "VideoNode", "NativeStateStore")
 	})
+}
+
+// TestClipboardPayload pins extClipboard's layout, which NsgoView reads: the operation, the flags with sensitive as bit 0, and the text.
+func TestClipboardPayload(t *testing.T) {
+	var w writer
+	writeClipboard(&w, clipboardSet, "s3cret", true)
+	r := reader{buf: w.buf}
+	if op, flags, text := r.byte(), r.byte(), r.str(); op != clipboardSet || flags != 1 || text != "s3cret" || len(r.buf) != 0 {
+		t.Errorf("payload = op %d flags %d text %q, %d bytes left", op, flags, text, len(r.buf))
+	}
 }

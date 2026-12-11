@@ -5,6 +5,7 @@ package windows
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
 	"strings"
 	"syscall"
 	"unicode/utf16"
@@ -82,6 +83,48 @@ func clipboardFormatID(name string) (uintptr, error) {
 		return 0, fmt.Errorf("register clipboard format %q: %w", name, err)
 	}
 	return id, nil
+}
+
+// clipboardWrite is the text the app last put on the clipboard with ItemSetClipboard and the sequence number that left, so an expiry clears only that; on the UI thread, shared by every window as the clipboard is.
+var clipboardWrite struct {
+	text  string
+	count int64
+}
+
+// sensitiveClipboardItem is text with the formats Windows reads as a secret's: ExcludeClipboardContentFromMonitorProcessing keeps clipboard monitors and the history from it, and CanIncludeInClipboardHistory and CanUploadToCloudClipboard set to a DWORD 0 keep it out of the history (Win+V) and the cloud clipboard.
+func sensitiveClipboardItem(text string) driver.ClipboardItem {
+	never := make([]byte, 4)
+	return driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
+		{Type: "text/plain", Data: []byte(text)},
+		{Type: "ExcludeClipboardContentFromMonitorProcessing"},
+		{Type: "CanIncludeInClipboardHistory", Data: never},
+		{Type: "CanUploadToCloudClipboard", Data: never},
+	}}
+}
+
+// writeClipboardText answers an ItemSetClipboard, sensitive or not.
+func (w *window) writeClipboardText(text string, sensitive bool) {
+	if !sensitive {
+		w.setClipboard(text)
+	} else if err := w.writeClipboardItems([]driver.ClipboardItem{sensitiveClipboardItem(text)}); err != nil {
+		// A secret is never written without its formats, which would put it in the history.
+		log.Printf("nsgo: sensitive clipboard text: %v", err)
+		return
+	}
+	clipboardWrite.text, clipboardWrite.count = text, clipboardChangeCount()
+}
+
+// clearClipboard answers an ItemClearClipboard: it empties the clipboard if nothing changed it since writeClipboardText put text there.
+func (w *window) clearClipboard(text string) {
+	if text == "" || clipboardWrite.text != text || clipboardWrite.count != clipboardChangeCount() {
+		return
+	}
+	if ok, _, _ := openClipboard.Call(w.hwnd); ok == 0 {
+		return
+	}
+	emptyClipboard.Call()
+	closeClipboard.Call()
+	clipboardWrite.text = ""
 }
 
 func clipboardChangeCount() int64 {

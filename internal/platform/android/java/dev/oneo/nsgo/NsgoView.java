@@ -1935,6 +1935,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 // The command's JSON follows the kind byte.
                 Attestation.handle(getContext(), Arrays.copyOfRange(payload, 1, payload.length), report -> write(Protocol.ATTEST_REPORT, report));
                 break;
+            case Protocol.EXT_CLIPBOARD: {
+                int op = message.readUnsignedByte();
+                boolean sensitive = (message.readUnsignedByte() & 1) != 0;
+                String text = Protocol.readString(message);
+                ui.post(() -> {
+                    if (op == Protocol.CLIPBOARD_SET) {
+                        Services.setClipboardText(clipboard(), text, sensitive);
+                    } else if (op == Protocol.CLIPBOARD_CLEAR) {
+                        Services.clearClipboardText(clipboard(), text);
+                    }
+                });
+                break;
+            }
             case Protocol.EXT_TRIM_MEMORY:
                 ui.post(() -> {
                     if (hostStopped) return;

@@ -1558,7 +1558,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.blockNative = it.ID != 0
 			continue
 		case driver.ItemSetClipboard:
-			w.setClipboard(it.Value)
+			w.writeClipboardText(it.Value, it.On)
+			continue
+		case driver.ItemClearClipboard:
+			w.clearClipboard(it.Value)
 			continue
 		case driver.ItemClearTextSelection:
 			w.clearSelection()

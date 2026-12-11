@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -24,6 +25,42 @@ func generalPasteboard() objc.ID {
 		return 0 // UIPasteboard is unavailable on tvOS.
 	}
 	return objc.ID(apple.Class("UIPasteboard")).Send(sel("generalPasteboard"))
+}
+
+// pasteboardWrite is the text the app last put on the general pasteboard with ItemSetClipboard and the change count that left, so an expiry clears only that; on the main thread.
+type pasteboardWrite struct {
+	text  string
+	count int
+}
+
+var generalWrite pasteboardWrite
+
+// setClipboard answers an ItemSetClipboard. A sensitive write stays on this device, kept from Universal Clipboard (UIPasteboardOptionLocalOnly), and an expiring one carries its expiration (UIPasteboardOptionExpirationDate), which UIKit honors even once the app is suspended or gone.
+func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool, expire time.Duration) {
+	if !sensitive && expire <= 0 {
+		pb.Send(sel("setString:"), apple.NSString(text))
+	} else {
+		item := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(text), apple.NSString("public.utf8-plain-text"))
+		items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
+		options := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
+		if key := apple.Global(uikitPath, "UIPasteboardOptionLocalOnly"); sensitive && key != 0 {
+			options.Send(sel("setObject:forKey:"), objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true), key)
+		}
+		if key := apple.Global(uikitPath, "UIPasteboardOptionExpirationDate"); expire > 0 && key != 0 {
+			options.Send(sel("setObject:forKey:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), expire.Seconds()), key)
+		}
+		pb.Send(sel("setItems:options:"), items, options)
+	}
+	*w = pasteboardWrite{text: text, count: objc.Send[int](pb, sel("changeCount"))}
+}
+
+// clearClipboard answers an ItemClearClipboard: it empties the pasteboard if nothing changed it since setClipboard put text there.
+func (w *pasteboardWrite) clearClipboard(pb objc.ID, text string) {
+	if text == "" || w.text != text || w.count != objc.Send[int](pb, sel("changeCount")) {
+		return
+	}
+	pb.Send(sel("setItems:"), objc.ID(apple.Class("NSArray")).Send(sel("array")))
+	*w = pasteboardWrite{}
 }
 
 // The pasteboard types of images, in the order a read prefers them.

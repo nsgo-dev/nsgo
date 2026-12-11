@@ -558,7 +558,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.s.bridge.Call("clipread", int(it.Clipboard), int(it.Count))
 	case driver.ItemSetClipboard:
 		m.clipboard = it.Value
-		m.s.bridge.Call("clipset", it.Value)
+		m.s.bridge.Call("clipset", it.Value, it.On)
+	case driver.ItemClearClipboard:
+		// An ordinary HAP cannot read the pasteboard (ohos.permission.READ_PASTEBOARD is system_basic), so it cannot tell whether another app copied since, and an expiry leaves the text (roadmap).
 	case driver.ItemSetClipboardImage:
 		if data, ok := it.Data().([]byte); ok && len(data) > 0 {
 			m.clipboard = ""

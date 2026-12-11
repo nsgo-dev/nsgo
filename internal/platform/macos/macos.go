@@ -2804,7 +2804,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSetClipboard:
-			setClipboardText(generalPasteboard(), it.Value)
+			generalWrite.setClipboard(generalPasteboard(), it.Value, it.On)
+			continue
+		case driver.ItemClearClipboard:
+			generalWrite.clearClipboard(generalPasteboard(), it.Value)
 			continue
 		case driver.ItemClearTextSelection:
 			s.clearSelection()

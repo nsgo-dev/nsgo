@@ -177,6 +177,8 @@ final class Protocol {
                 return true;
             case EXT_PURCHASE:
                 return true;
+            case EXT_CLIPBOARD:
+                return true;
             default:
                 return false;
         }
@@ -291,6 +293,11 @@ final class Protocol {
     static final int EXT_ENGINE_HANDSHAKE = 21;
     /** Carries an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases), answered by PURCHASE_REPLY. */
     static final int EXT_PURCHASE = 22;
+    /** Puts text on the clipboard, marked sensitive or not, or clears it if it still holds the text this runtime last put there (Services.setClipboardText, clipboard.go); sent where FEAT_CLIPBOARD was negotiated. */
+    static final int EXT_CLIPBOARD = 23;
+    /** EXT_CLIPBOARD's operations (clipboardSet and clipboardClear in clipboard.go). */
+    static final int CLIPBOARD_SET = 1;
+    static final int CLIPBOARD_CLEAR = 2;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -306,8 +313,9 @@ final class Protocol {
     static final long FEAT_PROCESS_CHANNEL = 1L << 4;
     static final long FEAT_NATIVE_CHECKPOINT = 1L << 5;
     static final long FEAT_TEXT_BATCH = 1L << 6;
+    static final long FEAT_CLIPBOARD = 1L << 7;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
-            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH;
+            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

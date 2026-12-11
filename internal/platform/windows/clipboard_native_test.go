@@ -214,3 +214,57 @@ func privateClipboardWindow(t *testing.T) uintptr {
 	}
 	return hwnd
 }
+
+// TestNativeSensitiveClipboard writes a sensitive text with the formats that keep it from the history and monitors, and clears it on expiry only while the clipboard still holds it.
+func TestNativeSensitiveClipboard(t *testing.T) {
+	const child = "NSGO_TEST_PRIVATE_CLIPBOARD"
+	if os.Getenv(child) != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNativeSensitiveClipboard$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("private clipboard test: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("--- SKIP:")) {
+			t.Skipf("private clipboard test:\n%s", out)
+		}
+		t.Logf("private clipboard test:\n%s", out)
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w := &window{hwnd: privateClipboardWindow(t)}
+	defer destroyWindow.Call(w.hwnd)
+
+	w.writeClipboardText("s3cret", true)
+	if got := w.clipboard(); got != "s3cret" {
+		t.Fatalf("text = %q", got)
+	}
+	items, err := w.readClipboardItems()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("read %v items: %v", len(items), err)
+	}
+	formats := map[string][]byte{}
+	for _, rep := range items[0].Representations {
+		formats[rep.Type] = rep.Data
+	}
+	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"} {
+		if _, ok := formats[name]; !ok {
+			t.Errorf("the sensitive write lacks %s", name)
+		}
+	}
+	if got := formats["CanIncludeInClipboardHistory"]; len(got) < 4 || binary.LittleEndian.Uint32(got) != 0 {
+		t.Errorf("CanIncludeInClipboardHistory = %v, want a DWORD 0", got)
+	}
+	w.clearClipboard("s3cret")
+	if got := w.clipboard(); got != "" {
+		t.Errorf("the expired secret stayed as %q", got)
+	}
+
+	w.writeClipboardText("s3cret", true)
+	w.setClipboard("the user's copy")
+	w.clearClipboard("s3cret")
+	if got := w.clipboard(); got != "the user's copy" {
+		t.Errorf("the expiry cleared a later copy: %q", got)
+	}
+}

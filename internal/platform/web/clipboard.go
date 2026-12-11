@@ -37,6 +37,26 @@ func (s *surface) setClipboard(text string) {
 	s.copyByCommand(text)
 }
 
+// clearClipboard answers an ItemClearClipboard as far as a page can: browsers have no expiry and let a page read the clipboard only with the user's leave, so it reads only where the clipboard-read permission is already granted, never asking for it, and empties the clipboard if it still holds text. Elsewhere, Safari's and Firefox's among them, the text stays.
+func (s *surface) clearClipboard(text string) {
+	nav := js.Global().Get("navigator")
+	c, permissions := nav.Get("clipboard"), nav.Get("permissions")
+	if text == "" || !c.Truthy() || !c.Get("readText").Truthy() || !permissions.Truthy() {
+		return
+	}
+	ignore := func(js.Value) {}
+	then(permissions.Call("query", map[string]any{"name": "clipboard-read"}), func(status js.Value) {
+		if !status.Truthy() || status.Get("state").String() != "granted" {
+			return
+		}
+		then(c.Call("readText"), func(v js.Value) {
+			if v.Type() == js.TypeString && v.String() == text {
+				then(c.Call("writeText", ""), ignore, ignore)
+			}
+		}, ignore)
+	}, ignore)
+}
+
 // copyByCommand copies text through a selected text area, for pages
 // without the Clipboard API, such as ones served over plain http.
 func (s *surface) copyByCommand(text string) {

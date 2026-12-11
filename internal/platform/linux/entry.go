@@ -18,6 +18,50 @@ func (w *window) setClipboard(text string) {
 	gdkClipboardSetText(clip, cstr(text))
 }
 
+// clipboardWrite is the text the app last put on the clipboard with ItemSetClipboard and a reference to the content provider that holds it, so an expiry clears only that; on GTK's thread, shared by every window as the clipboard is.
+var clipboardWrite struct {
+	text    string
+	content uintptr
+}
+
+// writeClipboardText answers an ItemSetClipboard. A sensitive text goes with x-kde-passwordManagerHint set to secret, which KDE's Klipper and other clipboard managers read as a password manager's and leave out of their history.
+func (w *window) writeClipboardText(text string, sensitive bool) {
+	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
+	if clip == 0 {
+		return
+	}
+	if !sensitive {
+		gdkClipboardSetText(clip, cstr(text))
+	} else if !w.setClipboardItem(driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
+		{Type: "text/plain", Data: []byte(text)},
+		{Type: "x-kde-passwordManagerHint", Data: []byte("secret")},
+	}}) {
+		return
+	}
+	forgetClipboardWrite()
+	// GDK answers the provider while this process owns the clipboard; the reference keeps its address from being reused by another.
+	if content := gdkClipboardGetContent(clip); content != 0 {
+		clipboardWrite.text, clipboardWrite.content = text, gObjectRef(content)
+	}
+}
+
+// clearClipboard answers an ItemClearClipboard: it empties the clipboard if it still holds the provider writeClipboardText set for text.
+func (w *window) clearClipboard(text string) {
+	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
+	if clip == 0 || text == "" || clipboardWrite.text != text || clipboardWrite.content == 0 || gdkClipboardGetContent(clip) != clipboardWrite.content {
+		return
+	}
+	gdkClipboardSetContent(clip, 0)
+	forgetClipboardWrite()
+}
+
+func forgetClipboardWrite() {
+	if clipboardWrite.content != 0 {
+		gObjectUnref(clipboardWrite.content)
+	}
+	clipboardWrite.text, clipboardWrite.content = "", 0
+}
+
 // setClipboardItem writes a multi-representation item to the GDK clipboard as
 // a union of MIME content providers.
 func (w *window) setClipboardItem(item driver.ClipboardItem) bool {

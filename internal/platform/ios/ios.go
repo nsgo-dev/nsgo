@@ -1730,7 +1730,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemSetClipboard:
 			if pasteboard := generalPasteboard(); pasteboard != 0 {
-				pasteboard.Send(sel("setString:"), apple.NSString(it.Value))
+				generalWrite.setClipboard(pasteboard, it.Value, it.On, it.Time)
+			}
+			continue
+		case driver.ItemClearClipboard:
+			if pasteboard := generalPasteboard(); pasteboard != 0 {
+				generalWrite.clearClipboard(pasteboard, it.Value)
 			}
 			continue
 		case driver.ItemClearTextSelection:
