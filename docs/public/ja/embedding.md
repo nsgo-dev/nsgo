@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)` は、自分の `mediaPlayback` サービスと組み合わせて `core.Video` をバックグラウンドで再生し続けます。
 - Google Play の更新確認には `com.google.android.play:app-update:2.1.0` を加え、そのクラスを残します（[ルール](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
 - サインインのセッションには、アクティビティにコールバックのスキームを宣言し、そのリンクを `view.openLink` に転送します。
+- アプリの `widgets` は AAR に入り、ホストのビルドがマージするので、プロバイダーは書きません。ウィジェットをタップするとホストのランチャーアクティビティが開き、エントリーのリンクがインテントのデータに入ります。`onCreate` と `onNewIntent` でそれを `view.openLink` に渡します。
 
 ## デスクトップ
 

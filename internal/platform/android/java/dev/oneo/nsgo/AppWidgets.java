@@ -37,8 +37,11 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Package widget's persisted timelines as launcher RemoteViews, with no Go process needed to display or advance them. */
-public final class AppWidgets extends AppWidgetProvider {
+/**
+ * Package widget's persisted timelines as launcher RemoteViews, with no Go process needed to display or advance them.
+ * An APK's per-kind receivers are this class through NsgoComponents; a library's are subclasses nsgo build -embed generates, as a host's own component factory would replace NsgoComponents.
+ */
+public class AppWidgets extends AppWidgetProvider {
     private static final String TAG = "nsgo";
     private static final String KIND = "dev.oneo.nsgo.widget.kind";
     private static final String FAMILIES = "dev.oneo.nsgo.widget.families";
@@ -225,7 +228,13 @@ public final class AppWidgets extends AppWidgetProvider {
     }
 
     private static PendingIntent open(Context context, int widgetID, String url, int index) {
-        Intent launch = new Intent(context, NsgoActivity.class).setAction(Intent.ACTION_VIEW)
+        Intent launch = new Intent(context, NsgoActivity.class);
+        if (launch.resolveActivity(context.getPackageManager()) == null) {
+            // An embedded host declares no NsgoActivity: its launcher activity hands the link to its NsgoView.
+            Intent host = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (host != null) launch = new Intent().setComponent(host.getComponent());
+        }
+        launch.setAction(Intent.ACTION_VIEW)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (url != null && !url.isEmpty()) launch.setData(Uri.parse(url));
         // Intent identity includes data; request codes distinguish equal links in

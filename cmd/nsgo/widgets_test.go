@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -225,7 +227,7 @@ func TestAndroidOverlayDeclarations(t *testing.T) {
 	if p.androidOverlay() || slices.ContainsFunc(p.androidPermissions(), func(s string) bool { return strings.Contains(s, "FOREGROUND_SERVICE") }) {
 		t.Errorf("an app without overlays asks for %v", p.androidPermissions())
 	}
-	if m := aarManifest(false, nil, false, false, false); strings.Contains(m, "FOREGROUND_SERVICE") || strings.Contains(m, "OverlayService") || strings.Contains(m, "SYSTEM_ALERT_WINDOW") {
+	if m := aarManifest(false, nil, false, false, false, ""); strings.Contains(m, "FOREGROUND_SERVICE") || strings.Contains(m, "OverlayService") || strings.Contains(m, "SYSTEM_ALERT_WINDOW") {
 		t.Errorf("a library without overlays declares them:\n%s", m)
 	}
 	p.Android.Permissions = append(p.Android.Permissions, "android.permission.SYSTEM_ALERT_WINDOW")
@@ -233,7 +235,7 @@ func TestAndroidOverlayDeclarations(t *testing.T) {
 	if got := p.androidPermissions(); !p.androidOverlay() || !slices.Equal(got, want) {
 		t.Errorf("an app with overlays asks for %v, want %v", got, want)
 	}
-	m := aarManifest(true, nil, false, false, false)
+	m := aarManifest(true, nil, false, false, false, "")
 	if err := xml.Unmarshal([]byte(m), new(struct{})); err != nil {
 		t.Fatalf("the library's manifest is no XML: %v\n%s", err, m)
 	}
@@ -262,5 +264,39 @@ func TestAndroidWidgetLocalizations(t *testing.T) {
 	}
 	if !slices.Equal(widgets[1].Families, []string{"small", "medium", "large"}) {
 		t.Fatalf("families %v", widgets[1].Families)
+	}
+}
+
+// TestAndroidLibraryWidgets checks that an AAR declares the app's widgets in its manifest only with a runtime whose AppWidgets the generated providers can extend.
+func TestAndroidLibraryWidgets(t *testing.T) {
+	jar := func(flags byte) []byte {
+		var b bytes.Buffer
+		w := zip.NewWriter(&b)
+		f, _ := w.Create("dev/oneo/nsgo/AppWidgets.class")
+		// A class file with an empty constant pool: magic, version 52, its count, then its access flags.
+		f.Write([]byte{0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 1, 0, flags})
+		w.Close()
+		return b.Bytes()
+	}
+	p := &project{Dir: t.TempDir(), Widgets: []widgetKind{{Kind: "counter"}}}
+	if _, err := p.androidLibraryWidgets(jar(0x31)); err == nil || !strings.Contains(err.Error(), "predates widgets in embedded hosts") {
+		t.Fatalf("a final AppWidgets gave %v", err)
+	}
+	widgets, err := p.androidLibraryWidgets(jar(0x21))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(widgets.Classes) != 1 || len(widgets.Resources) == 0 {
+		t.Fatalf("widgets %+v", widgets)
+	}
+	m := aarManifest(false, nil, false, false, false, widgets.Receivers)
+	if err := xml.Unmarshal([]byte(m), new(struct{})); err != nil {
+		t.Fatalf("the library's manifest is no XML: %v\n%s", err, m)
+	}
+	if !strings.Contains(m, `android:name="dev.oneo.nsgo.widgets.K`) || strings.Contains(m, "appComponentFactory") {
+		t.Fatalf("the library's manifest:\n%s", m)
+	}
+	if none, err := (&project{}).androidLibraryWidgets(nil); err != nil || none.Receivers != "" {
+		t.Fatalf("an app without widgets gave %+v, %v", none, err)
 	}
 }

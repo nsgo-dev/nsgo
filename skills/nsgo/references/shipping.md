@@ -220,7 +220,7 @@ For standalone Android apps that host a custom Android View with `core.Native`, 
 
 ## Embedding
 
-`nsgo build -embed -target ios|tvos|android_arm64` packages an app as an XCFramework or an AAR for a host app of your own, `nsgo.NewView` shows one in a Go desktop program, and the web build's loader puts apps in a page. `examples/embed-*` show each host ([Embedding](https://nsgo.dev/docs/embedding.md)).
+`nsgo build -embed -target ios|tvos|android_arm64` packages an app as an XCFramework or an AAR for a host app of your own, the AAR with the app's widgets, whose taps reach the host's launcher activity for it to pass to `NsgoView.openLink`, `nsgo.NewView` shows one in a Go desktop program, and the web build's loader puts apps in a page. `examples/embed-*` show each host ([Embedding](https://nsgo.dev/docs/embedding.md)).
 
 The web loader shows download progress on the launch screen. Style `progress.nsgo-load-progress` or replace it with `onProgress` in the mount options or the `web.host` module. `index.html` preloads the wasm and `modulepreload`s the loader. Releases also write `.wasm.gzip` (decoded client-side with `DecompressionStream` on static hosts without `Content-Encoding` negotiation, while still handling already-decoded responses and keeping `.wasm.br`/`.wasm.gz` for negotiating hosts); set `web.compress` in `nsgo.yaml` to `gzip` (default), `brotli` or `off`.
 

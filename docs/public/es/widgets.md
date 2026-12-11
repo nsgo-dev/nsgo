@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-El lanzador elige un tamaño a partir de las dimensiones del widget. Los enlaces abren la app mediante un esquema de `url_schemes`. Las entradas futuras pueden llegar tarde en segundo plano. Usa `Image` para las ilustraciones, ya que solo se dibujan los símbolos habituales. Los anfitriones integrados no tienen widgets.
+El lanzador elige un tamaño a partir de las dimensiones del widget. Los enlaces abren la app mediante un esquema de `url_schemes`. Las entradas futuras pueden llegar tarde en segundo plano. Usa `Image` para las ilustraciones, ya que solo se dibujan los símbolos habituales. Un AAR de `-embed` también lleva los widgets, así que un anfitrión de Gradle los tiene junto a Play Billing ([integración](embedding.md#android)).

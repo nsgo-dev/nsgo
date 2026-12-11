@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Der Launcher wählt eine Familie nach der Größe des Widgets. Links öffnen die App über ein Schema in `url_schemes`. Künftige Einträge können im Hintergrund verspätet ankommen. Nutze `Image` für Grafiken, da nur gängige Symbole gezeichnet werden. Eingebettete Hosts bekommen keine Widgets.
+Der Launcher wählt eine Familie nach der Größe des Widgets. Links öffnen die App über ein Schema in `url_schemes`. Künftige Einträge können im Hintergrund verspätet ankommen. Nutze `Image` für Grafiken, da nur gängige Symbole gezeichnet werden. Ein `-embed`-AAR bringt die Widgets mit, sodass ein Gradle-Host sie neben Play Billing bekommt ([Einbetten](embedding.md#android)).

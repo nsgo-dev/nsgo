@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-启动器根据小组件的大小选择尺寸。链接通过 `url_schemes` 中的 scheme 打开应用。未来的条目在后台可能延迟。图片请用 `Image`，因为只绘制常见符号。嵌入的宿主没有小组件。
+启动器根据小组件的大小选择尺寸。链接通过 `url_schemes` 中的 scheme 打开应用。未来的条目在后台可能延迟。图片请用 `Image`，因为只绘制常见符号。`-embed` 的 AAR 也带上小组件，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。

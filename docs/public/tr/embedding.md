@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)`, kendi `mediaPlayback` servisinizle `core.Video`'nun arka planda oynamasını sürdürür.
 - Google Play güncelleme denetimleri için `com.google.android.play:app-update:2.1.0` ekleyin ve sınıflarını koruyun ([kurallar](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Oturum açma oturumları için geri çağrı şemasını etkinlikte bildirin ve bağlantılarını `view.openLink`'e iletin.
+- Uygulamanın `widgets` öğeleri AAR içinde gelir ve ana makinenin derlemesi onları birleştirir: provider yazmaz. Bir widget'a dokunmak, girdinin bağlantısını intent verisi olarak taşıyan ana makinenin başlatıcı etkinliğini açar; onu `onCreate` ve `onNewIntent` içinde `view.openLink`'e iletin.
 
 ## Masaüstü
 

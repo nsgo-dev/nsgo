@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-런처는 위젯 크기로 크기를 고릅니다. 링크는 `url_schemes`의 스킴으로 앱을 엽니다. 미래 항목은 백그라운드에서 늦을 수 있습니다. 흔한 기호만 그려지므로 그림에는 `Image`를 쓰세요. 임베드 호스트에는 위젯이 없습니다.
+런처는 위젯 크기로 크기를 고릅니다. 링크는 `url_schemes`의 스킴으로 앱을 엽니다. 미래 항목은 백그라운드에서 늦을 수 있습니다. 흔한 기호만 그려지므로 그림에는 `Image`를 쓰세요. `-embed` AAR에도 위젯이 들어가므로 Gradle 호스트는 Play Billing과 함께 위젯을 씁니다([임베드](embedding.md#android)).

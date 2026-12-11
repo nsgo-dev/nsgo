@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)` mantiene `core.Video` in riproduzione in background, con un tuo servizio `mediaPlayback`.
 - Per verificare gli aggiornamenti di Google Play, aggiungi `com.google.android.play:app-update:2.1.0` e conservane le classi ([regole](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Per le sessioni di accesso, dichiara lo schema di callback sull'activity e inoltra i suoi link a `view.openLink`.
+- I `widgets` dell'app arrivano nell'AAR, che la build dell'host unisce: non scrive alcun provider. Un tocco su un widget apre l'activity di avvio dell'host con il link della voce come dati dell'intent; passalo a `view.openLink` in `onCreate` e `onNewIntent`.
 
 ## Desktop
 

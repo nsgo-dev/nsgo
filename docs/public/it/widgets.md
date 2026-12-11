@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Il launcher sceglie una famiglia in base alla dimensione del widget. I link aprono l'app tramite uno schema in `url_schemes`. Le voci future possono arrivare in ritardo in background. Usa `Image` per le illustrazioni, perché vengono disegnati solo i simboli comuni. Gli host incorporati non hanno widget.
+Il launcher sceglie una famiglia in base alla dimensione del widget. I link aprono l'app tramite uno schema in `url_schemes`. Le voci future possono arrivare in ritardo in background. Usa `Image` per le illustrazioni, perché vengono disegnati solo i simboli comuni. Un AAR `-embed` porta anche i widget, così un host Gradle li ha insieme a Play Billing ([incorporamento](embedding.md#android)).

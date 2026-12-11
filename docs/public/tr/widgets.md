@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Başlatıcı, widget'ın boyutuna göre bir aile seçer. Bağlantılar uygulamayı `url_schemes` içindeki bir şemayla açar. Gelecek girdiler arka planda gecikebilir. Yalnızca yaygın simgeler çizildiği için görseller için `Image` kullanın. Gömülü ana makineler widget almaz.
+Başlatıcı, widget'ın boyutuna göre bir aile seçer. Bağlantılar uygulamayı `url_schemes` içindeki bir şemayla açar. Gelecek girdiler arka planda gecikebilir. Yalnızca yaygın simgeler çizildiği için görseller için `Image` kullanın. `-embed` AAR'ı widget'ları da taşır; böylece bir Gradle ana makinesi onları Play Billing ile birlikte alır ([gömme](embedding.md#android)).

@@ -111,6 +111,7 @@ engine.destroy();
 - For Google Play Billing in-app purchases, add `com.android.billingclient:billing` in Gradle, implement `dev.oneo.nsgo.NsgoBillingBridge`, and register it with `engine.setBillingBridge(bridge)` or `app.setBillingBridge(bridge)` ([in-app purchases](accounts.md#in-app-purchases)).
 - For Google Play update checks, add `com.google.android.play:app-update:2.1.0` and keep its classes ([rules](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - For sign-in sessions, declare the callback scheme on the activity and forward its links to `view.openLink`.
+- The app's `widgets` come in the AAR, which the host's build merges: it writes no provider. A tap on a widget opens the host's launcher activity with the entry's link as the intent's data; pass it to `view.openLink` in `onCreate` and `onNewIntent`.
 
 ## Desktop
 

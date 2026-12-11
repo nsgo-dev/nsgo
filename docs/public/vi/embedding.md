@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)` giữ `core.Video` phát ở nền, với dịch vụ `mediaPlayback` của riêng bạn.
 - Để kiểm tra cập nhật của Google Play, thêm `com.google.android.play:app-update:2.1.0` và giữ các lớp của nó ([quy tắc](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Với phiên đăng nhập, khai báo scheme callback trên activity và chuyển tiếp liên kết của nó tới `view.openLink`.
+- `widgets` của ứng dụng nằm trong AAR, được bản build của host gộp vào: host không phải viết provider. Chạm vào widget sẽ mở activity khởi chạy của host với liên kết của mục làm dữ liệu intent; chuyển nó tới `view.openLink` trong `onCreate` và `onNewIntent`.
 
 ## Máy tính
 

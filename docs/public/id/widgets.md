@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Launcher memilih family dari ukuran widget. Tautan membuka aplikasi lewat skema di `url_schemes`. Entri mendatang bisa tiba terlambat di latar belakang. Gunakan `Image` untuk ilustrasi, karena hanya simbol umum yang digambar. Host yang disematkan tidak mendapat widget.
+Launcher memilih family dari ukuran widget. Tautan membuka aplikasi lewat skema di `url_schemes`. Entri mendatang bisa tiba terlambat di latar belakang. Gunakan `Image` untuk ilustrasi, karena hanya simbol umum yang digambar. AAR `-embed` juga membawa widget, jadi host Gradle mendapatkannya bersama Play Billing ([penyematan](embedding.md#android)).

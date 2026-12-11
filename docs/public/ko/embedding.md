@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)`는 자신의 `mediaPlayback` 서비스와 함께 `core.Video`를 백그라운드에서 계속 재생합니다.
 - Google Play 업데이트 확인에는 `com.google.android.play:app-update:2.1.0`을 추가하고 그 클래스를 유지합니다([규칙](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - 로그인 세션에는 액티비티에 콜백 스킴을 선언하고, 그 링크를 `view.openLink`로 전달합니다.
+- 앱의 `widgets`는 AAR에 들어 있고 호스트 빌드가 병합하므로 프로바이더를 쓰지 않습니다. 위젯을 탭하면 항목의 링크를 인텐트 데이터로 담아 호스트의 런처 액티비티가 열립니다. `onCreate`와 `onNewIntent`에서 `view.openLink`로 넘기세요.
 
 ## 데스크톱
 

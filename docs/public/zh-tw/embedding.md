@@ -109,6 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)` 配合你自己的 `mediaPlayback` 服務，讓 `core.Video` 在後臺繼續播放。
 - 要檢查 Google Play 更新，新增 `com.google.android.play:app-update:2.1.0` 並保留它的類（[規則](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
 - 要使用登入會話，在 Activity 上宣告回呼 scheme，並把它的連結轉發給 `view.openLink`。
+- 應用程式的 `widgets` 隨 AAR 一起提供，由宿主的建置合併，宿主無需撰寫 provider。點按小工具會開啟宿主的啟動 Activity，條目的連結作為 intent 的資料；在 `onCreate` 和 `onNewIntent` 中把它傳給 `view.openLink`。
 
 ## 桌面
 

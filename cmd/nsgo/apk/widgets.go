@@ -20,6 +20,9 @@ type Widget struct {
 
 const widgetComponentPrefix = "dev.oneo.nsgo.widgets.K"
 
+// widgetActions are the broadcasts each provider hears: the launcher's updates, and what changes its timeline's current entry.
+var widgetActions = []string{"android.appwidget.action.APPWIDGET_UPDATE", "android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.TIME_SET", "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.LOCALE_CHANGED"}
+
 func widgetComponent(kind string) string {
 	sum := sha256.Sum256([]byte(kind))
 	return widgetComponentPrefix + hex.EncodeToString(sum[:16])
@@ -46,15 +49,24 @@ func layoutResourceID(m Manifest) uint32 {
 
 func widgetProviderInfo(m Manifest, w Widget, index int) *node {
 	n := &node{name: xml.Name{Local: "appwidget-provider"}}
-	for _, attr := range []struct{ key, value string }{
-		{"minWidth", "158dp"}, {"minHeight", "158dp"}, {"updatePeriodMillis", "1800000"},
-		{"initialLayout", fmt.Sprintf("@0x%08x", layoutResourceID(m))}, {"resizeMode", "3"},
-		{"widgetCategory", "1"}, {"targetCellWidth", "2"}, {"targetCellHeight", "2"},
-		{"description", fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2))},
-	} {
-		setAttr(n, androidNS, attr.key, attr.value)
+	for _, attr := range widgetProviderAttrs(fmt.Sprintf("@0x%08x", layoutResourceID(m)), fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2)), false) {
+		setAttr(n, androidNS, attr[0], attr[1])
 	}
 	return n
+}
+
+// widgetProviderAttrs is every provider's metadata, given its layout and description: an APK's compiled values, or the source values aapt2 compiles from a library.
+func widgetProviderAttrs(layout, description string, source bool) [][2]string {
+	resize, category := "3", "1"
+	if source {
+		resize, category = "horizontal|vertical", "home_screen"
+	}
+	return [][2]string{
+		{"minWidth", "158dp"}, {"minHeight", "158dp"}, {"updatePeriodMillis", "1800000"},
+		{"initialLayout", layout}, {"resizeMode", resize},
+		{"widgetCategory", category}, {"targetCellWidth", "2"}, {"targetCellHeight", "2"},
+		{"description", description},
+	}
 }
 
 func (m Manifest) layoutResources() []xmlResource {
@@ -112,7 +124,7 @@ func addWidgets(app *node, m Manifest) error {
 		setAttr(receiver, androidNS, "exported", "false")
 		setAttr(receiver, androidNS, "label", fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(i*2+1)))
 		filter := &node{name: xml.Name{Local: "intent-filter"}}
-		for _, action := range []string{"android.appwidget.action.APPWIDGET_UPDATE", "android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.TIME_SET", "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.LOCALE_CHANGED"} {
+		for _, action := range widgetActions {
 			a := &node{name: xml.Name{Local: "action"}}
 			setAttr(a, androidNS, "name", action)
 			filter.kids = append(filter.kids, a)
@@ -155,7 +167,13 @@ func (m Manifest) stringResources() []stringResource {
 		return nil
 	}
 	out := []stringResource{{"app_name", names}}
-	for i, w := range m.Widgets {
+	return append(out, widgetStrings(m.Widgets)...)
+}
+
+// widgetStrings are each widget's name, its kind by default, and description, in the order of their resources.
+func widgetStrings(widgets []Widget) []stringResource {
+	var out []stringResource
+	for i, w := range widgets {
 		names, descriptions := w.Names, w.Descriptions
 		if len(names) == 0 {
 			names = map[string]string{"": w.Kind}

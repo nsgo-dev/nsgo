@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-啟動器根據小工具的大小選擇尺寸。連結透過 `url_schemes` 中的 scheme 開啟應用程式。未來的條目在後臺可能延遲。圖片請用 `Image`，因為只繪製常見符號。嵌入的宿主沒有小工具。
+啟動器根據小工具的大小選擇尺寸。連結透過 `url_schemes` 中的 scheme 開啟應用程式。未來的條目在後臺可能延遲。圖片請用 `Image`，因為只繪製常見符號。`-embed` 的 AAR 也帶上小工具，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。

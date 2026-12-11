@@ -70,4 +70,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Launcher chọn họ theo kích thước widget. Liên kết mở ứng dụng qua một scheme trong `url_schemes`. Các mục tương lai có thể đến trễ khi ở nền. Dùng `Image` cho hình minh họa, vì chỉ các ký hiệu thông dụng được vẽ. Host nhúng không có widget.
+Launcher chọn họ theo kích thước widget. Liên kết mở ứng dụng qua một scheme trong `url_schemes`. Các mục tương lai có thể đến trễ khi ở nền. Dùng `Image` cho hình minh họa, vì chỉ các ký hiệu thông dụng được vẽ. AAR của `-embed` cũng mang theo widget, nên host Gradle có chúng cùng Play Billing ([nhúng](embedding.md#android)).

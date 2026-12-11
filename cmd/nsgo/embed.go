@@ -466,8 +466,8 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 	return nil
 }
 
-// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync or media playback declares those foreground services with their permissions, which no other library does.
-func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback bool) string {
+// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync or media playback declares those foreground services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
+func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback bool, widgetReceivers string) string {
 	perms, services := "", ""
 	hasFGS := false
 	hasPostNotifications := false
@@ -561,7 +561,7 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
             </intent-filter>
         </receiver>
         <receiver android:name="dev.oneo.nsgo.LiveUpdateReceiver" android:exported="false" />
-        <receiver android:name="dev.oneo.nsgo.SensorRegionReceiver" android:exported="false" />` + services + uses.String() + `
+        <receiver android:name="dev.oneo.nsgo.SensorRegionReceiver" android:exported="false" />` + services + widgetReceivers + uses.String() + `
     </application>
 </manifest>
 `
@@ -569,8 +569,17 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
 
 // buildAndroidAAR writes <dir>/<name>.aar for a host app's Gradle build:
 // the Java runtime's classes as a jar, the app's executable for goarch as
-// libnsgo.so and its resources as assets.
+// libnsgo.so, its resources as assets, and its widgets' receivers,
+// provider classes and res/ sources.
 func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error {
+	widgets, err := p.androidLibraryWidgets(androidruntime.ClassesJar)
+	if err != nil {
+		return err
+	}
+	classes, err := apk.AppendJar(androidruntime.ClassesJar, widgets.Classes)
+	if err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp("", "nsgo-aar-")
 	if err != nil {
 		return err
@@ -607,9 +616,9 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 		name string
 		data []byte
 	}{
-		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback))},
-		{"classes.jar", androidruntime.ClassesJar},
-		{"R.txt", nil},
+		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, widgets.Receivers))},
+		{"classes.jar", classes},
+		{"R.txt", widgets.Symbols},
 		{"jni/" + abi + "/libnsgo.so", app},
 	} {
 		if err := add(e.name, e.data); err != nil {
@@ -618,6 +627,11 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 	}
 	if ghostty.Name != "" {
 		if err := add("jni/"+strings.TrimPrefix(ghostty.Name, "lib/"), ghostty.Data); err != nil {
+			return err
+		}
+	}
+	for _, res := range widgets.Resources {
+		if err := add(res.Name, res.Data); err != nil {
 			return err
 		}
 	}
