@@ -5,6 +5,7 @@ package devtools
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -39,7 +40,7 @@ func renderActiveDock(cx *core.Scope, ps *panelState) core.Node {
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
-								Style:    core.Style{Direction: core.Column, Padding: core.Edges{Top: 10, Bottom: 10, Left: 10, Right: 10}, Gap: 8},
+								Style:    core.Style{Direction: core.Column, Padding: core.Edges{Top: 12, Bottom: 12, Left: 12, Right: 12}, Gap: 8},
 								Children: []core.Node{custom.Render(cx)},
 							},
 						},
@@ -58,9 +59,11 @@ func renderToolbar(cx *core.Scope, children ...core.Node) core.Node {
 			return core.Style{
 				Direction:    core.Row,
 				AlignItems:   core.AlignCenter,
-				Wrap:         core.Wrap,
 				Gap:          6,
-				Padding:      core.Edges{Top: 6, Bottom: 6, Left: 10, Right: 10},
+				Height:       core.Pt(38),
+				FlexShrink:   core.NoShrink,
+				Padding:      core.Edges{Left: 10, Right: 8},
+				Background:   pal.bg,
 				BorderColors: core.EdgeColors{Bottom: pal.border},
 				Borders:      core.Edges{Bottom: 1},
 			}
@@ -70,26 +73,46 @@ func renderToolbar(cx *core.Scope, children ...core.Node) core.Node {
 }
 
 func filterInput(cx *core.Scope, testID string, sig *core.Signal[string]) core.Node {
-	return core.Input{
-		TestID:          testID,
-		Value:           sig.Get,
-		PlaceholderFunc: func() string { return locales.For(cx).FilterPlaceholder() },
-		OnChange:        sig.Set,
+	return core.View{
 		StyleFunc: func() core.Style {
 			pal := paletteFor(cx.Env().Dark())
 			return core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          6,
 				FlexGrow:     1,
 				FlexShrink:   core.Shrink(1),
 				FlexBasis:    core.Pt(80),
 				MinWidth:     core.Pt(80),
-				Padding:      core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
-				CornerRadius: 6,
+				Height:       core.Pt(26),
+				Padding:      core.Edges{Left: 8, Right: 8},
+				CornerRadius: 7,
+				BorderCurve:  core.BorderCurveContinuous,
 				Background:   pal.surface,
 				BorderWidth:  1,
 				BorderColor:  pal.border,
-				Color:        pal.text,
-				FontSize:     12,
 			}
+		},
+		Children: []core.Node{
+			smallIcon(icoSearch.get(), 12.5, func() core.Color { return paletteFor(cx.Env().Dark()).faint }),
+			core.Input{
+				TestID:          testID,
+				Value:           sig.Get,
+				PlaceholderFunc: func() string { return locales.For(cx).FilterPlaceholder() },
+				OnChange:        sig.Set,
+				StyleFunc: func() core.Style {
+					pal := paletteFor(cx.Env().Dark())
+					return core.Style{
+						FlexGrow:         1,
+						FlexBasis:        core.Pt(0),
+						MinWidth:         core.Pt(0),
+						Background:       core.Color(0),
+						Color:            pal.text,
+						PlaceholderColor: pal.faint,
+						FontSize:         11.5,
+					}
+				},
+			},
 		},
 	}
 }
@@ -153,17 +176,41 @@ func findElement(root *idev.Node, id uint32) *idev.Node {
 	return nil
 }
 
-func elementSummary(n idev.Node) string {
-	var b strings.Builder
-	b.WriteString(n.Kind)
+func elementSpans(n idev.Node, pal panelPalette, selected bool) []core.Span {
+	tagCol := pal.syntaxTag
+	idCol := pal.syntaxID
+	strCol := pal.syntaxStr
+	mutedCol := pal.faint
+	if n.Hidden {
+		tagCol = pal.muted
+		idCol = pal.muted
+		strCol = pal.muted
+	}
+	if selected {
+		tagCol = pal.accentText
+	}
+	base := core.Style{FontFamily: core.FontMonospace, FontSize: 11.5}
+	tagStyle := base
+	tagStyle.Color = tagCol
+	tagStyle.FontWeight = core.FontWeightMedium
+
+	bracketStyle := base
+	bracketStyle.Color = mutedCol
+
+	spans := []core.Span{
+		{Content: "<", Style: bracketStyle},
+		{Content: n.Kind, Style: tagStyle},
+	}
 	if n.TestID != "" {
-		b.WriteString(" #")
-		b.WriteString(n.TestID)
+		st := base
+		st.Color = idCol
+		st.FontWeight = core.FontWeightMedium
+		spans = append(spans, core.Span{Content: " #" + n.TestID, Style: st})
 	}
 	if n.Component != "" && n.Component != "func" {
-		b.WriteString(" [")
-		b.WriteString(n.Component)
-		b.WriteByte(']')
+		st := base
+		st.Color = pal.muted
+		spans = append(spans, core.Span{Content: " [" + n.Component + "]", Style: st})
 	}
 	text := n.Text
 	if text == "" {
@@ -173,9 +220,37 @@ func elementSummary(n idev.Node) string {
 		if runes := []rune(text); len(runes) > 32 {
 			text = string(runes[:32]) + "…"
 		}
-		fmt.Fprintf(&b, " %q", text)
+		st := base
+		st.Color = strCol
+		spans = append(spans, core.Span{Content: fmt.Sprintf(" %q", text), Style: st})
 	}
-	return b.String()
+	spans = append(spans, core.Span{Content: ">", Style: bracketStyle})
+	return spans
+}
+
+func formatCompactEdges(e [4]float32) string {
+	if e[0] == e[1] && e[1] == e[2] && e[2] == e[3] {
+		return formatFloat(e[0])
+	}
+	if e[0] == e[2] && e[1] == e[3] {
+		return formatFloat(e[0]) + " " + formatFloat(e[1])
+	}
+	return fmt.Sprintf("%s %s %s %s", formatFloat(e[0]), formatFloat(e[1]), formatFloat(e[2]), formatFloat(e[3]))
+}
+
+func parseHexColorSwatch(v string) (core.Color, bool) {
+	if len(v) != 9 || v[0] != '#' {
+		return 0, false
+	}
+	rgb, err := strconv.ParseUint(v[1:7], 16, 32)
+	if err != nil {
+		return 0, false
+	}
+	alpha, err := strconv.ParseUint(v[7:9], 16, 8)
+	if err != nil {
+		return 0, false
+	}
+	return core.RGBA(uint32(rgb), float32(alpha)/255), true
 }
 
 func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
@@ -188,21 +263,13 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 		Children: []core.Node{
 			renderToolbar(cx,
 				filterInput(cx, "nsgo-devtools-elements-filter", ps.elemFilter),
-				chipButton(cx, "nsgo-devtools-refresh", func() string { return locales.For(cx).Refresh() }, nil, ps.refreshElements),
-				core.Show{
-					When: func() bool { return ps.selectedID.Get() != 0 },
-					Then: func(cx *core.Scope) core.Node {
-						return chipButton(cx, "nsgo-devtools-clear-inspect", func() string { return locales.For(cx).ClearInspect() }, nil, func() {
-							ps.selectNode(0)
-						})
-					},
-				},
+				iconButton(cx, "nsgo-devtools-refresh", icoRefresh.get(), func() string { return locales.For(cx).Refresh() }, nil, ps.refreshElements),
 			),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 6, Bottom: 6, Left: 6, Right: 6}, Gap: 2},
+						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 6, Bottom: 6, Left: 6, Right: 6}, Gap: 1},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return len(rows()) == 0 },
@@ -217,18 +284,23 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 									StyleFunc: func() core.Style {
 										pal := paletteFor(cx.Env().Dark())
 										f := item()
-										indent := core.Points(min(f.depth, 12)*12 + 6)
+										indent := core.Points(min(f.depth, 12)*14 + 8)
 										bg := core.Color(0)
+										hover := &core.Style{Background: pal.surfaceHover}
 										if ps.selectedID.Get() == id {
 											bg = pal.accentSoft
+											hover = nil
 										}
 										return core.Style{
 											Direction:    core.Row,
 											AlignItems:   core.AlignCenter,
 											Overflow:     core.Hidden,
-											Padding:      core.Edges{Top: 4, Bottom: 4, Left: indent, Right: 6},
+											Height:       core.Pt(25),
+											Padding:      core.Edges{Left: indent, Right: 8},
 											CornerRadius: 5,
+											BorderCurve:  core.BorderCurveContinuous,
 											Background:   bg,
+											Hover:        hover,
 										}
 									},
 									OnPress: func(core.PressEvent) {
@@ -237,25 +309,13 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 									Children: []core.Node{
 										core.Text{
 											MaxLines: 1,
-											ContentFunc: func() string {
-												return elementSummary(item().node)
-											},
-											StyleFunc: func() core.Style {
+											SpansFunc: func() []core.Span {
 												pal := paletteFor(cx.Env().Dark())
-												col := pal.text
-												if item().node.Hidden {
-													col = pal.muted
-												}
-												if ps.selectedID.Get() == id {
-													col = pal.accentText
-												}
-												return core.Style{
-													FlexShrink: core.Shrink(1),
-													MinWidth:   core.Pt(0),
-													FontFamily: "monospace",
-													FontSize:   11,
-													Color:      col,
-												}
+												return elementSpans(item().node, pal, ps.selectedID.Get() == id)
+											},
+											Style: core.Style{
+												FlexShrink: core.Shrink(1),
+												MinWidth:   core.Pt(0),
 											},
 										},
 									},
@@ -265,65 +325,228 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 					},
 				},
 			},
-			renderElementDetails(cx, ps),
-		},
-	}
-}
-
-func renderElementDetails(cx *core.Scope, ps *panelState) core.Node {
-	return core.View{
-		StyleFunc: func() core.Style {
-			pal := paletteFor(cx.Env().Dark())
-			return core.Style{
-				MaxHeight:    core.Pt(180),
-				Background:   pal.surface,
-				BorderColors: core.EdgeColors{Top: pal.border},
-				Borders:      core.Edges{Top: 1},
-				Direction:    core.Column,
-			}
-		},
-		Children: []core.Node{
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+			// Structured inspector drawer for the selected element.
+			core.View{
+				StyleFunc: func() core.Style {
+					pal := paletteFor(cx.Env().Dark())
+					return core.Style{
+						MaxHeight:    core.Pt(205),
+						FlexShrink:   core.NoShrink,
+						Direction:    core.Column,
+						Background:   pal.rail,
+						Borders:      core.Edges{Top: 1},
+						BorderColors: core.EdgeColors{Top: pal.border},
+					}
+				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 10}, Gap: 4},
-						Children: []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								n := findElement(ps.elements.Get(), ps.selectedID.Get())
-								m := locales.For(cx)
-								if n == nil {
-									return emptyText(cx, func() string { return m.SelectElement() })
-								}
-								lines := []core.Node{
-									detailRow(cx, m.BoundsLabel(), fmt.Sprintf("(%s, %s) %s × %s",
-										formatFloat(n.Bounds[0]), formatFloat(n.Bounds[1]),
-										formatFloat(n.Bounds[2]), formatFloat(n.Bounds[3]))),
-									detailRow(cx, m.BoxLabel(), fmt.Sprintf("M[%s %s %s %s] B[%s %s %s %s] P[%s %s %s %s]",
-										formatFloat(n.Box.Margin[0]), formatFloat(n.Box.Margin[1]), formatFloat(n.Box.Margin[2]), formatFloat(n.Box.Margin[3]),
-										formatFloat(n.Box.Border[0]), formatFloat(n.Box.Border[1]), formatFloat(n.Box.Border[2]), formatFloat(n.Box.Border[3]),
-										formatFloat(n.Box.Padding[0]), formatFloat(n.Box.Padding[1]), formatFloat(n.Box.Padding[2]), formatFloat(n.Box.Padding[3]))),
-								}
-								if n.Selector != "" {
-									lines = append(lines, detailRow(cx, m.SelectorLabel(), n.Selector))
-								}
-								if n.Site != "" {
-									lines = append(lines, detailRow(cx, m.SourceLabel(), formatSite(n.Site)))
-								}
-								if n.Classes != "" {
-									lines = append(lines, detailRow(cx, m.ClassesLabel(), n.Classes))
-								}
-								if len(n.Style) > 0 {
-									var styleParts []string
-									for _, prop := range n.Style {
-										styleParts = append(styleParts, prop.Name+"="+prop.Value)
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						id := ps.selectedID.Get()
+						n := findElement(ps.elements.Get(), id)
+						m := locales.For(cx)
+						if n == nil {
+							return core.View{
+								Style: core.Style{Padding: core.Edges{Top: 12, Bottom: 12, Left: 12, Right: 12}},
+								Children: []core.Node{
+									core.Text{
+										Content: m.SelectElement(),
+										StyleFunc: func() core.Style {
+											return core.Style{Color: paletteFor(cx.Env().Dark()).muted, FontSize: 11.5}
+										},
+									},
+								},
+							}
+						}
+						b := n.Bounds
+						box := n.Box
+
+						// Compact color-coded Box Model pills matching the overlay highlight colors.
+						boxChip := func(tag, val string, bgFn, fgFn func(panelPalette) core.Color) core.Node {
+							return core.View{
+								StyleFunc: func() core.Style {
+									pal := paletteFor(cx.Env().Dark())
+									return core.Style{
+										Direction:    core.Row,
+										AlignItems:   core.AlignCenter,
+										Gap:          4,
+										Padding:      core.Edges{Top: 2, Bottom: 2, Left: 6, Right: 6},
+										CornerRadius: 5,
+										BorderCurve:  core.BorderCurveContinuous,
+										Background:   bgFn(pal),
 									}
-									lines = append(lines, detailRow(cx, m.StylesLabel(), strings.Join(styleParts, ", ")))
+								},
+								Children: []core.Node{
+									core.Text{
+										Content: tag,
+										StyleFunc: func() core.Style {
+											pal := paletteFor(cx.Env().Dark())
+											return core.Style{Color: fgFn(pal), FontSize: 10, FontWeight: core.FontWeightSemibold, FontFamily: core.FontMonospace}
+										},
+									},
+									core.Text{
+										Content: val,
+										StyleFunc: func() core.Style {
+											pal := paletteFor(cx.Env().Dark())
+											return core.Style{Color: pal.text, FontSize: 10, FontFamily: core.FontMonospace, FontVariant: core.FontTabularNums}
+										},
+									},
+								},
+							}
+						}
+
+						var detailLines []core.Node
+						detailLines = append(detailLines, core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 5},
+							Children: []core.Node{
+								boxChip("M", formatCompactEdges(box.Margin), func(p panelPalette) core.Color { return p.warnSoft }, func(p panelPalette) core.Color { return p.warn }),
+								boxChip("B", formatCompactEdges(box.Border), func(p panelPalette) core.Color { return p.surface }, func(p panelPalette) core.Color { return p.muted }),
+								boxChip("P", formatCompactEdges(box.Padding), func(p panelPalette) core.Color { return p.successSoft }, func(p panelPalette) core.Color { return p.success }),
+								boxChip("XY", fmt.Sprintf("%s, %s", formatFloat(b[0]), formatFloat(b[1])), func(p panelPalette) core.Color { return p.surface }, func(p panelPalette) core.Color { return p.muted }),
+							},
+						})
+						if n.Selector != "" {
+							detailLines = append(detailLines, detailRow(cx, m.SelectorLabel(), n.Selector))
+						}
+						if n.Site != "" {
+							detailLines = append(detailLines, detailRow(cx, m.SourceLabel(), formatSite(n.Site)))
+						}
+						if n.Classes != "" {
+							detailLines = append(detailLines, detailRow(cx, m.ClassesLabel(), n.Classes))
+						}
+						if len(n.Style) > 0 {
+							var propChips []core.Node
+							for _, prop := range n.Style {
+								pName, pVal := prop.Name, prop.Value
+								swatch, hasSwatch := parseHexColorSwatch(pVal)
+								var chipKids []core.Node
+								chipKids = append(chipKids, core.Text{
+									Content: pName,
+									StyleFunc: func() core.Style {
+										return core.Style{Color: paletteFor(cx.Env().Dark()).muted, FontSize: 10.5, FontFamily: core.FontMonospace}
+									},
+								})
+								if hasSwatch {
+									chipKids = append(chipKids, core.View{
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Width:        core.Pt(8),
+												Height:       core.Pt(8),
+												CornerRadius: 2.5,
+												Background:   swatch,
+												BorderWidth:  1,
+												BorderColor:  paletteFor(cx.Env().Dark()).borderStrong,
+											}
+										},
+									})
 								}
-								return core.Group(lines)
-							}),
-						},
-					},
+								chipKids = append(chipKids, core.Text{
+									Content: pVal,
+									StyleFunc: func() core.Style {
+										return core.Style{Color: paletteFor(cx.Env().Dark()).text, FontSize: 10.5, FontFamily: core.FontMonospace}
+									},
+								})
+								propChips = append(propChips, core.View{
+									StyleFunc: func() core.Style {
+										pal := paletteFor(cx.Env().Dark())
+										return core.Style{
+											Direction:    core.Row,
+											AlignItems:   core.AlignCenter,
+											Gap:          4,
+											Padding:      core.Edges{Top: 2, Bottom: 2, Left: 6, Right: 6},
+											CornerRadius: 5,
+											BorderCurve:  core.BorderCurveContinuous,
+											Background:   pal.bg,
+											BorderWidth:  1,
+											BorderColor:  pal.border,
+										}
+									},
+									Children: chipKids,
+								})
+							}
+							detailLines = append(detailLines, core.View{
+								Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4, Padding: core.Edges{Top: 2}},
+								Children: propChips,
+							})
+						}
+
+						return core.View{
+							Style: core.Style{Direction: core.Column, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									StyleFunc: func() core.Style {
+										pal := paletteFor(cx.Env().Dark())
+										return core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifySpaceBetween,
+											Gap:            6,
+											Height:         core.Pt(32),
+											FlexShrink:     core.NoShrink,
+											Padding:        core.Edges{Left: 10, Right: 8},
+											BorderColors:   core.EdgeColors{Bottom: pal.border},
+											Borders:        core.Edges{Bottom: 1},
+										}
+									},
+									Children: []core.Node{
+										core.View{
+											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											Children: []core.Node{
+												core.Text{
+													MaxLines: 1,
+													SpansFunc: func() []core.Span {
+														pal := paletteFor(cx.Env().Dark())
+														spans := []core.Span{{
+															Content: n.Kind,
+															Style:   core.Style{Color: pal.syntaxTag, FontSize: 11.5, FontWeight: core.FontWeightSemibold, FontFamily: core.FontMonospace},
+														}}
+														if n.TestID != "" {
+															spans = append(spans, core.Span{
+																Content: "#" + n.TestID,
+																Style:   core.Style{Color: pal.syntaxID, FontSize: 11.5, FontWeight: core.FontWeightMedium, FontFamily: core.FontMonospace},
+															})
+														}
+														return spans
+													},
+													Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+												},
+												core.View{
+													StyleFunc: func() core.Style {
+														pal := paletteFor(cx.Env().Dark())
+														return core.Style{
+															Padding:      core.Edges{Top: 1, Bottom: 1, Left: 6, Right: 6},
+															CornerRadius: 4.5,
+															Background:   pal.accentSoft,
+															FlexShrink:   core.NoShrink,
+														}
+													},
+													Children: []core.Node{
+														core.Text{
+															Content: fmt.Sprintf("%s × %s", formatFloat(b[2]), formatFloat(b[3])),
+															StyleFunc: func() core.Style {
+																pal := paletteFor(cx.Env().Dark())
+																return core.Style{Color: pal.accentText, FontSize: 10, FontFamily: core.FontMonospace, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}
+															},
+														},
+													},
+												},
+											},
+										},
+										iconButton(cx, "nsgo-devtools-clear-inspect", icoClose.get(), func() string { return locales.For(cx).ClearInspect() }, nil, func() {
+											ps.selectNode(0)
+										}),
+									},
+								},
+								core.Scroll{
+									Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+									Children: []core.Node{
+										core.View{
+											Style:    core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 10, Left: 10, Right: 10}, Gap: 6},
+											Children: detailLines,
+										},
+									},
+								},
+							},
+						}
+					}),
 				},
 			},
 		},
@@ -332,20 +555,21 @@ func renderElementDetails(cx *core.Scope, ps *panelState) core.Node {
 
 func detailRow(cx *core.Scope, key, value string) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart},
+		Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
 		Children: []core.Node{
 			core.Text{
-				Content: key + ":",
+				Content: key,
 				StyleFunc: func() core.Style {
 					pal := paletteFor(cx.Env().Dark())
-					return core.Style{Color: pal.muted, FontSize: 11, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink}
+					return core.Style{Color: pal.muted, FontSize: 11, Width: core.Pt(56), FlexShrink: core.NoShrink}
 				},
 			},
 			core.Text{
-				Content: value,
+				MaxLines: 1,
+				Content:  value,
 				StyleFunc: func() core.Style {
 					pal := paletteFor(cx.Env().Dark())
-					return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace", FlexGrow: 1, FlexShrink: core.Shrink(1)}
+					return core.Style{Color: pal.text, FontSize: 11, FontFamily: core.FontMonospace, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 				},
 			},
 		},
@@ -400,6 +624,27 @@ func signalMatches(o idev.Owner, v idev.Value, q string) bool {
 	return false
 }
 
+func shortFileSite(site string) string {
+	parts := splitSlash(site)
+	if len(parts) > 0 {
+		return parts[len(parts)-1]
+	}
+	return site
+}
+
+func signalValueColor(typ string, pal panelPalette) core.Color {
+	switch typ {
+	case "string":
+		return pal.syntaxStr
+	case "bool":
+		return pal.syntaxTag
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64":
+		return pal.syntaxNum
+	default:
+		return pal.text
+	}
+}
+
 func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 	signals := func() []flatSignal {
 		return flattenSignals(ps.owners.Get(), ps.stateFilter.Get())
@@ -410,7 +655,7 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 		Children: []core.Node{
 			renderToolbar(cx,
 				filterInput(cx, "nsgo-devtools-state-filter", ps.stateFilter),
-				chipButton(cx, "nsgo-devtools-refresh", func() string { return locales.For(cx).Refresh() }, nil, ps.refreshState),
+				iconButton(cx, "nsgo-devtools-refresh", icoRefresh.get(), func() string { return locales.For(cx).Refresh() }, nil, ps.refreshState),
 			),
 			core.Show{
 				When: func() bool { return ps.editErr.Get() != "" },
@@ -419,8 +664,8 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 						StyleFunc: func() core.Style {
 							pal := paletteFor(cx.Env().Dark())
 							return core.Style{
-								Padding:      core.Edges{Top: 6, Bottom: 6, Left: 10, Right: 10},
-								Background:   core.RGBA(0xef4444, 0.16),
+								Padding:      core.Edges{Top: 6, Bottom: 6, Left: 12, Right: 12},
+								Background:   pal.dangerSoft,
 								Borders:      core.Edges{Bottom: 1},
 								BorderColors: core.EdgeColors{Bottom: pal.danger},
 							}
@@ -440,7 +685,7 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 10}, Gap: 6},
+						Style: core.Style{Direction: core.Column},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return len(signals()) == 0 },
@@ -456,31 +701,62 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 										pal := paletteFor(cx.Env().Dark())
 										return core.Style{
 											Direction:    core.Column,
-											Gap:          4,
-											Padding:      core.Edges{Top: 6, Bottom: 6, Left: 8, Right: 8},
-											CornerRadius: 6,
-											Background:   pal.surface,
-											BorderWidth:  1,
-											BorderColor:  pal.border,
+											Gap:          6,
+											Padding:      core.Edges{Top: 10, Bottom: 10, Left: 12, Right: 12},
+											Borders:      core.Edges{Bottom: 1},
+											BorderColors: core.EdgeColors{Bottom: pal.border},
 										}
 									},
 									Children: []core.Node{
 										core.View{
 											Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter, Gap: 6},
 											Children: []core.Node{
-												core.Text{
-													MaxLines: 1,
-													ContentFunc: func() string {
-														f := item()
-														site := formatSite(f.val.Site)
-														if site == "" {
-															site = f.ownerName
-														}
-														return fmt.Sprintf("%s (%s)", site, f.val.Type)
-													},
-													StyleFunc: func() core.Style {
-														pal := paletteFor(cx.Env().Dark())
-														return core.Style{Color: pal.muted, FontSize: 11, FontFamily: "monospace", FlexShrink: core.Shrink(1)}
+												core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+													Children: []core.Node{
+														core.Text{
+															MaxLines: 1,
+															ContentFunc: func() string {
+																f := item()
+																if f.val.Site != "" {
+																	return shortFileSite(f.val.Site)
+																}
+																return f.ownerName
+															},
+															StyleFunc: func() core.Style {
+																pal := paletteFor(cx.Env().Dark())
+																return core.Style{
+																	Color:      pal.text,
+																	FontSize:   11.5,
+																	FontWeight: core.FontWeightMedium,
+																	FontFamily: core.FontMonospace,
+																	FlexShrink: core.Shrink(1),
+																	MinWidth:   core.Pt(0),
+																}
+															},
+														},
+														core.View{
+															StyleFunc: func() core.Style {
+																pal := paletteFor(cx.Env().Dark())
+																return core.Style{
+																	Padding:      core.Edges{Top: 1, Bottom: 1, Left: 5, Right: 5},
+																	CornerRadius: 4,
+																	Background:   pal.surface,
+																	BorderWidth:  1,
+																	BorderColor:  pal.border,
+																	FlexShrink:   core.NoShrink,
+																}
+															},
+															Children: []core.Node{
+																core.Text{
+																	ContentFunc: func() string { return item().val.Type },
+																	StyleFunc: func() core.Style {
+																		pal := paletteFor(cx.Env().Dark())
+																		return core.Style{Color: pal.muted, FontSize: 10, FontFamily: core.FontMonospace}
+																	},
+																},
+															},
+														},
 													},
 												},
 												core.Text{
@@ -489,7 +765,13 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 													},
 													StyleFunc: func() core.Style {
 														pal := paletteFor(cx.Env().Dark())
-														return core.Style{Color: pal.muted, FontSize: 10, FontFamily: "monospace", FlexShrink: core.NoShrink}
+														return core.Style{
+															Color:       pal.faint,
+															FontSize:    10.5,
+															FontFamily:  core.FontMonospace,
+															FontVariant: core.FontTabularNums,
+															FlexShrink:  core.NoShrink,
+														}
 													},
 												},
 											},
@@ -509,20 +791,25 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 																pal := paletteFor(cx.Env().Dark())
 																return core.Style{
 																	FlexGrow:     1,
-																	Padding:      core.Edges{Top: 4, Bottom: 4, Left: 6, Right: 6},
-																	CornerRadius: 5,
+																	FlexBasis:    core.Pt(0),
+																	MinWidth:     core.Pt(0),
+																	Height:       core.Pt(26),
+																	Padding:      core.Edges{Top: 3, Bottom: 3, Left: 8, Right: 8},
+																	CornerRadius: 6,
+																	BorderCurve:  core.BorderCurveContinuous,
 																	Background:   pal.bg,
-																	BorderWidth:  1,
+																	BorderWidth:  1.5,
 																	BorderColor:  pal.accent,
+																	Shadows:      []core.BoxShadow{{Spread: 2, Color: pal.accentSoft}},
 																	Color:        pal.text,
-																	FontFamily:   "monospace",
-																	FontSize:     11,
+																	FontFamily:   core.FontMonospace,
+																	FontSize:     11.5,
 																}
 															},
 														},
-														chipButton(cx, "nsgo-devtools-signal-apply", func() string {
+														primaryButton(cx, "nsgo-devtools-signal-apply", func() string {
 															return locales.For(cx).Apply()
-														}, func() bool { return true }, func() {
+														}, func() {
 															ps.applySignalEdit(sigID, ps.editDraft.GetUntracked())
 														}),
 													},
@@ -531,6 +818,20 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 											Else: func(cx *core.Scope) core.Node {
 												return core.View{
 													TestID: fmt.Sprintf("nsgo-devtools-signal-val-%d", sigID),
+													StyleFunc: func() core.Style {
+														pal := paletteFor(cx.Env().Dark())
+														return core.Style{
+															Direction:    core.Row,
+															AlignItems:   core.AlignCenter,
+															Padding:      core.Edges{Top: 5, Bottom: 5, Left: 8, Right: 8},
+															CornerRadius: 6,
+															BorderCurve:  core.BorderCurveContinuous,
+															Background:   pal.surface,
+															BorderWidth:  1,
+															BorderColor:  pal.border,
+															Hover:        &core.Style{BorderColor: pal.borderStrong},
+														}
+													},
 													OnPress: func(core.PressEvent) {
 														v := item().val
 														if !v.Editable {
@@ -545,11 +846,13 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 															ContentFunc: func() string { return item().val.Text },
 															StyleFunc: func() core.Style {
 																pal := paletteFor(cx.Env().Dark())
-																col := pal.text
-																if item().val.Editable {
-																	col = pal.accentText
+																col := signalValueColor(item().val.Type, pal)
+																return core.Style{
+																	Color:       col,
+																	FontSize:    12,
+																	FontFamily:  core.FontMonospace,
+																	FontVariant: core.FontTabularNums,
 																}
-																return core.Style{Color: col, FontSize: 12, FontFamily: "monospace"}
 															},
 														},
 													},
@@ -579,21 +882,26 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
 		Children: []core.Node{
 			renderToolbar(cx,
-				chipButton(cx, "nsgo-devtools-profiler-pause", func() string {
+				iconButtonFunc(cx, "nsgo-devtools-profiler-pause", func() *core.SVG {
+					if ps.snap.Get().profilerPaused {
+						return icoPlay.get()
+					}
+					return icoPause.get()
+				}, func() string {
 					m := locales.For(cx)
 					if ps.snap.Get().profilerPaused {
 						return m.Resume()
 					}
 					return m.Pause()
 				}, func() bool { return ps.snap.Get().profilerPaused }, store.toggleProfilerPaused),
-				chipButton(cx, "nsgo-devtools-clear", func() string { return locales.For(cx).Clear() }, nil, store.clearCommits),
-				chipButton(cx, "nsgo-devtools-refresh", func() string { return locales.For(cx).Refresh() }, nil, ps.refreshProfiler),
+				iconButton(cx, "nsgo-devtools-clear", icoTrash.get(), func() string { return locales.For(cx).Clear() }, nil, store.clearCommits),
+				iconButton(cx, "nsgo-devtools-refresh", icoRefresh.get(), func() string { return locales.For(cx).Refresh() }, nil, ps.refreshProfiler),
 			),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 10}, Gap: 8},
+						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 10, Bottom: 12, Left: 12, Right: 12}, Gap: 8},
 						Children: []core.Node{
 							sectionHeading(cx, func() string { return locales.For(cx).CommitsHeading() }),
 							core.Show{
@@ -608,24 +916,62 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 										pal := paletteFor(cx.Env().Dark())
 										return core.Style{
 											Direction:    core.Column,
-											Gap:          2,
-											Padding:      core.Edges{Top: 5, Bottom: 5, Left: 8, Right: 8},
-											CornerRadius: 6,
-											Background:   pal.surface,
-											BorderWidth:  1,
-											BorderColor:  pal.border,
+											Gap:          3,
+											Padding:      core.Edges{Top: 7, Bottom: 7},
+											Borders:      core.Edges{Bottom: 1},
+											BorderColors: core.EdgeColors{Bottom: pal.border},
 										}
 									},
 									Children: []core.Node{
-										core.Text{
-											ContentFunc: func() string {
-												c := item()
-												ms := float64(c.took.Microseconds()) / 1000
-												return fmt.Sprintf("#%d · %d items · %.2f ms", c.id, c.items, ms)
-											},
-											StyleFunc: func() core.Style {
-												pal := paletteFor(cx.Env().Dark())
-												return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace", FontWeight: core.FontWeightMedium}
+										core.View{
+											Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
+											Children: []core.Node{
+												core.Text{
+													ContentFunc: func() string {
+														c := item()
+														return fmt.Sprintf("#%d · %d items", c.id, c.items)
+													},
+													StyleFunc: func() core.Style {
+														pal := paletteFor(cx.Env().Dark())
+														return core.Style{Color: pal.text, FontSize: 11.5, FontFamily: core.FontMonospace, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}
+													},
+												},
+												core.View{
+													StyleFunc: func() core.Style {
+														pal := paletteFor(cx.Env().Dark())
+														ms := float64(item().took.Microseconds()) / 1000
+														bg := pal.successSoft
+														if ms >= 16 {
+															bg = pal.dangerSoft
+														} else if ms >= 8 {
+															bg = pal.warnSoft
+														}
+														return core.Style{
+															Padding:      core.Edges{Top: 1, Bottom: 1, Left: 6, Right: 6},
+															CornerRadius: 5,
+															Background:   bg,
+														}
+													},
+													Children: []core.Node{
+														core.Text{
+															ContentFunc: func() string {
+																ms := float64(item().took.Microseconds()) / 1000
+																return fmt.Sprintf("%.2f ms", ms)
+															},
+															StyleFunc: func() core.Style {
+																pal := paletteFor(cx.Env().Dark())
+																ms := float64(item().took.Microseconds()) / 1000
+																col := pal.success
+																if ms >= 16 {
+																	col = pal.danger
+																} else if ms >= 8 {
+																	col = pal.warn
+																}
+																return core.Style{Color: col, FontSize: 10.5, FontFamily: core.FontMonospace, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}
+															},
+														},
+													},
+												},
 											},
 										},
 										core.Show{
@@ -655,7 +1001,7 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 													},
 													StyleFunc: func() core.Style {
 														pal := paletteFor(cx.Env().Dark())
-														return core.Style{Color: pal.muted, FontSize: 10, FontFamily: "monospace"}
+														return core.Style{Color: pal.muted, FontSize: 10.5, FontFamily: core.FontMonospace}
 													},
 												}
 											},
@@ -677,9 +1023,11 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 										return core.Style{
 											Direction:      core.Row,
 											JustifyContent: core.JustifySpaceBetween,
-											Padding:        core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
-											CornerRadius:   5,
-											Background:     pal.surface,
+											AlignItems:     core.AlignCenter,
+											Gap:            8,
+											Padding:        core.Edges{Top: 6, Bottom: 6},
+											Borders:        core.Edges{Bottom: 1},
+											BorderColors:   core.EdgeColors{Bottom: pal.border},
 										}
 									},
 									Children: []core.Node{
@@ -691,18 +1039,18 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 											},
 											StyleFunc: func() core.Style {
 												pal := paletteFor(cx.Env().Dark())
-												return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace", FlexShrink: core.Shrink(1)}
+												return core.Style{Color: pal.text, FontSize: 11, FontFamily: core.FontMonospace, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 											},
 										},
 										core.Text{
 											ContentFunc: func() string {
 												c := item()
 												ms := float64(c.Took) / 1e6
-												return fmt.Sprintf("×%d (%.2fms)", c.Runs, ms)
+												return fmt.Sprintf("×%d · %.2fms", c.Runs, ms)
 											},
 											StyleFunc: func() core.Style {
 												pal := paletteFor(cx.Env().Dark())
-												return core.Style{Color: pal.accentText, FontSize: 11, FontFamily: "monospace", FlexShrink: core.NoShrink}
+												return core.Style{Color: pal.accentText, FontSize: 10.5, FontFamily: core.FontMonospace, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}
 											},
 										},
 									},
@@ -721,13 +1069,13 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
 		Children: []core.Node{
 			renderToolbar(cx,
-				chipButton(cx, "nsgo-devtools-refresh", func() string { return locales.For(cx).Refresh() }, nil, ps.refreshCausal),
+				iconButton(cx, "nsgo-devtools-refresh", icoRefresh.get(), func() string { return locales.For(cx).Refresh() }, nil, ps.refreshCausal),
 			),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 10}, Gap: 8},
+						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 10, Bottom: 12, Left: 12, Right: 12}, Gap: 8},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return !ps.causalAvail.Get() },
@@ -750,22 +1098,29 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 												StyleFunc: func() core.Style {
 													pal := paletteFor(cx.Env().Dark())
 													return core.Style{
-														Direction:    core.Column,
-														Gap:          2,
-														Padding:      core.Edges{Top: 5, Bottom: 5, Left: 8, Right: 8},
-														CornerRadius: 6,
-														Background:   pal.surface,
+														Padding:      core.Edges{Top: 6, Bottom: 6},
+														Borders:      core.Edges{Bottom: 1},
+														BorderColors: core.EdgeColors{Bottom: pal.border},
 													}
 												},
 												Children: []core.Node{
 													core.Text{
-														ContentFunc: func() string {
-															r := item().run
-															return fmt.Sprintf("#%d sig:%d %s → %s %s", r.Cause.Seq, r.Cause.SignalID, formatSite(r.Cause.Site), r.Kind, formatSite(r.Site))
-														},
-														StyleFunc: func() core.Style {
+														SpansFunc: func() []core.Span {
 															pal := paletteFor(cx.Env().Dark())
-															return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace"}
+															r := item().run
+															base := core.Style{FontFamily: core.FontMonospace, FontSize: 11, FontVariant: core.FontTabularNums}
+															muted := base
+															muted.Color = pal.muted
+															text := base
+															text.Color = pal.text
+															arrow := base
+															arrow.Color = pal.accent
+															return []core.Span{
+																{Content: fmt.Sprintf("#%d sig:%d ", r.Cause.Seq, r.Cause.SignalID), Style: muted},
+																{Content: formatSite(r.Cause.Site), Style: text},
+																{Content: " → ", Style: arrow},
+																{Content: r.Kind + " " + formatSite(r.Site), Style: text},
+															}
 														},
 													},
 												},
@@ -783,11 +1138,9 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 												StyleFunc: func() core.Style {
 													pal := paletteFor(cx.Env().Dark())
 													return core.Style{
-														Direction:    core.Column,
-														Gap:          2,
-														Padding:      core.Edges{Top: 5, Bottom: 5, Left: 8, Right: 8},
-														CornerRadius: 6,
-														Background:   pal.surface,
+														Padding:      core.Edges{Top: 6, Bottom: 6},
+														Borders:      core.Edges{Bottom: 1},
+														BorderColors: core.EdgeColors{Bottom: pal.border},
 													}
 												},
 												Children: []core.Node{
@@ -798,7 +1151,7 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 														},
 														StyleFunc: func() core.Style {
 															pal := paletteFor(cx.Env().Dark())
-															return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace"}
+															return core.Style{Color: pal.text, FontSize: 11, FontFamily: core.FontMonospace, FontVariant: core.FontTabularNums}
 														},
 													},
 												},
@@ -833,12 +1186,46 @@ func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 		return out
 	}
 
-	levelChip := func(id string, lvl int, label func() string) core.Node {
-		return chipButton(cx, "nsgo-devtools-log-level-"+id, label, func() bool {
-			return ps.logLevel.Get() == lvl
-		}, func() {
-			ps.logLevel.Set(lvl)
-		})
+	segItem := func(id string, lvl int, label func() string) core.Node {
+		return core.View{
+			TestID: "nsgo-devtools-log-level-" + id,
+			Role:   core.RoleButton,
+			StyleFunc: func() core.Style {
+				pal := paletteFor(cx.Env().Dark())
+				active := ps.logLevel.Get() == lvl
+				bg := core.Color(0)
+				if active {
+					bg = pal.bg
+				}
+				return core.Style{
+					Height:         core.Pt(22),
+					Padding:        core.Edges{Left: 8, Right: 8},
+					CornerRadius:   5,
+					BorderCurve:    core.BorderCurveContinuous,
+					Background:     bg,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				}
+			},
+			OnPress: func(core.PressEvent) {
+				ps.logLevel.Set(lvl)
+			},
+			Children: []core.Node{
+				core.Text{
+					ContentFunc: label,
+					StyleFunc: func() core.Style {
+						pal := paletteFor(cx.Env().Dark())
+						col := pal.muted
+						w := core.FontWeightNormal
+						if ps.logLevel.Get() == lvl {
+							col = pal.text
+							w = core.FontWeightMedium
+						}
+						return core.Style{Color: col, FontSize: 11, FontWeight: w}
+					},
+				},
+			},
+		}
 	}
 
 	return core.View{
@@ -846,20 +1233,49 @@ func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 		Children: []core.Node{
 			renderToolbar(cx,
 				filterInput(cx, "nsgo-devtools-logs-filter", ps.logFilter),
-				chipButton(cx, "nsgo-devtools-clear", func() string { return locales.For(cx).Clear() }, nil, ClearLogs),
+				iconButton(cx, "nsgo-devtools-clear", icoTrash.get(), func() string { return locales.For(cx).Clear() }, nil, ClearLogs),
 			),
-			renderToolbar(cx,
-				levelChip("all", -1, func() string { return locales.For(cx).LevelAll() }),
-				levelChip("debug", int(LogDebug), func() string { return locales.For(cx).LevelDebug() }),
-				levelChip("info", int(LogInfo), func() string { return locales.For(cx).LevelInfo() }),
-				levelChip("warn", int(LogWarn), func() string { return locales.For(cx).LevelWarn() }),
-				levelChip("error", int(LogError), func() string { return locales.For(cx).LevelError() }),
-			),
+			core.View{
+				StyleFunc: func() core.Style {
+					pal := paletteFor(cx.Env().Dark())
+					return core.Style{
+						Direction:    core.Row,
+						AlignItems:   core.AlignCenter,
+						Padding:      core.Edges{Top: 6, Bottom: 6, Left: 10, Right: 10},
+						Background:   pal.bg,
+						Borders:      core.Edges{Bottom: 1},
+						BorderColors: core.EdgeColors{Bottom: pal.border},
+					}
+				},
+				Children: []core.Node{
+					core.View{
+						StyleFunc: func() core.Style {
+							pal := paletteFor(cx.Env().Dark())
+							return core.Style{
+								Direction:    core.Row,
+								AlignItems:   core.AlignCenter,
+								Gap:          2,
+								Padding:      core.Edges{Top: 2, Bottom: 2, Left: 2, Right: 2},
+								CornerRadius: 7,
+								BorderCurve:  core.BorderCurveContinuous,
+								Background:   pal.surface,
+							}
+						},
+						Children: []core.Node{
+							segItem("all", -1, func() string { return locales.For(cx).LevelAll() }),
+							segItem("debug", int(LogDebug), func() string { return locales.For(cx).LevelDebug() }),
+							segItem("info", int(LogInfo), func() string { return locales.For(cx).LevelInfo() }),
+							segItem("warn", int(LogWarn), func() string { return locales.For(cx).LevelWarn() }),
+							segItem("error", int(LogError), func() string { return locales.For(cx).LevelError() }),
+						},
+					},
+				},
+			},
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Column, Padding: core.Edges{Top: 8, Bottom: 8, Left: 10, Right: 10}, Gap: 4},
+						Style: core.Style{Direction: core.Column},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return len(filtered()) == 0 },
@@ -871,20 +1287,25 @@ func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 								return core.View{
 									StyleFunc: func() core.Style {
 										pal := paletteFor(cx.Env().Dark())
+										bg := core.Color(0)
+										switch item().level {
+										case LogError:
+											bg = pal.dangerSoft
+										case LogWarn:
+											bg = pal.warnSoft
+										}
 										return core.Style{
 											Direction:    core.Row,
-											Gap:          6,
-											Padding:      core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
-											CornerRadius: 5,
-											Background:   pal.surface,
+											AlignItems:   core.AlignCenter,
+											Gap:          8,
+											Padding:      core.Edges{Top: 7, Bottom: 7, Left: 12, Right: 12},
+											Background:   bg,
+											Borders:      core.Edges{Bottom: 1},
+											BorderColors: core.EdgeColors{Bottom: pal.border},
 										}
 									},
 									Children: []core.Node{
-										core.Text{
-											ContentFunc: func() string {
-												e := item()
-												return e.at.Format("15:04:05") + " " + logLevelTag(e.level)
-											},
+										core.View{
 											StyleFunc: func() core.Style {
 												pal := paletteFor(cx.Env().Dark())
 												col := pal.muted
@@ -894,16 +1315,32 @@ func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 												case LogError:
 													col = pal.danger
 												case LogInfo:
-													col = pal.accentText
+													col = pal.accent
 												}
-												return core.Style{Color: col, FontSize: 10, FontFamily: "monospace", FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink}
+												return core.Style{
+													Width:        core.Pt(6),
+													Height:       core.Pt(6),
+													CornerRadius: 999,
+													Background:   col,
+													FlexShrink:   core.NoShrink,
+												}
+											},
+										},
+										core.Text{
+											ContentFunc: func() string {
+												e := item()
+												return e.at.Format("15:04:05")
+											},
+											StyleFunc: func() core.Style {
+												pal := paletteFor(cx.Env().Dark())
+												return core.Style{Color: pal.faint, FontSize: 10.5, FontFamily: core.FontMonospace, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}
 											},
 										},
 										core.Text{
 											ContentFunc: func() string { return item().message },
 											StyleFunc: func() core.Style {
 												pal := paletteFor(cx.Env().Dark())
-												return core.Style{Color: pal.text, FontSize: 11, FontFamily: "monospace", FlexGrow: 1, FlexShrink: core.Shrink(1)}
+												return core.Style{Color: pal.text, FontSize: 11.5, FontFamily: core.FontMonospace, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 											},
 										},
 									},
@@ -917,37 +1354,33 @@ func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 	}
 }
 
-func logLevelTag(lvl LogLevel) string {
-	switch lvl {
-	case LogDebug:
-		return "DBG"
-	case LogInfo:
-		return "INF"
-	case LogWarn:
-		return "WRN"
-	case LogError:
-		return "ERR"
-	default:
-		return "LOG"
-	}
-}
-
 func sectionHeading(cx *core.Scope, title func() string) core.Node {
 	return core.Text{
 		ContentFunc: title,
 		StyleFunc: func() core.Style {
 			pal := paletteFor(cx.Env().Dark())
-			return core.Style{Color: pal.muted, FontSize: 11, FontWeight: core.FontWeightSemibold}
+			return core.Style{
+				Color:         pal.faint,
+				FontSize:      10,
+				FontWeight:    core.FontWeightSemibold,
+				LetterSpacing: 0.6,
+				TextTransform: core.TextTransformUppercase,
+				Padding:       core.Edges{Top: 2},
+			}
 		},
 	}
 }
 
-func emptyText(cx *core.Scope, msg func() string) core.Node {
+func emptyText(cx *core.Scope, title func() string) core.Node {
 	return core.Text{
-		ContentFunc: msg,
+		ContentFunc: title,
 		StyleFunc: func() core.Style {
 			pal := paletteFor(cx.Env().Dark())
-			return core.Style{Color: pal.muted, FontSize: 12}
+			return core.Style{
+				Color:    pal.muted,
+				FontSize: 12,
+				Padding:  core.Edges{Top: 18, Bottom: 18, Left: 12, Right: 12},
+			}
 		},
 	}
 }

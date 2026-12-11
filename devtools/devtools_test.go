@@ -21,6 +21,7 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func resetPanel(t *testing.T, opts ...devtools.Option) {
 	t.Helper()
+	devtools.ActivateDock("elements")
 	devtools.Close()
 	devtools.ClearLogs()
 	devtools.ClearMessages()
@@ -586,10 +587,15 @@ func TestPanelVisualShowcase(t *testing.T) {
 	app.Press(`text:"12"`)
 	app.Screenshot("03-state-edit")
 
-	// 4. Open Command Palette.
+	// 4. Switch to Logs dock to show segmented level filters and status dots.
+	app.Press("id:nsgo-devtools-tab-logs")
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:WebSocket reconnect failed`) })
+	app.Screenshot("04-logs")
+
+	// 5. Open Command Palette.
 	devtools.OpenCommandPalette()
 	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-palette") })
-	app.Screenshot("04-command-palette")
+	app.Screenshot("05-command-palette")
 }
 
 func TestReleaseBuildOmitsPanelAndDevtoolsTagIncludesIt(t *testing.T) {

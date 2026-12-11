@@ -24,7 +24,7 @@ func TestDevAndBuildPanelOverlayInjection(t *testing.T) {
 
 	readOverlay := func(t *testing.T, args []string) (hasTag bool, panelSrc string) {
 		t.Helper()
-		for i := 0; i < len(args); i++ {
+		for i := range args {
 			if args[i] == "-tags" && i+1 < len(args) {
 				if slices.Contains(strings.Split(args[i+1], ","), "nsgodevtools") {
 					hasTag = true
