@@ -8,6 +8,7 @@ import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -45,6 +46,10 @@ public class AppWidgets extends AppWidgetProvider {
     private static final String TAG = "nsgo";
     private static final String KIND = "dev.oneo.nsgo.widget.kind";
     private static final String FAMILIES = "dev.oneo.nsgo.widget.families";
+    /** The kind's parameters, a JSON array of names and localized titles, which WidgetConfigure lets the user pick. */
+    static final String PARAMETERS = "dev.oneo.nsgo.widget.parameters";
+    /** What the user picked for each widget, by "config." and its ID, as JSON objects of option IDs by parameter. */
+    private static final String CONFIGURATIONS = "nsgo_widgets";
     private static final String ADVANCE = "dev.oneo.nsgo.widget.ADVANCE";
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Map<String, FileObserver> observers = new LinkedHashMap<>();
@@ -69,7 +74,8 @@ public class AppWidgets extends AppWidgetProvider {
                 ComponentName component = item.getValue();
                 FileObserver observer = new FileObserver(dir.getAbsolutePath(), FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE) {
                     @Override public void onEvent(int event, String path) {
-                        if ("timeline.json".equals(path)) worker.execute(() -> refresh(app, component));
+                        // package widget rewrites "configured" after a configuration's timeline, in a directory of its own, changes.
+                        if ("timeline.json".equals(path) || "configured".equals(path)) worker.execute(() -> refresh(app, component));
                     }
                 };
                 observers.put(kind, observer);
@@ -109,7 +115,34 @@ public class AppWidgets extends AppWidgetProvider {
         return new JSONObject().put("component", component.flattenToString()).put("ids", ids).put("current", current(timeline, System.currentTimeMillis()));
     }
 
-    private static boolean validKind(String kind) { return kind != null && kind.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"); }
+    static boolean validKind(String kind) { return kind != null && kind.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"); }
+
+    static File kindDir(Context context, String kind) { return new File(new File(context.getFilesDir(), "NSGoWidgets"), kind); }
+
+    /** What the user picked for a widget's parameters, empty before they pick. */
+    static JSONObject configuration(Context context, int id) {
+        try {
+            return new JSONObject(context.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE).getString("config." + id, "{}"));
+        } catch (Exception corrupt) { return new JSONObject(); }
+    }
+
+    /** Keeps what the user picked for a widget and draws it with its configuration's timeline. */
+    static void configure(Context context, int id, JSONObject configuration) {
+        Context app = context.getApplicationContext();
+        app.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE).edit().putString("config." + id, configuration.toString()).commit();
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(app).getAppWidgetInfo(id);
+        if (info != null) worker.execute(() -> refresh(app, info.provider));
+    }
+
+    /** The directory of a configuration's timeline in its kind's, "" for none (WidgetConfigurations). */
+    static String configurationDirectory(JSONObject configuration) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        for (java.util.Iterator<String> keys = configuration.keys(); keys.hasNext(); ) {
+            String name = keys.next();
+            values.put(name, configuration.optString(name, ""));
+        }
+        return WidgetConfigurations.directory(values);
+    }
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
@@ -123,6 +156,23 @@ public class AppWidgets extends AppWidgetProvider {
                 || Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
                 || Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action) || Intent.ACTION_LOCALE_CHANGED.equals(action))) return;
         Context app = context.getApplicationContext();
+        Bundle extras = intent.getExtras();
+        if (extras != null && AppWidgetManager.ACTION_APPWIDGET_DELETED.equals(action)) {
+            int[] ids = extras.getIntArray(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+            SharedPreferences.Editor edit = app.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE).edit();
+            if (ids != null) for (int id : ids) edit.remove("config." + id);
+            edit.apply();
+        } else if (extras != null && AppWidgetManager.ACTION_APPWIDGET_RESTORED.equals(action)) {
+            // Restored widgets take new IDs; their configurations follow them.
+            int[] old = extras.getIntArray(AppWidgetManager.EXTRA_APPWIDGET_OLD_IDS), ids = extras.getIntArray(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+            SharedPreferences prefs = app.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor edit = prefs.edit();
+            if (old != null && ids != null) for (int i = 0; i < Math.min(old.length, ids.length); i++) {
+                String saved = prefs.getString("config." + old[i], null);
+                if (saved != null) edit.remove("config." + old[i]).putString("config." + ids[i], saved);
+            }
+            edit.commit();
+        }
         PendingResult result = goAsync();
         worker.execute(() -> { try { refresh(app, component); } finally { result.finish(); } });
     }
@@ -136,14 +186,27 @@ public class AppWidgets extends AppWidgetProvider {
             AppWidgetManager manager = AppWidgetManager.getInstance(context);
             int[] ids = manager.getAppWidgetIds(component);
             if (ids.length == 0) { schedule(context, component, 0); return; }
-            File dir = new File(new File(context.getFilesDir(), "NSGoWidgets"), kind);
-            JSONObject timeline = readTimeline(new File(dir, "timeline.json"));
+            File kindDir = kindDir(context, kind);
+            JSONObject kindTimeline = readTimeline(new File(kindDir, "timeline.json"));
             long now = System.currentTimeMillis();
-            JSONObject entry = current(timeline, now);
-            long next = nextDate(timeline, now);
+            long next = nextDate(kindTimeline, now);
             for (int id : ids) {
                 AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
                 if (info == null || !info.provider.equals(component)) continue;
+                // A widget shows its configuration's timeline, else the kind's.
+                File dir = kindDir;
+                JSONObject timeline = kindTimeline;
+                String sub = configurationDirectory(configuration(context, id));
+                if (!sub.isEmpty()) {
+                    JSONObject configured = readTimeline(new File(new File(kindDir, sub), "timeline.json"));
+                    if (configured != null) {
+                        dir = new File(kindDir, sub);
+                        timeline = configured;
+                        long after = nextDate(configured, now);
+                        if (after > 0 && (next == 0 || after < next)) next = after;
+                    }
+                }
+                JSONObject entry = current(timeline, now);
                 Bundle options = manager.getAppWidgetOptions(id);
                 boolean portrait = context.getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE;
                 int width = options.getInt(portrait ? AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH : AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 158);

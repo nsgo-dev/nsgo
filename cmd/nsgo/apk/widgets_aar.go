@@ -54,7 +54,7 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
         </receiver>`, name, xmlAttrText(w.Kind), xmlAttrText(strings.Join(w.Families, ",")))
 		var provider strings.Builder
 		provider.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n" + `<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"`)
-		for _, attr := range widgetProviderAttrs("@layout/nsgo_widget", "@string/"+name+"_description", true) {
+		for _, attr := range widgetProviderAttrs("@layout/nsgo_widget", "@string/"+name+"_description", len(w.Parameters) > 0, true) {
 			fmt.Fprintf(&provider, "\n    android:%s=\"%s\"", attr[0], attr[1])
 		}
 		provider.WriteString(" />\n")

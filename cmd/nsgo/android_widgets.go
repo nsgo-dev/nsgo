@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
 )
 
@@ -27,7 +29,11 @@ func (p *project) androidWidgets() ([]apk.Widget, error) {
 		if w.Name != "" {
 			names = text(w.Name)
 		}
-		out = append(out, apk.Widget{Kind: w.Kind, Names: names, Descriptions: text(w.Description), Families: widgetKindFamilies(w)})
+		var params []apk.WidgetParameter
+		for _, param := range w.Parameters {
+			params = append(params, apk.WidgetParameter{Name: param.Name, Titles: text(widgetParameterTitle(param))})
+		}
+		out = append(out, apk.Widget{Kind: w.Kind, Names: names, Descriptions: text(w.Description), Families: widgetKindFamilies(w), Parameters: params})
 	}
 	return out, nil
 }
@@ -37,6 +43,9 @@ func (p *project) androidWidgets() ([]apk.Widget, error) {
 func (p *project) androidWidgetRuntime(classes []byte) error {
 	if len(p.Widgets) > 0 && !bytes.Contains(classes, []byte("Ldev/oneo/nsgo/NsgoComponents;")) {
 		return fmt.Errorf("widgets: the bundled Android runtime predates App Widgets; update NSGo to a version with the rebuilt Android runtime")
+	}
+	if slices.ContainsFunc(p.Widgets, func(w widgetKind) bool { return len(w.Parameters) > 0 }) && !bytes.Contains(classes, []byte("Ldev/oneo/nsgo/WidgetConfigure;")) {
+		return fmt.Errorf("widgets: the bundled Android runtime predates widgets with parameters; update NSGo to a version with the rebuilt Android runtime")
 	}
 	return nil
 }

@@ -22,7 +22,7 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 		t.Run(format.name, func(t *testing.T) {
 			m := Manifest{Package: "dev.nsgo.widgets", Label: "Widgets", VersionCode: 1, LoopbackCleartext: true, Game: true, Names: map[string]string{"": "Widgets"}, Widgets: []Widget{
 				{Kind: "counter", Names: map[string]string{"": "Counter", "zh": "计数"}, Descriptions: map[string]string{"": "Count of items"}, Families: []string{"small", "medium"}},
-				{Kind: "weather", Names: map[string]string{"": "Weather"}},
+				{Kind: "weather", Names: map[string]string{"": "Weather"}, Parameters: []WidgetParameter{{Name: "city", Titles: map[string]string{"": "City", "zh": "城市"}}}},
 			}}
 			root, err := appManifest(androidruntime.Manifest, m)
 			if err != nil {
@@ -43,6 +43,29 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 			}
 			if len(found) != 2 || !found[widgetComponent("counter")] || !found[widgetComponent("weather")] {
 				t.Fatalf("providers %v", found)
+			}
+			// The kind with parameters names them for the configuration activity, which the launcher can start.
+			var params string
+			configures := 0
+			for _, n := range app.kids {
+				switch n.name.Local {
+				case "receiver":
+					for _, k := range n.kids {
+						if attr(k, "name") == "dev.oneo.nsgo.widget.parameters" {
+							params = attr(k, "value")
+						}
+					}
+				case "activity":
+					if attr(n, "name") == widgetConfigure {
+						configures++
+						if attr(n, "exported") != "true" || len(n.kids) != 1 || attr(n.kids[0].kids[0], "name") != "android.appwidget.action.APPWIDGET_CONFIGURE" {
+							t.Errorf("configuration activity %+v", n)
+						}
+					}
+				}
+			}
+			if params != `[{"name":"city","title":{"":"City","zh":"城市"}}]` || configures != 1 {
+				t.Errorf("parameters %q, %d configuration activities", params, configures)
 			}
 			var out bytes.Buffer
 			if err := format.write(&out, androidruntime.Manifest, m, nil, key); err != nil {
@@ -75,6 +98,12 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 				if n.root.value(t, "initialLayout") != layoutResourceID(m) || n.root.value(t, "minWidth") != 158<<8|1 {
 					t.Fatalf("provider%d geometry %+v", i, n)
 				}
+				if configure := attr(res.node(), "configure"); (configure == widgetConfigure) != (i == 1) {
+					t.Errorf("provider%d configure = %q", i, configure)
+				}
+				if i == 1 && n.root.value(t, "widgetFeatures") != 1 {
+					t.Errorf("provider%d is not reconfigurable", i)
+				}
 			}
 		})
 	}
@@ -98,4 +127,13 @@ func TestWidgetDimensionAndLayoutValues(t *testing.T) {
 			t.Errorf("layout %d=%d,%v", n, got, err)
 		}
 	}
+}
+
+func attr(n *node, name string) string {
+	for _, a := range n.attrs {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
 }

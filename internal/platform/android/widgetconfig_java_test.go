@@ -1,0 +1,51 @@
+package android
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestWidgetConfigurationsJava runs the runtime's naming of configured widgets' timelines on a JVM against the values package widget's TestConfigurationDir pins.
+func TestWidgetConfigurationsJava(t *testing.T) {
+	javac, java := androidJDK(t)
+	src, classes := t.TempDir(), t.TempDir()
+	const harness = `package dev.oneo.nsgo;
+
+import java.util.HashMap;
+
+public final class VerifyWidgetConfigurations {
+    public static void main(String[] args) {
+        HashMap<String, String> config = new HashMap<>();
+        check(config, "");
+        config.put("cluster", "");
+        check(config, "");
+        config.put("cluster", "prod");
+        check(config, "c-b622f949886a8b93e69a601a66b365a3");
+        config.put("cluster", "prod-東京");
+        config.put("mode", "daily");
+        config.put("unset", "");
+        check(config, "c-a6a2bb02246deb525214ce0ad995bc69");
+        System.out.println("ok");
+    }
+
+    static void check(HashMap<String, String> config, String want) {
+        String got = WidgetConfigurations.directory(config);
+        if (!got.equals(want)) throw new AssertionError(config + ": " + got + ", want " + want);
+    }
+}
+`
+	path := filepath.Join(src, "VerifyWidgetConfigurations.java")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), javac, "-encoding", "UTF-8", "-d", classes, path, filepath.Join("java", "dev", "oneo", "nsgo", "WidgetConfigurations.java")).CombinedOutput(); err != nil {
+		t.Fatalf("javac: %v\n%s", err, out)
+	}
+	out, err := exec.CommandContext(t.Context(), java, "-cp", classes, "dev.oneo.nsgo.VerifyWidgetConfigurations").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "ok" {
+		t.Fatalf("java: %v\n%s", err, out)
+	}
+}

@@ -3,6 +3,7 @@ package apk
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"slices"
@@ -16,9 +17,21 @@ type Widget struct {
 	Kind                string
 	Names, Descriptions map[string]string
 	Families            []string
+	// Parameters are what the user picks for each widget of the kind, in the runtime's WidgetConfigure, from the options the app writes.
+	Parameters []WidgetParameter
 }
 
-const widgetComponentPrefix = "dev.oneo.nsgo.widgets.K"
+// WidgetParameter is a parameter of a kind of widgets, with its title by language, "" the default.
+type WidgetParameter struct {
+	Name   string            `json:"name"`
+	Titles map[string]string `json:"title"`
+}
+
+const (
+	widgetComponentPrefix = "dev.oneo.nsgo.widgets.K"
+	// widgetConfigure is the runtime's activity configuring widgets whose kind has parameters.
+	widgetConfigure = "dev.oneo.nsgo.WidgetConfigure"
+)
 
 // widgetActions are the broadcasts each provider hears: the launcher's updates, and what changes its timeline's current entry.
 var widgetActions = []string{"android.appwidget.action.APPWIDGET_UPDATE", "android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.TIME_SET", "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.LOCALE_CHANGED"}
@@ -49,24 +62,29 @@ func layoutResourceID(m Manifest) uint32 {
 
 func widgetProviderInfo(m Manifest, w Widget, index int) *node {
 	n := &node{name: xml.Name{Local: "appwidget-provider"}}
-	for _, attr := range widgetProviderAttrs(fmt.Sprintf("@0x%08x", layoutResourceID(m)), fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2)), false) {
+	for _, attr := range widgetProviderAttrs(fmt.Sprintf("@0x%08x", layoutResourceID(m)), fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2)), len(w.Parameters) > 0, false) {
 		setAttr(n, androidNS, attr[0], attr[1])
 	}
 	return n
 }
 
 // widgetProviderAttrs is every provider's metadata, given its layout and description: an APK's compiled values, or the source values aapt2 compiles from a library.
-func widgetProviderAttrs(layout, description string, source bool) [][2]string {
-	resize, category := "3", "1"
+func widgetProviderAttrs(layout, description string, configurable, source bool) [][2]string {
+	resize, category, features := "3", "1", "1"
 	if source {
-		resize, category = "horizontal|vertical", "home_screen"
+		resize, category, features = "horizontal|vertical", "home_screen", "reconfigurable"
 	}
-	return [][2]string{
+	attrs := [][2]string{
 		{"minWidth", "158dp"}, {"minHeight", "158dp"}, {"updatePeriodMillis", "1800000"},
 		{"initialLayout", layout}, {"resizeMode", resize},
 		{"widgetCategory", category}, {"targetCellWidth", "2"}, {"targetCellHeight", "2"},
 		{"description", description},
 	}
+	if configurable {
+		// reconfigurable: from Android 12, the launcher opens the activity again for a placed widget.
+		attrs = append(attrs, [2]string{"configure", widgetConfigure}, [2]string{"widgetFeatures", features})
+	}
+	return attrs
 }
 
 func (m Manifest) layoutResources() []xmlResource {
@@ -130,15 +148,20 @@ func addWidgets(app *node, m Manifest) error {
 			filter.kids = append(filter.kids, a)
 		}
 		receiver.kids = append(receiver.kids, filter)
-		for _, meta := range []struct {
-			name, value string
-			resource    bool
-		}{
+		metas := []widgetMeta{
 			{"android.appwidget.provider", fmt.Sprintf("@0x%08x", first+uint32(i)), true},
 			{"dev.oneo.nsgo.widget.kind", w.Kind, false},
 			{"dev.oneo.nsgo.widget.description", fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(i*2+2)), true},
 			{"dev.oneo.nsgo.widget.families", strings.Join(w.Families, ","), false},
-		} {
+		}
+		if len(w.Parameters) > 0 {
+			params, err := json.Marshal(w.Parameters)
+			if err != nil {
+				return err
+			}
+			metas = append(metas, widgetMeta{"dev.oneo.nsgo.widget.parameters", string(params), false})
+		}
+		for _, meta := range metas {
 			n := &node{name: xml.Name{Local: "meta-data"}}
 			setAttr(n, androidNS, "name", meta.name)
 			key := "value"
@@ -150,7 +173,25 @@ func addWidgets(app *node, m Manifest) error {
 		}
 		app.kids = append(app.kids, receiver)
 	}
+	if slices.ContainsFunc(m.Widgets, func(w Widget) bool { return len(w.Parameters) > 0 }) {
+		// The launcher starts the configuration activity of another app, so it is exported, and its filter names the launcher's action.
+		activity := &node{name: xml.Name{Local: "activity"}}
+		setAttr(activity, androidNS, "name", widgetConfigure)
+		setAttr(activity, androidNS, "exported", "true")
+		setAttr(activity, androidNS, "excludeFromRecents", "true")
+		filter := &node{name: xml.Name{Local: "intent-filter"}}
+		action := &node{name: xml.Name{Local: "action"}}
+		setAttr(action, androidNS, "name", "android.appwidget.action.APPWIDGET_CONFIGURE")
+		filter.kids = []*node{action}
+		activity.kids = []*node{filter}
+		app.kids = append(app.kids, activity)
+	}
 	return nil
+}
+
+type widgetMeta struct {
+	name, value string
+	resource    bool
 }
 
 type stringResource struct {

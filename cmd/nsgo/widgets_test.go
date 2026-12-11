@@ -122,12 +122,12 @@ func TestWidgetLocalizations(t *testing.T) {
 	dir := t.TempDir()
 	locales := filepath.Join(dir, "locales")
 	writeFiles(t, locales, map[string]string{
-		"en.yaml":      "widgetName: Now playing\nwidgetDescription: What is playing\nplain: Plain\n",
-		"zh-Hans.yaml": "widgetName: 正在播放\n",
+		"en.yaml":      "widgetName: Now playing\nwidgetDescription: What is playing\nplain: Plain\nstationTitle: Station\n",
+		"zh-Hans.yaml": "widgetName: 正在播放\nstationTitle: 电台\n",
 	})
 	p := &project{Dir: dir}
 	p.I18n.Dir, p.I18n.Source = locales, "en"
-	p.Widgets = []widgetKind{{Kind: "now", Name: "widgetName", Description: "widgetDescription"}, {Kind: "plain", Name: "Plain"}}
+	p.Widgets = []widgetKind{{Kind: "now", Name: "widgetName", Description: "widgetDescription", Parameters: []widgetParameter{{Name: "station", Title: "stationTitle"}}}, {Kind: "plain", Name: "Plain"}}
 	src, err := kindsSwift(p, false)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestWidgetLocalizations(t *testing.T) {
 	}
 	for lang, want := range map[string]string{
 		"en":      `"widgetName" = "Now playing";`,
-		"zh-Hans": `"widgetName" = "正在播放";`,
+		"zh-Hans": `"stationTitle" = "电台";`,
 	} {
 		data, err := os.ReadFile(filepath.Join(resources, lang+".lproj", "Localizable.strings"))
 		if err != nil || !strings.Contains(string(data), want) {
@@ -162,7 +162,7 @@ func TestWidgetLocalizations(t *testing.T) {
 	if err != nil || !strings.Contains(string(info), "<key>CFBundleDevelopmentRegion</key>\n\t<string>en</string>") {
 		t.Errorf("the extension's Info.plist = %s, error %v, want the source language as its development region", info, err)
 	}
-	writeFiles(t, locales, map[string]string{"en.yaml": "widgetName: Now playing\nwithArgs:\n  message: '{n}'\n  placeholders:\n    n: {type: int}\n"})
+	writeFiles(t, locales, map[string]string{"en.yaml": "widgetName: Now playing\nwithArgs:\n  message: '{n}'\n  placeholders:\n    n: {type: int}\n", "zh-Hans.yaml": "widgetName: 正在播放\n"})
 	p.Widgets = []widgetKind{{Kind: "bad", Name: "withArgs"}}
 	if _, err := kindsSwift(p, false); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
 		t.Fatalf("parameterized widget key error = %v", err)
@@ -296,8 +296,8 @@ func TestAndroidOverlayDeclarations(t *testing.T) {
 func TestAndroidWidgetLocalizations(t *testing.T) {
 	dir := t.TempDir()
 	locales := filepath.Join(dir, "locales")
-	writeFiles(t, locales, map[string]string{"en.yaml": "widgetName: Counter\nwidgetDescription: The current count\nplain: Translated kind\n", "zh.yaml": "widgetName: 计数\n"})
-	p := &project{Dir: dir, Widgets: []widgetKind{{Kind: "counter", Name: "widgetName", Description: "widgetDescription"}, {Kind: "plain"}}}
+	writeFiles(t, locales, map[string]string{"en.yaml": "widgetName: Counter\nwidgetDescription: The current count\nplain: Translated kind\nstepTitle: Step\n", "zh.yaml": "widgetName: 计数\nstepTitle: 步长\n"})
+	p := &project{Dir: dir, Widgets: []widgetKind{{Kind: "counter", Name: "widgetName", Description: "widgetDescription", Parameters: []widgetParameter{{Name: "step", Title: "stepTitle"}, {Name: "mode"}}}, {Kind: "plain"}}}
 	p.I18n.Dir, p.I18n.Source = locales, "en"
 	widgets, err := p.androidWidgets()
 	if err != nil {
@@ -311,6 +311,15 @@ func TestAndroidWidgetLocalizations(t *testing.T) {
 	}
 	if !slices.Equal(widgets[1].Families, []string{"small", "medium", "large"}) {
 		t.Fatalf("families %v", widgets[1].Families)
+	}
+	if params := widgets[0].Parameters; len(params) != 2 || params[0].Name != "step" || params[0].Titles[""] != "Step" || params[0].Titles["zh"] != "步长" || params[1].Titles[""] != "mode" {
+		t.Fatalf("parameters %+v", params)
+	}
+	if err := p.androidWidgetRuntime([]byte("Ldev/oneo/nsgo/NsgoComponents;")); err == nil || !strings.Contains(err.Error(), "parameters") {
+		t.Errorf("a runtime without WidgetConfigure packaged widgets with parameters: %v", err)
+	}
+	if err := p.androidWidgetRuntime([]byte("Ldev/oneo/nsgo/NsgoComponents; Ldev/oneo/nsgo/WidgetConfigure;")); err != nil {
+		t.Error(err)
 	}
 }
 
