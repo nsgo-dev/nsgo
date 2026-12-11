@@ -39,6 +39,8 @@ public final class MultiSurfaceLifecycleCheck {
         handshakeRejectedByPeer();
         handshakeUnknownKindAndDisconnect();
         detachedViewAndActivityCollectableWhileEngineLives();
+        detachedPrimaryFallbackAndProcessHandlerRouting();
+        unroutedRequestsAnswerWithErrorWhenNoRecipient();
         multiSurfaceRoutingIsolationAndReplacement();
         replacementViewGenerationFencing();
     }
@@ -299,6 +301,181 @@ public final class MultiSurfaceLifecycleCheck {
         long g2 = engine.detachSurface(0, view);
         check(g2 == 2, "detach generation should advance to 2");
         return ref;
+    }
+
+    /**
+     * Issue #4175: detaching the only view while the view object is still alive
+     * keeps routing non-surface messages (TEST, HOST_CALL) through the WeakReference
+     * fallback, and routes process-level DISK_SPACE through ProcessHandler even when
+     * no surface is attached.
+     */
+    private static void detachedPrimaryFallbackAndProcessHandlerRouting() throws Exception {
+        PipedOutputStream toEngine = new PipedOutputStream();
+        PipedInputStream engineIn = new PipedInputStream(toEngine, 64 * 1024);
+
+        NsgoEngine engine = new NsgoEngine(new Context());
+        attachFakeRunningProcess(engine, engineIn, new ByteArrayOutputStream(), new ByteArrayInputStream(new byte[0]));
+
+        CountDownLatch gotDiskSpace = new CountDownLatch(1);
+        engine.setProcessHandler((kind, payload) -> {
+            if (kind == Protocol.DISK_SPACE) {
+                gotDiskSpace.countDown();
+                return true;
+            }
+            return false;
+        });
+
+        List<Integer> received = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch gotFallback = new CountDownLatch(2);
+        NsgoEngine.Listener view = new NsgoEngine.Listener() {
+            public void onMessage(int kind, byte[] payload) {
+                received.add(kind);
+                if (kind == Protocol.TEST || kind == Protocol.HOST_CALL) {
+                    gotFallback.countDown();
+                }
+            }
+            public void onProcessEnded(IOException error) {}
+            public void onLog(String line) {}
+        };
+        engine.attachSurface(0, view);
+        engine.detachSurface(0, view);
+        check(engine.attachedSurfaceCount() == 0, "expected 0 attached surfaces after detach");
+
+        DataOutputStream wire = new DataOutputStream(toEngine);
+        writeHandshakeReply(wire, Protocol.HANDSHAKE_ACCEPTED, 2, 1, 2, engine.engineId(), Protocol.SUPPORTED_FEATURES, "");
+        // TEST step while detached (e.g. reattach-view).
+        ByteArrayOutputStream testStep = new ByteArrayOutputStream();
+        DataOutputStream td = new DataOutputStream(testStep);
+        td.writeInt(7);
+        Protocol.writeString(td, "{\"op\":\"reattach-view\"}");
+        writeFrame(wire, Protocol.TEST, testStep.toByteArray());
+        // HOST_CALL while detached.
+        ByteArrayOutputStream hostCall = new ByteArrayOutputStream();
+        DataOutputStream hd = new DataOutputStream(hostCall);
+        hd.writeByte(Protocol.CALL_CALL);
+        hd.writeInt(9);
+        Protocol.writeString(hd, "ping");
+        Protocol.writeString(hd, "null");
+        hd.writeByte(0);
+        writeFrame(wire, Protocol.HOST_CALL, hostCall.toByteArray());
+        // DISK_SPACE while detached must reach ProcessHandler.
+        ByteArrayOutputStream diskReq = new ByteArrayOutputStream();
+        DataOutputStream dd = new DataOutputStream(diskReq);
+        dd.writeInt(0);
+        dd.writeInt(11);
+        Protocol.writeString(dd, "/data");
+        writeFrame(wire, Protocol.DISK_SPACE, diskReq.toByteArray());
+        wire.flush();
+
+        check(gotFallback.await(5, TimeUnit.SECONDS), "detached live view did not receive TEST/HOST_CALL");
+        check(gotDiskSpace.await(5, TimeUnit.SECONDS), "ProcessHandler did not receive DISK_SPACE while detached");
+        check(received.equals(Arrays.asList(Protocol.TEST, Protocol.HOST_CALL)), "unexpected fallback messages: " + received);
+
+        toEngine.close();
+        engine.destroy();
+    }
+
+    /**
+     * Issue #4175: when truly no view or process handler can receive a request
+     * (for instance, a headless engine or after a detached view is collected),
+     * NsgoEngine answers request messages with an error rather than dropping them silently.
+     */
+    private static void unroutedRequestsAnswerWithErrorWhenNoRecipient() throws Exception {
+        PipedOutputStream toEngine = new PipedOutputStream();
+        PipedInputStream engineIn = new PipedInputStream(toEngine, 64 * 1024);
+        PipedOutputStream engineOutRaw = new PipedOutputStream();
+        PipedInputStream fromEngine = new PipedInputStream(engineOutRaw, 64 * 1024);
+
+        NsgoEngine engine = new NsgoEngine(new Context());
+        attachFakeRunningProcess(engine, engineIn, engineOutRaw, new ByteArrayInputStream(new byte[0]));
+        engine.serveWithoutSurface();
+
+        DataOutputStream wireOut = new DataOutputStream(toEngine);
+        DataInputStream wireIn = new DataInputStream(fromEngine);
+        writeHandshakeReply(wireOut, Protocol.HANDSHAKE_ACCEPTED, 2, 1, 2, engine.engineId(), Protocol.SUPPORTED_FEATURES, "");
+
+        // 1. TEST -> TEST_REPLY with error
+        ByteArrayOutputStream testReq = new ByteArrayOutputStream();
+        DataOutputStream td = new DataOutputStream(testReq);
+        td.writeInt(101);
+        Protocol.writeString(td, "{\"op\":\"reattach-view\"}");
+        writeFrame(wireOut, Protocol.TEST, testReq.toByteArray());
+
+        // 2. DISK_SPACE -> DISK_SPACE_REPLY with error
+        ByteArrayOutputStream diskReq = new ByteArrayOutputStream();
+        DataOutputStream dd = new DataOutputStream(diskReq);
+        dd.writeInt(0);
+        dd.writeInt(102);
+        Protocol.writeString(dd, "/data");
+        writeFrame(wireOut, Protocol.DISK_SPACE, diskReq.toByteArray());
+
+        // 3. HOST_CALL CALL_CALL -> HOST(HOST_REPLY) with ok=0
+        ByteArrayOutputStream hostReq = new ByteArrayOutputStream();
+        DataOutputStream hd = new DataOutputStream(hostReq);
+        hd.writeByte(Protocol.CALL_CALL);
+        hd.writeInt(103);
+        Protocol.writeString(hd, "ping");
+        Protocol.writeString(hd, "{}");
+        hd.writeByte(0);
+        writeFrame(wireOut, Protocol.HOST_CALL, hostReq.toByteArray());
+
+        // 4. FOLDER -> FOLDER_REPLY with error
+        ByteArrayOutputStream folderReq = new ByteArrayOutputStream();
+        DataOutputStream fd = new DataOutputStream(folderReq);
+        fd.writeInt(104);
+        fd.writeByte(Protocol.FOLDER_LIST);
+        writeFrame(wireOut, Protocol.FOLDER, folderReq.toByteArray());
+
+        // 5. FETCH -> FETCHED(FETCHED_DONE) with error
+        ByteArrayOutputStream fetchReq = new ByteArrayOutputStream();
+        DataOutputStream fed = new DataOutputStream(fetchReq);
+        fed.writeInt(105);
+        fed.writeByte(Protocol.FETCH_START);
+        writeFrame(wireOut, Protocol.FETCH, fetchReq.toByteArray());
+        wireOut.flush();
+
+        // Read TEST_REPLY
+        int kind = wireIn.readUnsignedByte();
+        byte[] payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.TEST_REPLY, "expected TEST_REPLY, got " + kind);
+        DataInputStream r1 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(r1.readInt() == 101 && !Protocol.readString(r1).isEmpty(), "bad TEST_REPLY error");
+
+        // Read DISK_SPACE_REPLY
+        kind = wireIn.readUnsignedByte();
+        payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.DISK_SPACE_REPLY, "expected DISK_SPACE_REPLY, got " + kind);
+        DataInputStream r2 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(r2.readInt() == 0 && r2.readInt() == 102 && !Protocol.readString(r2).isEmpty(), "bad DISK_SPACE_REPLY error");
+
+        // Read HOST(HOST_REPLY)
+        kind = wireIn.readUnsignedByte();
+        payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.HOST, "expected HOST, got " + kind);
+        DataInputStream r3 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(r3.readUnsignedByte() == Protocol.HOST_REPLY && r3.readInt() == 103 && r3.readUnsignedByte() == 0 && !Protocol.readString(r3).isEmpty(), "bad HOST_REPLY error");
+
+        // Read FOLDER_REPLY
+        kind = wireIn.readUnsignedByte();
+        payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.FOLDER_REPLY, "expected FOLDER_REPLY, got " + kind);
+        DataInputStream r4 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(r4.readInt() == 104 && !Protocol.readString(r4).isEmpty(), "bad FOLDER_REPLY error");
+
+        // Read FETCHED
+        kind = wireIn.readUnsignedByte();
+        payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.FETCHED, "expected FETCHED, got " + kind);
+        DataInputStream r5 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(r5.readInt() == 105 && r5.readUnsignedByte() == Protocol.FETCHED_DONE && !Protocol.readString(r5).isEmpty(), "bad FETCHED error");
+
+        toEngine.close();
+        engine.destroy();
     }
 
     /**

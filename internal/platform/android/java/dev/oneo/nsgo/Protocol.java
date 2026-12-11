@@ -385,7 +385,6 @@ final class Protocol {
             case CANVAS_IMAGE:
             case COOKIES:
             case SCAN:
-            case DISK_SPACE:
                 return readIntAt(payload, 0);
             case WANT_FRAME:
                 return payload.length >= 4 ? readIntAt(payload, 0) : 0;

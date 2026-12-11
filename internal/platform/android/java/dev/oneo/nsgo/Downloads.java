@@ -48,6 +48,17 @@ final class Downloads {
         this.out = out;
     }
 
+    /** Cancels in-flight downloads and shuts down the download pool when the engine ends. */
+    void close() {
+        for (Download d : running.values()) {
+            d.cancelled = true;
+            HttpURLConnection c = d.connection;
+            if (c != null) c.disconnect();
+        }
+        running.clear();
+        pool.shutdownNow();
+    }
+
     /** Reads a FETCH message on the reader thread. */
     void message(DataInputStream in) throws IOException {
         int id = in.readInt();

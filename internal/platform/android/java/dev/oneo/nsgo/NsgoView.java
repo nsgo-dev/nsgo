@@ -1071,6 +1071,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void attachRunningEngine(boolean requireReset) {
+        if (!engine.hasProcessHandler()) {
+            engine.setProcessHandler(createProcessHandler(engine));
+        }
         engine.text.registerSurface(surface, density);
         long assigned = engine.attachSurface(surface, this);
         attached = true;
@@ -1296,7 +1299,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             startProcess();
         }
         // Install process-wide services on the engine using only application Context (zero View/Activity refs).
-        engine.setProcessHandler(createProcessHandler(engine));
+        if (!engine.hasProcessHandler()) {
+            engine.setProcessHandler(createProcessHandler(engine));
+        }
         // The first environment already carries the default network.
         watchNetwork();
         // The host's handlers and tokens come before the app starts.
@@ -1314,7 +1319,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /** Creates a process-wide message handler that retains only the application Context and NsgoEngine. */
-    private static NsgoEngine.ProcessHandler createProcessHandler(NsgoEngine engine) {
+    static NsgoEngine.ProcessHandler createProcessHandler(NsgoEngine engine) {
         final Context appContext = engine.applicationContext();
         final Handler main = new Handler(Looper.getMainLooper());
         final ExecutorService ioPool = Executors.newFixedThreadPool(2, r -> {
@@ -1322,6 +1327,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             t.setDaemon(true);
             return t;
         });
+        final FolderHandles folderHandles = new FolderHandles((tree, document) ->
+                Services.openDocument(appContext, tree, document));
+        final Downloads downloads = new Downloads(engine::write);
         return new NsgoEngine.ProcessHandler() {
             @Override
             public boolean onProcessMessage(int kind, byte[] payload) {
@@ -1330,6 +1338,27 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     switch (kind) {
                         case Protocol.SECRET:
                             Secrets.answer(appContext, message, reply -> engine.write(Protocol.SECRET_REPLY, reply));
+                            return true;
+                        case Protocol.DISK_SPACE:
+                            ioPool.execute(() -> answerDiskSpace(appContext, engine, message));
+                            return true;
+                        case Protocol.FOLDER:
+                            ioPool.execute(() -> answerFolder(appContext, engine, folderHandles, message));
+                            return true;
+                        case Protocol.FETCH:
+                            downloads.message(message);
+                            return true;
+                        case Protocol.FONTS:
+                            loadFonts(appContext, message);
+                            return true;
+                        case Protocol.FONT_DATA:
+                            loadFontData(appContext, message);
+                            return true;
+                        case Protocol.LIVE_UPDATE:
+                            main.post(() -> {
+                                LiveUpdates.apply(appContext, engine.currentActivityFor(0), engine.liveActionToken(), payload);
+                                engine.write(Protocol.LIVE_REPORT, LiveUpdates.state(appContext));
+                            });
                             return true;
                         case Protocol.SHADER_RELEASE: {
                             int[] ids = new int[message.readInt()];
@@ -1363,6 +1392,20 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                             report -> engine.write(Protocol.PURCHASE_REPLY, report)));
                                     return true;
                                 }
+                                case Protocol.EXT_CLIPBOARD: {
+                                    int op = message.readUnsignedByte();
+                                    boolean sensitive = (message.readUnsignedByte() & 1) != 0;
+                                    String text = Protocol.readString(message);
+                                    main.post(() -> {
+                                        ClipboardManager cm = appContext.getSystemService(ClipboardManager.class);
+                                        if (op == Protocol.CLIPBOARD_SET) {
+                                            Services.setClipboardText(cm, text, sensitive);
+                                        } else if (op == Protocol.CLIPBOARD_CLEAR) {
+                                            Services.clearClipboardText(cm, text);
+                                        }
+                                    });
+                                    return true;
+                                }
                                 default:
                                     return false;
                             }
@@ -1378,6 +1421,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
             @Override
             public void onEngineClosed() {
+                downloads.close();
+                folderHandles.closeAll();
                 ioPool.shutdownNow();
             }
         };
@@ -2752,14 +2797,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     /** Loads the app's font files from the assets as Typefaces of their families, before any text. */
     private void fonts(DataInputStream in) throws IOException {
+        loadFonts(getContext().getApplicationContext(), in);
+    }
+
+    private static void loadFonts(Context appContext, DataInputStream in) throws IOException {
         for (int i = 0, n = in.readInt(); i < n; i++) {
             String path = Protocol.readString(in), family = Protocol.readString(in);
             int weight = in.readUnsignedShort();
             boolean italic = in.readUnsignedByte() != 0;
             try {
-                android.graphics.Typeface typeface = android.graphics.Typeface.createFromAsset(getContext().getAssets(), path);
-                Object font = Text.assetFont(getContext().getAssets(), path, weight, italic);
-                Text.register(family, weight, italic, typeface, font, getContext().getAssets(), path, null);
+                android.graphics.Typeface typeface = android.graphics.Typeface.createFromAsset(appContext.getAssets(), path);
+                Object font = Text.assetFont(appContext.getAssets(), path, weight, italic);
+                Text.register(family, weight, italic, typeface, font, appContext.getAssets(), path, null);
             } catch (RuntimeException e) {
                 Log.w(TAG, "font " + path + ": " + e);
             }
@@ -2771,13 +2820,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * its bytes go to the cache first, named by their hash.
      */
     private void fontData(DataInputStream in) throws IOException {
+        loadFontData(getContext().getApplicationContext(), in);
+    }
+
+    private static void loadFontData(Context appContext, DataInputStream in) throws IOException {
         String family = Protocol.readString(in);
         int weight = in.readUnsignedShort();
         boolean italic = in.readUnsignedByte() != 0;
         byte[] data = new byte[in.readInt()];
         in.readFully(data);
         try {
-            java.io.File dir = new java.io.File(getContext().getCacheDir(), "nsgo-fonts");
+            java.io.File dir = new java.io.File(appContext.getCacheDir(), "nsgo-fonts");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot make " + dir);
             java.io.File file = new java.io.File(dir, Integer.toHexString(java.util.Arrays.hashCode(data)) + "-"
                     + data.length + ".font");
@@ -2950,13 +3003,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void diskSpace(DataInputStream in) {
+        if (engine != null) answerDiskSpace(getContext().getApplicationContext(), engine, in);
+    }
+
+    private static void answerDiskSpace(Context appContext, NsgoEngine engine, DataInputStream in) {
         try {
             int from = in.readInt(), count = in.readInt();
             String path = Protocol.readString(in);
             long total = 0, available = 0;
             String error = "";
             try {
-                StorageManager storage = getContext().getSystemService(StorageManager.class);
+                StorageManager storage = appContext.getSystemService(StorageManager.class);
                 available = storage.getAllocatableBytes(storage.getUuidForPath(new File(path)));
                 total = new StatFs(path).getTotalBytes();
             } catch (IOException | RuntimeException failure) {
@@ -2969,7 +3026,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(out, error);
             out.writeLong(total);
             out.writeLong(available);
-            write(Protocol.DISK_SPACE_REPLY, bytes.toByteArray());
+            engine.write(Protocol.DISK_SPACE_REPLY, bytes.toByteArray());
         } catch (IOException failure) {
             Log.w(TAG, "disk space request", failure);
         }
@@ -3013,6 +3070,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * asks, its answer after the request's number and an error, "" for none.
      */
     private void folder(DataInputStream in) {
+        if (engine != null) answerFolder(getContext().getApplicationContext(), engine, folderHandles, in);
+    }
+
+    private static void answerFolder(Context context, NsgoEngine engine, FolderHandles folderHandles, DataInputStream in) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         int id = 0;
@@ -3021,7 +3082,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             int op = in.readUnsignedByte();
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             DataOutputStream b = new DataOutputStream(body);
-            Context context = getContext().getApplicationContext();
             try {
                 if (op == Protocol.FOLDER_LIST) {
                     String tree = Protocol.readString(in), document = Protocol.readString(in);
@@ -3063,7 +3123,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
-        write(Protocol.FOLDER_REPLY, bytes.toByteArray());
+        engine.write(Protocol.FOLDER_REPLY, bytes.toByteArray());
     }
 
     /** Selects a tab through the same click listener as a tap. */

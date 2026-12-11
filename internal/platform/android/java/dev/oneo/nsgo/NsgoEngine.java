@@ -13,6 +13,7 @@ import android.util.Log;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -20,6 +21,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +98,8 @@ public final class NsgoEngine {
     private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
+    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) without preventing GC. */
+    private volatile WeakReference<Listener> detachedPrimary;
 
     private Process process;
     private LocalSocket socket;
@@ -201,7 +205,7 @@ public final class NsgoEngine {
             Activity a = target.currentActivity();
             if (a != null) return a;
         }
-        Listener fallback = anyListener();
+        Listener fallback = anyAttachedListener();
         return fallback != null ? fallback.currentActivity() : null;
     }
 
@@ -261,6 +265,11 @@ public final class NsgoEngine {
     /** Installs a process-wide message handler (must not retain any Activity or NsgoView). */
     void setProcessHandler(ProcessHandler handler) {
         processHandler = handler;
+    }
+
+    /** Reports whether a process-wide message handler is currently installed. */
+    boolean hasProcessHandler() {
+        return processHandler != null;
     }
 
     /** Allocates a unique surface ID for an independent attached NsgoView. */
@@ -432,6 +441,7 @@ public final class NsgoEngine {
             throw new IllegalStateException("surface " + surfaceId + " already has an attached NsgoView; detach it first or attach a new surface ID");
         }
         surfaces.put(surfaceId, next);
+        if (surfaceId == 0) detachedPrimary = null;
         if (logRecipient == null || surfaceId == 0) logRecipient = next;
         long generation = nextGeneration(surfaceId);
         startReadersLocked();
@@ -445,9 +455,11 @@ public final class NsgoEngine {
      */
     synchronized long detachSurface(int surfaceId, Listener current) {
         if (current != null) {
-            surfaces.remove(surfaceId, current);
+            if (surfaces.remove(surfaceId, current) && surfaceId == 0) {
+                detachedPrimary = new WeakReference<>(current);
+            }
             if (logRecipient == current) {
-                logRecipient = anyListener();
+                logRecipient = anyAttachedListener();
             }
         }
         return nextGeneration(surfaceId);
@@ -494,11 +506,18 @@ public final class NsgoEngine {
         }
     }
 
-    private Listener anyListener() {
+    private Listener anyAttachedListener() {
         Listener primary = surfaces.get(0);
         if (primary != null) return primary;
         for (Listener l : surfaces.values()) return l;
         return null;
+    }
+
+    private Listener anyListener() {
+        Listener attached = anyAttachedListener();
+        if (attached != null) return attached;
+        WeakReference<Listener> ref = detachedPrimary;
+        return ref != null ? ref.get() : null;
     }
 
     private Listener surfaceListener(int surfaceId) {
@@ -521,7 +540,7 @@ public final class NsgoEngine {
             sink.onLog(line);
             return;
         }
-        Listener fallback = anyListener();
+        Listener fallback = anyAttachedListener();
         if (fallback != null) {
             fallback.onLog(line);
         } else {
@@ -634,6 +653,7 @@ public final class NsgoEngine {
             if (!readerStarted) {
                 idle = snapshotListeners();
                 surfaces.clear();
+                detachedPrimary = null;
                 logRecipient = null;
                 handler = processHandler;
                 processHandler = null;
@@ -723,7 +743,7 @@ public final class NsgoEngine {
                 }
                 if (message.kind == Protocol.BATCH) {
                     int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
-                    Listener target = targetId >= 0 ? surfaceListener(targetId) : anyListener();
+                    Listener target = targetId >= 0 ? surfaceListener(targetId) : anyAttachedListener();
                     if (target != null) {
                         for (int i = 0; i < pendingPixels.size(); i++) {
                             target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
@@ -736,7 +756,11 @@ public final class NsgoEngine {
                 int targetId = Protocol.surfaceIdOfMessage(message.kind, message.payload);
                 if (targetId >= 0) {
                     Listener target = surfaceListener(targetId);
-                    if (target != null) target.onMessage(message.kind, message.payload);
+                    if (target != null) {
+                        target.onMessage(message.kind, message.payload);
+                    } else {
+                        handleUnroutedMessage(message.kind, message.payload, true);
+                    }
                     continue;
                 }
                 ProcessHandler handler = processHandler;
@@ -746,6 +770,8 @@ public final class NsgoEngine {
                 Listener fallback = anyListener();
                 if (fallback != null) {
                     fallback.onMessage(message.kind, message.payload);
+                } else {
+                    handleUnroutedMessage(message.kind, message.payload, false);
                 }
             }
             bulk.end();
@@ -768,6 +794,7 @@ public final class NsgoEngine {
             if (socket != null) AndroidHostDev.closeSocket(socket);
             attached = snapshotListeners();
             surfaces.clear();
+            detachedPrimary = null;
             handler = processHandler;
             processHandler = null;
             detachedBridge = billingBridge;
@@ -786,6 +813,180 @@ public final class NsgoEngine {
         for (Listener l : attached) {
             l.onProcessEnded(failure);
         }
+    }
+
+    /**
+     * Logs an unrouted Go-to-Java message and answers request-response messages with an error
+     * so Go callers do not wait for a timeout when no view or process handler is present.
+     */
+    private void handleUnroutedMessage(int kind, byte[] payload, boolean surfaceScoped) {
+        final String noView = "no view attached";
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+            switch (kind) {
+                case Protocol.TEST: {
+                    int id = in.readInt();
+                    Log.w(TAG, "unrouted TEST request " + id + ": " + noView);
+                    writeUnroutedReply(Protocol.TEST_REPLY, out -> {
+                        out.writeInt(id);
+                        Protocol.writeString(out, noView);
+                        Protocol.writeString(out, "");
+                    });
+                    return;
+                }
+                case Protocol.HOST_CALL: {
+                    int op = in.readUnsignedByte();
+                    if (op == Protocol.CALL_CALL) {
+                        int id = in.readInt();
+                        Protocol.readString(in); // name
+                        Protocol.readString(in); // data
+                        boolean post = in.readUnsignedByte() != 0;
+                        Log.w(TAG, "unrouted HOST_CALL " + id + ": " + noView);
+                        if (!post) {
+                            writeUnroutedReply(Protocol.HOST, out -> {
+                                out.writeByte(Protocol.HOST_REPLY);
+                                out.writeInt(id);
+                                out.writeByte(0);
+                                Protocol.writeString(out, noView);
+                            });
+                        }
+                    } else if (op == Protocol.CALL_OPEN_URL) {
+                        int id = in.readInt();
+                        Log.w(TAG, "unrouted HOST_CALL openUrl " + id + ": " + noView);
+                        writeUnroutedReply(Protocol.HOST, out -> {
+                            out.writeByte(Protocol.HOST_URL_ANSWER);
+                            out.writeInt(id);
+                            out.writeByte(0);
+                        });
+                    } else {
+                        Log.w(TAG, "unrouted HOST_CALL op=" + op + ": " + noView);
+                    }
+                    return;
+                }
+                case Protocol.DISK_SPACE: {
+                    int from = in.readInt();
+                    int count = in.readInt();
+                    Log.w(TAG, "unrouted DISK_SPACE request " + count + ": " + noView);
+                    writeUnroutedReply(Protocol.DISK_SPACE_REPLY, out -> {
+                        out.writeInt(from);
+                        out.writeInt(count);
+                        Protocol.writeString(out, noView);
+                        out.writeLong(0L);
+                        out.writeLong(0L);
+                    });
+                    return;
+                }
+                case Protocol.FOLDER: {
+                    int id = in.readInt();
+                    Log.w(TAG, "unrouted FOLDER request " + id + ": " + noView);
+                    writeUnroutedReply(Protocol.FOLDER_REPLY, out -> {
+                        out.writeInt(id);
+                        Protocol.writeString(out, noView);
+                    });
+                    return;
+                }
+                case Protocol.FETCH: {
+                    int id = in.readInt();
+                    int op = in.readUnsignedByte();
+                    Log.w(TAG, "unrouted FETCH request " + id + " op=" + op + ": " + noView);
+                    if (op != Protocol.FETCH_CANCEL) {
+                        writeUnroutedReply(Protocol.FETCHED, out -> {
+                            out.writeInt(id);
+                            out.writeByte(Protocol.FETCHED_DONE);
+                            Protocol.writeString(out, noView);
+                        });
+                    }
+                    return;
+                }
+                case Protocol.SECRET: {
+                    int id = in.readInt();
+                    Log.w(TAG, "unrouted SECRET request " + id + ": " + noView);
+                    writeUnroutedReply(Protocol.SECRET_REPLY, out -> {
+                        out.writeInt(id);
+                        Protocol.writeString(out, noView);
+                        out.writeByte(0);
+                        out.writeInt(0);
+                    });
+                    return;
+                }
+                case Protocol.COOKIES: {
+                    int from = in.readInt();
+                    int count = in.readInt();
+                    int op = in.readUnsignedByte();
+                    String url = op == Protocol.COOKIES_LIST ? Protocol.readString(in) : "";
+                    Log.w(TAG, "unrouted COOKIES request " + count + " for surface " + from + ": " + noView);
+                    writeUnroutedReply(Protocol.COOKIES_SET, out -> {
+                        out.writeInt(from);
+                        out.writeInt(count);
+                        Protocol.writeString(out, noView);
+                        out.writeByte(op);
+                        if (op == Protocol.COOKIES_LIST) {
+                            Protocol.writeString(out, url);
+                            Protocol.writeString(out, "");
+                        }
+                    });
+                    return;
+                }
+                case Protocol.SCAN: {
+                    int from = in.readInt();
+                    int count = in.readInt();
+                    int op = in.readUnsignedByte();
+                    Log.w(TAG, "unrouted SCAN request " + count + " for surface " + from + ": " + noView);
+                    if (op == Protocol.SCAN_START) {
+                        writeUnroutedReply(Protocol.SCAN_REPORT, out -> {
+                            out.writeInt(from);
+                            out.writeInt(count);
+                            out.writeByte(Protocol.SCAN_FAILED);
+                            Protocol.writeString(out, noView);
+                        });
+                    }
+                    return;
+                }
+                case Protocol.EXTENDED: {
+                    if (payload.length < 1) return;
+                    int ext = in.readUnsignedByte();
+                    if (ext == Protocol.EXT_PLAY_UPDATE) {
+                        int from = in.readInt();
+                        int count = in.readInt();
+                        Log.w(TAG, "unrouted EXT_PLAY_UPDATE request " + count + " for surface " + from + ": " + noView);
+                        writeUnroutedReply(Protocol.PLAY_UPDATE_REPLY, out -> {
+                            out.writeInt(from);
+                            out.writeInt(count);
+                            out.writeBoolean(false);
+                            Protocol.writeString(out, noView);
+                        });
+                        return;
+                    }
+                    if (ext == Protocol.EXT_ASSET_READ) {
+                        long id = in.readLong();
+                        Log.w(TAG, "unrouted EXT_ASSET_READ request " + id + ": " + noView);
+                        writeUnroutedReply(Protocol.ASSET_REPLY, out -> {
+                            out.writeLong(id);
+                            out.writeByte(Protocol.ASSET_FAILED);
+                            Protocol.writeString(out, noView);
+                        });
+                        return;
+                    }
+                    if (!surfaceScoped) {
+                        Log.w(TAG, "dropping unrouted extended message ext=" + ext + ": " + noView);
+                    }
+                    return;
+                }
+                default:
+                    if (!surfaceScoped) {
+                        Log.w(TAG, "dropping unrouted message kind=" + kind + ": " + noView);
+                    }
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "unrouted message kind=" + kind + " could not be answered", e);
+        }
+    }
+
+    private void writeUnroutedReply(int kind, Protocol.Body body) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        body.write(out);
+        write(kind, bytes.toByteArray());
     }
 
     private void log(Process running) {
