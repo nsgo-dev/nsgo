@@ -305,7 +305,9 @@ type App struct {
 	ClipboardChangeCount int64
 	// ClipboardSensitive says the app marked the text it last put on the clipboard a secret (core.ClipboardOptions.Sensitive). An expiring write empties Clipboard once Advance passes its Expire, unless the test changed it since.
 	ClipboardSensitive bool
-	Announced          []string
+	// clipboardWritten is the ClipboardChangeCount the app's last text write left (driver.MemoryClipboard.Written).
+	clipboardWritten int64
+	Announced        []string
 	// selectedArea, selectedText and selectedItem remember the active selection area and its copy payload set by SelectText or SelectTextRange, for mod+c, mod+a and Escape in headless tests.
 	selectedArea driver.NodeID
 	selectedText string

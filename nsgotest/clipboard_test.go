@@ -193,3 +193,78 @@ func TestClipboardExpiryKeepsALaterCopy(t *testing.T) {
 		t.Fatalf("clipboard %q, want the later copy kept", app.Clipboard)
 	}
 }
+
+func TestClipboardCopyingAgainRestartsTheExpiry(t *testing.T) {
+	var cx *core.Scope
+	app := Start(t, func(c *core.Scope) core.Node {
+		cx = c
+		return core.Text{Content: "token"}
+	})
+	app.Post(func() { cx.SetClipboard("token", core.ClipboardOptions{Expire: time.Minute}) })
+	app.Settle()
+	app.Advance(50 * time.Second)
+	// The same text copied again with an expiry of its own: the first expiry no longer applies.
+	app.Post(func() { cx.SetClipboard("token", core.ClipboardOptions{Expire: time.Minute}) })
+	app.Settle()
+	app.Advance(20 * time.Second)
+	if app.Clipboard != "token" {
+		t.Fatalf("clipboard %q 70s after the first copy, want the second copy kept", app.Clipboard)
+	}
+	app.Advance(40 * time.Second)
+	if app.Clipboard != "" {
+		t.Fatalf("clipboard %q after the second copy expired, want it empty", app.Clipboard)
+	}
+
+	// A plain copy of the same text cancels the expiry.
+	app.Post(func() { cx.SetClipboard("token", core.ClipboardOptions{Expire: time.Minute}) })
+	app.Settle()
+	app.Post(func() { cx.SetClipboard("token") })
+	app.Settle()
+	app.Advance(2 * time.Minute)
+	if app.Clipboard != "token" {
+		t.Fatalf("clipboard %q, want the plain copy kept", app.Clipboard)
+	}
+}
+
+func TestClipboardExpiryKeepsTheUsersCopyOfTheSameText(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{Role: core.RoleButton, Label: "copy", TestID: "copy", OnPress: func(core.PressEvent) {
+				cx.SetClipboard("token", core.ClipboardOptions{Expire: time.Minute})
+			}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}},
+			core.Input{TestID: "field", DefaultValue: "token", Style: core.Style{Height: core.Pt(40)}},
+		}}
+	})
+	app.Press("id:copy")
+	// The user copies the same text from a field.
+	app.Focus("id:field")
+	app.Key("mod+a")
+	app.Key("mod+c")
+	app.Advance(2 * time.Minute)
+	if app.Clipboard != "token" {
+		t.Fatalf("clipboard %q, want the user's copy kept", app.Clipboard)
+	}
+}
+
+func TestClipboardExpiryOutlivesTheWindowThatCopied(t *testing.T) {
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "main"} })
+		cx.OpenWindow(core.WindowOptions{Title: "Detail", Width: 200, Height: 120}, func(cx *core.Scope) core.Node {
+			return core.View{Role: core.RoleButton, Label: "copy", TestID: "copy", OnPress: func(core.PressEvent) {
+				cx.SetClipboard("s3cret", core.ClipboardOptions{Sensitive: true, Expire: time.Minute})
+			}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	detail := app.Surface("title:Detail")
+	detail.Press("id:copy")
+	if app.Clipboard != "s3cret" {
+		t.Fatalf("clipboard %q, want the secret", app.Clipboard)
+	}
+	if !detail.Close() {
+		t.Fatal("the detail window did not close")
+	}
+	app.Advance(time.Minute)
+	if app.Clipboard != "" {
+		t.Fatalf("clipboard %q after the secret expired with its window closed, want it empty", app.Clipboard)
+	}
+}

@@ -43,6 +43,7 @@ func (cx *Scope) WriteClipboardItems(items []ClipboardItem, done ...func(error))
 		return
 	}
 	item := driver.MountItem{Kind: driver.ItemSetClipboardItems, Payload: driver.CloneClipboardItems(items)}
+	t.rt.clipboardWritten()
 	if complete != nil {
 		t.request(cx, item, func(ev driver.Event) {
 			result, _ := ev.Data.(driver.ClipboardResult)
@@ -76,6 +77,7 @@ func (cx *Scope) WriteClipboardFiles(paths []string, done ...func(error)) {
 		cleaned[i] = filepath.Clean(path)
 	}
 	item := driver.MountItem{Kind: driver.ItemSetClipboardFiles, Payload: cleaned}
+	t.rt.clipboardWritten()
 	if complete != nil {
 		t.request(cx, item, func(ev driver.Event) {
 			result, _ := ev.Data.(driver.ClipboardResult)

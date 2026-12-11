@@ -964,6 +964,8 @@ type MemoryClipboard struct {
 	ChangeCount int64
 	// Sensitive says the app marked the text it last set a secret (ItemSetClipboard's On).
 	Sensitive bool
+	// Written is the ChangeCount the last ItemSetClipboard left, which an ItemClearClipboard needs the clipboard still at, as a platform records its own last write: a host that applies the user's copy through Take sets it back to 0, so an expiry never takes the user's copy of the same text.
+	Written int64
 }
 
 // Take applies it when it is a clipboard item and reports whether it is:
@@ -976,10 +978,11 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 		c.Items = []ClipboardItem{{Representations: []ClipboardRepresentation{{Type: "public.utf8-plain-text", Data: []byte(it.Value)}}}}
 		c.Sensitive = it.On
 		c.ChangeCount++
+		c.Written = c.ChangeCount
 	case ItemClearClipboard:
-		// What was copied since, the same text aside, stays.
-		if it.Value != "" && c.Text == it.Value {
-			c.Text, c.Items, c.Sensitive = "", nil, false
+		// What was copied since, the same text included, stays.
+		if it.Value != "" && c.Text == it.Value && c.Written != 0 && c.Written == c.ChangeCount {
+			c.Text, c.Items, c.Sensitive, c.Written = "", nil, false, 0
 			c.ChangeCount++
 		}
 	case ItemSetClipboardImage:

@@ -31,6 +31,13 @@ cx.ReadClipboard(func(text string) { pasted.Set(text) })
 cx.SetClipboard("Hello")
 ```
 
+- 密码、令牌这类机密用 `ClipboardOptions` 写入：`Sensitive` 在平台支持时让它不进剪贴板历史、剪贴板管理器和其他设备，`Expire` 在指定时间后若剪贴板仍是这段文本就清空它：
+
+```go
+cx.SetClipboard(token, core.ClipboardOptions{Sensitive: true, Expire: time.Minute})
+```
+
+  iOS 自己让它过期，应用挂起后也有效；其他平台由引擎在应用运行期间清空，无论是应用的哪个窗口复制的。Android 只允许拥有输入焦点的应用检查剪贴板，所以在应用处于后台时到期的内容，会在应用回到前台时清空。再次复制（包括相同文本）会取消之前的过期。Web 没有标记，只在页面已能读取剪贴板时才清空；HarmonyOS 和小程序暂时都不支持。测试用 `App.ClipboardSensitive` 读取标记，`Advance` 越过过期时间后剪贴板为空。
 - `SetClipboardImage` 和 `ReadClipboardImage` 处理图片。
 - 在桌面上，`WriteClipboardFiles` 像文件管理器一样复制文件：
 

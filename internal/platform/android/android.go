@@ -1984,8 +1984,23 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	if fn, ok := andAudioLimit.Get(); ok {
 		b = fn(s, v.id, b)
 	}
-	// A runtime that reads extClipboard takes every text write through it, so writes keep their order.
+	// A runtime that reads extClipboard takes every text write and clear through it, so text writes keep their order among themselves. An image, items or files write stays in the batch, and as each write replaces the clipboard, the commit's last write decides what it holds: when that is text after another kind, the extClipboard messages go after the batch, else before it.
 	clipboardExt := s.protocolFeatures.Load()&featClipboard != 0
+	var clipboardAfter []driver.MountItem
+	if clipboardExt {
+		otherWrite, textLast := false, false
+		for i := range b.Items {
+			switch b.Items[i].Kind {
+			case driver.ItemSetClipboard:
+				textLast = true
+			case driver.ItemSetClipboardImage, driver.ItemSetClipboardItems, driver.ItemSetClipboardFiles:
+				otherWrite, textLast = true, false
+			}
+		}
+		if otherWrite && textLast {
+			clipboardAfter = []driver.MountItem{}
+		}
+	}
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. A test's observer may hold the batch, so filter these items from a copy.
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
@@ -2039,14 +2054,12 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 						Data:  &driver.PurchaseAnswer{Error: driver.PurchasesUnavailable},
 					})
 				}
-			case driver.ItemSetClipboard:
-				// Without extClipboard the write stays in the batch, unmarked.
-				if clipboardExt {
-					s.sendClipboard(clipboardSet, it.Value, it.On)
-				}
-			case driver.ItemClearClipboard:
-				if clipboardExt {
-					s.sendClipboard(clipboardClear, it.Value, false)
+			case driver.ItemSetClipboard, driver.ItemClearClipboard:
+				// Without extClipboard a text write stays in the batch, unmarked, and a clear is dropped.
+				if clipboardAfter != nil {
+					clipboardAfter = append(clipboardAfter, it)
+				} else if clipboardExt {
+					s.sendClipboardItem(it)
 				}
 			case driver.ItemTrimMemory:
 				imageload.Trim()
@@ -2129,6 +2142,9 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		// Keep these batches ahead of the next commit to this tree.
 		batch = &driver.MountBatch{Root: b.Root, Items: pending}
 		first, requests, nativeItems, frames, canvasesMap = false, nil, nil, nil, nil
+	}
+	for i := range clipboardAfter {
+		s.sendClipboardItem(clipboardAfter[i])
 	}
 	s.releasePrograms()
 	if fn, ok := andAudioStage.Get(); ok {
@@ -2493,9 +2509,13 @@ func cloudStorageUnavailable(command []byte) []byte {
 // errNoExtendedMessages is sendExtended's error for a runtime that does not read msgExtended messages, built before them; the caller does without the message.
 var errNoExtendedMessages = errors.New("the Android runtime does not read extended messages")
 
-// sendClipboard sends an extClipboard message; only a runtime that negotiated featClipboard gets one.
-func (s *surface) sendClipboard(op byte, text string, sensitive bool) {
-	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, text, sensitive) }); err != nil {
+// sendClipboardItem sends an ItemSetClipboard or ItemClearClipboard as an extClipboard message; only a runtime that negotiated featClipboard gets one.
+func (s *surface) sendClipboardItem(it driver.MountItem) {
+	op, sensitive := clipboardSet, it.On
+	if it.Kind == driver.ItemClearClipboard {
+		op, sensitive = clipboardClear, false
+	}
+	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, it.Value, sensitive) }); err != nil {
 		log.Print("nsgo: clipboard: ", err)
 	}
 }

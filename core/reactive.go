@@ -375,6 +375,8 @@ type runtime struct {
 	dev *devState
 	// guide is the permission guide showing, one per engine.
 	guide *permissionGuide
+	// clipboardExpiry stops the pending expiry of the app's last clipboard write (ClipboardOptions.Expire), nil without one.
+	clipboardExpiry func() bool
 	// quits are the OnQuit handlers, oldest first.
 	quits []*quitHandler
 	// quitRequests are the handlers for user-initiated quit requests.

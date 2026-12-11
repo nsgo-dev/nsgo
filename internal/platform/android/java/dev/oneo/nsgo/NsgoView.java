@@ -812,6 +812,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         environment();
         videoPictureInPicture.windowChanged();
         if (hasFocus && overlays != null) overlays.returned();
+        // An expired clipboard write the app could not check without focus is cleared now, if the clipboard still holds it.
+        if (hasFocus) Services.retryClipboardClear(clipboard());
         if (hasFocus) (primary == null ? this : primary).playUpdates.resume(activity());
         // The user may have changed RECORD_AUDIO in the system's settings; the first view tells the app.
         if (primary == null) recordingState();

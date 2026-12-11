@@ -1433,9 +1433,9 @@ func (a *App) editSelectionArea(role driver.MenuRole) bool {
 			return false
 		}
 		if a.selectedItem != nil {
-			a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboardItems, Payload: []driver.ClipboardItem{*a.selectedItem}})
+			a.copyAsUser(&driver.MountItem{Kind: driver.ItemSetClipboardItems, Payload: []driver.ClipboardItem{*a.selectedItem}})
 		} else {
-			a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: a.selectedText})
+			a.copyAsUser(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: a.selectedText})
 		}
 		return true
 	case driver.MenuSelectAll:
@@ -1473,7 +1473,7 @@ func (a *App) editField(v *View, role driver.MenuRole) {
 		if left == right || v.Input.Masked {
 			return
 		}
-		a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: v.Text[left:right]})
+		a.copyAsUser(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: v.Text[left:right]})
 		if role == driver.MenuCut {
 			a.edit(v, v.Text[:left]+v.Text[right:])
 		}

@@ -52,10 +52,10 @@ const (
 	contextFromKey = ^uintptr(0) // lParam -1: Shift+F10 or the menu key
 )
 
-// setClipboard puts text on the clipboard.
-func (w *window) setClipboard(text string) {
+// setClipboard puts text on the clipboard and reports whether it did; it does not while another app holds the clipboard open.
+func (w *window) setClipboard(text string) (ok bool) {
 	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
-		return
+		return false
 	}
 	defer closeClipboard.Call()
 	emptyClipboard.Call()
@@ -63,18 +63,20 @@ func (w *window) setClipboard(text string) {
 	size := uintptr(len(units) * 2)
 	h, _, _ := globalAlloc.Call(gmemMoveable, size)
 	if h == 0 {
-		return
+		return false
 	}
 	p, _, _ := globalLock.Call(h)
 	if p == 0 {
 		globalFree.Call(h)
-		return
+		return false
 	}
 	rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&units[0])), size)
 	globalUnlock.Call(h)
 	if r, _, _ := setClipboardData.Call(cfUnicodeText, h); r == 0 {
 		globalFree.Call(h) // the clipboard owns it only on success
+		return false
 	}
+	return true
 }
 
 // clipboard returns the clipboard's text, "" when it holds none.

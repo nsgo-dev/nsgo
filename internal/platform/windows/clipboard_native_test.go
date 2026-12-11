@@ -267,4 +267,29 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 	if got := w.clipboard(); got != "the user's copy" {
 		t.Errorf("the expiry cleared a later copy: %q", got)
 	}
+
+	// A write that fails while another thread holds the clipboard open is not the app's, so its expiry leaves the clipboard alone.
+	held, release, released := make(chan bool), make(chan struct{}), make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		ok, _, _ := openClipboard.Call(0)
+		held <- ok != 0
+		<-release
+		if ok != 0 {
+			closeClipboard.Call()
+		}
+		close(released)
+	}()
+	if !<-held {
+		close(release)
+		t.Fatal("another thread cannot open the clipboard")
+	}
+	w.writeClipboardText("s3cret", false)
+	close(release)
+	<-released
+	w.clearClipboard("s3cret")
+	if got := w.clipboard(); got != "the user's copy" {
+		t.Errorf("the expiry of a failed write cleared another app's copy: %q", got)
+	}
 }

@@ -152,9 +152,10 @@ final class Services {
         data[0] = out.toString();
     }
 
-    /** The text this runtime last put on the clipboard with setClipboardText and its clip's timestamp, so an expiry clears only that; on the UI thread. */
+    /** The text this runtime last put on the clipboard with setClipboardText and its clip's timestamp, so an expiry clears only that, and whether an expiry waits for the window's focus to check it; on the UI thread. */
     private static String clipboardText;
     private static long clipboardStamp;
+    private static boolean clipboardClearPending;
 
     /**
      * Puts text on the clipboard. A sensitive one carries ClipDescription.EXTRA_IS_SENSITIVE, by its key as Android's docs ask before Android 13, so the system's copy preview and keyboards' clipboard suggestions hide it.
@@ -171,18 +172,28 @@ final class Services {
         ClipDescription d = cm.getPrimaryClipDescription();
         clipboardText = text;
         clipboardStamp = d == null ? 0 : d.getTimestamp();
+        clipboardClearPending = false;
     }
 
     /**
-     * Empties the clipboard if it still holds the clip setClipboardText put there for text. The description's timestamp tells a later copy apart without reading the clip, which would show Android's paste notice.
+     * Empties the clipboard if it still holds the clip setClipboardText put there for text. The description's timestamp tells a later copy apart without reading the clip, which would show Android's paste notice. Since Android 10 an app without input focus gets no description, as when the user switched to another app to paste the text, so the clear waits for the window to regain focus (retryClipboardClear).
      */
     static void clearClipboardText(ClipboardManager cm, String text) {
         if (cm == null || text.isEmpty() || !text.equals(clipboardText) || clipboardStamp == 0) return;
         ClipDescription d = cm.getPrimaryClipDescription();
-        if (d == null || d.getTimestamp() != clipboardStamp) return;
-        cm.clearPrimaryClip();
+        if (d == null) {
+            clipboardClearPending = true;
+            return;
+        }
+        if (d.getTimestamp() == clipboardStamp) cm.clearPrimaryClip();
         clipboardText = null;
         clipboardStamp = 0;
+        clipboardClearPending = false;
+    }
+
+    /** Carries out an expiry clearClipboardText left waiting for the window's focus, which it has again. */
+    static void retryClipboardClear(ClipboardManager cm) {
+        if (clipboardClearPending) clearClipboardText(cm, clipboardText);
     }
 
     /**

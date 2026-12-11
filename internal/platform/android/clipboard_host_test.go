@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -68,6 +69,54 @@ func TestMountSendsClipboardWritesByTheirFeature(t *testing.T) {
 		}
 		if !negotiated && (len(clips) != 0 || batchItems != 1) {
 			t.Errorf("not negotiated: extClipboard ops %v, %d batch items; want none and the write in the batch", clips, batchItems)
+		}
+	}
+}
+
+// TestMountKeepsTheLastClipboardWrite checks that the commit's last clipboard write is the one the runtime applies last: text written after an image goes after the batch that carries the image, and text written before one goes ahead of it.
+func TestMountKeepsTheLastClipboardWrite(t *testing.T) {
+	image := driver.MountItem{Kind: driver.ItemSetClipboardImage, Payload: []byte{0x89, 'P', 'N', 'G'}}
+	text := driver.MountItem{Kind: driver.ItemSetClipboard, Value: "s3cret", On: true}
+	for _, tc := range []struct {
+		name  string
+		items []driver.MountItem
+		want  string
+	}{
+		{"text last", []driver.MountItem{image, text}, "batch,clip"},
+		{"image last", []driver.MountItem{text, image}, "clip,batch"},
+	} {
+		pipe, err := os.Create(filepath.Join(t.TempDir(), "batches"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := surface{out: pipe, main: treeView{defaultsSent: true}}
+		s.extendedMessages.Store(true)
+		s.protocolFeatures.Store(featClipboard)
+		s.mount(&s.main, &driver.MountBatch{Root: 1, Items: tc.items})
+		if _, err := pipe.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		wire := bufio.NewReader(pipe)
+		var order []string
+		for {
+			kind, payload, err := readMessage(wire)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := reader{buf: payload}
+			switch {
+			case kind == msgExtended && r.byte() == extClipboard:
+				order = append(order, "clip")
+			case kind == msgBatch:
+				order = append(order, "batch")
+			}
+		}
+		pipe.Close()
+		if got := strings.Join(order, ","); got != tc.want {
+			t.Errorf("%s: messages %s, want %s", tc.name, got, tc.want)
 		}
 	}
 }

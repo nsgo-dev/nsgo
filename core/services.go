@@ -175,7 +175,7 @@ func (cx *Scope) ClearTextSelection() {
 type ClipboardOptions struct {
 	// Sensitive marks the text a secret, such as a password or a token: clipboard history, clipboard managers, other devices and the system's previews of it leave it out where the platform has a way to say so. iOS keeps it on the device (UIPasteboard's local-only option); macOS marks it concealed and transient (nspasteboard.org's types) and keeps it off other devices (Universal Clipboard); Android marks it sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which Android 13 and later honor); Windows keeps it out of the clipboard's history, its cloud sync and clipboard monitors; Linux sets x-kde-passwordManagerHint, which KDE's Klipper and other managers honor. The web, HarmonyOS and mini programs put it on the clipboard unmarked.
 	Sensitive bool
-	// Expire, when positive, empties the clipboard that long after the write if it still holds the text, so whatever was copied since stays. The engine does it while the app runs, as no platform but iOS expires an item itself; on iOS the item also carries the expiration (UIPasteboard's expiration date), which holds if the app is suspended or ends.
+	// Expire, when positive, empties the clipboard that long after the write if it still holds the text, so whatever was copied since stays, and the app's next clipboard write, of the same text too, cancels it. The engine does it while the app runs, whichever of its windows copied; on Android, which lets an app check the clipboard only while one of its windows has the input focus, an expiry that falls while the app is in the background empties it once the app returns to the foreground. No platform but iOS expires an item itself; on iOS the item also carries the expiration (UIPasteboard's expiration date), which holds if the app is suspended or ends.
 	Expire time.Duration
 }
 
@@ -193,15 +193,53 @@ func (cx *Scope) SetClipboard(text string, opts ...ClipboardOptions) {
 	expire := max(o.Expire, 0)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboard, Value: text, On: o.Sensitive, Time: expire})
 	t.changed = true
+	t.rt.clipboardWritten()
 	if expire > 0 && text != "" {
-		// The tree's root holds the timer, so it outlives the scope that copied, such as a screen the user leaves.
-		t.within(t.root, func() {
-			t.root.AfterFunc(expire, func() {
-				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemClearClipboard, Value: text})
-				t.changed = true
-			})
-		})
+		t.rt.expireClipboard(t, text, expire)
 	}
+}
+
+// clipboardWritten cancels the expiry of the app's last clipboard write, which a write replaces.
+func (rt *runtime) clipboardWritten() {
+	if stop := rt.clipboardExpiry; stop != nil {
+		rt.clipboardExpiry = nil
+		stop()
+	}
+}
+
+// expireClipboard arms the expiry of the text t just put on the clipboard. The graph's root holds the timer, as the clipboard is the app's: it outlives the scope and the window that copied, and when that window has closed, an open one sends the clear.
+func (rt *runtime) expireClipboard(t *Tree, text string, expire time.Duration) {
+	rt.run(rt.root, func() {
+		rt.clipboardExpiry = rt.root.AfterFunc(expire, func() {
+			rt.clipboardExpiry = nil
+			if to := rt.clipboardTree(t); to != nil {
+				to.commands = append(to.commands, driver.MountItem{Kind: driver.ItemClearClipboard, Value: text})
+				to.changed = true
+			}
+		})
+	})
+}
+
+// clipboardTree is the tree to send an app-wide clipboard command through: prefer while its window is open, else an open window's, else a tree still the app's without one, nil once there is none.
+func (rt *runtime) clipboardTree(prefer *Tree) *Tree {
+	if !prefer.closed && prefer.window != nil {
+		return prefer
+	}
+	if rt.tree != nil && !rt.tree.closed && rt.tree.window != nil {
+		return rt.tree
+	}
+	for _, o := range rt.surfaces {
+		if !o.closed && o.window != nil {
+			return o
+		}
+	}
+	if !prefer.closed {
+		return prefer
+	}
+	if rt.tree != nil && !rt.tree.closed {
+		return rt.tree
+	}
+	return nil
 }
 
 // SetClipboardImage puts the image data encodes on the system clipboard,
@@ -212,6 +250,7 @@ func (cx *Scope) SetClipboardImage(data []byte) {
 		enableService(t, driver.ClipboardImageEnabler.EnableClipboardImages)
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboardImage, Payload: data})
 		t.changed = true
+		t.rt.clipboardWritten()
 	}
 }
 

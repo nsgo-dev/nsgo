@@ -2127,13 +2127,21 @@ func (a *App) applyClipboard(it *driver.MountItem) {
 	c := driver.MemoryClipboard{
 		Text: a.Clipboard, Image: a.ClipboardImage, Files: a.ClipboardFiles,
 		Items: a.ClipboardItems, ChangeCount: a.ClipboardChangeCount, Sensitive: a.ClipboardSensitive,
+		Written: a.clipboardWritten,
 	}
 	ev, answer, _ := c.Take(it)
 	a.Clipboard, a.ClipboardImage, a.ClipboardFiles = c.Text, c.Image, c.Files
 	a.ClipboardItems, a.ClipboardChangeCount, a.ClipboardSensitive = c.Items, c.ChangeCount, c.Sensitive
+	a.clipboardWritten = c.Written
 	if answer {
 		a.post(ev)
 	}
+}
+
+// copyAsUser applies a copy the user made, as a step's mod+c does, which a platform does not take for the app's own write: an expiry of the app's leaves it.
+func (a *App) copyAsUser(it *driver.MountItem) {
+	a.applyClipboard(it)
+	a.clipboardWritten = 0
 }
 
 // commitComposingOnEnd ends an active headless IME composition on v,
