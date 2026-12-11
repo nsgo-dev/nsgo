@@ -29,6 +29,7 @@ type (
 	fileType         = projectcfg.FileType
 	command          = projectcfg.Command
 	widgetKind       = projectcfg.WidgetKind
+	widgetParameter  = projectcfg.WidgetParameter
 	liveActivities   = projectcfg.LiveActivities
 	appClip          = projectcfg.AppClip
 	storeCompliance  = projectcfg.StoreCompliance

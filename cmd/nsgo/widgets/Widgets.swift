@@ -6,6 +6,8 @@
 // extension's sandbox lets it read. It runs none of the app's code.
 // Kinds.swift, which nsgo build writes, declares the kinds of nsgo.yaml.
 
+import AppIntents
+import CryptoKit
 import ImageIO
 import SwiftUI
 import WidgetKit
@@ -147,6 +149,68 @@ func kindDirectory(_ kind: String) -> URL? {
     return dir.appendingPathComponent(kind, isDirectory: true)
 }
 
+// MARK: Configurations
+
+/// configurationDirectory names the directory of a configuration's timeline in its kind's, as package widget does: "" for no parameter picked, else c- and the first half of the SHA-256 of each picked parameter by name, in byte order, as its name and ID, each its length in UTF-8 bytes, ':' and its bytes.
+func configurationDirectory(_ values: [String: String]) -> String {
+    let picked = values.filter { !$0.value.isEmpty }.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+    if picked.isEmpty { return "" }
+    var data = Data()
+    for (name, id) in picked {
+        for s in [name, id] {
+            data.append(contentsOf: Array("\(s.utf8.count):".utf8))
+            data.append(contentsOf: Array(s.utf8))
+        }
+    }
+    return "c-" + SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
+}
+
+struct WOption: Decodable {
+    let id: String
+    let title: String
+}
+
+struct WOptions: Decodable {
+    let v: Int
+    let options: [WOption]
+}
+
+/// The version of options files this extension reads.
+let optionsVersion = 1
+
+/// widgetOptions are the options the app set for a parameter of a kind (widget.SetOptions), in its order.
+func widgetOptions(kind: String, parameter: String) -> [WOption] {
+    guard let dir = kindDirectory(kind),
+          let data = try? Data(contentsOf: dir.appendingPathComponent("options-\(parameter).json")),
+          let options = try? JSONDecoder().decode(WOptions.self, from: data),
+          options.v <= optionsVersion
+    else { return [] }
+    return options.options
+}
+
+/// NSGoConfigurationIntent is the intent of a kind with parameters, which Kinds.swift declares: values are the IDs the user picked by parameter.
+@available(iOS 17.0, macOS 14.0, *)
+protocol NSGoConfigurationIntent: WidgetConfigurationIntent {
+    var values: [String: String] { get }
+}
+
+/// NSGoIntentProvider gives the widgets of a kind with parameters the timeline of their configuration.
+@available(iOS 17.0, macOS 14.0, *)
+struct NSGoIntentProvider<I: NSGoConfigurationIntent>: AppIntentTimelineProvider {
+    typealias Intent = I
+    let kind: String
+
+    func placeholder(in context: Context) -> NSGoEntry { NSGoProvider(kind: kind).current() }
+
+    func snapshot(for configuration: I, in context: Context) async -> NSGoEntry {
+        NSGoProvider(kind: kind, configuration: configuration.values).current()
+    }
+
+    func timeline(for configuration: I, in context: Context) async -> Timeline<NSGoEntry> {
+        NSGoProvider(kind: kind, configuration: configuration.values).timeline()
+    }
+}
+
 // MARK: Timelines
 
 struct NSGoEntry: TimelineEntry {
@@ -157,14 +221,20 @@ struct NSGoEntry: TimelineEntry {
 
 struct NSGoProvider: TimelineProvider {
     let kind: String
+    /// configuration is what the user picked for the kind's parameters; its timeline, when the app wrote one, takes the kind's place.
+    var configuration: [String: String] = [:]
 
     func load() -> [NSGoEntry] {
-        guard let dir = kindDirectory(kind),
-              let data = try? Data(contentsOf: dir.appendingPathComponent("timeline.json")),
-              let timeline = try? JSONDecoder().decode(WTimeline.self, from: data),
-              timeline.v <= timelineVersion
-        else { return [] }
-        return timeline.entries.map { NSGoEntry(date: Date(timeIntervalSince1970: $0.date), entry: $0, dir: dir) }
+        guard let kindDir = kindDirectory(kind) else { return [] }
+        let sub = configurationDirectory(configuration)
+        for dir in sub.isEmpty ? [kindDir] : [kindDir.appendingPathComponent(sub, isDirectory: true), kindDir] {
+            if let data = try? Data(contentsOf: dir.appendingPathComponent("timeline.json")),
+               let timeline = try? JSONDecoder().decode(WTimeline.self, from: data),
+               timeline.v <= timelineVersion {
+                return timeline.entries.map { NSGoEntry(date: Date(timeIntervalSince1970: $0.date), entry: $0, dir: dir) }
+            }
+        }
+        return []
     }
 
     /// current is the entry showing now: the last whose date passed.
@@ -181,9 +251,13 @@ struct NSGoProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NSGoEntry>) -> Void) {
+        completion(timeline())
+    }
+
+    func timeline() -> Timeline<NSGoEntry> {
         let entries = load()
         // The app reloads the timeline as it writes another.
-        completion(Timeline(entries: entries.isEmpty ? [NSGoEntry(date: Date(), entry: nil, dir: nil)] : entries, policy: .never))
+        return Timeline(entries: entries.isEmpty ? [NSGoEntry(date: Date(), entry: nil, dir: nil)] : entries, policy: .never)
     }
 }
 
@@ -235,6 +309,12 @@ func families(_ names: [String]) -> [WidgetFamily] {
         }
     }
     return out
+}
+
+/// legacyFamilies are the families of a kind with parameters before iOS 17 and macOS 14, whose widgets have none, and none after, where its configurable form takes its place.
+func legacyFamilies(_ names: [String]) -> [WidgetFamily] {
+    if #available(iOS 17.0, macOS 14.0, *) { return [] }
+    return families(names)
 }
 
 struct NSGoEntryView: View {

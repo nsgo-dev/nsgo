@@ -6,5 +6,10 @@ import WidgetKit
 
 @_cdecl("nsgo_widgets_reload")
 public func nsgoWidgetsReload(_ kind: UnsafePointer<CChar>) {
-    WidgetCenter.shared.reloadTimelines(ofKind: String(cString: kind))
+    let kind = String(cString: kind)
+    WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    // A kind with parameters draws its widgets before iOS 17 and macOS 14 under a kind of its own (Kinds.swift); reloading a kind the extension lacks does nothing.
+    if #unavailable(iOS 17.0, macOS 14.0) {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind + ":static")
+    }
 }

@@ -23,6 +23,9 @@ func TestWidgetsConfig(t *testing.T) {
 		{"widgets: [{kind: a}, {kind: a}]", "listed twice"},
 		{"widgets: [{kind: a, families: [huge]}]", "is none of"},
 		{"apple: {app_group: shared}\nwidgets: [{kind: a}]", "is not an app group"},
+		{"widgets: [{kind: a, parameters: [{name: cluster, title: Cluster}, {name: view_2}]}]", ""},
+		{"widgets: [{kind: a, parameters: [{name: 2nd}]}]", "is not a parameter name"},
+		{"widgets: [{kind: a, parameters: [{name: x}, {name: x}]}]", "listed twice"},
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte("name: app\n"+c.yaml+"\n"), 0o644); err != nil {
@@ -72,6 +75,46 @@ func TestKindsSwift(t *testing.T) {
 	}
 	if (&project{}).widgetPlist(true) != "" {
 		t.Error("an app without widgets says where their timelines are")
+	}
+}
+
+func TestKindsSwiftParameters(t *testing.T) {
+	p := &project{ID: "dev.example.app", Widgets: []widgetKind{
+		{Kind: "summary"},
+		{Kind: "cluster", Name: "Cluster", Families: []string{"small"}, Parameters: []widgetParameter{{Name: "cluster", Title: "Which cluster"}, {Name: "view"}}},
+	}, LiveActivities: liveActivities{Enabled: true}}
+	src, err := kindsSwift(p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`StaticConfiguration(kind: "summary", provider: NSGoProvider(kind: "summary"))`,
+		`StaticConfiguration(kind: "cluster:static", provider: NSGoProvider(kind: "cluster"))`,
+		`.supportedFamilies(legacyFamilies(["small"]))`,
+		`AppIntentConfiguration(kind: "cluster", intent: NSGoIntent1.self, provider: NSGoIntentProvider<NSGoIntent1>(kind: "cluster"))`,
+		`@Parameter(title: "Which cluster") var p0: NSGoOption1_0?`,
+		`@Parameter(title: "view") var p1: NSGoOption1_1?`,
+		`if let p0 { values["cluster"] = p0.id }`,
+		`widgetOptions(kind: "cluster", parameter: "view")`,
+		`static var title: LocalizedStringResource = "Cluster"`,
+		"        NSGoWidget0()\n        NSGoWidget1()\n        if #available(iOS 17.0, macOS 14.0, *) {\n            NSGoConfiguredWidget1()\n        }\n        if #available(iOS 16.1, *) {",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("Kinds.swift lacks %s:\n%s", want, src)
+		}
+	}
+	p.Name = "app"
+	p.Widgets = make([]widgetKind, maxWidgets-2)
+	for i := range p.Widgets {
+		p.Widgets[i].Kind = fmt.Sprint("w", i)
+	}
+	p.Widgets[0].Parameters = []widgetParameter{{Name: "account"}}
+	if err := p.Validate(); err != nil {
+		t.Errorf("%d kinds, one configurable, and Live Activities do not fit a bundle: %v", len(p.Widgets), err)
+	}
+	p.Widgets = append(p.Widgets, widgetKind{Kind: "extra"})
+	if err := p.Validate(); err == nil {
+		t.Errorf("%d kinds, one configurable, and Live Activities fit a bundle", len(p.Widgets))
 	}
 }
 
@@ -173,7 +216,7 @@ func TestWidgetsCompile(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir()) // os.UserCacheDir reads it on macOS
-	p := &project{ID: "dev.example.app", Widgets: []widgetKind{{Kind: "counter"}}, LiveActivities: liveActivities{Enabled: true}}
+	p := &project{ID: "dev.example.app", Widgets: []widgetKind{{Kind: "counter"}, {Kind: "cluster", Name: "Cluster", Parameters: []widgetParameter{{Name: "cluster", Title: "Cluster"}, {Name: "view"}}}}, LiveActivities: liveActivities{Enabled: true}}
 	for _, c := range []struct {
 		target     widgetTarget
 		activities bool
@@ -208,6 +251,10 @@ func TestWidgetsCompile(t *testing.T) {
 			if !c.target.ios && f == w.libIntents && !strings.Contains(string(data), "com.apple.link.systemProtocol.ForegroundContinuable") {
 				t.Error("macOS widget actions have no app-process protocol")
 			}
+		}
+		// The configuration intent and its entities are the extension's.
+		if data, err := os.ReadFile(filepath.Join(w.exeIntents, "extract.actionsdata")); err != nil || !strings.Contains(string(data), `"NSGoIntent1"`) || !strings.Contains(string(data), "NSGoOption1_1") {
+			t.Errorf("%s lacks the configuration intent and its options: %v", w.exeIntents, err)
 		}
 		if !c.target.ios {
 			continue

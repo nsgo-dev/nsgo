@@ -71,3 +71,52 @@ enum Receipt {
 		t.Fatalf("run native intent: %v\n%s", err, out)
 	}
 }
+
+// TestWidgetConfigurationNative runs the extension's reading of what package widget writes: the directory of a configuration's timeline, which widget's TestConfigurationDir pins to the same values, and the options of a parameter.
+func TestWidgetConfigurationNative(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs Xcode")
+	}
+	if err := exec.Command("xcrun", "--find", "swiftc").Run(); err != nil {
+		t.Skip("needs Xcode's swiftc")
+	}
+	dir := t.TempDir()
+	var files []string
+	for _, name := range []string{"Widgets.swift", "Actions.swift"} {
+		source, err := widgetSources.ReadFile("widgets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, filepath.Join(dir, name))
+		if err := os.WriteFile(files[len(files)-1], source, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const harness = `import Foundation
+
+@main struct Verify {
+    static func main() throws {
+        precondition(configurationDirectory([:]) == "")
+        precondition(configurationDirectory(["cluster": ""]) == "")
+        precondition(configurationDirectory(["cluster": "prod"]) == "c-b622f949886a8b93e69a601a66b365a3")
+        precondition(configurationDirectory(["mode": "daily", "cluster": "prod-東京", "unset": ""]) == "c-a6a2bb02246deb525214ce0ad995bc69")
+        let data = Data(#"{"v":1,"options":[{"id":"prod","title":"Production"},{"id":"staging","title":"staging"}]}"#.utf8)
+        let options = try JSONDecoder().decode(WOptions.self, from: data)
+        precondition(options.options.map(\.id) == ["prod", "staging"] && options.options[0].title == "Production")
+        print("configurations and options read as package widget writes them")
+    }
+}
+`
+	files = append(files, filepath.Join(dir, "Verify.swift"))
+	if err := os.WriteFile(files[len(files)-1], []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "verify")
+	args := append([]string{"--sdk", "macosx", "swiftc", "-parse-as-library", "-swift-version", "5", "-o", program}, files...)
+	if out, err := exec.CommandContext(t.Context(), "xcrun", args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile the extension's sources: %v\n%s", err, out)
+	}
+	if out, err := exec.CommandContext(t.Context(), program).CombinedOutput(); err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+}
