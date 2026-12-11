@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -300,11 +301,14 @@ func TestStoreListingsUploadTwoLanguagesEndToEnd(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "infoloc-" + locale, "type": "appInfoLocalizations"}})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appStoreVersions":
-			if r.URL.Query().Get("filter[platform]") != "IOS" || r.URL.Query().Get("filter[versionString]") != "1.4.0" {
+			if r.URL.Query().Get("filter[platform]") != "IOS" {
 				t.Errorf("unexpected appStoreVersions query: %s", r.URL.RawQuery)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{{"id": "ver-1", "type": "appStoreVersions"}},
+				"data": []map[string]any{
+					{"id": "ver-0", "type": "appStoreVersions", "attributes": map[string]any{"platform": "IOS", "versionString": "1.3.0", "appStoreState": "READY_FOR_SALE"}},
+					{"id": "ver-1", "type": "appStoreVersions", "attributes": map[string]any{"platform": "IOS", "versionString": "1.4.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}},
+				},
 			})
 
 		case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersions/ver-1":
@@ -1067,5 +1071,494 @@ func appendToFile(t *testing.T, path, suffix string) {
 	}
 	if err := os.WriteFile(path, append(data, []byte(suffix)...), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func writeMinimalAppStoreListing(t *testing.T, root, version string) {
+	t.Helper()
+	files := map[string]string{
+		"nsgo.yaml":                      "name: Gallery\nid: dev.nsgo.gallery\nversion: " + version + "\ncopyright: © 2026 NSGo\n",
+		"store/listing.yaml":             "version: 1\napp_store:\n  platform: ios\n",
+		"store/en-US/listing.yaml":       "version: 1\ntitle: NSGo Gallery\nsubtitle: Native UI showcase\nkeywords: ui,native\nsupport_url: https://nsgo.dev/support\n",
+		"store/en-US/description.md":     "Explore NSGo native controls.\n",
+		"store/en-US/release_notes.md":   "Initial release notes.\n",
+		"store/zh-Hans/listing.yaml":     "version: 1\ntitle: NSGo 示例\nsubtitle: 原生界面展示\nkeywords: 界面,原生\nsupport_url: https://nsgo.dev/support\n",
+		"store/zh-Hans/description.md":   "浏览 NSGo 原生组件。\n",
+		"store/zh-Hans/release_notes.md": "首次发布说明。\n",
+	}
+	for relPath, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAppStoreReuseEditableVersionRenameAndDryRun(t *testing.T) {
+	appDir := t.TempDir()
+	writeMinimalAppStoreListing(t, appDir, "1.0.0")
+
+	var (
+		mu             sync.Mutex
+		writeCount     int
+		postVerCount   int
+		patchedVerID   string
+		patchedAttrs   map[string]any
+		patchedVerLocs = map[string]map[string]any{}
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method != http.MethodGet {
+			writeCount++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/apps":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "app-1", "type": "apps", "attributes": map[string]any{"bundleId": "dev.nsgo.gallery"}}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appStoreVersions":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{
+					"id":   "ver-init",
+					"type": "appStoreVersions",
+					"attributes": map[string]any{
+						"platform":      "IOS",
+						"versionString": "1.0",
+						"appStoreState": "PREPARE_FOR_SUBMISSION",
+					},
+				}},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreVersions":
+			postVerCount++
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"errors":[{"status":"409","code":"STATE_ERROR","title":"You cannot create a new version of the App in the current state.","detail":"An editable version already exists."}]}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersions/ver-init":
+			var body struct {
+				Data struct {
+					Attributes map[string]any `json:"attributes"`
+				} `json:"data"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			patchedVerID = "ver-init"
+			patchedAttrs = body.Data.Attributes
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "ver-init", "type": "appStoreVersions"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appInfos":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "info-1", "type": "appInfos", "attributes": map[string]any{"appStoreState": "PREPARE_FOR_SUBMISSION"}}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/appInfos/info-1/appInfoLocalizations":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/appInfoLocalizations":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "infoloc-new", "type": "appInfoLocalizations"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/appStoreVersions/ver-init/appStoreVersionLocalizations":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "verloc-en", "type": "appStoreVersionLocalizations", "attributes": map[string]any{"locale": "en-US"}}},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersionLocalizations/verloc-en":
+			var body struct {
+				Data struct {
+					Attributes map[string]any `json:"attributes"`
+				} `json:"data"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			patchedVerLocs["en-US"] = body.Data.Attributes
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-en", "type": "appStoreVersionLocalizations"}})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreVersionLocalizations":
+			var body struct {
+				Data struct {
+					Attributes map[string]any `json:"attributes"`
+				} `json:"data"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			locale, _ := body.Data.Attributes["locale"].(string)
+			patchedVerLocs[locale] = body.Data.Attributes
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-" + locale, "type": "appStoreVersionLocalizations"}})
+		default:
+			t.Errorf("unexpected ASC request: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	client := &appStoreClient{baseURL: srv.URL, httpClient: srv.Client()}
+
+	// 1. Dry-run reports the planned rename/reuse without mutating.
+	var dryBuf bytes.Buffer
+	if err := publishWithContext(t.Context(), publishOptions{
+		store:          "appstore",
+		dryRun:         true,
+		appStoreClient: client,
+		output:         &dryBuf,
+	}, appDir); err != nil {
+		t.Fatalf("dry-run failed: %v", err)
+	}
+	if writeCount != 0 {
+		t.Fatalf("dry-run sent %d write requests, want 0", writeCount)
+	}
+	dryOut := dryBuf.String()
+	for _, want := range []string{
+		"reuse existing App Store IOS version 1.0 (ver-init)",
+		"update version string to 1.0.0",
+		"omitting whatsNew",
+	} {
+		// Accept either "would omit whatsNew" or "omitting whatsNew".
+		if want == "omitting whatsNew" {
+			if !strings.Contains(dryOut, "omit whatsNew") {
+				t.Errorf("dry-run output missing initial-release whatsNew note:\n%s", dryOut)
+			}
+			continue
+		}
+		if !strings.Contains(dryOut, want) {
+			t.Errorf("dry-run output missing %q:\n%s", want, dryOut)
+		}
+	}
+
+	// 2. Real publish reuses ver-init via PATCH instead of POST /v1/appStoreVersions.
+	if err := publishWithContext(t.Context(), publishOptions{
+		store:          "appstore",
+		appStoreClient: client,
+	}, appDir); err != nil {
+		t.Fatalf("publish failed: %v", err)
+	}
+	if postVerCount != 0 {
+		t.Fatalf("POST /v1/appStoreVersions called %d times, want 0", postVerCount)
+	}
+	if patchedVerID != "ver-init" {
+		t.Fatalf("patched version ID = %q, want ver-init", patchedVerID)
+	}
+	if got := patchedAttrs["versionString"]; got != "1.0.0" {
+		t.Errorf("PATCH versionString = %v, want 1.0.0", got)
+	}
+	if got := patchedAttrs["copyright"]; got != "© 2026 NSGo" {
+		t.Errorf("PATCH copyright = %v, want © 2026 NSGo", got)
+	}
+	if len(patchedVerLocs) != 2 {
+		t.Fatalf("updated %d version localizations, want 2: %+v", len(patchedVerLocs), patchedVerLocs)
+	}
+}
+
+func TestAppStoreInitialVsUpdateReleaseWhatsNew(t *testing.T) {
+	t.Run("initial release omits whatsNew on PATCH and POST", func(t *testing.T) {
+		appDir := t.TempDir()
+		writeMinimalAppStoreListing(t, appDir, "1.0.0")
+
+		var (
+			mu      sync.Mutex
+			verLocs = map[string]map[string]any{}
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "app-1", "type": "apps"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appStoreVersions":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{{
+						"id":   "ver-1",
+						"type": "appStoreVersions",
+						"attributes": map[string]any{
+							"platform":      "IOS",
+							"versionString": "1.0.0",
+							"appStoreState": "PREPARE_FOR_SUBMISSION",
+						},
+					}},
+				})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersions/ver-1":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "ver-1", "type": "appStoreVersions"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appInfos":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "info-1", "type": "appInfos"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appInfos/info-1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "infoloc-1", "type": "appInfoLocalizations"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appStoreVersions/ver-1/appStoreVersionLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{{"id": "verloc-en", "type": "appStoreVersionLocalizations", "attributes": map[string]any{"locale": "en-US"}}},
+				})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersionLocalizations/verloc-en":
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, has := body.Data.Attributes["whatsNew"]; has {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"errors":[{"status":"409","code":"ENTITY_ERROR.ATTRIBUTE.INVALID","title":"Attribute 'whatsNew' cannot be edited at this time"}]}`))
+					return
+				}
+				verLocs["en-US"] = body.Data.Attributes
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-en", "type": "appStoreVersionLocalizations"}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreVersionLocalizations":
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, has := body.Data.Attributes["whatsNew"]; has {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"errors":[{"status":"409","code":"ENTITY_ERROR.ATTRIBUTE.INVALID","title":"Attribute 'whatsNew' cannot be edited at this time"}]}`))
+					return
+				}
+				locale, _ := body.Data.Attributes["locale"].(string)
+				verLocs[locale] = body.Data.Attributes
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-" + locale, "type": "appStoreVersionLocalizations"}})
+			default:
+				t.Errorf("unexpected ASC request: %s %s", r.Method, r.URL.String())
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		if err := publishWithContext(t.Context(), publishOptions{
+			store:          "appstore",
+			appStoreClient: &appStoreClient{baseURL: srv.URL, httpClient: srv.Client()},
+		}, appDir); err != nil {
+			t.Fatalf("initial release publish failed: %v", err)
+		}
+		for _, locale := range []string{"en-US", "zh-Hans"} {
+			attrs, ok := verLocs[locale]
+			if !ok {
+				t.Fatalf("missing localization write for %s", locale)
+			}
+			if _, has := attrs["whatsNew"]; has {
+				t.Errorf("initial release %s unexpectedly sent whatsNew: %v", locale, attrs["whatsNew"])
+			}
+		}
+	})
+
+	t.Run("update release includes whatsNew on PATCH and POST", func(t *testing.T) {
+		appDir := t.TempDir()
+		writeMinimalAppStoreListing(t, appDir, "1.0.1")
+
+		var (
+			mu      sync.Mutex
+			verLocs = map[string]map[string]any{}
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "app-1", "type": "apps"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appStoreVersions":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{
+						{
+							"id":   "ver-0",
+							"type": "appStoreVersions",
+							"attributes": map[string]any{
+								"platform":      "IOS",
+								"versionString": "1.0.0",
+								"appStoreState": "READY_FOR_SALE",
+							},
+						},
+						{
+							"id":   "ver-1",
+							"type": "appStoreVersions",
+							"attributes": map[string]any{
+								"platform":      "IOS",
+								"versionString": "1.0.1",
+								"appStoreState": "PREPARE_FOR_SUBMISSION",
+							},
+						},
+					},
+				})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersions/ver-1":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "ver-1", "type": "appStoreVersions"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appInfos":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "info-1", "type": "appInfos"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appInfos/info-1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "infoloc-1", "type": "appInfoLocalizations"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appStoreVersions/ver-1/appStoreVersionLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{{"id": "verloc-en", "type": "appStoreVersionLocalizations", "attributes": map[string]any{"locale": "en-US"}}},
+				})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersionLocalizations/verloc-en":
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				verLocs["en-US"] = body.Data.Attributes
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-en", "type": "appStoreVersionLocalizations"}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreVersionLocalizations":
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				locale, _ := body.Data.Attributes["locale"].(string)
+				verLocs[locale] = body.Data.Attributes
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-" + locale, "type": "appStoreVersionLocalizations"}})
+			default:
+				t.Errorf("unexpected ASC request: %s %s", r.Method, r.URL.String())
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		if err := publishWithContext(t.Context(), publishOptions{
+			store:          "appstore",
+			appStoreClient: &appStoreClient{baseURL: srv.URL, httpClient: srv.Client()},
+		}, appDir); err != nil {
+			t.Fatalf("update release publish failed: %v", err)
+		}
+		if got := verLocs["en-US"]["whatsNew"]; got != "Initial release notes." {
+			t.Errorf("en-US whatsNew = %v, want %q", got, "Initial release notes.")
+		}
+		if got := verLocs["zh-Hans"]["whatsNew"]; got != "首次发布说明。" {
+			t.Errorf("zh-Hans whatsNew = %v, want %q", got, "首次发布说明。")
+		}
+	})
+
+	t.Run("prior released states recognized as updates", func(t *testing.T) {
+		for _, state := range []string{
+			"READY_FOR_SALE",
+			"READY_FOR_DISTRIBUTION",
+			"REPLACED_WITH_NEW_VERSION",
+			"DEVELOPER_REMOVED_FROM_SALE",
+			"REMOVED_FROM_SALE",
+			"PENDING_DEVELOPER_RELEASE",
+			"PENDING_APPLE_RELEASE",
+		} {
+			res := resolveAppStoreVersionFromList([]appStoreVersion{
+				{ID: "v0", VersionString: "1.0.0", AppStoreState: state},
+				{ID: "v1", VersionString: "1.0.1", AppStoreState: "PREPARE_FOR_SUBMISSION"},
+			}, "1.0.1")
+			if res.IsInitialRelease {
+				t.Errorf("prior state %s marked IsInitialRelease=true, want false", state)
+			}
+		}
+	})
+
+	t.Run("retries without whatsNew on unexpected 409", func(t *testing.T) {
+		appDir := t.TempDir()
+		writeMinimalAppStoreListing(t, appDir, "1.0.0")
+
+		var patchAttempts int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "app-1", "type": "apps"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appStoreVersions":
+				// Unattributed version forces optimistic send, exercising the 409 fallback.
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "ver-1", "type": "appStoreVersions"}}})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersions/ver-1":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "ver-1", "type": "appStoreVersions"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/app-1/appInfos":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "info-1", "type": "appInfos"}}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appInfos/info-1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appInfoLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "infoloc-1", "type": "appInfoLocalizations"}})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/appStoreVersions/ver-1/appStoreVersionLocalizations":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{{"id": "verloc-en", "type": "appStoreVersionLocalizations", "attributes": map[string]any{"locale": "en-US"}}},
+				})
+			case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersionLocalizations/verloc-en":
+				patchAttempts++
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, has := body.Data.Attributes["whatsNew"]; has {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"errors":[{"status":"409","code":"ENTITY_ERROR.ATTRIBUTE.INVALID","title":"Attribute 'whatsNew' cannot be edited at this time"}]}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-en", "type": "appStoreVersionLocalizations"}})
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreVersionLocalizations":
+				var body struct {
+					Data struct {
+						Attributes map[string]any `json:"attributes"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, has := body.Data.Attributes["whatsNew"]; has {
+					t.Errorf("second locale still sent whatsNew after 409 fallback")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "verloc-zh", "type": "appStoreVersionLocalizations"}})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		if err := publishWithContext(t.Context(), publishOptions{
+			store:          "appstore",
+			appStoreClient: &appStoreClient{baseURL: srv.URL, httpClient: srv.Client()},
+		}, appDir); err != nil {
+			t.Fatalf("publish with 409 whatsNew fallback failed: %v", err)
+		}
+		if patchAttempts != 2 {
+			t.Errorf("patchAttempts = %d, want 2 (initial + retry without whatsNew)", patchAttempts)
+		}
+	})
+}
+
+func TestASCErrorFormattingAssociatedErrors(t *testing.T) {
+	raw := []byte(`{
+		"errors": [{
+			"status": "409",
+			"code": "STATE_ERROR.ENTITY_STATE_INVALID",
+			"title": "appStoreVersions with id 'ver-1' is not in valid state.",
+			"detail": "This resource cannot be reviewed, please check associated errors to see why.",
+			"meta": {
+				"associatedErrors": {
+					"/v1/appStoreVersions/ver-1": [
+						{"code": "STATE_ERROR.SCREENSHOT_REQUIRED", "title": "Missing screenshot", "detail": "At least one iPhone screenshot is required."}
+					],
+					"/v1/appInfos/info-1": [
+						{"code": "STATE_ERROR.PPM.compliance.form.SECURITYASF395E", "title": "App submission blocked", "detail": "Cannot submit version due to unfulfilled compliance requirement."}
+					]
+				}
+			}
+		}]
+	}`)
+
+	err := parseAppStoreError(http.MethodPost, "/v1/reviewSubmissionItems", http.StatusConflict, raw)
+	msg := err.Error()
+
+	idxAppInfo := strings.Index(msg, "associated /v1/appInfos/info-1: STATE_ERROR.PPM.compliance.form.SECURITYASF395E: App submission blocked: Cannot submit version due to unfulfilled compliance requirement.")
+	idxVersion := strings.Index(msg, "associated /v1/appStoreVersions/ver-1: STATE_ERROR.SCREENSHOT_REQUIRED: Missing screenshot: At least one iPhone screenshot is required.")
+	if idxAppInfo < 0 {
+		t.Fatalf("error missing /v1/appInfos associated error:\n%s", msg)
+	}
+	if idxVersion < 0 {
+		t.Fatalf("error missing /v1/appStoreVersions associated error:\n%s", msg)
+	}
+	if idxAppInfo > idxVersion {
+		t.Errorf("associated errors not deterministically sorted by resource path:\n%s", msg)
+	}
+
+	// Verify deterministic formatting across repeated calls and JSON classification details.
+	for range 10 {
+		if got := parseAppStoreError(http.MethodPost, "/v1/reviewSubmissionItems", http.StatusConflict, raw).Error(); got != msg {
+			t.Fatalf("non-deterministic error formatting:\ngot:  %s\nwant: %s", got, msg)
+		}
+	}
+	code, out := classifyPublishError(err)
+	if code != publishExitAPI || out == nil {
+		t.Fatalf("classifyPublishError = (%d, %+v), want API error", code, out)
+	}
+	if len(out.Details) != 3 {
+		t.Fatalf("publishErrorOutput.Details = %#v, want 3 entries (top-level + 2 associated)", out.Details)
 	}
 }

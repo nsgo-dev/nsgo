@@ -65,10 +65,17 @@ var appleWebSessionUserCacheDir = os.UserCacheDir
 
 // appStoreAPIErrorItem mirrors one entry in an App Store Connect JSON:API error response.
 type appStoreAPIErrorItem struct {
-	Status string `json:"status"`
-	Code   string `json:"code"`
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
+	Status string                `json:"status"`
+	Code   string                `json:"code"`
+	Title  string                `json:"title"`
+	Detail string                `json:"detail"`
+	Meta   *appStoreAPIErrorMeta `json:"meta,omitempty"`
+}
+
+// appStoreAPIErrorMeta holds optional metadata on an App Store Connect error
+// item, including nested associatedErrors keyed by resource path.
+type appStoreAPIErrorMeta struct {
+	AssociatedErrors map[string][]appStoreAPIErrorItem `json:"associatedErrors,omitempty"`
 }
 
 // appStoreAgreementError reports an App Store Connect API refusal caused by a

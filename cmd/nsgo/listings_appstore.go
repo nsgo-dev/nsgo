@@ -263,6 +263,35 @@ func (e *appStoreError) Error() string {
 	return what
 }
 
+func formatAppStoreErrorItem(item appStoreAPIErrorItem) string {
+	var fields []string
+	for _, s := range []string{item.Code, item.Title, item.Detail} {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			fields = append(fields, trimmed)
+		}
+	}
+	return strings.Join(fields, ": ")
+}
+
+func appendAppStoreErrorParts(parts *[]string, item appStoreAPIErrorItem, depth int) {
+	if msg := formatAppStoreErrorItem(item); msg != "" {
+		*parts = append(*parts, msg)
+	}
+	if item.Meta == nil || len(item.Meta.AssociatedErrors) == 0 || depth >= 4 {
+		return
+	}
+	for _, resource := range sortedMapKeys(item.Meta.AssociatedErrors) {
+		for _, assoc := range item.Meta.AssociatedErrors[resource] {
+			if msg := formatAppStoreErrorItem(assoc); msg != "" {
+				*parts = append(*parts, fmt.Sprintf("associated %s: %s", resource, msg))
+			}
+			if assoc.Meta != nil && len(assoc.Meta.AssociatedErrors) > 0 && depth+1 < 4 {
+				appendAppStoreErrorParts(parts, appStoreAPIErrorItem{Meta: assoc.Meta}, depth+1)
+			}
+		}
+	}
+}
+
 func parseAppStoreError(method, path string, status int, raw []byte) error {
 	e := &appStoreError{
 		Method:     method,
@@ -279,11 +308,7 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 		e.Detail = payload.Errors[0].Detail
 		parts := make([]string, 0, len(payload.Errors))
 		for _, item := range payload.Errors {
-			msg := strings.TrimSpace(strings.Join([]string{item.Code, item.Title, item.Detail}, ": "))
-			msg = strings.Trim(msg, ": ")
-			if msg != "" {
-				parts = append(parts, msg)
-			}
+			appendAppStoreErrorParts(&parts, item, 0)
 		}
 		e.Parts = parts
 		if agreementErr := classifyAppStoreAgreementError(method, path, status, payload.Errors, strings.Join(parts, "; ")); agreementErr != nil {
@@ -396,24 +421,25 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 		return appStoreListingsResult{}, err
 	}
 
+	versions, err := client.listAppStoreVersions(ctx, appID, platform)
+	if err != nil {
+		return appStoreListingsResult{}, err
+	}
+	verRes := resolveAppStoreVersionFromList(versions, listings.Manifest.AppStore.Version)
+
 	// Preflight phased release state before any writes when phased_release is configured.
 	var (
-		preloadedVersion *appStoreVersion
-		existingPhased   *appStorePhasedRelease
-		phasedOp         phasedReleaseSyncOp
+		existingPhased *appStorePhasedRelease
+		phasedOp       phasedReleaseSyncOp
 	)
 	if listings.Manifest.AppStore.PhasedRelease != nil {
 		wantPhased := *listings.Manifest.AppStore.PhasedRelease
-		preloadedVersion, err = client.lookupAppStoreVersion(ctx, appID, platform, listings.Manifest.AppStore.Version)
-		if err != nil {
-			return appStoreListingsResult{}, err
-		}
-		if preloadedVersion != nil {
-			existingPhased, err = client.getPhasedRelease(ctx, preloadedVersion.ID)
+		if verRes.Version != nil {
+			existingPhased, err = client.getPhasedRelease(ctx, verRes.Version.ID)
 			if err != nil {
 				return appStoreListingsResult{}, err
 			}
-			phasedOp, err = planAppStorePhasedReleaseSync(*preloadedVersion, existingPhased, wantPhased)
+			phasedOp, err = planAppStorePhasedReleaseSync(*verRes.Version, existingPhased, wantPhased)
 			if err != nil {
 				return appStoreListingsResult{}, err
 			}
@@ -493,19 +519,19 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 
 	// 2. Resolve or create appStoreVersion and apply phased release if configured.
 	var versionID string
-	switch {
-	case preloadedVersion != nil:
-		versionID = preloadedVersion.ID
-		if err := client.updateVersionCopyright(ctx, versionID, listings.Manifest.AppStore.Copyright); err != nil {
+	if verRes.Version != nil {
+		versionID = verRes.Version.ID
+		if verRes.RenameFrom != "" {
+			note("reusing existing App Store %s version %s (%s) and updating version string to %s",
+				platform, verRes.RenameFrom, versionID, listings.Manifest.AppStore.Version)
+			if err := client.updateAppStoreVersion(ctx, versionID, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright); err != nil {
+				return appStoreListingsResult{}, err
+			}
+		} else if err := client.updateVersionCopyright(ctx, versionID, listings.Manifest.AppStore.Copyright); err != nil {
 			return appStoreListingsResult{}, err
 		}
-	case listings.Manifest.AppStore.PhasedRelease != nil:
+	} else {
 		versionID, err = client.createVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
-		if err != nil {
-			return appStoreListingsResult{}, err
-		}
-	default:
-		versionID, err = client.resolveOrCreateVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
 		if err != nil {
 			return appStoreListingsResult{}, err
 		}
@@ -526,6 +552,10 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 	if err != nil {
 		return appStoreListingsResult{}, err
 	}
+	omitWhatsNew := verRes.IsInitialRelease
+	if omitWhatsNew && hasAppStoreReleaseNotes(listings) {
+		warn("App Store %s has no prior released version; omitting whatsNew (release_notes) on initial release", platform)
+	}
 	locales := make([]string, 0, len(listings.Locales))
 	for _, loc := range listings.Locales {
 		a := loc.AppStore
@@ -537,7 +567,7 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 		if a.Keywords != "" {
 			attrs["keywords"] = a.Keywords
 		}
-		if a.ReleaseNotes != "" {
+		if a.ReleaseNotes != "" && !omitWhatsNew {
 			attrs["whatsNew"] = a.ReleaseNotes
 		}
 		if a.PromotionalText != "" {
@@ -550,34 +580,15 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 		var verLocID string
 		if id, ok := existingVerLocs[a.Locale]; ok {
 			verLocID = id
-			body := map[string]any{
-				"data": map[string]any{
-					"type":       "appStoreVersionLocalizations",
-					"id":         verLocID,
-					"attributes": attrs,
-				},
-			}
-			if err := client.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(verLocID), body, nil); err != nil {
+			if err := client.patchVersionLocalization(ctx, verLocID, attrs, &omitWhatsNew); err != nil {
 				return appStoreListingsResult{}, err
 			}
 		} else {
 			attrs["locale"] = a.Locale
-			body := map[string]any{
-				"data": map[string]any{
-					"type":       "appStoreVersionLocalizations",
-					"attributes": attrs,
-					"relationships": map[string]any{
-						"appStoreVersion": map[string]any{
-							"data": map[string]string{"type": "appStoreVersions", "id": versionID},
-						},
-					},
-				},
-			}
-			var created ascSingleResponse
-			if err := client.doJSON(ctx, http.MethodPost, "/v1/appStoreVersionLocalizations", body, &created); err != nil {
+			verLocID, err = client.createVersionLocalization(ctx, versionID, attrs, &omitWhatsNew)
+			if err != nil {
 				return appStoreListingsResult{}, err
 			}
-			verLocID = created.Data.ID
 		}
 
 		// 4. Upload screenshots for this localization.
@@ -667,33 +678,214 @@ func (c *appStoreClient) listLocalizations(ctx context.Context, path string) (ma
 	return out, nil
 }
 
-func (c *appStoreClient) updateVersionCopyright(ctx context.Context, id, copyright string) error {
-	if copyright == "" {
+// appStoreVersionResolution summarizes how a desired versionString maps onto
+// an app's existing App Store Connect versions for a platform.
+type appStoreVersionResolution struct {
+	Version          *appStoreVersion // exact match or reusable PREPARE_FOR_SUBMISSION version; nil means create new
+	RenameFrom       string           // prior versionString when reusing a PREPARE_FOR_SUBMISSION version with a different string
+	IsInitialRelease bool             // true when the app has no previously released version for this platform
+}
+
+func (c *appStoreClient) listAppStoreVersions(ctx context.Context, appID, platform string) ([]appStoreVersion, error) {
+	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&limit=200",
+		url.PathEscape(appID), url.QueryEscape(platform))
+	items, err := c.listAll(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]appStoreVersion, 0, len(items))
+	for _, item := range items {
+		p := strings.ToUpper(strings.TrimSpace(ascResAttrString(item, "platform")))
+		if p == "" {
+			p = platform
+		}
+		out = append(out, appStoreVersion{
+			ID:              item.ID,
+			Platform:        p,
+			VersionString:   strings.TrimSpace(ascResAttrString(item, "versionString")),
+			AppStoreState:   strings.ToUpper(strings.TrimSpace(ascResAttrString(item, "appStoreState"))),
+			AppVersionState: strings.ToUpper(strings.TrimSpace(ascResAttrString(item, "appVersionState"))),
+			ReleaseType:     strings.ToUpper(strings.TrimSpace(ascResAttrString(item, "releaseType"))),
+			Copyright:       strings.TrimSpace(ascResAttrString(item, "copyright")),
+		})
+	}
+	return out, nil
+}
+
+func resolveAppStoreVersionFromList(versions []appStoreVersion, wantVersion string) appStoreVersionResolution {
+	wantVersion = strings.TrimSpace(wantVersion)
+	var res appStoreVersionResolution
+
+	// 1. Prefer an exact versionString match.
+	for i := range versions {
+		if wantVersion != "" && versions[i].VersionString == wantVersion {
+			v := versions[i]
+			res.Version = &v
+			break
+		}
+	}
+	// 2. Otherwise reuse an existing editable PREPARE_FOR_SUBMISSION version
+	// (Apple permits only one editable version per platform and rejects POST with 409).
+	if res.Version == nil {
+		for i := range versions {
+			if versions[i].state() == "PREPARE_FOR_SUBMISSION" {
+				v := versions[i]
+				res.Version = &v
+				if v.VersionString != "" && wantVersion != "" && v.VersionString != wantVersion {
+					res.RenameFrom = v.VersionString
+				}
+				break
+			}
+		}
+	}
+	// 3. Preserve compatibility with minimal unattributed stub responses.
+	if res.Version == nil && len(versions) == 1 && versions[0].VersionString == "" && versions[0].state() == "" {
+		v := versions[0]
+		res.Version = &v
+	}
+
+	// Determine whether this platform has any previously released version.
+	if len(versions) == 0 {
+		res.IsInitialRelease = true
+		return res
+	}
+	currentID := ""
+	if res.Version != nil {
+		currentID = res.Version.ID
+	}
+	hasStateInfo := false
+	for _, v := range versions {
+		st := v.state()
+		if st != "" {
+			hasStateInfo = true
+		}
+		if v.ID == currentID {
+			continue
+		}
+		if isReleasedAppStoreVersionState(st) {
+			return res
+		}
+	}
+	if hasStateInfo {
+		res.IsInitialRelease = true
+	}
+	return res
+}
+
+func hasAppStoreReleaseNotes(listings *storeListings) bool {
+	if listings == nil {
+		return false
+	}
+	for _, loc := range listings.Locales {
+		if loc.AppStore.ReleaseNotes != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func isWhatsNewUneditableError(err error) bool {
+	ascErr, ok := errors.AsType[*appStoreError](err)
+	if !ok || ascErr.StatusCode != http.StatusConflict {
+		return false
+	}
+	msg := strings.ToLower(ascErr.Error())
+	return strings.Contains(msg, "whatsnew") && strings.Contains(msg, "cannot be edited")
+}
+
+func (c *appStoreClient) patchVersionLocalization(ctx context.Context, verLocID string, attrs map[string]any, omitWhatsNew *bool) error {
+	body := map[string]any{
+		"data": map[string]any{
+			"type":       "appStoreVersionLocalizations",
+			"id":         verLocID,
+			"attributes": attrs,
+		},
+	}
+	err := c.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(verLocID), body, nil)
+	if err != nil && attrs["whatsNew"] != nil && isWhatsNewUneditableError(err) {
+		if omitWhatsNew != nil && !*omitWhatsNew {
+			*omitWhatsNew = true
+			warn("App Store Connect rejected whatsNew as uneditable; retrying without release_notes")
+		}
+		delete(attrs, "whatsNew")
+		return c.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(verLocID), body, nil)
+	}
+	return err
+}
+
+func (c *appStoreClient) createVersionLocalization(ctx context.Context, versionID string, attrs map[string]any, omitWhatsNew *bool) (string, error) {
+	body := map[string]any{
+		"data": map[string]any{
+			"type":       "appStoreVersionLocalizations",
+			"attributes": attrs,
+			"relationships": map[string]any{
+				"appStoreVersion": map[string]any{
+					"data": map[string]string{"type": "appStoreVersions", "id": versionID},
+				},
+			},
+		},
+	}
+	var created ascSingleResponse
+	err := c.doJSON(ctx, http.MethodPost, "/v1/appStoreVersionLocalizations", body, &created)
+	if err != nil && attrs["whatsNew"] != nil && isWhatsNewUneditableError(err) {
+		if omitWhatsNew != nil && !*omitWhatsNew {
+			*omitWhatsNew = true
+			warn("App Store Connect rejected whatsNew as uneditable; retrying without release_notes")
+		}
+		delete(attrs, "whatsNew")
+		if err := c.doJSON(ctx, http.MethodPost, "/v1/appStoreVersionLocalizations", body, &created); err != nil {
+			return "", err
+		}
+		return created.Data.ID, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return created.Data.ID, nil
+}
+
+func (c *appStoreClient) updateAppStoreVersion(ctx context.Context, id, versionString, copyright string) error {
+	attrs := map[string]any{}
+	if versionString != "" {
+		attrs["versionString"] = versionString
+	}
+	if copyright != "" {
+		attrs["copyright"] = copyright
+	}
+	if len(attrs) == 0 {
 		return nil
 	}
 	body := map[string]any{
 		"data": map[string]any{
 			"type":       "appStoreVersions",
 			"id":         id,
-			"attributes": map[string]any{"copyright": copyright},
+			"attributes": attrs,
 		},
 	}
 	return c.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersions/"+url.PathEscape(id), body, nil)
 }
 
+func (c *appStoreClient) updateVersionCopyright(ctx context.Context, id, copyright string) error {
+	return c.updateAppStoreVersion(ctx, id, "", copyright)
+}
+
 func (c *appStoreClient) resolveOrCreateVersion(ctx context.Context, appID, platform, version, copyright string) (string, error) {
-	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&filter[versionString]=%s",
-		url.PathEscape(appID), url.QueryEscape(platform), url.QueryEscape(version))
-	var resp ascListResponse
-	if err := c.doJSON(ctx, http.MethodGet, q, nil, &resp); err != nil {
+	versions, err := c.listAppStoreVersions(ctx, appID, platform)
+	if err != nil {
 		return "", err
 	}
-	if len(resp.Data) > 0 {
-		id := resp.Data[0].ID
-		if err := c.updateVersionCopyright(ctx, id, copyright); err != nil {
+	res := resolveAppStoreVersionFromList(versions, version)
+	if res.Version != nil {
+		if res.RenameFrom != "" {
+			note("reusing existing App Store %s version %s (%s) and updating version string to %s",
+				platform, res.RenameFrom, res.Version.ID, version)
+			if err := c.updateAppStoreVersion(ctx, res.Version.ID, version, copyright); err != nil {
+				return "", err
+			}
+		} else if err := c.updateVersionCopyright(ctx, res.Version.ID, copyright); err != nil {
 			return "", err
 		}
-		return id, nil
+		return res.Version.ID, nil
 	}
 	return c.createVersion(ctx, appID, platform, version, copyright)
 }
@@ -754,8 +946,23 @@ var (
 	}
 )
 
-// planAppStoreListingsMedia inspects remote App Store Connect media sets without mutating them.
-func planAppStoreListingsMedia(ctx context.Context, listings *storeListings, client *appStoreClient) ([]mediaSetPlan, error) {
+// planAppStoreListingsDryRun inspects remote App Store Connect version state
+// and media sets without mutating them.
+func planAppStoreListingsDryRun(ctx context.Context, listings *storeListings, client *appStoreClient) (appStoreVersionResolution, []mediaSetPlan, error) {
+	platform, ok := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
+	if !ok {
+		return appStoreVersionResolution{}, nil, fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform)
+	}
+	appID, err := client.resolveAppID(ctx, listings.Manifest.AppStore.AppID, listings.Manifest.AppStore.BundleID)
+	if err != nil {
+		return appStoreVersionResolution{}, nil, err
+	}
+	versions, err := client.listAppStoreVersions(ctx, appID, platform)
+	if err != nil {
+		return appStoreVersionResolution{}, nil, err
+	}
+	verRes := resolveAppStoreVersionFromList(versions, listings.Manifest.AppStore.Version)
+
 	hasMedia := false
 	for _, loc := range listings.Locales {
 		if len(loc.AppStore.Screenshots) > 0 || len(loc.AppStore.Previews) > 0 {
@@ -764,37 +971,14 @@ func planAppStoreListingsMedia(ctx context.Context, listings *storeListings, cli
 		}
 	}
 	if !hasMedia {
-		return nil, nil
-	}
-	platform, ok := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
-	if !ok {
-		return nil, fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform)
-	}
-	appID := strings.TrimSpace(listings.Manifest.AppStore.AppID)
-	if appID == "" {
-		var apps ascListResponse
-		q := "/v1/apps?filter[bundleId]=" + url.QueryEscape(listings.Manifest.AppStore.BundleID)
-		if err := client.doJSON(ctx, http.MethodGet, q, nil, &apps); err != nil {
-			return nil, err
-		}
-		if len(apps.Data) == 0 {
-			return nil, fmt.Errorf("App Store Connect: no app found for bundle ID %q", listings.Manifest.AppStore.BundleID)
-		}
-		appID = apps.Data[0].ID
+		return verRes, nil, nil
 	}
 
 	var existingVerLocs map[string]string
-	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&filter[versionString]=%s",
-		url.PathEscape(appID), url.QueryEscape(platform), url.QueryEscape(listings.Manifest.AppStore.Version))
-	var verResp ascListResponse
-	if err := client.doJSON(ctx, http.MethodGet, q, nil, &verResp); err != nil {
-		return nil, err
-	}
-	if len(verResp.Data) > 0 {
-		var err error
-		existingVerLocs, err = client.listLocalizations(ctx, fmt.Sprintf("/v1/appStoreVersions/%s/appStoreVersionLocalizations", url.PathEscape(verResp.Data[0].ID)))
+	if verRes.Version != nil {
+		existingVerLocs, err = client.listLocalizations(ctx, fmt.Sprintf("/v1/appStoreVersions/%s/appStoreVersionLocalizations", url.PathEscape(verRes.Version.ID)))
 		if err != nil {
-			return nil, err
+			return appStoreVersionResolution{}, nil, err
 		}
 	}
 
@@ -805,19 +989,25 @@ func planAppStoreListingsMedia(ctx context.Context, listings *storeListings, cli
 		if len(a.Screenshots) > 0 {
 			p, err := client.planMediaSets(ctx, a.Locale, verLocID, a.Screenshots, ascScreenshotSetSpec)
 			if err != nil {
-				return nil, fmt.Errorf("%s screenshots: %w", a.Locale, err)
+				return appStoreVersionResolution{}, nil, fmt.Errorf("%s screenshots: %w", a.Locale, err)
 			}
 			plans = append(plans, p...)
 		}
 		if len(a.Previews) > 0 {
 			p, err := client.planMediaSets(ctx, a.Locale, verLocID, a.Previews, ascPreviewSetSpec)
 			if err != nil {
-				return nil, fmt.Errorf("%s previews: %w", a.Locale, err)
+				return appStoreVersionResolution{}, nil, fmt.Errorf("%s previews: %w", a.Locale, err)
 			}
 			plans = append(plans, p...)
 		}
 	}
-	return plans, nil
+	return verRes, plans, nil
+}
+
+// planAppStoreListingsMedia inspects remote App Store Connect media sets without mutating them.
+func planAppStoreListingsMedia(ctx context.Context, listings *storeListings, client *appStoreClient) ([]mediaSetPlan, error) {
+	_, plans, err := planAppStoreListingsDryRun(ctx, listings, client)
+	return plans, err
 }
 
 func (c *appStoreClient) planMediaSets(ctx context.Context, locale, verLocID string, media map[string][]string, spec ascMediaSetSpec) ([]mediaSetPlan, error) {

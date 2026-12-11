@@ -729,8 +729,7 @@ func (c *appStoreClient) isAppStoreUpdate(ctx context.Context, appID, platform, 
 			continue
 		}
 		state := strings.ToUpper(strings.TrimSpace(firstNonEmpty(item.Attributes.AppVersionState, item.Attributes.AppStoreState)))
-		switch state {
-		case "READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "DEVELOPER_REMOVED_FROM_SALE", "REMOVED_FROM_SALE":
+		if isReleasedAppStoreVersionState(state) {
 			return true, nil
 		}
 	}

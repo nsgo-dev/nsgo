@@ -208,6 +208,8 @@ type appleReleaseContext struct {
 	versionID          string
 	versionState       string
 	versionCopyright   string
+	renameVersionFrom  string
+	isInitialRelease   bool
 	remoteVerLocs      map[string]ascResource
 	remoteScreenshots  map[string]map[string][]ascMediaItem // verLocID -> displayType -> items
 	remoteScreenshotID map[string]map[string]string         // verLocID -> displayType -> setID
@@ -223,6 +225,7 @@ type appleReleaseContext struct {
 	updateCategories     bool
 	changedInfoLocs      map[string]bool
 	createVersion        bool
+	updateVersionString  bool
 	updateVersionCopy    bool
 	changedVerLocs       map[string]bool
 	changedScreenshots   map[string][]string // locale -> displayTypes
@@ -911,6 +914,9 @@ func planAppStoreRelease(ctx context.Context, o releasePublishOptions, ac *apple
 		} else if ac.createVersion {
 			metaStep.Action = actionCreate
 			metaStep.Summary = fmt.Sprintf("create version %s and sync %d locale(s) (%d change(s))", ac.version, len(ac.listings.Locales), len(diffs))
+		} else if ac.renameVersionFrom != "" {
+			metaStep.Action = actionUpdate
+			metaStep.Summary = fmt.Sprintf("reuse version %s as %s and update %d metadata/media change(s)", ac.renameVersionFrom, ac.version, len(diffs))
 		} else {
 			metaStep.Action = actionUpdate
 			metaStep.Summary = fmt.Sprintf("update %d metadata/media change(s) for version %s", len(diffs), ac.version)
@@ -1019,19 +1025,19 @@ func (c *appStoreClient) findReleaseBuild(ctx context.Context, appID string, bui
 }
 
 func (ac *appleReleaseContext) inspectVersion(ctx context.Context) error {
-	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&filter[versionString]=%s",
-		url.PathEscape(ac.appID), url.QueryEscape(ac.platform), url.QueryEscape(ac.version))
-	var resp ascListResponse
-	if err := ac.client.doJSON(ctx, http.MethodGet, q, nil, &resp); err != nil {
+	versions, err := ac.client.listAppStoreVersions(ctx, ac.appID, ac.platform)
+	if err != nil {
 		return err
 	}
-	if len(resp.Data) == 0 {
+	res := resolveAppStoreVersionFromList(versions, ac.version)
+	ac.isInitialRelease = res.IsInitialRelease
+	if res.Version == nil {
 		return nil
 	}
-	v := resp.Data[0]
-	ac.versionID = v.ID
-	ac.versionState, _ = v.Attributes["appStoreState"].(string)
-	ac.versionCopyright, _ = v.Attributes["copyright"].(string)
+	ac.versionID = res.Version.ID
+	ac.versionState = res.Version.state()
+	ac.versionCopyright = res.Version.Copyright
+	ac.renameVersionFrom = res.RenameFrom
 	return nil
 }
 
@@ -1159,6 +1165,10 @@ func (ac *appleReleaseContext) planMetadataDiffs(ctx context.Context) ([]release
 			diffs = append(diffs, releaseFieldDiff{Field: "version.copyright", To: wantCopy})
 		}
 	} else {
+		if ac.renameVersionFrom != "" {
+			ac.updateVersionString = true
+			diffs = append(diffs, releaseFieldDiff{Field: "version.version_string", From: ac.renameVersionFrom, To: ac.version})
+		}
 		if wantCopy != "" && wantCopy != ac.versionCopyright {
 			ac.updateVersionCopy = true
 			diffs = append(diffs, releaseFieldDiff{Field: "version.copyright", From: ac.versionCopyright, To: wantCopy})
@@ -1192,7 +1202,9 @@ func (ac *appleReleaseContext) planMetadataDiffs(ctx context.Context) ([]release
 		check("description", "description", a.Description, true)
 		check("support_url", "supportUrl", a.SupportURL, true)
 		check("keywords", "keywords", a.Keywords, false)
-		check("release_notes", "whatsNew", a.ReleaseNotes, false)
+		if !ac.isInitialRelease {
+			check("release_notes", "whatsNew", a.ReleaseNotes, false)
+		}
 		check("promotional_text", "promotionalText", a.PromotionalText, false)
 		check("marketing_url", "marketingUrl", a.MarketingURL, false)
 		if changed {
@@ -1630,19 +1642,24 @@ func (ac *appleReleaseContext) applyMetadata(ctx context.Context) error {
 			return err
 		}
 		ac.versionID = created.Data.ID
-	} else if ac.updateVersionCopy {
-		body := map[string]any{
-			"data": map[string]any{
-				"type":       "appStoreVersions",
-				"id":         ac.versionID,
-				"attributes": map[string]any{"copyright": wantCopy},
-			},
+	} else if ac.updateVersionString || ac.updateVersionCopy {
+		newVersion := ""
+		if ac.updateVersionString {
+			newVersion = ac.version
 		}
-		if err := ac.client.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersions/"+url.PathEscape(ac.versionID), body, nil); err != nil {
+		newCopy := ""
+		if ac.updateVersionCopy {
+			newCopy = wantCopy
+		}
+		if err := ac.client.updateAppStoreVersion(ctx, ac.versionID, newVersion, newCopy); err != nil {
 			return err
 		}
 	}
 
+	omitWhatsNew := ac.isInitialRelease
+	if omitWhatsNew && hasAppStoreReleaseNotes(ac.listings) {
+		warn("App Store %s has no prior released version; omitting whatsNew (release_notes) on initial release", ac.platform)
+	}
 	for _, loc := range ac.listings.Locales {
 		a := loc.AppStore
 		existing, exists := ac.remoteVerLocs[a.Locale]
@@ -1655,7 +1672,7 @@ func (ac *appleReleaseContext) applyMetadata(ctx context.Context) error {
 			if a.Keywords != "" {
 				attrs["keywords"] = a.Keywords
 			}
-			if a.ReleaseNotes != "" {
+			if a.ReleaseNotes != "" && !omitWhatsNew {
 				attrs["whatsNew"] = a.ReleaseNotes
 			}
 			if a.PromotionalText != "" {
@@ -1665,34 +1682,16 @@ func (ac *appleReleaseContext) applyMetadata(ctx context.Context) error {
 				attrs["marketingUrl"] = a.MarketingURL
 			}
 			if exists && verLocID != "" {
-				body := map[string]any{
-					"data": map[string]any{
-						"type":       "appStoreVersionLocalizations",
-						"id":         verLocID,
-						"attributes": attrs,
-					},
-				}
-				if err := ac.client.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(verLocID), body, nil); err != nil {
+				if err := ac.client.patchVersionLocalization(ctx, verLocID, attrs, &omitWhatsNew); err != nil {
 					return err
 				}
 			} else {
 				attrs["locale"] = a.Locale
-				body := map[string]any{
-					"data": map[string]any{
-						"type":       "appStoreVersionLocalizations",
-						"attributes": attrs,
-						"relationships": map[string]any{
-							"appStoreVersion": map[string]any{
-								"data": map[string]string{"type": "appStoreVersions", "id": ac.versionID},
-							},
-						},
-					},
-				}
-				var created ascSingleResponse
-				if err := ac.client.doJSON(ctx, http.MethodPost, "/v1/appStoreVersionLocalizations", body, &created); err != nil {
+				var err error
+				verLocID, err = ac.client.createVersionLocalization(ctx, ac.versionID, attrs, &omitWhatsNew)
+				if err != nil {
 					return err
 				}
-				verLocID = created.Data.ID
 			}
 		}
 

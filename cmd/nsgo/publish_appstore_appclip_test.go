@@ -990,22 +990,31 @@ func TestPublishAppStoreAppClipDryRunSucceedsWithoutCredentials(t *testing.T) {
 	appDir := t.TempDir()
 	writeValidAppClipListings(t, appDir)
 
-	var requests atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
+	t.Setenv("NSGO_APP_STORE_KEY", "")
+	t.Setenv("NSGO_APP_STORE_KEY_ID", "")
+	t.Setenv("NSGO_APP_STORE_ISSUER", "")
+	t.Setenv("NSGO_NOTARY_KEY", "")
+	t.Setenv("NSGO_NOTARY_KEY_ID", "")
+	t.Setenv("NSGO_NOTARY_ISSUER", "")
 
+	if err := publishWithContext(t.Context(), publishOptions{
+		store:  "appstore",
+		dryRun: true,
+	}, appDir); err != nil {
+		t.Fatalf("dry-run without credentials failed: %v", err)
+	}
+
+	// With a client present, dry-run must never send writes or App Clip requests.
+	fake := newFakeAppClipASCServer(t)
 	if err := publishWithContext(t.Context(), publishOptions{
 		store:          "appstore",
 		dryRun:         true,
-		appStoreClient: &appStoreClient{baseURL: srv.URL, httpClient: srv.Client()},
+		appStoreClient: fake.client(),
 	}, appDir); err != nil {
-		t.Fatalf("dry-run failed: %v", err)
+		t.Fatalf("dry-run with client failed: %v", err)
 	}
-	if got := requests.Load(); got != 0 {
-		t.Fatalf("dry-run sent %d HTTP requests, want 0", got)
+	if len(fake.clipMutations) != 0 {
+		t.Fatalf("dry-run mutated App Clip resources: %v", fake.clipMutations)
 	}
 }
 

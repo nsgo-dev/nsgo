@@ -361,6 +361,9 @@ func (f *fakeReleaseAppStoreServer) handle(w http.ResponseWriter, r *http.Reques
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if v, ok := f.versions[verID]; ok {
+			if vs := releaseStringAttr(body.Data.Attributes, "versionString"); vs != "" {
+				v.VersionString = vs
+			}
 			if c := releaseStringAttr(body.Data.Attributes, "copyright"); c != "" {
 				v.Copyright = c
 			}
@@ -1325,6 +1328,12 @@ func TestPublishReleaseResumesAfterUploadFailure(t *testing.T) {
 func TestPublishReleaseSelectiveDiffOnlyUpdatesChangedFieldsAndMedia(t *testing.T) {
 	root := writeDualStoreReleaseFixture(t, 10405, "")
 	asc := newFakeReleaseAppStoreServer(t, "app-42", "dev.example.orbit")
+	asc.versions["ver-prev"] = &fakeASCVersion{
+		ID:            "ver-prev",
+		Platform:      "IOS",
+		VersionString: "1.3.0",
+		State:         "READY_FOR_SALE",
+	}
 	play := newFakeReleaseGooglePlayServer(t, "dev.example.orbit", map[string]playTrack{
 		"production": {ID: "production", Releases: []playRelease{{VersionCodes: []string{"10300"}, Status: "completed"}}},
 	})
@@ -1573,4 +1582,77 @@ store:
 			t.Fatalf("expected existing submission unchanged, got %+v", submitStep)
 		}
 	})
+}
+
+func TestPublishReleaseReusesEditableVersionAndOmitsInitialWhatsNew(t *testing.T) {
+	root := writeDualStoreReleaseFixture(t, 10410, "")
+	asc := newFakeReleaseAppStoreServer(t, "app-42", "dev.example.orbit")
+	// Seed Apple's default initial editable "1.0" version (no prior released version).
+	asc.versions["ver-init"] = &fakeASCVersion{
+		ID:            "ver-init",
+		Platform:      "IOS",
+		VersionString: "1.0",
+		State:         "PREPARE_FOR_SUBMISSION",
+	}
+	uploadFn := func(_ context.Context, _ string, b appleUpload) error {
+		asc.addBuild(b.platform, b.version, b.build, "VALID")
+		return nil
+	}
+
+	// 1. -plan reports reusing/renaming 1.0 -> 1.4.0 without writing and skips whatsNew.
+	var planBuf bytes.Buffer
+	if err := runPublishRelease(t.Context(), releasePublishOptions{
+		store:           "appstore",
+		plan:            true,
+		jsonOut:         true,
+		out:             &planBuf,
+		appStoreClient:  asc.client(),
+		appleUploadFunc: uploadFn,
+	}, root); err != nil {
+		t.Fatalf("plan failed: %v", err)
+	}
+	if asc.writeCount != 0 {
+		t.Fatalf("-plan wrote to App Store Connect: writes=%d", asc.writeCount)
+	}
+	var jp releasePlan
+	if err := json.Unmarshal(planBuf.Bytes(), &jp); err != nil {
+		t.Fatal(err)
+	}
+	metaStep := jp.Stores[0].Steps[1]
+	if metaStep.Action != actionUpdate || !strings.Contains(metaStep.Summary, "reuse version 1.0 as 1.4.0") {
+		t.Fatalf("unexpected metadata step plan: %+v", metaStep)
+	}
+	foundRename := false
+	for _, d := range metaStep.Diffs {
+		if d.Field == "version.version_string" && d.From == "1.0" && d.To == "1.4.0" {
+			foundRename = true
+		}
+		if strings.HasSuffix(d.Field, ".release_notes") {
+			t.Errorf("initial release plan unexpectedly included %s diff", d.Field)
+		}
+	}
+	if !foundRename {
+		t.Fatalf("plan missing version.version_string rename diff: %+v", metaStep.Diffs)
+	}
+
+	// 2. Apply reuses ver-init (no second version created), updates versionString to 1.4.0, omits whatsNew.
+	if err := runPublishRelease(t.Context(), releasePublishOptions{
+		store:           "appstore",
+		out:             io.Discard,
+		appStoreClient:  asc.client(),
+		appleUploadFunc: uploadFn,
+	}, root); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	if len(asc.versions) != 1 {
+		t.Fatalf("versions count = %d, want 1 (reused ver-init): %+v", len(asc.versions), asc.versions)
+	}
+	if got := asc.versions["ver-init"].VersionString; got != "1.4.0" {
+		t.Errorf("ver-init versionString = %q, want 1.4.0", got)
+	}
+	for locale, loc := range asc.verLocs {
+		if _, has := loc.Attrs["whatsNew"]; has {
+			t.Errorf("initial release localization %s unexpectedly sent whatsNew: %v", locale, loc.Attrs["whatsNew"])
+		}
+	}
 }

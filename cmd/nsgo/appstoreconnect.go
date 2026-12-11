@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -80,23 +83,158 @@ func (u appleUploader) publishResult(ctx context.Context, file string, build app
 	return u.publishWithPlanResult(ctx, file, build, testFlightPlan{})
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func (u appleUploader) uploadPackage(ctx context.Context, file string, build appleUpload) error {
 	if u.uploadFunc != nil {
 		return u.uploadFunc(ctx, file, build)
 	}
 	event("uploading %s %s (%s) to App Store Connect and waiting for processing", build.bundle, build.version, build.build)
+	var out syncBuffer
+	w := io.MultiWriter(os.Stderr, &out)
 	cmd := exec.CommandContext(ctx, "xcrun", "altool", "--upload-package", file, "--wait", "--show-progress",
 		"--api-key", u.keyID, "--api-issuer", u.issuer, "--p8-file-path", u.keyFile)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Run(); err != nil {
 		wrapped := fmt.Errorf("App Store Connect upload or processing failed: %w", err)
 		if errors.Is(err, exec.ErrNotFound) {
 			return wrapped
 		}
+		if detailErr := parseAltoolUploadOutput(out.String()); detailErr != nil {
+			wrapped = fmt.Errorf("App Store Connect upload or processing failed (%w): %v", err, detailErr)
+		}
 		return apiError(storeTargetAppStore, 0, "UPLOAD_FAILED", wrapped)
+	}
+	if err := parseAltoolUploadOutput(out.String()); err != nil {
+		return apiError(storeTargetAppStore, 0, "UPLOAD_FAILED",
+			fmt.Errorf("App Store Connect rejected %s %s (%s): %w", build.bundle, build.version, build.build, err))
 	}
 	done("App Store Connect processed %s %s (%s)", build.bundle, build.version, build.build)
 	return nil
+}
+
+// parseAltoolUploadOutput inspects altool --upload-package --wait output for
+// server-side build/import failures that altool can report while exiting 0.
+func parseAltoolUploadOutput(output string) error {
+	var (
+		buildStatus      string
+		importStatus     string
+		isOnASC          string
+		processingErrors []string
+		inErrors         bool
+	)
+	for rawLine := range strings.SplitSeq(output, "\n") {
+		rawLine = strings.TrimSuffix(rawLine, "\r")
+		if idx := strings.LastIndexByte(rawLine, '\r'); idx >= 0 {
+			rawLine = rawLine[idx+1:]
+		}
+		line := strings.TrimSpace(rawLine)
+		if line == "" || isAltoolSeparatorLine(line) {
+			inErrors = false
+			continue
+		}
+		if after, ok := strings.CutPrefix(line, "="); ok {
+			line = strings.TrimSpace(after)
+			if line == "" || isAltoolSeparatorLine(line) {
+				inErrors = false
+				continue
+			}
+		}
+		if key, val, ok := splitAltoolField(line); ok {
+			inErrors = false
+			switch key {
+			case "BUILD-STATUS":
+				buildStatus = strings.ToUpper(val)
+			case "IMPORT-STATUS":
+				importStatus = strings.ToUpper(val)
+			case "IS-ON-APP-STORE-CONNECT":
+				isOnASC = strings.ToLower(val)
+			case "PROCESSING-ERRORS":
+				inErrors = true
+				if val != "" {
+					processingErrors = append(processingErrors, val)
+				}
+			}
+			continue
+		}
+		if inErrors {
+			processingErrors = append(processingErrors, line)
+		}
+	}
+
+	buildFailed := buildStatus == "FAILED" || buildStatus == "INVALID"
+	importFailed := importStatus == "FAILED"
+	notOnASCWithFailure := isOnASC == "false" && (len(processingErrors) > 0 ||
+		(importStatus != "" && importStatus != "UPLOADED" && importStatus != "PROCESSING" && importStatus != "VALID"))
+	if !buildFailed && !importFailed && !notOnASCWithFailure {
+		return nil
+	}
+
+	var statuses []string
+	if buildStatus != "" && buildFailed {
+		statuses = append(statuses, "BUILD-STATUS: "+buildStatus)
+	}
+	if importStatus != "" && (importFailed || notOnASCWithFailure) {
+		statuses = append(statuses, "IMPORT-STATUS: "+importStatus)
+	}
+	if isOnASC == "false" && (len(statuses) == 0 || notOnASCWithFailure) {
+		statuses = append(statuses, "IS-ON-APP-STORE-CONNECT: false")
+	}
+	summary := strings.Join(statuses, ", ")
+	if len(processingErrors) > 0 {
+		return fmt.Errorf("altool reported %s: %s", summary, strings.Join(processingErrors, "; "))
+	}
+	return fmt.Errorf("altool reported %s", summary)
+}
+
+func isAltoolSeparatorLine(s string) bool {
+	if len(s) < 3 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '=' {
+			return false
+		}
+	}
+	return true
+}
+
+func splitAltoolField(line string) (key, val string, ok bool) {
+	colon := strings.IndexByte(line, ':')
+	if colon <= 0 {
+		return "", "", false
+	}
+	candidate := line[:colon]
+	hasLetter := false
+	for i := 0; i < len(candidate); i++ {
+		c := candidate[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			hasLetter = true
+		case c >= '0' && c <= '9', c == '-':
+		default:
+			return "", "", false
+		}
+	}
+	if !hasLetter {
+		return "", "", false
+	}
+	return candidate, strings.TrimSpace(line[colon+1:]), true
 }
 
 func (u appleUploader) preflightBuild(ctx context.Context, build appleUpload) (string, error) {

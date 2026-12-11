@@ -108,7 +108,8 @@ func (f *fakeAppStoreServer) handle(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/apps/"+f.appID+"/appStoreVersions":
-		if !f.versionExists || r.URL.Query().Get("filter[platform]") != f.platform || r.URL.Query().Get("filter[versionString]") != f.versionString {
+		q := r.URL.Query()
+		if !f.versionExists || q.Get("filter[platform]") != f.platform || (q.Get("filter[versionString]") != "" && q.Get("filter[versionString]") != f.versionString) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
 			return
 		}

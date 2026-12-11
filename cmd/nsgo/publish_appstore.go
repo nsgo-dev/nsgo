@@ -47,6 +47,7 @@ type appStoreVersion struct {
 	AppStoreState   string
 	AppVersionState string
 	ReleaseType     string
+	Copyright       string
 }
 
 // state returns the resolved App Store version state, preferring the modern
@@ -115,6 +116,7 @@ type ascVersionResource struct {
 		AppStoreState   string `json:"appStoreState"`
 		AppVersionState string `json:"appVersionState"`
 		ReleaseType     string `json:"releaseType"`
+		Copyright       string `json:"copyright"`
 	} `json:"attributes"`
 }
 
@@ -134,6 +136,7 @@ func (r ascVersionResource) toVersion(fallbackPlatform, fallbackVersion string) 
 		AppStoreState:   strings.ToUpper(strings.TrimSpace(r.Attributes.AppStoreState)),
 		AppVersionState: strings.ToUpper(strings.TrimSpace(r.Attributes.AppVersionState)),
 		ReleaseType:     strings.ToUpper(strings.TrimSpace(r.Attributes.ReleaseType)),
+		Copyright:       strings.TrimSpace(r.Attributes.Copyright),
 	}
 }
 
@@ -178,6 +181,26 @@ type ascPhasedReleaseResponse struct {
 func isLiveAppStoreVersionState(state string) bool {
 	switch strings.ToUpper(strings.TrimSpace(state)) {
 	case "READY_FOR_DISTRIBUTION", "READY_FOR_SALE":
+		return true
+	default:
+		return false
+	}
+}
+
+// isReleasedAppStoreVersionState reports whether a resolved version state means
+// the app has been approved/released on the App Store at least once for this
+// platform (so subsequent versions are updates and accept whatsNew).
+func isReleasedAppStoreVersionState(state string) bool {
+	switch strings.ToUpper(strings.TrimSpace(state)) {
+	case "READY_FOR_SALE",
+		"READY_FOR_DISTRIBUTION",
+		"REPLACED_WITH_NEW_VERSION",
+		"DEVELOPER_REMOVED_FROM_SALE",
+		"REMOVED_FROM_SALE",
+		"PENDING_DEVELOPER_RELEASE",
+		"PENDING_APPLE_RELEASE",
+		"PROCESSING_FOR_APP_STORE",
+		"PROCESSING_FOR_DISTRIBUTION":
 		return true
 	default:
 		return false

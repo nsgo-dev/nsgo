@@ -951,9 +951,30 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 			}
 		}
 		if listings.HasListings {
-			plans, err := planStoreListingsMedia(ctx, listings, o)
+			ascVerRes, plans, err := planStoreListingsDryRun(ctx, listings, o)
 			if err != nil {
 				return out, err
+			}
+			if ascVerRes != nil {
+				platform, _ := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
+				if result.AppStore != nil && ascVerRes.Version != nil {
+					result.AppStore.VersionID = ascVerRes.Version.ID
+				}
+				if ascVerRes.Version != nil && ascVerRes.RenameFrom != "" {
+					writeDryRunNote(o.out, "dry-run: would reuse existing App Store %s version %s (%s) and update version string to %s",
+						platform, ascVerRes.RenameFrom, ascVerRes.Version.ID, listings.Manifest.AppStore.Version)
+				}
+				if ascVerRes.IsInitialRelease && hasAppStoreReleaseNotes(listings) {
+					writeDryRunNote(o.out, "dry-run: initial App Store %s release has no prior released version; would omit whatsNew (release_notes)", platform)
+					if result.AppStore != nil {
+						for i := range result.AppStore.Planned {
+							result.AppStore.Planned[i].HasReleaseNotes = false
+							result.AppStore.Planned[i].Fields = slices.DeleteFunc(result.AppStore.Planned[i].Fields, func(f string) bool {
+								return f == "release_notes"
+							})
+						}
+					}
+				}
 			}
 			printMediaPlans(o.out, plans)
 			done("validated %d store listing locale(s) for %s (%s)", len(listings.Locales), strings.Join(o.stores, ", "), rel(listings.Dir))
@@ -1117,11 +1138,23 @@ func peekPlayListingPackage(listingsDir string) string {
 	return strings.TrimSpace(m.GooglePlay.PackageName)
 }
 
-// planStoreListingsMedia builds the per-set media plan for -dry-run. When a store
-// client or explicit credentials are available, it reads the remote media sets
-// without mutating them; otherwise it returns the validated offline plan.
-func planStoreListingsMedia(ctx context.Context, listings *storeListings, o storePublishOptions) ([]mediaSetPlan, error) {
-	var plans []mediaSetPlan
+func writeDryRunNote(out io.Writer, format string, args ...any) {
+	if out != nil {
+		_, _ = fmt.Fprintf(out, format+"\n", args...)
+		return
+	}
+	note(format, args...)
+}
+
+// planStoreListingsDryRun inspects remote App Store version state and builds
+// the per-set media plan for -dry-run. When a store client or explicit
+// credentials are available, it reads remote state without mutating it;
+// otherwise it returns the validated offline plan.
+func planStoreListingsDryRun(ctx context.Context, listings *storeListings, o storePublishOptions) (*appStoreVersionResolution, []mediaSetPlan, error) {
+	var (
+		ascVerRes *appStoreVersionResolution
+		plans     []mediaSetPlan
+	)
 	for _, store := range o.stores {
 		switch store {
 		case storeTargetAppStore:
@@ -1130,14 +1163,15 @@ func planStoreListingsMedia(ctx context.Context, listings *storeListings, o stor
 				var err error
 				client, err = newAppStoreClientFromEnv()
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			if client != nil {
-				storePlans, err := planAppStoreListingsMedia(ctx, listings, client)
+				verRes, storePlans, err := planAppStoreListingsDryRun(ctx, listings, client)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
+				ascVerRes = &verRes
 				plans = append(plans, storePlans...)
 			} else {
 				plans = append(plans, buildOfflineMediaPlans(listings, []string{storeTargetAppStore})...)
@@ -1148,13 +1182,13 @@ func planStoreListingsMedia(ctx context.Context, listings *storeListings, o stor
 				var err error
 				client, err = newGooglePlayClientFromEnv(ctx)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			if client != nil {
 				storePlans, err := planGooglePlayListingsMedia(ctx, listings, client)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				plans = append(plans, storePlans...)
 			} else {
@@ -1162,7 +1196,7 @@ func planStoreListingsMedia(ctx context.Context, listings *storeListings, o stor
 			}
 		}
 	}
-	return plans, nil
+	return ascVerRes, plans, nil
 }
 
 func resolveStoreListingsDir(dir, baseDir string, p *project) string {

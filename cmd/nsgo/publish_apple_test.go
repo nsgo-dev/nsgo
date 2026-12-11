@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -214,5 +216,193 @@ func TestReadAppleUploadPackage(t *testing.T) {
 				t.Fatalf("package metadata = %+v, %v, want %+v", got, err, want)
 			}
 		})
+	}
+}
+
+func TestAltoolUploadOutputParsing(t *testing.T) {
+	tests := []struct {
+		name    string
+		output  string
+		wantErr bool
+		wantSub []string
+	}{
+		{
+			name: "BUILD-STATUS FAILED with PROCESSING-ERRORS",
+			output: "Uploading package...\r100% uploaded\n" +
+				"=======================\n" +
+				"=                BUILD-STATUS: FAILED\n" +
+				"=               DELIVERY-UUID: 11111111-2222-3333-4444-555555555555\n" +
+				"= PROCESSING-ERRORS:\n" +
+				"= The bundle uses a bundle name or display name that is already taken. (90129)\n" +
+				"=               IMPORT-STATUS: FAILED\n" +
+				"=     IS-ON-APP-STORE-CONNECT: false\n" +
+				"=======================\n",
+			wantErr: true,
+			wantSub: []string{
+				"BUILD-STATUS: FAILED",
+				"IMPORT-STATUS: FAILED",
+				"The bundle uses a bundle name or display name that is already taken. (90129)",
+			},
+		},
+		{
+			name: "multiple processing error lines including colons",
+			output: "=======================\n" +
+				"=                BUILD-STATUS: FAILED\n" +
+				"= PROCESSING-ERRORS:\n" +
+				"= Asset validation failed: Missing icon for iPad. (90022)\n" +
+				"= ERROR ITMS-90129: Bundle display name is already taken.\n" +
+				"=               IMPORT-STATUS: FAILED\n" +
+				"=     IS-ON-APP-STORE-CONNECT: false\n",
+			wantErr: true,
+			wantSub: []string{
+				"Asset validation failed: Missing icon for iPad. (90022)",
+				"ERROR ITMS-90129: Bundle display name is already taken.",
+			},
+		},
+		{
+			name: "IMPORT-STATUS FAILED without PROCESSING-ERRORS",
+			output: "=======================\n" +
+				"=               IMPORT-STATUS: FAILED\n" +
+				"=     IS-ON-APP-STORE-CONNECT: false\n",
+			wantErr: true,
+			wantSub: []string{"IMPORT-STATUS: FAILED"},
+		},
+		{
+			name: "IS-ON-APP-STORE-CONNECT false with PROCESSING-ERRORS",
+			output: "=======================\n" +
+				"= PROCESSING-ERRORS:\n" +
+				"= Invalid binary architecture. (90087)\n" +
+				"=     IS-ON-APP-STORE-CONNECT: false\n",
+			wantErr: true,
+			wantSub: []string{"IS-ON-APP-STORE-CONNECT: false", "Invalid binary architecture. (90087)"},
+		},
+		{
+			name: "BUILD-STATUS VALID passes",
+			output: "=======================\n" +
+				"=                BUILD-STATUS: VALID\n" +
+				"=               DELIVERY-UUID: 11111111-2222-3333-4444-555555555555\n" +
+				"=               IMPORT-STATUS: UPLOADED\n" +
+				"=     IS-ON-APP-STORE-CONNECT: true\n" +
+				"=======================\n",
+			wantErr: false,
+		},
+		{
+			name:    "normal output without BUILD-STATUS passes",
+			output:  "No errors uploading 'Example.ipa'.\n",
+			wantErr: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := parseAltoolUploadOutput(tc.output)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("parseAltoolUploadOutput() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("parseAltoolUploadOutput() = nil, want error containing %v", tc.wantSub)
+			}
+			for _, sub := range tc.wantSub {
+				if !strings.Contains(err.Error(), sub) {
+					t.Errorf("error %q missing %q", err.Error(), sub)
+				}
+			}
+		})
+	}
+}
+
+func TestPublishAppleAltoolExitZeroBuildFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test stubs xcrun with a shell script")
+	}
+	dir := t.TempDir()
+	xcrun := filepath.Join(dir, "xcrun")
+	script := `#!/bin/sh
+cat <<'EOF'
+=======================
+=                BUILD-STATUS: FAILED
+=               DELIVERY-UUID: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+= PROCESSING-ERRORS:
+= The bundle uses a bundle name or display name that is already taken. (90129)
+=               IMPORT-STATUS: FAILED
+=     IS-ON-APP-STORE-CONNECT: false
+=======================
+EOF
+exit 0
+`
+	if err := os.WriteFile(xcrun, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := filepath.Join(dir, "key.p8")
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(appStoreKeyEnv[:], notaryKeyEnv[:]...) {
+		t.Setenv(name, "")
+	}
+	t.Setenv(appStoreKeyEnv[0], keyFile)
+	t.Setenv(appStoreKeyEnv[1], "TESTKEY000")
+	t.Setenv(appStoreKeyEnv[2], "test-issuer")
+
+	u, err := newAppleUploader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.close()
+
+	var buildQueries atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/apps":
+			fmt.Fprint(w, `{"data":[{"id":"1234","attributes":{"bundleId":"dev.nsgo.example"}}]}`)
+		case "/v1/builds":
+			buildQueries.Add(1)
+			fmt.Fprint(w, `{"data":[]}`)
+		default:
+			t.Errorf("unexpected request = %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u.store.baseURL, u.store.httpClient = srv.URL, srv.Client()
+
+	err = u.publish(t.Context(), "Example.ipa", appleUpload{
+		bundle:   "dev.nsgo.example",
+		version:  "1.0.0",
+		build:    "1",
+		platform: "IOS",
+	})
+	if err == nil {
+		t.Fatal("publish() = nil, want error on altool BUILD-STATUS: FAILED")
+	}
+	for _, want := range []string{
+		"BUILD-STATUS: FAILED",
+		"IMPORT-STATUS: FAILED",
+		"The bundle uses a bundle name or display name that is already taken. (90129)",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
+	}
+	var pubErr *publishError
+	if !errors.As(err, &pubErr) || pubErr.Reason != "UPLOAD_FAILED" {
+		t.Errorf("error = %T (%v), want *publishError with Reason UPLOAD_FAILED", err, err)
+	}
+	// Only the preflight checkBuild query should have run; no post-upload lookup or polling.
+	if got := buildQueries.Load(); got != 1 {
+		t.Errorf("build queries = %d, want 1 (preflight only)", got)
 	}
 }
