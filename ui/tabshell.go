@@ -207,7 +207,11 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 		return st
 	}, Children: []core.Node{
 		core.View{Style: FillRest, Children: sections},
-		core.View{Children: []core.Node{s.bar(cx, selected, change, form, resolvedEdge, useNative)}, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
+		core.View{Children: []core.Node{s.bar(cx, selected, change, form, resolvedEdge, useNative)}, OnLayout: func(b core.Bounds) {
+			if core.Untracked(cx, floating) {
+				height.Set(b.Size.Height)
+			}
+		},
 			StyleFunc: func() core.Style {
 				var st core.Style
 				if floating() {
@@ -230,9 +234,10 @@ func (s TabShell) layout(cx *core.Scope) (form func() TabShellForm, edge func() 
 	if len(s.Widths) > 0 {
 		at := core.NewMemo(cx, func() int {
 			width, at := env.Window().Width, -1
+			var best core.Points
 			for i, w := range s.Widths {
-				if width >= w.MinWidth {
-					at = i
+				if width >= w.MinWidth && (at < 0 || w.MinWidth >= best) {
+					at, best = i, w.MinWidth
 				}
 			}
 			return at
@@ -421,7 +426,7 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 		}
 		var content []core.Node
 		if tab.Icon != nil {
-			content = append(content, Icon(tab.Icon, 16, iconInk))
+			content = append(content, IconOf(tab.Icon, 16, iconInk))
 		}
 		text := tab.Text
 		if tab.TextFunc != nil {

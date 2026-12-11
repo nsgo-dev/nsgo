@@ -1284,16 +1284,21 @@ func TestTabShellDefaultSelectionSkipsLeadingAction(t *testing.T) {
 	app.Find("text:Home page")
 }
 
-// TestTabShellSidebar shows the tabs as a sidebar's rows along the leading edge in TabShellSidebar: selecting a row switches sections, the badge stays readable, the section's leading safe area is cleared even while the software keyboard shows, the rows scroll under the top and bottom safe areas and an action row runs without selecting.
+// TestTabShellSidebar shows the tabs as a sidebar's rows along the leading edge in TabShellSidebar: selecting a row switches sections, arrow keys move between tabs skipping action rows, the badge stays readable, the section's leading safe area is cleared even while the software keyboard shows and restored by BarHidden, the rows scroll under the top and bottom safe areas and an action row runs without selecting.
 func TestTabShellSidebar(t *testing.T) {
 	var sectionInsets core.Edges
+	var hide func(bool)
+	var setIcon func(*core.SVG)
 	pressed := 0
 	env := desktopEnv
 	env.SafeArea = core.Edges{Top: 20, Right: 30, Bottom: 34, Left: 44}
 	app, p := shell(t, env, func(cx *core.Scope) core.Node {
 		sel := core.NewSignal(cx, 0)
-		return TabShell{Form: TabShellSidebar, Label: "Sections", Selected: sel.Get, OnChange: sel.Set, Tabs: []ShellTab{
-			{Text: "Home", Icon: lucide.House, TestID: "tab-home", Content: func(cx *core.Scope) core.Node {
+		hidden := core.NewSignal(cx, false)
+		icon := core.NewSignal(cx, lucide.House())
+		hide, setIcon = hidden.Set, icon.Set
+		return TabShell{Form: TabShellSidebar, BarHidden: hidden.Get, Label: "Sections", Selected: sel.Get, OnChange: sel.Set, Tabs: []ShellTab{
+			{Text: "Home", Icon: icon.Get, TestID: "tab-home", Content: func(cx *core.Scope) core.Node {
 				cx.Effect(func() { sectionInsets = core.Insets(cx) })
 				return core.View{TestID: "body", Style: FillRest}
 			}},
@@ -1351,6 +1356,74 @@ func TestTabShellSidebar(t *testing.T) {
 	if pressed != 1 || !app.Exists("Inbox page") {
 		t.Fatalf("the action row pressed %d times or changed the section", pressed)
 	}
+	// Arrow keys move between selectable tabs without triggering the action row.
+	app.Focus("role:tab Inbox")
+	app.Key("down")
+	if !app.Find("id:tab-home").Props.Selected || pressed != 1 {
+		t.Fatalf("Down from Inbox selected Home=%v pressed=%d, want Home without triggering action", app.Find("id:tab-home").Props.Selected, pressed)
+	}
+	// Reactive Icon updates in place in the sidebar.
+	beforeIcon := app.Find("id:tab-home").Children[0].Drawing
+	app.Post(func() { setIcon(lucide.Settings()) })
+	app.Settle()
+	if app.Find("id:tab-home").Children[0].Drawing == beforeIcon {
+		t.Fatal("a reactive Icon did not update in the sidebar")
+	}
+	// BarHidden hides the sidebar and restores the section's leading safe area.
+	app.Post(func() { hide(true) })
+	app.Settle()
+	if app.Exists("id:tab-sidebar") || sectionInsets != env.SafeArea {
+		t.Fatalf("BarHidden left sidebar shown %v and section insets = %+v, want hidden and %+v", app.Exists("id:tab-sidebar"), sectionInsets, env.SafeArea)
+	}
+	app.Post(func() { hide(false) })
+	app.Settle()
+	if !app.Exists("id:tab-sidebar") || sectionInsets != want {
+		t.Fatalf("restored sidebar shown %v and section insets = %+v, want shown and %+v", app.Exists("id:tab-sidebar"), sectionInsets, want)
+	}
+}
+
+// TestTabShellWidthsBoundariesAndEmpty checks exact MinWidth thresholds, out-of-order Widths entries, iOS TabBarInset across form changes, and empty Tabs in sidebar mode.
+func TestTabShellWidthsBoundariesAndEmpty(t *testing.T) {
+	headless(t)
+	var inset core.Points
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sel := core.NewSignal(cx, 0)
+		return TabShell{
+			// Intentionally unsorted to verify the highest reached MinWidth still wins.
+			Widths: []TabShellWidth{
+				{MinWidth: 1000, Form: TabShellSidebar},
+				{MinWidth: 600, Form: TabShellBar, Edge: mobile.TabBarLeading},
+			},
+			Selected: sel.Get, OnChange: sel.Set,
+			Tabs: []ShellTab{
+				{Text: "Home", SystemIcon: "house", Icon: lucide.House, Content: func(cx *core.Scope) core.Node {
+					cx.Effect(func() { inset = TabBarInset(cx) })
+					return core.View{TestID: "body", Style: FillRest}
+				}},
+			},
+		}
+	}, nsgotest.Size(599, 800), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en-US"}))
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "bottom" {
+		t.Fatalf("at 599 points edge = %v, want bottom", got)
+	}
+	app.Resize(600, 800)
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "leading" || inset != 0 {
+		t.Fatalf("at 600 points edge = %v inset = %v, want leading and 0", got, inset)
+	}
+	app.Resize(1000, 800)
+	if !app.Exists("id:tab-sidebar") || inset != 0 {
+		t.Fatalf("at 1000 points sidebar shown = %v inset = %v, want sidebar and 0", app.Exists("id:tab-sidebar"), inset)
+	}
+	app.Resize(599, 800)
+	if app.Exists("id:tab-sidebar") || app.FindMounted("id:tab-bar").NativeProps["edge"] != "bottom" {
+		t.Fatalf("narrowed back to 599 did not restore bottom bar")
+	}
+
+	// Empty Tabs in sidebar mode renders without panicking.
+	empty, _ := shell(t, desktopEnv, func(*core.Scope) core.Node {
+		return TabShell{Form: TabShellSidebar, Label: "Empty"}
+	})
+	empty.Find("id:tab-sidebar")
 }
 
 // TestTabShellWidthsSwitchForms takes the form and edge Widths names for the window's width, the system's bottom bar on a narrow iPad window, its vertical bar from 600 points and the drawn sidebar from 1000, keeping each section built once with its state as the form changes.
