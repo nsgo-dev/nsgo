@@ -42,10 +42,16 @@ func TestTouchCoordinatesFollowTheCamera(t *testing.T) {
 		// Native input rounds to device pixels, amplified by a camera below 1×.
 		return math.Abs(float64(a.X-b.X)) < 3 && math.Abs(float64(a.Y-b.Y)) < 3
 	}
+	toView := func(p core.Point) core.Point {
+		var out core.Point
+		app.Post(func() { out = state.ToView(p) })
+		app.Settle()
+		return out
+	}
 	check := func() {
 		t.Helper()
 		got, touches = nil, nil
-		start := state.ToView(core.Point{X: 320, Y: 220})
+		start := toView(core.Point{X: 320, Y: 220})
 		app.PressAt("camera", start)
 		if len(touches) < 2 || touches[0].Phase != core.TouchStart || touches[len(touches)-1].Phase != core.TouchEnd {
 			t.Fatalf("touch sequence = %+v", touches)
@@ -80,7 +86,10 @@ func TestTouchCoordinatesFollowTheCamera(t *testing.T) {
 	check()
 	// Pan on empty space so the pad's responder does not take the camera's drag.
 	app.DragAt("camera", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 30})
-	if !state.Moved() {
+	var moved bool
+	app.Post(func() { moved = state.Moved() })
+	app.Settle()
+	if !moved {
 		t.Fatal("the native drag did not pan the camera")
 	}
 	app.Press("zoom")

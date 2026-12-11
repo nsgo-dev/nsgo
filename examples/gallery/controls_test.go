@@ -63,21 +63,33 @@ func TestControlsOnThePlatform(t *testing.T) {
 		}}
 	}, nsgotest.Size(420, 720))
 	app.Type("label:Tags", "go,")
-	if !slices.Equal(tags.Get(), []string{"go"}) {
-		t.Errorf("tags = %v", tags.Get())
+	var gotTags []string
+	app.Post(func() { gotTags = slices.Clone(tags.Get()) })
+	app.Settle()
+	if !slices.Equal(gotTags, []string{"go"}) {
+		t.Errorf("tags = %v", gotTags)
 	}
 	app.Press("rating-3")
-	if rating.Get() != 3 {
-		t.Errorf("a press on the third star gave %d", rating.Get())
+	var gotRating int
+	app.Post(func() { gotRating = rating.Get() })
+	app.Settle()
+	if gotRating != 3 {
+		t.Errorf("a press on the third star gave %d", gotRating)
 	}
 	app.Press("label:src >> role:button Expand")
 	app.Find("label:main.go")
 	app.Press("label:main.go")
-	if selection.Cursor() != "main.go" {
-		t.Errorf("a press on a row selected %v", selection.Cursor())
+	var gotCursor any
+	app.Post(func() { gotCursor = selection.Cursor() })
+	app.Settle()
+	if gotCursor != "main.go" {
+		t.Errorf("a press on a row selected %v", gotCursor)
 	}
 	app.Press("bold")
-	if !bold.Get() || !app.Find("bold").Props.Pressed {
+	var gotBold bool
+	app.Post(func() { gotBold = bold.Get() })
+	app.Settle()
+	if !gotBold || !app.Find("bold").Props.Pressed {
 		t.Error("a press does not turn the toolbar's toggle on")
 	}
 	app.Type("label:Code", "12a3")

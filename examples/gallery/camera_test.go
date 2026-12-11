@@ -18,23 +18,35 @@ func TestCamera(t *testing.T) {
 	app.WaitUntil(2*time.Second, func() bool { return cameraChart.Ready() })
 	app.Screenshot("camera")
 	board := app.Find("id:board").Frame.Size
+	toView := func(p core.Point) core.Point {
+		var out core.Point
+		app.Post(func() { out = cameraShown.ToView(p) })
+		app.Settle()
+		return out
+	}
+	zoomOf := func() float64 {
+		var out float64
+		app.Post(func() { out = cameraShown.Zoom() })
+		app.Settle()
+		return out
+	}
 	// The board shows whole: a point of it is where the camera puts it.
 	at := func(id string, x, y core.Points) driver.Point {
 		f := app.FindMounted("id:board-" + id).Frame
-		return cameraShown.ToView(core.Point{X: f.Origin.X + x, Y: f.Origin.Y + y})
+		return toView(core.Point{X: f.Origin.X + x, Y: f.Origin.Y + y})
 	}
-	if far := cameraShown.ToView(core.Point{X: board.Width, Y: board.Height}); far.X > app.Find("id:camera").Frame.Size.Width {
+	if far := toView(core.Point{X: board.Width, Y: board.Height}); far.X > app.Find("id:camera").Frame.Size.Width {
 		t.Fatalf("the board's far corner shows at %v", far)
 	}
 	app.PressAt("id:camera", at("menu", 120, 200))
 	if got := app.Find("id:camera-selected").Text; got != "menu" {
 		t.Fatalf("pressing the menu selected %q", got)
 	}
-	zoom := cameraShown.Zoom()
+	zoom := zoomOf()
 	app.Press("label:Fit the selection")
 	app.Settle()
-	if cameraShown.Zoom() <= zoom {
-		t.Fatalf("fitting the selection zoomed to %v from %v", cameraShown.Zoom(), zoom)
+	if got := zoomOf(); got <= zoom {
+		t.Fatalf("fitting the selection zoomed to %v from %v", got, zoom)
 	}
 	app.Press("label:Fit view")
 	app.Settle()
@@ -51,9 +63,9 @@ func TestCamera(t *testing.T) {
 	if got := app.Find("id:camera-selected").Text; got != "—" {
 		t.Fatalf("pressing empty space selected %q", got)
 	}
-	before := cameraShown.ToView(core.Point{})
+	before := toView(core.Point{})
 	app.TouchpadScroll("id:camera", driver.Point{}, driver.Point{X: 40, Y: 60})
-	if after := cameraShown.ToView(core.Point{}); after.X-before.X < 39 || after.Y-before.Y < 59 {
+	if after := toView(core.Point{}); after.X-before.X < 39 || after.Y-before.Y < 59 {
 		t.Fatalf("two fingers moved the board from %v to %v", before, after)
 	}
 }

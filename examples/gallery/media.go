@@ -119,13 +119,15 @@ func messaging(cx *core.Scope) core.Node {
 		mute = ui.Checkbox{Text: tr.MediaMutePage(), Checked: muted.Get, OnChange: muted.Set}
 	}
 	// Desktop native hosts serve the same page through an app-owned scheme; targets without that bridge, a web build that runs as a desktop OS included, keep the inline HTML source.
-	schemePage := inlinePage(cx)
-	_ = cx.ServeScheme("gallery", func(url string) []byte {
-		if url == "gallery://inline/index.html" {
-			return []byte(schemePage)
-		}
-		return nil
-	})
+	if desktop.IsAvailable(cx) {
+		schemePage := inlinePage(cx)
+		_ = cx.ServeScheme("gallery", func(url string) []byte {
+			if url == "gallery://inline/index.html" {
+				return []byte(schemePage)
+			}
+			return nil
+		})
+	}
 	source := func() core.WebSource {
 		if desktop.IsAvailable(cx) {
 			return core.WebSrc("gallery://inline/index.html")
