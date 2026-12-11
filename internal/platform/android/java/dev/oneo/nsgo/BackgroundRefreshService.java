@@ -7,6 +7,7 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -23,12 +24,14 @@ import org.json.JSONObject;
 /**
  * Runs core's background refresh (core.OnBackgroundRefresh) as a periodic JobScheduler job that waits for a network, the platform's own scheduler, as the prebuilt runtime has no WorkManager.
  *
- * Only apps whose manifest declares this service use it: nsgo.yaml's background.refresh declares it with BIND_JOB_SERVICE and RECEIVE_BOOT_COMPLETED, which keeps the schedule across restarts of the device. A run goes to the app's running engine, a view's or an embedding host's, or, with none, to an engine this service starts without a view, whose process it ends once the run does. The Go process asks for the schedule, shows notifications and ends each run through EXT_BACKGROUND_REFRESH, and hears of runs through BACKGROUND_REFRESH, both JSON (background.go).
+ * Only apps whose manifest declares this service use it: nsgo.yaml's background.refresh declares it with BIND_JOB_SERVICE and RECEIVE_BOOT_COMPLETED, which keeps the schedule across restarts of the device. A run goes to the app's running engine, a view's or an embedding host's, or, with none, to an engine this service starts without a view, whose process it ends once the run does. A view that starts meanwhile takes that engine over (adopt), or ends it before it starts its own process (endHeadless), so that two processes of the app never write its data at once. The Go process asks for the schedule, shows notifications and ends each run through EXT_BACKGROUND_REFRESH, and hears of runs and the answers to its schedules and notifications through BACKGROUND_REFRESH, both JSON (background.go).
  */
 public final class BackgroundRefreshService extends JobService {
     private static final String TAG = "nsgo";
-    /** The job's ID, within the app's own JobScheduler namespace: an embedding host's jobs keep clear of it. */
+    /** The job's ID. On Android 14 and later it is in NAMESPACE, clear of an embedding host's jobs; before it, it is in the app's own namespace, where a host must not use it. */
     static final int JOB_ID = 0x6e736772;
+    /** The JobScheduler namespace of the job on Android 14 and later. */
+    static final String NAMESPACE = "dev.oneo.nsgo";
     /** How long a process this service started may take to end its run after the system stops the job, before the service ends the process. */
     static long stopGraceMs = 10_000;
 
@@ -37,23 +40,25 @@ public final class BackgroundRefreshService extends JobService {
     // Guarded by BackgroundRefreshService.class.
     private static long nextRun;
     private static final HashMap<Long, Run> runs = new HashMap<>();
+    /** The engine this service started without a view, until it ends or a view takes it over; null for none. */
+    private static NsgoEngine headless;
+    /** Set once headless's last run ended, while its end waits on the main thread: no view takes it over then. */
+    private static boolean headlessEnding;
 
-    /** One run the system started: the job it belongs to, the engine running it and whether this service started that engine. */
+    /** One run the system started: the job it belongs to and the engine running it. */
     private static final class Run {
         final long id;
         final JobService service;
         final JobParameters params;
         final NsgoEngine engine;
-        final boolean headless;
         /** Set once the system stopped the job, after which it takes no jobFinished. Main-thread owned. */
         boolean stopped;
 
-        Run(long id, JobService service, JobParameters params, NsgoEngine engine, boolean headless) {
+        Run(long id, JobService service, JobParameters params, NsgoEngine engine) {
             this.id = id;
             this.service = service;
             this.params = params;
             this.engine = engine;
-            this.headless = headless;
         }
     }
 
@@ -75,7 +80,7 @@ public final class BackgroundRefreshService extends JobService {
     @Override
     public boolean onStartJob(JobParameters params) {
         NsgoEngine engine = NsgoEngine.running();
-        boolean headless = false;
+        boolean started = false;
         if (engine == null) {
             engine = new NsgoEngine(getApplicationContext());
             try {
@@ -86,18 +91,23 @@ public final class BackgroundRefreshService extends JobService {
                 return false;
             }
             engine.serveWithoutSurface();
-            headless = true;
+            started = true;
         }
         Run run;
         synchronized (BackgroundRefreshService.class) {
-            run = new Run(++nextRun, this, params, engine, headless);
+            if (started) headless = engine;
+            // A run keeps an engine whose last run just ended.
+            if (engine == headless) headlessEnding = false;
+            run = new Run(++nextRun, this, params, engine);
             runs.put(run.id, run);
         }
         if (!engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id)))) {
+            boolean end;
             synchronized (BackgroundRefreshService.class) {
                 runs.remove(run.id);
+                end = lastHeadlessRunLocked(engine);
             }
-            if (headless) engine.destroy();
+            if (end) endHeadless(engine);
             return false;
         }
         return true;
@@ -114,18 +124,59 @@ public final class BackgroundRefreshService extends JobService {
         if (run == null) return false;
         run.stopped = true;
         run.engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "stop").put("run", run.id)));
-        if (run.headless) {
-            final Run stopping = run;
-            main.postDelayed(() -> {
-                boolean pending;
-                synchronized (BackgroundRefreshService.class) {
-                    pending = runs.remove(stopping.id) != null;
-                }
-                if (pending) stopping.engine.destroy();
-            }, stopGraceMs);
-        }
+        final Run stopping = run;
+        main.postDelayed(() -> {
+            boolean end;
+            synchronized (BackgroundRefreshService.class) {
+                end = runs.remove(stopping.id) != null && lastHeadlessRunLocked(stopping.engine);
+            }
+            if (end) endHeadless(stopping.engine);
+        }, stopGraceMs);
         // The periodic job runs again at its next period.
         return false;
+    }
+
+    /** Reports whether engine is the one this service started and no run still uses it, which its end then waits for. The caller removed the run that ended and holds BackgroundRefreshService.class. */
+    private static boolean lastHeadlessRunLocked(NsgoEngine engine) {
+        if (engine != headless) return false;
+        for (Run r : runs.values()) {
+            if (r.engine == engine) return false;
+        }
+        headlessEnding = true;
+        return true;
+    }
+
+    /** Ends engine, on the main thread, unless a run or a view took it back since its last run ended. */
+    private static void endHeadless(NsgoEngine engine) {
+        synchronized (BackgroundRefreshService.class) {
+            if (engine != headless || !headlessEnding) return;
+            headless = null;
+            headlessEnding = false;
+        }
+        engine.destroy();
+    }
+
+    /**
+     * Hands a view the engine this service started without one, so that the app's views show the process that already runs rather than start a second one on the same data; null for none. Its runs go on and end without ending the engine, which is the view's from now on. Call on the main thread.
+     */
+    static NsgoEngine adopt() {
+        synchronized (BackgroundRefreshService.class) {
+            if (headless == null || headlessEnding) return null;
+            NsgoEngine engine = headless;
+            headless = null;
+            return engine;
+        }
+    }
+
+    /** Ends the engine this service started without a view, if any, before a view starts the app's process with a launch of its own: its runs end unfinished, for the system to retry. Call on the main thread. */
+    static void endHeadless() {
+        NsgoEngine engine;
+        synchronized (BackgroundRefreshService.class) {
+            engine = headless;
+            headless = null;
+            headlessEnding = false;
+        }
+        if (engine != null) engine.destroy();
     }
 
     /** Takes an EXT_BACKGROUND_REFRESH JSON command from Go on NsgoEngine's reader thread. */
@@ -138,11 +189,14 @@ public final class BackgroundRefreshService extends JobService {
             return;
         }
         switch (cmd.optString("op")) {
-            case "schedule":
-                schedule(context, cmd.optLong("interval"));
+            case "schedule": {
+                String error = schedule(context, cmd.optLong("interval"));
+                owner.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder()
+                        .put("op", "scheduled").put("seq", cmd.optLong("seq")).put("error", error)));
                 break;
+            }
             case "cancel": {
-                JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+                JobScheduler scheduler = scheduler(context);
                 if (scheduler != null) scheduler.cancel(JOB_ID);
                 break;
             }
@@ -156,13 +210,26 @@ public final class BackgroundRefreshService extends JobService {
         }
     }
 
-    /** Schedules the periodic job, unless it is already scheduled with this interval, as rescheduling starts its period anew. */
-    private static void schedule(Context context, long interval) {
+    /** The JobScheduler of the job: NAMESPACE's on Android 14 and later, the app's before; null without one. */
+    private static JobScheduler scheduler(Context context) {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        if (scheduler == null || !declared(context)) return;
+        if (scheduler == null || Build.VERSION.SDK_INT < 34) return scheduler;
+        // A job an older Android scheduled in the app's namespace, before the device was updated, gives way to the namespace's.
+        JobInfo old = scheduler.getPendingJob(JOB_ID);
+        if (old != null && new ComponentName(context, BackgroundRefreshService.class).equals(old.getService())) scheduler.cancel(JOB_ID);
+        return scheduler.forNamespace(NAMESPACE);
+    }
+
+    /**
+     * Schedules the periodic job, unless it is already scheduled with this interval, as rescheduling starts its period anew, and returns what the Go side's schedule reports (background.go): "" once scheduled, "unavailable" without the service in the manifest or a JobScheduler, else the system's refusal.
+     */
+    private static String schedule(Context context, long interval) {
+        if (!declared(context)) return "unavailable";
+        JobScheduler scheduler = scheduler(context);
+        if (scheduler == null) return "unavailable";
         long period = Math.max(interval, JobInfo.getMinPeriodMillis());
         JobInfo pending = scheduler.getPendingJob(JOB_ID);
-        if (pending != null && pending.isPeriodic() && pending.getIntervalMillis() == period) return;
+        if (pending != null && pending.isPeriodic() && pending.getIntervalMillis() == period) return "";
         JobInfo.Builder job = new JobInfo.Builder(JOB_ID, new ComponentName(context, BackgroundRefreshService.class))
                 .setPeriodic(period)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
@@ -171,12 +238,12 @@ public final class BackgroundRefreshService extends JobService {
             job.setPersisted(true);
         }
         try {
-            if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS) {
-                Log.w(TAG, "the system refused the background refresh job");
-            }
+            if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS) return "the system refused the job";
         } catch (RuntimeException e) {
-            Log.w(TAG, "cannot schedule the background refresh job", e);
+            // As one the app schedules too many jobs or too often for.
+            return "cannot schedule the job: " + e.getMessage();
         }
+        return "";
     }
 
     /** Shows or schedules a notification without a view, and answers whether the system took it. */
@@ -191,16 +258,18 @@ public final class BackgroundRefreshService extends JobService {
                 .put("op", "notified").put("seq", cmd.optLong("seq")).put("shown", shown)));
     }
 
-    /** Ends a run as its handler returned: the job finishes, retried sooner after a failure, and an engine this service started ends. */
+    /** Ends a run as its handler returned: the job finishes, retried sooner after a failure, and an engine this service started ends with its last run. */
     private static void finish(long id, boolean ok) {
         Run run;
+        boolean end;
         synchronized (BackgroundRefreshService.class) {
             run = runs.remove(id);
+            if (run == null) return;
+            end = lastHeadlessRunLocked(run.engine);
         }
-        if (run == null) return;
         main.post(() -> {
             if (!run.stopped) run.service.jobFinished(run.params, !ok);
-            if (run.headless) run.engine.destroy();
+            if (end) endHeadless(run.engine);
         });
     }
 
@@ -208,6 +277,10 @@ public final class BackgroundRefreshService extends JobService {
     static void ownerEnded(NsgoEngine owner) {
         List<Run> ended = new ArrayList<>();
         synchronized (BackgroundRefreshService.class) {
+            if (owner == headless) {
+                headless = null;
+                headlessEnding = false;
+            }
             for (Iterator<Run> it = runs.values().iterator(); it.hasNext(); ) {
                 Run run = it.next();
                 if (run.engine == owner) {

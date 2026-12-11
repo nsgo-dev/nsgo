@@ -16,7 +16,9 @@ background:
   refresh: true
 ```
 
-`nsgo build` then permits the app's refresh task and `fetch` background mode in its `Info.plist`, and declares the runtime's job service in its Android manifest. The Mac needs nothing.
+`nsgo build` then permits the app's refresh task and `fetch` background mode in its iOS and tvOS `Info.plist`, and declares the runtime's job service in its Android manifest. The Mac needs nothing.
+
+On Android a run that finds the app closed starts it without its views. Opening the app during that run shows the same process, so two copies of the app never write its data at once. An app that embeds NSGo with its own launch, such as `setParams` or `setStorageDirectory`, ends that process before it starts its own, and the system retries the run. The job lives in JobScheduler's `dev.oneo.nsgo` namespace on Android 14 and later; before Android 14 it shares the app's namespace, where an embedding app must not use job ID 1853056882.
 
 ## The handler
 
@@ -41,7 +43,7 @@ func main() {
 - It runs on a goroutine of its own, one run at a time, also while the app's views show; reach them through `cx.Post`.
 - `r.Context()` ends as the system takes the time back: pass it to network calls and return soon after.
 - `r.Notify` shows a notification as `cx.ShowNotification` does. Ask for the permission from the app's views first, as the handler cannot.
-- An error tells iOS the run failed, and has Android try again sooner.
+- An error tells iOS the run failed, and has Android try again sooner. On Android, a run in an app that set no handler cancels the schedule.
 
 ## The schedule
 
@@ -53,9 +55,9 @@ if cx.Env().CanBackgroundRefresh() {
 }
 ```
 
-The interval is the shortest wait between runs, 15 minutes at least. The system picks the times, often later, and less often while the battery is low or the user rarely opens the app; Android also waits for a network. The schedule stays after the app ends on iOS, tvOS and Android, also across restarts on Android, until `core.CancelBackgroundRefresh`. The Mac runs it only while the app runs, so schedule as the app starts. Calling it again with the same interval keeps the schedule.
+The interval is the shortest wait between runs, 15 minutes at least. The system picks the times, often later, and less often while the battery is low or the user rarely opens the app; Android also waits for a network. The schedule stays after the app ends on iOS, tvOS and Android, also across restarts on Android, until `core.CancelBackgroundRefresh`. The Mac runs it only while the app runs, so schedule as the app starts. Calling it again with the same interval keeps the schedule. It returns `core.ErrBackgroundRefreshUnavailable` where the app did not declare `background.refresh`, and an error when the system refuses the schedule.
 
-The iOS simulator does not run refreshes. On a device, pause the app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"<id>.refresh"]`, with the app's `id`. On Android, `adb shell cmd jobscheduler run -f <id> 1853056882` runs the job.
+The iOS simulator does not run refreshes. On a device, pause the app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"<id>.refresh"]`, with the app's `id`. On Android, `adb shell cmd jobscheduler run -f -n dev.oneo.nsgo <id> 1853056882` runs the job, without `-n dev.oneo.nsgo` before Android 14.
 
 ## Testing
 

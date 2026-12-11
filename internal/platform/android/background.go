@@ -22,7 +22,7 @@ type backgroundCommand struct {
 	// Run names the run a done ends, and OK says whether its handler succeeded.
 	Run int64 `json:"run,omitempty"`
 	OK  bool  `json:"ok,omitempty"`
-	// Seq names a notify, which the runtime's notified answers.
+	// Seq names a schedule or a notify, which the runtime's scheduled or notified answers.
 	Seq uint64 `json:"seq,omitempty"`
 	// A notify's notification, as ItemShowNotification carries it: At in Unix milliseconds, 0 for now.
 	ID      string `json:"id,omitempty"`
@@ -35,36 +35,44 @@ type backgroundCommand struct {
 	Sound   string `json:"sound,omitempty"`
 }
 
-// backgroundReport is what BackgroundRefreshService sends Go as msgBackgroundRefresh's JSON: a run to start or stop, or a notify's answer.
+// backgroundReport is what BackgroundRefreshService sends Go as msgBackgroundRefresh's JSON: a run to start or stop, or the answer to a schedule or a notify.
 type backgroundReport struct {
 	Op    string `json:"op"`
 	Run   int64  `json:"run"`
 	Seq   uint64 `json:"seq"`
 	Shown bool   `json:"shown"`
+	// Error is a schedule's failure: unavailable where the manifest declares no BackgroundRefreshService, else what the system said; empty once the job is scheduled.
+	Error string `json:"error"`
 }
+
+// backgroundUnavailable is the Error of a schedule the runtime could not ask for, as the manifest declares no BackgroundRefreshService or the system has no JobScheduler.
+const backgroundUnavailable = "unavailable"
 
 // backgroundRefresh is the Android host of core's background refresh, over the runtime's pipe.
 type backgroundRefresh struct {
 	send func([]byte) error
 
+	// closed ends the waits for answers once the runtime is gone.
+	closed chan struct{}
+
 	mu      sync.Mutex
 	seq     uint64
-	answers map[uint64]chan bool
+	answers map[uint64]chan backgroundReport
 	runs    map[int64]context.CancelFunc
+	ended   bool
 }
 
 func newBackgroundRefresh(send func([]byte) error) *backgroundRefresh {
-	return &backgroundRefresh{send: send, answers: map[uint64]chan bool{}, runs: map[int64]context.CancelFunc{}}
+	return &backgroundRefresh{send: send, closed: make(chan struct{}),
+		answers: map[uint64]chan backgroundReport{}, runs: map[int64]context.CancelFunc{}}
 }
 
 // host is b as core reaches it.
 func (b *backgroundRefresh) host() *driver.BackgroundRefreshHost {
 	return &driver.BackgroundRefreshHost{
-		Schedule: func(every time.Duration) error {
-			return b.command(backgroundCommand{Op: "schedule", Interval: every.Milliseconds()})
-		},
-		Cancel: func() error { return b.command(backgroundCommand{Op: "cancel"}) },
-		Notify: b.notify,
+		Schedule: b.schedule,
+		Cancel:   func() error { return b.command(backgroundCommand{Op: "cancel"}) },
+		Notify:   b.notify,
 	}
 }
 
@@ -76,14 +84,40 @@ func (b *backgroundRefresh) command(c backgroundCommand) error {
 	return b.send(msg)
 }
 
+// schedule asks for the periodic job and returns once the runtime says whether the system took it.
+func (b *backgroundRefresh) schedule(every time.Duration) error {
+	r, err := b.ask(context.Background(), backgroundCommand{Op: "schedule", Interval: every.Milliseconds()})
+	if err != nil {
+		return err
+	}
+	switch r.Error {
+	case "":
+		return nil
+	case backgroundUnavailable:
+		return driver.ErrBackgroundRefreshUnavailable
+	default:
+		return errors.New("background refresh: " + r.Error)
+	}
+}
+
 func (b *backgroundRefresh) notify(ctx context.Context, n driver.Notification) (bool, error) {
 	c := backgroundCommand{Op: "notify", ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent,
 		Repeat: int(n.Repeat), Actions: notificationActionsJSON(n.Actions), Sound: n.Sound.File}
 	if !n.At.IsZero() {
 		c.At = n.At.UnixMilli()
 	}
-	answer := make(chan bool, 1)
+	r, err := b.ask(ctx, c)
+	return r.Shown, err
+}
+
+// ask sends c under a new Seq and waits for the runtime's answer to it, no longer than ctx or the runtime lasts.
+func (b *backgroundRefresh) ask(ctx context.Context, c backgroundCommand) (backgroundReport, error) {
+	answer := make(chan backgroundReport, 1)
 	b.mu.Lock()
+	if b.ended {
+		b.mu.Unlock()
+		return backgroundReport{}, driver.ErrBackgroundRefreshUnavailable
+	}
 	b.seq++
 	c.Seq = b.seq
 	b.answers[c.Seq] = answer
@@ -94,13 +128,15 @@ func (b *backgroundRefresh) notify(ctx context.Context, n driver.Notification) (
 		b.mu.Unlock()
 	}()
 	if err := b.command(c); err != nil {
-		return false, err
+		return backgroundReport{}, err
 	}
 	select {
-	case shown := <-answer:
-		return shown, nil
+	case r := <-answer:
+		return r, nil
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return backgroundReport{}, ctx.Err()
+	case <-b.closed:
+		return backgroundReport{}, driver.ErrBackgroundRefreshUnavailable
 	}
 }
 
@@ -125,13 +161,13 @@ func (b *backgroundRefresh) report(payload []byte) {
 		if cancel != nil {
 			cancel()
 		}
-	case "notified":
+	case "scheduled", "notified":
 		b.mu.Lock()
 		answer := b.answers[r.Seq]
 		delete(b.answers, r.Seq)
 		b.mu.Unlock()
 		if answer != nil {
-			answer <- r.Shown
+			answer <- r
 		}
 	}
 }
@@ -145,19 +181,31 @@ func (b *backgroundRefresh) run(ctx context.Context, id int64) {
 	if cancel != nil {
 		cancel()
 	}
+	// An app without a handler has nothing to retry: the run ends as done and the job it can never serve is cancelled, rather than retried with backoff, each retry perhaps starting the app's process.
+	noHandler := errors.Is(err, driver.ErrNoBackgroundRefreshHandler)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logging.Errorf("nsgo: background refresh: %v", err)
 	}
-	if err := b.command(backgroundCommand{Op: "done", Run: id, OK: err == nil}); err != nil {
+	if err := b.command(backgroundCommand{Op: "done", Run: id, OK: err == nil || noHandler}); err != nil {
 		logging.Errorf("nsgo: background refresh: %v", err)
+	}
+	if noHandler {
+		if err := b.command(backgroundCommand{Op: "cancel"}); err != nil {
+			logging.Errorf("nsgo: background refresh: %v", err)
+		}
 	}
 }
 
-// close stops every run, as the runtime is gone.
+// close stops every run and every wait for an answer, as the runtime is gone.
 func (b *backgroundRefresh) close() {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ended {
+		return
+	}
+	b.ended = true
+	close(b.closed)
 	for _, cancel := range b.runs {
 		cancel()
 	}
-	b.mu.Unlock()
 }

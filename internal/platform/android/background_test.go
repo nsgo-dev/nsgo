@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -31,11 +34,26 @@ func TestBackgroundRefreshCommandsAndRuns(t *testing.T) {
 		return nil
 	})
 	host := b.host()
-	if err := host.Schedule(30 * time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	if c := <-commands; c.Op != "schedule" || c.Interval != (30*time.Minute).Milliseconds() {
-		t.Errorf("schedule sent %+v", c)
+	// A schedule returns what the runtime answers: the job scheduled, the service undeclared, or the system's refusal.
+	for _, tc := range []struct {
+		answer string
+		want   func(error) bool
+	}{
+		{"", func(err error) bool { return err == nil }},
+		{backgroundUnavailable, func(err error) bool { return errors.Is(err, driver.ErrBackgroundRefreshUnavailable) }},
+		{"the system refused the job", func(err error) bool { return err != nil && strings.Contains(err.Error(), "refused") }},
+	} {
+		result := make(chan error, 1)
+		go func() { result <- host.Schedule(30 * time.Minute) }()
+		c := <-commands
+		if c.Op != "schedule" || c.Interval != (30*time.Minute).Milliseconds() || c.Seq == 0 {
+			t.Errorf("schedule sent %+v", c)
+		}
+		answer, _ := json.Marshal(backgroundReport{Op: "scheduled", Seq: c.Seq, Error: tc.answer})
+		b.report(answer)
+		if err := <-result; !tc.want(err) {
+			t.Errorf("schedule answered %q returned %v", tc.answer, err)
+		}
 	}
 	if err := host.Cancel(); err != nil {
 		t.Fatal(err)
@@ -75,6 +93,43 @@ func TestBackgroundRefreshCommandsAndRuns(t *testing.T) {
 	}
 }
 
+// TestBackgroundRefreshWithoutHandlerOrRuntime holds the Android host to ending what cannot go on: a run in an app without a handler ends as done and cancels its job rather than have JobScheduler retry it, and a schedule waiting for an answer returns once the runtime is gone.
+func TestBackgroundRefreshWithoutHandlerOrRuntime(t *testing.T) {
+	commands := make(chan backgroundCommand, 16)
+	b := newBackgroundRefresh(func(msg []byte) error {
+		var c backgroundCommand
+		if err := json.Unmarshal(msg, &c); err != nil {
+			t.Errorf("command %s: %v", msg, err)
+		}
+		commands <- c
+		return nil
+	})
+	disconnect, ok := driver.ConnectBackgroundRefreshTest(b.host())
+	if !ok {
+		t.Fatal("another test owns background refresh")
+	}
+	defer disconnect()
+	driver.SetBackgroundRefresh(nil)
+	b.report([]byte(`{"op":"run","run":3}`))
+	if c := <-commands; c.Op != "done" || c.Run != 3 || !c.OK {
+		t.Errorf("a run without a handler ended with %+v", c)
+	}
+	if c := <-commands; c.Op != "cancel" {
+		t.Errorf("a run without a handler left its job: %+v", c)
+	}
+
+	result := make(chan error, 1)
+	go func() { result <- b.host().Schedule(time.Hour) }()
+	<-commands
+	b.close()
+	if err := <-result; !errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
+		t.Errorf("a schedule after the runtime ended returned %v", err)
+	}
+	if err := b.host().Schedule(time.Hour); !errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
+		t.Errorf("a schedule on an ended runtime returned %v", err)
+	}
+}
+
 func jsonNumber(n uint64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
@@ -103,5 +158,33 @@ func TestBackgroundRefreshJavaRuntime(t *testing.T) {
 	}
 	if !strings.Contains(view, "BackgroundRefreshService.prepare(context, builder)") {
 		t.Error("NsgoView.processBuilder does not tell the process of BackgroundRefreshService")
+	}
+	// A view shows the process a run started, or ends it before starting its own (TestBackgroundRefreshServiceRuntime runs both).
+	for _, want := range []string{"BackgroundRefreshService.adopt()", "BackgroundRefreshService.endHeadless()"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("NsgoView.java lacks %s", want)
+		}
+	}
+}
+
+// TestBackgroundRefreshServiceRuntime runs the real BackgroundRefreshService against a stubbed JobScheduler and engines (testdata/backgroundrefresh): the answers to schedules, the job's namespace, and the engine it starts without a view, which a view takes over or ends, so that two processes of the app never write its data at once.
+func TestBackgroundRefreshServiceRuntime(t *testing.T) {
+	testhost.RequireSource(t)
+	javac, java := androidJDK(t)
+	classes := t.TempDir()
+	args := []string{"-d", classes, "java/dev/oneo/nsgo/BackgroundRefreshService.java", "java/dev/oneo/nsgo/Protocol.java"}
+	if err := filepath.WalkDir("testdata/backgroundrefresh", func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".java") {
+			args = append(args, path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), javac, args...).CombinedOutput(); err != nil {
+		t.Fatalf("javac: %v\n%s", err, out)
+	}
+	if out, err := exec.CommandContext(t.Context(), java, "-Xmx32m", "-cp", classes, "dev.oneo.nsgo.BackgroundRefreshCheck").CombinedOutput(); err != nil {
+		t.Fatalf("BackgroundRefreshCheck: %v\n%s", err, out)
 	}
 }

@@ -250,6 +250,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private Permissions systemPermissions;
     private Gamepads gamepads;
     private boolean ownsEngine;
+    /** Set while engine is the one BackgroundRefreshService started without a view, whose running process this view's start shows rather than start another. */
+    private boolean adoptedEngine;
     private boolean attached;
     private boolean attachmentWanted = true;
     private boolean backgroundVideoPlayback;
@@ -693,14 +695,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!attached) {
             if (!attachmentWanted) return;
             if (engine == null) {
-                engine = new NsgoEngine(getContext());
+                engine = adoptBackgroundEngine();
+                if (engine == null) engine = new NsgoEngine(getContext());
                 ownsEngine = true;
                 if (pendingBillingBridge != null) {
                     engine.setBillingBridge(pendingBillingBridge);
                 }
             }
             // An engine whose process ended stays ended: a host decides whether to make another.
-            if (engine.canStart()) {
+            if (engine.canStart() || adoptedEngine) {
                 if (folds != null && folds.waiting()) {
                     startHeld = true;
                     postDelayed(startUnheld, FOLDS_WAIT_LONGEST_MS);
@@ -1276,7 +1279,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void start() {
-        if (hostSocket != null) {
+        if (adoptedEngine) {
+            // BackgroundRefreshService started the app's process with the launch this view's would have.
+            adoptedEngine = false;
+        } else if (hostSocket != null) {
             prepareAgent(null);
             try {
                 engine.start(hostSocket);
@@ -1285,6 +1291,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             hostSocket = null;
         } else {
+            // Two processes of the app would write its data at once.
+            BackgroundRefreshService.endHeadless();
             startProcess();
         }
         // Install process-wide services on the engine using only application Context (zero View/Activity refs).
@@ -1429,6 +1437,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             agent = new TestAgent(this);
             if (test != null && builder != null) TestAgent.apply(test, builder);
         }
+    }
+
+    /**
+     * Takes over the engine BackgroundRefreshService started without a view for a run, while its process still runs, where this view launches the app as the service does: no flags, params, storage directory, test or development host. Null for none.
+     */
+    private NsgoEngine adoptBackgroundEngine() {
+        if (!flags.isEmpty() || storage != null || !host.params.isEmpty() || test != null || automation || hostSocket != null) return null;
+        NsgoEngine running = BackgroundRefreshService.adopt();
+        if (running == null) return null;
+        if (!running.isAlive()) {
+            running.destroy();
+            return null;
+        }
+        adoptedEngine = true;
+        return running;
     }
 
     private void startProcess() {
@@ -3097,7 +3120,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!startHeld) return;
         startHeld = false;
         removeCallbacks(startUnheld);
-        if (attached || !engine.canStart()) return;
+        if (attached || !(engine.canStart() || adoptedEngine)) return;
         start();
         environment();
         foldsPending = false;
