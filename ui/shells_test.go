@@ -907,7 +907,7 @@ func TestTabShellArrows(t *testing.T) {
 	}
 }
 
-// TestTabShellVerticalDrawnBar lays out the drawn fallback bar vertically on the leading or trailing edge (respecting RTL), clears its edge's safe area, and restores it when hidden or covered by the keyboard.
+// TestTabShellVerticalDrawnBar lays out the drawn fallback bar vertically on the leading or trailing edge (respecting RTL), clears its edge's safe area, keeps it cleared while the software keyboard shows, and restores it when hidden.
 func TestTabShellVerticalDrawnBar(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -971,6 +971,14 @@ func TestTabShellVerticalDrawnBar(t *testing.T) {
 			if sectionInsets != want {
 				t.Fatalf("section insets = %+v, want %+v", sectionInsets, want)
 			}
+			// A vertical bar stays while the software keyboard shows.
+			keyboard := env
+			keyboard.KeyboardHeight = 300
+			app.SetEnvironment(keyboard)
+			if !app.Exists("id:tab-bar") || sectionInsets != want {
+				t.Fatalf("with the keyboard, bar shown %v and section insets = %+v, want the bar and %+v", app.Exists("id:tab-bar"), sectionInsets, want)
+			}
+			app.SetEnvironment(env)
 			// Hiding the bar restores the cleared side safe area.
 			app.Post(func() { hidden.Set(true) })
 			app.Settle()
@@ -1276,7 +1284,7 @@ func TestTabShellDefaultSelectionSkipsLeadingAction(t *testing.T) {
 	app.Find("text:Home page")
 }
 
-// TestTabShellSidebar shows the tabs as a sidebar's rows along the leading edge in TabShellSidebar: selecting a row switches sections, the badge stays readable, the section's leading safe area is cleared and an action row runs without selecting.
+// TestTabShellSidebar shows the tabs as a sidebar's rows along the leading edge in TabShellSidebar: selecting a row switches sections, the badge stays readable, the section's leading safe area is cleared even while the software keyboard shows, the rows scroll under the top and bottom safe areas and an action row runs without selecting.
 func TestTabShellSidebar(t *testing.T) {
 	var sectionInsets core.Edges
 	pressed := 0
@@ -1299,7 +1307,7 @@ func TestTabShellSidebar(t *testing.T) {
 	if sidebar.Origin.X+sidebar.Size.Width > body.Origin.X {
 		t.Fatalf("sidebar %v should lie left of the body %v", sidebar, body)
 	}
-	if want := shellSidebarWidth + env.SafeArea.Left + 1; sidebar.Size.Width != want {
+	if want := defaultSidebarWidth + env.SafeArea.Left + 1; sidebar.Size.Width != want {
 		t.Fatalf("sidebar is %v wide, want %v", sidebar.Size.Width, want)
 	}
 	home, inbox := app.Find("role:tablist Sections >> role:tab Home").Bounds(), app.Find("role:tab Inbox").Bounds()
@@ -1311,6 +1319,24 @@ func TestTabShellSidebar(t *testing.T) {
 	if sectionInsets != want {
 		t.Fatalf("section insets = %+v, want %+v", sectionInsets, want)
 	}
+	// The scroll view reaches the sidebar's top and bottom; its rows are padded clear of the safe area inside it.
+	scroll := app.Find("role:tablist Sections").Parent.Bounds()
+	if scroll.Origin.Y != sidebar.Origin.Y || scroll.Size.Height != sidebar.Size.Height {
+		t.Fatalf("scroll view %v should fill the sidebar %v", scroll, sidebar)
+	}
+	if got := app.Find("role:tab Home").Bounds().Origin.Y; got < env.SafeArea.Top {
+		t.Fatalf("first row at y %v, want it below the top safe area %v", got, env.SafeArea.Top)
+	}
+	keyboard := env
+	keyboard.KeyboardHeight = 300
+	app.SetEnvironment(keyboard)
+	if !app.Exists("id:tab-sidebar") || sectionInsets != want {
+		t.Fatalf("with the keyboard, sidebar shown %v and section insets = %+v, want the sidebar and %+v", app.Exists("id:tab-sidebar"), sectionInsets, want)
+	}
+	if got := app.Find("id:body").Bounds(); got.Origin.X != body.Origin.X {
+		t.Fatalf("the section moved from x %v to %v as the keyboard showed", body.Origin.X, got.Origin.X)
+	}
+	app.SetEnvironment(env)
 	if got := app.Find("role:tab Inbox").Props.Value.Text; got != "3" {
 		t.Fatalf("badge reads %q, want 3", got)
 	}
@@ -1346,7 +1372,8 @@ func TestTabShellWidthsSwitchForms(t *testing.T) {
 					return base.Button{Label: "Count", OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }) },
 						Children: []core.Node{core.Text{ContentFunc: func() string { return fmt.Sprintf("Count %d", count.Get()) }}}}
 				}},
-				{Text: "Search", SystemIcon: "magnifyingglass", Icon: lucide.Search, Content: func(*core.Scope) core.Node { return core.View{} }},
+				// A SystemIcon alone shows in the system bar but not in the sidebar, which draws only Icon.
+				{Text: "Search", SystemIcon: "magnifyingglass", Content: func(*core.Scope) core.Node { return core.View{} }},
 			},
 		}
 	}, nsgotest.Size(500, 800), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en-US"}))
@@ -1367,6 +1394,9 @@ func TestTabShellWidthsSwitchForms(t *testing.T) {
 	app.Resize(1100, 800)
 	if !app.Exists("id:tab-sidebar") || !app.Exists("id:tab-sidebar >> role:tab Search") {
 		t.Fatal("no sidebar in a 1100-point window")
+	}
+	if home, search := len(app.Find("role:tab Home").Children), len(app.Find("role:tab Search").Children); home != 2 || search != 1 {
+		t.Fatalf("sidebar rows have %d and %d views, want Home's icon and text and Search's text alone", home, search)
 	}
 	app.Find("Count 1")
 	app.Press("role:tab Search")
@@ -1406,5 +1436,101 @@ func TestTabShellWidthsRailOnAndroid(t *testing.T) {
 	}
 	if search, home := app.Find("role:tab Search").Bounds(), app.Find("role:tab Home").Bounds(); search.Origin.Y <= home.Origin.Y {
 		t.Fatalf("the rail's tabs should stack: home %v, search %v", home, search)
+	}
+}
+
+// TestTabShellSidebarRTL puts the sidebar on the right in a right-to-left layout, its border toward the content, and clears the section's right safe area.
+func TestTabShellSidebarRTL(t *testing.T) {
+	var sectionInsets core.Edges
+	env := desktopEnv
+	env.RTL = true
+	env.SafeArea = core.Edges{Top: 20, Right: 44, Bottom: 34, Left: 30}
+	app, p := shell(t, env, func(cx *core.Scope) core.Node {
+		return TabShell{Form: TabShellSidebar, Label: "Sections", Tabs: []ShellTab{
+			{Text: "Home", Content: func(cx *core.Scope) core.Node {
+				cx.Effect(func() { sectionInsets = core.Insets(cx) })
+				return core.View{TestID: "body", Style: FillRest}
+			}},
+			{Text: "Search", Content: func(*core.Scope) core.Node { return core.View{} }},
+		}}
+	})
+	sidebarView := app.Find("id:tab-sidebar")
+	sidebar, body := sidebarView.Bounds(), app.Find("id:body").Bounds()
+	if sidebar.Origin.X < body.Origin.X+body.Size.Width {
+		t.Fatalf("sidebar %v should lie right of the body %v", sidebar, body)
+	}
+	if want := defaultSidebarWidth + env.SafeArea.Right + 1; sidebar.Size.Width != want {
+		t.Fatalf("sidebar is %v wide, want %v with the right safe area", sidebar.Size.Width, want)
+	}
+	if st := sidebarView.Style; st.Borders.Left != 1 || st.BorderColors.Left != p.Line {
+		t.Fatalf("sidebar borders = %+v %+v, want a left border in the line color", st.Borders, st.BorderColors)
+	}
+	want := env.SafeArea
+	want.Right = 0
+	if sectionInsets != want {
+		t.Fatalf("section insets = %+v, want %+v", sectionInsets, want)
+	}
+}
+
+// TestTabShellFormFunc switches between the bar and the sidebar as FormFunc changes, keeping the section built once.
+func TestTabShellFormFunc(t *testing.T) {
+	var form *core.Signal[TabShellForm]
+	builds := 0
+	app, _ := shell(t, desktopEnv, func(cx *core.Scope) core.Node {
+		form = core.NewSignal(cx, TabShellBar)
+		return TabShell{FormFunc: form.Get, Label: "Sections", Tabs: []ShellTab{
+			{Text: "Home", Content: func(*core.Scope) core.Node { builds++; return core.View{TestID: "body", Style: FillRest} }},
+			{Text: "Search", Content: func(*core.Scope) core.Node { return core.View{} }},
+		}}
+	})
+	if app.Exists("id:tab-sidebar") || !app.Exists("role:tablist Sections") {
+		t.Fatal("FormFunc's TabShellBar should show the bar")
+	}
+	app.Post(func() { form.Set(TabShellSidebar) })
+	app.Settle()
+	if !app.Exists("id:tab-sidebar >> role:tab Search") {
+		t.Fatal("FormFunc's TabShellSidebar should show the sidebar")
+	}
+	if sidebar, body := app.Find("id:tab-sidebar").Bounds(), app.Find("id:body").Bounds(); sidebar.Origin.X+sidebar.Size.Width > body.Origin.X {
+		t.Fatalf("sidebar %v should lie left of the body %v", sidebar, body)
+	}
+	app.Post(func() { form.Set(TabShellBar) })
+	app.Settle()
+	if app.Exists("id:tab-sidebar") || !app.Exists("role:tablist Sections") {
+		t.Fatal("the bar did not come back")
+	}
+	if builds != 1 {
+		t.Fatalf("the section was built %d times, want once", builds)
+	}
+}
+
+// TestTabShellWidthsKeepNavStack keeps a section's base.Nav stack, with its pushed page, as Widths moves the shell between the bottom bar, the rail and the sidebar.
+func TestTabShellWidthsKeepNavStack(t *testing.T) {
+	headless(t)
+	var nav *base.Nav[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return TabShell{Label: "Sections",
+			Widths: []TabShellWidth{{MinWidth: 600, Edge: mobile.TabBarLeading}, {MinWidth: 1000, Form: TabShellSidebar}},
+			Tabs: []ShellTab{
+				{Text: "Home", Content: func(cx *core.Scope) core.Node {
+					nav = base.NewNav(cx, "home")
+					return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
+						return base.NavPage{Title: route, Children: []core.Node{core.Text{Content: route + " page"}}}
+					})
+				}},
+				{Text: "Search", Content: func(*core.Scope) core.Node { return core.View{} }},
+			}}
+	}, nsgotest.Size(500, 800), nsgotest.Environment(desktopEnv))
+	app.Post(func() { nav.Push("detail") })
+	app.Settle()
+	app.Find("detail page")
+	for _, w := range []core.Points{800, 1100, 500} {
+		app.Resize(w, 800)
+		if got, want := app.Exists("id:tab-sidebar"), w >= 1000; got != want {
+			t.Fatalf("at %v points the sidebar shows %v, want %v", w, got, want)
+		}
+		if !app.Exists("detail page") || nav.Depth() != 1 {
+			t.Fatalf("at %v points the stack is %v deep with the pushed page shown %v, want it kept", w, nav.Depth(), app.Exists("detail page"))
+		}
 	}
 }

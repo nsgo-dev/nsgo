@@ -38,7 +38,8 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 - `ShellTab.TestID` 标识绘制栏里的标签或操作按钮（以及系统栏上的对应项），便于用 `app.Press("id:...")` 点击并通过 `Props.Selected` 检查选中态；分区容器视图的 ID 用 `ShellTab.SectionTestID`。
 - 给某一项设置 `ShellTab.OnPress` 可在标签栏中放置操作按钮（例如居中打开表单的 `+`）：点击时运行回调而不改变 `Selected`，无障碍角色为按钮而非标签，并支持 `Variant: ui.ShellTabAccent` 和纯图标时的 `Label`/`LabelFunc`。由于系统标签栏只支持可选中的标签，包含操作项的 `TabShell` 在 iOS 和 Android 上也会回退到绘制栏。
-- 设置 `Form: ui.TabShellSidebar` 会把标签显示为前缘的侧边栏，所有平台都自己绘制。沿 `Edge: mobile.TabBarLeading` 的标签栏就是导航栏（navigation rail）。
+- 设置 `Form: ui.TabShellSidebar` 会把标签显示为前缘的侧边栏，所有平台都自己绘制。侧边栏只画每个标签的 `Icon`（SVG），只有 `SystemIcon` 的标签在侧边栏里只显示文字，需要图标时同时提供 `Icon`。沿 `Edge: mobile.TabBarLeading` 的标签栏就是导航栏（navigation rail）。
+- 软键盘弹出时只有底部标签栏会隐藏；导航栏和侧边栏留在内容旁边。
 - 不设置 `Widths` 时，任何宽度下都保持同一形态；`Widths` 按窗口宽度选择形态和边：每个 `ui.TabShellWidth` 从它的 `MinWidth` 起生效，比第一项更窄时用 `Form` 和 `Edge`。形态切换时各分区保留状态和导航栈。测试里用 `app.Resize` 跨过宽度。
 
 ```go

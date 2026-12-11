@@ -38,7 +38,8 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 - `ShellTab.TestID` identifies the tab or action button in the drawn bar (and each item on the system bars), so `app.Press("id:...")` presses the button and `Props.Selected` reports whether it is selected. Use `ShellTab.SectionTestID` to identify the section's container view.
 - Set `ShellTab.OnPress` on an item to put an action button in the bar (such as a centre `+` that opens a sheet): it runs the callback without changing `Selected`, takes the button accessibility role, and supports `Variant: ui.ShellTabAccent` and `Label`/`LabelFunc` for icon-only actions. Because system tab bars only hold selectable tabs, a `TabShell` containing an action item falls back to the drawn bar on iOS and Android too.
-- Set `Form: ui.TabShellSidebar` to show the tabs as a sidebar along the leading edge, drawn on every platform. A bar along `Edge: mobile.TabBarLeading` is a navigation rail.
+- Set `Form: ui.TabShellSidebar` to show the tabs as a sidebar along the leading edge, drawn on every platform. The sidebar draws each tab's `Icon` (the SVG) only, so give tabs an `Icon` as well as a `SystemIcon` if they should keep an icon there. A bar along `Edge: mobile.TabBarLeading` is a navigation rail.
+- Only a bottom bar hides while the software keyboard shows; a rail or sidebar stays beside the content.
 - The shell keeps one form at every width unless you set `Widths`, which picks the form and edge by window width: each `ui.TabShellWidth` applies from its `MinWidth` up, and `Form` and `Edge` apply below the first. Sections keep their state and navigation stacks when the form changes. In tests, `app.Resize` crosses a width.
 
 ```go

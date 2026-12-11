@@ -47,7 +47,7 @@ type ShellTab struct {
 	SectionTestID string
 }
 
-// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab is a section with a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. A tab with OnPress set is an action button rather than a section, so a shell with an action draws its bar on every platform. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. The bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset.
+// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab is a section with a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. A tab with OnPress set is an action button rather than a section, so a shell with an action draws its bar on every platform. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. A bottom bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset; a vertical bar and the sidebar stay beside the content.
 //
 // Form shows the tabs as a sidebar instead, and Widths chooses the form and the bar's edge by the window's width, such as a bottom bar on a phone, a rail on a tablet and a sidebar on a wide window; the shell takes no other form by device or width. A section keeps its state and navigation stack as the form changes.
 type TabShell struct {
@@ -79,7 +79,7 @@ type TabShellForm uint8
 const (
 	// TabShellBar shows the tabs in a bar along the shell's Edge: at the bottom, or drawn vertically along the leading or trailing edge as a navigation rail. It is the default.
 	TabShellBar TabShellForm = iota
-	// TabShellSidebar shows the tabs as a sidebar's rows along the leading edge, each tab's icon before its text and its badge at the row's end, drawn on every platform.
+	// TabShellSidebar shows the tabs as a sidebar's rows along the leading edge, each tab's Icon before its text and its badge at the row's end, drawn on every platform. The sidebar draws only Icon, the SVG: a tab with only a SystemIcon shows its text alone.
 	TabShellSidebar
 )
 
@@ -136,6 +136,8 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 		return env.OS() == core.OSIOS && hasSystem && resolvedEdge() == mobile.TabBarBottom
 	}
 	hidden := func() bool { return s.BarHidden != nil && s.BarHidden() }
+	// Only a bottom bar gives way to the software keyboard; a vertical bar or sidebar stays beside the content being edited.
+	keyboardHides := func() bool { return resolvedEdge() == mobile.TabBarBottom && env.KeyboardHeight() > 0 }
 	var sections []core.Node
 	for i, tab := range s.Tabs {
 		if tab.OnPress != nil {
@@ -154,7 +156,7 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 				outer := core.InsetsFunc(cx)
 				core.ProvideInsets(cx, func() core.Edges {
 					in := outer()
-					if floating() || env.KeyboardHeight() > 0 || hidden() {
+					if floating() || keyboardHides() || hidden() {
 						return in
 					}
 					switch resolvedEdge() {
@@ -187,7 +189,7 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 	}
 	height := core.NewSignal(cx, core.Points(0))
 	tabBarInsetKey.Provide(cx, func() core.Points {
-		if !floating() || env.KeyboardHeight() > 0 || hidden() {
+		if !floating() || keyboardHides() || hidden() {
 			return 0
 		}
 		return height.Get()
@@ -213,7 +215,7 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 				} else if resolvedEdge() != mobile.TabBarBottom {
 					st = core.Style{Direction: core.Column}
 				}
-				if env.KeyboardHeight() > 0 || hidden() {
+				if keyboardHides() || hidden() {
 					st.Display = core.DisplayNone
 				}
 				return st
@@ -451,20 +453,18 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 			OnPress:            func(core.PressEvent) { change(i) },
 			Style:              style, StyleFunc: styleFunc, Children: content})
 	}
-	// The safe area pads the sidebar's edge outside its width, as a bar's does.
+	// The leading safe area pads the sidebar's edge outside its width, as a bar's does; the top and bottom ones pad the rows inside the scroll view, which scroll under the status bar and home indicator.
 	return core.View{TestID: "tab-sidebar",
 		Style: core.Style{Direction: core.Column, FlexGrow: 1,
-			Borders: core.Edges{Right: 1}, PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}},
+			Borders: core.Edges{Right: 1}, PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea}},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: Chrome(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
 		},
-		Children: []core.Node{core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(shellSidebarWidth)}, Children: []core.Node{
+		Children: []core.Node{core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(defaultSidebarWidth)}, Children: []core.Node{
 			base.Tabs{Label: label, LabelFunc: s.LabelFunc, TestID: "tab-bar",
-				Style: core.Style{Direction: core.Column, Gap: 2, Padding: core.Symmetric(10, 10)}, Children: rows}}}}}
+				Style: core.Style{Direction: core.Column, Gap: 2, Padding: core.Symmetric(10, 10),
+					PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}}, Children: rows}}}}}
 }
-
-// shellSidebarWidth is the width of a TabShell's sidebar, without its edge's safe area: a SidebarShell's default.
-const shellSidebarWidth core.Points = 240
 
 // shellRowBadge is a badge at the end of a sidebar's row.
 func shellRowBadge(badge func() mobile.TabBadge, color func() core.Color) core.Node {

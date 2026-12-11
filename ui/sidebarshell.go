@@ -102,6 +102,9 @@ type SidebarShell struct {
 	TestID                             string
 }
 
+// defaultSidebarWidth is a SidebarShell's sidebar width when DefaultWidth is 0, and a TabShell sidebar's, without its edge's safe area.
+const defaultSidebarWidth core.Points = 240
+
 // Render implements core.Node.
 func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	hideTitleBar(cx)
@@ -121,7 +124,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	}
 	hi = max(hi, lo)
 	if def == 0 {
-		def = 240
+		def = defaultSidebarWidth
 	}
 	def = min(max(def, lo), hi)
 	own := core.NewSignal(cx, def)
