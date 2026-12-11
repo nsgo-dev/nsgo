@@ -37,6 +37,23 @@ func bindBackdrops() {
 	cbBackdropBeforePaint = newCallback(backdropBeforePaintCallback)
 }
 
+// attachBackdropClock connects the surface's frame clock to redraw backdrop
+// views when the surface is mapped and has a frame clock.
+func (w *window) attachBackdropClock() {
+	if w.surface == 0 {
+		return
+	}
+	bindBackdrops()
+	if clock := gtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.backdropClock {
+		if w.backdropClock != 0 && w.backdropClockHandler != 0 {
+			gSignalHandlerDisconnect(w.backdropClock, w.backdropClockHandler)
+			w.backdropClockHandler = 0
+		}
+		w.backdropClock = clock
+		w.backdropClockHandler = gSignalConnect(clock, "before-paint", cbBackdropBeforePaint, w.handle)
+	}
+}
+
 // snapshotBackdrop draws what is behind v through filters into snap,
 // clipped to sh.
 func (w *window) snapshotBackdrop(v *view, snap uintptr, sh *shape, filters []driver.Filter) {
@@ -46,14 +63,7 @@ func (w *window) snapshotBackdrop(v *view, snap uintptr, sh *shape, filters []dr
 	}
 	node, known := w.backdrops[v]
 	if w.backdropStop == nil {
-		if clock := gtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.backdropClock {
-			if w.backdropClock != 0 && w.backdropClockHandler != 0 {
-				gSignalHandlerDisconnect(w.backdropClock, w.backdropClockHandler)
-				w.backdropClockHandler = 0
-			}
-			w.backdropClock = clock
-			w.backdropClockHandler = gSignalConnect(clock, "before-paint", cbBackdropBeforePaint, w.handle)
-		}
+		w.attachBackdropClock()
 		if n := w.backdropOf(v, sh, filters); n != 0 {
 			if node != 0 {
 				gskRenderNodeUnref(node)

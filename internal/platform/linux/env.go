@@ -117,8 +117,12 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		}
 	}
 	scale := 1.0
-	if surface := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); surface != 0 {
-		scale = gdkSurfaceGetScale(surface)
+	var gdkSurf uintptr
+	if native := gtkWidgetGetNative(w.surface); native != 0 {
+		gdkSurf = gtkNativeGetSurface(native)
+	}
+	if gdkSurf != 0 {
+		scale = gdkSurfaceGetScale(gdkSurf)
 	} else if f := gtkWidgetGetScaleFactor(w.surface); f > 0 {
 		scale = float64(f)
 	}
@@ -203,8 +207,10 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	}
 	minimized := false
 	if w.surface != 0 {
-		if top := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); top != 0 {
-			minimized = gdkToplevelGetState(top)&toplevelMinimized != 0
+		if native := gtkWidgetGetNative(w.surface); native != 0 {
+			if top := gtkNativeGetSurface(native); top != 0 {
+				minimized = gdkToplevelGetState(top)&toplevelMinimized != 0
+			}
 		}
 	}
 	front, followed := frontmostApp()
@@ -574,9 +580,11 @@ func (w *window) lifecycle() driver.Lifecycle {
 	if w.surface == 0 || gtkWidgetGetMapped(w.surface) == 0 {
 		return driver.LifecycleBackground
 	}
-	if top := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); top != 0 &&
-		gdkToplevelGetState(top)&(toplevelMinimized|toplevelSuspended) != 0 {
-		return driver.LifecycleBackground
+	if native := gtkWidgetGetNative(w.surface); native != 0 {
+		if top := gtkNativeGetSurface(native); top != 0 &&
+			gdkToplevelGetState(top)&(toplevelMinimized|toplevelSuspended) != 0 {
+			return driver.LifecycleBackground
+		}
 	}
 	active := false
 	windowHandles.Range(func(_, v any) bool {
@@ -653,10 +661,15 @@ func mappedCallback(widget, data uintptr) {
 			w.watchedRoot = root
 			// The host's window may outlive this surface. GTK disconnects these broadcasts when either endpoint goes.
 			gSignalConnectObj(root, cstr("notify::is-active"), cbActivity, w.surface, 0)
-			if top := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); top != 0 {
-				gSignalConnectObj(top, cstr("notify::state"), cbActivity, w.surface, 0)
+			if native := gtkWidgetGetNative(w.surface); native != 0 {
+				if top := gtkNativeGetSurface(native); top != 0 {
+					gSignalConnectObj(top, cstr("notify::state"), cbActivity, w.surface, 0)
+				}
 			}
 		}
+	}
+	if gtkWidgetGetMapped(w.surface) != 0 && len(w.backdrops) > 0 && w.backdropClockHandler == 0 {
+		w.attachBackdropClock()
 	}
 	if !w.canHoldPointer() {
 		if rel, ok := linuxPointerRelease.Get(); ok {

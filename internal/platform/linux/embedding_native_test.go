@@ -332,6 +332,9 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 	})
 
 	var child *window
+	var lastChildWin uintptr
+	var lastClock uint64
+	var lastBackdrops int
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(15 * time.Millisecond) {
 		var ready bool
 		host.onLoop(t, func() {
@@ -345,16 +348,29 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 					return true
 				})
 			}
-			if w.backdropClockHandler == 0 && w.surface != 0 {
-				gtkWidgetQueueDraw(w.surface)
+			if w.backdropClockHandler == 0 || len(w.backdrops) == 0 {
+				if w.surface != 0 {
+					gtkWidgetQueueDraw(w.surface)
+				}
+				for _, v := range w.views {
+					if v != nil && !v.deleted && v.widget != 0 {
+						gtkWidgetQueueDraw(v.widget)
+					}
+				}
 			}
+			lastChildWin = 0
+			if child != nil {
+				lastChildWin = child.win
+			}
+			lastClock = w.backdropClockHandler
+			lastBackdrops = len(w.backdrops)
 			ready = child != nil && child.win != 0 && w.backdropClockHandler != 0 && len(w.backdrops) > 0
 		})
 		if ready {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("embedded view child window and backdrop did not become ready")
+			t.Fatalf("embedded view child window and backdrop did not become ready (child=%v childWin=%#x clock=%d backdrops=%d)", child != nil, lastChildWin, lastClock, lastBackdrops)
 		}
 	}
 
