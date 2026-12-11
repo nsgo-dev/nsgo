@@ -689,6 +689,27 @@ features:
       - docs/architecture/support-tiers.md
     notes: App-defined MCP tool registration bridged through nsgo dev -automation and nsgo mcp.
 
+  in_app_devtools:
+    tier: experimental
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - devtools
+      - devtools/locales
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted and verified via headless panel, plugin-hub, and release tree-shaking tests; experimental in-app DevTools APIs may iterate freely before stabilization.
+    test_gate: Headless nsgotest suites for floating dock pill, Elements/State/Profiler/Causal/Logs docks, plugin hooks, command palette, CLI overlay injection, and nsgo_release zero-link checks.
+    perf_gate: Dev-only overlay omitted from default nsgo_release builds; panel commits are marked DevOnly to avoid self-profiling feedback loops.
+    compat_gate: "devtools and devtools/locales are experimental in api-stability.yaml (Experimental: doc markers) while the in-app DevTools hub and plugin APIs settle."
+    docs:
+      - docs/public/en/debugging.md
+      - docs/architecture/tool.md
+      - docs/architecture/support-tiers.md
+    notes: Plugin-style in-app debug panel hub inspired by Devframe, enabled by importing github.com/nsgo-dev/nsgo/devtools, dev.panel in nsgo.yaml, or nsgo dev/build -panel.
+
   miniprogram_host_apis:
     tier: experimental
     blocks_release: false
