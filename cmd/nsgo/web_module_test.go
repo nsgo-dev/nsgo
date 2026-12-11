@@ -27,7 +27,7 @@ func TestWebWasmCompressedCopies(t *testing.T) {
 	if err := os.WriteFile(path, wasm, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeWebWasmCopies(path, wasm, ""); err != nil {
+	if _, err := writeWebWasmCopies(path, ""); err != nil {
 		t.Fatal(err)
 	}
 	writeFiles(t, dir, map[string]string{"nsgo.json": `{"release":true,"wasm":"app.wasm"}`})
@@ -94,7 +94,7 @@ func TestWebWasmSplitNegotiatesOnlyGeneratedChunks(t *testing.T) {
 			if err := os.WriteFile(path, data, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := writeWebWasmCopies(path, data, ""); err != nil {
+			if _, err := writeWebWasmCopies(path, ""); err != nil {
 				t.Fatal(err)
 			}
 

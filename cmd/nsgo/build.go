@@ -2178,17 +2178,16 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			return err
 		}
 	} else {
-		data, err := os.ReadFile(wasm)
+		app.Wasm, err = hashedFileName("app.wasm", wasm)
 		if err != nil {
 			return err
 		}
-		app.Wasm = hashedName("app.wasm", data)
 		path := filepath.Join(dir, app.Wasm)
 		if err := os.Rename(wasm, path); err != nil {
 			return err
 		}
 		stage(ctx, "compressing the web module")
-		copies, err := writeWebWasmCopies(path, data, p.Web.Compress)
+		copies, err := writeWebWasmCopies(path, p.Web.Compress)
 		if err != nil {
 			return err
 		}
@@ -2222,7 +2221,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			}
 			entry := webWasmChunkFile{Wasm: name, WasmSize: int64(len(raw))}
 			if !dev {
-				copies, err := writeWebWasmCopies(full, raw, p.Web.Compress)
+				copies, err := writeWebWasmCopies(full, p.Web.Compress)
 				if err != nil {
 					return webWasmChunkFile{}, err
 				}
@@ -2259,7 +2258,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			}
 			entry := webDataChunkFile{File: name, Size: int64(len(dc.Bytes))}
 			if !dev {
-				copies, err := writeWebWasmCopies(full, dc.Bytes, p.Web.Compress)
+				copies, err := writeWebWasmCopies(full, p.Web.Compress)
 				if err != nil {
 					return err
 				}

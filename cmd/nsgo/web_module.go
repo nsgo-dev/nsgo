@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -47,39 +46,99 @@ type wasmCopies struct {
 // writeWebWasmCopies leaves smaller representations beside the original
 // module: .br and .gz for servers that negotiate content encoding, and
 // .gzip or .brotli for static hosts where the loader decodes the response.
-func writeWebWasmCopies(path string, data []byte, compress string) (wasmCopies, error) {
+// The module streams from path, so a large one is not held in memory.
+func writeWebWasmCopies(path, compress string) (wasmCopies, error) {
 	var copies wasmCopies
+	info, err := os.Stat(path)
+	if err != nil {
+		return wasmCopies{}, err
+	}
 	base := filepath.Base(path)
 	for _, encoding := range wasmEncodings {
-		var out bytes.Buffer
-		writer := encoding.compress(&out)
-		_, err := writer.Write(data)
-		if err := errors.Join(err, writer.Close()); err != nil {
-			return wasmCopies{}, err
+		static := ""
+		switch {
+		case encoding.name == "gzip" && (compress == "" || compress == "gzip"):
+			static = path + ".gzip"
+		case encoding.name == "br" && compress == "brotli":
+			static = path + ".brotli"
 		}
-		if out.Len() >= len(data) {
-			continue
-		}
-		compressed := out.Bytes()
-		if err := os.WriteFile(path+encoding.extension, compressed, 0o644); err != nil {
+		size, err := compressFile(path, info.Size(), path+encoding.extension, static, encoding.compress)
+		if err != nil {
 			return wasmCopies{}, err
 		}
 		switch {
-		case encoding.name == "gzip" && (compress == "" || compress == "gzip"):
-			if err := os.WriteFile(path+".gzip", compressed, 0o644); err != nil {
-				return wasmCopies{}, err
-			}
+		case size == 0:
+		case encoding.name == "gzip" && static != "":
 			copies.gzipPath = base + ".gzip"
-			copies.gzipSize = int64(len(compressed))
-		case encoding.name == "br" && compress == "brotli":
-			if err := os.WriteFile(path+".brotli", compressed, 0o644); err != nil {
-				return wasmCopies{}, err
-			}
+			copies.gzipSize = size
+		case encoding.name == "br" && static != "":
 			copies.brotliPath = base + ".brotli"
-			copies.brotliSize = int64(len(compressed))
+			copies.brotliSize = size
 		}
 	}
 	return copies, nil
+}
+
+// compressFile compresses src into dst, and into static when it is not
+// empty, without holding either file in memory. It reports the compressed
+// size, or 0 and no files when compression does not make the module
+// smaller.
+func compressFile(src string, srcSize int64, dst, static string, compress func(io.Writer) io.WriteCloser) (int64, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(dst), ".nsgo-wasm-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(out.Name())
+	writers := []io.Writer{out}
+	var extra *os.File
+	if static != "" {
+		extra, err = os.CreateTemp(filepath.Dir(static), ".nsgo-wasm-*")
+		if err != nil {
+			out.Close()
+			return 0, err
+		}
+		defer os.Remove(extra.Name())
+		writers = append(writers, extra)
+	}
+	w := compress(io.MultiWriter(writers...))
+	_, err = io.Copy(w, in)
+	err = errors.Join(err, w.Close(), out.Close())
+	if extra != nil {
+		err = errors.Join(err, extra.Close())
+	}
+	if err != nil {
+		return 0, err
+	}
+	info, err := os.Stat(out.Name())
+	if err != nil {
+		return 0, err
+	}
+	if info.Size() >= srcSize {
+		return 0, nil
+	}
+	names := []string{out.Name()}
+	if extra != nil {
+		names = append(names, extra.Name())
+	}
+	for _, name := range names {
+		if err := os.Chmod(name, 0o644); err != nil {
+			return 0, err
+		}
+	}
+	if err := os.Rename(out.Name(), dst); err != nil {
+		return 0, err
+	}
+	if extra != nil {
+		if err := os.Rename(extra.Name(), static); err != nil {
+			return 0, err
+		}
+	}
+	return info.Size(), nil
 }
 
 // webFiles negotiates encoded modules and data chunks from the release

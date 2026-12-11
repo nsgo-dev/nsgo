@@ -35,7 +35,7 @@ func TestWriteWebWasmCopiesCompressModes(t *testing.T) {
 			if err := os.WriteFile(path, wasm, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			copies, err := writeWebWasmCopies(path, wasm, tc.mode)
+			copies, err := writeWebWasmCopies(path, tc.mode)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func TestWebWasmCompressedClientDecodeAndPreload(t *testing.T) {
 	if err := os.WriteFile(wasmPath, wasm, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	copies, err := writeWebWasmCopies(wasmPath, wasm, "gzip")
+	copies, err := writeWebWasmCopies(wasmPath, "gzip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ mount(null, "nsgo.json").catch((e) => { window.failure = String(e?.message ?? e)
 	})
 
 	t.Run("brotli config decodes with br when supported and falls back when unsupported", func(t *testing.T) {
-		brotliCopies, err := writeWebWasmCopies(wasmPath, wasm, "brotli")
+		brotliCopies, err := writeWebWasmCopies(wasmPath, "brotli")
 		if err != nil {
 			t.Fatal(err)
 		}

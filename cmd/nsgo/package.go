@@ -84,11 +84,14 @@ func writeZip(dir, dst, prefix string) error {
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(p)
+		src, err := os.Open(p)
 		if err != nil {
 			return err
 		}
-		_, err = w.Write(data)
+		_, err = io.Copy(w, src)
+		if closeErr := src.Close(); err == nil {
+			err = closeErr
+		}
 		return err
 	})
 	if err != nil {
@@ -107,6 +110,22 @@ func hashedName(name string, data []byte) string {
 	sum := sha256.Sum256(data)
 	ext := path.Ext(name)
 	return strings.TrimSuffix(name, ext) + "." + hex.EncodeToString(sum[:])[:10] + ext
+}
+
+// hashedFileName names the file at file by its content, as hashedName
+// does, without holding the whole file in memory.
+func hashedFileName(name, file string) (string, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	ext := path.Ext(name)
+	return strings.TrimSuffix(name, ext) + "." + hex.EncodeToString(h.Sum(nil))[:10] + ext, nil
 }
 
 // hashed matches the names hashedName gives: a content hash before the
