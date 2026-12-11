@@ -174,6 +174,14 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	return t.press(at, hold, driver.Modifiers{}, down)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, down func()) error {
 	t.follow()
 	// The view the window's hit testing finds there: a press of another one starts a new click sequence.
 	var target any
@@ -189,16 +197,34 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	interval := time.Duration(objc.Send[float64](objc.ID(apple.Class("NSEvent")), sel("doubleClickInterval")) * float64(time.Second))
 	clicks := t.clicks.Press(at, target, time.Now(), interval)
 	t.mouseWith(evMoved, at, 0, mods)
-	t.mouseWith(evLeftDown, at, clicks, mods)
-	if hold > 0 {
-		time.Sleep(hold + 50*time.Millisecond)
-	}
+	var serial int
 	onMainSync(func() {
-		t.postMouse(evLeftUp, at, clicks, mods)
-		if hold == 0 && !t.s.closed {
-			t.markPress()
+		t.postMouse(evLeftDown, at, clicks, mods)
+		if down != nil && !t.s.closed {
+			serial = markPress()
 		}
 	})
+	defer onMainSync(func() {
+		t.postMouse(evLeftUp, at, clicks, mods)
+		if hold == 0 && !t.s.closed {
+			t.pressID = markPress()
+		}
+	})
+	if down != nil {
+		if serial == 0 {
+			return errors.New("cannot press: the window closed")
+		}
+		if err := testhost.WaitPressDown(func() bool {
+			var delivered bool
+			onMainSync(func() { delivered = pressHandled >= serial })
+			return delivered
+		}); err != nil {
+			return err
+		}
+		testhost.Hold(hold+50*time.Millisecond, down)
+	} else if hold > 0 {
+		time.Sleep(hold + 50*time.Millisecond)
+	}
 	return nil
 }
 
@@ -207,8 +233,8 @@ const pressMarker int16 = 0x4e53
 // These serials belong to AppKit's main thread and follow its shared event queue across windows.
 var pressPosted, pressHandled int
 
-// markPress posts an event behind the press. The engine can reach its barrier before AppKit delivers the mouse events, so the step also checks this marker when deciding whether the app is quiet.
-func (t *testSurface) markPress() {
+// markPress posts a serial behind the mouse event: the engine can reach its barrier before AppKit delivers the event.
+func markPress() int {
 	const applicationDefined = 15 // NSEventTypeApplicationDefined
 	nsEvent := objc.ID(apple.Class("NSEvent"))
 	if pressPosted == 0 {
@@ -223,10 +249,10 @@ func (t *testSurface) markPress() {
 		handler.Release()
 	}
 	pressPosted++
-	t.pressID = pressPosted
 	event := nsEvent.Send(sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
-		uint(applicationDefined), apple.CGPoint{}, uint(0), uptime(), 0, objc.ID(0), pressMarker, t.pressID, 0)
+		uint(applicationDefined), apple.CGPoint{}, uint(0), uptime(), 0, objc.ID(0), pressMarker, pressPosted, 0)
 	nsApp().Send(sel("postEvent:atStart:"), event, false)
+	return pressPosted
 }
 
 func (t *testSurface) RightClick(at driver.Point) error {

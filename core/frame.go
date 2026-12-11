@@ -240,11 +240,12 @@ func (rt *runtime) wantFrame(id uint32, q *frameQueue) {
 
 // Animate calls step with the eased progress from 0 to 1 once a display frame for d, on the graph's goroutine, ending with exactly 1, unless the current owner is disposed or stop is called first. Each step's changes commit as one batch, so prefer a style Transition for what a platform can animate itself.
 func (cx *Scope) Animate(d time.Duration, curve Curve, step func(progress float64)) (stop func()) {
-	return cx.animate(0, d, BezierEasing(curve), step)
+	return cx.animate(0, d, BezierEasing(curve), step, nil)
 }
 
-// animate is Animate after delay, with any of the animation graph's easings, so Tween steps a number as Timing moves a value.
-func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progress float64)) (stop func()) {
+// animate is Animate after delay, with any of the animation graph's easings.
+// When end is given it runs in place of the last sample.
+func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progress float64), end func()) (stop func()) {
 	o := cx.current()
 	start := cx.rt.clock.Now().Add(delay)
 	stopped := false
@@ -262,8 +263,12 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 		if d > 0 {
 			x = math.Min(float64(at.Sub(start))/float64(d), 1)
 		}
+		if x == 1 && end != nil {
+			end()
+			return
+		}
 		step(easing.At(x))
-		if x < 1 {
+		if x < 1 && !stopped {
 			cancel = o.RequestAnimationFrame(tick)
 		}
 	}

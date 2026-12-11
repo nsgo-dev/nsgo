@@ -162,6 +162,14 @@ func (t *testSurface) send(message, wParam uintptr, at driver.Point) {
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	return t.press(at, hold, driver.Modifiers{}, down)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, down func()) error {
 	var buttons uintptr
 	if mods.Shift {
 		buttons |= 0x0004 // MK_SHIFT
@@ -193,8 +201,8 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	}
 	send(wmMouseMove, buttons)
 	send(wmLButtonDown, buttons|mkLButton)
-	time.Sleep(max(hold+50*time.Millisecond, 50*time.Millisecond))
-	send(hostLButtonUp, buttons)
+	defer send(hostLButtonUp, buttons)
+	testhost.Hold(max(hold+50*time.Millisecond, 50*time.Millisecond), down)
 	return nil
 }
 

@@ -71,10 +71,10 @@ Each step waits until the app settles and its animations end.
 
 ## Time
 
-The app runs on a test clock that starts at 2026-01-01 and moves only when the test moves it. `app.Advance(d)` runs timers as they come due. `app.FastForward(d)` jumps ahead.
+The app runs on a test clock that starts at 2026-01-01 and moves only when the test moves it. `app.Advance(d)` runs timers and Go animation frames, including on a target; `app.FastForward(d)` jumps ahead and runs one waiting frame.
 
 - Time the app with `cx.Now()` and `cx.WallTime()`, not `time.Now()`, so tests can move it.
-- Wait for work from other goroutines with `app.WaitFor`, `WaitForGone` or `WaitUntil`; their timeouts are real time.
+- Wait for work from other goroutines with `app.WaitFor`, `WaitForGone` or `WaitUntil`. They poll for background work for the real-time timeout, and in headless tests advance the test clock by at most the same duration, regardless of machine load.
 - `nsgotest.WallTime(t0)` sets today's date, for screens that depend on it.
 - `nsgotest.ManualFrames()` stops animations so you can inspect them midway with `Advance`.
 - `nsgotest.DisplayRate(120)` sets the simulated headless display refresh rate in Hz (60 Hz by default). `app.PreferredFrameRate()` and `Surface.PreferredFrameRate()` return the `core.FrameRateRange` the app last requested for that surface.

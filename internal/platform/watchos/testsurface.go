@@ -74,28 +74,38 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	if mods != (driver.Modifiers{}) {
 		return errors.New("watchOS has no keyboard modifier input")
 	}
+	return t.press(at, hold, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	return t.press(at, hold, down)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, down func()) error {
 	if watchHIDReady() {
-		if t.pressNativeHID(at, hold) {
-			return nil
+		if used, err := t.pressNativeHID(at, hold, down); used || err != nil {
+			return err
 		}
 	}
-	t.pressFallback(at, hold)
+	t.pressFallback(at, hold, down)
 	return nil
 }
 
 // pressNativeHID posts a real digitizer down/up touch to SwiftUI's hosting
-// UIWindow and settles any TextField focus change. Returns false if HID
-// delivery did not reach SwiftUI so Press can fall back seamlessly.
-func (t *testSurface) pressNativeHID(at driver.Point, hold time.Duration) bool {
+// UIWindow and settles any TextField focus change. A false result without an
+// error lets Press fall back when HID did not reach SwiftUI.
+func (t *testSurface) pressNativeHID(at driver.Point, hold time.Duration, down func()) (bool, error) {
 	var (
 		seq      uint64
 		posted   bool
 		hitField driver.NodeID
 		canFocus bool
 		wasFocus driver.NodeID
+		before   int
 	)
 	onMainSync(func() {
 		seq = s.inputGate.beginNativeTouch()
+		before = s.touch.long
 		if s.focused != nil {
 			wasFocus = s.focused.id
 		}
@@ -107,25 +117,56 @@ func (t *testSurface) pressNativeHID(at driver.Point, hold time.Duration) bool {
 		}
 		posted = postWatchHIDTouchOnMain(at, watchHIDDown)
 	})
+	defer onMainSync(func() { s.inputGate.endNativeTouch() })
 	if !posted {
-		onMainSync(func() { s.inputGate.endNativeTouch() })
 		watchHIDBroken.Store(true)
-		return false
+		return false, nil
 	}
-	time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
+	duration := max(hold+50*time.Millisecond, 60*time.Millisecond)
+	var downErr error
+	if down != nil {
+		downErr = testhost.WaitPressDown(func() bool {
+			var began bool
+			onMainSync(func() {
+				// The gate records any phase; touchDown alone starts a new held touch.
+				began = s.inputGate.touchSeenSince(seq) && s.touch.down && s.touch.long != before
+			})
+			return began
+		})
+		if downErr == nil {
+			testhost.Hold(duration, down)
+		}
+	} else {
+		time.Sleep(duration)
+	}
 	onMainSync(func() {
 		posted = postWatchHIDTouchOnMain(at, watchHIDUp)
 	})
-	if !posted {
-		onMainSync(func() { s.inputGate.endNativeTouch() })
-		watchHIDBroken.Store(true)
-		return false
+	var seen, ended bool
+	if posted {
+		seen, ended = waitNativeTouchEnd(seq, 250*time.Millisecond)
 	}
-	seen, _ := waitNativeTouchEnd(seq, 250*time.Millisecond)
-	if !seen {
-		onMainSync(func() { s.inputGate.endNativeTouch() })
+	if down != nil && !ended {
+		// If SwiftUI never reports the release, end the Go touch without replaying the press.
+		scriptedOnMain(func() {
+			if s.inputGate.touchSeenSince(seq) && s.touch.down && s.touch.long != before {
+				hostTouch(touchCancelled, float64(at.X), float64(at.Y), time.Since(s.epoch).Seconds())
+			}
+		})
+	}
+	if !posted {
 		watchHIDBroken.Store(true)
-		return false
+		if down != nil {
+			if downErr != nil {
+				return false, downErr
+			}
+			return false, errors.New("could not post watchOS press up")
+		}
+		return false, nil
+	}
+	if downErr != nil || down == nil && !seen {
+		watchHIDBroken.Store(true)
+		return false, downErr
 	}
 	if hold == 0 {
 		want := resolvePressFocus(wasFocus, hitField, canFocus)
@@ -174,13 +215,12 @@ func (t *testSurface) pressNativeHID(at driver.Point, hold time.Duration) bool {
 			})
 		}
 	}
-	onMainSync(func() { s.inputGate.endNativeTouch() })
-	return true
+	return true, nil
 }
 
-func (t *testSurface) pressFallback(at driver.Point, hold time.Duration) {
+func (t *testSurface) pressFallback(at driver.Point, hold time.Duration, down func()) {
 	touchAt(touchBegan, at)
-	time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
+	testhost.Hold(max(hold+50*time.Millisecond, 60*time.Millisecond), down)
 	endedAt := time.Since(s.epoch).Seconds()
 	scriptedOnMain(func() {
 		// Resolve the tap's own focus change before touchEnded dispatches

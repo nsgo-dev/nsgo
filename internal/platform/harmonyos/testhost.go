@@ -57,7 +57,7 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 		CheckCommits: o.CheckCommits,
 		TestCleanup:  o.Cleanup,
 		Size:         s.size0, Environment: s.env, Pin: t.pin.Apply, Clock: o.Clock, Storage: o.Storage,
-		Observe: o.Observe, Event: o.Event, FrameRate: o.FrameRate, TransitionEnds: o.TransitionEnds,
+		Observe: o.Observe, Event: o.Event, FrameRate: o.FrameRate, TestFrames: o.Frames,
 	}
 	if dir, err := os.MkdirTemp("", "nsgo-test-"); err == nil {
 		engineOpts.DataDir = filepath.Join(dir, "data")
@@ -90,25 +90,52 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	// A press goes where the page's own does: to the view under the point,
 	// which a page learns from ArkUI and a test from the frames.
 	if id := t.s.m.pressTarget(at); id != 0 {
-		t.s.m.press(id, driver.EventPress, at, mods)
-		// A field takes the keyboard focus as it does when a finger taps
-		// it, which the page reports from ArkUI's own focus.
-		if v := t.s.m.views[id]; v != nil && (v.kind == driver.KindInput || v.kind == driver.KindWeb) && !v.disabled {
-			t.s.m.reportFocus(id)
-			t.s.m.o.reset()
-			t.s.m.o.op("fo", id)
-			t.s.m.flush()
-		}
+		t.tap(id, at, mods)
 		return nil
 	}
-	t.touch(driver.GestureBegan, at, mods)
-	// A tap keeps the finger down for a moment, as one does.
-	if hold <= 0 {
-		hold = 30 * time.Millisecond
-	}
-	time.Sleep(hold)
-	t.touch(driver.GestureEnded, at, mods)
+	t.holdTouch(at, hold, mods, nil)
 	return nil
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	mods := driver.Modifiers{}
+	if id := t.s.m.pressTarget(at); id != 0 {
+		t.s.m.press(id, driver.EventPressDown, at, mods)
+		func() {
+			defer t.s.m.press(id, driver.EventPressUp, at, mods)
+			testhost.Hold(touchHold(hold), down)
+		}()
+		t.tap(id, at, mods)
+		return nil
+	}
+	t.holdTouch(at, hold, mods, down)
+	return nil
+}
+
+func (t *testSurface) tap(id driver.NodeID, at driver.Point, mods driver.Modifiers) {
+	t.s.m.press(id, driver.EventPress, at, mods)
+	// A field takes the keyboard focus as it does when a finger taps
+	// it, which the page reports from ArkUI's own focus.
+	if v := t.s.m.views[id]; v != nil && (v.kind == driver.KindInput || v.kind == driver.KindWeb) && !v.disabled {
+		t.s.m.reportFocus(id)
+		t.s.m.o.reset()
+		t.s.m.o.op("fo", id)
+		t.s.m.flush()
+	}
+}
+
+func (t *testSurface) holdTouch(at driver.Point, hold time.Duration, mods driver.Modifiers, down func()) {
+	t.touch(driver.GestureBegan, at, mods)
+	defer t.touch(driver.GestureEnded, at, mods)
+	testhost.Hold(touchHold(hold), down)
+}
+
+// A tap keeps the finger down for a moment, as one does.
+func touchHold(hold time.Duration) time.Duration {
+	if hold <= 0 {
+		return 30 * time.Millisecond
+	}
+	return hold
 }
 
 func (t *testSurface) RightClick(driver.Point) error { return testhost.ErrNoMenu }

@@ -215,10 +215,10 @@ type Options struct {
 	EnvProbe driver.EnvProbe
 	// Updater is known before the app runs, without a network request.
 	Updater driver.UpdaterState
-	// Clock runs the app's timers; the system's when nil.
+	// Clock runs the app's timers and display frames; the system's when nil.
 	Clock core.Clock
-	// TransitionEnds is a test host's (testhost.Options.TransitionEnds): it takes, as the app starts, whether a view of any of its surfaces waits for its style transition to end.
-	TransitionEnds func(pending func() bool)
+	// TestFrames installs the test clock's controls (testhost.Options.Frames).
+	TestFrames func(step func(), pending func() bool)
 	// TestCleanup registers teardown of the graph without running quit handlers.
 	TestCleanup func(func())
 	// Storage keeps the app's entries; in memory for the engine's life
@@ -384,6 +384,7 @@ type runner struct {
 	event             func(uint32, driver.Event)
 	pin               func(driver.Environment) driver.Environment
 	authoredFontSizes bool
+	manualClock       bool
 	raw               driver.Environment // the first surface's last, before pinning
 	host              HostEnvironment
 	messageQueue
@@ -465,6 +466,7 @@ func Start(p Platform, app App, opts Options) *Engine {
 		event:             opts.Event,
 		pin:               opts.Pin,
 		authoredFontSizes: opts.AuthoredFontSizes,
+		manualClock:       opts.Clock != nil,
 		messageQueue: messageQueue{
 			maxBatchMessages: opts.Queue.MaxBatchMessages,
 			maxBatchDuration: opts.Queue.MaxBatchDuration,
@@ -600,7 +602,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	}
 	// frames routes the app tree's frames to a window that can supply them. Every other surface asks its own platform, at its own cadence.
 	var frames frameRequests
-	requestFrame := func(id uint32) {
+	requestSurfaceFrame := func(id uint32) {
 		if id == 0 {
 			frames.wanted = true
 			return
@@ -609,13 +611,20 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			s.p.RequestFrame()
 		}
 	}
+	var requestFrame func()
+	var framePending bool
+	if e.manualClock {
+		// Like headless tests, every surface shares one simulated display.
+		requestSurfaceFrame = nil
+		requestFrame = func() { framePending = true }
+	}
 	root = core.NewRoot(core.RootOptions{
-		CheckCommits: opts.CheckCommits,
-		Post:         func(fn func()) { e.push(message{fn: fn}) },
-		Clock:        opts.Clock,
-		Report:       report,
-		// The platform owns the display frame: the engine only asks.
-		RequestSurfaceFrame: requestFrame,
+		CheckCommits:        opts.CheckCommits,
+		Post:                func(fn func()) { e.push(message{fn: fn}) },
+		Clock:               opts.Clock,
+		Report:              report,
+		RequestFrame:        requestFrame,
+		RequestSurfaceFrame: requestSurfaceFrame,
 		SetFrameRate: func(id uint32, rate core.FrameRateRange) {
 			if opts.FrameRate != nil {
 				opts.FrameRate(id, rate)
@@ -651,8 +660,14 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	tree.SetEnvironment(opts.Environment)
 	tree.SetAppearance(opts.Appearance)
 	tree.SetTokens(tokens)
-	if opts.TransitionEnds != nil {
-		opts.TransitionEnds(func() bool { return e.transitionsEnding(tree) })
+	if e.manualClock && opts.TestFrames != nil {
+		step := func() {
+			if framePending {
+				framePending = false
+				root.RunFrame()
+			}
+		}
+		opts.TestFrames(func() { e.push(message{fn: step}) }, func() bool { return e.clockWork(tree) })
 	}
 	perf, trace := opts.Perf, Trace
 	// attach makes t's surface p's. A test host's observer may keep a
@@ -827,16 +842,11 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			case m.synced != nil:
 				continue
 			case m.frame:
-				// A display's time is on the system clock's base, which an app's own clock does not share.
-				at := m.frameAt
-				if opts.Clock != nil {
-					at = time.Time{}
-				}
 				if s := surfaces[m.surface]; s != nil && m.surface != 0 {
-					s.tree.RunFrameAt(at)
+					s.tree.RunFrameAt(m.frameAt)
 				}
 				if frames.receive(m.surface, surfaces) {
-					tree.RunFrameAt(at)
+					tree.RunFrameAt(m.frameAt)
 				}
 				continue
 			case m.fn != nil:
@@ -1203,6 +1213,11 @@ func (e *Engine) Dispatch(ev driver.Event) {
 // event waits for that call to wake the engine, which then handles it and
 // runs the frame in one pass, with one commit, instead of two.
 func (e *Engine) DispatchBeforeFrame(ev driver.Event) {
+	if e.manualClock {
+		// No display tick will wake the engine for this event.
+		e.Dispatch(ev)
+		return
+	}
 	if e.event != nil {
 		e.event(e.surface, ev)
 	}
@@ -1382,13 +1397,15 @@ func (e *Engine) Language() string {
 	}
 }
 
-// transitionsEnding reports whether a view of tree's or of a surface it opened waits for its style transition to end, asking on the engine's goroutine; false once the engine ended.
-func (e *Engine) transitionsEnding(tree *core.Tree) bool {
+// clockWork reports whether this graph is waiting for a finite animation on
+// the test's clock. It asks on the engine goroutine and returns false after exit.
+func (e *Engine) clockWork(tree *core.Tree) bool {
 	done := make(chan bool, 1)
 	e.push(message{fn: func() {
-		pending := tree.PendingTransitionEnds()
+		waits := func(t *core.Tree) bool { return t.PendingTransitionEnds() || t.PendingTweens() }
+		pending := waits(tree)
 		for _, t := range tree.Surfaces() {
-			pending = pending || !t.Closed() && t.PendingTransitionEnds()
+			pending = pending || !t.Closed() && waits(t)
 		}
 		done <- pending
 	}})
@@ -1402,7 +1419,7 @@ func (e *Engine) transitionsEnding(tree *core.Tree) bool {
 
 // Frame reports that the display frame the app asked for has begun. The
 // engine runs the callbacks waiting for it on its goroutine, then commits.
-func (e *Engine) Frame() { e.push(message{surface: e.surface, frame: true}) }
+func (e *Engine) Frame() { e.FrameAt(time.Time{}) }
 
 // Remount recreates this surface's native views from the current graph. The optional before callback runs on the engine goroutine immediately before its complete batch is mounted, so a platform can reset its native tree in the same ordered stream. Components and their state remain alive.
 func (e *Engine) Remount(before func()) {
@@ -1414,6 +1431,9 @@ func (e *Engine) Remount(before func()) {
 
 // FrameAt is Frame for a frame whose time the display gave, on time.Now's base: when it shows, or when it began where the platform tells no more (core.Scope.RunFrameAt). driver.DisplayTime brings a platform's timestamp to that base.
 func (e *Engine) FrameAt(at time.Time) {
+	if e.manualClock {
+		return
+	}
 	e.push(message{surface: e.surface, frame: true, frameAt: at})
 }
 

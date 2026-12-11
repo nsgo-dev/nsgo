@@ -100,6 +100,21 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	return t.do(with(t.page(at), "op", "press", "hold", hold.Milliseconds(), "modifiers", mods))
 }
 
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) (err error) {
+	if err := t.Hover(at); err != nil {
+		return err
+	}
+	if err := t.MouseDown(at, driver.MouseButtonLeft, driver.Modifiers{}); err != nil {
+		return err
+	}
+	defer func() { err = t.MouseUp(at, driver.MouseButtonLeft, driver.Modifiers{}) }()
+	if ms := hold.Milliseconds(); ms > 0 {
+		hold = time.Duration(ms+50) * time.Millisecond
+	}
+	testhost.Hold(hold, down)
+	return nil
+}
+
 func (t *testSurface) RightClick(at driver.Point) error {
 	return t.do(with(t.page(at), "op", "rightClick"))
 }

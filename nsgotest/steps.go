@@ -432,7 +432,7 @@ func (a *App) LongPress(selector string) {
 		// its content's touches back, with the test's clock going for what
 		// times the hold on the engine, as a context menu does.
 		hold = max(hold, defaultLongPress) + 200*time.Millisecond
-		a.target.pressWhile(at, hold, func() { a.target.advance(hold, true) })
+		a.target.pressWhile(at, hold)
 		a.done()
 		return
 	}
@@ -478,7 +478,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	}
 	if a.target != nil {
 		hold = max(hold, defaultLongPress) + 200*time.Millisecond
-		a.target.pressWhile(page, hold, func() { a.target.advance(hold, true) })
+		a.target.pressWhile(page, hold)
 		a.done()
 		return
 	}

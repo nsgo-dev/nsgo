@@ -82,8 +82,8 @@ var (
 	deviceKeys = map[*surface]*deviceKeyState{}
 	// deviceTouchID numbers synthetic EventTouch contacts on physical devices.
 	deviceTouchID int
-	// hidPresses tracks simulator HID press releases across NsgoWindow.sendEvent:, main thread only.
-	hidPresses hidPressTracker
+	// Simulator HID press phases observed after NsgoWindow.sendEvent:, main thread only.
+	hidPressBegins, hidPresses hidPressTracker
 )
 
 func init() {
@@ -99,17 +99,20 @@ func init() {
 		if touches == 0 {
 			return
 		}
-		ended := false
+		var began, ended bool
 		apple.ForEach(touches, func(t objc.ID) {
 			const (
+				phaseBegan     = 0 // UITouchPhaseBegan
 				phaseEnded     = 3 // UITouchPhaseEnded
 				phaseCancelled = 4 // UITouchPhaseCancelled
 			)
 			ph := objc.Send[int](t, sel("phase"))
-			if ph == phaseEnded || ph == phaseCancelled {
-				ended = true
-			}
+			began = began || ph == phaseBegan
+			ended = ended || ph == phaseEnded || ph == phaseCancelled
 		})
+		if began {
+			hidPressBegins.delivered(uintptr(window))
+		}
 		if ended {
 			hidPresses.delivered(uintptr(window))
 		}
@@ -380,17 +383,25 @@ func (t *testSurface) dispatchSyntheticTouch(touchID int, phase driver.GesturePh
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	return t.press(at, hold, driver.Modifiers{}, down)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, whileDown func()) error {
 	w, err := t.window()
 	if err != nil {
 		return err
 	}
 	if t.useSimulatorHID() {
-		return t.pressSimulatorHID(w, at, hold, mods)
+		return t.pressSimulatorHID(w, at, hold, mods, whileDown)
 	}
-	return t.pressDevice(w, at, hold, mods)
+	return t.pressDevice(w, at, hold, mods, whileDown)
 }
 
-func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers, whileDown func()) error {
 	var held []uint32
 	for _, key := range []struct {
 		usage uint32
@@ -406,32 +417,72 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 			hidKey(w, h, false)
 		}
 	}()
-	touch(w, at, down)
-	time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
+	var serial int
 	onMainSync(func() {
+		if whileDown != nil {
+			if t.s.window != w || t.s.closed || t.s.ending {
+				return
+			}
+			// The scene can disconnect while the press is held.
+			w.Send(sel("retain"))
+			serial = hidPressBegins.mark(uintptr(w))
+		}
+		enqueueTouch(w, at, down)
+	})
+	if whileDown != nil && serial == 0 {
+		return errors.New("cannot press: the scene has no window")
+	}
+	defer onMainSync(func() {
 		if hold == 0 && t.s != nil && !t.s.closed && !t.s.ending && len(t.s.alerts) == 0 &&
 			objc.Send[bool](w, selIsKindOf, objc.ID(classWindow)) &&
 			w.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}, objc.ID(0)) != 0 {
 			t.pressID = hidPresses.mark(uintptr(w))
 		}
 		enqueueTouch(w, at, up)
+		if whileDown != nil {
+			defer w.Send(selRelease)
+			if t.s.window != w || t.s.closed || t.s.ending {
+				return
+			}
+		}
 		focusAtOnMain(w, at)
 	})
+	duration := max(hold+50*time.Millisecond, 60*time.Millisecond)
+	if whileDown != nil {
+		if err := testhost.WaitPressDown(func() bool {
+			var delivered bool
+			onMainSync(func() { delivered = !hidPressBegins.pending(serial) })
+			return delivered
+		}); err != nil {
+			return err
+		}
+		testhost.Hold(duration, whileDown)
+	} else {
+		time.Sleep(duration)
+	}
 	return nil
 }
 
 // pressDevice delivers a press on a physical iPhone or Apple TV through UIKit's
 // hit testing, accessibility actions, UIControl actions and NSGo's event dispatch.
-func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers, whileDown func()) error {
 	var (
 		pressedView    *view
 		listensTouches bool
 		touchID        int
+		delivered      bool
 	)
 	scriptedMainSync(func() {
 		if w == 0 || t.s == nil || t.s.engine == nil {
 			return
 		}
+		if whileDown != nil {
+			if t.s.window != w || t.s.closed || t.s.ending {
+				return
+			}
+			w.Send(sel("retain"))
+		}
+		delivered = true
 		t.s.engine.InputModality(driver.ModalityPointer)
 		wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
 		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
@@ -560,8 +611,22 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			pressedView = v
 		}
 	})
+	duration := max(hold+50*time.Millisecond, 60*time.Millisecond)
+	if whileDown != nil {
+		if !delivered {
+			return errors.New("cannot press: the scene has no window")
+		}
+		defer scriptedMainSync(func() {
+			defer w.Send(selRelease)
+			if t.s.window == w && !t.s.closed && !t.s.ending {
+				focusAtOnMain(w, at)
+			}
+		})
+		testhost.Hold(duration, whileDown)
+	} else if pressedView != nil || listensTouches {
+		time.Sleep(duration)
+	}
 	if pressedView != nil || listensTouches {
-		time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
 		scriptedMainSync(func() {
 			if w == 0 || t.s == nil || t.s.engine == nil {
 				return
@@ -581,7 +646,9 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			}
 		})
 	}
-	focusAt(w, at)
+	if whileDown == nil {
+		focusAt(w, at)
+	}
 	return nil
 }
 

@@ -198,10 +198,14 @@ func BezierEasing(c Curve) Easing { return Easing{Bezier: c} }
 
 // Timing moves v to to over c.Duration.
 func Timing(v *AnimatedValue, to float64, c TimingConfig) *Animation {
+	return &Animation{Kind: AnimationTiming, Value: v.id, To: to, Timing: timingDefaults(c)}
+}
+
+func timingDefaults(c TimingConfig) TimingConfig {
 	if c.Duration == 0 {
 		c.Duration = 500 * time.Millisecond
 	}
-	return &Animation{Kind: AnimationTiming, Value: v.id, To: to, Timing: c}
+	return c
 }
 
 // Spring moves v to to on a damped spring.
@@ -262,7 +266,7 @@ func AtFrameRate(a *Animation, rate float64) *Animation {
 // AnimationRun is an animation StartAnimation runs on the platform, or a Tween.
 type AnimationRun struct {
 	t     *Tree
-	id    uint32 // 0 for a tween reduced motion ended at once, which the platform never ran
+	id    uint32 // 0 for a run with no platform animation
 	ended bool
 	// halt stops a tween's frames; rewind gives its update its from again.
 	halt, rewind func()
@@ -313,7 +317,34 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 		}
 		return &AnimationRun{t: cx.tree(), ended: true, rewind: func() { update(from) }}
 	}
-	// The platform runs a Timing of a value nothing shows for the step's sake, and its end gives update to; the frames between are Go's.
+	step := func(progress float64) { update(from + (to-from)*progress) }
+	if _, manual := cx.rt.clock.(*ManualClock); manual {
+		// A platform's real-time completion can get ahead of the test's
+		// clock. Complete and settle on the same clock that steps the tween.
+		t, owner := cx.tree(), cx.current()
+		run := &AnimationRun{t: t, rewind: func() { update(from) }}
+		t.anim.tweens++
+		finish := func(finished bool) {
+			run.ended, run.halt = true, nil
+			t.anim.tweens--
+			if done != nil && !owner.Disposed() {
+				cx.rt.run(owner, func() { done(finished) })
+			}
+		}
+		stop := cx.animate(c.Delay, timingDefaults(c).Duration, c.Easing, step, func() {
+			update(to)
+			if !run.ended {
+				finish(true)
+			}
+		})
+		run.halt = func() {
+			stop()
+			finish(false)
+		}
+		owner.addCleanup(run.Stop)
+		return run
+	}
+	// On the system clock the platform tracks this finite run and gives update to at its end.
 	a := Timing(NewAnimatedValue(cx, from), to, c)
 	var halt func()
 	run := cx.StartAnimation(a, func(finished bool) {
@@ -325,13 +356,14 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 			done(finished)
 		}
 	})
-	halt = cx.animate(c.Delay, a.Timing.Duration, c.Easing, func(progress float64) {
-		update(from + (to-from)*progress)
-	})
+	halt = cx.animate(c.Delay, a.Timing.Duration, c.Easing, step, nil)
 	run.halt = halt
 	run.rewind = func() { update(from) }
 	return run
 }
+
+// PendingTweens reports whether nsgotest has a tween still on its test clock.
+func (t *Tree) PendingTweens() bool { return t.anim.tweens != 0 }
 
 // startAnimation is StartAnimation; endless marks a run its done starts
 // again, which tests need not wait for.
@@ -420,6 +452,7 @@ type animations struct {
 	nodes, requests uint32
 	ops             []driver.AnimationOp
 	waits           map[uint32]animWait
+	tweens          int
 }
 
 type animWait struct {

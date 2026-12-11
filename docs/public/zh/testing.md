@@ -69,10 +69,10 @@ func TestMain(m *testing.M) {
 
 ## 时间
 
-应用运行在测试时钟上，从 2026-01-01 开始，只有测试推动时才前进。`app.Advance(d)` 在计时器到期时运行它们。`app.FastForward(d)` 直接跳过一段时间。
+应用运行在测试时钟上，从 2026-01-01 开始，只有测试推动时才前进。`app.Advance(d)` 运行计时器和 Go 动画帧，在目标平台上一样有效；`app.FastForward(d)` 直接跳到指定时间，并运行一帧等待中的动画。
 
 - 应用计时请用 `cx.Now()` 和 `cx.WallTime()`，不要用 `time.Now()`，这样测试才能推动它。
-- 用 `app.WaitFor`、`WaitForGone` 或 `WaitUntil` 等待来自其他 goroutine 的工作；它们的超时是真实时间。
+- 用 `app.WaitFor`、`WaitForGone` 或 `WaitUntil` 等待来自其他 goroutine 的工作。后台工作按真实时间等待；无窗口测试推进的虚拟时间最多等于超时时长，不受机器负载影响。
 - `nsgotest.WallTime(t0)` 设置今天的日期，用于依赖日期的界面。
 - `nsgotest.ManualFrames()` 停住动画，用 `Advance` 检查中途的状态。
 

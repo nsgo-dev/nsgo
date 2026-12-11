@@ -11,10 +11,87 @@ import (
 
 	_ "github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+func TestAdvanceUsesTheTestClock(t *testing.T) {
+	const duration = 300 * time.Millisecond
+	const ticks = int((duration + driver.FrameInterval - 1) / driver.FrameInterval)
+	frames := make(chan time.Duration, ticks+1)
+	type sample struct {
+		at    time.Duration
+		value float64
+	}
+	tween := make(chan sample, ticks+2)
+	var start func()
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		width := core.NewSignal(cx, core.Points(10))
+		cx.Tween(10, 20, core.TimingConfig{Duration: 50 * time.Millisecond}, func(value float64) {
+			width.Set(core.Points(value))
+		}, nil)
+		start = func() {
+			began := cx.Now()
+			n := 0
+			var frame func(time.Time)
+			frame = func(at time.Time) {
+				frames <- at.Sub(began)
+				cx.AnimateLayout(core.LayoutLinearPreset)
+				n++
+				width.Set(core.Points(20 + n))
+				if n <= ticks {
+					cx.RequestAnimationFrame(frame)
+				}
+			}
+			cx.RequestAnimationFrame(frame)
+			cx.Tween(0, 1, core.TimingConfig{Duration: duration}, func(value float64) {
+				select {
+				case tween <- sample{cx.Now().Sub(began), value}:
+				default: // A broken clock can deliver more than a whole test's frames while settling.
+				}
+			}, nil)
+		}
+		box := core.View{TestID: "box", StyleFunc: func() core.Style {
+			return core.Style{Width: core.Pt(width.Get()), Height: core.Pt(20)}
+		}}
+		return core.View{Children: []core.Node{box}}
+	}, nsgotest.Environment(core.Environment{}))
+	if got := app.Find("id:box").Bounds().Size.Width; got != 20 {
+		t.Fatalf("the initial tween settled at width %v, want 20", got)
+	}
+	app.Post(func() { start() })
+	app.Settle()
+	if len(frames) != 0 || len(tween) != 1 {
+		t.Fatalf("without advancing: got %d frames and %d tween samples, want 0 and 1", len(frames), len(tween))
+	}
+	<-tween // the starting value
+	app.Advance(duration)
+	if len(frames) != ticks || len(tween) != ticks {
+		t.Fatalf("Advance(%v) ran %d frames and %d tween samples, want %d each", duration, len(frames), len(tween), ticks)
+	}
+	for i := 1; i <= ticks; i++ {
+		at := min(time.Duration(i)*driver.FrameInterval, duration)
+		if got := <-frames; got != at {
+			t.Fatalf("frame %d at %v, want %v", i, got, at)
+		}
+		want := sample{at, float64(at) / float64(duration)}
+		if got := <-tween; got != want {
+			t.Fatalf("tween sample %d = %+v, want %+v", i, got, want)
+		}
+	}
+	if got := app.Find("id:box").Bounds().Size.Width; got != core.Points(20+ticks) {
+		t.Fatalf("animated layout committed width %v, want %v", got, 20+ticks)
+	}
+	app.FastForward(time.Second)
+	if len(frames) != 1 {
+		t.Fatalf("FastForward ran %d frames, want 1", len(frames))
+	}
+	if got := <-frames; got != duration+time.Second {
+		t.Fatalf("frame after FastForward at %v, want %v", got, duration+time.Second)
+	}
+}
 
 type reading struct {
 	stamp, arrival time.Time

@@ -53,7 +53,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	if t.Clock != nil {
 		o.Clock = t.Clock
 	}
-	o.TransitionEnds = t.TransitionEnds
+	o.TestFrames = t.Frames
 	pin.Set(t.Environment)
 	o.Pin = func(env driver.Environment) driver.Environment {
 		env = pin.Apply(env)

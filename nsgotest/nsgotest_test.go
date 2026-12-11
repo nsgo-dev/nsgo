@@ -181,6 +181,37 @@ func TestManualFramesKeepsTheClockStillDuringWaits(t *testing.T) {
 	}
 }
 
+func TestWaitUntilUsesAVirtualTimeBudget(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless waits")
+	}
+	for _, delay := range []time.Duration{0, 25 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			const budget = 100 * time.Millisecond
+			var timer, animation bool
+			app := Start(t, func(cx *core.Scope) core.Node {
+				cx.AfterFunc(2*budget, func() { timer = true })
+				cx.Animate(2*budget, core.Linear, func(progress float64) {
+					time.Sleep(delay)
+					animation = progress == 1
+				})
+				return core.View{}
+			})
+			start := app.Clock.Now()
+			if app.waitUntil(budget, func() bool { return timer || animation }) {
+				t.Fatal("a 200 ms event completed within a 100 ms wait")
+			}
+			if got := app.Clock.Now().Sub(start); got != budget {
+				t.Fatalf("timed-out wait advanced %v, want %v", got, budget)
+			}
+			app.WaitUntil(budget, func() bool { return timer && animation })
+			if got := app.Clock.Now().Sub(start); got != 2*budget {
+				t.Fatalf("events completed at %v, want %v", got, 2*budget)
+			}
+		})
+	}
+}
+
 // fading is a dynamic style whose opacity follows on, with a transition of delay and duration.
 func fading(on *core.Signal[bool], delay, duration time.Duration) func() core.Style {
 	return func() core.Style {

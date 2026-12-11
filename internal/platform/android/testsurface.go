@@ -112,6 +112,15 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	return t.do(map[string]any{"op": "press", "x": at.X, "y": at.Y, "hold": hold.Milliseconds(), "modifiers": mods})
 }
 
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) (err error) {
+	if err := t.do(map[string]any{"op": "pressDown", "x": at.X, "y": at.Y}); err != nil {
+		return err
+	}
+	defer func() { err = t.do(map[string]any{"op": "pressUp"}) }()
+	testhost.Hold(time.Duration(max(hold.Milliseconds(), 0)+50)*time.Millisecond, down)
+	return nil
+}
+
 func (t *testSurface) RightClick(driver.Point) error {
 	return errors.New("a phone has no secondary click: use LongPress")
 }

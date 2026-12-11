@@ -72,6 +72,8 @@ final class TestAgent {
     private final HeldKeyAgent heldKeys = new HeldKeyAgent();
     private AlertDialog blurDialog;
     private ViewGroup viewParent;
+    private float[] pressPoint;
+    private long pressDownTime;
 
     TestAgent(NsgoView view) {
         this.view = view;
@@ -273,6 +275,25 @@ final class TestAgent {
                     // Wait for what the release posts, such as View.PerformClick, so OnPress reaches Go before the reply.
                     ui.post(() -> view.testReply(id, "", ""));
                 }, hold);
+                return;
+            }
+            case "pressDown": {
+                if (pressPoint != null) throw new IllegalStateException("a press is already down");
+                float[] p = window(op.getDouble("x"), op.getDouble("y"));
+                long down = SystemClock.uptimeMillis();
+                touch(down, MotionEvent.ACTION_DOWN, p);
+                pressPoint = p;
+                pressDownTime = down;
+                ui.post(() -> view.testReply(id, "", ""));
+                return;
+            }
+            case "pressUp": {
+                if (pressPoint == null) throw new IllegalStateException("no press is down");
+                float[] p = pressPoint;
+                pressPoint = null;
+                touch(pressDownTime, MotionEvent.ACTION_UP, p);
+                // As with press, let the posted click reach Go before replying.
+                ui.post(() -> view.testReply(id, "", ""));
                 return;
             }
             case "drag":

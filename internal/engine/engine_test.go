@@ -268,47 +268,75 @@ func TestFramesFollowThePlatform(t *testing.T) {
 	}
 }
 
-// A frame the display timed runs the app's callbacks at the display's time on the system clock, and at the app's own clock's time under one of its own, whose base the display's time does not share.
+// A frame on the system clock delivers the display's timestamp.
 func TestFrameAtGivesTheDisplaysTime(t *testing.T) {
-	start := func(clock core.Clock) (*Engine, *recorder, chan time.Time) {
-		p := &recorder{mounted: make(chan struct{}, 1), frames: make(chan struct{}, 4)}
-		seen := make(chan time.Time, 4)
-		e := Start(p, func(cx *core.Scope) core.Node {
-			cx.RequestAnimationFrame(func(at time.Time) { seen <- at })
-			return core.View{}
-		}, Options{Clock: clock})
-		<-p.mounted
-		select {
-		case <-p.frames:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the app asked for no display frame")
-		}
-		return e, p, seen
+	p := &recorder{frames: make(chan struct{}, 1)}
+	seen := make(chan time.Time, 1)
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.RequestAnimationFrame(func(at time.Time) { seen <- at })
+		return core.View{}
+	}, Options{})
+	defer e.Close()
+	e.Sync()
+	select {
+	case <-p.frames:
+	default:
+		t.Fatal("the app asked for no display frame")
 	}
-	wait := func(seen chan time.Time) time.Time {
-		select {
-		case at := <-seen:
-			return at
-		case <-time.After(5 * time.Second):
-			t.Fatal("the frame did not run the app's callback")
-		}
-		return time.Time{}
-	}
-
-	e, _, seen := start(nil)
 	shown := time.Now().Add(time.Hour)
 	e.FrameAt(shown)
-	if at := wait(seen); !at.Equal(shown) {
-		t.Errorf("the frame's time = %v, want the display's %v", at, shown)
+	e.Sync()
+	select {
+	case at := <-seen:
+		if !at.Equal(shown) {
+			t.Errorf("the frame's time = %v, want the display's %v", at, shown)
+		}
+	default:
+		t.Fatal("the frame did not run the app's callback")
 	}
-	e.Close()
+}
 
+func TestManualClockFramesIgnoreDisplayTicks(t *testing.T) {
 	clock := core.NewManualClock(time.Unix(100, 0))
-	e, _, seen = start(clock)
+	p := &recorder{frames: make(chan struct{}, 1)}
+	seen := make(chan time.Time, 4)
+	var step func()
+	e := Start(p, func(cx *core.Scope) core.Node {
+		var next func(time.Time)
+		next = func(at time.Time) {
+			seen <- at
+			cx.RequestAnimationFrame(next)
+		}
+		cx.RequestAnimationFrame(next)
+		return core.View{}
+	}, Options{Clock: clock, TestFrames: func(run func(), _ func() bool) { step = run }})
 	defer e.Close()
-	e.FrameAt(shown)
-	if at := wait(seen); !at.Equal(clock.Now()) {
-		t.Errorf("under the app's clock the frame's time = %v, want the clock's %v", at, clock.Now())
+	e.Sync()
+	e.Frame()
+	e.FrameAt(time.Now())
+	e.Sync()
+	select {
+	case at := <-seen:
+		t.Fatalf("a display tick ran a test frame at %v", at)
+	default:
+	}
+	select {
+	case <-p.frames:
+		t.Fatal("the manual clock asked the display for a frame")
+	default:
+	}
+	for range 3 {
+		clock.Advance(driver.FrameInterval)
+		step()
+		e.Sync()
+		select {
+		case at := <-seen:
+			if want := clock.Now(); at != want {
+				t.Fatalf("test frame at %v, want %v", at, want)
+			}
+		default:
+			t.Fatal("stepping the clock did not run the waiting frame")
+		}
 	}
 }
 

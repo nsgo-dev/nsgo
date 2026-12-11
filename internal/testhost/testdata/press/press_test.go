@@ -12,6 +12,32 @@ import (
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
+func TestLongPressAdvancesTheClockWhileDown(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state := core.NewSignal(cx, "idle")
+		return core.View{
+			TestID: "hold",
+			Style:  core.Style{Width: core.Pt(80), Height: core.Pt(40)},
+			OnPressDown: func(core.PressEvent) {
+				state.Set("down")
+				cx.AfterFunc(200*time.Millisecond, func() { state.Set("timer") })
+			},
+			OnPressUp: func(core.PressEvent) {
+				if state.Get() == "timer" {
+					state.Set("held")
+				} else {
+					state.Set("released early")
+				}
+			},
+			Children: []core.Node{core.Text{TestID: "state", ContentFunc: state.Get}},
+		}
+	})
+	app.LongPress("id:hold")
+	if got := app.Find("id:state").Text; got != "held" {
+		t.Fatalf("long press ended with %q, want the down timer to run before release", got)
+	}
+}
+
 // Consecutive scripted presses must take the same double-click path as real input, including a new sequence after moving to another control.
 func TestPressesCountConsecutiveClicks(t *testing.T) {
 	switch nsgotest.Target() {

@@ -103,6 +103,14 @@ func (t *testSurface) focusAt(at driver.Point) {
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, down func()) error {
+	return t.press(at, hold, driver.Modifiers{}, down)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, down func()) error {
 	var state uint32
 	if mods.Control {
 		state |= gdkControl
@@ -130,10 +138,11 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 		}
 		t.w.pointerDown(at, 1, 0, state, t.clicks.Press(at, target, time.Now(), interval))
 	})
+	defer t.scripted(func() { t.w.pointerUp(at) })
 	if hold > 0 {
-		time.Sleep(hold + 50*time.Millisecond)
+		hold += 50 * time.Millisecond
 	}
-	t.scripted(func() { t.w.pointerUp(at) })
+	testhost.Hold(hold, down)
 	return nil
 }
 

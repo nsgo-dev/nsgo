@@ -94,8 +94,9 @@ type target struct {
 	updates []targetUpdate
 	// lost says why a live model stopped following its surface: a batch it could not apply. It queues nothing after.
 	lost string
-	// transitionsEnding is the engine's TransitionEnds, which it sets as the app starts; mu guards it.
-	transitionsEnding func() bool
+	// The engine installs the test clock's controls as it starts; mu guards them.
+	stepFrame     func()
+	framesPending func() bool
 	// appScope is the scope the platform renders the app under, on the engine's graph, which App.Post posts to; a.root is the test's own graph, for storage and the model's callbacks. The engine's goroutine sets it, which may be after Open returns, as on Windows and Android.
 	appScope *core.Scope
 	// windowed is set where the host has the app open its windows itself (testhost.WindowHost): the app's own surface, 0, then shows no view, and the model follows the main window, numbered main once its opening came, 0 before and once it closed. The own surface's batches apply aside, for what they ask of the platform and the application menu, which ownMenu keeps. mu guards main.
@@ -386,7 +387,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 			break
 		}
 	}
-	t.settle()
+	t.takeFrames()
 }
 
 func (a *App) targetOptions(t *target) testhost.Options {
@@ -470,9 +471,9 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		DiskSpace:       a.diskSpace,
 		UserDirs:        a.targetUserDirs(),
 		Answer:          t.take,
-		TransitionEnds: func(pending func() bool) {
+		Frames: func(step func(), pending func() bool) {
 			t.mu.Lock()
-			t.transitionsEnding = pending
+			t.stepFrame, t.framesPending = step, pending
 			t.mu.Unlock()
 		},
 	}
@@ -921,7 +922,8 @@ func (t *target) menu(s testhost.Surface, step func(testhost.Surface) error) {
 	t.settle()
 }
 
-// takeFrames settles, then, while a view of the app waits for its style transition to end, moves the test's clock a frame at a time, settleLimit at most, and settles again, as a headless step takes frames: the platform runs the transition in real time, the core times its OnTransitionEnd on the clock.
+// takeFrames settles, then steps the clock while a tween or OnTransitionEnd
+// needs it, up to settleLimit. The platform runs its own animations in real time.
 func (t *target) takeFrames() {
 	if t.owner != nil {
 		t.owner.takeFrames()
@@ -933,52 +935,64 @@ func (t *target) takeFrames() {
 		return
 	}
 	t.mu.Lock()
-	ending := t.transitionsEnding
+	pending := t.framesPending
 	t.mu.Unlock()
-	if ending == nil || !ending() {
+	if pending == nil || !pending() {
 		return
 	}
 	limit := t.a.Clock.Now().Add(settleLimit)
-	for t.a.Clock.Now().Before(limit) {
-		t.a.Clock.Advance(driver.FrameInterval)
-		t.surface.Sync()
-		t.drain()
-		if !ending() {
+	frame := t.a.frameInterval()
+	for left := settleLimit; left > 0; left = limit.Sub(t.a.Clock.Now()) {
+		t.a.Clock.Advance(min(frame, left))
+		t.runClockFrame()
+		if !pending() {
 			break
 		}
 	}
 	t.settle()
 }
 
-// advance moves the test's clock, which the app's timers run on, by d:
-// a frame at a time, settling between, when run, else at once. The
-// platform's own animations run in real time.
+// advance moves the test's clock by d, taking frames along the way when run,
+// otherwise jumping to the new time and taking one frame there.
 func (t *target) advance(d time.Duration, run bool) {
 	if t.owner != nil {
 		t.owner.advance(d, run)
 		return
 	}
-	if t.a.measure {
+	if t.a.measure || t.live {
 		time.Sleep(d)
 		t.runPosts()
 		t.drain()
 		return
 	}
-	if !run {
+	if run {
+		t.advanceFrames(d)
+	} else {
 		t.a.Clock.Jump(d)
-		t.settle()
-		return
-	}
-	for d > 0 {
-		step := min(d, driver.FrameInterval)
-		t.a.Clock.Advance(step)
-		d -= step
-		// What the step's timers posted runs before the next step, so
-		// the timers it sets (an interval's next run) fall due in time.
-		t.surface.Sync()
-		t.drain()
+		t.runClockFrame()
 	}
 	t.settle()
+}
+
+func (t *target) advanceFrames(d time.Duration) {
+	frame := t.a.frameInterval()
+	for d > 0 {
+		step := min(d, frame)
+		t.a.Clock.Advance(step)
+		t.runClockFrame()
+		d -= step
+	}
+}
+
+// runClockFrame drains the work of one tick before the clock can move again.
+func (t *target) runClockFrame() {
+	t.mu.Lock()
+	step := t.stepFrame
+	t.mu.Unlock()
+	step()
+	t.runPosts()
+	t.source.Sync()
+	t.drain()
 }
 
 func (a *App) environmentPin() testhost.EnvironmentPin {
@@ -1009,14 +1023,37 @@ func (t *target) press(at driver.Point, hold time.Duration, mods driver.Modifier
 	t.check(t.surface.Press(at, hold, mods))
 }
 
-// pressWhile holds a press for hold, running during once the finger is
-// down.
-func (t *target) pressWhile(at driver.Point, hold time.Duration, during func()) {
-	done := make(chan error, 1)
-	go func() { done <- t.surface.Press(at, hold, driver.Modifiers{}) }()
-	time.Sleep(hold / 2)
-	during()
-	t.check(<-done)
+// pressWhile advances the test clock between native down and up.
+func (t *target) pressWhile(at driver.Point, hold time.Duration) {
+	root := t.root()
+	if root.a.measure || root.live {
+		t.press(at, hold, driver.Modifiers{})
+		return
+	}
+	surface, ok := t.surface.(testhost.PressWhileSurface)
+	if !ok {
+		t.a.t.Fatalf("nsgotest: %s: the platform cannot hold a press while advancing the clock", t.a.stepName)
+	}
+	ready, release, done := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		done <- surface.PressWhile(at, hold, func() {
+			close(ready)
+			<-release
+		})
+	}()
+	select {
+	case err := <-done:
+		t.check(err)
+	case <-ready:
+		var err error
+		func() {
+			// Release the press before cleanup even if a clock step fails the test.
+			defer func() { close(release); err = <-done }()
+			root.source.Sync()
+			root.advanceFrames(hold)
+		}()
+		t.check(err)
+	}
 }
 
 func (t *target) rightClick(at driver.Point) { t.check(t.surface.RightClick(at)) }

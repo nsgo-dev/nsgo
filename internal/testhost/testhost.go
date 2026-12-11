@@ -66,8 +66,11 @@ type Options struct {
 	// Clock is the test's, which the app's timers run on in place of the
 	// system's: they fire as the test moves it.
 	Clock core.Clock
-	// TransitionEnds, when set, takes from the engine as the app starts a function reporting whether a view of the app's waits for its style transition to end before its OnTransitionEnd runs (core.Tree.PendingTransitionEnds), which a step takes Clock's frames for. It may be called on any goroutine but the engine's, and reports false once the engine ended.
-	TransitionEnds func(pending func() bool)
+	// Frames receives the test clock's controls at startup. step queues one
+	// display frame for the whole app; Sync waits for the resulting commit.
+	// pending reports whether a tween or transition needs more clock time.
+	// Both are called off the engine goroutine.
+	Frames func(step func(), pending func() bool)
 	// FPS measures the app with the backend's performance monitor and
 	// logs its readings once a second (nsgo test -fps), where the backend
 	// has one: macOS, iOS, Windows, Linux, Android and the web.
@@ -171,6 +174,36 @@ type OpenLinksSurface interface {
 type MouseButtonSurface interface {
 	MouseDown(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error
 	MouseUp(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error
+}
+
+// PressWhileSurface holds a native press, calling down on the caller's
+// goroutine once the platform has delivered the down, before lifting.
+type PressWhileSurface interface {
+	PressWhile(at driver.Point, hold time.Duration, down func()) error
+}
+
+// Hold runs down while the press is held, then waits any remaining native
+// hold time. The caller delivers the release only after it returns.
+func Hold(hold time.Duration, down func()) {
+	if down != nil {
+		until := time.Now().Add(hold)
+		down()
+		hold = time.Until(until)
+	}
+	time.Sleep(hold)
+}
+
+// WaitPressDown waits for a queued native down to be delivered. Hosts whose
+// input call already waits for delivery need no additional fence.
+func WaitPressDown(delivered func() bool) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for !delivered() {
+		if !time.Now().Before(deadline) {
+			return errors.New("the platform did not deliver press down")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil
 }
 
 // BlurWindowSurface is a surface whose window can lose focus in a test, releasing held keys and mouse buttons as the platform does on focus loss.

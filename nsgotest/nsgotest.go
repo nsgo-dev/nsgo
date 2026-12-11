@@ -1227,7 +1227,10 @@ func (a *App) step(format string, args ...any) {
 	}
 }
 
-// done ends a step: it settles, then takes display frames while an animation that ends runs, a style transition waits for its OnTransitionEnd or lists bind the rows they pace, for at most settleLimit of the clock's time, on a target only the transitions' as the platform runs the rest, and has OnAlert answer the alerts shown, taking the frames of what those answers start in turn. Frames the app asks for itself do not hold a step, since its own loops may never end: Advance runs them.
+// done settles, takes frames for finite animations and paced rows, then
+// answers alerts. On a target only tweens and OnTransitionEnd need the test
+// clock; the platform runs its own animations. App-requested frames alone
+// do not hold a step, since their loops may never end: Advance runs them.
 func (a *App) done() {
 	a.t.Helper()
 	if a.owner != nil {
@@ -1601,7 +1604,8 @@ func (a *App) FastForward(d time.Duration) {
 	a.Settle()
 }
 
-// FrameAt runs the display frame the app waits for, stamped at, and settles; the clock does not move. A zero at stamps the frame with the clock's now, as today's frame is. A frame stamped a frame ahead of the clock, or before it, is what a display that stamps a frame's show time hands the app. It skips a target run, which drives its own frames.
+// FrameAt runs the waiting headless display frame, stamped at, and settles
+// without moving the clock. A zero at uses the clock's now. It skips a target run.
 func (a *App) FrameAt(at time.Time) {
 	a.t.Helper()
 	if a.target != nil {
@@ -1629,7 +1633,9 @@ func (a *App) runFrame() {
 	}
 }
 
-// WaitFor settles until selector matches exactly one visible view and returns it, failing the test after timeout of real time. Use it for work on other goroutines. A selector still matching several views when the time is up fails naming how many and how to narrow it; to wait for any number of matches, use WaitUntil with Exists.
+// WaitFor settles until selector matches exactly one visible view and returns
+// it, with the same timeout as WaitUntil. If several views still match, it
+// names how to narrow the selector; to wait for any match, use WaitUntil with Exists.
 func (a *App) WaitFor(selector string, timeout time.Duration) *View {
 	a.t.Helper()
 	if !a.waitUntil(timeout, func() bool { return len(a.Query(selector)) == 1 }) {
@@ -1642,14 +1648,16 @@ func (a *App) WaitFor(selector string, timeout time.Duration) *View {
 	return a.Find(selector)
 }
 
-// WaitForGone settles until no view matches selector, failing the test
-// after timeout of real time.
+// WaitForGone settles until no view matches selector, with the same timeout as WaitUntil.
 func (a *App) WaitForGone(selector string, timeout time.Duration) {
 	a.t.Helper()
 	a.WaitUntil(timeout, func() bool { return len(a.Query(selector)) == 0 })
 }
 
-// WaitUntil settles until cond holds, failing the test after timeout of real time. Headless it advances one frame between checks unless ManualFrames was set; on a target it takes a step's frames between checks, moving the clock only while a style transition waits for its OnTransitionEnd.
+// WaitUntil settles until cond holds. Headless it advances at most timeout
+// of test time, even if the frames take longer, unless ManualFrames was set.
+// It also polls for background work for up to timeout of real time. On a
+// target each check takes the same frames as a step.
 func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.t.Helper()
 	if !a.waitUntil(timeout, cond) {
@@ -1665,22 +1673,42 @@ func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
 	if a.owner != nil {
 		clockApp = a.owner
 	}
+	var budget, frame time.Duration
+	if a.target == nil && !clockApp.manualFrames {
+		budget, frame = timeout, clockApp.frameInterval()
+	}
 	a.Settle()
 	for !cond() {
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		// While idle, leave the virtual budget for work a background
+		// goroutine might post, such as a dialog's exit animation.
+		if budget > 0 && (remaining <= 0 || clockApp.hasClockWork()) {
+			step := min(budget, frame)
+			clockApp.elapse(step)
+			budget -= step
+			continue
+		}
+		if remaining <= 0 {
 			return false
 		}
-		time.Sleep(time.Millisecond)
-		switch {
-		case a.target != nil:
+		time.Sleep(min(time.Millisecond, remaining))
+		if a.target != nil {
 			a.target.takeFrames()
-		case !clockApp.manualFrames:
-			clockApp.elapse(clockApp.frameInterval())
-		default:
+		} else {
 			a.Settle()
 		}
 	}
 	return true
+}
+
+func (a *App) hasClockWork() bool {
+	if a.wantsFrame() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 {
+		return true
+	}
+	if _, timer := a.Clock.NextDue(); timer {
+		return true
+	}
+	return a.surfaceHasTreeWork() || a.surfaceHasAnyAnimOrMotion()
 }
 
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle and portal parent are each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.
