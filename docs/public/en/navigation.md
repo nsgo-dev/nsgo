@@ -88,6 +88,7 @@ ui.Popover{Trigger: ui.Button{Text: "Ship", Disabled: nothingToShip}, OnPress: f
 - `ui.TabShell` keeps top-level sections beside a tab bar. When every tab is a section with `SystemIcon` or `Icon`, it uses the system's bar on iOS and Android, and draws its own elsewhere. `BarHidden` hides it on detail pages.
   - Set `ShellTab.TestID` to name the tab or action button in the drawn bar (and the item's identifier on system bars) so tests can press and check selection by ID; use `ShellTab.SectionTestID` for the section's container view.
   - Set `ShellTab.OnPress` (with optional `Variant: ui.ShellTabAccent` and `Label`/`LabelFunc` for icon-only actions) to place an action button such as a compose `+` in the bar: pressing it runs the callback without changing `Selected`, and maps to an accessibility button rather than a tab. A `TabShell` with an action item falls back to the drawn bar on every platform.
+  - Set `Form: ui.TabShellSidebar` for a sidebar, or `Widths` to choose the form and edge by window width, such as a bottom bar on phones, a rail (`Edge: mobile.TabBarLeading`) on tablets and a sidebar on wide windows ([Tab bars](ui/tabs.md#tab-bars)). Sections keep their state as the form changes.
 - `mobile.TabBar` is the system tab bar on iOS and Android, with Liquid Glass or Material looks. `Badge` shows a count or a dot, and `TabBarItem.TestID` sets each item's identifier.
 
 ```go

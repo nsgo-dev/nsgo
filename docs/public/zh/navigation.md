@@ -86,6 +86,7 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 - `ui.TabShell` 把应用的顶层分区放在标签栏旁边。当所有标签都是带 `SystemIcon` 或 `Icon` 的分区时，在 iOS 和 Android 上用系统标签栏，其他平台自己绘制。`BarHidden` 在详情页隐藏它。
   - `ShellTab.TestID` 命名绘制栏里的标签或操作按钮（以及系统栏项的标识符），方便测试按 ID 点击和断言选中态；需要命名分区容器视图时用 `ShellTab.SectionTestID`。
   - 设置 `ShellTab.OnPress`（可搭配 `Variant: ui.ShellTabAccent`，纯图标操作搭配 `Label`/`LabelFunc`）可在栏里放一个操作按钮（例如打开面板的 `+`）：点击时只执行回调、不改变 `Selected`，无障碍角色为按钮而非标签。包含操作项的 `TabShell` 在所有平台都会回退到绘制栏。
+  - 设置 `Form: ui.TabShellSidebar` 显示为侧边栏，或用 `Widths` 按窗口宽度选择形态和边，例如手机上底部标签栏、平板上导航栏（`Edge: mobile.TabBarLeading`）、宽窗口上侧边栏（[标签栏](ui/tabs.md#标签栏)）。形态切换时分区保留状态。
 - `mobile.TabBar` 是 iOS 和 Android 的系统标签栏，带液态玻璃或 Material 外观。`Badge` 显示数字或小红点，`TabBarItem.TestID` 设置各项标识符。
 
 ```go

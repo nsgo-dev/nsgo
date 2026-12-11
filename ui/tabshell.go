@@ -47,7 +47,9 @@ type ShellTab struct {
 	SectionTestID string
 }
 
-// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab is a section with a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. A tab with OnPress set is an action button rather than a section, so a shell with an action draws its bar on every platform. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. The bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset. It keeps this form at every window width.
+// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab is a section with a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. A tab with OnPress set is an action button rather than a section, so a shell with an action draws its bar on every platform. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. The bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset.
+//
+// Form shows the tabs as a sidebar instead, and Widths chooses the form and the bar's edge by the window's width, such as a bottom bar on a phone, a rail on a tablet and a sidebar on a wide window; the shell takes no other form by device or width. A section keeps its state and navigation stack as the form changes.
 type TabShell struct {
 	Tabs     []ShellTab
 	Selected func() int
@@ -58,12 +60,34 @@ type TabShell struct {
 	// reactively.
 	Edge     mobile.TabBarEdge
 	EdgeFunc func() mobile.TabBarEdge
-	// BarHidden hides the system or drawn bar while it reports true, and restores the section's safe area and TabBarInset.
+	// Form is how the shell shows its tabs: a bar along Edge (the default) or a sidebar. FormFunc binds it reactively.
+	Form     TabShellForm
+	FormFunc func() TabShellForm
+	// Widths, when set, chooses the form and the bar's edge by the window's width in place of Form and Edge: the last entry whose MinWidth the window reaches, in ascending order, with Form and Edge while the window is narrower than the first. The shell takes its new form as the window crosses a MinWidth.
+	Widths []TabShellWidth
+	// BarHidden hides the system or drawn bar, or the sidebar, while it reports true, and restores the section's safe area and TabBarInset.
 	BarHidden func() bool
 	// Label names the bar for assistive technology.
 	Label     string
 	LabelFunc func() string
 	TestID    string
+}
+
+// TabShellForm is how a TabShell shows its tabs.
+type TabShellForm uint8
+
+const (
+	// TabShellBar shows the tabs in a bar along the shell's Edge: at the bottom, or drawn vertically along the leading or trailing edge as a navigation rail. It is the default.
+	TabShellBar TabShellForm = iota
+	// TabShellSidebar shows the tabs as a sidebar's rows along the leading edge, each tab's icon before its text and its badge at the row's end, drawn on every platform.
+	TabShellSidebar
+)
+
+// TabShellWidth is the form a TabShell takes from a window width up, and the edge of its bar in TabShellBar.
+type TabShellWidth struct {
+	MinWidth core.Points
+	Form     TabShellForm
+	Edge     mobile.TabBarEdge
 }
 
 // tabBarInsetKey provides a floating tab bar's inset to its sections.
@@ -100,16 +124,10 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 		}
 	}
 	env := cx.Env()
-	resolvedEdge := func() mobile.TabBarEdge {
-		edge := s.Edge
-		if s.EdgeFunc != nil {
-			edge = s.EdgeFunc()
-		}
-		return edge.Resolve(env)
-	}
+	form, resolvedEdge := s.layout(cx)
 	hasSystem := s.hasSystemBar(cx)
 	useNative := func() bool {
-		if !hasSystem {
+		if !hasSystem || form() != TabShellBar {
 			return false
 		}
 		return env.OS() == core.OSIOS || resolvedEdge() == mobile.TabBarBottom
@@ -187,7 +205,7 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 		return st
 	}, Children: []core.Node{
 		core.View{Style: FillRest, Children: sections},
-		core.View{Children: []core.Node{s.bar(cx, selected, change, resolvedEdge, useNative)}, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
+		core.View{Children: []core.Node{s.bar(cx, selected, change, form, resolvedEdge, useNative)}, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
 			StyleFunc: func() core.Style {
 				var st core.Style
 				if floating() {
@@ -203,9 +221,49 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 	}}
 }
 
+// layout is the form the shell takes now and its bar's resolved edge, the leading one for a sidebar: Widths' entry for the window's width when one is reached, else Form and Edge.
+func (s TabShell) layout(cx *core.Scope) (form func() TabShellForm, edge func() mobile.TabBarEdge) {
+	env := cx.Env()
+	reached := func() int { return -1 }
+	if len(s.Widths) > 0 {
+		at := core.NewMemo(cx, func() int {
+			width, at := env.Window().Width, -1
+			for i, w := range s.Widths {
+				if width >= w.MinWidth {
+					at = i
+				}
+			}
+			return at
+		})
+		reached = at.Get
+	}
+	form = func() TabShellForm {
+		if i := reached(); i >= 0 {
+			return s.Widths[i].Form
+		}
+		if s.FormFunc != nil {
+			return s.FormFunc()
+		}
+		return s.Form
+	}
+	edge = func() mobile.TabBarEdge {
+		if form() == TabShellSidebar {
+			return mobile.TabBarLeading
+		}
+		e := s.Edge
+		if i := reached(); i >= 0 {
+			e = s.Widths[i].Edge
+		} else if s.EdgeFunc != nil {
+			e = s.EdgeFunc()
+		}
+		return e.Resolve(env)
+	}
+	return form, edge
+}
+
 // bar is the tab bar: the tabs' icons over their text, the selected
-// one in the accent.
-func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), resolvedEdge func() mobile.TabBarEdge, useNative func() bool) core.Node {
+// one in the accent; or the sidebar in TabShellSidebar.
+func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), form func() TabShellForm, resolvedEdge func() mobile.TabBarEdge, useNative func() bool) core.Node {
 	label := s.Label
 	if s.LabelFunc != nil {
 		label = ""
@@ -285,21 +343,12 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), res
 				continue
 			}
 			tabs = append(tabs, base.Tab{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
-				Selected: func() bool { return selected() == i },
-				AccessibilityValue: func() core.AccessibilityValue {
-					if tab.Badge == nil {
-						return core.AccessibilityValue{}
-					}
-					badge := tab.Badge()
-					if badge.Text == "" && badge.Dot {
-						return core.AccessibilityValue{Text: locales.TabBadgeNew(cx)}
-					}
-					return core.AccessibilityValue{Text: badge.Text}
-				},
-				OnPress:   func(core.PressEvent) { change(i) },
-				Style:     itemStyle,
-				StyleFunc: styleFunc,
-				Children:  content})
+				Selected:           func() bool { return selected() == i },
+				AccessibilityValue: tab.badgeValue(cx),
+				OnPress:            func(core.PressEvent) { change(i) },
+				Style:              itemStyle,
+				StyleFunc:          styleFunc,
+				Children:           content})
 		}
 		return core.View{
 			StyleFunc: func() core.Style {
@@ -339,20 +388,96 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), res
 					}, Children: tabs},
 			}}
 	}
-	return core.Show{When: useNative, Then: nativeBar, Else: drawnBar}
+	sidebar := func(cx *core.Scope) core.Node { return s.sidebar(cx, selected, change, label) }
+	return core.Show{When: func() bool { return form() == TabShellSidebar }, Then: sidebar,
+		Else: func(*core.Scope) core.Node { return core.Show{When: useNative, Then: nativeBar, Else: drawnBar} }}
 }
 
-// shellTabBadge anchors the mark to the icon or, for a text-only tab, its label.
-func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color func() core.Color) core.Node {
-	if badge == nil {
-		return face
+// badgeValue is what assistive technology reads for the tab's badge.
+func (tab ShellTab) badgeValue(cx *core.Scope) func() core.AccessibilityValue {
+	return func() core.AccessibilityValue {
+		if tab.Badge == nil {
+			return core.AccessibilityValue{}
+		}
+		badge := tab.Badge()
+		if badge.Text == "" && badge.Dot {
+			return core.AccessibilityValue{Text: locales.TabBadgeNew(cx)}
+		}
+		return core.AccessibilityValue{Text: badge.Text}
 	}
-	return core.View{Children: []core.Node{face, core.Show{
+}
+
+// sidebar is the tabs as a sidebar's rows, a Sidebar's look: each tab's icon in the accent before its text, the selected one on a faint fill of the text's color, its badge at the row's end; an action item keeps its variant.
+func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int), label string) core.Node {
+	colors := ColorsOf(cx)
+	var rows []core.Node
+	for i, tab := range s.Tabs {
+		accent := tab.Variant == ShellTabAccent
+		ink, iconInk := colors.Text, colors.Accent
+		if accent {
+			ink, iconInk = colors.OnAccent, colors.OnAccent
+		}
+		var content []core.Node
+		if tab.Icon != nil {
+			content = append(content, Icon(tab.Icon, 16, iconInk))
+		}
+		text := tab.Text
+		if tab.TextFunc != nil {
+			text = ""
+		}
+		caption := core.Text{Content: text, ContentFunc: tab.TextFunc, MaxLines: 1,
+			Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: Colored(ink)}
+		content = append(content, caption)
+		if tab.Badge != nil {
+			content = append(content, shellRowBadge(tab.Badge, colors.Danger))
+		}
+		itemLabel, itemLabelFunc := textBinding(tab.Label, tab.LabelFunc, tab.Text, tab.TextFunc)
+		style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(32), MinWidth: core.Pt(0),
+			Padding: core.Symmetric(0, 8), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous, Cursor: core.CursorDefault}
+		styleFunc := func() core.Style {
+			if accent {
+				return core.Style{Background: cx.Palette().Accent, FocusVisible: FocusRing(cx, 2)}
+			}
+			return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, FocusVisible: FocusRing(cx, -2)}
+		}
+		if tab.OnPress != nil {
+			rows = append(rows, base.Button{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
+				OnPress: func(core.PressEvent) { tab.OnPress() }, Style: style, StyleFunc: styleFunc, Children: content})
+			continue
+		}
+		rows = append(rows, base.Tab{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
+			Selected:           func() bool { return selected() == i },
+			AccessibilityValue: tab.badgeValue(cx),
+			OnPress:            func(core.PressEvent) { change(i) },
+			Style:              style, StyleFunc: styleFunc, Children: content})
+	}
+	// The safe area pads the sidebar's edge outside its width, as a bar's does.
+	return core.View{TestID: "tab-sidebar",
+		Style: core.Style{Direction: core.Column, FlexGrow: 1,
+			Borders: core.Edges{Right: 1}, PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: Chrome(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+		},
+		Children: []core.Node{core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(shellSidebarWidth)}, Children: []core.Node{
+			base.Tabs{Label: label, LabelFunc: s.LabelFunc, TestID: "tab-bar",
+				Style: core.Style{Direction: core.Column, Gap: 2, Padding: core.Symmetric(10, 10)}, Children: rows}}}}}
+}
+
+// shellSidebarWidth is the width of a TabShell's sidebar, without its edge's safe area: a SidebarShell's default.
+const shellSidebarWidth core.Points = 240
+
+// shellRowBadge is a badge at the end of a sidebar's row.
+func shellRowBadge(badge func() mobile.TabBadge, color func() core.Color) core.Node {
+	return badgeMark(badge, color, core.Style{FlexShrink: core.NoShrink})
+}
+
+// badgeMark is a tab's badge placed by style: its text in a pill, or a dot, while it has one.
+func badgeMark(badge func() mobile.TabBadge, color func() core.Color, style core.Style) core.Node {
+	return core.Show{
 		When: func() bool { return badge() != (mobile.TabBadge{}) },
 		Then: func(*core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{Position: core.Absolute, Top: core.Pt(-2), Right: core.Pt(-8),
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MaxWidth: core.Pt(56)},
+				Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MaxWidth: core.Pt(56)}),
 				StyleFunc: func() core.Style {
 					size, padding := core.Points(16), core.Points(4)
 					if badge().Text == "" {
@@ -366,7 +491,16 @@ func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color func() co
 					Style: core.Style{FontSize: 10, LineHeight: 12, FontWeight: Medium, Color: core.RGB(0xffffff)}, MaxLines: 1}},
 			}
 		},
-	}}}
+	}
+}
+
+// shellTabBadge anchors the mark to the icon or, for a text-only tab, its label.
+func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color func() core.Color) core.Node {
+	if badge == nil {
+		return face
+	}
+	return core.View{Children: []core.Node{face,
+		badgeMark(badge, color, core.Style{Position: core.Absolute, Top: core.Pt(-2), Right: core.Pt(-8)})}}
 }
 
 // hasSystemBar says whether the system's tab bar shows the tabs, checking action items and icon sources without reading reactive values.

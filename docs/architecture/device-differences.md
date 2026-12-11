@@ -21,6 +21,7 @@ What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Tou
 | Component | Wide | Narrow | Decided by |
 | --- | --- | --- | --- |
 | `ui/commitgraph.View` | Refs, subject, author, hash and date | Refs, subject and author's avatar | Width under 560 points |
+| `ui.TabShell` | The form and edge of the `TabShellWidth` the window reaches | `Form` and `Edge` | The app's `Widths`; none by default |
 
 `base`'s `Menu`, `ContextMenu`, `Select`, `Combobox` and `DatePicker` are popups unless the app sets `Presentation` to `PresentSheet`, and `dock.Area` keeps its panels docked unless the app makes it `Compact`: `base` chooses neither by device (decided by the user, 2026-11-12).
 

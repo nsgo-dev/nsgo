@@ -1275,3 +1275,136 @@ func TestTabShellDefaultSelectionSkipsLeadingAction(t *testing.T) {
 	}
 	app.Find("text:Home page")
 }
+
+// TestTabShellSidebar shows the tabs as a sidebar's rows along the leading edge in TabShellSidebar: selecting a row switches sections, the badge stays readable, the section's leading safe area is cleared and an action row runs without selecting.
+func TestTabShellSidebar(t *testing.T) {
+	var sectionInsets core.Edges
+	pressed := 0
+	env := desktopEnv
+	env.SafeArea = core.Edges{Top: 20, Right: 30, Bottom: 34, Left: 44}
+	app, p := shell(t, env, func(cx *core.Scope) core.Node {
+		sel := core.NewSignal(cx, 0)
+		return TabShell{Form: TabShellSidebar, Label: "Sections", Selected: sel.Get, OnChange: sel.Set, Tabs: []ShellTab{
+			{Text: "Home", Icon: lucide.House, TestID: "tab-home", Content: func(cx *core.Scope) core.Node {
+				cx.Effect(func() { sectionInsets = core.Insets(cx) })
+				return core.View{TestID: "body", Style: FillRest}
+			}},
+			{Text: "Inbox", Icon: lucide.Inbox, Badge: func() mobile.TabBadge { return mobile.TabBadge{Text: "3"} },
+				Content: func(*core.Scope) core.Node { return core.Text{Content: "Inbox page"} }},
+			{Text: "New", Icon: lucide.Plus, Variant: ShellTabAccent, OnPress: func() { pressed++ }},
+		}}
+	})
+	sidebar := app.Find("id:tab-sidebar").Bounds()
+	body := app.Find("id:body").Bounds()
+	if sidebar.Origin.X+sidebar.Size.Width > body.Origin.X {
+		t.Fatalf("sidebar %v should lie left of the body %v", sidebar, body)
+	}
+	if want := shellSidebarWidth + env.SafeArea.Left + 1; sidebar.Size.Width != want {
+		t.Fatalf("sidebar is %v wide, want %v", sidebar.Size.Width, want)
+	}
+	home, inbox := app.Find("role:tablist Sections >> role:tab Home").Bounds(), app.Find("role:tab Inbox").Bounds()
+	if inbox.Origin.Y <= home.Origin.Y || inbox.Origin.X != home.Origin.X {
+		t.Fatalf("rows should stack: home %v, inbox %v", home, inbox)
+	}
+	want := env.SafeArea
+	want.Left = 0
+	if sectionInsets != want {
+		t.Fatalf("section insets = %+v, want %+v", sectionInsets, want)
+	}
+	if got := app.Find("role:tab Inbox").Props.Value.Text; got != "3" {
+		t.Fatalf("badge reads %q, want 3", got)
+	}
+	if got := app.Find("role:tab Home").Style.Background; got != Alpha(p.Text, 0.1) {
+		t.Fatalf("selected row = %x, want the text's faint fill", got)
+	}
+	app.Press("role:tab Inbox")
+	if !app.Exists("Inbox page") {
+		t.Fatal("the row did not switch sections")
+	}
+	app.Press("role:button New")
+	if pressed != 1 || !app.Exists("Inbox page") {
+		t.Fatalf("the action row pressed %d times or changed the section", pressed)
+	}
+}
+
+// TestTabShellWidthsSwitchForms takes the form and edge Widths names for the window's width, the system's bottom bar on a narrow iPad window, its vertical bar from 600 points and the drawn sidebar from 1000, keeping each section built once with its state as the form changes.
+func TestTabShellWidthsSwitchForms(t *testing.T) {
+	headless(t)
+	builds := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sel := core.NewSignal(cx, 0)
+		return TabShell{
+			Widths: []TabShellWidth{
+				{MinWidth: 600, Form: TabShellBar, Edge: mobile.TabBarLeading},
+				{MinWidth: 1000, Form: TabShellSidebar},
+			},
+			Selected: sel.Get, OnChange: sel.Set,
+			Tabs: []ShellTab{
+				{Text: "Home", SystemIcon: "house", Icon: lucide.House, Content: func(cx *core.Scope) core.Node {
+					builds++
+					count := core.NewSignal(cx, 0)
+					return base.Button{Label: "Count", OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }) },
+						Children: []core.Node{core.Text{ContentFunc: func() string { return fmt.Sprintf("Count %d", count.Get()) }}}}
+				}},
+				{Text: "Search", SystemIcon: "magnifyingglass", Icon: lucide.Search, Content: func(*core.Scope) core.Node { return core.View{} }},
+			},
+		}
+	}, nsgotest.Size(500, 800), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en-US"}))
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "bottom" {
+		t.Fatalf("a 500-point window's edge = %v, want bottom", got)
+	}
+	app.Press("role:button Count")
+	app.Find("Count 1")
+
+	app.Resize(800, 800)
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "leading" {
+		t.Fatalf("an 800-point window's edge = %v, want leading", got)
+	}
+	if app.Exists("id:tab-sidebar") {
+		t.Fatal("the sidebar shows below its width")
+	}
+
+	app.Resize(1100, 800)
+	if !app.Exists("id:tab-sidebar") || !app.Exists("id:tab-sidebar >> role:tab Search") {
+		t.Fatal("no sidebar in a 1100-point window")
+	}
+	app.Find("Count 1")
+	app.Press("role:tab Search")
+	app.Press("role:tab Home")
+
+	app.Resize(500, 800)
+	if app.Exists("id:tab-sidebar") {
+		t.Fatal("the sidebar stayed as the window narrowed")
+	}
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "bottom" {
+		t.Fatalf("narrowed edge = %v, want bottom", got)
+	}
+	app.Find("Count 1")
+	if builds != 1 {
+		t.Fatalf("the section was built %d times across forms, want once", builds)
+	}
+}
+
+// TestTabShellWidthsRailOnAndroid draws a navigation rail, the drawn vertical bar, on a wide Android window where Widths asks for a leading bar, and the system's bottom bar below it.
+func TestTabShellWidthsRailOnAndroid(t *testing.T) {
+	headless(t)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return TabShell{Label: "Sections",
+			Widths: []TabShellWidth{{MinWidth: 600, Form: TabShellBar, Edge: mobile.TabBarLeading}},
+			Tabs: []ShellTab{
+				{Text: "Home", SystemIcon: "home", Content: func(*core.Scope) core.Node { return core.View{TestID: "body", Style: FillRest} }},
+				{Text: "Search", SystemIcon: "search", Content: func(*core.Scope) core.Node { return core.View{} }},
+			}}
+	}, nsgotest.Size(400, 800), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "en-US"}))
+	if got := app.FindMounted("id:tab-bar").NativeProps["edge"]; got != "bottom" {
+		t.Fatalf("a phone's edge = %v, want the system's bottom bar", got)
+	}
+	app.Resize(900, 600)
+	rail, body := app.Find("role:tablist Sections").Bounds(), app.Find("id:body").Bounds()
+	if rail.Origin.X >= body.Origin.X {
+		t.Fatalf("the rail %v should lie left of the body %v", rail, body)
+	}
+	if search, home := app.Find("role:tab Search").Bounds(), app.Find("role:tab Home").Bounds(); search.Origin.Y <= home.Origin.Y {
+		t.Fatalf("the rail's tabs should stack: home %v, search %v", home, search)
+	}
+}
