@@ -310,7 +310,8 @@ public class AppWidgets extends AppWidgetProvider {
 
     private static PendingIntent open(Context context, int widgetID, String url, int index) {
         Intent launch = new Intent(context, NsgoActivity.class);
-        if (launch.resolveActivity(context.getPackageManager()) == null) {
+        // Intent.resolveActivity returns an explicit component unchecked; PackageManager.resolveActivity checks that it is declared.
+        if (context.getPackageManager().resolveActivity(launch, 0) == null) {
             // An embedded host declares no NsgoActivity: the activity it names, or else its launcher activity, hands the link to its NsgoView.
             Intent host = hostActivity(context);
             if (host != null) launch = host;
@@ -331,7 +332,7 @@ public class AppWidgets extends AppWidgetProvider {
             String name = meta == null ? null : meta.getString(HOST_ACTIVITY);
             if (name != null && !name.isEmpty()) {
                 Intent named = new Intent().setClassName(context.getPackageName(), name);
-                if (named.resolveActivity(pm) != null) return named;
+                if (pm.resolveActivity(named, 0) != null) return named;
                 Log.w(TAG, "widgets: " + HOST_ACTIVITY + " names " + name + ", which is no activity of the app; using the launcher activity");
             }
         } catch (PackageManager.NameNotFoundException e) {
