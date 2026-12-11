@@ -355,4 +355,22 @@ func TestAndroidLibraryWidgets(t *testing.T) {
 	if none, err := (&project{}).androidLibraryWidgets(nil); err != nil || none.Receivers != "" {
 		t.Fatalf("an app without widgets gave %+v, %v", none, err)
 	}
+	configured := &project{Dir: t.TempDir(), Widgets: []widgetKind{{Kind: "cluster", Parameters: []widgetParameter{{Name: "cluster"}}}}}
+	if _, err := configured.androidLibraryWidgets(jar(0x21)); err == nil || !strings.Contains(err.Error(), "parameters") {
+		t.Fatalf("a runtime without WidgetConfigure packaged configurable AAR widgets: %v", err)
+	}
+	var withConfigure bytes.Buffer
+	zw := zip.NewWriter(&withConfigure)
+	f1, _ := zw.Create("dev/oneo/nsgo/AppWidgets.class")
+	f1.Write([]byte{0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 1, 0, 0x21})
+	f2, _ := zw.Create("dev/oneo/nsgo/WidgetConfigure.class")
+	f2.Write([]byte("class"))
+	zw.Close()
+	cfgWidgets, err := configured.androidLibraryWidgets(withConfigure.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := aarManifest(false, nil, false, false, false, cfgWidgets.Receivers); !strings.Contains(m, `android:name="dev.oneo.nsgo.WidgetConfigure"`) || !strings.Contains(m, `dev.oneo.nsgo.widget.parameters`) {
+		t.Fatalf("configurable library manifest:\n%s", m)
+	}
 }

@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -144,17 +145,15 @@ func (w *widgetServices) setOptions(kind, parameter string, options []widget.Opt
 	return nil
 }
 
-// configurationKey identifies a configuration whatever its order: each picked parameter by name, a NUL between name and ID and between parameters.
+// configurationKey identifies a configuration whatever its order: each picked parameter by name, length-prefixed as name and ID.
 func configurationKey(config map[string]string) string {
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(config)) {
-		if config[name] == "" {
+		id := config[name]
+		if id == "" {
 			continue
 		}
-		b.WriteString(name)
-		b.WriteByte(0)
-		b.WriteString(config[name])
-		b.WriteByte(0)
+		fmt.Fprintf(&b, "%d:%s%d:%s", len(name), name, len(id), id)
 	}
 	return b.String()
 }

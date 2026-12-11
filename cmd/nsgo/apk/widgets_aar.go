@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -50,8 +51,13 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/%[1]s" />
             <meta-data android:name="dev.oneo.nsgo.widget.kind" android:value="%[2]s" />
             <meta-data android:name="dev.oneo.nsgo.widget.description" android:resource="@string/%[1]s_description" />
-            <meta-data android:name="dev.oneo.nsgo.widget.families" android:value="%[3]s" />
-        </receiver>`, name, xmlAttrText(w.Kind), xmlAttrText(strings.Join(w.Families, ",")))
+            <meta-data android:name="dev.oneo.nsgo.widget.families" android:value="%[3]s" />`, name, xmlAttrText(w.Kind), xmlAttrText(strings.Join(w.Families, ",")))
+		if len(w.Parameters) > 0 {
+			params, _ := json.Marshal(w.Parameters)
+			fmt.Fprintf(&receivers, `
+            <meta-data android:name="dev.oneo.nsgo.widget.parameters" android:value="%s" />`, xmlAttrText(string(params)))
+		}
+		receivers.WriteString("\n        </receiver>")
 		var provider strings.Builder
 		provider.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n" + `<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"`)
 		for _, attr := range widgetProviderAttrs("@layout/nsgo_widget", "@string/"+name+"_description", len(w.Parameters) > 0, true) {
@@ -61,6 +67,14 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
 		out.Resources = append(out.Resources, File{Name: "res/xml/" + name + ".xml", Data: []byte(provider.String())})
 		symbols["xml"] = append(symbols["xml"], name)
 		out.Classes = append(out.Classes, File{Name: strings.ReplaceAll(component, ".", "/") + ".class", Data: providerClass(strings.ReplaceAll(component, ".", "/"))})
+	}
+	if slices.ContainsFunc(widgets, func(w Widget) bool { return len(w.Parameters) > 0 }) {
+		fmt.Fprintf(&receivers, `
+        <activity android:name="%s" android:exported="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>`, widgetConfigure)
 	}
 	out.Receivers = receivers.String()
 	out.Resources = append(out.Resources,
@@ -217,6 +231,19 @@ func CheckWidgetRuntime(jar []byte) error {
 		return errors.New("the runtime's AppWidgets is final")
 	}
 	return nil
+}
+
+// CheckWidgetConfigureRuntime reports whether a runtime's classes.jar carries WidgetConfigure for configurable widgets.
+func CheckWidgetConfigureRuntime(jar []byte) error {
+	z, err := zip.NewReader(bytes.NewReader(jar), int64(len(jar)))
+	if err != nil {
+		return err
+	}
+	f, err := z.Open(strings.ReplaceAll(widgetConfigure, ".", "/") + ".class")
+	if err != nil {
+		return errors.New("the runtime has no WidgetConfigure")
+	}
+	return f.Close()
 }
 
 // classAccessOffset is where a class file's access flags are, after its constant pool.

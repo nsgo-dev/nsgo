@@ -107,6 +107,64 @@ func TestAARWidgets(t *testing.T) {
 	}
 }
 
+func TestAARConfigurableWidgets(t *testing.T) {
+	got := AARWidgets([]Widget{
+		{
+			Kind:       "cluster",
+			Parameters: []WidgetParameter{{Name: "cluster", Titles: map[string]string{"": `Cluster & "Node"`, "zh": "集群"}}},
+		},
+		{Kind: "plain"},
+	})
+	var manifest struct {
+		Receivers []struct {
+			Meta []struct {
+				Name  string `xml:"name,attr"`
+				Value string `xml:"value,attr"`
+			} `xml:"meta-data"`
+		} `xml:"receiver"`
+		Activities []struct {
+			Name               string `xml:"name,attr"`
+			Exported           string `xml:"exported,attr"`
+			ExcludeFromRecents string `xml:"excludeFromRecents,attr"`
+			Actions            []struct {
+				Name string `xml:"name,attr"`
+			} `xml:"intent-filter>action"`
+		} `xml:"activity"`
+	}
+	if err := xml.Unmarshal([]byte(`<application xmlns:android="http://schemas.android.com/apk/res/android">`+got.Receivers+`</application>`), &manifest); err != nil {
+		t.Fatalf("receivers are no XML: %v\n%s", err, got.Receivers)
+	}
+	var params string
+	for _, m := range manifest.Receivers[0].Meta {
+		if m.Name == "dev.oneo.nsgo.widget.parameters" {
+			params = m.Value
+		}
+	}
+	if !strings.Contains(params, `"name":"cluster"`) || !strings.Contains(params, `"zh":"集群"`) {
+		t.Fatalf("parameters meta-data = %q", params)
+	}
+	for _, m := range manifest.Receivers[1].Meta {
+		if m.Name == "dev.oneo.nsgo.widget.parameters" {
+			t.Fatalf("plain kind got parameters meta-data: %q", m.Value)
+		}
+	}
+	if len(manifest.Activities) != 1 || manifest.Activities[0].Name != widgetConfigure || manifest.Activities[0].Exported != "true" || manifest.Activities[0].ExcludeFromRecents != "true" || len(manifest.Activities[0].Actions) != 1 || manifest.Activities[0].Actions[0].Name != "android.appwidget.action.APPWIDGET_CONFIGURE" {
+		t.Fatalf("configure activity = %+v", manifest.Activities)
+	}
+	files := map[string]string{}
+	for _, f := range got.Resources {
+		files[f.Name] = string(f.Data)
+	}
+	for _, want := range []string{`android:configure="dev.oneo.nsgo.WidgetConfigure"`, `android:widgetFeatures="reconfigurable"`} {
+		if !strings.Contains(files["res/xml/nsgo_widget_0.xml"], want) {
+			t.Errorf("configurable provider lacks %s:\n%s", want, files["res/xml/nsgo_widget_0.xml"])
+		}
+		if strings.Contains(files["res/xml/nsgo_widget_1.xml"], want) {
+			t.Errorf("plain provider got %s:\n%s", want, files["res/xml/nsgo_widget_1.xml"])
+		}
+	}
+}
+
 func TestProviderClass(t *testing.T) {
 	name := "dev/oneo/nsgo/widgets/Kabc"
 	class := providerClass(name)
@@ -161,6 +219,17 @@ func TestCheckWidgetRuntime(t *testing.T) {
 	}
 	if err := CheckWidgetRuntime(jar(open[:at])); err == nil {
 		t.Error("accepted a truncated class")
+	}
+	if err := CheckWidgetConfigureRuntime(jar(open)); err == nil {
+		t.Error("accepted a runtime without WidgetConfigure")
+	}
+	var withConfigure bytes.Buffer
+	zw := zip.NewWriter(&withConfigure)
+	f, _ := zw.Create(strings.ReplaceAll(widgetConfigure, ".", "/") + ".class")
+	f.Write([]byte("class"))
+	zw.Close()
+	if err := CheckWidgetConfigureRuntime(withConfigure.Bytes()); err != nil {
+		t.Errorf("runtime with WidgetConfigure: %v", err)
 	}
 }
 

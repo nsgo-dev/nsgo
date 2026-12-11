@@ -70,7 +70,7 @@ public final class WidgetConfigure extends Activity {
             TextView header = new TextView(this);
             header.setText(localized(parameter.optJSONObject("title"), name));
             header.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium);
-            header.setPadding(0, i == 0 ? 0 : pad, 0, dp(4));
+            header.setPadding(0, list.getChildCount() == 0 ? 0 : pad, 0, dp(4));
             list.addView(header);
             RadioGroup group = new RadioGroup(this);
             Map<Integer, String> ids = new HashMap<>();

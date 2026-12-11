@@ -58,6 +58,11 @@ func (p *project) androidLibraryWidgets(classesJar []byte) (apk.LibraryWidgets, 
 	if err := apk.CheckWidgetRuntime(classesJar); err != nil {
 		return apk.LibraryWidgets{}, fmt.Errorf("widgets: %v; the bundled Android runtime predates widgets in embedded hosts, so update NSGo to a version with the rebuilt Android runtime", err)
 	}
+	if slices.ContainsFunc(p.Widgets, func(w widgetKind) bool { return len(w.Parameters) > 0 }) {
+		if err := apk.CheckWidgetConfigureRuntime(classesJar); err != nil {
+			return apk.LibraryWidgets{}, fmt.Errorf("widgets: %v; the bundled Android runtime predates widgets with parameters, so update NSGo to a version with the rebuilt Android runtime", err)
+		}
+	}
 	widgets, err := p.androidWidgets()
 	if err != nil {
 		return apk.LibraryWidgets{}, err
