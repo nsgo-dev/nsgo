@@ -1607,3 +1607,96 @@ func TestTabShellWidthsKeepNavStack(t *testing.T) {
 		}
 	}
 }
+
+// TestTabShellSidebarFooter shows SidebarFooter pinned at the bottom of the
+// sidebar form only, clears leading and bottom safe areas without double
+// padding footer children, ignores it in bar and rail forms, and keeps section
+// state when switching forms.
+func TestTabShellSidebarFooter(t *testing.T) {
+	headless(t)
+	builds := 0
+	var footerInsets core.Edges
+	env := core.Environment{
+		OS:       core.OSIOS,
+		Idiom:    core.IdiomTablet,
+		Locale:   "en-US",
+		SafeArea: core.Edges{Top: 20, Right: 30, Bottom: 34, Left: 44},
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(core.DefaultTheme())
+		sel := core.NewSignal(cx, 0)
+		return TabShell{
+			TestID: "shell",
+			Widths: []TabShellWidth{
+				{MinWidth: 600, Form: TabShellBar, Edge: mobile.TabBarLeading},
+				{MinWidth: 1000, Form: TabShellSidebar},
+			},
+			SidebarFooter: []core.Node{
+				core.Func(func(cx *core.Scope) core.Node {
+					cx.Effect(func() { footerInsets = core.Insets(cx) })
+					return Button{Text: "Account", TestID: "account-btn"}
+				}),
+			},
+			Selected: sel.Get, OnChange: sel.Set,
+			Tabs: []ShellTab{
+				{Text: "Home", SystemIcon: "house", Icon: lucide.House, Content: func(cx *core.Scope) core.Node {
+					builds++
+					count := core.NewSignal(cx, 0)
+					return base.Button{Label: "Count", OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }) },
+						Children: []core.Node{core.Text{ContentFunc: func() string { return fmt.Sprintf("Count %d", count.Get()) }}}}
+				}},
+				{Text: "Search", SystemIcon: "magnifyingglass", Icon: lucide.Search, Content: func(*core.Scope) core.Node { return core.View{} }},
+			},
+		}
+	}, nsgotest.Size(500, 800), nsgotest.Environment(env))
+
+	// Bar form: footer is not shown.
+	if app.Exists("id:sidebar-footer") || app.Exists("id:account-btn") {
+		t.Fatal("SidebarFooter showed in bottom bar form")
+	}
+	app.Press("role:button Count")
+	app.Find("Count 1")
+
+	// Rail form: footer is not shown.
+	app.Resize(800, 800)
+	if app.Exists("id:sidebar-footer") || app.Exists("id:account-btn") {
+		t.Fatal("SidebarFooter showed in leading rail form")
+	}
+	app.Find("Count 1")
+
+	// Sidebar form: footer sits at the bottom of the sidebar, clear of leading and bottom safe areas.
+	app.Resize(1100, 800)
+	sidebar := app.Find("id:tab-sidebar").Bounds()
+	footer := app.Find("id:sidebar-footer").Bounds()
+	scroll := app.Find("role:tablist").Parent.Bounds()
+	btn := app.Find("id:account-btn").Bounds()
+	if wantWidth := defaultSidebarWidth + env.SafeArea.Left + 1; sidebar.Size.Width != wantWidth {
+		t.Fatalf("sidebar width = %v, want %v", sidebar.Size.Width, wantWidth)
+	}
+	if footer.Origin.X != env.SafeArea.Left || footer.Size.Width != defaultSidebarWidth {
+		t.Fatalf("footer horizontal bounds = %v, want x=%v width=%v", footer, env.SafeArea.Left, defaultSidebarWidth)
+	}
+	if got, want := footer.Origin.Y+footer.Size.Height, sidebar.Origin.Y+sidebar.Size.Height; got != want {
+		t.Fatalf("footer bottom = %v, want sidebar bottom %v", got, want)
+	}
+	if scroll.Origin.Y+scroll.Size.Height != footer.Origin.Y {
+		t.Fatalf("scroll bottom %v does not meet footer top %v", scroll.Origin.Y+scroll.Size.Height, footer.Origin.Y)
+	}
+	if got, maxBottom := btn.Origin.Y+btn.Size.Height, sidebar.Origin.Y+sidebar.Size.Height-env.SafeArea.Bottom; got > maxBottom {
+		t.Fatalf("footer button bottom %v overlaps bottom safe area (max %v)", got, maxBottom)
+	}
+	if footerInsets != (core.Edges{}) {
+		t.Fatalf("footer child insets = %+v, want cleared zero insets", footerInsets)
+	}
+	app.Find("Count 1")
+
+	// Returning to bar form hides the footer and keeps section state.
+	app.Resize(500, 800)
+	if app.Exists("id:sidebar-footer") || app.Exists("id:account-btn") {
+		t.Fatal("SidebarFooter remained after switching back to bar form")
+	}
+	app.Find("Count 1")
+	if builds != 1 {
+		t.Fatalf("section rebuilt %d times across form switches, want 1", builds)
+	}
+}

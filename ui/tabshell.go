@@ -65,6 +65,8 @@ type TabShell struct {
 	FormFunc func() TabShellForm
 	// Widths, when set, chooses the form and the bar's edge by the window's width in place of Form and Edge: the last entry whose MinWidth the window reaches, in ascending order, with Form and Edge while the window is narrower than the first. The shell takes its new form as the window crosses a MinWidth.
 	Widths []TabShellWidth
+	// SidebarFooter is a bar pinned at the bottom of the sidebar in TabShellSidebar, with no line above it; ignored by the bar and rail forms.
+	SidebarFooter []core.Node
 	// BarHidden hides the system or drawn bar, or the sidebar, while it reports true, and restores the section's safe area and TabBarInset.
 	BarHidden func() bool
 	// Label names the bar for assistive technology.
@@ -458,17 +460,42 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 			OnPress:            func(core.PressEvent) { change(i) },
 			Style:              style, StyleFunc: styleFunc, Children: content})
 	}
-	// The leading safe area pads the sidebar's edge outside its width, as a bar's does; the top and bottom ones pad the rows inside the scroll view, which scroll under the status bar and home indicator.
+	// The leading safe area pads the sidebar's edge outside its width, as a bar's does; the top and bottom ones pad the rows inside the scroll view, which scroll under the status bar and home indicator, except when SidebarFooter takes the bottom edge.
+	tabsEnv := core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}
+	if len(s.SidebarFooter) > 0 {
+		tabsEnv.Bottom = 0
+	}
+	children := []core.Node{
+		core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(defaultSidebarWidth)}, Children: []core.Node{
+			base.Tabs{Label: label, LabelFunc: s.LabelFunc, TestID: "tab-bar",
+				Style: core.Style{Direction: core.Column, Gap: 2, Padding: core.Symmetric(10, 10),
+					PaddingEnv: tabsEnv}, Children: rows}}},
+	}
+	if len(s.SidebarFooter) > 0 {
+		children = append(children, core.View{
+			TestID: "sidebar-footer",
+			Style: core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        4,
+				Width:      core.Pt(defaultSidebarWidth),
+				FlexShrink: core.NoShrink,
+				Padding:    core.All(8),
+				PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea},
+			},
+			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+				core.ProvideInsets(cx, func() core.Edges { return core.Edges{} })
+				return core.Group(s.SidebarFooter)
+			})},
+		})
+	}
 	return core.View{TestID: "tab-sidebar",
 		Style: core.Style{Direction: core.Column, FlexGrow: 1,
 			Borders: core.Edges{Right: 1}, PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea}},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: Chrome(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
 		},
-		Children: []core.Node{core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(defaultSidebarWidth)}, Children: []core.Node{
-			base.Tabs{Label: label, LabelFunc: s.LabelFunc, TestID: "tab-bar",
-				Style: core.Style{Direction: core.Column, Gap: 2, Padding: core.Symmetric(10, 10),
-					PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}}, Children: rows}}}}}
+		Children: children}
 }
 
 // shellRowBadge is a badge at the end of a sidebar's row.
