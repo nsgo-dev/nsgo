@@ -79,7 +79,9 @@ func filterInput(cx *core.Scope, testID string, sig *core.Signal[string]) core.N
 			pal := paletteFor(cx.Env().Dark())
 			return core.Style{
 				FlexGrow:     1,
-				MinWidth:     core.Pt(100),
+				FlexShrink:   core.Shrink(1),
+				FlexBasis:    core.Pt(80),
+				MinWidth:     core.Pt(80),
 				Padding:      core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
 				CornerRadius: 6,
 				Background:   pal.surface,
@@ -223,6 +225,7 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 										return core.Style{
 											Direction:    core.Row,
 											AlignItems:   core.AlignCenter,
+											Overflow:     core.Hidden,
 											Padding:      core.Edges{Top: 4, Bottom: 4, Left: indent, Right: 6},
 											CornerRadius: 5,
 											Background:   bg,
@@ -247,6 +250,8 @@ func renderElementsTab(cx *core.Scope, ps *panelState) core.Node {
 													col = pal.accentText
 												}
 												return core.Style{
+													FlexShrink: core.Shrink(1),
+													MinWidth:   core.Pt(0),
 													FontFamily: "monospace",
 													FontSize:   11,
 													Color:      col,
@@ -353,6 +358,12 @@ type flatSignal struct {
 	val       idev.Value
 }
 
+// isAppSignalSite reports whether a signal site points to source code (file:line)
+// rather than an internal core framework symbol (such as core.newEnv or core.NewRoot).
+func isAppSignalSite(site string) bool {
+	return strings.Contains(site, ":")
+}
+
 func flattenSignals(root *idev.Owner, query string) []flatSignal {
 	if root == nil {
 		return nil
@@ -364,6 +375,9 @@ func flattenSignals(root *idev.Owner, query string) []flatSignal {
 		for _, v := range o.Values {
 			if len(out) >= 300 {
 				return
+			}
+			if q == "" && !isAppSignalSite(v.Site) {
+				continue
 			}
 			if q == "" || signalMatches(o, v, q) {
 				out = append(out, flatSignal{ownerName: o.Name, ownerSite: o.Site, val: v})

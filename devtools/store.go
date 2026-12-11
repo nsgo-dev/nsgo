@@ -163,6 +163,7 @@ func installImpl(opts ...Option) {
 	if !store.installed {
 		cfg = defaultConfig()
 	}
+	cfg.startOpen = false
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&cfg)

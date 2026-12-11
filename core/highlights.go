@@ -107,95 +107,97 @@ func (t *Tree) mountHighlights(cx *Scope, parent *node, opts UpdateHighlights) {
 	}
 	// Its own scope holds what it runs, which DevTools leave out of the app's computations.
 	cx = cx.Child()
-	h := &highlights{owner: cx, root: new(Ref), boxes: NewSignalFunc[[]highlightBox](cx, nil, nil), updates: !opts.NoUpdates,
-		inspect: NewSignal(cx, inspection{}), picking: NewSignal(cx, false), audit: newLayoutAudit(cx, opts.Layout, opts.LayoutHidden)}
-	t.highlights = h
-	t.ensureDevDrawn()
-	t.keepAudit(h.audit)
-	cx.Cleanup(func() {
-		h.audit.stopTicking()
-		if t.highlights == h {
-			t.highlights, t.auditRead, t.bumpAudit, t.tickAudit = nil, nil, nil, nil
-		}
-	})
-	box := func(cx *Scope, b func() highlightBox, _ func() int) Node {
-		return View{PointerEvents: PointerEventsNone, StyleFunc: func() Style {
-			r := b().bounds
-			return Style{Position: Absolute, Left: Pt(r.Origin.X), Top: Pt(r.Origin.Y), Width: Pt(r.Size.Width), Height: Pt(r.Size.Height),
-				BorderWidth: 2, BorderColor: highlightColor, CornerRadius: 2}
-		}}
-	}
-	// inspectedBoxes draws the inspected view as browsers' DevTools draw it: its margin around its border box, which shows its border and padding, around its content.
-	inspectedBoxes := func(sig *Signal[inspection]) Node {
-		return Group{
-			View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, i.margin, 1, marginColor) }},
-			View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, [4]Points{}, 0, paddingColor) }},
-			View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, i.borderPadding, -1, contentColor) }},
-		}
-	}
-	// catcherIn covers root while DevTools pick: what it is over and what it presses is the app's view under it.
-	catcherIn := func(root *node) Node {
-		return Show{When: h.picking.Get, Then: func(cx *Scope) Node {
-			return View{TestID: "nsgo-devtools-pick", Style: Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pct(100), Height: Pct(100)},
-				OnMouseMove: func(e MouseEvent) { t.pickIn(root, e.PagePosition, false) },
-				OnPressDown: func(e PressEvent) { t.pickIn(root, e.PagePosition, true) },
-				OnPress:     func(PressEvent) {}}
-		}}
-	}
-	// mountSheet mounts an overlay inside a platform-presented iOS sheet once the platform reports its size.
-	h.mountSheet = func(modalCx *Scope, modal *node) {
-		if modal == nil || modal.hoist == nil || modal.hoist.reported == nil {
-			return
-		}
-		var sheetBoxes []auditBox
-		t.within(modalCx, func() {
-			t.mount(modalCx, modal, Show{
-				When: func() bool { return modal.hoist != nil && modal.hoist.reported.Get() != nil },
-				Then: func(scx *Scope) Node {
-					scx = scx.Child()
-					sh := &sheetHighlights{
-						modal:   modal,
-						owner:   scx,
-						root:    new(Ref),
-						boxes:   NewSignalFunc[[]highlightBox](scx, nil, nil),
-						inspect: NewSignal(scx, inspection{}),
-					}
-					h.sheets = append(h.sheets, sh)
-					scx.Cleanup(func() {
-						h.sheets = slices.DeleteFunc(h.sheets, func(o *sheetHighlights) bool { return o == sh })
-					})
-					sizeFn := func() Size {
-						if r := modal.hoist.reported.Get(); r != nil {
-							return r.size
-						}
-						return modal.frame.Size
-					}
-					insetsFn := func() Edges {
-						if r := modal.hoist.reported.Get(); r != nil {
-							return r.insets
-						}
-						return Edges{}
-					}
-					return Overlay{Ref: sh.root, Topmost: true, PointerEvents: PointerEventsBoxNone, TestID: devtools.OverlayTestID,
-						Style: Style{Width: Pct(100), Height: Pct(100)},
-						Children: []Node{
-							t.auditLayerIn(h.audit, modal, sizeFn, insetsFn, &sheetBoxes),
-							Each(sh.boxes.Get, func(b highlightBox) uint64 { return b.id }, box),
-							inspectedBoxes(sh.inspect),
-							catcherIn(modal),
-						}}
-				},
-			})
+	var h *highlights
+	t.within(cx, func() {
+		h = &highlights{owner: cx, root: new(Ref), boxes: NewSignalFunc[[]highlightBox](cx, nil, nil), updates: !opts.NoUpdates,
+			inspect: NewSignal(cx, inspection{}), picking: NewSignal(cx, false), audit: newLayoutAudit(cx, opts.Layout, opts.LayoutHidden)}
+		t.highlights = h
+		t.ensureDevDrawn()
+		t.keepAudit(h.audit)
+		cx.Cleanup(func() {
+			h.audit.stopTicking()
+			if t.highlights == h {
+				t.highlights, t.auditRead, t.bumpAudit, t.tickAudit = nil, nil, nil, nil
+			}
 		})
-	}
-	// Topmost, so DevTools outline, inspect and pick inside the app's modals too.
-	children := []Node{t.auditLayer(h.audit), Each(h.boxes.Get, func(b highlightBox) uint64 { return b.id }, box), inspectedBoxes(h.inspect), catcherIn(t.view)}
-	if opts.Extra != nil {
-		children = append(children, opts.Extra)
-	}
-	t.mount(cx, parent, Overlay{Ref: h.root, Topmost: true, PointerEvents: PointerEventsBoxNone, TestID: devtools.OverlayTestID,
-		Style:    Style{Width: Pct(100), Height: Pct(100)},
-		Children: children})
+		box := func(cx *Scope, b func() highlightBox, _ func() int) Node {
+			return View{PointerEvents: PointerEventsNone, StyleFunc: func() Style {
+				r := b().bounds
+				return Style{Position: Absolute, Left: Pt(r.Origin.X), Top: Pt(r.Origin.Y), Width: Pt(r.Size.Width), Height: Pt(r.Size.Height),
+					BorderWidth: 2, BorderColor: highlightColor, CornerRadius: 2}
+			}}
+		}
+		// inspectedBoxes draws the inspected view as browsers' DevTools draw it: its margin around its border box, which shows its border and padding, around its content.
+		inspectedBoxes := func(sig *Signal[inspection]) Node {
+			return Group{
+				View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, i.margin, 1, marginColor) }},
+				View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, [4]Points{}, 0, paddingColor) }},
+				View{PointerEvents: PointerEventsNone, StyleFunc: func() Style { i := sig.Get(); return boxStyle(i.bounds, i.borderPadding, -1, contentColor) }},
+			}
+		}
+		// catcherIn covers root while DevTools pick: what it is over and what it presses is the app's view under it.
+		catcherIn := func(root *node) Node {
+			return Show{When: h.picking.Get, Then: func(cx *Scope) Node {
+				return View{TestID: "nsgo-devtools-pick", Style: Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pct(100), Height: Pct(100)},
+					OnMouseMove: func(e MouseEvent) { t.pickIn(root, e.PagePosition, false) },
+					OnPressDown: func(e PressEvent) { t.pickIn(root, e.PagePosition, true) },
+					OnPress:     func(PressEvent) {}}
+			}}
+		}
+		// mountSheet mounts an overlay inside a platform-presented iOS sheet once the platform reports its size.
+		h.mountSheet = func(modalCx *Scope, modal *node) {
+			if modal == nil || modal.hoist == nil || modal.hoist.reported == nil {
+				return
+			}
+			var sheetBoxes []auditBox
+			t.within(modalCx, func() {
+				t.mount(modalCx, modal, Show{
+					When: func() bool { return modal.hoist != nil && modal.hoist.reported.Get() != nil },
+					Then: func(scx *Scope) Node {
+						sh := &sheetHighlights{
+							modal:   modal,
+							owner:   scx,
+							root:    new(Ref),
+							boxes:   NewSignalFunc[[]highlightBox](scx, nil, nil),
+							inspect: NewSignal(scx, inspection{}),
+						}
+						h.sheets = append(h.sheets, sh)
+						scx.Cleanup(func() {
+							h.sheets = slices.DeleteFunc(h.sheets, func(o *sheetHighlights) bool { return o == sh })
+						})
+						sizeFn := func() Size {
+							if r := modal.hoist.reported.Get(); r != nil {
+								return r.size
+							}
+							return modal.frame.Size
+						}
+						insetsFn := func() Edges {
+							if r := modal.hoist.reported.Get(); r != nil {
+								return r.insets
+							}
+							return Edges{}
+						}
+						return Overlay{Ref: sh.root, Topmost: true, PointerEvents: PointerEventsBoxNone, TestID: devtools.OverlayTestID,
+							Style: Style{Width: Pct(100), Height: Pct(100)},
+							Children: []Node{
+								t.auditLayerIn(h.audit, modal, sizeFn, insetsFn, &sheetBoxes),
+								Each(sh.boxes.Get, func(b highlightBox) uint64 { return b.id }, box),
+								inspectedBoxes(sh.inspect),
+								catcherIn(modal),
+							}}
+					},
+				})
+			})
+		}
+		// Topmost, so DevTools outline, inspect and pick inside the app's modals too.
+		children := []Node{t.auditLayer(h.audit), Each(h.boxes.Get, func(b highlightBox) uint64 { return b.id }, box), inspectedBoxes(h.inspect), catcherIn(t.view)}
+		if opts.Extra != nil {
+			children = append(children, opts.Extra)
+		}
+		t.mount(cx, parent, Overlay{Ref: h.root, Topmost: true, PointerEvents: PointerEventsBoxNone, TestID: devtools.OverlayTestID,
+			Style:    Style{Width: Pct(100), Height: Pct(100)},
+			Children: children})
+	})
 	// If UpdateHighlights mounted after a sheet modal (as in core tests), wire any existing sheets too.
 	var wireExisting func(host *node)
 	wireExisting = func(host *node) {

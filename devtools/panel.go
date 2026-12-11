@@ -620,7 +620,7 @@ func renderDebugPanel(cx *core.Scope, ps *panelState) core.Node {
 				}
 				base.Height = core.Pt(h)
 			} else {
-				w := min(max(win.Width*0.46, 420), 620)
+				w := min(max(win.Width*0.48, 456), 620)
 				base.Top = core.Pt(safe.Top + 8)
 				base.Right = core.Pt(safe.Right + 8)
 				base.Bottom = core.Pt(safe.Bottom + 8)
@@ -925,7 +925,7 @@ func renderDockRail(cx *core.Scope, ps *panelState) core.Node {
 		StyleFunc: func() core.Style {
 			pal := paletteFor(cx.Env().Dark())
 			return core.Style{
-				Width:        core.Pt(116),
+				Width:        core.Pt(136),
 				FlexShrink:   core.NoShrink,
 				Background:   pal.rail,
 				BorderColors: core.EdgeColors{Right: pal.border},
