@@ -116,8 +116,10 @@ func runBackgroundActivity(scheduler, completion objc.ID) {
 		if deferred {
 			result = backgroundActivityDeferred
 		}
-		CallBlock(completion, result)
-		completion.Send(sel("release"))
-		scheduler.Send(sel("release"))
+		WithPool(func() {
+			CallBlock(completion, result)
+			completion.Send(sel("release"))
+			scheduler.Send(sel("release"))
+		})
 	}()
 }

@@ -892,6 +892,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			driver.ReportDataSync(slices.Clone(payload))
 		case msgBackgroundRefresh:
 			if s.background != nil {
+				s.extendedMessages.Store(true)
 				s.background.report(payload)
 			}
 		case msgNowPlayingCommand:
@@ -3367,6 +3368,8 @@ func (s *surface) connectBackgroundRefresh() {
 	if os.Getenv(backgroundRefreshEnv) != "1" {
 		return
 	}
+	// A runtime that sets NSGO_BACKGROUND_REFRESH reads msgExtended; a headless run started by BackgroundRefreshService sends msgBackgroundRefresh without a surface's msgEnvironment or msgEngineHandshake.
+	s.extendedMessages.Store(true)
 	s.background = newBackgroundRefresh(func(msg []byte) error {
 		err := s.sendExtended(extBackgroundRefresh, func(w *writer) { w.buf = append(w.buf, msg...) })
 		if errors.Is(err, errNoExtendedMessages) {

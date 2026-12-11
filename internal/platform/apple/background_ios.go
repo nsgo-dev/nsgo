@@ -55,8 +55,10 @@ func StartBackgroundRefresh() {
 					if same && backgroundRefreshPending() {
 						return
 					}
-					userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
 					err = submitBackgroundRefresh(every)
+					if err == nil {
+						userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
+					}
 				})
 				return err
 			},
@@ -141,7 +143,7 @@ func runBackgroundRefreshTask(task objc.ID) {
 				_ = submitBackgroundRefresh(time.Duration(every * float64(time.Second)))
 			}
 			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
+			task.Send(sel("release"))
 		})
-		task.Send(sel("release"))
 	}()
 }

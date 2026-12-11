@@ -128,6 +128,7 @@ func (b *backgroundRefresh) report(payload []byte) {
 	case "notified":
 		b.mu.Lock()
 		answer := b.answers[r.Seq]
+		delete(b.answers, r.Seq)
 		b.mu.Unlock()
 		if answer != nil {
 			answer <- r.Shown

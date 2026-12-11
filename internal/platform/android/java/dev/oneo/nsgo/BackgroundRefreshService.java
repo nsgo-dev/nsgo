@@ -93,7 +93,13 @@ public final class BackgroundRefreshService extends JobService {
             run = new Run(++nextRun, this, params, engine, headless);
             runs.put(run.id, run);
         }
-        engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id)));
+        if (!engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id)))) {
+            synchronized (BackgroundRefreshService.class) {
+                runs.remove(run.id);
+            }
+            if (headless) engine.destroy();
+            return false;
+        }
         return true;
     }
 

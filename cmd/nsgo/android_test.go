@@ -636,3 +636,16 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundRefreshAARIsExplicitAndNonExported(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		text := aarManifest(false, nil, false, false, false, enabled, "")
+		if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
+			t.Fatalf("enabled=%v: AAR manifest is not valid XML: %v\n%s", enabled, err, text)
+		}
+		hasService := strings.Contains(text, `android:name="`+apk.BackgroundRefreshService+`" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"`)
+		if hasService != enabled {
+			t.Fatalf("enabled=%v: background refresh service present=%v\n%s", enabled, hasService, text)
+		}
+	}
+}

@@ -36,7 +36,8 @@ func (r *BackgroundRefresh) Notify(n Notification) (shown bool, err error) {
 	if err := r.ctx.Err(); err != nil {
 		return false, err
 	}
-	return r.host.Notify(r.ctx, dn)
+	shown, err = r.host.Notify(r.ctx, dn)
+	return shown, backgroundRefreshError(err)
 }
 
 // OnBackgroundRefresh sets fn to run each time the system grants the app time in the background, as ScheduleBackgroundRefresh asks: on iOS and tvOS through BGTaskScheduler's app refresh tasks, on Android through a periodic JobScheduler job that waits for a network, and on macOS through NSBackgroundActivityScheduler while the app runs. Set it in main, before nsgo.Run, so it is ready when the system starts the app for a run: iOS and Android then run fn without the app's views, and iOS registers its task only during launch.
