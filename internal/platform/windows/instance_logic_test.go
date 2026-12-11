@@ -142,6 +142,16 @@ func TestInstancePipeSDDLAndDACLValidation(t *testing.T) {
 		}
 	}
 
+	// Built-in Local Administrator (RID 500) is canonicalized to "LA" by Windows SDDL,
+	// while non-500 accounts must reject "LA".
+	const adminSID = "S-1-5-21-3844424287-2097225502-1594716964-500"
+	if err := verifyOwnerOnlyDACL("D:P(A;;FA;;;LA)", adminSID); err != nil {
+		t.Errorf("verifyOwnerOnlyDACL(LA, adminSID) = %v, want nil", err)
+	}
+	if err := verifyOwnerOnlyDACL("D:P(A;;FA;;;LA)", userSID); err == nil {
+		t.Errorf("verifyOwnerOnlyDACL(LA, non-admin userSID) = nil, want error")
+	}
+
 	for _, badSID := range []string{"", "WD", "S-1-5-", "S-1-5-21-1)(A;;GA;;;WD"} {
 		if _, err := instancePipeSDDL(badSID); err == nil {
 			t.Errorf("instancePipeSDDL(%q) succeeded, want error", badSID)

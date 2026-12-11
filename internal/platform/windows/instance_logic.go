@@ -103,7 +103,7 @@ func verifyOwnerOnlyDACL(sddl, wantSID string) error {
 		if rights == "" {
 			return fmt.Errorf("ACE %q has empty access rights in %q", aces[:end+1], sddl)
 		}
-		if trustee != wantSID {
+		if !sddlTrusteeMatchesSID(trustee, wantSID) {
 			return fmt.Errorf("ACE %q grants access to %q, want only %q", aces[:end+1], trustee, wantSID)
 		}
 		count++
@@ -113,6 +113,30 @@ func verifyOwnerOnlyDACL(sddl, wantSID string) error {
 		return fmt.Errorf("DACL %q contains no ACEs", sddl)
 	}
 	return nil
+}
+
+// sddlTrusteeMatchesSID reports whether an SDDL ACE trustee string refers
+// exclusively to wantSID, including the single-account well-known aliases that
+// ConvertSecurityDescriptorToStringSecurityDescriptorW substitutes for
+// built-in accounts (such as "LA" for the built-in Administrator RID 500).
+func sddlTrusteeMatchesSID(trustee, wantSID string) bool {
+	if trustee == wantSID {
+		return true
+	}
+	switch trustee {
+	case "LA":
+		return strings.HasPrefix(wantSID, "S-1-5-21-") && strings.HasSuffix(wantSID, "-500")
+	case "LG":
+		return strings.HasPrefix(wantSID, "S-1-5-21-") && strings.HasSuffix(wantSID, "-501")
+	case "SY":
+		return wantSID == "S-1-5-18"
+	case "LS":
+		return wantSID == "S-1-5-19"
+	case "NS":
+		return wantSID == "S-1-5-20"
+	default:
+		return false
+	}
 }
 
 // deliverInstanceLaunch verifies the pipe server's identity before allowing

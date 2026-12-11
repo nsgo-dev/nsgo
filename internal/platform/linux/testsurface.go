@@ -936,7 +936,10 @@ func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
 
 // ChoosePopup implements testhost.Surface: the context menu's item's action is activated and the popover pops down, as a click on the item does.
 func (t *testSurface) ChoosePopup(id uint32) error {
-	var err error
+	var (
+		err        error
+		poppedDown bool
+	)
 	t.onLoop(func() {
 		w := t.w
 		if w.popover == 0 {
@@ -971,6 +974,15 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 			}
 		}
 		gtkPopoverPopdown(w.popover)
+		poppedDown = true
 	})
+	if poppedDown {
+		// popoverClosedCallback posts unparent + EventMenuClosed to the next GTK
+		// idle tick so an item's activate handler runs first. Drain that idle
+		// callback and sync the engine before returning so test cleanup does not
+		// mark the window closing and drop EventMenuClosed.
+		t.onLoop(func() {})
+		t.Sync()
+	}
 	return err
 }

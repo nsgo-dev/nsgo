@@ -88,7 +88,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		return core.View{TestID: "surface", Style: core.Style{
 			Width: core.Pct(100), Height: core.Pct(100), Background: core.RGB(0xff00ff),
 		}, Children: children}
-	}, nsgotest.Size(viewWidth, viewHeight))
+	}, nsgotest.Size(viewWidth, viewHeight), nsgotest.Measure())
 	request := <-requests
 	bounds := app.Find("id:texture").Bounds()
 	if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {

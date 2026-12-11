@@ -15,7 +15,12 @@ import (
 func TestCamera(t *testing.T) {
 	app := startDesktop(t, nsgotest.Size(1200, 900))
 	open(app, "Camera")
-	app.WaitUntil(2*time.Second, func() bool { return cameraChart.Ready() })
+	app.WaitUntil(2*time.Second, func() bool {
+		var ready bool
+		app.Post(func() { ready = cameraChart.Ready() })
+		app.Settle()
+		return ready
+	})
 	app.Screenshot("camera")
 	board := app.Find("id:board").Frame.Size
 	toView := func(p core.Point) core.Point {
@@ -51,7 +56,12 @@ func TestCamera(t *testing.T) {
 	app.Press("label:Fit view")
 	app.Settle()
 	// A step of the flow selects as the diagram finds it.
-	pay, ok := cameraChart.Bounds("pay")
+	var (
+		pay core.Bounds
+		ok  bool
+	)
+	app.Post(func() { pay, ok = cameraChart.Bounds("pay") })
+	app.Settle()
 	if !ok {
 		t.Fatal("the flow is not laid out")
 	}

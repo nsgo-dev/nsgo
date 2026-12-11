@@ -17,7 +17,9 @@ func TestFlowDiagram(t *testing.T) {
 	app.Screenshot("flow-diagram")
 	// Two fingers on a touchpad pan the camera, the plane's translation.
 	camera := func() driver.Point {
-		x, y, _ := flowShown.Camera()
+		var x, y float64
+		app.Post(func() { x, y, _ = flowShown.Camera() })
+		app.Settle()
 		return driver.Point{X: driver.Points(x), Y: driver.Points(y)}
 	}
 	before := camera()
