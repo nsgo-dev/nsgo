@@ -5,7 +5,10 @@ package macos
 import (
 	"testing"
 
+	"github.com/ebitengine/purego/objc"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
 // A scroll bar's value is where the view is scrolled to along its axis,
@@ -34,4 +37,30 @@ func TestScrollBarValues(t *testing.T) {
 	if r, ok := v.axScrollRole(); !ok || r[0] != "AXScrollArea" {
 		t.Errorf("role %v", r)
 	}
+}
+
+// A horizontal scroll bar's frame lies along the scroll view's bottom edge on screen, where the view draws its indicator.
+func TestHorizontalScrollBarFrame(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		defer window.Send(selRelease)
+		root := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
+		window.Send(sel("setContentView:"), root)
+		defer root.Send(selRelease)
+		v := &view{kind: driver.KindScroll, native: objc.ID(classView).Send(selNew),
+			frame: driver.Bounds{Origin: driver.Point{X: 30, Y: 20}, Size: driver.Size{Width: 300, Height: 120}},
+			sc:    &scrollState{config: driver.ScrollConfig{Horizontal: true}, content: driver.Size{Width: 900, Height: 120}}}
+		defer v.native.Send(selRelease)
+		defer v.releaseAXBar()
+		root.Send(selAddSubview, v.native)
+		v.native.Send(selSetFrame, apple.Rect(30, 20, 300, 120))
+		// The view's bottom is 20+120 below the content's top at screen y 710.
+		want := apple.Rect(250, 710-140, 300, axBarWidth)
+		if got := objc.Send[apple.CGRect](v.axScrollBar(), sel("accessibilityFrame")); got != want {
+			t.Errorf("frame %+v, want %+v", got, want)
+		}
+	})
 }

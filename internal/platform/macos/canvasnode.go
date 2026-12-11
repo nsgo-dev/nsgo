@@ -39,6 +39,7 @@ func registerCanvasNodes() {
 		{Cmd: sel("isAccessibilitySelectorAllowed:"), Fn: canvasNodeSelectorAllowed},
 		{Cmd: sel("accessibilityAttributeNames"), Fn: canvasNodeAttributeNames},
 		{Cmd: sel("accessibilityAttributeValue:"), Fn: canvasNodeAttributeValue},
+		{Cmd: sel("accessibilityFrame"), Fn: canvasNodeFrame},
 	})
 }
 
@@ -171,9 +172,6 @@ func applyCanvasNode(el objc.ID, v *view, n driver.CanvasNode) {
 		el.Send(sel("setAccessibilityCustomActions:"), objc.ID(0))
 	}
 	el.Send(sel("setAccessibilityParent:"), v.native)
-	b := n.Bounds
-	el.Send(sel("setAccessibilityFrameInParentSpace:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y),
-		float64(b.Size.Width), float64(b.Size.Height)))
 }
 
 // focusAccessibilityNode moves VoiceOver to the named CanvasNode, or to v when
@@ -283,6 +281,23 @@ func canvasNodeAttributeValue(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID 
 		return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true)
 	}
 	return apple.SendSuper[objc.ID](self, cmd, name)
+}
+
+// canvasNodeFrame is the node's bounds on screen, converted through the canvas when asked, as the canvas is flipped, moves with its window and changes size: NSAccessibilityElement's frame in its parent's space counts from the parent's bottom-left corner whether the parent is flipped or not, and is fixed when set.
+func canvasNodeFrame(self objc.ID, cmd objc.SEL) apple.CGRect {
+	n, ok := axNodes[self]
+	if !ok {
+		return apple.SendSuper[apple.CGRect](self, cmd)
+	}
+	if n.v == nil || n.v.native == 0 {
+		return apple.CGRect{}
+	}
+	w := n.v.native.Send(selWindow)
+	if w == 0 {
+		return apple.CGRect{}
+	}
+	inWindow := objc.Send[apple.CGRect](n.v.native, sel("convertRect:toView:"), apple.BoundsRect(n.node.Bounds), objc.ID(0))
+	return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), inWindow)
 }
 
 func canvasNodePress(self objc.ID, _ objc.SEL) bool {

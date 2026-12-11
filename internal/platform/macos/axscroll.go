@@ -80,10 +80,11 @@ func (v *view) updateAXBar(post bool) {
 		return
 	}
 	el.Send(selSetAccessibilityValue, nsNumber(v.axScrolled()))
+	// The frame in the parent's space counts from its bottom-left corner, though the view is flipped: the horizontal bar along the bottom edge starts at 0.
 	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
 	frame := apple.Rect(w-axBarWidth, 0, axBarWidth, h)
 	if v.sc.config.Horizontal {
-		frame = apple.Rect(0, h-axBarWidth, w, axBarWidth)
+		frame = apple.Rect(0, 0, w, axBarWidth)
 	}
 	el.Send(sel("setAccessibilityFrameInParentSpace:"), frame)
 	if post {

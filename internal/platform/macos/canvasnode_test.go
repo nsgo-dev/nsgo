@@ -205,8 +205,11 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	if got := apple.GoString(vol.Send(sel("accessibilityValueDescription"))); got != "50%" {
 		t.Errorf("updated slider value description = %q, want 50%%", got)
 	}
-	if got := objc.Send[apple.CGRect](vol, sel("accessibilityFrameInParentSpace")); got != apple.Rect(25, 15, 140, 30) {
-		t.Errorf("updated slider frame = %+v, want {25 15 140 30}", got)
+	if got := axNodes[vol].node.Bounds; got != updated[0].Bounds {
+		t.Errorf("updated slider bounds = %+v, want %+v", got, updated[0].Bounds)
+	}
+	if got := objc.Send[apple.CGRect](vol, sel("accessibilityFrame")); got != (apple.CGRect{}) {
+		t.Errorf("detached slider accessibilityFrame = %+v, want zero rect", got)
 	}
 	if ca := feed.Send(sel("accessibilityCustomActions")); ca != 0 && objc.Send[uint](ca, sel("count")) != 0 {
 		t.Errorf("stale custom actions remained after removing CanvasActionScroll: count=%d", objc.Send[uint](ca, sel("count")))
@@ -383,4 +386,66 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 			t.Errorf("press[%d] point = %+v, want %+v", i, presses[i].Point, want)
 		}
 	}
+}
+
+// A node's accessibility frame is its bounds on screen through the flipped canvas, so VoiceOver highlights and hit-tests the drawn control and reads the nodes top-down, after the canvas resizes, the node moves in place, and its window moves too (#4123).
+func TestCanvasNodeScreenFrame(t *testing.T) { onMain(func() { testCanvasNodeScreenFrame(t) }) }
+
+func testCanvasNodeScreenFrame(t *testing.T) {
+	loadAppKit()
+	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer window.Send(selRelease)
+	root := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
+	window.Send(sel("setContentView:"), root)
+	defer root.Send(selRelease)
+	s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+	v := s.create(driver.KindCanvas, 1)
+	s.views[1] = v
+	defer func() {
+		v.releaseCanvasNodes()
+		delete(views, v.native)
+		v.native.Send(selRelease)
+	}()
+	root.Send(selAddSubview, v.native)
+	v.native.Send(selSetFrame, apple.Rect(30, 20, 360, 290))
+
+	nodes := []driver.CanvasNode{
+		{ID: "master", Role: driver.RoleButton, Label: "Master volume", Bounds: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 220, Height: 28}}},
+		{ID: "log", Role: driver.RoleButton, Label: "Combat log", Bounds: driver.Bounds{Origin: driver.Point{X: 10, Y: 214}, Size: driver.Size{Width: 160, Height: 28}}},
+	}
+	v.setCanvasNodes(nodes)
+	if len(v.axNodes) != 2 {
+		t.Fatalf("got %d axNodes, want 2", len(v.axNodes))
+	}
+	top, bottom := v.axNodes[0], v.axNodes[1]
+	check := func(when string, el objc.ID, want apple.CGRect) {
+		t.Helper()
+		if got := objc.Send[apple.CGRect](el, sel("accessibilityFrame")); got != want {
+			t.Errorf("%s: frame %+v, want %+v", when, got, want)
+		}
+		center := apple.CGPoint{X: want.Origin.X + want.Size.Width/2, Y: want.Origin.Y + want.Size.Height/2}
+		if hit := objc.Send[objc.ID](window, sel("accessibilityHitTest:"), center); hit != el {
+			t.Errorf("%s: hit test at %+v found %v, want %v", when, center, hit, el)
+		}
+	}
+	// The window's content spans screen y 310 to 710, its top-left counting down; the canvas starts 20 below that, and the node 10 below the canvas's top.
+	check("at first", top, apple.Rect(260, 710-20-10-28, 220, 28))
+	check("at first", bottom, apple.Rect(260, 710-20-214-28, 160, 28))
+
+	// Updating bounds in place preserves the element and moves its screen frame immediately.
+	moved := slices.Clone(nodes)
+	moved[0].Bounds = driver.Bounds{Origin: driver.Point{X: 40, Y: 60}, Size: driver.Size{Width: 180, Height: 32}}
+	v.setCanvasNodes(moved)
+	if v.axNodes[0] != top {
+		t.Fatalf("bounds update replaced axNode: got %#x, want %#x", v.axNodes[0], top)
+	}
+	check("after bounds update", top, apple.Rect(290, 710-20-60-32, 180, 32))
+
+	v.native.Send(selSetFrame, apple.Rect(30, 50, 360, 200))
+	check("after the canvas resizes", top, apple.Rect(290, 710-50-60-32, 180, 32))
+
+	window.Send(sel("setFrameOrigin:"), apple.CGPoint{X: 100, Y: 120})
+	check("after the window moves", top, apple.Rect(170, 520-50-60-32, 180, 32))
 }

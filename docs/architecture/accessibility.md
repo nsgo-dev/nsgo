@@ -89,7 +89,7 @@ Every backend that supports `CanvasNode` (`macos`, `ios`, `tvos`, `android`, `wi
    - `driver.CanvasLiveChanges(prev, next)` defines the exact diff contract: initial mount emits no change announcement; subsequent frames announce only nodes with `Live != LiveRegionNone` whose `LiveText()` (`Label`, `ValueText`, or numeric `Value` fallback) changed since the prior frame, matching by `NodeID` across reorders (or by index when unnamed).
    - Unchanged live nodes, `LiveRegionNone` nodes, and newly added/removed nodes emit no spurious announcements.
 5. **Geometry updates and hit-testing (`TestCanvasNodeContractGeometryUpdatesAndHitTesting`)**:
-   - Updating `CanvasNode.Bounds` updates the exposed bounding box immediately (`setAccessibilityFrameInParentSpace:`, `setAccessibilityFrameInContainerSpace:`, `boundsInScreen`, UIA `BoundingRectangle`, GTK child allocation, DOM `left`/`top`/`width`/`height`) and routes center-point activation fallback to the updated center.
+   - Updating `CanvasNode.Bounds` updates the exposed bounding box immediately (macOS `accessibilityFrame`, converted through the flipped canvas when VoiceOver asks, `setAccessibilityFrameInContainerSpace:`, `boundsInScreen`, UIA `BoundingRectangle`, GTK child allocation, DOM `left`/`top`/`width`/`height`) and routes center-point activation fallback to the updated center.
 6. **Dynamic lifecycle and teardown (`TestCanvasNodeContractDynamicLifecycleAndTeardown`)**:
    - Adding, removing, and reordering nodes cleans up stale native child providers/elements with no leaked references or stale event handlers.
    - Unmounting and remounting a `Canvas` clears focus and isolates handlers across reused node IDs; closing the app runs `Scope.Cleanup` deterministically.
