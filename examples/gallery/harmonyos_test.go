@@ -15,7 +15,10 @@ import (
 func TestHarmonyOSPages(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	// The device keeps the demo an earlier run left open, which the gallery opens again.
-	if d := shell.shownDemo(); d != "" {
+	var d string
+	app.Post(func() { d = shell.shownDemo() })
+	app.Settle()
+	if d != "" {
 		app.Back()
 		app.WaitForGone("id:screen-"+d, 5*time.Second)
 	}

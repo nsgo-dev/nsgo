@@ -3,6 +3,7 @@
 package chat
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -78,10 +79,5 @@ func hasShaderView(v *nsgotest.View) bool {
 	if v.Kind == nsgotest.KindShader {
 		return true
 	}
-	for _, child := range v.Children {
-		if hasShaderView(child) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(v.Children, hasShaderView)
 }
