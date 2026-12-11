@@ -270,7 +270,7 @@ base.SelectEntry.Title base.SelectGroup.Title base.SelectItem.Title
 base.SuggestItem.Label base.SuggestItem.Detail
 base.TimeFieldSegmentEntry.Label base.InlineToken.Label base.TokenRun.Text base.TreeEntry.Label base.TreeItem.Label
 
-ui.SidebarItem.Text ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
+ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
 `)
 
 // textFuncExceptions records existing component, part-config, and static
@@ -297,8 +297,8 @@ ui.HoldToConfirm.Hint ui.HoldToConfirm.Text
 ui.Image.Label ui.ImageCompare.Label ui.Link.Label ui.Link.Text ui.List.Label ui.MenuLabel.Text
 ui.Pagination.Label ui.PlainShell.Title
 ui.Rating.Label ui.ResizeHandle.Label
-ui.Scrollbar.Label ui.Settings.Title ui.SettingsCategory.Title
-ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsGroup.Title ui.SettingsItem.Title
+ui.Scrollbar.Label ui.Settings.Title
+ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsItem.Title
 ui.SettingsItem.Description ui.SidebarButton.Text
 ui.Skeleton.Label ui.Stepper.Label ui.StepperStep.Label
 ui.StepperStep.Description ui.TagInput.Label

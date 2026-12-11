@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
@@ -111,4 +112,170 @@ func TestSettingsDimmed(t *testing.T) {
 			t.Fatal("the category stays faded once it is not dimmed")
 		}
 	})
+}
+
+// TestSettingsTitleFuncUpdatesInPlace updates group and category titles
+// without rebuilding the categories or losing input focus, and keeps
+// search matching them.
+func TestSettingsTitleFuncUpdatesInPlace(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var categoryTitle, groupTitle, actionTitle, draft *core.Signal[string]
+		builds := 0
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			builds++
+			categoryTitle = core.NewSignal(cx, "Providers")
+			groupTitle = core.NewSignal(cx, "Models · 10/11 enabled")
+			actionTitle = core.NewSignal(cx, "Keys · 2 active")
+			draft = core.NewSignal(cx, "")
+			narrow := e.Idiom != core.IdiomDesktop
+			categories := []SettingsCategory{
+				{
+					ID:        "providers",
+					TitleFunc: categoryTitle.Get,
+					Icon:      lucide.Settings,
+					Groups: []SettingsGroup{
+						{
+							ID:        "models",
+							TitleFunc: groupTitle.Get,
+							Items: []SettingsItem{{
+								ID:    "filter",
+								Title: "Filter",
+								Control: base.Input{
+									Value:    draft.Get,
+									OnChange: draft.Set,
+									Label:    "Model filter",
+									TestID:   "model-filter",
+								},
+							}},
+						},
+						{
+							ID:        "keys",
+							TitleFunc: actionTitle.Get,
+							Actions:   []core.Node{Button{Text: "Add", TestID: "add-key", OnPress: func() {}}},
+							Items:     []SettingsItem{{ID: "primary", Title: "Primary key"}},
+						},
+					},
+				},
+			}
+			return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{
+				Settings{
+					Categories:   categories,
+					Narrow:       func() bool { return narrow },
+					Title:        "Settings",
+					SearchLabel:  "Search settings",
+					ResultsTitle: "Results",
+					EmptyText:    "No settings found",
+				},
+			}}
+		})
+
+		app.Find("text:Models · 10/11 enabled")
+		app.Find("text:Keys · 2 active")
+		groupHeading := app.Find("text:Models · 10/11 enabled")
+		actionHeading := app.Find("text:Keys · 2 active")
+		navBefore := app.Find("settings-nav-providers")
+		if navBefore.Props.Label != "Providers" {
+			t.Fatalf("nav label = %q, want %q", navBefore.Props.Label, "Providers")
+		}
+
+		app.Focus("model-filter")
+		app.Type("model-filter", "gpt")
+		inputBefore := app.Find("model-filter")
+
+		app.Post(func() {
+			categoryTitle.Set("AI Providers")
+			groupTitle.Set("Models · 9/11 enabled")
+			actionTitle.Set("Keys · 3 active")
+		})
+		app.Settle()
+
+		if builds != 1 {
+			t.Fatalf("categories rebuilt %d times, want 1", builds)
+		}
+		inputAfter := app.Find("model-filter")
+		if inputAfter.ID != inputBefore.ID || !inputAfter.Focused || inputAfter.Text != "gpt" {
+			t.Fatalf("updating titles rebuilt or defocused input: id=%v->%v focused=%v text=%q", inputBefore.ID, inputAfter.ID, inputAfter.Focused, inputAfter.Text)
+		}
+		if got := app.Find("text:Models · 9/11 enabled"); got.ID != groupHeading.ID {
+			t.Fatalf("group title remounted: id=%v->%v", groupHeading.ID, got.ID)
+		}
+		if got := app.Find("text:Keys · 3 active"); got.ID != actionHeading.ID {
+			t.Fatalf("group title with actions remounted: id=%v->%v", actionHeading.ID, got.ID)
+		}
+		if navAfter := app.Find("settings-nav-providers"); navAfter.ID != navBefore.ID || navAfter.Props.Label != "AI Providers" {
+			t.Fatalf("category nav item remounted or kept stale label: id=%v->%v label=%q", navBefore.ID, navAfter.ID, navAfter.Props.Label)
+		}
+		if e.Idiom == core.IdiomDesktop {
+			if !app.Exists("role:header AI Providers") {
+				t.Fatal("wide page heading did not follow category TitleFunc")
+			}
+		}
+
+		// Clearing a dynamic group title without actions hides its heading cleanly
+		// without touching the focused input; restoring it shows it again.
+		app.Post(func() { groupTitle.Set("") })
+		app.Settle()
+		if app.Exists("text:Models · 9/11 enabled") {
+			t.Fatal("clearing group TitleFunc kept the old heading")
+		}
+		if inputAfter := app.Find("model-filter"); inputAfter.ID != inputBefore.ID || !inputAfter.Focused || inputAfter.Text != "gpt" {
+			t.Fatalf("clearing group TitleFunc lost input focus or view: %+v", inputAfter)
+		}
+		app.Post(func() { groupTitle.Set("Models · 1/11 enabled") })
+		app.Settle()
+		app.Find("text:Models · 1/11 enabled")
+
+		// Search matches the dynamic group and category titles.
+		app.Type("settings-search", "1/11")
+		app.Find("settings-providers-filter")
+		if app.Exists("settings-providers-primary") {
+			t.Fatal("search matched a group whose title does not contain the term")
+		}
+		app.Clear("settings-search")
+		app.Type("settings-search", "ai providers 3 active")
+		app.Find("settings-providers-primary")
+		if app.Exists("settings-providers-filter") {
+			t.Fatal("search did not narrow to the group matching the dynamic category and group titles")
+		}
+	})
+}
+
+// TestSearchSettingsTitleFunc matches dynamic category and group titles
+// and skips calling them for an empty query.
+func TestSearchSettingsTitleFunc(t *testing.T) {
+	catCalls, groupCalls := 0, 0
+	catTitle, groupTitle := "Connections", "Models · 10/11"
+	categories := []SettingsCategory{
+		{
+			ID: "conn",
+			TitleFunc: func() string {
+				catCalls++
+				return catTitle
+			},
+			Groups: []SettingsGroup{{
+				ID: "models",
+				TitleFunc: func() string {
+					groupCalls++
+					return groupTitle
+				},
+				Items: []SettingsItem{{ID: "m1", Title: "Default"}},
+			}},
+		},
+	}
+	if got := SearchSettings(categories, ""); !slices.Equal(got, []SettingsResult{{0, 0, 0}}) {
+		t.Fatalf("empty query = %v, want [{0 0 0}]", got)
+	}
+	if catCalls != 0 || groupCalls != 0 {
+		t.Fatalf("empty query read TitleFunc (cat=%d, group=%d), want 0", catCalls, groupCalls)
+	}
+	if got := SearchSettings(categories, "connections 10/11"); !slices.Equal(got, []SettingsResult{{0, 0, 0}}) {
+		t.Fatalf("matching dynamic titles = %v, want [{0 0 0}]", got)
+	}
+	groupTitle = "Models · 9/11"
+	if got := SearchSettings(categories, "10/11"); len(got) != 0 {
+		t.Fatalf("stale dynamic title still matched: %v", got)
+	}
+	if got := SearchSettings(categories, "9/11"); !slices.Equal(got, []SettingsResult{{0, 0, 0}}) {
+		t.Fatalf("updated dynamic title = %v, want [{0 0 0}]", got)
+	}
 }

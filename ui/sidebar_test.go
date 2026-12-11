@@ -293,3 +293,32 @@ func TestSidebarTitleHoldsItsArrow(t *testing.T) {
 		t.Fatal("the count did not come back after the fold")
 	}
 }
+
+// TestSidebarItemTextFuncUpdatesInPlace updates an item's visible text and
+// accessibility label on its original view.
+func TestSidebarItemTextFuncUpdatesInPlace(t *testing.T) {
+	var text *core.Signal[string]
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		text = core.NewSignal(cx, "Providers (2)")
+		return core.View{Style: core.Style{Width: core.Pt(220), Height: core.Pt(400)}, Children: []core.Node{
+			Sidebar{Sections: []SidebarSection{{Items: []SidebarItem{
+				{ID: "providers", TextFunc: text.Get, TestID: "providers"},
+			}}}},
+		}}
+	})
+	rowBefore := app.Find("providers")
+	labelBefore := app.Find("text:Providers (2)")
+	if rowBefore.Props.Label != "Providers (2)" {
+		t.Fatalf("label = %q, want %q", rowBefore.Props.Label, "Providers (2)")
+	}
+	app.Post(func() { text.Set("Providers (3)") })
+	app.Settle()
+	rowAfter := app.Find("providers")
+	labelAfter := app.Find("text:Providers (3)")
+	if rowAfter.ID != rowBefore.ID || rowAfter.Props.Label != "Providers (3)" {
+		t.Fatalf("sidebar item remounted or kept stale label: id=%v->%v label=%q", rowBefore.ID, rowAfter.ID, rowAfter.Props.Label)
+	}
+	if labelAfter.ID != labelBefore.ID {
+		t.Fatalf("sidebar item text remounted: id=%v->%v", labelBefore.ID, labelAfter.ID)
+	}
+}

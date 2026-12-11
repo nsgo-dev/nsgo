@@ -18,8 +18,11 @@ import (
 // of a Section are listed under its title.
 type SettingsCategory struct {
 	ID, Title, Section, Description string
-	Icon                            func() *core.SVG
-	Groups                          []SettingsGroup
+	// TitleFunc replaces Title and may change while Settings shows, in the
+	// navigation, heading and search.
+	TitleFunc func() string
+	Icon      func() *core.SVG
+	Groups    []SettingsGroup
 	// Placeholder, set on a category with no page, stands for it in the
 	// sidebar: a note that it is empty, not a destination.
 	Placeholder core.Node
@@ -28,12 +31,22 @@ type SettingsCategory struct {
 	Dimmed func() bool
 }
 
-// SettingsGroup is related rows under an optional Title, with Actions at
-// the end of its heading. Actions are not searched.
+func (c SettingsCategory) title() string {
+	return textValue(c.Title, c.TitleFunc)
+}
+
+// SettingsGroup is related rows under an optional Title (or TitleFunc,
+// which may change while Settings shows), with Actions at the end of its
+// heading. Actions are not searched.
 type SettingsGroup struct {
 	ID, Title string
+	TitleFunc func() string
 	Items     []SettingsItem
 	Actions   []core.Node
+}
+
+func (g SettingsGroup) title() string {
+	return textValue(g.Title, g.TitleFunc)
 }
 
 // SettingsItem is a row: Title and Description with an optional Leading
@@ -59,10 +72,20 @@ func SearchSettings(categories []SettingsCategory, query string) []SettingsResul
 	terms := strings.Fields(strings.ToLower(query))
 	var results []SettingsResult
 	for ci, category := range categories {
+		if len(terms) == 0 {
+			for gi, group := range category.Groups {
+				for ii := range group.Items {
+					results = append(results, SettingsResult{ci, gi, ii})
+				}
+			}
+			continue
+		}
+		categoryTitle := category.title()
 		for gi, group := range category.Groups {
+			groupTitle := group.title()
 			for ii, item := range group.Items {
-				haystack := strings.ToLower(strings.Join([]string{category.Title, category.Section, category.Description,
-					group.Title, item.Title, item.Description, strings.Join(item.Keywords, " ")}, " "))
+				haystack := strings.ToLower(strings.Join([]string{categoryTitle, category.Section, category.Description,
+					groupTitle, item.Title, item.Description, strings.Join(item.Keywords, " ")}, " "))
 				match := true
 				for _, term := range terms {
 					if !strings.Contains(haystack, term) {
@@ -166,7 +189,7 @@ func (s Settings) layout(cx *core.Scope, narrow bool) core.Node {
 				return s.Title
 			}
 			if i := s.selected(); i >= 0 {
-				return s.Categories[i].Title
+				return s.Categories[i].title()
 			}
 			return s.Title
 		}, true))
@@ -256,7 +279,7 @@ func (s Settings) sidebar(cx *core.Scope) core.Node {
 			last.Note = c.Placeholder
 			continue
 		}
-		last.Items = append(last.Items, SidebarItem{ID: c.ID, Text: c.Title, Icon: c.Icon, Dimmed: c.Dimmed, TestID: "settings-nav-" + c.ID})
+		last.Items = append(last.Items, SidebarItem{ID: c.ID, Text: c.Title, TextFunc: c.TitleFunc, Icon: c.Icon, Dimmed: c.Dimmed, TestID: "settings-nav-" + c.ID})
 	}
 	return Sidebar{Sections: sections, OnSelect: s.choose, Selected: func() string {
 		if i := s.selected(); i >= 0 {
@@ -272,7 +295,8 @@ func (s Settings) chips(cx *core.Scope) core.Node {
 	chips := make([]core.Node, 0, len(s.Categories))
 	for i, c := range s.Categories {
 		on := func() bool { return s.selected() == i }
-		chips = append(chips, Press{OnPress: func() { s.choose(c.ID) }, Label: c.Title, Selected: on, TestID: "settings-nav-" + c.ID,
+		label, labelFunc := textPair(c.Title, c.TitleFunc)
+		chips = append(chips, Press{OnPress: func() { s.choose(c.ID) }, Label: label, LabelFunc: labelFunc, Selected: on, TestID: "settings-nav-" + c.ID,
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(32), Padding: core.Symmetric(0, 12),
 				CornerRadius: 16, BorderWidth: 1},
 			StyleFunc: func() core.Style {
@@ -281,7 +305,7 @@ func (s Settings) chips(cx *core.Scope) core.Node {
 				}
 				return core.Style{BorderColor: colors.Border()}
 			},
-			Children: dimmed(c.Dimmed, Icon(c.Icon, 14, colors.Accent).(core.Icon), Text(c.Title, 13, Medium, colors.Text))})
+			Children: dimmed(c.Dimmed, Icon(c.Icon, 14, colors.Accent).(core.Icon), textNode(label, labelFunc, 13, Medium, colors.Text))})
 	}
 	return core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{FlexGrow: 0},
 		Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: chips}}}
@@ -295,11 +319,12 @@ func (s Settings) rows(cx *core.Scope, narrow bool, results []SettingsResult, se
 	all := searching || s.HideSidebar
 	var nodes, section []core.Node
 	var sectionTitle string
+	var sectionTitleFunc func() string
 	flush := func() {
 		if section != nil {
-			nodes = append(nodes, FormSection{Title: sectionTitle, Children: section})
+			nodes = append(nodes, FormSection{Title: sectionTitle, TitleFunc: sectionTitleFunc, Children: section})
 		}
-		section, sectionTitle = nil, ""
+		section, sectionTitle, sectionTitleFunc = nil, "", nil
 	}
 	lastCategory, lastGroup := -1, -1
 	for _, r := range results {
@@ -315,7 +340,7 @@ func (s Settings) rows(cx *core.Scope, narrow bool, results []SettingsResult, se
 		}
 		if r.Category != lastCategory {
 			if searching || all && len(s.Categories) > 1 {
-				title := Text(category.Title, 13, Bold, colors.Text)
+				title := textNode(category.Title, category.TitleFunc, 13, Bold, colors.Text)
 				title.Role = core.RoleHeader
 				nodes = append(nodes, title)
 			}
@@ -326,17 +351,25 @@ func (s Settings) rows(cx *core.Scope, narrow bool, results []SettingsResult, se
 		switch {
 		case !newGroup:
 		case narrow && group.Actions == nil:
-			sectionTitle = group.Title
-		case group.Title != "" || group.Actions != nil:
-			title := Text(group.Title, 13, Regular, colors.Text)
-			title.Style.FlexGrow, title.Style.FlexShrink = 1, core.Shrink(1)
-			heading := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
-				Children: append([]core.Node{title}, group.Actions...)}
-			if !narrow {
-				heading.Style.Padding, heading.Style.Borders = core.Edges{Bottom: 12}, core.Edges{Bottom: 1}
-				heading.StyleFunc = func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Border()}} }
+			sectionTitle, sectionTitleFunc = textPair(group.Title, group.TitleFunc)
+		case group.Title != "" || group.TitleFunc != nil || group.Actions != nil:
+			heading := func() core.Node {
+				title := textNode(group.Title, group.TitleFunc, 13, Regular, colors.Text)
+				title.Style.FlexGrow, title.Style.FlexShrink = 1, core.Shrink(1)
+				row := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
+					Children: append([]core.Node{title}, group.Actions...)}
+				if !narrow {
+					row.Style.Padding, row.Style.Borders = core.Edges{Bottom: 12}, core.Edges{Bottom: 1}
+					row.StyleFunc = func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Border()}} }
+				}
+				return row
 			}
-			nodes = append(nodes, heading)
+			if group.TitleFunc != nil && group.Actions == nil {
+				fn := group.TitleFunc
+				nodes = append(nodes, core.Show{When: func() bool { return fn() != "" }, Then: func(*core.Scope) core.Node { return heading() }})
+			} else {
+				nodes = append(nodes, heading())
+			}
 		}
 		lastCategory, lastGroup = r.Category, r.Group
 		testID := "settings-" + category.ID + "-" + item.ID

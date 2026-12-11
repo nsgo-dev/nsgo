@@ -114,7 +114,7 @@ NSGo's own design for [#58](https://github.com/nsgo-dev/nsgo/issues/58) ([Blueto
 
 Verify on GTK that releasing the mouse after a dropdown closes on press down does not activate a newly exposed control. Linux still hit-tests the release against the current view tree.
 
-Remaining component text props are explicit exceptions in `TestFuncFieldsBindTheirValue` (`textFuncExceptions`, 124 entries separated from 47 permanent non-reactive data/option fields in `textPropNonReactive`): visible component text/placeholders (15), accessibility labels/hints and part configs (61), and prefixed part labels and static slice items (48) still need bindings ([reactive props](architecture/reactive-props.md), #1861, #3768, #4163). The guard checks suffixes such as `SearchPlaceholder` and `IncrementLabel`, plus `Footer`, `Detail` and `Empty`, so new fields need a twin or an explicit recorded exception (#1861).
+Remaining component text props are explicit exceptions in `TestFuncFieldsBindTheirValue` (`textFuncExceptions`, 122 entries separated from 48 permanent non-reactive data/option fields in `textPropNonReactive`): visible component text/placeholders (15), accessibility labels/hints and part configs (61), and prefixed part labels and static slice items (46) still need bindings ([reactive props](architecture/reactive-props.md), #1861, #3768, #4163, #4188). The guard checks suffixes such as `SearchPlaceholder` and `IncrementLabel`, plus `Footer`, `Detail` and `Empty`, so new fields need a twin or an explicit recorded exception (#1861).
 
 What 0.5.0 changed in how the keyboard's focus, popups and assistive technology behave, which NSGo's `core` and `base` follow from 0.4.0 still ([interaction](architecture/interaction.md), [components](architecture/components.md)).
 

@@ -1,11 +1,29 @@
 package ui
 
+import "github.com/nsgo-dev/nsgo/core"
+
 // textValue reads a text prop, with its function taking precedence.
 func textValue(text string, read func() string) string {
 	if read != nil {
 		return read()
 	}
 	return text
+}
+
+// textPair returns either text or read, never both, with read taking precedence.
+func textPair(text string, read func() string) (string, func() string) {
+	if read != nil {
+		return "", read
+	}
+	return text, nil
+}
+
+// textNode builds a ui text element from either text or read, preferring read.
+func textNode(text string, read func() string, size core.Points, weight core.FontWeight, c func() core.Color) core.Text {
+	if read != nil {
+		return Textf(read, size, weight, c)
+	}
+	return Text(text, size, weight, c)
 }
 
 // textBinding supplies the fallback when a control has no explicit name.

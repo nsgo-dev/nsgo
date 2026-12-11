@@ -14,9 +14,11 @@ type SidebarItem struct {
 	// ID is what Selected and OnSelect name the item by.
 	ID string
 	// Text labels it, shown after Icon unless Content replaces both.
-	Text    string
-	Icon    func() *core.SVG
-	Content core.Node
+	// TextFunc replaces Text and may change while the sidebar shows.
+	Text     string
+	TextFunc func() string
+	Icon     func() *core.SVG
+	Content  core.Node
 	// Expanded marks an item disclosing nested items, which the app lists
 	// after it while it returns true.
 	Expanded func() bool
@@ -150,13 +152,14 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		ref := &core.Ref{}
 		shown[it.ID], refs[it.ID] = open, ref
 		on := func() bool { return selected() == it.ID }
+		labelText, labelFunc := textPair(it.Text, it.TextFunc)
 		children := []core.Node{it.Content}
 		if it.Content == nil {
-			label := Text(it.Text, 13, Regular, colors.Text)
+			label := textNode(labelText, labelFunc, 13, Regular, colors.Text)
 			label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink = 1, 1, core.Shrink(1)
 			children = dimmed(it.Dimmed, Icon(it.Icon, 16, colors.Accent).(core.Icon), label)
 		}
-		row := core.View{Ref: ref, Role: core.RoleButton, Label: it.Text, Selected: on, Expanded: it.Expanded, NoFocus: true, TestID: it.TestID,
+		row := core.View{Ref: ref, Role: core.RoleButton, Label: labelText, LabelFunc: labelFunc, Selected: on, Expanded: it.Expanded, NoFocus: true, TestID: it.TestID,
 			OnPress: func(core.PressEvent) {
 				take()
 				choose(it.ID)
