@@ -13,7 +13,7 @@ The prototype and repository audit establish four decisive reasons:
 3. **Every alternative is equal or worse on static hot-path cost.** Steady-state reactive updates allocate `0 B/op, 0 allocs/op` under all approaches (governed by `core.Scope.renderEffect`), while `Prop[T]` incurs **4.0× allocations** on static `[]Node` construction (`401` vs `101 allocs/op`) and **7.4× slower / 300× more allocs** on static bind/mount because Go heap-boxes `string` and `1,408 B` `Style` values into interfaces. `Value[T]` saves **0 bytes** (`1,536 B` vs `1,536 B`) because Go still stores both `T` and `func() T` inline. Functional options double static construction allocations (`201` vs `101 allocs/op`) and bytes (`360 KB` vs `181 KB`), and value-receiver builders copy the `1,720 B` `Text` struct per chained method call.
 4. **No alternative improves fine-grained reactivity.** All four designs bind one `renderEffect` per reactive prop; updating `Content` never re-runs `Style` or the parent component's `Render`.
 
-Instead of a breaking API migration across 170 structs, NSGo keeps `X` / `XFunc`, splits permanently non-reactive fields out of `textFuncExceptions`, and burns down the remaining component text exceptions under [#1861](https://github.com/nsgo-dev/nsgo/issues/1861).
+Instead of a breaking API migration across 170 structs, NSGo keeps `X` / `XFunc`, splits permanently non-reactive fields out of `textFuncExceptions`, and burns down the remaining component text exceptions tracked in `internal/moduletest/api_test.go` and [the roadmap](../roadmap.md#keyboard-popups-and-screen-readers) (following [#1861](https://github.com/nsgo-dev/nsgo/issues/1861) and [#4163](https://github.com/nsgo-dev/nsgo/issues/4163)).
 
 ## Repository audit
 
@@ -149,7 +149,7 @@ Generating `XFunc` setters, builders, or wrapper structs for 170 exported types 
 
 ## Audit and burn-down plan for `textFuncExceptions`
 
-Auditing all `179` entries previously listed in `textFuncExceptions` (`internal/moduletest/api_test.go`) showed that **45 entries are permanently non-reactive** rather than missing bindings. Those 45 fields are now isolated in `textPropNonReactive` in `internal/moduletest/api_test.go` so `textFuncExceptions` tracks only genuine burn-down debt (`134` entries, tracked under [#1861](https://github.com/nsgo-dev/nsgo/issues/1861)):
+Auditing the entries previously listed in `textFuncExceptions` (`internal/moduletest/api_test.go`) isolated permanently non-reactive fields in `textPropNonReactive` (`47` entries) so `textFuncExceptions` tracks only genuine burn-down debt (`124` entries remaining after [#1861](https://github.com/nsgo-dev/nsgo/issues/1861) and [#4163](https://github.com/nsgo-dev/nsgo/issues/4163), tracked in [the roadmap](../roadmap.md#keyboard-popups-and-screen-readers)):
 
 ### Permanent exclusions (`textPropNonReactive`, 45 entries)
 
@@ -157,15 +157,15 @@ Auditing all `179` entries previously listed in `textFuncExceptions` (`internal/
 - **`base` (17):** Imperative alert options (`AlertDialog.Title`/`Description`), freshly built color-menu snapshots (`ColorChoice.Text`, `ColorMenuParts.Label`), render-callback row/segment snapshots (`CommandEntry.Label`/`Description`/`ShortcutLabel`, `SelectEntry.Title`, `SelectGroup.Title`, `TimeFieldSegmentEntry.Label`, `TreeEntry.Label`), and item structs owned by a reactive `Items func() []T` prop (`CommandItem.Label`/`Description`, `SelectItem.Title`, `SuggestItem.Label`/`Detail`, `TreeItem.Label`).
 - **`ui` (4):** Imperative toast payload (`ToastContent.Title`/`Description`) and sidebar items already owned by `Sidebar.SectionsFunc` (`SidebarItem.Text`, `SidebarSection.Title`).
 
-### Genuine burn-down backlog (`textFuncExceptions`, 134 entries for #1861)
+### Genuine burn-down backlog (`textFuncExceptions`, 124 entries)
 
 | Priority | Category | Count | Scope |
 | --- | --- | ---: | --- |
-| **Tier 1** | Visible component text, titles, placeholders, and empty states | **17** | `base` (2): `ColorField.Placeholder`, `Combobox.Placeholder`. `ui` (15): `Collapsible.Text`, `Combobox.Placeholder`, `Combobox.Empty`, `DatePicker.Placeholder`, `DockTabLabel.Text`, `FormField.Title`, `HoldToConfirm.Text`, `Link.Text`, `MenuLabel.Text`, `PlainShell.Title`, `Radio.Text`, `Settings.Title`, `SidebarButton.Text`, `TagInput.Placeholder`, `ToggleButton.Text`. Highest value for live locale switching (`i18n`). |
-| **Tier 2** | Mounted component accessibility `Label`/`Hint` & part configs | **68** | `base` (39): 36 component `Label`/`Hint` fields + `ScrollbarLook.Label`, `CalendarConfig.NextLabel`/`PreviousLabel`. `ui` (29): component `Label`/`Hint` fields. |
-| **Tier 3** | Prefixed part labels & static slice-item structs | **49** | `base` (11): 10 prefixed part labels (`OverflowLabel`, `ClearButtonLabel`, `IncrementLabel`, `NextLabel`, `HandleLabel`, etc.) + `DatePreset.Label`. `ui` (38): 29 prefixed part labels + 9 static slice-item fields (`AccordionItem.Text`, `AvatarGroupMember.Label`, `SettingsCategory`/`Group`/`Item`, `StepperStep`). |
+| **Tier 1** | Visible component text, titles, placeholders, and empty states | **15** | `base` (2): `ColorField.Placeholder`, `Combobox.Placeholder`. `ui` (13): `Collapsible.Text`, `Combobox.Placeholder`, `Combobox.Empty`, `DatePicker.Placeholder`, `DockTabLabel.Text`, `FormField.Title`, `HoldToConfirm.Text`, `Link.Text`, `MenuLabel.Text`, `PlainShell.Title`, `Settings.Title`, `SidebarButton.Text`, `TagInput.Placeholder`. Highest value for live locale switching (`i18n`). |
+| **Tier 2** | Mounted component accessibility `Label`/`Hint` & part configs | **61** | `base` (36): component `Label`/`Hint` fields + `ScrollbarLook.Label`, `CalendarConfig.NextLabel`/`PreviousLabel`. `ui` (25): component `Label`/`Hint` fields. |
+| **Tier 3** | Prefixed part labels & static slice-item structs | **48** | `base` (11): 10 prefixed part labels (`OverflowLabel`, `ClearButtonLabel`, `IncrementLabel`, `NextLabel`, `HandleLabel`, etc.) + `DatePreset.Label`. `ui` (37): 28 prefixed part labels + 9 static slice-item fields (`AccordionItem.Text`, `AvatarGroupMember.Label`, `SettingsCategory`/`Group`/`Item`, `StepperStep`). |
 
 ## Non-breaking follow-ups
 
-1. **Burn down `textFuncExceptions` in priority order (#1861):** Start with Tier 1's 17 visible text/placeholder fields so live language switching covers every user-visible string without recreating subtrees.
+1. **Burn down `textFuncExceptions` in priority order:** Start with Tier 1's 15 visible text/placeholder fields so live language switching covers every user-visible string without recreating subtrees.
 2. **Fast-path `Tree.checkTwins` without per-mount reflection:** The isolated benchmark showed `checkTwins`'s reflection scan adds ~85 µs per 100 static mounts (`98.9 µs` vs `14.2 µs`). Checking host elements directly inside `mountIn` (or gating reflection checks on `nsgodev`/`CheckCommits`) preserves full conflict detection at near-zero release mount cost, and extending the check to `ui` eliminates the silent-override discrepancy with `core`/`base`.

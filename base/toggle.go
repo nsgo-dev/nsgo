@@ -23,7 +23,9 @@ type Toggle struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	Label     string
+	LabelFunc func() string
 	Hint      string
+	HintFunc  func() string
 	TestID    string
 	// HitSlop and HitSlopFunc are how far outside it presses count.
 	HitSlop     core.Edges
@@ -35,7 +37,7 @@ type Toggle struct {
 
 // Render implements core.Node.
 func (t Toggle) Render(cx *core.Scope) core.Node {
-	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
 		HitSlop: t.HitSlop, HitSlopFunc: t.HitSlopFunc, Disabled: t.Disabled, Invalid: t.Invalid, Pressed: func() bool { return is(t.Pressed) },
 		OnPress: func(core.PressEvent) {
 			if t.OnChange != nil {

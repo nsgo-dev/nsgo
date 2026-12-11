@@ -39,15 +39,16 @@ func NavInset(cx *core.Scope) core.Points {
 	return core.Insets(cx).Top
 }
 
-// NavHeader is the bar at the top of a page: a back button named BackLabel while OnBack is set, the title, an optional Search field, and the app's views at either end. On iOS and Android NavPage gives the title, Search and views to the system's header, whose own back button pops the page, so OnBack and BackLabel go unused there. On macOS NavPage hosts Search in the window toolbar via NSSearchToolbarItem.
+// NavHeader is the bar at the top of a page: a back button named BackLabel (or BackLabelFunc) while OnBack is set, the title, an optional Search field, and the app's views at either end. On iOS and Android NavPage gives the title, Search and views to the system's header, whose own back button pops the page, so OnBack, BackLabel and BackLabelFunc go unused there. On macOS NavPage hosts Search in the window toolbar via NSSearchToolbarItem.
 type NavHeader struct {
 	Title string
 	// TitleFunc replaces Title as the graph changes.
-	TitleFunc func() string
-	OnBack    func()
-	BackLabel string
-	Leading   []core.Node
-	Trailing  []core.Node
+	TitleFunc     func() string
+	OnBack        func()
+	BackLabel     string
+	BackLabelFunc func() string
+	Leading       []core.Node
+	Trailing      []core.Node
 	// Search puts a search field in the header: native on iOS, Android, and
 	// macOS, and an inline search input in the drawn header elsewhere.
 	Search *core.HeaderSearch
@@ -64,7 +65,7 @@ func (h NavHeader) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
 	var children []core.Node
 	if h.OnBack != nil {
-		children = append(children, IconButton{Icon: lucide.ChevronLeft, Label: h.BackLabel, Size: 32, OnPress: h.OnBack})
+		children = append(children, IconButton{Icon: lucide.ChevronLeft, Label: h.BackLabel, LabelFunc: h.BackLabelFunc, Size: 32, OnPress: h.OnBack})
 	}
 	children = append(children, h.Leading...)
 	children = append(children, core.Text{Content: h.Title, ContentFunc: h.TitleFunc, MaxLines: 1, Role: core.RoleHeader,

@@ -12,22 +12,21 @@ import (
 // or a Toolbar it joins their stop of the keyboard focus. Label is what it
 // reads, Text when empty.
 type ToggleButton struct {
-	Text     string
-	Icon     func() *core.SVG
-	Label    string
-	On       func() bool
-	OnChange func(on bool)
-	Disabled func() bool
-	TestID   string
+	Text      string
+	TextFunc  func() string
+	Icon      func() *core.SVG
+	Label     string
+	LabelFunc func() string
+	On        func() bool
+	OnChange  func(on bool)
+	Disabled  func() bool
+	TestID    string
 }
 
 // Render implements core.Node.
 func (b ToggleButton) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	label := b.Label
-	if label == "" {
-		label = b.Text
-	}
+	label, labelFunc := textBinding(b.Label, b.LabelFunc, b.Text, b.TextFunc)
 	ink := func() core.Color {
 		if is(b.On) {
 			return colors.OnAccent()
@@ -38,13 +37,19 @@ func (b ToggleButton) Render(cx *core.Scope) core.Node {
 	if b.Icon != nil {
 		children = append(children, Icon(b.Icon, 14, ink))
 	}
-	if b.Text != "" || b.Icon == nil {
-		t := Text(b.Text, 13, Regular, ink)
+	hasText := b.Text != "" || b.TextFunc != nil
+	if hasText || b.Icon == nil {
+		var t core.Text
+		if b.TextFunc != nil {
+			t = Textf(b.TextFunc, 13, Regular, ink)
+		} else {
+			t = Text(b.Text, 13, Regular, ink)
+		}
 		t.MaxLines = 1
 		children = append(children, t)
 	}
 	shape := core.Style{Height: core.Pt(ButtonHeight), Padding: core.Symmetric(0, 14)}
-	if b.Text == "" && b.Icon != nil {
+	if !hasText && b.Icon != nil {
 		shape = core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight)}
 	}
 	face := func() core.Style {
@@ -61,7 +66,7 @@ func (b ToggleButton) Render(cx *core.Scope) core.Node {
 		s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		return s
 	}
-	return base.Toggle{Label: label, TestID: b.TestID, Pressed: b.On, Disabled: b.Disabled, OnChange: b.OnChange,
+	return base.Toggle{Label: label, LabelFunc: labelFunc, TestID: b.TestID, Pressed: b.On, Disabled: b.Disabled, OnChange: b.OnChange,
 		Style:     core.Style{Group: "button", CornerRadius: RadiusControl, Disabled: Dimmed()},
 		StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
 		Children:  []core.Node{core.View{StyleFunc: face, Children: children}}}

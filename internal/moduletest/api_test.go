@@ -285,9 +285,9 @@ base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
 base.Command.Label base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
-base.Pagination.Label base.RadioGroup.Label base.ResizeHandle.Label
+base.Pagination.Label base.ResizeHandle.Label
 base.Scrollbar.Label base.ScrollbarLook.Label base.Switch.Hint
-base.Table.Label base.TimeField.Label base.Toggle.Label base.Toggle.Hint
+base.Table.Label base.TimeField.Label
 base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label
 
 ui.AccordionItem.Text ui.Avatar.Label ui.AvatarGroup.Label ui.AvatarGroupMember.Label ui.Carousel.Label
@@ -296,14 +296,14 @@ ui.DatePicker.Label ui.DatePicker.Placeholder ui.DockTabLabel.Text ui.FormField.
 ui.HoldToConfirm.Hint ui.HoldToConfirm.Text
 ui.Image.Label ui.ImageCompare.Label ui.Link.Label ui.Link.Text ui.List.Label ui.MenuLabel.Text
 ui.Pagination.Label ui.PlainShell.Title
-ui.Radio.Label ui.Radio.Hint ui.Radio.Text ui.RadioGroup.Label ui.Rating.Label ui.ResizeHandle.Label
+ui.Rating.Label ui.ResizeHandle.Label
 ui.Scrollbar.Label ui.Settings.Title ui.SettingsCategory.Title
 ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsGroup.Title ui.SettingsItem.Title
 ui.SettingsItem.Description ui.SidebarButton.Text
 ui.Skeleton.Label ui.Stepper.Label ui.StepperStep.Label
 ui.StepperStep.Description ui.TagInput.Label
 ui.TagInput.Placeholder ui.TimeField.Label
-ui.ToggleButton.Label ui.ToggleButton.Text ui.ToggleGroup.Label ui.Toolbar.Label ui.ToolbarGroup.Label
+ui.ToggleGroup.Label ui.Toolbar.Label ui.ToolbarGroup.Label
 ui.Tree.Label
 
 base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig.PreviousLabel
@@ -314,7 +314,7 @@ base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup
 base.Select.ClearButtonLabel
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty
 ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
-ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel ui.NavHeader.BackLabel
+ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel
 ui.NumberInput.IncrementLabel ui.NumberInput.LeadingText ui.NumberInput.DecrementLabel
 ui.Pagination.PreviousLabel ui.Pagination.NextLabel ui.ResizablePanelGroup.HandleLabel
 ui.ScrollView.TopBarLabel ui.ScrollView.BottomBarLabel
