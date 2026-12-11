@@ -3,6 +3,9 @@ package devtools
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 type stubSurface struct {
@@ -76,5 +79,42 @@ func TestRegisterAndUnregisterSurfaces(t *testing.T) {
 	}
 	if len(agent.unregistered) != 1 || agent.unregistered[0] != secWin {
 		t.Fatalf("agent unregistered %v, want only secWin once", agent.unregistered)
+	}
+}
+
+func TestSurfaceAndCommitListeners(t *testing.T) {
+	surfaceEvents := 0
+	removeSurf := AddSurfaceListener(func() { surfaceEvents++ })
+	t.Cleanup(removeSurf)
+
+	hidden := &stubSurface{id: 0, graph: 1}
+	listed := &stubSurface{id: 1, graph: 1}
+	Register(hidden, false)
+	Register(listed, true)
+	Unregister(listed)
+	Unregister(hidden)
+	removeSurf()
+	if surfaceEvents != 2 {
+		t.Fatalf("surfaceEvents = %d, want 2 (listed register + unregister)", surfaceEvents)
+	}
+
+	var commits []CommitRecord
+	removeCommit := AddCommitListener(func(rec CommitRecord) { commits = append(commits, rec) })
+	t.Cleanup(removeCommit)
+	if !HasCommitListeners() {
+		t.Fatal("HasCommitListeners() = false with active listener")
+	}
+
+	// DevOnly commits must be skipped so the in-app panel does not profile itself.
+	RecordCommit(1, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}}, DevOnly: true}, time.Millisecond)
+	RecordCommit(1, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}, {Kind: driver.ItemText}}}, 2*time.Millisecond)
+	if len(commits) != 1 || commits[0].Items != 2 || commits[0].Surface != 1 {
+		t.Fatalf("commits = %+v, want 1 non-DevOnly commit with 2 items", commits)
+	}
+
+	removeCommit()
+	removeCommit()
+	if HasCommitListeners() {
+		t.Fatal("HasCommitListeners() = true after removing all listeners")
 	}
 }

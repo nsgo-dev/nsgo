@@ -65,6 +65,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.layoutRuns = 0
 	t.commits++
 	t.commitStart = t.rt.clock.Now()
+	t.appDeleted = false
 	if devtools.Available && t.devSource == nil {
 		if devtools.Enabled && t.devDrawn == nil {
 			t.ensureDevDrawn()
@@ -160,8 +161,10 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	if devtools.Available && t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
 	}
+	devOnly := false
 	if devtools.Available && t.highlights != nil {
 		t.noteChanges(t.items)
+		devOnly = t.onlyDevItems(t.items)
 	}
 	if devtools.Available {
 		t.noteGeometryVersion(t.items)
@@ -176,10 +179,13 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	}
 	var b *driver.MountBatch
 	if shared {
-		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes}
+		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly}
 		b = &t.sharedBatch
 	} else {
-		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes}
+		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly}
+	}
+	if devtools.Available && devtools.HasCommitListeners() {
+		devtools.RecordCommit(int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
 	}
 	if devtools.Available && t.devNative != nil && t.devNative.requested {
 		b.GeometryVersion = uint64(t.commits)

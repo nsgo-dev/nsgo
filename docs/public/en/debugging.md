@@ -146,6 +146,32 @@ DevTools open in the browser, for any target, phones included:
 
 DevTools need the token in the address `nsgo dev` prints, so others on your network cannot reach them.
 
+### In-app debug panel
+
+Package `devtools` embeds a plugin-style debug panel directly inside the running app, with no dev server required:
+
+```sh
+nsgo dev -panel              # inject the in-app panel without modifying app code
+nsgo build -panel            # include the panel in a standalone test or beta package
+```
+
+Or enable it for every `nsgo dev` run in `nsgo.yaml`:
+
+```yaml
+dev:
+  panel: true
+```
+
+To configure it or register custom plugins in Go, import `github.com/nsgo-dev/nsgo/devtools`:
+
+```go
+import _ "github.com/nsgo-dev/nsgo/devtools"
+```
+
+A floating dock pill appears at the bottom edge (hidden until opened when `devtools.WithVisibility(devtools.VisibilityHidden)` is passed to `devtools.Install`), and `Cmd+Option+Shift+D` (`Ctrl+Alt+Shift+D`) toggles the panel while `Cmd+Option+Shift+K` (`Ctrl+Alt+Shift+K`) opens its command palette. Built-in docks cover **Elements** (with **Pick** and box inspection), **State** (live signal editing), **Profiler** (commits and hot computations), **Causal** and **Logs** (capturing NSGo diagnostics and `devtools.Log`). Apps and libraries can register custom docks, hierarchical commands, toast messages and shared state with `devtools.Use` (using a scoped `*devtools.Context`).
+
+Ordinary `nsgo build` release builds omit the panel UI and turn every `devtools` call into a no-op so debug tools never ship to end users by accident; pass `-panel` (or `-tags nsgodevtools`) when building standalone test packages.
+
 ## Updates
 
 ```sh

@@ -16,6 +16,8 @@ type UpdateHighlights struct {
 	Layout LayoutAudit
 	// LayoutHidden starts the layout audit hidden even when Layout sets bounds or a grid (such as a window opened after the user hid a -layout audit), keeping Layout's boxes, grid and Mod+Alt+Shift+L binding ready for when it shows again.
 	LayoutHidden bool
+	// Extra is an optional additional DevTools UI node (such as the in-app debug panel from package devtools) mounted inside the same Topmost DevTools overlay so its views and scopes stay excluded from Elements, Owners, Pick, commit highlights and automation.
+	Extra Node
 }
 
 // Render implements Node.
@@ -187,9 +189,13 @@ func (t *Tree) mountHighlights(cx *Scope, parent *node, opts UpdateHighlights) {
 		})
 	}
 	// Topmost, so DevTools outline, inspect and pick inside the app's modals too.
+	children := []Node{t.auditLayer(h.audit), Each(h.boxes.Get, func(b highlightBox) uint64 { return b.id }, box), inspectedBoxes(h.inspect), catcherIn(t.view)}
+	if opts.Extra != nil {
+		children = append(children, opts.Extra)
+	}
 	t.mount(cx, parent, Overlay{Ref: h.root, Topmost: true, PointerEvents: PointerEventsBoxNone, TestID: devtools.OverlayTestID,
 		Style:    Style{Width: Pct(100), Height: Pct(100)},
-		Children: []Node{t.auditLayer(h.audit), Each(h.boxes.Get, func(b highlightBox) uint64 { return b.id }, box), inspectedBoxes(h.inspect), catcherIn(t.view)}})
+		Children: children})
 	// If UpdateHighlights mounted after a sheet modal (as in core tests), wire any existing sheets too.
 	var wireExisting func(host *node)
 	wireExisting = func(host *node) {
@@ -291,6 +297,30 @@ func (t *Tree) noteChanges(items []driver.MountItem) {
 	for sh, bs := range sheetBoxes {
 		sh.owner.Post(func() { h.showIn(sh.owner, sh.boxes, bs) })
 	}
+}
+
+// onlyDevItems reports whether every item in items targets a node owned by DevTools' own overlay.
+func (t *Tree) onlyDevItems(items []driver.MountItem) bool {
+	h := t.highlights
+	if h == nil || len(items) == 0 || t.appDeleted {
+		return false
+	}
+	for i := range items {
+		id := items[i].ID
+		if id == 0 || int(id) >= len(t.nodes) {
+			return false
+		}
+		n := t.nodes[id]
+		if n == nil {
+			// Deleted nodes were cleared from t.nodes above; t.appDeleted is false,
+			// so every deleted node in this commit belonged to DevTools' overlay.
+			continue
+		}
+		if !h.owns(n) {
+			return false
+		}
+	}
+	return true
 }
 
 // sheetFor returns the active reported sheet overlay holding n, nil if n is not inside one.

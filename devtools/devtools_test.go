@@ -1,0 +1,402 @@
+package devtools_test
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/devtools"
+	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+func resetPanel(t *testing.T, opts ...devtools.Option) {
+	t.Helper()
+	devtools.Close()
+	devtools.ClearLogs()
+	devtools.ClearMessages()
+	all := append([]devtools.Option{
+		devtools.Shortcut(devtools.DefaultShortcut),
+		devtools.PaletteShortcut(devtools.DefaultPaletteShortcut),
+		devtools.WithVisibility(devtools.VisibilityNormal),
+	}, opts...)
+	devtools.Install(all...)
+	t.Cleanup(func() {
+		devtools.Close()
+		devtools.ClearLogs()
+		devtools.ClearMessages()
+		devtools.Install(
+			devtools.Shortcut(devtools.DefaultShortcut),
+			devtools.PaletteShortcut(devtools.DefaultPaletteShortcut),
+			devtools.WithVisibility(devtools.VisibilityNormal),
+		)
+	})
+}
+
+func TestFloatingDockPillOpensAndClosesPanel(t *testing.T) {
+	resetPanel(t)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID: "app-root",
+			Children: []core.Node{
+				core.Text{TestID: "app-hello", Content: "Hello App"},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	if !app.Exists("id:nsgo-devtools-pill") || !app.Exists("id:nsgo-devtools-fab") {
+		t.Fatal("floating dock pill did not mount")
+	}
+	if app.Exists("id:nsgo-devtools-panel") {
+		t.Fatal("debug panel should start closed by default")
+	}
+
+	app.Press("id:nsgo-devtools-fab")
+	if !app.Exists("id:nsgo-devtools-panel") {
+		t.Fatal("debug panel did not open after pressing floating dock button")
+	}
+	if !devtools.IsOpen() {
+		t.Fatal("IsOpen() = false after opening")
+	}
+
+	app.Press("id:nsgo-devtools-close")
+	if app.Exists("id:nsgo-devtools-panel") {
+		t.Fatal("debug panel remained open after pressing close")
+	}
+	if devtools.IsOpen() {
+		t.Fatal("IsOpen() = true after closing")
+	}
+}
+
+func TestVisibilityHiddenAndProgrammaticToggle(t *testing.T) {
+	resetPanel(t, devtools.WithVisibility(devtools.VisibilityHidden))
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "root"}
+	}, nsgotest.Size(900, 600))
+
+	if app.Exists("id:nsgo-devtools-panel") {
+		t.Fatal("panel should start closed")
+	}
+	if app.Exists("id:nsgo-devtools-fab") {
+		t.Fatal("VisibilityHidden should hide floating dock pill until revealed")
+	}
+
+	devtools.Open()
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-panel") })
+
+	devtools.Close()
+	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:nsgo-devtools-panel") })
+	// Once revealed, the floating pill stays accessible for the session.
+	if !app.Exists("id:nsgo-devtools-fab") {
+		t.Fatal("floating dock pill should stay visible once revealed")
+	}
+}
+
+func TestElementsExcludesSelfAndInspectsAppView(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID: "app-shell",
+			Style:  core.Style{Width: core.Pt(300), Height: core.Pt(200)},
+			Children: []core.Node{
+				core.Text{TestID: "greeting-text", Content: "Welcome"},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	// Elements tree populates asynchronously after app mount and must list app views only.
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:greeting-text`)
+	})
+	if app.Exists(`text:nsgo-devtools-panel`) || app.Exists(`text:nsgo-devtools-fab`) {
+		t.Fatal("Elements dock leaked DevTools' own panel nodes")
+	}
+
+	app.Press(`text:greeting-text`)
+	if !app.Exists(`text:"id:greeting-text"`) {
+		t.Fatal("Elements details did not show the selected view's test selector")
+	}
+	if !app.Exists("id:nsgo-devtools-clear-inspect") {
+		t.Fatal("Clear outline button did not appear after selecting a view")
+	}
+	app.Press("id:nsgo-devtools-clear-inspect")
+	if app.Exists("id:nsgo-devtools-clear-inspect") {
+		t.Fatal("Clear outline button did not disappear after clearing selection")
+	}
+}
+
+func TestStateDockEditsAppSignalLive(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	var count *core.Signal[int]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		count = core.NewSignal(cx, 7)
+		return core.View{
+			Children: []core.Node{
+				core.Text{
+					TestID:      "counter-readout",
+					ContentFunc: func() string { return fmt.Sprintf("count=%d", count.Get()) },
+				},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	app.Press("id:nsgo-devtools-tab-state")
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:"7"`) })
+	app.Press(`text:"7"`)
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-signal-editor") })
+
+	app.Clear("id:nsgo-devtools-signal-editor")
+	app.Type("id:nsgo-devtools-signal-editor", "42")
+	app.Press("id:nsgo-devtools-signal-apply")
+
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:"count=42"`) })
+	if got := count.GetUntracked(); got != 42 {
+		t.Fatalf("signal value = %d, want 42", got)
+	}
+}
+
+func TestLogsDockCapturesInternalAndCustomAndShowsErrorBadge(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "app"}
+	}, nsgotest.Size(960, 640))
+
+	app.Press("id:nsgo-devtools-tab-logs")
+	devtools.Log(devtools.LogError, "custom-boom-err")
+	logging.Warnf("internal-warn-msg")
+
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:"custom-boom-err"`) && app.Exists(`text:"internal-warn-msg"`)
+	})
+
+	// Filter to Error only.
+	app.Press("id:nsgo-devtools-log-level-error")
+	if !app.Exists(`text:"custom-boom-err"`) {
+		t.Fatal("error log disappeared under Error filter")
+	}
+	if app.Exists(`text:"internal-warn-msg"`) {
+		t.Fatal("warn log should be hidden under Error filter")
+	}
+
+	app.Press("id:nsgo-devtools-clear")
+	if app.Exists(`text:"custom-boom-err"`) {
+		t.Fatal("Clear did not remove logs")
+	}
+}
+
+func TestPluginHubDocksCommandsMessagesAndSharedState(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	var (
+		cmdRan        int
+		stateObserved []any
+		cleanedUp     bool
+	)
+
+	unreg := devtools.Use(devtools.Plugin{
+		ID:   "acme-tools",
+		Name: "Acme Tools",
+		Setup: func(ctx *devtools.Context) {
+			sc := ctx.Scope("acme")
+			sc.OnCleanup(func() { cleanedUp = true })
+			sc.SubscribeState("env", func(v any) { stateObserved = append(stateObserved, v) })
+			sc.SetState("env", "staging")
+
+			sc.RegisterDock(devtools.DockEntry{
+				ID:    "env",
+				Title: "Env",
+				TitleLocales: map[string]string{
+					"zh-Hans": "环境",
+				},
+				Category: devtools.CategoryApp,
+				Badge:    func() string { return "DEV" },
+				Render: func(cx *core.Scope) core.Node {
+					v, _ := sc.GetState("env")
+					return core.Text{TestID: "custom-env-body", Content: fmt.Sprintf("env=%v", v)}
+				},
+			})
+			sc.RegisterCommand(devtools.Command{
+				ID:    "cache",
+				Title: "Cache",
+				Children: []devtools.Command{
+					{
+						ID:          "clear",
+						Title:       "Clear cache",
+						Description: "Drop local store",
+						Run:         func() { cmdRan++ },
+					},
+				},
+			})
+			sc.PushMessage(devtools.Message{
+				Level: devtools.LogInfo,
+				Title: "Plugin",
+				Text:  "Acme loaded",
+			})
+		},
+	})
+	t.Cleanup(unreg)
+
+	if got, ok := devtools.GetState("acme:env"); !ok || got != "staging" {
+		t.Fatalf("scoped shared state = (%v, %v), want (staging, true)", got, ok)
+	}
+	if len(stateObserved) != 1 || stateObserved[0] != "staging" {
+		t.Fatalf("stateObserved = %v, want [staging]", stateObserved)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "app"}
+	}, nsgotest.Size(960, 640), nsgotest.Locale("zh-Hans"))
+
+	// Localized title and message banner appear.
+	if !app.Exists(`text:"环境"`) {
+		t.Fatal("localized dock title zh-Hans did not resolve")
+	}
+	if !app.Exists(`text:"Plugin: Acme loaded"`) {
+		t.Fatal("hub message banner did not render")
+	}
+
+	// Activate scoped dock programmatically and verify content.
+	devtools.ActivateDock("acme:env")
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:"env=staging"`) })
+
+	// Open command palette, search nested command, and execute it.
+	devtools.OpenCommandPalette()
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-palette") })
+	app.Type("id:nsgo-devtools-palette-input", "Clear cache")
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-cmd-acme:clear") })
+	app.Press("id:nsgo-devtools-cmd-acme:clear")
+	if cmdRan != 1 {
+		t.Fatalf("nested plugin command ran %d times, want 1", cmdRan)
+	}
+
+	// Programmatic ExecuteCommand also works.
+	if !devtools.ExecuteCommand("acme:clear") || cmdRan != 2 {
+		t.Fatalf("ExecuteCommand failed: cmdRan=%d", cmdRan)
+	}
+
+	// Unregistering the plugin disposes its dock, command, subscription and cleanup.
+	unreg()
+	if !cleanedUp {
+		t.Fatal("plugin OnCleanup did not run on unregister")
+	}
+	if devtools.ExecuteCommand("acme:clear") {
+		t.Fatal("plugin command remained executable after unregister")
+	}
+	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:nsgo-devtools-tab-acme:env") })
+}
+
+func TestProfilerRecordsAppCommitsAndSkipsSelf(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		n := core.NewSignal(cx, 0)
+		return core.View{
+			Children: []core.Node{
+				core.View{
+					TestID:  "bump-btn",
+					OnPress: func(core.PressEvent) { n.Set(n.GetUntracked() + 1) },
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string { return fmt.Sprintf("n=%d", n.Get()) }},
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	app.Press("id:nsgo-devtools-tab-profiler")
+	app.Press("id:nsgo-devtools-clear")
+
+	// Trigger a real app commit.
+	app.Press("id:bump-btn")
+	app.WaitUntil(2*time.Second, func() bool { return !app.Exists(`text:"No commits recorded yet."`) })
+
+	// Switching docks inside DevTools (DevOnly commits) after Clear must not record fake app commits.
+	app.Press("id:nsgo-devtools-clear")
+	app.Press("id:nsgo-devtools-tab-logs")
+	app.Press("id:nsgo-devtools-tab-profiler")
+	if !app.Exists(`text:"No commits recorded yet."`) {
+		t.Fatal("DevTools panel's own dock switches were mistakenly recorded as app commits")
+	}
+}
+
+func TestNarrowViewportUsesBottomDrawer(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "app"}
+	}, nsgotest.Size(390, 844))
+
+	if !app.Exists("id:nsgo-devtools-panel") {
+		t.Fatal("panel did not mount on narrow viewport")
+	}
+	if app.Exists("id:nsgo-devtools-dock") {
+		t.Fatal("dock toggle should be hidden on narrow viewports")
+	}
+}
+
+func TestReleaseBuildOmitsPanelAndDevtoolsTagIncludesIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a test binary twice")
+	}
+	if runtime.GOOS == "js" {
+		t.Skip("no go tool inside wasm")
+	}
+
+	tmp := t.TempDir()
+	mainFile := filepath.Join(tmp, "main.go")
+	src := `package main
+
+import (
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	_ "github.com/nsgo-dev/nsgo/devtools"
+)
+
+func main() {
+	nsgo.Run(func(*core.Scope) core.Node { return core.Text{Content: "hi"} })
+}
+`
+	if err := os.WriteFile(mainFile, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	buildAndNM := func(tags string) string {
+		t.Helper()
+		bin := filepath.Join(tmp, "app-"+strings.ReplaceAll(tags, ",", "_"))
+		cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, mainFile)
+		cmd.Env = append(os.Environ(), "GOFLAGS=")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build -tags %s: %v\n%s", tags, err, out)
+		}
+		nm, err := exec.Command("go", "tool", "nm", bin).Output()
+		if err != nil {
+			t.Fatalf("go tool nm (%s): %v", tags, err)
+		}
+		return string(nm)
+	}
+
+	relSyms := buildAndNM("nsgo_release")
+	for _, sym := range []string{"devtools.renderDebugPanel", "devtools.renderElementsTab", "devtools.(*panelStore).mountPanel"} {
+		if strings.Contains(relSyms, sym) {
+			t.Errorf("nsgo_release build unexpectedly linked %s", sym)
+		}
+	}
+
+	panelSyms := buildAndNM("nsgo_release,nsgodevtools")
+	for _, sym := range []string{"devtools.renderDebugPanel", "devtools.renderElementsTab", "devtools.(*panelStore).mountPanel"} {
+		if !strings.Contains(panelSyms, sym) {
+			t.Errorf("nsgo_release,nsgodevtools build missing %s", sym)
+		}
+	}
+}

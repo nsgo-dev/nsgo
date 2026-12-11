@@ -254,6 +254,8 @@ type DevConfig struct {
 	Icon Icons `yaml:"icon"`
 	// HotReload rebuilds and restarts the app when a watched file changes; it defaults to true.
 	HotReload *bool `yaml:"hot_reload"`
+	// Panel embeds the in-app DevTools debug panel (package devtools) in nsgo dev builds.
+	Panel bool `yaml:"panel"`
 	// FPS is no longer nsgo.yaml's: apps take --nsgo-fps.
 	FPS any `yaml:"fps"`
 	// Services are the processes nsgo dev starts on this machine, in order, before it builds the app, such as a database and the app's own server, and stops when it ends.

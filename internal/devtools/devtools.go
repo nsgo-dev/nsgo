@@ -4,6 +4,8 @@ package devtools
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -13,6 +15,9 @@ const OverlayTestID = "nsgo-update-highlights"
 
 // MountOverlay, set by nsgo's dev client in nsgodev builds under -devtools, -highlight or -layout, returns the core.Node (core.UpdateHighlights) to mount on each listed surface s as its tree mounts, an optional mounted callback run right after it mounts, and an optional cleanup run when s's root scope disposes, all on s's graph goroutine. Leaving it nil in release builds keeps DevTools' overlay unlinked from core.
 var MountOverlay func(s Surface) (node any, mounted func(), cleanup func())
+
+// MountPanel, set by package devtools when the in-app debug panel is installed, receives any core.Node already returned by MountOverlay (or nil) for listed surface s and returns the core.Node to mount (wrapping or creating core.UpdateHighlights without core referencing UpdateHighlights directly) plus an optional cleanup run when s's root scope disposes, both on s's graph goroutine.
+var MountPanel func(s Surface, existing any) (node any, cleanup func())
 
 // Agent is nsgo dev -automation's agent, package nsgotest's, which keeps a model of each surface as a test keeps one of the app it opened, and answers the automation's requests with them. The builds with the nsgoautomation tag link it.
 type Agent interface {
@@ -157,15 +162,44 @@ type registered struct {
 }
 
 var (
-	mu       sync.Mutex
-	surfaces []registered
+	mu               sync.Mutex
+	surfaces         []registered
+	surfaceListeners []*func()
 )
+
+// AddSurfaceListener calls fn whenever a listed surface is registered or unregistered, returning a function that removes the listener.
+func AddSurfaceListener(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	p := &fn
+	mu.Lock()
+	surfaceListeners = append(surfaceListeners, p)
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		surfaceListeners = slices.DeleteFunc(surfaceListeners, func(x *func()) bool { return x == p })
+		mu.Unlock()
+	}
+}
+
+func notifySurfaceListeners() {
+	mu.Lock()
+	listeners := slices.Clone(surfaceListeners)
+	mu.Unlock()
+	for _, p := range listeners {
+		(*p)()
+	}
+}
 
 // Register adds s to the surfaces DevTools pages list, where listed, and hands it to the automation's agent, listed or not: the first tree of an app that opens windows shows no view of its own, but holds the app's alerts and main menu.
 func Register(s Surface, listed bool) {
 	mu.Lock()
 	surfaces = append(surfaces, registered{s, listed})
 	mu.Unlock()
+	if listed {
+		notifySurfaceListeners()
+	}
 	if a := Automation; a != nil {
 		a.Registered(s, listed)
 	}
@@ -175,10 +209,15 @@ func Register(s Surface, listed bool) {
 func Unregister(s Surface) {
 	mu.Lock()
 	at := slices.IndexFunc(surfaces, func(r registered) bool { return r.s == s })
+	wasListed := false
 	if at >= 0 {
-		surfaces = slices.Delete(surfaces, at, at+1)
+		wasListed = surfaces[at].listed
+		surfaces = slices.DeleteFunc(surfaces, func(r registered) bool { return r.s == s })
 	}
 	mu.Unlock()
+	if wasListed {
+		notifySurfaceListeners()
+	}
 	if a := Automation; a != nil && at >= 0 {
 		a.Unregistered(s)
 	}
@@ -195,4 +234,63 @@ func Surfaces() []Surface {
 		}
 	}
 	return out
+}
+
+// CommitRecord summarizes one committed mount batch for in-process DevTools observers.
+type CommitRecord struct {
+	Surface int
+	Items   int
+	Took    time.Duration
+	Causes  *driver.Causes
+	At      time.Time
+}
+
+var (
+	commitMu        sync.Mutex
+	commitListeners []*func(CommitRecord)
+	hasCommitWatch  atomic.Bool
+)
+
+// AddCommitListener registers fn to hear every committed mount batch while DevTools are available, returning an idempotent removal function. fn must not block.
+func AddCommitListener(fn func(CommitRecord)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	p := &fn
+	commitMu.Lock()
+	commitListeners = append(commitListeners, p)
+	hasCommitWatch.Store(true)
+	commitMu.Unlock()
+	return func() {
+		commitMu.Lock()
+		commitListeners = slices.DeleteFunc(commitListeners, func(x *func(CommitRecord)) bool { return x == p })
+		hasCommitWatch.Store(len(commitListeners) > 0)
+		commitMu.Unlock()
+	}
+}
+
+// HasCommitListeners reports whether any in-process DevTools observer is listening for commits.
+func HasCommitListeners() bool { return hasCommitWatch.Load() }
+
+// RecordCommit notifies in-process commit listeners about batch b committed on surfaceID.
+func RecordCommit(surfaceID int, b *driver.MountBatch, took time.Duration) {
+	if !hasCommitWatch.Load() || b == nil || b.DevOnly {
+		return
+	}
+	commitMu.Lock()
+	listeners := slices.Clone(commitListeners)
+	commitMu.Unlock()
+	if len(listeners) == 0 {
+		return
+	}
+	rec := CommitRecord{
+		Surface: surfaceID,
+		Items:   len(b.Items),
+		Took:    took,
+		Causes:  b.Causes,
+		At:      time.Now(),
+	}
+	for _, p := range listeners {
+		(*p)(rec)
+	}
 }

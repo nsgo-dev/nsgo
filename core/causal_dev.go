@@ -1,4 +1,4 @@
-//go:build nsgodev
+//go:build nsgodev || nsgodevtools
 
 package core
 

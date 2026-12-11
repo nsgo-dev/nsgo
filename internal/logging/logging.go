@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -28,8 +30,11 @@ const (
 type Sink func(Level, string)
 
 var (
-	minimum atomic.Int32
-	sink    atomic.Pointer[Sink]
+	minimum      atomic.Int32
+	sink         atomic.Pointer[Sink]
+	obsMu        sync.Mutex
+	observers    []*Sink
+	hasObservers atomic.Bool
 )
 
 func init() {
@@ -68,6 +73,26 @@ func SetSink(s Sink) {
 	sink.Store(&s)
 }
 
+// AddObserver registers an additional listener that receives every diagnostic
+// written through this package without displacing the primary Sink. It returns
+// an idempotent function that removes the observer.
+func AddObserver(s Sink) func() {
+	if s == nil {
+		return func() {}
+	}
+	p := &s
+	obsMu.Lock()
+	observers = append(observers, p)
+	hasObservers.Store(true)
+	obsMu.Unlock()
+	return func() {
+		obsMu.Lock()
+		observers = slices.DeleteFunc(observers, func(x *Sink) bool { return x == p })
+		hasObservers.Store(len(observers) > 0)
+		obsMu.Unlock()
+	}
+}
+
 // Enabled reports whether an app writes a diagnostic at level.
 func Enabled(level Level) bool { return level >= Level(minimum.Load()) }
 
@@ -92,6 +117,14 @@ func output(level Level, format string, args ...any) {
 		return
 	}
 	message := fmt.Sprintf(format, args...)
+	if hasObservers.Load() {
+		obsMu.Lock()
+		obs := slices.Clone(observers)
+		obsMu.Unlock()
+		for _, p := range obs {
+			(*p)(level, message)
+		}
+	}
 	if s := sink.Load(); s != nil {
 		(*s)(level, message)
 		return

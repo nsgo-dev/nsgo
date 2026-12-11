@@ -87,6 +87,8 @@ type project struct {
 	buildRun, buildEmbed bool
 	// buildReleaseTags selects the release source variant, independently of Release's packaging settings.
 	buildReleaseTags bool
+	// buildPanel embeds the in-app DevTools debug panel into nsgo build packages (-panel).
+	buildPanel bool
 	// buildAll records that the targets were given as all.
 	buildAll               bool
 	buildDynamic           bool
@@ -252,6 +254,18 @@ func xflag(name, value string) string {
 // appLdflags joins the app's linker flags, nsgo.yaml's build.ldflags and those of -ldflags, into one -ldflags value.
 func (p *project) appLdflags() string {
 	return strings.Join(p.Build.LDFlags, " ")
+}
+
+// embedsDevPanel reports whether this build injects package devtools into the
+// app's main package to mount the in-app debug panel.
+func (p *project) embedsDevPanel() bool {
+	if p.testBinary {
+		return false
+	}
+	if p.devClient {
+		return !p.Release && p.Dev.Panel
+	}
+	return p.buildPanel
 }
 
 // corePath is package core's, which holds the app's identity (core.App).

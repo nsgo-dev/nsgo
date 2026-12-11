@@ -1,4 +1,4 @@
-//go:build !nsgo_release || nsgodev || nsgoautomation || nsgotest
+//go:build !nsgo_release || nsgodev || nsgoautomation || nsgotest || nsgodevtools
 
 package driver
 

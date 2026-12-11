@@ -59,3 +59,23 @@ func TestEnabled(t *testing.T) {
 		t.Fatal("Enabled disagrees with the level set")
 	}
 }
+
+func TestObserverReceivesDiagnosticsWithoutDisplacingSink(t *testing.T) {
+	t.Cleanup(func() { SetLevel(Info); SetSink(nil) })
+	var sinkGot, obsGot []string
+	SetSink(func(_ Level, text string) { sinkGot = append(sinkGot, text) })
+	remove := AddObserver(func(_ Level, text string) { obsGot = append(obsGot, text) })
+	t.Cleanup(remove)
+
+	Warnf("hello %d", 1)
+	remove()
+	remove() // idempotent
+	Errorf("hello %d", 2)
+
+	if !slices.Equal(sinkGot, []string{"hello 1", "hello 2"}) {
+		t.Fatalf("sink got %v, want both messages", sinkGot)
+	}
+	if !slices.Equal(obsGot, []string{"hello 1"}) {
+		t.Fatalf("observer got %v, want only first message", obsGot)
+	}
+}

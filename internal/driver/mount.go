@@ -804,6 +804,8 @@ type MountBatch struct {
 	Sent time.Time
 	// Causes are what the commit followed from, recorded while TraceCauses is set; nil otherwise.
 	Causes *Causes
+	// DevOnly is true when every item in the batch belongs to DevTools' own overlay (core.UpdateHighlights), so in-process DevTools profilers skip their own UI updates.
+	DevOnly bool
 }
 
 // ViewStyle is everything a platform draws for a view itself.

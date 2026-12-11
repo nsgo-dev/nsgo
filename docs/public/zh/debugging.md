@@ -136,6 +136,32 @@ DevTools 在浏览器中打开，适用于任何目标，包括手机：
 
 DevTools 需要 `nsgo dev` 打印的地址中的令牌，所以网络上的其他人无法访问。
 
+### 应用内调试面板
+
+`devtools` 包在运行中的应用里直接内嵌了一个插件式调试面板，不依赖 `nsgo dev` 服务：
+
+```sh
+nsgo dev -panel              # 不修改应用代码，自动注入应用内调试面板
+nsgo build -panel            # 在独立测试包或内测包中内嵌调试面板
+```
+
+也可以在 `nsgo.yaml` 里为每次 `nsgo dev` 默认启用：
+
+```yaml
+dev:
+  panel: true
+```
+
+若要在 Go 代码里自定义配置或注册插件，直接导入 `github.com/nsgo-dev/nsgo/devtools`：
+
+```go
+import _ "github.com/nsgo-dev/nsgo/devtools"
+```
+
+应用底部会出现一个悬浮 Dock 胶囊（传 `devtools.WithVisibility(devtools.VisibilityHidden)` 给 `devtools.Install` 时默认隐藏，打开后显示）；按 `Cmd+Option+Shift+D`（`Ctrl+Alt+Shift+D`）开关面板，按 `Cmd+Option+Shift+K`（`Ctrl+Alt+Shift+K`）打开命令面板。内置 **Elements**（含 **Pick** 点选与盒模型检查）、**State**（实时编辑 signal）、**Profiler**（提交耗时与热点计算）、**Causal** 和 **Logs**（自动捕获 NSGo 诊断日志和 `devtools.Log`）。应用和第三方包可以通过 `devtools.Use`（配合带命名空间的 `*devtools.Context`）注册自定义面板 Dock、嵌套命令、消息通知和共享状态。
+
+普通 `nsgo build` 正式发布包会自动剔除面板 UI 并把所有 `devtools` 调用编译为空操作，防止误发给最终用户；打包测试包时加 `-panel`（或 `-tags nsgodevtools`）即可包含面板。
+
 ## 更新
 
 ```sh

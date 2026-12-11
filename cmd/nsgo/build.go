@@ -857,14 +857,34 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			tags = append(tags, "nsgoautomation")
 		}
 	}
+	if p.embedsDevPanel() {
+		tags = append(tags, "nsgodevtools")
+	}
 	tags = uniqueTags(tags)
 	if p.devToken != "" {
 		token, err := p.devTokenFile()
 		if err != nil {
 			return nil, nil, err
 		}
-		done = func() { os.Remove(token) }
+		prevDone := done
+		done = func() {
+			os.Remove(token)
+			prevDone()
+		}
 		files["zz_nsgo_devtoken.go"] = token
+	}
+	if p.embedsDevPanel() {
+		panel, err := p.devPanelFile()
+		if err != nil {
+			done()
+			return nil, nil, err
+		}
+		prevDone := done
+		done = func() {
+			os.Remove(panel)
+			prevDone()
+		}
+		files["zz_nsgo_devpanel.go"] = panel
 	}
 	var baseOverlay string
 	if len(files) > 0 {
@@ -1546,6 +1566,27 @@ func (p *project) devTokenFile() (string, error) {
 		return "", err
 	}
 	_, err = fmt.Fprintf(f, "// Written by nsgo: nsgo dev's token for this run's server.\n\npackage main\n\nimport \"os\"\n\nfunc init() { os.Setenv(\"NSGO_DEV_TOKEN\", %q) }\n", p.devToken)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// devPanelFile writes a main-package overlay file that imports package devtools
+// for its side effect, mounting the in-app debug panel without modifying app source.
+func (p *project) devPanelFile() (string, error) {
+	if err := os.MkdirAll(p.cache(), 0o755); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(p.cache(), "devpanel-*.go")
+	if err != nil {
+		return "", err
+	}
+	_, err = fmt.Fprint(f, "// Written by nsgo: embed the in-app DevTools debug panel.\n\npackage main\n\nimport _ \"github.com/nsgo-dev/nsgo/devtools\"\n")
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

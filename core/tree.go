@@ -304,6 +304,8 @@ type Tree struct {
 	// highlights, while an UpdateHighlights is mounted, outlines what each commit changed.
 	highlights     *highlights
 	overlayMounted bool
+	// appDeleted records whether the current commit deleted any node outside DevTools' overlay.
+	appDeleted bool
 	// devSurface is this tree's devtools.Surface, shared between devtools.Register and devtools.MountOverlay.
 	devSurface *devSurface
 	// record, while DevTools record a test, hears what the user does; devScrolls holds each scroll view's offset until the scroll is a step (devFlushScrolls).
@@ -1033,22 +1035,44 @@ func (t *Tree) mountDevOverlay() {
 	if !devtools.Available || t.overlayMounted {
 		return
 	}
-	if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {
-		t.overlayMounted = true
-		if t.devSurface == nil {
-			t.devSurface = &devSurface{t}
+	overlayFn := devtools.MountOverlay
+	panelFn := devtools.MountPanel
+	if (overlayFn == nil && panelFn == nil) || t.root.rt.post == nil || !t.listed() || t.highlights != nil {
+		return
+	}
+	t.overlayMounted = true
+	if t.devSurface == nil {
+		t.devSurface = &devSurface{t}
+	}
+	var (
+		raw      any
+		mounted  func()
+		cleanups []func()
+	)
+	if overlayFn != nil {
+		var cleanup func()
+		raw, mounted, cleanup = overlayFn(t.devSurface)
+		if cleanup != nil {
+			cleanups = append(cleanups, cleanup)
 		}
-		if raw, mounted, cleanup := fn(t.devSurface); raw != nil {
-			if n, ok := raw.(Node); ok {
-				t.mount(t.root, t.view, n)
-			}
-			if mounted != nil {
-				mounted()
-			}
-			if cleanup != nil {
-				t.root.addCleanup(cleanup)
-			}
+	}
+	if panelFn != nil {
+		var cleanup func()
+		raw, cleanup = panelFn(t.devSurface, raw)
+		if cleanup != nil {
+			cleanups = append(cleanups, cleanup)
 		}
+	}
+	if raw != nil {
+		if n, ok := raw.(Node); ok {
+			t.mount(t.root, t.view, n)
+		}
+		if mounted != nil {
+			mounted()
+		}
+	}
+	for _, cleanup := range cleanups {
+		t.root.addCleanup(cleanup)
 	}
 }
 
@@ -1594,6 +1618,9 @@ func (t *Tree) discard(n *node) {
 		t.markAll() // the inputs naming it
 	}
 	if n.kind != 0 {
+		if devtools.Available && t.highlights != nil && n.created && !t.highlights.owns(n) {
+			t.appDeleted = true
+		}
 		t.deleted = append(t.deleted, n.id)
 		if n.created && n.match != "" {
 			t.matchGone = append(t.matchGone, n)

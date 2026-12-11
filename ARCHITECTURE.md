@@ -48,6 +48,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `nativeext` | — | Versioned in-process desktop native extension ABI (`nsgo_nativeext_entry_v1`, `include/nsgo_nativeext.h`), YAML manifest & integrity verifier, opaque handle tables, engine-goroutine callback scheduling via `core.Scope.Post`, and purego/syscall loaders for macOS, Windows and Linux, reporting `ErrUnsupported` elsewhere ([native extensions](docs/architecture/native-extensions.md)) |
 | `nsgotest` | `nsh-testing` | App tests, headless or on a platform, and the agent `nsgo dev -automation` drives a running app through ([testing](docs/architecture/testing.md)) |
 | `automation` | — | Registers app-defined MCP tools for Go apps and libraries ([automation](docs/architecture/tool.md#automation)) |
+| `devtools`, `devtools/locales` | — | Plugin-style in-app DevTools hub and debug panel (floating dock pill, grouped dock rail, Elements, State, Profiler, Causal, Logs, command palette, messages, shared state and custom plugins) that runs without a dev server and strips out of release builds ([tool](docs/architecture/tool.md#dev-loop)) |
 | `internal/automation` | — (MyGo's `plugins/automation`) | The requests the nsgo tool sends a running dev build's agent ([automation](docs/architecture/tool.md#automation)) |
 | `internal/testhost` | `nsh-testing`'s agent | A backend's test host for `nsgotest`: the main thread, native input, screenshots |
 | `internal/appstartup` | — | Packaged startup identities shared by the tool and native backends without linking the runtime |

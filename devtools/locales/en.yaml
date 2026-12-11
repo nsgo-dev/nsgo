@@ -1,0 +1,177 @@
+buttonLabel:
+  message: "Dev"
+  description: Short label on the floating dock pill that opens the in-app DevTools panel.
+title:
+  message: "DevTools"
+  description: Title shown in the header of the in-app DevTools panel.
+pick:
+  message: "Pick"
+  description: Toolbar button that lets the user tap a view on the surface to inspect it.
+picking:
+  message: "Picking…"
+  description: Toolbar and floating dock label while Pick mode is active.
+highlight:
+  message: "Highlight"
+  description: Toolbar toggle that outlines views changed by each commit.
+layout:
+  message: "Layout"
+  description: Toolbar toggle that shows DevTools' layout audit overlay.
+commands:
+  message: "Commands"
+  description: Button and heading for the DevTools command palette.
+commandSearchPlaceholder:
+  message: "Search commands…"
+  description: Placeholder text in the command palette search input.
+noCommands:
+  message: "No matching commands."
+  description: Empty state when the command palette filter matches nothing.
+dockRight:
+  message: "Right"
+  description: Button that docks the debug panel to the trailing edge.
+dockBottom:
+  message: "Bottom"
+  description: Button that docks the debug panel to the bottom edge.
+close:
+  message: "Close"
+  description: Accessible label for closing the debug panel.
+refresh:
+  message: "Refresh"
+  description: Button that refreshes the active debug tab snapshot.
+clear:
+  message: "Clear"
+  description: Button that clears recorded commits, logs or messages.
+pause:
+  message: "Pause"
+  description: Button that pauses live profiler recording.
+resume:
+  message: "Resume"
+  description: Button that resumes live profiler recording.
+apply:
+  message: "Apply"
+  description: Button that writes an edited signal value.
+filterPlaceholder:
+  message: "Filter…"
+  description: Placeholder text in debug panel search inputs.
+tabElements:
+  message: "Elements"
+  description: Dock label for the view hierarchy inspector.
+tabState:
+  message: "State"
+  description: Dock label for the reactive owners and signals inspector.
+tabProfiler:
+  message: "Profiler"
+  description: Dock label for commits and hot computations.
+tabCausal:
+  message: "Causal"
+  description: Dock label for signal trigger and scope disposal chains.
+tabLogs:
+  message: "Logs"
+  description: Dock label for captured diagnostic logs.
+categoryInspect:
+  message: "Inspect"
+  description: Dock rail section heading for inspection tools.
+categoryDebug:
+  message: "Debug"
+  description: Dock rail section heading for profiling and logging tools.
+categoryApp:
+  message: "App"
+  description: Dock rail section heading for app-provided plugin docks.
+categoryCustom:
+  message: "Plugins"
+  description: Dock rail section heading for custom plugin docks.
+windowLabel:
+  message: "Window {n}"
+  description: Selector label for one surface window.
+  placeholders:
+    n:
+      type: int
+noElements:
+  message: "No matching views."
+  description: Empty state when the Elements filter matches nothing.
+selectElement:
+  message: "Select a view or use Pick to inspect its layout and styles."
+  description: Prompt shown in the Elements detail pane before a view is selected.
+boundsLabel:
+  message: "Bounds"
+  description: Label for a selected view's bounds readout.
+boxLabel:
+  message: "Box"
+  description: Label for margin, border and padding readout.
+selectorLabel:
+  message: "Selector"
+  description: Label for a view's test selector.
+sourceLabel:
+  message: "Source"
+  description: Label for a view's Go source site.
+classesLabel:
+  message: "Classes"
+  description: Label for a view's Tailwind classes.
+stylesLabel:
+  message: "Styles"
+  description: Section heading for a view's style properties.
+noState:
+  message: "No reactive state recorded."
+  description: Empty state in the State tab.
+commitsHeading:
+  message: "Commits"
+  description: Section heading for recent mount commits in the Profiler tab.
+hotHeading:
+  message: "Hot computations"
+  description: Section heading for top computations in the Profiler tab.
+noCommits:
+  message: "No commits recorded yet."
+  description: Empty state when no commits have been captured.
+noHot:
+  message: "No computations ran recently."
+  description: Empty state when no hot computations were recorded.
+triggersHeading:
+  message: "Signal triggers"
+  description: Section heading for causal signal triggers.
+disposalsHeading:
+  message: "Scope disposals"
+  description: Section heading for causal scope disposals.
+noCausal:
+  message: "No causal events recorded."
+  description: Empty state in the Causal tab when no events exist.
+causalUnavailable:
+  message: "Causal tracking requires a dev or nsgodevtools build."
+  description: Notice shown when causal tracking is not compiled into the binary.
+noLogs:
+  message: "No logs yet."
+  description: Empty state in the Logs tab.
+levelAll:
+  message: "All"
+  description: Log filter chip showing all severities.
+levelDebug:
+  message: "Debug"
+  description: Log filter chip for debug severity.
+levelInfo:
+  message: "Info"
+  description: Log filter chip for info severity.
+levelWarn:
+  message: "Warn"
+  description: Log filter chip for warning severity.
+levelError:
+  message: "Error"
+  description: Log filter chip for error severity.
+clearInspect:
+  message: "Clear outline"
+  description: Button that clears the selected view's inspection outline on the surface.
+cmdTogglePick:
+  message: "Toggle element picker"
+  description: Built-in command palette entry to start or stop Pick mode.
+cmdToggleHighlight:
+  message: "Toggle update highlights"
+  description: Built-in command palette entry to toggle commit update highlights.
+cmdToggleLayout:
+  message: "Toggle layout audit"
+  description: Built-in command palette entry to toggle the layout audit overlay.
+cmdClearLogs:
+  message: "Clear logs"
+  description: Built-in command palette entry to clear buffered logs.
+cmdClearCommits:
+  message: "Clear profiler commits"
+  description: Built-in command palette entry to clear recorded profiler commits.
+cmdToggleDock:
+  message: "Switch panel dock side"
+  description: Built-in command palette entry to toggle between right and bottom docking.
