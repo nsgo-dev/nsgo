@@ -37,7 +37,7 @@ cx.SetClipboard("Hello")
 cx.SetClipboard(token, core.ClipboardOptions{Sensitive: true, Expire: time.Minute})
 ```
 
-  iOS expires it itself, even once the app is suspended; elsewhere the engine empties it while the app runs. HarmonyOS keeps it on the device but cannot expire it, the web expires it only where the page may already read the clipboard, and mini programs do neither. A test reads the mark in `App.ClipboardSensitive` and sees the clipboard empty once `Advance` passes the expiry.
+  iOS expires it itself, even once the app is suspended; elsewhere the engine empties it while the app runs. The web has no mark and expires it only where the page may already read the clipboard; HarmonyOS and mini programs do neither yet. A test reads the mark in `App.ClipboardSensitive` and sees the clipboard empty once `Advance` passes the expiry.
 - `SetClipboardImage` and `ReadClipboardImage` handle images.
 - On desktops, `WriteClipboardFiles` copies files as a file manager does:
 
