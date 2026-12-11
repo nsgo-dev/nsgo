@@ -254,12 +254,17 @@ targets:
         roles/states, RangeInfo, boundsInParent/boundsInScreen, ACTION_CLICK (with
         center-press fallback), ACTION_SCROLL_FORWARD/BACKWARD (increment/decrement/scroll),
         ACTION_SET_PROGRESS (API 24+), ACTION_DISMISS, ACTION_ACCESSIBILITY_FOCUS/CLEAR,
-        live-region updates (TYPE_WINDOW_CONTENT_CHANGED + announceForAccessibility),
-        and programmatic focusPart with NodeID focus/hover reconciliation across redraws.
+        per-node TYPE_WINDOW_CONTENT_CHANGED with CONTENT_CHANGE_TYPE_STATE_DESCRIPTION,
+        CONTENT_DESCRIPTION or TEXT when a node's value, state, label or live text changes
+        (CanvasPart.java), TYPE_VIEW_CLICKED once an ACTION_CLICK's new state arrives,
+        live regions spoken once from the node's own live-region event, a canvas host
+        with nodes reported as a group, and programmatic focusPart with NodeID
+        focus/hover reconciliation across redraws.
     verification:
       automated_tests:
         - internal/driver/canvas_node_test.go
         - internal/platform/android/canvasnode_protocol_test.go
+        - internal/platform/android/canvaspart_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go

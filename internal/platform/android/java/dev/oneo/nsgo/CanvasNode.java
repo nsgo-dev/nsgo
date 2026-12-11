@@ -26,6 +26,7 @@ import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import java.nio.ByteBuffer;
@@ -77,66 +78,6 @@ class CanvasNode extends View {
     private Map<String, Picture> pixels = Collections.emptyMap();
 
     /** A named part of the drawing, in points. */
-    static final class Part {
-        static final int ACTION_ACTIVATE = 1;
-        static final int ACTION_INCREMENT = 2;
-        static final int ACTION_DECREMENT = 4;
-        static final int ACTION_SCROLL = 8;
-        static final int ACTION_DISMISS = 16;
-
-        final float x, y, w, h;
-        final int role;
-        final String id, label, hint, testID;
-        final float value, min, max, step;
-        final String valueText;
-        final boolean selected, disabled, busy;
-        final int expanded, checked, live, actions;
-
-        Part(float x, float y, float w, float h, int role, String id, String label, String hint, String testID,
-                float value, float min, float max, float step, String valueText,
-                boolean selected, boolean disabled, boolean busy, int expanded, int checked, int live, int actions) {
-            this.x = x;
-            this.y = y;
-            this.w = w;
-            this.h = h;
-            this.role = role;
-            this.id = id != null ? id : "";
-            this.label = label != null ? label : "";
-            this.hint = hint != null ? hint : "";
-            this.testID = testID != null ? testID : "";
-            this.value = value;
-            this.min = min;
-            this.max = max;
-            this.step = step;
-            this.valueText = valueText != null ? valueText : "";
-            this.selected = selected;
-            this.disabled = disabled;
-            this.busy = busy;
-            this.expanded = expanded;
-            this.checked = checked;
-            this.live = live;
-            this.actions = actions;
-        }
-
-        String nodeID() {
-            return !id.isEmpty() ? id : testID;
-        }
-
-        boolean hasRange() {
-            return max > min;
-        }
-
-        String liveText() {
-            String val = valueText;
-            if (val.isEmpty() && hasRange()) {
-                val = Float.toString(value);
-            }
-            if (!label.isEmpty() && !val.isEmpty()) return label + ", " + val;
-            if (!label.isEmpty()) return label;
-            return val.trim();
-        }
-    }
-
     /** Presses at a point on the screen, on the view there that takes presses. */
     interface Presser {
         boolean pressAt(float rawX, float rawY);
@@ -150,13 +91,18 @@ class CanvasNode extends View {
     private byte[] ops;
     private int[] offsets = new int[0];
     private boolean[] colors = new boolean[0];
-    private Part[] parts = new Part[0];
+    private CanvasPart[] parts = new CanvasPart[0];
     Presser presser;
     ActionListener actionListener;
     String[] spoken;
     boolean handlesActions;
     private int hovered = -1;
     private int focusedPart = -1;
+    /** The node ACTION_CLICK activated whose click is not reported yet, or -1. */
+    private int clickedPart = -1;
+    /** Reports a click whose node's state did not change within CLICK_SETTLE_MS, such as a plain button's. */
+    private final Runnable settleClick = this::sendClick;
+    private static final long CLICK_SETTLE_MS = 300;
     /** Stepped raster scale (>1 when inside a scaled view or zooming scroll). */
     private float rasterScale = 1f;
     /** Canvas.ResolutionScale, in (0, 1], which multiplies rasterScale, and whether its pixels stretch smoothly. */
@@ -280,7 +226,7 @@ class CanvasNode extends View {
         pixels = next;
     }
 
-    void setOps(byte[] ops, int[] offsets, boolean[] colors, Part[] parts) {
+    void setOps(byte[] ops, int[] offsets, boolean[] colors, CanvasPart[] parts) {
         this.ops = ops;
         this.offsets = offsets;
         this.colors = colors;
@@ -288,36 +234,68 @@ class CanvasNode extends View {
         if (ops == null || ops.length == 0 || (rasterScale <= 1f && resolution >= 1f && offsets.length == 0)) {
             releaseBacking();
         }
-        Part[] prev = this.parts;
+        CanvasPart[] prev = this.parts;
         boolean changed = parts.length != prev.length;
         this.parts = parts;
         int prevFocused = focusedPart;
-        focusedPart = reconcilePartIndex(prev, parts, prevFocused);
+        focusedPart = CanvasPart.reconcile(prev, parts, prevFocused);
         if (prevFocused >= 0 && focusedPart < 0) {
             sendPartEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
         } else if (focusedPart >= 0 && focusedPart != prevFocused) {
             sendPartEvent(focusedPart, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
         }
-        hovered = reconcilePartIndex(prev, parts, hovered);
+        hovered = CanvasPart.reconcile(prev, parts, hovered);
+        clickedPart = CanvasPart.reconcile(prev, parts, clickedPart);
         if (changed) {
             setImportantForAccessibility(parts.length > 0 ? IMPORTANT_FOR_ACCESSIBILITY_YES
                     : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         }
-        announceLiveParts(prev, parts);
-        if (parts.length > 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        if (accessibilityOn()) {
+            if ((parts.length > 0 || prev.length > 0) && CanvasPart.structureChanged(prev, parts)) {
+                AccessibilityEvent e = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+                e.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
+                sendAccessibilityEventUnchecked(e);
+            }
+            sendPartChanges(CanvasPart.changes(prev, parts));
+        }
         invalidate();
     }
 
-    private static int reconcilePartIndex(Part[] prev, Part[] next, int prevIndex) {
-        if (prev == null || next == null || prevIndex < 0 || prevIndex >= prev.length) return -1;
-        String id = prev[prevIndex].nodeID();
-        if (!id.isEmpty()) {
-            for (int i = 0; i < next.length; i++) {
-                if (id.equals(next[i].nodeID())) return i;
+    /** Tells assistive technology what changed in each node, from its own virtual view, as Android's widgets do: TalkBack speaks a focused node's new state, and a live node's new text once. A node activated through ACTION_CLICK reports the click once its new state arrives, which TalkBack speaks for a plain checkable node in place of the state change. */
+    private void sendPartChanges(int[] changes) {
+        for (int i = 0; i < changes.length; i++) {
+            int c = changes[i];
+            if (i == clickedPart && (c & (CanvasPart.CHANGED_VALUE | CanvasPart.CHANGED_STATE)) != 0) {
+                sendClick();
+                // TalkBack speaks a click's checked state itself when no state description says more, as for a CheckBox.
+                Accessibility.Description d = describe(parts[i]);
+                if ((d.checkable || parts[i].checked != 0) && d.stateDescription == null) c &= ~CanvasPart.CHANGED_STATE;
             }
-            return -1;
+            int types = 0;
+            if ((c & (CanvasPart.CHANGED_VALUE | CanvasPart.CHANGED_STATE)) != 0) {
+                types |= AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION;
+            }
+            if ((c & CanvasPart.CHANGED_LABEL) != 0) types |= AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION;
+            if ((c & CanvasPart.CHANGED_LIVE) != 0) types |= AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT;
+            if (types == 0) continue;
+            AccessibilityEvent e = partEvent(i, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            e.setContentChangeTypes(types);
+            e.setContentDescription(parts[i].label.isEmpty() ? null : parts[i].label);
+            dispatchPartEvent(e);
         }
-        return prevIndex < next.length && next[prevIndex].nodeID().isEmpty() ? prevIndex : -1;
+    }
+
+    private Accessibility.Description describe(CanvasPart p) {
+        return Accessibility.describe(p.role, false, null, p.checked == 2, p.checked == 3, false, p.busy,
+                p.expanded != 0, p.expanded == 2, 0, p.valueText, spoken);
+    }
+
+    /** Sends TYPE_VIEW_CLICKED for the node ACTION_CLICK activated, if it is still there. */
+    private void sendClick() {
+        removeCallbacks(settleClick);
+        int part = clickedPart;
+        clickedPart = -1;
+        if (part >= 0 && part < parts.length) sendPartEvent(part, AccessibilityEvent.TYPE_VIEW_CLICKED);
     }
 
     /** Writes the values of the bound nodes into the ops and redraws only the damaged area when safe. */
@@ -487,7 +465,7 @@ class CanvasNode extends View {
         if (e.getAction() != MotionEvent.ACTION_HOVER_EXIT) {
             float x = e.getX() / density, y = e.getY() / density;
             for (int i = parts.length - 1; i >= 0; i--) {
-                Part p = parts[i];
+                CanvasPart p = parts[i];
                 if (x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h) {
                     at = i;
                     break;
@@ -503,10 +481,24 @@ class CanvasNode extends View {
     }
 
     private void sendPartEvent(int part, int type) {
+        dispatchPartEvent(partEvent(part, type));
+    }
+
+    private AccessibilityEvent partEvent(int part, int type) {
         AccessibilityEvent e = AccessibilityEvent.obtain(type);
         e.setPackageName(getContext().getPackageName());
         e.setSource(this, part);
-        if (getParent() != null) getParent().requestSendAccessibilityEvent(this, e);
+        return e;
+    }
+
+    private void dispatchPartEvent(AccessibilityEvent e) {
+        if (getParent() != null && accessibilityOn()) getParent().requestSendAccessibilityEvent(this, e);
+    }
+
+    /** Reports whether assistive technology listens: AccessibilityManager throws on the main thread when an event is sent while it is off. */
+    private boolean accessibilityOn() {
+        AccessibilityManager am = getContext().getSystemService(AccessibilityManager.class);
+        return am != null && am.isEnabled();
     }
 
     /** Moves TalkBack accessibility focus to the named canvas part, if present. */
@@ -521,32 +513,6 @@ class CanvasNode extends View {
         }
     }
 
-    private void announceLiveParts(Part[] prev, Part[] next) {
-        if (prev == null || prev.length == 0 || next == null || next.length == 0) return;
-        Map<String, String> byID = new HashMap<>();
-        for (Part p : prev) {
-            String key = p.nodeID();
-            if (!key.isEmpty()) byID.put(key, p.liveText());
-        }
-        for (int i = 0; i < next.length; i++) {
-            Part p = next[i];
-            if (p.live == 0) continue;
-            String text = p.liveText();
-            if (text.isEmpty()) continue;
-            String old = null;
-            String key = p.nodeID();
-            if (!key.isEmpty()) {
-                old = byID.get(key);
-            } else if (i < prev.length && prev[i].nodeID().isEmpty()) {
-                old = prev[i].liveText();
-            }
-            if (old != null && !old.equals(text)) {
-                sendPartEvent(i, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-                announceForAccessibility(text);
-            }
-        }
-    }
-
     private final AccessibilityNodeProvider provider = new AccessibilityNodeProvider() {
         @Override
         public AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
@@ -554,11 +520,17 @@ class CanvasNode extends View {
             if (id == View.NO_ID) {
                 AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(CanvasNode.this);
                 onInitializeAccessibilityNodeInfo(info);
+                // A canvas is an image until it has nodes, and then a group of them, as on Apple's targets.
+                if (parts.length > 0) {
+                    info.setClassName("android.view.ViewGroup");
+                    String group = Accessibility.spokenWord(spoken, Protocol.SPOKEN_GROUP);
+                    if (group != null) info.getExtras().putCharSequence("AccessibilityNodeInfo.roleDescription", group);
+                }
                 for (int i = 0; i < parts.length; i++) info.addChild(CanvasNode.this, i);
                 return info;
             }
             if (id < 0 || id >= parts.length) return null;
-            Part p = parts[id];
+            CanvasPart p = parts[id];
             AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(CanvasNode.this, id);
             info.setParent(CanvasNode.this);
             info.setPackageName(getContext().getPackageName());
@@ -569,9 +541,7 @@ class CanvasNode extends View {
             String resID = !p.testID.isEmpty() ? p.testID : p.id;
             if (!resID.isEmpty()) info.setViewIdResourceName(resID);
             if (!p.hint.isEmpty() && Build.VERSION.SDK_INT >= 26) info.setHintText(p.hint);
-            Accessibility.Description d = Accessibility.describe(
-                    p.role, false, null, p.checked == 2, p.checked == 3, false, p.busy,
-                    p.expanded != 0, p.expanded == 2, 0, p.valueText, spoken);
+            Accessibility.Description d = describe(p);
             if (d.className != null) info.setClassName(d.className);
             if (d.heading && Build.VERSION.SDK_INT >= 28) info.setHeading(true);
             if (d.roleDescription != null) {
@@ -598,21 +568,21 @@ class CanvasNode extends View {
                 info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
             }
             if (!p.disabled) {
-                if ((p.actions & Part.ACTION_ACTIVATE) != 0 || (!handlesActions && presser != null)) {
+                if ((p.actions & CanvasPart.ACTION_ACTIVATE) != 0 || (!handlesActions && presser != null)) {
                     info.setClickable(true);
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
                 }
-                if ((p.actions & (Part.ACTION_INCREMENT | Part.ACTION_SCROLL)) != 0) {
+                if ((p.actions & (CanvasPart.ACTION_INCREMENT | CanvasPart.ACTION_SCROLL)) != 0) {
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
                 }
-                if ((p.actions & (Part.ACTION_DECREMENT | Part.ACTION_SCROLL)) != 0) {
+                if ((p.actions & (CanvasPart.ACTION_DECREMENT | CanvasPart.ACTION_SCROLL)) != 0) {
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
                 }
-                if (p.hasRange() && (p.actions & (Part.ACTION_INCREMENT | Part.ACTION_DECREMENT)) != 0
+                if (p.hasRange() && (p.actions & (CanvasPart.ACTION_INCREMENT | CanvasPart.ACTION_DECREMENT)) != 0
                         && Build.VERSION.SDK_INT >= 24) {
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
                 }
-                if ((p.actions & Part.ACTION_DISMISS) != 0) {
+                if ((p.actions & CanvasPart.ACTION_DISMISS) != 0) {
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS);
                 }
             }
@@ -643,39 +613,49 @@ class CanvasNode extends View {
                 }
                 return false;
             }
-            Part p = parts[id];
+            CanvasPart p = parts[id];
             if (p.disabled) return false;
             if (action == AccessibilityNodeInfo.ACTION_CLICK) {
-                if (handlesActions && (p.actions & Part.ACTION_ACTIVATE) != 0 && actionListener != null) {
-                    return actionListener.onAction(p.nodeID(), "activate", 0f, false);
+                boolean clicked;
+                if (handlesActions && (p.actions & CanvasPart.ACTION_ACTIVATE) != 0 && actionListener != null) {
+                    clicked = actionListener.onAction(p.nodeID(), "activate", 0f, false);
+                } else if (presser != null) {
+                    float density = getResources().getDisplayMetrics().density;
+                    int[] at = new int[2];
+                    getLocationOnScreen(at);
+                    clicked = presser.pressAt(at[0] + (p.x + p.w / 2) * density, at[1] + (p.y + p.h / 2) * density);
+                } else {
+                    clicked = false;
                 }
-                if (presser == null) return false;
-                float density = getResources().getDisplayMetrics().density;
-                int[] at = new int[2];
-                getLocationOnScreen(at);
-                return presser.pressAt(at[0] + (p.x + p.w / 2) * density, at[1] + (p.y + p.h / 2) * density);
+                if (clicked) {
+                    // The app changes the node's state on its own thread: report the click with the state it ends in.
+                    if (clickedPart >= 0) sendClick();
+                    clickedPart = id;
+                    postDelayed(settleClick, CLICK_SETTLE_MS);
+                }
+                return clicked;
             }
             if (!handlesActions || actionListener == null) return false;
             if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
-                if ((p.actions & Part.ACTION_INCREMENT) != 0) {
+                if ((p.actions & CanvasPart.ACTION_INCREMENT) != 0) {
                     return actionListener.onAction(p.nodeID(), "increment", 0f, false);
                 }
-                if ((p.actions & Part.ACTION_SCROLL) != 0) {
+                if ((p.actions & CanvasPart.ACTION_SCROLL) != 0) {
                     return actionListener.onAction(p.nodeID(), "scroll", 0f, false);
                 }
                 return false;
             }
             if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
-                if ((p.actions & Part.ACTION_DECREMENT) != 0) {
+                if ((p.actions & CanvasPart.ACTION_DECREMENT) != 0) {
                     return actionListener.onAction(p.nodeID(), "decrement", 0f, false);
                 }
-                if ((p.actions & Part.ACTION_SCROLL) != 0) {
+                if ((p.actions & CanvasPart.ACTION_SCROLL) != 0) {
                     return actionListener.onAction(p.nodeID(), "scroll", 0f, false);
                 }
                 return false;
             }
             if (action == AccessibilityNodeInfo.ACTION_DISMISS) {
-                if ((p.actions & Part.ACTION_DISMISS) != 0) {
+                if ((p.actions & CanvasPart.ACTION_DISMISS) != 0) {
                     return actionListener.onAction(p.nodeID(), "dismiss", 0f, false);
                 }
                 return false;
@@ -684,10 +664,10 @@ class CanvasNode extends View {
                     && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()
                     && arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
                 float target = arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, p.value);
-                if (target > p.value && (p.actions & Part.ACTION_INCREMENT) != 0) {
+                if (target > p.value && (p.actions & CanvasPart.ACTION_INCREMENT) != 0) {
                     return actionListener.onAction(p.nodeID(), "increment", target, true);
                 }
-                if (target < p.value && (p.actions & Part.ACTION_DECREMENT) != 0) {
+                if (target < p.value && (p.actions & CanvasPart.ACTION_DECREMENT) != 0) {
                     return actionListener.onAction(p.nodeID(), "decrement", target, true);
                 }
                 return false;

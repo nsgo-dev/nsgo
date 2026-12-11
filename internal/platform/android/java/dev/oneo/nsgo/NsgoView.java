@@ -4620,7 +4620,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     colors[i] = in.readUnsignedByte() != 0;
                     nodes[i] = in.readInt();
                 }
-                CanvasNode.Part[] parts = new CanvasNode.Part[in.readInt()];
+                CanvasPart[] parts = new CanvasPart[in.readInt()];
                 for (int i = 0; i < parts.length; i++) {
                     float x = in.readFloat(), y = in.readFloat(), w = in.readFloat(), h = in.readFloat();
                     int role = in.readUnsignedByte();
@@ -4631,7 +4631,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     int flags = in.readUnsignedByte();
                     int expanded = in.readUnsignedByte(), checked = in.readUnsignedByte(),
                             live = in.readUnsignedByte(), actions = in.readUnsignedByte();
-                    parts[i] = new CanvasNode.Part(x, y, w, h, role, partID, label, hint, testID,
+                    parts[i] = new CanvasPart(x, y, w, h, role, partID, label, hint, testID,
                             value, min, max, step, valueText,
                             Protocol.flag(flags, 0), Protocol.flag(flags, 1), Protocol.flag(flags, 2),
                             expanded, checked, live, actions);
