@@ -70,8 +70,7 @@ func runGroupWatchdog(path string, args []string) int {
 		syscall.Kill(-os.Getpid(), syscall.SIGKILL)
 	}()
 	err := cmd.Wait()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() != -1 {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() != -1 {
 		return exit.ExitCode()
 	}
 	if err != nil {
