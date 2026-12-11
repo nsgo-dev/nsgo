@@ -277,6 +277,42 @@ func TestOversizedPayloadWarningFollowsLevel(t *testing.T) {
 	}
 }
 
+func TestCloseBeforeServeDoesNotStealReusedFD(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", privateTempDir(t))
+	for i := range 50 {
+		id := fmt.Sprintf("dev.nsgo.instance-close-race-%d", i)
+		first, already := Claim(id, "", engine.Launch{})
+		if already || first == nil {
+			t.Fatalf("iter %d: first claim = (%v, %v), want owner", i, first, already)
+		}
+		first.Close()
+
+		second, already := Claim(id, "", engine.Launch{})
+		if already || second == nil {
+			t.Fatalf("iter %d: second claim = (%v, %v), want owner", i, second, already)
+		}
+		got := make(chan engine.Launch, 1)
+		second.SetDelivery(func(l engine.Launch) { got <- l })
+		want := engine.Launch{Files: []string{fmt.Sprintf("/tmp/item-%d.txt", i)}}
+		third, already := Claim(id, "", want)
+		if !already || third != nil {
+			second.Close()
+			t.Fatalf("iter %d: third claim = (%v, %v), want handoff", i, third, already)
+		}
+		select {
+		case l := <-got:
+			if !slices.Equal(l.Files, want.Files) {
+				second.Close()
+				t.Fatalf("iter %d: handoff = %v, want %v", i, l.Files, want.Files)
+			}
+		case <-time.After(time.Second):
+			second.Close()
+			t.Fatalf("iter %d: timed out waiting for handoff (previous closed instance likely stole reused listener FD)", i)
+		}
+		second.Close()
+	}
+}
+
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

@@ -19,7 +19,7 @@ import (
 )
 
 type unixListener struct {
-	fd int
+	file *os.File
 }
 
 func listenUnixSocket(path string) (*unixListener, error) {
@@ -35,7 +35,14 @@ func listenUnixSocket(path string) (*unixListener, error) {
 		_ = syscall.Close(fd)
 		return nil, err
 	}
-	return &unixListener{fd: fd}, nil
+	// Mark non-blocking before os.NewFile so Go registers the listener with the
+	// runtime netpoller and reference-counts the FD across Accept and Close,
+	// preventing a closing serve goroutine from accepting on a reused FD number.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	return &unixListener{file: os.NewFile(uintptr(fd), path)}, nil
 }
 
 func openUnixSocket() (int, error) {
@@ -48,9 +55,48 @@ func openUnixSocket() (int, error) {
 	return fd, err
 }
 
+func (l *unixListener) accept() (int, error) {
+	rc, err := l.file.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	var connFD int
+	var acceptErr error
+	readErr := rc.Read(func(fd uintptr) bool {
+		for {
+			syscall.ForkLock.RLock()
+			nfd, _, err := syscall.Accept(int(fd))
+			if err == nil {
+				syscall.CloseOnExec(nfd)
+			}
+			syscall.ForkLock.RUnlock()
+			if err == syscall.EINTR {
+				continue
+			}
+			if err == syscall.EAGAIN || err == syscall.EWOULDBLOCK {
+				return false
+			}
+			connFD, acceptErr = nfd, err
+			return true
+		}
+	})
+	if readErr != nil {
+		return -1, readErr
+	}
+	if acceptErr != nil {
+		return -1, acceptErr
+	}
+	// Darwin inherits O_NONBLOCK from the listening socket; accepted handoff
+	// connections use blocking reads bounded by SO_RCVTIMEO.
+	if err := syscall.SetNonblock(connFD, false); err != nil {
+		_ = syscall.Close(connFD)
+		return -1, err
+	}
+	return connFD, nil
+}
+
 func (l *unixListener) close() error {
-	_ = syscall.Shutdown(l.fd, syscall.SHUT_RDWR)
-	return syscall.Close(l.fd)
+	return l.file.Close()
 }
 
 // Instance is what the first copy of an app holds: an exclusive lock on its lock file (Path), which ends with the process however it ends, and the Unix socket later launches hand their files and links to. Messages received before the platform window or engine exists wait in pending until Run installs the delivery function.
@@ -239,10 +285,10 @@ func readAllFD(fd int, limit int) ([]byte, bool) {
 
 func (i *Instance) serve() {
 	for {
-		fd, _, err := syscall.Accept(i.listener.fd)
+		fd, err := i.listener.accept()
 		if err != nil {
-			if err == syscall.EINTR {
-				continue
+			if errors.Is(err, os.ErrClosed) {
+				return
 			}
 			select {
 			case <-i.done:
