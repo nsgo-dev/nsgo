@@ -96,7 +96,7 @@ func TestViewShowsFramesInWindow(t *testing.T) {
 				}),
 			}},
 		}}
-	}, nsgotest.Size(300, 200))
+	}, nsgotest.Size(300, 200), nsgotest.Measure())
 	if !supported {
 		t.Skip("this Mac has no Metal device")
 	}
