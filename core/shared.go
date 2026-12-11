@@ -1005,6 +1005,7 @@ const (
 	CursorNwseResize = driver.CursorNwseResize
 	CursorNeswResize = driver.CursorNeswResize
 	CursorNone       = driver.CursorNone
+	cursorCount      = driver.CursorCount
 )
 
 const (
