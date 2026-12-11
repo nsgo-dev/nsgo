@@ -14,15 +14,14 @@ func TestActiveScreenSearchSelection(t *testing.T) {
 
 	root := &view{id: 1}
 	inbox := &view{
-		id:           2,
-		up:           root,
-		hasScreen:    true,
-		screenSearch: &driver.ScreenSearchConfig{Placeholder: "Search inbox", Scopes: []string{"All", "Unread"}},
+		id:     2,
+		up:     root,
+		screen: &screenState{search: &driver.ScreenSearchConfig{Placeholder: "Search inbox", Scopes: []string{"All", "Unread"}}},
 	}
 	detail := &view{
-		id:        3,
-		up:        root,
-		hasScreen: true,
+		id:     3,
+		up:     root,
+		screen: &screenState{},
 	}
 	views := []*view{nil, root, inbox, detail}
 
@@ -39,14 +38,14 @@ func TestActiveScreenSearchSelection(t *testing.T) {
 
 	// Popping detail unhides inbox; HeaderHidden suppresses search.
 	inbox.style = nil
-	inbox.screenHeaderHidden = true
+	inbox.screen.headerHidden = true
 	if id, cfg := activeScreenSearch(views); id != 0 || cfg != nil {
 		t.Fatalf("HeaderHidden inbox: got (%d, %+v), want (0, nil)", id, cfg)
 	}
 
 	// Topmost visible screen with search wins over a visible lower one.
-	inbox.screenHeaderHidden = false
-	detail.screenSearch = &driver.ScreenSearchConfig{Placeholder: "Search detail"}
+	inbox.screen.headerHidden = false
+	detail.screen.search = &driver.ScreenSearchConfig{Placeholder: "Search detail"}
 	if id, cfg := activeScreenSearch(views); id != 3 || cfg == nil || cfg.Placeholder != "Search detail" {
 		t.Fatalf("two visible search screens: got (%d, %+v), want (3, Search detail)", id, cfg)
 	}

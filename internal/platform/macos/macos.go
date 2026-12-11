@@ -193,8 +193,8 @@ type view struct {
 	selColor         driver.Color
 	selStart, selEnd int // UTF-16
 	selActions       []driver.SelectionAction
-	// screenSearch tracks ItemScreen's native toolbar search config.
-	screenSearch *driver.ScreenSearchConfig
+	// screen is an ItemScreen's header state, nil for every other view.
+	screen *screenState
 
 	// Compact flags and small enums, packed together to avoid alignment padding.
 	bound     uint16
@@ -229,8 +229,6 @@ type view struct {
 	axEnabled, axSelected, axExpandedSet bool
 	axExpanded                           bool
 	area                                 bool
-	hasScreen                            bool
-	screenHeaderHidden                   bool
 }
 
 type surface struct {
@@ -3083,7 +3081,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 		v := s.views[it.ID]
 		switch it.Kind {
 		case driver.ItemDelete:
-			if v.hasScreen {
+			if v.screen != nil {
+				v.screen = nil
 				s.searchDirty = true
 			}
 			v.up = nil
@@ -3134,7 +3133,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if prev.Cursor != it.ViewStyle.Cursor || !prev.CursorImage.Equal(it.ViewStyle.CursorImage) || prev.Hidden != it.ViewStyle.Hidden {
 				s.repick = true
 			}
-			if prev.Hidden != it.ViewStyle.Hidden && (v.hasScreen || s.toolbarSearch != nil) {
+			if prev.Hidden != it.ViewStyle.Hidden && (v.screen != nil || s.toolbarSearch != nil) {
 				s.searchDirty = true
 			}
 			v.style = it.ViewStyle
@@ -3165,9 +3164,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScreen:
 			sc := it.Screen()
-			v.hasScreen = true
-			v.screenHeaderHidden = sc.HeaderHidden
-			v.screenSearch = cloneScreenSearch(sc.Search)
+			if v.screen == nil {
+				v.screen = &screenState{}
+			}
+			v.screen.headerHidden = sc.HeaderHidden
+			v.screen.search = cloneScreenSearch(sc.Search)
 			s.searchDirty = true
 		case driver.ItemModal:
 			v.animation = it.Modal().Animation

@@ -154,6 +154,12 @@ func toolbarIdentifiers(s *surface) objc.ID {
 	return arr
 }
 
+// screenState is an ItemScreen view's header: whether it is hidden, and its native toolbar search config. Only Screen views allocate one, so every other view pays a single pointer.
+type screenState struct {
+	headerHidden bool
+	search       *driver.ScreenSearchConfig
+}
+
 func cloneScreenSearch(c *driver.ScreenSearchConfig) *driver.ScreenSearchConfig {
 	if c == nil {
 		return nil
@@ -169,14 +175,14 @@ func activeScreenSearch(views []*view) (driver.NodeID, *driver.ScreenSearchConfi
 	var activeID driver.NodeID
 	var active *driver.ScreenSearchConfig
 	for _, v := range views {
-		if v == nil || !v.hasScreen || v.screenSearch == nil || v.screenHeaderHidden {
+		if v == nil || v.screen == nil || v.screen.search == nil || v.screen.headerHidden {
 			continue
 		}
 		if viewTreeHidden(v) {
 			continue
 		}
 		activeID = v.id
-		active = v.screenSearch
+		active = v.screen.search
 	}
 	return activeID, active
 }
