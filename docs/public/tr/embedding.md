@@ -109,7 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)`, kendi `mediaPlayback` servisinizle `core.Video`'nun arka planda oynamasını sürdürür.
 - Google Play güncelleme denetimleri için `com.google.android.play:app-update:2.1.0` ekleyin ve sınıflarını koruyun ([kurallar](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Oturum açma oturumları için geri çağrı şemasını etkinlikte bildirin ve bağlantılarını `view.openLink`'e iletin.
-- Uygulamanın `widgets` öğeleri AAR içinde gelir ve ana makinenin derlemesi onları birleştirir: provider yazmaz. Bir widget'a dokunmak, girdinin bağlantısını intent verisi olarak taşıyan ana makinenin başlatıcı etkinliğini açar; onu `onCreate` ve `onNewIntent` içinde `view.openLink`'e iletin.
+- Uygulamanın `widgets` öğeleri AAR içinde gelir ve ana makinenin derlemesi onları birleştirir: provider yazmaz. Bir widget'a dokunmak, girdinin bağlantısını intent verisi olarak taşıyan ana makinenin başlatıcı etkinliğini açar; onu `onCreate` ve `onNewIntent` içinde `view.openLink`'e iletin. Başka bir etkinliği açmak için tam adını uygulamanın `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` öğesinde verin; dokunma onu görevinin en üstüne getirir ve üstündeki etkinlikleri kapatır. Paketlenmiş Android çalışma zamanı gömülü ana makinelerdeki widget'lardan eski olan bir NSGo, onları bir uyarıyla AAR'nin dışında bırakır.
 
 ## Masaüstü
 

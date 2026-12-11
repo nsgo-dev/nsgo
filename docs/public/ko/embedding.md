@@ -109,7 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)`는 자신의 `mediaPlayback` 서비스와 함께 `core.Video`를 백그라운드에서 계속 재생합니다.
 - Google Play 업데이트 확인에는 `com.google.android.play:app-update:2.1.0`을 추가하고 그 클래스를 유지합니다([규칙](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - 로그인 세션에는 액티비티에 콜백 스킴을 선언하고, 그 링크를 `view.openLink`로 전달합니다.
-- 앱의 `widgets`는 AAR에 들어 있고 호스트 빌드가 병합하므로 프로바이더를 쓰지 않습니다. 위젯을 탭하면 항목의 링크를 인텐트 데이터로 담아 호스트의 런처 액티비티가 열립니다. `onCreate`와 `onNewIntent`에서 `view.openLink`로 넘기세요.
+- 앱의 `widgets`는 AAR에 들어 있고 호스트 빌드가 병합하므로 프로바이더를 쓰지 않습니다. 위젯을 탭하면 항목의 링크를 인텐트 데이터로 담아 호스트의 런처 액티비티가 열립니다. `onCreate`와 `onNewIntent`에서 `view.openLink`로 넘기세요. 다른 액티비티를 열려면 application의 `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />`에 전체 이름으로 지정하세요. 탭하면 그 액티비티가 태스크 맨 위로 오고 그 위의 액티비티는 닫힙니다. 번들된 Android 런타임이 임베디드 호스트의 위젯보다 오래된 NSGo는 경고와 함께 위젯을 AAR에서 뺍니다.
 
 ## 데스크톱
 

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -572,14 +573,6 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
 // libnsgo.so, its resources as assets, and its widgets' receivers,
 // provider classes and res/ sources.
 func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error {
-	widgets, err := p.androidLibraryWidgets(androidruntime.ClassesJar)
-	if err != nil {
-		return err
-	}
-	classes, err := apk.AppendJar(androidruntime.ClassesJar, widgets.Classes)
-	if err != nil {
-		return err
-	}
 	tmp, err := os.MkdirTemp("", "nsgo-aar-")
 	if err != nil {
 		return err
@@ -603,6 +596,19 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 		return err
 	}
 	defer f.Close()
+	return writeAndroidAAR(f, p, androidruntime.ClassesJar, libraries, abi, app, ghostty)
+}
+
+// writeAndroidAAR writes the AAR of buildAndroidAAR with runtimeJar as the Java runtime's classes, the app's executable app for abi and the Ghostty library, if any.
+func writeAndroidAAR(f io.Writer, p *project, runtimeJar []byte, libraries []string, abi string, app []byte, ghostty apk.File) error {
+	widgets, err := p.androidLibraryWidgets(runtimeJar)
+	if err != nil {
+		return err
+	}
+	classes, err := apk.AppendJar(runtimeJar, widgets.Classes)
+	if err != nil {
+		return err
+	}
 	z := zip.NewWriter(f)
 	registerBestDeflate(z)
 	add := func(name string, data []byte) error {

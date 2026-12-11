@@ -19,7 +19,9 @@ NSGo app in `examples/embedded` twice, below its own views.
    change restarts the apps.
 4. An app's `widgets` from its `nsgo.yaml` come in the AAR, merged by the host's build. A tap
    on one opens the launcher activity with the entry's link as the intent's data, for the
-   activity to pass to `NsgoView.openLink`.
+   activity to pass to `NsgoView.openLink` in `onCreate` and `onNewIntent`, as `MainActivity`
+   does. To open another activity, name it, fully qualified, in the application's
+   `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />`.
 
 Set what the app starts with before it has a size, the rest at any time:
 

@@ -66,12 +66,15 @@ func TestAARWidgets(t *testing.T) {
 			t.Errorf("%s is no XML: %v\n%s", f.Name, err, f.Data)
 		}
 	}
-	for _, name := range []string{"res/xml/nsgo_widget_0.xml", "res/xml/nsgo_widget_1.xml", "res/layout/nsgo_widget.xml", "res/layout/nsgo_widget_timer.xml", "res/values/nsgo_widgets.xml", "res/values-b+zh+Hans/nsgo_widgets.xml"} {
+	for _, name := range []string{"res/xml/nsgo_widget_0.xml", "res/xml/nsgo_widget_1.xml", "res/layout/nsgo_widget.xml", "res/layout/nsgo_widget_timer.xml", "res/raw/nsgo_widgets_keep.xml", "res/values/nsgo_widgets.xml", "res/values-b+zh+Hans/nsgo_widgets.xml"} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("missing %s in %v", name, slices.Sorted(maps.Keys(files)))
 		}
 	}
-	if len(files) != 6 {
+	if keep := files["res/raw/nsgo_widgets_keep.xml"]; !strings.Contains(keep, `tools:keep="@layout/nsgo_widget,@layout/nsgo_widget_timer"`) {
+		t.Errorf("the keep file does not keep the layouts the runtime finds by name:\n%s", keep)
+	}
+	if len(files) != 7 {
 		t.Errorf("a tag without a configuration got a directory: %d files", len(files))
 	}
 	provider := files["res/xml/nsgo_widget_0.xml"]
@@ -96,7 +99,7 @@ func TestAARWidgets(t *testing.T) {
 	}
 
 	r := string(got.Symbols)
-	for _, want := range []string{"int layout nsgo_widget ", "int layout nsgo_widget_timer ", "int string nsgo_widget_0_name ", "int string nsgo_widget_1_description ", "int xml nsgo_widget_0 ", "int xml nsgo_widget_1 "} {
+	for _, want := range []string{"int layout nsgo_widget ", "int layout nsgo_widget_timer ", "int raw nsgo_widgets_keep ", "int string nsgo_widget_0_name ", "int string nsgo_widget_1_description ", "int xml nsgo_widget_0 ", "int xml nsgo_widget_1 "} {
 		if !strings.Contains(r, want) {
 			t.Errorf("R.txt lacks %q:\n%s", want, r)
 		}

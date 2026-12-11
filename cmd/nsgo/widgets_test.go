@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
 )
 
 func TestWidgetsConfig(t *testing.T) {
@@ -323,7 +327,7 @@ func TestAndroidWidgetLocalizations(t *testing.T) {
 	}
 }
 
-// TestAndroidLibraryWidgets checks that an AAR declares the app's widgets in its manifest only with a runtime whose AppWidgets the generated providers can extend.
+// TestAndroidLibraryWidgets checks that an AAR carries the app's widgets only with a runtime whose AppWidgets the generated providers can extend, and with an older runtime warns and builds without them, as AARs did before.
 func TestAndroidLibraryWidgets(t *testing.T) {
 	jar := func(flags byte) []byte {
 		var b bytes.Buffer
@@ -334,9 +338,15 @@ func TestAndroidLibraryWidgets(t *testing.T) {
 		w.Close()
 		return b.Bytes()
 	}
-	p := &project{Dir: t.TempDir(), Widgets: []widgetKind{{Kind: "counter"}}}
-	if _, err := p.androidLibraryWidgets(jar(0x31)); err == nil || !strings.Contains(err.Error(), "predates widgets in embedded hosts") {
-		t.Fatalf("a final AppWidgets gave %v", err)
+	p := &project{Name: "Counter", Dir: t.TempDir(), Widgets: []widgetKind{{Kind: "counter"}}}
+	var old apk.LibraryWidgets
+	var oldErr error
+	warning := captureStderr(t, func() { old, oldErr = p.androidLibraryWidgets(jar(0x31)) })
+	if oldErr != nil || old.Receivers != "" || old.Classes != nil || old.Resources != nil || old.Symbols != nil {
+		t.Fatalf("a final AppWidgets gave %+v, %v", old, oldErr)
+	}
+	if !strings.Contains(warning, "widgets omitted from the AAR") || !strings.Contains(warning, "predates widgets in embedded hosts") {
+		t.Fatalf("a final AppWidgets warned %q", warning)
 	}
 	widgets, err := p.androidLibraryWidgets(jar(0x21))
 	if err != nil {
@@ -372,5 +382,84 @@ func TestAndroidLibraryWidgets(t *testing.T) {
 	}
 	if m := aarManifest(false, nil, false, false, false, cfgWidgets.Receivers); !strings.Contains(m, `android:name="dev.oneo.nsgo.WidgetConfigure"`) || !strings.Contains(m, `dev.oneo.nsgo.widget.parameters`) {
 		t.Fatalf("configurable library manifest:\n%s", m)
+	}
+}
+
+// TestAndroidAARWidgets checks the AAR itself: with a runtime whose AppWidgets is not final it holds the widgets' receivers, res/ sources, R.txt and provider classes beside the runtime's own, and with a final one it builds as before widgets came to embedded hosts.
+func TestAndroidAARWidgets(t *testing.T) {
+	runtimeJar := func(flags byte) []byte {
+		var b bytes.Buffer
+		w := zip.NewWriter(&b)
+		for _, name := range []string{"dev/oneo/nsgo/NsgoView.class", "dev/oneo/nsgo/AppWidgets.class"} {
+			f, _ := w.Create(name)
+			f.Write([]byte{0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 1, 0, flags})
+		}
+		w.Close()
+		return b.Bytes()
+	}
+	entries := func(r *bytes.Reader) map[string][]byte {
+		t.Helper()
+		z, err := zip.NewReader(r, r.Size())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]byte{}
+		for _, f := range z.File {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[f.Name] = data
+		}
+		return out
+	}
+	p := &project{Name: "Counter", Dir: t.TempDir(), Widgets: []widgetKind{{Kind: "counter", Name: "Counter"}}}
+	build := func(jar []byte) map[string][]byte {
+		t.Helper()
+		var aar bytes.Buffer
+		if err := writeAndroidAAR(&aar, p, jar, nil, "arm64-v8a", []byte("ELF"), apk.File{}); err != nil {
+			t.Fatal(err)
+		}
+		return entries(bytes.NewReader(aar.Bytes()))
+	}
+
+	got := build(runtimeJar(0x21))
+	for _, name := range []string{"AndroidManifest.xml", "classes.jar", "R.txt", "jni/arm64-v8a/libnsgo.so", "res/xml/nsgo_widget_0.xml", "res/layout/nsgo_widget.xml", "res/layout/nsgo_widget_timer.xml", "res/raw/nsgo_widgets_keep.xml", "res/values/nsgo_widgets.xml"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("the AAR lacks %s", name)
+		}
+	}
+	component := "dev.oneo.nsgo.widgets.K"
+	if m := string(got["AndroidManifest.xml"]); !strings.Contains(m, `<receiver android:name="`+component) || !strings.Contains(m, `android:resource="@xml/nsgo_widget_0"`) {
+		t.Errorf("the AAR's manifest lacks the widget's receiver:\n%s", m)
+	}
+	if r := string(got["R.txt"]); !strings.Contains(r, "int xml nsgo_widget_0 ") || !strings.Contains(r, "int layout nsgo_widget_timer ") {
+		t.Errorf("R.txt:\n%s", r)
+	}
+	classes := entries(bytes.NewReader(got["classes.jar"]))
+	var providers int
+	for name := range classes {
+		if strings.HasPrefix(name, strings.ReplaceAll(component, ".", "/")) && strings.HasSuffix(name, ".class") {
+			providers++
+		}
+	}
+	if providers != 1 || classes["dev/oneo/nsgo/NsgoView.class"] == nil {
+		t.Errorf("classes.jar holds %v", slices.Sorted(maps.Keys(classes)))
+	}
+
+	var old map[string][]byte
+	captureStderr(t, func() { old = build(runtimeJar(0x31)) })
+	for name := range old {
+		if strings.HasPrefix(name, "res/") {
+			t.Errorf("an AAR with an older runtime carries %s", name)
+		}
+	}
+	if m := string(old["AndroidManifest.xml"]); strings.Contains(m, component) || len(old["R.txt"]) != 0 || len(entries(bytes.NewReader(old["classes.jar"]))) != 2 {
+		t.Errorf("an AAR with an older runtime carries widgets:\n%s", m)
 	}
 }

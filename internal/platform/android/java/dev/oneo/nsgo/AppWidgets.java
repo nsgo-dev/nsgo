@@ -50,6 +50,7 @@ public class AppWidgets extends AppWidgetProvider {
     static final String PARAMETERS = "dev.oneo.nsgo.widget.parameters";
     /** What the user picked for each widget, by "config." and its ID, as JSON objects of option IDs by parameter. */
     private static final String CONFIGURATIONS = "nsgo_widgets";
+    private static final String HOST_ACTIVITY = "dev.oneo.nsgo.widget.activity";
     private static final String ADVANCE = "dev.oneo.nsgo.widget.ADVANCE";
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Map<String, FileObserver> observers = new LinkedHashMap<>();
@@ -310,9 +311,9 @@ public class AppWidgets extends AppWidgetProvider {
     private static PendingIntent open(Context context, int widgetID, String url, int index) {
         Intent launch = new Intent(context, NsgoActivity.class);
         if (launch.resolveActivity(context.getPackageManager()) == null) {
-            // An embedded host declares no NsgoActivity: its launcher activity hands the link to its NsgoView.
-            Intent host = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-            if (host != null) launch = new Intent().setComponent(host.getComponent());
+            // An embedded host declares no NsgoActivity: the activity it names, or else its launcher activity, hands the link to its NsgoView.
+            Intent host = hostActivity(context);
+            if (host != null) launch = host;
         }
         launch.setAction(Intent.ACTION_VIEW)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -320,6 +321,26 @@ public class AppWidgets extends AppWidgetProvider {
         // Intent identity includes data; request codes distinguish equal links in
         // different widgets. No mutable extras are supplied by the launcher.
         return PendingIntent.getActivity(context, widgetID * 257 + index, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** The activity of an embedded host that opens widget links: the application's dev.oneo.nsgo.widget.activity meta-data, a fully qualified class name, or else the launcher activity. Null, with a warning, when neither resolves. */
+    private static Intent hostActivity(Context context) {
+        PackageManager pm = context.getPackageManager();
+        try {
+            Bundle meta = pm.getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA).metaData;
+            String name = meta == null ? null : meta.getString(HOST_ACTIVITY);
+            if (name != null && !name.isEmpty()) {
+                Intent named = new Intent().setClassName(context.getPackageName(), name);
+                if (named.resolveActivity(pm) != null) return named;
+                Log.w(TAG, "widgets: " + HOST_ACTIVITY + " names " + name + ", which is no activity of the app; using the launcher activity");
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            // The app's own package is always installed.
+        }
+        Intent launcher = pm.getLaunchIntentForPackage(context.getPackageName());
+        if (launcher != null) return new Intent().setComponent(launcher.getComponent());
+        Log.w(TAG, "widgets: the app has no launcher activity and names none in " + HOST_ACTIVITY + ", so taps on its widgets open nothing");
+        return null;
     }
 
     private static RemoteViews remote(Context context, int id, JSONObject entry, WidgetRenderer.Result rendered, int width, int height) {

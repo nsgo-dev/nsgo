@@ -1,6 +1,7 @@
 package dev.oneo.nsgo.embedhost;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -22,7 +23,8 @@ import java.util.Map;
  * of its own. The host greets each view's user through its launch
  * parameters, sends both a message from the button, answers their "time"
  * calls, hears their "tapped" posts, routes their order links and gives
- * each a badge of its own as a native component. README.md builds it.
+ * each a badge of its own as a native component, and hands the links of
+ * the app's widgets to the first view. README.md builds it.
  */
 public class MainActivity extends Activity {
     private TextView status;
@@ -91,6 +93,21 @@ public class MainActivity extends Activity {
             apps.add(app);
         }
         setContentView(column);
+        openLink(getIntent());
+    }
+
+    /** A tap on one of the app's widgets starts or reopens this, the launcher activity, with the entry's link as the intent's data. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openLink(intent);
+    }
+
+    private void openLink(Intent intent) {
+        Uri link = intent == null ? null : intent.getData();
+        // The first view's app takes widget links.
+        if (link != null && !apps.isEmpty()) apps.get(0).openLink(link.toString());
     }
 
     private void sendMessage() {
@@ -99,7 +116,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onActivityResult(int request, int result, android.content.Intent data) {
+    protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         // The photo and file pickers and the save dialog answer here.
         for (NsgoView app : apps) app.activityResult(request, result, data);

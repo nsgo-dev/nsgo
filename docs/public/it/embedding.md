@@ -109,7 +109,7 @@ engine.destroy();
 - `setBackgroundVideoPlaybackEnabled(true)` mantiene `core.Video` in riproduzione in background, con un tuo servizio `mediaPlayback`.
 - Per verificare gli aggiornamenti di Google Play, aggiungi `com.google.android.play:app-update:2.1.0` e conservane le classi ([regole](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Per le sessioni di accesso, dichiara lo schema di callback sull'activity e inoltra i suoi link a `view.openLink`.
-- I `widgets` dell'app arrivano nell'AAR, che la build dell'host unisce: non scrive alcun provider. Un tocco su un widget apre l'activity di avvio dell'host con il link della voce come dati dell'intent; passalo a `view.openLink` in `onCreate` e `onNewIntent`.
+- I `widgets` dell'app arrivano nell'AAR, che la build dell'host unisce: non scrive alcun provider. Un tocco su un widget apre l'activity di avvio dell'host con il link della voce come dati dell'intent; passalo a `view.openLink` in `onCreate` e `onNewIntent`. Per aprire un'altra activity, indicala con il nome completo in `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` dell'applicazione; un tocco la porta in cima al suo task chiudendo le activity sopra. Un NSGo il cui runtime Android incluso precede i widget negli host incorporati li lascia fuori dall'AAR con un avviso.
 
 ## Desktop
 

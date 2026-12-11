@@ -50,13 +50,14 @@ func (p *project) androidWidgetRuntime(classes []byte) error {
 	return nil
 }
 
-// androidLibraryWidgets is what an AAR carries of the app's widgets, refusing a runtime whose AppWidgets its generated providers cannot extend.
+// androidLibraryWidgets is what an AAR carries of the app's widgets. With a runtime whose AppWidgets its generated providers cannot extend, it warns and carries none, as AARs did before embedded hosts got widgets, so such a build keeps working.
 func (p *project) androidLibraryWidgets(classesJar []byte) (apk.LibraryWidgets, error) {
 	if len(p.Widgets) == 0 {
 		return apk.LibraryWidgets{}, nil
 	}
 	if err := apk.CheckWidgetRuntime(classesJar); err != nil {
-		return apk.LibraryWidgets{}, fmt.Errorf("widgets: %v; the bundled Android runtime predates widgets in embedded hosts, so update NSGo to a version with the rebuilt Android runtime", err)
+		warn("widgets omitted from the AAR: %v; the bundled Android runtime predates widgets in embedded hosts, so update NSGo to a version with the rebuilt Android runtime", err)
+		return apk.LibraryWidgets{}, nil
 	}
 	if slices.ContainsFunc(p.Widgets, func(w widgetKind) bool { return len(w.Parameters) > 0 }) {
 		if err := apk.CheckWidgetConfigureRuntime(classesJar); err != nil {

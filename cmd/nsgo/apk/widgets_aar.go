@@ -77,9 +77,12 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
         </activity>`, widgetConfigure)
 	}
 	out.Receivers = receivers.String()
+	// The runtime finds the layouts by name, which a host's resource shrinker does not see as a use, so a keep file names them.
 	out.Resources = append(out.Resources,
 		File{Name: "res/layout/nsgo_widget.xml", Data: []byte(widgetLayoutSource)},
-		File{Name: "res/layout/nsgo_widget_timer.xml", Data: []byte(widgetTimerLayoutSource)})
+		File{Name: "res/layout/nsgo_widget_timer.xml", Data: []byte(widgetTimerLayoutSource)},
+		File{Name: "res/raw/nsgo_widgets_keep.xml", Data: []byte(widgetKeepSource)})
+	symbols["raw"] = []string{"nsgo_widgets_keep"}
 	// Strings go in values/ and a b+ qualified directory per language, as aapt2 names the configurations an APK's table holds.
 	files := map[string]*strings.Builder{}
 	for _, res := range widgetStrings(widgets) {
@@ -106,7 +109,7 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
 	}
 	// R.txt's IDs are placeholders: the host's build numbers the merged resources itself.
 	var r strings.Builder
-	for typ, kind := range []string{"layout", "string", "xml"} {
+	for typ, kind := range []string{"layout", "raw", "string", "xml"} {
 		for entry, name := range symbols[kind] {
 			fmt.Fprintf(&r, "int %s %s 0x7f%02x%04x\n", kind, name, typ+1, entry)
 		}
@@ -115,8 +118,12 @@ func AARWidgets(widgets []Widget) LibraryWidgets {
 	return out
 }
 
-// The source forms of widgetLayout and widgetTimerLayout.
+// The source forms of widgetLayout and widgetTimerLayout, and the shrinker's keep file for both.
 const (
+	widgetKeepSource = `<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@layout/nsgo_widget,@layout/nsgo_widget_timer" />
+`
 	widgetLayoutSource = `<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/content"
