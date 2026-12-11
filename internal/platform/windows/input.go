@@ -302,7 +302,9 @@ func (in *textInput) onRichEditChange() {
 		return
 	}
 	in.syncFromRichEdit()
-	in.reportRichEditText()
+	if in.re == nil || !in.re.composing {
+		in.reportRichEditText()
+	}
 	in.reportSelection()
 	in.wakeCaret()
 	in.caretMoved()
@@ -318,7 +320,9 @@ func (in *textInput) onRichEditSelChange() {
 		return
 	}
 	in.syncFromRichEdit()
-	in.reportRichEditText()
+	if in.re == nil || !in.re.composing {
+		in.reportRichEditText()
+	}
 	in.reportSelection()
 	in.caretMoved()
 	in.w.followCaretIME()
@@ -1520,12 +1524,18 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			re.sendMessage(wmImeComposition, wParam, lParam)
 			re.suppressNotify--
 			in.syncFromRichEdit()
-			in.reportRichEditText()
 			if comp == nil || comp.text == "" {
 				comp = &imeText{}
 				re.composing = false
 			} else {
 				re.composing = true
+			}
+			// Do not report uncommitted inline preedit text as a user edit:
+			// mutating reBaseline/fs.Count mid-composition makes cancelling
+			// composition look like an edit back to the old text and drops
+			// any external Value update held until composition ends.
+			if !re.composing {
+				in.reportRichEditText()
 			}
 			in.model.composition = comp
 			in.reportSelection()
