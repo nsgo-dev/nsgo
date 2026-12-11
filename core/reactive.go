@@ -685,10 +685,17 @@ func init() {
 	}
 }
 
-// Context returns a context cancelled when the current owner is disposed
-// or runs again. Call Context on the graph's goroutine before spawning
-// background work; the returned context.Context is safe to use from any
-// goroutine.
+// Context returns a context owned by the running owner in cx's graph when one
+// exists (inside an Effect, a Dynamic run, or an event handler on a view that
+// a Dynamic or Show built), or by cx itself when no owner is running. The
+// context is cancelled when that owner is disposed or runs again, including
+// when an event handler inside a Dynamic updates a signal that re-runs that
+// Dynamic. Call Context on the graph's goroutine before spawning background
+// work; the returned context.Context is safe to use from any goroutine.
+//
+// To bind background work to cx itself rather than a transient running owner,
+// capture cx.Context() while cx is building outside the Dynamic, or call
+// Context inside [Scope.Run] on cx.
 func (cx *Scope) Context() context.Context { return cx.current().context() }
 
 func (o *Scope) context() context.Context {
@@ -783,7 +790,16 @@ func (o *Scope) stopTimers() {
 	}
 }
 
-// AfterFunc runs fn on the graph's goroutine after d, unless the current owner is disposed first or stop is called. stop reports whether it stopped the timer before fn ran, and may be called on any goroutine. A timer that has fired or been stopped keeps nothing on its owner, so re-arming one under a long-lived scope, as a debounce or a repeating tick does, does not grow it.
+// AfterFunc runs fn on the graph's goroutine after d, unless its owner is
+// disposed or runs again first, or stop is called. As with [Scope.Context],
+// the owner is the running owner in cx's graph when one exists (inside an
+// Effect, a Dynamic run, or an event handler on a view that a Dynamic or Show
+// built), not cx itself, so an event handler inside a Dynamic that updates a
+// signal and re-runs that Dynamic stops timers it armed unless armed inside
+// [Scope.Run] on cx. stop reports whether it stopped the timer before fn ran,
+// and may be called on any goroutine. A timer that has fired or been stopped
+// keeps nothing on its owner, so re-arming one under a long-lived scope, as a
+// debounce or a repeating tick does, does not grow it.
 func (cx *Scope) AfterFunc(d time.Duration, fn func()) (stop func() bool) {
 	o := cx.current()
 	t := &afterTimer{owner: o, fn: fn}

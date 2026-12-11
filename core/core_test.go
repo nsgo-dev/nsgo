@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -706,6 +707,102 @@ func TestAfterFuncStopsWhenItsComputationRunsAgain(t *testing.T) {
 	}
 	if got := timerCount(owner); got != 0 {
 		t.Fatalf("pending timers after fire = %d, want 0", got)
+	}
+}
+
+func TestDynamicHandlerContextAndAfterFuncWithRun(t *testing.T) {
+	var showPage *Signal[bool]
+	var directCtx, ranCtx, pageCtx context.Context
+	directFired, ranFired, unmountedFired := 0, 0, 0
+
+	h := newHost(t, Size{Width: 100, Height: 100}, func(root *Scope) Node {
+		showPage = NewSignal(root, true)
+		return Show{
+			When: showPage.Get,
+			Then: func(cx *Scope) Node {
+				pageCtx = cx.Context()
+				loading := NewSignal(cx, false)
+				return Dynamic(func(*Scope) Node {
+					_ = loading.Get()
+					return View{
+						TestID: "load",
+						Style:  Style{Width: Pt(100), Height: Pt(30)},
+						OnPress: func(PressEvent) {
+							directCtx = cx.Context()
+							cx.Run(func() { ranCtx = cx.Context() })
+							cx.AfterFunc(100*time.Millisecond, func() { directFired++ })
+							cx.Run(func() {
+								cx.AfterFunc(100*time.Millisecond, func() { ranFired++ })
+								cx.AfterFunc(time.Second, func() { unmountedFired++ })
+							})
+							loading.Set(true)
+						},
+					}
+				})
+			},
+		}
+	})
+	h.commit()
+
+	btn := h.find("load")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	h.commit()
+
+	if directCtx.Err() == nil {
+		t.Fatal("cx.Context() called directly in a Dynamic handler survived the Dynamic rerun, want cancelled")
+	}
+	if ranCtx.Err() != nil {
+		t.Fatalf("cx.Context() via cx.Run was cancelled by the Dynamic rerun: %v", ranCtx.Err())
+	}
+	if pageCtx.Err() != nil {
+		t.Fatalf("cx.Context() captured outside Dynamic was cancelled by the Dynamic rerun: %v", pageCtx.Err())
+	}
+
+	h.clock.Advance(100 * time.Millisecond)
+	h.drain()
+	if directFired != 0 {
+		t.Fatalf("direct AfterFunc fired %d times after Dynamic rerun, want 0", directFired)
+	}
+	if ranFired != 1 {
+		t.Fatalf("AfterFunc via cx.Run fired %d times after Dynamic rerun, want 1", ranFired)
+	}
+
+	// Unmounting the page cancels the context and stops remaining timers owned by cx.
+	showPage.Set(false)
+	h.commit()
+	if ranCtx.Err() == nil {
+		t.Fatal("cx.Context() via cx.Run was not cancelled when the page unmounted")
+	}
+	if pageCtx.Err() == nil {
+		t.Fatal("cx.Context() captured outside Dynamic was not cancelled when the page unmounted")
+	}
+	h.clock.Advance(time.Second)
+	h.drain()
+	if unmountedFired != 0 {
+		t.Fatalf("AfterFunc via cx.Run fired %d times after page unmount, want 0", unmountedFired)
+	}
+}
+
+func TestEffectContextCancelsOnRerun(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node { return View{} })
+	n := NewSignal(h.root, 0)
+	var ctxs []context.Context
+	h.root.Effect(func() {
+		_ = n.Get()
+		ctxs = append(ctxs, h.root.Context())
+	})
+	if len(ctxs) != 1 || ctxs[0].Err() != nil {
+		t.Fatalf("initial effect context: len=%d err=%v", len(ctxs), ctxs[0].Err())
+	}
+	n.Set(1)
+	if len(ctxs) != 2 {
+		t.Fatalf("effect ran %d times, want 2", len(ctxs))
+	}
+	if ctxs[0].Err() == nil {
+		t.Fatal("previous effect run's context was not cancelled on rerun")
+	}
+	if ctxs[1].Err() != nil {
+		t.Fatalf("current effect run's context was cancelled: %v", ctxs[1].Err())
 	}
 }
 

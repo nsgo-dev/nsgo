@@ -15,6 +15,7 @@ func (a *App) SimulateMemoryPressure(level core.MemoryPressure) {
 		a.owner.SimulateMemoryPressure(level)
 		return
 	}
+	a.step("simulateMemoryPressure(%v)", level)
 	if level != core.MemoryPressureWarning && level != core.MemoryPressureCritical {
 		a.t.Fatalf("nsgotest: unknown memory pressure level %v", level)
 	}

@@ -22,6 +22,7 @@ import (
 // node offers, or ActionActivate on a pressable view without it, which presses it.
 func (a *App) AccessibilityAction(selector, name string) {
 	a.t.Helper()
+	a.step("accessibilityAction(%s, %q)", selector, name)
 	v := a.Find(selector)
 	if v.Node != nil {
 		if v.Node.Disabled {
@@ -59,6 +60,7 @@ func (a *App) AccessibilityAction(selector, name string) {
 // selectable view selector matches, as choosing it from the native selection menu would.
 func (a *App) SelectionAction(selector, name string) {
 	a.t.Helper()
+	a.step("selectionAction(%s, %q)", selector, name)
 	v := a.Find(selector)
 	if !v.Props.SelectionArea {
 		a.t.Fatalf("nsgotest: %q is not a selectable view", selector)
@@ -77,6 +79,7 @@ func (a *App) SelectionAction(selector, name string) {
 // Events ask for them, which the test checks.
 func (a *App) Report(ev Event) {
 	a.t.Helper()
+	a.step("report(%v)", ev.Kind)
 	if ev.ID != 0 && a.views[ev.ID] == nil {
 		a.t.Fatalf("nsgotest: no view %d to report %v to", ev.ID, ev.Kind)
 	}
@@ -137,6 +140,7 @@ func (a *App) Pinch(selector string, scales ...float32) {
 // by delta, with mods held.
 func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) {
 	a.t.Helper()
+	a.step("wheel(%s, %v)", selector, delta)
 	v := a.gestureView(selector, driver.EventWheel)
 	at, _ := v.center()
 	a.dispatch(driver.Event{Kind: driver.EventWheel, ID: v.ID, Phase: driver.GestureChanged, Point: at, Delta: delta, Modifiers: mods})
@@ -177,6 +181,7 @@ func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...d
 // rotation, through each angle in radians in turn.
 func (a *App) Rotate(selector string, angles ...float32) {
 	a.t.Helper()
+	a.step("rotate(%s, %v)", selector, angles)
 	v := a.gestureView(selector, driver.EventRotation)
 	a.gesture(v, driver.EventRotation, len(angles), func(ev *driver.Event, i int) { ev.Value = angles[i] })
 }
@@ -619,6 +624,7 @@ func (a *App) EditMenuItems() []string {
 // ChooseEditAction chooses action from the touch edit menu an input opened with Ref.OpenEditMenu and closes the menu: EditPaste pastes the model's clipboard into the input (EventPaste), while EditCut, EditCopy and EditSelectAll report EventEditAction to it.
 func (a *App) ChooseEditAction(action core.EditAction) {
 	a.t.Helper()
+	a.step("chooseEditAction(%d)", action)
 	m := a.EditMenu
 	if m == nil {
 		a.t.Fatalf("nsgotest: no edit menu shows")
@@ -655,6 +661,7 @@ func (a *App) CloseEditMenu() {
 // CloseWindow asks the main window to close, as its close button does, and reports whether it closed: its OnClosing handlers run newest first, then OnQuitRequest handlers if the close would end the desktop app. It needs a main window open, which a macOS environment, or StartApp with a Windows or Linux one, opens, and runs headless only.
 func (a *App) CloseWindow() bool {
 	a.t.Helper()
+	a.step("closeWindow()")
 	if a.target == nil && (a.appTree == nil || a.tree == a.appTree) {
 		a.t.Fatal("nsgotest: no window to close: CloseWindow needs a main window open: a macOS environment, or StartApp with a Windows or Linux one")
 	}
@@ -689,6 +696,7 @@ func (a *App) requestQuit(forced bool) {
 // selector matches, as iOS and Android draw it.
 func (a *App) HeaderBack(selector string) {
 	a.t.Helper()
+	a.step("headerBack(%s)", selector)
 	a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.Find(selector).ID})
 }
 
@@ -697,6 +705,7 @@ func (a *App) HeaderBack(selector string) {
 // ("swipe").
 func (a *App) SwipeClose(selector string) {
 	a.t.Helper()
+	a.step("swipeClose(%s)", selector)
 	m := a.modal(selector)
 	a.cancelModalPresent(m.ID)
 	m.modalDismissed = true
@@ -900,6 +909,7 @@ func findSwipeButton(root *View, wantName, wantLabel string, requireRevealed boo
 // selector matches at size, with insets covered, as an iOS sheet does.
 func (a *App) PresentModal(selector string, size driver.Size, insets driver.Edges) {
 	a.t.Helper()
+	a.step("presentModal(%s)", selector)
 	m := a.modal(selector)
 	cp := insets
 	m.modalInsets = &cp
@@ -924,6 +934,7 @@ func (a *App) modal(selector string) *View {
 // size.
 func (a *App) Load(selector string, pixels driver.Size) {
 	a.t.Helper()
+	a.step("load(%s)", selector)
 	sel, err := parseSelector(selector)
 	if err != nil {
 		a.t.Fatalf("nsgotest: %v", err)
@@ -946,6 +957,7 @@ func (a *App) Load(selector string, pixels driver.Size) {
 // mobile.PictureInPicture tree.
 func (a *App) Play(selector string, info core.VideoInfo) {
 	a.t.Helper()
+	a.step("play(%s)", selector)
 	v := a.FindMounted(selector)
 	for _, k := range []driver.EventKind{driver.EventLoadStart, driver.EventLoad} {
 		if v.Events.Has(k) {
@@ -959,6 +971,7 @@ func (a *App) Play(selector string, info core.VideoInfo) {
 // only be mounted, as Play's.
 func (a *App) Progress(selector string, position, duration time.Duration) {
 	a.t.Helper()
+	a.step("progress(%s, %v)", selector, position)
 	v := a.FindMounted(selector)
 	if v.Events.Has(driver.EventProgress) {
 		a.dispatch(driver.Event{Kind: driver.EventProgress, ID: v.ID, Time: position, Duration: duration})
@@ -971,6 +984,7 @@ func (a *App) Progress(selector string, position, duration time.Duration) {
 // PauseVideo reports that the platform paused the video selector matches for reason, as its controls or the system do (Video.OnPause). The video need only be mounted, as Play's.
 func (a *App) PauseVideo(selector string, reason core.VideoPauseReason) {
 	a.t.Helper()
+	a.step("pauseVideo(%s)", selector)
 	v := a.FindMounted(selector)
 	if v.Events.Has(driver.EventVideoPause) {
 		a.dispatch(driver.Event{Kind: driver.EventVideoPause, ID: v.ID, Index: int(reason)})
@@ -980,6 +994,7 @@ func (a *App) PauseVideo(selector string, reason core.VideoPauseReason) {
 // PlayVideo reports that the platform played the video selector matches, as its controls or the system do (Video.OnPlay). The video need only be mounted, as Play's.
 func (a *App) PlayVideo(selector string) {
 	a.t.Helper()
+	a.step("playVideo(%s)", selector)
 	v := a.FindMounted(selector)
 	if v.Events.Has(driver.EventVideoPlay) {
 		a.dispatch(driver.Event{Kind: driver.EventVideoPlay, ID: v.ID})
@@ -989,6 +1004,7 @@ func (a *App) PlayVideo(selector string) {
 // Navigate reports that the web view selector matches loaded the page nav describes, as a platform does: it starts loading, then loads. The web view need only be mounted, as a hidden one goes on loading.
 func (a *App) Navigate(selector string, nav driver.WebNavigation) {
 	a.t.Helper()
+	a.step("navigate(%s, %q)", selector, nav.URL)
 	v := a.FindMounted(selector)
 	for _, loading := range []bool{true, false} {
 		nav.Loading = loading
@@ -1019,6 +1035,7 @@ func (a *App) PostMessage(selector, data string) {
 // PostMessageFrom reports that a frame at url, the page's top one when mainFrame is set, posted data in the web view selector matches, as a page the view navigated to or a frame within it would, from url's origin.
 func (a *App) PostMessageFrom(selector, url string, mainFrame bool, data string) {
 	a.t.Helper()
+	a.step("postMessage(%s)", selector)
 	v := a.FindMounted(selector)
 	if v.Events.Has(driver.EventMessage) {
 		a.dispatch(driver.Event{Kind: driver.EventMessage, ID: v.ID, Text: data, Origin: driver.WebOrigin(url), URL: url, MainFrame: mainFrame})
@@ -1031,6 +1048,7 @@ func (a *App) PostMessageFrom(selector, url string, mainFrame bool, data string)
 // the snap its ScrollBehavior decides, clamped to its content and insets.
 func (a *App) DragScroll(selector string, offset driver.Point, velocity float32) {
 	a.t.Helper()
+	a.step("dragScroll(%s, %v)", selector, offset)
 	v := a.Find(selector)
 	if v.Scroll.Behavior.NoScroll {
 		return
@@ -1089,6 +1107,7 @@ func (a *App) settle(v *View) {
 // past its top, as a user does to refresh it.
 func (a *App) PullToRefresh(selector string) {
 	a.t.Helper()
+	a.step("pullToRefresh(%s)", selector)
 	v := a.Find(selector)
 	if !v.Scroll.Refreshable || v.Scroll.Refreshing || v.Scroll.Horizontal || v.Scroll.Behavior.NoScroll {
 		return
@@ -1102,6 +1121,7 @@ func (a *App) PullToRefresh(selector string) {
 // user's pinch does, within its limits.
 func (a *App) PinchZoom(selector string, scale float32) {
 	a.t.Helper()
+	a.step("pinchZoom(%s, %g)", selector, scale)
 	v := a.Find(selector)
 	c := &v.Scroll
 	if !c.Zooms() || c.NoPinchZoom {
@@ -1120,6 +1140,7 @@ func (a *App) scrollEvent(v *View, kind driver.EventKind) {
 // DropFiles drops files on the view selector matches, as a desktop or the web does: the drag enters, then the files drop, on the match or the nearest view around it with OnFileDrop, within the modal it is in. It fails when that view is disabled or there is none.
 func (a *App) DropFiles(selector string, uris ...string) {
 	a.t.Helper()
+	a.step("dropFiles(%s)", selector)
 	v := a.pick(selector, "view hearing file drops", func(m *View) (*View, bool) {
 		for p := m; p != nil; p = p.Parent {
 			if p.Events.Has(driver.EventFileDrop) {
@@ -1140,6 +1161,7 @@ func (a *App) DropFiles(selector string, uris ...string) {
 // DragFilesOut drags files out of the app from the view selector matches, as a desktop does when the user drags them to Finder, Explorer or another app: from the match or the nearest view around it with Desktop.DragFiles, within the modal it is in. It returns the paths the drag carries, then ends the drag with op, which OnDragFilesEnd receives; DragCancelled is a drag dropped where nothing took the files. It fails when that view offers no files or is disabled, or there is none.
 func (a *App) DragFilesOut(selector string, op core.DragOperation) []string {
 	a.t.Helper()
+	a.step("dragFilesOut(%s)", selector)
 	v := a.pick(selector, "view dragging files out", func(m *View) (*View, bool) {
 		for p := m; p != nil; p = p.Parent {
 			if p.Events.Has(driver.EventDragFilesEnd) {
@@ -1161,6 +1183,7 @@ func (a *App) DragFilesOut(selector string, op core.DragOperation) []string {
 // component that sizes itself, such as the system's tab bar, has no size.
 func (a *App) Emit(selector, name string, data any) {
 	a.t.Helper()
+	a.step("emit(%s, %q)", selector, name)
 	vs := a.QueryMounted(selector)
 	if len(vs) != 1 {
 		a.t.Fatalf("nsgotest: %d views match %q\n%s", len(vs), selector, a.Dump())
@@ -1201,6 +1224,7 @@ func (a *App) AnswerScript(selector, result, errText string) {
 // detached custom content, whose tree never joins the app's inline UI.
 func (a *App) ReportPictureInPicture(selector string, state core.PictureInPictureState) {
 	a.t.Helper()
+	a.step("reportPictureInPicture(%s, %v)", selector, state)
 	vs := a.QueryMounted(selector)
 	if len(vs) != 1 {
 		a.t.Fatalf("nsgotest: %d mounted PiP views match %q", len(vs), selector)
@@ -1213,6 +1237,7 @@ func (a *App) ReportPictureInPicture(selector string, state core.PictureInPictur
 // PictureInPictureControl sends what the PiP window asks of a mobile.PictureInPicture: play, pause, skip, or, for a video too, restore. interval is skip's signed duration. A video's PiP window plays and pauses its player, which PauseVideo and PlayVideo report.
 func (a *App) PictureInPictureControl(selector, action string, interval time.Duration) {
 	a.t.Helper()
+	a.step("pictureInPictureControl(%s, %q)", selector, action)
 	vs := a.QueryMounted(selector)
 	if len(vs) != 1 {
 		a.t.Fatalf("nsgotest: %d mounted PiP views match %q", len(vs), selector)

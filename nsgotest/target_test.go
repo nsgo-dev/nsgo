@@ -895,6 +895,106 @@ func TestHeadlessWaitUntilDecouplesVirtualTimeFromCPULoad(t *testing.T) {
 	})
 }
 
+func TestHeadlessWaitForPacesPendingTimers(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless WaitFor/WaitUntil timer pacing")
+	}
+
+	t.Run("polled_result", func(t *testing.T) {
+		var ready atomic.Bool
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			ready.Store(true)
+		}()
+		app := Start(t, func(cx *core.Scope) core.Node {
+			done := core.NewSignal(cx, false)
+			var poll func()
+			poll = func() {
+				if ready.Load() {
+					done.Set(true)
+					return
+				}
+				cx.AfterFunc(500*time.Millisecond, poll)
+			}
+			cx.AfterFunc(500*time.Millisecond, poll)
+			return core.Text{ContentFunc: func() string {
+				if done.Get() {
+					return "done"
+				}
+				return "loading"
+			}}
+		})
+		t0 := app.Clock.Now()
+		app.WaitFor("text:done", 2*time.Second)
+		if got := app.Clock.Now().Sub(t0); got < 500*time.Millisecond || got > 750*time.Millisecond {
+			t.Fatalf("virtual elapsed = %v, want ~500ms", got)
+		}
+	})
+
+	t.Run("unrelated_periodic_timer_and_async_followup", func(t *testing.T) {
+		var scope *core.Scope
+		var done *core.Signal[bool]
+		app := Start(t, func(cx *core.Scope) core.Node {
+			scope = cx
+			done = core.NewSignal(cx, false)
+			var refresh func()
+			refresh = func() {
+				cx.AfterFunc(10*time.Second, refresh)
+			}
+			cx.AfterFunc(10*time.Second, refresh)
+			return core.Text{ContentFunc: func() string {
+				if done.Get() {
+					return "done"
+				}
+				return "loading"
+			}}
+		})
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			scope.Post(func() {
+				scope.AfterFunc(100*time.Millisecond, func() { done.Set(true) })
+			})
+		}()
+		app.WaitFor("text:done", time.Second)
+	})
+
+	t.Run("timer_only_virtual_budget_under_slow_condition", func(t *testing.T) {
+		startTimerOnly := func(t *testing.T) (*App, *atomic.Bool) {
+			t.Helper()
+			var done atomic.Bool
+			app := Start(t, func(cx *core.Scope) core.Node {
+				cx.AfterFunc(200*time.Millisecond, func() { done.Store(true) })
+				return core.View{}
+			})
+			return app, &done
+		}
+
+		app100, done100 := startTimerOnly(t)
+		t0 := app100.Clock.Now()
+		if app100.waitUntil(100*time.Millisecond, func() bool {
+			time.Sleep(25 * time.Millisecond)
+			return done100.Load()
+		}) {
+			t.Fatalf("waitUntil(100ms) succeeded for a 200ms timer (virtual elapsed %v)", app100.Clock.Now().Sub(t0))
+		}
+		if got := app100.Clock.Now().Sub(t0); got != 100*time.Millisecond {
+			t.Fatalf("waitUntil(100ms) advanced virtual clock by %v, want 100ms", got)
+		}
+
+		app250, done250 := startTimerOnly(t)
+		t1 := app250.Clock.Now()
+		if !app250.waitUntil(250*time.Millisecond, func() bool {
+			time.Sleep(25 * time.Millisecond)
+			return done250.Load()
+		}) {
+			t.Fatalf("waitUntil(250ms) timed out for a 200ms timer (virtual elapsed %v)", app250.Clock.Now().Sub(t1))
+		}
+		if elapsed := app250.Clock.Now().Sub(t1); elapsed < 200*time.Millisecond || elapsed > 200*time.Millisecond+driver.FrameInterval {
+			t.Fatalf("waitUntil(250ms) virtual elapsed = %v, want ~200ms", elapsed)
+		}
+	})
+}
+
 type pressHoldRecordingSurface struct {
 	noSurface
 	order []string
@@ -1066,5 +1166,81 @@ func TestTargetTakeFramesDoesNotFreezeWallClockItemAnimations(t *testing.T) {
 	want := driver.Point{X: 60, Y: 32}
 	if center != want {
 		t.Fatalf("child center = %v, want %v", center, want)
+	}
+}
+
+func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
+	runSkip := func(t *testing.T, root func(*core.Scope) core.Node, act func(*App)) string {
+		t.Helper()
+		a := Start(t, root, Size(240, 200))
+		capTB := &skipCaptureTB{TB: t}
+		a.t = capTB
+		a.target = &target{a: a, surface: &recordingSurface{}}
+		defer func() {
+			a.target = nil
+			a.t = t
+		}()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			act(a)
+		}()
+		<-done
+		return capTB.skipped
+	}
+
+	root := func(*core.Scope) core.Node {
+		return core.View{
+			TestID:                "box",
+			Style:                 core.Style{Width: core.Pt(100), Height: core.Pt(40)},
+			AccessibilityActions:  []core.AccessibilityAction{{Name: "delete", Label: "Delete"}},
+			OnPress:               func(core.PressEvent) {},
+			OnAccessibilityAction: func(string) {},
+			OnWheel:               func(core.WheelEvent) {},
+		}
+	}
+
+	cases := []struct {
+		name string
+		act  func(*App)
+		want string
+	}{
+		{
+			name: "accessibilityAction_activate_as_first_step",
+			act:  func(a *App) { a.AccessibilityAction("id:box", driver.ActionActivate) },
+			want: `accessibilityAction(id:box, "activate")`,
+		},
+		{
+			name: "accessibilityAction_custom_as_first_step",
+			act:  func(a *App) { a.AccessibilityAction("id:box", "delete") },
+			want: `accessibilityAction(id:box, "delete")`,
+		},
+		{
+			name: "wheel_as_first_step",
+			act:  func(a *App) { a.Wheel("id:box", driver.Point{Y: 20}, driver.Modifiers{}) },
+			want: `wheel(id:box, {0 20})`,
+		},
+		{
+			name: "headerBack_as_first_step",
+			act:  func(a *App) { a.HeaderBack("id:box") },
+			want: `headerBack(id:box)`,
+		},
+		{
+			name: "simulateMemoryPressure_as_first_step",
+			act:  func(a *App) { a.SimulateMemoryPressure(core.MemoryPressureWarning) },
+			want: `simulateMemoryPressure(warning)`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runSkip(t, root, tc.act)
+			if !strings.Contains(got, "("+tc.want+")") {
+				t.Fatalf("skip message = %q, want it to contain %q", got, "("+tc.want+")")
+			}
+			if strings.Contains(got, "(start)") {
+				t.Fatalf("skip message = %q still named the previous step (start)", got)
+			}
+		})
 	}
 }

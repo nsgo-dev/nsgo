@@ -91,12 +91,13 @@ Only these `core` APIs are safe to call off the engine goroutine:
 - The `context.Context` returned by `Scope.Context()` (call `cx.Context()` on the engine goroutine before spawning the worker).
 - The `stop` function returned by `Scope.AfterFunc`.
 
-Capture plain Go value snapshots (`GetUntracked`) and `cx.Context()` on the engine goroutine before spawning background work, then post results back through `cx.Post`:
+Capture plain Go value snapshots (`GetUntracked`) and a context on the engine goroutine before spawning background work, then post results back through `cx.Post`:
 
 ```go
 func startSearch(cx *core.Scope, query *core.Signal[string], results *core.Signal[[]string]) {
 	q := query.GetUntracked()
-	ctx := cx.Context()
+	var ctx context.Context
+	cx.Run(func() { ctx = cx.Context() })
 	go func() {
 		items, err := fetchItems(ctx, q)
 		if err != nil || cx.Disposed() {
@@ -104,6 +105,33 @@ func startSearch(cx *core.Scope, query *core.Signal[string], results *core.Signa
 		}
 		cx.Post(func() { results.Set(items) })
 	}()
+}
+```
+
+### Context and timers inside `Dynamic` or `Show`
+
+`Scope.Context()` and `Scope.AfterFunc` attach to the **running owner**, not to the `cx` receiver — just as `Key.Use` does below. Inside an `Effect`, that cancels stale work when the effect reruns. Inside an event handler on a view built by `core.Dynamic` or `core.Show`, however, the running owner is that branch's per-run scope, even when the closure captured an outer page scope `cx`. If the handler writes a signal that reruns the `Dynamic` (such as `loading.Set(true)`), the old branch scope is disposed immediately, cancelling a context from `cx.Context()` before the worker finishes and stopping timers armed with `cx.AfterFunc`.
+
+Tie background work or timers to the outer scope by switching owners with `cx.Run` (as `startSearch` does above), or capture `pageCtx := cx.Context()` once while building the outer scope outside the `Dynamic`:
+
+```go
+func SearchPage(cx *core.Scope) core.Node {
+	loading := core.NewSignal(cx, false)
+	query := core.NewSignal(cx, "")
+	results := core.NewSignalFunc[[]string](cx, nil, nil)
+	return core.Dynamic(func(*core.Scope) core.Node {
+		_ = loading.Get()
+		return ui.Button{
+			Text: "Search",
+			OnPress: func() {
+				startSearch(cx, query, results) // uses cx.Run so ctx survives the Dynamic rerun
+				cx.Run(func() {
+					cx.AfterFunc(300*time.Millisecond, func() { /* survives the rerun, stops when SearchPage unmounts */ })
+				})
+				loading.Set(true)
+			},
+		}
+	})
 }
 ```
 
