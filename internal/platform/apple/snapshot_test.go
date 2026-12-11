@@ -4,6 +4,18 @@ package apple
 
 import "testing"
 
+var drawImageFillingReadyAtInit bool
+
+func init() {
+	drawImageFillingReadyAtInit = cgContextDrawImage != nil && cgContextGetClipBoundingBox != nil
+}
+
+func TestDrawImageFillingReadyWithoutCanvasInit(t *testing.T) {
+	if !drawImageFillingReadyAtInit {
+		t.Fatal("DrawImageFilling dependencies (CGContextDrawImage, CGContextGetClipBoundingBox) were not registered during package init")
+	}
+}
+
 func TestDrawImageFillingFillsTheContext(t *testing.T) {
 	bitmapsLoaded.Do(loadBitmaps)
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12

@@ -56,6 +56,7 @@ var (
 	cgContextBeginTransparency   func(ctx, aux uintptr)
 	cgContextBeginTransparencyIn func(ctx uintptr, r CGRect, aux uintptr)
 	cgContextGetPathBoundingBox  func(ctx uintptr) CGRect
+	cgContextGetClipBoundingBox  func(ctx uintptr) CGRect
 	cgContextEndTransparency     func(ctx uintptr)
 	cgContextDrawImage           func(ctx uintptr, r CGRect, image uintptr)
 	cgContextClipToMask          func(ctx uintptr, r CGRect, mask uintptr)
@@ -122,6 +123,7 @@ func loadSharedCG(cg uintptr) {
 	reg(&cgContextClearRect, cg, "CGContextClearRect")
 	reg(&cgContextFillRect, cg, "CGContextFillRect")
 	reg(&cgContextDrawImage, cg, "CGContextDrawImage")
+	reg(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
 	reg(&cgContextSetInterpolationQuality, cg, "CGContextSetInterpolationQuality")
 	reg(&cgContextClipToMask, cg, "CGContextClipToMask")
 	reg(&cgImageCreateWithImageInRect, cg, "CGImageCreateWithImageInRect")
