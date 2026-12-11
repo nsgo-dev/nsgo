@@ -1761,12 +1761,7 @@ func (e *Engine) Graph() int {
 // call and handed the resulting MountBatch commits to each surface's
 // Platform.Mount, or once the engine exited.
 //
-// Sync is a delivery barrier only: it guarantees handoff from the engine
-// goroutine to the platform, not that an asynchronous platform has finished
-// applying the batch to native views, laid them out, or presented them on
-// screen. Callers that need confirmation of native mounting or presentation
-// should use WaitApplied or WaitPresented instead. It must not be called from
-// the engine goroutine.
+// Sync is a delivery barrier only: it guarantees handoff from the engine goroutine to the platform, not that an asynchronous platform has finished applying the batch to native views, laid them out, or presented them on screen. Callers that need confirmation of native mounting or presentation use WaitApplied or WaitPresented, which only backends that report progress satisfy: so far the engine marks commits applied for SharedMounter backends (the web, HarmonyOS and mini programs), and no backend marks them presented (#3957). It must not be called from the engine goroutine.
 func (e *Engine) Sync() {
 	done := make(chan struct{})
 	e.push(message{synced: done})
