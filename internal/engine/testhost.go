@@ -30,9 +30,7 @@ func (p *TestPin) Apply(env driver.Environment) driver.Environment {
 	return testhost.Pin(env, p.value)
 }
 
-// UseTest sets what a test host opens an app with over o: the test's size,
-// storage and observers, pin's environment over the platform's, and data
-// and cache directories of its own, so a test never sees the app's.
+// UseTest sets what a test host opens an app with over o: the test's size, storage and observers, pin's environment over the platform's, and data and cache directories of its own, so a test never sees the app's, which the test's cleanup removes once the engine has closed.
 func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.CheckCommits = t.CheckCommits
 	o.TestCleanup = t.Cleanup
@@ -69,6 +67,10 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	}
 	o.Host.Channel = t.Host
 	dir, err := os.MkdirTemp("", "nsgo-test-")
+	if err == nil && t.Cleanup != nil {
+		// Registered before the engine registers its close, so it runs after the engine has exited: a test's cleanups run last first.
+		t.Cleanup(func() { os.RemoveAll(dir) })
+	}
 	if err == nil {
 		o.DataDir, o.CacheDir, o.LogsDir = dir+"/data", dir+"/cache", dir+"/logs"
 	} else {

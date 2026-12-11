@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -82,5 +83,44 @@ func TestUseTestObservesFrameRates(t *testing.T) {
 	}
 	if got, want := seen[winID], (core.FrameRateRange{Minimum: 24, Maximum: 120, Preferred: 30}); got != want {
 		t.Errorf("window surface %d frame rate = %+v, want %+v", winID, got, want)
+	}
+}
+
+// TestUseTestRemovesItsDirectoriesAfterTheEngine opens an app whose test ends: the directories UseTest made for it are gone, removed only after the engine closed.
+func TestUseTestRemovesItsDirectoriesAfterTheEngine(t *testing.T) {
+	var dir string
+	var existed []bool
+	t.Run("app", func(t *testing.T) {
+		o := testhostOptions(func(uint32, *driver.MountBatch) {})
+		// Each cleanup notes whether the directory was still there once it ran.
+		o.Cleanup = func(f func()) {
+			t.Cleanup(func() {
+				f()
+				_, err := os.Stat(dir)
+				existed = append(existed, err == nil)
+			})
+		}
+		var opts Options
+		opts.UseTest(o, &TestPin{})
+		data := make(chan string, 1)
+		e := Start(&recorder{mounted: make(chan struct{}, 1)}, func(cx *core.Scope) core.Node {
+			data <- cx.DataDir()
+			return core.View{}
+		}, opts)
+		e.Sync()
+		d := <-data
+		if d == "" {
+			t.Fatal("the app has no data directory")
+		}
+		if err := os.WriteFile(filepath.Join(d, "saved"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dir = filepath.Dir(d)
+	})
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("%s outlived its test: %v", dir, err)
+	}
+	if want := []bool{true, false}; !slices.Equal(existed, want) {
+		t.Errorf("the directory existed after each cleanup as %v, want %v: the engine closes first, then the directory goes", existed, want)
 	}
 }
