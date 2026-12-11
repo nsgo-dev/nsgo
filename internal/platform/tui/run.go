@@ -146,7 +146,11 @@ func (w *surface) RequestFrame() {
 		time.AfterFunc(time.Second/60, func() { w.frameReady.Store(true); w.notify() })
 	}
 }
-func (*surface) SubmitGPU(driver.GPUFrame) {}
+func (*surface) SubmitGPU(frame driver.GPUFrame) {
+	if frame.OnComplete != nil {
+		frame.OnComplete()
+	}
+}
 func (w *surface) post(fn func()) {
 	w.mu.Lock()
 	w.tasks = append(w.tasks, fn)
