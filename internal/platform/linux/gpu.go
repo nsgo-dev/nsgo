@@ -930,7 +930,7 @@ func (w *window) dispatchGPUError(id driver.NodeID, gen uint32, code driver.GPUE
 }
 
 func gpuPhysicalSize(v *view, area uintptr) (int, int) {
-	scale := float64(max(gtkWidgetGetScaleFactorG(area), 1))
+	scale := float64(max(gtkWidgetGetScaleFactor(area), 1))
 	pw := int(math.Round(float64(gtkWidgetGetWidth(area)) * scale))
 	ph := int(math.Round(float64(gtkWidgetGetHeight(area)) * scale))
 	if pw <= 0 || ph <= 0 {

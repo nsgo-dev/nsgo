@@ -105,13 +105,12 @@ var (
 	glTexSubImage2D      func(target uint32, level, x, y, w, h int32, format, typ uint32, data unsafe.Pointer)
 	glTexParameteri      func(target, name uint32, v int32)
 
-	gtkGLAreaNew             func() uintptr
-	gtkGLAreaQueueRender     func(uintptr)
-	gtkGLAreaMakeCurrent     func(uintptr)
-	gtkGLAreaGetError        func(uintptr) uintptr
-	gtkGLAreaSetAllowedAPIs  func(uintptr, uint32)
-	gdkGLContextGetUseES     func(uintptr) int32
-	gtkWidgetGetScaleFactorG func(uintptr) int32
+	gtkGLAreaNew            func() uintptr
+	gtkGLAreaQueueRender    func(uintptr)
+	gtkGLAreaMakeCurrent    func(uintptr)
+	gtkGLAreaGetError       func(uintptr) uintptr
+	gtkGLAreaSetAllowedAPIs func(uintptr, uint32)
+	gdkGLContextGetUseES    func(uintptr) int32
 )
 
 // GL's enumerations.
@@ -152,7 +151,6 @@ func loadGL() bool {
 			purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
 		}
 		purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
-		purego.RegisterLibFunc(&gtkWidgetGetScaleFactorG, gtkLib, "gtk_widget_get_scale_factor")
 		glOK = true
 	})
 	return glOK
@@ -361,7 +359,7 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		glClear(glColorBuffer)
 		return
 	}
-	scale := float64(max(gtkWidgetGetScaleFactorG(g.area), 1))
+	scale := float64(max(gtkWidgetGetScaleFactor(g.area), 1))
 	width, height := float64(gtkWidgetGetWidth(g.area)), float64(gtkWidgetGetHeight(g.area))
 	pw, ph := int32(width*scale), int32(height*scale)
 	bridge := 3 + 2*g.count

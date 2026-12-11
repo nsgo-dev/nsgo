@@ -243,7 +243,7 @@ func (w *window) picture(pic *glPicture, host *view, ov float64, skip uintptr) b
 // childrenNode snapshots host's children, scaled to pixels, into a node
 // pw by ph pixels; 0 where there is nothing to draw.
 func (w *window) childrenNode(host *view, ov float64, skip uintptr) (node uintptr, pw, ph int) {
-	scale := float64(max(gtkWidgetGetScaleFactorG(host.widget), 1))
+	scale := float64(max(gtkWidgetGetScaleFactor(host.widget), 1))
 	size := host.shownFrame().Size
 	pw = min(int(math.Ceil((float64(size.Width)+2*ov)*scale)), 4096)
 	ph = min(int(math.Ceil((float64(size.Height)+2*ov)*scale)), 4096)
