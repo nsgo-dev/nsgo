@@ -2040,7 +2040,10 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 					})
 				}
 			case driver.ItemSetClipboard:
-				s.sendClipboard(clipboardSet, it.Value, it.On)
+				// Without extClipboard the write stays in the batch, unmarked.
+				if clipboardExt {
+					s.sendClipboard(clipboardSet, it.Value, it.On)
+				}
 			case driver.ItemClearClipboard:
 				if clipboardExt {
 					s.sendClipboard(clipboardClear, it.Value, false)
@@ -2490,7 +2493,6 @@ func cloudStorageUnavailable(command []byte) []byte {
 // errNoExtendedMessages is sendExtended's error for a runtime that does not read msgExtended messages, built before them; the caller does without the message.
 var errNoExtendedMessages = errors.New("the Android runtime does not read extended messages")
 
-// sendExtended writes a msgExtended message of the extended kind ext, whose payload body writes after the sub-kind byte, as send does. It writes nothing and returns errNoExtendedMessages until the runtime's environment, which comes before msgStart, has said it reads them, since a runtime built before them would end the pipe.
 // sendClipboard sends an extClipboard message; only a runtime that negotiated featClipboard gets one.
 func (s *surface) sendClipboard(op byte, text string, sensitive bool) {
 	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, text, sensitive) }); err != nil {
@@ -2498,6 +2500,7 @@ func (s *surface) sendClipboard(op byte, text string, sensitive bool) {
 	}
 }
 
+// sendExtended writes a msgExtended message of the extended kind ext, whose payload body writes after the sub-kind byte, as send does. It writes nothing and returns errNoExtendedMessages until the runtime's environment, which comes before msgStart, has said it reads them, since a runtime built before them would end the pipe.
 func (s *surface) sendExtended(ext byte, body func(w *writer)) error {
 	if !s.extendedMessages.Load() {
 		return errNoExtendedMessages
