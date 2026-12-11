@@ -418,13 +418,11 @@ func TestFFICallbackLifetimeAndCrossThreadStress(t *testing.T) {
 		t.Fatalf("cross-thread log calls = %d, want at least %d", got, cycles)
 	}
 
-	// Capture fixture slot and close extension, verifying stale native calls
-	// against the resident host_handle deterministically fail with StatusInvalidHandle.
+	// Capture fixture slot and resident library handle before closing, verifying
+	// stale native calls against the resident host_handle deterministically fail
+	// with StatusInvalidHandle.
 	slot := uint64(ext.instance)
-	lib, err := openLibrary(libPath)
-	if err != nil {
-		t.Fatalf("openLibrary: %v", err)
-	}
+	lib := ext.lib
 	staleFn, err := lookupSymbol(lib, "nsgo_test_stale_host_call")
 	if err != nil {
 		t.Fatalf("lookupSymbol(nsgo_test_stale_host_call): %v", err)
