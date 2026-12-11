@@ -35,7 +35,8 @@ jobs:
   # The required check test: the whole suite and the native GTK, WebKit, GStreamer, Wayland and D-Bus tests, one runner for all of them.
   test:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04
+    # NSGO_TEST_RUNNER=cirun-linux moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, outside the organization's 20 shared runners; the run ID suffix ties each VM to its job.
+    runs-on: ${{ vars.NSGO_TEST_RUNNER && format('{0}--{1}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - name: Check out
