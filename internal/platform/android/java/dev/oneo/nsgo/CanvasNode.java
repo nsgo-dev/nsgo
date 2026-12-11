@@ -77,7 +77,6 @@ class CanvasNode extends View {
     CanvasImages<Picture> pictures;
     private Map<String, Picture> pixels = Collections.emptyMap();
 
-    /** A named part of the drawing, in points. */
     /** Presses at a point on the screen, on the view there that takes presses. */
     interface Presser {
         boolean pressAt(float rawX, float rawY);
@@ -196,6 +195,8 @@ class CanvasNode extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        removeCallbacks(settleClick);
+        clickedPart = -1;
         releaseBacking();
     }
 
@@ -246,6 +247,7 @@ class CanvasNode extends View {
         }
         hovered = CanvasPart.reconcile(prev, parts, hovered);
         clickedPart = CanvasPart.reconcile(prev, parts, clickedPart);
+        if (clickedPart < 0) removeCallbacks(settleClick);
         if (changed) {
             setImportantForAccessibility(parts.length > 0 ? IMPORTANT_FOR_ACCESSIBILITY_YES
                     : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
