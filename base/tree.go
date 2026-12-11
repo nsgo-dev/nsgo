@@ -2,11 +2,11 @@ package base
 
 import (
 	"cmp"
-	"log"
 	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // TreeItem is an item of a Tree, with the items under it.
@@ -58,7 +58,7 @@ func newTreeFlat(items []TreeItem) *treeFlat {
 	f := &treeFlat{index: map[string]int{}}
 	f.push(items, treeRoot, 0)
 	if d := len(f.nodes) - len(f.index); d > 0 {
-		log.Printf("Tree: %d item(s) repeat the id of an item before them: ids are unique in a tree, and only the first expands or is selected", d)
+		logging.Warnf("Tree: %d item(s) repeat the id of an item before them: ids are unique in a tree, and only the first expands or is selected", d)
 	}
 	return f
 }
@@ -369,7 +369,7 @@ func (r *TreeRef) Focus() {
 // scrolled to once it shows.
 func (r *TreeRef) RevealItem(id string) {
 	if r.reveal != nil && !r.reveal(id) {
-		log.Printf("Tree.RevealItem: no item %q", id)
+		logging.Warnf("Tree.RevealItem: no item %q", id)
 	}
 }
 

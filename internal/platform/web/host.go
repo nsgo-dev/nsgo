@@ -5,12 +5,12 @@ package web
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"sync"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // The page's host: nsgo.js, the loader, gives the app a bridge object in
@@ -60,14 +60,14 @@ func connectHost(global string, apply func(engine.HostEnvironment), onUnmount fu
 	}
 	bridge := js.Global().Get(global)
 	if bridge.Type() != js.TypeObject {
-		log.Printf("nsgo: the page names a host bridge, %s, it does not have", global)
+		logging.Warnf("nsgo: the page names a host bridge, %s, it does not have", global)
 		return engine.HostOptions{}, nil
 	}
 	h := &pageHost{bridge: bridge, ch: engine.NewHost(), calls: map[int]*engine.HostCall{}, urls: map[int]func(bool){}}
 	if p := bridge.Get("params"); p.Type() == js.TypeString {
 		var params map[string]any
 		if err := json.Unmarshal([]byte(p.String()), &params); err != nil {
-			log.Printf("nsgo: the host's parameters: %v", err)
+			logging.Errorf("nsgo: the host's parameters: %v", err)
 		}
 		h.ch.SetParams(params)
 	}
@@ -136,7 +136,7 @@ func hostEnvironment(data string) engine.HostEnvironment {
 		FontScale  float32 `json:"fontScale"`
 	}
 	if err := json.Unmarshal([]byte(data), &page); err != nil {
-		log.Printf("nsgo: the page's settings: %v", err)
+		logging.Errorf("nsgo: the page's settings: %v", err)
 	}
 	env := engine.HostEnvironment{Locale: page.Locale, FontScale: page.FontScale}
 	switch page.Appearance {
@@ -191,7 +191,7 @@ func (h *pageHost) close() {
 func (h *pageHost) deliver(name, data string) {
 	var v any
 	if err := json.Unmarshal([]byte(data), &v); err != nil {
-		log.Printf("nsgo: the page's event %q: %v", name, err)
+		logging.Errorf("nsgo: the page's event %q: %v", name, err)
 		return
 	}
 	h.ch.Send(name, v)

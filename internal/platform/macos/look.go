@@ -3,11 +3,10 @@
 package macos
 
 import (
-	"log"
-
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -100,7 +99,7 @@ func (s *surface) setExcludedFromCapture(on bool) {
 	got := objc.Send[uint](s.window, sel("sharingType"))
 	s.excludedFromCapture = got == windowSharingNone
 	if got != sharing {
-		log.Printf("nsgo: the window reports sharing type %d after it was set to %d; excluded from capture: %t", got, sharing, s.excludedFromCapture)
+		logging.Warnf("nsgo: the window reports sharing type %d after it was set to %d; excluded from capture: %t", got, sharing, s.excludedFromCapture)
 	}
 }
 

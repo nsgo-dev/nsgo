@@ -15,7 +15,6 @@ package harmonyos
 import (
 	"encoding/base64"
 	"encoding/json"
-	"log"
 	"path/filepath"
 	"sync/atomic"
 	"syscall/js"
@@ -24,6 +23,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstorage"
 )
 
@@ -181,7 +181,7 @@ func (s *surface) touches(args []js.Value) {
 		Changed bool    `json:"c"`
 	}
 	if err := json.Unmarshal([]byte(args[2].String()), &fingers); err != nil {
-		log.Printf("nsgo harmony: touches: %v", err)
+		logging.Errorf("nsgo harmony: touches: %v", err)
 		return
 	}
 	ev := driver.Event{Kind: driver.EventTouch, Phase: driver.GesturePhase(args[0].Int()),

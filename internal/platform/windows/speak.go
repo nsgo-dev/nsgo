@@ -3,13 +3,13 @@
 package windows
 
 import (
-	"log"
 	"strings"
 	"sync"
 	"unicode/utf16"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Speaking through WinRT's SpeechSynthesizer, whose stream of the text spoken a MediaPlayer plays: one synthesizer and one player for the process, which speak one utterance at a time, a new one stopping the one before. Its state is the UI thread's; the synthesis's completion and the player's events, raised on worker threads, post to the window that spoke.
@@ -146,7 +146,7 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 	hr = speaking.synthesizer.call(synthesizerToStream, text, uintptr(unsafe.Pointer(&op)))
 	deleteHString(text)
 	if failed(hr) {
-		log.Print(hresultError("nsgo: speak: SynthesizeTextToStreamAsync", hr))
+		logging.Errorf("%v", hresultError("nsgo: speak: SynthesizeTextToStreamAsync", hr))
 		return driver.SpeakFailed
 	}
 	run := &speakRun{w: w, id: id}

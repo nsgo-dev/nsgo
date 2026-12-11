@@ -3,7 +3,6 @@
 package android
 
 import (
-	"log"
 	"math"
 	"slices"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Overlays over other apps (driver.SurfaceOverlay, mobile.OpenOverlay) show in windows of WindowManager's, each an NsgoView of its own that the activity's view, the first surface, hands its batches, images and events on to by the surface's ID. Go keeps an overlay from the ItemOpenSurface that opens it, attaches its tree as Java first reports the window's size, frame and environment (msgSurface), and ends it as Java reports it refused or removed. The process shares fonts, shader programs and the host channel. The engine measures and lays out text at the overlay surface's density.
@@ -70,7 +70,7 @@ func (s *surface) openOverlays(b *driver.MountBatch) *driver.MountBatch {
 						w.u32(o.view.id)
 						w.u64(gen)
 					}); err != nil {
-						log.Printf("android surface reset: %v", err)
+						logging.Errorf("android surface reset: %v", err)
 					}
 				})
 				eng.ResizeWithEnvironment(o.initSize, o.initGeom, o.initEnv)
@@ -256,7 +256,7 @@ func (s *surface) resetTreeView(v *treeView, id uint32, generation uint64) {
 		w.u32(id)
 		w.u64(generation)
 	}); err != nil {
-		log.Printf("android surface reset: %v", err)
+		logging.Errorf("android surface reset: %v", err)
 	}
 }
 

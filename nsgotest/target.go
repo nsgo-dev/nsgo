@@ -8,7 +8,6 @@ import (
 	"hash/crc32"
 	"image"
 	"image/png"
-	"log"
 	"maps"
 	"math"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/automation"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -307,7 +307,7 @@ func (t *target) applyLive(b *driver.MountBatch) {
 		for _, u := range dropped {
 			driver.ReleaseBatchDrawings(u.batch)
 		}
-		log.Printf("nsgo: the automation stopped following a surface: %s", why)
+		logging.Warnf("nsgo: the automation stopped following a surface: %s", why)
 		fail(automation.Failed, "the automation stopped following the window: "+why)
 	}()
 	t.a.apply(b)

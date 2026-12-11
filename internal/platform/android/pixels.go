@@ -4,9 +4,9 @@ package android
 
 import (
 	"image"
-	"log"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // pixelFrame belongs to an item of a mount batch. Canvas frames have the
@@ -97,7 +97,7 @@ func (s *surface) sendBatch(frames []pixelFrame, body func(*writer)) error {
 			payload = tagged
 		}
 		if err := checkMessage(msgPixelFrame, len(header.buf)+len(payload)); err != nil {
-			log.Printf("nsgo: pixel frame: %v", err)
+			logging.Errorf("nsgo: pixel frame: %v", err)
 			continue
 		}
 		if err := s.sendParts(msgPixelFrame, header.buf, payload); err != nil {

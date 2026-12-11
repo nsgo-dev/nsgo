@@ -3,12 +3,12 @@
 package macos
 
 import (
-	"log"
 	"time"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
@@ -46,7 +46,7 @@ func startSparkle(c updates.Config) {
 	}
 	if controller == 0 {
 		sparkleFailure = "updates: this direct build's Sparkle.framework could not be loaded"
-		log.Printf("nsgo: %s: %s", sparkleFailure, path)
+		logging.Errorf("nsgo: %s: %s", sparkleFailure, path)
 		return
 	}
 	cls := register("NsgoUpdaterDelegate", apple.Class("NSObject"), []*objc.Protocol{objc.GetProtocol("SPUUpdaterDelegate")}, []objc.MethodDef{

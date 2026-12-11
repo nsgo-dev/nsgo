@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"log"
 	"math"
 	"net/url"
 	"os"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // System notifications as Windows' toasts through WinRT's ToastNotificationManager, and the badge as the taskbar button's overlay icon. An app outside an MSIX names itself with an AppUserModelID, its ID, which the current user's registry gives the app's name and icon, as toasts need; a press reaches the app while it runs, through the toast's Activated event, or starts the app through the COM activator. A notification's actions are the toast's buttons, activated in the background, with a text input for each reply action; their arguments carry the action's ID, and the activation the text typed. A scheduled toast is the notifier's, which shows it at its time whether the app runs or not.
@@ -180,7 +180,7 @@ func logToastFailure(step string, hr uintptr) {
 		return
 	}
 	toasts.failStep, toasts.failHR = step, hr
-	log.Print(hresultError("nsgo: "+step, hr))
+	logging.Errorf("%v", hresultError("nsgo: "+step, hr))
 }
 
 // toastNotifier returns the app's toast notifier, nil while it cannot be made:
@@ -244,7 +244,7 @@ func registerAUMID(id, name string) bool {
 			syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
 	}
 	if r != 0 {
-		log.Printf("nsgo: register AppUserModelId %s: %v", id, syscall.Errno(r))
+		logging.Errorf("nsgo: register AppUserModelId %s: %v", id, syscall.Errno(r))
 		return false
 	}
 	defer syscall.RegCloseKey(key)
@@ -252,7 +252,7 @@ func registerAUMID(id, name string) bool {
 		v := utf16Terminated(value)
 		if r, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(valName))), 0, syscall.REG_SZ,
 			uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2)); r != 0 {
-			log.Printf("nsgo: register AppUserModelId %s %s: %v", id, valName, syscall.Errno(r))
+			logging.Errorf("nsgo: register AppUserModelId %s %s: %v", id, valName, syscall.Errno(r))
 			return false
 		}
 		return true
@@ -372,7 +372,7 @@ func (w *window) notificationSetting() int {
 		hr := n.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))
 		status := notificationPermissionFromSetting(hr, setting)
 		if status == driver.NotificationsUnavailable {
-			log.Print(hresultError("nsgo: toast notifier setting", hr))
+			logging.Errorf("%v", hresultError("nsgo: toast notifier setting", hr))
 		}
 		return status
 	}
@@ -726,7 +726,7 @@ func (w *window) showToast(n driver.Notification) bool {
 	doc := toastDocument(n, launch)
 	factory := activationFactory("Windows.UI.Notifications.ToastNotification", &iidToastFactory)
 	if doc == nil || factory == nil {
-		log.Printf("nsgo: show toast %q: xml=%v factory=%v", n.ID, doc != nil, factory != nil)
+		logging.Errorf("nsgo: show toast %q: xml=%v factory=%v", n.ID, doc != nil, factory != nil)
 		doc.release()
 		factory.release()
 		return false
@@ -736,17 +736,17 @@ func (w *window) showToast(n driver.Notification) bool {
 	factory.release()
 	doc.release()
 	if failed(hr) {
-		log.Print(hresultError("nsgo: create toast", hr))
+		logging.Errorf("%v", hresultError("nsgo: create toast", hr))
 		return false
 	}
 	if !setToastIdentity(toast, &iidToastNotification2, n.ID) {
-		log.Printf("nsgo: show toast %q: failed to set tag/group", n.ID)
+		logging.Errorf("nsgo: show toast %q: failed to set tag/group", n.ID)
 		toast.release()
 		return false
 	}
 	entry := w.attachToastHandlers(toast, n.ID, launch, nil)
 	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
-		log.Print(hresultError("nsgo: show toast", hr))
+		logging.Errorf("%v", hresultError("nsgo: show toast", hr))
 		entry.release()
 		return false
 	}
@@ -1074,7 +1074,7 @@ func taskbar() *comObject {
 	}
 	if hr != taskbarFailure {
 		taskbarFailure = hr
-		log.Print(hresultError("nsgo: the shell's taskbar list cannot be made for the app's taskbar buttons", hr))
+		logging.Errorf("%v", hresultError("nsgo: the shell's taskbar list cannot be made for the app's taskbar buttons", hr))
 	}
 	return nil
 }

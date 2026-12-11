@@ -3,7 +3,6 @@
 package apple
 
 import (
-	"log"
 	"sync"
 	"unsafe"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -105,7 +105,7 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 	needsFaceID := objc.Send[int](ctx, sel("biometryType")) == 2 &&
 		(!it.On || objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)))
 	if needsFaceID && !privacy.DeclaresUsage("NSFaceIDUsageDescription") {
-		log.Printf("nsgo: biometric authentication needs NSFaceIDUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
+		logging.Errorf("nsgo: biometric authentication needs NSFaceIDUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
 		ctx.Send(selRelease)
 		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricFailure})
 		return

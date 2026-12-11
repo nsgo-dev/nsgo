@@ -4,12 +4,12 @@ package macos
 
 import (
 	"fmt"
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -57,7 +57,7 @@ var warnUndeclaredCameraOnce sync.Once
 
 func warnUndeclaredCamera() {
 	warnUndeclaredCameraOnce.Do(func() {
-		log.Printf("nsgo: a camera preview needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
+		logging.Errorf("nsgo: a camera preview needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
 	})
 }
 

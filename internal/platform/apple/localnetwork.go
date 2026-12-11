@@ -4,7 +4,6 @@ package apple
 
 import (
 	"fmt"
-	"log"
 	"math/bits"
 	"math/rand/v2"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -72,7 +72,7 @@ func RequestLocalNetwork(answer func(int)) {
 		return
 	}
 	if !privacy.DeclaresUsage(localNetworkUsageKey) {
-		log.Printf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", driver.PermissionLocalNetwork, localNetworkUsageKey)
+		logging.Errorf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", driver.PermissionLocalNetwork, localNetworkUsageKey)
 		answer(driver.PermissionUnavailable)
 		return
 	}
@@ -152,7 +152,7 @@ func (p *localNetworkProbe) failed(status int32) {
 		p.retried = true
 		p.whenActive(p.start)
 	case dnsServiceErrNoAuth:
-		log.Printf("nsgo: requesting %s needs %s in the app's NSBonjourServices, which nsgo build adds with %s", driver.PermissionLocalNetwork, appstartup.LocalNetworkProbeType, localNetworkUsageKey)
+		logging.Errorf("nsgo: requesting %s needs %s in the app's NSBonjourServices, which nsgo build adds with %s", driver.PermissionLocalNetwork, appstartup.LocalNetworkProbeType, localNetworkUsageKey)
 		p.finish(driver.PermissionUnavailable)
 	default:
 		p.finish(driver.PermissionUnknown)

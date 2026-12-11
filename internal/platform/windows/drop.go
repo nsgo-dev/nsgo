@@ -15,7 +15,6 @@ package windows
 // apartment, which OleInitialize makes, as WebView2 needs anyway.
 
 import (
-	"log"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -304,11 +304,11 @@ func (w *window) ensureOLE() bool {
 	const rpcEChangedMode = 0x80010106
 	hr := callOleInitialize()
 	if uint32(hr) == rpcEChangedMode {
-		log.Print("nsgo: file drops need a single-threaded COM apartment on the UI thread")
+		logging.Errorf("nsgo: file drops need a single-threaded COM apartment on the UI thread")
 		return false
 	}
 	if failed(hr) {
-		log.Print(hresultError("nsgo: OLE initialization failed", hr))
+		logging.Errorf("%v", hresultError("nsgo: OLE initialization failed", hr))
 		return false
 	}
 	w.oleInitialized = true
@@ -333,7 +333,7 @@ func (w *window) updateDrop() {
 		}
 		t := newDropTarget(w)
 		if hr := callRegisterDragDrop(w.hwnd, uintptr(unsafe.Pointer(t))); failed(hr) {
-			log.Print(hresultError("nsgo: the window cannot take file drops", hr))
+			logging.Errorf("%v", hresultError("nsgo: the window cannot take file drops", hr))
 			t.release()
 			return
 		}

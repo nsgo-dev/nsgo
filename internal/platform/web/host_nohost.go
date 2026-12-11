@@ -3,11 +3,11 @@
 package web
 
 import (
-	"log"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // connectHost applies the page host's appearance, locale and fontScale settings
@@ -20,7 +20,7 @@ func connectHost(global string, apply func(engine.HostEnvironment), onUnmount fu
 	}
 	bridge := js.Global().Get(global)
 	if bridge.Type() != js.TypeObject {
-		log.Printf("nsgo: the page names a host bridge, %s, it does not have", global)
+		logging.Warnf("nsgo: the page names a host bridge, %s, it does not have", global)
 		return engine.HostOptions{}, nil
 	}
 	settings := &engine.HostSettings{}

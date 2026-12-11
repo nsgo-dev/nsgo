@@ -2,13 +2,13 @@ package backend
 
 import (
 	"errors"
-	"log"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // launchFlags are the engine's command-line flags, which any build of an app takes, with one dash or two:
@@ -101,7 +101,7 @@ func (f *launchFlags) parse(args []string) []string {
 			continue
 		}
 		if err := f.set(name); err != nil {
-			log.Printf("nsgo: %s: %v", arg, err)
+			logging.Warnf("nsgo: %s: %v", arg, err)
 		}
 	}
 	return rest
@@ -170,7 +170,7 @@ func (f *launchFlags) apply(o *Options) {
 	}
 	o.Simulate = f.os
 	if f.os != "" && f.os != core.OSWeb && !simulates {
-		log.Print("nsgo: --nsgo-os: only a web build runs as another OS")
+		logging.Warnf("nsgo: --nsgo-os: only a web build runs as another OS")
 	}
 }
 

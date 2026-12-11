@@ -5,13 +5,13 @@ package windows
 import (
 	"errors"
 	"fmt"
-	"log"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
@@ -335,7 +335,7 @@ func receiveInstance(pipe uintptr) (launch, bool) {
 	})
 	if err != nil {
 		if errors.Is(err, errInstancePayloadTooLarge) {
-			log.Printf("nsgo: ignoring launch handoff: %v", err)
+			logging.Warnf("nsgo: ignoring launch handoff: %v", err)
 		}
 		return args, false
 	}

@@ -5,7 +5,6 @@ package windows
 import (
 	"context"
 	"image"
-	"log"
 	"math"
 	"slices"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -1259,7 +1259,7 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 			}
 			s.load = nil
 			if err != nil {
-				log.Printf("nsgo: canvas: image %s: %v", key, err)
+				logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 				return
 			}
 			s.pic = pic

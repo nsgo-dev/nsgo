@@ -4,13 +4,14 @@ package windows
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
@@ -91,7 +92,7 @@ func loginTurnedOff(approved []byte) bool {
 
 func setLaunchAtLogin(on bool, id string) {
 	if err := setLoginEntry(on, id); err != nil {
-		log.Printf("nsgo: launch at login: %v", err)
+		logging.Errorf("nsgo: launch at login: %v", err)
 	}
 }
 

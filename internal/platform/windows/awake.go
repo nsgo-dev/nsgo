@@ -3,12 +3,12 @@
 package windows
 
 import (
-	"log"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -126,12 +126,12 @@ func createPowerRequest(req driver.KeepAwake) uintptr {
 	ctx := reasonContext{version: powerRequestContextVersion, flags: powerRequestContextSimpleString, reason: wide(req.Reason)}
 	h, _, err := powerCreateRequest.Call(uintptr(unsafe.Pointer(&ctx)))
 	if h == 0 || h == uintptr(syscall.InvalidHandle) {
-		log.Printf("nsgo: keep awake: PowerCreateRequest: %v", err)
+		logging.Errorf("nsgo: keep awake: PowerCreateRequest: %v", err)
 		return 0
 	}
 	for _, kind := range powerRequestKinds(req.Display) {
 		if r, _, err := powerSetRequest.Call(h, kind); r == 0 {
-			log.Printf("nsgo: keep awake: PowerSetRequest(%d): %v", kind, err)
+			logging.Errorf("nsgo: keep awake: PowerSetRequest(%d): %v", kind, err)
 		}
 	}
 	return h

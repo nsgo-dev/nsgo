@@ -15,7 +15,6 @@ package windows
 // own input from Windows.
 
 import (
-	"log"
 	"math"
 	"slices"
 	"sync/atomic"
@@ -23,6 +22,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -101,7 +101,7 @@ func (w *window) makeComponent(id driver.NodeID, name string) *component {
 	if factory == nil {
 		if !w.missing[name] {
 			w.missing[name] = true
-			log.Printf("nsgo: no native component is registered as %q: it shows an empty box", name)
+			logging.Warnf("nsgo: no native component is registered as %q: it shows an empty box", name)
 		}
 		return c
 	}
@@ -146,7 +146,7 @@ func (w *window) adopt(hwnd uintptr) {
 	style = style&^wsPopup | wsChild | wsClipSiblings
 	setWindowLongPtrW.Call(hwnd, gwlStyle, style)
 	if r, _, err := setParent.Call(hwnd, w.hwnd); r == 0 {
-		log.Printf("nsgo: cannot host a native component's window: %v", err)
+		logging.Errorf("nsgo: cannot host a native component's window: %v", err)
 	}
 	showWindow.Call(hwnd, swHide)
 }

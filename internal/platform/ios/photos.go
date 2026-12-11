@@ -4,7 +4,6 @@ package ios
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
@@ -64,7 +64,7 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 	}
 	// iOS ends an app that asks for the photo library without a reason in its Info.plist.
 	if !privacy.DeclaresUsage("NSPhotoLibraryAddUsageDescription") {
-		log.Printf("nsgo: SavePhoto needs NSPhotoLibraryAddUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
+		logging.Errorf("nsgo: SavePhoto needs NSPhotoLibraryAddUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
 		answer(false, "", "the app declares no NSPhotoLibraryAddUsageDescription")
 		return
 	}

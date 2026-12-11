@@ -4,7 +4,6 @@ package linux
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // GtkRecentData mirrors GTK's public metadata structure. AppName is the stable app ID rather than a window title, so another app never shares its history.
@@ -76,7 +77,7 @@ func (w *window) recentFile(path string, clear bool) {
 		}
 	}
 	if err != nil {
-		log.Printf("nsgo: recent files: %v", err)
+		logging.Errorf("nsgo: recent files: %v", err)
 	}
 }
 

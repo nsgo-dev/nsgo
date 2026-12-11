@@ -4,7 +4,6 @@ package linux
 
 import (
 	"image"
-	"log"
 	"math"
 	"runtime"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
@@ -185,13 +185,13 @@ func newCanvasGL() uintptr {
 	var gerr uintptr
 	ctx := gdkDisplayCreateGLContext(display, &gerr)
 	if ctx == 0 {
-		log.Printf("nsgo: canvas shader: no GL context: %s", gErrorMessage(gerr))
+		logging.Errorf("nsgo: canvas shader: no GL context: %s", gErrorMessage(gerr))
 		return 0
 	}
 	const both = 1 | 2 // GDK_GL_API_GL | GDK_GL_API_GLES
 	gdkGLContextSetAllowedAPI(ctx, both)
 	if !gdkGLContextRealize(ctx, &gerr) {
-		log.Printf("nsgo: canvas shader: GL context: %s", gErrorMessage(gerr))
+		logging.Errorf("nsgo: canvas shader: GL context: %s", gErrorMessage(gerr))
 		gObjectUnref(ctx)
 		return 0
 	}
@@ -312,7 +312,7 @@ func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
 			return def, c, pb, useES
 		}
 	}
-	log.Printf("nsgo: canvas shader: headless EGL unavailable (error %#x)", eglHeadlessError())
+	logging.Errorf("nsgo: canvas shader: headless EGL unavailable (error %#x)", eglHeadlessError())
 	return 0, 0, 0, false
 }
 
@@ -383,7 +383,7 @@ func (s *canvasGLState) program(p *driver.ShaderProgram) *canvasGLProgram {
 			buf := make([]byte, 4096)
 			var n int32
 			glGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
-			log.Printf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
+			logging.Errorf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
 			glDeleteShader(sh)
 			return 0
 		}
@@ -405,7 +405,7 @@ func (s *canvasGLState) program(p *driver.ShaderProgram) *canvasGLProgram {
 		buf := make([]byte, 4096)
 		var n int32
 		glGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
-		log.Printf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
+		logging.Errorf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
 		glDeleteProgram(prog)
 		return nil
 	}

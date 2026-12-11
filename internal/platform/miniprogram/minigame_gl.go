@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	goimage "image"
-	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -182,7 +182,7 @@ func (gm *game) openGL() bool {
 		err = gm.probeWebGL2()
 	}
 	if err != nil {
-		log.Printf("nsgo: the screen draws in 2D, without shader or GPU views: %v", err)
+		logging.Errorf("nsgo: the screen draws in 2D, without shader or GPU views: %v", err)
 		return false
 	}
 	gl := gm.screen.Call("getContext", "webgl2", screenAttributes)
@@ -192,7 +192,7 @@ func (gm *game) openGL() bool {
 	sg := &screenWebGL{gm: gm, gl: gl, views: map[*view]*glView{}, textures: map[any]*passTexture{}, pixels: map[*goimage.RGBA]*passTexture{}}
 	if !sg.linkBlit() {
 		// The probe linked this program, so the screen's context differs from the probe's; it is WebGL's now, and nothing can draw on it.
-		log.Printf("nsgo: the screen's WebGL 2 context does not link the program that draws on it")
+		logging.Errorf("nsgo: the screen's WebGL 2 context does not link the program that draws on it")
 	}
 	sg.layer = gm.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
 	// The layer is offscreen, which the friend ranking's shared canvas may not be drawn onto: GL draws the ranking (glRanking).
@@ -806,7 +806,7 @@ func (sg *screenWebGL) linkProgram(what, vertex, fragment string, attributes []s
 		gl.Call("shaderSource", sh, src)
 		gl.Call("compileShader", sh)
 		if !gl.Call("getShaderParameter", sh, gl.Get("COMPILE_STATUS")).Truthy() {
-			log.Printf("nsgo: %s: WebGL: %s", what, gl.Call("getShaderInfoLog", sh).String())
+			logging.Errorf("nsgo: %s: WebGL: %s", what, gl.Call("getShaderInfoLog", sh).String())
 			gl.Call("deleteShader", sh)
 			return js.Null()
 		}
@@ -826,7 +826,7 @@ func (sg *screenWebGL) linkProgram(what, vertex, fragment string, attributes []s
 	gl.Call("deleteShader", vs)
 	gl.Call("deleteShader", fs)
 	if !gl.Call("getProgramParameter", prog, gl.Get("LINK_STATUS")).Truthy() {
-		log.Printf("nsgo: %s: WebGL: %s", what, gl.Call("getProgramInfoLog", prog).String())
+		logging.Errorf("nsgo: %s: WebGL: %s", what, gl.Call("getProgramInfoLog", prog).String())
 		gl.Call("deleteProgram", prog)
 		return js.Null()
 	}

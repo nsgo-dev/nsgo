@@ -5,7 +5,6 @@ package windows
 import (
 	"context"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +16,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
@@ -84,7 +84,7 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 	dll, err := syscall.LoadDLL(filepath.Join(filepath.Dir(exe), "WinSparkle.dll"))
 	if err != nil {
 		winUpdateFailure = "updates: this direct build's WinSparkle.dll could not be loaded: " + err.Error()
-		log.Printf("nsgo: %s", winUpdateFailure)
+		logging.Errorf("nsgo: %s", winUpdateFailure)
 		return
 	}
 	var keep []any
@@ -101,7 +101,7 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 	call := func(name string, args ...uintptr) uintptr {
 		p, err := dll.FindProc(name)
 		if err != nil {
-			log.Printf("nsgo: WinSparkle.dll: %v", err)
+			logging.Errorf("nsgo: WinSparkle.dll: %v", err)
 			return 0
 		}
 		r, _, _ := p.Call(args...)
@@ -113,7 +113,7 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 	winUpdateConfig.Feed = updates.ChannelFeed(c.Feed, winFeedChannel)
 	call("win_sparkle_set_appcast_url", cstr(winUpdateConfig.Feed))
 	if call("win_sparkle_set_eddsa_public_key", cstr(c.Key)) == 0 {
-		log.Printf("nsgo: WinSparkle refuses updates.key's public key: it installs no update")
+		logging.Errorf("nsgo: WinSparkle refuses updates.key's public key: it installs no update")
 	}
 	call("win_sparkle_set_app_details", wstr(c.App), wstr(c.App), wstr(c.Version))
 	if c.Build != "" && c.Build != c.Version {
@@ -305,7 +305,7 @@ func (w *window) setUpdatePreference(p *driver.UpdatePreference) {
 	}
 	if p.Channel != nil && winSparkle != nil && *p.Channel != winUpdateChannel {
 		if err := writeChannel(winSparkleRegistry(winUpdateConfig), *p.Channel); err != nil {
-			log.Printf("nsgo: updates: %v", err)
+			logging.Errorf("nsgo: updates: %v", err)
 		} else {
 			winUpdateChannel = *p.Channel
 			winUpdateGeneration++

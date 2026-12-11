@@ -3,12 +3,12 @@
 package windows
 
 import (
-	"log"
 	"os"
 	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // The app's Jump List (core.Scope.SetDockMenu) and recent documents (core.Scope.AddRecentFile).
@@ -59,7 +59,7 @@ func setProcessAppUserModelID(id string) {
 		return
 	}
 	if hr, _, _ := setCurrentProcessExplicitAppUserModelID.Call(uintptr(unsafe.Pointer(wide(id)))); failed(hr) {
-		log.Printf("nsgo: SetCurrentProcessExplicitAppUserModelID: %#x", uint32(hr))
+		logging.Errorf("nsgo: SetCurrentProcessExplicitAppUserModelID: %#x", uint32(hr))
 	}
 }
 
@@ -89,7 +89,7 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	if w.opts.ID != "" {
 		appID = wide(w.opts.ID)
 		if hr := list.call(destinationListSetAppID, uintptr(unsafe.Pointer(appID))); failed(hr) {
-			log.Printf("nsgo: Jump List: SetAppID: %#x", uint32(hr))
+			logging.Errorf("nsgo: Jump List: SetAppID: %#x", uint32(hr))
 			return
 		}
 	}
@@ -99,13 +99,13 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		log.Printf("nsgo: Jump List: %v", err)
+		logging.Errorf("nsgo: Jump List: %v", err)
 		return
 	}
 	var slots uint32
 	var removed *comObject
 	if hr := list.call(destinationListBeginList, uintptr(unsafe.Pointer(&slots)), uintptr(unsafe.Pointer(&iidObjectArray)), uintptr(unsafe.Pointer(&removed))); failed(hr) {
-		log.Printf("nsgo: Jump List: BeginList: %#x", uint32(hr))
+		logging.Errorf("nsgo: Jump List: BeginList: %#x", uint32(hr))
 		return
 	}
 	removed.release()
@@ -128,7 +128,7 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 		step, hr = "CommitList", list.call(destinationListCommitList)
 	}
 	if failed(hr) {
-		log.Printf("nsgo: Jump List: %s: %#x", step, uint32(hr))
+		logging.Errorf("nsgo: Jump List: %s: %#x", step, uint32(hr))
 		list.call(destinationListAbortList)
 	}
 }
@@ -176,7 +176,7 @@ func (w *window) recentFile(path string, clearRecent bool) {
 	defer dests.release()
 	if w.opts.ID != "" {
 		if hr := dests.call(applicationDestinationsSetAppID, uintptr(unsafe.Pointer(wide(w.opts.ID)))); failed(hr) {
-			log.Printf("nsgo: recent documents: SetAppID: %#x", uint32(hr))
+			logging.Errorf("nsgo: recent documents: SetAppID: %#x", uint32(hr))
 			return
 		}
 	}
@@ -188,7 +188,7 @@ func newCOMObject(clsid, iid *guid) *comObject {
 	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(clsid)), 0, clsctxInprocServer,
 		uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&object)))
 	if failed(hr) {
-		log.Printf("nsgo: CoCreateInstance: %#x", uint32(hr))
+		logging.Errorf("nsgo: CoCreateInstance: %#x", uint32(hr))
 		return nil
 	}
 	return object

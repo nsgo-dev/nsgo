@@ -5,7 +5,6 @@ package linux
 import (
 	"context"
 	"fmt"
-	"log"
 	"math"
 	"runtime"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
@@ -154,7 +154,7 @@ func loadGPUFuncs() bool {
 			}
 			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 			if err != nil {
-				log.Printf("nsgo: gpu: %v", err)
+				logging.Errorf("nsgo: gpu: %v", err)
 				return false
 			}
 			ok := true
@@ -261,7 +261,7 @@ func loadGPUFuncs() bool {
 			opt(&glGetGraphicsResetStatusKHR, "glGetGraphicsResetStatusKHR")
 
 			if !ok {
-				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
+				logging.Errorf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
 				return false
 			}
 			return true

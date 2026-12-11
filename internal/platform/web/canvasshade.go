@@ -4,12 +4,12 @@ package web
 
 import (
 	goimage "image"
-	"log"
 	"strconv"
 	"syscall/js"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvas2d"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -347,7 +347,7 @@ func (g *canvasGL) link(p *driver.ShaderProgram) *canvasProgram {
 		gl.Call("shaderSource", sh, src)
 		gl.Call("compileShader", sh)
 		if !gl.Call("getShaderParameter", sh, gl.Get("COMPILE_STATUS")).Truthy() {
-			log.Printf("nsgo: canvas shader: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
+			logging.Errorf("nsgo: canvas shader: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
 			gl.Call("deleteShader", sh)
 			return js.Null()
 		}
@@ -367,7 +367,7 @@ func (g *canvasGL) link(p *driver.ShaderProgram) *canvasProgram {
 	gl.Call("deleteShader", vs)
 	gl.Call("deleteShader", fs)
 	if !gl.Call("getProgramParameter", prog, gl.Get("LINK_STATUS")).Truthy() {
-		log.Printf("nsgo: canvas shader: WebGL: %s", gl.Call("getProgramInfoLog", prog).String())
+		logging.Errorf("nsgo: canvas shader: WebGL: %s", gl.Call("getProgramInfoLog", prog).String())
 		gl.Call("deleteProgram", prog)
 		return cp
 	}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const devReadyEnv = "NSGO_DEV_READY_ID"
@@ -170,7 +170,7 @@ func (w *devStateWriter) stateBodies(batch map[string]json.RawMessage) (bodies [
 					w.tooLarge = map[string]bool{}
 				}
 				w.tooLarge[k] = true
-				log.Printf("nsgo dev: not keeping state %q across restarts: %v", k, err)
+				logging.Warnf("nsgo dev: not keeping state %q across restarts: %v", k, err)
 			}
 			continue
 		}
@@ -208,7 +208,7 @@ func (w *devStateWriter) send(method string, body []byte) error {
 		return nil
 	}()
 	if err != nil && !w.failing {
-		log.Printf("nsgo dev: saving state for the next restart failed, retrying: %v", err)
+		logging.Errorf("nsgo dev: saving state for the next restart failed, retrying: %v", err)
 	}
 	w.failing = err != nil
 	return err

@@ -4,13 +4,13 @@ package windows
 
 import (
 	"image"
-	"log"
 	"math"
 	"slices"
 	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
@@ -189,7 +189,7 @@ func (g *gfx) program(prog *driver.ShaderProgram) *d3dProgram {
 		uintptr(unsafe.Pointer(&p.vs)))) ||
 		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
 			uintptr(unsafe.Pointer(&p.ps)))) {
-		log.Printf("nsgo: shader: Direct3D cannot make the shaders")
+		logging.Errorf("nsgo: shader: Direct3D cannot make the shaders")
 		return nil
 	}
 	p.offsets, p.size = hlsl.UniformLanes(ir)
@@ -209,7 +209,7 @@ func compileHLSL(src, entry, target string) ([]byte, bool) {
 	bc, diag := compileHLSLDetailed(src, entry, target)
 	if diag != "" || len(bc) == 0 {
 		if diag != "" {
-			log.Printf("nsgo: shader: HLSL: %s", diag)
+			logging.Errorf("nsgo: shader: HLSL: %s", diag)
 		}
 		return nil, false
 	}

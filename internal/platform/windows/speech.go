@@ -3,11 +3,11 @@
 package windows
 
 import (
-	"log"
 	"sync"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Speech recognition through WinRT's Windows.Media.SpeechRecognition.SpeechRecognizer and its ContinuousRecognitionSession: one session in the process at a time, a new one aborting the one before. Its state is the UI thread's; WinRT completion and session callbacks run on worker threads and post extracted values back to the window.
@@ -281,7 +281,7 @@ func (run *speechRun) begin(lang string) {
 
 	var compileOp *comObject
 	if hr := rec.call(speechCompileConstraintsAsync, uintptr(unsafe.Pointer(&compileOp))); failed(hr) || compileOp == nil {
-		log.Print(hresultError("nsgo: speech: CompileConstraintsAsync", hr))
+		logging.Errorf("%v", hresultError("nsgo: speech: CompileConstraintsAsync", hr))
 		run.fail(speechHResultError(hr))
 		return
 	}
@@ -332,7 +332,7 @@ func (run *speechRun) startListening() {
 	var startOp *comObject
 	hr := run.session.call(continuousStartAsync, uintptr(unsafe.Pointer(&startOp)))
 	if failed(hr) || startOp == nil {
-		log.Print(hresultError("nsgo: speech: ContinuousRecognitionSession.StartAsync", hr))
+		logging.Errorf("%v", hresultError("nsgo: speech: ContinuousRecognitionSession.StartAsync", hr))
 		run.fail(speechHResultError(hr))
 		return
 	}

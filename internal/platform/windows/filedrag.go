@@ -5,11 +5,11 @@ package windows
 // Files dragged out of the app: a mouse drag on a view whose props carry DragFiles becomes an OLE drag, where its pan would activate. The shell makes the data object from the files' item IDs (an IShellItemArray bound to BHID_DataObject), so it carries CF_HDROP, the shell's ID lists and file contents as Explorer's own drags do, and SHDoDragDrop runs the drag with the shell's drop source and drag image. It offers Copy and Link, and Move when DragFilesMove. SHDoDragDrop returns when the drag ends: the effect the destination took, or, for an optimized move, the shell's "Performed DropEffect", goes to the view.
 
 import (
-	"log"
 	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -58,7 +58,7 @@ func (w *window) dragFilesOut(v *view) {
 	hr, _, _ := shDoDragDrop.Call(w.hwnd, data.ptr(), 0, uintptr(allowed), uintptr(unsafe.Pointer(&effect)))
 	if hr != dragdropSDrop {
 		if failed(hr) {
-			log.Print(hresultError("nsgo: dragging files out failed", hr))
+			logging.Errorf("%v", hresultError("nsgo: dragging files out failed", hr))
 		}
 		return
 	}
@@ -97,7 +97,7 @@ func shellDataObject(paths []string) *comObject {
 		}
 		var id uintptr
 		if hr, _, _ := shParseDisplayName.Call(uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&id)), 0, 0); failed(hr) || id == 0 {
-			log.Print(hresultError("nsgo: a dragged file cannot be found: "+path, hr))
+			logging.Errorf("%v", hresultError("nsgo: a dragged file cannot be found: "+path, hr))
 			continue
 		}
 		ids = append(ids, id)
@@ -107,13 +107,13 @@ func shellDataObject(paths []string) *comObject {
 	}
 	var items *comObject
 	if hr, _, _ := shCreateShellItemArrayFromIDLists.Call(uintptr(len(ids)), uintptr(unsafe.Pointer(&ids[0])), uintptr(unsafe.Pointer(&items))); failed(hr) || items == nil {
-		log.Print(hresultError("nsgo: the dragged files cannot be listed", hr))
+		logging.Errorf("%v", hresultError("nsgo: the dragged files cannot be listed", hr))
 		return nil
 	}
 	defer items.release()
 	var data *comObject
 	if hr := items.call(shellItemArrayBindToHandler, 0, uintptr(unsafe.Pointer(&bhidDataObject)), uintptr(unsafe.Pointer(&iidDataObject)), uintptr(unsafe.Pointer(&data))); failed(hr) || data == nil {
-		log.Print(hresultError("nsgo: the dragged files have no data object", hr))
+		logging.Errorf("%v", hresultError("nsgo: the dragged files have no data object", hr))
 		return nil
 	}
 	return data

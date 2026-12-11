@@ -5,12 +5,12 @@ package miniprogram
 import (
 	"errors"
 	"fmt"
-	"log"
 	"path"
 	"strings"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Services are the mini program's own: alerts and action sheets are the
@@ -516,7 +516,7 @@ func (st *storage) Load() (entries map[string]string, err error) {
 
 func (st *storage) Write(c driver.StorageChange) {
 	if err := st.WriteErr(c); err != nil {
-		log.Printf("nsgo: the app's storage could not be written: %v", err)
+		logging.Errorf("nsgo: the app's storage could not be written: %v", err)
 	}
 }
 

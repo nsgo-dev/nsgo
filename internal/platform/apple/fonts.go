@@ -4,11 +4,11 @@ package apple
 
 import (
 	"errors"
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego"
 
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -25,11 +25,11 @@ func RegisterFonts(paths []string) {
 	for _, path := range paths {
 		data, err := imageload.ReadResource(path)
 		if err != nil || len(data) == 0 {
-			log.Printf("nsgo: font %s: %v", path, err)
+			logging.Errorf("nsgo: font %s: %v", path, err)
 			continue
 		}
 		if err := RegisterFont(data); err != nil {
-			log.Printf("nsgo: font %s: %v", path, err)
+			logging.Errorf("nsgo: font %s: %v", path, err)
 		}
 	}
 }

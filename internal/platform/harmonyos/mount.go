@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"log"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -688,7 +688,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 			}
 			if !m.droppedNative[it.Native().Component] {
 				m.droppedNative[it.Native().Component] = true
-				log.Printf("nsgo harmony: native component %q has no renderer", it.Native().Component)
+				logging.Warnf("nsgo harmony: native component %q has no renderer", it.Native().Component)
 			}
 			break
 		}
@@ -885,7 +885,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		// once on the device too, so a view that never draws has a trace.
 		if !m.dropped[it.Kind] {
 			m.dropped[it.Kind] = true
-			log.Printf("nsgo harmony: mount item %v has no renderer yet (see items_test.go)", it.Kind)
+			logging.Warnf("nsgo harmony: mount item %v has no renderer yet (see items_test.go)", it.Kind)
 		}
 	}
 }
@@ -895,7 +895,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 func (m *mounter) alert(a *driver.AlertConfig) {
 	data, err := marshalAlert(a, m.language)
 	if err != nil {
-		log.Printf("nsgo harmony: alert %d: %v", a.ID, err)
+		logging.Errorf("nsgo harmony: alert %d: %v", a.ID, err)
 		return
 	}
 	m.s.bridge.Call("alert", string(data))

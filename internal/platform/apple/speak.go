@@ -3,7 +3,6 @@
 package apple
 
 import (
-	"log"
 	"strings"
 	"sync"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Speaking speaks text for macOS, iOS, tvOS and watchOS with AVSpeechSynthesizer: one synthesizer in the process, as there is one audio output, which speaks one utterance at a time, a new one stopping the one before. Its state is the main thread's; the delegate's reports hop there.
@@ -178,7 +178,7 @@ func speakVoice(lang, id string) (objc.ID, string) {
 		if v := class.Send(sel("voiceWithIdentifier:"), NSString(id)); v != 0 && GoString(v.Send(sel("identifier"))) == id {
 			return v, ""
 		}
-		log.Printf("nsgo: speak: no voice %q", id)
+		logging.Warnf("nsgo: speak: no voice %q", id)
 		return 0, driver.SpeakVoiceUnavailable
 	}
 	if v := class.Send(sel("voiceWithLanguage:"), NSString(lang)); v != 0 {

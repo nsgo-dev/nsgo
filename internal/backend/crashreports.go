@@ -3,12 +3,12 @@
 package backend
 
 import (
-	"log"
 	"runtime"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/crashreport"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 func startCrashReports() func() {
@@ -19,7 +19,7 @@ func startCrashReports() func() {
 	}
 	stop, err := crashreport.Capture(logs, app.Version, app.Build)
 	if err != nil {
-		log.Printf("nsgo: cannot capture fatal Go diagnostics: %v", err)
+		logging.Errorf("nsgo: cannot capture fatal Go diagnostics: %v", err)
 		return func() {}
 	}
 	stopNative := captureNativeCrashes(func(kind, trace string) {

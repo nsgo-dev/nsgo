@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"log"
 	"math"
 	"sync"
 	"unsafe"
@@ -14,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 )
 
@@ -265,7 +265,7 @@ func compressedCanvasPipeline() objc.ID {
 		var errObj objc.ID
 		lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(metalCompressedCanvasSrc), objc.ID(0), unsafe.Pointer(&errObj))
 		if lib == 0 {
-			log.Printf("nsgo: compressed canvas: Metal compile: %s", errorText(errObj))
+			logging.Errorf("nsgo: compressed canvas: Metal compile: %s", errorText(errObj))
 			return
 		}
 		defer lib.Send(selRelease)
@@ -288,7 +288,7 @@ func compressedCanvasPipeline() objc.ID {
 		errObj = 0
 		state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 		if state == 0 {
-			log.Printf("nsgo: compressed canvas: Metal pipeline: %s", errorText(errObj))
+			logging.Errorf("nsgo: compressed canvas: Metal pipeline: %s", errorText(errObj))
 			return
 		}
 		built = state

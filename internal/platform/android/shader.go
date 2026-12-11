@@ -4,9 +4,9 @@ package android
 
 import (
 	"image"
-	"log"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
@@ -248,7 +248,7 @@ func writeShader(w *writer, sh *driver.Shader, it shaderItem) {
 		n := 4 * width * height
 		if n > maxShaderPixels {
 			if i < len(it.pixels) && it.pixels[i] {
-				log.Printf("nsgo: shader: an image of %d by %d pixels is over the %d MiB the Android runtime takes", width, height, maxShaderPixels>>20)
+				logging.Warnf("nsgo: shader: an image of %d by %d pixels is over the %d MiB the Android runtime takes", width, height, maxShaderPixels>>20)
 			}
 			w.byte(shaderImageNone)
 			continue

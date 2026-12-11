@@ -4,7 +4,6 @@ package linux
 
 import (
 	"image"
-	"log"
 	"slices"
 	"strconv"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
@@ -170,7 +170,7 @@ func loadGLFuncs() bool {
 		loadGLFuncsVal = func() bool {
 			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 			if err != nil {
-				log.Printf("nsgo: shader: %v", err)
+				logging.Errorf("nsgo: shader: %v", err)
 				return false
 			}
 			ok := true
@@ -223,7 +223,7 @@ func loadGLFuncs() bool {
 			fn(&glTexSubImage2D, "glTexSubImage2D")
 			fn(&glTexParameteri, "glTexParameteri")
 			if !ok {
-				log.Printf("nsgo: shader: libepoxy lacks GL functions")
+				logging.Errorf("nsgo: shader: libepoxy lacks GL functions")
 				return false
 			}
 			return true
@@ -553,7 +553,7 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 			buf := make([]byte, 4096)
 			var n int32
 			glGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
-			log.Printf("nsgo: shader: GL: %s", buf[:max(n, 0)])
+			logging.Errorf("nsgo: shader: GL: %s", buf[:max(n, 0)])
 			glDeleteShader(sh)
 			return 0
 		}
@@ -575,7 +575,7 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 		buf := make([]byte, 4096)
 		var n int32
 		glGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
-		log.Printf("nsgo: shader: GL: %s", buf[:max(n, 0)])
+		logging.Errorf("nsgo: shader: GL: %s", buf[:max(n, 0)])
 		glDeleteProgram(prog)
 		return false
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/menuspeech"
 )
 
@@ -400,7 +400,7 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 	if v.web == nil {
 		v.web = &web{config: *c}
 		if err := openWebKit(); err != nil {
-			webWarned.Do(func() { log.Printf("nsgo: WebView is not available: %v; it shows a placeholder", err) })
+			webWarned.Do(func() { logging.Errorf("nsgo: WebView is not available: %v; it shows a placeholder", err) })
 			w.host(v, &v.web.hosted, webPlaceholder(), false)
 			return
 		}
@@ -648,7 +648,7 @@ func (w *window) webSessionFor(dataStore string) uintptr {
 	}
 	data, cache := webStoreFolders(w.appID, dataStore)
 	if err := os.MkdirAll(data, 0o755); err != nil {
-		log.Printf("nsgo: web view: %v", err)
+		logging.Errorf("nsgo: web view: %v", err)
 	}
 	s := webkitNetworkSessionNew(cstr(data), cstr(cache))
 	gSignalConnect(s, "download-started", cbWebDownloadStarted, 0)

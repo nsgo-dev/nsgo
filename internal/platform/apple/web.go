@@ -5,7 +5,6 @@ package apple
 import (
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	neturl "net/url"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -360,12 +360,12 @@ var usageKeys = [...]struct {
 // grants it and the app declares why, logging what is missing.
 func (w *Web) mayCapture(want driver.WebMedia) bool {
 	if !w.config.Media.Allows(want) {
-		log.Print("nsgo: a web view's page asked for a device its WebView's Media leaves out")
+		logging.Warnf("nsgo: a web view's page asked for a device its WebView's Media leaves out")
 		return false
 	}
 	for _, u := range usageKeys {
 		if want&u.media != 0 && !privacy.DeclaresUsage(u.key) {
-			log.Printf("nsgo: a web view's page needs %s in the app's Info.plist (nsgo.yaml's apple.info)", u.key)
+			logging.Errorf("nsgo: a web view's page needs %s in the app's Info.plist (nsgo.yaml's apple.info)", u.key)
 			return false
 		}
 	}
@@ -525,7 +525,7 @@ func (w *Web) make() {
 	for name := range w.config.SchemeHandlers {
 		// WebKit raises NSInvalidArgumentException, which ends the app, for a scheme it handles itself: core refuses those, and this keeps a later WebKit's own from ending it.
 		if objc.Send[bool](objc.ID(Class("WKWebView")), sel("handlesURLScheme:"), NSString(name)) {
-			log.Printf("nsgo: WebKit handles the %q scheme itself: the web view does not serve it", name)
+			logging.Warnf("nsgo: WebKit handles the %q scheme itself: the web view does not serve it", name)
 			continue
 		}
 		schemeHandlers[w.handler] = w

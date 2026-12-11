@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"log"
 	"math"
 	"os"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -1475,7 +1475,7 @@ func (s *surface) fallbackScreenshot() []byte {
 	}
 	bounds := objc.Send[apple.CGRect](v, selBounds)
 	screenshotFallbackOnce.Do(func() {
-		log.Printf("nsgo: macOS composited screenshot unavailable; falling back to cacheDisplayInRect: (shadows, animations and visual effects may be missing)")
+		logging.Warnf("nsgo: macOS composited screenshot unavailable; falling back to cacheDisplayInRect: (shadows, animations and visual effects may be missing)")
 	})
 	rep := v.Send(sel("bitmapImageRepForCachingDisplayInRect:"), bounds)
 	if s.closed || rep == 0 {

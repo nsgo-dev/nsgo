@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"net/url"
 	"os"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -729,7 +729,7 @@ func (a *Audio) startEngine() objc.ID {
 		a.epoch++
 		var nsErr objc.ID
 		if !objc.Send[bool](a.engine, sel("startAndReturnError:"), unsafe.Pointer(&nsErr)) {
-			log.Print("nsgo: " + describeError(nsErr, "the audio engine did not start"))
+			logging.Errorf("nsgo: %s", describeError(nsErr, "the audio engine did not start"))
 			return 0
 		}
 	}
@@ -1079,7 +1079,7 @@ func (a *Audio) holdForSounds() {
 	}
 	release, err := audiosession.Hold(audiosession.Ambient)
 	if err != nil {
-		log.Print("nsgo: cannot set and activate the audio session for a sound")
+		logging.Errorf("nsgo: cannot set and activate the audio session for a sound")
 		return
 	}
 	a.soundsHeld = release
@@ -1663,7 +1663,7 @@ func (p *audioPlayer) hold() {
 	}
 	release, err := audiosession.Hold(level)
 	if err != nil {
-		log.Print("nsgo: cannot set and activate the audio session for a player")
+		logging.Errorf("nsgo: cannot set and activate the audio session for a player")
 		return
 	}
 	p.release = release

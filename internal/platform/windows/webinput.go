@@ -4,10 +4,10 @@ package windows
 
 import (
 	"encoding/json"
-	"log"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // sendInput delivers trusted user input to the WebView2 page: pointer input through ICoreWebView2CompositionController::SendMouseInput, or WebView2's DevTools Input.dispatchMouseEvent when it holds Alt or the Windows key, and keys and text through its Input.dispatchKeyEvent, taking keyboard focus first as a real click does.
@@ -40,7 +40,7 @@ func (wv *webView) sendInput(in driver.WebInput) {
 	case driver.WebInputText, driver.WebInputKey:
 		events := webKeyEventsForInput(in)
 		if in.Kind == driver.WebInputKey && events == nil {
-			log.Printf("nsgo: Windows web views have no key %q", in.Key)
+			logging.Warnf("nsgo: Windows web views have no key %q", in.Key)
 		}
 		for _, ev := range events {
 			params, err := json.Marshal(ev)

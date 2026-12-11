@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"log"
 	"math"
 	"slices"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
@@ -442,7 +442,7 @@ func soundMixerTo(output string) *soundMixer {
 		soundCaps + " ! audioconvert ! audioresample ! " + output
 	pipeline, message := soundPipeline(desc)
 	if pipeline == 0 {
-		log.Print("nsgo: sound output: ", message)
+		logging.Errorf("nsgo: sound output: %v", message)
 		return nil
 	}
 	m := &soundMixer{
@@ -616,7 +616,7 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 		if bin != 0 {
 			gstObjectUnref(bin)
 		}
-		log.Print("nsgo: sound voice: ", soundError(gerr))
+		logging.Errorf("nsgo: sound voice: %v", soundError(gerr))
 		return soundVoice{}, false
 	}
 	if gstBinAdd(m.pipeline, bin) == 0 {

@@ -4,13 +4,14 @@ package audiosession
 
 import (
 	"errors"
-	"log"
 	"runtime"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
@@ -114,7 +115,7 @@ func setCategory(shared objc.ID, c category) bool {
 func restore(shared objc.ID) {
 	objc.Send[bool](shared, sel("setActive:withOptions:error:"), false, uint(notifyOthers), objc.ID(0))
 	if !setCategory(shared, system.before) {
-		log.Print("nsgo: cannot restore the audio session")
+		logging.Errorf("nsgo: cannot restore the audio session")
 	}
 	for _, id := range []objc.ID{system.before.category, system.before.mode} {
 		if id != 0 {

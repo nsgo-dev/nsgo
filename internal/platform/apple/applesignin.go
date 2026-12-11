@@ -3,13 +3,13 @@
 package apple
 
 import (
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -193,7 +193,7 @@ func appleSignInError(code int) string {
 	case asAuthorizationErrorCanceled:
 		return driver.AppleSignInCancelled
 	case asAuthorizationErrorUnknown:
-		log.Printf("nsgo: Sign in with Apple failed (ASAuthorizationErrorUnknown): the app needs the com.apple.developer.applesignin entitlement (nsgo.yaml's apple.sign_in_with_apple) and the device an Apple Account")
+		logging.Errorf("nsgo: Sign in with Apple failed (ASAuthorizationErrorUnknown): the app needs the com.apple.developer.applesignin entitlement (nsgo.yaml's apple.sign_in_with_apple) and the device an Apple Account")
 	}
 	return driver.AppleSignInFailed
 }

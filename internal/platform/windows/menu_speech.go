@@ -3,11 +3,11 @@
 package windows
 
 import (
-	"log"
 	"strings"
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // menuUtterance numbers what the Speech menu's Start Speaking says. Core numbers its utterances from 1, so the synthesizer's run of 0 is the menu's, which reports its end to no engine.
@@ -47,7 +47,7 @@ func (w *window) sayForMenu(text string) {
 		code = w.startSpeaking(menuUtterance, driver.SpeakRequest{Command: driver.SpeakStart, Text: text})
 	}
 	if code != "" {
-		log.Printf("nsgo: Start Speaking: %s", code)
+		logging.Errorf("nsgo: Start Speaking: %s", code)
 	}
 }
 

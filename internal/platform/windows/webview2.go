@@ -12,7 +12,6 @@ package windows
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -654,7 +655,7 @@ func (e *webEnvironment) unregistered(schemes []string) {
 	for _, name := range schemes {
 		if !slices.Contains(e.registered, name) && !webSchemesLogged[name] {
 			webSchemesLogged[name] = true
-			log.Printf("nsgo: WebView2 cannot load the %q scheme: it registers app schemes only as it starts, and it started before this scheme was served", name)
+			logging.Warnf("nsgo: WebView2 cannot load the %q scheme: it registers app schemes only as it starts, and it started before this scheme was served", name)
 		}
 	}
 }

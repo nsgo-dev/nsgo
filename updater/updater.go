@@ -12,7 +12,6 @@ package updater
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/updater/locales"
 )
 
@@ -79,13 +79,13 @@ func CheckDaily(cx *core.Scope) {
 	}
 	keep := func(checked time.Time) {
 		if err := kept.SetItem(checkedKey, strconv.FormatInt(checked.Unix(), 10)); err != nil {
-			log.Printf("updater: %v", err)
+			logging.Errorf("updater: %v", err)
 		}
 	}
 	// Kept before the answer, so a call meanwhile does not check too.
 	keep(now)
 	if err := kept.SetItem(lastCheckKey, strconv.FormatInt(now.Unix(), 10)); err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 	}
 	check(cx, true, func(c core.UpdateCheck) {
 		if c.Err != nil {
@@ -111,14 +111,14 @@ func check(cx *core.Scope, background bool, answered func(core.UpdateCheck)) {
 		}
 		if s := core.UpdaterStatus(cx); !s.NativePreferences && (s.Managed == ManagedSelf || s.Managed == ManagedPage) {
 			if err := scheduleStorage(cx).SetItem(lastCheckKey, strconv.FormatInt(cx.WallTime().Unix(), 10)); err != nil {
-				log.Printf("updater: %v", err)
+				logging.Errorf("updater: %v", err)
 			}
 		}
 		msgs := locales.For(cx)
 		ok := []core.AlertAction{{Label: msgs.Ok(), Role: core.AlertDefault}}
 		switch {
 		case c.Err != nil:
-			log.Printf("updater: %v", c.Err)
+			logging.Errorf("updater: %v", c.Err)
 			if !background {
 				cx.ShowAlert(core.AlertConfig{Title: msgs.UpdateError(), Message: msgs.UpdateErrorMessage(),
 					Actions: ok, Cancelable: true}, func(int) {})
@@ -221,7 +221,7 @@ func removeTempStaging(dir string) {
 	tempStagingDirs = kept
 	tempStagingMu.Unlock()
 	if err := os.RemoveAll(dir); err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 	}
 }
 
@@ -232,7 +232,7 @@ func discardStaged(cx *core.Scope) {
 	}
 	if cacheDir := cx.CacheDir(); cacheDir != "" {
 		if err := os.RemoveAll(filepath.Join(cacheDir, stagingDir)); err != nil {
-			log.Printf("updater: %v", err)
+			logging.Errorf("updater: %v", err)
 		}
 	}
 	tempStagingMu.Lock()
@@ -241,7 +241,7 @@ func discardStaged(cx *core.Scope) {
 	tempStagingMu.Unlock()
 	for _, d := range dirs {
 		if err := os.RemoveAll(d); err != nil {
-			log.Printf("updater: %v", err)
+			logging.Errorf("updater: %v", err)
 		}
 	}
 }
@@ -262,7 +262,7 @@ func discardCommittedStaged(cx *core.Scope) {
 					continue
 				}
 				if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
-					log.Printf("updater: %v", err)
+					logging.Errorf("updater: %v", err)
 				}
 			}
 		}
@@ -273,7 +273,7 @@ func discardCommittedStaged(cx *core.Scope) {
 	tempStagingMu.Unlock()
 	for _, d := range dirs {
 		if err := os.RemoveAll(d); err != nil {
-			log.Printf("updater: %v", err)
+			logging.Errorf("updater: %v", err)
 		}
 	}
 }
@@ -287,13 +287,13 @@ func installs(cx *core.Scope) bool {
 // downloadAndInstall downloads, verifies and installs c's package off the app's graph and main threads, after the user chose Update, which is their approval; package managers still ask for their own elevation or install permission. The work outlives the scope that offered the update. Linux restarts into the new version once its installer finished; a failure is logged and offers the release's page, where the user can get the package themselves. Update chosen again while one runs is ignored.
 func downloadAndInstall(cx *core.Scope, c core.UpdateCheck) {
 	if cx.UpdateActive() {
-		log.Printf("updater: an update is already downloading or installing")
+		logging.Warnf("updater: an update is already downloading or installing")
 		return
 	}
 	discardCommittedStaged(cx)
 	dir, isTemp, err := prepareStaging(cx)
 	if err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 		showInstallError(cx, c)
 		return
 	}
@@ -302,14 +302,14 @@ func downloadAndInstall(cx *core.Scope, c core.UpdateCheck) {
 			if isTemp {
 				removeTempStaging(dir)
 			}
-			log.Printf("updater: %v", err)
+			logging.Errorf("updater: %v", err)
 			showInstallError(app, c)
 			return
 		}
 		if app.Env().OS() == core.OSLinux {
 			// The package manager or AppImage replacement installed it into place.
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				log.Printf("updater: %v", err)
+				logging.Errorf("updater: %v", err)
 			}
 			if isTemp {
 				removeTempStaging(dir)

@@ -6,7 +6,6 @@ package unixinstance
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 type unixListener struct {
@@ -83,22 +83,22 @@ func (i *Instance) Listening() bool {
 func Claim(id, key string, args engine.Launch) (*Instance, bool) {
 	path, err := Path(id, key)
 	if err != nil {
-		log.Printf("nsgo: single-instance setup: %v", err)
+		logging.Errorf("nsgo: single-instance setup: %v", err)
 		return nil, false
 	}
 	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		log.Printf("nsgo: single-instance lock: %v", err)
+		logging.Errorf("nsgo: single-instance lock: %v", err)
 		return nil, false
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			log.Printf("nsgo: single-instance lock: %v", err)
+			logging.Errorf("nsgo: single-instance lock: %v", err)
 			return nil, false
 		}
 		if err := sendInstance(path, args); err != nil {
-			log.Printf("nsgo: could not hand the launch to the running instance: %v", err)
+			logging.Errorf("nsgo: could not hand the launch to the running instance: %v", err)
 		}
 		return nil, true
 	}
@@ -107,7 +107,7 @@ func Claim(id, key string, args engine.Launch) (*Instance, bool) {
 	listener, err := listenUnixSocket(path)
 	if err != nil {
 		// The lock stays held, so later launches still find this owner, which hears none of them.
-		log.Printf("nsgo: single-instance listener: %v", err)
+		logging.Errorf("nsgo: single-instance listener: %v", err)
 		return i, false
 	}
 	_ = os.Chmod(path, 0o600)
@@ -255,7 +255,7 @@ func (i *Instance) serve() {
 		data, tooLarge := readAllFD(fd, engine.MaxLaunchPayload)
 		_ = syscall.Close(fd)
 		if tooLarge {
-			log.Printf("nsgo: ignoring launch handoff: payload exceeds limit (%d bytes max)", engine.MaxLaunchPayload)
+			logging.Warnf("nsgo: ignoring launch handoff: payload exceeds limit (%d bytes max)", engine.MaxLaunchPayload)
 			continue
 		}
 		if args, _, err := engine.UnmarshalLaunchJSON(data); err == nil {

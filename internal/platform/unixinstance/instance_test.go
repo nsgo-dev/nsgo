@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 func TestHandsOffFilesAndLinks(t *testing.T) {
@@ -212,6 +213,68 @@ func TestRejectsOversizedPayload(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("receiver log = %q, want oversized rejection message", logged.String())
+}
+
+// TestOversizedPayloadWarningFollowsLevel checks that the receiver's warning about an oversized handoff goes through internal/logging, so NSGO_LOG=error hides it and warn writes it at its level.
+func TestOversizedPayloadWarningFollowsLevel(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", privateTempDir(t))
+	t.Cleanup(func() { logging.SetLevel(logging.Info); logging.SetSink(nil) })
+	var (
+		mu      sync.Mutex
+		written []logging.Level
+	)
+	logging.SetSink(func(level logging.Level, message string) {
+		if strings.Contains(message, "exceeds limit") {
+			mu.Lock()
+			written = append(written, level)
+			mu.Unlock()
+		}
+	})
+	first, already := Claim("dev.nsgo.instance-level-test", "", engine.Launch{})
+	if already || first == nil {
+		t.Fatalf("first claim = (%v, %v), want owner", first, already)
+	}
+	defer first.Close()
+	delivered := make(chan engine.Launch, 1)
+	first.SetDelivery(func(l engine.Launch) { delivered <- l })
+
+	for _, test := range []struct {
+		level logging.Level
+		want  []logging.Level
+	}{
+		{logging.Error, nil},
+		{logging.Warn, []logging.Level{logging.Warn}},
+	} {
+		mu.Lock()
+		written = nil
+		mu.Unlock()
+		logging.SetLevel(test.level)
+		fd, err := openUnixSocket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Connect(fd, &syscall.SockaddrUnix{Name: first.Path()}); err != nil {
+			_ = syscall.Close(fd)
+			t.Fatal(err)
+		}
+		_ = writeAllFD(fd, bytes.Repeat([]byte("a"), engine.MaxLaunchPayload+64))
+		_ = syscall.Close(fd)
+		// The receiver serves one launch at a time, so the next handoff's arrival means it has dealt with the oversized one.
+		if err := sendInstance(first.Path(), engine.Launch{Files: []string{"/tmp/example.txt"}}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-delivered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for the handoff after the oversized one")
+		}
+		mu.Lock()
+		got := slices.Clone(written)
+		mu.Unlock()
+		if !slices.Equal(got, test.want) {
+			t.Fatalf("at level %v, oversized handoff warnings written at %v, want %v", test.level, got, test.want)
+		}
+	}
 }
 
 type lockedBuffer struct {

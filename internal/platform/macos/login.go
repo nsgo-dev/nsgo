@@ -5,7 +5,6 @@ package macos
 import (
 	"bytes"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -112,13 +112,13 @@ func (a launchAgent) enabled() bool {
 func setLaunchAtLogin(on bool) {
 	a, err := appLaunchAgent()
 	if err != nil {
-		log.Printf("nsgo: launch at login: %v", err)
+		logging.Errorf("nsgo: launch at login: %v", err)
 		return
 	}
 	cls := smAppService()
 	if cls == 0 {
 		if err := a.set(on); err != nil {
-			log.Printf("nsgo: launch at login: %v", err)
+			logging.Errorf("nsgo: launch at login: %v", err)
 		}
 		return
 	}
@@ -129,14 +129,14 @@ func setLaunchAtLogin(on bool) {
 		method = "registerAndReturnError:"
 	}
 	if !objc.Send[bool](service, sel(method), unsafe.Pointer(&failure)) {
-		log.Printf("nsgo: launch at login: %s", apple.GoString(failure.Send(sel("localizedDescription"))))
+		logging.Errorf("nsgo: launch at login: %s", apple.GoString(failure.Send(sel("localizedDescription"))))
 		if on {
 			return
 		}
 	}
 	// An OS upgrade must not leave both a LaunchAgent and SMAppService registered. A disable also removes the fallback left by that upgrade.
 	if err := a.set(false); err != nil {
-		log.Printf("nsgo: removing legacy login item: %v", err)
+		logging.Errorf("nsgo: removing legacy login item: %v", err)
 	}
 }
 

@@ -3,13 +3,13 @@
 package linux
 
 import (
-	"log"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Trusted web view input on Linux: WebKitGTK 6.0 runs on GTK 4, which has no
@@ -140,7 +140,7 @@ func (w *window) sendWebInput(v *view, in driver.WebInput) {
 	case driver.WebInputKey:
 		kv, ok := webKeyvalForName(in.Key)
 		if !ok {
-			log.Printf("nsgo: Linux web views have no key %q", in.Key)
+			logging.Warnf("nsgo: Linux web views have no key %q", in.Key)
 			return
 		}
 		w.focusWebX11(gdk, display, xid)

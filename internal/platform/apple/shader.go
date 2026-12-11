@@ -5,7 +5,6 @@ package apple
 import (
 	"fmt"
 	"image"
-	"log"
 	"math"
 	"runtime"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -810,7 +810,7 @@ func compileMetal(prog *driver.ShaderProgram) *metalPipeline {
 	go withPool(func() {
 		state, err := metalPipelineState(src)
 		if err != "" {
-			log.Printf("nsgo: shader: Metal: %s", err)
+			logging.Errorf("nsgo: shader: Metal: %s", err)
 		}
 		OnMain(func() {
 			p.state, p.ready = state, true

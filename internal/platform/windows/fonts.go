@@ -4,10 +4,10 @@ package windows
 
 import (
 	"errors"
-	"log"
 	"sync"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -48,14 +48,14 @@ func registerFonts(paths []string) {
 	for _, p := range paths {
 		data, err := imageload.ReadResource(p)
 		if err != nil || len(data) == 0 {
-			log.Printf("nsgo: font %s: %v", p, err)
+			logging.Errorf("nsgo: font %s: %v", p, err)
 			continue
 		}
 		add = append(add, data)
 	}
 	if len(add) > 0 {
 		if err := addFonts(add...); err != nil {
-			log.Printf("nsgo: fonts: %v", err)
+			logging.Errorf("nsgo: fonts: %v", err)
 		}
 	}
 }

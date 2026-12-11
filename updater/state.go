@@ -1,13 +1,13 @@
 package updater
 
 import (
-	"log"
 	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Managed identifies who updates an installed copy, without checking a feed.
@@ -102,7 +102,7 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 		return
 	}
 	if err := scheduleStorage(cx).SetItem(automaticKey, strconv.FormatBool(on)); err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 	}
 }
 
@@ -110,7 +110,7 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
 	if name != "" && !validChannel(name) {
-		log.Printf("updater: release channel %q: use letters, digits, periods, hyphens and underscores", name)
+		logging.Warnf("updater: release channel %q: use letters, digits, periods, hyphens and underscores", name)
 		return
 	}
 	s := core.UpdaterStatus(cx)
@@ -134,7 +134,7 @@ func SetChannel(cx *core.Scope, name string) {
 		err = storage.SetItem(channelKey, name)
 	}
 	if err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 		return
 	}
 	core.ClearUpdaterAvailable(cx)
@@ -176,7 +176,7 @@ func rolloutID(cx *core.Scope) uint32 {
 	}
 	id := rand.Uint32()
 	if err := storage.SetItem(rolloutKey, strconv.FormatUint(uint64(id), 10)); err != nil {
-		log.Printf("updater: %v", err)
+		logging.Errorf("updater: %v", err)
 	}
 	return id
 }

@@ -4,7 +4,6 @@ package linux
 
 import (
 	"errors"
-	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Sushi owns the preview window. Calls run off GTK's thread, with only the latest request pending while the service starts or loads a file.
@@ -231,13 +231,13 @@ func applyPreview() {
 	bus := sessionBus()
 	reply, err := previewCall(bus, "org.freedesktop.DBus.Introspectable", "Introspect")
 	if err != nil {
-		log.Printf("nsgo: file preview: %v", err)
+		logging.Errorf("nsgo: file preview: %v", err)
 		return
 	}
 	protocol, ok := previewProtocolOf(variantString(reply, 0))
 	gVariantUnref(reply)
 	if !ok {
-		log.Print("nsgo: the file previewer has no supported ShowFile method")
+		logging.Errorf("nsgo: the file previewer has no supported ShowFile method")
 		return
 	}
 	previews.Lock()
@@ -263,7 +263,7 @@ func applyPreview() {
 	reply, err = previewCall(bus, protocol.iface, "ShowFile", args...)
 	gVariantUnrefNonZero(reply)
 	if err != nil {
-		log.Printf("nsgo: file preview: %v", err)
+		logging.Errorf("nsgo: file preview: %v", err)
 		return
 	}
 	previews.Lock()

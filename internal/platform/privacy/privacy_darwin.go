@@ -3,7 +3,6 @@
 package privacy
 
 import (
-	"log"
 	"sync"
 	"time"
 	"unsafe"
@@ -12,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -255,7 +255,7 @@ func Request(name string, answer func(status int)) {
 		return
 	}
 	if key := usageKey(name); key != "" && !DeclaresUsage(key) {
-		log.Printf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", name, key)
+		logging.Errorf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", name, key)
 		answer(driver.PermissionUnavailable)
 		return
 	}
@@ -441,7 +441,7 @@ func requestTracking(answer func(status int)) {
 		return
 	}
 	if key := usageKey(driver.PermissionTracking); !DeclaresUsage(key) {
-		log.Printf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", driver.PermissionTracking, key)
+		logging.Errorf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", driver.PermissionTracking, key)
 		answer(driver.PermissionUnavailable)
 		return
 	}

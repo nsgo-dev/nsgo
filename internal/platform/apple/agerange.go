@@ -4,7 +4,6 @@ package apple
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Declared Age Range on iOS 26+ (core.RequestAgeRange): Apple's AgeRangeService has no Objective-C interface, so nsgo build puts a small Swift framework (NSGoDeclaredAgeRange, cmd/nsgo/agerange) among the bundle's frameworks when nsgo.yaml sets ios.declared_age_range. Apps without it link none of it and report Environment.AgeRange false.
@@ -72,7 +72,7 @@ func loadAgeRange() bool {
 		lib, err := purego.Dlopen(path, purego.RTLD_LOCAL|purego.RTLD_NOW)
 		if err != nil {
 			if _, statErr := os.Stat(path); statErr == nil {
-				log.Printf("nsgo: declared age range is unavailable: %v", err)
+				logging.Errorf("nsgo: declared age range is unavailable: %v", err)
 			}
 			return
 		}
@@ -82,7 +82,7 @@ func loadAgeRange() bool {
 			name string
 		}{{&start, "nsgo_agerange_start"}, {&ageRange.call, "nsgo_agerange_call"}} {
 			if _, err := purego.Dlsym(lib, f.name); err != nil {
-				log.Printf("nsgo: declared age range is unavailable: the app's NSGoDeclaredAgeRange has no %s: build it again", f.name)
+				logging.Errorf("nsgo: declared age range is unavailable: the app's NSGoDeclaredAgeRange has no %s: build it again", f.name)
 				return
 			}
 			purego.RegisterLibFunc(f.fn, lib, f.name)

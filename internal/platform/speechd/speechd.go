@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // address is where the daemon listens: SPEECHD_ADDRESS's unix_socket:path or inet_socket:host:port, else the socket in the user's runtime directory, as libspeechd finds it.
@@ -136,7 +136,7 @@ func (c *conn) handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Eve
 	case driver.SpeakStart:
 		c.stop()
 		if err := c.connect(); err != nil {
-			log.Printf("nsgo: speak: %v", err)
+			logging.Errorf("nsgo: speak: %v", err)
 			report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
 			return
 		}
@@ -144,14 +144,14 @@ func (c *conn) handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Eve
 		if errors.Is(err, errDisconnected) {
 			// The connection dropped before any text was sent; reconnect once and retry.
 			if cerr := c.connect(); cerr != nil {
-				log.Printf("nsgo: speak: %v", cerr)
+				logging.Errorf("nsgo: speak: %v", cerr)
 				report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
 				return
 			}
 			code, err = c.speak(id, r, dispatch)
 		}
 		if err != nil {
-			log.Printf("nsgo: speak: %v", err)
+			logging.Errorf("nsgo: speak: %v", err)
 			code = driver.SpeakFailed
 		}
 		if code != "" {
@@ -159,21 +159,21 @@ func (c *conn) handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Eve
 		}
 	case driver.SpeakVoices:
 		if err := c.connect(); err != nil {
-			log.Printf("nsgo: speak: %v", err)
+			logging.Errorf("nsgo: speak: %v", err)
 			report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
 			return
 		}
 		voices, err := c.voices()
 		if errors.Is(err, errDisconnected) {
 			if cerr := c.connect(); cerr != nil {
-				log.Printf("nsgo: speak: %v", cerr)
+				logging.Errorf("nsgo: speak: %v", cerr)
 				report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
 				return
 			}
 			voices, err = c.voices()
 		}
 		if err != nil {
-			log.Printf("nsgo: speak: %v", err)
+			logging.Errorf("nsgo: speak: %v", err)
 		}
 		report(driver.SpeakEvent{Voices: voices})
 	}
@@ -196,7 +196,7 @@ func (c *conn) connect() error {
 		// As libspeechd: the daemon starts itself in the background and exits once idle.
 		if path, lerr := exec.LookPath("speech-dispatcher"); lerr == nil {
 			if out, serr := exec.Command(path, "--spawn", "--communication-method", "unix_socket", "--socket-path", addr).CombinedOutput(); serr != nil {
-				log.Printf("nsgo: speak: speech-dispatcher --spawn: %v: %s", serr, out)
+				logging.Errorf("nsgo: speak: speech-dispatcher --spawn: %v: %s", serr, out)
 			}
 			for range 20 {
 				if nc, err = net.Dial(network, addr); err == nil {
@@ -364,7 +364,7 @@ func (c *conn) stop() {
 	}
 	u.dispatch(driver.Event{Kind: driver.EventSpeak, Count: u.id, Data: &driver.SpeakEvent{Stopped: true}})
 	if _, err := c.command("CANCEL self"); err != nil {
-		log.Printf("nsgo: speak: %v", err)
+		logging.Errorf("nsgo: speak: %v", err)
 	}
 }
 

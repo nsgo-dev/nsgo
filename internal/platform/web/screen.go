@@ -3,10 +3,10 @@
 package web
 
 import (
-	"log"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 type browserScreen struct {
@@ -96,21 +96,21 @@ func (s *surface) setBrowserFullscreen(enter bool) {
 	if !target.Truthy() || target.Get(method).Type() != js.TypeFunction {
 		method = legacy
 		if !target.Truthy() || target.Get(method).Type() != js.TypeFunction {
-			log.Printf("nsgo: %s: unavailable in this browser", action)
+			logging.Warnf("nsgo: %s: unavailable in this browser", action)
 			s.reportFullScreenError(driver.ScreenErrorUnsupported, "unavailable in this browser")
 			return
 		}
 	}
 	if enter {
 		if enabled, known := s.browserFullscreenEnabled(); known && !enabled {
-			log.Printf("nsgo: %s: the browser refused the request", action)
+			logging.Errorf("nsgo: %s: the browser refused the request", action)
 			s.reportFullScreenError(driver.ScreenErrorNotAllowed, "full screen is not allowed in this document")
 			return
 		}
 	}
 	promise, ok := tryCall(target, method)
 	if !ok {
-		log.Printf("nsgo: %s: the browser refused the request", action)
+		logging.Errorf("nsgo: %s: the browser refused the request", action)
 		s.reportFullScreenError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 		return
 	}
@@ -129,7 +129,7 @@ func (s *surface) setBrowserFullscreen(enter bool) {
 			s.screen.entering, s.screen.leave = false, false
 		}
 		name, msg := jsErrorNameMessage(err)
-		log.Printf("nsgo: %s: %v", action, jsError(err))
+		logging.Errorf("nsgo: %s: %v", action, jsError(err))
 		s.reportFullScreenError(classifyFullscreenError(name, msg), msg)
 	})
 }
@@ -162,7 +162,7 @@ func (s *surface) screenChanged(js.Value) {
 
 func (s *surface) screenFailed(js.Value) {
 	if s.screen.legacy {
-		log.Print("nsgo: enter full screen: the browser refused the request")
+		logging.Errorf("nsgo: enter full screen: the browser refused the request")
 		s.screen.entering, s.screen.legacy, s.screen.leave = false, false, false
 		s.reportFullScreenError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 	}
@@ -184,14 +184,14 @@ func (s *surface) lockOrientation() {
 	}
 	orientation := js.Global().Get("screen").Get("orientation")
 	if !orientation.Truthy() || orientation.Get("lock").Type() != js.TypeFunction {
-		log.Print("nsgo: lock screen orientation: unavailable in this browser")
+		logging.Warnf("nsgo: lock screen orientation: unavailable in this browser")
 		s.reportOrientationError(driver.ScreenErrorUnsupported, "unavailable in this browser")
 		return
 	}
 	want := browserOrientation(mask, orientation.Get("type").String())
 	promise, ok := tryCall(orientation, "lock", want)
 	if !ok {
-		log.Print("nsgo: lock screen orientation: the browser refused the request")
+		logging.Errorf("nsgo: lock screen orientation: the browser refused the request")
 		s.reportOrientationError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 		return
 	}
@@ -201,7 +201,7 @@ func (s *surface) lockOrientation() {
 	then(promise, func(js.Value) {}, func(err js.Value) {
 		if s.screen.lockID == id {
 			name, msg := jsErrorNameMessage(err)
-			log.Printf("nsgo: lock screen orientation: %v", jsError(err))
+			logging.Errorf("nsgo: lock screen orientation: %v", jsError(err))
 			s.reportOrientationError(classifyOrientationError(name, msg), msg)
 		}
 	})
@@ -216,7 +216,7 @@ func (s *surface) unlockOrientation() {
 	orientation := js.Global().Get("screen").Get("orientation")
 	if orientation.Get("unlock").Type() == js.TypeFunction {
 		if _, ok := tryCall(orientation, "unlock"); !ok {
-			log.Print("nsgo: unlock screen orientation: the browser refused the request")
+			logging.Errorf("nsgo: unlock screen orientation: the browser refused the request")
 		}
 	}
 }

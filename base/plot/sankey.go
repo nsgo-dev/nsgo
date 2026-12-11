@@ -1,11 +1,11 @@
 package plot
 
 import (
-	"log"
 	"math"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // SankeyAlign is which column a Sankey's node goes in, as d3-sankey's
@@ -365,9 +365,9 @@ func (s Sankey) Render(cx *core.Scope) core.Node {
 		if p := (sankeyProblem{true, bad}); warned != p {
 			warned = p
 			if bad < 0 {
-				log.Printf("base: Sankey draws nothing: its links make a cycle")
+				logging.Warnf("base: Sankey draws nothing: its links make a cycle")
 			} else {
-				log.Printf("base: Sankey draws nothing: a link names row %d, and the plot has %d", bad, count)
+				logging.Warnf("base: Sankey draws nothing: a link names row %d, and the plot has %d", bad, count)
 			}
 		}
 		return nil

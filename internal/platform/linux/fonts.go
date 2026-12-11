@@ -4,7 +4,6 @@ package linux
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/ebitengine/purego"
 
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -49,7 +49,7 @@ func registerFonts(paths []string) {
 		return
 	}
 	if err := loadFontconfig(); err != nil {
-		log.Printf("nsgo: fonts: %v", err)
+		logging.Errorf("nsgo: fonts: %v", err)
 		return
 	}
 	addFile := fontconfig.addFile
@@ -57,7 +57,7 @@ func registerFonts(paths []string) {
 		for _, p := range paths {
 			file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(p))
 			if addFile(0, cstr(file)) == 0 {
-				log.Printf("nsgo: font %s: fontconfig cannot read %s", p, file)
+				logging.Errorf("nsgo: font %s: fontconfig cannot read %s", p, file)
 			}
 		}
 	}

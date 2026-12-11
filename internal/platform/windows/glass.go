@@ -3,11 +3,11 @@
 package windows
 
 import (
-	"log"
 	"math"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Liquid Glass (ViewStyle.Glass) draws as MyGo's glass does
@@ -153,7 +153,7 @@ func (gp *glassProgram) program(g *gfx) *glassProgram {
 		uintptr(unsafe.Pointer(&gp.vs)))) ||
 		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
 			uintptr(unsafe.Pointer(&gp.ps)))) {
-		log.Printf("nsgo: glass: Direct3D cannot make the shaders")
+		logging.Errorf("nsgo: glass: Direct3D cannot make the shaders")
 		return nil
 	}
 	desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(unsafe.Sizeof(glassParams{})), bind: d3dBindConstantBuffer}

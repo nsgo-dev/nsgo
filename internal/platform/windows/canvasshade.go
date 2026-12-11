@@ -4,11 +4,11 @@ package windows
 
 import (
 	"image"
-	"log"
 	"math"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
@@ -154,7 +154,7 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 		uintptr(unsafe.Pointer(&p.vs)))) ||
 		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
 			uintptr(unsafe.Pointer(&p.ps)))) {
-		log.Printf("nsgo: canvas shader: Direct3D cannot make the shaders")
+		logging.Errorf("nsgo: canvas shader: Direct3D cannot make the shaders")
 		return nil
 	}
 	elems := [4]d3d11InputElementDesc{
@@ -165,7 +165,7 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 	}
 	if failed(g.d3d.call(d3dCreateInputLayoutCanvas, uintptr(unsafe.Pointer(&elems[0])), uintptr(len(elems)),
 		uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), uintptr(unsafe.Pointer(&p.layout)))) {
-		log.Printf("nsgo: canvas shader: Direct3D cannot make the input layout")
+		logging.Errorf("nsgo: canvas shader: Direct3D cannot make the input layout")
 		return nil
 	}
 	p.offsets, p.size = hlsl.UniformLanes(ir)

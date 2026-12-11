@@ -3,13 +3,13 @@
 package apple
 
 import (
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -87,7 +87,7 @@ func HandleSpeech(id uint32, r driver.SpeechRequest, dispatch func(driver.Event)
 		for _, key := range []string{"NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"} {
 			if !privacy.DeclaresUsage(key) {
 				// The system would end the app as it asks.
-				log.Printf("nsgo: speech needs %s in the app's Info.plist (nsgo.yaml's apple.info)", key)
+				logging.Errorf("nsgo: speech needs %s in the app's Info.plist (nsgo.yaml's apple.info)", key)
 				s.finish(run, driver.SpeechNotAllowed)
 				return
 			}

@@ -7,12 +7,12 @@ package linux
 import (
 	"context"
 	"fmt"
-	"log"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // trackPiece is the size of the pieces a track voice queues.
@@ -58,7 +58,7 @@ func (m *soundMixer) startTrack(volume float32) *trackVoice {
 		if v.bin != 0 {
 			gstObjectUnref(v.bin)
 		}
-		log.Print("nsgo: audio player: ", soundError(gerr))
+		logging.Errorf("nsgo: audio player: %v", soundError(gerr))
 		return nil
 	}
 	if gstBinAdd(m.pipeline, v.bin) == 0 {

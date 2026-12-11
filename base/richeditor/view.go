@@ -1,13 +1,13 @@
 package richeditor
 
 import (
-	"log"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Styles are the styles of the editor's parts, which supply its whole look.
@@ -334,7 +334,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 		var err error
 		s, err = NewSession(SessionConfig{Extensions: append(StarterKit(StarterOptions{}), TableKit(TableOptions{})), Markdown: p.Markdown})
 		if err != nil {
-			log.Printf("richeditor: %v", err)
+			logging.Errorf("richeditor: %v", err)
 			return core.Group{}
 		}
 	}

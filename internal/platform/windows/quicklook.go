@@ -4,7 +4,6 @@ package windows
 
 import (
 	"errors"
-	"log"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -12,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Windows' registered preview handlers, hosted out of process by COM's preview surrogate, render into a native window the app supplies.
@@ -172,7 +172,7 @@ func (w *window) quickLook(request *driver.QuickLookRequest) {
 			overlappedWindow, defaultPosition, defaultPosition, 640*dpi/96, 480*dpi/96,
 			w.hwnd, 0, instance, 0)
 		if hwnd == 0 {
-			log.Printf("nsgo: create the file preview window: %v", err)
+			logging.Errorf("nsgo: create the file preview window: %v", err)
 			return
 		}
 		p = &filePreview{owner: w, hwnd: hwnd}
@@ -195,7 +195,7 @@ func (p *filePreview) show(index int) {
 	if err != nil {
 		frame.hwnd.Store(0)
 		previewFrameRelease(frame)
-		log.Printf("nsgo: file preview: %v", err)
+		logging.Errorf("nsgo: file preview: %v", err)
 		if p.hwnd != 0 && activePreview == p && p.revision == revision {
 			p.close()
 		}
@@ -226,7 +226,7 @@ func (p *filePreview) show(index int) {
 		return
 	}
 	if failed(hr) {
-		log.Printf("nsgo: file preview: %v", hresultError("set its window", hr))
+		logging.Errorf("nsgo: file preview: %v", hresultError("set its window", hr))
 		p.close()
 		return
 	}
@@ -235,7 +235,7 @@ func (p *filePreview) show(index int) {
 		return
 	}
 	if failed(hr) {
-		log.Printf("nsgo: file preview: %v", hresultError("render its file", hr))
+		logging.Errorf("nsgo: file preview: %v", hresultError("render its file", hr))
 		p.close()
 		return
 	}

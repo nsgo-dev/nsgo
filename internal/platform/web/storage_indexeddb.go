@@ -4,11 +4,11 @@ package web
 
 import (
 	"fmt"
-	"log"
 	"sync"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstorage"
 )
 
@@ -140,7 +140,7 @@ func openIndexedStorage(request js.Value) (js.Value, error) {
 
 func (b *indexedStorage) Write(c driver.StorageChange) {
 	if err := b.WriteErr(c); err != nil {
-		log.Printf("nsgo: the app's storage could not be written: %v", err)
+		logging.Errorf("nsgo: the app's storage could not be written: %v", err)
 	}
 }
 

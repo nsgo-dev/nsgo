@@ -27,7 +27,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"slices"
 	"sync"
@@ -38,6 +37,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -773,7 +773,7 @@ func Run(app engine.App, opts Options) {
 	// One copy runs per app ID; an app without one, a test's window, or a dev build runs as many as it is started.
 	single, alreadyRunning, instErr := claimRunInstance(opts, args)
 	if instErr != nil {
-		log.Printf("nsgo: single-instance: %v", instErr)
+		logging.Errorf("nsgo: single-instance: %v", instErr)
 		if !alreadyRunning && opts.Host.OnError != nil {
 			opts.Host.OnError(instErr)
 		}
@@ -1046,9 +1046,9 @@ func (w *window) composeFor(m driver.WindowMaterial) {
 	}
 	switch {
 	case !systemBackdrops():
-		log.Printf("nsgo: window materials need Windows 11 22H2 or later: the window stays opaque")
+		logging.Warnf("nsgo: window materials need Windows 11 22H2 or later: the window stays opaque")
 	case !compositionAvailable():
-		log.Printf("nsgo: window materials need DirectComposition: the window stays opaque")
+		logging.Warnf("nsgo: window materials need DirectComposition: the window stays opaque")
 	default:
 		w.baseComposed, w.backdrop = true, backdropFor(m)
 	}

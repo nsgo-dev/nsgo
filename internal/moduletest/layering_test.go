@@ -182,6 +182,9 @@ var layers = []struct {
 	{"tools/", []string{"core"}},
 }
 
+// diagnostics is what every library package may import besides its layer's: internal/logging, which imports nothing of NSGo's, so each package writes NSGo's diagnostics at their level, which NSGO_LOG and a platform's sink see (#4003).
+var diagnostics = "internal/logging"
+
 // platformShared is the code several backends share, with the shader
 // writers but not the compiler, which only the core links.
 var platformShared = []string{
@@ -428,7 +431,7 @@ func checkLayer(t *testing.T, p listedPackage, tags string) {
 	isPortable := matchesAny(pkg, portable) && !matchesAny(pkg, unportable)
 	for _, imp := range p.Imports {
 		if dep, ok := inModule(imp); ok {
-			if ruled && !matchesAny(dep, allowed) {
+			if ruled && !matchesAny(dep, allowed) && !(dep == diagnostics && library(pkg)) {
 				t.Errorf("%s imports %s across layers", p.ImportPath, imp)
 			}
 		} else if isPortable && platformImport(imp) {
@@ -440,6 +443,11 @@ func checkLayer(t *testing.T, p listedPackage, tags string) {
 			}
 		}
 	}
+}
+
+// library reports whether pkg is part of what apps link, not the nsgo tool, the repository's tools or the examples.
+func library(pkg string) bool {
+	return !matchesAny(pkg, []string{"cmd/", "tools/", "examples/"})
 }
 
 // inModule returns path inside the module, "" for its root.

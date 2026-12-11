@@ -3,13 +3,13 @@
 package macos
 
 import (
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
@@ -61,7 +61,7 @@ func (s *surface) openCamera(scan *scanner, doing string) {
 		return
 	}
 	if !privacy.DeclaresUsage("NSCameraUsageDescription") {
-		log.Printf("nsgo: %s needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)", doing)
+		logging.Errorf("nsgo: %s needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)", doing)
 		scan.finish(nil, "the app declares no NSCameraUsageDescription")
 		return
 	}

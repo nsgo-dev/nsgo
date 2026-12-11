@@ -3,12 +3,12 @@
 package web
 
 import (
-	"log"
 	"math"
 	"slices"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -271,7 +271,7 @@ func newGlassGL(doc js.Value) *glassGL {
 		gl.Call("shaderSource", sh, src)
 		gl.Call("compileShader", sh)
 		if !gl.Call("getShaderParameter", sh, gl.Get("COMPILE_STATUS")).Truthy() {
-			log.Printf("nsgo: glass: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
+			logging.Errorf("nsgo: glass: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
 			gl.Call("deleteShader", sh)
 			return js.Null()
 		}
@@ -286,7 +286,7 @@ func newGlassGL(doc js.Value) *glassGL {
 		gl.Call("attachShader", p, fs)
 		gl.Call("linkProgram", p)
 		if !gl.Call("getProgramParameter", p, gl.Get("LINK_STATUS")).Truthy() {
-			log.Printf("nsgo: glass: WebGL: %s", gl.Call("getProgramInfoLog", p).String())
+			logging.Errorf("nsgo: glass: WebGL: %s", gl.Call("getProgramInfoLog", p).String())
 			gl.Call("deleteProgram", p)
 			return js.Null()
 		}

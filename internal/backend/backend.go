@@ -2,12 +2,11 @@
 package backend
 
 import (
-	"log"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/dev"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/restart"
 )
 
@@ -86,14 +85,19 @@ func Run(root engine.App, app func(*core.Scope), o Options) {
 	}
 	// nsgo dev ends with the app it started, so a restart there only quits.
 	if core.Restarting() && !dev.Build {
-		if restart.Looping() {
-			log.Printf("nsgo: not restarting: the app restarted again within %v of its restart", restart.LoopWindow)
-		} else if err := core.StartAgain(launchArgs); err != nil {
-			log.Printf("nsgo: cannot restart: %v", err)
-		}
+		startAgain()
 	}
 	// A panic unwinding Run still needs the output file when the runtime prints it.
 	stopCrashReports()
+}
+
+// startAgain starts the app again once it asked to restart and quit, refusing a restart loop.
+func startAgain() {
+	if restart.Looping() {
+		logging.Errorf("nsgo: not restarting: the app restarted again within %v of its restart", restart.LoopWindow)
+	} else if err := core.StartAgain(launchArgs); err != nil {
+		logging.Errorf("nsgo: cannot restart: %v", err)
+	}
 }
 
 // resolveSize puts o's starting content size under its constraints.

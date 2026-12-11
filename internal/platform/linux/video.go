@@ -3,12 +3,12 @@
 package linux
 
 import (
-	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
@@ -53,7 +53,7 @@ func (w *window) configureVideo(v *view, c *driver.VideoConfig) {
 		w.showVideo(v)
 	}
 	if vd.player == nil && c.Rate != 1 && vd.stream != 0 {
-		rateWarned.Do(func() { log.Print("nsgo: Video Rate is not supported on Linux: it plays at 1×") })
+		rateWarned.Do(func() { logging.Warnf("nsgo: Video Rate is not supported on Linux: it plays at 1×") })
 	}
 	if s := vd.stream; s != 0 {
 		gtkMediaStreamSetMuted(s, boolInt(c.Muted))
@@ -136,7 +136,7 @@ func (w *window) openVideo(v *view) {
 	alpha := videoalpha.Source(source, imageload.ResourceRoot)
 	if msg := alphaRefused(alpha); msg != "" {
 		vd.failed = true
-		log.Printf("nsgo: video %s: %s", source, msg)
+		logging.Errorf("nsgo: video %s: %s", source, msg)
 		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": " + msg, Index: driver.VideoErrorAlphaUnsupported})
 		return
 	}
@@ -164,7 +164,7 @@ func (w *window) openVideo(v *view) {
 		// GTK's GStreamer backend builds a GstPlay as it creates the stream, which aborts the process through g_error without playbin3.
 		const msg = "GStreamer has no playbin3 element to play videos with"
 		vd.failed = true
-		log.Printf("nsgo: video %s: %s", source, msg)
+		logging.Errorf("nsgo: video %s: %s", source, msg)
 		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": " + msg, Index: driver.VideoErrorNoPlayer})
 		return
 	} else {
@@ -396,7 +396,7 @@ func videoErrorCallback(stream, pspec uintptr, data uintptr) {
 	// Nothing plays: no progress, and the app hears it stopped.
 	gtkMediaStreamSetPlaying(stream, 0)
 	msg := mediaError(goString((*gError)(cPointer(e)).message))
-	log.Printf("nsgo: video %s: %s", vd.config.Source, msg)
+	logging.Errorf("nsgo: video %s: %s", vd.config.Source, msg)
 	w.videoBuffer(v, false)
 	w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: msg})
 }

@@ -16,7 +16,6 @@ import (
 	"errors"
 	"image"
 	"io"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
@@ -510,7 +510,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			kind, payload, err = bulk.add(payload)
 			if err != nil {
-				log.Print("nsgo: Android runtime pipe: ", err)
+				logging.Errorf("nsgo: Android runtime pipe: %v", err)
 			}
 			if err == nil && payload == nil {
 				continue
@@ -554,7 +554,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgEngineHandshake:
 			req, herr := readHandshakeRequest(&r)
 			if herr != nil {
-				log.Print("nsgo: ", herr)
+				logging.Errorf("nsgo: %v", herr)
 				s.extendedMessages.Store(true)
 				_ = s.sendExtended(extEngineHandshake, func(w *writer) {
 					writeHandshakeReply(w, handshakeReply{
@@ -572,7 +572,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				writeHandshakeReply(w, reply)
 			})
 			if nerr != nil {
-				log.Print("nsgo: ", nerr)
+				logging.Errorf("nsgo: %v", nerr)
 				return
 			}
 			s.handshakeMu.Lock()
@@ -673,7 +673,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				if items, ok := parseSharedItemsJSON(ev.Text); ok {
 					ev.Data = items
 				} else {
-					log.Printf("android share: %v", err)
+					logging.Errorf("android share: %v", err)
 				}
 				ev.Text = ""
 			case driver.EventPaste:
@@ -733,7 +733,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if !s.handshakeDone.Load() {
 				ver, lerr := evaluateLegacyPeer(protocolVersion, protocolMinVersion)
 				if lerr != nil {
-					log.Print("nsgo: ", lerr)
+					logging.Errorf("nsgo: %v", lerr)
 					return
 				}
 				s.protocolVer.Store(ver)
@@ -1150,7 +1150,7 @@ func (s *surface) requestTextReplyErr(kind byte, body func(*writer)) (textReply,
 	}
 	if reply.err != nil {
 		if !errors.Is(reply.err, errTextClosed) && !errors.Is(reply.err, errTextBudgetExceeded) {
-			log.Printf("android text %s %d: %v", textOperation(kind), id, reply.err)
+			logging.Errorf("android text %s %d: %v", textOperation(kind), id, reply.err)
 		}
 		return textReply{}, reply.err
 	}
@@ -1173,7 +1173,7 @@ func (s *surface) requestTextBatch(ops []textBatchOp) ([]textReply, error) {
 	}
 	if err != nil {
 		if !errors.Is(err, errTextClosed) && !errors.Is(err, errTextBudgetExceeded) {
-			log.Printf("android text batch %d (%d ops): %v", id, len(ops), err)
+			logging.Errorf("android text batch %d (%d ops): %v", id, len(ops), err)
 		}
 		return nil, err
 	}
@@ -1202,7 +1202,7 @@ func replyBytesCopy(reply *textReply) []byte {
 
 func (s *surface) receiveText(r *reader) {
 	if len(r.buf) < 10 {
-		log.Print("android text: truncated reply")
+		logging.Errorf("android text: truncated reply")
 		return
 	}
 	id, kind, failed := r.u64(), r.byte(), r.byte()
@@ -1220,7 +1220,7 @@ func (s *surface) receiveText(r *reader) {
 		reply.data = slices.Clone(r.buf)
 	}
 	if !s.textRPC.complete(id, kind, reply) {
-		log.Printf("android text: unexpected %s reply %d", textOperation(kind), id)
+		logging.Errorf("android text: unexpected %s reply %d", textOperation(kind), id)
 	}
 }
 
@@ -1399,7 +1399,7 @@ func (p preparedText) prepareAndMeasureBatch(maxWidth driver.Points) (driver.Siz
 		return driver.Size{}, false
 	}
 	if replies[0].err != nil {
-		log.Printf("android text batch prepare: %v", replies[0].err)
+		logging.Errorf("android text batch prepare: %v", replies[0].err)
 		p.s.textCache.mu.Lock()
 		e.failed = true
 		p.s.textCache.mu.Unlock()
@@ -1408,12 +1408,12 @@ func (p preparedText) prepareAndMeasureBatch(maxWidth driver.Points) (driver.Siz
 	evicted := p.s.textCache.commitPrepared(e)
 	p.s.releaseTargets(evicted)
 	if replies[1].err != nil {
-		log.Printf("android text batch measure: %v", replies[1].err)
+		logging.Errorf("android text batch measure: %v", replies[1].err)
 		return driver.Size{}, false
 	}
 	size, ok := parseMeasureSize(replies[1].bytes())
 	if !ok {
-		log.Print("android text measure: malformed size")
+		logging.Errorf("android text measure: malformed size")
 		return driver.Size{}, false
 	}
 	p.s.textCache.recordMeasure(e, maxWidth, size)
@@ -1466,7 +1466,7 @@ func (p preparedText) reprepareAndMeasure(maxWidth driver.Points) (driver.Size, 
 	}
 	size, ok := parseMeasureSize(reply.bytes())
 	if !ok {
-		log.Print("android text measure: malformed size")
+		logging.Errorf("android text measure: malformed size")
 		return driver.Size{}, false
 	}
 	p.s.textCache.recordMeasure(e, maxWidth, size)
@@ -1508,20 +1508,20 @@ func (p preparedText) Measure(maxWidth driver.Points) driver.Size {
 			}
 			return size
 		}
-		log.Print("android text measure: malformed size")
+		logging.Errorf("android text measure: malformed size")
 	}
 	return engine.ApproximateTextSize(&p.text, maxWidth)
 }
 
 func (p preparedText) fillLayoutReply(l *textLayout, data []byte) {
 	if len(data) < 4 {
-		log.Print("android text layout: missing attachments count")
+		logging.Errorf("android text layout: missing attachments count")
 		return
 	}
 	r := reader{data}
 	n := int(r.u32())
 	if n > len(r.buf)/8 || len(r.buf) != n*8 {
-		log.Print("android text layout: malformed attachment boxes")
+		logging.Errorf("android text layout: malformed attachment boxes")
 		return
 	}
 	l.native = true
@@ -1552,7 +1552,7 @@ func (p preparedText) prepareAndLayoutBatch(l *textLayout, width driver.Points) 
 		return false
 	}
 	if replies[0].err != nil {
-		log.Printf("android text batch prepare: %v", replies[0].err)
+		logging.Errorf("android text batch prepare: %v", replies[0].err)
 		p.s.textCache.mu.Lock()
 		e.failed = true
 		p.s.textCache.mu.Unlock()
@@ -1561,7 +1561,7 @@ func (p preparedText) prepareAndLayoutBatch(l *textLayout, width driver.Points) 
 	evicted := p.s.textCache.commitPrepared(e)
 	p.s.releaseTargets(evicted)
 	if replies[1].err != nil {
-		log.Printf("android text batch layout: %v", replies[1].err)
+		logging.Errorf("android text batch layout: %v", replies[1].err)
 		return false
 	}
 	p.fillLayoutReply(l, replies[1].bytes())
@@ -1747,7 +1747,7 @@ func (l *textLayout) loadCarets() driver.CaretLayout {
 	}
 	out, ok := readCarets(reply.bytes())
 	if !ok {
-		log.Print("android text carets: malformed lines")
+		logging.Errorf("android text carets: malformed lines")
 		l.caretMu.Lock()
 		l.caretLoaded = true
 		l.caretMu.Unlock()
@@ -1816,13 +1816,13 @@ func readCarets(data []byte) (driver.CaretLayout, bool) {
 
 func parseTextLines(data []byte) []driver.TextLine {
 	if len(data) < 4 {
-		log.Print("android text lines: missing line count")
+		logging.Errorf("android text lines: missing line count")
 		return nil
 	}
 	r := reader{data}
 	n := int(r.u32())
 	if n > len(r.buf)/40 || len(r.buf) != n*40 {
-		log.Print("android text lines: malformed lines")
+		logging.Errorf("android text lines: malformed lines")
 		return nil
 	}
 	lines := make([]driver.TextLine, n)
@@ -3021,12 +3021,12 @@ func (s *surface) sendFonts(paths []string) {
 	for _, p := range paths {
 		data, err := imageload.ReadResource(p)
 		if err != nil {
-			log.Printf("nsgo: font %s: %v", p, err)
+			logging.Errorf("nsgo: font %s: %v", p, err)
 			continue
 		}
 		faces, err := fontfile.Describe(data)
 		if err != nil || len(faces) == 0 {
-			log.Printf("nsgo: font %s: %v", p, err)
+			logging.Errorf("nsgo: font %s: %v", p, err)
 			continue
 		}
 		// Typeface reads a collection's first face.
@@ -3128,7 +3128,7 @@ func (s *surface) canvasRequest(r *reader) {
 			return
 		}
 		if err != nil {
-			log.Printf("nsgo: canvas: image %s: %v", key, err)
+			logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 		}
 		// An empty response records a bounded failed entry, avoiding a retry loop on every redraw. Java rejects obsolete request generations.
 		s.sendCanvasImage(surface, key, request, img, false)
@@ -3145,7 +3145,7 @@ func (s *surface) sendCanvasImage(surface uint32, key string, request uint32, im
 		w.float(img.scale)
 		w.u32(uint32(len(img.data)))
 	}); err != nil {
-		log.Printf("nsgo: canvas: image %s: %v", key, err)
+		logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 	}
 }
 

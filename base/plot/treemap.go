@@ -1,13 +1,13 @@
 package plot
 
 import (
-	"log"
 	"math"
 	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // TreemapSort is the order a Treemap's siblings are tiled in, from its top
@@ -243,11 +243,11 @@ func warnTree(problems []treeProblem) {
 	for _, p := range problems {
 		switch p.kind {
 		case problemDuplicate:
-			log.Printf("base: Treemap: row %d's id %q is an earlier row's; nothing names it as a parent", p.row, p.id)
+			logging.Warnf("base: Treemap: row %d's id %q is an earlier row's; nothing names it as a parent", p.row, p.id)
 		case problemUnknownParent:
-			log.Printf("base: Treemap: row %d's parent %q is no row's id; it is a top-level node", p.row, p.id)
+			logging.Warnf("base: Treemap: row %d's parent %q is no row's id; it is a top-level node", p.row, p.id)
 		case problemCycle:
-			log.Printf("base: Treemap: row %d is its own ancestor; it and what is under it are not drawn", p.row)
+			logging.Warnf("base: Treemap: row %d is its own ancestor; it and what is under it are not drawn", p.row)
 		}
 	}
 }

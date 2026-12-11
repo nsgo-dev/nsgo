@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -342,7 +342,7 @@ func (a *linuxAudio) answerLatency(now time.Time) {
 func (a *linuxAudio) checkOutput() {
 	if a.mixer != nil {
 		if message := a.mixer.checkOutput(); message != "" {
-			log.Print("nsgo: sound output: ", message)
+			logging.Errorf("nsgo: sound output: %v", message)
 			a.mixer.close()
 			a.mixer = nil
 		}

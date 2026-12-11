@@ -3,13 +3,13 @@
 package ios
 
 import (
-	"log"
 	"math"
 	"time"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -545,7 +545,7 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		if factory == nil {
 			if !s.unknown[c.Component] {
 				s.unknown[c.Component] = true
-				log.Printf("nsgo: no native component %q is registered", c.Component)
+				logging.Warnf("nsgo: no native component %q is registered", c.Component)
 			}
 			return
 		}

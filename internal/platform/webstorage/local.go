@@ -7,11 +7,11 @@ package webstorage
 
 import (
 	"fmt"
-	"log"
 	"strings"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Local keeps an app's entries in globalThis.localStorage, each under its key
@@ -90,7 +90,7 @@ func (l *Local) keys(ls js.Value) []string {
 // Write applies c to localStorage, logging any error.
 func (l *Local) Write(c driver.StorageChange) {
 	if err := l.WriteErr(c); err != nil {
-		log.Printf("nsgo: the app's storage could not be written: %v", err)
+		logging.Errorf("nsgo: the app's storage could not be written: %v", err)
 	}
 }
 

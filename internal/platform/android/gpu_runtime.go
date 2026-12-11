@@ -4,10 +4,10 @@ package android
 
 import (
 	"context"
-	"log"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -70,14 +70,14 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame) {
 	for _, chunk := range splitGPUFrames(frame) {
 		var payload writer
 		if err := encodeGPUFrame(&payload, chunk); err != nil {
-			log.Printf("nsgo: gpu: %v", err)
+			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorShaderCompile, err.Error())
 			return
 		}
 		if err := s.sendExtended(extGPUFrame, func(w *writer) {
 			w.buf = append(w.buf, payload.buf...)
 		}); err != nil {
-			log.Printf("nsgo: gpu: %v", err)
+			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorFailed, err.Error())
 			return
 		}

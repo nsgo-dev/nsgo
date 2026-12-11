@@ -1,11 +1,11 @@
 package plot
 
 import (
-	"log"
 	"math"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // strokeRoom is how far a mark's canvas reaches past the plot's edges for
@@ -259,7 +259,7 @@ func (s plotSeries) join(cx *core.Scope, plot *plotState, also func() (float64, 
 func plotOf(cx *core.Scope, mark string) *plotState {
 	p := plotKey.Use(cx)
 	if p == nil {
-		log.Printf("base: %s draws only inside a Plot", mark)
+		logging.Warnf("base: %s draws only inside a Plot", mark)
 	}
 	return p
 }

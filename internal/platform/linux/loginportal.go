@@ -4,12 +4,12 @@ package linux
 
 import (
 	"errors"
-	"log"
 	"os"
 	"sync"
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const backgroundPortal = "org.freedesktop.portal.Background"
@@ -204,7 +204,7 @@ func (c *portalLogin) finish(serial uint64, err error) {
 	}
 	c.sub, c.path = 0, ""
 	if err != nil {
-		log.Printf("nsgo: launch at login: %v", err)
+		logging.Errorf("nsgo: launch at login: %v", err)
 	}
 	c.commands = c.commands[1:]
 	c.busy = false

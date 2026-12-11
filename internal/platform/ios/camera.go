@@ -3,13 +3,13 @@
 package ios
 
 import (
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -58,7 +58,7 @@ func withCamera(what string, fail func(why string), use func()) {
 		return
 	}
 	if !privacy.DeclaresUsage("NSCameraUsageDescription") {
-		log.Printf("nsgo: %s needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)", what)
+		logging.Errorf("nsgo: %s needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)", what)
 		fail("the app declares no NSCameraUsageDescription")
 		return
 	}

@@ -5,11 +5,11 @@ package linux
 import (
 	"bytes"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 )
 
@@ -146,7 +146,7 @@ func setLaunchAtLogin(on bool, id, name string) {
 		err = e.set(on)
 	}
 	if err != nil {
-		log.Printf("nsgo: launch at login: %v", err)
+		logging.Errorf("nsgo: launch at login: %v", err)
 	}
 }
 

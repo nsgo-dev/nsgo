@@ -3,13 +3,13 @@
 package linux
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Keep-awake holds. A display hold inhibits the session's idling with org.freedesktop.ScreenSaver.Inhibit, which GNOME and KDE serve, so the screen does not blank and the computer does not idle-sleep. A computer-only hold inhibits only suspend, and the display still blanks: an unsandboxed app on GNOME asks org.gnome.SessionManager.Inhibit with its Suspend flag itself, since GNOME's portal backend hands the session manager the empty ID the portal knows such an app by, which it refuses while the portal answers that the hold was taken; any other app asks the desktop portal's Inhibit with its Suspend flag, which KDE's backend serves, and without the portal falls back on the ScreenSaver inhibitor, which keeps the display on too. GNOME's inhibitors refuse an empty app ID and an empty reason, so a hold names an app built without nsgo.yaml's id by its name, else its executable, and gives the ID as the reason when the app gives none. A hold the session refuses is logged. The calls go to the bus on portalQueue's thread, in order: the bus starts the portal as the first call reaches it, which can take seconds.
@@ -151,7 +151,7 @@ func endAwake(timeout time.Duration) bool {
 	case <-done:
 		return true
 	case <-timer.C:
-		log.Print("nsgo: keep awake: the holds were not released before the app quit")
+		logging.Warnf("nsgo: keep awake: the holds were not released before the app quit")
 		return false
 	}
 }
@@ -204,7 +204,7 @@ func inhibitAwake(appID, appName string, req driver.KeepAwake) func() {
 		}
 	}
 	if bus == 0 {
-		log.Print("nsgo: keep awake: no session bus")
+		logging.Errorf("nsgo: keep awake: no session bus")
 		return nil
 	}
 	return inhibitWith(bus, screenSaverName, screenSaverPath, screenSaverIface, "Inhibit", "UnInhibit",
@@ -215,7 +215,7 @@ func inhibitAwake(appID, appName string, req driver.KeepAwake) func() {
 func inhibitWith(bus uintptr, name, path, iface, method, release string, args ...uintptr) func() {
 	reply, err := dbusTry(bus, name, path, iface, method, args...)
 	if err != nil {
-		log.Printf("nsgo: keep awake: %s.%s: %v", iface, method, err)
+		logging.Errorf("nsgo: keep awake: %s.%s: %v", iface, method, err)
 		return nil
 	}
 	cookie := portalTupleUint32(reply, 0)

@@ -3,11 +3,11 @@
 package ios
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/shareinbox"
 )
@@ -57,14 +57,14 @@ func (s *surface) observeShares() {
 				ack := func() {
 					go func() {
 						if err := acknowledge(); err != nil {
-							log.Printf("nsgo: cannot acknowledge shared items: %v", err)
+							logging.Errorf("nsgo: cannot acknowledge shared items: %v", err)
 						}
 					}()
 				}
 				engine.Dispatch(driver.Event{Kind: driver.EventShared, Data: driver.SharedDelivery{Items: items, Acknowledge: ack}})
 			})
 			if err != nil {
-				log.Printf("nsgo: cannot receive shared items: %v", err)
+				logging.Errorf("nsgo: cannot receive shared items: %v", err)
 			}
 		}
 	}()

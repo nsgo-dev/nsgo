@@ -4,10 +4,10 @@ package web
 
 import (
 	"errors"
-	"log"
 	"strconv"
 	"syscall/js"
 
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
 )
 
@@ -35,7 +35,7 @@ func registerFonts(paths []string) {
 	}
 	for _, p := range paths {
 		failed := fn(func(err js.Value) any {
-			log.Printf("nsgo: font %s: %s", p, err.Call("toString").String())
+			logging.Errorf("nsgo: font %s: %s", p, err.Call("toString").String())
 			done <- struct{}{}
 			return nil
 		})
@@ -44,7 +44,7 @@ func registerFonts(paths []string) {
 			js.CopyBytesToGo(data, g.Get("Uint8Array").New(buf))
 			faces, err := fontfile.Describe(data)
 			if err != nil || len(faces) == 0 {
-				log.Printf("nsgo: font %s: %v", p, err)
+				logging.Errorf("nsgo: font %s: %v", p, err)
 				done <- struct{}{}
 				return nil
 			}
@@ -109,7 +109,7 @@ func (s *surface) RegisterFont(data []byte) error {
 	})
 	failed = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) > 0 {
-			log.Printf("nsgo: font %s: %s", f.Family, args[0].Call("toString").String())
+			logging.Errorf("nsgo: font %s: %s", f.Family, args[0].Call("toString").String())
 		}
 		done()
 		return nil

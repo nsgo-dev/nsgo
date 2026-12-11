@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -71,7 +71,7 @@ func importOpenedFiles() {
 			path, err := importOpenedFile(u)
 			u.Send(selRelease)
 			if err != nil {
-				log.Printf("nsgo: import an opened document: %v", err)
+				logging.Errorf("nsgo: import an opened document: %v", err)
 			} else {
 				paths = append(paths, path)
 			}

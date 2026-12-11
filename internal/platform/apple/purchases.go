@@ -4,7 +4,6 @@ package apple
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // In-app purchases for macOS, iOS and tvOS through StoreKit 2, whose products and transactions are Swift's alone: a library of Swift that nsgo build puts among the bundle's frameworks when nsgo.yaml sets apple.purchases (cmd/nsgo/storekit) carries each request to StoreKit and its answer back as JSON, through two C functions and a callback. Apps without it link none of StoreKit, and report Environment.Purchases false.
@@ -81,7 +81,7 @@ func loadStoreKit() bool {
 				break
 			} else if _, statErr := os.Stat(path); statErr == nil {
 				// The library is there but does not load, as on a macOS older than 12, which has no StoreKit 2.
-				log.Printf("nsgo: in-app purchases are unavailable: %v", err)
+				logging.Errorf("nsgo: in-app purchases are unavailable: %v", err)
 			}
 		}
 		if lib == 0 {
@@ -93,7 +93,7 @@ func loadStoreKit() bool {
 			name string
 		}{{&start, "nsgo_storekit_start"}, {&storeKit.call, "nsgo_storekit_call"}} {
 			if _, err := purego.Dlsym(lib, f.name); err != nil {
-				log.Printf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", f.name)
+				logging.Errorf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", f.name)
 				return
 			}
 			purego.RegisterLibFunc(f.fn, lib, f.name)

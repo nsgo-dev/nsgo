@@ -5,7 +5,6 @@ package apple
 import (
 	"context"
 	"image"
-	"log"
 	"math"
 	"slices"
 	"structs"
@@ -16,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -1307,7 +1307,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 		im := &loadedImage{used: canvasImageUse}
 		if err := loadCompressedCanvas(im, src.Compressed, 1, src.Size); err != nil {
 			im.failed = true
-			log.Printf("nsgo: canvas: compressed image %s: %v", key, err)
+			logging.Errorf("nsgo: canvas: compressed image %s: %v", key, err)
 		}
 		canvasImages[key] = im
 		if _, unkeptBytes := unkeptCanvasStats(); unkeptBytes > canvasImageBytesLimit {
@@ -1352,7 +1352,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 				if err != nil || !compLoaded.ready() {
 					compLoaded.release()
 					im.failed = true
-					log.Printf("nsgo: canvas: image %s: %v", key, err)
+					logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 				} else {
 					im.image = compLoaded.image
 					im.metal = compLoaded.metal
@@ -1366,7 +1366,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 			} else if err != nil || d.image == 0 {
 				d.release()
 				im.failed = true
-				log.Printf("nsgo: canvas: image %s: %v", key, err)
+				logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 			} else {
 				im.image, im.width, im.height, im.points, im.bytes = d.image, d.width, d.height, d.points, int64(len(data))
 				for _, f := range d.frames[min(len(d.frames), 1):] {

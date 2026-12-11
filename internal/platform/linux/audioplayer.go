@@ -4,7 +4,6 @@ package linux
 
 import (
 	"context"
-	"log"
 	"os"
 	"runtime"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -95,7 +95,7 @@ var audioRateWarning sync.Once
 
 func warnAudioRate(rate float32) {
 	if rate != 1 {
-		audioRateWarning.Do(func() { log.Print("nsgo: Linux audio players play at 1×") })
+		audioRateWarning.Do(func() { logging.Warnf("nsgo: Linux audio players play at 1×") })
 	}
 }
 

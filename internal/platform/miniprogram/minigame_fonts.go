@@ -5,11 +5,11 @@ package miniprogram
 import (
 	"context"
 	"errors"
-	"log"
 	"strings"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
 )
 
@@ -23,11 +23,11 @@ func (gm *game) loadFonts(paths []string, read func(context.Context, string) ([]
 		rel := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(p, "asset:"), "/"), "resources/")
 		data, err := read(context.Background(), rel)
 		if err != nil {
-			log.Printf("nsgo: font %s: %v", p, err)
+			logging.Errorf("nsgo: font %s: %v", p, err)
 			continue
 		}
 		if err := gm.loadFont(data); err != nil {
-			log.Printf("nsgo: font %s: %v", p, err)
+			logging.Errorf("nsgo: font %s: %v", p, err)
 		}
 	}
 }

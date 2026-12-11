@@ -1,11 +1,11 @@
 package plot
 
 import (
-	"log"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // barEntry is a bar a plot knows, for laying out its stacks and groups.
@@ -325,7 +325,7 @@ func (b Bar) Render(cx *core.Scope) core.Node {
 		} else {
 			if !warned {
 				warned = true
-				log.Printf("base: Bar draws on a band scale: XScale or YScale of BandScale")
+				logging.Warnf("base: Bar draws on a band scale: XScale or YScale of BandScale")
 			}
 			return nil
 		}

@@ -5,11 +5,11 @@ package android
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Embedding: an Android app of its own shows NSGo apps in NsgoViews from
@@ -54,7 +54,7 @@ func newEmbedHost() *embedHost {
 	if p := os.Getenv("NSGO_HOST_PARAMS"); p != "" {
 		var params map[string]any
 		if err := json.Unmarshal([]byte(p), &params); err != nil {
-			log.Printf("nsgo: the host's parameters: %v", err)
+			logging.Errorf("nsgo: the host's parameters: %v", err)
 		}
 		h.ch.SetParams(params)
 	}

@@ -4,13 +4,13 @@ package web
 
 import (
 	goimage "image"
-	"log"
 	"math"
 	"slices"
 	"strconv"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
@@ -329,7 +329,7 @@ func (g *glShader) link(p *driver.ShaderProgram) bool {
 		gl.Call("shaderSource", sh, src)
 		gl.Call("compileShader", sh)
 		if !gl.Call("getShaderParameter", sh, gl.Get("COMPILE_STATUS")).Truthy() {
-			log.Printf("nsgo: shader: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
+			logging.Errorf("nsgo: shader: WebGL: %s", gl.Call("getShaderInfoLog", sh).String())
 			gl.Call("deleteShader", sh)
 			return js.Null()
 		}
@@ -346,7 +346,7 @@ func (g *glShader) link(p *driver.ShaderProgram) bool {
 	gl.Call("deleteShader", vs)
 	gl.Call("deleteShader", fs)
 	if !gl.Call("getProgramParameter", prog, gl.Get("LINK_STATUS")).Truthy() {
-		log.Printf("nsgo: shader: WebGL: %s", gl.Call("getProgramInfoLog", prog).String())
+		logging.Errorf("nsgo: shader: WebGL: %s", gl.Call("getProgramInfoLog", prog).String())
 		gl.Call("deleteProgram", prog)
 		return false
 	}

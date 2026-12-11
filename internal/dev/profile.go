@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"runtime"
 	"runtime/pprof"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // devProfile is "1" in nsgo dev -profile's builds, set with -ldflags -X.
@@ -41,7 +41,7 @@ func receiveRuntimeProfile(server string) {
 				return
 			}
 		}
-		log.Printf("nsgo runtime profile: %v", err)
+		logging.Errorf("nsgo runtime profile: %v", err)
 	}
 }
 
@@ -57,7 +57,7 @@ func requestRuntimeProfile(url string) (runtimeProfileRequest, error) {
 		// An iOS app can reach the server once its first Local Network
 		// prompt is answered. Like the dev event stream, wait to connect.
 		if attempt == 0 {
-			log.Printf("nsgo runtime profile: waiting for the dev server: %v", err)
+			logging.Errorf("nsgo runtime profile: waiting for the dev server: %v", err)
 		}
 		time.Sleep(time.Second)
 	}

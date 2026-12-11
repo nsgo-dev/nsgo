@@ -3,10 +3,10 @@
 package linux
 
 import (
-	"log"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // component is a native view's component, as NSH's native.rs has it:
@@ -48,7 +48,7 @@ func (w *window) makeComponent(v *view, name string) {
 	factory := w.components[name]
 	if factory == nil {
 		if _, warned := unknownComponents.LoadOrStore(name, true); !warned {
-			log.Printf("nsgo: no native component %q is registered; its views stay empty", name)
+			logging.Warnf("nsgo: no native component %q is registered; its views stay empty", name)
 		}
 		return
 	}
@@ -76,7 +76,7 @@ func (w *window) makeComponent(v *view, name string) {
 	}
 	child, ok := nc.comp.View().(uintptr)
 	if !ok {
-		log.Printf("nsgo: native component %q: View returned %T, want a GtkWidget pointer as a uintptr", name, nc.comp.View())
+		logging.Warnf("nsgo: native component %q: View returned %T, want a GtkWidget pointer as a uintptr", name, nc.comp.View())
 		return
 	}
 	if child != 0 {

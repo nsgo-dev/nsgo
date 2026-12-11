@@ -5,7 +5,6 @@ package apple
 import (
 	"fmt"
 	"image"
-	"log"
 	"math"
 	"strings"
 	"structs"
@@ -15,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -358,7 +358,7 @@ func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
 	go withPool(func() {
 		state, err := canvasPipelineState(src)
 		if err != "" {
-			log.Printf("nsgo: canvas shader: Metal: %s", err)
+			logging.Errorf("nsgo: canvas shader: Metal: %s", err)
 		}
 		canvasPipelinesMu.Lock()
 		p.state, p.ready = state, true

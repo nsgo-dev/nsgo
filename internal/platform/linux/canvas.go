@@ -5,7 +5,6 @@ package linux
 import (
 	"context"
 	"image"
-	"log"
 	"math"
 	"runtime"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -881,7 +881,7 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 			waiting := w.canvasWaiting[key]
 			delete(w.canvasWaiting, key)
 			if err != nil {
-				log.Printf("nsgo: canvas: image %s: %v", key, err)
+				logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 				return
 			}
 			s.pic = pic

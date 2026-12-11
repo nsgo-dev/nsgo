@@ -4,12 +4,12 @@ package windows
 
 import (
 	"errors"
-	"log"
 	"sync"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
@@ -202,10 +202,10 @@ func (c *packagedStartup) finish(enabled bool, err error) {
 	c.requests = c.requests[1:]
 	c.busy = false
 	if err != nil {
-		log.Printf("nsgo: launch at login: %v", err)
+		logging.Errorf("nsgo: launch at login: %v", err)
 	}
 	if r.set && r.on && !enabled && err == nil {
-		log.Print("nsgo: launch at login: Windows did not enable the startup task; check Startup apps and policy")
+		logging.Errorf("nsgo: launch at login: Windows did not enable the startup task; check Startup apps and policy")
 	}
 	if !r.set && !r.owner.destroying && r.owner.engine != nil {
 		r.owner.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: r.id, Finished: enabled})

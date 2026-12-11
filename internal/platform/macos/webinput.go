@@ -3,7 +3,6 @@
 package macos
 
 import (
-	"log"
 	"math"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -195,7 +195,7 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 		}
 		r, size := utf8.DecodeRuneInString(in.Key)
 		if size == 0 || size != len(in.Key) {
-			log.Printf("nsgo: macOS web views have no key %q", in.Key)
+			logging.Warnf("nsgo: macOS web views have no key %q", in.Key)
 			return
 		}
 		chars, plain, code, shift := charKey(r)

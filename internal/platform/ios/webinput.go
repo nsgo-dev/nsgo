@@ -3,12 +3,12 @@
 package ios
 
 import (
-	"log"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -430,7 +430,7 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	case driver.WebInputKey:
 		spec, ok := webIOSKeyLookup(in.Key)
 		if !ok {
-			log.Printf("nsgo: iOS web views have no key %q", in.Key)
+			logging.Warnf("nsgo: iOS web views have no key %q", in.Key)
 			return
 		}
 		spec = webIOSWithModifiers(spec, in.Modifiers)

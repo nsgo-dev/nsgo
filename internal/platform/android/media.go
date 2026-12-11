@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
-	"log"
 	"math"
 	"sort"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
@@ -128,7 +128,7 @@ func (s *surface) configureNative(key nativeKey, c *driver.NativeConfig) nativeI
 			if class, ok := v.component.View().(string); ok {
 				item.class = class
 			} else {
-				log.Printf("nsgo: native component %q: View must return a View class name on Android", c.Component)
+				logging.Warnf("nsgo: native component %q: View must return a View class name on Android", c.Component)
 			}
 		}
 	}

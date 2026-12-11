@@ -36,7 +36,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"log"
 	"maps"
 	"math"
 	"os"
@@ -53,6 +52,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 	"github.com/nsgo-dev/nsgo/miniprogram"
 )
@@ -212,7 +212,7 @@ func Measure() Option {
 // Mark names what the performance monitor's readings measure from here
 // on, a line of nsgo test -fps's output among them ("perf mark name");
 // "-" ends it. It logs as the monitor does, so the two keep their order.
-func (a *App) Mark(name string) { log.Print("nsgo: perf mark ", name) }
+func (a *App) Mark(name string) { logging.Infof("nsgo: perf mark %v", name) }
 
 // Errors hands what the app reports failing to report instead of failing
 // the test, as a host's overlay shows it while the app runs on. It
