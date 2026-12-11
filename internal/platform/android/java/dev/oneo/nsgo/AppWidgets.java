@@ -167,9 +167,8 @@ public class AppWidgets extends AppWidgetProvider {
             int[] old = extras.getIntArray(AppWidgetManager.EXTRA_APPWIDGET_OLD_IDS), ids = extras.getIntArray(AppWidgetManager.EXTRA_APPWIDGET_IDS);
             SharedPreferences prefs = app.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE);
             SharedPreferences.Editor edit = prefs.edit();
-            if (old != null && ids != null) for (int i = 0; i < Math.min(old.length, ids.length); i++) {
-                String saved = prefs.getString("config." + old[i], null);
-                if (saved != null) edit.remove("config." + old[i]).putString("config." + ids[i], saved);
+            for (Map.Entry<String, String> e : WidgetConfigurations.restored(prefs.getAll(), old, ids).entrySet()) {
+                if (e.getValue() == null) edit.remove(e.getKey()); else edit.putString(e.getKey(), e.getValue());
             }
             edit.commit();
         }

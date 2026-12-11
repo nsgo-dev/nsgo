@@ -8,13 +8,14 @@ import (
 	"testing"
 )
 
-// TestWidgetConfigurationsJava runs the runtime's naming of configured widgets' timelines on a JVM against the values package widget's TestConfigurationDir pins.
+// TestWidgetConfigurationsJava runs the runtime's naming of configured widgets' timelines on a JVM against the values package widget's TestConfigurationDir pins, and its moving of configurations to restored widgets' new IDs.
 func TestWidgetConfigurationsJava(t *testing.T) {
 	javac, java := androidJDK(t)
 	src, classes := t.TempDir(), t.TempDir()
 	const harness = `package dev.oneo.nsgo;
 
 import java.util.HashMap;
+import java.util.Map;
 
 public final class VerifyWidgetConfigurations {
     public static void main(String[] args) {
@@ -28,12 +29,41 @@ public final class VerifyWidgetConfigurations {
         config.put("mode", "daily");
         config.put("unset", "");
         check(config, "c-a6a2bb02246deb525214ce0ad995bc69");
+
+        // Widget 3 restores as 7 while widget 7 restores as 8: 7 keeps old 3's configuration.
+        HashMap<String, Object> saved = new HashMap<>();
+        saved.put("config.3", "three");
+        saved.put("config.7", "seven");
+        saved.put("config.9", "nine");
+        saved.put("other", 1);
+        HashMap<String, String> want = new HashMap<>();
+        want.put("config.3", null);
+        want.put("config.7", "three");
+        want.put("config.8", "seven");
+        restored(saved, new int[] {3, 7}, new int[] {7, 8}, want);
+        // Swapped IDs.
+        want.clear();
+        want.put("config.3", "seven");
+        want.put("config.7", "three");
+        restored(saved, new int[] {3, 7}, new int[] {7, 3}, want);
+        // Unconfigured old IDs and missing arrays change nothing.
+        want.clear();
+        want.put("config.12", "nine");
+        want.put("config.9", null);
+        restored(saved, new int[] {4, 9}, new int[] {11, 12}, want);
+        want.clear();
+        restored(saved, null, new int[] {1}, want);
         System.out.println("ok");
     }
 
     static void check(HashMap<String, String> config, String want) {
         String got = WidgetConfigurations.directory(config);
         if (!got.equals(want)) throw new AssertionError(config + ": " + got + ", want " + want);
+    }
+
+    static void restored(Map<String, ?> saved, int[] oldIds, int[] newIds, Map<String, String> want) {
+        Map<String, String> got = WidgetConfigurations.restored(saved, oldIds, newIds);
+        if (!got.equals(want)) throw new AssertionError(java.util.Arrays.toString(oldIds) + " -> " + java.util.Arrays.toString(newIds) + ": " + got + ", want " + want);
     }
 }
 `

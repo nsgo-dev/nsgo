@@ -95,9 +95,15 @@ public final class WidgetConfigure extends Activity {
             list.addView(group);
         }
         if (picked.length() == 0) {
-            // The app has written no options yet: the widget shows the kind's timeline until the user reconfigures it.
-            save();
-            return true;
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                // The app has written no options yet: the widget shows the kind's timeline until the user reconfigures it.
+                save();
+                return true;
+            }
+            // Before Android 12 a placed widget cannot be reconfigured, so it is not added: the app opens to write its options, and the user adds the widget again.
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launch != null) startActivity(launch);
+            return false;
         }
         Button done = new Button(this);
         done.setText(android.R.string.ok);

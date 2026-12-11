@@ -70,6 +70,8 @@ err := widget.SetOptions("account", "account", options...)
 - A widget shows its configuration's timeline, else the kind's from `widget.Update`.
 - `UpdateConfigured` without entries removes a configuration's timeline.
 - iOS 17 and macOS 14 configure widgets; on earlier systems they show the kind's timeline. Android's launcher asks as the widget is added, and from Android 12 when it is reconfigured.
+- Before Android 12 a placed widget cannot be reconfigured: when no parameter has options yet, the widget is not added and the app opens, so set options at launch.
+- On iOS 15-16 and macOS 11-13 a kind with parameters registers under another name. Adding `parameters` to a kind that is already shipping removes the widgets users placed there, and widgets placed there must be added again after the upgrade to iOS 17 or macOS 14.
 
 ## Views
 
