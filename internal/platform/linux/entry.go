@@ -30,6 +30,7 @@ func (w *window) writeClipboardText(text string, sensitive bool) {
 	if clip == 0 {
 		return
 	}
+	forgetClipboardWrite()
 	if !sensitive {
 		gdkClipboardSetText(clip, cstr(text))
 	} else if !w.setClipboardItem(driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
@@ -38,7 +39,6 @@ func (w *window) writeClipboardText(text string, sensitive bool) {
 	}}) {
 		return
 	}
-	forgetClipboardWrite()
 	// GDK answers the provider while this process owns the clipboard; the reference keeps its address from being reused by another.
 	if content := gdkClipboardGetContent(clip); content != 0 {
 		clipboardWrite.text, clipboardWrite.content = text, gObjectRef(content)

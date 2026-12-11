@@ -221,6 +221,9 @@ final class Services {
             return;
         }
         cm.setPrimaryClip(ClipData.newUri(context.getContentResolver(), "Image", uri));
+        clipboardText = null;
+        clipboardStamp = 0;
+        clipboardClearPending = false;
     }
 
     /** Opens url in the app that handles it; false when none does. */

@@ -191,10 +191,13 @@ func (cx *Scope) SetClipboard(text string, opts ...ClipboardOptions) {
 		o = opts[0]
 	}
 	expire := max(o.Expire, 0)
+	if text == "" {
+		expire = 0
+	}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboard, Value: text, On: o.Sensitive, Time: expire})
 	t.changed = true
 	t.rt.clipboardWritten()
-	if expire > 0 && text != "" {
+	if expire > 0 {
 		t.rt.expireClipboard(t, text, expire)
 	}
 }

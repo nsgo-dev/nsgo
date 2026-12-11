@@ -268,3 +268,19 @@ func TestClipboardExpiryOutlivesTheWindowThatCopied(t *testing.T) {
 		t.Fatalf("clipboard %q after the secret expired with its window closed, want it empty", app.Clipboard)
 	}
 }
+
+func TestClipboardNonPositiveExpireDoesNotClear(t *testing.T) {
+	var cx *core.Scope
+	app := Start(t, func(c *core.Scope) core.Node {
+		cx = c
+		return core.Text{Content: "token"}
+	})
+	for _, expire := range []time.Duration{0, -time.Second} {
+		app.Post(func() { cx.SetClipboard("keep", core.ClipboardOptions{Sensitive: true, Expire: expire}) })
+		app.Settle()
+		app.Advance(time.Hour)
+		if app.Clipboard != "keep" || !app.ClipboardSensitive {
+			t.Fatalf("expire %v: clipboard %q sensitive %t, want kept", expire, app.Clipboard, app.ClipboardSensitive)
+		}
+	}
+}

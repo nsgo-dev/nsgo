@@ -5,13 +5,13 @@ package windows
 import (
 	"encoding/binary"
 	"fmt"
-	"log"
 	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
@@ -111,7 +111,7 @@ func (w *window) writeClipboardText(text string, sensitive bool) {
 		}
 	} else if err := w.writeClipboardItems([]driver.ClipboardItem{sensitiveClipboardItem(text)}); err != nil {
 		// A secret is never written without its formats, which would put it in the history.
-		log.Printf("nsgo: sensitive clipboard text: %v", err)
+		logging.Errorf("nsgo: sensitive clipboard text: %v", err)
 		return
 	}
 	clipboardWrite.text, clipboardWrite.count = text, clipboardChangeCount()
@@ -125,8 +125,11 @@ func (w *window) clearClipboard(text string) {
 	if ok, _, _ := openClipboard.Call(w.hwnd); ok == 0 {
 		return
 	}
-	emptyClipboard.Call()
-	closeClipboard.Call()
+	defer closeClipboard.Call()
+	// Re-check under the clipboard lock so a copy from another app between the check above and OpenClipboard stays.
+	if clipboardWrite.count == clipboardChangeCount() {
+		emptyClipboard.Call()
+	}
 	clipboardWrite.text = ""
 }
 

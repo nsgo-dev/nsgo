@@ -2516,7 +2516,7 @@ func (s *surface) sendClipboardItem(it driver.MountItem) {
 		op, sensitive = clipboardClear, false
 	}
 	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, it.Value, sensitive) }); err != nil {
-		log.Print("nsgo: clipboard: ", err)
+		logging.Errorf("nsgo: clipboard: %v", err)
 	}
 }
 
