@@ -52,19 +52,53 @@ type pluginEntry struct {
 	ctx *Context
 }
 
-type panelListener struct {
-	surface idev.Surface
-	pending atomic.Bool
-	fn      func()
+type dockRecord struct {
+	token uint64
+	entry DockEntry
 }
 
-func (l *panelListener) notify() {
-	if l.surface == nil || !l.pending.CompareAndSwap(false, true) {
+type commandRecord struct {
+	token uint64
+	cmd   Command
+}
+
+type panelListener struct {
+	surface       idev.Surface
+	pendingMain   atomic.Bool
+	pendingLogs   atomic.Bool
+	pendingCommit atomic.Bool
+	onMain        func()
+	onLogs        func()
+	onCommits     func()
+}
+
+func (l *panelListener) notifyMain() {
+	if l.surface == nil || l.onMain == nil || !l.pendingMain.CompareAndSwap(false, true) {
 		return
 	}
 	l.surface.Post(func() {
-		l.pending.Store(false)
-		l.fn()
+		l.pendingMain.Store(false)
+		l.onMain()
+	})
+}
+
+func (l *panelListener) notifyLogs() {
+	if l.surface == nil || l.onLogs == nil || !l.pendingLogs.CompareAndSwap(false, true) {
+		return
+	}
+	l.surface.Post(func() {
+		l.pendingLogs.Store(false)
+		l.onLogs()
+	})
+}
+
+func (l *panelListener) notifyCommits() {
+	if l.surface == nil || l.onCommits == nil || !l.pendingCommit.CompareAndSwap(false, true) {
+		return
+	}
+	l.surface.Post(func() {
+		l.pendingCommit.Store(false)
+		l.onCommits()
 	})
 }
 
@@ -84,16 +118,22 @@ type panelStore struct {
 	picking        bool
 	profilerPaused bool
 
+	pickSeq       uint64
+	pickedSurface idev.Surface
+	pickedNodeID  uint32
+
+	nextToken     uint64
 	nextLogID     uint64
 	logs          []logEntry
+	errorCount    int
 	nextCommitID  uint64
 	commits       []commitEntry
 	nextMessageID uint64
 	messages      []messageEntry
 
 	plugins  []pluginEntry
-	docks    []DockEntry
-	commands []Command
+	docks    []dockRecord
+	commands []commandRecord
 	state    map[string]any
 	stateSub []*stateSub
 
@@ -276,11 +316,14 @@ func registerDockImpl(entry DockEntry) func() {
 		entry.Category = CategoryCustom
 	}
 	store.mu.Lock()
-	idx := slices.IndexFunc(store.docks, func(d DockEntry) bool { return d.ID == entry.ID })
+	store.nextToken++
+	tok := store.nextToken
+	rec := dockRecord{token: tok, entry: entry}
+	idx := slices.IndexFunc(store.docks, func(d dockRecord) bool { return d.entry.ID == entry.ID })
 	if idx >= 0 {
-		store.docks[idx] = entry
+		store.docks[idx] = rec
 	} else {
-		store.docks = append(store.docks, entry)
+		store.docks = append(store.docks, rec)
 	}
 	store.mu.Unlock()
 	store.broadcast()
@@ -289,12 +332,16 @@ func registerDockImpl(entry DockEntry) func() {
 	return func() {
 		once.Do(func() {
 			store.mu.Lock()
-			store.docks = slices.DeleteFunc(store.docks, func(d DockEntry) bool { return d.ID == entry.ID })
-			if store.activeDock == entry.ID {
+			before := len(store.docks)
+			store.docks = slices.DeleteFunc(store.docks, func(d dockRecord) bool { return d.token == tok })
+			removed := len(store.docks) != before
+			if removed && store.activeDock == entry.ID {
 				store.activeDock = dockElements
 			}
 			store.mu.Unlock()
-			store.broadcast()
+			if removed {
+				store.broadcast()
+			}
 		})
 	}
 }
@@ -307,11 +354,14 @@ func registerCommandImpl(cmd Command) func() {
 		cmd.Title = cmd.ID
 	}
 	store.mu.Lock()
-	idx := slices.IndexFunc(store.commands, func(c Command) bool { return c.ID == cmd.ID })
+	store.nextToken++
+	tok := store.nextToken
+	rec := commandRecord{token: tok, cmd: cmd}
+	idx := slices.IndexFunc(store.commands, func(c commandRecord) bool { return c.cmd.ID == cmd.ID })
 	if idx >= 0 {
-		store.commands[idx] = cmd
+		store.commands[idx] = rec
 	} else {
-		store.commands = append(store.commands, cmd)
+		store.commands = append(store.commands, rec)
 	}
 	store.mu.Unlock()
 	store.broadcast()
@@ -320,9 +370,13 @@ func registerCommandImpl(cmd Command) func() {
 	return func() {
 		once.Do(func() {
 			store.mu.Lock()
-			store.commands = slices.DeleteFunc(store.commands, func(c Command) bool { return c.ID == cmd.ID })
+			before := len(store.commands)
+			store.commands = slices.DeleteFunc(store.commands, func(c commandRecord) bool { return c.token == tok })
+			removed := len(store.commands) != before
 			store.mu.Unlock()
-			store.broadcast()
+			if removed {
+				store.broadcast()
+			}
 		})
 	}
 }
@@ -343,10 +397,9 @@ func executeCommandImpl(id string) bool {
 	if id == "" {
 		return false
 	}
-	// Built-in hub commands.
 	switch id {
 	case cmdTogglePick:
-		store.setPick(!store.snapshot().picking, nil)
+		store.setPick(!store.snapshot().picking)
 		return true
 	case cmdToggleHighlight:
 		store.setHighlight(!store.snapshot().highlight)
@@ -366,8 +419,13 @@ func executeCommandImpl(id string) bool {
 	}
 
 	store.mu.Lock()
-	run := findCommandRun(store.commands, id)
+	cmds := make([]Command, len(store.commands))
+	for i, r := range store.commands {
+		cmds[i] = r.cmd
+	}
 	store.mu.Unlock()
+
+	run := findCommandRun(cmds, id)
 	if run == nil {
 		return false
 	}
@@ -457,9 +515,14 @@ func logImpl(level LogLevel, message string) {
 
 func clearLogsImpl() {
 	store.mu.Lock()
+	hadErrors := store.errorCount > 0
 	store.logs = nil
+	store.errorCount = 0
 	store.mu.Unlock()
-	store.broadcast()
+	store.broadcastLogs()
+	if hadErrors {
+		store.broadcast()
+	}
 }
 
 func (s *panelStore) appendLog(level LogLevel, message string) {
@@ -475,8 +538,20 @@ func (s *panelStore) appendLog(level LogLevel, message string) {
 	if len(s.logs) > maxBufferedLogs {
 		s.logs = slices.Clone(s.logs[len(s.logs)-maxBufferedLogs:])
 	}
+	prevErr := s.errorCount
+	errCount := 0
+	for _, l := range s.logs {
+		if l.level == LogError {
+			errCount++
+		}
+	}
+	s.errorCount = errCount
+	errChanged := errCount != prevErr
 	s.mu.Unlock()
-	s.broadcast()
+	s.broadcastLogs()
+	if errChanged {
+		s.broadcast()
+	}
 }
 
 func (s *panelStore) appendCommit(rec idev.CommitRecord) {
@@ -501,7 +576,7 @@ func (s *panelStore) appendCommit(rec idev.CommitRecord) {
 	open := s.open
 	s.mu.Unlock()
 	if open {
-		s.broadcast()
+		s.broadcastCommits()
 	}
 }
 
@@ -509,7 +584,7 @@ func (s *panelStore) clearCommits() {
 	s.mu.Lock()
 	s.commits = nil
 	s.mu.Unlock()
-	s.broadcast()
+	s.broadcastCommits()
 }
 
 func (s *panelStore) toggleProfilerPaused() {
@@ -591,7 +666,7 @@ func (s *panelStore) inspect(target idev.Surface, id uint32) {
 	}
 }
 
-func (s *panelStore) setPick(on bool, onPicked func(surf idev.Surface, id uint32)) {
+func (s *panelStore) setPick(on bool) {
 	s.mu.Lock()
 	s.picking = on
 	targets := slices.Clone(s.surfaces)
@@ -604,6 +679,9 @@ func (s *panelStore) setPick(on bool, onPicked func(surf idev.Surface, id uint32
 					s.mu.Lock()
 					s.picking = false
 					s.inspectTarget = target
+					s.pickedSurface = target
+					s.pickedNodeID = id
+					s.pickSeq++
 					s.activeDock = dockElements
 					s.open = true
 					s.revealed = true
@@ -618,9 +696,6 @@ func (s *panelStore) setPick(on bool, onPicked func(surf idev.Surface, id uint32
 					for _, x := range others {
 						other := x
 						other.Post(func() { other.Pick(false, nil, nil) })
-					}
-					if onPicked != nil {
-						onPicked(target, id)
 					}
 					s.broadcast()
 				})
@@ -658,12 +733,16 @@ func (s *panelStore) unregisterSurface(surf idev.Surface) {
 	if s.inspectTarget == surf {
 		s.inspectTarget = nil
 	}
+	if s.pickedSurface == surf {
+		s.pickedSurface = nil
+		s.pickedNodeID = 0
+	}
 	s.mu.Unlock()
 	s.broadcast()
 }
 
-func (s *panelStore) subscribe(surf idev.Surface, fn func()) func() {
-	l := &panelListener{surface: surf, fn: fn}
+func (s *panelStore) subscribe(surf idev.Surface, onMain, onLogs, onCommits func()) func() {
+	l := &panelListener{surface: surf, onMain: onMain, onLogs: onLogs, onCommits: onCommits}
 	s.mu.Lock()
 	s.listeners[l] = struct{}{}
 	s.mu.Unlock()
@@ -682,8 +761,44 @@ func (s *panelStore) broadcast() {
 	}
 	s.mu.Unlock()
 	for _, l := range list {
-		l.notify()
+		l.notifyMain()
 	}
+}
+
+func (s *panelStore) broadcastLogs() {
+	s.mu.Lock()
+	list := make([]*panelListener, 0, len(s.listeners))
+	for l := range s.listeners {
+		list = append(list, l)
+	}
+	s.mu.Unlock()
+	for _, l := range list {
+		l.notifyLogs()
+	}
+}
+
+func (s *panelStore) broadcastCommits() {
+	s.mu.Lock()
+	list := make([]*panelListener, 0, len(s.listeners))
+	for l := range s.listeners {
+		list = append(list, l)
+	}
+	s.mu.Unlock()
+	for _, l := range list {
+		l.notifyCommits()
+	}
+}
+
+func (s *panelStore) logsSnapshot() []logEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.logs)
+}
+
+func (s *panelStore) commitsSnapshot() []commitEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.commits)
 }
 
 type storeSnapshot struct {
@@ -697,11 +812,12 @@ type storeSnapshot struct {
 	layout         bool
 	picking        bool
 	profilerPaused bool
+	pickSeq        uint64
+	pickedSurface  idev.Surface
+	pickedNodeID   uint32
 	docks          []DockEntry
 	commands       []Command
 	messages       []messageEntry
-	logs           []logEntry
-	commits        []commitEntry
 	surfaces       []idev.Surface
 	errorCount     int
 }
@@ -715,11 +831,13 @@ func (s *panelStore) snapshot() storeSnapshot {
 			surfaces = append(surfaces, x)
 		}
 	}
-	errCount := 0
-	for _, l := range s.logs {
-		if l.level == LogError {
-			errCount++
-		}
+	docks := make([]DockEntry, len(s.docks))
+	for i, r := range s.docks {
+		docks[i] = r.entry
+	}
+	cmds := make([]Command, len(s.commands))
+	for i, r := range s.commands {
+		cmds[i] = r.cmd
 	}
 	return storeSnapshot{
 		cfg:            s.cfg,
@@ -732,13 +850,14 @@ func (s *panelStore) snapshot() storeSnapshot {
 		layout:         s.layout,
 		picking:        s.picking,
 		profilerPaused: s.profilerPaused,
-		docks:          slices.Clone(s.docks),
-		commands:       slices.Clone(s.commands),
+		pickSeq:        s.pickSeq,
+		pickedSurface:  s.pickedSurface,
+		pickedNodeID:   s.pickedNodeID,
+		docks:          docks,
+		commands:       cmds,
 		messages:       slices.Clone(s.messages),
-		logs:           slices.Clone(s.logs),
-		commits:        slices.Clone(s.commits),
 		surfaces:       surfaces,
-		errorCount:     errCount,
+		errorCount:     s.errorCount,
 	}
 }
 

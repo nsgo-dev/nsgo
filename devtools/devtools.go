@@ -153,7 +153,8 @@ type Command struct {
 	TitleLocales map[string]string
 	// Description is an optional short line shown beside the title.
 	Description string
-	// Shortcut optionally displays a key hint in the palette.
+	// Shortcut optionally binds a global shortcut for this command while the
+	// DevTools panel is installed and displays it as a hint in the palette.
 	Shortcut string
 	// Children defines nested sub-commands searchable in the palette.
 	Children []Command

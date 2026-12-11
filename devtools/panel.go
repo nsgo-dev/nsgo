@@ -88,6 +88,9 @@ type panelState struct {
 	self idev.Surface
 
 	snap         *core.Signal[storeSnapshot]
+	logs         *core.Signal[[]logEntry]
+	commits      *core.Signal[[]commitEntry]
+	shortcuts    *core.Signal[shortcutBindings]
 	activeDock   *core.Signal[string]
 	targetSurf   *core.Signal[idev.Surface]
 	paletteQuery *core.Signal[string]
@@ -101,7 +104,7 @@ type panelState struct {
 	editErr      *core.Signal[string]
 	hot          *core.Signal[[]idev.Computation]
 	causalAvail  *core.Signal[bool]
-	triggers     *core.Signal[[]idev.TriggerRun]
+	triggers     *core.Signal[[]indexedTrigger]
 	disposals    *core.Signal[[]idev.DisposalRecord]
 	logLevel     *core.Signal[int]
 	logFilter    *core.Signal[string]
@@ -192,10 +195,14 @@ func (ps *panelState) refreshCausal() {
 			return
 		}
 		tr := cs.Triggers(60)
+		indexed := make([]indexedTrigger, len(tr))
+		for i, r := range tr {
+			indexed[i] = indexedTrigger{idx: i, run: r}
+		}
 		disp := cs.Disposals(60)
 		apply := func() {
 			ps.causalAvail.Set(true)
-			ps.triggers.Set(tr)
+			ps.triggers.Set(indexed)
 			ps.disposals.Set(disp)
 		}
 		if t == ps.self {
@@ -212,14 +219,7 @@ func (ps *panelState) selectNode(id uint32) {
 }
 
 func (ps *panelState) startPick() {
-	next := !ps.snap.GetUntracked().picking
-	store.setPick(next, func(surf idev.Surface, id uint32) {
-		ps.postSelf(func() {
-			ps.targetSurf.Set(surf)
-			ps.selectedID.Set(id)
-			ps.refreshElements()
-		})
-	})
+	store.setPick(!ps.snap.GetUntracked().picking)
 }
 
 func (ps *panelState) applySignalEdit(id uint64, val string) {
@@ -253,6 +253,9 @@ func renderPanelRoot(cx *core.Scope, surf idev.Surface) core.Node {
 	ps := &panelState{
 		self:         surf,
 		snap:         core.NewSignalFunc(cx, initial, nil),
+		logs:         core.NewSignalFunc(cx, store.logsSnapshot(), nil),
+		commits:      core.NewSignalFunc(cx, store.commitsSnapshot(), nil),
+		shortcuts:    core.NewSignalFunc(cx, extractShortcuts(initial), equalShortcuts),
 		activeDock:   core.NewSignal(cx, initial.activeDock),
 		targetSurf:   core.NewSignal(cx, surf),
 		paletteQuery: core.NewSignal(cx, ""),
@@ -266,39 +269,43 @@ func renderPanelRoot(cx *core.Scope, surf idev.Surface) core.Node {
 		editErr:      core.NewSignal(cx, ""),
 		hot:          core.NewSignalFunc[[]idev.Computation](cx, nil, nil),
 		causalAvail:  core.NewSignal(cx, true),
-		triggers:     core.NewSignalFunc[[]idev.TriggerRun](cx, nil, nil),
+		triggers:     core.NewSignalFunc[[]indexedTrigger](cx, nil, nil),
 		disposals:    core.NewSignalFunc[[]idev.DisposalRecord](cx, nil, nil),
 		logLevel:     core.NewSignal(cx, -1),
 		logFilter:    core.NewSignal(cx, ""),
 	}
 
-	unsub := store.subscribe(surf, func() {
-		prev := ps.snap.GetUntracked()
-		next := store.snapshot()
-		ps.snap.Set(next)
-		if ps.activeDock.GetUntracked() != next.activeDock {
-			ps.activeDock.Set(next.activeDock)
-		}
-		if next.open && (!prev.open || prev.activeDock != next.activeDock) {
-			ps.refreshActive()
-		}
-		if !next.open && prev.open {
-			ps.selectNode(0)
-		}
-	})
+	unsub := store.subscribe(surf,
+		func() {
+			prev := ps.snap.GetUntracked()
+			next := store.snapshot()
+			ps.snap.Set(next)
+			ps.shortcuts.Set(extractShortcuts(next))
+			if ps.activeDock.GetUntracked() != next.activeDock {
+				ps.activeDock.Set(next.activeDock)
+			}
+			if next.pickSeq != prev.pickSeq && next.pickedSurface != nil {
+				ps.targetSurf.Set(next.pickedSurface)
+				ps.selectedID.Set(next.pickedNodeID)
+				ps.refreshElements()
+			} else if next.open && (!prev.open || prev.activeDock != next.activeDock) {
+				ps.refreshActive()
+			}
+			if next.open && !prev.open {
+				ps.commits.Set(store.commitsSnapshot())
+			}
+			if !next.open && prev.open {
+				ps.selectNode(0)
+			}
+		},
+		func() {
+			ps.logs.Set(store.logsSnapshot())
+		},
+		func() {
+			ps.commits.Set(store.commitsSnapshot())
+		},
+	)
 	cx.Cleanup(unsub)
-
-	cfg := store.snapshot().cfg
-	if cfg.shortcut != "" {
-		cx.OnKeyWith(cfg.shortcut, core.KeyOptions{OverModals: true}, func() {
-			Toggle()
-		})
-	}
-	if cfg.paletteShortcut != "" {
-		cx.OnKeyWith(cfg.paletteShortcut, core.KeyOptions{OverModals: true}, func() {
-			OpenCommandPalette()
-		})
-	}
 
 	// Defer the initial snapshot until after the app's own root view finishes mounting.
 	if ps.snap.GetUntracked().open {
@@ -315,6 +322,16 @@ func renderPanelRoot(cx *core.Scope, surf idev.Surface) core.Node {
 			Height:   core.Pct(100),
 		},
 		Children: []core.Node{
+			bindShortcutsNode(ps),
+			core.Show{
+				When: func() bool { return ps.snap.Get().picking },
+				Then: func(cx *core.Scope) core.Node {
+					cx.OnKeyWith("escape", core.KeyOptions{OverModals: true}, func() {
+						store.setPick(false)
+					})
+					return core.Group{}
+				},
+			},
 			core.Show{
 				When: func() bool {
 					s := ps.snap.Get()
@@ -341,6 +358,72 @@ func renderPanelRoot(cx *core.Scope, surf idev.Surface) core.Node {
 			},
 		},
 	}
+}
+
+type cmdBinding struct {
+	id       string
+	shortcut string
+}
+
+type shortcutBindings struct {
+	panel   string
+	palette string
+	cmds    []cmdBinding
+}
+
+func extractShortcuts(s storeSnapshot) shortcutBindings {
+	b := shortcutBindings{
+		panel:   s.cfg.shortcut,
+		palette: s.cfg.paletteShortcut,
+	}
+	var walk func(cmds []Command)
+	walk = func(cmds []Command) {
+		for _, c := range cmds {
+			if c.Shortcut != "" && c.Run != nil {
+				b.cmds = append(b.cmds, cmdBinding{id: c.ID, shortcut: c.Shortcut})
+			}
+			if len(c.Children) > 0 {
+				walk(c.Children)
+			}
+		}
+	}
+	walk(s.commands)
+	return b
+}
+
+func equalShortcuts(a, b shortcutBindings) bool {
+	if a.panel != b.panel || a.palette != b.palette || len(a.cmds) != len(b.cmds) {
+		return false
+	}
+	for i := range a.cmds {
+		if a.cmds[i] != b.cmds[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func bindShortcutsNode(ps *panelState) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		b := ps.shortcuts.Get()
+		if b.panel != "" {
+			cx.OnKeyWith(b.panel, core.KeyOptions{OverModals: true}, func() {
+				Toggle()
+			})
+		}
+		if b.palette != "" {
+			cx.OnKeyWith(b.palette, core.KeyOptions{OverModals: true}, func() {
+				OpenCommandPalette()
+			})
+		}
+		for _, c := range b.cmds {
+			id := c.id
+			cx.OnKeyWith(c.shortcut, core.KeyOptions{OverModals: true, YieldsToMenu: true}, func() {
+				ExecuteCommand(id)
+			})
+		}
+		return core.Group{}
+	})
 }
 
 // renderFloatingDockPill renders the collapsed Devframe-style floating pill at
@@ -398,7 +481,7 @@ func renderFloatingDockPill(cx *core.Scope, ps *panelState) core.Node {
 						},
 						OnPress: func(core.PressEvent) {
 							if ps.snap.GetUntracked().picking {
-								store.setPick(false, nil)
+								store.setPick(false)
 								return
 							}
 							Toggle()
@@ -694,9 +777,7 @@ func renderPanelHeader(cx *core.Scope, ps *panelState) core.Node {
 							}, func() bool { return false }, store.toggleDockBottom)
 						},
 					},
-					chipButton(cx, "nsgo-devtools-close", func() string {
-						return "×"
-					}, func() bool { return false }, Close),
+					closeButton(cx, "nsgo-devtools-close", Close),
 				},
 			},
 		},
@@ -1054,6 +1135,10 @@ func flattenCommands(cx *core.Scope, ps *panelState, s storeSnapshot) []flatComm
 }
 
 func renderCommandPalette(cx *core.Scope, ps *panelState) core.Node {
+	cx.OnKeyWith("escape", core.KeyOptions{OverModals: true}, func() {
+		ps.paletteQuery.Set("")
+		store.setPaletteOpen(false)
+	})
 	filtered := func() []flatCommand {
 		all := flattenCommands(cx, ps, ps.snap.Get())
 		q := strings.ToLower(strings.TrimSpace(ps.paletteQuery.Get()))
@@ -1234,25 +1319,88 @@ func chipButton(cx *core.Scope, testID string, label func() string, active func(
 	}
 }
 
-// resolveLocalizedTitle picks the closest BCP 47 translation in locales for
-// lang, falling back to title.
+func closeButton(cx *core.Scope, testID string, onPress func()) core.Node {
+	return core.View{
+		TestID:    testID,
+		Role:      core.RoleButton,
+		LabelFunc: func() string { return locales.For(cx).Close() },
+		StyleFunc: func() core.Style {
+			pal := paletteFor(cx.Env().Dark())
+			return core.Style{
+				Padding:      core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
+				CornerRadius: 6,
+				Background:   pal.surfaceAlt,
+				BorderWidth:  1,
+				BorderColor:  pal.border,
+				AlignItems:   core.AlignCenter,
+			}
+		},
+		OnPress: func(core.PressEvent) {
+			if onPress != nil {
+				onPress()
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: "×",
+				StyleFunc: func() core.Style {
+					pal := paletteFor(cx.Env().Dark())
+					return core.Style{Color: pal.text, FontSize: 11, FontWeight: core.FontWeightMedium}
+				},
+			},
+		},
+	}
+}
+
+// resolveLocalizedTitle picks the closest deterministic BCP 47 translation in
+// translations for lang, falling back to title.
 func resolveLocalizedTitle(title string, translations map[string]string, lang string) string {
 	if len(translations) == 0 || lang == "" {
 		return title
 	}
-	norm := strings.ToLower(strings.ReplaceAll(lang, "_", "-"))
-	for k, v := range translations {
-		if strings.ToLower(strings.ReplaceAll(k, "_", "-")) == norm && v != "" {
+	keys := make([]string, 0, len(translations))
+	for k := range translations {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	norm := func(s string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), "_", "-"))
+	}
+	lookup := func(want string) (string, bool) {
+		for _, k := range keys {
+			if norm(k) == want && translations[k] != "" {
+				return translations[k], true
+			}
+		}
+		return "", false
+	}
+
+	target := norm(lang)
+	if v, ok := lookup(target); ok {
+		return v
+	}
+	// Map common Chinese regional tags to their script equivalents before generic prefix fallback.
+	switch target {
+	case "zh-cn", "zh-sg":
+		if v, ok := lookup("zh-hans"); ok {
+			return v
+		}
+	case "zh-tw", "zh-hk", "zh-mo":
+		if v, ok := lookup("zh-hant"); ok {
 			return v
 		}
 	}
-	// Strip region/script subtags progressively (e.g. zh-Hans-CN -> zh-Hans -> zh).
-	for prefix := norm; strings.Contains(prefix, "-"); {
+	// Strip region/script subtags progressively (e.g. en-GB -> en, zh-Hans-CN -> zh-Hans -> zh).
+	for prefix := target; strings.Contains(prefix, "-"); {
 		prefix = prefix[:strings.LastIndex(prefix, "-")]
-		for k, v := range translations {
-			kn := strings.ToLower(strings.ReplaceAll(k, "_", "-"))
-			if (kn == prefix || strings.HasPrefix(kn, prefix+"-")) && v != "" {
-				return v
+		if v, ok := lookup(prefix); ok {
+			return v
+		}
+		for _, k := range keys {
+			kn := norm(k)
+			if strings.HasPrefix(kn, prefix+"-") && translations[k] != "" {
+				return translations[k]
 			}
 		}
 	}

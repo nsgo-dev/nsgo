@@ -12,6 +12,11 @@ import (
 	idev "github.com/nsgo-dev/nsgo/internal/devtools"
 )
 
+type indexedTrigger struct {
+	idx int
+	run idev.TriggerRun
+}
+
 func renderActiveDock(cx *core.Scope, ps *panelState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		dockID := ps.activeDock.Get()
@@ -163,8 +168,8 @@ func elementSummary(n idev.Node) string {
 		text = n.Label
 	}
 	if text != "" {
-		if len(text) > 32 {
-			text = text[:32] + "…"
+		if runes := []rune(text); len(runes) > 32 {
+			text = string(runes[:32]) + "…"
 		}
 		fmt.Fprintf(&b, " %q", text)
 	}
@@ -550,7 +555,7 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 
 func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 	commits := func() []commitEntry {
-		raw := ps.snap.Get().commits
+		raw := ps.commits.Get()
 		out := slices.Clone(raw)
 		slices.Reverse(out)
 		return out
@@ -724,9 +729,9 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 												return emptyText(cx, func() string { return locales.For(cx).NoCausal() })
 											},
 										},
-										core.Each(ps.triggers.Get, func(r idev.TriggerRun) string {
-											return fmt.Sprintf("%d-%d-%s", r.Cause.Seq, r.Owner, r.Site)
-										}, func(cx *core.Scope, item func() idev.TriggerRun, _ func() int) core.Node {
+										core.Each(ps.triggers.Get, func(t indexedTrigger) int {
+											return t.idx
+										}, func(cx *core.Scope, item func() indexedTrigger, _ func() int) core.Node {
 											return core.View{
 												StyleFunc: func() core.Style {
 													pal := paletteFor(cx.Env().Dark())
@@ -741,7 +746,7 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 												Children: []core.Node{
 													core.Text{
 														ContentFunc: func() string {
-															r := item()
+															r := item().run
 															return fmt.Sprintf("#%d sig:%d %s → %s %s", r.Cause.Seq, r.Cause.SignalID, formatSite(r.Cause.Site), r.Kind, formatSite(r.Site))
 														},
 														StyleFunc: func() core.Style {
@@ -798,7 +803,7 @@ func renderCausalTab(cx *core.Scope, ps *panelState) core.Node {
 
 func renderLogsTab(cx *core.Scope, ps *panelState) core.Node {
 	filtered := func() []logEntry {
-		raw := ps.snap.Get().logs
+		raw := ps.logs.Get()
 		lvl := ps.logLevel.Get()
 		q := strings.ToLower(strings.TrimSpace(ps.logFilter.Get()))
 		var out []logEntry

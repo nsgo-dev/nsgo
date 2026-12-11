@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/devtools"
@@ -342,6 +343,120 @@ func TestNarrowViewportUsesBottomDrawer(t *testing.T) {
 	}
 	if app.Exists("id:nsgo-devtools-dock") {
 		t.Fatal("dock toggle should be hidden on narrow viewports")
+	}
+}
+
+func TestReplacingDockOrCommandDoesNotLetStaleUnregisterDeleteNewOne(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	unregOldDock := devtools.RegisterDock(devtools.DockEntry{
+		ID:    "custom",
+		Title: "Old",
+		Render: func(cx *core.Scope) core.Node {
+			return core.Text{Content: "old-body"}
+		},
+	})
+	unregNewDock := devtools.RegisterDock(devtools.DockEntry{
+		ID:    "custom",
+		Title: "New",
+		Render: func(cx *core.Scope) core.Node {
+			return core.Text{Content: "new-body"}
+		},
+	})
+	t.Cleanup(unregNewDock)
+
+	// Disposing the replaced dock must not remove the replacement.
+	unregOldDock()
+
+	ranNew := 0
+	unregOldCmd := devtools.RegisterCommand(devtools.Command{
+		ID:    "run",
+		Title: "Old",
+		Run:   func() {},
+	})
+	unregNewCmd := devtools.RegisterCommand(devtools.Command{
+		ID:    "run",
+		Title: "New",
+		Run:   func() { ranNew++ },
+	})
+	t.Cleanup(unregNewCmd)
+	unregOldCmd()
+
+	if !devtools.ExecuteCommand("run") || ranNew != 1 {
+		t.Fatalf("stale command unregister removed replacement: ranNew=%d", ranNew)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "app"}
+	}, nsgotest.Size(960, 640))
+
+	devtools.ActivateDock("custom")
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:"new-body"`) })
+}
+
+func TestCommandShortcutEscapeAndMultibyteElementSummary(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	shortcutHits := 0
+	unregCmd := devtools.RegisterCommand(devtools.Command{
+		ID:       "quick-ping",
+		Title:    "Quick ping",
+		Shortcut: "mod+alt+shift+p",
+		Run:      func() { shortcutHits++ },
+	})
+	t.Cleanup(unregCmd)
+
+	longCJK := strings.Repeat("水杉开发面板测试", 8)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID: "app-root",
+			Children: []core.Node{
+				core.Text{TestID: "cjk-label", Content: longCJK},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	// Elements truncates multibyte UTF-8 text cleanly without corrupting runes.
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists(`text:cjk-label`) })
+	for _, v := range app.QueryMounted(`text:cjk-label`) {
+		if !utf8.ValidString(v.Text) {
+			t.Fatalf("truncated element summary produced invalid UTF-8: %q", v.Text)
+		}
+	}
+
+	// Command shortcut executes directly without opening the palette.
+	app.Key("mod+alt+shift+p")
+	if shortcutHits != 1 {
+		t.Fatalf("command shortcut hits = %d, want 1", shortcutHits)
+	}
+
+	// Opening the command palette and pressing Escape dismisses it cleanly.
+	devtools.OpenCommandPalette()
+	app.WaitUntil(2*time.Second, func() bool { return app.Exists("id:nsgo-devtools-palette") })
+	app.Key("escape")
+	app.WaitUntil(2*time.Second, func() bool { return !app.Exists("id:nsgo-devtools-palette") })
+}
+
+func TestLocalizedTitleScriptMapping(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	unreg := devtools.RegisterDock(devtools.DockEntry{
+		ID:    "script-test",
+		Title: "Default",
+		TitleLocales: map[string]string{
+			"zh-Hans": "简体标题",
+			"zh-Hant": "繁體標題",
+		},
+		Render: func(cx *core.Scope) core.Node { return core.View{} },
+	})
+	t.Cleanup(unreg)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "app"}
+	}, nsgotest.Size(960, 640), nsgotest.Locale("zh-TW"))
+
+	if !app.Exists(`text:"繁體標題"`) {
+		t.Fatal("zh-TW did not resolve to zh-Hant title")
 	}
 }
 
