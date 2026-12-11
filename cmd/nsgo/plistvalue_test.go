@@ -68,12 +68,35 @@ func TestBackgroundRefreshInfoPlist(t *testing.T) {
 	if err := yaml.Unmarshal([]byte("id: dev.example.kube\nbackground:\n  refresh: true\napple:\n  info:\n    UIBackgroundModes: fetch\n"), &p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.InfoPlist(); err == nil || !strings.Contains(err.Error(), "UIBackgroundModes must be a list") {
+	if _, err := p.RefreshInfoPlist(); err == nil || !strings.Contains(err.Error(), "UIBackgroundModes must be a list") {
 		t.Errorf("UIBackgroundModes as a string: %v", err)
 	}
 	p.Background.Refresh = false
-	if info, err := p.InfoPlist(); err != nil || info["UIBackgroundModes"] != "fetch" || info["BGTaskSchedulerPermittedIdentifiers"] != nil {
+	if info, err := p.RefreshInfoPlist(); err != nil || info["UIBackgroundModes"] != "fetch" || info["BGTaskSchedulerPermittedIdentifiers"] != nil {
 		t.Errorf("without background.refresh: %v, %v", info, err)
+	}
+	// tvOS permits the task as iOS does; macOS and watchOS read neither key.
+	p = project{}
+	if err := yaml.Unmarshal([]byte("id: dev.example.kube\nbackground:\n  refresh: true\n"), &p); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		plist *template.Template
+		want  bool
+	}{{"tvos", tvosPlist, true}, {"mac", macPlist, false}, {"watchos", watchosPlist, false}} {
+		path := filepath.Join(t.TempDir(), "Info.plist")
+		if err := writePlist(path, &p, tc.plist, ""); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plist := string(b)
+		if strings.Contains(plist, "UIBackgroundModes") != tc.want || strings.Contains(plist, "BGTaskSchedulerPermittedIdentifiers") != tc.want {
+			t.Errorf("%s Info.plist with background.refresh: %s", tc.name, plist)
+		}
 	}
 }
 

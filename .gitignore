@@ -8,6 +8,8 @@ desktop.ini
 # The nsgo tool's caches and build output
 .nsgo/
 /examples/*/dist/
+# go build ./cmd/nsgo at the root
+/nsgo
 
 # Signing material never belongs in git: keys, keystores, certificates,
 # profiles and signing requests, wherever they are put. DevEco writes its

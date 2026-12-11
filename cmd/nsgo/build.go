@@ -2668,6 +2668,7 @@ func writePlist(path string, p *project, t *template.Template, extra string) err
 	return os.WriteFile(path, []byte(plist), 0o644)
 }
 
+// plistHead is the start of every Apple app's Info.plist, with apple.info as InfoPlist holds it; iosPlistHead's holds it as RefreshInfoPlist does.
 const plistHead = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -2684,6 +2685,9 @@ const plistHead = `<?xml version="1.0" encoding="UTF-8"?>
 {{- end}}
 {{- end}}
 `
+
+// iosPlistHead is plistHead for iOS and tvOS, with what background.refresh adds to apple.info.
+var iosPlistHead = strings.Replace(plistHead, "{{- range $key, $value := .InfoPlist}}", "{{- range $key, $value := .RefreshInfoPlist}}", 1)
 
 var macPlist = template.Must(template.New("mac").Parse(plistHead + `	<key>LSMinimumSystemVersion</key><string>{{.MacOSMinimum}}</string>
 	<key>NSHighResolutionCapable</key><true/>

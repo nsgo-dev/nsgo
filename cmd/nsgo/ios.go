@@ -373,7 +373,7 @@ func signIOSSimulatorBundle(ctx context.Context, p *project, sys *appleOS, app s
 // The SDK requires the scene life cycle; platform/ios registers
 // NsgoSceneDelegate. An iPhone grants display links more than 60 Hz only
 // to apps that set CADisableMinimumFrameDurationOnPhone.
-var iosPlist = template.Must(template.New("ios").Parse(plistHead + `	<key>MinimumOSVersion</key><string>{{.IOSMinimum}}</string>
+var iosPlist = template.Must(template.New("ios").Parse(iosPlistHead + `	<key>MinimumOSVersion</key><string>{{.IOSMinimum}}</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
 {{- if not (.SetsInfo "UILaunchScreen")}}
 	<key>UILaunchScreen</key>
@@ -415,7 +415,7 @@ var iosPlist = template.Must(template.New("ios").Parse(plistHead + `	<key>Minimu
 
 // tvosPlist is iosPlist for an Apple TV, which keeps an app light unless
 // it says it follows the system's appearance.
-var tvosPlist = template.Must(template.New("tvos").Parse(plistHead + `	<key>MinimumOSVersion</key><string>{{.TVOSMinimum}}</string>
+var tvosPlist = template.Must(template.New("tvos").Parse(iosPlistHead + `	<key>MinimumOSVersion</key><string>{{.TVOSMinimum}}</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UIDeviceFamily</key><array><integer>3</integer></array>
 	<key>UIUserInterfaceStyle</key><string>{{if eq .Appearance "light"}}Light{{else if eq .Appearance "dark"}}Dark{{else}}Automatic{{end}}</string>

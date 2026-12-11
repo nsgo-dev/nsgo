@@ -19,10 +19,19 @@ func (p *project) SetsInfo(key string) bool {
 	return ok
 }
 
-// InfoPlist is apple.info as the Info.plist holds it: with NSLocalNetworkUsageDescription, NSBonjourServices also lists the Bonjour type core.PermissionLocalNetwork asks with (appstartup.LocalNetworkProbeType), after the app's own, as iOS refuses to browse a type it does not list; with background.refresh, BGTaskSchedulerPermittedIdentifiers lists the app refresh task core.OnBackgroundRefresh runs in (backgroundRefreshTask) and UIBackgroundModes has fetch, after the app's own.
+// InfoPlist is apple.info as the Info.plist holds it: with NSLocalNetworkUsageDescription, NSBonjourServices also lists the Bonjour type core.PermissionLocalNetwork asks with (appstartup.LocalNetworkProbeType), after the app's own, as iOS refuses to browse a type it does not list.
 func (p *project) InfoPlist() (map[string]any, error) {
+	return p.infoPlist(false)
+}
+
+// RefreshInfoPlist is InfoPlist for iOS and tvOS, the systems whose BGTaskScheduler runs core.OnBackgroundRefresh: with background.refresh, BGTaskSchedulerPermittedIdentifiers also lists the app refresh task the handler runs in (backgroundRefreshTask) and UIBackgroundModes has fetch, after the app's own. macOS and watchOS plists leave both out, as nothing there reads them.
+func (p *project) RefreshInfoPlist() (map[string]any, error) {
+	return p.infoPlist(p.Background.Refresh)
+}
+
+func (p *project) infoPlist(refresh bool) (map[string]any, error) {
 	_, network := p.Apple.Info["NSLocalNetworkUsageDescription"]
-	if !network && !p.Background.Refresh {
+	if !network && !refresh {
 		return p.Apple.Info, nil
 	}
 	info := maps.Clone(p.Apple.Info)
@@ -34,7 +43,7 @@ func (p *project) InfoPlist() (map[string]any, error) {
 			return nil, err
 		}
 	}
-	if p.Background.Refresh {
+	if refresh {
 		if err := appendInfoList(info, "BGTaskSchedulerPermittedIdentifiers", p.backgroundRefreshTask(), "task identifiers"); err != nil {
 			return nil, err
 		}
