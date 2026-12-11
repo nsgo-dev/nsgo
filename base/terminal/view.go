@@ -707,6 +707,14 @@ func (f *frame) resolve(s vt.Style) resolved {
 	return r
 }
 
+// cursorCell is the character and cell width under the cursor.
+type cursorCell struct {
+	col          int
+	width        int
+	text         []rune
+	bold, italic bool
+}
+
 // run is text of one style in consecutive cells.
 type run struct {
 	x            int
@@ -764,7 +772,7 @@ func (f *frame) paint(size core.Size) {
 	if cursorText == 0 {
 		cursorText = bg
 	}
-	var cursorRun run
+	var cursorRun cursorCell
 	def := resolved{fg: color(f.colors.Foreground), bg: bg}
 	cols, rows := rs.Size()
 	dirty := rs.Dirty()
@@ -818,7 +826,13 @@ func (f *frame) paint(size core.Size) {
 	}
 	f.paintGraphics(2, 0)
 	if cur.Visible && cur.InView {
-		x, y := ox+float32(cur.X)*cw, oy+float32(cur.Y)*ch
+		cursorCol := cur.X
+		cursorW := cw
+		if cursorRun.width > 0 {
+			cursorCol = cursorRun.col
+			cursorW = cw * float32(cursorRun.width)
+		}
+		x, y := ox+float32(cursorCol)*cw, oy+float32(cur.Y)*ch
 		d.Save()
 		if f.focused && cur.Blinking && f.composing == "" {
 			d.SetAlpha(1).Bind(core.ArgA, v.cursorAlpha)
@@ -826,13 +840,14 @@ func (f *frame) paint(size core.Size) {
 		d.SetFillColor(cursorColor)
 		switch {
 		case !f.focused || cur.Style == vt.CursorBlockHollow:
-			d.SetStrokeColor(cursorColor).SetLineWidth(1).StrokeRect(x+0.5, y+0.5, cw-1, ch-1)
+			d.SetStrokeColor(cursorColor).SetLineWidth(1).StrokeRect(x+0.5, y+0.5, cursorW-1, ch-1)
 		case cur.Style == vt.CursorBar:
-			d.FillRect(x, y, max(1, cw/8), ch)
+			barX := ox + float32(cur.X)*cw
+			d.FillRect(barX, y, max(1, cw/8), ch)
 		case cur.Style == vt.CursorUnderline:
-			d.FillRect(x, y+ch-2, cw, 2)
+			d.FillRect(x, y+ch-2, cursorW, 2)
 		default:
-			d.FillRect(x, y, cw, ch)
+			d.FillRect(x, y, cursorW, ch)
 			if len(cursorRun.text) > 0 && cursorRun.text[0] != ' ' {
 				if len(cursorRun.text) != 1 || !drawGraphics(d, cursorRun.text[0], x, y, cw, ch, v.ratio, cursorText) {
 					d.SetFillColor(cursorText).FillText(string(cursorRun.text), x, y+base, f.fontOf(cursorRun.bold, cursorRun.italic))
@@ -861,7 +876,7 @@ func (f *frame) buildRow(
 	linkA, linkB int, linked bool,
 	rowMatches []matchSpan,
 	def resolved, bg, selection core.Color,
-	cur vt.Cursor, cursorRun *run, buf *[]rune,
+	cur vt.Cursor, cursorRun *cursorCell, buf *[]rune,
 ) {
 	v, rs := f.v, f.rs
 	cells := rs.RowCells()
@@ -972,8 +987,8 @@ func (f *frame) buildRow(
 				*buf = rs.CellGraphemes(x, (*buf)[:0])
 			}
 		}
-		if cur.Visible && cur.InView && cur.Y == y && cur.X == x {
-			*cursorRun = run{x: x, text: append([]rune(nil), *buf...), bold: st.bold, italic: st.italic}
+		if cur.Visible && cur.InView && cur.Y == y && (cur.X == x || (cur.WideTail && cur.X == x+1 && w == 2)) {
+			*cursorRun = cursorCell{col: x, width: w, text: append([]rune(nil), *buf...), bold: st.bold, italic: st.italic}
 		}
 		if len(*buf) == 0 || (*buf)[0] == ' ' {
 			continue

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	imagecolor "image/color"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -384,4 +385,131 @@ func TestGraphicsAtlasPixels(t *testing.T) {
 		}
 	}
 	app.Screenshot("terminal/graphics-atlas")
+}
+
+func TestTerminalWideCursor(t *testing.T) {
+	term := newTerminal(t, Options{Conn: newRecordingConn()})
+	var ref Ref
+	th := *DarkTheme()
+	th.Background = core.RGB(0x101010)
+	th.Foreground = core.RGB(0xe0e0e0)
+	th.Cursor = core.RGB(0x12ab34)
+	th.CursorText = core.RGB(0x3412ab)
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return View{
+			Terminal:  term,
+			TestID:    "term",
+			Label:     "Terminal",
+			AutoFocus: true,
+			Ref:       &ref,
+			Theme:     &th,
+			DarkTheme: &th,
+			Style:     core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(320, 160))
+
+	type cursorDraw struct {
+		x, y, w, h float32
+		stroked    bool
+		text       string
+		textX      float32
+		textColor  core.Color
+	}
+	inspectCursor := func() cursorDraw {
+		t.Helper()
+		ops := terminalCanvas(t, app).Drawing.Ops
+		// The cursor is drawn inside the final Save..Restore block of paint.
+		saveIdx := -1
+		for i, op := range slices.Backward(ops) {
+			if op.Kind == driver.DrawSave {
+				saveIdx = i
+				break
+			}
+		}
+		if saveIdx < 0 {
+			t.Fatal("cursor Save block missing")
+		}
+		var out cursorDraw
+		var fillColor core.Color
+		foundRect := false
+		for _, op := range ops[saveIdx:] {
+			switch op.Kind {
+			case driver.DrawFillColor:
+				fillColor = op.Color
+			case driver.DrawRect:
+				out.x, out.y, out.w, out.h = op.X, op.Y, op.W, op.H
+				foundRect = true
+			case driver.DrawStroke:
+				out.stroked = true
+			case driver.DrawFillText:
+				out.text = op.Text
+				out.textX = op.X
+				out.textColor = fillColor
+			case driver.DrawRestore:
+				if !foundRect {
+					t.Fatal("cursor block drew no rect")
+				}
+				return out
+			}
+		}
+		t.Fatal("cursor Restore missing")
+		return out
+	}
+
+	approx := func(a, b float32) bool { return math.Abs(float64(a-b)) < 1e-3 }
+
+	check := func(name, seq string, focused bool, wantStroked bool, wantX, wantW, wantH float32, wantText string) {
+		t.Helper()
+		app.Post(func() { ref.v.focused.Set(focused) })
+		term.Feed([]byte("\x1b[2J\x1b[H" + seq))
+		app.Settle()
+		got := inspectCursor()
+		if got.stroked != wantStroked {
+			t.Fatalf("%s: stroked=%v, want %v (got=%+v)", name, got.stroked, wantStroked, got)
+		}
+		if !approx(got.x, wantX) || !approx(got.w, wantW) || !approx(got.h, wantH) {
+			t.Fatalf("%s: cursor rect=(%.2f, %.2f, %.2f×%.2f), want x=%.2f w=%.2f h=%.2f", name, got.x, got.y, got.w, got.h, wantX, wantW, wantH)
+		}
+		if got.text != wantText {
+			t.Fatalf("%s: cursor text=%q, want %q", name, got.text, wantText)
+		}
+		if wantText != "" {
+			if !approx(got.textX, wantX) {
+				t.Fatalf("%s: cursor text x=%.2f, want %.2f", name, got.textX, wantX)
+			}
+			if got.textColor != th.CursorText {
+				t.Fatalf("%s: cursor text color=%v, want %v", name, got.textColor, th.CursorText)
+			}
+		}
+	}
+
+	cw, ch := ref.v.cellW, ref.v.cellH
+	ox := ref.v.padX
+
+	// Block cursor over CJK wide character covers both cells and redraws the glyph.
+	check("block-cjk", "\x1b[2 q中a\x1b[1;1H", true, false, ox, 2*cw, ch, "中")
+
+	// Block cursor placed on the trailing spacer cell of a wide character covers the full character.
+	check("block-cjk-tail", "\x1b[2 q中a\x1b[1;2H", true, false, ox, 2*cw, ch, "中")
+
+	// Block cursor over wide emoji grapheme cluster covers both cells and redraws the cluster.
+	check("block-emoji", "\x1b[2 q\x1b[?2027h👍🏽a\x1b[1;1H", true, false, ox, 2*cw, ch, "👍🏽")
+
+	// Block cursor over narrow ASCII character stays one cell wide.
+	check("block-ascii", "\x1b[2 q中a\x1b[1;3H", true, false, ox+2*cw, cw, ch, "a")
+
+	// Block cursor over empty cell stays one cell wide with no text redraw.
+	check("block-empty", "\x1b[2 q中\x1b[1;3H", true, false, ox+2*cw, cw, ch, "")
+
+	// Hollow block cursor (unfocused) over CJK wide character spans both cells.
+	check("hollow-cjk", "\x1b[2 q中a\x1b[1;1H", false, true, ox+0.5, 2*cw-1, ch-1, "")
+
+	// Hollow block cursor (unfocused) over narrow ASCII character stays one cell wide.
+	check("hollow-ascii", "\x1b[2 q中a\x1b[1;3H", false, true, ox+2*cw+0.5, cw-1, ch-1, "")
+
+	// Underline cursor over CJK wide character spans both cells.
+	check("underline-cjk", "\x1b[4 q中a\x1b[1;1H", true, false, ox, 2*cw, 2, "")
+
+	// Bar cursor over CJK wide character stays a single thin bar.
+	check("bar-cjk", "\x1b[6 q中a\x1b[1;1H", true, false, ox, max(1, cw/8), ch, "")
 }

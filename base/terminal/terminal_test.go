@@ -2,9 +2,11 @@ package terminal
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -605,5 +607,362 @@ func TestTerminalPid(t *testing.T) {
 	wantLine := fmt.Sprintf("PID=%d", pid)
 	if !strings.Contains(term.Text(), wantLine) {
 		t.Fatalf("terminal output %q does not contain %q", term.Text(), wantLine)
+	}
+}
+
+type slowResizeConn struct {
+	*recordingConn
+	mu       sync.Mutex
+	calls    [][2]int
+	active   atomic.Int32
+	overlaps atomic.Int32
+}
+
+func (c *slowResizeConn) Resize(cols, rows int) error {
+	if c.active.Add(1) > 1 {
+		c.overlaps.Add(1)
+	}
+	defer c.active.Add(-1)
+	time.Sleep(time.Duration(rand.IntN(5)) * time.Millisecond)
+	c.mu.Lock()
+	c.calls = append(c.calls, [2]int{cols, rows})
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *slowResizeConn) snapshot() ([][2]int, int32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([][2]int(nil), c.calls...), c.overlaps.Load()
+}
+
+type slowResizePixelsConn struct {
+	*recordingConn
+	mu       sync.Mutex
+	calls    [][4]int
+	active   atomic.Int32
+	overlaps atomic.Int32
+}
+
+func (c *slowResizePixelsConn) ResizePixels(cols, rows, cellW, cellH int) error {
+	if c.active.Add(1) > 1 {
+		c.overlaps.Add(1)
+	}
+	defer c.active.Add(-1)
+	time.Sleep(time.Duration(rand.IntN(5)) * time.Millisecond)
+	c.mu.Lock()
+	c.calls = append(c.calls, [4]int{cols, rows, cellW, cellH})
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *slowResizePixelsConn) snapshot() ([][4]int, int32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([][4]int(nil), c.calls...), c.overlaps.Load()
+}
+
+func TestConnResizeOrder(t *testing.T) {
+	t.Run("Resize", func(t *testing.T) {
+		conn := &slowResizeConn{recordingConn: newRecordingConn()}
+		term := protocolTerminal(t, Options{Conn: conn})
+		for i := 1; i <= 200; i++ {
+			term.Resize(80+i, 24+i)
+		}
+		want := [2]int{280, 224}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			calls, overlaps := conn.snapshot()
+			if overlaps > 0 {
+				t.Fatalf("Conn.Resize called concurrently (%d overlaps)", overlaps)
+			}
+			if len(calls) > 0 && calls[len(calls)-1] == want {
+				for i := 1; i < len(calls); i++ {
+					if calls[i][0] <= calls[i-1][0] || calls[i][1] <= calls[i-1][1] {
+						t.Fatalf("Conn.Resize delivered out of order: %v after %v", calls[i], calls[i-1])
+					}
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		calls, _ := conn.snapshot()
+		t.Fatalf("Conn.Resize ended at %v (after %d calls), want %v", calls, len(calls), want)
+	})
+
+	t.Run("ResizePixels", func(t *testing.T) {
+		conn := &slowResizePixelsConn{recordingConn: newRecordingConn()}
+		term := protocolTerminal(t, Options{Conn: conn})
+		for i := 1; i <= 200; i++ {
+			term.ResizePixels(80+i, 24+i, 8+i%7, 16+i%7)
+		}
+		want := [4]int{280, 224, 8 + 200%7, 16 + 200%7}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			calls, overlaps := conn.snapshot()
+			if overlaps > 0 {
+				t.Fatalf("Conn.ResizePixels called concurrently (%d overlaps)", overlaps)
+			}
+			if len(calls) > 0 && calls[len(calls)-1] == want {
+				for i := 1; i < len(calls); i++ {
+					if calls[i][0] <= calls[i-1][0] || calls[i][1] <= calls[i-1][1] {
+						t.Fatalf("Conn.ResizePixels delivered out of order: %v after %v", calls[i], calls[i-1])
+					}
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		calls, _ := conn.snapshot()
+		t.Fatalf("Conn.ResizePixels ended at %v (after %d calls), want %v", calls, len(calls), want)
+	})
+}
+
+type blockingResizeConn struct {
+	*recordingConn
+	entered  chan struct{}
+	release  chan struct{}
+	once     sync.Once
+	mu       sync.Mutex
+	calls    [][4]int
+	active   atomic.Int32
+	overlaps atomic.Int32
+}
+
+func (c *blockingResizeConn) record(s [4]int) {
+	if c.active.Add(1) > 1 {
+		c.overlaps.Add(1)
+	}
+	defer c.active.Add(-1)
+	c.once.Do(func() {
+		close(c.entered)
+		<-c.release
+	})
+	c.mu.Lock()
+	c.calls = append(c.calls, s)
+	c.mu.Unlock()
+}
+
+type blockingResizeOnlyConn struct{ *blockingResizeConn }
+
+func (c *blockingResizeOnlyConn) Resize(cols, rows int) error {
+	c.record([4]int{cols, rows, 0, 0})
+	return nil
+}
+
+type blockingResizePixelsConn struct{ *blockingResizeConn }
+
+func (c *blockingResizePixelsConn) ResizePixels(cols, rows, cellW, cellH int) error {
+	c.record([4]int{cols, rows, cellW, cellH})
+	return nil
+}
+
+func TestConnResizeBlockedCoalescesWithoutStalling(t *testing.T) {
+	for _, pixels := range []bool{false, true} {
+		name := "Resize"
+		if pixels {
+			name = "ResizePixels"
+		}
+		t.Run(name, func(t *testing.T) {
+			base := &blockingResizeConn{
+				recordingConn: newRecordingConn(),
+				entered:       make(chan struct{}),
+				release:       make(chan struct{}),
+			}
+			var conn *blockingResizeConn = base
+			var optConn interface {
+				Read([]byte) (int, error)
+				Write([]byte) (int, error)
+				Close() error
+			}
+			if pixels {
+				optConn = &blockingResizePixelsConn{base}
+			} else {
+				optConn = &blockingResizeOnlyConn{base}
+			}
+			term := protocolTerminal(t, Options{Conn: optConn})
+
+			if pixels {
+				term.ResizePixels(90, 30, 9, 18)
+			} else {
+				term.Resize(90, 30)
+			}
+			select {
+			case <-conn.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("first resize never reached Conn")
+			}
+
+			// While the first resize is blocked, subsequent resizes, output, input
+			// and state reads must not block.
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for i := 1; i <= 50; i++ {
+					if pixels {
+						term.ResizePixels(90+i, 30+i, 10, 20)
+					} else {
+						term.Resize(90+i, 30+i)
+					}
+				}
+				term.Feed([]byte("live"))
+				if !term.Send([]byte("x")) {
+					t.Error("Send refused while resize blocked")
+				}
+				if c, r := term.Size(); c != 140 || r != 80 {
+					t.Errorf("Size() = %d×%d, want 140×80", c, r)
+				}
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				close(conn.release)
+				t.Fatal("blocked Conn resize stalled Terminal operations")
+			}
+			if !strings.Contains(term.Text(), "live") {
+				t.Fatalf("Feed output missing while resize blocked: %q", term.Text())
+			}
+
+			// Releasing the first resize delivers only the coalesced newest size.
+			close(conn.release)
+			deadline := time.Now().Add(2 * time.Second)
+			wantSecond := [4]int{140, 80, 0, 0}
+			if pixels {
+				wantSecond = [4]int{140, 80, 10, 20}
+			}
+			for time.Now().Before(deadline) {
+				conn.mu.Lock()
+				n := len(conn.calls)
+				var last [4]int
+				if n > 0 {
+					last = conn.calls[n-1]
+				}
+				conn.mu.Unlock()
+				if n == 2 && last == wantSecond {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			conn.mu.Lock()
+			calls := append([][4]int(nil), conn.calls...)
+			conn.mu.Unlock()
+			if conn.overlaps.Load() != 0 {
+				t.Fatalf("resize calls overlapped (%d)", conn.overlaps.Load())
+			}
+			if len(calls) != 2 || calls[1] != wantSecond {
+				t.Fatalf("calls = %v, want 2 calls ending in %v", calls, wantSecond)
+			}
+
+			// Closing stops the resize sender; further Resize calls do not reach Conn.
+			if err := term.Close(); err != nil {
+				t.Fatal(err)
+			}
+			<-term.Done()
+			if pixels {
+				term.ResizePixels(200, 100, 12, 24)
+			} else {
+				term.Resize(200, 100)
+			}
+			time.Sleep(20 * time.Millisecond)
+			conn.mu.Lock()
+			afterClose := len(conn.calls)
+			conn.mu.Unlock()
+			if afterClose != 2 {
+				t.Fatalf("calls after Close = %d, want 2", afterClose)
+			}
+		})
+	}
+}
+
+func TestConnViewResizeOrder(t *testing.T) {
+	for _, resizeByConn := range []bool{false, true} {
+		for _, pixels := range []bool{false, true} {
+			name := fmt.Sprintf("resizeByConn=%t/pixels=%t", resizeByConn, pixels)
+			t.Run(name, func(t *testing.T) {
+				var term *Terminal
+				var lastColsRows func() (cols, rows, cellW, cellH int, overlaps int32, ok bool)
+				var callCount func() int
+				if pixels {
+					conn := &slowResizePixelsConn{recordingConn: newRecordingConn()}
+					term = protocolTerminal(t, Options{Conn: conn, ResizeByConn: resizeByConn})
+					lastColsRows = func() (int, int, int, int, int32, bool) {
+						calls, ov := conn.snapshot()
+						if len(calls) == 0 {
+							return 0, 0, 0, 0, ov, false
+						}
+						last := calls[len(calls)-1]
+						return last[0], last[1], last[2], last[3], ov, true
+					}
+					callCount = func() int {
+						calls, _ := conn.snapshot()
+						return len(calls)
+					}
+				} else {
+					conn := &slowResizeConn{recordingConn: newRecordingConn()}
+					term = protocolTerminal(t, Options{Conn: conn, ResizeByConn: resizeByConn})
+					lastColsRows = func() (int, int, int, int, int32, bool) {
+						calls, ov := conn.snapshot()
+						if len(calls) == 0 {
+							return 0, 0, 0, 0, ov, false
+						}
+						last := calls[len(calls)-1]
+						return last[0], last[1], 0, 0, ov, true
+					}
+					callCount = func() int {
+						calls, _ := conn.snapshot()
+						return len(calls)
+					}
+				}
+
+				// With ResizeByConn, direct Terminal.Resize/ResizePixels come from
+				// Conn's reader and must not echo back to Conn.
+				if resizeByConn {
+					term.Resize(60, 20)
+					term.ResizePixels(61, 21, 9, 18)
+					time.Sleep(20 * time.Millisecond)
+					if n := callCount(); n != 0 {
+						t.Fatalf("ResizeByConn echoed %d direct resizes back to Conn", n)
+					}
+				}
+
+				ref := &Ref{}
+				app := nsgotest.Start(t, func(*core.Scope) core.Node {
+					return View{
+						Terminal: term, Ref: ref, TestID: "term",
+						Cols: 50, Rows: 15,
+						Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					}
+				}, nsgotest.Size(320, 200))
+
+				app.WaitUntil(5*time.Second, func() bool {
+					c, r, _, _, ov, ok := lastColsRows()
+					return ok && ov == 0 && c == 50 && r == 15
+				})
+
+				// Drive a burst of view resizes directly through viewResize as a
+				// drag/zoom burst does, then verify the final size wins without overlap.
+				term.mu.Lock()
+				for i := 1; i <= 100; i++ {
+					term.viewResize(gridSize{50 + i, 15 + i, 8 + i%5, 16 + i%5})
+				}
+				term.mu.Unlock()
+
+				wantCW, wantCH := 8+100%5, 16+100%5
+				app.WaitUntil(5*time.Second, func() bool {
+					c, r, cw, ch, ov, ok := lastColsRows()
+					if !ok || ov != 0 {
+						return false
+					}
+					if pixels {
+						return c == 150 && r == 115 && cw == wantCW && ch == wantCH
+					}
+					return c == 150 && r == 115
+				})
+				_, _, _, _, ov, _ := lastColsRows()
+				if ov != 0 {
+					t.Fatalf("concurrent Conn resize calls: %d overlaps", ov)
+				}
+			})
+		}
 	}
 }

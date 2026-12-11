@@ -38,8 +38,10 @@ type Options struct {
 	// COLORTERM=truecolor, and LANG=en_US.UTF-8 when no locale is set.
 	Env []string
 	// Conn connects the terminal to what reads and writes, as an SSH
-	// session, instead of a program. A Conn with a method Resize(cols,
-	// rows int) error is told the screen's size.
+	// session, instead of a program. A Conn with ResizePixels(cols, rows,
+	// cellWidth, cellHeight int) error, or else Resize(cols, rows int) error,
+	// is told the screen's size; resize calls are made one at a time, in
+	// order, and may be coalesced so the latest size is always delivered last.
 	Conn io.ReadWriteCloser
 	// ResizeByConn leaves the size of the screen to whoever reads Conn: a
 	// view asks Conn's ResizePixels(cols, rows, cellWidth, cellHeight int)
@@ -119,6 +121,7 @@ type Terminal struct {
 	opts      Options
 	clipboard *clipboardHost // guarded by mu
 	in        inputQueue
+	resizes   resizeQueue
 
 	// rsMu guards rs so painting and EndUpdate run outside mu without racing
 	// renderHold or Close. Lock order when both are needed: rsMu before mu.
@@ -318,6 +321,23 @@ func queueClip(q []string, text string) []string {
 func (t *Terminal) run() {
 	go t.read()
 	go t.in.run(t.src)
+	if fn := connResizer(t.src); fn != nil {
+		go t.resizes.run(fn)
+	}
+}
+
+func connResizer(src io.ReadWriteCloser) func(gridSize) {
+	switch c := src.(type) {
+	case *pty.PTY:
+		return nil
+	case interface {
+		ResizePixels(cols, rows, cellWidth, cellHeight int) error
+	}:
+		return func(s gridSize) { _ = c.ResizePixels(s.cols, s.rows, s.cellW, s.cellH) }
+	case interface{ Resize(cols, rows int) error }:
+		return func(s gridSize) { _ = c.Resize(s.cols, s.rows) }
+	}
+	return nil
 }
 
 // start starts the program of o, which the caller took, in a
@@ -514,6 +534,7 @@ func (t *Terminal) finish() {
 	t.doneOnce.Do(func() {
 		close(t.done)
 		t.in.close()
+		t.resizes.close()
 		if t.opts.OnExit != nil {
 			t.opts.OnExit(int(t.code.Load()))
 		}
@@ -852,6 +873,7 @@ func (t *Terminal) Close() error {
 	}
 	t.launch = nil
 	src := t.src
+	t.resizes.close()
 	t.mu.Unlock()
 	var err error
 	if src != nil {
@@ -939,9 +961,9 @@ func (t *Terminal) resize(s gridSize) {
 		// emulator emits any DEC mode 2048 in-band resize report, so a
 		// program reading the report sees the new size from TIOCGWINSZ too.
 		src.Resize(s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH)
-	case interface{ Resize(cols, rows int) error }:
-		if !t.opts.ResizeByConn { // else the size came from Conn's reader
-			go src.Resize(s.cols, s.rows)
+	default:
+		if src != nil && !t.opts.ResizeByConn { // else the size came from Conn's reader
+			t.resizes.push(s)
 		}
 	}
 	t.term.Resize(s.cols, s.rows, s.cellW, s.cellH)
@@ -967,13 +989,8 @@ func (t *Terminal) viewResize(s gridSize) {
 		return
 	}
 	t.asked = s
-	switch src := t.src.(type) {
-	case interface {
-		ResizePixels(cols, rows, cellWidth, cellHeight int) error
-	}:
-		go src.ResizePixels(s.cols, s.rows, s.cellW, s.cellH)
-	case interface{ Resize(cols, rows int) error }:
-		go src.Resize(s.cols, s.rows)
+	if t.src != nil {
+		t.resizes.push(s)
 	}
 }
 
@@ -1298,6 +1315,63 @@ func (q *inputQueue) run(w io.Writer) {
 			q.close()
 			return
 		}
+	}
+}
+
+// resizeQueue delivers size changes to Conn one at a time on a single
+// goroutine, coalescing bursts so the latest requested size always wins.
+type resizeQueue struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	pending gridSize
+	has     bool
+	closed  bool
+}
+
+func (q *resizeQueue) init() {
+	if q.cond == nil {
+		q.cond = sync.NewCond(&q.mu)
+	}
+}
+
+func (q *resizeQueue) push(s gridSize) {
+	q.mu.Lock()
+	q.init()
+	if q.closed {
+		q.mu.Unlock()
+		return
+	}
+	q.pending = s
+	q.has = true
+	q.cond.Signal()
+	q.mu.Unlock()
+}
+
+func (q *resizeQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.has = false
+	if q.cond != nil {
+		q.cond.Broadcast()
+	}
+	q.mu.Unlock()
+}
+
+func (q *resizeQueue) run(fn func(gridSize)) {
+	for {
+		q.mu.Lock()
+		q.init()
+		for !q.has && !q.closed {
+			q.cond.Wait()
+		}
+		if q.closed {
+			q.mu.Unlock()
+			return
+		}
+		s := q.pending
+		q.has = false
+		q.mu.Unlock()
+		fn(s)
 	}
 }
 
