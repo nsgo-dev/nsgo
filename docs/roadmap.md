@@ -49,6 +49,16 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 
 The [core contract](architecture/services.md#now-playing) starts on macOS ([#1084](https://github.com/nsgo-dev/nsgo/issues/1084)) and Windows through SMTC ([#3266](https://github.com/nsgo-dev/nsgo/issues/3266)). Android publishes metadata, artwork and transport commands through `MediaSession` (`NowPlaying.java`, `internal/platform/android/nowplaying.go`) backed by `MediaPlaybackService` (`android.media_playback: true`) to keep playback alive in the background. The remaining implementations are Linux through MPRIS, iOS through MediaPlayer and a playback audio session, and the web through Media Session. Each needs its own end-to-end test of publication, commands and clearing.
 
+## Background refresh
+
+`core.OnBackgroundRefresh` runs on iOS and tvOS through `BGAppRefreshTask`, on Android through a periodic `JobScheduler` job that starts the app's process without a view when none runs, and on macOS through `NSBackgroundActivityScheduler` while the app runs ([services](architecture/services.md#background-refresh), [#740](https://github.com/nsgo-dev/nsgo/issues/740)). So far the model, the unit tests and the Java compile ran, and every target vetted.
+
+| Item | Reference | Done when |
+| --- | --- | --- |
+| Background refresh checked on devices | [#740](https://github.com/nsgo-dev/nsgo/issues/740) | A run the debugger's `_simulateLaunchForTaskWithIdentifier:` starts on an iPhone with the app suspended and not running, and one `adb shell cmd jobscheduler run -f` starts on an Android phone with the app's process ended and with its view showing, show a notification and update a widget, with the next run scheduled; a Mac app runs its activity while hidden; a run whose time runs out ends its context |
+| Background processing tasks | `BGProcessingTask`, [#740](https://github.com/nsgo-dev/nsgo/issues/740) | A long run that asks for power and a network, through `BGProcessingTaskRequest` on iOS and a JobScheduler job with charging and network constraints on Android, beside the refresh |
+| Background refresh in embedded iOS views and on watchOS | `BGTaskScheduler`, `WKApplicationRefreshBackgroundTask`, [#740](https://github.com/nsgo-dev/nsgo/issues/740) | An `NSGoView` host registers the task from its own app delegate, which NSGo's backend does not own, and a watchOS app runs the handler from `WKApplicationRefreshBackgroundTask`; Windows, Linux, the web, HarmonyOS and mini programs have no scheduler that starts an app and keep `Env.CanBackgroundRefresh` false |
+
 ## Remote push
 
 NSGo's own, beyond NSH's notifications: a server reaching the app ([remote push](architecture/remote-push.md), [#59](https://github.com/nsgo-dev/nsgo/issues/59)), waiting on its [open question](../ARCHITECTURE.md#open-questions).

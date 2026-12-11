@@ -27,7 +27,8 @@ var backgroundActivity struct {
 	once sync.Once
 	sync.Mutex
 	id        string
-	scheduler objc.ID // the scheduled NSBackgroundActivityScheduler, 0 for none
+	scheduler objc.ID       // the scheduled NSBackgroundActivityScheduler, 0 for none
+	every     time.Duration // its interval
 }
 
 // StartBackgroundRefresh connects the host of core's background refresh, which NSBackgroundActivityScheduler runs while the app does, under the bundle's identifier, or appID's outside a bundle; without either the app gets no host.
@@ -55,10 +56,14 @@ func StartBackgroundRefresh(appID string) {
 	})
 }
 
-// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0.
+// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0, and keeps one that repeats every already, as a new one starts its interval anew.
 func scheduleBackgroundActivity(every time.Duration) {
 	backgroundActivity.Lock()
 	defer backgroundActivity.Unlock()
+	if backgroundActivity.scheduler != 0 && backgroundActivity.every == every {
+		return
+	}
+	backgroundActivity.every = every
 	if old := backgroundActivity.scheduler; old != 0 {
 		old.Send(sel("invalidate"))
 		old.Send(sel("release"))

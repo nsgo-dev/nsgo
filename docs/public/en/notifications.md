@@ -59,6 +59,8 @@ cx.ShowNotification(core.Notification{ID: "habit", Title: "Practice",
 
 Apple platforms, Android and Windows show it even if the app is not running; Linux and the web only while it runs. An exact alarm on Android needs `SCHEDULE_EXACT_ALARM`.
 
+A notification whose content is not known in advance, such as news from a server, comes from [background refresh](background.md).
+
 ## Presses
 
 `cx.OnNotificationPress` hears which notification the user pressed. Put what it opens in the `ID`, as a press may start the app:

@@ -49,7 +49,13 @@ func StartBackgroundRefresh() {
 			Schedule: func(every time.Duration) error {
 				var err error
 				WithPool(func() {
-					userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), NSString(backgroundRefreshIntervalKey))
+					key := NSString(backgroundRefreshIntervalKey)
+					same := objc.Send[float64](userDefaults(), sel("doubleForKey:"), key) == every.Seconds()
+					// A new request starts the wait anew, so the one pending for the same interval stays.
+					if same && backgroundRefreshPending() {
+						return
+					}
+					userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
 					err = submitBackgroundRefresh(every)
 				})
 				return err
@@ -77,6 +83,26 @@ func permitsBackgroundTask(id string) bool {
 
 func userDefaults() objc.ID {
 	return objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+}
+
+// backgroundRefreshPending reports whether the scheduler holds a request for the app's refresh, waiting a second at most for its answer, which comes on a queue of its own.
+func backgroundRefreshPending() bool {
+	answer := make(chan bool, 1)
+	got := objcblock.New(func(_ objc.Block, requests objc.ID) {
+		pending := false
+		ForEach(requests, func(r objc.ID) {
+			pending = pending || GoString(r.Send(sel("identifier"))) == backgroundRefresh.id
+		})
+		answer <- pending
+	})
+	backgroundRefresh.scheduler.Send(sel("getPendingTaskRequestsWithCompletionHandler:"), got)
+	got.Release()
+	select {
+	case pending := <-answer:
+		return pending
+	case <-time.After(time.Second):
+		return false
+	}
 }
 
 // submitBackgroundRefresh asks for the next run no earlier than every from now, replacing the request pending.

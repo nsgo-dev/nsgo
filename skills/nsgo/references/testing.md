@@ -123,6 +123,8 @@ Set the app's picker, camera or save hook to answer a request in an app test. Th
 
 Use `nsgotest.Widgets(true)` and `nsgotest.LiveActivities(true)` to inspect publications with `App.Widgets`, `App.WidgetTimeline` (what a configured widget shows), `App.WidgetOptions` and `App.LiveActivities`. Run tests using these process-wide services sequentially. [Testing widgets and Live Activities](https://nsgo.dev/docs/testing.md#widgets-and-live-activities).
 
+Use `nsgotest.BackgroundRefresh()` to run `core.OnBackgroundRefresh`'s handler with `app.RunBackgroundRefresh(ctx)` (cancel `ctx` to expire the run), read the schedule with `app.BackgroundRefreshInterval()`, and find `r.Notify`'s notifications in `app.Notifications` once `app.NotificationPermission` is granted. It is process-wide too: run these tests sequentially and reset the handler with `core.OnBackgroundRefresh(nil)` in `t.Cleanup`. [Background refresh](https://nsgo.dev/docs/background.md#testing)
+
 In headless Linux and Android tests, read `app.Installs` and set `app.InstallPackage` to simulate an installer error.
 
 Use `desktop.RequestRestart` when an app restart must honor its `OnQuitRequest` cancellation or deferred save. Headless tests can inspect `app.Restarts` after answering the handler. [Lifecycle](https://nsgo.dev/docs/services.md#lifecycle-and-the-device)
