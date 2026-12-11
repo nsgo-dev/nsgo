@@ -162,6 +162,8 @@ const (
 	msgEngineHandshake = 48
 	// msgPurchaseReply answers extPurchase or delivers an unsolicited transaction update as JSON (Purchases.java, purchases.go).
 	msgPurchaseReply = 49
+	// msgBackgroundRefresh is what BackgroundRefreshService reports for core's background refresh, JSON: a run to start or stop, or a notification's answer (background.go).
+	msgBackgroundRefresh = 50
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -204,6 +206,8 @@ const (
 	extPurchase = 22
 	// extClipboard puts text on the clipboard, marked sensitive or not, or clears it if it still holds the text this runtime last put there (clipboard.go, Services.java), where the runtime negotiated featClipboard.
 	extClipboard = 23
+	// extBackgroundRefresh is a JSON command for BackgroundRefreshService: a schedule, its cancel, a notification shown without a view or a run's end (background.go), answered by msgBackgroundRefresh.
+	extBackgroundRefresh = 24
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -289,6 +293,8 @@ type surface struct {
 	fetchNoRedirect atomic.Bool
 	// dataSync is set once the runtime's environment says it reads extDataSync and runs DataSyncService (capDataSync).
 	dataSync atomic.Bool
+	// background is core's background refresh host, nil where the manifest declares no BackgroundRefreshService (background.go).
+	background *backgroundRefresh
 	// nowPlayingCap is set once the runtime's environment says it reads extNowPlaying (capNowPlaying).
 	nowPlayingCap atomic.Bool
 	// ageSignalsCap is set once the runtime's environment says it reads extAgeSignals with Play's Age Signals SDK present (capAgeSignals).
@@ -491,6 +497,7 @@ func connect(opts Options) *surface {
 		}
 		return err
 	})
+	s.connectBackgroundRefresh()
 	return s
 }
 
@@ -530,6 +537,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.downloads.close()
 			s.secrets.close()
 			driver.ConnectCloudStorage(nil)
+			if s.background != nil {
+				driver.ConnectBackgroundRefresh(nil)
+				s.background.close()
+			}
 			s.closeAudioOutputs()
 			s.out.Close()
 			s.envMu.Lock()
@@ -879,6 +890,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			driver.ReportCloudStorage(slices.Clone(payload))
 		case msgDataSyncReport:
 			driver.ReportDataSync(slices.Clone(payload))
+		case msgBackgroundRefresh:
+			if s.background != nil {
+				s.background.report(payload)
+			}
 		case msgNowPlayingCommand:
 			if fn, ok := andNowPlayingCmd.Get(); ok {
 				fn(s, &r)
@@ -3345,4 +3360,19 @@ var physicalMemoryGB = sync.OnceValue(func() float32 {
 
 func (s *surface) supportsCompressedCanvas(format driver.CompressedFormat) bool {
 	return supportsCompressedCanvasFormat(format, s.compressedETC2.Load(), s.compressedASTC.Load())
+}
+
+// connectBackgroundRefresh connects the host where the runtime says the manifest declares BackgroundRefreshService.
+func (s *surface) connectBackgroundRefresh() {
+	if os.Getenv(backgroundRefreshEnv) != "1" {
+		return
+	}
+	s.background = newBackgroundRefresh(func(msg []byte) error {
+		err := s.sendExtended(extBackgroundRefresh, func(w *writer) { w.buf = append(w.buf, msg...) })
+		if errors.Is(err, errNoExtendedMessages) {
+			return driver.ErrBackgroundRefreshUnavailable
+		}
+		return err
+	})
+	driver.ConnectBackgroundRefresh(s.background.host())
 }

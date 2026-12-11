@@ -1432,19 +1432,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void startProcess() {
-        File exe = new File(getContext().getApplicationInfo().nativeLibraryDir, "libnsgo.so");
+        ProcessBuilder builder = processBuilder(getContext(), flags, storage);
+        if (!host.params.isEmpty()) builder.environment().put("NSGO_HOST_PARAMS", host.params);
+        prepareAgent(builder);
+        try {
+            engine.start(builder);
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot start " + builder.command().get(0), e);
+        }
+    }
+
+    /**
+     * The launch configuration of the app's process, as every engine of the app starts it, a view's or BackgroundRefreshService's: the executable with flags, its data directory, storage's or the app's files, and what the runtime tells it through its environment.
+     */
+    static ProcessBuilder processBuilder(Context context, List<String> flags, File storage) {
+        File exe = new File(context.getApplicationInfo().nativeLibraryDir, "libnsgo.so");
         ProcessBuilder builder = new ProcessBuilder(exe.getAbsolutePath());
         builder.command().addAll(flags);
-        File data = storage != null ? storage : getContext().getFilesDir();
+        File data = storage != null ? storage : context.getFilesDir();
         builder.environment().put("NSGO_DATA_DIR", data.getAbsolutePath());
-        AppWidgets.prepare(getContext(), builder);
-        builder.environment().put("NSGO_CACHE_DIR", getContext().getCacheDir().getAbsolutePath());
-        if (!host.params.isEmpty()) builder.environment().put("NSGO_HOST_PARAMS", host.params);
-        String installer = installer();
+        AppWidgets.prepare(context, builder);
+        BackgroundRefreshService.prepare(context, builder);
+        builder.environment().put("NSGO_CACHE_DIR", context.getCacheDir().getAbsolutePath());
+        String installer = installer(context);
         if (installer != null) builder.environment().put("NSGO_INSTALLER", installer);
-        String installChannel = InstallChannel.read(getContext());
+        String installChannel = InstallChannel.read(context);
         if (installChannel != null) builder.environment().put("NSGO_INSTALL_CHANNEL", installChannel);
-        prepareAgent(builder);
         // Pass the Java host's launch time before Go can enter main.
         long start = android.os.Process.getStartElapsedRealtime();
         if (start > 0) {
@@ -1453,11 +1466,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             elapsed += (SystemClock.elapsedRealtime() - elapsed) / 2;
             builder.environment().put("NSGO_PROCESS_START_MS", Long.toString(wall - (elapsed - start)));
         }
-        try {
-            engine.start(builder);
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot start " + exe, e);
-        }
+        return builder;
     }
 
     /**
@@ -2000,9 +2009,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * store's app to (updates.go): null when the system does not say.
      */
     @SuppressWarnings("deprecation")
-    private String installer() {
-        PackageManager pm = getContext().getPackageManager();
-        String app = getContext().getPackageName();
+    private static String installer(Context context) {
+        PackageManager pm = context.getPackageManager();
+        String app = context.getPackageName();
         try {
             if (Build.VERSION.SDK_INT >= 30) return pm.getInstallSourceInfo(app).getInstallingPackageName();
             return pm.getInstallerPackageName(app);

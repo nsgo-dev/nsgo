@@ -179,6 +179,8 @@ final class Protocol {
                 return true;
             case EXT_CLIPBOARD:
                 return true;
+            case EXT_BACKGROUND_REFRESH:
+                return true;
             default:
                 return false;
         }
@@ -298,6 +300,8 @@ final class Protocol {
     /** EXT_CLIPBOARD's operations (clipboardSet and clipboardClear in clipboard.go). */
     static final int CLIPBOARD_SET = 1;
     static final int CLIPBOARD_CLEAR = 2;
+    /** A JSON command for BackgroundRefreshService: a schedule, its cancel, a notification shown without a view or a run's end (background.go), answered by BACKGROUND_REFRESH. */
+    static final int EXT_BACKGROUND_REFRESH = 24;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -559,6 +563,8 @@ final class Protocol {
     static final int ENGINE_HANDSHAKE = 48;
     /** Answers EXT_PURCHASE or delivers an unsolicited transaction update as JSON (Purchases, purchases.go). */
     static final int PURCHASE_REPLY = 49;
+    /** What BackgroundRefreshService reports for core's background refresh, JSON: a run to start or stop, or a notification's answer (background.go). */
+    static final int BACKGROUND_REFRESH = 50;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;

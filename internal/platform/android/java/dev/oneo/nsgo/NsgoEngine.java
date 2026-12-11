@@ -465,6 +465,19 @@ public final class NsgoEngine {
         stateStore.clearSurface(surfaceId);
     }
 
+    /** Reads the process's messages without a surface, as BackgroundRefreshService's engine does, whose app shows no view. */
+    synchronized void serveWithoutSurface() {
+        startReadersLocked();
+    }
+
+    /** A running engine of the app's process, the one BackgroundRefreshService hands a run to rather than start another; null for none. */
+    static NsgoEngine running() {
+        for (NsgoEngine engine : liveActions.values()) {
+            if (engine.isAlive()) return engine;
+        }
+        return null;
+    }
+
     private void startReadersLocked() {
         if (readerStarted || (process == null && socket == null)) return;
         readerStarted = true;
@@ -595,6 +608,7 @@ public final class NsgoEngine {
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
+        BackgroundRefreshService.ownerEnded(this);
         synchronized (this) {
             if (closed) return;
             closed = true;
@@ -686,6 +700,10 @@ public final class NsgoEngine {
                     DataSyncService.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
                     continue;
                 }
+                if (message.kind == Protocol.EXTENDED && (message.payload[0] & 0xff) == Protocol.EXT_BACKGROUND_REFRESH) {
+                    BackgroundRefreshService.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
+                    continue;
+                }
                 if (message.kind == Protocol.TEXT_REQUEST) {
                     write(Protocol.TEXT_REPLY, text.request(message.payload));
                     continue;
@@ -742,6 +760,7 @@ public final class NsgoEngine {
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
+        BackgroundRefreshService.ownerEnded(this);
         List<Listener> attached;
         ProcessHandler handler;
         NsgoBillingBridge detachedBridge;
