@@ -140,12 +140,12 @@ type video struct {
 
 	playback videoplay.State
 
-	config     driver.VideoConfig
-	configured bool
-	frame      *videoFrame
-	natural    [2]uint32 // the picture's size in pixels
-	pumping    bool
-	wantFrame  time.Time // a paused video waits for a frame until then
+	config       driver.VideoConfig
+	configured   bool
+	frame        *videoFrame
+	natural      [2]uint32 // the picture's size in pixels
+	pumping      bool
+	wantFrame    time.Time // a paused video waits for a frame until then
 	progressAt   time.Time
 	scrubbing    bool
 	controlPause bool
