@@ -1,0 +1,121 @@
+//go:build ios
+
+package apple
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+)
+
+const backgroundTasksPath = "/System/Library/Frameworks/BackgroundTasks.framework/BackgroundTasks"
+
+// backgroundRefreshIntervalKey keeps, in the app's user defaults, the interval ScheduleBackgroundRefresh asked for, as an app refresh request runs once and each run submits the next.
+const backgroundRefreshIntervalKey = "NSGoBackgroundRefreshInterval"
+
+var backgroundRefresh struct {
+	once      sync.Once
+	id        string
+	scheduler objc.ID
+}
+
+// StartBackgroundRefresh registers the app refresh task nsgo build permits in Info.plist (background.refresh in nsgo.yaml) with BGTaskScheduler, which allows it only until the app finishes launching, and connects the host of core's background refresh. Call it from application:didFinishLaunchingWithOptions:, before it returns; an app that does not permit the task gets no host, Env.CanBackgroundRefresh then reading false.
+func StartBackgroundRefresh() {
+	backgroundRefresh.once.Do(func() {
+		id := backgroundRefreshID()
+		if id == "" || !permitsBackgroundTask(id) {
+			return
+		}
+		if _, err := loadOptional(backgroundTasksPath); err != nil || Class("BGTaskScheduler") == 0 {
+			return
+		}
+		scheduler := objc.ID(Class("BGTaskScheduler")).Send(sel("sharedScheduler"))
+		// The scheduler runs the handler on a queue of its own, as the queue is nil.
+		launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundRefreshTask(task) })
+		registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
+		launch.Release()
+		if !registered {
+			return
+		}
+		backgroundRefresh.id, backgroundRefresh.scheduler = id, scheduler
+		driver.ConnectBackgroundRefresh(&driver.BackgroundRefreshHost{
+			Schedule: func(every time.Duration) error {
+				var err error
+				WithPool(func() {
+					userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), NSString(backgroundRefreshIntervalKey))
+					err = submitBackgroundRefresh(every)
+				})
+				return err
+			},
+			Cancel: func() error {
+				WithPool(func() {
+					userDefaults().Send(sel("removeObjectForKey:"), NSString(backgroundRefreshIntervalKey))
+					scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(id))
+				})
+				return nil
+			},
+			Notify: backgroundRefreshNotify,
+		})
+	})
+}
+
+// permitsBackgroundTask reports whether Info.plist's BGTaskSchedulerPermittedIdentifiers lists id, without which BGTaskScheduler refuses to register it.
+func permitsBackgroundTask(id string) bool {
+	ids := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("objectForInfoDictionaryKey:"), NSString("BGTaskSchedulerPermittedIdentifiers"))
+	if ids == 0 || !objc.Send[bool](ids, sel("isKindOfClass:"), objc.ID(Class("NSArray"))) {
+		return false
+	}
+	return objc.Send[bool](ids, sel("containsObject:"), NSString(id))
+}
+
+func userDefaults() objc.ID {
+	return objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+}
+
+// submitBackgroundRefresh asks for the next run no earlier than every from now, replacing the request pending.
+func submitBackgroundRefresh(every time.Duration) error {
+	request := objc.ID(Class("BGAppRefreshTaskRequest")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundRefresh.id))
+	defer request.Send(sel("release"))
+	request.Send(sel("setEarliestBeginDate:"), objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), every.Seconds()))
+	var failure objc.ID
+	if !objc.Send[bool](backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
+		// BGTaskSchedulerErrorCode: unavailable (1), as in the simulator or with Background App Refresh off, too many pending (2), not permitted (3).
+		if failure != 0 && objc.Send[int](failure, sel("code")) == 1 {
+			return driver.ErrBackgroundRefreshUnavailable
+		}
+		message := "the system refused the request"
+		if failure != 0 {
+			message = GoString(failure.Send(sel("localizedDescription")))
+		}
+		return errors.New("apple: background refresh: " + message)
+	}
+	return nil
+}
+
+// runBackgroundRefreshTask runs the app's handler for a BGAppRefreshTask, its context cancelled by the task's expiration, submits the next run while the schedule stands, and completes the task.
+func runBackgroundRefreshTask(task objc.ID) {
+	task.Send(sel("retain"))
+	ctx, cancel := context.WithCancel(context.Background())
+	expire := objcblock.New(func(objc.Block) { cancel() })
+	task.Send(sel("setExpirationHandler:"), expire)
+	expire.Release()
+	go func() {
+		err := driver.RunBackgroundRefresh(ctx)
+		cancel()
+		WithPool(func() {
+			// Before the task completes, as the system may suspend the app as soon as it does.
+			if every := objc.Send[float64](userDefaults(), sel("doubleForKey:"), NSString(backgroundRefreshIntervalKey)); every > 0 {
+				_ = submitBackgroundRefresh(time.Duration(every * float64(time.Second)))
+			}
+			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
+		})
+		task.Send(sel("release"))
+	}()
+}

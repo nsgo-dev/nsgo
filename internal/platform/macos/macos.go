@@ -1081,6 +1081,7 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 	if apple.NotificationsUsed() {
 		apple.WatchNotifications()
 	}
+	apple.StartBackgroundRefresh(opts.ID)
 	setAppearance(opts.Appearance)
 	return nsApp
 }

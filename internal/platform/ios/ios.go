@@ -535,6 +535,8 @@ func loadUIKit() {
 				// heard.
 				apple.WatchNotifications()
 				configureDownloads()
+				// BGTaskScheduler registers tasks only until launching ends.
+				apple.StartBackgroundRefresh()
 				return true
 			}},
 			// iOS suspends apps in the background and may end them without

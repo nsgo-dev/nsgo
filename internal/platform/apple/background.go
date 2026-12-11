@@ -1,0 +1,35 @@
+//go:build darwin
+
+package apple
+
+import (
+	"context"
+
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// backgroundRefreshSuffix follows the bundle identifier in the identifier of the app's background refresh: the BGTaskScheduler task nsgo build permits in Info.plist on iOS and tvOS, and the NSBackgroundActivityScheduler activity on macOS.
+const backgroundRefreshSuffix = ".refresh"
+
+// backgroundRefreshID is the identifier of the app's background refresh, "" outside a bundle.
+func backgroundRefreshID() string {
+	id := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier")))
+	if id == "" {
+		return ""
+	}
+	return id + backgroundRefreshSuffix
+}
+
+// backgroundRefreshNotify shows n through the notification center, outside any surface, and waits for its answer or ctx.
+func backgroundRefreshNotify(ctx context.Context, n driver.Notification) (bool, error) {
+	answer := make(chan bool, 1)
+	WithPool(func() { ShowNotification(n, func(shown bool) { answer <- shown }) })
+	select {
+	case shown := <-answer:
+		return shown, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
