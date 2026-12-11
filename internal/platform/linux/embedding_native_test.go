@@ -311,7 +311,7 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 					}},
 				},
 			}
-		}, Options{})
+		}, Options{PlatformMain: true})
 		if err != nil {
 			t.Error(err)
 			return
