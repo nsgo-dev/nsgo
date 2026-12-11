@@ -23,6 +23,9 @@ type SettingsCategory struct {
 	// Placeholder, set on a category with no page, stands for it in the
 	// sidebar: a note that it is empty, not a destination.
 	Placeholder core.Node
+	// Dimmed fades it in the navigation while it returns true, for a
+	// category whose subject is turned off; its page stays as it is.
+	Dimmed func() bool
 }
 
 // SettingsGroup is related rows under an optional Title, with Actions at
@@ -253,7 +256,7 @@ func (s Settings) sidebar(cx *core.Scope) core.Node {
 			last.Note = c.Placeholder
 			continue
 		}
-		last.Items = append(last.Items, SidebarItem{ID: c.ID, Text: c.Title, Icon: c.Icon, TestID: "settings-nav-" + c.ID})
+		last.Items = append(last.Items, SidebarItem{ID: c.ID, Text: c.Title, Icon: c.Icon, Dimmed: c.Dimmed, TestID: "settings-nav-" + c.ID})
 	}
 	return Sidebar{Sections: sections, OnSelect: s.choose, Selected: func() string {
 		if i := s.selected(); i >= 0 {
@@ -278,7 +281,7 @@ func (s Settings) chips(cx *core.Scope) core.Node {
 				}
 				return core.Style{BorderColor: colors.Border()}
 			},
-			Children: []core.Node{Icon(c.Icon, 14, colors.Accent), Text(c.Title, 13, Medium, colors.Text)}})
+			Children: dimmed(c.Dimmed, Icon(c.Icon, 14, colors.Accent).(core.Icon), Text(c.Title, 13, Medium, colors.Text))})
 	}
 	return core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{FlexGrow: 0},
 		Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: chips}}}

@@ -82,3 +82,33 @@ func TestSettingsHideHeading(t *testing.T) {
 		t.Fatal("the heading shows")
 	}
 }
+
+// TestSettingsDimmed fades a category's icon and title in the navigation
+// while it is dimmed, still choosable.
+func TestSettingsDimmed(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var off *core.Signal[bool]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			off = core.NewSignal(cx, true)
+			categories := slices.Clone(settingsCatalog)
+			categories[1].Dimmed = off.Get
+			narrow := e.Idiom != core.IdiomDesktop
+			return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{
+				Settings{Categories: categories, Narrow: func() bool { return narrow }, Title: "Settings", HideSearch: true}}}
+		})
+		faded := func(id string) bool {
+			parts := app.Find("settings-nav-" + id).Children
+			return len(parts) == 2 && parts[0].Style.Opacity < 1 && parts[1].Style.Opacity < 1
+		}
+		if !faded("appearance") || faded("general") {
+			t.Fatal("only the dimmed category is faded")
+		}
+		app.Press("settings-nav-appearance")
+		app.Find("settings-appearance-font")
+		app.Post(func() { off.Set(false) })
+		app.Settle()
+		if faded("appearance") {
+			t.Fatal("the category stays faded once it is not dimmed")
+		}
+	})
+}

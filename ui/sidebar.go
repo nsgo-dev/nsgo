@@ -21,7 +21,10 @@ type SidebarItem struct {
 	// after it while it returns true.
 	Expanded func() bool
 	// Menu is its context menu's items.
-	Menu   []core.Node
+	Menu []core.Node
+	// Dimmed fades the icon and text while it returns true, for a
+	// destination that is turned off; it can still be selected.
+	Dimmed func() bool
 	TestID string
 }
 
@@ -151,7 +154,7 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		if it.Content == nil {
 			label := Text(it.Text, 13, Regular, colors.Text)
 			label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink = 1, 1, core.Shrink(1)
-			children = []core.Node{Icon(it.Icon, 16, colors.Accent), label}
+			children = dimmed(it.Dimmed, Icon(it.Icon, 16, colors.Accent).(core.Icon), label)
 		}
 		row := core.View{Ref: ref, Role: core.RoleButton, Label: it.Text, Selected: on, Expanded: it.Expanded, NoFocus: true, TestID: it.TestID,
 			OnPress: func(core.PressEvent) {
