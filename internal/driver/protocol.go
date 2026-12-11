@@ -273,6 +273,7 @@ var itemSpecs = [256]itemSpec{
 	ItemAnnounce:               {DomainService, payloadNone},
 	ItemSetClipboard:           {DomainService, payloadNone},
 	ItemReadClipboard:          {DomainService, payloadNone},
+	ItemClearClipboard:         {DomainService, payloadNone},
 	ItemSetClipboardImage:      {DomainService, payloadBytes},
 	ItemSetClipboardItems:      {DomainService, payloadClipboardItems},
 	ItemSetClipboardFiles:      {DomainService, payloadStrings},

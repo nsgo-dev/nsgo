@@ -1000,7 +1000,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemStickyCells:
 			v.Sticky = stickyCells(it.Sticky())
-		case driver.ItemSetClipboard, driver.ItemSetClipboardImage, driver.ItemSetClipboardItems, driver.ItemSetClipboardFiles, driver.ItemReadClipboard:
+		case driver.ItemSetClipboard, driver.ItemClearClipboard, driver.ItemSetClipboardImage, driver.ItemSetClipboardItems, driver.ItemSetClipboardFiles, driver.ItemReadClipboard:
 			a.applyClipboard(&it)
 		case driver.ItemOpenURL:
 			a.OpenedURLs = append(a.OpenedURLs, it.Value)
@@ -2126,11 +2126,11 @@ func (a *App) postTo(tree *core.Tree, ev driver.Event) {
 func (a *App) applyClipboard(it *driver.MountItem) {
 	c := driver.MemoryClipboard{
 		Text: a.Clipboard, Image: a.ClipboardImage, Files: a.ClipboardFiles,
-		Items: a.ClipboardItems, ChangeCount: a.ClipboardChangeCount,
+		Items: a.ClipboardItems, ChangeCount: a.ClipboardChangeCount, Sensitive: a.ClipboardSensitive,
 	}
 	ev, answer, _ := c.Take(it)
 	a.Clipboard, a.ClipboardImage, a.ClipboardFiles = c.Text, c.Image, c.Files
-	a.ClipboardItems, a.ClipboardChangeCount = c.Items, c.ChangeCount
+	a.ClipboardItems, a.ClipboardChangeCount, a.ClipboardSensitive = c.Items, c.ChangeCount, c.Sensitive
 	if answer {
 		a.post(ev)
 	}

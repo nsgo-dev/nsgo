@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -170,12 +171,36 @@ func (cx *Scope) ClearTextSelection() {
 	}
 }
 
+// ClipboardOptions say how SetClipboard puts its text on the clipboard.
+type ClipboardOptions struct {
+	// Sensitive marks the text a secret, such as a password or a token: clipboard history, clipboard managers, other devices and the system's previews of it leave it out where the platform has a way to say so. iOS keeps it on the device (UIPasteboard's local-only option); macOS marks it concealed and transient (nspasteboard.org's types) and keeps it off other devices (Universal Clipboard); Android marks it sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which Android 13 and later honor); Windows keeps it out of the clipboard's history, its cloud sync and clipboard monitors; Linux sets x-kde-passwordManagerHint, which KDE's Klipper and other managers honor; HarmonyOS keeps it on the device. The web and mini programs have no such mark.
+	Sensitive bool
+	// Expire, when positive, empties the clipboard that long after the write if it still holds the text, so whatever was copied since stays. The engine does it while the app runs, as no platform but iOS expires an item itself; on iOS the item also carries the expiration (UIPasteboard's expiration date), which holds if the app is suspended or ends.
+	Expire time.Duration
+}
+
 // SetClipboard puts text on the system clipboard, replacing what it
-// holds.
-func (cx *Scope) SetClipboard(text string) {
-	if t := cx.tree(); t != nil && !cx.denied(serviceClipboard, "") {
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboard, Value: text})
-		t.changed = true
+// holds, as opts, at most one, say.
+func (cx *Scope) SetClipboard(text string, opts ...ClipboardOptions) {
+	t := cx.tree()
+	if t == nil || cx.denied(serviceClipboard, "") {
+		return
+	}
+	var o ClipboardOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	expire := max(o.Expire, 0)
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboard, Value: text, On: o.Sensitive, Time: expire})
+	t.changed = true
+	if expire > 0 && text != "" {
+		// The tree's root holds the timer, so it outlives the scope that copied, such as a screen the user leaves.
+		t.within(t.root, func() {
+			t.root.AfterFunc(expire, func() {
+				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemClearClipboard, Value: text})
+				t.changed = true
+			})
+		})
 	}
 }
 

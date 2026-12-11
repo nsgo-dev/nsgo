@@ -101,7 +101,7 @@ const (
 	// ItemCanvas replaces a canvas's drawing (Drawing), in the view's
 	// coordinates.
 	ItemCanvas
-	// ItemSetClipboard puts Value on the clipboard.
+	// ItemSetClipboard puts Value on the clipboard. On marks it sensitive, a secret the platform keeps out of clipboard history, managers, other devices and its own previews where it can; Time, when positive, is how long until it expires, which platforms with a native expiration (iOS) set as well, while core sends ItemClearClipboard after it on every platform.
 	ItemSetClipboard
 	// ItemReadClipboard asks for what Clipboard names; the platform
 	// answers with EventClipboard carrying Count.
@@ -448,6 +448,8 @@ const (
 	ItemTrimMemory
 	// ItemClearTextSelection clears any active selectable-text highlight and cancels an in-progress text-selection drag.
 	ItemClearTextSelection
+	// ItemClearClipboard empties the clipboard if it still holds the text Value that this platform's last ItemSetClipboard put there, unchanged since; anything copied after it, by this app or another, stays. Core sends it when an ItemSetClipboard's Time runs out.
+	ItemClearClipboard
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

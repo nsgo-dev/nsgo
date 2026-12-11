@@ -150,3 +150,46 @@ func TestClipboardSaveOverwriteRestore(t *testing.T) {
 		t.Error("empty items did not clear the clipboard")
 	}
 }
+
+func TestClipboardSensitiveExpires(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, true)
+		return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			return core.View{Role: core.RoleButton, Label: "copy", TestID: "copy", OnPress: func(core.PressEvent) {
+				cx.SetClipboard("s3cret", core.ClipboardOptions{Sensitive: true, Expire: time.Minute})
+				// Leaving the screen that copied keeps the expiry.
+				open.Set(false)
+			}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+		}}
+	})
+	app.Press("id:copy")
+	if app.Clipboard != "s3cret" || !app.ClipboardSensitive {
+		t.Fatalf("clipboard %q sensitive %t, want the secret marked sensitive", app.Clipboard, app.ClipboardSensitive)
+	}
+	app.Advance(59 * time.Second)
+	if app.Clipboard != "s3cret" {
+		t.Fatalf("clipboard %q before it expires", app.Clipboard)
+	}
+	app.Advance(time.Second)
+	if app.Clipboard != "" || app.ClipboardSensitive {
+		t.Fatalf("clipboard %q sensitive %t after it expires, want it empty", app.Clipboard, app.ClipboardSensitive)
+	}
+}
+
+func TestClipboardExpiryKeepsALaterCopy(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Role: core.RoleButton, Label: "copy", TestID: "copy", OnPress: func(core.PressEvent) {
+			cx.SetClipboard("token", core.ClipboardOptions{Expire: time.Second})
+		}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+	})
+	app.Press("id:copy")
+	if app.ClipboardSensitive {
+		t.Fatal("an expiring write that is not sensitive was marked sensitive")
+	}
+	// The user copies something else before the token expires.
+	app.Clipboard = "the user's copy"
+	app.Advance(2 * time.Second)
+	if app.Clipboard != "the user's copy" {
+		t.Fatalf("clipboard %q, want the later copy kept", app.Clipboard)
+	}
+}

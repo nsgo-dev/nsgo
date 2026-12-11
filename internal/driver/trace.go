@@ -109,7 +109,7 @@ var itemNames = map[ItemKind]string{
 	ItemScrollConfig: "scroll-config", ItemScrollContent: "scroll-content", ItemFocus: "focus",
 	ItemBlur: "blur", ItemImage: "image", ItemModal: "modal", ItemAlert: "alert",
 	ItemDismissKeyboard: "dismiss-keyboard", ItemScrollTo: "scroll-to", ItemCanvas: "canvas",
-	ItemSetClipboard: "set-clipboard", ItemReadClipboard: "read-clipboard", ItemAnnounce: "announce", ItemInputSource: "input-source",
+	ItemSetClipboard: "set-clipboard", ItemReadClipboard: "read-clipboard", ItemClearClipboard: "clear-clipboard", ItemAnnounce: "announce", ItemInputSource: "input-source",
 	ItemKeymap: "keymap", ItemStatusBar: "status-bar", ItemTitle: "title",
 	ItemBackUnhandled: "back-unhandled", ItemWindow: "window", ItemMenu: "menu", ItemDockMenu: "dock-menu", ItemRecentFile: "recent-file", ItemWeb: "web",
 	ItemWebCommand: "web-command", ItemVideo: "video", ItemVideoSeek: "video-seek", ItemPictureInPicture: "picture-in-picture", ItemPictureInPictureCommand: "picture-in-picture-command",
@@ -173,8 +173,15 @@ func (it *MountItem) TraceLine() string {
 		fmt.Fprintf(&b, " %g,%g %gx%g", f.Origin.X, f.Origin.Y, f.Size.Width, f.Size.Height)
 	case ItemText:
 		fmt.Fprintf(&b, " %q", it.Text.Text)
+	case ItemSetClipboard:
+		// A sensitive or expiring write is a secret, which a trace never shows.
+		if it.On || it.Time > 0 {
+			fmt.Fprintf(&b, " (%d bytes, sensitive=%t expire=%v)", len(it.Value), it.On, it.Time)
+		} else {
+			fmt.Fprintf(&b, " %q", it.Value)
+		}
 	case ItemInputValue, ItemTitle, ItemAnnounce, ItemAccessibilityLabel,
-		ItemSetClipboard, ItemOpenURL, ItemInputSource, ItemKeepImage, ItemReleaseImage:
+		ItemOpenURL, ItemInputSource, ItemKeepImage, ItemReleaseImage:
 		fmt.Fprintf(&b, " %q", it.Value)
 	case ItemViewProps:
 		if p := it.ViewProps; p.TestID != "" || p.Label != "" {

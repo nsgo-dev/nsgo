@@ -123,7 +123,7 @@ func ClipboardItemWithPlain(item *ClipboardItem, plain string) ClipboardItem {
 
 func (c *MemoryClipboard) setItems(items []ClipboardItem) {
 	c.Items = CloneClipboardItems(items)
-	c.Text, c.Image, c.Files = "", nil, nil
+	c.Text, c.Image, c.Files, c.Sensitive = "", nil, nil, false
 	for _, item := range c.Items {
 		for _, rep := range item.Representations {
 			switch rep.Type {

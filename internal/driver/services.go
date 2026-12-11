@@ -962,6 +962,8 @@ type MemoryClipboard struct {
 	Files       []string
 	Items       []ClipboardItem
 	ChangeCount int64
+	// Sensitive says the app marked the text it last set a secret (ItemSetClipboard's On).
+	Sensitive bool
 }
 
 // Take applies it when it is a clipboard item and reports whether it is:
@@ -972,11 +974,18 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 	case ItemSetClipboard:
 		c.Text, c.Image, c.Files = it.Value, nil, nil
 		c.Items = []ClipboardItem{{Representations: []ClipboardRepresentation{{Type: "public.utf8-plain-text", Data: []byte(it.Value)}}}}
+		c.Sensitive = it.On
 		c.ChangeCount++
+	case ItemClearClipboard:
+		// What was copied since, the same text aside, stays.
+		if it.Value != "" && c.Text == it.Value {
+			c.Text, c.Items, c.Sensitive = "", nil, false
+			c.ChangeCount++
+		}
 	case ItemSetClipboardImage:
 		data, _ := it.Data().([]byte)
 		c.Text, c.Image, c.Files = "", data, nil
-		c.Items = nil
+		c.Items, c.Sensitive = nil, false
 		c.ChangeCount++
 	case ItemSetClipboardItems:
 		items, _ := it.Data().([]ClipboardItem)
@@ -986,7 +995,7 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 		}
 	case ItemSetClipboardFiles:
 		paths, _ := it.Data().([]string)
-		c.Text, c.Image, c.Items, c.Files = "", nil, nil, nil
+		c.Text, c.Image, c.Items, c.Files, c.Sensitive = "", nil, nil, nil, false
 		for _, path := range paths {
 			c.Files = append(c.Files, FilePathURL(path))
 		}
