@@ -8,10 +8,9 @@ import (
 	"syscall"
 )
 
-// prepareTestProcess puts go test and every test binary it starts in a process
-// group of its own, so a fail-fast run can end them together.
+// prepareTestProcess puts go test and every test binary it starts in a process group of its own, so a fail-fast run can end them together, and the group's watchdog ends them should nsgo die first.
 func prepareTestProcess(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	guardProcessGroup(cmd)
 }
 
 // stopTestProcess ends go test and the test binaries it started. The group's

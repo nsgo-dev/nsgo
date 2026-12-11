@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// serviceCommand runs run with sh -c in a process group of its own, so stopping it reaches what the shell starts too, such as the program go run builds, and Control+C in the terminal reaches nsgo dev alone, which stops the services in order.
+// serviceCommand runs run with sh -c in a process group of its own, so stopping it reaches what the shell starts too, such as the program go run builds, and Control+C in the terminal reaches nsgo dev alone, which stops the services in order. The group's watchdog ends it should nsgo dev die without stopping it.
 func serviceCommand(run string) *exec.Cmd {
 	cmd := exec.Command("sh", "-c", run)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	guardProcessGroup(cmd)
 	return cmd
 }
 
