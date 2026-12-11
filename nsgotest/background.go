@@ -96,3 +96,93 @@ func (a *App) notifyInBackground(n driver.Notification) bool {
 	a.takeNotification(n)
 	return true
 }
+
+// BackgroundProcessing has the app run background processing tasks in the model: Env.CanBackgroundProcessing reports true, ScheduleBackgroundProcessing and CancelBackgroundProcessing update BackgroundProcessingRequest, and RunBackgroundProcessing runs the handler core.OnBackgroundProcessing set. The service is process-wide, so tests using it must run one at a time.
+func BackgroundProcessing() Option {
+	return func(a *App) { a.backgroundProcessing = &backgroundProcessing{} }
+}
+
+type backgroundProcessing struct {
+	mu      sync.Mutex
+	pending bool
+	opts    core.BackgroundProcessingOptions
+}
+
+func (b *backgroundProcessing) connect(a *App) {
+	a.t.Helper()
+	host := &driver.BackgroundProcessingHost{
+		Schedule: func(opts driver.BackgroundProcessingOptions) error {
+			b.mu.Lock()
+			b.pending = true
+			b.opts = core.BackgroundProcessingOptions{
+				Earliest:     opts.Earliest,
+				NeedsNetwork: opts.NeedsNetwork,
+				NeedsPower:   opts.NeedsPower,
+			}
+			b.mu.Unlock()
+			return nil
+		},
+		Cancel: func() error {
+			b.mu.Lock()
+			b.pending = false
+			b.opts = core.BackgroundProcessingOptions{}
+			b.mu.Unlock()
+			return nil
+		},
+		Notify: func(_ context.Context, n driver.Notification) (bool, error) {
+			return a.notifyInBackground(n), nil
+		},
+		DataDir: func() string {
+			if a.target != nil {
+				a.target.mu.Lock()
+				scope := a.target.appScope
+				a.target.mu.Unlock()
+				if scope != nil {
+					return scope.DataDir()
+				}
+			}
+			return a.dataDir
+		},
+		Store: func() any {
+			return a.store
+		},
+		Secrets: a.Secrets,
+	}
+	disconnect, ok := driver.ConnectBackgroundProcessingTest(host)
+	if !ok {
+		a.t.Fatal("nsgotest: another app owns background processing; run background processing tests one at a time")
+		return
+	}
+	a.t.Cleanup(disconnect)
+}
+
+// BackgroundProcessingRequest reports the pending request scheduled by core.ScheduleBackgroundProcessing and whether one is currently pending. It needs the BackgroundProcessing option.
+func (a *App) BackgroundProcessingRequest() (core.BackgroundProcessingOptions, bool) {
+	a.t.Helper()
+	if a.backgroundProcessing == nil {
+		a.t.Fatal("nsgotest: BackgroundProcessingRequest needs the BackgroundProcessing option")
+		return core.BackgroundProcessingOptions{}, false
+	}
+	a.backgroundProcessing.mu.Lock()
+	defer a.backgroundProcessing.mu.Unlock()
+	return a.backgroundProcessing.opts, a.backgroundProcessing.pending
+}
+
+// RunBackgroundProcessing runs the handler core.OnBackgroundProcessing set once, on the test's goroutine, with ctx as its context: cancel ctx to reclaim time as the system does. It clears any pending one-shot request, settles once the handler returns, and returns the handler's error or core.ErrNoBackgroundProcessingHandler. It needs the BackgroundProcessing option.
+func (a *App) RunBackgroundProcessing(ctx context.Context) error {
+	a.t.Helper()
+	if a.backgroundProcessing == nil {
+		a.t.Fatal("nsgotest: RunBackgroundProcessing needs the BackgroundProcessing option")
+		return nil
+	}
+	a.backgroundProcessing.mu.Lock()
+	a.backgroundProcessing.pending = false
+	a.backgroundProcessing.opts = core.BackgroundProcessingOptions{}
+	a.backgroundProcessing.mu.Unlock()
+	err := driver.RunBackgroundProcessing(ctx)
+	if err == driver.ErrNoBackgroundProcessingHandler {
+		err = core.ErrNoBackgroundProcessingHandler
+	}
+	a.Settle()
+	return err
+}

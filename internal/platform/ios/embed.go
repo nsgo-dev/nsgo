@@ -4,6 +4,7 @@ package ios
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
@@ -51,6 +52,24 @@ func StartEmbedded(resources string) {
 	}
 	loadUIKit()
 	apple.RegisterFonts(embedOpts.Fonts)
+	// When the host calls NSGoStart() from application:didFinishLaunchingWithOptions:,
+	// register any BGTaskScheduler refresh/processing tasks permitted by its Info.plist.
+	apple.StartBackgroundRefresh(apple.BackgroundRefreshStorage{
+		DataDir: func() string {
+			data, _, _ := appDirs(embedOpts.ID, "")
+			if data != "" {
+				_ = os.MkdirAll(data, 0o755)
+			}
+			return data
+		},
+		Store: func() any {
+			data, _, _ := appDirs(embedOpts.ID, "")
+			if data == "" {
+				return nil
+			}
+			return engine.OpenFileStorage(data)
+		},
+	})
 	classContext = register("NSGoComponentContext", apple.Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: sel("emit:data:"), Fn: func(self objc.ID, _ objc.SEL, name, data objc.ID) {
 			if cx := contexts[self]; cx != nil {

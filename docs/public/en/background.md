@@ -5,18 +5,19 @@ group: Platform features
 order: 74
 ---
 
-Background refresh runs a function of the app now and then while it is in the background, such as a check of the user's servers, which can show a notification or update widgets. It runs on iPhone, iPad and Apple TV through `BGTaskScheduler`, on Android through `JobScheduler`, and on the Mac while the app runs; `cx.Env().CanBackgroundRefresh()` says whether it does here.
+Background refresh runs a function of the app now and then while it is in the background, such as a check of the user's servers, which can show a notification or update widgets. It runs on iPhone, iPad and Apple TV through `BGTaskScheduler` (including embedded `NSGoView` hosts calling `NSGoStart` at launch), on Apple Watch through `WKApplicationRefreshBackgroundTask`, on Android through `JobScheduler`, and on the Mac while the app runs; `cx.Env().CanBackgroundRefresh()` says whether it does here. For longer maintenance runs that wait for external power or a network, `core.OnBackgroundProcessing` and `core.ScheduleBackgroundProcessing` run through `BGProcessingTask` on iOS/tvOS and a constrained `JobScheduler` job on Android (`cx.Env().CanBackgroundProcessing()`).
 
 ## Declaring it
 
-iOS, tvOS and Android run it only for an app that declares it in `nsgo.yaml`:
+iOS, tvOS and Android run background tasks only for an app that declares them in `nsgo.yaml`:
 
 ```yaml
 background:
   refresh: true
+  processing: true
 ```
 
-`nsgo build` then permits the app's refresh task and `fetch` background mode in its iOS and tvOS `Info.plist`, and declares the runtime's job service in its Android manifest. The Mac needs nothing.
+`nsgo build` then permits the app's refresh (`<id>.refresh`) and/or processing (`<id>.processing`) tasks and `fetch` / `processing` background modes in its iOS and tvOS `Info.plist`, and declares the runtime's job service (with its capability meta-data) in its Android manifest. Mac and Apple Watch refreshes need no declaration.
 
 On Android a run that finds the app closed starts it without its views. Opening the app during that run shows the same process, so two copies of the app never write its data at once. An app that embeds NSGo with its own launch, such as `setParams` or `setStorageDirectory`, ends that process before it starts its own, and the system retries the run. The job lives in JobScheduler's `dev.oneo.nsgo` namespace on Android 14 and later; before Android 14 it shares the app's namespace, where an embedding app must not use job ID 1853056882.
 
@@ -83,14 +84,18 @@ if cx.Env().CanBackgroundRefresh() {
 
 The interval is the shortest wait between runs, 15 minutes at least. The system picks the times, often later, and less often while the battery is low or the user rarely opens the app; Android also waits for a network. The schedule stays after the app ends on iOS, tvOS and Android, also across restarts on Android, until `core.CancelBackgroundRefresh`. The Mac runs it only while the app runs, so schedule as the app starts. Calling it again with the same interval keeps the schedule. It returns `core.ErrBackgroundRefreshUnavailable` where the app did not declare `background.refresh`, and an error when the system refuses the schedule.
 
-The iOS simulator does not run refreshes. On a device, pause the app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"<id>.refresh"]`, with the app's `id`. On Android, `adb shell cmd jobscheduler run -f -n dev.oneo.nsgo <id> 1853056882` runs the job, without `-n dev.oneo.nsgo` before Android 14.
+The iOS simulator does not run refreshes. On a device, pause the app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"<id>.refresh"]` (or `<id>.processing`), with the app's `id`. On Android, `adb shell cmd jobscheduler run -f -n dev.oneo.nsgo <id> 1853056882` (or `1853056880` for processing) runs the job, without `-n dev.oneo.nsgo` before Android 14.
+
+## Background processing
+
+For longer work such as indexing, compacting or syncing large files while charging, set `background.processing: true`, register a handler with `core.OnBackgroundProcessing` in `main`, and schedule one-shot runs with `core.ScheduleBackgroundProcessing(core.BackgroundProcessingOptions{Earliest, NeedsNetwork, NeedsPower})` (cancelled with `core.CancelBackgroundProcessing`). The handler receives `*core.BackgroundRefresh` with the same `Context`, `Storage`, `DataDir`, `Secrets` and `Notify` access.
 
 ## Testing
 
-`nsgotest.BackgroundRefresh` lets a test schedule and run refreshes, with `r.Storage()`, `r.DataDir()` and `r.Secrets()` sharing the test app's storage, data directory and `app.Secrets`, and notifications shown in `app.Notifications`:
+`nsgotest.BackgroundRefresh` and `nsgotest.BackgroundProcessing` let a test schedule and run background tasks, with `r.Storage()`, `r.DataDir()` and `r.Secrets()` sharing the test app's storage, data directory and `app.Secrets`, and notifications shown in `app.Notifications`:
 
 ```go
-app := nsgotest.Start(t, Root, nsgotest.BackgroundRefresh())
+app := nsgotest.Start(t, Root, nsgotest.BackgroundRefresh(), nsgotest.BackgroundProcessing())
 app.NotificationPermission = core.NotificationsGranted
 if err := app.RunBackgroundRefresh(t.Context()); err != nil {
 	t.Fatal(err)
@@ -100,4 +105,4 @@ if app.BackgroundRefreshInterval() != 30*time.Minute || len(app.Notifications) !
 }
 ```
 
-Cancel the context passed to `RunBackgroundRefresh` to test a run whose time runs out.
+Inspect pending processing requests with `app.BackgroundProcessingRequest()` and run them with `app.RunBackgroundProcessing(ctx)`. Cancel the context passed to `RunBackgroundRefresh` or `RunBackgroundProcessing` to test a run whose time runs out.

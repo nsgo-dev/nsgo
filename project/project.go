@@ -915,8 +915,10 @@ type ItchConfig struct {
 
 // Background is nsgo.yaml's background section.
 type Background struct {
-	// Refresh lets the app run core.OnBackgroundRefresh's handler in the background: the iOS and tvOS packages permit its BGTaskScheduler task in Info.plist with UIBackgroundModes fetch, and Android's declare the runtime's BackgroundRefreshService job with RECEIVE_BOOT_COMPLETED. macOS needs no declaration.
+	// Refresh lets the app run core.OnBackgroundRefresh's handler in the background: the iOS and tvOS packages permit its BGTaskScheduler task in Info.plist with UIBackgroundModes fetch, and Android's declare the runtime's BackgroundRefreshService job with RECEIVE_BOOT_COMPLETED. macOS and watchOS need no declaration.
 	Refresh bool `yaml:"refresh"`
+	// Processing lets the app run core.OnBackgroundProcessing's handler for longer work while charging or on a network: the iOS and tvOS packages permit its BGProcessingTask in Info.plist with UIBackgroundModes processing, and Android's declare the runtime's BackgroundRefreshService job with RECEIVE_BOOT_COMPLETED.
+	Processing bool `yaml:"processing"`
 }
 
 // MobileConfig is nsgo.yaml's mobile section.

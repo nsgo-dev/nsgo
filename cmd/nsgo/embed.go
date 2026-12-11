@@ -48,8 +48,9 @@ const embedHeader = `// NSGo.h: the NSGo app {{name}} in {{platform}} app's own 
 NS_ASSUME_NONNULL_BEGIN
 
 /// Starts the app's Go code. Call it once on the main thread, as the app
-/// launches and before the first NSGoView: it returns once the app is
-/// ready.
+/// launches (inside application:didFinishLaunchingWithOptions:) and before the
+/// first NSGoView: it returns once the app is ready and registers any
+/// BGTaskScheduler tasks permitted by the host's Info.plist.
 void NSGoStart(void);
 
 /// A view of the host's own that the app shows with a Native element of
@@ -468,7 +469,7 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 }
 
 // aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync, media playback or background refresh declares those services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
-func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh bool, widgetReceivers string) string {
+func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh, backgroundProcessing bool, widgetReceivers string) string {
 	perms, services := "", ""
 	hasFGS := false
 	hasPostNotifications := false
@@ -527,9 +528,19 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
         <service android:name="` + apk.MediaPlaybackService + `" android:exported="false" android:foregroundServiceType="mediaPlayback" />`
 	}
 	// The manifest asks for RECEIVE_BOOT_COMPLETED already, which persists the job.
-	if backgroundRefresh {
+	if backgroundRefresh || backgroundProcessing {
+		var meta strings.Builder
+		if backgroundRefresh {
+			meta.WriteString(`
+            <meta-data android:name="dev.oneo.nsgo.background.refresh" android:value="true" />`)
+		}
+		if backgroundProcessing {
+			meta.WriteString(`
+            <meta-data android:name="dev.oneo.nsgo.background.processing" android:value="true" />`)
+		}
 		services += `
-        <service android:name="` + apk.BackgroundRefreshService + `" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />`
+        <service android:name="` + apk.BackgroundRefreshService + `" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE">` + meta.String() + `
+        </service>`
 	}
 	var uses strings.Builder
 	for _, lib := range libraries {
@@ -627,7 +638,7 @@ func writeAndroidAAR(f io.Writer, p *project, runtimeJar []byte, libraries []str
 		name string
 		data []byte
 	}{
-		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, widgets.Receivers))},
+		{"AndroidManifest.xml", []byte(aarManifest(p.androidOverlay(), libraries, p.Android.BackgroundMotion, p.Android.DataSync, p.Android.MediaPlayback, p.Background.Refresh, p.Background.Processing, widgets.Receivers))},
 		{"classes.jar", classes},
 		{"R.txt", widgets.Symbols},
 		{"jni/" + abi + "/libnsgo.so", app},

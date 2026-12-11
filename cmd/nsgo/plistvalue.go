@@ -20,17 +20,17 @@ func (p *project) SetsInfo(key string) bool {
 
 // InfoPlist is apple.info as the Info.plist holds it: with NSLocalNetworkUsageDescription, NSBonjourServices also lists the Bonjour type core.PermissionLocalNetwork asks with (appstartup.LocalNetworkProbeType), after the app's own, as iOS refuses to browse a type it does not list.
 func (p *project) InfoPlist() (map[string]any, error) {
-	return p.infoPlist(false)
+	return p.infoPlist(false, false)
 }
 
-// RefreshInfoPlist is InfoPlist for iOS and tvOS, the systems whose BGTaskScheduler runs core.OnBackgroundRefresh: with background.refresh, BGTaskSchedulerPermittedIdentifiers also lists the app refresh task the handler runs in (backgroundRefreshTask) and UIBackgroundModes has fetch, after the app's own. macOS and watchOS plists leave both out, as nothing there reads them.
+// RefreshInfoPlist is InfoPlist for iOS and tvOS, the systems whose BGTaskScheduler runs core.OnBackgroundRefresh and core.OnBackgroundProcessing: with background.refresh and/or background.processing, BGTaskSchedulerPermittedIdentifiers lists the permitted tasks and UIBackgroundModes adds fetch and/or processing, after the app's own. macOS and watchOS plists leave them out, as nothing there reads them.
 func (p *project) RefreshInfoPlist() (map[string]any, error) {
-	return p.infoPlist(p.Background.Refresh)
+	return p.infoPlist(p.Background.Refresh, p.Background.Processing)
 }
 
-func (p *project) infoPlist(refresh bool) (map[string]any, error) {
+func (p *project) infoPlist(refresh, processing bool) (map[string]any, error) {
 	_, network := p.Apple.Info["NSLocalNetworkUsageDescription"]
-	if !network && !refresh {
+	if !network && !refresh && !processing {
 		return p.Apple.Info, nil
 	}
 	info := maps.Clone(p.Apple.Info)
@@ -50,11 +50,22 @@ func (p *project) infoPlist(refresh bool) (map[string]any, error) {
 			return nil, err
 		}
 	}
+	if processing {
+		if err := appendInfoList(info, "BGTaskSchedulerPermittedIdentifiers", p.backgroundProcessingTask(), "task identifiers"); err != nil {
+			return nil, err
+		}
+		if err := appendInfoList(info, "UIBackgroundModes", "processing", "background modes, such as [audio]"); err != nil {
+			return nil, err
+		}
+	}
 	return info, nil
 }
 
 // backgroundRefreshTask is the identifier of the BGTaskScheduler task core.OnBackgroundRefresh runs in on iOS and tvOS, which the backend registers as the bundle's identifier with this suffix.
 func (p *project) backgroundRefreshTask() string { return p.ID + ".refresh" }
+
+// backgroundProcessingTask is the identifier of the BGTaskScheduler task core.OnBackgroundProcessing runs in on iOS and tvOS.
+func (p *project) backgroundProcessingTask() string { return p.ID + ".processing" }
 
 // appendInfoList appends value to info's list key, unless it lists it already, as apple.info may give the key itself; what describes the list's values in the error for a key that is not a list.
 func appendInfoList(info map[string]any, key, value, what string) error {

@@ -7,7 +7,9 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -30,6 +32,11 @@ public final class BackgroundRefreshService extends JobService {
     private static final String TAG = "nsgo";
     /** The job's ID. On Android 14 and later it is in NAMESPACE, clear of an embedding host's jobs; before it, it is in the app's own namespace, where a host must not use it. */
     static final int JOB_ID = 0x6e736772;
+    /** The job ID for one-shot constrained background processing tasks (core.OnBackgroundProcessing). */
+    static final int PROCESSING_JOB_ID = 0x6e736770;
+    /** Service meta-data keys declared by nsgo build for background.refresh and background.processing. */
+    static final String META_REFRESH = "dev.oneo.nsgo.background.refresh";
+    static final String META_PROCESSING = "dev.oneo.nsgo.background.processing";
     /** The JobScheduler namespace of the job on Android 14 and later. */
     static final String NAMESPACE = "dev.oneo.nsgo";
     /** How long a process this service started may take to end its run after the system stops the job, before the service ends the process. */
@@ -62,19 +69,46 @@ public final class BackgroundRefreshService extends JobService {
         }
     }
 
-    /** Reports whether the app's manifest declares BackgroundRefreshService. */
-    static boolean declared(Context context) {
+    private static ServiceInfo serviceInfo(Context context) {
         try {
-            context.getPackageManager().getServiceInfo(new ComponentName(context, BackgroundRefreshService.class), 0);
-            return true;
+            return context.getPackageManager().getServiceInfo(
+                    new ComponentName(context, BackgroundRefreshService.class),
+                    PackageManager.GET_META_DATA);
         } catch (PackageManager.NameNotFoundException e) {
-            return false;
+            return null;
         }
     }
 
-    /** Tells the app's process it may schedule background refreshes, where the manifest declares the service. */
+    private static boolean metaEnabled(Bundle meta, String key) {
+        if (meta == null) return false;
+        Object value = meta.get(key);
+        if (value instanceof Boolean) return (Boolean) value;
+        if (value instanceof String) return "true".equalsIgnoreCase((String) value);
+        return false;
+    }
+
+    /** Reports whether the app's manifest declares BackgroundRefreshService for periodic refreshes. */
+    static boolean declared(Context context) {
+        ServiceInfo info = serviceInfo(context);
+        if (info == null) return false;
+        Bundle meta = info.metaData;
+        if (meta == null || (!meta.containsKey(META_REFRESH) && !meta.containsKey(META_PROCESSING))) {
+            return true;
+        }
+        return metaEnabled(meta, META_REFRESH);
+    }
+
+    /** Reports whether the app's manifest declares BackgroundRefreshService for constrained processing tasks. */
+    static boolean declaredProcessing(Context context) {
+        ServiceInfo info = serviceInfo(context);
+        if (info == null || info.metaData == null) return false;
+        return metaEnabled(info.metaData, META_PROCESSING);
+    }
+
+    /** Tells the app's process which background schedulers the manifest declares. */
     static void prepare(Context context, ProcessBuilder builder) {
         if (declared(context)) builder.environment().put("NSGO_BACKGROUND_REFRESH", "1");
+        if (declaredProcessing(context)) builder.environment().put("NSGO_BACKGROUND_PROCESSING", "1");
     }
 
     @Override
@@ -102,7 +136,8 @@ public final class BackgroundRefreshService extends JobService {
             run = new Run(++nextRun, this, params, engine);
             runs.put(run.id, run);
         }
-        if (!engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id)))) {
+        String kind = params != null && params.getJobId() == PROCESSING_JOB_ID ? "processing" : "refresh";
+        if (!engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id).put("kind", kind)))) {
             boolean end;
             synchronized (BackgroundRefreshService.class) {
                 runs.remove(run.id);
@@ -201,6 +236,17 @@ public final class BackgroundRefreshService extends JobService {
                 if (scheduler != null) scheduler.cancel(JOB_ID);
                 break;
             }
+            case "schedule_processing": {
+                String error = scheduleProcessing(context, cmd.optLong("earliest"), cmd.optBoolean("needs_network"), cmd.optBoolean("needs_power"));
+                owner.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder()
+                        .put("op", "scheduled").put("seq", cmd.optLong("seq")).put("error", error)));
+                break;
+            }
+            case "cancel_processing": {
+                JobScheduler scheduler = scheduler(context);
+                if (scheduler != null) scheduler.cancel(PROCESSING_JOB_ID);
+                break;
+            }
             case "notify":
                 notify(context, owner, cmd);
                 break;
@@ -216,8 +262,11 @@ public final class BackgroundRefreshService extends JobService {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         if (scheduler == null || Build.VERSION.SDK_INT < 34) return scheduler;
         // A job an older Android scheduled in the app's namespace, before the device was updated, gives way to the namespace's.
-        JobInfo old = scheduler.getPendingJob(JOB_ID);
-        if (old != null && new ComponentName(context, BackgroundRefreshService.class).equals(old.getService())) scheduler.cancel(JOB_ID);
+        ComponentName service = new ComponentName(context, BackgroundRefreshService.class);
+        for (int jobId : new int[] {JOB_ID, PROCESSING_JOB_ID}) {
+            JobInfo old = scheduler.getPendingJob(jobId);
+            if (old != null && service.equals(old.getService())) scheduler.cancel(jobId);
+        }
         return scheduler.forNamespace(NAMESPACE);
     }
 
@@ -242,6 +291,28 @@ public final class BackgroundRefreshService extends JobService {
             if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS) return "the system refused the job";
         } catch (RuntimeException e) {
             // As one the app schedules too many jobs or too often for.
+            return "cannot schedule the job: " + e.getMessage();
+        }
+        return "";
+    }
+
+    /** Schedules a one-time constrained background processing job (earliest latency, network, charging). */
+    private static String scheduleProcessing(Context context, long earliest, boolean needsNetwork, boolean needsPower) {
+        if (!declaredProcessing(context)) return "unavailable";
+        JobScheduler scheduler = scheduler(context);
+        if (scheduler == null) return "unavailable";
+        JobInfo.Builder job = new JobInfo.Builder(PROCESSING_JOB_ID, new ComponentName(context, BackgroundRefreshService.class))
+                .setRequiredNetworkType(needsNetwork ? JobInfo.NETWORK_TYPE_ANY : JobInfo.NETWORK_TYPE_NONE)
+                .setRequiresCharging(needsPower);
+        if (earliest > 0) {
+            job.setMinimumLatency(earliest);
+        }
+        if (context.checkSelfPermission("android.permission.RECEIVE_BOOT_COMPLETED") == PackageManager.PERMISSION_GRANTED) {
+            job.setPersisted(true);
+        }
+        try {
+            if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS) return "the system refused the job";
+        } catch (RuntimeException e) {
             return "cannot schedule the job: " + e.getMessage();
         }
         return "";

@@ -98,6 +98,25 @@ func TestBackgroundRefreshInfoPlist(t *testing.T) {
 			t.Errorf("%s Info.plist with background.refresh: %s", tc.name, plist)
 		}
 	}
+	// background.processing permits <id>.processing and UIBackgroundModes processing on iOS/tvOS.
+	p = project{}
+	if err := yaml.Unmarshal([]byte("id: dev.example.kube\nbackground:\n  refresh: true\n  processing: true\n"), &p); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Info.plist")
+	if err := writePlist(path, &p, iosPlist, ""); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plist := string(b)
+	for _, want := range []string{"<string>fetch</string>", "<string>processing</string>", "<string>dev.example.kube.refresh</string>", "<string>dev.example.kube.processing</string>"} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("Info.plist with refresh+processing missing %s:\n%s", want, plist)
+		}
+	}
 }
 
 func TestSensorAppleInfoDictionaryAndLocationEntitlement(t *testing.T) {

@@ -14,10 +14,26 @@ import (
 const MinBackgroundRefreshInterval = 15 * time.Minute
 
 // ErrBackgroundRefreshUnavailable is what ScheduleBackgroundRefresh, CancelBackgroundRefresh and BackgroundRefresh.Notify report where Env.CanBackgroundRefresh is false.
-var ErrBackgroundRefreshUnavailable = fmt.Errorf("nsgo: background refresh needs macOS, or iOS, tvOS or Android with background.refresh in nsgo.yaml, and a started app: %w", errors.ErrUnsupported)
+var ErrBackgroundRefreshUnavailable = fmt.Errorf("nsgo: background refresh needs macOS, watchOS, or iOS, tvOS or Android with background.refresh in nsgo.yaml, and a started app: %w", errors.ErrUnsupported)
 
 // ErrNoBackgroundRefreshHandler is what ScheduleBackgroundRefresh reports in an app that set no handler with OnBackgroundRefresh.
 var ErrNoBackgroundRefreshHandler = errors.New("nsgo: background refresh needs a handler: call core.OnBackgroundRefresh in main, before nsgo.Run")
+
+// ErrBackgroundProcessingUnavailable is what ScheduleBackgroundProcessing and CancelBackgroundProcessing report where Env.CanBackgroundProcessing is false.
+var ErrBackgroundProcessingUnavailable = fmt.Errorf("nsgo: background processing needs iOS, tvOS or Android with background.processing in nsgo.yaml, and a started app: %w", errors.ErrUnsupported)
+
+// ErrNoBackgroundProcessingHandler is what ScheduleBackgroundProcessing reports in an app that set no handler with OnBackgroundProcessing.
+var ErrNoBackgroundProcessingHandler = errors.New("nsgo: background processing needs a handler: call core.OnBackgroundProcessing in main, before nsgo.Run")
+
+// BackgroundProcessingOptions configures a long background processing run requested with ScheduleBackgroundProcessing.
+type BackgroundProcessingOptions struct {
+	// Earliest is the shortest wait before the system starts the task (0 means whenever constraints are met).
+	Earliest time.Duration
+	// NeedsNetwork asks the system to wait for network connectivity before starting the task.
+	NeedsNetwork bool
+	// NeedsPower asks the system to wait until the device is connected to external power / charging.
+	NeedsPower bool
+}
 
 // BackgroundRefresh is one run of the handler OnBackgroundRefresh sets, in the time the system grants the app.
 type BackgroundRefresh struct {
@@ -117,10 +133,69 @@ func backgroundRefreshError(err error) error {
 	if errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
 		return ErrBackgroundRefreshUnavailable
 	}
+	if errors.Is(err, driver.ErrBackgroundProcessingUnavailable) {
+		return ErrBackgroundProcessingUnavailable
+	}
 	return err
 }
 
-// CanBackgroundRefresh reports whether ScheduleBackgroundRefresh runs OnBackgroundRefresh's handler here: on macOS, and on iOS, tvOS and Android in an app built with background.refresh in nsgo.yaml, or in a test app with nsgotest.BackgroundRefresh. Elsewhere (Windows, Linux, the web, watchOS, HarmonyOS, mini programs and the terminal) it is false.
+// CanBackgroundRefresh reports whether ScheduleBackgroundRefresh runs OnBackgroundRefresh's handler here: on macOS and watchOS, on iOS, tvOS and Android in an app built with background.refresh in nsgo.yaml (including embedded iOS hosts whose Info.plist permits the task), or in a test app with nsgotest.BackgroundRefresh. Elsewhere (Windows, Linux, the web, HarmonyOS, mini programs and the terminal) it is false.
 func (e *Env) CanBackgroundRefresh() bool {
 	return driver.CurrentBackgroundRefreshHost() != nil
+}
+
+// OnBackgroundProcessing sets fn to run when the system grants the app a longer processing window requested by ScheduleBackgroundProcessing: on iOS and tvOS through BGTaskScheduler's BGProcessingTask, and on Android through a constrained JobScheduler job. Set it in main, before nsgo.Run, so it is ready when the system starts the app without views.
+//
+// fn runs on a goroutine of its own, one processing run at a time, with the same Storage, DataDir, Secrets and Notify access as OnBackgroundRefresh. Return nil on success or an error to ask the system to retry.
+func OnBackgroundProcessing(fn func(r *BackgroundRefresh) error) {
+	if fn == nil {
+		driver.SetBackgroundProcessing(nil)
+		return
+	}
+	driver.SetBackgroundProcessing(func(ctx context.Context, host *driver.BackgroundProcessingHost) error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		return fn(&BackgroundRefresh{
+			ctx: ctx,
+			host: &driver.BackgroundRefreshHost{
+				Notify:  host.Notify,
+				DataDir: host.DataDir,
+				Store:   host.Store,
+				Secrets: host.Secrets,
+			},
+		})
+	})
+}
+
+// ScheduleBackgroundProcessing asks the system for a one-time longer processing run matching opts, replacing any pending processing request. Call it once the app has started; before nsgo.Run or without background.processing in nsgo.yaml it reports ErrBackgroundProcessingUnavailable.
+func ScheduleBackgroundProcessing(opts BackgroundProcessingOptions) error {
+	host := driver.CurrentBackgroundProcessingHost()
+	if host == nil {
+		return ErrBackgroundProcessingUnavailable
+	}
+	if !driver.BackgroundProcessingHandled() {
+		return ErrNoBackgroundProcessingHandler
+	}
+	if opts.Earliest < 0 {
+		opts.Earliest = 0
+	}
+	return backgroundRefreshError(host.Schedule(driver.BackgroundProcessingOptions{
+		Earliest:     opts.Earliest,
+		NeedsNetwork: opts.NeedsNetwork,
+		NeedsPower:   opts.NeedsPower,
+	}))
+}
+
+// CancelBackgroundProcessing cancels any pending processing request from ScheduleBackgroundProcessing; a run already underway continues until its handler returns.
+func CancelBackgroundProcessing() error {
+	host := driver.CurrentBackgroundProcessingHost()
+	if host == nil {
+		return ErrBackgroundProcessingUnavailable
+	}
+	return backgroundRefreshError(host.Cancel())
+}
+
+// CanBackgroundProcessing reports whether ScheduleBackgroundProcessing runs OnBackgroundProcessing's handler here: on iOS, tvOS and Android in an app built with background.processing in nsgo.yaml (including embedded iOS hosts whose Info.plist permits the task), or in a test app with nsgotest.BackgroundProcessing.
+func (e *Env) CanBackgroundProcessing() bool {
+	return driver.CurrentBackgroundProcessingHost() != nil
 }

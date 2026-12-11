@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -55,6 +56,21 @@ public final class BackgroundRefreshCheck {
         expect(app.getPendingJob(BackgroundRefreshService.JOB_ID).getIntervalMillis() == JobInfo.getMinPeriodMillis(), "Android 13's job is not in the app's namespace at the shortest period");
         app.jobs.clear();
         Build.VERSION.SDK_INT = 34;
+
+        // Background processing requires processing meta-data and schedules a one-shot constrained job.
+        message(context, owner, "{\"op\":\"schedule_processing\",\"seq\":5,\"earliest\":60000,\"needs_network\":true,\"needs_power\":true}");
+        expect(answer(owner, "scheduled", 5).optString("error").equals("unavailable"), "processing without meta-data answered " + owner.written);
+        Bundle meta = new Bundle();
+        meta.putString(BackgroundRefreshService.META_REFRESH, "true");
+        meta.putString(BackgroundRefreshService.META_PROCESSING, "true");
+        PackageManager.metaData = meta;
+        message(context, owner, "{\"op\":\"schedule_processing\",\"seq\":6,\"earliest\":60000,\"needs_network\":true,\"needs_power\":true}");
+        expect(answer(owner, "scheduled", 6).optString("error").isEmpty(), "schedule_processing failed: " + owner.written);
+        JobInfo procJob = new JobScheduler().forNamespace(BackgroundRefreshService.NAMESPACE).getPendingJob(BackgroundRefreshService.PROCESSING_JOB_ID);
+        expect(procJob != null && !procJob.isPeriodic() && procJob.getMinLatencyMillis() == 60000 && procJob.getNetworkType() == JobInfo.NETWORK_TYPE_ANY && procJob.isRequireCharging(), "processing job constraints mismatch");
+        message(context, owner, "{\"op\":\"cancel_processing\"}");
+        expect(new JobScheduler().forNamespace(BackgroundRefreshService.NAMESPACE).getPendingJob(BackgroundRefreshService.PROCESSING_JOB_ID) == null, "cancel_processing left job");
+        PackageManager.metaData = null;
     }
 
     private static void adoption() throws Exception {

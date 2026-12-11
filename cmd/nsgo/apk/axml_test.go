@@ -749,6 +749,36 @@ func TestEncodeManifestBackgroundRefresh(t *testing.T) {
 			t.Errorf("BackgroundRefreshService exported %d, permission %q", job.value(t, "exported"), job.string(t, "permission"))
 		}
 	}
+	// background.processing alone declares BackgroundRefreshService with processing meta-data only.
+	data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", BackgroundProcessing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := decodeXML(t, data).root
+	var job *xmlNode
+	for _, kid := range root.child(t, "application").kids {
+		if kid.name == "service" && kid.string(t, "name") == BackgroundRefreshService {
+			job = kid
+		}
+	}
+	if job == nil {
+		t.Fatal("background.processing did not declare BackgroundRefreshService")
+	}
+	var gotRefresh, gotProcessing bool
+	for _, meta := range job.kids {
+		if meta.name != "meta-data" {
+			continue
+		}
+		switch meta.string(t, "name") {
+		case "dev.oneo.nsgo.background.refresh":
+			gotRefresh = meta.string(t, "value") == "true"
+		case "dev.oneo.nsgo.background.processing":
+			gotProcessing = meta.string(t, "value") == "true"
+		}
+	}
+	if gotRefresh || !gotProcessing {
+		t.Fatalf("background.processing meta-data: refresh=%v processing=%v, want false/true", gotRefresh, gotProcessing)
+	}
 }
 
 func TestEncodeManifestBackgroundDownloads(t *testing.T) {

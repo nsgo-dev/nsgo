@@ -1,3 +1,7 @@
 package android.content.pm;
 
-public class ServiceInfo {}
+import android.os.Bundle;
+
+public class ServiceInfo {
+    public Bundle metaData;
+}

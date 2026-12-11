@@ -14,6 +14,7 @@ import AuthenticationServices
 import AVFAudio
 import EventKit
 import CoreBluetooth
+import WatchKit
 
 // MARK: The bridge
 
@@ -47,6 +48,10 @@ struct Bridge {
 	/// Digital Crown rotation: phase (0 began, 1 changed, 2 ended/idle),
 	/// delta in crown units since the last report, and velocity in units/sec.
 	var crown: @convention(c) (UInt8, Double, Double) -> Void
+	/// A WKApplicationRefreshBackgroundTask started for runID.
+	var bgRefresh: @convention(c) (UInt64) -> Void
+	/// The system expired the WKApplicationRefreshBackgroundTask for runID.
+	var bgRefreshStop: @convention(c) (UInt64) -> Void
 }
 
 var bridge: Bridge?
@@ -55,7 +60,7 @@ var bridge: Bridge?
 /// order.
 @_cdecl("nsgo_watch_connect")
 public func nsgoWatchConnect(_ fns: UnsafePointer<UnsafeRawPointer>, _ n: Int) {
-	guard n >= 12 else { return }
+	guard n >= 14 else { return }
 	bridge = Bridge(
 		size: unsafeBitCast(fns[0], to: (@convention(c) (Double, Double, Double, Double, Double, Double, Double, UInt32) -> Void).self),
 		touch: unsafeBitCast(fns[1], to: (@convention(c) (UInt8, Double, Double, Double) -> Void).self),
@@ -68,7 +73,9 @@ public func nsgoWatchConnect(_ fns: UnsafePointer<UnsafeRawPointer>, _ n: Int) {
 		snapshot: unsafeBitCast(fns[8], to: (@convention(c) (UnsafePointer<UInt8>?, Int) -> Void).self),
 		auth: unsafeBitCast(fns[9], to: (@convention(c) (UInt32, UInt8, UnsafePointer<UInt8>?, Int) -> Void).self),
 		permission: unsafeBitCast(fns[10], to: (@convention(c) (UInt32, UInt8) -> Void).self),
-		crown: unsafeBitCast(fns[11], to: (@convention(c) (UInt8, Double, Double) -> Void).self))
+		crown: unsafeBitCast(fns[11], to: (@convention(c) (UInt8, Double, Double) -> Void).self),
+		bgRefresh: unsafeBitCast(fns[12], to: (@convention(c) (UInt64) -> Void).self),
+		bgRefreshStop: unsafeBitCast(fns[13], to: (@convention(c) (UInt64) -> Void).self))
 	Store.shared.onAlertAnswer = { id, index in bridge?.alert(id, index) }
 }
 
@@ -1285,7 +1292,88 @@ struct Root: View {
 	}
 }
 
+/// WatchBackgroundRefresh manages WKApplicationRefreshBackgroundTask runs
+/// and reschedules periodic refreshes from UserDefaults.
+final class WatchBackgroundRefresh: @unchecked Sendable {
+	static let shared = WatchBackgroundRefresh()
+	private static let intervalKey = "NSGoBackgroundRefreshInterval"
+	private let lock = NSLock()
+	private var nextID: UInt64 = 0
+	private var tasks: [UInt64: WKApplicationRefreshBackgroundTask] = [:]
+
+	func schedule(delayMs: Int64) {
+		let defaults = UserDefaults.standard
+		if delayMs <= 0 {
+			defaults.removeObject(forKey: Self.intervalKey)
+			return
+		}
+		let seconds = Double(delayMs) / 1000.0
+		defaults.set(seconds, forKey: Self.intervalKey)
+		WKApplication.shared().scheduleBackgroundRefresh(
+			withPreferredDate: Date(timeIntervalSinceNow: seconds),
+			userInfo: nil
+		) { _ in }
+	}
+
+	func start(_ task: WKApplicationRefreshBackgroundTask) {
+		lock.lock()
+		nextID += 1
+		let id = nextID
+		tasks[id] = task
+		lock.unlock()
+		task.expirationHandler = {
+			bridge?.bgRefreshStop(id)
+		}
+		if let bg = bridge?.bgRefresh {
+			bg(id)
+		} else {
+			finish(id: id)
+		}
+	}
+
+	func finish(id: UInt64) {
+		lock.lock()
+		let task = tasks.removeValue(forKey: id)
+		lock.unlock()
+		let interval = UserDefaults.standard.double(forKey: Self.intervalKey)
+		if interval > 0 {
+			WKApplication.shared().scheduleBackgroundRefresh(
+				withPreferredDate: Date(timeIntervalSinceNow: interval),
+				userInfo: nil
+			) { _ in }
+		}
+		task?.setTaskCompletedWithSnapshot(false)
+	}
+}
+
+/// nsgo_watch_schedule_refresh schedules the next WKApplicationRefreshBackgroundTask
+/// delayMs milliseconds from now, or stops rescheduling when delayMs <= 0.
+@_cdecl("nsgo_watch_schedule_refresh")
+public func nsgoWatchScheduleRefresh(_ delayMs: Int64) {
+	WatchBackgroundRefresh.shared.schedule(delayMs: delayMs)
+}
+
+/// nsgo_watch_finish_refresh completes a running WKApplicationRefreshBackgroundTask
+/// and schedules the next refresh while an interval stands.
+@_cdecl("nsgo_watch_finish_refresh")
+public func nsgoWatchFinishRefresh(_ id: UInt64) {
+	WatchBackgroundRefresh.shared.finish(id: id)
+}
+
+final class WatchDelegate: NSObject, WKApplicationDelegate {
+	func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
+		for task in backgroundTasks {
+			if let refresh = task as? WKApplicationRefreshBackgroundTask {
+				WatchBackgroundRefresh.shared.start(refresh)
+			} else {
+				task.setTaskCompletedWithSnapshot(false)
+			}
+		}
+	}
+}
+
 struct NSGoWatchApp: App {
+	@WKApplicationDelegateAdaptor(WatchDelegate.self) private var delegate
 	var body: some Scene {
 		WindowGroup { Root() }
 	}

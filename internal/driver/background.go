@@ -100,3 +100,95 @@ func RunBackgroundRefresh(ctx context.Context) error {
 	}
 	return run(ctx, host)
 }
+
+// ErrBackgroundProcessingUnavailable is what the background processing API reports where no host runs processing tasks: a platform without them, a build that did not declare them, or a call before the backend started.
+var ErrBackgroundProcessingUnavailable = errors.New("background processing is unavailable")
+
+// ErrNoBackgroundProcessingHandler is what RunBackgroundProcessing reports when the app set no handler (core.OnBackgroundProcessing) before the system ran a processing task.
+var ErrNoBackgroundProcessingHandler = errors.New("no background processing handler")
+
+// BackgroundProcessingOptions configures a long background processing run: earliest start delay and network/external-power constraints.
+type BackgroundProcessingOptions struct {
+	Earliest     time.Duration
+	NeedsNetwork bool
+	NeedsPower   bool
+}
+
+// BackgroundProcessingHost is how core's background processing reaches the platform outside any surface: iOS/tvOS BGProcessingTask, Android constrained JobScheduler job, or nsgotest's model.
+type BackgroundProcessingHost struct {
+	Schedule func(opts BackgroundProcessingOptions) error
+	Cancel   func() error
+	Notify   func(ctx context.Context, n Notification) (bool, error)
+	DataDir  func() string
+	Store    func() any
+	Secrets  SecretStore
+}
+
+var backgroundProcessing struct {
+	sync.Mutex
+	host *BackgroundProcessingHost
+	run  func(context.Context, *BackgroundProcessingHost) error
+}
+
+var backgroundProcessingTest atomic.Pointer[BackgroundProcessingHost]
+
+var backgroundProcessingRunning sync.Mutex
+
+// ConnectBackgroundProcessing installs the platform's processing host, nil to disconnect it.
+func ConnectBackgroundProcessing(h *BackgroundProcessingHost) {
+	backgroundProcessing.Lock()
+	backgroundProcessing.host = h
+	backgroundProcessing.Unlock()
+}
+
+// ConnectBackgroundProcessingTest installs a test's processing host until the returned function disconnects it. The second result is false while another test owns it.
+func ConnectBackgroundProcessingTest(h *BackgroundProcessingHost) (func(), bool) {
+	if !backgroundProcessingTest.CompareAndSwap(nil, h) {
+		return nil, false
+	}
+	return func() { backgroundProcessingTest.CompareAndSwap(h, nil) }, true
+}
+
+// CurrentBackgroundProcessingHost is the test's processing host while a test owns it, else the platform's, nil where none runs processing tasks.
+func CurrentBackgroundProcessingHost() *BackgroundProcessingHost {
+	if h := backgroundProcessingTest.Load(); h != nil {
+		return h
+	}
+	backgroundProcessing.Lock()
+	defer backgroundProcessing.Unlock()
+	return backgroundProcessing.host
+}
+
+// SetBackgroundProcessing sets what a processing run does, core's wrapper of the app's handler.
+func SetBackgroundProcessing(run func(context.Context, *BackgroundProcessingHost) error) {
+	backgroundProcessing.Lock()
+	backgroundProcessing.run = run
+	backgroundProcessing.Unlock()
+}
+
+// BackgroundProcessingHandled reports whether the app set a processing handler.
+func BackgroundProcessingHandled() bool {
+	backgroundProcessing.Lock()
+	defer backgroundProcessing.Unlock()
+	return backgroundProcessing.run != nil
+}
+
+// RunBackgroundProcessing runs the app's processing handler once, after any processing run still going, with ctx cancelled when the system reclaims its time.
+func RunBackgroundProcessing(ctx context.Context) error {
+	backgroundProcessing.Lock()
+	run := backgroundProcessing.run
+	backgroundProcessing.Unlock()
+	if run == nil {
+		return ErrNoBackgroundProcessingHandler
+	}
+	host := CurrentBackgroundProcessingHost()
+	if host == nil {
+		return ErrBackgroundProcessingUnavailable
+	}
+	backgroundProcessingRunning.Lock()
+	defer backgroundProcessingRunning.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return run(ctx, host)
+}

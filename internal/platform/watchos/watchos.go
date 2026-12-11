@@ -114,8 +114,8 @@ func init() {
 
 var (
 	s *surface
-	// nsgo_watch_apply, tick and snapshot, Host.swift's.
-	applyFn, tickFn, snapshotFn uintptr
+	// nsgo_watch_apply, tick, snapshot, and background refresh hooks, Host.swift's.
+	applyFn, tickFn, snapshotFn, scheduleRefreshFn, finishRefreshFn uintptr
 	// snapshot is the PNG the host last rendered (hostSnapshot).
 	snapshot []byte
 	// referenceDate is Foundation's, which the host's dates count from.
@@ -174,6 +174,8 @@ func runHost() {
 	}
 	connect, main := sym("nsgo_watch_connect"), sym("nsgo_watch_main")
 	applyFn, tickFn, snapshotFn = sym("nsgo_watch_apply"), sym("nsgo_watch_tick"), sym("nsgo_watch_snapshot")
+	scheduleRefreshFn, finishRefreshFn = sym("nsgo_watch_schedule_refresh"), sym("nsgo_watch_finish_refresh")
+	s.connectBackgroundRefresh()
 	table := []uintptr{
 		purego.NewCallback(hostSize),
 		purego.NewCallback(hostTouch),
@@ -187,6 +189,8 @@ func runHost() {
 		purego.NewCallback(hostAuth),
 		purego.NewCallback(hostPermission),
 		purego.NewCallback(hostCrown),
+		purego.NewCallback(hostBackgroundRefresh),
+		purego.NewCallback(hostBackgroundRefreshStop),
 	}
 	purego.SyscallN(connect, uintptr(unsafe.Pointer(&table[0])), uintptr(len(table)))
 	// The table is copied; the callbacks live as long as the process.

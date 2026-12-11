@@ -23,57 +23,88 @@ const backgroundRefreshIntervalKey = "NSGoBackgroundRefreshInterval"
 var backgroundRefresh struct {
 	once      sync.Once
 	id        string
+	procID    string
 	scheduler objc.ID
 }
 
-// StartBackgroundRefresh registers the app refresh task nsgo build permits in Info.plist (background.refresh in nsgo.yaml) with BGTaskScheduler, which allows it only until the app finishes launching, and connects the host of core's background refresh. Call it from application:didFinishLaunchingWithOptions:, before it returns; an app that does not permit the task gets no host, Env.CanBackgroundRefresh then reading false.
+// StartBackgroundRefresh registers the background refresh and processing tasks nsgo build permits in Info.plist (background.refresh and background.processing in nsgo.yaml) with BGTaskScheduler, which allows it only until the app finishes launching, and connects the corresponding hosts. Call it from application:didFinishLaunchingWithOptions: (or NSGoStart for embedded iOS hosts), before launch finishes.
 func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 	backgroundRefresh.once.Do(func() {
 		id := backgroundRefreshID()
-		if id == "" || !permitsBackgroundTask(id) {
+		procID := backgroundProcessingID()
+		wantRefresh := id != "" && permitsBackgroundTask(id)
+		wantProcessing := procID != "" && permitsBackgroundTask(procID)
+		if !wantRefresh && !wantProcessing {
 			return
 		}
 		if _, err := loadOptional(backgroundTasksPath); err != nil || Class("BGTaskScheduler") == 0 {
 			return
 		}
 		scheduler := objc.ID(Class("BGTaskScheduler")).Send(sel("sharedScheduler"))
-		// The scheduler runs the handler on a queue of its own, as the queue is nil.
-		launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundRefreshTask(task) })
-		registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
-		launch.Release()
-		if !registered {
-			return
+		backgroundRefresh.scheduler = scheduler
+		if wantRefresh {
+			// The scheduler runs the handler on a queue of its own, as the queue is nil.
+			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundRefreshTask(task) })
+			registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
+			launch.Release()
+			if registered {
+				backgroundRefresh.id = id
+				driver.ConnectBackgroundRefresh(&driver.BackgroundRefreshHost{
+					Schedule: func(every time.Duration) error {
+						var err error
+						WithPool(func() {
+							key := NSString(backgroundRefreshIntervalKey)
+							same := objc.Send[float64](userDefaults(), sel("doubleForKey:"), key) == every.Seconds()
+							// A new request starts the wait anew, so the one pending for the same interval stays.
+							if same && backgroundRefreshPending() {
+								return
+							}
+							err = submitBackgroundRefresh(every)
+							if err == nil {
+								userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
+							}
+						})
+						return err
+					},
+					Cancel: func() error {
+						WithPool(func() {
+							userDefaults().Send(sel("removeObjectForKey:"), NSString(backgroundRefreshIntervalKey))
+							scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(id))
+						})
+						return nil
+					},
+					Notify:  backgroundRefreshNotify,
+					DataDir: storage.DataDir,
+					Store:   storage.Store,
+					Secrets: storage.secretStore(),
+				})
+			}
 		}
-		backgroundRefresh.id, backgroundRefresh.scheduler = id, scheduler
-		driver.ConnectBackgroundRefresh(&driver.BackgroundRefreshHost{
-			Schedule: func(every time.Duration) error {
-				var err error
-				WithPool(func() {
-					key := NSString(backgroundRefreshIntervalKey)
-					same := objc.Send[float64](userDefaults(), sel("doubleForKey:"), key) == every.Seconds()
-					// A new request starts the wait anew, so the one pending for the same interval stays.
-					if same && backgroundRefreshPending() {
-						return
-					}
-					err = submitBackgroundRefresh(every)
-					if err == nil {
-						userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
-					}
+		if wantProcessing {
+			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundProcessingTask(task) })
+			registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(procID), objc.ID(0), launch)
+			launch.Release()
+			if registered {
+				backgroundRefresh.procID = procID
+				driver.ConnectBackgroundProcessing(&driver.BackgroundProcessingHost{
+					Schedule: func(opts driver.BackgroundProcessingOptions) error {
+						var err error
+						WithPool(func() { err = submitBackgroundProcessing(opts) })
+						return err
+					},
+					Cancel: func() error {
+						WithPool(func() {
+							scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(procID))
+						})
+						return nil
+					},
+					Notify:  backgroundRefreshNotify,
+					DataDir: storage.DataDir,
+					Store:   storage.Store,
+					Secrets: storage.secretStore(),
 				})
-				return err
-			},
-			Cancel: func() error {
-				WithPool(func() {
-					userDefaults().Send(sel("removeObjectForKey:"), NSString(backgroundRefreshIntervalKey))
-					scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(id))
-				})
-				return nil
-			},
-			Notify:  backgroundRefreshNotify,
-			DataDir: storage.DataDir,
-			Store:   storage.Store,
-			Secrets: storage.secretStore(),
-		})
+			}
+		}
 	})
 }
 
@@ -145,6 +176,46 @@ func runBackgroundRefreshTask(task objc.ID) {
 			if every := objc.Send[float64](userDefaults(), sel("doubleForKey:"), NSString(backgroundRefreshIntervalKey)); every > 0 {
 				_ = submitBackgroundRefresh(time.Duration(every * float64(time.Second)))
 			}
+			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
+			task.Send(sel("release"))
+		})
+	}()
+}
+
+// submitBackgroundProcessing submits a BGProcessingTaskRequest with opts, replacing any pending processing request.
+func submitBackgroundProcessing(opts driver.BackgroundProcessingOptions) error {
+	request := objc.ID(Class("BGProcessingTaskRequest")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundRefresh.procID))
+	defer request.Send(sel("release"))
+	if opts.Earliest > 0 {
+		request.Send(sel("setEarliestBeginDate:"), objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), opts.Earliest.Seconds()))
+	}
+	request.Send(sel("setRequiresNetworkConnectivity:"), opts.NeedsNetwork)
+	request.Send(sel("setRequiresExternalPower:"), opts.NeedsPower)
+	var failure objc.ID
+	if !objc.Send[bool](backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
+		if failure != 0 && objc.Send[int](failure, sel("code")) == 1 {
+			return driver.ErrBackgroundProcessingUnavailable
+		}
+		message := "the system refused the request"
+		if failure != 0 {
+			message = GoString(failure.Send(sel("localizedDescription")))
+		}
+		return errors.New("apple: background processing: " + message)
+	}
+	return nil
+}
+
+// runBackgroundProcessingTask runs the app's processing handler for a BGProcessingTask, cancelling its context on expiration and completing the task when it returns.
+func runBackgroundProcessingTask(task objc.ID) {
+	task.Send(sel("retain"))
+	ctx, cancel := context.WithCancel(context.Background())
+	expire := objcblock.New(func(objc.Block) { cancel() })
+	task.Send(sel("setExpirationHandler:"), expire)
+	expire.Release()
+	go func() {
+		err := driver.RunBackgroundProcessing(ctx)
+		cancel()
+		WithPool(func() {
 			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
 			task.Send(sel("release"))
 		})

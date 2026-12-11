@@ -77,6 +77,8 @@ type Manifest struct {
 	Motion bool
 	// BackgroundRefresh declares the runtime's BackgroundRefreshService, the JobService core.OnBackgroundRefresh's handler runs in, with RECEIVE_BOOT_COMPLETED, which keeps its job across restarts of the device.
 	BackgroundRefresh bool
+	// BackgroundProcessing declares the runtime's BackgroundRefreshService for long constrained processing jobs (core.OnBackgroundProcessing) with RECEIVE_BOOT_COMPLETED.
+	BackgroundProcessing bool
 	// Location declares the runtime's LocationService, the location foreground service a background location stream runs in (core.LocationOptions.Background), for an app whose Permissions name FOREGROUND_SERVICE_LOCATION; an app without it declares no such service, which Google Play would ask it to justify.
 	Location bool
 	// Libraries are the shared libraries of the device the app uses where it has them, by name, as uses-library elements that do not require them.
@@ -481,7 +483,7 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.MediaPlayback {
 		perms = append(slices.Clip(perms), mediaPlaybackPermissions...)
 	}
-	if m.BackgroundRefresh {
+	if m.BackgroundRefresh || m.BackgroundProcessing {
 		perms = append(slices.Clip(perms), BootCompletedPermission)
 	}
 	for _, perm := range perms {
@@ -514,11 +516,23 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.Motion {
 		app.kids = append(app.kids, foregroundService(MotionService, "shortService"))
 	}
-	if m.BackgroundRefresh {
+	if m.BackgroundRefresh || m.BackgroundProcessing {
 		job := &node{name: xml.Name{Local: "service"}}
 		setAttr(job, androidNS, "name", BackgroundRefreshService)
 		setAttr(job, androidNS, "exported", "false")
 		setAttr(job, androidNS, "permission", "android.permission.BIND_JOB_SERVICE")
+		if m.BackgroundRefresh {
+			meta := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.refresh")
+			setAttr(meta, androidNS, "value", "true")
+			job.kids = append(job.kids, meta)
+		}
+		if m.BackgroundProcessing {
+			meta := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.processing")
+			setAttr(meta, androidNS, "value", "true")
+			job.kids = append(job.kids, meta)
+		}
 		app.kids = append(app.kids, job)
 	}
 	receiver := &node{name: xml.Name{Local: "receiver"}}

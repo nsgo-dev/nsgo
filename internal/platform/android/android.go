@@ -3380,12 +3380,14 @@ func (s *surface) supportsCompressedCanvas(format driver.CompressedFormat) bool 
 	return supportsCompressedCanvasFormat(format, s.compressedETC2.Load(), s.compressedASTC.Load())
 }
 
-// connectBackgroundRefresh connects the host where the runtime says the manifest declares BackgroundRefreshService.
+// connectBackgroundRefresh connects the refresh and/or processing hosts where the runtime says the manifest declares them.
 func (s *surface) connectBackgroundRefresh() {
-	if os.Getenv(backgroundRefreshEnv) != "1" {
+	wantRefresh := os.Getenv(backgroundRefreshEnv) == "1"
+	wantProcessing := os.Getenv(backgroundProcessingEnv) == "1"
+	if !wantRefresh && !wantProcessing {
 		return
 	}
-	// A runtime that sets NSGO_BACKGROUND_REFRESH reads msgExtended; a headless run started by BackgroundRefreshService sends msgBackgroundRefresh without a surface's msgEnvironment or msgEngineHandshake.
+	// A runtime that sets NSGO_BACKGROUND_REFRESH or NSGO_BACKGROUND_PROCESSING reads msgExtended; a headless run started by BackgroundRefreshService sends msgBackgroundRefresh without a surface's msgEnvironment or msgEngineHandshake.
 	s.extendedMessages.Store(true)
 	dataDir := func() string {
 		dir := os.Getenv("NSGO_DATA_DIR")
@@ -3408,7 +3410,12 @@ func (s *surface) connectBackgroundRefresh() {
 		}
 		return err
 	}, dataDir, store, keystore{s})
-	driver.ConnectBackgroundRefresh(s.background.host())
+	if wantRefresh {
+		driver.ConnectBackgroundRefresh(s.background.host())
+	}
+	if wantProcessing {
+		driver.ConnectBackgroundProcessing(s.background.processingHost())
+	}
 }
 
 func (s *surface) connectAppShortcuts() {

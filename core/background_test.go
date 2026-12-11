@@ -262,3 +262,86 @@ func TestBackgroundRefreshViewlessWithoutStoreOrSecrets(t *testing.T) {
 		t.Fatalf("RunBackgroundRefresh: %v", err)
 	}
 }
+
+func TestBackgroundProcessingSchedulesRunsAndCancels(t *testing.T) {
+	t.Cleanup(func() { core.OnBackgroundProcessing(nil) })
+	core.OnBackgroundProcessing(nil)
+
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	}, nsgotest.BackgroundProcessing())
+
+	if !scope.Env().CanBackgroundProcessing() {
+		t.Fatal("CanBackgroundProcessing is false with nsgotest.BackgroundProcessing")
+	}
+	if err := core.ScheduleBackgroundProcessing(core.BackgroundProcessingOptions{NeedsPower: true}); !errors.Is(err, core.ErrNoBackgroundProcessingHandler) {
+		t.Fatalf("schedule without handler = %v", err)
+	}
+	if err := app.RunBackgroundProcessing(t.Context()); !errors.Is(err, core.ErrNoBackgroundProcessingHandler) {
+		t.Fatalf("run without handler = %v", err)
+	}
+
+	app.NotificationPermission = core.NotificationsGranted
+	var runs int
+	core.OnBackgroundProcessing(func(r *core.BackgroundRefresh) error {
+		runs++
+		if err := r.Storage().SetItem("indexed", "yes"); err != nil {
+			return err
+		}
+		_, err := r.Notify(core.Notification{ID: "proc:done", Title: "Done"})
+		return err
+	})
+
+	want := core.BackgroundProcessingOptions{Earliest: 5 * time.Minute, NeedsNetwork: true, NeedsPower: true}
+	if err := core.ScheduleBackgroundProcessing(want); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := app.BackgroundProcessingRequest()
+	if !ok || got != want {
+		t.Fatalf("BackgroundProcessingRequest = (%+v, %v), want (%+v, true)", got, ok, want)
+	}
+	if err := core.CancelBackgroundProcessing(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := app.BackgroundProcessingRequest(); ok {
+		t.Fatal("pending processing request remained after CancelBackgroundProcessing")
+	}
+
+	if err := core.ScheduleBackgroundProcessing(core.BackgroundProcessingOptions{Earliest: -time.Second, NeedsPower: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := app.BackgroundProcessingRequest(); !ok || got.Earliest != 0 || !got.NeedsPower {
+		t.Fatalf("negative Earliest not clamped: (%+v, %v)", got, ok)
+	}
+	if err := app.RunBackgroundProcessing(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := app.BackgroundProcessingRequest(); ok {
+		t.Fatal("one-shot processing request remained pending after RunBackgroundProcessing")
+	}
+	if runs != 1 || len(app.Notifications) != 1 || app.Notifications[0].ID != "proc:done" {
+		t.Fatalf("runs=%d notifications=%+v", runs, app.Notifications)
+	}
+	if v, ok := scope.Storage().GetItem("indexed"); !ok || v != "yes" {
+		t.Fatalf("storage indexed = (%q, %v), want (yes, true)", v, ok)
+	}
+}
+
+func TestBackgroundProcessingUnavailableWithoutHost(t *testing.T) {
+	var scope *core.Scope
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	})
+	if scope.Env().CanBackgroundProcessing() {
+		t.Error("CanBackgroundProcessing is true without nsgotest.BackgroundProcessing")
+	}
+	if err := core.ScheduleBackgroundProcessing(core.BackgroundProcessingOptions{}); !errors.Is(err, core.ErrBackgroundProcessingUnavailable) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("schedule = %v", err)
+	}
+	if err := core.CancelBackgroundProcessing(); !errors.Is(err, core.ErrBackgroundProcessingUnavailable) {
+		t.Errorf("cancel = %v", err)
+	}
+}

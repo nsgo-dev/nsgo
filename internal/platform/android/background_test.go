@@ -146,7 +146,7 @@ func TestBackgroundRefreshJavaRuntime(t *testing.T) {
 		return string(data)
 	}
 	service, engine, view := read("BackgroundRefreshService.java"), read("NsgoEngine.java"), read("NsgoView.java")
-	for _, want := range []string{`"` + backgroundRefreshEnv + `"`, "setPeriodic(", "NETWORK_TYPE_ANY", "NsgoView.processBuilder(", "NsgoView.createProcessHandler(", "serveWithoutSurface()", "NsgoEngine.running()", "Protocol.BACKGROUND_REFRESH"} {
+	for _, want := range []string{`"` + backgroundRefreshEnv + `"`, `"` + backgroundProcessingEnv + `"`, "setPeriodic(", "setRequiresCharging(", "NETWORK_TYPE_ANY", "NsgoView.processBuilder(", "NsgoView.createProcessHandler(", "serveWithoutSurface()", "NsgoEngine.running()", "Protocol.BACKGROUND_REFRESH"} {
 		if !strings.Contains(service, want) {
 			t.Errorf("BackgroundRefreshService.java lacks %s", want)
 		}
@@ -186,5 +186,54 @@ func TestBackgroundRefreshServiceRuntime(t *testing.T) {
 	}
 	if out, err := exec.CommandContext(t.Context(), java, "-Xmx32m", "-cp", classes, "dev.oneo.nsgo.BackgroundRefreshCheck").CombinedOutput(); err != nil {
 		t.Fatalf("BackgroundRefreshCheck: %v\n%s", err, out)
+	}
+}
+
+func TestBackgroundProcessingCommandsAndRuns(t *testing.T) {
+	commands := make(chan backgroundCommand, 16)
+	b := newBackgroundRefresh(func(msg []byte) error {
+		var c backgroundCommand
+		if err := json.Unmarshal(msg, &c); err != nil {
+			t.Errorf("command %s: %v", msg, err)
+		}
+		commands <- c
+		return nil
+	}, nil, nil, nil)
+	host := b.processingHost()
+	result := make(chan error, 1)
+	go func() {
+		result <- host.Schedule(driver.BackgroundProcessingOptions{Earliest: 2 * time.Minute, NeedsNetwork: true, NeedsPower: true})
+	}()
+	c := <-commands
+	if c.Op != "schedule_processing" || c.Earliest != (2*time.Minute).Milliseconds() || !c.NeedsNetwork || !c.NeedsPower || c.Seq == 0 {
+		t.Fatalf("schedule_processing sent %+v", c)
+	}
+	answer, _ := json.Marshal(backgroundReport{Op: "scheduled", Seq: c.Seq})
+	b.report(answer)
+	if err := <-result; err != nil {
+		t.Fatalf("schedule_processing returned %v", err)
+	}
+	if err := host.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-commands; c.Op != "cancel_processing" {
+		t.Fatalf("cancel_processing sent %+v", c)
+	}
+
+	disconnect, ok := driver.ConnectBackgroundProcessingTest(host)
+	if !ok {
+		t.Fatal("another test owns background processing")
+	}
+	defer disconnect()
+	ran := make(chan struct{})
+	driver.SetBackgroundProcessing(func(ctx context.Context, _ *driver.BackgroundProcessingHost) error {
+		close(ran)
+		return nil
+	})
+	defer driver.SetBackgroundProcessing(nil)
+	b.report([]byte(`{"op":"run","run":11,"kind":"processing"}`))
+	<-ran
+	if c := <-commands; c.Op != "done" || c.Run != 11 || !c.OK {
+		t.Fatalf("processing run ended with %+v", c)
 	}
 }

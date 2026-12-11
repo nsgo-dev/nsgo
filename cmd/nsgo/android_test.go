@@ -340,13 +340,13 @@ func TestAndroidLibraries(t *testing.T) {
 			t.Errorf("an app that %s declares %v, want %v", c.name, libs, c.want)
 		}
 	}
-	if m := aarManifest(false, nil, false, false, false, false, ""); strings.Contains(m, "uses-library") {
-		t.Errorf("an AAR that reads no geometry declares a library:\n%s", m)
+	if m := aarManifest(false, nil, false, false, false, false, false, ""); strings.Contains(m, "uses-library") {
+		t.Errorf("an app that reads no geometry declares a library:\n%s", m)
 	}
-	if m := aarManifest(false, []string{windowExtensions}, false, false, false, false, ""); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
+	if m := aarManifest(false, []string{windowExtensions}, false, false, false, false, false, ""); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
 		t.Errorf("the AAR's manifest lacks the window extensions:\n%s", m)
 	}
-	if m := aarManifest(false, nil, false, false, false, false, ""); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
+	if m := aarManifest(false, nil, false, false, false, false, false, ""); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
 		t.Errorf("the AAR's manifest lacks the ACTION_PROCESS_TEXT query:\n%s", m)
 	}
 }
@@ -357,7 +357,7 @@ func TestAndroidLiveUpdateReceiverManifests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false, false, false, "")} {
+	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false, false, false, false, "")} {
 		var doc struct {
 			Application struct {
 				Receivers []struct {
@@ -596,7 +596,7 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 		for _, motion := range []bool{false, true} {
 			for _, dataSync := range []bool{false, true} {
 				for _, mediaPlayback := range []bool{false, true} {
-					text := aarManifest(overlay, nil, motion, dataSync, mediaPlayback, false, "")
+					text := aarManifest(overlay, nil, motion, dataSync, mediaPlayback, false, false, "")
 					if strings.Contains(text, apk.MotionService) != motion || strings.Contains(text, `android:foregroundServiceType="shortService"`) != motion {
 						t.Fatalf("motion service opt-in lost: overlay=%v motion=%v dataSync=%v mediaPlayback=%v", overlay, motion, dataSync, mediaPlayback)
 					}
@@ -638,14 +638,21 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 }
 
 func TestBackgroundRefreshAARIsExplicitAndNonExported(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		text := aarManifest(false, nil, false, false, false, enabled, "")
-		if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
-			t.Fatalf("enabled=%v: AAR manifest is not valid XML: %v\n%s", enabled, err, text)
-		}
-		hasService := strings.Contains(text, `android:name="`+apk.BackgroundRefreshService+`" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"`)
-		if hasService != enabled {
-			t.Fatalf("enabled=%v: background refresh service present=%v\n%s", enabled, hasService, text)
+	for _, refresh := range []bool{false, true} {
+		for _, processing := range []bool{false, true} {
+			text := aarManifest(false, nil, false, false, false, refresh, processing, "")
+			if err := xml.Unmarshal([]byte(text), new(struct{})); err != nil {
+				t.Fatalf("refresh=%v processing=%v: AAR manifest is not valid XML: %v\n%s", refresh, processing, err, text)
+			}
+			hasService := strings.Contains(text, `android:name="`+apk.BackgroundRefreshService+`" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"`)
+			if hasService != (refresh || processing) {
+				t.Fatalf("refresh=%v processing=%v: background refresh service present=%v\n%s", refresh, processing, hasService, text)
+			}
+			hasRefreshMeta := strings.Contains(text, `android:name="dev.oneo.nsgo.background.refresh" android:value="true"`)
+			hasProcMeta := strings.Contains(text, `android:name="dev.oneo.nsgo.background.processing" android:value="true"`)
+			if hasRefreshMeta != refresh || hasProcMeta != processing {
+				t.Fatalf("refresh=%v processing=%v: meta refresh=%v proc=%v\n%s", refresh, processing, hasRefreshMeta, hasProcMeta, text)
+			}
 		}
 	}
 }

@@ -51,6 +51,8 @@ func TestWatchHostCompile(t *testing.T) {
 				"_nsgo_watch_apply",
 				"_nsgo_watch_snapshot",
 				"_nsgo_watch_tick",
+				"_nsgo_watch_schedule_refresh",
+				"_nsgo_watch_finish_refresh",
 			} {
 				if !strings.Contains(syms, sym) {
 					t.Errorf("%s host object exports no %s", sdk, sym)

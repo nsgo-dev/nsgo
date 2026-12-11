@@ -14,11 +14,18 @@ import (
 // backgroundRefreshEnv is set to "1" by the runtime that starts the app where its manifest declares BackgroundRefreshService (background.refresh in nsgo.yaml), also for a process the service starts without a view.
 const backgroundRefreshEnv = "NSGO_BACKGROUND_REFRESH"
 
+// backgroundProcessingEnv is set to "1" by the runtime where its manifest declares background.processing.
+const backgroundProcessingEnv = "NSGO_BACKGROUND_PROCESSING"
+
 // backgroundCommand is what Go sends BackgroundRefreshService as extBackgroundRefresh's JSON: a schedule or its cancel, a notification to show without a view, or the end of a run.
 type backgroundCommand struct {
 	Op string `json:"op"`
 	// Interval is a schedule's period in milliseconds.
 	Interval int64 `json:"interval,omitempty"`
+	// Processing task constraints for schedule_processing.
+	Earliest     int64 `json:"earliest,omitempty"`
+	NeedsNetwork bool  `json:"needs_network,omitempty"`
+	NeedsPower   bool  `json:"needs_power,omitempty"`
 	// Run names the run a done ends, and OK says whether its handler succeeded.
 	Run int64 `json:"run,omitempty"`
 	OK  bool  `json:"ok,omitempty"`
@@ -38,6 +45,7 @@ type backgroundCommand struct {
 // backgroundReport is what BackgroundRefreshService sends Go as msgBackgroundRefresh's JSON: a run to start or stop, or the answer to a schedule or a notify.
 type backgroundReport struct {
 	Op    string `json:"op"`
+	Kind  string `json:"kind"`
 	Run   int64  `json:"run"`
 	Seq   uint64 `json:"seq"`
 	Shown bool   `json:"shown"`
@@ -77,11 +85,23 @@ func newBackgroundRefresh(send func([]byte) error, dataDir func() string, store 
 	}
 }
 
-// host is b as core reaches it.
+// host is b as core reaches it for periodic refreshes.
 func (b *backgroundRefresh) host() *driver.BackgroundRefreshHost {
 	return &driver.BackgroundRefreshHost{
 		Schedule: b.schedule,
 		Cancel:   func() error { return b.command(backgroundCommand{Op: "cancel"}) },
+		Notify:   b.notify,
+		DataDir:  b.dataDir,
+		Store:    b.store,
+		Secrets:  b.secrets,
+	}
+}
+
+// processingHost is b as core reaches it for constrained background processing tasks.
+func (b *backgroundRefresh) processingHost() *driver.BackgroundProcessingHost {
+	return &driver.BackgroundProcessingHost{
+		Schedule: b.scheduleProcessing,
+		Cancel:   func() error { return b.command(backgroundCommand{Op: "cancel_processing"}) },
 		Notify:   b.notify,
 		DataDir:  b.dataDir,
 		Store:    b.store,
@@ -110,6 +130,29 @@ func (b *backgroundRefresh) schedule(every time.Duration) error {
 		return driver.ErrBackgroundRefreshUnavailable
 	default:
 		return errors.New("background refresh: " + r.Error)
+	}
+}
+
+func (b *backgroundRefresh) scheduleProcessing(opts driver.BackgroundProcessingOptions) error {
+	r, err := b.ask(context.Background(), backgroundCommand{
+		Op:           "schedule_processing",
+		Earliest:     opts.Earliest.Milliseconds(),
+		NeedsNetwork: opts.NeedsNetwork,
+		NeedsPower:   opts.NeedsPower,
+	})
+	if err != nil {
+		if errors.Is(err, driver.ErrBackgroundRefreshUnavailable) {
+			return driver.ErrBackgroundProcessingUnavailable
+		}
+		return err
+	}
+	switch r.Error {
+	case "":
+		return nil
+	case backgroundUnavailable:
+		return driver.ErrBackgroundProcessingUnavailable
+	default:
+		return errors.New("background processing: " + r.Error)
 	}
 }
 
@@ -166,7 +209,7 @@ func (b *backgroundRefresh) report(payload []byte) {
 		b.mu.Lock()
 		b.runs[r.Run] = cancel
 		b.mu.Unlock()
-		go b.run(ctx, r.Run)
+		go b.run(ctx, r.Run, r.Kind)
 	case "stop":
 		b.mu.Lock()
 		cancel := b.runs[r.Run]
@@ -185,8 +228,18 @@ func (b *backgroundRefresh) report(payload []byte) {
 	}
 }
 
-func (b *backgroundRefresh) run(ctx context.Context, id int64) {
-	err := driver.RunBackgroundRefresh(ctx)
+func (b *backgroundRefresh) run(ctx context.Context, id int64, kind string) {
+	var err error
+	var noHandler bool
+	cancelOp := "cancel"
+	if kind == "processing" {
+		err = driver.RunBackgroundProcessing(ctx)
+		noHandler = errors.Is(err, driver.ErrNoBackgroundProcessingHandler)
+		cancelOp = "cancel_processing"
+	} else {
+		err = driver.RunBackgroundRefresh(ctx)
+		noHandler = errors.Is(err, driver.ErrNoBackgroundRefreshHandler)
+	}
 	b.mu.Lock()
 	cancel := b.runs[id]
 	delete(b.runs, id)
@@ -195,18 +248,24 @@ func (b *backgroundRefresh) run(ctx context.Context, id int64) {
 		cancel()
 	}
 	// An app without a handler has nothing to retry: the run ends as done and the job it can never serve is cancelled, rather than retried with backoff, each retry perhaps starting the app's process.
-	noHandler := errors.Is(err, driver.ErrNoBackgroundRefreshHandler)
 	if err != nil && !errors.Is(err, context.Canceled) {
-		logging.Errorf("nsgo: background refresh: %v", err)
+		logging.Errorf("nsgo: background %s: %v", kindOrRefresh(kind), err)
 	}
 	if err := b.command(backgroundCommand{Op: "done", Run: id, OK: err == nil || noHandler}); err != nil {
-		logging.Errorf("nsgo: background refresh: %v", err)
+		logging.Errorf("nsgo: background %s: %v", kindOrRefresh(kind), err)
 	}
 	if noHandler {
-		if err := b.command(backgroundCommand{Op: "cancel"}); err != nil {
-			logging.Errorf("nsgo: background refresh: %v", err)
+		if err := b.command(backgroundCommand{Op: cancelOp}); err != nil {
+			logging.Errorf("nsgo: background %s: %v", kindOrRefresh(kind), err)
 		}
 	}
+}
+
+func kindOrRefresh(kind string) string {
+	if kind == "processing" {
+		return "processing"
+	}
+	return "refresh"
 }
 
 // close stops every run and every wait for an answer, as the runtime is gone.

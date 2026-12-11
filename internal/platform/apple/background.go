@@ -29,6 +29,9 @@ func (s BackgroundRefreshStorage) secretStore() driver.SecretStore {
 // backgroundRefreshSuffix follows the bundle identifier in the identifier of the app's background refresh: the BGTaskScheduler task nsgo build permits in Info.plist on iOS and tvOS, and the NSBackgroundActivityScheduler activity on macOS.
 const backgroundRefreshSuffix = ".refresh"
 
+// backgroundProcessingSuffix follows the bundle identifier in the identifier of the app's background processing task (BGProcessingTask) on iOS and tvOS.
+const backgroundProcessingSuffix = ".processing"
+
 // backgroundRefreshID is the identifier of the app's background refresh, "" outside a bundle.
 func backgroundRefreshID() string {
 	id := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier")))
@@ -36,6 +39,20 @@ func backgroundRefreshID() string {
 		return ""
 	}
 	return id + backgroundRefreshSuffix
+}
+
+// backgroundProcessingID is the identifier of the app's background processing task, "" outside a bundle.
+func backgroundProcessingID() string {
+	id := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier")))
+	if id == "" {
+		return ""
+	}
+	return id + backgroundProcessingSuffix
+}
+
+// BackgroundRefreshNotify shows n through the notification center outside any surface, waiting for its answer or ctx.
+func BackgroundRefreshNotify(ctx context.Context, n driver.Notification) (bool, error) {
+	return backgroundRefreshNotify(ctx, n)
 }
 
 // backgroundRefreshNotify shows n through the notification center, outside any surface, and waits for its answer or ctx.
