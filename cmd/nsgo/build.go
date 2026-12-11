@@ -1437,7 +1437,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		// Core, root, internal packages, framework locale catalogs and third-party
 		// packages that do not import NSGo do not decide whether an app uses
 		// optional features.
-		if p == corePath || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || isFrameworkLocales(p) || !importsNSGo(pkg) {
+		if p == corePath || strings.HasPrefix(p, corePath+"/internal/") || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || isFrameworkLocales(p) || !importsNSGo(pkg) {
 			continue
 		}
 		// base/textview is imported by ui (for ui.TextView) even when an app never
