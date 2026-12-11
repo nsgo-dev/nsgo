@@ -37,7 +37,20 @@ func headless(t *testing.T) {
 	}
 }
 
-var desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}
+var desktopEnv = core.Environment{
+	OS:                      core.OSMacOS,
+	Idiom:                   core.IdiomDesktop,
+	Locale:                  "en-US",
+	HasWebView:              true,
+	HasIsolatedWebDataStore: true,
+	WebViewCapabilities: core.WebViewCapabilities{
+		IsolatedDataStore:    true,
+		FilterNavigation:     true,
+		RestrictSubresources: true,
+		HandleSchemes:        true,
+		Proxy:                true,
+	},
+}
 
 // startDesktop runs the gallery in a wide desktop window; a phone has
 // none.
