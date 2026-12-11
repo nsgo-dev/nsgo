@@ -162,9 +162,7 @@ func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
 	var pollWG sync.WaitGroup
 	var pollCount atomic.Int64
 	for range 2 {
-		pollWG.Add(1)
-		go func() {
-			defer pollWG.Done()
+		pollWG.Go(func() {
 			var lastFrames int64
 			var lastAt time.Time
 			ticker := time.NewTicker(time.Millisecond)
@@ -183,7 +181,7 @@ func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
 				lastFrames, lastAt = f, at
 				<-ticker.C
 			}
-		}()
+		})
 	}
 
 	// Signal auto-reset bufferEvent for each quantum and assert none is dropped.

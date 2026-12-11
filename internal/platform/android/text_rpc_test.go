@@ -346,9 +346,7 @@ func TestTextRPCBatchRoundTripAndPartialErrors(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, replies, err := rpc.callBatch(0, ops)
 			if err != nil {
 				t.Errorf("callBatch: %v", err)
@@ -367,7 +365,7 @@ func TestTextRPCBatchRoundTripAndPartialErrors(t *testing.T) {
 			if replies[2].err != nil || len(replies[2].bytes()) != 8 {
 				t.Errorf("op 2 = %+v, want 8-byte size", replies[2])
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := writes.Load(); got != 4 {

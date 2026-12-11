@@ -5,8 +5,6 @@ package windows
 import (
 	"testing"
 	"time"
-
-	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 // TestSkipSingleInstanceForDevBuilds verifies that dev builds (SkipSingleInstance: true)
@@ -38,14 +36,14 @@ func TestSkipSingleInstanceForDevBuilds(t *testing.T) {
 	release.setDelivery(func(l launch) { got <- l })
 
 	// A dev build started while the release copy runs opens independently without handing off.
-	devWhileRelease, already, err := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{Launch: engine.Launch{Files: []string{`C:\dev.txt`}}})
+	devWhileRelease, already, err := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{Files: []string{`C:\dev.txt`}})
 	if err != nil || already || devWhileRelease != nil {
 		devWhileRelease.close()
 		t.Fatalf("dev claim alongside release = (%v, %v, %v), want (nil, false, nil)", devWhileRelease, already, err)
 	}
 
 	// A second release build still hands off to the running release copy.
-	secondRelease, already, err := claimRunInstance(Options{ID: id}, launch{Launch: engine.Launch{Files: []string{`C:\release.txt`}}})
+	secondRelease, already, err := claimRunInstance(Options{ID: id}, launch{Files: []string{`C:\release.txt`}})
 	if err != nil || !already || secondRelease != nil {
 		secondRelease.close()
 		t.Fatalf("second release claim = (%v, %v, %v), want handoff", secondRelease, already, err)

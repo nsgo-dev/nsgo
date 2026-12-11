@@ -576,12 +576,10 @@ func Start(p Platform, app App, opts Options) *Engine {
 		pin:               opts.Pin,
 		authoredFontSizes: opts.AuthoredFontSizes,
 		manualClock:       opts.Clock != nil,
-		messageQueue: messageQueue{
-			maxBatchMessages: opts.Queue.MaxBatchMessages,
-			maxBatchDuration: opts.Queue.MaxBatchDuration,
-			softLimit:        opts.Queue.SoftLimit,
-			onBackpressure:   opts.Queue.OnBackpressure,
-		},
+		maxBatchMessages:  opts.Queue.MaxBatchMessages,
+		maxBatchDuration:  opts.Queue.MaxBatchDuration,
+		softLimit:         opts.Queue.SoftLimit,
+		onBackpressure:    opts.Queue.OnBackpressure,
 	}}
 	var tokens Tokens
 	if hs := opts.Host.Settings; hs != nil {
@@ -921,8 +919,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		seq := e.commits.recordCommit(s.id)
 		if err := mountPlatform(s.p, seq, b); err != nil {
 			if s.id != 0 {
-				var rec RecoverableSurfaceError
-				if !errors.As(err, &rec) {
+				if _, ok := errors.AsType[RecoverableSurfaceError](err); !ok {
 					return &SurfaceFault{Surface: s.id, Op: "mount", Err: err}
 				}
 			}

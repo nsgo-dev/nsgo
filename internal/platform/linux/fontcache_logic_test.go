@@ -107,9 +107,7 @@ func TestWriteFontCacheFileInConcurrent(t *testing.T) {
 	errs := make(chan error, workers*4)
 
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			for range 4 {
 				p, err := writeFontCacheFileIn(dir, data)
@@ -131,15 +129,13 @@ func TestWriteFontCacheFileInConcurrent(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	// Concurrent reader verifying the target path never contains partial bytes once visible.
 	stopReaders := make(chan struct{})
 	var readerWG sync.WaitGroup
-	readerWG.Add(1)
-	go func() {
-		defer readerWG.Done()
+	readerWG.Go(func() {
 		<-start
 		for {
 			select {
@@ -153,7 +149,7 @@ func TestWriteFontCacheFileInConcurrent(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 
 	close(start)
 	wg.Wait()

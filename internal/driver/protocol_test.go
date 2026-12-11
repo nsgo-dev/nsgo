@@ -230,8 +230,8 @@ func containsPointer(t reflect.Type) bool {
 	case reflect.Array:
 		return containsPointer(t.Elem())
 	case reflect.Struct:
-		for i := range t.NumField() {
-			if containsPointer(t.Field(i).Type) {
+		for field := range t.Fields() {
+			if containsPointer(field.Type) {
 				return true
 			}
 		}
@@ -247,8 +247,7 @@ func containsPointer(t reflect.Type) bool {
 func TestMountItemPointerPrefixLayout(t *testing.T) {
 	rt := reflect.TypeFor[MountItem]()
 	seenScalar := false
-	for i := range rt.NumField() {
-		f := rt.Field(i)
+	for f := range rt.Fields() {
 		hasPtr := containsPointer(f.Type)
 		if !hasPtr {
 			seenScalar = true

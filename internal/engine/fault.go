@@ -108,12 +108,10 @@ func ClassifyFault(surfaceID uint32, v any) FaultDomain {
 		return FaultDomainCore
 	}
 	if err, ok := v.(error); ok {
-		var sf *SurfaceFault
-		if errors.As(err, &sf) {
+		if _, ok := errors.AsType[*SurfaceFault](err); ok {
 			return FaultDomainSurface
 		}
-		var rec RecoverableSurfaceError
-		if errors.As(err, &rec) {
+		if rec, ok := errors.AsType[RecoverableSurfaceError](err); ok {
 			if rec.RecoverableSurface() {
 				return FaultDomainSurface
 			}

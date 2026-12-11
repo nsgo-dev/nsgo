@@ -233,9 +233,7 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 
 	var wg sync.WaitGroup
 	// Producer 1: slow Post backlog competing for engine time.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 30 {
 			idx := i
 			scope.Post(func() {
@@ -244,13 +242,11 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 				}
 			})
 		}
-	}()
+	})
 
 	// Producer 2: bounded keydowns with tight timeouts (many will time out and must be skipped if queued).
 	var cancelledKeys sync.Map
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 40 {
 			key := "tight-" + string(rune('A'+i%26)) + string(rune('0'+i/26))
 			// Queue a brief hold right before a few keys to guarantee in-queue cancellation.
@@ -266,12 +262,10 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 				t.Errorf("live key %q returned consumed=false", key)
 			}
 		}
-	}()
+	})
 
 	// Producer 3: keydowns that cancel strictly while queued behind an explicit barrier.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 10 {
 			key := "must-skip-" + string(rune('0'+i))
 			hold, held := make(chan struct{}), make(chan struct{})
@@ -287,12 +281,10 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 			}
 			close(hold)
 		}
-	}()
+	})
 
 	// Producer 4: normal synchronous & async keydowns.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 20 {
 			if i%2 == 0 {
 				_, _ = e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "slow-key"}, 5*time.Second)
@@ -301,7 +293,7 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 				<-ch
 			}
 		}
-	}()
+	})
 
 	wg.Wait()
 	e.Sync()

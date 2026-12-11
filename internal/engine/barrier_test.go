@@ -323,8 +323,8 @@ func (b *barrierRecorder) BarrierCapabilities() BarrierCapabilities { return b.c
 
 func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
 	app := &barrierRecorder{
-		recorder: recorder{mounted: make(chan struct{}, 8)},
-		caps:     BarrierCapabilities{Applied: true, Presented: true},
+		mounted: make(chan struct{}, 8),
+		caps:    BarrierCapabilities{Applied: true, Presented: true},
 	}
 	e := Start(app, core.AppRoot(func(cx *core.Scope) {
 		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "win1"} })
@@ -462,7 +462,7 @@ func TestWaitBarriersReturnUnsupportedInsteadOfBlocking(t *testing.T) {
 }
 
 func TestEngineBinderAndSequencedFallibleMounter(t *testing.T) {
-	app := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
+	app := &sequencedFalliblePlatform{mounted: make(chan struct{}, 8)}
 	var scope *core.Scope
 	var label *core.Signal[string]
 	errorsSeen := make(chan error, 4)
@@ -488,8 +488,8 @@ func TestEngineBinderAndSequencedFallibleMounter(t *testing.T) {
 	for _, it := range app.items(driver.ItemOpenSurface) {
 		ids = append(ids, it.Surface().ID)
 	}
-	p1 := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
-	p2 := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
+	p1 := &sequencedFalliblePlatform{mounted: make(chan struct{}, 8)}
+	p2 := &sequencedFalliblePlatform{mounted: make(chan struct{}, 8)}
 	w1 := e.Attach(ids[0], p1)
 	w2 := e.Attach(ids[1], p2)
 	w1.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})

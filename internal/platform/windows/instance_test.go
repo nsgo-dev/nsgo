@@ -35,7 +35,7 @@ func TestInstanceHandsOffByKey(t *testing.T) {
 	}
 	for key, got := range owners {
 		path, link := `C:\Documents\`+key+".txt", "umapp://open/"+key
-		other, already, err := claimInstance(id, key, launch{Launch: engine.Launch{Files: []string{path}, Links: []string{link}}})
+		other, already, err := claimInstance(id, key, launch{Files: []string{path}, Links: []string{link}})
 		if err != nil || !already || other != nil {
 			other.close()
 			t.Fatalf("same key %q claim = (%v, %v, %v), want handoff", key, other, already, err)
@@ -60,7 +60,7 @@ func TestInstanceReceivesAClosedSender(t *testing.T) {
 	}
 	defer closeHandle.Call(pipe)
 	path, link := `C:\Documents\closed.txt`, "umapp://open/closed"
-	if err := sendInstance(name, launch{Launch: engine.Launch{Files: []string{path}, Links: []string{link}}, Task: "Open"}); err != nil {
+	if err := sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Task: "Open"}); err != nil {
 		t.Fatalf("sendInstance failed: %v", err)
 	}
 	got, ok := receiveInstance(pipe)
@@ -89,11 +89,9 @@ func TestInstanceHandsOffLargeLaunch(t *testing.T) {
 		files = append(files, fmt.Sprintf(`C:\用户\文档\项目资料\第%04d份文件_测试长路径名称.txt`, i))
 	}
 	want := launch{
-		Launch: engine.Launch{
-			Files: files,
-			Links: []string{"nsgo://open/中文链接"},
-		},
-		Task: "Open Batch",
+		Files: files,
+		Links: []string{"nsgo://open/中文链接"},
+		Task:  "Open Batch",
 	}
 	if raw := engine.MarshalLaunchJSON(want.Launch, want.Task); len(raw) <= 64<<10 || len(raw) > engine.MaxLaunchPayload {
 		t.Fatalf("test payload size = %d bytes, want in (64 KiB, %d]", len(raw), engine.MaxLaunchPayload)
@@ -119,7 +117,7 @@ func TestInstanceHandsOffLargeLaunch(t *testing.T) {
 // TestInstanceRejectsOversizedLaunch verifies payloads over engine.MaxLaunchPayload are rejected with a clear error on the sender and a logged reason on the receiver.
 func TestInstanceRejectsOversizedLaunch(t *testing.T) {
 	_, name := instanceNames("dev.nsgo.instance-oversized-"+t.TempDir(), "cap")
-	huge := launch{Launch: engine.Launch{Files: []string{strings.Repeat("x", engine.MaxLaunchPayload)}}}
+	huge := launch{Files: []string{strings.Repeat("x", engine.MaxLaunchPayload)}}
 	if err := sendInstance(name, huge); !errors.Is(err, errInstancePayloadTooLarge) {
 		t.Fatalf("sendInstance(oversized) = %v, want errInstancePayloadTooLarge", err)
 	}
@@ -245,7 +243,7 @@ func TestSendInstanceRejectsUntrustedServerIdentity(t *testing.T) {
 			}()
 
 			fgCalled := false
-			secret := launch{Launch: engine.Launch{Links: []string{"myapp://oauth/callback?code=secret"}}}
+			secret := launch{Links: []string{"myapp://oauth/callback?code=secret"}}
 			sendErr := sendInstanceWith(
 				pipeName,
 				secret,

@@ -2,6 +2,7 @@ package richeditor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,10 +159,8 @@ func TestReconcileDecorationsAndComposition(t *testing.T) {
 	}
 	hasClass := func(b *block, cls string) bool {
 		for _, p := range b.pieces {
-			for _, c := range p.classes {
-				if c == cls {
-					return true
-				}
+			if slices.Contains(p.classes, cls) {
+				return true
 			}
 		}
 		return false

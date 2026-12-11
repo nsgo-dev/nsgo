@@ -289,7 +289,7 @@ func TestSurfaceFaultDomainIsolationAndRecreation(t *testing.T) {
 			}
 			badID, siblingID := ids[0], ids[1]
 
-			badPlat := &fallibleSurfacePlatform{recorder: recorder{mounted: make(chan struct{}, 8), frames: make(chan struct{}, 8)}}
+			badPlat := &fallibleSurfacePlatform{mounted: make(chan struct{}, 8), frames: make(chan struct{}, 8)}
 			siblingPlat := &recorder{mounted: make(chan struct{}, 8), frames: make(chan struct{}, 8)}
 
 			badEng := e.Attach(badID, badPlat)
@@ -472,8 +472,7 @@ func TestCoreFaultCheckCommitsClosesExitedOnRepanic(t *testing.T) {
 	}
 	select {
 	case err := <-errorsSeen:
-		var pe *core.PanicError
-		if !errors.As(err, &pe) {
+		if _, ok := errors.AsType[*core.PanicError](err); !ok {
 			t.Fatalf("OnError got %T, want *core.PanicError", err)
 		}
 	default:

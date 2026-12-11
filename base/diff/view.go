@@ -858,10 +858,7 @@ type hlResult struct {
 }
 
 func highlightWorkers(tasks int) int {
-	w := min(runtime.GOMAXPROCS(0), hlMaxWorkers)
-	if w < 1 {
-		w = 1
-	}
+	w := max(min(runtime.GOMAXPROCS(0), hlMaxWorkers), 1)
 	return min(w, tasks)
 }
 

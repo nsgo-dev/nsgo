@@ -40,17 +40,17 @@ type Report struct {
 type ReportMetrics struct {
 	FrameCount       int                 `json:"frame_count,omitempty"`
 	FPS              *float64            `json:"fps,omitempty"`
-	FrameTimeMs      PercentileMetrics   `json:"frame_time_ms,omitempty"`
-	FrameIntervalMs  IntervalMetrics     `json:"frame_interval_ms,omitempty"`
+	FrameTimeMs      PercentileMetrics   `json:"frame_time_ms"`
+	FrameIntervalMs  IntervalMetrics     `json:"frame_interval_ms"`
 	DroppedFramesPct *float64            `json:"dropped_frames_pct,omitempty"`
 	JankPct          *float64            `json:"jank_pct,omitempty"`
 	JankFrames       int                 `json:"jank_frames,omitempty"`
-	InputToDisplayMs PercentileMetrics   `json:"input_to_display_ms,omitempty"`
-	CPUPct           SubsystemCPUMetrics `json:"cpu_pct,omitempty"`
-	StageTimeMs      SubsystemStageMs    `json:"stage_time_ms,omitempty"`
+	InputToDisplayMs PercentileMetrics   `json:"input_to_display_ms"`
+	CPUPct           SubsystemCPUMetrics `json:"cpu_pct"`
+	StageTimeMs      SubsystemStageMs    `json:"stage_time_ms"`
 	RSSMB            *float64            `json:"rss_mb,omitempty"`
-	GC               GCMetrics           `json:"gc,omitempty"`
-	Commit           CommitMetrics       `json:"commit,omitempty"`
+	GC               GCMetrics           `json:"gc"`
+	Commit           CommitMetrics       `json:"commit"`
 }
 
 // PercentileMetrics holds distribution statistics in milliseconds.

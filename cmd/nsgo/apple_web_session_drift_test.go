@@ -664,9 +664,7 @@ func TestAppleWebSessionHygiene_PermissionsMinimizationAndLogout(t *testing.T) {
 	t.Setenv(appleWebAuthSessionDirEnv, raceDir)
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			jar, _ := newAppleWebCookieJar()
 			u, _ := url.Parse(fake.server.URL)
 			jar.SetCookies(u, []*http.Cookie{{Name: "myacinfo", Value: fake.sessionCookieValue, Path: "/", Secure: true}})
@@ -678,7 +676,7 @@ func TestAppleWebSessionHygiene_PermissionsMinimizationAndLogout(t *testing.T) {
 			_ = saveAppleWebAuthSession(t.Context(), s)
 			_, _ = loadAppleWebSession(t.Context(), fake.expectedUser, fake.clientOptions())
 			_, _ = clearAppleWebSession(t.Context(), fake.expectedUser)
-		}()
+		})
 	}
 	wg.Wait()
 }

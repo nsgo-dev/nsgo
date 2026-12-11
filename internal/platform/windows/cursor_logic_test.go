@@ -14,7 +14,7 @@ func TestSystemCursorCacheCoversAllCursors(t *testing.T) {
 		return 0x100000 | id
 	}
 
-	for c := driver.CursorAuto; c < driver.CursorCount; c++ {
+	for c := range driver.CursorCount {
 		id, ok := systemCursorID(c)
 		if c == driver.CursorNone {
 			if ok || id != 0 {

@@ -31,8 +31,7 @@ func (e hrError) Error() string {
 
 // errHR extracts the HRESULT from an hrError, or 0 if err carries none.
 func errHR(err error) uint32 {
-	var he hrError
-	if errors.As(err, &he) {
+	if he, ok := errors.AsType[hrError](err); ok {
 		return he.hr
 	}
 	return 0

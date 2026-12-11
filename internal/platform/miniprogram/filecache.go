@@ -347,11 +347,11 @@ func canvasFileKey(id driver.NodeID) string {
 
 func decodeBase64DataURL(url string) ([]byte, bool) {
 	const marker = ";base64,"
-	i := strings.Index(url, marker)
-	if !strings.HasPrefix(url, "data:") || i < 0 {
+	_, after, ok := strings.Cut(url, marker)
+	if !strings.HasPrefix(url, "data:") || !ok {
 		return nil, false
 	}
-	raw, err := base64.StdEncoding.DecodeString(url[i+len(marker):])
+	raw, err := base64.StdEncoding.DecodeString(after)
 	if err != nil || len(raw) == 0 {
 		return nil, false
 	}

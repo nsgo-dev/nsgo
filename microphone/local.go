@@ -82,10 +82,7 @@ func bufferSamples(rate, channels int, d time.Duration) int {
 	if d <= 0 {
 		d = defaultBufferDuration
 	}
-	frames := int64(rate) * int64(d) / int64(time.Second)
-	if frames < 1 {
-		frames = 1
-	}
+	frames := max(int64(rate)*int64(d)/int64(time.Second), 1)
 	return int(frames) * channels
 }
 
@@ -609,10 +606,7 @@ func (lr *localRecording) writeSilence(samples int64) error {
 		return ErrFull
 	}
 	const maxSilenceChunk = 32 << 10 // 32 KiB
-	chunkBytes := maxSilenceChunk / lr.frameBytes * lr.frameBytes
-	if chunkBytes < lr.frameBytes {
-		chunkBytes = lr.frameBytes
-	}
+	chunkBytes := max(maxSilenceChunk/lr.frameBytes*lr.frameBytes, lr.frameBytes)
 	if len(lr.silenceBuf) < chunkBytes {
 		lr.silenceBuf = make([]byte, chunkBytes)
 	}

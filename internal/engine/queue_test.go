@@ -253,10 +253,8 @@ func TestCoalescingDoesNotCrossLifecycleAndControlBarriers(t *testing.T) {
 
 func TestAdjacentCoalescingAndPartialDrainIndexConsistency(t *testing.T) {
 	e := &Engine{runner: &runner{
-		wake: make(chan struct{}, 1),
-		messageQueue: messageQueue{
-			maxBatchMessages: 2,
-		},
+		wake:             make(chan struct{}, 1),
+		maxBatchMessages: 2,
 	}}
 
 	// First segment: env + resize + resize coalesce into 1 slot, preserving both waiters.
@@ -559,9 +557,7 @@ func TestMultiWindowMixedStressPreservesCallbacksAndCoalescing(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Producer 1: critical non-droppable Post callbacks.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range postCount {
 			v := i + 1
 			scope.Post(func() {
@@ -569,23 +565,19 @@ func TestMultiWindowMixedStressPreservesCallbacksAndCoalescing(t *testing.T) {
 				count.Set(v)
 			})
 		}
-	}()
+	})
 
 	// Producer 2: window 1 resize + wheel + scroll bursts.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 300 {
 			w1.Resize(driver.Size{Width: driver.Points(300 + i%50), Height: 200}, driver.Geometry{})
 			w1.Dispatch(driver.Event{Kind: driver.EventScroll, ID: 1, Point: driver.Point{Y: driver.Points(i)}})
 			w1.Dispatch(driver.Event{Kind: driver.EventWheel, ID: 1, Phase: driver.GestureChanged, Delta: driver.Point{Y: 2}})
 		}
-	}()
+	})
 
 	// Producer 3: window 2 mouse move + env + discrete press bursts.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 300 {
 			w2.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: 2, Point: driver.Point{X: driver.Points(i)}})
 			if i%25 == 0 {
@@ -593,7 +585,7 @@ func TestMultiWindowMixedStressPreservesCallbacksAndCoalescing(t *testing.T) {
 				w2.Dispatch(driver.Event{Kind: driver.EventPress, ID: 2})
 			}
 		}
-	}()
+	})
 
 	wg.Wait()
 	e.Sync()
@@ -879,11 +871,9 @@ func BenchmarkEnqueueNonCoalescableBurst(b *testing.B) {
 	for _, n := range []int{100, 1000, 5000} {
 		b.Run("N="+strconv.Itoa(n), func(b *testing.B) {
 			e := &Engine{runner: &runner{
-				wake: make(chan struct{}, 1),
-				messageQueue: messageQueue{
-					maxBatchMessages: -1,
-					softLimit:        -1,
-				},
+				wake:             make(chan struct{}, 1),
+				maxBatchMessages: -1,
+				softLimit:        -1,
 			}}
 			noop := func() {}
 			b.ReportAllocs()
@@ -900,11 +890,9 @@ func BenchmarkEnqueueNonCoalescableBurst(b *testing.B) {
 
 func BenchmarkEnqueueCoalescableBurst(b *testing.B) {
 	e := &Engine{runner: &runner{
-		wake: make(chan struct{}, 1),
-		messageQueue: messageQueue{
-			maxBatchMessages: -1,
-			softLimit:        -1,
-		},
+		wake:             make(chan struct{}, 1),
+		maxBatchMessages: -1,
+		softLimit:        -1,
 	}}
 	sz := driver.Size{Width: 800, Height: 600}
 	b.ReportAllocs()

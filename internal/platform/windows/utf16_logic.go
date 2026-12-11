@@ -9,8 +9,8 @@ import (
 // truncation semantics so app-supplied strings with embedded NULs never panic
 // or split double-NUL-terminated buffers.
 func truncateAtNUL(s string) string {
-	if i := strings.IndexByte(s, 0); i >= 0 {
-		return s[:i]
+	if before, _, ok := strings.Cut(s, "\x00"); ok {
+		return before
 	}
 	return s
 }

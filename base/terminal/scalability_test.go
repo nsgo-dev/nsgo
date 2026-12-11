@@ -108,9 +108,7 @@ func TestFeedNotBlockedBySlowPaint(t *testing.T) {
 	producerDone := make(chan struct{})
 	stopProbe := make(chan struct{})
 	var probeWG sync.WaitGroup
-	probeWG.Add(1)
-	go func() {
-		defer probeWG.Done()
+	probeWG.Go(func() {
 		for {
 			select {
 			case <-stopProbe:
@@ -126,7 +124,7 @@ func TestFeedNotBlockedBySlowPaint(t *testing.T) {
 			lockMu.Unlock()
 			time.Sleep(time.Millisecond)
 		}
-	}()
+	})
 	go func() {
 		defer close(producerDone)
 		// Feed ~16 KiB every 1ms (~16 MB/s) for 200ms (~3.2 MiB) across

@@ -194,8 +194,7 @@ func TestRunScreenRestoresTerminalOnEnginePanic(t *testing.T) {
 		}
 		select {
 		case err := <-errCh:
-			var panicErr *core.PanicError
-			if !errors.As(err, &panicErr) {
+			if _, ok := errors.AsType[*core.PanicError](err); !ok {
 				t.Fatalf("Host.OnError got %T (%v), want *core.PanicError", err, err)
 			}
 		case <-time.After(time.Second):
@@ -241,8 +240,7 @@ func TestRunScreenRestoresTerminalOnEnginePanic(t *testing.T) {
 		}
 		select {
 		case err := <-errCh:
-			var panicErr *core.PanicError
-			if !errors.As(err, &panicErr) {
+			if _, ok := errors.AsType[*core.PanicError](err); !ok {
 				t.Fatalf("Host.OnError got %T (%v), want *core.PanicError", err, err)
 			}
 		case <-time.After(time.Second):
@@ -302,8 +300,7 @@ func TestRunScreenRestoresTerminalOnEnginePanic(t *testing.T) {
 		}
 		select {
 		case err := <-errCh:
-			var panicErr *core.PanicError
-			if !errors.As(err, &panicErr) {
+			if _, ok := errors.AsType[*core.PanicError](err); !ok {
 				t.Fatalf("Host.OnError got %T (%v), want *core.PanicError", err, err)
 			}
 		case <-time.After(time.Second):

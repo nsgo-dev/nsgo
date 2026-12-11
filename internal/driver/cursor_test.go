@@ -150,7 +150,7 @@ func TestCustomCursorEqualAndLogicalSize(t *testing.T) {
 
 func TestCursorCountAndNames(t *testing.T) {
 	seen := make(map[string]Cursor, CursorCount)
-	for c := CursorAuto; c < CursorCount; c++ {
+	for c := range CursorCount {
 		name := c.Name()
 		if name == "" {
 			t.Errorf("Cursor(%d).Name() is empty", c)

@@ -70,11 +70,11 @@ func verifyOwnerOnlyDACL(sddl, wantSID string) error {
 	if !isValidUserSID(wantSID) {
 		return fmt.Errorf("invalid expected SID %q", wantSID)
 	}
-	daclStart := strings.Index(sddl, "D:")
-	if daclStart < 0 {
+	_, after, ok := strings.Cut(sddl, "D:")
+	if !ok {
 		return fmt.Errorf("security descriptor %q has no DACL", sddl)
 	}
-	rest := sddl[daclStart+2:]
+	rest := after
 	if saclStart := strings.Index(rest, "S:"); saclStart >= 0 {
 		rest = rest[:saclStart]
 	}

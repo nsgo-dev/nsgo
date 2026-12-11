@@ -359,10 +359,7 @@ func (rpc *textRPC) scheduleRecoveryLocked() {
 	if delay <= 0 {
 		delay = textRecoveryInitialBackoff
 	}
-	maxDelay := rpc.recoveryMax
-	if maxDelay < delay {
-		maxDelay = delay
-	}
+	maxDelay := max(rpc.recoveryMax, delay)
 	for range min(rpc.recoveryAttempts, 10) {
 		delay *= 2
 		if delay >= maxDelay {

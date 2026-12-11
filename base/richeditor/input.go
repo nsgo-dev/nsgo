@@ -1,6 +1,7 @@
 package richeditor
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -217,8 +218,7 @@ func lastTextblock(n *Node, nodePos int) (*Node, int, bool) {
 		return nil, 0, false
 	}
 	pos := nodePos + 1 + n.Content.Size
-	for i := len(n.Content.Content) - 1; i >= 0; i-- {
-		c := n.Content.Content[i]
+	for _, c := range slices.Backward(n.Content.Content) {
 		pos -= c.NodeSize()
 		if tb, at, ok := lastTextblock(c, pos); ok {
 			return tb, at, true

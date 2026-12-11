@@ -3,6 +3,7 @@ package hlsl
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -350,10 +351,8 @@ func containsRuntimeArray(t shaderir.Type) bool {
 			return containsRuntimeArray(t.Sub[0])
 		}
 	case shaderir.Struct:
-		for _, f := range t.Sub {
-			if containsRuntimeArray(f) {
-				return true
-			}
+		if slices.ContainsFunc(t.Sub, containsRuntimeArray) {
+			return true
 		}
 	}
 	return false
@@ -781,7 +780,7 @@ func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env
 				colIdx = "__ci"
 			}
 			const comps = "xyzw"
-			for r := 0; r < rows; r++ {
+			for r := range rows {
 				lines = append(lines, fmt.Sprintf("%s\t(%s)[%d][%s] = __col.%c;", indent, matExpr, r, colIdx, comps[r]))
 			}
 			lines = append(lines, indent+"}")

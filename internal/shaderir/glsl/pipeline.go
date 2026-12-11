@@ -3,6 +3,7 @@ package glsl
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -550,10 +551,8 @@ func hasLargeArray(t shaderir.Type) bool {
 			return hasLargeArray(t.Sub[0])
 		}
 	case shaderir.Struct:
-		for _, f := range t.Sub {
-			if hasLargeArray(f) {
-				return true
-			}
+		if slices.ContainsFunc(t.Sub, hasLargeArray) {
+			return true
 		}
 	}
 	return false

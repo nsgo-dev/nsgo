@@ -144,7 +144,7 @@ func TestManualClockSuppressesPlatformFramesAndStepsDeterministically(t *testing
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := core.NewManualClock(t0)
 	asked := make(chan uint32, 32)
-	app := &recordingFrameWindow{recorder: recorder{mounted: make(chan struct{}, 1)}, next: asked}
+	app := &recordingFrameWindow{mounted: make(chan struct{}, 1), next: asked}
 
 	var (
 		rootTimes   []time.Time

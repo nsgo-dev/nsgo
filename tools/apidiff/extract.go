@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -129,9 +130,7 @@ func (c fileFormatCtx) withTypeParams(list *ast.FieldList) (fileFormatCtx, strin
 		imports:    c.imports,
 		typeParams: make(map[string]string, len(c.typeParams)+len(list.List)),
 	}
-	for k, v := range c.typeParams {
-		next.typeParams[k] = v
-	}
+	maps.Copy(next.typeParams, c.typeParams)
 	idx := len(c.typeParams)
 	var parts []string
 	// Register all type parameter names first so mutually recursive constraints

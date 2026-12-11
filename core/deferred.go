@@ -42,8 +42,7 @@ func wrapChunkLoadError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var mismatch *driver.ChunkVersionMismatchError
-	if errors.As(err, &mismatch) {
+	if mismatch, ok := errors.AsType[*driver.ChunkVersionMismatchError](err); ok {
 		return &ChunkVersionMismatchError{
 			Chunk:    mismatch.Chunk,
 			Expected: mismatch.Expected,

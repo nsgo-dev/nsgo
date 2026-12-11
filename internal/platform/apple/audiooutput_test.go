@@ -218,9 +218,7 @@ func TestRenderPCMConcurrentOpenCloseNoRace(t *testing.T) {
 
 	// Churn concurrent stream open/close registrations while renderPCM runs.
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for !stop.Load() {
 				s := &audioOutput{}
 				if sid, err := pcmStreams.register(s); err == nil {
@@ -228,19 +226,17 @@ func TestRenderPCMConcurrentOpenCloseNoRace(t *testing.T) {
 					pcmStreams.unregister(s)
 				}
 			}
-		}()
+		})
 	}
 
 	// Concurrently poll Position/Latency/Underruns like an A/V sync caller.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for !stop.Load() {
 			_, _ = o.Position()
 			_ = o.Latency()
 			_ = o.Underruns()
 		}
-	}()
+	})
 
 	samples := make([]float32, frames*channels)
 	out := audioBufferList{count: 1}

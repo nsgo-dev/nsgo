@@ -1192,9 +1192,7 @@ func TestStagingIsolationSymlinkRejectionAndConcurrentTOCTOUSwap(t *testing.T) {
 
 		stop := make(chan struct{})
 		var swapWG sync.WaitGroup
-		swapWG.Add(1)
-		go func() {
-			defer swapWG.Done()
+		swapWG.Go(func() {
 			tmpSwap := filepath.Join(workDir, "swap.tmp")
 			for i := 0; ; i++ {
 				select {
@@ -1216,7 +1214,7 @@ func TestStagingIsolationSymlinkRejectionAndConcurrentTOCTOUSwap(t *testing.T) {
 					_ = os.WriteFile(targetPath, payload, 0o755)
 				}
 			}
-		}()
+		})
 
 		var successes, rejections int
 		for i := range 24 {

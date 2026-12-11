@@ -131,9 +131,7 @@ func TestPointerWatchDispatchConcurrentWithWindowClosing(t *testing.T) {
 
 	stopPush := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		var x float32
 		for {
 			select {
@@ -148,7 +146,7 @@ func TestPointerWatchDispatchConcurrentWithWindowClosing(t *testing.T) {
 				time.Sleep(100 * time.Microsecond)
 			}
 		}
-	}()
+	})
 
 	// Repeatedly close and re-register w1 while w2 stays watching so the
 	// coalescer timer goroutine keeps firing concurrently with closing.Store.

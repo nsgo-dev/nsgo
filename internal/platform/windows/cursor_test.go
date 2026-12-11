@@ -42,11 +42,12 @@ func TestCursorAtTakesASpansCursorAheadOfItsText(t *testing.T) {
 		t.Errorf("off the text: %v; want none", c)
 	}
 }
+
 // TestSystemCursorCoversAllCursors verifies systemCursor returns a non-zero
 // handle for every driver.Cursor except CursorNone and never panics on diagonal
 // resize or out-of-range values.
 func TestSystemCursorCoversAllCursors(t *testing.T) {
-	for c := driver.CursorAuto; c < driver.CursorCount; c++ {
+	for c := range driver.CursorCount {
 		h := systemCursor(c)
 		if c == driver.CursorNone {
 			if h != 0 {

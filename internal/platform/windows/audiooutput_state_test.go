@@ -281,9 +281,7 @@ func TestWASAPIPositionLockFreeAndZeroAllocs(t *testing.T) {
 		errCh := make(chan string, 4)
 
 		for range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				var lastFrames int64
 				var lastAt time.Time
 				for !stop.Load() {
@@ -322,7 +320,7 @@ func TestWASAPIPositionLockFreeAndZeroAllocs(t *testing.T) {
 					}
 					lastFrames, lastAt = f, at
 				}
-			}()
+			})
 		}
 
 		for i := int64(1); i <= 5000; i++ {
@@ -544,9 +542,7 @@ func TestWASAPILoopConcurrentPositionPollingNoDroppedRenders(t *testing.T) {
 	var stopPoll atomic.Bool
 	var pollWG sync.WaitGroup
 	var pollCount atomic.Int64
-	pollWG.Add(1)
-	go func() {
-		defer pollWG.Done()
+	pollWG.Go(func() {
 		var lastFrames int64
 		var lastAt time.Time
 		ticker := time.NewTicker(time.Millisecond)
@@ -565,7 +561,7 @@ func TestWASAPILoopConcurrentPositionPollingNoDroppedRenders(t *testing.T) {
 			lastFrames, lastAt = f, at
 			<-ticker.C
 		}
-	}()
+	})
 
 	// Signal each auto-reset bufferEvent and wait for its render; interleave
 	// concurrent no-op Start commands to exercise waitObject0+1 + len(cmdCh)>0.

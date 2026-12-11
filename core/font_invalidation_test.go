@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -217,13 +218,9 @@ func TestRegisterFontScopedInvalidationMultiFontTree(t *testing.T) {
 
 	// Snapshot pre-registration prepare/draw counts and versions.
 	beforePrep := map[string]int{}
-	for k, v := range eng.prepares {
-		beforePrep[k] = v
-	}
+	maps.Copy(beforePrep, eng.prepares)
 	beforeDraw := map[string]int{}
-	for k, v := range canvasDraws {
-		beforeDraw[k] = v
-	}
+	maps.Copy(beforeDraw, canvasDraws)
 	beforeOffBrand, beforeOffOther := offBrand.Version(), offOther.Version()
 	beforeExactWidth := h.find("t-exact").frame.Size.Width
 	beforeOtherWidth := h.find("t-other").frame.Size.Width

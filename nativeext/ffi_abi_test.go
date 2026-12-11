@@ -142,9 +142,7 @@ func TestFFIStaticCallbackTableStabilityAndPanicRecovery(t *testing.T) {
 	// Concurrent ensureTrampolines calls must preserve exact pointer identity.
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 64 {
 				ensureTrampolines()
 				got := [6]uintptr{cbLog, cbPostEngine, cbCancelTask, cbInvokeHost, cbCreateRes, cbReleaseHandle}
@@ -153,7 +151,7 @@ func TestFFIStaticCallbackTableStabilityAndPanicRecovery(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
