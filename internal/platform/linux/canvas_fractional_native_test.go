@@ -20,7 +20,13 @@ func midGrayInkRatio(img *image.RGBA, area image.Rectangle) (ratio float64, ink 
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			off := y*img.Stride + x*4
-			r, g, bl := int(img.Pix[off]), int(img.Pix[off+1]), int(img.Pix[off+2])
+			a := int(img.Pix[off+3])
+			// Composite premultiplied RGB over opaque white so partial-coverage
+			// edge pixels of the raster surface (for example row ceil(56*4/3)-1)
+			// match their composited appearance on the white scene background.
+			r := int(img.Pix[off]) + (255 - a)
+			g := int(img.Pix[off+1]) + (255 - a)
+			bl := int(img.Pix[off+2]) + (255 - a)
 			luma := (299*r + 587*g + 114*bl) / 1000
 			if luma < 245 {
 				ink++
@@ -111,6 +117,16 @@ func renderNodeGSK(node uintptr, scale float64, pw, ph int) *image.RGBA {
 func TestCanvasFractionalScaleSharpness(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
+	}
+	// Initialize GTK/GSK on the shared GTK thread so running this test alone
+	// does not abort on uninitialized GskRenderNode types, and skips cleanly
+	// without a display (#4168).
+	ready := make(chan bool, 1)
+	testWindowCalls() <- func() {
+		ready <- gtkDisplayReady()
+	}
+	if !<-ready {
+		t.Skip("no display")
 	}
 
 	const sample = "Hamburgefonstiv 0123456789"
@@ -207,15 +223,18 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 			t.Cleanup(func() { gskRenderNodeUnref(node) })
 
 			dumpImg := rasterImage(canvasView.canvas.raster)
-			dumpRatio, dumpInk := midGrayInkRatio(dumpImg, dumpImg.Bounds())
+			dumpRect := image.Rect(0, 0, int(math.Floor(sceneW*scale)), int(math.Floor(canvasH*scale)))
+			dumpRatio, dumpInk := midGrayInkRatio(dumpImg, dumpRect)
 			if dumpInk == 0 {
 				t.Fatal("canvas Cairo dump contains no ink pixels")
 			}
 
 			outW := int(math.Ceil(sceneW * scale))
 			outH := int(math.Ceil(sceneH * scale))
-			textRect := image.Rect(0, 0, outW, int(math.Floor(canvasY*scale)))
-			canvasRect := image.Rect(0, int(math.Floor(canvasY*scale)), outW, outH)
+			measureW := int(math.Floor(sceneW * scale))
+			measureH := int(math.Floor(sceneH * scale))
+			textRect := image.Rect(0, 0, measureW, int(math.Floor(canvasY*scale)))
+			canvasRect := image.Rect(0, int(math.Floor(canvasY*scale)), measureW, measureH)
 
 			checkRender := func(label string, rendered *image.RGBA) {
 				t.Helper()
@@ -297,14 +316,16 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 		t.Cleanup(func() { gskRenderNodeUnref(node) })
 
 		dumpImg := rasterImage(canvasView.canvas.raster)
-		dumpRatio, dumpInk := midGrayInkRatio(dumpImg, dumpImg.Bounds())
+		dumpRect := image.Rect(0, 0, int(math.Floor(cw*scale)), int(math.Floor(ch*scale)))
+		dumpRatio, dumpInk := midGrayInkRatio(dumpImg, dumpRect)
 		if dumpInk == 0 {
 			t.Fatal("tiled canvas dump has no ink")
 		}
 
 		outW, outH := int(math.Ceil(sceneW*scale)), int(math.Ceil(sceneH*scale))
 		rendered := renderNodeCairo(node, scale, outW, outH)
-		screenRatio, screenInk := midGrayInkRatio(rendered, rendered.Bounds())
+		screenRect := image.Rect(0, 0, int(math.Floor(sceneW*scale)), int(math.Floor(sceneH*scale)))
+		screenRatio, screenInk := midGrayInkRatio(rendered, screenRect)
 		if screenInk == 0 {
 			t.Fatal("tiled canvas render has no ink")
 		}

@@ -77,8 +77,9 @@ targets:
       geometry_updates: supported
       notes: >
         Reconciles NsgoCanvasNode (NSAccessibilityElement) children in place by
-        NodeID (preserving VoiceOver focus across redraws and reorders) at
-        setAccessibilityFrameInParentSpace: with role/subrole, label, help,
+        NodeID (preserving VoiceOver focus across redraws and reorders) with
+        on-demand accessibilityFrame converted through the flipped canvas and
+        window (#4123), role/subrole, label, help,
         identifier, min/max/value/valueDescription, tri-state checked, enabled,
         selected, expanded, AXElementBusy, NSAccessibilityValueChangedNotification
         on value/checked updates, press/increment/decrement/cancel plus
@@ -93,6 +94,7 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: VoiceOver (macOS)
         status: pending
@@ -141,6 +143,7 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: VoiceOver (iOS)
         status: pending
@@ -178,6 +181,7 @@ targets:
         - internal/platform/ios/access_logic_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: VoiceOver (tvOS)
         status: pending
@@ -268,10 +272,11 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: TalkBack (Android)
         status: pending
-        notes: Wire encoding/action decoding and shared contract tests pass, and prebuilt classes.dex contains CanvasNode accessibility; manual TalkBack verification on Android hardware/emulator remains open (#3821).
+        notes: Wire encoding/action decoding and shared contract tests pass, and prebuilt classes.dex contains baseline CanvasNode accessibility (with #4113/#4150 Java updates awaiting the next classes.dex rebuild); manual TalkBack verification on Android hardware/emulator remains open (#3821).
 
   windows:
     assistive_technology: Narrator / NVDA / JAWS (Win32 UI Automation)
@@ -317,6 +322,7 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: Narrator / NVDA (Windows)
         status: pending
@@ -366,6 +372,7 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: Orca (Linux)
         status: pending
@@ -412,6 +419,7 @@ targets:
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go
+        - examples/a11ycanvas/app_test.go
       real_screen_reader:
         screen_reader: VoiceOver (Safari) / NVDA (Chrome, Firefox)
         status: pending
