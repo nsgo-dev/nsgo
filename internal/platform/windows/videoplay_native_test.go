@@ -112,6 +112,10 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 			t.Fatal("video did not start playing")
 		}
 	}
+	time.Sleep(100 * time.Millisecond)
+	if ranThrough() {
+		t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+	}
 	quiet()
 	if ranThrough() {
 		t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")

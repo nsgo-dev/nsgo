@@ -157,7 +157,10 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 
 			d := driver.NewDrawing(nil)
 			d.SetFillColor(driver.RGB(0xffffff)).FillRect(0, 0, sceneW, canvasH)
-			d.SetFillColor(driver.RGB(0x111111)).FillText(sample, 0, 17, driver.Font{Size: fontSize})
+			// Place the baseline at y=18 so it lands on an integer device pixel under
+			// both 1.5x (27px) and 4/3x (24px), matching core.Text's pixel-aligned
+			// baseline while canvasY=25 stays fractional (37.5px / 33.33px) to test snap.
+			d.SetFillColor(driver.RGB(0x111111)).FillText(sample, 0, 18, driver.Font{Size: fontSize})
 
 			canvasView := &view{
 				id:     3,
