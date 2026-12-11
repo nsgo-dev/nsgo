@@ -10,9 +10,9 @@ import (
 )
 
 // publish hands the timeline's current entry to the HarmonyOS ArkTS host. A home-screen card runs in its own process with no Web view, so the widget package reaches the host's bridge directly, as it reaches WidgetKit on Apple platforms: the host writes the data for the card's provider and asks the system to refresh its forms. The card's page shows what the app wrote last, until it writes again, so it shows the entry current at now, chosen as the other platforms choose it, and never advances to a later one. The host has one card for every kind and does not know nsgo.yaml's, so the kind is not checked here.
-func publish(kind string, entries []Entry, now time.Time) error {
+func publish(kind, config string, entries []Entry, now time.Time) error {
 	bridge := js.Global().Get("nsgoHarmony")
-	if !bridge.Truthy() {
+	if !bridge.Truthy() || config != "" {
 		return ErrUnsupported
 	}
 	text := ""
@@ -26,6 +26,9 @@ func publish(kind string, entries []Entry, now time.Time) error {
 	bridge.Call("updatewidget", string(data))
 	return nil
 }
+
+// publishOptions reports that a HarmonyOS card takes no configuration.
+func publishOptions(string, string, []Option) error { return ErrUnsupported }
 
 func available() bool {
 	return js.Global().Get("nsgoHarmony").Truthy()

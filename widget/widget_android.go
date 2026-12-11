@@ -14,19 +14,45 @@ import (
 // The Java runtime sets these before it starts Go and observes each kind's
 // timeline directory. Publishing therefore also works before nsgo.Run, and the
 // provider can reload and advance persisted timelines without starting Go.
-func publish(kind string, entries []Entry, now time.Time) error {
-	root := os.Getenv("NSGO_WIDGETS_DIR")
-	kinds := strings.Split(os.Getenv("NSGO_WIDGET_KINDS"), ",")
-	if root == "" || len(kinds) == 0 || kinds[0] == "" {
-		return ErrNoWidgets
+func publish(kind, config string, entries []Entry, now time.Time) error {
+	dir, err := kindDir(kind)
+	if err != nil {
+		return err
 	}
-	if !slices.Contains(kinds, kind) {
-		return fmt.Errorf("widget: kind %q is not listed in nsgo.yaml", kind)
+	if err := writeKindTimeline(dir, config, entries, now); err != nil {
+		return fmt.Errorf("widget: %w", err)
 	}
-	if err := writeTimeline(filepath.Join(root, kind), entries, now); err != nil {
+	if config != "" {
+		// The runtime observes the kind's directory alone.
+		if err := writeAtomic(filepath.Join(dir, configStamp), nil); err != nil {
+			return fmt.Errorf("widget: %w", err)
+		}
+	}
+	return nil
+}
+
+// publishOptions writes a parameter's options, which the runtime's configuration activity lists.
+func publishOptions(kind, parameter string, options []Option) error {
+	dir, err := kindDir(kind)
+	if err != nil {
+		return err
+	}
+	if err := writeOptions(dir, parameter, options); err != nil {
 		return fmt.Errorf("widget: %w", err)
 	}
 	return nil
+}
+
+func kindDir(kind string) (string, error) {
+	root := os.Getenv("NSGO_WIDGETS_DIR")
+	kinds := strings.Split(os.Getenv("NSGO_WIDGET_KINDS"), ",")
+	if root == "" || len(kinds) == 0 || kinds[0] == "" {
+		return "", ErrNoWidgets
+	}
+	if !slices.Contains(kinds, kind) {
+		return "", fmt.Errorf("widget: kind %q is not listed in nsgo.yaml", kind)
+	}
+	return filepath.Join(root, kind), nil
 }
 
 func available() bool {

@@ -23,7 +23,7 @@ func TestPublishCurrentEntry(t *testing.T) {
 	defer js.Global().Delete("nsgoHarmony")
 
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	err := publish("score", []Entry{
+	err := publish("score", "", []Entry{
 		{Date: now.Add(time.Hour), View: Text{Content: "Kickoff"}},
 		{Date: now.Add(-time.Hour), View: Text{Content: "Old"}},
 		{View: Text{Content: "Live: 1-0"}},

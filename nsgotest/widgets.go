@@ -1,8 +1,10 @@
 package nsgotest
 
 import (
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,9 +12,11 @@ import (
 	"github.com/nsgo-dev/nsgo/widget"
 )
 
-// Widgets records widget.Update calls in App.Widgets and sets widget.Available.
-// When available is false, widget.Update returns widget.ErrNoWidgets. The
-// widget service is process-wide, so tests using it must run one at a time.
+// Widgets records widget.Update calls in App.Widgets, widget.UpdateConfigured
+// calls in App.WidgetTimeline and widget.SetOptions calls in App.WidgetOptions,
+// and sets widget.Available. When available is false, they return
+// widget.ErrNoWidgets. The widget service is process-wide, so tests using it
+// must run one at a time.
 func Widgets(available bool) Option {
 	return func(a *App) { a.widgetRecorder().available = &available }
 }
@@ -54,7 +58,11 @@ type widgetServices struct {
 	now                          func() time.Time
 	mu                           sync.Mutex
 	timelines                    map[string][]widget.Entry
-	activities                   []ActivityRecord
+	// configured holds the timelines of configurations by kind, then by configurationKey.
+	configured map[string]map[string][]widget.Entry
+	// options holds the options by kind, then by parameter.
+	options    map[string]map[string][]widget.Option
+	activities []ActivityRecord
 }
 
 func (a *App) widgetRecorder() *widgetServices {
@@ -70,11 +78,14 @@ func (w *widgetServices) connect(a *App) {
 	if a.measure && onTarget() {
 		w.now = time.Now
 	}
-	var host driver.WidgetTest[widget.Entry, *widget.Activity, widget.ActivityContent, widget.ActivityOptions, widget.Dismissal]
+	var host driver.WidgetTest[widget.Entry, widget.Option, *widget.Activity, widget.ActivityContent, widget.ActivityOptions, widget.Dismissal]
 	if w.available != nil {
 		host.Update = w.updateWidget
+		host.SetOptions = w.setOptions
 		host.Available = func() bool { return *w.available }
 		w.timelines = make(map[string][]widget.Entry)
+		w.configured = make(map[string]map[string][]widget.Entry)
+		w.options = make(map[string]map[string][]widget.Option)
 	}
 	if w.activitiesEnabled != nil {
 		host.StartActivity = w.startActivity
@@ -91,7 +102,7 @@ func (w *widgetServices) connect(a *App) {
 	a.t.Cleanup(disconnect)
 }
 
-func (w *widgetServices) updateWidget(kind string, entries []widget.Entry) error {
+func (w *widgetServices) updateWidget(kind string, config map[string]string, entries []widget.Entry) error {
 	if !*w.available {
 		return widget.ErrNoWidgets
 	}
@@ -104,8 +115,76 @@ func (w *widgetServices) updateWidget(kind string, entries []widget.Entry) error
 			entries[i].Date = now
 		}
 	}
-	w.timelines[kind] = entries
+	if len(config) == 0 {
+		w.timelines[kind] = entries
+		return nil
+	}
+	key := configurationKey(config)
+	if len(entries) == 0 {
+		delete(w.configured[kind], key)
+		return nil
+	}
+	if w.configured[kind] == nil {
+		w.configured[kind] = map[string][]widget.Entry{}
+	}
+	w.configured[kind][key] = entries
 	return nil
+}
+
+func (w *widgetServices) setOptions(kind, parameter string, options []widget.Option) error {
+	if !*w.available {
+		return widget.ErrNoWidgets
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.options[kind] == nil {
+		w.options[kind] = map[string][]widget.Option{}
+	}
+	w.options[kind][parameter] = slices.Clone(options)
+	return nil
+}
+
+// configurationKey identifies a configuration whatever its order: each picked parameter by name, a NUL between name and ID and between parameters.
+func configurationKey(config map[string]string) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(config)) {
+		if config[name] == "" {
+			continue
+		}
+		b.WriteString(name)
+		b.WriteByte(0)
+		b.WriteString(config[name])
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
+// WidgetTimeline returns a snapshot of what a widget of the kind configured as config shows, as the system picks it: the latest timeline widget.UpdateConfigured published for the whole configuration, else the kind's from widget.Update. ok is false when neither was published.
+func (a *App) WidgetTimeline(kind string, config widget.Configuration) (entries []widget.Entry, ok bool) {
+	if a.widgets == nil {
+		return nil, false
+	}
+	w := a.widgets
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if key := configurationKey(config); key != "" {
+		if entries, ok := w.configured[kind][key]; ok {
+			return cloneWidgetEntries(entries), true
+		}
+	}
+	entries, ok = w.timelines[kind]
+	return cloneWidgetEntries(entries), ok
+}
+
+// WidgetOptions returns the options widget.SetOptions set last for a parameter of the kind, which the system's editor offers.
+func (a *App) WidgetOptions(kind, parameter string) []widget.Option {
+	if a.widgets == nil {
+		return nil
+	}
+	w := a.widgets
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.options[kind][parameter])
 }
 
 // Widgets returns a snapshot of the latest timeline published for each kind,

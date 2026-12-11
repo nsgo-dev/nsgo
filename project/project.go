@@ -560,6 +560,16 @@ type WidgetKind struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Families    []string `yaml:"families"`
+	// Parameters are what the user picks for each widget of the kind as they add or edit it, from the options the app sets with widget.SetOptions.
+	Parameters []WidgetParameter `yaml:"parameters"`
+}
+
+// WidgetParameter is a choice the user makes for each widget of a kind, such as the account it shows.
+type WidgetParameter struct {
+	// Name is the parameter's key in widget.Configuration and widget.SetOptions.
+	Name string `yaml:"name"`
+	// Title is what the system's editor shows beside the choice, a catalog key or text; the name when empty.
+	Title string `yaml:"title"`
 }
 
 // LiveActivities is nsgo.yaml's live_activities section.

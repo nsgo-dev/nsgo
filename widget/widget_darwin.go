@@ -15,16 +15,28 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-// publish writes the timeline where the widget extension reads it and asks WidgetKit to reload the kind.
-func publish(kind string, entries []Entry, now time.Time) error {
+// publish writes the timeline of a kind, or of a configuration of it, where the widget extension reads it and asks WidgetKit to reload the kind.
+func publish(kind, config string, entries []Entry, now time.Time) error {
 	dir, err := containerDir()
 	if err != nil {
 		return err
 	}
-	if err := writeTimeline(filepath.Join(dir, kind), entries, now); err != nil {
+	if err := writeKindTimeline(filepath.Join(dir, kind), config, entries, now); err != nil {
 		return fmt.Errorf("widget: %w", err)
 	}
 	return reload(kind)
+}
+
+// publishOptions writes a parameter's options where the extension's configuration intent reads them as the user edits a widget.
+func publishOptions(kind, parameter string, options []Option) error {
+	dir, err := containerDir()
+	if err != nil {
+		return err
+	}
+	if err := writeOptions(filepath.Join(dir, kind), parameter, options); err != nil {
+		return fmt.Errorf("widget: %w", err)
+	}
+	return nil
 }
 
 func available() bool {

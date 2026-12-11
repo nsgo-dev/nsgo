@@ -53,6 +53,60 @@ func TestWidgetTimelines(t *testing.T) {
 	}
 }
 
+func TestConfiguredWidgets(t *testing.T) {
+	wall := time.Date(2026, time.December, 11, 10, 0, 0, 0, time.UTC)
+	app := nsgotest.Start(t, func(*core.Scope) core.Node { return core.View{} }, nsgotest.Widgets(true), nsgotest.WallTime(wall))
+	options := []widget.Option{{ID: "prod", Title: "Production"}, {ID: "staging"}}
+	if err := widget.SetOptions("cluster", "cluster", options...); err != nil {
+		t.Fatal(err)
+	}
+	options[0].Title = "changed"
+	if got := app.WidgetOptions("cluster", "cluster"); len(got) != 2 || got[0] != (widget.Option{ID: "prod", Title: "Production"}) {
+		t.Errorf("options = %+v", got)
+	}
+	if _, ok := app.WidgetTimeline("cluster", widget.Configuration{"cluster": "prod"}); ok {
+		t.Error("a timeline shows before any was published")
+	}
+	if err := widget.Update("cluster", widget.Entry{View: widget.Text{Content: "All clusters"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := widget.UpdateConfigured("cluster", widget.Configuration{"cluster": "prod"}, widget.Entry{View: widget.Text{Content: "prod"}}); err != nil {
+		t.Fatal(err)
+	}
+	shows := func(config widget.Configuration) string {
+		t.Helper()
+		entries, ok := app.WidgetTimeline("cluster", config)
+		if !ok || len(entries) != 1 {
+			t.Fatalf("timeline for %v = %+v, %v", config, entries, ok)
+		}
+		if !entries[0].Date.Equal(wall) {
+			t.Errorf("entry date = %v, want the wall time", entries[0].Date)
+		}
+		return entries[0].View.(widget.Text).Content
+	}
+	if got := shows(widget.Configuration{"cluster": "prod"}); got != "prod" {
+		t.Errorf("prod's widget shows %q", got)
+	}
+	if got := shows(widget.Configuration{"cluster": "staging"}); got != "All clusters" {
+		t.Errorf("staging's widget shows %q, want the kind's timeline", got)
+	}
+	if got := shows(nil); got != "All clusters" {
+		t.Errorf("an unconfigured widget shows %q", got)
+	}
+	if got := app.Widgets()["cluster"]; len(got) != 1 {
+		t.Errorf("a configured timeline replaced the kind's: %+v", got)
+	}
+	if err := widget.UpdateConfigured("cluster", widget.Configuration{"cluster": "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shows(widget.Configuration{"cluster": "prod"}); got != "All clusters" {
+		t.Errorf("a removed configuration shows %q", got)
+	}
+	if err := widget.UpdateConfigured("cluster", widget.Configuration{"bad-name": "x"}, widget.Entry{}); err == nil {
+		t.Error("UpdateConfigured took a parameter named with a dash")
+	}
+}
+
 func TestLiveActivityRecords(t *testing.T) {
 	wall := time.Date(2026, time.November, 21, 10, 0, 0, 0, time.UTC)
 	app := nsgotest.Start(t, func(*core.Scope) core.Node { return core.View{} },
@@ -116,6 +170,9 @@ func TestUnavailableWidgetServices(t *testing.T) {
 			}
 			if err := widget.Update("counter", widget.Entry{View: widget.Text{Content: "One"}}); !errors.Is(err, widget.ErrNoWidgets) {
 				t.Errorf("update = %v, want ErrNoWidgets", err)
+			}
+			if err := widget.SetOptions("counter", "step", widget.Option{ID: "1"}); !errors.Is(err, widget.ErrNoWidgets) {
+				t.Errorf("options = %v, want ErrNoWidgets", err)
 			}
 			if _, err := widget.StartActivity("counter", widget.ActivityContent{Title: "One"}); !errors.Is(err, widget.ErrActivitiesDisabled) {
 				t.Errorf("start = %v, want ErrActivitiesDisabled", err)

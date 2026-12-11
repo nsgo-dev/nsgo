@@ -40,10 +40,12 @@ var (
 	schemePattern     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 	domainPattern     = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
 	widgetKindPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	appGroupPattern   = regexp.MustCompile(`^group\.[A-Za-z0-9][A-Za-z0-9.-]*$`)
-	webLocalePattern  = regexp.MustCompile(`^[A-Za-z]{2,3}(?:_[A-Za-z]{4})?(?:_(?:[A-Za-z]{2}|[0-9]{3}))?$`)
-	keychainGroupPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$`)
-	appleTeamPrefix   = regexp.MustCompile(`^[A-Z0-9]{10}\.`)
+	// widgetParameterPattern matches package widget's, which names an options file after the parameter.
+	widgetParameterPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,31}$`)
+	appGroupPattern        = regexp.MustCompile(`^group\.[A-Za-z0-9][A-Za-z0-9.-]*$`)
+	webLocalePattern       = regexp.MustCompile(`^[A-Za-z]{2,3}(?:_[A-Za-z]{4})?(?:_(?:[A-Za-z]{2}|[0-9]{3}))?$`)
+	keychainGroupPart      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$`)
+	appleTeamPrefix        = regexp.MustCompile(`^[A-Z0-9]{10}\.`)
 
 	webImageExts = []string{".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
@@ -755,9 +757,13 @@ func (c *Config) validateIOSShareTypes() error {
 }
 
 func (c *Config) validateWidgets() error {
+	// A WidgetBundle holds ten widgets: Live Activities take one, and the kinds with parameters one more together, as their configurable forms of iOS 17 and macOS 14 share a block of their own.
 	limit := maxWidgets
 	if c.LiveActivities.Enabled {
-		limit = maxWidgets - 1
+		limit--
+	}
+	if slices.ContainsFunc(c.Widgets, func(w WidgetKind) bool { return len(w.Parameters) > 0 }) {
+		limit--
 	}
 	if len(c.Widgets) > limit {
 		return fmt.Errorf("widgets lists %d kinds, more than the %d a widget extension holds", len(c.Widgets), limit)
@@ -775,6 +781,16 @@ func (c *Config) validateWidgets() error {
 			if !slices.Contains(widgetFamilies, f) {
 				return fmt.Errorf("widgets[%d].families: %q is none of %s", i, f, strings.Join(widgetFamilies, ", "))
 			}
+		}
+		params := map[string]bool{}
+		for j, p := range w.Parameters {
+			if !widgetParameterPattern.MatchString(p.Name) {
+				return fmt.Errorf("widgets[%d].parameters[%d].name %q is not a parameter name: a letter, then letters, digits and '_', up to 32", i, j, p.Name)
+			}
+			if params[p.Name] {
+				return fmt.Errorf("widgets[%d].parameters: %q is listed twice", i, p.Name)
+			}
+			params[p.Name] = true
 		}
 	}
 	if g := c.Apple.AppGroup; g != "" && !appGroupPattern.MatchString(g) {

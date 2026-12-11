@@ -4,5 +4,6 @@ package widget
 
 import "time"
 
-func publish(string, []Entry, time.Time) error { return ErrUnsupported }
-func available() bool                          { return false }
+func publish(string, string, []Entry, time.Time) error { return ErrUnsupported }
+func publishOptions(string, string, []Option) error    { return ErrUnsupported }
+func available() bool                                  { return false }
