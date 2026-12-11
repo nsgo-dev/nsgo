@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 어느 방법이든 최신 릴리스가 설치되며, `nsgo version`으로 확인합니다. Nightly 버전과 `main` 커밋은 [릴리스](contributing.md#릴리스)를 보세요.
 
+GitHub Actions에서는 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo)가 미리 빌드된 `nsgo`를 설치하며, `version: go.mod`로 모듈이 고정한 릴리스를 고릅니다.
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## 앱 만들기
 
 ```sh

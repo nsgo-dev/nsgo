@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Mỗi cách đều cài bản phát hành mới nhất, và `nsgo version` in ra phiên bản. Bản nightly và commit của `main` có trong [Phiên bản](contributing.md#phiên-bản).
 
+Trong GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) cài `nsgo` dựng sẵn, và `version: go.mod` chọn bản phát hành mà module ghim:
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## Tạo ứng dụng
 
 ```sh

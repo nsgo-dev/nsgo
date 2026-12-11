@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 以上方式都安裝最新正式版，`nsgo version` 會列印版本。Nightly 版本和 `main` 提交見[發佈版本](contributing.md#發佈版本)。
 
+在 GitHub Actions 中，[setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) 安裝預先編譯的 `nsgo`，`version: go.mod` 選用模組固定的版本：
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## 建立應用程式
 
 ```sh

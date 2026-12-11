@@ -42,6 +42,8 @@ Web 建置包含預壓縮的 `.wasm.br` 和 `.wasm.gz`；怎樣提供它們見[�
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` 列出 `build` 打包時要下載的檔案，以及它們的 URL 和校驗和。離線 CI 中，把它們放進一個目錄，並讓 `NSGO_DOWNLOADS_DIR` 指向它。這不包括 Go 模組和[程式庫的原生檔案](../libraries.md#go-包中的原生函式庫)。
 
+在 GitHub Actions 中，為 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) 設定 `fetch: linux_x64,macos_arm64,windows_x64`，它會把這些檔案下載到 `NSGO_DOWNLOADS_DIR`，驗證固定的雜湊值並快取。
+
 ## 終端機
 
 `nsgo dev -target tui` 在終端機中執行應用程式，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目標）建置命令列可執行檔案。一個字元格是 8×16 點。文字、邊框、捲動、焦點和編輯可用；畫布、圖片、媒體和動畫暫不支援。`dev` 佔用終端機時，日誌寫入 `.nsgo/tui.log`。見 `examples/tui`。

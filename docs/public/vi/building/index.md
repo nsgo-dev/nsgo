@@ -42,6 +42,8 @@ Bản build web kèm `.wasm.br` và `.wasm.gz` nén sẵn; xem [Phát hành trê
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` liệt kê các tệp mà `build` tải về để đóng gói, kèm URL và checksum. Với CI offline, đặt chúng vào một thư mục và trỏ `NSGO_DOWNLOADS_DIR` tới đó. Việc này không bao gồm module Go hay [tệp native của thư viện](../libraries.md#thư-viện-từ-package-go).
 
+Trong GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) với `fetch: linux_x64,macos_arm64,windows_x64` tải chúng vào `NSGO_DOWNLOADS_DIR`, kiểm tra checksum và lưu vào bộ nhớ đệm.
+
 ## Terminal
 
 `nsgo dev -target tui` chạy ứng dụng trong terminal, và `nsgo build -target tui_macos_arm64` (hoặc target `tui_` khác) build tệp thực thi console. Một ô là 8 x 16 point. Văn bản, viền, cuộn, focus và chỉnh sửa hoạt động; canvas, ảnh, đa phương tiện và hoạt ảnh thì chưa. Khi `dev` chiếm terminal, log được ghi vào `.nsgo/tui.log`. Xem `examples/tui`.

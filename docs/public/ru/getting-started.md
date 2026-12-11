@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Каждый способ ставит последнюю версию, которую выводит `nsgo version`. Ночные предварительные версии и коммиты `main` описаны в разделе [Версии](contributing.md#версии).
 
+В GitHub Actions [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) устанавливает готовый `nsgo`, а `version: go.mod` выбирает релиз, закреплённый в модуле:
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## Создать приложение
 
 ```sh

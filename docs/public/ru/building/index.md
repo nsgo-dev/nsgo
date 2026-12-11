@@ -42,6 +42,8 @@ nsgo build
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` перечисляет файлы, которые `build` скачивает для упаковки, с URL и контрольными суммами. Для офлайн-CI положите их в папку и укажите её в `NSGO_DOWNLOADS_DIR`. Это не касается модулей Go и [нативных файлов библиотек](../libraries.md#библиотеки-из-пакетов-go).
 
+В GitHub Actions [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) с `fetch: linux_x64,macos_arm64,windows_x64` скачивает их в `NSGO_DOWNLOADS_DIR`, проверяет контрольные суммы и кэширует.
+
 ## Терминал
 
 `nsgo dev -target tui` запускает приложение в терминале, а `nsgo build -target tui_macos_arm64` (или другая цель `tui_`) собирает консольный исполняемый файл. Ячейка — 8 на 16 точек. Текст, рамки, прокрутка, фокус и правка работают; холсты, изображения, медиа и анимация пока нет. Пока `dev` занимает терминал, логи идут в `.nsgo/tui.log`. См. `examples/tui`.

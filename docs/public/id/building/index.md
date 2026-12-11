@@ -42,6 +42,8 @@ Build web menyertakan `.wasm.br` dan `.wasm.gz` yang sudah dikompresi; lihat [Me
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` mendaftar file yang diunduh `build` untuk pengemasan, beserta URL dan checksum-nya. Untuk CI offline, taruh di sebuah folder dan arahkan `NSGO_DOWNLOADS_DIR` ke sana. Ini tidak mencakup modul Go atau [file native pustaka](../libraries.md#pustaka-dari-paket-go).
 
+Di GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) dengan `fetch: linux_x64,macos_arm64,windows_x64` mengunduhnya ke `NSGO_DOWNLOADS_DIR`, memeriksa checksum-nya, dan menyimpannya di cache.
+
 ## Terminal
 
 `nsgo dev -target tui` menjalankan aplikasi di terminal, dan `nsgo build -target tui_macos_arm64` (atau target `tui_` lain) mem-build executable konsol. Satu sel berukuran 8 kali 16 poin. Teks, garis tepi, gulir, fokus, dan pengeditan berfungsi; kanvas, gambar, media, dan animasi belum. Selama `dev` memakai terminal, log masuk ke `.nsgo/tui.log`. Lihat `examples/tui`.

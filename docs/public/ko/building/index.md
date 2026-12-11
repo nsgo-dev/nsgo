@@ -41,6 +41,8 @@ nsgo build
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64`는 `build`가 패키징을 위해 내려받는 파일을 URL과 체크섬과 함께 나열합니다. 오프라인 CI에서는 그 파일들을 폴더에 넣고 `NSGO_DOWNLOADS_DIR`로 가리킵니다. Go 모듈과 [라이브러리의 네이티브 파일](../libraries.md#go-패키지의-네이티브-코드)은 포함되지 않습니다.
 
+GitHub Actions에서는 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo)에 `fetch: linux_x64,macos_arm64,windows_x64`를 지정하면 이 파일들을 `NSGO_DOWNLOADS_DIR`에 내려받고 체크섬을 확인한 뒤 캐시합니다.
+
 ## 터미널
 
 `nsgo dev -target tui`는 터미널에서 앱을 실행하고, `nsgo build -target tui_macos_arm64`(또는 다른 `tui_` 타깃)는 콘솔 실행 파일을 만듭니다. 셀 하나는 8×16포인트입니다. 텍스트, 테두리, 스크롤, 포커스, 편집은 되지만 캔버스, 이미지, 미디어, 애니메이션은 아직입니다. `dev`가 터미널을 쓰는 동안 로그는 `.nsgo/tui.log`로 갑니다. `examples/tui`를 보세요.

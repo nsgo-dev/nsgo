@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Masing-masing memasang rilis terbaru, dan `nsgo version` mencetaknya. Prarilis nightly dan commit `main` ada di [Versi](contributing.md#versi).
 
+Di GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) memasang `nsgo` siap pakai, dan `version: go.mod` memilih rilis yang dipatok modul:
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## Membuat aplikasi
 
 ```sh

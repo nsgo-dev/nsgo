@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Her yol en son sürümü kurar; `nsgo version` onu yazdırır. Nightly ön sürümler ve `main` commit'leri [Sürümler](contributing.md#sürümler) bölümündedir.
 
+GitHub Actions'ta [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) önceden derlenmiş `nsgo`'yu kurar; `version: go.mod` modülün sabitlediği sürümü seçer:
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## Uygulama oluşturmak
 
 ```sh

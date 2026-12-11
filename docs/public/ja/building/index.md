@@ -41,6 +41,8 @@ Web のビルドには事前圧縮した `.wasm.br` と `.wasm.gz` が含まれ�
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` は、`build` がパッケージのためにダウンロードするファイルを URL とチェックサムとともに一覧します。オフラインの CI では、それらをフォルダに置いて `NSGO_DOWNLOADS_DIR` で指定します。Go モジュールと[ライブラリのネイティブファイル](../libraries.md#go-パッケージのネイティブコード)は対象外です。
 
+GitHub Actions では [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) に `fetch: linux_x64,macos_arm64,windows_x64` を指定すると、これらを `NSGO_DOWNLOADS_DIR` にダウンロードし、チェックサムを確かめてキャッシュします。
+
 ## ターミナル
 
 `nsgo dev -target tui` はターミナルでアプリを動かし、`nsgo build -target tui_macos_arm64`（ほかの `tui_` ターゲットも）はコンソール用の実行ファイルを作ります。1 セルは 8×16 ポイントです。テキスト、ボーダー、スクロール、フォーカス、編集は使え、キャンバス、画像、メディア、アニメーションはまだです。`dev` がターミナルを使っているあいだ、ログは `.nsgo/tui.log` に出ます。`examples/tui` を参照してください。

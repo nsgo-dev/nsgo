@@ -42,6 +42,8 @@ O build web inclui `.wasm.br` e `.wasm.gz` pré-comprimidos; veja [Publicar na w
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` lista os arquivos que o `build` baixa para empacotar, com URLs e checksums. Para CI offline, coloque-os em uma pasta e aponte `NSGO_DOWNLOADS_DIR` para ela. Isso não cobre módulos Go nem [arquivos nativos de bibliotecas](../libraries.md#bibliotecas-de-pacotes-go).
 
+No GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) com `fetch: linux_x64,macos_arm64,windows_x64` os baixa em `NSGO_DOWNLOADS_DIR`, confere os checksums e os guarda em cache.
+
 ## Terminal
 
 `nsgo dev -target tui` executa o app em um terminal, e `nsgo build -target tui_macos_arm64` (ou outro alvo `tui_`) compila um executável de console. Uma célula tem 8 por 16 pontos. Texto, bordas, rolagem, foco e edição funcionam; canvas, imagens, mídia e animação ainda não. Enquanto o `dev` ocupa o terminal, os logs vão para `.nsgo/tui.log`. Veja `examples/tui`.

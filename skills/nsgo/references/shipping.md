@@ -71,7 +71,7 @@ Packages land in `dist/<name>-<version>-<target>`, and everything to hand out in
 
 Set `build.release_tags: [release]` to select Go files guarded by `//go:build release` only for `build -release` (including `-embed`) or the store and Steam channels. Plain builds, dev and tests do not add these tags; `nsgo check` vets both variants. Build Go artifacts with the appropriate flags before publishing; publish does not rebuild them.
 
-For offline packaging CI, use `nsgo fetch -target linux_x64` (or the targets you build) to list cache filenames, URLs and SHA-256 pins without downloading. Place the files under those names in `NSGO_DOWNLOADS_DIR` before building. [Pinned packaging downloads](https://nsgo.dev/docs/building.md#pinned-packaging-downloads)
+For offline packaging CI, use `nsgo fetch -target linux_x64` (or the targets you build) to list cache filenames, URLs and SHA-256 pins without downloading. Place the files under those names in `NSGO_DOWNLOADS_DIR` before building. In GitHub Actions, `nsgo-dev/setup-nsgo@v1` installs the prebuilt `nsgo` (`version: go.mod` for the pinned release) and, given `fetch: <targets>`, downloads, verifies and caches those files in `NSGO_DOWNLOADS_DIR`. [Pinned packaging downloads](https://nsgo.dev/docs/building.md#pinned-packaging-downloads)
 
 Keep secrets out of `resources/` and `mobile.asset_packs`: packaging skips dotfiles and fails on symlinks, credential-like filenames and PEM private-key headers. For safe files that need an exception, set `build.allow_resources` to exact paths relative to `nsgo.yaml`, such as `resources/.well-known/`; symlinks cannot be allowed. [Bundled assets](https://nsgo.dev/docs/files.md#bundled-assets)
 

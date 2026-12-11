@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Chacun installe la dernière version, que `nsgo version` affiche. Les préversions nightly et les commits de `main` sont dans [Versions](contributing.md#versions).
 
+Dans GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) installe le `nsgo` précompilé, et `version: go.mod` choisit la version que le module épingle :
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## Créer une application
 
 ```sh

@@ -42,6 +42,8 @@ Web 构建包含预压缩的 `.wasm.br` 和 `.wasm.gz`；怎样提供它们见[�
 
 `nsgo fetch -target linux_x64,macos_arm64,windows_x64` 列出 `build` 打包时要下载的文件，以及它们的 URL 和校验和。离线 CI 中，把它们放进一个目录，并让 `NSGO_DOWNLOADS_DIR` 指向它。这不包括 Go 模块和[库的原生文件](../libraries.md#go-包中的原生库)。
 
+在 GitHub Actions 中，给 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) 设置 `fetch: linux_x64,macos_arm64,windows_x64`，它会把这些文件下载到 `NSGO_DOWNLOADS_DIR`，校验固定的校验和并缓存。
+
 ## 终端
 
 `nsgo dev -target tui` 在终端中运行应用，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目标）构建命令行可执行文件。一个字符格是 8×16 点。文本、边框、滚动、焦点和编辑可用；画布、图片、媒体和动画暂不支持。`dev` 占用终端时，日志写入 `.nsgo/tui.log`。见 `examples/tui`。

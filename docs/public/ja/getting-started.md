@@ -39,6 +39,14 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 いずれも最新リリースが入り、`nsgo version` で確認できます。Nightly 版と `main` のコミットは[リリース](contributing.md#リリース)を参照してください。
 
+GitHub Actions では [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) がビルド済みの `nsgo` をインストールします。`version: go.mod` でモジュールが固定したリリースを選べます。
+
+```yaml
+- uses: nsgo-dev/setup-nsgo@v1
+  with:
+    version: go.mod
+```
+
 ## アプリを作る
 
 ```sh
