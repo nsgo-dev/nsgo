@@ -181,6 +181,8 @@ final class Protocol {
                 return true;
             case EXT_BACKGROUND_REFRESH:
                 return true;
+            case EXT_APP_SHORTCUTS:
+                return true;
             default:
                 return false;
         }
@@ -302,6 +304,8 @@ final class Protocol {
     static final int CLIPBOARD_CLEAR = 2;
     /** A JSON command for BackgroundRefreshService: a schedule, its cancel, a notification shown without a view or a run's end (background.go), answered by BACKGROUND_REFRESH. */
     static final int EXT_BACKGROUND_REFRESH = 24;
+    /** Replaces dynamic launcher shortcuts through ShortcutManager as JSON (shortcuts.go, Shortcuts), answered by APP_SHORTCUTS_REPLY. */
+    static final int EXT_APP_SHORTCUTS = 25;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -318,8 +322,10 @@ final class Protocol {
     static final long FEAT_NATIVE_CHECKPOINT = 1L << 5;
     static final long FEAT_TEXT_BATCH = 1L << 6;
     static final long FEAT_CLIPBOARD = 1L << 7;
+    static final long FEAT_APP_SHORTCUTS = 1L << 8;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
-            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD;
+            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
+            | FEAT_APP_SHORTCUTS;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -564,6 +570,8 @@ final class Protocol {
     static final int PURCHASE_REPLY = 49;
     /** What BackgroundRefreshService reports for core's background refresh, JSON: a run to start or stop, or a notification's answer (background.go). */
     static final int BACKGROUND_REFRESH = 50;
+    /** Answers EXT_APP_SHORTCUTS with JSON (Shortcuts, shortcuts.go). */
+    static final int APP_SHORTCUTS_REPLY = 51;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;

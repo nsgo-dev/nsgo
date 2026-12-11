@@ -654,6 +654,88 @@ func (c *Config) validateAppLinks() error {
 	return nil
 }
 
+var shortcutRefusedSchemes = map[string]bool{
+	"javascript": true, "vbscript": true, "data": true, "blob": true,
+	"file": true, "about": true, "asset": true, "search-ms": true,
+	"search": true, "ms-msdt": true, "ms-officecmd": true,
+}
+
+func (c *Config) validateShortcuts() error {
+	if len(c.Shortcuts) == 0 {
+		return nil
+	}
+	if _, ok := c.Apple.Info["UIApplicationShortcutItems"]; ok {
+		return errors.New("shortcuts and apple.info.UIApplicationShortcutItems both declare iOS static shortcuts")
+	}
+	seen := map[string]bool{}
+	for i := range c.Shortcuts {
+		id := c.Shortcuts[i].ID
+		if id == "" {
+			continue
+		}
+		if !widgetKindPattern.MatchString(id) {
+			return fmt.Errorf("shortcuts[%d].id %q must use letters, digits, '.', '_' and '-', up to 64 characters", i, id)
+		}
+		if seen[id] {
+			return fmt.Errorf("shortcuts[%d]: the id %q is listed twice", i, id)
+		}
+		seen[id] = true
+	}
+	nextAuto := 1
+	for i := range c.Shortcuts {
+		s := &c.Shortcuts[i]
+		key := fmt.Sprintf("shortcuts[%d]", i)
+		if s.ID == "" {
+			for {
+				candidate := fmt.Sprintf("shortcut_%d", nextAuto)
+				nextAuto++
+				if !seen[candidate] {
+					s.ID = candidate
+					seen[candidate] = true
+					break
+				}
+			}
+		}
+		if strings.TrimSpace(s.Title) == "" || strings.ContainsAny(s.Title, "\x00\r\n") {
+			return fmt.Errorf("%s.title is required and must be a single line", key)
+		}
+		if strings.ContainsAny(s.Subtitle, "\x00\r\n") {
+			return fmt.Errorf("%s.subtitle must be a single line", key)
+		}
+		if strings.IndexFunc(s.Icon, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return fmt.Errorf("%s.icon %q must not contain spaces or control characters", key, s.Icon)
+		}
+		if err := validateShortcutLink(s.Link); err != nil {
+			return fmt.Errorf("%s.link: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func validateShortcutLink(raw string) error {
+	if raw == "" {
+		return errors.New("is required")
+	}
+	if len(raw) > 16<<10 {
+		return errors.New("exceeds 16 KiB")
+	}
+	if strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return fmt.Errorf("%q must not contain spaces or control characters", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return fmt.Errorf("%q must be a URL with a scheme", raw)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if shortcutRefusedSchemes[scheme] {
+		return fmt.Errorf("scheme %q is not allowed", scheme)
+	}
+	if (scheme == "http" || scheme == "https") && u.Host == "" {
+		return fmt.Errorf("%q must include a host", raw)
+	}
+	return nil
+}
+
 func (c *Config) validatePackage() error {
 	if c.Package == "" {
 		return nil

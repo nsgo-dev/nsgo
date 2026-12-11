@@ -1074,6 +1074,21 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 			}
 		},
 	}, {
+		// Core Spotlight search results open the app through an NSUserActivity whose link reaches core.Scope.OnOpenLinks.
+		Cmd: sel("application:continueUserActivity:restorationHandler:"),
+		Fn: func(self objc.ID, _ objc.SEL, app, activity, restorationHandler objc.ID) bool {
+			link := apple.SpotlightActivityLink(activity)
+			if link == "" || finished {
+				return false
+			}
+			if own == nil || own.engine == nil {
+				launchLinks = append(launchLinks, link)
+				return true
+			}
+			own.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: []string{link}})
+			return true
+		},
+	}, {
 		Cmd: sel("applicationWillTerminate:"),
 		Fn:  func(self objc.ID, _ objc.SEL, note objc.ID) { engine.SyncStorage() },
 	}}, quickLookControl()...))).Send(selNew)
@@ -1100,6 +1115,7 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 			return engine.OpenFileStorage(bgDataDir)
 		},
 	})
+	apple.StartSearchIndex()
 	setAppearance(opts.Appearance)
 	return nsApp
 }

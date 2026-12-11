@@ -257,6 +257,9 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if schemes := p.iosURLSchemesPlist(sys); schemes != "" {
 		extra += "\n" + schemes
 	}
+	if shortcuts := p.iosShortcutsPlist(sys); shortcuts != "" {
+		extra += "\n" + shortcuts
+	}
 	if documents := p.iosFileTypesPlist(sys); documents != "" {
 		extra += "\n" + documents
 	}

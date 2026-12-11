@@ -70,7 +70,7 @@ func nameResourceID(icon bool) uint32 {
 // xmlResourceID is the first XML resource ID, following the optional launcher icon and app names in the resource table.
 func xmlResourceID(m Manifest) uint32 {
 	id := nameResourceID(m.Icon != nil)
-	if len(m.Names) > 0 || len(m.Widgets) > 0 {
+	if len(m.stringResources()) > 0 {
 		id += 1 << 16
 	}
 	return id
@@ -91,6 +91,7 @@ func (m Manifest) xmlResources() []xmlResource {
 		out = append(out, xmlResource{gameModeName, gameModeFile, gameModeConfig})
 	}
 	out = append(out, m.widgetXMLResources()...)
+	out = append(out, m.shortcutsXMLResources()...)
 	return out
 }
 

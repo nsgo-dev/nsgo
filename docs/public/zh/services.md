@@ -173,3 +173,21 @@ mobile.RequestOverlayPermission(cx, func(p core.OverlayPermission) {
 	}
 })
 ```
+
+## Spotlight 索引与应用快捷方式
+
+在支持系统搜索索引的平台（macOS 与 iOS 的 Core Spotlight，`cx.Env().CanIndexItems()` 为真）上，可以用 `core.IndexItems`、`core.RemoveIndexedItems` 和 `core.RemoveAllIndexedItems` 索引应用对象；用户在系统搜索中打开条目时，其 `Link` 会通过 `cx.OnOpenLinks` 送达：
+
+```go
+if cx.Env().CanIndexItems() {
+	_ = core.IndexItems(core.SearchItem{
+		ID:       "server:prod",
+		Title:    "Production",
+		Subtitle: "us-east-1",
+		Keywords: []string{"prod", "api"},
+		Link:     "myapp://servers/prod",
+	})
+}
+```
+
+静态快捷方式可在 `nsgo.yaml` 的 `shortcuts:` 中声明（`id`、`title`、`subtitle`、`icon`、`link`），动态快捷方式可在运行时调用 `core.SetShortcuts`（在 iOS 映射到主屏幕快捷操作，在 Android 映射到 `ShortcutManager`，由 `cx.Env().CanSetShortcuts()` 报告支持情况）；不传参调用 `core.SetShortcuts()` 会清空动态快捷方式并保留静态快捷方式。不支持的目标通过 `Env` 返回 false 并返回 `core.ErrSearchIndexUnavailable` 或 `core.ErrShortcutsUnavailable`；无头测试可使用 `nsgotest.SearchIndex()` 与 `nsgotest.AppShortcuts(...)`。

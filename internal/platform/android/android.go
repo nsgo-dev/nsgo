@@ -164,6 +164,8 @@ const (
 	msgPurchaseReply = 49
 	// msgBackgroundRefresh is what BackgroundRefreshService reports for core's background refresh, JSON: a run to start or stop, or a notification's answer (background.go).
 	msgBackgroundRefresh = 50
+	// msgAppShortcutsReply answers extAppShortcuts with JSON (shortcuts.go, Shortcuts.java).
+	msgAppShortcutsReply = 51
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -208,6 +210,8 @@ const (
 	extClipboard = 23
 	// extBackgroundRefresh is a JSON command for BackgroundRefreshService: a schedule, its cancel, a notification shown without a view or a run's end (background.go), answered by msgBackgroundRefresh.
 	extBackgroundRefresh = 24
+	// extAppShortcuts replaces the app's dynamic launcher shortcuts through ShortcutManager as JSON (shortcuts.go, Shortcuts.java), answered by msgAppShortcutsReply.
+	extAppShortcuts = 25
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -295,6 +299,8 @@ type surface struct {
 	dataSync atomic.Bool
 	// background is core's background refresh host, nil where the manifest declares no BackgroundRefreshService (background.go).
 	background *backgroundRefresh
+	// shortcuts is core's dynamic app shortcuts host, nil where the runtime did not negotiate featAppShortcuts (shortcuts.go).
+	shortcuts *appShortcuts
 	// nowPlayingCap is set once the runtime's environment says it reads extNowPlaying (capNowPlaying).
 	nowPlayingCap atomic.Bool
 	// ageSignalsCap is set once the runtime's environment says it reads extAgeSignals with Play's Age Signals SDK present (capAgeSignals).
@@ -541,6 +547,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				driver.ConnectBackgroundRefresh(nil)
 				s.background.close()
 			}
+			if s.shortcuts != nil {
+				driver.ConnectAppShortcuts(nil)
+				s.shortcuts.close()
+			}
 			s.closeAudioOutputs()
 			s.out.Close()
 			s.envMu.Lock()
@@ -602,6 +612,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			if reply.NegotiatedFeatures&featTextBatch != 0 {
 				s.textBatchCap.Store(true)
+			}
+			if reply.NegotiatedFeatures&featAppShortcuts != 0 {
+				s.connectAppShortcuts()
 			}
 		case msgStart:
 			size, folds := readSize(&r)
@@ -894,6 +907,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if s.background != nil {
 				s.extendedMessages.Store(true)
 				s.background.report(payload)
+			}
+		case msgAppShortcutsReply:
+			if s.shortcuts != nil {
+				s.shortcuts.report(payload)
 			}
 		case msgNowPlayingCommand:
 			if fn, ok := andNowPlayingCmd.Get(); ok {
@@ -3394,4 +3411,18 @@ func (s *surface) connectBackgroundRefresh() {
 		return err
 	}, dataDir, store, keystore{s})
 	driver.ConnectBackgroundRefresh(s.background.host())
+}
+
+func (s *surface) connectAppShortcuts() {
+	if s.shortcuts != nil {
+		return
+	}
+	s.shortcuts = newAppShortcuts(func(msg []byte) error {
+		err := s.sendExtended(extAppShortcuts, func(w *writer) { w.buf = append(w.buf, msg...) })
+		if err == errNoExtendedMessages {
+			return driver.ErrShortcutsUnavailable
+		}
+		return err
+	})
+	driver.ConnectAppShortcuts(s.shortcuts.host())
 }

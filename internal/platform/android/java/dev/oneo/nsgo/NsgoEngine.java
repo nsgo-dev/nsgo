@@ -724,6 +724,10 @@ public final class NsgoEngine {
                     BackgroundRefreshService.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
                     continue;
                 }
+                if (message.kind == Protocol.EXTENDED && (message.payload[0] & 0xff) == Protocol.EXT_APP_SHORTCUTS) {
+                    Shortcuts.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
+                    continue;
+                }
                 if (message.kind == Protocol.TEXT_REQUEST) {
                     write(Protocol.TEXT_REPLY, text.request(message.payload));
                     continue;

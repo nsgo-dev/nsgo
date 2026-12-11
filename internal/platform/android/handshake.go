@@ -31,6 +31,8 @@ const (
 	featTextBatch         uint64 = 1 << 6
 	// featClipboard is a runtime that reads extClipboard: sensitive writes and the clears of expiring ones.
 	featClipboard uint64 = 1 << 7
+	// featAppShortcuts is a runtime that reads extAppShortcuts and updates Android's ShortcutManager dynamic shortcuts.
+	featAppShortcuts uint64 = 1 << 8
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -39,7 +41,8 @@ const (
 		featProcessChannel |
 		featNativeCheckpoint |
 		featTextBatch |
-		featClipboard
+		featClipboard |
+		featAppShortcuts
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -166,8 +169,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch or clipboard extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard or app shortcuts extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

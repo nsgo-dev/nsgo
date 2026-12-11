@@ -210,3 +210,37 @@ if cx.Env().CanRequestAgeRange() {
 - On iOS 26+, opt in with `ios.declared_age_range: true` in `nsgo.yaml`, which bundles the Declared Age Range helper framework and claims `com.apple.developer.declared-age-range`. Pass 1 to 3 strictly increasing age gates; a user who refuses to share returns `r.Declined == true`. Earlier iOS versions and apps without the setting report `errors.ErrUnsupported`.
 - On Android, add `com.google.android.play:age-signals` (and keep `com.google.android.play.agesignals.**` and `com.google.android.gms.tasks.**` if shrinking) so the runtime's reflection hook reaches Google Play Age Signals, returning `Lower`, `Upper` (0 for open), `Declared`, `Supervision` and `InstallID`. Without the dependency it reports `errors.ErrUnsupported`.
 - Other platforms report `errors.ErrUnsupported`. In headless tests, set `nsgotest.Environment(core.Environment{AgeRange: true})` and `App.AgeRangeAnswer`.
+
+## Spotlight indexing and app shortcuts
+
+Index app objects (servers, projects, documents) with system search using `core.IndexItems`, `core.RemoveIndexedItems` and `core.RemoveAllIndexedItems`, gated by `cx.Env().CanIndexItems()`:
+
+```go
+if cx.Env().CanIndexItems() {
+	_ = core.IndexItems(core.SearchItem{
+		ID:       "server:prod",
+		Title:    "Production",
+		Subtitle: "us-east-1",
+		Keywords: []string{"prod", "api"},
+		Link:     "myapp://servers/prod",
+	})
+}
+```
+
+Opening an indexed item from Spotlight on macOS or iOS delivers its `Link` through `cx.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS). Targets without system search indexing report `Env.CanIndexItems()` false and return `core.ErrSearchIndexUnavailable` (wrapping `errors.ErrUnsupported`).
+
+Declare static home-screen and launcher shortcuts in `nsgo.yaml` under `shortcuts:` (`id`, `title`, `subtitle`, `icon`, `link`), and update dynamic shortcuts at runtime with `core.SetShortcuts` where `cx.Env().CanSetShortcuts()` is true (iOS home-screen quick actions and Android `ShortcutManager`):
+
+```go
+if cx.Env().CanSetShortcuts() {
+	_ = core.SetShortcuts(core.Shortcut{
+		ID:       "new-note",
+		Title:    "New Note",
+		Subtitle: "Start a blank note",
+		Icon:     "square.and.pencil",
+		Link:     "myapp://notes/new",
+	})
+}
+```
+
+Calling `core.SetShortcuts()` with no arguments clears dynamic shortcuts while keeping static `nsgo.yaml` shortcuts. Opening any static or dynamic shortcut delivers its `Link` through `cx.OnOpenLinks`. Unsupported targets report `Env.CanSetShortcuts()` false and return `core.ErrShortcutsUnavailable`. In headless tests, pass `nsgotest.SearchIndex()` and `nsgotest.AppShortcuts(static...)` and drive launches with `app.OpenIndexedItem` and `app.OpenShortcut`.

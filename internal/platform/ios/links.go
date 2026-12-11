@@ -33,10 +33,18 @@ func recordOpenedURL(link string) bool {
 	return true
 }
 
-// takeActivity keeps the link of activity, when it browses the web, and
-// reports whether it did.
+// takeActivity keeps the link of activity, when it browses the web or opens a
+// Core Spotlight search result, and reports whether it did.
 func takeActivity(activity objc.ID) bool {
-	if activity == 0 || apple.GoString(activity.Send(sel("activityType"))) != "NSUserActivityTypeBrowsingWeb" {
+	if activity == 0 {
+		return false
+	}
+	if link := apple.SpotlightActivityLink(activity); link != "" {
+		recordOpenedURL(link)
+		deliverLink(link)
+		return true
+	}
+	if apple.GoString(activity.Send(sel("activityType"))) != "NSUserActivityTypeBrowsingWeb" {
 		return false
 	}
 	url := activity.Send(sel("webpageURL"))
@@ -44,6 +52,19 @@ func takeActivity(activity objc.ID) bool {
 		return false
 	}
 	return recordOpenedURL(apple.GoString(url.Send(sel("absoluteString"))))
+}
+
+// deliverLink dispatches link to core.Scope.OnOpenLinks, queueing it for
+// sendLaunchLinks if the engine has not started yet.
+func deliverLink(link string) {
+	if link == "" {
+		return
+	}
+	if runner == nil || runner.engine == nil {
+		launchLinks = append(launchLinks, link)
+		return
+	}
+	runner.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: []string{link}})
 }
 
 // takeConnectionActivities keeps the link a scene's connection options

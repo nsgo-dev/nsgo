@@ -59,6 +59,17 @@ The [core contract](architecture/services.md#now-playing) starts on macOS ([#108
 | Background processing tasks | `BGProcessingTask`, [#740](https://github.com/nsgo-dev/nsgo/issues/740) | A long run that asks for power and a network, through `BGProcessingTaskRequest` on iOS and a JobScheduler job with charging and network constraints on Android, beside the refresh |
 | Background refresh in embedded iOS views and on watchOS | `BGTaskScheduler`, `WKApplicationRefreshBackgroundTask`, [#740](https://github.com/nsgo-dev/nsgo/issues/740) | An `NSGoView` host registers the task from its own app delegate, which NSGo's backend does not own, and a watchOS app runs the handler from `WKApplicationRefreshBackgroundTask`; Windows, Linux, the web, HarmonyOS and mini programs have no scheduler that starts an app and keep `Env.CanBackgroundRefresh` false |
 
+## Spotlight indexing and app shortcuts
+
+`core.IndexItems`, `core.RemoveIndexedItems` and `core.RemoveAllIndexedItems` index searchable objects with Core Spotlight on macOS and iOS (`Env.CanIndexItems`), and `nsgo.yaml`'s `shortcuts:` plus `core.SetShortcuts` publish static and dynamic shortcuts on iOS (`UIApplicationShortcutItem`) and Android (`ShortcutManager`, `Env.CanSetShortcuts`), delivering opened links through `core.Scope.OnOpenLinks` ([services](architecture/services.md#spotlight-indexing-and-app-shortcuts), [#4173](https://github.com/nsgo-dev/nsgo/issues/4173)). Unsupported targets report false through `Env` and return `ErrSearchIndexUnavailable` / `ErrShortcutsUnavailable`.
+
+| Item | Reference | Done when |
+| --- | --- | --- |
+| Spotlight and shortcuts checked on devices | [#4173](https://github.com/nsgo-dev/nsgo/issues/4173) | An indexed item appears in Spotlight search on a physical iPhone and a bundled Mac app and cold/warm-opens the app at its link; static and dynamic shortcuts appear on the iOS home screen and Android launcher and open their links (once Android's prebuilt `classes.dex` is rebuilt from main) |
+| Android search indexing | Android AppSearch (`AppSearchManager` / Jetpack AppSearch), [#4173](https://github.com/nsgo-dev/nsgo/issues/4173) | `core.IndexItems` indexes searchable documents on Android (`Env.CanIndexItems` true) without requiring Play-only libraries in standalone APKs |
+| Apple App Intents and Siri Shortcuts | `AppIntents` / `AppShortcutsProvider`, [#4173](https://github.com/nsgo-dev/nsgo/issues/4173) | App-declared shortcuts also surface in Siri, Shortcuts and Spotlight Actions on iOS and macOS beyond home-screen quick actions |
+| Desktop launcher shortcuts | Windows Jump Lists (`ICustomDestinationList`), Linux `.desktop` `Actions=`, macOS Dock shortcuts, [#4173](https://github.com/nsgo-dev/nsgo/issues/4173) | Static and dynamic shortcuts integrate with desktop launchers where supported, and Windows/Linux/web/tvOS/watchOS/HarmonyOS/mini-program/TUI targets keep reporting unavailable through `Env` until wired |
+
 ## Remote push
 
 NSGo's own, beyond NSH's notifications: a server reaching the app ([remote push](architecture/remote-push.md), [#59](https://github.com/nsgo-dev/nsgo/issues/59)), waiting on its [open question](../ARCHITECTURE.md#open-questions).

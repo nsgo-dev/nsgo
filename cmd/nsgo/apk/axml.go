@@ -28,6 +28,8 @@ type Manifest struct {
 	URLSchemes []string
 	// AppLinks are HTTPS hosts registered for Android's verified App Links.
 	AppLinks []string
+	// Shortcuts are static launcher shortcuts written to res/xml/shortcuts.xml.
+	Shortcuts []Shortcut
 	// ShareTypes are the MIME types registered for incoming text and files.
 	ShareTypes []string
 	// Icon is the launcher icon, an IconSize PNG; nil keeps the system's.
@@ -197,6 +199,14 @@ var androidAttrs = map[string]attrSpec{
 	"drawable":                    {0x01010199, typeReference, parseAppResource},
 	"networkSecurityConfig":       {0x01010527, typeReference, parseResourceID},
 	"usesCleartextTraffic":        {0x010104ec, typeBool, parseBool},
+	"enabled":                     {0x0101000e, typeBool, parseBool},
+	"shortcutId":                  {0x01010528, typeString, nil},
+	"shortcutShortLabel":          {0x01010529, typeReference, parseResourceID},
+	"shortcutLongLabel":           {0x0101052a, typeReference, parseResourceID},
+	"action":                      {0x0101002d, typeString, nil},
+	"targetPackage":               {0x01010021, typeString, nil},
+	"targetClass":                 {0x0101002f, typeString, nil},
+	"data":                        {0x0101002e, typeString, nil},
 }
 
 // foregroundServiceTypes are the ServiceInfo.FOREGROUND_SERVICE_TYPE_* names a service lists, as attrs_manifest.xml has them.
@@ -426,13 +436,13 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 			root.kids = slices.Insert(root.kids, slices.Index(root.kids, app), use)
 		}
 	}
-	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.ShareTypes) > 0 {
+	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.ShareTypes) > 0 || len(m.Shortcuts) > 0 {
 		launcher := xml.Attr{Name: xml.Name{Space: androidNS, Local: "name"}, Value: "dev.oneo.nsgo.NsgoActivity"}
 		activity := child(app, "activity")
 		if activity == nil || !slices.Contains(activity.attrs, launcher) {
-			return nil, errors.New("manifest: no NsgoActivity for URL schemes, App Links or incoming shares")
+			return nil, errors.New("manifest: no NsgoActivity for URL schemes, App Links, shortcuts or incoming shares")
 		}
-		// Reuse the running app's task when a link or share comes from another app.
+		// Reuse the running app's task when a link, shortcut or share comes from another app.
 		setAttr(activity, androidNS, "launchMode", "singleTask")
 		for _, scheme := range m.URLSchemes {
 			activity.kids = append(activity.kids, openLinkFilter(scheme))
@@ -445,6 +455,12 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		}
 		if len(m.ShareTypes) > 0 {
 			activity.kids = append(activity.kids, shareFilter(m.ShareTypes))
+		}
+		if len(m.Shortcuts) > 0 {
+			meta := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(meta, androidNS, "name", shortcutsMetaName)
+			setAttr(meta, androidNS, "resource", fmt.Sprintf("@0x%08x", m.shortcutsXMLResourceID()))
+			activity.kids = append(activity.kids, meta)
 		}
 	}
 	perms := m.Permissions

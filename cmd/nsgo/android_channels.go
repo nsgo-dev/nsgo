@@ -248,6 +248,16 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 	if err != nil {
 		return apk.Manifest{}, err
 	}
+	shortcuts := make([]apk.Shortcut, len(p.Shortcuts))
+	for i, s := range p.Shortcuts {
+		shortcuts[i] = apk.Shortcut{
+			ID:       s.ID,
+			Title:    s.Title,
+			Subtitle: s.Subtitle,
+			Icon:     s.Icon,
+			Link:     s.Link,
+		}
+	}
 	return apk.Manifest{
 		Widgets:                 widgets,
 		Package:                 p.ID,
@@ -256,6 +266,7 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		VersionName:             p.Version,
 		URLSchemes:              p.URLSchemes,
 		AppLinks:                p.AppLinks,
+		Shortcuts:               shortcuts,
 		ShareTypes:              p.Android.ShareTypes,
 		VersionCode:             p.VersionCode(),
 		Icon:                    icon,

@@ -28,7 +28,7 @@ func Write(w io.Writer, template []byte, m Manifest, files []File, key *Key) err
 	}
 	all = append(all, launchFiles(m)...)
 	for _, resource := range append(m.xmlResources(), m.layoutResources()...) {
-		data, err := encodeXML(resource.node(), false)
+		data, err := encodeXML(resource.node(), m.Icon != nil)
 		if err != nil {
 			return err
 		}

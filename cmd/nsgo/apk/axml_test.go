@@ -542,6 +542,14 @@ func TestFrameworkAttributeIDs(t *testing.T) {
 		"drawable":                    0x01010199,
 		"networkSecurityConfig":       0x01010527,
 		"usesCleartextTraffic":        0x010104ec,
+		"enabled":                     0x0101000e,
+		"shortcutId":                  0x01010528,
+		"shortcutShortLabel":          0x01010529,
+		"shortcutLongLabel":           0x0101052a,
+		"action":                      0x0101002d,
+		"targetPackage":               0x01010021,
+		"targetClass":                 0x0101002f,
+		"data":                        0x0101002e,
 	}
 	for name, spec := range androidAttrs {
 		id, ok := want[name]

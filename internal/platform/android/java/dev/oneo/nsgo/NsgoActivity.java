@@ -115,10 +115,15 @@ public class NsgoActivity extends Activity {
         return Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
     }
 
-    /** Delivers an incoming link or share that the launcher declares. */
+    /** Delivers an incoming link, shortcut or share that the launcher declares. */
     private void openIntent(Intent intent) {
         String action = intent.getAction();
-        if (Intent.ACTION_VIEW.equals(action)) {
+        if (Shortcuts.ACTION.equals(action)) {
+            String link = Shortcuts.resolveLink(this, intent);
+            if (link != null) {
+                view.openLink(link);
+            }
+        } else if (Intent.ACTION_VIEW.equals(action)) {
             Uri uri = intent.getData();
             if (uri != null && uri.getScheme() != null &&
                     accepts(new Intent(action, uri).addCategory(Intent.CATEGORY_BROWSABLE))) {

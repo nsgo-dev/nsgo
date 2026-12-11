@@ -259,7 +259,7 @@ var twinned = []string{"base.List.ListStyle", "base.Slider.StartLabel", "base.Tr
 // (see docs/architecture/reactive-props.md).
 var textPropNonReactive = strings.Fields(`
 core.AutomationResource.Description core.AutomationResourceContent.Text core.AutomationTool.Description core.Composition.Text core.DataSyncNotification.Title core.HeaderSymbol.Label core.MenuItem.Label core.Notification.Title core.NotificationAction.Title core.NotificationAction.ReplyPlaceholder core.NotificationResponse.Text
-core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.ShareOptions.Text core.SuggestTrigger.Text core.TabBarItem.Title
+core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.SearchItem.Title core.ShareOptions.Text core.Shortcut.Title core.SuggestTrigger.Text core.TabBarItem.Title
 core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label core.SelectionInline.Text core.SelectionInline.Title
 core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 

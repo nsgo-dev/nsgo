@@ -60,7 +60,7 @@ func WriteBundle(w io.Writer, template []byte, m Manifest, files []File, key *Ke
 	}
 	for _, resource := range append(m.xmlResources(), m.layoutResources()...) {
 		root := resource.node()
-		data, err := protoElement(root, len(attrNames(root)) > 0, false)
+		data, err := protoElement(root, len(attrNames(root)) > 0, m.Icon != nil)
 		if err != nil {
 			return err
 		}

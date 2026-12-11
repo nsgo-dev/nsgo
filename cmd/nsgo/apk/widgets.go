@@ -54,7 +54,7 @@ func (m Manifest) widgetXMLResources() []xmlResource {
 
 func layoutResourceID(m Manifest) uint32 {
 	id := xmlResourceID(m)
-	if m.networkPolicy() || m.Game || len(m.Widgets) > 0 {
+	if len(m.xmlResources()) > 0 {
 		id += 1 << 16
 	}
 	return id
@@ -201,14 +201,15 @@ type stringResource struct {
 
 func (m Manifest) stringResources() []stringResource {
 	names := m.Names
-	if len(names) == 0 && len(m.Widgets) > 0 {
+	if len(names) == 0 && (len(m.Widgets) > 0 || len(m.Shortcuts) > 0) {
 		names = map[string]string{"": m.Label}
 	}
 	if len(names) == 0 {
 		return nil
 	}
 	out := []stringResource{{"app_name", names}}
-	return append(out, widgetStrings(m.Widgets)...)
+	out = append(out, widgetStrings(m.Widgets)...)
+	return append(out, m.shortcutStrings()...)
 }
 
 // widgetStrings are each widget's name, its kind by default, and description, in the order of their resources.

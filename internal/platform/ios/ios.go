@@ -561,6 +561,10 @@ func loadUIKit() {
 						return engine.OpenFileStorage(data)
 					},
 				})
+				if !onTV() {
+					apple.StartSearchIndex()
+					startAppShortcuts()
+				}
 				return true
 			}},
 			// iOS suspends apps in the background and may end them without
@@ -603,6 +607,7 @@ func loadUIKit() {
 			{Cmd: sel("sceneDidEnterBackground:"), Fn: sceneDidEnterBackground},
 			{Cmd: sel("scene:continueUserActivity:"), Fn: sceneContinueActivity},
 			{Cmd: sel("scene:openURLContexts:"), Fn: sceneOpenURLContexts},
+			{Cmd: sel("windowScene:performActionForShortcutItem:completionHandler:"), Fn: scenePerformShortcutAction},
 			{Cmd: sel("windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:"), Fn: sceneDidUpdateGeometry}})
 }
 
@@ -669,6 +674,7 @@ func runUIKit(opts Options) {
 func sceneWillConnect(self objc.ID, _ objc.SEL, scene, session, options objc.ID) {
 	takeConnectionActivities(options)
 	takeConnectionLinks(options)
+	takeConnectionShortcut(options)
 	id := sessionID(session)
 	s := sceneSurface(id)
 	switch {

@@ -332,6 +332,10 @@ type App struct {
 	widgets    *widgetServices
 	// background is the BackgroundRefresh option's model of the system's schedule.
 	background *backgroundRefresh
+	// searchIndex is the SearchIndex option's model of Spotlight search indexing.
+	searchIndex *searchIndexModel
+	// appShortcuts is the AppShortcuts option's model of static and dynamic app shortcuts.
+	appShortcuts *appShortcutsModel
 	// gameServices is this app's isolated in-memory fake for package gameservices.
 	gameServices *fakeGameServices
 	// attest is this app's isolated in-memory fake for package attest.
@@ -828,6 +832,12 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	}
 	if a.background != nil {
 		a.background.connect(a)
+	}
+	if a.searchIndex != nil {
+		a.searchIndex.connect(a)
+	}
+	if a.appShortcuts != nil {
+		a.appShortcuts.connect(a)
 	}
 	if a.trace != nil && !driver.TraceCauses {
 		// Sites name the computations each step's commit ran, while the test runs.
