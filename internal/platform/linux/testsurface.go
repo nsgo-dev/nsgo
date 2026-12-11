@@ -777,34 +777,51 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 func (t *testSurface) Screenshot() ([]byte, error) {
 	var img *image.RGBA
 	var closed bool
-	t.onLoop(func() {
-		w := t.w
-		if closed = w.surface == 0; closed {
-			return
-		}
-		width, height := int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
-		if width <= 0 || height <= 0 {
-			return
-		}
-		surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-		cr := cairoCreate(surface)
-		w.paint(cr)
-		cairoSurfaceFlush(surface)
-		stride := int(cairoImageSurfaceGetStride(surface))
-		data := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surface))), stride*height)
-		img = image.NewRGBA(image.Rect(0, 0, width, height))
-		for y := range height {
-			for x := range width {
-				// Cairo's ARGB32 is premultiplied BGRA in memory, as image.RGBA is premultiplied RGBA.
-				s, d := data[y*stride+4*x:], img.Pix[y*img.Stride+4*x:]
-				d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
+	start := time.Now()
+	for {
+		var retry bool
+		t.onLoop(func() {
+			w := t.w
+			if closed = w.surface == 0; closed {
+				return
 			}
+			width, height := int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
+			if width <= 0 || height <= 0 {
+				return
+			}
+			surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
+			cr := cairoCreate(surface)
+			painted := w.paint(cr)
+			limit := 2 * time.Second
+			transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
+			if transparent {
+				limit = 200 * time.Millisecond
+			}
+			if painted || time.Since(start) >= limit || (transparent && w.root == 0) {
+				cairoSurfaceFlush(surface)
+				stride := int(cairoImageSurfaceGetStride(surface))
+				data := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surface))), stride*height)
+				img = image.NewRGBA(image.Rect(0, 0, width, height))
+				for y := range height {
+					for x := range width {
+						// Cairo's ARGB32 is premultiplied BGRA in memory, as image.RGBA is premultiplied RGBA.
+						s, d := data[y*stride+4*x:], img.Pix[y*img.Stride+4*x:]
+						d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
+					}
+				}
+			} else {
+				retry = true
+			}
+			cairoDestroy(cr)
+			cairoSurfaceDestroy(surface)
+		})
+		if closed {
+			return nil, testhost.ErrSurfaceClosed
 		}
-		cairoDestroy(cr)
-		cairoSurfaceDestroy(surface)
-	})
-	if closed {
-		return nil, testhost.ErrSurfaceClosed
+		if !retry {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if img == nil {
 		return nil, errors.New("the window has no size")

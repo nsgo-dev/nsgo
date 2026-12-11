@@ -436,17 +436,22 @@ func snapshotIndicator(v *view, snap uintptr) {
 }
 
 // paint draws the surface as GTK shows it, natives included, into cr:
-// the window's pixels without reading the screen back.
-func (w *window) paint(cr uintptr) {
+// the window's pixels without reading the screen back. It reports whether
+// GTK had a render node to draw; false means the surface's cached snapshot
+// was invalidated (for example by gtk_gl_area_queue_render) and GTK has
+// not painted the next frame yet.
+func (w *window) paint(cr uintptr) bool {
 	width, height := gtkWidgetGetWidth(w.surface), gtkWidgetGetHeight(w.surface)
 	paintable := gtkWidgetPaintableNew(w.surface)
 	snap := gtkSnapshotNew()
 	gdkPaintableSnapshot(paintable, snap, float64(width), float64(height))
-	if node := gtkSnapshotFreeToNode(snap); node != 0 {
+	node := gtkSnapshotFreeToNode(snap)
+	if node != 0 {
 		gskRenderNodeDraw(node, cr)
 		gskRenderNodeUnref(node)
 	}
 	gObjectUnref(paintable)
+	return node != 0
 }
 
 // rect is a rectangle in points.
