@@ -37,6 +37,21 @@ func (b *backgroundRefresh) connect(a *App) {
 		Notify: func(_ context.Context, n driver.Notification) (bool, error) {
 			return a.notifyInBackground(n), nil
 		},
+		DataDir: func() string {
+			if a.target != nil {
+				a.target.mu.Lock()
+				scope := a.target.appScope
+				a.target.mu.Unlock()
+				if scope != nil {
+					return scope.DataDir()
+				}
+			}
+			return a.dataDir
+		},
+		Store: func() any {
+			return a.store
+		},
+		Secrets: a.Secrets,
 	}
 	disconnect, ok := driver.ConnectBackgroundRefreshTest(host)
 	if !ok {

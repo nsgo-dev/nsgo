@@ -5,6 +5,7 @@ package macos
 
 import (
 	"errors"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -1081,7 +1082,24 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 	if apple.NotificationsUsed() {
 		apple.WatchNotifications()
 	}
-	apple.StartBackgroundRefresh(opts.ID)
+	bgDataDir, _, _ := engine.AppDirs(opts.ID)
+	if opts.Host.DataDir != "" {
+		bgDataDir = opts.Host.DataDir
+	}
+	apple.StartBackgroundRefresh(opts.ID, apple.BackgroundRefreshStorage{
+		DataDir: func() string {
+			if bgDataDir != "" {
+				_ = os.MkdirAll(bgDataDir, 0o755)
+			}
+			return bgDataDir
+		},
+		Store: func() any {
+			if bgDataDir == "" {
+				return nil
+			}
+			return engine.OpenFileStorage(bgDataDir)
+		},
+	})
 	setAppearance(opts.Appearance)
 	return nsApp
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -20,12 +21,48 @@ var ErrNoBackgroundRefreshHandler = errors.New("nsgo: background refresh needs a
 
 // BackgroundRefresh is one run of the handler OnBackgroundRefresh sets, in the time the system grants the app.
 type BackgroundRefresh struct {
-	ctx  context.Context
-	host *driver.BackgroundRefreshHost
+	ctx       context.Context
+	host      *driver.BackgroundRefreshHost
+	storeOnce sync.Once
+	store     *Store
 }
 
 // Context ends as the system takes the app's time back, or as the handler returns: give it to the network requests the handler makes, and return soon after it ends.
 func (r *BackgroundRefresh) Context() context.Context { return r.ctx }
+
+// Storage returns the app's key-value storage, backed by the same store Scope.Storage uses, without a view. Changes persist as Scope.Storage's do and update any views running in the same process.
+func (r *BackgroundRefresh) Storage() Storage {
+	r.storeOnce.Do(func() {
+		if r.host != nil && r.host.Store != nil {
+			if s, ok := r.host.Store().(*Store); ok && s != nil {
+				r.store = s
+			}
+		}
+		if r.store == nil {
+			r.store = NewStore(nil)
+		}
+	})
+	return Storage{store: r.store}
+}
+
+// DataDir returns the directory the app keeps its files in, the same directory Scope.DataDir returns, without a view; "" where the target has none.
+func (r *BackgroundRefresh) DataDir() string {
+	if r.host == nil || r.host.DataDir == nil {
+		return ""
+	}
+	return r.host.DataDir()
+}
+
+// Secrets returns the app's secure store under its default service, backed by the same keychain or keystore Scope.Secrets uses, without a view.
+//
+// On iOS and tvOS (and macOS's data protection keychain), background refresh tasks often run while the device is locked: write credentials the handler must read with SecretAfterFirstUnlock or SecretAfterFirstUnlockThisDeviceOnly, because the default accessibility (SecretWhenUnlocked) is unreadable while locked.
+func (r *BackgroundRefresh) Secrets() Secrets {
+	var store driver.SecretStore
+	if r.host != nil {
+		store = r.host.Secrets
+	}
+	return Secrets{Service: secretService(), store: store}
+}
 
 // Notify shows n, or schedules it for its At, as Scope.ShowNotification does, without a view: it reports whether the system took it, false without the notification permission, which only the app's views can ask for. It returns ErrNotification for n ShowNotification refuses, and the context's error once it ends. Presses and actions reach Scope.OnNotificationPress and OnNotificationAction as the app's views start.
 func (r *BackgroundRefresh) Notify(n Notification) (shown bool, err error) {

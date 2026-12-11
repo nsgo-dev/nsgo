@@ -62,6 +62,7 @@ public final class BackgroundRefreshCheck {
         BackgroundRefreshService service = new BackgroundRefreshService();
         NsgoEngine engine = start(service);
         expect(engine.served, "the engine serves no messages without a view");
+        expect(engine.hasProcessHandler(), "the headless engine has no ProcessHandler for Secrets");
         expect(BackgroundRefreshService.adopt() == engine, "the view did not get the running engine");
         expect(BackgroundRefreshService.adopt() == null, "an engine was handed over twice");
         done(service, engine, true);

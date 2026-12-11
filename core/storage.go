@@ -517,7 +517,9 @@ func (s Storage) GetItem(key string) (string, bool) {
 		return "", false
 	}
 	key = s.part.prefix + key
-	s.watch.track(key)
+	if s.watch != nil {
+		s.watch.track(key)
+	}
 	return s.store.get(key)
 }
 
@@ -547,7 +549,9 @@ func (s Storage) RemoveItem(key string) {
 
 // Keys returns every key, sorted.
 func (s Storage) Keys() []string {
-	s.watch.all.Get()
+	if s.watch != nil {
+		s.watch.all.Get()
+	}
 	return s.store.keys(s.part.prefix)
 }
 
@@ -559,11 +563,17 @@ func (s Storage) Clear() {
 }
 
 func (s Storage) apply(c StorageChange) error {
-	changed, removed, err := s.store.change(c, s.watch.rt, s.part)
-	if len(removed) != 0 {
-		s.watch.removed(removed)
-	} else if changed {
-		s.watch.changed(c)
+	var from *runtime
+	if s.watch != nil {
+		from = s.watch.rt
+	}
+	changed, removed, err := s.store.change(c, from, s.part)
+	if s.watch != nil {
+		if len(removed) != 0 {
+			s.watch.removed(removed)
+		} else if changed {
+			s.watch.changed(c)
+		}
 	}
 	return err
 }

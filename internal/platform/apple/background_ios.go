@@ -27,7 +27,7 @@ var backgroundRefresh struct {
 }
 
 // StartBackgroundRefresh registers the app refresh task nsgo build permits in Info.plist (background.refresh in nsgo.yaml) with BGTaskScheduler, which allows it only until the app finishes launching, and connects the host of core's background refresh. Call it from application:didFinishLaunchingWithOptions:, before it returns; an app that does not permit the task gets no host, Env.CanBackgroundRefresh then reading false.
-func StartBackgroundRefresh() {
+func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 	backgroundRefresh.once.Do(func() {
 		id := backgroundRefreshID()
 		if id == "" || !permitsBackgroundTask(id) {
@@ -69,7 +69,10 @@ func StartBackgroundRefresh() {
 				})
 				return nil
 			},
-			Notify: backgroundRefreshNotify,
+			Notify:  backgroundRefreshNotify,
+			DataDir: storage.DataDir,
+			Store:   storage.Store,
+			Secrets: storage.secretStore(),
 		})
 	})
 }

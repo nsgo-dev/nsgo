@@ -50,7 +50,10 @@ const backgroundUnavailable = "unavailable"
 
 // backgroundRefresh is the Android host of core's background refresh, over the runtime's pipe.
 type backgroundRefresh struct {
-	send func([]byte) error
+	send    func([]byte) error
+	dataDir func() string
+	store   func() any
+	secrets driver.SecretStore
 
 	// closed ends the waits for answers once the runtime is gone.
 	closed chan struct{}
@@ -62,9 +65,16 @@ type backgroundRefresh struct {
 	ended   bool
 }
 
-func newBackgroundRefresh(send func([]byte) error) *backgroundRefresh {
-	return &backgroundRefresh{send: send, closed: make(chan struct{}),
-		answers: map[uint64]chan backgroundReport{}, runs: map[int64]context.CancelFunc{}}
+func newBackgroundRefresh(send func([]byte) error, dataDir func() string, store func() any, secrets driver.SecretStore) *backgroundRefresh {
+	return &backgroundRefresh{
+		send:    send,
+		dataDir: dataDir,
+		store:   store,
+		secrets: secrets,
+		closed:  make(chan struct{}),
+		answers: map[uint64]chan backgroundReport{},
+		runs:    map[int64]context.CancelFunc{},
+	}
 }
 
 // host is b as core reaches it.
@@ -73,6 +83,9 @@ func (b *backgroundRefresh) host() *driver.BackgroundRefreshHost {
 		Schedule: b.schedule,
 		Cancel:   func() error { return b.command(backgroundCommand{Op: "cancel"}) },
 		Notify:   b.notify,
+		DataDir:  b.dataDir,
+		Store:    b.store,
+		Secrets:  b.secrets,
 	}
 }
 

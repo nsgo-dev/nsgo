@@ -8,4 +8,8 @@ final class NsgoView {
     static ProcessBuilder processBuilder(Context context, List<String> flags, File storage) {
         return new ProcessBuilder("libnsgo.so");
     }
+
+    static NsgoEngine.ProcessHandler createProcessHandler(NsgoEngine engine) {
+        return (kind, payload) -> false;
+    }
 }

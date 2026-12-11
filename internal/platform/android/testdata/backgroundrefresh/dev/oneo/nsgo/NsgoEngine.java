@@ -8,14 +8,23 @@ import java.util.List;
 
 /** An engine whose process is a list of what Java wrote it, as BackgroundRefreshService reaches the real one. */
 final class NsgoEngine {
+    interface ProcessHandler {
+        boolean onProcessMessage(int kind, byte[] payload);
+    }
+
     static final List<NsgoEngine> live = new ArrayList<>();
     static int started;
     /** Has every write fail, as a process that ended before its run reached it. */
     static boolean refuseWrites;
     final List<String> written = new ArrayList<>();
     boolean alive, destroyed, served;
+    ProcessHandler processHandler;
 
     NsgoEngine(Context context) {}
+
+    void setProcessHandler(ProcessHandler handler) { processHandler = handler; }
+
+    boolean hasProcessHandler() { return processHandler != null; }
 
     static NsgoEngine running() {
         for (NsgoEngine e : live) {

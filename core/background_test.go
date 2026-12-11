@@ -3,10 +3,14 @@ package core_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -113,5 +117,148 @@ func TestBackgroundRefreshUnavailableWithoutAHost(t *testing.T) {
 	}
 	if err := core.CancelBackgroundRefresh(); !errors.Is(err, core.ErrBackgroundRefreshUnavailable) {
 		t.Errorf("cancel: %v", err)
+	}
+}
+
+func TestBackgroundRefreshStorageDataDirAndSecrets(t *testing.T) {
+	t.Cleanup(func() { core.OnBackgroundRefresh(nil) })
+
+	var viewScope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		viewScope = cx
+		return core.Text{ContentFunc: func() string {
+			v, _ := cx.Storage().GetItem("status")
+			return "status:" + v
+		}}
+	}, nsgotest.BackgroundRefresh())
+
+	// Views write a setting, a file in DataDir, and a credential in Secrets.
+	app.Post(func() {
+		if err := viewScope.Storage().SetItem("endpoint", "https://cluster.example"); err != nil {
+			t.Errorf("view SetItem: %v", err)
+		}
+		if err := viewScope.Storage().SetItem("status", "idle"); err != nil {
+			t.Errorf("view SetItem status: %v", err)
+		}
+	})
+	app.Settle()
+	viewDataDir := viewScope.DataDir()
+	if viewDataDir == "" {
+		t.Fatal("view DataDir is empty")
+	}
+	if err := os.WriteFile(filepath.Join(viewDataDir, "clusters.txt"), []byte("prod\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vs := viewScope.Secrets()
+	vs.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
+	if err := vs.Set("api-token", "secret-123"); err != nil {
+		t.Fatalf("view Secrets.Set: %v", err)
+	}
+
+	var gotEndpoint, gotDataDir, gotFile, gotToken string
+	var gotKeys []string
+	core.OnBackgroundRefresh(func(r *core.BackgroundRefresh) error {
+		st := r.Storage()
+		gotEndpoint, _ = st.GetItem("endpoint")
+		gotKeys = st.Keys()
+		if err := st.SetItem("status", "checked"); err != nil {
+			return err
+		}
+		if err := st.SetItem("temp", "drop"); err != nil {
+			return err
+		}
+		st.RemoveItem("temp")
+		if err := st.Err(); err != nil {
+			return err
+		}
+
+		gotDataDir = r.DataDir()
+		raw, err := os.ReadFile(filepath.Join(gotDataDir, "clusters.txt"))
+		if err != nil {
+			return err
+		}
+		gotFile = string(raw)
+		if err := os.WriteFile(filepath.Join(gotDataDir, "report.txt"), []byte("healthy\n"), 0o600); err != nil {
+			return err
+		}
+
+		sec := r.Secrets()
+		tok, ok, err := sec.Get("api-token")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("api-token missing")
+		}
+		gotToken = tok
+		return sec.Set("api-token", "secret-456")
+	})
+
+	if err := app.RunBackgroundRefresh(t.Context()); err != nil {
+		t.Fatalf("RunBackgroundRefresh: %v", err)
+	}
+
+	if gotEndpoint != "https://cluster.example" {
+		t.Errorf("endpoint = %q, want https://cluster.example", gotEndpoint)
+	}
+	if !slices.Equal(gotKeys, []string{"endpoint", "status"}) {
+		t.Errorf("keys = %v, want [endpoint status]", gotKeys)
+	}
+	if gotDataDir != viewDataDir {
+		t.Errorf("DataDir = %q, want %q", gotDataDir, viewDataDir)
+	}
+	if gotFile != "prod\n" {
+		t.Errorf("file = %q, want prod\\n", gotFile)
+	}
+	if gotToken != "secret-123" {
+		t.Errorf("token = %q, want secret-123", gotToken)
+	}
+
+	// Reactive view must see the Storage change made by the background handler.
+	app.Find("status:checked")
+
+	// View's DataDir and Secrets must see what the handler wrote.
+	report, err := os.ReadFile(filepath.Join(viewDataDir, "report.txt"))
+	if err != nil || string(report) != "healthy\n" {
+		t.Errorf("report.txt = %q, %v; want healthy\\n", string(report), err)
+	}
+	if tok, ok, err := viewScope.Secrets().Get("api-token"); err != nil || !ok || tok != "secret-456" {
+		t.Errorf("rotated secret = (%q, %v, %v), want (secret-456, true, nil)", tok, ok, err)
+	}
+}
+
+func TestBackgroundRefreshViewlessWithoutStoreOrSecrets(t *testing.T) {
+	t.Cleanup(func() { core.OnBackgroundRefresh(nil) })
+	disconnect, ok := driver.ConnectBackgroundRefreshTest(&driver.BackgroundRefreshHost{
+		Schedule: func(time.Duration) error { return nil },
+		Cancel:   func() error { return nil },
+		Notify:   func(context.Context, driver.Notification) (bool, error) { return false, nil },
+	})
+	if !ok {
+		t.Fatal("another test owns background refresh")
+	}
+	defer disconnect()
+
+	core.OnBackgroundRefresh(func(r *core.BackgroundRefresh) error {
+		if r.DataDir() != "" {
+			return errors.New("expected empty DataDir")
+		}
+		if err := r.Storage().SetItem("k", "v"); err != nil {
+			return err
+		}
+		if got, ok := r.Storage().GetItem("k"); !ok || got != "v" {
+			return errors.New("repeated Storage() did not share fallback store")
+		}
+		r.Storage().Clear()
+		if len(r.Storage().Keys()) != 0 {
+			return errors.New("Clear left keys")
+		}
+		if _, _, err := r.Secrets().Get("tok"); !errors.Is(err, core.ErrSecretsUnavailable) {
+			return errors.New("expected ErrSecretsUnavailable without secret store")
+		}
+		return nil
+	})
+	if err := driver.RunBackgroundRefresh(t.Context()); err != nil {
+		t.Fatalf("RunBackgroundRefresh: %v", err)
 	}
 }

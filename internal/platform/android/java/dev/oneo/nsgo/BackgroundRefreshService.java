@@ -83,6 +83,7 @@ public final class BackgroundRefreshService extends JobService {
         boolean started = false;
         if (engine == null) {
             engine = new NsgoEngine(getApplicationContext());
+            engine.setProcessHandler(NsgoView.createProcessHandler(engine));
             try {
                 engine.start(NsgoView.processBuilder(this, Collections.emptyList(), null));
             } catch (IOException | RuntimeException e) {

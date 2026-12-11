@@ -9,6 +9,7 @@ package ios
 import (
 	"errors"
 	"math"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -536,7 +537,30 @@ func loadUIKit() {
 				apple.WatchNotifications()
 				configureDownloads()
 				// BGTaskScheduler registers tasks only until launching ends.
-				apple.StartBackgroundRefresh()
+				apple.StartBackgroundRefresh(apple.BackgroundRefreshStorage{
+					DataDir: func() string {
+						var id, hostData string
+						if runner != nil {
+							id, hostData = runner.id, runner.host.DataDir
+						}
+						data, _, _ := appDirs(id, hostData)
+						if data != "" {
+							_ = os.MkdirAll(data, 0o755)
+						}
+						return data
+					},
+					Store: func() any {
+						var id, hostData string
+						if runner != nil {
+							id, hostData = runner.id, runner.host.DataDir
+						}
+						data, _, _ := appDirs(id, hostData)
+						if data == "" {
+							return nil
+						}
+						return engine.OpenFileStorage(data)
+					},
+				})
 				return true
 			}},
 			// iOS suspends apps in the background and may end them without

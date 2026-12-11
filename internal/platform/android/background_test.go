@@ -32,7 +32,7 @@ func TestBackgroundRefreshCommandsAndRuns(t *testing.T) {
 		mu.Unlock()
 		commands <- c
 		return nil
-	})
+	}, nil, nil, nil)
 	host := b.host()
 	// A schedule returns what the runtime answers: the job scheduled, the service undeclared, or the system's refusal.
 	for _, tc := range []struct {
@@ -103,7 +103,7 @@ func TestBackgroundRefreshWithoutHandlerOrRuntime(t *testing.T) {
 		}
 		commands <- c
 		return nil
-	})
+	}, nil, nil, nil)
 	disconnect, ok := driver.ConnectBackgroundRefreshTest(b.host())
 	if !ok {
 		t.Fatal("another test owns background refresh")
@@ -146,7 +146,7 @@ func TestBackgroundRefreshJavaRuntime(t *testing.T) {
 		return string(data)
 	}
 	service, engine, view := read("BackgroundRefreshService.java"), read("NsgoEngine.java"), read("NsgoView.java")
-	for _, want := range []string{`"` + backgroundRefreshEnv + `"`, "setPeriodic(", "NETWORK_TYPE_ANY", "NsgoView.processBuilder(", "serveWithoutSurface()", "NsgoEngine.running()", "Protocol.BACKGROUND_REFRESH"} {
+	for _, want := range []string{`"` + backgroundRefreshEnv + `"`, "setPeriodic(", "NETWORK_TYPE_ANY", "NsgoView.processBuilder(", "NsgoView.createProcessHandler(", "serveWithoutSurface()", "NsgoEngine.running()", "Protocol.BACKGROUND_REFRESH"} {
 		if !strings.Contains(service, want) {
 			t.Errorf("BackgroundRefreshService.java lacks %s", want)
 		}

@@ -596,9 +596,10 @@ type App struct {
 	clear         map[uint32]bool
 	panels        map[uint32]*panelModel
 	// own are the changes SetWindowEnvironment made to one window's environment, by surface, which surfaceEnv applies over the app's until SetEnvironment sets every window's again.
-	own   map[uint32][]func(*driver.Environment)
-	root  *core.Scope
-	store *core.Store
+	own     map[uint32][]func(*driver.Environment)
+	root    *core.Scope
+	store   *core.Store
+	dataDir string
 	// Clock is the app's clock, which Advance and FastForward move: a ManualClock starting at 2026-01-01 00:00 UTC, its wall time with it, unless the Clock or WallTime option sets it. Options apply before the first render, so what they set is what it reads. Under Measure the app runs on the system's clock instead.
 	Clock *core.ManualClock
 	// wallTime is what the WallTime option sets.
@@ -820,6 +821,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if a.widgets != nil {
 		a.widgets.connect(a)
 	}
+	if a.store == nil {
+		a.store = core.NewStore(nil)
+	}
 	if a.background != nil {
 		a.background.connect(a)
 	}
@@ -935,6 +939,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		pinned := a.userDirs
 		userDirFn = func(d core.StandardDir) string { return pinned[d] }
 	}
+	a.dataDir = data
 	a.root = core.NewRoot(core.RootOptions{
 		// Tests check that each commit sends all that changed; a running app the automation follows lays each commit out once, as its users' does.
 		CheckCommits: !automationBuild,

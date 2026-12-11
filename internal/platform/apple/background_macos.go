@@ -32,7 +32,7 @@ var backgroundActivity struct {
 }
 
 // StartBackgroundRefresh connects the host of core's background refresh, which NSBackgroundActivityScheduler runs while the app does, under the bundle's identifier, or appID's outside a bundle; without either the app gets no host.
-func StartBackgroundRefresh(appID string) {
+func StartBackgroundRefresh(appID string, storage BackgroundRefreshStorage) {
 	backgroundActivity.once.Do(func() {
 		id := backgroundRefreshID()
 		if id == "" && appID != "" {
@@ -51,7 +51,10 @@ func StartBackgroundRefresh(appID string) {
 				WithPool(func() { scheduleBackgroundActivity(0) })
 				return nil
 			},
-			Notify: backgroundRefreshNotify,
+			Notify:  backgroundRefreshNotify,
+			DataDir: storage.DataDir,
+			Store:   storage.Store,
+			Secrets: storage.secretStore(),
 		})
 	})
 }

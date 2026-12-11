@@ -3372,12 +3372,26 @@ func (s *surface) connectBackgroundRefresh() {
 	}
 	// A runtime that sets NSGO_BACKGROUND_REFRESH reads msgExtended; a headless run started by BackgroundRefreshService sends msgBackgroundRefresh without a surface's msgEnvironment or msgEngineHandshake.
 	s.extendedMessages.Store(true)
+	dataDir := func() string {
+		dir := os.Getenv("NSGO_DATA_DIR")
+		if dir != "" {
+			_ = os.MkdirAll(dir, 0o755)
+		}
+		return dir
+	}
+	store := func() any {
+		dir := dataDir()
+		if dir == "" {
+			return nil
+		}
+		return engine.OpenFileStorage(dir)
+	}
 	s.background = newBackgroundRefresh(func(msg []byte) error {
 		err := s.sendExtended(extBackgroundRefresh, func(w *writer) { w.buf = append(w.buf, msg...) })
 		if errors.Is(err, errNoExtendedMessages) {
 			return driver.ErrBackgroundRefreshUnavailable
 		}
 		return err
-	})
+	}, dataDir, store, keystore{s})
 	driver.ConnectBackgroundRefresh(s.background.host())
 }

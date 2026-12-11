@@ -27,7 +27,15 @@ Set the handler in `main`, before `nsgo.Run`, as the system may start the app ju
 ```go
 func main() {
 	core.OnBackgroundRefresh(func(r *core.BackgroundRefresh) error {
-		broken, err := checkClusters(r.Context())
+		endpoint, ok := r.Storage().GetItem("cluster.endpoint")
+		if !ok {
+			return nil
+		}
+		token, ok, err := r.Secrets().Get("cluster.token")
+		if err != nil || !ok {
+			return err
+		}
+		broken, err := checkClusters(r.Context(), endpoint, token)
 		if err != nil {
 			return err
 		}
@@ -42,8 +50,26 @@ func main() {
 
 - It runs on a goroutine of its own, one run at a time, also while the app's views show; reach them through `cx.Post`.
 - `r.Context()` ends as the system takes the time back: pass it to network calls and return soon after.
+- `r.Storage()`, `r.DataDir()` and `r.Secrets()` reach the app's key-value store, data directory and secure store without a view, backed by the same files and keychain or keystore the views use. Writes through `r.Storage()` persist and update any views running in the same process.
 - `r.Notify` shows a notification as `cx.ShowNotification` does. Ask for the permission from the app's views first, as the handler cannot.
 - An error tells iOS the run failed, and has Android try again sooner. On Android, a run in an app that set no handler cancels the schedule.
+
+### Reading secrets while the device is locked
+
+On iOS and tvOS (and macOS's data protection keychain when `AccessGroup` is set), background refresh tasks often run while the device is locked. Store credentials the handler needs with `core.SecretAfterFirstUnlock` or `core.SecretAfterFirstUnlockThisDeviceOnly` so the keychain allows reads while locked after the first unlock since boot:
+
+```go
+s := cx.Secrets()
+s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
+err := s.Set("cluster.token", token)
+```
+
+| `core.SecretAccessible` level | Readable while locked (after first unlock)? |
+| --- | --- |
+| `core.SecretAccessibleDefault` (zero value), `core.SecretWhenUnlocked`, `core.SecretWhenUnlockedThisDeviceOnly`, `core.SecretWhenPasscodeSetThisDeviceOnly` | No — iOS returns a keychain interaction-not-allowed error while locked |
+| `core.SecretAfterFirstUnlock`, `core.SecretAfterFirstUnlockThisDeviceOnly` | Yes — readable in background refresh runs once unlocked once after boot |
+
+No keychain item is readable before the first unlock after a reboot (`AfterFirstUnlock` becomes readable once the user unlocks the device the first time). Android's keystore and macOS's login keychain ignore `Accessible`.
 
 ## The schedule
 
@@ -61,7 +87,7 @@ The iOS simulator does not run refreshes. On a device, pause the app in Xcode's 
 
 ## Testing
 
-`nsgotest.BackgroundRefresh` lets a test schedule and run refreshes, with notifications shown in `app.Notifications`:
+`nsgotest.BackgroundRefresh` lets a test schedule and run refreshes, with `r.Storage()`, `r.DataDir()` and `r.Secrets()` sharing the test app's storage, data directory and `app.Secrets`, and notifications shown in `app.Notifications`:
 
 ```go
 app := nsgotest.Start(t, Root, nsgotest.BackgroundRefresh())

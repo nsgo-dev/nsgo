@@ -10,6 +10,22 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// BackgroundRefreshStorage supplies the app's data directory, shared *core.Store
+// and secret store to a background refresh run so handlers work without views.
+// Secrets defaults to Keychain{} when nil.
+type BackgroundRefreshStorage struct {
+	DataDir func() string
+	Store   func() any
+	Secrets driver.SecretStore
+}
+
+func (s BackgroundRefreshStorage) secretStore() driver.SecretStore {
+	if s.Secrets != nil {
+		return s.Secrets
+	}
+	return Keychain{}
+}
+
 // backgroundRefreshSuffix follows the bundle identifier in the identifier of the app's background refresh: the BGTaskScheduler task nsgo build permits in Info.plist on iOS and tvOS, and the NSBackgroundActivityScheduler activity on macOS.
 const backgroundRefreshSuffix = ".refresh"
 
