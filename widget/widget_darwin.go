@@ -211,3 +211,6 @@ func goString(str objc.ID) string {
 	n := int(send(str, "lengthOfBytesUsingEncoding:", 4)) // UTF-8
 	return string(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), n))
 }
+
+// declaredParameters reports that the app does not know its kinds' parameters here.
+func declaredParameters(string) ([]string, bool) { return nil, false }

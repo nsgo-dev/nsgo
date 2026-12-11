@@ -123,3 +123,42 @@ func TestSetOptionsChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestParseParameters(t *testing.T) {
+	got := parseParameters("cluster=cluster,view;plain=;=x;bad;dev.example_k-1=mode")
+	want := map[string][]string{"cluster": {"cluster", "view"}, "dev.example_k-1": {"mode"}}
+	if len(got) != len(want) {
+		t.Fatalf("parseParameters = %v, want %v", got, want)
+	}
+	for kind, names := range want {
+		if strings.Join(got[kind], ",") != strings.Join(names, ",") {
+			t.Errorf("parseParameters()[%q] = %v, want %v", kind, got[kind], names)
+		}
+	}
+	if len(parseParameters("")) != 0 {
+		t.Error("an empty list has parameters")
+	}
+}
+
+// TestUndeclaredParameters checks names against the kinds' parameters where the platform lists them.
+func TestUndeclaredParameters(t *testing.T) {
+	if runtime.GOOS != "android" {
+		if err := checkDeclared("cluster", "acount"); err != nil {
+			t.Errorf("on %s, which does not list parameters: %v", runtime.GOOS, err)
+		}
+		return
+	}
+	t.Setenv("NSGO_WIDGET_PARAMETERS", "cluster=cluster")
+	for _, err := range []error{
+		SetOptions("cluster", "acount", Option{ID: "prod"}),
+		UpdateConfigured("cluster", Configuration{"acount": "prod"}),
+		UpdateConfigured("plain", Configuration{"cluster": "prod"}),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "is not a parameter of the kind") {
+			t.Errorf("an undeclared parameter: %v", err)
+		}
+	}
+	if err := checkDeclared("cluster", "cluster"); err != nil {
+		t.Errorf("a declared parameter: %v", err)
+	}
+}

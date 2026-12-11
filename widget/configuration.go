@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,27 @@ func checkParameter(name string) error {
 	return nil
 }
 
+// checkDeclared reports a parameter that nsgo.yaml does not list for the kind, where the platform tells the app its kinds' parameters.
+func checkDeclared(kind, name string) error {
+	declared, ok := declaredParameters(kind)
+	if ok && !slices.Contains(declared, name) {
+		return fmt.Errorf("widget: %q is not a parameter of the kind %q in nsgo.yaml", name, kind)
+	}
+	return nil
+}
+
+// parseParameters reads the kinds' parameters as Android's runtime lists them: each kind with parameters, '=' and their names joined by ',', the kinds joined by ';'. A kind not listed has none.
+func parseParameters(s string) map[string][]string {
+	out := map[string][]string{}
+	for item := range strings.SplitSeq(s, ";") {
+		kind, names, ok := strings.Cut(item, "=")
+		if ok && kind != "" && names != "" {
+			out[kind] = strings.Split(names, ",")
+		}
+	}
+	return out
+}
+
 // The extensions read a kind's options for a parameter from <kind>/options-<parameter>.json, and the timeline of a configuration from <kind>/c-<hash>/timeline.json, falling back to the kind's own.
 const (
 	optionsPrefix  = "options-"
@@ -43,7 +65,7 @@ const (
 	configStamp = "configured"
 )
 
-// SetOptions sets what the user picks from for a parameter of a kind's widgets as they add or edit one, in the order given; a new widget shows the first. The kind is one of nsgo.yaml's widgets and the parameter one of its parameters.
+// SetOptions sets what the user picks from for a parameter of a kind's widgets as they add or edit one, in the order given; a new widget shows the first. The kind is one of nsgo.yaml's widgets and the parameter one of its parameters, which Android checks; Apple platforms do not, and the editor never lists options of a parameter the kind lacks.
 //
 // The system's editor reads the options the app set last, without the app running, so set them whenever they change, such as when an account is added; a widget keeps the option the user picked until they pick another, so remove an option only once its widgets need not show it. Elsewhere than macOS, iOS and Android, it reports why it cannot set them.
 func SetOptions(kind, parameter string, options ...Option) error {
@@ -51,6 +73,9 @@ func SetOptions(kind, parameter string, options ...Option) error {
 		return err
 	}
 	if err := checkParameter(parameter); err != nil {
+		return err
+	}
+	if err := checkDeclared(kind, parameter); err != nil {
 		return err
 	}
 	seen := make(map[string]bool, len(options))
@@ -69,7 +94,7 @@ func SetOptions(kind, parameter string, options ...Option) error {
 	return publishOptions(kind, parameter, options)
 }
 
-// UpdateConfigured makes the widgets of a kind whose user picked config show a timeline of entries, as Update does for the kind. A widget shows the timeline of its whole configuration, and the kind's, which Update sets, when its configuration has none, such as before the app publishes one for an option the user just picked: publish a timeline for each configuration a widget may show, such as one for each option of a kind's single parameter. Without entries, the configuration's timeline is removed, and its widgets show the kind's. An empty config is Update's.
+// UpdateConfigured makes the widgets of a kind whose user picked config show a timeline of entries, as Update does for the kind. A widget shows the timeline of its whole configuration, and the kind's, which Update sets, when its configuration has none, such as before the app publishes one for an option the user just picked: publish a timeline for each configuration a widget may show, such as one for each option of a kind's single parameter. Without entries, the configuration's timeline is removed, and its widgets show the kind's. An empty config is Update's. Android reports a parameter nsgo.yaml does not list for the kind; on Apple platforms no widget shows such a configuration's timeline.
 //
 // The system has no configured widgets on HarmonyOS, where it reports why.
 func UpdateConfigured(kind string, config Configuration, entries ...Entry) error {
@@ -79,6 +104,11 @@ func UpdateConfigured(kind string, config Configuration, entries ...Entry) error
 	sub, err := config.dir()
 	if err != nil {
 		return err
+	}
+	for name := range config.picked() {
+		if err := checkDeclared(kind, name); err != nil {
+			return err
+		}
 	}
 	if host := testHost(); host != nil && host.Update != nil {
 		return host.Update(kind, config.picked(), entries)

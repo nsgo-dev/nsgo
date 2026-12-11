@@ -82,8 +82,26 @@ public class AppWidgets extends AppWidgetProvider {
                 observer.startWatching();
             }
         }
+        // Each kind with parameters, '=' and their names joined by ',', the kinds joined by ';', which package widget checks names against.
+        ArrayList<String> parameters = new ArrayList<>();
+        for (String kind : ready) {
+            ArrayList<String> names = parameterNames(app, kinds.get(kind));
+            if (!names.isEmpty()) parameters.add(kind + "=" + String.join(",", names));
+        }
         builder.environment().put("NSGO_WIDGETS_DIR", root.getAbsolutePath());
         builder.environment().put("NSGO_WIDGET_KINDS", String.join(",", ready));
+        builder.environment().put("NSGO_WIDGET_PARAMETERS", String.join(";", parameters));
+    }
+
+    /** The names of a kind's parameters, as its receiver's PARAMETERS lists them. */
+    private static ArrayList<String> parameterNames(Context context, ComponentName component) {
+        ArrayList<String> names = new ArrayList<>();
+        try {
+            ActivityInfo receiver = context.getPackageManager().getReceiverInfo(component, PackageManager.GET_META_DATA);
+            JSONArray list = new JSONArray(receiver.metaData == null ? "[]" : receiver.metaData.getString(PARAMETERS, "[]"));
+            for (int i = 0; i < list.length(); i++) names.add(list.getJSONObject(i).getString("name"));
+        } catch (Exception error) { Log.w(TAG, "widgets: parameters of " + component.getClassName(), error); }
+        return names;
     }
 
     private static Map<String, ComponentName> providers(Context context) {

@@ -55,6 +55,15 @@ func kindDir(kind string) (string, error) {
 	return filepath.Join(root, kind), nil
 }
 
+// declaredParameters reads the kind's parameters from NSGO_WIDGET_PARAMETERS, which runtimes before it do not set.
+func declaredParameters(kind string) ([]string, bool) {
+	s, ok := os.LookupEnv("NSGO_WIDGET_PARAMETERS")
+	if !ok {
+		return nil, false
+	}
+	return parseParameters(s)[kind], true
+}
+
 func available() bool {
 	return os.Getenv("NSGO_WIDGETS_DIR") != "" && os.Getenv("NSGO_WIDGET_KINDS") != ""
 }

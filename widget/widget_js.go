@@ -49,3 +49,6 @@ func textOf(n *node) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// declaredParameters reports that the app does not know its kinds' parameters here.
+func declaredParameters(string) ([]string, bool) { return nil, false }
