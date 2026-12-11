@@ -93,19 +93,13 @@ const longPressDelay = 500 * time.Millisecond
 
 // view is the Go side of one native view.
 type view struct {
-	surface *surface
-	id      driver.NodeID
-	kind    driver.ViewKind
-	native  objc.ID
-	layer   objc.ID // cached backing layer of native
-	content objc.ID // where children go: native, or a holder or a scroll view's container
-	// clipHeld says content clips the children in place of the view's own layer, which keeps its shadow and outline (clipsInHolder).
-	clipHeld  bool
-	holderFit bool
-	events    driver.EventMask
-	// over says the view reported the mouse over it: the hit test finds
-	// the mouse on it, no view above covering it there.
-	over bool
+	surface      *surface
+	id           driver.NodeID
+	scrollTarget driver.NodeID
+	native       objc.ID
+	layer        objc.ID // cached backing layer of native
+	content      objc.ID // where children go: native, or a holder or a scroll view's container
+	events       driver.EventMask
 	// backdrop is the view's backdrop: Liquid Glass when glass, a holder of backdropLayer, a CABackdropLayer drawing the backdrop filters, when gaussian, else an NSVisualEffectView of a material.
 	backdrop, backdropLayer objc.ID
 	// backdropMask is the radius of the rounded mask a material blending behind a transparent window is clipped to (material.go), 0 for none.
@@ -113,19 +107,13 @@ type view struct {
 	// tint is the view's background over its backdrop blur.
 	tint objc.ID
 	// glassContent is Liquid Glass's content view, which holds the per-side borders above the glass and receives hit-tested presses when glassInteractive is set; glassHolds says it holds the view's children too (holdInGlass).
-	glassContent                                  objc.ID
-	tintState                                     apple.BackdropTint
-	glass, gaussian, glassInteractive, glassHolds bool
+	glassContent objc.ID
+	tintState    apple.BackdropTint
 
-	pressing  atomic.Bool
-	longFired atomic.Bool
-	pressAt   *driver.Event // where the press began, and how (nil when idle)
-	hover     objc.ID       // the tracking area of a view reporting hovers
-	moves     bool          // whether it reports moves
-	overflow  driver.Bounds // where its children reach outside it (ItemOverflow)
+	pressAt  *driver.Event // where the press began, and how (nil when idle)
+	hover    objc.ID       // the tracking area of a view reporting hovers
+	overflow driver.Bounds // where its children reach outside it (ItemOverflow)
 
-	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
-	transformedKids bool
 	// focusBefore is what had the keyboard focus as a modal came.
 	focusBefore objc.ID
 
@@ -147,10 +135,8 @@ type view struct {
 	bgBox          driver.Bounds
 	// laidFrame is the frame contentLayer was last given, and needFrame
 	// the frame its content last needed (contentFrame), which a text's
-	// may be smaller than. oversizedText caches whether needFrame exceeds
-	// the unclipped pixel budget.
+	// may be smaller than.
 	laidFrame, needFrame apple.CGRect
-	oversizedText        bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
@@ -162,73 +148,89 @@ type view struct {
 	// the tree.
 	up *view
 
-	// transformed is set once the layer has drawn a transform or keyframes, and stays set as a transition back to none still plays: until then hit tests take the layer as untransformed without asking Core Animation.
-	transformed bool
-
-	image     imageView
-	animation driver.ModalAnimation // a modal's
-	presented bool                  // whether a modal was inserted yet
-	drawMu    sync.Mutex            // guards drawing between main thread and async CALayer draws
-	drawing   *driver.Drawing       // a canvas's
-	played    []driver.DrawOp       // the ops it last drew, its bound arguments' values in place
-	canvas    any                   // *apple.CanvasPaint, how it paints (content.go)
-	shader    any                   // *apple.ShaderLayer, a shader view's (shader.go)
-	gpu       *apple.GPULayer       // a GPU view's (gpu.go)
-	web       *apple.Web            // a web view's
-	video     videoView             // a video's
+	image   imageView
+	drawMu  sync.Mutex      // guards drawing between main thread and async CALayer draws
+	drawing *driver.Drawing // a canvas's
+	played  []driver.DrawOp // the ops it last drew, its bound arguments' values in place
+	canvas  any             // *apple.CanvasPaint, how it paints (content.go)
+	shader  any             // *apple.ShaderLayer, a shader view's (shader.go)
+	gpu     *apple.GPULayer // a GPU view's (gpu.go)
+	web     *apple.Web      // a web view's
+	video   videoView       // a video's
 
 	// frame is where the view shows now; style its own style, which its
 	// animated values and a layout animation draw over. nil style, drawn,
 	// or props stand for &driver.DefaultViewStyle / &driver.ZeroViewProps.
 	frame       driver.Bounds
-	framed      bool
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
-	bound       uint16
 	transformTr *driver.StyleTransition
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
-	drawn  *driver.ViewStyle
-	styled bool
-	born   uint64
+	drawn *driver.ViewStyle
+	born  uint64
 
 	component     driver.NativeComponent // a native view's
 	componentView objc.ID
-	disabled      bool
 
 	// props are the view's last props; the rest what access.go last
 	// gave AppKit.
-	props                                *driver.ViewProps
-	propsSet, textSet                    bool
-	axElement, axGrouped                 bool
-	axCustom, axSet, axHidden            bool
-	axEnabled, axSelected, axExpandedSet bool
-	axExpanded                           bool
-	axRoleStr, axSubroleStr, axHelpStr   string
-	axValKind                            uint8
-	axValInt                             int
-	axValText                            string
+	props                              *driver.ViewProps
+	axRoleStr, axSubroleStr, axHelpStr string
+	axValInt                           int
+	axValText                          string
 
-	windowDrag   driver.WindowDrag
-	activation   driver.PanActivation
-	scrollTarget driver.NodeID
+	windowDrag driver.WindowDrag
+	activation driver.PanActivation
 
 	// A text's content, links and selection, and whether a view is an
 	// area.
 	plain            string
 	spans            []driver.TextSpan
-	selectable       driver.Selectable
 	selColor         driver.Color
 	selStart, selEnd int // UTF-16
-	area             bool
 	selActions       []driver.SelectionAction
-	// hasScreen and screenSearch track ItemScreen's native toolbar search config.
-	hasScreen          bool
-	screenHeaderHidden bool
-	screenSearch       *driver.ScreenSearchConfig
+	// screenSearch tracks ItemScreen's native toolbar search config.
+	screenSearch *driver.ScreenSearchConfig
+
+	// Compact flags and small enums, packed together to avoid alignment padding.
+	bound     uint16
+	kind      driver.ViewKind
+	animation driver.ModalAnimation // a modal's
+	axValKind uint8
+	// selectable is a text view's selection mode.
+	selectable driver.Selectable
+	pressing   atomic.Bool
+	longFired  atomic.Bool
+	// clipHeld says content clips the children in place of the view's own layer, which keeps its shadow and outline (clipsInHolder).
+	clipHeld  bool
+	holderFit bool
+	// over says the view reported the mouse over it: the hit test finds
+	// the mouse on it, no view above covering it there.
+	over                                          bool
+	glass, gaussian, glassInteractive, glassHolds bool
+	moves                                         bool // whether it reports moves
+	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
+	transformedKids bool
+	// oversizedText caches whether needFrame exceeds the unclipped pixel budget.
+	oversizedText bool
+	// transformed is set once the layer has drawn a transform or keyframes, and stays set as a transition back to none still plays: until then hit tests take the layer as untransformed without asking Core Animation.
+	transformed                          bool
+	presented                            bool // whether a modal was inserted yet
+	framed                               bool
+	styled                               bool
+	disabled                             bool
+	propsSet, textSet                    bool
+	axElement, axGrouped                 bool
+	axCustom, axSet, axHidden            bool
+	axEnabled, axSelected, axExpandedSet bool
+	axExpanded                           bool
+	area                                 bool
+	hasScreen                            bool
+	screenHeaderHidden                   bool
 }
 
 type surface struct {
