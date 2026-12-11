@@ -56,25 +56,31 @@ func StartBackgroundRefresh(appID string) {
 	})
 }
 
-// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0, and keeps one that repeats every already, as a new one starts its interval anew.
+// scheduleBackgroundActivity replaces the scheduled activity with one repeating every, none for 0, and keeps one that repeats every already, as a new one starts its interval anew. The replaced scheduler is invalidated and released after the lock is let go, so that a run starting on its queue meanwhile sees it replaced (currentBackgroundScheduler) and never touches it.
 func scheduleBackgroundActivity(every time.Duration) {
 	backgroundActivity.Lock()
-	defer backgroundActivity.Unlock()
 	if backgroundActivity.scheduler != 0 && backgroundActivity.every == every {
+		backgroundActivity.Unlock()
 		return
 	}
 	backgroundActivity.every = every
-	if old := backgroundActivity.scheduler; old != 0 {
+	old := backgroundActivity.scheduler
+	backgroundActivity.scheduler = 0
+	if every > 0 {
+		backgroundActivity.scheduler = newBackgroundScheduler(every)
+	}
+	backgroundActivity.Unlock()
+	if old != 0 {
 		old.Send(sel("invalidate"))
 		old.Send(sel("release"))
-		backgroundActivity.scheduler = 0
 	}
-	if every <= 0 {
-		return
-	}
+}
+
+// newBackgroundScheduler schedules an NSBackgroundActivityScheduler repeating every, 0 if none could be made; the caller holds backgroundActivity's lock and owns the reference.
+func newBackgroundScheduler(every time.Duration) objc.ID {
 	scheduler := objc.ID(Class("NSBackgroundActivityScheduler")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundActivity.id))
 	if scheduler == 0 {
-		return
+		return 0
 	}
 	scheduler.Send(sel("setRepeats:"), true)
 	scheduler.Send(sel("setInterval:"), every.Seconds())
@@ -82,16 +88,31 @@ func scheduleBackgroundActivity(every time.Duration) {
 	scheduler.Send(sel("setTolerance:"), every.Seconds()/2)
 	scheduler.Send(sel("setQualityOfService:"), qualityOfServiceUtility)
 	run := objcblock.New(func(_ objc.Block, completion objc.ID) {
+		if !retainBackgroundScheduler(scheduler) {
+			// Replaced, and perhaps already freed: the run has nothing to do.
+			CallBlock(completion, uintptr(backgroundActivityFinished))
+			return
+		}
 		runBackgroundActivity(scheduler, completion.Send(sel("copy")))
 	})
 	scheduler.Send(sel("scheduleWithBlock:"), run)
 	run.Release()
-	backgroundActivity.scheduler = scheduler
+	return scheduler
 }
 
-// runBackgroundActivity runs the app's handler for one of the scheduler's runs, its context cancelled as the scheduler says the system wants the time back, and calls the run's completion: finished, or deferred when the time ran out so the scheduler tries again soon.
-func runBackgroundActivity(scheduler, completion objc.ID) {
+// retainBackgroundScheduler retains scheduler for a run if it is still the scheduled one, which backgroundActivity's reference keeps alive while its lock is held, and reports whether it did.
+func retainBackgroundScheduler(scheduler objc.ID) bool {
+	backgroundActivity.Lock()
+	defer backgroundActivity.Unlock()
+	if backgroundActivity.scheduler != scheduler {
+		return false
+	}
 	scheduler.Send(sel("retain"))
+	return true
+}
+
+// runBackgroundActivity runs the app's handler for one of the scheduler's runs, its context cancelled as the scheduler says the system wants the time back, and calls the run's completion: finished, or deferred when the time ran out so the scheduler tries again soon. It takes over the reference retainBackgroundScheduler took.
+func runBackgroundActivity(scheduler, completion objc.ID) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		ticker := time.NewTicker(backgroundDeferPoll)
