@@ -423,37 +423,64 @@ func checkUse(m *catalogMessage, p param, use argUse, path string, ds *diags) {
 }
 
 // checkPluralCases warns of plural cases lang never says and categories
-// it has that a choice lacks.
+// it has that a choice lacks. An exact =N branch covers a category whose
+// CLDR rule in lang matches only that single integer (such as Arabic's
+// zero = 0, one = 1 or two = 2).
 func checkPluralCases(m *catalogMessage, lang, path string, ds *diags) {
 	for _, kind := range []string{"plural", "selectordinal"} {
-		has := pluralCategories(lang, kind == "selectordinal")
-		for _, keys := range pluralCases(m.parts, kind) {
-			for _, k := range keys {
-				if !has[k] {
+		info := pluralCategories(lang, kind == "selectordinal")
+		for _, choice := range pluralCases(m.parts, kind) {
+			for _, k := range choice.categories {
+				if !info.has[k] {
 					ds.warnf(path, m.line, "%s: %s has no %s %s case", m.key, lang, k, kind)
 				}
 			}
 			for _, k := range pluralKeys {
-				if has[k] && !slices.Contains(keys, k) {
-					ds.warnf(path, m.line, "%s: lacks %s's %s case, which says other", m.key, lang, k)
+				if !info.has[k] || slices.Contains(choice.categories, k) {
+					continue
 				}
+				if n, ok := info.single[k]; ok && exactCoversSingleton(choice, n) {
+					continue
+				}
+				ds.warnf(path, m.line, "%s: lacks %s's %s case, which says other", m.key, lang, k)
 			}
 		}
 	}
 }
 
+// exactCoversSingleton reports whether choice's exact =N branches intercept
+// every non-negative input whose post-offset value equals singleton integer n.
+func exactCoversSingleton(choice pluralChoice, n int) bool {
+	want := float64(n) + choice.offset
+	if !slices.Contains(choice.exact, want) {
+		return false
+	}
+	if n > 0 && choice.offset > 0 {
+		if mirror := choice.offset - float64(n); mirror >= 0 && !slices.Contains(choice.exact, mirror) {
+			return false
+		}
+	}
+	return true
+}
+
+type pluralRuleInfo struct {
+	has    map[string]bool
+	single map[string]int
+}
+
 // pluralCategories returns the categories lang's plural rules put
-// numbers in, found by trying numbers on them once per language and kind:
-// every message of every catalog asks. The numbers are as i18n's
-// Cardinal and Ordinal see them, written without trailing zeros, but
-// the tool reads the rules itself, so it links no engine.
-func pluralCategories(lang string, ordinal bool) map[string]bool {
+// numbers in, and those matched by only a single integer, found by trying
+// numbers on them once per language and kind: every message of every
+// catalog asks. The numbers are as i18n's Cardinal and Ordinal see them,
+// written without trailing zeros, but the tool reads the rules itself, so
+// it links no engine.
+func pluralCategories(lang string, ordinal bool) pluralRuleInfo {
 	type kind struct {
 		lang    string
 		ordinal bool
 	}
-	if has, ok := pluralCategoryCache.Load(kind{lang, ordinal}); ok {
-		return has.(map[string]bool)
+	if info, ok := pluralCategoryCache.Load(kind{lang, ordinal}); ok {
+		return info.(pluralRuleInfo)
 	}
 	rules, tag := plural.Cardinal, language.Make(lang)
 	if ordinal {
@@ -461,8 +488,22 @@ func pluralCategories(lang string, ordinal bool) map[string]bool {
 	}
 	names := [...]string{plural.Other: "other", plural.Zero: "zero", plural.One: "one", plural.Two: "two", plural.Few: "few", plural.Many: "many"}
 	has := map[string]bool{}
+	first := map[string]int{}
+	multi := map[string]bool{}
 	// try tries the number i.f, f having v digits.
-	try := func(i, v, f int) { has[names[rules.MatchPlural(tag, i, v, v, f, f)]] = true }
+	try := func(i, v, f int) {
+		cat := names[rules.MatchPlural(tag, i, v, v, f, f)]
+		has[cat] = true
+		if v != 0 {
+			multi[cat] = true
+			return
+		}
+		if prev, ok := first[cat]; !ok {
+			first[cat] = i
+		} else if prev != i {
+			multi[cat] = true
+		}
+	}
 	for n := 0; n <= 1000; n++ {
 		try(n, 0, 0)
 	}
@@ -479,8 +520,15 @@ func pluralCategories(lang string, ordinal bool) map[string]bool {
 			}
 		}
 	}
-	pluralCategoryCache.Store(kind{lang, ordinal}, has)
-	return has
+	single := map[string]int{}
+	for cat, n := range first {
+		if !multi[cat] {
+			single[cat] = n
+		}
+	}
+	info := pluralRuleInfo{has: has, single: single}
+	pluralCategoryCache.Store(kind{lang, ordinal}, info)
+	return info
 }
 
 var pluralCategoryCache sync.Map

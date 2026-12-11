@@ -52,14 +52,22 @@ In GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) with `fe
 
 `build` puts `THIRD_PARTY_NOTICES.txt` in the package, with the licenses of everything the app links. `core.ThirdPartyNotices()` returns it, for a credits screen.
 
-An unknown license fails the build and a copyleft one warns. Change the rules, or allow a module you reviewed:
+An unknown license fails the build and a copyleft one warns. Change the rules, allow a module you reviewed, or append notices for bundled non-Go assets (3D models, textures, fonts, audio) via `licenses.notices`:
 
 ```yaml
 licenses:
   unknown: error
   copyleft: warn
   allow: [example.org/reviewed-module]
+  notices:
+    - path: THIRD_PARTY_NOTICES.md
+    - name: Fox model
+      license: CC-BY-4.0
+      author: Example Studio
+      source: https://example.com/fox
 ```
+
+A `path`-only entry appends that project-relative file verbatim; a structured entry takes `name` and `license` with optional `author`, `source`, `text` and `path`. Extra notices are deduplicated, appended after Go module notices on every target, and fail the build if a referenced file is missing or outside the project.
 
 ## Embed in another app
 

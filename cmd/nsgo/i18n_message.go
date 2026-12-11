@@ -394,22 +394,33 @@ func messageArgs(parts []msgPart) ([]string, map[string]argUse) {
 	return order, uses
 }
 
-// pluralCases returns the categories each of a message's choices of kind
-// (plural or selectordinal) has a case for.
-func pluralCases(parts []msgPart, kind string) [][]string {
-	var out [][]string
+// pluralChoice holds the category keys, exact numeric selectors and offset
+// of one plural or selectordinal choice in a message.
+type pluralChoice struct {
+	categories []string
+	exact      []float64
+	offset     float64
+}
+
+// pluralCases returns the choices of kind (plural or selectordinal) in parts.
+func pluralCases(parts []msgPart, kind string) []pluralChoice {
+	var out []pluralChoice
 	var walk func([]msgPart)
 	walk = func(parts []msgPart) {
 		for _, part := range parts {
 			if ch, ok := part.(msgChoice); ok {
 				if ch.kind == kind {
-					var keys []string
+					choice := pluralChoice{offset: ch.offset}
 					for _, c := range ch.cases {
-						if !strings.HasPrefix(c.key, "=") {
-							keys = append(keys, c.key)
+						if raw, ok := strings.CutPrefix(c.key, "="); ok {
+							if n, err := strconv.ParseFloat(raw, 64); err == nil {
+								choice.exact = append(choice.exact, n)
+							}
+						} else {
+							choice.categories = append(choice.categories, c.key)
 						}
 					}
-					out = append(out, keys)
+					out = append(out, choice)
 				}
 				for _, c := range ch.cases {
 					walk(c.parts)

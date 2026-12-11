@@ -19,6 +19,7 @@ import (
 type (
 	widget           = projectcfg.Widget
 	licensePolicy    = projectcfg.LicensePolicy
+	licenseNotice    = projectcfg.LicenseNotice
 	launchScreen     = projectcfg.LaunchScreen
 	launchAppearance = projectcfg.LaunchAppearance
 	icons            = projectcfg.Icons

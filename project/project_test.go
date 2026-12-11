@@ -1217,3 +1217,74 @@ store:
 		})
 	}
 }
+
+func TestLoadLicenseNotices(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "assets", "fonts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "THIRD_PARTY_NOTICES.md"), []byte("Custom audio notice.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assets", "fonts", "OFL.txt"), []byte("SIL Open Font License 1.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	writeYAML(t, dir, `name: Fox Game
+licenses:
+  notices:
+    - path: ./THIRD_PARTY_NOTICES.md
+    - name: "Fox model"
+      license: CC-BY-4.0
+      author: "Tomás"
+      source: "https://example.com/fox"
+    - name: "Inter font"
+      license: OFL-1.1
+      path: assets/fonts/OFL.txt
+      text: "Subsetted for UI numerals."
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Licenses.Notices) != 3 {
+		t.Fatalf("len(Notices) = %d, want 3", len(cfg.Licenses.Notices))
+	}
+	if cfg.Licenses.Notices[0].Path != "THIRD_PARTY_NOTICES.md" {
+		t.Errorf("Notices[0].Path = %q, want THIRD_PARTY_NOTICES.md", cfg.Licenses.Notices[0].Path)
+	}
+	if got := cfg.Licenses.Notices[1]; got.Name != "Fox model" || got.License != "CC-BY-4.0" || got.Author != "Tomás" || got.Source != "https://example.com/fox" {
+		t.Errorf("Notices[1] = %+v", got)
+	}
+	if got := cfg.Licenses.Notices[2]; got.Name != "Inter font" || got.Path != "assets/fonts/OFL.txt" || got.Text != "Subsetted for UI numerals." {
+		t.Errorf("Notices[2] = %+v", got)
+	}
+
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"empty entry", "licenses:\n  notices:\n    - {}\n", "set path for a notice file"},
+		{"missing license", "licenses:\n  notices:\n    - name: Fox\n", "license is required"},
+		{"license without name", "licenses:\n  notices:\n    - path: THIRD_PARTY_NOTICES.md\n      license: CC-BY-4.0\n", "name is required"},
+		{"missing file", "licenses:\n  notices:\n    - path: missing.md\n", "missing.md"},
+		{"directory path", "licenses:\n  notices:\n    - path: assets\n", "is a directory"},
+		{"parent traversal", "licenses:\n  notices:\n    - path: ../outside.txt\n", "inside the project"},
+		{"absolute path", "licenses:\n  notices:\n    - path: " + outside + "\n", "inside the project"},
+		{"backslash path", "licenses:\n  notices:\n    - path: assets\\\\fonts\\\\OFL.txt\n", "inside the project"},
+		{"dot path", "licenses:\n  notices:\n    - path: .\n", "inside the project"},
+		{"escaping symlink", "licenses:\n  notices:\n    - path: escape.txt\n", "resolves outside the project"},
+		{"newline in name", "licenses:\n  notices:\n    - name: \"Fox\\nModel\"\n      license: CC-BY-4.0\n", "line break"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeYAML(t, dir, "name: Fox Game\n"+tc.yaml)
+			if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

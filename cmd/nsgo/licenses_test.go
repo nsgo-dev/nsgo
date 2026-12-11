@@ -460,3 +460,169 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 		t.Fatalf("rendered notices missing MIT-0 license text")
 	}
 }
+
+func TestLicenseNoticesExtraAssets(t *testing.T) {
+	mit, err := assets.ReadLicenseFile("License/MIT/pristine.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	modDir := filepath.Join(dir, "dep")
+	appDir := filepath.Join(dir, "app")
+	writeFiles(t, modDir, map[string]string{"LICENSE": string(mit)})
+	writeFiles(t, appDir, map[string]string{
+		"THIRD_PARTY_NOTICES.md": "Sound effects by Example Audio (CC0-1.0)\n",
+		"assets/OFL.txt":         "SIL Open Font License 1.1 body\n",
+	})
+	sources := map[string]*licenseSource{
+		"go.example/dep": {name: "go.example/dep", label: "go.example/dep v1.0.0", root: modDir, dirs: map[string]bool{modDir: true}},
+	}
+
+	// Baseline without licenses.notices stays unchanged.
+	baseProj := &project{Dir: appDir}
+	baseline, err := baseProj.renderLicenseNotices(t.Context(), sources, nil)
+	if err != nil {
+		t.Fatalf("baseline renderLicenseNotices: %v", err)
+	}
+
+	// Extra notices render after Go module notices, deduplicated in declared order.
+	p := &project{
+		Dir: appDir,
+		Licenses: licensePolicy{
+			Notices: []licenseNotice{
+				{Path: "THIRD_PARTY_NOTICES.md"},
+				{Path: "./THIRD_PARTY_NOTICES.md"}, // duplicate file notice
+				{
+					Name:    "Fox model",
+					License: "CC-BY-4.0",
+					Author:  "Tomás",
+					Source:  "https://example.com/fox",
+				},
+				{
+					Name:    "Fox model",
+					License: "CC-BY-4.0",
+					Author:  "Tomás",
+					Source:  "https://example.com/fox",
+				}, // duplicate structured notice
+				{
+					Name:    "Inter font",
+					License: "OFL-1.1",
+					Text:    "Subsetted glyphs.",
+					Path:    "assets/OFL.txt",
+				},
+			},
+		},
+	}
+	got, err := p.renderLicenseNotices(t.Context(), sources, nil)
+	if err != nil {
+		t.Fatalf("renderLicenseNotices with extra notices: %v", err)
+	}
+	if !strings.HasPrefix(got, baseline) {
+		t.Fatalf("extra notices altered Go module notices prefix:\n%s", got)
+	}
+	suffix := strings.TrimPrefix(got, baseline)
+	wantSuffix := "\nSound effects by Example Audio (CC0-1.0)\n" +
+		"\nFox model\n---------\n\nLicense: CC-BY-4.0\nAuthor: Tomás\nSource: https://example.com/fox\n" +
+		"\nInter font\n----------\n\nLicense: OFL-1.1\n\nSubsetted glyphs.\n\nSIL Open Font License 1.1 body\n"
+	if suffix != wantSuffix {
+		t.Fatalf("extra notices suffix mismatch:\n got:\n%q\nwant:\n%q", suffix, wantSuffix)
+	}
+	if strings.Contains(got, appDir) {
+		t.Fatalf("rendered notices leak project directory path:\n%s", got)
+	}
+
+	// Bundled resources receive the exact same combined notices.
+	p.thirdPartyNotices = got
+	var resource string
+	if err := walkMobileResources(p, func(name string, data []byte) error {
+		if name == noticesName {
+			resource = string(data)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if resource != got {
+		t.Fatal("packaged THIRD_PARTY_NOTICES.txt differs from rendered notices")
+	}
+
+	// Missing file fails with a clear error.
+	missing := &project{
+		Dir:      appDir,
+		Licenses: licensePolicy{Notices: []licenseNotice{{Path: "missing.md"}}},
+	}
+	if _, err := missing.renderLicenseNotices(t.Context(), sources, nil); err == nil || !strings.Contains(err.Error(), "missing.md") {
+		t.Fatalf("missing notice file error = %v, want missing.md", err)
+	}
+
+	// Traversal path fails with a clear error.
+	traversal := &project{
+		Dir:      appDir,
+		Licenses: licensePolicy{Notices: []licenseNotice{{Path: "../dep/LICENSE"}}},
+	}
+	if _, err := traversal.renderLicenseNotices(t.Context(), sources, nil); err == nil || !strings.Contains(err.Error(), "inside the project") {
+		t.Fatalf("traversal notice path error = %v, want inside the project", err)
+	}
+}
+
+func TestLicenseNoticesExtraAssetsInOverlayBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs small Wasm build")
+	}
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	env := []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}
+	const coreFixture = `package core
+
+var notices string
+
+func SetBundledThirdPartyNotices(text string) { notices = text }
+func ThirdPartyNotices() string { return notices }
+`
+	build := func(app string) []byte {
+		t.Helper()
+		writeFiles(t, app, map[string]string{
+			"go.mod":                 "module " + nsgoModule + "\n\ngo 1.27.5\n",
+			"main.go":                "package main\nimport \"" + corePath + "\"\nfunc main() { println(core.ThirdPartyNotices()) }\n",
+			"core/core.go":           coreFixture,
+			"THIRD_PARTY_NOTICES.md": "Asset pack attribution (CC-BY-4.0).\n",
+		})
+		p := &project{
+			Dir:             app,
+			Name:            "Fixture",
+			Version:         "1.0.0",
+			Release:         true,
+			packageLicenses: true,
+			Licenses: licensePolicy{
+				Notices: []licenseNotice{
+					{Path: "THIRD_PARTY_NOTICES.md"},
+					{Name: "Fox model", License: "CC-BY-4.0", Author: "Example Studio", Source: "https://example.com/fox"},
+				},
+			},
+		}
+		out := filepath.Join(app, "app.wasm")
+		if err := goBuild(t.Context(), p, out, env); err != nil {
+			t.Fatal(err)
+		}
+		wasm, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Asset pack attribution (CC-BY-4.0).", "Fox model", "License: CC-BY-4.0", "Author: Example Studio"} {
+			if !bytes.Contains(wasm, []byte(want)) {
+				t.Fatalf("linked Wasm lacks extra notice %q", want)
+			}
+		}
+		if bytes.Contains(wasm, []byte(filepath.ToSlash(app))) {
+			t.Fatal("linked Wasm leaks project path")
+		}
+		return wasm
+	}
+	one := build(filepath.Join(dir, "one"))
+	two := build(filepath.Join(dir, "two"))
+	if !bytes.Equal(one, two) {
+		t.Error("release Wasm with extra notices differs across app directories")
+	}
+}

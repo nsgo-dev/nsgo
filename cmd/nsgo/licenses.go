@@ -17,11 +17,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	licenseclassifier "github.com/google/licenseclassifier/v2"
 	"github.com/google/licenseclassifier/v2/assets"
 
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 const (
@@ -527,7 +529,90 @@ func (p *project) renderLicenseNotices(ctx context.Context, sources map[string]*
 		}
 		out.WriteString(section.String())
 	}
+	extra, err := p.renderExtraNotices()
+	if err != nil {
+		return "", err
+	}
+	out.WriteString(extra)
 	return out.String(), errors.Join(violations...)
+}
+
+// renderExtraNotices formats the non-Go asset notices declared under
+// licenses.notices in nsgo.yaml, deduplicating identical rendered blocks while
+// preserving their declared order.
+func (p *project) renderExtraNotices() (string, error) {
+	if len(p.Licenses.Notices) == 0 {
+		return "", nil
+	}
+	var out strings.Builder
+	seen := map[string]bool{}
+	for i, notice := range p.Licenses.Notices {
+		if notice.Path != "" && p.Dir == "" {
+			return "", fmt.Errorf("licenses.notices[%d]: path %q requires a project directory", i, notice.Path)
+		}
+		resolved, err := projectcfg.ValidateLicenseNotice(p.Dir, notice)
+		if err != nil {
+			return "", fmt.Errorf("licenses.notices[%d]: %w", i, err)
+		}
+		var fileData []byte
+		if resolved != "" {
+			fileData, err = os.ReadFile(resolved)
+			if err != nil {
+				return "", fmt.Errorf("licenses.notices[%d]: read %q: %w", i, notice.Path, err)
+			}
+		}
+		block := formatExtraNotice(notice, fileData)
+		if block == "" || seen[block] {
+			continue
+		}
+		seen[block] = true
+		out.WriteString(block)
+	}
+	return out.String(), nil
+}
+
+func formatExtraNotice(notice licenseNotice, fileData []byte) string {
+	name := strings.TrimSpace(notice.Name)
+	if name == "" {
+		if len(fileData) == 0 {
+			return ""
+		}
+		var b strings.Builder
+		b.WriteByte('\n')
+		b.Write(fileData)
+		if !bytes.HasSuffix(fileData, []byte("\n")) {
+			b.WriteByte('\n')
+		}
+		return b.String()
+	}
+	var b strings.Builder
+	b.WriteByte('\n')
+	b.WriteString(name)
+	b.WriteByte('\n')
+	b.WriteString(strings.Repeat("-", utf8.RuneCountInString(name)))
+	b.WriteString("\n\n")
+	fmt.Fprintf(&b, "License: %s\n", strings.TrimSpace(notice.License))
+	if author := strings.TrimSpace(notice.Author); author != "" {
+		fmt.Fprintf(&b, "Author: %s\n", author)
+	}
+	if source := strings.TrimSpace(notice.Source); source != "" {
+		fmt.Fprintf(&b, "Source: %s\n", source)
+	}
+	if text := notice.Text; strings.TrimSpace(text) != "" {
+		b.WriteByte('\n')
+		b.WriteString(text)
+		if !strings.HasSuffix(text, "\n") {
+			b.WriteByte('\n')
+		}
+	}
+	if len(fileData) > 0 {
+		b.WriteByte('\n')
+		b.Write(fileData)
+		if !bytes.HasSuffix(fileData, []byte("\n")) {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }
 
 // licenseFiles merges discovered notices and explicit native-license paths.

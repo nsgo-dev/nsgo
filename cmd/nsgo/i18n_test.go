@@ -144,6 +144,75 @@ extra: "Mehr"
 	}
 }
 
+func TestPluralExactMatchesSingletonCategory(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"en.yaml": `
+certExpiresIn: "{days, plural, =0 {Expires today} one {Expires in # day} other {Expires in # days}}"
+exactOne: "{days, plural, =1 {One day} other {# days}}"
+withOffset: "{days, plural, offset:1 =0 {None} =1 {Just you} one {# other} other {# others}}"
+`,
+		"ar.yaml": `
+certExpiresIn: "{days, plural, =0 {تنتهي اليوم} one {تنتهي خلال يوم} two {تنتهي خلال يومين} few {تنتهي خلال # أيام} many {تنتهي خلال # يومًا} other {تنتهي خلال # يوم}}"
+exactOne: "{days, plural, =0 {صفر} =1 {يوم} =2 {يومان} few {# أيام} many {# يومًا} other {# يوم}}"
+withOffset: "{days, plural, offset:1 =0 {لا أحد} =1 {أنت فقط} one {واحد} two {اثنان} few {# آخرين} many {# آخرًا} other {# آخر}}"
+`,
+	})
+	_, ds := loadCatalog(dir, "en")
+	if err := ds.err(); err != nil {
+		t.Fatalf("unexpected catalog error: %v", err)
+	}
+	for _, d := range ds {
+		if d.warn {
+			t.Errorf("unexpected warning: %s", d)
+		}
+	}
+
+	// Missing zero (without =0), offset:1 where =0 does not cover zero (days=1 -> 0),
+	// Latvian zero (matches 0, 10, 11..19), and French one (matches 0 and 1) must still warn.
+	warnDir := t.TempDir()
+	writeFiles(t, warnDir, map[string]string{
+		"en.yaml": `
+missingZero: "{days, plural, one {# day} other {# days}}"
+offsetMissing: "{days, plural, offset:1 =0 {None} one {# other} other {# others}}"
+`,
+		"ar.yaml": `
+missingZero: "{days, plural, one {يوم} two {يومان} few {# أيام} many {# يومًا} other {# يوم}}"
+offsetMissing: "{days, plural, offset:1 =0 {لا أحد} one {واحد} two {اثنان} few {# آخرين} many {# آخرًا} other {# آخر}}"
+`,
+		"lv.yaml": `
+missingZero: "{days, plural, =0 {0 dienu} one {# diena} other {# dienas}}"
+offsetMissing: "{days, plural, zero {#} one {#} other {#}}"
+`,
+		"fr.yaml": `
+missingZero: "{days, plural, =1 {1 jour} other {# jours}}"
+offsetMissing: "{days, plural, one {#} other {#}}"
+`,
+	})
+	_, warnDS := loadCatalog(warnDir, "en")
+	if err := warnDS.err(); err != nil {
+		t.Fatalf("unexpected catalog error: %v", err)
+	}
+	var warns []string
+	for _, d := range warnDS {
+		if d.warn {
+			warns = append(warns, d.String())
+		}
+	}
+	all := strings.Join(warns, "\n")
+	for _, want := range []string{
+		"ar.yaml",
+		"missingZero: lacks ar's zero case, which says other",
+		"offsetMissing: lacks ar's zero case, which says other",
+		"missingZero: lacks lv's zero case, which says other",
+		"missingZero: lacks fr's one case, which says other",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no warning saying %q in\n%s", want, all)
+		}
+	}
+}
+
 // TestCatalogsUpToDate checks the code of every built-in NSGo catalog against
 // what nsgo i18n writes and ensures none emit warnings.
 func TestCatalogsUpToDate(t *testing.T) {

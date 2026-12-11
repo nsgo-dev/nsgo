@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,24 +58,7 @@ func TestSkills(t *testing.T) {
 	}
 
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
-	pkgs := map[string]*types.Package{}
-	lookup := func(name string) *types.Package {
-		if p, ok := pkgs[name]; ok {
-			return p
-		}
-		path := "github.com/nsgo-dev/nsgo"
-		if sub := skillPackages[name]; sub != "" {
-			path += "/" + sub
-		}
-		var p *types.Package
-		if skillAnyTarget[name] {
-			p = skillCheckAllFiles(t, imp, path, skillPackages[name])
-		} else if p, err = imp.Import(path); err != nil {
-			t.Fatalf("import %s: %v", path, err)
-		}
-		pkgs[name] = p
-		return p
-	}
+	lookup := newSkillLookup(t, imp)
 
 	err = filepath.WalkDir("skills", func(file string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(file, ".md") {
@@ -93,21 +77,8 @@ func TestSkills(t *testing.T) {
 				t.Errorf("%s: link to %s: %v", file, m[1], err)
 			}
 		}
-		for _, m := range skillIdent.FindAllStringSubmatch(src, -1) {
-			obj := lookup(m[1]).Scope().Lookup(m[2])
-			if obj == nil {
-				t.Errorf("%s: %s.%s does not exist", file, m[1], m[2])
-				continue
-			}
-			if m[3] != "" && !skillHas(obj.Type(), m[3]) {
-				t.Errorf("%s: %s.%s has no %s", file, m[1], m[2], m[3])
-			}
-		}
-		for _, m := range skillMethod.FindAllStringSubmatch(src, -1) {
-			recv := skillReceiver[m[1]]
-			if obj := lookup(recv[0]).Scope().Lookup(recv[1]); obj == nil || !skillHas(obj.Type(), m[2]) {
-				t.Errorf("%s: %s.%s has no method %s", file, recv[0], recv[1], m[2])
-			}
+		for _, problem := range checkSkillIdentifiers(file, src, lookup) {
+			t.Error(problem)
 		}
 		for _, m := range skillPackage.FindAllStringSubmatch(src, -1) {
 			if info, err := os.Stat(m[1]); err != nil || !info.IsDir() {
@@ -119,6 +90,68 @@ func TestSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSkillsReportsMissingIdentifier(t *testing.T) {
+	t.Chdir(moduleRoot)
+	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
+	lookup := newSkillLookup(t, imp)
+	problems := checkSkillIdentifiers("skills/test/SKILL.md", "Call ui.NoSuchWidget and cx.NoSuchMethod().", lookup)
+	want := []string{
+		"skills/test/SKILL.md: ui.NoSuchWidget does not exist",
+		"skills/test/SKILL.md: core.Scope has no method NoSuchMethod",
+	}
+	for _, w := range want {
+		if !slices.Contains(problems, w) {
+			t.Errorf("problems = %v, want %q", problems, w)
+		}
+	}
+}
+
+func newSkillLookup(t *testing.T, imp types.Importer) func(string) *types.Package {
+	t.Helper()
+	pkgs := map[string]*types.Package{}
+	return func(name string) *types.Package {
+		if p, ok := pkgs[name]; ok {
+			return p
+		}
+		path := "github.com/nsgo-dev/nsgo"
+		if sub := skillPackages[name]; sub != "" {
+			path += "/" + sub
+		}
+		var (
+			p   *types.Package
+			err error
+		)
+		if skillAnyTarget[name] {
+			p = skillCheckAllFiles(t, imp, path, skillPackages[name])
+		} else if p, err = imp.Import(path); err != nil {
+			t.Fatalf("import %s: %v", path, err)
+		}
+		pkgs[name] = p
+		return p
+	}
+}
+
+func checkSkillIdentifiers(file, src string, lookup func(string) *types.Package) []string {
+	var problems []string
+	for _, m := range skillIdent.FindAllStringSubmatch(src, -1) {
+		obj := lookup(m[1]).Scope().Lookup(m[2])
+		if obj == nil {
+			problems = append(problems, file+": "+m[1]+"."+m[2]+" does not exist")
+			continue
+		}
+		if m[3] != "" && !skillHas(obj.Type(), m[3]) {
+			problems = append(problems, file+": "+m[1]+"."+m[2]+" has no "+m[3])
+		}
+	}
+	for _, m := range skillMethod.FindAllStringSubmatch(src, -1) {
+		recv := skillReceiver[m[1]]
+		if obj := lookup(recv[0]).Scope().Lookup(recv[1]); obj == nil || !skillHas(obj.Type(), m[2]) {
+			problems = append(problems, file+": "+recv[0]+"."+recv[1]+" has no method "+m[2])
+		}
+	}
+	return problems
 }
 
 // skillFrontMatter returns the name and description of a SKILL.md.

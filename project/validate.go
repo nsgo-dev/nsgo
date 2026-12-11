@@ -326,7 +326,87 @@ func (c *Config) validateLicenses() error {
 			return fmt.Errorf("licenses.allow needs exact module paths, got %q", module)
 		}
 	}
+	for i := range c.Licenses.Notices {
+		notice := &c.Licenses.Notices[i]
+		if _, err := ValidateLicenseNotice(c.Dir, *notice); err != nil {
+			return fmt.Errorf("licenses.notices[%d]: %w", i, err)
+		}
+		if notice.Path != "" {
+			notice.Path = path.Clean(notice.Path)
+		}
+		notice.Name = strings.TrimSpace(notice.Name)
+		notice.License = strings.TrimSpace(notice.License)
+		notice.Author = strings.TrimSpace(notice.Author)
+		notice.Source = strings.TrimSpace(notice.Source)
+	}
 	return nil
+}
+
+// ValidateLicenseNotice checks one licenses.notices entry. When notice.Path is
+// non-empty and dir is non-empty, it resolves the path inside dir, verifies
+// that it names an existing regular file, refuses symlinks that escape dir,
+// and returns the resolved path on disk.
+func ValidateLicenseNotice(dir string, notice LicenseNotice) (string, error) {
+	for _, field := range []struct{ name, value string }{
+		{"name", notice.Name},
+		{"license", notice.License},
+		{"author", notice.Author},
+		{"source", notice.Source},
+	} {
+		if strings.ContainsAny(field.value, "\x00\r\n") {
+			return "", fmt.Errorf("%s contains a NUL or line break", field.name)
+		}
+	}
+	if strings.ContainsRune(notice.Text, '\x00') {
+		return "", errors.New("text contains a NUL byte")
+	}
+	name := strings.TrimSpace(notice.Name)
+	license := strings.TrimSpace(notice.License)
+	author := strings.TrimSpace(notice.Author)
+	source := strings.TrimSpace(notice.Source)
+	rawPath := notice.Path
+	if rawPath == "" && name == "" {
+		return "", errors.New("set path for a notice file, or name and license for a structured notice")
+	}
+	if name == "" && (license != "" || author != "" || source != "" || strings.TrimSpace(notice.Text) != "") {
+		return "", errors.New("name is required when license, author, source or text is set")
+	}
+	if name != "" && license == "" {
+		return "", fmt.Errorf("license is required for %q", name)
+	}
+	if rawPath == "" {
+		return "", nil
+	}
+	if strings.TrimSpace(rawPath) != rawPath || strings.ContainsAny(rawPath, "\\\x00\r\n") || !filepath.IsLocal(rawPath) || filepath.Clean(rawPath) == "." {
+		return "", fmt.Errorf("path %q must be a file path inside the project", rawPath)
+	}
+	if dir == "" {
+		return "", nil
+	}
+	full := filepath.Join(dir, filepath.FromSlash(rawPath))
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", fmt.Errorf("path %q: %w", rawPath, err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("path %q is a directory; want a file", rawPath)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("path %q must be a regular file", rawPath)
+	}
+	realRoot, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("path %q: %w", rawPath, err)
+	}
+	realFile, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", fmt.Errorf("path %q: %w", rawPath, err)
+	}
+	relPath, err := filepath.Rel(realRoot, realFile)
+	if err != nil || !filepath.IsLocal(relPath) {
+		return "", fmt.Errorf("path %q resolves outside the project", rawPath)
+	}
+	return realFile, nil
 }
 
 // ValidateWebURL checks that raw is empty or an absolute http or https URL

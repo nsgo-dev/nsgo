@@ -176,11 +176,26 @@ type Widget struct {
 	Title string `yaml:"title"`
 }
 
-// LicensePolicy configures third-party license notice checks during builds.
+// LicensePolicy configures third-party license notice checks and extra asset
+// notices during builds.
 type LicensePolicy struct {
-	Unknown  string   `yaml:"unknown"`
-	Copyleft string   `yaml:"copyleft"`
-	Allow    []string `yaml:"allow"`
+	Unknown  string          `yaml:"unknown"`
+	Copyleft string          `yaml:"copyleft"`
+	Allow    []string        `yaml:"allow"`
+	Notices  []LicenseNotice `yaml:"notices"`
+}
+
+// LicenseNotice declares a third-party notice for non-Go assets bundled with
+// the app (such as 3D models, textures, fonts or audio). Set Path alone to
+// append a notice file verbatim, or set Name and License (with optional
+// Author, Source, Text and Path) for a structured attribution entry.
+type LicenseNotice struct {
+	Path    string `yaml:"path"`
+	Name    string `yaml:"name"`
+	License string `yaml:"license"`
+	Author  string `yaml:"author"`
+	Source  string `yaml:"source"`
+	Text    string `yaml:"text"`
 }
 
 // LaunchScreen configures standalone iOS and Android launch screen artwork and the web's loading page.

@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -100,6 +101,13 @@ func TestJavaProtocolMatchesTheDriver(t *testing.T) {
 func driverProtocolConstants(t *testing.T) *types.Package {
 	t.Helper()
 	testhost.RequireSource(t)
+	if build.Default.GOROOT == "" {
+		if out, err := exec.Command("go", "env", "GOROOT").Output(); err == nil {
+			if root := strings.TrimSpace(string(out)); root != "" {
+				build.Default.GOROOT = root
+			}
+		}
+	}
 	fset := token.NewFileSet()
 	dir := filepath.Join("..", "..", "driver")
 	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
