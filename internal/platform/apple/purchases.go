@@ -154,7 +154,7 @@ func HandlePurchase(it *driver.MountItem, anchor objc.ID, dispatch func(driver.E
 		return
 	}
 	r := it.Purchase()
-	req := storeKitRequest{Command: r.Command.String(), IDs: r.IDs, Product: r.Product, AccountToken: r.AccountToken, Quantity: r.Quantity, Transaction: r.Transaction, Presentation: uint64(anchor)}
+	req := storeKitRequest{Command: r.Command.String(), IDs: r.IDs, Product: r.Product, AccountToken: r.AccountToken, Quantity: r.Quantity, Transaction: r.Transaction, GroupID: r.GroupID, Presentation: uint64(anchor)}
 	if o := r.Offer; o != nil {
 		req.Offer = &storeKitOffer{ID: o.ID, KeyID: o.KeyID, Nonce: o.Nonce, Signature: o.Signature, Timestamp: o.Timestamp}
 	}
@@ -186,6 +186,7 @@ type storeKitRequest struct {
 	Quantity     int            `json:"quantity,omitempty"`
 	Offer        *storeKitOffer `json:"offer,omitempty"`
 	Transaction  string         `json:"transaction,omitempty"`
+	GroupID      string         `json:"groupID,omitempty"`
 	Presentation uint64         `json:"presentation,omitempty"`
 }
 
@@ -200,30 +201,49 @@ type storeKitOffer struct {
 
 // storeKitAnswer is the library's answer; its products read as driver's do.
 type storeKitAnswer struct {
-	Error        string                `json:"error"`
-	Message      string                `json:"message"`
-	Products     []driver.Product      `json:"products"`
-	Transaction  *storeKitTransaction  `json:"transaction"`
-	Transactions []storeKitTransaction `json:"transactions"`
-	RefundStatus string                `json:"refundStatus"`
+	Error                string                       `json:"error"`
+	Message              string                       `json:"message"`
+	Products             []driver.Product             `json:"products"`
+	Transaction          *storeKitTransaction         `json:"transaction"`
+	Transactions         []storeKitTransaction        `json:"transactions"`
+	RefundStatus         string                       `json:"refundStatus"`
+	SubscriptionStatuses []storeKitSubscriptionStatus `json:"subscriptionStatuses"`
+}
+
+type storeKitTransactionOffer struct {
+	Type        string `json:"type"`
+	ID          string `json:"id"`
+	PaymentMode string `json:"paymentMode"`
 }
 
 // storeKitTransaction is a transaction as the library writes it, its dates in milliseconds since the Unix epoch.
 type storeKitTransaction struct {
-	ID           string `json:"id"`
-	OriginalID   string `json:"originalID"`
-	ProductID    string `json:"productID"`
-	ProductType  string `json:"productType"`
-	PurchaseDate int64  `json:"purchaseDate"`
-	Expiration   *int64 `json:"expirationDate"`
-	Revocation   *int64 `json:"revocationDate"`
-	Quantity     int    `json:"quantity"`
-	AccountToken string `json:"accountToken"`
-	FamilyShared bool   `json:"familyShared"`
-	Upgraded     bool   `json:"upgraded"`
-	Environment  string `json:"environment"`
-	Signed       string `json:"signed"`
-	Verified     bool   `json:"verified"`
+	ID           string                    `json:"id"`
+	OriginalID   string                    `json:"originalID"`
+	ProductID    string                    `json:"productID"`
+	ProductType  string                    `json:"productType"`
+	PurchaseDate int64                     `json:"purchaseDate"`
+	Expiration   *int64                    `json:"expirationDate"`
+	Revocation   *int64                    `json:"revocationDate"`
+	Quantity     int                       `json:"quantity"`
+	AccountToken string                    `json:"accountToken"`
+	FamilyShared bool                      `json:"familyShared"`
+	Upgraded     bool                      `json:"upgraded"`
+	Environment  string                    `json:"environment"`
+	Offer        *storeKitTransactionOffer `json:"offer"`
+	Signed       string                    `json:"signed"`
+	Verified     bool                      `json:"verified"`
+}
+
+type storeKitSubscriptionStatus struct {
+	State             string              `json:"state"`
+	WillAutoRenew     bool                `json:"willAutoRenew"`
+	RenewsToProductID string              `json:"renewsToProductID"`
+	ExpirationReason  string              `json:"expirationReason"`
+	GracePeriodEnd    *int64              `json:"gracePeriodEnd"`
+	Transaction       storeKitTransaction `json:"transaction"`
+	SignedRenewalInfo string              `json:"signedRenewalInfo"`
+	Verified          bool                `json:"verified"`
 }
 
 func (a *storeKitAnswer) driver() *driver.PurchaseAnswer {
@@ -234,15 +254,39 @@ func (a *storeKitAnswer) driver() *driver.PurchaseAnswer {
 	for _, t := range a.Transactions {
 		out.Transactions = append(out.Transactions, *t.driver())
 	}
+	for _, s := range a.SubscriptionStatuses {
+		out.SubscriptionStatuses = append(out.SubscriptionStatuses, s.driver())
+	}
 	return out
 }
 
 func (t *storeKitTransaction) driver() *driver.Transaction {
-	return &driver.Transaction{
+	tr := &driver.Transaction{
 		ID: t.ID, OriginalID: t.OriginalID, ProductID: t.ProductID, ProductType: driver.ProductType(t.ProductType),
 		PurchaseDate: time.UnixMilli(t.PurchaseDate), ExpirationDate: unixMilli(t.Expiration), RevocationDate: unixMilli(t.Revocation),
 		Quantity: t.Quantity, AccountToken: t.AccountToken, FamilyShared: t.FamilyShared, Upgraded: t.Upgraded,
 		Environment: t.Environment, Signed: t.Signed, Verified: t.Verified,
+	}
+	if o := t.Offer; o != nil {
+		tr.Offer = &driver.TransactionOffer{
+			Type:        driver.OfferType(o.Type),
+			ID:          o.ID,
+			PaymentMode: driver.OfferPaymentMode(o.PaymentMode),
+		}
+	}
+	return tr
+}
+
+func (s *storeKitSubscriptionStatus) driver() driver.SubscriptionStatus {
+	return driver.SubscriptionStatus{
+		State:             driver.RenewalState(s.State),
+		WillAutoRenew:     s.WillAutoRenew,
+		RenewsToProductID: s.RenewsToProductID,
+		ExpirationReason:  s.ExpirationReason,
+		GracePeriodEnd:    unixMilli(s.GracePeriodEnd),
+		Transaction:       *s.Transaction.driver(),
+		SignedRenewalInfo: s.SignedRenewalInfo,
+		Verified:          s.Verified,
 	}
 }
 

@@ -47,6 +47,19 @@ public interface NsgoBillingBridge {
     String OFFER_PAY_AS_YOU_GO = "payAsYouGo";
     String OFFER_PAY_UP_FRONT = "payUpFront";
 
+    // Transaction offer types matching core.OfferType.
+    String OFFER_INTRODUCTORY = "introductory";
+    String OFFER_PROMOTIONAL = "promotional";
+    String OFFER_CODE = "code";
+    String OFFER_WIN_BACK = "winBack";
+
+    // Subscription renewal states matching core.RenewalState.
+    String RENEWAL_SUBSCRIBED = "subscribed";
+    String RENEWAL_EXPIRED = "expired";
+    String RENEWAL_IN_BILLING_RETRY = "inBillingRetry";
+    String RENEWAL_IN_GRACE_PERIOD = "inGracePeriod";
+    String RENEWAL_REVOKED = "revoked";
+
     // Refund statuses matching core.RefundStatus.
     String REFUND_SUCCESS = "success";
     String REFUND_CANCELLED = "cancelled";
@@ -91,6 +104,15 @@ public interface NsgoBillingBridge {
         callback.onError(ERROR_UNAVAILABLE, "Google Play does not provide an in-app refund sheet");
     }
 
+    /**
+     * Returns renewal statuses for the subscriptions in groupId. On Google Play, map
+     * Purchase.isAutoRenewing() to SubscriptionStatus.willAutoRenew and leave fields
+     * Play does not expose at their zero values.
+     */
+    default void subscriptionStatus(String groupId, SubscriptionStatusesCallback callback) {
+        callback.onError(ERROR_UNAVAILABLE, "subscription status is not implemented by the billing bridge");
+    }
+
     /** Receives asynchronous transaction updates for core.Scope.OnPurchaseUpdate. */
     interface TransactionUpdateListener {
         void onTransactionUpdate(Transaction transaction);
@@ -123,6 +145,12 @@ public interface NsgoBillingBridge {
     /** Callback for {@link #requestRefund(Activity, String, RefundCallback)}. */
     interface RefundCallback {
         void onSuccess(String refundStatus);
+        void onError(String errorCode, String message);
+    }
+
+    /** Callback for {@link #subscriptionStatus(String, SubscriptionStatusesCallback)}. */
+    interface SubscriptionStatusesCallback {
+        void onSuccess(List<SubscriptionStatus> statuses);
         void onError(String errorCode, String message);
     }
 
@@ -277,6 +305,19 @@ public interface NsgoBillingBridge {
         }
     }
 
+    /** Subscription offer that a transaction used, matching core.TransactionOffer (null on Play Billing, which does not expose it on Purchase). */
+    final class TransactionOffer {
+        public final String type;
+        public final String id;
+        public final String paymentMode;
+
+        public TransactionOffer(String type, String id, String paymentMode) {
+            this.type = type == null ? "" : type;
+            this.id = id == null ? "" : id;
+            this.paymentMode = paymentMode == null ? "" : paymentMode;
+        }
+    }
+
     /** Recorded store purchase transaction returned to Go as core.Transaction. */
     final class Transaction {
         public final String id;
@@ -294,8 +335,11 @@ public interface NsgoBillingBridge {
         public final boolean familyShared;
         public final boolean upgraded;
         public final String environment;
+        /** Offer used by this transaction, or null when none applied or unsupported by the store (Play Billing). */
+        public final TransactionOffer offer;
         /** Play purchase token (or store-signed receipt) sent to the app's server for verification. */
         public final String signed;
+        /** Whether the bridge verified the purchase signature on the device; leave false when deferring verification to the app's server. */
         public final boolean verified;
 
         private Transaction(Builder b) {
@@ -311,6 +355,7 @@ public interface NsgoBillingBridge {
             this.familyShared = b.familyShared;
             this.upgraded = b.upgraded;
             this.environment = b.environment;
+            this.offer = b.offer;
             this.signed = b.signed;
             this.verified = b.verified;
         }
@@ -328,6 +373,7 @@ public interface NsgoBillingBridge {
             private boolean familyShared;
             private boolean upgraded;
             private String environment = "";
+            private TransactionOffer offer;
             private String signed = "";
             private boolean verified;
 
@@ -382,8 +428,88 @@ public interface NsgoBillingBridge {
                 return this;
             }
 
+            public Builder offer(TransactionOffer offer) {
+                this.offer = offer;
+                return this;
+            }
+
             public Builder signed(String signed) {
                 this.signed = signed == null ? "" : signed;
+                return this;
+            }
+
+            /** Sets whether the bridge verified the purchase signature on the device; leave false unless verified against your Play license public key. */
+            public Builder verified(boolean verified) {
+                this.verified = verified;
+                return this;
+            }
+
+            public Transaction build() {
+                return new Transaction(this);
+            }
+        }
+    }
+
+    /** Auto-renewable subscription renewal status returned to Go as core.SubscriptionStatus. */
+    final class SubscriptionStatus {
+        public final String state;
+        public final boolean willAutoRenew;
+        public final String renewsToProductId;
+        public final String expirationReason;
+        /** Billing grace period end in milliseconds since Unix epoch (0 for none). */
+        public final long gracePeriodEndMillis;
+        public final Transaction transaction;
+        public final String signedRenewalInfo;
+        public final boolean verified;
+
+        private SubscriptionStatus(Builder b) {
+            this.state = b.state;
+            this.willAutoRenew = b.willAutoRenew;
+            this.renewsToProductId = b.renewsToProductId;
+            this.expirationReason = b.expirationReason;
+            this.gracePeriodEndMillis = b.gracePeriodEndMillis;
+            this.transaction = b.transaction;
+            this.signedRenewalInfo = b.signedRenewalInfo;
+            this.verified = b.verified;
+        }
+
+        public static final class Builder {
+            private final String state;
+            private final Transaction transaction;
+            private boolean willAutoRenew;
+            private String renewsToProductId = "";
+            private String expirationReason = "";
+            private long gracePeriodEndMillis;
+            private String signedRenewalInfo = "";
+            private boolean verified;
+
+            public Builder(String state, Transaction transaction) {
+                this.state = state == null ? "" : state;
+                this.transaction = transaction;
+            }
+
+            public Builder willAutoRenew(boolean willAutoRenew) {
+                this.willAutoRenew = willAutoRenew;
+                return this;
+            }
+
+            public Builder renewsToProductId(String renewsToProductId) {
+                this.renewsToProductId = renewsToProductId == null ? "" : renewsToProductId;
+                return this;
+            }
+
+            public Builder expirationReason(String expirationReason) {
+                this.expirationReason = expirationReason == null ? "" : expirationReason;
+                return this;
+            }
+
+            public Builder gracePeriodEndMillis(long gracePeriodEndMillis) {
+                this.gracePeriodEndMillis = gracePeriodEndMillis;
+                return this;
+            }
+
+            public Builder signedRenewalInfo(String signedRenewalInfo) {
+                this.signedRenewalInfo = signedRenewalInfo == null ? "" : signedRenewalInfo;
                 return this;
             }
 
@@ -392,8 +518,8 @@ public interface NsgoBillingBridge {
                 return this;
             }
 
-            public Transaction build() {
-                return new Transaction(this);
+            public SubscriptionStatus build() {
+                return new SubscriptionStatus(this);
             }
         }
     }

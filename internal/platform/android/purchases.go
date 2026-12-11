@@ -17,6 +17,7 @@ type purchaseWireRequest struct {
 	Quantity     int                `json:"quantity,omitempty"`
 	Offer        *purchaseWireOffer `json:"offer,omitempty"`
 	Transaction  string             `json:"transaction,omitempty"`
+	GroupID      string             `json:"groupID,omitempty"`
 }
 
 type purchaseWireOffer struct {
@@ -28,32 +29,51 @@ type purchaseWireOffer struct {
 }
 
 type purchaseWireReply struct {
-	Surface      uint32                    `json:"surface,omitempty"`
-	Count        uint32                    `json:"count,omitempty"`
-	Update       bool                      `json:"update,omitempty"`
-	Error        string                    `json:"error,omitempty"`
-	Message      string                    `json:"message,omitempty"`
-	Products     []driver.Product          `json:"products,omitempty"`
-	Transaction  *purchaseWireTransaction  `json:"transaction,omitempty"`
-	Transactions []purchaseWireTransaction `json:"transactions,omitempty"`
-	RefundStatus string                    `json:"refundStatus,omitempty"`
+	Surface              uint32                           `json:"surface,omitempty"`
+	Count                uint32                           `json:"count,omitempty"`
+	Update               bool                             `json:"update,omitempty"`
+	Error                string                           `json:"error,omitempty"`
+	Message              string                           `json:"message,omitempty"`
+	Products             []driver.Product                 `json:"products,omitempty"`
+	Transaction          *purchaseWireTransaction         `json:"transaction,omitempty"`
+	Transactions         []purchaseWireTransaction        `json:"transactions,omitempty"`
+	RefundStatus         string                           `json:"refundStatus,omitempty"`
+	SubscriptionStatuses []purchaseWireSubscriptionStatus `json:"subscriptionStatuses,omitempty"`
+}
+
+type purchaseWireTransactionOffer struct {
+	Type        string `json:"type"`
+	ID          string `json:"id,omitempty"`
+	PaymentMode string `json:"paymentMode,omitempty"`
 }
 
 type purchaseWireTransaction struct {
-	ID           string `json:"id"`
-	OriginalID   string `json:"originalID,omitempty"`
-	ProductID    string `json:"productID"`
-	ProductType  string `json:"productType"`
-	PurchaseDate int64  `json:"purchaseDate,omitempty"`
-	Expiration   *int64 `json:"expirationDate,omitempty"`
-	Revocation   *int64 `json:"revocationDate,omitempty"`
-	Quantity     int    `json:"quantity,omitempty"`
-	AccountToken string `json:"accountToken,omitempty"`
-	FamilyShared bool   `json:"familyShared,omitempty"`
-	Upgraded     bool   `json:"upgraded,omitempty"`
-	Environment  string `json:"environment,omitempty"`
-	Signed       string `json:"signed,omitempty"`
-	Verified     bool   `json:"verified,omitempty"`
+	ID           string                        `json:"id"`
+	OriginalID   string                        `json:"originalID,omitempty"`
+	ProductID    string                        `json:"productID"`
+	ProductType  string                        `json:"productType"`
+	PurchaseDate int64                         `json:"purchaseDate,omitempty"`
+	Expiration   *int64                        `json:"expirationDate,omitempty"`
+	Revocation   *int64                        `json:"revocationDate,omitempty"`
+	Quantity     int                           `json:"quantity,omitempty"`
+	AccountToken string                        `json:"accountToken,omitempty"`
+	FamilyShared bool                          `json:"familyShared,omitempty"`
+	Upgraded     bool                          `json:"upgraded,omitempty"`
+	Environment  string                        `json:"environment,omitempty"`
+	Offer        *purchaseWireTransactionOffer `json:"offer,omitempty"`
+	Signed       string                        `json:"signed,omitempty"`
+	Verified     bool                          `json:"verified,omitempty"`
+}
+
+type purchaseWireSubscriptionStatus struct {
+	State             string                  `json:"state"`
+	WillAutoRenew     bool                    `json:"willAutoRenew,omitempty"`
+	RenewsToProductID string                  `json:"renewsToProductID,omitempty"`
+	ExpirationReason  string                  `json:"expirationReason,omitempty"`
+	GracePeriodEnd    *int64                  `json:"gracePeriodEnd,omitempty"`
+	Transaction       purchaseWireTransaction `json:"transaction"`
+	SignedRenewalInfo string                  `json:"signedRenewalInfo,omitempty"`
+	Verified          bool                    `json:"verified,omitempty"`
 }
 
 func encodePurchaseRequest(surfaceID, count uint32, r *driver.PurchaseRequest) ([]byte, error) {
@@ -66,6 +86,7 @@ func encodePurchaseRequest(surfaceID, count uint32, r *driver.PurchaseRequest) (
 		AccountToken: r.AccountToken,
 		Quantity:     r.Quantity,
 		Transaction:  r.Transaction,
+		GroupID:      r.GroupID,
 	}
 	if o := r.Offer; o != nil {
 		req.Offer = &purchaseWireOffer{
@@ -105,11 +126,17 @@ func decodePurchaseReply(payload []byte) (uint32, driver.Event, bool) {
 			ans.Transactions = append(ans.Transactions, *r.Transactions[i].driver())
 		}
 	}
+	if len(r.SubscriptionStatuses) > 0 {
+		ans.SubscriptionStatuses = make([]driver.SubscriptionStatus, 0, len(r.SubscriptionStatuses))
+		for i := range r.SubscriptionStatuses {
+			ans.SubscriptionStatuses = append(ans.SubscriptionStatuses, r.SubscriptionStatuses[i].driver())
+		}
+	}
 	return r.Surface, driver.Event{Kind: driver.EventPurchase, Count: r.Count, Data: ans}, true
 }
 
 func (t *purchaseWireTransaction) driver() *driver.Transaction {
-	return &driver.Transaction{
+	tr := &driver.Transaction{
 		ID:             t.ID,
 		OriginalID:     t.OriginalID,
 		ProductID:      t.ProductID,
@@ -124,6 +151,27 @@ func (t *purchaseWireTransaction) driver() *driver.Transaction {
 		Environment:    t.Environment,
 		Signed:         t.Signed,
 		Verified:       t.Verified,
+	}
+	if o := t.Offer; o != nil {
+		tr.Offer = &driver.TransactionOffer{
+			Type:        driver.OfferType(o.Type),
+			ID:          o.ID,
+			PaymentMode: driver.OfferPaymentMode(o.PaymentMode),
+		}
+	}
+	return tr
+}
+
+func (s *purchaseWireSubscriptionStatus) driver() driver.SubscriptionStatus {
+	return driver.SubscriptionStatus{
+		State:             driver.RenewalState(s.State),
+		WillAutoRenew:     s.WillAutoRenew,
+		RenewsToProductID: s.RenewsToProductID,
+		ExpirationReason:  s.ExpirationReason,
+		GracePeriodEnd:    unixMilliPtr(s.GracePeriodEnd),
+		Transaction:       *s.Transaction.driver(),
+		SignedRenewalInfo: s.SignedRenewalInfo,
+		Verified:          s.Verified,
 	}
 }
 

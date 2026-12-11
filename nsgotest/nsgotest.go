@@ -478,13 +478,15 @@ type App struct {
 	AppleSignIns          []AppleSignInRequest
 	AppleSignIn           func(r AppleSignInRequest) (core.AppleCredential, error)
 	AppleCredentialStates map[string]core.AppleCredentialState
-	// Products are what the store sells where the environment says Purchases. PurchaseRequests are the in-app purchase requests the app made, oldest first. PurchaseAnswer answers each purchase with the transaction the user buys, or an error, core.PurchaseCancelled for a user who closes the sheet and core.PurchasePending for one waiting for approval; without it a product among Products is bought and any other fails. A transaction bought joins Unfinished, and Entitlements unless consumable; FinishTransaction takes it out of Unfinished into Finished, by ID, and CurrentEntitlements answers Entitlements. SyncAnswer is what SyncPurchases answers, nil by default; ManageSubscriptionsError answers ManageSubscriptions, nil by default; RefundError fails RequestRefund and otherwise RefundStatus answers it, core.RefundSuccess by default. UpdatePurchase delivers a transaction as the store does one made outside the app, and UnfinishedTransactions those the store hands the app as it starts.
+	// Products are what the store sells where the environment says Purchases. PurchaseRequests are the in-app purchase requests the app made, oldest first. PurchaseAnswer answers each purchase with the transaction the user buys, or an error, core.PurchaseCancelled for a user who closes the sheet and core.PurchasePending for one waiting for approval; without it a product among Products is bought and any other fails. A transaction bought joins Unfinished, and Entitlements unless consumable; FinishTransaction takes it out of Unfinished into Finished, by ID, and CurrentEntitlements answers Entitlements. When a synthesized transaction has an empty Signed string, a placeholder signature is filled in and Verified is set to true; set Signed explicitly with Verified false (or use the Entitlements / UnfinishedTransactions options) to test unverified transactions. SubscriptionStatuses answers SubscriptionStatus by group ID unless SubscriptionStatusError is set. SyncAnswer is what SyncPurchases answers, nil by default; ManageSubscriptionsError answers ManageSubscriptions, nil by default; RefundError fails RequestRefund and otherwise RefundStatus answers it, core.RefundSuccess by default. UpdatePurchase delivers a transaction as the store does one made outside the app, and UnfinishedTransactions those the store hands the app as it starts.
 	Products                 []core.Product
 	PurchaseRequests         []PurchaseRequest
 	PurchaseAnswer           func(r PurchaseRequest) (core.Transaction, error)
 	Unfinished               []core.Transaction
 	Entitlements             []core.Transaction
 	Finished                 []string
+	SubscriptionStatuses     map[string][]core.SubscriptionStatus
+	SubscriptionStatusError  error
 	SyncAnswer               error
 	ManageSubscriptionsError error
 	RefundStatus             core.RefundStatus

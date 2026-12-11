@@ -184,6 +184,35 @@ final class Purchases {
                     });
                     return;
                 }
+                case "subscriptionStatus": {
+                    String groupId = cmd.optString("groupID", "");
+                    bridge.subscriptionStatus(groupId, new NsgoBillingBridge.SubscriptionStatusesCallback() {
+                        @Override
+                        public void onSuccess(List<NsgoBillingBridge.SubscriptionStatus> statuses) {
+                            if (!replied.compareAndSet(false, true)) return;
+                            try {
+                                JSONObject out = baseReply(replySurface, replyCount);
+                                JSONArray arr = new JSONArray();
+                                if (statuses != null) {
+                                    for (NsgoBillingBridge.SubscriptionStatus s : statuses) {
+                                        if (s != null) arr.put(subscriptionStatusToJSON(s));
+                                    }
+                                }
+                                out.put("subscriptionStatuses", arr);
+                                reporter.report(out.toString().getBytes(StandardCharsets.UTF_8));
+                            } catch (Throwable t) {
+                                replyError(reporter, replySurface, replyCount, NsgoBillingBridge.ERROR_FAILED, messageOf(t));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String errorCode, String message) {
+                            if (!replied.compareAndSet(false, true)) return;
+                            replyError(reporter, replySurface, replyCount, normalizeError(errorCode), message);
+                        }
+                    });
+                    return;
+                }
                 default:
                     replyError(reporter, surface, count, NsgoBillingBridge.ERROR_FAILED, "unknown purchase command: " + command);
             }
@@ -337,8 +366,30 @@ final class Purchases {
         if (t.familyShared) out.put("familyShared", true);
         if (t.upgraded) out.put("upgraded", true);
         if (!t.environment.isEmpty()) out.put("environment", t.environment);
+        if (t.offer != null) out.put("offer", transactionOfferToJSON(t.offer));
         if (!t.signed.isEmpty()) out.put("signed", t.signed);
         if (t.verified) out.put("verified", true);
+        return out;
+    }
+
+    private static JSONObject transactionOfferToJSON(NsgoBillingBridge.TransactionOffer o) throws JSONException {
+        JSONObject out = new JSONObject();
+        out.put("type", o.type);
+        if (!o.id.isEmpty()) out.put("id", o.id);
+        if (!o.paymentMode.isEmpty()) out.put("paymentMode", o.paymentMode);
+        return out;
+    }
+
+    private static JSONObject subscriptionStatusToJSON(NsgoBillingBridge.SubscriptionStatus s) throws JSONException {
+        JSONObject out = new JSONObject();
+        out.put("state", s.state);
+        if (s.willAutoRenew) out.put("willAutoRenew", true);
+        if (!s.renewsToProductId.isEmpty()) out.put("renewsToProductID", s.renewsToProductId);
+        if (!s.expirationReason.isEmpty()) out.put("expirationReason", s.expirationReason);
+        if (s.gracePeriodEndMillis != 0L) out.put("gracePeriodEnd", s.gracePeriodEndMillis);
+        if (s.transaction != null) out.put("transaction", transactionToJSON(s.transaction));
+        if (!s.signedRenewalInfo.isEmpty()) out.put("signedRenewalInfo", s.signedRenewalInfo);
+        if (s.verified) out.put("verified", true);
         return out;
     }
 }

@@ -136,9 +136,9 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 ```
 
 - 显示商店给出的 `DisplayPrice`，不要用自己的价格。
-- 把每笔交易的 `Signed` 发给服务器校验，发货后再 `FinishTransaction`。
+- 未通过设备验签的交易仍会以 `t.Verified == false` 传回，以便服务端拿到 `t.Signed`：无服务端、直接在设备端解锁的应用必须检查 `t.Verified`（订阅状态还需检查 `s.Verified && s.Transaction.Verified`）；有服务端的应用把 `t.Signed`（以及续订信息的 `s.SignedRenewalInfo`）发给服务端校验，发货后再调用 `FinishTransaction`。
 - 启动时注册 `OnPurchaseUpdate`：它会收到续订、审批、退款和未完成的交易。
-- `cx.CurrentEntitlements` 说明用户拥有什么；"恢复购买"按钮调用 `cx.SyncPurchases`。
+- `cx.CurrentEntitlements` 说明用户拥有什么，`cx.SubscriptionStatus` 返回订阅组的自动续订、宽限期、扣款重试、过期和撤销状态（Google Play 仅将 `Purchase.isAutoRenewing()` 映射到 `WillAutoRenew`，客户端未提供的 `Transaction.Offer`、`RenewsToProductID`、`ExpirationReason`、`GracePeriodEnd` 和 `SignedRenewalInfo` 保持零值）；"恢复购买"按钮调用 `cx.SyncPurchases`。
 - `cx.ManageSubscriptions` 和 `cx.RequestRefund` 打开 Apple 的界面。
 
 Android、Windows、Linux 和 Web 目前返回 `PurchasesUnavailable`。测试用 `nsgotest.Products` 和 `PurchaseAnswer` 代替商店。

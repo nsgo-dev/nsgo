@@ -11,9 +11,24 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// UnfinishedTransactions starts the app with transactions it has not finished, as if bought in an earlier run: where the environment says Purchases, the store hands each to OnPurchaseUpdate as the app starts, as StoreKit does, and they stay in Unfinished until the app finishes them.
+// UnfinishedTransactions starts the app with transactions it has not finished, as if bought in an earlier run: where the environment says Purchases, the store hands each to OnPurchaseUpdate as the app starts, as StoreKit does, and they stay in Unfinished until the app finishes them. Each transaction's fields (including Verified: false) are preserved as given.
 func UnfinishedTransactions(txs ...core.Transaction) Option {
 	return func(a *App) { a.Unfinished = append(a.Unfinished, txs...) }
+}
+
+// Entitlements starts the app with transactions the store already reports from CurrentEntitlements, before the first view builds. Each transaction's fields are preserved as given, so tests can pass Verified: false to verify that on-device unlocking rejects unverified entitlements, or set Offer to test offer-period transactions.
+func Entitlements(txs ...core.Transaction) Option {
+	return func(a *App) { a.Entitlements = append(a.Entitlements, txs...) }
+}
+
+// SubscriptionStatuses starts the app with subscription renewal statuses answered by SubscriptionStatus for groupID.
+func SubscriptionStatuses(groupID string, statuses ...core.SubscriptionStatus) Option {
+	return func(a *App) {
+		if a.SubscriptionStatuses == nil {
+			a.SubscriptionStatuses = map[string][]core.SubscriptionStatus{}
+		}
+		a.SubscriptionStatuses[groupID] = append(a.SubscriptionStatuses[groupID], statuses...)
+	}
 }
 
 // launchPurchases delivers the unfinished transactions as updates, as the store does as the app starts.
@@ -63,7 +78,13 @@ func (a *App) purchase(id uint32, r driver.PurchaseRequest) {
 		a.Unfinished = slices.Delete(a.Unfinished, i, i+1)
 		a.Finished = append(a.Finished, r.Transaction)
 	case driver.PurchaseEntitlements:
-		answer.Transactions = slices.Clone(a.Entitlements)
+		answer.Transactions = cloneTransactions(a.Entitlements)
+	case driver.PurchaseSubscriptionStatus:
+		if a.SubscriptionStatusError != nil {
+			answer.Error, answer.Message = purchaseErrorCode(a.SubscriptionStatusError)
+			break
+		}
+		answer.SubscriptionStatuses = cloneSubscriptionStatuses(a.SubscriptionStatuses[r.GroupID])
 	case driver.PurchaseSync:
 		if a.SyncAnswer != nil {
 			answer.Error, answer.Message = purchaseErrorCode(a.SyncAnswer)
@@ -129,6 +150,10 @@ func (a *App) recordTransaction(tr core.Transaction) core.Transaction {
 		tr.Signed = "nsgotest." + tr.ID
 		tr.Verified = true
 	}
+	if tr.Offer != nil {
+		offer := *tr.Offer
+		tr.Offer = &offer
+	}
 	a.Unfinished = append(slices.DeleteFunc(a.Unfinished, func(o core.Transaction) bool { return o.ID == tr.ID }), tr)
 	if tr.ProductType != core.ProductConsumable {
 		a.Entitlements = slices.DeleteFunc(a.Entitlements, func(o core.Transaction) bool { return o.ProductID == tr.ProductID })
@@ -163,4 +188,32 @@ func purchaseErrorCode(err error) (code, message string) {
 		return driver.PurchaseFailed, ""
 	}
 	return driver.PurchaseFailed, strings.TrimPrefix(err.Error(), core.PurchaseFailed.Error()+": ")
+}
+
+func cloneTransactions(txs []core.Transaction) []core.Transaction {
+	if len(txs) == 0 {
+		return nil
+	}
+	out := slices.Clone(txs)
+	for i := range out {
+		if out[i].Offer != nil {
+			offer := *out[i].Offer
+			out[i].Offer = &offer
+		}
+	}
+	return out
+}
+
+func cloneSubscriptionStatuses(statuses []core.SubscriptionStatus) []core.SubscriptionStatus {
+	if len(statuses) == 0 {
+		return nil
+	}
+	out := slices.Clone(statuses)
+	for i := range out {
+		if out[i].Transaction.Offer != nil {
+			offer := *out[i].Transaction.Offer
+			out[i].Transaction.Offer = &offer
+		}
+	}
+	return out
 }

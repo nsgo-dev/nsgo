@@ -176,6 +176,33 @@ public final class PurchasesCheck {
                     callback.onSuccess(REFUND_SUCCESS);
                 }
             }
+
+            @Override
+            public void subscriptionStatus(String groupId, SubscriptionStatusesCallback callback) {
+                if (!"base-monthly".equals(groupId)) {
+                    callback.onError(ERROR_FAILED, "unknown group " + groupId);
+                    return;
+                }
+                NsgoBillingBridge.Transaction tx = new NsgoBillingBridge.Transaction.Builder(
+                        "GPA.3311-2222-3333-44444", "com.example.pro.monthly", PRODUCT_AUTO_RENEWABLE)
+                        .purchaseDateMillis(1733800000000L)
+                        .expirationDateMillis(1736478400000L)
+                        .quantity(1)
+                        .environment("Production")
+                        .offer(new NsgoBillingBridge.TransactionOffer(OFFER_INTRODUCTORY, "", OFFER_FREE_TRIAL))
+                        .signed("play-purchase-token-status")
+                        .verified(false)
+                        .build();
+                NsgoBillingBridge.SubscriptionStatus cancelledActive = new NsgoBillingBridge.SubscriptionStatus.Builder(RENEWAL_SUBSCRIBED, tx)
+                        .willAutoRenew(false)
+                        .renewsToProductId("com.example.pro.monthly")
+                        .expirationReason("autoRenewDisabled")
+                        .gracePeriodEndMillis(1736996800000L)
+                        .signedRenewalInfo("play-renewal-info")
+                        .verified(false)
+                        .build();
+                callback.onSuccess(Collections.singletonList(cancelledActive));
+            }
         };
 
         Purchases.ActivityProvider activities = surfaceId -> surfaceId == 7 ? surface7Activity : surface0Activity;

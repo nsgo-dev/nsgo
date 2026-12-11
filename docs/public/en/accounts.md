@@ -141,10 +141,49 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 })
 ```
 
+Apps without a server that unlock directly on the device must check `t.Verified`, and can call `cx.SubscriptionStatus` to tell whether a subscription will renew, expire, or needs a payment update:
+
+```go
+cx.CurrentEntitlements(func(txs []core.Transaction, err error) {
+	if err != nil {
+		return
+	}
+	for _, t := range txs {
+		if !t.Verified {
+			continue // StoreKit answered .unverified; do not unlock on-device
+		}
+		if t.ProductID == "com.example.pro.monthly" {
+			pro.Set(true)
+		}
+	}
+})
+cx.SubscriptionStatus(groupID, func(statuses []core.SubscriptionStatus, err error) {
+	if err != nil {
+		return
+	}
+	for _, s := range statuses {
+		if !s.Verified || !s.Transaction.Verified {
+			continue
+		}
+		date := s.Transaction.ExpirationDate.Format("Jan 2")
+		switch {
+		case s.State == core.RenewalInBillingRetry || s.State == core.RenewalInGracePeriod:
+			statusLabel.Set("Payment issue — update your billing method")
+		case s.State == core.RenewalSubscribed && s.Transaction.Offer != nil && s.Transaction.Offer.PaymentMode == core.OfferFreeTrial:
+			statusLabel.Set("Free trial ends on " + date)
+		case s.State == core.RenewalSubscribed && s.WillAutoRenew:
+			statusLabel.Set("Renews on " + date)
+		case s.State == core.RenewalSubscribed:
+			statusLabel.Set("Expires on " + date)
+		}
+	}
+})
+```
+
 - Show the store's `DisplayPrice`, never your own.
-- Send each transaction's `Signed` to your server to verify (StoreKit's JWS on Apple, the Play purchase token on Android), deliver, then call `cx.FinishTransaction`.
+- Unverified transactions are passed through with `t.Verified == false` so servers still receive `t.Signed`: apps that unlock on the device without a server must check `t.Verified` (and `s.Verified && s.Transaction.Verified` for `SubscriptionStatus`), while server-backed apps verify `t.Signed` (StoreKit's JWS on Apple, the Play purchase token on Android) and `s.SignedRenewalInfo` on their server, deliver, then call `cx.FinishTransaction`.
 - Register `OnPurchaseUpdate` at launch: it gets renewals, approvals, refunds and unfinished transactions.
-- `cx.CurrentEntitlements` says what the user owns; a Restore button calls `cx.SyncPurchases`.
+- `cx.CurrentEntitlements` says what the user owns; `cx.SubscriptionStatus` reports auto-renewal, billing-retry, grace-period, expired and revoked state for a subscription group; a Restore button calls `cx.SyncPurchases`. On Google Play, `WillAutoRenew` maps to `Purchase.isAutoRenewing()` while `Transaction.Offer`, `RenewsToProductID`, `ExpirationReason`, `GracePeriodEnd` and `SignedRenewalInfo` stay at their zero values because Play's client `Purchase` does not expose them.
 - `cx.ManageSubscriptions` opens Apple's subscription screen or your Android bridge's handler; `cx.RequestRefund` opens Apple's refund sheet (Google Play has no in-app refund sheet and answers `core.PurchasesUnavailable`).
 
 ### Android (embedded host)
@@ -319,6 +358,27 @@ public final class PlayBillingBridge implements NsgoBillingBridge {
 		cb.onSuccess();
 	}
 
+	@Override
+	public void subscriptionStatus(String groupId, SubscriptionStatusesCallback cb) {
+		withConnection(() -> client.queryPurchasesAsync(
+				QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
+				(res, list) -> {
+					if (res.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+						cb.onError(ERROR_FAILED, res.getDebugMessage());
+						return;
+					}
+					List<SubscriptionStatus> out = new ArrayList<>();
+					for (Purchase p : list) {
+						if (p.getPurchaseState() != Purchase.PurchaseState.PURCHASED) continue;
+						// Play's client Purchase exposes isAutoRenewing(); fields Play does not expose stay at their zero values.
+						out.add(new SubscriptionStatus.Builder(RENEWAL_SUBSCRIBED, toTransaction(p))
+								.willAutoRenew(p.isAutoRenewing())
+								.build());
+					}
+					cb.onSuccess(out);
+				}), cb::onError);
+	}
+
 	private void onPurchasesUpdated(BillingResult res, List<Purchase> purchases) {
 		TransactionCallback cb = pendingPurchase;
 		pendingPurchase = null;
@@ -356,7 +416,8 @@ public final class PlayBillingBridge implements NsgoBillingBridge {
 				.accountToken(accountId)
 				.environment("Production")
 				.signed(p.getPurchaseToken()) // Send to your server for Play Developer API verification.
-				.verified(true)
+				// Leave false unless p.getOriginalJson() / p.getSignature() is verified against your Play license public key; only the server's Play Developer API check counts otherwise.
+				.verified(false)
 				.build();
 	}
 }
@@ -372,7 +433,7 @@ nsgoView.attachToEngine(engine);
 
 When a bridge is installed, `cx.Env().CanPurchase()` becomes `true`, and the same Go code above lists products, buys subscriptions, restores entitlements, acknowledges purchases, and receives asynchronous updates. Send `t.Signed` (Google Play's `purchaseToken`) to your server to verify with the Google Play Developer API before unlocking content and calling `cx.FinishTransaction(t.ID, nil)`.
 
-Windows, Linux and the web report `PurchasesUnavailable`. Tests stand in for the store with `nsgotest.Products` and `PurchaseAnswer`.
+Windows, Linux and the web report `PurchasesUnavailable`. Tests stand in for the store with `nsgotest.Products`, `PurchaseAnswer`, `Entitlements` (including `Verified: false` to test unverified-entitlement handling) and `SubscriptionStatuses`.
 
 ## Store reviews
 

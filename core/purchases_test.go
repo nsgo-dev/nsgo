@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -265,8 +266,9 @@ func TestPurchasesUnavailableWithoutAStore(t *testing.T) {
 	scope.SyncPurchases(func(err error) { errs = append(errs, err) })
 	scope.ManageSubscriptions(func(err error) { errs = append(errs, err) })
 	scope.RequestRefund("42", func(_ core.RefundStatus, err error) { errs = append(errs, err) })
+	scope.SubscriptionStatus("pro", func(_ []core.SubscriptionStatus, err error) { errs = append(errs, err) })
 	app.Settle()
-	if len(errs) != 7 || len(app.PurchaseRequests) != 0 {
+	if len(errs) != 8 || len(app.PurchaseRequests) != 0 {
 		t.Fatalf("answers %v, requests %v", errs, app.PurchaseRequests)
 	}
 	for _, err := range errs {
@@ -292,15 +294,153 @@ func TestPurchasesHeldToAccess(t *testing.T) {
 	scope.SyncPurchases(func(err error) { errs = append(errs, err) })
 	scope.ManageSubscriptions(func(err error) { errs = append(errs, err) })
 	scope.RequestRefund("42", func(_ core.RefundStatus, err error) { errs = append(errs, err) })
+	scope.SubscriptionStatus("pro", func(_ []core.SubscriptionStatus, err error) { errs = append(errs, err) })
 	heard := false
 	scope.OnPurchaseUpdate(func(core.Transaction) { heard = true })
 	app.UpdatePurchase(core.Transaction{ID: "9", ProductID: "coins.100"})
-	if len(errs) != 7 || len(app.PurchaseRequests) != 0 || heard {
+	if len(errs) != 8 || len(app.PurchaseRequests) != 0 || heard {
 		t.Fatalf("answers %v, requests %v, heard %v", errs, app.PurchaseRequests, heard)
 	}
 	for _, err := range errs {
 		if core.ErrorCode(err) != core.CodeAccessDenied {
 			t.Errorf("refused answer %v", err)
 		}
+	}
+}
+
+func TestUnverifiedEntitlementsAndUpdates(t *testing.T) {
+	unverified := core.Transaction{
+		ID:          "100",
+		ProductID:   "pro.monthly",
+		ProductType: core.ProductAutoRenewable,
+		Signed:      "forged.jws.payload",
+		Verified:    false,
+	}
+	verified := core.Transaction{
+		ID:          "101",
+		ProductID:   "pro.yearly",
+		ProductType: core.ProductAutoRenewable,
+		Signed:      "valid.jws.payload",
+		Verified:    true,
+	}
+	app, scope := scoped(t, purchases, nsgotest.Entitlements(unverified, verified))
+	var got []core.Transaction
+	scope.CurrentEntitlements(func(txs []core.Transaction, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		got = txs
+	})
+	var updates []core.Transaction
+	scope.OnPurchaseUpdate(func(tr core.Transaction) { updates = append(updates, tr) })
+	app.Settle()
+	if len(got) != 2 || got[0].ID != "100" || got[0].Verified || got[0].Signed != "forged.jws.payload" || got[1].ID != "101" || !got[1].Verified {
+		t.Fatalf("entitlements %+v", got)
+	}
+	app.UpdatePurchase(core.Transaction{
+		ID:          "102",
+		ProductID:   "pro.monthly",
+		ProductType: core.ProductAutoRenewable,
+		Signed:      "unverified.update.jws",
+		Verified:    false,
+	})
+	if len(updates) != 1 || updates[0].ID != "102" || updates[0].Verified || updates[0].Signed != "unverified.update.jws" {
+		t.Fatalf("updates %+v", updates)
+	}
+}
+
+func TestSubscriptionStatusAndTransactionOffer(t *testing.T) {
+	expires := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	graceEnd := time.Date(2026, 2, 16, 0, 0, 0, 0, time.UTC)
+	introTx := core.Transaction{
+		ID:             "301",
+		OriginalID:     "300",
+		ProductID:      "pro.monthly",
+		ProductType:    core.ProductAutoRenewable,
+		PurchaseDate:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		ExpirationDate: expires,
+		Offer: &core.TransactionOffer{
+			Type:        core.OfferIntroductory,
+			PaymentMode: core.OfferFreeTrial,
+		},
+		Signed:   "jws.tx.301",
+		Verified: true,
+	}
+	cancelledActive := core.SubscriptionStatus{
+		State:             core.RenewalSubscribed,
+		WillAutoRenew:     false,
+		RenewsToProductID: "pro.monthly",
+		ExpirationReason:  "autoRenewDisabled",
+		Transaction:       introTx,
+		SignedRenewalInfo: "jws.rn.301",
+		Verified:          true,
+	}
+	billingRetry := core.SubscriptionStatus{
+		State:             core.RenewalInBillingRetry,
+		WillAutoRenew:     true,
+		RenewsToProductID: "pro.monthly",
+		GracePeriodEnd:    graceEnd,
+		Transaction: core.Transaction{
+			ID:             "302",
+			ProductID:      "pro.monthly",
+			ProductType:    core.ProductAutoRenewable,
+			ExpirationDate: expires,
+			Signed:         "jws.tx.302",
+			Verified:       true,
+		},
+		SignedRenewalInfo: "jws.rn.302",
+		Verified:          true,
+	}
+
+	app, scope := scoped(t, purchases,
+		nsgotest.Entitlements(introTx),
+		nsgotest.SubscriptionStatuses("pro", cancelledActive, billingRetry),
+	)
+
+	var entitled []core.Transaction
+	scope.CurrentEntitlements(func(txs []core.Transaction, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		entitled = txs
+	})
+	var statuses []core.SubscriptionStatus
+	scope.SubscriptionStatus("pro", func(s []core.SubscriptionStatus, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		statuses = s
+	})
+	var emptyErr error
+	scope.SubscriptionStatus("", func(_ []core.SubscriptionStatus, err error) { emptyErr = err })
+	app.Settle()
+
+	if len(entitled) != 1 || entitled[0].Offer == nil || entitled[0].Offer.Type != core.OfferIntroductory || entitled[0].Offer.PaymentMode != core.OfferFreeTrial {
+		t.Fatalf("entitled %+v", entitled)
+	}
+	if len(statuses) != 2 {
+		t.Fatalf("statuses %+v", statuses)
+	}
+	if statuses[0].State != core.RenewalSubscribed || statuses[0].WillAutoRenew || statuses[0].SignedRenewalInfo != "jws.rn.301" || !statuses[0].Verified ||
+		statuses[0].Transaction.Offer == nil || statuses[0].Transaction.Offer.Type != core.OfferIntroductory || statuses[0].Transaction.Offer.PaymentMode != core.OfferFreeTrial {
+		t.Errorf("cancelledActive %+v", statuses[0])
+	}
+	if statuses[1].State != core.RenewalInBillingRetry || !statuses[1].WillAutoRenew || !statuses[1].GracePeriodEnd.Equal(graceEnd) || statuses[1].SignedRenewalInfo != "jws.rn.302" {
+		t.Errorf("billingRetry %+v", statuses[1])
+	}
+	if !errors.Is(emptyErr, core.PurchaseFailed) {
+		t.Fatalf("empty groupID err %v", emptyErr)
+	}
+	// Empty groupID must fail locally without reaching the store.
+	if len(app.PurchaseRequests) != 2 || app.PurchaseRequests[1].Action != nsgotest.PurchaseSubscriptionStatus || app.PurchaseRequests[1].GroupID != "pro" {
+		t.Fatalf("requests %+v", app.PurchaseRequests)
+	}
+
+	app.SubscriptionStatusError = errors.New("store offline")
+	var statusErr error
+	scope.SubscriptionStatus("pro", func(_ []core.SubscriptionStatus, err error) { statusErr = err })
+	app.Settle()
+	if !errors.Is(statusErr, core.PurchaseFailed) || statusErr.Error() != "nsgo: purchase: failed: store offline" {
+		t.Fatalf("statusErr %v", statusErr)
 	}
 }

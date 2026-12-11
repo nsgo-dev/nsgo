@@ -20,9 +20,11 @@ const (
 	PurchaseManageSubscriptions
 	// PurchaseRefund asks the store to begin a refund request for Transaction.
 	PurchaseRefund
+	// PurchaseSubscriptionStatus asks for the renewal statuses of the subscriptions in GroupID; the answer's SubscriptionStatuses hold them.
+	PurchaseSubscriptionStatus
 )
 
-var purchaseCommandNames = [...]string{"products", "buy", "finish", "entitlements", "sync", "manageSubscriptions", "refund"}
+var purchaseCommandNames = [...]string{"products", "buy", "finish", "entitlements", "sync", "manageSubscriptions", "refund", "subscriptionStatus"}
 
 // String returns the command's name, as traces print it.
 func (c PurchaseCommand) String() string {
@@ -42,8 +44,10 @@ type PurchaseRequest struct {
 	AccountToken string
 	Quantity     int
 	Offer        *PromotionalOffer
-	// Transaction is the ID of the transaction PurchaseFinish finishes.
+	// Transaction is the ID of the transaction PurchaseFinish finishes or PurchaseRefund refunds.
 	Transaction string
+	// GroupID is the subscription group PurchaseSubscriptionStatus queries.
+	GroupID string
 }
 
 // PromotionalOffer is a subscription's promotional offer as a purchase takes it, signed by the app's server with its In-App Purchase key: StoreKit's Product.PurchaseOption.promotionalOffer.
@@ -75,6 +79,8 @@ type PurchaseAnswer struct {
 	Transactions []Transaction
 	// RefundStatus is the result of PurchaseRefund: "success" or "cancelled".
 	RefundStatus string
+	// SubscriptionStatuses answers PurchaseSubscriptionStatus.
+	SubscriptionStatuses []SubscriptionStatus
 }
 
 const (
@@ -151,6 +157,26 @@ type SubscriptionOffer struct {
 	PaymentMode  OfferPaymentMode
 }
 
+// OfferType is the kind of subscription offer a transaction used, named as StoreKit 2 names it.
+type OfferType string
+
+const (
+	OfferIntroductory OfferType = "introductory"
+	OfferPromotional  OfferType = "promotional"
+	OfferCode         OfferType = "code"
+	OfferWinBack      OfferType = "winBack"
+)
+
+// TransactionOffer is the subscription offer a transaction was bought or renewed under.
+type TransactionOffer struct {
+	// Type is OfferIntroductory, OfferPromotional, OfferCode or OfferWinBack.
+	Type OfferType
+	// ID is the offer's identifier, "" for an introductory offer.
+	ID string
+	// PaymentMode is how the offer is paid: OfferFreeTrial, OfferPayAsYouGo or OfferPayUpFront, "" when the store does not report it.
+	PaymentMode OfferPaymentMode
+}
+
 // Transaction is a purchase the store recorded.
 type Transaction struct {
 	// ID is the transaction's, which finishing names, and OriginalID that of the purchase a renewal or a restore goes back to; ProductID and ProductType are what was bought.
@@ -166,7 +192,39 @@ type Transaction struct {
 	FamilyShared, Upgraded bool
 	// Environment is the store's: "Production", "Sandbox" or "Xcode".
 	Environment string
-	// Signed is the transaction as the store signed it, a JWS for the app's server to verify, and Verified whether the device verified that signature; the server trusts only its own check.
+	// Offer is the subscription offer this transaction used, nil when none applied or when the store does not report it (Google Play's client Purchase exposes no offer).
+	Offer *TransactionOffer
+	// Signed is the transaction as the store signed it, a JWS for the app's server to verify, and Verified whether the device verified that signature. Unverified transactions are still delivered so servers receive Signed; an app unlocking on the device without a server must ignore transactions with !Verified, while a server trusts only its own check.
 	Signed   string
 	Verified bool
+}
+
+// RenewalState is an auto-renewable subscription's renewal state, named as StoreKit 2 names it.
+type RenewalState string
+
+const (
+	RenewalSubscribed     RenewalState = "subscribed"
+	RenewalExpired        RenewalState = "expired"
+	RenewalInBillingRetry RenewalState = "inBillingRetry"
+	RenewalInGracePeriod  RenewalState = "inGracePeriod"
+	RenewalRevoked        RenewalState = "revoked"
+)
+
+// SubscriptionStatus is an auto-renewable subscription's renewal state, as the store reports it for a subscription group.
+type SubscriptionStatus struct {
+	// State is RenewalSubscribed, RenewalExpired, RenewalInBillingRetry, RenewalInGracePeriod or RenewalRevoked.
+	State RenewalState
+	// WillAutoRenew reports whether the subscription is set to renew at the end of the current period.
+	WillAutoRenew bool
+	// RenewsToProductID is the product ID the subscription will renew to (StoreKit's autoRenewPreference), "" when not reported.
+	RenewsToProductID string
+	// ExpirationReason is why an expired subscription ended ("autoRenewDisabled", "billingError", "didNotConsentToPriceIncrease", "productUnavailable", "unknown" or "unbundled"), "" while active or when not reported.
+	ExpirationReason string
+	// GracePeriodEnd is when a billing grace period ends, zero for none.
+	GracePeriodEnd time.Time
+	// Transaction is the latest transaction in this subscription group.
+	Transaction Transaction
+	// SignedRenewalInfo is the renewal info as the store signed it, a JWS for the app's server to verify ("" where the store provides none, as on Google Play), and Verified whether the device verified that signature; an app deciding on the device without a server ignores statuses where !Verified or !Transaction.Verified, while a server trusts only its own check.
+	SignedRenewalInfo string
+	Verified          bool
 }

@@ -35,6 +35,7 @@ var gated = map[string]service{
 	"Purchase":                      servicePurchases,
 	"FinishTransaction":             servicePurchases,
 	"CurrentEntitlements":           servicePurchases,
+	"SubscriptionStatus":            servicePurchases,
 	"SyncPurchases":                 servicePurchases,
 	"ManageSubscriptions":           servicePurchases,
 	"RequestRefund":                 servicePurchases,

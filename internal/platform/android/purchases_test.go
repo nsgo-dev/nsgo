@@ -279,6 +279,10 @@ func TestPurchasesJava(t *testing.T) {
 		{mode: "full", surface: 0, count: 15, req: driver.PurchaseRequest{Command: driver.PurchaseRefund, Transaction: "tx-ok"}},
 		// 16: Overridden requestRefund -> cancelled.
 		{mode: "full", surface: 0, count: 16, req: driver.PurchaseRequest{Command: driver.PurchaseRefund, Transaction: "tx-cancel"}},
+		// 17: Default subscriptionStatus -> unavailable.
+		{mode: "minimal", surface: 0, count: 17, req: driver.PurchaseRequest{Command: driver.PurchaseSubscriptionStatus, GroupID: "base-monthly"}},
+		// 18: Overridden subscriptionStatus -> cancelled-but-active subscription with offer and Verified=false.
+		{mode: "full", surface: 0, count: 18, req: driver.PurchaseRequest{Command: driver.PurchaseSubscriptionStatus, GroupID: "base-monthly"}},
 	}
 
 	var stdin bytes.Buffer
@@ -457,6 +461,29 @@ func TestPurchasesJava(t *testing.T) {
 	}
 	if r := replies[16]; r.ans.Error != "" || r.ans.RefundStatus != driver.RefundCancelled {
 		t.Errorf("step 16 (refund cancelled): got %+v", r)
+	}
+
+	// Verify 17 & 18: default unavailable then overridden subscriptionStatus.
+	if r := replies[17]; r.ans.Error != driver.PurchasesUnavailable {
+		t.Errorf("step 17 (default subscriptionStatus): got %+v", r)
+	}
+	if r := replies[18]; r.ans.Error != "" || len(r.ans.SubscriptionStatuses) != 1 {
+		t.Fatalf("step 18 (subscriptionStatus): got %+v", r)
+	} else {
+		st := r.ans.SubscriptionStatuses[0]
+		if st.State != driver.RenewalSubscribed ||
+			st.WillAutoRenew ||
+			st.RenewsToProductID != "com.example.pro.monthly" ||
+			st.ExpirationReason != "autoRenewDisabled" ||
+			!st.GracePeriodEnd.Equal(time.UnixMilli(1736996800000)) ||
+			st.SignedRenewalInfo != "play-renewal-info" ||
+			st.Verified ||
+			st.Transaction.Verified ||
+			st.Transaction.Offer == nil ||
+			st.Transaction.Offer.Type != driver.OfferIntroductory ||
+			st.Transaction.Offer.PaymentMode != driver.OfferFreeTrial {
+			t.Errorf("step 18 (subscriptionStatus) unexpected status: %+v", st)
+		}
 	}
 
 	// Verify unsolicited transaction update.

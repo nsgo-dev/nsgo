@@ -39,10 +39,12 @@ const (
 	PurchaseSync                PurchaseAction = "sync"
 	PurchaseManageSubscriptions PurchaseAction = "manageSubscriptions"
 	PurchaseRefund              PurchaseAction = "refund"
+	PurchaseSubscriptionStatus  PurchaseAction = "subscriptionStatus"
 )
 
 // PurchaseRequest records a store operation and its options. IDs are the
-// products to look up. Transaction is the ID of a purchase to finish or refund.
+// products to look up, Transaction is the ID of a purchase to finish or refund,
+// and GroupID is the subscription group queried by SubscriptionStatus.
 type PurchaseRequest struct {
 	Action       PurchaseAction
 	IDs          []string
@@ -51,6 +53,7 @@ type PurchaseRequest struct {
 	Quantity     int
 	Offer        *core.PromotionalOffer
 	Transaction  string
+	GroupID      string
 }
 
 var purchaseActions = map[driver.PurchaseCommand]PurchaseAction{
@@ -61,6 +64,7 @@ var purchaseActions = map[driver.PurchaseCommand]PurchaseAction{
 	driver.PurchaseSync:                PurchaseSync,
 	driver.PurchaseManageSubscriptions: PurchaseManageSubscriptions,
 	driver.PurchaseRefund:              PurchaseRefund,
+	driver.PurchaseSubscriptionStatus:  PurchaseSubscriptionStatus,
 }
 
 func purchaseRequest(r driver.PurchaseRequest) PurchaseRequest {
@@ -71,6 +75,7 @@ func purchaseRequest(r driver.PurchaseRequest) PurchaseRequest {
 		AccountToken: r.AccountToken,
 		Quantity:     r.Quantity,
 		Transaction:  r.Transaction,
+		GroupID:      r.GroupID,
 	}
 	if r.Offer != nil {
 		offer := *r.Offer

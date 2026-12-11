@@ -35,6 +35,7 @@ private struct Request: Decodable {
     var quantity: Int?
     var offer: Offer?
     var transaction: String?
+    var groupID: String?
     var presentation: UInt64?
 }
 
@@ -58,6 +59,7 @@ private struct Answer: Encodable {
     var transaction: TransactionOut?
     var transactions: [TransactionOut]?
     var refundStatus: String?
+    var subscriptionStatuses: [SubscriptionStatusOut]?
 }
 
 private struct ProductOut: Encodable {
@@ -86,6 +88,12 @@ private struct OfferOut: Encodable {
     var paymentMode: String
 }
 
+private struct TransactionOfferOut: Encodable {
+    var type: String
+    var id: String?
+    var paymentMode: String?
+}
+
 private struct TransactionOut: Encodable {
     var id, originalID, productID, productType: String
     /// The dates are milliseconds since the Unix epoch.
@@ -95,7 +103,19 @@ private struct TransactionOut: Encodable {
     var accountToken: String?
     var familyShared, upgraded: Bool
     var environment: String
+    var offer: TransactionOfferOut?
     var signed: String
+    var verified: Bool
+}
+
+private struct SubscriptionStatusOut: Encodable {
+    var state: String
+    var willAutoRenew: Bool
+    var renewsToProductID: String?
+    var expirationReason: String?
+    var gracePeriodEnd: Int64?
+    var transaction: TransactionOut
+    var signedRenewalInfo: String
     var verified: Bool
 }
 
@@ -244,6 +264,12 @@ private func handle(_ r: Request, presentation: AnyObject?) async throws -> Answ
         @unknown default: throw Failure(code: "failed")
         }
 #endif
+    case "subscriptionStatus":
+        guard let groupID = r.groupID, !groupID.isEmpty else {
+            throw Failure(code: "failed", message: "no subscription group")
+        }
+        let statuses = try await Product.SubscriptionInfo.status(for: groupID)
+        return Answer(subscriptionStatuses: statuses.map(subscriptionStatusOut))
     default:
         throw Failure(code: "failed", message: "no command \(r.command)")
     }
@@ -292,7 +318,91 @@ private func transactionOut(_ result: VerificationResult<Transaction>) -> Transa
         purchaseDate: millis(t.purchaseDate), expirationDate: t.expirationDate.map(millis), revocationDate: t.revocationDate.map(millis),
         quantity: t.purchasedQuantity, accountToken: t.appAccountToken?.uuidString.lowercased(),
         familyShared: t.ownershipType == .familyShared, upgraded: t.isUpgraded, environment: env,
-        signed: result.jwsRepresentation, verified: verified)
+        offer: transactionOfferOut(t), signed: result.jwsRepresentation, verified: verified)
+}
+
+private func transactionOfferOut(_ t: Transaction) -> TransactionOfferOut? {
+    if #available(iOS 17.2, macOS 14.2, tvOS 17.2, *) {
+        guard let offer = t.offer else { return nil }
+        return TransactionOfferOut(
+            type: offerTypeName(offer.type),
+            id: offer.id,
+            paymentMode: offer.paymentMode.flatMap(transactionOfferPaymentMode))
+    }
+    guard let type = t.offerType else { return nil }
+    return TransactionOfferOut(
+        type: offerTypeName(type),
+        id: t.offerID,
+        paymentMode: t.offerPaymentModeStringRepresentation.flatMap(legacyOfferPaymentMode))
+}
+
+private func offerTypeName(_ t: Transaction.OfferType) -> String {
+    switch t {
+    case .introductory: return "introductory"
+    case .promotional: return "promotional"
+    case .code: return "code"
+    case .winBack: return "winBack"
+    default: return String(t.rawValue)
+    }
+}
+
+@available(iOS 17.2, macOS 14.2, tvOS 17.2, *)
+private func transactionOfferPaymentMode(_ m: Transaction.Offer.PaymentMode) -> String? {
+    switch m {
+    case .freeTrial: return "freeTrial"
+    case .payAsYouGo: return "payAsYouGo"
+    case .payUpFront: return "payUpFront"
+    default: return nil
+    }
+}
+
+private func legacyOfferPaymentMode(_ s: String) -> String? {
+    switch s {
+    case "FREE_TRIAL", "freeTrial": return "freeTrial"
+    case "PAY_AS_YOU_GO", "payAsYouGo": return "payAsYouGo"
+    case "PAY_UP_FRONT", "payUpFront": return "payUpFront"
+    default: return nil
+    }
+}
+
+private func subscriptionStatusOut(_ s: Product.SubscriptionInfo.Status) -> SubscriptionStatusOut {
+    let info = s.renewalInfo.unsafePayloadValue
+    var verified = false
+    if case .verified = s.renewalInfo {
+        verified = true
+    }
+    return SubscriptionStatusOut(
+        state: renewalStateName(s.state),
+        willAutoRenew: info.willAutoRenew,
+        renewsToProductID: info.autoRenewPreference,
+        expirationReason: info.expirationReason.map(expirationReasonName),
+        gracePeriodEnd: info.gracePeriodExpirationDate.map(millis),
+        transaction: transactionOut(s.transaction),
+        signedRenewalInfo: s.renewalInfo.jwsRepresentation,
+        verified: verified)
+}
+
+private func renewalStateName(_ s: Product.SubscriptionInfo.RenewalState) -> String {
+    switch s {
+    case .subscribed: return "subscribed"
+    case .expired: return "expired"
+    case .inBillingRetryPeriod: return "inBillingRetry"
+    case .inGracePeriod: return "inGracePeriod"
+    case .revoked: return "revoked"
+    default: return String(s.rawValue)
+    }
+}
+
+private func expirationReasonName(_ r: Product.SubscriptionInfo.RenewalInfo.ExpirationReason) -> String {
+    switch r {
+    case .autoRenewDisabled: return "autoRenewDisabled"
+    case .billingError: return "billingError"
+    case .didNotConsentToPriceIncrease: return "didNotConsentToPriceIncrease"
+    case .productUnavailable: return "productUnavailable"
+    case .unknown: return "unknown"
+    case .unbundled: return "unbundled"
+    default: return String(r.rawValue)
+    }
 }
 
 private func millis(_ d: Date) -> Int64 { Int64((d.timeIntervalSince1970 * 1000).rounded()) }

@@ -50,10 +50,18 @@ type (
 	SubscriptionOffer = driver.SubscriptionOffer
 	// OfferPaymentMode is how an offer is paid: OfferFreeTrial, OfferPayAsYouGo or OfferPayUpFront.
 	OfferPaymentMode = driver.OfferPaymentMode
+	// OfferType is the kind of offer a transaction used: OfferIntroductory, OfferPromotional, OfferCode or OfferWinBack.
+	OfferType = driver.OfferType
+	// TransactionOffer is the subscription offer a transaction was bought or renewed under.
+	TransactionOffer = driver.TransactionOffer
 	// PromotionalOffer is a subscription's promotional offer as a purchase takes it, which the app's server signs with its In-App Purchase key.
 	PromotionalOffer = driver.PromotionalOffer
-	// Transaction is a purchase the store recorded. Send Signed, the store's JWS, to the app's server to verify, deliver what was bought, then finish it with FinishTransaction; until then the store hands it to the app again at each launch.
+	// Transaction is a purchase the store recorded. Transactions may arrive with Verified == false (for example when StoreKit answers .unverified): an app unlocking on the device without a server must ignore transactions where !Verified, while an app with a server sends Signed to its server to verify before delivering what was bought and calling FinishTransaction. Until finished, the store hands a transaction to the app again at each launch. Offer is nil when no offer applied or when the store does not report it (as Google Play's client Purchase does not).
 	Transaction = driver.Transaction
+	// RenewalState is an auto-renewable subscription's renewal state: RenewalSubscribed, RenewalExpired, RenewalInBillingRetry, RenewalInGracePeriod or RenewalRevoked.
+	RenewalState = driver.RenewalState
+	// SubscriptionStatus is an auto-renewable subscription's renewal state for a subscription group, including whether it will auto-renew, its latest Transaction, and SignedRenewalInfo for server verification.
+	SubscriptionStatus = driver.SubscriptionStatus
 )
 
 // The kinds of product.
@@ -77,6 +85,23 @@ const (
 	OfferFreeTrial  = driver.OfferFreeTrial
 	OfferPayAsYouGo = driver.OfferPayAsYouGo
 	OfferPayUpFront = driver.OfferPayUpFront
+)
+
+// The kinds of offer a transaction used.
+const (
+	OfferIntroductory = driver.OfferIntroductory
+	OfferPromotional  = driver.OfferPromotional
+	OfferCode         = driver.OfferCode
+	OfferWinBack      = driver.OfferWinBack
+)
+
+// The renewal states of an auto-renewable subscription.
+const (
+	RenewalSubscribed     = driver.RenewalSubscribed
+	RenewalExpired        = driver.RenewalExpired
+	RenewalInBillingRetry = driver.RenewalInBillingRetry
+	RenewalInGracePeriod  = driver.RenewalInGracePeriod
+	RenewalRevoked        = driver.RenewalRevoked
 )
 
 // PurchaseOptions are what Purchase buys with.
@@ -112,7 +137,7 @@ func (cx *Scope) Products(ids []string, done func([]Product, error)) {
 	})
 }
 
-// Purchase buys the product whose ID is product through the store's sheet, from the app's own button, and answers done once: with the transaction, which the app's server verifies before the app delivers what was bought and finishes it, or with a PurchaseError, PurchaseCancelled when the user closes the sheet and PurchasePending while the purchase waits for approval, whose transaction comes through OnPurchaseUpdate. An AccountToken that is no UUID fails without asking. It is held and unavailable as Products is.
+// Purchase buys the product whose ID is product through the store's sheet, from the app's own button, and answers done once: with the transaction, or with a PurchaseError, PurchaseCancelled when the user closes the sheet and PurchasePending while the purchase waits for approval, whose transaction comes through OnPurchaseUpdate. The transaction can arrive with Verified == false: an app unlocking on the device without a server must ignore it rather than deliver what was bought, while an app with a server verifies Signed on the server before delivering and calling FinishTransaction. An AccountToken that is no UUID fails without asking. It is held and unavailable as Products is.
 func (cx *Scope) Purchase(product string, opts PurchaseOptions, done func(Transaction, error)) {
 	answer := func(tr Transaction, err error) {
 		if done != nil {
@@ -177,7 +202,7 @@ func (cx *Scope) FinishTransaction(id string, done func(error)) {
 	})
 }
 
-// CurrentEntitlements answers done with the latest transaction of each product the user is entitled to now: non-consumables, subscriptions in their period and non-renewing subscriptions, refunded and revoked ones left out. Read them as the app starts to unlock what the user bought, on this device or another. It is held and unavailable as Products is.
+// CurrentEntitlements answers done with the latest transaction of each product the user is entitled to now: non-consumables, subscriptions in their period and non-renewing subscriptions, refunded and revoked ones left out. Unverified transactions are passed through with Verified == false so servers still receive Signed: an app unlocking on the device without a server must skip transactions where !t.Verified rather than unlock with them, while an app with a server verifies t.Signed on its server. Read them as the app starts to unlock what the user bought, on this device or another. It is held and unavailable as Products is.
 func (cx *Scope) CurrentEntitlements(done func([]Transaction, error)) {
 	answer := func(tr []Transaction, err error) {
 		if done != nil {
@@ -192,6 +217,28 @@ func (cx *Scope) CurrentEntitlements(done func([]Transaction, error)) {
 	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseEntitlements}}, func(ev driver.Event) {
 		a, err := purchaseAnswer(ev)
 		answer(a.Transactions, err)
+	})
+}
+
+// SubscriptionStatus answers done with the renewal statuses of the auto-renewable subscriptions in groupID (StoreKit's Product.SubscriptionInfo.status(for:) on Apple platforms, and the embedded billing bridge on Android). On Google Play, WillAutoRenew maps to Purchase.isAutoRenewing and fields Play does not expose (RenewsToProductID, ExpirationReason, GracePeriodEnd, SignedRenewalInfo) are left at their zero values. Unverified statuses and transactions are passed through so servers still receive SignedRenewalInfo and Transaction.Signed; an app deciding on the device without a server must ignore statuses where !s.Verified or !s.Transaction.Verified. An empty groupID fails without asking. It is held and unavailable as Products is.
+func (cx *Scope) SubscriptionStatus(groupID string, done func([]SubscriptionStatus, error)) {
+	answer := func(statuses []SubscriptionStatus, err error) {
+		if done != nil {
+			done(statuses, err)
+		}
+	}
+	t, err := cx.purchases()
+	if err != nil {
+		answer(nil, err)
+		return
+	}
+	if groupID == "" {
+		answer(nil, fmt.Errorf("%w: no subscription group", PurchaseFailed))
+		return
+	}
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseSubscriptionStatus, GroupID: groupID}}, func(ev driver.Event) {
+		a, err := purchaseAnswer(ev)
+		answer(a.SubscriptionStatuses, err)
 	})
 }
 
@@ -266,7 +313,7 @@ type purchaseUpdateHandler struct {
 	fn    func(Transaction)
 }
 
-// OnPurchaseUpdate runs fn, while the current owner lives, with each transaction the store makes or changes outside a Purchase call: a renewal, a purchase approved after Ask to Buy or completed outside the app, one made on another device, a refund or a revocation, and as the app starts each transaction it has not finished. Transactions that came before any handler go to the first one registered, so register it as the app starts. Code whose Access does not grant AccessPurchases hears none.
+// OnPurchaseUpdate runs fn, while the current owner lives, with each transaction the store makes or changes outside a Purchase call: a renewal, a purchase approved after Ask to Buy or completed outside the app, one made on another device, a refund or a revocation, and as the app starts each transaction it has not finished. Transactions can arrive with Verified == false: an app unlocking on the device without a server must ignore transactions where !t.Verified rather than unlock with them, while an app with a server verifies t.Signed on its server. Transactions that came before any handler go to the first one registered, so register it as the app starts. Code whose Access does not grant AccessPurchases hears none.
 func (cx *Scope) OnPurchaseUpdate(fn func(Transaction)) {
 	if fn == nil || cx.denied(servicePurchases, "") {
 		return
