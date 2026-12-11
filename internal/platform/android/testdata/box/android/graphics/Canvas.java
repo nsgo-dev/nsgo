@@ -11,6 +11,7 @@ public class Canvas {
         public final float strokeWidth;
         public final boolean hasShader, hasMaskFilter, hasPathEffect;
         public final float minX, minY, maxX, maxY;
+        public float rx, ry;
 
         Draw(String kind, Paint.Style style, int color, float strokeWidth,
                 boolean hasShader, boolean hasMaskFilter, boolean hasPathEffect,
@@ -57,6 +58,15 @@ public class Canvas {
         draws.add(new Draw("rect", paint.style, paint.color, paint.strokeWidth,
                 paint.shader != null, paint.maskFilter != null, paint.pathEffect != null,
                 left, top, right, bottom));
+    }
+
+    public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
+        Draw d = new Draw("rrect", paint.style, paint.color, paint.strokeWidth,
+                paint.shader != null, paint.maskFilter != null, paint.pathEffect != null,
+                left, top, right, bottom);
+        d.rx = rx;
+        d.ry = ry;
+        draws.add(d);
     }
 
     public void drawPath(Path path, Paint paint) {

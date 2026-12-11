@@ -214,6 +214,10 @@ final class Box extends GradientDrawable {
             if (drawSquareBody(canvas, b.left, b.top, w, h)) return;
         }
         float[] radii = Shape.fit(corners(), w, h);
+        if (!drawOuter && drawBody && !drawOutline && !look.continuous && look.gradients.length == 0 && !hasInset
+                && drawRoundBody(canvas, b.left, b.top, w, h, radii)) {
+            return;
+        }
         boolean continuous = look.continuous;
         int save = canvas.save();
         canvas.translate(b.left, b.top);
@@ -334,6 +338,54 @@ final class Box extends GradientDrawable {
         } else if (bw[3] > 0 && (bc[3] >>> 24) != 0) {
             paint.setColor(bc[3]);
             canvas.drawRect(left, top, left + Math.min(bw[3], w), top + h, paint);
+        }
+        return true;
+    }
+
+    /**
+     * Draws a box whose four corners share one circular radius, with a solid fill and optional solid uniform border, as round rects, which the GPU renderer draws analytically: the same shape as a path costs a tessellation or a coverage mask in every frame that shows it, which made rounded list rows the largest part of a scrolling frame's GPU work (#3822). Returns false for any other box.
+     */
+    private boolean drawRoundBody(Canvas canvas, float left, float top, float w, float h, float[] radii) {
+        float r = radii[0];
+        if (radii[1] != r || radii[2] != r || radii[3] != r) return false;
+        float wd = 0;
+        int borderColor = 0;
+        if (hasBorder) {
+            if (look.borderStyle == Protocol.BORDER_DASHED || look.borderStyle == Protocol.BORDER_DOTTED) return false;
+            float[] bw = widths();
+            int c = look.sides ? look.borderColors[0] : look.borderColor;
+            if (look.sides && (bw[0] != bw[1] || bw[1] != bw[2] || bw[2] != bw[3]
+                    || look.borderColors[0] != look.borderColors[1] || look.borderColors[1] != look.borderColors[2]
+                    || look.borderColors[2] != look.borderColors[3])) {
+                return false;
+            }
+            if (bw[0] > 0 && (c >>> 24) != 0) {
+                wd = Math.max(1, bw[0]);
+                borderColor = c;
+            }
+        }
+        paint.setStyle(Paint.Style.FILL);
+        if (look.hasRim()) {
+            // As draw: the fill stops inset under the border, which takes the rimmed color.
+            float inset = Math.max(0.75f, look.rimInset());
+            if (w > 2 * inset && h > 2 * inset) {
+                float ri = r > 0 ? Math.max(r - inset, 0) : 0;
+                paint.setColor(look.background);
+                canvas.drawRoundRect(left + inset, top + inset, left + w - inset, top + h - inset, ri, ri, paint);
+            }
+            borderColor = look.rimColor();
+        } else if ((look.background >>> 24) != 0) {
+            paint.setColor(look.background);
+            canvas.drawRoundRect(left, top, left + w, top + h, r, r, paint);
+        }
+        if (wd > 0) {
+            float half = wd / 2, rs = r > 0 ? Math.max(r - half, 0) : 0;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(wd);
+            paint.setStrokeCap(Paint.Cap.BUTT);
+            paint.setColor(borderColor);
+            canvas.drawRoundRect(left + half, top + half, left + w - half, top + h - half, rs, rs, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
         return true;
     }

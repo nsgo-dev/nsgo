@@ -99,3 +99,18 @@ Frameworks and cases are keyed by their IDs, the values of `-frameworks` and `-c
 - When adding a framework or case, open an issue in nsgo-website: the site leaves it out, with a build warning, until it has a name, a color and words for it.
 
 `go tool nsgo test ./benchmark/runner`, from the repository root, checks the committed files against this format.
+
+## Android list frame pacing
+
+`android-list/` measures how evenly a scrolling list presents frames on a real Android phone, which the desktop runner cannot: the same 1,000 recycled rows of variable-height text, flung by the same `adb input` strokes, in three apps.
+
+| Folder | What | Build and install |
+| --- | --- | --- |
+| `android-list/nsgo/` | NSGo, a `core.List` | `go tool nsgo build benchmark/android-list/nsgo` from the repository root, then `adb install` the APK in `android-list/nsgo/dist/releases` |
+| `android-list/recyclerview/` | A platform `RecyclerView`, the baseline | `gradle -p android-list/recyclerview installRelease` |
+| `android-list/nsh/` | NSH's TSX app | `nsh run android-list/nsh --target android` |
+| `android-list/fling.sh` | The workload, run on the phone: five downward flings, three reversals mid-glide, three upward flings | |
+| `android-list/run.sh` | Traces `fling.sh` in one installed app with Perfetto (`trace.pbtx`) and keeps each run's trace and gfxinfo | `./android-list/run.sh PACKAGE OUT [RUNS]` |
+| `android-list/report/` | Prints the apps' frame intervals, FrameTimeline jank, UI thread and RenderThread time a frame, and CPU, overall and by phase | `go run ./android-list/report -tp trace_processor_shell nsgo=OUT recyclerview=OUT nsh=OUT` |
+
+`run.sh` changes no setting on the phone. Keep the phone awake, unlocked and still, with nothing else in the foreground, and compare results of one phone at one refresh rate: Perfetto's FrameTimeline needs Android 12 or later.

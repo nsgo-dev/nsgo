@@ -12,6 +12,7 @@ public final class BoxPerfCheck {
     public static void main(String[] args) {
         checkEmptyBoxSkipsDraw();
         checkSquareRowFastPath();
+        checkRoundCardFastPath();
         checkTransformOnlySkipsDecorateAndEffects();
         checkAnimatorViewsStaleAndUnbind();
     }
@@ -49,6 +50,73 @@ public final class BoxPerfCheck {
         check("rect".equals(bottom.kind) && bottom.style == Paint.Style.FILL && bottom.color == 0xffe0e0e0
                         && bottom.minX == 0 && bottom.minY == 35 && bottom.maxX == 400 && bottom.maxY == 36,
                 "square row bottom border mismatch");
+    }
+
+    /** A card with one corner radius and a uniform solid border, as list rows often are, draws as two round rects, not paths (#3822). */
+    private static void checkRoundCardFastPath() {
+        Look card = new Look();
+        card.background = 0xffffffff;
+        card.radius = 35;
+        card.border = 3.5f;
+        card.borderColor = 0xffe2e8f0;
+        Canvas.Draw[] draws = drawn(card, 400, 300);
+        check(draws.length == 2, "round card: expected 2 draws, got " + draws.length);
+        Canvas.Draw fill = draws[0], stroke = draws[1];
+        // The rim: the fill stops 3/4 of the border inside the edge, its radius less as much.
+        float inset = 3.5f * 3 / 4;
+        check("rrect".equals(fill.kind) && fill.style == Paint.Style.FILL && fill.color == 0xffffffff
+                        && fill.minX == inset && fill.minY == inset && fill.maxX == 400 - inset && fill.maxY == 300 - inset
+                        && fill.rx == 35 - inset && fill.ry == 35 - inset,
+                "round card fill mismatch: " + fill.kind + " [" + fill.minX + ", " + fill.minY + ", " + fill.maxX + ", " + fill.maxY + "] r " + fill.rx);
+        check("rrect".equals(stroke.kind) && stroke.style == Paint.Style.STROKE && stroke.color == 0xffe2e8f0
+                        && stroke.strokeWidth == 3.5f && stroke.minX == 1.75f && stroke.maxY == 300 - 1.75f
+                        && stroke.rx == 35 - 1.75f,
+                "round card stroke mismatch: " + stroke.kind + " r " + stroke.rx);
+
+        Look plain = new Look();
+        plain.background = 0xff112233;
+        plain.radius = 8;
+        draws = drawn(plain, 100, 40);
+        check(draws.length == 1 && "rrect".equals(draws[0].kind) && draws[0].maxX == 100 && draws[0].rx == 8,
+                "borderless round box: expected one round rect");
+
+        // Radii a box cannot hold shrink as the path's do.
+        draws = drawn(plain, 100, 10);
+        check(draws.length == 1 && draws[0].rx == 5, "fitted radius: " + draws[0].rx);
+
+        // What a round rect cannot draw keeps the path.
+        Look continuous = new Look();
+        continuous.background = 0xffffffff;
+        continuous.radius = 12;
+        continuous.continuous = true;
+        check("path".equals(drawn(continuous, 100, 40)[0].kind), "continuous corners must stay a path");
+        Look corners = new Look();
+        corners.background = 0xffffffff;
+        corners.corners = new float[] {12, 12, 0, 0};
+        check("path".equals(drawn(corners, 100, 40)[0].kind), "unequal corners must stay a path");
+        Look dashed = new Look();
+        dashed.background = 0xffffffff;
+        dashed.radius = 12;
+        dashed.border = 2;
+        dashed.borderColor = 0xff000000;
+        dashed.borderStyle = Protocol.BORDER_DASHED;
+        check("path".equals(drawn(dashed, 100, 40)[0].kind), "a dashed border must stay a path");
+        Look sides = new Look();
+        sides.background = 0xffffffff;
+        sides.radius = 12;
+        sides.sides = true;
+        sides.borders = new float[] {2, 1, 2, 1};
+        sides.borderColors = new int[] {0xff000000, 0xff000000, 0xff000000, 0xff000000};
+        check("path".equals(drawn(sides, 100, 40)[0].kind), "unequal sides must stay a path");
+    }
+
+    private static Canvas.Draw[] drawn(Look look, int w, int h) {
+        Box box = new Box();
+        box.setBounds(0, 0, w, h);
+        box.decorate(look);
+        Canvas canvas = new Canvas();
+        box.draw(canvas);
+        return canvas.draws.toArray(new Canvas.Draw[0]);
     }
 
     private static void checkTransformOnlySkipsDecorateAndEffects() {
