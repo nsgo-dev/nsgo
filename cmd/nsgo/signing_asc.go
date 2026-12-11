@@ -1747,7 +1747,7 @@ func (c *appStoreClient) createBundleID(ctx context.Context, name, identifier, p
 }
 
 func (c *appStoreClient) listBundleIDCapabilities(ctx context.Context, bundleResourceID string) ([]ascCapabilityResource, error) {
-	path := fmt.Sprintf("/v1/bundleIds/%s/bundleIdCapabilities?limit=200", url.PathEscape(bundleResourceID))
+	path := fmt.Sprintf("/v1/bundleIds/%s/bundleIdCapabilities", url.PathEscape(bundleResourceID))
 	items, err := c.listAllPages(ctx, path)
 	if err != nil {
 		return nil, err

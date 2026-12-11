@@ -188,6 +188,11 @@ func (f *fakeASCServer) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && path == "/v1/bundleIds":
 		f.handleCreateBundleID(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/v1/bundleIds/") && strings.HasSuffix(path, "/bundleIdCapabilities"):
+		if r.URL.Query().Has("limit") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"PARAMETER_ERROR.ILLEGAL","title":"A given parameter is not allowed for this request","detail":"The parameter 'limit' can not be used with this request"}]}`))
+			return
+		}
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/bundleIds/"), "/bundleIdCapabilities")
 		f.handleListBundleCaps(w, id)
 	case r.Method == http.MethodPost && path == "/v1/bundleIdCapabilities":
