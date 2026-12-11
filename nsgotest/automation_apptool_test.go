@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -583,5 +584,117 @@ func TestAppAutomationResourceAgent(t *testing.T) {
 	app.Settle()
 	if after := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://guide"}); after.Error == nil || after.Error.Code != protocol.NoMatch {
 		t.Fatalf("disposed resource remained readable: %+v", after)
+	}
+}
+
+// TestAppAutomationAcrossGraphs runs two graphs under one agent, each registering a tool and a resource of its own and one of the same name: every list holds both graphs', every call and read reaches the graph that registered it, and the oldest graph answers for the shared ones.
+func TestAppAutomationAcrossGraphs(t *testing.T) {
+	if onTarget() {
+		t.Skip("exercises the agent directly against headless graphs")
+	}
+	g := newAgent()
+	t.Cleanup(g.close)
+	g.tick.Do(func() {})
+	enabled, prevAgent := devtools.Enabled, devtools.Automation
+	devtools.Enabled, devtools.Automation = true, g
+	t.Cleanup(func() { devtools.Enabled, devtools.Automation = enabled, prevAgent })
+
+	register := func(name, tool, resource string) func(*core.Scope) core.Node {
+		return func(cx *core.Scope) core.Node {
+			reply := func(context.Context, json.RawMessage) (any, error) { return name, nil }
+			read := func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: name}, nil
+			}
+			schema := json.RawMessage(`{"type":"object"}`)
+			for _, err := range []error{
+				automation.Register(cx, automation.Tool{Name: tool, InputSchema: schema, Handler: reply}),
+				automation.Register(cx, automation.Tool{Name: "shared", InputSchema: schema, Handler: reply}),
+				automation.RegisterResource(cx, automation.Resource{URI: "app://" + resource, Name: resource, Read: read}),
+				automation.RegisterResource(cx, automation.Resource{URI: "app://shared", Name: "shared", Read: read}),
+			} {
+				if err != nil {
+					t.Error(err)
+				}
+			}
+			return core.Text{}
+		}
+	}
+	apps := []*App{Start(t, register("first", "set_count", "one")), Start(t, register("second", "export_doc", "two"))}
+	for _, app := range apps {
+		app.Settle()
+	}
+
+	doReq := func(method string, params any) protocol.Answer {
+		t.Helper()
+		var raw json.RawMessage
+		if params != nil {
+			raw, _ = json.Marshal(params)
+		}
+		req, _ := json.Marshal(protocol.Request{ID: 12, Method: method, Params: raw})
+		done := make(chan []byte, 1)
+		go func() { done <- g.Do(req) }()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			for _, app := range apps {
+				app.Settle()
+			}
+			select {
+			case resp := <-done:
+				var a protocol.Answer
+				if err := json.Unmarshal(resp, &a); err != nil || a.ID != 12 {
+					t.Fatalf("agent reply: %+v, %v", a, err)
+				}
+				return a
+			default:
+				if time.Now().After(deadline) {
+					t.Fatalf("%s timed out", method)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	// Repeated, as the agent once picked a graph by ranging over a map.
+	for range 20 {
+		var tools []protocol.AppTool
+		if a := doReq(protocol.ListAppTools, nil); a.Error != nil || json.Unmarshal(a.Result, &tools) != nil {
+			t.Fatalf("list tools: %s, %+v", a.Result, a.Error)
+		}
+		var names []string
+		for _, tool := range tools {
+			names = append(names, tool.Name)
+		}
+		if want := []string{"export_doc", "set_count", "shared"}; !slices.Equal(names, want) {
+			t.Fatalf("listed tools %v, want %v", names, want)
+		}
+		for tool, want := range map[string]string{"set_count": `"first"`, "export_doc": `"second"`, "shared": `"first"`} {
+			if a := doReq(tool, map[string]any{}); a.Error != nil || string(a.Result) != want {
+				t.Fatalf("%s: %s, %+v, want %s", tool, a.Result, a.Error, want)
+			}
+		}
+		if a := doReq("missing", map[string]any{}); a.Error == nil || a.Error.Code != protocol.UnknownMethod {
+			t.Fatalf("missing tool: %+v", a)
+		}
+
+		var resources []protocol.AppResource
+		if a := doReq(protocol.ListAppResources, nil); a.Error != nil || json.Unmarshal(a.Result, &resources) != nil {
+			t.Fatalf("list resources: %s, %+v", a.Result, a.Error)
+		}
+		var uris []string
+		for _, resource := range resources {
+			uris = append(uris, resource.URI)
+		}
+		if want := []string{"app://one", "app://shared", "app://two"}; !slices.Equal(uris, want) {
+			t.Fatalf("listed resources %v, want %v", uris, want)
+		}
+		for uri, want := range map[string]string{"app://one": "first", "app://two": "second", "app://shared": "first"} {
+			a := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: uri})
+			var content protocol.AppResourceContent
+			if a.Error != nil || json.Unmarshal(a.Result, &content) != nil || content.Text != want {
+				t.Fatalf("read %s: %s, %+v, want %s", uri, a.Result, a.Error, want)
+			}
+		}
+		if a := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://missing"}); a.Error == nil || a.Error.Code != protocol.NoMatch {
+			t.Fatalf("missing resource: %+v", a)
+		}
 	}
 }

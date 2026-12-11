@@ -297,6 +297,8 @@ func registerSceneResource(cx *core.Scope, sceneID *core.Signal[string]) error {
 
 Set `Blob` instead of `Text` on `automation.ResourceContent` for binary data. `Read` runs on the owning scope's graph goroutine, and the resource is removed when that scope cleans up. Resources exist only in `dev -automation` and tests; in tests, read them with `automation.ReadResource`.
 
+A process running several engines, such as two embedded views, publishes every engine's tools and resources together, each call or read reaching the engine that registered it. Where two engines register the same tool name or resource URI, the engine started first serves it.
+
 ## Flags of every build
 
 Every build, packaged ones included, takes these flags:

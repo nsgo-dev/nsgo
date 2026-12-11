@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// ListAppTools asks for the running graph's app-defined tools.
+// ListAppTools asks for the app-defined tools of every running graph.
 const ListAppTools = "_nsgo/list-app-tools"
 
 // AppToolListTimeout bounds discovery while the graph is busy.
