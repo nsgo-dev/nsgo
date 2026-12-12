@@ -4,10 +4,14 @@ package linux
 
 import (
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +74,43 @@ func TestMenuLabelEscapesUnderscores(t *testing.T) {
 	}
 }
 
+// oversizedTrayPNG is a PNG whose IHDR claims w by h but whose IDAT holds
+// an empty zlib stream: a few dozen bytes that png.Decode can only refuse
+// after allocating w*h*4 bytes for the claimed pixels.
+func oversizedTrayPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var stream bytes.Buffer
+	zw := zlib.NewWriter(&stream)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	chunk := func(name string, data []byte) []byte {
+		var out bytes.Buffer
+		var word [4]byte
+		binary.BigEndian.PutUint32(word[:], uint32(len(data)))
+		out.Write(word[:])
+		out.WriteString(name)
+		out.Write(data)
+		crc := crc32.NewIEEE()
+		crc.Write([]byte(name))
+		crc.Write(data)
+		binary.BigEndian.PutUint32(word[:], crc.Sum32())
+		out.Write(word[:])
+		return out.Bytes()
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], uint32(w))
+	binary.BigEndian.PutUint32(ihdr[4:8], uint32(h))
+	ihdr[8] = 8
+	ihdr[9] = 6
+	var out bytes.Buffer
+	out.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	out.Write(chunk("IHDR", ihdr))
+	out.Write(chunk("IDAT", stream.Bytes()))
+	out.Write(chunk("IEND", nil))
+	return out.Bytes()
+}
+
 // trayPNG is a w by h PNG of half-transparent red.
 func trayPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
@@ -97,6 +138,24 @@ func TestTrayIconIsStraightARGB(t *testing.T) {
 	}
 	if pix, _, _ := trayIcon([]byte("not a png")); pix != nil {
 		t.Error("an invalid PNG gave pixels")
+	}
+}
+
+// TestTrayIconRefusesOversizedPNGWithoutDecoding keeps a header-only PNG
+// claiming 9000x9000 (81M pixels, past imagedecode.MaxBitmapPixels) from
+// allocating its claimed 324MiB bitmap before the decode fails.
+func TestTrayIconRefusesOversizedPNGWithoutDecoding(t *testing.T) {
+	data := oversizedTrayPNG(t, 9000, 9000)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	pix, _, _ := trayIcon(data)
+	runtime.ReadMemStats(&after)
+	if pix != nil {
+		t.Fatal("an oversized PNG gave pixels")
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 32<<20 {
+		t.Errorf("trayIcon allocated %d bytes decoding a header-only PNG; the size gate runs before png.Decode", alloc)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
 // Linux tray icons use the StatusNotifierItem protocol under the org.kde names that its hosts use, KDE Plasma's and GNOME's AppIndicator extension, which reach an item only through org.kde.StatusNotifierItem rather than the freedesktop draft's name. The watcher owns the visual presentation; the app owns one item per tray ID, each on a session bus connection of its own so that it has the protocol's /StatusNotifierItem path and its bus name to itself, and receives Activate, SecondaryActivate and ContextMenu calls. Its menu is a com.canonical.dbusmenu object at /Menu on the same connection.
@@ -540,6 +541,12 @@ func (w *window) trayMenuClosed(tr *linuxTray) {
 
 // trayIcon converts the PNG in TrayConfig to the StatusNotifierItem's pixmap: network-order ARGB32 with straight alpha, at most trayIconSize pixels on its longer side. It returns nil without a PNG.
 func trayIcon(data []byte) (pix []byte, w, h int) {
+	// Gate on the header first, as imagedecode's still path does: png.Decode
+	// allocates w*h*4 for a header-only PNG before it refuses the pixels.
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > imagedecode.MaxBitmapPixels {
+		return nil, 0, 0
+	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil || img.Bounds().Empty() {
 		return nil, 0, 0
