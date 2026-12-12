@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // webSVGDoc holds the parsed root metadata and normalized opening tag of an
@@ -467,7 +468,11 @@ func unescapeXMLAttr(s string) string {
 					digits = digits[1:]
 				}
 				if r, err := strconv.ParseUint(digits, base, 32); err == nil && r > 0 {
-					b.WriteRune(rune(r))
+					c := utf8.RuneError
+					if r <= utf8.MaxRune {
+						c = rune(r)
+					}
+					b.WriteRune(c)
 					i += semi + 1
 					continue
 				}

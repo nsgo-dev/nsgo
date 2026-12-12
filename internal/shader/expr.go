@@ -57,14 +57,14 @@ func argCountErrorPos(e *ast.CallExpr, argPositions []token.Pos, n int) token.Po
 const maxConstShift = 1 << 16
 
 // textureVariable returns the index a texture variable's name, __t
-// and digits, holds.
+// and digits, holds. Indices past 255 name no texture.
 func textureVariable(name string) (int, bool) {
 	digits, ok := strings.CutPrefix(name, "__t")
 	if !ok || digits == "" || strings.Trim(digits, "0123456789") != "" {
 		return 0, false
 	}
-	i, err := strconv.Atoi(digits)
-	return i, err == nil
+	i, err := strconv.ParseUint(digits, 10, 8)
+	return int(i), err == nil
 }
 
 // shiftCount validates the constant shift count c of the operator op and returns it.

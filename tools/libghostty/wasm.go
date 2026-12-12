@@ -58,6 +58,13 @@ func archiveSource(src, prefix string, patches []sourcePatch) (string, func(), e
 	}
 	cleanup := func() { os.RemoveAll(dir) }
 	fail := func(err error) (string, func(), error) { cleanup(); return "", nil, err }
+	// Every write goes through root, which refuses paths and links that
+	// resolve outside dir.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fail(err)
+	}
+	defer root.Close()
 	cmd := exec.Command("git", "-C", src, "archive", "--format=tar", commit)
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -67,53 +74,7 @@ func archiveSource(src, prefix string, patches []sourcePatch) (string, func(), e
 	if err := cmd.Start(); err != nil {
 		return fail(err)
 	}
-	r := tar.NewReader(pipe)
-	var extractErr error
-	for {
-		h, err := r.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			extractErr = err
-			break
-		}
-		if !filepath.IsLocal(h.Name) {
-			extractErr = fmt.Errorf("non-local source path %q", h.Name)
-			break
-		}
-		path := filepath.Join(dir, filepath.FromSlash(h.Name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			extractErr = err
-			break
-		}
-		switch h.Typeflag {
-		case tar.TypeXGlobalHeader, tar.TypeXHeader:
-			continue
-		case tar.TypeDir:
-			extractErr = os.MkdirAll(path, 0o755)
-		case tar.TypeReg:
-			var f *os.File
-			f, extractErr = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, os.FileMode(h.Mode)&0o777)
-			if extractErr == nil {
-				_, extractErr = io.Copy(f, r)
-				if err := f.Close(); extractErr == nil {
-					extractErr = err
-				}
-			}
-		case tar.TypeSymlink:
-			if !filepath.IsLocal(filepath.Join(filepath.Dir(h.Name), h.Linkname)) {
-				extractErr = fmt.Errorf("non-local source link %q", h.Linkname)
-			} else {
-				extractErr = os.Symlink(h.Linkname, path)
-			}
-		default:
-			extractErr = fmt.Errorf("unsupported source archive entry %q", h.Name)
-		}
-		if extractErr != nil {
-			break
-		}
-	}
+	extractErr := extractSource(root, tar.NewReader(pipe))
 	if extractErr != nil {
 		cmd.Process.Kill()
 	}
@@ -125,19 +86,76 @@ func archiveSource(src, prefix string, patches []sourcePatch) (string, func(), e
 		return fail(waitErr)
 	}
 	for _, patch := range patches {
-		path := filepath.Join(dir, patch.path)
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile(patch.path)
 		if err != nil {
 			return fail(err)
 		}
 		if strings.Count(string(data), patch.before) != 1 {
 			return fail(fmt.Errorf("pinned source patch no longer applies to %s", patch.path))
 		}
-		if err := os.WriteFile(path, []byte(strings.Replace(string(data), patch.before, patch.after, 1)), 0o644); err != nil {
+		if err := root.WriteFile(patch.path, []byte(strings.Replace(string(data), patch.before, patch.after, 1)), 0o644); err != nil {
 			return fail(err)
 		}
 	}
 	return dir, cleanup, nil
+}
+
+// extractSource writes a git archive's entries into root. Git never stores
+// an entry beneath a symlink, so one that would be is refused, which keeps a
+// link's lexical target check exact.
+func extractSource(root *os.Root, r *tar.Reader) error {
+	links := map[string]bool{}
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader || h.Typeflag == tar.TypeXHeader {
+			continue
+		}
+		name := filepath.FromSlash(h.Name)
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("non-local source path %q", h.Name)
+		}
+		name = filepath.Clean(name)
+		parent := filepath.Dir(name)
+		for p := parent; p != "."; p = filepath.Dir(p) {
+			if links[p] {
+				return fmt.Errorf("source path %q is beneath a link", h.Name)
+			}
+		}
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return err
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			err = root.MkdirAll(name, 0o755)
+		case tar.TypeReg:
+			var f *os.File
+			f, err = root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, os.FileMode(h.Mode)&0o777)
+			if err == nil {
+				_, err = io.Copy(f, r)
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+			}
+		case tar.TypeSymlink:
+			target := filepath.FromSlash(h.Linkname)
+			if filepath.IsAbs(target) || !filepath.IsLocal(filepath.Join(parent, target)) {
+				return fmt.Errorf("non-local source link %q", h.Linkname)
+			}
+			links[name] = true
+			err = root.Symlink(target, name)
+		default:
+			return fmt.Errorf("unsupported source archive entry %q", h.Name)
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // writeWasmLicense retains the notices of code linked into the browser module.

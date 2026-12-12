@@ -153,7 +153,7 @@ func Base() []Entry {
 		for i, line := range lines {
 			u, rest, _ := strings.Cut(line, "\t")
 			gStr, skinsStr, _ := strings.Cut(rest, "\t")
-			g, _ := strconv.Atoi(gStr)
+			g, _ := strconv.ParseUint(gStr, 10, 8)
 			var skins []string
 			if skinsStr != "" {
 				skins = strings.Split(skinsStr, ",")

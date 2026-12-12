@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,6 +355,16 @@ func childrenNamed(el xmlElem, name string) []xmlElem {
 	return out
 }
 
+// attrSDK returns an API level attribute, or fallback when it is missing or
+// past an int32, as Android stores API levels.
+func attrSDK(attrs []xmlAttr, name string, fallback int) int {
+	v := attrInt(attrs, name, int64(fallback))
+	if v < math.MinInt32 || v > math.MaxInt32 {
+		return fallback
+	}
+	return int(v)
+}
+
 func extractManifest(root xmlElem) Manifest {
 	pkg, _ := findUnqualifiedAttr(root.attrs, "package")
 	versionCode := attrInt(root.attrs, "versionCode", 0)
@@ -362,8 +373,8 @@ func extractManifest(root xmlElem) Manifest {
 	minSDK := 1
 	targetSDK := 1
 	if sdks := childrenNamed(root, "uses-sdk"); len(sdks) > 0 {
-		minSDK = int(attrInt(sdks[0].attrs, "minSdkVersion", 1))
-		targetSDK = int(attrInt(sdks[0].attrs, "targetSdkVersion", int64(minSDK)))
+		minSDK = attrSDK(sdks[0].attrs, "minSdkVersion", 1)
+		targetSDK = attrSDK(sdks[0].attrs, "targetSdkVersion", minSDK)
 	}
 
 	var perms []string

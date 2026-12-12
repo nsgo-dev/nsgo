@@ -171,14 +171,14 @@ func (p *jsonScanner) readString() (string, error) {
 			if p.i+4 > len(p.s) {
 				return "", errors.New("launch json: truncated unicode escape")
 			}
-			v, err := strconv.ParseUint(p.s[p.i:p.i+4], 16, 32)
+			v, err := strconv.ParseUint(p.s[p.i:p.i+4], 16, 16)
 			if err != nil {
 				return "", err
 			}
 			p.i += 4
 			r := rune(v)
 			if r >= 0xd800 && r <= 0xdbff && p.i+6 <= len(p.s) && p.s[p.i] == '\\' && p.s[p.i+1] == 'u' {
-				if v2, err := strconv.ParseUint(p.s[p.i+2:p.i+6], 16, 32); err == nil && v2 >= 0xdc00 && v2 <= 0xdfff {
+				if v2, err := strconv.ParseUint(p.s[p.i+2:p.i+6], 16, 16); err == nil && v2 >= 0xdc00 && v2 <= 0xdfff {
 					r = 0x10000 + ((r - 0xd800) << 10) + (rune(v2) - 0xdc00)
 					p.i += 6
 				}

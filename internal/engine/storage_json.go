@@ -16,8 +16,7 @@ func encodeStringMap(entries map[string]string) []byte {
 		return []byte("{}")
 	}
 	keys := slices.Sorted(maps.Keys(entries))
-	b := make([]byte, 0, len(entries)*32+2)
-	b = append(b, '{')
+	b := []byte{'{'}
 	for i, k := range keys {
 		if i > 0 {
 			b = append(b, ',')
@@ -255,7 +254,7 @@ func (p *jsonParser) readHex4() (rune, error) {
 	if p.i+4 > len(p.b) {
 		return 0, errInvalidStorageJSON
 	}
-	v, err := strconv.ParseUint(string(p.b[p.i:p.i+4]), 16, 32)
+	v, err := strconv.ParseUint(string(p.b[p.i:p.i+4]), 16, 16)
 	if err != nil {
 		return 0, errInvalidStorageJSON
 	}
