@@ -569,20 +569,36 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 		})
 	})
 	dlg, field := fileDialog(t, hwnd)
-	const idOK = 1
-	chosen := func(want string) {
+	// submit presses OK until the dialog submits want for preflight. The shell drops a press that comes while the dialog still loads its folder, which takes seconds on a loaded runner, and the app ignores one that comes while it checks a name.
+	submit := func(want string) {
 		t.Helper()
-		select {
-		case path := <-choices:
-			if !strings.EqualFold(path, want) {
-				t.Fatalf("the dialog chose %q, want %q", path, want)
+		const idOK = 1
+		press := time.NewTicker(500 * time.Millisecond)
+		defer press.Stop()
+		deadline := time.After(dialogTimeout)
+		for {
+			select {
+			case chosen := <-choices:
+				if !strings.EqualFold(chosen, want) {
+					t.Fatalf("the dialog chose %q, want %q", chosen, want)
+				}
+				return
+			default:
 			}
-		case <-time.After(dialogTimeout):
-			t.Fatalf("the native dialog did not submit %q for preflight\n%s", want, dialogDiagnostics(hwnd))
+			postMessageW.Call(dlg, wmCommand, idOK, 0)
+			select {
+			case chosen := <-choices:
+				if !strings.EqualFold(chosen, want) {
+					t.Fatalf("the dialog chose %q, want %q", chosen, want)
+				}
+				return
+			case <-press.C:
+			case <-deadline:
+				t.Fatalf("the native dialog did not submit %q for preflight\n%s", want, dialogDiagnostics(hwnd))
+			}
 		}
 	}
-	postMessageW.Call(dlg, wmCommand, idOK, 0)
-	chosen(refused)
+	submit(refused)
 	if _, err := os.Stat(refused); !os.IsNotExist(err) {
 		t.Fatalf("refusing %q touched the path: %v", refused, err)
 	}
@@ -608,23 +624,7 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 	if got := windowText(field); got != name {
 		t.Fatalf("the save dialog's name field now reads %q, want %q", got, name)
 	}
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	deadline := time.After(dialogTimeout)
-retry:
-	for {
-		postMessageW.Call(dlg, wmCommand, idOK, 0)
-		select {
-		case actual := <-choices:
-			if !strings.EqualFold(actual, path) {
-				t.Fatalf("the retry chose %q, want %q", actual, path)
-			}
-			break retry
-		case <-ticker.C:
-		case <-deadline:
-			t.Fatalf("the native dialog did not submit the retry for %q\n%s", path, dialogDiagnostics(hwnd))
-		}
-	}
+	submit(path)
 	select {
 	case got := <-status:
 		if want := fmt.Sprintf("true %q <nil> (2 attempts)", path); !strings.EqualFold(got, want) {
