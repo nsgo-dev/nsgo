@@ -1769,8 +1769,8 @@ func (d *GPUSoftwareDevice) ensureRasterPool() *rasterPool {
 func (d *GPUSoftwareDevice) finishRasterDraw(ctx *softDrawCtx, activeWorkers int) {
 	if activeWorkers > 1 && d.rasterPool != nil {
 		d.rasterPool.flush(ctx, activeWorkers)
+		d.rasterPool.stopQuads(activeWorkers)
 		for k := range activeWorkers {
-			d.rasterPool.workers[k].ctx.stopQuad()
 			d.rasterPool.workers[k].clearDrawRefs()
 		}
 		ctx.batch = nil
@@ -1820,6 +1820,8 @@ type rasterWorker struct {
 	ctx  softDrawCtx
 	// vertex is the share of a chunk's vertices the worker shades when woken, instead of rasterizing the batch; it is set only while the chunk is shaded.
 	vertex vertexShare
+	// endQuad has the worker end its quad's coroutines when woken, instead of rasterizing the batch.
+	endQuad bool
 }
 
 // vertexShare is a pool worker's share of a chunk's vertices: jobs lo to hi of vc, shaded with w's context and attributes.
@@ -1915,7 +1917,10 @@ func (p *rasterPool) ensureWorkers(n int) {
 func (p *rasterPool) workerLoop(w *rasterWorker) {
 	defer p.exitWG.Done()
 	for <-w.wake {
-		if v := w.vertex; v.vc != nil {
+		if w.endQuad {
+			w.ctx.stopQuad()
+			w.endQuad = false
+		} else if v := w.vertex; v.vc != nil {
 			v.vc.shade(&v.w.ctx, v.w.attrs, v.lo, v.hi)
 		} else {
 			b := &p.batch
@@ -1977,6 +1982,19 @@ func (p *rasterPool) flush(ctx *softDrawCtx, workers int) {
 		p.wg.Wait()
 	}
 	p.batch.reset()
+}
+
+// stopQuads ends the quads of the draw's workers, each on the goroutine that made and resumes its coroutines: the runtime throws when a goroutine locked to its thread, such as the engine's, switches to a coroutine another goroutine made.
+func (p *rasterPool) stopQuads(workers int) {
+	p.workers[0].ctx.stopQuad()
+	for k := 1; k < workers; k++ {
+		if w := p.workers[k]; w.ctx.quad != nil {
+			w.endQuad = true
+			p.wg.Add(1)
+			w.wake <- true
+		}
+	}
+	p.wg.Wait()
 }
 
 func (p *rasterPool) stop() {

@@ -238,6 +238,20 @@ func TestGPUSoftwareRasterWorkersMatchSerialWithDerivatives(t *testing.T) {
 	}
 }
 
+// A goroutine locked to its thread, as the engine's is, may draw in parallel with derivatives: each worker ends its quad's coroutines on its own goroutine, as the runtime throws when a locked goroutine switches to a coroutine another goroutine made.
+func TestGPUSoftwareRasterWorkersWithDerivativesOnLockedThread(t *testing.T) {
+	ir, err := cachedRasterLitDerivProg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	serial := renderRasterLitProg(t, ir, 97, 53, 1, 24)
+	if got := renderRasterLitProg(t, ir, 97, 53, 8, 24); !bytes.Equal(got, serial) {
+		t.Error("8 workers differ from the serial render")
+	}
+}
+
 func TestGPUSoftwareAggregateLocals(t *testing.T) {
 	const src = `
 struct Cell { value: f32 }
