@@ -176,8 +176,14 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 		kind, at, flags, uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, clicks, float32(1))
 	rememberTestInput(ev)
 	if t.offscreen() {
-		// AppKit drops mouse events for unordered windows. Deliver the
-		// NSEvent to the native responder found by the window's hit test.
+		// AppKit drops mouse events for unordered windows. Run the surface's monitor and the window's click counting, as NSApp and NsgoWindow's sendEvent: do, then deliver the NSEvent to the native responder found by the window's hit test.
+		if ev = t.s.filter(ev); ev == 0 {
+			if kind == evLeftDown || kind == evLeftUp {
+				t.pressed = nil
+			}
+			return
+		}
+		ev = t.s.restartClicks(ev)
 		switch kind {
 		case evLeftDown:
 			t.pressed = views[t.hit(p)]

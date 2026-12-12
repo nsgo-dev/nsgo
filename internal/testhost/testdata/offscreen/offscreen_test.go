@@ -19,16 +19,20 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 // Run with nsgo test -target macos -offscreen. A headless substitution
 // cannot supply a native NSWindow, deliver its click or draw its pixels.
 func TestOffscreenPress(t *testing.T) {
-	var pressed atomic.Bool
+	var pressed, down atomic.Bool
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
 		return core.View{TestID: "red", Style: core.Style{
 			Width: core.Pt(200), Height: core.Pt(160), Background: core.RGB(0xff0000),
-		}, OnPress: func(core.PressEvent) { pressed.Store(true) }}
+		}, OnPress: func(core.PressEvent) { pressed.Store(true) },
+			OnMouseDown: func(core.MouseButtonEvent) { down.Store(true) }}
 	}, nsgotest.Size(200, 160))
 	checkHidden(t)
 	app.Press("id:red")
 	if !pressed.Load() {
 		t.Fatal("the native view did not receive the press")
+	}
+	if !down.Load() {
+		t.Error("the surface's event monitor did not see the mouse down")
 	}
 	img := app.Capture()
 	b := img.Bounds()
