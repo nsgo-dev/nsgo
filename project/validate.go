@@ -991,6 +991,39 @@ func (c *Config) validateKeychainAccessGroups() error {
 	return nil
 }
 
+// validateIdentity refuses identity values the build writes into file
+// names and -X linker flags in a form either sink breaks out of: package
+// directories join name and version into one path segment that build
+// deletes and recreates, release files join version into theirs, icon.go
+// joins id into file names, and the -X flags quote with ' or " and escape
+// nothing inside either. Empty id and version skip: Validate generates
+// both from safe inputs.
+func (c *Config) validateIdentity() error {
+	for _, field := range []struct {
+		key    string
+		value  string
+		spaces bool
+	}{
+		{"name", c.Name, false},
+		{"id", c.ID, true},
+		{"version", c.Version, true},
+	} {
+		if field.value == "" {
+			continue
+		}
+		if strings.ContainsAny(field.value, "/\\") || strings.IndexFunc(field.value, unicode.IsControl) >= 0 {
+			return fmt.Errorf("nsgo.yaml: %s %q contains a path separator or a control character, which the build writes into file names; write it without / or \\", field.key, field.value)
+		}
+		if field.spaces && strings.IndexFunc(field.value, unicode.IsSpace) >= 0 {
+			return fmt.Errorf("nsgo.yaml: %s %q contains a space; a bundle ID and a version hold no spaces", field.key, field.value)
+		}
+		if strings.Contains(field.value, "'") && strings.Contains(field.value, "\"") {
+			return fmt.Errorf("nsgo.yaml: %s %q has both a single and a double quote, which go build cannot pass to the app; use one kind", field.key, field.value)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateAppClip() error {
 	clip := c.AppClip
 	if clip == nil {
@@ -998,6 +1031,9 @@ func (c *Config) validateAppClip() error {
 	}
 	if clip.Name == "" {
 		clip.Name = c.Name + " Clip"
+	}
+	if strings.ContainsAny(clip.Name, "/\\") || strings.IndexFunc(clip.Name, unicode.IsControl) >= 0 {
+		return fmt.Errorf("app_clip.name %q contains a path separator or a control character, which names the clip's bundle directory; write it without / or \\", clip.Name)
 	}
 	if clip.ID == "" {
 		clip.ID = c.ID + ".Clip"

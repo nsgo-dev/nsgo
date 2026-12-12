@@ -284,6 +284,43 @@ func TestLoadStrictUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestLoadIdentityFields(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"name with slash", "name: \"../../tmp/victim\"\n", "name"},
+		{"name with backslash", "name: \"a\\\\b\"\n", "name"},
+		{"name with control", "name: \"a\\nb\"\n", "name"},
+		{"name with both quotes", "name: \"a'\\\"b\"\n", "name"},
+		{"id with slash", "name: App\nid: \"../../tmp/victim\"\n", "id"},
+		{"id with both quotes", "name: App\nid: \"a'\\\" -X core.appName=PWNED\"\n", "id"},
+		{"id with space", "name: App\nid: \"dev.example app\"\n", "id"},
+		{"version with slash", "name: App\nversion: \"../../../tmp/victim\"\n", "version"},
+		{"version with both quotes", "name: App\nversion: \"1'\\\"2\"\n", "version"},
+		{"version with space", "name: App\nversion: \"1.0 beta\"\n", "version"},
+		{"app clip name with slash", "name: App\nid: dev.example.app\napp_clip:\n  name: \"../../tmp/victim\"\n", "app_clip.name"},
+		{"apostrophe name", "name: Bob's Notes\nid: dev.example.notes\nversion: 1.2.3-beta.1\n", ""},
+		{"plain", "name: My Game\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, tc.yaml)
+			_, err := project.Load(dir)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Load rejected a legitimate config: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want refusal mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadDevServices(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, `name: App
