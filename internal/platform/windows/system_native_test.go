@@ -764,7 +764,7 @@ func dialogDiagnostics(hwnd uintptr) string {
 	}
 	stacks := make([]byte, 1<<20)
 	stacks = stacks[:runtime.Stack(stacks, true)]
-	for _, g := range strings.Split(string(stacks), "\n\n") {
+	for g := range strings.SplitSeq(string(stacks), "\n\n") {
 		if strings.Contains(g, "Dialog(") {
 			b.WriteString(g)
 			b.WriteString("\n\n")
