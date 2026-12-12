@@ -1258,6 +1258,14 @@ func (c *Config) Validate() error {
 	if err := ValidateLinuxDeps("linux", c.Linux.Depends, c.Linux.Recommends); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
+	if err := ValidateLinuxMaintainer("name", c.Name); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if c.Linux.Maintainer != "" {
+		if err := ValidateLinuxMaintainer("linux.maintainer", c.Linux.Maintainer); err != nil {
+			return fmt.Errorf("nsgo.yaml: %w", err)
+		}
+	}
 	if err := c.validateLinuxCategories(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}

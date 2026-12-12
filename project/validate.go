@@ -186,6 +186,22 @@ func ValidateAppImageUpdate(info string) error {
 	}
 }
 
+// ValidateLinuxMaintainer rejects control characters in the maintainer
+// value deb control and .PKGINFO write raw on their own line, and in
+// name, which the packages write as Description and pkgdesc and fall
+// back to as maintainer. Named by field, a line break would add fields
+// to the packages' metadata, as a line break in a dependency entry
+// would. Tab is exempt: both formats read it as whitespace inside the
+// value. U+2028 and U+2029 count as line breaks here.
+func ValidateLinuxMaintainer(field, maintainer string) error {
+	if strings.IndexFunc(maintainer, func(r rune) bool {
+		return (unicode.IsControl(r) && r != '\t') || r == '\u2028' || r == '\u2029'
+	}) >= 0 {
+		return fmt.Errorf("%s %q contains a control character, which would add fields to the packages' metadata", field, maintainer)
+	}
+	return nil
+}
+
 // ValidateLinuxDeps rejects blank entries and line breaks in Linux package
 // dependency lists.
 func ValidateLinuxDeps(field string, depends, recommends LinuxDeps) error {

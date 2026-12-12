@@ -284,6 +284,37 @@ func TestLoadStrictUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestLoadLinuxMaintainerLineBreak(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"newline field injection", "name: App\nlinux:\n  maintainer: \"Victim <v@example.com>\\nDepends: attacker-pkg\\nConflicts: victim-app\"\n", "linux.maintainer"},
+		{"carriage return", "name: App\nlinux:\n  maintainer: \"Victim\\rName\"\n", "linux.maintainer"},
+		{"line separator", "name: App\nlinux:\n  maintainer: \"Victim\\u2028Name\"\n", "linux.maintainer"},
+		{"name fallback with newline", "name: \"App\\nDepends: evil\"\n", "name"},
+		{"name newline with clean maintainer", "name: \"App\\nDepends: evil\"\nlinux:\n  maintainer: Jane <jane@example.com>\n", "name"},
+		{"tab in maintainer", "name: App\nlinux:\n  maintainer: \"Jane\\tDoe <jane@example.com>\"\n", ""},
+		{"plain maintainer", "name: App\nlinux:\n  maintainer: Jane Doe <jane@example.com>\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, tc.yaml)
+			_, err := project.Load(dir)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Load rejected a legitimate maintainer: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want refusal mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadDevServices(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, `name: App
