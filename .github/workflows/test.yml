@@ -1167,13 +1167,23 @@ jobs:
             'Language.Basic~~~zh-CN~0.0.1.0',
             'Language.Basic~~~ko-KR~0.0.1.0'
           )
+          # DISM on the hosted image sometimes fails a capability with "Cannot create a file when that file already exists"; a later attempt installs it.
           foreach ($cap in $capabilities) {
-            $info = Get-WindowsCapability -Online -Name $cap
-            if ($info.State -ne 'Installed') {
-              Write-Host "Installing $cap (current state: $($info.State))..."
-              Add-WindowsCapability -Online -Name $cap | Out-Null
-            } else {
-              Write-Host "$cap already installed."
+            for ($attempt = 1; ; $attempt++) {
+              $info = Get-WindowsCapability -Online -Name $cap
+              if ($info.State -eq 'Installed') {
+                Write-Host "$cap installed."
+                break
+              }
+              Write-Host "Installing $cap (current state: $($info.State), attempt $attempt)..."
+              try {
+                Add-WindowsCapability -Online -Name $cap | Out-Null
+                break
+              } catch {
+                if ($attempt -ge 3) { throw }
+                Write-Host "Attempt $attempt failed: $_"
+                Start-Sleep -Seconds 15
+              }
             }
           }
           $langs = Get-WinUserLanguageList
