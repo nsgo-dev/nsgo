@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -92,6 +93,82 @@ var AnyValue any
 	})
 	if err := checkTargets(t.Context(), p, "linux_x64", 0); err != nil {
 		t.Fatalf("modernized repository code failed the target check: %v", err)
+	}
+}
+
+// A check of one directory of the repository, as a contributor runs it for the package they changed, still fails on what CI's check of the root does, including a test file only that target builds.
+func TestCheckTargetGuardsRepositorySubdirectoryWithGoFix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("cross-checks with go fix")
+	}
+	root := checkFixture(t)
+	writeFiles(t, root.Dir, map[string]string{
+		"go.mod":              "module " + nsgoModule + "\n\ngo 1.27\n",
+		"internal/dev/dev.go": "package dev\n",
+		"nsgotest/test.go":    "package nsgotest\n",
+		"internal/platform/linux/host.go": `//go:build linux
+
+package linux
+
+var HostOK = true
+`,
+		"internal/platform/linux/host_test.go": `//go:build linux
+
+package linux
+
+import "testing"
+
+func TestHost(t *testing.T) {
+	var v interface{} = HostOK
+	_ = v
+}
+`,
+	})
+	p, err := loadOrDir(filepath.Join(root.Dir, "internal/platform/linux"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = checkTargets(t.Context(), p, "linux_x64", 0)
+	if err == nil || !strings.Contains(err.Error(), "go fix:") || !strings.Contains(err.Error(), "any") {
+		t.Fatalf("unmodernized code passed the check of its directory: %v", err)
+	}
+	if !strings.Contains(err.Error(), "with: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go fix ./internal/platform/linux/...") {
+		t.Fatalf("the failure does not name the command that applies the fix at the root: %v", err)
+	}
+	writeFiles(t, root.Dir, map[string]string{
+		"internal/platform/linux/host_test.go": `//go:build linux
+
+package linux
+
+import "testing"
+
+func TestHost(t *testing.T) {
+	var v any = HostOK
+	_ = v
+}
+`,
+	})
+	if err := checkTargets(t.Context(), p, "linux_x64", 0); err != nil {
+		t.Fatalf("modernized code failed the check of its directory: %v", err)
+	}
+}
+
+func TestPatternsInTree(t *testing.T) {
+	patterns := []string{"./...", ".", "./internal/dev", "./internal/platform/..."}
+	for _, tc := range []struct {
+		sub  string
+		want []string
+	}{
+		{".", patterns},
+		{"internal", []string{"./internal/...", "./internal/dev", "./internal/platform/..."}},
+		{"internal/platform/windows", []string{"./internal/platform/windows/...", "./internal/platform/windows/..."}},
+		{"internal/dev", []string{"./internal/dev/...", "./internal/dev"}},
+		{"internal/devtools", []string{"./internal/devtools/..."}},
+		{"ui", []string{"./ui/..."}},
+	} {
+		if got := patternsInTree(tc.sub, patterns); !slices.Equal(got, tc.want) {
+			t.Errorf("patternsInTree(%q) = %q, want %q", tc.sub, got, tc.want)
+		}
 	}
 }
 
