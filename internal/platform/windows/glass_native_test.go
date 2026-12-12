@@ -318,10 +318,12 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 		if areas == nil {
 			p.setTransform(identity)
 			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			p.draw(root, identity, 0, 0)
 		} else {
-			p.pushAreas(areas, clear)
+			p.drawAreas(areas, clear, func() {
+				p.draw(root, identity, 0, 0)
+			})
 		}
-		p.draw(root, identity, 0, 0)
 		p.release()
 		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))

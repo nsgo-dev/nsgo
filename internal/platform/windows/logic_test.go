@@ -2861,6 +2861,66 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	}
 }
 
+func TestDamageInvalidateForcesTwoWholeFrames(t *testing.T) {
+	client := rect{0, 0, 400, 300}
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 300}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x181825)},
+	}
+	child := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 80, Height: 30}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x161622)},
+	}
+	root.children = []*view{child}
+	w := &window{
+		scale:    1.25,
+		root:     root.id,
+		views:    []*view{nil, root, child},
+		animator: driver.NewAnimator(nil),
+	}
+
+	// Steady-state partial frame.
+	_, _, _, _ = w.frameDamage(client, true)
+	w.redrawView(child)
+	_, _, _, _ = w.frameDamage(client, false)
+	w.redrawView(child)
+	_, _, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || drawAll {
+		t.Fatalf("steady partial frame: changedAll=%v drawAll=%v, want false/false", changedAll, drawAll)
+	}
+
+	// Simulate a failed EndDraw/Present or DXGI_STATUS_OCCLUDED after frameDamage.
+	w.damage.invalidate()
+	if w.damage.idle() {
+		t.Fatal("damage reported idle immediately after invalidate")
+	}
+	if len(w.damage.last) != 0 || !w.damage.lastWhole {
+		t.Fatalf("after invalidate: last=%v lastWhole=%v, want empty/true", w.damage.last, w.damage.lastWhole)
+	}
+
+	// Next frame must redraw and present whole (first buffer).
+	_, _, changedAll, drawAll = w.frameDamage(client, false)
+	if !changedAll || !drawAll {
+		t.Fatalf("first recovery frame: changedAll=%v drawAll=%v, want true/true", changedAll, drawAll)
+	}
+
+	// Following frame must still draw whole (second buffer), even for a small update.
+	w.redrawView(child)
+	changed, _, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || !drawAll || len(changed) == 0 {
+		t.Fatalf("second recovery frame: changedAll=%v drawAll=%v changed=%v, want false/true/non-empty", changedAll, drawAll, changed)
+	}
+
+	// Third frame resumes normal partial redraws.
+	w.redrawView(child)
+	_, drawn, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || drawAll || len(drawn) == 0 {
+		t.Fatalf("resumed partial frame: changedAll=%v drawAll=%v drawn=%v, want false/false/non-empty", changedAll, drawAll, drawn)
+	}
+}
+
 func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 	pal := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{G: 255, A: 255}}
 	g := &gif.GIF{}

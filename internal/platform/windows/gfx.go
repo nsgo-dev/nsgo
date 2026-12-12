@@ -353,7 +353,7 @@ func (s *swapChain) present(changed []rect, all bool) uintptr {
 	if all || len(changed) == 0 || !s.drawn {
 		s.usedPresent1 = false
 		hr := s.swap.call(swapPresent, sync, 0)
-		s.drawn = s.drawn || !failed(hr)
+		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}
 	params := presentParameters{dirtyRects: uint32(len(changed)), rects: &changed[0]}
@@ -361,8 +361,9 @@ func (s *swapChain) present(changed []rect, all bool) uintptr {
 	if failed(hr) && !isDeviceLostHR(hr) {
 		s.usedPresent1 = false
 		hr = s.swap.call(swapPresent, sync, 0)
+		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}
-	s.usedPresent1 = !failed(hr)
+	s.usedPresent1 = presentedOK(hr)
 	return hr
 }

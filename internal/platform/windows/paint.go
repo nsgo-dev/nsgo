@@ -134,7 +134,6 @@ var infinite = rectF{-1e7, -1e7, 1e7, 1e7}
 // push it again.
 type pushed struct {
 	clip    bool // an axis-aligned clip, else a layer
-	aliased bool // aliased layer mask, for pixel-aligned damage areas
 	m       matrix
 	rect    rectF      // the clip's, or the layer's contentBounds
 	opacity float32    // the layer's
@@ -170,11 +169,9 @@ type painter struct {
 	// center of perspectiveOf, their parent's size; 0 is none.
 	perspective   driver.Points
 	perspectiveOf driver.Size
-	// areas are what a partial frame draws, in the window's points, nil
-	// for all of it; areaClip says how pushAreas clipped to them
-	// (damage.go).
-	areas    []rectF
-	areaClip int
+	// areas are what a partial frame pass draws, in the window's points, nil
+	// for a whole frame (damage.go).
+	areas []rectF
 	// targetWidth, targetHeight and targetAlpha describe the current bitmap render target in pixels when known (swap chain, composition layer, effect picture, or offscreen test target), so backdrop copies match its size and alpha mode.
 	targetWidth, targetHeight uint32
 	targetAlpha               bool
@@ -222,7 +219,6 @@ func (p *painter) release() {
 	for len(p.pushed) > 0 {
 		p.pop()
 	}
-	p.areaClip = 0
 	p.brush = nil
 }
 
@@ -265,7 +261,7 @@ func (p *painter) pushLayer(opacity float32, mask *comObject) {
 // pushLayerBounds draws what follows at opacity, bounded to bounds and inside
 // mask (in the current coordinates) unless it is nil.
 func (p *painter) pushLayerBounds(opacity float32, mask, brush *comObject, bounds rectF) {
-	p.pushLayerRaw(opacity, mask, brush, bounds, false)
+	p.pushLayerRaw(opacity, mask, brush, bounds)
 	mask.addRef()
 	brush.addRef()
 	p.pushed = append(p.pushed, pushed{m: p.m, rect: bounds, opacity: opacity, mask: mask, brush: brush})
@@ -277,12 +273,8 @@ func (p *painter) pushLayerBrush(opacity float32, brush *comObject) {
 	p.pushLayerBounds(opacity, nil, brush, infinite)
 }
 
-func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds rectF, aliased bool) {
-	antialias := uint32(d2dAntialiasPerPrimitive)
-	if aliased {
-		antialias = d2dAntialiasAliased
-	}
-	params := layerParameters1{contentBounds: bounds, maskAntialias: antialias,
+func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds rectF) {
+	params := layerParameters1{contentBounds: bounds, maskAntialias: d2dAntialiasPerPrimitive,
 		maskTransform: identity.d2d(), opacity: opacity}
 	if mask != nil {
 		params.mask = mask.ptr()
@@ -356,7 +348,7 @@ func (p *painter) flatten(between func()) {
 			r := q.rect
 			p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
 		} else {
-			p.pushLayerRaw(q.opacity, q.mask, q.brush, q.rect, q.aliased)
+			p.pushLayerRaw(q.opacity, q.mask, q.brush, q.rect)
 		}
 	}
 	p.setTransform(current)
@@ -592,21 +584,24 @@ func (w *window) frame() {
 	// An effect's pictures reach past what a change damages.
 	whole := fresh || layered || len(w.hosts) > 0 || len(w.effects) > 0
 	changed, drawn, changedAll, all := w.frameDamage(client, whole)
+	size := driver.Size{Width: driver.Points(float64(client.Right) / w.scale), Height: driver.Points(float64(client.Bottom) / w.scale)}
+	drawScene := func() {
+		if root := w.view(w.root); root != nil {
+			f := frameOf(root)
+			p.draw(root, identity, f.Origin.X, f.Origin.Y)
+		}
+		p.drawScanner(size)
+		p.drawAlert(size)
+		p.drawCaptionButtons(client.Right)
+		p.drawPerf()
+	}
 	if all {
 		p.setTransform(identity)
 		dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		drawScene()
 	} else {
-		p.pushAreas(drawn, clear)
+		p.drawAreas(drawn, clear, drawScene)
 	}
-	if root := w.view(w.root); root != nil {
-		f := frameOf(root)
-		p.draw(root, identity, f.Origin.X, f.Origin.Y)
-	}
-	size := driver.Size{Width: driver.Points(float64(client.Right) / w.scale), Height: driver.Points(float64(client.Bottom) / w.scale)}
-	p.drawScanner(size)
-	p.drawAlert(size)
-	p.drawCaptionButtons(client.Right)
-	p.drawPerf()
 	p.release()
 	hr := dc.call(rtEndDraw, 0, 0)
 	dc.call(dcSetTarget, 0)
@@ -619,6 +614,7 @@ func (w *window) frame() {
 	}
 	measured()
 	if failed(hr) {
+		w.damage.invalidate()
 		if isDeviceLostHR(hr) {
 			w.lostHR(uint32(hr))
 		}
@@ -626,6 +622,7 @@ func (w *window) frame() {
 	}
 	if c != nil && len(layers) > 0 {
 		if hr := c.present(len(layers)); failed(hr) {
+			w.damage.invalidate()
 			if isDeviceLostHR(hr) {
 				w.lostHR(uint32(hr))
 			}
@@ -635,8 +632,12 @@ func (w *window) frame() {
 	w.swap.setEdge(w.edgeColor())
 	presentHR := w.swap.present(changed, changedAll)
 	if isDeviceLostHR(presentHR) {
+		w.damage.invalidate()
 		w.lostHR(uint32(presentHR))
 		return
+	}
+	if !presentedOK(presentHR) {
+		w.damage.invalidate()
 	}
 	gen := gfxGeneration
 	// The overlays shown past the window changed with it: their popups

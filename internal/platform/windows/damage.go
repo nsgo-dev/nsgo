@@ -28,10 +28,10 @@ import (
 //     so its back buffer holds the frame of two presents ago, and a frame
 //     draws its own damage and the last frame's. The areas, in pixels,
 //     are merged where that costs little until at most maxDamage are
-//     left, each is cleared, and the tree is drawn once inside them. A
-//     view whose subtree meets none is left out, and so is one whose
-//     subtree shows nowhere (outside a clipping ancestor), in every
-//     frame.
+//     left, and each is cleared and drawn clipped to its axis-aligned
+//     bounds. A view whose subtree meets none is left out, and so is
+//     one whose subtree shows nowhere (outside a clipping ancestor), in
+//     every frame.
 //   - What is presented: Present1 with the frame's own areas, so DWM
 //     composes only those.
 //
@@ -491,6 +491,15 @@ func extent(s *driver.ViewStyle, bounds rectF) rectF {
 // model presented last.
 func (d *damage) idle() bool { return !d.whole && len(d.queued) == 0 && len(d.old) == 0 }
 
+// invalidate marks both buffers of the FLIP_SEQUENTIAL swap chain out of sync
+// after a failed EndDraw/Present or DXGI_STATUS_OCCLUDED, so the next two
+// frames redraw whole before partial frames resume.
+func (d *damage) invalidate() {
+	d.whole = true
+	d.lastWhole = true
+	d.last = d.last[:0]
+}
+
 // frameDamage returns what the frame changes, in pixels inside the
 // client area, all of the window when changedAll, and what it draws:
 // that and what the last frame changed, all of it when drawAll. whole
@@ -623,63 +632,44 @@ func (p *painter) paintsOwn(v *view) bool {
 	return false
 }
 
-// pushAreas clips what the pass draws to areas, in pixels, after
-// clearing them to clear; the clip stays until the pass ends. With no
-// areas, as when all a frame changes lies outside the window, the pass
-// draws nothing.
-func (p *painter) pushAreas(areas []rect, clear colorF) {
-	k := 1 / p.scale
-	// Non-nil even when empty: nil areas mean a whole frame.
-	p.areas = p.areas[:0]
-	if p.areas == nil {
-		p.areas = make([]rectF, 0, len(areas))
+// drawAreas clears each disjoint pixel area in areas to clear and runs draw
+// clipped to it with an axis-aligned clip. Drawing each damage rectangle under
+// its own hardware scissor clip avoids allocating an offscreen PushLayer
+// spanning distant rects, preserves ClearType text antialiasing, and avoids
+// nesting a multi-rect geometric mask layer around view clips and box shadows.
+// With no areas, as when all a frame changes lies outside the window, draw is
+// not called.
+func (p *painter) drawAreas(areas []rect, clear colorF, draw func()) {
+	if len(areas) == 0 {
+		// Non-nil even when empty: nil areas mean a whole frame.
+		p.areas = p.areas[:0]
+		if p.areas == nil {
+			p.areas = []rectF{}
+		}
+		return
 	}
+	scale := p.scale
+	if scale <= 0 {
+		scale = 1
+	}
+	var one [1]rectF
 	for _, a := range areas {
-		p.areas = append(p.areas, rectF{float32(a.Left) * k, float32(a.Top) * k, float32(a.Right) * k,
-			float32(a.Bottom) * k})
-	}
-	p.setTransform(identity)
-	for _, r := range p.areas {
-		p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
-		p.dc.call(rtPopAxisAlignedClip)
-	}
-	if len(p.areas) <= 1 {
-		var r rectF
-		if len(p.areas) == 1 {
-			r = p.areas[0]
+		if a.empty() {
+			continue
 		}
+		r := rectF{
+			float32(a.Left) / scale,
+			float32(a.Top) / scale,
+			float32(a.Right) / scale,
+			float32(a.Bottom) / scale,
+		}
+		one[0] = r
+		p.areas = one[:]
+		p.setTransform(identity)
 		p.pushClipRect(r)
-		p.areaClip = 1
-		return
-	}
-	bounds := p.areas[0]
-	for _, r := range p.areas[1:] {
-		bounds = union(bounds, r)
-	}
-	g := p.pathGeometry(d2dFillWinding, func(sink *comObject) {
-		for _, r := range p.areas {
-			sink.callPoint(sinkBeginFigure, r.left, r.top, d2dFigureFilled)
-			pts := [3]pointF{{r.right, r.top}, {r.right, r.bottom}, {r.left, r.bottom}}
-			sink.call(sinkAddLines, uintptr(unsafe.Pointer(&pts[0])), 3)
-			sink.call(sinkEndFigure, d2dFigureClosed)
-		}
-	})
-	if g == nil {
-		return
-	}
-	// Push onto p.pushed with an aliased mask so flatten pops and restores it
-	// around target switches (drawFiltered, backdrop, offscreen canvases) and
-	// the masked pixels match the aliased clears exactly.
-	p.pushLayerRaw(1, g, nil, bounds, true)
-	p.pushed = append(p.pushed, pushed{aliased: true, m: p.m, rect: bounds, opacity: 1, mask: g})
-	p.areaClip = 2
-}
-
-// popAreas pops what pushAreas pushed.
-func (p *painter) popAreas() {
-	if p.areaClip != 0 {
+		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		draw()
 		p.pop()
-		p.areaClip = 0
 	}
+	p.areas = nil
 }
