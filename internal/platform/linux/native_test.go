@@ -771,6 +771,10 @@ func TestWebOwnPagesReloadAndReturn(t *testing.T) {
 					if (phase == 4 || phase == 5) && !n.CanGoForward {
 						t.Errorf("view %d cannot go forward after going back", i)
 					}
+					if phase > 7 {
+						// Refusing the page-made about:blank may reload the app's own page when WebKit cannot restore it from its history cache; OnLoadStart checks its URL. The test ends once both refusals arrive, so a script evaluated here can be cut off by the closing window.
+						return
+					}
 					refs[i].Evaluate("document.body.textContent.trim()", func(body string, err error) {
 						want := "\"own\""
 						if phase == 3 || phase == 6 {
