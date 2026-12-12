@@ -2,7 +2,7 @@ name: Cirun watchdog
 
 # Restarts runs whose Cirun job never got a VM. When Cirun cannot create the job's GCP Spot VM (most often the project's CPUS_ALL_REGIONS quota is used up), it gives up after a few attempts and reports the failure only in its own check run; the job stays queued on its cirun-* label for hours and the run never finishes. This sweeps every unfinished run on a schedule: a job still queued on a cirun-* label after STALE_MINUTES gets its run cancelled and, once the cancellation completes, its failed and cancelled jobs rerun, which asks Cirun for a new VM.
 #
-# A run is rerun at most MAX_RERUNS times, read from its run_attempt, so a quota that stays exhausted ends in a cancelled run and a warning rather than a loop. A pull request run is only rerun while the pull request is open and a merge group run while its gh-readonly-queue branch exists; otherwise it is only cancelled, as cancel-closed-pr-runs.yml and cancel-stale-merge-group-runs.yml would have done. The watchdog itself runs on a hosted runner, so it never waits on Cirun.
+# A run is rerun at most MAX_RERUNS times, read from its run_attempt, so a quota that stays exhausted ends in a cancelled run and a warning rather than a loop. A pull request run is only rerun while the pull request is open, and a merge group run only while its gh-readonly-queue branch still exists after the cancellation, as the queue usually drops a group whose required checks were cancelled and its pull request must then be re-queued; otherwise it is only cancelled, as cancel-closed-pr-runs.yml and cancel-stale-merge-group-runs.yml would have done. The watchdog itself runs on a hosted runner, so it never waits on Cirun.
 
 on:
   schedule:
@@ -56,8 +56,9 @@ jobs:
               --jq ".jobs[] | select(.status == \"queued\" and any(.labels[]; startswith(\"cirun-\")) and (.created_at | fromdateiso8601) < $cutoff) | \"\(.name) on \(.labels | map(select(startswith(\"cirun-\"))) | join(\",\")) queued since \(.created_at)\"")
             [ -n "$jobs" ] || continue
             stuck=$((stuck + 1))
-            IFS=$'\t' read -r attempt event branch head_owner url < <(gh api "repos/$REPO/actions/runs/$id" \
-              --jq '[.run_attempt, .event, .head_branch, .head_repository.owner.login, .html_url] | @tsv')
+            # A unit separator rather than a tab, as read collapses consecutive whitespace separators and would drop an empty field, such as a deleted fork's owner.
+            IFS=$'\x1f' read -r attempt event branch head_owner url < <(gh api "repos/$REPO/actions/runs/$id" \
+              --jq '[.run_attempt, .event, .head_branch, .head_repository.owner.login, .html_url] | map(. // "" | tostring) | join("\u001f")')
             log "Run $id ($event, attempt $attempt, $url) has a stuck Cirun job: $(paste -sd ';' <<<"$jobs")"
             rerun=yes
             if [ "$attempt" -gt "$MAX_RERUNS" ]; then
@@ -84,6 +85,10 @@ jobs:
                 log "Run $id did not finish cancelling; not rerunning it"
                 continue
               fi
+            fi
+            # Cancelling a merge group's required checks makes the queue drop the group and delete its branch, so check again now that the cancellation is complete.
+            if [ "$rerun" = yes ] && [ "$event" = merge_group ] && ! gh api "repos/$REPO/git/ref/heads/$branch" >/dev/null 2>&1; then
+              rerun="no: the merge queue dropped its group on the cancellation; re-queue the pull request"
             fi
             if [ "$rerun" != yes ]; then
               echo "::warning::Cancelled run $id ($url) without a rerun ($rerun)"
