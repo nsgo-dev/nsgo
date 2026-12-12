@@ -311,7 +311,13 @@ func (t Dot) Render(cx *core.Scope) core.Node {
 			return
 		}
 		m := moves.now()
-		to := placedDots(plot, m.to, t.Scale)
+		// At rest the memo already placed these dots for hit testing;
+		// placing again per redraw re-sorted every row for nothing.
+		// Tracked: the draw must re-run when the scales move the memo.
+		to := rest.Get()
+		if to == nil {
+			to = placedDots(plot, m.to, t.Scale)
+		}
 		var from []dotPlaced
 		count := len(m.to)
 		if m.moving {
@@ -325,14 +331,15 @@ func (t Dot) Render(cx *core.Scope) core.Node {
 		if plot.noHover {
 			dim = 0
 		}
-		find := func(dots []dotPlaced, row int) (dotPlaced, bool) {
-			for _, o := range dots {
-				if o.row == row {
-					return o, true
-				}
+		byRow := func(dots []dotPlaced) map[int]dotPlaced {
+			by := make(map[int]dotPlaced, len(dots))
+			for _, d := range dots {
+				by[d.row] = d
 			}
-			return dotPlaced{}, false
+			return by
 		}
+		toByRow := byRow(to)
+		fromByRow := byRow(from)
 		// The dots in the order they draw: those at rest, bigger first, then
 		// those of rows that are gone, shrinking away.
 		order := make([]int, 0, len(to))
@@ -340,7 +347,7 @@ func (t Dot) Render(cx *core.Scope) core.Node {
 			order = append(order, o.row)
 		}
 		for _, o := range from {
-			if !slices.Contains(order, o.row) {
+			if _, ok := toByRow[o.row]; !ok {
 				order = append(order, o.row)
 			}
 		}
@@ -349,8 +356,8 @@ func (t Dot) Render(cx *core.Scope) core.Node {
 			q = moves.progress
 		}
 		for _, row := range order {
-			a, okA := find(from, row)
-			b, okB := find(to, row)
+			a, okA := fromByRow[row]
+			b, okB := toByRow[row]
 			var x, y, r num
 			switch {
 			case okA && okB:

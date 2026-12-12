@@ -188,6 +188,42 @@ func TestDotsFindThePointer(t *testing.T) {
 	}
 }
 
+// TestDotsRedrawOnScaleChangeWithoutMotion: a scale-only change (no
+// Motion.Update to redraw through) still redraws the dots, because the
+// draw reads the rest memo tracked.
+func TestDotsRedrawOnScaleChangeWithoutMotion(t *testing.T) {
+	var top *core.Signal[float64]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		top = core.NewSignal(cx, 100.0)
+		return frame(plot.Plot{
+			X:      col(0, 100),
+			Y:      col(0, 0),
+			XScale: func() plot.Scale { return plot.LinearScale(0, top.Get()) },
+			YScale: func() plot.Scale { return plot.LinearScale(0, 100) },
+			Children: []core.Node{
+				plot.Dot{TestID: "dots", R: 10},
+			},
+		}, "plot")
+	})
+	arcs := func() []driver.DrawOp {
+		var out []driver.DrawOp
+		for _, op := range canvases(app, "id:dots")[0].Ops {
+			if op.Kind == driver.DrawArc {
+				out = append(out, op)
+			}
+		}
+		return out
+	}
+	if got := arcs(); len(got) != 2 || got[1].X != 200 {
+		t.Fatalf("dots at domain 100 = %+v, want second dot at x=200", got)
+	}
+	top.Set(200)
+	app.Advance(time.Second)
+	if got := arcs(); len(got) != 2 || got[1].X != 100 {
+		t.Fatalf("dots at domain 200 = %+v, want second dot redrawn at x=100", got)
+	}
+}
+
 func TestCellsNameTheirBandsAndStepAsAGrid(t *testing.T) {
 	var hovered []int
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
