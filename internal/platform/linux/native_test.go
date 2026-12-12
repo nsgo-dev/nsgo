@@ -444,15 +444,24 @@ func TestTextDrawsBackgroundsAndAttachments(t *testing.T) {
 	waitForTitle(t, w, title+"|1")
 }
 
-// isolatedWebEnv returns an environment for a WebKit test subprocess whose
-// XDG_DATA_HOME and XDG_CACHE_HOME live under dir, seeded with a copy of the
-// host's GStreamer plugin registry so gst_init_check does not rescan every
-// installed plugin under a cold cache and stall window startup.
-func isolatedWebEnv(dir string, extra ...string) []string {
+// isolatedWebEnv returns an environment for a WebKit test subprocess whose XDG_DATA_HOME and XDG_CACHE_HOME live under dir, seeded with a copy of the host's GStreamer plugin registry so gst_init_check does not rescan every installed plugin under a cold cache and stall window startup.
+//
+// Without XDG_RUNTIME_DIR, as under a runner service with no login session, GLib falls back to XDG_CACHE_HOME for the runtime directory, where WebKit's sandbox makes its D-Bus proxy sockets (webkitgtk/a11y-proxy-XXXXXX). Under a test's temporary directory that path can pass the 108 bytes of sun_path: xdg-dbus-proxy then removes the placeholder WebKit made and listens on a truncated path, and bubblewrap aborts the web process because the placeholder is gone (#4208). Such an environment gets a short private runtime directory of its own instead.
+func isolatedWebEnv(t testing.TB, dir string, extra ...string) []string {
+	t.Helper()
 	cache := filepath.Join(dir, "cache")
 	seedGStreamerRegistry(cache)
 	env := append(os.Environ(), extra...)
-	return append(env, "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CACHE_HOME="+cache)
+	env = append(env, "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CACHE_HOME="+cache)
+	if os.Getenv("XDG_RUNTIME_DIR") == "" {
+		run, err := os.MkdirTemp("", "xdg-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(run) })
+		env = append(env, "XDG_RUNTIME_DIR="+run)
+	}
+	return env
 }
 
 func seedGStreamerRegistry(cache string) {
@@ -503,7 +512,7 @@ func TestIsolatedWebEnvSeedsGStreamerRegistry(t *testing.T) {
 	t.Setenv("GST_REGISTRY", "")
 
 	dir := t.TempDir()
-	env := isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS=example")
+	env := isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS=example")
 	var gotData, gotCache, gotExtra string
 	for _, entry := range env {
 		switch {
@@ -530,9 +539,41 @@ func TestIsolatedWebEnvSeedsGStreamerRegistry(t *testing.T) {
 	// Explicit GST_REGISTRY overrides leave the isolated cache untouched.
 	t.Setenv("GST_REGISTRY", filepath.Join(parentCache, "custom.bin"))
 	dir2 := t.TempDir()
-	_ = isolatedWebEnv(dir2)
+	_ = isolatedWebEnv(t, dir2)
 	if _, err := os.Stat(filepath.Join(dir2, "cache", "gstreamer-1.0")); !os.IsNotExist(err) {
 		t.Fatalf("expected no seeded registry when GST_REGISTRY is set, got err=%v", err)
+	}
+}
+
+// TestIsolatedWebEnvFitsWebKitProxySockets checks that WebKit's D-Bus proxy sockets, which it makes under the runtime directory, fit sun_path when the test runs without XDG_RUNTIME_DIR and its cache lies deep in a temporary directory (#4208).
+func TestIsolatedWebEnvFitsWebKitProxySockets(t *testing.T) {
+	deep := filepath.Join(t.TempDir(), strings.Repeat("TestMenuYieldFollowsNativeWebFocus", 3), "001")
+	proxy := filepath.Join("webkitgtk", "a11y-proxy-XXXXXX")
+	const sunPath = 108
+
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	runtimeDir := ""
+	for _, entry := range isolatedWebEnv(t, deep) {
+		if v, ok := strings.CutPrefix(entry, "XDG_RUNTIME_DIR="); ok {
+			runtimeDir = v
+		}
+	}
+	if runtimeDir == "" {
+		t.Fatal("no XDG_RUNTIME_DIR, so WebKit puts its proxy sockets under XDG_CACHE_HOME")
+	}
+	if p := filepath.Join(runtimeDir, proxy); len(p) >= sunPath {
+		t.Fatalf("proxy socket %q is %d bytes, over sun_path's %d", p, len(p), sunPath-1)
+	}
+	if info, err := os.Stat(runtimeDir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("runtime directory %q: %v, %v", runtimeDir, info, err)
+	}
+
+	// A session's own runtime directory is kept.
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	for _, entry := range isolatedWebEnv(t, deep) {
+		if v, ok := strings.CutPrefix(entry, "XDG_RUNTIME_DIR="); ok && v != "/run/user/1000" {
+			t.Fatalf("XDG_RUNTIME_DIR = %q, want the session's", v)
+		}
 	}
 }
 
@@ -544,7 +585,7 @@ func TestWebViewTalksToThePage(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -595,7 +636,7 @@ func TestWebMessagesComeOnlyFromTheSourcesPage(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -678,7 +719,7 @@ func TestWebOwnPagesReloadAndReturn(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -801,7 +842,7 @@ func TestWebHistoryStepWithinThePageGrantsNothing(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -870,7 +911,7 @@ func TestWebPagesAboutPageIsRefusedAtTheTopLevel(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -992,7 +1033,7 @@ func TestWebPageNavigationReportsDestinationAtStart(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WEBKIT_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
@@ -1126,7 +1167,7 @@ func TestWebViewsOutliveEachOther(t *testing.T) {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		// The app's website data and downloads go to a directory of the test's.
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)

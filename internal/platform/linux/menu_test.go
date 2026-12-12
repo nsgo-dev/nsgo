@@ -168,7 +168,7 @@ func TestMenuYieldFollowsNativeWebFocus(t *testing.T) {
 	if os.Getenv("NSGO_TEST_MENU_WEB") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_MENU_WEB="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_MENU_WEB="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			// WebKit traps its process when bubblewrap cannot launch its
@@ -420,7 +420,7 @@ func TestStartSpeakingReadsTheFocusedPage(t *testing.T) {
 	if os.Getenv("NSGO_TEST_MENU_WEB") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		dir := t.TempDir()
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_MENU_WEB="+t.Name())
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_MENU_WEB="+t.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			log := string(out)

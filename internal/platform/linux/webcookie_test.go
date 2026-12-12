@@ -40,7 +40,7 @@ func TestSetWebCookiesReachesThePagesLoadedAfter(t *testing.T) {
 	dir, value := t.TempDir(), rand.Text()
 	run := func(phase string) string {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name()+":"+phase, "NSGO_TEST_SERVER="+server.URL, "NSGO_TEST_VALUE="+value)
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name()+":"+phase, "NSGO_TEST_SERVER="+server.URL, "NSGO_TEST_VALUE="+value)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", phase, err, out)
@@ -177,7 +177,7 @@ open.onsuccess = () => { open.result.close(); `
 	expires := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	run := func(phase string) string {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-		cmd.Env = isolatedWebEnv(dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name()+":"+phase, "NSGO_TEST_SERVER="+server.URL, "NSGO_TEST_VALUE="+value, "NSGO_TEST_EXPIRES="+expires)
+		cmd.Env = isolatedWebEnv(t, dir, "NSGO_TEST_WEBKIT_PROCESS="+t.Name()+":"+phase, "NSGO_TEST_SERVER="+server.URL, "NSGO_TEST_VALUE="+value, "NSGO_TEST_EXPIRES="+expires)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", phase, err, out)
