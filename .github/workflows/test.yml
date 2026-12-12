@@ -1012,7 +1012,8 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
     # NSGO_WINDOWS_RUNNER=cirun-windows moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, whose image has the Japanese, Chinese and Korean input methods and runs the runner in a logged-on desktop session.
     runs-on: ${{ vars.NSGO_WINDOWS_RUNNER && format('{0}--{1}', vars.NSGO_WINDOWS_RUNNER, github.run_id) || 'windows-2025' }}
-    timeout-minutes: 45
+    # A hosted runner spends 30 to 34 minutes installing the input methods and about 12 testing; a Cirun VM has them in its image and takes about 13 in all.
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
