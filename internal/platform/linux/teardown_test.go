@@ -4,6 +4,7 @@ package linux
 
 import (
 	"slices"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -243,14 +244,14 @@ func TestWindowPostRejectionTriggersImmediateResourceCleanup(t *testing.T) {
 	}
 }
 
-func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeStopAndUnref(t *testing.T) {
+func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) {
 	origDisconnect := gSignalHandlerDisconnect
 	origUnref := gObjectUnref
-	origStop := videoGST.stop
+	orig := videoGST
 	t.Cleanup(func() {
 		gSignalHandlerDisconnect = origDisconnect
 		gObjectUnref = origUnref
-		videoGST.stop = origStop
+		videoGST = orig
 	})
 
 	type event struct {
@@ -258,24 +259,53 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeStopAndUnref(t *testing.T) 
 		obj uintptr
 		id  uint64
 	}
+	var mu sync.Mutex
 	var log []event
-	gSignalHandlerDisconnect = func(obj uintptr, id uint64) {
-		log = append(log, event{"disconnect", obj, id})
+	record := func(op string, obj uintptr, id uint64) {
+		mu.Lock()
+		log = append(log, event{op, obj, id})
+		mu.Unlock()
 	}
+	const (
+		stream   uintptr = 0x5100
+		adapter  uintptr = 0x5200
+		play     uintptr = 0x5300
+		sink     uintptr = 0x5400
+		image    uintptr = 0x5500
+		source   uintptr = 0x5600
+		pipeline uintptr = 0x5700
+	)
+	closed, retired := make(chan struct{}), make(chan struct{})
+	gSignalHandlerDisconnect = func(obj uintptr, id uint64) { record("disconnect", obj, id) }
 	gObjectUnref = func(obj uintptr) {
-		log = append(log, event{"unref", obj, 0})
+		record("unref", obj, 0)
+		if obj == adapter {
+			close(retired)
+		}
 	}
-	videoGST.stop = func(play uintptr) {
-		log = append(log, event{"stop", play, 0})
+	videoGST.stop = func(play uintptr) { record("stop", play, 0) }
+	videoGST.findSource = func(_, data uintptr) uintptr {
+		if data != adapter {
+			t.Errorf("looked up the source of %#x, want the adapter %#x", data, adapter)
+		}
+		return source
+	}
+	videoGST.destroySource = func(s uintptr) { record("destroy source", s, 0) }
+	videoGST.pipeline = func(uintptr) uintptr { return pipeline }
+	videoGST.elementState = func(_ uintptr, state, pending *int32, _ uint64) int32 {
+		*state, *pending = 3, 0 // GST_STATE_PAUSED, GST_STATE_VOID_PENDING
+		return 1                // GST_STATE_CHANGE_SUCCESS
+	}
+	videoGST.runDispose = func(obj uintptr) {
+		// Disposing joins the player's thread, which can block for good, so the video must close without waiting for it.
+		select {
+		case <-closed:
+		case <-time.After(10 * time.Second):
+			t.Error("the player was disposed before its video finished closing")
+		}
+		record("dispose", obj, 0)
 	}
 
-	const (
-		stream  uintptr = 0x5100
-		adapter uintptr = 0x5200
-		play    uintptr = 0x5300
-		sink    uintptr = 0x5400
-		image   uintptr = 0x5500
-	)
 	p := &gstVideo{
 		stream:           stream,
 		adapter:          adapter,
@@ -289,6 +319,7 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeStopAndUnref(t *testing.T) 
 	t.Cleanup(func() { delete(gstVideos, stream) })
 
 	p.close()
+	close(closed)
 
 	if gstVideos[stream] != nil {
 		t.Fatal("stream remained in gstVideos after close")
@@ -299,29 +330,36 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeStopAndUnref(t *testing.T) 
 	if p.paintableSignals != [2]uint64{} {
 		t.Fatalf("paintableSignals not zeroed: %v", p.paintableSignals)
 	}
+	select {
+	case <-retired:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the closed player was not retired")
+	}
 
-	adapterUnrefIdx := -1
-	playStopIdx := -1
+	mu.Lock()
+	defer mu.Unlock()
+	index := func(op string, obj uintptr) int {
+		return slices.IndexFunc(log, func(ev event) bool { return ev.op == op && ev.obj == obj })
+	}
 	var disconnectedAdapter []uint64
-	for i, ev := range log {
-		switch {
-		case ev.op == "disconnect" && ev.obj == adapter:
-			if adapterUnrefIdx != -1 || playStopIdx != -1 {
-				t.Fatalf("adapter handler %d disconnected after adapter unref (%d) or play stop (%d)", ev.id, adapterUnrefIdx, playStopIdx)
-			}
+	for _, ev := range log {
+		if ev.op == "disconnect" && ev.obj == adapter {
 			disconnectedAdapter = append(disconnectedAdapter, ev.id)
-		case ev.op == "unref" && ev.obj == adapter:
-			adapterUnrefIdx = i
-		case ev.op == "stop" && ev.obj == play:
-			playStopIdx = i
 		}
 	}
-	wantHandlers := []uint64{11, 12, 13, 14, 15, 16, 17}
-	if !slices.Equal(disconnectedAdapter, wantHandlers) {
-		t.Fatalf("disconnected adapter handlers = %v, want %v", disconnectedAdapter, wantHandlers)
+	if want := []uint64{11, 12, 13, 14, 15, 16, 17}; !slices.Equal(disconnectedAdapter, want) {
+		t.Fatalf("disconnected adapter handlers = %v, want %v", disconnectedAdapter, want)
 	}
-	if adapterUnrefIdx == -1 || playStopIdx == -1 {
-		t.Fatalf("missing adapter unref (%d) or play stop (%d) in log %+v", adapterUnrefIdx, playStopIdx, log)
+	lastDisconnect := slices.IndexFunc(log, func(ev event) bool { return ev.op == "disconnect" && ev.id == 17 })
+	destroyed, disposed, released := index("destroy source", source), index("dispose", play), index("unref", adapter)
+	if destroyed < lastDisconnect || disposed < destroyed || released < disposed {
+		t.Fatalf("want adapter signals disconnected, then its source destroyed, then the player disposed, then the adapter released; log %+v", log)
+	}
+	if i := index("unref", play); i != -1 {
+		t.Fatalf("the disposed player was unreferenced; log %+v", log)
+	}
+	if i := index("stop", play); i != -1 {
+		t.Fatalf("the player was stopped rather than disposed; log %+v", log)
 	}
 }
 
