@@ -712,7 +712,7 @@ jobs:
       - name: Test macOS backend
         # Tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
         # nsgotest builds the test-host files and the native tests beside them, such as the overlay panel's, which run nowhere else.
-        run: go tool nsgo test ./internal/platform/macos -- -tags=nsgotest -skip '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$'
+        run: go tool nsgo test ./internal/platform/macos -- -tags=nsgotest -skip '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow)$'
       - name: Test native input isolation
         run: go tool nsgo test -target macos ./testdata/inputisolation
       - name: Test terminal mouse routing
@@ -851,7 +851,8 @@ jobs:
           echo "::error::$(hostname) has no window session (frontmost: $(frontmost)); the live-window tests cannot run here (#2771)"
           exit 1
       - name: Test the live windows
-        run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' ./internal/platform/macos -- -count=1
+        # TestOverlayShowsPastItsWindow presses a row in an overlay's panel with a posted event: on an apple instance without a usable session the press reached the panel at a point off its row, as though the window server still had the panel at the screen's top left.
+        run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow)$' ./internal/platform/macos -- -count=1 -tags=nsgotest
       - name: Test keyboard activation
         env:
           NSGO_TARGET_E2E: "1"
