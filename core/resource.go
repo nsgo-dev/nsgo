@@ -127,12 +127,16 @@ func (r *Resource[T]) load(ctx context.Context, run uint64, fetch func(context.C
 	r.owner.Post(func() {
 		if failure != nil {
 			err = failure
-			defer r.owner.rt.raise(r.owner, failure)
 		}
 		if err != nil {
+			// A superseded load's failure drops like its value does: only
+			// the latest load's panic raises.
 			if state, ok := r.runs.reject(run); ok {
 				r.err.Set(err)
 				r.state.Set(state)
+				if failure != nil {
+					r.owner.rt.raise(r.owner, failure)
+				}
 			}
 			return
 		}

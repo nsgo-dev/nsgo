@@ -250,6 +250,49 @@ func TestResourcePanicWithoutCatchIsReported(t *testing.T) {
 	}
 }
 
+// TestResourceSupersededLoadPanicIsDropped: a load superseded by a new
+// source is stale, so its late panic drops like its late error and value
+// do instead of raising to Catch or Report and disposing the healthy
+// load with it.
+func TestResourceSupersededLoadPanicIsDropped(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, nil)
+	fetch, next, _ := loads(t)
+	id := NewSignal(h.root, 1)
+	r := NewResource(h.root, func() (int, bool) { return id.Get(), true }, fetch)
+	stale := next()
+	id.Set(2)
+	cancelled(t, stale.ctx)
+	fresh := next()
+	h.end(stale, loadReply{panic: "stale boom"})
+	if len(h.errs) != 0 {
+		t.Fatalf("superseded load reported %v", h.errs)
+	}
+	wantResource(t, r, ResourcePending, "", false, nil)
+	h.end(fresh, loadReply{v: "two"})
+	wantResource(t, r, ResourceReady, "two", true, nil)
+	if len(h.errs) != 0 {
+		t.Fatalf("reported %v", h.errs)
+	}
+}
+
+// The same gate covers a load superseded by its source going unset:
+// skip() bumps the run too, so its late panic drops instead of raising.
+func TestResourceSkippedLoadPanicIsDropped(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, nil)
+	fetch, next, _ := loads(t)
+	user := NewSignal(h.root, 5)
+	r := NewResource(h.root, func() (int, bool) { return user.Get(), user.Get() != 0 }, fetch)
+	l := next()
+	user.Set(0)
+	cancelled(t, l.ctx)
+	wantResource(t, r, ResourceUnresolved, "", false, nil)
+	h.end(l, loadReply{panic: "late boom"})
+	if len(h.errs) != 0 {
+		t.Fatalf("skipped load reported %v", h.errs)
+	}
+	wantResource(t, r, ResourceUnresolved, "", false, nil)
+}
+
 func TestResourceNeedsAHost(t *testing.T) {
 	defer func() {
 		if recover() == nil {
