@@ -278,10 +278,15 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 		t.Fatal("embedded app did not start")
 	}
 
+	// The embedded engine starts inside GTK's first allocation, and the app runs on the engine goroutine before startEngine assigns w.engine on GTK's thread, so receiving ctrl does not order this goroutine after that write. BindEngine stores the engine atomically before the engine goroutine starts, which the ctrl handoff does order us after.
+	eng := embedded.w.surfaceEngine()
+	if eng == nil {
+		t.Fatal("embedded view has no engine after its app started")
+	}
 	for r := 1; r <= 10; r++ {
 		round := r
 		ctrl.cx.Post(func() { ctrl.tick.Set(round) })
-		embedded.w.engine.Sync()
+		eng.Sync()
 		host.onLoop(t, func() {
 			defer lengthenResizeWait()()
 			if embedded.w.resized != nil {
