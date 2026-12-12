@@ -211,8 +211,8 @@ func TestVideoSourceClearStopsProgressTimerAndRapidClose(t *testing.T) {
 	})
 }
 
-// TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread swaps a video's source again and again while each new GstPlay is still starting and posting messages. Every player must be disposed, and on the GTK thread, whose dispose joins the player's own thread: GStreamer 1.24 disposing a player on that thread frees it while the thread still runs.
-func TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread(t *testing.T) {
+// TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread swaps a video's source again and again while each new GstPlay is still starting and posting messages. Every player must be disposed, and neither on the GTK thread, which would block on joining the player's thread, nor on the player's own thread, which GStreamer finalizes the player on without joining it.
+func TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
@@ -240,13 +240,18 @@ func TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread(t *testing.T) {
 		t.Fatal("video did not load")
 	}
 
+	type disposal struct {
+		thread int
+		name   string
+	}
 	var weakRef func(uintptr, uintptr, uintptr)
 	purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
 	var mu sync.Mutex
-	var disposedOn []int
+	var disposals []disposal
 	notify := purego.NewCallback(func(_, _ uintptr) {
+		name, _ := os.ReadFile("/proc/thread-self/comm")
 		mu.Lock()
-		disposedOn = append(disposedOn, syscall.Gettid())
+		disposals = append(disposals, disposal{syscall.Gettid(), strings.TrimSpace(string(name))})
 		mu.Unlock()
 	})
 	var gtkThread, players int
@@ -288,19 +293,17 @@ func TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		mu.Lock()
-		disposed := slices.Clone(disposedOn)
+		disposed := slices.Clone(disposals)
 		mu.Unlock()
 		if len(disposed) == players {
-			for i, thread := range disposed {
-				if thread != gtkThread {
-					t.Errorf("player %d of %d was disposed on thread %d, not the GTK thread %d", i+1, players, thread, gtkThread)
+			for i, d := range disposed {
+				if d.thread == gtkThread || d.name == "GstPlay" {
+					t.Errorf("player %d of %d was disposed on thread %d (%s); the GTK thread is %d", i+1, players, d.thread, d.name, gtkThread)
 				}
 			}
 			return
 		}
 		if time.Now().After(deadline) {
-			diagStall()
-			time.Sleep(20 * time.Second)
 			diagStall()
 			time.Sleep(20 * time.Second)
 			t.Fatalf("%d of %d players were disposed after their sources closed", len(disposed), players)

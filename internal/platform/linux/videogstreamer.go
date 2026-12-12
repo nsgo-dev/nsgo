@@ -51,8 +51,12 @@ var videoGST struct {
 	gtkSeekPending, gtkLoop                                   func(uintptr) int32
 	gtkError                                                  func(uintptr, uintptr)
 
-	setData     func(uintptr, *byte, uintptr, uintptr)
-	objectUnref uintptr // g_object_unref, as a GDestroyNotify
+	messageBus    func(uintptr) uintptr
+	timedPop      func(uintptr, uint64) uintptr
+	weakRef       func(uintptr, uintptr, uintptr)
+	findSource    func(uintptr, uintptr) uintptr
+	destroySource func(uintptr)
+	retired       uintptr
 }
 
 var (
@@ -82,13 +86,14 @@ func bindVideoGST() bool {
 					"gst_play_media_info_get_number_of_audio_streams": &videoGST.audioStreams,
 					"gst_play_media_info_get_number_of_video_streams": &videoGST.videoStreams,
 					"gst_play_media_info_is_seekable":                 &videoGST.seekable,
+					"gst_play_get_message_bus":                        &videoGST.messageBus,
 				}},
 				{"libgstreamer-1.0.so.0", map[string]any{
 					"gst_element_factory_make": &videoGST.element, "gst_caps_from_string": &videoGST.caps,
 					"gst_mini_object_unref": &videoGST.miniUnref,
 					"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
 					"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
-					"gst_buffer_extract_dup": &videoGST.extract,
+					"gst_buffer_extract_dup": &videoGST.extract, "gst_bus_timed_pop": &videoGST.timedPop,
 				}},
 				{"libgstapp-1.0.so.0", map[string]any{
 					"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
@@ -125,12 +130,9 @@ func bindVideoGST() bool {
 			}
 			purego.RegisterLibFunc(&videoGST.setObject, gobjectLib, "g_object_set")
 			purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
-			purego.RegisterLibFunc(&videoGST.setData, gobjectLib, "g_object_set_data_full")
-			unref, err := purego.Dlsym(gobjectLib, "g_object_unref")
-			if err != nil {
-				return false
-			}
-			videoGST.objectUnref = unref
+			purego.RegisterLibFunc(&videoGST.weakRef, gobjectLib, "g_object_weak_ref")
+			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
+			purego.RegisterLibFunc(&videoGST.destroySource, glibLib, "g_source_destroy")
 			purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
 			purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
 			purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
@@ -155,6 +157,7 @@ func bindVideoGST() bool {
 			videoGST.end = newCallback(videoStreamEnd)
 			videoGST.buffer = newCallback(videoStreamBuffer)
 			videoGST.mediaError = newCallback(videoStreamError)
+			videoGST.retired = newCallback(videoPlayRetired)
 
 			base := streamType()
 			var layout gTypeQuery
@@ -314,13 +317,8 @@ func (p *gstVideo) close() {
 	}
 	if p.play != 0 {
 		videoGST.stop(p.play)
-		if p.adapter != 0 {
-			// Every message GstPlay posts to its API bus holds a reference to the player, and disposing the signal adapter sets that bus flushing, after which the player's own thread drops each new message, and with it possibly the last reference, as it posts it. GStreamer without upstream merge request 13022 ("play: solve crash during dispose", not in 1.24, which Ubuntu 24.04 ships) then finalizes the player on that thread without joining it, and the thread keeps running on freed memory: a crash in g_mutex_clear or g_main_context_pop_thread_default, or a GTK thread blocked on a lock it reused. The player owns the adapter until it is disposed instead, so the bus is not flushing until then and the last reference drops on this thread, from this unref or from the adapter's dispatch of the last pending message, where dispose joins the player's thread.
-			videoGST.setData(p.play, cstr("nsgo-signal-adapter"), p.adapter, videoGST.objectUnref)
-			p.adapter = 0
-		}
-		gObjectUnref(p.play)
-		p.play = 0
+		retireGSTPlay(p.play, p.adapter)
+		p.play, p.adapter = 0, 0
 	}
 	if p.sink != 0 {
 		gObjectUnref(p.sink)
@@ -329,6 +327,45 @@ func (p *gstVideo) close() {
 	if p.image != 0 {
 		gObjectUnref(p.image)
 		p.image = 0
+	}
+}
+
+// retiring holds a flag per player being released, set once the player is disposed.
+var (
+	retiring    sync.Map // uintptr -> *atomic.Bool
+	nextRetired atomic.Uintptr
+)
+
+// retireGSTPlay releases a closed video's player, and its signal adapter, on a goroutine of their own. Disposing a GstPlay joins its thread, which tears the pipeline down, and GStreamer before 1.24.11 can deadlock there for good when the source is still being typefound (urisourcebin takes its state lock from the typefind thread, gstreamer#4075), as it is when a source changes right after it opened: joined from the GTK thread, that freezes the app. The player must not be disposed on its own thread either: every message it posts to its API bus holds a reference to it, and on a flushing bus its thread drops that reference as it posts, so once the adapter's disposal flushed the bus the player's last reference could drop there, and GStreamer then finalizes the player without joining the thread, which keeps running on freed memory.
+//
+// So the adapter stops dispatching on the GTK thread first, without flushing the bus, and this goroutine drops the player's reference and then pops the bus itself until the player is disposed: every other reference is a message on the bus, so the last one drops here, whatever the player's thread posts meanwhile. A pipeline GStreamer deadlocked keeps this goroutine, and the player, for good, rather than the GTK thread.
+func retireGSTPlay(play, adapter uintptr) {
+	if source := videoGST.findSource(0, adapter); source != 0 {
+		videoGST.destroySource(source)
+	}
+	bus := videoGST.messageBus(play)
+	key := nextRetired.Add(1)
+	disposed := new(atomic.Bool)
+	retiring.Store(key, disposed)
+	videoGST.weakRef(play, videoGST.retired, key)
+	go func() {
+		gObjectUnref(play)
+		for !disposed.Load() {
+			const pollNanos = 50_000_000
+			if message := videoGST.timedPop(bus, pollNanos); message != 0 {
+				videoGST.miniUnref(message)
+			}
+		}
+		retiring.Delete(key)
+		gObjectUnref(adapter)
+		gObjectUnref(bus)
+	}()
+}
+
+// videoPlayRetired is a retired player's weak reference notification, run as it is disposed.
+func videoPlayRetired(key, _ uintptr) {
+	if disposed, ok := retiring.Load(key); ok {
+		disposed.(*atomic.Bool).Store(true)
 	}
 }
 
