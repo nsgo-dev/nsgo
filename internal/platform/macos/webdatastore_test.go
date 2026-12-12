@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -272,11 +271,19 @@ func TestWebViewProxyRoutesThroughHTTPAndSOCKS5(t *testing.T) {
 		return
 	}
 
+	// The test judges routing by the path each request reached the target through, not by how many connections a proxy accepted: WebKit preconnects to the proxy when a navigation starts and, if that connection is still being set up when the load is sent, opens a second one, leaving the first to close without carrying a byte.
+	var upstreams sync.Map // local address of a proxy's connection to target -> proxy name
 	var mu sync.Mutex
-	directPaths := map[string]int{}
+	routes := map[string][]string{} // request path -> how each request for it arrived
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		route := "direct"
+		if name, ok := upstreams.Load(r.RemoteAddr); ok {
+			route = name.(string)
+		} else if via := r.Header.Get("Via"); via != "" {
+			route = strings.TrimPrefix(via, "1.1 ")
+		}
 		mu.Lock()
-		directPaths[r.URL.Path]++
+		routes[r.URL.Path] = append(routes[r.URL.Path], route)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprintf(w, `<!doctype html><script>window.nsgo.postMessage('loaded:' + %q);</script>`, r.URL.Path)
@@ -284,10 +291,10 @@ func TestWebViewProxyRoutesThroughHTTPAndSOCKS5(t *testing.T) {
 	defer target.Close()
 
 	targetAddr := strings.TrimPrefix(target.URL, "http://")
-	httpProxyAddr, httpProxyHits, closeHTTPProxy := startTestHTTPProxy(t, targetAddr)
+	httpProxyAddr, closeHTTPProxy := startTestHTTPProxy(t, "http", targetAddr, &upstreams)
 	defer closeHTTPProxy()
 
-	socksProxyAddr, socksProxyHits, closeSOCKSProxy := startTestSOCKS5Proxy(t, targetAddr)
+	socksProxyAddr, closeSOCKSProxy := startTestSOCKS5Proxy(t, "socks", targetAddr, &upstreams)
 	defer closeSOCKSProxy()
 
 	socksStore := "nsgo-test-socks-" + rand.Text()
@@ -309,21 +316,21 @@ func TestWebViewProxyRoutesThroughHTTPAndSOCKS5(t *testing.T) {
 			t.Errorf("missing %q in output:\n%s", want, text)
 		}
 	}
-	if n := httpProxyHits.Load(); n != 1 {
-		t.Errorf("HTTP proxy handled %d connections, want 1 (direct and bypass views must not use it)\n%s", n, text)
-	}
-	if n := socksProxyHits.Load(); n != 1 {
-		t.Errorf("SOCKS5 proxy handled %d connections, want 1\n%s", n, text)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, p := range []string{"/via-http", "/via-socks", "/direct"} {
-		if directPaths[p] == 0 {
-			t.Errorf("target server never received %s", p)
+	for path, want := range map[string]string{"/via-http": "http", "/via-socks": "socks", "/direct": "direct"} {
+		got := routes[path]
+		if len(got) == 0 {
+			t.Errorf("target server never received %s", path)
+		}
+		for _, route := range got {
+			if route != want {
+				t.Errorf("target server received %s via %s, want %s (routes %v)", path, route, want, got)
+			}
 		}
 	}
-	if directPaths["/bypass"] != 0 {
-		t.Errorf("target server received /bypass %d times, want 0 (bypassed host must not use proxy)", directPaths["/bypass"])
+	if got := routes["/bypass"]; len(got) != 0 {
+		t.Errorf("target server received /bypass via %v, want never (bypassed host must not use proxy)", got)
 	}
 }
 
@@ -397,34 +404,32 @@ func proxyApp(t *testing.T) {
 	onMain(func() { Run(app, Options{Title: "Web Proxy", Width: 420, Height: 120}) })
 }
 
-// startTestHTTPProxy starts a local HTTP/1.1 proxy supporting both CONNECT tunneling and plain HTTP requests, routing proxy-target.test to targetAddr.
-func startTestHTTPProxy(t *testing.T, targetAddr string) (addr string, hits *atomic.Int32, stop func()) {
+// startTestHTTPProxy starts a local HTTP/1.1 proxy supporting both CONNECT tunneling and plain HTTP requests, routing proxy-target.test to targetAddr. It stores the local address of each tunnel's upstream connection under name in upstreams, and marks plain requests it forwards with a Via header naming it.
+func startTestHTTPProxy(t *testing.T, name, targetAddr string, upstreams *sync.Map) (addr string, stop func()) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen HTTP proxy: %v", err)
 	}
-	hits = &atomic.Int32{}
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go handleHTTPProxyConn(conn, targetAddr, hits)
+			go handleHTTPProxyConn(conn, name, targetAddr, upstreams)
 		}
 	}()
-	return ln.Addr().String(), hits, func() { _ = ln.Close() }
+	return ln.Addr().String(), func() { _ = ln.Close() }
 }
 
-func handleHTTPProxyConn(client net.Conn, targetAddr string, hits *atomic.Int32) {
+func handleHTTPProxyConn(client net.Conn, name, targetAddr string, upstreams *sync.Map) {
 	defer client.Close()
 	br := bufio.NewReader(client)
 	req, err := http.ReadRequest(br)
 	if err != nil {
 		return
 	}
-	hits.Add(1)
 	dialAddr := req.Host
 	if strings.HasPrefix(dialAddr, "proxy-target.test") {
 		dialAddr = targetAddr
@@ -436,6 +441,7 @@ func handleHTTPProxyConn(client net.Conn, targetAddr string, hits *atomic.Int32)
 			return
 		}
 		defer upstream.Close()
+		upstreams.Store(upstream.LocalAddr().String(), name)
 		_, _ = io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n")
 		relay(client, br, upstream)
 		return
@@ -446,6 +452,7 @@ func handleHTTPProxyConn(client net.Conn, targetAddr string, hits *atomic.Int32)
 		req.URL.Host = targetAddr
 		req.Host = targetAddr
 	}
+	req.Header.Set("Via", "1.1 "+name)
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		_, _ = io.WriteString(client, "HTTP/1.1 502 Bad Gateway\r\n\r\n")
@@ -455,27 +462,26 @@ func handleHTTPProxyConn(client net.Conn, targetAddr string, hits *atomic.Int32)
 	_ = resp.Write(client)
 }
 
-// startTestSOCKS5Proxy starts a minimal RFC 1928 SOCKS5 proxy supporting no-auth CONNECT, routing proxy-target.test to targetAddr.
-func startTestSOCKS5Proxy(t *testing.T, targetAddr string) (addr string, hits *atomic.Int32, stop func()) {
+// startTestSOCKS5Proxy starts a minimal RFC 1928 SOCKS5 proxy supporting no-auth CONNECT, routing proxy-target.test to targetAddr. It stores the local address of each upstream connection under name in upstreams.
+func startTestSOCKS5Proxy(t *testing.T, name, targetAddr string, upstreams *sync.Map) (addr string, stop func()) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen SOCKS5 proxy: %v", err)
 	}
-	hits = &atomic.Int32{}
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go handleSOCKS5Conn(conn, targetAddr, hits)
+			go handleSOCKS5Conn(conn, name, targetAddr, upstreams)
 		}
 	}()
-	return ln.Addr().String(), hits, func() { _ = ln.Close() }
+	return ln.Addr().String(), func() { _ = ln.Close() }
 }
 
-func handleSOCKS5Conn(client net.Conn, targetAddr string, hits *atomic.Int32) {
+func handleSOCKS5Conn(client net.Conn, name, targetAddr string, upstreams *sync.Map) {
 	defer client.Close()
 	br := bufio.NewReader(client)
 	// Greeting: VER, NMETHODS, METHODS...
@@ -532,7 +538,6 @@ func handleSOCKS5Conn(client net.Conn, targetAddr string, hits *atomic.Int32) {
 	if host == "proxy-target.test" {
 		target = targetAddr
 	}
-	hits.Add(1)
 
 	upstream, err := net.DialTimeout("tcp", target, 5*time.Second)
 	if err != nil {
@@ -540,6 +545,7 @@ func handleSOCKS5Conn(client net.Conn, targetAddr string, hits *atomic.Int32) {
 		return
 	}
 	defer upstream.Close()
+	upstreams.Store(upstream.LocalAddr().String(), name)
 	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
 		return
 	}
