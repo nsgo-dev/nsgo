@@ -158,9 +158,13 @@ func overlayPanelCloseFocusedInput(t *testing.T) {
 		window.Send(selRelease)
 	}()
 
-	var open *core.Signal[bool]
-	var inputRef core.Ref
+	var (
+		scope    *core.Scope
+		open     *core.Signal[bool]
+		inputRef core.Ref
+	)
 	ev := NewView(func(cx *core.Scope) core.Node {
+		scope = cx
 		open = core.NewSignal(cx, true)
 		var trigger core.Ref
 		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
@@ -209,13 +213,14 @@ func overlayPanelCloseFocusedInput(t *testing.T) {
 	// Keep an inner autorelease pool around close without extra retains so a
 	// double-release fails on drain.
 	inner := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	inputRef.Focus()
+	scope.Post(inputRef.Focus)
 	if !pump(func() bool { return p.focused && objc.Send[bool](p.panel, sel("isKeyWindow")) }) {
 		// Headless test runners may not activate the app; force the key-panel state directly.
 		p.focused = true
 		p.panel.Send(sel("makeKeyWindow"))
 	}
-	open.Set(false)
+	// The graph belongs to the view's engine: a write from this thread would not reach the panel.
+	scope.Post(func() { open.Set(false) })
 	if !pump(func() bool { return len(overlayPanels) == 0 }) {
 		inner.Send(sel("drain"))
 		t.Fatal("the panel stayed after its overlay closed")
@@ -326,6 +331,7 @@ func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 	if menu.tint == 0 || menu.tint.Send(selLayer).Send(sel("backgroundColor")) == 0 {
 		t.Error("overlay tint view did not paint the background above the material")
 	}
+	// The graph belongs to the view's engine: a write from this thread would not reach the panel.
 	scope.Post(func() { open.Set(false) })
 	if !pump(func() bool { return len(overlayPanels) == 0 }) {
 		t.Fatal("the panel stayed after its overlay closed")

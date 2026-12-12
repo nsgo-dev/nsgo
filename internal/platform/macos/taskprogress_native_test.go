@@ -16,6 +16,8 @@ func TestTaskProgressDockTileNative(t *testing.T) {
 		loadAppKit()
 		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
 		tile := app.Send(sel("dockTile"))
+		// The calls below count from 1, and setDockProgress drops one older than the last it showed, such as an earlier run's under -count.
+		dockProgressCall = 0
 		setDockProgress(driver.TaskProgress{State: driver.TaskProgressNormal, Value: .4, Call: 1})
 		content := tile.Send(sel("contentView"))
 		if content == 0 {
