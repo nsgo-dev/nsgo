@@ -470,6 +470,76 @@ func TestMCPResourceSessionBridge(t *testing.T) {
 	}
 }
 
+// TestMCPCatalogWaitsOutBusyApp lists the app's tools and resources while another request holds the app, as the watch's own listing or a client's wait does: the client's list waits for the app instead of answering with the catalog last seen, here none.
+func TestMCPCatalogWaitsOutBusyApp(t *testing.T) {
+	h := startHub(t)
+	dir := t.TempDir()
+	if err := h.writeSession(dir); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	waiting, release := make(chan struct{}, 1), make(chan struct{})
+	if code := <-fakeApp(ctx, t, h, func(req automation.Request) automation.Answer {
+		switch req.Method {
+		case automation.Wait:
+			waiting <- struct{}{}
+			<-release
+			return automation.Reply(req.ID, automation.StepResult{Settled: true}, nil)
+		case automation.ListAppTools:
+			return automation.Reply(req.ID, []automation.AppTool{{Name: "set_count", Description: "Set the count", InputSchema: json.RawMessage(`{"type":"object"}`)}}, nil)
+		case automation.ListAppResources:
+			return automation.Reply(req.ID, []automation.AppResource{{URI: "app://counter", Name: "counter", MIMEType: "text/plain"}}, nil)
+		}
+		return automation.Reply(req.ID, nil, automation.Errorf(automation.InvalidRequest, "unexpected method %s", req.Method))
+	}); code != http.StatusOK {
+		t.Fatalf("app connection: %d", code)
+	}
+	cs := connectMCP(t, &sessionBridge{dir: dir})
+
+	busy := func() <-chan error {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: automation.Wait, Arguments: map[string]any{"selector": "id:add"}})
+			if err == nil && result.IsError {
+				err = fmt.Errorf("wait: %+v", result.Content)
+			}
+			done <- err
+		}()
+		select {
+		case <-waiting:
+		case err := <-done:
+			t.Fatalf("wait ended before the app took it: %v", err)
+		}
+		time.AfterFunc(2*automation.AppToolListTimeout, func() { release <- struct{}{} })
+		return done
+	}
+
+	done := busy()
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(tools.Tools, func(tool *mcp.Tool) bool { return tool.Name == "set_count" }) {
+		t.Error("tools/list answered while the app was busy without the app's tools")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	done = busy()
+	resources, err := cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(resources.Resources, func(res *mcp.Resource) bool { return res.URI == "app://counter" }) {
+		t.Error("resources/list answered while the app was busy without the app's resources")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestMCPBridgeHelperProcess is a subprocess helper for TestMCPBridgeRestartsAfterChildExit.
 func TestMCPBridgeHelperProcess(t *testing.T) {
 	mode := os.Getenv("NSGO_TEST_MCP_CHILD")
