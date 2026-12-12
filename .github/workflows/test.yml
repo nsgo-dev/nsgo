@@ -45,6 +45,8 @@ jobs:
           persist-credentials: false
       - name: Set up Go
         uses: ./.github/actions/setup-go
+        with:
+          downloads: 'true'
       - name: Set up Java for Android runtime tests
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -113,8 +115,9 @@ jobs:
         run: |
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram -count=1
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram,nsgominigame -count=1
-      - name: Test headless press routing, modifiers and visible labels
-        run: go tool nsgo test ./internal/testhost/testdata/press
+      - name: Test headless testhost packages
+        # Go's ./... wildcard skips testdata directories, so run the six headless testhost packages in one invocation.
+        run: go tool nsgo test ./internal/testhost/testdata/press ./internal/testhost/testdata/keys ./internal/testhost/testdata/pick ./internal/testhost/testdata/permissions ./internal/testhost/testdata/network ./internal/testhost/testdata/audiooutput
       - name: Test native press routing, modifiers and visible labels
         env:
           GDK_BACKEND: x11
@@ -131,8 +134,6 @@ jobs:
           fi
           sudo avahi-daemon --check || sudo avahi-daemon --daemonize --no-rlimits
           xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/discovery
-      - name: Test headless editing keys and bindings
-        run: go tool nsgo test ./internal/testhost/testdata/keys
       - name: Test native editing keys and bindings
         env:
           GDK_BACKEND: x11
@@ -167,14 +168,6 @@ jobs:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
         run: xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/soundlimits
-      - name: Test headless photo pick answers
-        run: go tool nsgo test ./internal/testhost/testdata/pick
-      - name: Test headless permission answers
-        run: go tool nsgo test ./internal/testhost/testdata/permissions
-      - name: Test headless network state
-        run: go tool nsgo test ./internal/testhost/testdata/network
-      - name: Test that pull PCM audio is unsupported headless
-        run: go tool nsgo test ./internal/testhost/testdata/audiooutput
       - name: Test native photo pick answers
         env:
           GDK_BACKEND: x11
@@ -206,11 +199,11 @@ jobs:
           NSGO_GALLERY_PERF: '1'
           NSGO_GALLERY_PERF_SECONDS: '3'
         run: xvfb-run -a go tool nsgo test -target linux -fps -run '^TestPerfCanvas(Sprites|Mesh)' ./examples/gallery
-      - name: Compare native Cairo atlas pixels
+      - name: Compare native Cairo atlas pixels and image tint
         env:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
-        run: xvfb-run -a go tool nsgo test -target linux -run '^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$' ./internal/testhost/testdata/capture
+        run: xvfb-run -a go tool nsgo test -target linux -run '^(TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint)$' ./internal/testhost/testdata/capture
       - name: Test Linux shader pixel frames
         env:
           GDK_BACKEND: x11
@@ -315,11 +308,6 @@ jobs:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
         run: xvfb-run -a go tool nsgo test -target linux -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
-      - name: Test canvas image tint on Linux
-        env:
-          GDK_BACKEND: x11
-          GSK_RENDERER: cairo
-        run: xvfb-run -a go tool nsgo test -target linux -run '^TestCanvasImageTint$' ./internal/testhost/testdata/capture
       - name: Test Linux MCP automation end to end
         env:
           NSGO_AUTOMATION_E2E: '1'
@@ -379,14 +367,12 @@ jobs:
         run: go tool nsgo test -target web ./internal/testhost/testdata/keys
       - name: Run root-view cleanup in the browser
         run: go tool nsgo test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
-      - name: Compare canvas atlas pixels in Chromium
-        run: go tool nsgo test -target web -run '^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$' ./internal/testhost/testdata/capture
+      - name: Compare canvas atlas pixels and image tint in Chromium
+        run: go tool nsgo test -target web -run '^(TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint)$' ./internal/testhost/testdata/capture
       - name: Test browser backend
         run: go tool nsgo test -target web ./internal/platform/web
       - name: Test browser raised sound limits
         run: go tool nsgo test -target web ./internal/testhost/testdata/soundlimits
-      - name: Test canvas image tint in Chromium
-        run: go tool nsgo test -target web -run '^TestCanvasImageTint$' ./internal/testhost/testdata/capture
       - name: Test browser radio and tab focus
         run: go tool nsgo test -target web -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
       - name: Test Chromium display frame timestamps
@@ -698,6 +684,8 @@ jobs:
           persist-credentials: false
       - name: Set up Go
         uses: ./.github/actions/setup-go
+        with:
+          downloads: 'true'
       - name: Mark the job's start for crash reports
         run: touch "$RUNNER_TEMP/apple-start"
       - name: Vet
@@ -1027,6 +1015,8 @@ jobs:
           persist-credentials: false
       - name: Set up Go
         uses: ./.github/actions/setup-go
+        with:
+          downloads: 'true'
       - name: Make sure the desktop shell runs
         if: ${{ vars.NSGO_WINDOWS_RUNNER != '' }}
         # WebView2 cannot make a web view in a session without explorer.exe (HRESULT 0x80070490), and on the Cirun VM explorer.exe sometimes crashes (0xc0000409) as the runner's autologon starts it and nothing starts it again (#4219).
