@@ -67,8 +67,7 @@ func mouseMode(app *nsgotest.App, term *Terminal, sequence string, capture bool)
 	app.Settle()
 }
 
-// A terminal program can cancel its drag on focus-out. Linux dispatches
-// the press gesture and the raw mouse buttons separately; exercise both.
+// A terminal program can cancel its drag on focus-out. Linux dispatches the press gesture and the raw mouse buttons separately; exercise both.
 func TestTerminalPressKeepsProgramFocus(t *testing.T) {
 	if target := nsgotest.Target(); target != "" && target != "linux" {
 		t.Skip("checks Linux press routing and the headless model")
