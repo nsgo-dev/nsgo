@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -107,6 +108,17 @@ var cachedRasterLitProg = sync.OnceValues(func() (*shaderir.Program, error) {
 	return prog.IR, nil
 })
 
+// rasterLitDerivSrc is rasterLitSrc darkened where its tint changes fastest across the screen, which takes derivatives and so shades 2x2 quads.
+var rasterLitDerivSrc = strings.Replace(rasterLitSrc, "return vec4<f32>(c / (c + vec3<f32>(1.0, 1.0, 1.0)), 0.6);", "c = c * (1.0 - min(length(fwidth(in.tint)) * 8.0, 0.5)) + abs(vec3<f32>(dpdxCoarse(n.x), dpdyFine(n.y), dpdy(n.z)));\n\treturn vec4<f32>(c / (c + vec3<f32>(1.0, 1.0, 1.0)), 0.6);", 1)
+
+var cachedRasterLitDerivProg = sync.OnceValues(func() (*shaderir.Program, error) {
+	prog, err := wgsl.CompilePipeline(rasterLitDerivSrc)
+	if err != nil {
+		return nil, err
+	}
+	return prog.IR, nil
+})
+
 // renderRasterLit draws the lit scene at w x h with the given number of raster workers and returns the swapchain's pixels.
 func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 	tb.Helper()
@@ -114,6 +126,12 @@ func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 	if err != nil {
 		tb.Fatal(err)
 	}
+	return renderRasterLitProg(tb, ir, w, h, workers, grid)
+}
+
+// renderRasterLitProg draws the lit scene with ir's shaders.
+func renderRasterLitProg(tb testing.TB, ir *shaderir.Program, w, h, workers, grid int) []byte {
+	tb.Helper()
 	dev := NewGPUSoftwareDevice(w, h, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
 	defer dev.Close()
 	dev.rasterWorkers = workers
@@ -128,7 +146,7 @@ func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 		Color: GPUBlendComponent{SrcFactor: GPUBlendSrcAlpha, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
 		Alpha: GPUBlendComponent{SrcFactor: GPUBlendOne, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
 	}
-	_, err = dev.Submit(GPUFrame{
+	_, err := dev.Submit(GPUFrame{
 		Ops: []GPUResourceOp{
 			{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(gridData)), Usage: GPUBufferVertex, Data: gridData}},
 			{Kind: GPUOpCreateBuffer, ID: 2, Buffer: &GPUBufferDesc{Size: uint64(len(fanData)), Usage: GPUBufferVertex, Data: fanData}},
@@ -199,6 +217,24 @@ func TestGPUSoftwareRasterWorkersMatchSerial(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A draw that takes derivatives shades 2x2 quads, which never straddle two workers' bands, so its parallel render matches the serial one too (#4198).
+func TestGPUSoftwareRasterWorkersMatchSerialWithDerivatives(t *testing.T) {
+	ir, err := cachedRasterLitDerivProg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := renderRasterLit(t, 97, 53, 1, 24)
+	serial := renderRasterLitProg(t, ir, 97, 53, 1, 24)
+	if bytes.Equal(plain, serial) {
+		t.Fatal("the derivatives change nothing in the render")
+	}
+	for _, workers := range []int{2, 3, 8} {
+		if got := renderRasterLitProg(t, ir, 97, 53, workers, 24); !bytes.Equal(got, serial) {
+			t.Errorf("%d workers differ from the serial render", workers)
+		}
 	}
 }
 
@@ -736,6 +772,25 @@ func BenchmarkGPUSoftwareLitScene(b *testing.B) {
 		b.Run(fmt.Sprintf("%s/320x240", name), func(b *testing.B) {
 			for b.Loop() {
 				renderRasterLit(b, 320, 240, workers, 24)
+			}
+		})
+	}
+}
+
+// BenchmarkGPUSoftwareLitSceneDerivatives draws the lit scene with a shader that takes derivatives, whose fragments are shaded 2x2 quads at a time with helper lanes.
+func BenchmarkGPUSoftwareLitSceneDerivatives(b *testing.B) {
+	ir, err := cachedRasterLitDerivProg()
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, workers := range []int{1, 0} {
+		name := "serial"
+		if workers == 0 {
+			name = "parallel"
+		}
+		b.Run(fmt.Sprintf("%s/320x240", name), func(b *testing.B) {
+			for b.Loop() {
+				renderRasterLitProg(b, ir, 320, 240, workers, 24)
 			}
 		})
 	}

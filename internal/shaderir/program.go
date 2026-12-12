@@ -377,6 +377,13 @@ const (
 	FloatBitsToUint BuiltinFunc = "floatBitsToUint"
 	IntBitsToFloat  BuiltinFunc = "intBitsToFloat"
 	UintBitsToFloat BuiltinFunc = "uintBitsToFloat"
+	// WGSL's coarse and fine derivatives: a coarse one may take one difference for a 2x2 quad, a fine one takes its own row's or column's. Dfdx, Dfdy and Fwidth leave the choice to the device.
+	DfdxCoarse   BuiltinFunc = "dfdxCoarse"
+	DfdyCoarse   BuiltinFunc = "dfdyCoarse"
+	FwidthCoarse BuiltinFunc = "fwidthCoarse"
+	DfdxFine     BuiltinFunc = "dfdxFine"
+	DfdyFine     BuiltinFunc = "dfdyFine"
+	FwidthFine   BuiltinFunc = "fwidthFine"
 	// Added by NSGo for 3D GPU pipelines (docs/architecture/gpu.md).
 	TextureSample             BuiltinFunc = "textureSample"
 	TextureSampleLevel        BuiltinFunc = "textureSampleLevel"

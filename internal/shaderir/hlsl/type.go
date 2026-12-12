@@ -189,6 +189,17 @@ func (c *compileContext) builtinFuncString(f shaderir.BuiltinFunc) string {
 		return "ddx"
 	case shaderir.Dfdy:
 		return "ddy"
+	case shaderir.DfdxCoarse:
+		return "ddx_coarse"
+	case shaderir.DfdyCoarse:
+		return "ddy_coarse"
+	case shaderir.DfdxFine:
+		return "ddx_fine"
+	case shaderir.DfdyFine:
+		return "ddy_fine"
+	case shaderir.FwidthCoarse, shaderir.FwidthFine:
+		// HLSL has no fine or coarse fwidth.
+		return "fwidth"
 	case shaderir.TexelAt:
 		return "?(__texelAt)"
 	case shaderir.RoundEven:
