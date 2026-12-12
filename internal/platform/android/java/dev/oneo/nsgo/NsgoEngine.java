@@ -98,7 +98,7 @@ public final class NsgoEngine {
     private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
-    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) without preventing GC. */
+    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) and surface 0's control batches without preventing GC. */
     private volatile WeakReference<Listener> detachedPrimary;
 
     private Process process;
@@ -515,7 +515,11 @@ public final class NsgoEngine {
 
     private Listener anyListener() {
         Listener attached = anyAttachedListener();
-        if (attached != null) return attached;
+        return attached != null ? attached : detachedPrimaryListener();
+    }
+
+    /** The detached primary view while it is still alive, null once it is collected or a view attached to surface 0. */
+    private Listener detachedPrimaryListener() {
         WeakReference<Listener> ref = detachedPrimary;
         return ref != null ? ref.get() : null;
     }
@@ -748,6 +752,8 @@ public final class NsgoEngine {
                 if (message.kind == Protocol.BATCH) {
                     int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
                     Listener target = targetId >= 0 ? surfaceListener(targetId) : anyAttachedListener();
+                    // Go sends a detached primary only control batches (keep-awake, haptics, clipboard and the like, root 0), which NsgoView applies without a tree: dropping them would lose a hold taken or released while detached.
+                    if (target == null && targetId == 0) target = detachedPrimaryListener();
                     if (target != null) {
                         for (int i = 0; i < pendingPixels.size(); i++) {
                             target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
