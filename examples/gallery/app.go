@@ -158,6 +158,7 @@ func init() {
 			}},
 			{"Styling", m.GroupStyling, []demo{
 				{"Styles", m.DemoStyles, m.DemoStylesDetail, lucide.Palette, stylesDemo},
+				{"Liquid Glass", m.DemoGlass, m.DemoGlassDetail, lucide.Droplet, glassDemo},
 				{"Layout", m.DemoLayout, m.DemoLayoutDetail, lucide.Columns2, layoutDemo},
 			}},
 			{"Interaction", m.GroupInteraction, []demo{
