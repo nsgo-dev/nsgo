@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` themes a scope and everything under it, so a sidebar can have its own.
 - `core.ParseTheme` reads a YAML theme file, or a shadcn/ui theme's CSS variables.
 - `ui.WarmDuskTheme()` is a ready-made warm theme.
+- `theme.Dynamic = true` shows the theme in the system's dynamic colors where the device has them, Material You's on Android 12 and later, and follows a new wallpaper in place; `cx.Env().DynamicColors()` reads their Material 3 roles.
 - `cx.SetAppearance` forces light or dark; `core.AppearanceSystem` follows the system. `cx.Dark()` says which shows.
 
 ## Colors in components

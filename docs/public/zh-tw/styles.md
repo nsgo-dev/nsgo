@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` 給一個 scope 及其下的所有內容設定主題，所以側欄可以有自己的主題。
 - `core.ParseTheme` 讀取 YAML 主題檔案，或 shadcn/ui 主題的 CSS 變數。
 - `ui.WarmDuskTheme()` 是現成的暖色主題。
+- `theme.Dynamic = true` 讓主題在裝置有動態配色時使用系統的動態配色（Android 12 及以上的 Material You），換桌布後原地更新；`cx.Env().DynamicColors()` 讀取其中的 Material 3 角色。
 - `cx.SetAppearance` 強制淺色或深色；`core.AppearanceSystem` 跟隨系統。`cx.Dark()` 說明當前顯示哪種。
 
 ## 元件中的顏色

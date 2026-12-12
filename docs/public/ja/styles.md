@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` はスコープとその下のすべてにテーマを与えるので、サイドバーだけ別のテーマにできます。
 - `core.ParseTheme` は YAML のテーマファイルか、shadcn/ui のテーマの CSS 変数を読みます。
 - `ui.WarmDuskTheme()` は既製の暖色テーマです。
+- `theme.Dynamic = true` にすると、端末にダイナミックカラーがあればテーマがシステムの色（Android 12 以降の Material You）になり、壁紙を変えるとその場で追従します。`cx.Env().DynamicColors()` でその Material 3 のロールを読めます。
 - `cx.SetAppearance` はライトかダークを強制し、`core.AppearanceSystem` はシステムに従います。`cx.Dark()` で表示中の外観がわかります。
 
 ## コンポーネントの色

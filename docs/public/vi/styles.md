@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` đặt chủ đề cho một scope và mọi thứ bên dưới, nên thanh bên có thể có chủ đề riêng.
 - `core.ParseTheme` đọc tệp chủ đề YAML, hoặc biến CSS của chủ đề shadcn/ui.
 - `ui.WarmDuskTheme()` là chủ đề tông ấm có sẵn.
+- `theme.Dynamic = true` hiển thị chủ đề bằng màu động của hệ thống khi thiết bị có (Material You trên Android 12 trở lên) và cập nhật tại chỗ khi đổi hình nền; `cx.Env().DynamicColors()` đọc các vai trò Material 3 của chúng.
 - `cx.SetAppearance` ép sáng hoặc tối; `core.AppearanceSystem` theo hệ thống. `cx.Dark()` cho biết đang hiển thị chế độ nào.
 
 ## Màu trong thành phần

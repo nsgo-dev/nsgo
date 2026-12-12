@@ -32,6 +32,10 @@ Without an explicit text color above, text, icons and `CurrentColor` take the su
 
 Native views follow a subtree's forced appearance through `ViewProps.Appearance`, which each node carries: `NSView.appearance` on macOS, `overrideUserInterfaceStyle` on iOS, `color-scheme` on the web. Windows, Linux and Android scope appearance per window only, so their native parts keep the app's.
 
+## Dynamic colors
+
+`Env.DynamicColors` reports the system's color scheme taken from the wallpaper, as Material 3's roles (`core.ColorScheme`) in light and dark, and whether the device has one: Android 12 and later, whose runtime ends the environment with the roles Android 14 names (`system_primary_light`…) or, on 12 and 13, the five tonal palettes, whose roles the backend takes at Material's tones, between two shades in CIELAB. Other platforms report none. A theme with `Dynamic` set shows in them where the device has them: `Scope.Theme` returns a copy, made once per scheme, whose palettes take the primary as the accent and the surfaces, texts on them and outlines as the page, cards, text and edges, and set `ui`'s roles, shadcn/ui's tokens and the system tab bar's and switch's roles from them; the semantic colors, radius and fonts stay the theme's. Reading the environment makes a binding follow a new wallpaper, which on Android relaunches the activity while the app keeps running ([lifecycle](android-lifecycle.md)). `nsgotest`'s `Environment` and `App.SetDynamicColors` pin them, none unless a test gives some.
+
 ## Theme files
 
 `core.ParseTheme` reads a theme file over `DefaultTheme`, which an app embeds with `go:embed` and gives to `SetTheme`:

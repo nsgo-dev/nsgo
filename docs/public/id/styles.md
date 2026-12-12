@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` memberi tema pada scope dan semua di bawahnya, sehingga sidebar bisa punya temanya sendiri.
 - `core.ParseTheme` membaca file tema YAML, atau variabel CSS tema shadcn/ui.
 - `ui.WarmDuskTheme()` adalah tema hangat siap pakai.
+- `theme.Dynamic = true` menampilkan tema dengan warna dinamis sistem bila perangkat memilikinya (Material You di Android 12 ke atas) dan mengikuti wallpaper baru di tempat; `cx.Env().DynamicColors()` membaca peran Material 3-nya.
 - `cx.SetAppearance` memaksa terang atau gelap; `core.AppearanceSystem` mengikuti sistem. `cx.Dark()` memberi tahu mana yang tampil.
 
 ## Warna di komponen
