@@ -95,7 +95,7 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 					t.Fatal(err)
 				}
 				n := decodeXML(t, encoded)
-				if n.root.value(t, "initialLayout") != layoutResourceID(m) || n.root.value(t, "minWidth") != 158<<8|1 {
+				if n.root.value(t, "initialLayout") != layoutResourceID(m) || n.root.value(t, "minWidth") != 110<<8|1 || n.root.value(t, "minHeight") != 110<<8|1 {
 					t.Fatalf("provider%d geometry %+v", i, n)
 				}
 				if configure := attr(res.node(), "configure"); (configure == widgetConfigure) != (i == 1) {

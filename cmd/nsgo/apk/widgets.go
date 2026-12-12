@@ -74,8 +74,11 @@ func widgetProviderAttrs(layout, description string, configurable, source bool) 
 	if source {
 		resize, category, features = "horizontal|vertical", "home_screen", "reconfigurable"
 	}
+	// Two cells each way, 70n-30 dp in Android's sizing guidance, so a
+	// launcher can make a widget two rows tall for its small and medium
+	// families and four columns wide for medium.
 	attrs := [][2]string{
-		{"minWidth", "158dp"}, {"minHeight", "158dp"}, {"updatePeriodMillis", "1800000"},
+		{"minWidth", "110dp"}, {"minHeight", "110dp"}, {"updatePeriodMillis", "1800000"},
 		{"initialLayout", layout}, {"resizeMode", resize},
 		{"widgetCategory", category}, {"targetCellWidth", "2"}, {"targetCellHeight", "2"},
 		{"description", description},

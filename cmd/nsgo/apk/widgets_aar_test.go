@@ -78,7 +78,7 @@ func TestAARWidgets(t *testing.T) {
 		t.Errorf("a tag without a configuration got a directory: %d files", len(files))
 	}
 	provider := files["res/xml/nsgo_widget_0.xml"]
-	for _, want := range []string{`android:initialLayout="@layout/nsgo_widget"`, `android:description="@string/nsgo_widget_0_description"`, `android:resizeMode="horizontal|vertical"`, `android:widgetCategory="home_screen"`, `android:minWidth="158dp"`} {
+	for _, want := range []string{`android:initialLayout="@layout/nsgo_widget"`, `android:description="@string/nsgo_widget_0_description"`, `android:resizeMode="horizontal|vertical"`, `android:widgetCategory="home_screen"`, `android:minWidth="110dp"`, `android:minHeight="110dp"`} {
 		if !strings.Contains(provider, want) {
 			t.Errorf("provider lacks %s:\n%s", want, provider)
 		}
