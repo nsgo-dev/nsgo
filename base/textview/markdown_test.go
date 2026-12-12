@@ -405,3 +405,71 @@ func TestMarkdownUnmatchedBracketsStayLiteral(t *testing.T) {
 		t.Fatalf("repeated ref-shaped brackets plain text len = %d, want %d", len(got), len(rep))
 	}
 }
+
+// TestMarkdownDeepEmphasisBoundsTheWork: deeply nested emphasis parses
+// into nested Emphasis (depth == the opener count), and closers that
+// match nothing over a deep opener stack stay literal text.
+func TestMarkdownDeepEmphasisBoundsTheWork(t *testing.T) {
+	const depth = 400
+	doc := Parse(strings.Repeat("*a ", depth) + strings.Repeat("b* ", depth))
+	if len(doc.Blocks) != 1 {
+		t.Fatalf("blocks = %d, want 1", len(doc.Blocks))
+	}
+	para, ok := doc.Blocks[0].(Paragraph)
+	if !ok || len(para.Content) == 0 {
+		t.Fatalf("paragraph = %#v, want nested Emphasis", doc.Blocks[0])
+	}
+	node := para.Content[0]
+	for d := 0; d < depth; d++ {
+		em, ok := node.(Emphasis)
+		if !ok {
+			t.Fatalf("level %d = %#v, want Emphasis", d, node)
+		}
+		node = nil
+		for _, child := range em.Content {
+			if _, isEm := child.(Emphasis); isEm {
+				node = child
+				break
+			}
+		}
+		if d == depth-1 && node != nil {
+			t.Fatalf("emphasis nested deeper than %d", depth)
+		}
+	}
+	fields := strings.Fields(doc.PlainText())
+	if len(fields) != 2*depth {
+		t.Fatalf("plain text fields = %d, want %d", len(fields), 2*depth)
+	}
+	for i, f := range fields {
+		want := "a"
+		if i >= depth {
+			want = "b"
+		}
+		if f != want {
+			t.Fatalf("field %d = %q, want %q", i, f, want)
+		}
+	}
+
+	unmatched := Parse(strings.Repeat("*a ", 50) + strings.Repeat("b_ ", 50)).PlainText()
+	if strings.Count(unmatched, "*a") != 50 || strings.Count(unmatched, "b_") != 50 {
+		t.Fatalf("unmatched closers changed the text: %q", unmatched)
+	}
+
+	// A closer that fails and can also open floors later searches at its
+	// own token, not past it: the next closer still matches it.
+	floored := Parse("a*b*c*")
+	para2, ok := floored.Blocks[0].(Paragraph)
+	if !ok {
+		t.Fatalf("floored = %#v, want a paragraph", floored.Blocks[0])
+	}
+	var emph *Emphasis
+	for i := range para2.Content {
+		if em, isEm := para2.Content[i].(Emphasis); isEm {
+			emph = &em
+			break
+		}
+	}
+	if emph == nil || len(emph.Content) != 1 || emph.Content[0] != (Text{"b"}) || floored.PlainText() != "abc*" {
+		t.Fatalf("floored parse = %#v (%q), want emphasis over b and plain text abc*", para2.Content, floored.PlainText())
+	}
+}

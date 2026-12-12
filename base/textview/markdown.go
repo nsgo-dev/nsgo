@@ -1700,14 +1700,45 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 	// Use a simple stack pass over tokDelim tokens matching CommonMark's process_emphasis.
 	type delimEntry struct{ idx int }
 	var stack []delimEntry
+	// next links each token to the next live one: a matched span
+	// collapses into its first slot, and walks over a span follow next
+	// past the blanked slots a collapse leaves, so wrapping nested
+	// emphasis costs the live tokens in the span, not its whole width.
+	next := make([]int, len(toks))
+	for i := range toks {
+		next[i] = i + 1
+	}
+	// floors is CommonMark's openers_bottom: for a closer no opener
+	// matched, openers below that closer's token index need not be
+	// searched again by a later closer of the same kind. Matching for
+	// a fixed key depends on the opener's character, canOpen, and
+	// origCount, none of which change; partial consumption lowers only
+	// count, which decides exhaustion, and for ~ equality with the
+	// closer's count, which matching a ~ opener always exhausts.
+	type floorKey struct {
+		ch      byte
+		canOpen bool
+		rem     int
+	}
+	var floors map[floorKey]int
 	for i := range toks {
 		if toks[i].kind != tokDelim {
 			continue
 		}
 		if toks[i].canClose {
+			// ~ matches on exact count, so its floor key carries the
+			// count itself rather than mod 3.
+			rem := toks[i].origCount % 3
+			if toks[i].ch == '~' {
+				rem = toks[i].origCount
+			}
+			key := floorKey{toks[i].ch, toks[i].canOpen, rem}
 			for toks[i].count > 0 {
 				matched := -1
 				for s, entry := range slices.Backward(stack) {
+					if entry.idx < floors[key] {
+						break
+					}
 					oi := entry.idx
 					o := &toks[oi]
 					if o.count == 0 || !o.canOpen || o.ch != toks[i].ch {
@@ -1725,6 +1756,10 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 					break
 				}
 				if matched < 0 {
+					if floors == nil {
+						floors = map[floorKey]int{}
+					}
+					floors[key] = i
 					break
 				}
 				oi := stack[matched].idx
@@ -1741,9 +1776,15 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 				if toks[oi].count == 0 {
 					stack = stack[:matched]
 				}
-				// Wrap tokens (oi+1 .. i-1) into Strong / Emphasis / Strikethrough and
-				// collapse them into slot oi+1.
-				inner := p.tokensToInlines(toks, oi+1, i, "")
+				// Wrap the live tokens between opener and closer into
+				// Strong / Emphasis / Strikethrough and collapse them
+				// into slot oi+1. Walking next visits each live token
+				// once; slots earlier collapses blanked stay skipped.
+				var sub []inlineToken
+				for k := next[oi]; k < i; k = next[k] {
+					sub = append(sub, toks[k])
+				}
+				inner := p.tokensToInlines(sub, 0, len(sub), "")
 				var wrapped Inline
 				switch toks[oi].ch {
 				case '~':
@@ -1755,11 +1796,16 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 						wrapped = Emphasis{inner}
 					}
 				}
-				for k := oi + 1; k < i; k++ {
-					toks[k] = inlineToken{kind: tokText, text: ""}
+				for k := next[oi]; k < i; {
+					nk := next[k]
+					if k != oi+1 {
+						toks[k] = inlineToken{kind: tokText, text: ""}
+					}
+					k = nk
 				}
 				if oi+1 < i {
 					toks[oi+1] = inlineToken{kind: tokInline, inline: wrapped, start: toks[oi].start, end: toks[i].end}
+					next[oi+1] = i
 				} else {
 					// Empty emphasis (shouldn't happen for valid flanking, skip).
 					toks[oi].count += use
