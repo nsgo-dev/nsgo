@@ -2482,18 +2482,29 @@ func (p *mdParser) finish(in []Inline) []Inline {
 	return applyPatterns(out, p.ext)
 }
 
-// join joins neighboring texts.
+// join joins neighboring texts. A run accumulates in a builder, so joining
+// a long run copies its text once instead of on every neighboring text.
 func join(in []Inline) []Inline {
 	var out []Inline
-	for _, it := range in {
-		if t, ok := it.(Text); ok && len(out) > 0 {
-			if last, ok := out[len(out)-1].(Text); ok {
-				out[len(out)-1] = Text{last.Text + t.Text}
-				continue
-			}
+	var run strings.Builder
+	pending := false
+	flush := func() {
+		if pending {
+			out = append(out, Text{run.String()})
+			run.Reset()
+			pending = false
 		}
+	}
+	for _, it := range in {
+		if t, ok := it.(Text); ok {
+			run.WriteString(t.Text)
+			pending = true
+			continue
+		}
+		flush()
 		out = append(out, it)
 	}
+	flush()
 	return out
 }
 
