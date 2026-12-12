@@ -162,3 +162,50 @@ func TestByStringAndChildLocales(t *testing.T) {
 		t.Fatalf("en-gb length = %d, want %d", len(gb), len(Base()))
 	}
 }
+
+func TestCategoryIndicesAndSkinVariant(t *testing.T) {
+	base := Base()
+	seen := 0
+	for c := Smileys; c <= Flags; c++ {
+		idxs := CategoryIndices(c)
+		all := AllInCategory(c, []string{"en"})
+		if len(idxs) != len(all) {
+			t.Fatalf("CategoryIndices(%d) len = %d, want %d", c, len(idxs), len(all))
+		}
+		for i, idx := range idxs {
+			if base[idx].Index != all[i].Index {
+				t.Fatalf("CategoryIndices(%d)[%d] = %d, want %d", c, i, base[idx].Index, all[i].Index)
+			}
+		}
+		seen += len(idxs)
+	}
+	if seen != len(base) {
+		t.Fatalf("CategoryIndices covered %d entries, want %d", seen, len(base))
+	}
+
+	idx, canonical, ok := Lookup("👋")
+	if !ok || canonical != "👋" {
+		t.Fatalf("Lookup(👋) = (%d, %q, %v)", idx, canonical, ok)
+	}
+	if got := base[idx].SkinVariant(3); got != "👋🏽" {
+		t.Errorf("SkinVariant(3) for 👋 = %q, want 👋🏽", got)
+	}
+	if !HasSkinToneModifier("👋🏽") || HasSkinToneModifier("👋") {
+		t.Errorf("HasSkinToneModifier mismatch")
+	}
+	// Multi-person pair emoji selects uniform pair variant.
+	pairIdx, _, ok := Lookup("🧑‍🤝‍🧑")
+	if !ok {
+		t.Fatal("Lookup(🧑‍🤝‍🧑) failed")
+	}
+	if got := base[pairIdx].SkinVariant(3); got != "🧑🏽‍🤝‍🧑🏽" {
+		t.Errorf("SkinVariant(3) for 🧑‍🤝‍🧑 = %q, want 🧑🏽‍🤝‍🧑🏽", got)
+	}
+	// ASCII words fast-reject, while keycap emojis still resolve.
+	if _, _, ok := Lookup("rocket"); ok {
+		t.Error("Lookup(rocket) unexpectedly matched")
+	}
+	if _, _, ok := Lookup("#️⃣"); !ok {
+		t.Error("Lookup(#️⃣) failed")
+	}
+}

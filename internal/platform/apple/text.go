@@ -582,8 +582,12 @@ func KernStorage(storage objc.ID, n uint, spacing driver.Points) {
 // font, color, letter spacing and underline, plus extra keys and values.
 // An underline CoreText cannot draw is drawn from the lines instead. The caller releases
 // it.
-func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline, noLanguage bool) uintptr {
-	font := Font(st.Font)
+func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline, noLanguage, noFontLanguage bool) uintptr {
+	f := st.Font
+	if noFontLanguage {
+		f.Language = ""
+	}
+	font := Font(f)
 	color := CGColor(st.Color)
 	var line int32
 	if !noUnderline && st.Decoration&driver.TextDecorationUnderline != 0 && !drawsUnderline(st) {
@@ -715,6 +719,7 @@ type attrsKey struct {
 	hidden          bool
 	noUnderline     bool
 	noLanguage      bool
+	noFontLanguage  bool
 }
 
 // attrsCacheLimit bounds the cache. A screen has a handful of styles.
@@ -794,7 +799,7 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 	if k.hidden {
 		keys, values = append(keys, attrHidden), append(values, hiddenAttrVal)
 	}
-	attrs := runAttributes(st, keys, values, k.noUnderline || k.hidden, k.noLanguage)
+	attrs := runAttributes(st, keys, values, k.noUnderline || k.hidden, k.noLanguage, k.noFontLanguage)
 	for _, ref := range owned {
 		Release(ref)
 	}
@@ -802,10 +807,11 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 }
 
 // needsLanguageAttr reports whether CoreText needs kCTLanguageAttributeName for
-// text in lang. For English and CJK languages (en, zh, ja, ko), ASCII and
-// Latin-1 text needs no language tag; setting kCTLanguageAttributeName forces
-// CoreText to query CFBundleCopyLocalizationsForPreferences and ICU's
-// ualoc_localizationsToUse on every CTLine and CTFramesetter creation.
+// text in lang. For English and CJK languages (en, zh, ja, ko), ASCII, Latin-1
+// and pure color emoji text need no language tag; setting
+// kCTLanguageAttributeName forces CoreText to query
+// CFBundleCopyLocalizationsForPreferences and ICU's ualoc_localizationsToUse on
+// every CTLine and CTFramesetter creation.
 func needsLanguageAttr(text, lang string) bool {
 	if lang == "" {
 		return false
@@ -819,6 +825,9 @@ func needsLanguageAttr(text, lang string) bool {
 		strings.EqualFold(base, "zh"),
 		strings.EqualFold(base, "ja"),
 		strings.EqualFold(base, "ko"):
+		if driver.IsEmojiOnly(text) {
+			return false
+		}
 		for i := 0; i < len(text); {
 			b := text[i]
 			if b < utf8.RuneSelf {
@@ -842,8 +851,9 @@ func needsLanguageAttr(text, lang string) bool {
 // releases it.
 func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []driver.FontExtent) uintptr {
 	hasHidden := t.HasHidden()
-	noLang := !needsLanguageAttr(laid, t.Style.Font.Language)
-	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: len(t.Attachments) > 0, paragraph: true, noUnderline: hasHidden, noLanguage: noLang}, t.Style)
+	emojiOnly := len(t.Spans) == 0 && len(t.Attachments) == 0 && t.Style.Font.Family == "" && driver.IsEmojiOnly(laid)
+	noLang := emojiOnly || !needsLanguageAttr(laid, t.Style.Font.Language)
+	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: len(t.Attachments) > 0, paragraph: true, noUnderline: hasHidden, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
@@ -858,7 +868,9 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		if end <= start {
 			continue
 		}
-		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noUnderline: hasHidden, noLanguage: !needsLanguageAttr(t.Text[start:end], sp.Style.Font.Language)}, sp.Style)
+		sub := t.Text[start:end]
+		spEmoji := sp.Style.Font.Family == "" && driver.IsEmojiOnly(sub)
+		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noUnderline: hasHidden, noLanguage: spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language), noFontLanguage: spEmoji}, sp.Style)
 		r := cfRange{Location: toUTF16[start], Length: toUTF16[end] - toUTF16[start]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
@@ -872,7 +884,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		d := runDelegate(extent{above: float64(above), below: float64(below), width: float64(at.Size.Width)})
 		st := placeholderStyle(t, at.Offset)
 		st.Color = 0
-		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, true)
+		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, true, false)
 		r := cfRange{Location: toUTF16[at.Offset], Length: toUTF16[at.Offset+len(string(driver.AttachmentRune))] - toUTF16[at.Offset]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)

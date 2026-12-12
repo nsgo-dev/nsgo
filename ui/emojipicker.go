@@ -238,17 +238,11 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		ListStyle: core.Style{
 			Padding: core.Edges{Top: 4, Right: 8, Bottom: 8, Left: 8},
 		},
-		SectionStyle: core.Style{
-			Padding: core.Edges{Top: 8, Right: 4, Bottom: 4, Left: 4},
-		},
-		RenderSection: func(_ base.EmojiCategory, label string) core.Node {
-			return core.Text{
-				Content:   label,
-				MaxLines:  1,
-				Style:     TypeCaption.Merge(core.Style{FontWeight: Medium}),
-				StyleFunc: Colored(colors.Muted),
-			}
-		},
+		SectionStyle: TypeCaption.Merge(core.Style{
+			Padding:    core.Edges{Top: 8, Right: 4, Bottom: 4, Left: 4},
+			FontWeight: Medium,
+		}),
+		SectionStyleFunc: Colored(colors.Muted),
 		RowStyle: core.Style{
 			Gap:    2,
 			Margin: core.Edges{Bottom: 2},
@@ -258,16 +252,12 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
 			CornerRadius:   RadiusControl - 2,
+			FontSize:       20,
+			TextAlign:      core.TextAlignCenter,
 		},
 		ItemStyleFunc: func() core.Style {
 			return core.Style{
 				Selected: &core.Style{Background: Alpha(colors.Accent(), 0.14)},
-			}
-		},
-		RenderItem: func(e base.Emoji) core.Node {
-			return core.Text{
-				Content: e.Emoji,
-				Style:   core.Style{FontSize: 20, LineHeight: 24, TextAlign: core.TextAlignCenter},
 			}
 		},
 
@@ -342,17 +332,47 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 	}
 
 	if !p.NoPreview {
-		b.RenderPreview = func(e *base.Emoji) core.Node {
-			if e == nil {
-				return core.View{Style: core.Style{Height: core.Pt(22)}}
+		highlighted := core.NewSignal[*base.Emoji](cx, nil)
+		onHighlight := p.OnHighlightChange
+		b.OnHighlightChange = func(e *base.Emoji) {
+			highlighted.Set(e)
+			if onHighlight != nil {
+				onHighlight(e)
 			}
-			return core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				Children: []core.Node{
-					core.Text{Content: e.Emoji, Style: core.Style{FontSize: 18, LineHeight: 22, FlexShrink: core.NoShrink}},
-					core.Text{Content: e.Name, MaxLines: 1, Style: TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: Colored(colors.Muted)},
+		}
+		b.Preview = core.View{
+			Style: core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        6,
+				Height:     core.Pt(22),
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				MinWidth:   core.Pt(0),
+			},
+			Children: []core.Node{
+				core.Text{
+					MaxLines: 1,
+					ContentFunc: func() string {
+						if e := highlighted.Get(); e != nil {
+							return e.Emoji
+						}
+						return ""
+					},
+					Style: core.Style{FontSize: 18, FlexShrink: core.NoShrink},
 				},
-			}
+				core.Text{
+					MaxLines: 1,
+					ContentFunc: func() string {
+						if e := highlighted.Get(); e != nil {
+							return e.Name
+						}
+						return ""
+					},
+					Style:     TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: Colored(colors.Muted),
+				},
+			},
 		}
 	}
 

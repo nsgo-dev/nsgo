@@ -84,6 +84,28 @@ func emojiAt(s string) int {
 	return 0
 }
 
+// IsEmojiOnly reports whether s is non-empty and consists solely of color emoji
+// sequences (optionally separated by ASCII spaces).
+func IsEmojiOnly(s string) bool {
+	if s == "" {
+		return false
+	}
+	hasEmoji := false
+	for i := 0; i < len(s); {
+		if s[i] == ' ' {
+			i++
+			continue
+		}
+		n := emojiAt(s[i:])
+		if n == 0 {
+			return false
+		}
+		hasEmoji = true
+		i += n
+	}
+	return hasEmoji
+}
+
 // UprightEmoji gives the color emoji of t's italic runs spans of their own
 // that are not italic: emoji fonts have no italic face, and Chrome and
 // Android would slant them where WebKit and CoreText keep them upright, as

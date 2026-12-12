@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -156,6 +157,47 @@ func TestKoreanBreaksBetweenWords(t *testing.T) {
 	}
 	if got := layoutLines(spanned, 100); strings.Join(got, "|") != "안녕하세요 |반갑습니다 |세계입니다" {
 		t.Errorf("Korean span lines at 100pt = %q, want word-based breaks", got)
+	}
+}
+
+// TestEmojiOnlySkipsCJKFontCascadeKeepsParity verifies that pure color emoji
+// text under CJK locales measures and renders identically to un-languaged text
+// while mixed CJK+emoji text still selects each language's Han face.
+func TestEmojiOnlySkipsCJKFontCascadeKeepsParity(t *testing.T) {
+	var eng TextEngine
+	for _, em := range []string{"😀", "👋🏽", "❤️", "🏳️‍🌈", "1️⃣"} {
+		baseAt := &driver.AttributedText{
+			Text:  em,
+			Style: driver.TextStyle{Font: driver.Font{Size: 20}, Align: driver.TextAlignCenter, Color: driver.RGB(0)},
+		}
+		bp := eng.Prepare(baseAt)
+		baseSize := bp.Measure(driver.Points(36))
+		baseImg, _ := renderWith(t, bp, driver.Size{Width: 36, Height: baseSize.Height + 2})
+		bp.Release()
+
+		for _, lang := range []string{"zh-Hans", "ja", "ko-KR"} {
+			at := &driver.AttributedText{
+				Text:  em,
+				Style: driver.TextStyle{Font: driver.Font{Size: 20, Language: lang}, Align: driver.TextAlignCenter, Color: driver.RGB(0)},
+			}
+			p := eng.Prepare(at)
+			gotSize := p.Measure(driver.Points(36))
+			gotImg, _ := renderWith(t, p, driver.Size{Width: 36, Height: baseSize.Height + 2})
+			p.Release()
+			if gotSize != baseSize {
+				t.Errorf("%q (%s): size = %v, want %v", em, lang, gotSize, baseSize)
+			}
+			if !bytes.Equal(gotImg.Pix, baseImg.Pix) {
+				t.Errorf("%q (%s): pixels differ from un-languaged emoji", em, lang)
+			}
+		}
+	}
+	// Mixed Han + emoji must still pick each language's Han font.
+	if faces := runFaces(driver.TextStyle{Font: driver.Font{Size: 12, Language: "ja"}, Color: driver.RGB(0)}, "直😀"); len(faces) == 0 || !strings.Contains(faces[0], "Hira") {
+		t.Errorf("ja mixed Han+emoji faces = %v, want Hiragino first", faces)
+	}
+	if faces := runFaces(driver.TextStyle{Font: driver.Font{Size: 12, Language: "zh-Hans"}, Color: driver.RGB(0)}, "直😀"); len(faces) == 0 || !strings.Contains(faces[0], "PingFang") {
+		t.Errorf("zh-Hans mixed Han+emoji faces = %v, want PingFang first", faces)
 	}
 }
 
