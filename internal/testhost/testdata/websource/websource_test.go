@@ -153,6 +153,7 @@ func TestUserAgentSuffixFollowsThePlatformsOwn(t *testing.T) {
 	}
 	const suffix = "Version/26.0 Safari/605.1.15"
 	var mu sync.Mutex
+	var loadErr error
 	var scope *core.Scope
 	var ref core.Ref
 	loaded := false
@@ -166,13 +167,24 @@ func TestUserAgentSuffixFollowsThePlatformsOwn(t *testing.T) {
 				defer mu.Unlock()
 				loaded = true
 			},
+			OnError: func(err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				loadErr = err
+			},
 		}
 	}, nsgotest.Size(260, 160))
 	a.WaitUntil(15*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return loaded
+		return loaded || loadErr != nil
 	})
+	mu.Lock()
+	err := loadErr
+	mu.Unlock()
+	if err != nil {
+		t.Fatalf("the page did not load: %v", err)
+	}
 	var agent string
 	var evalErr error
 	var answered bool

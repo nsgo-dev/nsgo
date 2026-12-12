@@ -1020,6 +1020,23 @@ jobs:
           persist-credentials: false
       - name: Set up Go
         uses: ./.github/actions/setup-go
+      - name: Make sure the desktop shell runs
+        if: ${{ vars.NSGO_WINDOWS_RUNNER != '' }}
+        # WebView2 cannot make a web view in a session without explorer.exe (HRESULT 0x80070490), and on the Cirun VM explorer.exe sometimes crashes (0xc0000409) as the runner's autologon starts it and nothing starts it again (#4219).
+        shell: pwsh
+        run: |
+          if (Get-Process explorer -ErrorAction SilentlyContinue) { exit 0 }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000 } -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'explorer\.exe' } | ForEach-Object { "explorer.exe crashed at $($_.TimeCreated.ToString('o')): $(($_.Message -split "`n" | Where-Object { $_ -match 'Exception code' }) -join '')" }
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Start-Process explorer.exe
+            Start-Sleep -Seconds 15
+            if (Get-Process explorer -ErrorAction SilentlyContinue) {
+              "started explorer.exe (attempt $attempt)"
+              exit 0
+            }
+          }
+          "::error::explorer.exe is not running and does not start, so WebView2 cannot make web views in this session"
+          exit 1
       - name: Test native press routing, modifiers and visible labels
         run: go tool nsgo test -target windows ./internal/testhost/testdata/press
       - name: Test the Windows backend's logic

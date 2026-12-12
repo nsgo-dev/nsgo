@@ -64,6 +64,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/menuspeech"
 )
 
@@ -226,14 +227,19 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 	if wv.closed {
 		return
 	}
-	if err != nil {
+	if errors.Is(err, errNoWebView2) {
+		// Without the runtime the view is the placeholder, as NSH's.
 		wv.unavailable()
+		return
+	}
+	if err != nil {
+		wv.startFailed(err)
 		return
 	}
 	env3 := env.query(&iidEnvironment3)
 	if env3 == nil {
 		// The runtime cannot host it in a visual.
-		wv.unavailable()
+		wv.startFailed(errors.New("the WebView2 runtime cannot host a web view in a composition visual"))
 		return
 	}
 	defer env3.release()
@@ -254,7 +260,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 			return
 		}
 		if failed(hr) || c == nil {
-			wv.unavailable()
+			wv.startFailed(hresultError("WebView2 could not make the web view", hr))
 			return
 		}
 		c.addRef()
@@ -281,8 +287,20 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 	}
 	if hr := create(); failed(hr) {
 		h.release()
-		wv.unavailable()
+		wv.startFailed(hresultError("WebView2 could not make the web view", hr))
 	}
+}
+
+// startFailed shows the placeholder for a web view WebView2 could not make, logging why and reporting it to the app as the source's failure, so neither waits for a page that never comes.
+func (wv *webView) startFailed(err error) {
+	logging.Warnf("nsgo: the web view cannot show its page: %v", err)
+	wv.unavailable()
+	wv.report(driver.Event{
+		Kind:       driver.EventError,
+		Text:       err.Error(),
+		Data:       &driver.WebFailure{Err: err},
+		Navigation: &driver.WebNavigation{URL: wv.config.Source.Src},
+	})
 }
 
 // controllerReady sets the controller up and applies what waited for it.

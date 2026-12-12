@@ -48,6 +48,7 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var messages []string
+	var loadErr error
 	var ref core.Ref
 	var scope *core.Scope
 	web := core.WebView{
@@ -58,11 +59,18 @@ func TestWebTrustedInputKinds(t *testing.T) {
 			defer mu.Unlock()
 			messages = append(messages, message)
 		},
+		OnError: func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			loadErr = err
+		},
 	}
 	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		scope = cx
 		return core.View{OnPress: func(core.PressEvent) {}, Children: []core.Node{web}}
 	}, nsgotest.Size(240, 160))
+	// failed reports, under mu, that the page failed before it was ready.
+	failed := func() bool { return loadErr != nil && !slices.Contains(messages, "ready") }
 	wait := func(want string) {
 		t.Helper()
 		// Give up after a while, so a missing report names what the page did report.
@@ -70,10 +78,14 @@ func TestWebTrustedInputKinds(t *testing.T) {
 		a.WaitUntil(15*time.Second, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			return slices.Contains(messages, want) || time.Now().After(deadline)
+			return slices.Contains(messages, want) || failed() || time.Now().After(deadline)
 		})
 		mu.Lock()
 		defer mu.Unlock()
+		if failed() {
+			// A page that cannot load reports nothing more, so the rest of the test would only wait.
+			t.Fatalf("the page did not load: %v", loadErr)
+		}
 		if !slices.Contains(messages, want) {
 			t.Errorf("the page did not report %q; it reported %v", want, messages)
 		}
