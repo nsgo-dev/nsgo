@@ -3264,6 +3264,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			g.process(w)
 		}
 		return 0
+	case wmTSFComposition:
+		if in := w.focusedField(); in != nil {
+			in.applyTSFComposition(false)
+		}
+		return 0
 	case wmAlert:
 		if fn, ok := winAlerts.Get(); ok {
 			fn(w)

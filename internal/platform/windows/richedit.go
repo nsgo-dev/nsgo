@@ -84,6 +84,16 @@ type richEditHost struct {
 	imeActive     bool
 	composing     bool
 
+	// tsf watches the field's TSF context while it has the focus;
+	// tsfComposing says the composition shown is TSF's, not IMM32's.
+	// tsfCurrent is the composition the context's last edit session
+	// left, tsfChanged whether it is yet to be applied and tsfPosted
+	// whether a wmTSFComposition is on its way to apply it.
+	tsf                   *tsfSink
+	tsfComposing          bool
+	tsfCurrent            *tsfComposition
+	tsfChanged, tsfPosted bool
+
 	// suppressNotify silences re-entrant TxNotify callbacks while NSGo applies programmatic text/selection/config updates to RichEdit.
 	suppressNotify int
 
@@ -344,6 +354,7 @@ func (h *richEditHost) focusGain(imeEnabled bool) {
 		h.sendMessage(wmImeSetContext, 1, iscShowUIAll&^iscShowUIComposit)
 		h.imeActive = true
 	}
+	h.adviseTSF()
 }
 
 // focusLose deactivates the windowless RichEdit's TSF focus, IME context,
@@ -357,6 +368,10 @@ func (h *richEditHost) focusLose() {
 		return
 	}
 	h.focused = false
+	// The input method commits what it composes, which the sink reads for
+	// the field to apply, before RichEdit gives up TSF's focus.
+	h.terminateTSFComposition()
+	h.unadviseTSF()
 	h.sendMessage(wmKillFocus, 0, 0)
 	if h.imeActive {
 		h.sendMessage(wmImeSetContext, 0, iscShowUIAll&^iscShowUIComposit)

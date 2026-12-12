@@ -514,6 +514,9 @@ type Event struct {
 	// Finished is whether an animation ran to its end, or the platform
 	// closed a modal.
 	Finished bool
+	// Clauses are how the input method styles EventCompositionChange's
+	// text, nil where it says nothing.
+	Clauses []CompositionClause
 	// Insets are what system UI covers of a modal (EventModalSize).
 	Insets Edges
 	// Touches are EventTouch's fingers.

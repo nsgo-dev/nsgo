@@ -146,6 +146,11 @@ type (
 	// CompositeOp is how drawing mixes with what a canvas holds, as the
 	// web's globalCompositeOperation.
 	CompositeOp = driver.CompositeOp
+	// CompositionClause is a part of a Composition that the input method
+	// styles on its own: the line under it and its colors.
+	CompositionClause = driver.CompositionClause
+	// CompositionUnderline is the line under a CompositionClause.
+	CompositionUnderline = driver.CompositionUnderline
 	// DrawArg is an argument of a DrawOp that Drawing.Bind binds to an
 	// animated node.
 	DrawArg = driver.DrawArg
@@ -743,6 +748,14 @@ const (
 	ArgA1    = driver.ArgA1
 	ArgRY    = driver.ArgRY
 	ArgColor = driver.ArgColor
+)
+
+const (
+	CompositionUnderlineSolid  = driver.CompositionUnderlineSolid
+	CompositionUnderlineDotted = driver.CompositionUnderlineDotted
+	CompositionUnderlineDashed = driver.CompositionUnderlineDashed
+	CompositionUnderlineWavy   = driver.CompositionUnderlineWavy
+	CompositionUnderlineNone   = driver.CompositionUnderlineNone
 )
 
 const (

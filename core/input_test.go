@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -195,12 +196,13 @@ func TestInputSelectionKeysAndComposition(t *testing.T) {
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: in.id, Index: 1, Count: 3})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventKeyPress, ID: in.id, Text: "Backspace"})
-	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: "ni"})
+	dotted := []driver.CompositionClause{{Range: driver.TextRange{End: 2}, Underline: driver.CompositionUnderlineDotted}}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: "ni", Clauses: dotted})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: "ni", Finished: true})
 	if len(got) != 1 || got[0] != (TextRange{Start: 1, End: 3}) || len(keys) != 1 || keys[0] != "Backspace" {
 		t.Fatalf("selection %v, keys %v", got, keys)
 	}
-	if len(comps) != 2 || comps[0] != (Composition{true, "ni"}) || comps[1] != (Composition{}) {
+	if len(comps) != 2 || !reflect.DeepEqual(comps[0], Composition{Composing: true, Text: "ni", Clauses: dotted}) || !reflect.DeepEqual(comps[1], Composition{}) {
 		t.Fatalf("compositions %v", comps)
 	}
 }

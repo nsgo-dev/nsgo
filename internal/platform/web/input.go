@@ -160,7 +160,7 @@ func eventData(e js.Value) string {
 
 func (s *surface) compose(v *view, composing bool, text string) {
 	el := v.inner
-	if value, apply := v.input.fs.Compose(composing, text, el.Get("value").String()); apply && el.Get("value").String() != value {
+	if value, apply := v.input.fs.Compose(composing, text, nil, el.Get("value").String()); apply && el.Get("value").String() != value {
 		el.Set("value", value)
 	}
 }

@@ -31,20 +31,47 @@ func TestEditsAndStaleValues(t *testing.T) {
 	}
 }
 
+func TestCompositionClauses(t *testing.T) {
+	s, got := newState(driver.EventCompositionChange)
+	dotted := []driver.CompositionClause{{Range: driver.TextRange{End: 2}, Underline: driver.CompositionUnderlineDotted}}
+	s.Compose(true, "ni", dotted, "")
+	// The same text restyled is a change; the same clauses again are not.
+	thick := []driver.CompositionClause{{Range: driver.TextRange{End: 2}, Thick: true}}
+	s.Compose(true, "ni", thick, "")
+	s.Compose(true, "ni", thick, "")
+	s.Compose(false, "", nil, "你")
+	if len(*got) != 3 {
+		t.Fatalf("events %+v, want 3", *got)
+	}
+	if c := (*got)[0].Clauses; len(c) != 1 || c[0].Underline != driver.CompositionUnderlineDotted {
+		t.Fatalf("first clauses %+v", c)
+	}
+	if c := (*got)[1].Clauses; len(c) != 1 || !c[0].Thick {
+		t.Fatalf("second clauses %+v", c)
+	}
+	if ev := (*got)[2]; !ev.Finished || ev.Clauses != nil {
+		t.Fatalf("end %+v", ev)
+	}
+	// The event keeps its own copy.
+	thick[0].Thick = false
+	if !(*got)[1].Clauses[0].Thick {
+		t.Fatal("the reported clauses alias the caller's")
+	}
+}
 func TestValueHeldDuringComposition(t *testing.T) {
 	s, got := newState(driver.EventCompositionChange)
-	s.Compose(true, "ni", "")
+	s.Compose(true, "ni", nil, "")
 	if s.Value("X", 0) {
 		t.Fatal("a value was applied during a composition")
 	}
 	s.Edited("你")
 	// The committed text was reported after the value: it is dropped.
-	if _, apply := s.Compose(false, "", "你"); apply {
+	if _, apply := s.Compose(false, "", nil, "你"); apply {
 		t.Fatal("a stale held value was applied")
 	}
-	s.Compose(true, "hao", "你")
+	s.Compose(true, "hao", nil, "你")
 	s.Value("你!", 1)
-	if v, apply := s.Compose(false, "", "你"); !apply || v != "你!" {
+	if v, apply := s.Compose(false, "", nil, "你"); !apply || v != "你!" {
 		t.Fatalf("held value %q %v", v, apply)
 	}
 	n := 0

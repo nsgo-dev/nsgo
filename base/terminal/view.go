@@ -149,6 +149,7 @@ type Padding struct{ X, Y core.Points }
 func (p View) Render(cx *core.Scope) core.Node {
 	v := &view{p: p, t: p.Terminal, cx: cx,
 		rev: core.NewSignal(cx, 0), sink: core.NewSignal(cx, ""), composing: core.NewSignal(cx, ""),
+		clauses: core.NewSignalFunc(cx, []core.CompositionClause(nil), slices.Equal),
 		focused: core.NewSignal(cx, false), content: core.NewSignal(cx, core.Points(0)),
 		caret: core.NewSignal(cx, core.Point{}), sinkRef: &core.Ref{}, scrollRef: &core.Ref{},
 		selected: core.NewSignal(cx, false), ctrlOn: core.NewSignal(cx, false), altOn: core.NewSignal(cx, false),
@@ -253,6 +254,7 @@ type view struct {
 	// sink is what the sink holds, composing what an input method
 	// composes in it, and sent the sink's text the program has.
 	sink, composing *core.Signal[string]
+	clauses         *core.Signal[[]core.CompositionClause] // the parts of composing its input method styles
 	sent            string
 	focused         *core.Signal[bool]
 	cursor          *core.Signal[vt.Cursor]
@@ -391,7 +393,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	v.ratio = max(cx.Env().PixelRatio(), 1)
 	th := v.theme(dark)
 	focused := v.focused.Get()
-	composing := v.composing.Get()
+	composing, clauses := v.composing.Get(), v.clauses.Get()
 	metrics := v.layout(d, size)
 	resized := size != v.lastSize
 	v.lastSize = size
@@ -455,7 +457,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	}
 	fr := frame{
 		v: v, d: d, rs: t.rs, th: th, metrics: metrics,
-		focused: focused, composing: composing, altScreen: altScreen,
+		focused: focused, composing: composing, clauses: clauses, altScreen: altScreen,
 	}
 	fr.paint(size)
 	t.rs.Clean()
@@ -669,6 +671,7 @@ type frame struct {
 	hasCaret  bool
 	// composing is what an input method composes.
 	composing string
+	clauses   []core.CompositionClause // its parts its input method styles, nil for none
 	contrast  map[[2]core.Color]core.Color
 }
 
@@ -863,8 +866,12 @@ func (f *frame) paint(size core.Size) {
 			font := f.fonts[0][0]
 			w := d.MeasureText(text, font)
 			d.SetFillColor(bg).FillRect(x, y, w, ch)
-			d.SetFillColor(cursorColor).FillText(text, x, y+base, font)
-			d.FillRect(x, y+ch-1, w, 1)
+			if f.clauses == nil {
+				d.SetFillColor(cursorColor).FillText(text, x, y+base, font)
+				d.FillRect(x, y+ch-1, w, 1)
+			} else {
+				drawClauses(d, text, f.clauses, x, y, ch, base, font, cursorColor)
+			}
 		}
 	}
 }
@@ -1103,9 +1110,11 @@ func (v *view) sinkView() core.Node {
 		},
 		OnCompositionChange: func(c core.Composition) {
 			if c.Composing {
+				v.clauses.Set(c.Clauses)
 				v.composing.Set(c.Text)
 				return
 			}
+			v.clauses.Set(nil)
 			v.composing.Set("")
 			v.flushSink()
 		},

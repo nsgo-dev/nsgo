@@ -607,7 +607,7 @@ func (in *input) compositionChanged() {
 }
 
 func (in *input) compose(composing bool, marked string) {
-	if value, apply := in.fs.Compose(composing, marked, in.text()); apply {
+	if value, apply := in.fs.Compose(composing, marked, nil, in.text()); apply {
 		in.replaceText(value)
 	}
 }

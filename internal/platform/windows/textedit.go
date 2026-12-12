@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // editUnit is how far a caret movement or a deletion goes.
@@ -54,6 +56,9 @@ type imeText struct {
 	// thicker underline; hasTarget says whether there is one.
 	targetStart, targetEnd int
 	hasTarget              bool
+	// clauses are the parts the input method styles, in UTF-16 units of
+	// text, covering it in order; nil when it styles none.
+	clauses []driver.CompositionClause
 }
 
 // maxUndo is the most undo steps kept.

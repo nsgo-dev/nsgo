@@ -5,6 +5,7 @@
 package field
 
 import (
+	"slices"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -25,6 +26,7 @@ type State struct {
 	known       string // the text last reported or set
 	composing   bool
 	composition string
+	clauses     []driver.CompositionClause
 	held        *held // a value the app set during a composition
 	selection   driver.TextRange
 }
@@ -76,17 +78,18 @@ func (s *State) Value(text string, count uint32) bool {
 }
 
 // Compose records the input method's composition (composing false once
-// it ended) and reports a change. When it ends, it returns a value the
-// app set meanwhile for the backend to set, provided no edit came since
-// and current, the field's text, is what the engine knows.
-func (s *State) Compose(composing bool, text, current string) (value string, apply bool) {
+// it ended), with the clauses it styles (nil where the platform does not
+// say), and reports a change. When it ends, it returns a value the app
+// set meanwhile for the backend to set, provided no edit came since and
+// current, the field's text, is what the engine knows.
+func (s *State) Compose(composing bool, text string, clauses []driver.CompositionClause, current string) (value string, apply bool) {
 	if !composing {
-		text = ""
+		text, clauses = "", nil
 	}
-	if composing == s.composing && text == s.composition {
+	if composing == s.composing && text == s.composition && slices.Equal(clauses, s.clauses) {
 		return "", false
 	}
-	s.composing, s.composition = composing, text
+	s.composing, s.composition, s.clauses = composing, text, slices.Clone(clauses)
 	if !composing && s.held != nil {
 		h := s.held
 		s.held = nil
@@ -95,7 +98,7 @@ func (s *State) Compose(composing bool, text, current string) (value string, app
 			value, apply = h.text, true
 		}
 	}
-	s.send(driver.Event{Kind: driver.EventCompositionChange, Text: text, Finished: !composing})
+	s.send(driver.Event{Kind: driver.EventCompositionChange, Text: text, Finished: !composing, Clauses: s.clauses})
 	return value, apply
 }
 

@@ -3404,9 +3404,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 	case driver.EventCompositionChange:
 		if in := n.input; in != nil && in.composition != nil {
-			c := Composition{Composing: !ev.Finished, Text: ev.Text}
+			c := Composition{Composing: !ev.Finished, Text: ev.Text, Clauses: ev.Clauses}
 			if ev.Finished {
-				c.Text = ""
+				c.Text, c.Clauses = "", nil
 			}
 			t.within(n.owner, func() {
 				if s := in.suggest; s != nil {

@@ -28,6 +28,11 @@ type Composition struct {
 	Composing bool
 	// Text is what is being composed; empty once it ended.
 	Text string
+	// Clauses are how the input method styles Text, for a view that
+	// draws the composition itself, such as a terminal: nil where the
+	// platform does not say, which draws a solid line under the whole
+	// text. Windows reports them.
+	Clauses []CompositionClause
 }
 
 const (

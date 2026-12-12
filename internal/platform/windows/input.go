@@ -24,6 +24,7 @@ package windows
 // a composition submits nothing. Escape goes back, then blurs the field.
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -76,8 +77,10 @@ const (
 	iaceDefault       = 0x0010
 	cfsPoint          = 0x0002
 	cfsExclude        = 0x0080
+	attrInput         = 0 // ATTR_INPUT
 	attrTargetConv    = 1 // ATTR_TARGET_CONVERTED
 	attrTargetNotConv = 3 // ATTR_TARGET_NOTCONVERTED
+	attrInputError    = 4 // ATTR_INPUT_ERROR
 
 	vkBack    = 0x08
 	vkTab     = 0x09
@@ -959,8 +962,30 @@ func (in *textInput) draw(p *painter, world matrix) {
 				p.fillRect(rectF{r.left + thin, y - width/2, r.left + r.width - thin, y + width/2}, color)
 			}
 		}
-		underline(start, uint32(utf16Len(comp.text)), max(thin, 1))
-		if comp.hasTarget {
+		if comp.clauses != nil {
+			// The input method's styles: a dotted line under what is typed,
+			// a thick one under the clause converted.
+			for _, c := range comp.clauses {
+				if c.Underline == driver.CompositionUnderlineNone {
+					continue
+				}
+				width := max(thin, 1)
+				if c.Thick {
+					width = 2
+				}
+				lineColor := cmp.Or(c.LineColor, c.Color, color)
+				lFrom, lTo := in.layoutPos(start+uint32(c.Range.Start)), in.layoutPos(start+uint32(c.Range.End))
+				for _, r := range hitRects(layout, lFrom, lTo-lFrom, ox, oy) {
+					y := r.top + r.height - width - thin
+					for _, seg := range c.Underline.Segments(r.left+thin, r.left+r.width-thin, width) {
+						p.fillRect(rectF{seg[0], y + seg[2], seg[1], y + seg[2] + width}, lineColor)
+					}
+				}
+			}
+		} else {
+			underline(start, uint32(utf16Len(comp.text)), max(thin, 1))
+		}
+		if comp.hasTarget && comp.clauses == nil {
 			from := start + uint32(utf16Len(comp.text[:comp.targetStart]))
 			underline(from, uint32(utf16Len(comp.text[comp.targetStart:comp.targetEnd])), 2)
 		}
@@ -1057,6 +1082,7 @@ func (w *window) setFocus(in *textInput) {
 		w.notifyComposition(cpsComplete)
 		if old.re != nil {
 			old.re.focusLose()
+			old.applyTSFComposition(true)
 			old.syncFromRichEdit()
 			old.reportRichEditText()
 		}
@@ -1301,6 +1327,7 @@ func (w *window) windowFocus(focused bool) {
 				in.re.focusGain(w.imeState.enabled)
 			} else {
 				in.re.focusLose()
+				in.applyTSFComposition(true)
 			}
 		}
 		w.invalidate()
@@ -1461,10 +1488,40 @@ func readComposition(himc uintptr) *imeText {
 	if cursor, _, _ := immGetCompositionStringW.Call(himc, gcsCursorPos, 0, 0); int32(cursor) >= 0 {
 		c.cursor = utf16ToByte(text, uint32(int32(cursor)))
 	}
-	if s, e, ok := targetClause(compositionBytes(himc, gcsCompAttr)); ok {
+	attrs := compositionBytes(himc, gcsCompAttr)
+	if s, e, ok := targetClause(attrs); ok {
 		c.targetStart, c.targetEnd, c.hasTarget = utf16ToByte(text, s), utf16ToByte(text, e), true
 	}
+	c.clauses = immClauses(attrs, len(utf16.Encode([]rune(text))))
 	return c
+}
+
+// immClauses returns the clauses of a composition n UTF-16 units long
+// from its IMM32 attributes, one per unit, styled as Windows' edit
+// controls draw them: a dotted line under what is typed, a thin one
+// under what is converted and a thick one under the clause converted;
+// nil without attributes for each unit.
+func immClauses(attrs []byte, n int) []driver.CompositionClause {
+	if n == 0 || len(attrs) != n {
+		return nil
+	}
+	var clauses []driver.CompositionClause
+	for i := 0; i < n; {
+		j := i + 1
+		for j < n && attrs[j] == attrs[i] {
+			j++
+		}
+		c := driver.CompositionClause{Range: driver.TextRange{Start: i, End: j}}
+		switch attrs[i] {
+		case attrInput, attrInputError:
+			c.Underline = driver.CompositionUnderlineDotted
+		case attrTargetConv, attrTargetNotConv:
+			c.Thick = true
+		}
+		clauses = append(clauses, c)
+		i = j
+	}
+	return clauses
 }
 
 // targetClause returns the clause being converted, in UTF-16 units, from
@@ -1500,7 +1557,7 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			r, _, _ := defWindowProcW.Call(w.hwnd, uintptr(message), wParam, lParam&^iscShowUIComposit)
 			return r, true
 		case wmImeStartComposition:
-			re.composing = true
+			re.composing, re.tsfComposing = true, false
 			in.model.composition = &imeText{}
 			re.sendMessage(wmImeStartComposition, wParam, lParam)
 			w.placeIME()
@@ -1709,11 +1766,12 @@ func (in *textInput) selectRange(r driver.TextRange) {
 func (in *textInput) compose() {
 	m := &in.model
 	text := ""
+	var clauses []driver.CompositionClause
 	if m.composing() {
-		text = m.composition.text
+		text, clauses = m.composition.text, m.composition.clauses
 	}
 	composing := in.isComposing()
-	if value, apply := in.fs.Compose(composing, text, m.text); apply {
+	if value, apply := in.fs.Compose(composing, text, clauses, m.text); apply {
 		in.setText(value)
 	}
 }
