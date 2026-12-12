@@ -49,7 +49,7 @@ func TestWorkflowRunPatternsMatchTestsTheyBuild(t *testing.T) {
 			goos = "darwin"
 		}
 		for _, step := range job.Steps {
-			for _, line := range strings.Split(strings.ReplaceAll(step.Run, "\\\n", " "), "\n") {
+			for line := range strings.SplitSeq(strings.ReplaceAll(step.Run, "\\\n", " "), "\n") {
 				run, ok := parseWorkflowNsgoTest(line, goos)
 				if !ok {
 					continue
