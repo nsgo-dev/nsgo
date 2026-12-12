@@ -89,7 +89,9 @@ func browserArgs(goos, profile string) []string {
 		"--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
 		// A fine, hovering pointer, as Playwright gives it: headless finds
 		// no input device and would measure as a touch screen.
-		"--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"}
+		"--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+		// Keep WebGL and WebGPU on SwiftShader where there is no GPU, as on CI runners: Chrome 159 no longer falls back to it on its own and reports neither API.
+		"--enable-unsafe-swiftshader"}
 	if goos == "darwin" {
 		// Chrome's code-signature clone persists unless the browser exits cleanly.
 		args = append(args, "--disable-features=MacAppCodeSignClone")

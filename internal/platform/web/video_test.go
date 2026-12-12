@@ -156,7 +156,8 @@ func TestVideoPreservesVP9Alpha(t *testing.T) {
 			s.createVideo(v)
 			defer func() { v.video.release(); v.listeners.release(); v.el.Call("remove") }()
 
-			if bg := v.video.el.Get("style").Get("background").String(); bg != "transparent" {
+			// The longhand, as Chrome 159 serializes the `background: transparent` shorthand as "none".
+			if bg := v.video.el.Get("style").Get("backgroundColor").String(); bg != "transparent" {
 				t.Fatalf("video background style = %q, want transparent", bg)
 			}
 			config := driver.VideoConfig{
