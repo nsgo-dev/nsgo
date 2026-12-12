@@ -2,38 +2,45 @@ package android
 
 import "testing"
 
-// TestLiveChangesJava runs on a JVM the runtime's amending of the Live
-// Activities the notification manager lists with the starts and ends it
-// may not list yet, so that the state reported right after a start keeps
-// package widget from refusing its next update as ended.
-func TestLiveChangesJava(t *testing.T) {
+// TestLiveRunningJava runs on a JVM the runtime's list of the Live
+// Activities that run, which it keeps itself as the notification manager
+// lists a start or an end only some time after it is made.
+func TestLiveRunningJava(t *testing.T) {
 	const harness = `package dev.oneo.nsgo;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-public final class VerifyLiveChanges {
+public final class VerifyLiveRunning {
     public static void main(String[] args) {
-        LiveChanges c = new LiveChanges();
-        Map<String, String> none = new LinkedHashMap<>(), old = new LinkedHashMap<>();
-        old.put("old", "focus");
-        check(c.running(old, 0), "{old=focus}");
-        // A start the manager does not list yet runs.
-        c.put("a", "focus", 1000);
-        check(c.running(old, 1001), "{old=focus, a=focus}");
-        // An end it still lists does not.
-        c.put("old", null, 1002);
-        check(c.running(old, 1003), "{a=focus}");
-        // Once it lists them, its list decides: a dismissed one ends.
         Map<String, String> listed = new LinkedHashMap<>();
-        listed.put("a", "focus");
-        check(c.running(listed, 1100), "{a=focus}");
-        check(c.running(none, 1200), "{}");
-        // A start it never lists runs only for SETTLE_MS.
-        c.put("b", "timer", 2000);
-        check(c.running(none, 2000 + LiveChanges.SETTLE_MS - 1), "{b=timer}");
-        check(c.running(none, 2000 + LiveChanges.SETTLE_MS), "{}");
-        check(c.running(none, 2001), "{}");
+        listed.put("old", "focus");
+        LiveRunning r = new LiveRunning();
+        // The first state recovers an earlier process's activities.
+        check(r.running(() -> listed, true), "{old=focus}");
+        // A start runs before the manager lists it, and an end ends
+        // while the manager still lists it.
+        r.started("a", "focus");
+        r.ended("old");
+        check(r.running(() -> listed, true), "{a=focus}");
+        // The manager's list is read only once while notifications show.
+        listed.put("stale", "timer");
+        check(r.running(() -> listed, true), "{a=focus}");
+        // A dismissal ends one.
+        r.ended("a");
+        check(r.running(() -> listed, true), "{}");
+        // While notifications may not show, the system's removals end
+        // them.
+        r.started("b", "focus");
+        r.started("c", "timer");
+        listed.clear();
+        listed.put("c", "timer");
+        check(r.running(() -> listed, false), "{c=timer}");
+        // load takes the list only before anything else.
+        LiveRunning fresh = new LiveRunning();
+        fresh.load(() -> listed);
+        fresh.load(() -> { throw new AssertionError("loaded twice"); });
+        check(fresh.running(() -> listed, true), "{c=timer}");
         System.out.println("ok");
     }
 
@@ -42,5 +49,5 @@ public final class VerifyLiveChanges {
     }
 }
 `
-	runJava(t, "VerifyLiveChanges", harness, "LiveChanges.java")
+	runJava(t, "VerifyLiveRunning", harness, "LiveRunning.java")
 }

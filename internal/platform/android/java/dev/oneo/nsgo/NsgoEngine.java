@@ -600,7 +600,7 @@ public final class NsgoEngine {
         }
     }
 
-    /** Delivers a Live Update action without manufacturing an Activity. */
+    /** Delivers a Live Update's report, an action's press or the state after a dismissal, without manufacturing an Activity. */
     static boolean deliverLiveAction(String token, byte[] press) {
         NsgoEngine engine = token == null ? null : liveActions.get(token);
         return press != null && engine != null && engine.writeLiveAction(press);

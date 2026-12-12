@@ -821,7 +821,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (hasFocus) (primary == null ? this : primary).playUpdates.resume(activity());
         // The user may have changed RECORD_AUDIO or notifications in the system's settings; the first view tells the app.
         if (primary == null) recordingState();
-        if (primary == null && hasFocus) liveNotificationsChanged();
+        if (primary == null && hasFocus) liveEnabledChanged();
     }
 
     /** An overlay's window showing starts the service that keeps it, and one the system hides may have lost its grant. */
@@ -6354,9 +6354,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void answerPermission(long count) {
         // A permission callback may immediately start a Live Activity. Its cached availability must be updated before the callback can run.
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
-        int permission = Notifications.permission(getContext());
-        (primary == null ? this : primary).liveNotifications = permission;
-        event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, permission);
+        (primary == null ? this : primary).liveEnabled = LiveUpdates.enabled(getContext());
+        event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, Notifications.permission(getContext()));
     }
 
     /** Lazily creates the primary view's system permission controller. */
@@ -6444,14 +6443,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** A Live Activity's press that came before the app's process started. */
     private byte[] livePressEarly;
-    /** Notifications.permission as the window last took focus, -1 before it first did. */
-    private int liveNotifications = -1;
+    /** LiveUpdates.enabled as last reported or as the window last took focus, null before either. */
+    private Boolean liveEnabled;
 
-    /** Reports Live Updates' state again when the user changed the notification permission while the app was away, as in the system's settings, which no prompt's answer reports. */
-    private void liveNotificationsChanged() {
-        int now = Notifications.permission(getContext());
-        boolean changed = liveNotifications != -1 && liveNotifications != now;
-        liveNotifications = now;
+    /** Reports Live Updates' state again when the user allowed or refused them while the app was away, as in the system's settings, which no prompt's answer reports. */
+    private void liveEnabledChanged() {
+        boolean now = LiveUpdates.enabled(getContext());
+        boolean changed = liveEnabled != null && liveEnabled != now;
+        liveEnabled = now;
         if (changed) write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
     }
 

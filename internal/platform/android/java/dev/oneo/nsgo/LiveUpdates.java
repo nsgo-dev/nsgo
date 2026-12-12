@@ -21,7 +21,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Package widget's Live Activities as notifications, which Go starts, updates and ends with LIVE_UPDATE's JSON (widget/activity_android.go): Live Updates from Android 16, promoted to the top of the shade, the Lock Screen and a chip of the status bar with Status, a ProgressStyle bar and a chronometer, and ongoing notifications with a bar before. Each is tagged with its activity's ID, so the runtime finds those of earlier runs, and reports LIVE_REPORT's state, whether they show and which run, as it starts and after each change, and the presses of their actions, which reach the running Go process without bringing the app's activity back.
+ * Package widget's Live Activities as notifications, which Go starts, updates and ends with LIVE_UPDATE's JSON (widget/activity_android.go): Live Updates from Android 16, promoted to the top of the shade, the Lock Screen and a chip of the status bar with Status, a ProgressStyle bar and a chronometer, and ongoing notifications with a bar before. Each is tagged with its activity's ID, so the runtime finds those of earlier runs, and reports LIVE_REPORT's state, whether they show and which run, as it starts, after each change, as the user dismisses one and as the app's notifications are allowed or refused, and the presses of their actions, which reach the running Go process without bringing the app's activity back.
  */
 final class LiveUpdates {
     private LiveUpdates() {}
@@ -30,11 +30,12 @@ final class LiveUpdates {
     private static final String TAG = "nsgo.live:";
     private static final String KIND = "dev.oneo.nsgo.live.kind";
     private static final String PROMOTE = "android.requestPromotedOngoing";
-    /** The extras of the intent an action's press sends to LiveUpdateReceiver. */
+    /** The extras of the intent an action's press or a dismissal sends to LiveUpdateReceiver. */
     static final String EXTRA_ENGINE = "dev.oneo.nsgo.live.engine";
     static final String EXTRA_ID = "dev.oneo.nsgo.live.id", EXTRA_ACTION = "dev.oneo.nsgo.live.action";
-    /** The starts and ends the notification manager may not list yet, so that the state reported after a start lists it and the one after an end does not. */
-    private static final LiveChanges changes = new LiveChanges();
+    static final String EXTRA_DISMISSED = "dev.oneo.nsgo.live.dismissed";
+    /** The activities that run, which the runtime keeps itself, as the notification manager lists a start or an end only some time after it is made. */
+    private static final LiveRunning running = new LiveRunning();
 
     /** Carries out a LIVE_UPDATE's message, on the UI thread. */
     static void apply(Context context, Activity activity, String engine, byte[] message) {
@@ -45,15 +46,16 @@ final class LiveUpdates {
             String id = m.getString("id"), tag = TAG + id;
             boolean end = m.getString("op").equals("end");
             long dismiss = m.optLong("dismiss"), now = System.currentTimeMillis();
+            running.load(() -> listed(manager));
+            if (end) running.ended(id);
+            else running.started(id, m.getString("kind"));
             if (end && (dismiss <= now || !m.has("title"))) {
                 manager.cancel(tag, 0);
-                changes.put(id, null, now);
                 return;
             }
             Notification.Builder b = builder(context, activity, engine, manager, m, !end);
             if (end) b.setTimeoutAfter(dismiss - now);
             manager.notify(tag, 0, b.build());
-            changes.put(id, end ? null : m.getString("kind"), now);
         } catch (JSONException | RuntimeException e) {
             android.util.Log.w("nsgo", "Live Activity: " + e);
         }
@@ -82,7 +84,8 @@ final class LiveUpdates {
                 .setOnlyAlertOnce(!m.optBoolean("alert"))
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .addExtras(extras)
-                .setContentIntent(press(context, activity, engine, id, null, m.optString("url")));
+                .setContentIntent(press(context, activity, engine, id, null, m.optString("url")))
+                .setDeleteIntent(dismissal(context, engine, id));
         String body = m.optString("body");
         if (!body.isEmpty()) b.setContentText(body);
         long tint = m.optLong("tint");
@@ -146,26 +149,57 @@ final class LiveUpdates {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** LIVE_REPORT's state: whether activities show and which run, those the notification manager lists amended by the changes it may not list yet. */
+    /** The intent the user's dismissal of the activity id sends, which tells the engine that posted it. */
+    private static PendingIntent dismissal(Context context, String engine, String id) {
+        Intent intent = new Intent(context, LiveUpdateReceiver.class);
+        intent.putExtra(EXTRA_ENGINE, engine);
+        intent.putExtra(EXTRA_ID, id);
+        intent.putExtra(EXTRA_DISMISSED, true);
+        intent.setData(new Uri.Builder().scheme("nsgo-live-dismissal").authority(engine).appendPath(id).build());
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Hears the user dismiss an activity from an intent of dismissal, and returns whether it was one. */
+    static boolean dismissed(Intent intent) {
+        if (!intent.getBooleanExtra(EXTRA_DISMISSED, false)) return false;
+        String id = intent.getStringExtra(EXTRA_ID);
+        if (id != null) running.ended(id);
+        return true;
+    }
+
+    /** The activities the notification manager lists, ongoing ones tagged as the runtime's, by ID to kind. */
+    private static Map<String, String> listed(NotificationManager manager) {
+        Map<String, String> listed = new LinkedHashMap<>();
+        if (manager == null) return listed;
+        for (StatusBarNotification n : manager.getActiveNotifications()) {
+            String tag = n.getTag();
+            if (tag == null || !tag.startsWith(TAG) || (n.getNotification().flags & Notification.FLAG_ONGOING_EVENT) == 0) continue;
+            listed.put(tag.substring(TAG.length()), n.getNotification().extras.getString(KIND, ""));
+        }
+        return listed;
+    }
+
+    /** Whether activities show: the app may show notifications, and the user has not turned off its Live Activities' channel. */
+    static boolean enabled(Context context) {
+        if (Notifications.permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    /** LIVE_REPORT's state: whether activities show and which run. */
     static byte[] state(Context context) {
         JSONObject r = new JSONObject();
         try {
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            Map<String, String> listed = new LinkedHashMap<>();
-            if (manager != null) {
-                for (StatusBarNotification n : manager.getActiveNotifications()) {
-                    String tag = n.getTag();
-                    if (tag == null || !tag.startsWith(TAG) || (n.getNotification().flags & Notification.FLAG_ONGOING_EVENT) == 0) continue;
-                    listed.put(tag.substring(TAG.length()), n.getNotification().extras.getString(KIND, ""));
-                }
-            }
-            JSONArray running = new JSONArray();
-            for (Map.Entry<String, String> e : changes.running(listed, System.currentTimeMillis()).entrySet()) {
-                running.put(new JSONObject().put("id", e.getKey()).put("kind", e.getValue()));
+            boolean enabled = enabled(context);
+            JSONArray list = new JSONArray();
+            for (Map.Entry<String, String> e : running.running(() -> listed(manager), enabled).entrySet()) {
+                list.put(new JSONObject().put("id", e.getKey()).put("kind", e.getValue()));
             }
             r.put("type", "state")
-                    .put("enabled", Notifications.permission(context) == Protocol.NOTIFICATIONS_GRANTED)
-                    .put("running", running);
+                    .put("enabled", enabled)
+                    .put("running", list);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
