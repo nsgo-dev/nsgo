@@ -32,6 +32,34 @@ func TestLoadAndOverride(t *testing.T) {
 	}
 }
 
+func TestOverrideIdentityRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-name", "../../tmp/victim"}, "name"},
+		{[]string{"-id", "a'\" -X core.appName=PWNED"}, "id"},
+		{[]string{"-version", "1'\"2"}, "version"},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte("name: App\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p, err := load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := flag.NewFlagSet("dev", flag.ContinueOnError)
+		f := bindDevFlags(fs)
+		if err := fs.Parse(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.apply(p); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: apply error = %v, want refusal mentioning %q", tc.args, err, tc.want)
+		}
+	}
+}
+
 func TestLoadAndOverrideSanitizeGeneratedID(t *testing.T) {
 	for name, want := range map[string]string{
 		"My App": "dev.nsgo.MyApp",

@@ -49,7 +49,7 @@ type app struct {
 // The rest of the flags have replaced nsgo.yaml's values already, and apply
 // replaces them again after each reload.
 type devOptions struct {
-	apply       func(*project)
+	apply       func(*project) error
 	port        int    // the dev server's, which the web target is served from
 	host        string // the dev server's bind address; empty listens on every interface
 	open        bool   // whether to open the web target in the browser
@@ -441,8 +441,9 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 			loadNext = opts.preview.project
 		}
 		if next, err := loadNext(); err == nil {
-			opts.apply(next)
-			if err := checkDevDebug(next, opts); err != nil {
+			if err := opts.apply(next); err != nil {
+				warn("%v", err)
+			} else if err := checkDevDebug(next, opts); err != nil {
 				warn("%v", err)
 			} else {
 				next.prepareDev(opts)

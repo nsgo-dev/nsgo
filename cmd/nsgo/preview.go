@@ -70,7 +70,9 @@ func devPreview(ctx context.Context, flags *devFlags, path, explicitProject stri
 	if err != nil {
 		return err
 	}
-	flags.apply(p)
+	if err := flags.apply(p); err != nil {
+		return err
+	}
 	opts := flags.options()
 	opts.preview = ps
 	return dev(ctx, p, opts)

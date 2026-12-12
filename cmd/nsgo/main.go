@@ -149,8 +149,9 @@ func main() {
 		}
 		var p *project
 		if p, err = load(fs.Arg(0)); err == nil {
-			f.apply(p)
-			err = dev(ctx, p, f.options())
+			if err = f.apply(p); err == nil {
+				err = dev(ctx, p, f.options())
+			}
 		}
 	case "mcp":
 		fs := flag.NewFlagSet("mcp", flag.ExitOnError)
@@ -160,8 +161,9 @@ func main() {
 		}
 		var p *project
 		if p, err = load(fs.Arg(0)); err == nil {
-			f.apply(p)
-			err = serveMCP(ctx, p, args)
+			if err = f.apply(p); err == nil {
+				err = serveMCP(ctx, p, args)
+			}
 		}
 	case "init":
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
@@ -203,8 +205,9 @@ func main() {
 		}
 		var p *project
 		if p, err = load(fs.Arg(0)); err == nil {
-			f.apply(p)
-			err = buildAll(ctx, p)
+			if err = f.apply(p); err == nil {
+				err = buildAll(ctx, p)
+			}
 		}
 	case "fetch":
 		fs := flag.NewFlagSet("fetch", flag.ExitOnError)
