@@ -301,6 +301,11 @@ func TestLoadIdentityFields(t *testing.T) {
 		{"version with both quotes", "name: App\nversion: \"1'\\\"2\"\n", "version"},
 		{"version with space", "name: App\nversion: \"1.0 beta\"\n", "version"},
 		{"app clip name with slash", "name: App\nid: dev.example.app\napp_clip:\n  name: \"../../tmp/victim\"\n", "app_clip.name"},
+		{"app clip name with both quotes", "name: App\nid: dev.example.app\napp_clip:\n  name: \"Clip'\\\"x\"\n", "app_clip.name"},
+		{"keyboard name with both quotes", "name: App\nid: dev.example.app\nkeyboard:\n  main: ./kb\n  language: en\n  name: \"K'\\\"x\"\n", "keyboard.name"},
+		{"keyboard name with slash", "name: App\nid: dev.example.app\nkeyboard:\n  main: ./kb\n  language: en\n  name: \"a/b\"\n", "keyboard.name"},
+		{"name is dotdot", "name: \"..\"\n", "name"},
+		{"id is dot", "name: App\nid: \".\"\n", "id"},
 		{"apostrophe name", "name: Bob's Notes\nid: dev.example.notes\nversion: 1.2.3-beta.1\n", ""},
 		{"plain", "name: My Game\n", ""},
 	} {

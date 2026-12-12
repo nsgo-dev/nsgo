@@ -1036,7 +1036,7 @@ func (c *Config) Validate() error {
 	if err := c.validateAssetPacks(); err != nil {
 		return err
 	}
-	if err := c.validateIdentity(); err != nil {
+	if err := c.ValidateIdentity(); err != nil {
 		return err
 	}
 	for _, moved := range []struct {
