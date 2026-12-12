@@ -10,6 +10,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"runtime"
+	"runtime/metrics"
 	"testing"
 	"time"
 
@@ -17,11 +19,17 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
+// needGlycin skips a test without glycin, or fails it where
+// NSGO_TEST_GLYCIN=1 says the machine has it, as CI's Ubuntu 26.04 does.
 func needGlycin(t *testing.T) {
 	t.Helper()
-	if !glycinAvailable() {
-		t.Skip("glycin or its loaders are not installed")
+	if glycinAvailable() {
+		return
 	}
+	if os.Getenv("NSGO_TEST_GLYCIN") == "1" {
+		t.Fatal("NSGO_TEST_GLYCIN=1, but glycin or its loaders are not installed")
+	}
+	t.Skip("glycin or its loaders are not installed")
 }
 
 func encodedPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
@@ -228,5 +236,85 @@ func TestGlycinShrinksAnAnimationsFramesWithinItsBudget(t *testing.T) {
 	if pic.native == nil || len(pic.frames) != 60 || pic.width != 160 || pic.height != 160 {
 		t.Fatalf("decoded native %v, %d frames of %d×%d; want glycin's 60 frames of 160×160",
 			pic.native != nil, len(pic.frames), pic.width, pic.height)
+	}
+}
+
+// TestGlycinDecodingLeavesTheGoHeapAlone decodes a large photo and a long
+// animation again and again, as a feed or a chat of stickers does, and
+// checks their pixels never reach Go's heap: decoded in Go, they filled
+// it and made the collector run to keep up with every decode, stealing
+// time from the main thread. The same decodes through imagedecode show
+// the measure sees pixels when they are on the heap.
+func TestGlycinDecodingLeavesTheGoHeapAlone(t *testing.T) {
+	needGlycin(t)
+	photo := encodedPNG(t, 2000, 1500, color.NRGBA{40, 80, 120, 255})
+	pal := color.Palette{color.Black, color.White}
+	anim := &gif.GIF{}
+	for i := range 24 {
+		f := image.NewPaletted(image.Rect(0, 0, 480, 480), pal)
+		f.Pix[i] = 1
+		anim.Image = append(anim.Image, f)
+		anim.Delay = append(anim.Delay, 4)
+	}
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, anim); err != nil {
+		t.Fatal(err)
+	}
+	sources := [][]byte{photo, b.Bytes()}
+	const rounds = 4
+
+	// decodeAll returns the bytes Go's heap allocated and the collections
+	// it ran while decoding every source rounds times, and the bytes of
+	// the pixels decoded.
+	decodeAll := func(wantNative bool) (allocated, cycles, pixels uint64) {
+		t.Helper()
+		samples := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/gc/cycles/total:gc-cycles"}}
+		read := func() (uint64, uint64) {
+			metrics.Read(samples)
+			return samples[0].Value.Uint64(), samples[1].Value.Uint64()
+		}
+		runtime.GC()
+		allocs0, cycles0 := read()
+		for range rounds {
+			for _, data := range sources {
+				pic, err := decodeImage(t.Context(), data, decodeRequest{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (pic.native != nil) != wantNative {
+					t.Fatalf("decoded %d×%d native %v, want %v", pic.width, pic.height, pic.native != nil, wantNative)
+				}
+				n := len(pic.frames)
+				if n == 0 {
+					n = 1
+				}
+				pixels += uint64(n * len(pic.pix))
+				pic.free()
+			}
+		}
+		allocs1, cycles1 := read()
+		return allocs1 - allocs0, cycles1 - cycles0, pixels
+	}
+
+	// The first decode starts glycin's loaders and reads their formats.
+	if pic, err := decodeImage(t.Context(), photo, decodeRequest{}); err != nil {
+		t.Fatal(err)
+	} else {
+		pic.free()
+	}
+	allocated, cycles, pixels := decodeAll(true)
+	t.Logf("glycin: %d MiB of pixels, %d KiB on Go's heap, %d collections", pixels>>20, allocated>>10, cycles)
+	if allocated > pixels/64 {
+		t.Errorf("decoding %d MiB of pixels with glycin allocated %d KiB on Go's heap, want under %d KiB",
+			pixels>>20, allocated>>10, pixels/64>>10)
+	}
+
+	saved := glycinMimes
+	glycinMimes = nil
+	defer func() { glycinMimes = saved }()
+	allocated, cycles, pixels = decodeAll(false)
+	t.Logf("imagedecode: %d MiB of pixels, %d MiB on Go's heap, %d collections", pixels>>20, allocated>>20, cycles)
+	if allocated < pixels {
+		t.Fatalf("imagedecode's %d MiB of pixels allocated only %d MiB on Go's heap: the measure misses the heap", pixels>>20, allocated>>20)
 	}
 }
