@@ -47,7 +47,7 @@ jobs:
           mkdir -p /tmp/diag
           (
             while :; do
-              for f in /tmp/diag/stall.*; do
+              for f in /tmp/diag/stall.*[0-9]; do
                 [ -e "$f" ] || continue
                 case "$f" in *.done) continue;; esac
                 pid=$(basename "$f" | cut -d. -f2)
