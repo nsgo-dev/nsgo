@@ -383,11 +383,8 @@ func (w *window) snapshotCaption(snap uintptr, width float32) {
 		}
 		x, y := bx+(bw-glyph)/2, by+(bh-glyph)/2
 		switch {
-		case b == caption.Minimize && w.caption.controls == driver.WindowControlsSystem:
-			// Windows 11's ChromeMinimize is centered.
-			fill(x, y+glyph/2, glyph, stroke, fg)
 		case b == caption.Minimize:
-			// NSGo's minus sits a little low, as its glyph reads.
+			// The minus sits a little low, as its glyph reads.
 			fill(x, y+px(2)+glyph/2, glyph, stroke, fg)
 		case b == caption.Maximize && look.maximized:
 			// Restore: a square with another behind it.
