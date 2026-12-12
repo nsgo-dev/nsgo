@@ -120,7 +120,7 @@ func (r *mcpRecorder) record(ctx context.Context, p automation.RecordParams) (st
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.on, r.steps, r.main, r.sized, r.run, r.last = true, nil, automation.Window{}, false, run, r.clock()
-	return "recording: each step, find and wait that succeeds is kept until record with stop, and export writes them as a test", nil
+	return "Recording successful steps, finds and waits until record with stop. A find by ID replays the lookup only. To check a changed value, wait for the expected text or state before export.", nil
 }
 
 // export answers the recording as a test's source, the notes on its steps first, and writes it to p.File when given.

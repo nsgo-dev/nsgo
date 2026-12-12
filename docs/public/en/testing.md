@@ -14,13 +14,24 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
-	before := app.Find("id:presses").Text
-	app.Press("text:Press me")
-	if after := app.Find("id:presses").Text; after == before {
-		t.Fatalf("a press left the count at %q", after)
+	count := func() int {
+		t.Helper()
+		text := app.Find("id:presses").Text
+		var n int
+		if _, err := fmt.Sscanf(text, "Pressed %d", &n); err != nil {
+			t.Fatalf("reading the count from %q: %v", text, err)
+		}
+		return n
+	}
+	before := count()
+	app.Press("role:button Press me")
+	if after := count(); after != before+1 {
+		t.Fatalf("after one press got %d, want %d", after, before+1)
 	}
 }
 ```
+
+Read the starting count because someone may have pressed the button in the target window. Checking the increment catches a button that counts one press twice.
 
 `TestMain` must call `nsgotest.Main`, which lets the same tests run on real platforms. For setup and teardown around the tests, use `MainFunc`:
 

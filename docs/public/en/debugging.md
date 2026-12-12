@@ -264,6 +264,8 @@ func TestRecorded(t *testing.T) {
 }
 ```
 
+When recording, choose a selector that checks the result. A `find` for `id:name` returns the field's text live, but the exported lookup checks only that the field exists. Here `wait` for `text:"Hello, Ada"` checks the whole greeting. To check that a dialog closed, use `wait` for its selector with `gone: true`. For results outside the view tree, add a Go assertion to the exported test.
+
 ### App-defined MCP tools
 
 `automation.Register` gives agents a tool of your app's:
