@@ -160,7 +160,9 @@ func openWebPage(b *cdp, opts webPageOptions) (*webPage, func(), error) {
 		return nil, nil, err
 	}
 	var bctx struct{ BrowserContextID string }
-	json.Unmarshal(raw, &bctx)
+	if err := json.Unmarshal(raw, &bctx); err != nil {
+		return nil, nil, err
+	}
 	cleanup := sync.OnceFunc(func() {
 		b.mu.Lock()
 		b.on = nil
@@ -173,14 +175,20 @@ func openWebPage(b *cdp, opts webPageOptions) (*webPage, func(), error) {
 		return nil, nil, err
 	}
 	var target struct{ TargetID string }
-	json.Unmarshal(raw, &target)
+	if err := json.Unmarshal(raw, &target); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	raw, err = b.call("", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true})
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	var attached struct{ SessionID string }
-	json.Unmarshal(raw, &attached)
+	if err := json.Unmarshal(raw, &attached); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	session := attached.SessionID
 	page := &webPage{b: b, session: session}
 
@@ -214,7 +222,9 @@ func openWebPage(b *cdp, opts webPageOptions) (*webPage, func(), error) {
 			}
 		case "Runtime.bindingCalled":
 			var ev struct{ Name, Payload string }
-			json.Unmarshal(m.Params, &ev)
+			if err := json.Unmarshal(m.Params, &ev); err != nil {
+				return
+			}
 			var op webOp
 			if ev.Name != "nsgoTest" || json.Unmarshal([]byte(ev.Payload), &op) != nil {
 				return
@@ -266,7 +276,9 @@ func formatConsoleEvent(params json.RawMessage) string {
 			Description string
 		}
 	}
-	json.Unmarshal(params, &ev)
+	if err := json.Unmarshal(params, &ev); err != nil {
+		return ""
+	}
 	var parts []string
 	for _, a := range ev.Args {
 		if s, ok := a.Value.(string); ok {
@@ -287,7 +299,9 @@ func formatExceptionEvent(params json.RawMessage) string {
 			Exception struct{ Description string }
 		}
 	}
-	json.Unmarshal(params, &ev)
+	if err := json.Unmarshal(params, &ev); err != nil {
+		return "uncaught: " + err.Error() + "\n"
+	}
 	return "uncaught: " + ev.ExceptionDetails.Text + " " + ev.ExceptionDetails.Exception.Description + "\n"
 }
 
@@ -509,7 +523,9 @@ func (p *webPage) do(op webOp, data *any) error {
 			return fmt.Errorf("an empty drag")
 		}
 		x, y := op.Path[0].X, op.Path[0].Y
-		p.mouse("mouseMoved", x, y, "none", 0, 0)
+		if err := p.mouse("mouseMoved", x, y, "none", 0, 0); err != nil {
+			return err
+		}
 		if err := p.mouse("mousePressed", x, y, "left", 1, 1); err != nil {
 			return err
 		}
@@ -518,7 +534,9 @@ func (p *webPage) do(op webOp, data *any) error {
 			n := int(math.Max(math.Abs(to.X-x), math.Abs(to.Y-y))/10) + 1
 			for i := 1; i <= n; i++ {
 				f := float64(i) / float64(n)
-				p.mouse("mouseMoved", x+(to.X-x)*f, y+(to.Y-y)*f, "left", 1, 0)
+				if err := p.mouse("mouseMoved", x+(to.X-x)*f, y+(to.Y-y)*f, "left", 1, 0); err != nil {
+					return err
+				}
 				time.Sleep(16 * time.Millisecond)
 			}
 			x, y = to.X, to.Y
@@ -529,7 +547,9 @@ func (p *webPage) do(op webOp, data *any) error {
 	case "touchDrag":
 		return p.touchDrag(op)
 	case "scroll":
-		p.mouse("mouseMoved", op.X, op.Y, "none", 0, 0)
+		if err := p.mouse("mouseMoved", op.X, op.Y, "none", 0, 0); err != nil {
+			return err
+		}
 		n := int(math.Max(math.Abs(op.DX), math.Abs(op.DY))/20) + 1
 		// Small pixel deltas follow the touchpad path, including OnWheel.
 		for range n {
@@ -590,7 +610,9 @@ func (p *webPage) do(op webOp, data *any) error {
 			return err
 		}
 		var shot struct{ Data string }
-		json.Unmarshal(raw, &shot)
+		if err := json.Unmarshal(raw, &shot); err != nil {
+			return err
+		}
 		*data = shot.Data
 		return nil
 	}
