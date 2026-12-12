@@ -578,8 +578,8 @@ func TestTestHostClosesTheAppAsTheTestEnds(t *testing.T) {
 	mu.Lock()
 	run := slices.Clone(cleanups)
 	mu.Unlock()
-	for i := len(run) - 1; i >= 0; i-- {
-		run[i]()
+	for _, r := range slices.Backward(run) {
+		r()
 	}
 	select {
 	case <-ts.w.closed:
