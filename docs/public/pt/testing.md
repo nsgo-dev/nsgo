@@ -56,6 +56,7 @@ Um app iniciado com uma função, `nsgo.Run(func(app *core.Scope) {...})`, é te
 - **Menus e alertas**: `ChooseMenu`, `ChoosePopup`; `Alerts()` lista alertas e `Answer` escolhe uma ação. Um alerta sem resposta recebe sua ação de cancelar.
 - **Janelas**: `Surfaces()` lista janelas, painéis e ícones de bandeja; `Surface("title:Settings")` age sobre um. `CloseWindow` e `RequestQuit` testam o fechamento.
 - **Sistema**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut` e os pedidos que o app fez, como `app.Shares`.
+- **Salvar arquivos**: Nos testes sem janela e no macOS, Windows e Linux, configure `app.SaveFile` para retornar um caminho em `t.TempDir()`. Se a função for `nil` ou o caminho estiver vazio, o salvamento será cancelado. `app.Saves` registra as solicitações mesmo quando o app recusa o destino. Aguarde o fim da operação antes de verificar os bytes salvos.
 - **Controles de jogo**: `ConnectGamepad`, `SetGamepadButton` e `SetGamepadAxis`.
 - **Do lado do app**: `app.Post(fn)` executa código na goroutine do app.
 
