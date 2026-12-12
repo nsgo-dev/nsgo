@@ -6,9 +6,14 @@ import (
 	"github.com/ebitengine/purego"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -206,6 +211,123 @@ func TestVideoSourceClearStopsProgressTimerAndRapidClose(t *testing.T) {
 			t.Fatal("closeVideo left stale entry in videoTimers")
 		}
 	})
+}
+
+// TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread swaps a video's source again and again while each new GstPlay is still starting. Every player must be disposed explicitly, off the GTK thread, while a reference still keeps it alive: joining the player's thread blocks for good where GStreamer deadlocks tearing a source down, and the player's own thread and GStreamer's streaming threads must not drop its last reference.
+func TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	path := filepath.Join(t.TempDir(), "swaps.webm")
+	if err := os.WriteFile(path, videoRateClip, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loads := make(chan struct{}, 1)
+	failures := make(chan error, 1)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		return core.Video{
+			Source:  path,
+			Muted:   true,
+			Style:   core.Style{Width: core.Pt(240), Height: core.Pt(180)},
+			OnLoad:  func(core.VideoInfo) { loads <- struct{}{} },
+			OnError: func(err error) { failures <- err },
+		}
+	}, Options{Width: 300, Height: 240})
+	select {
+	case <-loads:
+	case err := <-failures:
+		skipWithoutPlayer(t, err)
+		t.Fatal(err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("video did not load")
+	}
+
+	type disposal struct {
+		thread int
+		refs   uint32
+	}
+	var weakRef func(uintptr, uintptr, uintptr)
+	purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+	var mu sync.Mutex
+	var disposals []disposal
+	notify := purego.NewCallback(func(_, object uintptr) {
+		// GObject keeps its reference count after the GTypeInstance pointer. Dropping the last reference disposes an object holding one; g_object_run_dispose holds another of its own.
+		refs := atomic.LoadUint32((*uint32)(cPointer(object + unsafe.Sizeof(uintptr(0)))))
+		mu.Lock()
+		disposals = append(disposals, disposal{syscall.Gettid(), refs})
+		mu.Unlock()
+	})
+	var gtkThread, players int
+	var v *view
+	watch := func() {
+		if v.video.player == nil {
+			t.Fatal("the video has no GstPlay player")
+		}
+		weakRef(v.video.player.play, notify, 0)
+		players++
+	}
+	w.onLoop(t, func() {
+		gtkThread = syscall.Gettid()
+		for _, candidate := range w.views {
+			if candidate != nil && candidate.video != nil {
+				v = candidate
+				break
+			}
+		}
+		if v == nil {
+			t.Fatal("no native video view")
+		}
+		watch()
+	})
+	for range 10 {
+		w.onLoop(t, func() {
+			for range 3 {
+				c := v.video.config
+				c.Source = ""
+				w.configureVideo(v, &c)
+				c.Source = path
+				w.configureVideo(v, &c)
+				watch()
+			}
+		})
+	}
+	w.onLoop(t, func() { w.closeVideo(v) })
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		mu.Lock()
+		disposed := slices.Clone(disposals)
+		mu.Unlock()
+		if len(disposed) == players || time.Now().After(deadline) {
+			for i, d := range disposed {
+				if d.thread == gtkThread || d.refs < 2 {
+					t.Errorf("player %d of %d was disposed on thread %d holding %d references; the GTK thread is %d", i+1, players, d.thread, d.refs, gtkThread)
+				}
+			}
+			if stuck := players - len(disposed); stuck > 0 {
+				// GStreamer before 1.24.11 can deadlock tearing a pipeline down for good (gstreamer#4075); that keeps a retiring goroutine and its player, but no more.
+				if gstreamerAtLeast(1, 24, 11) {
+					t.Fatalf("%d of %d players were disposed after their sources closed", len(disposed), players)
+				}
+				t.Logf("%d of %d players are stuck in a GStreamer teardown deadlock", stuck, players)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// gstreamerAtLeast reports whether the GStreamer library in use is at least major.minor.micro.
+func gstreamerAtLeast(major, minor, micro uint32) bool {
+	var version func(*uint32, *uint32, *uint32, *uint32)
+	h, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
+	if err != nil {
+		return false
+	}
+	purego.RegisterLibFunc(&version, h, "gst_version")
+	var gotMajor, gotMinor, gotMicro, nano uint32
+	version(&gotMajor, &gotMinor, &gotMicro, &nano)
+	return slices.Compare([]uint32{gotMajor, gotMinor, gotMicro}, []uint32{major, minor, micro}) >= 0
 }
 
 // skipWithoutPlayer skips a test whose video failed because GStreamer has no playbin3 to play it with.
