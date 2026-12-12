@@ -6,7 +6,10 @@ import (
 	"github.com/ebitengine/purego"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -206,6 +209,100 @@ func TestVideoSourceClearStopsProgressTimerAndRapidClose(t *testing.T) {
 			t.Fatal("closeVideo left stale entry in videoTimers")
 		}
 	})
+}
+
+// TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread swaps a video's source again and again while each new GstPlay is still starting and posting messages. Every player must be disposed, and on the GTK thread, whose dispose joins the player's own thread: GStreamer 1.24 disposing a player on that thread frees it while the thread still runs.
+func TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	path := filepath.Join(t.TempDir(), "swaps.webm")
+	if err := os.WriteFile(path, videoRateClip, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loads := make(chan struct{}, 1)
+	failures := make(chan error, 1)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		return core.Video{
+			Source:  path,
+			Muted:   true,
+			Style:   core.Style{Width: core.Pt(240), Height: core.Pt(180)},
+			OnLoad:  func(core.VideoInfo) { loads <- struct{}{} },
+			OnError: func(err error) { failures <- err },
+		}
+	}, Options{Width: 300, Height: 240})
+	select {
+	case <-loads:
+	case err := <-failures:
+		skipWithoutPlayer(t, err)
+		t.Fatal(err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("video did not load")
+	}
+
+	var weakRef func(uintptr, uintptr, uintptr)
+	purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+	var mu sync.Mutex
+	var disposedOn []int
+	notify := purego.NewCallback(func(_, _ uintptr) {
+		mu.Lock()
+		disposedOn = append(disposedOn, syscall.Gettid())
+		mu.Unlock()
+	})
+	var gtkThread, players int
+	var v *view
+	watch := func() {
+		if v.video.player == nil {
+			t.Fatal("the video has no GstPlay player")
+		}
+		weakRef(v.video.player.play, notify, 0)
+		players++
+	}
+	w.onLoop(t, func() {
+		gtkThread = syscall.Gettid()
+		for _, candidate := range w.views {
+			if candidate != nil && candidate.video != nil {
+				v = candidate
+				break
+			}
+		}
+		if v == nil {
+			t.Fatal("no native video view")
+		}
+		watch()
+	})
+	for range 10 {
+		w.onLoop(t, func() {
+			for range 3 {
+				c := v.video.config
+				c.Source = ""
+				w.configureVideo(v, &c)
+				c.Source = path
+				w.configureVideo(v, &c)
+				watch()
+			}
+		})
+	}
+	w.onLoop(t, func() { w.closeVideo(v) })
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		disposed := slices.Clone(disposedOn)
+		mu.Unlock()
+		if len(disposed) == players {
+			for i, thread := range disposed {
+				if thread != gtkThread {
+					t.Errorf("player %d of %d was disposed on thread %d, not the GTK thread %d", i+1, players, thread, gtkThread)
+				}
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d players were disposed after their sources closed", len(disposed), players)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // skipWithoutPlayer skips a test whose video failed because GStreamer has no playbin3 to play it with.

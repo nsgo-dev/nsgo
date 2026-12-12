@@ -50,6 +50,9 @@ var videoGST struct {
 	gtkEnded, gtkSeekDone, invalidateContents, invalidateSize func(uintptr)
 	gtkSeekPending, gtkLoop                                   func(uintptr) int32
 	gtkError                                                  func(uintptr, uintptr)
+
+	setData     func(uintptr, *byte, uintptr, uintptr)
+	objectUnref uintptr // g_object_unref, as a GDestroyNotify
 }
 
 var (
@@ -122,6 +125,12 @@ func bindVideoGST() bool {
 			}
 			purego.RegisterLibFunc(&videoGST.setObject, gobjectLib, "g_object_set")
 			purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
+			purego.RegisterLibFunc(&videoGST.setData, gobjectLib, "g_object_set_data_full")
+			unref, err := purego.Dlsym(gobjectLib, "g_object_unref")
+			if err != nil {
+				return false
+			}
+			videoGST.objectUnref = unref
 			purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
 			purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
 			purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
@@ -303,12 +312,13 @@ func (p *gstVideo) close() {
 			p.paintableSignals[i] = 0
 		}
 	}
-	if p.adapter != 0 {
-		gObjectUnref(p.adapter)
-		p.adapter = 0
-	}
 	if p.play != 0 {
 		videoGST.stop(p.play)
+		if p.adapter != 0 {
+			// Every message GstPlay posts to its API bus holds a reference to the player, and disposing the signal adapter sets that bus flushing, after which the player's own thread drops each new message, and with it possibly the last reference, as it posts it. GStreamer without upstream merge request 13022 ("play: solve crash during dispose", not in 1.24, which Ubuntu 24.04 ships) then finalizes the player on that thread without joining it, and the thread keeps running on freed memory: a crash in g_mutex_clear or g_main_context_pop_thread_default, or a GTK thread blocked on a lock it reused. The player owns the adapter until it is disposed instead, so the bus is not flushing until then and the last reference drops on this thread, from this unref or from the adapter's dispatch of the last pending message, where dispose joins the player's thread.
+			videoGST.setData(p.play, cstr("nsgo-signal-adapter"), p.adapter, videoGST.objectUnref)
+			p.adapter = 0
+		}
 		gObjectUnref(p.play)
 		p.play = 0
 	}
