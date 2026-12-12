@@ -77,8 +77,8 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	w.collectArrayLengthBindings(&bufSlot)
 
 	var body []string
-	// Helper functions
-	for _, f := range p.Funcs {
+	// Helper functions, each after its callees.
+	for _, f := range p.FuncsInCallOrder() {
 		body = append(body, w.emitHelper(f)...)
 	}
 

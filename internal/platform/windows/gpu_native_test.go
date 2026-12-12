@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
 
 func packF32(vals ...float32) []byte {
@@ -914,5 +915,51 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 	if got[1].Duration <= got[0].Duration {
 		t.Errorf("heavy-pass duration (%v) should exceed light-pass duration (%v)", got[1].Duration, got[0].Duration)
+	}
+}
+
+// TestD3DCompilesCalleeAfterCaller compiles a module that calls functions before declaring them, as WGSL allows and HLSL does not (#4252).
+func TestD3DCompilesCalleeAfterCaller(t *testing.T) {
+	if err := d3dCompile.Find(); err != nil {
+		t.Skip(err)
+	}
+	const src = `
+@group(0) @binding(0) var<uniform> gain: vec4<f32>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(corner(i), 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(tint(pos.xyz), 1.0);
+}
+
+fn tint(c: vec3<f32>) -> vec3<f32> {
+	return c * gain.xyz * half();
+}
+
+fn corner(i: u32) -> vec2<f32> {
+	return vec2<f32>(f32(i & 1u), f32(i >> 1u)) * half();
+}
+
+fn half() -> f32 {
+	return 0.5;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	if _, diag := d3dCompileHLSLRaw(out.VertexSource, out.VertexEntry, "vs_5_0", d3dCompileFlagsDefault); diag != "" {
+		t.Errorf("vertex: %s\n%s", diag, out.VertexSource)
+	}
+	if _, diag := d3dCompileHLSLRaw(out.PixelSource, out.PixelEntry, "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+		t.Errorf("pixel: %s\n%s", diag, out.PixelSource)
 	}
 }

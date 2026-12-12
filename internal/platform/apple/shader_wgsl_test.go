@@ -695,3 +695,56 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		}
 	}
 }
+
+// TestPipelineCalleeAfterCallerCompilesOnMetal compiles a module that calls functions before declaring them, as WGSL allows and Metal does not (#4252).
+func TestPipelineCalleeAfterCallerCompilesOnMetal(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+	const src = `
+@group(0) @binding(0) var<uniform> gain: vec4<f32>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(corner(i), 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(tint(pos.xyz), 1.0);
+}
+
+fn tint(c: vec3<f32>) -> vec3<f32> {
+	return c * gain.xyz * half();
+}
+
+fn corner(i: u32) -> vec2<f32> {
+	return vec2<f32>(f32(i & 1u), f32(i >> 1u)) * half();
+}
+
+fn half() -> f32 {
+	return 0.5;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	var errObj objc.ID
+	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(out.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	if lib == 0 {
+		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), out.Source)
+	}
+	defer lib.Send(selRelease)
+	for _, entry := range []string{out.VertexEntry, out.FragmentEntry} {
+		fn := lib.Send(sel("newFunctionWithName:"), NSString(entry))
+		if fn == 0 {
+			t.Fatalf("Metal library has no %q", entry)
+		}
+		fn.Send(selRelease)
+	}
+}

@@ -173,6 +173,36 @@ func (p *Program) IsPipeline() bool {
 	return len(p.Bindings) > 0 || len(p.Workgroups) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
 }
 
+// FuncsInCallOrder returns p.Funcs with every function after the functions it calls, otherwise in source order. WGSL lets a function call one declared later, but MSL, HLSL and GLSL need a function declared before its first call, so their pipeline backends emit functions in this order. WGSL forbids recursion; a cycle, which the front end rejects, keeps the order in which it is first reached.
+func (p *Program) FuncsInCallOrder() []Func {
+	pos := make(map[int]int, len(p.Funcs))
+	for i, f := range p.Funcs {
+		pos[f.Index] = i
+	}
+	out := make([]Func, 0, len(p.Funcs))
+	visited := make([]bool, len(p.Funcs))
+	var visit func(i int)
+	visit = func(i int) {
+		if visited[i] {
+			return
+		}
+		visited[i] = true
+		walkExprs(func(e *Expr) {
+			if e.Type != FunctionExpr {
+				return
+			}
+			if j, ok := pos[e.Index]; ok {
+				visit(j)
+			}
+		}, p.Funcs[i].Block)
+		out = append(out, p.Funcs[i])
+	}
+	for i := range p.Funcs {
+		visit(i)
+	}
+	return out
+}
+
 // StorageAlignBytes returns the natural WGSL type alignment in bytes for
 // both uniform and storage buffers. Uniform declarations have extra layout
 // constraints, but those do not change the type's layout.

@@ -111,7 +111,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	common = append(common, utilFuncs, "")
 	wgHelpers := computeWorkgroupHelpers(p)
 	var helperLines, nonComputeHelpers []string
-	for _, f := range p.Funcs {
+	for _, f := range p.FuncsInCallOrder() {
 		fl := w.emitHelper(f)
 		helperLines = append(helperLines, fl...)
 		if !wgHelpers[f.Index] {

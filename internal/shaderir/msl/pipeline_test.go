@@ -1,6 +1,7 @@
 package msl_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -786,4 +787,103 @@ fn fs_main() -> @location(0) vec4<f32> {
 			t.Errorf("shader without arrayLength emitted __nsgo_buffer_sizes:\n%s", noLenOut.Source)
 		}
 	})
+}
+
+// calleeBeforeCallerWGSL calls each function before declaring it, which WGSL allows and MSL, HLSL and GLSL do not (#4252).
+const calleeBeforeCallerWGSL = `
+@group(0) @binding(0) var<uniform> gain: vec4<f32>;
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> VSOut {
+	var out: VSOut;
+	out.uv = corner(i);
+	out.pos = vec4<f32>(out.uv * 2.0 - 1.0, 0.0, 1.0);
+	return out;
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+	return vec4<f32>(tint(vec3<f32>(uv, 1.0)), 1.0);
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return shade(in.uv);
+}
+
+fn tint(c: vec3<f32>) -> vec3<f32> {
+	return c * gain.xyz * half();
+}
+
+fn corner(i: u32) -> vec2<f32> {
+	return vec2<f32>(f32(i & 1u), f32(i >> 1u)) * half();
+}
+
+fn half() -> f32 {
+	return 0.5;
+}
+`
+
+// TestCompilePipelineDefinesCalleesFirst checks that every backend defines a function before the first line that calls it, whatever order the WGSL declares them in.
+func TestCompilePipelineDefinesCalleesFirst(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(calleeBeforeCallerWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	if len(prog.IR.Funcs) != 4 {
+		t.Fatalf("got %d helper functions, want 4", len(prog.IR.Funcs))
+	}
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	glslOut, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionDefault)
+	if err != nil {
+		t.Fatalf("glsl.CompilePipeline: %v", err)
+	}
+	for name, src := range map[string]string{
+		"msl":           mslOut.Source,
+		"hlsl vertex":   hlslOut.VertexSource,
+		"hlsl pixel":    hlslOut.PixelSource,
+		"glsl vertex":   glslOut.VertexSource,
+		"glsl fragment": glslOut.FragmentSource,
+	} {
+		checkCalleesDefinedFirst(t, name, src, len(prog.IR.Funcs))
+	}
+}
+
+var helperRef = regexp.MustCompile(`\bF(\d+)\(`)
+
+// checkCalleesDefinedFirst fails unless each helper Fn is defined before any line that calls it, and every helper is defined.
+func checkCalleesDefinedFirst(t *testing.T, name, src string, helpers int) {
+	t.Helper()
+	defined := map[string]bool{}
+	for line := range strings.SplitSeq(src, "\n") {
+		refs := helperRef.FindAllStringSubmatch(line, -1)
+		if len(refs) == 0 {
+			continue
+		}
+		start := 0
+		if !strings.HasPrefix(line, "\t") && strings.HasSuffix(line, "{") {
+			defined[refs[0][1]] = true
+			start = 1
+		}
+		for _, r := range refs[start:] {
+			if !defined[r[1]] {
+				t.Errorf("%s calls F%s before defining it:\n%s", name, r[1], src)
+				return
+			}
+		}
+	}
+	if len(defined) != helpers {
+		t.Errorf("%s defines %d helpers, want %d:\n%s", name, len(defined), helpers, src)
+	}
 }
