@@ -448,17 +448,24 @@ func parseCSSRules(sheets []string) []cssRule {
 	var rules []cssRule
 	for _, sheet := range sheets {
 		s := sheet
-		for {
-			i := strings.Index(s, "/*")
-			if i < 0 {
-				break
+		if strings.Contains(s, "/*") {
+			var b strings.Builder
+			b.Grow(len(s))
+			for {
+				i := strings.Index(s, "/*")
+				if i < 0 {
+					b.WriteString(s)
+					break
+				}
+				b.WriteString(s[:i])
+				j := strings.Index(s[i+2:], "*/")
+				if j < 0 {
+					break
+				}
+				b.WriteByte(' ')
+				s = s[i+2+j+2:]
 			}
-			j := strings.Index(s[i+2:], "*/")
-			if j < 0 {
-				s = s[:i]
-				break
-			}
-			s = s[:i] + " " + s[i+2+j+2:]
+			s = b.String()
 		}
 		for {
 			s = strings.TrimSpace(s)
