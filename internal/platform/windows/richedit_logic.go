@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
 
 // Windowless RichEdit (msftedit.dll) COM GUID strings from textserv.h.
@@ -784,6 +785,17 @@ func (s *richEditScrollState) setPos(bar, pos int32) {
 	case sbHorz:
 		s.hPos = pos
 	}
+}
+
+// RichEdit includes the preedit in the text even when a key or a selection
+// change reads it. Only committed text advances the edit count: reporting
+// the preedit would make a held Value stale on cancellation.
+func reportRichEditChange(s *field.State, baseline *string, text string, composing bool) bool {
+	if composing || text == *baseline {
+		return false
+	}
+	*baseline = text
+	return s.Edited(text)
 }
 
 // imeFollowsCaret reports whether a caret move places the IME's windows. A

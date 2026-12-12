@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
 
 func TestTransparentTextDoesNotPaint(t *testing.T) {
@@ -374,6 +375,30 @@ func TestRichEditCaretAndScrollState(t *testing.T) {
 	sc.setPos(sbHorz, 25)
 	if !sc.hShown || sc.hMin != 0 || sc.hMax != 300 || sc.hPos != 25 {
 		t.Fatalf("horizontal scroll state = %+v", sc)
+	}
+}
+
+func TestRichEditHeldValueAfterPreedit(t *testing.T) {
+	for _, end := range []string{"start", "start你好"} {
+		var s field.State
+		baseline := "start"
+		s.Value(baseline, 0)
+		s.Compose(true, "nihao", baseline)
+		s.Value("first", 0)
+		s.Value("external-sync", 0)
+		// A key or selection can mirror the inline text before cancellation.
+		if reportRichEditChange(&s, &baseline, "startnihao", true) || s.Count != 0 {
+			t.Fatal("inline preedit was reported as an edit")
+		}
+		reportRichEditChange(&s, &baseline, end, false)
+		value, apply := s.Compose(false, "", end)
+		if end == "start" {
+			if !apply || value != "external-sync" || s.Count != 0 {
+				t.Fatalf("cancel: held value = %q, apply = %v, edits = %d", value, apply, s.Count)
+			}
+		} else if apply || s.Known() != end || s.Count != 1 {
+			t.Fatalf("commit: value = %q, applied held value = %v, edits = %d", s.Known(), apply, s.Count)
+		}
 	}
 }
 
