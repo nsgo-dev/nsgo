@@ -235,6 +235,10 @@ func (w *window) applyMaximumHints() {
 	before := hints
 	const maximum = 1 << 5 // PMaxSize
 	if (c.MaxWidth > 0 || c.MaxHeight > 0) && gtkWindowIsFullscreen(w.win) == 0 {
+		if gtkWidgetGetWidth(w.surface) <= 0 || gtkWidgetGetHeight(w.surface) <= 0 {
+			// Mapped again by setTitlebar but not laid out yet: the new GdkSurface is 1x1 and the content has no allocation, so the frame cannot be measured, and a maximum from them would leave it out and clamp a resize the window manager handles meanwhile. allocateSurface applies the maximum once the window is laid out.
+			return
+		}
 		surface := gtkNativeGetSurface(w.win)
 		scale := max(gtkWidgetGetScaleFactor(w.win), 1)
 		width := max(gdkSurfaceGetWidth(surface)-gtkWidgetGetWidth(w.surface), 0)
