@@ -59,7 +59,7 @@ The pipe protocol (v2, with backward-compatible v1 degradation) implements:
 
 Other targets retain their native trees while hidden and do not need this Android teardown; the core remount path is available to a backend that loses its native views while keeping its process resources.
 
-Messages from Java are serialized by the engine writer. A surface callback never writes to the process directly while holding an Android view lock. Go serializes commits by surface, and a detached surface's queued batches are dropped after its attach token changes.
+Messages from Java are serialized by the engine writer. A surface callback never writes to the process directly while holding an Android view lock. Go serializes commits by surface. Changing the attach token drops queued widget updates. While the primary view is detached but still alive, it receives its own control-only batches (root zero) through a weak reference, so display holds and releases take effect on reattach without rebuilding widgets or keeping the screen on while detached.
 
 Process-wide host calls keep their current ordering and timeout. Surface host events carry the surface ID; an application may still choose to route them to one process-wide handler. A service can therefore receive a background event without manufacturing a hidden `NsgoView`.
 

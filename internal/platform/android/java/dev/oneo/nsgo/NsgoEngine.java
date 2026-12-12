@@ -98,7 +98,7 @@ public final class NsgoEngine {
     private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
-    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) and surface 0's control batches without preventing GC. */
+    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) and surface 0's control-only batches (never widget updates) without preventing GC. */
     private volatile WeakReference<Listener> detachedPrimary;
 
     private Process process;
@@ -752,13 +752,18 @@ public final class NsgoEngine {
                 if (message.kind == Protocol.BATCH) {
                     int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
                     Listener target = targetId >= 0 ? surfaceListener(targetId) : anyAttachedListener();
-                    // Go sends a detached primary only control batches (keep-awake, haptics, clipboard and the like, root 0), which NsgoView applies without a tree: dropping them would lose a hold taken or released while detached.
-                    if (target == null && targetId == 0) target = detachedPrimaryListener();
                     if (target != null) {
                         for (int i = 0; i < pendingPixels.size(); i++) {
                             target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
                         }
                         target.onMessage(message.kind, message.payload);
+                    } else if (targetId == 0 && Protocol.isControlBatch(message.payload)) {
+                        // Detach and reattach exchange the primary under this lock; never send its holds to another attached surface or replay pixels.
+                        synchronized (this) {
+                            target = surfaces.get(0);
+                            if (target == null) target = detachedPrimaryListener();
+                        }
+                        if (target != null) target.onMessage(message.kind, message.payload);
                     }
                     pendingPixels.clear();
                     continue;
