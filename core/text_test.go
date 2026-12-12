@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -351,5 +352,40 @@ func TestApproxLayoutPoolReuse(t *testing.T) {
 			l.Release() // idempotent
 			p.Release()
 		}
+	}
+}
+
+// TestApproxTextLongWordBreaking pins how a word wider than the line
+// breaks between characters, in both the Measure and Layout paths.
+func TestApproxTextLongWordBreaking(t *testing.T) {
+	eng := ApproxTextEngine{}
+	cases := []struct {
+		text      string
+		maxWidth  Points
+		wantSize  Size
+		wantLines []string
+	}{
+		{"abcdefghij", 30, Size{Width: 30, Height: 24}, []string{"abcde", "fghij"}},
+		{"abcdefghijklmnopqrstuvw", 30, Size{Width: 30, Height: 60}, []string{"abcde", "fghij", "klmno", "pqrst", "uvw"}},
+		{"hi abcdefghij", 30, Size{Width: 30, Height: 36}, []string{"hi", "abcde", "fghij"}},
+		{"abcde", 30, Size{Width: 30, Height: 12}, []string{"abcde"}},
+		{strings.Repeat("é", 12), 30, Size{Width: 30, Height: 36}, []string{"ééééé", "ééééé", "éé"}},
+		{"abcdefghij klmnopqrst", 30, Size{Width: 30, Height: 48}, []string{"abcde", "fghij", "klmno", "pqrst"}},
+		{"abcdefghij", 31, Size{Width: 30, Height: 24}, []string{"abcde", "fghij"}},
+	}
+	for _, tc := range cases {
+		p := eng.Prepare(&driver.AttributedText{
+			Text:  tc.text,
+			Style: driver.TextStyle{Font: Font{Size: 10}},
+		})
+		if sz := p.Measure(tc.maxWidth); sz != tc.wantSize {
+			t.Errorf("Measure(%q, %v) = %v, want %v", tc.text, tc.maxWidth, sz, tc.wantSize)
+		}
+		l := p.Layout(tc.wantSize).(*ApproxLayout)
+		if !slices.Equal(l.Lines, tc.wantLines) {
+			t.Errorf("Layout(%q, %v).Lines = %q, want %q", tc.text, tc.maxWidth, l.Lines, tc.wantLines)
+		}
+		l.Release()
+		p.Release()
 	}
 }
