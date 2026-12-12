@@ -400,7 +400,8 @@ private func expirationReasonName(_ r: Product.SubscriptionInfo.RenewalInfo.Expi
     case .didNotConsentToPriceIncrease: return "didNotConsentToPriceIncrease"
     case .productUnavailable: return "productUnavailable"
     case .unknown: return "unknown"
-    case .unbundled: return "unbundled"
+    // The SDKs of Xcode 27 and later name raw value 6 .unbundled, back-deployed with the body Self(rawValue: 6) inlined into the app, so the value is fixed; earlier SDKs, such as Xcode 26.3's, have no such member, so match the raw value to build with both.
+    case .init(rawValue: 6): return "unbundled"
     default: return String(r.rawValue)
     }
 }
