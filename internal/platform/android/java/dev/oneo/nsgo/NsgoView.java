@@ -819,8 +819,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // An expired clipboard write the app could not check without focus is cleared now, if the clipboard still holds it.
         if (hasFocus) Services.retryClipboardClear(clipboard());
         if (hasFocus) (primary == null ? this : primary).playUpdates.resume(activity());
-        // The user may have changed RECORD_AUDIO in the system's settings; the first view tells the app.
+        // The user may have changed RECORD_AUDIO or notifications in the system's settings; the first view tells the app.
         if (primary == null) recordingState();
+        if (primary == null && hasFocus) liveNotificationsChanged();
     }
 
     /** An overlay's window showing starts the service that keeps it, and one the system hides may have lost its grant. */
@@ -6353,7 +6354,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void answerPermission(long count) {
         // A permission callback may immediately start a Live Activity. Its cached availability must be updated before the callback can run.
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
-        event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, Notifications.permission(getContext()));
+        int permission = Notifications.permission(getContext());
+        (primary == null ? this : primary).liveNotifications = permission;
+        event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, permission);
     }
 
     /** Lazily creates the primary view's system permission controller. */
@@ -6441,6 +6444,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** A Live Activity's press that came before the app's process started. */
     private byte[] livePressEarly;
+    /** Notifications.permission as the window last took focus, -1 before it first did. */
+    private int liveNotifications = -1;
+
+    /** Reports Live Updates' state again when the user changed the notification permission while the app was away, as in the system's settings, which no prompt's answer reports. */
+    private void liveNotificationsChanged() {
+        int now = Notifications.permission(getContext());
+        boolean changed = liveNotifications != -1 && liveNotifications != now;
+        liveNotifications = now;
+        if (changed) write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
+    }
 
     // Package microphone's recordings (RecordingService), on the UI thread: the starts and the authorizes waiting for RECORD_AUDIO's prompt, whether it shows, and the state last sent.
     private final ArrayList<JSONObject> recordingStarts = new ArrayList<>();

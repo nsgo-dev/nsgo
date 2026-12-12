@@ -19,7 +19,7 @@ import java.util.Arrays;
 final class Speech {
     private Speech() {}
 
-    static final int PERMISSION_REQUEST = 0x6e7d;
+    static final int PERMISSION_REQUEST = 0x6e7f;
     static final String PERMISSION = "android.permission.RECORD_AUDIO";
 
     // What ITEM_SPEECH asks, as driver.SpeechCommand.

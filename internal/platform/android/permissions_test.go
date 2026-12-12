@@ -124,3 +124,38 @@ func TestPermissionsJava(t *testing.T) {
 		})
 	}
 }
+
+// TestJavaRequestCodesAreUnique holds the runtime's request codes, which
+// NsgoView.permissionResult and activityResult tell apart, to one each: a
+// shared code hands one prompt's answer to another's handler, as the
+// code scanner's took the notification prompt's.
+func TestJavaRequestCodesAreUnique(t *testing.T) {
+	testhost.RequireSource(t)
+	dir := filepath.Join("java", "dev", "oneo", "nsgo")
+	files, err := filepath.Glob(filepath.Join(dir, "*.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl := regexp.MustCompile(`(\w*REQUEST) = (0x[0-9a-fA-F]+|\d+)`)
+	owner := map[int64]string{}
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range decl.FindAllSubmatch(src, -1) {
+			code, err := strconv.ParseInt(string(m[2]), 0, 32)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := filepath.Base(f) + "'s " + string(m[1])
+			if other, ok := owner[code]; ok {
+				t.Errorf("%s and %s share the request code %#x", other, name, code)
+			}
+			owner[code] = name
+		}
+	}
+	if len(owner) < 10 {
+		t.Fatalf("found only %d request codes in %s", len(owner), dir)
+	}
+}

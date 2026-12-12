@@ -14,6 +14,8 @@ import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,6 +33,8 @@ final class LiveUpdates {
     /** The extras of the intent an action's press sends to LiveUpdateReceiver. */
     static final String EXTRA_ENGINE = "dev.oneo.nsgo.live.engine";
     static final String EXTRA_ID = "dev.oneo.nsgo.live.id", EXTRA_ACTION = "dev.oneo.nsgo.live.action";
+    /** The starts and ends the notification manager may not list yet, so that the state reported after a start lists it and the one after an end does not. */
+    private static final LiveChanges changes = new LiveChanges();
 
     /** Carries out a LIVE_UPDATE's message, on the UI thread. */
     static void apply(Context context, Activity activity, String engine, byte[] message) {
@@ -38,16 +42,18 @@ final class LiveUpdates {
         if (manager == null) return;
         try {
             JSONObject m = new JSONObject(new String(message, StandardCharsets.UTF_8));
-            String tag = TAG + m.getString("id");
+            String id = m.getString("id"), tag = TAG + id;
             boolean end = m.getString("op").equals("end");
-            long dismiss = m.optLong("dismiss");
-            if (end && (dismiss <= System.currentTimeMillis() || !m.has("title"))) {
+            long dismiss = m.optLong("dismiss"), now = System.currentTimeMillis();
+            if (end && (dismiss <= now || !m.has("title"))) {
                 manager.cancel(tag, 0);
+                changes.put(id, null, now);
                 return;
             }
             Notification.Builder b = builder(context, activity, engine, manager, m, !end);
-            if (end) b.setTimeoutAfter(dismiss - System.currentTimeMillis());
+            if (end) b.setTimeoutAfter(dismiss - now);
             manager.notify(tag, 0, b.build());
+            changes.put(id, end ? null : m.getString("kind"), now);
         } catch (JSONException | RuntimeException e) {
             android.util.Log.w("nsgo", "Live Activity: " + e);
         }
@@ -140,19 +146,22 @@ final class LiveUpdates {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** LIVE_REPORT's state: whether activities show and which run. */
+    /** LIVE_REPORT's state: whether activities show and which run, those the notification manager lists amended by the changes it may not list yet. */
     static byte[] state(Context context) {
         JSONObject r = new JSONObject();
         try {
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            JSONArray running = new JSONArray();
+            Map<String, String> listed = new LinkedHashMap<>();
             if (manager != null) {
                 for (StatusBarNotification n : manager.getActiveNotifications()) {
                     String tag = n.getTag();
                     if (tag == null || !tag.startsWith(TAG) || (n.getNotification().flags & Notification.FLAG_ONGOING_EVENT) == 0) continue;
-                    running.put(new JSONObject().put("id", tag.substring(TAG.length()))
-                            .put("kind", n.getNotification().extras.getString(KIND, "")));
+                    listed.put(tag.substring(TAG.length()), n.getNotification().extras.getString(KIND, ""));
                 }
+            }
+            JSONArray running = new JSONArray();
+            for (Map.Entry<String, String> e : changes.running(listed, System.currentTimeMillis()).entrySet()) {
+                running.put(new JSONObject().put("id", e.getKey()).put("kind", e.getValue()));
             }
             r.put("type", "state")
                     .put("enabled", Notifications.permission(context) == Protocol.NOTIFICATIONS_GRANTED)

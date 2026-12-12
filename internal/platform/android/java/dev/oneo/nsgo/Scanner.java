@@ -35,7 +35,7 @@ import java.util.Arrays;
  * A code scanner (core.Scope.ScanCode): Camera2's preview of the back camera full screen in a dialog, with a close button the system words, sending the luminance of a few frames a second to Go, which reads them (internal/platform/codescan) and stops the scanner once one holds a code. Android reads no codes itself without Google Play services, which the runtime does not link. It needs CAMERA in the app's manifest, which it asks for once.
  */
 final class Scanner {
-    static final int PERMISSION_REQUEST = 0x6e79;
+    static final int PERMISSION_REQUEST = 0x6e7e;
     /** The longest side of the frames Go reads: codes a phone's camera frames from a hand's length read at it, and larger ones only cost the pipe. */
     private static final int MAX_SIDE = 960;
     /** The least time between frames sent to Go. */
