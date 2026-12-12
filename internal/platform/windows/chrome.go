@@ -1020,7 +1020,7 @@ func (w *window) ncActivate(wParam, lParam uintptr) uintptr {
 	return r
 }
 
-// drawCaptionButtons draws the caption buttons over the app, with the title bar hidden, at the right of a client area width pixels wide: NSGo's rounded squares in the middle of the bar, or with WindowControlsSystem Windows 11's full-height rectangles flush with the edge, the close one red under the pointer. It draws in pixels, so the glyphs' lines fall on whole ones.
+// drawCaptionButtons draws the caption buttons over the app, with the title bar hidden, at the right of a client area width pixels wide: NSGo's rounded squares in the middle of the bar, or with WindowControlsSystem Windows 11's full-height rectangles flush with the edge and its Segoe Fluent Icons glyphs (drawCaptionSymbol), the close one red under the pointer. It draws in pixels, so the glyphs' lines fall on whole ones.
 func (p *painter) drawCaptionButtons(width int32) {
 	w := p.w
 	if !w.buttons() {
@@ -1035,8 +1035,9 @@ func (p *painter) drawCaptionButtons(width int32) {
 	button, buttonHeight, top := g.Width, g.Height, g.Top
 	glyph := w.px(captionGlyphSize)
 	stroke := float32(max(w.px(1), 1))
+	system := c.controls == driver.WindowControlsSystem
 	radius := float32(0)
-	if c.controls != driver.WindowControlsSystem {
+	if !system {
 		radius = float32(w.px(8))
 	}
 	for i, b := range caption.Buttons {
@@ -1048,9 +1049,13 @@ func (p *painter) drawCaptionButtons(width int32) {
 		bg := caption.Background(b, c.controls, hovered, pressed, dark)
 		p.fillRounded(rectF{float32(r.Left), float32(r.Top), float32(r.Right), float32(r.Bottom)}, radius, bg)
 		fg := caption.Foreground(b, hovered, w.captionEnabled(code), c.inactive, dark)
+		if system && p.drawCaptionSymbol(r, systemCaptionGlyph(code, w.zoomed()), glyph, fg) {
+			continue
+		}
 		left, glyphTop := float32(r.Left+(button-glyph)/2), float32(top+(buttonHeight-glyph)/2)
-		if code == htMinButton {
-			// The minus sits a little low, as its glyph reads.
+		if code == htMinButton && !system {
+			// NSGo's minus sits a little low, as its glyph reads; Windows
+			// 11's ChromeMinimize is centered.
 			glyphTop += float32(w.px(2))
 		}
 		size := float32(glyph)
