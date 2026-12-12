@@ -3,6 +3,7 @@ package editor
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
 	"github.com/nsgo-dev/nsgo/core"
@@ -1112,7 +1113,7 @@ func (e *ed) completionList() core.Node {
 	}}
 }
 
-// matchSpans is label with the characters hits matched styled.
+// matchSpans styles the runes at the matched byte offsets in label.
 func matchSpans(label string, hits []int, style core.Style, class string) []core.Span {
 	if len(hits) == 0 {
 		return []core.Span{{Content: label}}
@@ -1120,13 +1121,10 @@ func matchSpans(label string, hits []int, style core.Style, class string) []core
 	var out []core.Span
 	last := 0
 	for _, h := range hits {
-		if h >= len(label) {
-			break
-		}
 		if h > last {
 			out = append(out, core.Span{Content: label[last:h]})
 		}
-		_, n := firstRuneLen(label[h:])
+		_, n := utf8.DecodeRuneInString(label[h:])
 		out = append(out, core.Span{Content: label[h : h+n], Class: class, Style: style})
 		last = h + n
 	}
@@ -1134,13 +1132,6 @@ func matchSpans(label string, hits []int, style core.Style, class string) []core
 		out = append(out, core.Span{Content: label[last:]})
 	}
 	return out
-}
-
-func firstRuneLen(s string) (rune, int) {
-	for _, r := range s {
-		return r, len(string(r))
-	}
-	return 0, 0
 }
 
 // tap is a tap on a touch screen: the caret where it lands, the word

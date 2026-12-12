@@ -1829,7 +1829,6 @@ func (e *ed) filtered() ([]CompletionItem, [][]int) {
 	q := strings.ToLower(typed)
 	type scored struct {
 		item                    CompletionItem
-		prefix                  bool
 		gaps, first, caseMisses int
 		hits                    []int
 	}
@@ -1839,29 +1838,26 @@ func (e *ed) filtered() ([]CompletionItem, [][]int) {
 		if text == "" {
 			text = it.Label
 		}
-		lower := strings.ToLower(text)
-		hits, gaps, ok := subsequence(lower, q)
+		hits, gaps, ok := subsequence(text, q)
 		if !ok {
 			continue
 		}
 		first, misses := 0, 0
 		if len(hits) > 0 {
-			first = utf8.RuneCountInString(lower[:hits[0]])
+			first = utf8.RuneCountInString(text[:hits[0]])
 			misses = caseMisses(text, typed, hits)
 		}
-		if it.FilterText != "" {
-			hits, _, _ = subsequence(strings.ToLower(it.Label), q)
+		if text != it.Label {
+			hits, _, _ = subsequence(it.Label, q)
 		}
-		list = append(list, scored{it, strings.HasPrefix(lower, q), gaps, first, misses, hits})
+		list = append(list, scored{it, gaps, first, misses, hits})
 	}
-	// As NSH's: prefixes first, then the most compact matches, the
-	// earliest, those in the query's case (rec puts receipt before
-	// Receipt), then by sortText in any case.
+	// Prefixes come first: no gaps and a start at zero. Break ties
+	// by the query's case (rec puts receipt before Receipt), then
+	// by sortText in any case.
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
 		switch {
-		case a.prefix != b.prefix:
-			return a.prefix
 		case a.gaps != b.gaps:
 			return a.gaps < b.gaps
 		case a.first != b.first:
@@ -1883,17 +1879,14 @@ func (e *ed) filtered() ([]CompletionItem, [][]int) {
 	return items, hits
 }
 
-// caseMisses counts the characters of text at hits, byte offsets of its
-// lowercased form, in another case than typed's.
+// caseMisses counts how many matched characters differ in case from typed.
 func caseMisses(text, typed string, hits []int) int {
 	n := 0
-	for i, c := range []rune(typed) {
-		if i >= len(hits) || hits[i] >= len(text) {
-			break
-		}
-		if r, _ := utf8.DecodeRuneInString(text[hits[i]:]); r != c {
+	for _, c := range typed {
+		if firstRune(text[hits[0]:]) != c {
 			n++
 		}
+		hits = hits[1:]
 	}
 	return n
 }
@@ -1905,35 +1898,45 @@ func sortText(it CompletionItem) string {
 	return it.Label
 }
 
-// subsequence finds q's characters in order in text, the most compact
-// match: the bytes matched and the characters between them.
+// subsequence returns the most compact match of the lowercase query q:
+// byte offsets in text and the number of intervening runes. Lowercase
+// only for comparison, since it can change a rune's UTF-8 width.
 func subsequence(text, q string) ([]int, int, bool) {
 	if q == "" {
 		return nil, 0, true
 	}
-	var best []int
+	first := firstRune(q)
+	var best, hits []int
 	bestGaps := -1
-	for start := range len(text) {
-		if r, _ := utf8.DecodeRuneInString(text[start:]); r != firstRune(q) {
+	for start, r := range text {
+		if unicode.ToLower(r) != first {
 			continue
 		}
-		var hits []int
-		at := start
-		for _, c := range q {
-			i := strings.IndexRune(text[at:], c)
-			if i < 0 {
-				hits = nil
+		hits = hits[:0]
+		gaps := 0
+		rest := q
+		want, size := utf8.DecodeRuneInString(rest)
+		for i, r := range text[start:] {
+			if unicode.ToLower(r) != want {
+				gaps++
+				continue
+			}
+			hits = append(hits, start+i)
+			rest = rest[size:]
+			if rest == "" {
 				break
 			}
-			hits = append(hits, at+i)
-			at += i + utf8.RuneLen(c)
+			want, size = utf8.DecodeRuneInString(rest)
 		}
-		if hits == nil {
+		if rest != "" {
 			break
 		}
-		gaps := hits[len(hits)-1] - hits[0] - len(hits) + 1
+		if gaps == 0 {
+			return hits, 0, true
+		}
 		if bestGaps < 0 || gaps < bestGaps {
-			best, bestGaps = hits, gaps
+			best, hits = hits, best
+			bestGaps = gaps
 		}
 	}
 	return best, bestGaps, bestGaps >= 0
