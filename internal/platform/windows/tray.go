@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
 // Windows notification-area icons are owned by the shell. The shell sends
@@ -307,6 +308,12 @@ func trayHICON(data []byte) (uintptr, bool) {
 }
 
 func iconFromPNG(data []byte) uintptr {
+	// Gate on the header first, as imagedecode's still path does: png.Decode
+	// allocates w*h*4 for a header-only PNG before it refuses the pixels.
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > imagedecode.MaxBitmapPixels {
+		return 0
+	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil || img.Bounds().Empty() {
 		return 0
