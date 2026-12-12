@@ -100,10 +100,14 @@ Tes yang sama berjalan di jendela nyata, dengan input milik platform:
 nsgo test -target macos
 ```
 
-Target: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, atau `all`.
+Di macOS, jendela pengujian terlihat secara default. Gunakan `nsgo test -target macos -offscreen` untuk menguji satu jendela native yang tersembunyi. Anda tetap dapat mengeklik tombol utama mouse, menyeret, menggulir, dan mengambil gambar tampilan. AppKit menggambar ulang tampilan untuk menghasilkan gambar. Gunakan jendela yang terlihat untuk memeriksa fokus dan hasil komposisi di desktop.
+
+`-offscreen` memerlukan `nsgotest.Main` atau `nsgotest.MainFunc` dan tidak dapat digunakan bersama `-activate` atau `-fps`. Kolom teks, penekanan tombol, panel, dan dialog sistem membuat pengujian gagal. Opsi ini hanya mengontrol host pengujian NSGo. Panggilan langsung ke sistem tetap dapat memengaruhi desktop.
+
+Target: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, atau `harmonyos`.
 
 - `app.Screenshot("en/library")` menyimpan PNG di `.nsgo/test/screenshots/<target>/`. `app.Capture()` mengembalikan gambarnya.
-- Jendela tes tidak merebut fokus dari aplikasi yang sedang Anda pakai. `-activate` mengizinkannya, bila tes membutuhkannya.
+- Di macOS, `-activate` mengizinkan aplikasi pengujian yang terlihat untuk mengambil fokus keyboard.
 - Di ponsel, tes dipasang di samping aplikasi Anda dan dihapus setelahnya.
 - `-timeout` mengatur tenggat setiap tes, bawaan tiga menit.
 - `-env KEY=VALUE` meneruskan variabel ke tes, bahkan di ponsel.

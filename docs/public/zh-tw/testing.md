@@ -100,10 +100,14 @@ nsgo test
 nsgo test -target macos
 ```
 
-目標：`macos`、`windows`、`linux`、`web`、`ios`、`ios_simulator`、`tvos_simulator`、`watchos_simulator`、`android` 或 `all`。
+macOS 預設會顯示測試視窗。使用 `nsgo test -target macos -offscreen` 可以隱藏單一原生視窗，測試滑鼠主鍵點按、拖曳、捲動與檢視畫面擷取。擷取時由 AppKit 重新繪製檢視畫面。若要檢查視窗焦點或桌面上的最終合成效果，請顯示測試視窗。
+
+`-offscreen` 要求測試透過 `nsgotest.Main` 或 `nsgotest.MainFunc` 啟動，不能與 `-activate` 或 `-fps` 一起使用。遇到文字輸入欄位、鍵盤操作、面板或系統對話框時，測試會失敗。此選項只控制 NSGo 的測試主機。測試程式碼直接呼叫系統 API 仍可能影響桌面。
+
+目標：`macos`、`windows`、`linux`、`tui`、`web`、`ios`、`ios_simulator`、`tvos_simulator`、`watchos_simulator`、`android` 或 `harmonyos`。
 
 - `app.Screenshot("en/library")` 把 PNG 儲存到 `.nsgo/test/screenshots/<target>/` 下。`app.Capture()` 返回影象。
-- 測試視窗不會搶走你正在使用的應用程式的焦點。測試需要時，`-activate` 允許它搶焦點。
+- 在 macOS 上，`-activate` 允許畫面上的測試應用程式取得鍵盤焦點。
 - 在手機上，測試安裝在你的應用程式旁邊，結束後移除。
 - `-timeout` 設定每個測試的時限，預設三分鐘。
 - `-env KEY=VALUE` 向測試傳遞環境變數，手機上也可以。

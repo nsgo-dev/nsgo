@@ -100,10 +100,14 @@ Dieselben Tests laufen in einem echten Fenster, mit der eigenen Eingabe der Plat
 nsgo test -target macos
 ```
 
-Ziele: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` oder `all`.
+Unter macOS ist das Testfenster standardmäßig sichtbar. Mit `nsgo test -target macos -offscreen` testest du ein einzelnes verborgenes natives Fenster. Primärklicks, Ziehen, Scrollen und Aufnahmen der Ansicht funktionieren dabei weiterhin. AppKit zeichnet die Ansicht für die Aufnahme neu. Prüfe den Fokus und die Darstellung auf dem Desktop in einem sichtbaren Fenster.
+
+`-offscreen` erfordert `nsgotest.Main` oder `nsgotest.MainFunc` und lässt sich weder mit `-activate` noch mit `-fps` kombinieren. Bei Textfeldern, Tastatureingaben, Panels und Systemdialogen schlägt der Test fehl. Die Option gilt nur für den NSGo-Testhost. Direkte Systemaufrufe können den Desktop weiterhin beeinflussen.
+
+Ziele: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` oder `harmonyos`.
 
 - `app.Screenshot("en/library")` speichert ein PNG unter `.nsgo/test/screenshots/<target>/`. `app.Capture()` gibt das Bild zurück.
-- Testfenster stehlen der App, in der du arbeitest, nicht den Fokus. `-activate` erlaubt es, wenn ein Test es braucht.
+- Unter macOS erlaubt `-activate` einer sichtbaren Test-App, den Tastaturfokus zu übernehmen.
 - Auf Telefonen werden Tests neben deiner App installiert und danach entfernt.
 - `-timeout` setzt die Frist jedes Tests, standardmäßig drei Minuten.
 - `-env KEY=VALUE` reicht eine Variable an die Tests weiter, auch auf einem Telefon.

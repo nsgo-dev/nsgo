@@ -100,10 +100,14 @@ Les mêmes tests tournent dans une vraie fenêtre, avec la saisie propre à la p
 nsgo test -target macos
 ```
 
-Cibles : `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, ou `all`.
+Sous macOS, la fenêtre de test est visible par défaut. Utilisez `nsgo test -target macos -offscreen` pour tester une seule fenêtre native masquée. Le clic principal, le déplacement par glissement, le défilement et les captures de la vue restent disponibles. AppKit redessine la vue pour les captures. Utilisez une fenêtre visible pour vérifier le focus et le rendu final sur le bureau.
+
+`-offscreen` nécessite `nsgotest.Main` ou `nsgotest.MainFunc` et ne se combine ni avec `-activate` ni avec `-fps`. Les champs de texte, les frappes au clavier, les panneaux et les boîtes de dialogue système font échouer le test. Cette option ne contrôle que l’hôte de test NSGo. Les appels directs au système peuvent toujours avoir un effet sur le bureau.
+
+Cibles : `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, ou `harmonyos`.
 
 - `app.Screenshot("en/library")` enregistre un PNG sous `.nsgo/test/screenshots/<target>/`. `app.Capture()` renvoie l'image.
-- Les fenêtres de test ne volent pas le focus de l'application dans laquelle vous travaillez. `-activate` le leur permet, quand un test en a besoin.
+- Sous macOS, `-activate` permet à l’application de test visible de prendre le focus clavier.
 - Sur téléphone, les tests s'installent à côté de votre application et sont retirés ensuite.
 - `-timeout` fixe l'échéance de chaque test, trois minutes par défaut.
 - `-env KEY=VALUE` transmet une variable aux tests, même sur un téléphone.

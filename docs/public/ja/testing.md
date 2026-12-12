@@ -100,10 +100,14 @@ nsgo test
 nsgo test -target macos
 ```
 
-ターゲット：`macos`、`windows`、`linux`、`web`、`ios`、`ios_simulator`、`tvos_simulator`、`watchos_simulator`、`android`、または `all`。
+macOS では既定でテストウィンドウが表示されます。`nsgo test -target macos -offscreen` を使うと、ネイティブウィンドウを 1 つだけ非表示のままテストできます。主ボタンのクリック、ドラッグ、スクロール、ビューのキャプチャが可能です。キャプチャ時には AppKit がビューを再描画します。フォーカスやデスクトップ上の最終的な合成結果は、ウィンドウを表示して確認してください。
+
+`-offscreen` には `nsgotest.Main` または `nsgotest.MainFunc` が必要です。`-activate` や `-fps` とは併用できません。テキストフィールド、キー入力、パネル、システムダイアログを使うとテストは失敗します。このオプションが制御するのは NSGo のテストホストだけです。システム API を直接呼び出すと、デスクトップに影響することがあります。
+
+ターゲット：`macos`、`windows`、`linux`、`tui`、`web`、`ios`、`ios_simulator`、`tvos_simulator`、`watchos_simulator`、`android`、または `harmonyos`。
 
 - `app.Screenshot("en/library")` は `.nsgo/test/screenshots/<target>/` に PNG を保存し、`app.Capture()` は画像を返します。
-- テストのウィンドウは作業中のアプリからフォーカスを奪いません。必要なら `-activate` で許可します。
+- macOS では `-activate` を指定すると、表示中のテストアプリがキーボードフォーカスを取得できます。
 - スマートフォンではテストはアプリの横にインストールされ、終わると削除されます。
 - `-timeout` は各テストの期限で、既定は 3 分です。
 - `-env KEY=VALUE` はスマートフォンでもテストに環境変数を渡します。
