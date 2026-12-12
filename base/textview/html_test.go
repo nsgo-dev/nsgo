@@ -267,6 +267,12 @@ func TestMarkdownHTML(t *testing.T) {
 		p(Text{"a "}, strong(Text{"b "}, Emphasis{[]Inline{Text{"c"}}}, Text{" "}, Emphasis{[]Inline{Text{"d"}}}),
 			Text{" e "}, strong(Text{"f"}), Text{" "}, Emphasis{[]Inline{Text{"g"}}}, Text{" "},
 			Strikethrough{[]Inline{Text{"h"}}}, Text{" "}, Break{}, Text{" unclosed"}))
+	// Nested, crossed, and mismatched-case tags pair as a forward scan pairs
+	// them, and an outer opener a nested close balances stays unclosed text.
+	check("<b>a <b>b</b> c</b>", p(strong(Text{"a "}, strong(Text{"b"}), Text{" c"})))
+	check("<b>a <i>b</b> c</i>", p(strong(Text{"a b"}), Text{" c"}))
+	check("<B>a</b> <b>c</B>", p(strong(Text{"a"}), Text{" "}, strong(Text{"c"})))
+	check("<b>a <b>b</b>", p(Text{"a "}, strong(Text{"b"})))
 	check(`<a href="https://x.y" title="T">**go**</a> <mark color="blue">`+"`x`</mark>",
 		p(Link{URL: "https://x.y", Title: "T", Content: []Inline{strong(Text{"go"})}}, Text{" "},
 			Mark{Content: []Inline{Code{"x"}}, Color: core.RGB(0x3b82f6)}))

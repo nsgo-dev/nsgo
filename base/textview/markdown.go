@@ -1778,6 +1778,7 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 
 func (p *mdParser) tokensToInlines(toks []inlineToken, start, end int, src string) []Inline {
 	var out []Inline
+	var closers map[int]int
 	for i := start; i < end; i++ {
 		t := toks[i]
 		switch t.kind {
@@ -1800,25 +1801,11 @@ func (p *mdParser) tokensToInlines(toks []inlineToken, start, end int, src strin
 			}
 			tag := t.text
 			name, ok := unclosedElement(tag)
-			closeIdx := -1
-			if ok {
-				depth := 0
-				for j := i + 1; j < end; j++ {
-					if toks[j].kind != tokRawHTML {
-						continue
-					}
-					if inner, ok := unclosedElement(toks[j].text); ok && strings.EqualFold(inner, name) {
-						depth++
-					} else if isClosingTag(toks[j].text, name) {
-						if depth == 0 {
-							closeIdx = j
-							break
-						}
-						depth--
-					}
-				}
+			if closers == nil {
+				closers = rawHTMLClosers(toks, start, end)
 			}
-			if closeIdx < 0 {
+			closeIdx, found := closers[i]
+			if !ok || !found {
 				out = append(out, htmlInlines(tag, p.ext)...)
 				continue
 			}
@@ -2434,6 +2421,49 @@ func isClosingTag(tag, name string) bool {
 	}
 	rest, ok = strings.CutSuffix(rest, ">")
 	return ok && strings.EqualFold(strings.TrimSpace(rest), name)
+}
+
+// rawHTMLClosers pairs each raw HTML opener in toks[start:end] with the
+// closing tag tokensToInlines gives it: the first same-name closer after
+// balancing nested openers of that name, as a forward scan from the opener
+// finds. One pass with a stack per element name keeps a paragraph of
+// unclosed tags linear instead of rescanning the rest for every opener.
+func rawHTMLClosers(toks []inlineToken, start, end int) map[int]int {
+	closers := make(map[int]int)
+	stacks := make(map[string][]int)
+	for j := start; j < end; j++ {
+		if toks[j].kind != tokRawHTML {
+			continue
+		}
+		if name, ok := unclosedElement(toks[j].text); ok {
+			key := strings.ToLower(name)
+			stacks[key] = append(stacks[key], j)
+		} else if key, ok := closingTagName(toks[j].text); ok {
+			if stack := stacks[key]; len(stack) > 0 {
+				closers[stack[len(stack)-1]] = j
+				stacks[key] = stack[:len(stack)-1]
+			}
+		}
+	}
+	return closers
+}
+
+// closingTagName returns the lowercase element name a closing tag closes
+// (</details>), matching isClosingTag's reading.
+func closingTagName(tag string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(tag), "</")
+	if !ok {
+		return "", false
+	}
+	rest, ok = strings.CutSuffix(rest, ">")
+	if !ok {
+		return "", false
+	}
+	name := strings.TrimSpace(rest)
+	if name == "" {
+		return "", false
+	}
+	return strings.ToLower(name), true
 }
 
 // finish joins neighboring texts, trims the end and splits text where
