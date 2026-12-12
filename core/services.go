@@ -951,33 +951,19 @@ type PickDirectoriesOptions struct {
 	Title  string
 	Button string
 	Start  string
-	// Persist asks the platform to persist read access to the picked folder
-	// across app restarts where supported, populating Directory.Token.
-	// Reopen a saved token with Scope.OpenDirectory and release it with
-	// Scope.ReleaseDirectory. Platforms without persistent grants ignore
-	// Persist and leave Directory.Token empty.
+	// Persist asks the platform to persist access to the picked folder across app restarts where supported, populating Directory.Token. Reopen a saved token with Scope.OpenDirectory and release it with Scope.ReleaseDirectory. Platforms without persistent grants ignore Persist and leave Directory.Token empty.
 	Persist bool
+	// Write asks for write access too, so Directory.Create, Mkdir, Rename and Remove work, and its Token reopens the folder for writing. On macOS, Windows, Linux and iOS the folder is on disk and writes go through its Path; macOS's persisted bookmark keeps write access only with Write. Android persists its tree grant for reading and writing (FLAG_GRANT_WRITE_URI_PERMISSION) and writes through the Storage Access Framework, so call the write methods off the engine's goroutine, as reads. The web cannot write into a picked folder. Directory.Writable says whether the folder was granted writing; without it, the write methods fail with an error wrapping fs.ErrPermission, or errors.ErrUnsupported where the platform cannot write at all.
+	Write bool
 }
 
-// PickDirectories shows the system's folder picker and calls done with
-// the folders the user picked, or none when they cancelled; err says
-// what failed. Each is the user's own folder, which the app reads as an
-// fs.FS: NSOpenPanel on macOS, IFileOpenDialog on Windows, GtkFileDialog,
-// through the desktop portal where there is one, on Linux and
-// UIDocumentPickerViewController on iOS give its path; Android's document
-// tree picker and the web's folder picker give none, so the Directory
-// reads through the platform and the app reads it off the engine's
-// goroutine. Android and the web pick one folder. Set Persist to keep
-// access across restarts through Directory.Token, Scope.OpenDirectory and
-// Scope.ReleaseDirectory. Directory.MediaURI returns a read-only URI for a
-// file inside the folder that core.Video can stream in place. The pickers
-// need no permission.
+// PickDirectories shows the system's folder picker and calls done with the folders the user picked, or none when they cancelled; err says what failed. Each is the user's own folder, which the app reads as an fs.FS: NSOpenPanel on macOS, IFileOpenDialog on Windows, GtkFileDialog, through the desktop portal where there is one, on Linux and UIDocumentPickerViewController on iOS give its path; Android's document tree picker and the web's folder picker give none, so the Directory reads through the platform and the app reads it off the engine's goroutine. Android and the web pick one folder. Set Persist to keep access across restarts through Directory.Token, Scope.OpenDirectory and Scope.ReleaseDirectory, and Write to write into the folder with Directory.Create, Mkdir, Rename and Remove. Directory.MediaURI returns a read-only URI for a file inside the folder that core.Video can stream in place. The pickers need no permission.
 func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Directory, err error)) {
 	t := cx.tree()
 	if t == nil || cx.denied(servicePicker, "") {
 		return
 	}
-	r := driver.DirectoriesRequest{Limit: pickLimit(o.Multiple, o.Limit), Title: o.Title, Button: o.Button, Start: o.Start, Persist: o.Persist}
+	r := driver.DirectoriesRequest{Limit: pickLimit(o.Multiple, o.Limit), Title: o.Title, Button: o.Button, Start: o.Start, Persist: o.Persist, Write: o.Write}
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickDirectories, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
@@ -992,13 +978,7 @@ func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Dire
 	})
 }
 
-// OpenDirectory reopens a folder previously picked with
-// PickDirectoriesOptions.Persist using its saved Directory.Token and calls
-// done with the reopened Directory, or an error if the grant was revoked,
-// the folder is missing or the platform does not support persistent
-// directory grants. The reopened Directory may carry a refreshed Token
-// (for example when an Apple bookmark was stale); apps should save the new
-// Token when it differs from token.
+// OpenDirectory reopens a folder previously picked with PickDirectoriesOptions.Persist using its saved Directory.Token and calls done with the reopened Directory, or an error if the grant was revoked, the folder is missing or the platform does not support persistent directory grants. The reopened Directory may carry a refreshed Token (for example when an Apple bookmark was stale); apps should save the new Token when it differs from token. A folder picked with PickDirectoriesOptions.Write reopens Writable while its grant still writes.
 func (cx *Scope) OpenDirectory(token string, done func(dir Directory, err error)) {
 	t := cx.tree()
 	if t == nil || cx.denied(servicePicker, "") {
@@ -1011,7 +991,8 @@ func (cx *Scope) OpenDirectory(token string, done func(dir Directory, err error)
 		return
 	}
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
-	t.request(cx, driver.MountItem{Kind: driver.ItemOpenDirectory, Value: token}, func(ev driver.Event) {
+	raw, write := driver.ParseDirectoryToken(token)
+	t.request(cx, driver.MountItem{Kind: driver.ItemOpenDirectory, Value: raw, On: write}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}
@@ -1028,7 +1009,7 @@ func (cx *Scope) OpenDirectory(token string, done func(dir Directory, err error)
 			done(Directory{}, errors.New("core: directory could not be opened"))
 			return
 		}
-		done(driver.FinishDirectory(dir), nil)
+		done(driver.FinishDirectory(dir, write), nil)
 	})
 }
 
@@ -1049,7 +1030,8 @@ func (cx *Scope) ReleaseDirectory(token string, done func(err error)) {
 		return
 	}
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
-	t.request(cx, driver.MountItem{Kind: driver.ItemReleaseDirectory, Value: token}, func(ev driver.Event) {
+	raw, write := driver.ParseDirectoryToken(token)
+	t.request(cx, driver.MountItem{Kind: driver.ItemReleaseDirectory, Value: raw, On: write}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}

@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` scans a QR code or barcode; treat its text as untrusted. It needs `NSCameraUsageDescription` and Android's `CAMERA` permission.
 - `cx.PickFiles` picks files, `cx.PickDirectories` picks folders, and `cx.SaveFile` shows a save dialog. `SaveOptions.Accept` can refuse a destination before writing.
 - `PickDirectoriesOptions.Persist` keeps access to a folder across launches: save its `Token`, then reopen it with `cx.OpenDirectory`.
+- `PickDirectoriesOptions.Write` lets the app write into the folder with the `Directory`'s `Create`, `Mkdir`, `Rename` and `Remove`, which work on Android too, where the folder has no `Path`; there, call them off the app's goroutine and rename only within one folder. Without `Write` they fail with `fs.ErrPermission`, and the web cannot write into a folder.
 - `cx.PickScreenColor` picks a color from anywhere on screen.
 
 Tests answer pickers in place of the system UI, through `app.PickImages`, `app.PickFiles` and the like.

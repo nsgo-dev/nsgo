@@ -293,6 +293,8 @@ type surface struct {
 	folderHandles atomic.Bool
 	// folderPersist is set once the runtime's environment says it supports persistent directory grants (capFolderPersist).
 	folderPersist atomic.Bool
+	// folderWrite is set once the runtime's environment says it writes into picked document trees (capFolderWrite).
+	folderWrite atomic.Bool
 	// fetchNoRedirect is set once the runtime's environment says Downloads.java honors fetchNoRedirect (capFetchNoRedirect).
 	fetchNoRedirect atomic.Bool
 	// dataSync is set once the runtime's environment says it reads extDataSync and runs DataSyncService (capDataSync).
@@ -768,6 +770,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			readAccessibilityFlags(&r, &env)
 			env.OtherAudioPlaying = readAudioEnvironmentTail(&r)
 			sixth := readSixthCapabilities(&r)
+			seventh := readSeventhCapabilities(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			env.WebViewCapabilities.RestrictSubresources = fifth&capWebSubresources != 0
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
@@ -781,6 +784,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.videoPiP.Store(fourth&capVideoPiP != 0)
 			s.folderHandles.Store(fourth&capFolderHandles != 0)
 			s.folderPersist.Store(fourth&capFolderPersist != 0)
+			s.folderWrite.Store(seventh&capFolderWrite != 0)
 			s.fetchNoRedirect.Store(fourth&capFetchNoRedirect != 0)
 			s.dataSync.Store(fourth&capDataSync != 0)
 			env.NowPlaying = nowPlayingSupported(third, fifth)
@@ -2976,6 +2980,9 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 			flags := uint32(it.Directories().Limit)
 			if it.Directories().Persist {
 				flags |= pickDirPersist
+			}
+			if it.Directories().Write {
+				flags |= pickDirWrite
 			}
 			w.u32(flags)
 		case driver.ItemSaveFile:

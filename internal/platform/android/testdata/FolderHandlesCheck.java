@@ -115,5 +115,53 @@ public final class FolderHandlesCheck {
             throw new AssertionError("open after closeAll succeeded");
         } catch (IOException expected) {
         }
+
+        // A document opened for writing takes writes in order, and its close reports what closing it failed with.
+        java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
+        boolean[] failClose = new boolean[1];
+        FolderHandles writable = new FolderHandles((tree, doc) -> {
+            throw new IOException("opened for reading");
+        }, (tree, doc) -> new FolderHandles.Document() {
+            @Override
+            public byte[] read(long off, int n) throws IOException {
+                throw new IOException("document is open for writing");
+            }
+
+            @Override
+            public void write(byte[] b) {
+                written.write(b, 0, b.length);
+            }
+
+            @Override
+            public void close() throws IOException {
+                if (failClose[0]) throw new IOException("disk full");
+            }
+        });
+        int w = writable.openWrite("content://tree", "doc-w");
+        writable.write(w, "hello, ".getBytes(StandardCharsets.UTF_8));
+        writable.write(w, "world".getBytes(StandardCharsets.UTF_8));
+        writable.close(w);
+        if (!"hello, world".equals(written.toString("UTF-8"))) throw new AssertionError("written " + written);
+        try {
+            writable.write(w, new byte[] {1});
+            throw new AssertionError("write after close succeeded");
+        } catch (IOException expected) {
+        }
+        int failing = writable.openWrite("content://tree", "doc-full");
+        failClose[0] = true;
+        try {
+            writable.close(failing);
+            throw new AssertionError("a failed close reported nothing");
+        } catch (IOException expected) {
+        }
+        // FolderHandles without a writer opens nothing for writing.
+        FolderHandles readOnly = new FolderHandles((tree, doc) -> {
+            throw new IOException("unused");
+        });
+        try {
+            readOnly.openWrite("content://tree", "doc-5");
+            throw new AssertionError("openWrite without a writer succeeded");
+        } catch (IOException expected) {
+        }
     }
 }

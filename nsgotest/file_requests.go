@@ -58,10 +58,12 @@ type DirectoryPick struct {
 	Button  string
 	Start   string
 	Persist bool
+	// Write says the app asked to write into the folder: a core.Directory with a Path answering it, such as t.TempDir(), comes back Writable.
+	Write bool
 }
 
 func directoryPick(r driver.DirectoriesRequest) DirectoryPick {
-	return DirectoryPick{Limit: r.Limit, Title: r.Title, Button: r.Button, Start: r.Start, Persist: r.Persist}
+	return DirectoryPick{Limit: r.Limit, Title: r.Title, Button: r.Button, Start: r.Start, Persist: r.Persist, Write: r.Write}
 }
 
 // FileSave records the app's suggested file name and what it wants to

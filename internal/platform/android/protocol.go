@@ -817,6 +817,17 @@ func readSixthCapabilities(r *reader) byte {
 	return 0
 }
 
+// capFolderWrite is the seventh capability byte's bit for a runtime that writes into picked document trees: folderCreate, folderOpenWrite, folderWrite, folderRename and folderDelete on msgFolder, pickDirWrite on ItemPickDirectories, and a picked or reopened folder's writable flag (Protocol.CAP_FOLDER_WRITE). One built before it would read those ops as stateless reads, so Go writes only when this bit is set.
+const capFolderWrite = 1
+
+// readSeventhCapabilities reads the seventh capability byte, which ends the environment after the sixth, whose bits are all taken; older runtimes leave it absent and read as 0. Its bits: capFolderWrite.
+func readSeventhCapabilities(r *reader) byte {
+	if len(r.buf) > 0 {
+		return r.byte()
+	}
+	return 0
+}
+
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
@@ -898,6 +909,9 @@ const capFolderPersist = 32
 
 // pickDirPersist is bit 31 of ItemPickDirectories's limit word requesting a persistable SAF read grant (Protocol.PICK_DIR_PERSIST); older runtimes ignore the limit word.
 const pickDirPersist = 1 << 31
+
+// pickDirWrite is bit 30 of ItemPickDirectories's limit word asking for a grant that writes, persisted for writing too with pickDirPersist (Protocol.PICK_DIR_WRITE); older runtimes ignore it.
+const pickDirWrite = 1 << 30
 
 // capFetchNoRedirect is the fourth capability byte's bit for a runtime that honors fetchNoRedirect in Downloads.java without following HTTP redirects (Protocol.CAP_FETCH_NO_REDIRECT): without it, Go refuses checked image fetches rather than letting HttpURLConnection follow redirects unchecked.
 const capFetchNoRedirect = 64

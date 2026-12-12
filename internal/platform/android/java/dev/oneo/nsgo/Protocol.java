@@ -449,6 +449,8 @@ final class Protocol {
     static final int CAP_HEADER_SEARCH = 64;
     /** The environment's sixth capability byte's bit for an embedded runtime with an NsgoBillingBridge registered (capPurchases in protocol.go). */
     static final int CAP_PURCHASES = 128;
+    /** The environment's seventh capability byte's bit for a runtime that writes into picked document trees: FOLDER_CREATE, FOLDER_OPEN_WRITE, FOLDER_WRITE, FOLDER_RENAME and FOLDER_DELETE, PICK_DIR_WRITE and the writable flag of a picked or reopened tree (capFolderWrite in protocol.go). */
+    static final int CAP_FOLDER_WRITE = 1;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -675,8 +677,15 @@ final class Protocol {
     static final int FOLDER_CLOSE = 4;
     static final int FOLDER_REOPEN = 5;
     static final int FOLDER_RELEASE = 6;
+    static final int FOLDER_CREATE = 7;
+    static final int FOLDER_OPEN_WRITE = 8;
+    static final int FOLDER_WRITE = 9;
+    static final int FOLDER_RENAME = 10;
+    static final int FOLDER_DELETE = 11;
     /** Flag bit on ITEM_PICK_DIRECTORIES's limit word requesting a persistable read grant. */
     static final int PICK_DIR_PERSIST = 1 << 31;
+    /** Flag bit on ITEM_PICK_DIRECTORIES's limit word asking for a grant that writes, persisted for writing too with PICK_DIR_PERSIST. */
+    static final int PICK_DIR_WRITE = 1 << 30;
 
     // What a FETCH message asks and the parts of a FETCHED, as fetch.go
     // has them.

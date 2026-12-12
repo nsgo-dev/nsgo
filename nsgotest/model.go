@@ -1184,32 +1184,35 @@ func (a *App) apply(b *driver.MountBatch) {
 			if a.PickDirectories != nil {
 				dirs = a.PickDirectories(pick)
 			}
-			a.recordPersistedDirectories(pick.Persist, dirs)
+			a.recordPersistedDirectories(*it.Directories(), dirs)
 			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: dirs})
 		case driver.ItemOpenDirectory:
+			// The app's token, which a test saved and compares.
+			token := driver.DirectoryToken(it.Value, it.On)
 			ev := driver.Event{Kind: driver.EventFiles, Count: it.Count}
 			if a.OpenDirectory != nil {
-				dir, err := a.OpenDirectory(it.Value)
+				dir, err := a.OpenDirectory(token)
 				if err != nil {
 					ev.Text = err.Error()
 				} else {
+					// The core marks the token again from On.
+					dir.Token, _ = driver.ParseDirectoryToken(dir.Token)
 					ev.Data = dir
 				}
-			} else if dir, ok := a.PersistedDirectories[it.Value]; ok {
-				if dir.Token == "" {
-					dir.Token = it.Value
-				}
+			} else if dir, ok := a.PersistedDirectories[token]; ok {
+				dir.Token = it.Value
 				ev.Data = dir
 			} else {
 				ev.Text = "directory grant is no longer held"
 			}
 			a.post(ev)
 		case driver.ItemReleaseDirectory:
-			a.ReleasedDirectories = append(a.ReleasedDirectories, it.Value)
-			delete(a.PersistedDirectories, it.Value)
+			token := driver.DirectoryToken(it.Value, it.On)
+			a.ReleasedDirectories = append(a.ReleasedDirectories, token)
+			delete(a.PersistedDirectories, token)
 			ev := driver.Event{Kind: driver.EventFiles, Count: it.Count}
 			if a.ReleaseDirectory != nil {
-				if err := a.ReleaseDirectory(it.Value); err != nil {
+				if err := a.ReleaseDirectory(token); err != nil {
 					ev.Text = err.Error()
 				}
 			}
@@ -2743,8 +2746,9 @@ func (v *View) setValue(text string) {
 	v.Text = text
 }
 
-func (a *App) recordPersistedDirectories(persist bool, dirs []driver.Directory) {
-	if !persist {
+// recordPersistedDirectories keeps the folders a pick with Persist answered, by the token the app gets for each, as the platform would its grants.
+func (a *App) recordPersistedDirectories(r driver.DirectoriesRequest, dirs []driver.Directory) {
+	if !r.Persist {
 		return
 	}
 	for i := range dirs {
@@ -2755,7 +2759,7 @@ func (a *App) recordPersistedDirectories(persist bool, dirs []driver.Directory) 
 			if a.PersistedDirectories == nil {
 				a.PersistedDirectories = map[string]driver.Directory{}
 			}
-			a.PersistedDirectories[dirs[i].Token] = dirs[i]
+			a.PersistedDirectories[driver.FinishDirectory(dirs[i], r.Write).Token] = dirs[i]
 		}
 	}
 }

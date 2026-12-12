@@ -1512,6 +1512,78 @@ func TestPersistentDirectoryLifecycle(t *testing.T) {
 	}
 }
 
+// TestWritableDirectoryLifecycle checks that a folder a test answers a pick with Write by, a temporary one, takes the writes an app receiving files makes, and that its token reopens it for writing.
+func TestWritableDirectoryLifecycle(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	dir := t.TempDir()
+	var token string
+	var writeErr, openErr, relErr error
+	var reopened core.Directory
+	receive := func(d core.Directory) error {
+		w, err := d.Create("a.part")
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write([]byte("payload")); err != nil {
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		return d.Rename("a.part", "a")
+	}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Height: core.Pt(60)},
+			Children: []core.Node{
+				core.View{TestID: "pick", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+					cx.PickDirectories(core.PickDirectoriesOptions{Persist: true, Write: true}, func(dirs []core.Directory, err error) {
+						if err == nil && len(dirs) == 1 {
+							token = dirs[0].Token
+							writeErr = receive(dirs[0])
+						}
+					})
+				}},
+				core.View{TestID: "open", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+					cx.OpenDirectory(token, func(d core.Directory, err error) { reopened, openErr = d, err })
+				}},
+				core.View{TestID: "release", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+					cx.ReleaseDirectory(token, func(err error) { relErr = err })
+				}},
+			},
+		}
+	})
+	app.PickDirectories = func(r DirectoryPick) []core.Directory {
+		if !r.Write || !r.Persist {
+			t.Errorf("DirectoryPick = %+v, want Write and Persist", r)
+		}
+		return []core.Directory{{Name: "Inbox", Path: dir}}
+	}
+	app.Press("id:pick")
+	if writeErr != nil || token == "" {
+		t.Fatalf("after pick: token=%q err=%v", token, writeErr)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "a")); err != nil || string(got) != "payload" {
+		t.Fatalf("the received file reads %q, %v", got, err)
+	}
+	if _, ok := app.PersistedDirectories[token]; !ok {
+		t.Fatalf("PersistedDirectories = %v, want the app's token %q", app.PersistedDirectories, token)
+	}
+	app.Press("id:open")
+	if openErr != nil || !reopened.Writable || reopened.Token != token {
+		t.Fatalf("after open: %+v, %v", reopened, openErr)
+	}
+	if err := reopened.Remove("a"); err != nil {
+		t.Fatalf("Remove in the reopened folder: %v", err)
+	}
+	app.Press("id:release")
+	if relErr != nil || !slices.Equal(app.ReleasedDirectories, []string{token}) {
+		t.Fatalf("after release: err=%v released=%v", relErr, app.ReleasedDirectories)
+	}
+}
+
 func TestFileSaveRecordsRequestBytes(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

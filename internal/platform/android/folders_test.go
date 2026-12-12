@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ type fakeFolderDoc struct {
 
 type fakeFolderBridge struct {
 	handles bool
+	writes  bool
 
 	mu         sync.Mutex
 	children   map[string][]fakeFolderDoc
@@ -39,6 +41,7 @@ type fakeFolderBridge struct {
 	persisted  map[string]struct {
 		name   string
 		rootID string
+		writes bool
 	}
 }
 
@@ -53,11 +56,26 @@ func newFakeFolderBridge(handles bool) *fakeFolderBridge {
 		persisted: map[string]struct {
 			name   string
 			rootID string
+			writes bool
 		}{},
 	}
 }
 
 func (b *fakeFolderBridge) supportsFolderHandles() bool { return b.handles }
+
+func (b *fakeFolderBridge) supportsFolderWrite() bool { return b.writes }
+
+// parentOf finds the folder document holding id, as a provider's tree does.
+func (b *fakeFolderBridge) parentOf(id string) (string, int) {
+	for parent, docs := range b.children {
+		for i, d := range docs {
+			if d.id == id {
+				return parent, i
+			}
+		}
+	}
+	return "", -1
+}
 
 func (b *fakeFolderBridge) askFolder(op byte, write func(w *writer)) (*reader, error) {
 	var req writer
@@ -85,7 +103,9 @@ func (b *fakeFolderBridge) askFolder(op byte, write func(w *writer)) (*reader, e
 			} else {
 				out.byte(0)
 			}
-			if e.sized {
+			if data, ok := b.docs[e.id]; ok && e.sized {
+				out.u64(uint64(len(data)))
+			} else if e.sized {
 				out.u64(uint64(len(e.data)))
 			} else {
 				var unknown int64 = -1
@@ -124,6 +144,67 @@ func (b *fakeFolderBridge) askFolder(op byte, write func(w *writer)) (*reader, e
 		out.str(entry.name)
 		out.str(token)
 		out.str(entry.rootID)
+		if b.writes {
+			out.flags(entry.writes)
+		}
+	case folderCreate:
+		_ = in.str() // tree URI
+		parent, mime, name := in.str(), in.str(), in.str()
+		id := parent + "/" + name
+		b.children[parent] = append(b.children[parent], fakeFolderDoc{name: name, id: id, dir: mime == mimeDir, sized: true})
+		if mime != mimeDir {
+			b.docs[id] = nil
+		}
+		out.str(id)
+		out.str(name)
+	case folderOpenWrite:
+		_ = in.str() // tree URI
+		id := in.str()
+		if _, ok := b.docs[id]; !ok {
+			return nil, fmt.Errorf("missing document %s", id)
+		}
+		b.docs[id] = nil
+		h := b.nextHandle
+		b.nextHandle++
+		b.open[h] = id
+		out.u32(h)
+	case folderWrite:
+		h := in.u32()
+		id, ok := b.open[h]
+		if !ok {
+			return nil, fmt.Errorf("document handle %d is closed", h)
+		}
+		b.docs[id] = append(b.docs[id], in.bytes()...)
+	case folderRename:
+		_ = in.str() // tree URI
+		id, name := in.str(), in.str()
+		parent, i := b.parentOf(id)
+		if i < 0 {
+			return nil, fmt.Errorf("missing document %s", id)
+		}
+		d := &b.children[parent][i]
+		newID := parent + "/" + name
+		d.name, d.id = name, newID
+		if data, ok := b.docs[id]; ok {
+			delete(b.docs, id)
+			b.docs[newID] = data
+		}
+		if kids, ok := b.children[id]; ok {
+			delete(b.children, id)
+			b.children[newID] = kids
+		}
+		out.str(newID)
+		out.str(name)
+	case folderDelete:
+		_ = in.str() // tree URI
+		id := in.str()
+		parent, i := b.parentOf(id)
+		if i < 0 {
+			return nil, fmt.Errorf("missing document %s", id)
+		}
+		b.children[parent] = slices.Delete(b.children[parent], i, i+1)
+		delete(b.docs, id)
+		delete(b.children, id)
 	case folderRelease:
 		token := in.str()
 		delete(b.persisted, token)
@@ -176,6 +257,12 @@ func TestFolderHandlesCapabilityBit(t *testing.T) {
 		{"FOLDER_CLOSE", folderClose},
 		{"FOLDER_REOPEN", folderReopen},
 		{"FOLDER_RELEASE", folderRelease},
+		{"FOLDER_CREATE", folderCreate},
+		{"FOLDER_OPEN_WRITE", folderOpenWrite},
+		{"FOLDER_WRITE", folderWrite},
+		{"FOLDER_RENAME", folderRename},
+		{"FOLDER_DELETE", folderDelete},
+		{"CAP_FOLDER_WRITE", capFolderWrite},
 	}
 	for _, c := range checks {
 		re := regexp.MustCompile(`static final int ` + c.name + ` = (\d+);`)
@@ -186,6 +273,9 @@ func TestFolderHandlesCapabilityBit(t *testing.T) {
 	if !strings.Contains(string(protocol), "static final int PICK_DIR_PERSIST = 1 << 31;") {
 		t.Fatal("Protocol.java does not define PICK_DIR_PERSIST = 1 << 31")
 	}
+	if pickDirWrite != 1<<30 || !strings.Contains(string(protocol), "static final int PICK_DIR_WRITE = 1 << 30;") {
+		t.Fatal("Protocol.java does not define PICK_DIR_WRITE = 1 << 30 as protocol.go does")
+	}
 	view, err := os.ReadFile("java/dev/oneo/nsgo/NsgoView.java")
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +285,9 @@ func TestFolderHandlesCapabilityBit(t *testing.T) {
 	}
 	if !strings.Contains(string(view), "Protocol.CAP_FOLDER_PERSIST") {
 		t.Fatal("NsgoView.java does not advertise Protocol.CAP_FOLDER_PERSIST")
+	}
+	if !strings.Contains(string(view), "d.writeByte(Protocol.CAP_FOLDER_WRITE);") {
+		t.Fatal("NsgoView.java does not advertise Protocol.CAP_FOLDER_WRITE on the seventh capability byte")
 	}
 
 	for _, c := range []struct {
@@ -411,6 +504,7 @@ func TestAndroidFolderPersistAndMediaURI(t *testing.T) {
 	b.persisted[treeURI] = struct {
 		name   string
 		rootID string
+		writes bool
 	}{name: "Music", rootID: rootID}
 
 	// Legacy 3-field line (without Persist) has empty Token; 4-field persisted line carries Token.
@@ -466,5 +560,102 @@ func TestAndroidFolderPersistAndMediaURI(t *testing.T) {
 	// Release is idempotent.
 	if err := releaseFolder(b, treeURI); err != nil {
 		t.Fatalf("second releaseFolder: %v", err)
+	}
+}
+
+// TestAndroidFolderWrites runs what an app receiving a file into a picked folder does through the msgFolder ops Java answers: a .part file created, written across chunks, renamed over a stale copy and listed; then the persisted grant reopens writable only while it writes.
+func TestAndroidFolderWrites(t *testing.T) {
+	const treeURI = "content://com.android.externalstorage.documents/tree/primary%3ADownload"
+	const rootID = "primary:Download"
+	b := newFakeFolderBridge(true)
+	b.writes = true
+	b.children[rootID] = []fakeFolderDoc{{name: "a", id: rootID + "/a", sized: true}}
+	b.docs[rootID+"/a"] = []byte("stale")
+	b.persisted[treeURI] = struct {
+		name   string
+		rootID string
+		writes bool
+	}{name: "Download", rootID: rootID, writes: true}
+
+	dirs := parseFolders(b, "Download\t"+treeURI+"\t"+rootID+"\t"+treeURI+"\t1\n"+"Read\t"+treeURI+"\t"+rootID+"\t\t0\n")
+	if len(dirs) != 2 || !dirs[0].Writable || dirs[0].Token != treeURI || dirs[1].Writable || dirs[1].Token != "" {
+		t.Fatalf("parseFolders = %+v", dirs)
+	}
+	d := driver.FinishDirectory(dirs[0], true)
+	if d.Token != "rw:"+treeURI {
+		t.Fatalf("the app's token = %q", d.Token)
+	}
+	payload := bytes.Repeat([]byte("0123456789abcdef"), (2*folderChunk+100)/16)
+	w, err := d.Create("a.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.Write(payload); err != nil || n != len(payload) {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if b.opCounts[folderWrite] != 3 {
+		t.Errorf("a %d-byte write took %d messages, want 3 of at most a chunk", len(payload), b.opCounts[folderWrite])
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("x")); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("Write after Close = %v, want ErrClosed", err)
+	}
+	if len(b.open) != 0 {
+		t.Fatalf("leaked %d handles", len(b.open))
+	}
+	if err := d.Rename("a.part", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fs.ReadFile(d, "a"); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("the received file reads %d bytes, %v", len(got), err)
+	}
+	if b.opCounts[folderDelete] != 1 {
+		t.Errorf("the stale copy was deleted %d times, want once", b.opCounts[folderDelete])
+	}
+	if err := d.Mkdir("sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Remove("sub"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := d.ReadDir("."); err != nil || len(entries) != 1 || entries[0].Name() != "a" {
+		t.Fatalf("the folder holds %v, %v", entries, err)
+	}
+
+	// The reopened grant says whether it writes.
+	reopened, err := reopenFolder(b, treeURI)
+	if err != nil || !reopened.Writable {
+		t.Fatalf("reopened = %+v, %v", reopened, err)
+	}
+	entry := b.persisted[treeURI]
+	entry.writes = false
+	b.persisted[treeURI] = entry
+	if reopened, err = reopenFolder(b, treeURI); err != nil || reopened.Writable {
+		t.Fatalf("reopened without a write grant = %+v, %v", reopened, err)
+	}
+	if _, err := driver.FinishDirectory(reopened, true).Create("b"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Create in a folder whose grant reads only = %v, want ErrPermission", err)
+	}
+
+	// A runtime built before capFolderWrite never writes, whatever its lines say.
+	old := newFakeFolderBridge(true)
+	if dirs := parseFolders(old, "Download\t"+treeURI+"\t"+rootID+"\t"+treeURI+"\t1\n"); len(dirs) != 1 || dirs[0].Writable {
+		t.Fatalf("parseFolders on an older runtime = %+v", dirs)
+	}
+}
+
+// TestSeventhCapabilityByte checks that the environment's seventh capability byte follows the sixth, and that a runtime that ends at the sixth has none of its bits.
+func TestSeventhCapabilityByte(t *testing.T) {
+	for _, c := range []struct {
+		tail []byte
+		want byte
+	}{{nil, 0}, {[]byte{capPurchases}, 0}, {[]byte{0, capFolderWrite}, capFolderWrite}} {
+		r := reader{c.tail}
+		readSixthCapabilities(&r)
+		if got := readSeventhCapabilities(&r); got != c.want {
+			t.Errorf("tail %v: seventh = %d, want %d", c.tail, got, c.want)
+		}
 	}
 }

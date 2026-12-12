@@ -436,7 +436,7 @@ func pickedFolders(urls objc.ID, limit int, persist bool) []driver.Directory {
 			scoped := objc.Send[bool](u, sel("startAccessingSecurityScopedResource"))
 			d := driver.Directory{Name: apple.GoString(u.Send(sel("lastPathComponent"))), Path: apple.GoString(u.Send(sel("path")))}
 			if persist {
-				if token, ok := apple.CreateDirectoryBookmark(u, false); ok {
+				if token, ok := apple.CreateDirectoryBookmark(u, false, true); ok {
 					d.Token = token
 					apple.TrackScopedDirectory(token, u, scoped)
 				}

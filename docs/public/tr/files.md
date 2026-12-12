@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` bir QR kodu veya barkodu tarar; metnini güvenilmez sayın. `NSCameraUsageDescription` ve Android'in `CAMERA` iznini gerektirir.
 - `cx.PickFiles` dosya, `cx.PickDirectories` klasör seçer; `cx.SaveFile` bir kaydetme iletişim kutusu gösterir. `SaveOptions.Accept` yazmadan önce bir hedefi reddedebilir.
 - `PickDirectoriesOptions.Persist`, bir klasöre erişimi açılışlar arasında korur: `Token`'ını kaydedin, sonra `cx.OpenDirectory` ile yeniden açın.
+- `PickDirectoriesOptions.Write`, uygulamanın `Directory`'nin `Create`, `Mkdir`, `Rename` ve `Remove` yöntemleriyle klasöre yazmasını sağlar; klasörün `Path`'i olmayan Android'de de çalışır, ancak orada bunları uygulamanın goroutine'i dışında çağırın ve yalnızca aynı klasör içinde yeniden adlandırın. `Write` olmadan `fs.ErrPermission` ile başarısız olurlar ve web bir klasöre yazamaz.
 - `cx.PickScreenColor` ekranın herhangi bir yerinden renk seçer.
 
 Testler seçicileri sistem arayüzünün yerine `app.PickImages`, `app.PickFiles` ve benzerleriyle yanıtlar.

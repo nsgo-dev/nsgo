@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` 扫描二维码或条形码；请把扫到的文字当作不可信输入。需要 `NSCameraUsageDescription` 和 Android 的 `CAMERA` 权限。
 - `cx.PickFiles` 选择文件，`cx.PickDirectories` 选择文件夹，`cx.SaveFile` 显示保存对话框。`SaveOptions.Accept` 可以在写入前拒绝某个位置。
 - `PickDirectoriesOptions.Persist` 在多次启动之间保留文件夹的访问权限：保存它的 `Token`，之后用 `cx.OpenDirectory` 重新打开。
+- `PickDirectoriesOptions.Write` 让应用用 `Directory` 的 `Create`、`Mkdir`、`Rename` 和 `Remove` 写入文件夹，在文件夹没有 `Path` 的 Android 上也可以用；在 Android 上要在应用的 goroutine 之外调用，并且只能在同一文件夹内重命名。没有 `Write` 时它们返回 `fs.ErrPermission`，Web 不能写入文件夹。
 - `cx.PickScreenColor` 从屏幕任意位置取色。
 
 测试通过 `app.PickImages`、`app.PickFiles` 等代替系统界面应答选择器。

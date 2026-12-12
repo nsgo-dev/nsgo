@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` quét mã QR hoặc mã vạch; hãy coi văn bản của nó là không tin cậy. Nó cần `NSCameraUsageDescription` và quyền `CAMERA` của Android.
 - `cx.PickFiles` chọn tệp, `cx.PickDirectories` chọn thư mục, và `cx.SaveFile` hiện hộp thoại lưu. `SaveOptions.Accept` có thể từ chối một đích trước khi ghi.
 - `PickDirectoriesOptions.Persist` giữ quyền truy cập thư mục qua các lần mở: lưu `Token` của nó, rồi mở lại bằng `cx.OpenDirectory`.
+- `PickDirectoriesOptions.Write` cho phép ứng dụng ghi vào thư mục bằng `Create`, `Mkdir`, `Rename` và `Remove` của `Directory`, kể cả trên Android, nơi thư mục không có `Path`; ở đó, hãy gọi chúng ngoài goroutine của ứng dụng và chỉ đổi tên trong cùng một thư mục. Không có `Write` chúng thất bại với `fs.ErrPermission`, và web không thể ghi vào thư mục.
 - `cx.PickScreenColor` lấy màu ở bất kỳ đâu trên màn hình.
 
 Kiểm thử trả lời bộ chọn thay cho giao diện hệ thống, qua `app.PickImages`, `app.PickFiles` và các hàm tương tự.

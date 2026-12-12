@@ -2,6 +2,7 @@ package android
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/url"
@@ -21,7 +22,16 @@ const (
 	folderClose      = 4
 	folderReopen     = 5
 	folderRelease    = 6
+	// The writes, on runtimes with capFolderWrite.
+	folderCreate    = 7
+	folderOpenWrite = 8
+	folderWrite     = 9
+	folderRename    = 10
+	folderDelete    = 11
 )
+
+// mimeDir is the media type DocumentsContract gives a folder (Document.MIME_TYPE_DIR), which folderCreate takes to make one.
+const mimeDir = "vnd.android.document/directory"
 
 // folderChunk is the most bytes one read asks for.
 const folderChunk = 1 << 20
@@ -30,6 +40,7 @@ const folderChunk = 1 << 20
 type folderBridge interface {
 	askFolder(op byte, write func(w *writer)) (*reader, error)
 	supportsFolderHandles() bool
+	supportsFolderWrite() bool
 }
 
 // tree reads a document tree through Java, each entry's handle its documentRef.
@@ -39,7 +50,13 @@ type tree struct {
 	rootID string
 }
 
-var _ driver.FolderMediaSource = tree{}
+var (
+	_ driver.FolderMediaSource = tree{}
+	_ driver.FolderWriteSource = tree{}
+)
+
+// errNoFolderWrite is what writing fails with on a runtime built before capFolderWrite, whose folders are never Writable.
+var errNoFolderWrite = fmt.Errorf("this Android runtime does not write into picked folders: %w", errors.ErrUnsupported)
 
 func (t tree) MediaURI(_ string, e driver.FolderEntry) (string, error) {
 	ref, ok := e.Handle.(documentRef)
@@ -310,8 +327,123 @@ func (d *document) Close() error {
 	return nil
 }
 
-// parseFolders decodes the tab-separated lines Java's Services.pickedTree writes:
-// name, tree URI, root document ID, and optionally the persisted grant token.
+// create makes a document of mime named name in the folder dir: a file, or a folder for mimeDir.
+func (t tree) create(dir driver.FolderEntry, name, mime string) (driver.FolderEntry, error) {
+	if !t.bridge.supportsFolderWrite() {
+		return driver.FolderEntry{}, errNoFolderWrite
+	}
+	r, err := t.bridge.askFolder(folderCreate, func(w *writer) {
+		w.str(t.uri)
+		w.str(dir.Handle.(documentRef).id)
+		w.str(mime)
+		w.str(name)
+	})
+	if err != nil {
+		return driver.FolderEntry{}, err
+	}
+	id, got := r.str(), r.str()
+	return driver.FolderEntry{Name: got, Dir: mime == mimeDir, Handle: documentRef{id: id, sized: mime != mimeDir}}, nil
+}
+
+// Create makes an empty file of the type its name's extension says, so a provider that appends the extension of a file's type to its name has none to add.
+func (t tree) Create(dir driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	return t.create(dir, name, driver.MIMEForFile(name))
+}
+
+func (t tree) Mkdir(dir driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	return t.create(dir, name, mimeDir)
+}
+
+func (t tree) OpenWriter(e driver.FolderEntry) (io.WriteCloser, error) {
+	if !t.bridge.supportsFolderWrite() {
+		return nil, errNoFolderWrite
+	}
+	r, err := t.bridge.askFolder(folderOpenWrite, func(w *writer) {
+		w.str(t.uri)
+		w.str(e.Handle.(documentRef).id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &documentWriter{bridge: t.bridge, handle: r.u32()}, nil
+}
+
+func (t tree) Rename(e driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	if !t.bridge.supportsFolderWrite() {
+		return driver.FolderEntry{}, errNoFolderWrite
+	}
+	r, err := t.bridge.askFolder(folderRename, func(w *writer) {
+		w.str(t.uri)
+		w.str(e.Handle.(documentRef).id)
+		w.str(name)
+	})
+	if err != nil {
+		return driver.FolderEntry{}, err
+	}
+	ref := e.Handle.(documentRef)
+	// A provider whose IDs are paths gives the document a new ID.
+	ref.id = r.str()
+	e.Name, e.Handle = r.str(), ref
+	return e, nil
+}
+
+func (t tree) Remove(e driver.FolderEntry) error {
+	if !t.bridge.supportsFolderWrite() {
+		return errNoFolderWrite
+	}
+	_, err := t.bridge.askFolder(folderDelete, func(w *writer) {
+		w.str(t.uri)
+		w.str(e.Handle.(documentRef).id)
+	})
+	return err
+}
+
+// documentWriter writes a document of a tree through the output stream Java keeps open under handle, a chunk a message.
+type documentWriter struct {
+	bridge folderBridge
+	handle uint32
+
+	mu     sync.Mutex
+	closed bool
+}
+
+func (d *documentWriter) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return 0, fs.ErrClosed
+	}
+	var n int
+	for len(p) > 0 {
+		chunk := p[:min(len(p), folderChunk)]
+		if _, err := d.bridge.askFolder(folderWrite, func(w *writer) {
+			w.u32(d.handle)
+			w.u32(uint32(len(chunk)))
+			w.buf = append(w.buf, chunk...)
+		}); err != nil {
+			return n, err
+		}
+		n += len(chunk)
+		p = p[len(chunk):]
+	}
+	return n, nil
+}
+
+// Close closes the document's stream, reporting a write the provider failed to finish.
+func (d *documentWriter) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil
+	}
+	d.closed = true
+	_, err := d.bridge.askFolder(folderClose, func(w *writer) {
+		w.u32(d.handle)
+	})
+	return err
+}
+
+// parseFolders decodes the tab-separated lines Java's Services.pickedTree writes: name, tree URI, root document ID, and optionally the persisted grant token and whether the grant writes ("1").
 func parseFolders(bridge folderBridge, data string) []driver.Directory {
 	var dirs []driver.Directory
 	for line := range strings.SplitSeq(data, "\n") {
@@ -323,9 +455,10 @@ func parseFolders(bridge folderBridge, data string) []driver.Directory {
 		if len(f) >= 4 {
 			token = f[3]
 		}
+		writable := len(f) >= 5 && f[4] == "1" && bridge.supportsFolderWrite()
 		src := tree{bridge: bridge, uri: f[1], rootID: f[2]}
 		root := driver.FolderEntry{Handle: documentRef{id: f[2]}}
-		dirs = append(dirs, driver.Directory{Name: f[0], Token: token, FS: driver.FolderFS(src, root)})
+		dirs = append(dirs, driver.Directory{Name: f[0], Token: token, FS: driver.FolderFS(src, root), Writable: writable})
 	}
 	return dirs
 }
@@ -345,9 +478,11 @@ func reopenFolder(bridge folderBridge, token string) (driver.Directory, error) {
 	if treeURI == "" || rootID == "" {
 		return driver.Directory{}, errors.New("android: incomplete reopened directory reply")
 	}
+	// A runtime with capFolderWrite says whether the persisted grant writes.
+	writable := len(r.buf) > 0 && r.byte() != 0 && bridge.supportsFolderWrite()
 	src := tree{bridge: bridge, uri: treeURI, rootID: rootID}
 	root := driver.FolderEntry{Handle: documentRef{id: rootID}}
-	return driver.Directory{Name: name, Token: treeURI, FS: driver.FolderFS(src, root)}, nil
+	return driver.Directory{Name: name, Token: treeURI, FS: driver.FolderFS(src, root), Writable: writable}, nil
 }
 
 // releaseFolder asks Java's Services.releaseTree to drop a persisted SAF grant.

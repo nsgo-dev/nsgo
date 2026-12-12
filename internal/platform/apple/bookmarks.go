@@ -33,11 +33,8 @@ var (
 	scopedDirs   = map[string]scopedDirectory{}
 )
 
-// CreateDirectoryBookmark encodes a persistent bookmark token for an NSURL
-// directory. On macOS it requests a read-only app-scoped security-scoped
-// bookmark first and falls back to a standard bookmark in unsandboxed builds;
-// on iOS it creates a standard security-scoped bookmark (options 0).
-func CreateDirectoryBookmark(url objc.ID, macOS bool) (string, bool) {
+// CreateDirectoryBookmark encodes a persistent bookmark token for an NSURL directory. On macOS it requests an app-scoped security-scoped bookmark first, read-only unless write asks for writing, and falls back to a standard bookmark in unsandboxed builds; on iOS it creates a standard security-scoped bookmark (options 0), which writes.
+func CreateDirectoryBookmark(url objc.ID, macOS, write bool) (string, bool) {
 	if url == 0 {
 		return "", false
 	}
@@ -48,7 +45,11 @@ func CreateDirectoryBookmark(url objc.ID, macOS bool) (string, bool) {
 	}
 	var data objc.ID
 	if macOS {
-		data = create(bookmarkCreationWithSecurityScope | bookmarkCreationSecurityScopeAllowOnlyReadOnly)
+		opts := bookmarkCreationWithSecurityScope
+		if !write {
+			opts |= bookmarkCreationSecurityScopeAllowOnlyReadOnly
+		}
+		data = create(opts)
 		if data == 0 {
 			data = create(0)
 		}
@@ -84,10 +85,8 @@ func TrackScopedDirectory(token string, url objc.ID, scoped bool) {
 	}
 }
 
-// OpenDirectoryBookmark resolves a bookmark token created by
-// CreateDirectoryBookmark, activates its security-scoped resource, verifies
-// the directory is still accessible and refreshes stale bookmarks.
-func OpenDirectoryBookmark(token string, macOS bool) (driver.Directory, error) {
+// OpenDirectoryBookmark resolves a bookmark token created by CreateDirectoryBookmark, activates its security-scoped resource, verifies the directory is still accessible and refreshes stale bookmarks, for writing when write says the token was made for it.
+func OpenDirectoryBookmark(token string, macOS, write bool) (driver.Directory, error) {
 	raw, err := base64.StdEncoding.DecodeString(token)
 	if err != nil || len(raw) == 0 {
 		return driver.Directory{}, errors.New("apple: invalid directory bookmark token")
@@ -130,7 +129,7 @@ func OpenDirectoryBookmark(token string, macOS bool) (driver.Directory, error) {
 		return driver.Directory{}, errors.New("apple: bookmarked path is not a directory")
 	}
 	if stale {
-		if fresh, ok := CreateDirectoryBookmark(url, macOS); ok {
+		if fresh, ok := CreateDirectoryBookmark(url, macOS, write); ok {
 			token = fresh
 		}
 	}
@@ -158,10 +157,9 @@ func ReleaseDirectoryBookmark(token string) {
 	}
 }
 
-// HandleOpenDirectory resolves a persisted bookmark token and dispatches the
-// EventFiles reply to dispatch.
-func HandleOpenDirectory(token string, id uint32, macOS bool, dispatch func(driver.Event)) {
-	dir, err := OpenDirectoryBookmark(token, macOS)
+// HandleOpenDirectory resolves a persisted bookmark token, made for writing when write says so, and dispatches the EventFiles reply to dispatch.
+func HandleOpenDirectory(token string, write bool, id uint32, macOS bool, dispatch func(driver.Event)) {
+	dir, err := OpenDirectoryBookmark(token, macOS, write)
 	ev := driver.Event{Kind: driver.EventFiles, Count: id}
 	if err != nil {
 		ev.Text = err.Error()

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestDirectoryBookmarks(t *testing.T) {
@@ -22,12 +24,12 @@ func TestDirectoryBookmarks(t *testing.T) {
 	if url == 0 {
 		t.Fatal("NSURL fileURLWithPath:isDirectory: returned nil")
 	}
-	token, ok := CreateDirectoryBookmark(url, true)
+	token, ok := CreateDirectoryBookmark(url, true, false)
 	if !ok || token == "" {
 		t.Fatal("CreateDirectoryBookmark failed")
 	}
 
-	reopened, err := OpenDirectoryBookmark(token, true)
+	reopened, err := OpenDirectoryBookmark(token, true, false)
 	if err != nil {
 		t.Fatalf("OpenDirectoryBookmark: %v", err)
 	}
@@ -49,8 +51,31 @@ func TestDirectoryBookmarks(t *testing.T) {
 	ReleaseDirectoryBookmark(reopened.Token)
 	ReleaseDirectoryBookmark(reopened.Token)
 
+	// A bookmark made for writing reopens a folder the app writes into.
+	wtoken, ok := CreateDirectoryBookmark(url, true, true)
+	if !ok || wtoken == "" {
+		t.Fatal("CreateDirectoryBookmark for writing failed")
+	}
+	writable, err := OpenDirectoryBookmark(wtoken, true, true)
+	if err != nil {
+		t.Fatalf("OpenDirectoryBookmark for writing: %v", err)
+	}
+	defer ReleaseDirectoryBookmark(writable.Token)
+	wd := driver.FinishDirectory(writable, true)
+	w, err := wd.Create("a.part")
+	if err != nil {
+		t.Fatalf("Create in a folder reopened for writing: %v", err)
+	}
+	w.Close()
+	if err := wd.Rename("a.part", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+
 	// Invalid token fails cleanly.
-	if _, err := OpenDirectoryBookmark("not-a-valid-bookmark!!!", true); err == nil {
+	if _, err := OpenDirectoryBookmark("not-a-valid-bookmark!!!", true, false); err == nil {
 		t.Fatal("OpenDirectoryBookmark accepted invalid token")
 	}
 }

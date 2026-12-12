@@ -2,6 +2,7 @@ package driver
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"path"
@@ -44,12 +45,30 @@ type FolderMediaSource interface {
 	MediaURI(name string, e FolderEntry) (string, error)
 }
 
+// FolderWriteSource is implemented by a FolderSource that also writes into its folder, as Android's document trees do. Each call names the entries FolderFS found; FolderFS checks what exists and the names the platform gave.
+type FolderWriteSource interface {
+	// Create makes an empty file named name in the folder dir.
+	Create(dir FolderEntry, name string) (FolderEntry, error)
+	// Mkdir makes a folder named name in the folder dir.
+	Mkdir(dir FolderEntry, name string) (FolderEntry, error)
+	// OpenWriter opens the file e for writing from its start, truncating it.
+	OpenWriter(e FolderEntry) (io.WriteCloser, error)
+	// Rename gives e the name name in its folder.
+	Rename(e FolderEntry, name string) (FolderEntry, error)
+	// Remove removes the file or folder e, with what it holds.
+	Remove(e FolderEntry) error
+}
+
 // FolderFS reads the folder root through src. It remembers each listing
 // to find what a name opens, and lists a folder afresh whenever it is
-// read.
+// read. When src is a FolderWriteSource, the FS is a FolderWriter too.
 func FolderFS(src FolderSource, root FolderEntry) fs.FS {
 	root.Name, root.Dir = ".", true
-	return &folderFS{src: src, root: root, listed: map[string][]FolderEntry{}}
+	f := &folderFS{src: src, root: root, listed: map[string][]FolderEntry{}}
+	if w, ok := src.(FolderWriteSource); ok {
+		return &writableFolderFS{folderFS: f, w: w}
+	}
+	return f
 }
 
 type folderFS struct {
@@ -172,6 +191,190 @@ func (f *folderFS) list(name string, e FolderEntry) ([]FolderEntry, error) {
 	f.listed[name] = entries
 	f.mu.Unlock()
 	return entries, nil
+}
+
+// forget drops the listings of the folder at name and of the folders inside it, which a write changed.
+func (f *folderFS) forget(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for dir := range f.listed {
+		if dir == name || name == "." || strings.HasPrefix(dir, name+"/") {
+			delete(f.listed, dir)
+		}
+	}
+}
+
+// child finds the entry named base in the folder at dir, listing it afresh, as a write must see what is there now; the folder's own entry comes first.
+func (f *folderFS) child(op, dir, base string) (parent FolderEntry, e FolderEntry, found bool, err error) {
+	name := path.Join(dir, base)
+	parent, err = f.entry(op, dir)
+	if err != nil {
+		return parent, e, false, &fs.PathError{Op: op, Path: name, Err: underlying(err)}
+	}
+	if !parent.Dir {
+		return parent, e, false, &fs.PathError{Op: op, Path: name, Err: errNotDir}
+	}
+	entries, err := f.list(dir, parent)
+	if err != nil {
+		return parent, e, false, &fs.PathError{Op: op, Path: name, Err: err}
+	}
+	i, found := slices.BinarySearchFunc(entries, base, func(e FolderEntry, name string) int { return strings.Compare(e.Name, name) })
+	if found {
+		e = entries[i]
+	}
+	return parent, e, found, nil
+}
+
+func underlying(err error) error {
+	if pe, ok := err.(*fs.PathError); ok {
+		return pe.Err
+	}
+	return err
+}
+
+// writableFolderFS is a FolderFS whose source writes.
+type writableFolderFS struct {
+	*folderFS
+	w FolderWriteSource
+}
+
+var _ FolderWriter = (*writableFolderFS)(nil)
+
+var (
+	errIsDir    = errors.New("is a directory")
+	errNotEmpty = errors.New("directory not empty")
+	// errAcrossFolders is what renaming into another folder fails with, as a document tree renames a document only where it is.
+	errAcrossFolders = fmt.Errorf("renaming into another folder: %w", errors.ErrUnsupported)
+)
+
+// renamed checks that the platform gave e the name it was asked for, as a document provider may change one it cannot store or that clashes; undo, which takes e, puts things back when it did not.
+func renamed(op, name, want string, e FolderEntry, undo func(FolderEntry)) error {
+	if e.Name == want {
+		return nil
+	}
+	if undo != nil {
+		undo(e)
+	}
+	return &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("the folder named it %q: %w", e.Name, fs.ErrInvalid)}
+}
+
+func (f *writableFolderFS) Create(name string) (io.WriteCloser, error) {
+	dir, base := path.Split(name)
+	dir = path.Clean(dir)
+	parent, e, found, err := f.child("create", dir, base)
+	if err != nil {
+		return nil, err
+	}
+	if found && e.Dir {
+		return nil, &fs.PathError{Op: "create", Path: name, Err: errIsDir}
+	}
+	if !found {
+		e, err = f.w.Create(parent, base)
+		f.forget(dir)
+		if err != nil {
+			return nil, &fs.PathError{Op: "create", Path: name, Err: err}
+		}
+		if err := renamed("create", name, base, e, func(e FolderEntry) { f.w.Remove(e) }); err != nil {
+			return nil, err
+		}
+	}
+	w, err := f.w.OpenWriter(e)
+	if err != nil {
+		return nil, &fs.PathError{Op: "create", Path: name, Err: err}
+	}
+	return w, nil
+}
+
+func (f *writableFolderFS) Mkdir(name string) error {
+	dir, base := path.Split(name)
+	dir = path.Clean(dir)
+	parent, _, found, err := f.child("mkdir", dir, base)
+	if err != nil {
+		return err
+	}
+	if found {
+		return &fs.PathError{Op: "mkdir", Path: name, Err: fs.ErrExist}
+	}
+	e, err := f.w.Mkdir(parent, base)
+	f.forget(dir)
+	if err != nil {
+		return &fs.PathError{Op: "mkdir", Path: name, Err: err}
+	}
+	return renamed("mkdir", name, base, e, func(e FolderEntry) { f.w.Remove(e) })
+}
+
+func (f *writableFolderFS) Rename(oldname, newname string) error {
+	dir, oldbase := path.Split(oldname)
+	dir = path.Clean(dir)
+	newdir, newbase := path.Split(newname)
+	if path.Clean(newdir) != dir {
+		return &fs.PathError{Op: "rename", Path: oldname, Err: errAcrossFolders}
+	}
+	_, e, found, err := f.child("rename", dir, oldbase)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return &fs.PathError{Op: "rename", Path: oldname, Err: fs.ErrNotExist}
+	}
+	if oldbase == newbase {
+		return nil
+	}
+	_, target, found, err := f.child("rename", dir, newbase)
+	if err != nil {
+		return err
+	}
+	if found {
+		// A document provider never replaces: it would name the document "name (1)". Remove the file in the way first, as os.Rename replaces it.
+		if target.Dir || e.Dir {
+			return &fs.PathError{Op: "rename", Path: newname, Err: fs.ErrExist}
+		}
+		err := f.w.Remove(target)
+		f.forget(dir)
+		if err != nil {
+			return &fs.PathError{Op: "rename", Path: newname, Err: err}
+		}
+	}
+	ne, err := f.w.Rename(e, newbase)
+	f.forget(dir)
+	if e.Dir {
+		f.forget(oldname)
+	}
+	if err != nil {
+		return &fs.PathError{Op: "rename", Path: oldname, Err: err}
+	}
+	return renamed("rename", newname, newbase, ne, func(ne FolderEntry) { f.w.Rename(ne, oldbase) })
+}
+
+func (f *writableFolderFS) Remove(name string) error {
+	dir, base := path.Split(name)
+	dir = path.Clean(dir)
+	_, e, found, err := f.child("remove", dir, base)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return &fs.PathError{Op: "remove", Path: name, Err: fs.ErrNotExist}
+	}
+	if e.Dir {
+		// A document provider deletes a folder with what it holds; os.Remove removes only an empty one.
+		entries, err := f.list(name, e)
+		if err != nil {
+			return &fs.PathError{Op: "remove", Path: name, Err: err}
+		}
+		if len(entries) > 0 {
+			return &fs.PathError{Op: "remove", Path: name, Err: errNotEmpty}
+		}
+	}
+	err = f.w.Remove(e)
+	f.forget(dir)
+	if e.Dir {
+		f.forget(name)
+	}
+	if err != nil {
+		return &fs.PathError{Op: "remove", Path: name, Err: err}
+	}
+	return nil
 }
 
 func dirEntries(entries []FolderEntry) []fs.DirEntry {

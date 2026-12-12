@@ -182,7 +182,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     });
     /** Open document descriptors for picked folders, released on close or teardown. */
     private final FolderHandles folderHandles = new FolderHandles((tree, document) ->
-            Services.openDocument(getContext().getApplicationContext(), tree, document));
+            Services.openDocument(getContext().getApplicationContext(), tree, document), (tree, document) ->
+            Services.openWriteDocument(getContext().getApplicationContext(), tree, document));
     /** Nodes reporting presses outside them, on the UI thread. */
     private final ArrayList<Node> outside = new ArrayList<>();
     /** Mounted nodes with backdrop filters and the containers above them, which draw what is behind those nodes for them to blur, on the UI thread. */
@@ -1328,7 +1329,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return t;
         });
         final FolderHandles folderHandles = new FolderHandles((tree, document) ->
-                Services.openDocument(appContext, tree, document));
+                Services.openDocument(appContext, tree, document), (tree, document) ->
+                Services.openWriteDocument(appContext, tree, document));
         final Downloads downloads = new Downloads(engine::write);
         return new NsgoEngine.ProcessHandler() {
             @Override
@@ -2265,6 +2267,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
+            // The sixth capability byte's bits are all taken: a seventh ends the environment. Its bits: Protocol.CAP_FOLDER_WRITE.
+            d.writeByte(Protocol.CAP_FOLDER_WRITE);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2620,8 +2624,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return;
         }
         if (d.folder) {
-            String token = d.persist ? Services.persistTree(context, created, data) : "";
-            answerDocuments(d, Services.pickedTree(context, created, token), "", false);
+            String token = d.persist ? Services.persistTree(context, created, data, d.write) : "";
+            answerDocuments(d, Services.pickedTree(context, created, token, d.write && Services.grantsWrite(data)), "", false);
             return;
         }
         java.util.List<android.net.Uri> uris = Services.picked(data, d.limit);
@@ -3064,11 +3068,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         write(Protocol.ASSET_REPLY, bytes.toByteArray());
     }
-    /**
-     * Answers a FOLDER message off the reader thread: lists a folder of a
-     * tree the user picked, or opens, reads or closes its file, as folders.go
-     * asks, its answer after the request's number and an error, "" for none.
-     */
+    /** Answers a FOLDER message off the reader thread: lists a folder of a tree the user picked, opens, reads, writes or closes its file, or creates, renames or deletes a document in it, as folders.go asks, its answer after the request's number and an error, "" for none. */
     private void folder(DataInputStream in) {
         if (engine != null) answerFolder(getContext().getApplicationContext(), engine, folderHandles, in);
     }
@@ -3103,6 +3103,26 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     Services.reopenTree(context, Protocol.readString(in), b);
                 } else if (op == Protocol.FOLDER_RELEASE) {
                     Services.releaseTree(context, Protocol.readString(in));
+                } else if (op == Protocol.FOLDER_CREATE) {
+                    String tree = Protocol.readString(in), parent = Protocol.readString(in);
+                    String mime = Protocol.readString(in), name = Protocol.readString(in);
+                    Services.createDocument(context, tree, parent, mime, name, b);
+                } else if (op == Protocol.FOLDER_OPEN_WRITE) {
+                    String tree = Protocol.readString(in), document = Protocol.readString(in);
+                    b.writeInt(folderHandles.openWrite(tree, document));
+                } else if (op == Protocol.FOLDER_WRITE) {
+                    int handle = in.readInt();
+                    int n = in.readInt();
+                    if (n < 0 || n > Protocol.MAX_MESSAGE_SIZE) throw new IOException("invalid write length " + n);
+                    byte[] data = new byte[n];
+                    in.readFully(data);
+                    folderHandles.write(handle, data);
+                } else if (op == Protocol.FOLDER_RENAME) {
+                    String tree = Protocol.readString(in), document = Protocol.readString(in), name = Protocol.readString(in);
+                    Services.renameDocument(context, tree, document, name, b);
+                } else if (op == Protocol.FOLDER_DELETE) {
+                    String tree = Protocol.readString(in), document = Protocol.readString(in);
+                    Services.deleteDocument(context, tree, document);
                 } else {
                     String tree = Protocol.readString(in), document = Protocol.readString(in);
                     long off = in.readLong();
@@ -4937,9 +4957,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.ITEM_PICK_DIRECTORIES: {
                 long count = in.readInt() & 0xffffffffL;
-                // The tree picker picks one folder; bit 31 requests a persistable read grant.
-                boolean persist = (in.readInt() & Protocol.PICK_DIR_PERSIST) != 0;
-                startDocuments(new Services.Documents(count, 1, null, true, persist), a -> Services.startFolder(a, persist));
+                // The tree picker picks one folder; bit 31 requests a persistable read grant, bit 30 one that writes.
+                int flags = in.readInt();
+                boolean persist = (flags & Protocol.PICK_DIR_PERSIST) != 0, write = (flags & Protocol.PICK_DIR_WRITE) != 0;
+                startDocuments(new Services.Documents(count, 1, null, true, persist, write), a -> Services.startFolder(a, persist, write));
                 break;
             }
             case Protocol.ITEM_SAVE_FILE:

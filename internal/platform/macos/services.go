@@ -339,7 +339,7 @@ func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 			apple.ForEach(panel.Send(sel("URLs")), func(u objc.ID) {
 				d := driver.Directory{Path: apple.GoString(u.Send(sel("path")))}
 				if r.Persist {
-					if token, ok := apple.CreateDirectoryBookmark(u, true); ok {
+					if token, ok := apple.CreateDirectoryBookmark(u, true, r.Write); ok {
 						d.Token = token
 					}
 				}

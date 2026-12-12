@@ -433,7 +433,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 			if a.PickDirectories != nil {
 				dirs = a.PickDirectories(directoryPick(r))
 			}
-			a.recordPersistedDirectories(r.Persist, dirs)
+			a.recordPersistedDirectories(r, dirs)
 			done(dirs)
 		})
 	}

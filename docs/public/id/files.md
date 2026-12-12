@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` memindai kode QR atau barcode; anggap teksnya tidak tepercaya. Ia butuh `NSCameraUsageDescription` dan izin `CAMERA` Android.
 - `cx.PickFiles` memilih file, `cx.PickDirectories` memilih folder, dan `cx.SaveFile` menampilkan dialog simpan. `SaveOptions.Accept` bisa menolak tujuan sebelum menulis.
 - `PickDirectoriesOptions.Persist` mempertahankan akses ke folder antar-peluncuran: simpan `Token`-nya, lalu buka lagi dengan `cx.OpenDirectory`.
+- `PickDirectoriesOptions.Write` memungkinkan aplikasi menulis ke folder dengan `Create`, `Mkdir`, `Rename`, dan `Remove` milik `Directory`, juga di Android, tempat folder tidak punya `Path`; di sana, panggil di luar goroutine aplikasi dan ganti nama hanya di dalam satu folder. Tanpa `Write` semuanya gagal dengan `fs.ErrPermission`, dan web tidak bisa menulis ke folder.
 - `cx.PickScreenColor` mengambil warna dari mana pun di layar.
 
 Tes menjawab pemilih menggantikan antarmuka sistem, lewat `app.PickImages`, `app.PickFiles`, dan sejenisnya.

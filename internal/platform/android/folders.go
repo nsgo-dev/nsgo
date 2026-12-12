@@ -66,6 +66,8 @@ func (s *surface) askFolder(op byte, write func(w *writer)) (*reader, error) {
 
 func (s *surface) supportsFolderHandles() bool { return s.folderHandles.Load() }
 
+func (s *surface) supportsFolderWrite() bool { return s.folderWrite.Load() }
+
 // folderReply hands Java's answer to the read waiting for it.
 func (s *surface) folderReply(r *reader) {
 	f := &s.folders

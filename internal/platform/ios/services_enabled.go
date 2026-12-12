@@ -230,7 +230,7 @@ func (*surface) EnableFilePickers() {
 		case driver.ItemPickDirectories:
 			s.pickDirectories(*it.Directories(), it.Count)
 		case driver.ItemOpenDirectory:
-			apple.HandleOpenDirectory(it.Value, it.Count, false, s.engine.Dispatch)
+			apple.HandleOpenDirectory(it.Value, it.On, it.Count, false, s.engine.Dispatch)
 		case driver.ItemReleaseDirectory:
 			apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
 		case driver.ItemOpenFile:

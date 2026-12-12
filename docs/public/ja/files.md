@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` は QR コードやバーコードを読み取ります。読んだテキストは信頼できない入力として扱ってください。`NSCameraUsageDescription` と Android の `CAMERA` 権限が必要です。
 - `cx.PickFiles` はファイルを、`cx.PickDirectories` はフォルダを選び、`cx.SaveFile` は保存ダイアログを表示します。`SaveOptions.Accept` で書き込む前に保存先を拒否できます。
 - `PickDirectoriesOptions.Persist` は起動をまたいでフォルダへのアクセスを保ちます。`Token` を保存し、あとで `cx.OpenDirectory` で開き直します。
+- `PickDirectoriesOptions.Write` を付けると、`Directory` の `Create`、`Mkdir`、`Rename`、`Remove` でフォルダに書き込めます。フォルダに `Path` がない Android でも使えますが、アプリの goroutine の外で呼び、名前の変更は同じフォルダ内に限られます。`Write` がなければ `fs.ErrPermission` で失敗し、Web ではフォルダに書き込めません。
 - `cx.PickScreenColor` は画面のどこからでも色を取ります。
 
 テストでは `app.PickImages`、`app.PickFiles` などがシステムの UI の代わりにピッカーに答えます。

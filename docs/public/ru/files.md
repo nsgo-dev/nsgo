@@ -21,6 +21,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 - `cx.ScanCode` сканирует QR-код или штрихкод; считайте его текст недоверенным. Нужны `NSCameraUsageDescription` и разрешение `CAMERA` на Android.
 - `cx.PickFiles` выбирает файлы, `cx.PickDirectories` — папки, а `cx.SaveFile` показывает диалог сохранения. `SaveOptions.Accept` может отклонить место назначения до записи.
 - `PickDirectoriesOptions.Persist` сохраняет доступ к папке между запусками: сохраните её `Token`, а потом откройте снова через `cx.OpenDirectory`.
+- `PickDirectoriesOptions.Write` позволяет приложению писать в папку через `Create`, `Mkdir`, `Rename` и `Remove` у `Directory`, в том числе на Android, где у папки нет `Path`; там вызывайте их вне горутины приложения и переименовывайте только внутри одной папки. Без `Write` они завершаются ошибкой `fs.ErrPermission`, а в вебе писать в папку нельзя.
 - `cx.PickScreenColor` берёт цвет из любого места экрана.
 
 Тесты отвечают на диалоги выбора вместо системного интерфейса через `app.PickImages`, `app.PickFiles` и подобные.

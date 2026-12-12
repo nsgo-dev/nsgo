@@ -424,13 +424,9 @@ const (
 	ItemNowPlaying
 	// ItemCapture requests a PNG of ID, or of the surface for zero. EventFiles answers Count with the bytes.
 	ItemCapture
-	// ItemOpenDirectory reopens a persisted directory grant named by Value
-	// (Directory.Token). EventFiles answers Count with Data (a Directory)
-	// or Text explaining why reopening failed.
+	// ItemOpenDirectory reopens a persisted directory grant named by Value (Directory.Token as the platform made it, ParseDirectoryToken's), On saying the grant was made for writing. EventFiles answers Count with Data (a Directory) or Text explaining why reopening failed.
 	ItemOpenDirectory
-	// ItemReleaseDirectory releases a persisted directory grant named by
-	// Value (Directory.Token). EventFiles answers Count with Text empty on
-	// success or the reason for failure.
+	// ItemReleaseDirectory releases a persisted directory grant named by Value and On as ItemOpenDirectory has them. EventFiles answers Count with Text empty on success or the reason for failure.
 	ItemReleaseDirectory
 	// ItemRenderDrawing plays RenderDrawing into an offscreen bitmap. EventFiles answers Count with *image.RGBA in Data.
 	ItemRenderDrawing
@@ -657,7 +653,7 @@ type MountItem struct {
 	BackTaken        bool          // ItemHistory
 	HeldKeys         bool          // ItemKeymap
 	HeldMouseButtons bool          // ItemKeymap
-	On               bool          // ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates
+	On               bool          // ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates, ItemOpenDirectory, ItemReleaseDirectory
 }
 
 func (m MountItem) Head() *PageHead               { v, _ := m.Payload.(*PageHead); return v }

@@ -269,7 +269,7 @@ func (s *surface) handleFilePicker(it *driver.MountItem) {
 	case driver.ItemPickDirectories:
 		s.pickDirectories(*it.Directories(), it.Count)
 	case driver.ItemOpenDirectory:
-		apple.HandleOpenDirectory(it.Value, it.Count, true, s.engine.Dispatch)
+		apple.HandleOpenDirectory(it.Value, it.On, it.Count, true, s.engine.Dispatch)
 	case driver.ItemReleaseDirectory:
 		apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
 	case driver.ItemPickScreenColor:

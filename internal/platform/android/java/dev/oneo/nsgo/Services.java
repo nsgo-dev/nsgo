@@ -513,27 +513,30 @@ final class Services {
         final boolean folder;
         /** Whether a folder pick asks for a persistable read grant. */
         final boolean persist;
+        /** Whether a folder pick asks for a grant that writes. */
+        final boolean write;
         /** The proposed document name and MIME type for a preflight save. */
         final String saveName, saveMime;
 
         Documents(long count, int limit, String from, boolean folder) {
-            this(count, limit, from, folder, false, null, null);
+            this(count, limit, from, folder, false, false, null, null);
         }
 
-        Documents(long count, int limit, String from, boolean folder, boolean persist) {
-            this(count, limit, from, folder, persist, null, null);
+        Documents(long count, int limit, String from, boolean folder, boolean persist, boolean write) {
+            this(count, limit, from, folder, persist, write, null, null);
         }
 
         Documents(long count, int limit, String from, boolean folder, String saveName, String saveMime) {
-            this(count, limit, from, folder, false, saveName, saveMime);
+            this(count, limit, from, folder, false, false, saveName, saveMime);
         }
 
-        Documents(long count, int limit, String from, boolean folder, boolean persist, String saveName, String saveMime) {
+        Documents(long count, int limit, String from, boolean folder, boolean persist, boolean write, String saveName, String saveMime) {
             this.count = count;
             this.limit = Math.max(limit, 1);
             this.from = from;
             this.folder = folder;
             this.persist = persist;
+            this.write = write;
             this.saveName = saveName;
             this.saveMime = saveMime;
         }
@@ -560,57 +563,59 @@ final class Services {
 
     /** Starts the documents UI to pick a folder, which grants its tree, not a path. */
     static boolean startFolder(Activity activity) {
-        return startFolder(activity, false);
+        return startFolder(activity, false, false);
     }
 
-    /** Starts the documents UI to pick a folder, requesting a persistable read grant when persist is set. */
-    static boolean startFolder(Activity activity, boolean persist) {
+    /** Starts the documents UI to pick a folder, requesting a persistable grant when persist is set, which writes too when write is. */
+    static boolean startFolder(Activity activity, boolean persist, boolean write) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        if (persist) {
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if (persist || write) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | (write ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0)
+                    | (persist ? Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION : 0));
         }
         return start(activity, intent, FOLDER_REQUEST);
     }
 
-    /**
-     * Takes a persistable read URI permission for a picked document tree and
-     * returns its serializable token (the tree URI), or "" if the provider did
-     * not grant a persistable permission.
-     */
-    static String persistTree(Context context, Uri tree, Intent data) {
-        int flags = (data != null ? data.getFlags() : 0) & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (flags == 0) flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    /** Whether the picker's answer data grants writing into the tree it picked. */
+    static boolean grantsWrite(Intent data) {
+        return data != null && (data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+    }
+
+    /** Takes a persistable URI permission for a picked document tree, for reading and, when write asks and the picker granted it, writing, and returns its serializable token (the tree URI), or "" if the provider did not grant a persistable permission. A provider that persists no write grant keeps the read one, which reopenTree reports as not writing. */
+    static String persistTree(Context context, Uri tree, Intent data, boolean write) {
+        ContentResolver resolver = context.getContentResolver();
+        if (write && grantsWrite(data)) {
+            try {
+                resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                return tree.toString();
+            } catch (SecurityException e) {
+                // Fall back to reading.
+            }
+        }
         try {
-            context.getContentResolver().takePersistableUriPermission(tree, flags);
+            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             return tree.toString();
         } catch (SecurityException e) {
             return "";
         }
     }
 
-    /**
-     * The folder picked as Go's readFolders reads it: a line of its name,
-     * the tree's URI, its root document's ID and, when persisted, its token.
-     */
+    /** The folder picked as Go's readFolders reads it: a line of its name, the tree's URI, its root document's ID, its token, "" unless persisted, and "1" when the grant writes, else "0". */
     static String pickedTree(Context context, Uri tree) {
-        return pickedTree(context, tree, "");
+        return pickedTree(context, tree, "", false);
     }
 
-    static String pickedTree(Context context, Uri tree, String token) {
+    static String pickedTree(Context context, Uri tree, String token, boolean writable) {
         String root = DocumentsContract.getTreeDocumentId(tree);
         String name = displayName(context.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(tree, root));
         String line = name.replace('\t', ' ').replace('\n', ' ') + '\t' + tree + '\t' + root;
-        if (token != null && !token.isEmpty()) {
-            line += '\t' + token.replace('\t', ' ').replace('\n', ' ');
-        }
+        line += '\t' + (token == null ? "" : token.replace('\t', ' ').replace('\n', ' '));
+        line += writable ? "\t1" : "\t0";
         return line + '\n';
     }
 
-    /**
-     * Verifies a persisted read grant for token and writes the folder's
-     * display name, tree URI and root document ID as Go's openDirectory reads
-     * them.
-     */
+    /** Verifies a persisted read grant for token and writes the folder's display name, tree URI, root document ID and whether the grant writes as Go's openDirectory reads them. */
     static void reopenTree(Context context, String token, DataOutputStream out) throws IOException {
         Uri tree = parseTreeToken(token);
         String root;
@@ -620,10 +625,11 @@ final class Services {
             throw new IOException("invalid directory token", e);
         }
         ContentResolver resolver = context.getContentResolver();
-        boolean held = false;
+        boolean held = false, writes = false;
         for (android.content.UriPermission perm : resolver.getPersistedUriPermissions()) {
             if (tree.equals(perm.getUri()) && perm.isReadPermission()) {
                 held = true;
+                writes = perm.isWritePermission();
                 break;
             }
         }
@@ -646,13 +652,14 @@ final class Services {
         Protocol.writeString(out, name);
         Protocol.writeString(out, tree.toString());
         Protocol.writeString(out, root);
+        out.writeByte(writes ? 1 : 0);
     }
 
-    /** Releases a persisted read grant for token, ignoring already-released or absent grants. */
+    /** Releases a persisted grant for token, reading and writing, ignoring already-released or absent grants. */
     static void releaseTree(Context context, String token) throws IOException {
         Uri tree = parseTreeToken(token);
         try {
-            context.getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            context.getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (SecurityException ignored) {
             // Already released or never persisted.
         }
@@ -735,6 +742,88 @@ final class Services {
         } catch (RuntimeException e) {
             throw new IOException(e.getMessage(), e);
         }
+    }
+
+    /** Makes a document of mime named name in the folder document parent of a tree, a folder for Document.MIME_TYPE_DIR, and writes its document ID and the name its provider gave it, which Go checks. */
+    static void createDocument(Context context, String tree, String parent, String mime, String name, DataOutputStream out) throws IOException {
+        ContentResolver resolver = context.getContentResolver();
+        Uri created;
+        try {
+            created = DocumentsContract.createDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), parent), mime, name);
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        if (created == null) throw new IOException("the folder did not create " + name);
+        writeDocument(resolver, created, out);
+    }
+
+    /** Renames a document of a tree within its folder and writes its document ID, which a provider whose IDs are paths changes, and the name its provider gave it. */
+    static void renameDocument(Context context, String tree, String document, String name, DataOutputStream out) throws IOException {
+        ContentResolver resolver = context.getContentResolver();
+        Uri renamed;
+        try {
+            renamed = DocumentsContract.renameDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), document), name);
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        if (renamed == null) throw new IOException("the folder did not rename the document to " + name);
+        writeDocument(resolver, renamed, out);
+    }
+
+    /** Deletes a document of a tree, a folder with what it holds. */
+    static void deleteDocument(Context context, String tree, String document) throws IOException {
+        try {
+            if (!DocumentsContract.deleteDocument(context.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), document))) {
+                throw new IOException("the folder did not delete the document");
+            }
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    /** Writes a document's ID and display name, "" when its provider gives none. */
+    private static void writeDocument(ContentResolver resolver, Uri document, DataOutputStream out) throws IOException {
+        String name = null;
+        try (Cursor c = resolver.query(document, new String[] {DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) name = c.getString(0);
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        Protocol.writeString(out, DocumentsContract.getDocumentId(document));
+        Protocol.writeString(out, name == null ? "" : name);
+    }
+
+    /** Opens a tree's document for writing from its start, truncating it, as a FolderHandles document whose close reports whether what was written reached its provider. */
+    static FolderHandles.Document openWriteDocument(Context context, String tree, String document) throws IOException {
+        Uri uri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), document);
+        OutputStream stream;
+        try {
+            stream = context.getContentResolver().openOutputStream(uri, "wt");
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        if (stream == null) throw new IOException("no stream for " + uri);
+        OutputStream out = stream;
+        return new FolderHandles.Document() {
+            @Override
+            public byte[] read(long off, int n) throws IOException {
+                throw new IOException("document is open for writing");
+            }
+
+            @Override
+            public void write(byte[] b) throws IOException {
+                try {
+                    out.write(b);
+                } catch (RuntimeException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+
+            @Override
+            public void close() throws IOException {
+                out.close();
+            }
+        };
     }
 
     private static byte[] readDocumentStream(Context context, Uri uri, long off, int n) throws IOException {

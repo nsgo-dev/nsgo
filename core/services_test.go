@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -567,8 +569,50 @@ func TestPickDirectories(t *testing.T) {
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{
 		{Name: "Music", Token: "content://provider/tree/primary%3AMusic"}}})
-	if gotErr != nil || len(got) != 1 || got[0].Token != "content://provider/tree/primary%3AMusic" {
+	if gotErr != nil || len(got) != 1 || got[0].Token != "content://provider/tree/primary%3AMusic" || got[0].Writable {
 		t.Fatalf("persisted dirs = %+v, %v", got, gotErr)
+	}
+
+	// Write forwards to DirectoriesRequest; a folder on disk, or one whose grant writes, comes back Writable with a token that reopens it for writing.
+	cx.PickDirectories(PickDirectoriesOptions{Persist: true, Write: true}, pick)
+	it = command(h.commit(), driver.ItemPickDirectories)
+	if it == nil || !it.Directories().Write || !it.Directories().Persist {
+		t.Fatalf("write pick = %+v", it)
+	}
+	dir := t.TempDir()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{{Path: dir, Token: dir}}})
+	if gotErr != nil || len(got) != 1 || !got[0].Writable || got[0].Token != "rw:"+dir {
+		t.Fatalf("writable dirs = %+v, %v", got, gotErr)
+	}
+	w, err := got[0].Create("a.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := got[0].Rename("a.part", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	cx.PickDirectories(PickDirectoriesOptions{Write: true}, pick)
+	it = command(h.commit(), driver.ItemPickDirectories)
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{{Name: "Music", FS: fstest.MapFS{}, Token: "content://t"}}})
+	if len(got) != 1 || got[0].Writable || got[0].Token != "content://t" {
+		t.Fatalf("a folder the platform cannot write = %+v", got)
+	}
+	if _, err := got[0].Create("a"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("Create in a folder the platform cannot write = %v, want ErrUnsupported", err)
+	}
+	// Without Write, a folder on disk refuses writes too, as on every platform.
+	cx.PickDirectories(PickDirectoriesOptions{}, pick)
+	it = command(h.commit(), driver.ItemPickDirectories)
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{{Path: dir}}})
+	if len(got) != 1 || got[0].Writable {
+		t.Fatalf("a folder picked without Write = %+v", got)
+	}
+	if err := got[0].Remove("a"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Remove in a folder picked without Write = %v, want ErrPermission", err)
 	}
 }
 
@@ -608,6 +652,30 @@ func TestOpenAndReleaseDirectory(t *testing.T) {
 	if openErr != nil || openDir.Name != "classical" || openDir.Path != "/music/classical" || openDir.Token != "tok-1-fresh" {
 		t.Fatalf("reopened = %+v, %v", openDir, openErr)
 	}
+
+	// A token marked for writing reaches the platform as the platform made it, with On; the reopened folder is Writable and keeps its mark.
+	cx.OpenDirectory("rw:tok-w", func(d Directory, err error) { openDir, openErr = d, err })
+	it = command(h.commit(), driver.ItemOpenDirectory)
+	if it == nil || it.Value != "tok-w" || !it.On {
+		t.Fatalf("writable open item = %+v", it)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: driver.Directory{Path: "/music/classical", Token: "tok-w"}})
+	if openErr != nil || !openDir.Writable || openDir.Token != "rw:tok-w" {
+		t.Fatalf("reopened for writing = %+v, %v", openDir, openErr)
+	}
+	// A grant that no longer writes reopens for reading, with a token that says so.
+	cx.OpenDirectory("rw:content://t", func(d Directory, err error) { openDir, openErr = d, err })
+	it = command(h.commit(), driver.ItemOpenDirectory)
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: driver.Directory{FS: fstest.MapFS{}, Token: "content://t"}})
+	if openErr != nil || openDir.Writable || openDir.Token != "content://t" {
+		t.Fatalf("reopened without a write grant = %+v, %v", openDir, openErr)
+	}
+	cx.ReleaseDirectory("rw:tok-w", func(err error) { relErr = err })
+	it = command(h.commit(), driver.ItemReleaseDirectory)
+	if it == nil || it.Value != "tok-w" || !it.On {
+		t.Fatalf("writable release item = %+v", it)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 
 	// Unsupported platform maps driver.NoDirectoryPersistence to CodeUnavailable.
 	cx.OpenDirectory("tok-2", func(d Directory, err error) { openDir, openErr = d, err })

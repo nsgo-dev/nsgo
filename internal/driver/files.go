@@ -3,6 +3,7 @@ package driver
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -80,9 +81,10 @@ type DirectoriesRequest struct {
 	Button string
 	// Start is the folder the dialog opens in when it exists.
 	Start string
-	// Persist asks the platform to persist read access across app restarts
-	// where supported, populating Directory.Token.
+	// Persist asks the platform to persist access across app restarts where supported, populating Directory.Token.
 	Persist bool
+	// Write asks for write access too: Android's tree grant is persisted for writing, and macOS's bookmark is made without its read-only scope.
+	Write bool
 }
 
 // Directory is a folder the user picked, which reads what it holds as
@@ -102,6 +104,8 @@ type Directory struct {
 	// persistent directory grants, and by OpenDirectory; it is empty
 	// otherwise.
 	Token string
+	// Writable says the app may write into the folder with Create, Mkdir, Rename and Remove: it was picked, or its Token reopened, with PickDirectoriesOptions.Write, and the platform granted writing. A platform sets it for a folder without a Path whose grant writes; FinishDirectories and FinishDirectory settle it.
+	Writable bool
 }
 
 // ErrNoMediaURI is returned by Directory.MediaURI when the directory cannot
@@ -158,6 +162,120 @@ func (d Directory) MediaURI(name string) (string, error) {
 		return FilePathURL(abs), nil
 	}
 	return "", &fs.PathError{Op: "mediauri", Path: name, Err: fs.ErrNotExist}
+}
+
+// FolderWriter is a Directory's FS that writes into its folder without a Path, as Android's document trees do. Names are slash-separated inside the folder, as Directory's methods take them.
+type FolderWriter interface {
+	Create(name string) (io.WriteCloser, error)
+	Mkdir(name string) error
+	Rename(oldname, newname string) error
+	Remove(name string) error
+}
+
+var (
+	// errWriteUnsupported is what writing into a folder fails with where the platform cannot write into one it picked, such as the web.
+	errWriteUnsupported = fmt.Errorf("this platform cannot write into a picked folder: %w", errors.ErrUnsupported)
+	// errNotWritable is what writing into a folder fails with when it was picked or reopened without PickDirectoriesOptions.Write, or its grant does not write.
+	errNotWritable = fmt.Errorf("the folder was not picked for writing (PickDirectoriesOptions.Write): %w", fs.ErrPermission)
+)
+
+// Create creates the file at name inside d, or truncates the one there, and opens it for writing; closing it reports whether everything written reached the folder.
+func (d Directory) Create(name string) (io.WriteCloser, error) {
+	w, err := d.writer("create", name)
+	if err != nil {
+		return nil, err
+	}
+	return w.Create(name)
+}
+
+// Mkdir makes the folder at name inside d, whose parent exists.
+func (d Directory) Mkdir(name string) error {
+	w, err := d.writer("mkdir", name)
+	if err != nil {
+		return err
+	}
+	return w.Mkdir(name)
+}
+
+// Rename moves the file or folder at oldname inside d to newname, replacing a file there. A folder without a Path, as on Android, renames only within one folder.
+func (d Directory) Rename(oldname, newname string) error {
+	if _, err := d.writer("rename", newname); err != nil {
+		return err
+	}
+	w, err := d.writer("rename", oldname)
+	if err != nil {
+		return err
+	}
+	return w.Rename(oldname, newname)
+}
+
+// Remove removes the file or empty folder at name inside d.
+func (d Directory) Remove(name string) error {
+	w, err := d.writer("remove", name)
+	if err != nil {
+		return err
+	}
+	return w.Remove(name)
+}
+
+// writer is what writes into d at name for op: the folder at its Path, or its FS.
+func (d Directory) writer(op, name string) (FolderWriter, error) {
+	if !fs.ValidPath(name) || name == "." {
+		return nil, &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+	}
+	var w FolderWriter
+	switch {
+	case d.FS != nil:
+		w, _ = d.FS.(FolderWriter)
+	case d.Path != "":
+		w = rootWriter(d.Path)
+	}
+	if w == nil {
+		return nil, &fs.PathError{Op: op, Path: name, Err: errWriteUnsupported}
+	}
+	if !d.Writable {
+		return nil, &fs.PathError{Op: op, Path: name, Err: errNotWritable}
+	}
+	return w, nil
+}
+
+// rootWriter writes into the folder at a path through os.Root, which keeps every name, and the links it follows, inside the folder.
+type rootWriter string
+
+func (r rootWriter) Create(name string) (io.WriteCloser, error) {
+	root, err := os.OpenRoot(string(r))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.Create(filepath.FromSlash(name))
+}
+
+func (r rootWriter) Mkdir(name string) error {
+	root, err := os.OpenRoot(string(r))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Mkdir(filepath.FromSlash(name), 0o777)
+}
+
+func (r rootWriter) Rename(oldname, newname string) error {
+	root, err := os.OpenRoot(string(r))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Rename(filepath.FromSlash(oldname), filepath.FromSlash(newname))
+}
+
+func (r rootWriter) Remove(name string) error {
+	root, err := os.OpenRoot(string(r))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Remove(filepath.FromSlash(name))
 }
 
 func (d Directory) fsys() fs.FS {
@@ -371,22 +489,43 @@ func FinishFiles(r FilesRequest, files []File) []File {
 	return files
 }
 
-// FinishDirectory fills a reopened Directory's Name from Path when empty.
-func FinishDirectory(d Directory) Directory {
+// writeToken marks a Directory.Token whose grant writes. Bookmarks are base64, tree grants content:// URIs and desktop tokens absolute paths, so none starts with it.
+const writeToken = "rw:"
+
+// DirectoryToken returns the token the app gets for the platform's token, marked when write says its grant writes.
+func DirectoryToken(token string, write bool) string {
+	if token == "" || !write {
+		return token
+	}
+	return writeToken + token
+}
+
+// ParseDirectoryToken returns the platform's token for one DirectoryToken made, and whether its grant writes.
+func ParseDirectoryToken(token string) (string, bool) {
+	if t, ok := strings.CutPrefix(token, writeToken); ok {
+		return t, true
+	}
+	return token, false
+}
+
+// FinishDirectory returns a Directory the platform picked or reopened as the app gets it, write saying the app asked for writing: its Name filled from Path when empty, Writable when the app asked and a Path or the platform's grant allows it, and its Token marked when Writable.
+func FinishDirectory(d Directory, write bool) Directory {
 	if d.Name == "" && d.Path != "" {
 		d.Name = filepath.Base(d.Path)
 	}
+	d.Writable = write && (d.Path != "" && d.FS == nil || d.Writable)
+	d.Token = DirectoryToken(d.Token, d.Writable)
 	return d
 }
 
 // FinishDirectories returns dirs as the app gets them: at most r.Limit,
-// each with a name.
+// each finished as FinishDirectory does.
 func FinishDirectories(r DirectoriesRequest, dirs []Directory) []Directory {
 	if n := max(r.Limit, 1); len(dirs) > n {
 		dirs = dirs[:n]
 	}
 	for i := range dirs {
-		dirs[i] = FinishDirectory(dirs[i])
+		dirs[i] = FinishDirectory(dirs[i], r.Write)
 	}
 	return dirs
 }
