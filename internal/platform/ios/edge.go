@@ -14,7 +14,11 @@ import (
 // A scroll view's edge effects are drawn as on macOS: a Core Animation
 // backdrop layer over the content, with the tint and a hard edge's hairline
 // over it (apple.ScrollEdge), in a holder that follows the offset. A soft
-// edge's blur is Core Animation's variable blur. UIScrollEdgeEffect is not
+// edge's blur is Core Animation's variable blur. As on macOS, each shows
+// only as far as the content has scrolled under it (driver.EdgeStrength),
+// as UIKit's own do, and over a background that is not opaque the content
+// fades into it, through a mask on the view's container (apple.FadeHolder),
+// in place of the tint. UIScrollEdgeEffect is not
 // used, even where UIKit has it: its reach does not follow the bars, or a
 // header that is not a navigation controller's, so it stops short of a tall
 // bar's end. CABackdropLayer and CAFilter are private; UIKit's blurs cannot
@@ -42,8 +46,11 @@ var edgeEffectSels = [4]objc.SEL{sel("topEdgeEffect"), sel("rightEdgeEffect"), s
 // holds the backdrop and, over it, the tint and hairline.
 type edgeView struct {
 	holder, backdrop objc.ID
-	// blur is the effect the backdrop's filter draws, soft or hard.
+	// blur is the effect the backdrop's filter draws, soft or hard, and
+	// shown the strength it shows at (driver.EdgeStrength), -1 for none
+	// set yet.
 	blur  driver.EdgeEffect
+	shown float32
 	band  driver.Bounds
 	paint apple.ScrollEdge
 }
@@ -81,7 +88,7 @@ func (v *view) placeEdges() {
 			ev.backdrop.Send(selSetFrame, apple.Rect(0, 0, w, h))
 			if d := e.Drawn(); d != ev.blur {
 				ev.backdrop.Send(sel("setFilters:"), apple.EdgeBlur(driver.Side(side), d))
-				ev.blur = d
+				ev.blur, ev.shown = d, -1
 			}
 			fresh := ev.paint.Tint == 0
 			ev.paint.Paint(e, driver.Side(side), w, h)
@@ -89,14 +96,24 @@ func (v *view) placeEdges() {
 				layer := ev.holder.Send(selLayer)
 				layer.Send(sel("addSublayer:"), ev.paint.Tint)
 				layer.Send(sel("addSublayer:"), ev.paint.Line)
+				ev.shown = -1
 			}
 		})
+		if e.FadesContent() && v.container == 0 {
+			// The content fades in a view of its own, which the effects
+			// stay over.
+			v.surface.container(v)
+			clip := *v.drawnStyle()
+			clip.Clip = v.clipHeld
+			v.fitHolder(&clip)
+		}
 	}
 	v.followEdges()
 }
 
 // followEdges keeps the effects over the part of the content that shows,
-// as it scrolls.
+// as it scrolls, as strong as the content under them, and the content's
+// fade over the viewport.
 func (v *view) followEdges() {
 	s := v.sc
 	at := objc.Send[apple.CGPoint](v.native, selContentOffset)
@@ -109,6 +126,76 @@ func (v *view) followEdges() {
 			}
 		}
 	})
+	v.showEdges()
+	v.fadeContent()
+}
+
+// edgeUnder returns how far the content has scrolled under side's bars
+// past where it rests, by UIKit's offset, insets and content size: along
+// the cross axis of a view that does not zoom, which does not move, the
+// content stays under them.
+func (v *view) edgeUnder(side driver.Side) driver.Points {
+	c := &v.sc.config
+	horizontal := side == driver.SideLeft || side == driver.SideRight
+	if horizontal != c.Horizontal && !c.Zooms() && v.sc.zoom == 0 {
+		return driver.SoftEdgeTail
+	}
+	n := v.native
+	at := objc.Send[apple.CGPoint](n, selContentOffset)
+	size := objc.Send[apple.CGSize](n, sel("contentSize"))
+	in := objc.Send[edgeInsets](n, sel("adjustedContentInset"))
+	seen := objc.Send[apple.CGRect](n, selBounds).Size
+	pos, lead, end := at.Y, in.Top, size.Height+in.Bottom-seen.Height
+	if horizontal {
+		pos, lead, end = at.X, in.Left, size.Width+in.Right-seen.Width
+	}
+	lo := -lead
+	if side == driver.SideTop || side == driver.SideLeft {
+		return driver.Points(pos - lo)
+	}
+	return driver.Points(max(end, lo) - pos)
+}
+
+// showEdges shows each side's effect as far as the content has scrolled
+// under it.
+func (v *view) showEdges() {
+	s := v.sc
+	for side := range s.edges {
+		ev := &s.edges[side]
+		if ev.holder == 0 {
+			continue
+		}
+		k := driver.EdgeStrength(v.edgeUnder(driver.Side(side)))
+		if k == ev.shown {
+			continue
+		}
+		ev.shown = k
+		apple.WithoutAnimation(func() {
+			ev.holder.Send(selSetHidden, k == 0)
+			apple.SetEdgeBlur(ev.backdrop, ev.blur, k)
+			ev.paint.Show(k)
+		})
+	}
+}
+
+// fadeContent fades the content in the container where the effects shown
+// fade it, over the viewport its bounds show: where the background it
+// scrolls over is not opaque, so no tint can match it.
+func (v *view) fadeContent() {
+	if v.container == 0 {
+		return
+	}
+	s := v.sc
+	var k [4]float32
+	for side := range s.edges {
+		k[side] = max(s.edges[side].shown, 0)
+	}
+	length := v.frame.Size.Height
+	if s.config.Horizontal {
+		length = v.frame.Size.Width
+	}
+	stops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
+	apple.FadeHolder(v.container.Send(selLayer), stops, s.config.Horizontal, objc.Send[apple.CGRect](v.container, selBounds))
 }
 
 // hasEdges reports whether the scroll view draws effects of its own that

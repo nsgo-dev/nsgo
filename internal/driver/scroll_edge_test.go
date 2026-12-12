@@ -1,0 +1,113 @@
+package driver
+
+import (
+	"math"
+	"testing"
+)
+
+func TestEdgeStrengthFollowsTheContentUnder(t *testing.T) {
+	for _, c := range []struct {
+		under Points
+		want  float32
+	}{{-10, 0}, {0, 0}, {SoftEdgeTail / 4, 0.25}, {SoftEdgeTail, 1}, {200, 1}} {
+		if got := EdgeStrength(c.under); got != c.want {
+			t.Errorf("EdgeStrength(%v) = %v, want %v", c.under, got, c.want)
+		}
+	}
+}
+
+// opacityAt returns the opacity stops give at offset at, between the two
+// stops around it.
+func opacityAt(stops []GradientStop, at float32) float32 {
+	alpha := func(c Color) float32 { return float32(c&0xff) / 255 }
+	for i := 1; i < len(stops); i++ {
+		a, b := stops[i-1], stops[i]
+		if at <= b.Offset {
+			if b.Offset == a.Offset {
+				return alpha(a.Color)
+			}
+			t := (at - a.Offset) / (b.Offset - a.Offset)
+			return alpha(a.Color) + (alpha(b.Color)-alpha(a.Color))*t
+		}
+	}
+	return alpha(stops[len(stops)-1].Color)
+}
+
+func TestSoftFadeLeavesTheContentPastTheBarsClear(t *testing.T) {
+	var edges [4]ScrollEdge
+	edges[SideTop] = ScrollEdge{Effect: EdgeEffectSoft, Extent: 60}
+	const length = 400
+	near := func(got, want float32) bool { return math.Abs(float64(got-want)) < 0.01 }
+
+	if stops := FadeStops(&edges, [4]float32{}, length, false); stops != nil {
+		t.Fatalf("at rest: %v, want no fade", stops)
+	}
+	stops := FadeStops(&edges, [4]float32{SideTop: 1}, length, false)
+	if stops == nil {
+		t.Fatal("scrolled under: no fade")
+	}
+	for i := 1; i < len(stops); i++ {
+		if stops[i].Offset < stops[i-1].Offset {
+			t.Fatalf("stops out of order at %d: %v", i, stops)
+		}
+	}
+	if got := opacityAt(stops, 0); !near(got, 1-EdgeTint) {
+		t.Errorf("at the side: opacity %v, want %v", got, 1-EdgeTint)
+	}
+	if got := opacityAt(stops, float32((60-SoftEdgeTail)/length)); !near(got, 1-EdgeTint) {
+		t.Errorf("%v short of the bars' end: opacity %v, want %v", SoftEdgeTail, got, 1-EdgeTint)
+	}
+	if got := opacityAt(stops, float32(60.0/length)); got <= 1-EdgeTint || got >= 1 {
+		t.Errorf("at the bars' end: opacity %v, want between %v and 1", got, 1-EdgeTint)
+	}
+	if got := opacityAt(stops, float32((60+SoftFadeTail)/length)); !near(got, 1) {
+		t.Errorf("%v past the bars: opacity %v, want 1", SoftFadeTail, got)
+	}
+	if got := opacityAt(stops, 1); !near(got, 1) {
+		t.Errorf("at the far side: opacity %v, want 1", got)
+	}
+
+	half := FadeStops(&edges, [4]float32{SideTop: 0.5}, length, false)
+	if got := opacityAt(half, 0); !near(got, 1-EdgeTint/2) {
+		t.Errorf("half under: opacity at the side %v, want %v", got, 1-EdgeTint/2)
+	}
+
+	edges[SideTop].Tint = RGB(0xffffff)
+	if stops := FadeStops(&edges, [4]float32{SideTop: 1}, length, false); stops != nil {
+		t.Fatalf("over an opaque background: %v, want the tint alone", stops)
+	}
+}
+
+func TestFadesAtBothEndsAndAHardEdge(t *testing.T) {
+	var edges [4]ScrollEdge
+	edges[SideLeft] = ScrollEdge{Effect: EdgeEffectSoft, Extent: 40}
+	edges[SideRight] = ScrollEdge{Effect: EdgeEffectHard, Extent: 30}
+	const length = 300
+	near := func(got, want float32) bool { return math.Abs(float64(got-want)) < 0.01 }
+	stops := FadeStops(&edges, [4]float32{SideLeft: 1, SideRight: 1}, length, true)
+	if stops == nil || stops[0].Offset != 0 || stops[len(stops)-1].Offset != 1 {
+		t.Fatalf("stops %v, want the whole length", stops)
+	}
+	if got := opacityAt(stops, 0.5); !near(got, 1) {
+		t.Errorf("between the bands: opacity %v, want 1", got)
+	}
+	if got := opacityAt(stops, 1-29.0/length); !near(got, 1-EdgeTint) {
+		t.Errorf("under the hard edge's bars: opacity %v, want %v", got, 1-EdgeTint)
+	}
+	if got := opacityAt(stops, 1-31.0/length); !near(got, 1) {
+		t.Errorf("past the hard edge's bars: opacity %v, want 1", got)
+	}
+	// The vertical edges take no part in a horizontal view's fade.
+	edges[SideTop] = ScrollEdge{Effect: EdgeEffectSoft, Extent: 40}
+	if got := FadeStops(&edges, [4]float32{SideTop: 1}, length, true); got != nil {
+		t.Fatalf("a vertical edge faded a horizontal view: %v", got)
+	}
+}
+
+func TestSoftTintStillReachesTheBandsEnd(t *testing.T) {
+	e := ScrollEdge{Effect: EdgeEffectSoft, Extent: 60, Tint: RGB(0x202020)}
+	stops := e.SoftTint(EdgeTint)
+	if last := stops[len(stops)-1]; last.Offset != 1 || last.Color&0xff != 0 {
+		t.Fatalf("the tint's last stop %v, want clear at the band's end", last)
+	}
+}

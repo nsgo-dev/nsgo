@@ -362,16 +362,104 @@ func (e *ScrollEdge) Band() Points {
 // easing out from there to nothing at the band's end. Its ends ease as
 // smoothstep's do, so no line shows where the tint begins to fade.
 func (e *ScrollEdge) SoftTint(most float32) []GradientStop {
+	return e.softStops(most, e.Band(), e.Tint.Faded)
+}
+
+// softStops returns a soft edge's stops across its band, from its side, of
+// color of how much it covers there: most SoftEdgeTail short of the bars'
+// end, easing out as smoothstep does to nothing reach from the side.
+func (e *ScrollEdge) softStops(most float32, reach Points, color func(cover float32) Color) []GradientStop {
 	band := e.Band()
 	if band <= 0 {
 		return nil
 	}
 	from := float32(max(e.Extent-SoftEdgeTail, 0) / band)
+	to := float32(min(reach/band, 1))
 	const steps = 8
 	stops := make([]GradientStop, steps+1)
 	for i := range stops {
 		t := float32(i) / steps
-		stops[i] = GradientStop{Color: e.Tint.Faded(most * (1 - t*t*(3-2*t))), Offset: from + (1-from)*t}
+		stops[i] = GradientStop{Color: color(most * (1 - t*t*(3-2*t))), Offset: from + (to-from)*t}
+	}
+	return stops
+}
+
+// SoftFadeTail is how far past the bars a soft edge fades the content
+// (Fade), short of its blur's SoftEdgeTail: content leaving the bars is
+// soon wholly clear, only a little blurred, as under AppKit's.
+const SoftFadeTail = SoftEdgeTail / 3
+
+// EdgeStrength returns how much of an edge effect shows over content
+// scrolled under points past where it rests at the effect's side: none at
+// rest and all of it from SoftEdgeTail on, as AppKit shows its own only
+// over content beneath the bars.
+func EdgeStrength(under Points) float32 {
+	return float32(min(max(under/SoftEdgeTail, 0), 1))
+}
+
+// FadesContent reports whether the effect fades the content into what
+// shows behind the scroll view rather than laying its tint over it: when
+// the background the content scrolls over is not opaque, as over a
+// window's material, which no tint can match.
+func (e *ScrollEdge) FadesContent() bool {
+	return e.Drawn() != EdgeEffectHidden && e.Tint&0xff != 0xff
+}
+
+// Fade returns the content's opacity across the effect's band, from its
+// side, when it FadesContent: most of it left out under the bars, whole
+// past a hard edge's and eased back in to whole SoftFadeTail past a soft
+// edge's.
+func (e *ScrollEdge) Fade(most float32) []GradientStop {
+	opacity := func(cover float32) Color { return RGBA(0xffffff, 1-cover) }
+	if e.Drawn() == EdgeEffectSoft {
+		return e.softStops(most, e.Extent+SoftFadeTail, opacity)
+	}
+	return []GradientStop{{Color: opacity(most)}, {Color: opacity(most), Offset: 1}, {Color: opacity(0), Offset: 1}}
+}
+
+// FadeStops returns the content's opacity along a scroll view's axis,
+// length long, from its leading side, as its edges along the axis fade it
+// at strengths k (EdgeStrength, by side): each edge's Fade at EdgeTint,
+// held out to its side, and opaque between them. It returns nil when
+// nothing fades.
+func FadeStops(edges *[4]ScrollEdge, k [4]float32, length Points, horizontal bool) []GradientStop {
+	if length <= 0 {
+		return nil
+	}
+	lead, trail := SideTop, SideBottom
+	if horizontal {
+		lead, trail = SideLeft, SideRight
+	}
+	var stops []GradientStop
+	if e := &edges[lead]; e.FadesContent() && k[lead] > 0 {
+		f := float32(min(e.Band()/length, 1))
+		fade := e.Fade(EdgeTint * k[lead])
+		stops = append(stops, GradientStop{Color: fade[0].Color})
+		for _, st := range fade {
+			stops = append(stops, GradientStop{Color: st.Color, Offset: st.Offset * f})
+		}
+	}
+	if e := &edges[trail]; e.FadesContent() && k[trail] > 0 {
+		f := float32(min(e.Band()/length, 1))
+		fade := e.Fade(EdgeTint * k[trail])
+		var from float32
+		if len(stops) > 0 {
+			from = stops[len(stops)-1].Offset
+		}
+		for _, st := range slices.Backward(fade) {
+			stops = append(stops, GradientStop{Color: st.Color, Offset: max(1-st.Offset*f, from)})
+		}
+		stops = append(stops, GradientStop{Color: fade[0].Color, Offset: 1})
+	}
+	if len(stops) == 0 {
+		return nil
+	}
+	opaque := RGBA(0xffffff, 1)
+	if stops[0].Offset > 0 {
+		stops = append([]GradientStop{{Color: opaque}}, stops...)
+	}
+	if stops[len(stops)-1].Offset < 1 {
+		stops = append(stops, GradientStop{Color: opaque, Offset: 1})
 	}
 	return stops
 }

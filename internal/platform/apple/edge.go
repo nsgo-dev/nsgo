@@ -48,6 +48,13 @@ func (p *ScrollEdge) Paint(e *driver.ScrollEdge, s driver.Side, w, h float64) {
 	p.Line.Send(selSetHidden, soft)
 }
 
+// Show shows the tint and the hairline at strength k (driver.EdgeStrength)
+// of what Paint drew.
+func (p *ScrollEdge) Show(k float32) {
+	MsgSetFloat32(p.Tint, selSetOpacity, k)
+	MsgSetFloat32(p.Line, selSetOpacity, k)
+}
+
 // Release releases the layers.
 func (p *ScrollEdge) Release() {
 	for _, l := range []*objc.ID{&p.Tint, &p.Line} {
@@ -64,16 +71,33 @@ func (p *ScrollEdge) Release() {
 // of the same radius: measured on macOS 27.
 const variableBlurSpread = 2
 
-// EdgeBlur returns a CABackdropLayer's filters for effect d at side s: a blur growing toward a soft side, or an even one.
+// EdgeBlur returns a CABackdropLayer's filters for effect d at side s: a blur growing toward a soft side, or an even one. SetEdgeBlur sets its strength.
 func EdgeBlur(s driver.Side, d driver.EdgeEffect) objc.ID {
+	var f objc.ID
 	if d != driver.EdgeEffectSoft {
-		return GaussianBackdrop(float64(driver.HardEdgeBlur))
+		f = gaussianBackdropFilter(float64(driver.HardEdgeBlur))
+	} else {
+		f = objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("variableBlur"))
+		f.Send(sel("setValue:forKey:"), nsNumber(float64(driver.SoftEdgeBlur/variableBlurSpread)), NSString("inputRadius"))
+		f.Send(sel("setValue:forKey:"), fadeImage(s), NSString("inputMaskImage"))
+		normalizeEdges(f)
 	}
-	f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("variableBlur"))
-	f.Send(sel("setValue:forKey:"), nsNumber(float64(driver.SoftEdgeBlur/variableBlurSpread)), NSString("inputRadius"))
-	f.Send(sel("setValue:forKey:"), fadeImage(s), NSString("inputMaskImage"))
-	normalizeEdges(f)
+	f.Send(sel("setName:"), NSString(edgeFilter))
 	return objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), f)
+}
+
+// edgeFilter names an edge's blur filter, whose radius SetEdgeBlur sets
+// through its layer.
+const edgeFilter = "edge"
+
+// SetEdgeBlur sets the blur EdgeBlur made for effect d on backdrop to
+// strength k (driver.EdgeStrength) of its whole radius.
+func SetEdgeBlur(backdrop objc.ID, d driver.EdgeEffect, k float32) {
+	r := float64(driver.HardEdgeBlur)
+	if d == driver.EdgeEffectSoft {
+		r = float64(driver.SoftEdgeBlur / variableBlurSpread)
+	}
+	backdrop.Send(sel("setValue:forKeyPath:"), nsNumber(r*float64(k)), NSString("filters."+edgeFilter+".inputRadius"))
 }
 
 // GaussianBackdrop returns a CABackdropLayer's filters for an even blur of radius points, the standard deviation as CSS's blur() has it: hard scroll edges and backdrop blurs. The array is autoreleased.
@@ -134,9 +158,9 @@ func fadeImage(s driver.Side) objc.ID {
 }
 
 // FadeImage returns a new CGImage of a soft edge's fade at side s, 64
-// pixels along the band and 1 across: opaque at the side, clear at the
-// other end, for a variable blur to stretch over its band as its mask.
-// The caller releases it.
+// pixels along the band and 1 across: opaque at the side, falling off as
+// the square of the way across to clear at the other end, for a variable
+// blur to stretch over its band as its mask. The caller releases it.
 func FadeImage(s driver.Side) uintptr {
 	const n = 64
 	pix := make([]byte, 4*n)
@@ -146,6 +170,9 @@ func FadeImage(s driver.Side) uintptr {
 		if s == driver.SideTop || s == driver.SideLeft {
 			a = 1 - a
 		}
+		// Most of the blur is under the bars, as AppKit's: past them,
+		// its tail blurs only a little.
+		a *= a
 		v := byte(a*255 + 0.5)
 		pix[4*i], pix[4*i+1], pix[4*i+2], pix[4*i+3] = v, v, v, v
 	}

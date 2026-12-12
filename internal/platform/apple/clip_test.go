@@ -97,6 +97,74 @@ func TestClipHolderClipsToTheCorners(t *testing.T) {
 	}
 }
 
+// A scroll view's content fading at its edges masks its container, and
+// gives way to a shape mask for its corners or an effect's mask.
+func TestFadeHolderGivesWayToCornersAndEffects(t *testing.T) {
+	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer layer.Send(selRelease)
+	defer ForgetHolder(layer)
+	layer.Send(sel("setBounds:"), CGRect{Origin: CGPoint{Y: 300}, Size: CGSize{Width: 200, Height: 120}})
+	mask := func() objc.ID { return layer.Send(sel("mask")) }
+	viewport := CGRect{Origin: CGPoint{Y: 300}, Size: CGSize{Width: 200, Height: 120}}
+	stops := []driver.GradientStop{{Color: driver.RGBA(0xffffff, 0.2)}, {Color: driver.RGBA(0xffffff, 1), Offset: 0.5}}
+
+	FadeHolder(layer, stops, false, viewport)
+	fade := HolderMask(layer)
+	if fade == 0 || mask() != fade {
+		t.Fatalf("fading: mask %v, kept %v; want the fade", mask(), fade)
+	}
+	if f := objc.Send[CGRect](fade, sel("frame")); f != viewport {
+		t.Fatalf("fade frame %v, want the viewport %v", f, viewport)
+	}
+	painted := fade.Send(sel("colors"))
+	scrolled := viewport
+	scrolled.Origin.Y += 40
+	FadeHolder(layer, stops, false, scrolled)
+	if f := objc.Send[CGRect](fade, sel("frame")); f != scrolled {
+		t.Errorf("scrolled: fade frame %v, want the viewport %v", f, scrolled)
+	}
+	if fade.Send(sel("colors")) != painted {
+		t.Error("scrolled: the same fade was painted again")
+	}
+	FadeHolder(layer, stops[:1], false, viewport)
+	if fade.Send(sel("colors")) == painted {
+		t.Error("another fade was not painted")
+	}
+	FadeHolder(layer, stops, false, viewport)
+
+	shaped := &driver.ViewStyle{Clip: true, Corners: driver.Corners{TopLeft: 16, TopRight: 4, BottomRight: 4, BottomLeft: 4}}
+	ClipHolder(layer, shaped, true)
+	corners := HolderMask(layer)
+	if corners == fade || mask() != corners {
+		t.Fatalf("radii that differ: mask %v, kept %v; want the corners' shape, not the fade %v", mask(), corners, fade)
+	}
+	FadeHolder(layer, stops, false, viewport)
+	if mask() != corners {
+		t.Fatal("the fade replaced the corners' shape")
+	}
+	ClipHolder(layer, nil, true)
+	if mask() != fade {
+		t.Fatalf("square again: mask %v, want the fade %v back", mask(), fade)
+	}
+
+	hide := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer hide.Send(selRelease)
+	layer.Send(selSetMask, hide)
+	FadeHolder(layer, stops, false, viewport)
+	if mask() != hide {
+		t.Fatal("the fade replaced an effect's mask")
+	}
+	layer.Send(selSetMask, HolderMask(layer))
+	if mask() != fade {
+		t.Fatal("the fade did not come back after the effect")
+	}
+
+	FadeHolder(layer, nil, false, viewport)
+	if mask() != 0 || HolderMask(layer) != 0 {
+		t.Fatalf("no fade: mask %v, kept %v; want none", mask(), HolderMask(layer))
+	}
+}
+
 // A holder gives the children the view's perspective, which the view's own sublayer transform gives only the flat holder, and leaves a scroll view's container's sublayer transform, which scrolls its children, alone.
 func TestClipHolderTakesThePerspective(t *testing.T) {
 	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
