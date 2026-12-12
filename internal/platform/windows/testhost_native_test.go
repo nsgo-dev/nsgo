@@ -533,3 +533,62 @@ func TestTestHostKeyPositionsHoldTheirOwnSide(t *testing.T) {
 		t.Errorf("on AZERTY, KeyW holds Z %v and W %v, want Z alone", z, w)
 	}
 }
+
+// TestTestHostClosesTheAppAsTheTestEnds opens an app with a panel through the test host and runs the test's cleanups: the app's windows are destroyed and its thread ends, so no window of a finished test keeps painting with the graphics devices from its thread while the next test's app paints from another (a heap corruption on CI).
+func TestTestHostClosesTheAppAsTheTestEnds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	var cleanups []func()
+	var mu sync.Mutex
+	o := testhost.Options{
+		Size:        driver.Size{Width: 300, Height: 200},
+		Windows:     true,
+		Environment: testhost.EnvironmentPin{Full: &driver.Environment{}},
+		Cleanup: func(f func()) {
+			mu.Lock()
+			cleanups = append(cleanups, f)
+			mu.Unlock()
+		},
+	}
+	s, err := host{}.Open(core.AppRoot(func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{Style: core.Style{FlexGrow: 1}} })
+		cx.OpenPanel(core.PanelOptions{Width: 160, Height: 100}, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1}}
+		}).Show()
+	}), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := s.(*testSurface)
+	var hwnds []uintptr
+	for deadline := time.Now().Add(5 * time.Second); len(hwnds) < 3 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		hwnds = nil
+		ts.onMain(func() {
+			for hwnd, w := range windows {
+				if w == ts.w || w.appWindow() == ts.w {
+					hwnds = append(hwnds, hwnd)
+				}
+			}
+		})
+	}
+	if len(hwnds) < 3 {
+		t.Fatalf("the app opened %d windows, want its own, the main window and the panel", len(hwnds))
+	}
+	mu.Lock()
+	run := slices.Clone(cleanups)
+	mu.Unlock()
+	for i := len(run) - 1; i >= 0; i-- {
+		run[i]()
+	}
+	select {
+	case <-ts.w.closed:
+	default:
+		t.Fatal("the app's own window is still open after the test's cleanups")
+	}
+	for _, hwnd := range hwnds {
+		if r, _, _ := isWindow.Call(hwnd); r != 0 {
+			t.Errorf("window %#x is still open after the test's cleanups", hwnd)
+		}
+	}
+}
