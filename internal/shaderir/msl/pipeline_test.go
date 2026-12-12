@@ -887,3 +887,57 @@ func checkCalleesDefinedFirst(t *testing.T, name, src string, helpers int) {
 		t.Errorf("%s defines %d helpers, want %d:\n%s", name, len(defined), helpers, src)
 	}
 }
+
+// WGSL's coarse and fine derivatives keep their form where a language has it, and fall back to the plain derivative where it does not (#4198).
+func TestCompilePipelineDerivativeForms(t *testing.T) {
+	const src = `
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	let f = pos.x * pos.y;
+	return vec4<f32>(dpdxCoarse(f) + dpdxFine(f), dpdyCoarse(f) + dpdyFine(f), fwidthCoarse(f), fwidthFine(f));
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	glslOut, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionDefault)
+	if err != nil {
+		t.Fatalf("glsl.CompilePipeline: %v", err)
+	}
+	wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Errorf("WGSL round-trip: %v", err)
+	}
+	for _, c := range []struct {
+		lang, src string
+		want      []string
+	}{
+		{"MSL", mslOut.Source, []string{"dfdx(", "dfdy(", "fwidth("}},
+		{"HLSL", hlslOut.PixelSource, []string{"ddx_coarse(", "ddx_fine(", "ddy_coarse(", "ddy_fine(", "fwidth("}},
+		{"GLSL", glslOut.FragmentSource, []string{"dFdx(", "dFdy(", "fwidth("}},
+		{"WGSL", wgslOut, []string{"dpdxCoarse(", "dpdxFine(", "dpdyCoarse(", "dpdyFine(", "fwidthCoarse(", "fwidthFine("}},
+	} {
+		for _, w := range c.want {
+			if !strings.Contains(c.src, w) {
+				t.Errorf("%s lacks %q:\n%s", c.lang, w, c.src)
+			}
+		}
+		for _, bad := range []string{"Coarse(", "Fine("} {
+			if c.lang != "WGSL" && strings.Contains(c.src, bad) {
+				t.Errorf("%s calls a derivative it does not have, %q:\n%s", c.lang, bad, c.src)
+			}
+		}
+	}
+}

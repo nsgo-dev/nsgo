@@ -145,10 +145,13 @@ func (c *compileContext) builtinFuncString(f shaderir.BuiltinFunc) string {
 	switch f {
 	case shaderir.Atan2:
 		return "atan"
-	case shaderir.Dfdx:
+	case shaderir.Dfdx, shaderir.DfdxCoarse, shaderir.DfdxFine:
+		// GLSL 1.50 and ES 3.00 have no fine or coarse derivatives.
 		return "dFdx"
-	case shaderir.Dfdy:
+	case shaderir.Dfdy, shaderir.DfdyCoarse, shaderir.DfdyFine:
 		return "dFdy"
+	case shaderir.FwidthCoarse, shaderir.FwidthFine:
+		return "fwidth"
 	case shaderir.TexelAt:
 		return "texelFetch"
 	default:

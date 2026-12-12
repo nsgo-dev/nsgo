@@ -690,6 +690,14 @@ func builtinName(f shaderir.BuiltinFunc) string {
 		return "dpdx"
 	case shaderir.Dfdy:
 		return "dpdy"
+	case shaderir.DfdxCoarse:
+		return "dpdxCoarse"
+	case shaderir.DfdyCoarse:
+		return "dpdyCoarse"
+	case shaderir.DfdxFine:
+		return "dpdxFine"
+	case shaderir.DfdyFine:
+		return "dpdyFine"
 	case shaderir.RoundEven:
 		return "round"
 	default:

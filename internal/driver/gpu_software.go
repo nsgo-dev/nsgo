@@ -134,6 +134,8 @@ type softProgram struct {
 	hasWorkgroups bool
 	// hasBarrier reports whether the program calls workgroupBarrier() or storageBarrier().
 	hasBarrier bool
+	// derivatives reports whether the program takes screen-space derivatives, so its fragments are shaded a 2x2 quad at a time.
+	derivatives bool
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
@@ -171,6 +173,9 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 		}
 		if e.Type == shaderir.BuiltinFuncExpr && (e.BuiltinFunc == shaderir.WorkgroupBarrier || e.BuiltinFunc == shaderir.StorageBarrier) {
 			sp.hasBarrier = true
+		}
+		if e.Type == shaderir.BuiltinFuncExpr && isSoftDerivative(e.BuiltinFunc) {
+			sp.derivatives = true
 		}
 		for _, sub := range e.Exprs {
 			visit(sub)
@@ -1764,11 +1769,13 @@ func (d *GPUSoftwareDevice) ensureRasterPool() *rasterPool {
 func (d *GPUSoftwareDevice) finishRasterDraw(ctx *softDrawCtx, activeWorkers int) {
 	if activeWorkers > 1 && d.rasterPool != nil {
 		d.rasterPool.flush(ctx, activeWorkers)
+		d.rasterPool.stopQuads(activeWorkers)
 		for k := range activeWorkers {
 			d.rasterPool.workers[k].clearDrawRefs()
 		}
 		ctx.batch = nil
 	}
+	ctx.stopQuad()
 	d.drawScratch.callStack = ctx.callStack[:0]
 	d.drawScratch.localStorage = ctx.localStorage
 }
@@ -1813,6 +1820,8 @@ type rasterWorker struct {
 	ctx  softDrawCtx
 	// vertex is the share of a chunk's vertices the worker shades when woken, instead of rasterizing the batch; it is set only while the chunk is shaded.
 	vertex vertexShare
+	// endQuad has the worker end its quad's coroutines when woken, instead of rasterizing the batch.
+	endQuad bool
 }
 
 // vertexShare is a pool worker's share of a chunk's vertices: jobs lo to hi of vc, shaded with w's context and attributes.
@@ -1852,6 +1861,7 @@ func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN
 
 	w.ctx = *base
 	w.ctx.batch = nil
+	w.ctx.quad = nil
 	w.ctx.bands = workers
 	w.ctx.band = band
 	w.ctx.bindingCache = bindingCache
@@ -1907,7 +1917,10 @@ func (p *rasterPool) ensureWorkers(n int) {
 func (p *rasterPool) workerLoop(w *rasterWorker) {
 	defer p.exitWG.Done()
 	for <-w.wake {
-		if v := w.vertex; v.vc != nil {
+		if w.endQuad {
+			w.ctx.stopQuad()
+			w.endQuad = false
+		} else if v := w.vertex; v.vc != nil {
 			v.vc.shade(&v.w.ctx, v.w.attrs, v.lo, v.hi)
 		} else {
 			b := &p.batch
@@ -1969,6 +1982,19 @@ func (p *rasterPool) flush(ctx *softDrawCtx, workers int) {
 		p.wg.Wait()
 	}
 	p.batch.reset()
+}
+
+// stopQuads ends the quads of the draw's workers, each on the goroutine that made and resumes its coroutines: the runtime throws when a goroutine locked to its thread, such as the engine's, switches to a coroutine another goroutine made.
+func (p *rasterPool) stopQuads(workers int) {
+	p.workers[0].ctx.stopQuad()
+	for k := 1; k < workers; k++ {
+		if w := p.workers[k]; w.ctx.quad != nil {
+			w.endQuad = true
+			p.wg.Add(1)
+			w.wake <- true
+		}
+	}
+	p.wg.Wait()
 }
 
 func (p *rasterPool) stop() {
@@ -2086,7 +2112,7 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 		w.ctx.callStack = callStack[:0]
 		w.ctx.localStorage = localStorage
 		// A vertex worker only shades vertices; clipping, batching and rasterizing stay on the draw's goroutine.
-		w.ctx.fragLocals, w.ctx.interpVaryings, w.ctx.clipBufA, w.ctx.clipBufB, w.ctx.batch = nil, nil, nil, nil, nil
+		w.ctx.fragLocals, w.ctx.interpVaryings, w.ctx.clipBufA, w.ctx.clipBufB, w.ctx.batch, w.ctx.quad = nil, nil, nil, nil, nil, nil
 		w.attrs = slices.Grow(w.attrs[:0], na)[:na]
 	}
 }
@@ -2519,6 +2545,11 @@ type softDrawCtx struct {
 	bands, band int
 	// batch, when set, collects the draw's clipped triangles for the workers to rasterize instead of rasterizing them as they come.
 	batch *rasterBatch
+	// quad shades the draw's fragments a 2x2 quad at a time when its program takes derivatives; it is made on the first quad and stopped when the draw finishes.
+	quad *softQuad
+	// lane is set on the context of a quad's lane, which a derivative stops to wait for its neighbours; helper marks a lane outside the triangle, which shades only for its neighbours' derivatives.
+	lane   *softQuadLane
+	helper bool
 }
 
 // rasterBandRows is the height of the row bands the raster workers own in turn; the bands interleave so that a triangle covering a part of the target spreads across all workers.
@@ -3042,195 +3073,287 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 			edgeIn(edgeFn(x0, y0, x1, y1, fx, fy), tl2)
 	}
 
-	var sampleCovered [4]bool
-	var sampleDepth [4]float32
 	// A depth-only pass (no color targets) with no fragment shader skips shading entirely, as shadow-map passes do.
 	skipFragment := len(c.colorTargets) == 0 && c.prog.FragmentFunc.Block == nil
 
+	// cover tests pixel (px, py)'s samples against the viewport and the triangle, recording which it covers and their depths, and returns how many it covers and the sum of their positions.
+	cover := func(px, py int, sampleCovered *[4]bool, sampleDepth *[4]float32) (coveredCount int, centX, centY float32) {
+		for s := range sampleCount {
+			sx := float32(px) + sampleOffsets[s][0]
+			sy := float32(py) + sampleOffsets[s][1]
+			if sx < c.vpX || sx >= c.vpX+c.vpW || sy < c.vpY || sy >= c.vpY+c.vpH {
+				sampleCovered[s] = false
+				continue
+			}
+			if !covers(sx, sy) {
+				sampleCovered[s] = false
+				continue
+			}
+			_, w1, w2 := baryAt(sx, sy)
+			// Interpolate relative to z0 so constant-depth triangles (such as z == w) remain exact.
+			z := clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+			if hasDepthBias {
+				z = clampRange(z+depthBias, minD, maxD)
+			}
+			sampleCovered[s] = true
+			sampleDepth[s] = z
+			coveredCount++
+			centX += sx
+			centY += sy
+		}
+		return coveredCount, centX, centY
+	}
+
+	// depthRejects reports whether every covered sample of the pixel fails the depth test. Without stencil side effects, such a pixel needs no shading.
+	depthRejects := func(pixIdx int, sampleCovered *[4]bool, sampleDepth *[4]float32) bool {
+		if !hasDepthTest || hasStencilTest {
+			return false
+		}
+		for s := range sampleCount {
+			if sampleCovered[s] && compareDepth(ds.DepthCompare, sampleDepth[s], c.depthPix[pixIdx*sampleCount+s]) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// shadeAt returns where a covered pixel's fragment is shaded, its center or, when the center is outside, the centroid of its covered samples, with the barycentric weights and depth there.
+	shadeAt := func(px, py, coveredCount int, centX, centY float32) (fx, fy, w0, w1, w2, depth float32) {
+		fx = float32(px) + 0.5
+		fy = float32(py) + 0.5
+		w0, w1, w2 = baryAt(fx, fy)
+		if w0 < -1e-5 || w1 < -1e-5 || w2 < -1e-5 {
+			fx = centX / float32(coveredCount)
+			fy = centY / float32(coveredCount)
+			w0, w1, w2 = baryAt(fx, fy)
+		}
+		depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+		if hasDepthBias {
+			depth = clampRange(depth+depthBias, minD, maxD)
+		}
+		return fx, fy, w0, w1, w2, depth
+	}
+
+	// interpolate sets varyings to their values at the screen-space weights w0, w1 and w2 and returns the interpolated 1/w. A covered fragment clamps negative weights to zero, so steep 1/w gradients near the near plane never invert or blow up the sum; a helper lane, outside the triangle, extends the triangle's planes as hardware does, so that differences across its quad stay those of the triangle.
+	interpolate := func(varyings []irVal, w0, w1, w2 float32, extrapolate bool) float32 {
+		var invSum, bw0, bw1, bw2, lw0, lw1, lw2 float32
+		if extrapolate {
+			pw0, pw1, pw2 := w0*invW0, w1*invW1, w2*invW2
+			if pwSum := pw0 + pw1 + pw2; pwSum > 0 {
+				invSum = float32(1.0) / pwSum
+				bw0, bw1, bw2 = pw0*invSum, pw1*invSum, pw2*invSum
+				lw0, lw1, lw2 = w0, w1, w2
+			} else {
+				// Past the horizon, where 1/w turns negative, fall back to the clamped weights.
+				extrapolate = false
+			}
+		}
+		if !extrapolate {
+			// Perspective-correct interpolation weights.
+			pw0, pw1, pw2 := max(float32(0), w0)*invW0, max(float32(0), w1)*invW1, max(float32(0), w2)*invW2
+			if pwSum := pw0 + pw1 + pw2; pwSum > 0 {
+				invSum = float32(1.0) / pwSum
+				bw0, bw1, bw2 = pw0*invSum, pw1*invSum, pw2*invSum
+			} else {
+				bw0, bw1, bw2 = 1.0/3.0, 1.0/3.0, 1.0/3.0
+			}
+			// Linear (noperspective) varyings use the screen-space weights, clamped and renormalized the same way.
+			lw0, lw1, lw2 = max(float32(0), w0), max(float32(0), w1), max(float32(0), w2)
+			if lwSum := lw0 + lw1 + lw2; lwSum > 0 {
+				lw0, lw1, lw2 = lw0/lwSum, lw1/lwSum, lw2/lwSum
+			} else {
+				lw0, lw1, lw2 = 1.0/3.0, 1.0/3.0, 1.0/3.0
+			}
+		}
+		for vi := range nv {
+			interp := shaderir.InterpPerspective
+			if vi < len(c.prog.VaryingMeta) {
+				interp = c.prog.VaryingMeta[vi].Interpolation
+			}
+			switch interp {
+			case shaderir.InterpFlat:
+				varyings[vi] = v0.varyings[vi]
+			case shaderir.InterpLinear:
+				varyings[vi] = lerpIRVal(v0.varyings[vi], v1.varyings[vi], v2.varyings[vi], lw0, lw1, lw2)
+			default:
+				varyings[vi] = lerpIRVal(v0.varyings[vi], v1.varyings[vi], v2.varyings[vi], bw0, bw1, bw2)
+			}
+		}
+		return invSum
+	}
+
+	// write runs the stencil and depth tests on the pixel's covered samples and writes the fragment's colors to those that pass.
+	write := func(pixIdx int, sampleCovered *[4]bool, sampleDepth *[4]float32, fragOuts *[maxSoftColorAttachments][4]float32) {
+		for s := range sampleCount {
+			if !sampleCovered[s] {
+				continue
+			}
+			sampIdx := pixIdx*sampleCount + s
+			z := sampleDepth[s]
+
+			// Stencil test (per WebGPU spec: compare(ref & readMask, buf & readMask)).
+			if hasStencilTest {
+				cur := c.stencilPix[sampIdx]
+				if !compareStencil(stencilFace.Compare, c.stencilRef&stencilReadMask, cur&stencilReadMask) {
+					next := applyStencilOp(stencilFace.FailOp, cur, c.stencilRef)
+					c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
+					continue
+				}
+			}
+
+			// Depth test.
+			if hasDepthTest {
+				if !compareDepth(ds.DepthCompare, z, c.depthPix[sampIdx]) {
+					if hasStencilTest {
+						cur := c.stencilPix[sampIdx]
+						next := applyStencilOp(stencilFace.DepthFailOp, cur, c.stencilRef)
+						c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
+					}
+					continue
+				}
+			}
+
+			// Both stencil and depth passed.
+			if hasStencilTest {
+				cur := c.stencilPix[sampIdx]
+				next := applyStencilOp(stencilFace.PassOp, cur, c.stencilRef)
+				c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
+			}
+			if hasDepthTest && ds.DepthWrite {
+				c.depthPix[sampIdx] = z
+			}
+
+			// Write all MRT color attachments for this sample.
+			for ti := range c.colorTargets {
+				ct := &c.colorTargets[ti]
+				if ct.color == nil || ti >= maxSoftColorAttachments {
+					continue
+				}
+				var writeMask GPUColorWriteMask = GPUColorWriteAll
+				var blend *GPUBlendState
+				if ti < len(c.pipe.desc.Targets) {
+					ts := c.pipe.desc.Targets[ti]
+					if ts.WriteMask != 0 {
+						writeMask = ts.WriteMask
+					}
+					blend = ts.Blend
+				}
+				if writeMask == GPUColorWriteNone {
+					continue
+				}
+				src := fragOuts[ti]
+				isFloat := ct.format.IsFloat()
+				if !isFloat {
+					src = [4]float32{clamp01(src[0]), clamp01(src[1]), clamp01(src[2]), clamp01(src[3])}
+				}
+				off := sampIdx * 4
+				if blend != nil {
+					dst := [4]float32{ct.color[off+0], ct.color[off+1], ct.color[off+2], ct.color[off+3]}
+					r, g, b, a := applyBlend(blend, src, dst, c.blendConst, !isFloat)
+					src = [4]float32{r, g, b, a}
+				}
+				q := quantizeColorForFormat(ct.format, src)
+				if writeMask&GPUColorWriteRed != 0 {
+					ct.color[off+0] = q[0]
+				}
+				if writeMask&GPUColorWriteGreen != 0 {
+					ct.color[off+1] = q[1]
+				}
+				if writeMask&GPUColorWriteBlue != 0 {
+					ct.color[off+2] = q[2]
+				}
+				if writeMask&GPUColorWriteAlpha != 0 {
+					ct.color[off+3] = q[3]
+				}
+			}
+		}
+	}
+
+	if c.sp != nil && c.sp.derivatives && !skipFragment {
+		// Shade 2x2 quads aligned to even pixels, as hardware does, so derivatives can take differences across them. The bands are a multiple of two rows, so a quad never straddles two workers.
+		q := c.readyQuad()
+		var (
+			live          [4]bool
+			sampleCovered [4][4]bool
+			sampleDepth   [4][4]float32
+			coveredCount  [4]int
+			centX, centY  [4]float32
+		)
+		for qy := minY &^ 1; qy <= maxY; qy += 2 {
+			if c.bands > 1 && (qy/rasterBandRows)%c.bands != c.band {
+				continue
+			}
+			for qx := minX &^ 1; qx <= maxX; qx += 2 {
+				anyLive := false
+				for i := range live {
+					px, py := qx+(i&1), qy+(i>>1)
+					live[i] = false
+					if px < minX || px > maxX || py < minY || py > maxY {
+						continue
+					}
+					coveredCount[i], centX[i], centY[i] = cover(px, py, &sampleCovered[i], &sampleDepth[i])
+					if coveredCount[i] == 0 || depthRejects(py*c.targetW+px, &sampleCovered[i], &sampleDepth[i]) {
+						continue
+					}
+					live[i] = true
+					anyLive = true
+				}
+				if !anyLive {
+					continue
+				}
+				for i := range live {
+					l := &q.lanes[i]
+					px, py := qx+(i&1), qy+(i>>1)
+					var fx, fy, w0, w1, w2, depth float32
+					if live[i] {
+						fx, fy, w0, w1, w2, depth = shadeAt(px, py, coveredCount[i], centX[i], centY[i])
+					} else {
+						fx, fy = float32(px)+0.5, float32(py)+0.5
+						w0, w1, w2 = baryAt(fx, fy)
+						depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+					}
+					invSum := interpolate(l.ctx.interpVaryings, w0, w1, w2, !live[i])
+					l.fragCoord = [4]float32{fx, fy, depth, invSum}
+					l.frontFacing = frontFacing
+					l.ctx.helper = !live[i]
+				}
+				q.shade()
+				for i := range live {
+					if l := &q.lanes[i]; live[i] && !l.discarded {
+						write((qy+(i>>1))*c.targetW+qx+(i&1), &sampleCovered[i], &sampleDepth[i], &l.outs)
+					}
+				}
+			}
+		}
+		return
+	}
+
+	var sampleCovered [4]bool
+	var sampleDepth [4]float32
 	for py := minY; py <= maxY; py++ {
 		if c.bands > 1 && (py/rasterBandRows)%c.bands != c.band {
 			continue
 		}
 		for px := minX; px <= maxX; px++ {
-			coveredCount := 0
-			var centX, centY float32
-			for s := range sampleCount {
-				sx := float32(px) + sampleOffsets[s][0]
-				sy := float32(py) + sampleOffsets[s][1]
-				if sx < c.vpX || sx >= c.vpX+c.vpW || sy < c.vpY || sy >= c.vpY+c.vpH {
-					sampleCovered[s] = false
-					continue
-				}
-				if !covers(sx, sy) {
-					sampleCovered[s] = false
-					continue
-				}
-				_, w1, w2 := baryAt(sx, sy)
-				// Interpolate relative to z0 so constant-depth triangles (such as z == w) remain exact.
-				z := clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
-				if hasDepthBias {
-					z = clampRange(z+depthBias, minD, maxD)
-				}
-				sampleCovered[s] = true
-				sampleDepth[s] = z
-				coveredCount++
-				centX += sx
-				centY += sy
-			}
+			coveredCount, centX, centY := cover(px, py, &sampleCovered, &sampleDepth)
 			if coveredCount == 0 {
 				continue
 			}
 			pixIdx := py*c.targetW + px
-			if hasDepthTest && !hasStencilTest {
-				// Early depth rejection: without stencil side effects, a pixel whose covered samples all fail the depth test needs no shading.
-				anyPass := false
-				for s := 0; s < sampleCount && !anyPass; s++ {
-					anyPass = sampleCovered[s] && compareDepth(ds.DepthCompare, sampleDepth[s], c.depthPix[pixIdx*sampleCount+s])
-				}
-				if !anyPass {
-					continue
-				}
+			if depthRejects(pixIdx, &sampleCovered, &sampleDepth) {
+				continue
 			}
-
-			// Evaluate fragment shader at pixel center (or centroid of covered samples if center is outside).
-			fx := float32(px) + 0.5
-			fy := float32(py) + 0.5
-			w0, w1, w2 := baryAt(fx, fy)
-			if w0 < -1e-5 || w1 < -1e-5 || w2 < -1e-5 {
-				fx = centX / float32(coveredCount)
-				fy = centY / float32(coveredCount)
-				w0, w1, w2 = baryAt(fx, fy)
-			}
-			centerDepth := clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
-			if hasDepthBias {
-				centerDepth = clampRange(centerDepth+depthBias, minD, maxD)
-			}
-
 			var fragOuts [maxSoftColorAttachments][4]float32
 			if !skipFragment {
-				// Perspective-correct interpolation weights; clamp negative edge-tolerance weights to zero
-				// so steep 1/w gradients near the near plane never invert or blow up invSum.
-				pw0, pw1, pw2 := max(float32(0), w0)*invW0, max(float32(0), w1)*invW1, max(float32(0), w2)*invW2
-				pwSum := pw0 + pw1 + pw2
-				var invSum, bw0, bw1, bw2 float32
-				if pwSum > 0 {
-					invSum = float32(1.0) / pwSum
-					bw0, bw1, bw2 = pw0*invSum, pw1*invSum, pw2*invSum
-				} else {
-					bw0, bw1, bw2 = 1.0/3.0, 1.0/3.0, 1.0/3.0
-				}
-				// Linear (noperspective) varyings use the screen-space weights, clamped and renormalized the same way.
-				lw0, lw1, lw2 := max(float32(0), w0), max(float32(0), w1), max(float32(0), w2)
-				if lwSum := lw0 + lw1 + lw2; lwSum > 0 {
-					lw0, lw1, lw2 = lw0/lwSum, lw1/lwSum, lw2/lwSum
-				} else {
-					lw0, lw1, lw2 = 1.0/3.0, 1.0/3.0, 1.0/3.0
-				}
-				for vi := range nv {
-					interp := shaderir.InterpPerspective
-					if vi < len(c.prog.VaryingMeta) {
-						interp = c.prog.VaryingMeta[vi].Interpolation
-					}
-					switch interp {
-					case shaderir.InterpFlat:
-						interpVaryings[vi] = v0.varyings[vi]
-					case shaderir.InterpLinear:
-						interpVaryings[vi] = lerpIRVal(v0.varyings[vi], v1.varyings[vi], v2.varyings[vi], lw0, lw1, lw2)
-					default:
-						interpVaryings[vi] = lerpIRVal(v0.varyings[vi], v1.varyings[vi], v2.varyings[vi], bw0, bw1, bw2)
-					}
-				}
-
-				outs, discarded := c.runFragment([4]float32{fx, fy, centerDepth, invSum}, interpVaryings, frontFacing)
+				fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
+				invSum := interpolate(interpVaryings, w0, w1, w2, false)
+				outs, discarded := c.runFragment([4]float32{fx, fy, depth, invSum}, interpVaryings, frontFacing)
 				if discarded {
 					continue
 				}
 				fragOuts = outs
 			}
-
-			for s := range sampleCount {
-				if !sampleCovered[s] {
-					continue
-				}
-				sampIdx := pixIdx*sampleCount + s
-				z := sampleDepth[s]
-
-				// Stencil test (per WebGPU spec: compare(ref & readMask, buf & readMask)).
-				if hasStencilTest {
-					cur := c.stencilPix[sampIdx]
-					if !compareStencil(stencilFace.Compare, c.stencilRef&stencilReadMask, cur&stencilReadMask) {
-						next := applyStencilOp(stencilFace.FailOp, cur, c.stencilRef)
-						c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
-						continue
-					}
-				}
-
-				// Depth test.
-				if hasDepthTest {
-					if !compareDepth(ds.DepthCompare, z, c.depthPix[sampIdx]) {
-						if hasStencilTest {
-							cur := c.stencilPix[sampIdx]
-							next := applyStencilOp(stencilFace.DepthFailOp, cur, c.stencilRef)
-							c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
-						}
-						continue
-					}
-				}
-
-				// Both stencil and depth passed.
-				if hasStencilTest {
-					cur := c.stencilPix[sampIdx]
-					next := applyStencilOp(stencilFace.PassOp, cur, c.stencilRef)
-					c.stencilPix[sampIdx] = (cur &^ stencilWriteMask) | (next & stencilWriteMask)
-				}
-				if hasDepthTest && ds.DepthWrite {
-					c.depthPix[sampIdx] = z
-				}
-
-				// Write all MRT color attachments for this sample.
-				for ti := range c.colorTargets {
-					ct := &c.colorTargets[ti]
-					if ct.color == nil || ti >= maxSoftColorAttachments {
-						continue
-					}
-					var writeMask GPUColorWriteMask = GPUColorWriteAll
-					var blend *GPUBlendState
-					if ti < len(c.pipe.desc.Targets) {
-						ts := c.pipe.desc.Targets[ti]
-						if ts.WriteMask != 0 {
-							writeMask = ts.WriteMask
-						}
-						blend = ts.Blend
-					}
-					if writeMask == GPUColorWriteNone {
-						continue
-					}
-					src := fragOuts[ti]
-					isFloat := ct.format.IsFloat()
-					if !isFloat {
-						src = [4]float32{clamp01(src[0]), clamp01(src[1]), clamp01(src[2]), clamp01(src[3])}
-					}
-					off := sampIdx * 4
-					if blend != nil {
-						dst := [4]float32{ct.color[off+0], ct.color[off+1], ct.color[off+2], ct.color[off+3]}
-						r, g, b, a := applyBlend(blend, src, dst, c.blendConst, !isFloat)
-						src = [4]float32{r, g, b, a}
-					}
-					q := quantizeColorForFormat(ct.format, src)
-					if writeMask&GPUColorWriteRed != 0 {
-						ct.color[off+0] = q[0]
-					}
-					if writeMask&GPUColorWriteGreen != 0 {
-						ct.color[off+1] = q[1]
-					}
-					if writeMask&GPUColorWriteBlue != 0 {
-						ct.color[off+2] = q[2]
-					}
-					if writeMask&GPUColorWriteAlpha != 0 {
-						ct.color[off+3] = q[3]
-					}
-				}
-			}
+			write(pixIdx, &sampleCovered, &sampleDepth, &fragOuts)
 		}
 	}
 }
@@ -4295,7 +4418,7 @@ func (vm *irVM) resolveStorageAddr(e shaderir.Expr) (storageAddr, bool) {
 
 func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 	if addr, ok := vm.resolveStorageAddr(lhs); ok {
-		if !addr.writable || addr.buf == nil || addr.boundEnd > len(addr.buf.data) {
+		if !addr.writable || addr.buf == nil || addr.boundEnd > len(addr.buf.data) || vm.helper() {
 			return
 		}
 		slice := addr.buf.data[:addr.boundEnd]
@@ -4895,7 +5018,7 @@ func evalMatMul(a, b irVal) irVal {
 	return irVal{}
 }
 
-// softBuiltins are the builtin calls the interpreter evaluates. A pipeline that calls another one is refused when it is created, rather than drawing a zero where the call is (#2334). Derivatives are here because the rasterizer draws one fragment at a time and returns zero for them.
+// softBuiltins are the builtin calls the interpreter evaluates. A pipeline that calls another one is refused when it is created, rather than drawing a zero where the call is (#2334).
 var softBuiltins = map[shaderir.BuiltinFunc]bool{
 	// Constructors and casts.
 	shaderir.FloatF: true, shaderir.IntF: true, shaderir.UintF: true,
@@ -4921,8 +5044,10 @@ var softBuiltins = map[shaderir.BuiltinFunc]bool{
 	shaderir.Length: true, shaderir.Distance: true, shaderir.Dot: true, shaderir.Cross: true,
 	shaderir.Normalize: true, shaderir.Faceforward: true, shaderir.Reflect: true, shaderir.Refract: true,
 	shaderir.Transpose: true, shaderir.Determinant: true,
-	// Derivatives, zero on the software rasterizer.
+	// Derivatives, which take differences across a fragment's 2x2 quad (#4198).
 	shaderir.Dfdx: true, shaderir.Dfdy: true, shaderir.Fwidth: true,
+	shaderir.DfdxCoarse: true, shaderir.DfdyCoarse: true, shaderir.FwidthCoarse: true,
+	shaderir.DfdxFine: true, shaderir.DfdyFine: true, shaderir.FwidthFine: true,
 	// Textures, arrays, barriers, and atomics.
 	shaderir.TextureSample: true, shaderir.TextureSampleLevel: true, shaderir.TextureSampleBias: true,
 	shaderir.TextureSampleGrad: true, shaderir.TextureSampleCompare: true, shaderir.TextureSampleCompareLevel: true,
@@ -5055,6 +5180,20 @@ func (vm *irVM) evalAtomicCall(e shaderir.Expr, fn shaderir.BuiltinFunc) irVal {
 
 	slot := addr.buf.data[addr.offset : addr.offset+4]
 	oldBits := binary.LittleEndian.Uint32(slot)
+
+	if vm.helper() {
+		// A helper invocation writes no memory; it reads what is there.
+		switch fn {
+		case shaderir.AtomicStore:
+			return irVal{}
+		case shaderir.AtomicCompareExchangeWeak:
+			return irVal{
+				typ:    shaderir.AtomicCompareExchangeResultType(scalar),
+				fields: []irVal{makeScalar(oldBits), {typ: shaderir.Type{Main: shaderir.Bool}, b: false}},
+			}
+		}
+		return makeScalar(oldBits)
+	}
 
 	switch fn {
 	case shaderir.AtomicLoad:
@@ -5483,8 +5622,13 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		})
 	case shaderir.Mod:
 		return mapVec2(args[0], args[1], func(x, y float32) float32 { return x - y*float32(math.Floor(float64(x/y))) })
-	case shaderir.Dfdx, shaderir.Dfdy, shaderir.Fwidth:
-		// The software rasterizer draws one fragment at a time, so it has no neighbouring pixels to compare and a derivative is zero here (#2334).
+	case shaderir.Dfdx, shaderir.Dfdy, shaderir.Fwidth,
+		shaderir.DfdxCoarse, shaderir.DfdyCoarse, shaderir.FwidthCoarse,
+		shaderir.DfdxFine, shaderir.DfdyFine, shaderir.FwidthFine:
+		if vm.ctx != nil && vm.ctx.lane != nil {
+			return vm.ctx.lane.derivative(callee.BuiltinFunc, args[0])
+		}
+		// Outside a fragment's quad, as in a vertex or compute shader where WGSL refuses them, there are no neighbours to compare.
 		return mapVec1(args[0], func(float32) float32 { return 0 })
 	case shaderir.FloatBitsToInt:
 		return floatBits(args[0], shaderir.Int)
@@ -5612,7 +5756,7 @@ func cubeDirToFaceUV(x, y, z float32) (face uint32, u, v float32) {
 	return face, 0.5 * (sc/ma + 1.0), 0.5 * (tc/ma + 1.0)
 }
 
-// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). Without screen-space derivatives the software device takes the implicit LOD as 0, so textureSample reads the base level clamped by the sampler's MinLOD/MaxLOD.
+// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). The software device takes the implicit LOD as 0 rather than from the quad's derivatives, so textureSample reads the base level clamped by the sampler's MinLOD/MaxLOD.
 func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) irVal {
 	opaque := irVal{typ: shaderir.Type{Main: shaderir.Vec4}, f: [16]float32{0, 0, 0, 1}}
 	if len(e.Exprs) < 4 {
@@ -6007,7 +6151,7 @@ func (vm *irVM) evalTextureDimensions(texIdx int, level irVal) irVal {
 
 func (vm *irVM) evalTextureStore(texIdx int, coord, val irVal) {
 	tex := vm.lookupTexture(texIdx)
-	if tex == nil || tex.color == nil {
+	if tex == nil || tex.color == nil || vm.helper() {
 		return
 	}
 	w, h := int(tex.desc.Width), int(tex.desc.Height)
