@@ -1778,6 +1778,7 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 
 func (p *mdParser) tokensToInlines(toks []inlineToken, start, end int, src string) []Inline {
 	var out []Inline
+	var closers map[int]int
 	for i := start; i < end; i++ {
 		t := toks[i]
 		switch t.kind {
@@ -1800,25 +1801,11 @@ func (p *mdParser) tokensToInlines(toks []inlineToken, start, end int, src strin
 			}
 			tag := t.text
 			name, ok := unclosedElement(tag)
-			closeIdx := -1
-			if ok {
-				depth := 0
-				for j := i + 1; j < end; j++ {
-					if toks[j].kind != tokRawHTML {
-						continue
-					}
-					if inner, ok := unclosedElement(toks[j].text); ok && strings.EqualFold(inner, name) {
-						depth++
-					} else if isClosingTag(toks[j].text, name) {
-						if depth == 0 {
-							closeIdx = j
-							break
-						}
-						depth--
-					}
-				}
+			if closers == nil {
+				closers = rawHTMLClosers(toks, start, end)
 			}
-			if closeIdx < 0 {
+			closeIdx, found := closers[i]
+			if !ok || !found {
 				out = append(out, htmlInlines(tag, p.ext)...)
 				continue
 			}
@@ -2436,6 +2423,49 @@ func isClosingTag(tag, name string) bool {
 	return ok && strings.EqualFold(strings.TrimSpace(rest), name)
 }
 
+// rawHTMLClosers pairs each raw HTML opener in toks[start:end] with the
+// closing tag tokensToInlines gives it: the first same-name closer after
+// balancing nested openers of that name, as a forward scan from the opener
+// finds. One pass with a stack per element name keeps a paragraph of
+// unclosed tags linear instead of rescanning the rest for every opener.
+func rawHTMLClosers(toks []inlineToken, start, end int) map[int]int {
+	closers := make(map[int]int)
+	stacks := make(map[string][]int)
+	for j := start; j < end; j++ {
+		if toks[j].kind != tokRawHTML {
+			continue
+		}
+		if name, ok := unclosedElement(toks[j].text); ok {
+			key := strings.ToLower(name)
+			stacks[key] = append(stacks[key], j)
+		} else if key, ok := closingTagName(toks[j].text); ok {
+			if stack := stacks[key]; len(stack) > 0 {
+				closers[stack[len(stack)-1]] = j
+				stacks[key] = stack[:len(stack)-1]
+			}
+		}
+	}
+	return closers
+}
+
+// closingTagName returns the lowercase element name a closing tag closes
+// (</details>), matching isClosingTag's reading.
+func closingTagName(tag string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(tag), "</")
+	if !ok {
+		return "", false
+	}
+	rest, ok = strings.CutSuffix(rest, ">")
+	if !ok {
+		return "", false
+	}
+	name := strings.TrimSpace(rest)
+	if name == "" {
+		return "", false
+	}
+	return strings.ToLower(name), true
+}
+
 // finish joins neighboring texts, trims the end and splits text where
 // patterns match.
 func (p *mdParser) finish(in []Inline) []Inline {
@@ -2452,18 +2482,29 @@ func (p *mdParser) finish(in []Inline) []Inline {
 	return applyPatterns(out, p.ext)
 }
 
-// join joins neighboring texts.
+// join joins neighboring texts. A run accumulates in a builder, so joining
+// a long run copies its text once instead of on every neighboring text.
 func join(in []Inline) []Inline {
 	var out []Inline
-	for _, it := range in {
-		if t, ok := it.(Text); ok && len(out) > 0 {
-			if last, ok := out[len(out)-1].(Text); ok {
-				out[len(out)-1] = Text{last.Text + t.Text}
-				continue
-			}
+	var run strings.Builder
+	pending := false
+	flush := func() {
+		if pending {
+			out = append(out, Text{run.String()})
+			run.Reset()
+			pending = false
 		}
+	}
+	for _, it := range in {
+		if t, ok := it.(Text); ok {
+			run.WriteString(t.Text)
+			pending = true
+			continue
+		}
+		flush()
 		out = append(out, it)
 	}
+	flush()
 	return out
 }
 
