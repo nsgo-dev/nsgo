@@ -1,0 +1,98 @@
+name: Cirun watchdog
+
+# Restarts runs whose Cirun job never got a VM. When Cirun cannot create the job's GCP Spot VM (most often the project's CPUS_ALL_REGIONS quota is used up), it gives up after a few attempts and reports the failure only in its own check run; the job stays queued on its cirun-* label for hours and the run never finishes. This sweeps every unfinished run on a schedule: a job still queued on a cirun-* label after STALE_MINUTES gets its run cancelled and, once the cancellation completes, its failed and cancelled jobs rerun, which asks Cirun for a new VM.
+#
+# A run is rerun at most MAX_RERUNS times, read from its run_attempt, so a quota that stays exhausted ends in a cancelled run and a warning rather than a loop. A pull request run is only rerun while the pull request is open and a merge group run while its gh-readonly-queue branch exists; otherwise it is only cancelled, as cancel-closed-pr-runs.yml and cancel-stale-merge-group-runs.yml would have done. The watchdog itself runs on a hosted runner, so it never waits on Cirun.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only log what would be cancelled and rerun
+        type: boolean
+        default: false
+
+concurrency:
+  group: cirun-watchdog
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+
+jobs:
+  watchdog:
+    name: Restart runs stuck on a Cirun runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Cancel and rerun runs with a stuck Cirun job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STALE_MINUTES: "15"
+          MAX_RERUNS: "2"
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          set -euo pipefail
+          log() { echo "$1"; echo "- $1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          cutoff=$(( $(date +%s) - STALE_MINUTES * 60 ))
+          # Waits up to $2 seconds for run $1 to complete; fails if it has not.
+          wait_completed() {
+            local deadline=$(( $(date +%s) + $2 ))
+            while [ "$(gh api "repos/$REPO/actions/runs/$1" --jq .status)" != completed ]; do
+              [ "$(date +%s)" -lt "$deadline" ] || return 1
+              sleep 15
+            done
+          }
+          runs=$(for status in queued in_progress; do
+            gh api --paginate -X GET "repos/$REPO/actions/runs" -f status="$status" -f per_page=100 --jq '.workflow_runs[].id'
+          done | sort -u)
+          stuck=0
+          for id in $runs; do
+            # The latest attempt's jobs still queued on a cirun-* label since before the cutoff.
+            jobs=$(gh api --paginate -X GET "repos/$REPO/actions/runs/$id/jobs" -f filter=latest -f per_page=100 \
+              --jq ".jobs[] | select(.status == \"queued\" and any(.labels[]; startswith(\"cirun-\")) and (.created_at | fromdateiso8601) < $cutoff) | \"\(.name) on \(.labels | map(select(startswith(\"cirun-\"))) | join(\",\")) queued since \(.created_at)\"")
+            [ -n "$jobs" ] || continue
+            stuck=$((stuck + 1))
+            IFS=$'\t' read -r attempt event branch head_owner url < <(gh api "repos/$REPO/actions/runs/$id" \
+              --jq '[.run_attempt, .event, .head_branch, .head_repository.owner.login, .html_url] | @tsv')
+            log "Run $id ($event, attempt $attempt, $url) has a stuck Cirun job: $(paste -sd ';' <<<"$jobs")"
+            rerun=yes
+            if [ "$attempt" -gt "$MAX_RERUNS" ]; then
+              rerun="no: already rerun $((attempt - 1)) times"
+            elif [ "$event" = pull_request ] && [ -z "$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$head_owner:$branch" --jq '.[].number')" ]; then
+              rerun="no: its pull request is closed"
+            elif [ "$event" = merge_group ] && ! gh api "repos/$REPO/git/ref/heads/$branch" >/dev/null 2>&1; then
+              rerun="no: its merge group was dropped"
+            fi
+            if [ -n "$DRY_RUN" ]; then
+              log "Dry run: would cancel run $id; rerun: $rerun"
+              continue
+            fi
+            # A run may finish between listing and cancelling, and GitHub then answers 409.
+            if ! gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null 2>&1; then
+              log "Run $id already finished or cannot be cancelled; skipping"
+              continue
+            fi
+            # A queued job takes no runner and cancels at once; jobs running elsewhere in the run get a few minutes to stop, then a force-cancel.
+            if ! wait_completed "$id" 300; then
+              gh api -X POST "repos/$REPO/actions/runs/$id/force-cancel" >/dev/null 2>&1 || true
+              if ! wait_completed "$id" 120; then
+                echo "::warning::Run $id did not finish cancelling; not rerunning it"
+                log "Run $id did not finish cancelling; not rerunning it"
+                continue
+              fi
+            fi
+            if [ "$rerun" != yes ]; then
+              echo "::warning::Cancelled run $id ($url) without a rerun ($rerun)"
+              log "Cancelled run $id without a rerun ($rerun)"
+            elif gh run rerun "$id" --failed -R "$REPO"; then
+              log "Cancelled run $id and reran its failed and cancelled jobs as attempt $((attempt + 1))"
+            else
+              echo "::warning::Cancelled run $id ($url) but could not rerun it"
+              log "Cancelled run $id but could not rerun it"
+            fi
+          done
+          log "Checked $(wc -w <<<"$runs") unfinished runs; $stuck had a Cirun job queued longer than $STALE_MINUTES minutes"
