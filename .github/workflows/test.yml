@@ -1058,8 +1058,6 @@ jobs:
       - name: Test native clipboard representations and files
         run: go tool nsgo test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
       - name: Test native dev window frame and full screen
-        # On the Cirun VM the console is fixed at 640x480 and this test fails there only (it passes at the hosted runner's 1024x768); until that is resolved its failure is reported without skipping the rest of the job.
-        continue-on-error: ${{ vars.NSGO_WINDOWS_RUNNER != '' }}
         run: go tool nsgo test -run '^TestDevWindowFrameRestoresPlacementAndFullScreen$' ./internal/platform/windows -- -tags=nsgodev
       - name: Test retained image bytes and current shader textures
         run: go tool nsgo test -run '^(TestCanvasImageCacheByteBudgetAndReconfiguration|TestShaderViewsKeepOnlyTheirImages|TestShaderTextureCacheBoundsLRUPinsAndRelease)$' ./internal/platform/windows

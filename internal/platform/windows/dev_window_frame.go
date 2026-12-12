@@ -5,6 +5,7 @@ package windows
 import (
 	"encoding/json"
 	"os"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -100,8 +101,15 @@ func saveDevWindowStates(path string, states <-chan devWindowState, done chan<- 
 			continue
 		}
 		pending := path + ".pending"
-		if err := os.WriteFile(pending, data, 0o600); err == nil {
-			_ = os.Rename(pending, path)
+		if err := os.WriteFile(pending, data, 0o600); err != nil {
+			continue
+		}
+		// Windows refuses to replace a file another process has open, as the dev tool reading it or a virus scanner can for a moment: try again until it lets go rather than lose the last frame.
+		for range 50 {
+			if os.Rename(pending, path) == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 }
