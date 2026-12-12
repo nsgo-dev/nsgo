@@ -565,10 +565,12 @@ func (in *input) selectionMoved() {
 	if in == nil || in.applying || !in.focused {
 		return
 	}
-	if in.text() == in.fs.Known() {
-		marked, composing := in.markedText()
-		in.compose(composing, marked)
+	// UIKit moves the caret of an edit (textFieldDidChangeSelection:, textViewDidChangeSelection:) before it reports the edit's text (EditingChanged, textViewDidChange:). Reported in that order, the selection would be in text the engine does not know yet, and an editor that maps it onto its document, as the rich editor's sink does, would place it in the wrong text. The edit goes first: changed reports the selection after it.
+	if in.text() != in.fs.Known() {
+		return
 	}
+	marked, composing := in.markedText()
+	in.compose(composing, marked)
 	if r, ok := in.selection(); ok && in.fs.Events.Has(driver.EventSelectionChange) {
 		in.fs.Selected(r)
 	}
