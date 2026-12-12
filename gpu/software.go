@@ -14,7 +14,7 @@ type SoftwareRenderer struct {
 	mu   sync.Mutex
 	soft *driver.GPUSoftwareDevice
 	dev  *Device
-	err  error
+	errs rendererErrors
 }
 
 // NewSoftwareRenderer creates a pure-Go software 3D GPU renderer with a swapchain of width x height pixels, an optional depthFormat (e.g. FormatDepth24Plus), and DefaultFramesInFlight (2) ring-buffer slots. Compute shaders, storage buffers, and storage textures are enabled by default.
@@ -73,7 +73,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 	soft.SetReadbackHandler(func(rbs []driver.GPUSoftReadback, err error) {
 		if err != nil {
 			r.mu.Lock()
-			r.err = err
+			r.errs.add(err)
 			r.mu.Unlock()
 		}
 		for _, rb := range rbs {
@@ -98,7 +98,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 	})
 	dev.onError = func(err Error) {
 		r.mu.Lock()
-		r.err = err
+		r.errs.add(err)
 		r.mu.Unlock()
 	}
 	dev.submitFn = func(frame driver.GPUFrame) {
@@ -106,7 +106,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 		rbs, err := soft.Submit(frame)
 		tss := soft.LastTextureSources()
 		if err != nil {
-			r.err = err
+			r.errs.add(err)
 		}
 		r.mu.Unlock()
 		for _, ts := range tss {
@@ -214,10 +214,10 @@ func (r *SoftwareRenderer) ResourceLabel(id uint64) string {
 	return r.soft.ResourceLabel(driver.GPUID(id))
 }
 
-// LastError returns the last error reported by the software device: an execution error, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused.
+// LastError returns the last error reported by the software device: an execution error, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused. When another error came first, it returns both joined, the first first, as HardwareRenderer.LastError does.
 func (r *SoftwareRenderer) LastError() error {
 	r.mu.Lock()
-	err := r.err
+	err := r.errs.get()
 	r.mu.Unlock()
 	if err != nil {
 		return err

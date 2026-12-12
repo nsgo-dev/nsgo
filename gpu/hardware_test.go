@@ -3,11 +3,13 @@ package gpu_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // layerWGSL draws a texture on a quad placed by an affine transform, times a tint that carries its alpha, as a compositor of cached layers does.
@@ -830,4 +833,68 @@ func TestHardwareRendererFirstFromGoroutine(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// failingHeadless reports what Metal does with a pipeline whose shader does not compile: the compile error when the pipeline is made, then a missing pipeline for each pass that sets it.
+type failingHeadless struct{ emit func(*driver.GPUEvent) }
+
+func (h *failingHeadless) NewGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (driver.GPUHeadless, error) {
+	h.emit = emit
+	return h, nil
+}
+
+func (h *failingHeadless) Ready() *driver.GPUEvent {
+	return &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: 1, Width: 4, Height: 4, SurfaceFormat: driver.GPUFormatRGBA8Unorm}
+}
+
+func (h *failingHeadless) Submit(frame driver.GPUFrame) {
+	for _, op := range frame.Ops {
+		if op.Kind == driver.GPUOpCreatePipeline {
+			h.emit(&driver.GPUEvent{Kind: driver.GPUEventError, ErrorCode: driver.GPUErrorShaderCompile, Message: fmt.Sprintf("Metal could not compile pipeline %d: use of undeclared identifier 'F2'", op.ID)})
+		}
+	}
+	for _, p := range frame.Passes {
+		for _, c := range p.Commands {
+			if c.Kind == driver.GPUCmdSetPipeline {
+				h.emit(&driver.GPUEvent{Kind: driver.GPUEventError, ErrorCode: driver.GPUErrorInvalidDescriptor, Message: fmt.Sprintf("a render pass sets pipeline %d, which does not exist", c.ID)})
+			}
+		}
+	}
+	if frame.OnComplete != nil {
+		frame.OnComplete()
+	}
+}
+
+func (h *failingHeadless) Wait()    {}
+func (h *failingHeadless) Release() {}
+
+// TestHardwareRendererLastErrorKeepsTheCause checks that LastError still names a shader compile error after the draws with its pipeline report the pipeline missing (#4253).
+func TestHardwareRendererLastErrorKeepsTheCause(t *testing.T) {
+	saved := driver.GPUHeadlessHost
+	driver.GPUHeadlessHost = &failingHeadless{}
+	t.Cleanup(func() { driver.GPUHeadlessHost = saved })
+	r, err := gpu.NewHardwareRenderer(4, 4, gpu.FormatUndefined)
+	if err != nil {
+		t.Fatalf("NewHardwareRenderer: %v", err)
+	}
+	defer r.Close()
+	dev := r.Device()
+	c := newCompositor(t, dev, 4, 4)
+	layer := c.bind(t, compositeLayer{tex: solidTexture(t, dev, 4, color.RGBA{255, 0, 0, 255}), x0: -1, y0: -1, x1: 1, y1: 1, alpha: 1})
+	for range 2 {
+		c.draw([]*gpu.BindGroup{layer})
+		r.WaitIdle()
+	}
+	err = r.LastError()
+	if err == nil {
+		t.Fatal("LastError = nil after a shader compile error")
+	}
+	for _, want := range []string{"use of undeclared identifier 'F2'", "which does not exist"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("LastError = %q, want it to name %q", err, want)
+		}
+	}
+	if !errors.Is(err, gpu.ErrShaderCompile) || !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Errorf("LastError = %v, want ErrShaderCompile and ErrInvalidDescriptor", err)
+	}
 }

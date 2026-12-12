@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"sync"
@@ -25,7 +26,7 @@ type HardwareRenderer struct {
 
 	mu     sync.Mutex
 	events []*driver.GPUEvent // what the backend reported since the last WaitIdle
-	err    error
+	errs   rendererErrors
 	closed bool
 }
 
@@ -91,8 +92,28 @@ func (r *HardwareRenderer) receive(ev *driver.GPUEvent) {
 
 func (r *HardwareRenderer) fail(err Error) {
 	r.mu.Lock()
-	r.err = err
+	r.errs.add(err)
 	r.mu.Unlock()
+}
+
+// rendererErrors keeps the first error a renderer reported, usually the cause, beside the latest, usually what it led to: a pipeline that fails to compile is reported once, and every later draw with it as a pipeline that does not exist (#4253).
+type rendererErrors struct {
+	first, last error
+}
+
+func (e *rendererErrors) add(err error) {
+	if e.first == nil {
+		e.first = err
+	}
+	e.last = err
+}
+
+// get returns nil, the one error reported, or the first and the latest joined, the first first.
+func (e *rendererErrors) get() error {
+	if e.first == nil || e.last.Error() == e.first.Error() {
+		return e.last
+	}
+	return errors.Join(e.first, e.last)
 }
 
 // Device returns the renderer's Device.
@@ -158,11 +179,11 @@ func (r *HardwareRenderer) PassTimings() []PassTiming {
 	return r.dev.LastPassTimings()
 }
 
-// LastError returns the last error the device reported: a GPU failure WaitIdle delivered, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused.
+// LastError returns the last error the device reported: a GPU failure WaitIdle delivered, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused. When another error came first, it returns both joined, the first first, as the first is usually the cause, such as the shader compile error behind every later draw's missing pipeline.
 func (r *HardwareRenderer) LastError() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.err
+	return r.errs.get()
 }
 
 // Close waits for the frames submitted, delivers their readbacks, and releases the device and every resource made on it; the Device is lost afterwards. It is safe to call more than once.
