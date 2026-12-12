@@ -98,7 +98,7 @@ public final class NsgoEngine {
     private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
-    /** Weak fallback to the most recently detached primary surface listener so live detached views still receive non-surface messages (e.g. TEST, HOST_CALL) without preventing GC. */
+    /** Weak fallback for non-surface messages and surface zero's control-only batches, never widget updates. */
     private volatile WeakReference<Listener> detachedPrimary;
 
     private Process process;
@@ -516,6 +516,10 @@ public final class NsgoEngine {
     private Listener anyListener() {
         Listener attached = anyAttachedListener();
         if (attached != null) return attached;
+        return detachedPrimaryListener();
+    }
+
+    private Listener detachedPrimaryListener() {
         WeakReference<Listener> ref = detachedPrimary;
         return ref != null ? ref.get() : null;
     }
@@ -753,6 +757,13 @@ public final class NsgoEngine {
                             target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
                         }
                         target.onMessage(message.kind, message.payload);
+                    } else if (targetId == 0 && Protocol.isControlBatch(message.payload)) {
+                        // Detach and reattach exchange the primary under this lock; never send its holds to another attached surface or replay pixels.
+                        synchronized (this) {
+                            target = surfaces.get(0);
+                            if (target == null) target = detachedPrimaryListener();
+                        }
+                        if (target != null) target.onMessage(message.kind, message.payload);
                     }
                     pendingPixels.clear();
                     continue;

@@ -415,6 +415,11 @@ final class Protocol {
         }
     }
 
+    /** A zero root after the surface ID marks a batch of controls without a widget tree. */
+    static boolean isControlBatch(byte[] payload) {
+        return readIntAt(payload, 4) == 0;
+    }
+
     private static int readIntAt(byte[] payload, int offset) {
         if (payload == null || payload.length < offset + 4) return -1;
         return ((payload[offset] & 0xff) << 24)

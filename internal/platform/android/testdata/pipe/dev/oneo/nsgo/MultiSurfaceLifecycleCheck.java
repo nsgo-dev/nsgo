@@ -327,9 +327,15 @@ public final class MultiSurfaceLifecycleCheck {
 
         List<Integer> received = Collections.synchronizedList(new ArrayList<>());
         CountDownLatch gotFallback = new CountDownLatch(2);
+        List<byte[]> controls = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch released = new CountDownLatch(2);
         NsgoEngine.Listener view = new NsgoEngine.Listener() {
             public void onMessage(int kind, byte[] payload) {
                 received.add(kind);
+                if (kind == Protocol.BATCH) {
+                    controls.add(payload);
+                    released.countDown();
+                }
                 if (kind == Protocol.TEST || kind == Protocol.HOST_CALL) {
                     gotFallback.countDown();
                 }
@@ -343,6 +349,13 @@ public final class MultiSurfaceLifecycleCheck {
 
         DataOutputStream wire = new DataOutputStream(toEngine);
         writeHandshakeReply(wire, Protocol.HANDSHAKE_ACCEPTED, 2, 1, 2, engine.engineId(), Protocol.SUPPORTED_FEATURES, "");
+        // Only root-zero controls for the detached primary may pass. Drop the last widget batch with its paired pixels, and an overlay's control.
+        writeFrame(wire, Protocol.PIXEL_FRAME, new byte[]{0, 0, 0, 1});
+        writeFrame(wire, Protocol.BATCH, ByteBuffer.allocate(8).putInt(0).putInt(1).array());
+        writeFrame(wire, Protocol.BATCH, ByteBuffer.allocate(8).putInt(1).putInt(0).array());
+        byte[] hold = ByteBuffer.allocate(24).putInt(0).putInt(0).putShort((short) 0).putInt(1)
+                .put((byte) Protocol.ITEM_KEEP_AWAKE).putInt(0).putInt(42).put((byte) 1).array();
+        writeFrame(wire, Protocol.BATCH, hold);
         // TEST step while detached (e.g. reattach-view).
         ByteArrayOutputStream testStep = new ByteArrayOutputStream();
         DataOutputStream td = new DataOutputStream(testStep);
@@ -369,7 +382,25 @@ public final class MultiSurfaceLifecycleCheck {
 
         check(gotFallback.await(5, TimeUnit.SECONDS), "detached live view did not receive TEST/HOST_CALL");
         check(gotDiskSpace.await(5, TimeUnit.SECONDS), "ProcessHandler did not receive DISK_SPACE while detached");
-        check(received.equals(Arrays.asList(Protocol.TEST, Protocol.HOST_CALL)), "unexpected fallback messages: " + received);
+        check(received.equals(Arrays.asList(Protocol.BATCH, Protocol.TEST, Protocol.HOST_CALL)),
+                "unexpected fallback messages: " + received);
+        check(Arrays.equals(controls.get(0), hold), "detached primary missed the display hold");
+
+        // An attached secondary must not take the primary's release.
+        List<Integer> secondary = Collections.synchronizedList(new ArrayList<>());
+        engine.attachSurface(engine.allocateSurfaceId(), new NsgoEngine.Listener() {
+            public void onMessage(int kind, byte[] payload) { secondary.add(kind); }
+            public void onProcessEnded(IOException error) {}
+            public void onLog(String line) {}
+        });
+        byte[] release = ByteBuffer.allocate(23).putInt(0).putInt(0).putShort((short) 0).putInt(1)
+                .put((byte) Protocol.ITEM_RELEASE_AWAKE).putInt(0).putInt(42).array();
+        writeFrame(wire, Protocol.BATCH, release);
+        wire.flush();
+        check(released.await(5, TimeUnit.SECONDS) && Arrays.equals(controls.get(1), release),
+                "detached primary missed the display release");
+        check(secondary.isEmpty(), "secondary received primary controls: " + secondary);
+        java.lang.ref.Reference.reachabilityFence(view);
 
         toEngine.close();
         engine.destroy();
