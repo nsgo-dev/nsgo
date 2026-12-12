@@ -52,8 +52,7 @@ func TestInitTemplates(t *testing.T) {
 					t.Fatalf("the template enables the plugins %q, %v; want none", tools, err)
 				}
 			}
-			run := func(args ...string) {
-				t.Helper()
+			command := func(args ...string) *exec.Cmd {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = dir
 				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles.
@@ -63,7 +62,11 @@ func TestInitTemplates(t *testing.T) {
 					cmdEnv = append(cmdEnv, "GOEXPERIMENT=")
 				}
 				cmd.Env = cmdEnv
-				if out, err := cmd.CombinedOutput(); err != nil {
+				return cmd
+			}
+			run := func(args ...string) {
+				t.Helper()
+				if out, err := command(args...).CombinedOutput(); err != nil {
 					t.Fatalf("go %v: %v\n%s", args, err, out)
 				}
 			}
@@ -90,6 +93,22 @@ func TestInitTemplates(t *testing.T) {
 				run("vet", "-tags", "nsgodev", ".")
 			}
 			run("test", "./...")
+			if kind == "go" {
+				// A test that only compares the two labels would pass even if a press counted twice.
+				path := filepath.Join(dir, "app.go")
+				src, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				twice := strings.Replace(string(src), "return n + 1", "return n + 2", 1)
+				if err := os.WriteFile(path, []byte(twice), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				out, err := command("test", "-run", "^TestPress$", ".").CombinedOutput()
+				if err == nil || !strings.Contains(string(out), "got 2, want 1") {
+					t.Fatalf("expected TestPress to catch a double increment, got %v\n%s", err, out)
+				}
+			}
 		})
 	}
 }
@@ -237,9 +256,7 @@ func TestInitModuleTemplateVendorsWhatItAdds(t *testing.T) {
 	run("vet", "-mod=vendor", "./app")
 }
 
-// TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
-// asserting a count a press changes, which a person using the app in a
-// target window makes wrong.
+// TestInitTestsAssumeNoStartingCount keeps the generated test independent of any presses a person made in the target window before the test's press.
 func TestInitTestsAssumeNoStartingCount(t *testing.T) {
 	var b strings.Builder
 	if err := initTest.Execute(&b, initData{Name: "My App"}); err != nil {

@@ -9,7 +9,7 @@ func TestAdd(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Type("id:draft", "Milk")
 	app.Press("role:button Add")
-	app.WaitFor("text:Milk", time.Second)
+	app.WaitFor("id:list >> text:Milk", time.Second)
 }
 ```
 
@@ -38,7 +38,9 @@ Under `-target`, `nsgotest.VerticalBarEdge` pins just the edge without changing 
 | `state:<state>` | A view or canvas node in `disabled`, `enabled`, `selected`, `unselected`, `expanded`, `collapsed`, `checked`, `unchecked`, `mixed` or `busy` state |
 | anything else | A test ID (or canvas node `ID`), else a label, else a whole text |
 
-`label:`, `text:` and a role's name take `/regexp/flags`. `a >> b` looks for `b` inside `a`, and `>> nth=<i>` keeps one match. A step fails the test when its selector matches no view, more than one, or a disabled one, and prints the view tree; that is the check, so a separate assertion is rarely needed.
+`label:`, `text:` and a role's name take `/regexp/flags`. `a >> b` looks for `b` inside `a`, and `>> nth=<i>` keeps one match. A step fails the test when its selector matches no view, more than one, or a disabled one, and prints the view tree.
+
+After an action, check its intended result. In `TestAdd`, scope the wait to the list because the draft already contains “Milk”. When a view keeps its ID but changes value, compare its text or wait for the expected state. For a dismissal, use `WaitForGone` on a view that was present.
 
 Prefer what a user sees, text and roles, and set `TestID` on elements where text repeats or is translated. Tests read words in the language they run in.
 
