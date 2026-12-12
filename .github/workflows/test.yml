@@ -1111,7 +1111,7 @@ jobs:
       - name: Test native editing keys and bindings
         run: go tool nsgo test -target windows ./internal/testhost/testdata/keys
       - name: Test physical key names on AZERTY and QWERTZ layouts and modifier sides
-        run: go tool nsgo test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide)$' ./internal/platform/windows -- -count=1
+        run: go tool nsgo test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
       - name: Test WinSparkle quit approval and callback cleanup
         run: go tool nsgo test -run '^TestWinSparkleQuit' ./internal/platform/windows -- -count=1
       - name: Test native file preview rendering and keyboard forwarding
@@ -1130,6 +1130,8 @@ jobs:
         run: go tool nsgo test -target windows -timeout 1m ./internal/testhost/testdata/popup
       - name: Test that the test host's apps share one thread and close with their test
         run: go tool nsgo test -run '^(TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
+      - name: Test the test host's menu choices and precise scrolling
+        run: go tool nsgo test -run '^(TestTestHostChoosesNativeMenus|TestTestHostPreciseScroll)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
       - name: Test caption buttons, materials and appearance refresh
         run: go tool nsgo test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
       - name: Compare Direct2D atlas pixels in direct and cached drawing
@@ -1222,5 +1224,5 @@ jobs:
         env:
           NSGO_REQUIRE_IME: '1'
         run: |
-          go tool nsgo test -v -run '^(TestTestHostCommitsCompositionBeforeBlur|TestWindowsCJKIMEComposition)$' ./internal/platform/windows -- -count=1
+          go tool nsgo test -v -run '^(TestTestHostCommitsCompositionBeforeBlur|TestWindowsCJKIMEComposition)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
           go tool nsgo test -target windows -env NSGO_REQUIRE_IME=1 -run '^TestTextIMECorpus' ./internal/testhost/testdata/contract
