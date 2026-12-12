@@ -3,8 +3,11 @@
 package driver
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -344,6 +347,46 @@ func TestSVGGradients(t *testing.T) {
 	}
 	if c := ops[13].Color; c != RGB(0x00ff00) {
 		t.Errorf("fallback of a missing gradient = %#x", c)
+	}
+}
+
+// TestSVGGradientStopsChargeVisits: each use of a gradient re-reads its
+// stops, so stops count against the same visits budget as drawn
+// elements. 1000 stops used by 300 rects ask for 300000 stop visits,
+// past maxSVGVisits, and the document fails as too complex instead of
+// parsing in stops*uses time.
+func TestSVGGradientStopsChargeVisits(t *testing.T) {
+	var doc strings.Builder
+	doc.WriteString(`<svg viewBox="0 0 10 10"><defs><linearGradient id="g">`)
+	for i := range 1000 {
+		fmt.Fprintf(&doc, `<stop offset="%g" stop-color="#112233"/>`, float64(i)/1000)
+	}
+	doc.WriteString(`</linearGradient></defs>`)
+	for range 300 {
+		doc.WriteString(`<rect width="1" height="1" fill="url(#g)"/>`)
+	}
+	doc.WriteString(`</svg>`)
+	if _, err := ParseSVG([]byte(doc.String())); !errors.Is(err, errSVGTooComplex) {
+		t.Fatalf("ParseSVG = %v, want %v", err, errSVGTooComplex)
+	}
+}
+
+// TestSVGStyleSheetComments: comments between rules and an unterminated
+// trailing comment leave the rules before them applying.
+func TestSVGStyleSheetComments(t *testing.T) {
+	ops := svgOps(t, `<svg viewBox="0 0 10 10">
+		<style>/* one */ .a { fill: #f00 } /* two */ rect.b { fill: #00f } /* dangling</style>
+		<rect class="a" width="1" height="1"/>
+		<rect class="b" width="1" height="1"/>
+	</svg>`)
+	var colors []Color
+	for _, op := range ops {
+		if op.Kind == DrawFillColor {
+			colors = append(colors, op.Color)
+		}
+	}
+	if want := []Color{RGB(0xff0000), RGB(0x0000ff)}; !slices.Equal(colors, want) {
+		t.Fatalf("fill colors = %v, want %v", colors, want)
 	}
 }
 

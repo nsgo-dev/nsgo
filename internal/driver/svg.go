@@ -385,6 +385,10 @@ type svgParser struct {
 	// ancestors holds each marker's ancestors, root first, which its content inherits from; markerStyles caches what that content starts from.
 	ancestors    map[*svgNode][]*svgNode
 	markerStyles map[*svgNode]svgStyle
+	// gradStops caches the stops parsed for one gradient element, so
+	// shapes referencing it parse them once; each use still charges
+	// len(stops) against visits and clones the slice.
+	gradStops map[*svgNode][]GradientStop
 }
 
 func (p *svgParser) index(n *svgNode, ancestors []*svgNode) {

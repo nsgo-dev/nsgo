@@ -196,33 +196,43 @@ func (p *svgParser) gradientWith(el *svgNode, ctm svgMatrix, deferredBBox bool) 
 		}
 		return "", false
 	}
-	var stops []GradientStop
-	for _, n := range chain {
-		last := float32(0)
-		for _, c := range n.children {
-			if c.name != "stop" {
-				continue
-			}
-			off := svgOpacity(c.attrs["offset"])
-			if _, ok := c.attrs["offset"]; !ok {
-				off = 0
-			}
-			off = max(off, last)
-			last = off
-			color := RGB(0x000000)
-			if v, ok := c.attrs["stop-color"]; ok {
-				if c, ok, _ := parseSVGColor(v); ok {
-					color = c
+	stops, cached := p.gradStops[el]
+	if !cached {
+		for _, n := range chain {
+			last := float32(0)
+			for _, c := range n.children {
+				if c.name != "stop" {
+					continue
 				}
+				off := svgOpacity(c.attrs["offset"])
+				if _, ok := c.attrs["offset"]; !ok {
+					off = 0
+				}
+				off = max(off, last)
+				last = off
+				color := RGB(0x000000)
+				if v, ok := c.attrs["stop-color"]; ok {
+					if c, ok, _ := parseSVGColor(v); ok {
+						color = c
+					}
+				}
+				if v, ok := c.attrs["stop-opacity"]; ok {
+					color = svgAlpha(color, svgOpacity(v))
+				}
+				stops = append(stops, GradientStop{Offset: off, Color: color})
 			}
-			if v, ok := c.attrs["stop-opacity"]; ok {
-				color = svgAlpha(color, svgOpacity(v))
+			if len(stops) > 0 {
+				break
 			}
-			stops = append(stops, GradientStop{Offset: off, Color: color})
 		}
-		if len(stops) > 0 {
-			break
+		if p.gradStops == nil {
+			p.gradStops = map[*svgNode][]GradientStop{}
 		}
+		p.gradStops[el] = stops
+	}
+	p.visits += len(stops)
+	if p.visits > maxSVGVisits {
+		return nil, 0, false, false
 	}
 	switch len(stops) {
 	case 0:
@@ -261,7 +271,7 @@ func (p *svgParser) gradientWith(el *svgNode, ctm svgMatrix, deferredBBox bool) 
 		}
 		return n
 	}
-	g = &CanvasGradient{Stops: stops}
+	g = &CanvasGradient{Stops: slices.Clone(stops)}
 	switch v, _ := attr("spreadMethod"); v {
 	case "reflect":
 		g.Spread = SpreadReflect
