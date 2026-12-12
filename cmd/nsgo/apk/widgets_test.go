@@ -137,3 +137,28 @@ func attr(n *node, name string) string {
 	}
 	return ""
 }
+
+// TestWidgetProviderSizes checks that a provider takes the cells of its
+// kind's smallest home screen family, so the launcher offers no size the
+// kind draws no family for.
+func TestWidgetProviderSizes(t *testing.T) {
+	for _, c := range []struct {
+		families      []string
+		width, height string
+		columns, rows string
+	}{
+		{[]string{"small", "medium"}, "110dp", "110dp", "2", "2"},
+		{[]string{"large", "medium"}, "250dp", "110dp", "4", "2"},
+		{[]string{"large"}, "250dp", "250dp", "4", "4"},
+		{[]string{"extra_large"}, "250dp", "250dp", "4", "4"},
+		{[]string{"circular"}, "110dp", "110dp", "2", "2"},
+	} {
+		got := map[string]string{}
+		for _, attr := range widgetProviderAttrs(Widget{Kind: "k", Families: c.families}, "@layout/l", "@string/d", true) {
+			got[attr[0]] = attr[1]
+		}
+		if got["minWidth"] != c.width || got["minHeight"] != c.height || got["targetCellWidth"] != c.columns || got["targetCellHeight"] != c.rows {
+			t.Errorf("%v: %v, want %s×%s in %s×%s cells", c.families, got, c.width, c.height, c.columns, c.rows)
+		}
+	}
+}

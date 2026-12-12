@@ -62,32 +62,49 @@ func layoutResourceID(m Manifest) uint32 {
 
 func widgetProviderInfo(m Manifest, w Widget, index int) *node {
 	n := &node{name: xml.Name{Local: "appwidget-provider"}}
-	for _, attr := range widgetProviderAttrs(fmt.Sprintf("@0x%08x", layoutResourceID(m)), fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2)), len(w.Parameters) > 0, false) {
+	for _, attr := range widgetProviderAttrs(w, fmt.Sprintf("@0x%08x", layoutResourceID(m)), fmt.Sprintf("@0x%08x", nameResourceID(m.Icon != nil)+uint32(index*2+2)), false) {
 		setAttr(n, androidNS, attr[0], attr[1])
 	}
 	return n
 }
 
-// widgetProviderAttrs is every provider's metadata, given its layout and description: an APK's compiled values, or the source values aapt2 compiles from a library.
-func widgetProviderAttrs(layout, description string, configurable, source bool) [][2]string {
+// widgetProviderAttrs is w's provider's metadata, given its layout and description: an APK's compiled values, or the source values aapt2 compiles from a library.
+func widgetProviderAttrs(w Widget, layout, description string, source bool) [][2]string {
 	resize, category, features := "3", "1", "1"
 	if source {
 		resize, category, features = "horizontal|vertical", "home_screen", "reconfigurable"
 	}
-	// Two cells each way, 70n-30 dp in Android's sizing guidance, so a
-	// launcher can make a widget two rows tall for its small and medium
-	// families and four columns wide for medium.
+	columns, rows := widgetCells(w.Families)
+	// 70n-30 dp for n cells, in Android's sizing guidance.
+	dp := func(cells int) string { return strconv.Itoa(70*cells-30) + "dp" }
 	attrs := [][2]string{
-		{"minWidth", "110dp"}, {"minHeight", "110dp"}, {"updatePeriodMillis", "1800000"},
+		{"minWidth", dp(columns)}, {"minHeight", dp(rows)}, {"updatePeriodMillis", "1800000"},
 		{"initialLayout", layout}, {"resizeMode", resize},
-		{"widgetCategory", category}, {"targetCellWidth", "2"}, {"targetCellHeight", "2"},
+		{"widgetCategory", category}, {"targetCellWidth", strconv.Itoa(columns)}, {"targetCellHeight", strconv.Itoa(rows)},
 		{"description", description},
 	}
-	if configurable {
+	if len(w.Parameters) > 0 {
 		// reconfigurable: from Android 12, the launcher opens the activity again for a placed widget.
 		attrs = append(attrs, [2]string{"configure", widgetConfigure}, [2]string{"widgetFeatures", features})
 	}
 	return attrs
+}
+
+// widgetCells is the cells a widget of families takes at least, and as
+// it is placed: those of its smallest home screen family, which the
+// runtime draws from 240dp in width for medium and in both for large
+// (WidgetFamilies.java), so that the launcher offers no size the kind
+// draws no family for. extra_large takes large's, which a phone can fit.
+func widgetCells(families []string) (columns, rows int) {
+	switch {
+	case slices.Contains(families, "small"):
+		return 2, 2
+	case slices.Contains(families, "medium"):
+		return 4, 2
+	case slices.Contains(families, "large"), slices.Contains(families, "extra_large"):
+		return 4, 4
+	}
+	return 2, 2
 }
 
 func (m Manifest) layoutResources() []xmlResource {
