@@ -171,12 +171,19 @@ func (v *rv) flushSink(composed bool) {
 		}
 		v.s.TypeText(added, comp)
 	}
-	caret := diff.Caret
-	v.typed, v.sinkSel = text, core.TextRange{Start: caret, End: caret}
+	caret := core.TextRange{Start: diff.Caret, End: diff.Caret}
+	reported := v.fieldSel == caret
+	v.typed, v.sinkSel = text, caret
 	v.edits++
 	v.flushing = false
 	if v.dirty {
 		v.syncSink()
+	}
+	// Typing over a selection replaces the empty sink with a window of the
+	// document. Unless the field already reported the edit's caret (e.g.
+	// during composition), its next report may still be in the old text.
+	if !reported {
+		v.fieldSel = caret
 	}
 }
 
@@ -321,10 +328,25 @@ func (v *rv) sinkAt(pos int) int {
 // comes with an edit, which Android reports before the text, is the edit's.
 func (v *rv) sinkMoved(r core.TextRange) {
 	r = editsink.NormalizeRange(r)
+	if r.Start < 0 {
+		return
+	}
+	echo := r == v.fieldSel
+	v.fieldSel = r
 	edits, doc, center := v.edits, v.sinkDoc, v.sinkCenter
 	v.cx.Post(func() {
 		st := v.s.State()
-		if !v.held || edits != v.edits || doc != v.sinkDoc || center != v.sinkCenter || st.Doc != v.sinkDoc || v.typed != v.sinkText || r == v.sinkSel || v.composing.GetUntracked() != "" || r.Start < 0 || r.End > utf16Len(v.typed) {
+		if !v.held || edits != v.edits || doc != v.sinkDoc || center != v.sinkCenter || st.Doc != v.sinkDoc || v.typed != v.sinkText || r != v.fieldSel || r == v.sinkSel || v.composing.GetUntracked() != "" {
+			return
+		}
+		if echo {
+			// Restore the caret in the new window, not the document position
+			// that happens to have the old offset in it.
+			v.fieldSel = v.sinkSel
+			v.sinkRef.SetSelection(v.sinkSel.Start, v.sinkSel.End)
+			return
+		}
+		if r.End > utf16Len(v.typed) {
 			return
 		}
 		v.sinkSel = r
@@ -366,6 +388,7 @@ func (v *rv) syncSink() {
 		v.sinkDoc = nil
 		v.sinkCenter = -1
 	}
+	v.fieldSel = sel
 	if text != v.typed {
 		v.typed = text
 		v.sink.Set(text)

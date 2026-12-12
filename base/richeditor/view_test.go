@@ -101,6 +101,82 @@ func TestViewTypesAndMoves(t *testing.T) {
 	}
 }
 
+func TestViewTypingOverSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		anchor, head int
+		text, want   string
+	}{
+		{"single", 13, 16, "X", "first\n\nkeep X tail"},
+		{"word", 13, 16, "next", "first\n\nkeep next tail"},
+		{"same length", 13, 16, "two", "first\n\nkeep two tail"},
+		{"repeated suffix", 16, 13, "ddd", "first\n\nkeep ddd tail"},
+		{"across paragraphs", 16, 3, "你好a", "fi你好a tail"},
+		{"heading rule", 1, 6, "# abc", "abc\n\nkeep old tail"},
+		// The starter kit adds an empty paragraph after a final heading.
+		{"final heading", 8, 16, "# abc", "first\n\nabc tail\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := session(t, "first\n\nkeep **old** tail")
+			before := s.State().Doc
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+			app.Post(func() {
+				s.Focus()
+				s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(before, tc.anchor, tc.head)))
+			})
+			app.Settle()
+			app.Type("role:textbox", tc.text)
+			app.Post(func() {
+				if got := s.Text(); got != tc.want {
+					t.Errorf("typed %q: got %q, want %q", tc.text, got, tc.want)
+				}
+				if tc.name == "word" {
+					if !s.Run(richeditor.Undo) || !s.State().Doc.Eq(before) {
+						t.Error("undo did not restore both paragraphs and their marks")
+					}
+					if !s.Run(richeditor.Redo) || s.Text() != tc.want {
+						t.Errorf("redo left %q", s.Text())
+					}
+				}
+			})
+			app.Settle()
+		})
+	}
+}
+
+func TestViewReplacingSelectionWithComposition(t *testing.T) {
+	for _, order := range []string{"caret before commit", "caret after commit"} {
+		t.Run(order, func(t *testing.T) {
+			s := session(t, "first\n\nkeep **old** tail")
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+			app.Post(func() {
+				st := s.State()
+				s.Dispatch(st.Tr().SetSelection(richeditor.TextSelectionAt(st.Doc, 13, 16)))
+			})
+			app.Settle()
+			const field = "role:textbox"
+			app.Compose(field, "ni")
+			want := "first\n\nkeep 你a tail"
+			if order == "caret before commit" {
+				// Commit reports offset 1 while composing. Moving there again
+				// after the commit is a real move into the first paragraph.
+				app.Commit(field, "你")
+				want = "fairst\n\nkeep 你 tail"
+			} else {
+				// AppKit can report the edit's caret after composition ends.
+				app.Report(nsgotest.Event{Kind: nsgotest.EventChangeText, ID: app.Find(field).ID, Text: "你", Count: 1})
+				app.Compose(field, "")
+			}
+			app.Select(field, 1, 1)
+			app.Type(field, "ab")
+			app.KeyPress(field, "Backspace")
+			if got := s.Text(); got != want {
+				t.Fatalf("composition, typing and backspace left %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestViewPressesAndWords(t *testing.T) {
 	s := session(t, "one two three\n\nsecond line\n")
 	app := nsgotest.Start(t, view(s), desktop())
