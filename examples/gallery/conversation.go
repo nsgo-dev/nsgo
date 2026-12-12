@@ -259,7 +259,10 @@ func conversationDemo(cx *core.Scope) core.Node {
 			ui.Icon(lucide.CircleAlert, 14, colors.Danger), ui.Text(tr.ChatYourMessageSendsWhenThe(), 12.5, ui.Regular, colors.Danger),
 		}}}},
 		chat.Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: tr.ChatMessage(), Placeholder: tr.ChatPlaceholder(), SendLabel: tr.ChatSend(), StopLabel: tr.ChatStop(),
-			Running: writing.Get, OnSend: func() { draft.Set(""); writing.Set(true); streamReply() }, OnStop: func() { writing.Set(false) }, Glass: true, State: state,
+			Running: writing.Get, OnSend: func() {
+				cx.Batch(func() { draft.Set(""); photo.Set(false); file.Set(false); writing.Set(true) })
+				streamReply()
+			}, OnStop: func() { writing.Set(false) }, Glass: true, State: state,
 			Accessory: accessory, Trailing: trailing, Footer: footer, Attachments: attachments, HasAttachments: func() bool { return photo.Get() || file.Get() }},
 	}}
 

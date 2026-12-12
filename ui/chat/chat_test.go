@@ -377,6 +377,92 @@ func TestComposer(t *testing.T) {
 	})
 }
 
+func TestComposerSendsAttachmentsWithoutDraft(t *testing.T) {
+	var attached, running, disabled *core.Signal[bool]
+	sends := 0
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		attached = core.NewSignal(cx, false)
+		running = core.NewSignal(cx, false)
+		disabled = core.NewSignal(cx, false)
+		return Composer{
+			Draft:          func() string { return "" },
+			Label:          "Message",
+			SendLabel:      "Send",
+			StopLabel:      "Stop",
+			HasAttachments: attached.Get,
+			Attachments:    func(*core.Scope) core.Node { return Attachment{Label: "screenshot.png"} },
+			Running:        running.Get,
+			SendDisabled:   disabled.Get,
+			OnSend:         func() { sends++ },
+		}
+	})
+	app.Focus("id:composer")
+	app.Key("enter")
+	if sends != 0 || !app.Find("role:button Send").Props.Disabled {
+		t.Fatal("an empty message can be sent")
+	}
+	attached.Set(true)
+	app.Settle()
+	app.Key("enter")
+	if sends != 1 {
+		t.Fatalf("Return sent %d messages, want 1", sends)
+	}
+	running.Set(true)
+	app.Settle()
+	if app.Exists("role:button Stop") {
+		t.Fatal("Stop shows with an attachment waiting to send")
+	}
+	app.Press("role:button Send")
+	if sends != 2 {
+		t.Fatalf("after pressing Send, sent %d messages, want 2", sends)
+	}
+	disabled.Set(true)
+	app.Settle()
+	app.Key("enter")
+	if sends != 2 || !app.Find("role:button Send").Props.Disabled {
+		t.Fatal("an attachment bypasses SendDisabled")
+	}
+	attached.Set(false)
+	app.Settle()
+	if !app.Exists("role:button Stop") {
+		t.Fatal("Stop is missing after removing the attachment")
+	}
+}
+
+func TestComposerSubmitsAttachmentsWithoutTokens(t *testing.T) {
+	var running *core.Signal[bool]
+	var submitted []Draft
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		draft := core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+		running = core.NewSignal(cx, false)
+		return Composer{
+			Tokens:         draft.Get,
+			OnTokensChange: draft.Set,
+			Label:          "Message",
+			SendLabel:      "Send",
+			StopLabel:      "Stop",
+			HasAttachments: func() bool { return true },
+			Attachments:    func(*core.Scope) core.Node { return Attachment{Label: "screenshot.png"} },
+			Running:        running.Get,
+			OnSubmit:       func(d Draft) { submitted = append(submitted, d) },
+		}
+	})
+	app.Focus("id:composer")
+	app.Key("enter")
+	if len(submitted) != 1 || !submitted[0].Blank() {
+		t.Fatalf("Return submitted %+v, want one blank draft", submitted)
+	}
+	running.Set(true)
+	app.Settle()
+	if app.Exists("role:button Stop") {
+		t.Fatal("Stop shows with an attachment waiting to send")
+	}
+	app.Press("role:button Send")
+	if len(submitted) != 2 {
+		t.Fatalf("after pressing Send, submitted %d drafts, want 2", len(submitted))
+	}
+}
+
 // TestFloatingEdgeFollowsComposer blurs the transcript behind a composer,
 // and not at all once it goes.
 func TestFloatingEdgeFollowsComposer(t *testing.T) {
