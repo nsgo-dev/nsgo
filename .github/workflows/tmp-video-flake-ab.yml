@@ -48,7 +48,7 @@ jobs:
           while [ $SECONDS -lt $end ]; do
             runs=$((runs+1))
             if [ "$LOAD" = 1 ]; then stress-ng --cpu "$(nproc)" --io 2 --timeout 200s >/dev/null 2>&1 & fi
-            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideo' ./internal/platform/linux -- -count=1 -timeout=200s -exec "$PWD/.github/tmp-exec.sh" > "out.$runs.txt" 2>&1; then
+            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideo' ./internal/platform/linux -- -count=1 -timeout=140s -exec "$PWD/.github/tmp-exec.sh" > "out.$runs.txt" 2>&1; then
               fails=$((fails+1))
               echo "::group::failure in run $runs"; cat "out.$runs.txt"; echo "::endgroup::"
             else
