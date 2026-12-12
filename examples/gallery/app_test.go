@@ -838,6 +838,11 @@ func TestConversationShowsItsParts(t *testing.T) {
 	app.Find("id:conversation-panel")
 	app.Press("role:button Remove file >> nth=0")
 	app.Find("role:button Remove file")
+	app.Find("role:button Send")
+	if app.Exists("role:button Stop") {
+		t.Fatal("Stop shows while an attachment remains")
+	}
+	app.Press("role:button Remove file")
 	app.Find("role:button Stop")
 	app.Press("role:button Stop")
 	app.Find("role:button Send")

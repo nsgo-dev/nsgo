@@ -12,10 +12,10 @@ import (
 
 // Composer is a multiline editor card with send and stop and a row of
 // the app's controls. Return sends on desktops and Shift+Return inserts a
-// line; phones keep Return for lines. While Running, Stop shows, and a
-// nonempty draft shows Send instead so the app can interrupt the run with
-// the new message. Labels are the app's; it clears the draft in OnSend or
-// OnSubmit and owns cancelling in OnStop.
+// line; phones keep Return for lines. While Running, a nonblank draft or an
+// attachment shows Send so the app can interrupt the run with a new message.
+// A blank draft without attachments shows Stop. Labels are the app's; it
+// clears the draft in OnSend or OnSubmit and owns cancelling in OnStop.
 //
 // Plain-text apps bind Draft and OnDraftChange. Apps that place atomic inline
 // chips (files, agents, quotes, mentions) inside the draft bind Tokens and
@@ -53,7 +53,9 @@ type Composer struct {
 	// shrinks; Trailing compact ones just before Send or Stop, which do not.
 	Accessory, Trailing View
 	// Attachments shows above the editor while HasAttachments is true.
-	Attachments    View
+	Attachments View
+	// HasAttachments reports whether the app has attachments to send. The app
+	// reads them in OnSend or OnSubmit, including when the draft is blank.
 	HasAttachments func() bool
 	// Footer shows below the card while the software keyboard is hidden.
 	Footer View
@@ -133,11 +135,14 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	if tokenMode {
 		tokenState = base.NewTokenInputState(cx)
 	}
-	empty := func() bool {
-		if tokenMode {
-			return tokenState.Draft().Blank()
+	hasContent := func() bool {
+		if is(m.HasAttachments) {
+			return true
 		}
-		return strings.TrimSpace(draft()) == ""
+		if tokenMode {
+			return !tokenState.Draft().Blank()
+		}
+		return strings.TrimSpace(draft()) != ""
 	}
 	atRestEmpty := func() bool {
 		if tokenMode {
@@ -146,7 +151,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		return draft() == ""
 	}
 	running := func() bool { return is(m.Running) }
-	canSend := func() bool { return !empty() && !is(m.SendDisabled) }
+	canSend := func() bool { return hasContent() && !is(m.SendDisabled) }
 	send := func() {
 		if (m.OnSend != nil || m.OnSubmit != nil) && core.Untracked(cx, canSend) {
 			if m.OnSubmit != nil {
@@ -314,7 +319,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		row = append(row, core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{core.Func(m.Trailing)}})
 	}
 	row = append(row, core.Dynamic(func(cx *core.Scope) core.Node {
-		if running() && empty() {
+		if running() && !hasContent() {
 			return chatPill{Label: m.StopLabel, Disabled: m.StopDisabled, OnPress: m.OnStop, Background: func() core.Color {
 				if is(m.StopDisabled) {
 					return colors.chatOverlayStrong()
