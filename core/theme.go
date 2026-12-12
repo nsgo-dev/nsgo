@@ -148,6 +148,14 @@ type Theme struct {
 	// Tailwind is the Tailwind theme the subtree's classes resolve
 	// against; nil is Tailwind's default.
 	Tailwind *Tailwind
+	// Dynamic shows the theme in the system's dynamic colors where the
+	// device has them (Env.DynamicColors), following a new wallpaper in
+	// place: the accent is the scheme's primary, the page, cards, text
+	// and edges its surfaces, texts on them and outlines, and the roles
+	// package ui, shadcn/ui's tokens and the system's tab bar and switch
+	// name follow them. The semantic colors, radius and fonts stay the
+	// theme's, and so do its colors where the device has none.
+	Dynamic bool
 }
 
 // Clone returns a copy of t that shares nothing with it.
@@ -527,11 +535,37 @@ func (cx *Scope) Theme() *Theme {
 	for s := cx.current(); s != nil; s = s.parent {
 		if sig, ok := s.values[scopeTheme{}].(*Signal[*Theme]); ok {
 			if t := sig.Get(); t != nil {
-				return t
+				return cx.dynamicTheme(t)
 			}
 		}
 	}
 	return cx.rt.defaultTheme()
+}
+
+// dynamicTheme is t in the system's dynamic colors if it asks for them
+// (Theme.Dynamic) and the device has them, made once for each scheme.
+func (cx *Scope) dynamicTheme(t *Theme) *Theme {
+	if !t.Dynamic {
+		return t
+	}
+	colors, ok := cx.Env().DynamicColors()
+	if !ok {
+		return t
+	}
+	rt := cx.rt
+	// A new scheme, or more themes than an app sets, starts again.
+	if rt.dynamicColors != colors || len(rt.dynamicThemes) >= 16 {
+		rt.dynamicColors, rt.dynamicThemes = colors, nil
+	}
+	if d := rt.dynamicThemes[t]; d != nil {
+		return d
+	}
+	d := t.withDynamicColors(colors)
+	if rt.dynamicThemes == nil {
+		rt.dynamicThemes = map[*Theme]*Theme{}
+	}
+	rt.dynamicThemes[t] = d
+	return d
 }
 
 // Dark reports whether cx's subtree shows dark: as the nearest

@@ -10,13 +10,15 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.CompoundButton;
 
-/** Material 3 switch drawn with framework primitives. */
+/** Material 3 switch drawn with framework primitives, in the colors of the app's palette that core.SystemSwitch sends, else Material 3's baseline. */
 public final class Switch extends CompoundButton {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private final RectF track = new RectF();
     private boolean updating, toggling;
     private String size = "";
+    /** The app's colors as ARGB, 0 for the baseline's. */
+    private int trackColor, thumbColor, offTrackColor, offThumbColor;
     /** The listener the runtime sets, which hears the user's changes only. */
     private OnCheckedChangeListener listener;
 
@@ -65,6 +67,11 @@ public final class Switch extends CompoundButton {
         setEnabled(!disabled);
     }
 
+    public void setTrack(long argb) { trackColor = (int) argb; invalidate(); }
+    public void setThumb(long argb) { thumbColor = (int) argb; invalidate(); }
+    public void setOffTrack(long argb) { offTrackColor = (int) argb; invalidate(); }
+    public void setOffThumb(long argb) { offThumbColor = (int) argb; invalidate(); }
+
     public void setSize(String value) {
         size = value == null ? "" : value;
         requestLayout();
@@ -99,29 +106,32 @@ public final class Switch extends CompoundButton {
         float left = (w - trackW) / 2f, top = (h - trackH) / 2f;
         track.set(left, top, left + trackW, top + trackH);
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int accent = resolveAccent();
-        int offTrack = dark ? 0xff49454f : 0xff79747e;
-        int offOutline = dark ? 0xff938f99 : 0xff79747e;
-        int onTrack = disabledColor(accent, dark ? 0xff4d4a50 : 0xffd0bcff);
+        boolean on = isChecked();
+        int onTrack = trackColor != 0 ? trackColor : 0xff6750a4;
+        int onThumb = thumbColor != 0 ? thumbColor : 0xffffffff;
+        int outline = offThumbColor != 0 ? offThumbColor : dark ? 0xff938f99 : 0xff79747e;
+        int fill = on ? onTrack : offTrackColor != 0 ? offTrackColor : dark ? 0xff36343b : 0xffe6e0e9;
+        // Material 3 shows a disabled switch faded.
+        int alpha = isEnabled() ? 255 : 97;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(isChecked() ? onTrack : (dark ? 0xff1d1b20 : 0xfffef7ff));
+        paint.setColor(fill);
+        paint.setAlpha(paint.getAlpha() * alpha / 255);
         canvas.drawRoundRect(track, trackH / 2f, trackH / 2f, paint);
-        if (!isChecked()) {
+        if (!on) {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(2));
-            paint.setColor(isEnabled() ? offOutline : disabledColor(offOutline, dark ? 0xff49454f : 0xffe6e0e9));
+            paint.setColor(outline);
+            paint.setAlpha(paint.getAlpha() * alpha / 255);
             canvas.drawRoundRect(track, trackH / 2f, trackH / 2f, paint);
             paint.setStyle(Paint.Style.FILL);
         }
-        float off = dp(size.equals("small") ? 8 : 8);
-        float offThumb = dp(size.equals("small") ? 16 : 16);
-        float onThumb = dp(size.equals("large") ? 24 : 24);
-        float thumb = isChecked() ? onThumb : offThumb;
+        float off = dp(8);
+        float thumbSize = on ? dp(24) : dp(16);
         boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        float cx = thumbCenterX(left, trackW, off, thumb, isChecked(), rtl);
-        paint.setColor(isChecked() ? 0xffffffff : (dark ? 0xffcac4d0 : 0xff79747e));
-        if (!isEnabled()) paint.setColor(disabledColor(paint.getColor(), dark ? 0xff49454f : 0xffe6e0e9));
-        canvas.drawCircle(cx, top + trackH / 2f, thumb / 2f, paint);
+        float cx = thumbCenterX(left, trackW, off, thumbSize, on, rtl);
+        paint.setColor(on ? onThumb : outline);
+        paint.setAlpha(paint.getAlpha() * alpha / 255);
+        canvas.drawCircle(cx, top + trackH / 2f, thumbSize / 2f, paint);
     }
 
     @Override
@@ -130,21 +140,6 @@ public final class Switch extends CompoundButton {
         info.setClassName("android.widget.Switch");
         info.setCheckable(true);
         info.setChecked(isChecked());
-    }
-
-    private int resolveAccent() {
-        android.util.TypedValue value = new android.util.TypedValue();
-        if (getContext().getTheme().resolveAttribute(android.R.attr.colorControlActivated, value, true)) {
-            return value.data;
-        }
-        if (getContext().getTheme().resolveAttribute(android.R.attr.colorAccent, value, true)) {
-            return value.data;
-        }
-        return 0xff6750a4;
-    }
-
-    private int disabledColor(int color, int fallback) {
-        return isEnabled() ? color : fallback;
     }
 
     private int dp(float value) { return Math.round(value * density); }

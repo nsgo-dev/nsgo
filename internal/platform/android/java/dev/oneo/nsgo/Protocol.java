@@ -451,6 +451,10 @@ final class Protocol {
     static final int CAP_PURCHASES = 128;
     /** The environment's seventh capability byte's bit for a runtime that writes into picked document trees: FOLDER_CREATE, FOLDER_OPEN_WRITE, FOLDER_WRITE, FOLDER_RENAME and FOLDER_DELETE, PICK_DIR_WRITE and the writable flag of a picked or reopened tree (capFolderWrite in protocol.go). */
     static final int CAP_FOLDER_WRITE = 1;
+    /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
+    static final int DYNAMIC_COLORS_NONE = 0;
+    static final int DYNAMIC_COLORS_ROLES = 1;
+    static final int DYNAMIC_COLORS_PALETTES = 2;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

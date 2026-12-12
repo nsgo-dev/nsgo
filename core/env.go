@@ -98,6 +98,8 @@ type Env struct {
 	openedURL      *Signal[string]
 	installChannel *Signal[string]
 	appearance     *Signal[Appearance]
+	// dynamic is the system's dynamic colors, nil where it has none.
+	dynamic *Signal[*DynamicColors]
 
 	launchedAtLogin *Signal[bool]
 	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read; canWatchPointer says the platform observes global pointer events, which only Scope.WatchPointer and Scope.CanWatchPointer read.
@@ -245,6 +247,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		wideColor:                 f(),
 		secureRandom:              NewSignal(cx, true),
 		appearance:                NewSignal(cx, AppearanceSystem),
+		dynamic:                   NewSignalFunc(cx, (*DynamicColors)(nil), sameDynamicColors),
 		appleKeys:                 f(),
 		hardwareKeyboard:          f(),
 		keyCodeNames:              NewSignalFunc(cx, map[string]string(nil), maps.Equal[map[string]string]),
@@ -334,6 +337,12 @@ func (e *Env) set(v Environment) {
 	e.keyboardDuration.Set(v.KeyboardDuration)
 	e.systemDark = v.Dark
 	e.dark.Set(e.shownDark())
+	var dynamic *DynamicColors
+	if v.DynamicColors != nil {
+		d := *v.DynamicColors
+		dynamic = &d
+	}
+	e.dynamic.Set(dynamic)
 	e.reduce.Set(v.ReduceMotion)
 	e.contrast.Set(v.IncreaseContrast)
 	e.systemRTL.Set(v.RTL)
@@ -680,6 +689,21 @@ func (e *Env) shownDark() bool {
 // Dark reports whether the app shows dark: the appearance Scope.SetAppearance
 // forces, else the system's.
 func (e *Env) Dark() bool { return e.dark.Get() }
+
+// DynamicColors returns the system's color scheme taken from the wallpaper, Material You's on Android 12 and later, in light and dark, and whether the device has one; elsewhere it has none. It follows a new wallpaper or system colors; a theme takes them with Theme.Dynamic.
+func (e *Env) DynamicColors() (DynamicColors, bool) {
+	if d := e.dynamic.Get(); d != nil {
+		return *d, true
+	}
+	return DynamicColors{}, false
+}
+
+func sameDynamicColors(a, b *DynamicColors) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
 
 // Appearance returns the appearance Scope.SetAppearance forces, or
 // AppearanceSystem.

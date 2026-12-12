@@ -8,7 +8,11 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 // ui.Adapt.System. Elsewhere it shows nothing, and
 // SystemSwitchAvailable says whether it shows. The switch shows the
 // user's choice at once, as the system's does, and its size is the
-// system's where the style leaves it open.
+// system's where the style leaves it open. Android's takes its colors
+// from the palette, as the theme's other controls: on, the track is the
+// role "switchTrack", else Accent, and the thumb "switchThumb", else
+// AccentText; off, the track is "switchTrackOff" and the thumb and
+// outline "switchThumbOff", else Material 3's neutrals.
 type SystemSwitch struct {
 	Ref        *Ref
 	LabelledBy []*Ref
@@ -38,7 +42,7 @@ func (s SystemSwitch) Render(cx *Scope) Node {
 		Else: func(*Scope) Node { return View{Style: Style{Display: DisplayNone}, TestID: s.TestID} }}
 }
 
-func (s SystemSwitch) native(*Scope) Node {
+func (s SystemSwitch) native(cx *Scope) Node {
 	style := s.Style
 	// The system draws its switch at one size, so its parent centers it
 	// rather than stretching it, unless the style places it.
@@ -51,6 +55,23 @@ func (s SystemSwitch) native(*Scope) Node {
 			props := map[string]any{"checked": s.Checked != nil && s.Checked(), "disabled": s.Disabled != nil && s.Disabled()}
 			if s.Size != "" {
 				props["size"] = s.Size
+			}
+			// Zero restores the native fallback.
+			p := cx.Palette()
+			for _, role := range [...]struct {
+				name, prop string
+				or         Color
+			}{
+				{"switchTrack", "track", p.Accent},
+				{"switchThumb", "thumb", p.AccentText},
+				{"switchTrackOff", "offTrack", 0},
+				{"switchThumbOff", "offThumb", 0},
+			} {
+				c, _ := p.Color(role.name)
+				if c == 0 {
+					c = role.or
+				}
+				props[role.prop] = float64(c)
 			}
 			return props
 		},

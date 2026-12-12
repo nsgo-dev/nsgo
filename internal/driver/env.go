@@ -60,6 +60,8 @@ type Environment struct {
 	KeyboardHeight   Points
 	KeyboardDuration time.Duration
 	Dark             bool
+	// DynamicColors is the system's color scheme taken from the wallpaper, nil where the device has none (core.Env.DynamicColors).
+	DynamicColors *DynamicColors
 	// FontScale multiplies text sizes, as the user's text size setting
 	// asks; 0 means 1.
 	FontScale    float32
@@ -517,6 +519,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
 		e.Dark == other.Dark &&
+		sameDynamicColors(e.DynamicColors, other.DynamicColors) &&
 		e.FontScale == other.FontScale &&
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
@@ -609,6 +612,16 @@ func (e Environment) Equal(other Environment) bool {
 		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&
 		e.Lazy == other.Lazy
+}
+
+func sameDynamicColors(a, b *DynamicColors) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 func sameNetwork(a, b *Network) bool {

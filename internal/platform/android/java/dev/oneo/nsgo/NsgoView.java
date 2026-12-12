@@ -2267,8 +2267,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh ends the environment. Its bits: Protocol.CAP_FOLDER_WRITE.
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE.
             d.writeByte(Protocol.CAP_FOLDER_WRITE);
+            // The system's dynamic colors end the environment.
+            DynamicColors.write(getContext(), d);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

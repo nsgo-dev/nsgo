@@ -627,6 +627,8 @@ func readEnvironment(r *reader) driver.Environment {
 	sixth := readSixthCapabilities(r)
 	env.WideColor = sixth&capWideColor != 0
 	env.Purchases = purchasesSupported(third, sixth)
+	readSeventhCapabilities(r)
+	env.DynamicColors = readDynamicColors(r)
 	return env
 }
 
@@ -820,7 +822,7 @@ func readSixthCapabilities(r *reader) byte {
 // capFolderWrite is the seventh capability byte's bit for a runtime that writes into picked document trees: folderCreate, folderOpenWrite, folderWrite, folderRename and folderDelete on msgFolder, pickDirWrite on ItemPickDirectories, and a picked or reopened folder's writable flag (Protocol.CAP_FOLDER_WRITE). One built before it would read those ops as stateless reads, so Go writes only when this bit is set.
 const capFolderWrite = 1
 
-// readSeventhCapabilities reads the seventh capability byte, which ends the environment after the sixth, whose bits are all taken; older runtimes leave it absent and read as 0. Its bits: capFolderWrite.
+// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite.
 func readSeventhCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

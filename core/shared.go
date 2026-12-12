@@ -209,6 +209,10 @@ type (
 	Battery = driver.Battery
 	// BatteryState says whether the device draws power from its battery.
 	BatteryState = driver.BatteryState
+	// DynamicColors is the system's color scheme taken from the wallpaper, in both appearances: Env.DynamicColors.
+	DynamicColors = driver.DynamicColors
+	// ColorScheme is Material 3's color roles in one appearance, as DynamicColors holds them.
+	ColorScheme = driver.ColorScheme
 	// Geometry is how a fold or hinge divides a surface: Env.Geometry.
 	Geometry = driver.Geometry
 	// Region is a part of a surface an app can lay out in.

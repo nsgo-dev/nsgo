@@ -58,3 +58,28 @@ func TestSystemSwitchShowsNothingSimulated(t *testing.T) {
 		}
 	}
 }
+
+// Android's switch takes the palette's colors, so it matches the app's theme rather than the device's.
+func TestSystemSwitchTakesThePalette(t *testing.T) {
+	colors := testDynamicColors()
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.SystemSwitch{TestID: "switch"}
+	}, nsgotest.Environment(driver.Environment{OS: driver.OSAndroid}))
+	light := core.DefaultTheme().Light
+	props := app.FindMounted("id:switch").NativeProps
+	if props["track"] != float64(light.Accent) || props["thumb"] != float64(light.AccentText) || props["offTrack"] != float64(0) || props["offThumb"] != float64(0) {
+		t.Fatalf("default theme's switch props %v", props)
+	}
+
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		theme := core.DefaultTheme()
+		theme.Dynamic = true
+		cx.SetTheme(theme)
+		return core.SystemSwitch{TestID: "switch"}
+	}, nsgotest.Environment(driver.Environment{OS: driver.OSAndroid, Dark: true, DynamicColors: &colors}))
+	props = app.FindMounted("id:switch").NativeProps
+	if props["track"] != float64(colors.Dark.Primary) || props["thumb"] != float64(colors.Dark.OnPrimary) ||
+		props["offTrack"] != float64(colors.Dark.SurfaceContainerHighest) || props["offThumb"] != float64(colors.Dark.Outline) {
+		t.Fatalf("dynamic theme's switch props %v, want the dark scheme's", props)
+	}
+}

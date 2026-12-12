@@ -323,6 +323,8 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 	var orientation driver.Orientation
 	if pin := p.Full; pin != nil {
 		env.Dark, env.ReduceMotion, env.IncreaseContrast = pin.Dark, pin.ReduceMotion, pin.IncreaseContrast
+		// The test's dynamic colors, none when it gives none, so the device's wallpaper reaches no test that pins its environment.
+		env.DynamicColors = pin.DynamicColors
 		env.Captions, env.MonoAudio, env.DifferentiateWithoutColor = pin.Captions, pin.MonoAudio, pin.DifferentiateWithoutColor
 		env.DimFlashingLights, env.SwitchControl = pin.DimFlashingLights, pin.SwitchControl
 		env.Camera, env.ScanCode, env.CameraPreview = pin.Camera, pin.ScanCode, pin.CameraPreview

@@ -769,6 +769,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			env.OtherAudioPlaying = readAudioEnvironmentTail(&r)
 			sixth := readSixthCapabilities(&r)
 			seventh := readSeventhCapabilities(&r)
+			env.DynamicColors = readDynamicColors(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			env.WebViewCapabilities.RestrictSubresources = fifth&capWebSubresources != 0
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)

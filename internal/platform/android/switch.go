@@ -4,7 +4,7 @@ package android
 
 import "github.com/nsgo-dev/nsgo/internal/driver"
 
-// systemSwitch is Android's Material 3 switch, implemented by the committed framework view so it follows the platform density, theme and accessibility stack rather than ui's drawn capsule.
+// systemSwitch is Android's Material 3 switch, implemented by the committed framework view so it follows the platform density and accessibility stack rather than ui's drawn capsule, in the colors of the app's palette (core.SystemSwitch).
 type systemSwitch struct{ cx *driver.NativeContext }
 
 func newSystemSwitch(cx *driver.NativeContext) driver.NativeComponent {
@@ -31,6 +31,17 @@ func (s *systemSwitch) SetProp(name string, value any) {
 		size, _ := value.(string)
 		s.cx.SetSize(switchSize(size))
 	}
+}
+
+// ViewProps implements driver.AndroidPropMapper: a color crosses as ARGB, which an int would overflow on its way through JSON; zero restores the view's own.
+func (*systemSwitch) ViewProps(name string, value any) []driver.AndroidViewProp {
+	switch name {
+	case "track", "thumb", "offTrack", "offThumb":
+		c, _ := value.(float64)
+		rgba := uint32(c)
+		return []driver.AndroidViewProp{{Name: name, Value: int64(rgba>>8 | rgba<<24)}}
+	}
+	return []driver.AndroidViewProp{{Name: name, Value: value}}
 }
 
 func (s *systemSwitch) ViewEvent(name string, args []any) {
