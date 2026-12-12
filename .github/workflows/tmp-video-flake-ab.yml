@@ -1,0 +1,66 @@
+name: tmp video flake A/B
+
+on:
+  push:
+    branches: [tmp/video-flake-ab]
+
+permissions:
+  contents: read
+
+jobs:
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+        load: ['0']
+        variant: [before, after]
+    runs-on: cirun-linux--${{ github.run_id }}-${{ matrix.shard }}-${{ matrix.variant }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/apt
+      - name: Revert the fix for the before variant
+        if: matrix.variant == 'before'
+        run: git fetch -q --depth=1 origin main && git checkout FETCH_HEAD -- internal/platform/linux/videogstreamer.go && git diff --stat HEAD
+      - name: Audio and ptrace
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nsgo_test
+          pactl set-default-sink nsgo_test
+          sudo sysctl kernel.yama.ptrace_scope=0
+          sudo mkdir -p /tmp/cores && sudo chmod 1777 /tmp/cores && sudo sysctl kernel.core_pattern=/tmp/cores/core.%p
+          if [ "${{ matrix.load }}" = 1 ]; then sudo apt-get install -y stress-ng >/dev/null; fi
+          go tool nsgo test -run '^$' ./internal/platform/linux >/dev/null
+      - name: Loop
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          PULSE_SINK: nsgo_test
+          LOAD: ${{ matrix.load }}
+          GOTRACEBACK: crash
+        run: |
+          fails=0; runs=0
+          end=$((SECONDS + 2100))
+          while [ $SECONDS -lt $end ]; do
+            runs=$((runs+1))
+            if [ "$LOAD" = 1 ]; then stress-ng --cpu "$(nproc)" --io 2 --timeout 200s >/dev/null 2>&1 & fi
+            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideo' ./internal/platform/linux -- -count=1 -timeout=200s -exec "$PWD/.github/tmp-exec.sh" > "out.$runs.txt" 2>&1; then
+              fails=$((fails+1))
+              echo "::group::failure in run $runs"; cat "out.$runs.txt"; echo "::endgroup::"
+            else
+              rm -f "out.$runs.txt"
+            fi
+            if [ "$LOAD" = 1 ]; then pkill -x stress-ng || true; wait; fi
+          done
+          echo "RESULT variant=${{ matrix.variant }} load=$LOAD runs=$runs fails=$fails"
+          [ "$fails" = 0 ]
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diag-${{ matrix.shard }}-${{ matrix.variant }}
+          path: /tmp/diag
+          if-no-files-found: ignore
