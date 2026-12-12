@@ -265,6 +265,7 @@ func TestUIAppLinks(t *testing.T) {
 				"github.com/nsgo-dev/nsgo/internal/driver.ParseSVG",
 				"github.com/nsgo-dev/nsgo/core.MustParseSVG",
 				"github.com/nsgo-dev/nsgo/internal/cldr.tables",
+				"github.com/nsgo-dev/nsgo/internal/platform/canvas2d.atlasPlayer",
 			},
 		},
 		{
@@ -287,6 +288,7 @@ func TestUIAppLinks(t *testing.T) {
 				"github.com/nsgo-dev/nsgo/internal/driver.ParseSVG",
 				"github.com/nsgo-dev/nsgo/core.MustParseSVG",
 				"github.com/nsgo-dev/nsgo/internal/cldr.tables",
+				"github.com/nsgo-dev/nsgo/internal/platform/canvas2d.atlasPlayer",
 			},
 		},
 	} {

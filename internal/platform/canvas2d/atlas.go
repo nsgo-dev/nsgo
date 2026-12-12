@@ -12,11 +12,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/wasmhost"
 )
 
-// atlasPlayer finds the loader's batch helper on first use. Without a
-// loader, the same drawing operations go through syscall/js.
-var atlasPlayer = sync.OnceValue(func() js.Value {
-	return wasmhost.Field("drawAtlas")
-})
+var (
+	atlasOnce sync.Once
+	atlasFn   js.Value
+)
+
+// atlasPlayer finds the loader's batch helper on first use. Without a loader, the same drawing operations go through syscall/js. It stays a function, not a sync.OnceValue variable, whose initializer would link it into every web, mini program and mini game binary, atlases drawn or not (#4212).
+func atlasPlayer() js.Value {
+	atlasOnce.Do(func() { atlasFn = wasmhost.Field("drawAtlas") })
+	return atlasFn
+}
 
 func atlasColorParts(c driver.Color) (rgbTint driver.Color, alpha float32) {
 	if c == 0 {

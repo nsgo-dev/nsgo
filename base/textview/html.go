@@ -173,9 +173,18 @@ func closeExtensionTags(source string, ext []Extension) string {
 	return source
 }
 
-var getAnySelfClosing = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`<([A-Za-z][\w.:-]*)((?:\s[^<>]*?)?)\s*/>`)
-})
+var (
+	anySelfClosingOnce sync.Once
+	anySelfClosingVal  *regexp.Regexp
+)
+
+// getAnySelfClosing stays a function, not a sync.OnceValue variable, whose initializer would keep regexp in every binary that links this package, mini programs and mini games included (#4212).
+func getAnySelfClosing() *regexp.Regexp {
+	anySelfClosingOnce.Do(func() {
+		anySelfClosingVal = regexp.MustCompile(`<([A-Za-z][\w.:-]*)((?:\s[^<>]*?)?)\s*/>`)
+	})
+	return anySelfClosingVal
+}
 
 // htmlReader is one walk of a tree.
 type htmlReader struct {
