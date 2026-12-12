@@ -144,6 +144,7 @@ Test discovery follows the target's build tags, including target-only tests in p
 ```sh
 nsgo test -target macos            # windows, linux, web, ios (a connected iPhone), ios_simulator, tvos_simulator, watchos_simulator, android; windows_x64 means windows on an x64 machine (only the architecture the tests run for)
 nsgo test -target macos -run TestAdd
+nsgo test -target macos -offscreen # hidden native window for pointer and view tests
 nsgo test -target macos -activate  # allow the test app to take the keyboard
 ```
 
@@ -153,7 +154,9 @@ On HarmonyOS, `nsgo test -target harmonyos` uses `build.harmonyos_bundles` and r
 
 HarmonyOS target tests have fresh data, cache and log directories under `os.TempDir()` and can use Go file operations there.
 
-On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel; use `Surface.BlurWindow()` to test hiding a panel that takes focus.
+For background macOS runs of single-window apps, use `-offscreen` with `nsgotest.Main` or `MainFunc`. Captures redraw the view. Text fields, keyboard steps, menus, panels and system dialogs fail offscreen. Treat a visible rerun as a separate choice. The flag cannot isolate a test's own system calls.
+
+On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel. Use `Surface.BlurWindow()` to test hiding a panel that takes focus.
 
 Test windows take keys without activating the app. AppKit may refuse a field's click while another app is active, which `Focus` and `Type` diagnose. `-activate` lets the test app take the keyboard on an unlocked desktop before a field click or key step. It needs tests that import `github.com/nsgo-dev/nsgo` (a blank import is enough) and call `nsgotest.Main` in `TestMain`.
 

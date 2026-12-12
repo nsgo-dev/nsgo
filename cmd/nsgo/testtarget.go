@@ -30,6 +30,8 @@ import (
 // testTimeout bounds one test's run on a target.
 const testTimeout = 3 * time.Minute
 
+const offscreenHostHint = "test: -offscreen requires a TestMain that calls nsgotest.Main or nsgotest.MainFunc from an NSGo version supporting -offscreen"
+
 // targetRunner runs one test of the built package on a target: the test
 // binary with args, its environment holding env, writing what it prints
 // to out. It returns the process's exit code.
@@ -81,17 +83,21 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 		plain("no tests match")
 		return (&testRun{out: os.Stderr}).finish(opts, nil)
 	}
-	hosted, err := linksPlatform(ctx, p, opts.target)
+	links, err := testLinks(ctx, p, opts.target)
 	if err != nil {
 		return err
 	}
-	if needsTestHost(opts.target) || opts.activate {
+	hosted := links.platform
+	if needsTestHost(opts.target) || opts.activate || opts.offscreen {
 		funcs, err := testFuncs(ctx, p, opts.target)
 		if err != nil {
 			return err
 		}
 		if err := testHostError(opts.target, hosted, slices.Contains(funcs, "TestMain")); err != nil {
 			return err
+		}
+		if opts.offscreen && !links.nsgotest {
+			return errors.New(offscreenHostHint)
 		}
 	}
 	p.testBinary = true
@@ -160,6 +166,11 @@ tests:
 			}
 			started := time.Now()
 			args := append(targetTestArgs(name, opts.run, opts.target, opts.timeout), execution...)
+			if opts.offscreen {
+				// Only the macOS host consumes this flag. Even a package with
+				// its own TestMain must not silently run ordinary tests.
+				args = append([]string{"-nsgo.offscreen"}, args...)
+			}
 			code, err := runner.run(tctx, args, env, w)
 			timedOut := errors.Is(tctx.Err(), context.DeadlineExceeded)
 			cancel()
@@ -171,6 +182,11 @@ tests:
 				code, err = -1, timeoutError(opts.timeout)
 			} else if ctx.Err() != nil {
 				return ctx.Err()
+			} else if opts.offscreen && code == 2 && bytes.HasPrefix(out.Bytes(), []byte("flag provided but not defined: -nsgo.offscreen\n")) {
+				// The package linked nsgotest but bypassed the host, or
+				// linked an older one. Replace Go's test flag usage text.
+				out.Reset()
+				out.WriteString(offscreenHostHint + "\n")
 			}
 			dir := shots
 			if repeated {
@@ -221,7 +237,8 @@ func needsTestHost(target string) bool {
 	return target == "android" || target == "ios" || target == "tui"
 }
 
-// testHostError says why a package's tests cannot run on a target that needs the test host, or with -activate, before the tool builds them: they do not link it, through github.com/nsgo-dev/nsgo, or declare no TestMain to start it from.
+// testHostError explains before building why a target or flag requiring
+// the test host cannot run a package without the platform or TestMain.
 func testHostError(target string, hosted, testMain bool) error {
 	switch {
 	case !hosted:
@@ -274,16 +291,29 @@ func (t traceWriter) Write(b []byte) (int, error) {
 
 // linksPlatform reports whether the package's tests link the platform's test host, as target builds them, or this machine for "": through NSGo's root package, or a backend that registers the host itself, whose own tests cannot import the root package that imports them.
 func linksPlatform(ctx context.Context, p *project, target string) (bool, error) {
+	links, err := testLinks(ctx, p, target)
+	return links.platform, err
+}
+
+type hostLinks struct{ platform, nsgotest bool }
+
+// A backend's own tests can link the platform and have a TestMain
+// without using nsgotest at all. They cannot opt into offscreen windows.
+func testLinks(ctx context.Context, p *project, target string) (hostLinks, error) {
 	out, err := goListFor(ctx, p, target, "-test", "-deps", "-f", "{{.ImportPath}}")
 	if err != nil {
-		return false, err
+		return hostLinks{}, err
 	}
+	var links hostLinks
 	for dep := range strings.FieldsSeq(string(out)) {
 		if dep == "github.com/nsgo-dev/nsgo" || slices.Contains(hostBackends, dep) {
-			return true, nil
+			links.platform = true
+		}
+		if dep == "github.com/nsgo-dev/nsgo/nsgotest" {
+			links.nsgotest = true
 		}
 	}
-	return false, nil
+	return links, nil
 }
 
 // hostBackends are the backends that register their platform's test host

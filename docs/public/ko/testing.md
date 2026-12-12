@@ -100,10 +100,14 @@ nsgo test
 nsgo test -target macos
 ```
 
-타깃: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, 또는 `all`.
+macOS에서는 기본적으로 테스트 창이 표시됩니다. `nsgo test -target macos -offscreen` 명령으로 네이티브 창 하나를 숨긴 채 테스트할 수 있습니다. 기본 버튼 클릭, 드래그, 스크롤, 뷰 캡처를 지원합니다. 캡처할 때 AppKit이 뷰를 다시 그립니다. 포커스와 데스크톱의 최종 합성 결과는 창을 표시한 상태에서 확인하세요.
+
+`-offscreen` 옵션에는 `nsgotest.Main` 또는 `nsgotest.MainFunc`가 필요하며 `-activate` 및 `-fps`와 함께 사용할 수 없습니다. 텍스트 필드, 키 입력, 패널, 시스템 대화 상자를 사용하면 테스트가 실패합니다. 이 옵션은 NSGo 테스트 호스트만 제어합니다. 시스템 API를 직접 호출하면 데스크톱에 영향을 줄 수 있습니다.
+
+타깃: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, 또는 `harmonyos`.
 
 - `app.Screenshot("en/library")`는 `.nsgo/test/screenshots/<target>/`에 PNG를 저장하고, `app.Capture()`는 이미지를 반환합니다.
-- 테스트 창은 작업 중인 앱의 포커스를 빼앗지 않습니다. 필요하면 `-activate`로 허용합니다.
+- macOS에서 `-activate` 옵션을 사용하면 화면에 표시된 테스트 앱이 키보드 포커스를 가져올 수 있습니다.
 - 휴대폰에서는 테스트가 앱 옆에 설치되고 끝나면 제거됩니다.
 - `-timeout`은 각 테스트의 기한이며 기본 3분입니다.
 - `-env KEY=VALUE`는 휴대폰에서도 테스트에 환경 변수를 넘깁니다.

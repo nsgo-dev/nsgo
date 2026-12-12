@@ -100,10 +100,14 @@ Os mesmos testes rodam em uma janela real, com a entrada da própria plataforma:
 nsgo test -target macos
 ```
 
-Alvos: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` ou `all`.
+No macOS, a janela de teste aparece por padrão. Use `nsgo test -target macos -offscreen` para testar uma única janela nativa oculta. É possível clicar com o botão principal, arrastar, rolar e capturar a visualização. O AppKit redesenha a visualização para cada captura. Use uma janela visível para verificar o foco e a composição final na área de trabalho.
+
+`-offscreen` exige `nsgotest.Main` ou `nsgotest.MainFunc` e não pode ser combinado com `-activate` nem `-fps`. Campos de texto, pressionamentos de teclas, painéis e caixas de diálogo do sistema fazem o teste falhar. A opção controla apenas o host de testes do NSGo. Chamadas diretas ao sistema ainda podem afetar a área de trabalho.
+
+Alvos: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` ou `harmonyos`.
 
 - `app.Screenshot("en/library")` salva um PNG em `.nsgo/test/screenshots/<target>/`. `app.Capture()` retorna a imagem.
-- Janelas de teste não roubam o foco do app em que você trabalha. `-activate` permite, quando um teste precisa.
+- No macOS, `-activate` permite que o app de teste visível assuma o foco do teclado.
 - Em celulares, os testes se instalam ao lado do seu app e são removidos depois.
 - `-timeout` define o prazo de cada teste, três minutos por padrão.
 - `-env KEY=VALUE` passa uma variável aos testes, mesmo em um celular.

@@ -100,10 +100,14 @@ Cùng bài kiểm thử chạy trong cửa sổ thật, với nhập liệu củ
 nsgo test -target macos
 ```
 
-Target: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` hoặc `all`.
+Trên macOS, cửa sổ kiểm thử mặc định sẽ hiển thị. Dùng `nsgo test -target macos -offscreen` để kiểm thử một cửa sổ gốc duy nhất khi cửa sổ đó đang ẩn. Bạn vẫn có thể nhấp nút chuột chính, kéo, cuộn và chụp ảnh khung nhìn. AppKit vẽ lại khung nhìn khi chụp. Hãy hiển thị cửa sổ để kiểm tra tiêu điểm và hình ảnh cuối cùng trên màn hình.
+
+`-offscreen` yêu cầu `nsgotest.Main` hoặc `nsgotest.MainFunc` và không thể dùng cùng `-activate` hoặc `-fps`. Trường văn bản, thao tác nhấn phím, bảng điều khiển và hộp thoại hệ thống sẽ khiến bài kiểm thử thất bại. Tùy chọn này chỉ điều khiển môi trường kiểm thử của NSGo. Các lệnh gọi trực tiếp tới API hệ thống vẫn có thể ảnh hưởng đến màn hình làm việc.
+
+Target: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` hoặc `harmonyos`.
 
 - `app.Screenshot("en/library")` lưu PNG vào `.nsgo/test/screenshots/<target>/`. `app.Capture()` trả về ảnh.
-- Cửa sổ kiểm thử không giành focus của ứng dụng bạn đang dùng. `-activate` cho phép điều đó khi bài kiểm thử cần.
+- Trên macOS, `-activate` cho phép ứng dụng kiểm thử đang hiển thị nhận tiêu điểm bàn phím.
 - Trên điện thoại, bài kiểm thử được cài cạnh ứng dụng của bạn và gỡ đi sau đó.
 - `-timeout` đặt hạn của mỗi bài kiểm thử, mặc định ba phút.
 - `-env KEY=VALUE` truyền biến cho bài kiểm thử, kể cả trên điện thoại.

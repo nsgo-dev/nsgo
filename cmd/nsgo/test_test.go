@@ -900,6 +900,44 @@ func TestActivateNeedsMacOSTarget(t *testing.T) {
 	}
 }
 
+func TestOffscreenFlags(t *testing.T) {
+	var opts testOptions
+	fs := testFlagSet(&opts)
+	if opts.offscreen {
+		t.Fatal("native test windows must remain visible by default")
+	}
+	if err := fs.Parse([]string{"-target", "macos", "-offscreen"}); err != nil || !opts.offscreen {
+		t.Fatalf("parsing -offscreen: %v, offscreen=%t", err, opts.offscreen)
+	}
+	for _, tc := range []struct {
+		opts testOptions
+		want string
+	}{
+		{testOptions{offscreen: true}, "-target macos"},
+		{testOptions{offscreen: true, target: "linux"}, "-target macos"},
+		{testOptions{offscreen: true, target: "all"}, "unknown test target"},
+		{testOptions{offscreen: true, target: "macos", activate: true}, "-activate"},
+		{testOptions{offscreen: true, target: "macos", fps: true}, "-fps"},
+	} {
+		if err := runTests(t.Context(), nil, tc.opts); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("runTests(%+v) = %v, want an error containing %q", tc.opts, err, tc.want)
+		}
+	}
+}
+
+func TestOffscreenRequiresTestHost(t *testing.T) {
+	// The backend links AppKit and has a TestMain, but runs m.Run
+	// directly. Never try one of its interactive tests here.
+	p, err := loadForTest(filepath.Join("..", "..", "internal", "platform", "macos"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runTests(t.Context(), p, testOptions{target: "macos", offscreen: true, run: "^TestDecodeMacPointerEvent$"})
+	if err == nil || !strings.Contains(err.Error(), "-offscreen requires a TestMain") {
+		t.Fatalf("expected refusal before starting the backend tests, got %v", err)
+	}
+}
+
 // An arch-qualified spelling runs the test target of its OS, and an
 // unknown target lists the names test accepts (#589).
 func TestNormalizeTestTarget(t *testing.T) {

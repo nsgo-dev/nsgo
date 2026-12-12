@@ -104,12 +104,16 @@ The same tests run in a real window, with the platform's own input:
 nsgo test -target macos
 ```
 
-Targets: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, or `all`.
+On macOS, the window appears on screen by default. Use `nsgo test -target macos -offscreen` to exercise a single hidden native window while working in another app. Primary clicks, drags, scrolling and view captures work offscreen. AppKit redraws the view for captures, so use a visible run to check the desktop composite or window focus.
+
+`-offscreen` requires `nsgotest.Main` or `nsgotest.MainFunc` and cannot be combined with `-activate` or `-fps`. Unsupported operations, including text fields, key steps, panels and system dialogs, fail the test. The flag controls NSGo's test host only. Code that calls system APIs directly can still affect the desktop.
+
+Targets include `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` and `harmonyos`.
 
 - Tests outside the app's main package need `_ "github.com/nsgo-dev/nsgo"` in a test file to link the platform host; without it, desktop, web and simulator targets warn and run headless.
 - As each test ends, the app and its surfaces run their scope `Cleanup` functions before the next test starts. This does not simulate a window close or an app quit.
 - `app.Screenshot("en/library")` saves a PNG under `.nsgo/test/screenshots/<target>/`. `app.Capture()` returns the image. Both also capture windows and panels opened with `ExcludeFromCapture` on target runs, while `Scope.Capture` still refuses excluded surfaces as in shipped apps.
-- Test windows do not steal focus from the app you work in. `-activate` lets them, when a test needs it.
+- On macOS, `-activate` lets a visible test app take keyboard focus when a test needs it.
 - On phones, tests install beside your app and are removed afterwards.
 - `-timeout` sets each test's deadline, three minutes by default.
 - `-env KEY=VALUE` passes a variable to the tests, even on a phone.

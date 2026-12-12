@@ -3,7 +3,10 @@
 package macos
 
 import (
+	"errors"
 	"os"
+
+	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -13,14 +16,33 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-// The test host: nsgo test -target macos runs each test's app as Run does, its own surface opening its windows, and acts on its main window with events posted to the application's queue, so they take the path a user's do, its key and mouse monitors included.
+// The test host opens the app's windows as Run does. The default host
+// posts events to the application's queue, including its key and mouse
+// monitors. An offscreen host delivers pointer events to the view it hit.
 
-func init() { testhost.Register(host{}) }
+func init() { testhost.Register(&host{}) }
 
-type host struct{}
+type host struct{ offscreen bool }
 
-func (host) Main(run func() int) {
-	nsApp := startApp(Options{Title: "NSGo test"}, nil)
+func (h *host) Main(run func() int) {
+	if len(os.Args) > 1 && os.Args[1] == "-nsgo.offscreen" {
+		h.offscreen = true
+		os.Args = append(os.Args[:1:1], os.Args[2:]...)
+	}
+	nsApp := startApp(Options{Title: "NSGo test", HideDock: h.offscreen}, nil)
+	if h.offscreen {
+		// Block implicit ordering and focus as well as the initial show.
+		no := func(objc.ID, objc.SEL) bool { return false }
+		class, err := objc.RegisterClass("NsgoOffscreenWindow", unconstrainedTestWindow(), nil, nil, []objc.MethodDef{
+			{Cmd: sel("canBecomeKeyWindow"), Fn: no},
+			{Cmd: sel("canBecomeMainWindow"), Fn: no},
+			{Cmd: sel("orderWindow:relativeTo:"), Fn: func(objc.ID, objc.SEL, int, int) {}},
+		})
+		if err != nil {
+			panic(err)
+		}
+		classTestWindow = class
+	}
 	testInputFilter = scripted.contains
 	go func() {
 		code := run()
@@ -29,9 +51,15 @@ func (host) Main(run func() int) {
 	nsApp.Send(sel("run"))
 }
 
-func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {
+func (h *host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {
+	if h.offscreen && o.FPS {
+		return nil, errors.New("macOS performance monitoring is unavailable with -offscreen")
+	}
 	var s *surface
-	test := &testWindow{options: o, activate: os.Getenv("NSGO_TEST_ACTIVATE") == "1"}
+	test := &testWindow{options: o, activate: !h.offscreen && os.Getenv("NSGO_TEST_ACTIVATE") == "1"}
+	if h.offscreen {
+		test.offscreen = offscreenGuard(o.Errorf)
+	}
 	onMainSync(func() {
 		s = startTest(app, Options{Title: "NSGo test", Width: o.Size.Width, Height: o.Size.Height, Perf: o.FPS}, test)
 	})
@@ -43,6 +71,62 @@ func (host) Several() bool { return true }
 
 // OpensWindows implements testhost.WindowHost: the app opens its windows itself, as Run's does.
 func (host) OpensWindows(bool) bool { return true }
+
+// Check whole batches on the main thread. Once a batch is refused, later
+// batches may refer to views we never created. Still allow teardown.
+func offscreenGuard(errorf func(string, ...any)) func(*driver.MountBatch) bool {
+	failed := false
+	return func(b *driver.MountBatch) bool {
+		if isWindowDestroyBatch(b) {
+			return true
+		}
+		if failed {
+			return false
+		}
+		for i := range b.Items {
+			if it := &b.Items[i]; !offscreenItem(it) {
+				failed = true
+				op := it.Kind.String()
+				if it.Kind == driver.ItemCreate {
+					op += " " + it.View.String()
+				}
+				errorf("nsgotest: %s is unavailable with -offscreen", op)
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// Limit offscreen tests to a single ordinary window and local view updates.
+// A new platform service must never open system UI by default.
+func offscreenItem(it *driver.MountItem) bool {
+	switch it.Kind {
+	case driver.ItemOpenSurface:
+		w := it.Surface()
+		return w != nil && w.Kind == driver.SurfaceWindow && w.Main && !w.Maximized && w.Parent == 0 && !w.ParentMain
+	case driver.ItemWindow:
+		// The engine matches the title bar to the top of the content.
+		return it.Window() != nil && it.Window().Action == driver.WindowSetBackground
+	case driver.ItemCreate:
+		switch it.View {
+		case driver.KindView, driver.KindText, driver.KindScroll, driver.KindImage, driver.KindCanvas:
+			return true
+		}
+	case driver.ItemViewProps:
+		p := it.ViewProps
+		return p == nil || (!p.BeyondWindow && !p.SelectionArea && p.WindowDrag != driver.WindowDragOn && p.DragFiles == nil)
+	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
+		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
+		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemTitle, driver.ItemAnimation,
+		driver.ItemZoomTo, driver.ItemImageInfo, driver.ItemSelection, driver.ItemScrollBy, driver.ItemStickyCells,
+		driver.ItemAccessibilityLabel, driver.ItemOverflow, driver.ItemAppearance, driver.ItemDirection,
+		driver.ItemKeepImage, driver.ItemReleaseImage, driver.ItemReleaseOffscreen, driver.ItemClearTextSelection,
+		driver.ItemStatusBar:
+		return true
+	}
+	return false
+}
 
 func (t *testSurface) RequestQuit(id uint32, forced bool) {
 	t.own.engine.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Count: id, Forced: forced})

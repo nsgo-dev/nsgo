@@ -78,6 +78,7 @@ type testSurface struct {
 	test    *testWindow
 	fixed   bool // act on s even when another window is main
 	hovered []objc.ID
+	pressed *view // native responder for the current offscreen mouse sequence
 	clicks  testhost.Clicks
 	pressID int // the last press's marker, read and written on the main thread
 	// heldFlags are the flags of the modifiers KeyDown and KeyCodeDown hold, which every key after them carries until their up (holdModifier).
@@ -136,7 +137,7 @@ func (t *testSurface) windowPoint(p driver.Point) apple.CGPoint {
 	return objc.Send[apple.CGPoint](t.s.native, sel("convertPoint:toView:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
 }
 
-// mouse posts a mouse event of kind at p to the application's queue.
+// mouse sends a mouse event of kind at p to the test window.
 func (t *testSurface) mouse(kind uint, p driver.Point, clicks int) {
 	t.mouseWith(kind, p, clicks, driver.Modifiers{})
 }
@@ -144,6 +145,8 @@ func (t *testSurface) mouse(kind uint, p driver.Point, clicks int) {
 func (t *testSurface) mouseWith(kind uint, p driver.Point, clicks int, mods driver.Modifiers) {
 	onMainSync(func() { t.postMouse(kind, p, clicks, mods) })
 }
+
+func (t *testSurface) offscreen() bool { return t.test != nil && t.test.offscreen != nil }
 
 func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driver.Modifiers) {
 	if t.s.closed {
@@ -172,6 +175,38 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
 		kind, at, flags, uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, clicks, float32(1))
 	rememberTestInput(ev)
+	if t.offscreen() {
+		// AppKit drops mouse events for unordered windows. Run the surface's monitor and the window's click counting, as NSApp and NsgoWindow's sendEvent: do, then deliver the NSEvent to the native responder found by the window's hit test.
+		if ev = t.s.filter(ev); ev == 0 {
+			if kind == evLeftDown || kind == evLeftUp {
+				t.pressed = nil
+			}
+			return
+		}
+		ev = t.s.restartClicks(ev)
+		switch kind {
+		case evMoved:
+			// An unordered window has no AppKit tracking-area delivery.
+			for _, n := range t.hoverPath(t.s.hitAt(at)) {
+				n.Send(sel("mouseMoved:"), ev)
+			}
+		case evLeftDown:
+			t.pressed = views[t.hit(p)]
+			if t.pressed != nil {
+				t.pressed.native.Send(sel("mouseDown:"), ev)
+			}
+		case evLeftDragged:
+			if v := t.pressed; v != nil && views[v.native] == v {
+				v.native.Send(sel("mouseDragged:"), ev)
+			}
+		case evLeftUp:
+			if v := t.pressed; v != nil && views[v.native] == v {
+				v.native.Send(sel("mouseUp:"), ev)
+			}
+			t.pressed = nil
+		}
+		return
+	}
 	nsApp().Send(sel("postEvent:atStart:"), ev, false)
 }
 
@@ -184,6 +219,9 @@ func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, mods drive
 }
 
 func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
+	if t.offscreen() && mods.Control {
+		return errors.New("macOS control-click is unavailable with -offscreen")
+	}
 	t.follow()
 	// The view the window's hit testing finds there: a press of another one starts a new click sequence.
 	var target any
@@ -276,6 +314,9 @@ func (t *testSurface) markPress() {
 }
 
 func (t *testSurface) RightClick(at driver.Point) error {
+	if t.offscreen() {
+		return errors.New("macOS secondary clicks are unavailable with -offscreen")
+	}
 	t.follow()
 	t.mouse(evRightDown, at, 1)
 	t.mouse(evRightUp, at, 1)
@@ -293,6 +334,9 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 }
 
 func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton, mods driver.Modifiers, down bool) error {
+	if t.offscreen() && (button != driver.MouseButtonLeft || mods.Control) {
+		return errors.New("macOS -offscreen supports only primary clicks")
+	}
 	t.follow()
 	const evRightUp, evOtherDown, evOtherUp = 4, 25, 26
 	switch button {
@@ -577,23 +621,29 @@ func (t *testSurface) hit(at driver.Point) objc.ID {
 	return t.s.hitTestAt(t.windowPoint(at), false)
 }
 
-// Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
-func (t *testSurface) Hover(at driver.Point) error {
-	t.follow()
-	onMainSync(func() {
-		if t.s.testPointer != nil {
-			*t.s.testPointer = t.windowPoint(at)
+// hoverPath lists native views in tracking order, innermost first.
+func (t *testSurface) hoverPath(hit objc.ID) []objc.ID {
+	var under []objc.ID
+	for n := hit; n != 0 && n != t.s.native; n = n.Send(selSuperview) {
+		if v := views[n]; v != nil && v.native == n {
+			under = append(under, n)
 		}
-		t.s.commitPending()
-		var under []objc.ID
-		root := t.s.native
-		if at.X >= 0 && at.Y >= 0 {
-			for n := t.s.hitAt(t.windowPoint(at)); n != 0 && n != root; n = n.Send(selSuperview) {
-				if v := views[n]; v != nil && v.native == n {
-					under = append(under, n)
-				}
-			}
-		}
+	}
+	return under
+}
+
+func (t *testSurface) trackHover(at driver.Point) []objc.ID {
+	loc := t.windowPoint(at)
+	var hit objc.ID
+	if at.X >= 0 && at.Y >= 0 {
+		hit = t.s.hitAt(loc)
+	}
+	under := t.hoverPath(hit)
+	if t.offscreen() {
+		// Press and Drag already update the surface's hover state.
+		// HoverOut must leave those views too, even on its first step.
+		t.s.pickHit(hit, t.s.native.Send(selSuperview), loc, false, false)
+	} else {
 		in := func(list []objc.ID, n objc.ID) bool {
 			return slices.Contains(list, n)
 		}
@@ -609,6 +659,19 @@ func (t *testSurface) Hover(at driver.Point) error {
 			}
 		}
 		t.hovered = under
+	}
+	return under
+}
+
+// Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
+func (t *testSurface) Hover(at driver.Point) error {
+	t.follow()
+	onMainSync(func() {
+		if t.s.testPointer != nil {
+			*t.s.testPointer = t.windowPoint(at)
+		}
+		t.s.commitPending()
+		under := t.trackHover(at)
 		if len(under) > 0 {
 			window, loc := t.s.windowAt(t.windowPoint(at))
 			ev := objc.ID(apple.Class("NSEvent")).Send(
@@ -741,6 +804,9 @@ func (t *testSurface) activates() bool {
 
 // keyboard readies the window for a key step. A live surface's window becomes key within the app, without activating it, as the test host gives a test's window as it opens. A test's window is activated only with the run's opt-in; otherwise key delivers to it in the background.
 func (t *testSurface) keyboard() error {
+	if t.offscreen() {
+		return errors.New("macOS keyboard input is unavailable with -offscreen")
+	}
 	if t.test != nil && (!t.fixed || t.s.kind == driver.SurfacePanel || t.activates()) {
 		return t.PrepareKeyboard()
 	}
@@ -1414,7 +1480,7 @@ func (t *testSurface) ScreenshotDetailed() (testhost.ScreenshotResult, error) {
 	var pngData []byte
 	var trySC bool
 	deadline := time.Now().Add(compositeWait)
-	for {
+	for !t.offscreen() {
 		var retry bool
 		if err := s.screenshotOnMain(func() {
 			v := s.native
@@ -1566,6 +1632,9 @@ func menuItem(menu objc.ID, id uint32) (item, in objc.ID) {
 
 // ChooseMenu implements testhost.Surface: the item of the surface's menu sends its action, as a click on it does. Each surface numbers its menu's items itself, so the menu bar must show the surface's menu, or the default one where the surface set none.
 func (t *testSurface) ChooseMenu(id uint32) error {
+	if t.offscreen() {
+		return errors.New("macOS menus are unavailable with -offscreen")
+	}
 	t.follow()
 	var err error
 	onMainSync(func() {

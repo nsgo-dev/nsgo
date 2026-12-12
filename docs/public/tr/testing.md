@@ -100,10 +100,14 @@ Aynı testler, platformun kendi girişiyle gerçek bir pencerede çalışır:
 nsgo test -target macos
 ```
 
-Hedefler: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` veya `all`.
+macOS’te test penceresi varsayılan olarak görünür. Tek bir yerel pencereyi gizli olarak sınamak için `nsgo test -target macos -offscreen` komutunu kullanın. Birincil düğmeyle tıklayabilir, sürükleyebilir, kaydırabilir ve görünümün görüntüsünü alabilirsiniz. AppKit görüntü almak için görünümü yeniden çizer. Odağı ve masaüstündeki son görüntüyü kontrol etmek için pencereyi görünür tutun.
+
+`-offscreen` için `nsgotest.Main` veya `nsgotest.MainFunc` gerekir. Bu seçenek `-activate` ya da `-fps` ile birlikte kullanılamaz. Metin alanları, tuş girişleri, paneller ve sistem iletişim kutuları testin başarısız olmasına yol açar. Seçenek yalnızca NSGo test ortamını denetler. Doğrudan sistem çağrıları masaüstünü etkileyebilir.
+
+Hedefler: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` veya `harmonyos`.
 
 - `app.Screenshot("en/library")` bir PNG'yi `.nsgo/test/screenshots/<target>/` altına kaydeder. `app.Capture()` görseli döndürür.
-- Test pencereleri, üzerinde çalıştığınız uygulamanın odağını çalmaz. Bir test gerektirdiğinde `-activate` buna izin verir.
+- macOS’te `-activate`, görünür test uygulamasının klavye odağını almasına izin verir.
 - Telefonlarda testler uygulamanızın yanına kurulur ve sonra kaldırılır.
 - `-timeout` her testin süresini ayarlar, varsayılan üç dakika.
 - `-env KEY=VALUE` testlere bir değişken geçirir, telefonda bile.

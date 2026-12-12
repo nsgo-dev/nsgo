@@ -83,6 +83,12 @@ On headless macOS, `TestMain` can call `nsgotest.Main` or `MainFunc` to keep the
 
 ## On a platform
 
+On macOS, `-offscreen` keeps the test host out of the Dock and its main window unordered. The tool checks the package's dependencies and passes a private flag only the host consumes before `m.Run`, so an ordinary Go test runner rejects the request. The window refuses ordering and key status. The host checks each batch before applying any of it, allowing only ordinary window creation and local view updates. After a refusal, only window teardown may proceed.
+
+An unordered window drops queued mouse events. Offscreen, the surface's event monitor and the window's click counter run before the host sends a press to the native view found by hit testing. That responder keeps the press through mouse-up. Other application monitors are bypassed. A press and an explicit `Hover` share the surface's hover state so `HoverOut` leaves a view entered by either. The host delivers each move along the hit path, innermost first, including views outside their parents' tracking areas.
+
+Offscreen captures use AppKit's view redraw directly. Use a visible run for activation, window lifecycle, menus and compositor output.
+
 CI runs the full Go gallery on macOS and the web in independent jobs, retaining JUnit results with skip reasons and screenshots. Tests that require iOS navigation, native context menus or local shell processes skip explicitly where those capabilities are absent.
 
 The base part-style check and Android's source checks call `testhost.RequireSource` first. Native test hosts and browser library runs skip them because they carry no checkout (#530). On the host, the Android JVM fixtures compare animation, scroll snapping and projection, sticky offsets, and layout transitions against the Go driver. The Linux test job installs JDK 17 and sets `NSGO_REQUIRE_JDK=1` so a missing compiler or launcher fails the job. A local run without a JDK skips these fixtures. Android's native protocol and control tests run on the device.

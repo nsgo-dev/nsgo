@@ -1,0 +1,60 @@
+//go:build darwin && !ios && nsgotest
+
+package macos
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestOffscreenInput(t *testing.T) {
+	// These steps must fail before touching a window or the system menu.
+	s := &testSurface{test: &testWindow{offscreen: offscreenGuard(t.Errorf)}}
+	for _, err := range []error{
+		s.keyboard(),
+		s.ChooseMenu(1),
+		s.RightClick(driver.Point{}),
+		s.Press(driver.Point{}, 0, driver.Modifiers{Control: true}),
+		s.MouseDown(driver.Point{}, driver.MouseButtonRight, driver.Modifiers{}),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "-offscreen") {
+			t.Errorf("expected an offscreen refusal, got %v", err)
+		}
+	}
+}
+
+func TestOffscreenBatches(t *testing.T) {
+	window := driver.NewOpenSurfaceItem(&driver.SurfaceConfig{Kind: driver.SurfaceWindow, Main: true})
+	closeWindow := driver.NewWindowItem(&driver.WindowCommand{Action: driver.WindowDestroy})
+	view := driver.MountItem{Kind: driver.ItemCreate, View: driver.KindView}
+	for _, it := range []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{}),
+		{Kind: driver.ItemSaveFile}, {Kind: driver.ItemPickFiles}, {Kind: driver.ItemPopupMenu},
+		{Kind: driver.ItemTray}, {Kind: driver.ItemSetClipboard}, {Kind: driver.ItemOpenURL},
+		{Kind: driver.ItemCreate, View: driver.KindNative},
+		driver.NewViewPropsItem(1, &driver.ViewProps{BeyondWindow: true}),
+		driver.NewOpenSurfaceItem(&driver.SurfaceConfig{Kind: driver.SurfacePanel}),
+		driver.NewWindowItem(&driver.WindowCommand{Action: driver.WindowShow}),
+		{Kind: 255},
+	} {
+		var message string
+		guard := offscreenGuard(func(format string, args ...any) {
+			message = fmt.Sprintf(format, args...)
+		})
+		accept := func(items ...driver.MountItem) bool {
+			return guard(&driver.MountBatch{Items: items})
+		}
+		if !accept(window) || !accept(view) || message != "" {
+			t.Fatalf("refused ordinary window or view: %s", message)
+		}
+		if accept(view, it) || !strings.Contains(message, "-offscreen") || !strings.Contains(message, it.Kind.String()) {
+			t.Errorf("did not reject %s with a diagnostic: %s", it.Kind, message)
+		}
+		if accept(view) || !accept(closeWindow) {
+			t.Errorf("after %s only teardown should proceed", it.Kind)
+		}
+	}
+}

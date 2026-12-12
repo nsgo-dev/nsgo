@@ -367,6 +367,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	t.syncAnswers()
 	opts := a.targetOptions(t)
 	opts.Cleanup = a.t.Cleanup
+	opts.Errorf = a.t.Errorf
 	s, err := h.Open(func(cx *core.Scope) core.Node {
 		t.mu.Lock()
 		t.appScope = cx

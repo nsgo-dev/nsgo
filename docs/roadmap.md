@@ -458,6 +458,7 @@ These items wait for community contributions, and a change to one backend record
 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
+| Offscreen desktop tests | [Testing](architecture/testing.md#on-a-platform) | Windows and Linux can run native pointer and view capture tests with `-offscreen` without showing or activating a window, and reject unsupported desktop operations as macOS does |
 | Services linked on demand on the other backends | [what an app links](architecture/layers.md#what-an-app-links) | watchOS and HarmonyOS hold their services in `driver.Service`s their enablers fill and their `Image` views behind `ImageEnabler`, as macOS, iOS, Windows, Linux, Android, the web and mini programs now do; `TestServiceAppLinks` lists their symbols |
 | What every Apple app still links | [what an app links](architecture/layers.md#what-an-app-links) | iOS cold-start download journal restoration (`apple.ConfigureDownloads`, with `encoding/json`) links only into apps that use downloads, as macOS downloads, selection formatting (`nsgo_noselectionformat`), Now Playing, custom cursors and pure-Go raster image decoders (`svgdecode`) now do |
 | Icon Composer icons on older Xcode | `cmd/nsgo/icon.go`, `cmd/nsgo/watchos.go` | iOS and watchOS fall back to PNG artwork when `actool` predates Xcode 26, as macOS now does; iOS launch-screen catalogs and watchOS's inherited app icon need the same toolchain gate |
