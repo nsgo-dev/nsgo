@@ -93,7 +93,7 @@ func bindOverrides(fs *flag.FlagSet) *overrides {
 	}
 }
 
-func (o *overrides) apply(p *project) {
+func (o *overrides) apply(p *project) error {
 	o.name.replace(&p.Name)
 	// A generated ID follows the name, as it does when nsgo.yaml is read.
 	if p.idDefault {
@@ -104,6 +104,7 @@ func (o *overrides) apply(p *project) {
 	o.buildNumber.replace(&p.BuildNumber)
 	p.pluginFlags = slices.Clone(*o.plugins)
 	p.pluginsResolved = false
+	return p.ValidateIdentity()
 }
 
 // devFlags are nsgo dev's flags; those that name an nsgo.yaml value replace
@@ -202,13 +203,16 @@ func (f *devFlags) options() devOptions {
 		highlight: f.highlight, devtools: f.devtools, layout: string(f.layout), automation: f.auto, fps: f.fps, lang: f.lang, clip: f.clip, profile: f.profile, services: f.services}
 }
 
-func (f *devFlags) apply(p *project) {
-	f.overrides.apply(p)
+func (f *devFlags) apply(p *project) error {
+	if err := f.overrides.apply(p); err != nil {
+		return err
+	}
 	f.target.replace(&p.Dev.Target)
 	if f.hotReload.set {
 		p.Dev.HotReload = &f.hotReload.value
 	}
 	f.panel.replace(&p.Dev.Panel)
+	return nil
 }
 
 // buildFlags are nsgo build's flags; those that name an nsgo.yaml value
@@ -268,8 +272,10 @@ func bindBuildFlags(fs *flag.FlagSet) *buildFlags {
 	return f
 }
 
-func (f *buildFlags) apply(p *project) {
-	f.overrides.apply(p)
+func (f *buildFlags) apply(p *project) error {
+	if err := f.overrides.apply(p); err != nil {
+		return err
+	}
 	if f.targets.set {
 		p.Build.Targets = strings.Split(f.targets.value, ",")
 		p.buildAll = slices.Contains(p.Build.Targets, "all")
@@ -297,4 +303,5 @@ func (f *buildFlags) apply(p *project) {
 	p.buildPanel = f.panel
 	p.buildDevice, p.buildTeam = f.device, f.team
 	f.sign.apply(p)
+	return nil
 }

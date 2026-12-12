@@ -991,6 +991,48 @@ func (c *Config) validateKeychainAccessGroups() error {
 	return nil
 }
 
+// ValidateIdentity refuses identity values the build writes into file
+// names and -X linker flags in a form either sink breaks out of: package
+// directories join name and version into one path segment that build
+// deletes and recreates, release files join version into theirs, icon.go
+// joins id into file names, and the -X flags quote with ' or " and escape
+// nothing inside either. Empty id and version skip: Validate generates
+// both from safe inputs; an empty name is refused. Tools that replace
+// name, id, or version after
+// Load (nsgo's own -name/-id/-version flags) call it again before
+// building.
+func (c *Config) ValidateIdentity() error {
+	for _, field := range []struct {
+		key    string
+		value  string
+		spaces bool
+	}{
+		{"name", c.Name, false},
+		{"id", c.ID, true},
+		{"version", c.Version, true},
+	} {
+		if field.value == "" {
+			if field.key == "name" {
+				return fmt.Errorf("nsgo.yaml: name is required")
+			}
+			continue
+		}
+		if field.value == "." || field.value == ".." {
+			return fmt.Errorf("nsgo.yaml: %s %q is a dot segment, which the build writes into file paths; choose a different value", field.key, field.value)
+		}
+		if strings.ContainsAny(field.value, "/\\") || strings.IndexFunc(field.value, unicode.IsControl) >= 0 {
+			return fmt.Errorf("nsgo.yaml: %s %q contains a path separator or a control character, which the build writes into file names; write it without / or \\", field.key, field.value)
+		}
+		if field.spaces && strings.IndexFunc(field.value, unicode.IsSpace) >= 0 {
+			return fmt.Errorf("nsgo.yaml: %s %q contains a space; a bundle ID and a version hold no spaces", field.key, field.value)
+		}
+		if strings.Contains(field.value, "'") && strings.Contains(field.value, "\"") {
+			return fmt.Errorf("nsgo.yaml: %s %q has both a single and a double quote, which go build cannot pass to the app; use one kind", field.key, field.value)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateAppClip() error {
 	clip := c.AppClip
 	if clip == nil {
@@ -998,6 +1040,12 @@ func (c *Config) validateAppClip() error {
 	}
 	if clip.Name == "" {
 		clip.Name = c.Name + " Clip"
+	}
+	if strings.ContainsAny(clip.Name, "/\\") || strings.IndexFunc(clip.Name, unicode.IsControl) >= 0 || clip.Name == "." || clip.Name == ".." {
+		return fmt.Errorf("app_clip.name %q contains a path separator or a control character, or is a dot segment, which names the clip's bundle directory; write it without / or \\", clip.Name)
+	}
+	if strings.Contains(clip.Name, "'") && strings.Contains(clip.Name, "\"") {
+		return fmt.Errorf("app_clip.name %q has both a single and a double quote, which go build cannot pass to the app; use one kind", clip.Name)
 	}
 	if clip.ID == "" {
 		clip.ID = c.ID + ".Clip"
@@ -1069,8 +1117,11 @@ func (c *Config) validateKeyboard() error {
 	if kb.Name == "" {
 		kb.Name = c.Name
 	}
-	if strings.ContainsAny(kb.Name, "\r\n") {
-		return fmt.Errorf("keyboard.name %q must be a single line", kb.Name)
+	if strings.ContainsAny(kb.Name, "/\\") || strings.IndexFunc(kb.Name, unicode.IsControl) >= 0 {
+		return fmt.Errorf("keyboard.name %q contains a path separator or a control character; write it without / or \\", kb.Name)
+	}
+	if strings.Contains(kb.Name, "'") && strings.Contains(kb.Name, "\"") {
+		return fmt.Errorf("keyboard.name %q has both a single and a double quote, which go build cannot pass to the app; use one kind", kb.Name)
 	}
 	if kb.Language == "" {
 		kb.Language = "mul"

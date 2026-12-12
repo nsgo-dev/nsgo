@@ -1036,8 +1036,8 @@ func (c *Config) Validate() error {
 	if err := c.validateAssetPacks(); err != nil {
 		return err
 	}
-	if strings.Contains(c.Name, "'") && strings.Contains(c.Name, `"`) {
-		return fmt.Errorf("nsgo.yaml: name %q has both a single and a double quote, which go build cannot pass to the app; use one kind", c.Name)
+	if err := c.ValidateIdentity(); err != nil {
+		return err
 	}
 	for _, moved := range []struct {
 		key   string
