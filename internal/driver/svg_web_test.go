@@ -179,10 +179,10 @@ func TestParseWebSVGRejectsInvalidDocuments(t *testing.T) {
 
 func TestUnescapeXMLAttrCharacterReferences(t *testing.T) {
 	for in, want := range map[string]string{
-		"&#65;&#x42;":  "AB",
-		"&#x10FFFF;":   "\U0010FFFF",
-		"&#x110000;":   "�",
-		"&#xFFFFFFFF;": "�",
+		"&#65;&#x42;":   "AB",
+		"&#x10FFFF;":    "\U0010FFFF",
+		"&#x110000;":    "�",
+		"&#xFFFFFFFF;":  "�",
 		"&#x1FFFFFFFF;": "&#x1FFFFFFFF;",
 	} {
 		if got := unescapeXMLAttr(in); got != want {
