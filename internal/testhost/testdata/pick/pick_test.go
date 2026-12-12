@@ -60,7 +60,7 @@ func skipOtherTargets(t *testing.T) {
 	switch nsgotest.Target() {
 	case "", "macos", "windows", "linux":
 	default:
-		t.Skip("PickImages answers headless and on the desktops; the other targets show the system's picker")
+		t.Skip("the test answers file dialogs only headless and on desktop targets")
 	}
 }
 

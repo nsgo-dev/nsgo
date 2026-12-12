@@ -56,6 +56,7 @@ func TestMain(m *testing.M) {
 - **メニューとアラート**：`ChooseMenu`、`ChoosePopup`。`Alerts()` でアラートを一覧し、`Answer` でアクションを選びます。答えていないアラートにはキャンセルが選ばれます。
 - **ウィンドウ**：`Surfaces()` でウィンドウ、パネル、トレイアイコンを一覧し、`Surface("title:Settings")` でその 1 つを操作します。`CloseWindow` と `RequestQuit` で閉じる動作をテストします。
 - **システム**：`OpenLinks`、`ReceiveShare`、`DropFiles`、`DragFilesOut`、そしてアプリが出した要求（`app.Shares` など）。
+- **ファイルの保存**：ウィンドウなしのテストと macOS、Windows、Linux では、`app.SaveFile` が `t.TempDir()` 内のパスを返すように設定します。関数が `nil` の場合やパスが空の場合は保存をキャンセルします。アプリが保存先を拒否した場合も、`app.Saves` にリクエストが記録されます。処理の完了を待ってから、保存したバイト列を確認してください。
 - **ゲームコントローラー**：`ConnectGamepad`、`SetGamepadButton`、`SetGamepadAxis`。
 - **アプリ側で**：`app.Post(fn)` はアプリのゴルーチンでコードを実行します。
 

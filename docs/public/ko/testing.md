@@ -56,6 +56,7 @@ func TestMain(m *testing.M) {
 - **메뉴와 알림**: `ChooseMenu`, `ChoosePopup`. `Alerts()`는 알림을 나열하고 `Answer`는 동작을 고릅니다. 답하지 않은 알림에는 취소가 선택됩니다.
 - **창**: `Surfaces()`는 창, 패널, 트레이 아이콘을 나열하고, `Surface("title:Settings")`는 그중 하나를 조작합니다. `CloseWindow`와 `RequestQuit`로 닫기를 테스트합니다.
 - **시스템**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, 그리고 앱이 보낸 요청(`app.Shares` 등).
+- **파일 저장**: 창 없이 실행하는 테스트와 macOS, Windows, Linux에서는 `app.SaveFile`이 `t.TempDir()` 안의 경로를 반환하도록 설정하세요. 함수가 `nil`이거나 경로가 비어 있으면 저장을 취소합니다. 앱이 저장 위치를 거부해도 `app.Saves`에 요청이 기록됩니다. 작업이 끝난 뒤 저장된 바이트를 확인하세요.
 - **게임 컨트롤러**: `ConnectGamepad`, `SetGamepadButton`, `SetGamepadAxis`.
 - **앱 쪽에서**: `app.Post(fn)`은 앱의 고루틴에서 코드를 실행합니다.
 

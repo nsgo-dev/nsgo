@@ -385,6 +385,9 @@ func savePanel(r driver.SaveRequest) objc.ID {
 
 // saveFile shows a save panel for the file r suggests, then saves it where the user chose off the main thread.
 func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
+	if s.test != nil && s.test.options.AnswerSave(r, id, &s.saves, s.engine.Dispatch) {
+		return
+	}
 	panel := savePanel(r)
 	panel.Send(sel("retain"))
 	var preflight *savePanelPreflight

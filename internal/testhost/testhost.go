@@ -81,12 +81,30 @@ type Options struct {
 	PickFiles func(driver.FilesRequest, func([]driver.File))
 	// PickDirectories, when set, answers the folder picks the app asks for in place of the system's picker: done takes the folders picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickDirectories func(driver.DirectoriesRequest, func([]driver.Directory))
+	// SaveFile, when set, answers the saves the app asks for in place of the system's save dialog: done takes the destination, "" when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their dialog.
+	SaveFile func(driver.SaveRequest, func(string))
 	// TakePhoto, when set, answers the camera requests the app asks for in place of the system's camera: done takes the photo, an error, or nil for a cancellation, and may be called on any goroutine. Tests use it on every target.
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, when set, answers the codes the app asks to scan in place of the platform's camera, on every target: done takes the code read, nil when the user closes the scanner, or why it failed, and may be called on any goroutine.
 	ScanCode func(driver.ScanRequest, func(*driver.ScannedCode, error))
 	// Answer, when set, sees each permission request (driver.ItemPermission and ItemNotificationPermission) and notification to show (ItemShowNotification) of the app's surfaces before the platform does, on every target, with the number of its surface as Observe has it, and reports whether the test answers it instead: the platform then never sees it, and the test answers through dispatch, on any goroutine, as the platform would. It runs on the engine's goroutine, may not block, and may not keep it.
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
+}
+
+// AnswerSave reports whether the test chose the destination. The surface
+// still handles preflight and writing, as for a one-shot system chooser.
+func (o *Options) AnswerSave(r driver.SaveRequest, id uint32, saves *driver.SavePreflights, dispatch func(driver.Event)) bool {
+	if o.SaveFile == nil {
+		return false
+	}
+	o.SaveFile(r, func(path string) {
+		if path == "" {
+			dispatch(driver.Event{Kind: driver.EventFiles, Count: id})
+			return
+		}
+		go saves.Save(r, id, path, dispatch)
+	})
+	return true
 }
 
 // Surface is an app shown on a platform. Its methods act as the user

@@ -437,6 +437,15 @@ func (a *App) targetOptions(t *target) testhost.Options {
 			done(dirs)
 		})
 	}
+	saveFile := func(r driver.SaveRequest, done func(string)) {
+		a.PostTest(func() {
+			if a.SaveFile == nil {
+				done("")
+				return
+			}
+			done(a.SaveFile(fileSave(r)))
+		})
+	}
 	// The test sets TakePhoto after Start, so the answer reads it as each request comes, on the test's goroutine; without one the user cancels, as headless.
 	takePhoto := func(r driver.PickRequest, done func(*driver.PickedFile, error)) {
 		a.PostTest(func() {
@@ -473,6 +482,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		PickImages:      pickImages,
 		PickFiles:       pickFiles,
 		PickDirectories: pickDirectories,
+		SaveFile:        saveFile,
 		TakePhoto:       takePhoto,
 		ScanCode:        scanCode,
 		DiskSpace:       a.diskSpace,

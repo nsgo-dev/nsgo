@@ -56,6 +56,7 @@ Eine App, die mit einer Funktion gestartet wird, `nsgo.Run(func(app *core.Scope)
 - **Menüs und Hinweise**: `ChooseMenu`, `ChoosePopup`; `Alerts()` listet Hinweise und `Answer` wählt eine Aktion. Ein unbeantworteter Hinweis bekommt seine Abbrechen-Aktion.
 - **Fenster**: `Surfaces()` listet Fenster, Panels und Tray-Icons; `Surface("title:Settings")` handelt auf einem. `CloseWindow` und `RequestQuit` testen das Schließen.
 - **System**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut` und die Anfragen der App, etwa `app.Shares`.
+- **Dateien speichern**: In Tests ohne Fenster und auf macOS, Windows und Linux sollte `app.SaveFile` einen Pfad in `t.TempDir()` zurückgeben. Ist der Hook `nil` oder der Pfad leer, wird der Vorgang abgebrochen. `app.Saves` erfasst auch Anfragen, bei denen die App das Ziel ablehnt. Warte auf den Abschluss, bevor du die gespeicherten Bytes prüfst.
 - **Gamecontroller**: `ConnectGamepad`, `SetGamepadButton` und `SetGamepadAxis`.
 - **Von der Seite der App**: `app.Post(fn)` führt Code auf der Goroutine der App aus.
 
