@@ -81,7 +81,7 @@ type Options struct {
 	PickFiles func(driver.FilesRequest, func([]driver.File))
 	// PickDirectories, when set, answers the folder picks the app asks for in place of the system's picker: done takes the folders picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickDirectories func(driver.DirectoriesRequest, func([]driver.Directory))
-	// SaveFile replaces a desktop save dialog. The test supplies the destination or "" to cancel.
+	// SaveFile, when set, answers the saves the app asks for in place of the system's save dialog: done takes the destination, "" when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their dialog.
 	SaveFile func(driver.SaveRequest, func(string))
 	// TakePhoto, when set, answers the camera requests the app asks for in place of the system's camera: done takes the photo, an error, or nil for a cancellation, and may be called on any goroutine. Tests use it on every target.
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
