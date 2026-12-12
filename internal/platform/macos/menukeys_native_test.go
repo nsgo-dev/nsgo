@@ -145,27 +145,26 @@ func TestMenuAutoEditingKey(t *testing.T) {
 			if err := wait(title + "|field-checked|0"); err != nil {
 				return fmt.Errorf("⌘Z with the field focused: %w", err)
 			}
-			// Clicked, the item is the app's even with the field focused. A click is AppKit's current event while the item is chosen; a queued event of the app's own stands for it, so ⌘Z is no longer the current event.
-			const appDefined = 15 // NSEventTypeApplicationDefined
+			// Clicked, the item is the app's even with the field focused. A click is AppKit's current event while the item is chosen; a queued event of the app's own stands for it, so ⌘Z is no longer the current event. AppKit may take an event of its own (NSEventTypeAppKitDefined, such as an activation) right after the queued one, so the wait is for ⌘Z to stop being the current event, which is what the menu reads, and the item is chosen in the same turn of the main queue.
+			const keyDown, appDefined = 10, 15 // NSEventTypeKeyDown, NSEventTypeApplicationDefined
 			main(func() {
 				e := objc.ID(apple.Class("NSEvent")).Send(sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
 					uint(appDefined), apple.CGPoint{}, uint(0), float64(0), objc.Send[int](live.window, sel("windowNumber")), objc.ID(0), int16(0), 0, 0)
 				nsApp().Send(sel("postEvent:atStart:"), e, false)
 			})
-			for current, deadline := uint(0), time.Now().Add(5*time.Second); current != appDefined; time.Sleep(10 * time.Millisecond) {
+			for chosen, deadline := false, time.Now().Add(5*time.Second); !chosen; time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(deadline) {
-					return fmt.Errorf("AppKit did not take the queued event")
+					return fmt.Errorf("AppKit did not take the queued event: ⌘Z is still the current event")
 				}
 				main(func() {
-					if e := nsApp().Send(sel("currentEvent")); e != 0 {
-						current = objc.Send[uint](e, sel("type"))
+					if e := nsApp().Send(sel("currentEvent")); e != 0 && objc.Send[uint](e, sel("type")) == keyDown {
+						return
 					}
+					edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
+					edit.Send(sel("performActionForItemAtIndex:"), 0)
+					chosen = true
 				})
 			}
-			main(func() {
-				edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-				edit.Send(sel("performActionForItemAtIndex:"), 0)
-			})
 			if err := wait(title + "|field-checked|1"); err != nil {
 				return fmt.Errorf("the item clicked with the field focused: %w", err)
 			}
