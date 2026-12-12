@@ -77,8 +77,9 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 		}
 	}
 	if len(names) == 0 {
+		// Still write the -junit report, an empty one, as -count=0 does: a caller reading it must not find it missing.
 		plain("no tests match")
-		return nil
+		return (&testRun{out: os.Stderr}).finish(opts, nil)
 	}
 	hosted, err := linksPlatform(ctx, p, opts.target)
 	if err != nil {

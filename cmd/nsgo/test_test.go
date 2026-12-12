@@ -1648,6 +1648,16 @@ func TestTargetTestsLoadPackageDirectoryWithoutYAML(t *testing.T) {
 	if err := runTests(t.Context(), p, testOptions{target: "android", run: "^TestPkgOnly$", patterns: []string{"./pkg"}}); err == nil || !strings.Contains(err.Error(), "runs the tests in NSGo's test host") {
 		t.Fatalf("direct runTests(-target android, patterns=./pkg) = %v, want test host error", err)
 	}
+	// A run whose -run matches nothing still writes its -junit report, with no cases in it.
+	report := filepath.Join(t.TempDir(), "tests.xml")
+	if err := runTests(t.Context(), p, testOptions{target: "android", run: "^TestRootOnly$", patterns: []string{"./pkg"}, junit: report}); err != nil {
+		t.Fatalf("direct runTests(-target android, -run ^TestRootOnly$, patterns=./pkg) = %v, want nil", err)
+	}
+	for _, suite := range readJUnitFixture(t, report).Suites {
+		if len(suite.Cases) > 0 {
+			t.Fatalf("report of a run that matched no test has cases: %+v", suite.Cases)
+		}
+	}
 	if err := runTests(t.Context(), p, testOptions{target: "android", patterns: []string{"./missing"}}); err == nil || !strings.Contains(err.Error(), "no directory") {
 		t.Fatalf("direct runTests(-target android, patterns=./missing) = %v, want no directory error", err)
 	}
