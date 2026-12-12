@@ -792,10 +792,13 @@ public final class NsgoEngine {
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
         List<Listener> attached;
+        Listener logSink;
         ProcessHandler handler;
         NsgoBillingBridge detachedBridge;
         synchronized (this) {
             if (socket != null) AndroidHostDev.closeSocket(socket);
+            // Taken with the listeners: once surfaces is empty, the stderr logger may clear logRecipient as it finishes, and the run error below would fall through to logcat while onProcessEnded still reaches the view.
+            logSink = logRecipient != null ? logRecipient : anyAttachedListener();
             attached = snapshotListeners();
             surfaces.clear();
             detachedPrimary = null;
@@ -812,7 +815,12 @@ public final class NsgoEngine {
         if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
         if (handler != null) handler.onEngineClosed();
         if (failure != null && testRun != null && !testRun.isEmpty()) {
-            dispatchLog("nsgo-test-error " + testRun + " " + failure.getMessage());
+            String line = "nsgo-test-error " + testRun + " " + failure.getMessage();
+            if (logSink != null) {
+                logSink.onLog(line);
+            } else {
+                Log.i(TAG, line);
+            }
         }
         for (Listener l : attached) {
             l.onProcessEnded(failure);
