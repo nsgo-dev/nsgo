@@ -104,7 +104,8 @@ jobs:
       - name: Test HarmonyOS Wasm backend under Node.js
         # The gallery's TestHarmonyOSPages needs an ArkUI emulator connected through hdc, which this runner does not have.
         # nsgo test runs a js/wasm test binary through nsgo __wasmexec, which keeps the process within Go's environment size limit.
-        run: go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1
+        # nsgotest builds the test host's files and the tests that drive it, which run nowhere else.
+        run: go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1 -tags=nsgotest
       - name: Test mini program and mini game Wasm backends under Node.js
         run: |
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/canvas2d -- -count=1
