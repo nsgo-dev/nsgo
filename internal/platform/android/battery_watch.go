@@ -7,6 +7,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -72,7 +73,7 @@ func watchBatteryNetlink(changed func()) func() {
 		buf := make([]byte, 4096)
 		powerSupply := []byte("power_supply")
 		for {
-			n, err := syscall.EpollWait(epfd, events[:], -1)
+			n, err := epollPwait(epfd, events[:])
 			if err != nil {
 				if err == syscall.EINTR {
 					continue
@@ -120,4 +121,13 @@ func watchBatteryNetlink(changed func()) func() {
 		syscall.Close(pipeFds[1])
 		syscall.Close(fd)
 	})
+}
+
+// epollPwait waits without a timeout through epoll_pwait with no signal mask. syscall.EpollWait issues epoll_wait on amd64, which Android's app seccomp filter forbids there, killing the process; epoll_pwait is allowed on every Android ABI (#4286).
+func epollPwait(epfd int, events []syscall.EpollEvent) (int, error) {
+	n, _, errno := syscall.Syscall6(syscall.SYS_EPOLL_PWAIT, uintptr(epfd), uintptr(unsafe.Pointer(&events[0])), uintptr(len(events)), ^uintptr(0), 0, 0)
+	if errno != 0 {
+		return 0, errno
+	}
+	return int(n), nil
 }
