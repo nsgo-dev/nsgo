@@ -4656,9 +4656,12 @@ func mouseMoved(self objc.ID, _ objc.SEL, event objc.ID) {
 // the view the press began in, to every view under the pointer that
 // follows mouse moves, innermost first.
 func (s *surface) dragMoved(event objc.ID) {
-	if len(s.movers) == 0 {
-		return
+	if len(s.movers) != 0 {
+		s.dragMovedWithButton(event, pressedButton())
 	}
+}
+
+func (s *surface) dragMovedWithButton(event objc.ID, button driver.MouseButton) {
 	loc := eventLocation(event)
 	type under struct {
 		v     *view
@@ -4682,7 +4685,6 @@ func (s *surface) dragMoved(event objc.ID) {
 		hit = append(hit, under{v, depth})
 	}
 	slices.SortFunc(hit, func(a, b under) int { return b.depth - a.depth })
-	button := pressedButton()
 	for _, u := range hit {
 		ev := u.v.pointer(driver.EventMouseMove, event)
 		ev.Button = button

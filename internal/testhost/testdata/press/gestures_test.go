@@ -9,6 +9,55 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func TestHoverAtCarriesHeldButton(t *testing.T) {
+	if target := nsgotest.Target(); target != "" && target != "macos" {
+		t.Skip("checks AppKit's scripted drag against headless input")
+	}
+	type move struct {
+		view   string
+		button core.MouseButton
+		at     core.Point
+	}
+	var moves []move
+	var down, up core.MouseButton
+	listen := func(view string) func(core.MouseEvent) {
+		return func(e core.MouseEvent) { moves = append(moves, move{view, e.PressedButton, e.Position}) }
+	}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			TestID: "drag", Style: core.Style{Width: core.Pt(500), Height: core.Pt(400)},
+			OnMouseDown: func(e core.MouseButtonEvent) { down = e.Button },
+			OnMouseUp:   func(e core.MouseButtonEvent) { up = e.Button },
+			OnMouseMove: listen("drag"),
+			Children: []core.Node{core.View{
+				Style:       core.Style{Position: core.Absolute, Left: core.Pt(200), Top: core.Pt(200), Width: core.Pt(100), Height: core.Pt(100)},
+				OnMouseMove: listen("child"),
+			}},
+		}
+	}, nsgotest.Size(500, 400))
+	hover := func(button core.MouseButton) {
+		t.Helper()
+		moves = nil
+		app.HoverAt("drag", core.Point{X: 250, Y: 250})
+		want := []move{{"child", button, core.Point{X: 50, Y: 50}}, {"drag", button, core.Point{X: 250, Y: 250}}}
+		if !slices.Equal(moves, want) {
+			t.Fatalf("moves = %v, want %v", moves, want)
+		}
+	}
+	for _, b := range []core.MouseButton{core.MouseButtonLeft, core.MouseButtonRight} {
+		app.MouseDownAt("drag", core.Point{X: 120, Y: 120}, b)
+		hover(b)
+		app.MouseUpAt("drag", core.Point{X: 250, Y: 250}, b)
+		if down != b || up != b {
+			t.Fatalf("down = %v, up = %v, want %v", down, up, b)
+		}
+		hover(core.MouseButtonNone)
+	}
+	app.MouseDown("drag", core.MouseButtonLeft)
+	app.BlurWindow()
+	hover(core.MouseButtonNone)
+}
+
 func TestPanEndsAtTheLastOffset(t *testing.T) {
 	if target := nsgotest.Target(); target != "ios_simulator" && target != "ios" && target != "android" {
 		desktopPointer(t)
