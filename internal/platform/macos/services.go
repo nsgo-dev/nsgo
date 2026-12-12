@@ -420,22 +420,8 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 	})
 }
 
-// schedulePopup runs fn on the main run loop outside _dispatch_main_q so a
-// menu's nested event-tracking loop cannot stall queued main-thread work.
-func schedulePopup(fn func()) {
-	block := objcblock.New(func(_ objc.Block) { fn() })
-	modes := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	if common := apple.CommonModes(); common != 0 {
-		modes.Send(sel("addObject:"), common)
-	} else {
-		modes.Send(sel("addObject:"), apple.NSString("kCFRunLoopDefaultMode"))
-	}
-	if tracking := apple.Global(appKitPath, "NSEventTrackingRunLoopMode"); tracking != 0 {
-		modes.Send(sel("addObject:"), tracking)
-	}
-	objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("performInModes:block:"), modes, block)
-	block.Release()
-}
+// schedulePopup runs fn on the main run loop after the batch. It goes through apple.OnMain rather than a run loop block of its own: the run loop detaches its pending blocks while it calls one out, so OnMain work queued behind a block that tracks a menu would wait for the menu to close.
+func schedulePopup(fn func()) { apple.OnMain(fn) }
 
 // drainNextPopups schedules any popups queued while another menu was tracking.
 func (s *surface) drainNextPopups() {

@@ -90,6 +90,33 @@ func TestSchedulePopupRunsOnceAndAllowsNestedOnMain(t *testing.T) {
 	})
 }
 
+// A menu or a standalone alert runs a nested loop from the block that shows it. OnMain work queued after that block but before the run loop reached it must still run inside the nested loop: CFRunLoop detaches its pending blocks while it calls one out, so a block queued behind the one that nests would wait until the menu or alert closed, and so would every later OnMain call.
+func TestNestedLoopsRunOnMainWorkQueuedBeforeThem(t *testing.T) {
+	schedulers := map[string]func(func()){"popup": schedulePopup, "alert": queueStandaloneAlert}
+	for name, schedule := range schedulers {
+		t.Run(name, func(t *testing.T) {
+			onMain(func() {
+				loadAppKit()
+				pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+				defer pool.Send(sel("drain"))
+
+				var queued, later atomic.Bool
+				var nestedSawQueued, nestedSawLater bool
+				schedule(func() {
+					go apple.OnMain(func() { later.Store(true) })
+					nestedSawQueued = panelTestPump(queued.Load, 2*time.Second)
+					nestedSawLater = panelTestPump(later.Load, 2*time.Second)
+				})
+				apple.OnMain(func() { queued.Store(true) })
+				panelTestPump(func() bool { return queued.Load() && later.Load() }, 5*time.Second)
+				if !nestedSawQueued || !nestedSawLater {
+					t.Fatalf("inside the nested loop: queued OnMain ran %v, later OnMain ran %v", nestedSawQueued, nestedSawLater)
+				}
+			})
+		})
+	}
+}
+
 func TestPopupMenuQueuesWhileTrackingAndCancelsCleanly(t *testing.T) {
 	onMain(func() {
 		loadAppKit()

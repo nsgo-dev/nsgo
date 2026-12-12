@@ -63,8 +63,8 @@ func queueStandaloneAlert(show func()) {
 		return
 	}
 	standaloneAlerts.running = true
-	// A main-dispatch-queue block cannot drain that same serial queue in runModal. The run loop's own block leaves engine mounts and test-host calls free to execute while the alert waits for its answer.
-	block := objcblock.New(func(_ objc.Block) {
+	// apple.OnMain, not a run loop block of its own: the run loop detaches its pending blocks while it calls one out, so OnMain work queued behind a block that runs the modal loop would wait for the alert to close. OnMain re-arms itself before each closure, so engine mounts and test-host calls keep running while the alert waits for its answer.
+	apple.OnMain(func() {
 		defer func() { standaloneAlerts.running = false }()
 		for len(standaloneAlerts.pending) > 0 {
 			show := standaloneAlerts.pending[0]
@@ -73,11 +73,6 @@ func queueStandaloneAlert(show func()) {
 			show()
 		}
 	})
-	modes := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	modes.Send(sel("addObject:"), apple.NSString("kCFRunLoopDefaultMode"))
-	modes.Send(sel("addObject:"), apple.Global(appKitPath, "NSModalPanelRunLoopMode"))
-	objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("performInModes:block:"), modes, block)
-	block.Release()
 }
 
 // closeDialogs cancels only this surface's dialogs, including a standalone alert's modal loop; queued alerts observe closed before showing.
