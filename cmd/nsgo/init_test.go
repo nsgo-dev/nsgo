@@ -256,8 +256,7 @@ func TestInitModuleTemplateVendorsWhatItAdds(t *testing.T) {
 	run("vet", "-mod=vendor", "./app")
 }
 
-// TestInitTestsAssumeNoStartingCount keeps the generated test independent
-// of any presses a person made in the target window before the test's press.
+// TestInitTestsAssumeNoStartingCount keeps the generated test independent of any presses a person made in the target window before the test's press.
 func TestInitTestsAssumeNoStartingCount(t *testing.T) {
 	var b strings.Builder
 	if err := initTest.Execute(&b, initData{Name: "My App"}); err != nil {
