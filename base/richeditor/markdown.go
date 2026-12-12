@@ -386,11 +386,18 @@ func writeBlock(b *strings.Builder, n *Node, indent string) {
 			b.WriteString(strings.TrimRight(indent+"> "+line, " ") + "\n")
 		}
 	case "codeBlock":
-		b.WriteString(indent + "```" + n.AttrStr("language") + "\n")
-		for line := range strings.SplitSeq(n.TextContent(), "\n") {
+		body, lang := n.TextContent(), n.AttrStr("language")
+		fence := "```"
+		// A backtick fence cannot have a backtick in its info string.
+		if strings.Contains(lang, "`") {
+			fence, lang = "~~~", " "+lang
+		}
+		fence = codeFence(body, fence)
+		b.WriteString(indent + fence + lang + "\n")
+		for line := range strings.SplitSeq(body, "\n") {
 			b.WriteString(indent + line + "\n")
 		}
-		b.WriteString(indent + "```\n")
+		b.WriteString(indent + fence + "\n")
 	case "horizontalRule":
 		b.WriteString(indent + "---\n")
 	case "image":
@@ -466,7 +473,41 @@ func writeTable(b *strings.Builder, n *Node, indent string) {
 	}
 }
 
-var markFences = map[string][2]string{"bold": {"**", "**"}, "italic": {"*", "*"}, "strike": {"~~", "~~"}, "code": {"`", "`"}}
+// codeFence extends the delimiter past the longest run of its character in text.
+func codeFence(text, fence string) string {
+	width, run := len(fence), 0
+	for i := range len(text) {
+		if text[i] == fence[0] {
+			run++
+			width = max(width, run+1)
+		} else {
+			run = 0
+		}
+	}
+	if width == len(fence) {
+		return fence
+	}
+	return strings.Repeat(fence[:1], width)
+}
+
+func writeCodeSpan(b *strings.Builder, text string) {
+	fence := codeFence(text, "`")
+	// Separate edge backticks from the fence. CommonMark strips one space
+	// from each end if both are spaces and the span isn't entirely spaces.
+	pad := strings.HasPrefix(text, "`") || strings.HasSuffix(text, "`") ||
+		strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") && strings.Trim(text, " ") != ""
+	b.WriteString(fence)
+	if pad {
+		b.WriteByte(' ')
+	}
+	b.WriteString(text)
+	if pad {
+		b.WriteByte(' ')
+	}
+	b.WriteString(fence)
+}
+
+var markFences = map[string][2]string{"bold": {"**", "**"}, "italic": {"*", "*"}, "strike": {"~~", "~~"}}
 
 func escapeMarkdown(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `_`, `\_`, "`", "\\`", `[`, `\[`, `~`, `\~`).Replace(s)
@@ -491,8 +532,11 @@ func inlineMarkdown(n *Node) string {
 	}
 	for _, c := range n.Content.Content {
 		var want []*Mark
+		code := false
 		for _, m := range c.Marks {
-			if _, ok := markFences[m.Type.Name]; ok || m.Type.Name == "link" {
+			if m.Type.Name == "code" {
+				code = true
+			} else if _, ok := markFences[m.Type.Name]; ok || m.Type.Name == "link" {
 				want = append(want, m)
 			}
 		}
@@ -511,8 +555,8 @@ func inlineMarkdown(n *Node) string {
 		}
 		switch {
 		case c.IsText():
-			if c.Type.Schema.Marks["code"] != nil && c.Type.Schema.Marks["code"].IsInSet(c.Marks) != nil {
-				b.WriteString(c.Text)
+			if code {
+				writeCodeSpan(&b, c.Text)
 			} else {
 				b.WriteString(escapeMarkdown(c.Text))
 			}
