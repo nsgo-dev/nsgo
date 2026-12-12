@@ -604,7 +604,8 @@ func (t *testSurface) Hover(at driver.Point) error {
 			}
 		}
 		for _, u := range slices.Backward(under) {
-			if !in(t.hovered, u) {
+			// A view this test hovered last may have been left since: a press elsewhere moves the test's pointer, and the window picks again from it when its content moves. The pointer coming back enters it again, as its tracking area would.
+			if !in(t.hovered, u) || !views[u].over {
 				u.Send(sel("mouseEntered:"), objc.ID(0))
 			}
 		}
