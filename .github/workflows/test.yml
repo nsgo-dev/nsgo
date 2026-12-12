@@ -1128,8 +1128,8 @@ jobs:
         run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
       - name: Test context menus shown by panels
         run: go tool nsgo test -target windows -timeout 1m ./internal/testhost/testdata/popup
-      - name: Test that a finished test's app closes its windows
-        run: go tool nsgo test -run '^TestTestHostClosesTheAppAsTheTestEnds$' ./internal/platform/windows -- -count=1 -tags=nsgotest
+      - name: Test that the test host's apps share one thread and close with their test
+        run: go tool nsgo test -run '^(TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
       - name: Test caption buttons, materials and appearance refresh
         run: go tool nsgo test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
       - name: Compare Direct2D atlas pixels in direct and cached drawing

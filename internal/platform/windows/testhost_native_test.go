@@ -592,3 +592,55 @@ func TestTestHostClosesTheAppAsTheTestEnds(t *testing.T) {
 		}
 	}
 }
+
+// TestTestHostRunsTwoAppsOnOneThread opens two apps at once through the test host, as a desktop test may, and has each draw frame after frame from a goroutine of its own. The backend's windows, its graphics devices (one single-threaded Direct2D factory and the device context every frame draws with) and what is made on them are package state one thread owns: when each app ran on a thread of its own, the two drew with them at once and corrupted the heap, crashing in ID2D1DeviceContext::EndDraw. The test host now runs every app on one thread, so their frames take turns.
+func TestTestHostRunsTwoAppsOnOneThread(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	open := func(label string) *testSurface {
+		t.Helper()
+		s, err := host{}.Open(func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Text{Content: label}}}
+		}, testhost.Options{
+			Size:        driver.Size{Width: 240, Height: 160},
+			Environment: testhost.EnvironmentPin{Full: &driver.Environment{}},
+			Cleanup:     t.Cleanup,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.(*testSurface)
+	}
+	apps := []*testSurface{open("first"), open("second")}
+	var threads []uintptr
+	for _, s := range apps {
+		s.onMain(func() {
+			id, _, _ := getWindowThreadProcessID.Call(s.w.hwnd, 0)
+			threads = append(threads, id)
+		})
+	}
+	if threads[0] == 0 || threads[0] != threads[1] {
+		t.Fatalf("the apps' windows run on threads %v, want one thread for both", threads)
+	}
+	frames := make([]int, len(apps))
+	deadline := time.Now().Add(2 * time.Second)
+	var wg sync.WaitGroup
+	for i, s := range apps {
+		wg.Go(func() {
+			for time.Now().Before(deadline) {
+				s.onMain(func() {
+					s.w.damage.whole = true
+					s.w.frame()
+				})
+				frames[i]++
+			}
+		})
+	}
+	wg.Wait()
+	for i, n := range frames {
+		if n < 10 {
+			t.Errorf("app %d drew %d frames in 2s", i, n)
+		}
+	}
+}
