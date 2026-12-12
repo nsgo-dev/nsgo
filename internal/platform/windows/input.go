@@ -285,11 +285,7 @@ func (in *textInput) reportRichEditText() bool {
 	if in == nil || in.w == nil || in.re == nil || !in.editable() {
 		return false
 	}
-	if in.model.text == in.reBaseline {
-		return false
-	}
-	in.reBaseline = in.model.text
-	if !in.fs.Edited(in.model.text) {
+	if !reportRichEditChange(&in.fs, &in.reBaseline, in.model.text, in.re.composing) {
 		return false
 	}
 	in.w.uiaValueChanged(in)
@@ -302,9 +298,7 @@ func (in *textInput) onRichEditChange() {
 		return
 	}
 	in.syncFromRichEdit()
-	if in.re == nil || !in.re.composing {
-		in.reportRichEditText()
-	}
+	in.reportRichEditText()
 	in.reportSelection()
 	in.wakeCaret()
 	in.caretMoved()
@@ -320,9 +314,7 @@ func (in *textInput) onRichEditSelChange() {
 		return
 	}
 	in.syncFromRichEdit()
-	if in.re == nil || !in.re.composing {
-		in.reportRichEditText()
-	}
+	in.reportRichEditText()
 	in.reportSelection()
 	in.caretMoved()
 	in.w.followCaretIME()
@@ -1524,20 +1516,13 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			re.sendMessage(wmImeComposition, wParam, lParam)
 			re.suppressNotify--
 			in.syncFromRichEdit()
-			if comp == nil || comp.text == "" {
-				comp = &imeText{}
-				re.composing = false
-			} else {
-				re.composing = true
+			// A cursor or clause update does not replace the preedit. No
+			// flags means cancellation; a result alone ends the old string.
+			if lParam == 0 || lParam&(gcsCompStr|gcsResultStr) != 0 {
+				in.model.composition = comp
+				re.composing = in.model.composing()
 			}
-			// Do not report uncommitted inline preedit text as a user edit:
-			// mutating reBaseline/fs.Count mid-composition makes cancelling
-			// composition look like an edit back to the old text and drops
-			// any external Value update held until composition ends.
-			if !re.composing {
-				in.reportRichEditText()
-			}
-			in.model.composition = comp
+			in.reportRichEditText()
 			in.reportSelection()
 			in.wakeCaret()
 			in.reveal()
@@ -1638,13 +1623,12 @@ func (in *textInput) afterEdit(changed bool) {
 	w := in.w
 	if changed {
 		in.relayout()
-		if in.re != nil {
-			in.reBaseline = in.model.text
-		}
+	}
+	if in.re != nil {
+		in.reportRichEditText()
+	} else if changed {
 		in.fs.Edited(in.model.text)
 		w.uiaValueChanged(in)
-	} else if in.re != nil {
-		in.reportRichEditText()
 	}
 	in.reportSelection()
 	in.wakeCaret()

@@ -334,6 +334,10 @@ func TestWindowsCJKIMEComposition(t *testing.T) {
 			var stillComposing bool
 			onMain(t, hwnd, func(w *window) {
 				if in := w.focusedField(); in != nil {
+					if in.re != nil {
+						// A caret-only update must not commit the inline text.
+						w.ime(wmImeComposition, 0, gcsCursorPos)
+					}
 					stillComposing = in.isComposing()
 				}
 			})
@@ -345,8 +349,13 @@ func TestWindowsCJKIMEComposition(t *testing.T) {
 			if err := ts.Compose(""); err != nil {
 				t.Fatal(err)
 			}
-			waitFor("composition end after cancel", func(_, events string) bool {
-				return strings.Contains(events, ",end")
+			waitFor("composition end after cancel", func(val, events string) bool {
+				return val == "held-value" && strings.HasSuffix(events, ",end")
+			})
+			onMain(t, hwnd, func(w *window) {
+				if in := w.focusedField(); in == nil || in.model.text != "held-value" {
+					t.Errorf("%s: cancelled composition did not restore the held value", p.name)
+				}
 			})
 
 			// 4. Commit delivers committed CJK text and ends composition cleanly.
