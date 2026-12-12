@@ -5,8 +5,12 @@ name: Cirun watchdog
 # A run is rerun at most MAX_RERUNS times, read from its run_attempt, so a quota that stays exhausted ends in a cancelled run and a warning rather than a loop. A pull request run is only rerun while the pull request is open, and a merge group run only while its gh-readonly-queue branch still exists after the cancellation, as the queue usually drops a group whose required checks were cancelled and its pull request must then be re-queued; otherwise it is only cancelled, as cancel-closed-pr-runs.yml and cancel-stale-merge-group-runs.yml would have done. The watchdog itself runs on a hosted runner, so it never waits on Cirun.
 
 on:
+  # GitHub delays and drops this repository's scheduled runs: the 10-minute cron did not fire once in the seven hours after it landed, while a Gallery (web) job sat queued for two and a half hours although Cirun had reported its VM as started. So the sweep also runs whenever a Test or Check run starts or ends, which on this repository happens every few minutes; the concurrency group below keeps that to one sweep running and one waiting.
   schedule:
     - cron: "*/10 * * * *"
+  workflow_run:
+    workflows: [Test, Check]
+    types: [requested, completed]
   workflow_dispatch:
     inputs:
       dry_run:
