@@ -26,7 +26,7 @@ Start with windows, then snapshot: it outlines what a window shows, an element a
 
 Saving a Go file rebuilds and restarts the app: status says whether it builds and its last build error, and its run count grows with each start, which makes earlier view refs stale. logs reads the app's output, reload builds and starts it again, and screenshot captures a window as a PNG. The app runs with its real data. The app may register tools and read-only resources of its own, which appear as it starts.
 
-Each step, find and wait answers its nsgotest line, such as app.Press("id:add"), with a [view:N] ref replaced by a stable selector. To keep a flow as a regression test, call record on the app's first screen, take the steps, then export, which writes them as a Go test that go tool nsgo test replays headless.`
+Each step, find and wait answers its nsgotest line, such as app.Press("id:add"), with a [view:N] ref replaced by a stable selector. To keep a flow as a regression test, call record on the app's first screen, take the steps and check the outcome before export. For example, wait for text:"Hello, Ada" after entering Ada, or use wait with gone: true for a dismissal. Export writes a Go test that go tool nsgo test replays headless.`
 
 // mcpBridge reaches nsgo dev -automation: it sends an automation request and returns its result.
 type mcpBridge interface {
