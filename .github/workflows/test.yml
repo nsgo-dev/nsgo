@@ -119,7 +119,9 @@ jobs:
         env:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
-        run: xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/press
+        run: |
+          xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/press
+          xvfb-run -a go tool nsgo test -target linux -run '^TestTerminalPressKeepsProgramFocus$' ./base/terminal
       - name: Test native local service discovery
         env:
           GDK_BACKEND: x11

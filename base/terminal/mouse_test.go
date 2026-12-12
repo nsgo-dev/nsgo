@@ -67,6 +67,32 @@ func mouseMode(app *nsgotest.App, term *Terminal, sequence string, capture bool)
 	app.Settle()
 }
 
+// A terminal program can cancel its drag on focus-out. Linux dispatches the press gesture and the raw mouse buttons separately; exercise both.
+func TestTerminalPressKeepsProgramFocus(t *testing.T) {
+	if target := nsgotest.Target(); target != "" && target != "linux" {
+		t.Skip("checks Linux press routing and the headless model")
+	}
+	app, term, conn, ref := mouseApp(t, nil)
+	app.Post(ref.Focus)
+	app.Settle()
+	mouseMode(app, term, "\x1b[?1002h\x1b[?1004h\x1b[?1006h", true)
+	const screen = "id:terminal-screen"
+	from, to := mouseAt(app, ref, 8, 3), mouseAt(app, ref, 11, 4)
+	for range 2 {
+		app.PressAt(screen, from)
+		app.MouseDownAt(screen, from, core.MouseButtonLeft)
+		app.HoverAt(screen, to)
+		app.MouseUpAt(screen, to, core.MouseButtonLeft)
+		mouseInput(t, app, term, conn, "\x1b[<0;9;4M\x1b[<32;12;5M\x1b[<0;12;5m")
+	}
+	// A real focus change must still reach the program, once per edge.
+	app.Post(func() { ref.v.sinkRef.Blur() })
+	app.Settle()
+	mouseInput(t, app, term, conn, "\x1b[O")
+	app.PressAt(screen, from)
+	mouseInput(t, app, term, conn, "\x1b[I")
+}
+
 func TestViewReportsRequestedMouseEvents(t *testing.T) {
 	app, term, conn, ref := mouseApp(t, nil)
 	mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
