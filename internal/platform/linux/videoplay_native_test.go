@@ -299,6 +299,8 @@ func TestVideoSourceSwapsDisposeGstPlayOnTheGTKThread(t *testing.T) {
 			return
 		}
 		if time.Now().After(deadline) {
+			diagStall()
+			time.Sleep(20 * time.Second)
 			t.Fatalf("%d of %d players were disposed after their sources closed", len(disposed), players)
 		}
 		time.Sleep(20 * time.Millisecond)

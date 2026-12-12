@@ -44,11 +44,24 @@ jobs:
           GOTRACEBACK: crash
         run: |
           fails=0; runs=0
+          mkdir -p /tmp/diag
+          (
+            while :; do
+              for f in /tmp/diag/stall.*; do
+                [ -e "$f" ] || continue
+                case "$f" in *.done) continue;; esac
+                pid=$(basename "$f" | cut -d. -f2)
+                timeout 60 gdb -p "$pid" -batch -nx -ex 'set pagination off' -ex 'thread apply all bt 40' > "$f.txt" 2>&1
+                mv "$f" "$f.done"
+              done
+              sleep 1
+            done
+          ) </dev/null >/dev/null 2>&1 &
           end=$((SECONDS + 2100))
           while [ $SECONDS -lt $end ]; do
             runs=$((runs+1))
             if [ "$LOAD" = 1 ]; then stress-ng --cpu "$(nproc)" --io 2 --timeout 200s >/dev/null 2>&1 & fi
-            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideo' ./internal/platform/linux -- -count=1 -timeout=140s -exec "$PWD/.github/tmp-exec.sh" > "out.$runs.txt" 2>&1; then
+            if ! timeout 240 xvfb-run -a go tool nsgo test -run '^TestVideoSourceSwaps' ./internal/platform/linux -- -count=1 -timeout=200s > "out.$runs.txt" 2>&1; then
               fails=$((fails+1))
               echo "::group::failure in run $runs"; cat "out.$runs.txt"; echo "::endgroup::"
             else

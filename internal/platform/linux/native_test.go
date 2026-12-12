@@ -135,7 +135,9 @@ func startTestWindow(t *testing.T, app engine.App, opts Options) *window {
 // onLoop runs fn on the window's GTK thread and waits for it, after applying the mount batches the engine already handed over. Loop calls run between GLib dispatches, so a batch whose idle has not been dispatched yet would otherwise land after fn, and a step after engine.Sync would not see it.
 func (w *window) onLoop(t *testing.T, fn func()) {
 	t.Helper()
-	if !runOnThread(postLoopCall, 10*time.Second, "panic on the GTK thread", func() {
+	stall := time.AfterFunc(8*time.Second, diagStall)
+	defer stall.Stop()
+	if !runOnThread(postLoopCall, 60*time.Second, "panic on the GTK thread", func() {
 		w.applyBatches()
 		fn()
 	}) {
