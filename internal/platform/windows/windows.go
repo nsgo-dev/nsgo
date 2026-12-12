@@ -747,8 +747,23 @@ func claimRunInstance(opts Options, args launch) (*instance, bool, error) {
 // Run opens a window showing app and runs the message loop. Call it from
 // main; it does not return until the window closes.
 func Run(app engine.App, opts Options) {
+	w, end := startRun(app, opts)
+	defer end()
+	if w != nil {
+		w.serveMessages()
+	}
+}
+
+// startRun opens app's window and starts its engine, all Run does before its message loop. w is nil when there is no window to serve. end undoes what startRun set up, in reverse order, once the loop serving w has ended it (endMessages); it is due whether or not w is nil.
+func startRun(app engine.App, opts Options) (w *window, end func()) {
+	var undo []func()
+	end = func() {
+		for _, f := range slices.Backward(undo) {
+			f()
+		}
+	}
 	if hr := callOleInitialize(); !failed(hr) {
-		defer callOleUninitialize()
+		undo = append(undo, callOleUninitialize)
 	}
 	refreshTimeZone()
 	if opts.test == nil {
@@ -763,11 +778,11 @@ func Run(app engine.App, opts Options) {
 	// The installer's and uninstaller's runs come first: handed off to a running copy, they would never stamp the shortcut or remove the registration.
 	if opts.RegisterToast != "" {
 		setToastActivatorShortcut(opts.RegisterToast, opts.ID)
-		return
+		return nil, end
 	}
 	if opts.UnregisterToast {
 		unregisterToast(opts.ID)
-		return
+		return nil, end
 	}
 	var args launch
 	if opts.test == nil {
@@ -782,18 +797,18 @@ func Run(app engine.App, opts Options) {
 		}
 	}
 	if alreadyRunning {
-		return
+		return nil, end
 	}
-	defer single.close()
+	undo = append(undo, func() { single.close() })
 	registerToastActivator(opts.ID)
-	defer unregisterToastActivator()
+	undo = append(undo, unregisterToastActivator)
 	if opts.Width == 0 {
 		opts.Width, opts.Height = 480, 640
 	}
 	const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
 	setDpiAwareness.Call(perMonitorAwareV2)
 	registerFonts(opts.Fonts)
-	w := newWindow(opts)
+	w = newWindow(opts)
 	w.primary, w.app, w.opts = true, app, opts
 	if !opts.Hidden {
 		// A hidden root shows nothing: the windows it opens take the material.
@@ -855,7 +870,7 @@ func Run(app engine.App, opts Options) {
 	windows[hwnd] = w
 	hearTaskbarButton(hwnd)
 	beginToastActivation(w)
-	defer endToastActivation(w)
+	undo = append(undo, func() { endToastActivation(w) })
 	// Nothing has the focus yet: typing must not open a composition.
 	w.updateIME()
 	w.configureGestures()
@@ -866,7 +881,7 @@ func Run(app engine.App, opts Options) {
 	hideTitleBar := opts.TitleBar == driver.TitleBarHidden && !opts.Hidden
 	w.env = w.environmentLazy()
 	w.devFrame.start(w)
-	defer w.devFrame.close()
+	undo = append(undo, func() { w.devFrame.close() })
 	w.appearance = opts.Appearance
 	w.applyCaption()
 	darkMenus(w.appearance)
@@ -889,7 +904,7 @@ func Run(app engine.App, opts Options) {
 	if hideTitleBar {
 		w.openTitleBarHeld(!frameToPlace.Move && !fullScreen, opts.test == nil)
 	}
-	defer untrackLiveWindow(0, w)
+	undo = append(undo, func() { untrackLiveWindow(0, w) })
 	if single != nil {
 		single.setDelivery(func(args launch) { w.post(func() { w.launched(args) }) })
 	}
@@ -916,7 +931,7 @@ func Run(app engine.App, opts Options) {
 		startWinSparkle(opts.Updates, w, w.engine.Language)
 	}
 
-	w.serveMessages()
+	return w, end
 }
 
 func (w *window) serveMessages() {
@@ -924,58 +939,68 @@ func (w *window) serveMessages() {
 	serveLoop(func() bool {
 		r, _, _ := getMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
-			if !w.destroyed {
-				if hwnd := w.hwnd; hwnd != 0 {
-					w.destroying = true
-					destroyWindowFn(hwnd)
-					if !w.destroyed {
-						w.onDestroy(hwnd)
-					}
-				} else {
-					w.onDestroy(0)
-				}
-			}
-			w.closeEngine()
-			unwatchFrontmost()
-			stopWinSparkle()
-			if fn, ok := winNotifyStop.Get(); ok {
-				fn()
-			}
-			if len(windows) == 0 {
-				releaseMainGfx()
-			}
+			w.endMessages()
 			return false
 		}
-		if m.Message == wmRun {
-			// Run posted tasks directly in Go rather than through DispatchMessageW so a test exit (runtime.Goexit) never unwinds through a Win32 callback frame.
-			if t := windows[m.Hwnd]; t != nil {
-				t.runTasks()
-				return true
-			}
-		}
-		if previewMessage(&m) {
-			return true
-		}
-		// Shortcuts take key presses before they become characters, in the window the keys go to: this one or a surface the app opened.
-		if t := windows[m.Hwnd]; t != nil && (t == w || t.hostWindow == w) {
-			if t.ignoreTestInput(m.Message) {
-				return true
-			}
-			t.reportModality(m.Message, m.WParam)
-			if (m.Message == wmKeyDown || m.Message == wmSysKeyDown) && (t.keyDown(m.WParam, m.LParam) || t.shortcut(m.WParam, m.LParam)) {
-				// A consumed system key still counts as a key with Alt held.
-				// Otherwise releasing Alt would look like Alt was pressed alone
-				// and toggle an auto-hiding menu bar or popup menu.
-				if m.Message == wmSysKeyDown {
-					t.chrome.altAlone = false
-				}
-				return true
-			}
-		}
-		translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-		dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+		serveMessage(&m, func(t *window) bool { return t == w || t.hostWindow == w })
 		return true
 	})
+}
+
+// endMessages ends the app whose root window w is once the loop serving it has: its windows, if any is left, its engine, and the process-wide services and graphics devices once no window remains.
+func (w *window) endMessages() {
+	if !w.destroyed {
+		if hwnd := w.hwnd; hwnd != 0 {
+			w.destroying = true
+			destroyWindowFn(hwnd)
+			if !w.destroyed {
+				w.onDestroy(hwnd)
+			}
+		} else {
+			w.onDestroy(0)
+		}
+	}
+	w.closeEngine()
+	unwatchFrontmost()
+	stopWinSparkle()
+	if fn, ok := winNotifyStop.Get(); ok {
+		fn()
+	}
+	if len(windows) == 0 {
+		releaseMainGfx()
+	}
+}
+
+// serveMessage handles a message GetMessageW returned: a window's posted tasks, then the keys of a window own says belongs to the loop's app, then the window procedure.
+func serveMessage(m *msg, own func(t *window) bool) {
+	if m.Message == wmRun {
+		// Run posted tasks directly in Go rather than through DispatchMessageW so a test exit (runtime.Goexit) never unwinds through a Win32 callback frame.
+		if t := windows[m.Hwnd]; t != nil {
+			t.runTasks()
+			return
+		}
+	}
+	if previewMessage(m) {
+		return
+	}
+	// Shortcuts take key presses before they become characters, in the window the keys go to: this one or a surface the app opened.
+	if t := windows[m.Hwnd]; t != nil && own(t) {
+		if t.ignoreTestInput(m.Message) {
+			return
+		}
+		t.reportModality(m.Message, m.WParam)
+		if (m.Message == wmKeyDown || m.Message == wmSysKeyDown) && (t.keyDown(m.WParam, m.LParam) || t.shortcut(m.WParam, m.LParam)) {
+			// A consumed system key still counts as a key with Alt held.
+			// Otherwise releasing Alt would look like Alt was pressed alone
+			// and toggle an auto-hiding menu bar or popup menu.
+			if m.Message == wmSysKeyDown {
+				t.chrome.altAlone = false
+			}
+			return
+		}
+	}
+	translateMessage.Call(uintptr(unsafe.Pointer(m)))
+	dispatchMessageW.Call(uintptr(unsafe.Pointer(m)))
 }
 
 // placeNew sizes a new window so its client area is width by height in
