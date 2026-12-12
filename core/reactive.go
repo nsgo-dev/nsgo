@@ -440,10 +440,10 @@ type runtime struct {
 	pointerWatchers []*pointerWatcher
 	pointerWatchOn  bool
 	// theme is DefaultTheme's, made on first use; subtreeTheme and subtreeAppearance say whether any scope has forced one.
-	theme             *Theme
+	theme *Theme
 	// dynamicThemes are the themes asking for dynamic colors in dynamicColors, by the theme set (Scope.Theme).
-	dynamicThemes map[*Theme]*Theme
-	dynamicColors DynamicColors
+	dynamicThemes     map[*Theme]*Theme
+	dynamicColors     DynamicColors
 	subtreeTheme      bool
 	subtreeAppearance bool
 	// confined is set once a scope is confined (Scope.Confine), as apps without one skip finding its frames and its owners (confinement).

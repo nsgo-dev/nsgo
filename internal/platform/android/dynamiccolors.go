@@ -74,19 +74,24 @@ func schemeOf(c [schemeRoles]driver.Color) driver.ColorScheme {
 // tonalPalette is one of the system's palettes, by paletteShades.
 type tonalPalette [len(paletteShades)]driver.Color
 
-// tone is the palette's color at Material's tone t, CIELAB's L*: a shade's own, else the nearest shade's hue at L* t.
+// tone is the palette's color at Material's tone t, CIELAB's L*: a shade's own, else between the two shades around it, mixed in CIELAB at lightness t.
 func (p tonalPalette) tone(t float64) driver.Color {
-	nearest, dist := 0, math.Inf(1)
-	for i, s := range paletteShades {
-		d := math.Abs(100 - float64(s)/10 - t)
-		if d < dist {
-			nearest, dist = i, d
+	// Shades run from tone 100 down to 0.
+	for i := 1; i < len(paletteShades); i++ {
+		hi, lo := 100-float64(paletteShades[i-1])/10, 100-float64(paletteShades[i])/10
+		switch {
+		case t == hi:
+			return p[i-1]
+		case t == lo:
+			return p[i]
+		case t < hi && t > lo:
+			f := (hi - t) / (hi - lo)
+			_, a1, b1 := toLab(p[i-1])
+			_, a2, b2 := toLab(p[i])
+			return fromLab(t, a1+(a2-a1)*f, b1+(b2-b1)*f)
 		}
 	}
-	if dist == 0 {
-		return p[nearest]
-	}
-	return withLightness(p[nearest], t)
+	return p[len(p)-1]
 }
 
 // schemesOfPalettes is Material 3's roles in light and dark from the tonal palettes accent1 to 3 and neutral1 and 2, at the tones Material's tonal spot scheme takes them.
@@ -115,20 +120,19 @@ func schemesOfPalettes(p [5]tonalPalette) *driver.DynamicColors {
 	return &driver.DynamicColors{Light: light, Dark: dark}
 }
 
-// withLightness is c at CIELAB lightness l, its a* and b* kept, within sRGB.
-func withLightness(c driver.Color, l float64) driver.Color {
-	r, g, b, _ := c.Components()
-	// sRGB to linear to XYZ (D65) to Lab.
+// toLab is c in CIELAB, under D65.
+func toLab(c driver.Color) (l, a, b float64) {
+	r, g, bl, _ := c.Components()
 	lin := func(v float64) float64 {
 		if v <= 0.04045 {
 			return v / 12.92
 		}
 		return math.Pow((v+0.055)/1.055, 2.4)
 	}
-	r, g, b = lin(r), lin(g), lin(b)
-	x := (0.4124564*r + 0.3575761*g + 0.1804375*b) / 0.95047
-	y := 0.2126729*r + 0.7151522*g + 0.0721750*b
-	z := (0.0193339*r + 0.1191920*g + 0.9503041*b) / 1.08883
+	r, g, bl = lin(r), lin(g), lin(bl)
+	x := (0.4124564*r + 0.3575761*g + 0.1804375*bl) / 0.95047
+	y := 0.2126729*r + 0.7151522*g + 0.0721750*bl
+	z := (0.0193339*r + 0.1191920*g + 0.9503041*bl) / 1.08883
 	f := func(t float64) float64 {
 		if t > 216.0/24389 {
 			return math.Cbrt(t)
@@ -136,20 +140,20 @@ func withLightness(c driver.Color, l float64) driver.Color {
 		return (24389.0/27*t + 16) / 116
 	}
 	fx, fy, fz := f(x), f(y), f(z)
-	a, bb := 500*(fx-fy), 200*(fy-fz)
-	// Back with the new lightness.
-	fy = (l + 16) / 116
-	fx, fz = fy+a/500, fy-bb/200
+	return 116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+}
+
+// fromLab is the CIELAB color l, a, b in sRGB, each channel clamped.
+func fromLab(l, a, b float64) driver.Color {
+	fy := (l + 16) / 116
+	fx, fz := fy+a/500, fy-b/200
 	inv := func(t float64) float64 {
 		if t3 := t * t * t; t3 > 216.0/24389 {
 			return t3
 		}
 		return (116*t - 16) * 27 / 24389
 	}
-	x, y, z = inv(fx)*0.95047, inv(fy), inv(fz)*1.08883
-	r = 3.2404542*x - 1.5371385*y - 0.4985314*z
-	g = -0.9692660*x + 1.8760108*y + 0.0415560*z
-	b = 0.0556434*x - 0.2040259*y + 1.0572252*z
+	x, y, z := inv(fx)*0.95047, inv(fy), inv(fz)*1.08883
 	gamma := func(v float64) uint32 {
 		v = min(max(v, 0), 1)
 		if v <= 0.0031308 {
@@ -159,5 +163,8 @@ func withLightness(c driver.Color, l float64) driver.Color {
 		}
 		return uint32(math.Round(v * 255))
 	}
-	return driver.RGB(gamma(r)<<16 | gamma(g)<<8 | gamma(b))
+	r := gamma(3.2404542*x - 1.5371385*y - 0.4985314*z)
+	g := gamma(-0.9692660*x + 1.8760108*y + 0.0415560*z)
+	bl := gamma(0.0556434*x - 0.2040259*y + 1.0572252*z)
+	return driver.RGB(r<<16 | g<<8 | bl)
 }
