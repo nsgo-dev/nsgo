@@ -30,10 +30,34 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 	t.Cleanup(func() {
 		t.Logf("UIKit visible menu labels %q; test clipboard %q", ios.NativeEditMenuLabelsForTest(), app.Clipboard)
 	})
+	// onGraph runs fn on the app's goroutine, which owns the session's signals once the view mounts it, and waits for it.
+	onGraph := func(fn func()) {
+		t.Helper()
+		ran := make(chan struct{})
+		app.Post(func() {
+			defer close(ran)
+			fn()
+		})
+		app.Settle()
+		select {
+		case <-ran:
+		case <-time.After(wait):
+			t.Fatal("the app's goroutine did not run the read")
+		}
+	}
+	// selected returns the selection's bounds and text.
+	selected := func() (from, to int, text string) {
+		onGraph(func() {
+			sel := s.State().Selection
+			from, to = sel.From(), sel.To()
+			text = s.State().Doc.TextBetween(from, to, "", "")
+		})
+		return from, to, text
+	}
 	var word richeditor.Rect2
 	app.WaitUntil(wait, func() bool {
 		var ok bool
-		word, ok = s.PageCoordsAtPos(6)
+		onGraph(func() { word, ok = s.PageCoordsAtPos(6) })
 		return ok
 	})
 	content := app.Find("id:rich-editor-content").Bounds()
@@ -42,8 +66,8 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 		Y: core.Points(word.Y+word.Height/2) - content.Origin.Y,
 	})
 	app.WaitUntil(wait, func() bool {
-		sel := s.State().Selection
-		return s.State().Doc.TextBetween(sel.From(), sel.To(), "", "") == "two"
+		_, _, text := selected()
+		return text == "two"
 	})
 	app.WaitFor("id:rich-editor-selection-handle-start", wait)
 	app.WaitFor("id:rich-editor-selection-handle-end", wait)
@@ -52,8 +76,12 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 		return slices.Contains(labels, "Copy") && slices.Contains(labels, "Cut")
 	})
 	t.Logf("UIKit visible menu after native long press: %q", ios.NativeEditMenuLabelsForTest())
-	end, endOK := s.PageCoordsAtPos(8)
-	target, targetOK := s.PageCoordsAtPos(14)
+	var end, target richeditor.Rect2
+	var endOK, targetOK bool
+	onGraph(func() {
+		end, endOK = s.PageCoordsAtPos(8)
+		target, targetOK = s.PageCoordsAtPos(14)
+	})
 	if !endOK || !targetOK {
 		t.Fatal("native selection endpoints have no geometry")
 	}
@@ -62,7 +90,8 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 		core.Point{X: handle.Size.Width / 2, Y: handle.Size.Height - 8},
 		core.Point{X: core.Points(target.X - end.X), Y: core.Points(target.Y - end.Y)})
 	app.WaitUntil(wait, func() bool {
-		return s.State().Selection.From() == 5 && s.State().Selection.To() == 14
+		from, to, _ := selected()
+		return from == 5 && to == 14
 	})
 
 	app.Post(func() { s.SetEditable(false) })
@@ -74,7 +103,9 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 		t.Fatal("native input did not retain the offered Copy action")
 	}
 	app.WaitUntil(wait, func() bool { return app.Clipboard == "two three" })
-	if s.Text() != "one two three" {
-		t.Fatalf("Copy changed the document: %q", s.Text())
+	var text string
+	onGraph(func() { text = s.Text() })
+	if text != "one two three" {
+		t.Fatalf("Copy changed the document: %q", text)
 	}
 }
