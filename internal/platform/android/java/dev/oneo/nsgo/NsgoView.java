@@ -1550,6 +1550,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return true;
     }
 
+    /**
+     * Keeps a standalone engine running while the system relaunches its activity for a change the manifest cannot take in place, as new dynamic colors from a wallpaper are: the next activity, which the system starts at once, takes the view back, so the app keeps its state. Audio plays on.
+     */
+    boolean keepForRelaunch() {
+        if (!ownsEngine || quit || engine == null || !engine.isAlive()) return false;
+        detach(true);
+        keptOffScreen = true;
+        return true;
+    }
+
     /** Whether an overlay or a foreground service keeps the app's process running without an activity. */
     private boolean keeps() {
         return (overlays != null && overlays.any()) || (sensors != null && sensors.hasBackground())

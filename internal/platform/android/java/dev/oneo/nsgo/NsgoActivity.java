@@ -28,7 +28,7 @@ import android.view.WindowManager;
  */
 public class NsgoActivity extends Activity {
     /**
-     * The view of an activity that ended while the app's overlays over other apps or its background location streams kept its process running, as when the user removes the app's task, which the next activity shows again: the engine serves the one view that first attached to it, so the view moves to the new activity, its context wrapping that one. Null otherwise.
+     * The view of an activity that ended while the app's overlays over other apps or its background location streams kept its process running, as when the user removes the app's task, or that the system relaunches, which the next activity shows again: the engine serves the one view that first attached to it, so the view moves to the new activity, its context wrapping that one. Null otherwise.
      */
     private static NsgoView kept;
 
@@ -269,13 +269,13 @@ public class NsgoActivity extends Activity {
         if (view != null) view.onUserLeaveHint();
     }
 
-    /** Ends the app with the activity unless an overlay, a background location stream or a recording keeps it running for the next activity. */
+    /** Ends the app with the activity unless the system relaunches the activity, or an overlay, a background location stream or a recording keeps the app running for the next one. */
     @Override
     protected void onDestroy() {
         if (devHost != null) {
             devHost.close();
             if (view != null) view.stopHostView();
-        } else if (view.keepOffScreen()) {
+        } else if (isChangingConfigurations() && view.keepForRelaunch() || view.keepOffScreen()) {
             ((ViewGroup) view.getParent()).removeView(view);
             ((MutableContextWrapper) view.getContext()).setBaseContext(new ContextThemeWrapper(getApplicationContext(), theme));
             kept = view;
