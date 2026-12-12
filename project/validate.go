@@ -997,7 +997,8 @@ func (c *Config) validateKeychainAccessGroups() error {
 // deletes and recreates, release files join version into theirs, icon.go
 // joins id into file names, and the -X flags quote with ' or " and escape
 // nothing inside either. Empty id and version skip: Validate generates
-// both from safe inputs. Tools that replace name, id, or version after
+// both from safe inputs; an empty name is refused. Tools that replace
+// name, id, or version after
 // Load (nsgo's own -name/-id/-version flags) call it again before
 // building.
 func (c *Config) ValidateIdentity() error {
@@ -1011,6 +1012,9 @@ func (c *Config) ValidateIdentity() error {
 		{"version", c.Version, true},
 	} {
 		if field.value == "" {
+			if field.key == "name" {
+				return fmt.Errorf("nsgo.yaml: name is required")
+			}
 			continue
 		}
 		if field.value == "." || field.value == ".." {

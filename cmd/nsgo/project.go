@@ -210,11 +210,15 @@ func loadOrDir(dir string) (*project, error) {
 		return nil, fmt.Errorf("no directory %s", dir)
 	}
 	name := filepath.Base(abs)
-	return &project{
+	p = &project{
 		Dir: abs, Name: name, ID: generatedID(name),
 		idDefault: true,
 		bare:      true,
-	}, nil
+	}
+	if err := p.ValidateIdentity(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func load(dir string) (*project, error) {
