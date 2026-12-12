@@ -11,6 +11,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 var markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -234,7 +235,11 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 	for c := parent.FirstChild(); c != nil; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Text:
-			add(string(n.Value(m.src)))
+			value := n.Value(m.src)
+			if !n.IsRaw() {
+				value = util.UnescapePunctuations(value)
+			}
+			add(string(value))
 			if n.HardLineBreak() {
 				if t := m.s.Nodes["hardBreak"]; t != nil {
 					out = append(out, t.Create(nil, nil, marks))
