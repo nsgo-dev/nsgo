@@ -169,6 +169,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"classes.go":              subLayout,
 	"classrelations.go":       subLayout,
 	"classselector.go":        subLayout,
+	"dynamiccolors.go":        subLayout,
 	"css.go":                  subLayout,
 	"cursor_off.go":           subLayout,
 	"cursor_on.go":            subLayout,
