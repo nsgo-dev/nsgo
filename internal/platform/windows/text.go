@@ -963,6 +963,15 @@ func (pt *preparedText) Measure(maxWidth driver.Points) driver.Size {
 	return driver.Size{Width: driver.Points(width), Height: driver.Points(height)}
 }
 
+// textScale returns the pixels per point a layout's hairlines snap to:
+// the window's, or 1 for TextEngine's text, which has no window.
+func (w *window) textScale() float64 {
+	if w == nil || w.scale <= 0 {
+		return 1
+	}
+	return w.scale
+}
+
 // Layout lays the text out at size in a layout of its own, which the
 // main thread draws and releases.
 func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
@@ -1066,7 +1075,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		l.attachments[i] = attachmentBox{shown: true, box: driver.Bounds{
 			Origin: driver.Point{X: driver.Points(x), Y: driver.Points(l.lines[line].baseline - a.top)}, Size: a.size}}
 	}
-	thin := float32(1 / pt.w.scale)
+	thin := float32(1 / pt.w.textScale())
 	for _, r := range pt.runs {
 		if r.hidden {
 			l.hidden = append(l.hidden, textRange{r.start, r.end - r.start})

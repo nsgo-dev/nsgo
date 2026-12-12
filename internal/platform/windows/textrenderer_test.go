@@ -112,3 +112,45 @@ func TestHiddenSpansKeepMetricsAndSkipDecorations(t *testing.T) {
 		t.Errorf("trailing span caret changed: visible %+v, hidden %+v", cv, ch)
 	}
 }
+
+// TestTextEngineLaysOutWithoutAWindow checks that the windowless text
+// engine lays out plain, decorated and cut text, its hairlines at one
+// pixel per point (#4305).
+func TestTextEngineLaysOutWithoutAWindow(t *testing.T) {
+	e := PlatformTextEngine()
+	if e == nil {
+		t.Skip("DirectWrite is not available")
+	}
+	base := driver.TextStyle{Font: driver.Font{Family: "Segoe UI", Size: 16, Weight: 400}, Color: driver.RGB(0)}
+	decorated := base
+	decorated.Decoration = driver.TextDecorationUnderline
+	text := "Hello world end"
+	for _, c := range []struct {
+		name        string
+		at          *driver.AttributedText
+		decorations int
+	}{
+		{"plain", &driver.AttributedText{Text: text, Style: base}, 0},
+		{"decorated", &driver.AttributedText{Text: text, Style: base, Spans: []driver.TextSpan{
+			{Start: 0, End: 5, Style: decorated, Background: driver.TextBackground{Color: driver.RGB(0xff0000)}},
+		}}, 1},
+		{"cut", &driver.AttributedText{Text: text, Style: decorated, MaxLines: 1, Ellipsize: driver.EllipsizeMiddle}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := e.Prepare(c.at)
+			defer p.Release()
+			size := p.Measure(driver.Auto)
+			if size.Width <= 0 || size.Height <= 0 {
+				t.Fatalf("measured %v", size)
+			}
+			if c.name == "cut" {
+				size.Width /= 2
+			}
+			l := p.Layout(size).(*textLayout)
+			defer l.Release()
+			if len(l.decorations) != c.decorations {
+				t.Errorf("decorations = %d, want %d", len(l.decorations), c.decorations)
+			}
+		})
+	}
+}
