@@ -67,6 +67,27 @@ core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: load
 	StickyHeaderIndices: headers(cx), Footer: core.View{Style: core.Style{Height: core.Pt(24)}}}
 ```
 
+## Cards in columns
+
+`ui.Masonry` lays cards of different heights out in columns that share the width, as a wall of cards does. As many columns as fit at least `MinColumnWidth` wide, `Gap` apart, share the width; each card goes under the column shortest so far, by the height it measures.
+
+```go
+ui.Masonry{
+	MinColumnWidth: 260,
+	Gap:            12,
+	Padding:        core.All(16),
+	Count:          func() int { return len(groups.Get()) },
+	Key:            func(i int) any { return groups.Get()[i].Owner },
+	Item: func(cx *core.Scope, index func() int) core.Node {
+		return groupCard(cx, groups.Get()[core.Untracked(cx, index)])
+	},
+}
+```
+
+- It scrolls up and down, and lays the cards out again as its width or a card's height changes.
+- `Key` keeps each card as the cards change, moving it to its new place.
+- It builds every card: for many rows of one height, use a list.
+
 ## Tables
 
 `base/datatable` shows a million rows with a sticky header, fixed columns, sorting, selection, and resizing and moving columns. `base.Table` is a plain table for small data, and `base/plot` draws charts.

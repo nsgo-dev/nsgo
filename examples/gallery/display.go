@@ -134,6 +134,27 @@ func listCard(cx *core.Scope) core.Node {
 	}, Knobs: []core.Node{boolKnob("Multiple", multiple)}}
 }
 
+// masonryPlayground lays cards of people's notes, of as many lines as
+// each name has letters past ten, out in columns.
+func masonryPlayground(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	width, gap := core.NewSignal(cx, 160.0), core.NewSignal(cx, 12.0)
+	card := func(name string) core.Node {
+		return core.View{Style: core.Style{Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, BorderWidth: 1, BorderCurve: core.BorderCurveContinuous},
+			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
+			Children: []core.Node{
+				ui.HStack{Gap: 8, Children: []core.Node{ui.Avatar{Name: name, Size: 22}, ui.Text(name, 13, ui.Medium, colors.Text)}},
+				ui.Skeleton{Lines: 1 + len(name)%4},
+			}}
+	}
+	return Playground{Title: "Masonry", UIOnly: true, Fill: true, Stage: func() core.Node {
+		return ui.Masonry{MinColumnWidth: core.Points(width.Get()), Gap: core.Points(gap.Get()),
+			Count: func() int { return len(demoPeople) }, Key: func(i int) any { return demoPeople[i] },
+			Item:  func(cx *core.Scope, index func() int) core.Node { return card(demoPeople[core.Untracked(cx, index)]) },
+			Style: core.Style{Height: core.Pt(260)}}
+	}, Knobs: []core.Node{numberKnob("MinColumnWidth", width, 100, 300, 10), numberKnob("Gap", gap, 0, 24, 2)}}
+}
+
 func swipeActionsCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)

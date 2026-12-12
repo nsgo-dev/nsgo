@@ -66,6 +66,27 @@ core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: load
 	StickyHeaderIndices: headers(cx), Footer: core.View{Style: core.Style{Height: core.Pt(24)}}}
 ```
 
+## 分列的卡片
+
+`ui.Masonry` 把高矮不一的卡片分列排开，列平分宽度，像卡片墙一样。宽度能放下几列至少 `MinColumnWidth` 宽、间隔 `Gap` 的列，就分几列；每张卡片按实际测得的高度，放到当前最矮那一列的下面。
+
+```go
+ui.Masonry{
+	MinColumnWidth: 260,
+	Gap:            12,
+	Padding:        core.All(16),
+	Count:          func() int { return len(groups.Get()) },
+	Key:            func(i int) any { return groups.Get()[i].Owner },
+	Item: func(cx *core.Scope, index func() int) core.Node {
+		return groupCard(cx, groups.Get()[core.Untracked(cx, index)])
+	},
+}
+```
+
+- 它只上下滚动，宽度或卡片高度变化时重新排列。
+- `Key` 让卡片在数据变化时保留下来，移到新位置。
+- 它会构建所有卡片：大量同高的行请用列表。
+
 ## 表格
 
 `base/datatable` 能显示百万行，带固定表头、固定列、排序、选择，以及调整和移动列。`base.Table` 是适合少量数据的普通表格，`base/plot` 绘制图表。
