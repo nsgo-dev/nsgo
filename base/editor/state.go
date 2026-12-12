@@ -968,6 +968,19 @@ func (s *state) trimTrailing() []change {
 	return changes
 }
 
+// commonRunePrefix counts the bytes a and b share through the last complete
+// rune. The end of a is already a rune boundary.
+func commonRunePrefix(a, b string) int {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	for i > 0 && i < len(a) && !startsRune(a[i]) {
+		i--
+	}
+	return i
+}
+
 // replaceText replaces the text with text as one edit that changes only
 // what differs: the common prefix and suffix stay, and so do the carets
 // and folds away from the change. recorded adds it as a step undo takes
@@ -979,13 +992,7 @@ func (s *state) replaceText(text string, recorded bool) []change {
 	if old == text {
 		return nil
 	}
-	pre := 0
-	for pre < len(old) && pre < len(text) && old[pre] == text[pre] {
-		pre++
-	}
-	for pre > 0 && !startsRune(old[min(pre, len(old)-1)]) {
-		pre--
-	}
+	pre := commonRunePrefix(old, text)
 	suf := 0
 	for suf < len(old)-pre && suf < len(text)-pre && old[len(old)-1-suf] == text[len(text)-1-suf] {
 		suf++

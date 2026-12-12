@@ -156,6 +156,20 @@ func TestReplaceTextKeepsWhatStays(t *testing.T) {
 	}
 }
 
+func TestReplaceTextKeepsMultibytePrefix(t *testing.T) {
+	s := newState("a你")
+	s.setSels([]selection{caret(pos{0, 1})})
+	s.replaceText("a你b", false)
+	if got := s.primary().head; got != (pos{0, 1}) {
+		t.Fatalf("appending after 你 moved the caret before it to %v", got)
+	}
+	// 你 and 他 share a leading byte but differ as runes.
+	changes := s.replaceText("a他b", true)
+	if len(changes) != 1 || changes[0].old != "你" || changes[0].text != "他" {
+		t.Fatalf("replacement split a rune: %+v", changes)
+	}
+}
+
 func TestExpandGrowsByUnits(t *testing.T) {
 	s := goState("func f() {\n\tcall(\"a word\", b)\n}")
 	s.setSels([]selection{caret(pos{1, 9})}) // in "word"

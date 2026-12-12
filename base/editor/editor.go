@@ -656,13 +656,7 @@ func (e *ed) sinkChanged(text string) {
 // typed text, as autocorrection and input methods replace their text.
 func (e *ed) flushSink() {
 	text, held := e.sink.GetUntracked(), e.typed
-	common := 0
-	for common < len(held) && common < len(text) && held[common] == text[common] {
-		common++
-	}
-	for common > 0 && !startsRune(held[min(common, len(held)-1)]) {
-		common--
-	}
+	common := commonRunePrefix(held, text)
 	for range utf8.RuneCountInString(held[common:]) {
 		e.edit(func() []change { return e.st.deleteBy(e.st.prevChar, true) })
 	}

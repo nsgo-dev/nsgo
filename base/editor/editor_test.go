@@ -81,6 +81,25 @@ func TestEditorTypesAndEdits(t *testing.T) {
 	}
 }
 
+func TestEditorTypesAfterMultibyteRunes(t *testing.T) {
+	for _, text := range []string{
+		"abcDEF12345", "ab·cde", "x你hello", "x中文hello", "e\u0301hello", "éabc", "a\U0001f600bc",
+		"08:30 · Meet at the gate.", "[map](https://example.org) · 08:30",
+	} {
+		t.Run(text, func(t *testing.T) {
+			var ref editor.Ref
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return editor.Editor{Ref: &ref, TestID: "editor", Language: "markdown",
+					Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+			})
+			app.Type("id:editor", text)
+			if got := ref.Value(); got != text {
+				t.Fatalf("typed %q, got %q", text, got)
+			}
+		})
+	}
+}
+
 func TestEditorFoldsSearchesAndMarks(t *testing.T) {
 	var result editor.SearchResult
 	var folds []editor.FoldRange
