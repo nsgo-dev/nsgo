@@ -2063,7 +2063,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		// The hovers the move reports and the cursor follow where the
 		// content shows.
 		s.commitPending()
-		s.pick(eventLocation(event), true, true)
+		// The offscreen host sends the move to the full hit path itself,
+		// including views outside their tracking areas.
+		s.pick(eventLocation(event), true, s.test == nil || s.test.offscreen == nil)
 	case typeScrollWheel:
 		phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
 		if momentum == 0 && phase&(phaseBegan|phaseMayBegin) != 0 {

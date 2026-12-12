@@ -185,6 +185,11 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 		}
 		ev = t.s.restartClicks(ev)
 		switch kind {
+		case evMoved:
+			// An unordered window has no AppKit tracking-area delivery.
+			for _, n := range t.hoverPath(t.s.hitAt(at)) {
+				n.Send(sel("mouseMoved:"), ev)
+			}
 		case evLeftDown:
 			t.pressed = views[t.hit(p)]
 			if t.pressed != nil {
@@ -616,23 +621,29 @@ func (t *testSurface) hit(at driver.Point) objc.ID {
 	return t.s.hitTestAt(t.windowPoint(at), false)
 }
 
-// Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
-func (t *testSurface) Hover(at driver.Point) error {
-	t.follow()
-	onMainSync(func() {
-		if t.s.testPointer != nil {
-			*t.s.testPointer = t.windowPoint(at)
+// hoverPath lists native views in tracking order, innermost first.
+func (t *testSurface) hoverPath(hit objc.ID) []objc.ID {
+	var under []objc.ID
+	for n := hit; n != 0 && n != t.s.native; n = n.Send(selSuperview) {
+		if v := views[n]; v != nil && v.native == n {
+			under = append(under, n)
 		}
-		t.s.commitPending()
-		var under []objc.ID
-		root := t.s.native
-		if at.X >= 0 && at.Y >= 0 {
-			for n := t.s.hitAt(t.windowPoint(at)); n != 0 && n != root; n = n.Send(selSuperview) {
-				if v := views[n]; v != nil && v.native == n {
-					under = append(under, n)
-				}
-			}
-		}
+	}
+	return under
+}
+
+func (t *testSurface) trackHover(at driver.Point) []objc.ID {
+	loc := t.windowPoint(at)
+	var hit objc.ID
+	if at.X >= 0 && at.Y >= 0 {
+		hit = t.s.hitAt(loc)
+	}
+	under := t.hoverPath(hit)
+	if t.offscreen() {
+		// Press and Drag already update the surface's hover state.
+		// HoverOut must leave those views too, even on its first step.
+		t.s.pickHit(hit, t.s.native.Send(selSuperview), loc, false, false)
+	} else {
 		in := func(list []objc.ID, n objc.ID) bool {
 			return slices.Contains(list, n)
 		}
@@ -648,6 +659,19 @@ func (t *testSurface) Hover(at driver.Point) error {
 			}
 		}
 		t.hovered = under
+	}
+	return under
+}
+
+// Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
+func (t *testSurface) Hover(at driver.Point) error {
+	t.follow()
+	onMainSync(func() {
+		if t.s.testPointer != nil {
+			*t.s.testPointer = t.windowPoint(at)
+		}
+		t.s.commitPending()
+		under := t.trackHover(at)
 		if len(under) > 0 {
 			window, loc := t.s.windowAt(t.windowPoint(at))
 			ev := objc.ID(apple.Class("NSEvent")).Send(
