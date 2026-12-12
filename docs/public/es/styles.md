@@ -23,7 +23,7 @@ card := core.Style{
 - **Colores**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` borra uno.
 - **Formas**: esquinas, bordes, contornos, sombras y degradados, como en CSS. `BorderCurveContinuous` redondea las esquinas como iOS.
 - **Efectos**: filtros, máscaras, modos de fusión, transformaciones 3D y transiciones.
-- **Fondos**: `BackdropFilters` desenfoca lo que hay detrás de una vista. `GlassEffect` dibuja Liquid Glass en macOS e iOS 26, y una imitación en otros sitios.
+- **Fondos**: `BackdropFilters` desenfoca lo que hay detrás de una vista. `Glass` dibuja Liquid Glass: el del sistema en macOS e iOS 26 y la imitación de NSGo en Windows y la web, que `Blur`, `Bezel`, `Refraction` y `Rim` ajustan; en otros sitios se ve el desenfoque. `ui.Glass` es una superficie de vidrio igual en todas las plataformas.
 - `core.Zero` pone a cero una longitud que daba un estilo anterior.
 
 ```go

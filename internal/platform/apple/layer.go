@@ -224,7 +224,7 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 func isLayerOpaque(vs *driver.ViewStyle) bool {
 	return vs.Background&0xff == 0xff && vs.Opacity >= 1 &&
 		vs.CornerRadius == 0 && vs.Corners == (driver.Corners{}) &&
-		vs.Material == 0 && vs.Glass == 0 &&
+		vs.Material == 0 && vs.Glass.Kind == 0 &&
 		vs.BlendMode == 0 && vs.Effects == nil
 }
 

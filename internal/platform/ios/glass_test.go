@@ -21,7 +21,7 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 	var (
 		glassPresses atomic.Int32
 		childPresses atomic.Int32
-		glassSig     *core.Signal[core.GlassEffect]
+		glassSig     *core.Signal[core.GlassKind]
 		interSig     *core.Signal[bool]
 	)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -37,14 +37,13 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 					},
 					StyleFunc: func() core.Style {
 						return core.Style{
-							Width:            core.Pt(200),
-							Height:           core.Pt(100),
-							CornerRadius:     16,
-							Direction:        core.Row,
-							Padding:          core.All(10),
-							Gap:              20,
-							GlassEffect:      glassSig.Get(),
-							GlassInteractive: interSig.Get(),
+							Width:        core.Pt(200),
+							Height:       core.Pt(100),
+							CornerRadius: 16,
+							Direction:    core.Row,
+							Padding:      core.All(10),
+							Gap:          20,
+							Glass:        core.Glass{Kind: glassSig.Get(), Interactive: interSig.Get()},
 						}
 					},
 					Children: []core.Node{
@@ -150,7 +149,7 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 			return
 		}
 		if hit := glassView.native.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: 50, Y: 80}, objc.ID(0)); hit != glassView.native {
-			failMsg = fmt.Sprintf("hitTest after disabling GlassInteractive = %v, want glassView.native %v", hit, glassView.native)
+			failMsg = fmt.Sprintf("hitTest after turning Interactive off = %v, want glassView.native %v", hit, glassView.native)
 			return
 		}
 	})

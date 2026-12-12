@@ -63,9 +63,7 @@ type ViewStyle struct {
 	// Elevation is Android's: how high the view floats, which casts the
 	// system's shadow under it where the style casts none.
 	Elevation core.Points
-	Glass     core.GlassEffect
-	// GlassInteractive lets Liquid Glass answer presses on platforms that support it (macOS 27 and iOS 26).
-	GlassInteractive bool
+	Glass     core.Glass
 	// Effects are shadows, gradients, filters and masks, nil without any.
 	Effects *core.Effects
 	// Transition, when it has a duration, animates the change from the
@@ -108,7 +106,6 @@ func viewStyle(s driver.ViewStyle) ViewStyle {
 		Material:          s.Material,
 		Elevation:         s.Elevation,
 		Glass:             s.Glass,
-		GlassInteractive:  s.GlassInteractive,
 		Effects:           s.Effects,
 		Transition:        s.Transition,
 		Animation:         s.Animation,
@@ -145,7 +142,6 @@ func (s ViewStyle) driverStyle() driver.ViewStyle {
 		Material:          s.Material,
 		Elevation:         s.Elevation,
 		Glass:             s.Glass,
-		GlassInteractive:  s.GlassInteractive,
 		Effects:           s.Effects,
 		Transition:        s.Transition,
 		Animation:         s.Animation,

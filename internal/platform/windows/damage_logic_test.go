@@ -110,17 +110,20 @@ func TestClassifyInnerClip(t *testing.T) {
 }
 
 func TestGlassBlur(t *testing.T) {
-	if got := glassBlur(driver.GlassClear, 300, 200); got != 1 {
+	if got := glassBlur(driver.Glass{Kind: driver.GlassClear}, 300, 200); got != 1 {
 		t.Fatalf("GlassClear blur = %v, want 1", got)
 	}
-	if got := glassBlur(driver.GlassRegular, 10, 10); got != 1 {
+	if got := glassBlur(driver.Glass{Kind: driver.GlassRegular}, 10, 10); got != 1 {
 		t.Fatalf("small GlassRegular blur = %v, want 1", got)
 	}
-	if got := glassBlur(driver.GlassRegular, 300, 200); got != 7 {
+	if got := glassBlur(driver.Glass{Kind: driver.GlassRegular}, 300, 200); got != 7 {
 		t.Fatalf("medium GlassRegular blur = %v, want 7", got)
 	}
-	if got := glassBlur(driver.GlassRegular, 800, 600); got != 10 {
+	if got := glassBlur(driver.Glass{Kind: driver.GlassRegular}, 800, 600); got != 10 {
 		t.Fatalf("large GlassRegular blur = %v, want 10", got)
+	}
+	if got := glassBlur(driver.Glass{Kind: driver.GlassRegular, Blur: 16}, 300, 200); got != 16 {
+		t.Fatalf("tuned blur = %v, want 16", got)
 	}
 }
 

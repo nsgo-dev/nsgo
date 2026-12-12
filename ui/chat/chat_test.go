@@ -1103,12 +1103,12 @@ func TestChatPopupSurfaceOpaqueElsewhereAndMenuGlassOnMacOS(t *testing.T) {
 			popup := app.Find("role:dialog").Style
 			if tc.glass {
 				if popup.Background != ui.Alpha(surface, 0.45) || popup.Material != core.BackdropRegular ||
-					popup.Glass != core.GlassNone || popup.Effects == nil || len(popup.Effects.BackdropFilters) != 1 {
+					popup.Glass.Kind != core.GlassNone || popup.Effects == nil || len(popup.Effects.BackdropFilters) != 1 {
 					t.Fatalf("macOS chat popup = %+v, want macOS menu glass", popup)
 				}
 				return
 			}
-			if popup.Background != surface || popup.Material != 0 || popup.Glass != core.GlassNone ||
+			if popup.Background != surface || popup.Material != 0 || popup.Glass.Kind != core.GlassNone ||
 				(popup.Effects != nil && len(popup.Effects.BackdropFilters) != 0) {
 				t.Fatalf("%s chat popup = %+v, want opaque surface %#x with no backdrop", tc.name, popup, surface)
 			}

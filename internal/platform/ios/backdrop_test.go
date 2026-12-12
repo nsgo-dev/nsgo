@@ -69,11 +69,11 @@ func TestChooseBackdrop(t *testing.T) {
 		{"zero blur with color filter", &driver.ViewStyle{Material: driver.BackdropRegular, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 0}, {Kind: driver.FilterBrightness, Amount: 0.5}}}}, false, backdropFiltered},
 		{"plain blur default material", &driver.ViewStyle{Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}}}}, false, backdropMaterial},
 		{"plain blur named material", &driver.ViewStyle{Material: driver.BackdropChrome, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}}}}, false, backdropMaterial},
-		{"glass when available", &driver.ViewStyle{Glass: driver.GlassRegular, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}, {Kind: driver.FilterSaturate, Amount: 0}}}}, true, backdropGlass},
-		{"glass without effects when available", &driver.ViewStyle{Glass: driver.GlassClear}, true, backdropGlass},
-		{"glass fallback to filtered", &driver.ViewStyle{Glass: driver.GlassRegular, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}, {Kind: driver.FilterBrightness, Amount: 0.8}}}}, false, backdropFiltered},
-		{"glass fallback to material", &driver.ViewStyle{Glass: driver.GlassRegular, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}}}}, false, backdropMaterial},
-		{"glass fallback to none", &driver.ViewStyle{Glass: driver.GlassRegular}, false, backdropNone},
+		{"glass when available", &driver.ViewStyle{Glass: driver.Glass{Kind: driver.GlassRegular}, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}, {Kind: driver.FilterSaturate, Amount: 0}}}}, true, backdropGlass},
+		{"glass without effects when available", &driver.ViewStyle{Glass: driver.Glass{Kind: driver.GlassClear}}, true, backdropGlass},
+		{"glass fallback to filtered", &driver.ViewStyle{Glass: driver.Glass{Kind: driver.GlassRegular}, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}, {Kind: driver.FilterBrightness, Amount: 0.8}}}}, false, backdropFiltered},
+		{"glass fallback to material", &driver.ViewStyle{Glass: driver.Glass{Kind: driver.GlassRegular}, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 12}}}}, false, backdropMaterial},
+		{"glass fallback to none", &driver.ViewStyle{Glass: driver.Glass{Kind: driver.GlassRegular}}, false, backdropNone},
 	}
 	for _, tc := range cases {
 		if got := chooseBackdrop(tc.vs, tc.hasGlass); got != tc.want {
@@ -95,7 +95,7 @@ func TestHidesOwnBackground(t *testing.T) {
 		{"filtered blur+color with background", &driver.ViewStyle{Background: bg, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 10}, {Kind: driver.FilterInvert, Amount: 1}}}}, false, true},
 		{"filtered without background", &driver.ViewStyle{Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBrightness, Amount: 0.5}}}}, false, false},
 		{"material blur with background", &driver.ViewStyle{Background: bg, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 10}}}}, false, false},
-		{"glass with background", &driver.ViewStyle{Background: bg, Glass: driver.GlassRegular, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBrightness, Amount: 0.5}}}}, true, false},
+		{"glass with background", &driver.ViewStyle{Background: bg, Glass: driver.Glass{Kind: driver.GlassRegular}, Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBrightness, Amount: 0.5}}}}, true, false},
 		{"no backdrop with background", &driver.ViewStyle{Background: bg}, false, false},
 	}
 	for _, tc := range cases {

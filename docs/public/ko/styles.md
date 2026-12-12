@@ -23,7 +23,7 @@ card := core.Style{
 - **색**: `core.RGB`, `core.RGBA`, `core.ParseColor`. `core.Transparent`로 지웁니다.
 - **모양**: 모서리, 테두리, 윤곽선, 그림자, 그라데이션은 CSS와 같습니다. `BorderCurveContinuous`는 iOS처럼 부드럽게 둥글립니다.
 - **효과**: 필터, 마스크, 블렌드 모드, 3D 변환, 트랜지션.
-- **배경 효과**: `BackdropFilters`는 뷰 뒤를 흐리게 합니다. `GlassEffect`는 macOS와 iOS 26에서 Liquid Glass를 그리고, 다른 곳에서는 같은 방식으로 흉내 냅니다.
+- **배경 효과**: `BackdropFilters`는 뷰 뒤를 흐리게 합니다. `Glass`는 Liquid Glass를 그립니다. macOS와 iOS 26에서는 시스템의 것을, Windows와 웹에서는 NSGo의 모방을 쓰며 `Blur`, `Bezel`, `Refraction`, `Rim`으로 조정합니다. 그 밖에서는 흐림이 보입니다. `ui.Glass`는 모든 플랫폼에서 같게 보이는 유리 표면입니다.
 - `core.Zero`는 앞의 스타일이 준 길이를 0으로 만듭니다.
 
 ```go

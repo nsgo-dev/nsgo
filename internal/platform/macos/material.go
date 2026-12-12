@@ -257,7 +257,7 @@ func (v *view) fitBackdrop(vs *driver.ViewStyle) {
 
 // drawsGlass reports whether vs's backdrop is Liquid Glass, which macOS has from version 26.
 func drawsGlass(vs *driver.ViewStyle) bool {
-	return vs.Glass != driver.GlassNone && apple.Class("NSGlassEffectView") != 0
+	return vs.Glass.Kind != driver.GlassNone && apple.Class("NSGlassEffectView") != 0
 }
 
 // blursByRadius reports whether vs's backdrop is drawn by its filters, as CSS's backdrop-filter draws it: a Gaussian blur of the style's radius and its color filters as a matrix, with no glass to draw and no material for a blur. BackdropMaterial's zero value names none, so a bare blur follows its radius and an iOS material keeps AppKit's closest one; color filters without a blur draw no material, as on iOS, and change the colors behind.
@@ -330,11 +330,11 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		if p := v.overlayPanel(); p != nil {
 			keepWindowGlassActive(p.panel)
 		}
-		v.backdrop.Send(sel("setStyle:"), int(vs.Glass)-1)
+		v.backdrop.Send(sel("setStyle:"), int(vs.Glass.Kind)-1)
 		v.backdrop.Send(sel("setCornerRadius:"), float64(max(vs.CornerRadius, vs.Corners.TopLeft)))
 		interactive := false
 		if objc.Send[bool](v.backdrop, sel("respondsToSelector:"), selSetEffectIsInteractive) {
-			interactive = vs.GlassInteractive
+			interactive = vs.Glass.Interactive
 			v.backdrop.Send(selSetEffectIsInteractive, interactive)
 		}
 		v.glassInteractive = interactive

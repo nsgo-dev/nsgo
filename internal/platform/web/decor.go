@@ -29,7 +29,7 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, glassActive, d
 		c.add("outline-offset", webstyle.Px(o.Offset))
 	}
 	shadow := webstyle.Shadow(vs)
-	if vs.Glass != driver.GlassNone && !glassActive {
+	if vs.Glass.Kind != driver.GlassNone && !glassActive {
 		if rim := webstyle.GlassFallbackRim(vs, dark); rim != "" {
 			if shadow != "" {
 				shadow += ", " + rim
@@ -62,7 +62,7 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, glassActive, d
 		}
 		c.add("filter", webstyle.Filter(e.Filters))
 	}
-	if vs.Glass != driver.GlassNone {
+	if vs.Glass.Kind != driver.GlassNone {
 		if !glassActive {
 			if f := webstyle.GlassFallbackBackdrop(vs); f != "" {
 				c.add("backdrop-filter", f)

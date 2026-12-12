@@ -23,7 +23,7 @@ card := core.Style{
 - **Màu**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` xóa màu.
 - **Hình dạng**: bo góc, viền, đường bao, đổ bóng và gradient, như CSS. `BorderCurveContinuous` bo góc như iOS.
 - **Hiệu ứng**: bộ lọc, mặt nạ, chế độ hòa trộn, biến đổi 3D và chuyển tiếp.
-- **Nền phía sau**: `BackdropFilters` làm mờ những gì sau view. `GlassEffect` vẽ Liquid Glass trên macOS và iOS 26, và bản mô phỏng ở nơi khác.
+- **Nền phía sau**: `BackdropFilters` làm mờ những gì sau view. `Glass` vẽ Liquid Glass: của hệ thống trên macOS và iOS 26, bản mô phỏng của NSGo trên Windows và web, tinh chỉnh bằng `Blur`, `Bezel`, `Refraction` và `Rim`; ở nơi khác hiện lớp làm mờ. `ui.Glass` là bề mặt kính trông giống nhau trên mọi nền tảng.
 - `core.Zero` đặt độ dài về không, đè lên kiểu đã đặt giá trị.
 
 ```go

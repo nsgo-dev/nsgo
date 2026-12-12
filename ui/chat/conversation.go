@@ -225,7 +225,7 @@ func chatJumpButton(cx *core.Scope, s *ConversationState, label string, bottom f
 
 // chatGlass is the composer's surface: Liquid Glass where the system has it, else a blur of what is behind it, under tint.
 func chatGlass(tint core.Color) core.Style {
-	return core.Style{Background: tint, BackdropFilters: []core.Filter{core.Blur(24)}, GlassEffect: core.GlassRegular}
+	return core.Style{Background: tint, BackdropFilters: []core.Filter{core.Blur(24)}, Glass: core.Glass{Kind: core.GlassRegular}}
 }
 
 // chatGlassEdge is the border of a glass surface: none where the system's glass draws its own rim, keeping the surface's size, else rim, as on the watch, which draws no glass, and in a web build that runs as such a system.

@@ -280,26 +280,18 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 	}
 	defer copied.release()
 	scale := p.scale
-	m := min(b.w, b.h)
-	bezel := min(36, m/2)
+	// The material, as MyGo measured macOS 27's: larger panes blur more.
+	sh := driver.GlassShading(s.Glass, driver.Points(b.w), driver.Points(b.h), p.w.shownDark())
 	params := glassParams{
 		rect: [4]float32{0, 0, float32(pw), float32(ph)},
 		radii: [4]float32{float32(b.radii.TopLeft) * scale, float32(b.radii.TopRight) * scale,
 			float32(b.radii.BottomRight) * scale, float32(b.radii.BottomLeft) * scale},
-		p0:   [4]float32{bezel * scale, 1.6 * bezel * scale, 0.35, 1},
-		p3:   [4]float32{0, 1},
+		p0:   [4]float32{float32(sh.Bezel) * scale, float32(sh.Refraction) * scale, sh.Rim, sh.RimWidth},
+		p2:   sh.Tone,
+		p3:   [4]float32{sh.Light[0], sh.Light[1]},
 		clip: gc.sample,
 	}
-	// The material, as MyGo measured macOS 27's: larger panes blur more.
-	blur := glassBlur(s.Glass, b.w, b.h)
-	switch {
-	case s.Glass == driver.GlassClear:
-		params.p2 = [4]float32{0.125, 1.082, 1, 1}
-	case p.w.shownDark():
-		params.p2 = [4]float32{0.15, 0.51, 2, 2.2}
-	default:
-		params.p2 = [4]float32{0.541, 1, 1.2, 1}
-	}
+	blur := float32(sh.Blur)
 	if v.glass == nil {
 		v.glass = &glassView{}
 	}

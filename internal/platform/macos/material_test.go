@@ -40,7 +40,7 @@ func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
 		}
 		hostWasActive := objc.Send[bool](host, active)
 		glass := func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(80), Height: core.Pt(48), GlassEffect: core.GlassRegular}}
+			return core.View{Style: core.Style{Width: core.Pt(80), Height: core.Pt(48), Glass: core.Glass{Kind: core.GlassRegular}}}
 		}
 		hasGlass := func(s *surface) bool {
 			for _, v := range s.views {
@@ -451,7 +451,7 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 // glassContent view (which accepts first mouse and does not drag the window)
 // whose responder chain reaches the owning view so OnPress still fires, leaves
 // pressable children with their own presses, and restores normal hit testing
-// when GlassInteractive is disabled or GlassEffect is removed.
+// when Glass.Interactive is turned off or the glass is removed.
 func TestInteractiveLiquidGlassRoutesPresses(t *testing.T) {
 	onMain(func() { interactiveLiquidGlassRoutesPresses(t) })
 }
@@ -475,7 +475,7 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	var (
 		glassPresses atomic.Int32
 		childPresses atomic.Int32
-		glassSig     *core.Signal[core.GlassEffect]
+		glassSig     *core.Signal[core.GlassKind]
 		interSig     *core.Signal[bool]
 		scope        *core.Scope
 	)
@@ -494,14 +494,13 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 					},
 					StyleFunc: func() core.Style {
 						return core.Style{
-							Width:            core.Pt(200),
-							Height:           core.Pt(100),
-							CornerRadius:     16,
-							Direction:        core.Row,
-							Padding:          core.All(10),
-							Gap:              20,
-							GlassEffect:      glassSig.Get(),
-							GlassInteractive: interSig.Get(),
+							Width:        core.Pt(200),
+							Height:       core.Pt(100),
+							CornerRadius: 16,
+							Direction:    core.Row,
+							Padding:      core.All(10),
+							Gap:          20,
+							Glass:        core.Glass{Kind: glassSig.Get(), Interactive: interSig.Get()},
 						}
 					},
 					Children: []core.Node{
@@ -652,17 +651,17 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 		t.Fatalf("click on pressable child: childPresses=%d glassPresses=%d, want 1 and 2", childPresses.Load(), glassPresses.Load())
 	}
 
-	// Turning GlassInteractive off restores effectIsInteractive=false and normal hitTest.
+	// Turning Glass.Interactive off restores effectIsInteractive=false and normal hitTest.
 	scope.Post(func() { interSig.Set(false) })
 	pump(func() bool { return !glassView.glassInteractive })
 	if objc.Send[bool](glassView.backdrop, sel("effectIsInteractive")) {
 		t.Fatal("NSGlassEffectView.effectIsInteractive stayed true after disabling")
 	}
 	if got := hitAt(70, 100); got != glassView.native {
-		t.Fatalf("hitTest after GlassInteractive=false = %v, want glassView.native %v", got, glassView.native)
+		t.Fatalf("hitTest after Interactive=false = %v, want glassView.native %v", got, glassView.native)
 	}
 
-	// Re-enabling then removing GlassEffect clears the backdrop and restores normal hitTest.
+	// Re-enabling then removing the glass clears the backdrop and restores normal hitTest.
 	scope.Post(func() { interSig.Set(true) })
 	pump(func() bool { return glassView.glassInteractive })
 	if got := hitAt(70, 100); got != glassView.glassContent {
@@ -717,13 +716,13 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 		}
 		before := childFrame()
 
-		vs := driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, CornerRadius: 30}
+		vs := driver.ViewStyle{Opacity: 1, Glass: driver.Glass{Kind: driver.GlassRegular}, CornerRadius: 30}
 		button.setBackdrop(&vs)
 		if interactive() || hit(onButton) != button.native || inGlass(hit(onChild)) {
 			t.Fatalf("glass not asked to answer presses does, or holds its view's children: interactive %v, hit %v, want the view %v", interactive(), hit(onButton), button.native)
 		}
 
-		vs.GlassInteractive = true
+		vs.Glass.Interactive = true
 		button.setBackdrop(&vs)
 		if !interactive() || hit(onChild) != child.native || inGlass(child.native) {
 			t.Fatal("interactive glass of a view that does not clip takes its children, which it would cut off where they reach outside it")
@@ -767,7 +766,7 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 			t.Fatal("interactive glass does not take back the children of a view that clips them again")
 		}
 
-		vs.GlassInteractive = false
+		vs.Glass.Interactive = false
 		button.setBackdrop(&vs)
 		if interactive() || hit(onButton) != button.native || hit(onChild) != child.native || inGlass(child.native) {
 			t.Fatal("glass told to stay still goes on answering presses, taking its view's, or holding its children")
@@ -775,7 +774,7 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 		if got := childFrame(); got != before {
 			t.Fatalf("the child left the glass somewhere else: got %+v, want %+v", got, before)
 		}
-		vs.GlassInteractive = true
+		vs.Glass.Interactive = true
 		button.setBackdrop(&vs)
 		button.setBackdrop(&driver.ViewStyle{Opacity: 1})
 		if got := hit(onButton); got != button.native {

@@ -858,14 +858,13 @@ type ViewStyle struct {
 	// the function).
 	ChildPerspective Points
 	BlendMode        BlendMode
-	// Material and Glass are how iOS draws a backdrop blur, and macOS one of a material other than BackdropUltraThin or of glass.
+	// Material is how iOS draws a backdrop blur, and macOS one of a material other than BackdropUltraThin.
 	Material BackdropMaterial
 	// Elevation is Android's: how high the view floats, which casts the
 	// system's shadow under it where the style casts none.
 	Elevation Points
-	Glass     GlassEffect
-	// GlassInteractive lets Liquid Glass answer presses on platforms that support it (macOS 27 and iOS 26).
-	GlassInteractive bool
+	// Glass is the view's Liquid Glass, the system's or the imitation.
+	Glass Glass
 	// Effects are shadows, gradients, filters and masks, nil without any.
 	Effects *Effects
 	// Transition, when it has a duration, animates the change from the

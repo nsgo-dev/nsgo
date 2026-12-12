@@ -23,7 +23,7 @@ card := core.Style{
 - **Warna**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` menghapusnya.
 - **Bentuk**: sudut, garis tepi, outline, bayangan, dan gradien, seperti CSS. `BorderCurveContinuous` membulatkan sudut seperti iOS.
 - **Efek**: filter, mask, mode blend, transformasi 3D, dan transisi.
-- **Latar belakang**: `BackdropFilters` memburamkan yang ada di belakang view. `GlassEffect` menggambar Liquid Glass di macOS dan iOS 26, dan tiruannya di tempat lain.
+- **Latar belakang**: `BackdropFilters` memburamkan yang ada di belakang view. `Glass` menggambar Liquid Glass: milik sistem di macOS dan iOS 26, tiruan NSGo di Windows dan web yang disetel `Blur`, `Bezel`, `Refraction`, dan `Rim`; di tempat lain blurnya yang tampil. `ui.Glass` adalah permukaan kaca yang tampak sama di setiap platform.
 - `core.Zero` menyetel panjang menjadi kosong di atas gaya yang memberinya nilai.
 
 ```go

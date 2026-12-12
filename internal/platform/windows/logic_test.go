@@ -2755,7 +2755,7 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	card1 := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+		style: driver.ViewStyle{Opacity: 1, Glass: driver.Glass{Kind: driver.GlassRegular}, Background: driver.RGBA(0xffffff, 0.25)},
 	}
 	child1 := &view{
 		id: 3, kind: driver.KindView, parent: card1,
@@ -2765,7 +2765,7 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	card2 := &view{
 		id: 4, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 460, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+		style: driver.ViewStyle{Opacity: 1, Glass: driver.Glass{Kind: driver.GlassRegular}, Background: driver.RGBA(0xffffff, 0.25)},
 	}
 	blurCard := &view{
 		id: 5, kind: driver.KindView, parent: root,

@@ -23,7 +23,7 @@ card := core.Style{
 - **色**：`core.RGB`、`core.RGBA`、`core.ParseColor`。`core.Transparent` で消します。
 - **形**：角丸、ボーダー、アウトライン、影、グラデーションは CSS と同じです。`BorderCurveContinuous` は iOS のように滑らかに角を丸めます。
 - **効果**：フィルター、マスク、ブレンドモード、3D 変形、トランジション。
-- **背景効果**：`BackdropFilters` はビューの背後をぼかします。`GlassEffect` は macOS と iOS 26 で Liquid Glass を描き、ほかでは同じように模倣します。
+- **背景効果**：`BackdropFilters` はビューの背後をぼかします。`Glass` は Liquid Glass を描きます。macOS と iOS 26 ではシステムのもの、Windows と Web では NSGo の模倣で、`Blur`、`Bezel`、`Refraction`、`Rim` で調整します。ほかではぼかしが表示されます。`ui.Glass` はどのプラットフォームでも同じに見えるガラスの面です。
 - `core.Zero` は、前のスタイルが与えた長さをゼロにします。
 
 ```go

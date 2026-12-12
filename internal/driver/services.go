@@ -578,7 +578,7 @@ func Painted(kind ViewKind, style *ViewStyle, events EventMask, drag WindowDrag)
 	default:
 		return true
 	}
-	if style.Background&0xff != 0 || style.Glass != GlassNone {
+	if style.Background&0xff != 0 || style.Glass.Kind != GlassNone {
 		return true
 	}
 	if style.Borders == (Edges{}) {

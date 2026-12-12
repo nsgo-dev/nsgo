@@ -509,7 +509,7 @@ func filtersCard(cx *core.Scope) core.Node {
 				return core.Style{Background: ui.Alpha(colors.Surface(), 0.4), BackdropFilters: []core.Filter{core.Blur(8)}}
 			}),
 			pane("glass", func() core.Style {
-				return core.Style{Background: ui.Alpha(colors.Surface(), 0.3), BackdropFilters: []core.Filter{core.Blur(12)}, GlassEffect: core.GlassRegular, CornerRadius: 24}
+				return core.Style{Background: ui.Alpha(colors.Surface(), 0.3), BackdropFilters: []core.Filter{core.Blur(12)}, Glass: core.Glass{Kind: core.GlassRegular}, CornerRadius: 24}
 			}),
 			pane("masked", func() core.Style {
 				return core.Style{Background: colors.Info(), Mask: &core.Gradient{Angle: 90, Stops: []core.ColorStop{{Color: core.RGB(0)}, {Color: 0}}}}

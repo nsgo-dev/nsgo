@@ -80,7 +80,7 @@ func (n *node) topBackgroundAt(depth int) (Color, bool) {
 	if width <= 0 || n.sent.frame.Size.Height <= 0 {
 		return 0, false
 	}
-	if vs.Opacity < 1 || vs.Transform != (driver.Transform{}) || vs.Material != 0 || vs.Glass != 0 ||
+	if vs.Opacity < 1 || vs.Transform != (driver.Transform{}) || vs.Material != 0 || vs.Glass.Kind != 0 ||
 		vs.Effects != nil && (len(vs.Effects.Gradients) > 0 || len(vs.Effects.Filters) > 0 || len(vs.Effects.BackdropFilters) > 0) {
 		return 0, true
 	}

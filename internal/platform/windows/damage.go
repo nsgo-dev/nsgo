@@ -245,7 +245,7 @@ func (m *measuring) recordBackdrop(v *view, s *driver.ViewStyle, world matrix, s
 		m.dropBackdrop(v)
 		return
 	}
-	hasGlass := s.Glass != driver.GlassNone
+	hasGlass := s.Glass.Kind != driver.GlassNone
 	hasBackdrop := s.Effects != nil && len(s.Effects.BackdropFilters) > 0
 	hasEdges := false
 	if v.kind == driver.KindScroll {

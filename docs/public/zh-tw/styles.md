@@ -23,7 +23,7 @@ card := core.Style{
 - **顏色**：`core.RGB`、`core.RGBA`、`core.ParseColor`；`core.Transparent` 清除顏色。
 - **形狀**：圓角、邊框、描邊、陰影和漸變，與 CSS 相同。`BorderCurveContinuous` 像 iOS 那樣圓滑過渡。
 - **效果**：濾鏡、遮罩、混合模式、3D 變換和過渡。
-- **背景效果**：`BackdropFilters` 模糊檢視後面的內容。`GlassEffect` 在 macOS 和 iOS 26 上繪製液態玻璃，其他平台模仿同樣的效果。
+- **背景效果**：`BackdropFilters` 模糊檢視後面的內容。`Glass` 繪製液態玻璃：macOS 和 iOS 26 上用系統玻璃，Windows 和 Web 上用 NSGo 的模擬玻璃，可用 `Blur`、`Bezel`、`Refraction` 和 `Rim` 調整；其他平台顯示模糊。`ui.Glass` 是各平台外觀一致的玻璃表面。
 - `core.Zero` 把長度設為零，覆蓋之前樣式給出的值。
 
 ```go

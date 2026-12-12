@@ -118,10 +118,10 @@ func TestGlassFallbackWhenUnsupported(t *testing.T) {
 	rootStyle := driver.DefaultViewStyle
 	rootStyle.Background = driver.RGB(0x204080)
 	bareGlass := driver.DefaultViewStyle
-	bareGlass.Glass = driver.GlassRegular
+	bareGlass.Glass = driver.Glass{Kind: driver.GlassRegular}
 	bareGlass.CornerRadius = 16
 	explicitGlass := driver.DefaultViewStyle
-	explicitGlass.Glass = driver.GlassRegular
+	explicitGlass.Glass = driver.Glass{Kind: driver.GlassRegular}
 	explicitGlass.Background = driver.RGBA(0xffffff, 0.6)
 	explicitGlass.Effects = &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 24}}}
 
@@ -194,7 +194,7 @@ func TestGlassShaderRendering(t *testing.T) {
 	blueStyle := driver.DefaultViewStyle
 	blueStyle.Background = driver.RGB(0x0000ff)
 	glassStyle := driver.DefaultViewStyle
-	glassStyle.Glass = driver.GlassRegular
+	glassStyle.Glass = driver.Glass{Kind: driver.GlassRegular}
 	glassStyle.CornerRadius = 16
 	glassStyle.Background = driver.RGBA(0x0080ff, 0.15)
 	childStyle := driver.DefaultViewStyle
@@ -285,7 +285,7 @@ func TestGlassShaderRendering(t *testing.T) {
 	// GlassClear switches to the clear tone curve (less tone lift/blur).
 	beforeClear := s.glass.paintCount
 	clearStyle := glassStyle
-	clearStyle.Glass = driver.GlassClear
+	clearStyle.Glass = driver.Glass{Kind: driver.GlassClear}
 	clearStyle.Background = 0
 	s.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemViewStyle, ID: 4, ViewStyle: &clearStyle},
@@ -306,7 +306,7 @@ func TestGlassWithNestedCanvasesNoHang(t *testing.T) {
 	rootStyle := driver.DefaultViewStyle
 	rootStyle.Background = driver.RGB(0x101010)
 	glassStyle := driver.DefaultViewStyle
-	glassStyle.Glass = driver.GlassClear
+	glassStyle.Glass = driver.Glass{Kind: driver.GlassClear}
 	glassStyle.CornerRadius = 12
 
 	// 100x100 drawing at DPR=2 produces a 200x200 bitmap (larger than Chrome's drawElementImage software canvas threshold, verifying manual canvas compositing).
@@ -411,7 +411,7 @@ func TestGlassUnsafeAncestorFallsBackWithoutHang(t *testing.T) {
 	}
 
 	glassStyle := driver.DefaultViewStyle
-	glassStyle.Glass = driver.GlassRegular
+	glassStyle.Glass = driver.Glass{Kind: driver.GlassRegular}
 	glassStyle.CornerRadius = 12
 
 	s.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
@@ -460,7 +460,7 @@ func TestGlassOverlayOrderAndTeardown(t *testing.T) {
 	rootStyle := driver.DefaultViewStyle
 	rootStyle.Background = driver.RGB(0x203040)
 	glassStyle := driver.DefaultViewStyle
-	glassStyle.Glass = driver.GlassRegular
+	glassStyle.Glass = driver.Glass{Kind: driver.GlassRegular}
 	glassStyle.CornerRadius = 12
 	overlayStyle := driver.DefaultViewStyle
 	overlayStyle.Background = driver.RGB(0xff00ff)
@@ -488,7 +488,7 @@ func TestGlassOverlayOrderAndTeardown(t *testing.T) {
 		t.Errorf("overlay pixel above glass = %v, want magenta (255,0,255)", ovPx)
 	}
 
-	// Clearing GlassEffect tears down the stage and restores s.root.el cleanly.
+	// Clearing the glass tears down the stage and restores s.root.el cleanly.
 	plain := driver.DefaultViewStyle
 	s.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &plain},

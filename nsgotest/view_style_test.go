@@ -13,7 +13,7 @@ func TestMountedStylesKeepValuesAndSharedAppResources(t *testing.T) {
 	cursor := &core.CustomCursor{Hotspot: core.Point{X: 2, Y: 3}, Fallback: core.CursorText}
 	native := driver.ViewStyle{Background: core.RGB(0xffffff), Opacity: 0.8, CornerRadius: 20,
 		BorderWidth: 4, BorderColor: core.RGB(0), Transform: core.Transform{TranslateX: 4, TranslateY: 5},
-		Effects: effects, CursorImage: cursor, Elevation: 7, Glass: core.GlassRegular}
+		Effects: effects, CursorImage: cursor, Elevation: 7, Glass: core.Glass{Kind: core.GlassRegular}}
 	model := &App{t: t, Clock: core.NewManualClock(time.Unix(0, 0)), views: map[driver.NodeID]*View{}}
 	model.apply(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
@@ -21,7 +21,7 @@ func TestMountedStylesKeepValuesAndSharedAppResources(t *testing.T) {
 	}})
 	got := model.views[1].Style
 	native.Opacity, native.Transform.TranslateX = 0.1, 90
-	if got.Opacity != 0.8 || got.Transform.TranslateX != 4 || got.Elevation != 7 || got.Glass != core.GlassRegular {
+	if got.Opacity != 0.8 || got.Transform.TranslateX != 4 || got.Elevation != 7 || got.Glass.Kind != core.GlassRegular {
 		t.Fatalf("mounted style changed: %+v", got)
 	}
 	if got.Effects != effects || got.CursorImage != cursor {

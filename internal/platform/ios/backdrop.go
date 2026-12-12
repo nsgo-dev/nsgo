@@ -39,7 +39,7 @@ func chooseBackdrop(vs *driver.ViewStyle, hasGlass bool) backdropMode {
 	if vs == nil {
 		return backdropNone
 	}
-	if vs.Glass != driver.GlassNone && hasGlass {
+	if vs.Glass.Kind != driver.GlassNone && hasGlass {
 		return backdropGlass
 	}
 	if vs.Effects == nil {

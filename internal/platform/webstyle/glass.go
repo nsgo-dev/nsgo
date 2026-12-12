@@ -19,7 +19,7 @@ type GlassUniforms struct {
 
 // ComputeGlassUniforms computes the Liquid Glass shader parameters for a box of w by h CSS points at device pixel scale. It returns false when vs has no glass effect or the box has no area.
 func ComputeGlassUniforms(vs *driver.ViewStyle, w, h, scale float32, dark bool) (GlassUniforms, bool) {
-	if vs == nil || vs.Glass == driver.GlassNone || w <= 0 || h <= 0 {
+	if vs == nil || vs.Glass.Kind == driver.GlassNone || w <= 0 || h <= 0 {
 		return GlassUniforms{}, false
 	}
 	if scale <= 0 {
@@ -35,8 +35,7 @@ func ComputeGlassUniforms(vs *driver.ViewStyle, w, h, scale float32, dark bool) 
 		corners = driver.AllCorners(vs.CornerRadius)
 	}
 	corners = corners.Fit(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
-	m := min(w, h)
-	bezel := min(36, m/2)
+	sh := driver.GlassShading(vs.Glass, driver.Points(w), driver.Points(h), dark)
 	u := GlassUniforms{
 		Rect: [4]float32{0, 0, pw, ph},
 		Radii: [4]float32{
@@ -45,29 +44,19 @@ func ComputeGlassUniforms(vs *driver.ViewStyle, w, h, scale float32, dark bool) 
 			float32(corners.BottomRight) * scale,
 			float32(corners.BottomLeft) * scale,
 		},
-		P0: [4]float32{bezel * scale, 1.6 * bezel * scale, 0.35, 1},
-		P3: [4]float32{0, 1, 0, 0},
+		P0:   [4]float32{float32(sh.Bezel) * scale, float32(sh.Refraction) * scale, sh.Rim, sh.RimWidth},
+		P2:   sh.Tone,
+		P3:   [4]float32{sh.Light[0], sh.Light[1], 0, 0},
+		Blur: float32(sh.Blur),
 	}
 	if vs.Background != 0 {
 		r, g, b, a := vs.Background.Components()
 		u.P1 = [4]float32{float32(r), float32(g), float32(b), float32(a)}
 	}
-	// Larger panes blur more, matching Windows' glass.go.
-	blur := min(max(m*0.035, 1), 10)
-	switch {
-	case vs.Glass == driver.GlassClear:
-		blur = 1
-		u.P2 = [4]float32{0.125, 1.082, 1, 1}
-	case dark:
-		u.P2 = [4]float32{0.15, 0.51, 2, 2.2}
-	default:
-		u.P2 = [4]float32{0.541, 1, 1.2, 1}
-	}
-	u.Blur = blur
 	return u, true
 }
 
-// GlassFallbackBackdrop returns the CSS backdrop-filter for a glass view when the glass shader is unavailable: the style's own BackdropFilters when set, else a material blur matching GlassEffect.
+// GlassFallbackBackdrop returns the CSS backdrop-filter for a glass view when the glass shader is unavailable: the style's own BackdropFilters when set, else a material blur matching the glass kind.
 func GlassFallbackBackdrop(vs *driver.ViewStyle) string {
 	if vs == nil {
 		return ""
@@ -77,7 +66,7 @@ func GlassFallbackBackdrop(vs *driver.ViewStyle) string {
 			return f
 		}
 	}
-	switch vs.Glass {
+	switch vs.Glass.Kind {
 	case driver.GlassClear:
 		return "blur(2px) saturate(1.2)"
 	case driver.GlassRegular:
@@ -87,7 +76,7 @@ func GlassFallbackBackdrop(vs *driver.ViewStyle) string {
 	}
 }
 
-// GlassFallbackTint returns the CSS background-color for a glass view falling back to CSS: the view's own Background when set, else a subtle translucent tint matching GlassEffect and appearance.
+// GlassFallbackTint returns the CSS background-color for a glass view falling back to CSS: the view's own Background when set, else a subtle translucent tint matching the glass kind and appearance.
 func GlassFallbackTint(vs *driver.ViewStyle, dark bool) string {
 	if vs == nil {
 		return ""
@@ -95,7 +84,7 @@ func GlassFallbackTint(vs *driver.ViewStyle, dark bool) string {
 	if vs.Background != 0 {
 		return Fill(vs.Background)
 	}
-	switch vs.Glass {
+	switch vs.Glass.Kind {
 	case driver.GlassClear:
 		if dark {
 			return "rgba(255,255,255,0.06)"
@@ -113,7 +102,7 @@ func GlassFallbackTint(vs *driver.ViewStyle, dark bool) string {
 
 // GlassFallbackRim returns a subtle inset specular rim box-shadow for a glass view falling back to CSS, or "" when vs has no glass effect.
 func GlassFallbackRim(vs *driver.ViewStyle, dark bool) string {
-	if vs == nil || vs.Glass == driver.GlassNone {
+	if vs == nil || vs.Glass.Kind == driver.GlassNone {
 		return ""
 	}
 	if dark {
@@ -153,7 +142,7 @@ func GlassUnsafeAncestor(vs *driver.ViewStyle) bool {
 	if vs == nil {
 		return false
 	}
-	if vs.Glass != driver.GlassNone || vs.BlendMode != driver.BlendNormal {
+	if vs.Glass.Kind != driver.GlassNone || vs.BlendMode != driver.BlendNormal {
 		return true
 	}
 	if e := vs.Effects; e != nil {

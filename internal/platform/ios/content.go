@@ -515,9 +515,9 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	var effect objc.ID
 	interactive := false
 	if next == backdropGlass {
-		effect = objc.ID(apple.Class("UIGlassEffect")).Send(sel("effectWithStyle:"), int(vs.Glass)-1)
+		effect = objc.ID(apple.Class("UIGlassEffect")).Send(sel("effectWithStyle:"), int(vs.Glass.Kind)-1)
 		if objc.Send[bool](effect, sel("respondsToSelector:"), selSetInteractive) {
-			interactive = vs.GlassInteractive
+			interactive = vs.Glass.Interactive
 			effect.Send(selSetInteractive, interactive)
 		}
 	} else {

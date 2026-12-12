@@ -47,13 +47,10 @@ type backdropRegion struct {
 	read  rect
 }
 
-// glassBlur returns the Gaussian blur standard deviation in DIPs for a Liquid
-// Glass view of width w and height h.
-func glassBlur(kind driver.GlassEffect, w, h float32) float32 {
-	if kind == driver.GlassClear {
-		return 1
-	}
-	return min(max(min(w, h)*0.035, 1), 10)
+// glassBlur returns the Gaussian blur standard deviation in DIPs for Liquid
+// Glass g over a view of width w and height h.
+func glassBlur(g driver.Glass, w, h float32) float32 {
+	return float32(driver.GlassShading(g, driver.Points(w), driver.Points(h), false).Blur)
 }
 
 // expandBackdropRects grows merged damage rectangles to account for views that

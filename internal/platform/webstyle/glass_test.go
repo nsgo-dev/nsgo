@@ -13,7 +13,7 @@ func TestComputeGlassUniforms(t *testing.T) {
 		t.Fatal("GlassNone returned ok")
 	}
 	reg := driver.DefaultViewStyle
-	reg.Glass = driver.GlassRegular
+	reg.Glass = driver.Glass{Kind: driver.GlassRegular}
 	reg.CornerRadius = 16
 	reg.Background = driver.RGBA(0x2080ff, 0.4)
 	if _, ok := ComputeGlassUniforms(&reg, 0, 60, 2, false); ok {
@@ -50,7 +50,7 @@ func TestComputeGlassUniforms(t *testing.T) {
 	}
 
 	clr := reg
-	clr.Glass = driver.GlassClear
+	clr.Glass = driver.Glass{Kind: driver.GlassClear}
 	clr.Corners = driver.Corners{TopLeft: 100, TopRight: 100, BottomRight: 100, BottomLeft: 100}
 	cu, ok := ComputeGlassUniforms(&clr, 100, 60, 1, true)
 	if !ok {
@@ -74,7 +74,7 @@ func TestGlassFallbackHelpers(t *testing.T) {
 	}
 
 	reg := driver.DefaultViewStyle
-	reg.Glass = driver.GlassRegular
+	reg.Glass = driver.Glass{Kind: driver.GlassRegular}
 	if got := GlassFallbackBackdrop(&reg); got == "" {
 		t.Error("bare GlassRegular needs fallback backdrop-filter")
 	}
@@ -100,7 +100,7 @@ func TestGlassFallbackHelpers(t *testing.T) {
 	}
 
 	clr := driver.DefaultViewStyle
-	clr.Glass = driver.GlassClear
+	clr.Glass = driver.Glass{Kind: driver.GlassClear}
 	if got := GlassFallbackBackdrop(&clr); got == "" || got == GlassFallbackBackdrop(&reg) {
 		t.Errorf("GlassClear fallback = %q", got)
 	}
@@ -161,7 +161,7 @@ func TestGlassUnsafeAncestor(t *testing.T) {
 	}
 
 	nestedGlass := driver.DefaultViewStyle
-	nestedGlass.Glass = driver.GlassRegular
+	nestedGlass.Glass = driver.Glass{Kind: driver.GlassRegular}
 	if !GlassUnsafeAncestor(&nestedGlass) {
 		t.Error("nested glass should be unsafe")
 	}

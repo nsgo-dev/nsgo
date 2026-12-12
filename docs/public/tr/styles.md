@@ -23,7 +23,7 @@ card := core.Style{
 - **Renkler**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` bir rengi temizler.
 - **Şekiller**: CSS'teki gibi köşeler, kenarlıklar, dış çizgiler, gölgeler ve gradyanlar. `BorderCurveContinuous` köşeleri iOS gibi yuvarlar.
 - **Efektler**: filtreler, maskeler, karışım modları, 3B dönüşümler ve geçişler.
-- **Arka planlar**: `BackdropFilters` bir görünümün arkasındakini bulanıklaştırır. `GlassEffect`, macOS ve iOS 26'da Liquid Glass, başka yerlerde bir taklidini çizer.
+- **Arka planlar**: `BackdropFilters` bir görünümün arkasındakini bulanıklaştırır. `Glass` Liquid Glass çizer: macOS ve iOS 26'da sistemin camını, Windows ve web'de `Blur`, `Bezel`, `Refraction` ve `Rim` ile ayarlanan NSGo taklidini; başka yerlerde bulanıklık görünür. `ui.Glass`, her platformda aynı görünen bir cam yüzeydir.
 - `core.Zero`, uzunluk veren bir stilin üstünde uzunluğu sıfırlar.
 
 ```go

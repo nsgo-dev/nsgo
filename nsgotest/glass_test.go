@@ -20,18 +20,17 @@ func TestGlassInteractiveStyleAndPress(t *testing.T) {
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{
-					Width:            core.Pt(120),
-					Height:           core.Pt(44),
-					GlassEffect:      core.GlassRegular,
-					GlassInteractive: interactive.Get(),
+					Width:  core.Pt(120),
+					Height: core.Pt(44),
+					Glass:  core.Glass{Kind: core.GlassRegular, Interactive: interactive.Get()},
 				}
 			},
 			Children: []core.Node{core.Text{Content: "Tap"}},
 		}
 	})
 	v := app.Find("id:glass-btn")
-	if v.Style.Glass != core.GlassRegular || !v.Style.GlassInteractive {
-		t.Fatalf("initial style = %+v, want GlassRegular + GlassInteractive", v.Style)
+	if v.Style.Glass != (core.Glass{Kind: core.GlassRegular, Interactive: true}) {
+		t.Fatalf("initial style = %+v, want interactive regular glass", v.Style)
 	}
 	app.Press("id:glass-btn")
 	if presses != 1 {
@@ -40,7 +39,7 @@ func TestGlassInteractiveStyleAndPress(t *testing.T) {
 	app.Post(func() { interactive.Set(false) })
 	app.Settle()
 	v = app.Find("id:glass-btn")
-	if v.Style.Glass != core.GlassRegular || v.Style.GlassInteractive {
-		t.Fatalf("after disable: style = %+v, want GlassRegular + !GlassInteractive", v.Style)
+	if v.Style.Glass != (core.Glass{Kind: core.GlassRegular}) {
+		t.Fatalf("after disable: style = %+v, want regular glass", v.Style)
 	}
 }

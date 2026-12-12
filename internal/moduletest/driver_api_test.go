@@ -25,7 +25,7 @@ func allowedPublicDriverType(name string) bool {
 		"FillRule", "Filter", "FilterKind", "Font",
 		"FontExtent", "FontVariant", "FontWeight", "FrontmostAppInfo",
 		"GameAchievement", "GameIdentityProof", "GamePlayer", "GamePlayerScope", "GameScoreEntry",
-		"GameServices", "GameTimeScope", "Geometry", "GesturePhase", "GlassEffect", "Gradient",
+		"GameServices", "GameTimeScope", "Geometry", "GesturePhase", "Glass", "GlassKind", "Gradient",
 		"GradientCorner", "GradientExtent", "GradientKind", "GradientPaint",
 		"GradientSpread", "GradientStop", "HapticEvent", "HapticPattern", "HeaderSystemItem", "HingeState",
 		"HotKeyState", "Idiom", "MiniProgramAPI", "ImageColorSpace", "ImageSampling", "ImageScales", "ImageSource",

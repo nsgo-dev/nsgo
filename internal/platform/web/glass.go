@@ -472,7 +472,7 @@ func (s *surface) pixelRatio() float64 {
 
 // syncGlassView registers or unregisters v when its ViewStyle changes and marks the glass stage dirty for the end of the mount batch.
 func (s *surface) syncGlassView(v *view) {
-	want := v.viewStyle().Glass != driver.GlassNone
+	want := v.viewStyle().Glass.Kind != driver.GlassNone
 	if !want && (s.glass == nil || !s.glass.views[v]) {
 		// An ancestor of a glass view may have changed blend/mask/opacity.
 		if s.glass != nil && len(s.glass.views) > 0 {
@@ -537,7 +537,7 @@ func (s *surface) glassEligible(v *view) bool {
 		return false
 	}
 	vs := *v.viewStyle()
-	if vs.Glass == driver.GlassNone || vs.Hidden || vs.Opacity <= 0 {
+	if vs.Glass.Kind == driver.GlassNone || vs.Hidden || vs.Opacity <= 0 {
 		return false
 	}
 	if !v.el.Get("isConnected").Bool() || !s.root.el.Call("contains", v.el).Bool() {

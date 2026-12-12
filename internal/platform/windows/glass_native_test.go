@@ -106,7 +106,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 					frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 160}},
 					style: driver.ViewStyle{
 						Opacity:      1,
-						Glass:        driver.GlassRegular,
+						Glass:        driver.Glass{Kind: driver.GlassRegular},
 						CornerRadius: 16,
 					},
 				}
@@ -292,7 +292,7 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 	glass := &view{
 		id: 4, kind: driver.KindView, parent: card,
 		frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 160}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, CornerRadius: 16},
+		style: driver.ViewStyle{Opacity: 1, Glass: driver.Glass{Kind: driver.GlassRegular}, CornerRadius: 16},
 	}
 	defer func() { glass.glass.release() }()
 	dot := &view{
@@ -413,7 +413,7 @@ func TestTransparentPanelClippedGlassLive(t *testing.T) {
 													Width:        core.Pt(200),
 													Height:       core.Pt(160),
 													CornerRadius: 16,
-													GlassEffect:  core.GlassRegular,
+													Glass:        core.Glass{Kind: core.GlassRegular},
 												},
 											},
 										},

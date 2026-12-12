@@ -133,7 +133,7 @@ func TestPartialBorderShowsOverABackdrop(t *testing.T) {
 				case "material":
 					v.IOS.BackdropMaterial = core.BackdropRegular
 				case "glass":
-					v.Style.GlassEffect = core.GlassRegular
+					v.Style.Glass = core.Glass{Kind: core.GlassRegular}
 				}
 				return core.View{Style: core.Style{Background: core.RGB(0x2050c0), Padding: core.All(50)}, Children: []core.Node{v}}
 			}, nsgotest.Size(width, height))

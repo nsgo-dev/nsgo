@@ -427,7 +427,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 				frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 160}},
 				style: driver.ViewStyle{
 					Opacity:      1,
-					Glass:        driver.GlassRegular,
+					Glass:        driver.Glass{Kind: driver.GlassRegular},
 					Background:   tc.bg,
 					CornerRadius: 16,
 				},
@@ -451,7 +451,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 				frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 20}, Size: driver.Size{Width: 160, Height: 160}},
 				style: driver.ViewStyle{
 					Opacity:      1,
-					Glass:        driver.GlassRegular,
+					Glass:        driver.Glass{Kind: driver.GlassRegular},
 					Background:   tc.bg,
 					CornerRadius: 16,
 				},

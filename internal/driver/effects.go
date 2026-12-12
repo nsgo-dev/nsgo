@@ -238,15 +238,102 @@ const (
 	BackdropChrome
 )
 
-// GlassEffect is Apple's Liquid Glass, drawn in place of the backdrop
-// blur where the system has it (iOS and macOS 26).
-type GlassEffect uint8
+// GlassKind is which Liquid Glass a view draws, none by default.
+type GlassKind uint8
 
 const (
-	GlassNone GlassEffect = iota
+	GlassNone GlassKind = iota
 	GlassRegular
 	GlassClear
 )
+
+// Glass is Liquid Glass drawn in place of the backdrop blur: the system's
+// on macOS and iOS 26, and NSGo's imitation on Windows and the web, a
+// shader that blurs what is behind, bends it through the edges as a lens
+// does and lights the rim. Blur, Bezel, Refraction and Rim tune the
+// imitation, the system drawing its own; zero picks the default
+// GlassShading derives from the box.
+type Glass struct {
+	Kind GlassKind
+	// Interactive turns on the system's press response (macOS 27 and
+	// iOS 26).
+	Interactive bool
+	// Blur is the backdrop blur's standard deviation.
+	Blur Points
+	// Bezel is how far in from the edge the lens bends what is behind.
+	Bezel Points
+	// Refraction is how far the lens moves what is behind at the edge,
+	// as a multiple of the bezel.
+	Refraction float32
+	// Rim is the rim light's strength, from 0 to 1.
+	Rim float32
+}
+
+// MergeGlass returns g with what o sets.
+func MergeGlass(g, o Glass) Glass {
+	if o.Kind != GlassNone {
+		g.Kind = o.Kind
+	}
+	g.Interactive = g.Interactive || o.Interactive
+	if o.Blur != 0 {
+		g.Blur = o.Blur
+	}
+	if o.Bezel != 0 {
+		g.Bezel = o.Bezel
+	}
+	if o.Refraction != 0 {
+		g.Refraction = o.Refraction
+	}
+	if o.Rim != 0 {
+		g.Rim = o.Rim
+	}
+	return g
+}
+
+// GlassShade is what the imitation's shader draws a w by h box with, in
+// points: Glass's values or their defaults, and the material's tone.
+type GlassShade struct {
+	Blur, Bezel, Refraction Points
+	Rim, RimWidth           float32
+	// Tone maps what is behind to the glass's lightness: low, high,
+	// curve and saturation, as MyGo measured macOS 27's.
+	Tone [4]float32
+	// Light is the rim light's direction.
+	Light [2]float32
+}
+
+// GlassShading returns how the imitation draws g over a w by h box: by
+// default larger panes blur more and bend through a wider bezel, and
+// clear glass barely blurs.
+func GlassShading(g Glass, w, h Points, dark bool) GlassShade {
+	m := min(w, h)
+	s := GlassShade{Bezel: min(36, m/2), Rim: 0.35, RimWidth: 1, Light: [2]float32{0, 1}}
+	refraction := float32(1.6)
+	s.Blur = min(max(m*0.035, 1), 10)
+	switch {
+	case g.Kind == GlassClear:
+		s.Blur = 1
+		s.Tone = [4]float32{0.125, 1.082, 1, 1}
+	case dark:
+		s.Tone = [4]float32{0.15, 0.51, 2, 2.2}
+	default:
+		s.Tone = [4]float32{0.541, 1, 1.2, 1}
+	}
+	if g.Blur > 0 {
+		s.Blur = g.Blur
+	}
+	if g.Bezel > 0 {
+		s.Bezel = min(g.Bezel, max(m/2, 0))
+	}
+	if g.Refraction > 0 {
+		refraction = g.Refraction
+	}
+	if g.Rim > 0 {
+		s.Rim = min(g.Rim, 1)
+	}
+	s.Refraction = s.Bezel * Points(refraction)
+	return s
+}
 
 // Effects are the rarer parts of a view's look. They travel behind a
 // pointer, so ViewStyle stays comparable: the core sends the same

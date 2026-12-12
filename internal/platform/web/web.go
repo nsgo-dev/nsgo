@@ -2479,9 +2479,9 @@ func viewCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.Vie
 		c.add("display", "none")
 	}
 	switch {
-	case vs.Glass != driver.GlassNone && glassActive:
+	case vs.Glass.Kind != driver.GlassNone && glassActive:
 		// The glass shader draws vs.Background as its tint.
-	case vs.Glass != driver.GlassNone:
+	case vs.Glass.Kind != driver.GlassNone:
 		c.add("background-color", webstyle.GlassFallbackTint(vs, dark))
 	default:
 		c.add("background-color", webstyle.Fill(vs.Background))

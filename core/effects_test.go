@@ -351,48 +351,46 @@ func TestAbsoluteViewsReachPastStaticParents(t *testing.T) {
 	}
 }
 
-func TestGlassInteractiveMergeAndCommit(t *testing.T) {
-	base := Style{GlassEffect: GlassRegular}
-	merged := base.Merge(Style{GlassInteractive: true})
-	if merged.GlassEffect != GlassRegular || !merged.GlassInteractive {
-		t.Fatalf("merged = %+v, want GlassRegular + GlassInteractive", merged)
+func TestGlassMergeAndCommit(t *testing.T) {
+	base := Style{Glass: Glass{Kind: GlassRegular, Blur: 6}}
+	merged := base.Merge(Style{Glass: Glass{Interactive: true, Rim: 0.5}})
+	if want := (Glass{Kind: GlassRegular, Interactive: true, Blur: 6, Rim: 0.5}); merged.Glass != want {
+		t.Fatalf("merged = %+v, want %+v", merged.Glass, want)
 	}
-	// Merging a style that leaves GlassInteractive unset keeps it true.
+	// Merging a style that leaves Glass unset keeps it.
 	kept := merged.Merge(Style{CornerRadius: 12})
-	if !kept.GlassInteractive || kept.CornerRadius != 12 {
-		t.Fatalf("kept = %+v, want GlassInteractive preserved", kept)
+	if kept.Glass != merged.Glass || kept.CornerRadius != 12 {
+		t.Fatalf("kept = %+v, want the glass preserved", kept)
 	}
-	if vs := kept.viewStyle(Size{Width: 100, Height: 40}, 0, false); vs.Glass != driver.GlassRegular || !vs.GlassInteractive {
-		t.Fatalf("viewStyle = %+v, want GlassRegular + GlassInteractive", vs)
+	if vs := kept.viewStyle(Size{Width: 100, Height: 40}, 0, false); vs.Glass != merged.Glass {
+		t.Fatalf("viewStyle glass = %+v, want %+v", vs.Glass, merged.Glass)
 	}
 
-	var interactive *Signal[bool]
-	var glass *Signal[GlassEffect]
+	var glass *Signal[Glass]
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
-		glass = NewSignal(cx, GlassRegular)
-		interactive = NewSignal(cx, true)
+		glass = NewSignal(cx, Glass{Kind: GlassRegular, Interactive: true})
 		return View{TestID: "glass", StyleFunc: func() Style {
-			return Style{Width: Pt(120), Height: Pt(44), GlassEffect: glass.Get(), GlassInteractive: interactive.Get()}
+			return Style{Width: Pt(120), Height: Pt(44), Glass: glass.Get()}
 		}}
 	})
 	b := h.commit()
 	id := h.find("glass").id
-	if vs := viewStyles(b)[id]; vs == nil || vs.Glass != driver.GlassRegular || !vs.GlassInteractive {
-		t.Fatalf("initial viewStyle = %+v, want GlassRegular + GlassInteractive", vs)
+	if vs := viewStyles(b)[id]; vs == nil || vs.Glass != (Glass{Kind: GlassRegular, Interactive: true}) {
+		t.Fatalf("initial viewStyle = %+v, want interactive regular glass", vs)
 	}
 	// Unchanged recommit emits no ItemViewStyle.
 	if vs := viewStyles(h.commit())[id]; vs != nil {
 		t.Fatalf("unchanged commit emitted viewStyle %+v", vs)
 	}
-	// Toggling GlassInteractive off emits an updated ItemViewStyle.
-	interactive.Set(false)
-	if vs := viewStyles(h.commit())[id]; vs == nil || vs.Glass != driver.GlassRegular || vs.GlassInteractive {
-		t.Fatalf("after interactive=false: viewStyle = %+v, want GlassRegular + !GlassInteractive", vs)
+	// Tuning the imitation emits an updated ItemViewStyle.
+	glass.Set(Glass{Kind: GlassRegular, Refraction: 2})
+	if vs := viewStyles(h.commit())[id]; vs == nil || vs.Glass != (Glass{Kind: GlassRegular, Refraction: 2}) {
+		t.Fatalf("after tuning: viewStyle = %+v, want the tuned glass", vs)
 	}
-	// Removing GlassEffect clears Glass.
-	glass.Set(GlassNone)
-	if vs := viewStyles(h.commit())[id]; vs == nil || vs.Glass != driver.GlassNone || vs.GlassInteractive {
-		t.Fatalf("after GlassNone: viewStyle = %+v, want GlassNone + !GlassInteractive", vs)
+	// No glass clears it.
+	glass.Set(Glass{})
+	if vs := viewStyles(h.commit())[id]; vs == nil || vs.Glass != (Glass{}) {
+		t.Fatalf("after none: viewStyle = %+v, want no glass", vs)
 	}
 }
 
