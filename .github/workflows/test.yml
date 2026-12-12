@@ -350,7 +350,8 @@ jobs:
     needs: changes
     # It runs when the changes job fails, and skips a docs-only change.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    # NSGO_TEST_RUNNER=cirun-linux moves this job, like test, to a GCP Spot VM defined in nsgo-dev/.cirun; fork pull requests get no repository variables and keep the hosted runner.
+    runs-on: ${{ vars.NSGO_TEST_RUNNER && format('{0}--{1}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Check out
