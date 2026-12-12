@@ -340,7 +340,7 @@ func TestFileReadRespectsCancellationAndProgress(t *testing.T) {
 	payload := bytes.Repeat([]byte("a"), fileReadChunk*3+17)
 	cr := &chunkCancelReader{cancel: cancel, payload: payload}
 	var cancelledProgress int
-	if _, err := readContext(ctx, cr, int64(len(payload)), func(loaded, total int64) {
+	if _, err := readContext(ctx, cr, int64(len(payload)), DownloadLimit(), func(loaded, total int64) {
 		cancelledProgress++
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("readContext cancelled err = %v, want context.Canceled", err)
@@ -677,6 +677,38 @@ func TestReadAllCapsInitialAllocationAndEnforcesLimit(t *testing.T) {
 	}
 	if _, err := Load(context.Background(), core.Src(srv.URL+"/over"), nil); !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("Load(over) err = %v, want ErrResponseTooLarge", err)
+	}
+}
+
+func TestLoadLocalFileDownloadLimit(t *testing.T) {
+	isolatedCache(t)
+	SetDownloadLimit(4 << 10)
+	t.Cleanup(func() { SetDownloadLimit(0) })
+
+	dir := t.TempDir()
+	exact := filepath.Join(dir, "exact.png")
+	if err := os.WriteFile(exact, bytes.Repeat([]byte("x"), 4<<10), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	over := filepath.Join(dir, "over.png")
+	if err := os.WriteFile(over, bytes.Repeat([]byte("y"), (4<<10)+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(context.Background(), core.Src(exact), nil); err != nil || len(got) != 4<<10 {
+		t.Fatalf("Load(exact local file) = len %d, %v; want %d, nil", len(got), err, 4<<10)
+	}
+	if _, err := Load(context.Background(), core.Src(over), nil); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("Load(over local file) err = %v, want ErrResponseTooLarge", err)
+	}
+}
+
+func TestLoadLocalFileNotRegularRefused(t *testing.T) {
+	isolatedCache(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("/dev/zero is Unix")
+	}
+	if _, err := Load(context.Background(), core.Src("/dev/zero"), nil); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("Load(/dev/zero) err = %v, want not-a-regular-file refusal", err)
 	}
 }
 

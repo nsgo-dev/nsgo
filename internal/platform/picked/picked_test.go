@@ -9,6 +9,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -243,5 +245,37 @@ func TestPrepareSkipsDecodeOverPixelBudget(t *testing.T) {
 	}
 	if delta := after.TotalAlloc - before.TotalAlloc; delta > 10<<20 {
 		t.Fatalf("Prepare allocated %d bytes for an over-budget PNG, want < 10 MiB", delta)
+	}
+}
+
+func TestReadFilesTooLargeAnswersSizeOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sparse truncate is Unix-shaped here")
+	}
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big.png")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxPickedFileBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	small := filepath.Join(dir, "small.png")
+	if err := os.WriteFile(small, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := ReadFiles(driver.PickRequest{Limit: 4}, []string{big, small, "/dev/zero"})
+	if len(files) != 2 {
+		t.Fatalf("len(files) = %d, want 2 (big answered size-only, /dev/zero left out)", len(files))
+	}
+	if files[0].Name != "big.png" || files[0].TooLarge != maxPickedFileBytes+1 || len(files[0].Data) != 0 {
+		t.Fatalf("big file = %+v, want name with TooLarge %d and no Data", files[0], maxPickedFileBytes+1)
+	}
+	if string(files[1].Data) != "hi" {
+		t.Fatalf("small file data = %q, want hi", files[1].Data)
 	}
 }

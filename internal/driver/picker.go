@@ -60,6 +60,9 @@ type PickedFile struct {
 	// MIME is its media type (image/jpeg).
 	MIME string
 	Data []byte
+	// TooLarge is the picked file's size in bytes when it exceeds the
+	// platform's read cap, left out of Data.
+	TooLarge int64
 	// Size is its size in pixels as it shows, its orientation applied.
 	Size Size
 	// Modified is when it last changed, zero when the platform does not

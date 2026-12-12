@@ -18,6 +18,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -34,30 +35,84 @@ import (
 func Prepare(r driver.PickRequest, files []driver.PickedFile) []driver.PickedFile {
 	files = driver.FinishPick(r, files, nil)
 	for i := range files {
-		prepare(r, &files[i])
+		if files[i].TooLarge == 0 {
+			prepare(r, &files[i])
+		}
 	}
 	return files
 }
 
+// maxPickedFileBytes caps the bytes ReadFiles reads for one picked
+// file, as NSH's MAX_PICKED_FILE_BYTES does: a file larger answers
+// with its name and size only (TooLarge) instead of its bytes.
+const maxPickedFileBytes int64 = 512 << 20
+
 // ReadFiles reads the files at paths as picked files, at most r.Limit,
-// leaving out those that cannot be read, and prepares them.
+// leaving out those that cannot be read or are not readable files
+// (devices, pipes, sockets, directories; Windows reparse placeholders
+// report ModeIrregular, are readable, and read under the cap like any
+// file). A file over maxPickedFileBytes answers with TooLarge set and
+// no Data, counted as a picked file like any other.
 func ReadFiles(r driver.PickRequest, paths []string) []driver.PickedFile {
 	var files []driver.PickedFile
 	for _, p := range paths {
 		if len(files) >= max(r.Limit, 1) {
 			break
 		}
-		data, err := os.ReadFile(p)
+		fh, err := os.Open(p)
 		if err != nil {
 			continue
 		}
-		f := driver.PickedFile{Name: filepath.Base(p), Data: data}
-		if info, err := os.Stat(p); err == nil {
-			f.Modified = info.ModTime()
+		info, err := fh.Stat()
+		if err != nil || info.IsDir() || info.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) != 0 {
+			fh.Close()
+			continue
 		}
+		f := driver.PickedFile{Name: filepath.Base(p), Modified: info.ModTime()}
+		if info.Size() > maxPickedFileBytes {
+			f.TooLarge = info.Size()
+			fh.Close()
+			files = append(files, f)
+			continue
+		}
+		data, err := readPickedFile(fh, info.Size())
+		fh.Close()
+		if err != nil {
+			continue
+		}
+		if int64(len(data)) > maxPickedFileBytes {
+			// The file grew past the cap since its stat: answer its
+			// size only, as for a file stat already showed over. The
+			// bytes read are the floor for that size if it shrank again.
+			f.TooLarge = int64(len(data))
+			if grown, err := os.Stat(p); err == nil {
+				f.TooLarge = max(f.TooLarge, grown.Size())
+			}
+			files = append(files, f)
+			continue
+		}
+		f.Data = data
 		files = append(files, f)
 	}
 	return Prepare(r, files)
+}
+
+// readPickedFile reads f, whose stat reported size bytes, pre-sized to
+// size+1 so the common case allocates once, and stops one byte past
+// maxPickedFileBytes if the file grew since its stat.
+func readPickedFile(f *os.File, size int64) ([]byte, error) {
+	buf := make([]byte, 0, min(size+1, maxPickedFileBytes+1))
+	tmp := make([]byte, 32<<10)
+	for {
+		n, err := f.Read(tmp)
+		buf = append(buf, tmp[:n]...)
+		if int64(len(buf)) > maxPickedFileBytes || errors.Is(err, io.EOF) {
+			return buf, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // Photo encodes a camera frame of BGRA pixels, stride bytes a row, as the JPEG photo r asks for: scaled to its MaxDimension and at its quality. Windows and Linux take photos as frames of the preview their code scanners show.

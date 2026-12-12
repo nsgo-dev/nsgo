@@ -526,24 +526,51 @@ func readFile(ctx context.Context, path string, progress Progress) ([]byte, erro
 	}
 	defer f.Close()
 	var total int64
-	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+	if info, err := f.Stat(); err == nil {
+		// Devices, pipes, sockets, and directories never end or never
+		// hold an image. ModeIrregular (Windows reparse placeholders,
+		// readable files of untyped kind) passes: the size gate here
+		// and the read limit in readContext bound it like any file.
+		if info.IsDir() || info.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) != 0 {
+			return nil, fmt.Errorf("imageload: %s is not a regular file", path)
+		}
+		if info.Size() > DownloadLimit() {
+			return nil, fmt.Errorf("%w (limit %d bytes)", ErrResponseTooLarge, DownloadLimit())
+		}
 		total = info.Size()
 	}
-	return readContext(ctx, f, total, progress)
+	return readContext(ctx, f, total, DownloadLimit(), progress)
 }
 
-func readContext(ctx context.Context, r io.Reader, total int64, progress Progress) ([]byte, error) {
+// readContext reads r to its end like ReadAllLimit, in fileReadChunk
+// reads so cancelling ctx stops large reads promptly, and refuses more
+// than limit bytes so a file growing past its stated size (or a stream
+// whose size stat reported as 0) stays bounded too.
+func readContext(ctx context.Context, r io.Reader, total, limit int64, progress Progress) ([]byte, error) {
+	maxRead := limit
+	if maxRead < math.MaxInt64 {
+		maxRead = limit + 1
+	}
 	buf := make([]byte, 0, fileReadInitCap(total))
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if len(buf) == cap(buf) {
-			buf = append(buf, 0)[:len(buf)]
+			nextCap := min(max(int64(cap(buf))*2, int64(fileReadChunk)), maxRead)
+			if nextCap <= int64(len(buf)) {
+				return nil, fmt.Errorf("%w (limit %d bytes)", ErrResponseTooLarge, limit)
+			}
+			grown := make([]byte, len(buf), int(nextCap))
+			copy(grown, buf)
+			buf = grown
 		}
 		end := min(len(buf)+fileReadChunk, cap(buf))
 		n, err := r.Read(buf[len(buf):end])
 		buf = buf[:len(buf)+n]
+		if int64(len(buf)) > limit {
+			return nil, fmt.Errorf("%w (limit %d bytes)", ErrResponseTooLarge, limit)
+		}
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, cerr
 		}
