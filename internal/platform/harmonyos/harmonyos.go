@@ -33,8 +33,6 @@ type Options struct {
 	ID string
 	// Appearance is the appearance the app starts in.
 	Appearance driver.Appearance
-	// AuthoredFontSizes uses the app's own font sizes as the baseline instead of scaling text by a platform's TypeScale (nsgo.UseAuthoredFontSizes).
-	AuthoredFontSizes bool
 	// Perf shows the performance monitor over the app (--nsgo-fps).
 	Perf bool
 }
@@ -70,7 +68,7 @@ func Run(app engine.App, opts Options) {
 	s := newSurface(opts)
 	engineOpts := engine.Options{
 		ReadAsset: readAsset, NetworkWatcher: networkWatcher{},
-		Size: s.size0, Environment: s.env, Appearance: opts.Appearance, AuthoredFontSizes: opts.AuthoredFontSizes, Perf: s.perf,
+		Size: s.size0, Environment: s.env, Appearance: opts.Appearance, Perf: s.perf,
 	}
 	configureStorage(&engineOpts, opts.ID, js.Global())
 	s.engine = engine.Start(s, app, engineOpts)

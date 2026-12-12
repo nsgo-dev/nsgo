@@ -76,8 +76,6 @@ type Env struct {
 	transparent, taskbar                           *Signal[bool]
 	excludeCapture                                 *Signal[bool]
 	fontScale, ratio                               *Signal[float32]
-	// typeScale is the platform's body text over the components' (Environment.TypeScale).
-	typeScale *Signal[float32]
 	// locale and systemRTL are the platform's or the host's; forced is
 	// the locale Scope.SetLocale forces.
 	locale, forced *Signal[string]
@@ -219,7 +217,6 @@ func newEnv(cx *Scope, app *Env) *Env {
 		taskbar:                   f(),
 		excludeCapture:            f(),
 		fontScale:                 NewSignal(cx, float32(1)),
-		typeScale:                 NewSignal(cx, float32(1)),
 		ratio:                     NewSignal(cx, float32(1)),
 		locale:                    NewSignal(cx, ""),
 		forced:                    NewSignal(cx, ""),
@@ -315,9 +312,6 @@ func (e *Env) set(v Environment) {
 	if v.FontScale <= 0 {
 		v.FontScale = 1
 	}
-	if v.TypeScale <= 0 || e.owner != nil && e.owner.rt.authoredFontSizes {
-		v.TypeScale = 1
-	}
 	if v.PixelRatio <= 0 {
 		v.PixelRatio = 1
 	}
@@ -382,7 +376,6 @@ func (e *Env) set(v Environment) {
 	e.taskbar.Set(v.CanSkipTaskbar)
 	e.excludeCapture.Set(v.CanExcludeFromCapture)
 	e.fontScale.Set(v.FontScale)
-	e.typeScale.Set(v.TypeScale)
 	e.ratio.Set(v.PixelRatio)
 	e.locale.Set(v.Locale)
 	e.settings.Set(v.LocaleSettings)

@@ -94,12 +94,6 @@ func Appearance(appearance core.Appearance) Option {
 	return func(o *options) { o.platform.Appearance = appearance }
 }
 
-// UseAuthoredFontSizes uses the app's font sizes as the baseline on iPhone.
-// The user's Dynamic Type setting still scales the text.
-func UseAuthoredFontSizes() Option {
-	return func(o *options) { o.platform.AuthoredFontSizes = true }
-}
-
 // PerformanceMonitor shows the performance monitor over the app from
 // launch, as starting with --nsgo-fps does. Targets without a performance
 // monitor (watchOS, mini programs, and TUI) ignore it.

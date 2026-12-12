@@ -26,7 +26,7 @@ func TestAndroidPurchaseRuntimeBridgeAndLegacyFallback(t *testing.T) {
 	s := &surface{
 		out:     out,
 		started: make(chan struct{}),
-		env:     driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1, Purchases: true},
+		env:     driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, Purchases: true},
 	}
 
 	// Queue an early unsolicited transaction update BEFORE EnablePurchases() runs.

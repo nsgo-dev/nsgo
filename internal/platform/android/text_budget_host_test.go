@@ -246,7 +246,7 @@ func newTestAndroidSurface(rt *fakeJavaTextRuntime, batchCap bool) *surface {
 			return len(p), nil
 		}},
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1},
+		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},
@@ -317,7 +317,7 @@ func TestAndroidTextCommitBudgetSlowAndDroppedRepliesFullRecovery(t *testing.T) 
 			initStart := time.Now()
 			eng := engine.Start(s, app, engine.Options{
 				Size:        driver.Size{Width: 400, Height: 600},
-				Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1},
+				Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
 				Observe: func(_ uint32, b *driver.MountBatch) {
 					commitCount.Add(1)
 					mountedMu.Lock()

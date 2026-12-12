@@ -102,9 +102,7 @@ On desktops, the web and Apple TV, views that take presses are Tab stops. Return
 - `DimFlashingLights()`: iOS, tvOS (16.4+) and macOS (13.3+).
 - `SwitchControl()`: iOS, tvOS, macOS, watchOS and Android (Switch Access).
 
-Text follows the user's text size unless `NoFontScaling` is set.
-
-On iPhone, NSGo maps its 13-point body size to the system's 17-point body size. Pass `nsgo.UseAuthoredFontSizes()` to `nsgo.Run` to use the app's own font sizes as the baseline for Dynamic Type.
+Text is drawn at the size the app sets, the same on every device, and follows the user's text size unless `NoFontScaling` is set.
 
 ## Canvas accessibility
 

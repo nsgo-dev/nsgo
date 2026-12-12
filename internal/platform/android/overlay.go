@@ -423,7 +423,7 @@ func (s *surface) surfaceReport(r *reader) {
 		env := readEnvironment(r)
 		fillDeviceHints(&env)
 		s.omu.Lock()
-		densityChanged := o.initEnv.PixelRatio != env.PixelRatio || o.initEnv.TypeScale != env.TypeScale
+		densityChanged := o.initEnv.PixelRatio != env.PixelRatio
 		o.initEnv = env
 		s.omu.Unlock()
 		if densityChanged {

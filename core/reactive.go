@@ -149,8 +149,6 @@ type RootOptions struct {
 	// Tray is set where the platform supports app-level tray icons without
 	// opening additional windows.
 	Tray bool
-	// AuthoredFontSizes uses the app's own font sizes as the baseline instead of scaling text by Environment.TypeScale (nsgo.UseAuthoredFontSizes).
-	AuthoredFontSizes bool
 	// MaxComputationRuns caps how many times a single computation may run
 	// within one reactive flush before cycle detection aborts the flush.
 	// Zero uses the default (100).
@@ -167,7 +165,7 @@ func NewRoot(opts RootOptions) *Scope {
 	}
 	rt := &runtime{graphOwner: newGraphOwner(opts.CheckCommits), post: opts.Post, clock: opts.Clock, report: opts.Report, checkCommits: opts.CheckCommits,
 		store: opts.Storage, secrets: opts.Secrets, readAsset: opts.ReadAsset, gameServices: opts.GameServices, attest: opts.Attest, cloud: opts.Cloud, dataDir: opts.DataDir, cacheDir: opts.CacheDir, logsDir: opts.LogsDir, userDir: opts.UserDir,
-		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, authoredFontSizes: opts.AuthoredFontSizes, networkWatcher: opts.NetworkWatcher, envProbe: opts.EnvProbe,
+		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, networkWatcher: opts.NetworkWatcher, envProbe: opts.EnvProbe,
 		maxCompRuns: opts.MaxComputationRuns, maxFlushRuns: opts.MaxFlushRuns}
 	rt.root = &Scope{rt: rt}
 	if devtools.Enabled {
@@ -283,23 +281,22 @@ func (e *CycleError) Error() string {
 type runtime struct {
 	graphOwner
 	causalState
-	workObserved      bool
-	activeWork        *workObserver
-	automation        automationToolRegistry
-	aborted           bool // fault recovery must never schedule another computation
-	disposing         bool // true while root.Dispose tears down the entire graph
-	checkCommits      bool
-	authoredFontSizes bool
-	classCache        parse.Cache[classSource, *classList]
-	templates         parse.Cache[GridTracks, *gridTemplate]
-	reported          parse.Cache[string, bool]
-	styles            styleIntern
-	layoutStyles      layoutStyleIntern
-	viewStyles        parse.Cache[driver.ViewStyle, *driver.ViewStyle]
-	textFieldCache    parse.Cache[textFields, *textFields]
-	iconDrawings      parse.Cache[iconDrawingKey, *driver.Drawing]
-	textIconDrawings  parse.Cache[textIconDrawingKey, *driver.Drawing]
-	tokenSets         uint64 // the host token sets given so far, which number them
+	workObserved     bool
+	activeWork       *workObserver
+	automation       automationToolRegistry
+	aborted          bool // fault recovery must never schedule another computation
+	disposing        bool // true while root.Dispose tears down the entire graph
+	checkCommits     bool
+	classCache       parse.Cache[classSource, *classList]
+	templates        parse.Cache[GridTracks, *gridTemplate]
+	reported         parse.Cache[string, bool]
+	styles           styleIntern
+	layoutStyles     layoutStyleIntern
+	viewStyles       parse.Cache[driver.ViewStyle, *driver.ViewStyle]
+	textFieldCache   parse.Cache[textFields, *textFields]
+	iconDrawings     parse.Cache[iconDrawingKey, *driver.Drawing]
+	textIconDrawings parse.Cache[textIconDrawingKey, *driver.Drawing]
+	tokenSets        uint64 // the host token sets given so far, which number them
 
 	owner        *Scope       // the owner of what running code creates
 	observer     *computation // the computation reads subscribe

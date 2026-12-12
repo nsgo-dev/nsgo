@@ -41,8 +41,6 @@ type Options struct {
 	Constraints core.WindowConstraints
 	// Appearance is the appearance the app starts in.
 	Appearance core.Appearance
-	// AuthoredFontSizes uses the app's own font sizes as the baseline instead of scaling text by a platform's TypeScale (nsgo.UseAuthoredFontSizes).
-	AuthoredFontSizes bool
 	// Simulate is the OS a web build runs as: --nsgo-os. Other platforms ignore it.
 	Simulate core.OS
 	// InstanceKey scopes the desktop single-instance lock; empty keeps one per app ID.

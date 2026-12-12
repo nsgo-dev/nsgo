@@ -37,7 +37,7 @@ func TestAndroidWaitAppliedSucceedsAndWaitPresentedIsUnsupported(t *testing.T) {
 		return core.Text{ContentFunc: label.Get}
 	}, engine.Options{
 		Size:        driver.Size{Width: 360, Height: 640},
-		Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1},
+		Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
 	})
 	s.engine = eng
 	t.Cleanup(eng.Close)
@@ -85,7 +85,7 @@ func TestAndroidOverlayPipeErrorIsolatesSurface(t *testing.T) {
 			return len(p), nil
 		}},
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1},
+		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},
@@ -111,7 +111,7 @@ func TestAndroidOverlayPipeErrorIsolatesSurface(t *testing.T) {
 		return core.Text{ContentFunc: label.Get}
 	}, engine.Options{
 		Size:        driver.Size{Width: 360, Height: 640},
-		Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2, TypeScale: 1},
+		Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
 		Host: engine.HostOptions{
 			Channel: engine.NewHost(),
 			OnError: func(err error) { errorsSeen <- err },

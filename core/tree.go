@@ -1167,9 +1167,6 @@ func (t *Tree) SetEnvironment(env Environment) {
 	if t.window != nil && t.window.edgeDocked {
 		env.CanPlaceWindows = false
 	}
-	if t.rt.authoredFontSizes {
-		env.TypeScale = 1
-	}
 	previous := t.reported
 	e := t.root.Env()
 	if keep := e.probed & env.Lazy; keep != 0 {

@@ -227,8 +227,6 @@ type surface struct {
 	opening objc.ID
 	// appearance is the one the app forces, or the system's.
 	appearance driver.Appearance
-	// authoredFontSizes keeps the app's own font sizes as the iPhone baseline (Options.AuthoredFontSizes).
-	authoredFontSizes bool
 	// rtl and language are the app's direction and language (driver.ItemDirection),
 	// which its navigation slides and swipes back in and its UIKit views lay out
 	// in once directed.
@@ -626,8 +624,6 @@ type Options struct {
 	Fonts []string
 	// Appearance is the appearance the app starts in.
 	Appearance driver.Appearance
-	// AuthoredFontSizes uses the app's own font sizes as the baseline on iPhone instead of scaling 13-point body text to 17 points (nsgo.UseAuthoredFontSizes).
-	AuthoredFontSizes bool
 	// Perf shows the performance monitor over the app (perf.go).
 	Perf bool
 	// Updates is how the app updates (updates.go).
@@ -648,7 +644,7 @@ func Run(root engine.App, opts Options) {
 func newSurface(root engine.App, opts Options) *surface {
 	s := &surface{app: root, id: opts.ID, epoch: time.Now(), motions: map[*view]*apple.LayoutMotion{}, tops: map[*view]*view{}, slides: map[*view]*slide{}, appearance: opts.Appearance,
 		components: opts.Components, unknown: map[string]bool{}, accessories: map[driver.NodeID]*view{}, ownTexts: map[driver.NodeID]*view{},
-		perfOn: opts.Perf, authoredFontSizes: opts.AuthoredFontSizes}
+		perfOn: opts.Perf}
 	if automationBuild {
 		// nsgo dev's automation answers alerts as a test does.
 		s.alerts = map[uint32]shownAlert{}
@@ -682,8 +678,7 @@ func sceneWillConnect(self objc.ID, _ objc.SEL, scene, session, options objc.ID)
 	case runner.native == 0 || !multipleScenes() || runner.discarded && runner.window == 0:
 		s = runner
 	default:
-		s = newSurface(runner.app, Options{ID: runner.id, Components: runner.components, Appearance: runner.appearance,
-			AuthoredFontSizes: runner.authoredFontSizes})
+		s = newSurface(runner.app, Options{ID: runner.id, Components: runner.components, Appearance: runner.appearance})
 		s.test = runner.test
 		scenes = append(scenes, s)
 	}
@@ -1010,17 +1005,16 @@ var sceneReady chan struct{}
 func (s *surface) startEngine(test *testOpen) {
 	bounds := objc.Send[apple.CGRect](s.native, selBounds)
 	opts := engine.Options{
-		ReadAsset:         imageload.ReadAsset,
-		Updater:           updateConfig.State(true),
-		Size:              driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)},
-		Environment:       s.env,
-		NetworkWatcher:    apple.NetworkWatcher{},
-		EnvProbe:          iosEnvProbe{},
-		Thread:            apple.RaiseThread,
-		Appearance:        s.appearance,
-		AuthoredFontSizes: s.authoredFontSizes,
-		Host:              s.host,
-		Secrets:           apple.Keychain{},
+		ReadAsset:      imageload.ReadAsset,
+		Updater:        updateConfig.State(true),
+		Size:           driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)},
+		Environment:    s.env,
+		NetworkWatcher: apple.NetworkWatcher{},
+		EnvProbe:       iosEnvProbe{},
+		Thread:         apple.RaiseThread,
+		Appearance:     s.appearance,
+		Host:           s.host,
+		Secrets:        apple.Keychain{},
 	}
 	opts.SetDirs(appDirs(s.id, s.host.DataDir))
 	s.test = test
@@ -1231,7 +1225,6 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		KeyboardDuration:          s.keyboardDuration,
 		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
 		FontScale:                 float32(objc.Send[float64](body, sel("pointSize")) / 17),
-		TypeScale:                 s.typeScale(idiom),
 		ReduceMotion:              uiReduceMotion(),
 		IncreaseContrast:          uiDarkerColors(),
 		ScreenReader:              uiVoiceOver(),
@@ -3355,8 +3348,3 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.
 func (s *surface) motionReduced() bool { return driver.Pinned(s.env, s.envPin).ReduceMotion }
-
-// typeScale maps the components' 13-point body to the iPhone's 17-point body unless AuthoredFontSizes is set.
-func (s *surface) typeScale(idiom driver.Idiom) float32 {
-	return typeScaleForIdiom(idiom, s.authoredFontSizes)
-}

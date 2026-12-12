@@ -102,9 +102,7 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("购物车里有 %d �
 - `DimFlashingLights()`：iOS、tvOS（16.4+）和 macOS（13.3+）。
 - `SwitchControl()`：iOS、tvOS、macOS、watchOS 和 Android（开关控制）。
 
-文本跟随用户的文字大小，除非设置了 `NoFontScaling`。
-
-在 iPhone 上，NSGo 会将 13 pt 正文字号映射到系统的 17 pt 正文字号。向 `nsgo.Run` 传入 `nsgo.UseAuthoredFontSizes()` 可使用应用自身的字号作为动态字体的基准。
+文本按应用设置的字号绘制，在所有设备上都一样，并跟随用户的文字大小，除非设置了 `NoFontScaling`。
 
 ## 画布无障碍
 

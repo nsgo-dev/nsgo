@@ -75,7 +75,7 @@ func Run(app engine.App, opts Options) {
 	updater := s.initUpdates(opts)
 	gm.loadFonts(opts.Fonts, reader.read)
 	s.engine = engine.Start(gm, app, engine.Options{
-		Size: size, Environment: s.env, Appearance: opts.Appearance, AuthoredFontSizes: opts.AuthoredFontSizes,
+		Size: size, Environment: s.env, Appearance: opts.Appearance,
 		Updater:   updater,
 		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
 		Secrets:   s.secretsStore(),

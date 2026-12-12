@@ -52,8 +52,6 @@ type Options struct {
 	Fonts []string
 	// Appearance is the appearance the app starts in.
 	Appearance driver.Appearance
-	// AuthoredFontSizes uses the app's own font sizes as the baseline instead of scaling text by a platform's TypeScale (nsgo.UseAuthoredFontSizes).
-	AuthoredFontSizes bool
 	// Host names the global the loader keeps the page's host bridge in (host.go); without one the app has no host.
 	Host string
 	// OS, when set and not OSWeb, is the platform the page runs as (--nsgo-os): the environment reports it, Simulated, with its idiom, phone for iOS and Android, desktop otherwise, rather than the one the desktop media query gives.
@@ -546,13 +544,12 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	s.env = s.environment()
 	s.setAppearance(opts.Appearance)
 	eopts := engine.Options{
-		Updater:           s.initUpdates(opts),
-		ReadAsset:         readAsset,
-		Size:              s.size(),
-		Environment:       s.env,
-		NetworkWatcher:    networkWatcher{},
-		Appearance:        opts.Appearance,
-		AuthoredFontSizes: opts.AuthoredFontSizes,
+		Updater:        s.initUpdates(opts),
+		ReadAsset:      readAsset,
+		Size:           s.size(),
+		Environment:    s.env,
+		NetworkWatcher: networkWatcher{},
+		Appearance:     opts.Appearance,
 	}
 	if opts.Storage == "indexeddb" {
 		s.indexedStorage = newIndexedStorage(opts.ID)
