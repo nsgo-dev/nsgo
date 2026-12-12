@@ -371,6 +371,25 @@ func TestSVGGradientStopsChargeVisits(t *testing.T) {
 	}
 }
 
+// The same charge on the final drawn element still fails the document:
+// 262 rects at 1000 stops cross maxSVGVisits (262144) only on the last
+// rect's stops, with no later element to trip the budget.
+func TestSVGGradientStopsFinalElementBudget(t *testing.T) {
+	var doc strings.Builder
+	doc.WriteString(`<svg viewBox="0 0 10 10"><defs><linearGradient id="g">`)
+	for i := range 1000 {
+		fmt.Fprintf(&doc, `<stop offset="%g" stop-color="#112233"/>`, float64(i)/1000)
+	}
+	doc.WriteString(`</linearGradient></defs>`)
+	for range 262 {
+		doc.WriteString(`<rect width="1" height="1" fill="url(#g)"/>`)
+	}
+	doc.WriteString(`</svg>`)
+	if _, err := ParseSVG([]byte(doc.String())); !errors.Is(err, errSVGTooComplex) {
+		t.Fatalf("ParseSVG = %v, want %v", err, errSVGTooComplex)
+	}
+}
+
 // TestSVGStyleSheetComments: comments between rules and an unterminated
 // trailing comment leave the rules before them applying.
 func TestSVGStyleSheetComments(t *testing.T) {

@@ -429,6 +429,11 @@ func (p *svgParser) root(el *svgNode, s *SVG) error {
 	if err := p.element(el, style, true); err != nil {
 		return err
 	}
+	// A gradient charge can cross the budget on the final element,
+	// whose paint then drops instead of failing the parse here.
+	if p.visits > maxSVGVisits {
+		return errSVGTooComplex
+	}
 	s.ops = p.ops
 	s.texts = p.texts
 	return nil
@@ -758,6 +763,10 @@ func (p *svgParser) setPaint(paint svgPaint, style svgStyle, alpha float32, fill
 		var g *CanvasGradient
 		if paint.gradient != nil {
 			// Every marker on a shape shares its context gradient, so this alpha goes on a copy.
+			p.visits += len(paint.gradient.Stops)
+			if p.visits > maxSVGVisits {
+				return false, false
+			}
 			c := *paint.gradient
 			c.Stops = slices.Clone(c.Stops)
 			g = &c

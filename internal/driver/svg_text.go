@@ -217,6 +217,10 @@ func (p *svgParser) resolveTextPaint(paint svgPaint, style svgStyle, alpha float
 		var g *CanvasGradient
 		var isBBox bool
 		if paint.gradient != nil {
+			p.visits += len(paint.gradient.Stops)
+			if p.visits > maxSVGVisits {
+				return svgResolvedPaint{}
+			}
 			c := *paint.gradient
 			c.Stops = slices.Clone(c.Stops)
 			g = &c
