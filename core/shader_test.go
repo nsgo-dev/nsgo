@@ -1,6 +1,7 @@
 package core
 
 import (
+	"hash/maphash"
 	"image"
 	"slices"
 	"strings"
@@ -200,5 +201,67 @@ func TestCanvasShadesWithPaints(t *testing.T) {
 	}
 	if !d.Shaded() {
 		t.Error("the drawing does not report it shades")
+	}
+}
+
+// A paint hashes by its program, uniforms and images, not its address, so
+// a cache of what a drawing draws reuses paints made each frame and never
+// hands one the pixels of another (#4234).
+func TestShaderPaintWriteHash(t *testing.T) {
+	var clock, other *AnimatedValue
+	newHost(t, Size{Width: 10, Height: 10}, func(cx *Scope) Node {
+		clock, other = NewAnimatedValue(cx, 0), NewAnimatedValue(cx, 0)
+		return View{}
+	})
+	prog := MustCompileShader(testShader)
+	pixels := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	paint := func(p *ShaderProgram, u Uniforms, images ...ImageSource) ShaderPaint { return p.Paint(u, images...) }
+	p, u := prog, Uniforms{"Tint": RGB(0xff0000), "Count": 2, "Time": clock}
+	images := []ImageSource{{URI: "a.png"}, {Pixels: pixels, Version: 1}, {Data: []byte{1, 2, 3}}}
+	seed := maphash.MakeSeed()
+	sum := func(p ShaderPaint) uint64 {
+		var h maphash.Hash
+		h.SetSeed(seed)
+		p.WriteHash(&h)
+		return h.Sum64()
+	}
+	want := sum(paint(p, u, images...))
+
+	// Paints made again, of the program compiled again, with equal
+	// uniforms and images of the same bytes in another slice.
+	same := map[string]ShaderPaint{
+		"made again":       paint(p, u, images...),
+		"compiled again":   paint(MustCompileShader(testShader), u, images...),
+		"uniforms rebuilt": paint(p, Uniforms{"Time": clock, "Count": 2.0, "Tint": RGB(0xff0000)}, images...),
+		"bytes copied":     paint(p, u, images[0], images[1], ImageSource{Data: []byte{1, 2, 3}}),
+	}
+	for name, q := range same {
+		if got := sum(q); got != want {
+			t.Errorf("%s: hash %x, want %x", name, got, want)
+		}
+	}
+
+	differ := map[string]ShaderPaint{
+		"zero":          {},
+		"program":       paint(MustCompileShader(strings.Replace(testShader, "Tint*a", "Tint*a*a", 1)), u, images...),
+		"uniform":       paint(p, Uniforms{"Tint": RGB(0x00ff00), "Count": 2, "Time": clock}, images...),
+		"left out":      paint(p, Uniforms{"Tint": RGB(0xff0000), "Count": 2}, images...),
+		"animated node": paint(p, Uniforms{"Tint": RGB(0xff0000), "Count": 2, "Time": other}, images...),
+		"image URI":     paint(p, u, ImageSource{URI: "b.png"}, images[1], images[2]),
+		"pixel version": paint(p, u, images[0], ImageSource{Pixels: pixels, Version: 2}, images[2]),
+		"image bytes":   paint(p, u, images[0], images[1], ImageSource{Data: []byte{1, 2, 4}}),
+		"image size":    paint(p, u, ImageSource{URI: "a.png", Size: Size{Width: 4, Height: 4}}, images[1], images[2]),
+		"fewer images":  paint(p, u, images[:2]...),
+	}
+	seen := map[uint64]string{want: "base"}
+	for name, q := range differ {
+		got := sum(q)
+		if prev, ok := seen[got]; ok {
+			t.Errorf("%s hashes as %s does", name, prev)
+		}
+		seen[got] = name
+	}
+	if (*ShaderProgram)(nil).Paint(u) != (ShaderPaint{}) {
+		t.Error("a nil program's paint is not ShaderPaint{}")
 	}
 }

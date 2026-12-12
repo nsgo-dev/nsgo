@@ -1,6 +1,12 @@
 package driver
 
-import "slices"
+import (
+	"hash/maphash"
+	"math"
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
+)
 
 // ShaderPaint is a compiled program with the values of its uniforms and
 // the images it reads, which a drawing shades with (DrawShader,
@@ -14,6 +20,52 @@ func NewShaderPaint(s *Shader) ShaderPaint { return ShaderPaint{s} }
 // PaintShader returns what p shades with, nil for the zero paint: a
 // function rather than a method, so the public API reaches no Shader.
 func PaintShader(p ShaderPaint) *Shader { return p.s }
+
+// WriteHash writes what p shades with into h, for caches of what a
+// drawing draws: its program, by the source it was compiled from, its role
+// and pictures, its uniforms' lanes, the animated nodes that drive them,
+// and its images as ImageSource.Key names them with their Size and Scales.
+// Paints of the same program, uniforms and images write the same; the zero
+// paint writes what no other does.
+func (p ShaderPaint) WriteHash(h *maphash.Hash) {
+	s := p.s
+	if s == nil {
+		maphash.WriteComparable(h, uint8(0))
+		return
+	}
+	// A program compiled from source is named by it, so another paint of
+	// the same source hashes the same and a program collected and another
+	// allocated at its address does not.
+	if s.Program != nil && s.Program.IR != nil && s.Program.IR.SourceID != (shaderir.SourceID{}) {
+		maphash.WriteComparable(h, uint8(1))
+		maphash.WriteComparable(h, s.Program.IR.SourceID)
+		maphash.WriteComparable(h, s.Program.WGSL)
+	} else {
+		maphash.WriteComparable(h, uint8(2))
+		maphash.WriteComparable(h, s.Program)
+	}
+	maphash.WriteComparable(h, s.Role)
+	maphash.WriteComparable(h, s.Pictures)
+	maphash.WriteComparable(h, math.Float64bits(s.Overflow))
+	maphash.WriteComparable(h, s.Running)
+	maphash.WriteComparable(h, s.Backwards)
+	maphash.WriteComparable(h, len(s.Lanes))
+	for _, v := range s.Lanes {
+		maphash.WriteComparable(h, math.Float64bits(v))
+	}
+	maphash.WriteComparable(h, len(s.Nodes))
+	for _, n := range s.Nodes {
+		maphash.WriteComparable(h, n)
+	}
+	maphash.WriteComparable(h, len(s.Images))
+	for _, img := range s.Images {
+		key := img.Key()
+		maphash.WriteComparable(h, len(key))
+		h.WriteString(key)
+		maphash.WriteComparable(h, img.Size)
+		maphash.WriteComparable(h, img.Scales)
+	}
+}
 
 // DrawShader runs paint's program for the pixels the rectangle x, y, w,
 // h covers, under the transform, the clip, the alpha and the composite
