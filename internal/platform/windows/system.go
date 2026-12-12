@@ -608,6 +608,16 @@ func (w *window) openDirectory(token string, id uint32) {
 // saveFile queues a save: the save dialog suggests r's name, and the
 // file is written where the user chose on a goroutine.
 func (w *window) saveFile(r driver.SaveRequest, id uint32) {
+	if t := w.opts.test; t != nil {
+		eng := w.engine
+		if t.options.AnswerSave(r, id, &w.saves, func(ev driver.Event) {
+			if !w.isClosed() && eng != nil {
+				eng.Dispatch(ev)
+			}
+		}) {
+			return
+		}
+	}
 	w.queueDialog(func() {
 		var preflight *saveDialogPreflight
 		if r.Preflight {
