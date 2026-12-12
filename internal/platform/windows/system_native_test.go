@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -576,8 +577,8 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 			if !strings.EqualFold(path, want) {
 				t.Fatalf("the dialog chose %q, want %q", path, want)
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("the native dialog did not submit %q for preflight", want)
+		case <-time.After(dialogTimeout):
+			t.Fatalf("the native dialog did not submit %q for preflight\n%s", want, dialogDiagnostics(hwnd))
 		}
 	}
 	postMessageW.Call(dlg, wmCommand, idOK, 0)
@@ -609,7 +610,7 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(dialogTimeout)
 retry:
 	for {
 		postMessageW.Call(dlg, wmCommand, idOK, 0)
@@ -621,7 +622,7 @@ retry:
 			break retry
 		case <-ticker.C:
 		case <-deadline:
-			t.Fatalf("the native dialog did not submit the retry for %q", path)
+			t.Fatalf("the native dialog did not submit the retry for %q\n%s", path, dialogDiagnostics(hwnd))
 		}
 	}
 	select {
@@ -629,7 +630,7 @@ retry:
 		if want := fmt.Sprintf("true %q <nil> (2 attempts)", path); !strings.EqualFold(got, want) {
 			t.Fatalf("save = %s, want %s", got, want)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(dialogTimeout):
 		t.Fatal("the save did not answer")
 	}
 	if text, err := os.ReadFile(path); err != nil || string(text) != "notes" {
@@ -648,6 +649,9 @@ func putClipboard(hwnd, format uintptr, b []byte) {
 	setClipboardData.Call(format, h)
 }
 
+// dialogTimeout bounds each wait on a native file dialog: showing, taking a press of OK and answering. The shell builds the dialog on the window's thread, which takes half a second on an idle VM but several seconds on a loaded GitHub-hosted runner.
+const dialogTimeout = 30 * time.Second
+
 // dialogAnswers is the test's status channel, which an answer that
 // comes before its dialog shows reaches.
 var dialogAnswers chan string
@@ -658,7 +662,7 @@ var dialogAnswers chan string
 // that has the focus.
 func fileDialog(t *testing.T, hwnd uintptr) (dlg, field uintptr) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(dialogTimeout)
 	for {
 		dlg, _, _ = findWindowExW.Call(0, 0, uintptr(unsafe.Pointer(wide("#32770"))), 0)
 		for dlg != 0 {
@@ -683,7 +687,7 @@ func fileDialog(t *testing.T, hwnd uintptr) (dlg, field uintptr) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no file dialog showed")
+			t.Fatalf("no file dialog showed\n%s", dialogDiagnostics(hwnd))
 		}
 		if len(dialogAnswers) > 0 {
 			t.Fatalf("the dialog answered without showing: %s", <-dialogAnswers)
@@ -733,4 +737,38 @@ func cancelFileDialog(t *testing.T, hwnd uintptr) {
 	const idCancel = 2
 	dlg, _ := fileDialog(t, hwnd)
 	postMessageW.Call(dlg, wmCommand, idCancel, 0)
+}
+
+// dialogDiagnostics describes, for a dialog that did not show or answer, whether hwnd's thread answers messages, which window has the foreground, this process's top-level windows and the goroutines showing a dialog.
+func dialogDiagnostics(hwnd uintptr) string {
+	var b strings.Builder
+	var result uintptr
+	const smtoAbortIfHung = 0x2
+	answered, _, _ := sendMessageTimeoutW.Call(hwnd, 0, 0, 0, smtoAbortIfHung, 2000, uintptr(unsafe.Pointer(&result)))
+	fmt.Fprintf(&b, "the owner's thread answers: %v\n", answered != 0)
+	foreground, _, _ := getForegroundWindow.Call()
+	fmt.Fprintf(&b, "foreground window %#x %q, owner %#x\n", foreground, windowText(foreground), hwnd)
+	pid := uint32(os.Getpid())
+	for w, _, _ := findWindowExW.Call(0, 0, 0, 0); w != 0; w, _, _ = findWindowExW.Call(0, w, 0, 0) {
+		var p uint32
+		getWindowThreadProcessID.Call(w, uintptr(unsafe.Pointer(&p)))
+		if p != pid {
+			continue
+		}
+		class := make([]uint16, 128)
+		getClassNameW.Call(w, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+		const gwOwner = 4
+		owner, _, _ := getWindowProc.Call(w, gwOwner)
+		visible, _, _ := isWindowVisible.Call(w)
+		fmt.Fprintf(&b, "window %#x class %q title %q owner %#x visible %v\n", w, syscall.UTF16ToString(class), windowText(w), owner, visible != 0)
+	}
+	stacks := make([]byte, 1<<20)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	for _, g := range strings.Split(string(stacks), "\n\n") {
+		if strings.Contains(g, "Dialog(") {
+			b.WriteString(g)
+			b.WriteString("\n\n")
+		}
+	}
+	return b.String()
 }
