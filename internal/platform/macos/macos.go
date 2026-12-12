@@ -4657,8 +4657,19 @@ func mouseMoved(self objc.ID, _ objc.SEL, event objc.ID) {
 // follows mouse moves, innermost first.
 func (s *surface) dragMoved(event objc.ID) {
 	if len(s.movers) != 0 {
-		s.dragMovedWithButton(event, pressedButton())
+		s.dragMovedWithButton(event, draggedButton(event))
 	}
+}
+
+// draggedButton is the button a drag event moves with: the left or right one its type names, which a test's posted events carry while NSEvent.pressedMouseButtons, which only the system's input sets, says none is held, and otherwise the first held.
+func draggedButton(event objc.ID) driver.MouseButton {
+	switch objc.Send[uint](event, sel("type")) {
+	case evLeftDragged:
+		return driver.MouseButtonLeft
+	case evRightDragged:
+		return driver.MouseButtonRight
+	}
+	return pressedButton()
 }
 
 func (s *surface) dragMovedWithButton(event objc.ID, button driver.MouseButton) {

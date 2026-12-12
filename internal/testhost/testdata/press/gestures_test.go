@@ -56,6 +56,24 @@ func TestHoverAtCarriesHeldButton(t *testing.T) {
 	app.MouseDown("drag", core.MouseButtonLeft)
 	app.BlurWindow()
 	hover(core.MouseButtonNone)
+
+	if nsgotest.Target() != "macos" {
+		return // headless, Drag is a finger, which moves no mouse
+	}
+	moves = nil
+	app.Drag("drag", core.Point{X: 0, Y: 50})
+	var child int
+	for _, m := range moves {
+		if m.view == "child" {
+			child++
+			if m.button != core.MouseButtonLeft {
+				t.Fatalf("drag moves = %v, want the child's with the left button", moves)
+			}
+		}
+	}
+	if child == 0 {
+		t.Fatalf("drag moves = %v, want some over the child", moves)
+	}
 }
 
 func TestPanEndsAtTheLastOffset(t *testing.T) {

@@ -81,8 +81,7 @@ type testSurface struct {
 	pressed *view // native responder for the current offscreen mouse sequence
 	clicks  testhost.Clicks
 	pressID int // the last press's marker, read and written on the main thread
-	// Posted events do not change NSEvent.pressedMouseButtons. Track even
-	// presses on views that listen only for moves, not for button events.
+	// heldButtons are the buttons MouseDown holds, which posted events do not add to NSEvent.pressedMouseButtons, so that Hover moves with them over views that follow only moves.
 	heldButtons [driver.MouseButtonForward + 1]bool
 	// heldFlags are the flags of the modifiers KeyDown and KeyCodeDown hold, which every key after them carries until their up (holdModifier).
 	heldFlags uint
