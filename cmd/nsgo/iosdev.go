@@ -235,7 +235,7 @@ func buildIOSSimulatorBinary(ctx context.Context, p *project, out string) (strin
 	if err != nil {
 		return "", err
 	}
-	link, done, err := appleLinkFlags(p, true, "-Wl,-w")
+	link, done, err := appleLinkFlags(p, iOS, true, "-Wl,-w")
 	if err != nil {
 		return "", err
 	}
