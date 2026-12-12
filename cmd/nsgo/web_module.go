@@ -21,7 +21,8 @@ type wasmEncoding struct {
 }
 
 var (
-	wasmBrotliLevel = 9
+	// Quality 8 halves level 9's 32 MiB hash table and is about 20% faster, for a module about 0.5% larger.
+	wasmBrotliLevel = 8
 	wasmGzipLevel   = gzip.BestCompression
 )
 
