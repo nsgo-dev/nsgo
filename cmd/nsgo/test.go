@@ -31,6 +31,7 @@ type testOptions struct {
 	trace       bool          // print each step's batches and commit times
 	failfast    bool          // stop the run at the first failing test
 	activate    bool          // explicitly activate macOS's test app for keyboard input
+	offscreen   bool          // keep macOS test windows off the desktop
 	target      string        // the platform to run on; headless when ""
 	screenshots string        // screenshot output directory for target runs
 	fps         bool          // log the performance monitor's readings on target
@@ -161,6 +162,7 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 	fs.StringVar(&o.junit, "junit", "", "write a JUnit XML report to `file`")
 	fs.BoolVar(&o.trace, "trace", false, "print each step's mount items and commit times")
 	fs.BoolVar(&o.activate, "activate", false, "activate the test app for keyboard input (with -target macos)")
+	fs.BoolVar(&o.offscreen, "offscreen", false, "keep native test windows off the desktop (with -target macos)")
 	fs.StringVar(&o.target, "target", "", "run on a `platform`: macos, windows, linux, tui, web, ios, ios_simulator, tvos_simulator, watchos_simulator or android; an arch name such as windows_x64 means its OS when the tests run for that architecture here (default: headless)")
 	fs.StringVar(&o.screenshots, "screenshots", "", "write target screenshots under this relative `directory` (default: .nsgo/test/screenshots/<target>)")
 	fs.StringVar(&o.device, "device", "", "the `device` the target runs on: an iPhone's name, UDID, serial or ECID, a simulator's name or UDID, or an adb serial (default: the only one connected, or the booted simulator)")
@@ -191,6 +193,17 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	target, err := checkTestTarget(opts.target, opts.activate)
 	if err != nil {
 		return err
+	}
+	if opts.offscreen {
+		if target != "macos" {
+			return errors.New("test: -offscreen goes with -target macos")
+		}
+		if opts.activate {
+			return errors.New("test: -offscreen and -activate cannot be combined")
+		}
+		if opts.fps {
+			return errors.New("test: -offscreen and -fps cannot be combined")
+		}
 	}
 	opts.target = target
 	// go test would take another package inside the app's directory, and a target never reads it.

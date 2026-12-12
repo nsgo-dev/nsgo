@@ -42,6 +42,8 @@ type Options struct {
 	CheckCommits bool
 	// Cleanup registers the app engine's synchronous teardown with the test.
 	Cleanup func(func())
+	// Errorf fails the test if the host cannot perform an operation.
+	Errorf func(string, ...any)
 	// Updater is the test's updater snapshot, not the installed app's updater.
 	Updater core.UpdaterState
 	Size    driver.Size

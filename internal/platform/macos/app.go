@@ -206,7 +206,7 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 	s.devFrame.start(s)
 	// Shown before its first batch, the window would show AppKit's title
 	// bar and no content until the app's title bar, frame and views come.
-	s.showFirst = !cfg.Hidden
+	s.showFirst = !cfg.Hidden && (s.test == nil || s.test.offscreen == nil)
 }
 
 // newPanel returns a panel of cfg's size, above the windows of every space: titled for its rounded corners and shadow, with no title bar or controls; or, transparent, borderless, clear and without a shadow, so that only what the app draws shows, its own corners and shadow among it.

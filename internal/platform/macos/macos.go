@@ -1122,10 +1122,11 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 
 // testWindow is what a test host opens an app with: the test's options, the environment it pins, and the main window the app opened (core.Scope.SetMainView), which the test acts on, nil before it opened and once it closed.
 type testWindow struct {
-	options  testhost.Options
-	activate bool // the run opted in to activation for native keyboard input
-	pin      engine.TestPin
-	main     atomic.Pointer[surface]
+	options   testhost.Options
+	activate  bool                          // the run opted in to activation for native keyboard input
+	offscreen func(*driver.MountBatch) bool // when set, checks each batch before AppKit sees it
+	pin       engine.TestPin
+	main      atomic.Pointer[surface]
 }
 
 // shownAlert is an alert on screen and the action of each of its buttons.
@@ -2737,6 +2738,9 @@ func (s *surface) RequestFrame() {
 }
 
 func (s *surface) apply(b *driver.MountBatch) {
+	if s.test != nil && s.test.offscreen != nil && !s.test.offscreen(b) {
+		return
+	}
 	s.devGeometry.Begin(b.GeometryVersion)
 	defer func() { s.devGeometry.End(); s.reportGeometry() }()
 	defer func() { s.openFrame = driver.WindowFrame{} }()

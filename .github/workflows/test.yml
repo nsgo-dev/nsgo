@@ -854,6 +854,10 @@ jobs:
           fi
           echo "::error::$(hostname) has no window session (frontmost: $(frontmost)); the live-window tests cannot run here (#2771)"
           exit 1
+      - name: Test offscreen windows
+        run: |
+          go tool nsgo test -run '^TestOffscreen(Batches|Input)$' ./internal/platform/macos -- -tags=nsgotest
+          go tool nsgo test -target macos -offscreen ./internal/testhost/testdata/offscreen
       - name: Test the live windows
         run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' ./internal/platform/macos -- -count=1
       - name: Test keyboard activation
