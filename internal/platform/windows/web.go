@@ -90,12 +90,11 @@ type webView struct {
 	cookieRequests map[uint32]func()
 
 	ready, closed bool
-	// failed is set when no web view can be made: a placeholder shows.
-	failed bool
+	// A cached environment can fail before the first configure. Keep the
+	// reason for OnError as well as showing the placeholder.
+	startErr error
 	// inPrivate is set when the controller runs in-private (Incognito, or Proxy without a DataStore).
 	inPrivate bool
-	// proxyErr is non-nil when WebConfig.Proxy is invalid; configure reports OnError instead of connecting directly.
-	proxyErr error
 
 	config, applied        driver.WebConfig
 	configured, hasApplied bool
@@ -168,14 +167,13 @@ func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
 	w.webs[wv] = true
 	folder, args, inPrivate, err := webViewEnvironmentSpec(w.profileFolder(), c)
 	if err != nil {
-		wv.proxyErr = err
-		wv.failed = true
+		wv.startErr = err
 		return wv
 	}
 	wv.inPrivate = inPrivate
 	p, err := w.newPortal()
 	if err != nil {
-		wv.unavailable()
+		wv.unavailable(err)
 		return wv
 	}
 	wv.portal = p
@@ -199,16 +197,31 @@ func (w *window) profileFolder() string {
 
 // composed reports whether the page is composed: it takes the pointer
 // where nothing covers it.
-func (wv *webView) composed() bool { return !wv.failed && !wv.closed && wv.portal != nil }
+func (wv *webView) composed() bool { return wv.startErr == nil && !wv.closed && wv.portal != nil }
 
-// unavailable shows the placeholder: there is no web view.
-func (wv *webView) unavailable() {
-	wv.failed = true
+func (wv *webView) unavailable(err error) {
+	wv.startErr = err
 	if wv.portal != nil {
 		wv.portal.release()
 		wv.portal = nil
 	}
 	wv.w.redrawAll()
+	if wv.configured {
+		wv.loadFailed(wv.config.Source, err)
+	}
+}
+
+func (wv *webView) loadFailed(src driver.WebSource, err error) {
+	url := src.Src
+	if src.HTML != "" {
+		url = src.BaseURL
+	}
+	failure := &driver.WebFailure{Err: err}
+	if hr := errHR(err); hr != 0 {
+		failure.Domain, failure.Code = "HRESULT", int(hr)
+	}
+	wv.report(driver.Event{Kind: driver.EventError, Text: err.Error(),
+		Data: failure, Navigation: &driver.WebNavigation{URL: url}})
 }
 
 func (wv *webView) report(e driver.Event) {
@@ -227,13 +240,12 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		return
 	}
 	if err != nil {
-		wv.unavailable()
+		wv.unavailable(err)
 		return
 	}
 	env3 := env.query(&iidEnvironment3)
 	if env3 == nil {
-		// The runtime cannot host it in a visual.
-		wv.unavailable()
+		wv.unavailable(hresultError("ICoreWebView2Environment3", eNoInterface))
 		return
 	}
 	defer env3.release()
@@ -254,7 +266,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 			return
 		}
 		if failed(hr) || c == nil {
-			wv.unavailable()
+			wv.unavailable(hresultError("WebView2 could not create its composition controller", hr))
 			return
 		}
 		c.addRef()
@@ -270,18 +282,21 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		}
 		defer env10.release()
 		var options *comObject
-		if failed(env10.call(env10CreateControllerOptions, uintptr(unsafe.Pointer(&options)))) || options == nil {
+		if hr := env10.call(env10CreateControllerOptions, uintptr(unsafe.Pointer(&options))); failed(hr) {
+			return hr
+		}
+		if options == nil {
 			return eFail
 		}
 		defer options.release()
-		if failed(options.call(controllerOptionsPutIsInPrivateModeEnabled, boolArg(true))) {
-			return eFail
+		if hr := options.call(controllerOptionsPutIsInPrivateModeEnabled, boolArg(true)); failed(hr) {
+			return hr
 		}
 		return env10.call(env10CreateCompositionWithOpts, wv.w.hwnd, uintptr(unsafe.Pointer(options)), h.ptr())
 	}
 	if hr := create(); failed(hr) {
 		h.release()
-		wv.unavailable()
+		wv.unavailable(hresultError("WebView2 could not create its composition controller", hr))
 	}
 }
 
@@ -290,17 +305,16 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.comp = comp
 	wv.controller = comp.query(&iidController)
 	if wv.controller == nil || wv.portal == nil {
-		wv.unavailable()
+		wv.unavailable(hresultError("ICoreWebView2Controller", eNoInterface))
 		return
 	}
-	wv.controller.call(controllerGetCoreWebView2, uintptr(unsafe.Pointer(&wv.web)))
-	if wv.web == nil {
-		wv.unavailable()
+	if hr := wv.controller.call(controllerGetCoreWebView2, uintptr(unsafe.Pointer(&wv.web))); failed(hr) || wv.web == nil {
+		wv.unavailable(hresultError("get_CoreWebView2", hr))
 		return
 	}
-	if failed(comp.call(compPutRootVisualTarget, wv.portal.inner.ptr())) {
+	if hr := comp.call(compPutRootVisualTarget, wv.portal.inner.ptr()); failed(hr) {
 		wv.controller.call(controllerClose)
-		wv.unavailable()
+		wv.unavailable(hresultError("WebView2 put_RootVisualTarget", hr))
 		return
 	}
 	if c3 := wv.controller.query(&iidController3); c3 != nil {
@@ -314,9 +328,9 @@ func (wv *webView) controllerReady(comp *comObject) {
 		wv.settings.call(settingsPutIsStatusBarEnabled, 0)
 		wv.userAgent = wv.settings.getString(settingsGetUserAgent)
 	}
-	if !wv.listenWindowRequests() {
+	if err := wv.listenWindowRequests(); err != nil {
 		wv.controller.call(controllerClose)
-		wv.unavailable()
+		wv.unavailable(err)
 		return
 	}
 	wv.addScript(webBridge, func(string) bool { return true })
@@ -785,16 +799,14 @@ func webError(status int32) string {
 
 // configure takes c, applying it once the controller exists.
 func (wv *webView) configure(c *driver.WebConfig) {
-	wv.config, wv.configured = *c, true
-	if wv.proxyErr != nil {
-		wv.report(driver.Event{
-			Kind:       driver.EventError,
-			Text:       wv.proxyErr.Error(),
-			Data:       &driver.WebFailure{Err: wv.proxyErr},
-			Navigation: &driver.WebNavigation{URL: c.Source.Src},
-		})
+	if wv.startErr != nil {
+		if !wv.configured || wv.config.Source != c.Source {
+			wv.loadFailed(c.Source, wv.startErr)
+		}
+		wv.config, wv.configured = *c, true
 		return
 	}
+	wv.config, wv.configured = *c, true
 	if wv.ready {
 		wv.serveSchemes()
 		wv.paintBackground()
@@ -982,13 +994,7 @@ func (wv *webView) navigate() {
 	}
 	if failed(hr) {
 		wv.ownNavigation = false
-		url := src.BaseURL
-		if src.HTML == "" {
-			url = src.Src
-		}
-		wv.report(driver.Event{Kind: driver.EventError, Text: hresultError("the page could not be loaded", hr).Error(),
-			Data:       &driver.WebFailure{Domain: "HRESULT", Code: int(hr)},
-			Navigation: &driver.WebNavigation{URL: url}})
+		wv.loadFailed(src, hresultError("the page could not be loaded", hr))
 	}
 }
 
@@ -1239,7 +1245,7 @@ func sameDocument(a, b string) bool {
 
 // command does c, or keeps it until the controller exists.
 func (wv *webView) command(c driver.WebCommand, value string, data any) {
-	if wv.failed || wv.closed {
+	if wv.startErr != nil || wv.closed {
 		if req, ok := data.(*webSnapshotRequest); ok && c == driver.WebSnapshotPage {
 			wv.answer(driver.CaptureResult(req.count, nil, errors.New("windows: the web view has no page")))
 		}

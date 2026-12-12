@@ -156,11 +156,17 @@ func TestUserAgentSuffixFollowsThePlatformsOwn(t *testing.T) {
 	var scope *core.Scope
 	var ref core.Ref
 	loaded := false
+	var loadErr error
 	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		scope = cx
 		return core.WebView{
 			Source: core.WebHTML("<p>agent</p>", ""), UserAgentSuffix: suffix, Ref: &ref, TestID: "page",
 			Style: core.Style{Width: core.Pt(240), Height: core.Pt(140)},
+			OnError: func(err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				loadErr = err
+			},
 			OnLoad: func(core.WebNavigation) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -171,8 +177,14 @@ func TestUserAgentSuffixFollowsThePlatformsOwn(t *testing.T) {
 	a.WaitUntil(15*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return loaded
+		return loaded || loadErr != nil
 	})
+	mu.Lock()
+	err := loadErr
+	mu.Unlock()
+	if err != nil {
+		t.Fatalf("loading the user-agent page: %v", err)
+	}
 	var agent string
 	var evalErr error
 	var answered bool

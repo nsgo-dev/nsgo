@@ -48,11 +48,17 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var messages []string
+	var loadErr error
 	var ref core.Ref
 	var scope *core.Scope
 	web := core.WebView{
 		Ref: &ref, Source: core.WebHTML(inputPage, ""), TestID: "page",
 		Style: core.Style{Width: core.Pt(240), Height: core.Pt(160)},
+		OnError: func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			loadErr = err
+		},
 		OnMessage: func(message string) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -70,12 +76,15 @@ func TestWebTrustedInputKinds(t *testing.T) {
 		a.WaitUntil(15*time.Second, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			return slices.Contains(messages, want) || time.Now().After(deadline)
+			return loadErr != nil || slices.Contains(messages, want) || time.Now().After(deadline)
 		})
 		mu.Lock()
 		defer mu.Unlock()
+		if loadErr != nil {
+			t.Fatalf("loading the input page: %v", loadErr)
+		}
 		if !slices.Contains(messages, want) {
-			t.Errorf("the page did not report %q; it reported %v", want, messages)
+			t.Fatalf("the page did not report %q; it reported %v", want, messages)
 		}
 	}
 	wait("ready")

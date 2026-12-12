@@ -94,6 +94,7 @@ const (
 
 	// ICoreWebView2Environment, then ICoreWebView2Environment2, 3 and 10
 	envCreateWebResourceResponse   = 4
+	envGetBrowserVersionString     = 5
 	env2CreateWebResourceRequest   = 8
 	envCreateCompositionController = 9
 	envCreatePointerInfo           = 10
@@ -662,6 +663,11 @@ func (e *webEnvironment) unregistered(schemes []string) {
 
 func (e *webEnvironment) finish(env *comObject, err error) {
 	e.env, e.err, e.done = env, err, true
+	if err != nil {
+		logging.Debugf("nsgo: WebView2 environment for %q failed: %v", e.folder, err)
+	} else if logging.Enabled(logging.Debug) {
+		logging.Debugf("nsgo: WebView2 %s environment ready for %q", env.getString(envGetBrowserVersionString), e.folder)
+	}
 	waiting := e.waiting
 	e.waiting = nil
 	for _, fn := range waiting {
@@ -673,8 +679,8 @@ func (e *webEnvironment) finish(env *comObject, err error) {
 // and Media Foundation's media engine need.
 func initCOM() error {
 	const coinitApartmentThreaded = 2
-	if hr, _, _ := coInitializeEx.Call(0, coinitApartmentThreaded); hr == rpcEChangedMode {
-		return errors.New("WebView2 needs a single-threaded COM apartment on the UI thread")
+	if hr, _, _ := coInitializeEx.Call(0, coinitApartmentThreaded); failed(hr) {
+		return hresultError("WebView2 needs a single-threaded COM apartment on the UI thread", hr)
 	}
 	return nil
 }
@@ -687,6 +693,14 @@ func startWebEnvironment(e *webEnvironment, folder string, schemes []string, arg
 	path, err := findWebView2()
 	if err != nil {
 		return err
+	}
+	logging.Debugf("nsgo: starting WebView2 from %q with profile %q", path, folder)
+	// A target test starts with a fresh temporary cache, not a provisioned
+	// user profile. Establish its directory before the browser starts.
+	if e.w.opts.test != nil {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return err
+		}
 	}
 	dll, err := syscall.LoadDLL(path)
 	if err != nil {

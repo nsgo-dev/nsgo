@@ -18,7 +18,7 @@ const (
 
 var iidNewWindowRequested = parseGUID("d4c185fe-c81c-4989-97af-2d3fa7ab5651")
 
-func (wv *webView) listenWindowRequests() bool {
+func (wv *webView) listenWindowRequests() error {
 	h := newHandler(&iidNewWindowRequested, func(_ uintptr, args unsafe.Pointer) {
 		a := (*comObject)(args)
 		// Set Handled even when no app callback is listening. Otherwise
@@ -31,5 +31,8 @@ func (wv *webView) listenWindowRequests() bool {
 	})
 	defer h.release()
 	var token eventToken
-	return !failed(wv.web.call(webAddNewWindowRequested, h.ptr(), uintptr(unsafe.Pointer(&token))))
+	if hr := wv.web.call(webAddNewWindowRequested, h.ptr(), uintptr(unsafe.Pointer(&token))); failed(hr) {
+		return hresultError("WebView2 add_NewWindowRequested", hr)
+	}
+	return nil
 }

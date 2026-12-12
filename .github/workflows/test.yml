@@ -1034,10 +1034,15 @@ jobs:
         run: go tool nsgo test -run '^TestStartupTaskRejectsUnpackaged$' ./internal/platform/windows -- -count=1
       - name: Test system keys in embedded Windows views
         run: go tool nsgo test -run '^TestEmbeddedSystemKeysReachTheApp$' ./internal/platform/windows
+      - name: Start WebView2 and verify its message bridge
+        # Exercise the first browser launch before the individual target tests.
+        # The debug log records the runtime, profile and environment result.
+        run: go tool nsgo test -v -env NSGO_LOG=debug -run '^(TestWebViewStartupFailure|TestWebViewPostsMessagesBothWays)$' ./internal/platform/windows -- -count=1
       - name: Test native web sources and restricted history
         run: |
-          go tool nsgo test -target windows ./internal/testhost/testdata/websource
-          go tool nsgo test -target windows ./internal/testhost/testdata/webhistory
+          go tool nsgo test -v -target windows -env NSGO_LOG=debug ./internal/testhost/testdata/websource
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go tool nsgo test -v -target windows -env NSGO_LOG=debug ./internal/testhost/testdata/webhistory
       - name: Test native photo pick answers
         run: go tool nsgo test -target windows ./internal/testhost/testdata/pick
       - name: Test permission answers on a target

@@ -15,6 +15,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 
 - Attach a `core.Ref` to call `Load`, `Reload`, `GoBack`, `GoForward`, `Evaluate` and `EvaluateContext` (settling once with `core.ErrWebPageLeft`, `core.ErrWebViewClosed`, `core.ErrWebEvaluateTimeout`, `ctx.Err()` or `errors.ErrUnsupported` if the page leaves, closes, times out or is unavailable).
 - `OnNavigationStateChange` reports the URL, title and history.
+- Handle `OnError` as well as `OnLoad`. On Windows, a WebView2 startup failure reaches `OnError` before navigation; when Windows supplies an HRESULT, `*core.WebError` carries it in `Code` with `Domain` set to `"HRESULT"`.
 - `UserAgent` replaces the user agent; `UserAgentSuffix` appends to it.
 - `InjectedJavaScriptBeforeContent` runs a script before the page's own.
 

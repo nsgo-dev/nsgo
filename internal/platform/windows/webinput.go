@@ -12,7 +12,7 @@ import (
 
 // sendInput delivers trusted user input to the WebView2 page: pointer input through ICoreWebView2CompositionController::SendMouseInput, or WebView2's DevTools Input.dispatchMouseEvent when it holds Alt or the Windows key, and keys and text through its Input.dispatchKeyEvent, taking keyboard focus first as a real click does.
 func (wv *webView) sendInput(in driver.WebInput) {
-	if wv.closed || wv.failed || wv.comp == nil || wv.web == nil {
+	if wv.closed || wv.startErr != nil || wv.comp == nil || wv.web == nil {
 		return
 	}
 	wv.takeFocus()

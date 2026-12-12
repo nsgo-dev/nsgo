@@ -261,7 +261,7 @@ func (*window) EnableWebView() {
 					corners = radius
 				}
 				p.compose(wv, world, width, height, corners)
-			} else if wv != nil && wv.failed {
+			} else if wv != nil && wv.startErr != nil {
 				p.drawWebPlaceholder(width, height)
 			}
 		},

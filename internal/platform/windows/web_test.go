@@ -13,6 +13,33 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+func TestWebViewStartupFailure(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		var events []driver.Event
+		wv := &webView{
+			w:        &window{},
+			v:        &view{id: 7, events: driver.EventMask(1 << driver.EventError)},
+			dispatch: func(e driver.Event) { events = append(events, e) },
+		}
+		config := driver.WebConfig{Source: driver.WebSource{HTML: "page", BaseURL: "https://example.com/"}}
+		if !cached {
+			wv.configure(&config)
+		}
+		const denied = 0x80070005
+		wv.environmentReady(nil, hresultError("WebView2 could not start", denied))
+		wv.configure(&config)
+		if len(events) != 1 {
+			t.Fatalf("cached=%v: got %v, want one startup error", cached, events)
+		}
+		e := events[0]
+		failure, ok := e.Data.(*driver.WebFailure)
+		if !ok || e.Kind != driver.EventError || e.ID != 7 || e.Navigation.URL != config.Source.BaseURL ||
+			failure.Domain != "HRESULT" || uint32(failure.Code) != denied || !strings.Contains(e.Text, "0x80070005") {
+			t.Fatalf("cached=%v: startup failure = %+v, details = %+v", cached, e, failure)
+		}
+	}
+}
+
 func TestWebEnvironmentOptionsRegisterSchemes(t *testing.T) {
 	wantArgs := `--proxy-server=socks5://127.0.0.1:1080 --proxy-bypass-list="<-loopback>"`
 	o := newWebEnvironmentOptions([]string{"app", "gallery"}, wantArgs)

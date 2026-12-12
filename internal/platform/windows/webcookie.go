@@ -252,7 +252,7 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 // pageWebView returns a web view of w that shows pages of dataStore's persistent profile, nil for none.
 func (w *window) pageWebView(dataStore string) *webView {
 	for wv := range w.webs {
-		if wv.ready && !wv.closed && !wv.failed && wv.web != nil && !wv.inPrivate && wv.config.DataStore == dataStore {
+		if wv.ready && !wv.closed && wv.startErr == nil && wv.web != nil && !wv.inPrivate && wv.config.DataStore == dataStore {
 			return wv
 		}
 	}
