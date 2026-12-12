@@ -8,4 +8,6 @@ public class Paint {
     public void setStrokeWidth(float width) {}
     public void setColor(int color) {}
     public int getColor() { return 0; }
+    public void setAlpha(int alpha) {}
+    public int getAlpha() { return 255; }
 }
