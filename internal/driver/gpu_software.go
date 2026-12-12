@@ -5756,7 +5756,7 @@ func cubeDirToFaceUV(x, y, z float32) (face uint32, u, v float32) {
 	return face, 0.5 * (sc/ma + 1.0), 0.5 * (tc/ma + 1.0)
 }
 
-// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). Without screen-space derivatives the software device takes the implicit LOD as 0, so textureSample reads the base level clamped by the sampler's MinLOD/MaxLOD.
+// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). The software device takes the implicit LOD as 0 rather than from the quad's derivatives, so textureSample reads the base level clamped by the sampler's MinLOD/MaxLOD.
 func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) irVal {
 	opaque := irVal{typ: shaderir.Type{Main: shaderir.Vec4}, f: [16]float32{0, 0, 0, 1}}
 	if len(e.Exprs) < 4 {
