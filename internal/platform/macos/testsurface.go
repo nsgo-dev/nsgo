@@ -80,6 +80,8 @@ type testSurface struct {
 	hovered []objc.ID
 	clicks  testhost.Clicks
 	pressID int // the last press's marker, read and written on the main thread
+	// heldButtons are the buttons MouseDown holds, which posted events do not add to NSEvent.pressedMouseButtons, so that Hover moves with them over views that follow only moves.
+	heldButtons [driver.MouseButtonForward + 1]bool
 	// heldFlags are the flags of the modifiers KeyDown and KeyCodeDown hold, which every key after them carries until their up (holdModifier).
 	heldFlags uint
 	// heldModifiers are the modifier keys held, by key code, by KeyDown of the modifier's name, which holds its left-hand key (byName), or by KeyCodeDown of its position (byPosition). A key stays down while either holds it.
@@ -93,10 +95,13 @@ func (t *testSurface) follow() {
 	if t.test == nil || t.fixed {
 		return
 	}
-	if main := t.test.main.Load(); main != nil {
-		t.s = main
-	} else {
-		t.s = t.own
+	next := t.test.main.Load()
+	if next == nil {
+		next = t.own
+	}
+	if next != t.s {
+		clear(t.heldButtons[:])
+		t.s = next
 	}
 }
 
@@ -294,31 +299,20 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 
 func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton, mods driver.Modifiers, down bool) error {
 	t.follow()
-	const evRightUp, evOtherDown, evOtherUp = 4, 25, 26
+	if button < driver.MouseButtonLeft || button > driver.MouseButtonForward {
+		return fmt.Errorf("unsupported mouse button %s", button)
+	}
+	t.heldButtons[button] = down
 	switch button {
-	case driver.MouseButtonLeft:
-		kind := uint(evLeftUp)
+	case driver.MouseButtonLeft, driver.MouseButtonRight:
+		b := mouseButtonOf(button)
+		kind := b.up
 		if down {
-			kind = evLeftDown
+			kind = b.down
 		}
 		t.mouseWith(kind, at, 1, mods)
-		return nil
-	case driver.MouseButtonRight:
-		kind := uint(evRightUp)
-		if down {
-			kind = evRightDown
-		}
-		t.mouseWith(kind, at, 1, mods)
-		return nil
-	case driver.MouseButtonMiddle, driver.MouseButtonBack, driver.MouseButtonForward:
+	default:
 		btnNum := int(button) - 1 // Middle=2, Back=3, Forward=4
-		if button == driver.MouseButtonMiddle {
-			btnNum = 2
-		} else if button == driver.MouseButtonBack {
-			btnNum = 3
-		} else {
-			btnNum = 4
-		}
 		loadCG()
 		onMainSync(func() {
 			if t.s.closed {
@@ -374,16 +368,15 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 				t.s.mouseButtonUpAt(button, loc, mods, 1)
 			}
 		})
-		return nil
-	default:
-		return fmt.Errorf("unsupported mouse button %s", button)
 	}
+	return nil
 }
 
 // BlurWindow releases held input and simulates a HideOnBlur panel losing the focus in a test.
 func (t *testSurface) BlurWindow() error {
 	t.follow()
 	t.heldFlags = 0
+	clear(t.heldButtons[:])
 	clear(t.heldModifiers)
 	clear(t.heldCodes)
 	onMainSync(func() {
@@ -611,10 +604,22 @@ func (t *testSurface) Hover(at driver.Point) error {
 		t.hovered = under
 		if len(under) > 0 {
 			window, loc := t.s.windowAt(t.windowPoint(at))
+			kind, button := uint(evMoved), driver.MouseButtonNone
+			for b := driver.MouseButtonLeft; b <= driver.MouseButtonForward; b++ {
+				if t.heldButtons[b] {
+					kind, button = mouseButtonOf(b).dragged, b
+					break
+				}
+			}
 			ev := objc.ID(apple.Class("NSEvent")).Send(
 				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				uint(evMoved), loc, uint(0), uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, 0, float32(0))
+				kind, loc, t.heldFlags, uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, 0, float32(0))
 			rememberTestInput(ev)
+			if button != driver.MouseButtonNone {
+				// A drag already fans out to all listeners under the pointer.
+				t.s.dragMovedWithButton(ev, button)
+				return
+			}
 			for _, n := range under {
 				n.Send(sel("mouseMoved:"), ev)
 			}

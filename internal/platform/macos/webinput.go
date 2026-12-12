@@ -123,7 +123,7 @@ func mouseButtonOf(b driver.MouseButton) mouseButton {
 	switch b {
 	case driver.MouseButtonRight:
 		return mouseButton{evRightDown, evRightUp, evRightDragged, "rightMouseDown:", "rightMouseUp:", "rightMouseDragged:"}
-	case driver.MouseButtonMiddle:
+	case driver.MouseButtonMiddle, driver.MouseButtonBack, driver.MouseButtonForward:
 		return mouseButton{evOtherDown, evOtherUp, evOtherDragged, "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:"}
 	}
 	return mouseButton{evLeftDown, evLeftUp, evLeftDragged, "mouseDown:", "mouseUp:", "mouseDragged:"}
