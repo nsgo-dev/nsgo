@@ -4,12 +4,16 @@ package windows
 
 import (
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -173,6 +177,52 @@ func TestDrawnTrayRefreshesAfterImageLoad(t *testing.T) {
 	})
 	releaseImage()
 	waitNativeTrayColor(t, hwnd, color.NRGBA{G: 255, A: 255})
+}
+
+// TestIconFromPNGRefusesOversizedPNGWithoutDecoding keeps a header-only PNG
+// claiming 9000x9000 (81M pixels, past imagedecode.MaxBitmapPixels) from
+// allocating its claimed 324MiB bitmap before the decode fails.
+func TestIconFromPNGRefusesOversizedPNGWithoutDecoding(t *testing.T) {
+	var stream bytes.Buffer
+	zw := zlib.NewWriter(&stream)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	chunk := func(name string, data []byte) []byte {
+		var out bytes.Buffer
+		var word [4]byte
+		binary.BigEndian.PutUint32(word[:], uint32(len(data)))
+		out.Write(word[:])
+		out.WriteString(name)
+		out.Write(data)
+		crc := crc32.NewIEEE()
+		crc.Write([]byte(name))
+		crc.Write(data)
+		binary.BigEndian.PutUint32(word[:], crc.Sum32())
+		out.Write(word[:])
+		return out.Bytes()
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], 9000)
+	binary.BigEndian.PutUint32(ihdr[4:8], 9000)
+	ihdr[8] = 8
+	ihdr[9] = 6
+	var data bytes.Buffer
+	data.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	data.Write(chunk("IHDR", ihdr))
+	data.Write(chunk("IDAT", stream.Bytes()))
+	data.Write(chunk("IEND", nil))
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	icon := iconFromPNG(data.Bytes())
+	runtime.ReadMemStats(&after)
+	if icon != 0 {
+		t.Fatal("an oversized PNG gave an icon")
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 32<<20 {
+		t.Errorf("iconFromPNG allocated %d bytes decoding a header-only PNG; the size gate runs before png.Decode", alloc)
+	}
 }
 
 func nativeTrayPNG(t *testing.T, shade color.NRGBA) []byte {
