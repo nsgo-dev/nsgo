@@ -322,3 +322,30 @@ func TestRecordWAVWithoutARecorder(t *testing.T) {
 		t.Errorf("RecordWAV = %v, want ErrUnsupported", err)
 	}
 }
+
+// TestDuplicateStartedReport: a recorder that reports started twice
+// for one recording (a retry re-reporting its start) must not panic
+// the reporting goroutine by closing started twice; the recording
+// then ends normally.
+func TestDuplicateStartedReport(t *testing.T) {
+	var id uint64
+	connect(t, func(c command) []report {
+		if c.Op == "start" {
+			id = c.ID
+			return []report{{Type: "started", ID: c.ID, Path: "/data/recordings/take.wav", Rate: 48000, Channels: 1}}
+		}
+		return []report{{Type: "ended", ID: c.ID}}
+	})
+	r, err := RecordWAV("take.wav", RecordOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	reportJSON(report{Type: "started", ID: id, Path: "/data/recordings/take.wav", Rate: 48000, Channels: 1})
+	reportJSON(report{Type: "ended", ID: id})
+	select {
+	case <-r.Ended():
+	case <-time.After(2 * time.Second):
+		t.Fatal("recording did not end after a duplicate started report")
+	}
+}

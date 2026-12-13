@@ -93,8 +93,9 @@ type Recording struct {
 	started chan struct{}
 	ended   chan struct{}
 	// levels wakes the goroutine delivering levels, for the one in pending.
-	levels   chan struct{}
-	stopOnce sync.Once
+	levels    chan struct{}
+	startOnce sync.Once
+	stopOnce  sync.Once
 	// stopFn stops a local in-process recording; nil sends a stop command over internal/driver.
 	stopFn func()
 
