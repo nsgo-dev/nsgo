@@ -77,6 +77,7 @@ type testSurface struct {
 type touchTestSurface struct{ *testSurface }
 
 var _ testhost.PinchSurface = (*touchTestSurface)(nil)
+var _ testhost.WebProcessSurface = (*testSurface)(nil)
 
 var (
 	// deviceKeys holds synthetic KeyDown/KeyUp state per surface on physical devices,
@@ -1725,3 +1726,16 @@ func (t *testSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
 // ChoosePopup implements testhost.Surface: the core shows no native
 // context menus here.
 func (t *testSurface) ChoosePopup(uint32) error { return testhost.ErrNoMenu }
+
+// EndWebProcess ends WebKit's content process showing the page of the web view id, as the system does to reclaim memory.
+func (t *testSurface) EndWebProcess(id driver.NodeID) error {
+	var err error
+	scriptedMainSync(func() {
+		if int(id) >= len(t.s.views) || t.s.views[id] == nil || t.s.views[id].web == nil {
+			err = fmt.Errorf("no web view has ID %d", id)
+			return
+		}
+		err = t.s.views[id].web.EndProcess()
+	})
+	return err
+}

@@ -588,3 +588,59 @@ func TestListHoldsARowWhileItsOverlayShows(t *testing.T) {
 		t.Error("row 1 keeps its cell once its menu closed")
 	}
 }
+
+// FitCross widens an auto-sized parent container to fit the widest mounted row
+// up to its MaxWidth, stretches cells to the resolved cross width, and holds
+// that width monotonically when rows narrow or filter out while mounted.
+func TestListFitCross(t *testing.T) {
+	var items *core.Signal[[]core.Points]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		items = core.NewSignalFunc(cx, []core.Points{40, 210, 90}, nil)
+		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+			core.View{TestID: "box", Style: core.Style{MinWidth: core.Pt(60), MaxWidth: core.Pt(300), Padding: core.All(4)}, Children: []core.Node{
+				core.Scroll{Style: core.Style{MaxHeight: core.Pt(200)}, Children: []core.Node{
+					core.List{TestID: "list", Viewport: core.ListViewportParent, FitCross: true, EstimatedSize: 24,
+						Count: func() int { return len(items.Get()) },
+						Row: func(cx *core.Scope, r core.ListRow) core.Node {
+							return core.View{TestID: "row", Style: core.Style{Height: core.Pt(24)}, Children: []core.Node{
+								core.View{StyleFunc: func() core.Style {
+									ws := items.Get()
+									if i := r.Index(); i >= 0 && i < len(ws) {
+										return core.Style{Width: core.Pt(ws[i]), Height: core.Pt(20)}
+									}
+									return core.Style{}
+								}},
+							}}
+						}},
+				}},
+			}},
+		}}
+	}, nsgotest.Size(400, 300))
+
+	// Box grows to widest row (210) + horizontal padding (8) = 218.
+	if got := a.Find("id:box").Frame.Size.Width; got != 218 {
+		t.Fatalf("box width = %v, want 218", got)
+	}
+	for _, row := range a.Query("id:row") {
+		if row.Frame.Size.Width != 210 {
+			t.Fatalf("row width = %v, want 210", row.Frame.Size.Width)
+		}
+	}
+
+	// Filtering to a shorter row keeps the box width monotonically while mounted.
+	a.Post(func() { items.Set([]core.Points{40}) })
+	a.Settle()
+	if got := a.Find("id:box").Frame.Size.Width; got != 218 {
+		t.Fatalf("box width shrank to %v after filtering, want 218", got)
+	}
+
+	// A row wider than MaxWidth clamps the box and its cells cleanly at MaxWidth.
+	a.Post(func() { items.Set([]core.Points{500}) })
+	a.Settle()
+	if got := a.Find("id:box").Frame.Size.Width; got != 300 {
+		t.Fatalf("box width = %v, want 300 (MaxWidth)", got)
+	}
+	if got := a.Find("id:row").Frame.Size.Width; got != 292 {
+		t.Fatalf("clamped row width = %v, want 292 (MaxWidth - padding)", got)
+	}
+}

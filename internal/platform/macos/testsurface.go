@@ -1675,6 +1675,7 @@ func (t *testSurface) ChooseDockMenu(id uint32) error {
 }
 
 var _ testhost.TraySurface = (*testSurface)(nil)
+var _ testhost.WebProcessSurface = (*testSurface)(nil)
 
 // ClickTray implements testhost.TraySurface: the status item's button performs
 // its action on the main thread, as a primary or secondary click does.
@@ -1766,4 +1767,19 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// EndWebProcess ends WebKit's content process showing the page of the web view id, as the system does to reclaim memory.
+func (t *testSurface) EndWebProcess(id driver.NodeID) error {
+	t.follow()
+	var err error
+	onMainSync(func() {
+		t.s.commitPending()
+		if int(id) >= len(t.s.views) || t.s.views[id] == nil || t.s.views[id].web == nil {
+			err = fmt.Errorf("no web view has ID %d", id)
+			return
+		}
+		err = t.s.views[id].web.EndProcess()
+	})
+	return err
 }

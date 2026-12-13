@@ -346,7 +346,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	if c.Suffix != nil {
 		children = append(children, c.Suffix)
 	}
-	children = append(children, lb.keys(st.open, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, list, hooks))
+	children = append(children, lb.keys(st.open, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
 	return core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
 		TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
 		OnLayout: func(b core.Bounds) {

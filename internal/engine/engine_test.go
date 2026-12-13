@@ -234,6 +234,39 @@ func TestCloseWaitsNoLongerThanTheQuitTimeout(t *testing.T) {
 	}
 }
 
+// TestCloseWaitsNoLongerThanTheQuitTimeoutForDisposal is the disposal twin
+// of the hung-handler case above: the handlers return at once, so quitted
+// fires, but a cleanup then blocks Dispose. Close must still stop at the
+// timeout instead of waiting on exited with the timer out of the select.
+func TestCloseWaitsNoLongerThanTheQuitTimeoutForDisposal(t *testing.T) {
+	p := &recorder{mounted: make(chan struct{}, 1)}
+	release := make(chan struct{})
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.OnQuit(func(context.Context) {})
+		cx.Cleanup(func() { <-release })
+		return core.View{}
+	}, Options{})
+	<-p.mounted
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		e.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		close(release)
+		<-done
+		t.Fatalf("Close waited %v for a cleanup that never returns; the quit timeout must bound disposal too", time.Since(start))
+	}
+	if took := time.Since(start); took > core.QuitTimeout+time.Second {
+		t.Errorf("Close waited %v for a cleanup that never returns", took)
+	}
+	close(release)
+	<-e.exited
+}
+
 func TestCloseDisposesTheApp(t *testing.T) {
 	p := &recorder{mounted: make(chan struct{}, 1)}
 	cleaned := make(chan struct{})

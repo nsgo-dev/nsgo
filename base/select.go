@@ -302,7 +302,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			Children: []core.Node{s.ClearButton}}
 	}}
 	return core.View{Class: s.RootClass, Style: s.RootStyle, Invalid: s.Invalid, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
-		lb.keys(st.open, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, list, hooks)}}
+		lb.keys(st.open, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, true, list, hooks)}}
 }
 
 // ownValue is the value a select starts with, nil for none.

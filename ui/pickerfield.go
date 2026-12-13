@@ -61,9 +61,10 @@ func pickerText(cx *core.Scope, own core.Style, value func() string, placeholder
 }
 
 // pickerSurface is a dropdown's panel, or a sheet's with what goes behind
-// it.
+// it. Unlike a menu opened from an icon button, it imposes no fixed floor so
+// narrow or FitContent triggers can size their popup to their rows or PopupStyle.
 func pickerSurface(cx *core.Scope, p base.Presentation) (func() core.Style, core.Style) {
-	return menuSurface(cx, p == base.PresentSheet)
+	return popupSurface(cx, p == base.PresentSheet, core.Length{})
 }
 
 // listRowStyle is a dropdown's row: as a menu's, with the row the keys or

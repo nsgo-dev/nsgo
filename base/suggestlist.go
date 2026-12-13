@@ -146,6 +146,6 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 	return core.Group{keys, core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
 		leaveBar(cx)
 		return core.Overlay{AnchorBounds: s.Anchor, Placement: l.Placement, Align: l.Align, Offset: l.Offset, Margin: l.Margin, HoldToRoom: true,
-			Class: l.PopupClass, Style: l.PopupStyle, StyleFunc: l.PopupStyleFunc, TestID: l.TestID, Children: lb.content(false, list, hooks)}
+			Class: l.PopupClass, Style: l.PopupStyle, StyleFunc: l.PopupStyleFunc, TestID: l.TestID, Children: lb.content(false, false, list, hooks)}
 	}}}
 }

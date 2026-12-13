@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/layout"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
@@ -44,8 +45,14 @@ type List struct {
 	MaxCells int
 	// NumColumns lays that many rows side by side across the list, each
 	// line of rows as long as its longest.
-	NumColumns    int
-	Horizontal    bool
+	NumColumns int
+	// Horizontal lays rows along the x axis.
+	Horizontal bool
+	// FitCross sizes a single-column list's intrinsic cross-axis extent
+	// from its mounted rows (growing monotonically while mounted so
+	// scrolling or filtering does not narrow an auto-sized container such
+	// as a dropdown popup). Ignored when NumColumns > 1.
+	FitCross      bool
 	HideIndicator bool
 	// Bar draws its scroll bar, over the app's (Scope.SetScrollbars).
 	Bar ScrollbarMaker
@@ -284,6 +291,7 @@ type listNode struct {
 	// bind; paced counts those bound in commit pacedIn.
 	waiting        []int
 	measured       []measuredItem
+	crossExtent    Points
 	paced, pacedIn int
 	reusedInPass   int
 	newCellNodes   uint64
@@ -741,6 +749,36 @@ func (t *Tree) updateList(v *node) bool {
 		}
 	}
 	anchor := st.measureBatch(ln.measured, extras, hasExtra)
+	if ln.spec.FitCross && st.columns <= 1 {
+		maxCross := ln.crossExtent
+		measureCross := func(n *node) {
+			if n == nil || n.layoutDirty {
+				return
+			}
+			sz := layout.MaxContentSize(n)
+			var w Points
+			if ln.spec.Horizontal {
+				w = Points(sz.Height)
+			} else {
+				w = Points(sz.Width)
+			}
+			if w > maxCross {
+				maxCross = w
+			}
+		}
+		for _, c := range ln.byIndex {
+			measureCross(c.node)
+		}
+		for _, c := range ln.extras {
+			measureCross(c)
+		}
+		if maxCross > 0 {
+			maxCross = ceil(maxCross, t.ratio)
+		}
+		if maxCross > ln.crossExtent {
+			ln.crossExtent = maxCross
+		}
+	}
 	if !st.parent {
 		st.viewport = ln.main(v.frame.Size)
 	}
@@ -930,8 +968,9 @@ func (t *Tree) updateList(v *node) bool {
 	ln.sticky = ranges
 
 	total := st.contentLen() - st.padStart - st.padEnd
-	if ln.main(Size{Width: ln.spacerLen(), Height: ln.spacerLen()}) != total {
-		t.setSpacer(ln, total)
+	wantCross := ln.crossExtent
+	if ln.spacerLen() != total || ln.spacerCross() != wantCross {
+		t.setSpacer(ln, total, wantCross)
 		t.relayout(ln.spacer)
 		changed = true
 	}
@@ -1125,12 +1164,28 @@ func (ln *listNode) spacerLen() Points {
 	return p
 }
 
-func (t *Tree) setSpacer(ln *listNode, total Points) {
-	total = max(total, 0)
+func (ln *listNode) spacerCross() Points {
+	l := ln.spacer.base.Width
 	if ln.spec.Horizontal {
-		ln.spacer.ownBase().Width = Pt(total)
+		l = ln.spacer.base.Height
+	}
+	p, _ := l.Points()
+	return p
+}
+
+func (t *Tree) setSpacer(ln *listNode, total, cross Points) {
+	total, cross = max(total, 0), max(cross, 0)
+	b := ln.spacer.ownBase()
+	if ln.spec.Horizontal {
+		b.Width = Pt(total)
+		if cross > 0 {
+			b.Height = Pt(cross)
+		}
 	} else {
-		ln.spacer.ownBase().Height = Pt(total)
+		b.Height = Pt(total)
+		if cross > 0 {
+			b.Width = Pt(cross)
+		}
 	}
 	t.restyle(ln.spacer)
 }

@@ -677,12 +677,12 @@ type listHooks struct {
 }
 
 // present is the list while it is open.
-func (lb *listbox) present(cx *core.Scope, anchor, panel *core.Ref, width *core.Signal[core.Points], onContent bool, p listParts, h listHooks) core.Node {
-	return dropdown{anchor: anchor, panel: panel, onContent: onContent, width: width, cover: p.cover, frame: p.frame, open: h.open, dismiss: h.dismiss, shown: h.shown,
-		content: func(onSheet bool) []core.Node { return lb.content(onSheet, p, h) }}.node(cx)
+func (lb *listbox) present(cx *core.Scope, anchor, panel *core.Ref, width *core.Signal[core.Points], onContent, fit bool, p listParts, h listHooks) core.Node {
+	return dropdown{anchor: anchor, panel: panel, onContent: onContent, width: width, fit: fit, cover: p.cover, frame: p.frame, open: h.open, dismiss: h.dismiss, shown: h.shown,
+		content: func(onSheet bool) []core.Node { return lb.content(onSheet, fit, p, h) }}.node(cx)
 }
 
-func (lb *listbox) content(onSheet bool, p listParts, h listHooks) []core.Node {
+func (lb *listbox) content(onSheet, fit bool, p listParts, h listHooks) []core.Node {
 	var nodes []core.Node
 	if f := p.search; f != nil {
 		nodes = append(nodes, core.Show{When: lb.searchable, Then: func(*core.Scope) core.Node {
@@ -698,7 +698,7 @@ func (lb *listbox) content(onSheet bool, p listParts, h listHooks) []core.Node {
 				}})
 		}})
 	}
-	rows := core.List{Ref: lb.list, Viewport: core.ListViewportParent, EstimatedSize: 32,
+	rows := core.List{Ref: lb.list, Viewport: core.ListViewportParent, EstimatedSize: 32, FitCross: fit && !onSheet,
 		Count: func() int { return len(lb.shown.Get().rows) },
 		Key: func(i int) any {
 			if keys := lb.shown.GetUntracked().keys; i < len(keys) {

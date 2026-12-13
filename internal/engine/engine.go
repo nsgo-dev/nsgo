@@ -2007,13 +2007,17 @@ func (e *Engine) close(mode shutdownMode) {
 		<-e.exited
 		return
 	}
-	// The OnQuit handlers have core.QuitTimeout, and the platform waits
-	// no longer for one that overstays it.
+	// The OnQuit handlers have core.QuitTimeout, and disposal runs inside
+	// the same bound: the platform waits no longer for either.
 	timer := time.NewTimer(core.QuitTimeout + quitGrace)
 	defer timer.Stop()
 	select {
 	case <-e.quitted:
-		<-e.exited
+		select {
+		case <-e.exited:
+		case <-timer.C:
+			logging.Warnf("nsgo: disposal outlasted the quit timeout; the app ends without it")
+		}
 	case <-e.exited:
 	case <-timer.C:
 		logging.Warnf("nsgo: an OnQuit handler outlasted its time; the app ends without it")

@@ -48,10 +48,20 @@ type Select[T comparable] struct {
 	LabelFunc func() string
 	// TestID names the field. An option's row takes the option's TestID, or without one this TestID, "-" and its index.
 	TestID string
+	// Placement sets the popup's preferred side; PlaceDefault aligns the
+	// chosen row over the field when one is chosen.
+	Placement core.Placement
+	// Align lines the popup up with the field along its side, at its start
+	// when 0.
+	Align core.Align
 	// Style merges over the field's, 200 pt wide: its height, padding and
 	// type reach the field, as an Input's do, so a smaller one lines up
 	// with a SizeSmall Button.
 	Style core.Style
+	// PopupStyle merges over the dropdown popup's surface (for example
+	// Width, MinWidth or MaxWidth for narrow or FitContent fields with
+	// virtualized or searchable lists). Ignored when presented as a sheet.
+	PopupStyle core.Style
 }
 
 // optionItems are options as a list's, valued by their index.
@@ -124,12 +134,16 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)
+	if present != base.PresentSheet {
+		surface := popup
+		popup = func() core.Style { return surface().Merge(s.PopupStyle) }
+	}
 	label, labelFunc := textBinding(s.Label, s.LabelFunc, s.Placeholder, s.PlaceholderFunc)
 	var end core.Style
 	if present != base.PresentSheet {
 		end = popupFaded
 	}
-	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Placement: s.Placement, Align: s.Align, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {
 				return new(strconv.Itoa(i))

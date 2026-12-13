@@ -421,35 +421,68 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 		if d.cover != nil {
 			d.cover.shown.Set(false)
 		}
-		room := core.NewSignal(cx, core.Points(-1))
+		room := core.NewSignal(cx, core.Size{Width: -1, Height: -1})
 		env := cx.Env()
 		size := func() core.Style {
-			w := core.Pt(max(d.width.Get(), 0))
-			height := room.Get()
+			w := max(d.width.Get(), 0)
+			avail := room.Get()
+			height := avail.Height
 			if height < 0 {
 				// Until the core says where it went the window bounds it,
 				// so the first layout gives the rows a viewport already.
 				height = env.Window().Height
 			}
+			availW := avail.Width
+			if availW < 0 {
+				availW = max(env.Window().Width-env.SafeArea().Horizontal()-2*d.frame.margin, 0)
+			}
 			s := core.Style{MaxHeight: core.Pt(height)}
+			if availW > 0 {
+				s.MaxWidth = core.Pt(availW)
+			}
 			if d.fit {
-				s.MinWidth = w
+				minW := w
+				if availW > 0 && minW > availW {
+					minW = availW
+				}
+				s.MinWidth = core.Pt(minW)
 			} else {
-				s.Width = w
+				s.Width = core.Pt(w)
 			}
 			return s
 		}
 		popup := d.frame.popup
 		combined := part{Class: popup.Class, Fn: func() core.Style {
-			s := size().Merge(popup.Style)
+			baseStyle := size()
+			user := popup.Style
 			if popup.Fn != nil {
-				s = s.Merge(popup.Fn())
+				user = user.Merge(popup.Fn())
+			}
+			s := baseStyle.Merge(user)
+			if d.fit {
+				if user.Width != (core.Length{}) {
+					if user.MinWidth == (core.Length{}) {
+						s.MinWidth = core.Length{}
+					}
+				} else if floor, ok := baseStyle.MinWidth.Points(); ok {
+					if mw, ok := s.MinWidth.Points(); !ok || mw < floor {
+						s.MinWidth = baseStyle.MinWidth
+					}
+				}
+				if maxW, ok := baseStyle.MaxWidth.Points(); ok && maxW > 0 {
+					if mw, ok := s.MaxWidth.Points(); !ok || mw > maxW {
+						s.MaxWidth = baseStyle.MaxWidth
+					}
+					if mw, ok := s.MinWidth.Points(); ok && mw > maxW {
+						s.MinWidth = baseStyle.MaxWidth
+					}
+				}
 			}
 			return s
 		}}
 		o := m.overlay(core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Ref: d.panel, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
 			Children:       d.lazyContent(false),
-			OnPosition:     func(p core.OverlayPosition) { room.Set(p.Available.Height) },
+			OnPosition:     func(p core.OverlayPosition) { room.Set(p.Available) },
 			OnPressOutside: func(core.Point) { d.dismiss(ReasonPressOutside) },
 			OnCancel:       func() { d.dismiss(ReasonCancel) }}, combined)
 		if d.cover != nil {
