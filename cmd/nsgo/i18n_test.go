@@ -12,14 +12,18 @@ import (
 
 func TestParseMessage(t *testing.T) {
 	for src, want := range map[string]string{
-		"Hello, {name}!":                                 `[text "Hello, " arg name text "!"]`,
-		"Use '{braces}' and don't":                       `[text "Use {braces} and don't"]`,
-		"It''s {n, number, percent}":                     `[text "It's " arg n number percent]`,
-		"{n, plural, =0 {none} one {# x} other {'#' #}}": `[plural n =0[text "none"] one[pound text " x"] other[text "# " pound]]`,
-		"{g, select, female {She} other {They}}":         `[select g female[text "She"] other[text "They"]]`,
-		"{n, plural, offset:1 other {#}}":                `[plural n other[pound]]`,
-		"{d, date, short} {d, time} {d, date, ::yMMMd}":  `[arg d date short text " " arg d time text " " arg d date ::yMMMd]`,
-		"{n, number, ::.00 group-off}":                   `[arg n number ::.00 group-off]`,
+		"Hello, {name}!":                                                     `[text "Hello, " arg name text "!"]`,
+		"Use '{braces}' and don't":                                           `[text "Use {braces} and don't"]`,
+		"It''s {n, number, percent}":                                         `[text "It's " arg n number percent]`,
+		"{n, plural, =0 {none} one {# x} other {'#' #}}":                     `[plural n =0[text "none"] one[pound text " x"] other[text "# " pound]]`,
+		"{g, select, female {She} other {They}}":                             `[select g female[text "She"] other[text "They"]]`,
+		"{n, plural, offset:1 other {#}}":                                    `[plural n other[pound]]`,
+		"{n, plural, other {{g, select, female {# files} other {# files}}}}": `[plural n other[select g female[pound text " files"] other[pound text " files"]]]`,
+		"{g, select, female {# files} other {# files}}":                      `[select g female[text "# files"] other[text "# files"]]`,
+		"{n, plural, other {{g, select, female {{m, plural, other {# inner}}} other {# outer}}}}": `[plural n other[select g female[plural m other[pound text " inner"]] other[pound text " outer"]]]`,
+		"{n, plural, other {{g, select, female {'#' files} other {# files}}}}":                    `[plural n other[select g female[text "# files"] other[pound text " files"]]]`,
+		"{d, date, short} {d, time} {d, date, ::yMMMd}":                                           `[arg d date short text " " arg d time text " " arg d date ::yMMMd]`,
+		"{n, number, ::.00 group-off}":                                                            `[arg n number ::.00 group-off]`,
 	} {
 		parts, err := parseMessage(src)
 		if err != nil {

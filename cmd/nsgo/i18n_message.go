@@ -78,7 +78,7 @@ func (p *msgParser) parts(inPlural bool) ([]msgPart, error) {
 			p.quoted(&text, inPlural)
 		case c == '{':
 			flush()
-			part, err := p.argument()
+			part, err := p.argument(inPlural)
 			if err != nil {
 				return nil, err
 			}
@@ -152,7 +152,7 @@ func (p *msgParser) expect(c byte) error {
 	return nil
 }
 
-func (p *msgParser) argument() (msgPart, error) {
+func (p *msgParser) argument(inPlural bool) (msgPart, error) {
 	p.pos++ // {
 	name := p.word()
 	if !validArgName(name) {
@@ -201,7 +201,7 @@ func (p *msgParser) argument() (msgPart, error) {
 		}
 		return msgArg{name: name, kind: kind, style: style}, p.expect('}')
 	case "plural", "selectordinal", "select":
-		return p.choice(name, kind)
+		return p.choice(name, kind, inPlural)
 	}
 	return nil, p.errorf("unknown argument type %q", kind)
 }
@@ -245,7 +245,7 @@ func checkDateStyle(style string) error {
 	return nil
 }
 
-func (p *msgParser) choice(name, kind string) (msgPart, error) {
+func (p *msgParser) choice(name, kind string, inPlural bool) (msgPart, error) {
 	if err := p.expect(','); err != nil {
 		return nil, err
 	}
@@ -282,7 +282,11 @@ func (p *msgParser) choice(name, kind string) (msgPart, error) {
 		if err := p.expect('{'); err != nil {
 			return nil, err
 		}
-		parts, err := p.parts(kind != "select")
+		// NSGo binds # to the nearest enclosing plural or
+		// selectordinal, through any selects in between (as the
+		// codegen's pound threading intends); only those cases
+		// (or an enclosing one) make it the number.
+		parts, err := p.parts(kind != "select" || inPlural)
 		if err != nil {
 			return nil, err
 		}
