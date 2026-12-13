@@ -290,6 +290,150 @@ func TestDisposalWhenCleanupDisposesSiblings(t *testing.T) {
 	}
 }
 
+func TestDisposalReentrancy(t *testing.T) {
+	t.Run("self", func(t *testing.T) {
+		root := testRoot(RootOptions{})
+		t.Cleanup(root.Dispose)
+		child := root.Child()
+		var order []string
+		child.Run(func() {
+			child.Cleanup(func() { order = append(order, "1") })
+			child.Cleanup(func() {
+				order = append(order, "2-start")
+				child.Dispose()
+				order = append(order, "2-end")
+			})
+		})
+		child.Dispose()
+		want := []string{"2-start", "2-end", "1"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("order = %q, want %q", order, want)
+		}
+		if !child.Disposed() || child.parent != nil {
+			t.Fatalf("disposed = %v, parent = %v, want true, nil", child.Disposed(), child.parent)
+		}
+	})
+
+	t.Run("mutual", func(t *testing.T) {
+		root := testRoot(RootOptions{})
+		t.Cleanup(root.Dispose)
+		value := NewSignal(root, 0)
+		parent := root.Child()
+		children := []*Scope{parent.Child(), parent.Child(), parent.Child()}
+		runs := make([]int, len(children))
+		var order []string
+		for i, child := range children {
+			child.Run(func() {
+				child.Effect(func() { value.Get(); runs[i]++ })
+			})
+		}
+		children[0].Run(func() {
+			children[0].Cleanup(func() { order = append(order, "0") })
+		})
+		children[1].Run(func() {
+			children[1].Cleanup(func() {
+				order = append(order, "1")
+				children[2].Dispose()
+			})
+		})
+		children[2].Run(func() {
+			children[2].Cleanup(func() { order = append(order, "2a") })
+			children[2].Cleanup(func() {
+				order = append(order, "2b-start")
+				children[1].Dispose()
+				order = append(order, "2b-end")
+			})
+		})
+		parent.Dispose()
+		value.Set(1)
+		want := []string{"2b-start", "1", "2b-end", "2a", "0"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("order = %q, want %q", order, want)
+		}
+		for i, child := range children {
+			if !child.Disposed() || child.parent != nil || runs[i] != 1 {
+				t.Errorf("child %d: disposed = %v, parent = %v, runs = %d, want true, nil, 1", i, child.Disposed(), child.parent, runs[i])
+			}
+		}
+	})
+
+	t.Run("parent", func(t *testing.T) {
+		root := testRoot(RootOptions{})
+		t.Cleanup(root.Dispose)
+		parent := root.Child()
+		var order []string
+		parent.Run(func() {
+			parent.Cleanup(func() { order = append(order, "parent") })
+		})
+		a, b := parent.Child(), parent.Child()
+		a.Run(func() { a.Cleanup(func() { order = append(order, "0") }) })
+		b.Run(func() {
+			b.Cleanup(func() {
+				order = append(order, "1-start")
+				parent.Dispose()
+				order = append(order, "1-end")
+			})
+		})
+		parent.Dispose()
+		want := []string{"1-start", "1-end", "0", "parent"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("order = %q, want %q", order, want)
+		}
+		if !parent.Disposed() || parent.parent != nil {
+			t.Fatalf("parent: disposed = %v, parent = %v, want true, nil", parent.Disposed(), parent.parent)
+		}
+	})
+
+	t.Run("adopt_during_dispose", func(t *testing.T) {
+		root := testRoot(RootOptions{})
+		t.Cleanup(root.Dispose)
+		parent := root.Child()
+		var spawned []*Scope
+		effectRuns := 0
+		spawn := func() {
+			c := parent.Child()
+			spawned = append(spawned, c)
+			parent.Run(func() {
+				parent.Effect(func() { effectRuns++ })
+			})
+		}
+		parent.Run(func() { parent.Cleanup(spawn) })
+		child := parent.Child()
+		child.Run(func() { child.Cleanup(spawn) })
+		parent.Dispose()
+		if len(spawned) != 2 || effectRuns != 0 {
+			t.Fatalf("spawned = %d, effectRuns = %d, want 2, 0", len(spawned), effectRuns)
+		}
+		for i, s := range spawned {
+			if !s.Disposed() {
+				t.Errorf("spawned[%d] not disposed", i)
+			}
+		}
+	})
+
+	t.Run("stop_during_rerun", func(t *testing.T) {
+		var reported []error
+		root := testRoot(RootOptions{Report: func(err error) { reported = append(reported, err) }})
+		t.Cleanup(root.Dispose)
+		on := NewSignal(root, 0)
+		runs := 0
+		var stop func()
+		stop = root.Effect(func() {
+			on.Get()
+			runs++
+			child := root.Child()
+			child.Run(func() {
+				child.Cleanup(func() { stop() })
+			})
+		})
+		on.Set(1)
+		on.Set(2)
+		if runs != 1 || len(reported) != 0 {
+			t.Fatalf("runs = %d, reported = %v, want 1, none", runs, reported)
+		}
+	})
+}
+
 func TestDisposalBatchesCleanupWrites(t *testing.T) {
 	theme := NewKey("theme during dispose", "none")
 	root := testRoot(RootOptions{})
