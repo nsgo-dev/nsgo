@@ -2666,11 +2666,19 @@ func TestWGSLBitcastRoundTrip(t *testing.T) {
 	return vec4<f32>(0.0);
 }
 @fragment fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-	let b = bitcast<u32>(p.x + 1.5);
-	let v = bitcast<vec2<u32>>(p.xy);
-	let f = bitcast<vec2<f32>>(v);
+	let bu = bitcast<u32>(p.x + 1.5);
+	let bi = bitcast<i32>(p.y - 0.5);
+	let v2u = bitcast<vec2<u32>>(p.xy);
+	let v2f = bitcast<vec2<f32>>(v2u);
+	let v3i = bitcast<vec3<i32>>(p.xyz);
+	let v3f = bitcast<vec3<f32>>(v3i);
+	let v4u = bitcast<vec4<u32>>(p);
+	let v4f = bitcast<vec4<f32>>(v4u);
+	let iu = bitcast<u32>(bi);
+	let ui = bitcast<i32>(bu);
+	let v2iu = bitcast<vec2<u32>>(v3i.xy);
 	let n = faceForward(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
-	return vec4<f32>(bitcast<f32>(b), n.y, f.x, 1.0);
+	return vec4<f32>(bitcast<f32>(bu) + bitcast<f32>(bi) + bitcast<f32>(iu) + bitcast<f32>(ui), n.y + v3f.z, v2f.x + f32(v2iu.x), v4f.w);
 }`
 	prog, err := wgsl.CompilePipeline(src)
 	if err != nil {
@@ -2680,7 +2688,19 @@ func TestWGSLBitcastRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("irwgsl.CompilePipeline: %v", err)
 	}
-	for _, want := range []string{"bitcast<u32>(", "bitcast<vec2<u32>>(", "bitcast<vec2<f32>>(", "bitcast<f32>(", "faceForward("} {
+	wants := []string{
+		"bitcast<u32>(",
+		"bitcast<i32>(",
+		"bitcast<vec2<u32>>(",
+		"bitcast<vec2<f32>>(",
+		"bitcast<vec3<i32>>(",
+		"bitcast<vec3<f32>>(",
+		"bitcast<vec4<u32>>(",
+		"bitcast<vec4<f32>>(",
+		"bitcast<f32>(",
+		"faceForward(",
+	}
+	for _, want := range wants {
 		if !strings.Contains(emitted, want) {
 			t.Errorf("emitted WGSL lacks %q:\n%s", want, emitted)
 		}
@@ -2704,5 +2724,41 @@ func TestWGSLBitcastRoundTrip(t *testing.T) {
 	}
 	if _, err := wgsl.CompilePipeline(emitted2); err != nil {
 		t.Fatalf("codec-round-tripped WGSL does not compile: %v\n%s", err, emitted2)
+	}
+	// Legacy precompiled IR or hand-constructed IR without CastType must
+	// still infer the bitcast target type instead of emitting GLSL names.
+	var clearCast func(*shaderir.Block)
+	clearCast = func(b *shaderir.Block) {
+		if b == nil {
+			return
+		}
+		var clearExpr func(*shaderir.Expr)
+		clearExpr = func(e *shaderir.Expr) {
+			e.CastType = nil
+			for i := range e.Exprs {
+				clearExpr(&e.Exprs[i])
+			}
+		}
+		for i := range b.Stmts {
+			for j := range b.Stmts[i].Exprs {
+				clearExpr(&b.Stmts[i].Exprs[j])
+			}
+			for _, sub := range b.Stmts[i].Blocks {
+				clearCast(sub)
+			}
+		}
+	}
+	clearCast(decoded.FragmentFunc.Block)
+	emitted3, err := irwgsl.CompilePipeline(decoded)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline(legacy decoded): %v", err)
+	}
+	for _, want := range wants {
+		if !strings.Contains(emitted3, want) {
+			t.Errorf("legacy emitted WGSL lacks %q:\n%s", want, emitted3)
+		}
+	}
+	if _, err := wgsl.CompilePipeline(emitted3); err != nil {
+		t.Fatalf("legacy-IR WGSL does not compile: %v\n%s", err, emitted3)
 	}
 }

@@ -80,6 +80,51 @@ type writer struct {
 	p           *shaderir.Program
 	structNames map[string]string
 	structTypes []shaderir.Type
+	curTop      *shaderir.Block
+	curBlock    *shaderir.Block
+	curStage    string
+	curFunc     *shaderir.Func
+}
+
+func (w *writer) LocalType(index int) shaderir.Type {
+	return w.localType(w.curTop, w.curBlock, index, w.curStage, w.curFunc)
+}
+
+func (w *writer) UniformType(index int) shaderir.Type {
+	if index >= 0 && index < len(w.p.Uniforms) {
+		return w.p.Uniforms[index]
+	}
+	return shaderir.Type{}
+}
+
+func (w *writer) PrivateType(index int) shaderir.Type {
+	if index >= 0 && index < len(w.p.Privates) {
+		return w.p.Privates[index]
+	}
+	return shaderir.Type{}
+}
+
+func (w *writer) FuncReturn(index int) shaderir.Type {
+	for i := range w.p.Funcs {
+		if w.p.Funcs[i].Index == index {
+			return w.p.Funcs[i].Return
+		}
+	}
+	return shaderir.Type{}
+}
+
+func (w *writer) BindingType(index int) shaderir.Type {
+	if index >= 0 && index < len(w.p.Bindings) {
+		return w.p.Bindings[index].Type
+	}
+	return shaderir.Type{}
+}
+
+func (w *writer) WorkgroupType(index int) shaderir.Type {
+	if index >= 0 && index < len(w.p.Workgroups) {
+		return w.p.Workgroups[index]
+	}
+	return shaderir.Type{}
 }
 
 func (w *writer) registerStructs(t shaderir.Type) {
@@ -422,6 +467,11 @@ func (w *writer) emitBlock(top, b *shaderir.Block, level int, stage string, fn *
 	if b == nil {
 		return nil
 	}
+	prevTop, prevBlock, prevStage, prevFunc := w.curTop, w.curBlock, w.curStage, w.curFunc
+	w.curTop, w.curBlock, w.curStage, w.curFunc = top, b, stage, fn
+	defer func() {
+		w.curTop, w.curBlock, w.curStage, w.curFunc = prevTop, prevBlock, prevStage, prevFunc
+	}()
 	indent := strings.Repeat("\t", level)
 	var lines []string
 	for i, lt := range b.LocalVars {
@@ -587,8 +637,16 @@ func (w *writer) emitExpr(e shaderir.Expr, stage string) string {
 				return fmt.Sprintf("atomicCompareExchangeWeak(&(%s), %s, %s)", args[0], args[1], args[2])
 			}
 		case shaderir.FloatBitsToInt, shaderir.FloatBitsToUint, shaderir.IntBitsToFloat, shaderir.UintBitsToFloat:
-			if len(args) == 1 && e.CastType != nil {
-				return fmt.Sprintf("bitcast<%s>(%s)", w.typeStr(*e.CastType), args[0])
+			if len(args) == 1 {
+				var target shaderir.Type
+				if e.CastType != nil {
+					target = *e.CastType
+				} else {
+					target = shaderir.TypeOf(&e, w)
+				}
+				if target.Main != shaderir.None {
+					return fmt.Sprintf("bitcast<%s>(%s)", w.typeStr(target), args[0])
+				}
 			}
 		}
 		return fmt.Sprintf("%s(%s)", builtinName(callee.BuiltinFunc), strings.Join(args, ", "))
