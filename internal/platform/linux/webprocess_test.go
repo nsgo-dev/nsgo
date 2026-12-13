@@ -46,7 +46,6 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 	var requests atomic.Int32
 	hold := make(chan struct{})
 	var release sync.Once
-	t.Cleanup(func() { release.Do(func() { close(hold) }) })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/page" {
 			http.NotFound(w, r)
@@ -54,7 +53,11 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 		}
 		// The third request, a reload after the process ended again, waits so that the process can end while it loads.
 		if requests.Add(1) == 3 {
-			<-hold
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "text/html")
 		// Every load reaches the server, which counts them, rather than WebKit's cache.
@@ -62,6 +65,8 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 		io.WriteString(w, "<!doctype html><p>Web process</p>")
 	}))
 	t.Cleanup(server.Close)
+	// Release before server.Close runs (LIFO) so a failed test never deadlocks closing the server.
+	t.Cleanup(func() { release.Do(func() { close(hold) }) })
 	page := server.URL + "/page"
 	loads := make(chan string, 8)
 	errs := make(chan error, 8)

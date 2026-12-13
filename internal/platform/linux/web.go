@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -1338,21 +1339,26 @@ func webResourceStartedCallback(page, resource, request, data uintptr) {
 // webTerminationReasons are WebKitWebProcessTerminationReason's values in words.
 var webTerminationReasons = [...]string{"it crashed", "it exceeded its memory limit", "the app terminated it"}
 
-// webProcessTerminatedCallback reports that the web process rendering the page ended (web-process-terminated): it crashed, exceeded its memory limit or, by webkit_web_view_terminate_web_process, which NSGo itself never calls, was ended by the app, so each is reported. WebKit leaves the view blank and starts a new web process for its next load, so the view loads the page again as its WebReload does, unless the process ended again before that page loaded.
+// webProcessTerminatedCallback reports that the web process rendering the page ended (web-process-terminated): it crashed, exceeded its memory limit or, by webkit_web_view_terminate_web_process, which NSGo itself never calls, was ended by the app, so each is reported. WebKit leaves the view blank and starts a new web process for its next load, so the view loads the page again as its WebReload does (or reloads the app's source when no page had committed yet), unless the process ended again before that page loaded.
 func webProcessTerminatedCallback(page uintptr, reason uint32, data uintptr) {
 	w, v := webOf(data, page)
 	if v == nil {
 		return
 	}
 	words := ""
-	if int(reason) < len(webTerminationReasons) {
+	if reason < uint32(len(webTerminationReasons)) {
 		words = webTerminationReasons[reason]
 	}
-	ev := driver.WebProcessGoneEvent(goString(webkitWebViewGetURI(page)), "WebKitWebProcessTerminationReason", int(reason), words)
+	uri := cmp.Or(goString(webkitWebViewGetURI(page)), v.web.page, v.web.source.Src, v.web.source.BaseURL)
+	ev := driver.WebProcessGoneEvent(uri, "WebKitWebProcessTerminationReason", int(reason), words)
 	ev.ID = v.id
 	w.report(v, ev)
 	if v.web.recovery.Gone() {
-		w.webCommand(v, driver.WebReload, "", nil)
+		if v.web.page == "" {
+			w.loadWeb(v)
+		} else {
+			w.webCommand(v, driver.WebReload, "", nil)
+		}
 	}
 }
 
