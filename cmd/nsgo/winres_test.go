@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"unicode/utf16"
 )
@@ -416,6 +417,46 @@ func TestWindowsResourceExternalTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkWindowsObject(t, filepath.Join(out, p.Name+".exe"), data)
+}
+
+func TestWindowsResourceConcurrentArchBuilds(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":    "module example.org/multiarch\n\ngo 1.27\n",
+		"main.go":   "package main\nfunc main() {}\n",
+		"nsgo.yaml": "name: MultiArch\nid: org.example.multiarch\nversion: 1.2.3\n",
+	})
+	base, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arches := []string{"amd64", "arm64"}
+	type result struct {
+		exe  string
+		syso []byte
+		err  error
+	}
+	results := make([]result, len(arches))
+	var wg sync.WaitGroup
+	for i, arch := range arches {
+		out := t.TempDir()
+		proj := *base
+		wg.Go(func() {
+			syso, err := compileWindowsExe(t.Context(), &proj, out, arch)
+			results[i] = result{exe: filepath.Join(out, proj.Name+".exe"), syso: syso, err: err}
+		})
+	}
+	wg.Wait()
+	for i, arch := range arches {
+		if results[i].err != nil {
+			t.Fatalf("%s: %v", arch, results[i].err)
+		}
+		checkWindowsObject(t, results[i].exe, results[i].syso)
+	}
+	if matches, err := filepath.Glob(filepath.Join(dir, "*.syso")); err != nil || len(matches) != 0 {
+		t.Fatalf("app resources after concurrent builds: %v, %v", matches, err)
+	}
 }
 
 // The command companion links the app's resource object, so it shows the same version.

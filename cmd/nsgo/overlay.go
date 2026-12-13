@@ -43,6 +43,11 @@ func cacheFileAt(path, content string) (string, error) {
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		os.Remove(tmp.Name())
+		// On Windows, a concurrent writer or reader for the same content-addressed
+		// path can cause Rename to fail after the peer already installed it.
+		if _, statErr := os.Stat(path); statErr == nil {
+			return path, nil
+		}
 		return "", err
 	}
 	return path, nil
