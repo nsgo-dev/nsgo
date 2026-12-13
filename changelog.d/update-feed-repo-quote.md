@@ -1,3 +1,3 @@
 ### Fixed
 
-- Refuse quotes, spaces, and control characters in `release.github` and in a GitHub `origin` remote, which previously broke out of the single-quoted `-X updateFeed` linker flag.
+- Validate `release.github` and GitHub `origin` remotes against GitHub `owner/name` characters, refusing quotes, whitespace, control characters, dot segments, and URL or delimiter breakout characters in update feeds, `-X` linker flags, and install scripts (#4473 by @saieshshirodkar).

@@ -356,6 +356,7 @@ func TestLoadIdentityFields(t *testing.T) {
 		})
 	}
 }
+
 func TestLoadReleaseGitHubChars(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -363,8 +364,26 @@ func TestLoadReleaseGitHubChars(t *testing.T) {
 		want string
 	}{
 		{"quote breakout", "name: App\nrelease:\n  github: \"o/p' -X main.pwned=INJECTED -X 'q.z=\"\n", "release.github"},
+		{"double quote", "name: App\nrelease:\n  github: 'o/p\"x'\n", "release.github"},
 		{"space", "name: App\nrelease:\n  github: \"o/p name\"\n", "release.github"},
+		{"control char", "name: App\nrelease:\n  github: \"o/p\\nbar\"\n", "release.github"},
+		{"url query", "name: App\nrelease:\n  github: \"o/p?foo=bar\"\n", "release.github"},
+		{"url fragment", "name: App\nrelease:\n  github: \"o/p#frag\"\n", "release.github"},
+		{"percent encoding", "name: App\nrelease:\n  github: \"o/p%2fbar\"\n", "release.github"},
+		{"backslash", "name: App\nrelease:\n  github: \"o/p\\\\bar\"\n", "release.github"},
+		{"pipe delimiter", "name: App\nrelease:\n  github: \"o/p|latest|evil\"\n", "release.github"},
+		{"at sign", "name: App\nrelease:\n  github: \"o@evil.com/p\"\n", "release.github"},
+		{"shell metachar", "name: App\nrelease:\n  github: \"o/p$(id)\"\n", "release.github"},
+		{"owner dot traversal", "name: App\nrelease:\n  github: \"../p\"\n", "release.github"},
+		{"repo dot traversal", "name: App\nrelease:\n  github: \"o/..\"\n", "release.github"},
+		{"repo single dot", "name: App\nrelease:\n  github: \"o/.\"\n", "release.github"},
+		{"leading hyphen owner", "name: App\nrelease:\n  github: \"-o/p\"\n", "release.github"},
+		{"empty owner", "name: App\nrelease:\n  github: \"/p\"\n", "release.github"},
+		{"empty repo", "name: App\nrelease:\n  github: \"o/\"\n", "release.github"},
+		{"extra slash", "name: App\nrelease:\n  github: \"o/p/q\"\n", "release.github"},
 		{"plain owner/name", "name: App\nrelease:\n  github: example/hello\n", ""},
+		{"hyphens underscores dots", "name: App\nrelease:\n  github: my_org-1/my.repo_2-rc\n", ""},
+		{"dot-prefixed repo", "name: App\nrelease:\n  github: nsgo-dev/.github\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

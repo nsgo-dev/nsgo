@@ -136,6 +136,34 @@ func ValidTag(tag string) bool {
 	return true
 }
 
+// ValidGitHubRepo reports whether repo is a valid GitHub "owner/name"
+// repository slug. Both segments allow only ASCII letters, digits, dots,
+// hyphens and underscores, reject dot segments ("." and ".."), and owner
+// must start with a letter or digit so every URL, linker flag, install
+// script and AppImage update locator built from it stays free of breakout
+// characters.
+func ValidGitHubRepo(repo string) bool {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" || name == "." || name == ".." || !isASCIIAlnum(owner[0]) {
+		return false
+	}
+	return validGitHubSegment(owner) && validGitHubSegment(name)
+}
+
+func isASCIIAlnum(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+}
+
+func validGitHubSegment(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if !(isASCIIAlnum(b) || b == '.' || b == '-' || b == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // Linux package formats, as linux.packages names them.
 const (
 	LinuxPackageDeb      = "deb"

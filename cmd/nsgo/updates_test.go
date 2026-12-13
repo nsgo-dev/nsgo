@@ -147,13 +147,34 @@ func TestGithubFromRemoteRejectsBreakoutChars(t *testing.T) {
 		"https://github.com/o/p' -X main.pwned=INJECTED -X 'q.z=",
 		"git@github.com:o/p name.git",
 		"https://github.com/o/p\"x",
+		"https://github.com/o/p?foo=bar",
+		"https://github.com/o/p#frag",
+		"https://github.com/o/p%2fq",
+		"https://github.com/o/p\\q",
+		"https://github.com/o/p|latest|evil",
+		"https://github.com/o@evil/p",
+		"https://github.com/o/p\nbar",
+		"https://github.com/o/..",
+		"https://github.com/o/...git",
+		"https://github.com/o/..git",
+		"https://github.com/../p",
+		"https://github.com/-o/p",
+		"https://github.com/o/.git",
 	} {
 		if got := githubFromRemote(u); got != "" {
 			t.Errorf("githubFromRemote(%q) = %q, want refused", u, got)
 		}
 	}
-	if got := githubFromRemote("https://github.com/o/p.git"); got != "o/p" {
-		t.Errorf("githubFromRemote(plain) = %q, want o/p", got)
+	for _, tc := range []struct {
+		url, want string
+	}{
+		{"https://github.com/o/p.git", "o/p"},
+		{"git@github.com:my_org-1/my.repo_2.git", "my_org-1/my.repo_2"},
+		{"ssh://git@github.com/nsgo-dev/.github.git", "nsgo-dev/.github"},
+	} {
+		if got := githubFromRemote(tc.url); got != tc.want {
+			t.Errorf("githubFromRemote(%q) = %q, want %q", tc.url, got, tc.want)
+		}
 	}
 }
 
