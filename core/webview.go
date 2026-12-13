@@ -85,7 +85,7 @@ type WebView struct {
 	// Windows and Linux. It may load the URL in this view or open it
 	// elsewhere. The platform creates no window, even without a callback.
 	OnOpenWindow func(WebWindowRequest)
-	// OnError receives a *WebError. A load cut short, by StopLoading, a new source, another navigation or a download it turned into, is no error.
+	// OnError receives a *WebError. A load cut short, by StopLoading, a new source, another navigation or a download it turned into, is no error. When the engine's process showing the page ends, as when the system reclaims its memory, on the platforms that report it ([web views](https://nsgo.dev/docs/web-views.md)), the error wraps ErrWebProcessGone, pending Evaluates end with it, and the view loads its page again, unless the process ended again before that page finished loading.
 	OnError func(err error)
 	// MessageOrigins are the origins whose pages reach OnMessage and OnMessageFrom, written as WebMessage.Origin is ("https://example.com"), or "*" for any. Without them only pages of the source's own origin do: Src's, or for HTML BaseURL's, and "null" for HTML without one. "null" is the origin of every page without one of its own, a data: URL a frame sent the view to as much as the source's HTML, so "null", by default or listed, lets in only the source's page; "*" lets in every page. Only the page posts, never a frame in it, on every platform; a frame reaches the app through the page, with window.parent.postMessage, whose event tells the page the frame's origin.
 	MessageOrigins []string
@@ -367,6 +367,10 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 			t.within(n.owner, func() { wn.openWindow(r) })
 		}
 	case driver.EventError:
+		if f, ok := ev.Data.(*driver.WebFailure); ok && f != nil && errors.Is(f.Err, driver.ErrWebProcessGone) {
+			// The page that would answer is gone.
+			t.endEvals(n, ErrWebProcessGone)
+		}
 		if wn.loadError != nil {
 			failure := driver.WebFailure{}
 			switch f := ev.Data.(type) {
@@ -424,7 +428,7 @@ func (wn *webNode) events() driver.EventMask {
 	bit(driver.EventLoadStart, wn.loadStart != nil || len(wn.evals) > 0)
 	bit(driver.EventLoad, wn.load != nil)
 	bit(driver.EventNavigationStateChange, wn.navigation != nil)
-	bit(driver.EventError, wn.loadError != nil)
+	bit(driver.EventError, wn.loadError != nil || len(wn.evals) > 0)
 	bit(driver.EventMessage, wn.message != nil || wn.messageFrom != nil || len(wn.evals) > 0)
 	bit(driver.EventDownload, wn.download != nil)
 	bit(driver.EventWebOpenWindow, wn.openWindow != nil)
@@ -604,6 +608,9 @@ var (
 		Message: "nsgo: this platform cannot enforce the requested web view restriction",
 		Err:     errors.ErrUnsupported,
 	}
+
+	// ErrWebProcessGone is wrapped by the *WebError OnError receives when the engine's process showing the page ended: it crashed, or the system ended it to reclaim memory, as iOS does to background apps' web views. It also ends a pending Ref.Evaluate.
+	ErrWebProcessGone = driver.ErrWebProcessGone
 
 	errWebNoJS = errors.New("nsgo: the web view runs no JavaScript")
 )

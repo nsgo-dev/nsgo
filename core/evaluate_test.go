@@ -173,3 +173,41 @@ func TestEvaluateContextCancelAndDeadlineRace(t *testing.T) {
 		}
 	}
 }
+
+// TestWebProcessGoneReachesOnErrorAndEndsEvaluates ends the page's content process: OnError hears a *WebError wrapping ErrWebProcessGone, and a pending Evaluate ends with it rather than waiting out its timeout.
+func TestWebProcessGoneReachesOnErrorAndEndsEvaluates(t *testing.T) {
+	ref := new(core.Ref)
+	var errs []error
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.WebView{Ref: ref, TestID: "web", Source: core.WebSrc("https://example.com/"),
+			OnError: func(err error) { errs = append(errs, err) },
+			Style:   core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+	})
+	var evalErr error
+	ref.Evaluate("1", func(_ string, err error) { evalErr = err })
+	app.Settle()
+	app.EndWebProcess("id:web", "https://example.com/")
+	var we *core.WebError
+	if len(errs) != 1 || !errors.As(errs[0], &we) || !errors.Is(we, core.ErrWebProcessGone) || we.URL != "https://example.com/" {
+		t.Fatalf("OnError heard %v, want one *WebError wrapping ErrWebProcessGone", errs)
+	}
+	if !errors.Is(evalErr, core.ErrWebProcessGone) {
+		t.Fatalf("pending Evaluate ended with %v, want ErrWebProcessGone", evalErr)
+	}
+}
+
+// TestWebProcessGoneEndsEvaluatesWithoutOnError ends a pending Evaluate of a view without OnError when its content process ends.
+func TestWebProcessGoneEndsEvaluatesWithoutOnError(t *testing.T) {
+	ref := new(core.Ref)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.WebView{Ref: ref, TestID: "web", Source: core.WebSrc("https://example.com/"),
+			Style: core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+	})
+	var evalErr error
+	ref.Evaluate("1", func(_ string, err error) { evalErr = err })
+	app.Settle()
+	app.EndWebProcess("id:web", "https://example.com/")
+	if !errors.Is(evalErr, core.ErrWebProcessGone) {
+		t.Fatalf("pending Evaluate ended with %v, want ErrWebProcessGone", evalErr)
+	}
+}

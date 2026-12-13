@@ -569,6 +569,36 @@ func RefusedNavigation(url string) string {
 	return "nsgo: the web view may not navigate to " + url + " (the webview capability's hosts or schemes)"
 }
 
+// ErrWebProcessGone is WebFailure.Err of the EventError a web view reports when the engine's process rendering its page ended, crashed or was killed, as by the system reclaiming memory (core.ErrWebProcessGone).
+var ErrWebProcessGone = errors.New("nsgo: the web view's content process ended")
+
+// WebProcessGoneEvent is the EventError a web view reports when its content process ended: url is the page it showed, domain and code the platform's reason, and reason that reason in words, "" for none.
+func WebProcessGoneEvent(url, domain string, code int, reason string) Event {
+	text := ErrWebProcessGone.Error()
+	if reason != "" {
+		text += ": " + reason
+	}
+	return Event{Kind: EventError, Text: text, Navigation: &WebNavigation{URL: url},
+		Data: &WebFailure{Domain: domain, Code: code, Err: ErrWebProcessGone}}
+}
+
+// WebRecovery is whether a web view whose content process ended loads its page again: once for each page that finished loading, so a page that ends the process again before it loads is left, not loaded over and over. Its zero value reloads.
+type WebRecovery struct {
+	reloading bool
+}
+
+// Gone reports whether the view should load its page again after its content process ended.
+func (r *WebRecovery) Gone() bool {
+	if r.reloading {
+		return false
+	}
+	r.reloading = true
+	return true
+}
+
+// Loaded records that a page finished loading.
+func (r *WebRecovery) Loaded() { r.reloading = false }
+
 // AllowsHost reports whether one of patterns allows host: "*" any, "*.example.com"
 // its subdomains, else the host itself. Hosts compare in lower case.
 func AllowsHost(patterns []string, host string) bool {

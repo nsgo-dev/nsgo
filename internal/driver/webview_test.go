@@ -175,3 +175,30 @@ func TestIntersectSchemes(t *testing.T) {
 		}
 	}
 }
+
+// TestWebRecoveryReloadsOncePerLoadedPage loads a page again after its content process ends, but not after it ends again before that page loads.
+func TestWebRecoveryReloadsOncePerLoadedPage(t *testing.T) {
+	var r WebRecovery
+	if !r.Gone() {
+		t.Fatal("the first end did not reload")
+	}
+	if r.Gone() {
+		t.Fatal("an end before the reload loaded reloaded again")
+	}
+	r.Loaded()
+	if !r.Gone() {
+		t.Fatal("an end after the page loaded did not reload")
+	}
+}
+
+func TestWebProcessGoneEvent(t *testing.T) {
+	ev := WebProcessGoneEvent("https://example.com/", "WKErrorDomain", 2, "crashed")
+	f, ok := ev.Data.(*WebFailure)
+	if ev.Kind != EventError || !ok || !errors.Is(f.Err, ErrWebProcessGone) || f.Domain != "WKErrorDomain" || f.Code != 2 ||
+		ev.Navigation.URL != "https://example.com/" || ev.Text != ErrWebProcessGone.Error()+": crashed" {
+		t.Fatalf("event %+v, failure %+v", ev, f)
+	}
+	if ev := WebProcessGoneEvent("", "", 0, ""); ev.Text != ErrWebProcessGone.Error() {
+		t.Fatalf("text %q without a reason", ev.Text)
+	}
+}

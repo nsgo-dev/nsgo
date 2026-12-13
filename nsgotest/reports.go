@@ -1022,6 +1022,18 @@ func (a *App) Navigate(selector string, nav driver.WebNavigation) {
 	}
 }
 
+// EndWebProcess reports that the engine's process showing the page of the web view selector matches ended, as a platform does when it crashes or the system reclaims its memory: OnError receives a *core.WebError wrapping core.ErrWebProcessGone for url, and pending Evaluates end with it. The page a platform then loads again is Navigate's to report.
+func (a *App) EndWebProcess(selector, url string) {
+	a.t.Helper()
+	a.step("endWebProcess(%s)", selector)
+	v := a.FindMounted(selector)
+	if v.Events.Has(driver.EventError) {
+		ev := driver.WebProcessGoneEvent(url, "", 0, "")
+		ev.ID = v.ID
+		a.dispatch(ev)
+	}
+}
+
 // PostMessage reports that the page the web view selector matches loaded posted data, from its top frame: at its Src, its HTML's BaseURL, or about:blank for HTML without one. The web view need only be mounted, as Navigate's.
 func (a *App) PostMessage(selector, data string) {
 	a.t.Helper()
