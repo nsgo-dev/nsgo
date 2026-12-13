@@ -514,6 +514,7 @@ func (cx *Scope) Dispose() {
 	if cx == rt.root {
 		rt.disposing = true
 	}
+	cx.unlinkFromSiblings()
 	cx.disposeOwned()
 	rt.endDisposal(disp)
 	cx.disposed.Store(true)
@@ -530,6 +531,10 @@ func (cx *Scope) Dispose() {
 	cx.catch = nil
 	cx.work = nil
 	cx.park = nil
+}
+
+// unlinkFromSiblings removes cx from its parent's child list without changing its ancestry.
+func (cx *Scope) unlinkFromSiblings() {
 	if p := cx.parent; p != nil {
 		if cx.prev != nil {
 			cx.prev.next = cx.next
@@ -566,14 +571,13 @@ func (cx *Scope) Disposed() bool { return cx.disposed.Load() }
 func (cx *Scope) HasTree() bool { return cx.tree() != nil }
 
 func (cx *Scope) disposeOwned() {
-	for c := cx.last; c != nil; {
-		prev := c.prev
-		c.prev, c.next = nil, nil
+	// Take the last live child each time: its cleanups may dispose any sibling.
+	for cx.last != nil {
+		c := cx.last
+		c.unlinkFromSiblings()
 		c.parent = nil
 		c.disposeDetached()
-		c = prev
 	}
-	cx.first, cx.last = nil, nil
 	// Cleanups registered while these run join cx.cleanups past the end and are dropped with it, as they always were; a removal compacts into a new array, so this one stays as it is.
 	cs := cx.cleanups
 	for _, c := range slices.Backward(cs) {

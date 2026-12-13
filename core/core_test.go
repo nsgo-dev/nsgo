@@ -226,6 +226,70 @@ func TestOwnersDisposeAndCleanUp(t *testing.T) {
 	}
 }
 
+func TestDisposalWhenCleanupDisposesSiblings(t *testing.T) {
+	for _, mode := range []string{"dispose", "rerun"} {
+		for _, tc := range []struct {
+			name    string
+			dispose [][]int // dispose[i] lists the siblings child i disposes in its cleanup.
+			want    []int
+		}{
+			{"adjacent", [][]int{2: {1}}, []int{2, 1, 0}},
+			{"nonadjacent", [][]int{3: {1}}, []int{3, 1, 2, 0}},
+			{"both", [][]int{4: {3, 1}}, []int{4, 3, 1, 2, 0}},
+			{"cascade", [][]int{2: {3}, 3: {1}, 4: {3, 1}}, []int{4, 3, 1, 2, 0}},
+		} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				root := testRoot(RootOptions{})
+				t.Cleanup(root.Dispose)
+				value := NewSignal(root, 0)
+				children := make([]*Scope, len(tc.dispose))
+				runs := make([]int, len(children))
+				var order []int
+				create := func(parent *Scope) {
+					for i := range children {
+						child := parent.Child()
+						children[i] = child
+						child.Run(func() {
+							child.Effect(func() { value.Get(); runs[i]++ })
+							child.Cleanup(func() {
+								order = append(order, i)
+								for _, j := range tc.dispose[i] {
+									children[j].Dispose()
+								}
+							})
+						})
+					}
+				}
+
+				if mode == "dispose" {
+					parent := root.Child()
+					create(parent)
+					parent.Dispose()
+				} else {
+					on := NewSignal(root, true)
+					root.Effect(func() {
+						if on.Get() {
+							create(root)
+						} else if !slices.Equal(order, tc.want) {
+							t.Errorf("cleanups before rerun = %v, want %v", order, tc.want)
+						}
+					})
+					on.Set(false)
+				}
+				value.Set(1)
+				if !slices.Equal(order, tc.want) {
+					t.Errorf("cleanup order = %v, want %v", order, tc.want)
+				}
+				for i, child := range children {
+					if !child.Disposed() || runs[i] != 1 {
+						t.Errorf("child %d: disposed = %v, effect runs = %d, want true, 1", i, child.Disposed(), runs[i])
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestDisposalBatchesCleanupWrites(t *testing.T) {
 	theme := NewKey("theme during dispose", "none")
 	root := testRoot(RootOptions{})
