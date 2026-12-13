@@ -1,6 +1,6 @@
 name: Test
 
-# Tests every package and the native backends. A pull request runs one job per system, so it takes few of the runners the organization's repositories share: changes, test on Linux, windows on Windows, apple on macOS when the change can affect Apple's targets (changes.yml), and Gallery (web), the gallery and the browser backend in Chromium. A docs-only pull request runs test alone, whose suite reads the docs.
+# Tests every package and the native backends. A pull request runs one job per system, so it takes few of the runners the organization's repositories share: changes, test on Linux, windows on Windows when the change can affect the Windows backend (changes.yml), apple on macOS when the change can affect Apple's targets, and Gallery (web), the gallery and the browser backend in Chromium. A docs-only pull request runs test alone, whose suite reads the docs.
 # The merge queue runs all of that and what a pull request skips: the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and performance scenarios, the Intel Mac terminal, and GStreamer 1.28 and glycin. A skipped job counts as passed, so a pull request still reaches the queue, and a failure there removes it from the batch. main takes the commits the queue tested as they are, so this does not run again on main. release.yml calls it with all-jobs, which runs every job whatever the change touches, before tagging a release.
 # The jobs restore the Go module and build caches and the Linux packages that cache.yml saves on main (.github/actions).
 on:
@@ -1017,11 +1017,11 @@ jobs:
   # The required check windows: the Windows backend's tests, one runner for all of them.
   windows:
     needs: changes
-    # It runs when the changes job fails, and skips a docs-only change.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
+    # It runs when the changes job fails, and skips a docs-only change and one whose every file belongs to another platform (changes.yml) unless all-jobs is set.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (needs.changes.outputs.code != 'false' && needs.changes.outputs.windows != 'false')) }}
     # NSGO_WINDOWS_RUNNER=cirun-windows moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, whose image has the Japanese, Chinese and Korean input methods and runs the runner in a logged-on desktop session.
     runs-on: ${{ vars.NSGO_WINDOWS_RUNNER && format('{0}--{1}', vars.NSGO_WINDOWS_RUNNER, github.run_id) || 'windows-2025' }}
-    # A hosted runner spends 30 to 34 minutes installing the input methods and about 12 testing; a Cirun VM has them in its image and takes about 13 in all.
+    # A hosted runner spends about 12 minutes testing, and 25 to 43 more (a median of about 35, and once past the timeout) installing the input methods from Windows Update, so it installs them and runs the IME tests only when the change can affect IME composition (changes.yml's windows_ime), for all-jobs, and outside pull requests and merge groups. A Cirun VM has them in its image, takes about 13 minutes in all and always runs the IME tests.
     timeout-minutes: 60
     steps:
       - name: Check out
@@ -1191,6 +1191,7 @@ jobs:
       - name: Test the Windows installer runtime's cleanup
         run: go tool nsgo test -run 'UninstallerCleanup' ./cmd/nsgo/windowsinstaller
       - name: Install CJK IME input profiles
+        if: ${{ inputs.all-jobs || vars.NSGO_WINDOWS_RUNNER != '' || needs.changes.outputs.windows_ime != 'false' }}
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1230,6 +1231,7 @@ jobs:
             Write-Host "  $($l.LanguageTag): $($l.InputMethodTips -join ', ')"
           }
       - name: Test native Windows CJK IME composition and focus transitions
+        if: ${{ inputs.all-jobs || vars.NSGO_WINDOWS_RUNNER != '' || needs.changes.outputs.windows_ime != 'false' }}
         env:
           NSGO_REQUIRE_IME: '1'
         run: |
