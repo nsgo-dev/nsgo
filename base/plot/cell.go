@@ -250,11 +250,20 @@ type Cell struct {
 // categoryIndices is the index of each of texts among categories, -1 for
 // none.
 func categoryIndices(texts, categories []string) []int {
+	index := make(map[string]int, len(categories))
+	for i, c := range categories {
+		if _, ok := index[c]; !ok {
+			index[c] = i
+		}
+	}
 	out := make([]int, len(texts))
 	for i, t := range texts {
 		out[i] = -1
-		if t != "" {
-			out[i] = slices.Index(categories, t)
+		if t == "" {
+			continue
+		}
+		if j, ok := index[t]; ok {
+			out[i] = j
 		}
 	}
 	return out

@@ -431,6 +431,7 @@ func bandCategories(s Scale, cells []*cellEntry, a axis) []string {
 		return unique(s.band.Domain)
 	}
 	var met []string
+	var seen map[string]bool
 	some := false
 	for _, cell := range cells {
 		texts, ok := cell.categories(a)
@@ -438,10 +439,15 @@ func bandCategories(s Scale, cells []*cellEntry, a axis) []string {
 			continue
 		}
 		some = true
+		if seen == nil && len(texts) > 0 {
+			seen = map[string]bool{}
+		}
 		for _, t := range texts {
-			if t != "" && !slices.Contains(met, t) {
-				met = append(met, t)
+			if t == "" || seen[t] {
+				continue
 			}
+			seen[t] = true
+			met = append(met, t)
 		}
 	}
 	if some && met == nil {
