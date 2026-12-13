@@ -444,7 +444,7 @@ func chatActivityDetail(cx *core.Scope, a func() Activity) core.Node {
 		},
 		OnScroll: func(e core.ScrollEvent) { following = e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2 },
 		Children: []core.Node{core.View{Style: body, StyleFunc: func() core.Style {
-			s := ui.Colored(colors.chatSecondary)()
+			s := core.Style{Color: colors.chatSecondary()}
 			if a().Mono {
 				s.FontFamily, s.FontSize = ui.Mono, 12
 			}
@@ -459,7 +459,7 @@ func chatActivityDetail(cx *core.Scope, a func() Activity) core.Node {
 				if content := a().Content; content != nil {
 					return core.Func(content)
 				}
-				return core.View{}
+				return nil
 			})}}}}
 }
 

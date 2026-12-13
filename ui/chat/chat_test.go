@@ -1458,4 +1458,81 @@ func TestActivityDetailFollowsContent(t *testing.T) {
 	if h := scrollHeight(); h != 90 {
 		t.Fatalf("detail scroll height after MaxHeight swap = %v, want 90", h)
 	}
+	// Reverting Mono restores the default body font.
+	mono.Set(false)
+	app.Settle()
+	if f := app.Find("text:tail").TextStyle.Font; f.Family == core.FontMonospace || f.Size != ui.TypeBody.FontSize {
+		t.Fatalf("detail font after Mono cleared = %+v, want non-monospace size %v", f, ui.TypeBody.FontSize)
+	}
+}
+
+// TestActivityDetailDisposesOnUpdateNilAndRemoval verifies that an open
+// activity detail disposes its previous content scope on replacement, closes
+// cleanly when Content becomes nil, and disposes cleanly when its activity is
+// removed while another open activity stays intact.
+func TestActivityDetailDisposesOnUpdateNilAndRemoval(t *testing.T) {
+	var activities *core.Signal[[]Activity]
+	cleanups := 0
+	makeContent := func(label string) View {
+		return func(cx *core.Scope) core.Node {
+			cx.Cleanup(func() { cleanups++ })
+			return core.Text{Content: label}
+		}
+	}
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		activities = core.NewSignalFunc(cx, []Activity{
+			{ID: "a1", Action: "Read", Detail: "one.go", Status: Running, Content: makeContent("First-1")},
+			{ID: "a2", Action: "Read", Detail: "two.go", Status: Running, Content: makeContent("Second-1")},
+		}, nil)
+		state := NewConversationState(cx)
+		return Turn{Status: func() Status { return Running }, Conversation: state,
+			HasFinal: func() bool { return false },
+			Steps: func() []Step {
+				return []Step{{ID: "work", Title: "Ran it", Activities: activities.Get()}}
+			}}
+	})
+	app.Press("role:button Read one.go")
+	app.Press("role:button Read two.go")
+	app.Find("text:First-1")
+	app.Find("text:Second-1")
+	if cleanups != 0 {
+		t.Fatalf("cleanups after opening = %d, want 0", cleanups)
+	}
+	// Updating a1 disposes its previous content scope before mounting the new one.
+	activities.Set([]Activity{
+		{ID: "a1", Action: "Read", Detail: "one.go", Status: Running, Content: makeContent("First-2")},
+		{ID: "a2", Action: "Read", Detail: "two.go", Status: Running, Content: makeContent("Second-1")},
+	})
+	app.Settle()
+	if app.Exists("text:First-1") || !app.Exists("text:First-2") || !app.Exists("text:Second-1") {
+		t.Fatalf("after update: First-1=%v First-2=%v Second-1=%v",
+			app.Exists("text:First-1"), app.Exists("text:First-2"), app.Exists("text:Second-1"))
+	}
+	if cleanups != 2 {
+		t.Fatalf("cleanups after replacing both activities = %d, want 2", cleanups)
+	}
+	// Clearing a1's Content closes its detail and disposes its content scope.
+	activities.Set([]Activity{
+		{ID: "a1", Action: "Read", Detail: "one.go", Status: Completed, Content: nil},
+		{ID: "a2", Action: "Read", Detail: "two.go", Status: Running, Content: makeContent("Second-2")},
+	})
+	app.Settle()
+	if app.Exists("text:First-2") || !app.Exists("text:Second-2") {
+		t.Fatalf("after clearing a1 Content: First-2=%v Second-2=%v",
+			app.Exists("text:First-2"), app.Exists("text:Second-2"))
+	}
+	if cleanups != 4 {
+		t.Fatalf("cleanups after clearing a1 Content = %d, want 4", cleanups)
+	}
+	// Removing a2 while its detail is open disposes it with no stale content.
+	activities.Set([]Activity{
+		{ID: "a1", Action: "Read", Detail: "one.go", Status: Completed, Content: nil},
+	})
+	app.Settle()
+	if app.Exists("text:Second-2") {
+		t.Fatal("removed activity detail still present")
+	}
+	if cleanups != 5 {
+		t.Fatalf("cleanups after removing a2 = %d, want 5", cleanups)
+	}
 }
