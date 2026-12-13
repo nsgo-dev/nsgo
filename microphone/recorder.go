@@ -133,12 +133,12 @@ func hear(data []byte) {
 			// A recorder retry may report started again for the
 			// same recording; the first report stands, frames
 			// and all, and later duplicates change nothing.
-			r.mu.Lock()
 			r.startOnce.Do(func() {
+				r.mu.Lock()
 				r.update(m)
+				r.mu.Unlock()
 				close(r.started)
 			})
-			r.mu.Unlock()
 		case "level":
 			r.mu.Lock()
 			r.frames, r.pending = max(r.frames, m.Frames), Level{Peak: m.Peak, RMS: m.RMS}

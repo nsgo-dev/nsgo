@@ -325,8 +325,9 @@ func TestRecordWAVWithoutARecorder(t *testing.T) {
 
 // TestDuplicateStartedReport: a recorder that reports started twice
 // for one recording (a retry re-reporting its start) must not panic
-// the reporting goroutine by closing started twice; the recording
-// then ends normally.
+// the reporting goroutine by closing started twice or clobbering the
+// original file metadata and written frame count; the recording then
+// ends normally and survives duplicate ended or late started reports.
 func TestDuplicateStartedReport(t *testing.T) {
 	var id uint64
 	connect(t, func(c command) []report {
@@ -341,11 +342,23 @@ func TestDuplicateStartedReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Stop()
-	reportJSON(report{Type: "started", ID: id, Path: "/data/recordings/take.wav", Rate: 48000, Channels: 1})
+	reportJSON(report{Type: "written", ID: id, Frames: 48000})
+	reportJSON(report{Type: "started", ID: id, Path: "/data/recordings/other.wav", Rate: 16000, Channels: 2, Frames: 0})
+	if got := r.File(); got.Path != "/data/recordings/take.wav" || got.Rate != 48000 || got.Channels != 1 || got.Duration != time.Second {
+		t.Errorf("File after duplicate started = %+v, want original take.wav 48 kHz mono at 1s", got)
+	}
 	reportJSON(report{Type: "ended", ID: id})
 	select {
 	case <-r.Ended():
 	case <-time.After(2 * time.Second):
 		t.Fatal("recording did not end after a duplicate started report")
+	}
+	reportJSON(report{Type: "ended", ID: id, Error: "failed"})
+	reportJSON(report{Type: "started", ID: id, Path: "/data/recordings/late.wav", Rate: 8000, Channels: 2})
+	if err := r.Err(); err != nil {
+		t.Errorf("Err after duplicate ended = %v, want nil", err)
+	}
+	if got := r.File(); got.Path != "/data/recordings/take.wav" || got.Rate != 48000 || got.Channels != 1 || got.Duration != time.Second {
+		t.Errorf("File after late reports = %+v, want original take.wav 48 kHz mono at 1s", got)
 	}
 }
