@@ -375,7 +375,7 @@ func classifyMessage(m message) (MessageClass, coalesceKey, bool) {
 	case m.frame:
 		return MessageStateUpdate, coalesceKey{surface: m.surface, kind: coalesceFrame}, false
 	case m.resize != nil || m.env != nil:
-		return MessageStateUpdate, coalesceKey{surface: m.surface, kind: coalesceResizeEnv}, false
+		return MessageStateUpdate, coalesceKey{surface: m.surface, kind: coalesceResizeEnv}, len(m.resized) > 0
 	case m.tokens != nil:
 		return MessageStateUpdate, coalesceKey{kind: coalesceTokens}, false
 	case m.fonts:
@@ -399,6 +399,37 @@ func classifyMessage(m message) (MessageClass, coalesceKey, bool) {
 	default:
 		return MessageDiscreteInput, coalesceKey{}, true
 	}
+}
+
+// mergeLocked coalesces m with a pending update. A resize with waiters ends
+// its segment, so only an adjacent resize or environment can still join it.
+func (q *messageQueue) mergeLocked(key coalesceKey, m *message) bool {
+	if key.kind == coalesceResizeEnv && q.head < len(q.queue) {
+		tail := &q.queue[len(q.queue)-1]
+		if len(tail.resized) > 0 && tail.surface == m.surface {
+			mergeMessage(tail, *m, key.kind)
+			return true
+		}
+	}
+	entry, ok := q.coalesceIndex[key]
+	if !ok || entry.epoch != q.segmentEpoch || entry.seq < q.headSeq {
+		return false
+	}
+	idx := q.head + int(entry.seq-q.headSeq)
+	mergeMessage(&q.queue[idx], *m, key.kind)
+	if len(m.resized) > 0 {
+		// Upgrade at the waiter's position, not at an earlier resize's.
+		// Keep its environment with it, even if that too merged in place.
+		// Closing the segment invalidates all shifted indices, and each
+		// message can shift at most once.
+		if idx < len(q.queue)-1 {
+			resize := q.queue[idx]
+			copy(q.queue[idx:], q.queue[idx+1:])
+			q.queue[len(q.queue)-1] = resize
+		}
+		q.fenceCount++
+	}
+	return true
 }
 
 // mergeMessage folds m into an existing queued slot q of the same coalesceKind

@@ -1314,8 +1314,8 @@ func (e *Engine) push(m message) bool {
 	return true
 }
 
-// enqueue queues m for the engine's next pass in O(1) using an indexed coalescing
-// table partitioned by causal segment epochs. Within a barrier-free segment, a
+// enqueue queues m for the engine's next pass in amortized O(1) using a
+// coalescing index partitioned by causal segment epochs. Within a segment, a
 // mergeable event replaces one of the same kind for the same view, a resize and
 // environment for the same surface merge into one atomic batch (preserving all
 // resize waiters), wheel turns with matching precision and modifiers accumulate
@@ -1354,22 +1354,9 @@ func (e *Engine) enqueue(m message) bool {
 	e.stats.enqueued++
 	e.stats.recordClass(class)
 
-	merged := false
-	if barrier {
-		e.segmentEpoch++
-	} else if key.kind != coalesceNone && e.coalesceIndex != nil {
-		if entry, ok := e.coalesceIndex[key]; ok && entry.epoch == e.segmentEpoch && entry.seq >= e.headSeq {
-			idx := e.head + int(entry.seq-e.headSeq)
-			wasFence := e.queue[idx].isFence()
-			mergeMessage(&e.queue[idx], m, key.kind)
-			if !wasFence && e.queue[idx].isFence() {
-				e.fenceCount++
-			}
-			e.stats.coalesced++
-			merged = true
-		}
-	}
-	if !merged {
+	if key.kind != coalesceNone && e.mergeLocked(key, &m) {
+		e.stats.coalesced++
+	} else {
 		seq := e.headSeq + uint64(len(e.queue)-e.head)
 		e.queue = append(e.queue, m)
 		if m.isFence() {
@@ -1381,6 +1368,9 @@ func (e *Engine) enqueue(m message) bool {
 			}
 			e.coalesceIndex[key] = coalesceEntry{seq: seq, epoch: e.segmentEpoch}
 		}
+	}
+	if barrier {
+		e.segmentEpoch++
 	}
 
 	depth := e.depthLocked()

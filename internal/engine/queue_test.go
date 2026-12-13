@@ -251,6 +251,146 @@ func TestCoalescingDoesNotCrossLifecycleAndControlBarriers(t *testing.T) {
 	}
 }
 
+func TestResizeAndWaitPreservesTokenOrder(t *testing.T) {
+	tokens := func(accent string) core.Tokens {
+		return core.Tokens{Values: map[string]string{"accent": accent}}
+	}
+	for _, tc := range []struct {
+		name     string
+		before   bool // resize before A
+		adjacent bool // resize between A and the wait
+		after    bool // B after the wait
+	}{
+		{name: "resize-A-wait", before: true},
+		{name: "A-wait-B", after: true},
+		{name: "resize-A-wait-B", before: true, after: true},
+		{name: "A-wait"},
+		{name: "A-resize-wait", adjacent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			enqueue := func(e *Engine) <-chan struct{} {
+				small := driver.Size{Width: 100, Height: 100}
+				if tc.before {
+					e.Resize(small, driver.Geometry{})
+				}
+				e.SetTokens(tokens("#445566"))
+				if tc.adjacent {
+					e.Resize(small, driver.Geometry{})
+				}
+				done := e.ResizeAndWait(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
+				if tc.after {
+					e.SetTokens(tokens("#778899"))
+				}
+				return done
+			}
+
+			q := &Engine{runner: &runner{wake: make(chan struct{}, 1)}}
+			wait := enqueue(q)
+			first, more := q.takeBatch(nil)
+			if len(first) != 2 || first[0].tokens == nil || first[0].tokens.Values["accent"] != "#445566" ||
+				first[1].resize == nil || first[1].resize.Width != 200 || len(first[1].resized) != 1 ||
+				first[1].resized[0] != wait || more != tc.after {
+				t.Fatalf("first batch = %+v more=%v, want [A, wait] more=%v", first, more, tc.after)
+			}
+			if tc.after {
+				next, more := q.takeBatch(nil)
+				if len(next) != 1 || next[0].tokens == nil || next[0].tokens.Values["accent"] != "#778899" || more {
+					t.Fatalf("next batch = %+v more=%v, want [B] more=false", next, more)
+				}
+			}
+
+			p := &recorder{}
+			e := Start(p, func(cx *core.Scope) core.Node {
+				return core.View{StyleFunc: func() core.Style {
+					if cx.Env().Window().Width == 200 {
+						return core.Style{Background: cx.Palette().Accent}
+					}
+					return core.Style{Background: core.RGB(0xffffff)}
+				}}
+			}, Options{Size: driver.Size{Width: 50, Height: 100}})
+			defer e.Close()
+			e.SetTokens(tokens("#112233"))
+			e.Sync()
+			initial := len(p.items(driver.ItemViewStyle))
+			hold, held := make(chan struct{}), make(chan struct{})
+			e.push(message{fn: func() { close(held); <-hold }})
+			<-held
+			done := enqueue(e)
+			close(hold)
+			e.Sync()
+			select {
+			case <-done:
+			default:
+				t.Fatal("resize waiter still pending after Sync")
+			}
+			var got []core.Color
+			for _, it := range p.items(driver.ItemViewStyle)[initial:] {
+				got = append(got, it.ViewStyle.Background)
+			}
+			want := []core.Color{core.RGB(0x445566)}
+			if tc.after {
+				want = append(want, core.RGB(0x778899))
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("mounted backgrounds = %x, want %x", got, want)
+			}
+		})
+	}
+}
+
+func TestResizeFenceAcrossSurfacesAfterPartialDrain(t *testing.T) {
+	a := &Engine{runner: &runner{wake: make(chan struct{}, 1), maxBatchMessages: 2}}
+	b := &Engine{runner: a.runner, surface: 2}
+	a.FontsChanged()
+	a.Frame()
+	a.Resize(driver.Size{Width: 100}, driver.Geometry{})
+	b.Resize(driver.Size{Width: 200}, driver.Geometry{})
+	a.SetTokens(core.Tokens{Values: map[string]string{"accent": "#112233"}})
+	if batch, more := a.takeBatch(nil); len(batch) != 2 || !more {
+		t.Fatalf("first batch = %+v more=%v, want two messages and work remaining", batch, more)
+	}
+
+	// The environment merges into a's earlier, non-tail resize. It must
+	// travel with the wait without moving either b or the tokens past it.
+	a.SetEnvironment(driver.Environment{Dark: true})
+	w1 := a.ResizeAndWait(driver.Size{Width: 300}, driver.Geometry{})
+	w2 := a.ResizeAndWait(driver.Size{Width: 400}, driver.Geometry{})
+	w3 := b.ResizeAndWait(driver.Size{Width: 500}, driver.Geometry{})
+	b.SetEnvironment(driver.Environment{Dark: true})
+	w4 := a.ResizeAndWait(driver.Size{Width: 600}, driver.Geometry{})
+
+	before, more := a.takeBatch(nil)
+	if len(before) != 2 || before[0].surface != b.surface || before[0].resize == nil ||
+		before[0].resize.Width != 200 || before[1].tokens == nil || !more {
+		t.Fatalf("before wait = %+v more=%v, want [resize b to 200, tokens]", before, more)
+	}
+	for i, want := range []struct {
+		surface uint32
+		width   driver.Points
+		dark    bool
+		waiters []<-chan struct{}
+	}{
+		{a.surface, 400, true, []<-chan struct{}{w1, w2}},
+		{b.surface, 500, true, []<-chan struct{}{w3}},
+		{a.surface, 600, false, []<-chan struct{}{w4}},
+	} {
+		batch, more := a.takeBatch(nil)
+		if len(batch) != 1 || more != (i < 2) {
+			t.Fatalf("fence %d = %+v more=%v, want one fence", i, batch, more)
+		}
+		m := batch[0]
+		if m.surface != want.surface || m.resize == nil || m.resize.Width != want.width ||
+			(m.env != nil && m.env.Dark) != want.dark || len(m.resized) != len(want.waiters) {
+			t.Fatalf("fence %d = %+v, want %+v", i, m, want)
+		}
+		for j, w := range want.waiters {
+			if m.resized[j] != w {
+				t.Fatalf("fence %d has wrong waiter at %d", i, j)
+			}
+		}
+	}
+}
+
 func TestAdjacentCoalescingAndPartialDrainIndexConsistency(t *testing.T) {
 	e := &Engine{runner: &runner{
 		wake:             make(chan struct{}, 1),
@@ -806,7 +946,7 @@ func TestMultiSurfaceFencesNotDelayedByLaterSlowWork(t *testing.T) {
 	w2 := e.Attach(ids[1], &recorder{mounted: make(chan struct{}, 16)})
 	e.Sync()
 
-	// Hold the engine, queue: Post A -> ResizeAndWait(w2) -> Sync -> slow Post B.
+	// Hold the engine, queue: Post A -> resize bursts on w1 and w2 -> Sync -> slow Post B.
 	hold, held := make(chan struct{}), make(chan struct{})
 	e.push(message{fn: func() { close(held); <-hold }})
 	<-held
@@ -820,7 +960,9 @@ func TestMultiSurfaceFencesNotDelayedByLaterSlowWork(t *testing.T) {
 	}
 
 	scope.Post(func() { rec("postA") })
+	w1Resized := w1.ResizeAndWait(driver.Size{Width: 320, Height: 200}, driver.Geometry{})
 	w1.Resize(driver.Size{Width: 350, Height: 200}, driver.Geometry{})
+	w2First := w2.ResizeAndWait(driver.Size{Width: 450, Height: 250}, driver.Geometry{})
 	w2Resized := w2.ResizeAndWait(driver.Size{Width: 500, Height: 250}, driver.Geometry{})
 	syncFence := make(chan struct{})
 	e.enqueue(message{synced: syncFence})
@@ -837,11 +979,13 @@ func TestMultiSurfaceFencesNotDelayedByLaterSlowWork(t *testing.T) {
 
 	close(hold)
 
-	// Both early fences (w2 ResizeAndWait and Sync) must complete before slow Post B unblocks!
-	select {
-	case <-w2Resized:
-	case <-time.After(2 * time.Second):
-		t.Fatal("w2 ResizeAndWait was delayed behind later slow Post B")
+	// Every waiter in both bursts must complete before slow Post B unblocks.
+	for i, done := range []<-chan struct{}{w1Resized, w2First, w2Resized} {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("resize waiter %d was delayed behind later slow Post B", i)
+		}
 	}
 	if s1Width.Load() != 350 || s2Width.Load() != 500 {
 		t.Fatalf("widths after w2 ResizeAndWait = (%d, %d), want (350, 500)", s1Width.Load(), s2Width.Load())
