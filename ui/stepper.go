@@ -32,17 +32,17 @@ type StepperStep struct {
 // onboarding, checkout and setup: completed steps show a check, the
 // current one a ring around its number and failed ones an alert, and the
 // track between them fills up to the current step, one connector after
-// another across a jump. Current is the step in progress, len(Steps)
-// once every one is done; out-of-range values clamp. The app owns the
-// steps, the flow and the content beside it.
+// another across a jump. Current is the step in progress, zero if
+// omitted and len(Steps) once every one is done; out-of-range values
+// clamp. The app owns the steps, the flow and the content beside it.
 //
 // Steps run in a row, or down a column with Vertical. CurrentDescription
 // shows only the current step's description, and Compact the markers
 // alone, the current step's label under a row of them (CompleteLabel once
-// all are done). With OnSelect, completed steps are buttons that return
-// to them. Label names the group for assistive technology, and
-// StatusText, when set, the status read after each step's label, such as
-// "completed".
+// all are done). With OnSelect, only completed steps can be pressed;
+// a failed step is never complete. Label names the group for assistive
+// technology, and StatusText, when set, the status read after each
+// step's label, such as "completed".
 type Stepper struct {
 	Steps              []StepperStep
 	Current            func() int
@@ -74,35 +74,36 @@ var (
 		Properties: core.TransitionBackground | core.TransitionBorder}
 )
 
+func (s Stepper) status(i, current int) StepStatus {
+	switch {
+	case s.Steps[i].Error != "":
+		return StepFailed
+	case i < current:
+		return StepComplete
+	case i == current:
+		return StepCurrent
+	}
+	return StepUpcoming
+}
+
 // Render implements core.Node.
 func (s Stepper) Render(cx *core.Scope) core.Node {
-	count := len(s.Steps)
-	current := func() int {
-		if s.Current == nil {
-			return 0
-		}
-		return min(max(s.Current(), 0), count)
-	}
-	last := core.Untracked(cx, current)
 	// travel is the step progress came from and the one it is at, so a
 	// jump can stagger what it crosses.
+	last := -1
 	travel := core.NewMemo(cx, func() [2]int {
-		to := current()
+		to := 0
+		if s.Current != nil {
+			to = min(max(s.Current(), 0), len(s.Steps))
+		}
 		from := last
+		if from < 0 {
+			from = to
+		}
 		last = to
 		return [2]int{from, to}
 	})
-	status := func(i int) StepStatus {
-		switch c := current(); {
-		case s.Steps[i].Error != "":
-			return StepFailed
-		case i < c:
-			return StepComplete
-		case i == c:
-			return StepCurrent
-		}
-		return StepUpcoming
-	}
+	current := func() int { return travel.Get()[1] }
 	still := ReduceMotion(cx)
 	delay := func(i int) time.Duration {
 		t := travel.Get()
@@ -130,7 +131,7 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 	}
 	items := make([]core.Node, 0, len(s.Steps))
 	for i, step := range s.Steps {
-		v := core.View{Style: head, Hint: step.Description, Children: s.head(cx, i, status, delay, ring),
+		v := core.View{Style: head, Hint: step.Description, Children: s.head(cx, i, current, delay, ring),
 			StyleFunc: func() core.Style {
 				if s.OnSelect == nil {
 					return core.Style{}
@@ -141,23 +142,24 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 				if s.StatusText == nil {
 					return step.Label
 				}
-				return step.Label + ", " + s.StatusText(status(i))
+				return step.Label + ", " + s.StatusText(s.status(i, current()))
 			}}
 		if s.TestID != "" {
 			v.TestID = s.TestID + "-" + strconv.Itoa(i)
 		}
 		if s.OnSelect != nil {
+			selectable := func() bool { return s.status(i, current()) == StepComplete }
 			v.Role = core.RoleButton
-			v.Disabled = func() bool { return i > current() }
+			v.Disabled = func() bool { return !selectable() }
 			v.OnPress = func(core.PressEvent) {
-				if i < core.Untracked(cx, current) {
+				if core.Untracked(cx, selectable) {
 					s.OnSelect(i)
 				}
 			}
 		} else {
 			v.Accessible = true
 		}
-		items = append(items, s.item(cx, i, status, delay, v))
+		items = append(items, s.item(cx, i, current, delay, v))
 	}
 	list := core.Style{Direction: core.Row, AlignItems: core.AlignStart, MinWidth: core.Pt(0)}
 	style := core.Style{AlignSelf: core.AlignStretch, MinWidth: core.Pt(0)}
@@ -174,10 +176,10 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 }
 
 // head is what step i shows: its marker and text.
-func (s Stepper) head(cx *core.Scope, i int, status func(int) StepStatus, delay func(int) time.Duration, ringDelay func() time.Duration) []core.Node {
+func (s Stepper) head(cx *core.Scope, i int, current func() int, delay func(int) time.Duration, ringDelay func() time.Duration) []core.Node {
 	colors := ColorsOf(cx)
 	step := s.Steps[i]
-	st := func() StepStatus { return status(i) }
+	st := func() StepStatus { return s.status(i, current()) }
 	last := i == len(s.Steps)-1
 	detail := func() string {
 		if step.Error != "" {
@@ -188,7 +190,7 @@ func (s Stepper) head(cx *core.Scope, i int, status func(int) StepStatus, delay 
 		}
 		return step.Description
 	}
-	head := []core.Node{s.marker(cx, i, status, delay, ringDelay)}
+	head := []core.Node{s.marker(cx, i, current, delay, ringDelay)}
 	if s.Compact {
 		return head
 	}
@@ -227,7 +229,7 @@ func (s Stepper) head(cx *core.Scope, i int, status func(int) StepStatus, delay 
 }
 
 // item is step i's head and the connector to the next.
-func (s Stepper) item(cx *core.Scope, i int, status func(int) StepStatus, delay func(int) time.Duration, head core.Node) core.Node {
+func (s Stepper) item(cx *core.Scope, i int, current func() int, delay func(int) time.Duration, head core.Node) core.Node {
 	last := i == len(s.Steps)-1
 	item := core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{head}}
 	switch {
@@ -239,14 +241,14 @@ func (s Stepper) item(cx *core.Scope, i int, status func(int) StepStatus, delay 
 		item.Style.FlexShrink = core.NoShrink
 	}
 	if !last {
-		item.Children = append(item.Children, s.connector(cx, i, status, delay))
+		item.Children = append(item.Children, s.connector(cx, i, current, delay))
 	}
 	return item
 }
 
 // connector is the track from step i's marker to the next one's, with
-// the accent filling it once step i is complete.
-func (s Stepper) connector(cx *core.Scope, i int, status func(int) StepStatus, delay func(int) time.Duration) core.Node {
+// the accent filling it once progress passes step i, even if it failed.
+func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func(int) time.Duration) core.Node {
 	colors := ColorsOf(cx)
 	var track, fill core.Style
 	if s.Vertical {
@@ -265,7 +267,7 @@ func (s Stepper) connector(cx *core.Scope, i int, status func(int) StepStatus, d
 		core.View{Style: fill, StyleFunc: func() core.Style {
 			// A scale of 0 is unset, so an empty track scales to almost none.
 			scale := float32(0.0001)
-			if st := status(i); st == StepComplete || st == StepFailed && i < s.Current() {
+			if i < current() {
 				scale = 1
 			}
 			t := core.Transform{ScaleX: scale}
@@ -282,7 +284,7 @@ func (s Stepper) connector(cx *core.Scope, i int, status func(int) StepStatus, d
 // marker is step i's disc and glyph and, on the current step, the ring
 // that grows out from behind it. The number, the check and the alert
 // share one spot: the outgoing glyph shrinks away as the next pops in.
-func (s Stepper) marker(cx *core.Scope, i int, status func(int) StepStatus, delay func(int) time.Duration, ringDelay func() time.Duration) core.Node {
+func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(int) time.Duration, ringDelay func() time.Duration) core.Node {
 	colors := ColorsOf(cx)
 	shown := func(on bool, rest float32, d time.Duration) core.Style {
 		if on {
@@ -293,7 +295,7 @@ func (s Stepper) marker(cx *core.Scope, i int, status func(int) StepStatus, dela
 			Transition: core.Transition{Duration: 160 * time.Millisecond, Easing: stepEase, Properties: core.TransitionOpacity | core.TransitionTransform}}
 	}
 	glyph := func(kind StepStatus) bool {
-		st := status(i)
+		st := s.status(i, current())
 		if kind == StepCurrent {
 			return st == StepCurrent || st == StepUpcoming
 		}
@@ -302,7 +304,7 @@ func (s Stepper) marker(cx *core.Scope, i int, status func(int) StepStatus, dela
 	layer := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0),
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 	ink := func() core.Color {
-		switch status(i) {
+		switch s.status(i, current()) {
 		case StepCurrent:
 			return colors.Text()
 		case StepComplete:
@@ -317,19 +319,17 @@ func (s Stepper) marker(cx *core.Scope, i int, status func(int) StepStatus, dela
 	ring := core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(-stepHalo), Top: core.Pt(-stepHalo),
 		Width: core.Pt(stepMarker + 2*stepHalo), Height: core.Pt(stepMarker + 2*stepHalo), CornerRadius: RadiusFull},
 		StyleFunc: func() core.Style {
-			st := status(i)
 			c := Alpha(colors.Accent(), 0.18)
-			if st == StepFailed {
+			if s.Steps[i].Error != "" {
 				c = Alpha(colors.Danger(), 0.16)
 			}
-			on := st == StepCurrent || st == StepFailed && i == s.Current()
-			return core.Style{Background: c}.Merge(shown(on, 0.6, ringDelay()))
+			return core.Style{Background: c}.Merge(shown(i == current(), 0.6, ringDelay()))
 		}}
 	disc := core.View{Style: core.Style{Width: core.Pt(stepMarker), Height: core.Pt(stepMarker), CornerRadius: RadiusFull},
 		StyleFunc: func() core.Style {
 			bg, border, width := colors.Surface(), Mix(colors.Border(), colors.Text(), 0.25), core.Points(1)
 			var hover *core.GroupStyle
-			switch status(i) {
+			switch s.status(i, current()) {
 			case StepCurrent:
 				border, width = colors.Accent(), 1.5
 			case StepComplete:
