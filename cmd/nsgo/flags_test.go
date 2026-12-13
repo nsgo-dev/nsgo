@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,9 @@ func TestLoadAndOverride(t *testing.T) {
 	if err := fs.Parse([]string{"-name", "Other"}); err != nil {
 		t.Fatal(err)
 	}
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if p.Name != "Other" || p.ID != "dev.nsgo.Other" {
 		t.Errorf("app: got %q, %q", p.Name, p.ID)
@@ -37,6 +40,7 @@ func TestOverrideIdentityRefusal(t *testing.T) {
 		args []string
 		want string
 	}{
+		{[]string{"-name", ""}, "name"},
 		{[]string{"-name", "../../tmp/victim"}, "name"},
 		{[]string{"-id", "a'\" -X core.appName=PWNED"}, "id"},
 		{[]string{"-version", "1'\"2"}, "version"},
@@ -57,6 +61,19 @@ func TestOverrideIdentityRefusal(t *testing.T) {
 		if err := f.apply(p); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v: apply error = %v, want refusal mentioning %q", tc.args, err, tc.want)
 		}
+	}
+}
+
+func TestLoadOrDirIdentityRefusal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows forbids double quotes in directory names")
+	}
+	dir := filepath.Join(t.TempDir(), `a'"b`)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrDir(dir); err == nil || !strings.Contains(err.Error(), "name") {
+		t.Fatalf("loadOrDir(%q) error = %v, want refusal mentioning name", dir, err)
 	}
 }
 
@@ -232,10 +249,12 @@ func TestDevFlagsDisableHotReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	hot := true
-	p := &project{}
+	p := &project{Name: "App"}
 	p.Dev.HotReload = &hot
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if p.hotReload() {
 		t.Error("dev.hot_reload: got true, want false")
@@ -264,11 +283,13 @@ func TestBuildFlagsApply(t *testing.T) {
 	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	p := &project{Dir: t.TempDir()}
+	p := &project{Dir: t.TempDir(), Name: "App"}
 	p.Build.Output = p.resolve("dist")
 	p.Build.Targets = []string{"macos_arm64"}
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := p.Build.Targets; len(got) != 2 || got[0] != "web" || got[1] != "ios" {
 		t.Errorf("build.targets: got %v, want [web ios]", got)
@@ -351,7 +372,7 @@ func TestBuildSigningProfileFlags(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	p := &project{Dir: t.TempDir(), Sign: signing{
+	p := &project{Dir: t.TempDir(), Name: "App", Sign: signing{
 		Profile:        "from-yaml.mobileprovision",
 		WatchProfile:   "from-yaml-watch.mobileprovision",
 		WidgetsProfile: "from-yaml-widgets.mobileprovision",
@@ -361,7 +382,9 @@ func TestBuildSigningProfileFlags(t *testing.T) {
 		Installer:      "from-yaml-installer",
 	}}
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if got, want := p.Sign.Profile, filepath.Join(p.Dir, "profiles/app.mobileprovision"); got != want {
 		t.Errorf("sign.profile: got %q, want %q", got, want)
@@ -392,8 +415,10 @@ func TestBuildFlagsLdflags(t *testing.T) {
 	if err := fs.Parse([]string{"-ldflags", "-X main.releaseDate=2026-11-17", "-ldflags=-X main.channel=stable"}); err != nil {
 		t.Fatal(err)
 	}
-	p := &project{}
-	f.apply(p)
+	p := &project{Name: "App"}
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Equal(p.Build.LDFlags, []string{"-X main.releaseDate=2026-11-17", "-X main.channel=stable"}) {
 		t.Fatalf("build.ldflags = %q", p.Build.LDFlags)
 	}
@@ -406,12 +431,14 @@ func TestBuildFlagsKeepValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := false
-	p := &project{Dir: t.TempDir()}
+	p := &project{Dir: t.TempDir(), Name: "App"}
 	p.Build.Output = p.resolve("dist")
 	p.Build.Targets = []string{"macos_arm64"}
 	p.Build.Open = &open
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if p.Build.Output != filepath.Join(p.Dir, "dist") {
 		t.Errorf("build.output: got %q", p.Build.Output)
@@ -431,10 +458,12 @@ func TestBuildFlagsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := false
-	p := &project{}
+	p := &project{Name: "App"}
 	p.Build.Open = &open
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if !p.openOutput() {
 		t.Error("build.open: got false, want true")
@@ -449,9 +478,11 @@ func TestBuildFlagsAbsoluteOutput(t *testing.T) {
 	if err := fs.Parse([]string{"-output", out}); err != nil {
 		t.Fatal(err)
 	}
-	p := &project{Dir: t.TempDir()}
+	p := &project{Dir: t.TempDir(), Name: "App"}
 
-	f.apply(p)
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
 
 	if p.Build.Output != out {
 		t.Errorf("build.output: got %q, want %q", p.Build.Output, out)
