@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/targets"
 	"go.yaml.in/yaml/v3"
@@ -1096,8 +1097,17 @@ func (c *Config) Validate() error {
 	if c.Dev.FPS != nil || c.Build.FPS != nil {
 		return fmt.Errorf("nsgo.yaml: fps is gone: start the app with --nsgo-fps, or run nsgo dev -fps")
 	}
-	if owner, name, ok := strings.Cut(c.Releases.GitHub, "/"); c.Releases.GitHub != "" && (!ok || owner == "" || name == "" || strings.Contains(name, "/")) {
-		return fmt.Errorf("nsgo.yaml: release.github %q is not owner/name", c.Releases.GitHub)
+	if c.Releases.GitHub != "" {
+		owner, name, ok := strings.Cut(c.Releases.GitHub, "/")
+		// Quotes, spaces, and controls cannot stand in a repository
+		// name, and the update feed built from it is quoted into
+		// -ldflags with no escaping.
+		if !ok || owner == "" || name == "" || strings.Contains(name, "/") ||
+			strings.ContainsAny(c.Releases.GitHub, "'\"") ||
+			strings.IndexFunc(c.Releases.GitHub, unicode.IsSpace) >= 0 ||
+			strings.IndexFunc(c.Releases.GitHub, unicode.IsControl) >= 0 {
+			return fmt.Errorf("nsgo.yaml: release.github %q is not owner/name", c.Releases.GitHub)
+		}
 	}
 	if c.Linux.AppImageUpdate != nil {
 		if err := ValidateAppImageUpdate(*c.Linux.AppImageUpdate); err != nil {

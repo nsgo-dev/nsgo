@@ -356,6 +356,33 @@ func TestLoadIdentityFields(t *testing.T) {
 		})
 	}
 }
+func TestLoadReleaseGitHubChars(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"quote breakout", "name: App\nrelease:\n  github: \"o/p' -X main.pwned=INJECTED -X 'q.z=\"\n", "release.github"},
+		{"space", "name: App\nrelease:\n  github: \"o/p name\"\n", "release.github"},
+		{"plain owner/name", "name: App\nrelease:\n  github: example/hello\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, tc.yaml)
+			_, err := project.Load(dir)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Load rejected a legitimate release.github: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want refusal mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadDevServices(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, `name: App

@@ -238,7 +238,7 @@ func (p *project) updateLdflags(env []string) []string {
 		return flags
 	}
 	if feed := p.appcastURL(envTarget(env)); feed != "" && p.updates() {
-		flags = append(flags, fmt.Sprintf("-X '%s.updateFeed=%s'", pkgPath, feed),
+		flags = append(flags, xflag(pkgPath+".updateFeed", feed),
 			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, updatekey.EncodePublic(p.updatesPublic)))
 	}
 	if p.updatesAutomatic() {

@@ -142,6 +142,21 @@ func TestUpdateChannels(t *testing.T) {
 	}
 }
 
+func TestGithubFromRemoteRejectsBreakoutChars(t *testing.T) {
+	for _, u := range []string{
+		"https://github.com/o/p' -X main.pwned=INJECTED -X 'q.z=",
+		"git@github.com:o/p name.git",
+		"https://github.com/o/p\"x",
+	} {
+		if got := githubFromRemote(u); got != "" {
+			t.Errorf("githubFromRemote(%q) = %q, want refused", u, got)
+		}
+	}
+	if got := githubFromRemote("https://github.com/o/p.git"); got != "o/p" {
+		t.Errorf("githubFromRemote(plain) = %q, want o/p", got)
+	}
+}
+
 func TestUpdateBuildSettings(t *testing.T) {
 	p, key := updatingProject(t, ", automatic: false")
 	pub := updatekey.EncodePublic(key.Public().(ed25519.PublicKey))
