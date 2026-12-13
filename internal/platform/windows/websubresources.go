@@ -14,16 +14,17 @@ func (wv *webView) restrictSubresources() {
 	if policy == nil {
 		return
 	}
+	web := wv.web
 	// WebView2 raises WebResourceRequested for a frame's and a worker's requests only through a filter of ICoreWebView2_22 that names their sources; an older runtime raises it for every frame's.
-	if web22 := wv.web.query(&iidWeb22); web22 != nil {
+	if web22 := web.query(&iidWeb22); web22 != nil {
 		const allSources = 0xFFFFFFFF // COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL
 		web22.call(web22AddWebResourceRequestedFilterWithRequestSourceKinds, uintptr(unsafe.Pointer(wide("*"))), webResourceContextAll, allSources)
 		web22.release()
 	} else {
-		wv.web.call(webAddWebResourceRequestedFilter, uintptr(unsafe.Pointer(wide("*"))), webResourceContextAll)
+		web.call(webAddWebResourceRequestedFilter, uintptr(unsafe.Pointer(wide("*"))), webResourceContextAll)
 	}
-	wv.web.subscribe(webAddWebResourceRequested, newHandler(&iidWebResourceRequested, func(_ uintptr, args unsafe.Pointer) {
-		if wv.closed || wv.env == nil {
+	web.subscribe(webAddWebResourceRequested, newHandler(&iidWebResourceRequested, func(_ uintptr, args unsafe.Pointer) {
+		if wv.closed || wv.web != web || wv.env == nil {
 			return
 		}
 		a := (*comObject)(args)

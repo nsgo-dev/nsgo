@@ -20,6 +20,9 @@ const (
 
 // webRendererPIDs lists the renderer processes of env's browser, which the test surface's EndWebProcess ends.
 func webRendererPIDs(env *comObject) []uint32 {
+	if env == nil {
+		return nil
+	}
 	env8 := env.query(&iidEnvironment8)
 	if env8 == nil {
 		return nil
@@ -42,7 +45,7 @@ func webRendererPIDs(env *comObject) []uint32 {
 		info.call(processInfoGetProcessID, uintptr(unsafe.Pointer(&pid)))
 		info.call(processInfoGetKind, uintptr(unsafe.Pointer(&kind)))
 		info.release()
-		if kind == processKindRenderer {
+		if kind == processKindRenderer && pid > 0 {
 			pids = append(pids, uint32(pid))
 		}
 	}
