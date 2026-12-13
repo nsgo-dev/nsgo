@@ -37,6 +37,7 @@ type textRange struct{ start, length uint32 }
 type textDrawContext struct {
 	dc           *comObject
 	defaultBrush *comObject
+	layerBrush   *comObject
 	scale        float32
 	colorFont    bool
 	shadow       bool
@@ -127,7 +128,7 @@ func textDrawGlyphRunWords(r *textRenderer, ctx *textDrawContext, xBits, yBits, 
 	if brush == nil {
 		return sOK
 	}
-	if ctx.colorFont && !ctx.shadow && drawColorGlyphRun(ctx.dc, x, y, measuringMode, glyphRunPtr, descPtr, brush) {
+	if ctx.colorFont && !ctx.shadow && drawColorGlyphRun(ctx.dc, x, y, measuringMode, glyphRunPtr, descPtr, brush, ctx.layerBrush) {
 		return sOK
 	}
 	ctx.dc.callPoint(rtDrawGlyphRun, x, y, glyphRunPtr, brush.ptr(), measuringMode)
@@ -140,7 +141,7 @@ func shouldSkipGlyphRun(effectPtr uintptr) bool {
 }
 
 // drawColorGlyphRun translates a color font run (such as COLR emoji) into colored layers and draws each one; it returns false for monochrome runs.
-func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, descPtr uintptr, defaultBrush *comObject) bool {
+func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, descPtr uintptr, defaultBrush, sharedLayerBrush *comObject) bool {
 	f2 := theDWriteFactory2()
 	if f2 == nil {
 		return false
@@ -152,8 +153,9 @@ func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, 
 		return false
 	}
 	defer enum.release()
-	var layerBrush *comObject
-	defer releaseAll(&layerBrush)
+	var ownedBrush *comObject
+	defer releaseAll(&ownedBrush)
+	layerBrush := sharedLayerBrush
 	for {
 		var hasRun int32
 		if failed(enum.call(colorEnumMoveNext, uintptr(unsafe.Pointer(&hasRun)))) || hasRun == 0 {
@@ -166,7 +168,8 @@ func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, 
 		brush := defaultBrush
 		if run.paletteIndex != 0xffff {
 			if layerBrush == nil {
-				dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&run.runColor)), 0, uintptr(unsafe.Pointer(&layerBrush)))
+				dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&run.runColor)), 0, uintptr(unsafe.Pointer(&ownedBrush)))
+				layerBrush = ownedBrush
 			} else {
 				layerBrush.call(brushSetColor, uintptr(unsafe.Pointer(&run.runColor)))
 			}

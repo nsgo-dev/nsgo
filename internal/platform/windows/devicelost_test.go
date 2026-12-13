@@ -92,6 +92,7 @@ func saveDeviceLostGlobals(t *testing.T) {
 		uiaDisconnectHwndFn = origUIADisconnect
 	})
 	windows = map[uintptr]*window{}
+	mainGfx = nil
 	gfxRecovery = deviceLostBackoff{}
 	gpus.Store(nil)
 }

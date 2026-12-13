@@ -604,6 +604,8 @@ type preparedText struct {
 	step, baseline float32
 	layout         *comObject // the engine's, for measuring
 	inlines        []*inlineObject
+	plain          string
+	emojiOnly      bool
 }
 
 // WordRange implements driver.WordBreaker with icu.dll.
@@ -619,6 +621,10 @@ func (*window) NextWord(text string, offset int, dir int) int {
 // Prepare implements core.TextEngine on the engine goroutine.
 func (w *window) Prepare(t *driver.AttributedText) driver.PreparedText {
 	pt := &preparedText{w: w, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize, shadow: t.Shadow, hasHidden: t.HasHidden()}
+	if len(t.Spans) == 0 && len(t.Attachments) == 0 && !pt.hasHidden && pt.shadow.Color == 0 && driver.IsEmojiOnly(t.Text) {
+		pt.plain = t.Text
+		pt.emojiOnly = true
+	}
 	if t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle {
 		switch {
 		case t.MaxLines == 1 && !strings.ContainsAny(t.Text, "\n\r"):
@@ -1144,6 +1150,12 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 	for _, h := range l.hidden {
 		layout.callRange(layoutSetDrawingEffect, 0, h.start, h.length, hiddenEffectObj.ptr())
 	}
+	if pt.emojiOnly && len(l.lines) == 1 && len(l.groups) == 1 && len(l.colors) == 0 && len(l.backgrounds) == 0 && len(l.decorations) == 0 {
+		l.emojiOnly = true
+		l.emojiText = pt.plain
+		layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&l.emojiMetrics)))
+		layout.call(layoutGetOverhangMetrics, uintptr(unsafe.Pointer(&l.emojiOverhang)))
+	}
 	return l
 }
 
@@ -1261,6 +1273,11 @@ type textLayout struct {
 	generation uint64
 	// carets hit-tests the lines, read from the layout when first asked.
 	carets driver.LazyCarets
+	// Pure single-line color emoji metadata for the GPU emoji bitmap atlas.
+	emojiOnly     bool
+	emojiText     string
+	emojiMetrics  textMetrics
+	emojiOverhang overhangMetrics
 }
 
 // HitTest implements driver.TextHitTester.
@@ -1432,6 +1449,8 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 			ctx := textDrawContext{dc: p.dc, defaultBrush: p.solid(l.color), scale: float32(p.scale), colorFont: true}
 			l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(x), f32(y+g.shift))
 			runtime.KeepAlive(&ctx)
+		} else if len(l.groups) == 1 && l.drawEmojiAtlas(p, x, y+g.shift) {
+			// Drawn from the GPU color emoji atlas (or fast COLRv0 while deferred).
 		} else {
 			p.dc.callPoint(rtDrawTextLayout, x, y+g.shift, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
 		}

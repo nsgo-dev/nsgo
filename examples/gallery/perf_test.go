@@ -106,3 +106,19 @@ func TestPerfAnimations(t *testing.T) {
 	app.Advance(perfSeconds(6))
 	app.Mark("-")
 }
+
+// TestPerfEmojiPicker scrolls the EmojiPicker grid down and back up.
+func TestPerfEmojiPicker(t *testing.T) {
+	app := perfOpen(t, "EmojiPicker")
+	app.Find("id:stage-EmojiPicker >> role:textbox")
+	app.Advance(time.Second)
+	app.Mark("EmojiPicker scrolling (cold)")
+	app.Scroll("id:stage-EmojiPicker >> role:row", 1500)
+	app.Scroll("id:stage-EmojiPicker >> role:row", -1500)
+	app.Mark("EmojiPicker scrolling (warm)")
+	for range 2 {
+		app.Scroll("id:stage-EmojiPicker >> role:row", 1500)
+		app.Scroll("id:stage-EmojiPicker >> role:row", -1500)
+	}
+	app.Mark("-")
+}

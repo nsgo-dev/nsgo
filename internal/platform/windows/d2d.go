@@ -186,6 +186,7 @@ const (
 	layoutSetLocaleName       = 41
 	layoutGetLineMetrics      = 59
 	layoutGetMetrics          = 60
+	layoutGetOverhangMetrics  = 61
 	layoutHitTestPoint        = 64
 	layoutHitTestTextPosition = 65
 	layoutHitTestTextRange    = 66

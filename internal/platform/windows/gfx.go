@@ -36,6 +36,9 @@ type gfx struct {
 	brush      *comObject
 	brushColor driver.Color
 	brushSet   bool
+	// emojiAtlas caches rasterized Windows 11 COLRv1 color emoji tiles in GPU
+	// bitmaps, created lazily on first emoji draw.
+	emojiAtlas *emojiAtlas
 	// canvasShade holds per-device Direct3D canvas shader state, set and
 	// released lazily by canvasshade.go so apps without canvas shaders link none of it.
 	canvasShade        any
@@ -133,6 +136,10 @@ func newGfx() (*gfx, error) {
 }
 
 func (g *gfx) release() {
+	if g.emojiAtlas != nil {
+		g.emojiAtlas.release()
+		g.emojiAtlas = nil
+	}
 	if g.releaseCanvasShade != nil {
 		g.releaseCanvasShade()
 		g.releaseCanvasShade = nil

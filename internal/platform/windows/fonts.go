@@ -5,6 +5,7 @@ package windows
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -36,9 +37,10 @@ const (
 // fonts it holds, in order. The engine thread and the main thread read
 // appFonts, so it changes under fontsMu.
 var (
-	fontsMu  sync.Mutex
-	appFonts *comObject
-	fontData [][]byte
+	fontsMu      sync.Mutex
+	appFonts     *comObject
+	fontData     [][]byte
+	fontsVersion atomic.Uint64
 )
 
 // registerFonts makes appFonts of the app's font files, paths under its
@@ -78,6 +80,7 @@ func addFonts(data ...[]byte) error {
 	clear(faces)
 	facesMu.Unlock()
 	clearTextFormats()
+	fontsVersion.Add(1)
 	return err
 }
 

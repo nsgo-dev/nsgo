@@ -181,6 +181,13 @@ type painter struct {
 	// popup is the overlay a popup window's pass draws whole
 	// (overlaypopup.go), nil in the window's own.
 	popup *view
+	// emojiBakeUsed/Budget bound main-thread COLRv1 atlas baking per frame;
+	// emojiScrolling defers cold bakes while scrolling, and emojiView is the
+	// view whose text is currently drawing.
+	emojiBakeUsed   time.Duration
+	emojiBakeBudget time.Duration
+	emojiScrolling  bool
+	emojiView       *view
 }
 
 // composed is a web view or HDR GPU view a pass reached.
@@ -206,6 +213,10 @@ type split struct {
 
 func newPainter(w *window, g *gfx) *painter {
 	p := &painter{w: w, g: g, dc: g.dc, scale: float32(w.scale), m: identity, alpha: 1}
+	if w != nil && w.hwnd != 0 {
+		p.emojiBakeBudget = emojiBakeBudget
+		p.emojiScrolling = w.scrollActive(time.Now())
+	}
 	if g.brush == nil {
 		black := colorF{a: 1}
 		g.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&black)), 0, uintptr(unsafe.Pointer(&g.brush)))
@@ -1135,10 +1146,14 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 				if !selected {
 					v.text.drawBackgrounds(p, x, y, nil)
 				}
+				p.emojiView = v
 				v.text.draw(p, x, y)
+				p.emojiView = nil
 			})
 		} else {
+			p.emojiView = v
 			v.text.draw(p, x, y)
+			p.emojiView = nil
 		}
 	}
 	if contained {

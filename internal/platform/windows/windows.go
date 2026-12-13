@@ -620,6 +620,12 @@ type window struct {
 	bars     []*view
 	barDrag  *barDrag
 	tracking bool
+	// lastScrollAt records the latest scroll offset change so cold COLRv1
+	// emoji bakes defer until scrolling rests (emoji_atlas.go).
+	lastScrollAt    time.Time
+	emojiPending    []*view
+	emojiPendingSet map[*view]struct{}
+	emojiTicking    bool
 
 	// overlayPopups are the windows its anchored overlays show in past it,
 	// overlayArea the work area its root view was last given while
@@ -2498,6 +2504,7 @@ func (w *window) scrollTo(v *view, offset driver.Point) bool {
 // moveOffset puts v's content at offset, unclamped, and reports it.
 func (w *window) moveOffset(v *view, offset driver.Point) {
 	v.offset = offset
+	w.lastScrollAt = time.Now()
 	if scrollMoveShowsIndicator(v) {
 		w.showBar(v)
 	}
@@ -3820,6 +3827,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	w.destroyed = true
 	w.destroying = true
+	w.clearEmojiPending()
 	if w.focus != nil && w.focus.isComposing() {
 		w.notifyComposition(cpsCancel)
 		w.focus.model.composition = nil
