@@ -389,9 +389,9 @@ type App struct {
 	OpenDirectory        func(token string) (core.Directory, error)
 	ReleaseDirectory     func(token string) error
 	ReleasedDirectories  []string
-	// Saves are the saves the app asked for, oldest first. SaveFile
-	// answers each with the path the user saves to, where the file is
-	// written after any preflight check. An absent answer or "" cancels.
+	// Saves are the saves the app asked for, oldest first. Headless and
+	// on macOS, Windows and Linux, SaveFile supplies the path to write
+	// after any preflight check. A nil hook or "" cancels the save.
 	Saves            []FileSave
 	SaveFile         func(r FileSave) string
 	saveDestinations map[saveKey]saveDestination

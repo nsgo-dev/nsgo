@@ -619,10 +619,11 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 					}
 					return result
 				}
-				if callee.BuiltinFunc == shaderir.Dfdy && c.flipY != "" {
+				isDfdy := callee.BuiltinFunc == shaderir.Dfdy || callee.BuiltinFunc == shaderir.DfdyCoarse || callee.BuiltinFunc == shaderir.DfdyFine
+				if isDfdy && c.flipY != "" {
 					return fmt.Sprintf("(%s(%s) * ((%s) ? -1.0 : 1.0))", expr(&callee), args[0], c.flipY)
 				}
-				if callee.BuiltinFunc == shaderir.Dfdy && c.projectionMatrixUniformIndex >= 0 {
+				if isDfdy && c.projectionMatrixUniformIndex >= 0 {
 					// Flipping the window's Y axis negates the derivative.
 					return fmt.Sprintf("(%s(%s) * (%s ? -1.0 : 1.0))", expr(&callee), args[0], c.windowYFlipped())
 				}

@@ -216,6 +216,24 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 		}
 	}
 
+	// Sprites whose edges cross device pixels: fractional offsets and scales, a mirror, rotations and a skew. CoreGraphics covers such edge pixels partly, and so must the fast paths. The tile is a smooth gradient, so the kernels' sampling differences stay small next to the edges'.
+	tile := image.NewRGBA(image.Rect(0, 0, 32, 16))
+	for y := range 16 {
+		for x := range 32 {
+			tile.SetRGBA(x, y, color.RGBA{R: 240, G: uint8(28 + y*8), B: uint8(x * 6), A: 255})
+		}
+	}
+	srcTile := driver.ImageSource{Pixels: tile, Size: driver.Size{Width: 32, Height: 16}}
+	whole := driver.Bounds{Size: driver.Size{Width: 16, Height: 16}}
+	spritesEdges := []driver.AtlasSprite{
+		{Rect: whole, Transform: driver.AtlasTransform{A: 1.2, D: 1.2, TX: 10.3, TY: 7.6}},
+		{Rect: whole, Transform: driver.AtlasTransform{A: -0.8, D: 0.8, TX: 61.4, TY: 9.2}, Color: driver.RGBA(0xff8040, 0.75)},
+		{Rect: whole, Transform: driver.AtlasTransform{A: 0.8, B: 0.6, C: -0.6, D: 0.8, TX: 92, TY: 6}, Color: driver.RGBA(0xffffff, 0.8)},
+		{Rect: whole, Transform: driver.AtlasTransform{A: 1.3, B: -0.75, C: 0.75, D: 1.3, TX: 112.7, TY: 60.3}},
+		{Rect: whole, Transform: driver.AtlasTransform{A: 0.33, D: 0.4, TX: 20.45, TY: 70.15}},
+		{Rect: whole, Transform: driver.AtlasTransform{A: 0.5, B: 1.1, C: -1.4, D: 0.3, TX: 60.2, TY: 52.9}},
+	}
+
 	cases := []struct {
 		name     string
 		w, h     int
@@ -223,6 +241,26 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 		maxDiff  int
 		maxRatio float64
 	}{
+		{
+			name: "edges-linear",
+			w:    160, h: 120,
+			draw: func(d *driver.Drawing) {
+				d.SetFillColor(driver.RGB(0x162328)).FillRect(0, 0, 160, 120)
+				d.DrawAtlas(srcTile, spritesEdges)
+			},
+			maxDiff:  5,
+			maxRatio: 0.002,
+		},
+		{
+			name: "edges-nearest",
+			w:    160, h: 120,
+			draw: func(d *driver.Drawing) {
+				d.SetFillColor(driver.RGB(0x162328)).FillRect(0, 0, 160, 120)
+				d.Save().SetImageSmoothing(false).DrawAtlas(srcTile, spritesEdges).Restore()
+			},
+			maxDiff:  5,
+			maxRatio: 0.002,
+		},
 		{
 			name: "axis-nearest-pixels",
 			w:    160, h: 120,
@@ -271,9 +309,8 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 				d.SetFillColor(driver.RGB(0x181c2e)).FillRect(0, 0, 160, 120)
 				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, spritesRot).Restore()
 			},
-			// CoreGraphics anti-aliases rotated quad perimeters (~3.8% border pixels); all interiors match exactly.
 			maxDiff:  2,
-			maxRatio: 0.05,
+			maxRatio: 0.002,
 		},
 		{
 			name: "tier2-clipped-roundrect",

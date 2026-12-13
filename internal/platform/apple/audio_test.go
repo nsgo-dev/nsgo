@@ -1023,6 +1023,65 @@ func (ta *testAudio) enableOfflineRendering() bool {
 	return true
 }
 
+// renderPlayingRMS renders the offline engine until player has played 2048 frames of its own timeline, so it has started and the mixer's click-free pan ramp has settled, then renders 1024 frames more and returns their left and right RMS, on the main thread. Offline, a play takes effect at a later render call, and how much later varies by machine: on a hosted macOS runner a player restarted on a reused node stayed silent through two 2048-frame renders, so a fixed number of render calls cannot say the measured block lies inside the playback. The sound must last more than the wait it allows, half a second, plus the measured block.
+func (ta *testAudio) renderPlayingRMS(player objc.ID) (left, right float64) {
+	const block, settle, measured, maxWait = 512, 2048, 1024, 22050
+	outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
+	buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(measured))
+	defer buf.Send(sel("release"))
+	// render reports a failed render, which the caller returns silence for: this runs on the main thread, where t.Fatal cannot stop the test.
+	render := func(frames uint32) bool {
+		var nsErr objc.ID
+		if status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), frames, buf, unsafe.Pointer(&nsErr)); status != 0 { // AVAudioEngineManualRenderingStatusSuccess
+			ta.t.Errorf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
+			return false
+		}
+		return true
+	}
+	// played is the player's sample time at its last render, -1 until it is playing.
+	played := func() int64 {
+		nodeTime := player.Send(sel("lastRenderTime"))
+		if nodeTime == 0 {
+			return -1
+		}
+		playerTime := player.Send(sel("playerTimeForNodeTime:"), nodeTime)
+		if playerTime == 0 || !objc.Send[bool](playerTime, sel("isSampleTimeValid")) {
+			return -1
+		}
+		return objc.Send[int64](playerTime, sel("sampleTime"))
+	}
+	waited := 0
+	for {
+		if !render(block) {
+			return 0, 0
+		}
+		waited += block
+		if played() >= settle {
+			break
+		}
+		if waited >= maxWait {
+			ta.t.Errorf("the player played %d frames after %d rendered, want %d", max(played(), 0), waited, settle)
+			return 0, 0
+		}
+	}
+	if waited > settle {
+		ta.t.Logf("the player reached %d frames after %d rendered", settle, waited)
+	}
+	if !render(measured) {
+		return 0, 0
+	}
+	n := int(objc.Send[uint32](buf, sel("frameLength")))
+	chPtrs := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
+	lSamples := unsafe.Slice(chPtrs[0], n)
+	rSamples := unsafe.Slice(chPtrs[1], n)
+	var lSum, rSum float64
+	for i := range n {
+		lSum += float64(lSamples[i]) * float64(lSamples[i])
+		rSum += float64(rSamples[i]) * float64(rSamples[i])
+	}
+	return math.Sqrt(lSum / float64(n)), math.Sqrt(rSum / float64(n))
+}
+
 // TestASoundPansStereo renders a mono and a stereo sound offline through AVAudioEngine at left (-1), center (0) and right (+1) pan and verifies the rendered stereo channels.
 func TestASoundPansStereo(t *testing.T) {
 	for _, tc := range []struct {
@@ -1036,7 +1095,7 @@ func TestASoundPansStereo(t *testing.T) {
 			ta := newTestAudio(t)
 			ta.send(1, driver.AudioRequest{
 				Command:     driver.AudioLoad,
-				Source:      driver.ImageSource{Data: toneWAV(100*time.Millisecond, 44100, tc.channels)},
+				Source:      driver.ImageSource{Data: toneWAV(time.Second, 44100, tc.channels)},
 				MaxBytes:    driver.MaxSoundBytes,
 				MaxDuration: driver.MaxSoundDuration,
 			})
@@ -1056,30 +1115,7 @@ func TestASoundPansStereo(t *testing.T) {
 					if gotPan != pan {
 						t.Errorf("mixer pan = %v, want %v", gotPan, pan)
 					}
-					outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
-					buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(4096))
-					defer buf.Send(sel("release"))
-					var nsErr objc.ID
-					// Render 2048 frames (about 46 ms) twice and measure the second. Offline, a player started on a reused node may begin only at the next render call, so the first can be silent, and by the second the mixer's click-free pan ramp has settled; the 100 ms tone still covers it.
-					for range 2 {
-						status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), uint32(2048), buf, unsafe.Pointer(&nsErr))
-						if status != 0 { // AVAudioEngineManualRenderingStatusSuccess
-							t.Fatalf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
-						}
-					}
-					n := int(objc.Send[uint32](buf, sel("frameLength")))
-					chPtrs := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
-					lSamples := unsafe.Slice(chPtrs[0], n)
-					rSamples := unsafe.Slice(chPtrs[1], n)
-					var lSum, rSum float64
-					start := n / 2
-					for i := start; i < n; i++ {
-						lSum += float64(lSamples[i]) * float64(lSamples[i])
-						rSum += float64(rSamples[i]) * float64(rSamples[i])
-					}
-					count := float64(n - start)
-					left = math.Sqrt(lSum / count)
-					right = math.Sqrt(rSum / count)
+					left, right = ta.renderPlayingRMS(ta.audio.voices[0].player)
 					ta.audio.stop(1)
 				})
 				return left, right
@@ -1537,8 +1573,8 @@ func TestMonoOutputRendersEqualChannelsOffline(t *testing.T) {
 		name string
 		data []byte
 	}{
-		{"mono_panned_left", toneWAV(200*time.Millisecond, 44100, 1)},
-		{"stereo_left_only", stereoLeftOnlyWAV(200*time.Millisecond, 44100)},
+		{"mono_panned_left", toneWAV(time.Second, 44100, 1)},
+		{"stereo_left_only", stereoLeftOnlyWAV(time.Second, 44100)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ta := newTestAudio(t)
@@ -1558,28 +1594,7 @@ func TestMonoOutputRendersEqualChannelsOffline(t *testing.T) {
 				ta.audio.Handle(0, &driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
 				ta.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Pan: -1})
 				ta.audio.flush()
-				outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
-				buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(4096))
-				defer buf.Send(sel("release"))
-				var nsErr objc.ID
-				for range 2 {
-					if status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), uint32(2048), buf, unsafe.Pointer(&nsErr)); status != 0 {
-						t.Fatalf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
-					}
-				}
-				n := int(objc.Send[uint32](buf, sel("frameLength")))
-				chPtrs := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
-				lSamples := unsafe.Slice(chPtrs[0], n)
-				rSamples := unsafe.Slice(chPtrs[1], n)
-				var lSum, rSum float64
-				start := n / 2
-				for i := start; i < n; i++ {
-					lSum += float64(lSamples[i]) * float64(lSamples[i])
-					rSum += float64(rSamples[i]) * float64(rSamples[i])
-				}
-				count := float64(n - start)
-				left = math.Sqrt(lSum / count)
-				right = math.Sqrt(rSum / count)
+				left, right = ta.renderPlayingRMS(ta.audio.voices[0].player)
 				ta.audio.stop(1)
 			})
 			if left < 0.05 || right < 0.05 {

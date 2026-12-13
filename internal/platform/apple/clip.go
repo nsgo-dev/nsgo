@@ -4,6 +4,7 @@ package apple
 
 import (
 	"math"
+	"slices"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -88,7 +89,8 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 		if m == 0 {
 			m = objc.ID(Class("CAShapeLayer")).Send(selNew)
 			holderMasks[layer] = m
-			if layer.Send(sel("mask")) == 0 {
+			// The corners take the place of the content's fade.
+			if cur := layer.Send(sel("mask")); cur == 0 || cur == fadeMask(layer) {
 				layer.Send(selSetMask, m)
 			}
 		}
@@ -106,25 +108,95 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 	})
 }
 
-// dropHolderMask removes m, layer's shape mask, unless an effect's mask stands in for it.
+// dropHolderMask removes m, layer's shape mask, putting the content's fade back in its place, unless an effect's mask stands in for it.
 func dropHolderMask(layer, m objc.ID) {
 	if m == 0 {
 		return
 	}
 	if layer.Send(sel("mask")) == m {
-		layer.Send(selSetMask, objc.ID(0))
+		layer.Send(selSetMask, fadeMask(layer))
 	}
 	m.Send(selRelease)
 	delete(holderMasks, layer)
 }
 
-// HolderMask is the mask ClipHolder keeps on layer, 0 for none: what an effect that hid the holder's children puts back.
-func HolderMask(layer objc.ID) objc.ID { return holderMasks[layer] }
+// HolderMask is the mask ClipHolder or FadeHolder keeps on layer, 0 for none: what an effect that hid the holder's children puts back.
+func HolderMask(layer objc.ID) objc.ID {
+	if m := holderMasks[layer]; m != 0 {
+		return m
+	}
+	return fadeMask(layer)
+}
 
-// ForgetHolder releases what ClipHolder made for a holder going away.
+// holderFade is the gradient mask FadeHolder gave a scroll view's container whose content fades at its edges, and the fade it last painted.
+type holderFade struct {
+	g          objc.ID
+	stops      []driver.GradientStop
+	horizontal bool
+}
+
+// holderFades are the fades FadeHolder keeps, by container layer.
+var holderFades = map[objc.ID]*holderFade{}
+
+// fadeMask is layer's fade's mask, 0 for none.
+func fadeMask(layer objc.ID) objc.ID {
+	if f := holderFades[layer]; f != nil {
+		return f.g
+	}
+	return 0
+}
+
+// FadeHolder fades the content of a scroll view's container, layer, along its axis as stops say (driver.FadeStops), over b, the viewport in the layer's points before its sublayerTransform, which Core Animation applies to a layer's mask as to its sublayers; nil stops take the fade away. It paints the fade again only when it changes, so it can follow the viewport on every scroll. A shape mask ClipHolder keeps for the container's corners, or an effect's, takes its place while it stands.
+func FadeHolder(layer objc.ID, stops []driver.GradientStop, horizontal bool, b CGRect) {
+	f := holderFades[layer]
+	if stops == nil {
+		if f != nil {
+			WithoutAnimation(func() {
+				if layer.Send(sel("mask")) == f.g {
+					layer.Send(selSetMask, objc.ID(0))
+				}
+			})
+			f.g.Send(selRelease)
+			delete(holderFades, layer)
+		}
+		return
+	}
+	WithoutAnimation(func() {
+		if f == nil {
+			f = &holderFade{g: objc.ID(Class("CAGradientLayer")).Send(selNew)}
+			holderFades[layer] = f
+		}
+		if layer.Send(sel("mask")) == 0 {
+			layer.Send(selSetMask, f.g)
+		}
+		f.g.Send(selSetFrame, b)
+		if f.horizontal == horizontal && slices.Equal(f.stops, stops) {
+			return
+		}
+		f.stops, f.horizontal = slices.Clone(stops), horizontal
+		p := &driver.GradientPaint{X0: 0.5, Y0: 0, X1: 0.5, Y1: 1, Stops: stops}
+		if horizontal {
+			p.X0, p.Y0, p.X1, p.Y1 = 0, 0.5, 1, 0.5
+		}
+		paintGradient(f.g, p, b.Size.Width, b.Size.Height)
+	})
+}
+
+// MoveFade keeps layer's fade, if FadeHolder gave it one, over b as the container's translation moves its content, and so its mask, between commits of its bounds.
+func MoveFade(layer objc.ID, b CGRect) {
+	if f := holderFades[layer]; f != nil {
+		WithoutAnimation(func() { f.g.Send(selSetFrame, b) })
+	}
+}
+
+// ForgetHolder releases what ClipHolder and FadeHolder made for a holder going away.
 func ForgetHolder(layer objc.ID) {
 	if m := holderMasks[layer]; m != 0 {
 		m.Send(selRelease)
 		delete(holderMasks, layer)
+	}
+	if f := holderFades[layer]; f != nil {
+		f.g.Send(selRelease)
+		delete(holderFades, layer)
 	}
 }

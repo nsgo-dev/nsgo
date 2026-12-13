@@ -56,6 +56,7 @@ func TestMain(m *testing.M) {
 - **菜单与提醒框**：`ChooseMenu`、`ChoosePopup`；`Alerts()` 列出提醒框，`Answer` 选择操作。未回答的提醒框会得到它的取消操作。
 - **窗口**：`Surfaces()` 列出窗口、面板和托盘图标；`Surface("title:Settings")` 操作其中一个。`CloseWindow` 和 `RequestQuit` 测试关闭。
 - **系统**：`OpenLinks`、`ReceiveShare`、`DropFiles`、`DragFilesOut`，以及应用发出的请求，比如 `app.Shares`。
+- **保存文件**：在无窗口测试和 macOS、Windows、Linux 原生测试中，让 `app.SaveFile` 返回 `t.TempDir()` 下的路径。回调为 `nil` 或返回空路径时取消保存。即使应用拒绝了保存位置，`app.Saves` 也会记录请求。等操作完成后再检查写入的字节。
 - **游戏手柄**：`ConnectGamepad`、`SetGamepadButton` 和 `SetGamepadAxis`。
 - **在应用一侧执行**：`app.Post(fn)` 在应用的 goroutine 上运行代码。
 

@@ -41,10 +41,22 @@ const (
 
 // Entry is one emoji's language-independent data.
 type Entry struct {
-	Index    int
-	Emoji    string
-	Category Category
-	Skins    []string
+	Index        int
+	Emoji        string
+	Category     Category
+	Skins        []string
+	uniformSkins [5]string
+}
+
+// SkinVariant returns e's uniform skin-toned sequence for tone (1..5), or
+// e.Emoji when tone is 0, out of range, or unsupported.
+func (e Entry) SkinVariant(tone uint8) string {
+	if tone >= 1 && tone <= 5 {
+		if v := e.uniformSkins[tone-1]; v != "" {
+			return v
+		}
+	}
+	return e.Emoji
 }
 
 // LocaleEntry is one emoji's name and keywords in a single language.
@@ -83,8 +95,9 @@ var (
 	headerOnce sync.Once
 	headerVal  *binHeader
 
-	baseOnce sync.Once
-	baseVal  []Entry
+	baseOnce        sync.Once
+	baseVal         []Entry
+	categoryIndices [Flags + 1][]int
 
 	lookupOnce sync.Once
 	lookupVal  map[string]lookupTarget
@@ -155,19 +168,88 @@ func Base() []Entry {
 			gStr, skinsStr, _ := strings.Cut(rest, "\t")
 			g, _ := strconv.ParseUint(gStr, 10, 8)
 			var skins []string
+			var uniform [5]string
 			if skinsStr != "" {
 				skins = strings.Split(skinsStr, ",")
+				for _, variant := range skins {
+					var mod rune
+					same := true
+					for _, r := range variant {
+						if r >= 0x1f3fb && r <= 0x1f3ff {
+							if mod == 0 {
+								mod = r
+							} else if mod != r {
+								same = false
+								break
+							}
+						}
+					}
+					if mod != 0 && same {
+						idx := int(mod - 0x1f3fb)
+						if uniform[idx] == "" {
+							uniform[idx] = variant
+						}
+					}
+				}
 			}
+			cat := Category(g)
 			entries[i] = Entry{
-				Index:    i,
-				Emoji:    u,
-				Category: Category(g),
-				Skins:    skins,
+				Index:        i,
+				Emoji:        u,
+				Category:     cat,
+				Skins:        skins,
+				uniformSkins: uniform,
+			}
+			if cat <= Flags {
+				categoryIndices[cat] = append(categoryIndices[cat], i)
 			}
 		}
 		baseVal = entries
 	})
 	return baseVal
+}
+
+// CategoryIndices returns the indices in Base() belonging to cat in Unicode
+// order. The returned slice is shared and must not be modified.
+func CategoryIndices(cat Category) []int {
+	Base()
+	if cat > Flags {
+		return nil
+	}
+	return categoryIndices[cat]
+}
+
+// Tables returns the base catalog and the primary and English-fallback locale
+// tables for langs.
+func Tables(langs []string) (base []Entry, primary, fallback []LocaleEntry) {
+	base = Base()
+	locs := NormalizeLocales(langs)
+	primary = LocaleTable(locs[0])
+	if locs[0] != "en" {
+		fallback = LocaleTable("en")
+	}
+	return base, primary, fallback
+}
+
+// LocalizedName returns the localized name of entry index from primary,
+// falling back to fallback when empty.
+func LocalizedName(index int, primary, fallback []LocaleEntry) string {
+	if name := primary[index].Name; name != "" {
+		return name
+	}
+	if fallback != nil {
+		return fallback[index].Name
+	}
+	return ""
+}
+
+// LocalizedKeywords returns the localized keywords of entry index from primary,
+// falling back to fallback when its name is empty.
+func LocalizedKeywords(index int, primary, fallback []LocaleEntry) []string {
+	if primary[index].Name != "" || fallback == nil {
+		return primary[index].Keywords
+	}
+	return fallback[index].Keywords
 }
 
 // SupportedLocales returns the sorted list of locale codes bundled in emoji.bin.
@@ -390,23 +472,55 @@ func lookupMap() map[string]lookupTarget {
 	return lookupVal
 }
 
-// ByString looks up an emoji (base or skin-toned, with or without U+FE0F) and
-// returns its localized Item, preserving any skin tone in Item.Emoji.
-func ByString(s string, langs []string) (Item, bool) {
-	s = strings.TrimSpace(s)
+// HasSkinToneModifier reports whether s contains any Fitzpatrick skin tone
+// modifier (U+1F3FB..U+1F3FF).
+func HasSkinToneModifier(s string) bool {
+	for _, r := range s {
+		if r >= 0x1f3fb && r <= 0x1f3ff {
+			return true
+		}
+	}
+	return false
+}
+
+func mayBeEmoji(s string) bool {
 	if s == "" {
-		return Item{}, false
+		return false
+	}
+	b := s[0]
+	return b >= 0x80 || (b >= '0' && b <= '9') || b == '#' || b == '*'
+}
+
+// Lookup looks up an emoji string (base or skin-toned, with or without U+FE0F)
+// and returns its base index and canonical sequence without loading locale tables.
+func Lookup(s string) (index int, canonical string, ok bool) {
+	s = strings.TrimSpace(s)
+	if !mayBeEmoji(s) {
+		return 0, "", false
 	}
 	m := lookupMap()
 	t, ok := m[s]
 	if !ok {
+		if !strings.Contains(s, "\uFE0F") {
+			return 0, "", false
+		}
 		t, ok = m[stripVS16(s)]
 		if !ok {
-			return Item{}, false
+			return 0, "", false
 		}
 	}
-	item := ItemAt(t.index, langs)
-	item.Emoji = t.emoji
+	return t.index, t.emoji, true
+}
+
+// ByString looks up an emoji (base or skin-toned, with or without U+FE0F) and
+// returns its localized Item, preserving any skin tone in Item.Emoji.
+func ByString(s string, langs []string) (Item, bool) {
+	idx, canonical, ok := Lookup(s)
+	if !ok {
+		return Item{}, false
+	}
+	item := ItemAt(idx, langs)
+	item.Emoji = canonical
 	return item, true
 }
 
@@ -451,6 +565,11 @@ func Search(query string, langs []string) []Item {
 		return nil
 	}
 
+	alts := make([]string, len(terms))
+	for j, term := range terms {
+		alts[j] = strings.ReplaceAll(term, "_", " ")
+	}
+
 	type scored struct {
 		idx   int
 		score int
@@ -459,9 +578,9 @@ func Search(query string, langs []string) []Item {
 	for i := range base {
 		total := 0
 		ok := true
-		for _, term := range terms {
+		for j, term := range terms {
 			best := -1
-			alt := strings.ReplaceAll(term, "_", " ")
+			alt := alts[j]
 			for langIdx, tbl := range tables {
 				s := scoreEntry(tbl[i], term)
 				if s < 0 && alt != term {

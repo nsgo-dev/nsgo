@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -119,22 +120,87 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 			return err
 		}
 		s.done("vetted the dev client", "")
-		s = begin("checking go fix")
-		fixTasks := []func(context.Context, int) error{
-			func(ctx context.Context, w int) error {
-				return goToolWithTags(ctx, p, nil, nil, fixArgs(w, "./...")...)
-			},
-			func(ctx context.Context, w int) error {
-				return goToolWithTags(ctx, p, nil, []string{"nsgodev"}, fixArgs(w, ".", "./internal/dev")...)
-			},
-		}
-		if err := runCheckTasks(ctx, jobs, fixTasks); err != nil {
-			s.fail()
-			return err
-		}
-		s.done("checked go fix", "")
 	}
+	repo, err := nsgoRepositoryOf(p)
+	if err != nil || repo == nil {
+		return err
+	}
+	s = begin("checking go fix")
+	fixTasks := []func(context.Context, int) error{
+		func(ctx context.Context, w int) error {
+			return repo.fix(ctx, nil, nil, w, "./...")
+		},
+		func(ctx context.Context, w int) error {
+			return repo.fix(ctx, nil, []string{"nsgodev"}, w, ".", "./internal/dev")
+		},
+	}
+	if err := runCheckTasks(ctx, jobs, fixTasks); err != nil {
+		s.fail()
+		return err
+	}
+	s.done("checked go fix", "")
 	return nil
+}
+
+// nsgoRepository is NSGo's own module as nsgo check guards it with go fix -diff: root is the project at the module's root, and sub the checked directory relative to it, "." at the root.
+type nsgoRepository struct {
+	root *project
+	sub  string
+}
+
+// nsgoRepositoryOf is the NSGo module p's directory is in, or nil when it is in another module. A directory below the root is in it too, so checking a single package of NSGo still runs the go fix guard CI runs at the root, over that package's tree.
+func nsgoRepositoryOf(p *project) (*nsgoRepository, error) {
+	dir, err := filepath.Abs(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	root := moduleRootOf(dir)
+	if module, err := importPathOf(root); err != nil || module != nsgoModule {
+		return nil, nil
+	}
+	sub, err := filepath.Rel(root, dir)
+	if err != nil {
+		return nil, err
+	}
+	if sub == "." {
+		return &nsgoRepository{root: p, sub: "."}, nil
+	}
+	rootProject, err := loadOrDir(root)
+	if err != nil {
+		return nil, err
+	}
+	return &nsgoRepository{root: rootProject, sub: filepath.ToSlash(sub)}, nil
+}
+
+// fix runs go fix -diff at the module's root for the part of patterns, written from the root, in the checked tree; it does nothing when none is.
+func (r *nsgoRepository) fix(ctx context.Context, env, extra []string, jobs int, patterns ...string) error {
+	patterns = patternsInTree(r.sub, patterns)
+	if len(patterns) == 0 {
+		return nil
+	}
+	return goToolWithTags(ctx, r.root, env, extra, fixArgs(jobs, patterns...)...)
+}
+
+// patternsInTree is the part of patterns, package patterns written from the module's root such as ".", "./internal/dev" or "./internal/platform/...", that falls in the tree of the root-relative directory sub: a pattern whose packages are all in it as is, and a /... pattern that holds sub narrowed to sub's tree.
+func patternsInTree(sub string, patterns []string) []string {
+	if sub == "." {
+		return patterns
+	}
+	within := func(dir, tree string) bool {
+		return tree == "." || dir == tree || strings.HasPrefix(dir, tree+"/")
+	}
+	var in []string
+	for _, pattern := range patterns {
+		dir, recursive := strings.CutSuffix(pattern, "/...")
+		dir = path.Clean(dir)
+		switch {
+		case within(dir, sub):
+			in = append(in, pattern)
+		case recursive && within(sub, dir):
+			in = append(in, "./"+sub+"/...")
+		}
+	}
+	return in
 }
 
 // runCheckTasks runs independent vet or fix tasks concurrently (up to jobs or half the CPUs),
@@ -306,9 +372,13 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 		return err
 	}
 	repository := false
+	var repo *nsgoRepository
 	if p != nil {
 		path, err := importPathOf(p.Dir)
 		repository = err == nil && path == nsgoModule
+		if repo, err = nsgoRepositoryOf(p); err != nil {
+			return err
+		}
 	}
 	// Each target's outcome stands at its index, so the skips, warnings and failures are reported in the targets' order whichever finishes first.
 	type outcome struct {
@@ -395,11 +465,11 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 					err = fmt.Errorf("WebGL: %w", err)
 				}
 			}
-			if err == nil && repository {
-				// Guard every checked target with go fix -diff so modernization regressions fail check.
-				err = goToolWithTags(ctx, p, env, targetTags(name), fixArgs(jobs, "./...")...)
+			if err == nil && repo != nil {
+				// Guard every checked target with go fix -diff so modernization regressions fail check, in a directory below the root too.
+				err = repo.fix(ctx, env, targetTags(name), jobs, "./...")
 				if err == nil {
-					err = goToolWithTags(ctx, p, env, slices.Concat(targetTags(name), []string{"nsgotest"}), fixArgs(jobs, "./internal/platform/...")...)
+					err = repo.fix(ctx, env, slices.Concat(targetTags(name), []string{"nsgotest"}), jobs, "./internal/platform/...")
 				}
 				if err != nil {
 					err = fmt.Errorf("go fix: %w", err)

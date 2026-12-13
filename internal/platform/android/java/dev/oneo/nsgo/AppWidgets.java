@@ -231,7 +231,7 @@ public class AppWidgets extends AppWidgetProvider {
                 int height = options.getInt(portrait ? AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 158);
                 width = Math.max(1, Math.min(width, 2048)); height = Math.max(1, Math.min(height, 2048));
                 String families = receiver.metaData.getString(FAMILIES, "small,medium,large");
-                String family = family(families, width, height);
+                String family = WidgetFamilies.family(families, width, height);
                 JSONObject view = entry == null ? null : entry.optJSONObject("view");
                 JSONObject overrides = entry == null ? null : entry.optJSONObject("families");
                 if (overrides != null && overrides.optJSONObject(family) != null) view = overrides.optJSONObject(family);
@@ -279,13 +279,6 @@ public class AppWidgets extends AppWidgetProvider {
             if (Double.isFinite(date) && date > now && date < Long.MAX_VALUE && (next == 0 || date < next)) next = (long) Math.ceil(date);
         }
         return next;
-    }
-
-    static String family(String allowed, int width, int height) {
-        String candidate = width >= 500 ? "extra_large" : height >= 240 ? "large" : width >= 240 ? "medium" : "small";
-        String[] families = allowed.split(",");
-        for (String family : families) if (family.equals(candidate)) return candidate;
-        return families.length == 0 || families[0].isEmpty() ? "small" : families[0];
     }
 
     private static void schedule(Context context, ComponentName component, long when) {

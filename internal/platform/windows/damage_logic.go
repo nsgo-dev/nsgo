@@ -6,6 +6,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+const (
+	// dxgiStatusOccluded is DXGI_STATUS_OCCLUDED, a non-error Present/Present1
+	// status indicating the window is occluded and no flip occurred.
+	dxgiStatusOccluded uint32 = 0x087A0001
+)
+
+// presentedOK reports whether a Present/Present1 HRESULT represents an actual
+// swap-chain presentation (succeeded and not DXGI_STATUS_OCCLUDED).
+func presentedOK(hr uintptr) bool {
+	return int32(hr) >= 0 && uint32(hr) != dxgiStatusOccluded
+}
+
 // rect is Win32's RECT: pixel bounds in client coordinates.
 type rect struct{ Left, Top, Right, Bottom int32 }
 

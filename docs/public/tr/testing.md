@@ -56,6 +56,7 @@ Bir fonksiyonla başlatılan uygulama, `nsgo.Run(func(app *core.Scope) {...})`, 
 - **Menüler ve uyarılar**: `ChooseMenu`, `ChoosePopup`; `Alerts()` uyarıları listeler ve `Answer` bir eylem seçer. Yanıtlanmayan bir uyarı iptal eylemini alır.
 - **Pencereler**: `Surfaces()` pencereleri, panelleri ve tepsi simgelerini listeler; `Surface("title:Settings")` birinde işlem yapar. `CloseWindow` ve `RequestQuit` kapatmayı test eder.
 - **Sistem**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut` ve uygulamanın yaptığı istekler, örneğin `app.Shares`.
+- **Dosya kaydetme**: Penceresiz testlerde ve macOS, Windows ve Linux üzerinde `app.SaveFile` işlevini `t.TempDir()` içinde bir yol döndürecek şekilde ayarlayın. İşlev `nil` ise veya yol boşsa kaydetme iptal edilir. Uygulama hedefi reddetse bile `app.Saves` isteği kaydeder. Kaydedilen baytları kontrol etmeden önce işlemin tamamlanmasını bekleyin.
 - **Oyun kumandaları**: `ConnectGamepad`, `SetGamepadButton` ve `SetGamepadAxis`.
 - **Uygulama tarafından**: `app.Post(fn)` kodu uygulamanın goroutine'inde çalıştırır.
 

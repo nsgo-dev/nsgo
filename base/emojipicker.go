@@ -159,8 +159,11 @@ func (e Emoji) WithSkinTone(tone EmojiSkinTone) Emoji {
 		return e
 	}
 	if tone == SkinToneDefault {
-		if it, ok := emoji.ByString(e.Emoji, nil); ok {
-			e.Emoji = emoji.Base()[it.Index].Emoji
+		if !emoji.HasSkinToneModifier(e.Emoji) {
+			return e
+		}
+		if idx, _, ok := emoji.Lookup(e.Emoji); ok {
+			e.Emoji = emoji.Base()[idx].Emoji
 		}
 		return e
 	}
@@ -390,13 +393,13 @@ type EmojiPicker struct {
 	FooterBarStyle       core.Style
 	FooterBarStyleFunc   func() core.Style
 
-	Header, Footer, Empty      core.Node
-	SearchPrefix, SearchSuffix core.Node
-	RenderItem                 func(Emoji) core.Node
-	RenderSection              func(category EmojiCategory, label string) core.Node
-	RenderCategory             func(category EmojiCategory, label string) core.Node
-	RenderSkinTone             func(tone EmojiSkinTone, label string) core.Node
-	RenderPreview              func(emoji *Emoji) core.Node
+	Header, Footer, Empty, Preview core.Node
+	SearchPrefix, SearchSuffix     core.Node
+	RenderItem                     func(Emoji) core.Node
+	RenderSection                  func(category EmojiCategory, label string) core.Node
+	RenderCategory                 func(category EmojiCategory, label string) core.Node
+	RenderSkinTone                 func(tone EmojiSkinTone, label string) core.Node
+	RenderPreview                  func(emoji *Emoji) core.Node
 
 	Label     string
 	LabelFunc func() string
@@ -413,19 +416,29 @@ const (
 	emojiRowCells
 )
 
+type emojiEntry struct {
+	index    int
+	emoji    string
+	name     string
+	category EmojiCategory
+}
+
 type emojiGridRow struct {
 	kind       emojiRowKind
 	category   EmojiCategory
 	firstFlat  int
-	items      []Emoji
+	count      int
 	rowInGrid  int
 	sectionRow int
 }
 
 type emojiShown struct {
+	base         []emoji.Entry
+	primary      []emoji.LocaleEntry
+	fallback     []emoji.LocaleEntry
 	rows         []emojiGridRow
 	keys         []any
-	flat         []Emoji
+	flat         []emojiEntry
 	flatRow      []int // flat emoji index -> list row index
 	flatCol      []int // flat emoji index -> column within its row
 	cellRows     []int // list row indices that hold emoji cells
@@ -433,6 +446,19 @@ type emojiShown struct {
 	sectionFirst map[EmojiCategory]int
 	categories   []EmojiCategory
 	searching    bool
+}
+
+func (sh *emojiShown) publicEmoji(flatIdx int) Emoji {
+	e := sh.flat[flatIdx]
+	be := sh.base[e.index]
+	return Emoji{
+		Emoji:        e.emoji,
+		Name:         e.name,
+		Keywords:     slices.Clone(emoji.LocalizedKeywords(e.index, sh.primary, sh.fallback)),
+		Category:     EmojiCategory(be.Category),
+		HasSkinTones: len(be.Skins) > 0,
+		Skins:        slices.Clone(be.Skins),
+	}
 }
 
 type emojiSectionKey struct{ cat EmojiCategory }
@@ -451,10 +477,13 @@ type emojiState struct {
 	highlight   *core.Signal[int]
 	lit         [emojiLitBuckets]*core.Signal[int]
 	hoveredItem *core.Signal[*Emoji]
+	hoveredKey  emojiEntry
+	hasHovered  bool
 	list        *core.Ref
 	first, last int
 	known       bool
-	pointer     *core.Point
+	hasPointer  bool
+	pointer     core.Point
 }
 
 func (s *emojiState) setHighlight(idx int, scroll bool) {
@@ -491,27 +520,36 @@ func (s *emojiState) setHighlight(idx int, scroll bool) {
 }
 
 func (s *emojiState) updatePreview(sh *emojiShown, idx int) {
-	var next *Emoji
-	if idx >= 0 && idx < len(sh.flat) {
-		e := sh.flat[idx]
-		next = &e
-	}
-	prev := s.hoveredItem.GetUntracked()
-	if prev == nil && next == nil {
-		return
-	}
-	if prev != nil && next != nil && prev.Emoji == next.Emoji && prev.Name == next.Name && prev.Category == next.Category &&
-		prev.HasSkinTones == next.HasSkinTones && slices.Equal(prev.Keywords, next.Keywords) && slices.Equal(prev.Skins, next.Skins) {
-		return
-	}
-	s.hoveredItem.Set(next)
-	if s.p.OnHighlightChange != nil {
-		if next == nil {
-			s.p.OnHighlightChange(nil)
-		} else {
-			copy := *next
-			s.p.OnHighlightChange(&copy)
+	if idx < 0 || idx >= len(sh.flat) {
+		if !s.hasHovered {
+			return
 		}
+		s.hasHovered = false
+		s.hoveredKey = emojiEntry{}
+		if s.hoveredItem != nil {
+			s.hoveredItem.Set(nil)
+		}
+		if s.p.OnHighlightChange != nil {
+			s.p.OnHighlightChange(nil)
+		}
+		return
+	}
+	nextKey := sh.flat[idx]
+	if s.hasHovered && s.hoveredKey == nextKey {
+		return
+	}
+	s.hasHovered = true
+	s.hoveredKey = nextKey
+	if s.hoveredItem == nil && s.p.OnHighlightChange == nil {
+		return
+	}
+	e := sh.publicEmoji(idx)
+	if s.hoveredItem != nil {
+		s.hoveredItem.Set(&e)
+	}
+	if s.p.OnHighlightChange != nil {
+		cp := e
+		s.p.OnHighlightChange(&cp)
 	}
 }
 
@@ -583,7 +621,7 @@ func (s *emojiState) moveVert(rowDelta int) {
 		targetPos = len(sh.cellRows) - 1
 	}
 	targetRow := sh.rows[sh.cellRows[targetPos]]
-	col := min(curCol, len(targetRow.items)-1)
+	col := min(curCol, targetRow.count-1)
 	s.setHighlight(targetRow.firstFlat+col, true)
 }
 
@@ -596,7 +634,7 @@ func (s *emojiState) choose(flatIdx int) {
 		return
 	}
 	if s.p.OnSelect != nil {
-		s.p.OnSelect(sh.flat[flatIdx])
+		s.p.OnSelect(sh.publicEmoji(flatIdx))
 	}
 }
 
@@ -686,11 +724,13 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 	}
 
 	st := &emojiState{
-		cx:          cx,
-		p:           p,
-		highlight:   core.NewSignal(cx, -1),
-		hoveredItem: core.NewSignal[*Emoji](cx, nil),
-		list:        new(core.Ref),
+		cx:        cx,
+		p:         p,
+		highlight: core.NewSignal(cx, -1),
+		list:      new(core.Ref),
+	}
+	if p.Preview == nil && p.RenderPreview != nil {
+		st.hoveredItem = core.NewSignal[*Emoji](cx, nil)
 	}
 	for i := range st.lit {
 		st.lit[i] = core.NewSignal(cx, 0)
@@ -703,20 +743,30 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		if !p.NoSearch {
 			q = strings.TrimSpace(query())
 		}
-		_, directEmoji := emoji.ByString(q, langs)
+		_, _, directEmoji := emoji.Lookup(q)
+		baseEntries, primary, fallback := emoji.Tables(langs)
 
 		// Determine categories list (including EmojiRecent when Recent is non-empty).
 		baseCats := p.Categories
 		if len(baseCats) == 0 {
 			baseCats = EmojiCategories()
 		}
-		var recentItems []Emoji
+		var recentItems []emojiEntry
 		if p.Recent != nil {
-			seen := map[string]bool{}
-			for _, raw := range p.Recent() {
-				if it, ok := emoji.ByString(raw, langs); ok && !seen[it.Emoji] {
-					seen[it.Emoji] = true
-					recentItems = append(recentItems, emojiFromItem(it))
+			rawRecent := p.Recent()
+			if len(rawRecent) > 0 {
+				seen := make(map[string]bool, len(rawRecent))
+				recentItems = make([]emojiEntry, 0, len(rawRecent))
+				for _, raw := range rawRecent {
+					if idx, canonical, ok := emoji.Lookup(raw); ok && !seen[canonical] {
+						seen[canonical] = true
+						recentItems = append(recentItems, emojiEntry{
+							index:    idx,
+							emoji:    canonical,
+							name:     emoji.LocalizedName(idx, primary, fallback),
+							category: EmojiRecent,
+						})
+					}
 				}
 			}
 		}
@@ -731,14 +781,27 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		}
 
 		sh := &emojiShown{
-			sectionRow:   map[EmojiCategory]int{},
-			sectionFirst: map[EmojiCategory]int{},
+			base:         baseEntries,
+			primary:      primary,
+			fallback:     fallback,
+			sectionRow:   make(map[EmojiCategory]int, len(cats)),
+			sectionFirst: make(map[EmojiCategory]int, len(cats)),
 			categories:   cats,
 			searching:    q != "",
 		}
 
-		appendItems := func(cat EmojiCategory, items []Emoji, withHeader bool) {
-			if len(items) == 0 {
+		reserve := func(itemCount, sectionCount int) {
+			rowEst := sectionCount + (itemCount+cols-1)/cols + sectionCount
+			sh.flat = make([]emojiEntry, 0, itemCount)
+			sh.flatRow = make([]int, 0, itemCount)
+			sh.flatCol = make([]int, 0, itemCount)
+			sh.rows = make([]emojiGridRow, 0, rowEst)
+			sh.keys = make([]any, 0, rowEst)
+			sh.cellRows = make([]int, 0, rowEst)
+		}
+
+		appendRows := func(cat EmojiCategory, count int, withHeader bool, at func(i int) emojiEntry) {
+			if count == 0 {
 				return
 			}
 			secRow := len(sh.rows)
@@ -754,17 +817,12 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 				sh.keys = append(sh.keys, emojiSectionKey{cat})
 			}
 			rowNum := 0
-			for start := 0; start < len(items); start += cols {
-				end := min(start+cols, len(items))
-				chunk := make([]Emoji, end-start)
+			for start := 0; start < count; start += cols {
+				end := min(start+cols, count)
 				firstFlat := len(sh.flat)
 				rowIdx := len(sh.rows)
-				for j, e := range items[start:end] {
-					if cat != EmojiRecent && !directEmoji {
-						e = e.WithSkinTone(tone)
-					}
-					chunk[j] = e
-					sh.flat = append(sh.flat, e)
+				for j := range end - start {
+					sh.flat = append(sh.flat, at(start+j))
 					sh.flatRow = append(sh.flatRow, rowIdx)
 					sh.flatCol = append(sh.flatCol, j)
 				}
@@ -772,7 +830,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 					kind:       emojiRowCells,
 					category:   cat,
 					firstFlat:  firstFlat,
-					items:      chunk,
+					count:      end - start,
 					rowInGrid:  rowNum,
 					sectionRow: secRow,
 				})
@@ -783,37 +841,77 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		}
 
 		if q != "" {
-			allowed := map[EmojiCategory]bool{}
+			var allowed [EmojiRecent + 1]bool
 			for _, c := range baseCats {
-				allowed[c] = true
-			}
-			matches := emoji.Search(q, langs)
-			filtered := make([]Emoji, 0, len(matches))
-			for _, it := range matches {
-				e := emojiFromItem(it)
-				if allowed[e.Category] {
-					filtered = append(filtered, e)
+				if c <= EmojiRecent {
+					allowed[c] = true
 				}
 			}
-			appendItems(EmojiSmileys, filtered, false)
+			matches := emoji.Search(q, langs)
+			filtered := make([]emoji.Item, 0, len(matches))
+			for _, it := range matches {
+				if cat := EmojiCategory(it.Category); cat <= EmojiRecent && allowed[cat] {
+					filtered = append(filtered, it)
+				}
+			}
+			reserve(len(filtered), 0)
+			appendRows(EmojiSmileys, len(filtered), false, func(i int) emojiEntry {
+				it := filtered[i]
+				seq := it.Emoji
+				if !directEmoji && tone != SkinToneDefault {
+					seq = baseEntries[it.Index].SkinVariant(uint8(tone))
+				}
+				return emojiEntry{
+					index:    it.Index,
+					emoji:    seq,
+					name:     it.Name,
+					category: EmojiCategory(it.Category),
+				}
+			})
 			return sh
 		}
 
 		// Browse mode: group emojis by category in Unicode order.
+		total := len(recentItems)
+		sections := 0
 		if len(recentItems) > 0 {
-			appendItems(EmojiRecent, recentItems, true)
-		}
-		all := emoji.Search("", langs)
-		byCat := map[EmojiCategory][]Emoji{}
-		for _, it := range all {
-			e := emojiFromItem(it)
-			byCat[e.Category] = append(byCat[e.Category], e)
+			sections++
 		}
 		for _, c := range baseCats {
-			if c == EmojiRecent {
+			if c == EmojiRecent || c > EmojiFlags {
 				continue
 			}
-			appendItems(c, byCat[c], true)
+			if n := len(emoji.CategoryIndices(emoji.Category(c))); n > 0 {
+				total += n
+				sections++
+			}
+		}
+		reserve(total, sections)
+		if len(recentItems) > 0 {
+			appendRows(EmojiRecent, len(recentItems), true, func(i int) emojiEntry {
+				return recentItems[i]
+			})
+		}
+		for _, c := range baseCats {
+			if c == EmojiRecent || c > EmojiFlags {
+				continue
+			}
+			indices := emoji.CategoryIndices(emoji.Category(c))
+			cat := c
+			appendRows(cat, len(indices), true, func(i int) emojiEntry {
+				idx := indices[i]
+				be := baseEntries[idx]
+				seq := be.Emoji
+				if tone != SkinToneDefault {
+					seq = be.SkinVariant(uint8(tone))
+				}
+				return emojiEntry{
+					index:    idx,
+					emoji:    seq,
+					name:     emoji.LocalizedName(idx, primary, fallback),
+					category: cat,
+				}
+			})
 		}
 		return sh
 	}, func(a, b *emojiShown) bool { return a == b })
@@ -1043,6 +1141,9 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		})
 	}
 
+	searching := core.NewMemo(cx, func() bool { return st.shown.Get().searching })
+	empty := core.NewMemo(cx, func() bool { return len(st.shown.Get().rows) == 0 })
+
 	// Category tab bar.
 	if !p.NoCategories {
 		categories := core.NewMemoFunc(cx, func() []EmojiCategory {
@@ -1069,7 +1170,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 						}
 						tabs[i] = Tab{
 							Disabled:  p.Disabled,
-							Selected:  func() bool { return !st.shown.Get().searching && activeCategory() == c },
+							Selected:  func() bool { return !searching.Get() && activeCategory() == c },
 							LabelFunc: func() string { return c.Label(cx) },
 							Class:     p.CategoryClass,
 							Style:     p.CategoryStyle,
@@ -1098,6 +1199,12 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			}
 			return i
 		},
+		RowType: func(i int) any {
+			if rows := st.shown.GetUntracked().rows; i >= 0 && i < len(rows) {
+				return rows[i].kind
+			}
+			return emojiRowCells
+		},
 		Row: func(cx *core.Scope, r core.ListRow) core.Node {
 			return st.renderRow(cx, r, cols)
 		},
@@ -1108,7 +1215,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			if p.ListStyleFunc != nil {
 				s = p.ListStyleFunc()
 			}
-			if len(st.shown.Get().rows) == 0 {
+			if empty.Get() {
 				s.Display = core.DisplayNone
 			}
 			return s
@@ -1152,13 +1259,20 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		}
 	}
 	children = append(children, core.Show{
-		When: func() bool { return len(st.shown.Get().rows) == 0 },
+		When: empty.Get,
 		Then: func(*core.Scope) core.Node { return emptyNode },
 	})
 
 	// Optional preview + skin tone footer bar.
 	var footerBar []core.Node
-	if p.RenderPreview != nil {
+	if p.Preview != nil {
+		footerBar = append(footerBar, core.View{
+			Class:     p.PreviewClass,
+			Style:     p.PreviewStyle,
+			StyleFunc: p.PreviewStyleFunc,
+			Children:  []core.Node{p.Preview},
+		})
+	} else if p.RenderPreview != nil {
 		footerBar = append(footerBar, core.View{
 			Class:     p.PreviewClass,
 			Style:     p.PreviewStyle,
@@ -1259,94 +1373,159 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 
 var skinToneHandSamples = []string{"✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"}
 
+type emojiRowRef struct {
+	sh  *emojiShown
+	row emojiGridRow
+}
+
+type emojiCellData struct {
+	valid   bool
+	flatIdx int
+	emoji   string
+	name    string
+}
+
 func (s *emojiState) renderRow(cx *core.Scope, r core.ListRow, cols int) core.Node {
 	p := s.p
-	rowMemo := core.NewMemoFunc(cx, func() emojiGridRow {
-		rows := s.shown.Get().rows
-		if i := r.Index(); i >= 0 && i < len(rows) {
-			return rows[i]
-		}
-		return emojiGridRow{}
-	}, func(a, b emojiGridRow) bool { return false })
-	kind := core.NewMemo(cx, func() emojiRowKind { return rowMemo.Get().kind })
-
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if kind.Get() == emojiRowSection {
-			var content core.Node
-			if p.RenderSection != nil {
-				content = core.Dynamic(func(cx *core.Scope) core.Node {
-					row := rowMemo.Get()
-					return p.RenderSection(row.category, row.category.Label(cx))
-				})
-			} else {
-				content = core.Text{ContentFunc: func() string {
-					return rowMemo.Get().category.Label(cx)
-				}}
+	if r.Type() == emojiRowSection {
+		catMemo := core.NewMemo(cx, func() EmojiCategory {
+			rows := s.shown.Get().rows
+			if i := r.Index(); i >= 0 && i < len(rows) {
+				return rows[i].category
 			}
-			return core.View{
-				Role:      core.RoleHeader,
-				NoFocus:   true,
-				Class:     p.SectionClass,
-				Style:     p.SectionStyle,
-				StyleFunc: p.SectionStyleFunc,
-				Children:  []core.Node{content},
-			}
-		}
-
-		cells := make([]core.Node, cols)
-		for col := range cols {
-			c := col
-			cells[c] = core.Dynamic(func(cx *core.Scope) core.Node {
-				row := rowMemo.Get()
-				if row.kind != emojiRowCells || c >= len(row.items) {
-					return core.View{
-						NoFocus:                     true,
-						AccessibilityElementsHidden: func() bool { return true },
-						Style:                       core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
-					}
-				}
-				e := row.items[c]
-				flatIdx := row.firstFlat + c
-				var face core.Node
-				if p.RenderItem != nil {
-					face = p.RenderItem(e)
-				} else {
-					face = core.Text{Content: e.Emoji}
-				}
-				return core.View{
-					Role:     core.RoleButton,
-					NoFocus:  true,
-					Label:    e.Name,
-					Disabled: p.Disabled,
-					Selected: func() bool { return s.isHighlighted(flatIdx) },
-					PartStates: func() core.PartStates {
-						return core.PartStates{Focused: s.isHighlighted(flatIdx)}
-					},
-					Class:     p.ItemClass,
-					Style:     core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}.Merge(p.ItemStyle),
-					StyleFunc: p.ItemStyleFunc,
-					OnPress:   func(core.PressEvent) { s.choose(flatIdx) },
-					OnMouseMove: func(ev core.MouseEvent) {
-						if ev.PressedButton != core.MouseButtonNone || is(p.Disabled) {
-							return
-						}
-						if s.pointer != nil && *s.pointer == ev.PagePosition {
-							return
-						}
-						at := ev.PagePosition
-						s.pointer = &at
-						s.setHighlight(flatIdx, false)
-					},
-					Children: []core.Node{face},
-				}
+			return EmojiSmileys
+		})
+		var content core.Node
+		if p.RenderSection != nil {
+			content = core.Dynamic(func(cx *core.Scope) core.Node {
+				cat := catMemo.Get()
+				return p.RenderSection(cat, cat.Label(cx))
 			})
+		} else {
+			content = core.Text{
+				MaxLines: 1,
+				ContentFunc: func() string {
+					return catMemo.Get().Label(cx)
+				},
+			}
 		}
 		return core.View{
-			Role:      core.RoleRow,
-			Class:     p.RowClass,
-			Style:     core.Style{Direction: core.Row}.Merge(p.RowStyle),
-			StyleFunc: p.RowStyleFunc,
-			Children:  cells,
+			Role:      core.RoleHeader,
+			NoFocus:   true,
+			Class:     p.SectionClass,
+			Style:     p.SectionStyle,
+			StyleFunc: p.SectionStyleFunc,
+			Children:  []core.Node{content},
 		}
+	}
+
+	rowMemo := core.NewMemo(cx, func() emojiRowRef {
+		sh := s.shown.Get()
+		if i := r.Index(); i >= 0 && i < len(sh.rows) {
+			return emojiRowRef{sh: sh, row: sh.rows[i]}
+		}
+		return emojiRowRef{}
 	})
+
+	cellBaseStyle := core.Style{
+		FlexGrow:  1,
+		FlexBasis: core.Pt(0),
+		TextAlign: core.TextAlignCenter,
+	}.Merge(p.ItemStyle)
+
+	cells := make([]core.Node, cols)
+	for col := range cols {
+		c := col
+		cell := core.NewMemo(cx, func() emojiCellData {
+			rr := rowMemo.Get()
+			if rr.sh == nil || rr.row.kind != emojiRowCells || c >= rr.row.count {
+				return emojiCellData{}
+			}
+			flatIdx := rr.row.firstFlat + c
+			item := rr.sh.flat[flatIdx]
+			return emojiCellData{
+				valid:   true,
+				flatIdx: flatIdx,
+				emoji:   item.emoji,
+				name:    item.name,
+			}
+		})
+		valid := core.NewMemo(cx, func() bool { return cell.Get().valid })
+		highlighted := core.NewMemo(cx, func() bool {
+			d := cell.Get()
+			return d.valid && s.isHighlighted(d.flatIdx)
+		})
+
+		var face core.Node
+		if p.RenderItem != nil {
+			face = core.Dynamic(func(*core.Scope) core.Node {
+				d := cell.Get()
+				if !d.valid {
+					return nil
+				}
+				sh := s.shown.GetUntracked()
+				if d.flatIdx < 0 || d.flatIdx >= len(sh.flat) {
+					return nil
+				}
+				return p.RenderItem(sh.publicEmoji(d.flatIdx))
+			})
+		} else {
+			face = core.Text{
+				MaxLines:    1,
+				ContentFunc: func() string { return cell.Get().emoji },
+				Style:       core.Style{Width: core.Pct(100)},
+			}
+		}
+
+		cells[c] = core.View{
+			Role:                        core.RoleButton,
+			NoFocus:                     true,
+			AccessibilityElementsHidden: func() bool { return !valid.Get() },
+			LabelFunc:                   func() string { return cell.Get().name },
+			Disabled:                    p.Disabled,
+			Selected:                    highlighted.Get,
+			PartStates: func() core.PartStates {
+				return core.PartStates{Focused: highlighted.Get()}
+			},
+			Class: p.ItemClass,
+			Style: cellBaseStyle,
+			StyleFunc: func() core.Style {
+				var st core.Style
+				if p.ItemStyleFunc != nil {
+					st = p.ItemStyleFunc()
+				}
+				if !valid.Get() {
+					st.PointerEvents = core.PointerEventsNone
+					st.Opacity = core.Alpha(0)
+				}
+				return st
+			},
+			OnPress: func(core.PressEvent) {
+				if d := cell.GetUntracked(); d.valid {
+					s.choose(d.flatIdx)
+				}
+			},
+			OnMouseMove: func(ev core.MouseEvent) {
+				if ev.PressedButton != core.MouseButtonNone || is(p.Disabled) {
+					return
+				}
+				if s.hasPointer && s.pointer == ev.PagePosition {
+					return
+				}
+				s.hasPointer = true
+				s.pointer = ev.PagePosition
+				if d := cell.GetUntracked(); d.valid && s.highlight.GetUntracked() != d.flatIdx {
+					s.setHighlight(d.flatIdx, false)
+				}
+			},
+			Children: []core.Node{face},
+		}
+	}
+	return core.View{
+		Role:      core.RoleRow,
+		Class:     p.RowClass,
+		Style:     core.Style{Direction: core.Row}.Merge(p.RowStyle),
+		StyleFunc: p.RowStyleFunc,
+		Children:  cells,
+	}
 }

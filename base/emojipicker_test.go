@@ -1,9 +1,12 @@
 package base_test
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -570,5 +573,103 @@ func TestEmojiPickerNoSearchAndDisabled(t *testing.T) {
 	app.Key("enter")
 	if len(picked) != 1 {
 		t.Fatalf("disabled picker allowed selection: %+v", picked)
+	}
+}
+
+func TestEmojiPickerRecyclesRowsAndHidesTrailingEmptySlots(t *testing.T) {
+	var buf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(oldOut)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.EmojiPicker{
+			TestID:       "picker",
+			Columns:      8,
+			Recent:       func() []string { return []string{"🔥", "🚀"} },
+			Style:        core.Style{Width: core.Pt(320), Height: core.Pt(360)},
+			RowStyle:     core.Style{Height: core.Pt(36)},
+			SectionStyle: core.Style{Height: core.Pt(28)},
+		}
+	}, nsgotest.Size(400, 400))
+
+	// Recent has only 2 items in an 8-column row: the remaining 6 slots must be
+	// hidden from accessibility and non-interactive.
+	scroll := app.Find("id:picker").Children[2]
+	var recentRow *nsgotest.View
+	for _, cellWrap := range scroll.Children {
+		for _, child := range cellWrap.Children {
+			if child.Props.Role == core.RoleRow {
+				recentRow = child
+				break
+			}
+		}
+		if recentRow != nil {
+			break
+		}
+	}
+	if recentRow == nil {
+		t.Fatal("expected emoji grid row")
+	}
+	visibleButtons := 0
+	for _, cell := range recentRow.Children {
+		if !cell.Props.ElementsHidden {
+			visibleButtons++
+		} else if cell.Props.PointerEvents != core.PointerEventsNone {
+			t.Errorf("trailing empty slot should set PointerEventsNone, got %v", cell.Props.PointerEvents)
+		}
+	}
+	if visibleButtons != 2 {
+		t.Fatalf("recent row visible buttons = %d, want 2", visibleButtons)
+	}
+
+	// Scroll through multiple categories to force cell recycling.
+	for y := core.Points(360); y <= 3600; y += 360 {
+		app.ScrollTo(fmt.Sprintf("view:%d", scroll.ID), core.Point{Y: y})
+		app.Settle()
+	}
+	if strings.Contains(buf.String(), "List.RowType") {
+		t.Fatalf("EmojiPicker triggered List reuse-churn warning:\n%s", buf.String())
+	}
+}
+
+func TestEmojiPickerCustomRenderersAndPreview(t *testing.T) {
+	var picked []base.Emoji
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.EmojiPicker{
+			TestID:   "picker",
+			Style:    core.Style{Width: core.Pt(320), Height: core.Pt(360)},
+			OnSelect: func(e base.Emoji) { picked = append(picked, e) },
+			RenderSection: func(_ base.EmojiCategory, label string) core.Node {
+				return core.Text{Content: "SEC:" + label}
+			},
+			RenderItem: func(e base.Emoji) core.Node {
+				return core.Text{Content: "[" + e.Emoji + "]"}
+			},
+			RenderPreview: func(e *base.Emoji) core.Node {
+				if e == nil {
+					return core.Text{Content: "PRE:none"}
+				}
+				return core.Text{Content: "PRE:" + e.Name}
+			},
+		}
+	}, nsgotest.Size(400, 400))
+
+	if !app.Exists("text:SEC:Smileys & Emotion") {
+		t.Fatal("custom RenderSection did not render")
+	}
+	if !app.Exists("text:[😀]") {
+		t.Fatal("custom RenderItem did not render")
+	}
+	if !app.Exists("text:PRE:grinning face") {
+		t.Fatal("custom RenderPreview did not render initial highlight")
+	}
+	app.Type("role:textbox", "rocket")
+	if !app.Exists("text:PRE:rocket") {
+		t.Fatal("custom RenderPreview did not update after search")
+	}
+	app.Press("label:rocket")
+	if len(picked) != 1 || picked[0].Emoji != "🚀" {
+		t.Fatalf("picked = %+v, want 🚀", picked)
 	}
 }

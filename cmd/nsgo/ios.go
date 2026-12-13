@@ -202,7 +202,7 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if simulator {
 		target += "_simulator"
 	}
-	link, done, err := appleLinkFlags(p, simulator, "-Wl,-w")
+	link, done, err := appleLinkFlags(p, sys, simulator, "-Wl,-w")
 	if err != nil {
 		return "", err
 	}
@@ -313,19 +313,27 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	return app, signIOSSimulatorBundle(ctx, p, sys, app, assetPacks)
 }
 
-// simulatedEntitlements are what the simulator grants an app from its
+// simulatedEntitlements are what the simulator grants sys's app from its
 // executable's __TEXT,__entitlements section, as Xcode's
 // Simulated.xcent: the application identifier, without which the
-// Keychain refuses every read and write (errSecMissingEntitlement). The
-// simulator refuses to launch an app whose ad hoc signature claims it, so
-// it goes in the executable, not the signature (signIOSSimulatorBundle).
-// It has no team prefix, as the simulator needs none, so that items stay
+// Keychain refuses every read and write (errSecMissingEntitlement), and
+// on iOS the app group its ad hoc signature claims, without which the
+// app cannot reach the group's container. The simulator refuses to
+// launch an app whose ad hoc signature claims the identifier, so it goes
+// in the executable, not the signature (signIOSSimulatorBundle). It has
+// no team prefix, as the simulator needs none, so that items stay
 // readable whichever team, if any, builds the app.
-func (p *project) simulatedEntitlements() map[string]any {
+func (p *project) simulatedEntitlements(sys *appleOS) map[string]any {
 	ents := map[string]any{"application-identifier": p.ID}
 	if len(p.Apple.KeychainAccessGroups) > 0 {
 		if groups := p.simulatorKeychainAccessGroups(p.ID); len(groups) > 0 {
 			ents[keychainAccessGroupsEntitlement] = groups
+		}
+	}
+	if sys == iOS {
+		maps.Copy(ents, p.simulatorEntitlements())
+		if p.iosAssetPacks() {
+			maps.Copy(ents, p.groupEntitlements())
 		}
 	}
 	return ents
@@ -334,12 +342,12 @@ func (p *project) simulatedEntitlements() map[string]any {
 // appleLinkFlags is the -extldflags of an Apple app's executable with
 // flags, the linker's arguments: Go's runtime objects target a newer OS
 // than the minimum, so callers pass -Wl,-w to silence the linker's
-// warning about it. A simulator build also embeds simulatedEntitlements
-// in the file done removes.
-func appleLinkFlags(p *project, simulator bool, flags ...string) (link string, done func(), err error) {
+// warning about it. A simulator build also embeds sys's
+// simulatedEntitlements in the file done removes.
+func appleLinkFlags(p *project, sys *appleOS, simulator bool, flags ...string) (link string, done func(), err error) {
 	done = func() {}
 	if simulator {
-		path, err := writeEntitlements(p.simulatedEntitlements())
+		path, err := writeEntitlements(p.simulatedEntitlements(sys))
 		if err != nil {
 			return "", nil, err
 		}

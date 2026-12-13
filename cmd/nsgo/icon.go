@@ -186,6 +186,25 @@ func scaled(img image.Image, size int) *image.NRGBA {
 	return scaledTo(img, size, size)
 }
 
+// premultipliedAt is img's pixel at (x, y) as color.Color.RGBA gives it.
+// It reads the common formats directly, so a pixel does not allocate.
+func premultipliedAt(img image.Image, x, y int) (r, g, b, a uint32) {
+	switch m := img.(type) {
+	case *image.NRGBA:
+		i := m.PixOffset(x, y)
+		return color.NRGBA{R: m.Pix[i], G: m.Pix[i+1], B: m.Pix[i+2], A: m.Pix[i+3]}.RGBA()
+	case *image.NRGBA64:
+		i := m.PixOffset(x, y)
+		return color.NRGBA64{
+			R: uint16(m.Pix[i])<<8 | uint16(m.Pix[i+1]),
+			G: uint16(m.Pix[i+2])<<8 | uint16(m.Pix[i+3]),
+			B: uint16(m.Pix[i+4])<<8 | uint16(m.Pix[i+5]),
+			A: uint16(m.Pix[i+6])<<8 | uint16(m.Pix[i+7]),
+		}.RGBA()
+	}
+	return img.At(x, y).RGBA()
+}
+
 // scaledTo is img at w×h pixels, averaging the source pixels each one
 // covers.
 func scaledTo(img image.Image, w, h int) *image.NRGBA {
@@ -202,7 +221,7 @@ func scaledTo(img image.Image, w, h int) *image.NRGBA {
 			var r, g, bl, a, n uint64
 			for sy := y0; sy < y1; sy++ {
 				for sx := x0; sx < x1; sx++ {
-					cr, cg, cb, ca := img.At(sx, sy).RGBA()
+					cr, cg, cb, ca := premultipliedAt(img, sx, sy)
 					r, g, bl, a, n = r+uint64(cr), g+uint64(cg), bl+uint64(cb), a+uint64(ca), n+1
 				}
 			}

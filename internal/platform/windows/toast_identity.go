@@ -15,13 +15,23 @@ import (
 
 // Short IDs keep their existing WinRT identity. Longer IDs use a separate group, so an app's short ID cannot collide with a generated tag. Tags stay within the original 16 UTF-16-unit limit, also on older Windows 10 builds.
 const (
-	toastGroup     = "nsgo"
-	toastLongGroup = "nsgo.long"
+	toastGroup       = "nsgo"
+	toastLongGroup   = "nsgo.long"
+	toastPrimerTag   = "init"
+	toastPrimerGroup = "nsgo.init"
 
 	// HRESULT_FROM_WIN32(ERROR_NOT_FOUND), returned by IToastNotifier::get_Setting
 	// for an unpackaged app before Windows records its first notification.
 	hrToastSettingNotFound uint32 = 0x80070490
 )
+
+// needsToastHandlerPrime reports whether IToastNotifier::get_Setting's HRESULT
+// indicates Windows has not yet created a notification handler record for an
+// unpackaged AUMID. Until an immediate toast provisions that handler,
+// ScheduledToastNotifications added to the notifier are silently dropped when due.
+func needsToastHandlerPrime(hr uintptr) bool {
+	return int32(hr) < 0 && uint32(hr) == hrToastSettingNotFound
+}
 
 func toastAppID(id string) string {
 	if id == "" {

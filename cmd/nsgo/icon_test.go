@@ -658,3 +658,39 @@ func TestFullBleedIcon(t *testing.T) {
 		t.Error("artwork with no tile should be laid on white")
 	}
 }
+
+func TestPremultipliedAtMatchesAt(t *testing.T) {
+	bounds := image.Rect(2, 1, 6, 4)
+	nrgba := image.NewNRGBA(bounds)
+	nrgba64 := image.NewNRGBA64(bounds)
+	for i := range nrgba.Pix {
+		nrgba.Pix[i] = uint8(i*37 + 11)
+	}
+	for i := range nrgba64.Pix {
+		nrgba64.Pix[i] = uint8(i*53 + 7)
+	}
+	for _, img := range []image.Image{nrgba, nrgba64} {
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, a := premultipliedAt(img, x, y)
+				wantR, wantG, wantB, wantA := img.At(x, y).RGBA()
+				if r != wantR || g != wantG || bl != wantB || a != wantA {
+					t.Errorf("%T at (%d, %d) = %d, %d, %d, %d; want %d, %d, %d, %d",
+						img, x, y, r, g, bl, a, wantR, wantG, wantB, wantA)
+				}
+			}
+		}
+	}
+}
+
+func TestPremultipliedAtDoesNotAllocate(t *testing.T) {
+	for _, img := range []image.Image{
+		image.NewNRGBA(image.Rect(0, 0, 1, 1)),
+		image.NewNRGBA64(image.Rect(0, 0, 1, 1)),
+	} {
+		if n := testing.AllocsPerRun(100, func() { premultipliedAt(img, 0, 0) }); n != 0 {
+			t.Errorf("%T allocates %v per pixel", img, n)
+		}
+	}
+}

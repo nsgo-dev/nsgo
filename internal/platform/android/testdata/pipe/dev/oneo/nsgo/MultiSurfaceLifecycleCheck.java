@@ -304,10 +304,7 @@ public final class MultiSurfaceLifecycleCheck {
     }
 
     /**
-     * Issue #4175: detaching the only view while the view object is still alive
-     * keeps routing non-surface messages (TEST, HOST_CALL) through the WeakReference
-     * fallback, and routes process-level DISK_SPACE through ProcessHandler even when
-     * no surface is attached.
+     * Issue #4175: detaching the only view while the view object is still alive keeps routing non-surface messages (TEST, HOST_CALL) and surface 0's control batches (a keep-awake taken while detached) through the WeakReference fallback, and routes process-level DISK_SPACE through ProcessHandler even when no surface is attached.
      */
     private static void detachedPrimaryFallbackAndProcessHandlerRouting() throws Exception {
         PipedOutputStream toEngine = new PipedOutputStream();
@@ -326,11 +323,11 @@ public final class MultiSurfaceLifecycleCheck {
         });
 
         List<Integer> received = Collections.synchronizedList(new ArrayList<>());
-        CountDownLatch gotFallback = new CountDownLatch(2);
+        CountDownLatch gotFallback = new CountDownLatch(3);
         NsgoEngine.Listener view = new NsgoEngine.Listener() {
             public void onMessage(int kind, byte[] payload) {
                 received.add(kind);
-                if (kind == Protocol.TEST || kind == Protocol.HOST_CALL) {
+                if (kind == Protocol.TEST || kind == Protocol.HOST_CALL || kind == Protocol.BATCH) {
                     gotFallback.countDown();
                 }
             }
@@ -358,6 +355,8 @@ public final class MultiSurfaceLifecycleCheck {
         Protocol.writeString(hd, "null");
         hd.writeByte(0);
         writeFrame(wire, Protocol.HOST_CALL, hostCall.toByteArray());
+        // Surface 0's control batch (root 0) while detached.
+        writeFrame(wire, Protocol.BATCH, ByteBuffer.allocate(8).putInt(0).putInt(0).array());
         // DISK_SPACE while detached must reach ProcessHandler.
         ByteArrayOutputStream diskReq = new ByteArrayOutputStream();
         DataOutputStream dd = new DataOutputStream(diskReq);
@@ -367,9 +366,9 @@ public final class MultiSurfaceLifecycleCheck {
         writeFrame(wire, Protocol.DISK_SPACE, diskReq.toByteArray());
         wire.flush();
 
-        check(gotFallback.await(5, TimeUnit.SECONDS), "detached live view did not receive TEST/HOST_CALL");
+        check(gotFallback.await(5, TimeUnit.SECONDS), "detached live view did not receive TEST/HOST_CALL/BATCH");
         check(gotDiskSpace.await(5, TimeUnit.SECONDS), "ProcessHandler did not receive DISK_SPACE while detached");
-        check(received.equals(Arrays.asList(Protocol.TEST, Protocol.HOST_CALL)), "unexpected fallback messages: " + received);
+        check(received.equals(Arrays.asList(Protocol.TEST, Protocol.HOST_CALL, Protocol.BATCH)), "unexpected fallback messages: " + received);
 
         toEngine.close();
         engine.destroy();

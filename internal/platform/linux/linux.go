@@ -838,6 +838,19 @@ func (w *window) closeNatives() {
 	}
 }
 
+// closeVideos stops the videos of a stopped app window and releases their players. Its views stay (closeEditors), but a video left open would keep its GStreamer pipeline playing, and decoding into the stopped window, for as long as the process runs.
+func (w *window) closeVideos() {
+	vh := videos.Load()
+	if vh == nil {
+		return
+	}
+	for _, v := range w.views {
+		if v != nil {
+			vh.close(w, v)
+		}
+	}
+}
+
 // closeEditors releases the editors of a stopped app window and the CSS providers they added to the whole display. The app's own window keeps its views for the callbacks GTK may still make, so releaseSurface, which an opened window goes through, does not run for it.
 func (w *window) closeEditors() {
 	for _, v := range w.views {
@@ -972,6 +985,7 @@ func (w *window) stop() {
 	if nh := natives.Load(); nh != nil {
 		nh.closeAll(w)
 	}
+	w.closeVideos()
 	w.closeEditors()
 	w.clearBackdrops()
 	w.destroyOwnedWindows()

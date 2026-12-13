@@ -58,6 +58,7 @@ var (
 	iidToastManagerStatics2 = parseGUID("7ab93c52-0e48-4750-ba9d-1a4113981847")
 	iidToastFactory         = parseGUID("04124b20-82c6-4229-b109-fd9ed4662b53")
 	iidToastNotification2   = parseGUID("9dfb9fd1-143a-490e-90bf-b9fba7132de7")
+	iidToastNotification3   = parseGUID("31e8aed8-8141-4f99-bc0a-c4ed21297d77")
 	iidXmlDocumentIO        = parseGUID("6cd0e74e-ee65-4489-9ebf-ca43e87ba637")
 	iidXmlDocument          = parseGUID("f7f3a506-1e87-42d6-bcfb-b8c809fa5494")
 	// IScheduledToastNotificationFactory and IScheduledToastNotification2.
@@ -83,6 +84,7 @@ const (
 	toastStaticsCreateNotifierWithID = 7
 	toastStatics2History             = 6
 	toastNotifierShow                = 6
+	toastNotifierHide                = 7
 	toastNotifierSetting             = 8
 	toastNotifierAddToSchedule       = 9
 	toastNotifierRemoveFromSchedule  = 10
@@ -107,6 +109,8 @@ const (
 	propertyValueGetString           = 19
 	toast2PutTag                     = 6
 	toast2PutGroup                   = 8
+	toast2PutSuppressPopup           = 10
+	toast3PutNotificationMirroring   = 7
 	toastHistoryRemoveGroup          = 6
 	toastHistoryRemoveGroupID        = 7
 	toastHistoryRemoveGroupedTagID   = 8
@@ -129,14 +133,15 @@ func comApartment() {
 // toasts is the toast notifier and the toasts showing, by the app's ID,
 // which the main thread keeps.
 var toasts struct {
-	notifier   *comObject
-	aumid      string
-	registered string
-	packaged   bool
-	failStep   string
-	failHR     uintptr
-	shown      shownToastMap
-	repeats    *toastRepeatManager
+	notifier    *comObject
+	aumid       string
+	registered  string
+	primeFailed string
+	packaged    bool
+	failStep    string
+	failHR      uintptr
+	shown       shownToastMap
+	repeats     *toastRepeatManager
 }
 
 func isPackagedApp() bool {
@@ -578,8 +583,12 @@ func toastXML(n driver.Notification, launch string, packaged bool) string {
 	return s.String() + `</toast>`
 }
 
-// toastDocument is n's toast content as an XmlDocument launching with launch, nil where Windows cannot load it.
-func toastDocument(n driver.Notification, launch string) *comObject {
+// toastPrimerXML is the silent, textless toast shown and immediately removed to
+// provision Windows' WPN handler record for a newly seen unpackaged AUMID.
+const toastPrimerXML = `<toast><visual><binding template="ToastGeneric"><text></text></binding></visual><audio silent="true"/></toast>`
+
+// xmlDocumentFromString parses xml into a WinRT XmlDocument, nil on failure.
+func xmlDocumentFromString(xml string) *comObject {
 	var inspectable *comObject
 	class := hstring("Windows.Data.Xml.Dom.XmlDocument")
 	hr, _, _ := roActivateInstance.Call(class, uintptr(unsafe.Pointer(&inspectable)))
@@ -592,7 +601,7 @@ func toastDocument(n driver.Notification, launch string) *comObject {
 	if io == nil {
 		return nil
 	}
-	content := hstring(toastXML(n, launch, toasts.packaged))
+	content := hstring(xml)
 	hr = io.call(xmlDocumentIOLoadXML, content)
 	deleteHString(content)
 	io.release()
@@ -600,6 +609,11 @@ func toastDocument(n driver.Notification, launch string) *comObject {
 		return nil
 	}
 	return inspectable.query(&iidXmlDocument)
+}
+
+// toastDocument is n's toast content as an XmlDocument launching with launch, nil where Windows cannot load it.
+func toastDocument(n driver.Notification, launch string) *comObject {
+	return xmlDocumentFromString(toastXML(n, launch, toasts.packaged))
 }
 
 // shownToast owns a live ToastNotification COM object and its event
@@ -824,8 +838,84 @@ func stopToastRepeats() {
 	}
 }
 
+// primeUnpackagedToastNotifier ensures Windows' notification platform (WPN) has
+// a handler record for an unpackaged app's AppUserModelID before scheduling a
+// toast. Until at least one immediate toast has been shown for that AUMID,
+// IToastNotifier::get_Setting returns ERROR_NOT_FOUND (0x80070490) and
+// AddToSchedule queues toasts that WPN silently drops when due, even when a
+// Start menu shortcut exists. Showing one silent, popup-suppressed,
+// non-mirrored toast and immediately hiding and removing it from history
+// provisions the handler without surfacing anything to the user.
+func primeUnpackagedToastNotifier(notifier *comObject, aumid string) bool {
+	if notifier == nil || aumid == "" {
+		return false
+	}
+	var setting int32
+	hr := notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))
+	if !needsToastHandlerPrime(hr) {
+		return false
+	}
+	if toasts.primeFailed == aumid {
+		return false
+	}
+	doc := xmlDocumentFromString(toastPrimerXML)
+	factory := activationFactory("Windows.UI.Notifications.ToastNotification", &iidToastFactory)
+	if doc == nil || factory == nil {
+		doc.release()
+		factory.release()
+		toasts.primeFailed = aumid
+		return false
+	}
+	var toast *comObject
+	hr = factory.call(toastFactoryCreate, doc.ptr(), uintptr(unsafe.Pointer(&toast)))
+	factory.release()
+	doc.release()
+	if failed(hr) || toast == nil {
+		toasts.primeFailed = aumid
+		return false
+	}
+	defer toast.release()
+	// Require SuppressPopup so priming can never flash a blank banner.
+	t2 := toast.query(&iidToastNotification2)
+	if t2 == nil {
+		toasts.primeFailed = aumid
+		return false
+	}
+	tag, group := hstring(toastPrimerTag), hstring(toastPrimerGroup)
+	hrTag := t2.call(toast2PutTag, tag)
+	hrGroup := t2.call(toast2PutGroup, group)
+	hrSuppress := t2.call(toast2PutSuppressPopup, 1)
+	deleteHString(tag)
+	deleteHString(group)
+	t2.release()
+	if failed(hrTag) || failed(hrGroup) || failed(hrSuppress) {
+		toasts.primeFailed = aumid
+		return false
+	}
+	if t3 := toast.query(&iidToastNotification3); t3 != nil {
+		const notificationMirroringDisabled = 1
+		t3.call(toast3PutNotificationMirroring, notificationMirroringDisabled)
+		t3.release()
+	}
+	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
+		toasts.primeFailed = aumid
+		return false
+	}
+	notifier.call(toastNotifierHide, toast.ptr())
+	removeToastHistoryEntry(toastPrimerTag, toastPrimerGroup, aumid)
+	var after int32
+	if needsToastHandlerPrime(notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&after)))) {
+		toasts.primeFailed = aumid
+		return false
+	}
+	return true
+}
+
 // scheduleToastOnce has the notifier show n as a toast tagged with its ID at its At, with the app's process ended too, and reports the scheduled time and whether the notifier took it. A press of it reaches the app through the toast activator alone, as no toast the app holds hears its Activated.
 func scheduleToastOnce(notifier *comObject, n driver.Notification) (time.Time, bool) {
+	if !toasts.packaged {
+		primeUnpackagedToastNotifier(notifier, toasts.aumid)
+	}
 	doc := toastDocument(n, toastLaunch(n.ID))
 	factory := activationFactory("Windows.UI.Notifications.ScheduledToastNotification", &iidScheduledToasts)
 	if doc == nil || factory == nil {
@@ -995,6 +1085,25 @@ func (w *window) closeToast(id string) {
 	}
 	unscheduleToast(notifier, id)
 	removeToastHistory(id, false)
+}
+
+// removeToastHistoryEntry removes one unpacked history entry by tag, group and AUMID.
+func removeToastHistoryEntry(tagText, groupText, aumidText string) {
+	statics := activationFactory("Windows.UI.Notifications.ToastNotificationManager", &iidToastManagerStatics2)
+	if statics == nil {
+		return
+	}
+	defer statics.release()
+	var history *comObject
+	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) || history == nil {
+		return
+	}
+	defer history.release()
+	tag, group, aumid := hstring(tagText), hstring(groupText), hstring(aumidText)
+	defer deleteHString(tag)
+	defer deleteHString(group)
+	defer deleteHString(aumid)
+	history.call(toastHistoryRemoveGroupedTagID, tag, group, aumid)
 }
 
 // removeToastHistory also retires raw long-ID tags written by older versions.

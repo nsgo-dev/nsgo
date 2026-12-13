@@ -56,6 +56,7 @@ Aplikasi yang dimulai dengan fungsi, `nsgo.Run(func(app *core.Scope) {...})`, di
 - **Menu dan peringatan**: `ChooseMenu`, `ChoosePopup`; `Alerts()` mendaftar peringatan dan `Answer` memilih aksi. Peringatan yang tidak dijawab mendapat aksi batalnya.
 - **Jendela**: `Surfaces()` mendaftar jendela, panel, dan ikon tray; `Surface("title:Settings")` bertindak pada salah satunya. `CloseWindow` dan `RequestQuit` menguji penutupan.
 - **Sistem**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, dan permintaan yang dibuat aplikasi, seperti `app.Shares`.
+- **Menyimpan berkas**: Dalam pengujian tanpa jendela dan di macOS, Windows, serta Linux, atur `app.SaveFile` agar mengembalikan jalur di dalam `t.TempDir()`. Jika fungsi ini bernilai `nil` atau jalurnya kosong, penyimpanan dibatalkan. `app.Saves` mencatat permintaan meskipun aplikasi menolak tujuan. Tunggu hingga operasi selesai sebelum memeriksa byte yang tersimpan.
 - **Pengendali game**: `ConnectGamepad`, `SetGamepadButton`, dan `SetGamepadAxis`.
 - **Dari sisi aplikasi**: `app.Post(fn)` menjalankan kode di goroutine aplikasi.
 

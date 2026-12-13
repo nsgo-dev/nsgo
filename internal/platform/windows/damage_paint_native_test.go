@@ -47,18 +47,18 @@ func TestCanvasArgumentsQueueWhatTheyChange(t *testing.T) {
 	draw := func(areas []rect) *image.RGBA {
 		return drawImage(t, g, width, height, func(p *painter) {
 			if areas != nil {
-				p.pushAreas(areas, colorF{1, 1, 1, 1})
-				if p.paintsOwn(holder) {
-					t.Error("the box whose own paint misses the frame's areas paints it")
-				}
-				if !p.paintsOwn(canvas) {
-					t.Error("the canvas the areas cover does not paint")
-				}
+				p.drawAreas(areas, colorF{1, 1, 1, 1}, func() {
+					if p.paintsOwn(holder) {
+						t.Error("the box whose own paint misses the frame's areas paints it")
+					}
+					if !p.paintsOwn(canvas) {
+						t.Error("the canvas the areas cover does not paint")
+					}
+					p.draw(root, identity, 0, 0)
+				})
+				return
 			}
 			p.draw(root, identity, 0, 0)
-			if areas != nil {
-				p.popAreas()
-			}
 		}, w)
 	}
 	measure()
@@ -123,12 +123,13 @@ func TestPartialFrameWithNoAreasDrawsNothing(t *testing.T) {
 	m := measuring{w: w}
 	m.visit(root, identity, 0, 0, rectF{0, 0, width, height}, true, false)
 	img := drawImage(t, g, width, height, func(p *painter) {
-		p.pushAreas([]rect{}, colorF{0, 0, 1, 1})
+		p.drawAreas([]rect{}, colorF{0, 0, 1, 1}, func() {
+			t.Error("a frame with no areas invoked draw")
+			p.draw(root, identity, 0, 0)
+		})
 		if !p.skips(root) {
 			t.Error("a frame with no areas draws the tree")
 		}
-		p.draw(root, identity, 0, 0)
-		p.popAreas()
 	}, w)
 	white := color.RGBA{0xff, 0xff, 0xff, 0xff}
 	for y := range img.Rect.Dy() {
@@ -147,8 +148,9 @@ func TestPartialFrameWithNoAreasDrawsNothing(t *testing.T) {
 //   - a distant view with FilterDropShadow is skipped by painter.skips,
 //   - repeated partial frames over translucent views do not build up alpha,
 //   - moving or hiding a view clears its old region back to alpha 0,
-//   - multi-rect partial frames (aliased mask layer) touching a filtered view
-//     (exercising flatten + SetTarget) match a fresh whole frame across BGRA.
+//   - multi-rect partial frames (per-area axis-aligned clips) touching a
+//     filtered view (exercising flatten + SetTarget) match a fresh whole frame
+//     across BGRA.
 func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	g, err := devices()
 	if err != nil {
@@ -237,13 +239,18 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 		if areas == nil {
 			p.setTransform(identity)
 			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			if check != nil {
+				check(p)
+			}
+			p.draw(root, identity, 0, 0)
 		} else {
-			p.pushAreas(areas, clear)
+			p.drawAreas(areas, clear, func() {
+				if check != nil {
+					check(p)
+				}
+				p.draw(root, identity, 0, 0)
+			})
 		}
-		if check != nil {
-			check(p)
-		}
-		p.draw(root, identity, 0, 0)
 		p.release()
 		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
@@ -290,7 +297,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	}
 
 	// Step 2: move mover away AND change midShadow's color in a multi-rect
-	// partial frame (len(areas) > 1 -> aliased layer + flatten in drawFiltered).
+	// partial frame (len(areas) > 1 -> per-area clip + flatten in drawFiltered).
 	oldMover := mover.tree
 	oldMid := midShadow.tree
 	mover.frame.Origin = driver.Point{X: 210, Y: 54}
@@ -305,14 +312,18 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	if len(multi) < 2 {
 		t.Fatalf("expected >= 2 disjoint damage rects, got %v", multi)
 	}
+	midDrawn := false
 	got := render(persist, multi, func(p *painter) {
 		if !p.skips(leftShadow) {
 			t.Error("multi-rect partial frame did not skip distant FilterDropShadow view")
 		}
-		if p.skips(midShadow) {
-			t.Error("multi-rect partial frame skipped changed FilterDropShadow view")
+		if !p.skips(midShadow) {
+			midDrawn = true
 		}
 	})
+	if !midDrawn {
+		t.Error("multi-rect partial frame skipped changed FilterDropShadow view in every area")
+	}
 	want := render(reference, nil, nil)
 	compare("moved + filtered multi-rect partial frame", got, want)
 	// Old mover top pixels (y=4 in points, outside the pill at y>=8) must be alpha 0.
@@ -457,7 +468,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 				},
 			}
 			defer func() { card2.glass.release() }()
-			// Distant non-glass badge for multi-rect partial frames (areaClip == 2).
+			// Distant non-glass badge for multi-rect partial frames.
 			badge := &view{
 				id: 7, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Origin: driver.Point{X: 480, Y: 160}, Size: driver.Size{Width: 24, Height: 24}},
@@ -479,13 +490,18 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 				if areas == nil {
 					p.setTransform(identity)
 					g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+					if check != nil {
+						check(p)
+					}
+					p.draw(root, identity, 0, 0)
 				} else {
-					p.pushAreas(areas, clear)
+					p.drawAreas(areas, clear, func() {
+						if check != nil {
+							check(p)
+						}
+						p.draw(root, identity, 0, 0)
+					})
 				}
-				if check != nil {
-					check(p)
-				}
-				p.draw(root, identity, 0, 0)
 				p.release()
 				if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
 					t.Fatal(hresultError("EndDraw", hr))
@@ -579,4 +595,205 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMultiRectPartialRedrawContinuousClipUnmountsCleanly reproduces the dialog
+// layout from issue #4382 at 1.25x scale: a continuous-corner clipped dialog
+// with box shadow and opaque #181825 background containing a search box (#161622
+// fill + 1pt #232431 border) with a canvas icon and text input child. Unmounting
+// the search box while a translucent tab pill shifts into its old position in
+// multi-rect partial frames must leave zero ghost pixels across both buffers.
+func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	const scale = float32(1.25)
+	const width, height = 560, 280
+	pw, ph := uint32(width*scale), uint32(height*scale)
+	client := rect{0, 0, int32(pw), int32(ph)}
+
+	props := bitmapProperties1{
+		format: dxgiFormatBGRA, alphaMode: d2dAlphaIgnore,
+		dpiX: 96 * scale, dpiY: 96 * scale, options: d2dBitmapTarget,
+	}
+	makeTarget := func() *comObject {
+		var bmp *comObject
+		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+			t.Fatal("no target bitmap")
+		}
+		return bmp
+	}
+	buffers := [2]*comObject{makeTarget(), makeTarget()}
+	defer buffers[0].release()
+	defer buffers[1].release()
+	reference := makeTarget()
+	defer reference.release()
+
+	w := &window{
+		scale:    float64(scale),
+		animator: driver.NewAnimator(nil),
+	}
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x11111b)},
+	}
+	// Distant pulsing badge outside the dialog so partial frames exercise
+	// multi-rect damage (len(drawn) >= 2).
+	badge := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 4, Y: 4}, Size: driver.Size{Width: 10, Height: 10}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x3388ff)},
+	}
+	dialog := &view{
+		id: 3, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 520, Height: 240}},
+		style: driver.ViewStyle{
+			Opacity:           1,
+			Clip:              true,
+			CornerRadius:      16,
+			ContinuousCorners: true,
+			BorderWidth:       1,
+			BorderColor:       driver.RGB(0x292a38),
+			Background:        driver.RGB(0x181825),
+			Effects: &driver.Effects{
+				Shadows: []driver.BoxShadow{{Offset: driver.Point{Y: 12}, Blur: 32, Color: driver.RGBA(0, 0.45)}},
+			},
+		},
+	}
+	defer func() {
+		for _, sh := range dialog.boxShadows {
+			sh.release()
+		}
+	}()
+	tabBar := &view{
+		id: 4, kind: driver.KindView, parent: dialog,
+		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 12}, Size: driver.Size{Width: 488, Height: 28}},
+		style: driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
+	}
+	searchBox := &view{
+		id: 5, kind: driver.KindView, parent: dialog,
+		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 48}, Size: driver.Size{Width: 488, Height: 34}},
+		style: driver.ViewStyle{
+			Opacity:      1,
+			CornerRadius: 8,
+			Background:   driver.RGB(0x161622),
+			BorderWidth:  1,
+			BorderColor:  driver.RGB(0x232431),
+		},
+	}
+	iconDrawing := driver.NewDrawing(nil)
+	iconDrawing.SetStrokeColor(driver.RGB(0x6c7086)).SetLineWidth(1.5).BeginPath().Arc(7, 7, 5, 0, 6.283, false).Stroke()
+	defer iconDrawing.Release()
+	icon := &view{
+		id: 6, kind: driver.KindCanvas, parent: searchBox,
+		frame:   driver.Bounds{Origin: driver.Point{X: 11, Y: 10}, Size: driver.Size{Width: 14, Height: 14}},
+		style:   driver.ViewStyle{Opacity: 1},
+		drawing: iconDrawing,
+	}
+	inputView := &view{
+		id: 7, kind: driver.KindInput, parent: searchBox,
+		frame: driver.Bounds{Origin: driver.Point{X: 32, Y: 7}, Size: driver.Size{Width: 444, Height: 20}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	// Translucent active pill that sits below searchBox initially, then shifts up
+	// into searchBox's old position when searchBox unmounts.
+	activePill := &view{
+		id: 8, kind: driver.KindView, parent: dialog,
+		frame: driver.Bounds{Origin: driver.Point{X: 12, Y: 104}, Size: driver.Size{Width: 158, Height: 28}},
+		style: driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
+	}
+	searchBox.children = []*view{icon, inputView}
+	dialog.children = []*view{tabBar, searchBox, activePill}
+	root.children = []*view{badge, dialog}
+	w.root = root.id
+	w.views = []*view{nil, root, badge, dialog, tabBar, searchBox, icon, inputView, activePill}
+
+	render := func(target *comObject, areas []rect) []byte {
+		t.Helper()
+		g.dc.call(dcSetTarget, target.ptr())
+		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+		g.dc.call(rtBeginDraw)
+		p := newPainter(w, g)
+		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, false
+		clear := colorF{1, 1, 1, 1}
+		if areas == nil {
+			p.setTransform(identity)
+			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			p.draw(root, identity, 0, 0)
+		} else {
+			p.drawAreas(areas, clear, func() {
+				p.draw(root, identity, 0, 0)
+			})
+		}
+		p.release()
+		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+			t.Fatal(hresultError("EndDraw", hr))
+		}
+		g.dc.call(dcSetTarget, 0)
+		return bitmapPixels(g.dc, target, pw, ph, scale)
+	}
+	compare := func(label string, got, want []byte) {
+		t.Helper()
+		diff := 0
+		for i := range got {
+			if d := int(got[i]) - int(want[i]); d > 2 || d < -2 {
+				diff++
+			}
+		}
+		if diff > 0 {
+			t.Errorf("%s: %d BGRA bytes differ from fresh whole frame", label, diff)
+		}
+	}
+
+	// Frame 0 & Frame 1: populate both swap-chain buffers.
+	_, _, _, drawAll := w.frameDamage(client, true)
+	if !drawAll {
+		t.Fatal("frame 0 was not whole")
+	}
+	render(buffers[0], nil)
+	badge.style.Background = driver.RGB(0x44aa66)
+	w.redrawView(badge)
+	_, _, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || !drawAll {
+		t.Fatalf("frame 1: changedAll=%v drawAll=%v, want false/true", changedAll, drawAll)
+	}
+	render(buffers[1], nil)
+
+	// Frame 2: unmount searchBox (and its icon/input children), shift activePill
+	// upward into searchBox's old band, and pulse distant badge so len(drawn) >= 2.
+	w.redrawView(searchBox)
+	w.destroy(searchBox)
+	w.redrawView(icon)
+	w.destroy(icon)
+	w.redrawView(inputView)
+	w.destroy(inputView)
+	w.redrawView(activePill)
+	activePill.frame.Origin.Y = 66
+	badge.style.Background = driver.RGB(0xdd6633)
+	w.redrawView(badge)
+
+	_, drawn, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || drawAll {
+		t.Fatalf("frame 2: changedAll=%v drawAll=%v, want false/false", changedAll, drawAll)
+	}
+	if len(drawn) < 2 {
+		t.Fatalf("frame 2: expected multi-rect drawn areas, got %v", drawn)
+	}
+	got0 := render(buffers[0], drawn)
+	want := render(reference, nil)
+	compare("unmount partial frame buffer 0", got0, want)
+
+	// Frame 3: another small update in buffer 1 must also carry frame 2's damage
+	// cleanly and leave zero stale searchBox pixels in buffer 1.
+	badge.style.Background = driver.RGB(0x3388ff)
+	w.redrawView(badge)
+	_, drawn, changedAll, drawAll = w.frameDamage(client, false)
+	if changedAll || drawAll {
+		t.Fatalf("frame 3: changedAll=%v drawAll=%v, want false/false", changedAll, drawAll)
+	}
+	got1 := render(buffers[1], drawn)
+	want = render(reference, nil)
+	compare("unmount follow-up partial frame buffer 1", got1, want)
 }

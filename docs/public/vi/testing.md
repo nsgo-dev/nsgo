@@ -56,6 +56,7 @@ func TestMain(m *testing.M) {
 - **Menu và cảnh báo**: `ChooseMenu`, `ChoosePopup`; `Alerts()` liệt kê cảnh báo và `Answer` chọn hành động. Cảnh báo không được trả lời nhận hành động hủy.
 - **Cửa sổ**: `Surfaces()` liệt kê cửa sổ, panel và icon khay; `Surface("title:Settings")` thao tác trên một cái. `CloseWindow` và `RequestQuit` kiểm thử việc đóng.
 - **Hệ thống**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, và các yêu cầu ứng dụng đã gửi, như `app.Shares`.
+- **Lưu tệp**: Khi kiểm thử không có cửa sổ hoặc trên macOS, Windows và Linux, hãy đặt `app.SaveFile` để trả về một đường dẫn trong `t.TempDir()`. Nếu hàm là `nil` hoặc đường dẫn trống, thao tác lưu sẽ bị hủy. `app.Saves` ghi lại yêu cầu ngay cả khi ứng dụng từ chối đích lưu. Hãy đợi thao tác hoàn tất trước khi kiểm tra các byte đã lưu.
 - **Tay cầm game**: `ConnectGamepad`, `SetGamepadButton` và `SetGamepadAxis`.
 - **Từ phía ứng dụng**: `app.Post(fn)` chạy mã trên goroutine của ứng dụng.
 

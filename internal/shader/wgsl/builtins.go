@@ -72,8 +72,8 @@ func initBuiltins() {
 		"floor": shaderir.Floor, "trunc": shaderir.Trunc, "round": shaderir.RoundEven,
 		"sinh": shaderir.Sinh, "cosh": shaderir.Cosh, "tanh": shaderir.Tanh,
 		"dpdx": shaderir.Dfdx, "dpdy": shaderir.Dfdy, "fwidth": shaderir.Fwidth,
-		"dpdxCoarse": shaderir.Dfdx, "dpdyCoarse": shaderir.Dfdy, "fwidthCoarse": shaderir.Fwidth,
-		"dpdxFine": shaderir.Dfdx, "dpdyFine": shaderir.Dfdy, "fwidthFine": shaderir.Fwidth,
+		"dpdxCoarse": shaderir.DfdxCoarse, "dpdyCoarse": shaderir.DfdyCoarse, "fwidthCoarse": shaderir.FwidthCoarse,
+		"dpdxFine": shaderir.DfdxFine, "dpdyFine": shaderir.DfdyFine, "fwidthFine": shaderir.FwidthFine,
 	} {
 		builtinFuncs[name] = floats(f, 1)
 	}

@@ -60,7 +60,7 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 	}
 	// The host's object names the Swift libraries it needs, which the
 	// system holds.
-	link, done, err := appleLinkFlags(p, simulator, "-Wl,-w", host, "-L"+filepath.Join(sdk, "usr/lib/swift"))
+	link, done, err := appleLinkFlags(p, watchOS, simulator, "-Wl,-w", host, "-L"+filepath.Join(sdk, "usr/lib/swift"))
 	if err != nil {
 		return "", err
 	}

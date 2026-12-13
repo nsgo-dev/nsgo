@@ -72,23 +72,41 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 		}
 	}
 	const maximum = 1 << 5 // PMaxSize
-	// awaitHints waits for the hints a constraint change publishes as the window is next allocated, which setConstraints does not wait for.
-	awaitHints := func(what string, ok func(nativeSizeHints) bool) {
+	// awaitHints waits for the maximum a constraint change publishes once the window is laid out again, 0 for none on an axis or both, which setConstraints does not wait for. Installing the limits' header remaps the window, and the maximum written as it maps measures the frame against the content's allocation from before the header, so it leaves the frame out: a resize requested before the header is allocated is clamped to that smaller maximum, and the window manager keeps the smaller size after the hints grow.
+	awaitHints := func(what string, maxWidth, maxHeight int32) {
 		t.Helper()
 		var hints nativeSizeHints
 		var supplied int
+		var laidOut bool
+		var wantWidth, wantHeight int32 = math.MaxInt32, math.MaxInt32
 		for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			w.onLoop(t, func() { display, xid, _ = w.x11Window(); readHints(display, xid, &hints, &supplied) })
-			if ok(hints) {
+			w.onLoop(t, func() {
+				display, xid, _ = w.x11Window()
+				readHints(display, xid, &hints, &supplied)
+				laidOut = w.limits.header != 0 && gtkWidgetGetHeight(w.limits.header) > 0
+				surface := gtkNativeGetSurface(w.win)
+				scale := max(gtkWidgetGetScaleFactor(w.win), 1)
+				if maxWidth > 0 {
+					wantWidth = (maxWidth + gdkSurfaceGetWidth(surface) - gtkWidgetGetWidth(w.surface)) * scale
+				}
+				if maxHeight > 0 {
+					wantHeight = (maxHeight + gdkSurfaceGetHeight(surface) - gtkWidgetGetHeight(w.surface)) * scale
+				}
+			})
+			published := hints.Flags&maximum == 0
+			if maxWidth > 0 || maxHeight > 0 {
+				published = hints.Flags&maximum != 0 && hints.MaxWidth == wantWidth && hints.MaxHeight == wantHeight
+			}
+			if laidOut && published {
 				return
 			}
 			if time.Now().After(end) {
-				t.Fatalf("WM_NORMAL_HINTS flags=%#x max=%dx%d have no %s", hints.Flags, hints.MaxWidth, hints.MaxHeight, what)
+				t.Fatalf("WM_NORMAL_HINTS flags=%#x max=%dx%d, want %s %dx%d (header laid out: %v)", hints.Flags, hints.MaxWidth, hints.MaxHeight, what, wantWidth, wantHeight, laidOut)
 			}
 		}
 	}
 	set(driver.WindowConstraints{MinWidth: 180, MinHeight: 100, MaxWidth: 400, MaxHeight: 300, NoMinimize: true})
-	awaitHints("maximum", func(h nativeSizeHints) bool { return h.Flags&maximum != 0 })
+	awaitHints("maximum", 400, 300)
 	if bindDesktopXlib() {
 		x := &desktopXlib
 		var actual uintptr
@@ -116,11 +134,11 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 	requestSize(60, 40)
 	awaitSize(180, 100)
 	set(driver.WindowConstraints{MaxWidth: 240})
-	awaitHints("maximum width alone", func(h nativeSizeHints) bool { return h.Flags&maximum != 0 && h.MaxHeight == math.MaxInt32 })
+	awaitHints("maximum width alone", 240, 0)
 	requestSize(800, 400)
 	awaitSize(240, 400)
 	set(driver.WindowConstraints{})
-	awaitHints("cleared maximum", func(h nativeSizeHints) bool { return h.Flags&maximum == 0 })
+	awaitHints("no maximum", 0, 0)
 	requestSize(600, 450)
 	awaitSize(600, 450)
 }

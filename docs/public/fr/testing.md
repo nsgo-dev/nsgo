@@ -56,6 +56,7 @@ Une application démarrée avec une fonction, `nsgo.Run(func(app *core.Scope) {.
 - **Menus et alertes** : `ChooseMenu`, `ChoosePopup` ; `Alerts()` liste les alertes et `Answer` choisit une action. Une alerte sans réponse reçoit son action d'annulation.
 - **Fenêtres** : `Surfaces()` liste fenêtres, panneaux et icônes de barre d'état ; `Surface("title:Settings")` agit sur l'une. `CloseWindow` et `RequestQuit` testent la fermeture.
 - **Système** : `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, et les demandes faites par l'application, comme `app.Shares`.
+- **Enregistrement de fichiers** : Dans les tests sans fenêtre et sous macOS, Windows et Linux, faites renvoyer à `app.SaveFile` un chemin dans `t.TempDir()`. Si la fonction vaut `nil` ou si le chemin est vide, l’enregistrement est annulé. `app.Saves` consigne les demandes même si l’application refuse la destination. Attendez la fin de l’opération avant de vérifier les octets enregistrés.
 - **Manettes** : `ConnectGamepad`, `SetGamepadButton` et `SetGamepadAxis`.
 - **Côté application** : `app.Post(fn)` exécute du code sur la goroutine de l'application.
 

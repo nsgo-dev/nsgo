@@ -97,3 +97,27 @@ func TestNotificationPermissionFromSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestNeedsToastHandlerPrime(t *testing.T) {
+	tests := []struct {
+		name string
+		hr   uintptr
+		want bool
+	}{
+		{"sOK", 0, false},
+		{"not found", uintptr(hrToastSettingNotFound), true},
+		{"access denied", 0x80070005, false},
+		{"eFail", 0x80004005, false},
+	}
+	for _, tt := range tests {
+		if got := needsToastHandlerPrime(tt.hr); got != tt.want {
+			t.Errorf("%s: needsToastHandlerPrime(%#x) = %v, want %v", tt.name, tt.hr, got, tt.want)
+		}
+	}
+	if toastPrimerGroup == toastGroup || toastPrimerGroup == toastLongGroup {
+		t.Fatalf("primer group %q must be disjoint from app groups", toastPrimerGroup)
+	}
+	if toastMatches("", toastPrimerTag, toastPrimerGroup) {
+		t.Fatalf("primer identity %q/%q must not match user notification groups", toastPrimerGroup, toastPrimerTag)
+	}
+}

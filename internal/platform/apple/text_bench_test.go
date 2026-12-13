@@ -46,3 +46,39 @@ func BenchmarkPrepareManyTexts(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkPrepareEmoji prepares a row of 8 color emojis under CJK and default
+// locales, as EmojiPicker does when recycling a row.
+func BenchmarkPrepareEmoji(b *testing.B) {
+	var e TextEngine
+	emojis := []string{"😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂"}
+	for _, lang := range []string{"zh-Hans", "ja-JP", "ko-KR", "en-US", ""} {
+		name := lang
+		if name == "" {
+			name = "nolang"
+		}
+		b.Run(name, func(b *testing.B) {
+			texts := make([]*driver.AttributedText, len(emojis))
+			for i, em := range emojis {
+				texts[i] = &driver.AttributedText{
+					Text: em,
+					Style: driver.TextStyle{
+						Font:  driver.Font{Size: 20, Language: lang},
+						Align: driver.TextAlignCenter,
+						Color: driver.RGB(0x111111),
+					},
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, t := range texts {
+					p := e.Prepare(t)
+					sz := p.Measure(driver.Points(36))
+					l := p.Layout(driver.Size{Width: 36, Height: sz.Height})
+					l.Release()
+					p.Release()
+				}
+			}
+		})
+	}
+}

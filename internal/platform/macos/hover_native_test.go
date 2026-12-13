@@ -132,3 +132,110 @@ func hoverEntersViewsInsidePressables(t *testing.T) {
 		report("hovering out")
 	}
 }
+
+// A test's hover enters a view again that the window left since the last one, though the test hovered it then: a press elsewhere moves the test's pointer, and the window picks again from there when its content moves, as a sidebar a press opens moves it. The pointer coming back enters the view and its moves reach it.
+func TestHoverEntersAViewThePickLeft(t *testing.T) {
+	onMain(func() { hoverEntersAViewThePickLeft(t) })
+}
+
+func hoverEntersAViewThePickLeft(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+
+	var in, out, moves atomic.Int32
+	ev := NewView(func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
+			core.View{TestID: "stage", Style: core.Style{Width: core.Pt(200), Height: core.Pt(80)},
+				OnMouseEnter: func(core.MouseEvent) { in.Add(1) },
+				OnMouseMove:  func(core.MouseEvent) { moves.Add(1) },
+				OnMouseLeave: func(core.MouseEvent) { out.Add(1) }},
+			core.View{TestID: "away", Style: core.Style{Width: core.Pt(200), Height: core.Pt(40)}},
+		}}
+	}, Options{Width: 300, Height: 200})
+	defer ev.Close()
+	ev.s.testPointer = &apple.CGPoint{X: -1e6, Y: -1e6}
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("orderFrontRegardless"))
+
+	pump := func(cond func() bool) bool {
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			if cond() {
+				return true
+			}
+			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(
+				sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01))
+		}
+		return cond()
+	}
+	find := func(id string) *view {
+		for _, v := range ev.s.views {
+			if v != nil && v.viewProps().TestID == id {
+				return v
+			}
+		}
+		return nil
+	}
+	if !pump(func() bool { return find("stage") != nil && find("away") != nil }) {
+		t.Fatal("the views did not mount")
+	}
+	stage, away := find("stage"), find("away")
+	middle := func(v *view) driver.Point {
+		b := objc.Send[apple.CGRect](v.native, selBounds)
+		p := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"),
+			apple.CGPoint{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}, ev.s.native)
+		return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
+	}
+	ts := &testSurface{s: ev.s, fixed: true}
+	hover := func(at driver.Point) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = ts.Hover(at)
+		}()
+		if !pump(func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		}) {
+			t.Fatal("Hover did not return")
+		}
+	}
+	counts := func(i, o, m int32) func() bool {
+		return func() bool { return in.Load() == i && out.Load() == o && moves.Load() == m }
+	}
+	report := func(step string) {
+		t.Errorf("%s: stage entered %d left %d moved %d", step, in.Load(), out.Load(), moves.Load())
+	}
+
+	hover(middle(stage))
+	if !pump(counts(1, 0, 1)) {
+		report("hovering the stage")
+	}
+	// A press elsewhere leaves the test's pointer there, and the window picks from it when its content moves next.
+	*ev.s.testPointer = ts.windowPoint(middle(away))
+	ev.s.pickHere()
+	if stage.over {
+		t.Error("the pick left the stage hovered")
+	}
+	if !pump(counts(1, 1, 1)) {
+		report("picking from elsewhere")
+	}
+	hover(middle(stage))
+	if !stage.over {
+		t.Error("hovering the stage again left it unhovered")
+	}
+	if !pump(counts(2, 1, 2)) {
+		report("hovering the stage again")
+	}
+}

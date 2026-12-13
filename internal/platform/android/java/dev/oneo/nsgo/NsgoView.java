@@ -819,8 +819,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // An expired clipboard write the app could not check without focus is cleared now, if the clipboard still holds it.
         if (hasFocus) Services.retryClipboardClear(clipboard());
         if (hasFocus) (primary == null ? this : primary).playUpdates.resume(activity());
-        // The user may have changed RECORD_AUDIO in the system's settings; the first view tells the app.
+        // The user may have changed RECORD_AUDIO or notifications in the system's settings; the first view tells the app.
         if (primary == null) recordingState();
+        if (primary == null && hasFocus) liveEnabledChanged();
     }
 
     /** An overlay's window showing starts the service that keeps it, and one the system hides may have lost its grant. */
@@ -6353,6 +6354,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void answerPermission(long count) {
         // A permission callback may immediately start a Live Activity. Its cached availability must be updated before the callback can run.
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
+        (primary == null ? this : primary).liveEnabled = LiveUpdates.enabled(getContext());
         event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, Notifications.permission(getContext()));
     }
 
@@ -6441,6 +6443,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** A Live Activity's press that came before the app's process started. */
     private byte[] livePressEarly;
+    /** LiveUpdates.enabled as last reported or as the window last took focus, null before either. */
+    private Boolean liveEnabled;
+
+    /** Reports Live Updates' state again when the user allowed or refused them while the app was away, as in the system's settings, which no prompt's answer reports. */
+    private void liveEnabledChanged() {
+        boolean now = LiveUpdates.enabled(getContext());
+        boolean changed = liveEnabled != null && liveEnabled != now;
+        liveEnabled = now;
+        if (changed) write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
+    }
 
     // Package microphone's recordings (RecordingService), on the UI thread: the starts and the authorizes waiting for RECORD_AUDIO's prompt, whether it shows, and the state last sent.
     private final ArrayList<JSONObject> recordingStarts = new ArrayList<>();

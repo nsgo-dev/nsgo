@@ -510,7 +510,7 @@ func TestAppAttestEntitlement(t *testing.T) {
 // and that device builds embed none.
 func TestAppleSimulatorLinkEntitlements(t *testing.T) {
 	p := &project{ID: "dev.example.app"}
-	link, done, err := appleLinkFlags(p, true, "-Wl,-w")
+	link, done, err := appleLinkFlags(p, iOS, true, "-Wl,-w")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,12 +541,23 @@ func TestAppleSimulatorLinkEntitlements(t *testing.T) {
 		t.Errorf("done left %s: %v", path, err)
 	}
 
-	link, done, err = appleLinkFlags(p, false, "-Wl,-w", "host.o")
+	link, done, err = appleLinkFlags(p, iOS, false, "-Wl,-w", "host.o")
 	if err != nil {
 		t.Fatal(err)
 	}
 	done()
 	if link != "-extldflags '-Wl,-w host.o'" {
 		t.Errorf("device link flags = %q", link)
+	}
+
+	// The simulator grants the app group from the section, not the ad hoc
+	// signature, so an app sharing a group with its widgets embeds it too.
+	p.Widgets = []widgetKind{{Kind: "status"}}
+	ents2 := p.simulatedEntitlements(iOS)
+	if groups, _ := ents2["com.apple.security.application-groups"].([]any); !slices.Equal(groups, []any{p.appGroup()}) {
+		t.Errorf("iOS simulated entitlements with widgets = %v, want the app group %s", ents2, p.appGroup())
+	}
+	if _, ok := p.simulatedEntitlements(watchOS)["com.apple.security.application-groups"]; ok {
+		t.Error("the watchOS simulated entitlements claim the iOS app group")
 	}
 }

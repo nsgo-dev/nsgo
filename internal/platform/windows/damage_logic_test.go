@@ -207,6 +207,26 @@ func TestExpandBackdropRects(t *testing.T) {
 	})
 }
 
+func TestPresentedOK(t *testing.T) {
+	cases := []struct {
+		name string
+		hr   uintptr
+		want bool
+	}{
+		{"S_OK", 0x00000000, true},
+		{"S_FALSE", 0x00000001, true},
+		{"DXGI_STATUS_OCCLUDED", uintptr(dxgiStatusOccluded), false},
+		{"E_FAIL", 0x80004005, false},
+		{"DXGI_ERROR_DEVICE_REMOVED", 0x887A0005, false},
+		{"sign-extended E_FAIL", ^uintptr(0x7fffbfba), false},
+	}
+	for _, tc := range cases {
+		if got := presentedOK(tc.hr); got != tc.want {
+			t.Errorf("presentedOK(%s = 0x%x) = %v, want %v", tc.name, tc.hr, got, tc.want)
+		}
+	}
+}
+
 func BenchmarkMergedDamageRects(b *testing.B) {
 	makeCells := func(rows, cols int) []rect {
 		out := make([]rect, 0, rows*cols)

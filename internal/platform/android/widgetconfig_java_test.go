@@ -79,3 +79,43 @@ public final class VerifyWidgetConfigurations {
 		t.Fatalf("java: %v\n%s", err, out)
 	}
 }
+
+// TestWidgetFamiliesJava runs the runtime's choice of the family a placed
+// widget draws on a JVM: from its width and height together, falling
+// back to the nearest family its kind declares.
+func TestWidgetFamiliesJava(t *testing.T) {
+	const harness = `package dev.oneo.nsgo;
+
+public final class VerifyWidgetFamilies {
+    public static void main(String[] args) {
+        String all = "small,medium,large,extra_large";
+        check(all, 180, 180, "small");
+        check(all, 180, 400, "small");
+        check(all, 390, 180, "medium");
+        check(all, 390, 290, "large");
+        check(all, 700, 180, "medium");
+        check(all, 700, 400, "extra_large");
+        // A kind of small and medium draws its medium view on a widget
+        // wide and tall, not its first.
+        check("small,medium", 390, 290, "medium");
+        check("small,medium", 180, 290, "small");
+        check("small,medium", 700, 400, "medium");
+        // A widget smaller than every family the kind declares draws the
+        // smallest it does.
+        check("medium,large", 180, 180, "medium");
+        check("large", 390, 180, "large");
+        // Accessory families have no home screen form.
+        check("circular,medium", 180, 180, "medium");
+        check("circular", 180, 180, "circular");
+        check("", 180, 180, "small");
+        System.out.println("ok");
+    }
+
+    static void check(String allowed, int width, int height, String want) {
+        String got = WidgetFamilies.family(allowed, width, height);
+        if (!got.equals(want)) throw new AssertionError(allowed + " at " + width + "x" + height + ": " + got + ", want " + want);
+    }
+}
+`
+	runJava(t, "VerifyWidgetFamilies", harness, "WidgetFamilies.java")
+}

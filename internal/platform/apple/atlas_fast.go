@@ -187,6 +187,8 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	if !anyVisible {
 		return true
 	}
+	// Edge pixels the sprites cover in part can lie past their corners.
+	minDX, minDY, maxDX, maxDY = minDX-1, minDY-1, maxDX+1, maxDY+1
 
 	// Intersect with the context's clip bounding box when finite.
 	clip := cgContextGetClipBoundingBox(p.ctx)
@@ -382,6 +384,8 @@ type preparedSprite struct {
 	// Axis-aligned stepping (when axisAligned is true):
 	uStart, vStart int64
 	du, dv         int64
+	// The parts of the first and last column and row the sprite covers, 0..255, as CoreGraphics anti-aliases an edge inside a pixel.
+	covL, covR, covT, covB uint32
 
 	// General affine inverse transform (when axisAligned is false):
 	// lx = ia*(x + 0.5 - tx) + ie*(y + 0.5 - ty)
@@ -392,6 +396,8 @@ type preparedSprite struct {
 	sx0, sy0       float64
 	kx, ky         float64
 	duX, dvX       int64
+	// How much lx and ly vary over one device pixel (|ia|+|ie| and |ib|+|id|): an edge of the sprite sweeping across a pixel covers it from none to all over that range, so a pixel centered at lx is covered by the edge lx = 0 for about 0.5+lx/gx of its area.
+	gx, gy float64
 
 	a255           uint32 // effective alpha in [1..255]
 	m0, m1, m2, m3 uint32 // 0..65536 per-channel multipliers in dst byte order when tinted
@@ -518,13 +524,16 @@ func blitAtlasInto(
 			if y0f > y1f {
 				y0f, y1f = y1f, y0f
 			}
-			dx0 := max(clipX0, int(math.Ceil(x0f-0.5)))
-			dx1 := min(clipX1, int(math.Ceil(x1f-0.5)))
-			dy0 := max(clipY0, int(math.Ceil(y0f-0.5)))
-			dy1 := min(clipY1, int(math.Ceil(y1f-0.5)))
+			// Every pixel the sprite touches, the edge ones covered in part.
+			dx0 := max(clipX0, int(math.Floor(x0f)))
+			dx1 := min(clipX1, int(math.Ceil(x1f)))
+			dy0 := max(clipY0, int(math.Floor(y0f)))
+			dy1 := min(clipY1, int(math.Ceil(y1f)))
 			if dx0 >= dx1 || dy0 >= dy1 {
 				continue
 			}
+			covL, covR := pixelCoverage(x0f, x1f, dx0), pixelCoverage(x0f, x1f, dx1-1)
+			covT, covB := pixelCoverage(y0f, y1f, dy0), pixelCoverage(y0f, y1f, dy1-1)
 			duF := kx / a
 			dvF := ky / d
 			uBase := sx0 + (float64(dx0)+0.5-tx)*duF
@@ -545,6 +554,10 @@ func blitAtlasInto(
 				vStart:      int64(math.Round(vBase * atlasFixed)),
 				du:          int64(math.Round(duF * atlasFixed)),
 				dv:          int64(math.Round(dvF * atlasFixed)),
+				covL:        covL,
+				covR:        covR,
+				covT:        covT,
+				covB:        covB,
 				a255:        a255,
 				m0:          m0,
 				m1:          m1,
@@ -567,10 +580,11 @@ func blitAtlasInto(
 		x1f := max(max(p0x, p1x), max(p2x, p3x))
 		y0f := min(min(p0y, p1y), min(p2y, p3y))
 		y1f := max(max(p0y, p1y), max(p2y, p3y))
-		dx0 := max(clipX0, int(math.Ceil(x0f-0.5)))
-		dx1 := min(clipX1, int(math.Ceil(x1f-0.5)))
-		dy0 := max(clipY0, int(math.Ceil(y0f-0.5)))
-		dy1 := min(clipY1, int(math.Ceil(y1f-0.5)))
+		// Every pixel the quad's edges cover in part, which near a corner can lie past its bounds; blitAffine trims each row to them.
+		dx0 := max(clipX0, int(math.Floor(x0f-0.5)))
+		dx1 := min(clipX1, int(math.Ceil(x1f+0.5)))
+		dy0 := max(clipY0, int(math.Floor(y0f-0.5)))
+		dy1 := min(clipY1, int(math.Ceil(y1f+0.5)))
 		if dx0 >= dx1 || dy0 >= dy1 {
 			continue
 		}
@@ -586,6 +600,7 @@ func blitAtlasInto(
 			cropX0: cropX0, cropY0: cropY0, cropX1: cropX1, cropY1: cropY1,
 			minU: minU, maxU: maxU, minV: minV, maxV: maxV,
 			ia: ia, ib: ib, ie: ie, id: id,
+			gx: math.Abs(ia) + math.Abs(ie), gy: math.Abs(ib) + math.Abs(id),
 			tx: tx, ty: ty, rw: rw, rh: rh,
 			sx0: sx0, sy0: sy0, kx: kx, ky: ky,
 			duX:         int64(math.Round(duXF * atlasFixed)),
@@ -689,6 +704,7 @@ func blitAxisAlignedNearest(
 		sy := int(vc >> 32)
 		srcRow := srcPix[sy*srcStride:]
 		dstRow := dstPix[y*dstStride+dstColOff : y*dstStride+dstColOff+cols*4]
+		rowCov, last := sp.rowCoverage(y), len(dstRow)-4
 
 		u := uStart
 		lastSX := -1
@@ -712,8 +728,12 @@ func blitAxisAlignedNearest(
 				}
 				cachedPx = px
 			}
-			if cachedPx != 0 {
-				blendOver32(dstRow[off:off+4:off+4], cachedPx)
+			px := cachedPx
+			if px != 0 && (rowCov != 255 || off == 0 || off == last) {
+				px = sp.coverAxisAligned(px, rowCov, off, last)
+			}
+			if px != 0 {
+				blendOver32(dstRow[off:off+4:off+4], px)
 			}
 		}
 	}
@@ -750,6 +770,7 @@ func blitAxisAlignedLinear(
 			row1 = srcPix[(sy+1)*srcStride:]
 		}
 		dstRow := dstPix[y*dstStride+dstColOff : y*dstStride+dstColOff+cols*4]
+		rowCov, last := sp.rowCoverage(y), len(dstRow)-4
 
 		u := uStart
 		if fy == 0 {
@@ -778,6 +799,9 @@ func blitAxisAlignedLinear(
 					px = mulColor32(px, m0, m1, m2, m3)
 				} else if a255 != 255 {
 					px = mulAlpha32(px, a255)
+				}
+				if px != 0 && (rowCov != 255 || off == 0 || off == last) {
+					px = sp.coverAxisAligned(px, rowCov, off, last)
 				}
 				if px != 0 {
 					blendOver32(dstRow[off:off+4:off+4], px)
@@ -818,6 +842,9 @@ func blitAxisAlignedLinear(
 			} else if a255 != 255 {
 				px = mulAlpha32(px, a255)
 			}
+			if px != 0 && (rowCov != 255 || off == 0 || off == last) {
+				px = sp.coverAxisAligned(px, rowCov, off, last)
+			}
 			if px != 0 {
 				blendOver32(dstRow[off:off+4:off+4], px)
 			}
@@ -840,41 +867,36 @@ func blitAffine(
 	tinted := sp.tinted
 	m0, m1, m2, m3 := sp.m0, sp.m1, sp.m2, sp.m3
 	duX, dvX := sp.duX, sp.dvX
+	hx, hy := sp.gx/2, sp.gy/2
 
 	for y := y0; y < y1; y++ {
 		dy := float64(y) + 0.5 - sp.ty
 		lxBase := sp.ie*dy - sp.ia*sp.tx
 		lyBase := sp.id*dy - sp.ib*sp.tx
 
-		// Clip x in [sp.dx0, sp.dx1) against 0 <= lx < rw and 0 <= ly < rh at x+0.5.
+		// Clip x in [sp.dx0, sp.dx1) to the pixels the sprite covers in part at least: -hx < lx < rw+hx and -hy < ly < rh+hy at x+0.5.
 		startF, endF := float64(sp.dx0), float64(sp.dx1)
-		startF, endF = clipLinearInterval(startF, endF, sp.ia, lxBase+0.5*sp.ia, 0, sp.rw)
+		startF, endF = clipLinearInterval(startF, endF, sp.ia, lxBase+0.5*sp.ia, -hx, sp.rw+hx)
 		if startF >= endF {
 			continue
 		}
-		startF, endF = clipLinearInterval(startF, endF, sp.ib, lyBase+0.5*sp.ib, 0, sp.rh)
+		startF, endF = clipLinearInterval(startF, endF, sp.ib, lyBase+0.5*sp.ib, -hy, sp.rh+hy)
 		if startF >= endF {
 			continue
 		}
 		x0 := max(sp.dx0, int(math.Ceil(startF)))
 		x1 := min(sp.dx1, int(math.Ceil(endF)))
-		// Trim edge rounding to exact [0, rw) x [0, rh) membership.
-		for x0 < x1 {
-			xf := float64(x0) + 0.5 - sp.tx
+		// Trim edge rounding to exact membership.
+		touches := func(x int) bool {
+			xf := float64(x) + 0.5 - sp.tx
 			lx := sp.ia*xf + sp.ie*dy
 			ly := sp.ib*xf + sp.id*dy
-			if lx >= 0 && lx < sp.rw && ly >= 0 && ly < sp.rh {
-				break
-			}
+			return lx > -hx && lx < sp.rw+hx && ly > -hy && ly < sp.rh+hy
+		}
+		for x0 < x1 && !touches(x0) {
 			x0++
 		}
-		for x1 > x0 {
-			xf := float64(x1-1) + 0.5 - sp.tx
-			lx := sp.ia*xf + sp.ie*dy
-			ly := sp.ib*xf + sp.id*dy
-			if lx >= 0 && lx < sp.rw && ly >= 0 && ly < sp.rh {
-				break
-			}
+		for x1 > x0 && !touches(x1-1) {
 			x1--
 		}
 		if x0 >= x1 {
@@ -882,8 +904,9 @@ func blitAffine(
 		}
 
 		xf0 := float64(x0) + 0.5 - sp.tx
-		uF := sp.sx0 + (sp.ia*xf0+sp.ie*dy)*sp.kx
-		vF := sp.sy0 + (sp.ib*xf0+sp.id*dy)*sp.ky
+		lx, ly := sp.ia*xf0+sp.ie*dy, sp.ib*xf0+sp.id*dy
+		uF := sp.sx0 + lx*sp.kx
+		vF := sp.sy0 + ly*sp.ky
 		if !nearest {
 			uF -= 0.5
 			vF -= 0.5
@@ -898,6 +921,9 @@ func blitAffine(
 				vc := min(max(v, minV), maxV)
 				u += duX
 				v += dvX
+				px0, py0 := lx, ly
+				lx += sp.ia
+				ly += sp.ib
 				si := int(vc>>32)*srcStride + int(uc>>32)*4
 				px := binary.LittleEndian.Uint32(srcPix[si : si+4])
 				if px == 0 {
@@ -911,6 +937,9 @@ func blitAffine(
 				} else if a255 != 255 {
 					px = mulAlpha32(px, a255)
 				}
+				if px != 0 && (px0 < hx || px0 > sp.rw-hx || py0 < hy || py0 > sp.rh-hy) {
+					px = sp.coverAffine(px, px0, py0)
+				}
 				if px != 0 {
 					blendOver32(dstRow[off:off+4:off+4], px)
 				}
@@ -923,6 +952,9 @@ func blitAffine(
 			vc := min(max(v, minV), maxV)
 			u += duX
 			v += dvX
+			px0, py0 := lx, ly
+			lx += sp.ia
+			ly += sp.ib
 			sx, sy := int(uc>>32), int(vc>>32)
 			fx, fy := uint32(uc>>24)&255, uint32(vc>>24)&255
 			si := sy*srcStride + sx*4
@@ -952,6 +984,9 @@ func blitAffine(
 				px = mulColor32(px, m0, m1, m2, m3)
 			} else if a255 != 255 {
 				px = mulAlpha32(px, a255)
+			}
+			if px != 0 && (px0 < hx || px0 > sp.rw-hx || py0 < hy || py0 > sp.rh-hy) {
+				px = sp.coverAffine(px, px0, py0)
 			}
 			if px != 0 {
 				blendOver32(dstRow[off:off+4:off+4], px)
@@ -985,6 +1020,48 @@ func mixPixels32(a, b, f uint32) uint32 {
 	lo := ((a&lane)*(256-f) + (b&lane)*f + 0x00800080) >> 8 & lane
 	hi := (((a>>8)&lane)*(256-f) + ((b>>8)&lane)*f + 0x00800080) >> 8 & lane
 	return lo | hi<<8
+}
+
+// pixelCoverage is the part of the pixel [p, p+1) that [lo, hi) covers, in 0..255.
+func pixelCoverage(lo, hi float64, p int) uint32 {
+	c := min(hi, float64(p+1)) - max(lo, float64(p))
+	return uint32(math.Round(min(max(c, 0), 1) * 255))
+}
+
+// edgeCoverage is the part of a pixel whose center lies d device pixels inside one edge of a sprite, as an anti-aliased edge covers it.
+func edgeCoverage(d float64) float64 {
+	return min(max(d+0.5, 0), 1)
+}
+
+// rowCoverage is the part of row y's height an axis-aligned sprite covers, in 0..255.
+func (sp *preparedSprite) rowCoverage(y int) uint32 {
+	switch y {
+	case sp.dy0:
+		return sp.covT
+	case sp.dy1 - 1:
+		return sp.covB
+	}
+	return 255
+}
+
+// coverAffine scales px, a pixel of an affine sprite whose center is at (lx, ly) in the sprite, by the part of it the sprite covers.
+func (sp *preparedSprite) coverAffine(px uint32, lx, ly float64) uint32 {
+	c := edgeCoverage(lx/sp.gx) * edgeCoverage((sp.rw-lx)/sp.gx) * edgeCoverage(ly/sp.gy) * edgeCoverage((sp.rh-ly)/sp.gy)
+	return mulAlpha32(px, uint32(math.Round(c*255)))
+}
+
+// coverAxisAligned scales px, a pixel of the column at off in a row of a sprite's columns ending at last, by the part of it the sprite covers, rowCov being the part of the row's height.
+func (sp *preparedSprite) coverAxisAligned(px, rowCov uint32, off, last int) uint32 {
+	colCov := uint32(255)
+	if off == 0 {
+		colCov = sp.covL
+	} else if off == last {
+		colCov = sp.covR
+	}
+	if c := rowCov * colCov; c != 255*255 {
+		return mulAlpha32(px, (c+127)/255)
+	}
+	return px
 }
 
 // mulAlpha32 scales every premultiplied 8-bit channel of px by a255/255 with

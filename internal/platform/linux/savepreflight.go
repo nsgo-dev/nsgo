@@ -35,6 +35,9 @@ var (
 )
 
 func (w *window) saveFile(r driver.SaveRequest, id uint32) {
+	if t := w.opts.test; t != nil && t.options.AnswerSave(r, id, &w.saves, w.engine.Dispatch) {
+		return
+	}
 	// Without GTK's schema, showSaveFile asks the portal, a one-shot chooser.
 	if !r.Preflight || !hasGSettingsSchema(gtkFileChooserSchema) {
 		w.showSaveFile(r, id)

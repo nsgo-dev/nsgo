@@ -207,6 +207,13 @@ func builtinFuncString(f shaderir.BuiltinFunc) string {
 		return "as_type_uint"
 	case shaderir.IntBitsToFloat, shaderir.UintBitsToFloat:
 		return "as_type_float"
+	case shaderir.DfdxCoarse, shaderir.DfdxFine:
+		// Metal has no fine or coarse derivatives.
+		return "dfdx"
+	case shaderir.DfdyCoarse, shaderir.DfdyFine:
+		return "dfdy"
+	case shaderir.FwidthCoarse, shaderir.FwidthFine:
+		return "fwidth"
 	}
 	return string(f)
 }

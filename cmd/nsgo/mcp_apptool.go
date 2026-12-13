@@ -25,7 +25,7 @@ func (a *mcpAppTools) receive(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		switch method {
 		case "tools/list":
-			a.refresh(ctx)
+			a.refresh(ctx, true)
 		case "resources/list", "resources/read":
 			a.refreshResources(ctx, true)
 		}
@@ -43,20 +43,42 @@ func (a *mcpAppTools) watch(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			a.refresh(ctx)
+			a.refresh(ctx, false)
 			a.refreshResources(ctx, false)
 		}
 	}
 }
 
-func (a *mcpAppTools) refresh(ctx context.Context) {
-	if !a.mu.TryLock() {
+// appCatalogWait bounds how long a client's own tools/list or resources/list waits out an app that stays busy, as one answering a long wait does, before it lists the catalog it last saw.
+const appCatalogWait = 5 * time.Second
+
+// catalog asks the app for the catalog method lists. With wait, as for a client's own list, it asks again while the app or the session's other requests keep it busy; the watch asks once and keeps the current catalog otherwise.
+func (a *mcpAppTools) catalog(ctx context.Context, method string, wait bool) (json.RawMessage, *automation.Error) {
+	ctx, cancel := context.WithTimeout(ctx, appCatalogWait)
+	defer cancel()
+	for {
+		attempt, stop := context.WithTimeout(ctx, 3*automation.AppToolListTimeout)
+		data, err := a.bridge.call(attempt, method, nil)
+		stop()
+		if !wait || err == nil || err.Code != automation.Timeout {
+			return data, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(automation.AppToolListTimeout / 5):
+		}
+	}
+}
+
+func (a *mcpAppTools) refresh(ctx context.Context, wait bool) {
+	if wait {
+		a.mu.Lock()
+	} else if !a.mu.TryLock() {
 		return
 	}
 	defer a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 3*automation.AppToolListTimeout)
-	defer cancel()
-	data, err := a.bridge.call(ctx, automation.ListAppTools, nil)
+	data, err := a.catalog(ctx, automation.ListAppTools, wait)
 	var catalog []automation.AppTool
 	switch {
 	case err != nil && err.Code == automation.NoApp:
@@ -118,9 +140,7 @@ func (a *mcpAppTools) refreshResources(ctx context.Context, wait bool) {
 		return
 	}
 	defer a.resourceMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 3*automation.AppToolListTimeout)
-	defer cancel()
-	data, err := a.bridge.call(ctx, automation.ListAppResources, nil)
+	data, err := a.catalog(ctx, automation.ListAppResources, wait)
 	var catalog []automation.AppResource
 	switch {
 	case err != nil && err.Code == automation.NoApp:
