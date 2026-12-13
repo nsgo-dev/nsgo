@@ -57,4 +57,32 @@ func TestOffscreenBatches(t *testing.T) {
 			t.Errorf("after %s only teardown should proceed", it.Kind)
 		}
 	}
+
+	t.Run("drawings", func(t *testing.T) {
+		var refusals int
+		s := &surface{test: &testWindow{offscreen: offscreenGuard(func(string, ...any) { refusals++ })}}
+		first, later := driver.NewPooledDrawing(nil, nil), driver.NewPooledDrawing(nil, nil)
+		// A separate owner must keep its retain when the batch is discarded.
+		first.Retain()
+		// Queue as MountCommitErr does, without scheduling a main-thread wakeup.
+		queue := func(items ...driver.MountItem) {
+			b := &driver.MountBatch{Items: items}
+			driver.RetainBatchDrawings(b)
+			s.batches.PushCommit(0, b)
+		}
+		queue(driver.MountItem{Kind: driver.ItemCanvas, Drawing: first},
+			driver.MountItem{Kind: driver.ItemCreate, View: driver.KindNative})
+		queue(driver.MountItem{Kind: driver.ItemCanvas, Drawing: later})
+		s.applyBatches(0, true)
+		if refusals != 1 || s.batch != 0 {
+			t.Fatalf("refusals = %d, applied = %d, want 1 and 0", refusals, s.batch)
+		}
+		if !first.InUse() {
+			t.Fatal("refusal released another owner's retain")
+		}
+		first.Release()
+		if first.InUse() || later.InUse() {
+			t.Errorf("drawing still in use after refusal: first=%v later=%v", first.InUse(), later.InUse())
+		}
+	})
 }

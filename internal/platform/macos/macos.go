@@ -2741,6 +2741,7 @@ func (s *surface) RequestFrame() {
 
 func (s *surface) apply(b *driver.MountBatch) {
 	if s.test != nil && s.test.offscreen != nil && !s.test.offscreen(b) {
+		driver.ReleaseBatchDrawings(b)
 		return
 	}
 	s.devGeometry.Begin(b.GeometryVersion)
