@@ -1481,6 +1481,16 @@ func (p *mdParser) parseInlineText(src string) []Inline {
 
 func (p *mdParser) tokenizeInlines(src string) []inlineToken {
 	var toks []inlineToken
+	// Bracket matches for the whole text, built on the first link
+	// attempt: one pass, so a run of opens with no close costs one
+	// scan, not one scan per open.
+	var matches map[int]int
+	matchesFor := func(from int) map[int]int {
+		if matches == nil {
+			matches = p.bracketMatches(src, from)
+		}
+		return matches
+	}
 	flushText := func(s string, start, end int) {
 		if s == "" {
 			return
@@ -1597,7 +1607,7 @@ func (p *mdParser) tokenizeInlines(src string) []inlineToken {
 
 		// Image (![alt](...)) or link ([text](...)) or footnote reference ([^label]).
 		if c == '!' && i+1 < len(src) && src[i+1] == '[' {
-			if img, end, ok := p.parseImage(src, i); ok {
+			if img, end, ok := p.parseImage(src, i, matchesFor(i)); ok {
 				flush(i)
 				toks = append(toks, inlineToken{kind: tokInline, inline: img, start: i, end: end})
 				i = end
@@ -1615,7 +1625,7 @@ func (p *mdParser) tokenizeInlines(src string) []inlineToken {
 					continue
 				}
 			}
-			if link, end, ok := p.parseLink(src, i); ok {
+			if link, end, ok := p.parseLink(src, i, matchesFor(i)); ok {
 				flush(i)
 				toks = append(toks, inlineToken{kind: tokInline, inline: link, start: i, end: end})
 				i = end
@@ -1905,16 +1915,27 @@ func parseCodeSpan(src string, pos int) (code string, end int, ok bool) {
 	return "", 0, false
 }
 
-func (p *mdParser) parseFootnoteRef(src string, pos int) (FootnoteReference, int, bool) {
+// footnoteLabel reads the label of the footnote reference at pos,
+// without registering it: bracketMatches jumps such a reference whole,
+// as the tokenizer does, and must not register it twice.
+func (p *mdParser) footnoteLabel(src string, pos int) (label string, end int, ok bool) {
 	close := strings.IndexByte(src[pos+2:], ']')
 	if close <= 0 {
-		return FootnoteReference{}, 0, false
+		return "", 0, false
 	}
-	label := src[pos+2 : pos+2+close]
+	label = src[pos+2 : pos+2+close]
 	if strings.ContainsAny(label, " \t\n[") {
-		return FootnoteReference{}, 0, false
+		return "", 0, false
 	}
 	if _, defined := p.fnDefs[label]; !defined {
+		return "", 0, false
+	}
+	return label, pos + 2 + close + 1, true
+}
+
+func (p *mdParser) parseFootnoteRef(src string, pos int) (FootnoteReference, int, bool) {
+	label, end, ok := p.footnoteLabel(src, pos)
+	if !ok {
 		return FootnoteReference{}, 0, false
 	}
 	idx, ok := p.fnIndex[label]
@@ -1926,15 +1947,15 @@ func (p *mdParser) parseFootnoteRef(src string, pos int) (FootnoteReference, int
 	if p.traceNotes != nil {
 		*p.traceNotes = append(*p.traceNotes, label)
 	}
-	return FootnoteReference{Label: label, Index: idx}, pos + 2 + close + 1, true
+	return FootnoteReference{Label: label, Index: idx}, end, true
 }
 
-func (p *mdParser) parseImage(src string, pos int) (Image, int, bool) {
-	labelText, closeIdx, ok := matchBracketLabel(src, pos+1)
+func (p *mdParser) parseImage(src string, pos int, matches map[int]int) (Image, int, bool) {
+	labelText, closeIdx, ok := matchBracketLabel(src, pos+1, matches)
 	if !ok {
 		return Image{}, 0, false
 	}
-	url, title, end, ok := p.parseLinkTail(src, closeIdx+1, labelText)
+	url, title, end, ok := p.parseLinkTail(src, closeIdx+1, labelText, matches)
 	if !ok {
 		return Image{}, 0, false
 	}
@@ -1942,12 +1963,12 @@ func (p *mdParser) parseImage(src string, pos int) (Image, int, bool) {
 	return Image{Src: url, Alt: alt, Title: title}, end, true
 }
 
-func (p *mdParser) parseLink(src string, pos int) (Link, int, bool) {
-	labelText, closeIdx, ok := matchBracketLabel(src, pos)
+func (p *mdParser) parseLink(src string, pos int, matches map[int]int) (Link, int, bool) {
+	labelText, closeIdx, ok := matchBracketLabel(src, pos, matches)
 	if !ok {
 		return Link{}, 0, false
 	}
-	url, title, end, ok := p.parseLinkTail(src, closeIdx+1, labelText)
+	url, title, end, ok := p.parseLinkTail(src, closeIdx+1, labelText, matches)
 	if !ok {
 		return Link{}, 0, false
 	}
@@ -1957,49 +1978,55 @@ func (p *mdParser) parseLink(src string, pos int) (Link, int, bool) {
 	return Link{URL: url, Title: title, Content: content}, end, true
 }
 
-func (p *mdParser) parseLinkTail(src string, pos int, labelText string) (url, title string, end int, ok bool) {
-	// Inline link: (url "title")
-	if pos < len(src) && src[pos] == '(' {
-		i := pos + 1
-		for i < len(src) && isSpaceOrNewline(src[i]) {
-			i++
-		}
-		if i < len(src) && src[i] == ')' {
-			return "", "", i + 1, true
-		}
-		dest, rest, ok := parseLinkDestination(src[i:])
-		if !ok {
+// scanInlineLinkTail reads an inline link tail (url "title") at pos,
+// whose src[pos] is '('.
+func scanInlineLinkTail(src string, pos int) (url, title string, end int, ok bool) {
+	i := pos + 1
+	for i < len(src) && isSpaceOrNewline(src[i]) {
+		i++
+	}
+	if i < len(src) && src[i] == ')' {
+		return "", "", i + 1, true
+	}
+	dest, rest, ok := parseLinkDestination(src[i:])
+	if !ok {
+		return "", "", 0, false
+	}
+	consumed := len(src[i:]) - len(rest)
+	j := i + consumed
+	ws := j
+	for j < len(src) && isSpaceOrNewline(src[j]) {
+		j++
+	}
+	var t string
+	if j < len(src) && src[j] != ')' {
+		if j == ws {
 			return "", "", 0, false
 		}
-		consumed := len(src[i:]) - len(rest)
-		j := i + consumed
-		ws := j
+		var tok bool
+		t, rest, tok = parseLinkTitle(src[j:])
+		if !tok {
+			return "", "", 0, false
+		}
+		j += len(src[j:]) - len(rest)
 		for j < len(src) && isSpaceOrNewline(src[j]) {
 			j++
 		}
-		var t string
-		if j < len(src) && src[j] != ')' {
-			if j == ws {
-				return "", "", 0, false
-			}
-			var tok bool
-			t, rest, tok = parseLinkTitle(src[j:])
-			if !tok {
-				return "", "", 0, false
-			}
-			j += len(src[j:]) - len(rest)
-			for j < len(src) && isSpaceOrNewline(src[j]) {
-				j++
-			}
-		}
-		if j >= len(src) || src[j] != ')' {
-			return "", "", 0, false
-		}
-		return unescapeMarkdown(dest), unescapeMarkdown(t), j + 1, true
+	}
+	if j >= len(src) || src[j] != ')' {
+		return "", "", 0, false
+	}
+	return unescapeMarkdown(dest), unescapeMarkdown(t), j + 1, true
+}
+
+func (p *mdParser) parseLinkTail(src string, pos int, labelText string, matches map[int]int) (url, title string, end int, ok bool) {
+	// Inline link: (url "title")
+	if pos < len(src) && src[pos] == '(' {
+		return scanInlineLinkTail(src, pos)
 	}
 	// Full or collapsed reference link: [text][ref] or [ref][]
 	if pos < len(src) && src[pos] == '[' {
-		refLabel, closeRef, ok := matchBracketLabel(src, pos)
+		refLabel, closeRef, ok := matchBracketLabel(src, pos, matches)
 		if ok {
 			key := refLabel
 			if key == "" {
@@ -2017,7 +2044,124 @@ func (p *mdParser) parseLinkTail(src string, pos int, labelText string) (url, ti
 	return "", "", 0, false
 }
 
-func matchBracketLabel(src string, openPos int) (string, int, bool) {
+// bracketMatches pairs every '[' in src[from:] with its matching ']':
+// the close at which nesting depth returns past it. It scans from
+// from, the first opener the tokenizer actually queried, with the
+// tokenizer's own stepping for the constructs it jumps over
+// (successful code spans, inline math, angle autolinks and HTML
+// tags, bare autolinks, footnote references, and inline link
+// tails on a successful parse; a failed backtick run is skipped
+// whole, as the tokenizer emits it literally), so no jump can
+// skip past a queried opener the tokenizer reached. One stack pass
+// computes all pairs (a reference tail's label is peeked with a
+// plain depth scan and retraced on a definition miss), so unmatched
+// opens cost one scan total instead of one scan to end-of-text
+// per open.
+func (p *mdParser) bracketMatches(src string, from int) map[int]int {
+	matches := make(map[int]int)
+	var stack []int
+	for i := from; i < len(src); {
+		switch src[i] {
+		case '\\':
+			i += 2
+			continue
+		case '`':
+			if _, end, ok := parseCodeSpan(src, i); ok {
+				i = end
+				continue
+			}
+			for i < len(src) && src[i] == '`' {
+				i++
+			}
+		case '$':
+			if !p.opts.NoMath {
+				if _, end, ok := parseInlineMath(src, i); ok {
+					i = end
+					continue
+				}
+			}
+			i += dollarsStr(src, i)
+		case '<':
+			if _, _, end, ok := parseAngleAutolink(src, i); ok {
+				i = end
+				continue
+			}
+			if end, ok := scanInlineHTMLTag(src, i, p.opts.MDX); ok {
+				i = end
+				continue
+			}
+			i++
+		case 'h', 'w':
+			// A bare autolink the tokenizer would take whole: its
+			// text holds no bracket a later opener could match.
+			if i == 0 || isAutolinkBoundary(src, i) {
+				if _, _, end, ok := parseBareAutolink(src, i); ok {
+					i = end
+					continue
+				}
+			}
+			i++
+		case '[':
+			// A footnote reference the tokenizer would take whole,
+			// unless this '[' opens an image's alt text: there the
+			// tokenizer tries the image first, and the alt bracket
+			// pushes and pops like any link text bracket.
+			if i+1 < len(src) && src[i+1] == '^' && !imageAltOpen(src, i) {
+				if _, end, ok := p.footnoteLabel(src, i); ok {
+					i = end
+					continue
+				}
+			}
+			stack = append(stack, i)
+			i++
+		case ']':
+			if n := len(stack); n > 0 {
+				open := stack[n-1]
+				stack = stack[:n-1]
+				matches[open] = i
+				// A link tail the tokenizer would consume whole:
+				// specials inside its destination or title open
+				// nothing here.
+				if i+1 < len(src) && src[i+1] == '(' {
+					if _, _, end, ok := scanInlineLinkTail(src, i+1); ok {
+						i = end
+						continue
+					}
+				}
+				// A full or collapsed reference tail the tokenizer
+				// would consume whole, but only when its definition
+				// hits: the label is read with a plain depth scan
+				// (never inline-tokenized, so no math/HTML/autolink
+				// jumps inside it), and on a miss the '[' is
+				// ordinary text for both scanners and stepping
+				// continues into it naturally.
+				if i+1 < len(src) && src[i+1] == '[' {
+					if refLabel, refClose, ok := scanBracketLabel(src, i+1); ok {
+						key := refLabel
+						if key == "" {
+							key = src[open+1 : i]
+						}
+						if _, exists := p.linkDefs[normalizeLabel(key)]; exists {
+							matches[i+1] = refClose
+							i = refClose + 1
+							continue
+						}
+					}
+				}
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return matches
+}
+
+// scanBracketLabel is the per-label depth scan matchBracketLabel
+// originally was, kept for reference labels: a label is never
+// inline-tokenized, so its scan sees only escapes and code spans,
+// never math, HTML, or autolink jumps.
+func scanBracketLabel(src string, openPos int) (string, int, bool) {
 	depth := 0
 	for i := openPos + 1; i < len(src); {
 		switch src[i] {
@@ -2044,6 +2188,29 @@ func matchBracketLabel(src string, openPos int) (string, int, bool) {
 		}
 	}
 	return "", 0, false
+}
+
+// imageAltOpen reports whether the '[' at i opens an image's alt
+// text: preceded by an unescaped '!', counting the backslash run
+// before that '!' (an escaped '!' is literal text, and the '[' is a
+// footnote reference as usual).
+func imageAltOpen(src string, i int) bool {
+	if i == 0 || src[i-1] != '!' {
+		return false
+	}
+	n := 0
+	for j := i - 2; j >= 0 && src[j] == '\\'; j-- {
+		n++
+	}
+	return n%2 == 0
+}
+
+func matchBracketLabel(src string, openPos int, matches map[int]int) (string, int, bool) {
+	closeIdx, ok := matches[openPos]
+	if !ok {
+		return "", 0, false
+	}
+	return src[openPos+1 : closeIdx], closeIdx, true
 }
 
 func parseLinkDestination(s string) (url, rest string, ok bool) {

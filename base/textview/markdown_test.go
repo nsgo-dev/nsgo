@@ -319,3 +319,67 @@ func TestMarkdownNestingDepthBound(t *testing.T) {
 		}
 	})
 }
+
+// TestMarkdownUnmatchedBracketsStayLiteral: a run of opens with no
+// close stays literal text, and brackets nested in link text still
+// match their own closes.
+func TestMarkdownUnmatchedBracketsStayLiteral(t *testing.T) {
+	src := strings.Repeat("[", 4000)
+	if got := Parse(src).PlainText(); got != src {
+		t.Fatalf("unmatched brackets plain text = %q..., want %d literal opens", got[:20], len(src))
+	}
+	doc := Parse("[a [b] c](https://example.com)")
+	if got := doc.PlainText(); got != "a [b] c" {
+		t.Fatalf("nested bracket link plain text = %q, want %q", got, "a [b] c")
+	}
+	// A failed backtick run before the opener is literal, and backticks
+	// inside math never open a code span over the opener: both links
+	// still parse, as they did when each label was scanned on its own.
+	if got := Parse("x ``[a](https://example.com)`").PlainText(); got != "x ``a`" {
+		t.Fatalf("failed backtick run plain text = %q, want %q", got, "x ``a`")
+	}
+	if got := Parse("$a`b$ [a](https://example.com) `c`").PlainText(); got != "a`b a c" {
+		t.Fatalf("math backtick plain text = %q, want %q", got, "a`b a c")
+	}
+	// An unmatched backtick run inside a label is literal text, so the
+	// label still closes at its bracket (the old per-label scan's
+	// retry-by-one could jump it via a suffix run's later closer).
+	if got := Parse("x [a `` b](https://example.com)`").PlainText(); got != "x a `` b`" {
+		t.Fatalf("unmatched run in label plain text = %q, want %q", got, "x a `` b`")
+	}
+	// Specials inside spans the tokenizer consumes whole (a footnote
+	// label, a link destination, a bare autolink) never open a code
+	// span over a later link's opener.
+	if got := Parse("[a](https://e.com) [^x`y] [b](https://e.com) `z`\n\n[^x`y]: https://example.com").PlainText(); got != "a [1] b z\n\nhttps://example.com" {
+		t.Fatalf("footnote backtick plain text = %q, want %q", got, "a [1] b z\n\nhttps://example.com")
+	}
+	if got := Parse("[a](https://e.com/`p) [b](https://e.com) `z`").PlainText(); got != "a b z" {
+		t.Fatalf("destination backtick plain text = %q, want %q", got, "a b z")
+	}
+	if got := Parse("[a](https://e.com) https://example.com/`p [b](https://e.com) `z`").PlainText(); got != "a https://example.com/`p b z" {
+		t.Fatalf("bare autolink backtick plain text = %q, want %q", got, "a https://example.com/`p b z")
+	}
+	// A bracket inside inline math in a label does not close the label,
+	// as the tokenizer's sequential loop has it.
+	if got := Parse("[a $x]y$ b](https://e.com)").PlainText(); got != "a x]y b" {
+		t.Fatalf("math bracket in label plain text = %q, want %q", got, "a x]y b")
+	}
+	// Reference labels are read plain, not inline-tokenized: a ']'
+	// inside math in a ref label still ends it (and hits its
+	// definition), and what follows a ref label is ordinary text
+	// with links of its own.
+	if got := Parse("x [a][$x]y$] [b](https://e.com)\n\n[$x]: https://e.com").PlainText(); got != "x ay$] b" {
+		t.Fatalf("ref math label plain text = %q, want %q", got, "x ay$] b")
+	}
+	if got := Parse("x [t][r](p[b](https://e.com))\n\n[r]: https://e.com").PlainText(); got != "x t(pb)" {
+		t.Fatalf("after ref label plain text = %q, want %q", got, "x t(pb)")
+	}
+	// An image whose alt text looks like a footnote reference is an
+	// image; an escaped '!' leaves the footnote reference in place.
+	if got := Parse("x ![^a](https://e.com)\n\n[^a]: note").PlainText(); got != "x ^a" {
+		t.Fatalf("image alt footnote plain text = %q, want %q", got, "x ^a")
+	}
+	if got := Parse("x \\![^a](https://e.com)\n\n[^a]: note").PlainText(); got != "x ![1](https://e.com)\n\nnote" {
+		t.Fatalf("escaped bang footnote plain text = %q, want %q", got, "x ![1](https://e.com)\n\nnote")
+	}
+}
