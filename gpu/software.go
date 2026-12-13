@@ -11,10 +11,13 @@ import (
 //
 // Its pixels are bit-exact for the same inputs on the same GOARCH (and GOAMD64 level) built by the same Go toolchain. Across architectures they can differ, usually by one level in an 8-bit channel in a few pixels near triangle edges, because the Go compiler fuses multiply-adds on arm64 and other FMA targets but not on default amd64; compare goldens across architectures with a small per-channel tolerance, or keep one per architecture.
 type SoftwareRenderer struct {
-	mu   sync.Mutex
-	soft *driver.GPUSoftwareDevice
-	dev  *Device
-	errs rendererErrors
+	// Submit can run frame hooks inline, so observers must not take submitMu.
+	submitMu sync.Mutex
+	soft     *driver.GPUSoftwareDevice
+	dev      *Device
+
+	errMu sync.Mutex
+	errs  rendererErrors
 }
 
 // NewSoftwareRenderer creates a pure-Go software 3D GPU renderer with a swapchain of width x height pixels, an optional depthFormat (e.g. FormatDepth24Plus), and DefaultFramesInFlight (2) ring-buffer slots. Compute shaders, storage buffers, and storage textures are enabled by default.
@@ -71,11 +74,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 	dev.surfaceSamples = sampleCount
 	dev.surfaceDepth = depthFormat
 	soft.SetReadbackHandler(func(rbs []driver.GPUSoftReadback, err error) {
-		if err != nil {
-			r.mu.Lock()
-			r.errs.add(err)
-			r.mu.Unlock()
-		}
+		r.recordError(err)
 		for _, rb := range rbs {
 			dev.completeReadback(rb.ID, rb.Pixels, rb.Err)
 		}
@@ -96,19 +95,13 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 			})
 		}
 	})
-	dev.onError = func(err Error) {
-		r.mu.Lock()
-		r.errs.add(err)
-		r.mu.Unlock()
-	}
+	dev.onError = func(err Error) { r.recordError(err) }
 	dev.submitFn = func(frame driver.GPUFrame) {
-		r.mu.Lock()
+		r.submitMu.Lock()
 		rbs, err := soft.Submit(frame)
 		tss := soft.LastTextureSources()
-		if err != nil {
-			r.errs.add(err)
-		}
-		r.mu.Unlock()
+		r.recordError(err)
+		r.submitMu.Unlock()
 		for _, ts := range tss {
 			dev.completeTextureSource(&driver.GPUEvent{
 				Kind:       driver.GPUEventTextureSource,
@@ -147,6 +140,7 @@ func (r *SoftwareRenderer) SetPipelined(enabled bool) {
 // SetFrameHooks installs optional callbacks invoked on the GPU execution thread
 // immediately before render passes execute and immediately after each frame
 // finishes (before signaling the frame's FrameFence).
+// Both hooks may call FrameCount, Image and LastError.
 func (r *SoftwareRenderer) SetFrameHooks(beforePass, afterFrame func(frameIndex uint64, frameSlot int)) {
 	var bHook, aHook func(driver.GPUFrame)
 	if beforePass != nil {
@@ -170,24 +164,20 @@ func (r *SoftwareRenderer) Close() {
 
 // Resize updates the software swapchain size in pixels.
 func (r *SoftwareRenderer) Resize(width, height int) {
-	r.mu.Lock()
+	r.submitMu.Lock()
 	r.soft.Resize(width, height)
 	w, h := r.soft.Size()
-	r.mu.Unlock()
+	r.submitMu.Unlock()
 	r.dev.width, r.dev.height = w, h
 }
 
 // Image returns an independent RGBA snapshot of the rendered swapchain surface.
 func (r *SoftwareRenderer) Image() *image.RGBA {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	return r.soft.SurfaceImage()
 }
 
 // FrameCount returns how many GPU frames have been submitted. The renderer keeps only this count, not the submitted frames.
 func (r *SoftwareRenderer) FrameCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	return int(r.soft.FrameCount())
 }
 
@@ -214,11 +204,19 @@ func (r *SoftwareRenderer) ResourceLabel(id uint64) string {
 	return r.soft.ResourceLabel(driver.GPUID(id))
 }
 
+func (r *SoftwareRenderer) recordError(err error) {
+	if err != nil {
+		r.errMu.Lock()
+		r.errs.add(err)
+		r.errMu.Unlock()
+	}
+}
+
 // LastError returns the last error reported by the software device: an execution error, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused. When another error came first, it returns both joined, the first first, as HardwareRenderer.LastError does.
 func (r *SoftwareRenderer) LastError() error {
-	r.mu.Lock()
+	r.errMu.Lock()
 	err := r.errs.get()
-	r.mu.Unlock()
+	r.errMu.Unlock()
 	if err != nil {
 		return err
 	}
