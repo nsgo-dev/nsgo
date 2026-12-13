@@ -434,6 +434,92 @@ func TestDisposalReentrancy(t *testing.T) {
 	})
 }
 
+func TestRegistrationsDuringFinalDisposal(t *testing.T) {
+	for _, mode := range []string{"direct", "cascade"} {
+		t.Run(mode, func(t *testing.T) {
+			root := testRoot(RootOptions{})
+			t.Cleanup(root.Dispose)
+			parent, live := root.Child(), root.Child()
+			owner := parent.Child()
+			value := NewSignal(root, 0)
+			early := owner.Child()
+			var late *Scope
+			var seen []int
+			var releases, runs int
+			read := func() int { runs++; return value.Get() }
+			owner.Cleanup(func() {
+				owner.Cleanup(func() { releases++ })
+				late = owner.Child()
+				owner.Effect(func() { read() })
+				owner.RenderEffect(func() { read() })
+				NewMemo(owner, read)
+				live.Run(func() {
+					owner.Effect(func() { seen = append(seen, value.Get()) })
+				})
+			})
+
+			if mode == "direct" {
+				owner.Dispose()
+			} else {
+				parent.Dispose()
+			}
+			value.Set(1)
+			owner.Dispose()
+			value.Set(2)
+			if !early.Disposed() || late == nil || !late.Disposed() {
+				t.Fatal("disposal left a child alive or skipped the cleanup")
+			}
+			if releases != 1 || runs != 0 {
+				t.Errorf("releases = %d, computation runs = %d, want 1 and 0", releases, runs)
+			}
+			if !slices.Equal(seen, []int{0, 1, 2}) {
+				t.Errorf("effect under the live owner saw %v, want [0 1 2]", seen)
+			}
+		})
+	}
+}
+
+func TestRerunAcceptsNewChildrenAndCleanups(t *testing.T) {
+	root := testRoot(RootOptions{})
+	t.Cleanup(root.Dispose)
+	value := NewSignal(root, 0)
+	var first, current *Scope
+	var released []int
+	stop := root.Effect(func() {
+		n := value.Get()
+		first, current = current, root.Child()
+		root.Cleanup(func() { released = append(released, n) })
+	})
+	value.Set(1)
+	if !first.Disposed() || current.Disposed() || !slices.Equal(released, []int{0}) {
+		t.Fatalf("rerun did not replace the first child and cleanup: releases %v", released)
+	}
+	stop()
+	if !current.Disposed() || !slices.Equal(released, []int{0, 1}) {
+		t.Fatalf("stop did not dispose the replacement: releases %v", released)
+	}
+}
+
+func TestRecursiveCleanupRegistrationIsBounded(t *testing.T) {
+	var reported error
+	root := testRoot(RootOptions{Report: func(err error) { reported = err }})
+	finished := false
+	root.Cleanup(func() { finished = true })
+	calls := 0
+	var again func()
+	again = func() {
+		calls++
+		if calls < maxImmediateCleanupDepth+2 {
+			root.Cleanup(again)
+		}
+	}
+	root.Cleanup(again)
+	root.Dispose()
+	if reported == nil || !strings.Contains(reported.Error(), "recursive cleanup") || !finished {
+		t.Fatalf("recursive registration: reported %v, remaining cleanup ran = %t", reported, finished)
+	}
+}
+
 func TestDisposalBatchesCleanupWrites(t *testing.T) {
 	theme := NewKey("theme during dispose", "none")
 	root := testRoot(RootOptions{})

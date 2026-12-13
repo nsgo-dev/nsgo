@@ -80,6 +80,8 @@ More state built on signals:
 
 `cx.Batch` groups writes so downstream effects run once each after the batch finishes. Batching defers flushes; it does not roll back `Signal.Set` calls executed before a panic. If a handler or effect panics partway through updating several signals, writes made before the panic stay committed and surviving subscribers still flush. For coupled state transitions, compute and validate the next values before committing writes, or keep coupled fields in a single signal. When isolating failures with `core.Catch`, keep boundary-local state inside `Try` so disposal discards it on panic, or reset shared signals in `Fallback` before calling `reset`.
 
+`cx.Cleanup(fn)` runs `fn` when the current owner is disposed or before it runs again. Once final disposal starts, new cleanups on that owner run immediately, new child scopes are already disposed and new effects never run. To start work that must outlive it, use `Run` on a separate live scope.
+
 ## Goroutines and Scope.Post
 
 The reactive graph belongs to the engine goroutine and does not lock. Reading or writing a `core.Signal`, `core.Memo`, `core.Collection`, `core.Scope`, `core.Tree` or `core.Ref` from another goroutine is a data race; development and test builds check ownership and panic with a `Scope.Post` diagnostic.

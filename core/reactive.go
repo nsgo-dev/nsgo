@@ -199,6 +199,9 @@ const (
 	// flushes required before shrinking an oversized flush queue.
 	flushQueueShrinkStreak = scheduler.QueueShrinkStreak
 
+	// A cleanup can register another on a dying owner, including itself.
+	maxImmediateCleanupDepth = 100
+
 	// cycleTraceCap bounds the stack-allocated ring buffer of recent
 	// computations captured once a computation nears the cycle threshold.
 	cycleTraceCap = 16
@@ -304,6 +307,7 @@ type runtime struct {
 
 	owner        *Scope       // the owner of what running code creates
 	observer     *computation // the computation reads subscribe
+	cleanupDepth int          // nested cleanups run immediately during or after final disposal
 	batch        int
 	flushing     bool
 	committing   bool
@@ -586,7 +590,7 @@ func (cx *Scope) disposeOwned() {
 		c.parent = nil
 		c.disposeDetached()
 	}
-	// Cleanups registered while these run join cx.cleanups past the end and are dropped with it, as they always were; a removal compacts into a new array, so this one stays as it is.
+	// A removal compacts into a new array, so this one stays as it is.
 	cs := cx.cleanups
 	for _, c := range slices.Backward(cs) {
 		if c == nil || c.fn == nil {
@@ -639,16 +643,25 @@ func (c *computation) clearOnDispose() {
 	}
 }
 
-// Cleanup registers fn to run when the current owner is disposed or runs again, last registered first, as testing.T.Cleanup does. Readers of what fn writes run once the disposal, or the owner's new run, is over, never against a half-disposed tree.
+// Cleanup registers fn to run when the current owner is disposed or runs again,
+// last registered first. If final disposal has already started, fn runs at once.
+// Readers of what fn writes run once the disposal, or the owner's new run, is
+// over, never against a half-disposed tree.
 func (cx *Scope) Cleanup(fn func()) {
 	o := cx.current()
 	o.annotateCleanup(o.addCleanup(fn), "cleanup")
 }
 
-// addCleanup registers fn on o, or runs it at once if o is disposed, in which case it returns nil.
+// addCleanup returns nil when fn had to run immediately.
 func (o *Scope) addCleanup(fn func()) *cleanup {
-	if o.Disposed() {
-		o.rt.guard(o, fn)
+	if o.disposing || o.Disposed() {
+		rt := o.rt
+		if rt.cleanupDepth == maxImmediateCleanupDepth {
+			panic("core: recursive cleanup registration on a disposed scope")
+		}
+		rt.cleanupDepth++
+		defer func() { rt.cleanupDepth-- }()
+		rt.guard(o, fn)
 		return nil
 	}
 	c := &cleanup{owner: o, fn: fn}
@@ -887,6 +900,9 @@ func (cx *Scope) Batch(fn func()) {
 // changes, until the current owner is disposed or stop is called.
 func (cx *Scope) Effect(fn func()) (stop func()) {
 	c := newComputation(cx.current(), userEffect, nil)
+	if c.Disposed() {
+		return c.Dispose
+	}
 	c.effect = fn
 	c.state = dirty
 	cx.rt.enqueue(c)
@@ -1055,9 +1071,13 @@ type computation struct {
 
 func newComputation(owner *Scope, kind compKind, fn func() bool) *computation {
 	owner.rt.check()
-	c := &computation{fn: fn, kind: kind}
+	c := &computation{kind: kind}
 	c.comp = c
 	owner.adopt(&c.Scope)
+	if c.Disposed() {
+		return c
+	}
+	c.fn = fn
 	if devtools.Available && c.rt.dev != nil {
 		c.rt.dev.computation(c)
 	}
@@ -1158,7 +1178,7 @@ func (s *Scope) heldBack() *parking {
 // something c already read makes it run again.
 func (c *computation) run() {
 	c.rt.check()
-	if c.rt.aborted {
+	if c.rt.aborted || c.disposing || c.Disposed() {
 		return
 	}
 	if driver.TraceCauses {
