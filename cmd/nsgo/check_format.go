@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,6 +47,11 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 			src, err := os.ReadFile(file)
 			if err != nil {
 				return err
+			}
+			// format.Source also accepts a declaration or statement list.
+			// Like gofmt on a file, require a complete source file.
+			if _, err := parser.ParseFile(token.NewFileSet(), rel(file), src, parser.PackageClauseOnly|parser.SkipObjectResolution); err != nil {
+				return fmt.Errorf("gofmt: %w", err)
 			}
 			formatted, err := format.Source(src)
 			if err != nil {

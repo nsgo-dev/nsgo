@@ -54,6 +54,11 @@ func TestCheckTrackedGoFormatting(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(p.Dir, nested)); err != nil || string(got) != bad {
 		t.Fatalf("check rewrote the file: %q, %v", got, err)
 	}
+	// format.Source alone accepts this as a Go fragment. CI formats files.
+	writeFiles(t, p.Dir, map[string]string{nested: "var Value = 1\n"})
+	if err := check(t.Context(), sub, "", 1); err == nil || !strings.Contains(err.Error(), "other target_windows.go") {
+		t.Fatalf("missing package clause: %v", err)
+	}
 	writeFiles(t, p.Dir, map[string]string{nested: clean})
 	// The remaining unformatted files are untracked or outside the subtree.
 	if err := check(t.Context(), sub, "", 1); err != nil {
