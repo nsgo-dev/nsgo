@@ -2,9 +2,6 @@ package websource_test
 
 import (
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -13,12 +10,7 @@ import (
 
 // TestWebViewReloadsAfterItsContentProcessEnds ends the engine's process showing a page, as the system does to reclaim memory: the app hears OnError wrapping ErrWebProcessGone, a pending Evaluate ends, and the view loads the page again (#4405).
 func TestWebViewReloadsAfterItsContentProcessEnds(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<!doctype html><title>Process</title><body>page</body>`)
-	}))
-	defer server.Close()
-	app, page := startPage(t, core.WebSrc(server.URL+"/"))
+	app, page := startPage(t, core.WebHTML(`<!doctype html><title>Process</title><body>page</body>`, ""))
 	page.loaded(t, app, `"page"`, false)
 	evaluated := make(chan error, 1)
 	page.scope.Post(func() {
