@@ -586,6 +586,10 @@ func (w *writer) emitExpr(e shaderir.Expr, stage string) string {
 			if len(args) == 3 {
 				return fmt.Sprintf("atomicCompareExchangeWeak(&(%s), %s, %s)", args[0], args[1], args[2])
 			}
+		case shaderir.FloatBitsToInt, shaderir.FloatBitsToUint, shaderir.IntBitsToFloat, shaderir.UintBitsToFloat:
+			if len(args) == 1 && e.CastType != nil {
+				return fmt.Sprintf("bitcast<%s>(%s)", w.typeStr(*e.CastType), args[0])
+			}
 		}
 		return fmt.Sprintf("%s(%s)", builtinName(callee.BuiltinFunc), strings.Join(args, ", "))
 	}
@@ -700,6 +704,8 @@ func builtinName(f shaderir.BuiltinFunc) string {
 		return "dpdyFine"
 	case shaderir.RoundEven:
 		return "round"
+	case shaderir.Faceforward:
+		return "faceForward"
 	default:
 		return string(f)
 	}

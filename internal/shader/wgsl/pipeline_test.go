@@ -2655,3 +2655,54 @@ struct S {
 		t.Fatalf("irwgsl.CompilePipeline storage matCx2: %v", err)
 	}
 }
+
+// TestWGSLBitcastRoundTrip: non-constant bitcast and faceForward in
+// WGSL emit WGSL bitcast<T>(...) / faceForward(...), so the emitted
+// module compiles again. The GLSL names floatBitsToUint and friends
+// do not exist in WGSL.
+func TestWGSLBitcastRoundTrip(t *testing.T) {
+	src := `
+@vertex fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(0.0);
+}
+@fragment fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	let b = bitcast<u32>(p.x + 1.5);
+	let v = bitcast<vec2<u32>>(p.xy);
+	let f = bitcast<vec2<f32>>(v);
+	let n = faceForward(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
+	return vec4<f32>(bitcast<f32>(b), n.y, f.x, 1.0);
+}`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("CompilePipeline: %v", err)
+	}
+	emitted, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{"bitcast<u32>(", "bitcast<vec2<u32>>(", "bitcast<vec2<f32>>(", "bitcast<f32>(", "faceForward("} {
+		if !strings.Contains(emitted, want) {
+			t.Errorf("emitted WGSL lacks %q:\n%s", want, emitted)
+		}
+	}
+	if _, err := wgsl.CompilePipeline(emitted); err != nil {
+		t.Fatalf("emitted WGSL does not compile: %v\n%s", err, emitted)
+	}
+	// The precompiled-IR path (nsgo shader → embedded .nsgoir) must
+	// keep the bitcast targets through the codec.
+	raw, err := shaderir.MarshalProgram(prog.IR)
+	if err != nil {
+		t.Fatalf("MarshalProgram: %v", err)
+	}
+	decoded, err := shaderir.UnmarshalProgram(raw)
+	if err != nil {
+		t.Fatalf("UnmarshalProgram: %v", err)
+	}
+	emitted2, err := irwgsl.CompilePipeline(decoded)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline(decoded): %v", err)
+	}
+	if _, err := wgsl.CompilePipeline(emitted2); err != nil {
+		t.Fatalf("codec-round-tripped WGSL does not compile: %v\n%s", err, emitted2)
+	}
+}

@@ -663,5 +663,11 @@ func (c *checker) bitcast(x *callExpr, out *[]shaderir.Stmt) value {
 	default:
 		f = shaderir.IntF
 	}
-	return value{t: t, e: builtinCall(f, t, c.ir(v))}
+	e := builtinCall(f, t, c.ir(v))
+	switch f {
+	case shaderir.FloatBitsToInt, shaderir.FloatBitsToUint, shaderir.IntBitsToFloat, shaderir.UintBitsToFloat:
+		target := t.ir()
+		e.CastType = &target
+	}
+	return value{t: t, e: e}
 }

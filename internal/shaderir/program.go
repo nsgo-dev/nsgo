@@ -185,6 +185,9 @@ type Expr struct {
 
 	// StructType carries the struct type for a StructConstruct expression.
 	StructType *Type
+	// CastType carries the target type of a bitcast call, for writers
+	// whose bitcast spells the target (WGSL bitcast<T>); nil otherwise.
+	CastType *Type
 }
 
 type ExprType int
