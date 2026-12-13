@@ -429,26 +429,38 @@ func (r ActivityRow) Render(cx *core.Scope) core.Node {
 func chatActivityDetail(cx *core.Scope, a func() Activity) core.Node {
 	colors := tonesOf(cx)
 	scroll := &core.Ref{}
-	first := core.Untracked(cx, a)
-	height := first.MaxHeight
-	if height <= 0 {
-		height = 400
-	}
 	body := core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), Gap: 8, FontSize: ui.TypeBody.FontSize}
-	if first.Mono {
-		body.FontFamily, body.FontSize = ui.Mono, 12
-	}
 	following := true
-	return core.Scroll{Ref: scroll, Style: core.Style{MaxHeight: core.Pt(height), Borders: core.Edges{Top: 1}, FlexShrink: core.Shrink(1)},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.chatStrongBorder()}} },
-		OnScroll:  func(e core.ScrollEvent) { following = e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2 },
-		Children: []core.Node{core.View{Style: body, StyleFunc: ui.Colored(colors.chatSecondary),
+	// The activity is read live throughout, as the header reads it:
+	// an app rebuilding its Steps under the same activity ID streams
+	// new Content, MaxHeight, and Mono into the open detail.
+	return core.Scroll{Ref: scroll, Style: core.Style{Borders: core.Edges{Top: 1}, FlexShrink: core.Shrink(1)},
+		StyleFunc: func() core.Style {
+			height := a().MaxHeight
+			if height <= 0 {
+				height = 400
+			}
+			return core.Style{MaxHeight: core.Pt(height), BorderColors: core.EdgeColors{Top: colors.chatStrongBorder()}}
+		},
+		OnScroll: func(e core.ScrollEvent) { following = e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2 },
+		Children: []core.Node{core.View{Style: body, StyleFunc: func() core.Style {
+			s := ui.Colored(colors.chatSecondary)()
+			if a().Mono {
+				s.FontFamily, s.FontSize = ui.Mono, 12
+			}
+			return s
+		},
 			OnLayout: func(core.Bounds) {
 				if following && core.Untracked(cx, a).Status == Running {
 					scroll.ScrollToEnd(false)
 				}
 			},
-			Children: []core.Node{core.Func(first.Content)}}}}
+			Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+				if content := a().Content; content != nil {
+					return core.Func(content)
+				}
+				return core.View{}
+			})}}}}
 }
 
 // tones are the theme's colors with the tones layered on them, as Waku's

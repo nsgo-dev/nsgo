@@ -1392,3 +1392,70 @@ func TestConversationStopFollowingKeepsARevealedTurn(t *testing.T) {
 		t.Fatal("the jump button does not show")
 	}
 }
+
+// TestActivityDetailFollowsContent: an expanded running activity
+// whose app rebuilds its Activity (same ID) with new Content shows
+// the new content, as its header does, without a close/reopen.
+func TestActivityDetailFollowsContent(t *testing.T) {
+	var out *core.Signal[string]
+	var mono *core.Signal[bool]
+	var maxH *core.Signal[core.Points]
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		out = core.NewSignal(cx, "Output1")
+		mono = core.NewSignal(cx, false)
+		maxH = core.NewSignal(cx, core.Points(0))
+		state := NewConversationState(cx)
+		return Turn{Status: func() Status { return Running }, Conversation: state,
+			HasFinal: func() bool { return false },
+			Steps: func() []Step {
+				txt, m, h := out.Get(), mono.Get(), maxH.Get()
+				return []Step{{ID: "work", Title: "Ran it", Activities: []Activity{{ID: "read", Action: "Read", Detail: "main.go", Status: Running, Mono: m, MaxHeight: h,
+					Content: func(*core.Scope) core.Node {
+						if txt == "TALL" {
+							kids := make([]core.Node, 0, 41)
+							for range 40 {
+								kids = append(kids, core.Text{Content: "x"})
+							}
+							return core.View{Children: append(kids, core.Text{Content: "tail"})}
+						}
+						return core.Text{Content: txt}
+					}}}}}
+			}}
+	})
+	app.Press("role:button Read main.go")
+	app.Find("text:Output1")
+	out.Set("Output2")
+	app.Settle()
+	if app.Exists("text:Output1") || !app.Exists("text:Output2") {
+		t.Fatalf("expanded detail stale: Output1 exists=%v Output2 exists=%v, want only Output2",
+			app.Exists("text:Output1"), app.Exists("text:Output2"))
+	}
+	// A Mono-only swap (same content) reaches the detail's style.
+	mono.Set(true)
+	app.Settle()
+	if f := app.Find("text:Output2").TextStyle.Font; f.Family != core.FontMonospace || f.Size != 12 {
+		t.Fatalf("detail font after Mono swap = %+v, want monospace 12", f)
+	}
+	// With tall content the scroll view sits at the 400 default;
+	// a MaxHeight-only swap then bounds it to exactly that height.
+	scrollHeight := func() core.Points {
+		v := app.Find("text:tail")
+		for v != nil && v.Kind != nsgotest.KindScroll {
+			v = v.Parent
+		}
+		if v == nil {
+			t.Fatal("no scroll ancestor for the detail content")
+		}
+		return v.Bounds().Size.Height
+	}
+	out.Set("TALL")
+	app.Settle()
+	if h := scrollHeight(); h <= 90 {
+		t.Fatalf("tall detail scroll height = %v, want above the coming 90 bound", h)
+	}
+	maxH.Set(90)
+	app.Settle()
+	if h := scrollHeight(); h != 90 {
+		t.Fatalf("detail scroll height after MaxHeight swap = %v, want 90", h)
+	}
+}
