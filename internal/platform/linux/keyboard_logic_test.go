@@ -32,6 +32,21 @@ func TestIBusKeyEvent(t *testing.T) {
 	if uni.Key != "中" || uni.Text != "中" {
 		t.Fatalf("unicode = %+v", uni)
 	}
+
+	// Latin-1 keysyms are the raw codepoints (XK_eacute = 0x00E9),
+	// not ASCII and not the 0x0100xxxx Unicode form.
+	latin1 := ibusKeyEvent(0x00E9, 0, 0)
+	if latin1.Key != "é" || latin1.Text != "é" {
+		t.Fatalf("latin1 = %+v, want key/text é", latin1)
+	}
+	relLatin1 := ibusKeyEvent(0x00DF, 0, ibusReleaseMask)
+	if !relLatin1.Release || relLatin1.Key != "ß" || relLatin1.Text != "" {
+		t.Fatalf("latin1 release = %+v, want key ß without text", relLatin1)
+	}
+	// C1 controls in the widened range stay unmapped.
+	if ev := ibusKeyEvent(0x0085, 0, 0); ev.Key != "" {
+		t.Fatalf("C1 control = %+v, want unmapped", ev)
+	}
 }
 
 func TestIBusPurposeToTraits(t *testing.T) {

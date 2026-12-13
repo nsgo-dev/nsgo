@@ -107,7 +107,10 @@ func ibusKeyEvent(keyval, _ uint32, state uint32) driver.KeyboardKeyEvent {
 	if name == "" {
 		var r rune
 		switch {
-		case keyval >= 0x0020 && keyval <= 0x007E:
+		case keyval >= 0x0020 && keyval <= 0x00FF:
+			// ASCII plus Latin-1: their XKB keysyms are the raw
+			// codepoints (XK_eacute = 0x00E9); IsPrint below still
+			// filters DEL, the C1 controls, NBSP, and soft hyphen.
 			r = rune(keyval)
 		case keyval >= 0x01000100 && keyval <= 0x0110FFFF:
 			r = rune(keyval & 0x00FFFFFF)
