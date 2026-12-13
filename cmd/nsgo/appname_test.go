@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -189,5 +190,27 @@ func TestAppleInfoLocalizationRejectsArguments(t *testing.T) {
 	p.Apple.Info = map[string]any{"NSCameraUsageDescription": "Camera access"}
 	if _, err := writeAppleNames(p, filepath.Join(dir, "Resources")); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
 		t.Fatalf("apple.info message with an argument: %v", err)
+	}
+}
+
+// TestCatalogAppNameLineBreaks: an appName with a line break would
+// inject fields into the deb control and Arch .PKGINFO lines the
+// packages write it on raw, so the catalog name is refused like the
+// nsgo.yaml name is.
+func TestCatalogAppNameLineBreaks(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{
+		{"newline injection", "Foo\ndepend = evilpkg"},
+		{"carriage return", "Foo\rBar"},
+		{"line separator", "Foo\u2028Bar"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"locales/en.yaml": "appName: " + strconv.Quote(tc.text) + "\n"})
+			p := &project{Dir: dir, Name: "App", ID: "dev.nsgo.test.deb", Version: "1.0.0"}
+			p.I18n.Dir, p.I18n.Source = filepath.Join(dir, "locales"), "en"
+			if _, err := p.displayName(); err == nil || !strings.Contains(err.Error(), "appName") {
+				t.Fatalf("displayName error = %v, want refusal mentioning appName", err)
+			}
+		})
 	}
 }

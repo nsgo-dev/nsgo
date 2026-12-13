@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // appNameKey is the message of the app's catalogs that names the app in
@@ -45,7 +47,14 @@ func catalogAppNames(c *catalog) (*appNames, error) {
 	n := &appNames{source: c.source, names: map[string]string{}}
 	for lang, f := range c.files {
 		if m := f.msgs[appNameKey]; m != nil {
-			n.names[lang] = constantText(m.parts)
+			text := constantText(m.parts)
+			// The packages write the name raw on its own metadata
+			// line (deb Description, Arch pkgdesc), as they do the
+			// nsgo.yaml name this one replaces: refuse line breaks.
+			if err := projectcfg.ValidateLinuxMaintainer("appName", text); err != nil {
+				return nil, err
+			}
+			n.names[lang] = text
 		}
 	}
 	return n, nil
