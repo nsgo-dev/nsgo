@@ -45,6 +45,9 @@ const (
 	treeScopeSubtree                           = 7
 )
 
+// uiaClientSetup bounds how long a test's UI Automation client takes to reach the window and register its handler, and to unregister it. On a hosted Windows runner IUIAutomation::ElementFromHandle has stalled for 1.8 to 8.5 seconds while the window's thread kept serving its messages, each time while Windows Defender was updating its signatures about ten minutes after the runner booted, and for over 20 seconds in a failed run; the stall is the system's, so the bound only has to catch a client that never gets there.
+const uiaClientSetup = time.Minute
+
 // propertyEvent is one property-changed event a client heard: the property and its new value.
 type propertyEvent struct {
 	property int32
@@ -187,7 +190,7 @@ func TestUIAPropertyChangedEvents(t *testing.T) {
 		close(stop)
 		select {
 		case <-stopped:
-		case <-time.After(10 * time.Second):
+		case <-time.After(uiaClientSetup):
 			t.Error("the client did not remove its handler")
 		}
 	}()
@@ -196,7 +199,7 @@ func TestUIAPropertyChangedEvents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(uiaClientSetup):
 		t.Fatal("the client did not start listening")
 	}
 
@@ -361,7 +364,7 @@ func TestUIANotificationEvent(t *testing.T) {
 		close(stop)
 		select {
 		case <-stopped:
-		case <-time.After(10 * time.Second):
+		case <-time.After(uiaClientSetup):
 			t.Error("the client did not remove its handler")
 		}
 	}()
@@ -370,7 +373,7 @@ func TestUIANotificationEvent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(uiaClientSetup):
 		t.Fatal("the client did not start listening")
 	}
 
@@ -480,7 +483,7 @@ func TestUIANotificationOutOfProcess(t *testing.T) {
 				if strings.HasPrefix(line, "UIA_ERR ") {
 					t.Fatalf("external client failed: %s", line)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(uiaClientSetup):
 				t.Fatal("external client did not become ready")
 			}
 
