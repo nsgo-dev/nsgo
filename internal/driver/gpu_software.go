@@ -209,6 +209,13 @@ type softWorkItem struct {
 	stop  bool
 }
 
+// A completion keeps only what the owner must deliver, never the submitted frame.
+type softCompletion struct {
+	readbacks []GPUSoftReadback
+	sources   []GPUSoftTextureSource
+	err       error
+}
+
 type softComputePipeline struct {
 	desc GPUComputePipelineDesc
 	prog *softProgram
@@ -245,11 +252,13 @@ type GPUSoftwareDevice struct {
 	labels      map[GPUID]string
 	lastErr     error
 
-	// Optional pipelined worker goroutine and frame lifecycle hooks.
-	pipelined        bool
-	queue            chan softWorkItem
-	workerDone       chan struct{}
-	inFlightWG       sync.WaitGroup
+	// queueMu orders sends, drains and shutdown. The worker never takes it:
+	// a sender may be waiting for space, or a drain for the worker itself.
+	queueMu    sync.Mutex
+	queue      chan softWorkItem
+	inFlightWG sync.WaitGroup
+	completed  []softCompletion // worker-owned until inFlightWG.Wait returns
+
 	beforePass       func(GPUFrame)
 	afterFrame       func(GPUFrame)
 	onReadbacks      func([]GPUSoftReadback, error)
@@ -310,32 +319,18 @@ func (d *GPUSoftwareDevice) FramesInFlight() int {
 // SetPipelined toggles background GPU-worker execution. When enabled, Submit
 // enqueues frames onto a dedicated GPU worker goroutine and returns immediately,
 // allowing the caller to overlap CPU frame N+1 ring-buffer writes with GPU frame N
-// rasterization while frame-slot fences guard slot reuse.
+// rasterization while frame-slot fences guard slot reuse. Disabling the worker
+// delivers any outstanding completions on the caller, as WaitIdle does.
 func (d *GPUSoftwareDevice) SetPipelined(enabled bool) {
-	d.mu.Lock()
-	if d.pipelined == enabled {
-		d.mu.Unlock()
+	if !enabled {
+		d.drain(true)
 		return
 	}
-	if enabled {
-		q := make(chan softWorkItem, 32)
-		done := make(chan struct{}, 1)
-		d.queue = q
-		d.workerDone = done
-		d.pipelined = true
-		d.mu.Unlock()
-		go d.workerLoop(q, done)
-		return
-	}
-	q := d.queue
-	done := d.workerDone
-	d.queue = nil
-	d.workerDone = nil
-	d.pipelined = false
-	d.mu.Unlock()
-	if q != nil {
-		q <- softWorkItem{stop: true}
-		<-done
+	d.queueMu.Lock()
+	defer d.queueMu.Unlock()
+	if d.queue == nil {
+		d.queue = make(chan softWorkItem, 32)
+		go d.workerLoop(d.queue)
 	}
 }
 
@@ -349,22 +344,52 @@ func (d *GPUSoftwareDevice) SetFrameHooks(beforePass, afterFrame func(GPUFrame))
 	d.mu.Unlock()
 }
 
-// SetReadbackHandler installs an optional callback invoked with completed
-// readbacks or execution errors when running in pipelined mode.
+// SetReadbackHandler installs the callback that receives readbacks and
+// execution errors when the owner drains the pipelined worker.
 func (d *GPUSoftwareDevice) SetReadbackHandler(fn func([]GPUSoftReadback, error)) {
 	d.mu.Lock()
 	d.onReadbacks = fn
 	d.mu.Unlock()
 }
 
-// WaitIdle waits until all in-flight frames submitted in pipelined mode complete.
+// WaitIdle waits for queued frames and delivers their results on the caller.
 func (d *GPUSoftwareDevice) WaitIdle() {
+	d.drain(false)
+}
+
+func (d *GPUSoftwareDevice) drain(stop bool) {
+	d.queueMu.Lock()
+	if stop && d.queue != nil {
+		// Count the stop itself so shutdown also waits for an idle worker.
+		d.inFlightWG.Add(1)
+		d.queue <- softWorkItem{stop: true}
+		d.queue = nil
+	}
 	d.inFlightWG.Wait()
+	completed := d.completed
+	d.completed = nil
+	d.queueMu.Unlock()
+
+	// Detach the entire batch before calling out: a callback can submit
+	// another readback, wait for it or close the renderer.
+	if len(completed) == 0 {
+		return
+	}
+	d.mu.Lock()
+	onRB, onTS := d.onReadbacks, d.onTextureSources
+	d.mu.Unlock()
+	for _, c := range completed {
+		if onTS != nil && len(c.sources) > 0 {
+			onTS(c.sources)
+		}
+		if onRB != nil && (len(c.readbacks) > 0 || c.err != nil) {
+			onRB(c.readbacks, c.err)
+		}
+	}
 }
 
 // Close flushes pending work and stops any pipelined and raster worker goroutines.
 func (d *GPUSoftwareDevice) Close() {
-	d.WaitIdle()
 	d.SetPipelined(false)
 	d.mu.Lock()
 	pool := d.rasterPool
@@ -385,25 +410,14 @@ func (d *GPUSoftwareDevice) LastError() error {
 	return d.lastErr
 }
 
-func (d *GPUSoftwareDevice) workerLoop(q chan softWorkItem, done chan struct{}) {
-	defer func() { done <- struct{}{} }()
+func (d *GPUSoftwareDevice) workerLoop(q <-chan softWorkItem) {
 	for item := range q {
 		if item.stop {
+			d.inFlightWG.Done()
 			return
 		}
 		frame := item.frame
-		rbs, err := d.execFrame(frame)
-		d.mu.Lock()
-		onRB := d.onReadbacks
-		onTS := d.onTextureSources
-		ts := slices.Clone(d.lastTextureSources)
-		d.mu.Unlock()
-		if onTS != nil && len(ts) > 0 {
-			onTS(ts)
-		}
-		if onRB != nil && (len(rbs) > 0 || err != nil) {
-			onRB(rbs, err)
-		}
+		d.execFrame(frame, true)
 		if frame.OnComplete != nil {
 			frame.OnComplete()
 		}
@@ -530,44 +544,59 @@ func (d *GPUSoftwareDevice) SurfaceImage() *image.RGBA {
 // When SetPipelined(true) is active, Submit enqueues frame onto the GPU worker
 // goroutine and returns immediately without blocking the caller.
 func (d *GPUSoftwareDevice) Submit(frame GPUFrame) ([]GPUSoftReadback, error) {
-	d.mu.Lock()
-	if d.pipelined && d.queue != nil {
-		q := d.queue
+	d.queueMu.Lock()
+	if d.queue != nil {
 		d.inFlightWG.Add(1)
-		d.mu.Unlock()
-		q <- softWorkItem{frame: frame}
+		d.queue <- softWorkItem{frame: frame}
+		d.queueMu.Unlock()
 		return nil, nil
 	}
-	d.mu.Unlock()
+	d.queueMu.Unlock()
 
-	rbs, err := d.execFrame(frame)
+	rbs, err := d.execFrame(frame, false)
 	if frame.OnComplete != nil {
 		frame.OnComplete()
 	}
 	return rbs, err
 }
 
-func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error) {
+func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoftReadback, error) {
 	d.mu.Lock()
 	d.frameCount++
 	d.lastTimings = nil
-	d.lastTextureSources = nil
+	var sources []GPUSoftTextureSource
 	var readbacks []GPUSoftReadback
 	var err error
-	for _, op := range frame.Ops {
+	for i, op := range frame.Ops {
 		if op.Kind == GPUOpCreateTextureFromSource {
-			d.lastTextureSources = append(d.lastTextureSources, d.execCreateTextureFromSource(op))
+			sources = append(sources, d.execCreateTextureFromSource(op))
 			continue
 		}
 		var rb *GPUSoftReadback
 		rb, err = d.execOp(op)
 		if err != nil {
 			d.lastErr = err
+			// A failed upload must not strand later requests in the same batch.
+			for _, skipped := range frame.Ops[i+1:] {
+				switch skipped.Kind {
+				case GPUOpReadBuffer, GPUOpReadTexture:
+					readbacks = append(readbacks, GPUSoftReadback{ID: skipped.ReadbackID, Err: err.Error()})
+				case GPUOpCreateTextureFromSource:
+					if src := skipped.TextureSource; src != nil {
+						sources = append(sources, GPUSoftTextureSource{RequestID: src.RequestID, TextureID: skipped.ID, ErrorCode: GPUErrorFailed, Message: err.Error()})
+					}
+				}
+			}
 			break
 		}
 		if rb != nil {
 			readbacks = append(readbacks, *rb)
 		}
+	}
+	// Submit's synchronous caller must never pick up a worker's results.
+	d.lastTextureSources = nil
+	if !pipelined {
+		d.lastTextureSources = sources
 	}
 	beforeHook := d.beforePass
 	afterHook := d.afterFrame
@@ -628,6 +657,9 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 	d.mu.Unlock()
 	if afterHook != nil && len(frame.Passes) > 0 {
 		afterHook(frame)
+	}
+	if pipelined && (len(readbacks) > 0 || len(sources) > 0 || err != nil) {
+		d.completed = append(d.completed, softCompletion{readbacks: readbacks, sources: sources, err: err})
 	}
 	return readbacks, err
 }

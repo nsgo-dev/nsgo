@@ -139,7 +139,9 @@ func (r *SoftwareRenderer) Device() *Device { return r.dev }
 
 // SetPipelined enables or disables background GPU-worker execution on the
 // software renderer so CPU frame N+1 ring-buffer writes overlap with GPU
-// frame N rasterization, synchronized by FrameFence.
+// frame N rasterization, synchronized by FrameFence. By default, readback and
+// texture-source callbacks run inline. In pipelined mode call WaitIdle to
+// receive them. Disabling pipelining also delivers outstanding results.
 func (r *SoftwareRenderer) SetPipelined(enabled bool) {
 	r.soft.SetPipelined(enabled)
 }
@@ -158,12 +160,14 @@ func (r *SoftwareRenderer) SetFrameHooks(beforePass, afterFrame func(frameIndex 
 	r.soft.SetFrameHooks(bHook, aHook)
 }
 
-// WaitIdle blocks until all queued pipelined frames have completed.
+// WaitIdle waits for queued frames, then runs their readback and texture-source
+// callbacks on the calling goroutine. Callbacks may call WaitIdle or Close.
+// A readback submitted by a callback needs its own wait.
 func (r *SoftwareRenderer) WaitIdle() {
 	r.soft.WaitIdle()
 }
 
-// Close flushes pending work and stops any pipelined worker goroutine.
+// Close stops the worker and delivers outstanding results on the caller.
 func (r *SoftwareRenderer) Close() {
 	r.soft.Close()
 }

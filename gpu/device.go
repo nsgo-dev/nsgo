@@ -33,6 +33,11 @@ type pendingTextureSource struct {
 // Device owns persistent GPU resources and submits recorded command buffers
 // for one mounted gpu.View, or a standalone SoftwareRenderer or HardwareRenderer.
 // All methods are called on the engine goroutine, or the renderer's goroutine.
+//
+// Readbacks and decoded texture sources reach a view on the engine goroutine.
+// On a standalone renderer, call the renderer's WaitIdle to receive results on
+// the calling goroutine. The default, non-pipelined SoftwareRenderer delivers
+// them inline, as do validation errors on every device.
 type Device struct {
 	surf       *core.GPUSurface
 	submitFn   func(driver.GPUFrame)
@@ -2442,9 +2447,8 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 // CreateTextureFromSource asynchronously loads and decodes src with the
 // platform's image decoder (ImageBitmap on the web, CGImageSource on Apple,
 // BitmapFactory on Android, imagedecode on Windows and Linux) and invokes done
-// with the resulting 2D Texture on the engine goroutine, or in a
-// HardwareRenderer's WaitIdle. Sources with Pixels upload synchronously on the
-// existing path.
+// with the resulting 2D Texture as described on Device. Sources with Pixels
+// upload synchronously.
 //
 // Set TextureDesc.Format to FormatRGBA8Unorm (default when FormatUndefined) or
 // FormatRGBA8UnormSRGB (or BGRA8 equivalents where supported), TextureDesc.AlphaMode
@@ -4904,7 +4908,7 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 }
 
 // ReadTexture asynchronously copies region of tex back to CPU bytes and
-// invokes fn on the engine goroutine, or in a HardwareRenderer's WaitIdle.
+// invokes fn as described on Device.
 //
 // The bytes run top row first, a pixel after another with no row padding, in the same layout on every backend for these formats: the 8-bit RGBA and BGRA formats as four bytes R, G, B, A; FormatRGBA16Float as four little-endian half floats; FormatRGBA32Float as four little-endian float32s; FormatR32Float as one; and FormatRG11B10Float and FormatRGB10A2Unorm as the little-endian uint32 they pack. Metal refuses other formats; for FormatR8Unorm and FormatRG8Unorm, Direct3D 11 returns the bytes the texture stores, and OpenGL and the software GPU four bytes RGBA. The software GPU reads a depth texture back as a little-endian float32 per texel.
 func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []byte, err error)) {
@@ -4947,7 +4951,7 @@ func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []
 	d.flushOpsOnly()
 }
 
-// ReadBuffer asynchronously copies size bytes from buf starting at offset back to CPU memory and invokes fn on the engine goroutine, or in a HardwareRenderer's WaitIdle. If size is 0, it reads from offset to the end of buf. buf must have UsageCopySrc. Buffer readback is part of the compute feature set: it returns ErrUnsupported when SupportsCompute() is false.
+// ReadBuffer asynchronously copies size bytes from buf starting at offset back to CPU memory and invokes fn as described on Device. If size is 0, it reads from offset to the end of buf. buf must have UsageCopySrc. Buffer readback is part of the compute feature set: it returns ErrUnsupported when SupportsCompute() is false.
 func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {
@@ -5003,8 +5007,7 @@ func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byt
 }
 
 // ReadSurface asynchronously copies the view's current swapchain color buffer
-// back to CPU RGBA bytes and invokes fn on the engine goroutine, or in a
-// HardwareRenderer's WaitIdle.
+// back to CPU RGBA bytes and invokes fn as described on Device.
 func (d *Device) ReadSurface(fn func(rgba []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {

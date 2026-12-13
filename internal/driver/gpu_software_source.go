@@ -28,15 +28,15 @@ type GPUSoftTextureSource struct {
 	Message    string
 }
 
-// SetTextureSourceHandler installs an optional callback invoked with completed
-// texture-source loads when running in pipelined mode.
+// SetTextureSourceHandler installs the callback that receives texture-source
+// loads when the owner drains the pipelined worker.
 func (d *GPUSoftwareDevice) SetTextureSourceHandler(fn func([]GPUSoftTextureSource)) {
 	d.mu.Lock()
 	d.onTextureSources = fn
 	d.mu.Unlock()
 }
 
-// LastTextureSources returns the texture-source completions produced by the most recent Submit call.
+// LastTextureSources returns the most recent synchronous submission's texture-source completions.
 func (d *GPUSoftwareDevice) LastTextureSources() []GPUSoftTextureSource {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -140,6 +140,8 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 - `nsgotest.NoGPU()` tests the fallback without a GPU.
 - `nsgotest.TranslateShader` checks a shader compiles for every backend.
 
+On a standalone `gpu.SoftwareRenderer`, readbacks and decoded texture sources arrive inline by default. With `SetPipelined(true)`, call the renderer's `WaitIdle` to receive them on your goroutine, as with `gpu.HardwareRenderer`. Closing the renderer or switching pipelining off also delivers pending results. A frame fence alone does not run callbacks.
+
 ## Widgets and Live Activities
 
 `nsgotest.Widgets(true)` records what the app publishes; `app.Widgets()` reads the timelines, `app.WidgetTimeline(kind, config)` what a configured widget shows and `app.WidgetOptions(kind, parameter)` the options it offers. `nsgotest.LiveActivities(true)` records Live Activities; `app.LiveActivities()` reads them. Passing `false` tests the unavailable case.

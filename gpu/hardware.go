@@ -19,7 +19,7 @@ import (
 //	dev.ReadTexture(target, gpu.TextureRegion{}, func(rgba []byte, err error) { pixels = rgba })
 //	r.WaitIdle()
 //
-// The same code runs on a SoftwareRenderer, whose callbacks arrive before ReadTexture returns.
+// The same code runs on a SoftwareRenderer, whose callbacks arrive before ReadTexture returns unless pipelining is enabled.
 type HardwareRenderer struct {
 	backend driver.GPUHeadless
 	dev     *Device
