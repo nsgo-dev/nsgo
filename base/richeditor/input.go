@@ -505,9 +505,18 @@ func (v *rv) keys(cx *core.Scope) {
 	bind("enter", "Enter", nil)
 	bind("shift+enter", "Shift-Enter", nil)
 	bind("mod+enter", "Mod-Enter", nil)
-	bind("backspace", "Backspace", nil)
-	bind("shift+backspace", "Shift-Backspace", nil)
-	bind("delete", "Delete", nil)
+	// A key binding consumes the key even when no command handles it.
+	// Fall back to one grapheme, as for a native text command.
+	erase := func(dir int) func() {
+		return func() {
+			if v.s.Editable() && v.composing.GetUntracked() == "" {
+				v.deleteChar(dir)
+			}
+		}
+	}
+	bind("backspace", "Backspace", erase(-1))
+	bind("shift+backspace", "Shift-Backspace", erase(-1))
+	bind("delete", "Delete", erase(1))
 	bind(word+"+backspace", wordName+"-Backspace", func() { v.deleteWord(-1) })
 	bind(word+"+delete", wordName+"-Delete", func() { v.deleteWord(1) })
 	if apple {

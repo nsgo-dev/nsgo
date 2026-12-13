@@ -177,6 +177,39 @@ func TestViewReplacingSelectionWithComposition(t *testing.T) {
 	}
 }
 
+func TestViewDeleteKeys(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		at   int
+		want string
+	}{
+		{"backspace", 11, "first\n\nA😀B\n\nlast"},
+		{"shift+backspace", 11, "first\n\nA😀B\n\nlast"},
+		{"delete", 11, "first\n\nAe\u0301B\n\nlast"},
+		{"backspace", 8, "firstAe\u0301😀B\n\nlast"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			s := session(t, "first\n\nAe\u0301😀B\n\nlast")
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+			app.Post(func() {
+				st := s.State()
+				s.Dispatch(st.Tr().SetSelection(richeditor.TextSelectionAt(st.Doc, tc.at, tc.at)))
+			})
+			app.Settle()
+			app.Key(tc.key)
+			if got := s.Text(); got != tc.want {
+				t.Fatalf("after %s: got %q, want %q", tc.key, got, tc.want)
+			}
+			app.Post(func() { s.SetEditable(false) })
+			app.Settle()
+			app.Key(tc.key)
+			if got := s.Text(); got != tc.want {
+				t.Fatalf("read-only edit left %q", got)
+			}
+		})
+	}
+}
+
 func TestViewPressesAndWords(t *testing.T) {
 	s := session(t, "one two three\n\nsecond line\n")
 	app := nsgotest.Start(t, view(s), desktop())
