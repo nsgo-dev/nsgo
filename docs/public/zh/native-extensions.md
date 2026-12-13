@@ -5,7 +5,7 @@ group: 工具链
 order: 61
 ---
 
-macOS、Windows 和 Linux 上的 NSGo 桌面应用可以通过 `nativeext` 包在运行时将已编译的原生扩展加载到宿主进程中。它与 [NSGo TSX](extensions.md#插件)（签名沙箱扩展包）和 [`nsgo-natives.yaml`](native-libraries.md)（构建时打包的原生库）互补，适用于无需 WebAssembly 或子进程的桌面原生插件场景。
+macOS、Windows 和 Linux 上的 NSGo 桌面应用可以通过 `nativeext` 包在运行时将已编译的原生扩展加载到宿主进程中。它与 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx/blob/main/docs/public/zh/packages.md)（签名沙箱扩展包）和 [`nsgo-natives.yaml`](native-libraries.md)（构建时打包的原生库）互补，适用于无需 WebAssembly 或子进程的桌面原生插件场景。
 
 在 iOS、tvOS、watchOS、Android、Web、HarmonyOS 和小程序上，`nativeext` 可以正常编译，`nativeext.Supported` 为 `false`，所有加载接口均返回 `nativeext.ErrUnsupported`。
 
@@ -95,6 +95,12 @@ if err := ext.Activate(); err != nil {
 ```
 
 渲染和视图生命周期始终由宿主掌控：扩展通过宿主服务注册声明式 UI 贡献数据和命令回调，由宿主应用使用常规 `core` 与 `ui` 组件渲染。完整可运行的宿主与 C 扩展例子见 [`examples/nativeext`](https://github.com/nsgo-dev/nsgo/tree/main/examples/nativeext)。
+
+## 调用扩展
+
+`ext.Invoke("list", input)` 和 `callback.Invoke(input)` 先为返回值分配 4 KiB。若扩展报告需要更大的缓冲区且不超过 16 MiB，宿主会重新执行一次完整调用。请仅用于可安全重复执行的操作。
+
+写入时可约定一个简短的回执，调用 `ext.InvokeOnce("save", input, 256)` 或 `callback.InvokeOnce(input, 256)`。最后一个参数指定为回执预留的字节数，上限为 16 MiB，无需回执时传零。宿主不会重试。即使 `errors.Is(err, nativeext.ErrBufferTooSmall)` 成立，写入也可能已成功。请在输入中携带请求 ID，再次提交前先查询执行结果。
 
 ## 生命周期与常驻重启语义
 

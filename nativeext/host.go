@@ -697,12 +697,23 @@ func (cb *Callback) Handle() Handle {
 // Invoke calls the extension's registered callback with input bytes and returns
 // a Go-owned copy of the extension's output bytes. Returns ErrInvalidHandle or
 // ErrInvalidState if the handle was released or the extension is no longer
-// active.
+// active. Like [Extension.Invoke], it can call the callback twice to grow
+// the output buffer. Use [Callback.InvokeOnce] for non-repeatable operations.
 func (cb *Callback) Invoke(input []byte) ([]byte, error) {
+	return cb.invoke(input, nil)
+}
+
+// InvokeOnce calls the callback at most once with outputSize bytes of
+// output space. The limits and error semantics match [Extension.InvokeOnce].
+func (cb *Callback) InvokeOnce(input []byte, outputSize int) ([]byte, error) {
+	return cb.invoke(input, &outputSize)
+}
+
+func (cb *Callback) invoke(input []byte, fixedSize *int) ([]byte, error) {
 	if cb == nil || cb.ext == nil || !cb.handle.Valid() {
 		return nil, ErrInvalidHandle
 	}
-	return cb.ext.invokeResourceCallback(cb.handle, input)
+	return cb.ext.invokeResourceCallback(cb.handle, input, fixedSize)
 }
 
 // Extension represents a single loaded desktop native extension module.
@@ -835,6 +846,18 @@ func (e *Extension) Close() error {
 
 // Invoke calls the extension's optional descriptor.invoke method directly while
 // e is in StateActive, returning a Go-owned copy of the output bytes.
+// If the extension reports that it needs more than the initial 4 KiB,
+// Invoke retries once with the requested size up to 16 MiB. Use
+// [Extension.InvokeOnce] for operations that cannot safely run twice.
 func (e *Extension) Invoke(method string, input []byte) ([]byte, error) {
-	return e.invokeDirectNative(method, input)
+	return e.invokeDirectNative(method, input, nil)
+}
+
+// InvokeOnce calls the method at most once with outputSize bytes of output
+// space, returning a Go-owned copy of the result. Use zero for no reply.
+// Sizes outside 0 through 16 MiB fail with StatusInvalidArg before the call.
+// An error such as [ErrBufferTooSmall] can follow a successful write.
+// Check its outcome before submitting the operation again.
+func (e *Extension) InvokeOnce(method string, input []byte, outputSize int) ([]byte, error) {
+	return e.invokeDirectNative(method, input, &outputSize)
 }

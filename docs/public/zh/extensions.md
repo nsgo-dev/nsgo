@@ -5,6 +5,8 @@ group: 工具链
 order: 60
 ---
 
+本页介绍 `nsgo` 命令行工具的扩展机制。应用在运行时加载函数和视图可使用[签名 TSX 包](https://github.com/nsgo-dev/nsgo-tsx/blob/main/docs/public/zh/packages.md)，加载受信任的桌面动态库可使用[原生扩展](native-extensions.md)。
+
 ## 扩展命令
 
 `X` 不是内置命令时，`nsgo X` 运行扩展命令，就像 git 和 cargo 那样：

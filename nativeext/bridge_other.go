@@ -30,10 +30,10 @@ func (e *Extension) bindResource(_ uint32, _, _, _ uintptr, _ func()) (Handle, *
 	return InvalidHandle, nil, ErrUnsupported
 }
 
-func (e *Extension) invokeResourceCallback(_ Handle, _ []byte) ([]byte, error) {
+func (e *Extension) invokeResourceCallback(_ Handle, _ []byte, _ *int) ([]byte, error) {
 	return nil, ErrUnsupported
 }
 
-func (e *Extension) invokeDirectNative(_ string, _ []byte) ([]byte, error) {
+func (e *Extension) invokeDirectNative(_ string, _ []byte, _ *int) ([]byte, error) {
 	return nil, ErrUnsupported
 }

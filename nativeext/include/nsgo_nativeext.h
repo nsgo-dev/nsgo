@@ -13,7 +13,8 @@
  *    call that receives them. Either side must copy bytes it retains past return.
  *  - Output buffers (nsgo_nativeext_buffer_v1) are caller-owned. If the output
  *    exceeds cap, the callee sets len to the required byte count and returns
- *    NSGO_NATIVEEXT_ERR_BUFFER_TOO_SMALL.
+ *    NSGO_NATIVEEXT_ERR_BUFFER_TOO_SMALL. The Go host's Invoke may then
+ *    repeat the method or callback once. Use InvokeOnce for writes.
  *  - The nsgo_nativeext_host_v1 table passed to initialize remains pinned in
  *    memory for the lifetime of the loaded module; extensions may also copy it
  *    by value. All host function pointers take host_handle as their first

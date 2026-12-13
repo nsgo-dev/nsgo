@@ -16,7 +16,7 @@ import (
 
 const (
 	initialInvokeBufSize = 4096
-	maxInvokeBufSize     = 16 << 20 // 16 MiB cap on automatic retry growth
+	maxInvokeBufSize     = 16 << 20 // 16 MiB cap on output buffers
 )
 
 // C ABI mirror structs matching include/nsgo_nativeext.h byte-for-byte.
@@ -748,7 +748,7 @@ func (e *Extension) bindResource(kind uint32, cbFn, relFn, userData uintptr, onR
 	return h, cb, nil
 }
 
-func (e *Extension) invokeResourceCallback(handle Handle, input []byte) ([]byte, error) {
+func (e *Extension) invokeResourceCallback(handle Handle, input []byte, fixedSize *int) ([]byte, error) {
 	e.mu.Lock()
 	if e.state != StateActive {
 		st := e.state
@@ -762,51 +762,13 @@ func (e *Extension) invokeResourceCallback(handle Handle, input []byte) ([]byte,
 		return nil, ErrInvalidHandle
 	}
 
-	buf := make([]byte, initialInvokeBufSize)
-	for attempt := range 2 {
-		var pinner runtime.Pinner
-		inPtr, inLen := pinBytes(&pinner, input)
-		cIn := cBytesV1{ptr: inPtr, len: inLen}
-		pinner.Pin(&cIn)
-		outPtr, outCap := pinBytes(&pinner, buf)
-		cOut := cBufferV1{ptr: outPtr, cap: outCap}
-		pinner.Pin(&cOut)
-		var status Status
-		e.host.runOnEngineCall(func() {
-			res := callNative(
-				r.callback,
-				uintptr(instance),
-				uintptr(handle),
-				uintptr(unsafe.Pointer(&cIn)),
-				uintptr(unsafe.Pointer(&cOut)),
-				r.userData,
-			)
-			status = Status(int32(res))
-		})
-		pinner.Unpin()
-		runtime.KeepAlive(input)
-		runtime.KeepAlive(&cIn)
-		runtime.KeepAlive(buf)
-		runtime.KeepAlive(&cOut)
-
-		if status == StatusOK {
-			if cOut.len > cOut.cap {
-				return nil, &StatusError{Op: "callback", Status: StatusInternal}
-			}
-			out := make([]byte, int(cOut.len))
-			copy(out, buf[:int(cOut.len)])
-			return out, nil
-		}
-		if status == StatusBufferTooSmall && attempt == 0 && cOut.len > uint64(len(buf)) && cOut.len <= maxInvokeBufSize {
-			buf = make([]byte, int(cOut.len))
-			continue
-		}
-		return nil, &StatusError{Op: "callback", Status: status}
-	}
-	return nil, &StatusError{Op: "callback", Status: StatusBufferTooSmall}
+	return e.host.invokeWithOutput("callback", input, fixedSize, func(_ *runtime.Pinner, in *cBytesV1, out *cBufferV1) uintptr {
+		return callNative(r.callback, uintptr(instance), uintptr(handle),
+			uintptr(unsafe.Pointer(in)), uintptr(unsafe.Pointer(out)), r.userData)
+	})
 }
 
-func (e *Extension) invokeDirectNative(method string, input []byte) ([]byte, error) {
+func (e *Extension) invokeDirectNative(method string, input []byte, fixedSize *int) ([]byte, error) {
 	e.mu.Lock()
 	if e.state != StateActive {
 		st := e.state
@@ -820,53 +782,58 @@ func (e *Extension) invokeDirectNative(method string, input []byte) ([]byte, err
 		return nil, ErrUnsupported
 	}
 
-	methodBytes := []byte(method)
-	buf := make([]byte, initialInvokeBufSize)
-	for attempt := range 2 {
+	return e.host.invokeWithOutput("invoke", input, fixedSize, func(p *runtime.Pinner, in *cBytesV1, out *cBufferV1) uintptr {
+		ptr, n := pinBytes(p, []byte(method))
+		m := cBytesV1{ptr: ptr, len: n}
+		p.Pin(&m)
+		return callNative(fnInvoke, uintptr(instance), uintptr(unsafe.Pointer(&m)),
+			uintptr(unsafe.Pointer(in)), uintptr(unsafe.Pointer(out)))
+	})
+}
+
+// A nil fixedSize lets Invoke grow the output buffer by repeating the call.
+// InvokeOnce always supplies a size, including zero for an empty reply.
+func (h *Host) invokeWithOutput(op string, input []byte, fixedSize *int, call func(*runtime.Pinner, *cBytesV1, *cBufferV1) uintptr) ([]byte, error) {
+	size := initialInvokeBufSize
+	if fixedSize != nil {
+		size = *fixedSize
+		if size < 0 || size > maxInvokeBufSize {
+			return nil, &StatusError{Op: op, Status: StatusInvalidArg}
+		}
+	}
+	retry := fixedSize == nil
+	for {
 		var pinner runtime.Pinner
-		mPtr, mLen := pinBytes(&pinner, methodBytes)
-		cMethod := cBytesV1{ptr: mPtr, len: mLen}
-		pinner.Pin(&cMethod)
 		inPtr, inLen := pinBytes(&pinner, input)
-		cIn := cBytesV1{ptr: inPtr, len: inLen}
-		pinner.Pin(&cIn)
+		in := cBytesV1{ptr: inPtr, len: inLen}
+		pinner.Pin(&in)
+		buf := make([]byte, size)
 		outPtr, outCap := pinBytes(&pinner, buf)
-		cOut := cBufferV1{ptr: outPtr, cap: outCap}
-		pinner.Pin(&cOut)
+		out := cBufferV1{ptr: outPtr, cap: outCap}
+		pinner.Pin(&out)
 		var status Status
-		e.host.runOnEngineCall(func() {
-			res := callNative(
-				fnInvoke,
-				uintptr(instance),
-				uintptr(unsafe.Pointer(&cMethod)),
-				uintptr(unsafe.Pointer(&cIn)),
-				uintptr(unsafe.Pointer(&cOut)),
-			)
-			status = Status(int32(res))
+		h.runOnEngineCall(func() {
+			status = Status(int32(call(&pinner, &in, &out)))
 		})
 		pinner.Unpin()
-		runtime.KeepAlive(methodBytes)
-		runtime.KeepAlive(&cMethod)
 		runtime.KeepAlive(input)
-		runtime.KeepAlive(&cIn)
 		runtime.KeepAlive(buf)
-		runtime.KeepAlive(&cOut)
 
 		if status == StatusOK {
-			if cOut.len > cOut.cap {
-				return nil, &StatusError{Op: "invoke", Status: StatusInternal}
+			if out.len > outCap || out.len > out.cap {
+				return nil, &StatusError{Op: op, Status: StatusInternal}
 			}
-			out := make([]byte, int(cOut.len))
-			copy(out, buf[:int(cOut.len)])
-			return out, nil
+			result := make([]byte, int(out.len))
+			copy(result, buf)
+			return result, nil
 		}
-		if status == StatusBufferTooSmall && attempt == 0 && cOut.len > uint64(len(buf)) && cOut.len <= maxInvokeBufSize {
-			buf = make([]byte, int(cOut.len))
+		if retry && status == StatusBufferTooSmall && out.len > outCap && out.len <= maxInvokeBufSize {
+			size = int(out.len)
+			retry = false
 			continue
 		}
-		return nil, &StatusError{Op: "invoke", Status: status}
+		return nil, &StatusError{Op: op, Status: status}
 	}
-	return nil, &StatusError{Op: "invoke", Status: StatusBufferTooSmall}
 }
 
 func (e *Extension) runPostedTask(taskID uint64) {

@@ -5,7 +5,7 @@ group: Toolchain
 order: 61
 ---
 
-Desktop NSGo apps on macOS, Windows, and Linux can load compiled native extensions into the host process at runtime through package `nativeext`. It complements [NSGo TSX](extensions.md#plugins) (signed, sandboxed packages) and [`nsgo-natives.yaml`](native-libraries.md) (compile-time bundled libraries) when a desktop app needs runtime-loaded native plugins without WebAssembly or a child process.
+Desktop NSGo apps on macOS, Windows, and Linux can load compiled native extensions into the host process at runtime through package `nativeext`. It complements [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx/blob/main/docs/public/en/packages.md) (signed, sandboxed packages) and [`nsgo-natives.yaml`](native-libraries.md) (compile-time bundled libraries) when a desktop app needs runtime-loaded native plugins without WebAssembly or a child process.
 
 On iOS, tvOS, watchOS, Android, the web, HarmonyOS, and mini programs, `nativeext` builds cleanly with `nativeext.Supported == false` and returns `nativeext.ErrUnsupported`.
 
@@ -95,6 +95,12 @@ if err := ext.Activate(); err != nil {
 ```
 
 Keep rendering and view lifecycle under host control: extensions register declarative UI contribution data and command callbacks through host services, and your NSGo app renders them with ordinary `core` and `ui` components. See [`examples/nativeext`](https://github.com/nsgo-dev/nsgo/tree/main/examples/nativeext) for a complete runnable host and C plugin example.
+
+## Call an extension
+
+`ext.Invoke("list", input)` and `callback.Invoke(input)` start with 4 KiB of output space. If the extension reports a larger required size up to 16 MiB, the host repeats the entire call once. Use these methods for operations that are safe to repeat.
+
+For a write, agree on a small receipt and call `ext.InvokeOnce("save", input, 256)` or `callback.InvokeOnce(input, 256)`. The last argument reserves that many bytes for the reply, from zero for no reply through 16 MiB. The host never retries. Even when `errors.Is(err, nativeext.ErrBufferTooSmall)`, the write may already have succeeded. Include a request ID in the input and check the outcome before trying again.
 
 ## Lifecycle and restart semantics
 

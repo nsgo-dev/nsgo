@@ -5,6 +5,8 @@ group: Toolchain
 order: 60
 ---
 
+This page covers the `nsgo` command line. For plugins an app loads at runtime, see [signed TSX packages](https://github.com/nsgo-dev/nsgo-tsx/blob/main/docs/public/en/packages.md) for functions and views or [native extensions](native-extensions.md) for trusted desktop libraries.
+
 ## Extensions
 
 `nsgo X` runs an extension when `X` is not a built-in command, as git and cargo do:
