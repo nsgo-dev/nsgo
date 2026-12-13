@@ -340,6 +340,7 @@ type web struct {
 	scroll        uintptr                      // capture scroll controller for NoScroll pages
 	ruling        bool                         // WebKit compiles WebConfig.Subresources' filter, which loads wait for
 	proxyErr      error                        // non-nil when WebConfig.Proxy is invalid; loadWeb reports OnError instead of connecting directly
+	recovery      driver.WebRecovery           // whether the page loads again when the web process ends
 
 	lastNavigation   driver.WebNavigation
 	navigationQueued bool
@@ -555,6 +556,7 @@ func (w *window) makeWeb(v *view) {
 	w.host(v, &wv.hosted, wv.widget, true)
 	w.connect(v, wv.widget, "load-changed", cbWebLoadChanged)
 	w.connect(v, wv.widget, "load-failed", cbWebLoadFailed)
+	w.connect(v, wv.widget, "web-process-terminated", cbWebProcessTerminated)
 	w.connect(v, wv.widget, "notify::uri", cbWebNavigationChanged)
 	w.connect(v, wv.widget, "notify::title", cbWebNavigationChanged)
 	w.connect(v, webkitWebViewGetBackForwardList(wv.widget), "changed", cbWebHistoryChanged)
@@ -1314,6 +1316,7 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 			v.web.lastNavigation = webNavigation(v, goString(webkitWebViewGetURI(page)), false)
 			return
 		}
+		v.web.recovery.Loaded()
 		w.navigated(v, false, driver.EventLoad)
 	}
 }
@@ -1330,6 +1333,27 @@ func webResourceStartedCallback(page, resource, request, data uintptr) {
 	}
 	v.web.uriPending = false
 	w.navigatedTo(v, uri, true, driver.EventLoadStart)
+}
+
+// webTerminationReasons are WebKitWebProcessTerminationReason's values in words.
+var webTerminationReasons = [...]string{"it crashed", "it exceeded its memory limit", "the app terminated it"}
+
+// webProcessTerminatedCallback reports that the web process rendering the page ended (web-process-terminated): it crashed, exceeded its memory limit or, by webkit_web_view_terminate_web_process, which NSGo itself never calls, was ended by the app, so each is reported. WebKit leaves the view blank and starts a new web process for its next load, so the view loads the page again as its WebReload does, unless the process ended again before that page loaded.
+func webProcessTerminatedCallback(page uintptr, reason uint32, data uintptr) {
+	w, v := webOf(data, page)
+	if v == nil {
+		return
+	}
+	words := ""
+	if int(reason) < len(webTerminationReasons) {
+		words = webTerminationReasons[reason]
+	}
+	ev := driver.WebProcessGoneEvent(goString(webkitWebViewGetURI(page)), "WebKitWebProcessTerminationReason", int(reason), words)
+	ev.ID = v.id
+	w.report(v, ev)
+	if v.web.recovery.Gone() {
+		w.webCommand(v, driver.WebReload, "", nil)
+	}
 }
 
 // gError is GLib's GError.

@@ -51,6 +51,7 @@ var (
 
 	cbWebLoadChanged         uintptr
 	cbWebLoadFailed          uintptr
+	cbWebProcessTerminated   uintptr
 	cbWebNavigationChanged   uintptr
 	cbWebHistoryChanged      uintptr
 	cbWebResourceStarted     uintptr

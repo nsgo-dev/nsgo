@@ -153,6 +153,7 @@ func (*window) EnableWebView() {
 	webOnce.Do(func() {
 		cbWebLoadChanged = newCallback(webLoadChangedCallback)
 		cbWebLoadFailed = newCallback(webLoadFailedCallback)
+		cbWebProcessTerminated = newCallback(webProcessTerminatedCallback)
 		cbWebNavigationChanged = newCallback(webNavigationChangedCallback)
 		cbWebHistoryChanged = newCallback(webHistoryChangedCallback)
 		cbWebResourceStarted = newCallback(webResourceStartedCallback)
