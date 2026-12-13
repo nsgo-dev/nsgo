@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -465,4 +466,90 @@ func TestApproxTextLongWordBreaking(t *testing.T) {
 	}
 	l.Release()
 	p.Release()
+}
+
+// TestBuildApproxCaretsUTF16Offsets: caret line starts, ends, and
+// clusters count UTF-16 units across line boundaries, surrogate
+// pairs included. Pins the offsets a running-cursor count must
+// reproduce exactly (the count itself is not rescanned per line).
+func TestBuildApproxCaretsUTF16Offsets(t *testing.T) {
+	text := "😀a\né\nab" // bytes: 😀=4, a=1, \n=1, é=2, \n=1, a=1, b=1
+	lines := []approxLine{
+		{start: 0, end: 5},
+		{start: 6, end: 8},
+		{start: 9, end: 11},
+	}
+	got := buildApproxCarets(text, 10, nil, lines, []TextLine{{}, {}, {}})
+	wantStarts := []int{0, 4, 6}
+	wantEnds := []int{4, 6, 8}
+	for i, cl := range got {
+		if cl.Start != wantStarts[i] || cl.End != wantEnds[i] {
+			t.Errorf("line %d = [%d,%d), want [%d,%d)", i, cl.Start, cl.End, wantStarts[i], wantEnds[i])
+		}
+	}
+	wantClusters := [][]driver.CaretCluster{
+		{{Start: 0, End: 2}, {Start: 2, End: 3}},
+		{{Start: 4, End: 5}},
+		{{Start: 6, End: 7}, {Start: 7, End: 8}},
+	}
+	for i, cl := range got {
+		if len(cl.Clusters) != len(wantClusters[i]) {
+			t.Fatalf("line %d clusters = %d, want %d", i, len(cl.Clusters), len(wantClusters[i]))
+		}
+		for j, c := range cl.Clusters {
+			if c.Start != wantClusters[i][j].Start || c.End != wantClusters[i][j].End {
+				t.Errorf("line %d cluster %d = [%d,%d), want [%d,%d)", i, j, c.Start, c.End, wantClusters[i][j].Start, wantClusters[i][j].End)
+			}
+		}
+	}
+}
+
+// TestBuildApproxCaretsLeadingSpaces: when leading spaces are skipped,
+// the first line's caret range still starts at 0, but its clusters
+// count from the first word's offset.
+func TestBuildApproxCaretsLeadingSpaces(t *testing.T) {
+	text := "  hello"
+	lines := []approxLine{{start: 2, end: 7}}
+	got := buildApproxCarets(text, 10, nil, lines, []TextLine{{}})
+	cl := got[0]
+	if cl.Start != 0 || cl.End != 7 {
+		t.Fatalf("line = [%d,%d), want [0,7)", cl.Start, cl.End)
+	}
+	for j, c := range cl.Clusters {
+		if c.Start != j+2 || c.End != j+3 {
+			t.Errorf("cluster %d = [%d,%d), want [%d,%d)", j, c.Start, c.End, j+2, j+3)
+		}
+	}
+}
+
+// TestAppendLinesBreaksAtRuneBoundaries: breaking a long word cuts
+// between runes even when the word holds invalid UTF-8 (a 1-byte
+// error must not be sized as the 3-byte RuneError), so every line
+// boundary is a decode boundary of the text.
+func TestAppendLinesBreaksAtRuneBoundaries(t *testing.T) {
+	text := "\xff😀😀😀x"
+	a := approxText{t: driver.AttributedText{Text: text, Style: driver.TextStyle{Font: Font{Size: 10}}}}
+	lines := a.appendLines(nil, 6) // one 6-wide character per line
+	boundaries := map[int]bool{0: true, len(text): true}
+	for off := 0; off < len(text); {
+		_, size := utf8.DecodeRuneInString(text[off:])
+		off += size
+		boundaries[off] = true
+	}
+	for i, line := range lines {
+		if !boundaries[line.start] || !boundaries[line.end] {
+			t.Errorf("line %d = bytes [%d,%d), not rune boundaries", i, line.start, line.end)
+		}
+	}
+	// measureLines breaks the same word the same way. On "\xff😀x"
+	// the old RuneLen sizing merged the first two runes into one
+	// mid-rune chunk (2 lines); decoded sizes give one line per
+	// rune (3 lines), which also pins measureLines' own loop.
+	b := approxText{t: driver.AttributedText{Text: "\xff😀x", Style: driver.TextStyle{Font: Font{Size: 10}}}}
+	if got, want := b.measureLines(6).Height, 3*b.lineHeight(); got != want {
+		t.Errorf("measureLines(\\xff😀x) height = %v, want %v (one line per rune)", got, want)
+	}
+	if got := len(b.appendLines(nil, 6)); got != 3 {
+		t.Errorf("appendLines(\\xff😀x) = %d lines, want 3", got)
+	}
 }
