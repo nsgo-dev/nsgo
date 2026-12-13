@@ -337,3 +337,209 @@ func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 		t.Fatal("the panel stayed after its overlay closed")
 	}
 }
+
+// Opening an anchored overlay panel without AutoFocus must not spontaneously
+// focus the first focusable child or emit EventFocus, while explicit focus,
+// key-view navigation, and AutoFocus inputs inside the panel continue to work.
+func TestOverlayPanelDoesNotAutoFocus(t *testing.T) {
+	onMain(func() { overlayPanelDoesNotAutoFocus(t) })
+}
+
+func overlayPanelDoesNotAutoFocus(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+
+	var (
+		scope             *core.Scope
+		openPlain         *core.Signal[bool]
+		openAutoFocus     *core.Signal[bool]
+		rowRef, row2Ref   core.Ref
+		plainInputRef     core.Ref
+		autoRowFocused    atomic.Int32
+		autoInputFocused  atomic.Int32
+		rowFocused        atomic.Int32
+		row2Focused       atomic.Int32
+		plainInputFocused atomic.Int32
+	)
+	ev := NewView(func(cx *core.Scope) core.Node {
+		scope = cx
+		openPlain = core.NewSignal(cx, false)
+		openAutoFocus = core.NewSignal(cx, false)
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
+			core.View{Ref: &trigger, TestID: "trigger", Role: core.RoleButton,
+				OnPress: func(core.PressEvent) { openPlain.Set(true) },
+				Style:   core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150), Width: core.Pt(80), Height: core.Pt(30)}},
+			core.Show{When: openPlain.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "plain-menu",
+					Style: core.Style{Width: core.Pt(160), Height: core.Pt(150), Background: core.RGB(0xeeeeee)},
+					Children: []core.Node{
+						core.View{Ref: &rowRef, TestID: "row", Role: core.RoleButton, Label: "First",
+							OnPress: func(core.PressEvent) {},
+							OnFocus: func() { rowFocused.Add(1) },
+							Style:   core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+						core.View{Ref: &row2Ref, TestID: "row2", Role: core.RoleButton, Label: "Second",
+							OnPress: func(core.PressEvent) {},
+							OnFocus: func() { row2Focused.Add(1) },
+							Style:   core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+						core.Input{Ref: &plainInputRef, TestID: "plain-input",
+							OnFocus: func() { plainInputFocused.Add(1) },
+							Style:   core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+					}}
+			}},
+			core.Show{When: openAutoFocus.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "auto-menu",
+					Style: core.Style{Width: core.Pt(160), Height: core.Pt(150), Background: core.RGB(0xeeeeee)},
+					Children: []core.Node{
+						core.View{TestID: "auto-row", Role: core.RoleButton, Label: "Action",
+							OnPress: func(core.PressEvent) {},
+							OnFocus: func() { autoRowFocused.Add(1) },
+							Style:   core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+						core.Input{AutoFocus: true, TestID: "auto-input",
+							OnFocus: func() { autoInputFocused.Add(1) },
+							Style:   core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+					}}
+			}},
+		}}
+	}, Options{Width: 300, Height: 200})
+	defer ev.Close()
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+
+	pump := func(cond func() bool) bool {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			if cond() {
+				return true
+			}
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+		return cond()
+	}
+	drain := func(d time.Duration) {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(d); time.Now().Before(deadline); {
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+	}
+	find := func(id string) *view {
+		for _, v := range ev.s.views {
+			if v != nil && v.viewProps().TestID == id {
+				return v
+			}
+		}
+		return nil
+	}
+
+	if !pump(func() bool { return ev.s.overlayAreaSent && find("trigger") != nil }) {
+		t.Fatal("overlay area was not sent")
+	}
+
+	// Open the plain overlay by clicking the trigger (opens on mouseUp when clicking() is false).
+	ts := &testSurface{s: ev.s, fixed: true}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = ts.Press(driver.Point{X: 40, Y: 165}, 0, driver.Modifiers{})
+	}()
+	if !pump(func() bool {
+		select {
+		case <-done:
+			return find("plain-menu") != nil && overlayPanelOf(find("plain-menu")) != nil
+		default:
+			return false
+		}
+	}) {
+		t.Fatal("plain overlay panel did not open on trigger press")
+	}
+	drain(50 * time.Millisecond)
+
+	p := overlayPanelOf(find("plain-menu"))
+	if got := p.panel.Send(sel("firstResponder")); got != p.panel {
+		t.Errorf("plain overlay panel firstResponder = %#x, want panel %#x (no spontaneous focus)", got, p.panel)
+	}
+	if p.focused {
+		t.Error("plain overlay panel marked focused without any focus request")
+	}
+	if rowFocused.Load() != 0 || row2Focused.Load() != 0 || plainInputFocused.Load() != 0 {
+		t.Errorf("spontaneous EventFocus on open: row=%d row2=%d input=%d, want all 0",
+			rowFocused.Load(), row2Focused.Load(), plainInputFocused.Load())
+	}
+
+	// Re-ordering the panel while unfocused must also not auto-focus a child.
+	p.panel.Send(sel("orderFront:"), objc.ID(0))
+	drain(30 * time.Millisecond)
+	if got := p.panel.Send(sel("firstResponder")); got != p.panel {
+		t.Errorf("after orderFront: panel firstResponder = %#x, want panel %#x", got, p.panel)
+	}
+	if rowFocused.Load() != 0 || row2Focused.Load() != 0 || plainInputFocused.Load() != 0 {
+		t.Errorf("spontaneous EventFocus after re-order: row=%d row2=%d input=%d, want all 0",
+			rowFocused.Load(), row2Focused.Load(), plainInputFocused.Load())
+	}
+
+	// Intentional programmatic focus and key-view navigation inside the panel must still work.
+	scope.Post(rowRef.Focus)
+	if !pump(func() bool { return rowFocused.Load() == 1 }) {
+		t.Fatalf("explicit Ref.Focus on row in overlay panel did not emit EventFocus (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+	}
+	if got, want := p.panel.Send(sel("firstResponder")), find("row").native; got != want {
+		t.Errorf("after Ref.Focus(row), panel firstResponder = %#x, want row %#x", got, want)
+	}
+	if !p.focused {
+		t.Error("after Ref.Focus(row), panel.focused = false, want true")
+	}
+
+	p.panel.Send(sel("recalculateKeyViewLoop"))
+	p.panel.Send(sel("selectNextKeyView:"), find("row").native)
+	if !pump(func() bool { return row2Focused.Load() == 1 }) {
+		t.Errorf("selectNextKeyView: in overlay panel did not focus row2 (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+	}
+
+	scope.Post(plainInputRef.Focus)
+	if !pump(func() bool { return plainInputFocused.Load() == 1 }) {
+		t.Errorf("explicit Ref.Focus on input in overlay panel did not emit EventFocus (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+	}
+
+	scope.Post(func() { openPlain.Set(false) })
+	if !pump(func() bool { return len(overlayPanels) == 0 }) {
+		t.Fatal("plain overlay panel did not close")
+	}
+
+	// Opening an overlay with an AutoFocus input must focus that input and not the pressable sibling before it.
+	scope.Post(func() { openAutoFocus.Set(true) })
+	if !pump(func() bool {
+		return find("auto-menu") != nil && overlayPanelOf(find("auto-menu")) != nil && autoInputFocused.Load() == 1
+	}) {
+		t.Fatalf("AutoFocus input in overlay panel did not receive EventFocus (autoInput=%d, autoRow=%d)",
+			autoInputFocused.Load(), autoRowFocused.Load())
+	}
+	drain(50 * time.Millisecond)
+	if autoRowFocused.Load() != 0 {
+		t.Errorf("pressable sibling before AutoFocus input received EventFocus %d times, want 0", autoRowFocused.Load())
+	}
+	ap := overlayPanelOf(find("auto-menu"))
+	if !ap.focused {
+		t.Error("AutoFocus overlay panel.focused = false, want true")
+	}
+
+	scope.Post(func() { openAutoFocus.Set(false) })
+	if !pump(func() bool { return len(overlayPanels) == 0 }) {
+		t.Fatal("AutoFocus overlay panel did not close")
+	}
+}

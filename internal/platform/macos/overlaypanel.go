@@ -59,6 +59,9 @@ type overlayPanel struct {
 	// focused says the panel's first responder has the surface's keyboard
 	// focus.
 	focused bool
+	// ordering suppresses AppKit's automatic initial key-view selection while
+	// the panel is being attached or ordered on screen.
+	ordering bool
 }
 
 // registerOverlayPanels registers the panel's and its host's classes.
@@ -70,6 +73,24 @@ func registerOverlayPanels() {
 	classOverlayPanel = register("NsgoOverlayPanel", apple.Class("NSPanel"), nil, []objc.MethodDef{
 		{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
 		{Cmd: sel("canBecomeMainWindow"), Fn: func(objc.ID, objc.SEL) bool { return false }},
+		// Ordering a panel whose firstResponder is still itself makes AppKit
+		// walk the key view loop and focus the first focusable child. Suppress
+		// that implicit focus so only explicit focus requests, AutoFocus,
+		// clicks or keyboard traversal move focus into the panel.
+		{Cmd: sel("orderWindow:relativeTo:"), Fn: func(self objc.ID, cmd objc.SEL, place int, other int) {
+			if p := overlayPanelOfWindow(self); p != nil && place != 0 {
+				prev := p.ordering
+				p.ordering = true
+				defer func() { p.ordering = prev }()
+			}
+			apple.Super(self, cmd, place, other)
+		}},
+		{Cmd: sel("makeFirstResponder:"), Fn: func(self objc.ID, cmd objc.SEL, responder objc.ID) bool {
+			if p := overlayPanelOfWindow(self); p != nil && p.ordering && responder != 0 && responder != self {
+				return false
+			}
+			return apple.SendSuper[bool](self, cmd, responder)
+		}},
 	})
 	classOverlayHost = register("NsgoOverlayHost", apple.Class("NSView"), nil, []objc.MethodDef{
 		{Cmd: sel("isFlipped"), Fn: yes},
@@ -190,6 +211,10 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	// A view of the overlay that has the focus already, focused as it
 	// opened, keeps it in the panel.
 	focused := s.firstResponder()
+	if objc.Send[bool](focused, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
+		objc.Send[bool](focused, sel("isFieldEditor")) {
+		focused = focused.Send(sel("delegate"))
+	}
 	if !isViewIn(focused, v.native) {
 		focused = 0
 	}
@@ -198,10 +223,15 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	v.reblendSubtree()
 	// A child window stays above its parent and moves with it.
 	const above = 1
+	p.ordering = true
 	s.window.Send(sel("addChildWindow:ordered:"), panel, above)
 	panel.Send(sel("orderFront:"), objc.ID(0))
+	p.ordering = false
 	if focused != 0 {
+		prev := s.focusRequest
+		s.focusRequest = true
 		s.makeFirstResponder(focused)
+		s.focusRequest = prev
 	}
 }
 
