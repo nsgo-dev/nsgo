@@ -1,6 +1,7 @@
 package nsgotest_test
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -185,5 +186,28 @@ func TestStartKeyboardEmbeddedTouchActions(t *testing.T) {
 	h.App().Press("role:button Hide")
 	if h.NextInputModeCount() != 1 || h.DismissCount() != 1 {
 		t.Fatalf("next=%d dismiss=%d", h.NextInputModeCount(), h.DismissCount())
+	}
+}
+
+// TestAdjustCursorExtremeOffsets: extreme offsets clamp to the
+// document instead of overflowing the sinks' negation (MinInt
+// panicked the fake's slice bounds) or allocating per step.
+func TestAdjustCursorExtremeOffsets(t *testing.T) {
+	var sess *keyboard.Session
+	nsgotest.StartKeyboard(t, func(s *keyboard.Session) keyboard.Instance {
+		sess = s
+		return keyboard.Instance{}
+	}, nsgotest.KeyboardInitialText("hello", "", ""))
+	sess.AdjustCursor(math.MinInt)
+	if dc := sess.Context(); dc.Before != "" || dc.After != "hello" {
+		t.Fatalf("after AdjustCursor(MinInt): %+v, want caret at start", dc)
+	}
+	sess.AdjustCursor(math.MaxInt)
+	if dc := sess.Context(); dc.Before != "hello" || dc.After != "" {
+		t.Fatalf("after AdjustCursor(MaxInt): %+v, want caret at end", dc)
+	}
+	sess.AdjustCursor(-2)
+	if dc := sess.Context(); dc.Before != "hel" || dc.After != "lo" {
+		t.Fatalf("after AdjustCursor(-2): %+v, want hel|lo", dc)
 	}
 }

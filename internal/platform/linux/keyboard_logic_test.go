@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -89,6 +90,15 @@ func TestIBusAdjustCursorKeys(t *testing.T) {
 	}
 	if got := ibusAdjustCursorKeys(3); !slices.Equal(got, wantRight) {
 		t.Fatalf("AdjustCursor(3) = %+v, want %+v", got, wantRight)
+	}
+
+	// Extreme offsets saturate instead of overflowing the negation
+	// or allocating without bound.
+	if got := ibusAdjustCursorKeys(math.MinInt); len(got) != maxIBusAdjustSteps || got[0].keyval != ibusKeyLeft {
+		t.Fatalf("AdjustCursor(MinInt) = %d events, want %d left", len(got), maxIBusAdjustSteps)
+	}
+	if got := ibusAdjustCursorKeys(math.MaxInt); len(got) != maxIBusAdjustSteps || got[0].keyval != ibusKeyRight {
+		t.Fatalf("AdjustCursor(MaxInt) = %d events, want %d right", len(got), maxIBusAdjustSteps)
 	}
 }
 

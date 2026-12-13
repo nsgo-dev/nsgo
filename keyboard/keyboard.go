@@ -19,6 +19,7 @@
 package keyboard
 
 import (
+	"math"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -207,10 +208,19 @@ func (s *Session) UnmarkText() {
 }
 
 // AdjustCursor moves the host caret by offset characters relative to its
-// current position.
+// current position. The offset saturates at ±MaxInt32 (comparisons
+// only, never negating the caller's value), so backends that step or
+// negate it cannot overflow; each backend still clamps to the
+// document itself, whose length the session's windowed context does
+// not know.
 func (s *Session) AdjustCursor(offset int) {
 	if s.proxy == nil || offset == 0 {
 		return
+	}
+	if offset > math.MaxInt32 {
+		offset = math.MaxInt32
+	} else if offset < -math.MaxInt32 {
+		offset = -math.MaxInt32
 	}
 	s.proxy.AdjustCursor(offset)
 }
