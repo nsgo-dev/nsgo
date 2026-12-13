@@ -129,6 +129,7 @@ func (c *diskCache) fetch(ctx context.Context, url string, progress Progress) ([
 	switch {
 	case resp.Status == 304 && e != nil:
 		fresh = e
+		delete(fresh.header, "Age")
 	case resp.Status == 200 || resp.Status == 203:
 		fresh = &cached{url: url, header: Header{}, body: resp.Body}
 	case resp.Status >= 500 && e != nil && e.servesStale():
@@ -174,8 +175,10 @@ func (e *cached) storable(limit int64) bool {
 		return false
 	}
 	for _, v := range e.header.Values("Vary") {
-		if strings.TrimSpace(v) == "*" {
-			return false
+		for part := range strings.SplitSeq(v, ",") {
+			if strings.TrimSpace(part) == "*" {
+				return false
+			}
 		}
 	}
 	return int64(len(e.body)) <= limit/8

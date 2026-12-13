@@ -80,11 +80,16 @@ func TestDiskCacheFreshness(t *testing.T) {
 }
 
 func TestDiskCacheRevalidationForbidsStorage(t *testing.T) {
-	for _, policy := range []struct{ header, value string }{
-		{"Cache-Control", "no-store, max-age=60"},
-		{"Vary", "*"},
+	for _, policy := range []struct {
+		name    string
+		headers map[string]string
+	}{
+		{"Cache-Control", map[string]string{"Cache-Control": "no-store, max-age=60"}},
+		{"Cache-Control upper", map[string]string{"Cache-Control": "NO-STORE, max-age=60"}},
+		{"Vary", map[string]string{"Cache-Control": "max-age=60", "Vary": "*"}},
+		{"Vary list", map[string]string{"Cache-Control": "max-age=60", "Vary": "Accept-Encoding, *"}},
 	} {
-		t.Run(policy.header, func(t *testing.T) {
+		t.Run(policy.name, func(t *testing.T) {
 			s := newServer(t, "image")
 			c := newDiskCache(t.TempDir(), 1<<20)
 			fetch := func() {
@@ -103,7 +108,9 @@ func TestDiskCacheRevalidationForbidsStorage(t *testing.T) {
 			// request must reach the server without the old ETag.
 			s.headers.Store(func(h http.Header) {
 				h.Set("Etag", `"v1"`)
-				h.Set(policy.header, policy.value)
+				for k, v := range policy.headers {
+					h.Set(k, v)
+				}
 			})
 			for _, want := range []int32{2, 3} {
 				fetch()
@@ -115,6 +122,42 @@ func TestDiskCacheRevalidationForbidsStorage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDiskCacheRevalidationClearsStaleAge(t *testing.T) {
+	s := newServer(t, "image")
+	c := newDiskCache(t.TempDir(), 1<<20)
+	c.scanned = true // no background trim reading the test clock
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	s.headers.Store(func(h http.Header) {
+		h.Set("Etag", `"v1"`)
+		h.Set("Cache-Control", "max-age=600")
+		h.Set("Age", "540")
+	})
+	if b, err := c.fetch(ctx, s.URL, nil); err != nil || string(b) != "image" {
+		t.Fatalf("initial fetch = %q, %v", b, err)
+	}
+
+	// After the remaining 60s elapse, a 304 without Age resets the entry's age.
+	now = now.Add(2 * time.Minute)
+	s.headers.Store(func(h http.Header) {
+		h.Set("Etag", `"v1"`)
+		h.Set("Cache-Control", "max-age=60")
+	})
+	if b, err := c.fetch(ctx, s.URL, nil); err != nil || string(b) != "image" || s.revalidations.Load() != 1 {
+		t.Fatalf("revalidated = %q, %v, %d", b, err, s.revalidations.Load())
+	}
+
+	now = now.Add(30 * time.Second)
+	if b, err := c.fetch(ctx, s.URL, nil); err != nil || string(b) != "image" {
+		t.Fatalf("cached fetch = %q, %v", b, err)
+	}
+	if s.hits.Load() != 2 {
+		t.Fatalf("refreshed copy with cleared Age was not served fresh: %d requests", s.hits.Load())
 	}
 }
 
