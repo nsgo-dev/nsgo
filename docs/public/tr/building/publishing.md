@@ -57,7 +57,7 @@ updates:
 ```
 
 1. `nsgo keygen` çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
-2. Her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
+2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
 3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
 
 | Platform | Nasıl güncellenir |

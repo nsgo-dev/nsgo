@@ -57,7 +57,7 @@ updates:
 ```
 
 1. Jalankan `nsgo keygen`. Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
-2. Setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
+2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
 3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
 
 | Platform | Cara memperbarui |

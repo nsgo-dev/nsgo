@@ -57,7 +57,7 @@ updates:
 ```
 
 1. `nsgo keygen`을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
-2. 직접 배포 빌드마다 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
+2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
 3. `-release-notes notes.md`는 업데이트 안내에 릴리스 노트를 넣습니다.
 
 | 플랫폼 | 업데이트 방식 |

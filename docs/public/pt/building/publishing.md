@@ -57,7 +57,7 @@ updates:
 ```
 
 1. Execute `nsgo keygen`. Faça commit da chave pública como `updates.key`; guarde a secreta em `NSGO_UPDATES_KEY` onde os releases são compilados, como um secret de CI.
-2. Cada build direto assina seus instaladores e escreve `appcast-<target>.xml`, um feed do [Sparkle](https://sparkle-project.org). Envie-os com os instaladores. Substituir um instalador ou APK remove os feeds antigos e as respectivas somas de verificação desse destino. Os canais do Windows compartilham o mesmo instalador, por isso use um diretório de saída para cada canal.
+2. Com `NSGO_UPDATES_KEY`, cada build direto assina seus instaladores e escreve `appcast-<target>.xml`, um feed do [Sparkle](https://sparkle-project.org). Envie-os com os instaladores. Substituir um instalador ou APK remove os feeds antigos e as respectivas somas de verificação desse destino. Os canais do Windows compartilham o mesmo instalador, por isso use um diretório de saída para cada canal.
 3. `-release-notes notes.md` adiciona notas de versão ao aviso de atualização.
 
 | Plataforma | Como atualiza |
