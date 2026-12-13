@@ -2092,21 +2092,28 @@ func (p *mdParser) bracketMatches(src string, from int) map[int]int {
 			}
 			i++
 		case 'h', 'w':
-			// A bare autolink the tokenizer would take whole: its
-			// text holds no bracket a later opener could match.
-			if i == 0 || isAutolinkBoundary(src, i) {
+			// A bare autolink the tokenizer would take whole at top
+			// level; inside brackets it must not swallow a closing ']'.
+			if len(stack) == 0 && (i == 0 || isAutolinkBoundary(src, i)) {
 				if _, _, end, ok := parseBareAutolink(src, i); ok {
 					i = end
 					continue
 				}
 			}
 			i++
+		case '!':
+			// An unescaped '![' opens an image whose alt text the
+			// tokenizer tries before a footnote reference: push '['
+			// directly so a leading '[^' is not skipped as a footnote.
+			if i+1 < len(src) && src[i+1] == '[' {
+				stack = append(stack, i+1)
+				i += 2
+				continue
+			}
+			i++
 		case '[':
-			// A footnote reference the tokenizer would take whole,
-			// unless this '[' opens an image's alt text: there the
-			// tokenizer tries the image first, and the alt bracket
-			// pushes and pops like any link text bracket.
-			if i+1 < len(src) && src[i+1] == '^' && !imageAltOpen(src, i) {
+			// A footnote reference the tokenizer would take whole.
+			if i+1 < len(src) && src[i+1] == '^' {
 				if _, end, ok := p.footnoteLabel(src, i); ok {
 					i = end
 					continue
@@ -2130,13 +2137,13 @@ func (p *mdParser) bracketMatches(src string, from int) map[int]int {
 				}
 				// A full or collapsed reference tail the tokenizer
 				// would consume whole, but only when its definition
-				// hits: the label is read with a plain depth scan
+				// hits: the label is read without inline jumps
 				// (never inline-tokenized, so no math/HTML/autolink
 				// jumps inside it), and on a miss the '[' is
 				// ordinary text for both scanners and stepping
 				// continues into it naturally.
-				if i+1 < len(src) && src[i+1] == '[' {
-					if refLabel, refClose, ok := scanBracketLabel(src, i+1); ok {
+				if len(p.linkDefs) > 0 && i+1 < len(src) && src[i+1] == '[' {
+					if refLabel, refClose, ok := scanRefLabel(src, i+1); ok {
 						key := refLabel
 						if key == "" {
 							key = src[open+1 : i]
@@ -2157,12 +2164,11 @@ func (p *mdParser) bracketMatches(src string, from int) map[int]int {
 	return matches
 }
 
-// scanBracketLabel is the per-label depth scan matchBracketLabel
-// originally was, kept for reference labels: a label is never
-// inline-tokenized, so its scan sees only escapes and code spans,
-// never math, HTML, or autolink jumps.
-func scanBracketLabel(src string, openPos int) (string, int, bool) {
-	depth := 0
+// scanRefLabel reads a flat reference link label starting at openPos ('[').
+// Link definitions cannot contain an unescaped ']', so hitting an unescaped
+// '[' or a code span containing ']' cannot match p.linkDefs and aborts early,
+// keeping bracketMatches linear even on repeated "[][..." inputs.
+func scanRefLabel(src string, openPos int) (string, int, bool) {
 	for i := openPos + 1; i < len(src); {
 		switch src[i] {
 		case '\\':
@@ -2170,39 +2176,24 @@ func scanBracketLabel(src string, openPos int) (string, int, bool) {
 			continue
 		case '`':
 			if _, end, ok := parseCodeSpan(src, i); ok {
+				if strings.IndexByte(src[i:end], ']') >= 0 {
+					return "", 0, false
+				}
 				i = end
 				continue
 			}
-			i++
-		case '[':
-			depth++
-			i++
-		case ']':
-			if depth == 0 {
-				return src[openPos+1 : i], i, true
+			for i < len(src) && src[i] == '`' {
+				i++
 			}
-			depth--
-			i++
+		case '[':
+			return "", 0, false
+		case ']':
+			return src[openPos+1 : i], i, true
 		default:
 			i++
 		}
 	}
 	return "", 0, false
-}
-
-// imageAltOpen reports whether the '[' at i opens an image's alt
-// text: preceded by an unescaped '!', counting the backslash run
-// before that '!' (an escaped '!' is literal text, and the '[' is a
-// footnote reference as usual).
-func imageAltOpen(src string, i int) bool {
-	if i == 0 || src[i-1] != '!' {
-		return false
-	}
-	n := 0
-	for j := i - 2; j >= 0 && src[j] == '\\'; j-- {
-		n++
-	}
-	return n%2 == 0
 }
 
 func matchBracketLabel(src string, openPos int, matches map[int]int) (string, int, bool) {

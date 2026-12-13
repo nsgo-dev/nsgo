@@ -382,4 +382,26 @@ func TestMarkdownUnmatchedBracketsStayLiteral(t *testing.T) {
 	if got := Parse("x \\![^a](https://e.com)\n\n[^a]: note").PlainText(); got != "x ![1](https://e.com)\n\nnote" {
 		t.Fatalf("escaped bang footnote plain text = %q, want %q", got, "x ![1](https://e.com)\n\nnote")
 	}
+	// A bare URL inside a link label must not swallow the label's closing ']'.
+	urlDoc := Parse("[visit https://example.com](https://other.com)")
+	if got := urlDoc.PlainText(); got != "visit https://example.com" {
+		t.Fatalf("bare url in link label plain text = %q, want %q", got, "visit https://example.com")
+	}
+	if p, ok := urlDoc.Blocks[0].(Paragraph); !ok || len(p.Content) != 1 {
+		t.Fatalf("bare url in link label blocks = %#v, want single link", urlDoc.Blocks)
+	} else if l, ok := p.Content[0].(Link); !ok || l.URL != "https://other.com" {
+		t.Fatalf("bare url in link label inline = %#v, want link to https://other.com", p.Content[0])
+	}
+	// An escaped backslash or a preceding '!' still leaves '![^a](...)' as an image.
+	if got := Parse("x \\\\![^a](https://e.com)\n\n[^a]: note").PlainText(); got != "x \\^a" {
+		t.Fatalf("escaped backslash image plain text = %q, want %q", got, "x \\^a")
+	}
+	if got := Parse("x !![^a](https://e.com)\n\n[^a]: note").PlainText(); got != "x !^a" {
+		t.Fatalf("double bang image plain text = %q, want %q", got, "x !^a")
+	}
+	// Repeated unmatched reference-shaped opens stay linear even with link defs present.
+	rep := strings.Repeat("[][", 4000)
+	if got := Parse(rep + "\n\n[r]: https://e.com").PlainText(); got != rep {
+		t.Fatalf("repeated ref-shaped brackets plain text len = %d, want %d", len(got), len(rep))
+	}
 }
