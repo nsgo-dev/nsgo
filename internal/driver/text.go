@@ -21,8 +21,9 @@ type AttributedText struct {
 	// Shadow is drawn behind the whole text's glyphs. It is drawing only:
 	// it changes no line.
 	Shadow TextShadow
-	// Attachments are views inside the text, in order: each takes the
-	// place of an AttachmentRune of Text, which a span styles.
+	// Attachments are views inside the text, in order of Offset, which
+	// never decreases: each takes the place of an AttachmentRune of
+	// Text, which a span styles.
 	Attachments []TextAttachment
 	// Origin is, for a text an engine cut from another (Cut, CutToFit,
 	// CutRest), the index of each attachment in the text it was cut

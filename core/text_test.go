@@ -317,6 +317,22 @@ func TestARegisteredFontPreparesTheTextAgain(t *testing.T) {
 	}
 }
 
+func TestApproxTextAttachmentAt(t *testing.T) {
+	a := approxText{t: driver.AttributedText{Attachments: []driver.TextAttachment{
+		{Offset: 3}, {Offset: 7}, {Offset: 7}, {Offset: 20},
+	}}}
+	for _, tc := range []struct{ at, want int }{
+		{0, -1}, {3, 0}, {5, -1}, {7, 1}, {20, 3}, {21, -1},
+	} {
+		if got := a.attachmentAt(tc.at); got != tc.want {
+			t.Errorf("attachmentAt(%d) = %d, want %d", tc.at, got, tc.want)
+		}
+	}
+	if got := (approxText{}).attachmentAt(3); got != -1 {
+		t.Errorf("attachmentAt with no attachments = %d, want -1", got)
+	}
+}
+
 func TestApproxLayoutPoolReuse(t *testing.T) {
 	eng := ApproxTextEngine{}
 	cases := []struct {

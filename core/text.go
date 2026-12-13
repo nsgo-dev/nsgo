@@ -1,7 +1,9 @@
 package core
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -216,13 +218,18 @@ type approxAtt struct {
 }
 
 // attachmentAt returns the index of the attachment at byte offset i.
+// Attachments are in offset order, so the search is binary (which
+// returns the earliest of equals, as a linear scan would): measuring
+// a text with many attachments asks after every rune, not only
+// attachment runes.
 func (a approxText) attachmentAt(i int) int {
-	for k, at := range a.t.Attachments {
-		if at.Offset == i {
-			return k
-		}
+	k, ok := slices.BinarySearchFunc(a.t.Attachments, i, func(at driver.TextAttachment, target int) int {
+		return cmp.Compare(at.Offset, target)
+	})
+	if !ok {
+		return -1
 	}
-	return -1
+	return k
 }
 
 // wordExceedsWidth reports whether word, which starts at byte offset at,
