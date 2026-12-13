@@ -57,6 +57,8 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 			<-hold
 		}
 		w.Header().Set("Content-Type", "text/html")
+		// Every load reaches the server, which counts them, rather than WebKit's cache.
+		w.Header().Set("Cache-Control", "no-store")
 		io.WriteString(w, "<!doctype html><p>Web process</p>")
 	}))
 	t.Cleanup(server.Close)
