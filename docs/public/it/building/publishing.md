@@ -72,6 +72,8 @@ updates:
 
 Prima di unire i feed o caricare i file, verifica offline un singolo rilascio `direct`. Il comando verifica le firme degli installer con `updates.key`, gli URL e i checksum SHA-256. La verifica fallisce se mancano file o firme.
 
+Con `-json`, anche opzioni o impostazioni del progetto non valide producono un rapporto su stdout con `passed: false` ed `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

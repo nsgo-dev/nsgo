@@ -72,6 +72,8 @@ updates:
 
 Sebelum menggabungkan umpan atau mengunggah berkas, periksa satu rilis `direct` secara luring. Perintah ini memverifikasi tanda tangan penginstal dengan `updates.key` serta memeriksa URL dan checksum SHA-256. Pemeriksaan gagal jika ada berkas atau tanda tangan yang hilang.
 
+Dengan `-json`, opsi atau pengaturan proyek yang tidak valid pun menghasilkan laporan di stdout dengan `passed: false` dan `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

@@ -73,6 +73,8 @@ updates:
 
 合併更新來源或上傳檔案前，可離線檢查一次 `direct` 建置。工具用 `updates.key` 驗證安裝套件簽章，核對下載網址和 SHA-256 檢查碼。缺少更新檔案或簽章時，指令會傳回非零狀態碼。
 
+使用 `-json` 時，即使參數或專案設定有誤，標準輸出也會提供含有 `passed: false` 和 `errors` 的報告。
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

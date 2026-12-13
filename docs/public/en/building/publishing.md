@@ -73,6 +73,8 @@ updates:
 
 Before merging feeds or uploading files, verify one `direct` release offline. The check uses `updates.key` to verify installer signatures and checks URLs and SHA-256 checksums. Missing or unsigned updates fail the check.
 
+With `-json`, even invalid flags or project settings produce a report on stdout with `passed: false` and `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

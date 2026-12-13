@@ -18,19 +18,64 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/appcast"
 )
 
-// Check the files to upload, before merging streams or publishing. The
-// expected targets come from the build plan, never a listing of the files
-// that happened to make it to this machine.
+type updatePreflightResult struct {
+	Passed  bool     `json:"passed"`
+	Build   string   `json:"build"`
+	Targets []string `json:"targets"`
+	Skipped []string `json:"skipped,omitempty"`
+	Errors  []string `json:"errors,omitempty"`
+}
+
 func preflightUpdates(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("publish preflight updates", flag.ContinueOnError)
 	app := bindAppFlags(fs)
 	release := bindReleaseFlags(fs)
 	previous := fs.String("previous-build", "", "require an increase over this prior build number or version")
 	asJSON := fs.Bool("json", false, "write results as JSON")
-	if err := parseCommand(fs, args, 1); err != nil {
+	var result updatePreflightResult
+	err := parseCommand(fs, args, 1)
+	if errors.Is(err, flag.ErrHelp) {
 		return err
 	}
-	p, err := load(fs.Arg(0))
+	if err == nil {
+		err = result.check(fs.Arg(0), app, release, *previous)
+	} else {
+		// Parsing can stop before -json, including on an invalid override.
+		*asJSON = hasJSONFlag(args)
+	}
+	if err != nil {
+		if !*asJSON {
+			return err
+		}
+		result.Errors = append(result.Errors, err.Error())
+	}
+	result.Passed = len(result.Errors) == 0
+	if *asJSON {
+		if err := writePreflightJSON(stdout, result); err != nil {
+			return err
+		}
+	} else {
+		if len(result.Skipped) != 0 {
+			if _, err := fmt.Fprintf(stdout, "Skipped: %s\n", strings.Join(result.Skipped, ", ")); err != nil {
+				return err
+			}
+		}
+		if result.Passed {
+			_, err = fmt.Fprintf(stdout, "Verified signed updates for build %s: %s\n", result.Build, strings.Join(result.Targets, ", "))
+			return err
+		}
+	}
+	if !result.Passed {
+		return errors.New(strings.Join(result.Errors, "\n"))
+	}
+	return nil
+}
+
+// Check the files to upload, before merging streams or publishing. The
+// expected targets come from the build plan, never a listing of the files
+// that happened to make it to this machine.
+func (result *updatePreflightResult) check(dir string, app *appFlags, release *releaseFlags, previous string) error {
+	p, err := load(dir)
 	if err != nil {
 		return err
 	}
@@ -46,15 +91,9 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	result := struct {
-		Passed  bool     `json:"passed"`
-		Build   string   `json:"build"`
-		Targets []string `json:"targets"`
-		Skipped []string `json:"skipped,omitempty"`
-		Errors  []string `json:"errors,omitempty"`
-	}{Build: p.BundleVersion()}
-	if *previous != "" && appcast.Compare(result.Build, *previous) <= 0 {
-		result.Errors = append(result.Errors, fmt.Sprintf("build %s is not newer than %s", result.Build, *previous))
+	result.Build = p.BundleVersion()
+	if previous != "" && appcast.Compare(result.Build, previous) <= 0 {
+		result.Errors = append(result.Errors, fmt.Sprintf("build %s is not newer than %s", result.Build, previous))
 	}
 	for _, target := range requested {
 		system, _, _ := strings.Cut(target, "_")
@@ -75,25 +114,6 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 	}
 	if len(result.Targets) == 0 && len(result.Errors) == 0 {
 		result.Errors = append(result.Errors, "no direct update targets selected")
-	}
-	result.Passed = len(result.Errors) == 0
-	if *asJSON {
-		if err := writePreflightJSON(stdout, result); err != nil {
-			return err
-		}
-	} else {
-		if len(result.Skipped) != 0 {
-			if _, err := fmt.Fprintf(stdout, "Skipped: %s\n", strings.Join(result.Skipped, ", ")); err != nil {
-				return err
-			}
-		}
-		if result.Passed {
-			_, err = fmt.Fprintf(stdout, "Verified signed updates for build %s: %s\n", result.Build, strings.Join(result.Targets, ", "))
-			return err
-		}
-	}
-	if !result.Passed {
-		return errors.New(strings.Join(result.Errors, "\n"))
 	}
 	return nil
 }

@@ -72,6 +72,8 @@ updates:
 
 Akışları birleştirmeden veya dosyaları yüklemeden önce tek bir `direct` sürümünü çevrimdışı denetleyin. Komut, yükleyici imzalarını `updates.key` ile doğrular, URL’leri ve SHA-256 sağlama toplamlarını denetler. Dosya veya imza eksikse denetim başarısız olur.
 
+`-json` ile seçenekler veya proje ayarları geçersiz olsa bile standart çıktıya `passed: false` ve `errors` içeren bir rapor yazılır.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

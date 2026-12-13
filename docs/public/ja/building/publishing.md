@@ -72,6 +72,8 @@ updates:
 
 フィードの統合やファイルのアップロードの前に、`direct` リリースを 1 件ずつオフラインで確認します。`updates.key` でインストーラーの署名を検証し、URL と SHA-256 チェックサムを照合します。ファイルまたは署名が欠けていると失敗します。
 
+`-json` を指定すると、フラグやプロジェクト設定が無効な場合も、`passed: false` と `errors` を含むレポートが標準出力に書き込まれます。
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

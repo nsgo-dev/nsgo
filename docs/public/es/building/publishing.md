@@ -72,6 +72,8 @@ updates:
 
 Antes de combinar los canales o subir los archivos, comprueba una sola versión `direct` sin conexión. El comando verifica las firmas de los instaladores con `updates.key`, las URL y las sumas SHA-256. Si faltan archivos o firmas, falla la comprobación.
 
+Con `-json`, incluso si hay opciones o ajustes del proyecto no válidos, la salida estándar incluye un informe con `passed: false` y `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

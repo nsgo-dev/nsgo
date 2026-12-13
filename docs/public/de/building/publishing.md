@@ -72,6 +72,8 @@ updates:
 
 Prüfe vor dem Zusammenführen der Feeds oder dem Hochladen der Dateien ein einzelnes `direct`-Release offline. Der Befehl verifiziert die Installationspakete mit `updates.key` und prüft URLs und SHA-256-Prüfsummen. Fehlende Dateien oder Signaturen führen zu einem Fehler.
 
+Mit `-json` enthält die Standardausgabe auch bei ungültigen Optionen oder Projekteinstellungen einen Bericht mit `passed: false` und `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

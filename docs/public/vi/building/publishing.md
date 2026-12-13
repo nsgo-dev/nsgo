@@ -72,6 +72,8 @@ updates:
 
 Trước khi gộp các nguồn cấp hoặc tải tệp lên, hãy kiểm tra ngoại tuyến từng bản phát hành `direct`. Lệnh dùng `updates.key` để xác minh chữ ký của bộ cài đặt, đồng thời kiểm tra URL và tổng kiểm SHA-256. Nếu thiếu tệp hoặc chữ ký, lệnh sẽ báo lỗi.
 
+Với `-json`, ngay cả khi cờ hoặc cấu hình dự án không hợp lệ, stdout vẫn có báo cáo chứa `passed: false` và `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

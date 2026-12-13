@@ -72,6 +72,8 @@ updates:
 
 피드를 병합하거나 파일을 업로드하기 전에 `direct` 릴리스 하나를 오프라인으로 확인합니다. `updates.key`로 설치 프로그램의 서명을 검증하고 URL과 SHA-256 체크섬을 확인합니다. 파일이나 서명이 누락되면 검사에 실패합니다.
 
+`-json`을 사용하면 플래그나 프로젝트 설정이 잘못된 경우에도 `passed: false`와 `errors`가 포함된 보고서를 표준 출력으로 보냅니다.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

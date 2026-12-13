@@ -70,6 +70,49 @@ func TestUpdatePreflightCLI(t *testing.T) {
 	}
 }
 
+func TestUpdatePreflightJSONErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"nsgo.yaml": "name: Local\nversion: 1.2.0\nupdates: {channel: none}\n",
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-json", "missing"}, "missing"},
+		{[]string{"-json", "-channel=direct", "-version", "1 2"}, "version"},
+		{[]string{"-json"}, "direct release"},
+		{[]string{"-channel=direct", "-target=unknown", "-json"}, "unknown target"},
+		{[]string{"-skip-installers=windos", "-json"}, "unknown desktop system"},
+		{[]string{"-json", "-unknown"}, "flag provided but not defined"},
+	} {
+		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "publish", "preflight", "updates"}, tc.args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "NSGO_CLI_PROCESS=1", "NSGO_NO_DELEGATE=1")
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		var report struct {
+			Passed bool
+			Errors []string
+		}
+		if err == nil || json.Unmarshal(out, &report) != nil || report.Passed || len(report.Errors) != 1 ||
+			!strings.Contains(report.Errors[0], tc.want) || !strings.Contains(stderr.String(), tc.want) {
+			t.Errorf("%v: exit %v, stdout %q, stderr %q, want %q", tc.args, err, out, stderr.String(), tc.want)
+		}
+	}
+	for _, args := range [][]string{{"-channel=store", dir}, {"-json", "-json=false", dir}, {"-bad", "--", "-json"}, {"-json", "-h"}} {
+		var out bytes.Buffer
+		if err := preflightUpdates(args, &out); err == nil || out.Len() != 0 {
+			t.Errorf("%v: got %q, %v, want no JSON", args, &out, err)
+		}
+	}
+}
+
 func TestUpdatePreflightChecksRelease(t *testing.T) {
 	for _, tc := range []struct {
 		target, channel string

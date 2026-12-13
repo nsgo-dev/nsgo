@@ -72,6 +72,8 @@ updates:
 
 Avant de fusionner les flux ou de téléverser les fichiers, vérifiez hors ligne une seule version `direct`. La commande vérifie les signatures des installateurs avec `updates.key`, les URL et les sommes de contrôle SHA-256. Tout fichier ou signature manquant entraîne un échec.
 
+Avec `-json`, même en cas d’options ou de paramètres de projet incorrects, la sortie standard contient un rapport avec `passed: false` et `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json

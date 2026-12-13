@@ -72,6 +72,8 @@ updates:
 
 Перед объединением лент или загрузкой файлов проверьте один выпуск `direct` без доступа к сети. Команда проверяет подписи установщиков с помощью `updates.key`, а также URL и контрольные суммы SHA-256. Если нет файла или подписи, проверка завершается ошибкой.
 
+С `-json` даже при неверных флагах или настройках проекта в стандартный вывод поступает отчёт с `passed: false` и `errors`.
+
 ```sh
 nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
   -version 1.2.0 -build-number 12 -previous-build 11 -json
