@@ -62,6 +62,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	if vd == nil {
 		t.Fatal("no native video")
 	}
+	const runThroughSkip = "Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock"
 	// Some sessions give Media Foundation no presentation clock, and it then runs a clip to its end as soon as it plays, before any control can pause it: an SSH session in session 0 of a VM without audio endpoints does, and so does the CI runner, where a virtual audio endpoint changes nothing. On a hosted runner the first play can also keep time and a later one run through, so a callback that does not come, or a play that is not playing, is checked against this too.
 	ranThrough := func() bool {
 		select {
@@ -82,7 +83,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 			}
 		case <-time.After(3 * time.Second):
 			if ranThrough() {
-				t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+				t.Skip(runThroughSkip)
 			}
 			t.Fatalf("missing %s callback", want)
 		}
@@ -105,7 +106,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		onMain(t, hwnd, func(*window) { got = vd.playingNow() })
 		if got != playing {
 			if playing && ranThrough() {
-				t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+				t.Skip(runThroughSkip)
 			}
 			t.Fatalf("playing=%v, want %v", got, playing)
 		}
@@ -117,7 +118,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 			break
 		}
 		if ranThrough() {
-			t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+			t.Skip(runThroughSkip)
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("video did not start playing")
@@ -125,11 +126,11 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	if ranThrough() {
-		t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+		t.Skip(runThroughSkip)
 	}
 	quiet()
 	if ranThrough() {
-		t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+		t.Skip(runThroughSkip)
 	}
 	click(t, hwnd, 20, 220)
 	event("pause")
@@ -151,6 +152,9 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	configure(func(c *driver.VideoConfig) { c.Paused = true })
 	quiet()
 	check(false)
+	if ranThrough() {
+		t.Skip(runThroughSkip)
+	}
 	var target float64
 	onMain(t, hwnd, func(*window) { _, duration := vd.times(); target = duration - .1; vd.seekTo(target, false) })
 	configure(func(c *driver.VideoConfig) { c.Paused = false })
@@ -167,7 +171,20 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	}
 	quiet()
 	click(t, hwnd, 20, 220)
-	event("play")
+	// The clip is already at its end before this click, so check only for a fresh End callback rather than meIsEnded, which would hide a broken replay.
+	select {
+	case got := <-events:
+		if got != "play" {
+			t.Fatalf("event %s, want play", got)
+		}
+	case <-time.After(3 * time.Second):
+		select {
+		case <-ends:
+			t.Skip(runThroughSkip)
+		default:
+		}
+		t.Fatalf("missing play callback")
+	}
 }
 
 // signal sends on ch, a channel with room for one, without blocking: a callback runs on the engine's goroutine, and one that blocked would hold the engine, so the window could not close and the test could not end.
