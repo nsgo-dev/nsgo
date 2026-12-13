@@ -591,18 +591,40 @@ func (p *overlayPopup) placed(surface uintptr) {
 	})
 }
 
+// beginOverlaySnapshot drops each popup's shared Topmost nodes before root
+// view v snapshots its children in order, so a popup skipped in a pass (for
+// example before its first allocation) never accumulates stale or duplicate
+// render nodes.
+func (w *window) beginOverlaySnapshot(v *view) {
+	if len(w.overlayPopups) == 0 || v.id != w.root || w.backdropStop != nil || w.trayWalk {
+		return
+	}
+	for _, p := range w.overlayPopups {
+		if len(p.above) > 0 {
+			p.dropAbove()
+			gtkWidgetQueueDraw(p.painter)
+		}
+	}
+}
+
 // captureOverlay records overlay c's render node aside for its popup instead of
 // drawing it into its root view v, and reports whether it did. A Topmost
 // overlay the window shows after a popup's goes to that popup too.
 func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
-	if len(w.overlayPopups) == 0 || v.id != w.root {
+	if len(w.overlayPopups) == 0 || v.id != w.root || w.trayWalk {
 		return false
 	}
 	var p *overlayPopup
 	for _, q := range w.overlayPopups {
 		if q.v.widget == c {
 			p = q
+			break
 		}
+	}
+	if w.backdropStop != nil {
+		// Backdrop passes walk root to sample what lies behind a view; they
+		// must not mutate popup render nodes or intercept backdropPath.
+		return p != nil && w.backdropPath[v] != p.v
 	}
 	if p == nil {
 		return w.shareTopmost(v, c, snap)
@@ -613,9 +635,6 @@ func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
 		gskRenderNodeUnref(p.node)
 	}
 	p.node = gtkSnapshotFreeToNode(aside)
-	// The root view draws its children in order, this overlay before
-	// those above it, which shareTopmost hands over again.
-	p.dropAbove()
 	gtkWidgetQueueDraw(p.painter)
 	return true
 }
@@ -631,6 +650,9 @@ func (w *window) shareTopmost(v *view, c, snap uintptr) bool {
 	at := slices.Index(v.children, r.v)
 	var below []*overlayPopup
 	for _, p := range w.overlayPopups {
+		if p.node == 0 {
+			continue
+		}
 		if i := slices.Index(v.children, p.v); i >= 0 && i < at {
 			below = append(below, p)
 		}

@@ -222,6 +222,7 @@ func TestPreviewStaysWithSourcesModalAndInheritsItsContext(t *testing.T) {
 
 func TestPreviewStaysAboveOverlaysTheDragOpens(t *testing.T) {
 	var menu *core.Signal[bool]
+	var dropped, menuCancelled int
 	app := start(t, func(cx *core.Scope) core.Node {
 		menu = core.NewSignal(cx, false)
 		return dragdrop.Area{Children: []core.Node{
@@ -229,7 +230,12 @@ func TestPreviewStaysAboveOverlaysTheDragOpens(t *testing.T) {
 				Preview: func(any) core.Node { return core.Text{TestID: "preview", Content: "Dragged"} },
 				OnStart: func(any) { menu.Set(true) }},
 			core.Show{When: menu.Get, Then: func(*core.Scope) core.Node {
-				return core.Overlay{Children: []core.Node{core.View{TestID: "menu", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}}}}
+				return core.Overlay{OnCancel: func() { menuCancelled++; menu.Set(false) }, Children: []core.Node{
+					core.View{TestID: "menu", Style: core.Style{Position: core.Absolute, Left: core.Pt(100), Top: core.Pt(0), Width: core.Pt(200), Height: core.Pt(200)}, Children: []core.Node{
+						dragdrop.Target{View: core.View{TestID: "menu-target", Style: core.Style{Width: core.Pt(120), Height: core.Pt(120)}},
+							OnDrop: func(dragdrop.Event) { dropped++ }},
+					}},
+				}}
 			}},
 		}}
 	})
@@ -246,5 +252,19 @@ func TestPreviewStaysAboveOverlaysTheDragOpens(t *testing.T) {
 	if p, m := hosted("preview"), hosted("menu"); p < m {
 		t.Fatalf("preview hosted at %d below the menu the drag opened at %d", p, m)
 	}
-	finger.Cancel()
+	// Escape cancels the drag first (unmounting the preview) rather than dismissing the opened menu.
+	app.Key("escape")
+	finger.Lift()
+	if app.Exists("preview") || menuCancelled != 0 || !menu.GetUntracked() {
+		t.Fatalf("escape during drag: preview=%v menuCancelled=%d menuOpen=%v", app.Exists("preview"), menuCancelled, menu.GetUntracked())
+	}
+	app.Post(func() { menu.Set(false) })
+	app.Settle()
+	// The Topmost preview lets pointer hit-testing reach drop targets inside the opened menu.
+	finger = app.Touch("source", core.Point{X: 20, Y: 20})
+	finger.Move(core.Point{X: 150, Y: 50})
+	finger.Lift()
+	if dropped != 1 || app.Exists("preview") {
+		t.Fatalf("drop on opened menu target: dropped=%d preview=%v", dropped, app.Exists("preview"))
+	}
 }

@@ -127,6 +127,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		drawn = sh.snapshotEffect(w, v, cur)
 	}
 	if !drawn {
+		w.beginOverlaySnapshot(v)
 		if v.plainChildren() && !blends {
 			for _, child := range v.children {
 				if w.backdropStop != nil && child == w.backdropStop {

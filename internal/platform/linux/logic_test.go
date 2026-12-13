@@ -2261,3 +2261,52 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 		t.Fatal("toggling Still on pixel source unexpectedly triggered reload")
 	}
 }
+
+func TestCaptureOverlaySkipsMutationsDuringBackdropAndTrayWalk(t *testing.T) {
+	root := &view{id: 1, kind: driver.KindView}
+	popupView := &view{id: 2, kind: driver.KindView, parent: root, widget: 0x100, props: driver.ViewProps{BeyondWindow: true}}
+	topmostView := &view{id: 3, kind: driver.KindView, parent: root, widget: 0x200, props: driver.ViewProps{Topmost: true}}
+	root.children = []*view{popupView, topmostView}
+
+	const sentinelNode = uintptr(0xdead)
+	p := &overlayPopup{v: popupView, node: sentinelNode, above: []uintptr{0xbeef}}
+	w := &window{
+		root:          root.id,
+		overlayPopups: []*overlayPopup{p},
+		backdropStop:  topmostView,
+		backdropPath:  map[*view]*view{root: topmostView},
+	}
+
+	// Popup not on backdropPath is skipped from the window's backdrop without
+	// mutating its cached render node or shared Topmost nodes.
+	if !w.captureOverlay(root, popupView.widget, 0) {
+		t.Fatal("captureOverlay did not skip off-path popup during backdrop pass")
+	}
+	if p.node != sentinelNode || len(p.above) != 1 {
+		t.Fatalf("backdrop pass mutated popup state: node=%#x above=%v", p.node, p.above)
+	}
+
+	// Topmost overlay on backdropPath must fall through to backdropPath walking
+	// instead of entering shareTopmost.
+	if w.captureOverlay(root, topmostView.widget, 0) {
+		t.Fatal("captureOverlay intercepted Topmost overlay during backdrop pass")
+	}
+	if len(p.above) != 1 {
+		t.Fatalf("backdrop pass mutated popup above list: %v", p.above)
+	}
+
+	// Popup on backdropPath (e.g. a frosted child inside the popup) must fall
+	// through so snapshotChildWidget descends along backdropPath.
+	w.backdropPath = map[*view]*view{root: popupView}
+	if w.captureOverlay(root, popupView.widget, 0) {
+		t.Fatal("captureOverlay blocked backdropPath descent into popup")
+	}
+
+	// Tray walks never capture or share overlays.
+	w.backdropStop = nil
+	w.backdropPath = nil
+	w.trayWalk = true
+	if w.captureOverlay(root, popupView.widget, 0) || w.captureOverlay(root, topmostView.widget, 0) {
+		t.Fatal("captureOverlay ran during trayWalk")
+	}
+}
