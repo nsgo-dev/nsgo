@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ Un indicateur tourne pendant la requête, puis la liste se remplit.
 - **Le réseau en Go standard.** `net/http` fonctionne sur chaque cible.
 - **Charger hors de la goroutine de l'écran.** `core.NewResource` exécute `fetch` sur sa propre goroutine et rapporte le résultat. Quitter l'écran annule la requête, et **Try again** appelle `Refetch`.
 - **Le résultat, ce sont des signaux.** `repos.Get`, `repos.Err` et `repos.Loading` mettent l'écran à jour pendant le chargement. `core.Show` passe de l'indicateur à l'erreur et à la liste.
-- **Les longues listes ne coûtent rien.** `core.List` ne construit que les lignes à l'écran.
+- `core.List` construit les cellules proches de la zone visible et les réutilise lors du défilement.
 
 ## La tester
 

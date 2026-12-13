@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ func Root(cx *core.Scope) core.Node {
 - **普通の Go のネットワーク**：`net/http` はすべてのターゲットで動きます。
 - **画面のゴルーチンの外で読み込む**：`core.NewResource` は `fetch` を自分のゴルーチンで実行し、結果を戻します。画面を離れるとリクエストはキャンセルされ、**Try again** は `Refetch` を呼びます。
 - **結果はシグナル**：`repos.Get`、`repos.Err`、`repos.Loading` が読み込みに合わせて画面を更新します。`core.Show` がスピナー、エラー、リストを切り替えます。
-- **長いリストも軽い**：`core.List` は画面上の行だけを作ります。
+- `core.List` は表示領域の近くにあるセルだけを作り、スクロール時に再利用します。
 
 ## テストする
 

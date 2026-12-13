@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Dòng
 
-`Count` cho biết số dòng, `Row` dựng một dòng, và `Key` cho mỗi dòng một danh tính. Dùng ID, không dùng chỉ số, khi dòng có thể di chuyển:
+`Count` cho biết số dòng. Nếu dòng có thể đổi vị trí, hãy dùng ID cố định của mục làm `Key`.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` chỉ tạo mỗi ô một lần. Khi cuộn đến mục khác, `ui.Textf` đọc lại `row.Index()` để hiện đúng tiêu đề của mục đó.
 
 Dòng có thể cao khác nhau; `EstimatedSize` là ước lượng cho các dòng chưa dựng.
 
@@ -39,12 +34,16 @@ Dòng có thể cao khác nhau; `EstimatedSize` là ước lượng cho các dò
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

@@ -107,13 +107,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -131,7 +131,7 @@ func Root(cx *core.Scope) core.Node {
 - **普通的 Go 网络库**：`net/http` 在每个目标上都能用。
 - **不在界面的 goroutine 上加载**：`core.NewResource` 在自己的 goroutine 上运行 `fetch`，再把结果送回来。离开界面会取消请求，**重试**调用 `Refetch`。
 - **结果是 signal**：`repos.Get`、`repos.Err` 和 `repos.Loading` 随加载过程更新界面。`core.Show` 在加载指示、错误和列表之间切换。
-- **长列表很便宜**：`core.List` 只构建屏幕上的行。
+- `core.List` 只构建视口附近的单元格，滚动时会复用它们。
 
 ## 测试
 

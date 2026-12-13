@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## 행
 
-`Count`가 행 수, `Row`가 행 하나를 만들고, `Key`가 각 행에 정체성을 줍니다. 행이 움직일 수 있다면 인덱스가 아니라 ID를 쓰세요.
+`Count`는 행 수를 반환합니다. 행이 이동할 수 있다면 항목의 고유한 ID를 `Key`로 사용하세요.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row`는 셀마다 한 번만 호출됩니다. 스크롤할 때 셀이 다른 항목을 표시하면 `ui.Textf`가 `row.Index()`를 다시 읽어 현재 제목을 표시합니다.
 
 행 높이는 달라도 됩니다. `EstimatedSize`는 아직 만들지 않은 행의 추정치입니다.
 
@@ -39,12 +34,16 @@ ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx 
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

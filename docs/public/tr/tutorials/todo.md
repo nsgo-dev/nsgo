@@ -110,27 +110,21 @@ func Root(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1},
 				Empty:         ui.Text("Nothing yet. Add one above.", 13, ui.Regular, colors.Muted),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					index := row.Index()
-					it := items.Get()[index]
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					current := func() todo { return items.Get()[row.Index()] }
+					return core.View{
+						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 						Children: []core.Node{
 							ui.Checkbox{
-								Checked: func() bool {
-									for _, x := range items.Get() {
-										if x.id == it.id {
-											return x.done
-										}
-									}
-									return false
-								},
-								OnChange: func(done bool) { setDone(it.id, done) },
-								Text:     it.text,
-								TestID:   fmt.Sprintf("todo-%d", it.id),
+								Checked:  func() bool { return current().done },
+								OnChange: func(done bool) { setDone(current().id, done) },
+								TextFunc: func() string { return current().text },
 								Style:    core.Style{FlexGrow: 1},
 							},
 							ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost,
-								TestID: fmt.Sprintf("delete-%d", it.id), OnPress: func() { remove(it.id) }},
-						}}
+								OnPress: func() { remove(current().id) }},
+						},
+					}
 				},
 			},
 		},
@@ -143,10 +137,10 @@ Kaydedin; uygulama yeniden başlar. Bir görev yazın, **Add**'e basın ve işar
 ## Nasıl çalışır
 
 - **Durumu sinyaller tutar.** `items`, `draft` ve `nextID` sinyaldir. Biri değişince yalnızca onu okuyan kısım güncellenir. Bir dilim `core.NewSignalFunc` gerektirir, çünkü `core.NewSignal` `==` ile karşılaştırır.
-- **Güncellemeler yeni bir dilim oluşturur.** `items.Update` yeni bir dilim döndürür ve her görevin `id`'si satırının `Key`'idir; böylece satırlar öğeleriyle birlikte kalır.
+- Görev eklerken veya silerken `Key` her görevi `id` değeriyle tanımlar.
 - **Görünümler flexbox ile yerleşir.** Kök `core.View`, `FlexGrow: 1` ile pencereyi doldurur; giriş satırı `Direction: core.Row` ayarlar.
 - **Giriş alanı denetimlidir.** `draft.Get` değeridir ve `draft.Set` her değişikliği alır. `OnSubmit`, Return ile görevi ekler.
-- **Liste yalnızca görünen satırları oluşturur.** `core.List` `Count`'u sorar ve satırları kaydırıldıkça oluşturur. Hiç satır yoksa `Empty` görünür.
+- `core.List` hücreleri yeniden kullanır. Metin, onay işareti, test kimliği ve eylemler geçerli göreve `current()` ile erişir. Liste boşken `Empty` görünür.
 - **Görünümü `ui` verir.** Denetimleri açık veya koyu temayı izler. `ui.ColorsOf(cx)`, uygulamanın kendi çizdiği şeyler için aynı renkleri verir.
 
 ## Test etmek
@@ -157,6 +151,7 @@ Kaydedin; uygulama yeniden başlar. Bir görev yazın, **Add**'e basın ve işar
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -168,13 +163,16 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestAddCompleteAndDelete(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Find("text:Nothing yet. Add one above.")
-	app.Type("id:draft", "Buy milk")
-	app.Press("id:add")
-	app.WaitFor("text:Buy milk", time.Second)
-	app.Press("id:todo-1")
-	app.WaitFor("text:0 left", time.Second)
-	app.Press("id:delete-1")
-	app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	for i, task := range []string{"Buy milk", "Buy tea"} {
+		app.Type("id:draft", task)
+		app.Press("id:add")
+		row := fmt.Sprintf("id:todo-%d >> ", i+1)
+		app.WaitFor(row+"text:"+task, time.Second)
+		app.Press(row + "role:checkbox")
+		app.WaitFor("text:0 left", time.Second)
+		app.Press(row + "role:button Delete")
+		app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	}
 }
 ```
 

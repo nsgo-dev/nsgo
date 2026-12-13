@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ func Root(cx *core.Scope) core.Node {
 - **Düz Go ile ağ.** `net/http` her hedefte çalışır.
 - **Ekranın goroutine'i dışında yükleme.** `core.NewResource`, `fetch`'i kendi goroutine'inde çalıştırır ve sonucu geri getirir. Ekrandan ayrılmak isteği iptal eder; **Try again** `Refetch`'i çağırır.
 - **Sonuç sinyallerdir.** `repos.Get`, `repos.Err` ve `repos.Loading`, yükleme ilerledikçe ekranı günceller. `core.Show`, gösterge, hata ve liste arasında geçiş yapar.
-- **Uzun listeler ucuzdur.** `core.List` yalnızca ekrandaki satırları oluşturur.
+- `core.List` görünür alana yakın hücreleri oluşturur ve kaydırma sırasında yeniden kullanır.
 
 ## Test etmek
 

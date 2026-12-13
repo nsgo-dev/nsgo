@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## 行
 
-`Count` 給出行數，`Row` 建置一行，`Key` 給每行一個身份。行可能移動時，請用 ID 而不是下標：
+`Count` 傳回列數。列的位置可能改變時，使用項目的固定 ID 作為 `Key`。
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+每個儲存格只會呼叫一次 `Row`。捲動到其他項目時，`ui.Textf` 會重新讀取 `row.Index()`，顯示目前的標題。
 
 行高可以不同；`EstimatedSize` 是對尚未建置的行的估計。
 
@@ -39,13 +34,16 @@ ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx 
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
 	Count:      count,
 	Key:        func(i int) any { return items[i].ID },
 	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row:        func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

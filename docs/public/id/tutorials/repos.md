@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ Spinner tampil selama permintaan berjalan, lalu daftar terisi.
 - **Jaringan dengan Go biasa.** `net/http` berjalan di setiap target.
 - **Memuat di luar goroutine layar.** `core.NewResource` menjalankan `fetch` di goroutine sendiri dan membawa hasilnya kembali. Meninggalkan layar membatalkan permintaan, dan **Try again** memanggil `Refetch`.
 - **Hasilnya berupa sinyal.** `repos.Get`, `repos.Err`, dan `repos.Loading` memperbarui layar selama pemuatan. `core.Show` beralih antara spinner, galat, dan daftar.
-- **Daftar panjang tetap ringan.** `core.List` hanya membangun baris yang ada di layar.
+- `core.List` membuat sel di sekitar area yang terlihat dan menggunakannya kembali saat daftar digulir.
 
 ## Mengujinya
 

@@ -110,27 +110,21 @@ func Root(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1},
 				Empty:         ui.Text("還沒有待辦，在上方新增一項。", 13, ui.Regular, colors.Muted),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					index := row.Index()
-					it := items.Get()[index]
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					current := func() todo { return items.Get()[row.Index()] }
+					return core.View{
+						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 						Children: []core.Node{
 							ui.Checkbox{
-								Checked: func() bool {
-									for _, x := range items.Get() {
-										if x.id == it.id {
-											return x.done
-										}
-									}
-									return false
-								},
-								OnChange: func(done bool) { setDone(it.id, done) },
-								Text:     it.text,
-								TestID:   fmt.Sprintf("todo-%d", it.id),
+								Checked:  func() bool { return current().done },
+								OnChange: func(done bool) { setDone(current().id, done) },
+								TextFunc: func() string { return current().text },
 								Style:    core.Style{FlexGrow: 1},
 							},
 							ui.IconButton{Icon: lucide.Trash, Label: "刪除", Variant: ui.IconButtonGhost,
-								TestID: fmt.Sprintf("delete-%d", it.id), OnPress: func() { remove(it.id) }},
-						}}
+								OnPress: func() { remove(current().id) }},
+						},
+					}
 				},
 			},
 		},
@@ -143,10 +137,10 @@ func Root(cx *core.Scope) core.Node {
 ## 原理
 
 - **狀態放在 訊號 裡**：`items`、`draft` 和 `nextID` 都是 訊號。某個 訊號 變化時，只有讀取它的地方會更新。切片要用 `core.NewSignalFunc`，因為 `core.NewSignal` 用 `==` 比較。
-- **更新會生成新切片**：`items.Update` 返回新切片，每個待辦的 `id` 作為行的 `Key`，所以行始終跟著自己的條目。
+- 新增或刪除待辦時，`Key` 用各項的 `id` 識別它。
 - **檢視按 flexbox 版面配置**：根 `core.View` 用 `FlexGrow: 1` 填滿視窗；輸入行設定 `Direction: core.Row`。
 - **輸入框是受控的**：`draft.Get` 是它的值，`draft.Set` 接收每次變化。按回車時 `OnSubmit` 新增任務。
-- **清單只建置可見的行**：`core.List` 按 `Count` 取行數，捲動到時才建置行。沒有條目時顯示 `Empty`。
+- `core.List` 會重複使用儲存格。文字、勾選狀態、測試 ID 和操作都透過 `current()` 讀取目前的待辦。清單為空時顯示 `Empty`。
 - **外觀來自 `ui`**：它的控制項跟隨主題的淺色或深色。`ui.ColorsOf(cx)` 給應用程式自己繪製的部分提供同樣的顏色。
 
 ## 測試
@@ -157,6 +151,7 @@ func Root(cx *core.Scope) core.Node {
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -168,13 +163,16 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestAddCompleteAndDelete(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Find("text:還沒有待辦，在上方新增一項。")
-	app.Type("id:draft", "買牛奶")
-	app.Press("id:add")
-	app.WaitFor("text:買牛奶", time.Second)
-	app.Press("id:todo-1")
-	app.WaitFor("text:0 項未完成", time.Second)
-	app.Press("id:delete-1")
-	app.WaitFor("text:還沒有待辦，在上方新增一項。", time.Second)
+	for i, task := range []string{"買牛奶", "買茶葉"} {
+		app.Type("id:draft", task)
+		app.Press("id:add")
+		row := fmt.Sprintf("id:todo-%d >> ", i+1)
+		app.WaitFor(row+"text:"+task, time.Second)
+		app.Press(row + "role:checkbox")
+		app.WaitFor("text:0 項未完成", time.Second)
+		app.Press(row + "role:button 刪除")
+		app.WaitFor("text:還沒有待辦，在上方新增一項。", time.Second)
+	}
 }
 ```
 

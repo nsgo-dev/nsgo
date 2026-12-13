@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ Un indicatore gira mentre la richiesta è in corso, poi la lista si riempie.
 - **Rete con Go puro.** `net/http` funziona su ogni target.
 - **Caricare fuori dalla goroutine dello schermo.** `core.NewResource` esegue `fetch` sulla propria goroutine e riporta il risultato. Lasciare lo schermo annulla la richiesta, e **Try again** chiama `Refetch`.
 - **Il risultato sono segnali.** `repos.Get`, `repos.Err` e `repos.Loading` aggiornano lo schermo durante il caricamento. `core.Show` passa tra indicatore, errore e lista.
-- **Le liste lunghe costano poco.** `core.List` costruisce solo le righe sullo schermo.
+- `core.List` crea le celle vicine all’area visibile e le riutilizza durante lo scorrimento.
 
 ## Testarla
 

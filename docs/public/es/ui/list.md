@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Filas
 
-`Count` dice cuántas, `Row` construye una, y `Key` da a cada fila una identidad. Usa un ID, no el índice, cuando las filas pueden moverse:
+`Count` indica el número de filas. Si pueden cambiar de posición, usa un ID estable del elemento como `Key`.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` crea cada celda una sola vez. Cuando la celda muestra otro elemento al desplazarte, `ui.Textf` vuelve a leer `row.Index()` para mostrar el título actual.
 
 Las filas pueden tener alturas distintas; `EstimatedSize` es una estimación para las que aún no se han construido.
 
@@ -39,12 +34,16 @@ Las filas pueden tener alturas distintas; `EstimatedSize` es una estimación par
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

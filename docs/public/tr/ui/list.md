@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Satırlar
 
-`Count` kaç tane olduğunu söyler, `Row` birini oluşturur ve `Key` her satıra bir kimlik verir. Satırlar yer değiştirebiliyorsa dizin yerine bir kimlik kullanın:
+`Count` satır sayısını verir. Satırlar yer değiştirebiliyorsa öğenin sabit kimliğini `Key` olarak kullanın.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` her hücreyi bir kez oluşturur. Kaydırma sırasında hücre başka bir öğeyi gösterdiğinde `ui.Textf` güncel başlığı göstermek için `row.Index()` değerini yeniden okur.
 
 Satırların yükseklikleri farklı olabilir; `EstimatedSize` henüz oluşturulmamış olanlar için bir tahmindir.
 
@@ -39,12 +34,16 @@ Satırların yükseklikleri farklı olabilir; `EstimatedSize` henüz oluşturulm
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

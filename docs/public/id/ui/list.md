@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Baris
 
-`Count` memberi jumlahnya, `Row` membangun satu baris, dan `Key` memberi setiap baris identitas. Gunakan ID, bukan indeks, bila baris bisa berpindah:
+`Count` memberi jumlah baris. Jika posisi baris dapat berubah, gunakan ID tetap setiap item sebagai `Key`.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` membuat setiap sel sekali. Saat sel menampilkan item lain setelah digulir, `ui.Textf` membaca kembali `row.Index()` untuk menampilkan judul saat ini.
 
 Baris boleh berbeda tinggi; `EstimatedSize` adalah perkiraan untuk baris yang belum dibangun.
 
@@ -39,12 +34,16 @@ Baris boleh berbeda tinggi; `EstimatedSize` adalah perkiraan untuk baris yang be
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

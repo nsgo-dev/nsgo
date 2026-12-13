@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## 行
 
-`Count` が行数、`Row` が 1 行を作り、`Key` が各行に識別子を与えます。行が動く可能性があるなら、インデックスではなく ID を使ってください。
+`Count` は行数を返します。行が移動する場合は、項目ごとに変わらない ID を `Key` に使います。
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` はセルごとに一度だけ呼ばれます。スクロールでセルが別の項目を表示するとき、`ui.Textf` が `row.Index()` を読み直して現在のタイトルを表示します。
 
 行の高さはばらばらでもかまいません。`EstimatedSize` はまだ作られていない行の見積もりです。
 
@@ -39,12 +34,16 @@ ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx 
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

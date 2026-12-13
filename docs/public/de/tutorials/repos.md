@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ Während die Anfrage läuft, dreht sich ein Spinner, dann füllt sich die Liste.
 - **Netzwerk mit einfachem Go.** `net/http` funktioniert auf jedem Ziel.
 - **Laden außerhalb der Goroutine des Bildschirms.** `core.NewResource` führt `fetch` auf einer eigenen Goroutine aus und bringt das Ergebnis zurück. Verlässt man den Bildschirm, wird die Anfrage abgebrochen, und **Try again** ruft `Refetch` auf.
 - **Das Ergebnis sind Signale.** `repos.Get`, `repos.Err` und `repos.Loading` aktualisieren den Bildschirm während des Ladens. `core.Show` wechselt zwischen Spinner, Fehler und Liste.
-- **Lange Listen sind günstig.** `core.List` baut nur die Zeilen auf dem Bildschirm.
+- `core.List` baut Zellen nahe dem sichtbaren Bereich und verwendet sie beim Scrollen wieder.
 
 ## Testen
 

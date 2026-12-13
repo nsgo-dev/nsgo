@@ -20,11 +20,13 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 // start runs the demo id as the website mounts it, in the machine's locale.
 func start(t *testing.T, id string) *nsgotest.App { return startIn(t, "", id) }
 
+const previewHeight = 320
+
 // startIn runs the demo id as the website mounts it, in locale, or in the machine's where locale is "".
 func startIn(t *testing.T, locale, id string) *nsgotest.App {
 	h := core.NewHost()
 	h.SetParams(map[string]any{"demo": id})
-	return nsgotest.Start(t, in(locale), nsgotest.Host(h), nsgotest.Size(480, 320))
+	return nsgotest.Start(t, in(locale), nsgotest.Host(h), nsgotest.Size(480, previewHeight))
 }
 
 // locales are what the tests of the demos' words run in: the demos say them in the app's locale, which on a target is the machine's, so each test also forces English and Chinese to pass whatever the machine runs in.
@@ -70,6 +72,41 @@ func TestButtonSays(t *testing.T) {
 	})
 }
 
+// Scroll well past the first cells, then open a row by the title it shows.
+func TestListRowsAfterScroll(t *testing.T) {
+	for _, id := range []string{"list/basic", "list/selection"} {
+		t.Run(id, func(t *testing.T) {
+			app := startIn(t, "en-US", id)
+			const titles = "text:/^Item [0-9]+$/"
+			first := make(map[string]bool)
+			for _, v := range app.Query(titles) {
+				first[v.Text] = true
+			}
+			app.Scroll(`text:"Item 1"`, 4*previewHeight)
+			// A list also mounts rows just outside its viewport. Pick one in the top half.
+			var name string
+			for _, v := range app.Query(titles) {
+				if y := v.Bounds().Origin.Y; y < 0 || y > previewHeight/2 {
+					continue
+				}
+				name = v.Text
+				if first[v.Text] {
+					t.Errorf("a row still shows %q after scrolling four screens", v.Text)
+				}
+			}
+			if name == "" {
+				t.Fatal("no row in view after scrolling")
+			}
+			if id == "list/selection" {
+				option := `label:"` + name + `"`
+				app.Find(option + ` >> text:"` + name + `"`)
+				app.DoublePress(option)
+				app.WaitFor(`text:"Opened `+name+`"`, time.Second)
+			}
+		})
+	}
+}
+
 // TestButtonBusy shows a save running, its button busy until it is saved.
 func TestButtonBusy(t *testing.T) {
 	eachLocale(t, func(t *testing.T, locale string) {
@@ -89,7 +126,7 @@ func TestButtonBusy(t *testing.T) {
 
 func TestPickerWithoutHost(t *testing.T) {
 	eachLocale(t, func(t *testing.T, locale string) {
-		app := nsgotest.Start(t, in(locale), nsgotest.Size(480, 320))
+		app := nsgotest.Start(t, in(locale), nsgotest.Size(480, previewHeight))
 		app.Find("text:button/basic")
 		app.Find("text:/^(Save|保存)$/")
 	})

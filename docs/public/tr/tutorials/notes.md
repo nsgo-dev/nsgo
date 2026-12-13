@@ -141,15 +141,15 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 				ui.Text("No notes yet.", 13, ui.Regular, colors.Muted),
 			}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
-				n := notes()[row.Index()]
+				current := func() note { return notes()[row.Index()] }
 				return core.View{
 					Role:    core.RoleButton,
-					OnPress: func(core.PressEvent) { open(n.ID) },
+					OnPress: func(core.PressEvent) { open(current().ID) },
 					Style:   core.Style{Padding: core.Symmetric(12, 16), Borders: core.Edges{Bottom: 1}},
 					StyleFunc: func() core.Style {
 						return core.Style{BorderColor: colors.Border()}
 					},
-					Children: []core.Node{ui.Text(n.title(), 15, ui.Regular, colors.Text)},
+					Children: []core.Node{ui.Textf(func() string { return current().title() }, 15, ui.Regular, colors.Text)},
 				}
 			},
 		}},
@@ -195,6 +195,9 @@ func TestWriteANote(t *testing.T) {
 	if data, _ := app.Storage().GetItem("notes"); !strings.Contains(data, "Milk") {
 		t.Fatalf("saved %q", data)
 	}
+	app.Back()
+	app.WaitForGone("id:editor", time.Second)
+	app.Find(`role:button >> text:"Groceries"`)
 }
 
 func TestSavedNotes(t *testing.T) {

@@ -110,27 +110,21 @@ func Root(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1},
 				Empty:         ui.Text("Nothing yet. Add one above.", 13, ui.Regular, colors.Muted),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					index := row.Index()
-					it := items.Get()[index]
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					current := func() todo { return items.Get()[row.Index()] }
+					return core.View{
+						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 						Children: []core.Node{
 							ui.Checkbox{
-								Checked: func() bool {
-									for _, x := range items.Get() {
-										if x.id == it.id {
-											return x.done
-										}
-									}
-									return false
-								},
-								OnChange: func(done bool) { setDone(it.id, done) },
-								Text:     it.text,
-								TestID:   fmt.Sprintf("todo-%d", it.id),
+								Checked:  func() bool { return current().done },
+								OnChange: func(done bool) { setDone(current().id, done) },
+								TextFunc: func() string { return current().text },
 								Style:    core.Style{FlexGrow: 1},
 							},
 							ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost,
-								TestID: fmt.Sprintf("delete-%d", it.id), OnPress: func() { remove(it.id) }},
-						}}
+								OnPress: func() { remove(current().id) }},
+						},
+					}
 				},
 			},
 		},
@@ -143,10 +137,10 @@ Salve, e o app reinicia. Digite uma tarefa, pressione **Add** e marque-a.
 ## Como funciona
 
 - **Sinais guardam o estado.** `items`, `draft` e `nextID` são sinais. Quando um muda, só o que o lê se atualiza. Uma slice precisa de `core.NewSignalFunc`, pois `core.NewSignal` compara com `==`.
-- **Atualizações criam uma nova slice.** `items.Update` retorna uma nova slice, e o `id` de cada tarefa é a `Key` da sua linha, para que as linhas fiquem com seus itens.
+- Ao adicionar ou remover tarefas, `Key` identifica cada tarefa pelo seu `id`.
 - **Views se organizam em flexbox.** A `core.View` raiz preenche a janela com `FlexGrow: 1`; a linha de entrada define `Direction: core.Row`.
 - **O campo é controlado.** `draft.Get` é seu valor e `draft.Set` recebe cada mudança. `OnSubmit` adiciona a tarefa com Return.
-- **A lista só constrói as linhas visíveis.** `core.List` pede `Count` e constrói as linhas conforme elas entram na tela. `Empty` aparece quando não há nenhuma.
+- `core.List` reutiliza as células. O texto, a marca de seleção, o ID de teste e as ações consultam a tarefa atual por meio de `current()`. `Empty` aparece quando a lista está vazia.
 - **`ui` dá a aparência.** Seus controles seguem o tema, claro ou escuro. `ui.ColorsOf(cx)` dá as mesmas cores para o que o app desenha por conta própria.
 
 ## Testar
@@ -157,6 +151,7 @@ Substitua `app_test.go` por:
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -168,13 +163,16 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestAddCompleteAndDelete(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Find("text:Nothing yet. Add one above.")
-	app.Type("id:draft", "Buy milk")
-	app.Press("id:add")
-	app.WaitFor("text:Buy milk", time.Second)
-	app.Press("id:todo-1")
-	app.WaitFor("text:0 left", time.Second)
-	app.Press("id:delete-1")
-	app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	for i, task := range []string{"Buy milk", "Buy tea"} {
+		app.Type("id:draft", task)
+		app.Press("id:add")
+		row := fmt.Sprintf("id:todo-%d >> ", i+1)
+		app.WaitFor(row+"text:"+task, time.Second)
+		app.Press(row + "role:checkbox")
+		app.WaitFor("text:0 left", time.Second)
+		app.Press(row + "role:button Delete")
+		app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	}
 }
 ```
 

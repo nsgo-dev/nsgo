@@ -110,27 +110,21 @@ func Root(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1},
 				Empty:         ui.Text("Nothing yet. Add one above.", 13, ui.Regular, colors.Muted),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					index := row.Index()
-					it := items.Get()[index]
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					current := func() todo { return items.Get()[row.Index()] }
+					return core.View{
+						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 						Children: []core.Node{
 							ui.Checkbox{
-								Checked: func() bool {
-									for _, x := range items.Get() {
-										if x.id == it.id {
-											return x.done
-										}
-									}
-									return false
-								},
-								OnChange: func(done bool) { setDone(it.id, done) },
-								Text:     it.text,
-								TestID:   fmt.Sprintf("todo-%d", it.id),
+								Checked:  func() bool { return current().done },
+								OnChange: func(done bool) { setDone(current().id, done) },
+								TextFunc: func() string { return current().text },
 								Style:    core.Style{FlexGrow: 1},
 							},
 							ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost,
-								TestID: fmt.Sprintf("delete-%d", it.id), OnPress: func() { remove(it.id) }},
-						}}
+								OnPress: func() { remove(current().id) }},
+						},
+					}
 				},
 			},
 		},
@@ -143,10 +137,10 @@ Lưu lại, ứng dụng khởi động lại. Gõ một việc, nhấn **Add** 
 ## Cách hoạt động
 
 - **Signal giữ trạng thái.** `items`, `draft` và `nextID` là signal. Khi một signal đổi, chỉ phần đọc nó cập nhật. Slice cần `core.NewSignalFunc`, vì `core.NewSignal` so sánh bằng `==`.
-- **Cập nhật tạo slice mới.** `items.Update` trả về slice mới, và `id` của mỗi việc là `Key` của dòng, nên dòng luôn đi cùng mục của nó.
+- Khi thêm hoặc xóa công việc, `Key` phân biệt từng việc qua `id` của nó.
 - **View bố cục theo flexbox.** `core.View` gốc lấp đầy cửa sổ với `FlexGrow: 1`; dòng nhập đặt `Direction: core.Row`.
 - **Ô nhập được kiểm soát.** `draft.Get` là giá trị của nó và `draft.Set` nhận mỗi thay đổi. `OnSubmit` thêm việc khi nhấn Return.
-- **Danh sách chỉ dựng dòng đang thấy.** `core.List` hỏi `Count` và dựng dòng khi chúng cuộn vào. `Empty` hiện khi chưa có dòng nào.
+- `core.List` dùng lại các ô. Văn bản, dấu chọn, ID kiểm thử và các thao tác đều lấy công việc hiện tại qua `current()`. Khi danh sách trống, `Empty` xuất hiện.
 - **`ui` lo giao diện.** Các điều khiển của nó theo chủ đề, sáng hoặc tối. `ui.ColorsOf(cx)` cho cùng các màu đó cho những gì ứng dụng tự vẽ.
 
 ## Kiểm thử
@@ -157,6 +151,7 @@ Thay `app_test.go` bằng:
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -168,13 +163,16 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestAddCompleteAndDelete(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Find("text:Nothing yet. Add one above.")
-	app.Type("id:draft", "Buy milk")
-	app.Press("id:add")
-	app.WaitFor("text:Buy milk", time.Second)
-	app.Press("id:todo-1")
-	app.WaitFor("text:0 left", time.Second)
-	app.Press("id:delete-1")
-	app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	for i, task := range []string{"Buy milk", "Buy tea"} {
+		app.Type("id:draft", task)
+		app.Press("id:add")
+		row := fmt.Sprintf("id:todo-%d >> ", i+1)
+		app.WaitFor(row+"text:"+task, time.Second)
+		app.Press(row + "role:checkbox")
+		app.WaitFor("text:0 left", time.Second)
+		app.Press(row + "role:button Delete")
+		app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	}
 }
 ```
 

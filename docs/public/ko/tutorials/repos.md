@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ func Root(cx *core.Scope) core.Node {
 - **평범한 Go 네트워킹**: `net/http`는 모든 타깃에서 동작합니다.
 - **화면 고루틴 밖에서 로딩**: `core.NewResource`는 `fetch`를 자체 고루틴에서 실행하고 결과를 돌려줍니다. 화면을 떠나면 요청이 취소되고, **Try again**은 `Refetch`를 호출합니다.
 - **결과는 시그널**: `repos.Get`, `repos.Err`, `repos.Loading`이 로딩에 따라 화면을 업데이트합니다. `core.Show`가 스피너, 오류, 리스트를 전환합니다.
-- **긴 리스트도 가볍다**: `core.List`는 화면의 행만 만듭니다.
+- `core.List`는 화면 근처의 셀만 만들고 스크롤할 때 재사용합니다.
 
 ## 테스트
 

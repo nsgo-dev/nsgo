@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Zeilen
 
-`Count` sagt, wie viele, `Row` baut eine, und `Key` gibt jeder Zeile eine Identität. Nutze eine ID, nicht den Index, wenn sich Zeilen bewegen können:
+`Count` gibt die Zeilenzahl an. Wenn Zeilen ihre Position ändern können, verwende eine stabile ID des Eintrags als `Key`.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` baut jede Zelle einmal. Zeigt sie beim Scrollen einen anderen Eintrag, liest `ui.Textf` erneut `row.Index()` für den aktuellen Titel.
 
 Zeilen dürfen unterschiedlich hoch sein; `EstimatedSize` ist eine Schätzung für noch nicht gebaute.
 
@@ -39,12 +34,16 @@ Zeilen dürfen unterschiedlich hoch sein; `EstimatedSize` ist eine Schätzung f�
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

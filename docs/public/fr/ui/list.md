@@ -13,21 +13,16 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		item := items[row.Index()]
-		return ui.Text(item.Title, 13, ui.Regular, colors.Text)
+		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
 	},
 }
 ```
 
 ## Lignes
 
-`Count` dit combien, `Row` en construit une, et `Key` donne une identité à chaque ligne. Utilisez un ID, pas l'index, quand les lignes peuvent bouger :
+`Count` donne le nombre de lignes. Si elles peuvent changer de position, utilisez un identifiant stable de l’élément comme `Key`.
 
-```go
-ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
-	return ui.Text(items[row.Index()].Title, 13, ui.Regular, colors.Text)
-}}
-```
+`Row` construit chaque cellule une seule fois. Quand le défilement lui attribue un autre élément, `ui.Textf` relit `row.Index()` pour afficher le titre actuel.
 
 Les lignes peuvent avoir des hauteurs différentes ; `EstimatedSize` est une estimation pour celles pas encore construites.
 
@@ -39,12 +34,16 @@ Les lignes peuvent avoir des hauteurs différentes ; `EstimatedSize` est une est
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
+rowTitle := func(i int) string { return items[i].Title }
 ui.List{
-	Count: count, Key: func(i int) any { return items[i].ID },
-	Selection: selected,
+	Count:      count,
+	Key:        func(i int) any { return items[i].ID },
+	Selection:  selected,
 	OnActivate: func(i int) { open(items[i]) },
-	RowLabel:   func(i int) string { return items[i].Title },
-	Row: func(cx *core.Scope, row core.ListRow) core.Node { return rowContent(cx, items[row.Index()]) },
+	RowLabel:   rowTitle,
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+	},
 }
 ```
 

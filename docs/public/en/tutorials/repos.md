@@ -107,13 +107,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -131,7 +131,7 @@ A spinner shows while the request runs, then the list fills in.
 - **Plain Go networking.** `net/http` works on every target.
 - **Loading off the screen's goroutine.** `core.NewResource` runs `fetch` on its own goroutine and brings the result back. Leaving the screen cancels the request, and **Try again** calls `Refetch`.
 - **The result is signals.** `repos.Get`, `repos.Err` and `repos.Loading` update the screen as loading goes. `core.Show` switches between the spinner, the error and the list.
-- **Long lists are cheap.** `core.List` builds only the rows on screen.
+- `core.List` builds cells near the screen and reuses them as you scroll.
 
 ## Test it
 

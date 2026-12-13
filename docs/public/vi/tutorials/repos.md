@@ -105,13 +105,13 @@ func Root(cx *core.Scope) core.Node {
 						EstimatedSize: 64,
 						Style:         core.Style{FlexGrow: 1},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							r := list()[row.Index()]
+							current := func() repo { return list()[row.Index()] }
 							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Text(r.Name, 15, ui.Medium, colors.Text),
-									ui.Text(fmt.Sprintf("★ %d", r.Stars), 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
+									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
 								}},
-								ui.Text(r.Description, 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
 							}}
 						},
 					}
@@ -129,7 +129,7 @@ Vòng quay chờ hiện trong lúc gửi yêu cầu, rồi danh sách hiện ra.
 - **Mạng bằng Go thuần.** `net/http` chạy trên mọi target.
 - **Tải ngoài goroutine của màn hình.** `core.NewResource` chạy `fetch` trên goroutine riêng và mang kết quả về. Rời màn hình sẽ hủy yêu cầu, và **Try again** gọi `Refetch`.
 - **Kết quả là signal.** `repos.Get`, `repos.Err` và `repos.Loading` cập nhật màn hình trong lúc tải. `core.Show` chuyển giữa vòng quay, lỗi và danh sách.
-- **Danh sách dài vẫn nhẹ.** `core.List` chỉ dựng các dòng trên màn hình.
+- `core.List` tạo các ô gần vùng hiển thị và dùng lại chúng khi cuộn.
 
 ## Kiểm thử
 

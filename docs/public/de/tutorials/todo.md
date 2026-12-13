@@ -110,27 +110,21 @@ func Root(cx *core.Scope) core.Node {
 				Style:         core.Style{FlexGrow: 1},
 				Empty:         ui.Text("Nothing yet. Add one above.", 13, ui.Regular, colors.Muted),
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					index := row.Index()
-					it := items.Get()[index]
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					current := func() todo { return items.Get()[row.Index()] }
+					return core.View{
+						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 						Children: []core.Node{
 							ui.Checkbox{
-								Checked: func() bool {
-									for _, x := range items.Get() {
-										if x.id == it.id {
-											return x.done
-										}
-									}
-									return false
-								},
-								OnChange: func(done bool) { setDone(it.id, done) },
-								Text:     it.text,
-								TestID:   fmt.Sprintf("todo-%d", it.id),
+								Checked:  func() bool { return current().done },
+								OnChange: func(done bool) { setDone(current().id, done) },
+								TextFunc: func() string { return current().text },
 								Style:    core.Style{FlexGrow: 1},
 							},
 							ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost,
-								TestID: fmt.Sprintf("delete-%d", it.id), OnPress: func() { remove(it.id) }},
-						}}
+								OnPress: func() { remove(current().id) }},
+						},
+					}
 				},
 			},
 		},
@@ -143,10 +137,10 @@ Speichern, und die App startet neu. Tippe eine Aufgabe, drücke **Add** und hake
 ## So funktioniert es
 
 - **Signale halten den Zustand.** `items`, `draft` und `nextID` sind Signale. Ändert sich eines, aktualisiert sich nur, was es liest. Ein Slice braucht `core.NewSignalFunc`, da `core.NewSignal` mit `==` vergleicht.
-- **Updates erzeugen einen neuen Slice.** `items.Update` gibt einen neuen Slice zurück, und die `id` jedes Todos ist der `Key` seiner Zeile, sodass Zeilen bei ihren Einträgen bleiben.
+- Beim Einfügen und Entfernen erkennt `Key` jede Aufgabe an ihrer `id`.
 - **Views ordnen sich per Flexbox an.** Die Wurzel-`core.View` füllt das Fenster mit `FlexGrow: 1`; die Eingabezeile setzt `Direction: core.Row`.
 - **Das Eingabefeld ist kontrolliert.** `draft.Get` ist sein Wert und `draft.Set` nimmt jede Änderung. `OnSubmit` fügt die Aufgabe mit Return hinzu.
-- **Die Liste baut nur sichtbare Zeilen.** `core.List` fragt nach `Count` und baut Zeilen, wenn sie hereinscrollen. `Empty` erscheint, wenn es keine gibt.
+- `core.List` verwendet Zellen wieder. Text, Häkchen, Test-ID und Aktionen greifen über `current()` auf die aktuelle Aufgabe zu. Bei leerer Liste erscheint `Empty`.
 - **`ui` liefert das Aussehen.** Seine Steuerelemente folgen dem Theme, hell oder dunkel. `ui.ColorsOf(cx)` liefert dieselben Farben für das, was die App selbst zeichnet.
 
 ## Testen
@@ -157,6 +151,7 @@ Ersetze `app_test.go` durch:
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -168,13 +163,16 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestAddCompleteAndDelete(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.Find("text:Nothing yet. Add one above.")
-	app.Type("id:draft", "Buy milk")
-	app.Press("id:add")
-	app.WaitFor("text:Buy milk", time.Second)
-	app.Press("id:todo-1")
-	app.WaitFor("text:0 left", time.Second)
-	app.Press("id:delete-1")
-	app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	for i, task := range []string{"Buy milk", "Buy tea"} {
+		app.Type("id:draft", task)
+		app.Press("id:add")
+		row := fmt.Sprintf("id:todo-%d >> ", i+1)
+		app.WaitFor(row+"text:"+task, time.Second)
+		app.Press(row + "role:checkbox")
+		app.WaitFor("text:0 left", time.Second)
+		app.Press(row + "role:button Delete")
+		app.WaitFor("text:Nothing yet. Add one above.", time.Second)
+	}
 }
 ```
 
