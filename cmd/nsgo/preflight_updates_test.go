@@ -142,6 +142,7 @@ func TestUpdatePreflightChecksEachItem(t *testing.T) {
 		{"sparkle:edSignature=\"", "sparkle:edSignature=\"AAAA", "Ed25519"},
 		{"</item>", "</item><item/>", "got 2 items"},
 		{"</rss>", "<channel/></rss>", "got 2 RSS channels"},
+		{"</rss>", "</rss><rss/>", "after </rss>"},
 		{"</rss>", "", "XML"},
 	} {
 		changed := strings.Replace(string(data), tc.from, tc.to, 1)

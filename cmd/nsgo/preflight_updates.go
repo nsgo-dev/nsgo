@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -107,8 +108,12 @@ func (p *project) verifyUpdateFeed(target string) error {
 			} `xml:"item"`
 		} `xml:"channel"`
 	}
-	if err := xml.Unmarshal(data, &feed); err != nil {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&feed); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
+	}
+	if len(bytes.TrimSpace(data[dec.InputOffset():])) != 0 {
+		return fmt.Errorf("%s: unexpected data after </rss>", name)
 	}
 	if len(feed.Channels) != 1 {
 		return fmt.Errorf("%s: got %d RSS channels, expected one", name, len(feed.Channels))
