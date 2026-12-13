@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -695,16 +696,22 @@ func (tn *textNode) minContent() Points {
 		return 0
 	}
 	seen := map[string]bool{}
-	for _, word := range breakWords(tn.text.Text) {
-		if seen[word] {
+	for _, r := range breakWords(tn.text.Text) {
+		// Measure the word as it lies in the text: its spans and
+		// attachments decide its width, not the base style alone.
+		at := tn.text.Slice(r.start, r.end)
+		// %#v quotes every string field, so no span text can forge
+		// a separator and collide with another word's key.
+		key := fmt.Sprintf("%q|%#v|%#v", at.Text, at.Spans, at.Attachments)
+		if seen[key] {
 			continue
 		}
-		seen[word] = true
+		seen[key] = true
 		var w Points
 		if tn.measures != nil {
-			w = tn.measures.Word(tn.engine, word, tn.text.Style)
+			w = tn.measures.Word(tn.engine, &at)
 		} else {
-			p := tn.engine.Prepare(&driver.AttributedText{Text: word, Style: tn.text.Style})
+			p := tn.engine.Prepare(&at)
 			w = p.Measure(Auto).Width
 			p.Release()
 		}
@@ -713,15 +720,18 @@ func (tn *textNode) minContent() Points {
 	return tn.minWidth
 }
 
+// wordRange is one word of breakWords: its byte range in the text.
+type wordRange struct{ start, end int }
+
 // breakWords splits s where lines may break: after spaces and hyphens, and
 // around each Han, Kana and Hangul character, as most of Unicode's line
 // breaking rules allow. Trailing spaces hang, so words leave them out.
-func breakWords(s string) []string {
-	var words []string
+func breakWords(s string) []wordRange {
+	var words []wordRange
 	start := 0
 	cut := func(end int) {
 		if w := strings.TrimRight(s[start:end], " \t\n"); w != "" {
-			words = append(words, w)
+			words = append(words, wordRange{start, start + len(w)})
 		}
 		start = end
 	}

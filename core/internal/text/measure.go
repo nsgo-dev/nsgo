@@ -75,18 +75,18 @@ func (c *MeasureCache) put(k measureKey, s driver.Size) {
 	c.now[k] = s
 }
 
-// Word returns how wide word is in style, unwrapped, preparing it only
-// when the cache has not measured it.
-func (c *MeasureCache) Word(engine driver.TextEngine, word string, style driver.TextStyle) driver.Points {
-	at := driver.AttributedText{Text: word, Style: style}
-	h := c.Hash(&at)
+// Word returns how wide at measures unwrapped, preparing it only
+// when the cache has not measured it. at is one word of a larger
+// text, spans and attachments included, and the hash covers them.
+func (c *MeasureCache) Word(engine driver.TextEngine, at *driver.AttributedText) driver.Points {
+	h := c.Hash(at)
 	k := measureKey{text: h, auto: true}
 	if s, ok := c.now[k]; ok {
 		return s.Width
 	}
 	s, ok := c.old[k]
 	if !ok {
-		p := engine.Prepare(&at)
+		p := engine.Prepare(at)
 		s = p.Measure(driver.Auto)
 		p.Release()
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	coretext "github.com/nsgo-dev/nsgo/core/internal/text"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -551,5 +552,94 @@ func TestAppendLinesBreaksAtRuneBoundaries(t *testing.T) {
 	}
 	if got := len(b.appendLines(nil, 6)); got != 3 {
 		t.Errorf("appendLines(\\xff😀x) = %d lines, want 3", got)
+	}
+}
+
+// spanStubEngine measures each rune at 0.6 of the font size of the
+// style covering it (span over base), like a platform engine.
+type spanStubEngine struct{}
+
+type spanStubPrepared struct{ at driver.AttributedText }
+
+func (spanStubEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
+	return spanStubPrepared{at: *t}
+}
+
+func (p spanStubPrepared) Measure(driver.Points) driver.Size {
+	var w driver.Points
+	for i := range p.at.Text {
+		s := p.at.Style
+		for _, sp := range p.at.Spans {
+			if i >= sp.Start && i < sp.End {
+				s = sp.Style
+			}
+		}
+		w += s.Font.Size*0.6 + s.LetterSpacing
+	}
+	lh := p.at.Style.LineHeight
+	if lh <= 0 {
+		lh = p.at.Style.Font.Size * 1.2
+	}
+	return driver.Size{Width: w, Height: lh}
+}
+
+func (p spanStubPrepared) Layout(driver.Size) driver.TextLayout { return spanStubLayout{} }
+func (p spanStubPrepared) Release()                             {}
+
+type spanStubLayout struct{}
+
+func (spanStubLayout) Release() {}
+
+// TestTextNodeMinContentSpans: min-content measures each word in the
+// styles covering it (its spans), not bare at the base style, on
+// both the cached and uncached paths.
+func TestTextNodeMinContentSpans(t *testing.T) {
+	for _, useCache := range []bool{false, true} {
+		for _, tc := range []struct {
+			name       string
+			base, span float32
+			want       Points
+		}{
+			{"larger span", 10, 20, 72}, // 6 runes at span size 20
+			{"smaller span", 20, 10, 36},
+			{"span equals base", 20, 20, 72},
+		} {
+			tn := &textNode{
+				engine:   spanStubEngine{},
+				minWidth: -1,
+				text: driver.AttributedText{
+					Text:  "aaaaaa",
+					Style: driver.TextStyle{Font: driver.Font{Size: driver.Points(tc.base)}},
+					Spans: []driver.TextSpan{{Start: 0, End: 6, Style: driver.TextStyle{Font: driver.Font{Size: driver.Points(tc.span)}}}},
+				},
+			}
+			if useCache {
+				mc := coretext.NewMeasureCache()
+				tn.measures = &mc
+			}
+			if got := tn.minContent(); got != tc.want {
+				t.Errorf("cache=%v %s: minContent = %v, want %v", useCache, tc.name, got, tc.want)
+			}
+		}
+	}
+	// A span covering only the middle of the word clips to it:
+	// 4 runes at base 10 (6pt each) + 2 at span 20 (12pt each) = 48.
+	for _, useCache := range []bool{false, true} {
+		tn := &textNode{
+			engine:   spanStubEngine{},
+			minWidth: -1,
+			text: driver.AttributedText{
+				Text:  "aaBBaa",
+				Style: driver.TextStyle{Font: driver.Font{Size: 10}},
+				Spans: []driver.TextSpan{{Start: 2, End: 4, Style: driver.TextStyle{Font: driver.Font{Size: 20}}}},
+			},
+		}
+		if useCache {
+			mc := coretext.NewMeasureCache()
+			tn.measures = &mc
+		}
+		if got := tn.minContent(); got != 48 {
+			t.Errorf("cache=%v mid-word span: minContent = %v, want 48", useCache, got)
+		}
 	}
 }

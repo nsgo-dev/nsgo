@@ -90,8 +90,9 @@ func TestMeasureCacheWordCachesPreparations(t *testing.T) {
 	eng := stubEngine{prepares: &prepares, measures: &measures}
 	st := driver.TextStyle{Font: driver.Font{Size: 14}}
 
-	w1 := c.Word(eng, "world", st)
-	w2 := c.Word(eng, "world", st)
+	at := &driver.AttributedText{Text: "world", Style: st}
+	w1 := c.Word(eng, at)
+	w2 := c.Word(eng, at)
 	if w1 != 40 || w2 != 40 || prepares != 1 || measures != 1 {
 		t.Fatalf("Word = (%v, %v), prepares=%d measures=%d; want 40, 1, 1", w1, w2, prepares, measures)
 	}
