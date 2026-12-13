@@ -113,6 +113,92 @@ func TestRequestAnimationFrameChangesDuringAFrame(t *testing.T) {
 	}
 }
 
+// Stopping itself, stopping twice, stopping a newly registered callback
+// during the same frame, stopping before a panic, and stopping across
+// surfaces in the same RunFrameAt all hold, and stopped callbacks release
+// their closure and owner references.
+func TestRequestAnimationFrameStopEdgeCases(t *testing.T) {
+	var reported []error
+	root := testRoot(RootOptions{
+		Post:         func(func()) {},
+		Clock:        NewManualClock(time.Unix(0, 0)),
+		RequestFrame: func() {},
+		Report:       func(err error) { reported = append(reported, err) },
+	})
+
+	// Self-stop, double-stop, and register-then-stop during the same frame.
+	var selfRuns, cancelledNew int
+	var stopSelf func()
+	stopSelf = root.RequestAnimationFrame(func(time.Time) {
+		selfRuns++
+		stopSelf()
+		stopSelf()
+		stopNew := root.RequestAnimationFrame(func(time.Time) { cancelledNew++ })
+		stopNew()
+		stopNew()
+	})
+
+	// Callback A stops B and panics; B must stay skipped while D still runs.
+	var bRuns, dRuns int
+	var stopB func()
+	root.RequestAnimationFrame(func(time.Time) {
+		stopB()
+		panic("boom")
+	})
+	stopB = root.RequestAnimationFrame(func(time.Time) { bRuns++ })
+	root.RequestAnimationFrame(func(time.Time) { dRuns++ })
+
+	root.RunFrame()
+	root.RunFrame()
+
+	if selfRuns != 1 {
+		t.Fatalf("self-stopping callback ran %d times, want 1", selfRuns)
+	}
+	if cancelledNew != 0 {
+		t.Fatalf("callback registered and stopped in the same frame ran %d times, want 0", cancelledNew)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("reported %d panics, want 1", len(reported))
+	}
+	if bRuns != 0 {
+		t.Fatalf("callback stopped before panic ran %d times, want 0", bRuns)
+	}
+	if dRuns != 1 {
+		t.Fatalf("callback after panicked callback ran %d times, want 1", dRuns)
+	}
+
+	// Cross-surface stop within one shared RunFrameAt.
+	second := &Tree{rt: root.rt, id: 1}
+	secondScope := root.Child()
+	secondScope.surf = second
+	root.rt.surfaces = append(root.rt.surfaces, second)
+
+	var crossRuns int
+	var stopCross func()
+	root.RequestAnimationFrame(func(time.Time) { stopCross() })
+	stopCross = secondScope.RequestAnimationFrame(func(time.Time) { crossRuns++ })
+	root.RunFrame()
+	if crossRuns != 0 {
+		t.Fatalf("cross-surface stopped callback ran %d times, want 0", crossRuns)
+	}
+
+	// Stopping before a frame clears the callback references and zeroes the
+	// vacated backing slot in q.waiting.
+	stop1 := root.RequestAnimationFrame(func(time.Time) {})
+	stop2 := root.RequestAnimationFrame(func(time.Time) {})
+	q := &root.rt.firstFrames
+	cb1 := q.waiting[0]
+	full := q.waiting[:cap(q.waiting)]
+	stop1()
+	if !cb1.stopped || cb1.fn != nil || cb1.owner != nil {
+		t.Fatalf("stopped callback retained state: stopped=%v fn=%v owner=%v", cb1.stopped, cb1.fn != nil, cb1.owner != nil)
+	}
+	if full[1] != nil {
+		t.Fatalf("q.waiting backing slot was not cleared after stop")
+	}
+	stop2()
+}
+
 // A frame the display timed runs its callbacks at the display's time, which may lie ahead of the clock, a frame without one at the clock's, and no frame's time precedes the one before: an app stepping by the difference between two frames sees the display's cadence and never a step back.
 func TestRunFrameAtGivesTheDisplaysTime(t *testing.T) {
 	clock := NewManualClock(time.Unix(100, 0))

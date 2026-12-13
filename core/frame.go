@@ -2,6 +2,7 @@ package core
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core/internal/scheduler"
@@ -92,14 +93,16 @@ func (cx *Scope) RequestAnimationFrame(fn func(at time.Time)) (stop func()) {
 	q.waiting = append(q.waiting, cb)
 	cx.rt.wantFrame(id, q)
 	return func() {
+		if cb.stopped {
+			return
+		}
 		// Already taken into the running frame: the flag keeps
 		// runFrames from calling it when its turn comes.
 		cb.stopped = true
-		for i, c := range q.waiting {
-			if c == cb {
-				q.waiting = append(q.waiting[:i], q.waiting[i+1:]...)
-				return
-			}
+		cb.owner = nil
+		cb.fn = nil
+		if i := slices.Index(q.waiting, cb); i >= 0 {
+			q.waiting = slices.Delete(q.waiting, i, i+1)
 		}
 	}
 }
@@ -169,8 +172,13 @@ func (rt *runtime) runFrames(runs ...frameRun) {
 	for _, run := range runs {
 		for _, cb := range run.waiting {
 			// A callback whose owner is gone does not run, and the frame that was asked for it takes it away.
-			if !cb.stopped && !cb.owner.Disposed() {
-				rt.run(cb.owner, func() { cb.fn(run.at) })
+			owner, fn := cb.owner, cb.fn
+			stopped := cb.stopped
+			cb.stopped = true
+			cb.owner = nil
+			cb.fn = nil
+			if !stopped && !owner.Disposed() {
+				rt.run(owner, func() { fn(run.at) })
 			}
 		}
 	}
