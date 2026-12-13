@@ -39,8 +39,22 @@ var backgroundRefresh struct {
 // backgroundRefreshTest is nsgotest's host, which takes the platform's place while a test owns it.
 var backgroundRefreshTest atomic.Pointer[BackgroundRefreshHost]
 
-// backgroundRefreshRunning keeps one run at a time, as a platform may start one while another still runs, as Android does when its job fires while the app's own engine handles an earlier one.
-var backgroundRefreshRunning sync.Mutex
+// Platforms can start a task while an earlier one is still running. Refresh and processing each have their own slot.
+var backgroundRefreshRunning = make(chan struct{}, 1)
+
+func runBackground[H any](ctx context.Context, slot chan struct{}, run func(context.Context, *H) error, host *H) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
+	}
+	// Both cases can be ready when the previous run ends as this one expires.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return run(ctx, host)
+}
 
 // ConnectBackgroundRefresh installs the platform's host, nil to disconnect it.
 func ConnectBackgroundRefresh(h *BackgroundRefreshHost) {
@@ -81,7 +95,8 @@ func BackgroundRefreshHandled() bool {
 	return backgroundRefresh.run != nil
 }
 
-// RunBackgroundRefresh runs the app's handler once, after any run still going, with ctx, which the platform cancels as the system's time runs out. It returns the handler's error, ErrNoBackgroundRefreshHandler without one and ErrBackgroundRefreshUnavailable without a host.
+// RunBackgroundRefresh runs the app's handler once after any earlier refresh. If the platform cancels ctx before the handler starts, it returns ctx.Err() without waiting.
+// It returns the handler's error, ErrNoBackgroundRefreshHandler without one and ErrBackgroundRefreshUnavailable without a host.
 func RunBackgroundRefresh(ctx context.Context) error {
 	backgroundRefresh.Lock()
 	run := backgroundRefresh.run
@@ -93,12 +108,7 @@ func RunBackgroundRefresh(ctx context.Context) error {
 	if host == nil {
 		return ErrBackgroundRefreshUnavailable
 	}
-	backgroundRefreshRunning.Lock()
-	defer backgroundRefreshRunning.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return run(ctx, host)
+	return runBackground(ctx, backgroundRefreshRunning, run, host)
 }
 
 // ErrBackgroundProcessingUnavailable is what the background processing API reports where no host runs processing tasks: a platform without them, a build that did not declare them, or a call before the backend started.
@@ -132,7 +142,7 @@ var backgroundProcessing struct {
 
 var backgroundProcessingTest atomic.Pointer[BackgroundProcessingHost]
 
-var backgroundProcessingRunning sync.Mutex
+var backgroundProcessingRunning = make(chan struct{}, 1)
 
 // ConnectBackgroundProcessing installs the platform's processing host, nil to disconnect it.
 func ConnectBackgroundProcessing(h *BackgroundProcessingHost) {
@@ -173,7 +183,7 @@ func BackgroundProcessingHandled() bool {
 	return backgroundProcessing.run != nil
 }
 
-// RunBackgroundProcessing runs the app's processing handler once, after any processing run still going, with ctx cancelled when the system reclaims its time.
+// RunBackgroundProcessing runs the app's handler once after any earlier processing run. If the platform cancels ctx before the handler starts, it returns ctx.Err() without waiting.
 func RunBackgroundProcessing(ctx context.Context) error {
 	backgroundProcessing.Lock()
 	run := backgroundProcessing.run
@@ -185,10 +195,5 @@ func RunBackgroundProcessing(ctx context.Context) error {
 	if host == nil {
 		return ErrBackgroundProcessingUnavailable
 	}
-	backgroundProcessingRunning.Lock()
-	defer backgroundProcessingRunning.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return run(ctx, host)
+	return runBackground(ctx, backgroundProcessingRunning, run, host)
 }
