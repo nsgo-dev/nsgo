@@ -406,7 +406,7 @@ func pastedText(s *Schema, text string, r *ResolvedPos) *Slice {
 	return SliceFromText(s, text, r)
 }
 
-var markdownHint = regexp.MustCompile("(?m)^(#{1,6} |> |[-*+] |\\d+\\. |```|\\|.*\\|\\s*$)|\\*\\*[^*]+\\*\\*|`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)")
+var markdownHint = regexp.MustCompile("(?m)^(#{1,6} |> |[-*+] |\\d+\\. | {0,3}(```|~~~)|\\|.*\\|\\s*$)|\\*\\*[^*]+\\*\\*|`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)")
 
 func looksLikeMarkdown(text string) bool { return markdownHint.MatchString(text) }
 

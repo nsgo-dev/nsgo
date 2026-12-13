@@ -592,3 +592,20 @@ func TestLinkOpenRefusesDisallowedSchemes(t *testing.T) {
 		t.Errorf("Mod-click on opt-in slack://open: clicked=%v opened=%v", clicked, opened)
 	}
 }
+
+func TestPasteCodeFences(t *testing.T) {
+	for _, fence := range []string{"~~~", "~~~~", "  ~~~", "   ```"} {
+		s := kitSession(t, SessionConfig{})
+		s.Paste(fence+"go\nfunc main() {}\n"+fence+"\n", "")
+		block := s.State().Doc.FirstChild()
+		if block.Type.Name != "codeBlock" || block.AttrStr("language") != "go" || block.TextContent() != "func main() {}" {
+			t.Errorf("pasting %q produced %q", fence, s.Markdown())
+		}
+	}
+
+	s := kitSession(t, SessionConfig{Markdown: "```\nold\n```\n"})
+	s.Paste("~~~go\nx\n~~~", "")
+	if got := s.State().Doc.FirstChild().TextContent(); got != "~~~go\nx\n~~~old" {
+		t.Errorf("paste into code: %q", got)
+	}
+}
