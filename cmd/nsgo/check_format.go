@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,9 +34,15 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 	out, err := execute(ctx, processCommand{name: "git", dir: p.Dir, args: []string{"ls-files", "-z", "--", "*.go"}})
 	if err != nil {
 		step.fail()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			if stderr := bytes.TrimSpace(exitErr.Stderr); len(stderr) > 0 {
+				return fmt.Errorf("git ls-files: %w\n%s", err, stderr)
+			}
+		}
 		return fmt.Errorf("git ls-files: %w", err)
 	}
-	names := strings.Split(string(out), "\x00")
+	// Collapse adjacent duplicates from unmerged index stages.
+	names := slices.Compact(strings.Split(string(out), "\x00"))
 	var tasks []func(context.Context, int) error
 	dirty := make([]string, len(names))
 	for i, name := range names {
@@ -43,8 +50,12 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 			continue
 		}
 		tasks = append(tasks, func(context.Context, int) error {
-			file := filepath.Join(p.Dir, name)
+			file := filepath.Join(p.Dir, filepath.FromSlash(name))
 			src, err := os.ReadFile(file)
+			if errors.Is(err, os.ErrNotExist) {
+				// Skip tracked files removed from the working tree before staging.
+				return nil
+			}
 			if err != nil {
 				return err
 			}

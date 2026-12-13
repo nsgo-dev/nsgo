@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,8 +65,46 @@ func TestCheckTrackedGoFormatting(t *testing.T) {
 	if err := check(t.Context(), sub, "", 1); err != nil {
 		t.Fatal(err)
 	}
+	// An unstaged deletion of a tracked Go file is skipped instead of failing on ReadFile.
+	if err := os.Remove(filepath.Join(p.Dir, nested)); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(t.Context(), sub, "", 1); err != nil {
+		t.Fatalf("deleted tracked file: %v", err)
+	}
 	writeFiles(t, p.Dir, map[string]string{"go.mod": "module example.org/app\n\ngo 1.26\n"})
 	if err := check(t.Context(), p, "", 1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckGoFormatSkipsNonGitAndDeduplicatesPaths(t *testing.T) {
+	p := checkFixture(t)
+	const bad = "package fixture\n\nvar  Value=1\n"
+	writeFiles(t, p.Dir, map[string]string{
+		"go.mod":  "module " + nsgoModule + "\n\ngo 1.26\n",
+		"main.go": bad,
+	})
+	// Without .git (e.g. a source archive), checkGoFormat skips formatting checks.
+	if err := checkGoFormat(t.Context(), p, 1); err != nil {
+		t.Fatalf("non-git checkout: %v", err)
+	}
+	// Simulate a linked worktree (.git file) and unmerged index duplicates from git ls-files.
+	writeFiles(t, p.Dir, map[string]string{".git": "gitdir: /nonexistent\n"})
+	ctx := withProcessRunner(t, func(_ context.Context, c processCommand) ([]byte, error) {
+		if c.name == "git" {
+			return []byte("main.go\x00main.go\x00missing.go\x00"), nil
+		}
+		return nil, nil
+	})
+	err := checkGoFormat(ctx, p, 1)
+	if err == nil {
+		t.Fatal("expected unformatted file error")
+	}
+	if got := strings.Count(err.Error(), "main.go"); got != 1 {
+		t.Fatalf("expected main.go once, got %d in %v", got, err)
+	}
+	if strings.Contains(err.Error(), "missing.go") {
+		t.Fatalf("expected missing tracked file to be skipped, got %v", err)
 	}
 }
