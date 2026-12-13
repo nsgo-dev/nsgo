@@ -420,7 +420,7 @@ func TestMarkdownDeepEmphasisBoundsTheWork(t *testing.T) {
 		t.Fatalf("paragraph = %#v, want nested Emphasis", doc.Blocks[0])
 	}
 	node := para.Content[0]
-	for d := 0; d < depth; d++ {
+	for d := range depth {
 		em, ok := node.(Emphasis)
 		if !ok {
 			t.Fatalf("level %d = %#v, want Emphasis", d, node)
