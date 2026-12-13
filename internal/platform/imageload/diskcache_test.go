@@ -278,3 +278,41 @@ func TestDiskCacheTrims(t *testing.T) {
 		t.Fatal("an image over an eighth of the cache is kept")
 	}
 }
+
+// TestDiskCacheAgeOverflow: an Age (or max-age) beyond what a
+// nanosecond Duration holds saturates instead of wrapping the
+// duration negative, which made entries fresh for centuries;
+// ordinary ages still expire on time.
+func TestDiskCacheAgeOverflow(t *testing.T) {
+	stored := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	e := &cached{
+		url:    "https://example.com/a.png",
+		stored: stored,
+		header: Header{
+			"Cache-Control": {"max-age=60"},
+			"Age":           {"10000000000"},
+		},
+	}
+	if e.fresh(stored) || e.fresh(stored.Add(time.Hour)) {
+		t.Fatal("entry with Age=10000000000 and max-age=60 is fresh")
+	}
+	e.header.Set("Age", "120")
+	if e.fresh(stored) {
+		t.Fatal("sane Age=120 with max-age=60 should be stale at stored time")
+	}
+	e.header.Set("Age", "30")
+	if !e.fresh(stored) || e.fresh(stored.Add(31*time.Second)) {
+		t.Fatal("Age=30 with max-age=60 should be fresh at stored, stale 31s later")
+	}
+	e.header.Set("Cache-Control", "max-age=10000000000")
+	e.header.Set("Age", "0")
+	if got := e.lifetime(); got <= 0 {
+		t.Fatalf("lifetime(max-age=10000000000) = %v, want saturated positive", got)
+	}
+	// Age exactly at the saturation cap plus real elapsed time must
+	// not wrap the addition back to a fresh-looking negative age.
+	e.header.Set("Age", "9223372036")
+	if e.fresh(stored.Add(2 * time.Second)) {
+		t.Fatal("Age at the duration cap plus elapsed time wrapped fresh")
+	}
+}

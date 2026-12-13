@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -184,6 +185,16 @@ func (e *cached) storable(limit int64) bool {
 	return int64(len(e.body)) <= limit/8
 }
 
+// secondsToDuration converts s seconds to a duration, saturating
+// at the largest duration instead of wrapping past it: a header
+// value of 10^10 seconds is ~292 years of nanoseconds, past int64.
+func secondsToDuration(s int64) time.Duration {
+	if s > math.MaxInt64/int64(time.Second) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(s) * time.Second
+}
+
 // lifetime is how long e is fresh for from when it was made.
 func (e *cached) lifetime() time.Duration {
 	d := directives(e.header)
@@ -192,7 +203,7 @@ func (e *cached) lifetime() time.Duration {
 	}
 	if v, ok := d["max-age"]; ok {
 		if s, err := strconv.ParseInt(v, 10, 64); err == nil && s > 0 {
-			return time.Duration(s) * time.Second
+			return secondsToDuration(s)
 		}
 		return 0
 	}
@@ -217,7 +228,14 @@ func (e *cached) lifetime() time.Duration {
 func (e *cached) fresh(now time.Time) bool {
 	age := now.Sub(e.stored)
 	if s, err := strconv.ParseInt(e.header.Get("Age"), 10, 64); err == nil && s > 0 {
-		age += time.Duration(s) * time.Second
+		age += secondsToDuration(s)
+		if age < 0 {
+			// Wrapped past the largest duration (a saturated Age
+			// plus any real elapsed time lands here), or a large
+			// backward clock skew: older than any lifetime the
+			// cache can express, hence stale — the safe direction.
+			return false
+		}
 	}
 	life := e.lifetime()
 	return life > 0 && age < life
