@@ -819,7 +819,8 @@ func (e *Extension) Activate() error {
 // Deactivate transitions e from StateActive to StateDeactivated, runs the
 // extension's deactivate callback, cancels and drains pending engine tasks, and
 // releases all handles bound during activation. Calling Deactivate on an already
-// deactivated extension is a no-op.
+// deactivated extension is a no-op. Queued host calls from this activation
+// cannot run after reactivation. Handlers already running may finish.
 func (e *Extension) Deactivate() error {
 	return e.deactivateWithStatus(StatusCancelled)
 }

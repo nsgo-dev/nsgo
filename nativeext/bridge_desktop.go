@@ -1037,12 +1037,16 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 		return out, h, callErr
 	}
 
+	// A queued service belongs to the activation that posted it.
+	stillActive := func() bool {
+		ext.mu.Lock()
+		defer ext.mu.Unlock()
+		return ext.activeDone == activeDone && (ext.state == StateActive || ext.activating)
+	}
+
 	if isAsync {
 		posted := ext.host.scheduler.Post(func() {
-			ext.mu.Lock()
-			stillActive := ext.state == StateActive || ext.activating
-			ext.mu.Unlock()
-			if ext.host.isDisposed() || !stillActive {
+			if ext.host.isDisposed() || !stillActive() {
 				return
 			}
 			_, h, callErr := runHandler()
@@ -1084,16 +1088,13 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 			if !callState.CompareAndSwap(callPending, callRunning) {
 				return
 			}
-			ext.mu.Lock()
-			stillActive := ext.state == StateActive || ext.activating
-			ext.mu.Unlock()
 			if ext.host.isDisposed() {
 				if handedOff.CompareAndSwap(false, true) {
 					done <- invokeRes{err: ErrDisposed}
 				}
 				return
 			}
-			if !stillActive {
+			if !stillActive() {
 				if handedOff.CompareAndSwap(false, true) {
 					done <- invokeRes{err: ErrCancelled}
 				}

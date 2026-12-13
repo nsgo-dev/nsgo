@@ -1282,6 +1282,104 @@ func TestStagingIsolationSymlinkRejectionAndConcurrentTOCTOUSwap(t *testing.T) {
 	})
 }
 
+// pausedPost lets the engine run a queued callback before Post returns
+// to the worker. A synchronous worker cannot yet observe cancellation.
+type pausedPost struct {
+	manualScheduler
+	queued chan struct{}
+	resume chan struct{}
+	first  sync.Once
+}
+
+func (s *pausedPost) Post(fn func()) bool {
+	if !s.manualScheduler.Post(fn) {
+		return false
+	}
+	s.first.Do(func() {
+		close(s.queued)
+		<-s.resume
+	})
+	return true
+}
+
+func TestQueuedHostCallsBelongToActivation(t *testing.T) {
+	path, sum := buildFixtureLibrary(t)
+	for _, mode := range []string{"async", "sync"} {
+		t.Run(mode, func(t *testing.T) {
+			sched := &pausedPost{queued: make(chan struct{}), resume: make(chan struct{})}
+			host := NewHost(nil, HostOptions{Scheduler: sched})
+			defer host.Close()
+			resume := sync.OnceFunc(func() { close(sched.resume) })
+			defer resume()
+			var calls int
+			err := host.RegisterService("test.engine", "echo", ServiceOptions{}, func(*ServiceContext, ServiceRequest) ([]byte, error) {
+				calls++
+				return nil, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ext, err := host.LoadBinary(t.Context(), path, LoadOptions{SHA256: sum})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ext.Initialize(nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := ext.Activate(); err != nil {
+				t.Fatal(err)
+			}
+			// Issue the same host request from a worker with and without
+			// the asynchronous flag. Hold the worker across reactivation.
+			done := make(chan Status, 1)
+			go func() {
+				var pin runtime.Pinner
+				defer pin.Unpin()
+				field := func(s string) cBytesV1 {
+					ptr, n := pinBytes(&pin, []byte(s))
+					return cBytesV1{ptr: ptr, len: n}
+				}
+				req := cInvokeV1{service: field("test.engine"), method: field("echo")}
+				req.structSize = uint32(unsafe.Sizeof(req))
+				if mode == "async" {
+					req.flags = invokeFlagAsync
+				}
+				pin.Pin(&req)
+				done <- handleHostInvoke(ext.hostHandle, uintptr(unsafe.Pointer(&req)))
+			}()
+			select {
+			case <-sched.queued:
+			case status := <-done:
+				t.Fatalf("unexpected inline response: %v", status)
+			case <-time.After(5 * time.Second):
+				t.Fatal("host request never queued")
+			}
+			if err := ext.Deactivate(); err != nil {
+				t.Fatal(err)
+			}
+			if err := ext.Activate(); err != nil {
+				t.Fatal(err)
+			}
+			sched.Drain()
+			resume()
+			want := StatusOK // async acknowledges enqueueing
+			if mode == "sync" {
+				want = StatusCancelled
+			}
+			if status := <-done; status != want || calls != 0 {
+				t.Errorf("old request: status %v, calls %d, want %v and no calls", status, calls, want)
+			}
+			if _, err := ext.Invoke("bg_invoke_async", nil); err != nil {
+				t.Fatal(err)
+			}
+			sched.Drain()
+			if calls != 1 {
+				t.Errorf("after a fresh request: %d calls, want 1", calls)
+			}
+		})
+	}
+}
+
 func TestSyncInvokeTimeoutPreventsWaitCycleDeadlock(t *testing.T) {
 	libPath, sha := buildFixtureLibrary(t)
 

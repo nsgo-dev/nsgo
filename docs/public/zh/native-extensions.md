@@ -100,7 +100,7 @@ if err := ext.Activate(); err != nil {
 
 扩展状态流转为 `Loaded → Initialized → Active ↔ Deactivated → Closed`：
 
-- `Deactivate()` 会调用扩展的 `deactivate` 回调，以 `NSGO_NATIVEEXT_ERR_CANCELLED` 清空尚未执行的 `post_engine` 任务，并按 LIFO 顺序释放所有绑定句柄。
+- `Deactivate()` 会调用扩展的 `deactivate` 回调，以 `NSGO_NATIVEEXT_ERR_CANCELLED` 清空尚未执行的 `post_engine` 任务，并按 LIFO 顺序释放所有绑定句柄。即使随后重新激活扩展，宿主也会丢弃上一次激活期间仍在排队的 `invoke_host` 请求。已在运行的处理器可以执行完毕。
 - `Close()` 会先停用（若处于激活态）、调用 `destroy`，并永久失效扩展的不透明 `host_handle`。
 - 默认情况下，已关闭的模块会**常驻**进程内存直至应用退出（`ext.Status().Resident == true`、`ext.Status().RestartRequired == true`、`host.RestartRequired() == true`），因为对 C++、Rust、Objective-C 或 Go `-buildmode=c-shared` 运行时执行 `dlclose`/`FreeLibrary` 往往不安全。可通过 `host.ResidentMetrics()` 读取常驻库数量、待重启 ID 与已升级 ID 以展示重启提示（或调用 `cx.Restart()`）。
 - 仅当 `HostOptions.AllowUnload`、`LoadOptions.AllowUnload`、清单 `unload_policy: allow_unload` 与扩展描述符的 `NSGO_NATIVEEXT_FLAG_SAFE_UNLOAD` 全部显式允许时，才会真正卸载动态库。

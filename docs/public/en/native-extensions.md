@@ -100,7 +100,7 @@ Keep rendering and view lifecycle under host control: extensions register declar
 
 Extensions progress through `Loaded → Initialized → Active ↔ Deactivated → Closed`:
 
-- `Deactivate()` invokes the extension's `deactivate` callback, drains pending `post_engine` tasks with `NSGO_NATIVEEXT_ERR_CANCELLED`, and releases all bound handles in LIFO order.
+- `Deactivate()` invokes the extension's `deactivate` callback, drains pending `post_engine` tasks with `NSGO_NATIVEEXT_ERR_CANCELLED`, and releases all bound handles in LIFO order. The host discards queued `invoke_host` requests from that activation even if you reactivate the extension. Handlers already running can finish.
 - `Close()` deactivates if active, invokes `destroy`, and permanently invalidates the extension's opaque `host_handle`.
 - By default, closed modules remain **resident** in process memory until application exit (`ext.Status().Resident == true`, `ext.Status().RestartRequired == true`, `host.RestartRequired() == true`), because `dlclose`/`FreeLibrary` is unsafe for C++, Rust, Objective-C, and Go `-buildmode=c-shared` runtimes. Inspect `host.ResidentMetrics()` for resident library counts, pending-restart IDs, and upgraded IDs when rendering restart UX (or calling `cx.Restart()`).
 - Explicit unloading occurs only when `HostOptions.AllowUnload`, `LoadOptions.AllowUnload`, manifest `unload_policy: allow_unload`, and the extension's `NSGO_NATIVEEXT_FLAG_SAFE_UNLOAD` flag all opt in.
