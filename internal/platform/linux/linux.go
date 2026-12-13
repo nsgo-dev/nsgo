@@ -705,7 +705,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	// Applied as the window maps (windowMappedCallback).
 	child.workspaces = cfg.Workspaces
 	child.createWindow(opts)
-	if cfg.Main && w.hud != nil && w.opts.Hidden {
+	if w.hud != nil && w.opts.Hidden && (cfg.Main || (cfg.Kind == driver.SurfaceWindow && (w.hud.owner == w || w.hud.owner == nil))) {
 		child.adoptPerf(w)
 	}
 	if child.parentWindow != nil {

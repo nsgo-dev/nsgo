@@ -58,9 +58,9 @@ type hud struct {
 	laidOut time.Time
 	done    chan struct{}
 	// owner is the window that draws the panel and ticks its frames: the
-	// primary window, or the main window SetMainView opens when the primary
-	// is hidden (adoptPerf); nil while no window shows it. Every window that
-	// shares the hud still records its work.
+	// primary window, or a window opened over a hidden primary (adoptPerf);
+	// nil while no window shows it. Every window that shares the hud still
+	// records its work.
 	owner *window
 }
 
@@ -86,14 +86,20 @@ func (w *window) startPerf() *engine.PerfMonitor {
 	return h.monitor
 }
 
-// adoptPerf has w, the main window opened over a hidden primary, draw
-// from's panel, which the hidden primary never shows.
+// adoptPerf has w, a window opened over a hidden primary, draw from's panel,
+// which the hidden primary never shows.
 func (w *window) adoptPerf(from *window) {
 	h := from.hud
+	prev := h.owner
 	h.dropNode()
 	h.owner, h.clock, h.laidOut = w, 0, time.Time{}
 	w.hud = h
-	gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
+	if prev != nil && prev != w && !prev.closing.Load() && prev.surface != 0 {
+		gtkWidgetQueueDraw(prev.surface)
+	}
+	if w.surface != 0 {
+		gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
+	}
 }
 
 // stopPerf detaches w from the panel as it closes; the primary's closing
@@ -105,7 +111,7 @@ func (w *window) stopPerf() {
 	}
 	if h.owner == w {
 		h.dropNode()
-		h.owner, h.clock = nil, 0
+		h.owner, h.clock, h.laidOut = nil, 0, time.Time{}
 	}
 	if w.primary {
 		close(h.done)
@@ -133,7 +139,7 @@ func (w *window) measuring(dirty bool) func() {
 
 // update shows the latest readings in the window that draws the panel.
 func (h *hud) update() {
-	if h.owner == nil {
+	if h.owner == nil || h.owner.closing.Load() || h.owner.surface == 0 {
 		return
 	}
 	h.snapshot = h.monitor.Snapshot()
@@ -146,7 +152,7 @@ func (h *hud) update() {
 // clock, and connects to the clock's phases once.
 func perfTickCallback(widget, clock, data uintptr) int32 {
 	w := windowOf(data)
-	if  w == nil || w.closing.Load() || w.hud == nil || w.hud.owner != w {
+	if w == nil || w.closing.Load() || w.hud == nil || w.hud.owner != w {
 		return 0
 	}
 	h := w.hud

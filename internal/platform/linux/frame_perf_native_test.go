@@ -5,7 +5,9 @@ package linux
 import (
 	"math"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
@@ -336,6 +338,141 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 	if h.node != 0 {
 		t.Fatalf("stopPerf leaked HUD node %x", h.node)
 	}
+}
+
+// TestPerfHUDAdoptionLifecycle checks that adopting a hidden primary's HUD
+// transfers drawing ownership to the child, detaches cleanly when the child
+// closes without stopping sampling, allows re-adoption, and stops sampling
+// when the primary closes.
+func TestPerfHUDAdoptionLifecycle(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	primary := &window{primary: true}
+	h := &hud{
+		monitor: engine.NewPerfMonitor(),
+		text:    "FPS 60\nMAIN 1.2 ms",
+		done:    make(chan struct{}),
+		owner:   primary,
+	}
+	primary.hud = h
+
+	// Cache a node on primary first so adoptPerf must release it.
+	snap := gtkSnapshotNew()
+	primary.snapshotPerf(snap, 400)
+	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+		gskRenderNodeUnref(n)
+	}
+	if h.node == 0 {
+		t.Fatal("primary snapshotPerf did not cache HUD render node")
+	}
+
+	child := &window{}
+	child.adoptPerf(primary)
+	if h.owner != child || child.hud != h || h.node != 0 {
+		t.Fatalf("adoptPerf left unexpected state: owner=%p child=%p child.hud=%p node=%x", h.owner, child, child.hud, h.node)
+	}
+
+	// Primary no longer owns the HUD and must not rebuild its node.
+	snap = gtkSnapshotNew()
+	primary.snapshotPerf(snap, 400)
+	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+		gskRenderNodeUnref(n)
+	}
+	if h.node != 0 {
+		t.Fatalf("non-owner primary built HUD node %x", h.node)
+	}
+
+	// Child owns the HUD and builds its cached node.
+	snap = gtkSnapshotNew()
+	child.snapshotPerf(snap, 400)
+	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+		gskRenderNodeUnref(n)
+	}
+	if h.node == 0 {
+		t.Fatal("child snapshotPerf did not cache HUD render node")
+	}
+
+	// Closing child drops the node and clears ownership without closing done.
+	child.stopPerf()
+	if h.node != 0 || h.owner != nil || child.hud != nil {
+		t.Fatalf("child stopPerf left live state: node=%x owner=%p child.hud=%p", h.node, h.owner, child.hud)
+	}
+	select {
+	case <-h.done:
+		t.Fatal("child stopPerf closed sampling channel")
+	default:
+	}
+	// update with nil owner must be a safe no-op.
+	h.update()
+
+	// Re-adopting into a second child and closing primary first must close done
+	// once and still let the child release its node cleanly.
+	child2 := &window{}
+	child2.adoptPerf(primary)
+	snap = gtkSnapshotNew()
+	child2.snapshotPerf(snap, 400)
+	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+		gskRenderNodeUnref(n)
+	}
+	if h.node == 0 {
+		t.Fatal("child2 snapshotPerf did not cache HUD render node")
+	}
+
+	primary.stopPerf()
+	select {
+	case <-h.done:
+	default:
+		t.Fatal("primary stopPerf did not close sampling channel")
+	}
+	if primary.hud != nil {
+		t.Fatal("primary stopPerf did not clear primary.hud")
+	}
+	child2.stopPerf()
+	if h.node != 0 || h.owner != nil || child2.hud != nil {
+		t.Fatalf("child2 stopPerf left live state: node=%x owner=%p child2.hud=%p", h.node, h.owner, child2.hud)
+	}
+}
+
+// TestPerfHUDHiddenPrimaryAdoptsMainWindow verifies that an app whose primary
+// window is hidden adopts the performance HUD onto the main window opened by
+// SetMainView.
+func TestPerfHUDHiddenPrimaryAdoptsMainWindow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(120)}}
+		})
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-perf-hidden-primary", Width: 200, Height: 120, Hidden: true, Perf: true})
+	defer w.onLoop(t, w.close)
+	var mainWin *window
+	for deadline := time.Now().Add(10 * time.Second); mainWin == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the main window did not open")
+		}
+		w.onLoop(t, func() {
+			windowHandles.Range(func(_, v any) bool {
+				if o := v.(*window); o.opener == w && o.win != 0 && o.kind == driver.SurfaceWindow {
+					mainWin = o
+				}
+				return mainWin == nil
+			})
+		})
+	}
+	w.onLoop(t, func() {
+		if w.hud == nil {
+			t.Fatal("hidden primary has no perf HUD")
+		}
+		if mainWin.hud != w.hud {
+			t.Fatalf("main window did not share primary perf HUD: got %p, want %p", mainWin.hud, w.hud)
+		}
+		if w.hud.owner != mainWin {
+			t.Fatalf("perf HUD owner = %p, want main window %p", w.hud.owner, mainWin)
+		}
+	})
 }
 
 // TestPrepareRolesReusesMaps verifies that ticking batches without ItemCreate
