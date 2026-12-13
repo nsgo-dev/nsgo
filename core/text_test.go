@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -556,12 +557,18 @@ func TestAppendLinesBreaksAtRuneBoundaries(t *testing.T) {
 }
 
 // spanStubEngine measures each rune at 0.6 of the font size of the
-// style covering it (span over base), like a platform engine.
-type spanStubEngine struct{}
+// style covering it (span over base), plus LetterSpacing and an extra
+// 2pt per bold rune, like a platform engine.
+type spanStubEngine struct {
+	prepares *int
+}
 
 type spanStubPrepared struct{ at driver.AttributedText }
 
-func (spanStubEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
+func (e spanStubEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
+	if e.prepares != nil {
+		*e.prepares++
+	}
 	return spanStubPrepared{at: *t}
 }
 
@@ -575,6 +582,9 @@ func (p spanStubPrepared) Measure(driver.Points) driver.Size {
 			}
 		}
 		w += s.Font.Size*0.6 + s.LetterSpacing
+		if s.Font.Weight >= FontWeightBold {
+			w += 2
+		}
 	}
 	lh := p.at.Style.LineHeight
 	if lh <= 0 {
@@ -642,4 +652,231 @@ func TestTextNodeMinContentSpans(t *testing.T) {
 			t.Errorf("cache=%v mid-word span: minContent = %v, want 48", useCache, got)
 		}
 	}
+}
+
+func TestTextNodeMinContentEdgeCases(t *testing.T) {
+	base10 := driver.TextStyle{Font: driver.Font{Size: 10}}
+	size20 := driver.TextStyle{Font: driver.Font{Size: 20}}
+	bold10 := driver.TextStyle{Font: driver.Font{Size: 10, Weight: FontWeightBold}}
+	spaced10 := driver.TextStyle{Font: driver.Font{Size: 10}, LetterSpacing: 4}
+
+	cases := []struct {
+		name string
+		text driver.AttributedText
+		want Points
+	}{
+		{
+			name: "leading trailing spaces and newline with cross-word span",
+			// "  aa\nbb  ": "aa" at [2,4), "bb" at [5,7); span [3,6) covers second 'a' and first 'b'.
+			// Each word has 1 base rune (6) + 1 span20 rune (12) = 18.
+			text: driver.AttributedText{
+				Text:  "  aa\nbb  ",
+				Style: base10,
+				Spans: []driver.TextSpan{{Start: 3, End: 6, Style: size20}},
+			},
+			want: 18,
+		},
+		{
+			name: "empty span ignored beside multi-span word",
+			// "aaBBcc": "aa" base(12), empty span at 2, "BB" bold(16), "cc" spaced(20) = 48.
+			text: driver.AttributedText{
+				Text:  "aaBBcc",
+				Style: base10,
+				Spans: []driver.TextSpan{
+					{Start: 2, End: 2, Style: size20},
+					{Start: 2, End: 4, Style: bold10},
+					{Start: 4, End: 6, Style: spaced10},
+				},
+			},
+			want: 48,
+		},
+		{
+			name: "same word text styled differently",
+			// First "foo" is base (18), second "foo" is bold (24), third "foo" is size20 (36).
+			text: driver.AttributedText{
+				Text:  "foo foo foo",
+				Style: base10,
+				Spans: []driver.TextSpan{
+					{Start: 4, End: 7, Style: bold10},
+					{Start: 8, End: 11, Style: size20},
+				},
+			},
+			want: 36,
+		},
+		{
+			name: "utf8 multi-byte rune span",
+			// "hi café": "hi" (12), "café" has "caf" at bytes 3..6 (18) + "é" at bytes 6..8 in size20 (12) = 30.
+			text: driver.AttributedText{
+				Text:  "hi café",
+				Style: base10,
+				Spans: []driver.TextSpan{{Start: 6, End: 8, Style: size20}},
+			},
+			want: 30,
+		},
+		{
+			name: "overlapping spans fallback",
+			// Unordered/overlapping spans fall back to Slice: last matching span wins in spanStubEngine.
+			// "aaBB": bytes [0,4) at bold10 (8 each), bytes [2,4) at size20 (12 each) -> 8+8+12+12 = 40.
+			text: driver.AttributedText{
+				Text:  "aaBB",
+				Style: base10,
+				Spans: []driver.TextSpan{
+					{Start: 0, End: 4, Style: bold10},
+					{Start: 2, End: 4, Style: size20},
+				},
+			},
+			want: 40,
+		},
+	}
+
+	for _, useCache := range []bool{false, true} {
+		for _, tc := range cases {
+			tn := &textNode{
+				engine:   spanStubEngine{},
+				minWidth: -1,
+				text:     tc.text,
+			}
+			if useCache {
+				mc := coretext.NewMeasureCache()
+				tn.measures = &mc
+			}
+			if got := tn.minContent(); got != tc.want {
+				t.Errorf("cache=%v %s: minContent = %v, want %v", useCache, tc.name, got, tc.want)
+			}
+		}
+	}
+
+	// Dedup and cache sharing: identical words with the same layout style
+	// (even with different colors or different MaxLines/Ellipsize) prepare once.
+	t.Run("dedup and cache sharing", func(t *testing.T) {
+		red := size20
+		red.Color = 0xff0000ff
+		blue := size20
+		blue.Color = 0x0000ffff
+
+		// Uncached dedup ignores color-only differences.
+		prepares := 0
+		tn := &textNode{
+			engine:   spanStubEngine{prepares: &prepares},
+			minWidth: -1,
+			text: driver.AttributedText{
+				Text:  "foo foo foo",
+				Style: base10,
+				Spans: []driver.TextSpan{
+					{Start: 0, End: 3, Style: red},
+					{Start: 4, End: 7, Style: blue},
+					{Start: 8, End: 11, Style: size20},
+				},
+			},
+		}
+		if got := tn.minContent(); got != 36 {
+			t.Fatalf("uncached dedup minContent = %v, want 36", got)
+		}
+		if prepares != 1 {
+			t.Fatalf("uncached dedup prepares = %d, want 1", prepares)
+		}
+
+		// Cached texts with different MaxLines/Ellipsize/Shadow share word entries.
+		mc := coretext.NewMeasureCache()
+		prepares = 0
+		tn1 := &textNode{
+			engine:   spanStubEngine{prepares: &prepares},
+			measures: &mc,
+			minWidth: -1,
+			text: driver.AttributedText{
+				Text:      "foo",
+				Style:     base10,
+				MaxLines:  1,
+				Ellipsize: EllipsizeTail,
+				Shadow:    driver.TextShadow{Color: 0x000000ff, Radius: 2},
+				Spans:     []driver.TextSpan{{Start: 0, End: 3, Style: size20}},
+			},
+		}
+		tn2 := &textNode{
+			engine:   spanStubEngine{prepares: &prepares},
+			measures: &mc,
+			minWidth: -1,
+			text: driver.AttributedText{
+				Text:  "foo",
+				Style: base10,
+				Spans: []driver.TextSpan{{Start: 0, End: 3, Style: size20}},
+			},
+		}
+		if got1, got2 := tn1.minContent(), tn2.minContent(); got1 != 36 || got2 != 36 {
+			t.Fatalf("cached share minContent = (%v, %v), want (36, 36)", got1, got2)
+		}
+		if prepares != 1 {
+			t.Fatalf("cached share prepares = %d, want 1", prepares)
+		}
+	})
+
+	// Attachments: standalone, inline, negative, and NaN widths.
+	t.Run("attachments", func(t *testing.T) {
+		att := string(driver.AttachmentRune)
+		for _, useCache := range []bool{false, true} {
+			// Standalone attachment wider than surrounding words.
+			tn := &textNode{
+				engine:   ApproxTextEngine{},
+				minWidth: -1,
+				text: driver.AttributedText{
+					Text:  "hi " + att + " ok",
+					Style: base10,
+					Attachments: []driver.TextAttachment{
+						{Offset: 3, Size: Size{Width: 50, Height: 12}},
+					},
+				},
+			}
+			if useCache {
+				mc := coretext.NewMeasureCache()
+				tn.measures = &mc
+			}
+			if got := tn.minContent(); got != 50 {
+				t.Errorf("cache=%v standalone attachment: minContent = %v, want 50", useCache, got)
+			}
+
+			// Inline attachment inside a word adds to its characters (6 + 40 + 6 = 52).
+			tnInline := &textNode{
+				engine:   ApproxTextEngine{},
+				minWidth: -1,
+				text: driver.AttributedText{
+					Text:  "x" + att + "y",
+					Style: base10,
+					Attachments: []driver.TextAttachment{
+						{Offset: 1, Size: Size{Width: 40, Height: 12}},
+					},
+				},
+			}
+			if useCache {
+				mc := coretext.NewMeasureCache()
+				tnInline.measures = &mc
+			}
+			if got := tnInline.minContent(); got != 52 {
+				t.Errorf("cache=%v inline attachment: minContent = %v, want 52", useCache, got)
+			}
+
+			// Negative and NaN attachment widths do not produce negative or NaN minContent.
+			tnBad := &textNode{
+				engine:   ApproxTextEngine{},
+				minWidth: -1,
+				text: driver.AttributedText{
+					Text:  "hi " + att + " " + att,
+					Style: base10,
+					Attachments: []driver.TextAttachment{
+						{Offset: 3, Size: Size{Width: -30, Height: 12}},
+						{Offset: 3 + len(att) + 1, Size: Size{Width: Points(math.NaN()), Height: 12}},
+					},
+				},
+			}
+			if useCache {
+				mc := coretext.NewMeasureCache()
+				tnBad.measures = &mc
+			}
+			if got := tnBad.minContent(); got != 12 {
+				t.Errorf("cache=%v neg/NaN attachments: minContent = %v, want 12", useCache, got)
+			}
+			if got := tnBad.minContent(); got != 12 {
+				t.Errorf("cache=%v neg/NaN attachments (cached): minContent = %v, want 12", useCache, got)
+			}
+		}
+	})
 }

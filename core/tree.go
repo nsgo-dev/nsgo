@@ -3,7 +3,7 @@ package core
 import (
 	"cmp"
 	"errors"
-	"fmt"
+	"hash/maphash"
 	"reflect"
 	"slices"
 	"strings"
@@ -695,18 +695,81 @@ func (tn *textNode) minContent() Points {
 	if tn.engine == nil {
 		return 0
 	}
-	seen := map[string]bool{}
+	spans := tn.text.Spans
+	atts := tn.text.Attachments
+	spansOrdered := len(spans) > 0
+	for i, sp := range spans {
+		if sp.End < sp.Start || (i > 0 && sp.Start < spans[i-1].End) {
+			spansOrdered = false
+			break
+		}
+	}
+	attsOrdered := len(atts) > 0
+	for i := 1; i < len(atts); i++ {
+		if atts[i].Offset < atts[i-1].Offset {
+			attsOrdered = false
+			break
+		}
+	}
+	base := driver.AttributedText{Style: tn.text.Style}
+	var seenPlain map[string]struct{}
+	var seenStyled map[uint64]struct{}
+	var seed maphash.Seed
+	spanIdx, attIdx := 0, 0
 	for _, r := range breakWords(tn.text.Text) {
 		// Measure the word as it lies in the text: its spans and
 		// attachments decide its width, not the base style alone.
-		at := tn.text.Slice(r.start, r.end)
-		// %#v quotes every string field, so no span text can forge
-		// a separator and collide with another word's key.
-		key := fmt.Sprintf("%q|%#v|%#v", at.Text, at.Spans, at.Attachments)
-		if seen[key] {
-			continue
+		// MaxLines, Ellipsize and Shadow do not affect a single
+		// unwrapped word, so leave them zeroed to share cache entries.
+		var at driver.AttributedText
+		if (len(spans) == 0 || spansOrdered) && (len(atts) == 0 || attsOrdered) {
+			at = base
+			at.Text = tn.text.Text[r.start:r.end]
+			if spansOrdered {
+				for spanIdx < len(spans) && spans[spanIdx].End <= r.start {
+					spanIdx++
+				}
+				for j := spanIdx; j < len(spans) && spans[j].Start < r.end; j++ {
+					sp := spans[j]
+					sp.Start, sp.End = max(sp.Start, r.start)-r.start, min(sp.End, r.end)-r.start
+					if sp.End > sp.Start {
+						at.Spans = append(at.Spans, sp)
+					}
+				}
+			}
+			if attsOrdered {
+				for attIdx < len(atts) && atts[attIdx].Offset < r.start {
+					attIdx++
+				}
+				for ; attIdx < len(atts) && atts[attIdx].Offset < r.end; attIdx++ {
+					att := atts[attIdx]
+					att.Offset -= r.start
+					at.Attachments = append(at.Attachments, att)
+				}
+			}
+		} else {
+			at = tn.text.Slice(r.start, r.end)
+			at.MaxLines, at.Ellipsize, at.Shadow, at.Origin = 0, 0, driver.TextShadow{}, nil
 		}
-		seen[key] = true
+		if len(at.Spans) == 0 && len(at.Attachments) == 0 {
+			if seenPlain == nil {
+				seenPlain = map[string]struct{}{}
+			}
+			if _, ok := seenPlain[at.Text]; ok {
+				continue
+			}
+			seenPlain[at.Text] = struct{}{}
+		} else if tn.measures == nil {
+			if seenStyled == nil {
+				seed = maphash.MakeSeed()
+				seenStyled = map[uint64]struct{}{}
+			}
+			h := coretext.Hash(seed, &at)
+			if _, ok := seenStyled[h]; ok {
+				continue
+			}
+			seenStyled[h] = struct{}{}
+		}
 		var w Points
 		if tn.measures != nil {
 			w = tn.measures.Word(tn.engine, &at)
@@ -715,7 +778,9 @@ func (tn *textNode) minContent() Points {
 			w = p.Measure(Auto).Width
 			p.Release()
 		}
-		tn.minWidth = max(tn.minWidth, ceil(w, tn.ratio))
+		if w > 0 {
+			tn.minWidth = max(tn.minWidth, ceil(w, tn.ratio))
+		}
 	}
 	return tn.minWidth
 }

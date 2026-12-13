@@ -97,8 +97,14 @@ func (c *MeasureCache) Word(engine driver.TextEngine, at *driver.AttributedText)
 // Hash is the layout hash of at: what measuring it depends on, which is
 // all of it but its colors and shadow.
 func (c *MeasureCache) Hash(at *driver.AttributedText) uint64 {
+	return Hash(c.seed, at)
+}
+
+// Hash is the layout hash of at under seed: what measuring it depends on,
+// which is all of it but its colors and shadow.
+func Hash(seed maphash.Seed, at *driver.AttributedText) uint64 {
 	var h maphash.Hash
-	h.SetSeed(c.seed)
+	h.SetSeed(seed)
 	h.WriteString(at.Text)
 	writeStyle(&h, at.Style)
 	var b [8]byte
@@ -110,11 +116,13 @@ func (c *MeasureCache) Hash(at *driver.AttributedText) uint64 {
 	}
 	word(uint64(at.MaxLines))
 	word(uint64(at.Ellipsize))
+	word(uint64(len(at.Spans)))
 	for _, sp := range at.Spans {
 		word(uint64(sp.Start))
 		word(uint64(sp.End))
 		writeStyle(&h, sp.Style)
 	}
+	word(uint64(len(at.Attachments)))
 	for _, a := range at.Attachments {
 		word(uint64(a.Offset))
 		word(uint64(math.Float32bits(float32(a.Size.Width)))<<32 | uint64(math.Float32bits(float32(a.Size.Height))))
