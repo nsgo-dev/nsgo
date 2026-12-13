@@ -79,6 +79,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Gunakan nilai yang sama dengan `nsgo build`, termasuk `-name`, `-id`, `-output`, dan `-release-channel` jika ditetapkan. Secara default, perintah memeriksa target di `build.targets` yang menghasilkan appcast. Setiap target yang disebutkan di `-target` wajib diperiksa kecuali jika sistemnya dikecualikan dengan `-skip-installers` pada perintah yang sama. `skipped` mencantumkan target yang dilewati. Pemeriksaan gagal jika tidak ada target tersisa. Gunakan `-previous-build` untuk mewajibkan nomor build yang lebih tinggi atau versi yang lebih baru jika build tidak bernomor.
 
+Gunakan nilai `-phased-rollout` yang sama dengan build untuk memeriksa interval. `-phased-rollout 0` mengharuskan rilis langsung untuk semua pengguna.
+
 ### Kanal rilis dan rilis bertahap
 
 - `-release-channel beta` menawarkan rilis hanya kepada pengguna yang ikut dengan `updater.SetChannel(cx, "beta")`. Pelihara `feed` yang menggabungkan item dari semua kanal.

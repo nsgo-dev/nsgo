@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/appcast"
 )
@@ -69,7 +70,7 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 			continue
 		}
 		result.Targets = append(result.Targets, target)
-		if err := p.verifyUpdateFeed(target); err != nil {
+		if err := p.verifyUpdateFeed(target, release.rollout.set); err != nil {
 			result.Errors = append(result.Errors, target+": "+err.Error())
 		}
 	}
@@ -98,9 +99,34 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 	return nil
 }
 
+// Keep all occurrences so an empty or repeated element cannot hide a
+// schedule the client would treat as an immediate release.
+type releaseItem struct {
+	appcast.Item
+	Intervals  []string            `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle phasedRolloutInterval"`
+	Dates      []string            `xml:"pubDate"`
+	Enclosures []appcast.Enclosure `xml:"enclosure"`
+}
+
+func (item releaseItem) rollout() (int64, time.Time, error) {
+	if len(item.Intervals) == 0 {
+		return 0, time.Time{}, nil
+	}
+	seconds, ok := appcast.RolloutSeconds(item.Intervals[0])
+	if len(item.Intervals) != 1 || !ok {
+		return 0, time.Time{}, errors.New("expected one positive phasedRolloutInterval in seconds")
+	}
+	if len(item.Dates) == 1 {
+		if date, ok := appcast.PubDate(item.Dates[0]); ok {
+			return seconds, date, nil
+		}
+	}
+	return 0, time.Time{}, errors.New("phased rollout requires one valid pubDate")
+}
+
 // A local build writes exactly one release. Inspect every item, including
 // entries that a client selecting the newest eligible build would skip.
-func (p *project) verifyUpdateFeed(target string) error {
+func (p *project) verifyUpdateFeed(target string, checkInterval bool) error {
 	if err := p.checkUpdateFeed(target); err != nil {
 		return err
 	}
@@ -112,10 +138,7 @@ func (p *project) verifyUpdateFeed(target string) error {
 	var feed struct {
 		XMLName  xml.Name `xml:"rss"`
 		Channels []struct {
-			Items []struct {
-				appcast.Item
-				Enclosures []appcast.Enclosure `xml:"enclosure"`
-			} `xml:"item"`
+			Items []releaseItem `xml:"item"`
 		} `xml:"channel"`
 	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
@@ -134,6 +157,8 @@ func (p *project) verifyUpdateFeed(target string) error {
 		return fmt.Errorf("%s: got %d items, expected %d for %s", name, len(items), len(want), strings.Join(want, ", "))
 	}
 	system, _, _ := strings.Cut(target, "_")
+	var interval int64
+	var published time.Time
 	for i, item := range items {
 		file := want[i]
 		if len(item.Enclosures) != 1 {
@@ -145,6 +170,18 @@ func (p *project) verifyUpdateFeed(target string) error {
 		}
 		if item.Channel != p.releaseChannel {
 			return fmt.Errorf("%s: release channel %q, expected %q", name, item.Channel, p.releaseChannel)
+		}
+		seconds, date, err := item.rollout()
+		if err != nil {
+			return fmt.Errorf("%s: %s: %w", name, file, err)
+		}
+		if checkInterval && seconds != int64(p.phasedRollout/time.Second) {
+			return fmt.Errorf("%s: %s: got rollout interval %ds, expected -phased-rollout %s", name, file, seconds, p.phasedRollout)
+		}
+		if i == 0 {
+			interval, published = seconds, date
+		} else if interval != seconds || !published.Equal(date) {
+			return fmt.Errorf("%s: %s has a different rollout interval or pubDate from %s", name, file, want[0])
 		}
 		if e.OS != system || e.URL != p.downloadURL(file) {
 			return fmt.Errorf("%s: expected %s installer at %s", name, system, p.downloadURL(file))

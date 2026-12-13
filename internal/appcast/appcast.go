@@ -2,7 +2,11 @@
 // the release tool and the app without linking a platform backend.
 package appcast
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Item is a release before channel selection or a phased rollout. The
 // client reads one enclosure as before. Preflight collects all of them
@@ -27,6 +31,26 @@ type Enclosure struct {
 	SHA256       string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle sha256,attr"`
 	Version      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle version,attr"`
 	ShortVersion string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString,attr"`
+}
+
+// RolloutSeconds reads a positive interval between rollout groups.
+func RolloutSeconds(interval string) (int64, bool) {
+	seconds, err := strconv.ParseInt(strings.TrimSpace(interval), 10, 64)
+	return seconds, err == nil && seconds > 0
+}
+
+// pubDateLayouts are the RFC 822 forms an appcast's pubDate takes, nsgo build's first. net/mail would parse them too, but it links package net into every app with an updater.
+var pubDateLayouts = []string{time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "2 Jan 2006 15:04:05 -0700", "2 Jan 2006 15:04:05 MST"}
+
+// PubDate reads an appcast item's pubDate.
+func PubDate(date string) (time.Time, bool) {
+	date = strings.TrimSpace(date)
+	for _, layout := range pubDateLayouts {
+		if t, err := time.Parse(layout, date); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // Compare orders versions a and b: -1, 0 or 1.

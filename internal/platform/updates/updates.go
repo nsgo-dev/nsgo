@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -270,29 +269,15 @@ func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]It
 
 // rolledOut reports whether a phased rollout released on date, an RFC 822 time, every interval seconds a group, has reached the group of the installation id identifies by now. An item without a valid interval or date is released to every group, as Sparkle's.
 func rolledOut(date, interval string, id uint32, now time.Time) bool {
-	seconds, err := strconv.ParseInt(strings.TrimSpace(interval), 10, 64)
-	if err != nil || seconds <= 0 {
+	seconds, ok := appcast.RolloutSeconds(interval)
+	if !ok {
 		return true
 	}
-	released, ok := pubDate(date)
+	released, ok := appcast.PubDate(date)
 	if !ok {
 		return true
 	}
 	return now.Sub(released).Seconds() >= float64(id%RolloutGroups)*float64(seconds)
-}
-
-// pubDateLayouts are the RFC 822 forms an appcast's pubDate takes, nsgo build's first. net/mail would parse them too, but it links package net into every app with an updater.
-var pubDateLayouts = []string{time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "2 Jan 2006 15:04:05 -0700", "2 Jan 2006 15:04:05 MST"}
-
-// pubDate reads an appcast item's pubDate.
-func pubDate(date string) (time.Time, bool) {
-	date = strings.TrimSpace(date)
-	for _, layout := range pubDateLayouts {
-		if t, err := time.Parse(layout, date); err == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
 }
 
 // webURL returns link as a browser or a store opens it when it is an https

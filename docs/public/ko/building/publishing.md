@@ -79,6 +79,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 `nsgo build`에서 재정의한 값을 그대로 사용하세요. `-name`, `-id`, `-output`, `-release-channel`을 지정했다면 같은 값을 전달합니다. 기본적으로 `build.targets`에서 appcast를 생성하는 대상을 검사합니다. `-target`에 지정한 대상은 같은 명령의 `-skip-installers`로 해당 시스템을 제외한 경우에만 건너뜁니다. 건너뛴 대상은 `skipped`에 표시됩니다. 검사 대상이 없으면 실패합니다. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
 
+빌드와 같은 `-phased-rollout` 값을 지정해 배포 간격을 확인합니다. `-phased-rollout 0`은 모든 사용자에게 즉시 배포하도록 요구합니다.
+
 ### 릴리스 채널과 단계적 배포
 
 - `-release-channel beta`는 `updater.SetChannel(cx, "beta")`로 참여한 사용자에게만 릴리스를 줍니다. 채널 항목을 합친 `feed`를 관리하세요.

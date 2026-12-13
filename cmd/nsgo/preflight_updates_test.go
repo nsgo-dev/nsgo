@@ -121,7 +121,7 @@ func TestUpdatePreflightChecksEachItem(t *testing.T) {
 	if err := os.WriteFile(path+".sha256", []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.verifyUpdateFeed("windows_x64"); err == nil || !strings.Contains(err.Error(), ".xml.sha256 does not match") {
+	if err := p.verifyUpdateFeed("windows_x64", false); err == nil || !strings.Contains(err.Error(), ".xml.sha256 does not match") {
 		t.Errorf("stale feed checksum: %v", err)
 	}
 	for _, tc := range []struct{ from, to, want string }{
@@ -148,15 +148,62 @@ func TestUpdatePreflightChecksEachItem(t *testing.T) {
 		if err := p.releaseAssets(path); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.verifyUpdateFeed("windows_x64"); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := p.verifyUpdateFeed("windows_x64", false); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", tc.from, err, tc.want)
 		}
 	}
 }
 
+func TestUpdatePreflightRollout(t *testing.T) {
+	p := stagedUpdate(t, "linux_x64", "", "hello-1.2.0-linux-x64.deb", "hello-1.2.0-linux-x64.pkg.tar.gz", "hello-1.2.0-linux-x64.AppImage")
+	path := filepath.Join(p.releaseDir(), "appcast-linux_x64.xml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const interval = "<sparkle:phasedRolloutInterval>86400</sparkle:phasedRolloutInterval>"
+	phased := strings.ReplaceAll(string(data), "<pubDate>", interval+"<pubDate>")
+	check := func(feed, want string, flags ...string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(feed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.releaseAssets(path); err != nil {
+			t.Fatal(err)
+		}
+		args := append([]string{"-target", "linux_x64"}, flags...)
+		err := preflightUpdates(append(args, p.Dir), new(bytes.Buffer))
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
+			t.Errorf("%v: got %v, want %q", flags, err, want)
+		}
+	}
+	check(string(data), "", "-phased-rollout=0")
+	check(string(data), "phased-rollout", "-phased-rollout=24h")
+	check(phased, "")
+	check(phased, "", "-phased-rollout=24h")
+	check(phased, "phased-rollout", "-phased-rollout=0")
+	check(phased, "phased-rollout", "-phased-rollout=1h")
+	check(phased, "at least a second", "-phased-rollout=500ms")
+	for _, seconds := range []string{"", "0", "-1", "invalid", "1.5"} {
+		check(strings.ReplaceAll(phased, interval, strings.Replace(interval, "86400", seconds, 1)), "phasedRolloutInterval")
+	}
+	check(strings.Replace(phased, interval, interval+interval, 1), "phasedRolloutInterval")
+	check(strings.ReplaceAll(phased, "pubDate", "ignored"), "pubDate")
+	check(strings.Replace(phased, "<pubDate>", "<pubDate>bad", 1), "pubDate")
+	check(strings.Replace(phased, "<pubDate>", "<pubDate>bad</pubDate><pubDate>", 1), "pubDate")
+	// Change only the last package, leaving the first two valid.
+	i := strings.LastIndex(phased, interval)
+	if i < 0 {
+		t.Fatal("no phased item")
+	}
+	check(phased[:i]+strings.Replace(phased[i:], "86400", "1", 1), "rollout")
+	check(phased[:i]+phased[i+len(interval):], "rollout")
+	check(phased[:i]+interval+"<pubDate>Thu, 01 Jan 1970 00:00:00 +0000"+phased[strings.LastIndex(phased, "</pubDate>"):], "rollout")
+}
+
 func TestUpdatePreflightIncompleteLinuxFeed(t *testing.T) {
 	p := stagedUpdate(t, "linux_x64", "", "hello-1.2.0-linux-x64.deb", "hello-1.2.0-linux-x64.AppImage")
-	if err := p.verifyUpdateFeed("linux_x64"); err == nil || !strings.Contains(err.Error(), "hello-1.2.0-linux-x64.pkg.tar.gz") {
+	if err := p.verifyUpdateFeed("linux_x64", false); err == nil || !strings.Contains(err.Error(), "hello-1.2.0-linux-x64.pkg.tar.gz") {
 		t.Errorf("missing Arch package: %v", err)
 	}
 }
@@ -223,7 +270,7 @@ updates:
   key: `
 	writeFiles(t, base.Dir, map[string]string{"nsgo.yaml": config + base.Updates.Key + "\n"})
 	args := []string{"-name", "Git Desk", "-version", "0.1.1", "-build-number", "2", "-channel=direct",
-		"-installers=true", "-skip-installers=windows", "-output", "staged", "-release-channel", "beta"}
+		"-installers=true", "-skip-installers=windows", "-output", "staged", "-release-channel", "beta", "-phased-rollout", "1500ms"}
 	p, err := load(base.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +306,8 @@ updates:
 		{[]string{"-skip-installers="}, "appcast-windows_x64-beta.xml"},
 		{[]string{"-target", "windows_x64"}, "no direct update targets"},
 		{[]string{"-release-channel="}, "release channel"},
+		{[]string{"-phased-rollout=1s"}, ""},
+		{[]string{"-phased-rollout=2s"}, "phased-rollout"},
 	} {
 		var out bytes.Buffer
 		cmd := append([]string{"updates", "-json"}, args...)

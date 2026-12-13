@@ -79,6 +79,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Use os mesmos valores de `nsgo build`, incluindo `-name`, `-id`, `-output` e `-release-channel` se definidos. Por padrão, o comando verifica os alvos de `build.targets` que geram appcasts. Cada alvo indicado com `-target` é obrigatório, a menos que o mesmo comando exclua seu sistema com `-skip-installers`. `skipped` lista os alvos ignorados. A verificação falha se não restar nenhum alvo. Com `-previous-build`, o número da compilação deve aumentar ou, na ausência dele, a versão.
 
+Use o mesmo `-phased-rollout` da compilação para verificar o intervalo. `-phased-rollout 0` exige a liberação imediata para todos.
+
 ### Canais de release e lançamentos graduais
 
 - `-release-channel beta` oferece um release só aos usuários que aderiram com `updater.SetChannel(cx, "beta")`. Mantenha um `feed` que junte os itens dos canais.

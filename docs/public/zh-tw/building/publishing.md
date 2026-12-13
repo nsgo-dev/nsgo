@@ -80,6 +80,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 沿用 `nsgo build` 的覆寫參數，包括建置時指定的 `-name`、`-id`、`-output` 和 `-release-channel`。預設檢查 `build.targets` 中會產生 appcast 的目標。明確指定 `-target` 時，每個目標都必須通過檢查，除非本次指令用 `-skip-installers` 排除了對應系統。`skipped` 列出略過的目標。沒有可檢查的目標時，指令會失敗。傳入 `-previous-build` 可要求建置編號遞增，未設定建置編號時會比較版本號。
 
+傳入與建置時相同的 `-phased-rollout` 可核對分批間隔。指定 `-phased-rollout 0` 可要求立即向所有使用者發布。
+
 ### 發佈渠道與分階段推送
 
 - `-release-channel beta` 只向用 `updater.SetChannel(cx, "beta")` 加入的使用者提供這個版本。請維護一個合併各渠道條目的 `feed`。

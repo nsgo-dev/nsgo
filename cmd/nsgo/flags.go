@@ -240,6 +240,7 @@ type releaseFlags struct {
 	skip    *override[[]string]
 	channel *override[string]
 	stream  string
+	rollout *override[time.Duration]
 }
 
 func bindReleaseFlags(fs *flag.FlagSet) *releaseFlags {
@@ -256,6 +257,7 @@ func bindReleaseFlags(fs *flag.FlagSet) *releaseFlags {
 	})
 	f.channel = stringFlag(fs, "channel", "the `channel` the packages are handed out through, which decides how they update: direct, store, steam or none (default: nsgo.yaml's updates.channel)")
 	fs.StringVar(&f.stream, "release-channel", "", "the release `channel`, such as beta, the appcasts offer this release on: only users who opted into it with updater.SetChannel are offered it (default: the default stream)")
+	f.rollout = bindOverride(fs, "phased-rollout", "roll out in seven groups one `interval` apart, such as 24h, for automatic checks (0 for everyone at once)", time.ParseDuration)
 	return f
 }
 
@@ -273,6 +275,7 @@ func (f *releaseFlags) apply(p *project) {
 	f.skip.replace(&p.Build.SkipInstallers)
 	f.channel.replace(&p.Updates.Channel)
 	p.releaseChannel = f.stream
+	f.rollout.replace(&p.phasedRollout)
 }
 
 // buildFlags are nsgo build's flags; those that name an nsgo.yaml value
@@ -285,7 +288,6 @@ type buildFlags struct {
 	jobs           *override[int]
 	androidChannel string
 	notes          string
-	rollout        time.Duration
 	run            bool
 	embed          bool
 	release        bool
@@ -303,7 +305,6 @@ func bindBuildFlags(fs *flag.FlagSet) *buildFlags {
 	f.jobs = intFlag(fs, "jobs", "how many targets build at once, sharing compile workers across them (default: nsgo.yaml's build.jobs, else half the CPUs)")
 	fs.StringVar(&f.androidChannel, "android-channel", "", "build signed Android APKs for configured android.channels `names` (comma-separated, or all)")
 	fs.StringVar(&f.notes, "release-notes", "", "a Markdown `file` of the release's notes, which the appcasts carry for the update prompts to show")
-	fs.DurationVar(&f.rollout, "phased-rollout", 0, "roll this release out in seven groups of installations, one more each `interval`, such as 24h, to automatic checks; manual checks get it at once (default: everyone at once)")
 	fs.BoolVar(&f.run, "run", false, "start the package built for this machine: the app, the iPhone's, simulator's or Android device's, or the site served")
 	fs.StringVar(&f.device, "device", "", "the `device` -run starts the package on: an iPhone's name, UDID, serial or ECID, a simulator's name or UDID, or an adb serial or emulator's AVD name (default: the only one connected, or the booted simulator)")
 	fs.StringVar(&f.team, "team", "", "the Apple developer `team` -run signs the iPhone's package with (default: the team Xcode last used)")
@@ -328,7 +329,6 @@ func (f *buildFlags) apply(p *project) error {
 	if f.notes != "" {
 		p.updatesNotes, _ = filepath.Abs(f.notes)
 	}
-	p.phasedRollout = f.rollout
 	p.Build.LDFlags = append(p.Build.LDFlags, (*f.ldflags)...)
 	p.buildRun, p.buildEmbed, p.buildDynamic = f.run, f.embed, f.dynamic
 	p.buildReleaseTags = f.release

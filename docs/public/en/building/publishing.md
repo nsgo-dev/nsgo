@@ -80,6 +80,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Use the same overrides as `nsgo build`, including `-name`, `-id`, `-output` and `-release-channel` if set. By default the check covers the appcast targets in `build.targets`. Every explicit `-target` is required unless the same command excludes its system with `-skip-installers`. The report lists skipped targets under `skipped`. An empty selection fails. `-previous-build` requires a newer build number or, for unnumbered builds, a newer version.
 
+Pass the build's `-phased-rollout` to check the interval. Use `-phased-rollout 0` to require an immediate release to everyone.
+
 ### Release channels and phased rollouts
 
 - `-release-channel beta` offers a release only to users who opted in with `updater.SetChannel(cx, "beta")`. Maintain a `feed` that merges the channels' items.

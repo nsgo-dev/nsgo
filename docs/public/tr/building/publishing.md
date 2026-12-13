@@ -79,6 +79,8 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 `nsgo build` için belirttiğiniz değerleri kullanın. Ayarladıysanız `-name`, `-id`, `-output` ve `-release-channel` değerlerini de aktarın. Varsayılan olarak `build.targets` içinde appcast üreten hedefler denetlenir. `-target` ile belirtilen her hedef, aynı komutta sistemi `-skip-installers` ile hariç tutulmadıkça zorunludur. Atlanan hedefler `skipped` alanında listelenir. Hedef kalmazsa denetim başarısız olur. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
 
+Aralığı doğrulamak için derlemedeki `-phased-rollout` değerini kullanın. `-phased-rollout 0` sürümün hemen herkese sunulmasını gerektirir.
+
 ### Yayın kanalları ve aşamalı dağıtımlar
 
 - `-release-channel beta`, bir sürümü yalnızca `updater.SetChannel(cx, "beta")` ile katılan kullanıcılara sunar. Kanalların öğelerini birleştiren bir `feed` tutun.
