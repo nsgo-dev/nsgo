@@ -580,11 +580,14 @@ func safeHTMLSplits(blocks []mdBlock, noHTML bool, ext []Extension) []bool {
 		return safe
 	}
 	safe[0] = true
-	closers := htmlBlockClosers(blocks)
+	var closers map[int]int
 	for i := 0; i < len(blocks); {
 		b := blocks[i]
 		if b.kind == mdKindHTML {
 			if name, ok := unclosedElement(b.text); ok {
+				if closers == nil {
+					closers = htmlBlockClosers(blocks)
+				}
 				closeIdx, paired := closers[i]
 				if !paired {
 					// If this tag can pair with a later closing tag, stop here.

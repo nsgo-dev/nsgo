@@ -489,3 +489,75 @@ func TestMarkdownManyUnclosedHTMLBlocks(t *testing.T) {
 		t.Fatalf("details blocks = %d, want %d", details, n)
 	}
 }
+
+// TestMarkdownHTMLBlockPairing checks nested, unclosed-outer, crossed,
+// mismatched-case, stray-closer, and already-closed block HTML tags,
+// plus incremental stream parity across those shapes.
+func TestMarkdownHTMLBlockPairing(t *testing.T) {
+	check := func(name, source string, want []Block, ext ...Extension) {
+		t.Helper()
+		t.Run(name, func(t *testing.T) {
+			got := Parse(source, ext...).Blocks
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Parse(%q):\n got: %#v\nwant: %#v", source, got, want)
+			}
+			checkStreamSteps(t, name, source, Options{}, ext, []int{7})
+		})
+	}
+	para := func(text string) Block { return Paragraph{Content: []Inline{Text{text}}} }
+
+	check("nested same-name",
+		"<details>\n\n<details>\n\ninner\n\n</details>\n\nouter\n\n</details>",
+		[]Block{
+			Details{Children: []Block{
+				Details{Children: []Block{para("inner")}},
+				para("outer"),
+			}},
+		},
+	)
+	check("unclosed outer with closed inner",
+		"<details>\n\na\n\n<details>\n\nb\n\n</details>",
+		[]Block{
+			Details{},
+			para("a"),
+			Details{Children: []Block{para("b")}},
+		},
+	)
+	check("crossed blocks do not pair past outer closer",
+		"<details>\n\n<blockquote>\n\na\n\n</details>\n\n</blockquote>",
+		[]Block{
+			Details{Children: []Block{
+				Blockquote{},
+				para("a"),
+			}},
+		},
+	)
+	check("case-insensitive tags",
+		"<DETAILS>\n\na\n\n</details>\n\n<details>\n\nb\n\n</DETAILS>",
+		[]Block{
+			Details{Children: []Block{para("a")}},
+			Details{Children: []Block{para("b")}},
+		},
+	)
+	check("stray closer before paired block",
+		"</details>\n\n<details>\n\na\n\n</details>",
+		[]Block{
+			Details{Children: []Block{para("a")}},
+		},
+	)
+	check("already-closed before paired block",
+		"<details></details>\n\n<details>\n\na\n\n</details>",
+		[]Block{
+			Details{},
+			Details{Children: []Block{para("a")}},
+		},
+	)
+	check("self-closing before paired block",
+		"<Callout />\n\n<Callout>\n\na\n\n</Callout>",
+		[]Block{
+			Custom{Name: "callout"},
+			Custom{Name: "callout", Text: "a", Children: []Block{para("a")}},
+		},
+		Extension{Name: "callout", Tag: "Callout"},
+	)
+}

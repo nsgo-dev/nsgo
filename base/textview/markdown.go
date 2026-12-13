@@ -1242,21 +1242,26 @@ func normalizeLabel(s string) string {
 // --- Block-to-Document conversion ---
 
 func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
+	return p.renderBlocksRange(blocks, 0, len(blocks), nil)
+}
+
+func (p *mdParser) renderBlocksRange(blocks []mdBlock, start, end int, closers map[int]int) []Block {
 	var out []Block
-	var closers map[int]int
-	for i := 0; i < len(blocks); i++ {
+	for i := start; i < end; i++ {
 		b := blocks[i]
 		if b.kind == mdKindHTML {
 			if p.opts.NoHTML {
 				out = append(out, Paragraph{Content: []Inline{Text{strings.TrimRight(b.text, "\n")}}})
 				continue
 			}
-			if closers == nil {
-				closers = htmlBlockClosers(blocks)
-			}
-			if closeIdx := p.renderHTMLElement(blocks, i, &out, closers); closeIdx >= 0 {
-				i = closeIdx
-				continue
+			if p.depth < maxDepth {
+				if closers == nil {
+					closers = htmlBlockClosers(blocks)
+				}
+				if closeIdx := p.renderHTMLElement(blocks, i, end, &out, closers); closeIdx >= 0 {
+					i = closeIdx
+					continue
+				}
 			}
 			out = append(out, htmlBlocksAt(b.text, p.ext, p.depth)...)
 			continue
@@ -1294,24 +1299,21 @@ func htmlBlockClosers(blocks []mdBlock) map[int]int {
 	return closers
 }
 
-func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx int, out *[]Block, closers map[int]int) int {
+func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx, end int, out *[]Block, closers map[int]int) int {
 	if p.depth >= maxDepth {
 		return -1
 	}
-	source := blocks[openIdx].text
-	if _, ok := unclosedElement(source); !ok {
-		return -1
-	}
 	closeIdx, ok := closers[openIdx]
-	if !ok {
+	if !ok || closeIdx >= end {
 		return -1
 	}
+	source := blocks[openIdx].text
 	element := htmlBlocksAt(source+"\n"+strings.TrimSpace(blocks[closeIdx].text), p.ext, p.depth)
 	if len(element) == 0 {
 		return -1
 	}
 	p.depth++
-	inner := p.renderBlocks(blocks[openIdx+1 : closeIdx])
+	inner := p.renderBlocksRange(blocks, openIdx+1, closeIdx, closers)
 	p.depth--
 	switch b := element[len(element)-1].(type) {
 	case Details:
@@ -2630,16 +2632,6 @@ func unclosedElement(tag string) (string, bool) {
 	return name, true
 }
 
-// isClosingTag reports whether tag closes the element name (</details>).
-func isClosingTag(tag, name string) bool {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(tag), "</")
-	if !ok {
-		return false
-	}
-	rest, ok = strings.CutSuffix(rest, ">")
-	return ok && strings.EqualFold(strings.TrimSpace(rest), name)
-}
-
 // rawHTMLClosers pairs each raw HTML opener in toks[start:end] with the
 // closing tag tokensToInlines gives it: the first same-name closer after
 // balancing nested openers of that name, as a forward scan from the opener
@@ -2667,8 +2659,6 @@ func rawHTMLClosers(toks []inlineToken, start, end int) map[int]int {
 
 // closingTagName returns the lowercase element name a closing tag closes
 // (</details>), for stack keying against unclosedElement names.
-// (isClosingTag folds case Unicode-wide; stack keys lowercase, which
-// agrees on the ASCII names the block parser produces.)
 func closingTagName(tag string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(tag), "</")
 	if !ok {
