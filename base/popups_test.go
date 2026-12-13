@@ -1355,3 +1355,176 @@ func TestDatePickerFocusReturnDoesNotSteal(t *testing.T) {
 		}
 	})
 }
+
+func TestSelectPopupGrowsPastNarrowTrigger(t *testing.T) {
+	items := func() []base.SelectItem {
+		return []base.SelectItem{
+			{Value: "low", Title: "低"},
+			{Value: "default", Title: "Default"},
+			{Value: "long", Title: "A noticeably longer option title for testing"},
+		}
+	}
+
+	t.Run("grows to fit long option and clamps to viewport", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				base.Select{
+					TestID:       "sel",
+					Items:        items,
+					DefaultValue: "low",
+					Margin:       8,
+					Style:        core.Style{Width: core.FitContent},
+					PopupStyle:   core.Style{Padding: core.All(4)},
+					ItemStyle:    core.Style{Padding: core.Symmetric(0, 8), Height: core.Pt(26)},
+					Trigger:      core.Text{Content: "低", MaxLines: 1},
+				},
+			}}
+		}, nsgotest.Size(400, 300))
+
+		trigger := app.Find("id:sel").Bounds()
+		app.Press("id:sel")
+		popup := app.Find("role:listbox").Parent.Bounds()
+		if popup.Size.Width <= trigger.Size.Width {
+			t.Fatalf("popup width %v did not grow past narrow trigger width %v", popup.Size.Width, trigger.Size.Width)
+		}
+		if popup.Origin.X < 8 || popup.Origin.X+popup.Size.Width > 392 {
+			t.Fatalf("popup %v exceeded viewport margin [8, 392]", popup)
+		}
+	})
+
+	t.Run("clamps very long options to viewport width", func(t *testing.T) {
+		huge := func() []base.SelectItem {
+			return []base.SelectItem{
+				{Value: "a", Title: "Off"},
+				{Value: "b", Title: "An extremely long option title that would definitely overflow a narrow 240pt viewport window if unclamped"},
+			}
+		}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				base.Select{
+					TestID:       "sel",
+					Items:        huge,
+					DefaultValue: "a",
+					Margin:       8,
+					Style:        core.Style{Width: core.FitContent},
+					PopupStyle:   core.Style{Padding: core.All(4)},
+					ItemStyle:    core.Style{Height: core.Pt(26)},
+					Trigger:      core.Text{Content: "Off", MaxLines: 1},
+				},
+			}}
+		}, nsgotest.Size(240, 300))
+
+		app.Press("id:sel")
+		popup := app.Find("role:listbox").Parent.Bounds()
+		if popup.Size.Width > 224 {
+			t.Fatalf("popup width %v exceeded viewport available width 224", popup.Size.Width)
+		}
+		if popup.Origin.X < 8 || popup.Origin.X+popup.Size.Width > 232 {
+			t.Fatalf("popup %v overflowed viewport margin [8, 232]", popup)
+		}
+	})
+
+	t.Run("keeps MinWidth >= triggerWidth for wide trigger", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				base.Select{
+					TestID: "sel",
+					Items: func() []base.SelectItem {
+						return []base.SelectItem{{Value: "a", Title: "Off"}, {Value: "b", Title: "On"}}
+					},
+					DefaultValue: "a",
+					Margin:       8,
+					PopupStyle:   core.Style{MinWidth: core.Pt(100), Padding: core.All(4)},
+					Trigger:      core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(30)}},
+				},
+			}}
+		}, nsgotest.Size(400, 300))
+
+		app.Press("id:sel")
+		popup := app.Find("role:listbox").Parent.Bounds()
+		if popup.Size.Width < 240 {
+			t.Fatalf("popup width %v is narrower than trigger width 240", popup.Size.Width)
+		}
+	})
+
+	t.Run("respects right-edge clamping and AlignEnd", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			placement core.Placement
+			align     core.Align
+		}{
+			{"cover-start-near-right-edge", core.PlaceDefault, core.AlignStart},
+			{"cover-end-near-right-edge", core.PlaceDefault, core.AlignEnd},
+			{"bottom-end-near-right-edge", core.PlaceBottom, core.AlignEnd},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				shortItems := func() []base.SelectItem {
+					return []base.SelectItem{{Value: "low", Title: "低"}, {Value: "default", Title: "Default"}}
+				}
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Width: core.Pt(360), Height: core.Pt(300), AlignItems: core.AlignEnd, Padding: core.Edges{Top: 100, Right: 20}}, Children: []core.Node{
+						base.Select{
+							TestID:       "sel",
+							Items:        shortItems,
+							DefaultValue: "low",
+							Placement:    tc.placement,
+							Align:        tc.align,
+							Margin:       8,
+							PopupStyle:   core.Style{MinWidth: core.Pt(200), Padding: core.All(4)},
+							ItemStyle:    core.Style{Height: core.Pt(26)},
+							Trigger:      core.View{Style: core.Style{Width: core.Pt(50), Height: core.Pt(28)}},
+						},
+					}}
+				}, nsgotest.Size(360, 300))
+
+				trigger := app.Find("id:sel").Bounds()
+				app.Press("id:sel")
+				popup := app.Find("role:listbox").Parent.Bounds()
+				if popup.Size.Width != 200 {
+					t.Fatalf("popup width %v, want 200", popup.Size.Width)
+				}
+				if popup.Origin.X < 8 || popup.Origin.X+popup.Size.Width > 352 {
+					t.Fatalf("popup %v exceeded viewport margin [8, 352]", popup)
+				}
+				if tc.align == core.AlignEnd {
+					if got, want := popup.Origin.X+popup.Size.Width, trigger.Origin.X+trigger.Size.Width; got != want {
+						t.Fatalf("popup right %v != trigger right %v", got, want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("searchable narrow trigger does not squeeze search input or shrink while filtering", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				base.Select{
+					TestID:       "sel",
+					Items:        items,
+					DefaultValue: "low",
+					Searchable:   func() bool { return true },
+					Margin:       8,
+					Style:        core.Style{Width: core.FitContent},
+					PopupStyle:   core.Style{Padding: core.All(4)},
+					ItemStyle:    core.Style{Height: core.Pt(26)},
+					Trigger:      core.Text{Content: "低", MaxLines: 1},
+				},
+			}}
+		}, nsgotest.Size(400, 300))
+
+		app.Press("id:sel")
+		opened := app.Find("role:textbox").Parent.Bounds().Size.Width
+		searchW := app.Find("role:textbox").Bounds().Size.Width
+		if searchW < 160 {
+			t.Fatalf("search input squeezed to %v, want >= 160", searchW)
+		}
+		app.Type("role:textbox", "低")
+		if after := app.Find("role:textbox").Parent.Bounds().Size.Width; after < opened {
+			t.Fatalf("popup shrank from %v to %v while filtering", opened, after)
+		}
+		app.Type("role:textbox", "zzz")
+		if empty := app.Find("role:textbox").Parent.Bounds().Size.Width; empty < opened {
+			t.Fatalf("popup shrank from %v to %v when no items matched", opened, empty)
+		}
+	})
+}

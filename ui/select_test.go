@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 // TestSelect shows the placeholder until a choice, then the chosen
@@ -194,6 +195,246 @@ func TestSelectOptionSlots(t *testing.T) {
 		app.Press("role:option chime")
 		if sound.Get() != "chime" || !app.Exists("mark-chime") || app.Exists("mark-bell") {
 			t.Fatalf("chose %q, want chime's Leading in the field", sound.Get())
+		}
+	})
+}
+
+func TestSelectAutoWidthTriggerAndPopupStyle(t *testing.T) {
+	headless(t)
+
+	t.Run("FitContent trigger opens wide enough for long options and updates across selections", func(t *testing.T) {
+		var model *core.Signal[string]
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			model = core.NewSignal(cx, "low")
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				Select[string]{
+					TestID:   "effort",
+					Label:    "Effort",
+					Value:    model.Get,
+					OnChange: model.Set,
+					Style:    core.Style{Width: core.FitContent},
+					Options: []Option[string]{
+						{Value: "low", Label: "低"},
+						{Value: "default", Label: "Default"},
+						{Value: "extended", Label: "Claude Sonnet 4.5 (Extended Thinking)"},
+					},
+				},
+			}}
+		})
+
+		narrowTrigger := app.Find("id:effort").Bounds().Size.Width
+		if narrowTrigger >= 140 {
+			t.Fatalf("FitContent trigger for short label is %v wide, expected narrow trigger", narrowTrigger)
+		}
+
+		app.Press("id:effort")
+		popup := app.Find("role:listbox").Parent.Bounds()
+		if popup.Size.Width <= narrowTrigger {
+			t.Fatalf("popup width %v did not exceed narrow trigger width %v", popup.Size.Width, narrowTrigger)
+		}
+		longRow := app.Find("id:effort-2").Bounds()
+		if longRow.Size.Width <= narrowTrigger {
+			t.Fatalf("long option row width %v did not exceed narrow trigger width %v", longRow.Size.Width, narrowTrigger)
+		}
+
+		// Choosing the long option widens the trigger, and switching back to the
+		// short option shrinks the trigger while reopening still widens the popup.
+		app.Press("id:effort-2")
+		wideTrigger := app.Find("id:effort").Bounds().Size.Width
+		if wideTrigger <= narrowTrigger {
+			t.Fatalf("trigger width %v did not widen after selecting long option (was %v)", wideTrigger, narrowTrigger)
+		}
+		app.Press("id:effort")
+		app.Press("id:effort-0")
+		if back := app.Find("id:effort").Bounds().Size.Width; back != narrowTrigger {
+			t.Fatalf("trigger width %v did not return to %v after reselecting short option", back, narrowTrigger)
+		}
+		app.Press("id:effort")
+		if reopened := app.Find("role:listbox").Parent.Bounds().Size.Width; reopened < popup.Size.Width {
+			t.Fatalf("reopened popup width %v < original %v", reopened, popup.Size.Width)
+		}
+	})
+
+	t.Run("FitContent trigger with short options stays compact rather than forcing 180pt", func(t *testing.T) {
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			v := core.NewSignal(cx, "low")
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				Select[string]{
+					TestID:   "level",
+					Label:    "Level",
+					Value:    v.Get,
+					OnChange: v.Set,
+					Style:    core.Style{Width: core.FitContent},
+					Options: []Option[string]{
+						{Value: "low", Label: "低"},
+						{Value: "mid", Label: "中"},
+						{Value: "high", Label: "高"},
+					},
+				},
+			}}
+		})
+
+		triggerW := app.Find("id:level").Bounds().Size.Width
+		app.Press("id:level")
+		popupW := app.Find("role:listbox").Parent.Bounds().Size.Width
+		if popupW < triggerW || popupW >= 180 {
+			t.Fatalf("compact select popup width = %v, want in [%v, 180)", popupW, triggerW)
+		}
+	})
+
+	t.Run("Searchable FitContent select does not squeeze search input", func(t *testing.T) {
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			v := core.NewSignal(cx, "off")
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart}, Children: []core.Node{
+				Select[string]{
+					TestID:            "mode",
+					Label:             "Mode",
+					Value:             v.Get,
+					OnChange:          v.Set,
+					Searchable:        true,
+					SearchPlaceholder: "Filter modes",
+					Style:             core.Style{Width: core.FitContent},
+					Options: []Option[string]{
+						{Value: "off", Label: "Off"},
+						{Value: "default", Label: "Default"},
+						{Value: "medium", Label: "Medium"},
+					},
+				},
+			}}
+		})
+
+		triggerW := app.Find("id:mode").Bounds().Size.Width
+		app.Press("id:mode")
+		searchW := app.Find("role:textbox").Bounds().Size.Width
+		if searchW < 160 || searchW <= triggerW {
+			t.Fatalf("search input width = %v (trigger %v), want >= 160 and wider than trigger", searchW, triggerW)
+		}
+		openedW := app.Find("role:textbox").Parent.Bounds().Size.Width
+		app.Type("role:textbox", "zzz")
+		if afterW := app.Find("role:textbox").Parent.Bounds().Size.Width; afterW < openedW {
+			t.Fatalf("searchable popup shrank from %v to %v when empty", openedW, afterW)
+		}
+	})
+
+	t.Run("PopupStyle configures MinWidth and Width while respecting trigger floor and sheets", func(t *testing.T) {
+		many := make([]Option[int], 200)
+		for i := range many {
+			many[i] = Option[int]{Value: i, Label: "Opt"}
+		}
+		many[180].Label = "Very Long Virtualized Option Below The Fold"
+
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			v := core.NewSignal(cx, 0)
+			return core.View{Style: core.Style{Padding: core.All(16), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
+				Select[int]{
+					TestID:     "virtual-min",
+					Label:      "Virtual",
+					Value:      v.Get,
+					OnChange:   v.Set,
+					Searchable: true,
+					Style:      core.Style{Width: core.FitContent},
+					PopupStyle: core.Style{MinWidth: core.Pt(260)},
+					Options:    many,
+				},
+				Select[int]{
+					TestID:     "fixed-width",
+					Label:      "Fixed",
+					Value:      v.Get,
+					OnChange:   v.Set,
+					Style:      core.Style{Width: core.FitContent},
+					PopupStyle: core.Style{Width: core.Pt(220)},
+					Options:    many[:3],
+				},
+				Select[int]{
+					TestID:     "wide-trigger",
+					Label:      "Wide",
+					Value:      v.Get,
+					OnChange:   v.Set,
+					Style:      core.Style{Width: core.Pt(280)},
+					PopupStyle: core.Style{MinWidth: core.Pt(160)},
+					Options:    many[:3],
+				},
+			}}
+		})
+
+		app.Press("id:virtual-min")
+		if w := app.Find("role:listbox").Parent.Bounds().Size.Width; w < 260 {
+			t.Fatalf("virtualized popup width = %v, want >= 260 from PopupStyle.MinWidth", w)
+		}
+		app.Key("Escape")
+		app.Settle()
+
+		app.Press("id:fixed-width")
+		if w := app.Find("role:listbox").Parent.Bounds().Size.Width; w != 220 {
+			t.Fatalf("fixed popup width = %v, want 220 from PopupStyle.Width", w)
+		}
+		app.Key("Escape")
+		app.Settle()
+
+		app.Press("id:wide-trigger")
+		if w := app.Find("role:listbox").Parent.Bounds().Size.Width; w < 280 {
+			t.Fatalf("wide trigger popup width = %v, want >= 280 (trigger width floor)", w)
+		}
+	})
+
+	t.Run("right-edge FitContent select aligns cleanly and stays inside viewport", func(t *testing.T) {
+		for _, align := range []core.Align{core.AlignStart, core.AlignEnd} {
+			app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+				SetAdapt(cx, Adapt{})
+				v := core.NewSignal(cx, "low")
+				return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pt(300), AlignItems: core.AlignEnd, Padding: core.Edges{Top: 120, Right: 16}}, Children: []core.Node{
+					Select[string]{
+						TestID:     "right-select",
+						Label:      "Right",
+						Value:      v.Get,
+						OnChange:   v.Set,
+						Align:      align,
+						Style:      core.Style{Width: core.FitContent, AlignSelf: core.AlignEnd},
+						PopupStyle: core.Style{MinWidth: core.Pt(220)},
+						Options: []Option[string]{
+							{Value: "low", Label: "低"},
+							{Value: "long", Label: "A longer right-aligned option"},
+						},
+					},
+				}}
+			}, nsgotest.Size(400, 400))
+
+			trigger := app.Find("id:right-select").Bounds()
+			app.Press("id:right-select")
+			popup := app.Find("role:listbox").Parent.Bounds()
+			if popup.Size.Width < 220 {
+				t.Fatalf("align %v: popup width = %v, want >= 220", align, popup.Size.Width)
+			}
+			if popup.Origin.X < 8 || popup.Origin.X+popup.Size.Width > 392 {
+				t.Fatalf("align %v: popup %v exceeded viewport margin [8, 392]", align, popup)
+			}
+			if align == core.AlignEnd {
+				if got, want := popup.Origin.X+popup.Size.Width, trigger.Origin.X+trigger.Size.Width; got != want {
+					t.Fatalf("AlignEnd popup right %v != trigger right %v", got, want)
+				}
+			}
+		}
+	})
+
+	t.Run("Compact sheet ignores PopupStyle width constraints", func(t *testing.T) {
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{Compact: CompactOn})
+			v := core.NewSignal(cx, "low")
+			return Select[string]{
+				TestID:     "sheet-select",
+				Label:      "Sheet",
+				Value:      v.Get,
+				OnChange:   v.Set,
+				Style:      core.Style{Width: core.FitContent},
+				PopupStyle: core.Style{Width: core.Pt(180)},
+				Options:    []Option[string]{{Value: "low", Label: "低"}, {Value: "high", Label: "High"}},
+			}
+		})
+
+		app.Press("id:sheet-select")
+		sheet := app.Find("role:listbox").Parent.Bounds()
+		if sheet.Size.Width < 300 {
+			t.Fatalf("compact sheet width = %v, expected full window width rather than PopupStyle.Width", sheet.Size.Width)
 		}
 	})
 }

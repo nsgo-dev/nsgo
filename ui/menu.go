@@ -78,9 +78,14 @@ func menuScroll(popup func() core.Style, height core.Points, children []core.Nod
 
 // menuSurface is the popup, or the sheet and its backdrop.
 func menuSurface(cx *core.Scope, sheet bool) (popup func() core.Style, backdrop core.Style) {
+	return popupSurface(cx, sheet, core.Pt(180))
+}
+
+// popupSurface is a popup's panel (with optional minWidth), or a sheet's with its backdrop.
+func popupSurface(cx *core.Scope, sheet bool, minWidth core.Length) (popup func() core.Style, backdrop core.Style) {
 	if !sheet {
 		return func() core.Style {
-			return FinOf(cx).Menu().Over(core.Style{Padding: core.All(menuPadding), MinWidth: core.Pt(180), CornerRadius: RadiusControl + 2,
+			return FinOf(cx).Menu().Over(core.Style{Padding: core.All(menuPadding), MinWidth: minWidth, CornerRadius: RadiusControl + 2,
 				BorderWidth: 1, Color: ColorsOf(cx).Text(), Transition: popupPop})
 		}, core.Style{}
 	}

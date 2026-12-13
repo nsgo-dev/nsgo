@@ -753,3 +753,51 @@ func TestOverlayTakesTheFocusAndKeys(t *testing.T) {
 		t.Errorf("OnFocus ran %d times, want once", focused)
 	}
 }
+
+// A Cover overlay wider than its anchor aligns horizontally by Align and RTL,
+// and stays within its host's margin.
+func TestOverlayCoverAlignsWiderPopup(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		anchorX Points
+		align   Align
+		rtl     bool
+		wantX   Points
+	}{
+		{"start fits", 40, AlignStart, false, 40},
+		{"start clamps at right edge", 340, AlignStart, false, 192},
+		{"end aligns right edges", 300, AlignEnd, false, 150},
+		{"end clamps at left edge", 20, AlignEnd, false, 8},
+		{"center aligns centers", 175, AlignCenter, false, 100},
+		{"rtl start aligns right edges", 300, AlignStart, true, 150},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var anchor, cover Ref
+			h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+				shown := NewSignal(cx, false)
+				return View{Style: Style{Width: Pt(400), Height: Pt(300)}, Children: []Node{
+					View{Ref: &anchor, Style: Style{Position: Absolute, Left: Pt(tc.anchorX), Top: Pt(120), Width: Pt(50), Height: Pt(30), PhysicalEdges: PhysicalEdges{Inset: SideLeft}}},
+					Overlay{TestID: "popup", Anchor: &anchor, Align: tc.align, Margin: 8, Cover: &cover, CoverShown: shown.Get,
+						Style: Style{Width: Pt(200), Height: Pt(90)},
+						Children: []Node{
+							View{Ref: &cover, Style: Style{Position: Absolute, Top: Pt(30), Left: Pt(0), Right: Pt(0), Height: Pt(30)},
+								OnLayout: func(Bounds) { shown.Set(true) }},
+						}},
+				}}
+			})
+			if tc.rtl {
+				h.tree.SetEnvironment(Environment{RTL: true})
+			}
+			h.commit()
+			h.drain()
+			h.commit()
+			got := h.find("popup").frame
+			if got.Origin.X != tc.wantX {
+				t.Fatalf("popup origin.X = %v (frame %v), want %v", got.Origin.X, got, tc.wantX)
+			}
+			if got.Origin.X < 8 || got.Origin.X+got.Size.Width > 392 {
+				t.Fatalf("popup %v overflows viewport margin [8, 392]", got)
+			}
+		})
+	}
+}

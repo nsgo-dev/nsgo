@@ -37,12 +37,14 @@ ui.Select[string]{
 
 ## Size
 
-A select is 200 points wide unless `Style` says otherwise. Its height and font follow `Style`, so it can line up with a small button:
+A select is 200 points wide unless `Style` says otherwise, such as `core.Style{Width: core.FitContent}` for an auto-width trigger. Its height and font follow `Style`, so it can line up with a small button:
 
 ```go
 ui.Select[string]{Options: sizes, Value: size.Get, OnChange: size.Set, Label: "Size",
 	Style: core.Style{Height: core.Pt(ui.SizeSmall.Height()), FontSize: 12}}
 ```
+
+The dropdown popup is at least as wide as its trigger and grows to fit its mounted options (or search box) within the window's bounds. For virtualized or searchable lists with a narrow trigger, set `PopupStyle` (such as `core.Style{MinWidth: core.Pt(240)}`), and use `Placement` or `Align` (such as `core.AlignEnd`) to control where the popup sits.
 
 ## Keyboard
 

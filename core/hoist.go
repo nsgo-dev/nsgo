@@ -714,10 +714,29 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 			return origin, side, room
 		}
 		if at, ok := t.covering(n, size); ok {
-			// Its start on the anchor's, the view's middle on the anchor's,
-			// inside the area as far as it fits.
+			// Aligned with the anchor horizontally, the view's middle on the
+			// anchor's vertically, inside the area as far as it fits.
 			keep := func(v, lo, hi, length Points) Points { return max(min(v, hi-length), lo) }
-			origin = Point{X: keep(anchor.Origin.X, area.Origin.X, area.Origin.X+area.Size.Width, size.Width),
+			align := o.Align
+			if align == 0 {
+				align = AlignStart
+			}
+			across := o.AlignOffset
+			if rtl {
+				across = -across
+			}
+			start, end := anchor.Origin.X, anchor.Origin.X+anchor.Size.Width-size.Width
+			if rtl {
+				start, end = end, start
+			}
+			x := anchor.Origin.X + (anchor.Size.Width-size.Width)/2
+			switch align {
+			case AlignStart:
+				x = start
+			case AlignEnd:
+				x = end
+			}
+			origin = Point{X: keep(x+across, area.Origin.X, area.Origin.X+area.Size.Width, size.Width),
 				Y: keep(anchor.Origin.Y+(anchor.Size.Height-at.Size.Height)/2-at.Origin.Y, area.Origin.Y,
 					area.Origin.Y+area.Size.Height, size.Height)}
 			side, room = want, area.Size

@@ -37,12 +37,14 @@ ui.Select[string]{
 
 ## 尺寸
 
-选择器默认宽 200 点，除非 `Style` 另行设置。它的高度和字体跟随 `Style`，所以能和小按钮对齐：
+选择器默认宽 200 点，除非 `Style` 另行设置（例如 `core.Style{Width: core.FitContent}` 让触发框按当前内容自适应宽度）。它的高度和字体跟随 `Style`，所以能和小按钮对齐：
 
 ```go
 ui.Select[string]{Options: sizes, Value: size.Get, OnChange: size.Set, Label: "Size",
 	Style: core.Style{Height: core.Pt(ui.SizeSmall.Height()), FontSize: 12}}
 ```
+
+展开后的下拉菜单至少与触发框同宽，并会在窗口边界内按已挂载选项（或搜索框）的宽度自适应展开。对于搭配窄触发框的虚拟列表或可搜索列表，可通过 `PopupStyle`（例如 `core.Style{MinWidth: core.Pt(240)}`）配置弹层宽度，并通过 `Placement`、`Align`（如 `core.AlignEnd`）控制弹层位置与对齐方式。
 
 ## 键盘
 

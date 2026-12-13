@@ -94,6 +94,17 @@ func Compute(root Node, available Size[AvailableSpace]) {
 	}
 }
 
+// MaxContentSize returns n's intrinsic max-content size from its content,
+// ignoring n's own size styles and leaving laid-out frames unchanged.
+func MaxContentSize(n Node) Size[float32] {
+	return computeChildLayout(n, layoutInput{
+		availableSpace: maxContentSpaces,
+		sizingMode:     contentSize,
+		axis:           requestBoth,
+		runMode:        computeSize,
+	}).size
+}
+
 func computeInFlowRootLayout(root Node, available Size[AvailableSpace], rootIsCached *bool) (Layout, []oofCandidate) {
 	style := root.Style()
 	var known Size[Opt]
