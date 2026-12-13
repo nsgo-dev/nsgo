@@ -33,4 +33,8 @@ public class WebViewClient {
     public void onPageFinished(WebView view, String url) {}
 
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {}
+
+    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        return false;
+    }
 }

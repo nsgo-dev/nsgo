@@ -212,6 +212,11 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return t.do(map[string]any{"op": "select-tab", "id": id, "index": index})
 }
 
+// EndWebProcess ends the renderer process of the web view id through WebViewRenderProcess.terminate (API 29+), as the system does to reclaim memory.
+func (t *testSurface) EndWebProcess(id driver.NodeID) error {
+	return t.do(map[string]any{"op": "end-web-process", "id": id})
+}
+
 func (t *testSurface) Answer(id uint32, index int) error {
 	return t.do(map[string]any{"op": "answer", "id": id, "index": index})
 }

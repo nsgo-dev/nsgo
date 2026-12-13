@@ -452,6 +452,9 @@ final class TestAgent {
                     view.inputGate.leaveScripted();
                 }
                 break;
+            case "end-web-process":
+                view.endTestWebProcess(op.getInt("id"));
+                break;
             case "recreate-activity":
                 activity().recreate();
                 break;

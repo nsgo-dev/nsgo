@@ -1,6 +1,7 @@
 package android
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,5 +171,47 @@ func TestWebNodeErrorsJava(t *testing.T) {
 	}
 	if len(r.buf) != 0 {
 		t.Errorf("Java wrote %d unexpected trailing bytes", len(r.buf))
+	}
+}
+
+// TestWebNodeRenderProcessGoneJava ends the renderer process of WebNode.java's WebView on the JVM against Android stubs (WebGoneCheck asserts the view is replaced and the page loads again once per loaded page) and decodes the errors it reports with Go's readEvent: each wraps driver.ErrWebProcessGone, with RenderProcessGoneDetail.didCrash as the code.
+func TestWebNodeRenderProcessGoneJava(t *testing.T) {
+	out := runJavaAlgorithm(t, "weberror", "WebGoneCheck", nil, "WebNode", "WebMedia", "WebDownload", "Protocol", "NativeStateStore")
+	r := reader{out}
+	want := []struct {
+		url, reason string
+		crashed     bool
+	}{
+		{"https://app.example/next", "crashed", true},
+		{"https://app.example/next", "killed", false},
+		{"", "crashed", true},
+	}
+	if n := int(r.u32()); n != len(want) {
+		t.Fatalf("WebNode reported %d errors, want %d", n, len(want))
+	}
+	for i, w := range want {
+		fr := reader{r.bytes()}
+		_, ev, data := readEvent(&fr)
+		f, ok := ev.Data.(*driver.WebFailure)
+		code := 0
+		if w.crashed {
+			code = 1
+		}
+		if data != "" || ev.Kind != driver.EventError || ev.ID != 78 || ev.Index != 0 || !ok ||
+			!errors.Is(f.Err, driver.ErrWebProcessGone) || f.Domain != webProcessGoneDomain || f.Code != code ||
+			ev.Navigation == nil || ev.Navigation.URL != w.url || ev.Text != driver.ErrWebProcessGone.Error()+": "+w.reason {
+			t.Errorf("error %d: event %+v, failure %+v, data %q", i, ev, ev.Data, data)
+		}
+	}
+	if len(r.buf) != 0 {
+		t.Errorf("Java wrote %d unexpected trailing bytes", len(r.buf))
+	}
+	testhost.RequireSource(t)
+	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "WebNode.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `static final String GONE_DOMAIN = "`+webProcessGoneDomain+`";`) {
+		t.Errorf("WebNode.java's GONE_DOMAIN is not %q", webProcessGoneDomain)
 	}
 }

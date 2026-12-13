@@ -3171,6 +3171,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    /** Ends the renderer process of the web view id, as the system does to reclaim memory: WebNode then reports it and recovers (API 29+, where WebView can name its renderer). */
+    void endTestWebProcess(int id) {
+        Node n = nodes.get(id);
+        if (n == null || n.web == null) throw new IllegalArgumentException("view " + id + " is no web view");
+        android.webkit.WebViewRenderProcess process = Build.VERSION.SDK_INT >= 29 ? n.web.view.getWebViewRenderProcess() : null;
+        if (process == null || !process.terminate()) {
+            throw new IllegalStateException("the web view's renderer process cannot be ended here");
+        }
+    }
+
     /** Answers the test step id: an error, else the step's data. */
     void testReply(int id, String error, String data) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();

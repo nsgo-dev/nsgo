@@ -143,7 +143,7 @@ public final class WebErrorCheck {
     }
 
     /** Matches NsgoView.event's exact binary layout. */
-    private static byte[] encodeEvent(int kind, int id, String text, int index, WebNode.Navigation nav, String data) {
+    static byte[] encodeEvent(int kind, int id, String text, int index, WebNode.Navigation nav, String data) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {

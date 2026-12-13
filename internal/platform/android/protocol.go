@@ -27,6 +27,9 @@ import (
 // maxMessage is the largest payload Java's reader takes (Protocol.MAX_MESSAGE_SIZE); it ends the process on a longer one as on a corrupt pipe, so the writer refuses it instead.
 const maxMessage = 64 << 20
 
+// webProcessGoneDomain is the domain WebNode.java reports a web view's renderer process being gone under (WebNode.GONE_DOMAIN).
+const webProcessGoneDomain = "android.webkit.RenderProcessGoneDetail"
+
 // checkMessage reports an error for a message of kind whose payload is n bytes, more than Java reads.
 func checkMessage(kind byte, n int) error {
 	if n > maxMessage {
@@ -1129,7 +1132,11 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 	mods := r.byte()
 	ev.Modifiers = driver.Modifiers{Control: mods&1 != 0, Alt: mods&2 != 0, Shift: mods&4 != 0, Platform: mods&8 != 0}
 	ev.Button = driver.MouseButton(r.byte())
-	if ev.Kind == driver.EventError && ev.Navigation != nil && data != "" {
+	if ev.Kind == driver.EventError && ev.Navigation != nil && data == webProcessGoneDomain {
+		// A web view whose renderer process is gone carries why in text, "crashed" or "killed", and RenderProcessGoneDetail.didCrash in index.
+		gone := driver.WebProcessGoneEvent(ev.Navigation.URL, data, ev.Index, ev.Text)
+		ev.Text, ev.Data, ev.Index, data = gone.Text, gone.Data, 0, ""
+	} else if ev.Kind == driver.EventError && ev.Navigation != nil && data != "" {
 		// A web view's platform failure carries its domain in data and its code in index.
 		ev.Data, ev.Index, data = &driver.WebFailure{Domain: data, Code: ev.Index}, 0, ""
 	}

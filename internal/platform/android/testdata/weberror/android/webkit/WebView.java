@@ -17,6 +17,7 @@ public class WebView extends ViewGroup {
     public int loadUrlCalls;
     public int restoreStateCalls;
     public String lastLoadedUrl = "";
+    public String lastLoadedHTML = "";
 
     public WebView(Context context) {
         super(context);
@@ -83,9 +84,14 @@ public class WebView extends ViewGroup {
 
     public void loadDataWithBaseURL(String baseUrl, String data, String mimeType, String encoding, String historyUrl) {
         loadUrlCalls++;
+        lastLoadedHTML = data;
         lastLoadedUrl = baseUrl != null ? baseUrl : "";
         currentUrl = lastLoadedUrl;
         historySize = Math.max(historySize, 1);
+    }
+
+    public void loadUrl(String url) {
+        loadUrl(url, null);
     }
 
     public void loadUrl(String url, Map<String, String> additionalHttpHeaders) {
@@ -103,5 +109,9 @@ public class WebView extends ViewGroup {
 
     public void stopLoading() {}
 
-    public void destroy() {}
+    public boolean destroyed;
+
+    public void destroy() {
+        destroyed = true;
+    }
 }

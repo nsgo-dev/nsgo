@@ -11,6 +11,7 @@ import android.view.ContextThemeWrapper;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -49,6 +50,8 @@ final class WebNode {
     static final String INTERFACE = "nsgo";
     /** The WebError.Domain for WebResourceError codes (WebViewClient.ERROR_*). */
     static final String ERROR_DOMAIN = "android.webkit.WebViewClient";
+    /** The WebError.Domain of a renderer process that is gone, whose code is 1 when it crashed and 0 when the system killed it (RenderProcessGoneDetail.didCrash). */
+    static final String GONE_DOMAIN = "android.webkit.RenderProcessGoneDetail";
     /** The JavaScript interface a page hands the bytes of a blob: download to, under the token Java gave it. */
     private static final String BLOBS = "nsgoBlobs";
 
@@ -114,8 +117,13 @@ final class WebNode {
         }
     }
 
-    final WebView view;
+    /** The WebView, which a new one replaces when its renderer process is gone. UI thread. */
+    WebView view;
     private final Reporter reporter;
+    /** Whether the view loaded its page again after its renderer process was gone, and that page has not finished loading since, as driver.WebRecovery. */
+    private boolean recovering;
+    /** The source load loaded last, the config's or Ref.Load's. */
+    private String loadedSrc = "", loadedHTML = "", loadedBaseURL = "";
     /** The current page's bridge; read on the binder thread pages post from. */
     private volatile Page page;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -150,10 +158,15 @@ final class WebNode {
     WebNode(Context context, Reporter reporter) {
         this.reporter = reporter;
         themed = new ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_NoActionBar);
-        view = new WebView(themed);
         media = new WebMedia(p -> view.getContext().checkSelfPermission(p)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED, reporter::askPermissions);
+        view = makeView();
         view.getSettings().setDomStorageEnabled(true);
+    }
+
+    /** Makes a WebView with the node's interfaces, clients and listeners. */
+    private WebView makeView() {
+        WebView view = new WebView(themed);
         view.addJavascriptInterface(new Bridge(), INTERFACE);
         view.addJavascriptInterface(new Blobs(), BLOBS);
         view.setWebViewClient(new Client());
@@ -167,6 +180,57 @@ final class WebNode {
             // Without moves the page cannot scroll; taps still reach it.
             return noScroll && e.getActionMasked() == MotionEvent.ACTION_MOVE;
         });
+        return view;
+    }
+
+    /**
+     * Replaces the WebView whose renderer process is gone, which can show nothing again, with a new one with its settings in its place, reports it as driver.WebProcessGoneEvent does, and loads the page it showed again, unless the page is one that loaded again after the renderer was last gone and has not finished loading since.
+     */
+    @SuppressWarnings("deprecation")
+    private void gone(WebView dead, boolean crashed) {
+        String shown = Objects.toString(dead.getUrl(), "");
+        WebView fresh = makeView();
+        WebSettings was = dead.getSettings(), now = fresh.getSettings();
+        now.setCacheMode(was.getCacheMode());
+        now.setSaveFormData(was.getSaveFormData());
+        now.setDomStorageEnabled(was.getDomStorageEnabled());
+        now.setJavaScriptEnabled(was.getJavaScriptEnabled());
+        now.setBuiltInZoomControls(was.getBuiltInZoomControls());
+        now.setDisplayZoomControls(false);
+        now.setAllowFileAccess(was.getAllowFileAccess());
+        if (!userAgent.isEmpty()) now.setUserAgentString(userAgent);
+        if (Build.VERSION.SDK_INT >= 29 && Build.VERSION.SDK_INT < 33) now.setForceDark(was.getForceDark());
+        fresh.setVerticalScrollBarEnabled(!noScroll);
+        fresh.setHorizontalScrollBarEnabled(!noScroll);
+        page = null;
+        for (BlobAnswer waiting : new java.util.ArrayList<>(blobs.values())) {
+            waiting.answer(null, "", "", "The page's renderer process is gone.");
+        }
+        blobs.clear();
+        media.leave();
+        ViewGroup parent = dead.getParent() instanceof ViewGroup ? (ViewGroup) dead.getParent() : null;
+        if (parent != null) {
+            int index = parent.indexOfChild(dead);
+            ViewGroup.LayoutParams params = dead.getLayoutParams();
+            parent.removeView(dead);
+            parent.addView(fresh, index, params);
+        }
+        view = fresh;
+        dead.setWebViewClient(new WebViewClient());
+        dead.removeJavascriptInterface(INTERFACE);
+        dead.removeJavascriptInterface(BLOBS);
+        dead.destroy();
+        reporter.error(crashed ? "crashed" : "killed", new Navigation(shown, "", false, false, false), GONE_DOMAIN, crashed ? 1 : 0);
+        if (recovering || destroyed) return;
+        recovering = true;
+        // The app's own source, its HTML above all, loads as the app loaded it; a page it went to loads by its URL.
+        boolean own = shown.isEmpty() || shown.equals(loadedSrc) && loadedHTML.isEmpty()
+                || !loadedHTML.isEmpty() && (shown.equals(loadedBaseURL) || shown.startsWith("data:") || shown.equals("about:blank"));
+        if (own) {
+            load(loadedSrc, loadedHTML, loadedBaseURL);
+        } else {
+            view.loadUrl(shown);
+        }
     }
 
     /**
@@ -320,6 +384,7 @@ final class WebNode {
 
         @Override
         public void onPageFinished(WebView web, String url) {
+            recovering = false;
             if (!injected.isEmpty()) web.evaluateJavascript(injected, null);
             state(Protocol.EVENT_LOAD, url, false);
         }
@@ -334,6 +399,14 @@ final class WebNode {
                 return;
             }
             reporter.error(Objects.toString(error.getDescription(), ""), nav, ERROR_DOMAIN, error.getErrorCode());
+        }
+
+        /** Keeps the app alive when the page's renderer process crashed or the system killed it, which returning false would end, and replaces the view, as gone says. */
+        @Override
+        public boolean onRenderProcessGone(WebView web, RenderProcessGoneDetail detail) {
+            // A view this node already replaced, or destroyed, has nothing left to do.
+            if (web == view && !destroyed) gone(web, detail != null && detail.didCrash());
+            return true;
         }
     }
 
@@ -663,6 +736,9 @@ final class WebNode {
 
     /** Loads a source, the config's or Ref.Load's, which leaves the config's alone. */
     private void load(String src, String html, String baseURL) {
+        loadedSrc = src;
+        loadedHTML = html;
+        loadedBaseURL = baseURL;
         media.leave();
         // Apps load their own files; pages from elsewhere may not.
         WebSettings settings = view.getSettings();

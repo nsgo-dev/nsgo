@@ -19,8 +19,19 @@ public class View {
         return context;
     }
 
+    ViewParent parent;
+    private ViewGroup.LayoutParams params;
+
     public ViewParent getParent() {
-        return null;
+        return parent;
+    }
+
+    public ViewGroup.LayoutParams getLayoutParams() {
+        return params;
+    }
+
+    public void setLayoutParams(ViewGroup.LayoutParams params) {
+        this.params = params;
     }
 
     public Resources getResources() {
