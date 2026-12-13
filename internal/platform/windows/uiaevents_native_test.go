@@ -45,7 +45,7 @@ const (
 	treeScopeSubtree                           = 7
 )
 
-// uiaClientSetup bounds how long a test's UI Automation client takes to reach the window and register its handler, and to unregister it. On a hosted Windows runner IUIAutomation::ElementFromHandle has stalled for 1.8 to 8.5 seconds while the window's thread kept serving its messages, each time while Windows Defender was updating its signatures about ten minutes after the runner booted, and for over 20 seconds in a failed run; the stall is the system's, so the bound only has to catch a client that never gets there.
+// uiaClientSetup bounds how long a test's UI Automation client takes to reach the window and register its handler, and to unregister it. On a hosted Windows runner IUIAutomation::ElementFromHandle has stalled for up to 4 seconds while the window's thread kept serving its messages, each time while Windows Defender was updating its signatures about ten minutes after the runner booted, and for over 20 seconds in a failed run; the stall is the system's, so the bound only has to catch a client that never gets there.
 const uiaClientSetup = time.Minute
 
 // propertyEvent is one property-changed event a client heard: the property and its new value.
