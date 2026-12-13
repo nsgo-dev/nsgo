@@ -185,14 +185,38 @@ func (e *cached) storable(limit int64) bool {
 	return int64(len(e.body)) <= limit/8
 }
 
-// secondsToDuration converts s seconds to a duration, saturating
-// at the largest duration instead of wrapping past it: a header
-// value of 10^10 seconds is ~292 years of nanoseconds, past int64.
-func secondsToDuration(s int64) time.Duration {
-	if s > math.MaxInt64/int64(time.Second) {
-		return time.Duration(math.MaxInt64)
+const (
+	maxDuration        = time.Duration(math.MaxInt64)
+	maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+)
+
+// parseDeltaSeconds parses an RFC 9111 delta-seconds value (1*DIGIT),
+// saturating at the largest time.Duration instead of overflowing.
+func parseDeltaSeconds(s string) (time.Duration, bool) {
+	if s == "" {
+		return 0, false
 	}
-	return time.Duration(s) * time.Second
+	var secs int64
+	saturated := false
+	for i := range len(s) {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if saturated {
+			continue
+		}
+		d := int64(c - '0')
+		if secs > (maxDurationSeconds-d)/10 {
+			saturated = true
+			continue
+		}
+		secs = secs*10 + d
+	}
+	if saturated {
+		return maxDuration, true
+	}
+	return time.Duration(secs) * time.Second, true
 }
 
 // lifetime is how long e is fresh for from when it was made.
@@ -202,8 +226,8 @@ func (e *cached) lifetime() time.Duration {
 		return 0
 	}
 	if v, ok := d["max-age"]; ok {
-		if s, err := strconv.ParseInt(v, 10, 64); err == nil && s > 0 {
-			return secondsToDuration(s)
+		if dur, ok := parseDeltaSeconds(v); ok {
+			return dur
 		}
 		return 0
 	}
@@ -226,15 +250,14 @@ func (e *cached) lifetime() time.Duration {
 
 // fresh reports whether e may be served at now without asking the server.
 func (e *cached) fresh(now time.Time) bool {
-	age := now.Sub(e.stored)
-	if s, err := strconv.ParseInt(e.header.Get("Age"), 10, 64); err == nil && s > 0 {
-		age += secondsToDuration(s)
-		if age < 0 {
-			// Wrapped past the largest duration (a saturated Age
-			// plus any real elapsed time lands here), or a large
-			// backward clock skew: older than any lifetime the
-			// cache can express, hence stale — the safe direction.
-			return false
+	age := max(now.Sub(e.stored), 0)
+	if raw := e.header.Get("Age"); raw != "" {
+		first, _, _ := strings.Cut(raw, ",")
+		if d, ok := parseDeltaSeconds(strings.Trim(first, " \t")); ok {
+			if d > maxDuration-age {
+				return false
+			}
+			age += d
 		}
 	}
 	life := e.lifetime()

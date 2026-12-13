@@ -315,4 +315,69 @@ func TestDiskCacheAgeOverflow(t *testing.T) {
 	if e.fresh(stored.Add(2 * time.Second)) {
 		t.Fatal("Age at the duration cap plus elapsed time wrapped fresh")
 	}
+
+	// Values beyond int64/uint64 (including huge digit strings) must
+	// saturate per RFC 9111 §1.2.2 rather than failing to parse and
+	// being ignored as Age=0 or max-age=0.
+	huge := []string{
+		"9223372037",           // maxDurationSeconds + 1
+		"9223372036854775808",  // math.MaxInt64 + 1
+		"18446744073709551616", // math.MaxUint64 + 1
+		strings.Repeat("9", 500),
+	}
+	for _, v := range huge {
+		e.header.Set("Cache-Control", "max-age=60")
+		e.header.Set("Age", v)
+		if e.fresh(stored) {
+			t.Fatalf("entry with overflowing Age=%q and max-age=60 is fresh", v)
+		}
+		e.header.Set("Cache-Control", "max-age="+v)
+		e.header.Set("Age", "0")
+		if got := e.lifetime(); got != maxDuration {
+			t.Fatalf("lifetime(max-age=%q) = %v, want %v", v, got, maxDuration)
+		}
+		// Saturated Age with saturated max-age must still be stale,
+		// including under backward clock skew.
+		e.header.Set("Age", v)
+		if e.fresh(stored) || e.fresh(stored.Add(-10*time.Second)) {
+			t.Fatalf("entry with saturated Age=%q and saturated max-age is fresh", v)
+		}
+	}
+
+	// Exact boundary and leading zeros.
+	if got, ok := parseDeltaSeconds("9223372036"); !ok || got != 9223372036*time.Second {
+		t.Fatalf("parseDeltaSeconds(9223372036) = %v, %v", got, ok)
+	}
+	if got, ok := parseDeltaSeconds("00000000000000000000000060"); !ok || got != 60*time.Second {
+		t.Fatalf("parseDeltaSeconds(leading zeros) = %v, %v", got, ok)
+	}
+
+	// Non-1*DIGIT values are rejected per RFC 9111 delta-seconds.
+	for _, bad := range []string{"", "+60", "-60", "60s", " 60", "60 ", "99999999999999999999abc"} {
+		if _, ok := parseDeltaSeconds(bad); ok {
+			t.Fatalf("parseDeltaSeconds(%q) accepted invalid delta-seconds", bad)
+		}
+	}
+	for _, bad := range []string{"", "+60", "-60", "60s", " 60", `"60 "`, "99999999999999999999abc"} {
+		e.header.Set("Cache-Control", "max-age="+bad)
+		if got := e.lifetime(); got != 0 {
+			t.Fatalf("lifetime(max-age=%q) = %v, want 0", bad, got)
+		}
+	}
+
+	// Backward clock skew must not make an already-stale entry fresh,
+	// and invalid Age values are ignored per RFC 9111 §5.1.
+	e.header.Set("Cache-Control", "max-age=60")
+	e.header.Set("Age", "60")
+	if e.fresh(stored.Add(-5 * time.Second)) {
+		t.Fatal("Age=60 with max-age=60 became fresh under backward clock skew")
+	}
+	e.header.Set("Age", "+120")
+	if !e.fresh(stored) {
+		t.Fatal("invalid Age=+120 should be ignored per RFC 9111")
+	}
+	e.header.Set("Age", "120, 10")
+	if e.fresh(stored) {
+		t.Fatal("list-based Age=120, 10 should use first member 120")
+	}
 }
