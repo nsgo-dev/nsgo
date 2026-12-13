@@ -2762,3 +2762,14 @@ func TestWGSLBitcastRoundTrip(t *testing.T) {
 		t.Fatalf("legacy-IR WGSL does not compile: %v\n%s", err, emitted3)
 	}
 }
+
+// TestDeeplyNestedUnaryIsRejectedNotCrashed: 20000 nested '!' operators
+// (a valid, small expression) must fail with a positioned error from
+// the checker's depth bound, not overflow the goroutine stack.
+func TestDeeplyNestedUnaryIsRejectedNotCrashed(t *testing.T) {
+	src := "@fragment fn main() -> @location(0) vec4f { var b: bool = true; if (" +
+		strings.Repeat("!", 20000) + "b) { return vec4f(1.0); } return vec4f(0.0); }"
+	if _, err := wgsl.CompilePipeline(src); err == nil || !strings.Contains(err.Error(), "1:10069: the expression is nested too deeply") {
+		t.Fatalf("CompilePipeline(deep unary) err = %v, want the positioned deeply-nested error at 1:10069", err)
+	}
+}

@@ -191,6 +191,11 @@ func (c *checker) concrete(v value, pos int) value {
 }
 
 func (c *checker) expr(e expr, out *[]shaderir.Stmt) value {
+	c.depth++
+	defer func() { c.depth-- }()
+	if c.depth > maxExprDepth {
+		fail(e.at(), "the expression is nested too deeply")
+	}
 	switch x := e.(type) {
 	case *litExpr:
 		return literal(x.tok)

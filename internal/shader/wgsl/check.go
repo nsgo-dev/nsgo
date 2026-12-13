@@ -8,6 +8,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
+// maxExprDepth bounds checker recursion on nested expressions. The
+// source-size cap admits ~240k one-byte operators, whose checker
+// frames overflow the goroutine stack (a fatal error, not a bail)
+// long before the cap matters, so nesting fails as an error first.
+const maxExprDepth = 10000
+
 // checker checks a module and writes it as the IR, one function at a
 // time.
 type checker struct {
@@ -32,6 +38,8 @@ type checker struct {
 	// inInit is true while evaluating module-scope var<private> initializers.
 	inInit   bool
 	initPriv *shaderir.Func
+	// depth is the expression nesting checker.expr is inside.
+	depth int
 }
 
 type uniformInfo struct {
