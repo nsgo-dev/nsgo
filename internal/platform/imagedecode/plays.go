@@ -5,7 +5,10 @@ package imagedecode
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"io"
 	"math"
+	"os"
 )
 
 // Plays returns how many times an animated GIF, WebP or APNG plays, 0
@@ -14,17 +17,8 @@ import (
 func Plays(data []byte) int {
 	switch Sniff(data) {
 	case GIF:
-		// The NETSCAPE2.0 application extension's loop count, its
-		// sub-block 1, counts repetitions after the first play.
-		for _, app := range []string{"NETSCAPE2.0", "ANIMEXTS1.0"} {
-			i := bytes.Index(data, []byte("\x21\xff\x0b"+app))
-			if i < 0 {
-				continue
-			}
-			b := data[i+3+len(app):]
-			if len(b) >= 4 && b[0] >= 3 && b[1] == 1 {
-				return gifPlays(int(binary.LittleEndian.Uint16(b[2:])))
-			}
+		if n, ok := gifPlaysIn(data); ok {
+			return n
 		}
 		return gifPlays(-1)
 	case WebP:
@@ -48,4 +42,126 @@ func Plays(data []byte) int {
 		}
 	}
 	return 0
+}
+
+func gifPlaysIn(data []byte) (int, bool) {
+	// The NETSCAPE2.0 application extension's loop count, its
+	// sub-block 1, counts repetitions after the first play.
+	for _, app := range []string{"NETSCAPE2.0", "ANIMEXTS1.0"} {
+		i := bytes.Index(data, []byte("\x21\xff\x0b"+app))
+		if i < 0 {
+			continue
+		}
+		b := data[i+3+len(app):]
+		if len(b) >= 4 && b[0] >= 3 && b[1] == 1 {
+			return gifPlays(int(binary.LittleEndian.Uint16(b[2:]))), true
+		}
+	}
+	return 0, false
+}
+
+// PlaysFile reads the loop count of an animated GIF, WebP or APNG directly
+// from path without loading the whole file onto Go's heap.
+func PlaysFile(path string) int {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	var hdr [4096]byte
+	n, err := io.ReadFull(f, hdr[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0
+	}
+	head := hdr[:n]
+	switch Sniff(head) {
+	case GIF:
+		if plays, ok := gifPlaysIn(head); ok {
+			return plays
+		}
+		if n == len(hdr) {
+			// Scan up to 64 KiB in case a large comment precedes NETSCAPE2.0.
+			buf := make([]byte, 64<<10)
+			copy(buf, head)
+			m, _ := io.ReadFull(f, buf[n:])
+			if plays, ok := gifPlaysIn(buf[:n+m]); ok {
+				return plays
+			}
+		}
+		return gifPlays(-1)
+	case WebP:
+		if _, err := f.Seek(12, io.SeekStart); err != nil {
+			return 0
+		}
+		var ch [8]byte
+		for range 128 {
+			if _, err := io.ReadFull(f, ch[:]); err != nil {
+				return 0
+			}
+			sz := int64(binary.LittleEndian.Uint32(ch[4:8]))
+			if string(ch[:4]) == "ANIM" && sz >= 6 {
+				var anim [6]byte
+				if _, err := io.ReadFull(f, anim[:]); err == nil {
+					return int(binary.LittleEndian.Uint16(anim[4:6]))
+				}
+				return 0
+			}
+			skip := sz + (sz & 1)
+			if _, err := f.Seek(skip, io.SeekCurrent); err != nil {
+				return 0
+			}
+		}
+	case PNG:
+		_, numPlays, ok := scanPNGACTL(f)
+		if ok {
+			return int(min(uint64(numPlays), uint64(math.MaxInt32)))
+		}
+	}
+	return 0
+}
+
+// IsAnimatedPNGFile reports whether path is an animated PNG (contains an acTL
+// chunk with more than one frame before the first IDAT chunk) without reading
+// the full file into memory.
+func IsAnimatedPNGFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	numFrames, _, ok := scanPNGACTL(f)
+	return ok && numFrames > 1
+}
+
+// scanPNGACTL seeks through PNG chunk headers before IDAT looking for acTL.
+func scanPNGACTL(f *os.File) (numFrames, numPlays uint32, ok bool) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, 0, false
+	}
+	var sig [8]byte
+	if _, err := io.ReadFull(f, sig[:]); err != nil || !bytes.Equal(sig[:], pngSig) {
+		return 0, 0, false
+	}
+	var ch [8]byte
+	for range 256 {
+		if _, err := io.ReadFull(f, ch[:]); err != nil {
+			return 0, 0, false
+		}
+		length := int64(binary.BigEndian.Uint32(ch[:4]))
+		typ := string(ch[4:8])
+		if typ == "acTL" && length >= 8 {
+			var body [8]byte
+			if _, err := io.ReadFull(f, body[:]); err != nil {
+				return 0, 0, false
+			}
+			return binary.BigEndian.Uint32(body[0:4]), binary.BigEndian.Uint32(body[4:8]), true
+		}
+		if typ == "IDAT" || typ == "IEND" {
+			return 0, 0, false
+		}
+		if _, err := f.Seek(length+4, io.SeekCurrent); err != nil {
+			return 0, 0, false
+		}
+	}
+	return 0, 0, false
 }

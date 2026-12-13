@@ -71,8 +71,11 @@ type Frame struct {
 
 func Sniff([]byte) Format                                            { return Unknown }
 func Plays([]byte) int                                               { return 0 }
+func PlaysFile(string) int                                           { return 0 }
+func IsAnimatedPNGFile(string) bool                                  { return false }
 func Decode([]byte, Options) (*Image, error)                         { return nil, ErrFormat }
 func Size([]byte) (driver.Size, error)                               { return driver.Size{}, ErrFormat }
+func SizeFile(string) (driver.Size, error)                           { return driver.Size{}, ErrFormat }
 func SVGSize([]byte) (driver.Size, error)                            { return driver.Size{}, ErrFormat }
 func Wait(context.Context) (func(), error)                           { return func() {}, nil }
 func FromPixels(*image.RGBA, Layout) *Image                          { return nil }

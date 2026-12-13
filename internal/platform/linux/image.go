@@ -253,6 +253,10 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 		var err error
 		if src.Compressed != nil {
 			pic, err = decodeCompressedPicture(src.Compressed)
+		} else if lf, isLocal, rerr := imageload.ResolveLocalFile(ctx, src); rerr != nil {
+			err = rerr
+		} else if isLocal {
+			pic, err = decodeImageFile(ctx, lf, r, progress)
 		} else {
 			var data []byte
 			data, err = imageload.Load(ctx, src, progress)
@@ -341,10 +345,18 @@ func (w *window) refitPicture(v *view, s *imageSlot) {
 	s.redecode = ld
 	src := s.src
 	go func() {
-		data, err := imageload.Load(ctx, src, nil)
 		var pic *picture
-		if err == nil {
-			pic, err = decodeImage(ctx, data, r)
+		var err error
+		if lf, isLocal, rerr := imageload.ResolveLocalFile(ctx, src); rerr != nil {
+			err = rerr
+		} else if isLocal {
+			pic, err = decodeImageFile(ctx, lf, r, nil)
+		} else {
+			var data []byte
+			data, err = imageload.Load(ctx, src, nil)
+			if err == nil {
+				pic, err = decodeImage(ctx, data, r)
+			}
 		}
 		if ctx.Err() != nil {
 			pic.free()
@@ -398,6 +410,10 @@ func decodeImage(ctx context.Context, data []byte, r decodeRequest) (*picture, e
 		return nil, err
 	}
 	defer done()
+	return decodeImageData(data, r)
+}
+
+func decodeImageData(data []byte, r decodeRequest) (*picture, error) {
 	format := imagedecode.Sniff(data)
 	if glycinReads(format) {
 		pic, err := glycinDecode(data, r)
@@ -412,6 +428,10 @@ func decodeImage(ctx context.Context, data []byte, r decodeRequest) (*picture, e
 			return nil, err
 		}
 	}
+	return decodeImageGo(data, r)
+}
+
+func decodeImageGo(data []byte, r decodeRequest) (*picture, error) {
 	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: r.still})
 	if err != nil {
 		return nil, err
@@ -423,6 +443,52 @@ func decodeImage(ctx context.Context, data []byte, r decodeRequest) (*picture, e
 	}
 	fitPicture(pic, r)
 	return pic, nil
+}
+
+// decodeImageFile decodes a verified regular local image file directly with
+// glycin via GFile when glycin reads its format, keeping both encoded file
+// bytes and decoded pixels off Go's heap. SVG, KTX2, unsupported formats, or
+// environments without glycin fall back cleanly to reading the file without
+// retaining it in imageload's LRU cache.
+func decodeImageFile(ctx context.Context, lf imageload.LocalFile, r decodeRequest, progress imageload.Progress) (*picture, error) {
+	if lf.Size == 0 {
+		return nil, imagedecode.ErrFormat
+	}
+	done, err := imagedecode.Wait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	var hdr [4096]byte
+	head, err := lf.PeekHeader(hdr[:])
+	if err != nil {
+		return nil, err
+	}
+	if len(head) == 0 {
+		return nil, imagedecode.ErrFormat
+	}
+	format := imagedecode.Sniff(head)
+	if glycinReads(format) {
+		pic, err := glycinDecodeFile(lf.Path, r)
+		if err == nil {
+			if pic.frames != nil {
+				pic.plays = imagedecode.PlaysFile(lf.Path)
+			}
+			fitPicture(pic, r)
+			if progress != nil && lf.Size > 0 {
+				progress(lf.Size, lf.Size)
+			}
+			return pic, nil
+		}
+		if format == imagedecode.Unknown && !imageload.MaybeSVGHeader(head) {
+			return nil, err
+		}
+	}
+	data, err := lf.Read(ctx, progress)
+	if err != nil {
+		return nil, err
+	}
+	return decodeImageGo(data, r)
 }
 
 // free gives back p's native pixels now, for a picture nothing shows.
@@ -843,7 +909,7 @@ func natural(s *imageSlot) driver.Size {
 // imageInfo answers an ItemImageInfo off the main thread.
 func (w *window) imageInfo(it *driver.MountItem) {
 	item := *it
-	go func() { w.engine.Dispatch(imageload.Info(&item, imageSize)) }()
+	go func() { w.engine.Dispatch(imageload.InfoWithFile(&item, imageSizeFile, imageSize)) }()
 }
 
 // density returns the N of a "name@Nx.png" URI, else 1.
@@ -869,4 +935,39 @@ func imageSize(data []byte) (driver.Size, error) {
 		return glycinSize(data)
 	}
 	return size, err
+}
+
+// imageSizeFile reads a local file's dimensions without copying the full file
+// onto Go's heap: streaming header parsing via imagedecode.SizeFile, glycin's
+// GFile loader for formats imagedecode does not know, and ErrFallback for SVG.
+func imageSizeFile(lf imageload.LocalFile) (driver.Size, error) {
+	if lf.Size == 0 {
+		return driver.Size{}, imagedecode.ErrFormat
+	}
+	size, err := imagedecode.SizeFile(lf.Path)
+	if !errors.Is(err, imagedecode.ErrFormat) {
+		return size, err
+	}
+	var hdr [4096]byte
+	head, herr := lf.PeekHeader(hdr[:])
+	if herr != nil {
+		return driver.Size{}, herr
+	}
+	if imagedecode.Sniff(head) == imagedecode.SVG {
+		return driver.Size{}, imageload.ErrFallback
+	}
+	if glycinAvailable() {
+		size, gerr := glycinSizeFile(lf.Path)
+		if gerr == nil {
+			return size, nil
+		}
+		if imageload.MaybeSVGHeader(head) {
+			return driver.Size{}, imageload.ErrFallback
+		}
+		return driver.Size{}, gerr
+	}
+	if imageload.MaybeSVGHeader(head) {
+		return driver.Size{}, imageload.ErrFallback
+	}
+	return driver.Size{}, imagedecode.ErrFormat
 }

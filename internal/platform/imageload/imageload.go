@@ -172,6 +172,9 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 	if check := driver.ImageSourceCheck(src); check != nil {
 		return loadChecked(ctx, uri, check, progress)
 	}
+	if isLocalURI(uri) {
+		return fetch(ctx, uri, progress)
+	}
 	mu.Lock()
 	if ent, ok := cache.get(uri); ok {
 		mu.Unlock()
@@ -474,7 +477,7 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 			return nil, err
 		}
 		return readResource(ctx, rel)
-	case strings.HasPrefix(uri, "file:"):
+	case driver.HasSchemePrefix(uri, "file"):
 		u, err := url.Parse(uri)
 		if err != nil {
 			return nil, err

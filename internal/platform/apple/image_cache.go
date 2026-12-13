@@ -5,6 +5,7 @@ package apple
 import (
 	"container/list"
 	"math"
+	"os"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -26,10 +27,13 @@ type decodedCacheKey struct {
 }
 
 type decodedCacheEntry struct {
-	key   decodedCacheKey
-	img   decoded
-	bytes int64
-	elem  *list.Element
+	key      decodedCacheKey
+	img      decoded
+	bytes    int64
+	elem     *list.Element
+	filePath string
+	fileSize int64
+	modTime  int64
 }
 
 type decodedImageCache struct {
@@ -90,19 +94,54 @@ func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
 
 func (c *decodedImageCache) get(key decodedCacheKey) (decoded, bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	e, ok := c.entries[key]
 	if !ok || e.img.image == 0 {
+		c.mu.Unlock()
 		return decoded{}, false
 	}
-	c.order.MoveToFront(e.elem)
-	out := e.img
-	out.image = Retain(e.img.image)
+	fp, fsize, fmtime := e.filePath, e.fileSize, e.modTime
+	if fp == "" {
+		c.order.MoveToFront(e.elem)
+		out := e.img
+		out.image = Retain(e.img.image)
+		out.alpha = nil
+		c.mu.Unlock()
+		return out, true
+	}
+	c.mu.Unlock()
+
+	info, err := os.Stat(fp)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != fsize || info.ModTime().UnixNano() != fmtime {
+		c.mu.Lock()
+		if cur, ok := c.entries[key]; ok && cur == e {
+			c.removeLocked(cur)
+		}
+		c.mu.Unlock()
+		return decoded{}, false
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cur, ok := c.entries[key]
+	if !ok || cur != e || cur.img.image == 0 {
+		return decoded{}, false
+	}
+	c.order.MoveToFront(cur.elem)
+	out := cur.img
+	out.image = Retain(cur.img.image)
 	out.alpha = nil
 	return out, true
 }
 
 func (c *decodedImageCache) put(key decodedCacheKey, d decoded) {
+	c.putWithFile(key, d, "", 0, 0)
+}
+
+func (c *decodedImageCache) putFile(key decodedCacheKey, d decoded, lf imageload.LocalFile) {
+	c.putWithFile(key, d, lf.Path, lf.Size, lf.ModTime)
+}
+
+func (c *decodedImageCache) putWithFile(key decodedCacheKey, d decoded, filePath string, fileSize, modTime int64) {
 	if d.image == 0 || len(d.frames) > 1 {
 		return
 	}
@@ -124,7 +163,14 @@ func (c *decodedImageCache) put(key decodedCacheKey, d decoded) {
 	stored.frames = nil
 	stored.delays = nil
 	stored.alpha = nil
-	e := &decodedCacheEntry{key: key, img: stored, bytes: sz}
+	e := &decodedCacheEntry{
+		key:      key,
+		img:      stored,
+		bytes:    sz,
+		filePath: filePath,
+		fileSize: fileSize,
+		modTime:  modTime,
+	}
 	e.elem = c.order.PushFront(e)
 	c.entries[key] = e
 	c.bytes += sz

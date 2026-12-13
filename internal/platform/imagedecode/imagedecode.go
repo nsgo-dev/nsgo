@@ -24,7 +24,9 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"math"
+	"os"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -261,6 +263,48 @@ func Size(data []byte) (size driver.Size, err error) {
 		}
 		return driver.Size{Width: driver.Points(math.Round(float64(s.Width))),
 			Height: driver.Points(math.Round(float64(s.Height)))}, nil
+	default:
+		return driver.Size{}, ErrFormat
+	}
+	if err != nil {
+		return driver.Size{}, err
+	}
+	return driver.Size{Width: driver.Points(cfg.Width), Height: driver.Points(cfg.Height)}, nil
+}
+
+// SizeFile returns an image file's size as Size does, streaming only its
+// leading header bytes from disk instead of loading the whole file onto Go's
+// heap. For SVG or unknown formats it returns ErrFormat so callers can fall
+// back to full-document SVG parsing or a platform decoder.
+func SizeFile(path string) (size driver.Size, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			size, err = driver.Size{}, fmt.Errorf("imagedecode: decoder panicked: %v", r)
+		}
+	}()
+	f, err := os.Open(path)
+	if err != nil {
+		return driver.Size{}, err
+	}
+	defer f.Close()
+	var hdr [4096]byte
+	n, rerr := io.ReadFull(f, hdr[:])
+	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		return driver.Size{}, rerr
+	}
+	head := hdr[:n]
+	var cfg image.Config
+	switch Sniff(head) {
+	case PNG:
+		cfg, err = png.DecodeConfig(io.MultiReader(bytes.NewReader(head), f))
+	case JPEG:
+		cfg, err = jpeg.DecodeConfig(io.MultiReader(bytes.NewReader(head), f))
+	case GIF:
+		cfg, err = gif.DecodeConfig(io.MultiReader(bytes.NewReader(head), f))
+	case WebP:
+		cfg, err = webp.DecodeConfig(io.MultiReader(bytes.NewReader(head), f))
+	case KTX2:
+		return driver.KTX2Size(head)
 	default:
 		return driver.Size{}, ErrFormat
 	}

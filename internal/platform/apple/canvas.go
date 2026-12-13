@@ -1322,21 +1322,49 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 	}
 	canvasImages[key] = im
 	go func() {
-		data, err := imageload.Load(ctx, src, nil)
 		var d decoded
 		var comp *driver.CompressedImage
-		if err == nil && driver.IsKTX2(data) {
-			comp, err = driver.ParseKTX2(data)
+		var nbytes int64
+		lf, isLocal, err := imageload.ResolveLocalFile(ctx, src)
+		if err == nil && isLocal {
+			nbytes = lf.Size
+			var hdr [16]byte
+			head, herr := lf.PeekHeader(hdr[:])
+			if herr != nil {
+				err = herr
+			} else if driver.IsKTX2(head) {
+				var data []byte
+				data, err = lf.Read(ctx, nil)
+				if err == nil {
+					nbytes = int64(len(data))
+					comp, err = driver.ParseKTX2(data)
+				}
+			} else {
+				d, err = decodeFile(ctx, lf, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)}, nil)
+				if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+					d.image = retagColorSpace(d.image, src.ColorSpace)
+				}
+			}
+		} else if err == nil {
+			var data []byte
+			data, err = imageload.Load(ctx, src, nil)
+			if err == nil {
+				nbytes = int64(len(data))
+				if driver.IsKTX2(data) {
+					comp, err = driver.ParseKTX2(data)
+				}
+			}
+			if err == nil && comp == nil {
+				d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
+				if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+					d.image = retagColorSpace(d.image, src.ColorSpace)
+				}
+			}
 		}
 		var compLoaded *loadedImage
 		if err == nil && comp != nil {
 			compLoaded = &loadedImage{}
 			err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
-		} else if err == nil {
-			d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
-			if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
-				d.image = retagColorSpace(d.image, src.ColorSpace)
-			}
 		}
 		OnMain(func() {
 			cancel()
@@ -1359,7 +1387,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 					im.width = compLoaded.width
 					im.height = compLoaded.height
 					im.points = compLoaded.points
-					im.bytes = int64(len(data))
+					im.bytes = nbytes
 					im.compressedFormat = compLoaded.compressedFormat
 					im.premultiplied = compLoaded.premultiplied
 				}
@@ -1368,7 +1396,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 				im.failed = true
 				logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 			} else {
-				im.image, im.width, im.height, im.points, im.bytes = d.image, d.width, d.height, d.points, int64(len(data))
+				im.image, im.width, im.height, im.points, im.bytes = d.image, d.width, d.height, d.points, nbytes
 				for _, f := range d.frames[min(len(d.frames), 1):] {
 					Release(f)
 				}

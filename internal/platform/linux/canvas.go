@@ -862,6 +862,11 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 		if src.Compressed != nil {
 			pic, err = decodeCompressedPicture(src.Compressed)
 			nbytes = src.Compressed.ByteSize()
+		} else if lf, isLocal, rerr := imageload.ResolveLocalFile(ctx, src); rerr != nil {
+			err = rerr
+		} else if isLocal {
+			pic, err = decodeImageFile(ctx, lf, decodeRequest{}, nil)
+			nbytes = lf.Size
 		} else {
 			var data []byte
 			data, err = imageload.Load(ctx, src, nil)
@@ -871,11 +876,13 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 			}
 		}
 		if ctx.Err() != nil {
+			pic.free()
 			return
 		}
 		w.post(func() {
 			cancel()
 			if w.canvasImages[key] != s {
+				pic.free()
 				return
 			}
 			s.load = nil
@@ -885,7 +892,7 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 				logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 				return
 			}
-			s.pic = pic
+			s.setPicture(pic, true)
 			s.bytes = nbytes
 			w.redrawWaiting(waiting)
 			if _, unkeptBytes := w.unkeptCanvasStats(); unkeptBytes > w.canvasImageBytesLimit() {

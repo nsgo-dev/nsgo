@@ -4,19 +4,23 @@ package linux
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/metrics"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // needGlycin skips a test without glycin, or fails it where
@@ -316,5 +320,217 @@ func TestGlycinDecodingLeavesTheGoHeapAlone(t *testing.T) {
 	t.Logf("imagedecode: %d MiB of pixels, %d MiB on Go's heap, %d collections", pixels>>20, allocated>>20, cycles)
 	if allocated < pixels {
 		t.Fatalf("imagedecode's %d MiB of pixels allocated only %d MiB on Go's heap: the measure misses the heap", pixels>>20, allocated>>20)
+	}
+}
+
+func makeNoisyImage(w, h int, seed uint64) *image.NRGBA {
+	m := image.NewNRGBA(image.Rect(0, 0, w, h))
+	x := seed | 1
+	for i := 0; i < len(m.Pix); i += 4 {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		m.Pix[i] = byte(x)
+		m.Pix[i+1] = byte(x >> 8)
+		m.Pix[i+2] = byte(x >> 16)
+		m.Pix[i+3] = 255
+	}
+	return m
+}
+
+// TestGlycinLocalFileDecodingLeavesTheGoHeapAlone verifies that loading
+// multiple multi-megabyte local PNG and JPEG files via file:// URIs hands the
+// path directly to glycin via gly_loader_new (GFile) so neither encoded file
+// bytes nor decoded pixels enter Go's heap or imageload's LRU cache.
+func TestGlycinLocalFileDecodingLeavesTheGoHeapAlone(t *testing.T) {
+	needGlycin(t)
+	imageload.Trim()
+	t.Cleanup(imageload.Trim)
+
+	dir := t.TempDir()
+	type fileSpec struct {
+		uri  string
+		path string
+		size int64
+		w, h int
+	}
+	var files []fileSpec
+	var setBytes uint64
+	for i := range 4 {
+		p := filepath.Join(dir, fmt.Sprintf("avatar-%d.png", i))
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc := png.Encoder{CompressionLevel: png.BestSpeed}
+		if err := enc.Encode(f, makeNoisyImage(768, 768, uint64(i+1)*0x9e3779b97f4a7c15)); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, fileSpec{uri: driver.CanonicalFileURL(p, false), path: p, size: info.Size(), w: 768, h: 768})
+		setBytes += uint64(info.Size())
+	}
+	for i := range 2 {
+		p := filepath.Join(dir, fmt.Sprintf("photo-%d.jpg", i))
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := jpeg.Encode(f, makeNoisyImage(1200, 900, uint64(i+101)*0xbf58476d1ce4e5b9), &jpeg.Options{Quality: 95}); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, fileSpec{uri: driver.CanonicalFileURL(p, false), path: p, size: info.Size(), w: 1200, h: 900})
+		setBytes += uint64(info.Size())
+	}
+	if setBytes < 6<<20 {
+		t.Fatalf("test fixture total = %d bytes, want >= 6 MiB", setBytes)
+	}
+
+	req := decodeRequest{view: driver.Size{Width: 40, Height: 40}, ratio: 2, mode: driver.Cover}
+
+	// Warm glycin loaders once.
+	if lf, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: files[0].uri}); err != nil || !ok {
+		t.Fatalf("ResolveLocalFile warm = %v, %v", ok, err)
+	} else if pic, err := decodeImageFile(t.Context(), lf, req, nil); err != nil {
+		t.Fatalf("decodeImageFile warm: %v", err)
+	} else {
+		pic.free()
+	}
+
+	samples := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/gc/cycles/total:gc-cycles"}}
+	readMetrics := func() (uint64, uint64) {
+		metrics.Read(samples)
+		return samples[0].Value.Uint64(), samples[1].Value.Uint64()
+	}
+
+	const rounds = 4
+	totalFileBytes := setBytes * rounds
+	var totalPixels uint64
+
+	runtime.GC()
+	allocs0, cycles0 := readMetrics()
+	for range rounds {
+		for _, f := range files {
+			lf, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: f.uri})
+			if err != nil || !ok {
+				t.Fatalf("ResolveLocalFile(%s) = %v, %v", f.uri, ok, err)
+			}
+			sz, err := imageSizeFile(lf)
+			if err != nil || int(sz.Width) != f.w || int(sz.Height) != f.h {
+				t.Fatalf("imageSizeFile(%s) = %+v, %v; want %dx%d", f.uri, sz, err, f.w, f.h)
+			}
+			pic, err := decodeImageFile(t.Context(), lf, req, nil)
+			if err != nil {
+				t.Fatalf("decodeImageFile(%s): %v", f.uri, err)
+			}
+			if pic.native == nil {
+				pic.free()
+				t.Fatalf("decodeImageFile(%s) did not decode with glycin GFile", f.uri)
+			}
+			sw, sh := pic.sourceSize()
+			if sw != f.w || sh != f.h {
+				pic.free()
+				t.Fatalf("sourceSize(%s) = %dx%d, want %dx%d", f.uri, sw, sh, f.w, f.h)
+			}
+			totalPixels += uint64(len(pic.pix))
+			pic.free()
+		}
+	}
+	allocs1, cycles1 := readMetrics()
+	allocated := allocs1 - allocs0
+	cycles := cycles1 - cycles0
+
+	t.Logf("glycin GFile: %d MiB files on disk (%d rounds), %d KiB pixels, %d KiB allocated on Go heap, %d GC cycles",
+		totalFileBytes>>20, rounds, totalPixels>>10, allocated>>10, cycles)
+
+	if got := imageload.CacheSize(); got != 0 {
+		t.Fatalf("imageload.CacheSize() = %d after local file decodes, want 0", got)
+	}
+	if allocated > totalFileBytes/32 {
+		t.Errorf("decoding %d MiB of local files via gly_loader_new allocated %d KiB on Go's heap, want under %d KiB",
+			totalFileBytes>>20, allocated>>10, (totalFileBytes/32)>>10)
+	}
+}
+
+func TestLocalFileFallbackForSVGAndAnimated(t *testing.T) {
+	imageload.Trim()
+	t.Cleanup(imageload.Trim)
+
+	dir := t.TempDir()
+
+	// 1. Long-preamble SVG (>4 KiB comment before <svg) decodes cleanly and reports size.
+	svgPath := filepath.Join(dir, "icon.svg")
+	svgDoc := "<!-- " + strings.Repeat("x", 5000) + ` --><svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="#00ff00"/></svg>`
+	if err := os.WriteFile(svgPath, []byte(svgDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svgURI := driver.CanonicalFileURL(svgPath, false)
+	lf, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: svgURI})
+	if err != nil || !ok {
+		t.Fatalf("ResolveLocalFile(svg) = %v, %v", ok, err)
+	}
+	pic, err := decodeImageFile(t.Context(), lf, decodeRequest{}, nil)
+	if err != nil {
+		t.Fatalf("decodeImageFile(svg): %v", err)
+	}
+	if !pic.vector || pic.size != (driver.Size{Width: 32, Height: 16}) {
+		t.Fatalf("svg picture = vector=%v size=%+v, want vector 32x16", pic.vector, pic.size)
+	}
+	ev := imageload.InfoWithFile(&driver.MountItem{
+		Kind:    driver.ItemImageInfo,
+		Count:   1,
+		Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: svgURI}},
+	}, imageSizeFile, imageSize)
+	if ev.Text != "" || ev.Size != (driver.Size{Width: 32, Height: 16}) {
+		t.Fatalf("InfoWithFile(svg) = %+v, want 32x16", ev)
+	}
+
+	// 2. Animated GIF preserves frame count and loop count via PlaysFile.
+	pal := color.Palette{color.Black, color.White}
+	g := &gif.GIF{LoopCount: 2}
+	for i := range 3 {
+		f := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+		f.Pix[0] = uint8(i % 2)
+		g.Image = append(g.Image, f)
+		g.Delay = append(g.Delay, 20)
+	}
+	var gb bytes.Buffer
+	if err := gif.EncodeAll(&gb, g); err != nil {
+		t.Fatal(err)
+	}
+	gifPath := filepath.Join(dir, "anim.gif")
+	if err := os.WriteFile(gifPath, gb.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gifURI := driver.CanonicalFileURL(gifPath, false)
+	lfGif, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: gifURI})
+	if err != nil || !ok {
+		t.Fatalf("ResolveLocalFile(gif) = %v, %v", ok, err)
+	}
+	gpic, err := decodeImageFile(t.Context(), lfGif, decodeRequest{}, nil)
+	if err != nil {
+		t.Fatalf("decodeImageFile(gif): %v", err)
+	}
+	defer gpic.free()
+	if len(gpic.frames) != 3 || gpic.plays != 3 {
+		t.Fatalf("gif frames=%d plays=%d, want 3 and 3", len(gpic.frames), gpic.plays)
+	}
+	if imageload.CacheSize() != 0 {
+		t.Fatalf("imageload.CacheSize() = %d, want 0", imageload.CacheSize())
 	}
 }
