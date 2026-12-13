@@ -18,6 +18,32 @@ func TestImageSourceKeyNamesDataByItsBytes(t *testing.T) {
 	}
 }
 
+// TestImageSourceSameAndKeyCoverVariants: sources differing only in
+// their per-scale variant URIs load different images at those scales,
+// so Same must say false and Key must differ, in both directions
+// against a variant-less source.
+func TestImageSourceSameAndKeyCoverVariants(t *testing.T) {
+	a := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "data:image/png;base64,AA"}}
+	same := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "data:image/png;base64,AA"}}
+	diff := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "data:image/png;base64,BB"}}
+	none := ImageSource{URI: "bundle:cover"}
+	if !a.Same(same) {
+		t.Error("identical variants are not Same")
+	}
+	if a.Same(diff) {
+		t.Error("different 2x variant is Same")
+	}
+	if a.Same(none) || none.Same(a) {
+		t.Error("variant against no variant is Same")
+	}
+	if a.Key() != same.Key() {
+		t.Error("identical variants have different keys")
+	}
+	if a.Key() == diff.Key() || a.Key() == none.Key() {
+		t.Error("different variants share a key")
+	}
+}
+
 // TestClipBoxIsThePaddingBox checks that a view clips its children inside its border: the box less each side's width, and each corner less the widths of the sides it joins, elliptical where they differ, fitted to the box first, as CSS clips overflow.
 func TestClipBoxIsThePaddingBox(t *testing.T) {
 	type radii = [4][2]float64

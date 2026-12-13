@@ -3,6 +3,7 @@ package driver
 import (
 	"fmt"
 	"image"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -1756,8 +1757,18 @@ func (s ImageSource) Key() string {
 	default:
 		key = s.URI
 	}
-	if key != "" && s.ColorSpace != ImageColorSpaceSRGB {
-		return fmt.Sprintf("%s|cs:%d", key, s.ColorSpace)
+	if key != "" {
+		if s.ColorSpace != ImageColorSpaceSRGB {
+			key = fmt.Sprintf("%s|cs:%d", key, s.ColorSpace)
+		}
+		if len(s.Variants) > 0 {
+			var b strings.Builder
+			fmt.Fprintf(&b, "%s|v:", key)
+			for _, scale := range slices.Sorted(maps.Keys(s.Variants)) {
+				fmt.Fprintf(&b, "%g=%x;", scale, Sum256([]byte(s.Variants[scale])))
+			}
+			key = b.String()
+		}
 	}
 	return key
 }
@@ -1767,7 +1778,7 @@ func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
 		s.Pixels == o.Pixels && s.Frozen == o.Frozen && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
-		s.ColorSpace == o.ColorSpace &&
+		s.ColorSpace == o.ColorSpace && maps.Equal(s.Variants, o.Variants) &&
 		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
 
