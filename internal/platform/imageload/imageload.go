@@ -525,21 +525,22 @@ func readFile(ctx context.Context, path string, progress Progress) ([]byte, erro
 		return nil, err
 	}
 	defer f.Close()
-	var total int64
-	if info, err := f.Stat(); err == nil {
-		// Devices, pipes, sockets, and directories never end or never
-		// hold an image. ModeIrregular (Windows reparse placeholders,
-		// readable files of untyped kind) passes: the size gate here
-		// and the read limit in readContext bound it like any file.
-		if info.IsDir() || info.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) != 0 {
-			return nil, fmt.Errorf("imageload: %s is not a regular file", path)
-		}
-		if info.Size() > DownloadLimit() {
-			return nil, fmt.Errorf("%w (limit %d bytes)", ErrResponseTooLarge, DownloadLimit())
-		}
-		total = info.Size()
+	limit := DownloadLimit()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
 	}
-	return readContext(ctx, f, total, DownloadLimit(), progress)
+	// Devices, pipes, sockets, and directories never end or never
+	// hold an image. ModeIrregular (Windows reparse placeholders,
+	// readable files of untyped kind) passes: the size gate here
+	// and the read limit in readContext bound it like any file.
+	if info.IsDir() || info.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) != 0 {
+		return nil, fmt.Errorf("imageload: %s is not a regular file", path)
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("%w (limit %d bytes)", ErrResponseTooLarge, limit)
+	}
+	return readContext(ctx, f, info.Size(), limit, progress)
 }
 
 // readContext reads r to its end like ReadAllLimit, in fileReadChunk
@@ -547,11 +548,15 @@ func readFile(ctx context.Context, path string, progress Progress) ([]byte, erro
 // than limit bytes so a file growing past its stated size (or a stream
 // whose size stat reported as 0) stays bounded too.
 func readContext(ctx context.Context, r io.Reader, total, limit int64, progress Progress) ([]byte, error) {
+	if limit <= 0 {
+		limit = DownloadLimit()
+	}
 	maxRead := limit
 	if maxRead < math.MaxInt64 {
 		maxRead = limit + 1
 	}
-	buf := make([]byte, 0, fileReadInitCap(total))
+	initCap := min(fileReadInitCap(total), maxRead)
+	buf := make([]byte, 0, int(initCap))
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -565,7 +570,7 @@ func readContext(ctx context.Context, r io.Reader, total, limit int64, progress 
 			copy(grown, buf)
 			buf = grown
 		}
-		end := min(len(buf)+fileReadChunk, cap(buf))
+		end := int(min(int64(len(buf))+fileReadChunk, int64(cap(buf)), maxRead))
 		n, err := r.Read(buf[len(buf):end])
 		buf = buf[:len(buf)+n]
 		if int64(len(buf)) > limit {

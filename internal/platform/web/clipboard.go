@@ -235,9 +235,20 @@ func (s *surface) chooseImages(r driver.PickRequest, id uint32, camera bool) {
 			f := list.Index(i)
 			files[i] = driver.PickedFile{Name: f.Get("name").String(), MIME: f.Get("type").String(),
 				Modified: time.UnixMilli(int64(f.Get("lastModified").Float()))}
+			if size := int64(f.Get("size").Float()); size > driver.MaxPickedFileBytes {
+				files[i].TooLarge = size
+				if left--; left == 0 {
+					preparePicked(r, files, answer)
+				}
+				continue
+			}
 			then(f.Call("arrayBuffer"), func(buf js.Value) {
-				files[i].Data = make([]byte, buf.Get("byteLength").Int())
-				js.CopyBytesToGo(files[i].Data, js.Global().Get("Uint8Array").New(buf))
+				if size := int64(buf.Get("byteLength").Float()); size > driver.MaxPickedFileBytes {
+					files[i].TooLarge = size
+				} else {
+					files[i].Data = make([]byte, int(size))
+					js.CopyBytesToGo(files[i].Data, js.Global().Get("Uint8Array").New(buf))
+				}
 				if left--; left == 0 {
 					preparePicked(r, files, answer)
 				}

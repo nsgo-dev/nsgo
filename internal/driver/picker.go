@@ -2,8 +2,12 @@ package driver
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"math"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +21,11 @@ import (
 
 // MaxPicked is the most files one pick answers with.
 const MaxPicked = 100
+
+// MaxPickedFileBytes caps the bytes a picker reads for one picked file,
+// as NSH's MAX_PICKED_FILE_BYTES does: a larger file answers with its
+// name and size only (TooLarge) instead of its bytes.
+const MaxPickedFileBytes int64 = 512 << 20
 
 // DefaultPickQuality is the JPEG quality images are encoded at when the
 // request gives none.
@@ -148,7 +157,7 @@ func FinishPick(r PickRequest, files []PickedFile, size func(data []byte) (Size,
 		if f.MIME == "" {
 			f.MIME = "application/octet-stream"
 		}
-		if (f.Size.Width <= 0 || f.Size.Height <= 0) && size != nil {
+		if f.TooLarge == 0 && (f.Size.Width <= 0 || f.Size.Height <= 0) && size != nil {
 			if s, err := size(f.Data); err == nil {
 				f.Size = s
 			}
@@ -227,4 +236,77 @@ func PickedName(name, mime string) string {
 		stem = "image"
 	}
 	return stem + "." + ext
+}
+
+// ReadPickedFile reads the local file at p as a picked file, returning
+// ok=false if it cannot be read or is not a readable file (devices,
+// pipes, sockets, directories; Windows reparse placeholders report
+// ModeIrregular, are readable, and read under the cap like any file).
+// A file over MaxPickedFileBytes answers with TooLarge set and no Data.
+func ReadPickedFile(p string) (PickedFile, bool) {
+	return readPickedFileAt(p, MaxPickedFileBytes)
+}
+
+func readPickedFileAt(p string, limit int64) (PickedFile, bool) {
+	fh, err := os.Open(p)
+	if err != nil {
+		return PickedFile{}, false
+	}
+	defer fh.Close()
+	info, err := fh.Stat()
+	if err != nil || info.IsDir() || info.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) != 0 {
+		return PickedFile{}, false
+	}
+	f := PickedFile{Name: filepath.Base(p), Modified: info.ModTime()}
+	if info.Size() > limit {
+		f.TooLarge = info.Size()
+		return f, true
+	}
+	data, err := readPickedReader(fh, info.Size(), limit)
+	if err != nil {
+		return PickedFile{}, false
+	}
+	if int64(len(data)) > limit {
+		// The file grew past the cap since its stat: answer its size
+		// only, as for a file stat already showed over. The bytes read
+		// are the floor for that size if it shrank again.
+		f.TooLarge = int64(len(data))
+		if grown, err := fh.Stat(); err == nil {
+			f.TooLarge = max(f.TooLarge, grown.Size())
+		}
+		return f, true
+	}
+	f.Data = data
+	return f, true
+}
+
+// readPickedReader reads r, whose stat reported size bytes, pre-sized to
+// size+1 so the common case allocates once, and stops one byte past limit
+// if the stream grew since its stat.
+func readPickedReader(r io.Reader, size, limit int64) ([]byte, error) {
+	maxRead := limit
+	if maxRead < math.MaxInt64 {
+		maxRead = limit + 1
+	}
+	initCap := min(max(size, 0)+1, maxRead)
+	buf := make([]byte, 0, int(initCap))
+	for {
+		if len(buf) == cap(buf) {
+			nextCap := min(max(int64(cap(buf))*2, int64(32<<10)), maxRead)
+			if nextCap <= int64(len(buf)) {
+				return buf, nil
+			}
+			grown := make([]byte, len(buf), int(nextCap))
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if int64(len(buf)) > limit || errors.Is(err, io.EOF) {
+			return buf, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }

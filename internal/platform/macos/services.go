@@ -280,9 +280,12 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 				if len(files) >= max(r.Limit, 1) {
 					break
 				}
-				f, ok := readPicked(p)
+				f, ok := driver.ReadPickedFile(p)
 				if ok {
-					files = append(files, apple.PreparePicked(r, f))
+					if f.TooLarge == 0 {
+						f = apple.PreparePicked(r, f)
+					}
+					files = append(files, f)
 				}
 			}
 			s.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Data: driver.FinishPick(r, files, nil)})
@@ -805,19 +808,6 @@ func (s *surface) orderFront() {
 
 // osVersion returns macOS's version.
 func osVersion() driver.OSVersion { return apple.OSVersion() }
-
-// readPicked reads the file at path as a picked file.
-func readPicked(path string) (driver.PickedFile, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return driver.PickedFile{}, false
-	}
-	f := driver.PickedFile{Name: filepath.Base(path), Data: data}
-	if info, err := os.Stat(path); err == nil {
-		f.Modified = info.ModTime()
-	}
-	return f, true
-}
 
 // pickScreenColor shows the system's color sampler, answering id.
 func (s *surface) pickScreenColor(id uint32) {

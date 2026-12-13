@@ -30,6 +30,10 @@ func preparePicked(r driver.PickRequest, files []driver.PickedFile, done func([]
 }
 
 func preparePickedFile(r driver.PickRequest, f *driver.PickedFile, done func()) {
+	if f.TooLarge > 0 {
+		done()
+		return
+	}
 	if m := driver.SniffImage(f.Data); m != "" {
 		f.MIME = m
 	}

@@ -177,6 +177,9 @@ func PNGImage(image uintptr) ([]byte, error) {
 // PreparePicked returns f as r asks for it: its type and size as it
 // shows filled in, encoded again as PNG or JPEG when r needs it.
 func PreparePicked(r driver.PickRequest, f driver.PickedFile) driver.PickedFile {
+	if f.TooLarge > 0 {
+		return f
+	}
 	if m := driver.SniffImage(f.Data); m != "" {
 		f.MIME = m
 	}

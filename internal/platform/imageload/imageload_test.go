@@ -704,11 +704,30 @@ func TestLoadLocalFileDownloadLimit(t *testing.T) {
 
 func TestLoadLocalFileNotRegularRefused(t *testing.T) {
 	isolatedCache(t)
+	if _, err := Load(context.Background(), core.Src(t.TempDir()), nil); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("Load(dir) err = %v, want not-a-regular-file refusal", err)
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("/dev/zero is Unix")
 	}
 	if _, err := Load(context.Background(), core.Src("/dev/zero"), nil); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("Load(/dev/zero) err = %v, want not-a-regular-file refusal", err)
+	}
+}
+
+func TestReadContextCapsGrowingStreamAtLimitPlusOne(t *testing.T) {
+	const limit int64 = 4 << 10
+	exact := bytes.Repeat([]byte("a"), int(limit))
+	got, err := readContext(context.Background(), bytes.NewReader(exact), 0, limit, nil)
+	if err != nil || len(got) != int(limit) {
+		t.Fatalf("readContext(total=0, exact) = len %d, %v; want %d, nil", len(got), err, limit)
+	}
+	cr := &countingReader{r: bytes.NewReader(bytes.Repeat([]byte("b"), 64<<10))}
+	if _, err := readContext(context.Background(), cr, 0, limit, nil); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("readContext(total=0, growing) err = %v, want ErrResponseTooLarge", err)
+	}
+	if cr.read > limit+1 {
+		t.Fatalf("readContext read %d bytes, want at most %d (limit+1)", cr.read, limit+1)
 	}
 }
 
