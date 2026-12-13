@@ -148,3 +148,26 @@ func macDeleteBackwardRange(selLoc, selLen uint, count int, before string) (loc,
 	}
 	return selLoc - extraUnits, totalLen, true
 }
+
+// macAdjustCursorLocation computes the saturated UTF-16 caret location for
+// AdjustCursor(offset) from the client's current selectedRange.location without
+// signed overflow or negating offset. Returns ok=false for NSNotFound or a zero
+// offset; positive offsets saturate at macNSNotFound-1 so the target never
+// collides with NSNotFound.
+func macAdjustCursorLocation(selLoc uint, offset int) (uint, bool) {
+	if selLoc == macNSNotFound || offset == 0 {
+		return 0, false
+	}
+	if offset < 0 {
+		mag := uint(-(offset + 1)) + 1
+		if mag >= selLoc {
+			return 0, true
+		}
+		return selLoc - mag, true
+	}
+	const maxLoc = macNSNotFound - 1
+	if selLoc >= maxLoc || uint(offset) >= maxLoc-selLoc {
+		return maxLoc, true
+	}
+	return selLoc + uint(offset), true
+}

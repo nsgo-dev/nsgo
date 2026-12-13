@@ -543,18 +543,21 @@ func (p *macKeyboardProxy) UnmarkText() {
 }
 
 func (p *macKeyboardProxy) AdjustCursor(offset int) {
+	if offset == 0 {
+		return
+	}
 	apple.OnMain(func() {
 		client := p.ctrl.activeClient()
 		if client == 0 || !objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) {
 			return
 		}
 		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
-		if sr.Location == nsNotFound {
+		target, ok := macAdjustCursorLocation(sr.Location, offset)
+		if !ok {
 			return
 		}
-		target := max(int(sr.Location)+offset, 0)
 		if objc.Send[bool](client, sel("respondsToSelector:"), sel("setSelectedRange:")) {
-			client.Send(sel("setSelectedRange:"), apple.NSRange{Location: uint(target), Length: 0})
+			client.Send(sel("setSelectedRange:"), apple.NSRange{Location: target, Length: 0})
 		}
 	})
 }

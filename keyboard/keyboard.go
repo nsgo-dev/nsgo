@@ -217,11 +217,7 @@ func (s *Session) AdjustCursor(offset int) {
 	if s.proxy == nil || offset == 0 {
 		return
 	}
-	if offset > math.MaxInt32 {
-		offset = math.MaxInt32
-	} else if offset < -math.MaxInt32 {
-		offset = -math.MaxInt32
-	}
+	offset = max(-math.MaxInt32, min(offset, math.MaxInt32))
 	s.proxy.AdjustCursor(offset)
 }
 

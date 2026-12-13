@@ -1,6 +1,8 @@
 package keyboard
 
 import (
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -46,5 +48,30 @@ func TestResolveOptionsDefaults(t *testing.T) {
 	}
 	if len(got.Fonts) != 1 || got.Fonts[0] != "fonts/a.ttf" || got.DataDir != "/tmp/kb" {
 		t.Fatalf("resolveOptions extra = %+v", got)
+	}
+}
+
+type recordingKeyboardProxy struct {
+	driver.KeyboardProxy
+	adjustOffsets []int
+}
+
+func (p *recordingKeyboardProxy) AdjustCursor(offset int) {
+	p.adjustOffsets = append(p.adjustOffsets, offset)
+}
+
+func TestSessionAdjustCursorSaturation(t *testing.T) {
+	proxy := &recordingKeyboardProxy{}
+	s := newSession(proxy, "dev.example.ime.keyboard", "Example")
+
+	s.AdjustCursor(0)
+	s.AdjustCursor(-2)
+	s.AdjustCursor(3)
+	s.AdjustCursor(math.MinInt)
+	s.AdjustCursor(math.MaxInt)
+
+	want := []int{-2, 3, -math.MaxInt32, math.MaxInt32}
+	if !slices.Equal(proxy.adjustOffsets, want) {
+		t.Fatalf("AdjustCursor forwarded %v, want %v", proxy.adjustOffsets, want)
 	}
 }

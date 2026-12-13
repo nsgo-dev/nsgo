@@ -418,9 +418,7 @@ func (p *testKeyboardProxy) AdjustCursor(offset int) {
 	}
 	if offset < 0 {
 		runes := []rune(p.before)
-		if offset < -len(runes) {
-			offset = -len(runes)
-		}
+		offset = max(offset, -len(runes))
 		move := -offset
 		p.after = string(runes[len(runes)-move:]) + p.after
 		p.before = string(runes[:len(runes)-move])

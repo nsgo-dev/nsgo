@@ -1,6 +1,9 @@
 package macos
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestBuildMacKeyboardKeyEvent(t *testing.T) {
 	ev := buildMacKeyboardKeyEvent(0, "a", "A", 1<<17, false, false)
@@ -107,6 +110,38 @@ func TestMacDeleteBackwardRange(t *testing.T) {
 			if loc != tc.wantLoc || length != tc.wantLen || ok != tc.wantOK {
 				t.Fatalf("macDeleteBackwardRange(%d, %d, %d, %q) = (%d, %d, %v), want (%d, %d, %v)",
 					tc.selLoc, tc.selLen, tc.count, tc.before, loc, length, ok, tc.wantLoc, tc.wantLen, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestMacAdjustCursorLocation(t *testing.T) {
+	cases := []struct {
+		name    string
+		selLoc  uint
+		offset  int
+		wantLoc uint
+		wantOK  bool
+	}{
+		{"zero offset noop", 5, 0, 0, false},
+		{"nsNotFound noop", macNSNotFound, 1, 0, false},
+		{"move left", 5, -2, 3, true},
+		{"move left clamps to zero", 5, -10, 0, true},
+		{"move left MinInt clamps to zero", 5, math.MinInt, 0, true},
+		{"move left from zero MinInt", 0, math.MinInt, 0, true},
+		{"move right", 5, 3, 8, true},
+		{"move right MaxInt saturates below NSNotFound", 5, math.MaxInt, macNSNotFound - 1, true},
+		{"move right from zero MaxInt saturates below NSNotFound", 0, math.MaxInt, macNSNotFound - 1, true},
+		{"move right near NSNotFound saturates without overflow", macNSNotFound - 2, 10, macNSNotFound - 1, true},
+		{"move right at max valid location stays valid", macNSNotFound - 1, 1, macNSNotFound - 1, true},
+		{"move left from max valid location", macNSNotFound - 1, -1, macNSNotFound - 2, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := macAdjustCursorLocation(tc.selLoc, tc.offset)
+			if got != tc.wantLoc || ok != tc.wantOK {
+				t.Fatalf("macAdjustCursorLocation(%d, %d) = (%d, %v), want (%d, %v)",
+					tc.selLoc, tc.offset, got, ok, tc.wantLoc, tc.wantOK)
 			}
 		})
 	}

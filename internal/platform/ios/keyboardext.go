@@ -4,6 +4,7 @@ package ios
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -319,6 +320,10 @@ func (p *iosKeyboardProxy) UnmarkText() {
 }
 
 func (p *iosKeyboardProxy) AdjustCursor(offset int) {
+	if offset == 0 {
+		return
+	}
+	offset = max(-math.MaxInt32, min(offset, math.MaxInt32))
 	apple.OnMain(func() {
 		if dp := p.docProxy(); dp != 0 {
 			dp.Send(sel("adjustTextPositionByCharacterOffset:"), offset)
