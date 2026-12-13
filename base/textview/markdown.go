@@ -1352,7 +1352,10 @@ func (p *mdParser) renderBlock(b mdBlock) Block {
 		return CodeBlock{Code: b.text}
 	case mdKindFencedCode:
 		info := unescapeMarkdown(strings.TrimSpace(b.info))
-		lang, meta, _ := strings.Cut(info, " ")
+		lang, meta := info, ""
+		if i := strings.IndexAny(info, " \t"); i >= 0 {
+			lang, meta = info[:i], info[i+1:]
+		}
 		meta = strings.TrimSpace(meta)
 		for _, e := range p.ext {
 			if e.Language != "" && strings.EqualFold(e.Language, lang) {

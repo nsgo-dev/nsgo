@@ -561,3 +561,18 @@ func TestMarkdownHTMLBlockPairing(t *testing.T) {
 		Extension{Name: "callout", Tag: "Callout"},
 	)
 }
+
+// TestFencedCodeInfoTab: a tab separates the info string's first
+// word (the language) from its meta, like a space does.
+func TestFencedCodeInfoTab(t *testing.T) {
+	doc := Parse("```go\tmeta here\nx := 1\n```")
+	cb, ok := doc.Blocks[0].(CodeBlock)
+	if !ok || cb.Language != "go" || cb.Meta != "meta here" || cb.Code != "x := 1" {
+		t.Fatalf("tabbed fence = %#v, want CodeBlock{Language:go Meta:\"meta here\" Code:\"x := 1\"}", doc.Blocks)
+	}
+	doc = Parse("```chart\tbar\n1,2\n```", Extension{Name: "chart", Language: "chart"})
+	c, ok := doc.Blocks[0].(Custom)
+	if !ok || c.Name != "chart" || c.Text != "1,2" || c.Attributes["meta"] != "bar" {
+		t.Fatalf("tabbed extension fence = %#v, want Custom chart meta=bar", doc.Blocks)
+	}
+}
