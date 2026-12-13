@@ -473,3 +473,19 @@ func TestMarkdownDeepEmphasisBoundsTheWork(t *testing.T) {
 		t.Fatalf("floored parse = %#v (%q), want emphasis over b and plain text abc*", para2.Content, floored.PlainText())
 	}
 }
+
+// TestMarkdownManyUnclosedHTMLBlocks: many sibling unclosed HTML blocks
+// each render as their own element, unpaired openers included.
+func TestMarkdownManyUnclosedHTMLBlocks(t *testing.T) {
+	const n = 400
+	doc := Parse(strings.Repeat("<details>\n\nx\n\n", n))
+	details := 0
+	for _, b := range doc.Blocks {
+		if _, ok := b.(Details); ok {
+			details++
+		}
+	}
+	if details != n {
+		t.Fatalf("details blocks = %d, want %d", details, n)
+	}
+}

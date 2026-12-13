@@ -580,28 +580,13 @@ func safeHTMLSplits(blocks []mdBlock, noHTML bool, ext []Extension) []bool {
 		return safe
 	}
 	safe[0] = true
+	closers := htmlBlockClosers(blocks)
 	for i := 0; i < len(blocks); {
 		b := blocks[i]
 		if b.kind == mdKindHTML {
 			if name, ok := unclosedElement(b.text); ok {
-				depth := 0
-				closeIdx := -1
-				for j := i + 1; j < len(blocks); j++ {
-					if blocks[j].kind != mdKindHTML {
-						continue
-					}
-					s := blocks[j].text
-					if inner, ok := unclosedElement(s); ok && strings.EqualFold(inner, name) {
-						depth++
-					} else if isClosingTag(s, name) {
-						if depth == 0 {
-							closeIdx = j
-							break
-						}
-						depth--
-					}
-				}
-				if closeIdx < 0 {
+				closeIdx, paired := closers[i]
+				if !paired {
 					// If this tag can pair with a later closing tag, stop here.
 					if htmlTagPairs(b.text, name, ext) {
 						return safe

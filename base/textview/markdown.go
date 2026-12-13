@@ -1243,6 +1243,7 @@ func normalizeLabel(s string) string {
 
 func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
 	var out []Block
+	var closers map[int]int
 	for i := 0; i < len(blocks); i++ {
 		b := blocks[i]
 		if b.kind == mdKindHTML {
@@ -1250,7 +1251,10 @@ func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
 				out = append(out, Paragraph{Content: []Inline{Text{strings.TrimRight(b.text, "\n")}}})
 				continue
 			}
-			if closeIdx := p.renderHTMLElement(blocks, i, &out); closeIdx >= 0 {
+			if closers == nil {
+				closers = htmlBlockClosers(blocks)
+			}
+			if closeIdx := p.renderHTMLElement(blocks, i, &out, closers); closeIdx >= 0 {
 				i = closeIdx
 				continue
 			}
@@ -1264,33 +1268,42 @@ func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
 	return out
 }
 
-func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx int, out *[]Block) int {
+// htmlBlockClosers pairs each HTML block opener with the closing
+// block a forward scan from it would find: the first same-name
+// closer after balancing nested openers of that name. One stack
+// pass per element name, so many unclosed openers cost one scan
+// total instead of one scan to end-of-text per opener (as
+// rawHTMLClosers does inline).
+func htmlBlockClosers(blocks []mdBlock) map[int]int {
+	closers := make(map[int]int)
+	stacks := make(map[string][]int)
+	for i, b := range blocks {
+		if b.kind != mdKindHTML {
+			continue
+		}
+		if name, ok := unclosedElement(b.text); ok {
+			key := strings.ToLower(name)
+			stacks[key] = append(stacks[key], i)
+		} else if key, ok := closingTagName(b.text); ok {
+			if stack := stacks[key]; len(stack) > 0 {
+				closers[stack[len(stack)-1]] = i
+				stacks[key] = stack[:len(stack)-1]
+			}
+		}
+	}
+	return closers
+}
+
+func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx int, out *[]Block, closers map[int]int) int {
 	if p.depth >= maxDepth {
 		return -1
 	}
 	source := blocks[openIdx].text
-	name, ok := unclosedElement(source)
-	if !ok {
+	if _, ok := unclosedElement(source); !ok {
 		return -1
 	}
-	depth := 0
-	closeIdx := -1
-	for j := openIdx + 1; j < len(blocks); j++ {
-		if blocks[j].kind != mdKindHTML {
-			continue
-		}
-		s := blocks[j].text
-		if inner, ok := unclosedElement(s); ok && strings.EqualFold(inner, name) {
-			depth++
-		} else if isClosingTag(s, name) {
-			if depth == 0 {
-				closeIdx = j
-				break
-			}
-			depth--
-		}
-	}
-	if closeIdx < 0 {
+	closeIdx, ok := closers[openIdx]
+	if !ok {
 		return -1
 	}
 	element := htmlBlocksAt(source+"\n"+strings.TrimSpace(blocks[closeIdx].text), p.ext, p.depth)
@@ -2653,7 +2666,9 @@ func rawHTMLClosers(toks []inlineToken, start, end int) map[int]int {
 }
 
 // closingTagName returns the lowercase element name a closing tag closes
-// (</details>), matching isClosingTag's reading.
+// (</details>), for stack keying against unclosedElement names.
+// (isClosingTag folds case Unicode-wide; stack keys lowercase, which
+// agrees on the ASCII names the block parser produces.)
 func closingTagName(tag string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(tag), "</")
 	if !ok {
