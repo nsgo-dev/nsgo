@@ -1099,8 +1099,8 @@ jobs:
         run: go tool nsgo test -run '^TestConsumedAltChordKeepsMenusClosed$' ./internal/platform/windows
       - name: Test menu yield with a focused WebView2 page
         run: go tool nsgo test -run '^TestMenuYieldFollowsNativeFocus$' ./internal/platform/windows
-      - name: Test WebView2 history and navigation state
-        run: go tool nsgo test -run '^(TestWebOwnPagesReloadAndReturn|TestWebNavigationStateTracksPageEdits)$' ./internal/platform/windows
+      - name: Test WebView2 history, navigation state and process failures
+        run: go tool nsgo test -run '^(TestWebOwnPagesReloadAndReturn|TestWebNavigationStateTracksPageEdits|TestWebProcessGoneReloads)$' ./internal/platform/windows
       - name: Test WebView2 custom scheme requests and responses
         run: go tool nsgo test -run '^TestWebSchemeRequestAnswers$' ./internal/platform/windows
       - name: Test notification IDs and native toast identities

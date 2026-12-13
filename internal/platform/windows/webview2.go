@@ -81,6 +81,8 @@ var (
 	iidDevToolsCompleted              = parseGUID("5c4889f0-5ef6-4c5a-952c-d8f1b92d0574")
 	iidExecuteScriptCompleted         = parseGUID("49511172-cc67-4bca-9923-137112f4c4cc")
 	iidAddScriptCompleted             = parseGUID("b99369f3-9b11-47b5-bc6f-8e7895fcea17")
+	iidProcessFailed                  = parseGUID("79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1")
+	iidProcessFailedArgs2             = parseGUID("4dab9422-46fa-4c3e-a5d2-41d2071d3680")
 )
 
 // Vtable indexes.
@@ -136,6 +138,7 @@ const (
 	webAddHistoryChanged             = 13
 	webAddNavigationCompleted        = 15
 	webAddPermissionRequested        = 23
+	webAddProcessFailed              = 25
 	webAddScriptOnDocumentCreated    = 27
 	webRemoveScriptOnDocumentCreated = 28
 	webExecuteScript                 = 29
@@ -197,6 +200,12 @@ const (
 	navigationGetIsSuccess      = 3
 	navigationGetWebErrorStatus = 4
 	navigationGetNavigationId   = 5
+
+	// ICoreWebView2ProcessFailedEventArgs, then 2
+	processFailedGetKind        = 3
+	processFailedGetReason      = 4
+	processFailedGetExitCode    = 5
+	processFailedGetDescription = 6
 
 	// ICoreWebView2PermissionRequestedEventArgs, then 3 (after 2)
 	permissionGetKind           = 4
@@ -603,6 +612,24 @@ func hasWebEnvironment(folder string) bool {
 	_, ok := webEnvironments[webEnvironmentKey{thread, folder}]
 	webEnvironmentsMu.Unlock()
 	return ok
+}
+
+// forgetWebEnvironment evicts the calling UI thread's cached environment for folder when it is env, whose browser process exited, so the next web view of folder starts a new one; a web view that got there first may have started it already.
+func forgetWebEnvironment(folder string, env *comObject) {
+	thread, _, _ := getCurrentThreadID.Call()
+	key := webEnvironmentKey{thread, folder}
+	webEnvironmentsMu.Lock()
+	e := webEnvironments[key]
+	if e == nil || !e.done || e.env != env {
+		webEnvironmentsMu.Unlock()
+		return
+	}
+	delete(webEnvironments, key)
+	webEnvironmentsMu.Unlock()
+	if e.env != nil {
+		e.env.release()
+		e.env = nil
+	}
 }
 
 // releaseWebEnvironment evicts and releases the calling UI thread's cached environment for folder.

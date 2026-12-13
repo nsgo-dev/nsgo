@@ -139,6 +139,9 @@ type webView struct {
 	lastDownAt            point
 	lastButton, downCount int
 
+	// recovery is whether the page loads again after its renderer or browser process exits.
+	recovery driver.WebRecovery
+
 	downloads []*webDownload
 	dispatch  func(driver.Event) // test override for wv.w.engine.Dispatch
 }
@@ -595,6 +598,11 @@ func (wv *webView) listen() {
 			wv.navigationChanged()
 		}
 	}))
+	web.subscribe(webAddProcessFailed, newHandler(&iidProcessFailed, func(_ uintptr, args unsafe.Pointer) {
+		if !wv.closed && wv.web == web {
+			wv.processFailed((*comObject)(args))
+		}
+	}))
 	changed := func(_ uintptr, _ unsafe.Pointer) { wv.navigationChanged() }
 	web.subscribe(webAddHistoryChanged, newHandler(&iidHistoryChanged, changed))
 	web.subscribe(webAddDocumentTitleChanged, newHandler(&iidDocumentTitleChanged, changed))
@@ -725,8 +733,74 @@ func (wv *webView) navigation(loading bool) driver.WebNavigation {
 // changed state that arrived while the app-owned history entry was read.
 func (wv *webView) finishNavigation(nav driver.WebNavigation) {
 	wv.loading = false
+	wv.recovery.Loaded()
 	wv.navigated(nav, driver.EventLoad, driver.EventNavigationStateChange)
 	wv.navigationChanged()
+}
+
+// processFailed answers WebView2's ProcessFailed: when the page's renderer or the browser process exited, it reports driver.WebProcessGoneEvent and reloads the page, or makes the web view anew once the browser process took it with it (webProcessFailure).
+func (wv *webView) processFailed(args *comObject) {
+	var kind int32
+	args.call(processFailedGetKind, uintptr(unsafe.Pointer(&kind)))
+	reason, exitCode, description := int32(-1), int32(0), ""
+	if a2 := args.query(&iidProcessFailedArgs2); a2 != nil {
+		a2.call(processFailedGetReason, uintptr(unsafe.Pointer(&reason)))
+		a2.call(processFailedGetExitCode, uintptr(unsafe.Pointer(&exitCode)))
+		description = a2.getString(processFailedGetDescription)
+		a2.release()
+	}
+	action, why := webProcessFailure(kind, reason, exitCode, description)
+	if action == webProcessKeep {
+		return
+	}
+	url := wv.lastNavigation.URL
+	if action == webProcessReload {
+		url = cmp.Or(wv.web.getString(webGetSource), url)
+	}
+	wv.report(driver.WebProcessGoneEvent(url, webProcessFailedDomain, int(kind), why))
+	if !wv.recovery.Gone() {
+		return
+	}
+	// After the handler returns, as remake releases the web view raising it.
+	wv.w.post(func() {
+		if wv.closed {
+			return
+		}
+		switch action {
+		case webProcessReload:
+			wv.historyCommand(driver.WebReload)
+		case webProcessRemake:
+			wv.remake()
+		}
+	})
+}
+
+// remake makes the web view anew in a new environment, as the browser process that held its controller exited, and loads its source again: the page's history went with the process.
+func (wv *webView) remake() {
+	folder, args, inPrivate, err := webViewEnvironmentSpec(wv.w.profileFolder(), &wv.config)
+	if err != nil {
+		wv.startFailed(err)
+		return
+	}
+	forgetWebEnvironment(folder, wv.env)
+	if wv.controller != nil {
+		wv.controller.call(controllerClose)
+	}
+	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
+	for _, h := range []**comHandler{&wv.executed, &wv.spoken} {
+		if *h != nil {
+			(*h).release()
+			*h = nil
+		}
+	}
+	wv.ready, wv.hasApplied, wv.applied = false, false, driver.WebConfig{}
+	wv.scripts, wv.scrollScript, wv.adding, wv.navigatePending = nil, "", 0, false
+	wv.serving, wv.schemeServing, wv.html, wv.base = false, false, "", ""
+	wv.ownNavigation, wv.ownEntries, wv.historySource = false, nil, nil
+	wv.started, wv.ownStarted, wv.cut, wv.aborted, wv.loading = 0, 0, 0, 0, false
+	wv.shown, wv.inPrivate = false, inPrivate
+	withWebEnvironment(wv.w, folder, slices.Sorted(maps.Keys(wv.config.SchemeHandlers)), args, wv.environmentReady)
+	startWebEnvironments()
 }
 
 // navigationChanged coalesces WebView2's property notifications. A full
