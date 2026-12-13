@@ -823,18 +823,22 @@ func (iv *ImageView) setCorners() {
 	clip := iv.corners
 	clip.Clip = true
 	WithoutAnimation(func() {
-		iv.layer.Send(selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
+		MsgRect(iv.layer, selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
 		ClipHolder(iv.layer, &clip, false)
 	})
 }
 
 // Layout fits the image to the view's new size, decoding the source
 // again when the view outgrows or shrinks well below the size it was
-// decoded at.
+// decoded at. A view that moved without changing size keeps its layers as
+// they are, and one resized lays them out again, leaving what they show.
 func (iv *ImageView) Layout(size CGSize) {
+	if size == iv.bounds {
+		return
+	}
 	iv.bounds = size
 	iv.setCorners()
-	iv.render(0)
+	iv.fit()
 	if !iv.source || iv.pending {
 		return
 	}
@@ -1057,6 +1061,25 @@ func (iv *ImageView) fitted() CGRect {
 	box := driver.Size{Width: driver.Points(iv.bounds.Width), Height: driver.Points(iv.bounds.Height)}
 	b := iv.config.ResizeMode.Fit(natural, box, iv.config.Position)
 	return Rect(float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height))
+}
+
+// fit lays the picture, and the mask the tint fills through, out for the
+// view's size, as render does, leaving their contents, filters and
+// animations as they are.
+func (iv *ImageView) fit() {
+	if iv.Changed != nil {
+		defer iv.Changed()
+	}
+	if iv.layer == 0 {
+		return
+	}
+	WithoutAnimation(func() {
+		fit := iv.fitted()
+		MsgRect(iv.picture, selSetFrame, fit)
+		if iv.tint != 0 && iv.mask != 0 {
+			MsgRect(iv.mask, selSetFrame, Rect(0, 0, fit.Size.Width, fit.Size.Height))
+		}
+	})
 }
 
 // render shows the image in the picture layer: as it is, or as a template

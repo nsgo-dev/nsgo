@@ -64,6 +64,44 @@ func TestDecodePointsPerPixel(t *testing.T) {
 	}
 }
 
+// An image view moved without changing size leaves its layers alone, and
+// one resized lays its picture and its tint's mask out again, showing the
+// same image.
+func TestImageViewLaysOutAgainOnlyWhenResized(t *testing.T) {
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+	changes := 0
+	iv.Changed = func() { changes++ }
+	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 40, 20)), Version: 1}, ResizeMode: driver.Contain})
+	iv.SetStyle(&driver.ViewStyle{TintColor: driver.RGBA(0xff0000, 1)})
+	iv.Layout(CGSize{Width: 80, Height: 40})
+	iv.Start(2)
+	shown := objc.Send[uintptr](iv.mask, sel("contents"))
+	if shown == 0 {
+		t.Fatal("the tint's mask shows no image")
+	}
+	changes = 0
+	iv.Layout(CGSize{Width: 80, Height: 40})
+	if changes != 0 {
+		t.Fatalf("a layout at the same size changed the view %d times, want none", changes)
+	}
+	iv.Layout(CGSize{Width: 160, Height: 40})
+	if changes != 1 {
+		t.Fatalf("a layout at a new size changed the view %d times, want once", changes)
+	}
+	if got, want := objc.Send[CGRect](iv.picture, sel("frame")), Rect(40, 0, 80, 40); got != want {
+		t.Fatalf("picture frame = %+v, want %+v, the image contained in the wider view", got, want)
+	}
+	if got, want := objc.Send[CGRect](iv.mask, sel("frame")), Rect(0, 0, 80, 40); got != want {
+		t.Fatalf("mask frame = %+v, want %+v", got, want)
+	}
+	if got := objc.Send[uintptr](iv.mask, sel("contents")); got != shown {
+		t.Fatalf("mask contents = %#x after the resize, want the same image %#x", got, shown)
+	}
+}
+
 // An image view shows pixels at once and swaps a new version in place, reporting no loads.
 func TestImageViewShowsPixelsInPlace(t *testing.T) {
 	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
