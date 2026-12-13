@@ -19,15 +19,25 @@ var dataSync struct {
 // pending start fails cleanly instead of waiting forever.
 func ConnectDataSync(send func([]byte) error) {
 	dataSync.Lock()
-	dataSync.send = send
 	if send == nil {
+		dataSync.send = nil
 		if dataSync.handler == nil {
 			dataSync.pending = nil
 		} else {
 			// Notify the listener after any reports already in flight.
 			dataSync.pushLocked(nil)
 		}
+		dataSync.Unlock()
+		return
 	}
+	// Wait for any in-flight reports and disconnect notifications from a
+	// previous host to finish before installing the new host, so a queued
+	// nil disconnect cannot tear down the new host's session.
+	dataSync.waitIdleLocked()
+	if dataSync.handler == nil {
+		dataSync.pending = nil
+	}
+	dataSync.send = send
 	dataSync.Unlock()
 }
 

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -174,5 +175,61 @@ func TestBridgeQueuePanicRecovery(t *testing.T) {
 	q.push([]byte("C"))
 	if !slices.Equal(got, []string{"A", "B", "C"}) {
 		t.Errorf("delivered after panic = %v, want A B C", got)
+	}
+}
+
+func TestDataSyncReconnectWaitsForDisconnect(t *testing.T) {
+	t.Cleanup(func() {
+		HearDataSync(nil)
+		ConnectDataSync(nil)
+	})
+	entered, release := make(chan struct{}, 1), make(chan struct{}, 1)
+	var mu sync.Mutex
+	var events []string
+	record := func(e string) {
+		mu.Lock()
+		events = append(events, e)
+		mu.Unlock()
+	}
+	HearDataSync(func(msg []byte) {
+		if msg == nil {
+			record("disconnect")
+			return
+		}
+		record(string(msg))
+		if string(msg) == "old-report" {
+			entered <- struct{}{}
+			<-release
+		}
+	})
+	ConnectDataSync(func([]byte) error { return nil })
+
+	reportDone := make(chan struct{}, 1)
+	go func() {
+		ReportDataSync([]byte("old-report"))
+		reportDone <- struct{}{}
+	}()
+	<-entered
+
+	// Disconnect while the old host's report is still draining, then reconnect
+	// from another goroutine: reconnect must not complete before the queued nil
+	// disconnect has been delivered to the listener.
+	ConnectDataSync(nil)
+	reconnected := make(chan struct{}, 1)
+	go func() {
+		ConnectDataSync(func([]byte) error { return nil })
+		record("reconnected")
+		reconnected <- struct{}{}
+	}()
+
+	release <- struct{}{}
+	<-reportDone
+	<-reconnected
+
+	if !slices.Equal(events, []string{"old-report", "disconnect", "reconnected"}) {
+		t.Fatalf("events = %v, want [old-report disconnect reconnected]", events)
+	}
+	if !DataSyncConnected() {
+		t.Fatal("host not connected after reconnect")
 	}
 }

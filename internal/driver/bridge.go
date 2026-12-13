@@ -16,6 +16,7 @@ type bridgeQueue struct {
 	handler  func([]byte)
 	pending  [][]byte
 	draining bool
+	idle     *sync.Cond
 }
 
 func (q *bridgeQueue) connected() bool {
@@ -60,7 +61,7 @@ func (q *bridgeQueue) drainLocked(msg []byte) {
 	defer func() {
 		if !locked {
 			q.Lock()
-			q.draining = false
+			q.finishDrainLocked()
 			q.Unlock()
 		}
 	}()
@@ -76,7 +77,26 @@ func (q *bridgeQueue) drainLocked(msg []byte) {
 		}
 		msg = q.popLocked()
 	}
+	q.finishDrainLocked()
+}
+
+func (q *bridgeQueue) finishDrainLocked() {
 	q.draining = false
+	if q.idle != nil {
+		q.idle.Broadcast()
+	}
+}
+
+func (q *bridgeQueue) waitIdleLocked() {
+	if !q.draining {
+		return
+	}
+	if q.idle == nil {
+		q.idle = sync.NewCond(&q.Mutex)
+	}
+	for q.draining {
+		q.idle.Wait()
+	}
 }
 
 func (q *bridgeQueue) popLocked() []byte {
