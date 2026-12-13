@@ -435,42 +435,68 @@ func TestDisposalReentrancy(t *testing.T) {
 }
 
 func TestRegistrationsDuringFinalDisposal(t *testing.T) {
-	for _, mode := range []string{"direct", "cascade"} {
+	for _, mode := range []string{"direct", "cascade", "inside-live-run", "effect-stop"} {
 		t.Run(mode, func(t *testing.T) {
-			root := testRoot(RootOptions{})
+			var reported []error
+			root := testRoot(RootOptions{Report: func(err error) { reported = append(reported, err) }})
 			t.Cleanup(root.Dispose)
-			parent, live := root.Child(), root.Child()
+			parent, live, caller := root.Child(), root.Child(), root.Child()
 			owner := parent.Child()
 			value := NewSignal(root, 0)
 			early := owner.Child()
 			var late *Scope
 			var seen []int
 			var releases, runs int
+			var afterStopped bool
 			read := func() int { runs++; return value.Get() }
-			owner.Cleanup(func() {
-				owner.Cleanup(func() { releases++ })
-				late = owner.Child()
-				owner.Effect(func() { read() })
-				owner.RenderEffect(func() { read() })
-				NewMemo(owner, read)
+			registerLate := func(cx *Scope) {
+				cx.Cleanup(nil)
+				cx.Cleanup(func() { releases++ })
+				late = cx.Child()
+				cx.Effect(func() { read() })
+				cx.RenderEffect(func() { read() })
+				NewMemo(cx, read)
+				afterStopped = !cx.AfterFunc(time.Hour, func() { runs++ })()
 				live.Run(func() {
-					owner.Effect(func() { seen = append(seen, value.Get()) })
+					cx.Effect(func() { seen = append(seen, value.Get()) })
 				})
-			})
+			}
 
-			if mode == "direct" {
+			switch mode {
+			case "direct":
+				owner.Cleanup(func() { registerLate(owner) })
 				owner.Dispose()
-			} else {
+			case "cascade":
+				owner.Cleanup(func() { registerLate(owner) })
 				parent.Dispose()
+			case "inside-live-run":
+				owner.Cleanup(func() { registerLate(owner) })
+				caller.Run(func() { owner.Dispose() })
+			case "effect-stop":
+				stop := owner.Effect(func() {
+					owner.Cleanup(func() { registerLate(owner) })
+				})
+				stop()
+				early.Dispose()
+			}
+			// Nil cleanup on an already-disposed scope is also a no-op.
+			if mode != "effect-stop" {
+				owner.Cleanup(nil)
+			}
+			if late == nil || !late.Disposed() || releases != 1 {
+				t.Fatalf("immediately after disposal: late disposed = %v, releases = %d, want true and 1", late != nil && late.Disposed(), releases)
 			}
 			value.Set(1)
 			owner.Dispose()
 			value.Set(2)
-			if !early.Disposed() || late == nil || !late.Disposed() {
+			if !early.Disposed() || !late.Disposed() {
 				t.Fatal("disposal left a child alive or skipped the cleanup")
 			}
-			if releases != 1 || runs != 0 {
-				t.Errorf("releases = %d, computation runs = %d, want 1 and 0", releases, runs)
+			if !afterStopped {
+				t.Error("AfterFunc during final disposal armed a live timer")
+			}
+			if releases != 1 || runs != 0 || len(reported) != 0 {
+				t.Errorf("releases = %d, computation runs = %d, reported = %v, want 1, 0, none", releases, runs, reported)
 			}
 			if !slices.Equal(seen, []int{0, 1, 2}) {
 				t.Errorf("effect under the live owner saw %v, want [0 1 2]", seen)
@@ -483,16 +509,26 @@ func TestRerunAcceptsNewChildrenAndCleanups(t *testing.T) {
 	root := testRoot(RootOptions{})
 	t.Cleanup(root.Dispose)
 	value := NewSignal(root, 0)
-	var first, current *Scope
+	var first, current, lateChild *Scope
 	var released []int
+	lateReleases := 0
 	stop := root.Effect(func() {
 		n := value.Get()
 		first, current = current, root.Child()
-		root.Cleanup(func() { released = append(released, n) })
+		root.Cleanup(func() {
+			released = append(released, n)
+			if n == 0 {
+				root.Cleanup(func() { lateReleases++ })
+				lateChild = root.Child()
+			}
+		})
 	})
 	value.Set(1)
 	if !first.Disposed() || current.Disposed() || !slices.Equal(released, []int{0}) {
 		t.Fatalf("rerun did not replace the first child and cleanup: releases %v", released)
+	}
+	if lateReleases != 1 || lateChild == nil || !lateChild.Disposed() {
+		t.Fatalf("rerun cleanup late registration: releases = %d, lateChild disposed = %v, want 1 and true", lateReleases, lateChild != nil && lateChild.Disposed())
 	}
 	stop()
 	if !current.Disposed() || !slices.Equal(released, []int{0, 1}) {

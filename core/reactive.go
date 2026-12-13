@@ -59,6 +59,7 @@ type Scope struct {
 	// park, set on a list cell's scope, holds back what runs under it while the cell is spare.
 	park      *parking
 	disposing bool
+	cleaning  bool
 	disposed  atomic.Bool
 }
 
@@ -485,7 +486,7 @@ func (cx *Scope) adopt(child *Scope) {
 	if child.surf == nil {
 		child.surf = cx.surf
 	}
-	if cx.disposing || cx.Disposed() {
+	if cx.closing() {
 		child.disposed.Store(true)
 		return
 	}
@@ -582,7 +583,13 @@ func (cx *Scope) Disposed() bool { return cx.disposed.Load() }
 // HasTree reports whether the scope belongs to a view tree.
 func (cx *Scope) HasTree() bool { return cx.tree() != nil }
 
+// closing reports whether cx is currently tearing down or already disposed.
+func (cx *Scope) closing() bool { return cx.disposing || cx.cleaning || cx.Disposed() }
+
 func (cx *Scope) disposeOwned() {
+	prevCleaning := cx.cleaning
+	cx.cleaning = true
+	defer func() { cx.cleaning = prevCleaning }()
 	// Take the last live child each time: its cleanups may dispose any sibling.
 	for cx.last != nil {
 		c := cx.last
@@ -592,14 +599,20 @@ func (cx *Scope) disposeOwned() {
 	}
 	// A removal compacts into a new array, so this one stays as it is.
 	cs := cx.cleanups
-	for _, c := range slices.Backward(cs) {
-		if c == nil || c.fn == nil {
-			continue
+	if len(cs) > 0 {
+		rt := cx.rt
+		prevOwner, prevObs := rt.owner, rt.observer
+		rt.owner, rt.observer = cx, nil
+		defer func() { rt.owner, rt.observer = prevOwner, prevObs }()
+		for _, c := range slices.Backward(cs) {
+			if c == nil || c.fn == nil {
+				continue
+			}
+			fn := c.fn
+			c.fn, c.owner = nil, nil
+			rt.noteCleanupRan(c)
+			rt.guard(cx, fn)
 		}
-		fn := c.fn
-		c.fn, c.owner = nil, nil
-		cx.rt.noteCleanupRan(c)
-		cx.rt.guard(cx, fn)
 	}
 	cx.cleanups = nil
 	cx.removed = 0
@@ -652,15 +665,23 @@ func (cx *Scope) Cleanup(fn func()) {
 	o.annotateCleanup(o.addCleanup(fn), "cleanup")
 }
 
-// addCleanup returns nil when fn had to run immediately.
+// addCleanup returns nil when fn is nil or had to run immediately.
 func (o *Scope) addCleanup(fn func()) *cleanup {
-	if o.disposing || o.Disposed() {
+	if fn == nil {
+		return nil
+	}
+	if o.closing() {
 		rt := o.rt
 		if rt.cleanupDepth == maxImmediateCleanupDepth {
 			panic("core: recursive cleanup registration on a disposed scope")
 		}
+		prevOwner, prevObs := rt.owner, rt.observer
+		rt.owner, rt.observer = o, nil
 		rt.cleanupDepth++
-		defer func() { rt.cleanupDepth-- }()
+		defer func() {
+			rt.cleanupDepth--
+			rt.owner, rt.observer = prevOwner, prevObs
+		}()
 		rt.guard(o, fn)
 		return nil
 	}
@@ -833,7 +854,7 @@ func (o *Scope) stopTimers() {
 func (cx *Scope) AfterFunc(d time.Duration, fn func()) (stop func() bool) {
 	o := cx.current()
 	t := &afterTimer{owner: o, fn: fn}
-	if o.Disposed() {
+	if o.closing() {
 		// As a cleanup registered on a disposed owner runs at once, the timer is stopped before it starts.
 		t.done.Store(true)
 		t.fn = nil
@@ -914,6 +935,9 @@ func (cx *Scope) Effect(fn func()) (stop func()) {
 // what it read changes. Element bindings are render effects.
 func (cx *Scope) renderEffect(fn func()) *computation {
 	c := newComputation(cx.current(), renderEffect, nil)
+	if c.Disposed() {
+		return c
+	}
 	c.effect = fn
 	c.run()
 	return c
@@ -1178,7 +1202,7 @@ func (s *Scope) heldBack() *parking {
 // something c already read makes it run again.
 func (c *computation) run() {
 	c.rt.check()
-	if c.rt.aborted || c.disposing || c.Disposed() {
+	if c.rt.aborted || c.closing() {
 		return
 	}
 	if driver.TraceCauses {
@@ -1670,6 +1694,9 @@ func newMemo[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
 		return true
 	})
 	m.c.subs = &subscribers{}
+	if m.c.Disposed() {
+		return m
+	}
 	if devtools.Available {
 		if d := m.c.rt.dev; d != nil {
 			d.memo(m.c, func() string { return fmt.Sprint(any(m.value)) })
