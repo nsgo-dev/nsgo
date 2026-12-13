@@ -68,3 +68,17 @@ func TestSplitGitHeader(t *testing.T) {
 		t.Error(`splitGitHeader("a/x"b/y) succeeded without a separating space`)
 	}
 }
+
+func TestPatchPathWhitespace(t *testing.T) {
+	for _, tc := range []struct{ old, new, want string }{
+		{"a/report \t", "b/report \t", "report "},
+		{" name \t2026-01-01", " name \t2026-01-02", " name "},
+		{"a/file\u00a0", "b/file\u00a0", "file\u00a0"},
+		{"\"a/quoted\\t \"\t", "\"b/quoted\\t \"\t", "quoted\t "},
+	} {
+		files, err := parsePatch("--- " + tc.old + "\n+++ " + tc.new + "\n@@ -1 +1 @@\n-a\n+b\n")
+		if err != nil || len(files) != 1 || files[0].oldPath != tc.want || files[0].path != tc.want {
+			t.Errorf("paths for %q and %q = %#v, %v, want %q", tc.old, tc.new, files, err, tc.want)
+		}
+	}
+}

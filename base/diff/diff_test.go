@@ -1131,3 +1131,25 @@ func TestDiffViewTracksTheWidestLineNumber(t *testing.T) {
 		t.Fatalf("widest line number = %d, want 12345", got)
 	}
 }
+
+func TestPatchPreservesTrailingSpaceInFileNames(t *testing.T) {
+	const patch = "diff --git a/report b/report\n--- a/report\n+++ b/report\n@@ -1 +1 @@\n-old\n+plain\n" +
+		"diff --git a/report  b/report \n--- a/report \t\n+++ b/report \t\n@@ -1 +1 @@\n-old\n+spaced\n"
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return DiffView{Ref: ref, Patch: func() string { return patch }, Unified: true,
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)}}
+	})
+	files := ref.Files()
+	if len(files) != 2 || files[0].Path != "report" || files[1].Path != "report " {
+		t.Fatalf("distinct file paths lost: %#v", files)
+	}
+	app.Find("text:plain")
+	app.Find("text:spaced")
+	ref.CollapseFile("report")
+	app.Settle()
+	app.Find("text:spaced")
+	if app.Exists("text:plain") {
+		t.Error("the collapsed file's lines are still visible")
+	}
+}

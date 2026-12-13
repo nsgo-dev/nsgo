@@ -51,7 +51,7 @@ func parsePatch(text string) ([]filePatch, error) {
 		f, h = &files[len(files)-1], nil
 	}
 	strip := func(p string) string {
-		p = strings.TrimSpace(p)
+		// A tab separates the timestamp. Spaces on either end belong to the path.
 		if strings.HasPrefix(p, `"`) {
 			if unquoted, rest, ok := cutGitQuoted(p); ok && (rest == "" || strings.HasPrefix(rest, "\t")) {
 				return stripGitPath(unquoted)
