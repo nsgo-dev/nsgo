@@ -133,3 +133,38 @@ func TestControlsPassTheirHitSlop(t *testing.T) {
 		}
 	}
 }
+
+// TestRovingRTLToggleBack: an arrow pressed while RTL is on must not
+// keep its swapped direction after the direction flips back to LTR
+// while focus stays in the group.
+func TestRovingRTLToggleBack(t *testing.T) {
+	var current *core.Signal[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		current = core.NewSignal(cx, "a")
+		tab := func(name string) core.Node {
+			return base.Tab{TestID: name, Label: name, Style: core.Style{Height: core.Pt(20)},
+				Selected: func() bool { return current.Get() == name },
+				OnPress:  func(core.PressEvent) { current.Set(name) }}
+		}
+		return base.Tabs{Children: []core.Node{tab("a"), tab("b"), tab("c")}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	ids := []string{"a", "b", "c"}
+	app.Key("Tab")
+	if got := focused(app, ids...); got != "a" {
+		t.Fatalf("Tab focused %q, want a", got)
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, RTL: true})
+	app.Key("left")
+	if got := focused(app, ids...); got != "b" {
+		t.Fatalf("left in RTL reached %q, want b (next)", got)
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, RTL: false})
+	app.Key("left")
+	if got := focused(app, ids...); got != "a" {
+		t.Fatalf("left back in LTR reached %q, want a (previous)", got)
+	}
+	app.Key("right")
+	if got := focused(app, ids...); got != "b" {
+		t.Fatalf("right in LTR reached %q, want b (next)", got)
+	}
+}

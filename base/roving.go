@@ -215,10 +215,11 @@ func (g *rovingGroup) keys() core.Node {
 		env := cx.Env()
 		sided := func(key string, s, mirrored step) {
 			cx.OnKeyWith(key, opts, func() {
+				move := s
 				if core.Untracked(cx, env.RTL) {
-					s = mirrored
+					move = mirrored
 				}
-				g.move(s)
+				g.move(move)
 			})
 		}
 		if !g.hasAxis || g.axis == Horizontal {
