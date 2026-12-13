@@ -372,6 +372,11 @@ func TestApproxTextLongWordBreaking(t *testing.T) {
 		{strings.Repeat("é", 12), 30, Size{Width: 30, Height: 36}, []string{"ééééé", "ééééé", "éé"}},
 		{"abcdefghij klmnopqrst", 30, Size{Width: 30, Height: 48}, []string{"abcde", "fghij", "klmno", "pqrst"}},
 		{"abcdefghij", 31, Size{Width: 30, Height: 24}, []string{"abcde", "fghij"}},
+		{"你好世界测试", 12, Size{Width: 12, Height: 36}, []string{"你好", "世界", "测试"}},
+		{"😀😁😂😃😄", 12, Size{Width: 12, Height: 36}, []string{"😀😁", "😂😃", "😄"}},
+		{"a你😀", 3, Size{Width: 6, Height: 36}, []string{"a", "你", "😀"}},
+		{"abc", 0, Size{Width: 6, Height: 36}, []string{"a", "b", "c"}},
+		{"a", 0, Size{Width: 6, Height: 12}, []string{"a"}},
 	}
 	for _, tc := range cases {
 		p := eng.Prepare(&driver.AttributedText{
@@ -381,11 +386,34 @@ func TestApproxTextLongWordBreaking(t *testing.T) {
 		if sz := p.Measure(tc.maxWidth); sz != tc.wantSize {
 			t.Errorf("Measure(%q, %v) = %v, want %v", tc.text, tc.maxWidth, sz, tc.wantSize)
 		}
-		l := p.Layout(tc.wantSize).(*ApproxLayout)
+		l := p.Layout(Size{Width: tc.maxWidth, Height: tc.wantSize.Height}).(*ApproxLayout)
 		if !slices.Equal(l.Lines, tc.wantLines) {
 			t.Errorf("Layout(%q, %v).Lines = %q, want %q", tc.text, tc.maxWidth, l.Lines, tc.wantLines)
 		}
 		l.Release()
 		p.Release()
 	}
+
+	// A trailing negative attachment width makes the full remainder fit even
+	// though its prefix exceeds maxWidth; both Measure and Layout must match
+	// the exact full-word sum.
+	negText := strings.Repeat("a", 12) + string(driver.AttachmentRune)
+	p := eng.Prepare(&driver.AttributedText{
+		Text:  negText,
+		Style: driver.TextStyle{Font: Font{Size: 10}},
+		Attachments: []driver.TextAttachment{
+			{Offset: 12, Size: Size{Width: -30, Height: 8}},
+		},
+	})
+	wantNegSize := Size{Width: 30, Height: 24}
+	if sz := p.Measure(30); sz != wantNegSize {
+		t.Errorf("Measure(trailing negative attachment) = %v, want %v", sz, wantNegSize)
+	}
+	l := p.Layout(wantNegSize).(*ApproxLayout)
+	wantNegLines := []string{"aaaaa", strings.Repeat("a", 7) + string(driver.AttachmentRune)}
+	if !slices.Equal(l.Lines, wantNegLines) {
+		t.Errorf("Layout(trailing negative attachment).Lines = %q, want %q", l.Lines, wantNegLines)
+	}
+	l.Release()
+	p.Release()
 }

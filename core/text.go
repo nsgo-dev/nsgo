@@ -230,18 +230,21 @@ func (a approxText) attachmentAt(i int) int {
 // so breaking a long word checks each chunk's prefix once instead of
 // re-measuring the whole remaining word per chunk. Callers reach it only
 // with cw > 0, and attachment widths are layout sizes, not negative as
-// constructed, so the running sum is monotonic. A negative or NaN
-// attachment width, which no constructor produces, falls back to the
-// exact full sum instead of trusting the early stop.
+// constructed, so the running sum is monotonic. If any attachment within
+// word has a negative or NaN width, which no constructor produces, it
+// falls back to the exact full sum instead of trusting the early stop.
 func (a approxText) wordExceedsWidth(word string, at int, limit Points) bool {
+	for _, att := range a.t.Attachments {
+		if att.Offset >= at && att.Offset < at+len(word) && (att.Size.Width < 0 || math.IsNaN(float64(att.Size.Width))) {
+			return a.wordWidth(word, at) > limit
+		}
+	}
+	cw := a.charWidth()
 	var w Points
 	for i, r := range word {
-		rw := a.charWidth()
+		rw := cw
 		if k := a.attachmentAt(at + i); r == driver.AttachmentRune && k >= 0 {
 			rw = a.t.Attachments[k].Size.Width
-			if rw < 0 || math.IsNaN(float64(rw)) {
-				return a.wordWidth(word, at) > limit
-			}
 		}
 		w += rw
 		if w > limit {
