@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"maps"
@@ -1762,10 +1763,28 @@ func (s ImageSource) Key() string {
 			key = fmt.Sprintf("%s|cs:%d", key, s.ColorSpace)
 		}
 		if len(s.Variants) > 0 {
+			type variant struct {
+				scale float32
+				uri   string
+			}
+			variants := make([]variant, 0, len(s.Variants))
+			for scale, uri := range s.Variants {
+				if scale == 0 {
+					scale = 0
+				}
+				variants = append(variants, variant{scale: scale, uri: uri})
+			}
+			slices.SortFunc(variants, func(a, b variant) int {
+				if c := cmp.Compare(a.scale, b.scale); c != 0 {
+					return c
+				}
+				return cmp.Compare(a.uri, b.uri)
+			})
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s|v:", key)
-			for _, scale := range slices.Sorted(maps.Keys(s.Variants)) {
-				fmt.Fprintf(&b, "%g=%x;", scale, Sum256([]byte(s.Variants[scale])))
+			b.WriteString(key)
+			b.WriteString("|v:")
+			for _, v := range variants {
+				fmt.Fprintf(&b, "%g=%x;", v.scale, Sum256([]byte(v.uri)))
 			}
 			key = b.String()
 		}

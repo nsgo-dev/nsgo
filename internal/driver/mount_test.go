@@ -27,6 +27,7 @@ func TestImageSourceSameAndKeyCoverVariants(t *testing.T) {
 	same := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "data:image/png;base64,AA"}}
 	diff := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "data:image/png;base64,BB"}}
 	none := ImageSource{URI: "bundle:cover"}
+	emptyMap := ImageSource{URI: "bundle:cover", Variants: map[float32]string{}}
 	if !a.Same(same) {
 		t.Error("identical variants are not Same")
 	}
@@ -36,11 +37,48 @@ func TestImageSourceSameAndKeyCoverVariants(t *testing.T) {
 	if a.Same(none) || none.Same(a) {
 		t.Error("variant against no variant is Same")
 	}
+	if !none.Same(emptyMap) || !emptyMap.Same(none) {
+		t.Error("nil and empty Variants maps are not Same")
+	}
 	if a.Key() != same.Key() {
 		t.Error("identical variants have different keys")
 	}
 	if a.Key() == diff.Key() || a.Key() == none.Key() {
 		t.Error("different variants share a key")
+	}
+	if none.Key() != emptyMap.Key() {
+		t.Errorf("nil and empty Variants maps have different keys: %q vs %q", none.Key(), emptyMap.Key())
+	}
+
+	// -0.0 and +0.0 are equal map keys in Go (Same == true), so Key must agree.
+	negZero := float32(math.Copysign(0, -1))
+	posZeroSrc := ImageSource{URI: "bundle:cover", Variants: map[float32]string{0: "data:image/png;base64,AA"}}
+	negZeroSrc := ImageSource{URI: "bundle:cover", Variants: map[float32]string{negZero: "data:image/png;base64,AA"}}
+	if !posZeroSrc.Same(negZeroSrc) {
+		t.Error("+0 and -0 variant scales are not Same")
+	}
+	if posZeroSrc.Key() != negZeroSrc.Key() {
+		t.Errorf("+0 and -0 variant scales have different keys: %q vs %q", posZeroSrc.Key(), negZeroSrc.Key())
+	}
+
+	// NaN variant keys must keep their URI digests rather than dropping values on map lookup.
+	nan := float32(math.NaN())
+	nanA := ImageSource{URI: "bundle:cover", Variants: map[float32]string{nan: "data:image/png;base64,AA"}}
+	nanB := ImageSource{URI: "bundle:cover", Variants: map[float32]string{nan: "data:image/png;base64,BB"}}
+	if nanA.Key() == nanB.Key() {
+		t.Errorf("NaN variant entries with different URIs share a key: %q", nanA.Key())
+	}
+
+	// Delimiter characters and null bytes inside variant URIs must not collide across entries.
+	delimA := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "a;3=b\x00|v:"}}
+	delimB := ImageSource{URI: "bundle:cover", Variants: map[float32]string{2: "a", 3: "b\x00|v:"}}
+	if delimA.Same(delimB) || delimA.Key() == delimB.Key() {
+		t.Errorf("delimiter-bearing variant URIs collided: %q vs %q", delimA.Key(), delimB.Key())
+	}
+
+	// Empty base sources keep an empty key even when Variants is populated.
+	if empty := (ImageSource{Variants: map[float32]string{2: "data:image/png;base64,AA"}}); empty.Key() != "" {
+		t.Errorf("empty source with variants key = %q, want empty", empty.Key())
 	}
 }
 
