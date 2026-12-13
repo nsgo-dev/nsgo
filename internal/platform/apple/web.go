@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -57,6 +58,8 @@ type Web struct {
 	storeErr error
 	// proxyErr is non-nil when WebConfig.Proxy was invalid or unsupported on this OS; loads refuse to connect directly and report it through OnError.
 	proxyErr error
+	// recovery decides whether the page loads again when WebKit's content process ends.
+	recovery driver.WebRecovery
 }
 
 var (
@@ -124,7 +127,14 @@ func loadWebKit() {
 					if w.loading == navigation {
 						w.loading = 0
 					}
+					w.recovery.Loaded()
 					w.reportNavigation(w.navigation(false), driver.EventLoad, driver.EventNavigationStateChange)
+				}
+			}},
+			// WebKit's content process ended: it crashed, or the system ended it to reclaim memory, as iOS does to apps in the background, leaving the view blank and a load in progress never finishing.
+			{Cmd: sel("webViewWebContentProcessDidTerminate:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+				if w := webHandlers[self]; w != nil {
+					w.processGone()
 				}
 			}},
 			{Cmd: sel("webView:didCommitNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
@@ -845,6 +855,27 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 			w.load(*src)
 		}
 	}
+}
+
+// processGone reports that WebKit's content process ended and, as Apple advises, loads the page again, unless it ended again before that page finished loading.
+func (w *Web) processGone() {
+	w.loading = 0
+	shown := w.web.Send(sel("URL"))
+	url := GoString(shown.Send(sel("absoluteString")))
+	if url == "" {
+		url = cmp.Or(w.lastState.URL, w.pageSource.Src)
+	}
+	w.Dispatch(driver.WebProcessGoneEvent(url, "", 0, ""))
+	if w.web == 0 || !w.recovery.Gone() {
+		return
+	}
+	// A page that never committed leaves WebKit nothing to reload, so the app's source loads again.
+	if shown == 0 || w.ownPage && w.pageSource.HTML != "" {
+		w.load(w.pageSource)
+		return
+	}
+	w.ownNavigation, w.ownStep = w.ownPage, ""
+	w.web.Send(sel("reload"))
 }
 
 func (w *Web) useHistory(item objc.ID) {
