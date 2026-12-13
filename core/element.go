@@ -115,7 +115,13 @@ type View struct {
 	// OnFocus and OnBlur follow the keyboard focus to and from a view that takes presses or is Focusable, on desktops and the web; a click presses without focusing. A focused view that leaves the tree hears OnBlur once, after the commit that removed it, or before the next view's OnFocus when the platform reports that first.
 	OnFocus func()
 	OnBlur  func()
-	// OnKeyDown hears each key going down on a hardware keyboard while the view itself has the keyboard focus, as a Tab stop, before the keymap's bindings and the view's own Return and Space do, a modifier pressed alone included; returning true consumes the key, so no binding fires and the view does not press, as a shortcut recorder takes Command+S without the app's Save running. Global shortcuts (desktop.RegisterHotKey) take their keys before the app sees them. It reports on macOS, Windows, Linux, the web, where the browser keeps the shortcuts it gives no page, and tvOS; Android, iPhone and iPad do not report it.
+	// OnKeyDown hears each hardware key going down while the view itself has
+	// the keyboard focus, a modifier pressed alone included. Returning true
+	// consumes the key before bindings and the view's own Return and Space.
+	// Answer promptly: desktops and iOS/tvOS wait at most two seconds before
+	// continuing without the answer. Global shortcuts (desktop.RegisterHotKey)
+	// and keys the browser keeps never reach the app. On iPhone, iPad and
+	// Android, use Ref.Focus to give the view the keyboard focus.
 	OnKeyDown func(KeyEvent) bool
 	// OnKeyUp hears a key coming up that went down while the view itself had the keyboard focus, as OnKeyDown hears it, whether or not OnKeyDown consumed the down and wherever the focus has gone since; a key still held as the window loses the focus comes up then. Its Modifiers are the keys still held, a modifier released alone not among them, and Repeat is false. It reports where OnKeyDown does.
 	OnKeyUp func(KeyEvent)

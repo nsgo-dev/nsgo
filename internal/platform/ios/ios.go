@@ -2987,7 +2987,7 @@ func withModifier(m driver.Modifiers, name string, held bool) driver.Modifiers {
 	return m
 }
 
-// pressKeys reports the hardware keys going down in presses, before the keymap: to the focused view that hears keys (View.OnKeyDown), which only an Apple TV has, or with ID 0 where none does and the surface asked for held keys. A press with no key, as the remote's buttons, and keys typed while a text input has the focus are left out. It records each key it reports, so its up reaches the same view, and reports whether the focused view consumed one. UIKit reports a held key once, so no down is a repeat.
+// pressKeys reports the hardware keys going down in presses, before the keymap: to the focused view that hears keys (View.OnKeyDown), or with ID 0 where none does and the surface asked for held keys. A press with no key, as the remote's buttons, and keys typed while a text input has the focus are left out. It records each key it reports, so its up reaches the same view, and reports whether the focused view consumed one. UIKit reports a held key once, so no down is a repeat.
 func (s *surface) pressKeys(presses objc.ID) bool {
 	if s.editing() {
 		return false
@@ -2998,6 +2998,11 @@ func (s *surface) pressKeys(presses objc.ID) bool {
 	}
 	if v == nil && !s.heldKeys {
 		return false
+	}
+	// All presses in one UIKit callback share the main thread's wait budget.
+	var deadline time.Time
+	if v != nil {
+		deadline = time.Now().Add(apple.KeyDownWait)
 	}
 	consumed := false
 	apple.ForEach(presses, func(press objc.ID) {
@@ -3013,21 +3018,24 @@ func (s *surface) pressKeys(presses objc.ID) bool {
 		mods := s.heldModifiers(apple.Modifiers(objc.Send[uint](key, sel("modifierFlags"))))
 		if held, ok := s.keysHeld[code]; ok {
 			// Its up never came: report it before the key goes down again.
+			delete(s.keysHeld, code)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, held.name, false)})
 		}
-		mods = withModifier(mods, name, true)
+		ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, name, true)}
+		if v == nil {
+			s.engine.Dispatch(ev)
+		} else {
+			ev.ID = v.id
+			taken, reported, _ := s.engine.DispatchKeyDownTimeout(ev, time.Until(deadline))
+			if !reported {
+				return
+			}
+			consumed = consumed || taken
+		}
 		if s.keysHeld == nil {
 			s.keysHeld = map[int]heldKey{}
 		}
-		if v == nil {
-			s.keysHeld[code] = heldKey{0, name}
-			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: mods})
-			return
-		}
-		s.keysHeld[code] = heldKey{v.id, name}
-		if s.engine.DispatchKeyDown(driver.Event{Kind: driver.EventKeyDown, ID: v.id, Text: name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: mods}) {
-			consumed = true
-		}
+		s.keysHeld[code] = heldKey{ev.ID, name}
 	})
 	return consumed
 }

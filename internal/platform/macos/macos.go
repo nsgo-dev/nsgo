@@ -2180,31 +2180,37 @@ func (s *surface) keyDown(code uint16, name string, event objc.ID, repeat bool) 
 	if v == nil && (!s.heldKeys || s.editing() || s.composing()) {
 		return false
 	}
-	var id driver.NodeID
-	if v != nil {
-		id = v.id
-	}
 	mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
-	held, ok := s.keysHeld[code]
-	switch {
-	case !ok:
+	_, held := s.keysHeld[code]
+	if held && !repeat {
+		// Its up never came, as AppKit can drop one: report it before the key goes down again.
+		s.keyUp(code, mods)
+		held = false
+	}
+	ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Repeat: repeat}
+	consumed := false
+	if v == nil {
+		if held {
+			// The repeat of a key no view hears changes no key held.
+			return false
+		}
+		s.engine.Dispatch(ev)
+	} else {
+		ev.ID = v.id
+		var reported bool
+		consumed, reported, _ = s.engine.DispatchKeyDownTimeout(ev, apple.KeyDownWait)
+		if !reported {
+			// A cancelled repeat must not lose the original down's up.
+			return false
+		}
+	}
+	if !held {
 		if s.keysHeld == nil {
 			s.keysHeld = map[uint16]heldKey{}
 		}
-		s.keysHeld[code] = heldKey{id, name}
-	case !repeat:
-		// Its up never came, as AppKit can drop one: report it before the key goes down again.
-		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods})
-		s.keysHeld[code] = heldKey{id, name}
-	case v == nil:
-		// The repeat of a key no view hears changes no key held.
-		return false
+		s.keysHeld[code] = heldKey{ev.ID, name}
 	}
-	if v == nil {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Repeat: repeat})
-		return false
-	}
-	return s.engine.DispatchKeyDown(driver.Event{Kind: driver.EventKeyDown, ID: v.id, Text: name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Repeat: repeat})
+	return consumed
 }
 
 // keyUp reports the up of the key with AppKit key code code, with mods the keys still held, to the view its down went to, if its down was reported.

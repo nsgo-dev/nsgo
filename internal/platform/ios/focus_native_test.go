@@ -13,6 +13,56 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+// The simulator's HID events pass through UIKit's actual pressesBegan and
+// pressesEnded. Posting the release needs the main thread, not the engine.
+func TestUIKitKeyDownWait(t *testing.T) {
+	if !runningOnSimulator() {
+		t.Skip("hardware keyboard injection requires a simulator")
+	}
+	var ref core.Ref
+	entered, release := make(chan struct{}), make(chan struct{})
+	up := make(chan core.KeyEvent, 1)
+	shortcuts := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.OnKeyWith("space", core.KeyOptions{When: core.KeyAlways}, func() { shortcuts++ })
+		return core.View{
+			TestID: "listener", Ref: &ref, Focusable: func() bool { return true },
+			Style: core.Style{Width: core.Pt(180), Height: core.Pt(50)},
+			OnKeyDown: func(core.KeyEvent) bool {
+				close(entered)
+				select {
+				case <-release:
+				case <-time.After(2500 * time.Millisecond):
+					t.Error("UIKit waited past the two-second budget for the handler")
+				}
+				return true
+			},
+			OnKeyUp: func(k core.KeyEvent) { up <- k },
+		}
+	})
+	app.Post(ref.Focus)
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:listener").Focused })
+	var window objc.ID
+	onMainSync(func() { window = runner.window })
+	hidKey(window, usages["space"], true)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		hidKey(window, usages["space"], false)
+		t.Fatal("hardware key did not reach the focused view")
+	}
+	hidKey(window, usages["space"], false)
+	close(release)
+	select {
+	case k := <-up:
+		if k.Key != "space" || shortcuts != 1 {
+			t.Fatalf("up = %q, shortcuts = %d, want space and one fallback", k.Key, shortcuts)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the claimed hardware down lost its release")
+	}
+}
+
 // The remote has no UIKey. Exercise the mounted view's native press responders separately from the keyboard HID regression, including its long-press timer.
 func TestTVRemoteSelectKeepsItsPressLifecycle(t *testing.T) {
 	if !onTV() {

@@ -42,6 +42,8 @@ core.View{
 }
 ```
 
+Return promptly from `OnKeyDown`. Desktops and iOS/tvOS wait at most two seconds before letting the shortcut or the system take the key. Returning `true` later cannot undo that action.
+
 ## Keys and mouse buttons
 
 Games poll keys instead: `core.KeyHeld(cx, "left")` and `core.KeysDown(cx)` read what is held, in a frame loop:

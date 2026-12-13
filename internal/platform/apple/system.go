@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -409,6 +410,10 @@ func ForEach(collection objc.ID, fn func(objc.ID)) {
 		fn(collection.Send(selObjectAtIndex, i))
 	}
 }
+
+// KeyDownWait bounds the main thread's wait for a focused view to consume an
+// AppKit key event or one UIKit batch of hardware presses.
+const KeyDownWait = 2 * time.Second
 
 // KeyNames returns the names core.NormalizeKey gives a key press: the key
 // named name with the modifier flags AppKit and UIKit share, first with

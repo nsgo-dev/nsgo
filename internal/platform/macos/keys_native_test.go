@@ -8,14 +8,89 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
+
+// Send real NSEvents through the monitor. F1's handler stalls and F2 queues
+// behind it. Both must fall through to their bindings, but only F1 owes an up.
+func TestAppKitKeyDownWait(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		win := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
+		win.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 200, Height: 100}, false)
+		s.window = win
+		win.Send(sel("setContentView:"), s.native)
+		defer s.destroy()
+
+		hold := make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		defer release()
+		var heard []string
+		s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
+			for _, key := range []string{"f1", "f2", "f3"} {
+				cx.OnKey(key, func() { heard = append(heard, "shortcut:"+key) })
+			}
+			return core.View{
+				Focusable: func() bool { return true },
+				OnKeyDown: func(k core.KeyEvent) bool {
+					heard = append(heard, "down:"+k.Key)
+					if k.Key == "f1" {
+						<-hold
+					}
+					return true
+				},
+				OnKeyUp: func(k core.KeyEvent) { heard = append(heard, "up:"+k.Key) },
+			}
+		}, engine.Options{Size: driver.Size{Width: 200, Height: 100}})
+		s.engine.Sync()
+		s.applyQueued()
+		for _, v := range s.views {
+			if v != nil && v.events.Has(driver.EventKeyDown) {
+				win.Send(sel("makeFirstResponder:"), v.native)
+			}
+		}
+		if s.keyFocus() == nil {
+			t.Fatal("the listening view did not take focus")
+		}
+
+		number := objc.Send[int](win, sel("windowNumber"))
+		send := func(kind uint, code uint16) {
+			s.filter(apple.KeyEvent(kind, 0, 0, number, "", "", false, code))
+		}
+		const f1, f2, f3 = 122, 120, 99
+		for _, code := range []uint16{f1, f2} {
+			// Unstick the engine even if the filter regresses to an unbounded wait.
+			watchdog := time.AfterFunc(2500*time.Millisecond, release)
+			send(evKeyDown, code)
+			if !watchdog.Stop() {
+				t.Fatalf("AppKit waited past the two-second budget for key code %d", code)
+			}
+		}
+		send(evKeyUp, f2)
+		send(evKeyUp, f1)
+		release()
+		s.engine.Sync()
+		// An on-time true still suppresses the shortcut.
+		send(evKeyDown, f3)
+		send(evKeyUp, f3)
+		s.engine.Sync()
+		if got, want := strings.Join(heard, ","), "down:f1,shortcut:f1,shortcut:f2,up:f1,down:f3,up:f3"; got != want {
+			t.Fatalf("AppKit events = %q, want %q", got, want)
+		}
+	})
+}
 
 // TestKeysComeUpAsTheWindowResignsKey holds a key on a focused view that hears it, for an app that reads the keys held: a down that goes down again without repeating reports its lost up first, the key held comes up as the window stops being key (NSWindowDidResignKeyNotification) and leaves core.KeysDown empty, and its up AppKit sends later is not heard again (#1046). Run owns AppKit's process lifetime, so the test gets a process of its own.
 func TestKeysComeUpAsTheWindowResignsKey(t *testing.T) {

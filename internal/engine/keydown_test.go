@@ -64,10 +64,10 @@ func TestDispatchKeyDownContextCancellationSkipsLateExecution(t *testing.T) {
 
 	// 2. Timed-out queued keydown must return DeadlineExceeded promptly and never run later.
 	start := time.Now()
-	consumed, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "timed-out"}, 25*time.Millisecond)
+	consumed, reported, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "timed-out"}, 25*time.Millisecond)
 	elapsed := time.Since(start)
-	if consumed || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("DispatchKeyDownTimeout = (%v, %v), want (false, DeadlineExceeded)", consumed, err)
+	if consumed || reported || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("DispatchKeyDownTimeout = (%v, %v, %v), want (false, false, DeadlineExceeded)", consumed, reported, err)
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("DispatchKeyDownTimeout waited %v, want bounded timeout", elapsed)
@@ -93,9 +93,9 @@ func TestDispatchKeyDownContextCancellationSkipsLateExecution(t *testing.T) {
 
 	// Release the engine and send a live keydown that should execute.
 	release()
-	consumed, err = e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "ok"}, 5*time.Second)
-	if err != nil || !consumed {
-		t.Fatalf("live DispatchKeyDownTimeout = (%v, %v), want (true, nil)", consumed, err)
+	consumed, reported, err = e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "ok"}, 5*time.Second)
+	if err != nil || !consumed || !reported {
+		t.Fatalf("live DispatchKeyDownTimeout = (%v, %v, %v), want (true, true, nil)", consumed, reported, err)
 	}
 	e.Sync()
 
@@ -120,7 +120,6 @@ func TestDispatchKeyDownContextCancelledDuringSlowHandlerReturnsBounded(t *testi
 	handlerEntered, handlerRelease := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(handlerRelease) }) }
-	t.Cleanup(release)
 
 	e := Start(p, func(cx *core.Scope) core.Node {
 		return core.View{Focusable: func() bool { return true }, OnKeyDown: func(k core.KeyEvent) bool {
@@ -132,14 +131,15 @@ func TestDispatchKeyDownContextCancelledDuringSlowHandlerReturnsBounded(t *testi
 		}}
 	}, Options{Size: driver.Size{Width: 100, Height: 100}})
 	t.Cleanup(e.Close)
+	t.Cleanup(release)
 	e.Sync()
 	id := findKeyDownNode(t, p)
 
 	start := time.Now()
-	consumed, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "slow"}, 30*time.Millisecond)
+	consumed, reported, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "slow"}, 30*time.Millisecond)
 	elapsed := time.Since(start)
-	if consumed || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("DispatchKeyDownTimeout during slow handler = (%v, %v), want (false, DeadlineExceeded)", consumed, err)
+	if consumed || !reported || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("DispatchKeyDownTimeout during slow handler = (%v, %v, %v), want (false, true, DeadlineExceeded)", consumed, reported, err)
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("DispatchKeyDownTimeout waited %v while slow handler was blocked", elapsed)
@@ -253,7 +253,7 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 			if i%5 == 0 {
 				e.push(message{fn: func() { time.Sleep(4 * time.Millisecond) }})
 			}
-			consumed, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: key}, 500*time.Microsecond)
+			consumed, _, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: key}, 500*time.Microsecond)
 			if errors.Is(err, context.DeadlineExceeded) {
 				if consumed {
 					t.Errorf("timed-out key %q returned consumed=true", key)
@@ -275,7 +275,7 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 			case <-e.exited:
 				return
 			}
-			_, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: key}, 5*time.Millisecond)
+			_, _, err := e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: key}, 5*time.Millisecond)
 			if errors.Is(err, context.DeadlineExceeded) {
 				cancelledKeys.Store(key, true)
 			}
@@ -287,7 +287,7 @@ func TestDispatchKeyDownContextStress(t *testing.T) {
 	wg.Go(func() {
 		for i := range 20 {
 			if i%2 == 0 {
-				_, _ = e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "slow-key"}, 5*time.Second)
+				e.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "slow-key"}, 5*time.Second)
 			} else {
 				ch := e.DispatchKeyDownAsync(driver.Event{Kind: driver.EventKeyDown, ID: id, Text: "async-key"})
 				<-ch

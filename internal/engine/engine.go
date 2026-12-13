@@ -1530,26 +1530,23 @@ func (e *Engine) DispatchBeforeFrame(ev driver.Event) {
 
 // DispatchKeyDown reports EventKeyDown ev and waits for the engine to run the
 // view's OnKeyDown, after what is queued before it, returning whether it
-// consumed the key: the platform calls it on its main thread before matching
-// the keymap, which a consumed key skips. It returns false once the engine has
-// ended. It must not be called from the engine goroutine.
-//
-// Callers that require a bounded wait budget or cancellation should use
-// DispatchKeyDownContext or DispatchKeyDownTimeout instead.
+// consumed the key. It returns false once the engine has ended. This wait is
+// unbounded: native UI threads must use DispatchKeyDownContext or
+// DispatchKeyDownTimeout instead. Never call it from the engine goroutine.
 func (e *Engine) DispatchKeyDown(ev driver.Event) bool {
 	consumed, _ := e.DispatchKeyDownContext(context.Background(), ev)
 	return consumed
 }
 
 // DispatchKeyDownTimeout reports EventKeyDown ev and waits at most timeout for
-// the engine's OnKeyDown answer (DispatchKeyDownContext). If timeout elapses
-// before the engine begins executing ev, the queued key down is atomically
-// cancelled so it will not run later. It must not be called from the engine
-// goroutine.
-func (e *Engine) DispatchKeyDownTimeout(ev driver.Event, timeout time.Duration) (bool, error) {
+// the engine's OnKeyDown answer. A timeout leaves the key unconsumed. If the
+// engine already claimed the down, reported is true even on timeout: the
+// platform still owes it a key up. Otherwise cancellation skips the down.
+// It must not be called from the engine goroutine.
+func (e *Engine) DispatchKeyDownTimeout(ev driver.Event, timeout time.Duration) (consumed, reported bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return e.DispatchKeyDownContext(ctx, ev)
+	return e.dispatchKeyDown(ctx, ev)
 }
 
 // DispatchKeyDownContext reports EventKeyDown ev and waits for the engine's
@@ -1559,51 +1556,48 @@ func (e *Engine) DispatchKeyDownTimeout(ev driver.Event, timeout time.Duration) 
 // never executed later. Returns ErrEngineStopped if the engine stopped before
 // answering. It must not be called from the engine goroutine.
 func (e *Engine) DispatchKeyDownContext(ctx context.Context, ev driver.Event) (bool, error) {
+	consumed, _, err := e.dispatchKeyDown(ctx, ev)
+	return consumed, err
+}
+
+func (e *Engine) dispatchKeyDown(ctx context.Context, ev driver.Event) (consumed, reported bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		e.recordKeyDownCancelled(0, false)
-		return false, err
+		return false, false, err
 	}
 	req := e.enqueueKeyDown(ev)
 	if req == nil {
-		return false, ErrEngineStopped
+		return false, false, ErrEngineStopped
 	}
 	select {
-	case consumed := <-req.done:
-		if req.state.Load() == keyDownAborted {
-			return false, ErrEngineStopped
-		}
-		return consumed, nil
+	case consumed = <-req.done:
 	case <-ctx.Done():
 		if req.state.CompareAndSwap(keyDownPending, keyDownCancelled) {
 			e.recordKeyDownCancelled(time.Since(req.enqueuedAt), true)
-			return false, ctx.Err()
+			return false, false, ctx.Err()
 		}
 		// The engine already claimed req; return the answer if ready, otherwise
 		// return ctx.Err() immediately to honor the caller's wait budget.
 		select {
-		case consumed := <-req.done:
-			if req.state.Load() == keyDownAborted {
-				return false, ErrEngineStopped
-			}
-			return consumed, nil
+		case consumed = <-req.done:
 		default:
 			e.recordKeyDownCancelled(0, false)
-			return false, ctx.Err()
+			return false, req.state.Load() == keyDownRunning, ctx.Err()
 		}
 	case <-e.exited:
 		select {
-		case consumed := <-req.done:
-			if req.state.Load() == keyDownAborted {
-				return false, ErrEngineStopped
-			}
-			return consumed, nil
+		case consumed = <-req.done:
 		default:
-			return false, ErrEngineStopped
+			return false, false, ErrEngineStopped
 		}
 	}
+	if req.state.Load() == keyDownAborted {
+		return false, false, ErrEngineStopped
+	}
+	return consumed, true, nil
 }
 
 // DispatchKeyDownAsync queues a down before returning its buffered answer. A

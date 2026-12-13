@@ -1317,8 +1317,8 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 				v = nil
 			}
 			if v != nil {
-				keyDownTarget, keyDownSent = v.id, true
-				consumed = t.s.engine.DispatchKeyDown(driver.Event{Kind: driver.EventKeyDown, ID: v.id, Text: parsed, Modifiers: mods})
+				keyDownTarget = v.id
+				consumed, keyDownSent, _ = t.s.engine.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: v.id, Text: parsed, Modifiers: mods}, apple.KeyDownWait)
 			} else if t.s.heldKeys {
 				keyDownTarget, keyDownSent = 0, true
 				t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: parsed, Modifiers: mods})
@@ -1441,7 +1441,11 @@ func (t *testSurface) holdKeyDevice(key, code string, isDown bool) error {
 					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: prevID, Text: parsed, KeyCode: code, Modifiers: upMods})
 				}
 				if targetID != 0 {
-					consumed = t.s.engine.DispatchKeyDown(driver.Event{Kind: driver.EventKeyDown, ID: targetID, Text: parsed, KeyCode: code, Modifiers: mods})
+					var reported bool
+					consumed, reported, _ = t.s.engine.DispatchKeyDownTimeout(driver.Event{Kind: driver.EventKeyDown, ID: targetID, Text: parsed, KeyCode: code, Modifiers: mods}, apple.KeyDownWait)
+					if !reported {
+						delete(st.held, parsed)
+					}
 				} else {
 					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: parsed, KeyCode: code, Modifiers: mods})
 				}
