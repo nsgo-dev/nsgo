@@ -627,3 +627,99 @@ func TestHarmonyOSWebViewNamedDataStoreFailsClosed(t *testing.T) {
 		t.Fatal("timed out waiting for EventError")
 	}
 }
+
+// TestWebProcessGoneReloadsOncePerLoad reports ArkWeb's render process exiting through OnError and reloads the page, but not again when it exits before that page loads.
+func TestWebProcessGoneReloadsOncePerLoad(t *testing.T) {
+	bridge := js.Global().Get("Object").New()
+	var submitted []string
+	submit := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		submitted = append(submitted, args[0].String())
+		return nil
+	})
+	noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	t.Cleanup(submit.Release)
+	t.Cleanup(noop.Release)
+	bridge.Set("submit", submit)
+	bridge.Set("tick", noop)
+	s := &surface{bridge: bridge}
+	s.m = newMounter(s)
+
+	ready := make(chan func(func()), 1)
+	var errs []error
+	s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
+		ready <- cx.Post
+		return core.WebView{Source: core.WebSrc("https://example.test/page"), OnError: func(err error) { errs = append(errs, err) }}
+	}, engine.Options{Environment: driver.Environment{HasWebView: true}})
+	t.Cleanup(s.engine.Close)
+	var post func(func())
+	select {
+	case post = <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not start")
+	}
+	sync := func() {
+		done := make(chan struct{})
+		post(func() { close(done) })
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("engine did not settle")
+		}
+	}
+	sync()
+	var webID driver.NodeID
+	for id, v := range s.m.views {
+		if v.kind == driver.KindWeb {
+			webID = id
+		}
+	}
+	if webID == 0 {
+		t.Fatal("no KindWeb view mounted")
+	}
+	fire := func(args ...any) {
+		jsArgs := make([]js.Value, len(args))
+		for i, a := range args {
+			jsArgs[i] = js.ValueOf(a)
+		}
+		s.event(jsArgs)
+	}
+	reloads := func() int {
+		n := 0
+		for _, b := range submitted {
+			var ops [][]any
+			if json.Unmarshal([]byte(b), &ops) != nil {
+				continue
+			}
+			for _, op := range ops {
+				if op[0] == "wcmd" && op[1] == float64(webID) && op[2] == float64(driver.WebReload) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	fire("webgone", int(webID), 2, 0, "https://example.test/page")
+	sync()
+	var we *core.WebError
+	if len(errs) != 1 || !errors.As(errs[0], &we) || !errors.Is(we, core.ErrWebProcessGone) ||
+		we.Domain != "RenderExitReason" || we.Code != 2 || we.URL != "https://example.test/page" {
+		t.Fatalf("errs = %v, want one *WebError wrapping ErrWebProcessGone", errs)
+	}
+	if n := reloads(); n != 1 {
+		t.Fatalf("%d reloads after the render process exited, want 1", n)
+	}
+	// It exits again before the reload loads: reported, not reloaded.
+	fire("webgone", int(webID), 2, 0, "https://example.test/page")
+	sync()
+	if len(errs) != 2 || reloads() != 1 {
+		t.Fatalf("exit during the reload: %d errors, %d reloads, want 2 and 1", len(errs), reloads())
+	}
+	// Once a page loads, the next exit reloads again.
+	fire("webload", int(webID), 0, 0, "https://example.test/page", "")
+	fire("webgone", int(webID), 1, 0, "https://example.test/page")
+	sync()
+	if len(errs) != 3 || reloads() != 2 {
+		t.Fatalf("exit after a load: %d errors, %d reloads, want 3 and 2", len(errs), reloads())
+	}
+}

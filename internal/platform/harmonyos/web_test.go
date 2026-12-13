@@ -2,6 +2,7 @@ package harmonyos
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -335,5 +336,18 @@ func TestParseHarmonyCookieExpires(t *testing.T) {
 	}
 	if got := parseHarmonyCookieExpires("not-a-date"); !got.IsZero() {
 		t.Errorf("invalid date parsed as %v", got)
+	}
+}
+
+func TestWebProcessGoneEvent(t *testing.T) {
+	ev := webProcessGone(7, "https://example.test/", 3)
+	f, ok := ev.Data.(*driver.WebFailure)
+	if ev.Kind != driver.EventError || ev.ID != 7 || !ok || !errors.Is(f.Err, driver.ErrWebProcessGone) ||
+		f.Domain != "RenderExitReason" || f.Code != 3 || ev.Navigation.URL != "https://example.test/" ||
+		ev.Text != driver.ErrWebProcessGone.Error()+": out of memory" {
+		t.Fatalf("event %+v, failure %+v", ev, f)
+	}
+	if ev := webProcessGone(7, "", 9); ev.Text != driver.ErrWebProcessGone.Error() {
+		t.Fatalf("an unknown reason's text = %q", ev.Text)
 	}
 }

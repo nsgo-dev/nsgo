@@ -353,3 +353,17 @@ func parseHarmonyCookieExpires(raw string) time.Time {
 	}
 	return time.Time{}
 }
+
+// renderExitReasons are ArkWeb's RenderExitReason values in words, by value.
+var renderExitReasons = [...]string{"abnormal termination", "killed", "crashed", "out of memory", "unknown"}
+
+// webProcessGone is the event ArkWeb's onRenderExited becomes: reason is its RenderExitReason, url the page the view showed.
+func webProcessGone(id driver.NodeID, url string, reason int) driver.Event {
+	words := ""
+	if reason >= 0 && reason < len(renderExitReasons) {
+		words = renderExitReasons[reason]
+	}
+	ev := driver.WebProcessGoneEvent(url, "RenderExitReason", reason, words)
+	ev.ID = id
+	return ev
+}

@@ -499,6 +499,9 @@ func (s *surface) event(args []js.Value) {
 		s.dispatch(driver.Event{Kind: driver.EventNavigationStateChange, ID: id, Navigation: &navCopy})
 	case "webload":
 		nav := decodeWebNavigation(str(4), str(5), int(num(2)), false)
+		if v := s.m.views[id]; v != nil {
+			v.recovery.Loaded()
+		}
 		s.dispatch(driver.Event{Kind: driver.EventLoad, ID: id, Navigation: nav})
 		navCopy := *nav
 		s.dispatch(driver.Event{Kind: driver.EventNavigationStateChange, ID: id, Navigation: &navCopy})
@@ -521,6 +524,14 @@ func (s *surface) event(args []js.Value) {
 			ev.Data = driver.WebFailure{Domain: domain, Code: code}
 		}
 		s.dispatch(ev)
+	case "webgone":
+		s.dispatch(webProcessGone(id, str(4), int(num(2))))
+		// ArkWeb starts a new render process for the reload, as Apple advises for WebKit's content process.
+		if v := s.m.views[id]; v != nil && v.recovery.Gone() {
+			var o ops
+			o.op("wcmd", id).num(float64(driver.WebReload)).str("")
+			s.submit(o.bytes())
+		}
 	case "webmessage":
 		pageURL := str(5)
 		s.dispatch(driver.Event{

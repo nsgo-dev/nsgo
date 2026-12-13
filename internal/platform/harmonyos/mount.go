@@ -105,6 +105,8 @@ type view struct {
 	reportedInsets *driver.Edges
 	// web is a web view's current config, kept for host-side navigation policy checks such as OpenWindowEvent.
 	web *driver.WebConfig
+	// recovery is whether the web view loads its page again when ArkWeb's render process exits.
+	recovery driver.WebRecovery
 	// tabBar holds the accumulated props and reported size of a core.TabBar native view.
 	tabBar  *harmonyTabBar
 	content driver.Size
