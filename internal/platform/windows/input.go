@@ -288,7 +288,7 @@ func (in *textInput) reportRichEditText() bool {
 	if in == nil || in.w == nil || in.re == nil || !in.editable() {
 		return false
 	}
-	if !reportRichEditChange(&in.fs, &in.reBaseline, in.model.text, in.re.composing) {
+	if !reportRichEditChange(&in.fs, &in.reBaseline, in.model.text, in.re.isComposing()) {
 		return false
 	}
 	in.w.uiaValueChanged(in)
@@ -962,7 +962,7 @@ func (in *textInput) draw(p *painter, world matrix) {
 				p.fillRect(rectF{r.left + thin, y - width/2, r.left + r.width - thin, y + width/2}, color)
 			}
 		}
-		if comp.clauses != nil {
+		if len(comp.clauses) > 0 {
 			// The input method's styles: a dotted line under what is typed,
 			// a thick one under the clause converted.
 			for _, c := range comp.clauses {
@@ -985,7 +985,7 @@ func (in *textInput) draw(p *painter, world matrix) {
 		} else {
 			underline(start, uint32(utf16Len(comp.text)), max(thin, 1))
 		}
-		if comp.hasTarget && comp.clauses == nil {
+		if comp.hasTarget && len(comp.clauses) == 0 {
 			from := start + uint32(utf16Len(comp.text[:comp.targetStart]))
 			underline(from, uint32(utf16Len(comp.text[comp.targetStart:comp.targetEnd])), 2)
 		}
@@ -1578,6 +1578,10 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			if lParam == 0 || lParam&(gcsCompStr|gcsResultStr) != 0 {
 				in.model.composition = comp
 				re.composing = in.model.composing()
+				if !re.composing {
+					re.tsfComposing = false
+					re.tsfCurrent = nil
+				}
 			}
 			in.reportRichEditText()
 			in.reportSelection()
@@ -1591,7 +1595,8 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			re.suppressNotify++
 			re.sendMessage(wmImeEndComposition, wParam, lParam)
 			re.suppressNotify--
-			re.composing = false
+			re.composing, re.tsfComposing = false, false
+			re.tsfCurrent = nil
 			in.model.composition = nil
 			in.syncFromRichEdit()
 			in.reportRichEditText()
@@ -1821,6 +1826,10 @@ func (in *textInput) configure(c *driver.InputConfig) {
 	// A field that stops taking text, disabled or read-only, first commits what the IME composes in it, while its old config still lets the result in, as the blur below would for an editable field; the browser and AppKit keep that text too.
 	if in.focused && in.editable() && (c.Disabled || c.Readonly) {
 		in.w.notifyComposition(cpsComplete)
+		if in.re != nil {
+			in.re.terminateTSFComposition()
+			in.applyTSFComposition(true)
+		}
 	}
 	if in.re != nil && in.editable() && (c.Disabled || c.Readonly) {
 		in.syncFromRichEdit()
@@ -1840,6 +1849,7 @@ func (in *textInput) configure(c *driver.InputConfig) {
 				// ImmAssociateContextEx changed the window's IME association;
 				// re-assert focus on RichEdit so TSF tracks this control again.
 				in.re.focusLose()
+				in.applyTSFComposition(true)
 				in.re.focusGain(in.w.imeState.enabled)
 			}
 		}
@@ -2336,8 +2346,10 @@ func (w *window) richEditKey(in *textInput, re *richEditHost, vk uintptr, ctrl, 
 		}
 		return forward(wmKeyDown, vkDelete)
 	case vk == vkReturn:
-		if in.isComposing() {
+		if in.isComposing() || re.isComposing() {
 			w.notifyComposition(cpsComplete)
+			re.terminateTSFComposition()
+			in.applyTSFComposition(true)
 			return true
 		}
 		insert, blur := in.fs.Return(m.text, shift || alt)

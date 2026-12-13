@@ -24,23 +24,39 @@ var (
 	iidTfEditSession     = parseGUID("aa80e803-2021-11d2-93e0-0060b067b86e")
 	iidTfCompositionSink = parseGUID("a781718c-579a-4b15-a280-32b8577acc5e")
 
-	tsfTestSessionVtbl = [4]uintptr{
-		syscall.NewCallback(func(s *tsfTestSession, iid *guid, out *unsafe.Pointer) uintptr {
-			if *iid == iidUnknown || *iid == s.iid {
-				*out = unsafe.Pointer(s)
-				s.refs.Add(1)
-				return sOK
-			}
-			*out = nil
-			return eNoInterface
-		}),
-		syscall.NewCallback(func(s *tsfTestSession) uintptr { return uintptr(s.refs.Add(1)) }),
-		syscall.NewCallback(func(s *tsfTestSession) uintptr { return uintptr(s.refs.Add(-1)) }),
-		syscall.NewCallback(func(s *tsfTestSession, ec, _ uintptr) uintptr {
+	tsfTestQI = syscall.NewCallback(func(s *tsfTestSession, iid *guid, out *unsafe.Pointer) uintptr {
+		if out == nil {
+			return ePointer
+		}
+		if iid != nil && (*iid == iidUnknown || *iid == s.iid) {
+			*out = unsafe.Pointer(s)
+			s.refs.Add(1)
+			return sOK
+		}
+		*out = nil
+		return eNoInterface
+	})
+	tsfTestAddRef  = syscall.NewCallback(func(s *tsfTestSession) uintptr { return uintptr(s.refs.Add(1)) })
+	tsfTestRelease = syscall.NewCallback(func(s *tsfTestSession) uintptr { return uintptr(s.refs.Add(-1)) })
+
+	// Separate vtables so each method matches its exact COM argument count on 386 stdcall.
+	tsfTestEditSessionVtbl = [4]uintptr{
+		tsfTestQI,
+		tsfTestAddRef,
+		tsfTestRelease,
+		syscall.NewCallback(func(s *tsfTestSession, ec uintptr) uintptr {
 			if s.do == nil {
 				return sOK
 			}
 			return s.do(uint32(ec))
+		}),
+	}
+	tsfTestCompSinkVtbl = [4]uintptr{
+		tsfTestQI,
+		tsfTestAddRef,
+		tsfTestRelease,
+		syscall.NewCallback(func(s *tsfTestSession, ec, comp uintptr) uintptr {
+			return sOK
 		}),
 	}
 )
@@ -76,7 +92,7 @@ type tsfTestService struct {
 }
 
 func newTSFTestService() (*tsfTestService, error) {
-	s := &tsfTestService{sink: &tsfTestSession{vtbl: &tsfTestSessionVtbl, iid: iidTfCompositionSink}}
+	s := &tsfTestService{sink: &tsfTestSession{vtbl: &tsfTestCompSinkVtbl, iid: iidTfCompositionSink}}
 	s.pin.Pin(s.sink)
 	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFThreadMgr)), 0, clsctxInprocServer,
 		uintptr(unsafe.Pointer(&iidTfThreadMgr)), uintptr(unsafe.Pointer(&s.threadMgr))); failed(hr) || s.threadMgr == nil {
@@ -107,7 +123,7 @@ func (s *tsfTestService) edit(fn func(context *comObject, ec uint32) error) erro
 	}
 	defer context.release()
 	var err error
-	session := &tsfTestSession{vtbl: &tsfTestSessionVtbl, iid: iidTfEditSession}
+	session := &tsfTestSession{vtbl: &tsfTestEditSessionVtbl, iid: iidTfEditSession}
 	session.do = func(ec uint32) uintptr {
 		err = fn(context, ec)
 		return sOK

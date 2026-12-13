@@ -22,6 +22,7 @@ package windows
 
 import (
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unicode/utf16"
@@ -57,6 +58,9 @@ var (
 		syscall.NewCallback(tsfSinkRelease),
 		syscall.NewCallback(tsfSinkOnEndEdit),
 	}
+
+	tsfSinksMu sync.Mutex
+	tsfSinks   = map[*tsfSink]struct{}{}
 )
 
 // Methods of the TSF interfaces (msctf.h), after IUnknown's three.
@@ -149,7 +153,10 @@ type tsfSink struct {
 }
 
 func tsfSinkQueryInterface(s *tsfSink, iid *guid, out *unsafe.Pointer) uintptr {
-	if *iid == iidUnknown || *iid == iidTfTextEditSink {
+	if out == nil {
+		return ePointer
+	}
+	if iid != nil && (*iid == iidUnknown || *iid == iidTfTextEditSink) {
 		*out = unsafe.Pointer(s)
 		s.refs.Add(1)
 		return sOK
@@ -163,6 +170,9 @@ func tsfSinkAddRef(s *tsfSink) uintptr { return uintptr(s.refs.Add(1)) }
 func tsfSinkRelease(s *tsfSink) uintptr {
 	n := s.refs.Add(-1)
 	if n == 0 {
+		tsfSinksMu.Lock()
+		delete(tsfSinks, s)
+		tsfSinksMu.Unlock()
 		s.pin.Unpin()
 	}
 	return uintptr(n)
@@ -222,6 +232,9 @@ func (h *richEditHost) adviseTSF() {
 	s := &tsfSink{vtbl: &tsfSinkVtbl, host: h, context: context, source: source}
 	s.refs.Store(1)
 	s.pin.Pin(s)
+	tsfSinksMu.Lock()
+	tsfSinks[s] = struct{}{}
+	tsfSinksMu.Unlock()
 	if failed(source.call(sourceAdviseSink, uintptr(unsafe.Pointer(&iidTfTextEditSink)), uintptr(unsafe.Pointer(s)),
 		uintptr(unsafe.Pointer(&s.cookie)))) {
 		releaseAll(&source, &context)
@@ -239,11 +252,18 @@ func (h *richEditHost) unadviseTSF() {
 		return
 	}
 	h.tsf = nil
+	s.host = nil
 	s.source.call(sourceUnadviseSink, uintptr(s.cookie))
 	releaseAll(&s.source, &s.context)
 	s.attrs.release()
-	s.host = nil
 	tsfSinkRelease(s)
+}
+
+// isComposing reports whether an IMM32 or TSF composition is active on h,
+// including a TSF composition observed in OnEndEdit before wmTSFComposition
+// runs.
+func (h *richEditHost) isComposing() bool {
+	return h != nil && (h.composing || h.tsfCurrent != nil)
 }
 
 // terminateTSFComposition has the input method commit what it composes
@@ -324,6 +344,9 @@ func readTSFComposition(context *comObject, ec uint32, attrs tsfAttributes) *tsf
 		return nil
 	}
 	buf = buf[:min(int(got), len(buf))]
+	if len(buf) == 0 {
+		return nil
+	}
 	c := &tsfComposition{text: string(utf16.Decode(buf)), cursor: len(buf)}
 	if caret, ok := selectionCaret(context, ec); ok {
 		c.cursor = min(max(caret-start, 0), len(buf))
@@ -454,7 +477,7 @@ func (a tsfAttributes) at(prop *comObject, ec uint32, rng *comObject) (tfDisplay
 	}
 	atom := uint32(v.val[0])
 	var g guid
-	if failed(a.categories.call(categoryMgrGetGUID, uintptr(atom), uintptr(unsafe.Pointer(&g)))) {
+	if a.categories.call(categoryMgrGetGUID, uintptr(atom), uintptr(unsafe.Pointer(&g))) != sOK {
 		return da, false
 	}
 	var info *comObject
@@ -517,7 +540,7 @@ func (in *textInput) applyTSFComposition(ended bool) {
 	}
 	c, changed := re.takeTSFComposition()
 	if ended {
-		c, changed = nil, re.tsfComposing
+		c, changed = nil, changed || re.tsfComposing
 		re.tsfCurrent = nil
 	}
 	if !changed || re.composing && !re.tsfComposing {
@@ -527,6 +550,7 @@ func (in *textInput) applyTSFComposition(ended bool) {
 	in.syncFromRichEdit()
 	if c == nil {
 		if !re.tsfComposing {
+			in.reportRichEditText()
 			return
 		}
 		re.composing, re.tsfComposing = false, false

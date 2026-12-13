@@ -866,7 +866,7 @@ func (f *frame) paint(size core.Size) {
 			font := f.fonts[0][0]
 			w := d.MeasureText(text, font)
 			d.SetFillColor(bg).FillRect(x, y, w, ch)
-			if f.clauses == nil {
+			if len(f.clauses) == 0 {
 				d.SetFillColor(cursorColor).FillText(text, x, y+base, font)
 				d.FillRect(x, y+ch-1, w, 1)
 			} else {
