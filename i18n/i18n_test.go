@@ -221,3 +221,22 @@ func TestWithHourCycle(t *testing.T) {
 		t.Errorf("a tag with its own extension became %q", got)
 	}
 }
+
+// TestZeroCatalog: a zero Catalog reads as empty through every
+// accessor, Source included, like Languages and Match already do.
+func TestZeroCatalog(t *testing.T) {
+	c := &i18n.Catalog{}
+	if got := c.Source(); got != "" {
+		t.Errorf("zero Source() = %q, want empty", got)
+	}
+	if got := c.Languages(); len(got) != 0 {
+		t.Errorf("zero Languages() = %v, want empty", got)
+	}
+	if got := c.Match("en"); got != "" {
+		t.Errorf("zero Match(en) = %q, want empty", got)
+	}
+	c.Add("en")
+	if got := c.Source(); got != "en" {
+		t.Errorf("Source() after Add = %q, want en", got)
+	}
+}

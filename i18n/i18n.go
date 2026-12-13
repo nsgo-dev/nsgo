@@ -29,8 +29,16 @@ func NewCatalog(source string, translations ...string) *Catalog {
 	return &Catalog{langs: append([]string{source}, translations...)}
 }
 
-// Source returns the language the catalog is written in.
-func (c *Catalog) Source() string { return c.langs[0] }
+// Source returns the language the catalog is written in, or ""
+// for a catalog with no languages yet.
+func (c *Catalog) Source() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.langs) == 0 {
+		return ""
+	}
+	return c.langs[0]
+}
 
 // Languages returns the catalog's languages, the source's first.
 func (c *Catalog) Languages() []string {
