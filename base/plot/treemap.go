@@ -177,22 +177,26 @@ type treePose []treeSpot
 
 func (p treePose) same(o treePose) bool { return slices.Equal(p, o) }
 
-func (p treePose) find(id string) (treeSpot, bool) {
+// byID indexes the pose by id, first spot wins, as a linear find
+// would return it.
+func (p treePose) byID() map[string]treeSpot {
+	by := make(map[string]treeSpot, len(p))
 	for _, s := range p {
-		if s.id == id {
-			return s, true
+		if _, ok := by[s.id]; !ok {
+			by[s.id] = s
 		}
 	}
-	return treeSpot{}, false
+	return by
 }
 
 // lerp is the pose drawn t of the way from this one to to, its nodes known
 // by their ids: new ones growing, gone ones shrinking.
 func (p treePose) lerp(to treePose, t float32) treePose {
 	mix := func(a, b float32) float32 { return a + (b-a)*t }
+	byID, toByID := p.byID(), to.byID()
 	out := make(treePose, 0, len(to))
 	for _, b := range to {
-		a, ok := p.find(b.id)
+		a, ok := byID[b.id]
 		if !ok {
 			out = append(out, b.scaled(t))
 			continue
@@ -207,7 +211,7 @@ func (p treePose) lerp(to treePose, t float32) treePose {
 		out = append(out, s)
 	}
 	for _, a := range p {
-		if _, ok := to.find(a.id); !ok {
+		if _, ok := toByID[a.id]; !ok {
 			out = append(out, a.scaled(1-t))
 		}
 	}
@@ -450,7 +454,7 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 				}
 			})
 		})}
-	children = append(children, t.labels(plot, moves, tree, rootCount, dim, opacity)...)
+	children = append(children, t.labels(cx, plot, moves, tree, rootCount, dim, opacity)...)
 	if hover := (part{Class: t.HoverClass, Style: t.HoverStyle, Fn: t.HoverStyleFunc}); !plot.noHover && hover.Set() {
 		h := plot.hoverPlace(cx, func(row int) (core.Bounds, bool) {
 			l := laid.Get()
@@ -472,8 +476,10 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 func (t Treemap) draw(d *core.Drawing, plot *plotState, layer treeLayer, m moveState[treePose], progress core.AnimatedNode,
 	roots int, dim float32, opacity func(f, l core.AnimatedNode) num) {
 	var q core.AnimatedNode
+	var fromByID, toByID map[string]treeSpot
 	if m.moving {
 		q = progress
+		fromByID, toByID = m.from.byID(), m.to.byID()
 	}
 	appearing := plot.appearing.Get()
 	paint := func(c core.Color) core.Paint { return paintOf(c, core.PaintCurrentColor) }
@@ -487,7 +493,7 @@ func (t Treemap) draw(d *core.Drawing, plot *plotState, layer treeLayer, m moveS
 		case q != nil && gone:
 			b = spot.scaled(0).rect
 		case q != nil:
-			if was, had = m.from.find(spot.id); had {
+			if was, had = fromByID[spot.id]; had {
 				a = was.rect
 			} else {
 				a = spot.scaled(0).rect
@@ -538,7 +544,7 @@ func (t Treemap) draw(d *core.Drawing, plot *plotState, layer treeLayer, m moveS
 	// Then those that are gone, shrinking away.
 	if q != nil {
 		for _, s := range m.from {
-			if _, ok := m.to.find(s.id); !ok {
+			if _, ok := toByID[s.id]; !ok {
 				one(s, true)
 			}
 		}
@@ -553,7 +559,7 @@ type treeLabelKey struct {
 
 // labels is the labels of the nodes of the pose shown that have one: a leaf
 // with a name, a group with a band and a name.
-func (t Treemap) labels(plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
+func (t Treemap) labels(cx *core.Scope, plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
 	rootCount *core.Memo[int], dim float32, opacity func(f, l core.AnimatedNode) num) []core.Node {
 	if t.Label == nil && t.GroupLabel == nil {
 		return nil
@@ -569,9 +575,24 @@ func (t Treemap) labels(plot *plotState, moves *moves[treePose], tree *core.Memo
 		}
 		return out
 	}
+	// Spot indexes shared by every label: built once per pose, so a
+	// label's lookup is O(1) instead of a scan of the whole pose.
+	toSpots := core.NewMemoFunc(cx, func() map[treeLabelKey]treeSpot {
+		by := make(map[treeLabelKey]treeSpot)
+		for _, s := range moves.now().to {
+			k := treeLabelKey{s.row, s.group}
+			if _, ok := by[k]; !ok {
+				by[k] = s
+			}
+		}
+		return by
+	}, nil)
+	fromSpots := core.NewMemoFunc(cx, func() map[string]treeSpot {
+		return moves.now().from.byID()
+	}, nil)
 	return []core.Node{core.Each(keys, func(k treeLabelKey) treeLabelKey { return k },
 		func(cx *core.Scope, item func() treeLabelKey, _ func() int) core.Node {
-			return t.label(cx, plot, moves, tree, rootCount, item(), dim, opacity)
+			return t.label(cx, plot, moves, tree, rootCount, toSpots, fromSpots, item(), dim, opacity)
 		})}
 }
 
@@ -579,15 +600,12 @@ func (t Treemap) labels(plot *plotState, moves *moves[treePose], tree *core.Memo
 // band, at its place, riding its node through Motion.Update, its lines shown
 // where they fit.
 func (t Treemap) label(cx *core.Scope, plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
-	rootCount *core.Memo[int], key treeLabelKey, dim float32, opacity func(f, l core.AnimatedNode) num) core.Node {
+	rootCount *core.Memo[int], toSpots *core.Memo[map[treeLabelKey]treeSpot], fromSpots *core.Memo[map[string]treeSpot],
+	key treeLabelKey, dim float32, opacity func(f, l core.AnimatedNode) num) core.Node {
 	row, group := key.row, key.group
 	spot := func() (treeSpot, bool) {
-		for _, s := range moves.now().to {
-			if s.row == row && s.group == group {
-				return s, true
-			}
-		}
-		return treeSpot{}, false
+		s, ok := toSpots.Get()[treeLabelKey{row, group}]
+		return s, ok
 	}
 	band := func(s treeSpot) [4]float32 {
 		if group {
@@ -610,7 +628,7 @@ func (t Treemap) label(cx *core.Scope, plot *plotState, moves *moves[treePose], 
 		}
 		b, a := band(at), band(at)
 		if m := moves.now(); m.moving {
-			if was, had := m.from.find(at.id); had {
+			if was, had := fromSpots.Get()[at.id]; had {
 				a = band(was)
 			}
 		}
@@ -654,7 +672,8 @@ func (t Treemap) label(cx *core.Scope, plot *plotState, moves *moves[treePose], 
 	}
 	// A node new to the layout fades in as it grows.
 	if m := core.Untracked(cx, func() moveState[treePose] { return moves.now() }); m.moving {
-		if _, had := m.from.find(s0.id); !had {
+		had := core.Untracked(cx, func() bool { _, ok := fromSpots.Get()[s0.id]; return ok })
+		if !had {
 			join(moves.progress)
 		}
 	}
