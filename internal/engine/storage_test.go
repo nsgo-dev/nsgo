@@ -47,12 +47,17 @@ func TestAppDirs(t *testing.T) {
 		t.Errorf("Android runtime paths: data %q, cache %q, logs %q", data, cache, logs)
 	}
 	// The XDG Base Directory specification ignores a relative path, which would follow the directory the app starts in, and so does a relative HOME.
-	rel := map[string]string{"HOME": "/h", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "./cache", "XDG_STATE_HOME": "state"}
+	rel := map[string]string{"HOME": "/h", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "./cache", "XDG_STATE_HOME": "../state"}
 	if data, cache, logs := appDirs("linux", "dev.app", func(k string) string { return rel[k] }); data != filepath.FromSlash("/h/.local/share/dev.app") || cache != filepath.FromSlash("/h/.cache/dev.app") || logs != filepath.FromSlash("/h/.local/state/dev.app") {
 		t.Errorf("relative XDG directories: %q, %q, %q", data, cache, logs)
 	}
 	if data, cache, logs := appDirs("linux", "dev.app", func(k string) string { return map[string]string{"HOME": "h"}[k] }); data != "" || cache != "" || logs != "" {
 		t.Errorf("a relative home: %q, %q, %q", data, cache, logs)
+	}
+	// An absolute XDG directory still applies when HOME is relative; only those falling back to HOME are empty.
+	absWithRelHome := map[string]string{"HOME": "h", "XDG_DATA_HOME": "/data", "XDG_CACHE_HOME": "../cache"}
+	if data, cache, logs := appDirs("linux", "dev.app", func(k string) string { return absWithRelHome[k] }); data != filepath.FromSlash("/data/dev.app") || cache != "" || logs != "" {
+		t.Errorf("relative home with absolute XDG_DATA_HOME: %q, %q, %q", data, cache, logs)
 	}
 	env["XDG_STATE_HOME"] = "/state"
 	for id, want := range map[string]string{"dev.app": "/state/dev.app", "default": "/state/default", "": "/state/default"} {

@@ -54,10 +54,8 @@ func appDirs(goos, id string, env func(string) string) (data, cache, logs string
 		data, cache = env("APPDATA"), env("LOCALAPPDATA")
 	default:
 		// The XDG Base Directory specification has a relative path, which would follow the directory the app starts in, ignored, as is a relative HOME.
-		if !filepath.IsAbs(home) {
-			home = ""
-		}
-		data, cache, logs = absolute(env("XDG_DATA_HOME")), absolute(env("XDG_CACHE_HOME")), absolute(env("XDG_STATE_HOME"))
+		home = absolutePOSIX(home)
+		data, cache, logs = absolutePOSIX(env("XDG_DATA_HOME")), absolutePOSIX(env("XDG_CACHE_HOME")), absolutePOSIX(env("XDG_STATE_HOME"))
 		if data == "" {
 			data = under(home, ".local/share")
 		}
@@ -81,9 +79,11 @@ func appDirs(goos, id string, env func(string) string) (data, cache, logs string
 	return data, cache, logs
 }
 
-// absolute is path, or "" where it is relative.
-func absolute(path string) string {
-	if !filepath.IsAbs(path) {
+// absolutePOSIX is path, or "" where it is not an absolute POSIX path.
+// Using POSIX rules rather than filepath.IsAbs keeps appDirs("linux", ...)
+// independent of the host OS when tested on Windows.
+func absolutePOSIX(path string) string {
+	if !strings.HasPrefix(path, "/") {
 		return ""
 	}
 	return path
