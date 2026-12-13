@@ -337,3 +337,67 @@ func skipWithoutPlayer(t *testing.T, err error) {
 		t.Skip(err)
 	}
 }
+
+// TestVideoPrerollsWhenItsSourceStartsBeforeItsDecoder holds the thread that takes a playbin3 to PAUSED right after uridecodebin3 has started its source, as a busy machine does now and then. uridecodebin3 brings its decodebin3 to PAUSED only after that (gstreamer#5450): unless videoSourceAdded moves decodebin3 first, the source's stream reaches a decodebin3 still in READY and the pipeline never prerolls.
+func TestVideoPrerollsWhenItsSourceStartsBeforeItsDecoder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("plays a video")
+	}
+	if !bindVideoGST() {
+		t.Skip("GstPlay or scaletempo is not installed")
+	}
+	path := filepath.Join(t.TempDir(), "preroll.webm")
+	if err := os.WriteFile(path, videoRateClip, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var filenameToURI func(*byte, uintptr, uintptr) uintptr
+	purego.RegisterLibFunc(&filenameToURI, glibLib, "g_filename_to_uri")
+	const (
+		paused       = 3 // GST_STATE_PAUSED
+		null         = 1 // GST_STATE_NULL
+		stateSuccess = 1 // GST_STATE_CHANGE_SUCCESS
+		iteratorOK   = 1 // GST_ITERATOR_OK
+	)
+	uri := filenameToURI(cstr(path), 0, 0)
+	defer gFree(uri)
+	pipeline := videoGST.element(cstr("playbin3"), nil)
+	if pipeline == 0 {
+		t.Skip("GStreamer has no playbin3")
+	}
+	videoGST.refSink(pipeline)
+	defer func() {
+		videoGST.setState(pipeline, null)
+		gObjectUnref(pipeline)
+	}()
+	videoGST.setObject(pipeline, cstr("uri"), uri,
+		cstr("video-sink"), videoGST.element(cstr("fakesink"), nil),
+		cstr("audio-sink"), videoGST.element(cstr("fakesink"), nil), uintptr(0))
+	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
+
+	// uridecodebin3 announces its current URI once it has started the source, before GstBin moves its children to PAUSED: hold the state change there, after the source's state lock is released.
+	var held atomic.Int32
+	hold := purego.NewCallback(func(bin, _, _ uintptr) {
+		var state, pending int32
+		if videoGST.elementState(bin, &state, &pending, 0); pending == paused && held.Add(1) == 1 {
+			time.Sleep(300 * time.Millisecond)
+		}
+	})
+	children := videoGST.children(pipeline)
+	var child gValue
+	for videoGST.nextChild(children, &child) == iteratorOK {
+		if e := videoGST.valueObject(&child); goString(videoGST.typeName(e)) == "GstURIDecodeBin3" {
+			gSignalConnect(e, "notify::current-uri", hold, 0)
+		}
+	}
+	videoGST.unsetValue(&child)
+	videoGST.freeChildren(children)
+
+	videoGST.setState(pipeline, paused)
+	var state, pending int32
+	if ret := videoGST.elementState(pipeline, &state, &pending, uint64(10*time.Second)); ret != stateSuccess || state != paused {
+		t.Fatalf("the pipeline did not preroll: get_state returned %d, state %d, pending %d", ret, state, pending)
+	}
+	if held.Load() == 0 {
+		t.Fatal("uridecodebin3 never announced its URI on its way to PAUSED, so the state change was never held")
+	}
+}

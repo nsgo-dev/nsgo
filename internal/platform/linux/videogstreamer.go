@@ -56,6 +56,15 @@ var videoGST struct {
 	findSource    func(uintptr, uintptr) uintptr
 	destroySource func(uintptr)
 	elementState  func(uintptr, *int32, *int32, uint64) int32
+
+	sourceAdded  uintptr
+	setState     func(uintptr, int32) int32
+	children     func(uintptr) uintptr
+	nextChild    func(uintptr, *gValue) int32
+	freeChildren func(uintptr)
+	valueObject  func(*gValue) uintptr
+	unsetValue   func(*gValue)
+	typeName     func(uintptr) uintptr
 }
 
 var (
@@ -92,6 +101,8 @@ func bindVideoGST() bool {
 					"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
 					"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
 					"gst_buffer_extract_dup": &videoGST.extract, "gst_element_get_state": &videoGST.elementState,
+					"gst_element_set_state": &videoGST.setState, "gst_bin_iterate_elements": &videoGST.children,
+					"gst_iterator_next": &videoGST.nextChild, "gst_iterator_free": &videoGST.freeChildren,
 				}},
 				{"libgstapp-1.0.so.0", map[string]any{
 					"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
@@ -131,6 +142,9 @@ func bindVideoGST() bool {
 			purego.RegisterLibFunc(&videoGST.runDispose, gobjectLib, "g_object_run_dispose")
 			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
 			purego.RegisterLibFunc(&videoGST.destroySource, glibLib, "g_source_destroy")
+			purego.RegisterLibFunc(&videoGST.valueObject, gobjectLib, "g_value_get_object")
+			purego.RegisterLibFunc(&videoGST.unsetValue, gobjectLib, "g_value_unset")
+			purego.RegisterLibFunc(&videoGST.typeName, gobjectLib, "g_type_name_from_instance")
 			purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
 			purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
 			purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
@@ -155,6 +169,7 @@ func bindVideoGST() bool {
 			videoGST.end = newCallback(videoStreamEnd)
 			videoGST.buffer = newCallback(videoStreamBuffer)
 			videoGST.mediaError = newCallback(videoStreamError)
+			videoGST.sourceAdded = newCallback(videoSourceAdded)
 
 			base := streamType()
 			var layout gTypeQuery
@@ -242,6 +257,7 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 	}
 	videoGST.refSink(p.sink)
 	videoGST.setObject(pipeline, cstr("video-sink"), p.sink, uintptr(0))
+	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
 	p.stream = gObjectNew(videoGST.streamType, nil)
 	gstVideos[p.stream] = p
 	// GtkMediaStream and the play signal adapter both use the GTK main context. Register before setting the URI or prerolling.
@@ -358,6 +374,37 @@ func settleGSTPlay(play uintptr) {
 		}
 	}
 	videoGST.elementState(pipeline, &state, &pending, prerollNanos)
+}
+
+// videoSourceAdded runs on the thread that changes the pipeline's state when an element joins one of its bins. When uridecodebin3 adds its urisourcebin, it brings its decodebin3 to PAUSED first.
+//
+// uridecodebin3 starts its source on its way to PAUSED before its decodebin3 leaves READY, which it reaches only once uridecodebin3 hands the state change to GstBin (gstreamer#5450, in every release through 1.28). A thread that is descheduled in between lets the source's streaming thread link it to decodebin3 and send its stream collection first: decodebin3 then adds an identity element in READY, which refuses the first events and buffers as flushing, so the source pauses for good, the pipeline never prerolls, and nothing reports an error. A video then never loads, which a busy machine does now and then. decodebin3 goes to PAUSED in this transition anyway, so it gets there before its source starts instead.
+func videoSourceAdded(_, bin, element, _ uintptr) {
+	if goString(videoGST.typeName(element)) != "GstURISourceBin" || goString(videoGST.typeName(bin)) != "GstURIDecodeBin3" {
+		return
+	}
+	const (
+		paused     = 3 // GST_STATE_PAUSED
+		iteratorOK = 1 // GST_ITERATOR_OK
+	)
+	var state, pending int32
+	if videoGST.elementState(bin, &state, &pending, 0); state < paused && pending < paused {
+		return
+	}
+	children := videoGST.children(bin)
+	defer videoGST.freeChildren(children)
+	var child gValue
+	defer videoGST.unsetValue(&child)
+	for videoGST.nextChild(children, &child) == iteratorOK {
+		decoder := videoGST.valueObject(&child)
+		if goString(videoGST.typeName(decoder)) != "GstDecodebin3" {
+			continue
+		}
+		if videoGST.elementState(decoder, &state, &pending, 0); state < paused && pending < paused {
+			videoGST.setState(decoder, paused)
+		}
+		return
+	}
 }
 
 func videoSnapshot(stream, snap uintptr, width, height float64) {
