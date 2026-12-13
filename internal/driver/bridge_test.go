@@ -148,3 +148,31 @@ func TestDataSyncDisconnectDuringReport(t *testing.T) {
 		t.Errorf("reports across host disconnect = %v, want A B disconnect", got)
 	}
 }
+
+func TestBridgeQueuePanicRecovery(t *testing.T) {
+	var q bridgeQueue
+	q.push([]byte("A"))
+	q.push([]byte("B"))
+
+	var got []string
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		q.set(func(msg []byte) {
+			got = append(got, string(msg))
+			if string(msg) == "A" {
+				panic("boom")
+			}
+		})
+	}()
+	if recovered != "boom" {
+		t.Fatalf("recover = %v, want boom", recovered)
+	}
+
+	// The queue must not stay wedged in draining state, and any leftover backlog
+	// must still be delivered ahead of newly pushed messages.
+	q.push([]byte("C"))
+	if !slices.Equal(got, []string{"A", "B", "C"}) {
+		t.Errorf("delivered after panic = %v, want A B C", got)
+	}
+}

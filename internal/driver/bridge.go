@@ -44,6 +44,11 @@ func (q *bridgeQueue) pushLocked(msg []byte) {
 		q.pending = append(q.pending, msg)
 		return
 	}
+	if len(q.pending) != 0 {
+		q.pending = append(q.pending, msg)
+		q.drainLocked(q.popLocked())
+		return
+	}
 	q.drainLocked(msg)
 }
 
@@ -51,11 +56,21 @@ func (q *bridgeQueue) pushLocked(msg []byte) {
 // Check the handler again after each call in case it changed while unlocked.
 func (q *bridgeQueue) drainLocked(msg []byte) {
 	q.draining = true
+	locked := true
+	defer func() {
+		if !locked {
+			q.Lock()
+			q.draining = false
+			q.Unlock()
+		}
+	}()
 	for {
 		fn := q.handler
+		locked = false
 		q.Unlock()
 		fn(msg)
 		q.Lock()
+		locked = true
 		if q.handler == nil || len(q.pending) == 0 {
 			break
 		}
