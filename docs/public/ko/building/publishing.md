@@ -73,10 +73,11 @@ updates:
 피드를 병합하거나 파일을 업로드하기 전에 `direct` 릴리스 하나를 오프라인으로 확인합니다. `updates.key`로 설치 프로그램의 서명을 검증하고 URL과 SHA-256 체크섬을 확인합니다. 파일이나 서명이 누락되면 검사에 실패합니다.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-`-target`을 생략하면 `build.targets`에서 appcast를 생성하도록 설정된 대상을 확인합니다. `-output`과 `-release-channel`은 빌드할 때와 같은 값을 사용하세요. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
+`nsgo build`에서 재정의한 값을 그대로 사용하세요. `-name`, `-id`, `-output`, `-release-channel`을 지정했다면 같은 값을 전달합니다. 기본적으로 `build.targets`에서 appcast를 생성하는 대상을 검사합니다. `-target`에 지정한 대상은 같은 명령의 `-skip-installers`로 해당 시스템을 제외한 경우에만 건너뜁니다. 건너뛴 대상은 `skipped`에 표시됩니다. 검사 대상이 없으면 실패합니다. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
 
 ### 릴리스 채널과 단계적 배포
 

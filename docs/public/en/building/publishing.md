@@ -74,10 +74,11 @@ updates:
 Before merging feeds or uploading files, verify one `direct` release offline. The check uses `updates.key` to verify installer signatures and checks URLs and SHA-256 checksums. Missing or unsigned updates fail the check.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Omit `-target` to check the targets in `build.targets` configured to write appcasts. Match `-output` and `-release-channel` to the build. Pass `-previous-build` to require a newer build number (or version if unnumbered).
+Use the same overrides as `nsgo build`, including `-name`, `-id`, `-output` and `-release-channel` if set. By default the check covers the appcast targets in `build.targets`. Every explicit `-target` is required unless the same command excludes its system with `-skip-installers`. The report lists skipped targets under `skipped`. An empty selection fails. `-previous-build` requires a newer build number or, for unnumbered builds, a newer version.
 
 ### Release channels and phased rollouts
 

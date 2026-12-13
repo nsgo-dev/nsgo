@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/appcast"
@@ -22,9 +23,8 @@ import (
 // that happened to make it to this machine.
 func preflightUpdates(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("publish preflight updates", flag.ContinueOnError)
-	targets := stringFlag(fs, "target", "comma-separated direct release targets (default: appcast targets in build.targets)")
-	output := fs.String("output", "", "build output directory containing releases (default: build.output)")
-	channel := fs.String("release-channel", "", "release stream used at build time, such as beta")
+	app := bindAppFlags(fs)
+	release := bindReleaseFlags(fs)
 	previous := fs.String("previous-build", "", "require an increase over this prior build number or version")
 	asJSON := fs.Bool("json", false, "write results as JSON")
 	if err := parseCommand(fs, args, 1); err != nil {
@@ -34,34 +34,37 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := app.apply(p); err != nil {
+		return err
+	}
+	release.apply(p)
 	if p.channel() != channelDirect {
 		return fmt.Errorf("updates preflight requires a direct release, got %s", p.channel())
 	}
-	if *output != "" {
-		p.Build.Output = p.resolve(*output)
-	}
-	p.releaseChannel = *channel
-	requested := p.Build.Targets
-	if targets.set {
-		requested, err = expandTargets(strings.Split(targets.value, ","))
-		if err != nil {
-			return err
-		}
+	requested, err := expandTargets(p.Build.Targets)
+	if err != nil {
+		return err
 	}
 
 	result := struct {
 		Passed  bool     `json:"passed"`
 		Build   string   `json:"build"`
 		Targets []string `json:"targets"`
+		Skipped []string `json:"skipped,omitempty"`
 		Errors  []string `json:"errors,omitempty"`
 	}{Build: p.BundleVersion()}
 	if *previous != "" && appcast.Compare(result.Build, *previous) <= 0 {
 		result.Errors = append(result.Errors, fmt.Sprintf("build %s is not newer than %s", result.Build, *previous))
 	}
 	for _, target := range requested {
-		if !feedTarget(target) || (!strings.HasPrefix(target, "android_") && !p.installers(target)) {
-			if targets.set {
+		system, _, _ := strings.Cut(target, "_")
+		if !feedTarget(target) || (system != "android" && !p.installers(target)) {
+			// An explicit target is required unless the same command
+			// explicitly skips installers for its system.
+			if release.targets.set && !slices.Contains(release.skip.value, system) {
 				result.Errors = append(result.Errors, target+": no direct update installer configured")
+			} else {
+				result.Skipped = append(result.Skipped, target)
 			}
 			continue
 		}
@@ -71,16 +74,23 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 		}
 	}
 	if len(result.Targets) == 0 && len(result.Errors) == 0 {
-		result.Errors = append(result.Errors, "no direct update targets in build.targets")
+		result.Errors = append(result.Errors, "no direct update targets selected")
 	}
 	result.Passed = len(result.Errors) == 0
 	if *asJSON {
 		if err := writePreflightJSON(stdout, result); err != nil {
 			return err
 		}
-	} else if result.Passed {
-		_, err = fmt.Fprintf(stdout, "Verified signed updates for build %s: %s\n", result.Build, strings.Join(result.Targets, ", "))
-		return err
+	} else {
+		if len(result.Skipped) != 0 {
+			if _, err := fmt.Fprintf(stdout, "Skipped: %s\n", strings.Join(result.Skipped, ", ")); err != nil {
+				return err
+			}
+		}
+		if result.Passed {
+			_, err = fmt.Fprintf(stdout, "Verified signed updates for build %s: %s\n", result.Build, strings.Join(result.Targets, ", "))
+			return err
+		}
 	}
 	if !result.Passed {
 		return errors.New(strings.Join(result.Errors, "\n"))

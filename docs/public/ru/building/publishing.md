@@ -73,10 +73,11 @@ updates:
 Перед объединением лент или загрузкой файлов проверьте один выпуск `direct` без доступа к сети. Команда проверяет подписи установщиков с помощью `updates.key`, а также URL и контрольные суммы SHA-256. Если нет файла или подписи, проверка завершается ошибкой.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Без `-target` проверяются цели из `build.targets`, для которых настроено создание appcast. Укажите те же `-output` и `-release-channel`, что и при сборке. С `-previous-build` номер сборки должен увеличиться. Если номера нет, сравниваются версии.
+Повторите параметры `nsgo build`, включая `-name`, `-id`, `-output` и `-release-channel`, если они заданы. По умолчанию проверяются цели из `build.targets`, для которых создаётся appcast. Каждая цель из `-target` обязательна, если в той же команде её система не исключена через `-skip-installers`. Поле `skipped` перечисляет пропущенные цели. Если проверять нечего, команда завершается ошибкой. С `-previous-build` номер сборки должен увеличиться. Если номера нет, сравниваются версии.
 
 ### Каналы выпуска и поэтапные выпуски
 

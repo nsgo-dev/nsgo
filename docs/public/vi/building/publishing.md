@@ -73,10 +73,11 @@ updates:
 Trước khi gộp các nguồn cấp hoặc tải tệp lên, hãy kiểm tra ngoại tuyến từng bản phát hành `direct`. Lệnh dùng `updates.key` để xác minh chữ ký của bộ cài đặt, đồng thời kiểm tra URL và tổng kiểm SHA-256. Nếu thiếu tệp hoặc chữ ký, lệnh sẽ báo lỗi.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Nếu bỏ qua `-target`, lệnh kiểm tra các đích trong `build.targets` được cấu hình để tạo appcast. Dùng cùng giá trị `-output` và `-release-channel` như khi dựng. Thêm `-previous-build` để yêu cầu số bản dựng lớn hơn hoặc phiên bản mới hơn nếu không có số bản dựng.
+Dùng lại các giá trị đã truyền cho `nsgo build`, kể cả `-name`, `-id`, `-output` và `-release-channel` nếu đã đặt. Mặc định, lệnh kiểm tra các đích tạo appcast trong `build.targets`. Mọi đích chỉ định bằng `-target` đều bắt buộc trừ khi hệ thống tương ứng bị loại bằng `-skip-installers` trong cùng lệnh. `skipped` liệt kê các đích đã bỏ qua. Phép kiểm tra thất bại nếu không còn đích nào. Thêm `-previous-build` để yêu cầu số bản dựng lớn hơn hoặc phiên bản mới hơn nếu không có số bản dựng.
 
 ### Kênh phát hành và phát hành theo giai đoạn
 

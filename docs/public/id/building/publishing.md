@@ -73,10 +73,11 @@ updates:
 Sebelum menggabungkan umpan atau mengunggah berkas, periksa satu rilis `direct` secara luring. Perintah ini memverifikasi tanda tangan penginstal dengan `updates.key` serta memeriksa URL dan checksum SHA-256. Pemeriksaan gagal jika ada berkas atau tanda tangan yang hilang.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Tanpa `-target`, perintah memeriksa target di `build.targets` yang dikonfigurasi untuk menghasilkan appcast. Samakan `-output` dan `-release-channel` dengan nilai saat build. Gunakan `-previous-build` untuk mewajibkan nomor build yang lebih tinggi atau versi yang lebih baru jika build tidak bernomor.
+Gunakan nilai yang sama dengan `nsgo build`, termasuk `-name`, `-id`, `-output`, dan `-release-channel` jika ditetapkan. Secara default, perintah memeriksa target di `build.targets` yang menghasilkan appcast. Setiap target yang disebutkan di `-target` wajib diperiksa kecuali jika sistemnya dikecualikan dengan `-skip-installers` pada perintah yang sama. `skipped` mencantumkan target yang dilewati. Pemeriksaan gagal jika tidak ada target tersisa. Gunakan `-previous-build` untuk mewajibkan nomor build yang lebih tinggi atau versi yang lebih baru jika build tidak bernomor.
 
 ### Kanal rilis dan rilis bertahap
 

@@ -73,10 +73,11 @@ updates:
 フィードの統合やファイルのアップロードの前に、`direct` リリースを 1 件ずつオフラインで確認します。`updates.key` でインストーラーの署名を検証し、URL と SHA-256 チェックサムを照合します。ファイルまたは署名が欠けていると失敗します。
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-`-target` を省略すると、`build.targets` のうち appcast を生成する設定のターゲットを確認します。`-output` と `-release-channel` はビルド時と同じ値にします。`-previous-build` を指定すると、ビルド番号（未設定の場合はバージョン）が上がっていることも確認します。
+`nsgo build` で上書きした値を使います。`-name`、`-id`、`-output`、`-release-channel` も指定した場合は同じ値にします。既定では `build.targets` のうち appcast を生成するターゲットを確認します。`-target` で明示したターゲットは、同じコマンドの `-skip-installers` で対象 OS を除外しない限り必須です。除外されたターゲットは `skipped` に表示されます。確認対象がなければ失敗します。`-previous-build` を指定すると、ビルド番号（未設定の場合はバージョン）が上がっていることも確認します。
 
 ### リリースチャンネルと段階的配信
 

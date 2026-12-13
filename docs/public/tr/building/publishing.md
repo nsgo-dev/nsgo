@@ -73,10 +73,11 @@ updates:
 Akışları birleştirmeden veya dosyaları yüklemeden önce tek bir `direct` sürümünü çevrimdışı denetleyin. Komut, yükleyici imzalarını `updates.key` ile doğrular, URL’leri ve SHA-256 sağlama toplamlarını denetler. Dosya veya imza eksikse denetim başarısız olur.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-`-target` belirtilmezse `build.targets` içinde appcast oluşturacak şekilde yapılandırılan hedefler denetlenir. Derlemedeki `-output` ve `-release-channel` değerlerini kullanın. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
+`nsgo build` için belirttiğiniz değerleri kullanın. Ayarladıysanız `-name`, `-id`, `-output` ve `-release-channel` değerlerini de aktarın. Varsayılan olarak `build.targets` içinde appcast üreten hedefler denetlenir. `-target` ile belirtilen her hedef, aynı komutta sistemi `-skip-installers` ile hariç tutulmadıkça zorunludur. Atlanan hedefler `skipped` alanında listelenir. Hedef kalmazsa denetim başarısız olur. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
 
 ### Yayın kanalları ve aşamalı dağıtımlar
 

@@ -106,6 +106,8 @@ Linux cannot tell a distribution's package from a downloaded one, so its package
 
 ## Direct release preflight
 
+Build and preflight share the app identity, version and release flags in `cmd/nsgo/flags.go`. Preflight applies them before selecting the distribution channel, expanding targets and comparing builds. An explicit `-target` requires a feed for each target unless the command explicitly excludes its system with `-skip-installers`. This catches an omitted `-installers` override even when another target, such as Android, passes. With no target override, the check follows the configured appcast targets. Both forms report skips and fail if no target remains.
+
 Before merging feeds or uploading, `nsgo publish preflight updates` checks one local release against the project's expected installers, including every configured Linux format. The tool and runtime share the XML fields and version ordering in `internal/appcast`. The tool examines every item before client-side channel, rollout or latest-build selection could hide a mismatch. It verifies both SHA-256 sidecars and the Ed25519 signature of each local installer with the public key, even on Linux and Android where unsigned builds can fall back to a web page. It never fetches a feed or runs an installer.
 
 ## Verification

@@ -73,10 +73,11 @@ updates:
 Avant de fusionner les flux ou de téléverser les fichiers, vérifiez hors ligne une seule version `direct`. La commande vérifie les signatures des installateurs avec `updates.key`, les URL et les sommes de contrôle SHA-256. Tout fichier ou signature manquant entraîne un échec.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Sans `-target`, la commande vérifie les cibles de `build.targets` configurées pour produire des appcasts. Reprenez les valeurs de `-output` et `-release-channel` de la compilation. Avec `-previous-build`, le numéro de build doit augmenter ou, à défaut, la version.
+Reprenez les valeurs fournies à `nsgo build`, y compris `-name`, `-id`, `-output` et `-release-channel` le cas échéant. Par défaut, la commande vérifie les cibles de `build.targets` qui produisent des appcasts. Chaque cible indiquée par `-target` est exigée sauf si la même commande exclut son système via `-skip-installers`. `skipped` indique les cibles ignorées. La vérification échoue si aucune cible ne reste. Avec `-previous-build`, le numéro de build doit augmenter ou, à défaut, la version.
 
 ### Canaux de publication et déploiements progressifs
 

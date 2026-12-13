@@ -73,10 +73,11 @@ updates:
 Antes de mesclar os feeds ou enviar os arquivos, verifique uma única versão `direct` offline. O comando verifica as assinaturas dos instaladores com `updates.key`, as URLs e as somas de verificação SHA-256. Se faltar um arquivo ou uma assinatura, a verificação falha.
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-Sem `-target`, o comando verifica os alvos de `build.targets` configurados para gerar appcasts. Use os mesmos valores de `-output` e `-release-channel` da compilação. Com `-previous-build`, o número da compilação deve aumentar ou, na ausência dele, a versão.
+Use os mesmos valores de `nsgo build`, incluindo `-name`, `-id`, `-output` e `-release-channel` se definidos. Por padrão, o comando verifica os alvos de `build.targets` que geram appcasts. Cada alvo indicado com `-target` é obrigatório, a menos que o mesmo comando exclua seu sistema com `-skip-installers`. `skipped` lista os alvos ignorados. A verificação falha se não restar nenhum alvo. Com `-previous-build`, o número da compilação deve aumentar ou, na ausência dele, a versão.
 
 ### Canais de release e lançamentos graduais
 

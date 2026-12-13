@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,16 +35,7 @@ func stagedUpdate(t *testing.T, target, channel string, names ...string) *projec
 
 func TestUpdatePreflightCLI(t *testing.T) {
 	p := stagedUpdate(t, "macos_universal", "", "hello-1.2.0-macos-universal.dmg")
-	f, err := os.OpenFile(filepath.Join(p.Dir, "nsgo.yaml"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("build: {targets: [macos_universal, web, windows_x64]}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	appendToFile(t, filepath.Join(p.Dir, "nsgo.yaml"), "build: {targets: [macos_universal, web, windows_x64]}\n")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +46,7 @@ func TestUpdatePreflightCLI(t *testing.T) {
 	}{
 		{nil, "appcast-windows_x64.xml"},
 		{[]string{"-target", "macos_universal", "-previous-build", "9"}, ""},
+		{[]string{"-channel", "direct", "-target", "macos_universal,windows_x64", "-installers", "-skip-installers=windows", "-version", "1.2.0", "-build-number", "12"}, ""},
 		{[]string{"-target", "macos_universal", "-previous-build", "12"}, "not newer"},
 		{[]string{"-target", "web"}, "no direct update installer"},
 	} {
@@ -210,4 +203,137 @@ updates: {key: '` + pub + `', channel: ` + channel + `}
 	check("1.1.9", "Ed25519")
 	config(p.Updates.Key, channelStore)
 	check("1.1.9", "direct release")
+}
+
+// Build from a development checkout, then check from a fresh load of the
+// same YAML with just the public key and the same release arguments.
+func TestUpdatePreflightBuildFlags(t *testing.T) {
+	base, key := updatingProject(t, "")
+	const config = `name: Local
+version: 0.1.0
+build_number: 12
+build:
+  targets: [windows_x64, linux_x64]
+  installers: false
+  skip_installers: [linux]
+linux: {packages: [appimage]}
+updates:
+  channel: none
+  feed: https://example.com/releases/
+  key: `
+	writeFiles(t, base.Dir, map[string]string{"nsgo.yaml": config + base.Updates.Key + "\n"})
+	args := []string{"-name", "Git Desk", "-version", "0.1.1", "-build-number", "2", "-channel=direct",
+		"-installers=true", "-skip-installers=windows", "-output", "staged", "-release-channel", "beta"}
+	p, err := load(base.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	build := bindBuildFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	if err := build.apply(p); err != nil {
+		t.Fatal(err)
+	}
+	if p.installers("windows_x64") || !p.installers("linux_x64") || p.BundleVersion() != "2" || p.channel() != channelDirect {
+		t.Fatal("build did not apply release overrides")
+	}
+	const file = "git-desk-0.1.1-linux-x64.AppImage"
+	if got := p.releaseName("linux_x64", ".AppImage"); got != file {
+		t.Fatalf("build named the installer %q, want %q", got, file)
+	}
+	writeFiles(t, p.Dir, map[string]string{file: "installer"})
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
+	if err := p.releaseInstaller("linux_x64", filepath.Join(p.Dir, file)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NSGO_UPDATES_KEY", "")
+	for _, tc := range []struct {
+		extra []string
+		fail  string
+	}{
+		{[]string{"-previous-build", "1"}, ""},
+		{[]string{"-target", "windows_x64,linux_x64"}, ""},
+		{[]string{"-previous-build", "2"}, "build 2 is not newer"},
+		{[]string{"-skip-installers="}, "appcast-windows_x64-beta.xml"},
+		{[]string{"-target", "windows_x64"}, "no direct update targets"},
+		{[]string{"-release-channel="}, "release channel"},
+	} {
+		var out bytes.Buffer
+		cmd := append([]string{"updates", "-json"}, args...)
+		cmd = append(cmd, tc.extra...)
+		err := runPublishPreflightCommand(t.Context(), append(cmd, p.Dir), &out, nil)
+		var report struct {
+			Passed                   bool
+			Build                    string
+			Targets, Skipped, Errors []string
+		}
+		if e := json.Unmarshal(out.Bytes(), &report); e != nil {
+			t.Fatalf("%v: %v, output %q: %v", tc.extra, err, out.String(), e)
+		}
+		if (err == nil) != report.Passed || report.Passed != (tc.fail == "") || !strings.Contains(strings.Join(report.Errors, " "), tc.fail) {
+			t.Errorf("%v: %v, report %s, want failure %q", tc.extra, err, &out, tc.fail)
+		}
+		if report.Passed && (report.Build != "2" || strings.Join(report.Targets, ",") != "linux_x64" || strings.Join(report.Skipped, ",") != "windows_x64") {
+			t.Errorf("%v: wrong release plan %s", tc.extra, &out)
+		}
+	}
+	var out bytes.Buffer
+	if err := preflightUpdates(append(args, p.Dir), &out); err != nil || !strings.Contains(out.String(), "Skipped: windows_x64") {
+		t.Fatalf("missing skipped target in text report %q: %v", out.String(), err)
+	}
+}
+
+func TestUpdatePreflightExplicitTargets(t *testing.T) {
+	p := stagedUpdate(t, "android_arm64", "", "hello-1.2.0-android-arm64.apk")
+	check := func(want string, args ...string) {
+		t.Helper()
+		err := preflightUpdates(append(args, p.Dir), new(bytes.Buffer))
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
+			t.Errorf("%v: got %v, want %q", args, err, want)
+		}
+	}
+	check("", "-target", "android", "-installers=false")
+	check("windows_x64: no direct update installer", "-target", "android,windows_x64", "-installers=false")
+	check("appcast-windows_x64.xml", "-target", "android,windows_x64", "-skip-installers=linux")
+	check("direct release", "-channel=store", "-target", "android")
+	check("unknown desktop system", "-skip-installers=windos")
+	check("name is required", "-target", "android", "-name=")
+	check("nsgo.yaml: id ", "-target", "android", "-id", "bad id")
+	check("nsgo.yaml: version ", "-target", "android", "-version", "1 2")
+	check("flag provided but not defined", "-run")
+	check("flag provided but not defined", "-plugin=other")
+	check("flag provided but not defined", "-installer=test")
+	// Only -skip-installers explicitly on the command line can waive
+	// an explicit target. A missing build override must not silently pass.
+	appendToFile(t, filepath.Join(p.Dir, "nsgo.yaml"), "build: {skip_installers: [windows]}\n")
+	check("windows_x64: no direct update installer", "-target", "android,windows_x64")
+	check("appcast-windows_x64.xml", "-target", "android,windows_x64", "-skip-installers=")
+	check("", "-target", "android,windows_x64", "-skip-installers=windows")
+}
+
+func TestUpdatePreflightVersionFallback(t *testing.T) {
+	p, key := updatingProject(t, "")
+	// With no ASCII letters in the name, build uses the ID's last part.
+	p.Name, p.ID = "用例", "dev.example.studio"
+	p.Version, p.BuildNumber = "1.10.0", 0
+	p.Build.Output = p.Dir
+	const file = "studio-1.10.0-macos-arm64.dmg"
+	writeFiles(t, p.Dir, map[string]string{file: "installer"})
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
+	if err := p.releaseInstaller("macos_arm64", filepath.Join(p.Dir, file)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NSGO_UPDATES_KEY", "")
+	check := func(previous string) error {
+		return preflightUpdates([]string{"-name", p.Name, "-id", p.ID, "-target", "macos_arm64", "-output=",
+			"-version", "1.10.0", "-build-number=0", "-previous-build", previous, p.Dir}, new(bytes.Buffer))
+	}
+	if err := check("1.9.9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := check("1.10.0"); err == nil || !strings.Contains(err.Error(), "build 1.10.0 is not newer") {
+		t.Errorf("same unnumbered release: %v", err)
+	}
 }

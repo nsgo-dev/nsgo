@@ -74,10 +74,11 @@ updates:
 合併更新來源或上傳檔案前，可離線檢查一次 `direct` 建置。工具用 `updates.key` 驗證安裝套件簽章，核對下載網址和 SHA-256 檢查碼。缺少更新檔案或簽章時，指令會傳回非零狀態碼。
 
 ```sh
-nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+nsgo publish preflight updates -target macos_universal,windows_x64 -channel direct -installers \
+  -version 1.2.0 -build-number 12 -previous-build 11 -json
 ```
 
-省略 `-target` 時，會檢查 `build.targets` 中設定為產生 appcast 的目標。`-output` 和 `-release-channel` 應與建置時一致。傳入 `-previous-build` 可要求建置編號遞增，未設定建置編號時會比較版本號。
+沿用 `nsgo build` 的覆寫參數，包括建置時指定的 `-name`、`-id`、`-output` 和 `-release-channel`。預設檢查 `build.targets` 中會產生 appcast 的目標。明確指定 `-target` 時，每個目標都必須通過檢查，除非本次指令用 `-skip-installers` 排除了對應系統。`skipped` 列出略過的目標。沒有可檢查的目標時，指令會失敗。傳入 `-previous-build` 可要求建置編號遞增，未設定建置編號時會比較版本號。
 
 ### 發佈渠道與分階段推送
 
