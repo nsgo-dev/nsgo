@@ -46,10 +46,14 @@ var (
 func (ApproxTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	a := approxTextPool.Get().(*approxText)
 	a.t = *t
+	a.attsUnsorted = attachmentsUnsorted(a.t.Attachments)
 	return a
 }
 
-type approxText struct{ t driver.AttributedText }
+type approxText struct {
+	t            driver.AttributedText
+	attsUnsorted bool
+}
 
 // ApproxLayout is the TextLayout of ApproxTextEngine: the text's lines.
 type ApproxLayout struct {
@@ -217,19 +221,40 @@ type approxAtt struct {
 	x     Points // from the line's start
 }
 
-// attachmentAt returns the index of the attachment at byte offset i.
-// Attachments are in offset order, so the search is binary (which
-// returns the earliest of equals, as a linear scan would): measuring
-// a text with many attachments asks after every rune, not only
-// attachment runes.
-func (a approxText) attachmentAt(i int) int {
-	k, ok := slices.BinarySearchFunc(a.t.Attachments, i, func(at driver.TextAttachment, target int) int {
+func attachmentsUnsorted(atts []driver.TextAttachment) bool {
+	for i := 1; i < len(atts); i++ {
+		if atts[i].Offset < atts[i-1].Offset {
+			return true
+		}
+	}
+	return false
+}
+
+func attachmentAt(atts []driver.TextAttachment, i int, unsorted bool) int {
+	if unsorted {
+		for k, at := range atts {
+			if at.Offset == i {
+				return k
+			}
+		}
+		return -1
+	}
+	k, ok := slices.BinarySearchFunc(atts, i, func(at driver.TextAttachment, target int) int {
 		return cmp.Compare(at.Offset, target)
 	})
 	if !ok {
 		return -1
 	}
 	return k
+}
+
+// attachmentAt returns the index of the attachment at byte offset i.
+// Attachments are in offset order, so the search is binary (which
+// returns the earliest of equals, as a linear scan would): measuring
+// a text with many attachments asks after every rune, not only
+// attachment runes. Unsorted inputs fall back to a linear scan.
+func (a approxText) attachmentAt(i int) int {
+	return attachmentAt(a.t.Attachments, i, a.attsUnsorted)
 }
 
 // wordExceedsWidth reports whether word, which starts at byte offset at,
@@ -616,6 +641,7 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 // words one character together.
 func buildApproxCarets(text string, cw Points, atts []driver.TextAttachment, lines []approxLine, boxes []TextLine) driver.CaretLayout {
 	units := func(byteOffset int) int { return driver.UTF16Len(text[:min(byteOffset, len(text))]) }
+	unsorted := attachmentsUnsorted(atts)
 	out := make(driver.CaretLayout, len(lines))
 	for i, line := range lines {
 		end := len(text)
@@ -633,11 +659,8 @@ func buildApproxCarets(text string, cw Points, atts []driver.TextAttachment, lin
 		for k, r := range text[line.start:line.end] {
 			w := cw
 			if r == driver.AttachmentRune {
-				for idx, at := range atts {
-					if at.Offset == line.start+k {
-						w = atts[idx].Size.Width
-						break
-					}
+				if idx := attachmentAt(atts, line.start+k, unsorted); idx >= 0 {
+					w = atts[idx].Size.Width
 				}
 			} else if r == ' ' && space {
 				w = 0 // spaces collapse into one
@@ -655,6 +678,7 @@ func buildApproxCarets(text string, cw Points, atts []driver.TextAttachment, lin
 
 func (a *approxText) Release() {
 	a.t = driver.AttributedText{}
+	a.attsUnsorted = false
 	approxTextPool.Put(a)
 }
 

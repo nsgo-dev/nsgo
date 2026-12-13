@@ -331,6 +331,39 @@ func TestApproxTextAttachmentAt(t *testing.T) {
 	if got := (approxText{}).attachmentAt(3); got != -1 {
 		t.Errorf("attachmentAt with no attachments = %d, want -1", got)
 	}
+
+	// Unsorted attachments passed directly to ApproxTextEngine fall back to
+	// linear scan instead of missing via binary search, in both layout and
+	// caret measurement.
+	text := "a" + string(driver.AttachmentRune) + "b" + string(driver.AttachmentRune)
+	off0 := 1
+	off1 := 1 + len(string(driver.AttachmentRune)) + 1
+	p := ApproxTextEngine{}.Prepare(&driver.AttributedText{
+		Text:  text,
+		Style: driver.TextStyle{Font: Font{Size: 10}},
+		Attachments: []driver.TextAttachment{
+			{Offset: off1, Size: Size{Width: 30, Height: 10}},
+			{Offset: off0, Size: Size{Width: 20, Height: 10}},
+		},
+	})
+	defer p.Release()
+	cw := Points(10 * 0.6)
+	wantW := cw + 20 + cw + 30
+	sz := p.Measure(Auto)
+	if sz.Width != wantW {
+		t.Fatalf("unsorted Measure width = %v, want %v", sz.Width, wantW)
+	}
+	l := p.Layout(sz).(*ApproxLayout)
+	defer l.Release()
+	if b, ok := l.Attachment(1); !ok || b.Origin.X != cw || b.Size.Width != 20 {
+		t.Errorf("unsorted Attachment(1) = (%v, %v), want X=%v Width=20", b, ok, cw)
+	}
+	if b, ok := l.Attachment(0); !ok || b.Origin.X != cw+20+cw || b.Size.Width != 30 {
+		t.Errorf("unsorted Attachment(0) = (%v, %v), want X=%v Width=30", b, ok, cw+20+cw)
+	}
+	if r, ok := l.CaretRect(driver.Caret{Offset: 4}); !ok || r.Origin.X != wantW {
+		t.Errorf("unsorted CaretRect(end) = (%v, %v), want X=%v", r, ok, wantW)
+	}
 }
 
 func TestApproxLayoutPoolReuse(t *testing.T) {
