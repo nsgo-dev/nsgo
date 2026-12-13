@@ -86,3 +86,37 @@ func TestOffscreenBatches(t *testing.T) {
 		}
 	})
 }
+
+func TestOffscreenViewPropertyDiagnostic(t *testing.T) {
+	paths := []string{"private-file"}
+	for _, tc := range []struct {
+		property string
+		props    driver.ViewProps
+	}{
+		{"BeyondWindow", driver.ViewProps{BeyondWindow: true}},
+		{"SelectionArea", driver.ViewProps{SelectionArea: true}},
+		{"WindowDragOn", driver.ViewProps{WindowDrag: driver.WindowDragOn}},
+		{"DragFiles", driver.ViewProps{DragFiles: &paths}},
+	} {
+		t.Run(tc.property, func(t *testing.T) {
+			var message string
+			guard := offscreenGuard(func(format string, args ...any) {
+				message = fmt.Sprintf(format, args...)
+			})
+			apply := func(p *driver.ViewProps) bool {
+				return guard(&driver.MountBatch{Items: []driver.MountItem{driver.NewViewPropsItem(1, p)}})
+			}
+			if !apply(&driver.ViewProps{WindowDrag: driver.WindowDragOff}) {
+				t.Fatalf("ordinary view refused: %s", message)
+			}
+			tc.props.Label = "private-label"
+			if apply(&tc.props) || !strings.Contains(message, "ItemViewProps") || !strings.Contains(message, tc.property) ||
+				!strings.Contains(message, "-offscreen") || strings.Contains(message, "private-") {
+				t.Fatalf("unexpected diagnostic: %q", message)
+			}
+			if apply(&driver.ViewProps{}) {
+				t.Fatal("accepted another view after refusal")
+			}
+		})
+	}
+}
