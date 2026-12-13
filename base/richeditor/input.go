@@ -36,7 +36,7 @@ type pressState struct {
 // methods, as the code Editor's.
 func (v *rv) sinkView() core.Node {
 	clear := core.RGBA(0xffffff, 0)
-	return core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, Value: v.sink.Get, HideCaret: true,
+	return core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, Value: v.sink.Get, HideCaret: true,
 		PasteBehavior: core.PasteReport, SubmitBehavior: core.SubmitBehaviorSubmit,
 		ReadonlyFunc: func() bool { v.rev.Get(); return !v.s.Editable() },
 		OnPaste:      v.pasted, OnEditAction: v.editAction, OnTextCommand: v.textCommand, OnChange: v.sinkChanged,

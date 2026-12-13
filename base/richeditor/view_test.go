@@ -765,3 +765,52 @@ func TestViewFollowsTheInputMethodsCaret(t *testing.T) {
 		t.Fatalf("sink %q selecting %v after the join", got.Text, got.Selection)
 	}
 }
+
+func TestViewForwardsAutoCapitalizeAndNoAutoCorrect(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		autoCapitalize core.AutoCapitalize
+		noAutoCorrect  bool
+		wantCap        core.AutoCapitalize
+		wantNoCorrect  bool
+	}{
+		{
+			name:          "default",
+			wantCap:       core.AutoCapitalizeSentences,
+			wantNoCorrect: false,
+		},
+		{
+			name:           "none and no autocorrect",
+			autoCapitalize: core.AutoCapitalizeNone,
+			noAutoCorrect:  true,
+			wantCap:        core.AutoCapitalizeNone,
+			wantNoCorrect:  true,
+		},
+		{
+			name:           "words",
+			autoCapitalize: core.AutoCapitalizeWords,
+			wantCap:        core.AutoCapitalizeWords,
+			wantNoCorrect:  false,
+		},
+		{
+			name:           "characters and no autocorrect",
+			autoCapitalize: core.AutoCapitalizeCharacters,
+			noAutoCorrect:  true,
+			wantCap:        core.AutoCapitalizeCharacters,
+			wantNoCorrect:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := session(t, "hello\n")
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+				v.AutoCapitalize = tc.autoCapitalize
+				v.NoAutoCorrect = tc.noAutoCorrect
+			}), desktop())
+			got := app.Find("role:textbox").Input
+			if got.AutoCapitalize != tc.wantCap || got.NoAutoCorrect != tc.wantNoCorrect {
+				t.Fatalf("sink AutoCapitalize=%v NoAutoCorrect=%v, want %v %v",
+					got.AutoCapitalize, got.NoAutoCorrect, tc.wantCap, tc.wantNoCorrect)
+			}
+		})
+	}
+}

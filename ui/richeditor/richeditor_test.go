@@ -118,3 +118,63 @@ func TestViewTouchSelectionHandlesUseThemeAccent(t *testing.T) {
 		t.Fatal("expected system edit menu on touch long press")
 	}
 }
+
+func TestViewForwardsAutoCapitalizeAndNoAutoCorrect(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		autoCapitalize core.AutoCapitalize
+		noAutoCorrect  bool
+		wantCap        core.AutoCapitalize
+		wantNoCorrect  bool
+	}{
+		{
+			name:          "default",
+			wantCap:       core.AutoCapitalizeSentences,
+			wantNoCorrect: false,
+		},
+		{
+			name:           "none and no autocorrect",
+			autoCapitalize: core.AutoCapitalizeNone,
+			noAutoCorrect:  true,
+			wantCap:        core.AutoCapitalizeNone,
+			wantNoCorrect:  true,
+		},
+		{
+			name:           "words",
+			autoCapitalize: core.AutoCapitalizeWords,
+			wantCap:        core.AutoCapitalizeWords,
+			wantNoCorrect:  false,
+		},
+		{
+			name:           "characters and no autocorrect",
+			autoCapitalize: core.AutoCapitalizeCharacters,
+			noAutoCorrect:  true,
+			wantCap:        core.AutoCapitalizeCharacters,
+			wantNoCorrect:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := richeditor.NewSession(richeditor.SessionConfig{
+				Extensions: richeditor.StarterKit(richeditor.StarterOptions{}),
+				Markdown:   "hello\n"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(core.DefaultTheme())
+				return uirich.View{
+					Editor:         s,
+					Label:          "Doc",
+					AutoCapitalize: tc.autoCapitalize,
+					NoAutoCorrect:  tc.noAutoCorrect,
+					Style:          core.Style{Width: core.Pt(360), Height: core.Pt(200)},
+				}
+			})
+			got := app.Find("role:textbox").Input
+			if got.AutoCapitalize != tc.wantCap || got.NoAutoCorrect != tc.wantNoCorrect {
+				t.Fatalf("sink AutoCapitalize=%v NoAutoCorrect=%v, want %v %v",
+					got.AutoCapitalize, got.NoAutoCorrect, tc.wantCap, tc.wantNoCorrect)
+			}
+		})
+	}
+}

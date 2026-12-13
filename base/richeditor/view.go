@@ -104,14 +104,19 @@ type View struct {
 	OnFocus      func()
 	OnBlur       func()
 	AutoFocus    bool
-	Label        string
-	Classes      Classes
-	Styles       Styles
-	StylesFunc   func() Styles
-	Class        string
-	Style        core.Style
-	StyleFunc    func() core.Style
-	TestID       string
+	// AutoCapitalize sets the editor's automatic capitalization, as core.Input's;
+	// its zero value capitalizes sentences (core.AutoCapitalizeSentences).
+	AutoCapitalize core.AutoCapitalize
+	// NoAutoCorrect turns the system's autocorrection off, as core.Input's.
+	NoAutoCorrect bool
+	Label         string
+	Classes       Classes
+	Styles        Styles
+	StylesFunc    func() Styles
+	Class         string
+	Style         core.Style
+	StyleFunc     func() core.Style
+	TestID        string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
