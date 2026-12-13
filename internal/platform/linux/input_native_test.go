@@ -532,18 +532,6 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	var (
-		emit       func(uintptr, *byte, *byte)
-		setInt     func(uintptr, *byte, int32, uintptr)
-		settingsD  func() uintptr
-		scrollMark func(uintptr, uintptr)
-		insertMark func(uintptr) uintptr
-	)
-	purego.RegisterLibFunc(&emit, gtkLib, "g_signal_emit_by_name")
-	purego.RegisterLibFunc(&setInt, gtkLib, "g_object_set")
-	purego.RegisterLibFunc(&settingsD, gtkLib, "gtk_settings_get_default")
-	purego.RegisterLibFunc(&scrollMark, gtkLib, "gtk_text_view_scroll_mark_onscreen")
-	purego.RegisterLibFunc(&insertMark, gtkLib, "gtk_text_buffer_get_insert")
 	title := "nsgo-growing-text-view"
 	app := func(cx *core.Scope) core.Node {
 		cx.SetTitle(title)
@@ -560,10 +548,36 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 320, Height: 240})
 	waitForTitle(t, w, title)
+	var (
+		scrollMark func(uintptr, uintptr)
+		insertMark func(uintptr) uintptr
+	)
+	purego.RegisterLibFunc(&scrollMark, gtkLib, "gtk_text_view_scroll_mark_onscreen")
+	purego.RegisterLibFunc(&insertMark, gtkLib, "gtk_text_buffer_get_insert")
 	w.onLoop(t, func() {
-		s := settingsD()
-		setInt(s, cstr("gtk-enable-animations"), 1, 0)
-		setInt(s, cstr("gtk-interface-reduced-motion"), 0, 0)
+		s := gtkSettingsGetDefault()
+		if s == 0 {
+			return
+		}
+		gObjectSetBool(s, cstr("gtk-enable-animations"), 1, 0)
+		if gtkGetMinorVersion() >= 22 {
+			gObjectSetBool(s, cstr("gtk-interface-reduced-motion"), 0, 0)
+		}
+	})
+	t.Cleanup(func() {
+		if w.closing.Load() {
+			return
+		}
+		w.onLoop(t, func() {
+			s := gtkSettingsGetDefault()
+			if s == 0 {
+				return
+			}
+			gtkSettingsResetProperty(s, cstr("gtk-enable-animations"))
+			if gtkGetMinorVersion() >= 22 {
+				gtkSettingsResetProperty(s, cstr("gtk-interface-reduced-motion"))
+			}
+		})
 	})
 	deadline := time.Now().Add(10 * time.Second)
 	var tv *view
@@ -582,11 +596,22 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
+	for laidOut := false; !laidOut; {
+		w.onLoop(t, func() {
+			laidOut = gtkWidgetGetHeight(tv.textView) == 32 && gtkAdjustmentGetPageSize(tv.vadj) == 32
+		})
+		if !laidOut {
+			if time.Now().After(deadline) {
+				t.Fatal("the text view was not laid out at its initial height")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	w.onLoop(t, func() { w.focusEntry(tv) })
 	for _, s := range []string{"1", "\n", "2"} {
 		// As typing does: insert, then follow the caret.
 		w.onLoop(t, func() {
-			emit(tv.textView, cstr("insert-at-cursor"), cstr(s))
+			gSignalEmitByName(tv.textView, cstr("insert-at-cursor"), cstr(s))
 			scrollMark(tv.textView, insertMark(tv.buffer))
 		})
 		time.Sleep(100 * time.Millisecond)
