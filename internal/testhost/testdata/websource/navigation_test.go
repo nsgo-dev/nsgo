@@ -24,9 +24,17 @@ func TestAppleWebViewTracksSameDocumentNavigation(t *testing.T) {
 	}))
 	defer server.Close()
 	app, page := startPage(t, core.WebSrc(server.URL+"/"))
-	wait := func(matched func(webEvent) bool) {
+	wait := func(timeout time.Duration, matched func(webEvent) bool) {
 		t.Helper()
-		app.WaitUntil(5*time.Second, func() bool {
+		// A timeout shows whether WebKit started the navigation at all.
+		defer func() {
+			if t.Failed() {
+				page.mu.Lock()
+				defer page.mu.Unlock()
+				t.Logf("events so far: %+v", page.events)
+			}
+		}()
+		app.WaitUntil(timeout, func() bool {
 			page.mu.Lock()
 			defer page.mu.Unlock()
 			return len(page.errors) != 0 || slices.ContainsFunc(page.events, matched)
@@ -37,7 +45,8 @@ func TestAppleWebViewTracksSameDocumentNavigation(t *testing.T) {
 			t.Fatalf("page errors: %v", page.errors)
 		}
 	}
-	wait(func(e webEvent) bool { return e.kind == "load" })
+	// The first page is the process's first WebKit load, which also launches WebKit's web content and network processes and on a freshly booted simulator takes about twice a warm load; it gets the 15 s the package's other first loads have (#4397).
+	wait(15*time.Second, func(e webEvent) bool { return e.kind == "load" })
 	app.Settle()
 	page.mu.Lock()
 	initial := slices.Clone(page.events)
@@ -69,7 +78,7 @@ func TestAppleWebViewTracksSameDocumentNavigation(t *testing.T) {
 		t.Log(step.script)
 		page.scope.Post(func() { page.ref.InjectJavaScript(step.script) })
 		want := core.WebNavigation{URL: server.URL + step.path, Title: step.title, CanGoBack: step.back, CanGoForward: step.forward}
-		wait(func(e webEvent) bool { return e.kind == "navigation" && e.nav == want })
+		wait(5*time.Second, func(e webEvent) bool { return e.kind == "navigation" && e.nav == want })
 		page.mu.Lock()
 		events := slices.Clone(page.events)
 		page.events = nil
