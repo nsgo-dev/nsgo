@@ -294,7 +294,9 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 		if t.stopped {
 			return ErrEngineStopped
 		}
-		return nil
+		// The wake was a close, not a reach: the surface may have
+		// reopened since, but this target was never applied.
+		return ErrSurfaceClosed
 	case <-ctx.Done():
 		t.removeWaiter(id, presented, ch)
 		return ctx.Err()

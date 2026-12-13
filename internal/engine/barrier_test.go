@@ -378,6 +378,53 @@ func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
 	}
 }
 
+// TestWaitSurfaceReopenInWakeWindow: a waiter woken by its surface
+// closing must not succeed when the surface reopens before the waiter
+// rechecks: the target commit was never applied by either incarnation.
+// Holding mu across the close and reopen field writes forces that
+// legal schedule (engine goroutine detaches then reattaches the same
+// id while the waiter is descheduled).
+func TestWaitSurfaceReopenInWakeWindow(t *testing.T) {
+	tr := &commitTracker{}
+	tr.openSurface(9, BarrierCapabilities{Applied: true})
+	tr.recordCommit(9) // committed 1, applied 0: the waiter's target is unmet
+	done := make(chan error, 1)
+	go func() { done <- tr.wait(context.Background(), 9, false, make(chan struct{})) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		tr.mu.Lock()
+		n := len(tr.surfaces[9].appliedWaiters)
+		tr.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiter never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	tr.mu.Lock()
+	sp := tr.surfaces[9]
+	sp.closed = true
+	for _, w := range sp.appliedWaiters {
+		close(w.done)
+	}
+	sp.appliedWaiters = nil
+	sp.closed = false // reopened before the waiter rechecks: applied still 0 < 1
+	tr.mu.Unlock()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrSurfaceClosed) {
+			t.Fatalf("wait after close-and-reopen = %v, want ErrSurfaceClosed", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiter did not return after close and reopen")
+	}
+}
+
 type plainSharedRecorder struct {
 	recorder
 }
