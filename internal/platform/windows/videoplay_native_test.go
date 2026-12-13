@@ -30,13 +30,18 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	ends := make(chan struct{}, 1)
 	failures := make(chan error, 1)
 	hwnd := startApp(t, "nsgo-video-controls-1358", func(cx *core.Scope) core.Node {
-		return core.Video{Source: source, Muted: true, Controls: true, Style: core.Style{Width: core.Pt(320), Height: core.Pt(240)}, OnLoad: func(core.VideoInfo) { loads <- struct{}{} }, OnPause: func(reason core.VideoPauseReason) {
+		return core.Video{Source: source, Muted: true, Controls: true, Style: core.Style{Width: core.Pt(320), Height: core.Pt(240)}, OnLoad: func(core.VideoInfo) { signal(loads) }, OnPause: func(reason core.VideoPauseReason) {
 			if reason != core.VideoPauseControls {
 				events <- "wrong reason"
 			} else {
 				events <- "pause"
 			}
-		}, OnPlay: func() { events <- "play" }, OnEnd: func() { ends <- struct{}{} }, OnError: func(err error) { failures <- err }}
+		}, OnPlay: func() { events <- "play" }, OnEnd: func() { signal(ends) }, OnError: func(err error) {
+			select {
+			case failures <- err:
+			default:
+			}
+		}}
 	}, 320, 240)
 	select {
 	case <-loads:
@@ -57,6 +62,17 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	if vd == nil {
 		t.Fatal("no native video")
 	}
+	// Some sessions give Media Foundation no presentation clock, and it then runs a clip to its end as soon as it plays, before any control can pause it: an SSH session in session 0 of a VM without audio endpoints does, and so does the CI runner, where a virtual audio endpoint changes nothing. On a hosted runner the first play can also keep time and a later one run through, so a callback that does not come, or a play that is not playing, is checked against this too.
+	ranThrough := func() bool {
+		select {
+		case <-ends:
+			return true
+		default:
+		}
+		var ended bool
+		onMain(t, hwnd, func(*window) { ended = vd.engine != nil && uint32(vd.engine.call(meIsEnded)) != 0 })
+		return ended
+	}
 	event := func(want string) {
 		t.Helper()
 		select {
@@ -65,6 +81,9 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 				t.Fatalf("event %s, want %s", got, want)
 			}
 		case <-time.After(3 * time.Second):
+			if ranThrough() {
+				t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+			}
 			t.Fatalf("missing %s callback", want)
 		}
 	}
@@ -85,19 +104,11 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		var got bool
 		onMain(t, hwnd, func(*window) { got = vd.playingNow() })
 		if got != playing {
+			if playing && ranThrough() {
+				t.Skip("Media Foundation ran the 8-second clip to its end at once: this session gives it no presentation clock")
+			}
 			t.Fatalf("playing=%v, want %v", got, playing)
 		}
-	}
-	// Some sessions give Media Foundation no presentation clock, and it then runs a clip to its end as soon as it plays, before any control can pause it: an SSH session in session 0 of a VM without audio endpoints does, and so does the CI runner.
-	ranThrough := func() bool {
-		select {
-		case <-ends:
-			return true
-		default:
-		}
-		var ended bool
-		onMain(t, hwnd, func(*window) { ended = vd.engine != nil && uint32(vd.engine.call(meIsEnded)) != 0 })
-		return ended
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		var playing bool
@@ -157,4 +168,12 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	quiet()
 	click(t, hwnd, 20, 220)
 	event("play")
+}
+
+// signal sends on ch, a channel with room for one, without blocking: a callback runs on the engine's goroutine, and one that blocked would hold the engine, so the window could not close and the test could not end.
+func signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
