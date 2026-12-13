@@ -71,15 +71,14 @@ var (
 	pangoCairoLayoutPath         func(cr, layout uintptr)
 )
 
-// Pango and Cairo text placement.
+// What TextRenderingGeometricPrecision sets on a text's Pango context.
 var (
-	pangoContextGetFontMap             func(context uintptr) uintptr
-	pangoContextGetBaseDir             func(context uintptr) int32
-	pangoContextSetRoundGlyphPositions func(context uintptr, round bool)
-	pangoCairoContextSetFontOptions    func(context, options uintptr)
-	cairoFontOptionsCreate             func() uintptr
-	cairoFontOptionsSetHintMetrics     func(options uintptr, metrics int32)
-	cairoFontOptionsSetHintStyle       func(options uintptr, style int32)
+	pangoContextGetFontMap          func(context uintptr) uintptr
+	pangoContextGetBaseDir          func(context uintptr) int32
+	pangoCairoContextSetFontOptions func(context, options uintptr)
+	cairoFontOptionsCreate          func() uintptr
+	cairoFontOptionsSetHintMetrics  func(options uintptr, metrics int32)
+	cairoFontOptionsSetHintStyle    func(options uintptr, style int32)
 )
 
 // geometricFontOptions are Cairo's font options for glyphs placed exactly:
@@ -93,7 +92,8 @@ var (
 func geometricFontOptions() uintptr {
 	geometricFontOptionsOnce.Do(func() {
 		geometricFontOptionsVal = func() uintptr {
-			const hintStyleNone, hintMetricsOff = 1, 2
+			// CAIRO_HINT_STYLE_NONE = 1, CAIRO_HINT_METRICS_OFF = 1.
+			const hintStyleNone, hintMetricsOff = 1, 1
 			o := cairoFontOptionsCreate()
 			cairoFontOptionsSetHintStyle(o, hintStyleNone)
 			cairoFontOptionsSetHintMetrics(o, hintMetricsOff)
@@ -136,7 +136,6 @@ func bindCanvas(cairoLib, pangocairoLib uintptr) {
 	reg(&pangoCairoLayoutPath, pangocairoLib, "pango_cairo_layout_path")
 	bindSyscall(&pangoContextGetFontMap, pangoLib, "pango_context_get_font_map")
 	bindSyscall(&pangoContextGetBaseDir, pangoLib, "pango_context_get_base_dir")
-	bindSyscall(&pangoContextSetRoundGlyphPositions, pangoLib, "pango_context_set_round_glyph_positions")
 	bindSyscall(&pangoCairoContextSetFontOptions, pangocairoLib, "pango_cairo_context_set_font_options")
 	bindSyscall(&cairoFontOptionsCreate, cairoLib, "cairo_font_options_create")
 	bindSyscall(&cairoFontOptionsSetHintMetrics, cairoLib, "cairo_font_options_set_hint_metrics")

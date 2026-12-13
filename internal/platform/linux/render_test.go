@@ -205,7 +205,12 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 	}
 	w := &window{}
 	defer w.releaseTextContexts()
+	surface := cairoImageSurfaceCreate(0, 1, 1)
+	cr := cairoCreate(surface)
+	defer func() { cairoDestroy(cr); cairoSurfaceDestroy(surface) }()
+
 	// A repeated glyph accumulates the same rounding error at every position.
+	hasFractional := false
 	for _, size := range []driver.Points{14.5, 14.75, 15} {
 		font := driver.Font{Family: "Sans", Size: size}
 		text := &driver.AttributedText{Text: "MMMMMMMM", Style: driver.TextStyle{Font: font}}
@@ -216,12 +221,42 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 		if got := fromPango(width); got != l.width {
 			t.Errorf("at size %v, drew width %v, measured %v", size, got, l.width)
 		}
+
+		// Windowed canvas layouts (default branch with nil textContext) must match.
+		cl := (&canvasPlayer{cr: cr}).textLayout("MMMMMMMM", font, false)
+		var canvasW, canvasH int32
+		pangoLayoutGetSize(cl, &canvasW, &canvasH)
+		gObjectUnref(cl)
+		if got := fromPango(canvasW); got != l.width {
+			t.Errorf("at size %v, canvas width %v, measured %v", size, got, l.width)
+		}
+
 		advance := float64(l.width) / 8
 		if advance != math.Round(advance) {
-			return
+			hasFractional = true
 		}
 	}
-	t.Error("every glyph advance was rounded to a whole logical pixel")
+	if !hasFractional {
+		t.Error("every glyph advance was rounded to a whole logical pixel")
+	}
+}
+
+func TestGeometricFontOptionsDisableHinting(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	var getHintStyle, getHintMetrics func(uintptr) int32
+	bindSyscall(&getHintStyle, cairoLib, "cairo_font_options_get_hint_style")
+	bindSyscall(&getHintMetrics, cairoLib, "cairo_font_options_get_hint_metrics")
+
+	opts := geometricFontOptions()
+	const cairoHintStyleNone, cairoHintMetricsOff = 1, 1
+	if got := getHintStyle(opts); got != cairoHintStyleNone {
+		t.Errorf("geometricFontOptions hint style = %d, want %d (CAIRO_HINT_STYLE_NONE)", got, cairoHintStyleNone)
+	}
+	if got := getHintMetrics(opts); got != cairoHintMetricsOff {
+		t.Errorf("geometricFontOptions hint metrics = %d, want %d (CAIRO_HINT_METRICS_OFF)", got, cairoHintMetricsOff)
+	}
 }
 
 // TestMeasuredSizesKeepTheirFractions checks that Linux measures text in Pango
