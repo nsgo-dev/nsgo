@@ -2,7 +2,6 @@ package driver
 
 import (
 	"errors"
-	"sync"
 	"sync/atomic"
 )
 
@@ -39,11 +38,7 @@ type Attester interface {
 // Android's Java runtime over the backend's pipe, matching gameservices.go and
 // cloud.go.
 var attestBridge struct {
-	sync.Mutex
-	send      func([]byte)
-	queue     [][]byte
-	hear      func([]byte)
-	reports   [][]byte
+	serviceBridge
 	available atomic.Bool
 }
 
@@ -63,63 +58,31 @@ func AttestAvailable() bool {
 // SendAttest sends package attest's msg to the connected Android runtime
 // bridge, queuing it until ConnectAttest connects.
 func SendAttest(msg []byte) {
-	attestBridge.Lock()
-	send := attestBridge.send
-	if send == nil {
-		attestBridge.queue = append(attestBridge.queue, msg)
-	}
-	attestBridge.Unlock()
-	if send != nil {
-		send(msg)
-	}
+	attestBridge.commands.push(msg)
 }
 
 // ConnectAttest connects the Android backend's sender for package attest
 // messages, flushing any queued messages first. Passing nil disconnects the
 // sender and clears AttestAvailable.
 func ConnectAttest(send func([]byte)) {
-	attestBridge.Lock()
-	var queue [][]byte
-	if send != nil {
-		queue, attestBridge.queue = attestBridge.queue, nil
-	} else {
+	if send == nil {
 		attestBridge.available.Store(false)
 	}
-	attestBridge.send = send
-	attestBridge.Unlock()
-	for _, msg := range queue {
-		send(msg)
-	}
+	attestBridge.commands.set(send)
 }
 
 // AttestConnected reports whether an attestation runtime bridge is connected.
 func AttestConnected() bool {
-	attestBridge.Lock()
-	defer attestBridge.Unlock()
-	return attestBridge.send != nil
+	return attestBridge.commands.connected()
 }
 
 // HearAttest registers package attest's report handler, delivering any reports
 // that arrived before registration first.
 func HearAttest(fn func([]byte)) {
-	attestBridge.Lock()
-	reports := attestBridge.reports
-	attestBridge.hear, attestBridge.reports = fn, nil
-	attestBridge.Unlock()
-	for _, r := range reports {
-		fn(r)
-	}
+	attestBridge.reports.set(fn)
 }
 
 // ReportAttest delivers a report from the Android runtime to package attest.
 func ReportAttest(report []byte) {
-	attestBridge.Lock()
-	hear := attestBridge.hear
-	if hear == nil {
-		attestBridge.reports = append(attestBridge.reports, report)
-	}
-	attestBridge.Unlock()
-	if hear != nil {
-		hear(report)
-	}
+	attestBridge.reports.push(report)
 }

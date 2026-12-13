@@ -1,9 +1,6 @@
 package driver
 
-import (
-	"errors"
-	"sync"
-)
+import "errors"
 
 // Sentinel errors returned by package gameservices and its platform backends.
 var (
@@ -119,73 +116,34 @@ type GameServices interface {
 // gameServicesBridge carries JSON commands and reports between package
 // gameservices and Android's Java runtime over the backend's pipe, matching
 // recordings.go and liveupdates.go.
-var gameServicesBridge struct {
-	sync.Mutex
-	send    func([]byte)
-	queue   [][]byte
-	hear    func([]byte)
-	reports [][]byte
-}
+var gameServicesBridge serviceBridge
 
 // SendGameServices sends package gameservices' msg to the connected Android
 // runtime bridge, queuing it until ConnectGameServices connects.
 func SendGameServices(msg []byte) {
-	gameServicesBridge.Lock()
-	send := gameServicesBridge.send
-	if send == nil {
-		gameServicesBridge.queue = append(gameServicesBridge.queue, msg)
-	}
-	gameServicesBridge.Unlock()
-	if send != nil {
-		send(msg)
-	}
+	gameServicesBridge.commands.push(msg)
 }
 
 // ConnectGameServices connects the Android backend's sender for package
 // gameservices messages, flushing any queued messages first. Passing nil
 // disconnects the sender.
 func ConnectGameServices(send func([]byte)) {
-	gameServicesBridge.Lock()
-	var queue [][]byte
-	if send != nil {
-		queue, gameServicesBridge.queue = gameServicesBridge.queue, nil
-	}
-	gameServicesBridge.send = send
-	gameServicesBridge.Unlock()
-	for _, msg := range queue {
-		send(msg)
-	}
+	gameServicesBridge.commands.set(send)
 }
 
 // GameServicesConnected reports whether a game services runtime bridge is connected.
 func GameServicesConnected() bool {
-	gameServicesBridge.Lock()
-	defer gameServicesBridge.Unlock()
-	return gameServicesBridge.send != nil
+	return gameServicesBridge.commands.connected()
 }
 
 // HearGameServices registers package gameservices' report handler, delivering
 // any reports that arrived before registration first.
 func HearGameServices(fn func([]byte)) {
-	gameServicesBridge.Lock()
-	reports := gameServicesBridge.reports
-	gameServicesBridge.hear, gameServicesBridge.reports = fn, nil
-	gameServicesBridge.Unlock()
-	for _, r := range reports {
-		fn(r)
-	}
+	gameServicesBridge.reports.set(fn)
 }
 
 // ReportGameServices delivers a report from the Android runtime to package
 // gameservices.
 func ReportGameServices(report []byte) {
-	gameServicesBridge.Lock()
-	hear := gameServicesBridge.hear
-	if hear == nil {
-		gameServicesBridge.reports = append(gameServicesBridge.reports, report)
-	}
-	gameServicesBridge.Unlock()
-	if hear != nil {
-		hear(report)
-	}
+	gameServicesBridge.reports.push(report)
 }

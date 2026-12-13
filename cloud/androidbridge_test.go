@@ -22,6 +22,26 @@ func setupAndroidCloudBridge(t *testing.T, send func([]byte)) {
 	})
 }
 
+func TestAndroidBridgeLastAvailabilityDuringRegistration(t *testing.T) {
+	setupAndroidCloudBridge(t, func([]byte) {
+		t.Fatal("sent a command after the runtime reported cloud storage unavailable")
+	})
+	stop := androidWatchChanges(func(ChangeEvent) {
+		driver.ReportCloudStorage([]byte(`{"type":"state","available":false}`))
+	})
+	defer stop()
+
+	// An availability change arrives while the first queued report is being
+	// handled. It must take effect after the older queued state, not before it.
+	driver.HearCloudStorage(nil)
+	driver.ReportCloudStorage([]byte(`{"type":"change"}`))
+	driver.ReportCloudStorage([]byte(`{"type":"state","available":true}`))
+	driver.HearCloudStorage(hearAndroidCloud)
+	if _, err := androidGet("save"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("androidGet = %v, want ErrUnavailable", err)
+	}
+}
+
 func TestAndroidBridgeTimeout(t *testing.T) {
 	origTimeout := androidCloudTimeout
 	androidCloudTimeout = 40 * time.Millisecond

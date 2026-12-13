@@ -6,8 +6,7 @@ import "sync"
 var cloudBridge struct {
 	sync.Mutex
 	send         func([]byte)
-	hear         func([]byte)
-	reports      [][]byte
+	reports      bridgeQueue
 	onDisconnect func()
 }
 
@@ -53,27 +52,10 @@ func CloudStorageConnected() bool {
 
 // HearCloudStorage registers package cloud's handler for runtime reports, delivering any queued reports first.
 func HearCloudStorage(fn func([]byte)) {
-	cloudBridge.Lock()
-	var reports [][]byte
-	if fn != nil {
-		reports, cloudBridge.reports = cloudBridge.reports, nil
-	}
-	cloudBridge.hear = fn
-	cloudBridge.Unlock()
-	for _, r := range reports {
-		fn(r)
-	}
+	cloudBridge.reports.set(fn)
 }
 
 // ReportCloudStorage hands a runtime report to package cloud.
 func ReportCloudStorage(report []byte) {
-	cloudBridge.Lock()
-	hear := cloudBridge.hear
-	if hear == nil {
-		cloudBridge.reports = append(cloudBridge.reports, report)
-	}
-	cloudBridge.Unlock()
-	if hear != nil {
-		hear(report)
-	}
+	cloudBridge.reports.push(report)
 }

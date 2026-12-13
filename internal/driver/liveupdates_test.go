@@ -6,6 +6,10 @@ import (
 )
 
 func TestLiveUpdates(t *testing.T) {
+	t.Cleanup(func() {
+		ConnectLiveUpdates(nil)
+		HearLiveUpdates(nil)
+	})
 	SendLiveUpdate([]byte("a"))
 	ReportLiveUpdate([]byte("x"))
 	var sent, heard []string
@@ -19,7 +23,10 @@ func TestLiveUpdates(t *testing.T) {
 }
 
 func TestRecordings(t *testing.T) {
-	t.Cleanup(func() { ConnectRecordings(nil) })
+	t.Cleanup(func() {
+		ConnectRecordings(nil)
+		HearRecordings(nil)
+	})
 	SendRecording([]byte("a"))
 	ReportRecording([]byte("x"))
 	var sent, heard []string
