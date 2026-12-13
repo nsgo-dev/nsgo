@@ -68,6 +68,16 @@ updates:
 | iOS | App Store が更新します |
 | Web | `updater.Check` が新しいバージョンへの再読み込みを勧めます |
 
+### 直接配布するリリースの確認
+
+フィードの統合やファイルのアップロードの前に、`direct` リリースを 1 件ずつオフラインで確認します。`updates.key` でインストーラーの署名を検証し、URL と SHA-256 チェックサムを照合します。ファイルまたは署名が欠けていると失敗します。
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+`-target` を省略すると、`build.targets` のうち appcast を生成する設定のターゲットを確認します。`-output` と `-release-channel` はビルド時と同じ値にします。`-previous-build` を指定すると、ビルド番号（未設定の場合はバージョン）が上がっていることも確認します。
+
 ### リリースチャンネルと段階的配信
 
 - `-release-channel beta` は `updater.SetChannel(cx, "beta")` で参加したユーザーにだけリリースを届けます。チャンネルの項目をまとめた `feed` を管理してください。

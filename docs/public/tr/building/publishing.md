@@ -68,6 +68,16 @@ updates:
 | iOS | App Store günceller |
 | Web | `updater.Check` yeni bir sürümü yeniden yüklemeyi önerir |
 
+### Doğrudan dağıtımı denetleme
+
+Akışları birleştirmeden veya dosyaları yüklemeden önce tek bir `direct` sürümünü çevrimdışı denetleyin. Komut, yükleyici imzalarını `updates.key` ile doğrular, URL’leri ve SHA-256 sağlama toplamlarını denetler. Dosya veya imza eksikse denetim başarısız olur.
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+`-target` belirtilmezse `build.targets` içinde appcast oluşturacak şekilde yapılandırılan hedefler denetlenir. Derlemedeki `-output` ve `-release-channel` değerlerini kullanın. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
+
 ### Yayın kanalları ve aşamalı dağıtımlar
 
 - `-release-channel beta`, bir sürümü yalnızca `updater.SetChannel(cx, "beta")` ile katılan kullanıcılara sunar. Kanalların öğelerini birleştiren bir `feed` tutun.

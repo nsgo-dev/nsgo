@@ -42,6 +42,8 @@ func runPublishPreflightCommand(ctx context.Context, args []string, stdout io.Wr
 	var sub string
 	if len(args) > 0 {
 		switch args[0] {
+		case "updates":
+			return preflightUpdates(args[1:], stdout)
 		case "manifest", "permissions", "signing":
 			sub = args[0]
 			args = args[1:]

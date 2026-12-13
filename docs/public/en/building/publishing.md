@@ -69,6 +69,16 @@ updates:
 | iOS | The App Store updates it |
 | Web | `updater.Check` offers to reload a new version |
 
+### Check a direct release
+
+Before merging feeds or uploading files, verify one `direct` release offline. The check uses `updates.key` to verify installer signatures and checks URLs and SHA-256 checksums. Missing or unsigned updates fail the check.
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+Omit `-target` to check the targets in `build.targets` configured to write appcasts. Match `-output` and `-release-channel` to the build. Pass `-previous-build` to require a newer build number (or version if unnumbered).
+
 ### Release channels and phased rollouts
 
 - `-release-channel beta` offers a release only to users who opted in with `updater.SetChannel(cx, "beta")`. Maintain a `feed` that merges the channels' items.

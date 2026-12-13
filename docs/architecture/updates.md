@@ -104,6 +104,10 @@ Linux cannot tell a distribution's package from a downloaded one, so its package
 - `updater.Install` sends the staged path with `ItemInstallPackage`. Linux replies after its package manager or AppImage replacement finishes, and Android replies when the system installer starts. Backends without a package installer reply that the service is unavailable. Headless tests can record paths in `App.Installs` and return errors through `App.InstallPackage`.
 - Update downloads stream directly to a temporary file on disk (`imageload.HTTPToFile`: libsoup 3 on Linux and `HttpURLConnection` to a file on Android) and verify SHA-256 and Ed25519 directly from the staged file (via read-only `mmap` on Unix), reporting live progress to `core.UpdaterStatus` and `SetTaskProgress` instead of buffering the whole package in memory.
 
+## Direct release preflight
+
+Before merging feeds or uploading, `nsgo publish preflight updates` checks one local release against the project's expected installers, including every configured Linux format. The tool and runtime share the XML fields and version ordering in `internal/appcast`. The tool examines every item before client-side channel, rollout or latest-build selection could hide a mismatch. It verifies both SHA-256 sidecars and the Ed25519 signature of each local installer with the public key, even on Linux and Android where unsigned builds can fall back to a web page. It never fetches a feed or runs an installer.
+
 ## Verification
 
 - `updater`'s alerts, schedule, interval and channel are tested with `nsgotest`; mixed-channel feeds and phased rollouts with a fixed rollout ID and clock run headless in `internal/platform/updates`; the appcast reader, version order, App Store answers and the installer rules run headless, and the tool's tests cover channels, flags, signed appcasts, Homebrew casks (checked with `brew style` and strict `Cask::Audit`) and winget manifests (strict YAML schema round-trip and `winget validate` on Windows).

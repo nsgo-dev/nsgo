@@ -58,6 +58,7 @@ var layers = []struct {
 	{"internal/logging", nil},
 	{"internal/filelock", nil},
 	{"internal/appstartup", nil},
+	{"internal/appcast", nil},
 	{"internal/processstart", nil},
 	{"internal/webload", nil},
 	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
@@ -118,7 +119,7 @@ var layers = []struct {
 	{"internal/platform/speechd", []string{"internal/driver"}},
 	{"internal/platform/textselect", []string{"internal/driver", "internal/platform/icu"}},
 	{"internal/platform/unixinstance", []string{"internal/driver", "internal/engine"}},
-	{"internal/platform/updates", []string{"internal/driver", "internal/platform/imageload"}},
+	{"internal/platform/updates", []string{"internal/appcast", "internal/driver", "internal/platform/imageload"}},
 	{"internal/platform/updatedownload", []string{"internal/driver", "internal/platform/imageload"}},
 	{"internal/platform/appimage", nil},
 	{"internal/platform/videoalpha", nil},
@@ -182,7 +183,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 

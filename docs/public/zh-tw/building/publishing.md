@@ -69,6 +69,16 @@ updates:
 | iOS | 由 App Store 更新 |
 | Web | `updater.Check` 提示重新載入新版本 |
 
+### 檢查直接發佈的版本
+
+合併更新來源或上傳檔案前，可離線檢查一次 `direct` 建置。工具用 `updates.key` 驗證安裝套件簽章，核對下載網址和 SHA-256 檢查碼。缺少更新檔案或簽章時，指令會傳回非零狀態碼。
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+省略 `-target` 時，會檢查 `build.targets` 中設定為產生 appcast 的目標。`-output` 和 `-release-channel` 應與建置時一致。傳入 `-previous-build` 可要求建置編號遞增，未設定建置編號時會比較版本號。
+
 ### 發佈渠道與分階段推送
 
 - `-release-channel beta` 只向用 `updater.SetChannel(cx, "beta")` 加入的使用者提供這個版本。請維護一個合併各渠道條目的 `feed`。

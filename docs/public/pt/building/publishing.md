@@ -68,6 +68,16 @@ updates:
 | iOS | A App Store o atualiza |
 | Web | `updater.Check` oferece recarregar uma nova versão |
 
+### Verificar uma versão de distribuição direta
+
+Antes de mesclar os feeds ou enviar os arquivos, verifique uma única versão `direct` offline. O comando verifica as assinaturas dos instaladores com `updates.key`, as URLs e as somas de verificação SHA-256. Se faltar um arquivo ou uma assinatura, a verificação falha.
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+Sem `-target`, o comando verifica os alvos de `build.targets` configurados para gerar appcasts. Use os mesmos valores de `-output` e `-release-channel` da compilação. Com `-previous-build`, o número da compilação deve aumentar ou, na ausência dele, a versão.
+
 ### Canais de release e lançamentos graduais
 
 - `-release-channel beta` oferece um release só aos usuários que aderiram com `updater.SetChannel(cx, "beta")`. Mantenha um `feed` que junte os itens dos canais.

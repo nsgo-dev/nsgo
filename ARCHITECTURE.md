@@ -51,6 +51,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `devtools`, `devtools/locales` | — | Plugin-style in-app DevTools hub and debug panel (floating dock pill, grouped dock rail, Elements, State, Profiler, Causal, Logs, command palette, messages, shared state and custom plugins) that runs without a dev server and strips out of release builds ([tool](docs/architecture/tool.md#dev-loop)) |
 | `internal/automation` | — (MyGo's `plugins/automation`) | The requests the nsgo tool sends a running dev build's agent ([automation](docs/architecture/tool.md#automation)) |
 | `internal/testhost` | `nsh-testing`'s agent | A backend's test host for `nsgotest`: the main thread, native input, screenshots |
+| `internal/appcast` | — | The update feed format and build ordering shared by the tool and the backends ([updates](docs/architecture/updates.md)) |
 | `internal/appstartup` | — | Packaged startup identities shared by the tool and native backends without linking the runtime |
 | `internal/processstart` | — | The OS or browser launch timestamp used by `core.ProcessStart`, without a backend |
 | `internal/mimeinfo` | — | Fixed extension/MIME tables shared by packaging and the driver, independent of the host's database |

@@ -68,6 +68,16 @@ updates:
 | iOS | App Store가 업데이트합니다 |
 | 웹 | `updater.Check`가 새 버전으로 다시 불러오기를 권합니다 |
 
+### 직접 배포할 릴리스 확인
+
+피드를 병합하거나 파일을 업로드하기 전에 `direct` 릴리스 하나를 오프라인으로 확인합니다. `updates.key`로 설치 프로그램의 서명을 검증하고 URL과 SHA-256 체크섬을 확인합니다. 파일이나 서명이 누락되면 검사에 실패합니다.
+
+```sh
+nsgo publish preflight updates -target macos_universal,windows_x64 -previous-build 11 -json
+```
+
+`-target`을 생략하면 `build.targets`에서 appcast를 생성하도록 설정된 대상을 확인합니다. `-output`과 `-release-channel`은 빌드할 때와 같은 값을 사용하세요. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
+
 ### 릴리스 채널과 단계적 배포
 
 - `-release-channel beta`는 `updater.SetChannel(cx, "beta")`로 참여한 사용자에게만 릴리스를 줍니다. 채널 항목을 합친 `feed`를 관리하세요.

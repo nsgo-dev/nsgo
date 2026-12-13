@@ -1006,7 +1006,7 @@ func debVersionNewer(pkgVer, currentVer string) bool {
 		pkgUp = pkgRest[:idx]
 	}
 	curNorm := normalizeDebVersion(curRest)
-	return compare(stripLeadingV(pkgUp), curNorm) > 0
+	return Newer(stripLeadingV(pkgUp), curNorm)
 }
 
 func archVersionNewer(pkgVer, currentVer string) bool {
@@ -1020,7 +1020,7 @@ func archVersionNewer(pkgVer, currentVer string) bool {
 		pkgUp = pkgRest[:idx]
 	}
 	curNorm := normalizeArchVersion(curRest)
-	return compare(stripLeadingV(pkgUp), curNorm) > 0
+	return Newer(stripLeadingV(pkgUp), curNorm)
 }
 
 func appImageVersionNewer(pkgVer, currentVer string) bool {

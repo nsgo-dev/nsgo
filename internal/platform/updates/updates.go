@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/appcast"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
@@ -212,29 +213,6 @@ type Item struct {
 	Size                        int64
 }
 
-// appcast is the part of Sparkle's feed the backends read. An item's
-// versions are elements of their own, or the enclosure's attributes in
-// Sparkle's older form.
-type appcast struct {
-	Items []struct {
-		Link         string `xml:"link"`
-		Description  string `xml:"description"`
-		PubDate      string `xml:"pubDate"`
-		Version      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle version"`
-		ShortVersion string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
-		Channel      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle channel"`
-		Rollout      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle phasedRolloutInterval"`
-		Enclosure    struct {
-			URL          string `xml:"url,attr"`
-			Length       int64  `xml:"length,attr"`
-			Signature    string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle edSignature,attr"`
-			SHA256       string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle sha256,attr"`
-			Version      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle version,attr"`
-			ShortVersion string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString,attr"`
-		} `xml:"enclosure"`
-	} `xml:"channel>item"`
-}
-
 // ParseAppcast reads an appcast's newest release on the default stream: its first item of the highest build that names one and a page or download.
 func ParseAppcast(data []byte) (Item, error) {
 	items, err := ParseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
@@ -252,7 +230,12 @@ const RolloutGroups = 7
 
 // ParseAppcastItems reads all items of the newest release r allows at now: every item of the highest build that names a build and a page or download, in feed order. Linux appcasts list one item per package format for the same build. As Sparkle does, an item whose sparkle:channel is not r's is skipped, and, for a phased check, so is one whose sparkle:phasedRolloutInterval has not reached r's group: group g takes it g intervals after its pubDate. It returns no items and no error when it skipped every release for r, and an error when the appcast lists none at all.
 func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]Item, error) {
-	var feed appcast
+	var feed struct {
+		Items []struct {
+			appcast.Item
+			Enclosure appcast.Enclosure `xml:"enclosure"`
+		} `xml:"channel>item"`
+	}
 	if err := xml.Unmarshal(data, &feed); err != nil {
 		return nil, fmt.Errorf("updates: the appcast: %w", err)
 	}
@@ -280,7 +263,7 @@ func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]It
 		}
 		if len(newest) == 0 || Newer(item.Build, newest[0].Build) {
 			newest = []Item{item}
-		} else if compare(item.Build, newest[0].Build) == 0 {
+		} else if appcast.Compare(item.Build, newest[0].Build) == 0 {
 			newest = append(newest, item)
 		}
 	}
@@ -343,103 +326,4 @@ func first(values ...string) string {
 // period. Where one version has more runs, the next one makes it older
 // when it is text (1.0b1 before 1.0) and newer otherwise (1.0.1 after
 // 1.0).
-func Newer(a, b string) bool { return compare(a, b) > 0 }
-
-// compare orders versions a and b: -1, 0 or 1.
-func compare(a, b string) int {
-	ra, rb := runs(a), runs(b)
-	for i := 0; i < len(ra) && i < len(rb); i++ {
-		x, y := ra[i], rb[i]
-		if x.kind == y.kind {
-			c := strings.Compare(x.text, y.text)
-			if x.kind == runNumber {
-				c = compareNumbers(x.text, y.text)
-			}
-			if c != 0 {
-				return c
-			}
-			continue
-		}
-		switch {
-		case y.kind == runText:
-			return 1
-		case x.kind == runText:
-			return -1
-		case x.kind == runNumber:
-			return 1
-		default:
-			return -1
-		}
-	}
-	switch {
-	case len(ra) > len(rb):
-		if ra[len(rb)].kind == runText {
-			return -1
-		}
-		return 1
-	case len(rb) > len(ra):
-		if rb[len(ra)].kind == runText {
-			return 1
-		}
-		return -1
-	}
-	return 0
-}
-
-// compareNumbers orders runs of digits by their values, however long.
-func compareNumbers(a, b string) int {
-	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
-	if len(a) != len(b) {
-		if len(a) > len(b) {
-			return 1
-		}
-		return -1
-	}
-	return strings.Compare(a, b)
-}
-
-type runKind uint8
-
-const (
-	runNumber runKind = iota
-	runPeriod
-	runText
-)
-
-type run struct {
-	kind runKind
-	text string
-}
-
-// runs splits a version into its runs; spaces separate them and are
-// dropped.
-func runs(v string) []run {
-	var out []run
-	kindOf := func(r rune) (runKind, bool) {
-		switch {
-		case r >= '0' && r <= '9':
-			return runNumber, true
-		case r == '.':
-			return runPeriod, true
-		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
-			return 0, false
-		}
-		return runText, true
-	}
-	start, last, open := 0, runKind(0), false
-	for i, r := range v {
-		k, ok := kindOf(r)
-		// Each period is a run of its own, as Sparkle's.
-		if open && (!ok || k != last || k == runPeriod) {
-			out = append(out, run{last, v[start:i]})
-			open = false
-		}
-		if ok && !open {
-			start, last, open = i, k, true
-		}
-	}
-	if open {
-		out = append(out, run{last, v[start:]})
-	}
-	return out
-}
+func Newer(a, b string) bool { return appcast.Compare(a, b) > 0 }
