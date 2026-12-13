@@ -101,11 +101,14 @@ func TestRequestAnimationFrameChangesDuringAFrame(t *testing.T) {
 	if later != 0 {
 		t.Fatalf("a callback registered during a frame ran in it: %d times", later)
 	}
+	if stopped != 0 {
+		t.Fatalf("a callback stopped during a frame ran %d times in it, want never", stopped)
+	}
 	root.RunFrame()
 	if later != 1 {
 		t.Fatalf("a callback registered during a frame ran %d times, want once", later)
 	}
-	if stopped > 1 {
+	if stopped != 0 {
 		t.Fatalf("a callback stopped during a frame ran %d times: it came back", stopped)
 	}
 }

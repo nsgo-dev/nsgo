@@ -9,8 +9,9 @@ import (
 
 // frameCallback is one call waiting for the next display frame.
 type frameCallback struct {
-	owner *Scope
-	fn    func(at time.Time)
+	owner   *Scope
+	fn      func(at time.Time)
+	stopped bool
 }
 
 // FrameRateRange requests a display rate in Hz for a surface. A zero
@@ -91,6 +92,9 @@ func (cx *Scope) RequestAnimationFrame(fn func(at time.Time)) (stop func()) {
 	q.waiting = append(q.waiting, cb)
 	cx.rt.wantFrame(id, q)
 	return func() {
+		// Already taken into the running frame: the flag keeps
+		// runFrames from calling it when its turn comes.
+		cb.stopped = true
 		for i, c := range q.waiting {
 			if c == cb {
 				q.waiting = append(q.waiting[:i], q.waiting[i+1:]...)
@@ -165,7 +169,7 @@ func (rt *runtime) runFrames(runs ...frameRun) {
 	for _, run := range runs {
 		for _, cb := range run.waiting {
 			// A callback whose owner is gone does not run, and the frame that was asked for it takes it away.
-			if !cb.owner.Disposed() {
+			if !cb.stopped && !cb.owner.Disposed() {
 				rt.run(cb.owner, func() { cb.fn(run.at) })
 			}
 		}
