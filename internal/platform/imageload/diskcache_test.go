@@ -79,6 +79,45 @@ func TestDiskCacheFreshness(t *testing.T) {
 	}
 }
 
+func TestDiskCacheRevalidationForbidsStorage(t *testing.T) {
+	for _, policy := range []struct{ header, value string }{
+		{"Cache-Control", "no-store, max-age=60"},
+		{"Vary", "*"},
+	} {
+		t.Run(policy.header, func(t *testing.T) {
+			s := newServer(t, "image")
+			c := newDiskCache(t.TempDir(), 1<<20)
+			fetch := func() {
+				t.Helper()
+				if b, err := c.fetch(context.Background(), s.URL, nil); err != nil || string(b) != "image" {
+					t.Fatalf("fetch = %q, %v", b, err)
+				}
+			}
+			s.headers.Store(func(h http.Header) {
+				h.Set("Etag", `"v1"`)
+				h.Set("Cache-Control", "max-age=0")
+			})
+			fetch()
+
+			// The 304 validates the bytes for this load only. The next
+			// request must reach the server without the old ETag.
+			s.headers.Store(func(h http.Header) {
+				h.Set("Etag", `"v1"`)
+				h.Set(policy.header, policy.value)
+			})
+			for _, want := range []int32{2, 3} {
+				fetch()
+				if hits, validations := s.hits.Load(), s.revalidations.Load(); hits != want || validations != 1 {
+					t.Fatalf("load %d: %d requests, %d revalidations", want, hits, validations)
+				}
+				if _, err := os.Stat(c.path(s.URL)); !os.IsNotExist(err) {
+					t.Fatalf("load %d: expected no disk entry, stat: %v", want, err)
+				}
+			}
+		})
+	}
+}
+
 func TestDiskCachePolicy(t *testing.T) {
 	ctx := context.Background()
 	date := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

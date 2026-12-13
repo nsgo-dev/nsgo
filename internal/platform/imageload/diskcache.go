@@ -125,36 +125,32 @@ func (c *diskCache) fetch(ctx context.Context, url string, progress Progress) ([
 		}
 		return nil, err
 	}
+	var fresh *cached
 	switch {
 	case resp.Status == 304 && e != nil:
-		for _, k := range keptHeaders {
-			if v := resp.Header.Values(k); len(v) > 0 {
-				e.header[k] = v
-			}
-		}
-		e.stored = c.now()
-		c.write(e)
-		return e.body, nil
+		fresh = e
 	case resp.Status == 200 || resp.Status == 203:
-		body := resp.Body
-		fresh := &cached{url: url, stored: c.now(), header: Header{}, body: body}
-		for _, k := range keptHeaders {
-			if v := resp.Header.Values(k); len(v) > 0 {
-				fresh.header[k] = v
-			}
-		}
-		if fresh.storable(c.limit) {
-			c.write(fresh)
-		} else if e != nil {
-			c.remove(e.path)
-		}
-		return body, nil
+		fresh = &cached{url: url, header: Header{}, body: resp.Body}
 	case resp.Status >= 500 && e != nil && e.servesStale():
 		return e.body, nil
-	case resp.Status >= 400 && resp.Status < 500 && e != nil:
+	default:
+		if resp.Status >= 400 && resp.Status < 500 && e != nil {
+			c.remove(e.path)
+		}
+		return nil, fmt.Errorf("imageload: %s: status %d", url, resp.Status)
+	}
+	fresh.stored = c.now()
+	for _, k := range keptHeaders {
+		if v := resp.Header.Values(k); len(v) > 0 {
+			fresh.header[k] = v
+		}
+	}
+	if fresh.storable(c.limit) {
+		c.write(fresh)
+	} else if e != nil {
 		c.remove(e.path)
 	}
-	return nil, fmt.Errorf("imageload: %s: status %d", url, resp.Status)
+	return fresh.body, nil
 }
 
 // directives returns the Cache-Control directives of h, lower-cased, with
