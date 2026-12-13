@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -9,10 +10,10 @@ import (
 
 // Image is a picture in a rounded well that shows Placeholder while it
 // loads and if it fails: a faint picture icon when nil. It keeps
-// AspectRatio, else the ratio of Source.Size or its pixel buffer, else
-// 3:2, unless its style sizes both sides. Pixels show immediately with
-// no load event. With a Label it is an image to assistive technology;
-// without one, decoration.
+// AspectRatio, else the ratio of Source.Size or the source's intrinsic
+// dimensions, else 3:2, unless its style sizes both sides. Pixels and
+// offscreen drawings show immediately with no load event. With a Label
+// it is an image to assistive technology; without one, decoration.
 type Image struct {
 	Source core.ImageSource
 	Label  string
@@ -31,14 +32,28 @@ type Image struct {
 // Render implements core.Node.
 func (i Image) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	pixels := i.Source.Pixels
-	ready := pixels != nil && !pixels.Rect.Empty()
-	ratio := i.AspectRatio
-	if ratio == 0 && i.Source.Size.Width > 0 && i.Source.Size.Height > 0 {
-		ratio = float32(i.Source.Size.Width / i.Source.Size.Height)
+	src := i.Source
+	pixReady := validPixels(src.Pixels)
+	if !pixReady {
+		src.Pixels = nil
 	}
-	if ratio == 0 && ready {
-		ratio = float32(pixels.Rect.Dx()) / float32(pixels.Rect.Dy())
+	offReady := src.Offscreen != nil && src.Offscreen.Size.Width > 0 && src.Offscreen.Size.Height > 0
+	if !offReady {
+		src.Offscreen = nil
+	}
+	ready := pixReady || offReady
+	ratio := i.AspectRatio
+	if ratio == 0 && src.Size.Width > 0 && src.Size.Height > 0 {
+		ratio = float32(src.Size.Width / src.Size.Height)
+	}
+	if ratio == 0 && offReady {
+		ratio = float32(src.Offscreen.Size.Width / src.Offscreen.Size.Height)
+	}
+	if ratio == 0 && pixReady {
+		ratio = float32(src.Pixels.Rect.Dx()) / float32(src.Pixels.Rect.Dy())
+	}
+	if ratio == 0 && src.Compressed != nil && src.Compressed.Width > 0 && src.Compressed.Height > 0 {
+		ratio = float32(src.Compressed.Width) / float32(src.Compressed.Height)
 	}
 	if ratio == 0 {
 		ratio = 3.0 / 2
@@ -66,9 +81,9 @@ func (i Image) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{placeholder()}}
 		}},
 	}
-	if ready || i.Source.URI != "" || len(i.Source.Data) > 0 {
+	if !src.Empty() {
 		children = append(children, core.Show{When: func() bool { return !failed.Get() }, Then: func(cx *core.Scope) core.Node {
-			return core.Image{Source: i.Source, ResizeMode: i.ResizeMode, FadeDuration: fade, Label: i.Label, TestID: i.TestID, Style: fill,
+			return core.Image{Source: src, ResizeMode: i.ResizeMode, FadeDuration: fade, Label: i.Label, TestID: i.TestID, Style: fill,
 				OnLoad: func(px core.Size) {
 					loaded.Set(true)
 					if i.OnLoad != nil {
@@ -85,4 +100,25 @@ func (i Image) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl}.Merge(i.Style),
 		StyleFunc: Filled(colors.Inset), Children: children}
+}
+
+// validPixels reports whether p has positive bounds and enough backing bytes
+// for driver.CopyPixels.
+func validPixels(p *image.RGBA) bool {
+	if p == nil || p.Rect.Empty() {
+		return false
+	}
+	w, h := p.Rect.Dx(), p.Rect.Dy()
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	row := int64(w) * 4
+	maxLen := int64(len(p.Pix))
+	if maxLen < row {
+		return false
+	}
+	if h == 1 {
+		return true
+	}
+	return int64(p.Stride) >= row && (maxLen-row)/int64(p.Stride) >= int64(h-1)
 }
