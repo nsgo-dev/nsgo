@@ -29,6 +29,9 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 		return err
 	}
 	defer unlock()
+	if err := checkGoFormat(ctx, p, jobs); err != nil {
+		return err
+	}
 	if !p.bare {
 		if err := p.checkWebMeta(); err != nil {
 			return err
@@ -203,7 +206,7 @@ func patternsInTree(sub string, patterns []string) []string {
 	return in
 }
 
-// runCheckTasks runs independent vet or fix tasks concurrently (up to jobs or half the CPUs),
+// runCheckTasks runs independent check tasks concurrently (up to jobs or half the CPUs),
 // bounding each command's -p so total compiler concurrency stays within the machine's CPUs.
 func runCheckTasks(ctx context.Context, jobs int, tasks []func(context.Context, int) error) error {
 	if len(tasks) <= 1 || hasCustomRunner(ctx) {

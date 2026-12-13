@@ -43,7 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - Always go through `go tool nsgo`, never `go vet` or `go test` directly.
 - Vet the platforms a change touches in one command: `check -target web,android -jobs 2`. CI vets every target.
-- `check` also runs `go fix -diff` here, so use the Go version `go.mod` names.
+- In this checkout, `check` verifies `gofmt` formatting for tracked Go files and runs `go fix -diff`. Use the Go version in `go.mod`.
 - The HarmonyOS and mini program backends' tests run under WebAssembly:
 
 ```sh

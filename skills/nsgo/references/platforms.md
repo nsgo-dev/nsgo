@@ -20,7 +20,7 @@ The fallback file then names the phones explicitly, so each target builds exactl
 //go:build (!darwin && !linux && !windows) || ios || android
 ```
 
-Vet every target such a change touches in one run, `nsgo check -target ios,android,macos,linux,windows`, as a headless check builds for the machine it runs on only.
+Vet every target such a change touches in one run, `nsgo check -target ios,android,macos,linux,windows`, as a headless check builds for the machine it runs on only. In NSGo's own checkout, `check` also reports tracked Go files under the checked directory that need `gofmt`.
 
 ## iOS and its sandbox
 
