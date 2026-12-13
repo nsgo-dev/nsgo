@@ -57,7 +57,7 @@ updates:
 ```
 
 1. Ejecuta `nsgo keygen`. Confirma la clave pública como `updates.key`; guarda la secreta en `NSGO_UPDATES_KEY` donde se compilan las versiones, como un secreto de CI.
-2. Cada compilación directa firma sus instaladores y escribe `appcast-<target>.xml`, un feed de [Sparkle](https://sparkle-project.org). Súbelos con los instaladores.
+2. Cada compilación directa firma sus instaladores y escribe `appcast-<target>.xml`, un feed de [Sparkle](https://sparkle-project.org). Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
 3. `-release-notes notes.md` añade notas de versión al aviso de actualización.
 
 | Plataforma | Cómo se actualiza |

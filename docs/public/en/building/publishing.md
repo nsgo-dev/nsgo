@@ -58,7 +58,7 @@ updates:
 ```
 
 1. Run `nsgo keygen`. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
-2. Each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed. Upload them with the installers.
+2. Each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
 3. `-release-notes notes.md` adds release notes to the update prompt.
 
 | Platform | How it updates |

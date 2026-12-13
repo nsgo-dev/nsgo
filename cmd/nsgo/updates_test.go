@@ -378,3 +378,104 @@ func TestKeygenPrintsAKeyPair(t *testing.T) {
 		t.Errorf("keygen wrote %v", files)
 	}
 }
+
+// Same-version builds share a release directory. An installer replacement
+// must not leave a feed (or its checksum) for the previous bytes.
+func TestRebuildUpdateFeeds(t *testing.T) {
+	for _, tc := range []struct{ target, suffix, channel string }{
+		{"macos_arm64", ".dmg", ""},
+		{"macos_universal", ".dmg", channelNone},
+		{"windows_x64", "-setup.exe", ""},
+		{"linux_x64", ".deb", channelNone},
+		{"android_arm64", ".apk", channelNone},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			p, key := updatingProject(t, ", feed: https://example.com/hello/")
+			build := func(body string) {
+				t.Helper()
+				if err := p.cleanReleaseDir(); err != nil {
+					t.Fatal(err)
+				}
+				dir := t.TempDir()
+				name := p.releaseName(tc.target, tc.suffix)
+				writeFiles(t, dir, map[string]string{name: body})
+				path := filepath.Join(dir, name)
+				if tc.suffix == ".apk" {
+					if err := p.releaseAPK(tc.target, path); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := os.Stat(path); err != nil {
+						t.Fatal("lost the original APK for -run")
+					}
+				} else if err := p.releaseInstaller(tc.target, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
+			build("first")
+			names := []string{p.releaseAppcastName(tc.target)}
+			if tc.target == "windows_x64" {
+				p.releaseChannel = "beta.1"
+				beta := p.releaseAppcastName(tc.target)
+				writeFiles(t, p.releaseDir(), map[string]string{beta: "old", beta + ".sha256": "checksum"})
+				names = append(names, beta)
+			}
+			keep := map[string]string{"appcast-windows_arm64.xml": "other", "appcast-windows_arm64.xml.sha256": "checksum"}
+			writeFiles(t, p.releaseDir(), keep)
+			t.Setenv("NSGO_UPDATES_KEY", "")
+			p.Updates.Channel = tc.channel
+			build("second")
+			for _, name := range names {
+				for _, suffix := range []string{"", ".sha256"} {
+					if _, err := os.Stat(filepath.Join(p.releaseDir(), name+suffix)); !os.IsNotExist(err) {
+						t.Errorf("stale %s%s: %v", name, suffix, err)
+					}
+				}
+			}
+			for name, want := range keep {
+				if data, err := os.ReadFile(filepath.Join(p.releaseDir(), name)); err != nil || string(data) != want {
+					t.Errorf("%s: %q, %v", name, data, err)
+				}
+			}
+			p.Updates.Channel = channelDirect
+			t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
+			build("retry")
+			data, err := os.ReadFile(filepath.Join(p.releaseDir(), p.releaseAppcastName(tc.target)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			items, err := updates.ParseAppcastItems(data, driver.UpdateRequest{Channel: p.releaseChannel}, time.Now())
+			if err != nil || len(items) != 1 {
+				t.Fatalf("retry: %v, %v", items, err)
+			}
+			sig, err := base64.StdEncoding.DecodeString(items[0].Signature)
+			if err != nil || !ed25519.Verify(p.updatesPublic, []byte("retry"), sig) {
+				t.Error("retry did not sign the replacement")
+			}
+		})
+	}
+}
+
+func TestRebuildUpdateFailure(t *testing.T) {
+	p, _ := updatingProject(t, "")
+	feed := appcastName("linux_arm64")
+	writeFiles(t, p.releaseDir(), map[string]string{feed: "old", feed + ".sha256": "checksum"})
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing")
+	if err := p.releaseInstaller("linux_arm64", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.releaseInstaller("linux_arm64", missing); err == nil {
+		t.Fatal("missing input accepted")
+	}
+	if _, err := os.Stat(filepath.Join(p.releaseDir(), feed)); err != nil {
+		t.Fatal("lost the old feed before any replacement")
+	}
+	writeFiles(t, dir, map[string]string{"app.deb": "new"})
+	if err := p.releaseInstaller("linux_arm64", filepath.Join(dir, "app.deb"), missing); err == nil {
+		t.Fatal("missing second input accepted")
+	}
+	if _, err := os.Stat(filepath.Join(p.releaseDir(), feed)); !os.IsNotExist(err) {
+		t.Errorf("stale feed after partial rebuild: %v", err)
+	}
+}

@@ -57,7 +57,7 @@ updates:
 ```
 
 1. Lancez `nsgo keygen`. Commitez la clé publique en `updates.key` ; gardez la clé secrète dans `NSGO_UPDATES_KEY` là où se compilent les versions, comme un secret de CI.
-2. Chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Téléversez-les avec les installeurs.
+2. Chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Téléversez-les avec les installeurs. Le remplacement d’un installeur ou d’un APK supprime les anciens flux et leurs sommes de contrôle pour cette cible. Les canaux Windows partagent le même installeur, donc utilisez un dossier de sortie par canal.
 3. `-release-notes notes.md` ajoute des notes de version à l'invite de mise à jour.
 
 | Plateforme | Comment elle se met à jour |

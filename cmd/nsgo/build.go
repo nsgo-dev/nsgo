@@ -567,11 +567,7 @@ func buildTarget(ctx context.Context, p *project, target, dir string) error {
 		if err != nil {
 			return err
 		}
-		name := p.releaseName(target, ".apk")
-		if err := p.releaseCopy(apk, name); err != nil {
-			return err
-		}
-		return p.writeAppcast(target, filepath.Join(p.releaseDir(), name))
+		return p.releaseAPK(target, apk)
 	}
 	if mp, ok := miniProgramPlatformOf(target); ok {
 		if err := buildMiniProgram(ctx, p, mp, dir); err != nil {

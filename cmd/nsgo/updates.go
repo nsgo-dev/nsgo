@@ -425,21 +425,70 @@ func (p *project) updatesSecretKey() (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
+// Rebuilding one target keeps the other targets' files. Invalidate its
+// feeds before replacing the first installer, even if a later step fails
+// or the new build writes no feed. All Windows streams share one setup.
+func (p *project) invalidateAppcasts(target, source string) error {
+	if _, err := os.Stat(source); err != nil {
+		return err
+	}
+	dir := p.releaseDir()
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(f.Name(), ".sha256")
+		if name != appcastName(target) {
+			channel, ok := strings.CutPrefix(name, "appcast-"+target+"-")
+			channel, xml := strings.CutSuffix(channel, ".xml")
+			if !strings.HasPrefix(target, "windows_") || !ok || !xml || !releaseChannelName.MatchString(channel) {
+				continue
+			}
+		}
+		if f.IsDir() {
+			return fmt.Errorf("expected a release file at %s", filepath.Join(dir, f.Name()))
+		}
+		if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// releaseAPK keeps the original APK for -run.
+func (p *project) releaseAPK(target, apk string) error {
+	if err := p.invalidateAppcasts(target, apk); err != nil {
+		return err
+	}
+	name := p.releaseName(target, ".apk")
+	if err := p.releaseCopy(apk, name); err != nil {
+		return err
+	}
+	return p.writeAppcast(target, filepath.Join(p.releaseDir(), name))
+}
+
 // releaseInstaller moves target's installers, if any, into the releases
 // directory with their checksums, and writes the appcast offering them.
 func (p *project) releaseInstaller(target string, paths ...string) error {
-	if err := p.releaseAssets(paths...); err != nil {
-		return err
-	}
 	var released []string
 	for _, path := range paths {
 		// AppImage's delta control ships beside it, but is no installer.
-		if path != "" && !strings.HasSuffix(path, ".AppImage.zsync") {
-			released = append(released, filepath.Join(p.releaseDir(), filepath.Base(path)))
+		if path == "" || strings.HasSuffix(path, ".AppImage.zsync") {
+			continue
 		}
+		if len(released) == 0 {
+			if err := p.invalidateAppcasts(target, path); err != nil {
+				return err
+			}
+		}
+		released = append(released, filepath.Join(p.releaseDir(), filepath.Base(path)))
 	}
-	if len(released) == 0 {
-		return nil
+	if err := p.releaseAssets(paths...); err != nil {
+		return err
 	}
 	return p.writeAppcast(target, released...)
 }

@@ -58,7 +58,7 @@ updates:
 ```
 
 1. 运行 `nsgo keygen`。把公钥作为 `updates.key` 提交；私钥放在构建发布的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的机密。
-2. 每次直接分发的构建都会为安装程序签名，并写出 `appcast-<target>.xml`，这是 [Sparkle](https://sparkle-project.org) 格式的更新源。请把它们和安装程序一起上传。
+2. 每次直接分发的构建都会为安装程序签名，并写出 `appcast-<target>.xml`，这是 [Sparkle](https://sparkle-project.org) 格式的更新源。请把它们和安装程序一起上传。 替换安装包或 APK 时会移除该目标的旧更新清单及其校验文件。Windows 各版本流共用同名安装包，请用不同的输出目录分别构建。
 3. `-release-notes notes.md` 在更新提示中加入更新说明。
 
 | 平台 | 更新方式 |
