@@ -480,7 +480,7 @@ func (s *windowsDevStage) build(ctx context.Context, p *project, opts devOptions
 		if sameNative && len(p.Commands) == 0 && !p.windowsCommandLine() && resourcesInputs == s.resourcesInputs {
 			skip := map[string]bool{p.Name + ".exe": true}
 			if err := copyDirExcept(s.lastDir, dir, skip); err == nil {
-				if err := compileWindowsDevExe(ctx, p, dir, arch); err != nil {
+				if _, err := compileWindowsExe(ctx, p, dir, arch); err != nil {
 					_ = removeStagedDir(dir)
 					return "", "", err
 				}
@@ -514,17 +514,6 @@ func (s *windowsDevStage) build(ctx context.Context, p *project, opts devOptions
 	s.pendingBuildDir = dir
 	p.devBuildMode = "full"
 	return dir, "full", nil
-}
-
-func compileWindowsDevExe(ctx context.Context, p *project, dir, arch string) error {
-	_, removeResources, err := writeWindowsResources(ctx, p, arch)
-	defer removeResources()
-	if err != nil {
-		return err
-	}
-	return goBuildWith(ctx, p, filepath.Join(dir, p.Name+".exe"),
-		[]string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"},
-		buildExtra{target: "windows_" + goArchName(arch)}, "-H=windowsgui")
 }
 
 func (s *windowsDevStage) claimDir(dir string) {

@@ -50,11 +50,10 @@ func TestPackageIconsAreIndependent(t *testing.T) {
 		t.Fatalf("bitmap-only Android icon created adaptive layers: %v", err)
 	}
 	// Read the actual Windows COFF icon pixels the linker consumes.
-	syso, cleanup, err := writeWindowsResources(t.Context(), p, "amd64")
+	syso, err := windowsAppObject(t.Context(), p, "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
 	coff, err := pe.NewFile(bytes.NewReader(syso))
 	if err != nil {
 		t.Fatal(err)

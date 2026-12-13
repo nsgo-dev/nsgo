@@ -289,7 +289,7 @@ func TestWindowsAppResources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for arch, want := range map[string]string{"amd64": "rsrc_windows_amd64.syso", "arm64": "", "386": ""} {
+	for arch, want := range map[string]string{"amd64": "rsrc_windows_amd64.syso", "arm64": windowsResourceObject("arm64"), "386": ""} {
 		if got, err := windowsAppResources(dir, arch); err != nil || got != want {
 			t.Errorf("%s: %q, %v; want %q", arch, got, err, want)
 		}
@@ -300,6 +300,122 @@ func TestWindowsAppResources(t *testing.T) {
 	if got, _ := windowsAppResources(dir, "386"); got != "rsrc.syso" {
 		t.Errorf("an object for every architecture: %q", got)
 	}
+}
+
+func TestWindowsAppResourcesSplitSections(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app [1]")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	syso, err := windowsResource("amd64", nil, nil, testVersion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Go linker also accepts resources in numbered COFF sections.
+	syso = bytes.Replace(syso, []byte(".rsrc\x00\x00\x00"), []byte(".rsrc$01"), 1)
+	object := filepath.Join(dir, windowsResourceObject("amd64"))
+	if err := os.WriteFile(object, syso, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := &project{}
+	p.Dir = dir
+	got, err := windowsAppObject(t.Context(), p, "amd64")
+	if err != nil || got != nil {
+		t.Fatalf("should prefer app resources, got %d bytes, %v", len(got), err)
+	}
+	if after, err := os.ReadFile(object); err != nil || !bytes.Equal(syso, after) {
+		t.Fatal("app object changed", err)
+	}
+}
+
+// Keep two different versions live in the same app between preparation and
+// linking. A transient object in the app would also turn up in host vet.
+func TestWindowsResourceIsolation(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"go.mod":            "module example.org/example/v2\n\ngo 1.27\n",
+		"cmd/app/main.go":   "package main\nfunc main() {}\n",
+		"cmd/app/nsgo.yaml": "name: Example\nid: org.example.app\nversion: 1.2.3\n",
+	})
+	t.Setenv("GOWORK", "off")
+	dir := filepath.Join(root, "cmd", "app")
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var builds []func()
+	var previous []byte
+	for _, version := range []string{"1.2.3", "2.3.4"} {
+		p.Version = version
+		data, err := windowsAppObject(t.Context(), p, "amd64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Equal(previous, data) {
+			t.Fatal("expected different version resources")
+		}
+		previous = data
+		files, err := windowsResourceOverlay(t.Context(), p, "windows_x64", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if matches, err := filepath.Glob(filepath.Join(dir, "*.syso")); err != nil || len(matches) != 0 {
+			t.Fatalf("app resources during build: %v, %v", matches, err)
+		}
+		builds = append(builds, func() {
+			exe := filepath.Join(t.TempDir(), "Example.exe")
+			if err := goBuildWith(t.Context(), p, exe, []string{"GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0"}, buildExtra{target: "windows_x64", files: files}); err != nil {
+				t.Fatal(err)
+			}
+			checkWindowsObject(t, exe, data)
+		})
+	}
+	for _, build := range builds {
+		build()
+	}
+}
+
+func checkWindowsObject(t *testing.T, exe string, object []byte) {
+	t.Helper()
+	app, err := pe.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	obj, err := pe.NewFile(bytes.NewReader(object))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.Close()
+	if app.Section(".rsrc") == nil {
+		t.Fatal("missing executable resources")
+	}
+	_, got := decodeResources(t, app, app.Section(".rsrc").VirtualAddress)
+	_, want := decodeResources(t, obj, 0)
+	if len(want) == 0 || !reflect.DeepEqual(got, want) {
+		t.Fatal("executable linked the wrong resources")
+	}
+}
+
+func TestWindowsResourceExternalTests(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":           "module example.org/contract\n\ngo 1.27\n",
+		"nsgo.yaml":        "name: Contract\nid: org.example.contract\nversion: 1.2.3\n",
+		"contract_test.go": "package contract_test\nimport \"testing\"\nfunc TestExample(t *testing.T) {}\n",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.testBinary = true
+	out := t.TempDir()
+	data, err := compileWindowsExe(t.Context(), p, out, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWindowsObject(t, filepath.Join(out, p.Name+".exe"), data)
 }
 
 // The command companion links the app's resource object, so it shows the same version.

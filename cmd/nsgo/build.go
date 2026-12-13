@@ -759,7 +759,7 @@ func goBuild(ctx context.Context, p *project, out string, env []string, ldflags 
 }
 
 // buildExtra is what a build adds to go build: flags, build tags and
-// files the overlay adds to the main package, by name.
+// files the overlay adds relative to the app directory.
 type buildExtra struct {
 	flags []string
 	tags  []string
@@ -1774,15 +1774,26 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	return app, run(ctx, "codesign", "--force", "--sign", "-", app)
 }
 
+func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byte, error) {
+	syso, err := windowsAppObject(ctx, p, arch)
+	if err != nil {
+		return nil, err
+	}
+	target := "windows_" + goArchName(arch)
+	files, err := windowsResourceOverlay(ctx, p, target, syso)
+	if err != nil {
+		return nil, err
+	}
+	err = goBuildWith(ctx, p, filepath.Join(dir, p.Name+".exe"),
+		[]string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"},
+		buildExtra{target: target, files: files}, "-H=windowsgui")
+	return syso, err
+}
+
 // buildWindows writes <dir>/<name>.exe with the icon and version linked in, and the resources beside it with WinSparkle.dll where the app updates and the app's commands.
 func buildWindows(ctx context.Context, p *project, dir, arch string) error {
-	syso, removeResources, err := writeWindowsResources(ctx, p, arch)
-	defer removeResources()
+	syso, err := compileWindowsExe(ctx, p, dir, arch)
 	if err != nil {
-		return err
-	}
-	if err := goBuildWith(ctx, p, filepath.Join(dir, p.Name+".exe"),
-		[]string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"}, buildExtra{target: "windows_" + goArchName(arch)}, "-H=windowsgui"); err != nil {
 		return err
 	}
 	if p.windowsCommandLine() {

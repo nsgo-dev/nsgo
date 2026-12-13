@@ -17,13 +17,18 @@ import (
 func (p *project) cacheFile(prefix, ext, content string) (string, error) {
 	sum := sha256.Sum256([]byte(content))
 	path := p.cache(prefix + "-" + hex.EncodeToString(sum[:8]) + ext)
+	return cacheFileAt(path, content)
+}
+
+// cacheFileAt atomically installs content at a path unique to that content.
+func cacheFileAt(path, content string) (string, error) {
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), prefix+"-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "cache-*.tmp")
 	if err != nil {
 		return "", err
 	}
@@ -43,8 +48,8 @@ func (p *project) cacheFile(prefix, ext, content string) (string, error) {
 	return path, nil
 }
 
-// overlay writes go's -overlay file adding files, by name, to the main
-// package. go names the package's files by its directory as $PWD spells
+// overlay writes go's -overlay file adding files relative to the app
+// directory. go names the package's files by its directory as $PWD spells
 // it or by its real path (macOS's /tmp is /private/tmp), so the overlay
 // names both.
 func (p *project) overlay(files map[string]string) (string, error) {

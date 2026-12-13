@@ -979,18 +979,19 @@ Categories={{range .Categories}}{{.}};{{end}}
 {{- end}}
 `))
 
-// writeWindowsResources writes the app's resources, its icon and its version, as an object into the app's package directory, so go build links it into the executable, and returns the object and the function that removes it again. Go only links .syso files from the package's own directory, and its linker takes resources from one object alone: when an object of the app's own holds resources, the executable takes those instead, and the object returned is nil.
-func writeWindowsResources(ctx context.Context, p *project, goarch string) ([]byte, func(), error) {
+// windowsAppObject leaves the executable's single resource table to the
+// app when it already supplies one for this architecture.
+func windowsAppObject(ctx context.Context, p *project, goarch string) ([]byte, error) {
 	own, err := windowsAppResources(p.Dir, goarch)
 	if err != nil || own != "" {
 		if own != "" {
 			warnIn(ctx, "%s holds the executable's resources, so they leave out the icon and version nsgo.yaml gives", own)
 		}
-		return nil, func() {}, err
+		return nil, err
 	}
 	img, err := p.windowsIconImage()
 	if err != nil {
-		return nil, func() {}, err
+		return nil, err
 	}
 	var images [][]byte
 	if img != nil {
@@ -1000,46 +1001,84 @@ func writeWindowsResources(ctx context.Context, p *project, goarch string) ([]by
 	}
 	version, err := p.windowsVersion()
 	if err != nil {
-		return nil, func() {}, err
+		return nil, err
 	}
-	syso, err := windowsResource(goarch, images, windowsIconSizes, version)
-	if err != nil {
-		return nil, func() {}, err
-	}
-	path := filepath.Join(p.Dir, windowsResourceObject(goarch))
-	if err := os.WriteFile(path, syso, 0o644); err != nil {
-		return nil, func() {}, err
-	}
-	return syso, func() { os.Remove(path) }, nil
+	return windowsResource(goarch, images, windowsIconSizes, version)
 }
 
-// windowsResourceObject is the name of the object writeWindowsResources writes.
+// Go packs a .syso by opening its physical path, even under -overlay.
+// Keep the object in its own content-addressed package. Only this build
+// sees the import, so another go command never lists a transient app file.
+func windowsResourceOverlay(ctx context.Context, p *project, target string, syso []byte) (map[string]string, error) {
+	if syso == nil {
+		return nil, nil
+	}
+	dir := filepath.Join(".nsgo", "_winres", fmt.Sprintf("%x", sha256.Sum256(syso)))
+	gomod, err := enclosingGoMod(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if gomod == "" {
+		return nil, fmt.Errorf("cannot locate go.mod for Windows resources in %s", p.Dir)
+	}
+	pkg, err := enclosingPackagePath(ctx, filepath.Join(p.Dir, dir), gomod)
+	if err != nil {
+		return nil, err
+	}
+	name := "main"
+	if p.testBinary {
+		// A target test may have only external *_test.go files.
+		out, err := goListFor(ctx, p, target, "-find", "-f", "{{.Name}}")
+		if err != nil {
+			return nil, err
+		}
+		name = strings.TrimSpace(string(out))
+	}
+	if _, err := cacheFileAt(filepath.Join(p.Dir, dir, "resources.syso"), string(syso)); err != nil {
+		return nil, err
+	}
+	stub, err := p.cacheFile("winres", ".go", "package resources\n")
+	if err != nil {
+		return nil, err
+	}
+	hook, err := p.cacheFile("winres", ".go", fmt.Sprintf("package %s\nimport _ %q\n", name, pkg))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		filepath.Join(dir, "resources.go"): stub,
+		"zz_nsgo_winres.go":                hook,
+	}, nil
+}
+
+// windowsResourceObject names the object in the companion and installer builds.
 func windowsResourceObject(goarch string) string { return "nsgo_icon_windows_" + goarch + ".syso" }
 
 // windowsAppResources returns the name of an object of the app's own in dir that go build links for Windows on goarch and that holds resources, or "".
 func windowsAppResources(dir, goarch string) (string, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.syso"))
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}
 	ctx := build.Default
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = "windows", goarch, false
 	for _, file := range files {
-		name := filepath.Base(file)
-		if name == windowsResourceObject(goarch) {
+		name := file.Name()
+		if file.IsDir() || !strings.HasSuffix(name, ".syso") {
 			continue
 		}
 		if ok, err := ctx.MatchFile(dir, name); err != nil || !ok {
 			continue
 		}
-		f, err := pe.Open(file)
+		f, err := pe.Open(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		rsrc := f.Section(".rsrc") != nil
 		f.Close()
-		if rsrc {
-			return name, nil
+		for _, section := range f.Sections {
+			if section.Name == ".rsrc" || strings.HasPrefix(section.Name, ".rsrc$") {
+				return name, nil
+			}
 		}
 	}
 	return "", nil
