@@ -250,6 +250,11 @@ type MediaSurface interface {
 	MediaCommand(revision uint32, command driver.MediaCommand)
 }
 
+// WebProcessSurface ends the engine's content process showing the page of the web view id, as the system does when it reclaims memory, so the test sees the platform report it and recover.
+type WebProcessSurface interface {
+	EndWebProcess(id driver.NodeID) error
+}
+
 // QuitSurface sends a user or system quit request to the test's app without ending the test host.
 type QuitSurface interface {
 	RequestQuit(id uint32, forced bool)

@@ -1022,13 +1022,28 @@ func (a *App) Navigate(selector string, nav driver.WebNavigation) {
 	}
 }
 
-// EndWebProcess reports that the engine's process showing the page of the web view selector matches ended, as a platform does when it crashes or the system reclaims its memory: OnError receives a *core.WebError wrapping core.ErrWebProcessGone for url, and pending Evaluates end with it. The page a platform then loads again is Navigate's to report.
-func (a *App) EndWebProcess(selector, url string) {
+// EndWebProcess ends the engine's process showing the page of the web view selector matches, as a platform's does when it crashes or the system reclaims its memory: OnError receives a *core.WebError wrapping core.ErrWebProcessGone, pending Evaluates end with it, and the platform loads the page again. Headless, it reports only the error, for the page at the view's Src, its HTML's BaseURL or about:blank, and the page loading again is Navigate's to report. Under -target it needs a test host that can end the process, and skips the test's remaining steps without one.
+func (a *App) EndWebProcess(selector string) {
 	a.t.Helper()
 	a.step("endWebProcess(%s)", selector)
 	v := a.FindMounted(selector)
+	if a.target != nil {
+		s, ok := a.target.surface.(testhost.WebProcessSurface)
+		if !ok {
+			a.t.Skipf("nsgotest: skipping remaining steps at %s: ending a web view's process is unavailable on %s", a.stepName, Target())
+			return
+		}
+		a.target.check(s.EndWebProcess(v.ID))
+		a.done()
+		return
+	}
 	if v.Events.Has(driver.EventError) {
-		ev := driver.WebProcessGoneEvent(url, "", 0, "")
+		src := v.Web.Source
+		page := cmp.Or(src.BaseURL, "about:blank")
+		if src.HTML == "" {
+			page = src.Src
+		}
+		ev := driver.WebProcessGoneEvent(page, "", 0, "")
 		ev.ID = v.ID
 		a.dispatch(ev)
 	}

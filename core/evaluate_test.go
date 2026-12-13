@@ -186,7 +186,7 @@ func TestWebProcessGoneReachesOnErrorAndEndsEvaluates(t *testing.T) {
 	var evalErr error
 	ref.Evaluate("1", func(_ string, err error) { evalErr = err })
 	app.Settle()
-	app.EndWebProcess("id:web", "https://example.com/")
+	app.EndWebProcess("id:web")
 	var we *core.WebError
 	if len(errs) != 1 || !errors.As(errs[0], &we) || !errors.Is(we, core.ErrWebProcessGone) || we.URL != "https://example.com/" {
 		t.Fatalf("OnError heard %v, want one *WebError wrapping ErrWebProcessGone", errs)
@@ -206,7 +206,7 @@ func TestWebProcessGoneEndsEvaluatesWithoutOnError(t *testing.T) {
 	var evalErr error
 	ref.Evaluate("1", func(_ string, err error) { evalErr = err })
 	app.Settle()
-	app.EndWebProcess("id:web", "https://example.com/")
+	app.EndWebProcess("id:web")
 	if !errors.Is(evalErr, core.ErrWebProcessGone) {
 		t.Fatalf("pending Evaluate ended with %v, want ErrWebProcessGone", evalErr)
 	}

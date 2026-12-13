@@ -23,9 +23,11 @@ type webPage struct {
 	mu     sync.Mutex
 	events []webEvent
 	errors []string
-	scope  *core.Scope
-	source *core.Signal[core.WebSource]
-	ref    core.Ref
+	// lastErr is what OnError heard last.
+	lastErr error
+	scope   *core.Scope
+	source  *core.Signal[core.WebSource]
+	ref     core.Ref
 }
 
 func startPage(t *testing.T, source core.WebSource) (*nsgotest.App, *webPage) {
@@ -54,7 +56,7 @@ func startPage(t *testing.T, source core.WebSource) (*nsgotest.App, *webPage) {
 			OnError: func(err error) {
 				p.mu.Lock()
 				defer p.mu.Unlock()
-				p.errors = append(p.errors, err.Error())
+				p.errors, p.lastErr = append(p.errors, err.Error()), err
 			},
 		}
 	}, nsgotest.Size(260, 160))
