@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Avec `Source.Pixels`, `ui.Image` affiche immédiatement le tampon de pixels, sans image d’attente ni événement de chargement. Ses dimensions déterminent le rapport largeur/hauteur sauf si vous indiquez `AspectRatio` ou `Source.Size`.

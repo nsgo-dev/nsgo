@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Mit `Source.Pixels` zeigt `ui.Image` den Pixelpuffer sofort an, ohne Platzhalter oder Ladeereignisse. Seine Abmessungen bestimmen das Seitenverhältnis, sofern Sie weder `AspectRatio` noch `Source.Size` angeben.

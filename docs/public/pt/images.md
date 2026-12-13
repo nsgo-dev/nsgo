@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Com `Source.Pixels`, `ui.Image` exibe o buffer de pixels imediatamente, sem marcador de posição nem eventos de carregamento. As dimensões do buffer definem a proporção, a menos que você informe `AspectRatio` ou `Source.Size`.

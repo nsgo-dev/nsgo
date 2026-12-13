@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Con `Source.Pixels`, `ui.Image` muestra el búfer de píxeles de inmediato, sin marcador de posición ni eventos de carga. Sus dimensiones determinan la relación de aspecto salvo que indiques `AspectRatio` o `Source.Size`.

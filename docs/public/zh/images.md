@@ -92,3 +92,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+设置 `Source.Pixels` 后，`ui.Image` 会立即显示像素缓冲区，跳过占位图且不触发加载事件。未指定 `AspectRatio` 或 `Source.Size` 时，图片沿用缓冲区的宽高比。

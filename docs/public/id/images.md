@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Dengan `Source.Pixels`, `ui.Image` langsung menampilkan buffer piksel tanpa placeholder atau peristiwa pemuatan. Dimensi buffer menentukan rasio aspek kecuali jika Anda menentukan `AspectRatio` atau `Source.Size`.

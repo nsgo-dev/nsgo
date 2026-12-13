@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+С `Source.Pixels` компонент `ui.Image` сразу показывает буфер пикселей без заглушки и событий загрузки. Если не заданы `AspectRatio` и `Source.Size`, пропорции определяются размерами буфера.

@@ -112,6 +112,8 @@ ui.Image{
 }
 ```
 
+With `Source.Pixels`, `ui.Image` shows the pixel buffer immediately, without a placeholder or load events. Its dimensions set the aspect ratio unless you supply `AspectRatio` or `Source.Size`.
+
 ## GPU textures
 
 In a GPU view, `gpu.Device.CreateTextureFromSource(cx, src, desc, done)` decodes an `asset:`, URL, file or `Data` image with the platform's decoder off the frame loop (using `createImageBitmap` on the web so pixels never enter the wasm heap, `CGImageSource` on Apple, `BitmapFactory` on Android, and `imagedecode` on Windows and Linux), uploads it to a 2D texture, and invokes `done` on the engine goroutine. On a [standalone renderer](testing.md#drawings-without-a-window), call the renderer's `WaitIdle` to receive the result.

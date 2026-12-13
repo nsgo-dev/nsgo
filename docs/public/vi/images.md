@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+Với `Source.Pixels`, `ui.Image` hiển thị ngay bộ đệm điểm ảnh mà không dùng hình giữ chỗ hay phát sự kiện tải. Kích thước bộ đệm xác định tỷ lệ khung hình trừ khi bạn đặt `AspectRatio` hoặc `Source.Size`.

@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+`Source.Pixels` を指定すると、`ui.Image` はプレースホルダーを表示せず、読み込みイベントも発生させずにピクセルバッファをすぐに表示します。`AspectRatio` または `Source.Size` を指定しない場合、バッファの幅と高さから縦横比が決まります。

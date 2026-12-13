@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+`Source.Pixels`를 지정하면 `ui.Image`는 자리 표시자나 로드 이벤트 없이 픽셀 버퍼를 즉시 표시합니다. `AspectRatio` 또는 `Source.Size`를 지정하지 않으면 버퍼의 너비와 높이로 가로세로 비율을 정합니다.

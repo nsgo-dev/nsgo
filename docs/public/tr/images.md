@@ -91,3 +91,5 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+`Source.Pixels` kullanıldığında `ui.Image` piksel arabelleğini yer tutucu veya yükleme olayı olmadan hemen gösterir. `AspectRatio` ya da `Source.Size` belirtmezseniz en boy oranını arabelleğin boyutları belirler.
