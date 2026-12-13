@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,6 +246,68 @@ func TestTrayVisibleFollowsOcclusionNative(t *testing.T) {
 		pump(func() bool { return len(reports) > n })
 		if len(reports) != n {
 			t.Fatalf("a removed status item reported %v", reports[n:])
+		}
+	})
+}
+
+// TestTrayViewAppearanceFollowsStatusBarNative verifies that a tray icon's
+// surface reports its NSStatusBarButton's effectiveAppearance (matching the
+// menu bar) even when NSApp's appearance is forced to the opposite mode.
+func TestTrayViewAppearanceFollowsStatusBarNative(t *testing.T) {
+	if os.Getenv("NSGO_TEST_TRAY_PROCESS") != t.Name() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_TRAY_PROCESS="+t.Name(), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {
+			t.Skipf("%s", out)
+		}
+		return
+	}
+	onMain(func() {
+		loadAppKit()
+		const accessory = 1
+		nsApp().Send(sel("setActivationPolicy:"), accessory)
+		nsApp().Send(sel("finishLaunching"))
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		owner := &surface{}
+		owner.applyTray(driver.TrayConfig{ID: 4419, View: 1})
+		tr := trays[4419]
+		defer func() {
+			if tr.item != 0 {
+				tr.remove()
+			}
+		}()
+		button := tr.item.Send(sel("button"))
+		wantDark := strings.Contains(apple.GoString(button.Send(sel("effectiveAppearance")).Send(sel("name"))), "Dark")
+
+		view := newSurface(Options{Width: 22, Height: 22}, true)
+		view.id, view.kind, view.tray = 1, driver.SurfaceTrayIcon, 4419
+		// Before tr.show attaches view.native to button, buildEnvironment must already read button.effectiveAppearance.
+		if got := view.environment().Dark; got != wantDark {
+			t.Fatalf("before show: tray env.Dark = %v, want %v", got, wantDark)
+		}
+		tr.show(view)
+		if got := view.environment().Dark; got != wantDark {
+			t.Fatalf("after show: tray env.Dark = %v, want %v", got, wantDark)
+		}
+		// Forcing NSApp's appearance (and applyAppearance on the tray surface) must not override the menu bar's appearance.
+		forced := driver.AppearanceDark
+		if wantDark {
+			forced = driver.AppearanceLight
+		}
+		setAppearance(forced)
+		defer setAppearance(driver.AppearanceSystem)
+		view.appearance = forced
+		view.applyAppearance()
+		if got := view.environment().Dark; got != wantDark {
+			t.Fatalf("after forcing app appearance %v: tray env.Dark = %v, want %v", forced, got, wantDark)
 		}
 	})
 }

@@ -2001,3 +2001,49 @@ func TestPanelFrameAndNoAnimationOptions(t *testing.T) {
 		t.Fatalf("commands after SetWindowFrame+Show = %+v", cmds)
 	}
 }
+
+func TestTrayViewDarkFollowsBarNotAppAppearance(t *testing.T) {
+	var appScope, winScope, trayScope *Scope
+	var trayDark, winDark []bool
+	w := newWindows(t, func(cx *Scope) {
+		appScope = cx
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		cx.OpenWindow(WindowOptions{Title: "Main"}, func(cx *Scope) Node {
+			winScope = cx
+			cx.Effect(func() { winDark = append(winDark, cx.Dark()) })
+			return View{}
+		})
+		cx.NewTray(TrayOptions{View: func(cx *Scope) Node {
+			trayScope = cx
+			cx.Effect(func() { trayDark = append(trayDark, cx.Dark()) })
+			return View{}
+		}})
+	})
+	surfaces := w.app.Surfaces()
+	if len(surfaces) != 2 {
+		t.Fatalf("surfaces = %d, want 2", len(surfaces))
+	}
+	// Platform reports light app window (surfaces[0]) and dark tray bar (surfaces[1]).
+	surfaces[0].SetEnvironment(Environment{Dark: false})
+	surfaces[1].SetEnvironment(Environment{Dark: true})
+	w.commit()
+	if winScope.Dark() || !trayScope.Dark() {
+		t.Fatalf("initial dark: window=%v tray=%v, want window=false tray=true", winScope.Dark(), trayScope.Dark())
+	}
+	// Forcing light app appearance changes windows but leaves the tray bar appearance alone.
+	appScope.SetAppearance(AppearanceLight)
+	w.commit()
+	if winScope.Dark() || !trayScope.Dark() {
+		t.Fatalf("after SetAppearance(Light): window=%v tray=%v, want window=false tray=true", winScope.Dark(), trayScope.Dark())
+	}
+	// Forcing dark app appearance changes windows while the tray still follows its bar.
+	surfaces[1].SetEnvironment(Environment{Dark: false})
+	appScope.SetAppearance(AppearanceDark)
+	w.commit()
+	if !winScope.Dark() || trayScope.Dark() {
+		t.Fatalf("after SetAppearance(Dark) + light bar: window=%v tray=%v, want window=true tray=false", winScope.Dark(), trayScope.Dark())
+	}
+	if len(trayDark) < 2 || len(winDark) < 2 {
+		t.Fatalf("expected reactive updates: trayDark=%v winDark=%v", trayDark, winDark)
+	}
+}

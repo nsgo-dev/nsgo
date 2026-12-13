@@ -16,6 +16,9 @@ func (w *window) shownDark() bool {
 	if w == nil {
 		return false
 	}
+	if w.kind == driver.SurfaceTrayIcon {
+		return w.env.Dark
+	}
 	switch w.appearance {
 	case driver.AppearanceDark:
 		return true

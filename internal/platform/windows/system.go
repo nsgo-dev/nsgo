@@ -1417,8 +1417,11 @@ func (w *window) showPopup() {
 }
 
 // shownDark reports whether the app shows dark: as it forces, else as
-// the system is.
+// the system is. A tray icon's view follows the taskbar's appearance.
 func (w *window) shownDark() bool {
+	if w.kind == driver.SurfaceTrayIcon {
+		return w.env.Dark
+	}
 	for _, a := range []driver.Appearance{w.appearance, w.host} {
 		switch a {
 		case driver.AppearanceLight:

@@ -233,7 +233,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		DeviceModel:             deviceModel,
 		HardwareConcurrency:     hardwareConcurrency,
 		DeviceMemoryGB:          deviceMemoryGB,
-		Dark:                    regDWORD(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "AppsUseLightTheme", 1) == 0,
+		Dark:                    windowsThemeDark(w.kind, regDWORD),
 		FontScale:               float32(regDWORD(`Software\Microsoft\Accessibility`, "TextScaleFactor", 100)) / 100,
 		ReduceMotion:            !systemFlag(spiGetClientAreaAnimation, true),
 		IncreaseContrast:        highContrastEnabled(),

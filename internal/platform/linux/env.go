@@ -108,6 +108,9 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	if strings.Contains(strings.ToLower(theme), "dark") || strings.Contains(strings.ToLower(os.Getenv("GTK_THEME")), "dark") {
 		dark = true
 	}
+	if w.kind == driver.SurfaceTrayIcon {
+		dark = trayBarDark(dark)
+	}
 	// GTK 4.20 and later have the session's contrast as a setting. Before it, GNOME's High Contrast is read where its schema is installed, and other desktops say it with a high-contrast theme.
 	contrast = contrast || gnomeHighContrast()
 	for _, name := range []string{theme, os.Getenv("GTK_THEME")} {

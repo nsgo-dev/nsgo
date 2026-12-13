@@ -284,6 +284,9 @@ func union(a, b driver.Bounds) driver.Bounds {
 func (w *window) canvasRasterScale(v *view, width, height float64) float64 {
 	base := max(float64(w.env.PixelRatio), 1)
 	zoom := 1.0
+	if w.trayWalk && w.trayScale > base {
+		zoom = min(w.trayScale/base, 4)
+	}
 	for cur := v; cur != nil; cur = cur.parent {
 		s := cur.shownStyle().Transform.RasterScale()
 		if k, ok := cur.keyframe(); ok && k.Scale > 0 {
@@ -675,8 +678,13 @@ func (r *canvasRaster) release() {
 }
 
 // inSight reports whether some of v may show: false only when it lies
-// wholly outside a clipping ancestor or the window.
+// wholly outside a clipping ancestor or the window. A tray icon's tree lives
+// in an unmapped GtkWindow walked directly by drawTray, so it is always in
+// sight while trayWalk is active.
 func (w *window) inSight(v *view) bool {
+	if w.trayWalk {
+		return true
+	}
 	if v.widget == 0 || gtkWidgetGetMapped(v.widget) == 0 {
 		return false
 	}

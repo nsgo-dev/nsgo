@@ -1552,7 +1552,15 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
-	appearance := apple.GoString(s.native.Send(sel("effectiveAppearance")).Send(sel("name")))
+	appearanceView := s.native
+	if s.kind == driver.SurfaceTrayIcon && appearanceView.Send(selSuperview) == 0 {
+		if tr := trays[s.tray]; tr != nil && tr.item != 0 {
+			if button := tr.item.Send(sel("button")); button != 0 {
+				appearanceView = button
+			}
+		}
+	}
+	appearance := apple.GoString(appearanceView.Send(sel("effectiveAppearance")).Send(sel("name")))
 	currentScreen := s.window.Send(sel("screen"))
 	if currentScreen == 0 {
 		currentScreen = objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))

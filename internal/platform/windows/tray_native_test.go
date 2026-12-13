@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -260,5 +261,105 @@ func TestTrayPNGPreservesAlpha(t *testing.T) {
 	got := iconImage(icon)
 	if got == nil || got.NRGBAAt(16, 16) != (color.NRGBA{B: 255, A: 255}) || got.NRGBAAt(0, 0).A != 0 {
 		t.Fatal("PNG pixels or transparency changed when converted to an HICON")
+	}
+}
+
+// TestDrawnTraySVGIconAndSystemTheme verifies that a tray view draws a core.Icon
+// (SVG) into its native HICON, reports SystemUsesLightTheme (the taskbar's
+// appearance) in cx.Dark() while regular surfaces report AppsUseLightTheme, and
+// ignores app-wide Scope.SetAppearance overrides.
+func TestDrawnTraySVGIconAndSystemTheme(t *testing.T) {
+	if testing.Short() {
+		t.Skip("registers a native notification icon")
+	}
+	circleSVG := core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/></svg>`))
+	wantAppDark := regDWORD(personalizeRegPath, "AppsUseLightTheme", 1) == 0
+	wantTrayDark := regDWORD(personalizeRegPath, "SystemUsesLightTheme", 0) == 0
+
+	var appDark, trayDark atomic.Int32
+	appDark.Store(-1)
+	trayDark.Store(-1)
+	ready := make(chan *core.Scope, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		cx.Effect(func() {
+			if cx.Dark() {
+				appDark.Store(1)
+			} else {
+				appDark.Store(0)
+			}
+		})
+		cx.NewTray(core.TrayOptions{Tooltip: "NSGo 4419", View: func(cx *core.Scope) core.Node {
+			cx.Effect(func() {
+				if cx.Dark() {
+					trayDark.Store(1)
+				} else {
+					trayDark.Store(0)
+				}
+			})
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{
+					core.Icon{SVG: circleSVG, StyleFunc: func() core.Style {
+						c := core.RGB(0x000000)
+						if cx.Dark() {
+							c = core.RGB(0xffffff)
+						}
+						return core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: c}
+					}},
+				},
+			}
+		}})
+		ready <- cx
+	})
+	hwnd := startAppWith(t, app, Options{Title: "nsgo-tray4419", Width: 100, Height: 100, Hidden: true})
+	appScope := <-ready
+
+	wantColor := color.NRGBA{A: 255}
+	if wantTrayDark {
+		wantColor = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	}
+	waitNativeTrayColor(t, hwnd, wantColor)
+
+	wantBit := func(b bool) int32 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	nativeTrayWait(t, "app and tray dark states to match Personalize registry", func() bool {
+		return appDark.Load() == wantBit(wantAppDark) && trayDark.Load() == wantBit(wantTrayDark)
+	})
+
+	// Verify platform surfaces directly as well.
+	onMain(t, hwnd, func(w *window) {
+		if w.env.Dark != wantAppDark {
+			t.Errorf("app surface env.Dark = %v, want %v (AppsUseLightTheme)", w.env.Dark, wantAppDark)
+		}
+		foundTray := false
+		for _, child := range windows {
+			if child.hostWindow == w && child.kind == driver.SurfaceTrayIcon {
+				foundTray = true
+				if child.env.Dark != wantTrayDark {
+					t.Errorf("tray surface env.Dark = %v, want %v (SystemUsesLightTheme)", child.env.Dark, wantTrayDark)
+				}
+			}
+		}
+		if !foundTray {
+			t.Error("no SurfaceTrayIcon child window found")
+		}
+	})
+
+	// Forcing the opposite appearance on the app must not change the tray view's cx.Dark().
+	forced := core.AppearanceDark
+	if wantTrayDark {
+		forced = core.AppearanceLight
+	}
+	appScope.Post(func() { appScope.SetAppearance(forced) })
+	nativeTrayWait(t, "app appearance override without changing tray dark", func() bool {
+		return appDark.Load() == wantBit(forced == core.AppearanceDark)
+	})
+	if trayDark.Load() != wantBit(wantTrayDark) {
+		t.Fatalf("trayDark changed to %d after SetAppearance(%v); want %d", trayDark.Load(), forced, wantBit(wantTrayDark))
 	}
 }

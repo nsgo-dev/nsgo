@@ -487,6 +487,9 @@ func (s *surface) applyAppearance() {
 		setAppearance(s.appearance)
 		return
 	}
+	if s.kind == driver.SurfaceTrayIcon {
+		return
+	}
 	a := s.appearance
 	if a == driver.AppearanceSystem {
 		a = s.host

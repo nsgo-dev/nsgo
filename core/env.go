@@ -111,8 +111,11 @@ type Env struct {
 	canRenderDrawings *Signal[bool]
 	wideColor         *Signal[bool]
 	secureRandom      *Signal[bool]
-	// systemDark is the system's appearance, which a forced one hides.
+	// systemDark is the system's appearance, which a forced one hides, except
+	// when barAppearance is set (for a tray icon's view, which sits in the OS
+	// menu bar, taskbar or top bar rather than the app's own chrome).
 	systemDark       bool
+	barAppearance    bool
 	material         *Signal[WindowMaterial]
 	appleKeys        *Signal[bool]
 	hardwareKeyboard *Signal[bool]
@@ -674,9 +677,13 @@ func (e *Env) CanSetWindowWorkspaces() bool { return e.workspaces.Get() }
 // KeyboardDuration returns how long the keyboard takes to move.
 func (e *Env) KeyboardDuration() time.Duration { return e.keyboardDuration.Get() }
 
-// shownDark is whether the app shows dark: as SetAppearance forces it,
-// else as the system's appearance is.
+// shownDark is whether the surface shows dark: a tray icon's view follows
+// the bar it sits in as reported by the platform, while other surfaces
+// follow SetAppearance when forced, else the system's appearance.
 func (e *Env) shownDark() bool {
+	if e.barAppearance {
+		return e.systemDark
+	}
 	switch e.appearance.GetUntracked() {
 	case AppearanceLight:
 		return false

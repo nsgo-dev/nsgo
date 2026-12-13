@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -419,6 +420,247 @@ func TestTrayDrawsItsView(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("after the signal changed: %d NewIcon, centers %v", newIcons.Load(), centers())
+		}
+	}
+}
+
+// TestTrayDrawsSVGIcon verifies that core.Icon (both stroke-based Lucide-style
+// SVGs and filled custom SVGs, including inside centered flex containers)
+// rasterizes non-transparent pixels into every StatusNotifierItem IconPixmap
+// size and updates when its color signal changes.
+func TestTrayDrawsSVGIcon(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		t.Skip("no session bus")
+	}
+	bellSVG := core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>`))
+	circleSVG := core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/></svg>`))
+
+	type controls struct {
+		cx      *core.Scope
+		recolor func()
+	}
+	ready := make(chan controls, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		tint := core.NewSignal(cx, core.RGB(0xff0000))
+		// 1. Lucide-style stroke icon inside a View.
+		cx.NewTray(core.TrayOptions{Tooltip: "stroke-svg", View: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{
+					core.Icon{SVG: bellSVG, StyleFunc: func() core.Style {
+						return core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: tint.Get()}
+					}},
+				},
+			}
+		}})
+		// 2. Custom filled circle SVG centered with FlexGrow/Align/Justify.
+		cx.NewTray(core.TrayOptions{Tooltip: "filled-svg", View: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{
+					core.Icon{SVG: circleSVG, StyleFunc: func() core.Style {
+						return core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: tint.Get()}
+					}},
+				},
+			}
+		}})
+		ready <- controls{cx: cx, recolor: func() { tint.Set(core.RGB(0x0000ff)) }}
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-tray-svg", ID: "dev.nsgo.traysvgtest", Width: 120, Height: 80, Hidden: true})
+	defer w.onLoop(t, w.close)
+	ctl := <-ready
+
+	var names [2]string
+	for deadline := time.Now().Add(10 * time.Second); names[0] == "" || names[1] == ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("trays did not draw pixmaps: %v", names)
+		}
+		w.onLoop(t, func() {
+			for i := range 2 {
+				if tr := w.trays[uint32(i+1)]; tr != nil && len(tr.drawn) == len(trayIconSizes) {
+					names[i] = tr.name
+				}
+			}
+		})
+	}
+
+	trayBind()
+	bindSecrets()
+	bus := sessionBus()
+	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	readPixmaps := func(name string) []trayPixmap {
+		t.Helper()
+		reply := dbusCall(bus, name, trayItemPath, "org.freedesktop.DBus.Properties", "Get", str(trayItemInterface), str("IconPixmap"))
+		if reply == 0 {
+			t.Fatalf("Get IconPixmap on %s failed", name)
+		}
+		defer gVariantUnref(reply)
+		child := gVariantGetChildValue(reply, 0)
+		defer gVariantUnref(child)
+		pixmaps := gVariantGetVariant(child)
+		defer gVariantUnref(pixmaps)
+		var out []trayPixmap
+		for i := range gVariantNChildren(pixmaps) {
+			item := gVariantGetChildValue(pixmaps, i)
+			pw, ph := int(variantInt32(item, 0)), int(variantInt32(item, 1))
+			data := gVariantGetChildValue(item, 2)
+			var n uintptr
+			p := gVariantGetFixedArray(data, &n, 1)
+			if pw <= 0 || ph <= 0 || int(n) != pw*ph*4 || p == 0 {
+				t.Fatalf("pixmap %d is %dx%d with %d bytes", i, pw, ph, n)
+			}
+			pix := append([]byte(nil), unsafe.Slice((*byte)(cPointer(p)), n)...)
+			out = append(out, trayPixmap{w: pw, h: ph, pix: pix})
+			gVariantUnref(data)
+			gVariantUnref(item)
+		}
+		return out
+	}
+	countColor := func(p trayPixmap, wantR, wantB byte) int {
+		n := 0
+		for i := 0; i+3 < len(p.pix); i += 4 {
+			a, r, g, b := p.pix[i], p.pix[i+1], p.pix[i+2], p.pix[i+3]
+			if a >= 128 && r >= wantR && b >= wantB && g < 64 {
+				n++
+			}
+		}
+		return n
+	}
+
+	// Wait until both SVG icons have drawn non-zero red pixels in every published size.
+	for i, name := range names {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			pixmaps := readPixmaps(name)
+			ok := len(pixmaps) == len(trayIconSizes)
+			for _, p := range pixmaps {
+				if countColor(p, 180, 0) == 0 {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				var counts []int
+				for _, p := range pixmaps {
+					counts = append(counts, countColor(p, 180, 0))
+				}
+				t.Fatalf("tray %d (%s) left SVG icon undrawn; red pixel counts across %d sizes: %v", i, name, len(pixmaps), counts)
+			}
+		}
+	}
+
+	// Updating the icon's color signal must emit NewIcon and redraw blue pixels across all sizes.
+	var newIcons atomic.Int32
+	callback := newCallback(func(conn, sender, path, iface, signal, params, data uintptr) {
+		newIcons.Add(1)
+	})
+	var subscription uint32
+	w.onLoop(t, func() {
+		subscription = gDBusConnectionSignalSubscribe(bus, cstr(names[1]), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
+	})
+	defer w.onLoop(t, func() { gDBusConnectionSignalUnsubscribe(bus, subscription) })
+
+	ctl.cx.Post(ctl.recolor)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if newIcons.Load() > 0 {
+			pixmaps := readPixmaps(names[1])
+			ok := len(pixmaps) == len(trayIconSizes)
+			for _, p := range pixmaps {
+				if countColor(p, 0, 180) == 0 {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after SVG tint change: %d NewIcon, pixmaps did not turn blue", newIcons.Load())
+		}
+	}
+}
+
+// TestTrayViewAppearanceFollowsBar verifies that a tray icon's surface reports
+// the panel/top-bar appearance (always dark on GNOME even in a light session,
+// and matching plasmarc on KDE Plasma) rather than the app's own appearance.
+func TestTrayViewAppearanceFollowsBar(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		t.Skip("no session bus")
+	}
+	t.Setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+	t.Setenv("GTK_THEME", "")
+
+	var appDark, trayDark atomic.Int32
+	appDark.Store(-1)
+	trayDark.Store(-1)
+	var appScope *core.Scope
+	ready := make(chan struct{}, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		appScope = cx
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		cx.Effect(func() {
+			if cx.Dark() {
+				appDark.Store(1)
+			} else {
+				appDark.Store(0)
+			}
+		})
+		cx.NewTray(core.TrayOptions{Tooltip: "bar-look", View: func(cx *core.Scope) core.Node {
+			cx.Effect(func() {
+				if cx.Dark() {
+					trayDark.Store(1)
+				} else {
+					trayDark.Store(0)
+				}
+			})
+			return core.View{Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}
+		}})
+		ready <- struct{}{}
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-tray-bar-dark", ID: "dev.nsgo.traybardark", Width: 120, Height: 80, Hidden: true})
+	defer w.onLoop(t, w.close)
+	<-ready
+
+	for deadline := time.Now().Add(10 * time.Second); trayDark.Load() != 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("GNOME tray dark = %d (app dark = %d), want tray dark = 1", trayDark.Load(), appDark.Load())
+		}
+	}
+	// Forcing light appearance on the app must not change the GNOME tray view's dark top-bar appearance.
+	appScope.Post(func() { appScope.SetAppearance(core.AppearanceLight) })
+	w.engine.Sync()
+	if appDark.Load() != 0 || trayDark.Load() != 1 {
+		t.Fatalf("after SetAppearance(Light): appDark=%d trayDark=%d, want 0 and 1", appDark.Load(), trayDark.Load())
+	}
+
+	// Switch session desktop to KDE Plasma with explicit light theme in plasmarc and refresh environment.
+	cfgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfgDir, "plasmarc"), []byte("[Theme]\nname=breeze-light\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CURRENT_DESKTOP", "KDE")
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	w.onLoop(t, func() {
+		windowHandles.Range(func(_, v any) bool {
+			if cw := v.(*window); cw.kind == driver.SurfaceTrayIcon && !cw.closing.Load() {
+				cw.updateEnvironment()
+			}
+			return true
+		})
+	})
+	for deadline := time.Now().Add(10 * time.Second); trayDark.Load() != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("KDE breeze-light tray dark = %d, want 0", trayDark.Load())
 		}
 	}
 }

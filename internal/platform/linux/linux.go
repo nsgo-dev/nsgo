@@ -156,10 +156,11 @@ type window struct {
 	kind            driver.SurfaceKind
 	hideOnBlur      bool
 	visible         bool
-	// trayID is the tray icon a SurfaceTrayIcon draws (traydraw.go); trayDrawPending coalesces its redraws, and trayWalk is set while it walks the views to draw them.
+	// trayID is the tray icon a SurfaceTrayIcon draws (traydraw.go); trayDrawPending coalesces its redraws, trayWalk is set while it walks the views to draw them, and trayScale is the highest pixels-per-point scale published in trayIconSizes so canvases and SVG icons rasterize sharply.
 	trayID          uint32
 	trayDrawPending bool
 	trayWalk        bool
+	trayScale       float64
 	// showFirst waits for the first mount batch before presenting a newly opened window or panel, so GTK does not map an empty window first.
 	showFirst         firstShow
 	focused           bool

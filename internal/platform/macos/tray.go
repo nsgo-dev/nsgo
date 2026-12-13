@@ -135,6 +135,7 @@ func (tr *tray) show(view *surface) {
 	bounds := objc.Send[apple.CGRect](button, selBounds)
 	icon := objc.Send[apple.CGRect](button.Send(sel("cell")), sel("imageRectForBounds:"), bounds)
 	view.native.Send(selSetFrame, apple.Rect(icon.Origin.X, (bounds.Size.Height-size.Height)/2, size.Width, size.Height))
+	view.refresh()
 }
 
 // reportVisible tells the engine whether the user can see the icon, when that changed.

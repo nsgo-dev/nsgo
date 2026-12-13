@@ -88,17 +88,20 @@ func (w *window) drawTray() {
 		return
 	}
 	bindEffects()
-	snap := gtkSnapshotNew()
-	w.trayWalk = true
-	w.walkView(root, root.placement(0, 0), snap)
-	w.trayWalk = false
-	node := gtkSnapshotFreeToNode(snap)
-	if node != 0 {
-		defer gskRenderNodeUnref(node)
-	}
 	scale := float64(w.env.PixelRatio)
 	if scale <= 0 {
 		scale = 1
+	}
+	maxPH := max(1, int(math.Round(float64(trayIconSizes[len(trayIconSizes)-1])*scale)))
+	snap := gtkSnapshotNew()
+	w.trayWalk = true
+	w.trayScale = float64(maxPH) / float64(size.Height)
+	w.walkView(root, root.placement(0, 0), snap)
+	w.trayWalk = false
+	w.trayScale = 0
+	node := gtkSnapshotFreeToNode(snap)
+	if node != 0 {
+		defer gskRenderNodeUnref(node)
 	}
 	drawn := make([]trayPixmap, 0, len(trayIconSizes))
 	for _, side := range trayIconSizes {

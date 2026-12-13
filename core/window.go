@@ -317,6 +317,12 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	env.PortalParent = ""
 	// A window or a panel opened transparent starts so (WindowOptions.Transparent, PanelOptions.Transparent).
 	env.WindowTransparent = cfg.Transparent
+	if cfg.Kind == driver.SurfaceTrayIcon {
+		// A tray view sits in the system's menu bar, taskbar or top bar, so its
+		// Dark signal follows the bar's appearance reported by the platform
+		// rather than Scope.SetAppearance.
+		t.root.Env().barAppearance = true
+	}
 	t.SetEnvironment(env)
 	t.Resize(Size{Width: cfg.Width, Height: cfg.Height}, Geometry{})
 	app.commands = append(app.commands, driver.MountItem{Kind: driver.ItemOpenSurface, Payload: &cfg})
@@ -912,7 +918,7 @@ type TrayOptions struct {
 	// colors on macOS, as its own icons are.
 	Icon     []byte
 	Template bool
-	// View draws the icon instead, Width points wide (22 by default) and as tall as the menu bar, so it can change and move: on macOS. Windows rasterizes the view at the notification area's icon size, and Linux at the StatusNotifierItem icon sizes its hosts pick from.
+	// View draws the icon instead, Width points wide (22 by default) and as tall as the menu bar, so it can change and move: on macOS. Windows rasterizes the view at the notification area's icon size, and Linux at the StatusNotifierItem icon sizes its hosts pick from. Inside View, cx.Dark() and dark: classes report the appearance of the bar the icon sits in (the menu bar on macOS, the taskbar on Windows, and the panel or top bar on Linux), unaffected by Scope.SetAppearance.
 	View  func(cx *Scope) Node
 	Width Points
 	// Title is text beside the icon, on macOS; Tooltip shows on hover.
