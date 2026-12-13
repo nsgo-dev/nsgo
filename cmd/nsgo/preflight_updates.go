@@ -41,13 +41,13 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 		err = result.check(fs.Arg(0), app, release, *previous)
 	} else {
 		// Parsing can stop before -json, including on an invalid override.
-		*asJSON = hasJSONFlag(args)
+		*asJSON = hasJSONFlag(fs, args)
 	}
 	if err != nil {
 		if !*asJSON {
 			return err
 		}
-		result.Errors = append(result.Errors, err.Error())
+		result.Errors = []string{redactPublishText(err.Error())}
 	}
 	result.Passed = len(result.Errors) == 0
 	if *asJSON {

@@ -714,6 +714,33 @@ func TestPublishListingsJSONOutput(t *testing.T) {
 	})
 }
 
+func TestPublishJSONUsageFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"-listings", "-json", "-unknown"},
+		{"ios", "-group", "-json", "-unknown"},
+		{"macos", "-unknown", "-group", "-json"},
+		{"-unknown", "-listings", "-json"},
+	} {
+		var out bytes.Buffer
+		code, _ := runStorePublish(t.Context(), args, &out)
+		if code != 2 || out.Len() != 0 {
+			t.Errorf("%v: exit %d, stdout %q, want a text usage error", args, code, &out)
+		}
+	}
+	for _, args := range [][]string{
+		{"-unknown", "-json"},
+		{"ios", "-unknown", "--json"},
+		{"macos", "-json", "-group", "-json=false", "-unknown"},
+		{"-json", "-listings", "-json=false", "-unknown"},
+	} {
+		var out bytes.Buffer
+		code, _ := runStorePublish(t.Context(), args, &out)
+		if code != 2 || !json.Valid(out.Bytes()) {
+			t.Errorf("%v: exit %d, stdout %q, want a JSON usage error", args, code, &out)
+		}
+	}
+}
+
 func TestPublishCLIProcessExitCodesAndStreams(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

@@ -89,6 +89,7 @@ func TestUpdatePreflightJSONErrors(t *testing.T) {
 		{[]string{"-channel=direct", "-target=unknown", "-json"}, "unknown target"},
 		{[]string{"-skip-installers=windos", "-json"}, "unknown desktop system"},
 		{[]string{"-json", "-unknown"}, "flag provided but not defined"},
+		{[]string{"-json", "-name", "-json=false", "-unknown"}, "flag provided but not defined"},
 	} {
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "publish", "preflight", "updates"}, tc.args...)...)
 		cmd.Dir = dir
@@ -105,7 +106,14 @@ func TestUpdatePreflightJSONErrors(t *testing.T) {
 			t.Errorf("%v: exit %v, stdout %q, stderr %q, want %q", tc.args, err, out, stderr.String(), tc.want)
 		}
 	}
-	for _, args := range [][]string{{"-channel=store", dir}, {"-json", "-json=false", dir}, {"-bad", "--", "-json"}, {"-json", "-h"}} {
+	for _, args := range [][]string{
+		{"-channel=store", dir},
+		{"-json", "-json=false", dir},
+		{"-bad", "--", "-json"},
+		{"-name", "-json", "-unknown"},
+		{"-unknown", "-name", "-json"},
+		{"-json", "-h"},
+	} {
 		var out bytes.Buffer
 		if err := preflightUpdates(args, &out); err == nil || out.Len() != 0 {
 			t.Errorf("%v: got %q, %v, want no JSON", args, &out, err)

@@ -437,9 +437,10 @@ func writePublishJSON(w io.Writer, out publishOutput) error {
 }
 
 // hasJSONFlag scans raw arguments before "--" for -json so usage errors during flag parsing still emit JSON.
-func hasJSONFlag(args []string) bool {
+func hasJSONFlag(fs *flag.FlagSet, args []string) bool {
 	enabled := false
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--" {
 			break
 		}
@@ -447,6 +448,13 @@ func hasJSONFlag(args []string) bool {
 			continue
 		}
 		trimmed := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		// In -group -json the second word is a group name.
+		if f := fs.Lookup(trimmed); f != nil {
+			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !b.IsBoolFlag() {
+				i++
+				continue
+			}
+		}
 		if trimmed == "json" {
 			enabled = true
 			continue
@@ -481,17 +489,13 @@ func parseStoreFlagSet(fs *flag.FlagSet, args []string, paths int) (help bool, e
 func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 	if len(args) > 0 && (args[0] == "ios" || args[0] == "macos") {
 		target := args[0]
-		subArgs := args[1:]
-		jsonOutput := hasJSONFlag(subArgs)
-		out, usedJSON, help, err := publishAppleResult(ctx, target, subArgs)
+		out, jsonOutput, help, err := publishAppleResult(ctx, target, args[1:])
 		if help {
 			return publishExitOK, nil
 		}
-		jsonOutput = jsonOutput || usedJSON
 		return finishStorePublish(stdout, jsonOutput, "publish "+target, out, err)
 	}
 
-	jsonOutput := hasJSONFlag(args)
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
 	var o publishOptions
 	target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
@@ -563,9 +567,9 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 		if *target == "android" {
 			cmdName = "publish android"
 		}
-		return finishStorePublish(stdout, jsonOutput, cmdName, nil, err)
+		return finishStorePublish(stdout, hasJSONFlag(fs, args), cmdName, nil, err)
 	}
-	jsonOutput = *flagJSON
+	jsonOutput := *flagJSON
 
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
 		if play != (playPublishOptions{}) || rollout != nil {

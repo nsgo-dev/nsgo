@@ -51,7 +51,7 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 	}
 	help, err = parseStoreFlagSet(flags, args, 1)
 	if help || err != nil {
-		return nil, jsonOutput, help, err
+		return nil, hasJSONFlag(flags, args), help, err
 	}
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
