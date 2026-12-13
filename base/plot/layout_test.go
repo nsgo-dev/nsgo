@@ -456,3 +456,36 @@ func TestPosesLerp(t *testing.T) {
 		t.Errorf("pie %+v", pie.slices)
 	}
 }
+
+func TestTreePoseLerpDuplicateAndEmptyIDs(t *testing.T) {
+	// First spot with a duplicate or empty id wins, matching linear search,
+	// and all duplicate gone spots shrink away.
+	from := treePose{
+		{id: "dup", rect: [4]float32{0, 0, 10, 10}},
+		{id: "dup", rect: [4]float32{100, 0, 110, 10}},
+		{id: "", rect: [4]float32{0, 0, 20, 20}},
+		{id: "", rect: [4]float32{200, 0, 220, 20}},
+		{id: "gone", rect: [4]float32{0, 0, 10, 10}},
+		{id: "gone", rect: [4]float32{20, 0, 30, 10}},
+	}
+	to := treePose{
+		{id: "dup", rect: [4]float32{10, 0, 20, 10}},
+		{id: "", rect: [4]float32{20, 0, 40, 20}},
+	}
+	out := from.lerp(to, 0.5)
+	if len(out) != 4 {
+		t.Fatalf("len=%d, want 4: %+v", len(out), out)
+	}
+	// First "dup" (0..10) lerped to (10..20) -> (5..15), not from second (100..110).
+	if out[0].rect != ([4]float32{5, 0, 15, 10}) {
+		t.Errorf("dup rect %v, want [5 0 15 10]", out[0].rect)
+	}
+	// First "" (0..20) lerped to (20..40) -> (10..30), not from second (200..220).
+	if out[1].rect != ([4]float32{10, 0, 30, 20}) {
+		t.Errorf("empty-id rect %v, want [10 0 30 20]", out[1].rect)
+	}
+	// Both gone spots shrink to half around their middles.
+	if out[2].rect != ([4]float32{2.5, 2.5, 7.5, 7.5}) || out[3].rect != ([4]float32{22.5, 2.5, 27.5, 7.5}) {
+		t.Errorf("gone rects %v, %v", out[2].rect, out[3].rect)
+	}
+}

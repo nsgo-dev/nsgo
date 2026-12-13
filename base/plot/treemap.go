@@ -425,6 +425,20 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 		return nodeNum(core.Sub(core.Constant(1), off))
 	}
 	hasGroups := t.GroupClass != "" || t.GroupClassOf != nil || !t.GroupStyle.IsZero()
+	fromByID := core.NewMemoFunc(cx, func() map[string]treeSpot {
+		m := moves.now()
+		if !m.moving {
+			return nil
+		}
+		return m.from.byID()
+	}, nil)
+	toByID := core.NewMemoFunc(cx, func() map[string]treeSpot {
+		m := moves.now()
+		if !m.moving {
+			return nil
+		}
+		return m.to.byID()
+	}, nil)
 	canvases := core.NewMemoFunc(cx, func() []treeLayer {
 		m := moves.now()
 		if !m.has {
@@ -450,11 +464,15 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 				}
 				m := moves.now()
 				if m.has {
-					t.draw(d, plot, l, m, moves.progress, core.Untracked(cx, rootCount.Get), dim, opacity)
+					var from, to map[string]treeSpot
+					if m.moving {
+						from, to = fromByID.Get(), toByID.Get()
+					}
+					t.draw(d, plot, l, m, from, to, moves.progress, core.Untracked(cx, rootCount.Get), dim, opacity)
 				}
 			})
 		})}
-	children = append(children, t.labels(cx, plot, moves, tree, rootCount, dim, opacity)...)
+	children = append(children, t.labels(cx, plot, moves, tree, rootCount, fromByID, dim, opacity)...)
 	if hover := (part{Class: t.HoverClass, Style: t.HoverStyle, Fn: t.HoverStyleFunc}); !plot.noHover && hover.Set() {
 		h := plot.hoverPlace(cx, func(row int) (core.Bounds, bool) {
 			l := laid.Get()
@@ -473,13 +491,12 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 // draw draws the nodes of layer of the pose shown, moving to their boxes and
 // colors now, grown with the plot's appear and faded away from the hovered
 // node.
-func (t Treemap) draw(d *core.Drawing, plot *plotState, layer treeLayer, m moveState[treePose], progress core.AnimatedNode,
+func (t Treemap) draw(d *core.Drawing, plot *plotState, layer treeLayer, m moveState[treePose],
+	fromByID, toByID map[string]treeSpot, progress core.AnimatedNode,
 	roots int, dim float32, opacity func(f, l core.AnimatedNode) num) {
 	var q core.AnimatedNode
-	var fromByID, toByID map[string]treeSpot
 	if m.moving {
 		q = progress
-		fromByID, toByID = m.from.byID(), m.to.byID()
 	}
 	appearing := plot.appearing.Get()
 	paint := func(c core.Color) core.Paint { return paintOf(c, core.PaintCurrentColor) }
@@ -560,7 +577,7 @@ type treeLabelKey struct {
 // labels is the labels of the nodes of the pose shown that have one: a leaf
 // with a name, a group with a band and a name.
 func (t Treemap) labels(cx *core.Scope, plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
-	rootCount *core.Memo[int], dim float32, opacity func(f, l core.AnimatedNode) num) []core.Node {
+	rootCount *core.Memo[int], fromSpots *core.Memo[map[string]treeSpot], dim float32, opacity func(f, l core.AnimatedNode) num) []core.Node {
 	if t.Label == nil && t.GroupLabel == nil {
 		return nil
 	}
@@ -575,20 +592,18 @@ func (t Treemap) labels(cx *core.Scope, plot *plotState, moves *moves[treePose],
 		}
 		return out
 	}
-	// Spot indexes shared by every label: built once per pose, so a
+	// Spot index shared by every label: built once per pose, so a
 	// label's lookup is O(1) instead of a scan of the whole pose.
 	toSpots := core.NewMemoFunc(cx, func() map[treeLabelKey]treeSpot {
-		by := make(map[treeLabelKey]treeSpot)
-		for _, s := range moves.now().to {
+		to := moves.now().to
+		by := make(map[treeLabelKey]treeSpot, len(to))
+		for _, s := range to {
 			k := treeLabelKey{s.row, s.group}
 			if _, ok := by[k]; !ok {
 				by[k] = s
 			}
 		}
 		return by
-	}, nil)
-	fromSpots := core.NewMemoFunc(cx, func() map[string]treeSpot {
-		return moves.now().from.byID()
 	}, nil)
 	return []core.Node{core.Each(keys, func(k treeLabelKey) treeLabelKey { return k },
 		func(cx *core.Scope, item func() treeLabelKey, _ func() int) core.Node {
@@ -672,8 +687,7 @@ func (t Treemap) label(cx *core.Scope, plot *plotState, moves *moves[treePose], 
 	}
 	// A node new to the layout fades in as it grows.
 	if m := core.Untracked(cx, func() moveState[treePose] { return moves.now() }); m.moving {
-		had := core.Untracked(cx, func() bool { _, ok := fromSpots.Get()[s0.id]; return ok })
-		if !had {
+		if _, had := fromSpots.GetUntracked()[s0.id]; !had {
 			join(moves.progress)
 		}
 	}

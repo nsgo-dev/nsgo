@@ -588,6 +588,77 @@ func TestTreemapTilesItsRows(t *testing.T) {
 	}
 }
 
+func TestTreemapUpdateInterruptAddRemoveWithLabels(t *testing.T) {
+	type state struct {
+		ids    []string
+		parent []string
+		values []float64
+		labels []string
+	}
+	initial := state{
+		ids:    []string{"g", "a", "b", "c"},
+		parent: []string{"", "g", "g", ""},
+		values: []float64{0, 3, 2, 5},
+		labels: []string{"", "alpha", "beta", "gamma"},
+	}
+	// Change values, remove "b", add "d".
+	next := state{
+		ids:    []string{"g", "a", "c", "d"},
+		parent: []string{"", "g", "", ""},
+		values: []float64{0, 6, 2, 4},
+		labels: []string{"", "alpha", "gamma", "delta"},
+	}
+	var cur *core.Signal[state]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cur = core.NewSignalFunc(cx, initial, nil)
+		return frame(plot.Plot{
+			Count:      func() int { return len(cur.Get().ids) },
+			Motion:     plot.Motion{Update: &core.TimingConfig{Duration: 200 * time.Millisecond}},
+			ColorScale: func() plot.ColorScale { return plot.OrdinalColors([]string{"g"}, core.RGB(0x336699)) },
+			Children: []core.Node{plot.Treemap{TestID: "tree",
+				ID:           func() []string { return cur.Get().ids },
+				Parent:       func() []string { return cur.Get().parent },
+				Value:        func() []float64 { return cur.Get().values },
+				Color:        strs("g", "g", "g", "g"),
+				PaddingInner: []core.Points{2}, PaddingTop: []core.Points{16},
+				GroupStyle: core.Style{Fill: core.PaintColor(core.RGB(0x222222))},
+				Label:      func() []string { return cur.Get().labels },
+				GroupLabel: strs("gee", "", "", ""),
+			}},
+		}, "plot")
+	}, desktop)
+	if !app.Exists("text:beta") || app.Exists("text:delta") {
+		t.Fatalf("unexpected initial labels:\n%s", app.Dump())
+	}
+	// Start moving to next (removes "b", adds "d").
+	cur.Set(next)
+	app.Settle()
+	app.Advance(100 * time.Millisecond)
+	if !app.Exists("text:delta") {
+		t.Errorf("new label missing mid-move:\n%s", app.Dump())
+	}
+	// Gone leaf "b" is still shrinking alongside the 3 live leaves mid-move.
+	if n := len(rects(canvases(app, "id:tree")[1].Ops)); n != 4 {
+		t.Errorf("mid-move leaf count = %d, want 4 (3 live + 1 shrinking)", n)
+	}
+	// Interrupt mid-move back to initial, exercising treePose.lerp.
+	cur.Set(initial)
+	app.Settle()
+	app.Advance(100 * time.Millisecond)
+	midBack := rects(canvases(app, "id:tree")[1].Ops)
+	app.Advance(time.Second)
+	settled := rects(canvases(app, "id:tree")[1].Ops)
+	if len(settled) != 3 {
+		t.Errorf("settled leaf count = %d, want 3", len(settled))
+	}
+	if slices.EqualFunc(midBack, settled, func(a, b driver.DrawOp) bool { return a.X == b.X && a.W == b.W }) {
+		t.Errorf("interrupted move did not animate: %+v", settled)
+	}
+	if !app.Exists("text:beta") || app.Exists("text:delta") {
+		t.Errorf("labels did not settle after interrupt:\n%s", app.Dump())
+	}
+}
+
 func TestAppearScopeRemembersFinishedPlots(t *testing.T) {
 	var shown, generation *core.Signal[int]
 	var scope *core.Signal[string]
