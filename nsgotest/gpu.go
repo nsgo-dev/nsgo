@@ -278,14 +278,14 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 			},
 		})
 	}
-	if timings := st.soft.LastPassTimings(); len(timings) > 0 {
+	if frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0 {
 		owner.post(driver.Event{
 			Kind: driver.EventGPU,
 			ID:   frame.ViewID,
 			Data: &driver.GPUEvent{
 				Kind:        driver.GPUEventPassTimings,
 				Generation:  st.generation,
-				PassTimings: timings,
+				PassTimings: st.soft.LastPassTimings(),
 			},
 		})
 	}

@@ -95,6 +95,9 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 			})
 		}
 	})
+	soft.SetPassTimingHandler(func(timings []driver.GPUPassTiming) {
+		dev.completePassTimings(timings)
+	})
 	dev.onError = func(err Error) { r.recordError(err) }
 	dev.submitFn = func(frame driver.GPUFrame) {
 		r.submitMu.Lock()
@@ -119,9 +122,6 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 		for _, rb := range rbs {
 			dev.completeReadback(rb.ID, rb.Pixels, rb.Err)
 		}
-		if timings := soft.LastPassTimings(); len(timings) > 0 {
-			dev.completePassTimings(timings)
-		}
 	}
 	r.dev = dev
 	return r
@@ -142,7 +142,7 @@ func (r *SoftwareRenderer) SetPipelined(enabled bool) {
 // SetFrameHooks installs optional callbacks invoked on the GPU execution thread
 // immediately before render passes execute and immediately after each frame
 // finishes (before signaling the frame's FrameFence).
-// Both hooks may call FrameCount, Image and LastError.
+// Both hooks may call FrameCount, Image, PassTimings and LastError.
 func (r *SoftwareRenderer) SetFrameHooks(beforePass, afterFrame func(frameIndex uint64, frameSlot int)) {
 	var bHook, aHook func(driver.GPUFrame)
 	if beforePass != nil {
@@ -185,7 +185,7 @@ func (r *SoftwareRenderer) FrameCount() int {
 	return int(r.soft.FrameCount())
 }
 
-// PassTimings returns the per-pass timings measured during the most recent frame.
+// PassTimings returns an independent copy of the per-pass timings measured during the most recently completed frame.
 func (r *SoftwareRenderer) PassTimings() []PassTiming {
 	return r.dev.LastPassTimings()
 }

@@ -263,6 +263,7 @@ type GPUSoftwareDevice struct {
 	afterFrame       func(GPUFrame)
 	onReadbacks      func([]GPUSoftReadback, error)
 	onTextureSources func([]GPUSoftTextureSource)
+	onPassTimings    func([]GPUPassTiming)
 
 	// rasterWorkers is how many goroutines shade a draw's fragments, each owning interleaved bands of rows; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
 	rasterWorkers int
@@ -349,6 +350,15 @@ func (d *GPUSoftwareDevice) SetFrameHooks(beforePass, afterFrame func(GPUFrame))
 func (d *GPUSoftwareDevice) SetReadbackHandler(fn func([]GPUSoftReadback, error)) {
 	d.mu.Lock()
 	d.onReadbacks = fn
+	d.mu.Unlock()
+}
+
+// SetPassTimingHandler installs the callback invoked on the GPU execution thread
+// when a frame completes, before afterFrame and frame.OnComplete, with an
+// independent snapshot of that frame's pass timings (empty when no pass was timed).
+func (d *GPUSoftwareDevice) SetPassTimingHandler(fn func([]GPUPassTiming)) {
+	d.mu.Lock()
+	d.onPassTimings = fn
 	d.mu.Unlock()
 }
 
@@ -463,7 +473,7 @@ func (d *GPUSoftwareDevice) FrameCount() uint64 {
 	return d.frameCount
 }
 
-// LastPassTimings returns a copy of the pass timings measured during the most recent Submit call.
+// LastPassTimings returns a copy of the pass timings measured during the most recently completed frame.
 func (d *GPUSoftwareDevice) LastPassTimings() []GPUPassTiming {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -563,7 +573,6 @@ func (d *GPUSoftwareDevice) Submit(frame GPUFrame) ([]GPUSoftReadback, error) {
 func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoftReadback, error) {
 	d.mu.Lock()
 	d.frameCount++
-	d.lastTimings = nil
 	var sources []GPUSoftTextureSource
 	var readbacks []GPUSoftReadback
 	var err error
@@ -606,6 +615,7 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 		beforeHook(frame)
 	}
 	d.mu.Lock()
+	var timings []GPUPassTiming
 	debugCursor := 0
 	copyCursor := 0
 	if err == nil {
@@ -634,7 +644,7 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 				break
 			}
 			if measure {
-				d.lastTimings = append(d.lastTimings, GPUPassTiming{
+				timings = append(timings, GPUPassTiming{
 					Label:     pass.TimingLabel,
 					PassIndex: passIdx,
 					QueryID:   pass.TimestampQueryID,
@@ -654,7 +664,16 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, len(frame.Passes)+1)
 		}
 	}
+	publishTimings := frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0
+	var onPassTimings func([]GPUPassTiming)
+	if publishTimings {
+		d.lastTimings = timings
+		onPassTimings = d.onPassTimings
+	}
 	d.mu.Unlock()
+	if onPassTimings != nil {
+		onPassTimings(slices.Clone(timings))
+	}
 	if afterHook != nil && len(frame.Passes) > 0 {
 		afterHook(frame)
 	}

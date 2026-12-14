@@ -449,7 +449,9 @@ func (d *Device) completePassTimings(raw []driver.GPUPassTiming) []PassTiming {
 		return nil
 	}
 	if len(raw) == 0 {
+		d.opMu.Lock()
 		d.lastPassTimings = nil
+		d.opMu.Unlock()
 		return nil
 	}
 	out := make([]PassTiming, len(raw))
@@ -464,12 +466,16 @@ func (d *Device) completePassTimings(raw []driver.GPUPassTiming) []PassTiming {
 			d.opMu.Lock()
 			q := d.timestampQueries[rt.QueryID]
 			d.opMu.Unlock()
-			if q != nil && !q.closed {
-				q.timings = append(q.timings, pt)
+			if q != nil {
+				q.appendTiming(pt)
 			}
 		}
 	}
-	d.lastPassTimings = out
+	d.opMu.Lock()
+	if !d.lost.Load() {
+		d.lastPassTimings = out
+	}
+	d.opMu.Unlock()
 	return slices.Clone(out)
 }
 
@@ -871,7 +877,10 @@ func (d *Device) LastPassTimings() []PassTiming {
 	if d == nil {
 		return nil
 	}
-	return slices.Clone(d.lastPassTimings)
+	d.opMu.Lock()
+	out := slices.Clone(d.lastPassTimings)
+	d.opMu.Unlock()
+	return out
 }
 
 // SupportsCompute reports whether the active device supports @compute shader dispatch and read/write storage buffers. Targets without compute support (such as WebGL 2 and OpenGL ES 3.0) return false.
@@ -1993,6 +2002,7 @@ type TimestampQuery struct {
 	dev     *Device
 	id      driver.GPUID
 	label   string
+	mu      sync.Mutex
 	timings []PassTiming
 	cleanup func()
 	closed  bool
@@ -2004,17 +2014,44 @@ func (q *TimestampQuery) ID() uint64 { return uint64(q.id) }
 // Label returns the query's default timing label.
 func (q *TimestampQuery) Label() string { return q.label }
 
+func (q *TimestampQuery) appendTiming(pt PassTiming) {
+	q.mu.Lock()
+	if !q.closed {
+		q.timings = append(q.timings, pt)
+	}
+	q.mu.Unlock()
+}
+
+func (q *TimestampQuery) activeFor(dev *Device) (driver.GPUID, string, bool) {
+	if q == nil {
+		return 0, "", false
+	}
+	q.mu.Lock()
+	ok := !q.closed && q.dev == dev
+	id, label := q.id, q.label
+	q.mu.Unlock()
+	return id, label, ok
+}
+
 // Timings returns a copy of all completed pass timings recorded into q.
 func (q *TimestampQuery) Timings() []PassTiming {
 	if q == nil {
 		return nil
 	}
-	return slices.Clone(q.timings)
+	q.mu.Lock()
+	out := slices.Clone(q.timings)
+	q.mu.Unlock()
+	return out
 }
 
 // LastDuration returns the most recently recorded pass duration, or 0 if none.
 func (q *TimestampQuery) LastDuration() time.Duration {
-	if q == nil || len(q.timings) == 0 {
+	if q == nil {
+		return 0
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.timings) == 0 {
 		return 0
 	}
 	return q.timings[len(q.timings)-1].Duration
@@ -2023,30 +2060,48 @@ func (q *TimestampQuery) LastDuration() time.Duration {
 // Reset clears previously accumulated timing entries from q.
 func (q *TimestampQuery) Reset() {
 	if q != nil {
-		q.timings = q.timings[:0]
+		q.mu.Lock()
+		q.timings = nil
+		q.mu.Unlock()
 	}
 }
 
 func (q *TimestampQuery) detachOnLost() {
-	if q == nil || q.closed {
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
 		return
 	}
 	q.closed = true
 	q.timings = nil
 	q.dev = nil
-	unbind(&q.cleanup)
+	cleanup := q.cleanup
+	q.cleanup = nil
+	q.mu.Unlock()
+	unbind(&cleanup)
 }
 
 // Close releases the timestamp query. Safe to call more than once.
 func (q *TimestampQuery) Close() error {
-	if q == nil || q.closed {
+	if q == nil {
+		return nil
+	}
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
 		return nil
 	}
 	q.closed = true
 	q.timings = nil
-	unbind(&q.cleanup)
 	dev := q.dev
 	q.dev = nil
+	cleanup := q.cleanup
+	q.cleanup = nil
+	q.mu.Unlock()
+	unbind(&cleanup)
 	if dev != nil {
 		dev.opMu.Lock()
 		delete(dev.timestampQueries, q.id)
@@ -4192,10 +4247,10 @@ func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 	var queryID driver.GPUID
 	if e != nil && e.dev != nil && e.dev.features.TimestampQueries {
 		timingLabel = desc.TimingLabel
-		if desc.TimestampQuery != nil && !desc.TimestampQuery.closed && desc.TimestampQuery.dev == e.dev {
-			queryID = desc.TimestampQuery.id
+		if qid, qlabel, ok := desc.TimestampQuery.activeFor(e.dev); ok {
+			queryID = qid
 			if timingLabel == "" {
-				timingLabel = desc.TimestampQuery.label
+				timingLabel = qlabel
 			}
 		}
 	}

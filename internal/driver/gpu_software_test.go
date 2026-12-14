@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -688,5 +689,95 @@ func TestGPUSoftwareRejectsVoidFragmentWithColorTargets(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected GPUSoftwareDevice to reject void @fragment when color targets are attached")
+	}
+}
+
+func TestGPUSoftwarePassTimingHandler(t *testing.T) {
+	for _, pipelined := range []bool{false, true} {
+		name := "synchronous"
+		if pipelined {
+			name = "pipelined"
+		}
+		t.Run(name, func(t *testing.T) {
+			dev := NewGPUSoftwareDevice(4, 4, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+			defer dev.Close()
+			if pipelined {
+				dev.SetPipelined(true)
+			}
+
+			var (
+				mu        sync.Mutex
+				published [][]GPUPassTiming
+			)
+			dev.SetPassTimingHandler(func(timings []GPUPassTiming) {
+				mu.Lock()
+				published = append(published, timings)
+				mu.Unlock()
+			})
+
+			submit := func(label string) {
+				done := make(chan struct{}, 1)
+				_, err := dev.Submit(GPUFrame{
+					Present: true,
+					Passes: []GPUPass{{
+						TimingLabel:      label,
+						ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+					}},
+					OnComplete: func() { done <- struct{}{} },
+				})
+				if err != nil {
+					t.Fatalf("Submit(%q): %v", label, err)
+				}
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+					t.Fatalf("timed out waiting for frame %q", label)
+				}
+			}
+
+			submit("first")
+			got := dev.LastPassTimings()
+			if len(got) != 1 || got[0].Label != "first" {
+				t.Fatalf("after first: LastPassTimings = %+v", got)
+			}
+
+			// Ops-only flush without Present/FenceID/Passes/Copies must preserve last timings.
+			if _, err := dev.Submit(GPUFrame{
+				Ops: []GPUResourceOp{{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: 4, Usage: GPUBufferCopySrc}}},
+			}); err != nil {
+				t.Fatalf("ops-only Submit: %v", err)
+			}
+			dev.WaitIdle()
+			if got := dev.LastPassTimings(); len(got) != 1 || got[0].Label != "first" {
+				t.Fatalf("after ops-only Submit: LastPassTimings = %+v, want [first]", got)
+			}
+
+			// Untimed frame must publish and clear timings.
+			submit("")
+			if got := dev.LastPassTimings(); len(got) != 0 {
+				t.Fatalf("after untimed: LastPassTimings = %+v, want empty", got)
+			}
+
+			// Differently labeled timed frame replaces timings.
+			submit("second")
+			if got := dev.LastPassTimings(); len(got) != 1 || got[0].Label != "second" {
+				t.Fatalf("after second: LastPassTimings = %+v, want [second]", got)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if len(published) != 3 {
+				t.Fatalf("published %d timing snapshots, want 3", len(published))
+			}
+			if len(published[0]) != 1 || published[0][0].Label != "first" {
+				t.Errorf("published[0] = %+v, want [first]", published[0])
+			}
+			if len(published[1]) != 0 {
+				t.Errorf("published[1] = %+v, want empty", published[1])
+			}
+			if len(published[2]) != 1 || published[2][0].Label != "second" {
+				t.Errorf("published[2] = %+v, want [second]", published[2])
+			}
+		})
 	}
 }
