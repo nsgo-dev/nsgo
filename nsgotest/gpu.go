@@ -40,6 +40,7 @@ type GPUFrameRecord struct {
 	FrameSlot       int
 	OpsCount        int
 	CopiesCount     int
+	AccelOpsCount   int
 	PassesCount     int
 	DrawsCount      int
 	InstancesCount  uint64
@@ -203,6 +204,7 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 		FrameSlot:       frame.FrameSlot,
 		OpsCount:        len(frame.Ops),
 		CopiesCount:     len(frame.Copies),
+		AccelOpsCount:   len(frame.AccelOps),
 		PassesCount:     len(frame.Passes),
 		DrawsCount:      draws,
 		InstancesCount:  instances,
@@ -278,7 +280,7 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 			},
 		})
 	}
-	if frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0 {
+	if frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0 || len(frame.AccelOps) > 0 {
 		owner.post(driver.Event{
 			Kind: driver.EventGPU,
 			ID:   frame.ViewID,

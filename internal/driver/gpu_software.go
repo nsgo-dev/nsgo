@@ -248,6 +248,8 @@ type GPUSoftwareDevice struct {
 	bindGroups       map[GPUID]*softBindGroup
 	pipelines        map[GPUID]*softPipeline
 	computePipelines map[GPUID]*softComputePipeline
+	blases           map[GPUID]*softBLAS
+	tlases           map[GPUID]*softTLAS
 
 	// frameCount counts the frames submitted so far. The device keeps no submitted GPUFrame, whose ops hold every uploaded byte, so a long offscreen render does not grow memory with its frame count.
 	frameCount         uint64
@@ -311,6 +313,8 @@ func NewGPUSoftwareDevice(width, height int, cfg GPUViewConfig) *GPUSoftwareDevi
 		bindGroups:       map[GPUID]*softBindGroup{},
 		pipelines:        map[GPUID]*softPipeline{},
 		computePipelines: map[GPUID]*softComputePipeline{},
+		blases:           map[GPUID]*softBLAS{},
+		tlases:           map[GPUID]*softTLAS{},
 		labels:           map[GPUID]string{},
 	}
 	d.Resize(width, height)
@@ -625,17 +629,32 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 	var timings []GPUPassTiming
 	debugCursor := 0
 	copyCursor := 0
+	accelCursor := 0
+	runPendingBeforePass := func(passIdx int) error {
+		for {
+			nextCopy := copyCursor < len(frame.Copies) && (passIdx < 0 || frame.Copies[copyCursor].PassIndex <= passIdx)
+			nextAccel := accelCursor < len(frame.AccelOps) && (passIdx < 0 || frame.AccelOps[accelCursor].PassIndex <= passIdx)
+			if !nextCopy && !nextAccel {
+				return nil
+			}
+			if nextCopy && (!nextAccel || copyCursor < frame.AccelOps[accelCursor].AfterCopies) {
+				if e := d.execCopy(frame.Copies[copyCursor]); e != nil {
+					return e
+				}
+				copyCursor++
+			} else {
+				if e := d.execAccelOp(frame.AccelOps[accelCursor]); e != nil {
+					return e
+				}
+				accelCursor++
+			}
+		}
+	}
 	if err == nil {
 		for passIdx, pass := range frame.Passes {
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, passIdx)
-			for copyCursor < len(frame.Copies) && frame.Copies[copyCursor].PassIndex <= passIdx {
-				if err = d.execCopy(frame.Copies[copyCursor]); err != nil {
-					d.lastErr = err
-					break
-				}
-				copyCursor++
-			}
-			if err != nil {
+			if err = runPendingBeforePass(passIdx); err != nil {
+				d.lastErr = err
 				break
 			}
 			if pass.Label != "" {
@@ -660,18 +679,15 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 			}
 		}
 		if err == nil {
-			for ; copyCursor < len(frame.Copies); copyCursor++ {
-				if err = d.execCopy(frame.Copies[copyCursor]); err != nil {
-					d.lastErr = err
-					break
-				}
+			if err = runPendingBeforePass(-1); err != nil {
+				d.lastErr = err
 			}
 		}
 		if err == nil {
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, len(frame.Passes)+1)
 		}
 	}
-	publishTimings := frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0
+	publishTimings := frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0 || len(frame.AccelOps) > 0
 	var onPassTimings func([]GPUPassTiming)
 	if publishTimings {
 		d.lastTimings = timings
@@ -994,6 +1010,25 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 		d.computePipelines[op.ID] = &softComputePipeline{desc: *op.ComputePipeline, prog: newSoftProgram(op.ComputePipeline.Compute.IR)}
 	case GPUOpDestroyComputePipeline:
 		delete(d.computePipelines, op.ID)
+	case GPUOpCreateBLAS:
+		if op.BLAS == nil {
+			return nil, fmt.Errorf("gpu: missing BLAS descriptor")
+		}
+		desc := *op.BLAS
+		desc.Geometries = slices.Clone(op.BLAS.Geometries)
+		d.blases[op.ID] = &softBLAS{desc: desc}
+		d.recordResourceLabel("blas", op.ID, desc.Label)
+	case GPUOpDestroyBLAS:
+		delete(d.blases, op.ID)
+	case GPUOpCreateTLAS:
+		if op.TLAS == nil {
+			return nil, fmt.Errorf("gpu: missing TLAS descriptor")
+		}
+		desc := *op.TLAS
+		d.tlases[op.ID] = &softTLAS{desc: desc}
+		d.recordResourceLabel("tlas", op.ID, desc.Label)
+	case GPUOpDestroyTLAS:
+		delete(d.tlases, op.ID)
 	case GPUOpReadBuffer:
 		b, ok := d.buffers[op.ID]
 		if !ok {

@@ -616,6 +616,7 @@ const (
 	GPUBindingComparisonSampler
 	GPUBindingStorage
 	GPUBindingStorageTexture
+	GPUBindingAccelerationStructure
 )
 
 // GPUShaderStageFlags specifies which shader stages can see a binding.
@@ -721,6 +722,10 @@ type GPULimits struct {
 	// MaxColorAttachments is the number of color targets a pipeline and render pass may use (multiple render targets). 0 means 1.
 	MaxColorAttachments   uint32
 	MaxTextureArrayLayers uint32
+	// Acceleration structure limits (non-zero when GPUFeatures.RayQuery is true).
+	MaxBLASGeometries uint32
+	MaxBLASTriangles  uint32
+	MaxTLASInstances  uint32
 }
 
 // DefaultGPULimits returns conservative portable GPU limits.
@@ -771,6 +776,8 @@ type GPUFeatures struct {
 	ImportIOSurface   bool
 	// Texture3D reports support for GPUDim3D (volume) textures.
 	Texture3D bool
+	// RayQuery reports support for acceleration structures (BLAS/TLAS) and ray queries.
+	RayQuery bool
 }
 
 // SupportsImport reports whether f supports GPUOpImportTexture of kind.
@@ -803,6 +810,7 @@ func DefaultSoftwareGPUFeatures() GPUFeatures {
 		StencilTest:            true,
 		MipmapGeneration:       true,
 		Texture3D:              true,
+		RayQuery:               true,
 	}
 }
 
@@ -810,6 +818,9 @@ func DefaultSoftwareGPUFeatures() GPUFeatures {
 func DefaultSoftwareGPULimits() GPULimits {
 	l := DefaultGPULimits()
 	l.MaxColorAttachments = 4
+	l.MaxBLASGeometries = 65536
+	l.MaxBLASTriangles = 1 << 24
+	l.MaxTLASInstances = 1 << 20
 	return l
 }
 
@@ -970,14 +981,15 @@ type GPUBindGroupLayoutDesc struct {
 	Entries []GPUBindGroupLayoutEntry
 }
 
-// GPUBindGroupEntry binds a buffer, texture, or sampler to a slot.
+// GPUBindGroupEntry binds a buffer, texture, sampler, or acceleration structure to a slot.
 type GPUBindGroupEntry struct {
-	Binding uint32
-	Buffer  GPUID
-	Offset  uint64
-	Size    uint64
-	Texture GPUID
-	Sampler GPUID
+	Binding               uint32
+	Buffer                GPUID
+	Offset                uint64
+	Size                  uint64
+	Texture               GPUID
+	Sampler               GPUID
+	AccelerationStructure GPUID
 }
 
 // GPUBindGroupDesc describes a bind group instance.
@@ -1216,7 +1228,145 @@ const (
 	GPUOpImportTexture
 	// GPUOpCreateTextureFromSource asynchronously loads and decodes TextureSource with the platform's decoder, allocates texture ID with its decoded dimensions, uploads its pixels, optionally generates mipmaps, and reports GPUEventTextureSource.
 	GPUOpCreateTextureFromSource
+	// Acceleration structure lifecycle ops, appended after existing wire values.
+	GPUOpCreateBLAS
+	GPUOpDestroyBLAS
+	GPUOpCreateTLAS
+	GPUOpDestroyTLAS
 )
+
+// GPUAccelBuildFlags configures how a BLAS or TLAS is constructed and whether in-place refit is permitted.
+type GPUAccelBuildFlags uint32
+
+const (
+	GPUAccelBuildAllowUpdate GPUAccelBuildFlags = 1 << iota
+	GPUAccelBuildPreferFastTrace
+	GPUAccelBuildPreferFastBuild
+)
+
+// GPUAccelGeometryFlags configures per-geometry ray-intersection behavior in a BLAS.
+type GPUAccelGeometryFlags uint32
+
+const (
+	GPUAccelGeometryOpaque GPUAccelGeometryFlags = 1 << iota
+	GPUAccelGeometryNoDuplicateAnyHit
+)
+
+// GPUAccelInstanceFlags configures per-instance ray-intersection behavior in a TLAS.
+type GPUAccelInstanceFlags uint32
+
+const (
+	GPUAccelInstanceTriangleCullDisable GPUAccelInstanceFlags = 1 << iota
+	GPUAccelInstanceTriangleFrontFaceCCW
+	GPUAccelInstanceForceOpaque
+	GPUAccelInstanceForceNonOpaque
+)
+
+// GPUBLASTriangleGeometry describes one triangle mesh geometry inside a BLAS.
+type GPUBLASTriangleGeometry struct {
+	VertexBuffer GPUID
+	VertexOffset uint64
+	VertexStride uint64
+	VertexCount  uint32
+	VertexFormat GPUVertexFormat
+	IndexBuffer  GPUID // 0 for non-indexed triangle list
+	IndexOffset  uint64
+	IndexCount   uint32
+	IndexFormat  GPUIndexFormat
+	Flags        GPUAccelGeometryFlags
+}
+
+// GPUBLASDesc describes a bottom-level acceleration structure allocation.
+type GPUBLASDesc struct {
+	Label      string
+	Flags      GPUAccelBuildFlags
+	Geometries []GPUBLASTriangleGeometry
+}
+
+// GPUTLASInstance describes one BLAS instance inside a TLAS.
+type GPUTLASInstance struct {
+	BLAS        GPUID
+	Transform   [3][4]float32 // 3x4 row-major affine object-to-world matrix
+	CustomIndex uint32        // 24-bit user-defined custom index (0..0x00FFFFFF)
+	Mask        uint8         // 8-bit visibility mask (0xFF visible to all rays, 0 hidden)
+	Flags       GPUAccelInstanceFlags
+}
+
+// GPUTLASDesc describes a top-level acceleration structure allocation.
+type GPUTLASDesc struct {
+	Label        string
+	Flags        GPUAccelBuildFlags
+	MaxInstances uint32
+}
+
+// GPUAccelOpKind identifies a BLAS or TLAS build or refit command recorded on an encoder.
+type GPUAccelOpKind uint8
+
+const (
+	GPUAccelBuildBLAS GPUAccelOpKind = iota + 1
+	GPUAccelRefitBLAS
+	GPUAccelBuildTLAS
+	GPUAccelRefitTLAS
+)
+
+// GPUAccelOp describes a BLAS/TLAS build or refit recorded on an encoder, ordered relative to the frame's Copies and Passes (PassIndex is len(passes) when recorded; AfterCopies is len(copies) when recorded).
+type GPUAccelOp struct {
+	Kind        GPUAccelOpKind
+	PassIndex   int
+	AfterCopies int
+	ID          GPUID
+	Geometries  []GPUBLASTriangleGeometry
+	Instances   []GPUTLASInstance
+}
+
+// GPURayFlags controls ray traversal, opacity overrides, and face/opacity culling.
+// Bit values match WGSL ray_query / SPIR-V / DXR RAY_FLAG_* constants directly.
+type GPURayFlags uint32
+
+const (
+	GPURayFlagNone                GPURayFlags = 0
+	GPURayFlagForceOpaque         GPURayFlags = 0x01
+	GPURayFlagForceNoOpaque       GPURayFlags = 0x02
+	GPURayFlagTerminateOnFirstHit GPURayFlags = 0x04
+	GPURayFlagSkipClosestHit      GPURayFlags = 0x08
+	GPURayFlagCullBackFacing      GPURayFlags = 0x10
+	GPURayFlagCullFrontFacing     GPURayFlags = 0x20
+	GPURayFlagCullOpaque          GPURayFlags = 0x40
+	GPURayFlagCullNoOpaque        GPURayFlags = 0x80
+)
+
+// GPURayDesc describes a ray cast against a TLAS.
+type GPURayDesc struct {
+	Flags     GPURayFlags
+	CullMask  uint8 // 8-bit visibility mask; an instance matches when (CullMask & inst.Mask) != 0
+	TMin      float32
+	TMax      float32
+	Origin    [3]float32
+	Direction [3]float32
+}
+
+// GPURayHitKind classifies a ray query intersection result.
+type GPURayHitKind uint8
+
+const (
+	GPURayHitNone GPURayHitKind = iota
+	GPURayHitTriangle
+)
+
+// GPURayHit reports a candidate or committed ray-triangle intersection.
+type GPURayHit struct {
+	Kind           GPURayHitKind
+	T              float32
+	InstanceIndex  uint32
+	CustomIndex    uint32
+	GeometryIndex  uint32
+	PrimitiveIndex uint32
+	Barycentrics   [2]float32    // (u, v) such that P = (1-u-v)*v0 + u*v1 + v*v2
+	FrontFace      bool          // true when the hit is front-facing
+	Opaque         bool          // effective opacity of the hit triangle
+	ObjectToWorld  [3][4]float32 // instance object-to-world 3x4 affine matrix
+	WorldToObject  [3][4]float32 // instance world-to-object 3x4 affine matrix
+}
 
 // GPUResourceOp is one resource creation, update, destruction, or readback op.
 type GPUResourceOp struct {
@@ -1233,6 +1383,8 @@ type GPUResourceOp struct {
 	Pipeline        *GPUPipelineDesc
 	ComputePipeline *GPUComputePipelineDesc
 	External        *GPUExternalTextureDesc
+	BLAS            *GPUBLASDesc
+	TLAS            *GPUTLASDesc
 	TextureDst      GPUTextureCopy
 	DataLayout      GPUDataLayout
 	ReadbackID      uint64
@@ -1382,6 +1534,7 @@ type GPUFrame struct {
 	OnComplete func() // optional callback invoked once the backend finishes this frame
 	Ops        []GPUResourceOp
 	Copies     []GPUCopyOp
+	AccelOps   []GPUAccelOp
 	Passes     []GPUPass
 	DebugOps   []GPUDebugOp
 	Present    bool

@@ -432,13 +432,14 @@ type ShaderDesc struct {
 type BindingType uint8
 
 const (
-	BindingUniform           BindingType = BindingType(driver.GPUBindingUniform)
-	BindingStorageRead       BindingType = BindingType(driver.GPUBindingStorageRead)
-	BindingStorage           BindingType = BindingType(driver.GPUBindingStorage)
-	BindingTexture           BindingType = BindingType(driver.GPUBindingTexture)
-	BindingStorageTexture    BindingType = BindingType(driver.GPUBindingStorageTexture)
-	BindingSampler           BindingType = BindingType(driver.GPUBindingSampler)
-	BindingComparisonSampler BindingType = BindingType(driver.GPUBindingComparisonSampler)
+	BindingUniform               BindingType = BindingType(driver.GPUBindingUniform)
+	BindingStorageRead           BindingType = BindingType(driver.GPUBindingStorageRead)
+	BindingStorage               BindingType = BindingType(driver.GPUBindingStorage)
+	BindingTexture               BindingType = BindingType(driver.GPUBindingTexture)
+	BindingStorageTexture        BindingType = BindingType(driver.GPUBindingStorageTexture)
+	BindingSampler               BindingType = BindingType(driver.GPUBindingSampler)
+	BindingComparisonSampler     BindingType = BindingType(driver.GPUBindingComparisonSampler)
+	BindingAccelerationStructure BindingType = BindingType(driver.GPUBindingAccelerationStructure)
 
 	// Descriptive aliases for compute and storage bind group layout entries.
 	BindingTypeStorageBuffer         = BindingStorage
@@ -471,7 +472,7 @@ type BindGroupLayoutDesc struct {
 	Retained bool // opt in to automatic recreation after device loss
 }
 
-// BindGroupEntry binds a Buffer, Texture, or Sampler to a slot in a BindGroup.
+// BindGroupEntry binds a Buffer, Texture, Sampler, or TLAS to a slot in a BindGroup.
 type BindGroupEntry struct {
 	Binding uint32
 	Buffer  *Buffer
@@ -479,6 +480,7 @@ type BindGroupEntry struct {
 	Size    uint64 // 0 binds to the end of Buffer
 	Texture *Texture
 	Sampler *Sampler
+	TLAS    *TLAS
 }
 
 // BindGroupDesc configures Device.CreateBindGroupDesc.
@@ -890,6 +892,9 @@ type Limits struct {
 	MaxComputeWorkgroupsPerDim    uint32
 	MaxColorAttachments           uint32
 	MaxTextureArrayLayers         uint32
+	MaxBLASGeometries             uint32
+	MaxBLASTriangles              uint32
+	MaxTLASInstances              uint32
 }
 
 func limitsFromDriver(l driver.GPULimits) Limits {
@@ -939,6 +944,9 @@ func limitsFromDriver(l driver.GPULimits) Limits {
 		MaxComputeWorkgroupsPerDim:    l.MaxComputeWorkgroupsPerDim,
 		MaxColorAttachments:           l.MaxColorAttachments,
 		MaxTextureArrayLayers:         l.MaxTextureArrayLayers,
+		MaxBLASGeometries:             l.MaxBLASGeometries,
+		MaxBLASTriangles:              l.MaxBLASTriangles,
+		MaxTLASInstances:              l.MaxTLASInstances,
 	}
 }
 
@@ -966,6 +974,8 @@ type Features struct {
 	ImportIOSurface   bool
 	// Texture3D reports support for Dim3D (volume) textures up to Limits.MaxTextureDimension3D per axis (Device.SupportsTexture3D).
 	Texture3D bool
+	// RayQuery reports support for acceleration structures (BLAS/TLAS) and ray queries (Device.SupportsRayQuery).
+	RayQuery bool
 }
 
 // AdapterInfo identifies the active GPU adapter where the platform exposes it.
@@ -1035,6 +1045,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		ImportDMABuf:           f.ImportDMABuf,
 		ImportIOSurface:        f.ImportIOSurface,
 		Texture3D:              f.Texture3D,
+		RayQuery:               f.RayQuery,
 	}
 }
 

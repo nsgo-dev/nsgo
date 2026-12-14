@@ -351,6 +351,9 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 					return false
 				}
 			}
+			if e.TLAS != nil {
+				return false
+			}
 		}
 		return hasBound || bg.retained
 	}
@@ -2837,6 +2840,9 @@ func (d *Device) CreateBindGroupLayoutDesc(cx *core.Scope, desc BindGroupLayoutD
 		if e.Type == BindingStorageTexture && !d.features.StorageTextures {
 			return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires storage textures, which are unsupported on this device", e.Binding)}
 		}
+		if e.Type == BindingAccelerationStructure && !d.features.RayQuery {
+			return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires ray queries, which are unsupported on this device", e.Binding)}
+		}
 		if e.Visibility == StageCompute && !d.features.Compute {
 			return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d targets compute stage, which is unsupported on this device", e.Binding)}
 		}
@@ -2967,6 +2973,13 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 				if e.Sampler.desc.Compare == CompareUndefined {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d comparison sampler requires a non-zero Compare function", e.Binding)}
 				}
+			case BindingAccelerationStructure:
+				if !d.features.RayQuery {
+					return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires ray queries, which are unsupported on this device", e.Binding)}
+				}
+				if e.TLAS == nil || e.TLAS.closed || e.TLAS.dev != d || e.TLAS.epoch != d.generation {
+					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live TLAS", e.Binding)}
+				}
 			}
 		}
 		de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size}
@@ -2986,6 +2999,15 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 		}
 		if e.Sampler != nil {
 			de.Sampler = e.Sampler.id
+		}
+		if e.TLAS != nil {
+			if !d.features.RayQuery {
+				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires ray queries, which are unsupported on this device", e.Binding)}
+			}
+			if e.TLAS.closed || e.TLAS.dev != d || e.TLAS.epoch != d.generation {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live TLAS", e.Binding)}
+			}
+			de.AccelerationStructure = e.TLAS.id
 		}
 		dEntries[i] = de
 	}
@@ -3701,6 +3723,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 					return false
 				}
 			}
+			if e.TLAS != nil {
+				return false
+			}
 		}
 		return hasBound || bg.retained || d.retainResources
 	}
@@ -4160,21 +4185,23 @@ func (d *Device) GenerateMipmaps(tex *Texture) error {
 
 // --- Command encoding, Frame, and RenderPass ---
 
-// CommandBuffer is an immutable batch of recorded copy commands and render passes.
+// CommandBuffer is an immutable batch of recorded copy commands, acceleration structure builds, and passes.
 type CommandBuffer struct {
 	dev      *Device
 	epoch    uint32
 	copies   []driver.GPUCopyOp
+	accelOps []driver.GPUAccelOp
 	passes   []driver.GPUPass
 	debugOps []driver.GPUDebugOp
 	refusals []pipelineRefusal
 }
 
-// Encoder records render passes and copy commands for one Device.Submit call.
+// Encoder records render passes, compute passes, acceleration structure builds, and copy commands for one Device.Submit call.
 type Encoder struct {
 	dev      *Device
 	epoch    uint32
 	copies   []driver.GPUCopyOp
+	accelOps []driver.GPUAccelOp
 	passes   []driver.GPUPass
 	debugOps []driver.GPUDebugOp
 	refusals []pipelineRefusal
@@ -4540,7 +4567,7 @@ func (e *Encoder) ResolveTexture(src, dst TextureCopy) {
 // Finish seals the encoder into an immutable CommandBuffer.
 func (e *Encoder) Finish() *CommandBuffer {
 	e.finished = true
-	return &CommandBuffer{dev: e.dev, epoch: e.epoch, copies: e.copies, passes: e.passes, debugOps: e.debugOps, refusals: e.refusals}
+	return &CommandBuffer{dev: e.dev, epoch: e.epoch, copies: e.copies, accelOps: e.accelOps, passes: e.passes, debugOps: e.debugOps, refusals: e.refusals}
 }
 
 // RenderPass records drawing state and draw calls for one render pass.
@@ -4959,15 +4986,21 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 			continue
 		}
 		passOffset := len(frame.Passes)
+		copyOffset := len(frame.Copies)
 		d.reportRefusals(cb.refusals, passOffset)
 		appendFrameDebugOps(&frame, cb.debugOps, passOffset)
 		for _, cp := range cb.copies {
 			cp.PassIndex += passOffset
 			frame.Copies = append(frame.Copies, cp)
 		}
+		for _, ao := range cb.accelOps {
+			ao.PassIndex += passOffset
+			ao.AfterCopies += copyOffset
+			frame.AccelOps = append(frame.AccelOps, ao)
+		}
 		frame.Passes = append(frame.Passes, cb.passes...)
 	}
-	if len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && len(frame.DebugOps) == 0 {
+	if len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.AccelOps) == 0 && len(frame.Passes) == 0 && len(frame.DebugOps) == 0 {
 		fence.signal()
 		d.setSlotFence(frameSlot, fence)
 		return
