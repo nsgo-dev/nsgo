@@ -107,6 +107,95 @@ func TestEmojiLookupMetadataIsIndependent(t *testing.T) {
 	if next.Keywords[0] != keyword || next.Skins[0] != skin {
 		t.Fatal("mutating public metadata corrupted later catalog lookups")
 	}
+
+	sc, ok := base.EmojiByShortcode(":wave_tone3:", "en")
+	if !ok || len(sc.Keywords) == 0 || len(sc.Skins) == 0 {
+		t.Fatal("waving hand shortcode metadata missing")
+	}
+	sc.Keywords[0], sc.Skins[0] = "changed", "changed"
+	nextSC, _ := base.EmojiByShortcode(":wave_tone3:", "en")
+	if nextSC.Keywords[0] != keyword || nextSC.Skins[0] != skin {
+		t.Fatal("mutating shortcode metadata corrupted later catalog lookups")
+	}
+}
+
+func TestEmojiByShortcode(t *testing.T) {
+	// Exact shortcodes resolve unambiguously even when the same word appears in
+	// many CLDR keyword lists (wave, heart, fire).
+	for _, tc := range []struct {
+		shortcode string
+		wantEmoji string
+		wantName  string
+	}{
+		{":wave:", "👋", "waving hand"},
+		{"wave", "👋", "waving hand"},
+		{":WAVE:", "👋", "waving hand"},
+		{"Wave", "👋", "waving hand"},
+		{":heart:", "❤️", "red heart"},
+		{"heart", "❤️", "red heart"},
+		{":fire:", "🔥", "fire"},
+		{"fire", "🔥", "fire"},
+		{":+1:", "👍", "thumbs up"},
+		{"+1", "👍", "thumbs up"},
+		{":thumbsup:", "👍", "thumbs up"},
+		{":heart_on_fire:", "❤️‍🔥", "heart on fire"},
+		{":wave_tone3:", "👋🏽", "waving hand"},
+		{"wave_tone3", "👋🏽", "waving hand"},
+		{":WAVE_TONE3:", "👋🏽", "waving hand"},
+		{":sunny:", "☀️", "sun"},
+		{":biohazard_sign:", "☣️", "biohazard"},
+		{":exclamation_question_mark:", "⁉️", "exclamation question mark"},
+	} {
+		got, ok := base.EmojiByShortcode(tc.shortcode)
+		if !ok {
+			t.Errorf("EmojiByShortcode(%q) = false, want %s", tc.shortcode, tc.wantEmoji)
+			continue
+		}
+		if got.Emoji != tc.wantEmoji || got.Name != tc.wantName {
+			t.Errorf("EmojiByShortcode(%q) = (%q, %q), want (%q, %q)", tc.shortcode, got.Emoji, got.Name, tc.wantEmoji, tc.wantName)
+		}
+	}
+
+	// Skin-toned shortcodes expose base skin metadata and support WithSkinTone.
+	toned, ok := base.EmojiByShortcode(":wave_tone3:", "zh-Hans")
+	if !ok || toned.Emoji != "👋🏽" || !toned.HasSkinTones || toned.Name == "" || toned.Name == "waving hand" {
+		t.Fatalf("EmojiByShortcode(:wave_tone3:, zh-Hans) = %+v, %v", toned, ok)
+	}
+	if got := toned.WithSkinTone(base.SkinToneDefault).Emoji; got != "👋" {
+		t.Errorf("WithSkinTone(Default) = %q, want 👋", got)
+	}
+	if got := toned.WithSkinTone(base.SkinToneLight).Emoji; got != "👋🏻" {
+		t.Errorf("WithSkinTone(Light) = %q, want 👋🏻", got)
+	}
+
+	// Localized output for non-English languages.
+	fireZH, ok := base.EmojiByShortcode(":fire:", "zh-Hans")
+	if !ok || fireZH.Emoji != "🔥" || fireZH.Name != "火焰" {
+		t.Fatalf("EmojiByShortcode(:fire:, zh-Hans) = %+v, %v", fireZH, ok)
+	}
+
+	// Reject non-shortcode CLDR search words, malformed colons, and empty input.
+	for _, bad := range []string{
+		"",
+		":",
+		"::",
+		":wave",
+		"wave:",
+		"::wave::",
+		": wave :",
+		"hello",
+		":hello:",
+		"greetings",
+		":greetings:",
+		"waving hand",
+		"red heart",
+		"🔥",
+		"zzzznotashortcode",
+	} {
+		if got, ok := base.EmojiByShortcode(bad, "en"); ok {
+			t.Errorf("EmojiByShortcode(%q) unexpectedly matched %+v", bad, got)
+		}
+	}
 }
 
 func TestEmojiPickerCategoryPropsMoveTheGrid(t *testing.T) {

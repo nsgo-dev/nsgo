@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` adalah bentuk bertemanya.
+`ui.EmojiPicker` adalah bentuk bertemanya. `base.EmojiByShortcode` menerjemahkan kode singkat bahasa Inggris persis (seperti `:wave:` atau `:wave_tone3:`) menjadi `base.Emoji` yang dilokalkan.

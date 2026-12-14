@@ -177,4 +177,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` is the themed form.
+`ui.EmojiPicker` is the themed form. `base.EmojiByShortcode` resolves an exact English shortcode (such as `:wave:` or `:wave_tone3:`) to its localized `base.Emoji`.

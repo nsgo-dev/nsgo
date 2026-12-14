@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` temalı biçimdir.
+`ui.EmojiPicker` temalı biçimdir. `base.EmojiByShortcode`, tam bir İngilizce kısa kodu (`:wave:` veya `:wave_tone3:` gibi) yerelleştirilmiş `base.Emoji` değerine çözümler.

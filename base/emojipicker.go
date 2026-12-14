@@ -235,6 +235,17 @@ func EmojiByString(s string, languages ...string) (Emoji, bool) {
 	return emojiFromItem(it), true
 }
 
+// EmojiByShortcode looks up an emoji (base or skin-toned) by its English
+// shortcode (with or without one pair of surrounding colons, case-insensitive)
+// and returns its localized metadata.
+func EmojiByShortcode(shortcode string, languages ...string) (Emoji, bool) {
+	it, ok := emoji.ByShortcode(shortcode, languages)
+	if !ok {
+		return Emoji{}, false
+	}
+	return emojiFromItem(it), true
+}
+
 // EmojiPickerRef is an EmojiPicker's imperative handle.
 type EmojiPickerRef struct {
 	focus       func()

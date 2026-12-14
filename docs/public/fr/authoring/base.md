@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` est la forme thématisée.
+`ui.EmojiPicker` est la forme thématisée. `base.EmojiByShortcode` résout un code court anglais exact (comme `:wave:` ou `:wave_tone3:`) vers son `base.Emoji` localisé.

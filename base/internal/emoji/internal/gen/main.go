@@ -1,6 +1,7 @@
-// Command gen writes emoji.bin, the Unicode emoji catalog and multi-language
-// CLDR names and keywords for package base/internal/emoji, from a pinned
-// release of emojibase-data: go generate ./base/internal/emoji runs it.
+// Command gen writes emoji.bin, the Unicode emoji catalog, English shortcodes
+// and multi-language CLDR names and keywords for package base/internal/emoji,
+// from a pinned release of emojibase-data: go generate ./base/internal/emoji
+// runs it.
 //
 // The tarball is checked against its SHA-256. Each locale's table is deflated
 // independently so only the locales an app searches are inflated at runtime,
@@ -103,6 +104,73 @@ func main() {
 		}
 	}
 	baseDeflated := deflateBytes(baseBuf.Bytes())
+
+	// Build exact English shortcode table in deterministic precedence order
+	// (github -> emojibase -> iamcal -> cldr), mapping each shortcode to
+	// (baseIdx) or (baseIdx, skinIdx) for skin-toned variants.
+	type shortcodeTarget struct {
+		baseIdx int
+		skinIdx int // -1 for base emoji
+	}
+	hexToTarget := make(map[string]shortcodeTarget, len(valid)*2)
+	for i, e := range valid {
+		hexToTarget[e.Hexcode] = shortcodeTarget{baseIdx: i, skinIdx: -1}
+		for j, s := range e.Skins {
+			hexToTarget[s.Hexcode] = shortcodeTarget{baseIdx: i, skinIdx: j}
+		}
+	}
+	shortcodeMap := map[string]shortcodeTarget{}
+	for _, scFile := range []string{
+		"en/shortcodes/github.json",
+		"en/shortcodes/emojibase.json",
+		"en/shortcodes/iamcal.json",
+		"en/shortcodes/cldr.json",
+	} {
+		raw, ok := files[scFile]
+		if !ok {
+			log.Fatalf("missing %s in tarball", scFile)
+		}
+		perHex := map[string][]string{}
+		mergeShortcodes(raw, perHex)
+		addHex := func(hexcode string) {
+			target := hexToTarget[hexcode]
+			for _, sc := range perHex[hexcode] {
+				sc = strings.ToLower(strings.TrimSpace(cleanField(sc)))
+				if sc == "" {
+					continue
+				}
+				if _, exists := shortcodeMap[sc]; !exists {
+					shortcodeMap[sc] = target
+				}
+			}
+		}
+		for _, e := range valid {
+			addHex(e.Hexcode)
+			for _, s := range e.Skins {
+				addHex(s.Hexcode)
+			}
+		}
+	}
+	shortcodeKeys := make([]string, 0, len(shortcodeMap))
+	for sc := range shortcodeMap {
+		shortcodeKeys = append(shortcodeKeys, sc)
+	}
+	slices.Sort(shortcodeKeys)
+	var shortcodeBuf bytes.Buffer
+	for i, sc := range shortcodeKeys {
+		if i > 0 {
+			shortcodeBuf.WriteByte('\n')
+		}
+		t := shortcodeMap[sc]
+		shortcodeBuf.WriteString(sc)
+		shortcodeBuf.WriteByte('\t')
+		shortcodeBuf.WriteString(strconv.Itoa(t.baseIdx))
+		if t.skinIdx >= 0 {
+			shortcodeBuf.WriteByte('\t')
+			shortcodeBuf.WriteString(strconv.Itoa(t.skinIdx))
+		}
+	}
+	shortcodeDeflated := deflateBytes(shortcodeBuf.Bytes())
 
 	// Discover locales present in the tarball.
 	var locales []string
@@ -216,25 +284,29 @@ func main() {
 
 	// Pack emoji.bin:
 	// [4]byte magic "NSEM"
-	// byte version (1)
+	// byte version (2)
 	// uint32 baseOff, uint32 baseLen
+	// uint32 shortcodeOff, uint32 shortcodeLen
 	// uint16 localeCount
 	// for each locale:
 	//   byte nameLen, [nameLen]byte name
 	//   byte parentLen, [parentLen]byte parent
 	//   uint32 off, uint32 len
 	// payloads...
-	headerSize := 4 + 1 + 4 + 4 + 2
+	headerSize := 4 + 1 + 4 + 4 + 4 + 4 + 2
 	for _, c := range chunks {
 		headerSize += 1 + len(c.name) + 1 + len(c.parent) + 4 + 4
 	}
 	var bin bytes.Buffer
 	bin.WriteString("NSEM")
-	bin.WriteByte(1)
+	bin.WriteByte(2)
 	off := uint32(headerSize)
 	_ = binary.Write(&bin, binary.LittleEndian, off)
 	_ = binary.Write(&bin, binary.LittleEndian, uint32(len(baseDeflated)))
 	off += uint32(len(baseDeflated))
+	_ = binary.Write(&bin, binary.LittleEndian, off)
+	_ = binary.Write(&bin, binary.LittleEndian, uint32(len(shortcodeDeflated)))
+	off += uint32(len(shortcodeDeflated))
 	_ = binary.Write(&bin, binary.LittleEndian, uint16(len(chunks)))
 	for _, c := range chunks {
 		bin.WriteByte(byte(len(c.name)))
@@ -246,6 +318,7 @@ func main() {
 		off += uint32(len(c.payload))
 	}
 	bin.Write(baseDeflated)
+	bin.Write(shortcodeDeflated)
 	for _, c := range chunks {
 		bin.Write(c.payload)
 	}
@@ -254,7 +327,7 @@ func main() {
 	if err := os.WriteFile(dest, bin.Bytes(), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("wrote %s (%d emojis, %d locales, %d bytes)", dest, len(valid), len(chunks), bin.Len())
+	log.Printf("wrote %s (%d emojis, %d shortcodes, %d locales, %d bytes)", dest, len(valid), len(shortcodeKeys), len(chunks), bin.Len())
 }
 
 func mergeShortcodes(raw []byte, into map[string][]string) {
@@ -344,7 +417,11 @@ func loadTarball(cache string) (map[string][]byte, error) {
 		if !ok {
 			continue
 		}
-		if strings.HasSuffix(name, "/compact.json") || name == "en/shortcodes/emojibase.json" || name == "en/shortcodes/github.json" {
+		if strings.HasSuffix(name, "/compact.json") ||
+			name == "en/shortcodes/github.json" ||
+			name == "en/shortcodes/emojibase.json" ||
+			name == "en/shortcodes/iamcal.json" ||
+			name == "en/shortcodes/cldr.json" {
 			b, err := io.ReadAll(tr)
 			if err != nil {
 				return nil, err

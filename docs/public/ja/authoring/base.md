@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` はテーマ付きの形です。
+`ui.EmojiPicker` はテーマ付きの形です。`base.EmojiByShortcode` は完全一致の英語ショートコード（`:wave:` や `:wave_tone3:` など）をローカライズされた `base.Emoji` に解決します。

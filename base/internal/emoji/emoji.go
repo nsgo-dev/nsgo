@@ -85,10 +85,12 @@ type localeMeta struct {
 }
 
 type binHeader struct {
-	baseOff uint32
-	baseLen uint32
-	locales []localeMeta
-	byName  map[string]localeMeta
+	baseOff      uint32
+	baseLen      uint32
+	shortcodeOff uint32
+	shortcodeLen uint32
+	locales      []localeMeta
+	byName       map[string]localeMeta
 }
 
 var (
@@ -102,6 +104,9 @@ var (
 	lookupOnce sync.Once
 	lookupVal  map[string]lookupTarget
 
+	shortcodeOnce sync.Once
+	shortcodeVal  map[string]shortcodeTarget
+
 	localeCache sync.Map // string -> []LocaleEntry
 )
 
@@ -110,20 +115,27 @@ type lookupTarget struct {
 	emoji string
 }
 
+type shortcodeTarget struct {
+	baseIdx int32
+	skinIdx int32 // -1 for base emoji
+}
+
 func header() *binHeader {
 	headerOnce.Do(func() {
 		d := packedData
-		if len(d) < 15 || d[:4] != "NSEM" || d[4] != 1 {
+		if len(d) < 23 || d[:4] != "NSEM" || d[4] != 2 {
 			panic("emoji: corrupt emoji.bin header")
 		}
 		h := &binHeader{
-			baseOff: binary.LittleEndian.Uint32([]byte(d[5:9])),
-			baseLen: binary.LittleEndian.Uint32([]byte(d[9:13])),
+			baseOff:      binary.LittleEndian.Uint32([]byte(d[5:9])),
+			baseLen:      binary.LittleEndian.Uint32([]byte(d[9:13])),
+			shortcodeOff: binary.LittleEndian.Uint32([]byte(d[13:17])),
+			shortcodeLen: binary.LittleEndian.Uint32([]byte(d[17:21])),
 		}
-		count := int(binary.LittleEndian.Uint16([]byte(d[13:15])))
+		count := int(binary.LittleEndian.Uint16([]byte(d[21:23])))
 		h.locales = make([]localeMeta, count)
 		h.byName = make(map[string]localeMeta, count)
-		pos := 15
+		pos := 23
 		for i := range count {
 			nLen := int(d[pos])
 			pos++
@@ -516,6 +528,118 @@ func Lookup(s string) (index int, canonical string, ok bool) {
 // returns its localized Item, preserving any skin tone in Item.Emoji.
 func ByString(s string, langs []string) (Item, bool) {
 	idx, canonical, ok := Lookup(s)
+	if !ok {
+		return Item{}, false
+	}
+	item := ItemAt(idx, langs)
+	item.Emoji = canonical
+	return item, true
+}
+
+func shortcodeMap() map[string]shortcodeTarget {
+	shortcodeOnce.Do(func() {
+		h := header()
+		if h.shortcodeLen == 0 {
+			return
+		}
+		raw := inflate(h.shortcodeOff, h.shortcodeLen)
+		m := make(map[string]shortcodeTarget, strings.Count(raw, "\n")+1)
+		for line := range strings.SplitSeq(raw, "\n") {
+			if line == "" {
+				continue
+			}
+			code, rest, ok := strings.Cut(line, "\t")
+			if !ok || code == "" {
+				continue
+			}
+			baseStr, skinStr, hasSkin := strings.Cut(rest, "\t")
+			baseIdx, err := strconv.Atoi(baseStr)
+			if err != nil {
+				continue
+			}
+			skinIdx := -1
+			if hasSkin {
+				skinIdx, err = strconv.Atoi(skinStr)
+				if err != nil {
+					continue
+				}
+			}
+			m[code] = shortcodeTarget{
+				baseIdx: int32(baseIdx),
+				skinIdx: int32(skinIdx),
+			}
+		}
+		shortcodeVal = m
+	})
+	return shortcodeVal
+}
+
+func normalizeShortcode(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == ':' && s[len(s)-1] == ':' {
+		s = s[1 : len(s)-1]
+	}
+	if s == "" {
+		return "", false
+	}
+	var lower strings.Builder
+	for i := range len(s) {
+		b := s[i]
+		if b >= 'A' && b <= 'Z' {
+			if lower.Len() == 0 {
+				lower.Grow(len(s))
+				lower.WriteString(s[:i])
+			}
+			lower.WriteByte(b + ('a' - 'A'))
+			continue
+		}
+		if b == ':' || b <= ' ' || b >= 0x7f {
+			return "", false
+		}
+		if lower.Len() > 0 {
+			lower.WriteByte(b)
+		}
+	}
+	if lower.Len() > 0 {
+		return lower.String(), true
+	}
+	return s, true
+}
+
+// LookupShortcode looks up an emoji (base or skin-toned) by its English
+// shortcode (with or without one pair of surrounding colons, case-insensitive)
+// and returns its base index and canonical sequence without loading locale
+// tables.
+func LookupShortcode(s string) (index int, canonical string, ok bool) {
+	code, ok := normalizeShortcode(s)
+	if !ok {
+		return 0, "", false
+	}
+	target, ok := shortcodeMap()[code]
+	if !ok {
+		return 0, "", false
+	}
+	base := Base()
+	bi := int(target.baseIdx)
+	if bi < 0 || bi >= len(base) {
+		return 0, "", false
+	}
+	e := base[bi]
+	if target.skinIdx >= 0 {
+		si := int(target.skinIdx)
+		if si >= len(e.Skins) {
+			return 0, "", false
+		}
+		return bi, e.Skins[si], true
+	}
+	return bi, e.Emoji, true
+}
+
+// ByShortcode looks up an emoji (base or skin-toned) by its English shortcode
+// (with or without one pair of surrounding colons, case-insensitive) and
+// returns its localized Item, preserving any skin tone in Item.Emoji.
+func ByShortcode(s string, langs []string) (Item, bool) {
+	idx, canonical, ok := LookupShortcode(s)
 	if !ok {
 		return Item{}, false
 	}

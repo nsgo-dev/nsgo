@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` là dạng theo chủ đề.
+`ui.EmojiPicker` là dạng theo chủ đề. `base.EmojiByShortcode` phân giải mã ngắn tiếng Anh chính xác (như `:wave:` hoặc `:wave_tone3:`) thành `base.Emoji` đã bản địa hóa.

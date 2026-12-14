@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` — версия с темой.
+`ui.EmojiPicker` — версия с темой. `base.EmojiByShortcode` преобразует точный английский шорткод (например, `:wave:` или `:wave_tone3:`) в локализованный `base.Emoji`.

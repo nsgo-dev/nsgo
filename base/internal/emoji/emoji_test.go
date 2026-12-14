@@ -209,3 +209,98 @@ func TestCategoryIndicesAndSkinVariant(t *testing.T) {
 		t.Error("Lookup(#️⃣) failed")
 	}
 }
+
+func TestShortcodeLookup(t *testing.T) {
+	base := Base()
+	sc := shortcodeMap()
+	if len(sc) < 7000 {
+		t.Fatalf("shortcodeMap() has %d entries, want >= 7000", len(sc))
+	}
+	for code, target := range sc {
+		if code == "" {
+			t.Fatal("shortcodeMap contains empty key")
+		}
+		if int(target.baseIdx) < 0 || int(target.baseIdx) >= len(base) {
+			t.Fatalf("shortcode %q has out-of-range baseIdx %d", code, target.baseIdx)
+		}
+		if target.skinIdx >= 0 && int(target.skinIdx) >= len(base[target.baseIdx].Skins) {
+			t.Fatalf("shortcode %q has out-of-range skinIdx %d for baseIdx %d", code, target.skinIdx, target.baseIdx)
+		}
+	}
+
+	// Exact matches, colon stripping, case insensitivity, skin tones, and source precedence.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{":wave:", "👋"},
+		{"wave", "👋"},
+		{":WAVE:", "👋"},
+		{"Wave", "👋"},
+		{":heart:", "❤️"},
+		{"heart", "❤️"},
+		{":fire:", "🔥"},
+		{"fire", "🔥"},
+		{":+1:", "👍"},
+		{"+1", "👍"},
+		{":-1:", "👎"},
+		{":thumbsup:", "👍"},
+		{":wave_tone3:", "👋🏽"},
+		{"wave_tone3", "👋🏽"},
+		{":Wave_Tone3:", "👋🏽"},
+		{":woman_technologist_tone2:", "👩🏼‍💻"},
+		// Precedence: github wins over emojibase.
+		{":sunny:", "☀️"},
+		{":cat:", "🐱"},
+		// Fallbacks: iamcal and cldr shortcodes resolve when absent from earlier sources.
+		{":biohazard_sign:", "☣️"},
+		{":exclamation_question_mark:", "⁉️"},
+	} {
+		idx, got, ok := LookupShortcode(tc.in)
+		if !ok || got != tc.want || idx < 0 || idx >= len(base) {
+			t.Errorf("LookupShortcode(%q) = (%d, %q, %v), want %q", tc.in, idx, got, ok, tc.want)
+		}
+	}
+
+	// Reject malformed colons, empty inputs, Unicode glyphs, and CLDR-only search keywords.
+	for _, bad := range []string{
+		"",
+		" ",
+		":",
+		"::",
+		":wave",
+		"wave:",
+		"::wave::",
+		": wave :",
+		"hello",
+		":hello:",
+		"greetings",
+		":greetings:",
+		"waving hand",
+		"🔥",
+		"not_a_real_shortcode",
+	} {
+		if idx, got, ok := LookupShortcode(bad); ok {
+			t.Errorf("LookupShortcode(%q) unexpectedly matched (%d, %q)", bad, idx, got)
+		}
+	}
+
+	// Verify CLDR keyword search still finds "hello" while exact shortcode lookup rejects it.
+	helloResults := Search("hello", []string{"en"})
+	foundWave := false
+	for _, it := range helloResults {
+		if it.Emoji == "👋" {
+			foundWave = true
+			break
+		}
+	}
+	if !foundWave {
+		t.Error("Search(hello, en) no longer matches 👋")
+	}
+
+	// Localized metadata via ByShortcode preserves skin tone.
+	tonedZH, ok := ByShortcode(":wave_tone3:", []string{"zh-Hans"})
+	if !ok || tonedZH.Emoji != "👋🏽" || tonedZH.Name == "" || tonedZH.Name == "waving hand" {
+		t.Fatalf("ByShortcode(:wave_tone3:, zh-Hans) = %+v, %v", tonedZH, ok)
+	}
+}

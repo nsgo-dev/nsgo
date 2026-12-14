@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` es la forma con tema.
+`ui.EmojiPicker` es la forma con tema. `base.EmojiByShortcode` resuelve un código corto exacto en inglés (como `:wave:` o `:wave_tone3:`) a su `base.Emoji` localizado.

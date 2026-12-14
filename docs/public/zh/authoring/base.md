@@ -175,4 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`ui.EmojiPicker` 是带主题的形式。
+`ui.EmojiPicker` 是带主题的形式。`base.EmojiByShortcode` 可将精确的英文短代码（如 `:wave:` 或 `:wave_tone3:`）解析为本地化的 `base.Emoji`。
