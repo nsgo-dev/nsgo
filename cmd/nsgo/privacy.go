@@ -135,6 +135,12 @@ func plistValue(v any) any {
 			a[i] = plistValue(e)
 		}
 		return a
+	case []string:
+		a := make([]any, len(v))
+		for i, e := range v {
+			a[i] = e
+		}
+		return a
 	case int:
 		return int64(v)
 	}

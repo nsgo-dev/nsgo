@@ -85,6 +85,8 @@ Use the raw Git tag prefix in `release.tag_prefix`; generated install scripts en
 
 On the store channel, `-target macos` and `-target macos_universal` write one universal Mac App Store PKG. `-target android_arm64,android_x64` writes one AAB for both ABIs and needs an NDK for x86_64 ([Building](https://nsgo.dev/docs/building/stores.md)).
 
+`macos.entitlements` in `nsgo.yaml` applies across `nsgo dev` (retained through hot reloads), `nsgo test -target macos`, and `nsgo build` (ad hoc, `sign.identity`/Developer ID merged on top of hardened-runtime entitlements when notarizing, and Mac App Store builds); provisioning-profile-only keys (`com.apple.developer.*`, `aps-environment`, etc.) are skipped with a warning outside store builds, and `keychain-access-groups` requires `sign.identity` or `sign.macos_profile` ([macOS entitlements](https://nsgo.dev/docs/building/signing.md#macos-entitlements)).
+
 Run `nsgo sign [-target ios,tvos,watchos,macos] [-dry-run]` before an Apple store build to register missing bundle IDs for the app and its extensions, enable their `nsgo.yaml` capabilities, select or create distribution (and macOS installer) certificates, and cache App Store provisioning profiles under the user cache directory; `nsgo build` uses those cached profiles automatically whenever the matching `sign.*` fields are unset, and re-running `nsgo sign` regenerates only profiles lacking newly requested capabilities ([App Store Connect signing](https://nsgo.dev/docs/building/signing.md#app-store-connect-signing)).
 
 Linux store builds write an installable `.flatpak` in Go alongside the archive and `flatpak/<id>.yml` for flatpak-builder/Flathub. Install with `flatpak install --user ./<bundle>.flatpak`; use a configured remote for GNOME runtime dependencies.

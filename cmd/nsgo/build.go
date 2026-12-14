@@ -714,6 +714,9 @@ func rewriteUniversalFeed(p *project, app string) error {
 
 // signUniversalAdHoc signs the joined bundle ad hoc again without sign.identity, as buildMacApp signed each architecture's, since lipo broke the signatures of what it joined.
 func signUniversalAdHoc(ctx context.Context, p *project, app string) error {
+	warnMacNonStoreFeatures(ctx, p)
+	_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
+	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 	if appex := macWidgetsAppex(app); len(p.Widgets) > 0 {
 		if err := signMacWidgets(ctx, p, appex, "-"); err != nil {
 			return err
@@ -737,7 +740,7 @@ func signUniversalAdHoc(ctx context.Context, p *project, app string) error {
 	if err := p.signMacCommands(ctx, app, adHocSignArgs); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", app)
+	return p.signMacAppBundleAdHoc(ctx, app)
 }
 
 // adHocSignArgs are codesign's arguments signing path ad hoc.
@@ -1771,7 +1774,7 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := p.signMacCommands(ctx, app, adHocSignArgs); err != nil {
 		return "", err
 	}
-	return app, run(ctx, "codesign", "--force", "--sign", "-", app)
+	return app, p.signMacAppBundleAdHoc(ctx, app)
 }
 
 func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byte, error) {

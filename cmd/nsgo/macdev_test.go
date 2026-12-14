@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -285,6 +286,184 @@ func TestMacDevFullRebuildFailureKeepsRunningBundle(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("leftover directories after close: %d", len(entries))
+	}
+}
+
+func TestMacEntitlementsAppliedInDevAndBuild(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS .app bundle signing needs darwin codesign")
+	}
+	readBundleEntitlements := func(t *testing.T, app string) map[string]any {
+		t.Helper()
+		if err := run(t.Context(), "codesign", "--verify", "--strict", app); err != nil {
+			t.Fatalf("codesign --verify %s: %v", app, err)
+		}
+		human, err := exec.CommandContext(t.Context(), "codesign", "-d", "--entitlements", "-", app).Output()
+		if err != nil {
+			t.Fatalf("codesign -d --entitlements - %s: %v", app, err)
+		}
+		if !strings.Contains(string(human), "com.apple.security.hypervisor") {
+			t.Fatalf("codesign -d --entitlements - output missing com.apple.security.hypervisor:\n%s", human)
+		}
+		raw, err := exec.CommandContext(t.Context(), "codesign", "-d", "--entitlements", "-", "--xml", app).Output()
+		if err != nil {
+			t.Fatalf("codesign -d --entitlements - --xml %s: %v", app, err)
+		}
+		v, err := decodePlist(raw)
+		if err != nil {
+			t.Fatalf("decodePlist(%s): %v", raw, err)
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			t.Fatalf("entitlements plist is %T, want map[string]any", v)
+		}
+		return m
+	}
+
+	dir := t.TempDir()
+	const initialYAML = `name: EntProbe
+id: dev.nsgo.entprobe
+version: 1.0.0
+macos:
+  entitlements:
+    com.apple.security.hypervisor: true
+    com.apple.security.cs.allow-jit: true
+    com.apple.developer.associated-domains:
+      - applinks:example.com
+    keychain-access-groups:
+      - ABCDE12345.dev.nsgo.entprobe
+`
+	writeFiles(t, dir, map[string]string{
+		"go.mod":             "module entprobe\n\ngo 1.26\n",
+		"nsgo.yaml":          initialYAML,
+		"main.go":            "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v1\") }\n",
+		"resources/note.txt": "r1",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.prepareDev(devOptions{})
+	p.devGoFingerprint = "go-v1"
+
+	// 1. nsgo dev full build applies safe macos.entitlements and skips profile/identity-only ones with warnings.
+	outDir := filepath.Join(t.TempDir(), "macos")
+	var bundle macDevBundle
+	defer bundle.close()
+
+	var inPlace bool
+	stderr := captureStderr(t, func() {
+		inPlace, err = bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inPlace {
+		t.Fatal("first dev build reported inPlace = true")
+	}
+	for _, w := range []string{"com.apple.developer.associated-domains", "keychain-access-groups"} {
+		if !strings.Contains(stderr, w) {
+			t.Errorf("dev full build stderr %q missing warning for %q", stderr, w)
+		}
+	}
+	app := filepath.Join(bundle.currentDir(), p.Name+".app")
+	wantBase := map[string]any{
+		"com.apple.security.hypervisor":   true,
+		"com.apple.security.cs.allow-jit": true,
+	}
+	if got := readBundleEntitlements(t, app); !reflect.DeepEqual(got, wantBase) {
+		t.Fatalf("dev full build entitlements = %#v, want %#v", got, wantBase)
+	}
+	if out, err := exec.Command(filepath.Join(app, "Contents", "MacOS", p.Name)).Output(); err != nil || strings.TrimSpace(string(out)) != "v1" {
+		t.Fatalf("dev binary output = %q, err = %v; want v1", out, err)
+	}
+
+	// 2. Go-only in-place reload preserves macos.entitlements.
+	writeFiles(t, dir, map[string]string{
+		"main.go": "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v2\") }\n",
+	})
+	p.devGoFingerprint = "go-v2"
+	inPlace, err = bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inPlace || p.devBuildMode != "go-inplace" {
+		t.Fatalf("Go-only edit: inPlace=%t mode=%q, want true/go-inplace", inPlace, p.devBuildMode)
+	}
+	if got := readBundleEntitlements(t, app); !reflect.DeepEqual(got, wantBase) {
+		t.Fatalf("dev go-inplace entitlements = %#v, want %#v", got, wantBase)
+	}
+	if out, err := exec.Command(filepath.Join(app, "Contents", "MacOS", p.Name)).Output(); err != nil || strings.TrimSpace(string(out)) != "v2" {
+		t.Fatalf("dev go-inplace binary output = %q, err = %v; want v2", out, err)
+	}
+
+	// 3. Assets-only in-place reload preserves macos.entitlements.
+	writeFiles(t, dir, map[string]string{
+		"resources/note.txt": "r2",
+	})
+	inPlace, err = bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inPlace || p.devBuildMode != "assets-only" {
+		t.Fatalf("assets-only edit: inPlace=%t mode=%q, want true/assets-only", inPlace, p.devBuildMode)
+	}
+	if got := readBundleEntitlements(t, app); !reflect.DeepEqual(got, wantBase) {
+		t.Fatalf("dev assets-only entitlements = %#v, want %#v", got, wantBase)
+	}
+
+	// 4. Editing macos.entitlements in nsgo.yaml triggers a full rebuild with the updated entitlements.
+	writeFiles(t, dir, map[string]string{
+		"nsgo.yaml": initialYAML + "    com.apple.security.virtualization: true\n",
+	})
+	p, err = load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.prepareDev(devOptions{})
+	inPlace, err = bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inPlace {
+		t.Fatal("nsgo.yaml entitlement edit did not trigger a full rebuild")
+	}
+	wantUpdated := map[string]any{
+		"com.apple.security.hypervisor":     true,
+		"com.apple.security.cs.allow-jit":   true,
+		"com.apple.security.virtualization": true,
+	}
+	app = filepath.Join(bundle.currentDir(), p.Name+".app")
+	if got := readBundleEntitlements(t, app); !reflect.DeepEqual(got, wantUpdated) {
+		t.Fatalf("dev updated entitlements = %#v, want %#v", got, wantUpdated)
+	}
+
+	// 5. Plain ad-hoc nsgo build applies macos.entitlements and warns on restricted keys.
+	bp, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noInstallers := false
+	bp.Build.Installers = &noInstallers
+	buildDir := filepath.Join(t.TempDir(), "build")
+	target := "macos_" + goArchName(runtime.GOARCH)
+	buildStderr := captureStderr(t, func() {
+		err = buildTarget(t.Context(), bp, target, buildDir)
+	})
+	if err != nil {
+		t.Fatalf("buildTarget(%s): %v", target, err)
+	}
+	for _, w := range []string{"com.apple.developer.associated-domains", "keychain-access-groups"} {
+		if !strings.Contains(buildStderr, w) {
+			t.Errorf("buildTarget stderr %q missing warning for %q", buildStderr, w)
+		}
+	}
+	builtApp := filepath.Join(buildDir, bp.Name+".app")
+	if got := readBundleEntitlements(t, builtApp); !reflect.DeepEqual(got, wantUpdated) {
+		t.Fatalf("buildTarget entitlements = %#v, want %#v", got, wantUpdated)
+	}
+	if out, err := exec.Command(filepath.Join(builtApp, "Contents", "MacOS", bp.Name)).Output(); err != nil || strings.TrimSpace(string(out)) != "v2" {
+		t.Fatalf("built binary output = %q, err = %v; want v2", out, err)
 	}
 }
 

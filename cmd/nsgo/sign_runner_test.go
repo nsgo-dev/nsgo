@@ -83,7 +83,8 @@ macos:
 			name:     "Developer ID without notarization",
 			identity: "Developer ID Application: Jane (ABCDE12345)",
 			want: map[string]any{
-				"keychain-access-groups": []any{"ABCDE12345.dev.example.shared", "ABCDE12345.dev.example.fixture"},
+				"com.apple.security.files.downloads.read-write": true,
+				"keychain-access-groups":                        []any{"ABCDE12345.dev.example.shared", "ABCDE12345.dev.example.fixture"},
 			},
 		},
 		{
@@ -91,14 +92,17 @@ macos:
 			identity: "Developer ID Application: Jane (ABCDE12345)",
 			notarize: "nsgo",
 			want: map[string]any{
-				"com.apple.security.device.audio-input": true,
-				"keychain-access-groups":                []any{"ABCDE12345.dev.example.shared", "ABCDE12345.dev.example.fixture"},
+				"com.apple.security.device.audio-input":         true,
+				"com.apple.security.files.downloads.read-write": true,
+				"keychain-access-groups":                        []any{"ABCDE12345.dev.example.shared", "ABCDE12345.dev.example.fixture"},
 			},
 		},
 		{
-			name:     "ad hoc omits keychain-access-groups",
+			name:     "ad hoc keeps safe macos.entitlements and omits keychain-access-groups",
 			identity: "-",
-			want:     nil,
+			want: map[string]any{
+				"com.apple.security.files.downloads.read-write": true,
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,6 +142,187 @@ macos:
 				t.Fatalf("entitlements = %#v, want %#v", gotEnts, tc.want)
 			}
 		})
+	}
+}
+
+func TestSignMacAppAppliesMacOSEntitlementsAndWarnsRestricted(t *testing.T) {
+	const manifest = `name: Fixture
+id: dev.example.fixture
+apple:
+  info:
+    NSMicrophoneUsageDescription: Calls
+    NSCameraUsageDescription: Video
+macos:
+  entitlements:
+    com.apple.security.hypervisor: true
+    com.apple.security.cs.allow-jit: true
+    com.apple.security.device.audio-input: false
+    com.apple.developer.associated-domains:
+      - applinks:example.com
+    aps-environment: development
+    keychain-access-groups:
+      - ABCDE12345.dev.example.fixture
+`
+	for _, tc := range []struct {
+		name         string
+		identity     string
+		notarize     string
+		wantCodesign bool
+		want         map[string]any
+		wantWarns    []string
+		forbidWarns  []string
+	}{
+		{
+			name:         "Developer ID with notarization merges and overrides hardened entitlements",
+			identity:     "Developer ID Application: Jane (ABCDE12345)",
+			notarize:     "nsgo",
+			wantCodesign: true,
+			want: map[string]any{
+				"com.apple.security.hypervisor":         true,
+				"com.apple.security.cs.allow-jit":       true,
+				"com.apple.security.device.audio-input": false,
+				"com.apple.security.device.camera":      true,
+				"keychain-access-groups":                []any{"ABCDE12345.dev.example.fixture"},
+			},
+			wantWarns:   []string{"aps-environment, com.apple.developer.associated-domains", "sign.macos_profile"},
+			forbidWarns: []string{"keychain-access-groups"},
+		},
+		{
+			name:         "ad hoc identity applies safe entitlements and warns on restricted ones",
+			identity:     "-",
+			wantCodesign: true,
+			want: map[string]any{
+				"com.apple.security.hypervisor":         true,
+				"com.apple.security.cs.allow-jit":       true,
+				"com.apple.security.device.audio-input": false,
+			},
+			wantWarns: []string{
+				"aps-environment, com.apple.developer.associated-domains",
+				"sign.macos_profile",
+				"keychain-access-groups",
+				"ad hoc signing",
+			},
+		},
+		{
+			name:         "empty identity warns without re-signing",
+			identity:     "",
+			wantCodesign: false,
+			wantWarns: []string{
+				"aps-environment, com.apple.developer.associated-domains",
+				"keychain-access-groups",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p project
+			if err := yaml.Unmarshal([]byte(manifest), &p); err != nil {
+				t.Fatal(err)
+			}
+			p.Sign.Identity = tc.identity
+			p.Sign.Notarize = tc.notarize
+			p.Release = tc.notarize != ""
+			app := filepath.Join(t.TempDir(), "Fixture.app")
+			if err := os.MkdirAll(app, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var gotEnts map[string]any
+			signed := false
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if cmd.name != "codesign" {
+					t.Fatalf("unexpected command %s %q", cmd.name, cmd.args)
+				}
+				signed = true
+				if i := slices.Index(cmd.args, "--entitlements"); i >= 0 {
+					data, err := os.ReadFile(cmd.args[i+1])
+					if err != nil {
+						t.Fatalf("reading entitlements plist: %v", err)
+					}
+					v, err := decodePlist(data)
+					if err != nil {
+						t.Fatalf("decoding entitlements plist: %v", err)
+					}
+					gotEnts, _ = v.(map[string]any)
+				}
+				return nil, nil
+			})
+			var err error
+			stderr := captureStderr(t, func() {
+				err = signMacApp(ctx, &p, app)
+			})
+			if err != nil {
+				t.Fatalf("signMacApp: %v", err)
+			}
+			if signed != tc.wantCodesign {
+				t.Fatalf("codesign invoked = %t, want %t", signed, tc.wantCodesign)
+			}
+			if !reflect.DeepEqual(gotEnts, tc.want) {
+				t.Fatalf("entitlements = %#v, want %#v", gotEnts, tc.want)
+			}
+			for _, w := range tc.wantWarns {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr %q missing warning %q", stderr, w)
+				}
+			}
+			for _, w := range tc.forbidWarns {
+				if strings.Contains(stderr, w) {
+					t.Errorf("stderr %q unexpectedly warned about %q", stderr, w)
+				}
+			}
+		})
+	}
+}
+
+func TestSignUniversalAdHocAppliesMacOSEntitlements(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "Fixture.app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents", "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "Contents", "MacOS", "Fixture"), []byte("app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := &project{Name: "Fixture", ID: "dev.example.fixture"}
+	p.MacOS.Entitlements = map[string]any{
+		"com.apple.security.hypervisor":        true,
+		"com.apple.developer.applesignin":      []any{"Default"},
+		"keychain-access-groups":               []any{"ABCDE12345.dev.example.fixture"},
+		"com.apple.security.temporary-example": 3,
+	}
+	var gotEnts map[string]any
+	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+		if cmd.name != "codesign" {
+			t.Fatalf("unexpected command %s %q", cmd.name, cmd.args)
+		}
+		if i := slices.Index(cmd.args, "--entitlements"); i >= 0 {
+			data, err := os.ReadFile(cmd.args[i+1])
+			if err != nil {
+				t.Fatalf("reading entitlements plist: %v", err)
+			}
+			v, err := decodePlist(data)
+			if err != nil {
+				t.Fatalf("decoding entitlements plist: %v", err)
+			}
+			gotEnts, _ = v.(map[string]any)
+		}
+		return nil, nil
+	})
+	var err error
+	stderr := captureStderr(t, func() {
+		err = signUniversalAdHoc(ctx, p, app)
+	})
+	if err != nil {
+		t.Fatalf("signUniversalAdHoc: %v", err)
+	}
+	want := map[string]any{
+		"com.apple.security.hypervisor":        true,
+		"com.apple.security.temporary-example": int64(3),
+	}
+	if !reflect.DeepEqual(gotEnts, want) {
+		t.Fatalf("entitlements = %#v, want %#v", gotEnts, want)
+	}
+	for _, w := range []string{"com.apple.developer.applesignin", "keychain-access-groups"} {
+		if !strings.Contains(stderr, w) {
+			t.Errorf("stderr %q missing warning %q", stderr, w)
+		}
 	}
 }
 

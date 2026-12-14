@@ -117,15 +117,9 @@ func releaseKey(ctx context.Context, p *project) (*apk.Key, error) {
 // across builds, and loses them with each new ad hoc signature, which
 // stays without an identity.
 func signMacApp(ctx context.Context, p *project, app string) error {
-	if p.Apple.SignInWithApple {
-		warnIn(ctx, "Sign in with Apple is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
-	}
-	if p.Apple.AppAttest != "" {
-		warnIn(ctx, "App Attest is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
-	}
-	if p.cloudEnabled() {
-		warnIn(ctx, "iCloud is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
-	}
+	warnMacNonStoreFeatures(ctx, p)
+	ents, skippedProfile, skippedAdHoc := p.macEntitlements(p.Sign.Identity)
+	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 	if p.Sign.Identity == "" {
 		return nil
 	}
@@ -155,7 +149,7 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 		return err
 	}
 	args := p.macSignArgs(app)
-	if ents := p.macSignEntitlements(); len(ents) > 0 {
+	if len(ents) > 0 {
 		path, err := writeEntitlements(ents)
 		if err != nil {
 			return err
@@ -166,25 +160,112 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 	return run(ctx, "codesign", args...)
 }
 
+// signMacAppBundleAdHoc signs app ad hoc, attaching any ad-hoc-safe
+// entitlements from macos.entitlements.
+func (p *project) signMacAppBundleAdHoc(ctx context.Context, app string) error {
+	args := adHocSignArgs(app)
+	ents, _, _ := p.macEntitlements("-")
+	if len(ents) > 0 {
+		path, err := writeEntitlements(ents)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(path)
+		args = append(args[:len(args)-1], "--entitlements", path, app)
+	}
+	return run(ctx, "codesign", args...)
+}
+
+// warnMacNonStoreFeatures warns about top-level Apple features that macOS only
+// grants when a provisioning profile is embedded in a store build.
+func warnMacNonStoreFeatures(ctx context.Context, p *project) {
+	if p.Apple.SignInWithApple {
+		warnIn(ctx, "Sign in with Apple is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
+	}
+	if p.Apple.AppAttest != "" {
+		warnIn(ctx, "App Attest is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
+	}
+	if p.cloudEnabled() {
+		warnIn(ctx, "iCloud is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
+	}
+}
+
+// warnSkippedMacEntitlements warns when macos.entitlements declares keys that
+// cannot be claimed without a provisioning profile or a non-ad-hoc signing
+// identity.
+func warnSkippedMacEntitlements(ctx context.Context, skippedProfile, skippedAdHoc []string) {
+	if len(skippedProfile) > 0 {
+		pronoun := "it"
+		if len(skippedProfile) > 1 {
+			pronoun = "them"
+		}
+		warnIn(ctx, "macos.entitlements (%s) left out: macOS grants %s only with a provisioning profile, which only store builds (sign.macos_profile) embed",
+			strings.Join(skippedProfile, ", "), pronoun)
+	}
+	if len(skippedAdHoc) > 0 {
+		warnIn(ctx, "macos.entitlements (%s) left out of ad hoc signing: macOS requires a signing identity (sign.identity) or provisioning profile",
+			strings.Join(skippedAdHoc, ", "))
+	}
+}
+
 // keychainAccessGroupsEntitlement is the entitlement that moves macOS secrets
 // to the data protection keychain for the listed access groups.
 const keychainAccessGroupsEntitlement = "keychain-access-groups"
 
-// macSignEntitlements are the entitlements signMacApp signs a macOS app with:
-// the hardened runtime's when notarizing, and keychain-access-groups from
-// macos.entitlements when signed with an identity (such as a Developer ID), as
-// a Mac App Store build claims it from macos.entitlements.
-func (p *project) macSignEntitlements() map[string]any {
-	ents := map[string]any{}
-	if p.notarizing() {
+// macEntitlementNeedsProfile reports whether key is a restricted Apple
+// entitlement that macOS AMFI only permits when authorized by an embedded
+// provisioning profile; claiming it without one kills the app at launch.
+func macEntitlementNeedsProfile(key string) bool {
+	if strings.HasPrefix(key, "com.apple.developer.") || strings.HasPrefix(key, "com.apple.private.") {
+		return true
+	}
+	switch key {
+	case "aps-environment",
+		"application-identifier",
+		"com.apple.application-identifier",
+		"com.apple.vm.networking",
+		"com.apple.vm.device-access",
+		"inter-app-audio",
+		"com.apple.external-accessory.wireless-configuration":
+		return true
+	}
+	return false
+}
+
+// macEntitlements returns the entitlements for a non-App-Store macOS bundle
+// signed with identity ("" or "-" for ad hoc): hardened-runtime entitlements
+// from apple.info when notarizing with an identity, merged with
+// macos.entitlements on top. Keys that require a provisioning profile are
+// omitted and returned in skippedProfile; keychain-access-groups is omitted
+// for ad hoc signing and returned in skippedAdHoc.
+func (p *project) macEntitlements(identity string) (ents map[string]any, skippedProfile, skippedAdHoc []string) {
+	adHoc := identity == "" || identity == "-"
+	ents = map[string]any{}
+	if !adHoc && p.notarizing() {
 		maps.Copy(ents, p.hardenedEntitlements())
 	}
-	if p.Sign.Identity != "" && p.Sign.Identity != "-" {
-		if groups := keychainAccessGroups(p.MacOS.Entitlements[keychainAccessGroupsEntitlement]); len(groups) > 0 {
-			ents[keychainAccessGroupsEntitlement] = groups
+	for _, key := range slices.Sorted(maps.Keys(p.MacOS.Entitlements)) {
+		val := p.MacOS.Entitlements[key]
+		if val == nil {
+			continue
 		}
+		if macEntitlementNeedsProfile(key) {
+			skippedProfile = append(skippedProfile, key)
+			continue
+		}
+		if key == keychainAccessGroupsEntitlement {
+			if adHoc {
+				skippedAdHoc = append(skippedAdHoc, key)
+				continue
+			}
+			if groups := keychainAccessGroups(val); len(groups) > 0 {
+				ents[key] = groups
+			}
+			continue
+		}
+		ents[key] = plistValue(val)
 	}
-	return ents
+	return ents, skippedProfile, skippedAdHoc
 }
 
 // keychainAccessGroups normalizes macos.entitlements' keychain-access-groups
@@ -762,12 +843,20 @@ func encodePlist(v any) []byte {
 				write(e, indent+"\t")
 			}
 			b.WriteString(indent + "</array>\n")
+		case []string:
+			b.WriteString(indent + "<array>\n")
+			for _, e := range v {
+				write(e, indent+"\t")
+			}
+			b.WriteString(indent + "</array>\n")
 		case bool:
 			if v {
 				b.WriteString(indent + "<true/>\n")
 			} else {
 				b.WriteString(indent + "<false/>\n")
 			}
+		case int:
+			fmt.Fprintf(&b, "%s<integer>%d</integer>\n", indent, v)
 		case int64:
 			fmt.Fprintf(&b, "%s<integer>%d</integer>\n", indent, v)
 		case float64:

@@ -79,3 +79,23 @@ sign:
 ```
 
 `build` signs with the hardened runtime, submits the disk image, waits a few minutes and staples the ticket. In CI, set `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER` from an App Store Connect API key instead. Usage descriptions in `apple.info`, such as the microphone's, add the entitlements the hardened runtime needs.
+
+## macOS entitlements
+
+Declare extra macOS entitlements under `macos.entitlements` in `nsgo.yaml`, such as `com.apple.security.hypervisor` or hardened-runtime exceptions:
+
+```yaml
+macos:
+  entitlements:
+    com.apple.security.hypervisor: true
+```
+
+| Build | Signing | Entitlements applied |
+| --- | --- | --- |
+| `nsgo dev`, `nsgo test -target macos` | Ad hoc | `macos.entitlements` (retained across hot reloads) |
+| `nsgo build` without `sign.identity` (or `-sign -`) | Ad hoc | `macos.entitlements` |
+| `nsgo build` with `sign.identity` (Developer ID / Apple Development) | Configured identity | `macos.entitlements` (including `keychain-access-groups`), merged on top of hardened-runtime entitlements from `apple.info` when notarizing |
+| `nsgo build -channel store` | Mac App Store (`sign.macos_profile`, else ad hoc) | App Sandbox, network, user-selected files, `apple.info` permissions, and `macos.entitlements` |
+
+- Entitlements that macOS only permits with an embedded provisioning profile — such as `com.apple.developer.*`, `aps-environment`, `application-identifier`, `com.apple.application-identifier`, `com.apple.vm.networking`, `com.apple.vm.device-access`, `inter-app-audio`, `com.apple.external-accessory.wireless-configuration`, and `com.apple.private.*` — are omitted with a warning outside store builds (`sign.macos_profile`), so AMFI does not kill the app at launch.
+- `keychain-access-groups` requires a signing identity (`sign.identity`) or provisioning profile; ad hoc builds omit it with a warning.

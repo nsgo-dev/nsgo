@@ -61,3 +61,23 @@ sign:
 ```
 
 `build` 用强化运行时签名，提交磁盘映像，等待几分钟后装订票据。在 CI 中改为设置 App Store Connect API 密钥的 `NSGO_NOTARY_KEY`、`NSGO_NOTARY_KEY_ID` 和 `NSGO_NOTARY_ISSUER`。`apple.info` 中的使用说明（比如麦克风的）会添加强化运行时需要的权限。
+
+## macOS 授权
+
+在 `nsgo.yaml` 的 `macos.entitlements` 下声明额外的 macOS 授权，例如 `com.apple.security.hypervisor` 或强化运行时例外：
+
+```yaml
+macos:
+  entitlements:
+    com.apple.security.hypervisor: true
+```
+
+| 构建方式 | 签名方式 | 应用的授权 |
+| --- | --- | --- |
+| `nsgo dev`、`nsgo test -target macos` | 临时签名 | `macos.entitlements`（热重载期间保持生效） |
+| 未设置 `sign.identity`（或 `-sign -`）的 `nsgo build` | 临时签名 | `macos.entitlements` |
+| 设置了 `sign.identity`（Developer ID / Apple Development）的 `nsgo build` | 指定身份 | `macos.entitlements`（含 `keychain-access-groups`），公证时合并到来自 `apple.info` 的强化运行时授权之上 |
+| `nsgo build -channel store` | Mac App Store（`sign.macos_profile`，否则临时签名） | 应用沙盒、网络、用户选择的文件、`apple.info` 权限以及 `macos.entitlements` |
+
+- macOS 仅在嵌入描述文件时才允许的受限授权（如 `com.apple.developer.*`、`aps-environment`、`application-identifier`、`com.apple.application-identifier`、`com.apple.vm.networking`、`com.apple.vm.device-access`、`inter-app-audio`、`com.apple.external-accessory.wireless-configuration` 与 `com.apple.private.*`）在非商店构建（无 `sign.macos_profile`）中会被跳过并发出警告，避免启动时被 AMFI 终止。
+- `keychain-access-groups` 需要签名身份（`sign.identity`）或描述文件；临时签名构建会跳过它并发出警告。

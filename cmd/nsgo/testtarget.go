@@ -991,6 +991,8 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		if err != nil {
 			return targetRunner{}, err
 		}
+		_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
+		warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 		return local(filepath.Join(app, "Contents", "MacOS", p.Name)), nil
 	case "windows":
 		if runtime.GOOS != "windows" {

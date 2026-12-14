@@ -128,7 +128,7 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 					return false, err
 				}
 				stage(ctx, "signing")
-				if err := run(ctx, "codesign", "--force", "--sign", "-", app); err != nil {
+				if err := p.signMacAppBundleAdHoc(ctx, app); err != nil {
 					return false, err
 				}
 				b.resourcesInputs = resourcesInputs
@@ -159,6 +159,8 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 		_ = os.RemoveAll(stageDir)
 		return false, err
 	}
+	_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
+	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 	if len(p.Widgets) > 0 {
 		// The app starts from its binary, which registers no extension
 		// with the system: register its widgets.
@@ -242,7 +244,7 @@ func updateMacAppBinary(ctx context.Context, p *project, app, arch string) error
 		return err
 	}
 	stage(ctx, "signing")
-	return run(ctx, "codesign", "--force", "--sign", "-", app)
+	return p.signMacAppBundleAdHoc(ctx, app)
 }
 
 // macBundleInputs fingerprints all non-Go inputs that affect a macOS .app
