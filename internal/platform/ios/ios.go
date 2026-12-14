@@ -1115,6 +1115,7 @@ func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		}
 		if group&driver.EnvLazyMedia != 0 {
 			env.HapticPatterns = !tv && hapticPatternsAvailable()
+			env.NowPlaying = true
 			iosProbed.Or(uint32(driver.EnvLazyMedia))
 		}
 		if group&driver.EnvLazyAudio != 0 {

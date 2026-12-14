@@ -83,6 +83,18 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 		return nil, errors.New("the scene did not connect")
 	}
 	test := &testOpen{options: o}
+	if o.Cleanup != nil {
+		// Register before startEngine so LIFO cleanup runs after engine
+		// teardown, draining any final queued batches before clearing.
+		o.Cleanup(func() {
+			onMainSync(func() {
+				runner.applyQueued()
+				if clear, ok := nowPlayingClears.Get(); ok {
+					clear(runner)
+				}
+			})
+		})
+	}
 	onMainSync(func() {
 		// The tests run unattended, often minutes after the build began: Auto-Lock would lock a device and suspend the app mid-test.
 		pinAwake()
@@ -94,15 +106,6 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 		runner.app = root
 		runner.startEngine(test)
 	})
-	if o.Cleanup != nil {
-		o.Cleanup(func() {
-			onMainSync(func() {
-				if clear, ok := nowPlayingClears.Get(); ok {
-					clear(runner)
-				}
-			})
-		})
-	}
 	if err := loadHID(); err != nil {
 		return nil, err
 	}

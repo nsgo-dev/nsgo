@@ -129,6 +129,11 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 				Commands: []driver.MediaCommandKind{driver.MediaPlay, driver.MediaSeek},
 			},
 		}
+		SetNowPlaying(nil, 1, update, dispatch)
+		ClearNowPlaying(nil)
+		if nowPlaying.owner != nil || manualNowPlaying {
+			t.Error("nil owner mutated Now Playing state")
+		}
 		SetNowPlaying(owner, 1, update, dispatch)
 		after, closeAfter := makeVideo()
 		defer closeAfter()

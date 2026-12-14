@@ -114,6 +114,9 @@ func (m *mediaInput) send(command driver.MediaCommand) bool {
 // SetNowPlaying publishes update for owner through MediaPlayer, or clears
 // owner's publication when update is nil. Must run on the main thread.
 func SetNowPlaying(owner any, revision uint32, update *driver.NowPlayingUpdate, dispatch func(driver.Event)) {
+	if owner == nil {
+		return
+	}
 	if update == nil {
 		ClearNowPlaying(owner)
 		return
@@ -176,7 +179,7 @@ func SetNowPlaying(owner any, revision uint32, update *driver.NowPlayingUpdate, 
 // command targets if owner currently owns the system's centers. Must run on
 // the main thread.
 func ClearNowPlaying(owner any) {
-	if nowPlaying.owner != owner {
+	if owner == nil || nowPlaying.owner != owner {
 		return
 	}
 	nowPlaying.removeTargets()
