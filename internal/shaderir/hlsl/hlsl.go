@@ -33,11 +33,70 @@ const (
 )
 
 type compileContext struct {
-	structNames map[string]string
-	structTypes []shaderir.Type
+	structNames      map[string]string
+	structTypes      []shaderir.Type
+	arrayReturnNames map[string]string
+	arrayReturnTypes []shaderir.Type
+	curFunc          *shaderir.Func
 
 	// library is set for a fragment library (Fragment), drawn only with front faces.
 	library bool
+}
+
+func (c *compileContext) arrayReturnStruct(p *shaderir.Program, t *shaderir.Type) string {
+	if t.Main != shaderir.Array {
+		panic("hlsl: the given type at arrayReturnStruct must be an array")
+	}
+	s := t.String()
+	if n, ok := c.arrayReturnNames[s]; ok {
+		return n
+	}
+	c.registerStructs(p, t)
+	n := fmt.Sprintf("R%d", len(c.arrayReturnTypes))
+	if c.arrayReturnNames == nil {
+		c.arrayReturnNames = map[string]string{}
+	}
+	c.arrayReturnNames[s] = n
+	c.arrayReturnTypes = append(c.arrayReturnTypes, *t)
+	return n
+}
+
+func (c *compileContext) structDecls(p *shaderir.Program) string {
+	var stlines []string
+	for i, t := range c.structTypes {
+		stlines = append(stlines, fmt.Sprintf("struct S%d {", i))
+		for j, st := range t.Sub {
+			stlines = append(stlines, fmt.Sprintf("\t%s;", c.varDecl(p, &st, fmt.Sprintf("M%d", j))))
+		}
+		stlines = append(stlines, "};")
+	}
+	for i, t := range c.arrayReturnTypes {
+		stlines = append(stlines, fmt.Sprintf("struct R%d {", i))
+		stlines = append(stlines, fmt.Sprintf("\t%s;", c.varDecl(p, &t, "v")))
+		stlines = append(stlines, "};")
+	}
+	return strings.Join(stlines, "\n")
+}
+
+func funcReturnType(p *shaderir.Program, index int) shaderir.Type {
+	for i := range p.Funcs {
+		if p.Funcs[i].Index == index {
+			return p.Funcs[i].Return
+		}
+	}
+	return shaderir.Type{}
+}
+
+func exprContainsCall(e *shaderir.Expr) bool {
+	if e.Type == shaderir.Call {
+		return true
+	}
+	for i := range e.Exprs {
+		if exprContainsCall(&e.Exprs[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *compileContext) registerStructs(p *shaderir.Program, t *shaderir.Type) {
@@ -264,21 +323,9 @@ func Compile(p *shaderir.Program) (vertexShader, pixelShader, vertexPrelude, pix
 
 	// Struct types are determined after converting the program.
 	shaders := []string{vertexShader, pixelShader}
+	st := c.structDecls(p)
 	for i, shader := range shaders {
-		if len(c.structTypes) > 0 {
-			var stlines []string
-			for i, t := range c.structTypes {
-				stlines = append(stlines, fmt.Sprintf("struct S%d {", i))
-				for j, st := range t.Sub {
-					stlines = append(stlines, fmt.Sprintf("\t%s;", c.varDecl(p, &st, fmt.Sprintf("M%d", j))))
-				}
-				stlines = append(stlines, "};")
-			}
-			st := strings.Join(stlines, "\n")
-			shader = strings.ReplaceAll(shader, "{{.Structs}}", st)
-		} else {
-			shader = strings.ReplaceAll(shader, "{{.Structs}}", "")
-		}
+		shader = strings.ReplaceAll(shader, "{{.Structs}}", st)
 
 		nls := regexp.MustCompile(`\n\n+`)
 		shader = nls.ReplaceAllString(shader, "\n\n")
@@ -371,17 +418,26 @@ func (c *compileContext) function(p *shaderir.Program, f *shaderir.Func, prototy
 		argsstr = strings.Join(args, ", ")
 	}
 
-	t0, t1 := c.typ(p, &f.Return)
-	sig := fmt.Sprintf("%s%s F%d(%s)", t0, t1, f.Index, argsstr)
+	var retType string
+	if f.Return.Main == shaderir.Array {
+		retType = c.arrayReturnStruct(p, &f.Return)
+	} else {
+		t0, t1 := c.typ(p, &f.Return)
+		retType = t0 + t1
+	}
+	sig := fmt.Sprintf("%s F%d(%s)", retType, f.Index, argsstr)
 
 	var lines []string
 	if prototype {
 		lines = append(lines, fmt.Sprintf("%s;", sig))
 		return lines
 	}
+	prevFunc := c.curFunc
+	c.curFunc = f
 	lines = append(lines, fmt.Sprintf("%s {", sig))
 	lines = append(lines, c.block(p, f.Block, f.Block, 0)...)
 	lines = append(lines, "}")
+	c.curFunc = prevFunc
 
 	return lines
 }
@@ -592,6 +648,9 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 				}
 				return fmt.Sprintf("%s.FrontFacing", vsOut)
 			}
+			if callee.Type == shaderir.FunctionExpr && funcReturnType(p, callee.Index).Main == shaderir.Array {
+				return fmt.Sprintf("(%s(%s)).v", expr(&callee), strings.Join(args, ", "))
+			}
 			return fmt.Sprintf("%s(%s)", expr(&e.Exprs[0]), strings.Join(args, ", "))
 		case shaderir.FieldSelector:
 			return fmt.Sprintf("(%s).%s", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
@@ -606,6 +665,14 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 	for _, s := range block.Stmts {
 		switch s.Type {
 		case shaderir.ExprStmt:
+			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) > 0 && s.Exprs[0].Exprs[0].Type == shaderir.FunctionExpr {
+				var args []string
+				for i := range s.Exprs[0].Exprs[1:] {
+					args = append(args, expr(&s.Exprs[0].Exprs[1+i]))
+				}
+				lines = append(lines, fmt.Sprintf("%s%s(%s);", idt, expr(&s.Exprs[0].Exprs[0]), strings.Join(args, ", ")))
+				continue
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", idt, expr(&s.Exprs[0])))
 		case shaderir.BlockStmt:
 			lines = append(lines, idt+"{")
@@ -614,20 +681,22 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 		case shaderir.Assign:
 			lhs := s.Exprs[0]
 			rhs := s.Exprs[1]
-			if lhs.Type == shaderir.LocalVariable {
-				if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array {
-					for i := range t.Length {
-						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+			if !exprContainsCall(&rhs) {
+				if lhs.Type == shaderir.LocalVariable {
+					if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array && (len(t.Sub) == 0 || t.Sub[0].Main != shaderir.Array) {
+						for i := range t.Length {
+							lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+						}
+						continue
 					}
-					continue
 				}
-			}
-			if lhs.Type == shaderir.PrivateVariable {
-				if t := p.Privates[lhs.Index]; t.Main == shaderir.Array {
-					for i := range t.Length {
-						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+				if lhs.Type == shaderir.PrivateVariable {
+					if t := p.Privates[lhs.Index]; t.Main == shaderir.Array && (len(t.Sub) == 0 || t.Sub[0].Main != shaderir.Array) {
+						for i := range t.Length {
+							lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+						}
+						continue
 					}
-					continue
 				}
 			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", idt, expr(&lhs), expr(&rhs)))
@@ -695,6 +764,15 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 				lines = append(lines, fmt.Sprintf("%sreturn %s;", idt, vsOut))
 			case len(s.Exprs) == 0:
 				lines = append(lines, idt+"return;")
+			case c.curFunc != nil && c.curFunc.Return.Main == shaderir.Array:
+				retName := c.arrayReturnStruct(p, &c.curFunc.Return)
+				lines = append(lines,
+					idt+"{",
+					fmt.Sprintf("%s\t%s __ret = (%s)0;", idt, retName, retName),
+					fmt.Sprintf("%s\t__ret.v = %s;", idt, expr(&s.Exprs[0])),
+					idt+"\treturn __ret;",
+					idt+"}",
+				)
 			default:
 				lines = append(lines, fmt.Sprintf("%sreturn %s;", idt, expr(&s.Exprs[0])))
 			}

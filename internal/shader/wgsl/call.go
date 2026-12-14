@@ -195,7 +195,7 @@ func (c *checker) construct(t ty, x *callExpr, out *[]shaderir.Stmt) value {
 	case kMat:
 		return c.matrix(t, x, out)
 	case kArray:
-		if containsAtomic(t) {
+		if !isConstructible(t) {
 			fail(x.at(), "cannot construct %s directly", t)
 		}
 		return c.arrayOf(&t, x, out)

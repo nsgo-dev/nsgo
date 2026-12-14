@@ -961,6 +961,9 @@ func (c *checker) index(x *indexExpr, out *[]shaderir.Stmt) value {
 	if v.comps != nil {
 		v = c.concrete(v, x.pos)
 	}
+	if v.t.k == kArray && !v.ref && i.c == nil && c.cur != nil {
+		v = c.temp(v, out)
+	}
 	e := mk(shaderir.Expr{Type: shaderir.Index, Exprs: []shaderir.Expr{c.ir(v), c.ir(i)}}, t)
 	return value{t: t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace, root: v.root, vecComp: v.t.k == kVec, fb: v.t.boolVector()}
 }

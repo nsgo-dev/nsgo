@@ -65,15 +65,7 @@ func Fragment(p *shaderir.Program, name string, cbuffer, texture int) string {
 		"}")
 
 	ls := strings.Join(lines, "\n")
-	var st []string
-	for i, t := range c.structTypes {
-		st = append(st, fmt.Sprintf("struct S%d {", i))
-		for j, m := range t.Sub {
-			st = append(st, fmt.Sprintf("\t%s;", c.varDecl(lib, &m, fmt.Sprintf("M%d", j))))
-		}
-		st = append(st, "};")
-	}
-	ls = strings.ReplaceAll(ls, "{{.Structs}}", strings.Join(st, "\n"))
+	ls = strings.ReplaceAll(ls, "{{.Structs}}", c.structDecls(lib))
 	ls = regexp.MustCompile(`\n\n+`).ReplaceAllString(ls, "\n\n")
 	return strings.TrimSpace(ls) + "\n"
 }

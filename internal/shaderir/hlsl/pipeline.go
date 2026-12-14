@@ -46,14 +46,15 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 	}
 	w := &pipeWriter{
-		p:              p,
-		valueNames:     map[string]string{},
-		needStructCtor: map[string]bool{},
-		bindingReg:     make([]uint32, len(p.Bindings)),
-		usesDimStorage: map[string]bool{},
-		lenHelpers:     map[int]bool{},
-		storageHelpers: map[storageHelperKey]string{},
-		rawBindings:    rawBindings,
+		p:                p,
+		valueNames:       map[string]string{},
+		arrayReturnNames: map[string]string{},
+		needStructCtor:   map[string]bool{},
+		bindingReg:       make([]uint32, len(p.Bindings)),
+		usesDimStorage:   map[string]bool{},
+		lenHelpers:       map[int]bool{},
+		storageHelpers:   map[storageHelperKey]string{},
+		rawBindings:      rawBindings,
 	}
 	var bReg, tReg, uReg, sReg uint32
 	for i, b := range p.Bindings {
@@ -149,6 +150,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			}
 			header = append(header, "\treturn r;", "}", "")
 		}
+	}
+	for i, rt := range w.arrayReturnTypes {
+		header = append(header, fmt.Sprintf("struct R%d {", i), fmt.Sprintf("\t%s;", w.declVar(rt, "v")), "};", "")
 	}
 	for i, b := range p.Bindings {
 		reg := w.bindingReg[i]
@@ -302,6 +306,8 @@ type pipeWriter struct {
 	p                   *shaderir.Program
 	valueNames          map[string]string
 	valueTypes          []shaderir.Type
+	arrayReturnNames    map[string]string
+	arrayReturnTypes    []shaderir.Type
 	needStructCtor      map[string]bool
 	bindingReg          []uint32
 	regs                []RegisterBinding
@@ -426,6 +432,18 @@ func (w *pipeWriter) valueTypeName(t shaderir.Type) string {
 	return n
 }
 
+func (w *pipeWriter) arrayReturnStruct(t shaderir.Type) string {
+	key := t.String()
+	if n, ok := w.arrayReturnNames[key]; ok {
+		return n
+	}
+	w.typeStr(t)
+	n := fmt.Sprintf("R%d", len(w.arrayReturnTypes))
+	w.arrayReturnNames[key] = n
+	w.arrayReturnTypes = append(w.arrayReturnTypes, t)
+	return n
+}
+
 func hlslStorageTexelType(f shaderir.StorageTextureFormat) string {
 	switch f {
 	case shaderir.StorageFormatR32Uint:
@@ -505,7 +523,11 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	}
 	ret := "void"
 	if f.Return.Main != shaderir.None {
-		ret = w.typeStr(f.Return)
+		if f.Return.Main == shaderir.Array {
+			ret = w.arrayReturnStruct(f.Return)
+		} else {
+			ret = w.typeStr(f.Return)
+		}
 	}
 	lines := []string{fmt.Sprintf("%s F%d(%s) {", ret, f.Index, strings.Join(params, ", "))}
 	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper", &f)...)
@@ -830,6 +852,9 @@ func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 	}
 	callStr := fmt.Sprintf("F%d(%s)", fn.Index, strings.Join(args, ", "))
 	if lhsExpr != nil {
+		if fn.Return.Main == shaderir.Array {
+			callStr = fmt.Sprintf("(%s).v", callStr)
+		}
 		if storeLines, ok := w.emitStorageAssignExpr(indent+"\t", *lhsExpr, callStr, env); ok {
 			lines = append(lines, storeLines...)
 		} else {
@@ -922,6 +947,15 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				lines = append(lines, matCallLines...)
 				break
 			}
+			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) > 0 && s.Exprs[0].Exprs[0].Type == shaderir.FunctionExpr {
+				call := s.Exprs[0]
+				args := make([]string, len(call.Exprs)-1)
+				for i, a := range call.Exprs[1:] {
+					args[i] = w.emitExpr(a, env)
+				}
+				lines = append(lines, fmt.Sprintf("%sF%d(%s);", indent, call.Exprs[0].Index, strings.Join(args, ", ")))
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], env)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
@@ -993,6 +1027,15 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				lines = append(lines, indent+"return __fout;")
 			} else if len(s.Exprs) == 0 {
 				lines = append(lines, indent+"return;")
+			} else if stage == "helper" && fn != nil && fn.Return.Main == shaderir.Array {
+				retName := w.arrayReturnStruct(fn.Return)
+				lines = append(lines,
+					indent+"{",
+					fmt.Sprintf("%s\t%s __ret = (%s)0;", indent, retName, retName),
+					fmt.Sprintf("%s\t__ret.v = %s;", indent, w.emitExpr(s.Exprs[0], env)),
+					indent+"\treturn __ret;",
+					indent+"}",
+				)
 			} else {
 				lines = append(lines, fmt.Sprintf("%sreturn %s;", indent, w.emitExpr(s.Exprs[0], env)))
 			}
@@ -1117,7 +1160,11 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			args[i] = w.emitExpr(a, env)
 		}
 		if callee.Type == shaderir.FunctionExpr {
-			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(args, ", "))
+			call := fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(args, ", "))
+			if env.FuncReturn(callee.Index).Main == shaderir.Array {
+				return fmt.Sprintf("(%s).v", call)
+			}
+			return call
 		}
 		var texKind shaderir.BasicType
 		if len(e.Exprs) > 1 {

@@ -522,3 +522,127 @@ fn shade(uv: vec2f) -> vec4f { return vec4f(f32(f(0u))); }`,
 		})
 	}
 }
+
+func TestFunctionArrayReturnsAndParams(t *testing.T) {
+	const src = `
+alias Pair = array<f32, 2>;
+struct Item {
+	a: f32,
+	b: vec2f,
+}
+
+fn pair(x: f32) -> Pair {
+	return array<f32, 2>(x, x * 2.0);
+}
+
+fn forward_pair(x: f32) -> array<f32, 2> {
+	return pair(x);
+}
+
+fn sum_pair(p: array<f32, 2>) -> f32 {
+	return p[0] + p[1];
+}
+
+fn palette(x: f32) -> array<vec4f, 4> {
+	return array<vec4f, 4>(
+		vec4f(x, 0.0, 0.0, 1.0),
+		vec4f(0.0, x, 0.0, 1.0),
+		vec4f(0.0, 0.0, x, 1.0),
+		vec4f(x, x, x, 1.0),
+	);
+}
+
+fn items(x: f32) -> array<Item, 2> {
+	return array<Item, 2>(
+		Item(x, vec2f(x, x + 1.0)),
+		Item(x + 2.0, vec2f(x + 3.0, x + 4.0)),
+	);
+}
+
+fn grid(x: f32) -> array<array<f32, 2>, 2> {
+	return array<array<f32, 2>, 2>(pair(x), pair(x + 1.0));
+}
+
+fn shade(uv: vec2f) -> vec4f {
+	let p = pair(uv.x);
+	let direct = forward_pair(uv.y)[1];
+	let dynIdx = i32(uv.x * 2.0);
+	let dynVal = pair(uv.x)[dynIdx];
+	let passed = sum_pair(pair(uv.x));
+	let col = palette(uv.x)[2];
+	let it = items(uv.y)[1];
+	let g = grid(uv.x);
+	let _ = pair(uv.y);
+	return vec4f(p[0] + p[1] + direct + dynVal, passed + it.a, col.z + g[1][0], 1.0);
+}
+`
+	p, err := wgsl.Compile(src)
+	if err != nil {
+		t.Fatalf("wgsl.Compile: %v", err)
+	}
+
+	mslFrag := msl.Fragment(p.IR, "nsgoShader")
+	hlslFrag := hlsl.Fragment(p.IR, "nsgoShader", 0, 1)
+	glslFrag := glsl.Fragment(p.IR, "nsgoShader", glsl.Options{Block: "U"})
+	_, hlslPS, _, _ := hlsl.Compile(p.IR)
+	_, glslFS := glsl.Compile(p.IR, glsl.GLSLVersionES300, -1)
+	mslFull := msl.Compile(p.IR)
+
+	for name, out := range map[string]string{
+		"msl.Fragment":  mslFrag,
+		"msl.Compile":   mslFull,
+		"hlsl.Fragment": hlslFrag,
+		"hlsl.Compile":  hlslPS,
+		"glsl.Fragment": glslFrag,
+		"glsl.Compile":  glslFS,
+	} {
+		if strings.Contains(out, "?(") {
+			t.Errorf("%s contains invalid placeholder:\n%s", name, out)
+		}
+	}
+
+	// MSL returns metal::array<T, N> directly.
+	for _, want := range []string{
+		"array<float, 2> F0(",
+		"array<float4, 4> F3(",
+		"array<S0, 2> F4(",
+		"array<array<float, 2>, 2> F5(",
+	} {
+		if !strings.Contains(mslFrag, want) {
+			t.Errorf("msl.Fragment missing %q:\n%s", want, mslFrag)
+		}
+	}
+
+	// HLSL wraps array return types in R* structs and unwraps calls with .v.
+	for _, want := range []string{
+		"struct R0 {\n\tfloat v[2];\n};",
+		"struct R1 {\n\tfloat4 v[4];\n};",
+		"struct R2 {\n\tS0 v[2];\n};",
+		"struct R3 {\n\tfloat v[2][2];\n};",
+		"R0 F0(",
+		"__ret.v =",
+		").v",
+	} {
+		if !strings.Contains(hlslFrag, want) {
+			t.Errorf("hlsl.Fragment missing %q:\n%s", want, hlslFrag)
+		}
+	}
+	if strings.Contains(hlslFrag, "float[2] F0") {
+		t.Errorf("hlsl.Fragment emitted raw array return signature:\n%s", hlslFrag)
+	}
+
+	// GLSL emits fixed-size array returns in the right dimension order and does not duplicate calls on let assignment.
+	for _, want := range []string{
+		"float[2] F0(",
+		"vec4[4] F3(",
+		"S0[2] F4(",
+		"float[2][2] F5(",
+	} {
+		if !strings.Contains(glslFrag, want) {
+			t.Errorf("glsl.Fragment missing %q:\n%s", want, glslFrag)
+		}
+	}
+	if strings.Contains(glslFrag, "F0(l0)[0]") || strings.Contains(hlslFrag, "F0(l0)).v[0]") {
+		t.Errorf("array assignment duplicated function call")
+	}
+}

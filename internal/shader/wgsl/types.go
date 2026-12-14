@@ -178,6 +178,31 @@ func hasRuntimeSizedArray(t ty) bool {
 	return false
 }
 
+// isConstructible reports whether t is a WGSL constructible type (scalar,
+// concrete vector, matrix, fixed-size array of constructible elements, or
+// struct of constructible fields).
+func isConstructible(t ty) bool {
+	switch t.k {
+	case kBool, kI32, kU32, kF32, kMat:
+		return true
+	case kVec:
+		return t.elem == kBool || t.elem == kI32 || t.elem == kU32 || t.elem == kF32
+	case kArray:
+		return t.n > 0 && t.arr != nil && isConstructible(*t.arr)
+	case kStruct:
+		if t.st == nil {
+			return false
+		}
+		for _, f := range t.st.fields {
+			if !isConstructible(f.t) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func scalarName(k kind) string {
 	switch k {
 	case kBool:

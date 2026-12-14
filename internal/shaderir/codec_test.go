@@ -462,3 +462,56 @@ func assertPipelineBackendsEqual(t *testing.T, want, got *shaderir.Program) {
 		t.Errorf("WGSL pipeline mismatch")
 	}
 }
+
+func TestCodecArrayReturnRoundTrip(t *testing.T) {
+	const fragSrc = `
+struct Pair { a: f32, b: f32 }
+fn pair(x: f32) -> array<f32, 2> { return array<f32, 2>(x, x * 2.0); }
+fn items(x: f32) -> array<Pair, 2> { return array<Pair, 2>(Pair(x, 1.0), Pair(2.0, x)); }
+fn shade(uv: vec2f) -> vec4f {
+	let p = pair(uv.x);
+	let it = items(uv.y)[1];
+	return vec4f(p[0], p[1], it.a, it.b);
+}
+`
+	fp, err := wgslfront.Compile(fragSrc)
+	if err != nil {
+		t.Fatalf("wgsl.Compile: %v", err)
+	}
+	fb, err := shaderir.MarshalProgram(fp.IR)
+	if err != nil {
+		t.Fatalf("MarshalProgram(frag): %v", err)
+	}
+	fgot, err := shaderir.UnmarshalProgram(fb)
+	if err != nil {
+		t.Fatalf("UnmarshalProgram(frag): %v", err)
+	}
+	assertFragmentBackendsEqual(t, fp.IR, fgot)
+
+	const compSrc = `
+struct Item { a: f32, b: vec4<f32> }
+@group(0) @binding(0) var<storage, read_write> data: array<f32>;
+fn pair(x: f32) -> array<f32, 2> { return array<f32, 2>(x, x * 2.0); }
+fn grid(x: f32) -> array<array<f32, 2>, 2> { return array<array<f32, 2>, 2>(pair(x), pair(x + 1.0)); }
+fn items(x: f32) -> array<Item, 2> { return array<Item, 2>(Item(x, vec4<f32>(1.0)), Item(x + 2.0, vec4<f32>(2.0))); }
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	let p = pair(data[id.x]);
+	let g = grid(data[id.x]);
+	data[id.x] = p[0] + p[1] + g[1][0] + items(data[id.x])[1].a;
+}
+`
+	cp, err := wgslfront.CompilePipeline(compSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	cb, err := shaderir.MarshalProgram(cp.IR)
+	if err != nil {
+		t.Fatalf("MarshalProgram(compute): %v", err)
+	}
+	cgot, err := shaderir.UnmarshalProgram(cb)
+	if err != nil {
+		t.Fatalf("UnmarshalProgram(compute): %v", err)
+	}
+	assertPipelineBackendsEqual(t, cp.IR, cgot)
+}

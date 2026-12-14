@@ -341,24 +341,30 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			info := &fnInfo{decl: f, index: len(c.fns)}
 			for _, prm := range f.params {
 				t := c.resolveType(prm.typ)
-				if t.k == kArray {
-					fail(prm.pos, "a function takes no arrays")
+				if hasRuntimeSizedArray(t) {
+					fail(prm.pos, "a function cannot take a runtime-sized array")
 				}
 				if containsAtomic(t) {
 					fail(prm.pos, "a function cannot take atomic types by value")
+				}
+				if t.k == kArray && !isConstructible(t) {
+					fail(prm.pos, "a function cannot take %s", t)
 				}
 				info.params = append(info.params, t)
 			}
 			if f.ret != nil {
 				info.ret = c.resolveType(f.ret)
-				if info.ret.k == kArray {
-					fail(f.ret.pos, "a function returns no arrays")
+				if hasRuntimeSizedArray(info.ret) {
+					fail(f.ret.pos, "a function cannot return a runtime-sized array")
 				}
 				if info.ret.k == kPtr {
 					fail(f.ret.pos, "a function cannot return a pointer")
 				}
 				if containsAtomic(info.ret) {
 					fail(f.ret.pos, "a function cannot return atomic types")
+				}
+				if !isConstructible(info.ret) {
+					fail(f.ret.pos, "a function cannot return %s", info.ret)
 				}
 			}
 			c.fns = append(c.fns, info)

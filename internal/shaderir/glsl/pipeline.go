@@ -661,7 +661,12 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	}
 	ret := "void"
 	if f.Return.Main != shaderir.None {
-		ret = w.typeStr(f.Return)
+		if f.Return.Main == shaderir.Array {
+			base, dims := w.arrayBaseAndDims(f.Return)
+			ret = base + dims
+		} else {
+			ret = w.typeStr(f.Return)
+		}
 	}
 	lines := []string{fmt.Sprintf("%s F%d(%s) {", ret, f.Index, strings.Join(params, ", "))}
 	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper", &f)...)

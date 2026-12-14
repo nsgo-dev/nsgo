@@ -345,12 +345,24 @@ func (c *compileContext) typ(p *shaderir.Program, t *shaderir.Type) (string, str
 		return "void", ""
 	case shaderir.Array:
 		t0, t1 := c.typ(p, &t.Sub[0])
-		return t0 + t1, fmt.Sprintf("[%d]", t.Length)
+		return t0, fmt.Sprintf("[%d]", t.Length) + t1
 	case shaderir.Struct:
 		return c.structName(p, t), ""
 	default:
 		return typeString(t)
 	}
+}
+
+func exprContainsCall(e *shaderir.Expr) bool {
+	if e.Type == shaderir.Call {
+		return true
+	}
+	for i := range e.Exprs {
+		if exprContainsCall(&e.Exprs[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *compileContext) varDecl(p *shaderir.Program, t *shaderir.Type, varname string) string {
@@ -666,20 +678,22 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 		case shaderir.Assign:
 			lhs := s.Exprs[0]
 			rhs := s.Exprs[1]
-			if lhs.Type == shaderir.LocalVariable {
-				if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array {
-					for i := range t.Length {
-						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+			if !exprContainsCall(&rhs) {
+				if lhs.Type == shaderir.LocalVariable {
+					if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array && (len(t.Sub) == 0 || t.Sub[0].Main != shaderir.Array) {
+						for i := range t.Length {
+							lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+						}
+						continue
 					}
-					continue
 				}
-			}
-			if lhs.Type == shaderir.PrivateVariable {
-				if t := p.Privates[lhs.Index]; t.Main == shaderir.Array {
-					for i := range t.Length {
-						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+				if lhs.Type == shaderir.PrivateVariable {
+					if t := p.Privates[lhs.Index]; t.Main == shaderir.Array && (len(t.Sub) == 0 || t.Sub[0].Main != shaderir.Array) {
+						for i := range t.Length {
+							lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
+						}
+						continue
 					}
-					continue
 				}
 			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", idt, expr(&lhs), expr(&rhs)))

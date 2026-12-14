@@ -290,18 +290,24 @@ func (c *checker) check() {
 		f := info.decl
 		for _, prm := range f.params {
 			t := c.resolveType(prm.typ)
-			if t.k == kArray {
-				fail(prm.pos, "a function takes no arrays")
+			if hasRuntimeSizedArray(t) {
+				fail(prm.pos, "a function cannot take a runtime-sized array")
+			}
+			if t.k != kPtr && !isConstructible(t) {
+				fail(prm.pos, "a function cannot take %s", t)
 			}
 			info.params = append(info.params, t)
 		}
 		if f.ret != nil {
 			info.ret = c.resolveType(f.ret)
-			if info.ret.k == kArray {
-				fail(f.ret.pos, "a function returns no arrays")
+			if hasRuntimeSizedArray(info.ret) {
+				fail(f.ret.pos, "a function cannot return a runtime-sized array")
 			}
 			if info.ret.k == kPtr {
 				fail(f.ret.pos, "a function cannot return a pointer")
+			}
+			if !isConstructible(info.ret) {
+				fail(f.ret.pos, "a function cannot return %s", info.ret)
 			}
 		}
 	}

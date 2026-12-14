@@ -3281,3 +3281,297 @@ fn fs_main() -> @location(0) vec4<f32> {
 		})
 	}
 }
+
+func TestPipelineFunctionArrayReturnsAcrossBackends(t *testing.T) {
+	// Issue #4614 exact repro plus direct indexing, parameter passing,
+	// arrays of vectors/structs, nested arrays, and forwarding returns.
+	const computeSrc = `
+struct Item {
+	a: f32,
+	b: vec4<f32>,
+}
+
+@group(0) @binding(0) var<storage, read_write> data: array<f32>;
+
+fn pair(x: f32) -> array<f32, 2> {
+	return array<f32, 2>(x, x * 2.0);
+}
+
+fn forward_pair(x: f32) -> array<f32, 2> {
+	return pair(x);
+}
+
+fn sum_pair(p: array<f32, 2>) -> f32 {
+	return p[0] + p[1];
+}
+
+fn palette(x: f32) -> array<vec4<f32>, 4> {
+	return array<vec4<f32>, 4>(
+		vec4<f32>(x, 1.0, 2.0, 3.0),
+		vec4<f32>(x + 1.0, 4.0, 5.0, 6.0),
+		vec4<f32>(x + 2.0, 7.0, 8.0, 9.0),
+		vec4<f32>(x + 3.0, 10.0, 11.0, 12.0),
+	);
+}
+
+fn make_items(x: f32) -> array<Item, 2> {
+	return array<Item, 2>(
+		Item(x, vec4<f32>(x, 0.0, 0.0, 1.0)),
+		Item(x + 1.0, vec4<f32>(0.0, x, 0.0, 1.0)),
+	);
+}
+
+fn make_grid(x: f32) -> array<array<f32, 2>, 2> {
+	return array<array<f32, 2>, 2>(pair(x), pair(x + 1.0));
+}
+
+fn sum_grid(g: array<array<f32, 2>, 2>) -> f32 {
+	return g[0][0] + g[0][1] + g[1][0] + g[1][1];
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	let x = data[id.x];
+	let p = pair(x);
+	let d = forward_pair(x)[1];
+	let dynVal = pair(x)[id.x % 2u];
+	let s = sum_pair(pair(x));
+	let v = palette(x)[3].x;
+	let it = make_items(x)[1].a;
+	let g = make_grid(x);
+	let gs = sum_grid(make_grid(x));
+	let _ = pair(x);
+	data[id.x] = p[0] + p[1] + d + dynVal + s + v + it + g[1][0] + gs;
+}
+`
+	prog, err := wgsl.CompilePipeline(computeSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline(compute): %v", err)
+	}
+
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"array<float, 2> F0(",
+		"array<float4, 4> F3(",
+		"array<S0, 2> F4(",
+		"array<array<float, 2>, 2> F5(",
+	} {
+		if !strings.Contains(mslOut.Source, want) {
+			t.Errorf("MSL missing %q:\n%s", want, mslOut.Source)
+		}
+	}
+
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"struct R0 {\n\tA0 v;\n};",
+		"R0 F0(",
+		"__ret.v =",
+		").v",
+	} {
+		if !strings.Contains(hlslOut.ComputeSource, want) {
+			t.Errorf("HLSL compute missing %q:\n%s", want, hlslOut.ComputeSource)
+		}
+	}
+	if strings.Contains(hlslOut.ComputeSource, "float[2] F0") {
+		t.Errorf("HLSL compute emitted raw array return:\n%s", hlslOut.ComputeSource)
+	}
+
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersion430, glsl.GLSLVersionES310} {
+		glslOut, err := glsl.CompilePipeline(prog.IR, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+		}
+		if strings.Contains(glslOut.ComputeSource, "?(") {
+			t.Errorf("GLSL(%v) contains invalid placeholder:\n%s", ver, glslOut.ComputeSource)
+		}
+		for _, want := range []string{
+			"float[2] F0(",
+			"vec4[4] F3(",
+			"S0[2] F4(",
+			"float[2][2] F5(",
+		} {
+			if !strings.Contains(glslOut.ComputeSource, want) {
+				t.Errorf("GLSL(%v) missing %q:\n%s", ver, want, glslOut.ComputeSource)
+			}
+		}
+	}
+
+	wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"fn F0(l0: f32) -> array<f32, 2>",
+		"fn F2(l0: array<f32, 2>) -> f32",
+		"fn F3(l0: f32) -> array<vec4<f32>, 4>",
+		"fn F4(l0: f32) -> array<S0, 2>",
+		"fn F5(l0: f32) -> array<array<f32, 2>, 2>",
+	} {
+		if !strings.Contains(wgslOut, want) {
+			t.Errorf("WGSL emitter missing %q:\n%s", want, wgslOut)
+		}
+	}
+	// Round-trip emitted WGSL back through the WGSL parser/checker.
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Fatalf("WGSL round-trip failed: %v\nsource:\n%s", err, wgslOut)
+	}
+
+	// Render pipeline across GLSL ES 3.00, GLSL 3.30, HLSL, MSL, and WGSL.
+	const renderSrc = `
+struct Pair {
+	r: f32,
+	g: f32,
+}
+
+fn pair(x: f32) -> array<f32, 2> {
+	return array<f32, 2>(x, 1.0 - x);
+}
+
+fn sum_pair(p: array<f32, 2>) -> f32 {
+	return p[0] + p[1];
+}
+
+fn make_pairs(x: f32) -> array<Pair, 2> {
+	return array<Pair, 2>(Pair(x, 0.25), Pair(0.5, x));
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+	let p = pair(f32(idx) * 0.25);
+	return vec4<f32>(p[0], p[1], 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	let p = pair(0.25);
+	let s = sum_pair(pair(0.5));
+	let pr = make_pairs(0.75)[1];
+	return vec4<f32>(p[0], pair(0.25)[1], pr.r, s);
+}
+`
+	rprog, err := wgsl.CompilePipeline(renderSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline(render): %v", err)
+	}
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersionES300, glsl.GLSLVersionDefault} {
+		gout, err := glsl.CompilePipeline(rprog.IR, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(render, %v): %v", ver, err)
+		}
+		for _, src := range []string{gout.VertexSource, gout.FragmentSource} {
+			if strings.Contains(src, "?(") {
+				t.Errorf("GLSL(%v) render contains invalid placeholder:\n%s", ver, src)
+			}
+			if !strings.Contains(src, "float[2] F0(") || !strings.Contains(src, "S0[2] F2(") {
+				t.Errorf("GLSL(%v) render missing array return signatures:\n%s", ver, src)
+			}
+		}
+	}
+	if _, err := msl.CompilePipeline(rprog.IR); err != nil {
+		t.Fatalf("msl.CompilePipeline(render): %v", err)
+	}
+	if _, err := hlsl.CompilePipeline(rprog.IR); err != nil {
+		t.Fatalf("hlsl.CompilePipeline(render): %v", err)
+	}
+	rwgsl, err := irwgsl.CompilePipeline(rprog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline(render): %v", err)
+	}
+	if _, err := wgsl.CompilePipeline(rwgsl); err != nil {
+		t.Fatalf("render WGSL round-trip failed: %v\nsource:\n%s", err, rwgsl)
+	}
+}
+
+func TestPipelineFunctionArrayReturnRejections(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "return_runtime_sized_array",
+			src: `
+@group(0) @binding(0) var<storage, read_write> data: array<f32>;
+fn bad() -> array<f32> { return data; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "runtime-sized array",
+		},
+		{
+			name: "return_struct_with_runtime_sized_array",
+			src: `
+struct Buf { n: u32, items: array<f32> }
+@group(0) @binding(0) var<storage, read_write> data: Buf;
+fn bad() -> Buf { return data; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "runtime-sized array",
+		},
+		{
+			name: "return_atomic_array",
+			src: `
+fn bad() -> array<atomic<u32>, 2> { var a: array<atomic<u32>, 2>; return a; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "atomic",
+		},
+		{
+			name: "return_texture_handle",
+			src: `
+@group(0) @binding(0) var tex: texture_2d<f32>;
+fn bad() -> texture_2d<f32> { return tex; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "cannot return texture_2d<f32>",
+		},
+		{
+			name: "return_sampler_handle",
+			src: `
+@group(0) @binding(0) var samp: sampler;
+fn bad() -> sampler { return samp; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "cannot return sampler",
+		},
+		{
+			name: "param_runtime_sized_array",
+			src: `
+fn bad(a: array<f32>) -> f32 { return a[0]; }
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "runtime-sized array",
+		},
+		{
+			name: "param_atomic_array",
+			src: `
+fn bad(a: array<atomic<u32>, 2>) {}
+@compute @workgroup_size(1) fn main() {}
+`,
+			want: "atomic",
+		},
+		{
+			name: "construct_runtime_sized_array",
+			src: `
+@compute @workgroup_size(1) fn main() { let a = array<f32>(); }
+`,
+			want: "cannot construct",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := wgsl.CompilePipeline(tc.src)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
