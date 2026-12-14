@@ -22,6 +22,7 @@ public class View {
     private final Resources resources = new Resources();
     private final List<OnLayoutChangeListener> layoutListeners = new ArrayList<>();
     private int visibility = VISIBLE;
+    private int overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS;
     private Runnable pendingAnimation;
     private int invalidateCount;
 
@@ -157,7 +158,13 @@ public class View {
 
     public void setHorizontalScrollBarEnabled(boolean enabled) {}
 
-    public void setOverScrollMode(int mode) {}
+    public void setOverScrollMode(int mode) {
+        overScrollMode = mode;
+    }
+
+    public int getOverScrollMode() {
+        return overScrollMode;
+    }
 
     public void getLocationInWindow(int[] out) {
         out[0] = 0;

@@ -362,7 +362,7 @@ func (l Layer) Node() core.Node {
 		if l.Swipe {
 			panel.PanValues = core.AnimatedXY{Y: m.drag}
 			panel.PanActivation = core.PanActivation{ActiveOffsetY: 8, FailOffsetX: 12}
-			// On iOS a scroll view inside at its top hands the drag on.
+			// On iOS and Android a scroll view inside at its top hands the drag on.
 			panel.PanScrollHandoff = true
 			panel.OnPan = func(e core.PanEvent) {
 				if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {

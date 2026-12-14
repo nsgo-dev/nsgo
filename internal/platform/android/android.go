@@ -327,6 +327,7 @@ type surface struct {
 	compressedETC2      atomic.Bool
 	compressedASTC      atomic.Bool
 	scrollTargetCap     atomic.Bool
+	panScrollHandoffCap atomic.Bool
 	imageStillCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
 	headerSearchCap     atomic.Bool
@@ -829,6 +830,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.compressedETC2.Store(sixth&capCompressedETC2 != 0)
 			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
 			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
+			s.panScrollHandoffCap.Store(seventh&capPanScrollHandoff != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
 			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
 			s.headerSearchCap.Store(sixth&capHeaderSearch != 0)
@@ -2203,7 +2205,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatch(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchWith(w, batch, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2713,35 +2715,35 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce   sync.Once
-	defaultsVal    []byte
-	defaultsSTOnce sync.Once
-	defaultsSTVal  []byte
+	defaultsOnce [4]sync.Once
+	defaultsVal  [4][]byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and
 // writeViewProps write them, which a surface's first batch carries:
 // NsgoView starts each view it creates in them, with no events, so the
 // core sends neither for a view that keeps them.
-func defaults(sendScrollTarget bool) []byte {
-	build := func() []byte {
+func defaults(sendScrollTarget, sendPanScrollHandoff bool) []byte {
+	idx := 0
+	if sendScrollTarget {
+		idx |= 1
+	}
+	if sendPanScrollHandoff {
+		idx |= 2
+	}
+	defaultsOnce[idx].Do(func() {
 		style, props := driver.DefaultViewStyle, driver.ViewProps{}
 		var sw, pw writer
 		writeViewStyle(&sw, &style)
-		writeViewPropsWith(&pw, &props, sendScrollTarget)
+		writeViewPropsCaps(&pw, &props, sendScrollTarget, sendPanScrollHandoff)
 		var w writer
 		w.u32(uint32(len(sw.buf)))
 		w.buf = append(w.buf, sw.buf...)
 		w.u32(uint32(len(pw.buf)))
 		w.buf = append(w.buf, pw.buf...)
-		return w.buf
-	}
-	if sendScrollTarget {
-		defaultsSTOnce.Do(func() { defaultsSTVal = build() })
-		return defaultsSTVal
-	}
-	defaultsOnce.Do(func() { defaultsVal = build() })
-	return defaultsVal
+		defaultsVal[idx] = w.buf
+	})
+	return defaultsVal[idx]
 }
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
@@ -2754,11 +2756,15 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCh
 }
 
 func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeBatchWith(w, b, first, sendScrollTarget, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, lang, requests, nativeItems, shaderItems, canvasesMap)
+}
+
+func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaults(sendScrollTarget)...)
+		w.buf = append(w.buf, defaults(sendScrollTarget, sendPanScrollHandoff)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {
@@ -2837,7 +2843,7 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 		case driver.ItemEvents:
 			w.u64(uint64(it.Events))
 		case driver.ItemViewProps:
-			writeViewPropsWith(w, it.ViewProps, sendScrollTarget)
+			writeViewPropsCaps(w, it.ViewProps, sendScrollTarget, sendPanScrollHandoff)
 		case driver.ItemScrollConfig:
 			writeScrollConfig(w, it.Scroll())
 		case driver.ItemScrollContent:

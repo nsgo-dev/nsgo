@@ -396,10 +396,14 @@ func writeStyle(w *writer, t *driver.TextStyle, prepareSurface bool) {
 
 // writeViewProps writes a view's props as NsgoView.props reads it.
 func writeViewProps(w *writer, p *driver.ViewProps) {
-	writeViewPropsWith(w, p, false)
+	writeViewPropsCaps(w, p, false, false)
 }
 
 func writeViewPropsWith(w *writer, p *driver.ViewProps, sendScrollTarget bool) {
+	writeViewPropsCaps(w, p, sendScrollTarget, false)
+}
+
+func writeViewPropsCaps(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff bool) {
 	role := p.Role
 	if role == driver.RoleAlertDialog {
 		// The runtime knows a dialog, which names its pane alike.
@@ -462,6 +466,9 @@ func writeViewPropsWith(w *writer, p *driver.ViewProps, sendScrollTarget bool) {
 	w.u32(uint32(max(p.Level, 0)))
 	if sendScrollTarget {
 		w.u32(uint32(p.ScrollTarget))
+	}
+	if sendPanScrollHandoff {
+		w.flags(p.PanScrollHandoff)
 	}
 }
 
@@ -828,7 +835,10 @@ const capFolderWrite = 1
 // capNotificationImage is the seventh capability byte's bit for a runtime that reads extNotification with an optional encoded image and displays it via Notification.Builder.setLargeIcon (Protocol.CAP_NOTIFICATION_IMAGE). Older prebuilt runtimes leave it clear, report Env.CanNotificationImage false, and keep receiving ITEM_SHOW_NOTIFICATION without an image.
 const capNotificationImage = 2
 
-// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage.
+// capPanScrollHandoff is the seventh capability byte's bit for a runtime that reads ViewProps.PanScrollHandoff after ScrollTarget and shares vertical drags between an enclosing pan and an inner vertical Scroll or List (Protocol.CAP_PAN_SCROLL_HANDOFF).
+const capPanScrollHandoff = 4
+
+// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff.
 func readSeventhCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

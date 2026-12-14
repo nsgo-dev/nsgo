@@ -65,7 +65,7 @@ type ViewProps struct {
 	WindowDrag    core.WindowDrag
 	PanActivation core.PanActivation
 	// PanScrollHandoff: the view's pan shares a drag with the scroll view
-	// inside it where the drag starts, on iOS (core.View.PanScrollHandoff).
+	// inside it where the drag starts, on iOS and Android (core.View.PanScrollHandoff).
 	PanScrollHandoff bool
 	// SelectionArea is a view's, Selectable and SelectionColor a text's.
 	SelectionArea    bool

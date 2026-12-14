@@ -291,6 +291,8 @@ final class Scrolling {
         // The pull to refresh, in pixels, and its spinner.
         private float pull, pullTarget;
         private boolean pulling, refreshing;
+        boolean suppressPull;
+        private boolean suppressOverScroll;
         private ProgressBar spinner;
         // Touch-draggable scroll handle overlay on frame, and layout listener keeping it synced.
         private HandleView handle;
@@ -346,7 +348,7 @@ final class Scrolling {
             config = c;
             pad();
             view.setClipToPadding(false);
-            view.setOverScrollMode(c.noBounces ? View.OVER_SCROLL_NEVER : View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            updateOverScrollMode();
             boolean phoneHandle = phoneHandleEnabled();
             view.setVerticalScrollBarEnabled(!c.hideIndicator && !horizontal && !phoneHandle);
             view.setHorizontalScrollBarEnabled(!c.hideIndicator && horizontal && !phoneHandle);
@@ -488,8 +490,23 @@ final class Scrolling {
                     && Math.abs(e.getY() - downY) > Math.abs(e.getX() - downX);
         }
 
+        boolean handleDragging() {
+            return handle != null && handle.dragging;
+        }
+
+        void setSuppressOverScroll(boolean on) {
+            if (suppressOverScroll == on) return;
+            suppressOverScroll = on;
+            updateOverScrollMode();
+        }
+
+        private void updateOverScrollMode() {
+            view.setOverScrollMode(config.noBounces || suppressOverScroll
+                    ? View.OVER_SCROLL_NEVER : View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        }
+
         private boolean pullable() {
-            return !horizontal && config.refreshable && !refreshing && !config.noScroll && view.getScrollY() <= 0;
+            return !horizontal && config.refreshable && !refreshing && !config.noScroll && !suppressPull && view.getScrollY() <= 0;
         }
 
         /**
