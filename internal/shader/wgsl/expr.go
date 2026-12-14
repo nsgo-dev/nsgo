@@ -135,6 +135,40 @@ func (c *checker) temp(v value, out *[]shaderir.Stmt) value {
 	return value{t: t, e: local(idx, t)}
 }
 
+// snapshotValue materializes a non-constant runtime value into a local
+// temporary before a later operand's hoisted statements run, preserving
+// WGSL's strict left-to-right evaluation order.
+func (c *checker) snapshotValue(v value, out *[]shaderir.Stmt) value {
+	if v.c != nil || v.comps != nil || v.fields != nil || v.t.k == kNone || v.t.k == kPtr ||
+		containsAtomic(v.t) || isHandleType(v.t) || hasRuntimeSizedArray(v.t) {
+		return v
+	}
+	if v.t.k == kArray {
+		v.e = c.freezePointerExpr(v.e, out)
+	}
+	return c.temp(v, out)
+}
+
+func (c *checker) evalExprList(exprs []expr, out *[]shaderir.Stmt) []value {
+	vals := make([]value, len(exprs))
+	frozen := make([]bool, len(exprs))
+	for i, a := range exprs {
+		var argPre []shaderir.Stmt
+		v := c.expr(a, &argPre)
+		if len(argPre) > 0 {
+			for j := range i {
+				if !frozen[j] {
+					vals[j] = c.snapshotValue(vals[j], out)
+					frozen[j] = true
+				}
+			}
+			*out = append(*out, argPre...)
+		}
+		vals[i] = v
+	}
+	return vals
+}
+
 // convertConst converts the constant x of kind from to to's kind, as an
 // abstract value converts, or fails.
 func (c *checker) convertConst(x constant.Value, from, to ty, pos int) constant.Value {
@@ -486,7 +520,12 @@ func (c *checker) binary(x *binaryExpr, out *[]shaderir.Stmt) value {
 		}
 		return value{t: tBool, e: shaderir.Expr{Type: shaderir.Binary, Op: op, Exprs: []shaderir.Expr{c.ir(a), c.ir(b)}}}
 	}
-	b := c.expr(x.y, out)
+	var rhsPre []shaderir.Stmt
+	b := c.expr(x.y, &rhsPre)
+	if len(rhsPre) > 0 {
+		a = c.snapshotValue(a, out)
+		*out = append(*out, rhsPre...)
+	}
 	switch x.op {
 	case "&", "|", "^", "<<", ">>":
 		return c.bitwise(x.op, a, b, x.pos, out)
@@ -871,7 +910,16 @@ func (c *checker) index(x *indexExpr, out *[]shaderir.Stmt) value {
 	if v.t.k == kPtr && v.t.arr != nil {
 		v = value{t: *v.t.arr, e: v.e, ref: true, mutable: v.mutable, addrSpace: v.t.ptrSpace, root: v.root}
 	}
-	i := c.expr(x.i, out)
+	var idxPre []shaderir.Stmt
+	i := c.expr(x.i, &idxPre)
+	if len(idxPre) > 0 {
+		if v.ref {
+			v.e = c.freezePointerExpr(v.e, out)
+		} else {
+			v = c.snapshotValue(v, out)
+		}
+		*out = append(*out, idxPre...)
+	}
 	if !i.t.isScalar() || !isInt(i.t.k) {
 		fail(x.i.at(), "an index is an integer, not a %s", i.t)
 	}

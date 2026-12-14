@@ -1174,7 +1174,12 @@ func (c *checker) assign(s *assignStmt, out *[]shaderir.Stmt) {
 	if containsAtomic(lhs.t) {
 		fail(s.pos, "cannot assign directly to an atomic; use atomicStore")
 	}
-	rhs := c.expr(s.rhs, out)
+	var rhsPre []shaderir.Stmt
+	rhs := c.expr(s.rhs, &rhsPre)
+	if len(rhsPre) > 0 {
+		lhs.e = c.freezePointerExpr(lhs.e, out)
+		*out = append(*out, rhsPre...)
+	}
 	if containsAtomic(rhs.t) {
 		fail(s.rhs.at(), "cannot read an atomic directly; use atomicLoad")
 	}

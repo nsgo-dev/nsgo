@@ -270,3 +270,102 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		})
 	}
 }
+
+// TestComputePointerEvaluationOrder verifies WGSL left-to-right evaluation
+// order when a later operand or RHS hoists a call with pointer arguments:
+// binary operands, call/constructor arguments, and assignment LHS indices
+// must observe the pre-call values.
+func TestComputePointerEvaluationOrder(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+
+fn add_f32(p: ptr<function, f32>, d: f32) -> f32 {
+	*p += d;
+	return *p;
+}
+
+fn bump_idx(p: ptr<function, u32>) -> f32 {
+	*p = *p + 1u;
+	return 42.0;
+}
+
+fn sub_pair(a: f32, b: f32) -> f32 {
+	return a - b;
+}
+
+@compute @workgroup_size(1)
+fn main() {
+	// 1. Binary LHS evaluated before RHS pointer call: 1 + 4 = 5 (not 4 + 4 = 8).
+	var a = 1.0;
+	let bin_res = a + add_f32(&a, 3.0);
+
+	// 2. Call argument 0 evaluated before argument 1 pointer call: 4 - 6 = -2 (not 6 - 6 = 0).
+	let call_res = sub_pair(a, add_f32(&a, 2.0));
+
+	// 3. Vector constructor component 0 evaluated before component 1 pointer call: (6, 9).
+	let vec_res = vec2<f32>(a, add_f32(&a, 3.0));
+
+	// 4. Assignment LHS index frozen before RHS pointer call writes dst[0] = 42, leaving dst[1] = 0.
+	var dst = array<f32, 2>(0.0, 0.0);
+	var wi = 0u;
+	dst[wi] = bump_idx(&wi);
+
+	out[0] = bin_res;
+	out[1] = call_res;
+	out[2] = vec_res.x;
+	out[3] = vec_res.y;
+	out[4] = dst[0];
+	out[5] = dst[1];
+}
+`
+	forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+		dev := ct.dev
+		buf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+			Usage: gpu.UsageStorage | gpu.UsageCopySrc,
+			Size:  6 * 4,
+		})
+		if err != nil {
+			t.Fatalf("CreateBuffer: %v", err)
+		}
+		layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+			{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroupLayout: %v", err)
+		}
+		group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: buf},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+			Compute: gpu.ShaderStage{Module: gpu.MustCompileWGSL(src), EntryPoint: "main"},
+			Layouts: []*gpu.BindGroupLayout{layout},
+		})
+		if err != nil {
+			t.Fatalf("CreateComputePipeline: %v", err)
+		}
+		enc := dev.BeginEncoder()
+		pass := enc.BeginComputePass()
+		pass.SetPipeline(pipe)
+		pass.SetBindGroup(0, group)
+		if err := pass.Dispatch(1, 1, 1); err != nil {
+			t.Fatalf("Dispatch: %v", err)
+		}
+		pass.End()
+		ct.submit(t, enc)
+
+		raw := ct.readUint32s(t, buf, 6)
+		want := [6]float32{5, -2, 6, 9, 42, 0}
+		for i, w := range want {
+			got := math.Float32frombits(raw[i])
+			if math.Abs(float64(got-w)) > 1e-4 {
+				t.Errorf("%s out[%d] = %v, want %v", ct.name, i, got, w)
+			}
+		}
+		if err := ct.lastError(); err != nil {
+			t.Fatalf("%s device error: %v", ct.name, err)
+		}
+	})
+}

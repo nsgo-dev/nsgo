@@ -1009,9 +1009,10 @@ func (c *checker) structConstruct(t ty, x *callExpr, out *[]shaderir.Stmt) value
 	if len(x.args) != len(st.fields) {
 		fail(x.at(), "struct %s has %d members, not %d", st.name, len(st.fields), len(x.args))
 	}
+	vals := c.evalExprList(x.args, out)
 	args := make([]shaderir.Expr, len(st.fields))
 	for i, a := range x.args {
-		v := c.convert(c.expr(a, out), st.fields[i].t, a.at())
+		v := c.convert(vals[i], st.fields[i].t, a.at())
 		args[i] = c.ir(v)
 	}
 	irT := t.ir()
