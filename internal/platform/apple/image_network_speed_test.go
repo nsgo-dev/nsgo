@@ -104,14 +104,18 @@ func TestNetworkFileDecodeSpeed(t *testing.T) {
 			p := decodes[b+i]
 			wg.Go(func() {
 				lf, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: driver.CanonicalFileURL(p, false)})
-				if err != nil || !ok {
+				if err != nil {
 					errs[i] = err
+					return
+				}
+				if !ok {
+					errs[i] = fmt.Errorf("ResolveLocalFile(%s) returned ok=false", p)
 					return
 				}
 				t0 := time.Now()
 				var d decoded
 				if mode == "path" {
-					d, err = decodeFileViaURL(t, lf, stage)
+					d, err = decodeFileViaURL(lf, stage)
 				} else {
 					d, err = decodeNetworkFile(t.Context(), lf, stage, nil)
 				}
@@ -167,13 +171,15 @@ func TestNetworkFileDecodeSpeed(t *testing.T) {
 
 // decodeFileViaURL decodes lf from its path through ImageIO, as decodeFile
 // does for a file on a local volume.
-func decodeFileViaURL(t *testing.T, lf imageload.LocalFile, r request) (decoded, error) {
-	t.Helper()
+func decodeFileViaURL(lf imageload.LocalFile, r request) (decoded, error) {
 	u := cfFileURL(lf.Path)
+	if u == 0 {
+		return decoded{}, fmt.Errorf("cfFileURL(%s) failed", lf.Path)
+	}
 	defer Release(u)
 	src := cgImageSourceCreateWithURL(u, 0)
 	if src == 0 {
-		t.Fatalf("CGImageSourceCreateWithURL(%s) failed", lf.Path)
+		return decoded{}, fmt.Errorf("CGImageSourceCreateWithURL(%s) failed", lf.Path)
 	}
 	defer Release(src)
 	return decodeImageSource(src, r)

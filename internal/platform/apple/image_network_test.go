@@ -106,8 +106,8 @@ func TestNetworkFileDecodesOffTheGoHeap(t *testing.T) {
 	}
 }
 
-// TestNetworkFileReadStopsWhenCancelled returns the context's error and reads
-// nothing once the load is cancelled.
+// TestNetworkFileReadStopsWhenCancelled returns the context's error and opens
+// or reads nothing once the load is cancelled.
 func TestNetworkFileReadStopsWhenCancelled(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.jpg")
 	writeNoisyJPEG(t, p, 640, 480, 3)
@@ -120,5 +120,26 @@ func TestNetworkFileReadStopsWhenCancelled(t *testing.T) {
 	ensureImageIO()
 	if _, err := decodeNetworkFile(ctx, lf, request{mode: driver.Contain, scale: 1, ratio: 1}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("decodeNetworkFile after cancel = %v, want context.Canceled", err)
+	}
+	missing := imageload.LocalFile{Path: filepath.Join(t.TempDir(), "missing.jpg"), Size: 1024}
+	if _, err := decodeNetworkFile(ctx, missing, request{mode: driver.Contain, scale: 1, ratio: 1}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("decodeNetworkFile(missing) after cancel = %v, want context.Canceled", err)
+	}
+}
+
+// TestNetworkFileEnforcesDownloadLimit refuses files larger than
+// imageload.DownloadLimit without reading them.
+func TestNetworkFileEnforcesDownloadLimit(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "big.jpg")
+	sz := writeNoisyJPEG(t, p, 640, 480, 5)
+	lf, ok, err := imageload.ResolveLocalFile(t.Context(), driver.ImageSource{URI: driver.CanonicalFileURL(p, false)})
+	if err != nil || !ok {
+		t.Fatalf("ResolveLocalFile = %v, %v", ok, err)
+	}
+	imageload.SetDownloadLimit(sz - 1)
+	t.Cleanup(func() { imageload.SetDownloadLimit(0) })
+	ensureImageIO()
+	if _, err := decodeNetworkFile(t.Context(), lf, request{mode: driver.Contain, scale: 1, ratio: 1}, nil); !errors.Is(err, imageload.ErrResponseTooLarge) {
+		t.Fatalf("decodeNetworkFile over limit = %v, want ErrResponseTooLarge", err)
 	}
 }

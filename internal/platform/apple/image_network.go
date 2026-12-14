@@ -52,14 +52,20 @@ func onNetworkVolume(path string) bool {
 
 // readNative reads lf's bytes into a new CFData the caller releases.
 func readNative(ctx context.Context, lf imageload.LocalFile, progress imageload.Progress) (uintptr, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if lf.Size <= 0 {
+		return 0, errors.New("apple: empty image data")
+	}
+	if limit := imageload.DownloadLimit(); lf.Size > limit {
+		return 0, fmt.Errorf("%w (limit %d bytes)", imageload.ErrResponseTooLarge, limit)
+	}
 	networkOnce.Do(func() {
 		purego.RegisterLibFunc(&cfDataCreateMutableNet, cfLib, "CFDataCreateMutable")
 		purego.RegisterLibFunc(&cfDataSetLength, cfLib, "CFDataSetLength")
 		purego.RegisterLibFunc(&cfDataGetMutableBytePtr, cfLib, "CFDataGetMutableBytePtr")
 	})
-	if limit := imageload.DownloadLimit(); lf.Size > limit {
-		return 0, fmt.Errorf("%w (limit %d bytes)", imageload.ErrResponseTooLarge, limit)
-	}
 	f, err := os.Open(lf.Path)
 	if err != nil {
 		return 0, err
@@ -71,7 +77,12 @@ func readNative(ctx context.Context, lf imageload.LocalFile, progress imageload.
 		return 0, errors.New("apple: out of memory reading image file")
 	}
 	cfDataSetLength(data, size)
-	buf := unsafe.Slice((*byte)(cfDataGetMutableBytePtr(data)), size)
+	ptr := cfDataGetMutableBytePtr(data)
+	if ptr == nil {
+		Release(data)
+		return 0, errors.New("apple: out of memory reading image file")
+	}
+	buf := unsafe.Slice((*byte)(ptr), size)
 	n := 0
 	for n < size {
 		if err := ctx.Err(); err != nil {
@@ -80,7 +91,7 @@ func readNative(ctx context.Context, lf imageload.LocalFile, progress imageload.
 		}
 		m, err := f.Read(buf[n:min(n+networkReadChunk, size)])
 		n += m
-		if progress != nil {
+		if m > 0 && progress != nil {
 			progress(int64(n), lf.Size)
 		}
 		if err == io.EOF {
@@ -90,6 +101,10 @@ func readNative(ctx context.Context, lf imageload.LocalFile, progress imageload.
 			Release(data)
 			return 0, err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		Release(data)
+		return 0, err
 	}
 	if n < size {
 		cfDataSetLength(data, n) // the file shrank since it was resolved
