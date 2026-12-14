@@ -3,8 +3,10 @@ package moduletest
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io"
@@ -234,14 +236,63 @@ var devImports = map[string][]string{"internal/dev": {"internal/dev/locales", "i
 // automationImports are what a package's nsgo dev -automation builds (the nsgoautomation tag, with nsgodev) import besides its dev builds': the dev client links nsgotest's agent, which it serves over DevTools' channel.
 var automationImports = map[string][]string{"internal/dev": {"nsgotest"}}
 
-// variantLayerTargets are the builds the nsgo tool makes with a variant's tag: nsgo watchos's, nsgo embed's iOS framework, nsgo miniprogram's and nsgo minigame's, with and without shaders, and release builds without runtime Kage compilation.
-var variantLayerTargets = [][3]string{{"darwin", "arm64", "nsgotui"}, {"linux", "amd64", "nsgotui"}, {"windows", "amd64", "nsgotui"}, {"ios", "arm64", "nsgowatch"}, {"ios", "arm64", "nsgoembed"}, {"js", "wasm", "nsgominiprogram,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame"}, {"js", "wasm", "nsgo_nokage"}}
+// variantLayerTargets are the builds the nsgo tool makes with a variant's tag: nsgo tui's, nsgo dev -android-host's, nsgo watchos's, nsgo embed's iOS framework, nsgo harmonyos's, nsgo miniprogram's and nsgo minigame's, with and without shaders, and release builds without runtime Kage compilation.
+var variantLayerTargets = [][3]string{
+	{"darwin", "arm64", "nsgotui"},
+	{"linux", "amd64", "nsgotui"},
+	{"windows", "amd64", "nsgotui"},
+	{"darwin", "arm64", "nsgoandroidhost"},
+	{"linux", "amd64", "nsgoandroidhost"},
+	{"windows", "amd64", "nsgoandroidhost"},
+	{"ios", "arm64", "nsgowatch"},
+	{"ios", "arm64", "nsgoembed"},
+	{"js", "wasm", "nsgoharmony"},
+	{"js", "wasm", "nsgominiprogram,nsgo_noshader"},
+	{"js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader"},
+	{"js", "wasm", "nsgominiprogram,nsgominigame"},
+	{"js", "wasm", "nsgo_nokage"},
+}
 
 // devLayerTargets are the targets whose nsgo dev builds (the nsgodev tag) are checked too: the dev client's files differ only between the web and the rest.
 var devLayerTargets = [][2]string{{"darwin", "arm64"}, {"js", "wasm"}}
 
+// layerMatrix returns every (GOOS, GOARCH, tags) combination TestLayering checks.
+func layerMatrix() [][3]string {
+	var out [][3]string
+	for _, target := range layerTargets {
+		out = append(out,
+			[3]string{target[0], target[1], ""},
+			[3]string{target[0], target[1], "nsgotest"},
+		)
+	}
+	// The terminal, Android host, watch, embedded iOS, HarmonyOS and mini-program builds select other files than the plain OS and web builds, as apps and as test hosts.
+	for _, variant := range variantLayerTargets {
+		out = append(out,
+			[3]string{variant[0], variant[1], variant[2]},
+			[3]string{variant[0], variant[1], "nsgotest," + variant[2]},
+		)
+	}
+	for _, target := range devLayerTargets {
+		out = append(out, [3]string{target[0], target[1], "nsgodev"})
+	}
+	out = append(out,
+		[3]string{"js", "wasm", "nsgodev,nsgominiprogram,nsgo_noshader"},
+		// nsgo dev -automation links the agent and the platform surfaces it drives.
+		[3]string{"darwin", "arm64", "nsgodev,nsgoautomation"},
+		[3]string{"android", "arm64", "nsgodev,nsgoautomation"},
+		[3]string{"windows", "arm64", "nsgodev,nsgoautomation"},
+		[3]string{"ios", "arm64", "nsgodev,nsgoautomation"},
+		[3]string{"ios", "arm64", "nsgowatch,nsgodev,nsgoautomation"},
+		[3]string{"linux", "amd64", "nsgodev,nsgoautomation"},
+		[3]string{"js", "wasm", "nsgodev,nsgoautomation"},
+		[3]string{"js", "wasm", "nsgominiprogram,nsgo_noshader,nsgodev,nsgoautomation"},
+	)
+	return out
+}
+
 func TestLayering(t *testing.T) {
-	check := func(goos, goarch, tags string) {
+	for _, cfg := range layerMatrix() {
+		goos, goarch, tags := cfg[0], cfg[1], cfg[2]
 		name := goos + "_" + goarch
 		if tags != "" {
 			name += "_" + strings.ReplaceAll(tags, ",", "_")
@@ -252,32 +303,11 @@ func TestLayering(t *testing.T) {
 			}
 		})
 	}
-	for _, target := range layerTargets {
-		check(target[0], target[1], "")
-		check(target[0], target[1], "nsgotest")
-	}
-	// The watch app, an embedded iOS app and a mini-program build other files than the plain iOS and web builds, as apps and as test hosts.
-	for _, variant := range variantLayerTargets {
-		check(variant[0], variant[1], variant[2])
-		check(variant[0], variant[1], "nsgotest,"+variant[2])
-	}
-	for _, target := range devLayerTargets {
-		check(target[0], target[1], "nsgodev")
-	}
-	check("js", "wasm", "nsgodev,nsgominiprogram,nsgo_noshader")
-	// nsgo dev -automation links the agent and the platform surfaces it drives.
-	check("darwin", "arm64", "nsgodev,nsgoautomation")
-	check("android", "arm64", "nsgodev,nsgoautomation")
-	check("windows", "arm64", "nsgodev,nsgoautomation")
-	check("ios", "arm64", "nsgodev,nsgoautomation")
-	check("ios", "arm64", "nsgowatch,nsgodev,nsgoautomation")
-	check("linux", "amd64", "nsgodev,nsgoautomation")
-	check("js", "wasm", "nsgodev,nsgoautomation")
-	check("js", "wasm", "nsgominiprogram,nsgo_noshader,nsgodev,nsgoautomation")
 }
 
 type listedPackage struct {
 	ImportPath                string
+	GoFiles                   []string
 	Imports                   []string
 	TestImports, XTestImports []string
 	CgoFiles                  []string
@@ -369,12 +399,7 @@ func loadModuleSnapshot() (*moduleSnapshot, error) {
 	return moduleSnap, moduleSnapErr
 }
 
-func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
-	t.Helper()
-	snap, err := loadModuleSnapshot()
-	if err != nil {
-		t.Fatalf("load module snapshot: %v", err)
-	}
+func newBuildContext(snap *moduleSnapshot, goos, goarch, tags string) build.Context {
 	// CGO_ENABLED=1 keeps cgo files in the listing, so a C import shows.
 	ctx := build.Default
 	ctx.GOOS = goos
@@ -394,6 +419,31 @@ func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
 		}
 		return io.NopCloser(bytes.NewReader(data)), nil
 	}
+	return ctx
+}
+
+func importDirFromSnapshot(snap *moduleSnapshot, dir, importPath, goos, goarch, tags string) (listedPackage, bool, error) {
+	ctx := newBuildContext(snap, goos, goarch, tags)
+	bp, err := ctx.ImportDir(dir, 0)
+	if err != nil {
+		if _, ok := errors.AsType[*build.NoGoError](err); ok {
+			return listedPackage{}, false, nil
+		}
+		return listedPackage{}, false, err
+	}
+	return listedPackage{
+		ImportPath:   importPath,
+		GoFiles:      bp.GoFiles,
+		Imports:      bp.Imports,
+		TestImports:  bp.TestImports,
+		XTestImports: bp.XTestImports,
+		CgoFiles:     bp.CgoFiles,
+	}, true, nil
+}
+
+func listPackagesFromSnapshot(t *testing.T, snap *moduleSnapshot, goos, goarch, tags string) []listedPackage {
+	t.Helper()
+	ctx := newBuildContext(snap, goos, goarch, tags)
 	pkgs := make([]listedPackage, 0, len(snap.dirs))
 	for _, d := range snap.dirs {
 		bp, err := ctx.ImportDir(d.dir, 0)
@@ -406,6 +456,7 @@ func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
 		}
 		pkgs = append(pkgs, listedPackage{
 			ImportPath:   d.importPath,
+			GoFiles:      bp.GoFiles,
 			Imports:      bp.Imports,
 			TestImports:  bp.TestImports,
 			XTestImports: bp.XTestImports,
@@ -415,14 +466,30 @@ func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
 	return pkgs
 }
 
+func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
+	t.Helper()
+	snap, err := loadModuleSnapshot()
+	if err != nil {
+		t.Fatalf("load module snapshot: %v", err)
+	}
+	return listPackagesFromSnapshot(t, snap, goos, goarch, tags)
+}
+
 func checkLayer(t *testing.T, p listedPackage, tags string) {
 	t.Helper()
+	for _, msg := range layerViolations(p, tags) {
+		t.Error(msg)
+	}
+}
+
+func layerViolations(p listedPackage, tags string) []string {
 	pkg, ok := inModule(p.ImportPath)
 	if !ok {
-		return
+		return nil
 	}
+	var violations []string
 	if len(p.CgoFiles) > 0 {
-		t.Errorf("%s: cgo files %v; reach system APIs through purego or syscall", p.ImportPath, p.CgoFiles)
+		violations = append(violations, fmt.Sprintf("%s: cgo files %v; reach system APIs through purego or syscall", p.ImportPath, p.CgoFiles))
 	}
 	allowed, ruled := layerImports(pkg, tags)
 	for tag := range strings.SplitSeq(tags, ",") {
@@ -437,17 +504,18 @@ func checkLayer(t *testing.T, p listedPackage, tags string) {
 	for _, imp := range p.Imports {
 		if dep, ok := inModule(imp); ok {
 			if ruled && !matchesAny(dep, allowed) && !(dep == diagnostics && library(pkg)) {
-				t.Errorf("%s imports %s across layers", p.ImportPath, imp)
+				violations = append(violations, fmt.Sprintf("%s imports %s across layers", p.ImportPath, imp))
 			}
 		} else if isPortable && platformImport(imp) {
-			t.Errorf("%s imports %s; it must build for every target unchanged", p.ImportPath, imp)
+			violations = append(violations, fmt.Sprintf("%s imports %s; it must build for every target unchanged", p.ImportPath, imp))
 		}
 		for module, owners := range owned {
 			if (imp == module || strings.HasPrefix(imp, module+"/")) && !matchesAny(pkg, owners) {
-				t.Errorf("%s imports %s, which only %v may", p.ImportPath, imp, owners)
+				violations = append(violations, fmt.Sprintf("%s imports %s, which only %v may", p.ImportPath, imp, owners))
 			}
 		}
 	}
+	return violations
 }
 
 // library reports whether pkg is part of what apps link, not the nsgo tool, the repository's tools or the examples.
@@ -619,4 +687,269 @@ func TestCoreInternalDAG(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestLayeringCoversBackendSelection checks that every backend-selection entry
+// point and custom backend-selection build tag in internal/backend is covered
+// by TestLayering's matrix for both app and test-host builds, so a new target
+// or variant tag cannot silently bypass architectural layer checks.
+func TestLayeringCoversBackendSelection(t *testing.T) {
+	snap, err := loadModuleSnapshot()
+	if err != nil {
+		t.Fatalf("load module snapshot: %v", err)
+	}
+	backendDir := filepath.Join(moduleRoot, "internal", "backend")
+	backendPkg := modulePath + "/internal/backend"
+
+	fset := token.NewFileSet()
+	entryFiles := map[string]bool{}
+	tagSources := map[string][]string{}
+	for _, info := range snap.entries[backendDir] {
+		name := info.Name()
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		full := filepath.Join(backendDir, name)
+		data := snap.files[full]
+		f, err := parser.ParseFile(fset, full, data, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", full, err)
+		}
+		declaresRun := false
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && fn.Name.Name == "run" {
+				declaresRun = true
+				break
+			}
+		}
+		if !declaresRun || name == "run_other.go" {
+			// run_other.go is the panic fallback for unsupported OSes outside NSGo's targets.
+			continue
+		}
+		entryFiles[name] = true
+		expr, err := fileBuildConstraint(data)
+		if err != nil {
+			t.Fatalf("parse build constraint in internal/backend/%s: %v", name, err)
+		}
+		if expr == nil {
+			continue
+		}
+		tags := map[string]bool{}
+		collectConstraintTags(expr, tags)
+		for tag := range tags {
+			if !isStandardBuildTag(tag) {
+				tagSources[tag] = append(tagSources[tag], name)
+			}
+		}
+	}
+	if !entryFiles["run_harmonyos.go"] {
+		t.Fatal("expected internal/backend/run_harmonyos.go among discovered backend entry points")
+	}
+	if len(tagSources["nsgoharmony"]) == 0 {
+		t.Fatal("expected nsgoharmony among discovered backend-selection tags")
+	}
+
+	selectedApp := map[string]bool{}
+	selectedTest := map[string]bool{}
+	tagsApp := map[string]bool{}
+	tagsTest := map[string]bool{}
+	for _, cfg := range layerMatrix() {
+		goos, goarch, tags := cfg[0], cfg[1], cfg[2]
+		p, ok, err := importDirFromSnapshot(snap, backendDir, backendPkg, goos, goarch, tags)
+		if err != nil {
+			t.Fatalf("import internal/backend for %s/%s tags=%q: %v", goos, goarch, tags, err)
+		}
+		if !ok {
+			t.Fatalf("internal/backend matched no Go files for %s/%s tags=%q", goos, goarch, tags)
+		}
+		isTest := hasTag(tags, "nsgotest")
+		for _, file := range p.GoFiles {
+			if isTest {
+				selectedTest[file] = true
+			} else {
+				selectedApp[file] = true
+			}
+		}
+		for tag := range strings.SplitSeq(tags, ",") {
+			if tag == "" {
+				continue
+			}
+			if isTest {
+				tagsTest[tag] = true
+			} else {
+				tagsApp[tag] = true
+			}
+		}
+	}
+
+	for _, file := range slices.Sorted(maps.Keys(entryFiles)) {
+		if !selectedApp[file] {
+			t.Errorf("internal/backend/%s is never selected by TestLayering app builds; add its target or tag to layerTargets/variantLayerTargets", file)
+		}
+		if !selectedTest[file] {
+			t.Errorf("internal/backend/%s is never selected by TestLayering nsgotest builds; add its target or tag to layerTargets/variantLayerTargets", file)
+		}
+	}
+	for _, tag := range slices.Sorted(maps.Keys(tagSources)) {
+		slices.Sort(tagSources[tag])
+		if !tagsApp[tag] {
+			t.Errorf("backend-selection tag %q (referenced by %v) is missing from TestLayering app builds; add it to variantLayerTargets", tag, tagSources[tag])
+		}
+		if !tagsTest[tag] {
+			t.Errorf("backend-selection tag %q (referenced by %v) is missing from TestLayering nsgotest builds; add it to variantLayerTargets", tag, tagSources[tag])
+		}
+	}
+}
+
+// TestLayeringHarmonyOSBackendSelection verifies that the HarmonyOS backend
+// selection is covered for app and test-host builds alongside plain web and
+// mini-program variants, and that an upward import confined to
+// internal/backend/run_harmonyos.go fails the layer check.
+func TestLayeringHarmonyOSBackendSelection(t *testing.T) {
+	snap, err := loadModuleSnapshot()
+	if err != nil {
+		t.Fatalf("load module snapshot: %v", err)
+	}
+	matrix := layerMatrix()
+	for _, want := range [][3]string{
+		{"js", "wasm", ""},
+		{"js", "wasm", "nsgotest"},
+		{"js", "wasm", "nsgoharmony"},
+		{"js", "wasm", "nsgotest,nsgoharmony"},
+		{"js", "wasm", "nsgominiprogram,nsgo_noshader"},
+		{"js", "wasm", "nsgotest,nsgominiprogram,nsgo_noshader"},
+	} {
+		if !slices.Contains(matrix, want) {
+			t.Errorf("layerMatrix() is missing %v", want)
+		}
+	}
+
+	backendDir := filepath.Join(moduleRoot, "internal", "backend")
+	backendPkg := modulePath + "/internal/backend"
+	harmonyDir := filepath.Join(moduleRoot, "internal", "platform", "harmonyos")
+	harmonyPkg := modulePath + "/internal/platform/harmonyos"
+
+	mustImport := func(s *moduleSnapshot, dir, pkg, tags string) listedPackage {
+		t.Helper()
+		p, ok, err := importDirFromSnapshot(s, dir, pkg, "js", "wasm", tags)
+		if err != nil {
+			t.Fatalf("import %s (js/wasm tags=%q): %v", pkg, tags, err)
+		}
+		if !ok {
+			t.Fatalf("%s matched no Go files for js/wasm tags=%q", pkg, tags)
+		}
+		return p
+	}
+
+	// Verify real backend selection across plain web, mini-program and HarmonyOS variants.
+	webBackend := mustImport(snap, backendDir, backendPkg, "")
+	if !slices.Contains(webBackend.GoFiles, "run_web.go") || slices.Contains(webBackend.GoFiles, "run_harmonyos.go") {
+		t.Errorf("js/wasm backend files = %v, want run_web.go without run_harmonyos.go", webBackend.GoFiles)
+	}
+	if !slices.Contains(webBackend.Imports, modulePath+"/internal/platform/web") {
+		t.Errorf("js/wasm backend imports = %v, missing internal/platform/web", webBackend.Imports)
+	}
+
+	mpBackend := mustImport(snap, backendDir, backendPkg, "nsgominiprogram,nsgo_noshader")
+	if !slices.Contains(mpBackend.GoFiles, "run_miniprogram.go") || slices.Contains(mpBackend.GoFiles, "run_harmonyos.go") {
+		t.Errorf("miniprogram backend files = %v, want run_miniprogram.go without run_harmonyos.go", mpBackend.GoFiles)
+	}
+	if !slices.Contains(mpBackend.Imports, modulePath+"/internal/platform/miniprogram") {
+		t.Errorf("miniprogram backend imports = %v, missing internal/platform/miniprogram", mpBackend.Imports)
+	}
+
+	for _, tags := range []string{"nsgoharmony", "nsgotest,nsgoharmony"} {
+		harmonyBackend := mustImport(snap, backendDir, backendPkg, tags)
+		if !slices.Contains(harmonyBackend.GoFiles, "run_harmonyos.go") || slices.Contains(harmonyBackend.GoFiles, "run_web.go") {
+			t.Errorf("harmonyos (%q) backend files = %v, want run_harmonyos.go without run_web.go", tags, harmonyBackend.GoFiles)
+		}
+		if !slices.Contains(harmonyBackend.Imports, harmonyPkg) {
+			t.Errorf("harmonyos (%q) backend imports = %v, missing %s", tags, harmonyBackend.Imports, harmonyPkg)
+		}
+		if violations := layerViolations(harmonyBackend, tags); len(violations) > 0 {
+			t.Errorf("harmonyos (%q) backend reported unexpected layer violations: %v", tags, violations)
+		}
+	}
+	harmonyTestPkg := mustImport(snap, harmonyDir, harmonyPkg, "nsgotest,nsgoharmony")
+	if !slices.Contains(harmonyTestPkg.GoFiles, "testhost.go") {
+		t.Errorf("internal/platform/harmonyos (nsgotest,nsgoharmony) files = %v, missing testhost.go", harmonyTestPkg.GoFiles)
+	}
+
+	// Inject a forbidden upward import confined to internal/backend/run_harmonyos.go
+	// and verify that HarmonyOS app and test-host layer checks catch it while
+	// plain web and mini-program variants do not select that file.
+	runHarmonyPath := filepath.Join(backendDir, "run_harmonyos.go")
+	orig, ok := snap.files[runHarmonyPath]
+	if !ok {
+		t.Fatalf("snapshot missing %s", runHarmonyPath)
+	}
+	forbidden := modulePath + "/ui"
+	mutated := bytes.Replace(orig,
+		[]byte(`"`+harmonyPkg+`"`),
+		[]byte(`"`+harmonyPkg+"\"\n\t_ \""+forbidden+`"`),
+		1,
+	)
+	if bytes.Equal(orig, mutated) {
+		t.Fatalf("failed to inject forbidden import into %s", runHarmonyPath)
+	}
+	mutatedSnap := &moduleSnapshot{
+		dirs:    snap.dirs,
+		entries: snap.entries,
+		files:   maps.Clone(snap.files),
+	}
+	mutatedSnap.files[runHarmonyPath] = mutated
+
+	for _, unaffected := range []string{"", "nsgominiprogram,nsgo_noshader"} {
+		p := mustImport(mutatedSnap, backendDir, backendPkg, unaffected)
+		if violations := layerViolations(p, unaffected); len(violations) > 0 {
+			t.Errorf("variant %q unexpectedly saw violation confined to run_harmonyos.go: %v", unaffected, violations)
+		}
+	}
+	wantViolation := fmt.Sprintf("%s imports %s across layers", backendPkg, forbidden)
+	for _, tags := range []string{"nsgoharmony", "nsgotest,nsgoharmony"} {
+		p := mustImport(mutatedSnap, backendDir, backendPkg, tags)
+		violations := layerViolations(p, tags)
+		if !slices.Contains(violations, wantViolation) {
+			t.Errorf("harmonyos (%q) layerViolations = %v, want %q", tags, violations, wantViolation)
+		}
+	}
+}
+
+func fileBuildConstraint(data []byte) (constraint.Expr, error) {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "package ") {
+			break
+		}
+		if constraint.IsGoBuild(trimmed) {
+			return constraint.Parse(trimmed)
+		}
+	}
+	return nil, nil
+}
+
+func collectConstraintTags(expr constraint.Expr, out map[string]bool) {
+	switch e := expr.(type) {
+	case *constraint.TagExpr:
+		out[e.Tag] = true
+	case *constraint.NotExpr:
+		collectConstraintTags(e.X, out)
+	case *constraint.AndExpr:
+		collectConstraintTags(e.X, out)
+		collectConstraintTags(e.Y, out)
+	case *constraint.OrExpr:
+		collectConstraintTags(e.X, out)
+		collectConstraintTags(e.Y, out)
+	}
+}
+
+func isStandardBuildTag(tag string) bool {
+	switch tag {
+	case "aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux", "nacl", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos",
+		"386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le", "riscv64", "s390x", "sparc64", "wasm",
+		"unix", "cgo", "gc", "gccgo":
+		return true
+	}
+	return strings.HasPrefix(tag, "go1.")
 }
