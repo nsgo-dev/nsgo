@@ -114,13 +114,46 @@ func (s *State) selectedPath() string {
 	return ""
 }
 
-// selectPath selects the entry of path, none when empty.
+// clearSelection drops any selected entry and clears the list's cursor.
+func (s *State) clearSelection() {
+	s.selected.Clear()
+	s.selected.SetCursor(nil)
+}
+
+// selectPath selects the entry of path if it is visible, none otherwise.
 func (s *State) selectPath(path string) {
-	if path == "" {
-		s.selected.Clear()
+	if _, ok := visibleEntry(s.folder.GetUntracked().Entries, s.hidden.GetUntracked(), path); !ok {
+		s.clearSelection()
 		return
 	}
 	s.selected.Set(path)
+}
+
+// pruneSelection clears a selection or cursor hidden by the current filter.
+func (s *State) pruneSelection() {
+	folder := s.folder.GetUntracked()
+	showHidden := s.hidden.GetUntracked()
+	if id := s.selectedPath(); id != "" {
+		if _, ok := visibleEntry(folder.Entries, showHidden, id); !ok {
+			s.clearSelection()
+			return
+		}
+	}
+	if cur, ok := s.selected.Cursor().(string); ok && cur != "" {
+		if _, ok := visibleEntry(folder.Entries, showHidden, cur); !ok {
+			s.selected.SetCursor(nil)
+		}
+	}
+}
+
+// toggleHidden switches whether hidden entries are shown and clears a
+// selection the filter hides.
+func (s *State) toggleHidden() {
+	show := !s.hidden.GetUntracked()
+	s.hidden.Set(show)
+	if !show {
+		s.pruneSelection()
+	}
 }
 
 // Open lists path, the starting folder when empty.
@@ -150,11 +183,25 @@ func (s *State) load(path, reveal string) {
 	})
 }
 
+// visibleEntry returns the entry of path when the visibility filter allows it.
+func visibleEntry(entries []Entry, showHidden bool, path string) (Entry, bool) {
+	if path == "" {
+		return Entry{}, false
+	}
+	for _, e := range entries {
+		if e.Path == path && (!e.Hidden || showHidden) {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
 // entries are the folder's entries ShowHidden allows.
 func (s *State) entries() []Entry {
+	showHidden := s.hidden.Get()
 	var shown []Entry
 	for _, e := range s.folder.Get().Entries {
-		if !e.Hidden || s.hidden.Get() {
+		if !e.Hidden || showHidden {
 			shown = append(shown, e)
 		}
 	}
@@ -168,26 +215,23 @@ func (p Dialog) chosen() (string, bool) {
 	if s.loading.Get() || s.failure.Get() != "" || folder.Path == "" {
 		return "", false
 	}
-	if id := s.selectedPath(); id != "" {
-		for _, e := range folder.Entries {
-			if e.Path == id && (e.Dir || p.Files) {
-				return e.Path, true
-			}
-		}
+	if e, ok := visibleEntry(folder.Entries, s.hidden.Get(), s.selectedPath()); ok && (e.Dir || p.Files) {
+		return e.Path, true
 	}
 	return folder.Path, !p.Files
 }
 
-// copied is the path copying takes: the selected entry's, or else the
+// copied is the path copying takes: the selected visible entry's, or else the
 // folder's.
 func (s *State) copied() string {
-	if id := s.selectedPath(); id != "" {
-		return id
-	}
 	if s.loading.GetUntracked() || s.failure.GetUntracked() != "" {
 		return ""
 	}
-	return s.folder.GetUntracked().Path
+	folder := s.folder.GetUntracked()
+	if e, ok := visibleEntry(folder.Entries, s.hidden.GetUntracked(), s.selectedPath()); ok {
+		return e.Path
+	}
+	return folder.Path
 }
 
 // Dialog shows the picker in a modal dialog while Open. Choosing closes it
@@ -238,7 +282,7 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 	}
 	return ui.Dialog{Open: p.Open, OnOpenChange: func(open bool, _ base.Reason) { p.OnOpen(open) }, OnClose: p.OnClose, Label: p.Labels.Title, TestID: p.TestID, Bare: true,
 		Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-			cx.OnKey("mod+shift+.", func() { s.hidden.Set(!s.hidden.GetUntracked()) })
+			cx.OnKey("mod+shift+.", s.toggleHidden)
 			if p.Labels.CopyPath != "" {
 				cx.OnKey("mod+c", func() {
 					if path := s.copied(); !s.editing.GetUntracked() && path != "" {
@@ -300,7 +344,7 @@ func (p Dialog) header(cx *core.Scope, closeIt func()) core.Node {
 	}
 	children := []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Margin: core.Edges{Right: 4}}, Children: []core.Node{address}},
-		ui.IconButton{Icon: lucide.Eye, Label: p.Labels.Hidden, Size: 28, Selected: s.hidden.Get, OnPress: func() { s.hidden.Set(!s.hidden.GetUntracked()) }},
+		ui.IconButton{Icon: lucide.Eye, Label: p.Labels.Hidden, Size: 28, Selected: s.hidden.Get, OnPress: s.toggleHidden},
 		views(Icons, lucide.LayoutGrid, p.Labels.Icons), views(List, lucide.List, p.Labels.List),
 	}
 	if p.Choose == nil {

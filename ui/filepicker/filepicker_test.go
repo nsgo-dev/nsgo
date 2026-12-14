@@ -186,3 +186,258 @@ func TestDialogShortcutsFollowAppleKeys(t *testing.T) {
 		})
 	}
 }
+
+// TestHidingHiddenEntriesClearsInvisibleSelection verifies that hiding hidden
+// entries via either the keyboard shortcut or the header button clears a
+// selection that disappears while keeping a visible selection intact, in both
+// list and icon views and in folder and file modes.
+func TestHidingHiddenEntriesClearsInvisibleSelection(t *testing.T) {
+	linuxEnv := core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"}
+	views := []struct {
+		name string
+		mode ViewMode
+	}{
+		{name: "list", mode: List},
+		{name: "icons", mode: Icons},
+	}
+	toggles := []struct {
+		name string
+		run  func(*nsgotest.App)
+	}{
+		{name: "shortcut", run: func(app *nsgotest.App) { app.Key("ctrl+shift+.") }},
+		{name: "button", run: func(app *nsgotest.App) { app.Press("label:Show Hidden") }},
+	}
+
+	start := func(t *testing.T, view ViewMode, files bool) (*nsgotest.App, *State, *string) {
+		t.Helper()
+		var state *State
+		var chosen string
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			state = NewState(cx, view, true, 0)
+			state.Load = func(path string, done func(Folder, error)) {
+				done(Folder{
+					Path: "/work",
+					Entries: []Entry{
+						{Name: "src", Path: "/work/src", Dir: true},
+						{Name: ".git", Path: "/work/.git", Dir: true, Hidden: true},
+						{Name: "readme.md", Path: "/work/readme.md"},
+						{Name: ".env", Path: "/work/.env", Hidden: true},
+					},
+				}, nil)
+			}
+			state.Open("")
+			return Dialog{
+				State:  state,
+				Open:   func() bool { return true },
+				OnOpen: func(bool) {},
+				Files:  files,
+				Labels: Labels{
+					Empty:    "Empty",
+					Hidden:   "Show Hidden",
+					Choose:   "Choose",
+					Cancel:   "Cancel",
+					CopyPath: "Copy Path",
+				},
+				Choose: func(path string) { chosen = path },
+			}
+		}, nsgotest.Size(1000, 800), nsgotest.Environment(linuxEnv))
+		app.Settle()
+		return app, state, &chosen
+	}
+
+	for _, view := range views {
+		for _, toggle := range toggles {
+			t.Run("folder-hidden-"+view.name+"-"+toggle.name, func(t *testing.T) {
+				app, state, chosen := start(t, view.mode, false)
+
+				app.Press("filepicker-entry-.git")
+				if got := state.selectedPath(); got != "/work/.git" {
+					t.Fatalf("selectedPath = %q, want /work/.git", got)
+				}
+
+				toggle.run(app)
+				app.Settle()
+				if state.ShowHidden() || app.Exists("filepicker-entry-.git") {
+					t.Fatalf("hidden entry still shown (showHidden=%v)", state.ShowHidden())
+				}
+				if got := state.selectedPath(); got != "" {
+					t.Fatalf("selectedPath after hide = %q, want empty", got)
+				}
+				if cur := state.selected.Cursor(); cur != nil {
+					t.Fatalf("selection cursor after hide = %v, want nil", cur)
+				}
+
+				app.Key("ctrl+c")
+				if app.Clipboard != "/work" {
+					t.Fatalf("ctrl+c copied %q, want /work", app.Clipboard)
+				}
+				if !app.Enabled("filepicker-choose") {
+					t.Fatal("Choose disabled in folder mode")
+				}
+				app.Press("filepicker-choose")
+				if *chosen != "/work" {
+					t.Fatalf("Choose returned %q, want /work", *chosen)
+				}
+
+				// Showing hidden entries again does not resurrect the cleared selection.
+				toggle.run(app)
+				app.Settle()
+				if got := state.selectedPath(); got != "" {
+					t.Fatalf("selectedPath after reshow = %q, want empty", got)
+				}
+				if cur := state.selected.Cursor(); cur != nil {
+					t.Fatalf("selection cursor after reshow = %v, want nil", cur)
+				}
+			})
+
+			t.Run("folder-visible-"+view.name+"-"+toggle.name, func(t *testing.T) {
+				app, state, chosen := start(t, view.mode, false)
+
+				app.Press("filepicker-entry-src")
+				if got := state.selectedPath(); got != "/work/src" {
+					t.Fatalf("selectedPath = %q, want /work/src", got)
+				}
+
+				toggle.run(app)
+				app.Settle()
+				if state.ShowHidden() {
+					t.Fatal("expected hidden entries to be off")
+				}
+				if got := state.selectedPath(); got != "/work/src" {
+					t.Fatalf("visible selection lost after hide: got %q, want /work/src", got)
+				}
+
+				app.Key("ctrl+c")
+				if app.Clipboard != "/work/src" {
+					t.Fatalf("ctrl+c copied %q, want /work/src", app.Clipboard)
+				}
+				app.Press("filepicker-choose")
+				if *chosen != "/work/src" {
+					t.Fatalf("Choose returned %q, want /work/src", *chosen)
+				}
+			})
+
+			t.Run("file-hidden-"+view.name+"-"+toggle.name, func(t *testing.T) {
+				app, state, chosen := start(t, view.mode, true)
+
+				app.Press("filepicker-entry-.env")
+				if got := state.selectedPath(); got != "/work/.env" {
+					t.Fatalf("selectedPath = %q, want /work/.env", got)
+				}
+				if !app.Enabled("filepicker-choose") {
+					t.Fatal("Choose disabled with hidden file selected")
+				}
+
+				toggle.run(app)
+				app.Settle()
+				if state.ShowHidden() || app.Exists("filepicker-entry-.env") {
+					t.Fatalf("hidden file still shown (showHidden=%v)", state.ShowHidden())
+				}
+				if got := state.selectedPath(); got != "" {
+					t.Fatalf("selectedPath after hide = %q, want empty", got)
+				}
+				if app.Enabled("filepicker-choose") {
+					t.Fatal("Choose stayed enabled after hiding the selected file")
+				}
+
+				app.Key("ctrl+c")
+				if app.Clipboard != "/work" {
+					t.Fatalf("ctrl+c copied %q, want /work", app.Clipboard)
+				}
+
+				// Selecting a visible file re-enables Choose and updates Copy Path.
+				app.Press("filepicker-entry-readme.md")
+				app.Settle()
+				if !app.Enabled("filepicker-choose") {
+					t.Fatal("Choose stayed disabled after selecting a visible file")
+				}
+				app.Key("ctrl+c")
+				if app.Clipboard != "/work/readme.md" {
+					t.Fatalf("ctrl+c copied %q, want /work/readme.md", app.Clipboard)
+				}
+				app.Press("filepicker-choose")
+				if *chosen != "/work/readme.md" {
+					t.Fatalf("Choose returned %q, want /work/readme.md", *chosen)
+				}
+			})
+
+			t.Run("file-visible-"+view.name+"-"+toggle.name, func(t *testing.T) {
+				app, state, chosen := start(t, view.mode, true)
+
+				app.Press("filepicker-entry-readme.md")
+				if got := state.selectedPath(); got != "/work/readme.md" {
+					t.Fatalf("selectedPath = %q, want /work/readme.md", got)
+				}
+
+				toggle.run(app)
+				app.Settle()
+				if got := state.selectedPath(); got != "/work/readme.md" {
+					t.Fatalf("visible file selection lost after hide: got %q, want /work/readme.md", got)
+				}
+				if !app.Enabled("filepicker-choose") {
+					t.Fatal("Choose disabled with visible file still selected")
+				}
+
+				app.Key("ctrl+c")
+				if app.Clipboard != "/work/readme.md" {
+					t.Fatalf("ctrl+c copied %q, want /work/readme.md", app.Clipboard)
+				}
+				app.Press("filepicker-choose")
+				if *chosen != "/work/readme.md" {
+					t.Fatalf("Choose returned %q, want /work/readme.md", *chosen)
+				}
+			})
+		}
+	}
+}
+
+// TestBreadcrumbRevealIgnoresHiddenEntry verifies that navigating to a parent
+// folder from inside a hidden folder does not leave that hidden folder selected
+// while hidden entries are off.
+func TestBreadcrumbRevealIgnoresHiddenEntry(t *testing.T) {
+	var state *State
+	var chosen string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = NewState(cx, List, false, 0)
+		state.Load = func(path string, done func(Folder, error)) {
+			if path == "/work" {
+				done(Folder{
+					Path:  "/work",
+					Trail: []Crumb{{Name: "work", Path: "/work"}},
+					Entries: []Entry{
+						{Name: "src", Path: "/work/src", Dir: true},
+						{Name: ".git", Path: "/work/.git", Dir: true, Hidden: true},
+					},
+				}, nil)
+				return
+			}
+			done(Folder{
+				Path:  "/work/.git",
+				Trail: []Crumb{{Name: "work", Path: "/work"}, {Name: ".git", Path: "/work/.git"}},
+			}, nil)
+		}
+		state.Open("/work/.git")
+		return Dialog{
+			State:  state,
+			Open:   func() bool { return true },
+			OnOpen: func(bool) {},
+			Labels: Labels{Empty: "Empty", Address: "Address", Choose: "Choose", CopyPath: "Copy Path"},
+			Choose: func(path string) { chosen = path },
+		}
+	}, nsgotest.Size(1000, 800), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"}))
+	app.Settle()
+
+	app.Press("label:work")
+	app.Settle()
+	if got := state.selectedPath(); got != "" {
+		t.Fatalf("selectedPath = %q, want empty when revealed entry is hidden", got)
+	}
+	app.Key("ctrl+c")
+	if app.Clipboard != "/work" {
+		t.Fatalf("ctrl+c copied %q, want /work", app.Clipboard)
+	}
+	app.Press("filepicker-choose")
+	if chosen != "/work" {
+		t.Fatalf("Choose returned %q, want /work", chosen)
+	}
+}
