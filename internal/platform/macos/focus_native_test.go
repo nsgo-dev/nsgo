@@ -179,3 +179,172 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestFocusWithinShortcutAfterRTLInputAndModalDismiss reproduces #4264 on a
+// live macOS window: a single-line input whose WritingAuto direction flips to
+// RTL on focus (as base/richeditor's hidden sink does for Arabic text) must
+// keep its native field editor across ItemInput so opening and dismissing a
+// modal blurs and restores focus cleanly and FocusWithin shortcuts still win
+// over competing KeyAlways bindings.
+func TestFocusWithinShortcutAfterRTLInputAndModalDismiss(t *testing.T) {
+	if os.Getenv("NSGO_TEST_FOCUS_PROCESS") != t.Name() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_FOCUS_PROCESS="+t.Name(), "HOME="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
+	const title = "nsgo-rtl-focuswithin"
+	done := make(chan error, 1)
+	go func() {
+		var live *surface
+		wait := func(want string) error {
+			deadline := time.Now().Add(5 * time.Second)
+			last := ""
+			for time.Now().Before(deadline) {
+				var got string
+				apple.OnMain(func() {
+					for s := range surfaces {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+							live = s
+							break
+						}
+					}
+					if live != nil {
+						got = apple.GoString(live.window.Send(sel("title")))
+					}
+				})
+				barrier := make(chan struct{})
+				apple.OnMain(func() { close(barrier) })
+				<-barrier
+				last = got
+				if got == want {
+					return nil
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			return fmt.Errorf("window did not reach %q, got %q", want, last)
+		}
+		matchKey := func(name string) {
+			apple.OnMain(func() {
+				if live == nil {
+					finish()
+					return
+				}
+				if id, ok := live.keyMatcher.Match([]string{name}, live.focusKeyUse(), false, time.Now()); ok && id != 0 {
+					live.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+				}
+			})
+		}
+		check := func() error {
+			// Initial state: en, unfocused.
+			if err := wait(title + "|en|0|0|none"); err != nil {
+				return err
+			}
+			// Switch locale to Arabic (rebuilds Dynamic + rebinds area ref) and focus sink.
+			matchKey("mod+1")
+			if err := wait(title + "|ar|1|0|none"); err != nil {
+				return err
+			}
+			// Open modal with AutoFocus input; sink must blur cleanly.
+			matchKey("mod+2")
+			if err := wait(title + "|ar|0|1|none"); err != nil {
+				return err
+			}
+			// Dismiss modal; modalGone must restore native focus to the RTL sink.
+			matchKey("mod+3")
+			if err := wait(title + "|ar|1|0|none"); err != nil {
+				return err
+			}
+			// Press mod+/ through the real macOS keymap; FocusWithin(&area) must win over the competing KeyAlways binding.
+			matchKey("mod+/")
+			return wait(title + "|ar|1|0|local")
+		}
+		err := check()
+		done <- err
+		matchKey("mod+q")
+	}()
+	onMain(func() {
+		Run(core.AppRoot(func(cx *core.Scope) {
+			cx.SetMainView(func(cx *core.Scope) core.Node {
+				cx.SetLocale("en")
+				var area, sinkRef core.Ref
+				sinkText := core.NewSignal(cx, "")
+				sinkFocused := core.NewSignal(cx, false)
+				modalFocused := core.NewSignal(cx, false)
+				modalOpen := core.NewSignal(cx, false)
+				hit := core.NewSignal(cx, "none")
+
+				cx.Effect(func() {
+					loc := cx.Env().Locale()
+					if loc == "" {
+						loc = "en"
+					}
+					sf, mf := 0, 0
+					if sinkFocused.Get() {
+						sf = 1
+					}
+					if modalFocused.Get() {
+						mf = 1
+					}
+					cx.SetTitle(fmt.Sprintf("%s|%s|%d|%d|%s", title, loc, sf, mf, hit.Get()))
+				})
+
+				cx.OnKeyWith("mod+1", core.KeyOptions{When: core.KeyAlways}, func() {
+					cx.SetLocale("ar")
+					cx.Post(sinkRef.Focus)
+				})
+				cx.OnKeyWith("mod+2", core.KeyOptions{When: core.KeyAlways}, func() {
+					modalOpen.Set(true)
+				})
+				cx.OnKeyWith("mod+3", core.KeyOptions{When: core.KeyAlways, OverModals: true}, func() {
+					modalOpen.Set(false)
+				})
+				cx.OnKeyWith("mod+/", core.KeyOptions{When: core.KeyAlways}, func() { hit.Set("global") })
+				cx.OnKeyWith("mod+/", core.KeyOptions{When: core.KeyAlways, FocusWithin: &area}, func() { hit.Set("local") })
+				cx.OnKeyWith("mod+q", core.KeyOptions{When: core.KeyAlways, OverModals: true}, cx.Quit)
+
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					_ = cx.Env().Locale()
+					return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
+						core.View{Ref: &area, Style: core.Style{Width: core.Pt(300), Height: core.Pt(100), WritingDirection: core.WritingAuto}, Children: []core.Node{
+							core.Input{
+								Ref: &sinkRef, TestID: "sink", Value: sinkText.Get,
+								Style: core.Style{Width: core.Pt(200), Height: core.Pt(32), WritingDirection: core.WritingAuto},
+								OnFocus: func() {
+									sinkFocused.Set(true)
+									// Populate Arabic text on focus so WritingAuto flips RTL false->true while focused.
+									sinkText.Set("دليل Markdown")
+								},
+								OnBlur: func() {
+									sinkFocused.Set(false)
+									sinkText.Set("")
+								},
+							},
+							core.Show{When: sinkFocused.Get, Then: func(cx *core.Scope) core.Node {
+								cx.OnKeyWith("mod+/", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { hit.Set("editor") })
+								return nil
+							}},
+						}},
+						core.Show{When: modalOpen.Get, Then: func(*core.Scope) core.Node {
+							return core.Modal{Children: []core.Node{
+								core.Input{
+									TestID: "modal-input", AutoFocus: true,
+									Style:   core.Style{Width: core.Pt(200), Height: core.Pt(32)},
+									OnFocus: func() { modalFocused.Set(true) },
+									OnBlur:  func() { modalFocused.Set(false) },
+								},
+							}}
+						}},
+					}}
+				})
+			})
+		}), Options{Title: title, Width: 300, Height: 200})
+	})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -533,14 +533,26 @@ func (in *input) styleLines() {
 	in.setLineStyle(objc.ID(font), nsColor(c.Style.Color), c.Style.LineHeight, nsTextAlignment(c.Style.Align, c.Style.RTL), c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL)
 }
 
-// restyleField gives a field's text its language and letter spacing again once editing ends, as the field takes the field editor's text without them.
+// restyleField applies deferred alignment and writing direction and gives a field's text its language and letter spacing again once editing ends, as the field takes the field editor's text without them.
 func (in *input) restyleField() {
 	c := &in.fs.Config
-	if in.multiline || in.masked || (c.Style.Font.Language == "" && c.Style.LetterSpacing == 0) || in.editor() != 0 {
+	if in.multiline || in.editor() != 0 {
+		return
+	}
+	align := nsTextAlignment(c.Style.Align, c.Style.RTL)
+	if objc.Send[int](in.field, sel("alignment")) != align {
+		in.field.Send(selSetAlignment, align)
+	}
+	writing := nsWritingDirection(c.Style.RTL)
+	cell := in.field.Send(sel("cell"))
+	if objc.Send[int](cell, sel("baseWritingDirection")) != writing {
+		cell.Send(selSetWritingDirection, writing)
+	}
+	if in.masked || (c.Style.Font.Language == "" && c.Style.LetterSpacing == 0) {
 		return
 	}
 	if cur := apple.GoString(in.field.Send(selStringValue)); cur != "" {
-		setFieldText(in.field, cur, in.field.Send(sel("font")), in.field.Send(sel("textColor")), nsTextAlignment(c.Style.Align, c.Style.RTL), c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, false)
+		setFieldText(in.field, cur, in.field.Send(sel("font")), in.field.Send(sel("textColor")), align, c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, false)
 	}
 }
 
@@ -1018,8 +1030,14 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 }
 
 func (in *input) unfocus() {
-	if w := in.field.Send(selWindow); w != 0 && in.focused {
+	if !in.focused {
+		return
+	}
+	if w := in.field.Send(selWindow); w != 0 {
 		w.Send(selMakeFirstResponer, objc.ID(0))
+	}
+	if in.focused && !in.stillEditing() {
+		in.focusChanged(false)
 	}
 }
 
@@ -1028,8 +1046,13 @@ func (in *input) unfocus() {
 // the focus.
 func (in *input) focus() {
 	w := in.field.Send(selWindow)
-	if w == 0 || in.focused {
+	if w == 0 || in.focused && in.stillEditing() {
 		return
+	}
+	if in.focused {
+		// AppKit ended editing without notifying controlTextDidEndEditing:;
+		// clear the stale state so becomeFirstResponder reports EventFocus.
+		in.focused = false
 	}
 	pending := in.pendingSelection != nil
 	if p := overlayPanelOfWindow(w); p != nil {
@@ -1170,13 +1193,16 @@ func (v *view) configure(c *driver.InputConfig) {
 		}
 		v.setEditor(c.Multiline, c.Masked)
 		in.fs.Config = *c
-		if focused {
+		if focused && !c.Disabled {
 			in.focus()
 		}
 	}
 	if c.Disabled || c.Readonly {
 		// Commit any active composition before the editor stops taking edits.
 		in.commitMarked(in.editor())
+	}
+	if c.Disabled && in.focused {
+		in.unfocus()
 	}
 	in.fs.Config = *c
 	font := apple.Font(c.Style.Font)
@@ -1185,9 +1211,9 @@ func (v *view) configure(c *driver.InputConfig) {
 	lang := c.Style.Font.Language
 	in.field.Send(selSetFont, objc.ID(font))
 	in.field.Send(selSetTextColor, nsColor(c.Style.Color))
-	in.field.Send(selSetAlignment, align)
 	in.field.Send(selSetEditable, !c.Readonly && !c.Disabled)
 	if in.multiline {
+		in.field.Send(selSetAlignment, align)
 		in.host.Send(sel("setHasVerticalScroller:"), !c.HideIndicator)
 		in.field.Send(sel("setSelectable:"), !c.Disabled)
 		// The inset's halves sum each axis's padding; textContainerOrigin
@@ -1201,10 +1227,21 @@ func (v *view) configure(c *driver.InputConfig) {
 		setPlaceholderLabel(in.label, c.Placeholder, objc.ID(font), placeholderColor(c), align, c.Style.LineHeight, lang, c.Style.LetterSpacing, c.Style.RTL)
 		in.setLineStyle(objc.ID(font), nsColor(c.Style.Color), c.Style.LineHeight, align, lang, c.Style.LetterSpacing, c.Style.RTL)
 	} else {
+		// NSControl/NSCell's setAlignment: and setBaseWritingDirection: abort
+		// an active field editor when they change, silently dropping first
+		// responder without controlTextDidEndEditing:. Update the field editor
+		// below while editing and apply them to the field/cell in restyleField
+		// once editing ends.
+		editing := in.field.Send(selCurrentEditor) != 0
+		if !editing {
+			in.field.Send(selSetAlignment, align)
+		}
 		in.field.Send(selSetEnabled, !c.Disabled)
 		// A read-only field still selects and copies: turning editing off turns selecting off with it, and the field editor of a field being edited keeps what it had.
 		in.field.Send(sel("setSelectable:"), !c.Disabled)
-		in.field.Send(sel("cell")).Send(selSetWritingDirection, writing)
+		if !editing {
+			in.field.Send(sel("cell")).Send(selSetWritingDirection, writing)
+		}
 		setPlaceholder(in.field, c.Placeholder, objc.ID(font), placeholderColor(c), align, lang, c.Style.LetterSpacing, c.Style.RTL)
 		if e := in.field.Send(selCurrentEditor); e != 0 {
 			e.Send(selSetEditable, !c.Readonly && !c.Disabled)

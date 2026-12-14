@@ -882,3 +882,258 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 		s.delete(v, false)
 	})
 }
+
+// TestFocusedInputConfigureKeepsFocus verifies that reconfiguring a focused
+// single-line NSTextField or NSSecureTextField (notably changing RTL writing
+// direction or text alignment) keeps its active field editor and applies the
+// deferred control alignment/direction once editing ends, while disabling a
+// focused single-line or multiline input blurs it cleanly (#4264).
+func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*driver.InputConfig)
+	}{
+		{"rtl", func(c *driver.InputConfig) { c.Style.RTL = true }},
+		{"align-center", func(c *driver.InputConfig) { c.Style.Align = driver.TextAlignCenter }},
+		{"align-end", func(c *driver.InputConfig) { c.Style.Align = driver.TextAlignEnd }},
+		{"font-size", func(c *driver.InputConfig) { c.Style.Font.Size = 20 }},
+		{"color", func(c *driver.InputConfig) { c.Style.Color = driver.RGB(0x224466) }},
+		{"placeholder", func(c *driver.InputConfig) { c.Placeholder = "Search" }},
+		{"readonly", func(c *driver.InputConfig) { c.Readonly = true }},
+		{"autocomplete", func(c *driver.InputConfig) { c.AutoComplete = driver.AutoCompleteEmail }},
+		{"language", func(c *driver.InputConfig) { c.Style.Font.Language = "ar" }},
+		{"letter-spacing", func(c *driver.InputConfig) { c.Style.LetterSpacing = 2 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			onMain(func() {
+				loadAppKit()
+				window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+					apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+				window.Send(sel("setReleasedWhenClosed:"), false)
+				defer window.Send(selRelease)
+				root := window.Send(sel("contentView"))
+
+				s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+				v := s.create(driver.KindInput, 1)
+				s.views[v.id] = v
+				v.input.fs.Dispatch = func(driver.Event) {}
+				root.Send(selAddSubview, v.native)
+				v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+				cfg := driver.InputConfig{
+					Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+					Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+				}
+				v.configure(&cfg)
+				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				v.input.focus()
+				if !v.input.stillEditing() || !v.input.focused {
+					t.Fatalf("did not start focused: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
+				}
+
+				tc.mutate(&cfg)
+				v.configure(&cfg)
+				if !v.input.stillEditing() || !v.input.focused {
+					t.Fatalf("configure(%s) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
+						tc.name, v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+				}
+				wantAlign := nsTextAlignment(cfg.Style.Align, cfg.Style.RTL)
+				if got := objc.Send[int](v.input.editor(), sel("alignment")); got != wantAlign {
+					t.Errorf("configure(%s) editor alignment = %d, want %d", tc.name, got, wantAlign)
+				}
+
+				window.Send(selMakeFirstResponer, objc.ID(0))
+				if got := objc.Send[int](v.input.field, sel("alignment")); got != wantAlign {
+					t.Errorf("configure(%s) field alignment after blur = %d, want %d", tc.name, got, wantAlign)
+				}
+				wantWriting := nsWritingDirection(cfg.Style.RTL)
+				if got := objc.Send[int](v.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != wantWriting {
+					t.Errorf("configure(%s) cell baseWritingDirection after blur = %d, want %d", tc.name, got, wantWriting)
+				}
+				s.delete(v, false)
+			})
+		})
+	}
+
+	t.Run("disabled-blurs", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+			v := s.create(driver.KindInput, 1)
+			s.views[v.id] = v
+			v.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, v.native)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			cfg := driver.InputConfig{
+				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+			}
+			v.configure(&cfg)
+			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			v.input.focus()
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Fatalf("did not start focused")
+			}
+			cfg.Disabled = true
+			v.configure(&cfg)
+			if v.input.stillEditing() || v.input.focused {
+				t.Errorf("configure(Disabled=true): stillEditing=%v focused=%v (want both false)", v.input.stillEditing(), v.input.focused)
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(v, false)
+		})
+	})
+
+	t.Run("directTree-rtl", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+			v := s.create(driver.KindInput, 1)
+			s.views[v.id] = v
+			v.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, v.native)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			cfg := driver.InputConfig{
+				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+			}
+			v.configure(&cfg)
+			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			v.input.focus()
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Fatalf("did not start focused")
+			}
+			s.rtl, s.directed = true, true
+			s.directTree(s.native)
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Errorf("directTree(RTL) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
+					v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(v, false)
+		})
+	})
+
+	t.Run("masked-rtl", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+			v := s.create(driver.KindInput, 1)
+			s.views[v.id] = v
+			v.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, v.native)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			cfg := driver.InputConfig{
+				Masked:  true,
+				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+			}
+			v.configure(&cfg)
+			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			v.input.focus()
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Fatalf("did not start focused")
+			}
+			cfg.Style.RTL = true
+			v.configure(&cfg)
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Fatalf("masked configure(rtl) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
+					v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			if got := objc.Send[int](v.input.field, sel("alignment")); got != nsAlignRight {
+				t.Errorf("masked field alignment after blur = %d, want %d", got, nsAlignRight)
+			}
+			if got := objc.Send[int](v.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != writingRTL {
+				t.Errorf("masked cell baseWritingDirection after blur = %d, want %d", got, writingRTL)
+			}
+			s.delete(v, false)
+		})
+	})
+
+	t.Run("multiline-disabled-blurs", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+			v := s.create(driver.KindInput, 1)
+			s.views[v.id] = v
+			v.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, v.native)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 80))
+			cfg := driver.InputConfig{
+				Multiline: true,
+				Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content:   driver.Bounds{Size: driver.Size{Width: 240, Height: 80}},
+			}
+			v.configure(&cfg)
+			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			v.input.focus()
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Fatalf("did not start focused")
+			}
+			cfg.Disabled = true
+			v.configure(&cfg)
+			if v.input.stillEditing() || v.input.focused {
+				t.Errorf("multiline configure(Disabled=true): stillEditing=%v focused=%v (want both false)", v.input.stillEditing(), v.input.focused)
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(v, false)
+		})
+	})
+
+	t.Run("focus-recovers-stale-flag", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+			v := s.create(driver.KindInput, 1)
+			s.views[v.id] = v
+			v.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, v.native)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			cfg := driver.InputConfig{
+				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+			}
+			v.configure(&cfg)
+			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			// Simulate a stale focused flag when AppKit has already dropped first responder.
+			v.input.focused = true
+			v.input.focus()
+			if !v.input.stillEditing() || !v.input.focused {
+				t.Errorf("focus() did not recover from stale focused flag: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(v, false)
+		})
+	})
+}
