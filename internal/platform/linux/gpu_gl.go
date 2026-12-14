@@ -1374,6 +1374,7 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 		if err != nil || len(packed) == 0 {
 			return nil
 		}
+		c.flushComputeBarrier()
 		c.gl.BindTexture(t.target, t.glID)
 		switch t.dim {
 		case driver.GPUDimCube:
@@ -1429,6 +1430,7 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 		if len(pixels) == 0 {
 			return nil
 		}
+		c.flushComputeBarrier()
 		c.gl.BindTexture(t.target, t.glID)
 		c.gl.PixelStorei(gpuGLUnpackAlignment, 1)
 		c.gl.PixelStorei(gpuGLUnpackRowLength, rowLen)
@@ -1448,6 +1450,7 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 	if len(pixels) == 0 {
 		return nil
 	}
+	c.flushComputeBarrier()
 	c.gl.BindTexture(t.target, t.glID)
 	c.gl.PixelStorei(gpuGLUnpackAlignment, 1)
 	c.gl.PixelStorei(gpuGLUnpackRowLength, rowLen)

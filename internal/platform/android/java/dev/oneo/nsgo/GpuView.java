@@ -1191,6 +1191,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                                 }
                             }
                             ByteBuffer buf = ByteBuffer.wrap(packed, packedOff, imageSize).slice();
+                            flushComputeBarrier();
                             GLES30.glBindTexture(tex.target, tex.glId);
                             if (tex.target == GLES30.GL_TEXTURE_2D_ARRAY) {
                                 GLES30.glCompressedTexSubImage3D(tex.target, mipLevel, originX, originY, arrayLayer,
@@ -1229,6 +1230,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                             sliceOff = 0;
                         }
                         ByteBuffer buf = ByteBuffer.wrap(pixels, sliceOff, pixels.length - sliceOff).slice();
+                        flushComputeBarrier();
                         GLES30.glBindTexture(tex.target, tex.glId);
                         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
                         int rowPixels = (bytesPerRow > 0 && bytesPerRow != uploadW * tex.bpp)
@@ -1504,6 +1506,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             sis = new StorageImageSlot[siCount];
             for (int i = 0; i < siCount; i++) {
                 sis[i] = new StorageImageSlot(in.readInt(), in.readInt(), in.readInt(), in.readUnsignedByte());
+            }
+            if (!computeSupported) {
+                emitError(generation, ERR_UNSUPPORTED, "storage bindings in render pipelines require OpenGL ES 3.1");
+                return;
             }
         }
 

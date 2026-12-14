@@ -374,6 +374,36 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
 				t.Fatalf("readbacks = %+v, want %v", rbs, rawDst[3:10])
 			}
 
+			// Verify a subsequent compute dispatch followed by WriteTexture issues a barrier before TexSubImage2D.
+			m.barriers = nil
+			_, errs = ctx.executeFrame(driver.GPUFrame{
+				Passes: []driver.GPUPass{{
+					IsCompute: true,
+					Commands: []driver.GPUCommand{
+						{Kind: driver.GPUCmdSetComputePipeline, ID: 8},
+						{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 7, DynamicOffsets: []uint32{256}},
+						{Kind: driver.GPUCmdDispatch, U0: 1, U1: 1, U2: 1},
+					},
+				}},
+			}, 0, 16, 16)
+			if len(errs) > 0 {
+				t.Fatalf("second compute frame errors: %+v", errs)
+			}
+			_, errs = ctx.executeFrame(driver.GPUFrame{
+				Ops: []driver.GPUResourceOp{{
+					Kind:       driver.GPUOpWriteTexture,
+					ID:         5,
+					Data:       make([]byte, 4*4*4),
+					DataLayout: driver.GPUDataLayout{BytesPerRow: 16},
+				}},
+			}, 0, 16, 16)
+			if len(errs) > 0 {
+				t.Fatalf("writeTexture frame errors: %+v", errs)
+			}
+			if len(m.barriers) != 1 || m.barriers[0] != gpuGLComputeAllBarriers {
+				t.Errorf("writeTexture barriers = %#x, want [%#x]", m.barriers, gpuGLComputeAllBarriers)
+			}
+
 			// Verify destroyAll releases compute pipeline programs.
 			ctx.destroyAll()
 			if len(m.livePrograms) != 0 {

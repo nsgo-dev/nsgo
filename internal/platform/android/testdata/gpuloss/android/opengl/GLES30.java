@@ -208,6 +208,8 @@ public final class GLES30 {
             default: out[off] = 1; break;
         }
     }
+    public static void glGetIntegeri_v(int target, int index, int[] out, int off) { out[off] = 256; }
+    public static void glGetInteger64v(int pname, long[] out, int off) { out[off] = 128L << 20; }
     public static String glGetProgramInfoLog(int p) { return ""; }
     public static void glGetProgramiv(int p, int pname, int[] out, int off) { out[off] = 1; }
     public static String glGetShaderInfoLog(int s) { return ""; }
