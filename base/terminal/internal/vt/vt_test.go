@@ -832,3 +832,36 @@ func TestInBandResizeMode(t *testing.T) {
 		t.Fatalf("disabled resize wrote %q, want empty", out.String())
 	}
 }
+
+func TestMouseShape(t *testing.T) {
+	loadLib(t)
+	term, err := NewTerminal(20, 4, Effects{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := term.MouseShape(); got != MouseShapeText {
+		t.Fatalf("initial MouseShape() = %d, want %d (text)", got, MouseShapeText)
+	}
+	for _, tc := range []struct {
+		name string
+		seq  string
+		want int
+	}{
+		{"pointer", "\x1b]22;pointer\x1b\\", MouseShapePointer},
+		{"empty reset", "\x1b]22;\x1b\\", MouseShapeText},
+		{"wait", "\x1b]22;wait\x1b\\", MouseShapeWait},
+		{"default", "\x1b]22;default\x1b\\", MouseShapeDefault},
+		{"text", "\x1b]22;text\x1b\\", MouseShapeText},
+		{"nwse-resize", "\x1b]22;nwse-resize\x1b\\", MouseShapeNWSEResize},
+		{"unknown preserves current", "\x1b]22;not-a-shape\x1b\\", MouseShapeNWSEResize},
+	} {
+		term.Write([]byte(tc.seq))
+		if got := term.MouseShape(); got != tc.want {
+			t.Fatalf("%s: MouseShape() = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	term.Free()
+	if got := term.MouseShape(); got != MouseShapeText {
+		t.Fatalf("freed terminal MouseShape() = %d, want %d (text)", got, MouseShapeText)
+	}
+}

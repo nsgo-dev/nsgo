@@ -446,11 +446,51 @@ func (t *Terminal) MouseTracking() bool {
 	return t.get(dataMouseTracking, unsafe.Pointer(&v)) == nil && v
 }
 
+// GhosttyMouseShape values returned by Terminal.MouseShape.
+const (
+	MouseShapeDefault = iota
+	MouseShapeContextMenu
+	MouseShapeHelp
+	MouseShapePointer
+	MouseShapeProgress
+	MouseShapeWait
+	MouseShapeCell
+	MouseShapeCrosshair
+	MouseShapeText
+	MouseShapeVerticalText
+	MouseShapeAlias
+	MouseShapeCopy
+	MouseShapeMove
+	MouseShapeNoDrop
+	MouseShapeNotAllowed
+	MouseShapeGrab
+	MouseShapeGrabbing
+	MouseShapeAllScroll
+	MouseShapeColResize
+	MouseShapeRowResize
+	MouseShapeNResize
+	MouseShapeEResize
+	MouseShapeSResize
+	MouseShapeWResize
+	MouseShapeNEResize
+	MouseShapeNWResize
+	MouseShapeSEResize
+	MouseShapeSWResize
+	MouseShapeEWResize
+	MouseShapeNSResize
+	MouseShapeNESWResize
+	MouseShapeNWSEResize
+	MouseShapeZoomIn
+	MouseShapeZoomOut
+)
+
 // MouseShape returns the pointer shape a program asked for (OSC 22), a
 // GhosttyMouseShape.
 func (t *Terminal) MouseShape() int {
 	var v int32
-	t.get(dataMouseShape, unsafe.Pointer(&v))
+	if t.get(dataMouseShape, unsafe.Pointer(&v)) != nil {
+		return MouseShapeText
+	}
 	return int(v)
 }
 

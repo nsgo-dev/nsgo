@@ -265,3 +265,132 @@ func TestWheelStepsPreserveFractionAndDirection(t *testing.T) {
 		}
 	}
 }
+
+func TestMouseShapeCursorMapping(t *testing.T) {
+	if len(mouseShapeCursors) != len(shapeNames) {
+		t.Fatalf("mouseShapeCursors has %d entries, shapeNames has %d", len(mouseShapeCursors), len(shapeNames))
+	}
+	for shape, got := range mouseShapeCursors {
+		if got == core.CursorAuto {
+			t.Errorf("shape %d (%q) mapped to CursorAuto", shape, shapeNames[shape])
+		}
+	}
+	for _, tc := range []struct {
+		shape int
+		want  core.Cursor
+	}{
+		{vt.MouseShapeDefault, core.CursorDefault},
+		{vt.MouseShapeContextMenu, core.CursorDefault},
+		{vt.MouseShapeHelp, core.CursorHelp},
+		{vt.MouseShapePointer, core.CursorPointer},
+		{vt.MouseShapeProgress, core.CursorProgress},
+		{vt.MouseShapeWait, core.CursorWait},
+		{vt.MouseShapeCell, core.CursorCrosshair},
+		{vt.MouseShapeCrosshair, core.CursorCrosshair},
+		{vt.MouseShapeText, core.CursorText},
+		{vt.MouseShapeVerticalText, core.CursorText},
+		{vt.MouseShapeAlias, core.CursorDefault},
+		{vt.MouseShapeCopy, core.CursorDefault},
+		{vt.MouseShapeMove, core.CursorMove},
+		{vt.MouseShapeNoDrop, core.CursorNotAllowed},
+		{vt.MouseShapeNotAllowed, core.CursorNotAllowed},
+		{vt.MouseShapeGrab, core.CursorGrab},
+		{vt.MouseShapeGrabbing, core.CursorGrabbing},
+		{vt.MouseShapeAllScroll, core.CursorMove},
+		{vt.MouseShapeColResize, core.CursorColResize},
+		{vt.MouseShapeRowResize, core.CursorRowResize},
+		{vt.MouseShapeNResize, core.CursorRowResize},
+		{vt.MouseShapeEResize, core.CursorColResize},
+		{vt.MouseShapeSResize, core.CursorRowResize},
+		{vt.MouseShapeWResize, core.CursorColResize},
+		{vt.MouseShapeNEResize, core.CursorNeswResize},
+		{vt.MouseShapeNWResize, core.CursorNwseResize},
+		{vt.MouseShapeSEResize, core.CursorNwseResize},
+		{vt.MouseShapeSWResize, core.CursorNeswResize},
+		{vt.MouseShapeEWResize, core.CursorColResize},
+		{vt.MouseShapeNSResize, core.CursorRowResize},
+		{vt.MouseShapeNESWResize, core.CursorNeswResize},
+		{vt.MouseShapeNWSEResize, core.CursorNwseResize},
+		{vt.MouseShapeZoomIn, core.CursorZoomIn},
+		{vt.MouseShapeZoomOut, core.CursorZoomOut},
+		{-1, core.CursorText},
+		{len(mouseShapeCursors), core.CursorText},
+	} {
+		if got := mouseShapeCursor(tc.shape); got != tc.want {
+			t.Errorf("mouseShapeCursor(%d) = %v, want %v", tc.shape, got, tc.want)
+		}
+	}
+}
+
+func TestViewAppliesOSC22MouseShape(t *testing.T) {
+	app, term, _, ref := mouseApp(t, nil)
+	const screen = "id:terminal-screen"
+	waitCursor := func(want core.Cursor) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool {
+			return app.CursorAt(screen).Cursor == want
+		})
+	}
+
+	id := app.Find(screen).ID
+	waitCursor(core.CursorText)
+
+	// Every OSC 22 shape updates hitView's cursor in place without remounting.
+	for shape, name := range shapeNames {
+		term.Feed([]byte("\x1b]22;" + name + "\x1b\\"))
+		want := mouseShapeCursors[shape]
+		waitCursor(want)
+		if got := app.Find(screen); got.ID != id || got.Style.Cursor != want {
+			t.Fatalf("OSC 22 %q: id=%d (want %d), cursor=%v (want %v)", name, got.ID, id, got.Style.Cursor, want)
+		}
+	}
+
+	// Empty OSC 22 resets the cursor back to text.
+	term.Feed([]byte("\x1b]22;wait\x1b\\"))
+	waitCursor(core.CursorWait)
+	term.Feed([]byte("\x1b]22;\x1b\\"))
+	waitCursor(core.CursorText)
+
+	// Hovered links keep CursorPointer precedence and restore the program's
+	// current shape when leaving the link.
+	term.Feed([]byte("\x1b[Hhttps://example.com plain\x1b]22;wait\x1b\\"))
+	waitCursor(core.CursorWait)
+
+	mods := core.Modifiers{Control: true, Platform: true}
+	move := func(col, row int, held core.Modifiers) {
+		p := mouseAt(app, ref, col, row)
+		app.Post(func() { ref.v.mouseMove(core.MouseEvent{Position: p, Modifiers: held}) })
+		app.Settle()
+	}
+
+	// Plain hover without the link modifier keeps the program's shape.
+	move(2, 0, core.Modifiers{})
+	if got := app.CursorAt(screen).Cursor; got != core.CursorWait {
+		t.Fatalf("plain hover over link: cursor=%v, want %v", got, core.CursorWait)
+	}
+
+	// Armed link hover overrides the program's shape with CursorPointer.
+	move(2, 0, mods)
+	waitCursor(core.CursorPointer)
+
+	// Program shape changes while armed on a link take effect once leaving it.
+	term.Feed([]byte("\x1b]22;crosshair\x1b\\"))
+	app.Settle()
+	if got := app.CursorAt(screen).Cursor; got != core.CursorPointer {
+		t.Fatalf("armed hover after OSC 22 change: cursor=%v, want %v", got, core.CursorPointer)
+	}
+
+	move(22, 0, mods)
+	waitCursor(core.CursorCrosshair)
+
+	// Re-arming and leaving via MouseLeave also restores the program's shape.
+	move(2, 0, mods)
+	waitCursor(core.CursorPointer)
+	app.Post(func() { ref.v.mouseLeave(core.MouseEvent{}) })
+	app.Settle()
+	waitCursor(core.CursorCrosshair)
+
+	if got := app.Find(screen).ID; got != id {
+		t.Fatalf("hitView remounted during OSC 22 updates: id=%d, want %d", got, id)
+	}
+}

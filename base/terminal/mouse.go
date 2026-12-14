@@ -51,27 +51,82 @@ func (v *view) wheelTarget(enabled bool) wheelTarget {
 	return wheelScrollback
 }
 
-// hitView keeps its native identity while mouse modes change. Only a program that needs wheel input installs OnWheel, so the main screen's scrollback retains the platform's native scrolling and inertia.
+// mouseShapeCursors maps GhosttyMouseShape values to core.Cursor. Shapes
+// without a direct core.Cursor take the nearest equivalent.
+var mouseShapeCursors = [...]core.Cursor{
+	vt.MouseShapeDefault:      core.CursorDefault,
+	vt.MouseShapeContextMenu:  core.CursorDefault,
+	vt.MouseShapeHelp:         core.CursorHelp,
+	vt.MouseShapePointer:      core.CursorPointer,
+	vt.MouseShapeProgress:     core.CursorProgress,
+	vt.MouseShapeWait:         core.CursorWait,
+	vt.MouseShapeCell:         core.CursorCrosshair,
+	vt.MouseShapeCrosshair:    core.CursorCrosshair,
+	vt.MouseShapeText:         core.CursorText,
+	vt.MouseShapeVerticalText: core.CursorText,
+	vt.MouseShapeAlias:        core.CursorDefault,
+	vt.MouseShapeCopy:         core.CursorDefault,
+	vt.MouseShapeMove:         core.CursorMove,
+	vt.MouseShapeNoDrop:       core.CursorNotAllowed,
+	vt.MouseShapeNotAllowed:   core.CursorNotAllowed,
+	vt.MouseShapeGrab:         core.CursorGrab,
+	vt.MouseShapeGrabbing:     core.CursorGrabbing,
+	vt.MouseShapeAllScroll:    core.CursorMove,
+	vt.MouseShapeColResize:    core.CursorColResize,
+	vt.MouseShapeRowResize:    core.CursorRowResize,
+	vt.MouseShapeNResize:      core.CursorRowResize,
+	vt.MouseShapeEResize:      core.CursorColResize,
+	vt.MouseShapeSResize:      core.CursorRowResize,
+	vt.MouseShapeWResize:      core.CursorColResize,
+	vt.MouseShapeNEResize:     core.CursorNeswResize,
+	vt.MouseShapeNWResize:     core.CursorNwseResize,
+	vt.MouseShapeSEResize:     core.CursorNwseResize,
+	vt.MouseShapeSWResize:     core.CursorNeswResize,
+	vt.MouseShapeEWResize:     core.CursorColResize,
+	vt.MouseShapeNSResize:     core.CursorRowResize,
+	vt.MouseShapeNESWResize:   core.CursorNeswResize,
+	vt.MouseShapeNWSEResize:   core.CursorNwseResize,
+	vt.MouseShapeZoomIn:       core.CursorZoomIn,
+	vt.MouseShapeZoomOut:      core.CursorZoomOut,
+}
+
+func mouseShapeCursor(shape int) core.Cursor {
+	if shape >= 0 && shape < len(mouseShapeCursors) {
+		return mouseShapeCursors[shape]
+	}
+	return core.CursorText
+}
+
+type hitState struct {
+	wheel  wheelTarget
+	cursor core.Cursor
+}
+
+// hitView keeps its native identity while mouse modes and pointer shapes change. Only a program that needs wheel input installs OnWheel, so the main screen's scrollback retains the platform's native scrolling and inertia.
 func (v *view) hitView() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		target := core.NewMemo(cx, func() wheelTarget {
+		state := core.NewMemo(cx, func() hitState {
 			v.rev.Get()
 			enabled := v.mouseEnabled()
 			if v.t == nil {
-				return wheelScrollback
+				return hitState{wheel: wheelScrollback, cursor: core.CursorText}
 			}
 			v.t.mu.Lock()
 			defer v.t.mu.Unlock()
-			return v.wheelTarget(enabled)
+			cursor := core.CursorText
+			if v.t.term != nil {
+				cursor = mouseShapeCursor(v.t.term.MouseShape())
+			}
+			return hitState{wheel: v.wheelTarget(enabled), cursor: cursor}
 		})
 		element := core.NewElement(cx, core.View{})
 		last := wheelScrollback
 		cx.Effect(func() {
-			mode := target.Get()
-			if mode != last {
-				v.wheelX, v.wheelY, last = 0, 0, mode
+			st := state.Get()
+			if st.wheel != last {
+				v.wheelX, v.wheelY, last = 0, 0, st.wheel
 			}
-			cursor := core.CursorText
+			cursor := st.cursor
 			if v.linkOn.Get() {
 				cursor = core.CursorPointer
 			}
@@ -81,10 +136,10 @@ func (v *view) hitView() core.Node {
 				OnMouseDown: v.mouseDown, OnMouseUp: v.mouseUp,
 				OnMouseMove: v.mouseMove, OnMouseLeave: v.mouseLeave,
 				OnLongPress: v.longPress, DelayLongPress: 200 * time.Millisecond}
-			if mode != wheelScrollback {
+			if st.wheel != wheelScrollback {
 				props.OnWheel = v.wheel
 			}
-			if mode == wheelMouse {
+			if st.wheel == wheelMouse {
 				// A program's right click must not also open an app menu.
 				props.OnContextMenu = func(core.ContextMenuEvent) {}
 			}
