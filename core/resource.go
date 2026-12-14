@@ -56,6 +56,7 @@ type Resource[T any] struct {
 	trigger    *Signal[uint64]
 	refetching bool
 	runs       resourceRuns
+	transition *AsyncTransition
 }
 
 type resourceValue[T any] struct {
@@ -87,6 +88,9 @@ func newResource[S, T any](cx *Scope, initial resourceValue[T], source func() (S
 	r.err = NewSignalFunc[error](cx, nil, nil)
 	r.state = NewSignal(cx, r.runs.state)
 	r.trigger = NewSignal(cx, uint64(0))
+	if !r.owner.closing() {
+		r.owner.Cleanup(func() { r.releaseTransition() })
+	}
 	// A render effect, so what a load starts with is there before the bindings run. Each run is the effect's owner again, which cancels the context of the load the previous run started.
 	cx.renderEffect(func() {
 		r.trigger.Get()
@@ -99,15 +103,38 @@ func newResource[S, T any](cx *Scope, initial resourceValue[T], source func() (S
 			info := ResourceInfo{Refetching: r.refetching}
 			r.refetching = false
 			if !ok {
+				r.releaseTransition()
 				r.state.Set(r.runs.skip())
 				return
 			}
 			run, state := r.runs.start()
+			r.attachTransition()
 			r.state.Set(state)
 			go r.load(cx.Context(), run, func(ctx context.Context) (T, error) { return fetch(ctx, src, info) })
 		})
 	})
 	return r
+}
+
+func (r *Resource[T]) attachTransition() {
+	newTr := r.owner.rt.activeTransition
+	if newTr != nil && !newTr.owner.Disposed() {
+		newTr.addLoad()
+	} else {
+		newTr = nil
+	}
+	oldTr := r.transition
+	r.transition = newTr
+	if oldTr != nil {
+		oldTr.doneLoad()
+	}
+}
+
+func (r *Resource[T]) releaseTransition() {
+	if tr := r.transition; tr != nil {
+		r.transition = nil
+		tr.doneLoad()
+	}
 }
 
 // load runs a load on its own goroutine and hands its end to the graph.
@@ -132,6 +159,11 @@ func (r *Resource[T]) load(ctx context.Context, run uint64, fetch func(context.C
 			// A superseded load's failure drops like its value does: only
 			// the latest load's panic raises.
 			if state, ok := r.runs.reject(run); ok {
+				tr := r.transition
+				r.transition = nil
+				if tr != nil {
+					r.owner.rt.continueTransition(tr)
+				}
 				r.err.Set(err)
 				r.state.Set(state)
 				if failure != nil {
@@ -141,6 +173,11 @@ func (r *Resource[T]) load(ctx context.Context, run uint64, fetch func(context.C
 			return
 		}
 		if state, ok := r.runs.resolve(run); ok {
+			tr := r.transition
+			r.transition = nil
+			if tr != nil {
+				r.owner.rt.continueTransition(tr)
+			}
 			r.value.Set(resourceValue[T]{v: v, ok: true})
 			r.err.Set(nil)
 			r.state.Set(state)
@@ -153,6 +190,66 @@ func (r *Resource[T]) Get() (v T, ok bool) {
 	suspend(r, r.owner)
 	rv := r.value.Get()
 	return rv.v, rv.ok
+}
+
+// Await returns the resource's value and participates in graph-native async
+// propagation (Memo, Suspense, IsPending, Latest and Transition). When loading
+// with no value yet, or refreshing outside Latest or an active Transition,
+// Await suspends the reading computation. When errored, Await raises the load
+// error to the nearest Catch. Subscribes the running computation.
+func (r *Resource[T]) Await() T {
+	rt := r.owner.rt
+	rt.check()
+	st := r.state.Get()
+	err := r.err.Get()
+	rv := r.value.Get()
+	switch st {
+	case ResourcePending:
+		if rt.pendingFlag != nil {
+			*rt.pendingFlag = true
+		}
+		if rt.strictAsync {
+			if r.transition != nil {
+				rt.strictTransition = r.transition
+			}
+			panic(errNotReady)
+		}
+		if rv.ok && rt.latestDepth > 0 {
+			return rv.v
+		}
+		panic(errNotReady)
+	case ResourceRefreshing:
+		if rt.pendingFlag != nil {
+			*rt.pendingFlag = true
+		}
+		if rt.strictAsync {
+			if r.transition != nil {
+				rt.strictTransition = r.transition
+			}
+			panic(errNotReady)
+		}
+		if rv.ok && (rt.latestDepth > 0 || (r.transition != nil && r.transition.active())) {
+			if rt.pendingFlag == nil && rt.latestDepth == 0 {
+				if obs := rt.observer; obs != nil {
+					obs.stalePending = true
+					if r.transition != nil {
+						obs.staleTransition = r.transition
+					}
+				}
+			}
+			return rv.v
+		}
+		panic(errNotReady)
+	case ResourceErrored:
+		if err != nil {
+			rt.raiseAsyncError(r.owner, err)
+			var zero T
+			return zero
+		}
+		return rv.v
+	default:
+		return rv.v
+	}
 }
 
 // loadingFirst reports whether it loads with no value yet, for the Suspense around a computation that read it.

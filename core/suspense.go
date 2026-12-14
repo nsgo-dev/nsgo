@@ -20,12 +20,15 @@ type suspender interface {
 	loadingFirst() bool
 }
 
-// suspense is a mounted Suspense: the resources computations under its Content read now, by how many, and whether any loads its first value.
+// suspense is a mounted Suspense: the resources computations under its Content read now, by how many, the computations currently suspended on an async read, and whether any waits.
 type suspense struct {
-	t       *Tree
-	content *node // Content's region
-	read    map[suspender]int
-	// changed is bumped as a resource comes to be read or stops being read, so waiting follows the set.
+	t        *Tree
+	content  *node // Content's region
+	read     map[suspender]int
+	pending  map[*computation]struct{}
+	disposed bool
+	// changed is bumped as a resource comes to be read or stops being read,
+	// or as a computation suspends or resumes, so waiting follows the set.
 	changed *Signal[uint64]
 	waiting *Memo[bool]
 }
@@ -37,6 +40,9 @@ func (t *Tree) mountSuspense(cx *Scope, parent *node, s Suspense) {
 	b := &suspense{t: t, read: map[suspender]int{}, changed: NewSignal(cx, uint64(0))}
 	b.waiting = NewMemo(cx, func() bool {
 		b.changed.Get()
+		if len(b.pending) > 0 {
+			return true
+		}
 		for r := range b.read {
 			if r.loadingFirst() {
 				return true
@@ -65,7 +71,60 @@ func (t *Tree) mountSuspense(cx *Scope, parent *node, s Suspense) {
 	if s.Fallback != nil {
 		t.mount(cx, parent, Show{When: b.waiting.Get, Then: s.Fallback})
 	}
-	cx.Cleanup(func() { delete(t.suspended, b.content) })
+	cx.Cleanup(func() {
+		b.disposed = true
+		delete(t.suspended, b.content)
+	})
+}
+
+// suspenseOf returns the nearest enclosing Suspense boundary for s, walking
+// s's parent chain directly without depending on rt.owner.
+func suspenseOf(s *Scope) *suspense {
+	for ; s != nil; s = s.parent {
+		if v, ok := s.values[suspenseKey]; ok {
+			return v.(*suspense)
+		}
+	}
+	return nil
+}
+
+func (b *suspense) addPending(c *computation) {
+	if b.disposed {
+		return
+	}
+	if b.pending == nil {
+		b.pending = map[*computation]struct{}{}
+	}
+	if _, exists := b.pending[c]; !exists {
+		b.pending[c] = struct{}{}
+		b.bump()
+	}
+}
+
+func (b *suspense) removePending(c *computation) {
+	if _, exists := b.pending[c]; exists {
+		delete(b.pending, c)
+		if !b.disposed {
+			b.bump()
+		}
+	}
+}
+
+func (c *computation) suspendInBoundary() {
+	if c.suspendedIn != nil {
+		return
+	}
+	if b := suspenseOf(&c.Scope); b != nil && !b.disposed {
+		c.suspendedIn = b
+		b.addPending(c)
+	}
+}
+
+func (c *computation) unsuspendFromBoundary() {
+	if b := c.suspendedIn; b != nil {
+		c.suspendedIn = nil
+		b.removePending(c)
+	}
 }
 
 // suspend has the Suspense around the computation running now wait for r, which it read, for as long as that run is the computation's last: a run again or the computation's end lets it go. owner is any scope of r's graph.

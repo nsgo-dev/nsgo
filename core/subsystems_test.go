@@ -121,6 +121,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"work.go":     subScheduler,
 
 	// reactive: signals, memos, effects, reactive ownership, causal tracing, collections.
+	"async.go":          subReactive,
 	"causal_dev.go":     subReactive,
 	"causal_release.go": subReactive,
 	"causes.go":         subReactive,
@@ -133,6 +134,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"from.go":           subReactive,
 	"reactive.go":       subReactive,
 	"shared.go":         subReactive,
+	"watch.go":          subReactive,
 
 	// lifecycle: explicit resource lifetime, goroutine ownership, multi-window surfaces, app/host lifecycle.
 	"app.go":                 subLifecycle,

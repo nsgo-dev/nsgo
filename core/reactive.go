@@ -319,19 +319,31 @@ type runtime struct {
 	observer     *computation // the computation reads subscribe
 	runSeq       uint64       // monotonic sequence assigned to each computation.run()
 	cleanupDepth int          // nested cleanups run immediately during or after final disposal
+	guardDepth   int          // nested rt.guard frames on the call stack
 	batch        int
 	flushing     bool
 	committing   bool
-	render       scheduler.Queue[*computation]
-	user         scheduler.Queue[*computation]
-	runs         int
-	maxCompRuns  int
-	maxFlushRuns int
-	flushGen     uint64
-	flushStats   FlushStats
-	post         func(func())
-	clock        Clock
-	report       func(error)
+
+	// Graph-native async reading and transition state.
+	pendingFlag        *bool            // set by IsPending to detect pending reads without suspending
+	latestDepth        int              // nesting depth of Latest blocks
+	strictAsync        bool             // true inside an AsyncMemo source, where stale transition values still suspend
+	strictTransition   *AsyncTransition // transition carried by the source that raised errNotReady under strictAsync
+	activeTransition   *AsyncTransition // transition owning async loads started during the current update/flush
+	continuedTrans     bool             // true when continueTransition overwrote activeTransition for this flush
+	prevContinuedTrans *AsyncTransition
+	settlingTrans      []*AsyncTransition
+	postFlush          []func()
+	render             scheduler.Queue[*computation]
+	user               scheduler.Queue[*computation]
+	runs               int
+	maxCompRuns        int
+	maxFlushRuns       int
+	flushGen           uint64
+	flushStats         FlushStats
+	post               func(func())
+	clock              Clock
+	report             func(error)
 
 	// firstFrames serves the first tree and scopes with no tree. Every
 	// other surface keeps its own queue and cadence.
@@ -658,8 +670,15 @@ func (cx *Scope) disposeDetached() {
 }
 
 func (c *computation) clearOnDispose() {
+	if c.suspendedIn != nil {
+		c.unsuspendFromBoundary()
+	}
 	c.effect = nil
 	c.fn = nil
+	c.onNotReady = nil
+	c.onAsyncErr = nil
+	c.staleTransition = nil
+	c.asyncErr = nil
 	c.sources = nil
 	if c.subs != nil && len(c.subs.list) == 0 {
 		c.subs.list = nil
@@ -959,6 +978,7 @@ func (cx *Scope) renderEffect(fn func()) *computation {
 	c.effect = fn
 	c.run()
 	if !c.Disposed() &&
+		!c.pending &&
 		len(c.sources) == 0 &&
 		c.first == nil &&
 		len(c.cleanups) == 0 &&
@@ -1008,14 +1028,48 @@ func (rt *runtime) run(o *Scope, fn func()) {
 	}
 }
 
+// notReadySentinel is a zero-allocation package-internal sentinel panicked
+// when a computation reads a pending async value and caught in computation.run
+// before rt.fail, so it is never treated as a PanicError or sent to Catch.
+type notReadySentinel struct{}
+
+var errNotReady = &notReadySentinel{}
+
+// asyncErrSentinel propagates an async load error through derived memos to the
+// reading computation or Catch boundary without wrapping it as a PanicError.
+type asyncErrSentinel struct {
+	err error
+}
+
 // guard runs fn and sends a panic to the nearest Catch above o.
 func (rt *runtime) guard(o *Scope, fn func()) {
+	rt.guardDepth++
 	defer func() {
+		rt.guardDepth--
 		if r := recover(); r != nil {
+			if r == errNotReady && (rt.observer != nil || rt.pendingFlag != nil || rt.latestDepth > 0) {
+				panic(errNotReady)
+			}
+			if ae, ok := r.(asyncErrSentinel); ok {
+				if rt.observer != nil || rt.pendingFlag != nil {
+					panic(ae)
+				}
+				rt.raise(o, ae.err)
+				return
+			}
 			rt.fail(o, r)
 		}
 	}()
 	fn()
+}
+
+// raiseAsyncError propagates an async load error through the active reactive
+// computation or guarded boundary, or raises it directly when called outside one.
+func (rt *runtime) raiseAsyncError(owner *Scope, err error) {
+	if rt.observer != nil || rt.guardDepth > 0 || rt.pendingFlag != nil {
+		panic(asyncErrSentinel{err: err})
+	}
+	rt.raise(owner.current(), err)
 }
 
 // PanicError is a panic recovered from app code or an engine's fault boundary.
@@ -1122,10 +1176,26 @@ type computation struct {
 	// dropped when a flush aborted, so the next write still marks its readers.
 	notifyNeeded bool
 	running      bool
-	flushRuns    uint32
-	flushGen     uint64
-	runSeq       uint64
-	sourcePos    int
+	// pending reports that c's last run suspended on an errNotReady read.
+	pending bool
+	// stalePending reports that c's last run read a previously resolved value
+	// from an async source refreshing under an active Transition.
+	stalePending bool
+	// noSuspense prevents c from suspending an enclosing Suspense directly
+	// (used by AsyncMemo's internal source driver so readers decide).
+	noSuspense bool
+	// strictAsync causes reads of stalePending sources to raise errNotReady
+	// so chained AsyncMemos wait for upstream resolution instead of refetching.
+	strictAsync     bool
+	staleTransition *AsyncTransition
+	asyncErr        error
+	suspendedIn     *suspense
+	onNotReady      func(tr *AsyncTransition)
+	onAsyncErr      func(err error)
+	flushRuns       uint32
+	flushGen        uint64
+	runSeq          uint64
+	sourcePos       int
 	// sources are what c read, each with c's index in the source's
 	// readers, so unlinking takes constant time however many read it.
 	sources []sourceLink
@@ -1310,6 +1380,14 @@ func (c *computation) run() {
 		rt.maybeFlush()
 		return
 	}
+	wasPending := c.pending
+	wasStalePending := c.stalePending
+	wasAsyncErr := c.asyncErr
+	c.pending = false
+	c.stalePending = false
+	c.staleTransition = nil
+	c.asyncErr = nil
+
 	c.state = clean
 	c.notifyNeeded = false
 	rt.runSeq++
@@ -1317,19 +1395,67 @@ func (c *computation) run() {
 	c.sourcePos = 0
 	c.running = true
 	prevOwner, prevObs := rt.owner, rt.observer
+	prevPendingFlag, prevLatestDepth := rt.pendingFlag, rt.latestDepth
+	prevStrictAsync, prevStrictTrans := rt.strictAsync, rt.strictTransition
 	rt.owner, rt.observer = &c.Scope, c
+	rt.pendingFlag, rt.latestDepth = nil, 0
+	rt.strictAsync, rt.strictTransition = c.strictAsync, nil
 	changed := false
-	rt.guard(&c.Scope, func() {
+	notReady := false
+	var caughtAsyncErr error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if r == errNotReady {
+					notReady = true
+					return
+				}
+				if ae, ok := r.(asyncErrSentinel); ok {
+					caughtAsyncErr = ae.err
+					return
+				}
+				rt.fail(&c.Scope, r)
+			}
+		}()
 		if c.effect != nil {
 			c.effect()
 		} else {
 			changed = c.fn()
 		}
-	})
+	}()
+	strictTr := rt.strictTransition
 	c.running = false
 	rt.owner, rt.observer = prevOwner, prevObs
+	rt.pendingFlag, rt.latestDepth = prevPendingFlag, prevLatestDepth
+	rt.strictAsync, rt.strictTransition = prevStrictAsync, prevStrictTrans
 	if !c.Disposed() && c.sourcePos < len(c.sources) {
 		c.unlinkTail(c.sourcePos)
+	}
+	if notReady {
+		c.pending = true
+		c.stalePending = false
+		c.staleTransition = nil
+		if c.onNotReady != nil {
+			c.onNotReady(strictTr)
+		} else if c.subs == nil && !c.noSuspense && !c.Disposed() {
+			c.suspendInBoundary()
+		}
+	} else {
+		if c.suspendedIn != nil {
+			c.unsuspendFromBoundary()
+		}
+		if caughtAsyncErr != nil {
+			if c.onAsyncErr != nil {
+				c.onAsyncErr(caughtAsyncErr)
+			} else if c.subs != nil {
+				c.asyncErr = caughtAsyncErr
+			} else if !c.Disposed() {
+				rt.raise(&c.Scope, caughtAsyncErr)
+			}
+		}
+	}
+	if c.subs != nil && (c.pending != wasPending || c.stalePending != wasStalePending || c.asyncErr != wasAsyncErr) {
+		changed = true
 	}
 	if end != nil {
 		end()
@@ -1385,7 +1511,11 @@ func (rt *runtime) flushRunLimit() int {
 }
 
 func (rt *runtime) flush() {
-	if rt.aborted || (!rt.render.HasPending() && !rt.user.HasPending()) {
+	if rt.aborted {
+		return
+	}
+	if !rt.render.HasPending() && !rt.user.HasPending() {
+		rt.runPostFlush()
 		return
 	}
 	rt.flushing = true
@@ -1405,6 +1535,8 @@ func (rt *runtime) flush() {
 		}
 		if !ok {
 			rt.finishFlush(began)
+			rt.flushing = false
+			rt.runPostFlush()
 			return
 		}
 		c.queued = false
@@ -1465,6 +1597,50 @@ func (rt *runtime) finishFlush(began time.Time) {
 	rt.runs = 0
 }
 
+func (rt *runtime) continueTransition(tr *AsyncTransition) {
+	if tr == nil {
+		return
+	}
+	if !rt.continuedTrans {
+		rt.prevContinuedTrans = rt.activeTransition
+		rt.continuedTrans = true
+	}
+	rt.activeTransition = tr
+	rt.settlingTrans = append(rt.settlingTrans, tr)
+}
+
+func (rt *runtime) deferAfterFlush(fn func()) {
+	rt.postFlush = append(rt.postFlush, fn)
+}
+
+func (rt *runtime) runPostFlush() {
+	if !rt.continuedTrans && len(rt.settlingTrans) == 0 && len(rt.postFlush) == 0 {
+		return
+	}
+	if rt.continuedTrans {
+		rt.activeTransition = rt.prevContinuedTrans
+		rt.prevContinuedTrans = nil
+		rt.continuedTrans = false
+	}
+	if len(rt.settlingTrans) > 0 {
+		settling := rt.settlingTrans
+		rt.settlingTrans = nil
+		rt.batch++
+		for _, tr := range settling {
+			tr.doneLoad()
+		}
+		rt.batch--
+		rt.maybeFlush()
+	}
+	if len(rt.postFlush) > 0 {
+		fns := rt.postFlush
+		rt.postFlush = nil
+		for _, fn := range fns {
+			fn()
+		}
+	}
+}
+
 func (rt *runtime) abortFlush(culprit *computation, began time.Time, err error) {
 	rt.recordFlushStats(began, true)
 	rt.resetAbortedComputation(culprit)
@@ -1481,6 +1657,19 @@ func (rt *runtime) abortFlush(culprit *computation, began time.Time, err error) 
 	rt.render.AbortReset()
 	rt.user.AbortReset()
 	rt.runs = 0
+	if rt.continuedTrans {
+		rt.activeTransition = rt.prevContinuedTrans
+		rt.prevContinuedTrans = nil
+		rt.continuedTrans = false
+	}
+	if len(rt.settlingTrans) > 0 {
+		settling := rt.settlingTrans
+		rt.settlingTrans = nil
+		for _, tr := range settling {
+			tr.doneLoad()
+		}
+	}
+	rt.postFlush = nil
 	// Clear flushing before reporting so Catch's failure signal flushes
 	// immediately and disposes the failing Try subtree.
 	rt.flushing = false
@@ -1803,9 +1992,10 @@ func (s *Signal[T]) comp() *computation    { return nil }
 // Memo caches a computed value and notifies its readers only when the
 // value changes.
 type Memo[T any] struct {
-	c     *computation
-	value T
-	equal func(a, b T) bool
+	c        *computation
+	value    T
+	hasValue bool
+	equal    func(a, b T) bool
 }
 
 // NewMemo returns a memo of fn, computed lazily on first read and again
@@ -1821,14 +2011,17 @@ func NewMemoFunc[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T
 }
 
 func newMemo[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
+	return newMemoOn(cx.current(), fn, equal)
+}
+
+func newMemoOn[T any](owner *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
 	m := &Memo[T]{equal: equal}
-	first := true
-	m.c = newComputation(cx.current(), memoKind, func() bool {
+	m.c = newComputation(owner, memoKind, func() bool {
 		v := fn()
-		if !first && m.equal != nil && m.equal(m.value, v) {
+		if m.hasValue && m.equal != nil && m.equal(m.value, v) {
 			return false
 		}
-		first = false
+		m.hasValue = true
 		m.value = v
 		return true
 	})
@@ -1851,7 +2044,7 @@ func (m *Memo[T]) Get() T {
 	m.c.rt.check()
 	m.refresh()
 	m.c.rt.track(m, m.c.subs)
-	return m.value
+	return m.readValue(true)
 }
 
 // GetUntracked returns the up-to-date value without subscribing.
@@ -1859,6 +2052,47 @@ func (m *Memo[T]) Get() T {
 func (m *Memo[T]) GetUntracked() T {
 	m.c.rt.check()
 	m.refresh()
+	return m.readValue(false)
+}
+
+func (m *Memo[T]) readValue(tracked bool) T {
+	rt := m.c.rt
+	if m.c.pending {
+		if rt.pendingFlag != nil {
+			*rt.pendingFlag = true
+		}
+		if rt.strictAsync {
+			panic(errNotReady)
+		}
+		if m.hasValue && rt.latestDepth > 0 {
+			return m.value
+		}
+		panic(errNotReady)
+	}
+	if m.c.asyncErr != nil {
+		rt.raiseAsyncError(&m.c.Scope, m.c.asyncErr)
+		var zero T
+		return zero
+	}
+	if m.c.stalePending {
+		if rt.pendingFlag != nil {
+			*rt.pendingFlag = true
+		}
+		if rt.strictAsync {
+			if m.c.staleTransition != nil {
+				rt.strictTransition = m.c.staleTransition
+			}
+			panic(errNotReady)
+		}
+		if tracked && rt.pendingFlag == nil && rt.latestDepth == 0 {
+			if obs := rt.observer; obs != nil {
+				obs.stalePending = true
+				if m.c.staleTransition != nil {
+					obs.staleTransition = m.c.staleTransition
+				}
+			}
+		}
+	}
 	return m.value
 }
 
