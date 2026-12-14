@@ -368,7 +368,18 @@ func downloadSignedLinuxFixture(t *testing.T, url string, claimedVersion string,
 		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body)),
 		Key:       base64.StdEncoding.EncodeToString(pub),
 	}
-	return updatedownload.Download(context.Background(), u, t.TempDir(), nil)
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("staging dir mode = %o, want 0700", perm)
+	}
+	return updatedownload.Download(context.Background(), u, dir, nil)
 }
 
 func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
