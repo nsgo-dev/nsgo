@@ -1140,8 +1140,12 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	var err error
 	onMainSync(func() {
 		s := t.s
+		if s.closed {
+			err = fmt.Errorf("no alert %d shows", id)
+			return
+		}
 		shown, ok := s.alerts[id]
-		if !ok && t.own != nil && s != t.own {
+		if !ok && !t.fixed && t.own != nil && s != t.own && !t.own.closed {
 			// One the app's own surface shows, as from the app's function: each surface numbers its alerts itself, and the main window's come first.
 			s = t.own
 			shown, ok = s.alerts[id]

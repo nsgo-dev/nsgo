@@ -1552,3 +1552,156 @@ func TestAppMarkDelegatesToTargetPerfMark(t *testing.T) {
 		t.Fatalf("headless Mark logs = %q, want one perf mark line", gotLogged)
 	}
 }
+
+type alertWindowSurface struct {
+	noSurface
+	id       uint32
+	onAnswer func(surface, id uint32, index int) error
+}
+
+func (s *alertWindowSurface) Sync() {}
+
+func (s *alertWindowSurface) Answer(id uint32, index int) error {
+	if s.onAnswer != nil {
+		return s.onAnswer(s.id, id, index)
+	}
+	return nil
+}
+
+type alertWindowRoot struct {
+	noSurface
+	surfaces map[uint32]testhost.Surface
+	onAnswer func(surface, id uint32, index int) error
+}
+
+func (r *alertWindowRoot) Sync() {}
+
+func (r *alertWindowRoot) Answer(id uint32, index int) error {
+	if r.onAnswer != nil {
+		return r.onAnswer(0, id, index)
+	}
+	return nil
+}
+
+func (r *alertWindowRoot) WindowSurface(id uint32) testhost.Surface {
+	return r.surfaces[id]
+}
+
+func TestTargetAlertRoutingAndLifecycle(t *testing.T) {
+	type call struct {
+		surface uint32
+		id      uint32
+		index   int
+	}
+	var calls []call
+	record := func(surface, id uint32, index int) error {
+		calls = append(calls, call{surface: surface, id: id, index: index})
+		return nil
+	}
+
+	root := &alertWindowRoot{
+		surfaces: map[uint32]testhost.Surface{
+			0: &alertWindowSurface{id: 0, onAnswer: record},
+			1: &alertWindowSurface{id: 1, onAnswer: record},
+			2: &alertWindowSurface{id: 2, onAnswer: record},
+		},
+		onAnswer: record,
+	}
+
+	a := &App{
+		t:             t,
+		views:         map[driver.NodeID]*View{},
+		edits:         map[driver.NodeID]uint32{},
+		Clock:         core.NewManualClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		pendingAlerts: true,
+	}
+	a.anim = driver.NewAnimator(func(driver.Event) {})
+	tg := &target{a: a, windowed: true, source: root, surface: root}
+	a.target = tg
+
+	// Open main window (surface 1) and secondary window (surface 2).
+	tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewOpenSurfaceItem(&driver.SurfaceConfig{ID: 1, Kind: driver.SurfaceWindow, Main: true, Title: "Main"}),
+		driver.NewOpenSurfaceItem(&driver.SurfaceConfig{ID: 2, Kind: driver.SurfaceWindow, Title: "Second"}),
+	}})
+	tg.observe(1, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate, ID: 1, View: driver.KindView}}})
+	tg.observe(2, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate, ID: 1, View: driver.KindView}}})
+	tg.drain()
+
+	// Secondary (surface 2), app-own (surface 0), and main (surface 1) all reuse numeric alert ID 1.
+	tg.observe(2, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 1, Title: "Second", Actions: []driver.AlertAction{{Label: "Cancel"}, {Label: "OK"}}}),
+	}})
+	tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 1, Title: "Own", Actions: []driver.AlertAction{{Label: "Dismiss"}}}),
+	}})
+	tg.observe(1, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 1, Title: "Main", Actions: []driver.AlertAction{{Label: "Cancel"}, {Label: "OK"}}}),
+	}})
+	tg.drain()
+
+	if len(a.Alerts()) != 3 {
+		t.Fatalf("alerts = %+v, want 3", a.Alerts())
+	}
+
+	// Answering oldest routes to surface 2, then surface 0, then surface 1.
+	a.answerAt(0, 0)
+	// Platform echoing EventAlert for surface 2 must not remove surface 0 or surface 1's alert ID 1.
+	tg.surfaceEvent(2, driver.Event{Kind: driver.EventAlert, Count: 1, Index: 0})
+	tg.drain()
+	if len(a.Alerts()) != 2 || a.Alerts()[0].Title != "Own" || a.Alerts()[1].Title != "Main" {
+		t.Fatalf("alerts after surface 2 answer+event = %+v, want [Own Main]", a.Alerts())
+	}
+
+	a.answerAt(0, 0)
+	a.answerAt(0, 1)
+	wantCalls := []call{
+		{surface: 2, id: 1, index: 0},
+		{surface: 0, id: 1, index: 0},
+		{surface: 1, id: 1, index: 1},
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Fatalf("answer calls = %+v, want %+v", calls, wantCalls)
+	}
+
+	// Native dismissal on surface 2 removes only surface 2's alert ID 2 and preserves surface 1's alert ID 2.
+	tg.observe(2, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 2, Title: "Second 2", Actions: []driver.AlertAction{{Label: "OK"}}}),
+	}})
+	tg.observe(1, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 2, Title: "Main 2", Actions: []driver.AlertAction{{Label: "OK"}}}),
+	}})
+	tg.drain()
+	tg.surfaceEvent(2, driver.Event{Kind: driver.EventAlert, Count: 2, Index: -1})
+	tg.drain()
+	if len(a.Alerts()) != 1 || a.Alerts()[0].Title != "Main 2" {
+		t.Fatalf("alerts after surface 2 native dismiss = %+v, want [Main 2]", a.Alerts())
+	}
+
+	// Closing surface 2 removes only surface 2's pending alert ID 3 without touching surface 1's alert ID 2.
+	tg.observe(2, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewAlertItem(&driver.AlertConfig{ID: 3, Title: "Second 3", Actions: []driver.AlertAction{{Label: "OK"}}}),
+	}})
+	tg.drain()
+	tg.observe(2, &driver.MountBatch{Items: []driver.MountItem{
+		driver.NewWindowItem(&driver.WindowCommand{Action: driver.WindowDestroy}),
+	}})
+	tg.drain()
+	if len(a.Alerts()) != 1 || a.Alerts()[0].Title != "Main 2" {
+		t.Fatalf("alerts after closing surface 2 = %+v, want [Main 2]", a.Alerts())
+	}
+
+	// Answering a surface whose native WindowSurface is gone fails cleanly rather than falling back to another window.
+	delete(root.surfaces, 2)
+	tb := &liveTB{}
+	a.t = tb
+	err := tb.try(func() {
+		tg.answer(2, driver.AlertConfig{ID: 2, Title: "Gone"}, 0)
+	})
+	if len(calls) != 3 {
+		t.Fatalf("closed surface answer dispatched to another surface: %+v", calls)
+	}
+	if err == nil || !strings.Contains(err.Message, "surface 2 is closed") {
+		t.Fatalf("closed surface failure = %+v, want surface 2 closed error", err)
+	}
+}

@@ -1876,6 +1876,36 @@ func TestAnswerAtReachesTheAlertsSurface(t *testing.T) {
 	}
 }
 
+func TestClosingWindowRemovesOnlyItsPendingAlerts(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var otherWin *desktop.Window
+	var answers []string
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			cx.ShowAlert(core.AlertConfig{Title: "Main?", Actions: []core.AlertAction{{Label: "OK"}}}, func(int) { answers = append(answers, "main") })
+			return core.Text{Content: "main"}
+		})
+		otherWin = desktop.OpenWindow(cx, desktop.WindowOptions{Width: 200, Height: 100, Title: "Other"}, func(cx *core.Scope) core.Node {
+			cx.ShowAlert(core.AlertConfig{Title: "Other?", Actions: []core.AlertAction{{Label: "OK"}}}, func(int) { answers = append(answers, "other") })
+			return core.Text{Content: "other"}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS}), PendingAlerts())
+	if len(app.Alerts()) != 2 {
+		t.Fatalf("alerts = %+v, want 2", app.Alerts())
+	}
+	app.Post(otherWin.Close)
+	app.Settle()
+	if len(app.Alerts()) != 1 || app.Alerts()[0].Title != "Main?" {
+		t.Fatalf("alerts after closing Other = %+v, want [Main?]", app.Alerts())
+	}
+	app.Answer(0)
+	if !slices.Equal(answers, []string{"main"}) {
+		t.Fatalf("answers = %v, want [main]", answers)
+	}
+}
+
 func TestWindowConstraintsAreRecorded(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

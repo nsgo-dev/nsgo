@@ -121,8 +121,20 @@ func (t *testSurface) WindowSurface(id uint32) testhost.Surface {
 	if t.test == nil {
 		return testhost.Live(t.w.engine.Graph(), id)
 	}
+	if id == 0 {
+		var alive bool
+		t.onMain(func() { alive = t.w.modalAlive() })
+		if !alive {
+			return nil
+		}
+		return &testSurface{w: t.w, test: t.test}
+	}
 	var opened *window
-	t.onMain(func() { opened = t.test.windows[id] })
+	t.onMain(func() {
+		if w := t.test.windows[id]; w != nil && w.modalAlive() {
+			opened = w
+		}
+	})
 	if opened == nil {
 		return nil
 	}
@@ -748,8 +760,14 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		drawn := false
+		ran := false
 		t.onMain(func() {
+			ran = true
 			w := t.w
+			if !w.modalAlive() {
+				err = fmt.Errorf("no alert %d shows", id)
+				return
+			}
 			if !w.alerting || w.alertShown.ID != id {
 				// The engine's batch may have queued the alert while wmAlert is still in the message queue.
 				if slices.ContainsFunc(w.alerts, func(a driver.AlertConfig) bool { return a.ID == id }) {
@@ -784,6 +802,9 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			hostSendMessage.Call(w.hwnd, wmLButtonDown, mkLButton, at)
 			hostSendMessage.Call(w.hwnd, wmLButtonUp, 0, at)
 		})
+		if !ran {
+			return fmt.Errorf("no alert %d shows", id)
+		}
 		if err != nil || drawn {
 			return err
 		}

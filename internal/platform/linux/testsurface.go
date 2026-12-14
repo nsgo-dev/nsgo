@@ -76,9 +76,15 @@ func (t *testSurface) WindowSurface(id uint32) testhost.Surface {
 	if test == nil {
 		return testhost.Live(t.w.engine.Graph(), id)
 	}
+	if id == 0 {
+		if t.w.closing.Load() {
+			return nil
+		}
+		return &testSurface{w: t.w}
+	}
 	var opened *window
 	t.onLoop(func() { opened = test.windows[id] })
-	if opened == nil {
+	if opened == nil || opened.closing.Load() {
 		return nil
 	}
 	return &testSurface{w: opened}
@@ -733,7 +739,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 
 func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 	t.scripted(func() {
-		if !t.w.alerting || t.w.alertingID != id {
+		if t.w.closing.Load() || !t.w.alerting || t.w.alertingID != id {
 			err = fmt.Errorf("no alert %d shows", id)
 			return
 		}

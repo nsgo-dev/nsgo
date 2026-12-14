@@ -262,11 +262,7 @@ func (t *target) surfaceEvent(surface uint32, ev driver.Event) {
 	}
 	switch ev.Kind {
 	case driver.EventScroll, driver.EventFocus, driver.EventBlur, driver.EventChangeText, driver.EventSelectionChange:
-	case driver.EventAlert:
-		if !t.live {
-			return
-		}
-	case driver.EventTrayVisible:
+	case driver.EventAlert, driver.EventTrayVisible:
 		t.mu.Lock()
 		if t.lost == "" {
 			t.updates = append(t.updates, targetUpdate{surface: surface, event: ev})
@@ -563,6 +559,10 @@ func (t *target) drain() bool {
 			t.a.setTrayVisibleRecord(u.event.Count, u.event.Finished)
 			continue
 		}
+		if u.event.Kind == driver.EventAlert {
+			t.a.removeTargetAlert(u.surface, u.event.Count)
+			continue
+		}
 		a := t.a
 		if t.windowed {
 			s := a.surfaceModels[u.surface]
@@ -577,12 +577,6 @@ func (t *target) drain() bool {
 }
 
 func (a *App) applyPlatformEvent(ev driver.Event) {
-	if ev.Kind == driver.EventAlert {
-		if i := slices.IndexFunc(a.alerts, func(c driver.AlertConfig) bool { return c.ID == ev.Count }); i >= 0 {
-			a.removeAlert(i)
-		}
-		return
-	}
 	v := a.views[ev.ID]
 	if v == nil {
 		return
@@ -612,6 +606,7 @@ func (t *target) applySurface(u targetUpdate) {
 		if u.main {
 			a.apply(u.batch)
 		}
+		a.removeSurfaceAlerts(u.surface)
 		a.closeSurface(u.surface)
 		t.mu.Lock()
 		delete(t.frameRates, u.surface)
@@ -1164,8 +1159,35 @@ func (t *target) resize(size driver.Size) {
 	t.settle()
 }
 
-func (t *target) answer(alert driver.AlertConfig, index int) {
-	t.check(t.surface.Answer(alert.ID, index))
+// alertSurface resolves the native surface that showed an alert. When the
+// originating surface is gone on a windowed host, it returns nil rather than
+// falling back to another window that may reuse the same numeric alert ID.
+func (t *target) alertSurface(id uint32) testhost.Surface {
+	if t.windowed {
+		if windows, ok := t.source.(testhost.WindowSurfaces); ok {
+			if s := windows.WindowSurface(id); s != nil {
+				return s
+			}
+			return nil
+		}
+		if id == 0 {
+			return t.source
+		}
+		return nil
+	}
+	if id != 0 {
+		return nil
+	}
+	return t.surface
+}
+
+func (t *target) answer(surface uint32, alert driver.AlertConfig, index int) {
+	s := t.alertSurface(surface)
+	if s == nil {
+		t.check(fmt.Errorf("no alert %d shows: surface %d is closed", alert.ID, surface))
+		return
+	}
+	t.check(s.Answer(alert.ID, index))
 	t.settle()
 }
 

@@ -565,6 +565,11 @@ func (a *App) closed(surface *core.Tree) {
 	if a.popupTree == surface {
 		a.clearPopupMenu()
 	}
+	for i := range slices.Backward(a.alerts) {
+		if i < len(a.alertTrees) && a.alertTrees[i] == surface {
+			a.removeAlert(i)
+		}
+	}
 	if surface == a.tree {
 		a.SystemGestures = core.SystemGestureOptions{}
 		a.pointerLock = driver.PointerLock{}
@@ -1497,6 +1502,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.alertsShown = append(a.alertsShown, shown)
 			if a.target == nil {
 				a.alertTrees = append(a.alertTrees, a.responseTree)
+			} else {
+				a.alertSurfaces = append(a.alertSurfaces, a.target.applying)
 			}
 		case driver.ItemBlockNative:
 			// The touch responder keeps native drags from starting.

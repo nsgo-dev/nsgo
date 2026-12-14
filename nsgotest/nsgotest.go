@@ -665,11 +665,13 @@ type App struct {
 	frameWanted bool
 
 	views map[driver.NodeID]*View
-	// alertTrees are the surfaces that showed alerts, alongside them.
+	// alertTrees are the headless surfaces that showed alerts, alongside them.
 	alertTrees []*core.Tree
-	anim       *driver.Animator
-	start      time.Time
-	alerts     []driver.AlertConfig
+	// alertSurfaces are the target surface IDs that showed alerts, alongside them.
+	alertSurfaces []uint32
+	anim          *driver.Animator
+	start         time.Time
+	alerts        []driver.AlertConfig
 	// alertsShown are when each alert showed, alongside them: alertCount's count then, which orders the alerts of separate apps, as an agent following several windows lists them.
 	alertsShown []uint64
 	// reported are the counts a live model's next batch gives the alerts it shows, taken as the surface reported the batch (target.observe) rather than as the model applies it, which the agent does surface by surface in no set order.
@@ -2287,18 +2289,48 @@ var alertCount atomic.Uint64
 func (a *App) removeAlert(i int) {
 	a.alerts = slices.Delete(slices.Clone(a.alerts), i, i+1)
 	a.alertsShown = slices.Delete(slices.Clone(a.alertsShown), i, i+1)
+	if i < len(a.alertSurfaces) {
+		a.alertSurfaces = slices.Delete(slices.Clone(a.alertSurfaces), i, i+1)
+	}
+	if i < len(a.alertTrees) {
+		a.alertTrees = slices.Delete(slices.Clone(a.alertTrees), i, i+1)
+	}
 }
 
-// answerAt chooses the button at index of the alert at i in Alerts, headless on the surface that showed it, as each numbers its alerts itself.
+// removeTargetAlert removes the pending target alert with id on surface.
+func (a *App) removeTargetAlert(surface, id uint32) {
+	for i, c := range a.alerts {
+		if c.ID == id && i < len(a.alertSurfaces) && a.alertSurfaces[i] == surface {
+			a.removeAlert(i)
+			return
+		}
+	}
+}
+
+// removeSurfaceAlerts removes every pending target alert shown by surface.
+func (a *App) removeSurfaceAlerts(surface uint32) {
+	for i := range slices.Backward(a.alerts) {
+		if i < len(a.alertSurfaces) && a.alertSurfaces[i] == surface {
+			a.removeAlert(i)
+		}
+	}
+}
+
+// answerAt chooses the button at index of the alert at i in Alerts on the surface that showed it, as each numbers its alerts itself.
 func (a *App) answerAt(i, index int) {
 	alert := a.alerts[i]
+	var surface uint32
+	var tree *core.Tree
+	if a.target != nil {
+		surface = a.alertSurfaces[i]
+	} else {
+		tree = a.alertTrees[i]
+	}
 	a.removeAlert(i)
 	if a.target != nil {
-		a.target.answer(alert, index)
+		a.target.answer(surface, alert, index)
 		return
 	}
-	tree := a.alertTrees[i]
-	a.alertTrees = slices.Delete(slices.Clone(a.alertTrees), i, i+1)
 	a.dispatchOn(tree, driver.Event{Kind: driver.EventAlert, Count: alert.ID, Index: index})
 }
 
