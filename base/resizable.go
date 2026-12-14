@@ -65,6 +65,11 @@ type ResizablePanelGroup struct {
 	// OnResize receives every visible panel's size after a drag or a
 	// screen reader's step changed them, never after the group resized.
 	OnResize func(sizes []core.Points)
+	// OnDrag follows a handle drag as it moves, with every visible panel's
+	// live sizes. It ends with GestureEnded on release (after OnResize,
+	// when sizes changed) or GestureCancelled on Escape or cancellation,
+	// even when sizes return to where the drag began.
+	OnDrag   func(ResizeDrag)
 	Disabled func() bool
 
 	Class     string
@@ -123,6 +128,18 @@ type ResizeHandleContext struct {
 	Index int
 	Axis  Axis
 	State ResizeHandleState
+}
+
+// ResizeDrag is a live report of a handle drag in a ResizablePanelGroup.
+// Index is the boundary after the Index'th visible panel, Sizes holds every
+// visible panel's live size, and Phase follows the drag: GestureBegan as
+// it starts, GestureChanged as sizes move, GestureEnded when released and
+// GestureCancelled when cancelled (such as by Escape).
+type ResizeDrag struct {
+	Index int
+	Axis  Axis
+	Phase core.GesturePhase
+	Sizes []core.Points
 }
 
 // ResizablePanel is one panel of a ResizablePanelGroup.
@@ -268,7 +285,13 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 	// A drag or a step resizes on a state made from the visible panels'
 	// sizes as it starts, then reports. Event handlers read untracked.
 	var drag, moved *resizeState
+	var dragHandle int
 	dragging := core.NewSignal(cx, false)
+	emitDrag := func(h int, phase core.GesturePhase, sizes []core.Points) {
+		if g.OnDrag != nil {
+			g.OnDrag(ResizeDrag{Index: h, Axis: g.Axis, Phase: phase, Sizes: slices.Clone(sizes)})
+		}
+	}
 	start := func() *resizeState {
 		st := &resizeState{container: length.GetUntracked()}
 		for _, i := range shown.GetUntracked() {
@@ -311,33 +334,75 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 			g.OnResize(slices.Clone(to.sizes))
 		}
 	}
-	resize := func(from *resizeState, h int, d core.Points) *resizeState {
+	resize := func(from, prev *resizeState, h int, d core.Points) *resizeState {
 		to := from.clone()
 		to.resizeAtHandle(h, from.sizes[h]+d)
-		apply(from, to)
+		apply(prev, to)
 		return to
 	}
+	// Escape or cancellation during a drag puts the panels back as they
+	// were when it began.
+	cancel := func() {
+		if drag == nil {
+			return
+		}
+		orig, h := drag, dragHandle
+		if moved != nil {
+			apply(moved, orig)
+		}
+		drag, moved = nil, nil
+		dragging.Set(false)
+		emitDrag(h, core.GestureCancelled, orig.sizes)
+	}
+	cx.Cleanup(func() {
+		if drag != nil {
+			orig, h := drag, dragHandle
+			drag, moved = nil, nil
+			emitDrag(h, core.GestureCancelled, orig.sizes)
+		}
+	})
 
 	// handle is the handle before panel i.
 	handle := func(cx *core.Scope, i int) core.Node {
 		at := func() int { return slices.Index(shown.GetUntracked(), i) - 1 }
 		pan := func(e core.PanEvent) {
 			if disabled() {
+				if drag != nil {
+					cancel()
+				}
 				return
 			}
 			switch e.Phase {
 			case core.GestureBegan:
-				drag, moved = start(), nil
-				dragging.Set(true)
-			case core.GestureEnded, core.GestureCancelled:
-				if drag != nil && moved != nil {
-					report(drag, moved)
+				h := at()
+				if h < 0 {
+					return
 				}
+				drag, moved, dragHandle = start(), nil, h
+				dragging.Set(true)
+			case core.GestureEnded:
+				if drag == nil {
+					return
+				}
+				orig, last, h := drag, moved, dragHandle
 				drag, moved = nil, nil
 				dragging.Set(false)
+				if last != nil {
+					report(orig, last)
+					emitDrag(h, core.GestureEnded, last.sizes)
+				} else {
+					emitDrag(h, core.GestureEnded, orig.sizes)
+				}
+				return
+			case core.GestureCancelled:
+				cancel()
 				return
 			}
-			if drag == nil || at() < 0 {
+			if drag == nil {
+				return
+			}
+			h := dragHandle
+			if h < 0 || h >= len(drag.sizes)-1 {
 				return
 			}
 			d := e.Translation.X
@@ -346,7 +411,18 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 			} else if cx.Env().RTL() {
 				d = -d
 			}
-			moved = resize(drag, at(), d)
+			prev := moved
+			if prev == nil {
+				prev = drag
+			}
+			to := resize(drag, prev, h, d)
+			changed := moved == nil || !slices.Equal(moved.sizes, to.sizes)
+			moved = to
+			if e.Phase == core.GestureBegan {
+				emitDrag(h, core.GestureBegan, to.sizes)
+			} else if changed {
+				emitDrag(h, core.GestureChanged, to.sizes)
+			}
 		}
 		step := func(name string) {
 			h := at()
@@ -362,7 +438,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				return
 			}
 			from := start()
-			report(from, resize(from, h, d))
+			report(from, resize(from, from, h, d))
 		}
 		value := func() core.AccessibilityValue {
 			vis := shown.Get()
@@ -395,14 +471,6 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 			state: state, content: content})
 	}
 
-	// Escape during a drag puts the panels back as they were when it began.
-	cancel := func() {
-		if drag != nil && moved != nil {
-			apply(moved, drag)
-		}
-		drag, moved = nil, nil
-		dragging.Set(false)
-	}
 	children := make([]core.Node, 0, 2*n+1)
 	for i := range g.Panels {
 		p := g.Panels[i]

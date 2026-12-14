@@ -302,3 +302,313 @@ func zoomed(ref *dock.AreaRef) uint64 {
 	g, _ := ref.ZoomedGroup()
 	return g
 }
+
+// adjustableHandles returns every adjustable handle view under dock sorted by surface origin.
+func adjustableHandles(app *nsgotest.App) []*nsgotest.View {
+	var out []*nsgotest.View
+	var walk func(*nsgotest.View)
+	walk = func(v *nsgotest.View) {
+		if v.Props.Role == core.RoleAdjustable {
+			out = append(out, v)
+		}
+		for _, c := range v.Children {
+			walk(c)
+		}
+	}
+	walk(app.Find("id:dock"))
+	slices.SortFunc(out, func(a, b *nsgotest.View) int {
+		fa, fb := surface(a), surface(b)
+		if fa.Origin.X != fb.Origin.X {
+			if fa.Origin.X < fb.Origin.X {
+				return -1
+			}
+			return 1
+		}
+		if fa.Origin.Y < fb.Origin.Y {
+			return -1
+		}
+		if fa.Origin.Y > fb.Origin.Y {
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+func TestDockAreaReportsSplitDividerDragProgress(t *testing.T) {
+	var drags []dock.DividerDrag
+	var layouts []dock.Layout
+	var order []string
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		center := dock.Split(base.Horizontal, dock.Tabs("editor"), dock.Tabs("preview"), dock.Tabs("outline"))
+		center.Sizes = []core.Points{300, 300, 200}
+		return dock.Area{Ref: ref, TestID: "dock", Style: core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+			DefaultLayout: dock.Layout{Center: center},
+			HandleLabel:   "Resize",
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+			},
+			OnDividerDrag: func(d dock.DividerDrag) {
+				order = append(order, "drag")
+				drags = append(drags, dock.DividerDrag{
+					Region: d.Region, ID: d.ID, Index: d.Index, Axis: d.Axis, Phase: d.Phase,
+					Sizes: slices.Clone(d.Sizes),
+				})
+			},
+			OnLayoutChange: func(l dock.Layout) {
+				order = append(order, "layout")
+				layouts = append(layouts, l)
+			},
+		}
+	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	splitID := ref.Layout().Center.ID
+	handles := adjustableHandles(app)
+	if len(handles) != 2 {
+		t.Fatalf("got %d split handles, want 2", len(handles))
+	}
+	dockOrigin := surface(app.Find("id:dock")).Origin
+	handlePoint := func(h *nsgotest.View) core.Point {
+		c := center(surface(h))
+		return core.Point{X: c.X - dockOrigin.X, Y: c.Y - dockOrigin.Y}
+	}
+
+	// Plain click on a split handle does not emit OnDividerDrag or OnLayoutChange.
+	pt0 := handlePoint(handles[0])
+	f := app.Touch("id:dock", pt0)
+	f.Lift()
+	if len(drags) != 0 || len(layouts) != 0 {
+		t.Fatalf("plain click emitted drags=%+v layouts=%d, want none", drags, len(layouts))
+	}
+
+	// Dragging the first split divider emits live progress and commits once at drag end.
+	f = app.Touch("id:dock", pt0)
+	f.Move(core.Point{X: pt0.X + 40, Y: pt0.Y})
+	if len(layouts) != 0 {
+		t.Fatalf("OnLayoutChange fired mid-drag (%d times), want only at drag end", len(layouts))
+	}
+	if len(drags) != 1 || drags[0].Phase != core.GestureBegan {
+		t.Fatalf("after first move: drags = %+v, want 1 GestureBegan", drags)
+	}
+	f.Move(core.Point{X: pt0.X + 80, Y: pt0.Y})
+	if len(layouts) != 0 {
+		t.Fatalf("OnLayoutChange fired on second move (%d times), want only at drag end", len(layouts))
+	}
+	if len(drags) != 2 || drags[1].Phase != core.GestureChanged {
+		t.Fatalf("after second move: drags = %+v, want GestureChanged", drags)
+	}
+	f.Lift()
+
+	if len(layouts) != 1 {
+		t.Fatalf("got %d OnLayoutChange calls, want 1", len(layouts))
+	}
+	if len(drags) != 3 {
+		t.Fatalf("got %d OnDividerDrag calls (%+v), want 3", len(drags), drags)
+	}
+	wantPhases := []core.GesturePhase{core.GestureBegan, core.GestureChanged, core.GestureEnded}
+	wantSizes := [][]core.Points{{340, 260, 200}, {380, 220, 200}, {380, 220, 200}}
+	for i := range drags {
+		d := drags[i]
+		if d.Region != dock.Center || d.ID != splitID || d.Index != 0 || d.Axis != base.Horizontal || d.Phase != wantPhases[i] || !slices.Equal(d.Sizes, wantSizes[i]) {
+			t.Errorf("drag[%d] = %+v, want region=Center id=%d index=0 horizontal phase=%v sizes=%v",
+				i, d, splitID, wantPhases[i], wantSizes[i])
+		}
+	}
+	if !slices.Equal(layouts[0].Center.Sizes, []core.Points{380, 220, 200}) {
+		t.Errorf("committed sizes = %v, want [380 220 200]", layouts[0].Center.Sizes)
+	}
+	if !slices.Equal(order, []string{"drag", "drag", "layout", "drag"}) {
+		t.Errorf("callback order = %v, want [drag drag layout drag]", order)
+	}
+
+	// Dragging out and back to the starting size emits GestureEnded without OnLayoutChange.
+	drags, layouts = nil, nil
+	handles = adjustableHandles(app)
+	pt1 := handlePoint(handles[1])
+	f = app.Touch("id:dock", pt1)
+	f.Move(core.Point{X: pt1.X - 30, Y: pt1.Y})
+	f.Move(pt1)
+	f.Lift()
+	if len(layouts) != 0 {
+		t.Errorf("dragging back to start fired OnLayoutChange %d times, want 0", len(layouts))
+	}
+	if len(drags) != 3 || drags[0].Index != 1 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureChanged || drags[2].Phase != core.GestureEnded ||
+		!slices.Equal(drags[2].Sizes, []core.Points{380, 220, 200}) {
+		t.Errorf("round-trip drags = %+v, want index=1 began/changed/ended at [380 220 200]", drags)
+	}
+
+	// Escape during a split divider drag cancels cleanly without firing OnLayoutChange.
+	drags, layouts = nil, nil
+	f = app.Touch("id:dock", pt1)
+	f.Move(core.Point{X: pt1.X - 50, Y: pt1.Y})
+	app.Key("escape")
+	f.Move(core.Point{X: pt1.X - 90, Y: pt1.Y})
+	f.Lift()
+	if len(layouts) != 0 {
+		t.Errorf("Escape fired OnLayoutChange %d times, want 0", len(layouts))
+	}
+	if len(drags) != 2 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureCancelled ||
+		!slices.Equal(drags[1].Sizes, []core.Points{380, 220, 200}) {
+		t.Errorf("escape drags = %+v, want began then cancelled at [380 220 200]", drags)
+	}
+}
+
+func TestDockAreaReportsDockEdgeDividerDragProgress(t *testing.T) {
+	var drags []dock.DividerDrag
+	var layouts []dock.Layout
+	var order []string
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return dock.Area{Ref: ref, TestID: "dock", Style: core.Style{Width: core.Pt(1000), Height: core.Pt(600)},
+			DefaultLayout: dock.Layout{
+				Center: dock.Tabs("editor"),
+				Left:   &dock.Region{Root: dock.Tabs("files"), Size: 200},
+				Bottom: &dock.Region{Root: dock.Tabs("terminal"), Size: 150},
+			},
+			HandleLabel: "Resize",
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+			},
+			OnDividerDrag: func(d dock.DividerDrag) {
+				order = append(order, "drag")
+				drags = append(drags, dock.DividerDrag{
+					Region: d.Region, ID: d.ID, Index: d.Index, Axis: d.Axis, Phase: d.Phase,
+					Sizes: slices.Clone(d.Sizes),
+				})
+			},
+			OnLayoutChange: func(l dock.Layout) {
+				order = append(order, "layout")
+				layouts = append(layouts, l)
+			},
+		}
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	findHandle := func(cursor core.Cursor) *nsgotest.View {
+		for _, h := range adjustableHandles(app) {
+			if h.Style.Cursor == cursor {
+				return h
+			}
+		}
+		t.Fatalf("no adjustable handle with cursor %v", cursor)
+		return nil
+	}
+	dockOrigin := surface(app.Find("id:dock")).Origin
+	handlePoint := func(h *nsgotest.View) core.Point {
+		c := center(surface(h))
+		return core.Point{X: c.X - dockOrigin.X, Y: c.Y - dockOrigin.Y}
+	}
+
+	// Plain click on left dock edge handle emits nothing.
+	leftPt := handlePoint(findHandle(core.CursorColResize))
+	f := app.Touch("id:dock", leftPt)
+	f.Lift()
+	if len(drags) != 0 || len(layouts) != 0 {
+		t.Fatalf("plain click on dock edge emitted drags=%+v layouts=%d, want none", drags, len(layouts))
+	}
+
+	// Dragging left dock edge emits live progress and commits once at drag end.
+	f = app.Touch("id:dock", leftPt)
+	f.Move(core.Point{X: leftPt.X + 30, Y: leftPt.Y})
+	if len(layouts) != 0 {
+		t.Fatalf("OnLayoutChange fired mid-drag on dock edge")
+	}
+	f.Move(core.Point{X: leftPt.X + 60, Y: leftPt.Y})
+	f.Lift()
+	if len(layouts) != 1 || layouts[0].Left.Size != 260 {
+		t.Fatalf("left dock layouts = %+v, want one commit at 260", layouts)
+	}
+	wantLeft := []dock.DividerDrag{
+		{Region: dock.Left, ID: 0, Index: 0, Axis: base.Horizontal, Phase: core.GestureBegan, Sizes: []core.Points{230}},
+		{Region: dock.Left, ID: 0, Index: 0, Axis: base.Horizontal, Phase: core.GestureChanged, Sizes: []core.Points{260}},
+		{Region: dock.Left, ID: 0, Index: 0, Axis: base.Horizontal, Phase: core.GestureEnded, Sizes: []core.Points{260}},
+	}
+	if len(drags) != len(wantLeft) {
+		t.Fatalf("left dock drags = %+v, want %+v", drags, wantLeft)
+	}
+	for i, w := range wantLeft {
+		if drags[i].Region != w.Region || drags[i].ID != w.ID || drags[i].Index != w.Index || drags[i].Axis != w.Axis ||
+			drags[i].Phase != w.Phase || !slices.Equal(drags[i].Sizes, w.Sizes) {
+			t.Errorf("left drag[%d] = %+v, want %+v", i, drags[i], w)
+		}
+	}
+	if !slices.Equal(order, []string{"drag", "drag", "layout", "drag"}) {
+		t.Errorf("callback order = %v, want [drag drag layout drag]", order)
+	}
+
+	// Dragging bottom dock edge upward grows it vertically.
+	drags, layouts = nil, nil
+	bottomPt := handlePoint(findHandle(core.CursorRowResize))
+	f = app.Touch("id:dock", bottomPt)
+	f.Move(core.Point{X: bottomPt.X, Y: bottomPt.Y - 25})
+	f.Move(core.Point{X: bottomPt.X, Y: bottomPt.Y - 50})
+	f.Lift()
+	if len(layouts) != 1 || layouts[0].Bottom.Size != 200 {
+		t.Fatalf("bottom dock layouts = %+v, want one commit at 200", layouts)
+	}
+	if len(drags) != 3 || drags[0].Region != dock.Bottom || drags[0].Axis != base.Vertical ||
+		!slices.Equal(drags[0].Sizes, []core.Points{175}) || !slices.Equal(drags[1].Sizes, []core.Points{200}) ||
+		drags[2].Phase != core.GestureEnded || !slices.Equal(drags[2].Sizes, []core.Points{200}) {
+		t.Errorf("bottom dock drags = %+v", drags)
+	}
+
+	// Dragging left dock edge out and back to its starting size still emits GestureEnded without OnLayoutChange.
+	drags, layouts = nil, nil
+	leftPt = handlePoint(findHandle(core.CursorColResize))
+	f = app.Touch("id:dock", leftPt)
+	f.Move(core.Point{X: leftPt.X + 40, Y: leftPt.Y})
+	f.Move(leftPt)
+	f.Lift()
+	if len(layouts) != 0 {
+		t.Errorf("round-trip dock drag fired OnLayoutChange %d times, want 0", len(layouts))
+	}
+	if len(drags) != 3 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureChanged ||
+		drags[2].Phase != core.GestureEnded || !slices.Equal(drags[2].Sizes, []core.Points{260}) {
+		t.Errorf("round-trip dock drags = %+v", drags)
+	}
+}
+
+func TestDockAreaCancelsActiveDividerDragOnUnmount(t *testing.T) {
+	var drags []dock.DividerDrag
+	var compact *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		compact = core.NewSignal(cx, false)
+		return dock.Area{TestID: "dock", Style: core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+			Compact: compact.Get,
+			DefaultLayout: dock.Layout{
+				Center: dock.Tabs("editor"),
+				Left:   &dock.Region{Root: dock.Tabs("files"), Size: 200},
+			},
+			HandleLabel: "Resize",
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+			},
+			OnDividerDrag: func(d dock.DividerDrag) {
+				drags = append(drags, dock.DividerDrag{
+					Region: d.Region, ID: d.ID, Index: d.Index, Axis: d.Axis, Phase: d.Phase,
+					Sizes: slices.Clone(d.Sizes),
+				})
+			},
+		}
+	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	handles := adjustableHandles(app)
+	if len(handles) != 1 {
+		t.Fatalf("got %d handles, want 1", len(handles))
+	}
+	dockOrigin := surface(app.Find("id:dock")).Origin
+	c := center(surface(handles[0]))
+	pt := core.Point{X: c.X - dockOrigin.X, Y: c.Y - dockOrigin.Y}
+	f := app.Touch("id:dock", pt)
+	f.Move(core.Point{X: pt.X + 30, Y: pt.Y})
+	if len(drags) != 1 || drags[0].Phase != core.GestureBegan {
+		t.Fatalf("before unmount: drags = %+v", drags)
+	}
+	// Switching to compact presentation unmounts the full dock view mid-drag.
+	compact.Set(true)
+	app.Settle()
+	f.Lift()
+	if len(drags) != 2 || drags[1].Region != dock.Left || drags[1].Phase != core.GestureCancelled || !slices.Equal(drags[1].Sizes, []core.Points{200}) {
+		t.Fatalf("after unmount: drags = %+v, want GestureCancelled at [200]", drags)
+	}
+}

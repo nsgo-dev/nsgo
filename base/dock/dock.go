@@ -101,6 +101,12 @@ type Area struct {
 	// presentation, and as the area mounts the docks whose shown state
 	// differs from the layout's.
 	OnDockOpenChange func(p Placement, open bool)
+	// OnDividerDrag follows a split or dock divider drag as it moves,
+	// reporting live sizes without committing the layout until release
+	// (which still fires OnLayoutChange when sizes changed). It ends with
+	// GestureEnded on release or GestureCancelled on Escape or
+	// cancellation, even when sizes return to where the drag began.
+	OnDividerDrag func(DividerDrag)
 	// Ref, when set, is bound to the area's methods.
 	Ref    *AreaRef
 	TestID string
@@ -153,6 +159,22 @@ type DropIndicator struct {
 	Group uint64
 	Side  core.Placement
 	Index int
+}
+
+// DividerDrag is a live report of a divider drag in an Area. For a
+// split divider, ID is the split Node's ID, Index is the boundary after
+// the Index'th child, and Sizes holds every child's live size. For a
+// dock's inner edge, ID and Index are 0 and Sizes holds the dock's
+// single live size. Phase follows the drag: GestureBegan as it starts,
+// GestureChanged as sizes move, GestureEnded when released and
+// GestureCancelled when cancelled (such as by Escape).
+type DividerDrag struct {
+	Region Placement
+	ID     uint64
+	Index  int
+	Axis   base.Axis
+	Phase  core.GesturePhase
+	Sizes  []core.Points
 }
 
 // Target is where AreaRef.MovePanel puts a panel: into tab
@@ -916,11 +938,25 @@ func (a *dockArea) split(region Placement, id uint64, s dockShape) core.Node {
 			},
 		}
 	}
+	var onDrag func(base.ResizeDrag)
+	if a.p.OnDividerDrag != nil {
+		onDrag = func(d base.ResizeDrag) {
+			a.p.OnDividerDrag(DividerDrag{
+				Region: region,
+				ID:     id,
+				Index:  d.Index,
+				Axis:   d.Axis,
+				Phase:  d.Phase,
+				Sizes:  d.Sizes,
+			})
+		}
+	}
 	return base.ResizablePanelGroup{Axis: s.dir, Panels: panels,
 		Style:       core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 		HandleClass: a.p.HandleClass, HandleStyle: a.p.HandleStyle, HandleStyleFunc: a.p.HandleStyleFunc,
 		HandleThumbClass: a.p.HandleThumbClass, HandleThumbStyle: a.p.HandleThumbStyle,
 		HandleThumbStyleFunc: a.p.HandleThumbStyleFunc, HandleLabel: a.p.HandleLabel,
+		OnDrag: onDrag,
 		OnResize: func(sizes []core.Points) {
 			a.edit(func(l *Layout) bool {
 				n := l.tree(region).find(id)
@@ -1437,7 +1473,8 @@ func (a *dockArea) dock(p Placement) core.Node {
 			}
 			return s
 		}
-		var start core.Points
+		var start, lastSize core.Points
+		var dragging bool
 		edge, dir := base.HandleTrailing, base.Horizontal
 		grow := core.Points(1)
 		switch p {
@@ -1446,13 +1483,48 @@ func (a *dockArea) dock(p Placement) core.Node {
 		case Bottom:
 			edge, dir, grow = base.HandleLeading, base.Vertical, -1
 		}
+		cx.Cleanup(func() {
+			if a.live[p].GetUntracked() != 0 {
+				a.live[p].Set(0)
+			}
+			if dragging {
+				dragging = false
+				if a.p.OnDividerDrag != nil {
+					a.p.OnDividerDrag(DividerDrag{Region: p, Axis: dir, Phase: core.GestureCancelled, Sizes: []core.Points{start}})
+				}
+			}
+		})
 		handle := base.ResizeHandle{Axis: dir, Edge: edge, Class: a.p.HandleClass, Style: a.p.HandleStyle, StyleFunc: a.p.HandleStyleFunc,
 			ThumbClass: a.p.HandleThumbClass, ThumbStyle: a.p.HandleThumbStyle, ThumbStyleFunc: a.p.HandleThumbStyleFunc,
-			Label:       a.p.HandleLabel,
-			OnDragStart: func() { start = core.Untracked(cx, func() core.Points { return a.dockSize(p) }) },
-			OnDragMove:  func(d core.Points) { a.live[p].Set(max(start+grow*d, 1)) },
+			Label: a.p.HandleLabel,
+			OnDragStart: func() {
+				start = core.Untracked(cx, func() core.Points { return a.dockSize(p) })
+				lastSize = start
+				dragging = false
+			},
+			OnDragMove: func(d core.Points) {
+				a.live[p].Set(max(start+grow*d, 1))
+				if a.p.OnDividerDrag == nil {
+					return
+				}
+				live := core.Untracked(cx, func() core.Points { return a.dockSize(p) })
+				if !dragging {
+					if d == 0 {
+						return
+					}
+					dragging = true
+					lastSize = live
+					a.p.OnDividerDrag(DividerDrag{Region: p, Axis: dir, Phase: core.GestureBegan, Sizes: []core.Points{live}})
+				} else if live != lastSize {
+					lastSize = live
+					a.p.OnDividerDrag(DividerDrag{Region: p, Axis: dir, Phase: core.GestureChanged, Sizes: []core.Points{live}})
+				}
+			},
 			OnDragEnd: func(d core.Points) {
+				wasDragging := dragging
+				dragging = false
 				size := start + grow*d
+				finalSize := core.Untracked(cx, func() core.Points { return a.clampDock(p, size) })
 				a.live[p].Set(0)
 				a.edit(func(l *Layout) bool {
 					r := l.Region(p)
@@ -1464,13 +1536,16 @@ func (a *dockArea) dock(p Placement) core.Node {
 						r.Closed = true
 						return true
 					}
-					next := core.Untracked(cx, func() core.Points { return a.clampDock(p, size) })
+					next := finalSize
 					if next == r.Size {
 						return false
 					}
 					r.Size = next
 					return true
 				})
+				if wasDragging && a.p.OnDividerDrag != nil {
+					a.p.OnDividerDrag(DividerDrag{Region: p, Axis: dir, Phase: core.GestureEnded, Sizes: []core.Points{finalSize}})
+				}
 			},
 			Value: func() core.AccessibilityValue {
 				return core.AccessibilityValue{Min: float32(base.PanelMinSize), Max: float32(a.clampDock(p, base.PanelMaxSize)),

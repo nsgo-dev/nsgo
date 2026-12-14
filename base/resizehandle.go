@@ -23,8 +23,11 @@ type handleBandSpec struct {
 	onStep      func(string)
 	// onDoublePress, when set, hears a second press in a row.
 	onDoublePress func()
-	value         func() core.AccessibilityValue
-	touch         bool
+	// pressAsDrag turns a plain press into a zero-offset pan, which
+	// ResizeHandle keeps for DataTable's double-click-to-fit.
+	pressAsDrag bool
+	value       func() core.AccessibilityValue
+	touch       bool
 	// state follows the pointer's progression with the band; content is
 	// the app's, inside the line.
 	state   *core.Signal[ResizeHandleState]
@@ -173,8 +176,10 @@ func handleBandNode(h handleBandSpec) core.Node {
 			if off() {
 				return
 			}
-			h.onPan(core.PanEvent{Phase: core.GestureBegan})
-			h.onPan(core.PanEvent{Phase: core.GestureEnded})
+			if h.pressAsDrag {
+				h.onPan(core.PanEvent{Phase: core.GestureBegan})
+				h.onPan(core.PanEvent{Phase: core.GestureEnded})
+			}
 			if e.Clicks == 2 && h.onDoublePress != nil {
 				h.onDoublePress()
 			}
@@ -294,7 +299,7 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	}
 	return handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
 		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
-		onDoublePress: r.OnDoublePress, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
+		onDoublePress: r.OnDoublePress, pressAsDrag: true, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
 }
 
 func (r ResizeHandle) content() core.Node {

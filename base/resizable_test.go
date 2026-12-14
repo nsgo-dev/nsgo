@@ -238,3 +238,122 @@ func TestResizableEscapeCancelsADrag(t *testing.T) {
 		t.Errorf("after Escape: %v %v and %d reports, want 200 400 and none", a, b, reports)
 	}
 }
+
+func TestResizablePanelGroupReportsDragProgress(t *testing.T) {
+	var drags []base.ResizeDrag
+	var order []string
+	var reports [][]core.Points
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", HandleLabel: "Resize", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			OnDrag: func(d base.ResizeDrag) {
+				order = append(order, fmt.Sprintf("drag:%d:%d", d.Index, d.Phase))
+				drags = append(drags, base.ResizeDrag{Index: d.Index, Axis: d.Axis, Phase: d.Phase, Sizes: slices.Clone(d.Sizes)})
+				// Mutating the slice handed to the app must not corrupt internal state.
+				if len(d.Sizes) > 0 {
+					d.Sizes[0] = -1
+				}
+			},
+			OnResize: func(sizes []core.Points) {
+				order = append(order, "resize")
+				reports = append(reports, sizes)
+			},
+			Panels: []base.ResizablePanel{
+				{TestID: "a", Size: func() core.Points { return 200 }, MinSize: 150, MaxSize: 300},
+				{TestID: "b"},
+				{TestID: "c", Size: func() core.Points { return 120 }},
+			}}
+	}, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+
+	// Plain click does not emit drag or resize callbacks.
+	app.Press("id:group-handle-0")
+	if len(drags) != 0 || len(reports) != 0 {
+		t.Fatalf("plain click emitted drags=%+v reports=%v, want none", drags, reports)
+	}
+
+	// Live drag reports began, changed, then commit (OnResize) followed by ended.
+	app.Pan("id:group-handle-0", core.Point{X: 30}, core.Point{X: 60})
+	wantDrags := []base.ResizeDrag{
+		{Index: 0, Axis: base.Horizontal, Phase: core.GestureBegan, Sizes: []core.Points{230, 250, 120}},
+		{Index: 0, Axis: base.Horizontal, Phase: core.GestureChanged, Sizes: []core.Points{260, 220, 120}},
+		{Index: 0, Axis: base.Horizontal, Phase: core.GestureEnded, Sizes: []core.Points{260, 220, 120}},
+	}
+	if len(drags) != len(wantDrags) {
+		t.Fatalf("got %d drags %+v, want %+v", len(drags), drags, wantDrags)
+	}
+	for i, w := range wantDrags {
+		if drags[i].Index != w.Index || drags[i].Axis != w.Axis || drags[i].Phase != w.Phase || !slices.Equal(drags[i].Sizes, w.Sizes) {
+			t.Errorf("drag[%d] = %+v, want %+v", i, drags[i], w)
+		}
+	}
+	if len(reports) != 1 || !slices.Equal(reports[0], []core.Points{260, 220, 120}) {
+		t.Errorf("reports = %v, want one commit of [260 220 120]", reports)
+	}
+	wantOrder := []string{
+		fmt.Sprintf("drag:0:%d", core.GestureBegan),
+		fmt.Sprintf("drag:0:%d", core.GestureChanged),
+		"resize",
+		fmt.Sprintf("drag:0:%d", core.GestureEnded),
+	}
+	if !slices.Equal(order, wantOrder) {
+		t.Errorf("callback order = %v, want %v", order, wantOrder)
+	}
+
+	// Second handle reports Index 1.
+	drags, reports = nil, nil
+	app.Pan("id:group-handle-1", core.Point{X: -20})
+	if len(drags) != 2 || drags[0].Index != 1 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureEnded ||
+		!slices.Equal(drags[1].Sizes, []core.Points{260, 200, 140}) {
+		t.Errorf("second handle drags = %+v", drags)
+	}
+
+	// Clamped moves do not emit duplicate GestureChanged events.
+	drags, reports = nil, nil
+	app.Pan("id:group-handle-0", core.Point{X: 200}, core.Point{X: 250})
+	if len(drags) != 2 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureEnded ||
+		!slices.Equal(drags[0].Sizes, []core.Points{300, 160, 140}) {
+		t.Errorf("clamped drags = %+v, want began and ended only at [300 160 140]", drags)
+	}
+
+	// Dragging out and back to the starting size restores visual size, emits GestureEnded, and skips OnResize.
+	drags, reports = nil, nil
+	app.Pan("id:group-handle-0", core.Point{X: -40}, core.Point{X: 0})
+	if w := width("a"); w != 300 {
+		t.Errorf("panel a width = %v after dragging back to start, want 300", w)
+	}
+	if len(reports) != 0 {
+		t.Errorf("dragging back to start committed %v, want no OnResize", reports)
+	}
+	if len(drags) != 3 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureChanged || drags[2].Phase != core.GestureEnded ||
+		!slices.Equal(drags[2].Sizes, []core.Points{300, 160, 140}) {
+		t.Errorf("round-trip drags = %+v, want began/changed/ended back at [300 160 140]", drags)
+	}
+
+	// Escape cancels the drag, reverts sizes, emits GestureCancelled once, and skips OnResize.
+	drags, reports = nil, nil
+	f := app.Touch("id:group-handle-0", core.Point{X: 1, Y: 50})
+	f.Move(core.Point{X: -39, Y: 50})
+	app.Key("escape")
+	f.Move(core.Point{X: -79, Y: 50})
+	f.Lift()
+	if len(reports) != 0 || width("a") != 300 {
+		t.Errorf("after Escape: width=%v reports=%v, want 300 and none", width("a"), reports)
+	}
+	if len(drags) < 2 || drags[0].Phase != core.GestureBegan || drags[len(drags)-1].Phase != core.GestureCancelled ||
+		!slices.Equal(drags[len(drags)-1].Sizes, []core.Points{300, 160, 140}) {
+		t.Errorf("escape drags = %+v, want ending with GestureCancelled at [300 160 140]", drags)
+	}
+
+	// System gesture cancellation reverts sizes, emits GestureCancelled, and skips OnResize.
+	drags, reports = nil, nil
+	handleID := app.Find("id:group-handle-0").ID
+	app.Report(nsgotest.Event{Kind: nsgotest.EventPan, ID: handleID, Phase: core.GestureBegan, Point: core.Point{X: -40}})
+	app.Report(nsgotest.Event{Kind: nsgotest.EventPan, ID: handleID, Phase: core.GestureCancelled, Point: core.Point{X: -40}})
+	if len(reports) != 0 || width("a") != 300 {
+		t.Errorf("after Cancel: width=%v reports=%v, want 300 and none", width("a"), reports)
+	}
+	if len(drags) != 2 || drags[0].Phase != core.GestureBegan || drags[1].Phase != core.GestureCancelled ||
+		!slices.Equal(drags[1].Sizes, []core.Points{300, 160, 140}) {
+		t.Errorf("cancel drags = %+v, want began then GestureCancelled at [300 160 140]", drags)
+	}
+}
