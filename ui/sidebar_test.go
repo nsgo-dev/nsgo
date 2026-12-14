@@ -322,3 +322,183 @@ func TestSidebarItemTextFuncUpdatesInPlace(t *testing.T) {
 		t.Fatalf("sidebar item text remounted: id=%v->%v", labelBefore.ID, labelAfter.ID)
 	}
 }
+
+// TestSidebarTwoLineItem verifies two-line SidebarItem layout: line-2 icon
+// centered directly under line-1 icon, single-line truncation with unshrunk
+// trailing slots, dimmed content while selectable, and no hover fill.
+func TestSidebarTwoLineItem(t *testing.T) {
+	var selected *core.Signal[string]
+	var done *core.Signal[bool]
+	app, p := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		colors := ColorsOf(cx)
+		selected = core.NewSignal(cx, "t1")
+		done = core.NewSignal(cx, true)
+		return core.View{Style: core.Style{Width: core.Pt(220), Height: core.Pt(400)}, Children: []core.Node{
+			Sidebar{
+				Selected: selected.Get,
+				OnSelect: selected.Set,
+				Sections: []SidebarSection{{
+					Title: "Tasks",
+					Items: []SidebarItem{
+						{
+							ID:               "t1",
+							TestID:           "t1",
+							Icon:             lucide.Folder,
+							Text:             "Implement masonry layout and compact two-line row",
+							Trailing:         core.View{TestID: "t1-trail", Style: core.Style{Width: core.Pt(24), Height: core.Pt(12)}, Children: []core.Node{Text("2m", 11, Regular, colors.Muted)}},
+							SubtitleIcon:     lucide.GitBranch,
+							Subtitle:         "nsgo-dev/nsgo · heron/add-masonry-two-line-row",
+							SubtitleTrailing: core.View{TestID: "t1-sub-trail", Style: core.Style{Width: core.Pt(36), Height: core.Pt(12)}, Children: []core.Node{Text("Open", 11, Regular, colors.Muted)}},
+						},
+						{
+							ID:           "t2",
+							TestID:       "t2",
+							Icon:         lucide.Check,
+							Text:         "Finished task",
+							SubtitleIcon: lucide.GitBranch,
+							Subtitle:     "nsgo-dev/nsgo",
+							Dimmed:       done.Get,
+						},
+					},
+				}},
+			},
+		}}
+	})
+	row1 := app.Find("t1")
+	if row1.Style.Background != Alpha(p.Text, 0.1) {
+		t.Fatalf("selected two-line row background = %x, want %x", row1.Style.Background, Alpha(p.Text, 0.1))
+	}
+	listRow := row1.Children[0]
+	line1, line2 := listRow.Children[0], listRow.Children[1]
+	slot1, title := line1.Children[0], line1.Children[1]
+	slot2, sub := line2.Children[0], line2.Children[1]
+	if slot1.Frame.Size.Width != slot2.Frame.Size.Width {
+		t.Fatalf("icon column widths differ: line1=%v line2=%v", slot1.Frame.Size.Width, slot2.Frame.Size.Width)
+	}
+	c1 := absX(slot1.Children[0]) + slot1.Children[0].Frame.Size.Width/2
+	c2 := absX(slot2.Children[0]) + slot2.Children[0].Frame.Size.Width/2
+	if c1 != c2 {
+		t.Fatalf("line-1 icon center X = %v, line-2 icon center X = %v, want equal", c1, c2)
+	}
+	if absX(title) != absX(sub) {
+		t.Fatalf("title X = %v, subtitle X = %v, want equal", absX(title), absX(sub))
+	}
+	if app.Find("t1-trail").Frame.Size.Width != 24 || app.Find("t1-sub-trail").Frame.Size.Width != 36 {
+		t.Fatalf("trailing widths shrank: %v, %v", app.Find("t1-trail").Frame.Size.Width, app.Find("t1-sub-trail").Frame.Size.Width)
+	}
+	if title.Frame.Size.Height > 22 || sub.Frame.Size.Height > 18 {
+		t.Fatalf("texts wrapped: title=%v sub=%v", title.Frame.Size.Height, sub.Frame.Size.Height)
+	}
+	// Unselected row has no hover fill, fades when Dimmed, and stays selectable.
+	app.Hover("t2")
+	row2 := app.Find("t2")
+	if row2.Style.Background != 0 {
+		t.Fatalf("hovered unselected sidebar row background = %x, want 0", row2.Style.Background)
+	}
+	if row2.Children[0].Style.Opacity >= 1 {
+		t.Fatalf("dimmed two-line sidebar item opacity = %v, want < 1", row2.Children[0].Style.Opacity)
+	}
+	app.Press("t2")
+	if selected.GetUntracked() != "t2" || !app.Find("t2").Props.Selected {
+		t.Fatal("dimmed two-line sidebar item could not be selected")
+	}
+	app.Post(func() { done.Set(false) })
+	app.Settle()
+	if app.Find("t2").Children[0].Style.Opacity != 1 {
+		t.Fatalf("undimmed two-line sidebar item opacity = %v, want 1", app.Find("t2").Children[0].Style.Opacity)
+	}
+}
+
+// TestSidebarReordersKeepItemIdentity keeps mounted row views and child state
+// across SectionsFunc reorders while updating text in place and keeping
+// keyboard navigation in the new visual order.
+func TestSidebarReordersKeepItemIdentity(t *testing.T) {
+	type task struct {
+		id, title, sub string
+		done           bool
+	}
+	var tasks *core.Signal[[]task]
+	var selected *core.Signal[string]
+	built := map[string]int{}
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		tasks = core.NewSignalFunc(cx, []task{
+			{"a", "Alpha", "branch-a", false},
+			{"b", "Beta", "branch-b", false},
+			{"c", "Gamma", "branch-c", true},
+		}, slices.Equal)
+		selected = core.NewSignal(cx, "a")
+		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(400)}, Children: []core.Node{
+			Sidebar{
+				Selected: selected.Get,
+				OnSelect: selected.Set,
+				SectionsFunc: func() []SidebarSection {
+					list := tasks.Get()
+					items := make([]SidebarItem, len(list))
+					for i, tk := range list {
+						id := tk.id
+						isDone := tk.done
+						items[i] = SidebarItem{
+							ID:           id,
+							TestID:       "task-" + id,
+							Icon:         lucide.File,
+							Text:         tk.title,
+							SubtitleIcon: lucide.GitBranch,
+							Subtitle:     tk.sub,
+							Trailing: core.Func(func(*core.Scope) core.Node {
+								built[id]++
+								return core.View{TestID: "badge-" + id, Style: core.Style{Width: core.Pt(8), Height: core.Pt(8)}}
+							}),
+							Dimmed: func() bool { return isDone },
+						}
+					}
+					return []SidebarSection{{Title: "Tasks", Items: items}}
+				},
+			},
+		}}
+	})
+	idA, idB, idC := app.Find("task-a").ID, app.Find("task-b").ID, app.Find("task-c").ID
+	badgeA, badgeB, badgeC := app.Find("badge-a").ID, app.Find("badge-b").ID, app.Find("badge-c").ID
+	if !(absoluteY(app.Find("task-a")) < absoluteY(app.Find("task-b")) && absoluteY(app.Find("task-b")) < absoluteY(app.Find("task-c"))) {
+		t.Fatal("initial order is not a, b, c")
+	}
+
+	// Reorder to [c, a, b], rename a, and toggle done on a & c.
+	app.Post(func() {
+		tasks.Set([]task{
+			{"c", "Gamma", "branch-c", false},
+			{"a", "Alpha renamed", "branch-a-2", true},
+			{"b", "Beta", "branch-b", false},
+		})
+	})
+	app.Settle()
+
+	if app.Find("task-a").ID != idA || app.Find("task-b").ID != idB || app.Find("task-c").ID != idC {
+		t.Fatal("reordering rebuilt sidebar item views instead of moving them by key")
+	}
+	if app.Find("badge-a").ID != badgeA || app.Find("badge-b").ID != badgeB || app.Find("badge-c").ID != badgeC {
+		t.Fatal("reordering rebuilt child views inside kept sidebar items")
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if built[id] != 1 {
+			t.Fatalf("item %q trailing built %d times, want 1", id, built[id])
+		}
+	}
+	if !(absoluteY(app.Find("task-c")) < absoluteY(app.Find("task-a")) && absoluteY(app.Find("task-a")) < absoluteY(app.Find("task-b"))) {
+		t.Fatal("reordered layout is not c, a, b")
+	}
+	app.Find("text:Alpha renamed")
+	app.Find("text:branch-a-2")
+	if app.Find("task-a").Children[0].Style.Opacity >= 1 || app.Find("task-c").Children[0].Style.Opacity != 1 {
+		t.Fatal("Dimmed state did not update in place on kept items")
+	}
+	// Keyboard navigation follows the new order: c -> a -> b.
+	app.Press("task-c")
+	app.Key("down")
+	if got := selected.GetUntracked(); got != "a" {
+		t.Fatalf("down from c selected %q, want a", got)
+	}
+	app.Key("down")
+	if got := selected.GetUntracked(); got != "b" {
+		t.Fatalf("down from a selected %q, want b", got)
+	}
+}

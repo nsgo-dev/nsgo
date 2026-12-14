@@ -109,3 +109,80 @@ func TestMasonry(t *testing.T) {
 		t.Fatalf("the cards scroll %v tall, want the tallest column and the padding", got)
 	}
 }
+
+// TestMasonryHeightChangeAndChildState verifies a card changing height lays
+// out cards below it again and stateful child views survive column-count
+// changes without remounting.
+func TestMasonryHeightChangeAndChildState(t *testing.T) {
+	var width *core.Signal[core.Points]
+	var tallA *core.Signal[core.Points]
+	ids := []string{"a", "b", "c"}
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		width = core.NewSignal(cx, core.Points(340))
+		tallA = core.NewSignal(cx, core.Points(40))
+		return core.View{
+			StyleFunc: func() core.Style { return core.Style{Width: core.Pt(width.Get()), Height: core.Pt(400)} },
+			Children: []core.Node{
+				Masonry{
+					TestID: "wall", MinColumnWidth: 150, Gap: 10, Padding: core.All(8),
+					Count: func() int { return len(ids) },
+					Key:   func(i int) any { return ids[i] },
+					Item: func(cx *core.Scope, index func() int) core.Node {
+						id := ids[core.Untracked(cx, index)]
+						clicks := core.NewSignal(cx, 0)
+						h := func() core.Points {
+							if id == "a" {
+								return tallA.Get()
+							}
+							return 80
+						}
+						return core.View{
+							TestID:  id,
+							OnPress: func(core.PressEvent) { clicks.Update(func(n int) int { return n + 1 }) },
+							StyleFunc: func() core.Style {
+								return core.Style{Height: core.Pt(h())}
+							},
+							Children: []core.Node{
+								Textf(func() string { return id + ":" + string(rune('0'+clicks.Get())) }, 12, Regular, ColorsOf(cx).Text),
+							},
+						}
+					},
+				},
+			},
+		}
+	})
+	cardOriginY := func(id string) driver.Points {
+		v := app.Find(id)
+		cell := app.Find("wall").Children[0]
+		for _, c := range cell.Children {
+			if slices.Contains(views(c), v) {
+				return c.Frame.Origin.Y
+			}
+		}
+		t.Fatalf("no card holds %s", id)
+		return 0
+	}
+	// Mutate stateful child view inside card "a".
+	app.Press("a")
+	app.Find("text:a:1")
+	viewIDA := app.Find("a").ID
+	// 2 columns: a (40) in col 0, b (80) in col 1, c (80) under a at y = 8 + 40 + 10 = 58.
+	if got := cardOriginY("c"); got != 58 {
+		t.Fatalf("c top = %v, want 58", got)
+	}
+	// Grow card "a" from 40 to 120: c moves to col 1 (height 80 < 120) at y = 8 + 80 + 10 = 98.
+	app.Post(func() { tallA.Set(120) })
+	app.Settle()
+	if got := cardOriginY("c"); got != 98 {
+		t.Fatalf("c top after a grew = %v, want 98", got)
+	}
+	// Change column count from 2 -> 1 -> 3: card "a" keeps its ViewID and click state.
+	app.Post(func() { width.Set(200) })
+	app.Settle()
+	app.Post(func() { width.Set(486) })
+	app.Settle()
+	if app.Find("a").ID != viewIDA {
+		t.Fatal("card a remounted across column-count changes")
+	}
+	app.Find("text:a:1")
+}

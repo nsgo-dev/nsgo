@@ -11,23 +11,53 @@ import (
 
 // SidebarItem is a destination of a Sidebar.
 type SidebarItem struct {
-	// ID is what Selected and OnSelect name the item by.
+	// ID is what Selected and OnSelect name the item by, and the key that
+	// keeps the row across SectionsFunc updates and reorders.
 	ID string
-	// Text labels it, shown after Icon unless Content replaces both.
+	// Text labels it, shown after Icon unless Content replaces the body.
 	// TextFunc replaces Text and may change while the sidebar shows.
 	Text     string
 	TextFunc func() string
 	Icon     func() *core.SVG
-	Content  core.Node
+	// Leading replaces Icon with a custom node on line 1. LeadingWidth
+	// sets the shared leading column width for two-line or custom-leading
+	// items (16 points for Icon, 18 points for Leading when zero).
+	Leading      core.Node
+	LeadingWidth core.Points
+	// IconTint colors Icon, the accent color when nil.
+	IconTint func() core.Color
+	// Trailing ends line 1 without shrinking.
+	Trailing core.Node
+	// Subtitle shows a single-line truncated secondary line below Text.
+	// SubtitleFunc replaces Subtitle and updates in place.
+	Subtitle     string
+	SubtitleFunc func() string
+	// SubtitleIcon draws a small glyph centered under line 1's leading
+	// slot. SubtitleLeading replaces SubtitleIcon with a custom node.
+	SubtitleIcon     func() *core.SVG
+	SubtitleLeading  core.Node
+	SubtitleIconTint func() core.Color
+	// SubtitleTrailing ends line 2 without shrinking.
+	SubtitleTrailing core.Node
+	// Content replaces the default item body (Icon/Leading, Text,
+	// Trailing and subtitle line).
+	Content core.Node
 	// Expanded marks an item disclosing nested items, which the app lists
 	// after it while it returns true.
 	Expanded func() bool
 	// Menu is its context menu's items.
 	Menu []core.Node
-	// Dimmed fades the icon and text while it returns true, for a
-	// destination that is turned off; it can still be selected.
+	// Dimmed fades the item's content while it returns true, for a done
+	// or turned-off destination; it can still be selected.
 	Dimmed func() bool
 	TestID string
+}
+
+// isRich reports whether the item uses two-line, custom-leading or trailing
+// slots rather than the default single-line icon-and-text row.
+func (it SidebarItem) isRich() bool {
+	return it.Leading != nil || it.Trailing != nil || it.Subtitle != "" || it.SubtitleFunc != nil ||
+		it.SubtitleIcon != nil || it.SubtitleLeading != nil || it.SubtitleTrailing != nil
 }
 
 // SidebarSection is a group of a Sidebar's items under an optional
@@ -65,9 +95,9 @@ type SidebarSection struct {
 // section's title is a stop of its own.
 type Sidebar struct {
 	Sections []SidebarSection
-	// SectionsFunc replaces Sections with ones that change: the items are
-	// built anew as it does, keeping the scroll position, the keys and the
-	// sections' own open state.
+	// SectionsFunc replaces Sections with ones that change: sections and
+	// items are kept by key as they update or reorder, keeping the scroll
+	// position, row views, keys and the sections' own open state.
 	SectionsFunc func() []SidebarSection
 	Selected     func() string
 	OnSelect     func(id string)
@@ -148,40 +178,141 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 			walk(at+step, step)
 		}
 	}
-	item := func(it SidebarItem, open func() bool) core.Node {
+	dynamic := s.SectionsFunc != nil
+	item := func(cx *core.Scope, at func() keyedSidebarItem, open func() bool) core.Node {
+		first := core.Untracked(cx, at).item
+		now := func() SidebarItem { return at().item }
+		id := first.ID
 		ref := &core.Ref{}
-		shown[it.ID], refs[it.ID] = open, ref
-		on := func() bool { return selected() == it.ID }
-		labelText, labelFunc := textPair(it.Text, it.TextFunc)
-		children := []core.Node{it.Content}
-		if it.Content == nil {
-			label := textNode(labelText, labelFunc, 13, Regular, colors.Text)
-			label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink = 1, 1, core.Shrink(1)
-			children = dimmed(it.Dimmed, Icon(it.Icon, 16, colors.Accent).(core.Icon), label)
+		shown[id], refs[id] = open, ref
+		cx.Cleanup(func() {
+			if refs[id] == ref {
+				delete(shown, id)
+				delete(refs, id)
+			}
+		})
+		on := func() bool { return selected() == id }
+		labelText, labelFunc := textPair(first.Text, first.TextFunc)
+		if dynamic {
+			labelText = ""
+			labelFunc = func() string {
+				it := now()
+				return textValue(it.Text, it.TextFunc)
+			}
 		}
-		row := core.View{Ref: ref, Role: core.RoleButton, Label: labelText, LabelFunc: labelFunc, Selected: on, Expanded: it.Expanded, NoFocus: true, TestID: it.TestID,
+		expanded := first.Expanded
+		if expanded != nil && dynamic {
+			expanded = func() bool {
+				e := now().Expanded
+				return e != nil && e()
+			}
+		}
+		dimmedFn := first.Dimmed
+		if dynamic {
+			dimmedFn = func() bool {
+				d := now().Dimmed
+				return d != nil && d()
+			}
+		}
+		pad := core.Symmetric(0, 8)
+		children := []core.Node{first.Content}
+		if first.Content == nil {
+			if !first.isRich() {
+				tint := first.IconTint
+				if tint == nil {
+					tint = colors.Accent
+				}
+				var icon core.Icon
+				switch {
+				case dynamic:
+					icon = IconOf(func() *core.SVG {
+						if ic := now().Icon; ic != nil {
+							return ic()
+						}
+						return nil
+					}, iconSize, tint).(core.Icon)
+				case first.Icon != nil:
+					icon = IconOf(first.Icon, iconSize, tint).(core.Icon)
+				default:
+					icon = Icon(nil, iconSize, tint).(core.Icon)
+				}
+				label := textNode(labelText, labelFunc, 13, Regular, colors.Text)
+				label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink, label.Style.MinWidth = 1, 1, core.Shrink(1), core.Pt(0)
+				children = dimmed(dimmedFn, icon, label)
+			} else {
+				pad = core.Symmetric(6, 8)
+				leadW := first.LeadingWidth
+				if leadW == 0 && first.Leading == nil && first.Icon != nil {
+					leadW = iconSize
+				}
+				iconFn := first.Icon
+				subIconFn := first.SubtitleIcon
+				subText, subFunc := textPair(first.Subtitle, first.SubtitleFunc)
+				if dynamic {
+					if first.Icon != nil {
+						iconFn = func() *core.SVG {
+							if ic := now().Icon; ic != nil {
+								return ic()
+							}
+							return nil
+						}
+					}
+					if first.SubtitleIcon != nil {
+						subIconFn = func() *core.SVG {
+							if ic := now().SubtitleIcon; ic != nil {
+								return ic()
+							}
+							return nil
+						}
+					}
+					subText = ""
+					subFunc = func() string {
+						it := now()
+						return textValue(it.Subtitle, it.SubtitleFunc)
+					}
+				}
+				children = []core.Node{ListRow{
+					Icon:             iconFn,
+					Leading:          first.Leading,
+					LeadingWidth:     leadW,
+					IconTint:         first.IconTint,
+					Title:            labelText,
+					TitleFunc:        labelFunc,
+					Trailing:         first.Trailing,
+					SubtitleIcon:     subIconFn,
+					SubtitleLeading:  first.SubtitleLeading,
+					SubtitleIconTint: first.SubtitleIconTint,
+					Subtitle:         subText,
+					SubtitleFunc:     subFunc,
+					SubtitleTrailing: first.SubtitleTrailing,
+					Dimmed:           dimmedFn,
+				}}
+			}
+		}
+		row := core.View{Ref: ref, Role: core.RoleButton, Label: labelText, LabelFunc: labelFunc, Selected: on, Expanded: expanded, NoFocus: true, TestID: first.TestID,
 			OnPress: func(core.PressEvent) {
 				take()
-				choose(it.ID)
+				choose(id)
 			},
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(height),
-				Padding: core.Symmetric(0, 8), CornerRadius: 8, Cursor: core.CursorDefault},
+				Padding: pad, CornerRadius: 8, Cursor: core.CursorDefault},
 			StyleFunc: func() core.Style {
 				return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, FocusVisible: FocusRing(cx, -2)}
 			},
 			PartStates: func() core.PartStates { return core.PartStates{Focused: on() && focused.Get()} },
 			Children:   children}
-		if it.Menu == nil {
+		if first.Menu == nil {
 			return row
 		}
-		return ContextMenu{Trigger: row, Children: it.Menu}
+		return ContextMenu{Trigger: row, Children: first.Menu}
 	}
 	// section is a section kept by its key while the sections change: its
-	// title, arrow and open state stay, and its items, Trailing and
-	// Actions follow.
+	// title, arrow and open state stay, and its items (kept by ID),
+	// Trailing, Actions and Note follow.
 	section := func(cx *core.Scope, at func() keyedSection) core.Node {
 		first := core.Untracked(cx, at)
 		key, sec := first.key, first.sec
+		cx.Cleanup(func() { delete(ids, key) })
 		now := func() SidebarSection { return at().sec }
 		open, toggle := sec.opener(cx, func() SidebarSection { return core.Untracked(cx, at).sec })
 		held, hold := sidebarHeld(cx)
@@ -214,33 +345,54 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{heading, follow(func(sec SidebarSection) core.Node { return sec.Actions })}}
 		}
-		items := core.Dynamic(func(cx *core.Scope) core.Node {
+		items := core.Each(func() []keyedSidebarItem {
 			sec := now()
-			var nodes []core.Node
-			cx.Untrack(func() {
-				for _, id := range ids[key] {
-					delete(shown, id)
-					delete(refs, id)
+			seen := make(map[string]int, len(sec.Items))
+			out := make([]keyedSidebarItem, 0, len(sec.Items))
+			list := make([]string, 0, len(sec.Items))
+			for i, it := range sec.Items {
+				k := it.ID
+				if k == "" {
+					k = "#" + strconv.Itoa(i)
 				}
-				list := make([]string, 0, len(sec.Items))
-				for _, it := range sec.Items {
-					list = append(list, it.ID)
-					nodes = append(nodes, item(it, open))
+				if n := seen[k]; n > 0 {
+					k = k + "#" + strconv.Itoa(n)
 				}
-				ids[key] = list
-				if sec.Note != nil {
-					nodes = append(nodes, core.View{Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{sec.Note}})
-				}
-			})
-			return core.Group(nodes)
+				seen[k]++
+				out = append(out, keyedSidebarItem{key: k, item: it})
+				list = append(list, it.ID)
+			}
+			ids[key] = list
+			return out
+		}, func(k keyedSidebarItem) string { return k.key }, func(cx *core.Scope, at func() keyedSidebarItem, _ func() int) core.Node {
+			return item(cx, at, open)
 		})
-		if sec.Title != "" && sec.Collapsible {
-			return base.Collapsible{Open: open, Reveal: func() bool { return true }, TestID: sec.TestID, Children: []core.Node{heading},
-				Content: core.View{Style: core.Style{Padding: core.Edges{Top: 2}, Gap: 2}, Children: []core.Node{items}}}
+		var note core.Node
+		if dynamic {
+			note = follow(func(sec SidebarSection) core.Node {
+				if sec.Note == nil {
+					return nil
+				}
+				return core.View{Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{sec.Note}}
+			})
+		} else if sec.Note != nil {
+			note = core.View{Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{sec.Note}}
 		}
-		nodes := []core.Node{items}
+		if sec.Title != "" && sec.Collapsible {
+			contentNodes := []core.Node{items}
+			if note != nil {
+				contentNodes = append(contentNodes, note)
+			}
+			return base.Collapsible{Open: open, Reveal: func() bool { return true }, TestID: sec.TestID, Children: []core.Node{heading},
+				Content: core.View{Style: core.Style{Padding: core.Edges{Top: 2}, Gap: 2}, Children: contentNodes}}
+		}
+		nodes := make([]core.Node, 0, 3)
 		if heading != nil {
-			nodes = []core.Node{heading, items}
+			nodes = append(nodes, heading)
+		}
+		nodes = append(nodes, items)
+		if note != nil {
+			nodes = append(nodes, note)
 		}
 		return core.View{TestID: sec.TestID, Style: core.Style{Gap: 2}, Children: nodes}
 	}
@@ -279,6 +431,13 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 type keyedSection struct {
 	key string
 	sec SidebarSection
+}
+
+// keyedSidebarItem is a sidebar item under the key that keeps its row
+// across SectionsFunc updates and reorders.
+type keyedSidebarItem struct {
+	key  string
+	item SidebarItem
 }
 
 // key is what keeps the section at i while the sections change: its title

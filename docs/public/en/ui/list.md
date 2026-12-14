@@ -55,6 +55,25 @@ ui.List{
 
 `OnLoadMore` runs near the end. `Ref` scrolls with `ScrollToIndex` and `ScrollToEnd`. More in [Lists and scrolling](../lists.md).
 
+## Two-line rows
+
+`ui.ListRow` draws a compact one- or two-line row for `ui.List`, `core.List`, `ui.Sidebar` or custom lists: line 1 shows `Icon` (or `Leading`), a single-line truncated `Title` and `Trailing`; line 2 centers `SubtitleIcon` (or `SubtitleLeading`) directly under line 1's leading column, followed by a single-line truncated `Subtitle` and `SubtitleTrailing`.
+
+```go
+ui.ListRow{
+	Icon:             lucide.Folder,
+	Title:            task.Title,
+	Trailing:         ui.Text(task.Age, 11, ui.Regular, colors.Muted),
+	SubtitleIcon:     lucide.GitBranch,
+	Subtitle:         task.Branch,
+	SubtitleTrailing: ui.Text(task.Status, 11, ui.Regular, colors.Muted),
+	Dimmed:           task.Done.Get,
+}
+```
+
+- When `Selected` or `OnPress` is set, `ui.ListRow` adds row padding, selection fill and press handling; otherwise it renders the row content alone so `ui.List` or `ui.Sidebar` supplies the row's selection and focus.
+- `Dimmed` fades the row's content for completed or muted items while keeping it selectable.
+
 ## Swipe actions
 
 Wrap a row in `ui.SwipeActions` (or `base.SwipeActions` for custom styling) to reveal leading or trailing actions on horizontal swipe, with full-swipe execution for `ui.SwipeActionDanger` (or `FullSwipeLeading` / `FullSwipeTrailing`), custom accessibility actions for VoiceOver and TalkBack, and a secondary-click / long-press context menu unless `NoContextMenu` is set:

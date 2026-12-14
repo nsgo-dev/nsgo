@@ -67,6 +67,9 @@ func showcase(cx *core.Scope) core.Node {
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
 				return core.Text{ContentFunc: func() string { return rows[r.Index()] }}
 			}, Style: core.Style{Height: core.Pt(120)}},
+		ListRow{Icon: lucide.Folder, Title: "Row title", SubtitleIcon: lucide.GitBranch, Subtitle: "Row subtitle",
+			Trailing: Text("2m", 11, Regular, ColorsOf(cx).Muted), SubtitleTrailing: Text("Done", 11, Regular, ColorsOf(cx).Muted),
+			Selected: on.Get, Dimmed: func() bool { return false }, OnPress: func() {}},
 		TextView{Markdown: "# Title\n\nSome `code`, a [link](https://example.com) and\n\n> a quote.\n"},
 		ResizablePanelGroup{HandleLabel: "Resize", Style: core.Style{Height: core.Pt(60)},
 			Panels: []base.ResizablePanel{{MinSize: -1}, {MinSize: -1}}},

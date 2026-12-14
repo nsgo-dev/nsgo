@@ -54,3 +54,22 @@ ui.List{
 ## 加载与滚动
 
 `OnLoadMore` 在接近末尾时运行。`Ref` 用 `ScrollToIndex` 和 `ScrollToEnd` 滚动。更多内容见[列表与滚动](../lists.md)。
+
+## 双行列表项
+
+`ui.ListRow` 绘制用于 `ui.List`、`core.List`、`ui.Sidebar` 或自定义列表的紧凑单行或双行项：第一行显示 `Icon`（或 `Leading`）、单行截断的 `Title` 和 `Trailing`；第二行在第一行图标列正下方居中显示 `SubtitleIcon`（或 `SubtitleLeading`），后接单行截断的 `Subtitle` 和 `SubtitleTrailing`。
+
+```go
+ui.ListRow{
+	Icon:             lucide.Folder,
+	Title:            task.Title,
+	Trailing:         ui.Text(task.Age, 11, ui.Regular, colors.Muted),
+	SubtitleIcon:     lucide.GitBranch,
+	Subtitle:         task.Branch,
+	SubtitleTrailing: ui.Text(task.Status, 11, ui.Regular, colors.Muted),
+	Dimmed:           task.Done.Get,
+}
+```
+
+- 设置 `Selected` 或 `OnPress` 时，`ui.ListRow` 自带内边距、选中底色与点击处理；否则只渲染行内容，由外层 `ui.List` 或 `ui.Sidebar` 提供选中与焦点。
+- `Dimmed` 在返回 `true` 时淡化整行内容（适用于已完成或弱化条目），同时仍可选择。

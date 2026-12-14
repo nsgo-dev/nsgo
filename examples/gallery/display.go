@@ -134,6 +134,40 @@ func listCard(cx *core.Scope) core.Node {
 	}, Knobs: []core.Node{boolKnob("Multiple", multiple)}}
 }
 
+// listRowPlayground shows compact two-line rows with aligned leading and
+// subtitle icons, trailing text and a dimmed state.
+func listRowPlayground(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	selected := core.NewSignal(cx, 0)
+	dimmed := core.NewSignal(cx, false)
+	rows := []struct {
+		title, sub, time, status string
+		icon, subIcon            func() *core.SVG
+	}{
+		{demoPeople[0], "nsgo-dev/nsgo", "2m", "Open", lucide.Folder, lucide.GitBranch},
+		{demoPeople[1], "nsgo-dev/docs", "14m", "Review", lucide.File, lucide.GitBranch},
+		{demoPeople[2], "nsgo-dev/gallery", "1h", "Done", lucide.Check, lucide.GitBranch},
+	}
+	return Playground{Title: "ListRow", UIOnly: true, Stage: func() core.Node {
+		nodes := make([]core.Node, len(rows))
+		for i, r := range rows {
+			idx := i
+			nodes[i] = ui.ListRow{
+				Icon:             r.icon,
+				Title:            r.title,
+				Trailing:         ui.Text(r.time, 11, ui.Regular, colors.Muted),
+				SubtitleIcon:     r.subIcon,
+				Subtitle:         r.sub,
+				SubtitleTrailing: ui.Text(r.status, 11, ui.Regular, colors.Muted),
+				Selected:         func() bool { return selected.Get() == idx },
+				Dimmed:           func() bool { return dimmed.Get() || idx == 2 },
+				OnPress:          func() { selected.Set(idx) },
+			}
+		}
+		return core.View{Style: core.Style{Width: core.Pt(280), Gap: 2}, Children: nodes}
+	}, Knobs: []core.Node{boolKnob("Dimmed", dimmed)}}
+}
+
 // masonryPlayground lays cards of people's notes, of as many lines as
 // each name has letters past ten, out in columns.
 func masonryPlayground(cx *core.Scope) core.Node {
