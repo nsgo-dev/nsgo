@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,6 +70,12 @@ func TestOpenedDocumentsRefuseDirectoriesAndMissingFiles(t *testing.T) {
 var fileTestURLs = map[objc.ID]objc.ID{}
 var fileTestContexts = map[objc.ID]objc.ID{}
 var fileTestContextClass, fileTestOptionsClass objc.Class
+
+var (
+	docSendMu       sync.Mutex
+	docSendClass    objc.Class
+	docSendChannels = map[objc.ID]chan string{}
+)
 
 func fileContextsForTest(urls []objc.ID) (contexts objc.ID, release func()) {
 	if fileTestContextClass == 0 {
@@ -265,44 +272,115 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		t.Fatal("UIKit did not present Open In")
 	}
 	sent := make(chan string, 1)
-	var delegate objc.ID
+	action := sel("openDocumentWithDefaultApplication")
+	var (
+		controller  objc.ID
+		delegate    objc.ID
+		unavailable bool
+	)
 	onMainSync(func() {
-		t.Logf("native document UTI: %s", apple.GoString(runner.opening.Send(sel("UTI"))))
-		class := register("NsgoDocumentSendingForTest", apple.Class("NSObject"), nil, []objc.MethodDef{{
-			Cmd: sel("documentInteractionController:didEndSendingToApplication:"),
-			Fn: func(_ objc.ID, _ objc.SEL, _, application objc.ID) {
-				select {
-				case sent <- apple.GoString(application):
-				default:
-				}
-			},
-		}})
-		delegate = objc.ID(class).Send(selNew)
-		runner.opening.Send(sel("setDelegate:"), delegate)
-	})
-	defer onMainSync(func() { runner.opening.Send(sel("setDelegate:"), objc.ID(0)); delegate.Send(selRelease) })
-	// The test host already uses private UIKit input helpers. Keep this
-	// selector test-only too: UIKit performs the transfer and creates the
-	// receiver's real UIOpenURLContext; no delegate event is fabricated.
-	var unavailable bool
-	onMainSync(func() {
-		action := sel("openDocumentWithDefaultApplication")
-		if !objc.Send[bool](runner.opening, sel("respondsToSelector:"), action) {
+		controller = runner.opening
+		if controller == 0 {
+			return
+		}
+		t.Logf("native document UTI: %s", apple.GoString(controller.Send(sel("UTI"))))
+		// Dismiss the Open In modal sheet now that cx.OpenFile has verified
+		// UIKit presented it, before handing off to Launch Services.
+		controller.Send(sel("dismissMenuAnimated:"), false)
+		if !objc.Send[bool](controller, sel("respondsToSelector:"), action) {
 			unavailable = true
 			return
 		}
-		runner.opening.Send(action)
+		if docSendClass == 0 {
+			docSendClass = register("NsgoDocumentSendingForTest", apple.Class("NSObject"), nil, []objc.MethodDef{{
+				Cmd: sel("documentInteractionController:didEndSendingToApplication:"),
+				Fn: func(self objc.ID, _ objc.SEL, _, application objc.ID) {
+					docSendMu.Lock()
+					ch := docSendChannels[self]
+					docSendMu.Unlock()
+					if ch == nil {
+						return
+					}
+					select {
+					case ch <- apple.GoString(application):
+					default:
+					}
+				},
+			}})
+		}
+		delegate = objc.ID(docSendClass).Send(selNew)
+		docSendMu.Lock()
+		docSendChannels[delegate] = sent
+		docSendMu.Unlock()
+		controller.Send(sel("retain"))
+		controller.Send(sel("setDelegate:"), delegate)
 	})
+	if controller == 0 {
+		t.Fatal("UIKit did not retain the document interaction controller")
+	}
 	if unavailable {
 		t.Fatal("UIKit's native document handoff action is unavailable")
 	}
-	select {
-	case application := <-sent:
-		if application != "dev.nsgo.documents1385" {
-			t.Fatalf("UIKit sent the file to %q", application)
+	// The test host already uses private UIKit input helpers. Keep this
+	// selector test-only too: UIKit performs the transfer and creates the
+	// receiver's real UIOpenURLContext; no delegate event is fabricated.
+	//
+	// Run openDocumentWithDefaultApplication off the main thread: UIKit's
+	// helper calls -[NSOperation start] synchronously on the caller's thread
+	// for LSApplicationWorkspace's open-resource operation, which performs a
+	// synchronous XPC call to lsd. Running it inside onMainSync blocks the
+	// UIKit main run loop while FrontBoard transitions scenes and while lsd's
+	// completion callback dispatches back to the main queue, causing deadlocks
+	// on slower runners (#4397).
+	openDone := make(chan struct{})
+	go func() {
+		defer close(openDone)
+		apple.WithPool(func() {
+			controller.Send(action)
+		})
+	}()
+	var (
+		application string
+		gotSent     bool
+		returned    bool
+	)
+	defer func() {
+		if !returned {
+			return
 		}
-		t.Logf("UIKit completed sending %s to %s", name, application)
-	case <-time.After(30 * time.Second):
-		t.Fatal("UIKit did not finish sending the file")
+		onMainSync(func() {
+			controller.Send(sel("setDelegate:"), objc.ID(0))
+			docSendMu.Lock()
+			delete(docSendChannels, delegate)
+			docSendMu.Unlock()
+			delegate.Send(selRelease)
+			controller.Send(selRelease)
+		})
+	}()
+	timer := time.NewTimer(90 * time.Second)
+	defer timer.Stop()
+	for !gotSent || !returned {
+		select {
+		case appID := <-sent:
+			application = appID
+			gotSent = true
+			sent = nil
+		case <-openDone:
+			returned = true
+			openDone = nil
+		case <-timer.C:
+			switch {
+			case !returned && !gotSent:
+				t.Fatal("UIKit's openDocumentWithDefaultApplication did not finish")
+			case !gotSent:
+				t.Fatal("UIKit did not finish sending the file")
+			default:
+				t.Fatalf("UIKit sent the file to %q, but openDocumentWithDefaultApplication did not return", application)
+			}
+		}
 	}
+	if application != "dev.nsgo.documents1385" {
+		t.Fatalf("UIKit sent the file to %q", application)
+	}
+	t.Logf("UIKit completed sending %s to %s", name, application)
 }
