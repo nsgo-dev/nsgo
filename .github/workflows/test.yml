@@ -334,9 +334,9 @@ jobs:
           NSGO_REQUIRE_JDK: '1'
           # TestFileDialogsReachGTK runs its dialogs under gdb, which prints GTK's C frames if they fault (#2818).
           NSGO_GTK_GDB: '1'
-        # examples/gallery runs its tests in sequence for about nine minutes on a hosted runner, beside the other packages, so go test's default ten-minute limit cuts it off.
+        # cmd/nsgo (which compiles scratch modules) and examples/gallery run beside the other packages and exceed 20 minutes on 4-vCPU GitHub-hosted runners (which external fork PRs use), so give each package a 35-minute limit within the job's 90-minute ceiling.
         # -failfast ends the tests still running once one fails, so a red run reports the failure instead of the end of the suite.
-        run: xvfb-run -a go tool nsgo test -failfast ./... -- -timeout=20m
+        run: xvfb-run -a go tool nsgo test -failfast ./... -- -timeout=35m
 
   # The required check Gallery (web): the gallery and the browser backend in headless Chromium, which need Go alone.
   gallery-web:
