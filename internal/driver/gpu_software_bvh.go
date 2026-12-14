@@ -12,6 +12,8 @@ const (
 	bvhMaxLeafInstances = 2
 	bvhSAHBins          = 12
 	bvhTraversalCost    = 0.5
+	bvhMaxSAHDepth      = 40
+	bvhMaxDepth         = 64
 )
 
 type bvhAABB struct {
@@ -71,9 +73,9 @@ func (b bvhAABB) centroid() [3]float32 {
 		return [3]float32{}
 	}
 	return [3]float32{
-		0.5 * (b.min[0] + b.max[0]),
-		0.5 * (b.min[1] + b.max[1]),
-		0.5 * (b.min[2] + b.max[2]),
+		float32(0.5 * (float64(b.min[0]) + float64(b.max[0]))),
+		float32(0.5 * (float64(b.min[1]) + float64(b.max[1]))),
+		float32(0.5 * (float64(b.min[2]) + float64(b.max[2]))),
 	}
 }
 
@@ -107,22 +109,37 @@ func (b bvhAABB) intersect64(orig, invDir [3]float64, tMin, tMax float64) (float
 		if t0 > t1 {
 			t0, t1 = t1, t0
 		}
+		// Conservative slab rounding margin (Ize 2013) so rays grazing an AABB
+		// face or hitting right at tMin == tMax are never falsely culled.
+		if !math.IsInf(t0, 0) {
+			t0 -= 1e-12 * (1.0 + math.Abs(t0))
+		}
+		if !math.IsInf(t1, 0) {
+			t1 += 1e-12 * (1.0 + math.Abs(t1))
+		}
 		if t0 > lo {
 			lo = t0
 		}
 		if t1 < hi {
 			hi = t1
 		}
-		if hi < lo {
+		if math.IsNaN(lo) || math.IsNaN(hi) || hi < lo {
 			return 0, false
 		}
 	}
 	return lo, true
 }
 
+func isFinite64(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+func isFinite3_64(v [3]float64) bool {
+	return isFinite64(v[0]) && isFinite64(v[1]) && isFinite64(v[2])
+}
+
 func isFinite32(v float32) bool {
-	f := float64(v)
-	return !math.IsNaN(f) && !math.IsInf(f, 0)
+	return isFinite64(float64(v))
 }
 
 func isFinite3(v [3]float32) bool {
@@ -140,30 +157,72 @@ func isFiniteMat3x4(m [3][4]float32) bool {
 	return true
 }
 
-func transformPoint3x4(m [3][4]float32, p [3]float32) [3]float32 {
-	return [3]float32{
-		m[0][0]*p[0] + m[0][1]*p[1] + m[0][2]*p[2] + m[0][3],
-		m[1][0]*p[0] + m[1][1]*p[1] + m[1][2]*p[2] + m[1][3],
-		m[2][0]*p[0] + m[2][1]*p[1] + m[2][2]*p[2] + m[2][3],
+func roundDown32(v float64) float32 {
+	if v <= -math.MaxFloat32 {
+		return -math.MaxFloat32
 	}
+	if v >= math.MaxFloat32 {
+		return math.MaxFloat32
+	}
+	f := float32(v)
+	if float64(f) > v {
+		f = math.Nextafter32(f, float32(math.Inf(-1)))
+	}
+	return f
+}
+
+func roundUp32(v float64) float32 {
+	if v >= math.MaxFloat32 {
+		return math.MaxFloat32
+	}
+	if v <= -math.MaxFloat32 {
+		return -math.MaxFloat32
+	}
+	f := float32(v)
+	if float64(f) < v {
+		f = math.Nextafter32(f, float32(math.Inf(1)))
+	}
+	return f
 }
 
 func transformAABB3x4(m [3][4]float32, box bvhAABB) bvhAABB {
 	if !box.valid() {
 		return emptyAABB()
 	}
-	out := emptyAABB()
-	xs := [2]float32{box.min[0], box.max[0]}
-	ys := [2]float32{box.min[1], box.max[1]}
-	zs := [2]float32{box.min[2], box.max[2]}
+	min64 := [3]float64{math.Inf(1), math.Inf(1), math.Inf(1)}
+	max64 := [3]float64{math.Inf(-1), math.Inf(-1), math.Inf(-1)}
+	xs := [2]float64{float64(box.min[0]), float64(box.max[0])}
+	ys := [2]float64{float64(box.min[1]), float64(box.max[1])}
+	zs := [2]float64{float64(box.min[2]), float64(box.max[2])}
 	for _, x := range xs {
 		for _, y := range ys {
 			for _, z := range zs {
-				out.growPoint(transformPoint3x4(m, [3]float32{x, y, z}))
+				p := [3]float64{
+					float64(m[0][0])*x + float64(m[0][1])*y + float64(m[0][2])*z + float64(m[0][3]),
+					float64(m[1][0])*x + float64(m[1][1])*y + float64(m[1][2])*z + float64(m[1][3]),
+					float64(m[2][0])*x + float64(m[2][1])*y + float64(m[2][2])*z + float64(m[2][3]),
+				}
+				if !isFinite3_64(p) {
+					continue
+				}
+				for i := range 3 {
+					if p[i] < min64[i] {
+						min64[i] = p[i]
+					}
+					if p[i] > max64[i] {
+						max64[i] = p[i]
+					}
+				}
 			}
 		}
 	}
-	return out
+	if min64[0] > max64[0] || min64[1] > max64[1] || min64[2] > max64[2] {
+		return emptyAABB()
+	}
+	return bvhAABB{
+		min: [3]float32{roundDown32(min64[0]), roundDown32(min64[1]), roundDown32(min64[2])},
+		max: [3]float32{roundUp32(max64[0]), roundUp32(max64[1]), roundUp32(max64[2])},
+	}
 }
 
 func invertAffine3x4(m [3][4]float32) (inv64 [3][4]float64, inv32 [3][4]float32, det float64, singular bool) {
@@ -196,6 +255,9 @@ func invertAffine3x4(m [3][4]float32) (inv64 [3][4]float64, inv32 [3][4]float32,
 
 	for r := range 3 {
 		for c := range 4 {
+			if !isFinite64(inv64[r][c]) {
+				return [3][4]float64{}, [3][4]float32{}, 0, true
+			}
 			inv32[r][c] = float32(inv64[r][c])
 		}
 	}
@@ -272,8 +334,8 @@ func buildBVH(primBounds []bvhAABB, flags GPUAccelBuildFlags, maxLeaf int) ([]bv
 	nodes[0] = bvhNode{leftFirst: 0, primCount: uint32(n)}
 	fastBuild := flags&GPUAccelBuildPreferFastBuild != 0
 
-	var subdivide func(nodeIdx uint32)
-	subdivide = func(nodeIdx uint32) {
+	var subdivide func(nodeIdx uint32, depth int)
+	subdivide = func(nodeIdx uint32, depth int) {
 		first := nodes[nodeIdx].leftFirst
 		count := nodes[nodeIdx].primCount
 
@@ -281,23 +343,28 @@ func buildBVH(primBounds []bvhAABB, flags GPUAccelBuildFlags, maxLeaf int) ([]bv
 		cBounds := emptyAABB()
 		for i := range count {
 			idx := indices[first+i]
+			if !primBounds[idx].valid() {
+				continue
+			}
 			bounds.growAABB(primBounds[idx])
 			cBounds.growPoint(centroids[idx])
 		}
 		nodes[nodeIdx].bounds = bounds
-		if int(count) <= maxLeaf {
+		if int(count) <= maxLeaf || !bounds.valid() || depth >= bvhMaxDepth {
 			return
 		}
 
 		bestAxis := -1
 		var splitPos float32
-		if fastBuild {
-			bestAxis, splitPos = chooseMidpointSplit(cBounds)
-		} else {
-			var bestCost float64
-			bestAxis, splitPos, bestCost = chooseSAHSplit(bounds, cBounds, indices[first:first+count], primBounds, centroids)
-			if bestAxis >= 0 && bestCost >= float64(count) && int(count) <= maxLeaf*2 {
-				return
+		if depth < bvhMaxSAHDepth {
+			if fastBuild {
+				bestAxis, splitPos = chooseMidpointSplit(cBounds)
+			} else {
+				var bestCost float64
+				bestAxis, splitPos, bestCost = chooseSAHSplit(bounds, cBounds, indices[first:first+count], primBounds, centroids)
+				if bestAxis >= 0 && bestCost >= float64(count) && int(count) <= maxLeaf*2 {
+					return
+				}
 			}
 		}
 
@@ -319,7 +386,8 @@ func buildBVH(primBounds []bvhAABB, flags GPUAccelBuildFlags, maxLeaf int) ([]bv
 			mid = i - first
 		}
 		if mid == 0 || mid == count {
-			// Fallback to deterministic equal-count partition when centroids coincide.
+			// Fallback to deterministic equal-count partition when centroids coincide
+			// or depth exceeds bvhMaxSAHDepth.
 			mid = count / 2
 		}
 
@@ -331,11 +399,11 @@ func buildBVH(primBounds []bvhAABB, flags GPUAccelBuildFlags, maxLeaf int) ([]bv
 		nodes[nodeIdx].leftFirst = leftIdx
 		nodes[nodeIdx].primCount = 0
 
-		subdivide(leftIdx)
-		subdivide(leftIdx + 1)
+		subdivide(leftIdx, depth+1)
+		subdivide(leftIdx+1, depth+1)
 	}
 
-	subdivide(0)
+	subdivide(0, 0)
 	return nodes, indices
 }
 
@@ -344,9 +412,9 @@ func chooseMidpointSplit(cBounds bvhAABB) (int, float32) {
 		return -1, 0
 	}
 	bestAxis := -1
-	var bestExtent float32
+	var bestExtent float64
 	for axis := range 3 {
-		ext := cBounds.max[axis] - cBounds.min[axis]
+		ext := float64(cBounds.max[axis]) - float64(cBounds.min[axis])
 		if ext > bestExtent {
 			bestExtent = ext
 			bestAxis = axis
@@ -355,7 +423,7 @@ func chooseMidpointSplit(cBounds bvhAABB) (int, float32) {
 	if bestAxis < 0 || bestExtent <= 0 {
 		return -1, 0
 	}
-	return bestAxis, 0.5 * (cBounds.min[bestAxis] + cBounds.max[bestAxis])
+	return bestAxis, float32(0.5 * (float64(cBounds.min[bestAxis]) + float64(cBounds.max[bestAxis])))
 }
 
 type sahBin struct {
@@ -388,6 +456,9 @@ func chooseSAHSplit(nodeBounds, cBounds bvhAABB, prims []uint32, primBounds []bv
 		}
 		scale := float64(bvhSAHBins) / extent
 		for _, idx := range prims {
+			if !primBounds[idx].valid() {
+				continue
+			}
 			b := int((float64(centroids[idx][axis]) - cMin) * scale)
 			if b < 0 {
 				b = 0
@@ -745,6 +816,9 @@ func makeRayPerm(dir [3]float64) bvhRayPerm {
 // intersectTriangleWatertight implements Woop-Benthin-Wald watertight ray-triangle
 // intersection in float64. det > 0 indicates CCW winding viewed from the ray origin.
 func intersectTriangleWatertight(orig [3]float64, p bvhRayPerm, v0, v1, v2 [3]float32, tMin, tMax float64, strictLess bool) (t, u, v, det float64, ok bool) {
+	if !isFinite3(v0) || !isFinite3(v1) || !isFinite3(v2) {
+		return 0, 0, 0, 0, false
+	}
 	a := [3]float64{float64(v0[0]) - orig[0], float64(v0[1]) - orig[1], float64(v0[2]) - orig[2]}
 	b := [3]float64{float64(v1[0]) - orig[0], float64(v1[1]) - orig[1], float64(v1[2]) - orig[2]}
 	c := [3]float64{float64(v2[0]) - orig[0], float64(v2[1]) - orig[1], float64(v2[2]) - orig[2]}
@@ -768,17 +842,22 @@ func intersectTriangleWatertight(orig [3]float64, p bvhRayPerm, v0, v1, v2 [3]fl
 		return 0, 0, 0, 0, false
 	}
 	det = uEdge + vEdge + wEdge
-	if det == 0 {
+	if det == 0 || !isFinite64(det) {
 		return 0, 0, 0, 0, false
 	}
 
 	tScaled := (uEdge*az + vEdge*bz + wEdge*cz) * p.sz
 	t = tScaled / det
-	if t < tMin || t > tMax || (strictLess && t >= tMax) {
+	if !(t >= tMin && t <= tMax) || (strictLess && !(t < tMax)) {
 		return 0, 0, 0, 0, false
 	}
 	invDet := 1.0 / det
-	return t, vEdge * invDet, wEdge * invDet, det, true
+	u = vEdge * invDet
+	v = wEdge * invDet
+	if !isFinite64(u) || !isFinite64(v) {
+		return 0, 0, 0, 0, false
+	}
+	return t, u, v, det, true
 }
 
 // GPURayQuery implements a deterministic stateful ray traversal over a software
@@ -1049,7 +1128,11 @@ func (q *GPURayQuery) enterInstance(instIdx uint32) {
 		m[1][0]*wd[0] + m[1][1]*wd[1] + m[1][2]*wd[2],
 		m[2][0]*wd[0] + m[2][1]*wd[1] + m[2][2]*wd[2],
 	}
-	if objDir[0] == 0 && objDir[1] == 0 && objDir[2] == 0 {
+	if !isFinite3_64(objOrig) || !isFinite3_64(objDir) {
+		return
+	}
+	maxDir := max(math.Abs(objDir[0]), math.Abs(objDir[1]), math.Abs(objDir[2]))
+	if maxDir == 0 || math.IsInf(1.0/maxDir, 0) {
 		return
 	}
 	q.inInstance = true

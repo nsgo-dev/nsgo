@@ -248,10 +248,23 @@ func TestAccelValidationErrors(t *testing.T) {
 		t.Errorf("CreateBindGroup with live TLAS failed: %v", err)
 	}
 
-	// Finished encoder rejects BuildBLAS/BuildTLAS.
+	// Finished encoder and nil frame reject BuildBLAS/BuildTLAS cleanly.
 	_ = enc.Finish()
 	if err := enc.BuildBLAS(staticBLAS); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Errorf("BuildBLAS on finished encoder = %v, want ErrInvalidDescriptor", err)
+	}
+	var nilFrame *Frame
+	if err := nilFrame.BuildBLAS(staticBLAS); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Errorf("nil Frame.BuildBLAS = %v, want ErrInvalidDescriptor", err)
+	}
+	if err := nilFrame.RefitBLAS(staticBLAS); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Errorf("nil Frame.RefitBLAS = %v, want ErrInvalidDescriptor", err)
+	}
+	if err := nilFrame.BuildTLAS(staticTLAS, nil); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Errorf("nil Frame.BuildTLAS = %v, want ErrInvalidDescriptor", err)
+	}
+	if err := nilFrame.RefitTLAS(staticTLAS, nil); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Errorf("nil Frame.RefitTLAS = %v, want ErrInvalidDescriptor", err)
 	}
 }
 

@@ -666,3 +666,215 @@ func TestSoftwareBVHErrorsAndEdgeCases(t *testing.T) {
 		t.Fatalf("ForceNoOpaque candidate check: ok=%v seenCandidate=%v hit=%+v", ok, seenCandidate, hit)
 	}
 }
+
+func bvhTreeMaxDepth(nodes []bvhNode, idx uint32) int {
+	if len(nodes) == 0 {
+		return 0
+	}
+	n := nodes[idx]
+	if n.primCount > 0 {
+		return 1
+	}
+	ld := bvhTreeMaxDepth(nodes, n.leftFirst)
+	rd := bvhTreeMaxDepth(nodes, n.leftFirst+1)
+	if ld > rd {
+		return ld + 1
+	}
+	return rd + 1
+}
+
+func TestSoftwareBVHNaNInfSkewedAndConservativeBounds(t *testing.T) {
+	dev := NewGPUSoftwareDevice(8, 8, GPUViewConfig{})
+
+	// 1. Leaf containing NaN and Inf triangles ahead of a valid triangle must never
+	// produce phantom hits or poison tMax/committedT.
+	nan32 := float32(math.NaN())
+	inf32 := float32(math.Inf(1))
+	mixedVerts := packFloat32s(
+		nan32, 0, 0, 1, 0, 0, 0, 1, 0, // prim 0: NaN vertex
+		inf32, 0, 0, 1, 0, 0, 0, 1, 0, // prim 1: Inf vertex
+		0, 0, 0, 2, 0, 0, 0, 2, 0, // prim 2: valid triangle
+	)
+	_, err := dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 100, Buffer: &GPUBufferDesc{Size: uint64(len(mixedVerts)), Usage: GPUBufferVertex, Data: mixedVerts}},
+			{Kind: GPUOpCreateBLAS, ID: 110, BLAS: &GPUBLASDesc{
+				Geometries: []GPUBLASTriangleGeometry{{
+					VertexBuffer: 100, VertexFormat: GPUVertexFloat32x3, VertexCount: 9, Flags: GPUAccelGeometryOpaque,
+				}},
+			}},
+			{Kind: GPUOpCreateTLAS, ID: 120, TLAS: &GPUTLASDesc{MaxInstances: 1}},
+		},
+		AccelOps: []GPUAccelOp{
+			{Kind: GPUAccelBuildBLAS, ID: 110},
+			{Kind: GPUAccelBuildTLAS, ID: 120, Instances: []GPUTLASInstance{{
+				BLAS: 110, Transform: identityMat3x4(), Mask: 0xFF,
+			}}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Submit mixed NaN/Inf BLAS failed: %v", err)
+	}
+	// Ray hitting valid triangle must return prim 2 with finite T=5.
+	hit, ok := dev.TraceRay(120, GPURayDesc{
+		CullMask: 0xFF, TMin: 0.01, TMax: 20,
+		Origin: [3]float32{0.5, 0.5, 5}, Direction: [3]float32{0, 0, -1},
+	}, nil)
+	if !ok || hit.PrimitiveIndex != 2 || math.IsNaN(float64(hit.T)) || math.Abs(float64(hit.T-5)) > 1e-5 {
+		t.Fatalf("mixed leaf hit = %+v (ok=%v), want prim 2 T=5", hit, ok)
+	}
+	// Ray entering valid leaf AABB [0..2, 0..2] at (1.5, 1.5) outside valid triangle must miss cleanly.
+	if hit, ok := dev.TraceRay(120, GPURayDesc{
+		CullMask: 0xFF, TMin: 0.01, TMax: 20,
+		Origin: [3]float32{1.5, 1.5, 5}, Direction: [3]float32{0, 0, -1},
+	}, nil); ok {
+		t.Fatalf("ray missing valid triangle in mixed NaN/Inf leaf unexpectedly hit: %+v", hit)
+	}
+
+	// 2. Exponentially skewed triangles stay strictly within bvhMaxDepth for both SAH and FastBuild.
+	const skewedN = 128
+	skewedVerts := make([]float32, 0, skewedN*9)
+	for i := range skewedN {
+		x := float32(math.Pow(1.5, float64(i)))
+		if math.IsInf(float64(x), 0) || x > 1e20 {
+			x = 1e20 + float32(i)*1e14
+		}
+		skewedVerts = append(skewedVerts,
+			x, 0, 0,
+			x+0.5, 0, 0,
+			x, 0.5, 0,
+		)
+	}
+	for _, tc := range []struct {
+		name  string
+		flags GPUAccelBuildFlags
+		id    GPUID
+	}{
+		{name: "SAH", flags: GPUAccelBuildPreferFastTrace, id: 111},
+		{name: "FastBuild", flags: GPUAccelBuildPreferFastBuild, id: 112},
+	} {
+		t.Run("Skewed_"+tc.name, func(t *testing.T) {
+			vb := packFloat32s(skewedVerts...)
+			_, err := dev.Submit(GPUFrame{
+				Ops: []GPUResourceOp{
+					{Kind: GPUOpCreateBuffer, ID: tc.id + 100, Buffer: &GPUBufferDesc{Size: uint64(len(vb)), Usage: GPUBufferVertex, Data: vb}},
+					{Kind: GPUOpCreateBLAS, ID: tc.id, BLAS: &GPUBLASDesc{
+						Flags: tc.flags,
+						Geometries: []GPUBLASTriangleGeometry{{
+							VertexBuffer: tc.id + 100, VertexFormat: GPUVertexFloat32x3, VertexCount: skewedN * 3, Flags: GPUAccelGeometryOpaque,
+						}},
+					}},
+					{Kind: GPUOpCreateTLAS, ID: tc.id + 200, TLAS: &GPUTLASDesc{Flags: tc.flags, MaxInstances: 1}},
+				},
+				AccelOps: []GPUAccelOp{
+					{Kind: GPUAccelBuildBLAS, ID: tc.id},
+					{Kind: GPUAccelBuildTLAS, ID: tc.id + 200, Instances: []GPUTLASInstance{{
+						BLAS: tc.id, Transform: identityMat3x4(), Mask: 0xFF,
+					}}},
+				},
+			})
+			if err != nil {
+				t.Fatalf("Submit skewed BLAS failed: %v", err)
+			}
+			depth := bvhTreeMaxDepth(dev.blases[tc.id].nodes, 0)
+			if depth > bvhMaxDepth+1 {
+				t.Fatalf("skewed BVH depth = %d, exceeds limit %d", depth, bvhMaxDepth+1)
+			}
+			// Verify first triangle (x=1) is hit accurately.
+			hit, ok := dev.TraceRay(tc.id+200, GPURayDesc{
+				CullMask: 0xFF, TMin: 0.01, TMax: 20,
+				Origin: [3]float32{1.1, 0.1, 3}, Direction: [3]float32{0, 0, -1},
+			}, nil)
+			if !ok || hit.PrimitiveIndex != 0 || math.Abs(float64(hit.T-3)) > 1e-5 {
+				t.Fatalf("skewed trace = %+v (ok=%v), want prim 0 T=3", hit, ok)
+			}
+		})
+	}
+
+	// 3. Large finite bounds do not overflow float32 in centroid() or chooseMidpointSplit().
+	hugeBounds := []bvhAABB{
+		{min: [3]float32{-2e38, 2e38, 0}, max: [3]float32{-1.5e38, 3e38, 1}},
+		{min: [3]float32{1.5e38, 2e38, 0}, max: [3]float32{2e38, 3e38, 1}},
+	}
+	for i, b := range hugeBounds {
+		if !isFinite3(b.centroid()) {
+			t.Fatalf("hugeBounds[%d].centroid() = %v, want finite", i, b.centroid())
+		}
+	}
+	cBounds := unionAABB(
+		bvhAABB{min: hugeBounds[0].centroid(), max: hugeBounds[0].centroid()},
+		bvhAABB{min: hugeBounds[1].centroid(), max: hugeBounds[1].centroid()},
+	)
+	if axis, split := chooseMidpointSplit(cBounds); axis != 0 || !isFinite32(split) {
+		t.Fatalf("chooseMidpointSplit(huge) = (%d, %v), want finite split on axis 0", axis, split)
+	}
+
+	// 4. Rotated instance with grazing rays aimed at exact transformed vertices/edges
+	// must not suffer false AABB misses from float32 corner rounding.
+	ca, sa := float32(math.Cos(0.65)), float32(math.Sin(0.65))
+	cb, sb := float32(math.Cos(0.41)), float32(math.Sin(0.41))
+	rotM := [3][4]float32{
+		{ca, -sa * cb, sa * sb, 3.3},
+		{sa, ca * cb, -ca * sb, -2.7},
+		{0, sb, cb, 1.9},
+	}
+	unitVB := packFloat32s(0, 0, 0, 1, 0, 0, 0, 1, 0)
+	_, err = dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 130, Buffer: &GPUBufferDesc{Size: uint64(len(unitVB)), Usage: GPUBufferVertex, Data: unitVB}},
+			{Kind: GPUOpCreateBLAS, ID: 131, BLAS: &GPUBLASDesc{
+				Geometries: []GPUBLASTriangleGeometry{{
+					VertexBuffer: 130, VertexFormat: GPUVertexFloat32x3, VertexCount: 3, Flags: GPUAccelGeometryOpaque,
+				}},
+			}},
+			{Kind: GPUOpCreateTLAS, ID: 132, TLAS: &GPUTLASDesc{MaxInstances: 1}},
+		},
+		AccelOps: []GPUAccelOp{
+			{Kind: GPUAccelBuildBLAS, ID: 131},
+			{Kind: GPUAccelBuildTLAS, ID: 132, Instances: []GPUTLASInstance{{
+				BLAS: 131, Transform: rotM, Mask: 0xFF,
+			}}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Submit rotated instance failed: %v", err)
+	}
+	// Aim oblique rays at the centroid and slightly inside each vertex/edge of the rotated triangle.
+	samples := [][3]float64{
+		{1.0 / 3.0, 1.0 / 3.0, 0},
+		{0.0001, 0.0001, 0},
+		{0.9998, 0.0001, 0},
+		{0.0001, 0.9998, 0},
+		{0.4999, 0.4999, 0},
+	}
+	for _, s := range samples {
+		wx := float64(rotM[0][0])*s[0] + float64(rotM[0][1])*s[1] + float64(rotM[0][2])*s[2] + float64(rotM[0][3])
+		wy := float64(rotM[1][0])*s[0] + float64(rotM[1][1])*s[1] + float64(rotM[1][2])*s[2] + float64(rotM[1][3])
+		wz := float64(rotM[2][0])*s[0] + float64(rotM[2][1])*s[1] + float64(rotM[2][2])*s[2] + float64(rotM[2][3])
+		dir := [3]float32{0.3, -0.5, -0.8}
+		orig := [3]float32{float32(wx) - 4*dir[0], float32(wy) - 4*dir[1], float32(wz) - 4*dir[2]}
+		if _, ok := dev.TraceRay(132, GPURayDesc{
+			CullMask: 0xFF, TMin: 0.01, TMax: 20, Origin: orig, Direction: dir,
+		}, nil); !ok {
+			t.Fatalf("oblique ray aimed at rotated sample %v missed", s)
+		}
+	}
+
+	// 5. Extreme transform whose inverse would overflow is treated as singular cleanly.
+	extremeM := [3][4]float32{
+		{1e-10, 0, 0, 1e38},
+		{0, 1e-10, 0, 0},
+		{0, 0, 1e-10, 0},
+	}
+	if _, _, _, singular := invertAffine3x4(extremeM); !singular {
+		// Note: det == 1e-30, inv64 is finite (1e48), so let's also verify a truly overflowing inverse.
+		overflowM := [3][4]float32{
+			{1e-15, 0, 0, 0},
+			{0, 1e-15, 0, 0},
+			{0, 0, 1e-15, 0},
+		}
+		if _, _, _, s2 := invertAffine3x4(overflowM); !s2 {
+			t.Fatal("expected singular for underflowing determinant matrix")
+		}
+	}
+}

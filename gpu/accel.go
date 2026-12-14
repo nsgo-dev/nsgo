@@ -566,20 +566,32 @@ func (e *Encoder) RefitTLAS(tlas *TLAS, instances []TLASInstance) error {
 
 // BuildBLAS records a bottom-level acceleration structure build on the frame's encoder.
 func (f *Frame) BuildBLAS(blas *BLAS) error {
+	if f == nil {
+		return Error{Code: ErrInvalidDescriptor, Message: "encoder is closed"}
+	}
 	return f.enc.BuildBLAS(blas)
 }
 
 // RefitBLAS records an in-place BLAS refit on the frame's encoder.
 func (f *Frame) RefitBLAS(blas *BLAS) error {
+	if f == nil {
+		return Error{Code: ErrInvalidDescriptor, Message: "encoder is closed"}
+	}
 	return f.enc.RefitBLAS(blas)
 }
 
 // BuildTLAS records a top-level acceleration structure build on the frame's encoder.
 func (f *Frame) BuildTLAS(tlas *TLAS, instances []TLASInstance) error {
+	if f == nil {
+		return Error{Code: ErrInvalidDescriptor, Message: "encoder is closed"}
+	}
 	return f.enc.BuildTLAS(tlas, instances)
 }
 
 // RefitTLAS records an in-place TLAS refit on the frame's encoder.
 func (f *Frame) RefitTLAS(tlas *TLAS, instances []TLASInstance) error {
+	if f == nil {
+		return Error{Code: ErrInvalidDescriptor, Message: "encoder is closed"}
+	}
 	return f.enc.RefitTLAS(tlas, instances)
 }
