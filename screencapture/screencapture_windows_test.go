@@ -23,6 +23,12 @@ func TestWinGUIDAndHelpers(t *testing.T) {
 	if got := winMonitorID(0x1234, [32]uint16{}); got != "1234" {
 		t.Fatalf("winMonitorID empty fallback = %q, want 1234", got)
 	}
+	if want := parseWinGUID("51a947f7-79cf-5a3e-a3a5-1289cfa6dfe8"); iidWinFrameArrived != want {
+		t.Fatalf("iidWinFrameArrived = %+v, want %+v", iidWinFrameArrived, want)
+	}
+	if want := parseWinGUID("e9c610c0-a68c-5bd9-8021-8589346eeee2"); iidWinItemClosed != want {
+		t.Fatalf("iidWinItemClosed = %+v, want %+v", iidWinItemClosed, want)
+	}
 }
 
 func TestWinRecordUnsupported(t *testing.T) {

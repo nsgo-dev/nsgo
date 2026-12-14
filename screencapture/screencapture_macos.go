@@ -1127,13 +1127,15 @@ func (p *macPickerSession) detachObserver() {
 	}
 	activePickers.mu.Lock()
 	delete(activePickers.byID, obs)
-	remaining := len(activePickers.byID)
 	activePickers.mu.Unlock()
 
 	runOnMacMain(func() {
 		picker := objc.ID(objc.GetClass("SCContentSharingPicker")).Send(sel("sharedPicker"))
 		picker.Send(sel("removeObserver:"), obs)
-		if remaining == 0 {
+		activePickers.mu.Lock()
+		empty := len(activePickers.byID) == 0
+		activePickers.mu.Unlock()
+		if empty {
 			picker.Send(sel("setActive:"), false)
 		}
 		obs.Send(selRelease)

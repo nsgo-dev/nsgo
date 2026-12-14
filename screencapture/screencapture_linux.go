@@ -506,14 +506,19 @@ func linuxWaitPortalRequest(
 	}
 
 	stopDone := make(chan struct{})
+	wakeupDone := make(chan struct{})
 	go func() {
+		defer close(wakeupDone)
 		select {
 		case <-stopCh:
 			linuxLibs.gMainContextWakeup(mainCtx)
 		case <-stopDone:
 		}
 	}()
-	defer close(stopDone)
+	defer func() {
+		close(stopDone)
+		<-wakeupDone
+	}()
 
 	for !got {
 		select {

@@ -324,26 +324,31 @@ func (s *webCaptureSession) startTrackProcessor(procCtor, track js.Value) bool {
 	return ok
 }
 
-func cancelWebReader(reader js.Value) {
-	if !reader.Truthy() {
+func swallowWebPromise(p js.Value) {
+	if !p.Truthy() || p.Get("then").Type() != js.TypeFunction {
 		return
 	}
-	var swallow js.Func
-	swallow = js.FuncOf(func(_ js.Value, _ []js.Value) any {
-		swallow.Release()
+	var settle js.Func
+	settle = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		settle.Release()
 		return nil
 	})
 	defer func() {
 		if recover() != nil {
-			swallow.Release()
+			settle.Release()
 		}
 	}()
-	p := reader.Call("cancel")
-	if p.Truthy() && p.Get("catch").Type() == js.TypeFunction {
-		p.Call("catch", swallow)
-	} else {
-		swallow.Release()
+	p.Call("then", settle, settle)
+}
+
+func cancelWebReader(reader js.Value) {
+	if !reader.Truthy() {
+		return
 	}
+	defer func() {
+		_ = recover()
+	}()
+	swallowWebPromise(reader.Call("cancel"))
 }
 
 func (s *webCaptureSession) readNextProcessorFrame(reader js.Value) {
@@ -472,14 +477,7 @@ func (s *webCaptureSession) startVideoCanvasFallback(stream js.Value) {
 	video.Set("playsInline", true)
 	video.Set("srcObject", stream)
 
-	if p := video.Call("play"); p.Truthy() && p.Get("catch").Type() == js.TypeFunction {
-		var swallow js.Func
-		swallow = js.FuncOf(func(_ js.Value, _ []js.Value) any {
-			swallow.Release()
-			return nil
-		})
-		p.Call("catch", swallow)
-	}
+	swallowWebPromise(video.Call("play"))
 
 	stepMs := max(1, int(math.Round(float64(s.minStep)/float64(time.Millisecond))))
 	s.mu.Lock()

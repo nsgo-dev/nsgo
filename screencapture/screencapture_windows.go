@@ -101,7 +101,7 @@ var (
 	iidWinCaptureSurface   = parseWinGUID("a9b3d012-3df2-4ee3-b8d1-8695f457d3c1")
 	iidWinD3D11Texture2D   = parseWinGUID("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
 	iidWinItemClosed       = parseWinGUID("e9c610c0-a68c-5bd9-8021-8589346eeee2")
-	iidWinFrameArrived     = parseWinGUID("285cd099-edcc-5b80-8122-8f5423a6a43c")
+	iidWinFrameArrived     = parseWinGUID("51a947f7-79cf-5a3e-a3a5-1289cfa6dfe8")
 )
 
 const (
@@ -848,9 +848,9 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 				done(ErrCancelled)
 				return
 			case winAsyncError:
-				var errHR uintptr
+				var errHR int32
 				asyncInfo.call(wgcAsyncErrorCode, uintptr(unsafe.Pointer(&errHR)))
-				done(winHRError("picker failed", errHR))
+				done(winHRError("picker failed", uintptr(errHR)))
 				return
 			}
 			select {
@@ -977,22 +977,22 @@ func runWinCaptureSession(
 		default:
 		}
 	})
+	defer arrivedHandler.release()
 	var arrivedToken int64
 	if !winFailed(pool.call(wgcPoolAddArrived, arrivedHandler.ptr(), uintptr(unsafe.Pointer(&arrivedToken)))) {
 		defer pool.call(wgcPoolRemoveArrived, uintptr(arrivedToken))
 	}
-	defer arrivedHandler.release()
 
 	closedCh := make(chan struct{})
 	var closeOnce sync.Once
 	closedHandler := newWinEventHandler(&iidWinItemClosed, func() {
 		closeOnce.Do(func() { close(closedCh) })
 	})
+	defer closedHandler.release()
 	var closedToken int64
 	if !winFailed(item.call(wgcItemAddClosed, closedHandler.ptr(), uintptr(unsafe.Pointer(&closedToken)))) {
 		defer item.call(wgcItemRemoveClosed, uintptr(closedToken))
 	}
-	defer closedHandler.release()
 
 	var session *winCOM
 	if hr := pool.call(wgcPoolCreateSession, item.ptr(), uintptr(unsafe.Pointer(&session))); winFailed(hr) || session == nil {

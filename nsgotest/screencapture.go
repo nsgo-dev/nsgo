@@ -453,7 +453,7 @@ func (a *App) screenCaptureRoot() *App {
 
 // SetScreenCaptureSupported controls whether this app's fake screen capture
 // backend reports support (true by default in headless tests). When false,
-// screencapture.Displays, Windows, Frames and Record answer
+// screencapture.Displays, Windows, Frames, PickFrames and Record answer
 // screencapture.ErrUnsupported.
 func (a *App) SetScreenCaptureSupported(supported bool) {
 	r := a.screenCaptureRoot()
@@ -500,10 +500,10 @@ func (a *App) SetScreenWindows(windows ...screencapture.Window) {
 	r.screenCapture.mu.Unlock()
 }
 
-// EmitScreenFrame delivers frame to this app's active screencapture.Frames or
-// screencapture.Record session and settles any posted UI updates. Zero
-// dimensions, stride, pixels or timestamp are filled from the active session's
-// target size and FPS.
+// EmitScreenFrame delivers frame to this app's active screencapture.Frames,
+// screencapture.PickFrames or screencapture.Record session and settles any
+// posted UI updates. Zero dimensions, stride, pixels or timestamp are filled
+// from the active session's target size and FPS.
 func (a *App) EmitScreenFrame(frame screencapture.Frame) {
 	a.t.Helper()
 	r := a.screenCaptureRoot()
@@ -512,9 +512,10 @@ func (a *App) EmitScreenFrame(frame screencapture.Frame) {
 }
 
 // InterruptScreenCapture simulates the system ending this app's active
-// screencapture.Frames or screencapture.Record session (for example, display
-// unplugged or permission revoked), finalizing any active recording file, and
-// settles. Passing nil defaults to screencapture.ErrInterrupted.
+// screencapture.Frames, screencapture.PickFrames or screencapture.Record
+// session (for example, display unplugged or permission revoked), finalizing
+// any active recording file, and settles. Passing nil defaults to
+// screencapture.ErrInterrupted.
 func (a *App) InterruptScreenCapture(err error) {
 	a.t.Helper()
 	r := a.screenCaptureRoot()
@@ -522,8 +523,9 @@ func (a *App) InterruptScreenCapture(err error) {
 	a.Settle()
 }
 
-// ScreenCapturing reports whether a screencapture.Frames or
-// screencapture.Record session is currently active on this app.
+// ScreenCapturing reports whether a screencapture.Frames,
+// screencapture.PickFrames or screencapture.Record session is currently active
+// on this app.
 func (a *App) ScreenCapturing() bool {
 	r := a.screenCaptureRoot()
 	r.screenCapture.mu.Lock()
