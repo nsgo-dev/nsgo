@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -68,10 +69,71 @@ type AudioOutputConfig struct {
 	OnInterrupt func(error)
 }
 
+// audioOutputSet holds the live pull PCM outputs owned by one scope so Close
+// can detach from any goroutine without mutating Scope.cleanups.
+type audioOutputSet struct {
+	mu      sync.Mutex
+	outputs map[*AudioOutput]struct{}
+}
+
+func (s *audioOutputSet) add(o *AudioOutput) {
+	s.mu.Lock()
+	if s.outputs == nil {
+		s.outputs = map[*AudioOutput]struct{}{}
+	}
+	s.outputs[o] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *audioOutputSet) remove(o *AudioOutput) {
+	s.mu.Lock()
+	delete(s.outputs, o)
+	if len(s.outputs) == 0 {
+		s.outputs = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *audioOutputSet) closeAll() {
+	s.mu.Lock()
+	outputs := s.outputs
+	s.outputs = nil
+	s.mu.Unlock()
+	for o := range outputs {
+		o.Close()
+	}
+}
+
+func (st *audioState) registerOutput(owner *Scope, o *AudioOutput) {
+	if owner.closing() {
+		o.Close()
+		return
+	}
+	if st.outputSets == nil {
+		st.outputSets = map[*Scope]*audioOutputSet{}
+	}
+	set := st.outputSets[owner]
+	if set == nil {
+		set = &audioOutputSet{}
+		st.outputSets[owner] = set
+		cl := owner.addCleanup(func() {
+			if st.outputSets[owner] == set {
+				delete(st.outputSets, owner)
+			}
+			set.closeAll()
+		})
+		owner.annotateCleanup(cl, "audio-output")
+	}
+	o.set.Store(set)
+	set.add(o)
+}
+
 // AudioOutput is the core's part of audio.Output. The scope that opened it closes it on disposal.
 type AudioOutput struct {
-	backend driver.AudioOutput
-	closed  atomic.Bool
+	backend   driver.AudioOutput
+	closed    atomic.Bool
+	closeOnce sync.Once
+	set       atomic.Pointer[audioOutputSet]
 }
 
 // NewAudioOutput opens a paused PCM stream for audio.NewOutput.
@@ -91,14 +153,15 @@ func (cx *Scope) NewAudioOutput(conf AudioOutputConfig) (*AudioOutput, error) {
 	if conf.SampleRate <= 0 || conf.Channels < 1 || conf.Channels > 2 || conf.Render == nil || conf.Latency < 0 {
 		return nil, audioFail(AudioNotSupported, "PCM output requires a positive sample rate, one or two channels, a render callback and nonnegative latency")
 	}
+	owner := cx.current()
 	o := &AudioOutput{}
 	var interrupt func(error)
 	if conf.OnInterrupt != nil {
-		owner := cx.current()
+		onInterrupt := conf.OnInterrupt
 		interrupt = func(err error) {
 			owner.Post(func() {
 				if !o.closed.Load() {
-					conf.OnInterrupt(err)
+					onInterrupt(err)
 				}
 			})
 		}
@@ -128,7 +191,7 @@ func (cx *Scope) NewAudioOutput(conf AudioOutputConfig) (*AudioOutput, error) {
 		return nil, err
 	}
 	o.backend = backend
-	cx.Cleanup(o.Close)
+	cx.rt.audioState().registerOutput(owner, o)
 	return o, nil
 }
 
@@ -145,8 +208,16 @@ func (o *AudioOutput) Pause() { o.backend.Pause() }
 
 // Close stops rendering and releases the output. Calling it again has no effect.
 func (o *AudioOutput) Close() {
+	if o == nil {
+		return
+	}
+	if set := o.set.Swap(nil); set != nil {
+		set.remove(o)
+	}
 	o.closed.Store(true)
-	o.backend.Close()
+	o.closeOnce.Do(func() {
+		o.backend.Close()
+	})
 }
 
 // Flush discards frames the renderer produced that have not reached the device and reports how many were discarded. Position never counts the discarded frames.

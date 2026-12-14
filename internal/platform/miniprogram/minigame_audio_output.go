@@ -133,6 +133,8 @@ func (o *gameOutput) Close() {
 	o.stopPump()
 	o.stopSources()
 	callQuietly(o.ctx, "close")
+	o.conf.Render = nil
+	o.conf.Interrupt = nil
 	o.mu.Unlock()
 	a := o.audio
 	a.outputsMu.Lock()

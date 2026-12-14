@@ -376,9 +376,10 @@ func (o *audioOutput) Flush() int {
 	if wasRunning {
 		err = o.start()
 	}
+	intr := o.conf.Interrupt
 	o.mu.Unlock()
-	if err != nil && o.conf.Interrupt != nil {
-		o.conf.Interrupt(err)
+	if err != nil && intr != nil {
+		intr(err)
 	}
 	return dropped
 }
@@ -395,6 +396,9 @@ func (o *audioOutput) Close() {
 	pcmUnit.dispose(o.unit)
 	pcmStreams.unregister(o)
 	unwatch := o.unwatch
+	o.unwatch = nil
+	o.conf.Render = nil
+	o.conf.Interrupt = nil
 	o.mu.Unlock()
 	if unwatch != nil {
 		unwatch()
@@ -406,9 +410,10 @@ func (o *audioOutput) interrupt(err error) {
 	wasRunning := o.active
 	o.stop()
 	o.releaseSession()
+	intr := o.conf.Interrupt
 	o.mu.Unlock()
-	if wasRunning && o.conf.Interrupt != nil {
-		o.conf.Interrupt(err)
+	if wasRunning && intr != nil {
+		intr(err)
 	}
 }
 

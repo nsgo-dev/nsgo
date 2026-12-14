@@ -228,9 +228,10 @@ func (s *Stream) Flush() int {
 	if wasActive {
 		err = s.startLocked()
 	}
+	intr := s.conf.Interrupt
 	s.ctrlMu.Unlock()
-	if err != nil && s.conf.Interrupt != nil {
-		s.conf.Interrupt(err)
+	if err != nil && intr != nil {
+		intr(err)
 	}
 	return dropped
 }
@@ -255,6 +256,8 @@ func (s *Stream) Close() {
 	s.sampleFinalLocked()
 	s.dev.Drop()
 	s.dev.Close()
+	s.conf.Render = nil
+	s.conf.Interrupt = nil
 
 	s.stateMu.Lock()
 	s.base = s.frames
@@ -316,13 +319,14 @@ func (s *Stream) Underruns() int {
 
 func (s *Stream) run(done chan struct{}) {
 	var interruptErr error
+	intr := s.conf.Interrupt
 	defer func() {
-		if interruptErr != nil && s.conf.Interrupt != nil {
+		if interruptErr != nil && intr != nil {
 			s.stateMu.Lock()
 			notify := !s.closed && !s.stopping.Load()
 			s.stateMu.Unlock()
 			if notify {
-				s.conf.Interrupt(interruptErr)
+				intr(interruptErr)
 			}
 		}
 	}()

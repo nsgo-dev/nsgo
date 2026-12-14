@@ -622,6 +622,8 @@ func (o *webAudioOutput) Close() {
 		o.onPortMsg.Release()
 		o.onPumpTimer.Release()
 	}
+	o.conf.Render = nil
+	o.conf.Interrupt = nil
 }
 
 func (o *webAudioOutput) Position() (int64, time.Time) {

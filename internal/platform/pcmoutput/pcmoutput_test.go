@@ -2,11 +2,13 @@ package pcmoutput
 
 import (
 	"errors"
+	goruntime "runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -533,4 +535,42 @@ func TestCloseIsIdempotentAndRejectsStart(t *testing.T) {
 	if closed != 1 {
 		t.Fatalf("device Close called %d times, want 1", closed)
 	}
+}
+
+func TestCloseClearsCallbacks(t *testing.T) {
+	dev := newFakeDevice(20, 10, 2)
+	var renderWeak, intrWeak weak.Pointer[[32768]byte]
+	var s *Stream
+	func() {
+		renderPayload := new([32768]byte)
+		intrPayload := new([32768]byte)
+		renderWeak = weak.Make(renderPayload)
+		intrWeak = weak.Make(intrPayload)
+		s = New(dev, driver.AudioOutputConfig{
+			SampleRate: 1000,
+			Channels:   2,
+			Render: func(buf []float32) int {
+				renderPayload[0]++
+				return 10
+			},
+			Interrupt: func(error) {
+				intrPayload[0]++
+			},
+		})
+	}()
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, time.Second, func() bool { return dev.queuedFrames() == 20 }, "buffer did not fill")
+	s.Close()
+
+	goruntime.GC()
+	goruntime.GC()
+	if renderWeak.Value() != nil {
+		t.Fatal("Render callback capture still reachable after Stream.Close")
+	}
+	if intrWeak.Value() != nil {
+		t.Fatal("Interrupt callback capture still reachable after Stream.Close")
+	}
+	goruntime.KeepAlive(s)
 }

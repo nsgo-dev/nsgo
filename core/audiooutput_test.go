@@ -2,9 +2,12 @@ package core
 
 import (
 	"errors"
+	goruntime "runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -314,4 +317,191 @@ func TestAudioOutputForwardsDeviceAndSession(t *testing.T) {
 		}
 		return View{}
 	})
+}
+
+func TestAudioOutputCloseReleasesRefsAndBoundsCleanups(t *testing.T) {
+	r := testRoot(RootOptions{})
+	defer r.Dispose()
+	f := &fakeAudioOutputText{}
+	tr := NewTree(r, f)
+	tr.SetEnvironment(Environment{OS: OSWeb, PageURL: "https://app.example/start"})
+	var c *Scope
+	tr.Mount(func(cx *Scope) Node { c = cx.Child(); return View{} })
+	priorCleanups := len(c.cleanups)
+
+	var outRefs []weak.Pointer[AudioOutput]
+	var renderRefs []weak.Pointer[audioRetainPayload]
+	var intrRefs []weak.Pointer[audioRetainPayload]
+	for range 32 {
+		rp := new(audioRetainPayload)
+		ip := new(audioRetainPayload)
+		o, err := c.NewAudioOutput(AudioOutputConfig{
+			SampleRate:  48000,
+			Channels:    2,
+			Render:      func([]float32) int { rp[0]++; return 0 },
+			OnInterrupt: func(error) { ip[0]++ },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outRefs = append(outRefs, weak.Make(o))
+		renderRefs = append(renderRefs, weak.Make(rp))
+		intrRefs = append(intrRefs, weak.Make(ip))
+		o.Close()
+		o.Close()
+		clear(f.opened)
+		f.opened = nil
+	}
+
+	// Owner retains at most one shared output-set cleanup (empty) and zero outputs/callbacks.
+	if got := len(c.cleanups); got > priorCleanups+1 {
+		t.Fatalf("len(c.cleanups) = %d after 32 open/close cycles, want <= %d", got, priorCleanups+1)
+	}
+	if set := r.rt.audioState().outputSets[c]; set != nil {
+		set.mu.Lock()
+		n := len(set.outputs)
+		set.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("live outputs in set = %d, want 0", n)
+		}
+	}
+	if live := countLiveWeak(outRefs); live != 0 {
+		t.Fatalf("closed AudioOutputs still reachable = %d, want 0", live)
+	}
+	if live := countLiveWeak(renderRefs); live != 0 {
+		t.Fatalf("closed AudioOutput Render captures still reachable = %d, want 0", live)
+	}
+	if live := countLiveWeak(intrRefs); live != 0 {
+		t.Fatalf("closed AudioOutput OnInterrupt captures still reachable = %d, want 0", live)
+	}
+
+	c.Dispose()
+	if _, ok := r.rt.audioState().outputSets[c]; ok {
+		t.Fatal("disposed scope still present in audioState.outputSets")
+	}
+	if len(c.cleanups) != 0 {
+		t.Fatalf("disposed scope cleanups = %d, want 0", len(c.cleanups))
+	}
+	goruntime.KeepAlive(tr)
+	goruntime.KeepAlive(c)
+}
+
+func TestAudioOutputOwnershipDistinctionAndCloseAtMostOnce(t *testing.T) {
+	eng := &fakeAudioOutputEngine{}
+	root := testRoot(RootOptions{})
+	defer root.Dispose()
+	tree := NewTree(root, eng)
+	tree.SetEnvironment(Environment{Audio: true})
+	tree.Resize(Size{Width: 100, Height: 100}, Geometry{})
+
+	var app *Scope
+	var child *Scope
+	var out *AudioOutput
+	var player *AudioPlayer
+	tree.Mount(func(cx *Scope) Node {
+		app = cx
+		child = cx.Child()
+		child.Run(func() {
+			// AudioPlayer binds to explicit scope (app), while AudioOutput binds to running owner (child).
+			player = app.NewAudioPlayer(AudioSource{URI: "asset:song.mp3"}, AudioPlayerOptions{})
+			var err error
+			out, err = app.NewAudioOutput(AudioOutputConfig{
+				SampleRate: 48000,
+				Channels:   1,
+				Render:     func([]float32) int { return 0 },
+			})
+			if err != nil {
+				t.Fatalf("NewAudioOutput: %v", err)
+			}
+		})
+		return View{}
+	})
+	backend := eng.opened
+
+	// Disposing child closes AudioOutput (owned by running owner) while keeping AudioPlayer (owned by explicit app scope).
+	child.Dispose()
+	if backend.closed != 1 {
+		t.Fatalf("backend.closed after child.Dispose = %d, want 1", backend.closed)
+	}
+	if player.closed {
+		t.Fatal("AudioPlayer owned by explicit app scope was closed by child disposal")
+	}
+	// Repeated explicit close does not close backend again.
+	out.Close()
+	out.Close()
+	if backend.closed != 1 {
+		t.Fatalf("backend.closed after repeated Close = %d, want 1", backend.closed)
+	}
+
+	// Explicit close followed by owner disposal closes backend at most once.
+	child2 := app.Child()
+	var out2 *AudioOutput
+	child2.Run(func() {
+		var err error
+		out2, err = app.NewAudioOutput(AudioOutputConfig{
+			SampleRate: 48000,
+			Channels:   1,
+			Render:     func([]float32) int { return 0 },
+		})
+		if err != nil {
+			t.Fatalf("NewAudioOutput 2: %v", err)
+		}
+	})
+	backend2 := eng.opened
+	out2.Close()
+	out2.Close()
+	child2.Dispose()
+	if backend2.closed != 1 {
+		t.Fatalf("backend2.closed after explicit Close + Dispose = %d, want 1", backend2.closed)
+	}
+}
+
+func TestAudioOutputCloseOffEngineGoroutineIsRaceFree(t *testing.T) {
+	eng := &fakeAudioOutputText{}
+	root := testRoot(RootOptions{})
+	defer root.Dispose()
+	tree := NewTree(root, eng)
+	tree.Resize(Size{Width: 100, Height: 100}, Geometry{})
+
+	var owner *Scope
+	tree.Mount(func(cx *Scope) Node {
+		owner = cx.Child()
+		return View{}
+	})
+
+	// Open outputs on the engine goroutine and close them concurrently from another goroutine
+	// while the engine goroutine mutates owner.cleanups, verifying Close never touches owner.cleanups.
+	const n = 32
+	outs := make([]*AudioOutput, n)
+	for i := range n {
+		o, err := owner.NewAudioOutput(AudioOutputConfig{
+			SampleRate: 48000,
+			Channels:   1,
+			Render:     func([]float32) int { return 0 },
+		})
+		if err != nil {
+			t.Fatalf("open %d: %v", i, err)
+		}
+		outs[i] = o
+	}
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for _, o := range outs {
+			o.Close()
+			o.Close()
+		}
+	})
+	for range 64 {
+		cl := owner.addCleanup(func() {})
+		cl.remove()
+	}
+	wg.Wait()
+
+	for i, b := range eng.opened {
+		if !b.closed.Load() {
+			t.Fatalf("backend %d not closed", i)
+		}
+	}
+	owner.Dispose()
 }

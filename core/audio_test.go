@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -932,4 +934,254 @@ func TestAudioObservedRemovesClosedWindowTrees(t *testing.T) {
 		t.Fatalf("audio handlers interruptions=%d routeChanges=%d after closing all secondary windows, want 0",
 			len(st.interruptions), len(st.routeChanges))
 	}
+}
+
+type audioRetainPayload [32768]byte
+
+func countLiveWeak[T any](refs []weak.Pointer[T]) int {
+	goruntime.GC()
+	goruntime.GC()
+	live := 0
+	for _, w := range refs {
+		if w.Value() != nil {
+			live++
+		}
+	}
+	return live
+}
+
+func liveCleanupCount(s *Scope) int {
+	n := 0
+	for _, c := range s.cleanups {
+		if c != nil && c.fn != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAudioPlayerCloseRetiresOwnerCleanupAndReleasesRefs(t *testing.T) {
+	t.Run("unopened", func(t *testing.T) {
+		cx := testRoot(RootOptions{})
+		defer cx.Dispose()
+		priorCleanups := len(cx.cleanups)
+
+		var playerRefs []weak.Pointer[AudioPlayer]
+		var payloadRefs []weak.Pointer[audioRetainPayload]
+		var cbRefs []weak.Pointer[audioRetainPayload]
+		for range 128 {
+			data := new(audioRetainPayload)
+			cbPayload := new(audioRetainPayload)
+			p := cx.NewAudioPlayer(AudioSource{Data: data[:]}, AudioPlayerOptions{
+				OnLoad:     func(time.Duration) { cbPayload[0]++ },
+				OnProgress: func(time.Duration, time.Duration) { cbPayload[1]++ },
+				OnEnd:      func() { cbPayload[2]++ },
+				OnError:    func(error) { cbPayload[3]++ },
+			})
+			playerRefs = append(playerRefs, weak.Make(p))
+			payloadRefs = append(payloadRefs, weak.Make(data))
+			cbRefs = append(cbRefs, weak.Make(cbPayload))
+			p.Close()
+			p.Close()
+		}
+
+		if got := len(cx.cleanups); got != priorCleanups {
+			t.Fatalf("unopened players left len(cleanups) = %d, want %d", got, priorCleanups)
+		}
+		if got := liveCleanupCount(cx); got != priorCleanups {
+			t.Fatalf("unopened players left %d live cleanups, want %d", got, priorCleanups)
+		}
+		if live := countLiveWeak(playerRefs); live != 0 {
+			t.Fatalf("unopened closed players still reachable = %d, want 0", live)
+		}
+		if live := countLiveWeak(payloadRefs); live != 0 {
+			t.Fatalf("unopened closed player source bytes still reachable = %d, want 0", live)
+		}
+		if live := countLiveWeak(cbRefs); live != 0 {
+			t.Fatalf("unopened closed player callback captures still reachable = %d, want 0", live)
+		}
+		goruntime.KeepAlive(cx)
+	})
+
+	t.Run("opened", func(t *testing.T) {
+		var app *Scope
+		h := newAudioHost(t, func(c *Scope) Node { app = c; return View{} })
+		owner := app.Child()
+		priorCleanups := len(owner.cleanups)
+
+		var playerRefs []weak.Pointer[AudioPlayer]
+		var payloadRefs []weak.Pointer[audioRetainPayload]
+		var cbRefs []weak.Pointer[audioRetainPayload]
+		for range 64 {
+			data := new(audioRetainPayload)
+			cbPayload := new(audioRetainPayload)
+			p := owner.NewAudioPlayer(AudioSource{Data: data[:]}, AudioPlayerOptions{
+				OnLoad: func(time.Duration) { cbPayload[0]++ },
+			})
+			p.Preload()
+			id := audioItems(h.commit())[0].Count
+			p.Close()
+			p.Close()
+			if cmds := audioCommands(h.commit()); !slices.Equal(cmds, []string{fmt.Sprint(id, " close")}) {
+				t.Fatalf("explicit close commands = %v, want [%d close]", cmds, id)
+			}
+			playerRefs = append(playerRefs, weak.Make(p))
+			payloadRefs = append(payloadRefs, weak.Make(data))
+			cbRefs = append(cbRefs, weak.Make(cbPayload))
+		}
+		// Keep one opened player alive to verify owner disposal still closes it once and closed players do not close again.
+		kept := owner.NewAudioPlayer(AudioSource{URI: "asset:kept.mp3"}, AudioPlayerOptions{})
+		kept.Play(nil)
+		keptID := audioItems(h.commit())[0].Count
+
+		if got := liveCleanupCount(owner); got != priorCleanups+1 {
+			t.Fatalf("live cleanups with 1 open player = %d, want %d", got, priorCleanups+1)
+		}
+		if len(owner.rt.audioState().players) != 1 {
+			t.Fatalf("audioState.players = %d, want 1", len(owner.rt.audioState().players))
+		}
+		if live := countLiveWeak(playerRefs); live != 0 {
+			t.Fatalf("opened closed players still reachable = %d, want 0", live)
+		}
+		if live := countLiveWeak(payloadRefs); live != 0 {
+			t.Fatalf("opened closed player source bytes still reachable = %d, want 0", live)
+		}
+		if live := countLiveWeak(cbRefs); live != 0 {
+			t.Fatalf("opened closed player callback captures still reachable = %d, want 0", live)
+		}
+
+		owner.Dispose()
+		if cmds := audioCommands(h.commit()); !slices.Equal(cmds, []string{fmt.Sprint(keptID, " close")}) {
+			t.Fatalf("owner disposal commands = %v, want [%d close]", cmds, keptID)
+		}
+		if len(owner.rt.audioState().players) != 0 {
+			t.Fatalf("audioState.players after disposal = %d, want 0", len(owner.rt.audioState().players))
+		}
+		goruntime.KeepAlive(h)
+	})
+}
+
+func TestSoundLoadAndCloseRetireOwnerCleanups(t *testing.T) {
+	var app *Scope
+	h := newAudioHost(t, func(c *Scope) Node { app = c; return View{} })
+	owner := app.Child()
+	priorCleanups := len(owner.cleanups)
+
+	var soundRefs []weak.Pointer[Sound]
+	var payloadRefs []weak.Pointer[audioRetainPayload]
+	var cbRefs []weak.Pointer[audioRetainPayload]
+	for i := range 32 {
+		data := new(audioRetainPayload)
+		data[0] = byte(i + 1)
+		cbPayload := new(audioRetainPayload)
+		var loaded *Sound
+		owner.LoadSound(AudioSource{Data: data[:]}, func(s *Sound, err error) {
+			cbPayload[0]++
+			if err != nil {
+				t.Fatalf("load %d: %v", i, err)
+			}
+			loaded = s
+		})
+		id := audioItems(h.commit())[0].Count
+		reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: 100 * time.Millisecond, Bytes: 1024})
+		if loaded == nil {
+			t.Fatalf("sound %d did not load", i)
+		}
+		loaded.Close()
+		loaded.Close()
+		if cmds := audioCommands(h.commit()); !slices.Equal(cmds, []string{fmt.Sprint(id, " unload")}) {
+			t.Fatalf("sound %d close commands = %v, want [%d unload]", i, cmds, id)
+		}
+		soundRefs = append(soundRefs, weak.Make(loaded))
+		payloadRefs = append(payloadRefs, weak.Make(data))
+		cbRefs = append(cbRefs, weak.Make(cbPayload))
+	}
+
+	// Failed loads must also retire their pending-load cleanup.
+	for i := range 16 {
+		data := new(audioRetainPayload)
+		data[0] = byte(100 + i)
+		cbPayload := new(audioRetainPayload)
+		var gotErr error
+		owner.LoadSound(AudioSource{Data: data[:]}, func(_ *Sound, err error) {
+			cbPayload[0]++
+			gotErr = err
+		})
+		id := audioItems(h.commit())[0].Count
+		reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioFailure, Error: driver.AudioDecode, Message: "bad"})
+		if !errors.Is(gotErr, AudioDecode) {
+			t.Fatalf("failed load %d err = %v, want AudioDecode", i, gotErr)
+		}
+		_ = audioCommands(h.commit())
+		payloadRefs = append(payloadRefs, weak.Make(data))
+		cbRefs = append(cbRefs, weak.Make(cbPayload))
+	}
+
+	if got := len(owner.cleanups); got != priorCleanups {
+		t.Fatalf("closed/failed sounds left len(cleanups) = %d, want %d", got, priorCleanups)
+	}
+	if live := countLiveWeak(soundRefs); live != 0 {
+		t.Fatalf("closed sounds still reachable = %d, want 0", live)
+	}
+	if live := countLiveWeak(payloadRefs); live != 0 {
+		t.Fatalf("closed/failed sound bytes still reachable = %d, want 0", live)
+	}
+	if live := countLiveWeak(cbRefs); live != 0 {
+		t.Fatalf("closed/failed sound callbacks still reachable = %d, want 0", live)
+	}
+
+	// A sound left open still closes on owner disposal, unloading once.
+	var openSound *Sound
+	owner.LoadSound(AudioSource{URI: "asset:stay.wav"}, func(s *Sound, err error) {
+		if err != nil {
+			t.Fatalf("stay load: %v", err)
+		}
+		openSound = s
+	})
+	stayID := audioItems(h.commit())[0].Count
+	reportAudio(h, stayID, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: 100 * time.Millisecond, Bytes: 1024})
+	if openSound == nil {
+		t.Fatal("stay sound did not load")
+	}
+	owner.Dispose()
+	if cmds := audioCommands(h.commit()); !slices.Equal(cmds, []string{fmt.Sprint(stayID, " unload")}) {
+		t.Fatalf("owner disposal commands = %v, want [%d unload]", cmds, stayID)
+	}
+	openSound.Close()
+	if cmds := audioCommands(h.commit()); len(cmds) != 0 {
+		t.Fatalf("Close after owner disposal emitted %v, want none", cmds)
+	}
+	goruntime.KeepAlive(h)
+}
+
+func TestOnAudioAllowedRetiresCleanupAfterFiring(t *testing.T) {
+	var app *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { app = c; return View{} })
+	h.tree.SetEnvironment(Environment{Audio: true, AudioRequiresGesture: true})
+	h.commit()
+
+	owner := app.Child()
+	prior := len(owner.cleanups)
+	var cbRefs []weak.Pointer[audioRetainPayload]
+	fired := 0
+	for range 16 {
+		p := new(audioRetainPayload)
+		cbRefs = append(cbRefs, weak.Make(p))
+		owner.OnAudioAllowed(func() {
+			p[0]++
+			fired++
+		})
+	}
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioAllowed})
+	if fired != 16 {
+		t.Fatalf("OnAudioAllowed fired %d times, want 16", fired)
+	}
+	if got := liveCleanupCount(owner); got != prior {
+		t.Fatalf("live cleanups after OnAudioAllowed fired = %d, want %d", got, prior)
+	}
+	if live := countLiveWeak(cbRefs); live != 0 {
+		t.Fatalf("OnAudioAllowed captures still reachable = %d, want 0", live)
+	}
+	owner.Dispose()
+	goruntime.KeepAlive(h)
 }

@@ -790,6 +790,8 @@ func (o *wasapiOutput) Close() {
 	case <-o.done:
 	}
 	<-o.done
+	o.conf.Render = nil
+	o.conf.Interrupt = nil
 }
 
 // wasapiNotifier implements IMMNotificationClient so default playback device switches, removals and state changes wake the worker to pause and interrupt, or report route changes to audio.OnRouteChange.
