@@ -486,3 +486,31 @@ func TestStyledTerminalForwardsLinkSchemes(t *testing.T) {
 		t.Fatalf("OpenedURLs = %v, want %v", app.OpenedURLs, want)
 	}
 }
+
+func TestStyledTerminalForwardsLabelFunc(t *testing.T) {
+	conn := newPipeConn()
+	term := newTestTerminal(t, conn)
+	var label *core.Signal[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		label = core.NewSignal(cx, "Terminal — zsh")
+		return uiterminal.View{
+			Terminal:  term,
+			TestID:    "term",
+			AutoFocus: true,
+			LabelFunc: label.Get,
+			Style:     core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(480, 240), nsgotest.Environment(desktopLight))
+	app.Settle()
+
+	before := app.Find("label:Terminal — zsh")
+	if before.Kind != nsgotest.KindInput || !before.Focused {
+		t.Fatalf("initial sink = kind:%v focused:%v, want focused input", before.Kind, before.Focused)
+	}
+	app.Post(func() { label.Set("Terminal — vim") })
+	app.Settle()
+	after := app.Find("label:Terminal — vim")
+	if after.ID != before.ID || !after.Focused || after.Props.Label != "Terminal — vim" {
+		t.Fatalf("sink after update = id:%v (was %v) label:%q focused:%v", after.ID, before.ID, after.Props.Label, after.Focused)
+	}
+}

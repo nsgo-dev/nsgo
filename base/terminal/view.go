@@ -100,7 +100,11 @@ type View struct {
 	// Class is Tailwind CSS classes, as core.View's, under Style.
 	Class string
 	Style core.Style
-	Label string
+	// Label names the terminal's input for assistive technology; LabelFunc
+	// replaces it and follows the signals it reads while the view stays
+	// mounted.
+	Label     string
+	LabelFunc func() string
 	// TestID names the view, and with a suffix its parts for tests: the
 	// screen "-screen", the key bar's keys "-key-" and the key's name.
 	TestID  string
@@ -1089,6 +1093,7 @@ func (v *view) sinkView() core.Node {
 	return core.Input{
 		Ref:            v.sinkRef,
 		Label:          v.p.Label,
+		LabelFunc:      v.p.LabelFunc,
 		AutoFocus:      v.p.AutoFocus,
 		Value:          v.sink.Get,
 		HideCaret:      true,

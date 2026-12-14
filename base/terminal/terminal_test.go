@@ -966,3 +966,142 @@ func TestConnViewResizeOrder(t *testing.T) {
 		}
 	}
 }
+
+func terminalSink(t *testing.T, app *nsgotest.App) *nsgotest.View {
+	t.Helper()
+	var find func(*nsgotest.View) *nsgotest.View
+	find = func(v *nsgotest.View) *nsgotest.View {
+		if v.Kind == nsgotest.KindInput {
+			return v
+		}
+		for _, child := range v.Children {
+			if got := find(child); got != nil {
+				return got
+			}
+		}
+		return nil
+	}
+	if got := find(app.Find("id:term")); got != nil {
+		return got
+	}
+	t.Fatal("terminal input sink missing")
+	return nil
+}
+
+func TestViewLabelAndLabelFunc(t *testing.T) {
+	t.Run("static Label", func(t *testing.T) {
+		term := protocolTerminal(t, Options{Conn: newRecordingConn()})
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{
+				Terminal: term, Label: "Shell", TestID: "term", AutoFocus: true,
+				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+			}
+		}, nsgotest.Size(320, 200))
+		sink := terminalSink(t, app)
+		if sink.Props.Label != "Shell" || !sink.Focused {
+			t.Fatalf("static sink = label:%q focused:%v, want Shell focused", sink.Props.Label, sink.Focused)
+		}
+	})
+
+	t.Run("reactive LabelFunc", func(t *testing.T) {
+		term := protocolTerminal(t, Options{Conn: newRecordingConn()})
+		var label *core.Signal[string]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			label = core.NewSignal(cx, "Initial shell")
+			return View{
+				Terminal: term, LabelFunc: label.Get, TestID: "term", AutoFocus: true,
+				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+			}
+		}, nsgotest.Size(320, 200))
+		before := terminalSink(t, app)
+		if before.Props.Label != "Initial shell" || !before.Focused {
+			t.Fatalf("initial sink = label:%q focused:%v, want Initial shell focused", before.Props.Label, before.Focused)
+		}
+
+		for _, next := range []string{"/tmp/project", "", "vim main.go"} {
+			app.Post(func() { label.Set(next) })
+			app.Settle()
+			after := terminalSink(t, app)
+			if after.ID != before.ID || !after.Focused || after.Props.Label != next {
+				t.Fatalf("sink after update to %q = id:%v (was %v) label:%q focused:%v", next, after.ID, before.ID, after.Props.Label, after.Focused)
+			}
+		}
+	})
+
+	t.Run("Label and LabelFunc rejected by replacing-twin check", func(t *testing.T) {
+		term := protocolTerminal(t, Options{Conn: newRecordingConn()})
+		var caught string
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return core.Catch{
+				Try: func(*core.Scope) core.Node {
+					return View{
+						Terminal:  term,
+						Label:     "Static",
+						LabelFunc: func() string { return "Dynamic" },
+						TestID:    "term",
+						Style:     core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					}
+				},
+				Fallback: func(_ *core.Scope, err error, _ func()) core.Node {
+					caught = err.Error()
+					return nil
+				},
+			}
+		}, nsgotest.Size(320, 200))
+		app.Settle()
+		if !strings.Contains(caught, "terminal.View sets both Label and LabelFunc") {
+			t.Fatalf("caught %q, want replacing-twin panic for Label and LabelFunc", caught)
+		}
+	})
+}
+
+func TestViewLabelFuncFollowsOSC2Title(t *testing.T) {
+	var scope *core.Scope
+	var title *core.Signal[string]
+	var term *Terminal
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		title = core.NewSignal(cx, "")
+		term = protocolTerminal(t, Options{
+			Conn: newRecordingConn(),
+			OnTitle: func(s string) {
+				scope.Post(func() { title.Set(s) })
+			},
+		})
+		return View{
+			Terminal:  term,
+			TestID:    "term",
+			AutoFocus: true,
+			LabelFunc: func() string {
+				if s := title.Get(); s != "" {
+					return s
+				}
+				return "Terminal"
+			},
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(320, 200))
+
+	before := terminalSink(t, app)
+	if before.Props.Label != "Terminal" || !before.Focused {
+		t.Fatalf("initial sink = label:%q focused:%v, want Terminal focused", before.Props.Label, before.Focused)
+	}
+
+	term.Feed([]byte("\x1b]2;build — zsh\x07"))
+	app.WaitUntil(5*time.Second, func() bool {
+		return terminalSink(t, app).Props.Label == "build — zsh"
+	})
+	mid := terminalSink(t, app)
+	if mid.ID != before.ID || !mid.Focused {
+		t.Fatalf("sink after first OSC 2 = id:%v (was %v) focused:%v", mid.ID, before.ID, mid.Focused)
+	}
+
+	term.Feed([]byte("\x1b]2;vim main.go\x1b\\"))
+	app.WaitUntil(5*time.Second, func() bool {
+		return terminalSink(t, app).Props.Label == "vim main.go"
+	})
+	after := terminalSink(t, app)
+	if after.ID != before.ID || !after.Focused {
+		t.Fatalf("sink after second OSC 2 = id:%v (was %v) focused:%v", after.ID, before.ID, after.Focused)
+	}
+}
