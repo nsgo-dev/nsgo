@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+	"sort"
 )
 
 const (
@@ -20,6 +21,8 @@ const (
 	sfntTagHead        = 0x68656164 // "head"
 	sfntChecksumMagic  = 0xB1B0AFBA
 	maxWOFFDecodedSize = 64 << 20 // 64 MiB cap against decompression bombs
+	maxWOFFTables      = 4095     // searchRange and rangeShift are uint16 multiples of 16
+	maxTTCFaces        = 1024     // bound TTC face iteration against duplicate-offset DoS
 )
 
 // IsWOFF1 reports whether data starts with the WOFF 1.0 signature ("wOFF").
@@ -61,8 +64,8 @@ func DecodeWOFF(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("woff: length %d does not match data size %d", totalLen, len(data))
 	}
 	numTables := binary.BigEndian.Uint16(data[12:14])
-	if numTables == 0 {
-		return nil, errors.New("woff: font has no tables")
+	if numTables == 0 || numTables > maxWOFFTables {
+		return nil, fmt.Errorf("woff: invalid table count %d", numTables)
 	}
 	reserved := binary.BigEndian.Uint16(data[14:16])
 	if reserved != 0 {
@@ -153,6 +156,24 @@ func DecodeWOFF(data []byte) ([]byte, error) {
 	}
 	if sfntSize != uint64(totalSfntSize) {
 		return nil, fmt.Errorf("woff: reconstructed SFNT size %d does not match totalSfntSize %d", sfntSize, totalSfntSize)
+	}
+	type byteSpan struct{ start, end uint64 }
+	spans := make([]byteSpan, 0, len(entries))
+	for _, e := range entries {
+		if e.compLength > 0 {
+			spans = append(spans, byteSpan{e.offset, e.offset + e.compLength})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].start != spans[j].start {
+			return spans[i].start < spans[j].start
+		}
+		return spans[i].end < spans[j].end
+	})
+	for i := 1; i < len(spans); i++ {
+		if spans[i].start < spans[i-1].end {
+			return nil, errors.New("woff: overlapping table data blocks")
+		}
 	}
 
 	out := make([]byte, sfntSize)
@@ -252,7 +273,7 @@ func ValidateSFNT(data []byte) error {
 			return fmt.Errorf("font: unsupported TTC version 0x%08x", ver)
 		}
 		count := binary.BigEndian.Uint32(data[8:12])
-		if count == 0 || uint64(12)+uint64(count)*4 > uint64(len(data)) {
+		if count == 0 || count > maxTTCFaces || uint64(12)+uint64(count)*4 > uint64(len(data)) {
 			return errors.New("font: invalid TTC header")
 		}
 		for i := range count {

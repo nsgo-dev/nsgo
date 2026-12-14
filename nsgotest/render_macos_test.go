@@ -480,6 +480,12 @@ func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 	ttfBytes := cloneTestTTFWithFamily(t, baseTTF, ttfFamily)
 	woffBytes := wrapTestWOFF1(t, cloneTestTTFWithFamily(t, baseTTF, woffFamily))
 
+	// Combine lowercase ASCII (rendered as small capitals by Go-Smallcaps, never
+	// falling back to an earlier test's registered Go-Smallcaps font on Linux
+	// fontconfig) with the fixture's PUA glyph.
+	sample := "ab" + string(glyph)
+	canvasSize := core.Size{Width: 160, Height: 60}
+
 	var scope *core.Scope
 	var woffDrawing, unrelatedDrawing *core.Drawing
 	var woffMetrics core.TextMetrics
@@ -489,12 +495,12 @@ func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 			core.Text{TestID: "woff-text", Content: "lowercase " + string(glyph), Style: core.Style{FontFamily: woffFamily, FontSize: 28}},
 			core.Text{TestID: "unrelated-text", Content: "unrelated text", Style: core.Style{FontFamily: unrelatedFamily, FontSize: 28}},
-			core.Canvas{TestID: "woff-canvas", Style: core.Style{Width: core.Pt(100), Height: core.Pt(60)}, Draw: func(d *core.Drawing, _ core.Size) {
+			core.Canvas{TestID: "woff-canvas", Style: core.Style{Width: core.Pt(canvasSize.Width), Height: core.Pt(canvasSize.Height)}, Draw: func(d *core.Drawing, _ core.Size) {
 				woffDraws++
 				woffDrawing = d
 				f := core.Font{Family: woffFamily, Size: 32}
-				woffMetrics = d.TextMetrics(string(glyph), f)
-				d.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, f)
+				woffMetrics = d.TextMetrics(sample, f)
+				d.SetFillColor(core.RGB(0)).FillText(sample, 10, 40, f)
 			}},
 			core.Canvas{TestID: "unrelated-canvas", Style: core.Style{Width: core.Pt(100), Height: core.Pt(60)}, Draw: func(d *core.Drawing, _ core.Size) {
 				unrelatedDraws++
@@ -504,7 +510,7 @@ func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 		}}
 	}, TextEngine(PlatformTextEngine()))
 
-	beforeWoffImg, err := Render(woffDrawing, core.Size{Width: 100, Height: 60}, 1)
+	beforeWoffImg, err := Render(woffDrawing, canvasSize, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,23 +560,23 @@ func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 		t.Fatal("unrelated canvas pixels changed after registering another family")
 	}
 
-	// Compare rendered PUA glyph pixels and metrics between TTF and WOFF 1.0 families returned by RegisterFont.
-	afterWoffImg, err := Render(woffDrawing, core.Size{Width: 100, Height: 60}, 1)
+	// Compare rendered glyph pixels and metrics between TTF and WOFF 1.0 families returned by RegisterFont.
+	afterWoffImg, err := Render(woffDrawing, canvasSize, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(beforeWoffImg.Pix, afterWoffImg.Pix) {
-		t.Fatal("WOFF registration did not change rendered PUA glyph pixels from fallback")
+		t.Fatal("WOFF registration did not change rendered glyph pixels from fallback")
 	}
 	ttfDraw := core.NewDrawing(PlatformTextEngine())
-	ttfMetrics := ttfDraw.TextMetrics(string(glyph), core.Font{Family: gotTTF[0], Size: 32})
-	ttfDraw.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, core.Font{Family: gotTTF[0], Size: 32})
-	ttfImg, err := Render(ttfDraw, core.Size{Width: 100, Height: 60}, 1)
+	ttfMetrics := ttfDraw.TextMetrics(sample, core.Font{Family: gotTTF[0], Size: 32})
+	ttfDraw.SetFillColor(core.RGB(0)).FillText(sample, 10, 40, core.Font{Family: gotTTF[0], Size: 32})
+	ttfImg, err := Render(ttfDraw, canvasSize, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(ttfImg.Pix, afterWoffImg.Pix) {
-		t.Fatal("WOFF 1.0 and equivalent TTF rendered different pixels for the PUA glyph")
+		t.Fatal("WOFF 1.0 and equivalent TTF rendered different pixels")
 	}
 	if woffMetrics != ttfMetrics {
 		t.Fatalf("WOFF metrics %+v != TTF metrics %+v", woffMetrics, ttfMetrics)
@@ -593,8 +599,8 @@ func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 		}
 	}
 	stillDraw := core.NewDrawing(PlatformTextEngine())
-	stillDraw.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, core.Font{Family: gotWOFF[0], Size: 32})
-	stillImg, err := Render(stillDraw, core.Size{Width: 100, Height: 60}, 1)
+	stillDraw.SetFillColor(core.RGB(0)).FillText(sample, 10, 40, core.Font{Family: gotWOFF[0], Size: 32})
+	stillImg, err := Render(stillDraw, canvasSize, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

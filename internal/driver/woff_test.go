@@ -280,6 +280,21 @@ func TestDecodeWOFFRejectsMalformedAndZipBombs(t *testing.T) {
 			binary.BigEndian.PutUint32(b[24:28], uint32(len(b)))
 			binary.BigEndian.PutUint32(b[28:32], 8)
 		})},
+		{"overlapping-tables", mutate(func(b []byte) {
+			// Point entry 1 to entry 0's compressed data offset.
+			off0 := binary.BigEndian.Uint32(b[44+4 : 44+8])
+			binary.BigEndian.PutUint32(b[64+4:64+8], off0)
+		})},
+		{"too-many-tables", func() []byte {
+			const n = maxWOFFTables + 1
+			buf := make([]byte, woff1HeaderSize+n*woff1DirEntrySize)
+			binary.BigEndian.PutUint32(buf[0:4], woff1Signature)
+			binary.BigEndian.PutUint32(buf[4:8], 0x00010000)
+			binary.BigEndian.PutUint32(buf[8:12], uint32(len(buf)))
+			binary.BigEndian.PutUint16(buf[12:14], n)
+			binary.BigEndian.PutUint32(buf[16:20], sfntHeaderSize+n*sfntDirEntrySize)
+			return buf
+		}()},
 		{"zip-bomb-declared-small", zipBombDeclaredSmall},
 		{"zip-bomb-huge-declared", zipBombHugeDeclared},
 	}
@@ -290,6 +305,22 @@ func TestDecodeWOFFRejectsMalformedAndZipBombs(t *testing.T) {
 				t.Fatalf("DecodeWOFF(%s) succeeded, want error", tc.name)
 			}
 		})
+	}
+}
+
+func TestValidateSFNTRejectsExcessiveTTCFaces(t *testing.T) {
+	const count = maxTTCFaces + 1
+	faceOff := uint32(12 + 4*count)
+	ttc := make([]byte, int(faceOff)+len(gomono.TTF))
+	copy(ttc[:4], "ttcf")
+	binary.BigEndian.PutUint32(ttc[4:8], 0x00010000)
+	binary.BigEndian.PutUint32(ttc[8:12], count)
+	for i := range count {
+		binary.BigEndian.PutUint32(ttc[12+4*i:16+4*i], faceOff)
+	}
+	copy(ttc[faceOff:], gomono.TTF)
+	if err := ValidateSFNT(ttc); err == nil {
+		t.Fatal("ValidateSFNT accepted TTC exceeding maxTTCFaces")
 	}
 }
 

@@ -9,6 +9,7 @@ package fontfile
 import (
 	"encoding/binary"
 	"errors"
+	"strings"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -100,8 +101,8 @@ func name(t []byte, id uint16) string {
 		return ""
 	}
 	count := int(binary.BigEndian.Uint16(t[2:]))
-	strings := int(binary.BigEndian.Uint16(t[4:]))
-	if strings > len(t) {
+	stringsOff := int(binary.BigEndian.Uint16(t[4:]))
+	if stringsOff > len(t) {
 		return ""
 	}
 	var unicodeAny, mac string
@@ -112,8 +113,8 @@ func name(t []byte, id uint16) string {
 		}
 		platform, encoding := binary.BigEndian.Uint16(t[rec:]), binary.BigEndian.Uint16(t[rec+2:])
 		language, nameID := binary.BigEndian.Uint16(t[rec+4:]), binary.BigEndian.Uint16(t[rec+6:])
-		size, at := int(binary.BigEndian.Uint16(t[rec+8:])), strings+int(binary.BigEndian.Uint16(t[rec+10:]))
-		if nameID != id || size == 0 || at < strings || at+size > len(t) {
+		size, at := int(binary.BigEndian.Uint16(t[rec+8:])), stringsOff+int(binary.BigEndian.Uint16(t[rec+10:]))
+		if nameID != id || size == 0 || at < stringsOff || at+size > len(t) {
 			continue
 		}
 		raw := t[at : at+size]
@@ -126,7 +127,10 @@ func name(t []byte, id uint16) string {
 			for k := range units {
 				units[k] = binary.BigEndian.Uint16(raw[2*k:])
 			}
-			s := string(utf16.Decode(units))
+			s := strings.TrimSpace(string(utf16.Decode(units)))
+			if s == "" {
+				continue
+			}
 			if language == 0x409 || language&0xff == 0x09 {
 				return s
 			}
@@ -142,10 +146,10 @@ func name(t []byte, id uint16) string {
 				for k := range units {
 					units[k] = binary.BigEndian.Uint16(raw[2*k:])
 				}
-				unicodeAny = string(utf16.Decode(units))
+				unicodeAny = strings.TrimSpace(string(utf16.Decode(units)))
 			}
 		case platform == 1 && encoding == 0 && mac == "":
-			mac = string(raw)
+			mac = strings.TrimSpace(string(raw))
 		}
 	}
 	if unicodeAny != "" {
