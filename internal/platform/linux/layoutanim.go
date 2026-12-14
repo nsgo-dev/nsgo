@@ -355,5 +355,6 @@ func (w *window) stepLayout(now time.Time) bool {
 	}
 	clear(w.layouts[len(live):])
 	w.layouts = live
+	w.flushHeapDestroy()
 	return len(live) > 0
 }

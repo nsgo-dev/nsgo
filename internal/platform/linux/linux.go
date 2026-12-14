@@ -261,13 +261,15 @@ type window struct {
 	// destroyPending is a WindowDestroy applied during an allocation, which the main loop carries out once GTK has returned from it (requestDestroy).
 	destroyPending bool
 	// releasing guards releaseSurface against re-entry when closeTasks drains a pending destroy.
-	releasing  bool
-	gpuMu      sync.Mutex
-	gpuPending map[driver.NodeID][]driver.GPUFrame
-	gpuPosted  bool
-	gpuClosed  bool
-	gpuSources map[driver.NodeID]*gpuSourceSlot
-	gpuMaxTex  map[driver.NodeID]uint32
+	releasing bool
+	// batchDestroyWeight accumulates viewDestroyWeight across deletes in the current batch drain or layout step.
+	batchDestroyWeight int
+	gpuMu              sync.Mutex
+	gpuPending         map[driver.NodeID][]driver.GPUFrame
+	gpuPosted          bool
+	gpuClosed          bool
+	gpuSources         map[driver.NodeID]*gpuSourceSlot
+	gpuMaxTex          map[driver.NodeID]uint32
 
 	// The main thread's. views is indexed by NodeID.
 	views []*view
@@ -1256,7 +1258,10 @@ func (w *window) applyBatches() {
 	}
 	w.applying = true
 	w.reapply = false
-	defer func() { w.applying = false }()
+	defer func() {
+		w.applying = false
+		w.flushHeapDestroy()
+	}()
 	done := w.measuring(true)
 	for commits := w.batches.DrainCommits(); len(commits) > 0; commits = w.batches.DrainCommits() {
 		for i, c := range commits {
@@ -1523,8 +1528,17 @@ func (w *window) releaseSurface() {
 		gObjectUnref(w.surface)
 	}
 	w.win, w.surface = 0, 0
+	w.batchDestroyWeight = 0
 	windowHandles.Delete(w.handle)
 	updateAppSurface()
+	recordSurfaceHeapDestroy()
+}
+
+func (w *window) flushHeapDestroy() {
+	if weight := w.batchDestroyWeight; weight > 0 {
+		w.batchDestroyWeight = 0
+		recordHeapDestroy(weight)
+	}
 }
 
 func (w *window) view(id driver.NodeID) *view {
@@ -1826,6 +1840,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			if fn, ok := linuxCanvasTrim.Get(); ok {
 				fn(w)
 			}
+			trimCHeapNow()
 			continue
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
@@ -2315,8 +2330,11 @@ func (w *window) setRoot(id driver.NodeID) {
 // delete drops v and its subtree. The engine deletes the children too,
 // so they are detached but their own items release what they hold.
 func (w *window) delete(v *view) {
-	if !v.deleted && v.kind == driver.KindModal {
-		w.modalCount--
+	if !v.deleted {
+		w.batchDestroyWeight += viewDestroyWeight(v.kind)
+		if v.kind == driver.KindModal {
+			w.modalCount--
+		}
 	}
 	if sh := shaders.Load(); sh != nil {
 		sh.release(w, v)
