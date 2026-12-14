@@ -661,14 +661,14 @@ features:
     ci_workflows:
       - .github/workflows/check.yml
       - .github/workflows/test.yml
-    ci_gate: Cross-vetted and verified via headless nsgotest fakes; macOS screen-recording permission hardware flows never block core releases.
-    test_gate: Per-app headless fake tests in nsgotest and macOS ScreenCaptureKit unit checks; other targets report ErrUnsupported.
+    ci_gate: Cross-vetted across all targets and verified via headless nsgotest fakes; hardware screen-recording permission and picker flows never block core releases.
+    test_gate: Per-app headless fake tests in nsgotest (enumerated and interactive picker flows) plus macOS, Windows, Linux and Web unit checks; mobile and non-Tier-1 targets report ErrUnsupported.
     perf_gate: No release-blocking performance budget until multi-platform capture matures.
-    compat_gate: "screencapture is experimental in api-stability.yaml (Experimental: doc marker) and currently macOS 14+ only."
+    compat_gate: "screencapture is experimental in api-stability.yaml (Experimental: doc marker) across macOS 14+, Windows, Linux and Web."
     docs:
       - ARCHITECTURE.md
       - docs/architecture/support-tiers.md
-    notes: Display/window BGRA frame streaming and H.264/HEVC recording via ScreenCaptureKit and AVAssetWriter on macOS 14+.
+    notes: Display/window enumeration, BGRA frame streaming (`Frames`), interactive system-picker capture (`PickFrames`) on macOS 14+, Windows (`Windows.Graphics.Capture`), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer) and Web (`getDisplayMedia`), plus H.264/HEVC recording (`Record`) on macOS 14+.
 
   app_automation_mcp:
     tier: experimental

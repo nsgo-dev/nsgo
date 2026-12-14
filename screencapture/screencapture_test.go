@@ -151,9 +151,145 @@ func TestCodecString(t *testing.T) {
 	}
 }
 
+func TestSourceKindString(t *testing.T) {
+	if got := SourceAny.String(); got != "any" {
+		t.Fatalf("SourceAny.String() = %q, want any", got)
+	}
+	if got := SourceDisplay.String(); got != "display" {
+		t.Fatalf("SourceDisplay.String() = %q, want display", got)
+	}
+	if got := SourceWindow.String(); got != "window" {
+		t.Fatalf("SourceWindow.String() = %q, want window", got)
+	}
+}
+
+func TestValidatePickOptions(t *testing.T) {
+	cases := []struct {
+		name string
+		opts PickOptions
+		ok   bool
+	}{
+		{"zero defaults", PickOptions{}, true},
+		{"display only", PickOptions{Sources: SourceDisplay, FPS: 60, Cursor: true}, true},
+		{"window only", PickOptions{Sources: SourceWindow, Width: 1280, Height: 720}, true},
+		{"unknown source kind", PickOptions{Sources: SourceKind(99)}, false},
+		{"negative fps", PickOptions{FPS: -5}, false},
+		{"width without height", PickOptions{Width: 640}, false},
+		{"height without width", PickOptions{Height: 360}, false},
+		{"negative dimensions", PickOptions{Width: -1, Height: 360}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validatePickOptions(tc.opts)
+			if tc.ok && err != nil {
+				t.Fatalf("validatePickOptions(%+v) = %v, want nil", tc.opts, err)
+			}
+			if !tc.ok && !errors.Is(err, ErrInvalidOptions) {
+				t.Fatalf("validatePickOptions(%+v) = %v, want ErrInvalidOptions", tc.opts, err)
+			}
+		})
+	}
+}
+
+func TestPickFramesRequiresCallback(t *testing.T) {
+	var gotErr error
+	PickFrames(nil, PickOptions{}, nil, func(err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrInvalidOptions) {
+		t.Fatalf("PickFrames(nil frame) err = %v, want ErrInvalidOptions", gotErr)
+	}
+}
+
+func TestRGBAToBGRA(t *testing.T) {
+	pix := []byte{10, 20, 30, 255, 100, 150, 200, 128}
+	rgbaToBGRA(pix)
+	want := []byte{30, 20, 10, 255, 200, 150, 100, 128}
+	for i := range want {
+		if pix[i] != want[i] {
+			t.Fatalf("pix[%d] = %d, want %d (full=%v)", i, pix[i], want[i], pix)
+		}
+	}
+}
+
+func TestCopyAndScaleBGRA(t *testing.T) {
+	// 2x2 BGRA image with 12-byte stride (4 bytes row padding).
+	src := make([]byte, 24)
+	// Row 0: pixel (0,0)=(1,2,3,4), pixel (1,0)=(5,6,7,8)
+	copy(src[0:8], []byte{1, 2, 3, 4, 5, 6, 7, 8})
+	// Row 1: pixel (0,1)=(9,10,11,12), pixel (1,1)=(13,14,15,16)
+	copy(src[12:20], []byte{9, 10, 11, 12, 13, 14, 15, 16})
+
+	t.Run("strided full copy", func(t *testing.T) {
+		out, stride, w, h := copyAndScaleBGRA(src, 12, 2, 2, image.Rectangle{}, 0, 0)
+		if w != 2 || h != 2 || stride != 8 || len(out) != 16 {
+			t.Fatalf("got %dx%d stride=%d len=%d", w, h, stride, len(out))
+		}
+		if out[0] != 1 || out[4] != 5 || out[8] != 9 || out[12] != 13 {
+			t.Fatalf("unexpected pixels: %v", out)
+		}
+	})
+
+	t.Run("crop bottom-right pixel", func(t *testing.T) {
+		out, stride, w, h := copyAndScaleBGRA(src, 12, 2, 2, image.Rect(1, 1, 2, 2), 0, 0)
+		if w != 1 || h != 1 || stride != 4 || len(out) != 4 {
+			t.Fatalf("got %dx%d stride=%d len=%d", w, h, stride, len(out))
+		}
+		if out[0] != 13 || out[1] != 14 || out[2] != 15 || out[3] != 16 {
+			t.Fatalf("cropped pixel = %v, want [13 14 15 16]", out)
+		}
+	})
+
+	t.Run("scale up 2x2 to 4x4", func(t *testing.T) {
+		out, stride, w, h := copyAndScaleBGRA(src, 12, 2, 2, image.Rectangle{}, 4, 4)
+		if w != 4 || h != 4 || stride != 16 || len(out) != 64 {
+			t.Fatalf("got %dx%d stride=%d len=%d", w, h, stride, len(out))
+		}
+		if out[0] != 1 || out[12] != 5 || out[48] != 9 || out[60] != 13 {
+			t.Fatalf("scaled corners mismatch: %v %v %v %v", out[0:4], out[12:16], out[48:52], out[60:64])
+		}
+	})
+
+	t.Run("out of bounds crop returns empty", func(t *testing.T) {
+		out, _, _, _ := copyAndScaleBGRA(src, 12, 2, 2, image.Rect(5, 5, 6, 6), 0, 0)
+		if len(out) != 0 {
+			t.Fatalf("expected empty result for out-of-bounds crop, got %d bytes", len(out))
+		}
+	})
+}
+
+func TestPortalPaths(t *testing.T) {
+	if got := portalRequestPath(":1.42", "nsgo_1"); got != "/org/freedesktop/portal/desktop/request/1_42/nsgo_1" {
+		t.Fatalf("portalRequestPath = %q", got)
+	}
+	if got := portalSessionPath(":1.42", "sess_1"); got != "/org/freedesktop/portal/desktop/session/1_42/sess_1" {
+		t.Fatalf("portalSessionPath = %q", got)
+	}
+	if got := portalRequestPath("", "tok"); got != "" {
+		t.Fatalf("empty sender returned %q", got)
+	}
+}
+
+func TestMapWebCaptureError(t *testing.T) {
+	if err := mapWebCaptureError("AbortError", "user aborted"); !errors.Is(err, ErrCancelled) {
+		t.Fatalf("AbortError -> %v, want ErrCancelled", err)
+	}
+	if err := mapWebCaptureError("NotAllowedError", "Permission denied by system"); !errors.Is(err, ErrDenied) {
+		t.Fatalf("NotAllowedError(system) -> %v, want ErrDenied", err)
+	}
+	if err := mapWebCaptureError("NotAllowedError", "User cancelled selection"); !errors.Is(err, ErrCancelled) {
+		t.Fatalf("NotAllowedError(cancelled) -> %v, want ErrCancelled", err)
+	}
+	if err := mapWebCaptureError("NotFoundError", "no display"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("NotFoundError -> %v, want ErrNotFound", err)
+	}
+	if err := mapWebCaptureError("OverconstrainedError", "bad fps"); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("OverconstrainedError -> %v, want ErrInvalidOptions", err)
+	}
+}
+
 func TestUnsupportedPlatformsReportErrUnsupported(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("darwin macOS 14+ supports screen capture")
+	switch runtime.GOOS {
+	case "darwin", "windows", "linux", "js":
+		t.Skipf("%s has a screencapture backend", runtime.GOOS)
 	}
 	if Supported(nil) {
 		t.Fatal("Supported(nil) = true on unsupported platform")
@@ -172,6 +308,11 @@ func TestUnsupportedPlatformsReportErrUnsupported(t *testing.T) {
 	Frames(nil, Options{Display: "1"}, func(Frame) {}, func(err error) { gotErr = err })
 	if !errors.Is(gotErr, ErrUnsupported) {
 		t.Fatalf("Frames err = %v, want ErrUnsupported", gotErr)
+	}
+	gotErr = nil
+	PickFrames(nil, PickOptions{}, func(Frame) {}, func(err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrUnsupported) {
+		t.Fatalf("PickFrames err = %v, want ErrUnsupported", gotErr)
 	}
 	gotErr = nil
 	Record(nil, filepath.Join(t.TempDir(), "out.mp4"), Options{Display: "1"}, func(_ Recording, err error) { gotErr = err })

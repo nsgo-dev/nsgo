@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build darwin && !ios && !nsgotui && !nsgoandroidhost
 
 package screencapture
 
@@ -24,12 +24,15 @@ import (
 )
 
 const (
-	pixelFormatBGRA       = uint32(0x42475241) // kCVPixelFormatType_32BGRA
-	scStreamOutputScreen  = 0
-	scFrameStatusComplete = 0
-	scFrameStatusStarted  = 4
-	scErrUserDeclined     = -3801
-	cvPixelBufferReadOnly = 1
+	pixelFormatBGRA        = uint32(0x42475241) // kCVPixelFormatType_32BGRA
+	scStreamOutputScreen   = 0
+	scFrameStatusComplete  = 0
+	scFrameStatusStarted   = 4
+	scErrUserDeclined      = -3801
+	cvPixelBufferReadOnly  = 1
+	scPickerModeWindow     = uint(1 << 0)
+	scPickerModeDisplay    = uint(1 << 4)
+	scShareableStyleWindow = 1
 )
 
 type cgPoint struct {
@@ -135,7 +138,8 @@ var mac struct {
 	avVideoMaxKeyFrameInterval objc.ID
 	avVideoAverageBitRateKey   objc.ID
 
-	delegateClass objc.Class
+	delegateClass       objc.Class
+	pickerObserverClass objc.Class
 }
 
 func loadMacFrameworks() bool {
@@ -221,6 +225,7 @@ func loadMacFrameworks() bool {
 		mac.avVideoAverageBitRateKey = globalID(avf, "AVVideoAverageBitRateKey")
 
 		mac.delegateClass = registerStreamDelegateClass()
+		mac.pickerObserverClass = registerPickerObserverClass()
 		mac.supported = mac.delegateClass != 0
 	})
 	return mac.supported
@@ -565,6 +570,10 @@ func (s *macCaptureSession) configureAndStart(content objc.ID) {
 		s.deliverDone(Recording{}, err)
 		return
 	}
+	s.startWithFilter(filter, targetW, targetH, scale, isWindow)
+}
+
+func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, scale float64, isWindow bool) {
 	defer filter.Send(selRelease)
 
 	recording := s.recordOut != ""
@@ -949,5 +958,300 @@ func (s *macCaptureSession) deliverDone(rec Recording, err error) {
 		s.doneRec(rec, err)
 	} else if s.doneFrame != nil {
 		s.doneFrame(err)
+	}
+}
+
+var activePickers struct {
+	mu   sync.RWMutex
+	byID map[objc.ID]*macPickerSession
+}
+
+func registerPickerObserverClass() objc.Class {
+	if objc.GetClass("SCContentSharingPicker") == 0 {
+		return 0
+	}
+	if existing := objc.GetClass("NsgoScreenCapturePickerObserver"); existing != 0 {
+		return existing
+	}
+	var protocols []*objc.Protocol
+	if p := objc.GetProtocol("SCContentSharingPickerObserver"); p != nil {
+		protocols = append(protocols, p)
+	}
+	cls, err := objc.RegisterClass("NsgoScreenCapturePickerObserver", objc.GetClass("NSObject"), protocols, nil, []objc.MethodDef{
+		{
+			Cmd: sel("contentSharingPicker:didUpdateWithFilter:forStream:"),
+			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, filter objc.ID, _ objc.ID) {
+				activePickers.mu.RLock()
+				p := activePickers.byID[self]
+				activePickers.mu.RUnlock()
+				if p != nil {
+					p.handlePicked(filter)
+				}
+			},
+		},
+		{
+			Cmd: sel("contentSharingPicker:didCancelForStream:"),
+			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID) {
+				activePickers.mu.RLock()
+				p := activePickers.byID[self]
+				activePickers.mu.RUnlock()
+				if p != nil {
+					p.handleCancelled()
+				}
+			},
+		},
+		{
+			Cmd: sel("contentSharingPickerStartDidFailWithError:"),
+			Fn: func(self objc.ID, _ objc.SEL, errObj objc.ID) {
+				activePickers.mu.RLock()
+				p := activePickers.byID[self]
+				activePickers.mu.RUnlock()
+				if p != nil {
+					p.handleFailed(errObj)
+				}
+			},
+		},
+	})
+	if err != nil {
+		return objc.GetClass("NsgoScreenCapturePickerObserver")
+	}
+	return cls
+}
+
+func macPickerModes(kind SourceKind) uint {
+	switch kind {
+	case SourceDisplay:
+		return scPickerModeDisplay
+	case SourceWindow:
+		return scPickerModeWindow
+	default:
+		return scPickerModeDisplay | scPickerModeWindow
+	}
+}
+
+func runOnMacMain(fn func()) {
+	withAutoreleasePool(func() {
+		if objc.Send[bool](objc.ID(objc.GetClass("NSThread")), sel("isMainThread")) {
+			fn()
+			return
+		}
+		q := objc.ID(objc.GetClass("NSOperationQueue")).Send(sel("mainQueue"))
+		block := objcblock.New(func(_ objc.Block) {
+			withAutoreleasePool(fn)
+		})
+		q.Send(sel("addOperationWithBlock:"), block)
+		block.Release()
+	})
+}
+
+type macPickerSession struct {
+	opts      PickOptions
+	onFrame   func(Frame)
+	doneFrame func(error)
+
+	mu            sync.Mutex
+	stopped       bool
+	settled       bool
+	observer      objc.ID
+	streamSession *macCaptureSession
+}
+
+func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+	if !loadMacFrameworks() || mac.pickerObserverClass == 0 || objc.GetClass("SCContentSharingPicker") == 0 {
+		done(ErrUnsupported)
+		return func() {}
+	}
+	p := &macPickerSession{
+		opts:      o,
+		onFrame:   frame,
+		doneFrame: done,
+	}
+	p.start()
+	return p.stop
+}
+
+func (p *macPickerSession) start() {
+	withAutoreleasePool(func() {
+		obs := objc.ID(mac.pickerObserverClass).Send(sel("new"))
+		activePickers.mu.Lock()
+		if activePickers.byID == nil {
+			activePickers.byID = map[objc.ID]*macPickerSession{}
+		}
+		activePickers.byID[obs] = p
+		activePickers.mu.Unlock()
+
+		p.mu.Lock()
+		p.observer = obs
+		p.mu.Unlock()
+
+		runOnMacMain(func() {
+			p.mu.Lock()
+			if p.stopped || p.settled {
+				p.mu.Unlock()
+				p.detachObserver()
+				return
+			}
+			p.mu.Unlock()
+
+			cfg := objc.ID(objc.GetClass("SCContentSharingPickerConfiguration")).Send(sel("new"))
+			defer cfg.Send(selRelease)
+			cfg.Send(sel("setAllowedPickerModes:"), macPickerModes(p.opts.Sources))
+			cfg.Send(sel("setAllowsChangingSelectedContent:"), false)
+			if p.opts.ExcludeSelf {
+				bundle := objc.ID(objc.GetClass("NSBundle")).Send(sel("mainBundle"))
+				if bundle != 0 {
+					bid := bundle.Send(sel("bundleIdentifier"))
+					if bid != 0 {
+						arr := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), bid)
+						cfg.Send(sel("setExcludedBundleIDs:"), arr)
+					}
+				}
+			}
+
+			picker := objc.ID(objc.GetClass("SCContentSharingPicker")).Send(sel("sharedPicker"))
+			picker.Send(sel("setDefaultConfiguration:"), cfg)
+			picker.Send(sel("addObserver:"), obs)
+			picker.Send(sel("setActive:"), true)
+			picker.Send(sel("present"))
+		})
+	})
+}
+
+func (p *macPickerSession) detachObserver() {
+	p.mu.Lock()
+	obs := p.observer
+	p.observer = 0
+	p.mu.Unlock()
+	if obs == 0 {
+		return
+	}
+	activePickers.mu.Lock()
+	delete(activePickers.byID, obs)
+	remaining := len(activePickers.byID)
+	activePickers.mu.Unlock()
+
+	runOnMacMain(func() {
+		picker := objc.ID(objc.GetClass("SCContentSharingPicker")).Send(sel("sharedPicker"))
+		picker.Send(sel("removeObserver:"), obs)
+		if remaining == 0 {
+			picker.Send(sel("setActive:"), false)
+		}
+		obs.Send(selRelease)
+	})
+}
+
+func (p *macPickerSession) handlePicked(filter objc.ID) {
+	if filter == 0 {
+		p.handleCancelled()
+		return
+	}
+	p.mu.Lock()
+	if p.settled || p.stopped {
+		p.mu.Unlock()
+		return
+	}
+	p.settled = true
+	p.mu.Unlock()
+
+	filter.Send(selRetain)
+	p.detachObserver()
+
+	withAutoreleasePool(func() {
+		rect := objc.Send[cgRect](filter, sel("contentRect"))
+		sc := float64(objc.Send[float32](filter, sel("pointPixelScale")))
+		isWindow := false
+		if info := objc.ID(objc.GetClass("SCShareableContent")).Send(sel("infoForFilter:"), filter); info != 0 {
+			if rect.Size.Width <= 0 || rect.Size.Height <= 0 {
+				rect = objc.Send[cgRect](info, sel("contentRect"))
+			}
+			if sc <= 0 {
+				sc = float64(objc.Send[float32](info, sel("pointPixelScale")))
+			}
+			isWindow = objc.Send[int](info, sel("style")) == scShareableStyleWindow
+		}
+		if sc <= 0 {
+			sc = 1
+		}
+		targetW, targetH := math.Round(rect.Size.Width), math.Round(rect.Size.Height)
+		if targetW <= 0 {
+			targetW = 1280
+		}
+		if targetH <= 0 {
+			targetH = 720
+		}
+
+		s := &macCaptureSession{
+			opts: Options{
+				Width:       p.opts.Width,
+				Height:      p.opts.Height,
+				FPS:         p.opts.FPS,
+				Cursor:      p.opts.Cursor,
+				ExcludeSelf: p.opts.ExcludeSelf,
+			},
+			onFrame:   p.onFrame,
+			doneFrame: p.doneFrame,
+		}
+
+		p.mu.Lock()
+		stoppedNow := p.stopped
+		if !stoppedNow {
+			p.streamSession = s
+		}
+		p.mu.Unlock()
+
+		if stoppedNow {
+			filter.Send(selRelease)
+			p.doneFrame(nil)
+			return
+		}
+		s.startWithFilter(filter, targetW, targetH, sc, isWindow)
+	})
+}
+
+func (p *macPickerSession) handleCancelled() {
+	p.mu.Lock()
+	if p.settled || p.stopped {
+		p.mu.Unlock()
+		return
+	}
+	p.settled = true
+	p.mu.Unlock()
+	p.detachObserver()
+	p.doneFrame(ErrCancelled)
+}
+
+func (p *macPickerSession) handleFailed(errObj objc.ID) {
+	p.mu.Lock()
+	if p.settled || p.stopped {
+		p.mu.Unlock()
+		return
+	}
+	p.settled = true
+	p.mu.Unlock()
+	p.detachObserver()
+	withAutoreleasePool(func() {
+		p.doneFrame(mapSCError(errObj, nil))
+	})
+}
+
+func (p *macPickerSession) stop() {
+	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return
+	}
+	p.stopped = true
+	s := p.streamSession
+	alreadySettled := p.settled
+	p.settled = true
+	p.mu.Unlock()
+
+	if s != nil {
+		s.stop()
+		return
+	}
+	p.detachObserver()
+	if !alreadySettled {
+		p.doneFrame(nil)
 	}
 }

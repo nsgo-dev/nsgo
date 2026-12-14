@@ -1,16 +1,23 @@
 // Package screencapture lists displays and other apps' windows and captures
-// them as BGRA video frames or H.264/HEVC recordings.
+// them as BGRA video frames or H.264/HEVC recordings, or opens the system
+// capture picker (PickFrames) on platforms that prompt the user interactively.
 //
-// On macOS 14 and later, it uses ScreenCaptureKit (SCShareableContent and
-// SCStream) and AVFoundation (AVAssetWriter). Apps check and request Screen
-// Recording permission with core.Scope.PermissionStatus and
-// core.Scope.RequestPermission of core.PermissionScreenRecording (and
-// desktop.GuidePermission); without it, Displays, Windows, Frames and Record
-// answer ErrDenied.
+// Platform support:
+//   - macOS 14+: Displays, Windows, Frames, PickFrames (SCContentSharingPicker)
+//     and Record (H.264/HEVC .mov/.mp4 via AVAssetWriter). Enumerated calls
+//     check Screen Recording permission (core.PermissionScreenRecording) and
+//     answer ErrDenied without it.
+//   - Windows: Displays (matching core.Env.Displays IDs), Windows (top-level
+//     HWNDs), Frames and PickFrames (GraphicsCapturePicker) via
+//     Windows.Graphics.Capture.
+//   - Linux: PickFrames via the XDG org.freedesktop.portal.ScreenCast portal
+//     and PipeWire/GStreamer (using core.Env.PortalParent when available).
+//   - Web: PickFrames via navigator.mediaDevices.getDisplayMedia and
+//     MediaStreamTrackProcessor (with offscreen canvas fallback).
 //
-// Other targets report ErrUnsupported until their platform capture backends
-// land. Headless tests drive the package through nsgotest's fake screen
-// capture backend.
+// Other targets (iOS, tvOS, watchOS, Android, terminal, mini programs, mini
+// games and HarmonyOS) report Supported == false and ErrUnsupported. Headless
+// tests drive the package through nsgotest's fake screen capture backend.
 //
 // Experimental: this package's API may change without a deprecation window
 // while cross-platform screen capture support settles (see api-stability.yaml).
@@ -46,6 +53,9 @@ var (
 	// display was disconnected or capture was stopped externally). For Record,
 	// any frames already written are still finalized into a playable file.
 	ErrInterrupted = errors.New("screencapture: stream ended by the system")
+	// ErrCancelled says the user dismissed the system capture picker without
+	// choosing a source.
+	ErrCancelled = errors.New("screencapture: picker cancelled")
 )
 
 // DisplayID identifies a captureable display. Its value matches
@@ -116,7 +126,51 @@ type Options struct {
 	Codec       Codec
 }
 
-// Frame is one captured 32-bit BGRA frame delivered by Frames.
+// SourceKind selects which capture target types PickFrames offers in the
+// system picker. The zero value (SourceAny) allows any source the platform
+// supports.
+type SourceKind uint8
+
+const (
+	// SourceAny allows the user to pick a display, a window, or (on the web)
+	// a browser tab.
+	SourceAny SourceKind = iota
+	// SourceDisplay asks the picker to offer displays when the platform
+	// supports filtering source types.
+	SourceDisplay
+	// SourceWindow asks the picker to offer windows when the platform supports
+	// filtering source types.
+	SourceWindow
+)
+
+// String returns "any", "display", or "window".
+func (k SourceKind) String() string {
+	switch k {
+	case SourceDisplay:
+		return "display"
+	case SourceWindow:
+		return "window"
+	default:
+		return "any"
+	}
+}
+
+// PickOptions configures PickFrames, which opens the platform's interactive
+// capture picker before streaming BGRA frames.
+//
+// Width and Height optionally set the output pixel dimensions; leaving both
+// zero uses the chosen source's native pixel size. FPS defaults to 30 when
+// zero.
+type PickOptions struct {
+	Sources     SourceKind
+	Width       int
+	Height      int
+	FPS         int
+	Cursor      bool
+	ExcludeSelf bool
+}
+
+// Frame is one captured 32-bit BGRA frame delivered by Frames or PickFrames.
 //
 // Pixels holds tightly or stride-aligned BGRA bytes (B, G, R, A per pixel).
 // The slice is owned by the caller once delivered.
@@ -137,7 +191,7 @@ type Recording struct {
 	Duration time.Duration
 }
 
-type testHost = driver.ScreenCaptureTest[Display, Window, Options, Frame, Recording]
+type testHost = driver.ScreenCaptureTest[Display, Window, Options, PickOptions, Frame, Recording]
 
 const defaultFPS = 30
 
@@ -314,6 +368,66 @@ func Frames(cx *core.Scope, o Options, frame func(Frame), done func(error)) (sto
 	return lc.stop
 }
 
+// PickFrames opens the platform's interactive capture picker and streams BGRA
+// video frames from the source the user selects.
+//
+// Unlike Frames, PickFrames does not require pre-enumerating displays or
+// windows, so it works on platforms that forbid enumeration (Linux Wayland via
+// org.freedesktop.portal.ScreenCast and the Web via getDisplayMedia) as well as
+// macOS 14+ (SCContentSharingPicker) and Windows (GraphicsCapturePicker).
+//
+// frame runs on a capture goroutine (not the engine goroutine) for each
+// delivered frame; hop with cx.Post before touching reactive signals.
+//
+// If the user dismisses the picker without choosing a source, done receives
+// ErrCancelled. If access is refused, done receives ErrDenied. Calling the
+// returned stop function cancels an open picker or ends the active stream and
+// triggers done(nil) on cx's engine goroutine. Disposing cx also stops an
+// active picker or stream.
+func PickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+	if cx != nil && cx.Disposed() {
+		return func() {}
+	}
+	var doneOnce sync.Once
+	var lc *captureLifecycle
+	finish := func(err error) {
+		doneOnce.Do(func() {
+			if lc != nil {
+				lc.detach()
+			}
+			if done != nil {
+				deliver(cx, func() { done(err) })
+			}
+		})
+	}
+	if frame == nil {
+		finish(fmt.Errorf("%w: frame callback is required", ErrInvalidOptions))
+		return func() {}
+	}
+	if err := validatePickOptions(o); err != nil {
+		finish(err)
+		return func() {}
+	}
+	o = normalizePickOptions(o)
+
+	if h := boundHost(cx); h != nil {
+		if h.PickFrames == nil {
+			finish(ErrUnsupported)
+			return func() {}
+		}
+		lc = newCaptureLifecycle(cx)
+		lc.bind(h.PickFrames(o, frame, finish))
+		return lc.stop
+	}
+	if !platformSupported() {
+		finish(ErrUnsupported)
+		return func() {}
+	}
+	lc = newCaptureLifecycle(cx)
+	lc.bind(platformPickFrames(cx, o, frame, finish))
+	return lc.stop
+}
+
 // Record encodes captured frames directly to a .mov or .mp4 video file named
 // name using the platform hardware encoder (AVAssetWriter on macOS).
 //
@@ -435,6 +549,26 @@ func validateOptions(o Options) error {
 }
 
 func normalizeOptions(o Options) Options {
+	if o.FPS <= 0 {
+		o.FPS = defaultFPS
+	}
+	return o
+}
+
+func validatePickOptions(o PickOptions) error {
+	if o.Sources != SourceAny && o.Sources != SourceDisplay && o.Sources != SourceWindow {
+		return fmt.Errorf("%w: unsupported source kind %d", ErrInvalidOptions, o.Sources)
+	}
+	if o.FPS < 0 {
+		return fmt.Errorf("%w: FPS must be non-negative", ErrInvalidOptions)
+	}
+	if o.Width < 0 || o.Height < 0 || (o.Width == 0) != (o.Height == 0) {
+		return fmt.Errorf("%w: Width and Height must both be zero or both positive", ErrInvalidOptions)
+	}
+	return nil
+}
+
+func normalizePickOptions(o PickOptions) PickOptions {
 	if o.FPS <= 0 {
 		o.FPS = defaultFPS
 	}

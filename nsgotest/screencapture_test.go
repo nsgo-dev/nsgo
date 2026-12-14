@@ -315,3 +315,153 @@ func TestScreenCaptureScopeDisposalStopsStream(t *testing.T) {
 		t.Fatalf("doneCount = %d on disposed scope, want 0", doneCount.Load())
 	}
 }
+
+func TestScreenCapturePickFramesLifecycleAndErrors(t *testing.T) {
+	t.Parallel()
+	var (
+		received  atomic.Int32
+		lastW     atomic.Int32
+		lastH     atomic.Int32
+		doneCount atomic.Int32
+		doneErr   error
+		stopFn    func()
+		pickOpts  = screencapture.PickOptions{
+			Sources:     screencapture.SourceWindow,
+			FPS:         24,
+			Cursor:      true,
+			ExcludeSelf: true,
+		}
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{TestID: "pick", Style: core.Style{Height: core.Pt(32)}, OnPress: func(core.PressEvent) {
+				stopFn = screencapture.PickFrames(cx, pickOpts, func(f screencapture.Frame) {
+					received.Add(1)
+					lastW.Store(int32(f.Width))
+					lastH.Store(int32(f.Height))
+				}, func(err error) {
+					doneErr = err
+					doneCount.Add(1)
+				})
+			}},
+			core.View{TestID: "stop", Style: core.Style{Height: core.Pt(32)}, OnPress: func(core.PressEvent) {
+				if stopFn != nil {
+					stopFn()
+				}
+			}},
+		}}
+	})
+	app.SetScreenWindows(screencapture.Window{
+		ID:    42,
+		Title: "Editor",
+		Frame: core.Bounds{Size: core.Size{Width: 1024, Height: 768}},
+	})
+
+	// User cancellation in the interactive picker reports ErrCancelled.
+	app.SetScreenCapturePickError(screencapture.ErrCancelled)
+	app.Press("id:pick")
+	if app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == false after cancelled pick")
+	}
+	if !errors.Is(doneErr, screencapture.ErrCancelled) {
+		t.Fatalf("cancelled PickFrames err = %v, want ErrCancelled", doneErr)
+	}
+	gotOpts, ok := app.ScreenCapturePickOptions()
+	if !ok || gotOpts.Sources != screencapture.SourceWindow || gotOpts.FPS != 24 || !gotOpts.Cursor || !gotOpts.ExcludeSelf {
+		t.Fatalf("ScreenCapturePickOptions() = (%+v, %t)", gotOpts, ok)
+	}
+
+	// Permission denial reports ErrDenied.
+	app.SetScreenCapturePickError(nil)
+	app.SetScreenCaptureDenied(true)
+	app.Press("id:pick")
+	if !errors.Is(doneErr, screencapture.ErrDenied) {
+		t.Fatalf("denied PickFrames err = %v, want ErrDenied", doneErr)
+	}
+
+	// Unsupported target reports ErrUnsupported.
+	app.SetScreenCaptureDenied(false)
+	app.SetScreenCaptureSupported(false)
+	app.Press("id:pick")
+	if !errors.Is(doneErr, screencapture.ErrUnsupported) {
+		t.Fatalf("unsupported PickFrames err = %v, want ErrUnsupported", doneErr)
+	}
+
+	// Successful pick streams frames with window size and stops cleanly.
+	app.SetScreenCaptureSupported(true)
+	doneCount.Store(0)
+	doneErr = errors.New("sentinel")
+	app.Press("id:pick")
+	if !app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == true after PickFrames")
+	}
+	app.EmitScreenFrame(screencapture.Frame{})
+	app.EmitScreenFrame(screencapture.Frame{})
+	if received.Load() != 2 || lastW.Load() != 1024 || lastH.Load() != 768 {
+		t.Fatalf("received=%d size=%dx%d, want 2 frames of 1024x768", received.Load(), lastW.Load(), lastH.Load())
+	}
+	app.Press("id:stop")
+	if app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == false after stop")
+	}
+	if doneCount.Load() != 1 || doneErr != nil {
+		t.Fatalf("doneCount=%d doneErr=%v, want 1 and nil", doneCount.Load(), doneErr)
+	}
+
+	// System interruption during picked capture reports ErrInterrupted.
+	pickOpts = screencapture.PickOptions{Sources: screencapture.SourceDisplay, Width: 640, Height: 360}
+	app.Press("id:pick")
+	app.EmitScreenFrame(screencapture.Frame{})
+	if lastW.Load() != 640 || lastH.Load() != 360 {
+		t.Fatalf("explicit size = %dx%d, want 640x360", lastW.Load(), lastH.Load())
+	}
+	app.InterruptScreenCapture(screencapture.ErrInterrupted)
+	if app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == false after interrupt")
+	}
+	if !errors.Is(doneErr, screencapture.ErrInterrupted) {
+		t.Fatalf("interrupted PickFrames err = %v, want ErrInterrupted", doneErr)
+	}
+}
+
+func TestScreenCapturePickFramesScopeDisposalStopsStream(t *testing.T) {
+	t.Parallel()
+	var (
+		frames    atomic.Int32
+		doneCount atomic.Int32
+		show      *core.Signal[bool]
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		show = core.NewSignal(cx, true)
+		return core.Show{
+			When: show.Get,
+			Then: func(child *core.Scope) core.Node {
+				return core.View{TestID: "pick", Style: core.Style{Height: core.Pt(32)}, OnPress: func(core.PressEvent) {
+					child.Run(func() {
+						screencapture.PickFrames(child, screencapture.PickOptions{}, func(screencapture.Frame) {
+							frames.Add(1)
+						}, func(error) {
+							doneCount.Add(1)
+						})
+					})
+				}}
+			},
+		}
+	})
+	app.Press("id:pick")
+	if !app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == true")
+	}
+	app.Post(func() { show.Set(false) })
+	app.Settle()
+	if app.ScreenCapturing() {
+		t.Fatal("expected ScreenCapturing() == false after owning scope disposed")
+	}
+	app.EmitScreenFrame(screencapture.Frame{})
+	if frames.Load() != 0 {
+		t.Fatalf("frames = %d after disposal, want 0", frames.Load())
+	}
+	if doneCount.Load() != 0 {
+		t.Fatalf("doneCount = %d on disposed scope, want 0", doneCount.Load())
+	}
+}

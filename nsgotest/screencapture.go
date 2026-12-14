@@ -35,16 +35,19 @@ type fakeScreenSession struct {
 type fakeScreenCapture struct {
 	t testing.TB
 
-	mu         sync.Mutex
-	supported  bool
-	denied     bool
-	displays   []screencapture.Display
-	windows    []screencapture.Window
-	dir        string
-	active     *fakeScreenSession
-	hasOpts    bool
-	lastOpts   screencapture.Options
-	recordings []screencapture.Recording
+	mu           sync.Mutex
+	supported    bool
+	denied       bool
+	pickErr      error
+	displays     []screencapture.Display
+	windows      []screencapture.Window
+	dir          string
+	active       *fakeScreenSession
+	hasOpts      bool
+	lastOpts     screencapture.Options
+	hasPickOpts  bool
+	lastPickOpts screencapture.PickOptions
+	recordings   []screencapture.Recording
 }
 
 func newFakeScreenCapture(t testing.TB) *fakeScreenCapture {
@@ -54,13 +57,14 @@ func newFakeScreenCapture(t testing.TB) *fakeScreenCapture {
 	}
 }
 
-func (f *fakeScreenCapture) host() *driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.Frame, screencapture.Recording] {
-	return &driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.Frame, screencapture.Recording]{
-		Supported: f.isSupported,
-		Displays:  f.listDisplays,
-		Windows:   f.listWindows,
-		Frames:    f.startFrames,
-		Record:    f.startRecord,
+func (f *fakeScreenCapture) host() *driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.Recording] {
+	return &driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.Recording]{
+		Supported:  f.isSupported,
+		Displays:   f.listDisplays,
+		Windows:    f.listWindows,
+		Frames:     f.startFrames,
+		PickFrames: f.startPickFrames,
+		Record:     f.startRecord,
 	}
 }
 
@@ -193,6 +197,78 @@ func (f *fakeScreenCapture) startFrames(o screencapture.Options, frame func(scre
 	f.active = s
 	f.lastOpts = o
 	f.hasOpts = true
+	f.mu.Unlock()
+
+	return func() {
+		f.finishSession(s, nil)
+	}
+}
+
+func (f *fakeScreenCapture) resolvePickSizeLocked(o screencapture.PickOptions) (int, int) {
+	if o.Width > 0 && o.Height > 0 {
+		return o.Width, o.Height
+	}
+	if o.Sources == screencapture.SourceWindow && len(f.windows) > 0 {
+		w := int(math.Round(float64(f.windows[0].Frame.Size.Width)))
+		h := int(math.Round(float64(f.windows[0].Frame.Size.Height)))
+		if w > 0 && h > 0 {
+			return w, h
+		}
+	}
+	if len(f.displays) > 0 {
+		sc := float64(f.displays[0].Scale)
+		if sc <= 0 {
+			sc = 1
+		}
+		w := int(math.Round(float64(f.displays[0].Frame.Size.Width) * sc))
+		h := int(math.Round(float64(f.displays[0].Frame.Size.Height) * sc))
+		if w > 0 && h > 0 {
+			return w, h
+		}
+	}
+	if len(f.windows) > 0 {
+		w := int(math.Round(float64(f.windows[0].Frame.Size.Width)))
+		h := int(math.Round(float64(f.windows[0].Frame.Size.Height)))
+		if w > 0 && h > 0 {
+			return w, h
+		}
+	}
+	return 1280, 720
+}
+
+func (f *fakeScreenCapture) startPickFrames(o screencapture.PickOptions, frame func(screencapture.Frame), done func(error)) (stop func()) {
+	f.mu.Lock()
+	if !f.supported {
+		f.mu.Unlock()
+		done(screencapture.ErrUnsupported)
+		return func() {}
+	}
+	if f.denied {
+		f.mu.Unlock()
+		done(screencapture.ErrDenied)
+		return func() {}
+	}
+	f.lastPickOpts = o
+	f.hasPickOpts = true
+	if f.pickErr != nil {
+		err := f.pickErr
+		f.mu.Unlock()
+		done(err)
+		return func() {}
+	}
+	outW, outH := f.resolvePickSizeLocked(o)
+	fps := o.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	s := &fakeScreenSession{
+		width:     outW,
+		height:    outH,
+		frameStep: time.Second / time.Duration(fps),
+		onFrame:   frame,
+		doneFrame: done,
+	}
+	f.active = s
 	f.mu.Unlock()
 
 	return func() {
@@ -395,6 +471,17 @@ func (a *App) SetScreenCaptureDenied(denied bool) {
 	r.screenCapture.mu.Unlock()
 }
 
+// SetScreenCapturePickError configures the error returned when
+// screencapture.PickFrames opens the interactive picker (for example,
+// screencapture.ErrCancelled or screencapture.ErrDenied). Setting nil allows
+// PickFrames to succeed and stream frames.
+func (a *App) SetScreenCapturePickError(err error) {
+	r := a.screenCaptureRoot()
+	r.screenCapture.mu.Lock()
+	r.screenCapture.pickErr = err
+	r.screenCapture.mu.Unlock()
+}
+
 // SetScreenDisplays sets the displays returned by screencapture.Displays for
 // this app.
 func (a *App) SetScreenDisplays(displays ...screencapture.Display) {
@@ -451,6 +538,15 @@ func (a *App) ScreenCaptureOptions() (screencapture.Options, bool) {
 	r.screenCapture.mu.Lock()
 	defer r.screenCapture.mu.Unlock()
 	return r.screenCapture.lastOpts, r.screenCapture.hasOpts
+}
+
+// ScreenCapturePickOptions returns the options of the active or most recently
+// started screencapture.PickFrames session on this app.
+func (a *App) ScreenCapturePickOptions() (screencapture.PickOptions, bool) {
+	r := a.screenCaptureRoot()
+	r.screenCapture.mu.Lock()
+	defer r.screenCapture.mu.Unlock()
+	return r.screenCapture.lastPickOpts, r.screenCapture.hasPickOpts
 }
 
 // ScreenRecordings returns every recording finalized by screencapture.Record on

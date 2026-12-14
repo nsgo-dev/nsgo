@@ -179,9 +179,25 @@ None of these work on most Wayland compositors, phones or the web.
 
 ## Screen capture
 
-Package `screencapture` lists displays (whose `ID`, `Frame` and `Scale` match `cx.Env().Displays()`) and other apps' windows, streams BGRA frames (`screencapture.Frames`), and records H.264 or HEVC `.mov`/`.mp4` files (`screencapture.Record`) on macOS 14 and later, reporting `screencapture.ErrUnsupported` on other targets.
+Package `screencapture` streams BGRA frames from displays or windows across macOS 14+, Windows, Linux and the web, and records H.264 or HEVC `.mov`/`.mp4` files (`screencapture.Record`) on macOS 14+. Other targets (iOS, tvOS, watchOS, Android, terminal, mini programs, mini games and HarmonyOS) report `screencapture.Supported(cx) == false` and answer `screencapture.ErrUnsupported`.
 
-Check or ask for `core.PermissionScreenRecording` first; without it, `screencapture.Displays`, `Windows`, `Frames` and `Record` answer `screencapture.ErrDenied`:
+Use `screencapture.PickFrames` for portable capture across macOS 14+ (`SCContentSharingPicker`), Windows (`GraphicsCapturePicker`), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer, using `cx.Env().PortalParent()` automatically) and the web (`navigator.mediaDevices.getDisplayMedia`):
+
+```go
+stop := screencapture.PickFrames(cx, screencapture.PickOptions{
+	Sources: screencapture.SourceAny,
+	FPS:     30,
+	Cursor:  true,
+}, func(f screencapture.Frame) {
+	// Runs on a capture goroutine; hop with cx.Post before touching signals.
+}, func(err error) {
+	if errors.Is(err, screencapture.ErrCancelled) {
+		// User dismissed the system picker.
+	}
+})
+```
+
+On macOS 14+ and Windows, `screencapture.Displays` (whose `ID`, `Frame` and `Scale` match `cx.Env().Displays()`) and `screencapture.Windows` also enumerate targets directly for `screencapture.Frames` (and `screencapture.Record` on macOS 14+). On macOS, check or ask for `core.PermissionScreenRecording` first; without it, `Displays`, `Windows`, `Frames` and `Record` answer `screencapture.ErrDenied`:
 
 ```go
 stop := screencapture.Record(cx, "demo.mp4", screencapture.Options{
@@ -197,4 +213,4 @@ stop := screencapture.Record(cx, "demo.mp4", screencapture.Options{
 })
 ```
 
-In headless tests, configure `app.SetScreenDisplays`, `app.SetScreenWindows`, `app.SetScreenCaptureDenied`, `app.EmitScreenFrame` and `app.InterruptScreenCapture` and inspect `app.ScreenRecordings()`.
+In headless tests, configure `app.SetScreenDisplays`, `app.SetScreenWindows`, `app.SetScreenCaptureDenied`, `app.SetScreenCapturePickError`, `app.EmitScreenFrame` and `app.InterruptScreenCapture`, and inspect `app.ScreenCaptureOptions()`, `app.ScreenCapturePickOptions()` and `app.ScreenRecordings()`.

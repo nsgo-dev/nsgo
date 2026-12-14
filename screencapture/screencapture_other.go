@@ -1,6 +1,8 @@
-//go:build !darwin || ios
+//go:build !((darwin && !ios && !nsgotui && !nsgoandroidhost) || (windows && !nsgotui && !nsgoandroidhost) || (linux && !android && !nsgotui && !nsgoandroidhost) || (js && wasm && !nsgominiprogram && !nsgoharmony))
 
 package screencapture
+
+import "github.com/nsgo-dev/nsgo/core"
 
 func platformSupported() bool { return false }
 
@@ -13,6 +15,11 @@ func platformWindows(done func([]Window, error)) {
 }
 
 func platformFrames(_ Options, _ func(Frame), done func(error)) (stop func()) {
+	done(ErrUnsupported)
+	return func() {}
+}
+
+func platformPickFrames(_ *core.Scope, _ PickOptions, _ func(Frame), done func(error)) (stop func()) {
 	done(ErrUnsupported)
 	return func() {}
 }

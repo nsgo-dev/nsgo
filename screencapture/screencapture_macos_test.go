@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build darwin && !ios && !nsgotui && !nsgoandroidhost
 
 package screencapture
 
@@ -620,5 +620,20 @@ func TestMacOSPermissionBehavior(t *testing.T) {
 	Record(nil, filepath.Join(t.TempDir(), "denied.mp4"), Options{Display: "1"}, func(_ Recording, err error) { gotErr = err })
 	if !errors.Is(gotErr, ErrDenied) {
 		t.Fatalf("Record without permission: err = %v, want ErrDenied", gotErr)
+	}
+}
+
+func TestMacPickerModesAndObserver(t *testing.T) {
+	if got := macPickerModes(SourceAny); got != (scPickerModeDisplay | scPickerModeWindow) {
+		t.Fatalf("macPickerModes(SourceAny) = %#x", got)
+	}
+	if got := macPickerModes(SourceDisplay); got != scPickerModeDisplay {
+		t.Fatalf("macPickerModes(SourceDisplay) = %#x", got)
+	}
+	if got := macPickerModes(SourceWindow); got != scPickerModeWindow {
+		t.Fatalf("macPickerModes(SourceWindow) = %#x", got)
+	}
+	if loadMacFrameworks() && objc.GetClass("SCContentSharingPicker") != 0 && mac.pickerObserverClass == 0 {
+		t.Fatal("expected pickerObserverClass to be registered on macOS 14+")
 	}
 }

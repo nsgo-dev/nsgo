@@ -1,0 +1,54 @@
+//go:build linux && !android && !nsgotui && !nsgoandroidhost
+
+package screencapture
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+func TestLinuxPortalOptionMapping(t *testing.T) {
+	if got := linuxPortalSourceTypes(SourceAny); got != (linuxSourceMonitor | linuxSourceWindow) {
+		t.Fatalf("SourceAny = %d, want %d", got, linuxSourceMonitor|linuxSourceWindow)
+	}
+	if got := linuxPortalSourceTypes(SourceDisplay); got != linuxSourceMonitor {
+		t.Fatalf("SourceDisplay = %d, want %d", got, linuxSourceMonitor)
+	}
+	if got := linuxPortalSourceTypes(SourceWindow); got != linuxSourceWindow {
+		t.Fatalf("SourceWindow = %d, want %d", got, linuxSourceWindow)
+	}
+
+	if mode, ok := linuxPortalCursorMode(true, linuxCursorHidden|linuxCursorEmbedded); !ok || mode != linuxCursorEmbedded {
+		t.Fatalf("cursor true = (%d, %t), want (%d, true)", mode, ok, linuxCursorEmbedded)
+	}
+	if mode, ok := linuxPortalCursorMode(false, linuxCursorHidden|linuxCursorEmbedded); !ok || mode != linuxCursorHidden {
+		t.Fatalf("cursor false = (%d, %t), want (%d, true)", mode, ok, linuxCursorHidden)
+	}
+	if _, ok := linuxPortalCursorMode(true, linuxCursorHidden); ok {
+		t.Fatal("cursor true when only hidden available returned ok=true")
+	}
+}
+
+func TestLinuxEnumeratedAPIsReportErrUnsupported(t *testing.T) {
+	var gotErr error
+	Displays(nil, func(_ []Display, err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrUnsupported) {
+		t.Fatalf("Displays on Linux err = %v, want ErrUnsupported", gotErr)
+	}
+	gotErr = nil
+	Windows(nil, func(_ []Window, err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrUnsupported) {
+		t.Fatalf("Windows on Linux err = %v, want ErrUnsupported", gotErr)
+	}
+	gotErr = nil
+	Frames(nil, Options{Display: "DP-1"}, func(Frame) {}, func(err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrUnsupported) {
+		t.Fatalf("Frames on Linux err = %v, want ErrUnsupported", gotErr)
+	}
+	gotErr = nil
+	Record(nil, filepath.Join(t.TempDir(), "out.mp4"), Options{Display: "DP-1"}, func(_ Recording, err error) { gotErr = err })
+	if !errors.Is(gotErr, ErrUnsupported) {
+		t.Fatalf("Record on Linux err = %v, want ErrUnsupported", gotErr)
+	}
+}
