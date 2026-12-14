@@ -612,32 +612,35 @@ func (s *gstVoiceSession) captureLoop(stopCh <-chan struct{}) {
 
 func (s *gstVoiceSession) Pause() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.active {
-		s.mu.Unlock()
 		return
 	}
 	stopCh := s.stopCh
 	s.stopCh = nil
 	s.active = false
 	close(stopCh)
-	s.mu.Unlock()
-
 	s.wg.Wait()
-	s.mu.Lock()
 	if !s.closed && s.pipeline != 0 {
 		gstVoice.setState(s.pipeline, gstStatePaused)
 	}
-	s.mu.Unlock()
 }
 
 func (s *gstVoiceSession) Close() {
-	s.Pause()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return
 	}
 	s.closed = true
+	if s.active {
+		s.active = false
+		if s.stopCh != nil {
+			close(s.stopCh)
+			s.stopCh = nil
+		}
+	}
+	s.wg.Wait()
 	pipe, src, sink := s.pipeline, s.appsrc, s.appsink
 	s.pipeline, s.appsrc, s.appsink = 0, 0, 0
 	s.mu.Unlock()
@@ -899,6 +902,12 @@ func (s *pulseVoiceSession) pumpLoop() {
 		}
 
 		if !didWork {
+			select {
+			case <-s.stopCh:
+				o.mainloopUnlock(s.ml)
+				return
+			default:
+			}
 			o.mainloopWait(s.ml)
 		}
 		o.mainloopUnlock(s.ml)
@@ -923,6 +932,11 @@ func (s *pulseVoiceSession) Start() error {
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosed
+	}
+	select {
+	case <-s.done:
+		return ErrUnavailable
+	default:
 	}
 	if s.active.Swap(true) {
 		return nil

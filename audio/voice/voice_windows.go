@@ -271,6 +271,7 @@ type winCmd struct {
 
 type winVoiceSession struct {
 	cfg           Config
+	fmtMu         sync.RWMutex
 	fmt           Format
 	onInterrupt   func(error)
 	onRouteChange func(driver.AudioRouteChange)
@@ -534,12 +535,12 @@ func (s *winVoiceSession) openStreams() error {
 	}
 	bufHns := max(int64(s.cfg.FrameDuration/100)*2, 400_000) // at least 40 ms shared buffer
 
-	if hr := capClient.call(winACInitialize, winShareModeShared, winStreamFlagsDuplex, uintptr(bufHns), 0, uintptr(unsafe.Pointer(&wfx)), 0); winFailed(hr) {
+	if hr := winCallACInitialize(capClient, winShareModeShared, winStreamFlagsDuplex, bufHns, 0, &wfx); winFailed(hr) {
 		capClient.release()
 		renClient.release()
 		return mapWinError("capture IAudioClient::Initialize", hr)
 	}
-	if hr := renClient.call(winACInitialize, winShareModeShared, winStreamFlagsDuplex, uintptr(bufHns), 0, uintptr(unsafe.Pointer(&wfx)), 0); winFailed(hr) {
+	if hr := winCallACInitialize(renClient, winShareModeShared, winStreamFlagsDuplex, bufHns, 0, &wfx); winFailed(hr) {
 		capClient.release()
 		renClient.release()
 		return mapWinError("render IAudioClient::Initialize", hr)
@@ -610,6 +611,7 @@ func (s *winVoiceSession) openStreams() error {
 	if aecActive {
 		backendName = "wasapi-aec"
 	}
+	s.fmtMu.Lock()
 	s.fmt = Format{
 		SampleRate: s.cfg.SampleRate,
 		Channels:   s.cfg.Channels,
@@ -619,6 +621,7 @@ func (s *winVoiceSession) openStreams() error {
 		},
 		Backend: backendName,
 	}
+	s.fmtMu.Unlock()
 	lat := time.Duration(streamLatHns) * 100 * time.Nanosecond
 	if renBufFrames > 0 && s.cfg.SampleRate > 0 {
 		lat += time.Duration(renBufFrames) * time.Second / time.Duration(s.cfg.SampleRate)
@@ -790,9 +793,10 @@ func (s *winVoiceSession) pumpCapture() error {
 		}
 		if numFrames > 0 {
 			samples := int(numFrames) * ch
-			muted := s.muted.Load() || (flags&winBufferFlagSilent != 0) || dataPtr == nil
+			userMuted := s.muted.Load()
+			packetSilent := userMuted || (flags&winBufferFlagSilent != 0) || dataPtr == nil
 			var src []float32
-			if muted {
+			if packetSilent {
 				if len(s.silenceBuf) < samples {
 					s.silenceBuf = make([]float32, samples)
 				}
@@ -801,7 +805,7 @@ func (s *winVoiceSession) pumpCapture() error {
 				src = unsafe.Slice(dataPtr, samples)
 			}
 			s.chunker.push(src, func(block []float32) {
-				deliverCapture(s.cfg.OnCapture, block, len(block)/ch, ch, muted, &s.stats)
+				deliverCapture(s.cfg.OnCapture, block, len(block)/ch, ch, userMuted, &s.stats)
 			})
 		}
 		if hr := s.capStream.call(winACCReleaseBuffer, uintptr(numFrames)); winFailed(hr) {
@@ -857,7 +861,11 @@ func (s *winVoiceSession) Close() {
 	<-s.done
 }
 
-func (s *winVoiceSession) Format() Format                   { return s.fmt }
+func (s *winVoiceSession) Format() Format {
+	s.fmtMu.RLock()
+	defer s.fmtMu.RUnlock()
+	return s.fmt
+}
 func (s *winVoiceSession) SetMuted(muted bool)              { s.muted.Store(muted) }
 func (s *winVoiceSession) Muted() bool                      { return s.muted.Load() }
 func (s *winVoiceSession) SetOutputRoute(OutputRoute) error { return ErrRouteUnsupported }

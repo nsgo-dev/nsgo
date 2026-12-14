@@ -385,8 +385,8 @@ func (s *appleVoiceSession) configure() error {
 		Channels:   negotiated.channels,
 		FrameSize:  frameSize,
 		Processing: Processing{
-			EchoCancellation: procActive && req.EchoCancellation,
-			NoiseSuppression: procActive && req.NoiseSuppression,
+			EchoCancellation: procActive,
+			NoiseSuppression: procActive,
 			AutoGainControl:  procActive && actualAGC != 0,
 		},
 		Backend: "apple-vpio",
@@ -525,15 +525,13 @@ func (s *appleVoiceSession) Format() Format { return s.fmt }
 func (s *appleVoiceSession) SetMuted(muted bool) {
 	s.muted.Store(muted)
 	s.mu.Lock()
-	unit := s.unit
-	closed := s.closed
-	s.mu.Unlock()
-	if !closed && unit != 0 {
+	defer s.mu.Unlock()
+	if !s.closed && s.unit != 0 {
 		var flag uint32
 		if muted {
 			flag = 1
 		}
-		_ = appleVoiceLib.set(unit, auPropVoiceMuteOutput, auScopeGlobal, 0, unsafe.Pointer(&flag), 4)
+		_ = appleVoiceLib.set(s.unit, auPropVoiceMuteOutput, auScopeGlobal, 0, unsafe.Pointer(&flag), 4)
 	}
 }
 

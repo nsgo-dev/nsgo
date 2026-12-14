@@ -1,4 +1,4 @@
-//go:build js && wasm && !nsgominiprogram && !nsgoharmony
+//go:build js && wasm && !nsgominiprogram && !nsgoharmony && !nsgotui && !nsgoandroidhost
 
 package voice
 
@@ -310,6 +310,7 @@ type webVoiceSession struct {
 	useWorklet  bool
 
 	mu        sync.Mutex
+	renderMu  sync.Mutex
 	closed    bool
 	active    atomic.Bool
 	muted     atomic.Bool
@@ -617,6 +618,8 @@ func (s *webVoiceSession) addCB(fn js.Func) js.Func {
 }
 
 func (s *webVoiceSession) pushWorkletRenderBlock() {
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
 	if !s.workletPort.Truthy() {
 		return
 	}
@@ -632,6 +635,25 @@ func (s *webVoiceSession) pushWorkletRenderBlock() {
 
 func (s *webVoiceSession) Start() error {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrClosed
+	}
+	if s.active.Load() {
+		s.mu.Unlock()
+		return nil
+	}
+	ctx := s.ctx
+	s.mu.Unlock()
+
+	if ctx.Truthy() && ctx.Get("resume").Type() == js.TypeFunction {
+		_, errVal := webAwait(ctx.Call("resume"))
+		if errVal.Truthy() {
+			return mapWebError(errVal)
+		}
+	}
+
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosed
@@ -639,19 +661,16 @@ func (s *webVoiceSession) Start() error {
 	if s.active.Load() {
 		return nil
 	}
-	if s.ctx.Get("resume").Type() == js.TypeFunction {
-		_, errVal := webAwait(s.ctx.Call("resume"))
-		if errVal.Truthy() {
-			return mapWebError(errVal)
-		}
-	}
 	s.chunker.reset()
-	s.active.Store(true)
 	if s.useWorklet && s.workletPort.Truthy() {
+		// Prime 2 blocks before enabling processing so the first audio quantum
+		// has buffered samples and OnRender cannot race with need_render.
+		s.pushWorkletRenderBlock()
+		s.pushWorkletRenderBlock()
+		s.active.Store(true)
 		s.workletPort.Call("postMessage", map[string]any{"type": "state", "running": true})
-		// Prime 2 blocks for smooth playback start.
-		s.pushWorkletRenderBlock()
-		s.pushWorkletRenderBlock()
+	} else {
+		s.active.Store(true)
 	}
 	return nil
 }

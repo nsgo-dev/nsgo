@@ -415,10 +415,11 @@ final class VoiceSession {
             if (rec == null) {
                 throw new IllegalStateException("AudioRecord initialization failed");
             }
+            int requestedRate = this.sampleRate;
             this.record = rec;
             this.recordFloat = useFloat;
             this.sampleRate = chosenRate;
-            this.frameSize = Math.max(64, Math.round(chosenRate * (frameSize / (float) Math.max(1, sampleRate))));
+            this.frameSize = Math.max(64, Math.round(chosenRate * (frameSize / (float) Math.max(1, requestedRate))));
 
             if (inputDevice != null) {
                 record.setPreferredDevice(inputDevice);
@@ -566,7 +567,7 @@ final class VoiceSession {
         void pause() {
             Thread cap, tx, ren;
             synchronized (stateLock) {
-                if (!running) return;
+                boolean wasRunning = running;
                 running = false;
                 cap = captureThread;
                 tx = senderThread;
@@ -574,16 +575,18 @@ final class VoiceSession {
                 captureThread = null;
                 senderThread = null;
                 renderThread = null;
-                try {
-                    if (record != null) record.stop();
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    if (track != null) {
-                        track.pause();
-                        track.flush();
+                if (wasRunning) {
+                    try {
+                        if (record != null) record.stop();
+                    } catch (RuntimeException ignored) {
                     }
-                } catch (RuntimeException ignored) {
+                    try {
+                        if (track != null) {
+                            track.pause();
+                            track.flush();
+                        }
+                    } catch (RuntimeException ignored) {
+                    }
                 }
                 synchronized (captureQueue) {
                     captureQueue.clear();
@@ -813,7 +816,12 @@ final class VoiceSession {
                 }
             };
             try {
-                context.registerReceiver(noisyReceiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+                IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(noisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    context.registerReceiver(noisyReceiver, noisyFilter);
+                }
             } catch (RuntimeException ignored) {
                 noisyReceiver = null;
             }

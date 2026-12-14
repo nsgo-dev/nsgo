@@ -348,7 +348,14 @@ func Open(cx *core.Scope, cfg Config) (*Session, error) {
 		return nil, err
 	}
 	s.backend = backend
+	if cx != nil && cx.Disposed() {
+		s.Close()
+		return nil, ErrClosed
+	}
 	s.remove = attachCleanup(cx, s.Close)
+	if s.closed.Load() {
+		return nil, ErrClosed
+	}
 	return s, nil
 }
 

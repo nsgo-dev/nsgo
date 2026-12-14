@@ -1,4 +1,4 @@
-//go:build ios && !tvos && !nsgowatch
+//go:build ios && !tvos && !nsgowatch && !nsgotui && !nsgoandroidhost
 
 package voice
 
@@ -121,8 +121,10 @@ func observeIOSNotification(center objc.ID, name objc.ID, fn func(objc.ID)) func
 	if obs == 0 {
 		return func() {}
 	}
+	obs.Send(objc.RegisterName("retain"))
 	return func() {
 		center.Send(objc.RegisterName("removeObserver:"), obs)
+		obs.Send(objc.RegisterName("release"))
 	}
 }
 

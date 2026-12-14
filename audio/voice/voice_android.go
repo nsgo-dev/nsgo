@@ -1,4 +1,4 @@
-//go:build android || nsgoandroidhost
+//go:build (android || nsgoandroidhost) && !nsgotui
 
 package voice
 
@@ -354,17 +354,41 @@ func (s *androidVoiceSession) Start() error {
 	s.mu.Unlock()
 
 	sendAndroidVoiceJSON(androidVoiceCmd{Op: "start", ID: s.id})
-	rep := <-s.startCh
+	var rep androidVoiceReport
+	select {
+	case rep = <-s.startCh:
+	case <-s.stopCh:
+		return ErrClosed
+	}
 	if err := mapAndroidError(rep.Error, rep.Detail); err != nil {
 		return err
 	}
-	s.active.Store(true)
-	// Prime two render blocks so Android's AudioTrack starts cleanly with low latency.
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrClosed
+	}
+	if s.active.Load() {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+
+	// Prime two render blocks before setting active so deliverLoop cannot
+	// invoke OnRender concurrently with startup priming.
 	renderBuf := make([]float32, s.fmt.FrameSize*s.fmt.Channels)
 	for range 2 {
 		renderInto(s.cfg.OnRender, renderBuf, s.fmt.FrameSize, s.fmt.Channels, &s.stats)
 		sendAndroidVoiceRender(s.id, s.fmt.FrameSize, renderBuf)
 	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrClosed
+	}
+	s.active.Store(true)
+	s.mu.Unlock()
 	return nil
 }
 
