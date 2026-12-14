@@ -163,7 +163,7 @@ On a standalone `gpu.SoftwareRenderer`, readbacks and decoded texture sources ar
 
 ## Media reports
 
-`app.Play(selector, core.VideoInfo{Duration: time.Second})` reports a video loaded, and `app.FirstFrame(selector)` reports that its first video frame is ready to display (`OnFirstFrame`). `app.NowPlaying()` reads what the app published to the system's media controls, and `app.MediaCommand` sends it a command.
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` reports a video loaded, `app.FirstFrame(selector)` reports that its first video frame is ready to display (`OnFirstFrame`), and `app.VideoError(selector, message, reason)` reports a mounted video failing (`core.Video.OnError` receives a `*core.MediaError`). `app.NowPlaying()` reads what the app published to the system's media controls, and `app.MediaCommand` sends it a command.
 
 ## TSX tests
 

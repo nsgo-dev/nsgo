@@ -139,7 +139,7 @@ In headless Linux and Android tests, read `app.Installs` and set `app.InstallPac
 
 Use `desktop.RequestRestart` when an app restart must honor its `OnQuitRequest` cancellation or deferred save. Headless tests can inspect `app.Restarts` after answering the handler. [Lifecycle](https://nsgo.dev/docs/services.md#lifecycle-and-the-device)
 
-Use `app.Play` with `core.VideoInfo.RateChangeable` set explicitly to test both a video's adjustable-speed controls and its fixed-speed fallback, and call `app.FirstFrame` after `app.Play` to deliver `core.Video.OnFirstFrame`. [Media reports](https://nsgo.dev/docs/testing.md#media-reports)
+Use `app.Play` with `core.VideoInfo.RateChangeable` set explicitly to test both a video's adjustable-speed controls and its fixed-speed fallback, call `app.FirstFrame` after `app.Play` to deliver `core.Video.OnFirstFrame`, and call `app.VideoError(selector, message, reason)` (or `Surface.VideoError`) to report a mounted video failing (`core.Video.OnError` receives a `*core.MediaError` with `core.MediaErrorOther`, `core.MediaErrorAlphaUnsupported` or `core.MediaErrorNoPlayer`). [Media reports](https://nsgo.dev/docs/testing.md#media-reports)
 
 ## On a platform
 

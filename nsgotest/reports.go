@@ -1015,6 +1015,26 @@ func (a *App) PlayVideo(selector string) {
 	}
 }
 
+// VideoError reports that the video selector matches failed to open or play
+// with message and reason, as a platform does (Video.OnError receives a
+// *core.MediaError). The video need only be mounted, as Play's.
+func (a *App) VideoError(selector, message string, reason core.MediaErrorReason) {
+	a.t.Helper()
+	a.step("videoError(%s)", selector)
+	v := a.FindMounted(selector)
+	if v.Kind != KindVideo {
+		a.t.Fatalf("nsgotest: %q is not a video (got %s)", selector, v.Kind)
+	}
+	if v.Events.Has(driver.EventError) {
+		a.dispatch(driver.Event{Kind: driver.EventError, ID: v.ID, Text: message, Index: int(reason)})
+		return
+	}
+	if a.target != nil {
+		a.t.Skipf("nsgotest: the test reports what a platform would (%s): it runs headless only", a.stepName)
+	}
+	a.Settle()
+}
+
 // Navigate reports that the web view selector matches loaded the page nav describes, as a platform does: it starts loading, then loads. The web view need only be mounted, as a hidden one goes on loading.
 func (a *App) Navigate(selector string, nav driver.WebNavigation) {
 	a.t.Helper()

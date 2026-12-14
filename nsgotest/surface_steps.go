@@ -458,6 +458,12 @@ func (s *Surface) PlayVideo(selector string) {
 	s.open().PlayVideo(selector)
 }
 
+// VideoError delegates to App.VideoError in this surface.
+func (s *Surface) VideoError(selector, message string, reason core.MediaErrorReason) {
+	s.app.t.Helper()
+	s.open().VideoError(selector, message, reason)
+}
+
 // Navigate delegates to App.Navigate in this surface.
 func (s *Surface) Navigate(selector string, nav core.WebNavigation) {
 	s.app.t.Helper()
