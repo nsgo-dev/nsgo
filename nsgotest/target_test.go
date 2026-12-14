@@ -1253,6 +1253,11 @@ func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 			act:  func(a *App) { a.SimulateMemoryPressure(core.MemoryPressureWarning) },
 			want: `simulateMemoryPressure(warning)`,
 		},
+		{
+			name: "simulateSystemWake_as_first_step",
+			act:  func(a *App) { a.SimulateSystemWake() },
+			want: `simulateSystemWake()`,
+		},
 	}
 
 	for _, tc := range cases {

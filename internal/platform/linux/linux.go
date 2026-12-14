@@ -388,12 +388,13 @@ type window struct {
 	barDrag      *barDrag // the bar the pointer drags
 	pinching     *twoFinger
 	// wheelTaker is the view with OnWheel a touchpad scroll goes to.
-	wheelTaker       *view
-	rotating         *twoFinger
-	closing          atomic.Bool
-	watchingTimeZone bool
-	lastWidth        driver.Points
-	lastHeight       driver.Points
+	wheelTaker         *view
+	rotating           *twoFinger
+	closing            atomic.Bool
+	watchingTimeZone   bool
+	watchingSystemWake bool
+	lastWidth          driver.Points
+	lastHeight         driver.Points
 	// wlParent is the Wayland export of wlParentSurface, the portals' parent handle; wlParentExporting tracks an export in flight for a surface, and wlParentWaiters wait for it (parent_wayland.go).
 	wlParent          string
 	wlParentSurface   uintptr
@@ -1086,6 +1087,10 @@ func (w *window) setupSettings() {
 		w.watchingTimeZone = true
 		acquireTimeZoneWatcher()
 	}
+	if !w.watchingSystemWake {
+		w.watchingSystemWake = true
+		acquireSystemWakeWatcher()
+	}
 	gSignalConnect(w.surface, "map", cbMapped, w.handle)
 	gSignalConnect(w.surface, "unmap", cbMapped, w.handle)
 	if settings := gtkSettingsGetDefault(); settings != 0 {
@@ -1411,6 +1416,10 @@ func (w *window) shutdown(forced bool) {
 	if w.watchingTimeZone {
 		w.watchingTimeZone = false
 		releaseTimeZoneWatcher()
+	}
+	if w.watchingSystemWake {
+		w.watchingSystemWake = false
+		releaseSystemWakeWatcher()
 	}
 	if fn, ok := linuxAudioClose.Get(); ok {
 		fn(w)

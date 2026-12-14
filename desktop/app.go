@@ -255,6 +255,11 @@ func LaunchAtLogin(cx *core.Scope, done func(on bool)) { cx.LaunchAtLogin(done) 
 // LaunchedAtLogin reports whether the system started this run as a login item, as a tray app reads it to open no window then. It is known when the app's function first runs and stays the same for the run, reopens included; a restart (Restart) reports false. macOS reads the launch Apple event, or the LaunchAgent's marker on macOS 11 and 12, and Windows and Linux the marker their login entries start the app with, or the StartupTask activation kind in an MSIX; phones and the web report false. Tests set it with nsgotest.Environment(core.Environment{LaunchedAtLogin: true}).
 func LaunchedAtLogin(cx *core.Scope) bool { return cx.Env().LaunchedAtLogin() }
 
+// SystemWakes returns the number of times the computer has woken from sleep since this app started, tracked: an effect or binding reading it runs again after each sleep/wake cycle, even while the window stays active in the foreground, so an app can check or re-establish expired network connections without reacting to every focus change.
+//
+// It starts at 0 and advances by 1 per sleep/wake cycle on macOS, Windows and Linux, for both standalone apps and embedded views. Switching windows, minimizing or restoring a window, and duplicate OS resume notifications for the same wake do not advance it. Platforms without a system wake signal keep it at 0 and continue to report core.Env.Lifecycle as usual. Tests advance it with nsgotest.App.SimulateSystemWake.
+func SystemWakes(cx *core.Scope) int { return cx.Env().SystemWakes() }
+
 // FrontmostApp returns the application in front on the desktop, the app itself included, tracked: an effect or binding reading it runs again when another app comes to the front or the one in front enters or leaves full screen.
 //
 //	front := desktop.FrontmostApp(cx)

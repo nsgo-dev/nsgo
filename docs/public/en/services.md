@@ -114,6 +114,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 ## Lifecycle and the device
 
 - `cx.Env().Lifecycle()` says whether the app is active, inactive or in the background.
+- `desktop.SystemWakes(cx)` returns a reactive count of system wakes from sleep on macOS, Windows and Linux (for both standalone apps and embedded views), starting at `0` and advancing even when the window stays active so apps can verify expired connections without reacting to focus changes; other platforms keep it at `0`. In headless tests, `nsgotest.App.SimulateSystemWake` simulates a wake independently of lifecycle.
 - `cx.OnQuit` saves work as the app quits, with 200 ms to finish:
 
 ```go

@@ -769,6 +769,19 @@ The registered-scheme fixture in `internal/platform/authscheme` ran the producti
 
 `nsgotest.App.SimulateMemoryPressure` drives both levels in headless tests, trimming the modeled image caches and unloading idle sounds as the platforms do.
 
+## System wake
+
+`desktop.SystemWakes(cx)` (backed by the app-shared `core.Env.SystemWakes` signal) starts at `0` and advances by `1` on each `EventSystemWake` from a desktop backend, including when the window remains active in the foreground. Backends share `driver.SystemWakeTracker` to collapse duplicate resume notifications within one wake cycle without suppressing rapid consecutive sleep/wake cycles.
+
+| Target | Source | Standalone and embedded delivery |
+| --- | --- | --- |
+| macOS | `NSWorkspace.sharedWorkspace.notificationCenter` (`NSWorkspaceWillSleepNotification`, `NSWorkspaceDidWakeNotification`) | Process-wide observer in `observeApp` dispatches once per live primary surface (`s.id == 0`), covering standalone apps and embedded `NewView` surfaces |
+| Windows | `WM_POWERBROADCAST` (`PBT_APMSUSPEND`, `PBT_APMRESUMEAUTOMATIC` deduplicated against `PBT_APMRESUMESUSPEND`) | `watchPower` registers `RegisterSuspendResumeNotification` on the owning HWND (`surfaceID == 0`), and `rootSubclassProc` forwards legacy S3 root broadcasts to embedded views; per-engine `windowsWakeState` deduplicates dual delivery |
+| Linux | systemd-logind D-Bus (`org.freedesktop.login1` `/org/freedesktop/login1` `org.freedesktop.login1.Manager`, `PrepareForSleep(bool)`) | Ref-counted async `GDBusProxy` acquired in `setupSettings` and released on close dispatches once per live primary window (`w.opener == nil`), covering standalone apps and embedded views |
+| Other targets | None | Stable `0`; normal `Env.Lifecycle` reporting is unchanged |
+
+`nsgotest.App.SimulateSystemWake` dispatches `EventSystemWake` in headless tests independently of window lifecycle.
+
 ## Spotlight indexing and app shortcuts
 
 `core.IndexItems`, `core.RemoveIndexedItems` and `core.RemoveAllIndexedItems` manage searchable items (`core.SearchItem{ID, Title, Subtitle, Keywords, Link}`) through `driver.SearchIndexHost`, gated by `Env.CanIndexItems`. `core.SetShortcuts` manages dynamic app shortcuts (`core.Shortcut{ID, Title, Subtitle, Icon, Link}`) through `driver.AppShortcutsHost`, gated by `Env.CanSetShortcuts`; static shortcuts are declared under `shortcuts:` in `nsgo.yaml` (`project.Shortcut`). Opening any indexed item or static/dynamic shortcut delivers its `Link` through `core.Scope.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS and Android).

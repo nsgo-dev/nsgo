@@ -2000,8 +2000,13 @@ func observeApp() {
 		}
 	}
 	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-	apple.Observe(ws.Send(sel("notificationCenter")),
+	wsCenter := ws.Send(sel("notificationCenter"))
+	apple.Observe(wsCenter,
 		apple.Global(appKitPath, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"), refresh)
+	apple.Observe(wsCenter,
+		apple.Global(appKitPath, "NSWorkspaceWillSleepNotification"), func(objc.ID) { systemWakeWillSleep() })
+	apple.Observe(wsCenter,
+		apple.Global(appKitPath, "NSWorkspaceDidWakeNotification"), func(objc.ID) { systemWakeDidWake() })
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
 	apple.Observe(center, apple.Global(appKitPath, "NSSystemColorsDidChangeNotification"), refresh)

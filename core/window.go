@@ -1383,6 +1383,11 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		if level == MemoryPressureWarning || level == MemoryPressureCritical {
 			t.within(t.root, func() { rt.memoryPressure(t, level) })
 		}
+	case driver.EventSystemWake:
+		t.within(t.root, func() {
+			e := t.root.Env()
+			e.systemWakes.Set(e.systemWakes.GetUntracked() + 1)
+		})
 	default:
 		return false
 	}

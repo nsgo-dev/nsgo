@@ -6,6 +6,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 var (
@@ -96,6 +98,14 @@ func rootSubclassProc(hwnd, message, wParam, lParam, _, _ uintptr) uintptr {
 	case embeddedMsgActivateApp:
 		*appActive() = wParam != 0
 		embeddedRoots.handleMessage(hwnd, msg, wParam, lParam)
+	case wmPowerBroadcast:
+		for _, watcher := range embeddedRoots.watchersOf(hwnd) {
+			if w, ok := watcher.(*window); ok && w.engine != nil && w.hwnd != 0 && !w.destroying {
+				if handled, wake := w.handleWakePowerBroadcast(wParam); handled && wake {
+					w.engine.Dispatch(driver.Event{Kind: driver.EventSystemWake})
+				}
+			}
+		}
 	case wmWindowPosChanged:
 		if lParam != 0 {
 			wp := *(**windowPos)(unsafe.Pointer(&lParam))

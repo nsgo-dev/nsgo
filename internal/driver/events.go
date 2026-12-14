@@ -389,6 +389,9 @@ const (
 	// or BackEdgeRight, and Value is the normalized progress in [0, 1]. It
 	// has no EventMask bit.
 	EventBackProgress
+	// EventSystemWake reports that the system woke from sleep. It names no
+	// view and has no EventMask bit.
+	EventSystemWake
 )
 
 // BackEdge values carried in Index of predictive back events

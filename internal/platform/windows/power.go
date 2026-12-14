@@ -4,25 +4,22 @@ package windows
 
 import (
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 var (
-	getSystemPowerStatus               = kernel32.NewProc("GetSystemPowerStatus")
-	registerPowerSettingNotification   = user32.NewProc("RegisterPowerSettingNotification")
-	unregisterPowerSettingNotification = user32.NewProc("UnregisterPowerSettingNotification")
-	guidPowerSavingStatus              = syscall.GUID{Data1: 0xe00958c0, Data2: 0xc213, Data3: 0x4ace,
+	getSystemPowerStatus                = kernel32.NewProc("GetSystemPowerStatus")
+	registerPowerSettingNotification    = user32.NewProc("RegisterPowerSettingNotification")
+	unregisterPowerSettingNotification  = user32.NewProc("UnregisterPowerSettingNotification")
+	registerSuspendResumeNotification   = user32.NewProc("RegisterSuspendResumeNotification")
+	unregisterSuspendResumeNotification = user32.NewProc("UnregisterSuspendResumeNotification")
+	guidPowerSavingStatus               = syscall.GUID{Data1: 0xe00958c0, Data2: 0xc213, Data3: 0x4ace,
 		Data4: [8]byte{0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5}}
 	guidBatteryPercentage = syscall.GUID{Data1: 0xa7ad8041, Data2: 0xb45a, Data3: 0x4cae,
 		Data4: [8]byte{0x87, 0xa3, 0xee, 0xcb, 0xb4, 0x68, 0xa9, 0xe1}}
-)
-
-const (
-	wmPowerBroadcast        = 0x0218
-	pbtApmPowerStatusChange = 0x000A
-	pbtPowerSettingChange   = 0x8013
 )
 
 // powerStatus is Win32's SYSTEM_POWER_STATUS.
@@ -45,13 +42,16 @@ func lowPowerMode() driver.LowPowerMode {
 	return driver.LowPowerUnknown
 }
 
-// The engine's owning window receives battery-saver and battery-level changes for its surfaces, including embedded surfaces with their own engine.
+// The engine's owning window receives battery-saver, battery-level and suspend/resume changes for its surfaces, including embedded surfaces with their own engine.
 func (w *window) watchPower() {
 	const deviceNotifyWindowHandle = 0
 	w.powerNotification, _, _ = registerPowerSettingNotification.Call(w.hwnd,
 		uintptr(unsafe.Pointer(&guidPowerSavingStatus)), deviceNotifyWindowHandle)
 	w.batteryNotification, _, _ = registerPowerSettingNotification.Call(w.hwnd,
 		uintptr(unsafe.Pointer(&guidBatteryPercentage)), deviceNotifyWindowHandle)
+	if registerSuspendResumeNotification.Find() == nil {
+		w.suspendResumeNotification, _, _ = registerSuspendResumeNotification.Call(w.hwnd, deviceNotifyWindowHandle)
+	}
 }
 
 func (w *window) stopPower() {
@@ -63,9 +63,26 @@ func (w *window) stopPower() {
 		unregisterPowerSettingNotification.Call(w.batteryNotification)
 		w.batteryNotification = 0
 	}
+	if w.suspendResumeNotification != 0 && unregisterSuspendResumeNotification.Find() == nil {
+		unregisterSuspendResumeNotification.Call(w.suspendResumeNotification)
+		w.suspendResumeNotification = 0
+	}
+}
+
+func (w *window) handleWakePowerBroadcast(kind uintptr) (handled, wake bool) {
+	if w.surfaceID != 0 {
+		return false, false
+	}
+	return w.systemWake.handlePowerBroadcast(kind, time.Now())
 }
 
 func (w *window) powerChanged(kind, data uintptr) bool {
+	if handled, wake := w.handleWakePowerBroadcast(kind); handled {
+		if wake && w.engine != nil {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventSystemWake})
+		}
+		return true
+	}
 	if kind == pbtApmPowerStatusChange {
 		// A level or charging state changed without a setting notification.
 		w.refreshPowerSurfaces()

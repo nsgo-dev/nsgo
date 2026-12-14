@@ -92,6 +92,7 @@ type Env struct {
 	idiom          *Signal[Idiom]
 	pointer        *Signal[Pointer]
 	lifecycle      *Signal[Lifecycle]
+	systemWakes    *Signal[int]
 	thermal        *Signal[ThermalState]
 	lowPower       *Signal[LowPowerMode]
 	battery        *Signal[Battery]
@@ -269,8 +270,10 @@ func newEnv(cx *Scope, app *Env) *Env {
 	if app != nil {
 		e.forced, e.appearance, e.tokens = app.forced, app.appearance, app.tokens
 		e.network = app.network
+		e.systemWakes = app.systemWakes
 	} else {
 		e.network = newNetworkState(cx)
+		e.systemWakes = NewSignal(cx, 0)
 	}
 	e.shown = NewMemoFunc(cx, func() Geometry {
 		g := e.geometry.Get().Clone()
@@ -1222,6 +1225,9 @@ func (e *Env) InstallChannel() string { return e.installChannel.Get() }
 
 // LaunchedAtLogin reports whether the system started this run as a login item: the core's part of desktop.LaunchedAtLogin, which apps use.
 func (e *Env) LaunchedAtLogin() bool { return e.launchedAtLogin.Get() }
+
+// SystemWakes returns the number of times the system has woken from sleep since this app started: the core's part of desktop.SystemWakes, which apps use.
+func (e *Env) SystemWakes() int { return e.systemWakes.Get() }
 
 // AppleKeys reports whether shortcuts follow Apple's conventions: "mod"
 // is Command and labels use ⌘.
