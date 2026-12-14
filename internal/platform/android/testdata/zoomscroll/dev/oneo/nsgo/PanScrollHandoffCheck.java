@@ -96,5 +96,38 @@ public final class PanScrollHandoffCheck {
         // Non-overflowing content reports range() == 0 so handoff skips it.
         content.setSize(300, 300);
         check(vScroll.d.range() == 0, "non-overflowing VScroll range should be 0");
+
+        // claimingDisallow is true only when VScroll itself disallows intercept, not when a nested child does.
+        content.setSize(300, 1200);
+        final boolean[] sawClaiming = new boolean[1];
+        final int[] disallowCalls = new int[1];
+        FrameLayout outerPan = new FrameLayout(ctx) {
+            @Override
+            public void requestDisallowInterceptTouchEvent(boolean disallow) {
+                if (disallow) {
+                    disallowCalls[0]++;
+                    sawClaiming[0] = vScroll.claimingDisallow;
+                }
+                super.requestDisallowInterceptTouchEvent(disallow);
+            }
+        };
+        outerPan.addView(frame);
+
+        vScroll.disallowOnTouch = true;
+        sawClaiming[0] = false;
+        vScroll.onInterceptTouchEvent(new MotionEvent(MotionEvent.ACTION_MOVE, 50, 100, 300));
+        check(disallowCalls[0] == 1 && sawClaiming[0], "VScroll.onInterceptTouchEvent must mark claimingDisallow while disallowing parent");
+        check(!vScroll.claimingDisallow, "claimingDisallow must clear after onInterceptTouchEvent");
+
+        sawClaiming[0] = false;
+        vScroll.onTouchEvent(new MotionEvent(MotionEvent.ACTION_MOVE, 50, 120, 320));
+        check(disallowCalls[0] == 2 && sawClaiming[0], "VScroll.onTouchEvent must mark claimingDisallow while disallowing parent");
+        check(!vScroll.claimingDisallow, "claimingDisallow must clear after onTouchEvent");
+        vScroll.disallowOnTouch = false;
+
+        sawClaiming[0] = true;
+        content.getParent().requestDisallowInterceptTouchEvent(true);
+        check(disallowCalls[0] == 3 && !sawClaiming[0], "nested child disallow through VScroll must keep claimingDisallow false");
+        check(!vScroll.claimingDisallow, "claimingDisallow must remain false after child disallow");
     }
 }

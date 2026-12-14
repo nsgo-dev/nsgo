@@ -834,11 +834,34 @@ final class Scrolling {
     /** A vertical scroll view. */
     static final class VScroll extends ScrollView implements Scroller {
         final Driver d;
+        /** True only while ScrollView itself is calling requestDisallowInterceptTouchEvent during interception or touch handling. */
+        boolean claimingDisallow;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
 
         VScroll(Context context, Host host, float density, View content, ViewGroup frame) {
             super(context);
             d = new Driver(this, false, host, density, content, frame);
+        }
+
+        private boolean superTouch(MotionEvent e) {
+            boolean prev = claimingDisallow;
+            claimingDisallow = true;
+            try {
+                return super.onTouchEvent(e);
+            } finally {
+                claimingDisallow = prev;
+            }
+        }
+
+        @Override
+        public void requestDisallowInterceptTouchEvent(boolean disallow) {
+            boolean prev = claimingDisallow;
+            claimingDisallow = false;
+            try {
+                super.requestDisallowInterceptTouchEvent(disallow);
+            } finally {
+                claimingDisallow = prev;
+            }
         }
 
         @Override
@@ -857,7 +880,7 @@ final class Scrolling {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !d.config.noScroll) {
                 boolean braking = d.moving();
                 d.before(e);
-                if (braking) return super.onTouchEvent(e);
+                if (braking) return superTouch(e);
             }
             boolean handled = super.dispatchTouchEvent(e);
             // A child may consume UP, bypassing onTouchEvent. after() clears touching, so the view-owned path can safely have called it already.
@@ -874,14 +897,20 @@ final class Scrolling {
         public boolean onInterceptTouchEvent(MotionEvent e) {
             if (d.config.noScroll) return false;
             boolean pull = d.intercept(e);
-            return super.onInterceptTouchEvent(e) || pull;
+            boolean prev = claimingDisallow;
+            claimingDisallow = true;
+            try {
+                return super.onInterceptTouchEvent(e) || pull;
+            } finally {
+                claimingDisallow = prev;
+            }
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             if (d.config.noScroll) return false;
             if (d.before(e)) return true;
-            boolean r = super.onTouchEvent(e);
+            boolean r = superTouch(e);
             d.after(e);
             return r;
         }

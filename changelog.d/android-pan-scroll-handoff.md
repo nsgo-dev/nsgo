@@ -1,3 +1,3 @@
 ### Added
 
-- Hand vertical touch drags that reach the top of a `Scroll` or `List` inside a `View` with `PanScrollHandoff` (such as a swipe-dismissible `Sheet`) off smoothly to the enclosing pan on Android, gated behind `Protocol.CAP_PAN_SCROLL_HANDOFF` for backward compatibility with older runtimes.
+- Support `core.View.PanScrollHandoff` on Android so downward drags starting inside a vertical `Scroll` or `List` scroll it to its top first and hand off excess movement to the enclosing pan, such as a swipe-dismissible `Sheet` (#4569 by @henry-wm).

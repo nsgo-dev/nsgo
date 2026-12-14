@@ -8372,9 +8372,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         @Override
         public void requestDisallowInterceptTouchEvent(boolean disallow) {
-            if (gestures.handoffOwnsDisallow(node)) {
-                if (disallow && !gestures.claiming) touchesTaken();
-                if (disallow && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            if (disallow && gestures.handoffOwnsDisallow(node)) {
+                if (!gestures.claiming) touchesTaken();
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return;
             }
             // A descendant, such as a scroll view, took the touch first.
@@ -8942,7 +8942,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
 
         boolean handoffOwnsDisallow(Node n) {
-            return n != null && n == pan && panState >= 0 && handoffScroll != null;
+            return n != null && n == pan && panState >= 0
+                    && handoffScroll != null && handoffScroll.claimingDisallow;
         }
 
         void noteIntercepted(Node n) {

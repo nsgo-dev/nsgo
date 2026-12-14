@@ -57,6 +57,7 @@ public class ViewGroup extends View implements ViewParent {
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
         this.disallowIntercept = disallowIntercept;
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(disallowIntercept);
     }
 
     public boolean onInterceptTouchEvent(MotionEvent e) {

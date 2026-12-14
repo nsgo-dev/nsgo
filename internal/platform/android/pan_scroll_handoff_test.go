@@ -49,6 +49,7 @@ func TestPanScrollHandoffCapabilityBitAndJavaSync(t *testing.T) {
 		"findHandoffScroll(",
 		"trackHandoffPan(",
 		"handoffOwnsDisallow(",
+		"handoffScroll.claimingDisallow",
 		"dispatchHandoffScroll(",
 		"afterDispatch(",
 		"gestures.forget(n);",
