@@ -655,6 +655,12 @@ func (e *Engine) logPerf(m *PerfMonitor) {
 		case <-tick.C:
 			e.perfLogMu.Lock()
 			select {
+			case <-e.done:
+				e.perfLogMu.Unlock()
+				return
+			default:
+			}
+			select {
 			case <-e.perfTickReset:
 				tick.Reset(time.Second)
 				e.perfLogMu.Unlock()

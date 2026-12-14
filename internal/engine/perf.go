@@ -235,6 +235,7 @@ type perfInner struct {
 	gcStartedAt time.Time
 	gcLastAt    time.Time
 	gcLastNum   int64
+	gcPhaseNum  int64
 	gcBuf       debug.GCStats
 	gcPauses    []time.Duration
 	// Phase isolation state, incremented and partitioned on Mark.
@@ -255,6 +256,7 @@ func NewPerfMonitor() *PerfMonitor {
 		gcStartedAt:  now,
 		gcLastAt:     now,
 		gcLastNum:    initGC.NumGC,
+		gcPhaseNum:   initGC.NumGC,
 		gcBuf: debug.GCStats{
 			Pause:    make([]time.Duration, 0, perfCapacity),
 			PauseEnd: make([]time.Time, 0, perfCapacity),
@@ -276,23 +278,27 @@ func (inner *perfInner) sampleGC(now time.Time) GCStats {
 		inner.gcStartedAt = now
 		inner.gcLastAt = now
 		inner.gcLastNum = inner.gcBuf.NumGC
+		inner.gcPhaseNum = inner.gcBuf.NumGC
 		return GCStats{}
 	}
 
 	var cyclesPerSec float32
 	if dt := now.Sub(inner.gcLastAt); dt > 0 {
 		if delta := inner.gcBuf.NumGC - inner.gcLastNum; delta > 0 {
-			cyclesPerSec = float32(float64(delta) / dt.Seconds())
+			window := max(dt, perfRateWindow)
+			cyclesPerSec = float32(float64(delta) / window.Seconds())
 		}
 		inner.gcLastAt = now
 		inner.gcLastNum = inner.gcBuf.NumGC
 	}
 
 	inner.gcPauses = inner.gcPauses[:0]
-	n := min(len(inner.gcBuf.Pause), len(inner.gcBuf.PauseEnd))
-	for i := range n {
-		if !inner.gcBuf.PauseEnd[i].IsZero() && !inner.gcBuf.PauseEnd[i].Before(inner.gcStartedAt) {
-			inner.gcPauses = append(inner.gcPauses, inner.gcBuf.Pause[i])
+	if inner.gcBuf.NumGC > inner.gcPhaseNum {
+		n := min(len(inner.gcBuf.Pause), len(inner.gcBuf.PauseEnd))
+		for i := range n {
+			if !inner.gcBuf.PauseEnd[i].IsZero() && !inner.gcBuf.PauseEnd[i].Before(inner.gcStartedAt) {
+				inner.gcPauses = append(inner.gcPauses, inner.gcBuf.Pause[i])
+			}
 		}
 	}
 	return GCStats{
@@ -434,7 +440,7 @@ func (inner *perfInner) hasSamplesLocked() bool {
 	return len(inner.frames) > 0 || len(inner.commits) > 0 || len(inner.busy) > 0 || len(inner.latencies) > 0 || len(inner.text) > 0
 }
 
-func (inner *perfInner) markLocked(name string, now time.Time) {
+func (inner *perfInner) markLocked(name string) {
 	inner.phase++
 	inner.mark = normalizeMark(name)
 	inner.pending = 0
@@ -450,9 +456,11 @@ func (inner *perfInner) markLocked(name string, now time.Time) {
 	inner.busy = inner.busy[:0]
 	var curGC debug.GCStats
 	debug.ReadGCStats(&curGC)
-	inner.gcStartedAt = now
-	inner.gcLastAt = now
+	gcNow := time.Now()
+	inner.gcStartedAt = gcNow
+	inner.gcLastAt = gcNow
 	inner.gcLastNum = curGC.NumGC
+	inner.gcPhaseNum = curGC.NumGC
 	inner.gcPauses = inner.gcPauses[:0]
 	inner.lastLoggedSeq = inner.sampleSeq
 }
@@ -464,10 +472,9 @@ func (inner *perfInner) markLocked(name string, now time.Time) {
 // refresh rate and preserving legitimate slow frames immediately after the
 // mark.
 func (m *PerfMonitor) Mark(name string) {
-	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.inner.markLocked(name, now)
+	m.inner.markLocked(name)
 }
 
 // markAndFlush atomically snapshots any unlogged samples of an active marked
@@ -482,7 +489,7 @@ func (m *PerfMonitor) markAndFlush(name string) (PerfSnapshot, bool) {
 		snap = m.inner.snapshotLocked(now)
 		flushed = true
 	}
-	m.inner.markLocked(name, now)
+	m.inner.markLocked(name)
 	return snap, flushed
 }
 

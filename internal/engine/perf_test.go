@@ -528,3 +528,32 @@ func TestEngineMarkPerfFlushesShortPhasesInOrder(t *testing.T) {
 			strings.Join(marksAndPhases, "\n"), strings.Join(want, "\n"), strings.Join(got, "\n"))
 	}
 }
+
+func TestPerfMonitorMarkIsolatesGCAndBoundsShortPhaseRate(t *testing.T) {
+	monitor := NewPerfMonitor()
+	runtime.GC()
+	if before := monitor.Snapshot(); before.GC.CyclesPerSec <= 0 {
+		t.Fatalf("pre-mark GC cycles/s = %v, want > 0 after runtime.GC()", before.GC.CyclesPerSec)
+	}
+
+	// Starting a new phase clears prior GC pauses and cycles even if the
+	// snapshot is taken immediately on the same wall-clock tick.
+	monitor.Mark("gc-clean")
+	clean := monitor.Snapshot()
+	if clean.GC.CyclesPerSec != 0 || clean.GC.Pause != (Stat{}) {
+		t.Fatalf("post-mark GC stats = %+v, want zeroed after Mark", clean.GC)
+	}
+
+	// A single GC cycle inside a sub-second short phase flush must not inflate
+	// CyclesPerSec by dividing by a millisecond tail duration.
+	monitor.RecordWork(ms(1), true)
+	monitor.Vsync(time.Now(), time.Second/60)
+	runtime.GC()
+	snap, flushed := monitor.markAndFlush("-")
+	if !flushed {
+		t.Fatal("expected markAndFlush to flush marked phase")
+	}
+	if snap.GC.CyclesPerSec < 1 || snap.GC.CyclesPerSec > 5 {
+		t.Errorf("short-phase flushed GC cycles/s = %v, want in [1, 5] (bounded by perfRateWindow)", snap.GC.CyclesPerSec)
+	}
+}
