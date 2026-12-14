@@ -164,6 +164,15 @@ func (r *Ref) Blur() {
 	}
 }
 
+// RevealPosition scrolls pos into view; to the vertical middle of the
+// viewport when center is true, else to the nearest edge.
+func (r *Ref) RevealPosition(pos int, center bool) {
+	if r == nil || r.v == nil {
+		return
+	}
+	r.v.scheduleReveal(revealReq{pending: true, pos: pos, center: center})
+}
+
 // block is a document's block as the view holds it: a view keyed by id,
 // which keeps its id while it is the same node, or the node at its index
 // with its type.
@@ -309,7 +318,9 @@ type rv struct {
 	content, vs, sinkRef *core.Ref
 	viewport             *core.Signal[core.Size]
 	scrollY              *core.Signal[core.Points]
-	reveal               bool
+	revealReq            revealReq
+	revealGen            int
+	revealScheduled      bool
 	lastSel              Selection
 	lastDoc              *Node
 	goalX                float64
@@ -360,14 +371,21 @@ func (p View) Render(cx *core.Scope) core.Node {
 	cx.Cleanup(func() {
 		stop()
 		s.views = slices.DeleteFunc(s.views, func(o *viewHandle) bool { return o == h })
+		if p.Ref != nil && p.Ref.v == v {
+			p.Ref.v = nil
+		}
 	})
 	if p.Ref != nil {
 		p.Ref.v = v
 	}
 	cx.Effect(func() {
 		v.geo.Get()
-		v.rev.Get()
-		cx.Untrack(v.revealCaret)
+		v.viewport.Get()
+		cx.Untrack(func() {
+			if v.revealReq.pending && !v.revealScheduled {
+				v.applyReveal()
+			}
+		})
 	})
 	return core.View{
 		Class: p.Class, Style: core.Style{Overflow: core.Hidden}.Merge(p.Style), StyleFunc: p.StyleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
@@ -376,8 +394,12 @@ func (p View) Render(cx *core.Scope) core.Node {
 			v.sinkView(),
 			// A tap in the editor's text is the editor's: its own scroll view keeps the software keyboard the editor shows, which the default would put away and the editor bring back.
 			core.Scroll{Ref: v.vs, TestID: "rich-editor-scroll", Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: core.KeyboardTapsAlways},
-				Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-				OnScroll: func(e core.ScrollEvent) { v.scrollY.Set(e.Offset.Y) },
+				Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+				OnScroll: func(e core.ScrollEvent) {
+					if !e.Stale {
+						v.scrollY.Set(e.Offset.Y)
+					}
+				},
 				OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
 				Children: []core.Node{v.contentBox()}},
 			v.bubbleMenu(),
@@ -860,12 +882,13 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 	} else if st.Doc != v.lastDoc || !st.Selection.Eq(v.lastSel) {
 		v.syncSink()
 	}
+	scrolled := false
 	v.cx.Batch(func() {
 		v.sync(st)
 		v.rev.Update(func(n int) int { return n + 1 })
 		for _, tr := range trs {
 			if tr.ScrolledIntoView() {
-				v.reveal = true
+				scrolled = true
 			}
 			if tr.DocChanged() || tr.SelectionSet() {
 				upstream, vertical := tr.Meta(keepGoal).(bool)
@@ -875,6 +898,9 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 		}
 		v.touchFollow()
 	})
+	if scrolled {
+		v.scheduleReveal(revealReq{pending: true, follow: true})
+	}
 	if v.p.OnChange != nil && st.Doc != v.lastDoc {
 		v.p.OnChange(st.Revision)
 	}

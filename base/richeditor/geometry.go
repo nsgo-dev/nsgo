@@ -406,26 +406,119 @@ func (v *rv) SelectionRect() (Rect2, bool) {
 	return Rect2{x0, y0, x1 - x0, y1 - y0}, true
 }
 
-// revealCaret scrolls the head into view after a change that asks to.
-func (v *rv) revealCaret() {
-	if !v.reveal {
+// revealReq describes a pending vertical scroll reveal in the editor's scroll
+// view: either following the selection head (from Transaction.ScrollIntoView)
+// or targeting an explicit document position (from Ref.RevealPosition).
+type revealReq struct {
+	pending bool
+	follow  bool
+	pos     int
+	center  bool
+}
+
+// scheduleReveal records req and schedules applyReveal after the next layout
+// pass so height changes (such as wrapped paragraphs or images) have settled.
+func (v *rv) scheduleReveal(req revealReq) {
+	v.revealGen++
+	v.revealReq = req
+	v.revealScheduled = true
+	gen := v.revealGen
+	v.content.Measure(func(_, _ core.Bounds, ok bool) {
+		if v.revealGen != gen {
+			return
+		}
+		v.revealScheduled = false
+		if ok {
+			v.applyReveal()
+		}
+	})
+}
+
+func (v *rv) viewportHeight() float64 {
+	if f, ok := v.vs.Frame(); ok && f.Size.Height > 0 {
+		return float64(f.Size.Height)
+	}
+	return float64(v.viewport.GetUntracked().Height)
+}
+
+// revealRect returns the content-space rectangle for pos, clamping out-of-range
+// positions and resolving structural block boundaries to the nearest visual box
+// without changing the session's selection.
+func (v *rv) revealRect(pos int) (Rect2, bool) {
+	doc := v.s.State().Doc
+	pos = max(0, min(pos, doc.Content.Size))
+	if r, ok := v.CoordsAtPos(pos); ok {
+		return r, true
+	}
+	if sel := SelectionNear(doc.Resolve(pos), 1); sel != nil {
+		if r, ok := v.CoordsAtPos(sel.Head()); ok {
+			return r, true
+		}
+	}
+	if b := findBlockAt(v.root, pos); b != nil {
+		if r, ok := v.boxOf(b); ok {
+			return r, true
+		}
+	}
+	return v.gapBox(pos)
+}
+
+// applyReveal scrolls the pending reveal target into view once layout has settled.
+func (v *rv) applyReveal() {
+	if !v.revealReq.pending {
 		return
 	}
-	r, ok := v.CoordsAtPos(v.s.State().Selection.Head())
+	height := v.viewportHeight()
+	if height <= 0 {
+		return
+	}
+	pos := v.revealReq.pos
+	if v.revealReq.follow {
+		pos = v.s.State().Selection.Head()
+	}
+	r, ok := v.revealRect(pos)
 	if !ok {
+		if v.s.State().Doc.ChildCount() == 0 {
+			v.revealReq = revealReq{}
+		}
 		return
 	}
-	v.reveal = false
-	height := float64(v.viewport.GetUntracked().Height)
-	y := float64(v.scrollY.GetUntracked())
-	const margin = 4
-	switch {
-	case height <= 0:
-	case r.Y-margin < y:
-		v.vs.ScrollTo(core.Point{Y: core.Points(max(r.Y-margin, 0))}, false)
-	case r.Y+r.Height+margin > y+height:
-		v.vs.ScrollTo(core.Point{Y: core.Points(r.Y + r.Height + margin - height)}, false)
+	center := v.revealReq.center
+	v.revealReq = revealReq{}
+
+	cf, haveContent := v.content.Frame()
+	top := r.Y
+	if haveContent {
+		top += float64(cf.Origin.Y)
 	}
+	cur := v.scrollY.GetUntracked()
+	y := float64(cur)
+	const margin = 4
+	to := y
+	switch {
+	case center:
+		to = top + r.Height/2 - height/2
+	case top-margin < y:
+		to = top - margin
+	case top+r.Height+margin > y+height:
+		if r.Height+2*margin > height {
+			to = top - margin
+		} else {
+			to = top + r.Height + margin - height
+		}
+	default:
+		return
+	}
+	if haveContent {
+		to = min(to, max(float64(cf.Origin.Y+cf.Size.Height)-height, 0))
+	}
+	to = max(to, 0)
+	target := core.Points(to)
+	if target == cur {
+		return
+	}
+	v.vs.ScrollTo(core.Point{Y: target}, false)
+	v.scrollY.Set(target)
 }
 
 // eachBlock calls f on every block under b in document order, until f
