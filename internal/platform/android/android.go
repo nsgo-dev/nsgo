@@ -2059,7 +2059,8 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	}
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. Go also loads images itself, so image size queries and encoded-byte cache limits stay in Go instead of reaching Java. A test's observer may hold the batch, so filter these items from a copy.
 	allItems := b.Items
-	_, notifyImgExt := andNotificationImage.Get()
+	notifyImgFn, notifyImgEnabled := andNotificationImage.Get()
+	notifyImgExt := notifyImgEnabled && s.notificationImageCap.Load()
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
@@ -2070,7 +2071,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemClearTextSelection ||
 			it.Kind == driver.ItemImageInfo || it.Kind == driver.ItemImageCacheLimit ||
 			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
-			it.Kind == driver.ItemShowNotification && !it.Notification().Image.Empty() && s.notificationImageCap.Load() && notifyImgExt ||
+			it.Kind == driver.ItemShowNotification && notifyImgExt && !it.Notification().Image.Empty() ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -2101,11 +2102,9 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 					fn(s, it.Count, it.NowPlaying())
 				}
 			case driver.ItemShowNotification:
-				if !it.Notification().Image.Empty() && s.notificationImageCap.Load() {
-					if fn, ok := andNotificationImage.Get(); ok {
-						n := *it.Notification()
-						go fn(s, v.id, it.Count, n)
-					}
+				if notifyImgExt && !it.Notification().Image.Empty() {
+					n := *it.Notification()
+					go notifyImgFn(s, v.id, it.Count, n)
 				}
 			case driver.ItemAgeRange:
 				if fn, ok := andAgeSignals.Get(); ok {

@@ -350,7 +350,7 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 		cancel()
 		if w > 0 && h > 0 && len(pix) >= w*h*4 {
 			byteType := gVariantTypeNew(cstr("y"))
-			dataVal := gVariantNewFixedArrayNotif(byteType, unsafe.Pointer(&pix[0]), uintptr(len(pix)), 1)
+			dataVal := gVariantNewFixedArrayNotif(byteType, unsafe.Pointer(&pix[0]), uintptr(w*h*4), 1)
 			runtime.KeepAlive(pix)
 			gVariantTypeFree(byteType)
 			imgTuple := []uintptr{

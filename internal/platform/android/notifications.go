@@ -38,11 +38,12 @@ func encodeNotificationImage(ctx context.Context, src driver.ImageSource) []byte
 		if err != nil || len(raw) == 0 {
 			return nil
 		}
+		mime := driver.SniffImage(raw)
 		switch {
-		case driver.SniffImage(raw) == "image/png",
-			driver.SniffImage(raw) == "image/jpeg",
-			driver.SniffImage(raw) == "image/gif",
-			driver.SniffImage(raw) == "image/webp":
+		case mime == "image/png",
+			mime == "image/jpeg",
+			mime == "image/gif",
+			mime == "image/webp":
 			data = raw
 		case driver.IsKTX2(raw):
 			comp, err := driver.ParseKTX2(raw)
