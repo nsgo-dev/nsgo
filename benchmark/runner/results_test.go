@@ -99,6 +99,67 @@ func TestCheckResults(t *testing.T) {
 	}
 }
 
+func TestAuditBaseline(t *testing.T) {
+	base := func(rest map[string]float64, compositor float64) []byte {
+		t.Helper()
+		b, err := encode(&Results{
+			Schema:           schema,
+			Date:             "2026-12-10",
+			Machine:          Machine{OS: "linux", Arch: "amd64", CPU: "A CPU", Memory: 1 << 34},
+			Runs:             1,
+			Seconds:          10,
+			Versions:         map[string]string{"nsgo": "abcdef0"},
+			Size:             map[string]int64{"nsgo": 1000},
+			CompositorAtRest: rest,
+			Cases: map[string]map[string]*Measure{
+				"counter": {"nsgo": {Startup: 100.5, Memory: 3000, Compositor: compositor}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	t.Run("positive compositor without baseline", func(t *testing.T) {
+		err := checkResults("linux.json", base(nil, 12))
+		if err == nil {
+			t.Fatal("accepted compositor without a baseline")
+		}
+		if !strings.Contains(err.Error(), "compositorAtRest.counter") {
+			t.Fatalf("error %q does not name missing compositorAtRest.counter", err)
+		}
+	})
+
+	t.Run("positive compositor with baseline only for another case", func(t *testing.T) {
+		err := checkResults("linux.json", base(map[string]float64{"list": 2.5}, 12))
+		if err == nil {
+			t.Fatal("accepted compositor when baseline was only recorded for another case")
+		}
+		if !strings.Contains(err.Error(), "compositorAtRest.counter") {
+			t.Fatalf("error %q does not name missing compositorAtRest.counter", err)
+		}
+	})
+
+	t.Run("positive compositor with measured zero baseline", func(t *testing.T) {
+		if err := checkResults("linux.json", base(map[string]float64{"counter": 0}, 12)); err != nil {
+			t.Fatalf("rejected positive compositor with measured zero baseline: %v", err)
+		}
+	})
+
+	t.Run("positive compositor with positive baseline", func(t *testing.T) {
+		if err := checkResults("linux.json", base(map[string]float64{"counter": 3.5}, 12)); err != nil {
+			t.Fatalf("rejected positive compositor with positive baseline: %v", err)
+		}
+	})
+
+	t.Run("omitted compositor without baseline", func(t *testing.T) {
+		if err := checkResults("linux.json", base(nil, 0)); err != nil {
+			t.Fatalf("rejected omitted compositor without baseline: %v", err)
+		}
+	})
+}
+
 // checkResults returns how the results in b, of the file named, depart from the format.
 func checkResults(name string, b []byte) error {
 	var r Results
@@ -141,6 +202,7 @@ func checkResults(name string, b []byte) error {
 	for c, measures := range r.Cases {
 		check(isCase(c), "cases.%s is no case", c)
 		check(len(measures) > 0, "cases.%s is empty", c)
+		_, hasRest := r.CompositorAtRest[c]
 		for fw, m := range measures {
 			at := "cases." + c + "." + fw
 			check(slices.Contains(frameworks, fw), "%s is no framework", at)
@@ -157,6 +219,7 @@ func checkResults(name string, b []byte) error {
 			check(m.Memory > 0, "%s.memory is %d", at, m.Memory)
 			check(m.CPU >= 0, "%s.cpu is %v", at, m.CPU)
 			check(m.Compositor >= 0, "%s.compositor is %v", at, m.Compositor)
+			check(m.Compositor <= 0 || hasRest, "%s.compositor is %v, but compositorAtRest.%s is missing", at, m.Compositor, c)
 			check(c == "counter" || m.FPS > 0, "%s.fps is %v", at, m.FPS)
 		}
 	}

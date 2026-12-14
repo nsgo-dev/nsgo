@@ -91,6 +91,10 @@ type Measure struct {
 	// so the process' CPU alone favors native views. Unset where the
 	// runner cannot read it.
 	Compositor float64 `json:"compositor,omitzero"`
+	// hasCompositor reports whether Compositor holds a valid reading (raw from
+	// measure, or baseline-adjusted after applyCompositorBaseline) so medians
+	// average only paired samples without discarding other metrics.
+	hasCompositor bool
 	// FPS is the frames the case changed per second, for the cases that
 	// change every frame.
 	FPS float64 `json:"fps,omitzero"`
@@ -144,46 +148,22 @@ func main() {
 	}
 
 	for c := range strings.SplitSeq(*cs, ",") {
-		samples := map[string][]*Measure{}
-		// Interleaved, so what the machine does meanwhile falls on all.
-		var baselines []float64
-		for run := range *runs {
-			// What the compositor spends with no program of the
-			// benchmark's open, which each program's reading leaves out.
-			baseline, ok := compositorLoad(time.Duration(*seconds) * time.Second)
-			if ok {
-				baselines = append(baselines, baseline)
-				fmt.Fprintf(os.Stderr, "%s: compositor at rest %.1f%%\n", c, baseline)
-			}
-			for fw := range strings.SplitSeq(*fws, ",") {
-				bin, ok := bins[fw][c]
-				if !ok {
-					continue
-				}
-				fmt.Fprintf(os.Stderr, "%s %s, run %d of %d\n", c, fw, run+1, *runs)
-				env := gridEnvironment(c, *gridCols, *gridRows)
-				m, err := measure(bin, c, time.Duration(*seconds)*time.Second, env)
-				if err == nil && ok {
-					m.Compositor = max(m.Compositor-baseline, 0)
-				}
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "  %v\n", err)
-					m = &Measure{Error: err.Error()}
-				} else {
-					fmt.Fprintf(os.Stderr, "  start %.0f ms, %.1f MB, CPU %.1f%% (compositor %.1f%%), %.1f fps\n", m.Startup, float64(m.Memory)/1e6, m.CPU, m.Compositor, m.FPS)
-				}
-				samples[fw] = append(samples[fw], m)
-				// A moment between programs, for the last one's window to go.
-				time.Sleep(time.Second)
-			}
+		env := gridEnvironment(c, *gridCols, *gridRows)
+		dur := time.Duration(*seconds) * time.Second
+		caseMeasures, rest, hasRest := measureCase(
+			c,
+			fwList,
+			bins,
+			*runs,
+			func() (float64, bool) { return compositorLoad(dur) },
+			func(_ string, bin string) (*Measure, error) { return measure(bin, c, dur, env) },
+			// A moment between programs, for the last one's window to go.
+			func() { time.Sleep(time.Second) },
+		)
+		if hasRest {
+			r.CompositorAtRest[c] = rest
 		}
-		if len(baselines) > 0 {
-			r.CompositorAtRest[c] = round(median(baselines))
-		}
-		r.Cases[c] = map[string]*Measure{}
-		for fw, ms := range samples {
-			r.Cases[c][fw] = medians(ms)
-		}
+		r.Cases[c] = caseMeasures
 	}
 
 	b, err := encode(r)
@@ -197,6 +177,74 @@ func main() {
 		fatal(err)
 	}
 	fmt.Fprintln(os.Stderr, "wrote", *out)
+}
+
+// measureCase runs each framework in fws for case c across runs rounds,
+// returning each framework's median measure and the compositor's median rest load.
+func measureCase(
+	c string,
+	fws []string,
+	bins map[string]map[string]string,
+	runs int,
+	readBaseline func() (float64, bool),
+	runMeasure func(fw, bin string) (*Measure, error),
+	pause func(),
+) (map[string]*Measure, float64, bool) {
+	samples := map[string][]*Measure{}
+	// Interleaved, so what the machine does meanwhile falls on all.
+	var baselines []float64
+	for run := range runs {
+		// What the compositor spends with no program of the
+		// benchmark's open, which each program's reading leaves out.
+		baseline, hasBaseline := readBaseline()
+		if hasBaseline {
+			baselines = append(baselines, baseline)
+			fmt.Fprintf(os.Stderr, "%s: compositor at rest %.1f%%\n", c, baseline)
+		}
+		for _, fw := range fws {
+			bin, ok := bins[fw][c]
+			if !ok {
+				continue
+			}
+			fmt.Fprintf(os.Stderr, "%s %s, run %d of %d\n", c, fw, run+1, runs)
+			m, err := runMeasure(fw, bin)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "  %v\n", err)
+				m = &Measure{Error: err.Error()}
+			} else {
+				applyCompositorBaseline(m, baseline, hasBaseline)
+				if m.hasCompositor {
+					fmt.Fprintf(os.Stderr, "  start %.0f ms, %.1f MB, CPU %.1f%% (compositor %.1f%%), %.1f fps\n", m.Startup, float64(m.Memory)/1e6, m.CPU, m.Compositor, m.FPS)
+				} else {
+					fmt.Fprintf(os.Stderr, "  start %.0f ms, %.1f MB, CPU %.1f%% (compositor n/a), %.1f fps\n", m.Startup, float64(m.Memory)/1e6, m.CPU, m.FPS)
+				}
+			}
+			samples[fw] = append(samples[fw], m)
+			if pause != nil {
+				pause()
+			}
+		}
+	}
+	out := map[string]*Measure{}
+	for fw, ms := range samples {
+		out[fw] = medians(ms)
+	}
+	if len(baselines) == 0 {
+		return out, 0, false
+	}
+	return out, round(median(baselines)), true
+}
+
+// applyCompositorBaseline converts a run's raw compositor reading to a delta
+// above baseline when both readings succeeded, and clears it otherwise so
+// unavailable baselines or compositor reads cannot leak raw values or bias medians.
+func applyCompositorBaseline(m *Measure, baseline float64, hasBaseline bool) {
+	if !hasBaseline || !m.hasCompositor {
+		m.Compositor = 0
+		m.hasCompositor = false
+		return
+	}
+	m.Compositor = max(m.Compositor-baseline, 0)
 }
 
 // encode returns r as its file holds it.
@@ -376,6 +424,7 @@ func measure(bin, c string, d time.Duration, env []string) (*Measure, error) {
 	m.CPU = float64(cpu1-cpu0) / elapsed * 100
 	if comp1, err := compositorCPU(); err == nil && compErr == nil {
 		m.Compositor = float64(comp1-comp0) / elapsed * 100
+		m.hasCompositor = true
 	}
 	if m.Memory, err = p.memory(); err != nil {
 		return nil, err
@@ -445,13 +494,23 @@ func medians(ms []*Measure) *Measure {
 		}
 		return median(vs)
 	}
-	return &Measure{
-		Startup:    round(of(func(m *Measure) float64 { return m.Startup })),
-		Memory:     int64(of(func(m *Measure) float64 { return float64(m.Memory) })),
-		CPU:        round(of(func(m *Measure) float64 { return m.CPU })),
-		Compositor: round(of(func(m *Measure) float64 { return m.Compositor })),
-		FPS:        round(of(func(m *Measure) float64 { return m.FPS })),
+	var comp []float64
+	for _, m := range ok {
+		if m.hasCompositor {
+			comp = append(comp, m.Compositor)
+		}
 	}
+	out := &Measure{
+		Startup: round(of(func(m *Measure) float64 { return m.Startup })),
+		Memory:  int64(of(func(m *Measure) float64 { return float64(m.Memory) })),
+		CPU:     round(of(func(m *Measure) float64 { return m.CPU })),
+		FPS:     round(of(func(m *Measure) float64 { return m.FPS })),
+	}
+	if len(comp) > 0 {
+		out.Compositor = round(median(comp))
+		out.hasCompositor = true
+	}
+	return out
 }
 
 func median(vs []float64) float64 {
