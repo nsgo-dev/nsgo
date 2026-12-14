@@ -703,9 +703,9 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 	k := ellipse{pointF{knob, trackY}, r, r}
 	p.dc.call(rtFillEllipse, uintptr(unsafe.Pointer(&k)), p.solid(white).ptr())
 
-	// Volume at the right: the horn, then a slash when muted or a wave
-	// bar when not.
-	vx := w - videoplay.BarPad - videoplay.IconSize - 6 + videoplay.IconSize/2
+	// Volume at the right of the fullscreen button: the horn, then a
+	// slash when muted or a wave bar when not.
+	vx := w - videoplay.BarPad - videoplay.IconSize - videoplay.RowGap - videoplay.IconSize/2
 	p.fillRect(rectF{vx - 7, rowMid - 3, vx - 3, rowMid + 3}, white)
 	if horn := p.polygon([]pointF{{vx - 3, rowMid - 3}, {vx + 2, rowMid - 3}, {vx + 7, rowMid - 8},
 		{vx + 7, rowMid + 8}, {vx + 2, rowMid + 3}, {vx - 3, rowMid + 3}}); horn != nil {

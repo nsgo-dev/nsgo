@@ -50,7 +50,7 @@ func Hit(x, y, w, h float32) Zone {
 		return ZonePlay
 	case x >= BarPad+PlaySize+RowGap && x < BarPad+PlaySize+RowGap+TimeWidth:
 		return ZoneTime
-	case x >= w-BarPad-IconSize*2-6 && x < w-BarPad-IconSize:
+	case x >= w-BarPad-IconSize-RowGap-IconSize && x < w-BarPad-IconSize-RowGap:
 		return ZoneVolume
 	case x >= w-BarPad-IconSize && x < w-BarPad:
 		return ZoneFullscreen
