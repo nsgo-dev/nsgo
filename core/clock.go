@@ -25,8 +25,9 @@ func (SystemClock) AfterFunc(d time.Duration, f func()) func() bool {
 	return time.AfterFunc(d, f).Stop
 }
 
-// ManualClock moves only when Advance is called. It is safe for
-// concurrent use.
+// ManualClock moves only when Advance or Jump is called. It is safe for
+// concurrent use; overlapping or re-entrant moves never move the clock
+// backward, and each timer fires at most once.
 type ManualClock struct {
 	mu     sync.Mutex
 	now    time.Time
@@ -90,8 +91,11 @@ func (c *ManualClock) AfterFunc(d time.Duration, f func()) func() bool {
 
 // Jump moves the clock ahead by d at once, as a machine waking from
 // sleep: each timer due by then runs once, in order, at the end; timers
-// those set run on later moves.
+// those set run on later moves. A negative d is ignored.
 func (c *ManualClock) Jump(d time.Duration) {
+	if d < 0 {
+		return
+	}
 	c.mu.Lock()
 	c.now = c.now.Add(d)
 	var due []*manualTimer
@@ -100,14 +104,20 @@ func (c *ManualClock) Jump(d time.Duration) {
 			due = append(due, t)
 		}
 	}
-	slices.SortStableFunc(due, func(a, b *manualTimer) int { return a.at.Compare(b.at) })
-	for _, t := range due {
-		t.stopped = true
+	var fns []func()
+	if len(due) > 0 {
+		slices.SortStableFunc(due, func(a, b *manualTimer) int { return a.at.Compare(b.at) })
+		fns = make([]func(), len(due))
+		for i, t := range due {
+			t.stopped = true
+			fns[i] = t.f
+			t.f = nil
+		}
 	}
 	c.timers = slicesDeleteStopped(c.timers)
 	c.mu.Unlock()
-	for _, t := range due {
-		t.f()
+	for _, fn := range fns {
+		fn()
 	}
 }
 
@@ -125,14 +135,18 @@ func (c *ManualClock) NextDue() (time.Time, bool) {
 	return next, found
 }
 
-// Advance moves the clock by d, calling the timers that come due on the
-// way in order, each at its own time.
+// Advance moves the clock ahead to at least its current time plus d,
+// calling the timers due by that target in order, each at its own time
+// without moving the clock backward. Overlapping or re-entrant Advance
+// and Jump calls advance from the clock's current time and never rewind
+// it when an earlier call resumes. A negative d is ignored.
 func (c *ManualClock) Advance(d time.Duration) {
+	if d < 0 {
+		return
+	}
 	c.mu.Lock()
 	end := c.now.Add(d)
-	c.mu.Unlock()
 	for {
-		c.mu.Lock()
 		var next *manualTimer
 		for _, t := range c.timers {
 			if !t.stopped && !t.at.After(end) && (next == nil || t.at.Before(next.at)) {
@@ -140,15 +154,22 @@ func (c *ManualClock) Advance(d time.Duration) {
 			}
 		}
 		if next == nil {
-			c.now = end
+			if end.After(c.now) {
+				c.now = end
+			}
 			c.timers = slicesDeleteStopped(c.timers)
 			c.mu.Unlock()
 			return
 		}
 		next.stopped = true
-		c.now = next.at
+		fn := next.f
+		next.f = nil
+		if next.at.After(c.now) {
+			c.now = next.at
+		}
 		c.mu.Unlock()
-		next.f()
+		fn()
+		c.mu.Lock()
 	}
 }
 
