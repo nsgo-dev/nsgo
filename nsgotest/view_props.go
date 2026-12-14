@@ -73,9 +73,11 @@ type ViewProps struct {
 	Selectable       core.Selectable
 	SelectionColor   core.Color
 	SelectionActions *[]core.SelectionAction
-	// NoFocus keeps a pressable view out of the Tab stops, and Focusable
-	// makes a Tab stop of a view that takes no presses.
-	NoFocus, Focusable bool
+	// NoFocus keeps a pressable view out of the Tab stops, Focusable
+	// makes a Tab stop of a view that takes no presses, and FocusScope
+	// confines Tab and directional focus navigation to this view's subtree
+	// while focus is inside it.
+	NoFocus, Focusable, FocusScope bool
 	// TabAfter is a shown dialog overlay's place in the Tab order, the
 	// view it follows, before that view's children: the native view
 	// right before it where the app put it, as WAI-ARIA's non-modal
@@ -195,6 +197,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		SelectionActions: selectionActions,
 		NoFocus:          p.NoFocus,
 		Focusable:        p.Focusable,
+		FocusScope:       p.FocusScope,
 		TabAfter:         p.TabAfter,
 		Topmost:          p.Topmost,
 		Appearance:       p.Appearance,
@@ -254,6 +257,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		SelectionActions: p.SelectionActions,
 		NoFocus:          p.NoFocus,
 		Focusable:        p.Focusable,
+		FocusScope:       p.FocusScope,
 		TabAfter:         p.TabAfter,
 		Topmost:          p.Topmost,
 		Appearance:       p.Appearance,

@@ -1712,11 +1712,56 @@ func (a *App) tabs() bool {
 // moveFocus moves the keyboard focus to the next Tab stop, or the
 // previous one, around: editable fields and the pressable views not
 // NoFocus, disabled or out of sight and the Focusable ones, in tree
-// order.
+// order within the topmost modal (when one shows) and within the
+// innermost enclosing FocusScope when focus is inside one.
 func (a *App) moveFocus(back bool) {
+	shown := a.shown()
+	var modal *View
+	for _, v := range shown {
+		if v.Kind == KindModal {
+			modal = v
+		}
+	}
+	if modal != nil {
+		filtered := make([]*View, 0, len(shown))
+		for _, v := range shown {
+			if v.within(modal) || v.upTo(func(u *View) bool { return u.Props.Topmost }) != nil {
+				filtered = append(filtered, v)
+			}
+		}
+		shown = filtered
+	}
+	var cur *View
+	for _, v := range shown {
+		if v.Focused {
+			cur = v
+			break
+		}
+	}
+	if cur != nil {
+		var scope *View
+		for p := cur; p != nil; p = p.Parent {
+			if p.Props.FocusScope {
+				scope = p
+				break
+			}
+			if p == modal || p.Props.Topmost {
+				break
+			}
+		}
+		if scope != nil {
+			filtered := make([]*View, 0, len(shown))
+			for _, v := range shown {
+				if v.within(scope) {
+					filtered = append(filtered, v)
+				}
+			}
+			shown = filtered
+		}
+	}
 	var stops []*View
 	at := -1
-	for _, v := range a.tabOrder(a.shown()) {
+	for _, v := range a.tabOrder(shown) {
 		if !focusable(v) {
 			continue
 		}

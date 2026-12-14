@@ -223,3 +223,199 @@ func TestGamepadFocusNavigationOnAndroidEnvironment(t *testing.T) {
 		t.Fatalf("Android gamepad focus activation pressed = %v, want [two]", pressed)
 	}
 }
+
+func TestGamepadFocusScopeNestedModalAndOutside(t *testing.T) {
+	t.Parallel()
+	var showModal *core.Signal[bool]
+	var hud, o1, i1, i2, o2, footer, mOuter, ms1, ms2 core.Ref
+	hudTaps := 0
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		gamepad.EnableFocusNavigation(cx, gamepad.WithWrap(true))
+		showModal = core.NewSignal(cx, false)
+		row := core.Style{Width: core.Pt(120), Height: core.Pt(36)}
+		btn := func(id string, ref *core.Ref, onPress func()) core.Node {
+			return core.View{
+				TestID:  id,
+				Ref:     ref,
+				Style:   row,
+				OnPress: func(core.PressEvent) { onPress() },
+			}
+		}
+		noop := func() {}
+		return core.View{Style: core.Style{Direction: core.Column, Gap: 8, Padding: core.All(12)}, Children: []core.Node{
+			btn("hud", &hud, func() { hudTaps++ }),
+			core.View{TestID: "outer", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 8}, Children: []core.Node{
+				btn("o1", &o1, noop),
+				core.View{TestID: "inner", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 8}, Children: []core.Node{
+					btn("i1", &i1, noop),
+					btn("i2", &i2, noop),
+				}},
+				btn("o2", &o2, noop),
+			}},
+			btn("footer", &footer, noop),
+			core.Show{
+				When: showModal.Get,
+				Then: func(*core.Scope) core.Node {
+					return core.Modal{
+						Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Column, Gap: 8, Padding: core.All(12)}, Children: []core.Node{
+								btn("mOuter", &mOuter, noop),
+								core.View{TestID: "modal-scope", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 8}, Children: []core.Node{
+									btn("ms1", &ms1, noop),
+									btn("ms2", &ms2, noop),
+								}},
+							}},
+						},
+					}
+				},
+			},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Gamepads: true}), nsgotest.ManualFrames())
+
+	app.ConnectGamepad(0, "Controller")
+
+	tapDPad := func(btn gamepad.Button) {
+		app.SetGamepadButton(0, btn, 1)
+		app.Advance(16 * time.Millisecond)
+		app.SetGamepadButton(0, btn, 0)
+		app.Advance(16 * time.Millisecond)
+	}
+	tiltStickY := func(y float32) {
+		app.SetGamepadAxis(0, gamepad.AxisLeftY, y)
+		app.Advance(16 * time.Millisecond)
+		app.SetGamepadAxis(0, gamepad.AxisLeftY, 0)
+		app.Advance(16 * time.Millisecond)
+	}
+
+	// Focus inside inner scope: D-pad and left stick wrap strictly within inner (i1 <-> i2).
+	app.Post(func() { i1.Focus() })
+	app.Settle()
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:i2").Focused {
+		t.Fatalf("D-pad Down inside inner scope did not focus i2\n%s", app.Dump())
+	}
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:i1").Focused {
+		t.Fatalf("D-pad Down wrap inside inner scope escaped to wrong view\n%s", app.Dump())
+	}
+	tiltStickY(-0.8)
+	if !app.Find("id:i2").Focused {
+		t.Fatalf("left stick Up wrap inside inner scope escaped to wrong view\n%s", app.Dump())
+	}
+
+	// Non-modal FocusScope still allows pointer taps outside.
+	app.Press("id:hud")
+	if hudTaps != 1 {
+		t.Fatalf("hudTaps = %d, want 1", hudTaps)
+	}
+
+	// Focus inside outer scope (outside inner): wraps inside outer, never reaches hud/footer.
+	app.Post(func() { o2.Focus() })
+	app.Settle()
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:o1").Focused {
+		t.Fatalf("D-pad Down wrap from o2 did not wrap to o1 inside outer scope\n%s", app.Dump())
+	}
+
+	// Focus outside every scope: wraps across full tree (footer -> hud).
+	app.Post(func() { footer.Focus() })
+	app.Settle()
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:hud").Focused {
+		t.Fatalf("D-pad Down wrap from unscoped footer did not reach hud\n%s", app.Dump())
+	}
+
+	// Modal over scopes takes precedence; scope inside modal confines inside modal.
+	app.Post(func() { i1.Focus() })
+	app.Settle()
+	app.Post(func() { showModal.Set(true) })
+	app.Settle()
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:mOuter").Focused {
+		t.Fatalf("D-pad Down with modal over outer scope did not focus mOuter\n%s", app.Dump())
+	}
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:ms1").Focused {
+		t.Fatalf("D-pad Down from mOuter did not focus ms1\n%s", app.Dump())
+	}
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:ms2").Focused {
+		t.Fatalf("D-pad Down inside modal-scope did not focus ms2\n%s", app.Dump())
+	}
+	tapDPad(gamepad.ButtonDPadDown)
+	if !app.Find("id:ms1").Focused {
+		t.Fatalf("D-pad Down wrap inside modal-scope did not stay in ms1\n%s", app.Dump())
+	}
+}
+
+func TestGamepadFocusNavigationBackAndShoulderCallbacks(t *testing.T) {
+	t.Parallel()
+	var events []string
+	consumeBack := true
+	var inGame *core.Signal[bool]
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inGame = core.NewSignal(cx, false)
+		cx.OnBackPress(func() bool {
+			events = append(events, "core-back")
+			return true
+		})
+		gamepad.EnableFocusNavigation(
+			cx,
+			gamepad.WithOnBack(func() bool {
+				events = append(events, "opt-back")
+				return consumeBack
+			}),
+			gamepad.WithOnShoulder(
+				func() { events = append(events, "lb") },
+				func() { events = append(events, "rb") },
+			),
+		)
+		return core.View{Style: core.Style{Direction: core.Column, Gap: 8}, Children: []core.Node{
+			ui.Button{TestID: "a", Text: "A"},
+			core.Show{When: inGame.Get, Then: func(gcx *core.Scope) core.Node {
+				gamepad.CaptureInput(gcx)
+				return core.View{TestID: "game"}
+			}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Gamepads: true}), nsgotest.ManualFrames())
+
+	app.ConnectGamepad(0, "Pad")
+
+	// ButtonEast consumed by WithOnBack does not trigger core.OnBackPress, and only fires on rising edge.
+	app.SetGamepadButton(0, gamepad.ButtonEast, 1)
+	app.Advance(16 * time.Millisecond)
+	app.Advance(16 * time.Millisecond)
+	app.SetGamepadButton(0, gamepad.ButtonEast, 0)
+	app.Advance(16 * time.Millisecond)
+
+	// Returning false from WithOnBack delegates to core.TriggerBack.
+	consumeBack = false
+	app.SetGamepadButton(0, gamepad.ButtonEast, 1)
+	app.Advance(16 * time.Millisecond)
+	app.SetGamepadButton(0, gamepad.ButtonEast, 0)
+	app.Advance(16 * time.Millisecond)
+
+	// LB and RB fire once per rising edge.
+	app.SetGamepadButton(0, gamepad.ButtonLB, 1)
+	app.Advance(16 * time.Millisecond)
+	app.Advance(16 * time.Millisecond)
+	app.SetGamepadButton(0, gamepad.ButtonLB, 0)
+	app.SetGamepadButton(0, gamepad.ButtonRB, 1)
+	app.Advance(16 * time.Millisecond)
+	app.Advance(16 * time.Millisecond)
+
+	// Resuming from CaptureInput while RB is still held must not misfire.
+	app.Post(func() { inGame.Set(true) })
+	app.Settle()
+	app.Advance(16 * time.Millisecond)
+	app.Post(func() { inGame.Set(false) })
+	app.Settle()
+	app.Advance(16 * time.Millisecond)
+
+	want := []string{"opt-back", "opt-back", "core-back", "lb", "rb"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+}

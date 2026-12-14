@@ -89,6 +89,8 @@ type View struct {
 	NoScrollAnchor bool
 	// Focusable, when set, says whether the view is a Tab stop on desktops and the web, over NoFocus and whether it takes presses, following what it reads: a chart in a pressable card takes keys while focused without taking presses of its own, and a group of radios keeps one of them a stop. Return and Space press a stop only when it takes presses.
 	Focusable func() bool
+	// FocusScope confines Tab, Shift+Tab, MoveFocus and gamepad.EnableFocusNavigation to this view's subtree while keyboard focus is inside it, wrapping within the innermost enclosing scope without blocking rendering, pointer input or explicit Ref.Focus outside. Modals still take precedence over FocusScope.
+	FocusScope bool
 	// Follow names the view whose frame this absolutely positioned view
 	// follows, nil for none: along its parent's main axis it spans that
 	// view's frame, a view inside its parent, inside its own margins on
@@ -789,20 +791,25 @@ func (r *Ref) Focus() {
 // pending ItemFocus or ItemBlur commands queued in the current turn before
 // they commit to the platform.
 func (t *Tree) effectiveFocus() *node {
-	for _, it := range slices.Backward(t.commands) {
+	cur := t.focus
+	if cur != nil && cur.deleted {
+		cur = nil
+	}
+	for _, it := range t.commands {
 		switch it.Kind {
 		case driver.ItemFocus:
 			if n := t.nodes[it.ID]; n != nil && !n.deleted {
-				return n
+				cur = n
+			} else {
+				cur = nil
 			}
-			return nil
 		case driver.ItemBlur:
-			if t.focus != nil && it.ID == t.focus.id {
-				return nil
+			if cur != nil && it.ID == cur.id {
+				cur = nil
 			}
 		}
 	}
-	return t.focus
+	return cur
 }
 
 // HoldsFocus reports whether the keyboard focus is on the element or
@@ -820,16 +827,20 @@ func (r *Ref) HoldsFocus() bool {
 	return false
 }
 
-// FocusedRef returns a reference to the element with the keyboard focus in cx's tree, as the platform last reported it, or nil when none has it; it is not tracked. The reference works while that element stays mounted, so what takes the focus without a trigger, such as a find bar a key opens, can give it back as it closes.
+// FocusedRef returns a reference to the element with the keyboard focus in cx's tree, as the platform last reported it or as pending focus commands in this turn have moved it, or nil when none has it; it is not tracked. The reference works while that element stays mounted, so what takes the focus without a trigger, such as a find bar a key opens, can give it back as it closes.
 func FocusedRef(cx *Scope) *Ref {
 	if cx == nil {
 		return nil
 	}
 	t := cx.tree()
-	if t == nil || t.focus == nil {
+	if t == nil {
 		return nil
 	}
-	return &Ref{t: t, n: t.focus}
+	n := t.effectiveFocus()
+	if n == nil {
+		return nil
+	}
+	return &Ref{t: t, n: n}
 }
 
 // Before reports whether r's view comes before other's in tree order,

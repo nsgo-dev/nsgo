@@ -17,6 +17,8 @@ func (v *view) focusKind() driver.ViewKind { return v.kind }
 func (v *view) focusHidden() bool          { return v.style.Hidden }
 func (v *view) focusDeleted() bool         { return v.deleted }
 func (v *view) focusChildren() []*view     { return v.children }
+func (v *view) focusParent() *view         { return v.parent }
+func (v *view) focusIsScope() bool         { return v.props.FocusScope }
 func (v *view) focusStopSelf() bool {
 	return viewCanFocusStop(v.kind, &v.props, v.events, v.input.Disabled)
 }
@@ -304,14 +306,15 @@ func (w *window) checkFocus() {
 }
 
 func (w *window) tab(back bool) bool {
-	scope := w.focusScope()
+	modalScope := w.focusScope()
+	scope := tabFocusScope(modalScope, w.focusedView())
 	var stops []*view
 	var walk func(*view)
 	walk = func(v *view) {
-		if v.style.Hidden {
+		if v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
-		if w.focusableIn(v, scope) {
+		if w.focusableIn(v, modalScope) {
 			stops = append(stops, v)
 		}
 		for _, c := range v.children {

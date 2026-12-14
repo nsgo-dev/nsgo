@@ -48,6 +48,102 @@ func (s *surface) listenFocus(ls *listeners) {
 			e.Call("preventDefault")
 		}
 	})
+	ls.on(s.host, "keydown", s.tabFocusScope)
+}
+
+// tabFocusScope confines Tab and Shift+Tab to the innermost enclosing
+// FocusScope view when focus is inside one (within the topmost modal, if any),
+// leaving Tab outside every FocusScope to the browser.
+func (s *surface) tabFocusScope(e js.Value) {
+	if e.Get("key").String() != "Tab" || e.Get("defaultPrevented").Bool() || e.Get("isComposing").Bool() ||
+		e.Get("ctrlKey").Bool() || e.Get("altKey").Bool() || e.Get("metaKey").Bool() || len(s.alerts) > 0 {
+		return
+	}
+	active := s.doc.Get("activeElement")
+	if !active.Truthy() {
+		return
+	}
+	cur := s.fieldOf(active)
+	if cur == nil {
+		cur = s.viewOf(active)
+	}
+	if cur == nil {
+		return
+	}
+	var modal *view
+	if n := len(s.covers); n > 0 {
+		modal = s.covers[n-1].modal
+	}
+	var scope *view
+	inModal := modal == nil
+	for el := cur.el; el.Truthy(); el = el.Get("parentElement") {
+		if el.Get("inert").Bool() {
+			return
+		}
+		if v := s.viewOf(el); v != nil {
+			if v.viewStyle().Hidden {
+				return
+			}
+			if scope == nil && v.viewProps().FocusScope {
+				scope = v
+			}
+			if modal != nil && v == modal {
+				inModal = true
+				break
+			}
+		}
+		if el.Equal(s.host) {
+			break
+		}
+	}
+	if !inModal || scope == nil {
+		return
+	}
+	var stops []js.Value
+	var collect func(el js.Value, disabled bool)
+	collect = func(el js.Value, disabled bool) {
+		if !el.Truthy() || el.Get("inert").Bool() {
+			return
+		}
+		dis := disabled
+		if v := s.viewOf(el); v != nil && v.el.Equal(el) {
+			if v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
+				return
+			}
+			p := v.viewProps()
+			dis = dis || p.Disabled
+			if !dis {
+				if v.kind == driver.KindInput {
+					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || (!v.input.config.Disabled && !v.input.config.Readonly)) {
+						stops = append(stops, v.inner)
+					}
+				} else if p.FocusStop(v.events) && !p.ElementsHidden {
+					stops = append(stops, v.el)
+				}
+			}
+		}
+		for child := el.Get("firstElementChild"); child.Truthy(); child = child.Get("nextElementSibling") {
+			collect(child, dis)
+		}
+	}
+	collect(scope.el, false)
+	e.Call("preventDefault")
+	if len(stops) == 0 {
+		return
+	}
+	back := e.Get("shiftKey").Bool()
+	next := 0
+	if back {
+		next = len(stops) - 1
+	}
+	if i := slices.IndexFunc(stops, func(el js.Value) bool { return el.Equal(active) }); i >= 0 {
+		if back {
+			next = (i + len(stops) - 1) % len(stops)
+		} else {
+			next = (i + 1) % len(stops)
+		}
+	}
+	stops[next].Call("focus")
 }
 
 // cover makes what modal v covers inert, remembering the focus.

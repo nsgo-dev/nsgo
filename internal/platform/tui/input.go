@@ -33,10 +33,49 @@ func chordNames(name string, mods driver.Modifiers) []string {
 }
 
 func (t *tree) tab(back bool) {
+	root := t.views[t.root]
+	if root == nil {
+		return
+	}
+	modalHost := root
+	var findModal func(*view)
+	findModal = func(v *view) {
+		if !visible(v) {
+			return
+		}
+		if v.kind == driver.KindModal {
+			modalHost = v
+		}
+		for _, c := range v.children {
+			findModal(c)
+		}
+	}
+	findModal(root)
+
+	scope := modalHost
+	if t.focus != nil {
+		var found *view
+		for p := t.focus; p != nil; p = p.parent {
+			if !visible(p) {
+				found = nil
+				break
+			}
+			if found == nil && p.props.FocusScope {
+				found = p
+			}
+			if p == modalHost {
+				if found != nil {
+					scope = found
+				}
+				break
+			}
+		}
+	}
+
 	var stops []*view
 	var visit func(*view)
 	visit = func(v *view) {
-		if !visible(v) {
+		if !visible(v) || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
 		if focusable(v) {
@@ -46,7 +85,7 @@ func (t *tree) tab(back bool) {
 			visit(c)
 		}
 	}
-	visit(t.views[t.root])
+	visit(scope)
 	if len(stops) == 0 {
 		return
 	}

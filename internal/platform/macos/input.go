@@ -1010,6 +1010,14 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	case selInsertTabIgnore:
 		return !in.multiline
 	case selInsertTab, selInsertBacktab:
+		for n := in.host; n != 0; n = n.Send(selSuperview) {
+			if v := views[n]; v != nil {
+				if v.surface != nil && v.surface.tabInFocusScope(v, cmd == selInsertBacktab) {
+					return true
+				}
+				break
+			}
+		}
 		// Tab moves the focus out of a text view too.
 		if in.multiline {
 			step := sel("selectNextKeyView:")

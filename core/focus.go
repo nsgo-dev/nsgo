@@ -24,7 +24,7 @@ type focusStop struct {
 	rect Bounds
 }
 
-// MoveFocus moves keyboard focus across the active focus stops in cx's tree — the same enabled, visible text inputs, pressable views and Focusable views Tab reaches, scoped to the topmost modal when one shows — in dir.
+// MoveFocus moves keyboard focus across the active focus stops in cx's tree — the same enabled, visible text inputs, pressable views and Focusable views Tab reaches, scoped to the topmost modal when one shows and to the innermost enclosing FocusScope view when focus is inside one — in dir.
 //
 // Directional moves (Up, Down, Left, Right) pick the nearest stop in that direction by layout geometry; when no stop has been laid out yet they fall back to Tab order. When wrap is true and no stop lies further in dir, focus wraps in Tab order.
 //
@@ -37,13 +37,36 @@ func MoveFocus(cx *Scope, dir FocusDirection, wrap bool) bool {
 	if t == nil || t.view == nil || !t.mayMoveFocus(cx.current()) {
 		return false
 	}
-	stops := t.focusStops()
+	modalHost := t.activeModalHost()
+	host := enclosingFocusScope(t.effectiveFocus(), modalHost)
+	return t.moveFocusIn(host, dir, wrap)
+}
+
+// MoveFocusWithin moves keyboard focus across the enabled, visible focus stops under ref in dir, wrapping within ref's stops when wrap is true. It returns false when ref is unmounted, hidden or covered by a modal, when focus movement is disallowed, or when focus did not move.
+func MoveFocusWithin(cx *Scope, ref *Ref, dir FocusDirection, wrap bool) bool {
+	if cx == nil || ref == nil || !ref.placed() || dir == FocusDirNone {
+		return false
+	}
+	t := cx.tree()
+	if t == nil || t.view == nil || ref.t != t || !t.mayMoveFocus(cx.current()) {
+		return false
+	}
+	modalHost := t.activeModalHost()
+	if !nodeVisibleInHost(ref.n, modalHost) {
+		return false
+	}
+	return t.moveFocusIn(ref.n, dir, wrap)
+}
+
+func (t *Tree) moveFocusIn(host *node, dir FocusDirection, wrap bool) bool {
+	stops := t.focusStopsFrom(host)
 	if len(stops) == 0 {
 		return false
 	}
+	focused := t.effectiveFocus()
 	cur := -1
 	for i, s := range stops {
-		if s.n == t.focus {
+		if s.n == focused {
 			cur = i
 			break
 		}
@@ -70,7 +93,7 @@ func MoveFocus(cx *Scope, dir FocusDirection, wrap bool) bool {
 			target = pickDirectionalStop(stops, cur, dir, wrap)
 		}
 	}
-	if target == nil || target == t.focus {
+	if target == nil || target == focused {
 		return false
 	}
 	t.focusStopNode(target)
@@ -83,10 +106,13 @@ func ActivateFocused(cx *Scope) bool {
 		return false
 	}
 	t := cx.tree()
-	if t == nil || t.focus == nil || t.focus.deleted || !t.mayMoveFocus(cx.current()) {
+	if t == nil || !t.mayMoveFocus(cx.current()) {
 		return false
 	}
-	n := t.focus
+	n := t.effectiveFocus()
+	if n == nil || n.deleted {
+		return false
+	}
 	t.inputModality(driver.ModalityKeyboard)
 	if n.labelProps().Disabled {
 		return false
@@ -121,8 +147,8 @@ func TriggerBack(cx *Scope) {
 		return
 	}
 	id := t.view.id
-	if t.focus != nil && !t.focus.deleted {
-		id = t.focus.id
+	if f := t.effectiveFocus(); f != nil && !f.deleted {
+		id = f.id
 	}
 	t.Dispatch(driver.Event{Kind: driver.EventBack, ID: id})
 }
@@ -158,19 +184,73 @@ func (t *Tree) focusStopNode(target *node) {
 	}
 }
 
-// focusStops collects the active, visible, enabled focus stops in Tab order within the topmost modal (or root view) together with their surface-space bounding boxes.
-func (t *Tree) focusStops() []focusStop {
+// activeModalHost returns the topmost visible modal in t, or t.view when none shows.
+func (t *Tree) activeModalHost() *node {
 	host := t.view
 	for top := topModal(host); top != nil; top = topModal(host) {
 		host = top
 	}
+	return host
+}
+
+func nodeHiddenForFocus(n *node) bool {
+	return n == nil || n.deleted || n.hidden || n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden ||
+		(n.hoist != nil && n.hoist.dismissed)
+}
+
+// nodeVisibleInHost reports whether n lies inside host (or is host) with every node on the path up to host visible.
+func nodeVisibleInHost(n, host *node) bool {
+	if n == nil || host == nil {
+		return false
+	}
+	for p := n; p != nil; p = p.nativeParent() {
+		if nodeHiddenForFocus(p) {
+			return false
+		}
+		if p == host {
+			return true
+		}
+	}
+	return false
+}
+
+// enclosingFocusScope returns the innermost visible FocusScope ancestor of focused within modalHost, or modalHost itself when focused is nil, outside modalHost, or not inside any FocusScope under modalHost.
+func enclosingFocusScope(focused, modalHost *node) *node {
+	if focused == nil || focused.deleted || modalHost == nil {
+		return modalHost
+	}
+	var scope *node
+	for p := focused; p != nil; p = p.nativeParent() {
+		if nodeHiddenForFocus(p) {
+			return modalHost
+		}
+		if scope == nil && p.props.FocusScope {
+			scope = p
+		}
+		if p == modalHost {
+			if scope != nil {
+				return scope
+			}
+			return modalHost
+		}
+	}
+	return modalHost
+}
+
+// focusStops collects the active, visible, enabled focus stops in Tab order within the topmost modal (or root view) together with their surface-space bounding boxes.
+func (t *Tree) focusStops() []focusStop {
+	return t.focusStopsFrom(t.activeModalHost())
+}
+
+// focusStopsFrom collects the active, visible, enabled focus stops in Tab order within host together with their bounding boxes relative to host.
+func (t *Tree) focusStopsFrom(host *node) []focusStop {
+	if host == nil {
+		return nil
+	}
 	var raw []focusEntry
 	var walk func(n *node, origin Point, disabled bool)
 	walk = func(n *node, origin Point, disabled bool) {
-		if n == nil || n.deleted || n.hidden || n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden {
-			return
-		}
-		if n.hoist != nil && n.hoist.dismissed {
+		if nodeHiddenForFocus(n) {
 			return
 		}
 		if n != host && n.kind == driver.KindModal {
@@ -182,7 +262,7 @@ func (t *Tree) focusStops() []focusStop {
 			Origin: Point{X: origin.X + n.frame.Origin.X, Y: origin.Y + n.frame.Origin.Y},
 			Size:   n.frame.Size,
 		}
-		if n == host && n.kind == driver.KindModal {
+		if n == host {
 			rect = Bounds{Origin: Point{}, Size: n.frame.Size}
 		}
 		raw = append(raw, focusEntry{n: n, rect: rect, tabAfter: props.TabAfter, disabled: dis})

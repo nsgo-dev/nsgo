@@ -17,6 +17,42 @@ type focusTreeNode[N any] interface {
 	focusStopSelf() bool
 }
 
+// tabScopeNode is the minimal view interface needed to resolve an enclosing
+// non-modal FocusScope for Tab traversal.
+type tabScopeNode[N any] interface {
+	comparable
+	focusParent() N
+	focusHidden() bool
+	focusDeleted() bool
+	focusIsScope() bool
+}
+
+// tabFocusScope returns the innermost visible FocusScope ancestor of focused
+// within modalScope, or modalScope itself when focused is nil, outside
+// modalScope, or not inside any FocusScope under modalScope.
+func tabFocusScope[N tabScopeNode[N]](modalScope, focused N) N {
+	var zero N
+	if modalScope == zero || focused == zero || focused.focusDeleted() {
+		return modalScope
+	}
+	var scope N
+	for p := focused; p != zero; p = p.focusParent() {
+		if p.focusDeleted() || p.focusHidden() {
+			return modalScope
+		}
+		if scope == zero && p.focusIsScope() {
+			scope = p
+		}
+		if p == modalScope {
+			if scope != zero {
+				return scope
+			}
+			return modalScope
+		}
+	}
+	return modalScope
+}
+
 // activeFocusScope returns the newest visible modal under root, or root itself.
 func activeFocusScope[N focusTreeNode[N]](root N) N {
 	var zero N

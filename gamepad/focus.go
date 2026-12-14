@@ -19,6 +19,9 @@ type focusNavConfig struct {
 	initialDelay   time.Duration
 	repeatInterval time.Duration
 	wrap           bool
+	onBack         func() bool
+	onLB           func()
+	onRB           func()
 }
 
 // FocusNavOption configures gamepad focus navigation (EnableFocusNavigation).
@@ -52,11 +55,28 @@ func WithWrap(wrap bool) FocusNavOption {
 	}
 }
 
+// WithOnBack sets a callback invoked on ButtonEast (B / Circle) rising edge before core.TriggerBack. Returning true consumes the press; returning false lets core.TriggerBack run as usual.
+func WithOnBack(fn func() bool) FocusNavOption {
+	return func(c *focusNavConfig) {
+		c.onBack = fn
+	}
+}
+
+// WithOnShoulder sets callbacks invoked on ButtonLB (prev) and ButtonRB (next) rising edges, for example to switch tabs or pages without disabling focus navigation. Either callback may be nil.
+func WithOnShoulder(prev, next func()) FocusNavOption {
+	return func(c *focusNavConfig) {
+		c.onLB = prev
+		c.onRB = next
+	}
+}
+
 type padNavState struct {
 	dir        core.FocusDirection
 	nextRepeat time.Time
 	south      bool
 	east       bool
+	lb         bool
+	rb         bool
 }
 
 // EnableFocusNavigation turns on explicit gamepad navigation through native focus stops in cx's tree. An app opts into it explicitly; nothing enables it implicitly by device.
@@ -64,10 +84,12 @@ type padNavState struct {
 // While enabled, at least one gamepad is connected, and no scope holds CaptureInput, EnableFocusNavigation polls connected pads on RequestAnimationFrame:
 //   - D-pad directions and the left analog stick (past the deadzone, default
 //     0.5, with initial/repeat delay when held) move focus across the same
-//     enabled native focus stops Tab reaches.
+//     enabled native focus stops Tab reaches, respecting modals and any
+//     enclosing core.View.FocusScope.
 //   - ButtonSouth (A / Cross) activates the currently focused native view.
-//   - ButtonEast (B / Circle) triggers Back (overlays, modals, Scope.OnBackPress,
-//     navigation stacks).
+//   - ButtonEast (B / Circle) runs the WithOnBack callback if set, else triggers
+//     Back (overlays, modals, Scope.OnBackPress, navigation stacks).
+//   - ButtonLB and ButtonRB invoke the WithOnShoulder callbacks when set.
 //
 // When no pads are connected or while any mounted scope holds CaptureInput, the animation frame loop stops so no idle frames run. Navigation stops automatically when cx is disposed or when the returned stop function is called.
 func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func()) {
@@ -120,6 +142,8 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 						dir:   padDirection(p, cfg.deadzone),
 						south: p.Pressed(ButtonSouth),
 						east:  p.Pressed(ButtonEast),
+						lb:    p.Pressed(ButtonLB),
+						rb:    p.Pressed(ButtonRB),
 					}
 				}
 			}
@@ -168,6 +192,14 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 					triggerEast := east && !ps.east
 					ps.east = east
 
+					lb := p.Pressed(ButtonLB)
+					triggerLB := lb && !ps.lb
+					ps.lb = lb
+
+					rb := p.Pressed(ButtonRB)
+					triggerRB := rb && !ps.rb
+					ps.rb = rb
+
 					prev[p.ID] = ps
 
 					if moveDir != core.FocusDirNone {
@@ -183,7 +215,21 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 						}
 					}
 					if triggerEast {
-						core.TriggerBack(child)
+						if cfg.onBack == nil || !cfg.onBack() {
+							core.TriggerBack(child)
+						}
+						if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {
+							return
+						}
+					}
+					if triggerLB && cfg.onLB != nil {
+						cfg.onLB()
+						if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {
+							return
+						}
+					}
+					if triggerRB && cfg.onRB != nil {
+						cfg.onRB()
 						if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {
 							return
 						}

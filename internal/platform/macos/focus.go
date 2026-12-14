@@ -49,7 +49,11 @@ func focusMethods() []objc.MethodDef {
 			if v != nil && objc.Send[uint16](event, sel("keyCode")) == tab {
 				// The surface around takes the keys that reach it; Tab moves
 				// the focus here.
-				if objc.Send[uint](event, sel("modifierFlags"))&shift != 0 {
+				back := objc.Send[uint](event, sel("modifierFlags"))&shift != 0
+				if v.surface.tabInFocusScope(v, back) {
+					return
+				}
+				if back {
 					v.surface.window.Send(sel("selectPreviousKeyView:"), self)
 				} else {
 					v.surface.window.Send(sel("selectNextKeyView:"), self)
@@ -94,6 +98,87 @@ func (v *view) inFocusScope() bool {
 		top := v.surface.modals[n-1]
 		return objc.Send[bool](v.native, sel("isDescendantOf:"), top.native)
 	}
+	return true
+}
+
+func (v *view) isTabStop() bool {
+	if v.input != nil {
+		return !v.viewProps().Disabled && !v.input.fs.Config.Disabled && !v.input.fs.Config.Readonly && v.inFocusScope()
+	}
+	return v.focusable()
+}
+
+// focusScopeOf returns the innermost visible FocusScope ancestor of v within the topmost modal (or surface root), or nil when v is not inside one or is outside the topmost modal.
+func (s *surface) focusScopeOf(v *view) *view {
+	if v == nil || v.native == 0 {
+		return nil
+	}
+	var modal *view
+	if n := len(s.modals); n > 0 {
+		modal = s.modals[n-1]
+	}
+	var scope *view
+	for p := v; p != nil; p = p.up {
+		if p.native == 0 || objc.Send[bool](p.native, sel("isHidden")) {
+			return nil
+		}
+		if scope == nil && p.viewProps().FocusScope {
+			scope = p
+		}
+		if modal != nil && p == modal {
+			return scope
+		}
+	}
+	if modal != nil {
+		return nil
+	}
+	return scope
+}
+
+// tabInFocusScope confines Tab and Shift+Tab to the innermost enclosing FocusScope around current when one exists, returning false to leave Tab to AppKit's normal key view loop otherwise.
+func (s *surface) tabInFocusScope(current *view, backward bool) bool {
+	scope := s.focusScopeOf(current)
+	if scope == nil {
+		return false
+	}
+	var stops []*view
+	var collect func(nsView objc.ID, disabled bool)
+	collect = func(nsView objc.ID, disabled bool) {
+		if nsView == 0 || objc.Send[bool](nsView, sel("isHidden")) {
+			return
+		}
+		dis := disabled
+		if v := views[nsView]; v != nil && v.native == nsView {
+			if v != scope && v.kind == driver.KindModal {
+				return
+			}
+			dis = dis || v.viewProps().Disabled
+			if !dis && v.isTabStop() {
+				stops = append(stops, v)
+			}
+		}
+		subs := nsView.Send(selSubviews)
+		n := objc.Send[uint](subs, sel("count"))
+		for i := range n {
+			collect(subs.Send(sel("objectAtIndex:"), i), dis)
+		}
+	}
+	collect(scope.native, false)
+	if len(stops) == 0 {
+		return true
+	}
+	next := 0
+	if backward {
+		next = len(stops) - 1
+	}
+	if i := slices.Index(stops, current); i >= 0 {
+		if backward {
+			next = (i + len(stops) - 1) % len(stops)
+		} else {
+			next = (i + 1) % len(stops)
+		}
+	}
+	stops[next].focus()
 	return true
 }
 

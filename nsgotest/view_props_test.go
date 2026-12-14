@@ -17,7 +17,7 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 		Actions: &actions, SelectionActions: &selActions, Ripple: &ripple, MultiSelectable: true, SelectionItem: true,
 		Checked: true, Indeterminate: true, Pressed: true, Busy: true, Invalid: true,
 		Expandable: true, Expanded: true, Value: core.AccessibilityValue{Min: 0, Max: 10, Now: 3},
-		Appearance: core.AppearanceDark, HitSlop: core.All(8), TabAfter: 9}
+		Appearance: core.AppearanceDark, HitSlop: core.All(8), TabAfter: 9, FocusScope: true}
 	model := &App{t: t, Clock: core.NewManualClock(time.Unix(0, 0)), views: map[driver.NodeID]*View{1: {ID: 1}}}
 	model.apply(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemViewProps, ID: 1, ViewProps: &native}}})
 	got := model.views[1].Props
@@ -30,7 +30,7 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	}
 	if got.Role != core.RoleButton || got.Label != "Open" || !got.MultiSelectable || !got.SelectionItem ||
 		!got.Checked || !got.Indeterminate || !got.Pressed || !got.Busy || !got.Invalid || !got.Expandable || !got.Expanded ||
-		got.Value.Now != 3 || got.Appearance != core.AppearanceDark || got.HitSlop != core.All(8) || got.TabAfter != 9 {
+		got.Value.Now != 3 || got.Appearance != core.AppearanceDark || got.HitSlop != core.All(8) || got.TabAfter != 9 || !got.FocusScope {
 		t.Fatalf("mounted accessibility and interaction values changed: %+v", got)
 	}
 	zero := viewProps(driver.ViewProps{})

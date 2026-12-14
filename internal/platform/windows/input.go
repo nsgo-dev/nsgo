@@ -1147,20 +1147,33 @@ func (w *window) tabTo(in *textInput) {
 }
 
 // tab moves the focus to the next field, or the previous one with Shift,
-// in tree order within the newest modal, and reports whether there was
+// in tree order within the newest modal (and the innermost enclosing
+// FocusScope when focus is inside one), and reports whether there was
 // one.
 func (w *window) tab(back bool) bool {
-	scope := w.focusScope()
-	if scope == nil {
+	modalScope := w.focusScope()
+	if modalScope == nil {
 		return false
+	}
+	scope := modalScope
+	if cur := w.focusedView(); cur != nil && isAncestor(modalScope, cur) {
+		for p := cur; p != nil; p = p.parent {
+			if p.props.FocusScope && !p.style.Hidden {
+				scope = p
+				break
+			}
+			if p == modalScope {
+				break
+			}
+		}
 	}
 	var stops []*view
 	var collect func(v *view)
 	collect = func(v *view) {
-		if v.style.Hidden {
+		if v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
-		if w.focusableIn(v, scope) {
+		if w.focusableIn(v, modalScope) {
 			stops = append(stops, v)
 		}
 		for _, c := range v.children {

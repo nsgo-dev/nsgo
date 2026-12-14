@@ -8,6 +8,7 @@ import (
 
 type fakeFocusNode struct {
 	name          string
+	parent        *fakeFocusNode
 	kind          driver.ViewKind
 	hidden        bool
 	deleted       bool
@@ -26,6 +27,8 @@ func (n *fakeFocusNode) focusKind() driver.ViewKind      { return n.kind }
 func (n *fakeFocusNode) focusHidden() bool               { return n.hidden }
 func (n *fakeFocusNode) focusDeleted() bool              { return n.deleted }
 func (n *fakeFocusNode) focusChildren() []*fakeFocusNode { return n.children }
+func (n *fakeFocusNode) focusParent() *fakeFocusNode     { return n.parent }
+func (n *fakeFocusNode) focusIsScope() bool              { return n.props.FocusScope }
 func (n *fakeFocusNode) focusStopSelf() bool {
 	return viewCanFocusStop(n.kind, &n.props, n.events, n.inputDisabled)
 }
@@ -222,4 +225,58 @@ func TestSyncFocusTreeScopesVisibilityAndTransitions(t *testing.T) {
 		disabledBtn:   {true, false},
 		disabledField: {false, true},
 	})
+}
+
+func TestTabFocusScope(t *testing.T) {
+	link := func(parent *fakeFocusNode, children ...*fakeFocusNode) {
+		parent.children = children
+		for _, c := range children {
+			c.parent = parent
+		}
+	}
+
+	root := &fakeFocusNode{name: "root", kind: driver.KindView}
+	hud := &fakeFocusNode{name: "hud", kind: driver.KindView}
+	outer := &fakeFocusNode{name: "outer", kind: driver.KindView, props: driver.ViewProps{FocusScope: true}}
+	o1 := &fakeFocusNode{name: "o1", kind: driver.KindView}
+	inner := &fakeFocusNode{name: "inner", kind: driver.KindView, props: driver.ViewProps{FocusScope: true}}
+	i1 := &fakeFocusNode{name: "i1", kind: driver.KindView}
+	modal := &fakeFocusNode{name: "modal", kind: driver.KindModal}
+	mOuter := &fakeFocusNode{name: "mOuter", kind: driver.KindView}
+	mScope := &fakeFocusNode{name: "mScope", kind: driver.KindView, props: driver.ViewProps{FocusScope: true}}
+	ms1 := &fakeFocusNode{name: "ms1", kind: driver.KindView}
+
+	link(inner, i1)
+	link(outer, o1, inner)
+	link(mScope, ms1)
+	link(modal, mOuter, mScope)
+	link(root, hud, outer, modal)
+
+	if got := tabFocusScope(root, nil); got != root {
+		t.Fatalf("nil focus = %v, want root", got)
+	}
+	if got := tabFocusScope(root, hud); got != root {
+		t.Fatalf("unscoped focus = %v, want root", got)
+	}
+	if got := tabFocusScope(root, o1); got != outer {
+		t.Fatalf("outer focus = %v, want outer", got)
+	}
+	if got := tabFocusScope(root, i1); got != inner {
+		t.Fatalf("nested focus = %v, want inner", got)
+	}
+	// Modal takes precedence over outer scope.
+	if got := tabFocusScope(modal, i1); got != modal {
+		t.Fatalf("modal over outer scope = %v, want modal", got)
+	}
+	if got := tabFocusScope(modal, mOuter); got != modal {
+		t.Fatalf("unscoped focus in modal = %v, want modal", got)
+	}
+	if got := tabFocusScope(modal, ms1); got != mScope {
+		t.Fatalf("scoped focus in modal = %v, want mScope", got)
+	}
+	// Hidden scope does not trap focus.
+	inner.hidden = true
+	if got := tabFocusScope(root, i1); got != root {
+		t.Fatalf("hidden scope = %v, want root", got)
+	}
 }

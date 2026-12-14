@@ -176,3 +176,164 @@ func TestRefFocusMatchesThePlatformsKeyboardStops(t *testing.T) {
 		})
 	}
 }
+
+func TestFocusScopeTabNavigationNestedAndModals(t *testing.T) {
+	for _, os := range []driver.OS{driver.OSMacOS, driver.OSWindows, driver.OSLinux, driver.OSWeb} {
+		t.Run(string(os), func(t *testing.T) {
+			var showModal *core.Signal[bool]
+			var hud, o1, i1, i2, o2, footer, mOuter, ms1, ms2 core.Ref
+			hudTaps := 0
+
+			app := Start(t, func(cx *core.Scope) core.Node {
+				showModal = core.NewSignal(cx, false)
+				row := core.Style{Width: core.Pt(120), Height: core.Pt(30)}
+				btn := func(id string, ref *core.Ref, onPress func()) core.Node {
+					return core.View{
+						TestID:  id,
+						Ref:     ref,
+						Style:   row,
+						OnPress: func(core.PressEvent) { onPress() },
+					}
+				}
+				noop := func() {}
+				return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+					btn("hud", &hud, func() { hudTaps++ }),
+					core.View{TestID: "outer", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+						btn("o1", &o1, noop),
+						core.View{TestID: "inner", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+							btn("i1", &i1, noop),
+							btn("i2", &i2, noop),
+						}},
+						btn("o2", &o2, noop),
+					}},
+					btn("footer", &footer, noop),
+					core.Show{
+						When: showModal.Get,
+						Then: func(*core.Scope) core.Node {
+							return core.Modal{
+								Children: []core.Node{
+									core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+										btn("mOuter", &mOuter, noop),
+										core.View{TestID: "modal-scope", FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+											btn("ms1", &ms1, noop),
+											btn("ms2", &ms2, noop),
+										}},
+									}},
+								},
+							}
+						},
+					},
+				}}
+			}, Environment(driver.Environment{OS: os}))
+
+			// Focus inside inner scope: Tab and Shift+Tab wrap strictly inside inner.
+			app.Post(func() { i1.Focus() })
+			app.Settle()
+			if !app.Find("id:i1").Focused {
+				t.Fatal("i1 did not take focus")
+			}
+			app.Key("Tab")
+			if !app.Find("id:i2").Focused {
+				t.Fatal("Tab inside inner scope did not move to i2")
+			}
+			app.Key("Tab")
+			if !app.Find("id:i1").Focused {
+				t.Fatal("Tab inside inner scope did not wrap to i1")
+			}
+			app.Key("Shift+Tab")
+			if !app.Find("id:i2").Focused {
+				t.Fatal("Shift+Tab inside inner scope did not wrap to i2")
+			}
+
+			// Non-modal FocusScope must not block pointer input outside.
+			app.Press("id:hud")
+			if hudTaps != 1 {
+				t.Fatalf("hudTaps = %d, want 1 while focus is in non-modal FocusScope", hudTaps)
+			}
+
+			// Focus inside outer scope (outside inner): Tab wraps inside outer.
+			app.Post(func() { o2.Focus() })
+			app.Settle()
+			app.Key("Tab")
+			if !app.Find("id:o1").Focused {
+				t.Fatal("Tab from o2 did not wrap to o1 inside outer scope")
+			}
+			app.Key("Shift+Tab")
+			if !app.Find("id:o2").Focused {
+				t.Fatal("Shift+Tab from o1 did not wrap to o2 inside outer scope")
+			}
+
+			// Focus outside every scope behaves identically to today.
+			app.Post(func() { footer.Focus() })
+			app.Settle()
+			app.Key("Tab")
+			if !app.Find("id:hud").Focused {
+				t.Fatal("Tab from unscoped footer did not wrap to hud")
+			}
+			app.Key("Shift+Tab")
+			if !app.Find("id:footer").Focused {
+				t.Fatal("Shift+Tab from unscoped hud did not wrap to footer")
+			}
+
+			// Modal over scopes takes precedence, and a scope inside the modal confines within the modal.
+			app.Post(func() { i1.Focus() })
+			app.Settle()
+			app.Post(func() { showModal.Set(true) })
+			app.Settle()
+			app.Key("Tab")
+			if !app.Find("id:mOuter").Focused {
+				t.Fatalf("Tab with modal open over outer scope did not focus mOuter\n%s", app.Dump())
+			}
+			app.Key("Tab")
+			if !app.Find("id:ms1").Focused {
+				t.Fatal("Tab from mOuter did not enter modal-scope ms1")
+			}
+			app.Key("Tab")
+			if !app.Find("id:ms2").Focused {
+				t.Fatal("Tab inside modal-scope did not move to ms2")
+			}
+			app.Key("Tab")
+			if !app.Find("id:ms1").Focused {
+				t.Fatal("Tab inside modal-scope did not wrap to ms1")
+			}
+		})
+	}
+}
+
+func TestFocusedRefAndHoldsFocusAgreeInSameStep(t *testing.T) {
+	var scope *core.Scope
+	var panel, a, b core.Ref
+	var sameStepOK bool
+
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		row := core.Style{Width: core.Pt(100), Height: core.Pt(30)}
+		return core.View{TestID: "panel", Ref: &panel, FocusScope: true, Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+			core.View{TestID: "a", Ref: &a, Style: row, OnPress: func(core.PressEvent) {}},
+			core.View{TestID: "b", Ref: &b, Style: row, OnPress: func(core.PressEvent) {}},
+		}}
+	}, Environment(driver.Environment{OS: driver.OSMacOS}))
+
+	app.Post(func() {
+		a.Focus()
+		f1 := core.FocusedRef(scope)
+		if f1 == nil || *f1 != a || !a.HoldsFocus() || !panel.HoldsFocus() || b.HoldsFocus() {
+			return
+		}
+		if !core.MoveFocus(scope, core.FocusDirNext, true) {
+			return
+		}
+		f2 := core.FocusedRef(scope)
+		if f2 == nil || *f2 != b || !b.HoldsFocus() || !panel.HoldsFocus() || a.HoldsFocus() {
+			return
+		}
+		sameStepOK = true
+	})
+	app.Settle()
+	if !sameStepOK {
+		t.Fatal("FocusedRef and HoldsFocus disagreed in the same step after Ref.Focus / MoveFocus")
+	}
+	if !app.Find("id:b").Focused {
+		t.Fatal("settled focus did not land on b")
+	}
+}

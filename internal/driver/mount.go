@@ -1401,8 +1401,10 @@ type ViewProps struct {
 	// SelectionActionList.
 	SelectionActions *[]SelectionAction
 	// NoFocus keeps a pressable view out of the Tab stops, and Focusable
-	// makes a Tab stop of a view that takes no presses.
-	NoFocus, Focusable bool
+	// makes a Tab stop of a view that takes no presses. FocusScope confines
+	// Tab and directional focus navigation to this view's subtree while
+	// focus is inside it, without blocking rendering or pointer input outside.
+	NoFocus, Focusable, FocusScope bool
 	// TabAfter is a shown dialog overlay's place in the Tab order, the
 	// view it follows, before that view's children: the native view
 	// right before it where the app put it, as WAI-ARIA's non-modal
