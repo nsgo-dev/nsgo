@@ -1033,7 +1033,7 @@ func (in *input) unfocus() {
 	if !in.focused {
 		return
 	}
-	if w := in.field.Send(selWindow); w != 0 {
+	if w := in.field.Send(selWindow); w != 0 && (in.stillEditing() || w.Send(selFirstResponder) == in.field) {
 		w.Send(selMakeFirstResponer, objc.ID(0))
 	}
 	if in.focused && !in.stillEditing() {
@@ -1359,6 +1359,9 @@ func styleFieldEditor(tv, font, color objc.ID, align int, language string, kern 
 	if a.paragraph != 0 {
 		para := newParagraph(0, align, language, rtl)
 		attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
+		if n := objc.Send[uint](tv.Send(selString), selLength); n > 0 {
+			tv.Send(selTextStorage).Send(selAddAttribute, a.paragraph, para, apple.NSRange{Length: n})
+		}
 		para.Send(selRelease)
 	}
 	setLanguageAttr(attrs, language)

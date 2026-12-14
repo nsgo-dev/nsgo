@@ -930,6 +930,7 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 				if !v.input.stillEditing() || !v.input.focused {
 					t.Fatalf("did not start focused: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
 				}
+				v.input.replaceText("abc")
 
 				tc.mutate(&cfg)
 				v.configure(&cfg)
@@ -941,12 +942,17 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 				if got := objc.Send[int](v.input.editor(), sel("alignment")); got != wantAlign {
 					t.Errorf("configure(%s) editor alignment = %d, want %d", tc.name, got, wantAlign)
 				}
+				wantWriting := nsWritingDirection(cfg.Style.RTL)
+				if para := v.input.editor().Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), textAttrs().paragraph, uint(0), uintptr(0)); para == 0 {
+					t.Errorf("configure(%s) editor textStorage missing paragraph style", tc.name)
+				} else if got := objc.Send[int](para, sel("baseWritingDirection")); got != wantWriting {
+					t.Errorf("configure(%s) editor textStorage baseWritingDirection = %d, want %d", tc.name, got, wantWriting)
+				}
 
 				window.Send(selMakeFirstResponer, objc.ID(0))
 				if got := objc.Send[int](v.input.field, sel("alignment")); got != wantAlign {
 					t.Errorf("configure(%s) field alignment after blur = %d, want %d", tc.name, got, wantAlign)
 				}
-				wantWriting := nsWritingDirection(cfg.Style.RTL)
 				if got := objc.Send[int](v.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != wantWriting {
 					t.Errorf("configure(%s) cell baseWritingDirection after blur = %d, want %d", tc.name, got, wantWriting)
 				}
@@ -1134,6 +1140,55 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			}
 			window.Send(selMakeFirstResponer, objc.ID(0))
 			s.delete(v, false)
+		})
+	})
+
+	t.Run("unfocus-stale-keeps-other-responder", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			defer window.Send(selRelease)
+			root := window.Send(sel("contentView"))
+
+			s := &surface{window: window, native: root, views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
+			a := s.create(driver.KindInput, 1)
+			b := s.create(driver.KindInput, 2)
+			s.views[a.id], s.views[b.id] = a, b
+			a.input.fs.Dispatch = func(driver.Event) {}
+			b.input.fs.Dispatch = func(driver.Event) {}
+			root.Send(selAddSubview, a.native)
+			root.Send(selAddSubview, b.native)
+			a.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			b.native.Send(selSetFrame, apple.Rect(0, 44, 240, 36))
+			cfgA := driver.InputConfig{
+				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
+			}
+			cfgB := cfgA
+			a.configure(&cfgA)
+			b.configure(&cfgB)
+			a.native.Send(sel("layoutSubtreeIfNeeded"))
+			b.native.Send(sel("layoutSubtreeIfNeeded"))
+
+			b.input.focus()
+			if !b.input.stillEditing() || !b.input.focused {
+				t.Fatalf("second input did not start focused")
+			}
+			// Simulate a stale focused flag on input A (for instance while its deferred controlTextDidEndEditing: blur is still queued).
+			a.input.focused = true
+			cfgA.Disabled = true
+			a.configure(&cfgA)
+			if a.input.focused {
+				t.Errorf("disabled input A still marked focused")
+			}
+			if !b.input.stillEditing() || !b.input.focused {
+				t.Errorf("disabling stale input A stole focus from input B: stillEditing=%v focused=%v", b.input.stillEditing(), b.input.focused)
+			}
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(a, false)
+			s.delete(b, false)
 		})
 	})
 }
