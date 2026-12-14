@@ -908,7 +908,12 @@ public final class RecordingService extends Service {
                 ending = true;
                 code = c == null ? "" : c;
                 detail = d == null ? "" : d;
-                if (audio != null) audio.stop();
+                if (audio != null) {
+                    try {
+                        audio.stop();
+                    } catch (IllegalStateException ignored) {
+                    }
+                }
             }
         }
 
@@ -917,10 +922,6 @@ public final class RecordingService extends Service {
         }
 
         private void finish(AudioRecord a, AudioManager.AudioRecordingCallback watch, String c, String d) {
-            if (a != null) {
-                if (watch != null) a.unregisterAudioRecordingCallback(watch);
-                a.release();
-            }
             String errCode, errDetail;
             synchronized (this) {
                 audio = null;
@@ -931,6 +932,10 @@ public final class RecordingService extends Service {
                 }
                 errCode = code;
                 errDetail = detail;
+            }
+            if (a != null) {
+                if (watch != null) a.unregisterAudioRecordingCallback(watch);
+                a.release();
             }
             synchronized (RecordingService.class) {
                 if (currentCapture == this) currentCapture = null;

@@ -563,6 +563,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			s.closeNowPlaying()
 			s.audioFiles.close()
+			s.clearOutputDevices()
 			if nh := natives.Load(); nh != nil {
 				nh.closeAll(s)
 			}

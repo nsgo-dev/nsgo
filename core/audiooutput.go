@@ -297,6 +297,23 @@ func (st *audioState) handleOutputDevicesChanged(pushed []driver.AudioOutputDevi
 	}
 }
 
+func (st *audioState) syncOutputDevice(t *Tree) {
+	if t == nil || t.root.Disposed() {
+		return
+	}
+	sent, ok := st.outputDeviceTrees[t]
+	if !ok {
+		if st.outputDeviceTrees == nil {
+			st.outputDeviceTrees = map[*Tree]string{}
+		}
+		st.outputDeviceTrees[t] = ""
+		t.root.addCleanup(func() { delete(st.outputDeviceTrees, t) })
+	}
+	if st.outputDevice != sent {
+		st.sendOutputDevice(t, st.outputDevice)
+	}
+}
+
 func (st *audioState) sendOutputDevice(t *Tree, deviceID string) {
 	if t == nil || t.root.Disposed() {
 		return

@@ -41,6 +41,7 @@ final class AudioPlayer {
     // cannot accidentally acknowledge an earlier seek's position to Go.
     private int seeks, seekingNumber, appliedSeeks, laps;
     private AudioFocusRequest focus;
+    private boolean holdsCommMode;
     private AudioDeviceInfo preferredDevice;
     private final Runnable progress = this::progress;
     private final Runnable timeout = () -> fail(
@@ -195,6 +196,10 @@ final class AudioPlayer {
                 fail("not-allowed", "Android refused audio focus");
                 return;
             }
+            if (session == VOICE_CHAT && !holdsCommMode) {
+                Audio.acquireCommunicationMode(context);
+                holdsCommMode = true;
+            }
             if (ended) position = 0;
             ended = false;
             if (!player.isPlaying()) player.start();
@@ -342,7 +347,7 @@ final class AudioPlayer {
     }
 
     private boolean holdFocus() {
-        if (session != PLAYBACK || focus != null) return true;
+        if ((session != PLAYBACK && session != VOICE_CHAT) || focus != null) return true;
         AudioManager manager = context.getSystemService(AudioManager.class);
         if (manager == null) return false;
         AudioFocusRequest request = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -386,6 +391,10 @@ final class AudioPlayer {
             AudioManager manager = context.getSystemService(AudioManager.class);
             if (manager != null) manager.abandonAudioFocusRequest(focus);
             focus = null;
+        }
+        if (abandonFocus && holdsCommMode) {
+            holdsCommMode = false;
+            Audio.releaseCommunicationMode(context);
         }
         if (listeningForRoute) {
             context.unregisterReceiver(route);

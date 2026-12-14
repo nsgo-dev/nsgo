@@ -759,6 +759,7 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 		// Each sound and player starts by loading or opening, so the backend links its audio from these alone.
 		enableService(t, driver.AudioEnabler.EnableAudio)
 		st.syncMono(t)
+		st.syncOutputDevice(t)
 		t.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioLoad, Source: audioSrc,
 			MaxBytes: limits.MaxEncodedBytes, MaxDuration: limits.MaxDuration, MaxDecodedBytes: limits.MaxDecodedBytes})
 	}
@@ -1124,6 +1125,7 @@ func (p *AudioPlayer) open() {
 	driver.SetImageSourceCheck(&audioSrc, p.check)
 	enableService(p.tree, driver.AudioEnabler.EnableAudio)
 	p.rt.audioState().syncMono(p.tree)
+	p.rt.audioState().syncOutputDevice(p.tree)
 	p.tree.sendAudio(p.id, driver.AudioRequest{Command: driver.AudioOpen, Source: audioSrc,
 		Volume: p.effectiveVolume(), Rate: p.rate, Loop: p.loop, LoopStart: max(0, p.opts.LoopStart), Session: p.opts.AudioSession, ProgressInterval: p.opts.ProgressInterval,
 		Position: p.position})

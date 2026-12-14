@@ -165,6 +165,11 @@ func applySession(from, to Level) error {
 
 // applyOutputRoute updates AVAudioSession's port override and Bluetooth HFP option for voice-call routing.
 func applyOutputRoute(applied Level, route OutputRoute) error {
+	// overrideOutputAudioPort:Speaker is only valid under PlayAndRecord (Recording, VoiceChat, Dictation);
+	// for lower levels keep holders.route stored so settle applies it once a PlayAndRecord session activates.
+	if applied < Recording {
+		return nil
+	}
 	if constant("AVAudioSessionCategoryAmbient") == 0 {
 		return errSession
 	}

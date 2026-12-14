@@ -133,6 +133,34 @@ func watchWebMicPermission() {
 	})
 }
 
+func jsTry(fn func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else {
+				err = fmt.Errorf("%v", r)
+			}
+		}
+	}()
+	fn()
+	return nil
+}
+
+func catchWebPromise(p js.Value) {
+	if !p.Truthy() || p.Get("then").Type() != js.TypeFunction {
+		return
+	}
+	var onOK, onErr js.Func
+	release := func() {
+		onOK.Release()
+		onErr.Release()
+	}
+	onOK = js.FuncOf(func(js.Value, []js.Value) any { release(); return nil })
+	onErr = js.FuncOf(func(js.Value, []js.Value) any { release(); return nil })
+	p.Call("then", onOK, onErr)
+}
+
 func awaitPromise(p js.Value) (js.Value, js.Value) {
 	if !p.Truthy() || p.Get("then").Type() != js.TypeFunction {
 		return p, js.Undefined()
@@ -361,7 +389,14 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 		stopMediaStream(mediaStream)
 		return nil, ErrUnsupported
 	}
-	ctx := ctxCtor.New(map[string]any{"sampleRate": rate})
+	var ctx js.Value
+	if err := jsTry(func() { ctx = ctxCtor.New(map[string]any{"sampleRate": rate}) }); err != nil || !ctx.Truthy() {
+		_ = jsTry(func() { ctx = ctxCtor.New() })
+	}
+	if !ctx.Truthy() {
+		stopMediaStream(mediaStream)
+		return nil, ErrUnsupported
+	}
 	if ctx.Get("resume").Type() == js.TypeFunction {
 		_, _ = awaitPromise(ctx.Call("resume"))
 	}
@@ -420,49 +455,56 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 		blobURL = ""
 		if !modErr.Truthy() {
 			chunkFrames := max(256, actualRate/50)
-			node := g.Get("AudioWorkletNode").New(ctx, "nsgo-mic-capture", map[string]any{
-				"numberOfInputs":   1,
-				"numberOfOutputs":  1,
-				"channelCount":     1,
-				"processorOptions": map[string]any{"chunkFrames": chunkFrames},
+			var node js.Value
+			nodeErr := jsTry(func() {
+				node = g.Get("AudioWorkletNode").New(ctx, "nsgo-mic-capture", map[string]any{
+					"numberOfInputs":   1,
+					"numberOfOutputs":  1,
+					"channelCount":     1,
+					"processorOptions": map[string]any{"chunkFrames": chunkFrames},
+				})
 			})
-			port := node.Get("port")
-			onMsg := addCB(js.FuncOf(func(_ js.Value, args []js.Value) any {
-				if stopped.Load() || len(args) == 0 {
+			if nodeErr == nil && node.Truthy() {
+				port := node.Get("port")
+				onMsg := addCB(js.FuncOf(func(_ js.Value, args []js.Value) any {
+					if stopped.Load() || len(args) == 0 {
+						return nil
+					}
+					data := args[0].Get("data")
+					if !data.Truthy() {
+						return nil
+					}
+					n := data.Get("length").Int()
+					if n <= 0 {
+						return nil
+					}
+					byteLen := n * 4
+					raw := make([]byte, byteLen)
+					u8 := g.Get("Uint8Array").New(data.Get("buffer"), data.Get("byteOffset").Int(), byteLen)
+					js.CopyBytesToGo(raw, u8)
+					f32 := make([]float32, n)
+					for i := range n {
+						f32[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[4*i:]))
+					}
+					enqueueFloat(f32)
 					return nil
-				}
-				data := args[0].Get("data")
-				if !data.Truthy() {
-					return nil
-				}
-				n := data.Get("length").Int()
-				if n <= 0 {
-					return nil
-				}
-				byteLen := n * 4
-				raw := make([]byte, byteLen)
-				u8 := g.Get("Uint8Array").New(data.Get("buffer"), data.Get("byteOffset").Int(), byteLen)
-				js.CopyBytesToGo(raw, u8)
-				f32 := make([]float32, n)
-				for i := range n {
-					f32[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[4*i:]))
-				}
-				enqueueFloat(f32)
-				return nil
-			}))
-			port.Set("onmessage", onMsg)
-			source.Call("connect", node)
-			node.Call("connect", silentGain)
-			captureNode = node
-			workletPort = port
-			useWorklet = true
+				}))
+				port.Set("onmessage", onMsg)
+				source.Call("connect", node)
+				node.Call("connect", silentGain)
+				captureNode = node
+				workletPort = port
+				useWorklet = true
+			}
 		}
 	}
 
 	if !useWorklet {
 		if ctx.Get("createScriptProcessor").Type() != js.TypeFunction {
 			stopMediaStream(mediaStream)
-			ctx.Call("close")
+			if ctx.Get("close").Type() == js.TypeFunction {
+				catchWebPromise(ctx.Call("close"))
+			}
 			return nil, ErrUnsupported
 		}
 		proc := ctx.Call("createScriptProcessor", 1024, 1, 1)
@@ -581,7 +623,7 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 		silentGain.Call("disconnect")
 		stopMediaStream(mediaStream)
 		if ctx.Get("close").Type() == js.TypeFunction {
-			ctx.Call("close")
+			catchWebPromise(ctx.Call("close"))
 		}
 		<-delivered
 		for _, cb := range callbacks {

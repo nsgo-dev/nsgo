@@ -313,3 +313,9 @@ func (s *surface) getOutputDevices() []driver.AudioOutputDevice {
 	copy(cp, list)
 	return cp
 }
+
+func (s *surface) clearOutputDevices() {
+	androidOutputDevices.mu.Lock()
+	delete(androidOutputDevices.bySurf, s)
+	androidOutputDevices.mu.Unlock()
+}

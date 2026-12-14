@@ -119,6 +119,9 @@ func (p *webAudioPlayer) preload() bool {
 	el := p.audio.doc.Call("createElement", "audio")
 	p.el = el
 	p.elURL = url
+	if p.audio.outputDevice != "" && el.Get("setSinkId").Type() == js.TypeFunction {
+		catchPromise(el.Call("setSinkId", p.audio.outputDevice))
+	}
 	el.Set("preload", "auto")
 	p.settings()
 	p.listen("loadedmetadata", func() {

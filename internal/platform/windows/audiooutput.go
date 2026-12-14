@@ -59,6 +59,7 @@ const (
 	mmDeviceActivate          = 3
 	mmDeviceOpenPropertyStore = 4
 	mmDeviceGetID             = 5
+	mmDeviceGetState          = 6
 
 	// IPropertyStore
 	mmPropStoreGetValue = 5
@@ -371,6 +372,11 @@ func (o *wasapiOutput) openDevice() error {
 		hr := o.enumerator.call(mmEnumGetDevice, uintptr(unsafe.Pointer(idWide)), uintptr(unsafe.Pointer(&dev)))
 		runtime.KeepAlive(idWide)
 		if failed(hr) || dev == nil {
+			return driver.ErrAudioNoDevice
+		}
+		var state uint32
+		if hr := dev.call(mmDeviceGetState, uintptr(unsafe.Pointer(&state))); failed(hr) || state != mmDeviceStateActive {
+			dev.release()
 			return driver.ErrAudioNoDevice
 		}
 	}

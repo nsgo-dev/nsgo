@@ -15,4 +15,5 @@ func (a *Audio) watchPlatformEvents() {
 }
 
 func applyPlayerOutputDevice(objc.ID, string) {}
+func (*Audio) applyEngineOutputDevice(string) {}
 func (*Audio) setOutputDevice(string)         {}

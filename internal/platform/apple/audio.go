@@ -54,8 +54,8 @@ type Audio struct {
 	unwatchEngine func()
 	// mono mixes sounds and players down to mono (main thread); engineMono tracks the main mixer's current output format (sound queue).
 	mono, engineMono bool
-	// outputDevice is the preferred macOS CoreAudio UID for sounds and players ("" for the system default).
-	outputDevice string
+	// outputDevice is the preferred macOS CoreAudio UID for sounds and players (main thread); engineOutputDevice mirrors it on the sound queue.
+	outputDevice, engineOutputDevice string
 	// observing says system audio observers (iOS session notifications or macOS CoreAudio default-device listener) are installed; stopObservers tears them down on Close.
 	observing     bool
 	stopObservers []func()
@@ -662,6 +662,9 @@ func (a *Audio) audioEngine() objc.ID {
 		// The main mixer exists, connected to the output, once asked for.
 		a.engine.Send(sel("mainMixerNode"))
 		a.watchEngine()
+		if a.engineOutputDevice != "" {
+			a.applyEngineOutputDevice(a.engineOutputDevice)
+		}
 	}
 	return a.engine
 }

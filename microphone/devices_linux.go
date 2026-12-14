@@ -19,7 +19,7 @@ const (
 	paSubscriptionMaskSrv = 0x0080
 )
 
-// paServerInfo matches the prefix of C's struct pa_server_info on 64-bit Linux.
+// paServerInfo matches the prefix of C's struct pa_server_info on Linux.
 type paServerInfo struct {
 	_                 structs.HostLayout
 	userName          *byte
@@ -27,7 +27,6 @@ type paServerInfo struct {
 	serverVersion     *byte
 	serverName        *byte
 	sampleSpec        paSampleSpec
-	_                 uint32
 	defaultSinkName   *byte
 	defaultSourceName *byte
 }
@@ -48,13 +47,12 @@ type paCVolume struct {
 	values   [32]uint32
 }
 
-// paSourceInfo matches the prefix of C's struct pa_source_info on 64-bit Linux
+// paSourceInfo matches the prefix of C's struct pa_source_info on Linux
 // through monitor_of_sink.
 type paSourceInfo struct {
 	_             structs.HostLayout
 	name          *byte
 	index         uint32
-	_             uint32
 	description   *byte
 	sampleSpec    paSampleSpec
 	channelMap    paChannelMap

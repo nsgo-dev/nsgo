@@ -127,6 +127,7 @@ final class Audio {
     private boolean lastOtherAudio;
     private int activeRoute = ROUTE_DEFAULT;
     private boolean routeHoldsCommMode;
+    private volatile AudioDeviceInfo preferredOutputDevice;
 
     Audio(Context context, Downloads.Writer out) {
         this.context = context.getApplicationContext();
@@ -450,6 +451,7 @@ final class Audio {
             case SET_OUTPUT_DEVICE: {
                 String deviceId = Protocol.readString(in);
                 AudioDeviceInfo preferred = deviceId.isEmpty() ? null : findOutputDevice(context, deviceId);
+                preferredOutputDevice = preferred;
                 if (media != null) {
                     media.post(() -> {
                         for (int i = 0; i < players.size(); i++) {
@@ -480,8 +482,13 @@ final class Audio {
                     media = new Handler(playerThread.getLooper());
                 }
                 Handler handler = media;
-                handler.post(() -> players.put(id, new AudioPlayer(this, context, handler, owner, id,
-                        source, volume, rate, loop, loopStart, session, interval, position)));
+                AudioDeviceInfo preferred = preferredOutputDevice;
+                handler.post(() -> {
+                    AudioPlayer p = new AudioPlayer(this, context, handler, owner, id,
+                            source, volume, rate, loop, loopStart, session, interval, position);
+                    if (preferred != null) p.setPreferredDevice(preferred);
+                    players.put(id, p);
+                });
                 break;
             }
             case PRELOAD:

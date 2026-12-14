@@ -56,7 +56,7 @@ type paBufferAttr struct {
 	fragsize  uint32
 }
 
-// paServerInfo matches the prefix of C's struct pa_server_info on 64-bit Linux.
+// paServerInfo matches the prefix of C's struct pa_server_info on Linux.
 type paServerInfo struct {
 	_                 structs.HostLayout
 	userName          *byte
@@ -64,17 +64,15 @@ type paServerInfo struct {
 	serverVersion     *byte
 	serverName        *byte
 	sampleSpec        paSampleSpec
-	_                 uint32
 	defaultSinkName   *byte
 	defaultSourceName *byte
 }
 
-// paSinkInfo matches the prefix of C's struct pa_sink_info on 64-bit Linux.
+// paSinkInfo matches the prefix of C's struct pa_sink_info on Linux.
 type paSinkInfo struct {
 	_           structs.HostLayout
 	name        *byte
 	index       uint32
-	_           uint32
 	description *byte
 }
 
