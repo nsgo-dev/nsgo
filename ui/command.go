@@ -307,6 +307,16 @@ func recyclableCommandView(n core.Node) (core.View, bool) {
 	return v, true
 }
 
+func joinCommandClasses(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	return a + " " + b
+}
+
 func commandSlotNodes(cx *core.Scope, colors Colors, read func() core.Node) []core.Node {
 	slot := core.NewMemoFunc(cx, func() commandSlot {
 		return classifyCommandSlot(read())
@@ -330,7 +340,7 @@ func commandSlotNodes(cx *core.Scope, colors Colors, read func() core.Node) []co
 				return ""
 			}
 			if s.text.ClassFunc != nil {
-				return s.text.ClassFunc()
+				return joinCommandClasses(s.text.Class, s.text.ClassFunc())
 			}
 			return s.text.Class
 		},
@@ -476,7 +486,7 @@ func commandSlotNodes(cx *core.Scope, colors Colors, read func() core.Node) []co
 				return ""
 			}
 			if s.view.ClassFunc != nil {
-				return s.view.ClassFunc()
+				return joinCommandClasses(s.view.Class, s.view.ClassFunc())
 			}
 			return s.view.Class
 		},

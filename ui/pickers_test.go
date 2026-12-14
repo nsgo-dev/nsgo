@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -419,10 +420,27 @@ func TestCommandDialogTextFuncsUpdateWhileOpen(t *testing.T) {
 	})
 }
 
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 	headless(t)
 	t.Run("description-and-trailing", func(t *testing.T) {
-		var buf bytes.Buffer
+		var buf syncLogBuffer
 		oldOut := log.Writer()
 		log.SetOutput(&buf)
 		defer log.SetOutput(oldOut)
@@ -458,7 +476,7 @@ func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 	})
 
 	t.Run("all-slots-and-groups", func(t *testing.T) {
-		var buf bytes.Buffer
+		var buf syncLogBuffer
 		oldOut := log.Writer()
 		log.SetOutput(&buf)
 		defer log.SetOutput(oldOut)
@@ -562,6 +580,56 @@ func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 		app.Settle()
 		app.Find("text:Item 27")
 		app.Find("text:Custom 27")
+	})
+
+	t.Run("class-and-classfunc-preserved", func(t *testing.T) {
+		var buf syncLogBuffer
+		oldOut := log.Writer()
+		log.SetOutput(&buf)
+		defer log.SetOutput(oldOut)
+
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			items := make([]base.CommandItem, 0, 40)
+			for i := range 40 {
+				title := fmt.Sprintf("Styled %02d", i)
+				items = append(items, base.CommandItem{
+					ID:    title,
+					Label: title,
+					Leading: core.View{
+						TestID:    fmt.Sprintf("swatch-%02d", i),
+						Class:     "w-3",
+						ClassFunc: func() string { return "h-2" },
+					},
+					Trailing: core.Text{
+						TestID:    fmt.Sprintf("tag-%02d", i),
+						Content:   fmt.Sprintf("T%02d", i),
+						Class:     "font-bold",
+						ClassFunc: func() string { return "text-lg" },
+					},
+				})
+			}
+			return Command{
+				Items: func() []base.CommandItem { return items },
+				Style: core.Style{Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(800, 480))
+		app.Settle()
+		app.Type("role:textbox", "3")
+		app.Settle()
+		app.Type("role:textbox", "7")
+		app.Settle()
+
+		swatch := app.Find("id:swatch-37")
+		if swatch.Frame.Size.Width != 12 || swatch.Frame.Size.Height != 8 {
+			t.Fatalf("recycled View slot lost Class or ClassFunc: size=%v, want 12x8", swatch.Frame.Size)
+		}
+		tag := app.Find("id:tag-37")
+		if tag.TextStyle.Font.Weight != core.FontWeightBold || tag.TextStyle.Font.Size != 18 {
+			t.Fatalf("recycled Text slot lost Class or ClassFunc: weight=%v size=%v, want bold 18", tag.TextStyle.Font.Weight, tag.TextStyle.Font.Size)
+		}
+		if out := buf.String(); strings.Contains(out, "List.RowType") || strings.Contains(out, "while reusing") {
+			t.Fatalf("Command filter with Class+ClassFunc triggered List reuse-churn warning:\n%s", out)
+		}
 	})
 }
 

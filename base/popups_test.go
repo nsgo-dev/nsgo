@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -625,8 +626,25 @@ func TestKeptCommandSelectsItsInputSourceEachFocus(t *testing.T) {
 	}
 }
 
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestCommandRowPoolsKindsAndUpdatesInPlace(t *testing.T) {
-	var buf bytes.Buffer
+	var buf syncLogBuffer
 	oldOut := log.Writer()
 	log.SetOutput(&buf)
 	defer log.SetOutput(oldOut)
