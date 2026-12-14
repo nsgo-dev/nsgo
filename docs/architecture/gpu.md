@@ -62,7 +62,8 @@ type View struct {
 	// resized with the view (e.g. Depth24Plus or Depth24PlusStencil8).
 	// Zero disables the default depth buffer.
 	DepthFormat TextureFormat
-	// SampleCount is 1 (default) or 4 for swapchain MSAA.
+	// SampleCount is 1 (default) or 4 for swapchain MSAA. When 4 is requested on a
+	// device whose Features().MSAA4x is false, the swapchain falls back to 1.
 	SampleCount int
 
 	// OnReady runs on the engine goroutine when the GPU device and surface

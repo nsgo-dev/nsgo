@@ -150,7 +150,11 @@ func (c *glGPUContext) deleteTexture(id driver.GPUID) {
 		return
 	}
 	if t.glID != 0 {
-		c.gl.DeleteTexture(t.glID)
+		if t.isRB {
+			c.gl.DeleteRenderbuffer(t.glID)
+		} else {
+			c.gl.DeleteTexture(t.glID)
+		}
 	}
 	if t.eglImage != 0 && c.importer != nil {
 		c.importer.DestroyImage(t.eglImage)

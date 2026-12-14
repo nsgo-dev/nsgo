@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -36,6 +37,7 @@ type glGPUView struct {
 	hdrFBO            uint32
 	hdrTex            uint32
 	hdrW, hdrH        int
+	msaa              glSwapchainMSAA
 	frames            []driver.GPUFrame
 }
 
@@ -70,6 +72,11 @@ var (
 	glBindFramebuffer                 func(target, id uint32)
 	glFramebufferTexture2D            func(target, attachment, texTarget, texture uint32, level int32)
 	glFramebufferTextureLayer         func(target, attachment, texture uint32, level, layer int32)
+	glGenRenderbuffers                func(n int32, out *uint32)
+	glDeleteRenderbuffers             func(n int32, ids *uint32)
+	glBindRenderbuffer                func(target, id uint32)
+	glRenderbufferStorageMultisample  func(target uint32, samples int32, internalFormat uint32, width, height int32)
+	glFramebufferRenderbuffer         func(target, attachment, renderbufferTarget, renderbuffer uint32)
 	glDrawBuffers                     func(n int32, bufs *uint32)
 	glCheckFramebufferStatus          func(target uint32) uint32
 	glBlitFramebuffer                 func(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1 int32, mask, filter uint32)
@@ -210,6 +217,11 @@ func loadGPUFuncs() bool {
 			fn(&glBindFramebuffer, "glBindFramebuffer")
 			fn(&glFramebufferTexture2D, "glFramebufferTexture2D")
 			fn(&glFramebufferTextureLayer, "glFramebufferTextureLayer")
+			opt(&glGenRenderbuffers, "glGenRenderbuffers")
+			opt(&glDeleteRenderbuffers, "glDeleteRenderbuffers")
+			opt(&glBindRenderbuffer, "glBindRenderbuffer")
+			opt(&glRenderbufferStorageMultisample, "glRenderbufferStorageMultisample")
+			opt(&glFramebufferRenderbuffer, "glFramebufferRenderbuffer")
 			fn(&glDrawBuffers, "glDrawBuffers")
 			fn(&glCheckFramebufferStatus, "glCheckFramebufferStatus")
 			fn(&glBlitFramebuffer, "glBlitFramebuffer")
@@ -515,8 +527,42 @@ func (e epoxyGL) BindFramebuffer(target, id uint32) { glBindFramebuffer(target, 
 func (e epoxyGL) FramebufferTexture2D(target, attachment, texTarget, texture uint32, level int32) {
 	glFramebufferTexture2D(target, attachment, texTarget, texture, level)
 }
+func hasGLRenderbufferFuncs() bool {
+	return glGenRenderbuffers != nil && glDeleteRenderbuffers != nil &&
+		glBindRenderbuffer != nil && glRenderbufferStorageMultisample != nil &&
+		glFramebufferRenderbuffer != nil && glBlitFramebuffer != nil
+}
+
 func (e epoxyGL) FramebufferTextureLayer(target, attachment, texture uint32, level, layer int32) {
 	glFramebufferTextureLayer(target, attachment, texture, level, layer)
+}
+func (e epoxyGL) GenRenderbuffer() uint32 {
+	if glGenRenderbuffers == nil {
+		return 0
+	}
+	var id uint32
+	glGenRenderbuffers(1, &id)
+	return id
+}
+func (e epoxyGL) DeleteRenderbuffer(id uint32) {
+	if glDeleteRenderbuffers != nil {
+		glDeleteRenderbuffers(1, &id)
+	}
+}
+func (e epoxyGL) BindRenderbuffer(target, id uint32) {
+	if glBindRenderbuffer != nil {
+		glBindRenderbuffer(target, id)
+	}
+}
+func (e epoxyGL) RenderbufferStorageMultisample(target uint32, samples int32, internalFormat uint32, width, height int32) {
+	if glRenderbufferStorageMultisample != nil {
+		glRenderbufferStorageMultisample(target, samples, internalFormat, width, height)
+	}
+}
+func (e epoxyGL) FramebufferRenderbuffer(target, attachment, renderbufferTarget, renderbuffer uint32) {
+	if glFramebufferRenderbuffer != nil {
+		glFramebufferRenderbuffer(target, attachment, renderbufferTarget, renderbuffer)
+	}
 }
 func (e epoxyGL) DrawBuffers(bufs []uint32) {
 	if len(bufs) == 0 {
@@ -747,19 +793,25 @@ func (w *window) setGPU(v *view, cfg driver.GPUViewConfig) {
 		}
 		gtkGLAreaSetHasDepthBuffer(g.area, boolInt(cfg.DepthFormat != driver.GPUFormatUndefined))
 		gtkGLAreaSetHasStencilBuffer(g.area, boolInt(cfg.DepthFormat == driver.GPUFormatDepth24PlusStencil8))
-		// Keep the last rendered framebuffer across HUD/window repaints; SubmitGPU calls gtk_gl_area_queue_render for each new GPUFrame.
+		// Keep the last rendered framebuffer across HUD/window repaints; SubmitGPU calls gtk_gl_area_queue_render for each frame that presents to the swapchain.
 		gtkGLAreaSetAutoRender(g.area, 0)
-		// Host underneath v's children so HUD overlays paint above the 3D surface and receive pointer events normally.
-		w.hostUnder(v, &g.hosted, g.area, false)
+		// Connect signals before parenting g.area so a realize firing synchronously inside hostUnder on an already-realized view is never missed.
 		w.connect(v, g.area, "realize", cbGPURealize)
 		w.connect(v, g.area, "resize", cbGPUResize)
 		w.connect(v, g.area, "render", cbGPURender)
 		w.connect(v, g.area, "unrealize", cbGPUUnrealize)
+		// Host underneath v's children so HUD overlays paint above the 3D surface and receive pointer events normally.
+		w.hostUnder(v, &g.hosted, g.area, false)
 		return
 	}
+	prevCfg := v.gpu.cfg
 	v.gpu.cfg = cfg
 	gtkGLAreaSetHasDepthBuffer(v.gpu.area, boolInt(cfg.DepthFormat != driver.GPUFormatUndefined))
 	gtkGLAreaSetHasStencilBuffer(v.gpu.area, boolInt(cfg.DepthFormat == driver.GPUFormatDepth24PlusStencil8))
+	if prevCfg.SampleCount != cfg.SampleCount || prevCfg.DepthFormat != cfg.DepthFormat || prevCfg.ColorFormat != cfg.ColorFormat {
+		v.gpu.hasRendered = false
+		gtkGLAreaQueueRender(v.gpu.area)
+	}
 }
 
 type gpuSourceSlot struct {
@@ -822,6 +874,7 @@ func (w *window) closeGPU(v *view) {
 		gtkGLAreaMakeCurrent(g.area)
 		if gtkGLAreaGetError(g.area) == 0 {
 			g.releaseHDRTarget()
+			g.msaa.release(g.ctx.gl)
 			g.ctx.destroyAll()
 		}
 		g.ctx = nil
@@ -888,6 +941,73 @@ func gpuFlushCallback(data uintptr) int32 {
 	return 0
 }
 
+// frameNeedsSurfacePresent reports whether frame writes to or reads from the
+// view's swapchain surface. Resource-only and offscreen-only frames do not
+// touch GtkGLArea's presented framebuffer and must not call
+// gtk_gl_area_queue_render, because GTK 4 allocates a fresh empty texture for
+// defaultFBO on every "render" signal and would wipe the last presented frame.
+func frameNeedsSurfacePresent(frame driver.GPUFrame) bool {
+	for _, pass := range frame.Passes {
+		if !passIsOffscreen(pass) {
+			return true
+		}
+	}
+	for _, op := range frame.Ops {
+		if op.Kind == driver.GPUOpReadTexture && op.ReadbackSurface {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *window) execGPUOffscreenFrames(v *view, g *glGPUView, frames []driver.GPUFrame) {
+	gtkGLAreaMakeCurrent(g.area)
+	if msg := glAreaErrorString(g.area); msg != "" {
+		completeGPUFrames(frames)
+		w.handleGPURenderError(v, g, msg)
+		return
+	}
+	defer completeGPUFrames(frames)
+	for _, fr := range frames {
+		if fr.Generation != 0 && fr.Generation != g.generation {
+			continue
+		}
+		readbacks, errs := g.ctx.executeFrame(fr, 0, int32(g.width), int32(g.height))
+		for _, e := range errs {
+			w.dispatchGPUError(v.id, g.generation, e.code, e.message)
+		}
+		for _, rb := range readbacks {
+			if w.engine != nil && !w.closing.Load() {
+				w.engine.Dispatch(driver.Event{
+					Kind: driver.EventGPU,
+					ID:   v.id,
+					Data: &driver.GPUEvent{
+						Kind:       driver.GPUEventReadback,
+						Generation: g.generation,
+						ReadbackID: rb.id,
+						Pixels:     rb.pixels,
+						Message:    rb.errMsg,
+					},
+				})
+			}
+		}
+	}
+	for _, batch := range g.ctx.drainTimings(false) {
+		if w.engine != nil && !w.closing.Load() {
+			w.engine.Dispatch(driver.Event{
+				Kind: driver.EventGPU,
+				ID:   v.id,
+				Data: &driver.GPUEvent{
+					Kind:        driver.GPUEventPassTimings,
+					Generation:  g.generation,
+					PassTimings: batch,
+				},
+			})
+		}
+	}
+	w.checkGPUGraphicsReset(v, g)
+}
+
 func (w *window) flushGPU() {
 	w.gpuMu.Lock()
 	pending := w.gpuPending
@@ -900,8 +1020,14 @@ func (w *window) flushGPU() {
 			completeGPUFrames(frames)
 			continue
 		}
-		v.gpu.frames = append(v.gpu.frames, frames...)
-		gtkGLAreaQueueRender(v.gpu.area)
+		g := v.gpu
+		needsPresent := !g.realized || g.ctx == nil || len(g.frames) > 0 || slices.ContainsFunc(frames, frameNeedsSurfacePresent)
+		if !needsPresent {
+			w.execGPUOffscreenFrames(v, g, frames)
+			continue
+		}
+		g.frames = append(g.frames, frames...)
+		gtkGLAreaQueueRender(g.area)
 	}
 }
 
@@ -961,7 +1087,9 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 		lim.MaxTextureDimension3D = uint32(max3D)
 	}
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
+	msaa4x := hasGLRenderbufferFuncs() && glSupportsMSAA4x(api)
 	feat := driver.GPUFeatures{
+		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,
 		TextureCompressionBC:   bc,
@@ -1023,6 +1151,9 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 				Adapter:           glAdapterInfo(es),
 			},
 		})
+	}
+	if len(g.frames) > 0 {
+		gtkGLAreaQueueRender(g.area)
 	}
 	return true
 }
@@ -1203,6 +1334,7 @@ func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
 	}
 	g.hasRendered = false
 	g.hdrFBO, g.hdrTex, g.hdrW, g.hdrH = 0, 0, 0, 0
+	g.msaa.reset()
 	g.resetStatus = nil
 	if g.realized {
 		g.realized = false
@@ -1229,6 +1361,9 @@ func (w *window) checkGPUGraphicsReset(v *view, g *glGPUView) bool {
 		return false
 	}
 	w.handleGPURenderError(v, g, glResetStatusMessage(status))
+	if len(g.frames) > 0 {
+		gtkGLAreaQueueRender(g.area)
+	}
 	return true
 }
 
@@ -1271,22 +1406,32 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		}
 	}
 
-	targetFBO := defaultFBO
+	singleFBO := defaultFBO
 	if hdrFBO := g.ensureHDRTarget(pw, ph); hdrFBO != 0 {
-		targetFBO = hdrFBO
+		singleFBO = hdrFBO
+	}
+	drawFBO := singleFBO
+	if g.cfg.SampleCount == 4 && g.ctx.features.MSAA4x {
+		if msaaFBO := g.msaa.ensure(g.ctx.gl, int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat); msaaFBO != 0 {
+			drawFBO = msaaFBO
+		}
+	} else if g.msaa.fbo != 0 {
+		g.msaa.release(g.ctx.gl)
 	}
 
 	frames := g.frames
 	g.frames = nil
 	defer completeGPUFrames(frames)
+	var wroteSwapchain bool
 	for _, fr := range frames {
 		if fr.Generation != 0 && fr.Generation != g.generation {
 			continue
 		}
-		readbacks, errs := g.ctx.executeFrame(fr, targetFBO, int32(pw), int32(ph))
+		readbacks, errs := g.ctx.executeFrameResolved(fr, drawFBO, singleFBO, int32(pw), int32(ph))
 		for _, pass := range fr.Passes {
 			if !passIsOffscreen(pass) {
 				g.hasRendered = true
+				wroteSwapchain = true
 				break
 			}
 		}
@@ -1322,11 +1467,18 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 			})
 		}
 	}
-	if targetFBO != defaultFBO && g.hasRendered {
-		g.ctx.gl.BindFramebuffer(gpuGLReadFramebuffer, targetFBO)
-		g.ctx.gl.BindFramebuffer(gpuGLDrawFramebuffer, defaultFBO)
-		g.ctx.gl.BlitFramebuffer(0, 0, int32(pw), int32(ph), 0, 0, int32(pw), int32(ph), gpuGLColorBufferBit, gpuGLNearest)
-		g.ctx.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+	if g.hasRendered {
+		if drawFBO != singleFBO && !wroteSwapchain {
+			g.msaa.resolveTo(g.ctx.gl, singleFBO, int32(pw), int32(ph))
+		}
+		if singleFBO != defaultFBO {
+			g.ctx.gl.Disable(gpuGLScissorTest)
+			g.ctx.gl.BindFramebuffer(gpuGLReadFramebuffer, singleFBO)
+			g.ctx.gl.ReadBuffer(gpuGLColorAttachment0)
+			g.ctx.gl.BindFramebuffer(gpuGLDrawFramebuffer, defaultFBO)
+			g.ctx.gl.BlitFramebuffer(0, 0, int32(pw), int32(ph), 0, 0, int32(pw), int32(ph), gpuGLColorBufferBit, gpuGLNearest)
+			g.ctx.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+		}
 	}
 	if !g.hasRendered {
 		g.ctx.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
@@ -1351,6 +1503,7 @@ func gpuUnrealizeCallback(area, data uintptr) {
 	gtkGLAreaMakeCurrent(area)
 	if gtkGLAreaGetError(area) == 0 && g.ctx != nil {
 		g.releaseHDRTarget()
+		g.msaa.release(g.ctx.gl)
 		g.ctx.destroyAll()
 	}
 	if g.colorCleanup != nil {

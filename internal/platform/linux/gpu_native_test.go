@@ -351,3 +351,322 @@ func TestLinuxGPUViewDepthTestedTexturedLitAndHUD(t *testing.T) {
 		t.Errorf("expected 0 live glGPUView instances after unmount, got %d", remaining)
 	}
 }
+
+// TestLinuxGPUViewMSAA4xAndRemount opens real GTK 4 windows on Linux and verifies:
+//  1. SampleCount: 4 with DepthFormat: FormatDepth24Plus reports Features().MSAA4x == true,
+//     renders and resolves both the 4x swapchain (visible window pixels + ReadSurface) and
+//     an offscreen 4x MSAA RenderTarget (via ResolveTarget + ReadTexture).
+//  2. Remounting a gpu.View inside core.Dynamic (from SampleCount: 4 to SampleCount: 1 on a
+//     signal updated from OnReady) presents non-background pixels cleanly, and a subsequent
+//     ops-only frame (WriteBuffer + empty Submit) does not wipe the presented framebuffer.
+func TestLinuxGPUViewMSAA4xAndRemount(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	const triWGSL = `
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VSOut {
+	var pts = array<vec2<f32>, 3>(
+		vec2<f32>(-0.9, -0.9),
+		vec2<f32>( 0.9, -0.9),
+		vec2<f32>( 0.0,  0.9),
+	);
+	var out: VSOut;
+	out.pos = vec4<f32>(pts[idx], 0.5, 1.0);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+	mod := gpu.MustCompileWGSL(triWGSL)
+
+	t.Run("msaa4x_swapchain_and_offscreen", func(t *testing.T) {
+		var (
+			gpuSupported = make(chan bool, 1)
+			msaa4x       atomic.Bool
+			surfaceOK    atomic.Bool
+			offscreenOK  atomic.Bool
+			readFailed   atomic.Bool
+		)
+		title := "nsgo-native-msaa4x"
+		app := func(cx *core.Scope) core.Node {
+			cx.SetTitle(title)
+			supported := cx.Env().SupportsGPU()
+			select {
+			case gpuSupported <- supported:
+			default:
+			}
+			if !supported {
+				return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(200)}}
+			}
+			var (
+				pipe     *gpu.Pipeline
+				rt       *gpu.RenderTarget
+				readSent bool
+			)
+			return core.View{
+				Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(200), Background: driver.RGB(0x112244)},
+				Children: []core.Node{
+					gpu.View(cx, gpu.ViewProps{
+						Style:       core.Style{Width: driver.Pt(200), Height: driver.Pt(200), Background: driver.RGB(0x112244)},
+						SampleCount: 4,
+						DepthFormat: gpu.FormatDepth24Plus,
+						OnError: func(err gpu.Error) {
+							t.Errorf("gpu.View OnError: %v", err)
+						},
+						OnReady: func(dev *gpu.Device) {
+							msaa4x.Store(dev.Features().MSAA4x)
+							if !dev.Features().MSAA4x {
+								t.Errorf("expected Features().MSAA4x == true on Linux OpenGL/GLES")
+								return
+							}
+							var err error
+							pipe, err = dev.CreatePipeline(cx, gpu.PipelineDesc{
+								Vertex:    gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+								Fragment:  gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+								Primitive: gpu.PrimitiveState{Topology: gpu.TopologyTriangleList},
+								DepthStencil: &gpu.DepthStencilState{
+									Format:       gpu.FormatDepth24Plus,
+									DepthWrite:   true,
+									DepthCompare: gpu.CompareLess,
+								},
+								Targets:     []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+								SampleCount: 4,
+							})
+							if err != nil {
+								t.Errorf("CreatePipeline(SampleCount: 4): %v", err)
+								return
+							}
+							rt, err = dev.CreateRenderTarget(cx, gpu.RenderTargetDesc{
+								Width:       32,
+								Height:      32,
+								ColorFormat: gpu.FormatRGBA8Unorm,
+								DepthFormat: gpu.FormatDepth24Plus,
+								SampleCount: 4,
+							})
+							if err != nil {
+								t.Errorf("CreateRenderTarget(SampleCount: 4): %v", err)
+								return
+							}
+						},
+						OnFrame: func(frame *gpu.Frame) {
+							if pipe == nil || rt == nil {
+								return
+							}
+							// Offscreen 4x MSAA pass resolving into rt.Resolve.
+							off := frame.BeginRenderPass(gpu.RenderPassDesc{
+								ColorAttachments: []gpu.ColorAttachment{{
+									Texture:       rt.Color,
+									ResolveTarget: rt.Resolve,
+									LoadOp:        gpu.LoadClear,
+									StoreOp:       gpu.StoreStore,
+									ClearColor:    core.RGB(0x00ff00),
+								}},
+								DepthStencil: &gpu.DepthStencilAttachment{
+									Texture:      rt.Depth,
+									DepthLoadOp:  gpu.LoadClear,
+									DepthStoreOp: gpu.StoreDiscard,
+									ClearDepth:   1.0,
+								},
+							})
+							off.SetPipeline(pipe)
+							off.Draw(3, 0)
+							off.End()
+
+							// Swapchain 4x MSAA pass.
+							pass := frame.BeginRenderPass(gpu.RenderPassDesc{})
+							pass.ClearColor(core.RGB(0x00ff00))
+							pass.ClearDepth(1.0)
+							pass.SetPipeline(pipe)
+							pass.Draw(3, 0)
+							pass.End()
+							frame.Submit()
+
+							if !readSent {
+								readSent = true
+								dev := frame.Device()
+								dev.ReadTexture(rt.Resolve, gpu.TextureRegion{Width: 32, Height: 32}, func(rgba []byte, err error) {
+									center := (16*32 + 16) * 4
+									if err != nil || len(rgba) != 32*32*4 || rgba[center] < 0xe0 || rgba[center+1] > 0x20 {
+										readFailed.Store(true)
+										return
+									}
+									offscreenOK.Store(true)
+								})
+								dev.ReadSurface(func(rgba []byte, err error) {
+									w, h := dev.SurfaceSize()
+									center := (h/2*w + w/2) * 4
+									if err != nil || center+4 > len(rgba) || rgba[center] < 0xe0 || rgba[center+1] > 0x20 {
+										readFailed.Store(true)
+										return
+									}
+									surfaceOK.Store(true)
+								})
+							}
+						},
+					}),
+				},
+			}
+		}
+
+		w := startTestWindow(t, app, Options{Title: title, Width: 200, Height: 200})
+		waitForTitle(t, w, title)
+		if !<-gpuSupported {
+			t.Skip("OpenGL 3.3 / ES 3.0 unavailable in this Linux environment")
+		}
+
+		// BGRA in waitPixels: red center triangle, green clear corner.
+		waitPixels(t, w, "red 4x MSAA triangle center on green background", func(p pixels) bool {
+			center := p.at(100, 100)
+			corner := p.at(10, 10)
+			return center[2] > 0xe0 && center[1] < 0x20 &&
+				corner[1] > 0xe0 && corner[2] < 0x20
+		})
+
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && (!offscreenOK.Load() || !surfaceOK.Load()) && !readFailed.Load() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if !msaa4x.Load() {
+			t.Errorf("expected MSAA4x == true")
+		}
+		if readFailed.Load() || !offscreenOK.Load() || !surfaceOK.Load() {
+			t.Errorf("MSAA readbacks failed: offscreenOK=%v surfaceOK=%v failed=%v", offscreenOK.Load(), surfaceOK.Load(), readFailed.Load())
+		}
+	})
+
+	t.Run("remount_and_ops_only_preserves_present", func(t *testing.T) {
+		var (
+			gpuSupported = make(chan bool, 1)
+			readyCount   atomic.Int32
+			sendOps      func()
+		)
+		title := "nsgo-native-remount"
+		app := func(cx *core.Scope) core.Node {
+			cx.SetTitle(title)
+			supported := cx.Env().SupportsGPU()
+			select {
+			case gpuSupported <- supported:
+			default:
+			}
+			if !supported {
+				return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(200)}}
+			}
+			samples := core.NewSignal(cx, 4)
+			var (
+				curDev *gpu.Device
+				curBuf *gpu.Buffer
+			)
+			sendOps = func() {
+				cx.Post(func() {
+					if curDev != nil && curBuf != nil && !curDev.IsLost() {
+						curDev.WriteBuffer(curBuf, 0, make([]byte, 16))
+						curDev.Submit(curDev.BeginEncoder().Finish())
+					}
+				})
+			}
+			return core.View{
+				Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(200), Background: driver.RGB(0x112244)},
+				Children: []core.Node{
+					core.Dynamic(func(scx *core.Scope) core.Node {
+						sc := samples.Get()
+						return gpu.View(scx, gpu.ViewProps{
+							Style:       core.Style{Width: driver.Pt(200), Height: driver.Pt(200), Background: driver.RGB(0x112244)},
+							SampleCount: sc,
+							DepthFormat: gpu.FormatDepth24Plus,
+							OnError: func(err gpu.Error) {
+								t.Errorf("remount gpu.View OnError (sc=%d): %v", sc, err)
+							},
+							OnReady: func(dev *gpu.Device) {
+								readyCount.Add(1)
+								if sc == 4 {
+									samples.Set(1)
+									return
+								}
+								pipe, err := dev.CreatePipeline(scx, gpu.PipelineDesc{
+									Vertex:    gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+									Fragment:  gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+									Primitive: gpu.PrimitiveState{Topology: gpu.TopologyTriangleList},
+									DepthStencil: &gpu.DepthStencilState{
+										Format:       gpu.FormatDepth24Plus,
+										DepthWrite:   true,
+										DepthCompare: gpu.CompareLess,
+									},
+									Targets:     []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+									SampleCount: 1,
+								})
+								if err != nil {
+									t.Errorf("remount CreatePipeline: %v", err)
+									return
+								}
+								buf, err := dev.CreateBuffer(scx, gpu.BufferDesc{
+									Usage: gpu.UsageUniform | gpu.UsageCopyDst,
+									Size:  64,
+								})
+								if err != nil {
+									t.Errorf("remount CreateBuffer: %v", err)
+									return
+								}
+								curDev, curBuf = dev, buf
+								scx.RequestAnimationFrame(func(time.Time) {
+									if scx.Disposed() || dev.IsLost() {
+										return
+									}
+									enc := dev.BeginEncoder()
+									pass := enc.BeginRenderPass(gpu.RenderPassDesc{
+										ColorAttachments: []gpu.ColorAttachment{{
+											LoadOp:     gpu.LoadClear,
+											StoreOp:    gpu.StoreStore,
+											ClearColor: core.RGB(0x00ff00),
+										}},
+										DepthStencil: &gpu.DepthStencilAttachment{
+											DepthLoadOp:  gpu.LoadClear,
+											DepthStoreOp: gpu.StoreDiscard,
+											ClearDepth:   1.0,
+										},
+									})
+									pass.SetPipeline(pipe)
+									pass.Draw(3, 0)
+									pass.End()
+									dev.Submit(enc.Finish())
+								})
+							},
+						})
+					}),
+				},
+			}
+		}
+
+		w := startTestWindow(t, app, Options{Title: title, Width: 200, Height: 200})
+		waitForTitle(t, w, title)
+		if !<-gpuSupported {
+			t.Skip("OpenGL 3.3 / ES 3.0 unavailable in this Linux environment")
+		}
+
+		waitPixels(t, w, "red triangle after remount from 4x to 1x", func(p pixels) bool {
+			center := p.at(100, 100)
+			corner := p.at(10, 10)
+			return center[2] > 0xe0 && center[1] < 0x20 &&
+				corner[1] > 0xe0 && corner[2] < 0x20
+		})
+		if readyCount.Load() < 2 {
+			t.Fatalf("readyCount = %d, want >= 2 after remount", readyCount.Load())
+		}
+
+		// Submit a resource-only frame after presenting; GTK 4 must keep the rendered frame rather than wiping it to the view background.
+		sendOps()
+		time.Sleep(200 * time.Millisecond)
+		p := w.surfacePixels(t)
+		center := p.at(100, 100)
+		if center[2] < 0xe0 || center[1] > 0x20 {
+			t.Fatalf("ops-only frame wiped presented framebuffer: center BGRA = %v, want red", center)
+		}
+	})
+}

@@ -44,7 +44,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 	if colorFormat == FormatUndefined {
 		colorFormat = FormatRGBA8Unorm
 	}
-	if sampleCount <= 0 {
+	if sampleCount != 4 || !features.MSAA4x {
 		sampleCount = 1
 	}
 	fif := driver.NormalizeFramesInFlight(framesInFlight)

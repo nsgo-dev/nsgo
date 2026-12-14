@@ -31,6 +31,7 @@ type headlessGPU struct {
 	dpy, ctx, pbuffer uintptr
 	gl                *glGPUContext
 	fbo, color, depth uint32
+	msaa              glSwapchainMSAA
 	width, height     int32
 }
 
@@ -240,7 +241,9 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 		lim.MaxTextureDimension3D = uint32(max3D)
 	}
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
+	msaa4x := hasGLRenderbufferFuncs() && glSupportsMSAA4x(api)
 	feat := driver.GPUFeatures{
+		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,
 		TextureCompressionBC:   bc,
@@ -258,7 +261,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 	if importer != nil {
 		h.gl.importer = importer
 	}
-	if err := h.makeSurface(cfg.DepthFormat); err != nil {
+	if err := h.makeSurface(cfg); err != nil {
 		return err
 	}
 	h.ready = &driver.GPUEvent{
@@ -291,8 +294,9 @@ func (h *headlessGPU) chooseConfig(api uint32, renderable int32) (uintptr, bool)
 	return config, true
 }
 
-// makeSurface makes the framebuffer passes that target the surface draw into: an RGBA8 color texture and, with a depth format, a depth texture.
-func (h *headlessGPU) makeSurface(depth driver.GPUTextureFormat) error {
+// makeSurface makes the framebuffer passes that target the surface draw into: an RGBA8 color texture and, with a depth format, a depth texture, plus a 4x MSAA renderbuffer FBO when SampleCount == 4.
+func (h *headlessGPU) makeSurface(cfg driver.GPUViewConfig) error {
+	depth := cfg.DepthFormat
 	gl := h.gl.gl
 	texture := func(format driver.GPUTextureFormat) uint32 {
 		internalFmt, pixelFmt, pixelType, _, _ := glTextureFormatInfo(format)
@@ -319,6 +323,10 @@ func (h *headlessGPU) makeSurface(depth driver.GPUTextureFormat) error {
 	if status := gl.CheckFramebufferStatus(gpuGLFramebuffer); status != gpuGLFramebufferComplete {
 		return fmt.Errorf("OpenGL could not make the %dx%d surface (framebuffer status %#x)", h.width, h.height, status)
 	}
+	if cfg.SampleCount == 4 && h.gl.features.MSAA4x {
+		_ = h.msaa.ensure(gl, h.width, h.height, 4, driver.GPUFormatRGBA8Unorm, depth)
+		gl.BindFramebuffer(gpuGLFramebuffer, h.fbo)
+	}
 	return nil
 }
 
@@ -326,6 +334,7 @@ func (h *headlessGPU) makeSurface(depth driver.GPUTextureFormat) error {
 func (h *headlessGPU) stop() {
 	if h.gl != nil {
 		gl := h.gl.gl
+		h.msaa.release(gl)
 		h.gl.destroyAll()
 		if h.fbo != 0 {
 			gl.DeleteFramebuffer(h.fbo)
@@ -378,7 +387,11 @@ func (h *headlessGPU) run(frame driver.GPUFrame) {
 	if frame.Generation != 0 && frame.Generation != h.gl.generation {
 		return
 	}
-	readbacks, errs := h.gl.executeFrame(frame, h.fbo, h.width, h.height)
+	drawFBO := h.fbo
+	if h.msaa.fbo != 0 {
+		drawFBO = h.msaa.fbo
+	}
+	readbacks, errs := h.gl.executeFrameResolved(frame, drawFBO, h.fbo, h.width, h.height)
 	for _, e := range errs {
 		h.emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: h.gl.generation, ErrorCode: e.code, Message: e.message})
 	}

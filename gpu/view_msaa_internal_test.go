@@ -1,0 +1,153 @@
+package gpu
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+const testViewMSAAWGSL = `
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+
+func TestViewSampleCountFallbackWithoutMSAA4x(t *testing.T) {
+	mod := MustCompileWGSL(testViewMSAAWGSL)
+
+	for _, tc := range []struct {
+		name        string
+		reqSamples  int
+		msaa4x      bool
+		wantSamples int
+	}{
+		{name: "4x_without_msaa_falls_back_to_1", reqSamples: 4, msaa4x: false, wantSamples: 1},
+		{name: "4x_with_msaa_stays_4", reqSamples: 4, msaa4x: true, wantSamples: 4},
+		{name: "1x_without_msaa_stays_1", reqSamples: 1, msaa4x: false, wantSamples: 1},
+		{name: "0_defaults_to_1", reqSamples: 0, msaa4x: true, wantSamples: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				readyDev  *Device
+				gotErrors []Error
+			)
+			cx := core.NewRoot(core.RootOptions{})
+			defer cx.Dispose()
+			tree := core.NewTree(cx, nil)
+			tree.SetEnvironment(core.Environment{GPU: true})
+
+			node := View(cx, ViewProps{
+				SampleCount: tc.reqSamples,
+				DepthFormat: FormatDepth24Plus,
+				OnReady: func(dev *Device) {
+					readyDev = dev
+				},
+				OnError: func(err Error) {
+					gotErrors = append(gotErrors, err)
+				},
+			})
+			gv, ok := node.(core.GPUView)
+			if !ok {
+				t.Fatalf("View returned %T, want core.GPUView", node)
+			}
+			gv.OnEvent(&driver.GPUEvent{
+				Kind:              driver.GPUEventDeviceReady,
+				Generation:        1,
+				Width:             64,
+				Height:            64,
+				SurfaceFormat:     driver.GPUFormatRGBA8Unorm,
+				SurfaceColorSpace: driver.GPUColorSpaceSRGB,
+				Limits:            driver.DefaultGPULimits(),
+				Features: driver.GPUFeatures{
+					MSAA4x:       tc.msaa4x,
+					Depth32Float: true,
+				},
+			})
+			if readyDev == nil {
+				t.Fatal("OnReady did not fire")
+			}
+			if readyDev.surfaceSamples != tc.wantSamples {
+				t.Fatalf("dev.surfaceSamples = %d, want %d", readyDev.surfaceSamples, tc.wantSamples)
+			}
+
+			if !tc.msaa4x {
+				if _, err := readyDev.CreatePipeline(cx, PipelineDesc{
+					Vertex:      ShaderStage{Module: mod, EntryPoint: "vs_main"},
+					Fragment:    ShaderStage{Module: mod, EntryPoint: "fs_main"},
+					Targets:     []ColorTargetState{{Format: readyDev.SurfaceFormat()}},
+					SampleCount: 4,
+				}); !errors.Is(err, ErrUnsupported) {
+					t.Fatalf("CreatePipeline(SampleCount: 4) without MSAA4x = %v, want ErrUnsupported", err)
+				}
+			}
+
+			pipe, err := readyDev.CreatePipeline(cx, PipelineDesc{
+				Label:    "swapchain-pipe",
+				Vertex:   ShaderStage{Module: mod, EntryPoint: "vs_main"},
+				Fragment: ShaderStage{Module: mod, EntryPoint: "fs_main"},
+				DepthStencil: &DepthStencilState{
+					Format:       FormatDepth24Plus,
+					DepthWrite:   true,
+					DepthCompare: CompareLess,
+				},
+				Targets:     []ColorTargetState{{Format: readyDev.SurfaceFormat()}},
+				SampleCount: tc.wantSamples,
+			})
+			if err != nil {
+				t.Fatalf("CreatePipeline(SampleCount: %d) failed: %v", tc.wantSamples, err)
+			}
+
+			var submitted []driver.GPUFrame
+			readyDev.submitFn = func(f driver.GPUFrame) {
+				submitted = append(submitted, f)
+				if f.OnComplete != nil {
+					f.OnComplete()
+				}
+			}
+			enc := readyDev.BeginEncoder()
+			pass := enc.BeginRenderPass(RenderPassDesc{})
+			pass.SetPipeline(pipe)
+			pass.Draw(3, 0)
+			pass.End()
+			readyDev.Submit(enc.Finish())
+
+			if len(gotErrors) != 0 {
+				t.Fatalf("unexpected OnError after swapchain draw: %+v", gotErrors)
+			}
+			var drew bool
+			for _, f := range submitted {
+				for _, p := range f.Passes {
+					for _, cmd := range p.Commands {
+						if cmd.Kind == driver.GPUCmdDraw {
+							drew = true
+						}
+					}
+				}
+			}
+			if !drew {
+				t.Fatal("expected swapchain render pass to record GPUCmdDraw")
+			}
+		})
+	}
+}
+
+func TestSoftwareRendererSampleCountFallbackWithoutMSAA4x(t *testing.T) {
+	sr := newSoftwareRenderer(8, 8, FormatRGBA8Unorm, FormatUndefined, 4, Features{MSAA4x: false}, DefaultFramesInFlight)
+	if sr.Device().surfaceSamples != 1 {
+		t.Fatalf("surfaceSamples = %d, want 1 when Features.MSAA4x is false", sr.Device().surfaceSamples)
+	}
+}

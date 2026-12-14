@@ -72,22 +72,41 @@ type mockTexUpload struct {
 	isPBO  bool
 }
 
+type mockRenderbuffer struct {
+	samples        int32
+	internalFormat uint32
+	width, height  int32
+}
+
+type mockBlitCall struct {
+	readFBO, drawFBO uint32
+	srcX0, srcY0     int32
+	srcX1, srcY1     int32
+	dstX0, dstY0     int32
+	dstX1, dstY1     int32
+	mask, filter     uint32
+	scissorEnabled   bool
+}
+
 type mockGL struct {
 	nextID uint32
 
-	liveBuffers  map[uint32][]byte
-	liveTextures map[uint32]uint32 // glID -> target
-	liveSamplers map[uint32]map[uint32]int32
-	liveVAOs     map[uint32]bool
-	liveShaders  map[uint32]string
-	livePrograms map[uint32]bool
-	liveFBOs     map[uint32]bool
+	liveBuffers       map[uint32][]byte
+	liveTextures      map[uint32]uint32 // glID -> target
+	liveRenderbuffers map[uint32]mockRenderbuffer
+	liveSamplers      map[uint32]map[uint32]int32
+	liveVAOs          map[uint32]bool
+	liveShaders       map[uint32]string
+	livePrograms      map[uint32]bool
+	liveFBOs          map[uint32]bool
 
 	failShaderKind uint32
 	failLink       bool
 	fboStatus      uint32
+	maxSamples     int32
 
 	boundBuffers   map[uint32]uint32
+	boundRB        uint32
 	boundVAO       uint32
 	boundProg      uint32
 	boundFBO       uint32
@@ -126,9 +145,11 @@ type mockGL struct {
 	drawCalls          []mockDrawCall
 	copyBufCalls       int
 	blitCalls          int
+	blitRecords        []mockBlitCall
 	blitScissorEnabled []bool
 	execLog            []string
 	readPixelsCalls    [][4]int32
+	readPixelsFBOs     []uint32
 	readPixelsTypes    [][2]uint32 // each ReadPixels call's format and type
 	readPixelsSource   []byte
 	eglImageTargets    []uintptr
@@ -136,21 +157,23 @@ type mockGL struct {
 
 func newMockGL() *mockGL {
 	return &mockGL{
-		liveBuffers:     map[uint32][]byte{},
-		liveTextures:    map[uint32]uint32{},
-		liveSamplers:    map[uint32]map[uint32]int32{},
-		liveVAOs:        map[uint32]bool{},
-		liveShaders:     map[uint32]string{},
-		livePrograms:    map[uint32]bool{},
-		liveFBOs:        map[uint32]bool{},
-		fboStatus:       gpuGLFramebufferComplete,
-		boundBuffers:    map[uint32]uint32{},
-		boundTextures:   map[uint32]uint32{},
-		boundSamplers:   map[uint32]uint32{},
-		enabledCaps:     map[uint32]bool{},
-		fboAttachments:  map[[2]uint32]uint32{},
-		ubBlockBindings: map[string]uint32{},
-		samplerUniforms: map[string]int32{},
+		liveBuffers:       map[uint32][]byte{},
+		liveTextures:      map[uint32]uint32{},
+		liveRenderbuffers: map[uint32]mockRenderbuffer{},
+		liveSamplers:      map[uint32]map[uint32]int32{},
+		liveVAOs:          map[uint32]bool{},
+		liveShaders:       map[uint32]string{},
+		livePrograms:      map[uint32]bool{},
+		liveFBOs:          map[uint32]bool{},
+		fboStatus:         gpuGLFramebufferComplete,
+		maxSamples:        4,
+		boundBuffers:      map[uint32]uint32{},
+		boundTextures:     map[uint32]uint32{},
+		boundSamplers:     map[uint32]uint32{},
+		enabledCaps:       map[uint32]bool{},
+		fboAttachments:    map[[2]uint32]uint32{},
+		ubBlockBindings:   map[string]uint32{},
+		samplerUniforms:   map[string]int32{},
 	}
 }
 
@@ -406,16 +429,50 @@ func (m *mockGL) FramebufferTexture2D(target, attachment, texTarget, texture uin
 func (m *mockGL) FramebufferTextureLayer(target, attachment, texture uint32, level, layer int32) {
 	m.FramebufferTexture2D(target, attachment, gpuGLTexture2DArray, texture, level)
 }
+func (m *mockGL) GenRenderbuffer() uint32 {
+	id := m.alloc()
+	m.liveRenderbuffers[id] = mockRenderbuffer{}
+	return id
+}
+func (m *mockGL) DeleteRenderbuffer(id uint32)       { delete(m.liveRenderbuffers, id) }
+func (m *mockGL) BindRenderbuffer(target, id uint32) { m.boundRB = id }
+func (m *mockGL) RenderbufferStorageMultisample(target uint32, samples int32, internalFormat uint32, width, height int32) {
+	if m.boundRB != 0 {
+		m.liveRenderbuffers[m.boundRB] = mockRenderbuffer{
+			samples:        samples,
+			internalFormat: internalFormat,
+			width:          width,
+			height:         height,
+		}
+	}
+}
+func (m *mockGL) FramebufferRenderbuffer(target, attachment, renderbufferTarget, renderbuffer uint32) {
+	fbo := m.boundFBO
+	if target == gpuGLReadFramebuffer {
+		fbo = m.boundReadFBO
+	} else if target == gpuGLDrawFramebuffer {
+		fbo = m.boundDrawFBO
+	}
+	m.fboAttachments[[2]uint32{fbo, attachment}] = renderbuffer
+}
 func (m *mockGL) DrawBuffers(bufs []uint32)            { m.drawBufs = append([]uint32(nil), bufs...) }
 func (m *mockGL) CheckFramebufferStatus(uint32) uint32 { return m.fboStatus }
 func (m *mockGL) BlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1 int32, mask, filter uint32) {
 	m.blitCalls++
-	m.blitScissorEnabled = append(m.blitScissorEnabled, m.enabledCaps[gpuGLScissorTest])
+	sc := m.enabledCaps[gpuGLScissorTest]
+	m.blitScissorEnabled = append(m.blitScissorEnabled, sc)
+	m.blitRecords = append(m.blitRecords, mockBlitCall{
+		readFBO: m.boundReadFBO, drawFBO: m.boundDrawFBO,
+		srcX0: srcX0, srcY0: srcY0, srcX1: srcX1, srcY1: srcY1,
+		dstX0: dstX0, dstY0: dstY0, dstX1: dstX1, dstY1: dstY1,
+		mask: mask, filter: filter, scissorEnabled: sc,
+	})
 	m.execLog = append(m.execLog, "blit")
 }
 func (m *mockGL) ReadBuffer(uint32) {}
 func (m *mockGL) ReadPixels(x, y, width, height int32, format, typ uint32, dst []byte) {
 	m.readPixelsCalls = append(m.readPixelsCalls, [4]int32{x, y, width, height})
+	m.readPixelsFBOs = append(m.readPixelsFBOs, m.boundReadFBO)
 	m.readPixelsTypes = append(m.readPixelsTypes, [2]uint32{format, typ})
 	if len(m.readPixelsSource) >= len(dst) {
 		copy(dst, m.readPixelsSource[:len(dst)])
@@ -499,8 +556,13 @@ func (m *mockGL) DrawElementsIndirect(mode uint32, typ uint32, offset uintptr) {
 	})
 }
 
-func (m *mockGL) GetIntegerv(uint32) int32 { return 0 }
-func (m *mockGL) GetError() uint32         { return 0 }
+func (m *mockGL) GetIntegerv(pname uint32) int32 {
+	if pname == gpuGLMaxSamples {
+		return m.maxSamples
+	}
+	return 0
+}
+func (m *mockGL) GetError() uint32 { return 0 }
 
 const testTexturedLitWGSL = `
 struct Frame {
@@ -1741,5 +1803,290 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 	}
 	if len(gl.shaderSources) != 2 || gl.loadedCalls != 2 || gl.savedCalls != 2 {
 		t.Fatalf("fallback stats: shaders=%d loaded=%d saved=%d", len(gl.shaderSources), gl.loadedCalls, gl.savedCalls)
+	}
+}
+
+func TestGLSupportsMSAA4xQuery(t *testing.T) {
+	gl := newMockGL()
+	gl.maxSamples = 4
+	if !glSupportsMSAA4x(gl) {
+		t.Fatal("glSupportsMSAA4x = false for GL_MAX_SAMPLES=4, want true")
+	}
+	gl.maxSamples = 8
+	if !glSupportsMSAA4x(gl) {
+		t.Fatal("glSupportsMSAA4x = false for GL_MAX_SAMPLES=8, want true")
+	}
+	gl.maxSamples = 2
+	if glSupportsMSAA4x(gl) {
+		t.Fatal("glSupportsMSAA4x = true for GL_MAX_SAMPLES=2, want false")
+	}
+	gl.maxSamples = 0
+	if glSupportsMSAA4x(gl) {
+		t.Fatal("glSupportsMSAA4x = true for GL_MAX_SAMPLES=0, want false")
+	}
+	if glSupportsMSAA4x(nil) {
+		t.Fatal("glSupportsMSAA4x(nil) = true, want false")
+	}
+}
+
+func TestGLSwapchainMSAA4xResolveAndReadback(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{
+		MSAA4x:       true,
+		Depth32Float: true,
+	})
+	var msaa glSwapchainMSAA
+	fbo := msaa.ensure(gl, 64, 48, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatDepth24Plus)
+	if fbo == 0 {
+		t.Fatal("msaa.ensure returned 0")
+	}
+	colorRB, ok := gl.liveRenderbuffers[msaa.colorRB]
+	if !ok || colorRB.samples != 4 || colorRB.internalFormat != gpuGLRGBA8 || colorRB.width != 64 || colorRB.height != 48 {
+		t.Fatalf("colorRB = %+v (ok=%v), want 4x RGBA8 64x48", colorRB, ok)
+	}
+	depthRB, ok := gl.liveRenderbuffers[msaa.depthRB]
+	if !ok || depthRB.samples != 4 || depthRB.internalFormat != gpuGLDepthComponent24 || depthRB.width != 64 || depthRB.height != 48 {
+		t.Fatalf("depthRB = %+v (ok=%v), want 4x DEPTH24 64x48", depthRB, ok)
+	}
+	// Calling ensure with unchanged dimensions reuses the FBO without reallocating.
+	if again := msaa.ensure(gl, 64, 48, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatDepth24Plus); again != fbo {
+		t.Fatalf("ensure reused FBO = %d, want %d", again, fbo)
+	}
+
+	// Execute a swapchain pass with a scissor enabled and a ReadSurface op:
+	// the pass must render into msaa.fbo, resolve-blit to defaultFBO (99) with
+	// scissor disabled, and ReadPixels must read from single-sampled defaultFBO (99).
+	const defaultFBO = 99
+	gl.readPixelsSource = make([]byte, 4*4*4)
+	rbs, errs := ctx.executeFrameResolved(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{{
+			Kind:            driver.GPUOpReadTexture,
+			ReadbackID:      7,
+			ReadbackSurface: true,
+			ReadbackRegion:  driver.GPUTextureRegion{Width: 4, Height: 4},
+		}},
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{
+				LoadOp:     driver.GPULoadClear,
+				StoreOp:    driver.GPUStoreStore,
+				ClearColor: driver.RGB(0x112233),
+			}},
+			DepthStencil: &driver.GPUDepthStencilAttachment{
+				DepthLoadOp:  driver.GPULoadClear,
+				DepthStoreOp: driver.GPUStoreDiscard,
+				ClearDepth:   1.0,
+			},
+			Commands: []driver.GPUCommand{{
+				Kind: driver.GPUCmdSetScissor, I0: 2, I1: 2, I2: 10, I3: 10,
+			}},
+		}},
+	}, fbo, defaultFBO, 64, 48)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %+v", errs)
+	}
+	if len(gl.blitRecords) != 1 {
+		t.Fatalf("blitCalls = %d, want 1", len(gl.blitRecords))
+	}
+	bl := gl.blitRecords[0]
+	if bl.readFBO != fbo || bl.drawFBO != defaultFBO || bl.srcX1 != 64 || bl.srcY1 != 48 || bl.dstX1 != 64 || bl.dstY1 != 48 || bl.mask != gpuGLColorBufferBit || bl.filter != gpuGLNearest || bl.scissorEnabled {
+		t.Fatalf("resolve blit = %+v, want read=%d draw=%d 64x48 color nearest scissor=false", bl, fbo, defaultFBO)
+	}
+	if len(rbs) != 1 || rbs[0].errMsg != "" {
+		t.Fatalf("readbacks = %+v, want 1 clean readback", rbs)
+	}
+	if len(gl.readPixelsFBOs) != 1 || gl.readPixelsFBOs[0] != defaultFBO {
+		t.Fatalf("readPixelsFBOs = %v, want [%d]", gl.readPixelsFBOs, defaultFBO)
+	}
+
+	// Resizing recreates the FBO and deletes the previous FBO & renderbuffers.
+	resized := msaa.ensure(gl, 128, 96, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatDepth24PlusStencil8)
+	if resized == 0 || resized == fbo {
+		t.Fatalf("resized FBO = %d, want fresh FBO != %d", resized, fbo)
+	}
+	if gl.liveFBOs[fbo] {
+		t.Fatalf("old MSAA FBO %d leaked after resize", fbo)
+	}
+	if len(gl.liveRenderbuffers) != 2 {
+		t.Fatalf("liveRenderbuffers = %d, want 2 after resize", len(gl.liveRenderbuffers))
+	}
+
+	// Incomplete FBO cleans up without leaking objects.
+	gl.fboStatus = 0x8CD6 // GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT
+	if bad := msaa.ensure(gl, 256, 256, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatDepth24Plus); bad != 0 {
+		t.Fatalf("incomplete FBO returned %d, want 0", bad)
+	}
+	if len(gl.liveFBOs) != 0 || len(gl.liveRenderbuffers) != 0 {
+		t.Fatalf("incomplete FBO leaked resources: fbos=%d rbs=%d", len(gl.liveFBOs), len(gl.liveRenderbuffers))
+	}
+
+	msaa.release(gl)
+	ctx.destroyAll()
+}
+
+func TestGLOffscreenMSAA4xRenderTargetAndResolve(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{
+		MSAA4x:       true,
+		Depth32Float: true,
+	})
+
+	_, errs := ctx.executeFrame(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{
+				Kind: driver.GPUOpCreateTexture,
+				ID:   1,
+				Texture: &driver.GPUTextureDesc{
+					Dimension:   driver.GPUDim2D,
+					Width:       32,
+					Height:      24,
+					SampleCount: 4,
+					Format:      driver.GPUFormatRGBA8Unorm,
+					Usage:       driver.GPUTextureRenderAttachment,
+				},
+			},
+			{
+				Kind: driver.GPUOpCreateTexture,
+				ID:   2,
+				Texture: &driver.GPUTextureDesc{
+					Dimension:   driver.GPUDim2D,
+					Width:       32,
+					Height:      24,
+					SampleCount: 1,
+					Format:      driver.GPUFormatRGBA8Unorm,
+					Usage:       driver.GPUTextureRenderAttachment | driver.GPUTextureSampled | driver.GPUTextureCopySrc,
+				},
+			},
+			{
+				Kind: driver.GPUOpCreateTexture,
+				ID:   3,
+				Texture: &driver.GPUTextureDesc{
+					Dimension:   driver.GPUDim2D,
+					Width:       32,
+					Height:      24,
+					SampleCount: 4,
+					Format:      driver.GPUFormatDepth24Plus,
+					Usage:       driver.GPUTextureRenderAttachment,
+				},
+			},
+		},
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{
+				Texture:       1,
+				ResolveTarget: 2,
+				LoadOp:        driver.GPULoadClear,
+				StoreOp:       driver.GPUStoreStore,
+				ClearColor:    driver.RGB(0x4488cc),
+			}},
+			DepthStencil: &driver.GPUDepthStencilAttachment{
+				Texture:      3,
+				DepthLoadOp:  driver.GPULoadClear,
+				DepthStoreOp: driver.GPUStoreDiscard,
+				ClearDepth:   1.0,
+			},
+			Commands: []driver.GPUCommand{{
+				Kind: driver.GPUCmdSetScissor, I0: 1, I1: 1, I2: 8, I3: 8,
+			}},
+		}},
+	}, 0, 64, 64)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %+v", errs)
+	}
+
+	msaaColor := ctx.textures[1]
+	resolveTex := ctx.textures[2]
+	msaaDepth := ctx.textures[3]
+	if !msaaColor.isRB || msaaColor.sampleCount != 4 || !msaaDepth.isRB || msaaDepth.sampleCount != 4 {
+		t.Fatalf("expected MSAA color and depth to use 4x renderbuffers: color=%+v depth=%+v", msaaColor, msaaDepth)
+	}
+	if resolveTex.isRB || !resolveTex.rendered {
+		t.Fatalf("expected resolve texture to be single-sampled texture with rendered=true: %+v", resolveTex)
+	}
+	if len(gl.liveRenderbuffers) != 2 || len(gl.liveTextures) != 1 {
+		t.Fatalf("liveRenderbuffers=%d liveTextures=%d, want 2 and 1", len(gl.liveRenderbuffers), len(gl.liveTextures))
+	}
+	if len(gl.blitRecords) != 1 {
+		t.Fatalf("blitCalls = %d, want 1 resolve blit", len(gl.blitRecords))
+	}
+	bl := gl.blitRecords[0]
+	if bl.srcX1 != 32 || bl.srcY1 != 24 || bl.dstX1 != 32 || bl.dstY1 != 24 || bl.mask != gpuGLColorBufferBit || bl.filter != gpuGLNearest || bl.scissorEnabled {
+		t.Fatalf("offscreen resolve blit = %+v, want 32x24 color nearest scissor=false", bl)
+	}
+
+	// Standalone ResolveTexture pass (LoadLoad, no draws) also performs a resolve blit.
+	_, errs = ctx.executeFrame(driver.GPUFrame{
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{
+				Texture:       1,
+				ResolveTarget: 2,
+				LoadOp:        driver.GPULoadLoad,
+				StoreOp:       driver.GPUStoreStore,
+			}},
+		}},
+	}, 0, 64, 64)
+	if len(errs) != 0 {
+		t.Fatalf("standalone resolve errors: %+v", errs)
+	}
+	if len(gl.blitRecords) != 2 {
+		t.Fatalf("blitCalls after standalone resolve = %d, want 2", len(gl.blitRecords))
+	}
+
+	// Direct readback of a multisampled texture reports an error rather than issuing invalid glReadPixels.
+	rbs, _ := ctx.executeFrame(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{{
+			Kind:           driver.GPUOpReadTexture,
+			ID:             1,
+			ReadbackID:     9,
+			ReadbackRegion: driver.GPUTextureRegion{Width: 4, Height: 4},
+		}},
+	}, 0, 64, 64)
+	if len(rbs) != 1 || rbs[0].errMsg == "" {
+		t.Fatalf("expected readback error on MSAA renderbuffer, got %+v", rbs)
+	}
+
+	// destroyAll deletes all MSAA renderbuffers and textures cleanly.
+	ctx.destroyAll()
+	if len(gl.liveRenderbuffers) != 0 || len(gl.liveTextures) != 0 || len(gl.liveFBOs) != 0 {
+		t.Fatalf("destroyAll leaked objects: rbs=%d texs=%d fbos=%d", len(gl.liveRenderbuffers), len(gl.liveTextures), len(gl.liveFBOs))
+	}
+}
+
+func TestGLUnsupportedMSAA4xRejected(t *testing.T) {
+	gl := newMockGL()
+	gl.maxSamples = 1
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{MSAA4x: false})
+
+	_, errs := ctx.executeFrame(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{
+				Kind: driver.GPUOpCreateTexture,
+				ID:   1,
+				Texture: &driver.GPUTextureDesc{
+					Dimension:   driver.GPUDim2D,
+					Width:       16,
+					Height:      16,
+					SampleCount: 4,
+					Format:      driver.GPUFormatRGBA8Unorm,
+					Usage:       driver.GPUTextureRenderAttachment,
+				},
+			},
+			{
+				Kind: driver.GPUOpCreatePipeline,
+				ID:   2,
+				Pipeline: &driver.GPUPipelineDesc{
+					SampleCount: 4,
+				},
+			},
+		},
+	}, 0, 32, 32)
+	if len(errs) != 2 {
+		t.Fatalf("expected 2 unsupported errors, got %+v", errs)
+	}
+	for i, e := range errs {
+		if e.code != driver.GPUErrorUnsupported {
+			t.Errorf("err[%d].code = %v, want GPUErrorUnsupported", i, e.code)
+		}
+	}
+	if len(gl.liveRenderbuffers) != 0 {
+		t.Fatalf("expected 0 renderbuffers allocated when MSAA4x is unsupported, got %d", len(gl.liveRenderbuffers))
 	}
 }
