@@ -42,17 +42,18 @@ type Scope struct {
 	next   *Scope
 	// keyMark is the Tree.keyMarks round that wants this scope's key place
 	// (keyPlacesOf), so the walk tells it apart without a map.
-	keyMark  uint64
-	cleanups []*cleanup
-	removed  int // how many in cleanups cleanup.remove left as holes, so the rest keep their order
-	timerMu  sync.Mutex
-	timers   map[*afterTimer]struct{}
-	values   map[any]any
-	catch    func(error)
-	ctx      context.Context
-	cancel   context.CancelFunc
-	work     *workObserver
-	comp     *computation // set when the scope is a computation's
+	keyMark    uint64
+	cleanups   []*cleanup
+	removed    int // how many in cleanups cleanup.remove left as holes, so the rest keep their order
+	timerMu    sync.Mutex
+	timers     map[*afterTimer]struct{}
+	timerCount atomic.Int32
+	values     map[any]any
+	catch      func(error)
+	ctx        context.Context
+	cancel     context.CancelFunc
+	work       *workObserver
+	comp       *computation // set when the scope is a computation's
 	// surf is the tree of the window the scope is in, inherited by what
 	// it owns; nil leaves it the graph's first.
 	surf *Tree
@@ -88,6 +89,13 @@ func (rt *runtime) unpark(p *parking) {
 	}
 	for _, c := range p.deferred {
 		if !c.Disposed() && c.state != clean {
+			if c.canSleep() {
+				c.unlink()
+				c.state = dirty
+				c.notifyNeeded = false
+				c.clearPendingCause()
+				continue
+			}
 			rt.enqueue(c)
 		}
 	}
@@ -309,6 +317,7 @@ type runtime struct {
 
 	owner        *Scope       // the owner of what running code creates
 	observer     *computation // the computation reads subscribe
+	runSeq       uint64       // monotonic sequence assigned to each computation.run()
 	cleanupDepth int          // nested cleanups run immediately during or after final disposal
 	batch        int
 	flushing     bool
@@ -654,6 +663,7 @@ func (c *computation) clearOnDispose() {
 	c.sources = nil
 	if c.subs != nil && len(c.subs.list) == 0 {
 		c.subs.list = nil
+		c.subs.lastObs = nil
 	}
 }
 
@@ -819,13 +829,19 @@ func (o *Scope) addTimer(t *afterTimer) {
 		o.timers = make(map[*afterTimer]struct{})
 	}
 	o.timers[t] = struct{}{}
+	o.timerCount.Store(int32(len(o.timers)))
 	o.timerMu.Unlock()
 }
 
 func (o *Scope) removeTimer(t *afterTimer) {
 	o.timerMu.Lock()
 	delete(o.timers, t)
+	o.timerCount.Store(int32(len(o.timers)))
 	o.timerMu.Unlock()
+}
+
+func (o *Scope) hasTimers() bool {
+	return o.timerCount.Load() > 0
 }
 
 // stopTimers stops the timers the owner has pending, those whose call waits in the post queue included.
@@ -836,6 +852,7 @@ func (o *Scope) stopTimers() {
 		timers = append(timers, t)
 	}
 	o.timers = nil
+	o.timerCount.Store(0)
 	o.timerMu.Unlock()
 	for _, t := range timers {
 		t.stop()
@@ -941,6 +958,24 @@ func (cx *Scope) renderEffect(fn func()) *computation {
 	}
 	c.effect = fn
 	c.run()
+	if !c.Disposed() &&
+		len(c.sources) == 0 &&
+		c.first == nil &&
+		len(c.cleanups) == 0 &&
+		!c.hasTimers() &&
+		c.values == nil &&
+		c.catch == nil &&
+		c.ctx == nil &&
+		c.work == nil &&
+		c.park == nil {
+		c.unlinkFromSiblings()
+		c.disposed.Store(true)
+		c.clearOnDispose()
+		if devtools.Available && c.rt.dev != nil {
+			c.rt.dev.forget(&c.Scope)
+		}
+		c.parent = nil
+	}
 	return c
 }
 
@@ -1086,8 +1121,11 @@ type computation struct {
 	// notifyNeeded is set on a non-clean memo whose downstream reader was
 	// dropped when a flush aborted, so the next write still marks its readers.
 	notifyNeeded bool
+	running      bool
 	flushRuns    uint32
 	flushGen     uint64
+	runSeq       uint64
+	sourcePos    int
 	// sources are what c read, each with c's index in the source's
 	// readers, so unlinking takes constant time however many read it.
 	sources []sourceLink
@@ -1110,16 +1148,43 @@ func newComputation(owner *Scope, kind compKind, fn func() bool) *computation {
 	return c
 }
 
-func (c *computation) unlink() {
-	for _, s := range c.sources {
+func (c *computation) swapSources(i, j int) {
+	si, sj := c.sources[i], c.sources[j]
+	c.sources[i], c.sources[j] = sj, si
+	si.src.readers().list[si.at].at = j
+	sj.src.readers().list[sj.at].at = i
+}
+
+func (c *computation) unlinkTail(from int) {
+	if from >= len(c.sources) {
+		return
+	}
+	for i := from; i < len(c.sources); i++ {
+		s := c.sources[i]
 		s.src.readers().remove(s.at)
 	}
-	clear(c.sources)
-	c.sources = c.sources[:0]
+	clear(c.sources[from:])
+	c.sources = c.sources[:from]
+}
+
+func (c *computation) unlink() {
+	c.unlinkTail(0)
+}
+
+func (c *computation) canSleep() bool {
+	return !c.running && c.subs != nil && len(c.subs.list) == 0 &&
+		c.first == nil && len(c.cleanups) == 0 && !c.hasTimers()
 }
 
 func (c *computation) mark(s compState) {
 	if c.Disposed() {
+		return
+	}
+	if c.canSleep() {
+		c.unlink()
+		c.state = dirty
+		c.notifyNeeded = false
+		c.clearPendingCause()
 		return
 	}
 	c.rt.noteMarked(c)
@@ -1133,8 +1198,12 @@ func (c *computation) mark(s compState) {
 		return
 	}
 	if c.subs != nil {
-		for _, r := range c.subs.list {
-			r.c.mark(check)
+		c.subs.notify(check)
+		if c.canSleep() {
+			c.unlink()
+			c.state = dirty
+			c.notifyNeeded = false
+			c.clearPendingCause()
 		}
 		return
 	}
@@ -1147,8 +1216,11 @@ func (c *computation) update() {
 		return
 	}
 	if c.state == check {
-		for _, s := range c.sources {
-			s.src.refresh()
+		for i := 0; i < len(c.sources); i++ {
+			c.sources[i].src.refresh()
+			if c.Disposed() {
+				return
+			}
 			if c.state == dirty {
 				break
 			}
@@ -1238,9 +1310,12 @@ func (c *computation) run() {
 		rt.maybeFlush()
 		return
 	}
-	c.unlink()
 	c.state = clean
 	c.notifyNeeded = false
+	rt.runSeq++
+	c.runSeq = rt.runSeq
+	c.sourcePos = 0
+	c.running = true
 	prevOwner, prevObs := rt.owner, rt.observer
 	rt.owner, rt.observer = &c.Scope, c
 	changed := false
@@ -1251,6 +1326,11 @@ func (c *computation) run() {
 			changed = c.fn()
 		}
 	})
+	c.running = false
+	rt.owner, rt.observer = prevOwner, prevObs
+	if !c.Disposed() && c.sourcePos < len(c.sources) {
+		c.unlinkTail(c.sourcePos)
+	}
 	if end != nil {
 		end()
 		end = nil
@@ -1261,12 +1341,9 @@ func (c *computation) run() {
 	}
 	rt.endCompRun(c, runTok)
 	rt.batch--
-	rt.owner, rt.observer = prevOwner, prevObs
 	if changed && c.subs != nil {
 		memoTok := rt.beginMemoNotify(runTok)
-		for _, r := range c.subs.list {
-			r.c.mark(dirty)
-		}
+		c.subs.notify(dirty)
 		rt.endMemoNotify(memoTok)
 	}
 	rt.maybeFlush()
@@ -1530,9 +1607,12 @@ func (c *computation) runTop() {
 }
 
 // subscribers are a source's readers, each with the source's index in
-// the reader's sources.
+// the reader's sources. lastObs and lastRun deduplicate repeated reads
+// of the same source within one computation run in O(1).
 type subscribers struct {
-	list []readerLink
+	list    []readerLink
+	lastObs *computation
+	lastRun uint64
 }
 
 // sourceLink is a source a computation read and its index in the
@@ -1552,6 +1632,7 @@ type (
 
 // remove takes out the reader at i, moving the last one into its place.
 func (s *subscribers) remove(i int) {
+	removed := s.list[i].c
 	last := len(s.list) - 1
 	if i != last {
 		moved := s.list[last]
@@ -1560,6 +1641,35 @@ func (s *subscribers) remove(i int) {
 	}
 	s.list[last] = readerLink{}
 	s.list = s.list[:last]
+	if len(s.list) == 0 || s.lastObs == removed {
+		s.lastObs = nil
+	}
+}
+
+// notify marks every reader in s.list with state in subscription order.
+// If an unobserved downstream memo auto-sleeps and removes entries via
+// swap-with-last during mark, it finishes with a backward sweep so no
+// relocated entry is skipped.
+func (s *subscribers) notify(state compState) {
+	for i := 0; i < len(s.list); {
+		n := len(s.list)
+		r := s.list[i]
+		if !r.c.running || r.at < r.c.sourcePos {
+			r.c.mark(state)
+		}
+		if len(s.list) == n {
+			i++
+			continue
+		}
+		for j := len(s.list) - 1; j >= 0; j = min(j-1, len(s.list)-1) {
+			r := s.list[j]
+			if r.c.running && r.at >= r.c.sourcePos {
+				continue
+			}
+			r.c.mark(state)
+		}
+		return
+	}
 }
 
 func (rt *runtime) track(src source, subs *subscribers) {
@@ -1568,13 +1678,43 @@ func (rt *runtime) track(src source, subs *subscribers) {
 	if c == nil || c.Disposed() {
 		return
 	}
-	for _, s := range c.sources {
-		if s.src == src {
+	if subs.lastObs == c && subs.lastRun == c.runSeq {
+		return
+	}
+	pos := c.sourcePos
+	if pos < len(c.sources) && c.sources[pos].src == src {
+		subs.lastObs = c
+		subs.lastRun = c.runSeq
+		c.sourcePos = pos + 1
+		return
+	}
+	for i := pos + 1; i < len(c.sources); i++ {
+		if c.sources[i].src == src {
+			c.swapSources(pos, i)
+			subs.lastObs = c
+			subs.lastRun = c.runSeq
+			c.sourcePos = pos + 1
 			return
 		}
 	}
+	if rt.runSeq != c.runSeq {
+		for i := range pos {
+			if c.sources[i].src == src {
+				subs.lastObs = c
+				subs.lastRun = c.runSeq
+				return
+			}
+		}
+	}
+	idx := len(c.sources)
 	c.sources = append(c.sources, sourceLink{src, len(subs.list)})
-	subs.list = append(subs.list, readerLink{c, len(c.sources) - 1})
+	subs.list = append(subs.list, readerLink{c, idx})
+	if pos < idx {
+		c.swapSources(pos, idx)
+	}
+	subs.lastObs = c
+	subs.lastRun = c.runSeq
+	c.sourcePos = pos + 1
 }
 
 // Signal is a value computations subscribe to by reading it.
@@ -1646,9 +1786,7 @@ func (s *Signal[T]) set(v T) {
 	}
 	writeTok := rt.beginSignalWrite(&s.signalCausal)
 	rt.batch++
-	for _, r := range s.subs.list {
-		r.c.mark(dirty)
-	}
+	s.subs.notify(dirty)
 	rt.endSignalWrite(writeTok)
 	rt.batch--
 	rt.maybeFlush()
@@ -1670,8 +1808,8 @@ type Memo[T any] struct {
 	equal func(a, b T) bool
 }
 
-// NewMemo returns a memo of fn, computed now and again when what fn read
-// changes.
+// NewMemo returns a memo of fn, computed lazily on first read and again
+// when what fn read changes.
 func NewMemo[T comparable](cx *Scope, fn func() T) *Memo[T] {
 	return newMemo(cx, fn, func(a, b T) bool { return a == b })
 }
@@ -1698,12 +1836,12 @@ func newMemo[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
 	if m.c.Disposed() {
 		return m
 	}
+	m.c.state = dirty
 	if devtools.Available {
 		if d := m.c.rt.dev; d != nil {
 			d.memo(m.c, func() string { return fmt.Sprint(any(m.value)) })
 		}
 	}
-	m.c.run()
 	return m
 }
 
