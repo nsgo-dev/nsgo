@@ -610,6 +610,7 @@ func (t *Tree) refuseImageImpl(n *node, src *ImageSource, refused *string, repor
 	t.refuseSource(n, AccessNetwork, &src.URI, refused, report)
 	if src.URI == "" {
 		src.Variants = nil
+		src.Headers = nil
 		driver.SetImageSourceCheck(src, nil)
 		return
 	}
@@ -645,6 +646,7 @@ func (t *Tree) refuseImageOwnerImpl(owner *Scope, src *ImageSource) {
 	if err != nil {
 		src.URI = ""
 		src.Variants = nil
+		src.Headers = nil
 		driver.SetImageSourceCheck(src, nil)
 		return
 	}

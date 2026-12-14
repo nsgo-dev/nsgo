@@ -207,6 +207,7 @@ func isSensitiveHeaderName(name string) bool {
 		"token",
 		"secret",
 		"api-key",
+		"api_key",
 		"apikey",
 		"session",
 		"credential",
@@ -227,7 +228,7 @@ func shouldSkipDiskCache(headers map[string]string) bool {
 	}
 	for k := range headers {
 		switch k {
-		case "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since":
+		case "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "Cache-Control", "Pragma":
 			return true
 		}
 	}

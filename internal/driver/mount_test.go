@@ -217,6 +217,13 @@ func TestImageSourceHeadersNormalizationSameAndKey(t *testing.T) {
 		t.Fatalf("CloneNowPlaying did not normalize Headers: %+v", np.Artwork.Headers)
 	}
 
+	rawSrc := ImageSource{URI: "https://cdn.example/notif.png", Headers: map[string]string{"authorization": "Bearer n1", "Host": "ignored"}}
+	clonedSrc := CloneImageSource(rawSrc)
+	rawSrc.Headers["authorization"] = "mutated"
+	if clonedSrc.Headers["Authorization"] != "Bearer n1" || clonedSrc.Headers["Host"] != "" {
+		t.Fatalf("CloneImageSource did not isolate normalized Headers: %+v", clonedSrc.Headers)
+	}
+
 	cc1 := &CustomCursor{Image: ImageSource{URI: "https://cdn.example/c.png", Headers: map[string]string{"x-c": "1"}}}
 	cc2 := &CustomCursor{Image: ImageSource{URI: "https://cdn.example/c.png", Headers: map[string]string{"X-C": "2"}}}
 	if cc1.Equal(cc2) {

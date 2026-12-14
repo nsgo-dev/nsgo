@@ -427,4 +427,16 @@ func TestDiskCacheHeaderIsolationRevalidationAndSensitiveBypass(t *testing.T) {
 	if hits.Load()-hitsBefore != 2 {
 		t.Fatalf("sensitive fetches hit disk cache (hits=%d, want 2)", hits.Load()-hitsBefore)
 	}
+
+	// Explicit Cache-Control request header bypasses disk cache cleanly.
+	hitsBefore = hits.Load()
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"X-Tenant": "one", "Cache-Control": "no-cache"}, nil); err != nil || string(b) != "one:" {
+		t.Fatalf("Cache-Control fetch 1 = %q, %v", b, err)
+	}
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"X-Tenant": "one", "Cache-Control": "no-cache"}, nil); err != nil || string(b) != "one:" {
+		t.Fatalf("Cache-Control fetch 2 = %q, %v", b, err)
+	}
+	if hits.Load()-hitsBefore != 2 {
+		t.Fatalf("Cache-Control fetches hit disk cache (hits=%d, want 2)", hits.Load()-hitsBefore)
+	}
 }

@@ -241,7 +241,7 @@ func sameSMTCArtwork(a, b *driver.ImageSource) bool {
 	if a.Pixels != nil || b.Pixels != nil {
 		return a.Pixels != nil && b.Pixels != nil && a.Pixels.Rect == b.Pixels.Rect && bytes.Equal(a.Pixels.Pix, b.Pixels.Pix)
 	}
-	return a.URI == b.URI && bytes.Equal(a.Data, b.Data)
+	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && bytes.Equal(a.Data, b.Data)
 }
 
 func (w *window) loadNowPlayingArtwork(n *windowNowPlaying, src *driver.ImageSource) {

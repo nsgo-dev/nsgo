@@ -55,4 +55,12 @@ func TestHTTPCookiesNotStoredOrReplayed(t *testing.T) {
 	if secondCookie != "" {
 		t.Fatalf("URLSession replayed stored cookie %q on second request", secondCookie)
 	}
+
+	// Explicit Cookie header on a request must still be forwarded even with cookie storage disabled.
+	if _, err := httpGetNoRedirect(context.Background(), srv.URL+"/check", imageload.Header{"Cookie": {"explicit=1"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if secondCookie != "explicit=1" {
+		t.Fatalf("URLSession dropped explicit Cookie header: got %q, want %q", secondCookie, "explicit=1")
+	}
 }

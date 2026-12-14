@@ -791,4 +791,46 @@ func TestImageSourceHeadersSnapshotNormalizationAndKeep(t *testing.T) {
 	if got := driver.PaintShader(sp).Images[0].Headers["X-Sh"]; got != "one" {
 		t.Fatalf("ShaderProgram.Paint aliased Headers: %+v", driver.PaintShader(sp).Images[0].Headers)
 	}
+
+	// StyleFunc CursorImage snapshots Headers before commit even if mutated immediately.
+	dynCurHdr := map[string]string{"authorization": "Bearer dyn-cur"}
+	hCur := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		return View{
+			TestID: "dyncur",
+			StyleFunc: func() Style {
+				return Style{
+					CursorImage: &CustomCursor{
+						Image: ImageSource{URI: "https://cdn.example/dcur.png", Headers: dynCurHdr},
+					},
+				}
+			},
+		}
+	})
+	dynCurHdr["authorization"] = "mutated"
+	bCur := hCur.commit()
+	var gotDynCur *driver.CustomCursor
+	for _, it := range bCur.Items {
+		if it.Kind == driver.ItemViewStyle && it.ViewStyle != nil && it.ViewStyle.CursorImage != nil {
+			gotDynCur = it.ViewStyle.CursorImage
+		}
+	}
+	if gotDynCur == nil || gotDynCur.Image.Headers["Authorization"] != "Bearer dyn-cur" {
+		t.Fatalf("StyleFunc CursorImage aliased Headers: %+v", gotDynCur)
+	}
+
+	// Refused Access image clears Headers so credentials do not leak into committed batches.
+	hAcc := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		return Func(func(cx *Scope) Node {
+			cx.ProvideAccess(mediaFSAndHostAccess{hosts: []string{"allowed.example"}})
+			return Image{
+				TestID: "denied",
+				Source: ImageSource{URI: "https://denied.example/secret.png", Headers: map[string]string{"Authorization": "Bearer leaked"}},
+			}
+		})
+	})
+	bAcc := hAcc.commit()
+	deniedCfg := pixelsItem(bAcc, hAcc.find("denied").id)
+	if deniedCfg == nil || deniedCfg.Source.URI != "" || len(deniedCfg.Source.Headers) != 0 {
+		t.Fatalf("refused Image kept URI or Headers: %+v", deniedCfg)
+	}
 }

@@ -204,6 +204,18 @@ func TestNowPlayingArtworkHelpers(t *testing.T) {
 	if !sameArtworkSource(&driver.ImageSource{URI: "https://example.com/a.png"}, &driver.ImageSource{URI: "https://example.com/a.png"}) {
 		t.Fatal("identical URI sources compared different")
 	}
+	if !sameArtworkSource(
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"authorization": "Bearer 1"}},
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": " Bearer 1 "}},
+	) {
+		t.Fatal("equivalent normalized Header sources compared different")
+	}
+	if sameArtworkSource(
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": "Bearer 1"}},
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": "Bearer 2"}},
+	) {
+		t.Fatal("different Header sources compared equal")
+	}
 	if sameArtworkSource(&driver.ImageSource{URI: "a"}, nil) {
 		t.Fatal("non-nil and nil artwork compared equal")
 	}

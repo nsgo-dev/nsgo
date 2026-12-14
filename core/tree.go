@@ -502,13 +502,20 @@ func (n *node) ownExtra() *nodeExtra {
 
 func (n *node) hasFlag(f nodeFlags) bool { return n.flags&f != 0 }
 
+func cloneCursorHeaders(ci *CustomCursor) *CustomCursor {
+	if ci == nil || (len(ci.Image.Headers) == 0 && len(ci.Image2x.Headers) == 0) {
+		return ci
+	}
+	cp := *ci
+	cp.Image = cloneImageSource(cp.Image)
+	cp.Image2x = cloneImageSource(cp.Image2x)
+	return &cp
+}
+
 func (n *node) setBase(t *Tree, s *Style) {
-	if s.CursorImage != nil && (len(s.CursorImage.Image.Headers) > 0 || len(s.CursorImage.Image2x.Headers) > 0) {
+	if ci := cloneCursorHeaders(s.CursorImage); ci != s.CursorImage {
 		cp := *s
-		ci := *s.CursorImage
-		ci.Image = cloneImageSource(ci.Image)
-		ci.Image2x = cloneImageSource(ci.Image2x)
-		cp.CursorImage = &ci
+		cp.CursorImage = ci
 		s = &cp
 	}
 	n.flags &^= flagBaseOwned
@@ -1900,6 +1907,7 @@ func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
 		if n.dyn == nil {
 			n.dyn = new(Style)
 		}
+		t.sscratch.CursorImage = cloneCursorHeaders(t.sscratch.CursorImage)
 		*n.dyn = t.sscratch
 		t.readEnv(cx, n, n.base, n.dyn)
 		changed := t.restyle(n)

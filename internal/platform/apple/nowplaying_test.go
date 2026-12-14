@@ -77,6 +77,18 @@ func TestNowPlayingElapsedAndArtworkMatch(t *testing.T) {
 	if sameArtworkSource(&driver.ImageSource{URI: "a", Data: []byte{1, 2}}, &driver.ImageSource{URI: "a", Data: []byte{1, 3}}) {
 		t.Error("different Data artwork sources should not match")
 	}
+	if !sameArtworkSource(
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"authorization": "Bearer 1"}},
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": " Bearer 1 "}},
+	) {
+		t.Error("equivalent normalized Header artwork sources should match")
+	}
+	if sameArtworkSource(
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": "Bearer 1"}},
+		&driver.ImageSource{URI: "https://example.com/a.png", Headers: map[string]string{"Authorization": "Bearer 2"}},
+	) {
+		t.Error("different Header artwork sources should not match")
+	}
 }
 
 func TestNowPlayingMediaPlayer(t *testing.T) {

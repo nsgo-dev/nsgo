@@ -115,7 +115,7 @@ func sameArtworkSource(a, b *driver.ImageSource) bool {
 		return a.Pixels != nil && b.Pixels != nil &&
 			a.Pixels.Rect == b.Pixels.Rect && slices.Equal(a.Pixels.Pix, b.Pixels.Pix)
 	}
-	return a.URI == b.URI && slices.Equal(a.Data, b.Data)
+	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && slices.Equal(a.Data, b.Data)
 }
 
 func encodeArtworkPixels(pixels *image.RGBA) ([]byte, error) {
