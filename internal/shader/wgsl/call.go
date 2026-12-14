@@ -18,7 +18,7 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, asStmt bool) value {
 	if sym := c.scope.lookup(name); sym != nil {
 		switch sym.kind {
 		case symFn:
-			return c.callFn(sym.fn, x, out)
+			return c.callFn(sym.fn, x, out, asStmt)
 		case symType:
 			if sym.alias != nil {
 				c.resolveAlias(sym)
@@ -88,23 +88,60 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, asStmt bool) value {
 	return value{}
 }
 
-func (c *checker) callFn(f *fnInfo, x *callExpr, out *[]shaderir.Stmt) value {
+func (c *checker) callFn(f *fnInfo, x *callExpr, out *[]shaderir.Stmt, asStmt bool) value {
 	if c.inInit {
 		fail(x.at(), "a var<private> initializer must be a constant expression")
 	}
 	if len(x.args) != len(f.params) {
 		fail(x.at(), "%s takes %d arguments, not %d", f.decl.name, len(f.params), len(x.args))
 	}
-	args := []shaderir.Expr{{Type: shaderir.FunctionExpr, Index: f.index}}
-	for i, a := range x.args {
-		v := c.convert(c.expr(a, out), f.params[i], a.at())
-		args = append(args, c.ir(v))
-	}
 	if c.cur == nil {
 		fail(x.at(), "the call is not a constant")
 	}
+	args := []shaderir.Expr{{Type: shaderir.FunctionExpr, Index: f.index}}
+	var seenRoots map[ptrRoot]bool
+	hasPtrParam := false
+	for i, a := range x.args {
+		v := c.convert(c.expr(a, out), f.params[i], a.at())
+		if f.params[i].k == kPtr {
+			hasPtrParam = true
+			if !v.mutable {
+				fail(a.at(), "pointer argument must be writable")
+			}
+			if v.root.kind != rootNone {
+				if seenRoots == nil {
+					seenRoots = map[ptrRoot]bool{}
+				}
+				rootKey := ptrRoot{kind: v.root.kind, index: v.root.index}
+				if seenRoots[rootKey] {
+					fail(a.at(), "pointer arguments to %s alias the same variable %s", f.decl.name, v.root.name)
+				}
+				seenRoots[rootKey] = true
+				if v.root.kind == rootPrivate {
+					c.cur.info.privatePtrCalls = append(c.cur.info.privatePtrCalls, privatePtrCall{
+						callee:  f,
+						privIdx: v.root.index,
+						name:    v.root.name,
+						pos:     a.at(),
+					})
+				}
+			}
+			args = append(args, c.freezePointerExpr(c.ir(v), out))
+		} else {
+			args = append(args, c.ir(v))
+		}
+	}
 	c.cur.info.calls = append(c.cur.info.calls, f)
-	return value{t: f.ret, e: mk(shaderir.Expr{Type: shaderir.Call, Exprs: args}, f.ret)}
+	callExpr := mk(shaderir.Expr{Type: shaderir.Call, Exprs: args}, f.ret)
+	if hasPtrParam && !asStmt && f.ret.k != kNone {
+		// Hoist calls with pointer arguments so evaluation order is left-to-right
+		// and backends that lower packed fields or matrix columns via copy-in/copy-out
+		// always see a top-level statement.
+		tmp := c.newLocal(f.ret)
+		*out = append(*out, assign(local(tmp, f.ret), callExpr))
+		return value{t: f.ret, e: local(tmp, f.ret)}
+	}
+	return value{t: f.ret, e: callExpr}
 }
 
 // intrinsic reads what only the built-ins' source may: a picture's texel
@@ -576,10 +613,16 @@ func (c *checker) arrayOf(t *ty, x *callExpr, out *[]shaderir.Stmt) value {
 		}
 		e := args[0].t
 		for _, a := range args {
+			if a.t.k == kPtr {
+				fail(x.at(), "array element cannot have a pointer type")
+			}
 			if !a.t.abstract() {
 				e = a.t
 				break
 			}
+		}
+		if e.k == kPtr {
+			fail(x.at(), "array element cannot have a pointer type")
 		}
 		e = e.concrete()
 		at = ty{k: kArray, n: len(args), arr: &e}

@@ -358,6 +358,24 @@ func TestCodecRejectsMalformedInput(t *testing.T) {
 			name: "negative texture count",
 			prog: &shaderir.Program{TextureCount: -1},
 		},
+		{
+			name: "ptr function missing pointee type",
+			prog: &shaderir.Program{
+				Funcs: []shaderir.Func{{
+					Index:    0,
+					InParams: []shaderir.Type{{Main: shaderir.PtrFunction}},
+				}},
+			},
+		},
+		{
+			name: "ptr private missing pointee type",
+			prog: &shaderir.Program{
+				Funcs: []shaderir.Func{{
+					Index:    0,
+					InParams: []shaderir.Type{{Main: shaderir.PtrPrivate}},
+				}},
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := shaderir.MarshalProgram(tc.prog)

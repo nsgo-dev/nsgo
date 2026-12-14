@@ -688,6 +688,9 @@ func (d *irDecoder) typ() (Type, error) {
 	if BasicType(main) == Array && (len(sub) != 1 || length < 0) {
 		return Type{}, fmt.Errorf("shaderir: invalid array type (sub=%d, length=%d)", len(sub), length)
 	}
+	if (BasicType(main) == PtrFunction || BasicType(main) == PtrPrivate) && len(sub) != 1 {
+		return Type{}, fmt.Errorf("shaderir: invalid pointer type (sub=%d)", len(sub))
+	}
 	return Type{
 		Main:       BasicType(main),
 		Length:     length,

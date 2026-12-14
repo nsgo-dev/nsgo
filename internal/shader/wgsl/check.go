@@ -3,6 +3,7 @@ package wgsl
 import (
 	"go/constant"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -67,6 +68,7 @@ type symbol struct {
 	local     int
 	binding   int
 	addrSpace string
+	root      ptrRoot
 	expr      shaderir.Expr
 	mutable   bool
 	// val is a const's value, or nil for one written again where it is
@@ -114,17 +116,26 @@ func (c *checker) declare(name string, pos int, sym *symbol) {
 	c.scope.names[name] = sym
 }
 
+type privatePtrCall struct {
+	callee  *fnInfo
+	privIdx int
+	name    string
+	pos     int
+}
+
 // fnInfo is a function's signature and what it reads, for the program's
 // inputs and whether it animates.
 type fnInfo struct {
-	decl          *fnDecl
-	index         int
-	params        []ty
-	ret           ty
-	readsTime     bool
-	usesWorkgroup bool
-	textures      uint8 // the pictures it samples, a bit each
-	calls         []*fnInfo
+	decl            *fnDecl
+	index           int
+	params          []ty
+	ret             ty
+	readsTime       bool
+	usesWorkgroup   bool
+	textures        uint8 // the pictures it samples, a bit each
+	calls           []*fnInfo
+	privates        map[int]bool
+	privatePtrCalls []privatePtrCall
 }
 
 // fnState is the function being written: its IR block, which holds all
@@ -289,6 +300,9 @@ func (c *checker) check() {
 			if info.ret.k == kArray {
 				fail(f.ret.pos, "a function returns no arrays")
 			}
+			if info.ret.k == kPtr {
+				fail(f.ret.pos, "a function cannot return a pointer")
+			}
 		}
 	}
 	initPriv, initCalls := c.initPrivates(privSyms)
@@ -340,6 +354,7 @@ func (c *checker) check() {
 		p.Funcs = append(p.Funcs, *initPriv)
 	}
 	c.recursion()
+	c.checkPrivateAlias(c.fns)
 
 	entry := c.global.names["__nsh_fragment"].fn
 	var stmts []shaderir.Stmt
@@ -395,6 +410,9 @@ func (c *checker) resolveStruct(st *structType) {
 		}
 		seen[m.name] = true
 		t := c.resolveType(m.typ)
+		if t.k == kPtr {
+			fail(m.pos, "struct %s member %s cannot have a pointer type", st.name, m.name)
+		}
 		st.fields = append(st.fields, structField{name: m.name, t: t})
 	}
 	st.state = 2
@@ -450,11 +468,15 @@ func (c *checker) initPrivates(syms []*symbol) (*shaderir.Func, []*fnInfo) {
 		if t.k == kNone {
 			fail(g.pos, "var %s has no value", g.name)
 		}
+		if t.k == kPtr {
+			fail(g.pos, "var %s cannot have a pointer type", g.name)
+		}
 		pIdx := len(p.Privates)
 		p.Privates = append(p.Privates, t.ir())
 		sym.t = t
 		sym.local = pIdx
 		sym.mutable = true
+		sym.addrSpace = "private"
 		sym.state = 2
 		if g.init != nil {
 			if t.k == kArray {
@@ -525,6 +547,11 @@ func (c *checker) uniformsOf() {
 // constSymbol checks a const's value: a constant when it folds into one,
 // else its expression, written again where it is used.
 func (c *checker) constSymbol(d *declStmt) *symbol {
+	if d.typ != nil {
+		if t := c.resolveType(d.typ); t.k == kPtr {
+			fail(d.pos, "const %s cannot have a pointer type", d.name)
+		}
+	}
 	if v, ok := c.tryConstant(d.init); ok {
 		if d.typ != nil {
 			v = c.convert(v, c.resolveType(d.typ), d.init.at())
@@ -594,12 +621,18 @@ func (c *checker) resolveType(t *typeExpr) ty {
 	case "array":
 		if len(t.args) == 1 && c.pipeline {
 			e := c.templateType(t.args[0], t.pos)
+			if e.k == kPtr {
+				fail(t.pos, "array element cannot have a pointer type")
+			}
 			return ty{k: kArray, n: 0, arr: &e}
 		}
 		if len(t.args) != 2 {
 			fail(t.pos, "array takes its elements' type and its length")
 		}
 		e := c.templateType(t.args[0], t.pos)
+		if e.k == kPtr {
+			fail(t.pos, "array element cannot have a pointer type")
+		}
 		n := c.templateLength(t.args[1], t.pos)
 		return ty{k: kArray, n: n, arr: &e}
 	case "f16":
@@ -609,7 +642,44 @@ func (c *checker) resolveType(t *typeExpr) ty {
 			fail(t.pos, "%s is a struct of the shader's inputs, not a type to use", t.name)
 		}
 	case "ptr":
-		fail(t.pos, "a shader takes no %s", t.name)
+		if len(t.args) < 2 || len(t.args) > 3 {
+			fail(t.pos, "ptr takes address space, store type, and optional access mode")
+		}
+		spaceArg, ok := t.args[0].(*typeExpr)
+		if !ok || spaceArg.args != nil {
+			fail(t.pos, "ptr first template argument must be an address space")
+		}
+		space := spaceArg.name
+		switch space {
+		case "function", "private":
+		case "storage", "uniform", "workgroup":
+			fail(spaceArg.pos, "pointer parameters only support function and private address spaces, not %s", space)
+		default:
+			fail(spaceArg.pos, "unsupported pointer address space %s", space)
+		}
+		elem := c.templateType(t.args[1], t.pos)
+		if elem.k == kPtr {
+			fail(t.pos, "cannot form a pointer to a pointer")
+		}
+		if isHandleType(elem) {
+			fail(t.pos, "cannot form a pointer to %s", elem)
+		}
+		if containsAtomic(elem) {
+			fail(t.pos, "pointer in %s address space cannot point to atomic type %s", space, elem)
+		}
+		if hasRuntimeSizedArray(elem) {
+			fail(t.pos, "pointer in %s address space cannot point to runtime-sized array", space)
+		}
+		if len(t.args) == 3 {
+			accArg, ok := t.args[2].(*typeExpr)
+			if !ok || accArg.args != nil {
+				fail(t.pos, "ptr third template argument must be an access mode")
+			}
+			if accArg.name != "read_write" {
+				fail(accArg.pos, "pointer in %s address space must have read_write access mode, not %s", space, accArg.name)
+			}
+		}
+		return ty{k: kPtr, arr: &elem, ptrSpace: space}
 	case "atomic":
 		if !c.pipeline {
 			fail(t.pos, "a shader takes no %s", t.name)
@@ -731,8 +801,14 @@ func (c *checker) function(f *fnInfo) shaderir.Func {
 	c.push()
 	var in []shaderir.Type
 	for i, prm := range d.params {
-		c.declare(prm.name, prm.pos, &symbol{kind: symLocal, t: f.params[i], local: i})
-		in = append(in, f.params[i].ir())
+		pt := f.params[i]
+		sym := &symbol{kind: symLocal, t: pt, local: i}
+		if pt.k == kPtr {
+			sym.mutable = true
+			sym.addrSpace = pt.ptrSpace
+		}
+		c.declare(prm.name, prm.pos, sym)
+		in = append(in, pt.ir())
 	}
 	c.stmts(d.body.stmts, &top.Stmts)
 	if f.ret.k != kNone && !returns(d.body.stmts) {
@@ -831,6 +907,38 @@ func (c *checker) recursion() {
 	for _, f := range c.fns {
 		visit(f)
 	}
+}
+
+// checkPrivateAlias enforces WGSL's alias rule for module-scope var<private>:
+// a call passing a pointer rooted at a private variable cannot call a function
+// that directly (or transitively) accesses that same private variable.
+func (c *checker) checkPrivateAlias(fns []*fnInfo) {
+	for _, f := range fns {
+		if f == nil {
+			continue
+		}
+		for _, pc := range f.privatePtrCalls {
+			if reachPrivate(pc.callee, pc.privIdx) {
+				fail(pc.pos, "pointer argument &%s aliases private variable %s accessed by %s", pc.name, pc.name, pc.callee.decl.name)
+			}
+		}
+	}
+}
+
+func reachPrivate(f *fnInfo, privIdx int) bool {
+	seen := map[*fnInfo]bool{}
+	var walk func(cur *fnInfo) bool
+	walk = func(cur *fnInfo) bool {
+		if cur == nil || seen[cur] {
+			return false
+		}
+		seen[cur] = true
+		if cur.privates[privIdx] {
+			return true
+		}
+		return slices.ContainsFunc(cur.calls, walk)
+	}
+	return walk(f)
 }
 
 // reach returns what f and the functions it calls read: the time and the
@@ -955,12 +1063,18 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		saved := c.scope
 		sym := c.constSymbol(s)
 		c.scope = saved
+		if sym.t.k == kPtr {
+			fail(s.pos, "const %s cannot have a pointer type", s.name)
+		}
 		if sym.val == nil {
 			// A local const that does not fold reads the function's
 			// scope where it is written.
 			v := c.expr(s.init, out)
 			if s.typ != nil {
 				v = c.convert(v, sym.t, s.init.at())
+			}
+			if v.t.k == kPtr {
+				fail(s.pos, "const %s cannot have a pointer type", s.name)
 			}
 			v = c.concrete(v, s.init.at())
 			idx := c.newLocal(v.t)
@@ -980,7 +1094,7 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if v.t.k == kPtr {
 			if s.name != "_" {
 				expr := c.freezePointerExpr(v.e, out)
-				c.declare(s.name, s.pos, &symbol{kind: symExpr, t: v.t, expr: expr, mutable: v.mutable})
+				c.declare(s.name, s.pos, &symbol{kind: symExpr, t: v.t, expr: expr, mutable: v.mutable, addrSpace: v.t.ptrSpace, root: v.root})
 			}
 			return
 		}
@@ -1044,7 +1158,7 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		} else {
 			*out = append(*out, shaderir.Stmt{Type: shaderir.Init, InitIndex: idx})
 		}
-		c.declare(s.name, s.pos, &symbol{kind: symLocal, t: t, local: idx, mutable: true})
+		c.declare(s.name, s.pos, &symbol{kind: symLocal, t: t, local: idx, mutable: true, addrSpace: "function"})
 	}
 }
 
@@ -1351,7 +1465,7 @@ func (c *checker) retreat(s *forStmt, out *[]shaderir.Stmt) bool {
 	return true
 }
 
-// assigns reports whether stmts assign name.
+// assigns reports whether stmts assign name or take its address.
 func assigns(stmts []stmt, name string) bool {
 	is := func(e expr) bool {
 		for {
@@ -1367,17 +1481,50 @@ func assigns(stmts []stmt, name string) bool {
 			}
 		}
 	}
+	var takesAddr func(e expr) bool
+	takesAddr = func(e expr) bool {
+		if e == nil {
+			return false
+		}
+		switch x := e.(type) {
+		case *unaryExpr:
+			if x.op == "&" && is(x.x) {
+				return true
+			}
+			return takesAddr(x.x)
+		case *binaryExpr:
+			return takesAddr(x.x) || takesAddr(x.y)
+		case *callExpr:
+			return slices.ContainsFunc(x.args, takesAddr)
+		case *memberExpr:
+			return takesAddr(x.x)
+		case *indexExpr:
+			return takesAddr(x.x) || takesAddr(x.i)
+		}
+		return false
+	}
 	for _, st := range stmts {
 		switch s := st.(type) {
 		case *assignStmt:
-			if s.lhs != nil && is(s.lhs) {
+			if (s.lhs != nil && (is(s.lhs) || takesAddr(s.lhs))) || takesAddr(s.rhs) {
 				return true
 			}
 		case *incStmt:
-			if is(s.lhs) {
+			if is(s.lhs) || takesAddr(s.lhs) {
+				return true
+			}
+		case *callStmt:
+			if takesAddr(s.call) {
+				return true
+			}
+		case *returnStmt:
+			if takesAddr(s.x) {
 				return true
 			}
 		case *declStmt:
+			if takesAddr(s.init) {
+				return true
+			}
 			if s.name == name {
 				return false // shadowed from here
 			}
@@ -1386,10 +1533,13 @@ func assigns(stmts []stmt, name string) bool {
 				return true
 			}
 		case *ifStmt:
-			if assigns(s.then.stmts, name) || s.els != nil && assigns([]stmt{s.els}, name) {
+			if takesAddr(s.cond) || assigns(s.then.stmts, name) || s.els != nil && assigns([]stmt{s.els}, name) {
 				return true
 			}
 		case *forStmt:
+			if takesAddr(s.cond) {
+				return true
+			}
 			var head []stmt
 			if s.init != nil {
 				head = append(head, s.init)
@@ -1401,14 +1551,17 @@ func assigns(stmts []stmt, name string) bool {
 				return true
 			}
 		case *whileStmt:
-			if assigns(s.body.stmts, name) {
+			if takesAddr(s.cond) || assigns(s.body.stmts, name) {
 				return true
 			}
 		case *loopStmt:
-			if assigns(s.body.stmts, name) || s.continuing != nil && assigns(s.continuing.stmts, name) {
+			if takesAddr(s.breakIf) || assigns(s.body.stmts, name) || s.continuing != nil && assigns(s.continuing.stmts, name) {
 				return true
 			}
 		case *switchStmt:
+			if takesAddr(s.x) {
+				return true
+			}
 			for _, cs := range s.cases {
 				if assigns(cs.body.stmts, name) {
 					return true

@@ -118,6 +118,7 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 		if compute != "" {
 			entryInfos = append(entryInfos, c.compileComputeEntry(findPipelineEntry(e.computes, "compute", compute)))
 		}
+		c.checkPrivateAlias(entryInfos)
 		c.compileReachedBuiltins(entryInfos, compiledBuiltins)
 	})
 	if err != nil {
@@ -168,6 +169,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				}
 				seen[mb.name] = true
 				ft := c.resolveType(mb.typ)
+				if ft.k == kPtr {
+					fail(mb.pos, "struct %s member %s cannot have a pointer type", d.name, mb.name)
+				}
 				if ft.k == kArray && ft.n == 0 && i != len(d.members)-1 {
 					fail(mb.pos, "runtime-sized array must be the last member of struct %s", d.name)
 				}
@@ -233,6 +237,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				fail(g.pos, "workgroup variable %s requires a type", g.name)
 			}
 			t := c.resolveType(g.typ)
+			if t.k == kPtr {
+				fail(g.pos, "workgroup variable %s cannot have a pointer type", g.name)
+			}
 			if hasRuntimeSizedArray(t) {
 				fail(g.pos, "workgroup variable %s cannot have a runtime-sized array type", g.name)
 			}
@@ -248,6 +255,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			fail(g.pos, "resource variable %s requires a type", g.name)
 		}
 		t := c.resolveType(g.typ)
+		if t.k == kPtr {
+			fail(g.pos, "resource variable %s cannot have a pointer type", g.name)
+		}
 		var kind shaderir.BindingKind
 		var mutable bool
 		var storageFmt shaderir.StorageTextureFormat
@@ -344,6 +354,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				if info.ret.k == kArray {
 					fail(f.ret.pos, "a function returns no arrays")
 				}
+				if info.ret.k == kPtr {
+					fail(f.ret.pos, "a function cannot return a pointer")
+				}
 				if containsAtomic(info.ret) {
 					fail(f.ret.pos, "a function cannot return atomic types")
 				}
@@ -403,6 +416,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		p.Funcs = append(p.Funcs, *c.initPriv)
 	}
 	c.recursion()
+	c.checkPrivateAlias(userFns)
 
 	// 5. Compile @vertex, @fragment, and @compute entry points, plus built-in helpers they reach.
 	res := &PipelineProgram{IR: p}
@@ -441,6 +455,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	if len(compFns) > 0 {
 		entryInfos = append(entryInfos, c.compileComputeEntry(compFns[0]))
 	}
+	c.checkPrivateAlias(entryInfos)
 	c.compileReachedBuiltins(entryInfos, compiledBuiltins)
 	return res
 }
@@ -505,6 +520,9 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 	var plans []paramPlan
 	for _, prm := range f.params {
 		t := c.resolveType(prm.typ)
+		if t.k == kPtr {
+			fail(prm.pos, "entry point parameter %s cannot have a pointer type", prm.name)
+		}
 		plan := paramPlan{name: prm.name, pos: prm.pos, t: t}
 		if t.k == kStruct && t.st != nil {
 			for i, fld := range t.st.fields {
@@ -541,6 +559,9 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 		fail(f.pos, "@vertex %s must return a position or output struct", f.name)
 	}
 	retT := c.resolveType(f.ret)
+	if retT.k == kPtr {
+		fail(f.ret.pos, "a function cannot return a pointer")
+	}
 	var outFields []stageFieldBinding
 	hasPos := false
 	na := len(p.Attributes)
@@ -695,6 +716,9 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 	var plans []paramPlan
 	for _, prm := range f.params {
 		t := c.resolveType(prm.typ)
+		if t.k == kPtr {
+			fail(prm.pos, "entry point parameter %s cannot have a pointer type", prm.name)
+		}
 		plan := paramPlan{name: prm.name, pos: prm.pos, t: t}
 		if t.k == kStruct && t.st != nil {
 			for i, fld := range t.st.fields {
@@ -732,6 +756,9 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 		p.FragmentVoid = true
 	} else {
 		retT = c.resolveType(f.ret)
+		if retT.k == kPtr {
+			fail(f.ret.pos, "a function cannot return a pointer")
+		}
 		if retT.k == kStruct && retT.st != nil {
 			seenLoc := map[uint32]bool{}
 			for i, fld := range retT.st.fields {
@@ -900,6 +927,9 @@ func (c *checker) compileComputeEntry(f *fnDecl) *fnInfo {
 	var plans []paramPlan
 	for _, prm := range f.params {
 		t := c.resolveType(prm.typ)
+		if t.k == kPtr {
+			fail(prm.pos, "entry point parameter %s cannot have a pointer type", prm.name)
+		}
 		plan := paramPlan{name: prm.name, pos: prm.pos, t: t}
 		if t.k == kStruct && t.st != nil {
 			for i, fld := range t.st.fields {

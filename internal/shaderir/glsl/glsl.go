@@ -119,7 +119,7 @@ type compileContext struct {
 
 func (c *compileContext) registerStructs(p *shaderir.Program, t *shaderir.Type) {
 	switch t.Main {
-	case shaderir.Array:
+	case shaderir.Array, shaderir.PtrFunction, shaderir.PtrPrivate:
 		c.registerStructs(p, &t.Sub[0])
 	case shaderir.Struct:
 		c.structName(p, t)
@@ -405,7 +405,12 @@ func (c *compileContext) function(p *shaderir.Program, f *shaderir.Func, prototy
 	var args []string
 	var idx int
 	for _, t := range f.InParams {
-		args = append(args, "in "+c.varDecl(p, &t, fmt.Sprintf("l%d", idx)))
+		if t.IsPtr() {
+			pt := t.Deref()
+			args = append(args, "inout "+c.varDecl(p, &pt, fmt.Sprintf("l%d", idx)))
+		} else {
+			args = append(args, "in "+c.varDecl(p, &t, fmt.Sprintf("l%d", idx)))
+		}
 		idx++
 	}
 	for _, t := range f.OutParams {
@@ -662,7 +667,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			lhs := s.Exprs[0]
 			rhs := s.Exprs[1]
 			if lhs.Type == shaderir.LocalVariable {
-				if t := p.LocalVariableType(topBlock, block, lhs.Index); t.Main == shaderir.Array {
+				if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array {
 					for i := range t.Length {
 						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
 					}

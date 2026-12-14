@@ -560,12 +560,16 @@ fn check(@builtin(local_invocation_index) lidx: u32) {
 }
 
 // TestCoreCompileWGSLStillRejectsAtomicAndPtr verifies non-pipeline fragment
-// shaders compiled via core.CompileWGSL continue to reject atomic and ptr (#3389).
+// shaders compiled via core.CompileWGSL reject atomics, pointer variables, and
+// storage pointers (#3389, #4622).
 func TestCoreCompileWGSLStillRejectsAtomicAndPtr(t *testing.T) {
 	if _, err := core.CompileWGSL(`fn shade(uv: vec2f) -> vec4f { var a: atomic<u32>; return vec4f(0.0); }`); err == nil || !strings.Contains(err.Error(), "atomic") {
 		t.Errorf("core.CompileWGSL(atomic) err = %v, want atomic rejection", err)
 	}
-	if _, err := core.CompileWGSL(`fn shade(uv: vec2f) -> vec4f { var p: ptr<function, u32>; return vec4f(0.0); }`); err == nil || !strings.Contains(err.Error(), "ptr") {
-		t.Errorf("core.CompileWGSL(ptr) err = %v, want ptr rejection", err)
+	if _, err := core.CompileWGSL(`fn shade(uv: vec2f) -> vec4f { var p: ptr<function, u32>; return vec4f(0.0); }`); err == nil || !strings.Contains(err.Error(), "pointer") {
+		t.Errorf("core.CompileWGSL(ptr var) err = %v, want pointer rejection", err)
+	}
+	if _, err := core.CompileWGSL(`fn f(p: ptr<storage, u32>) {} fn shade(uv: vec2f) -> vec4f { return vec4f(0.0); }`); err == nil || !strings.Contains(err.Error(), "pointer") {
+		t.Errorf("core.CompileWGSL(storage ptr) err = %v, want storage pointer rejection", err)
 	}
 }

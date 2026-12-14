@@ -497,7 +497,11 @@ func (w *pipeWriter) emitVaryingsStruct() []string {
 func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	var params []string
 	for i, pt := range f.InParams {
-		params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		if pt.IsPtr() {
+			params = append(params, "inout "+w.declVar(pt.Deref(), fmt.Sprintf("l%d", i)))
+		} else {
+			params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		}
 	}
 	ret := "void"
 	if f.Return.Main != shaderir.None {
@@ -751,6 +755,99 @@ func (w *pipeWriter) emitZeroAssign(indent, target string, t shaderir.Type, dept
 	}
 }
 
+func (w *pipeWriter) funcByIndex(idx int) *shaderir.Func {
+	for i := range w.p.Funcs {
+		if w.p.Funcs[i].Index == idx {
+			return &w.p.Funcs[i]
+		}
+	}
+	return nil
+}
+
+// emitMatrixPtrCall lowers a helper call that passes a matrix column (m[col])
+// to an inout vector parameter via copy-in/copy-out temporaries, because HLSL
+// reads WGSL matrix columns through transpose(m)[col], which is not an lvalue.
+func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, call shaderir.Expr, env *blockEnv) ([]string, bool) {
+	if call.Type != shaderir.Call || len(call.Exprs) < 2 || call.Exprs[0].Type != shaderir.FunctionExpr {
+		return nil, false
+	}
+	fn := w.funcByIndex(call.Exprs[0].Index)
+	if fn == nil {
+		return nil, false
+	}
+	type matArg struct {
+		argIdx   int
+		matExpr  string
+		colExpr  string
+		colConst bool
+		colVar   string
+		rows     int
+		tmp      string
+	}
+	var mArgs []matArg
+	for i, a := range call.Exprs[1:] {
+		if i >= len(fn.InParams) || !fn.InParams[i].IsPtr() {
+			continue
+		}
+		if a.Type == shaderir.Index && len(a.Exprs) >= 2 {
+			if matT := shaderir.TypeOf(&a.Exprs[0], env); matT.IsMatrix() {
+				colStr := w.emitExpr(a.Exprs[1], env)
+				colVar := colStr
+				if a.Exprs[1].Type != shaderir.NumberExpr {
+					colVar = fmt.Sprintf("__ci%d", i)
+				}
+				mArgs = append(mArgs, matArg{
+					argIdx:   i,
+					matExpr:  w.emitExpr(a.Exprs[0], env),
+					colExpr:  colStr,
+					colConst: a.Exprs[1].Type == shaderir.NumberExpr,
+					colVar:   colVar,
+					rows:     matT.MatrixRows(),
+					tmp:      fmt.Sprintf("__ptr%d", i),
+				})
+			}
+		}
+	}
+	if len(mArgs) == 0 {
+		return nil, false
+	}
+	overrides := map[int]string{}
+	lines := []string{indent + "{"}
+	for _, ma := range mArgs {
+		if !ma.colConst {
+			lines = append(lines, fmt.Sprintf("%s\tuint %s = uint(%s);", indent, ma.colVar, ma.colExpr))
+		}
+		lines = append(lines, fmt.Sprintf("%s\tfloat%d %s = transpose(%s)[%s];", indent, ma.rows, ma.tmp, ma.matExpr, ma.colVar))
+		overrides[ma.argIdx] = ma.tmp
+	}
+	args := make([]string, len(call.Exprs)-1)
+	for i, a := range call.Exprs[1:] {
+		if tmp, ok := overrides[i]; ok {
+			args[i] = tmp
+		} else {
+			args[i] = w.emitExpr(a, env)
+		}
+	}
+	callStr := fmt.Sprintf("F%d(%s)", fn.Index, strings.Join(args, ", "))
+	if lhsExpr != nil {
+		if storeLines, ok := w.emitStorageAssignExpr(indent+"\t", *lhsExpr, callStr, env); ok {
+			lines = append(lines, storeLines...)
+		} else {
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", indent, w.emitExpr(*lhsExpr, env), callStr))
+		}
+	} else {
+		lines = append(lines, fmt.Sprintf("%s\t%s;", indent, callStr))
+	}
+	const comps = "xyzw"
+	for _, ma := range mArgs {
+		for r := range ma.rows {
+			lines = append(lines, fmt.Sprintf("%s\t(%s)[%d][%s] = %s.%c;", indent, ma.matExpr, r, ma.colVar, ma.tmp, comps[r]))
+		}
+	}
+	lines = append(lines, indent+"}")
+	return lines, true
+}
+
 func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env *blockEnv) ([]string, bool) {
 	// m[col] = vec
 	if lhs.Type == shaderir.Index && len(lhs.Exprs) >= 2 {
@@ -821,6 +918,10 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				lines = append(lines, w.emitAtomicStmt(indent, "", s.Exprs[0], env)...)
 				break
 			}
+			if matCallLines, ok := w.emitMatrixPtrCall(indent, nil, s.Exprs[0], env); ok {
+				lines = append(lines, matCallLines...)
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], env)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
@@ -833,6 +934,10 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 					break
 				}
 				lines = append(lines, w.emitAtomicStmt(indent, w.emitExpr(s.Exprs[0], env), s.Exprs[1], env)...)
+				break
+			}
+			if matCallLines, ok := w.emitMatrixPtrCall(indent, &s.Exprs[0], s.Exprs[1], env); ok {
+				lines = append(lines, matCallLines...)
 				break
 			}
 			if storeLines, ok := w.emitStorageAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {

@@ -78,7 +78,7 @@ func TypeOf(e *Expr, env TypeEnv) Type {
 	case TextureVariable:
 		return Type{Main: Texture}
 	case LocalVariable:
-		return env.LocalType(e.Index)
+		return env.LocalType(e.Index).Deref()
 	case Unary:
 		if e.Op == NotOp {
 			return Type{Main: Bool}

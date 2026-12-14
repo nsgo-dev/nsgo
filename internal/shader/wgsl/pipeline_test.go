@@ -1832,14 +1832,14 @@ func TestAtomicValidationErrorsAndFragmentRejection(t *testing.T) {
 			want: "a shader takes no atomic",
 		},
 		{
-			name: "fragment ptr type",
+			name: "fragment ptr var rejected",
 			src:  `fn shade(uv: vec2f) -> vec4f { var x: ptr<function, u32>; return vec4f(0.0); }`,
-			want: "a shader takes no ptr",
+			want: "var x cannot have a pointer type",
 		},
 		{
-			name: "fragment address-of operator",
-			src:  `fn shade(uv: vec2f) -> vec4f { var x = 1u; let p = &x; return vec4f(0.0); }`,
-			want: "a shader takes no pointers",
+			name: "fragment ptr storage rejected",
+			src:  `fn helper(p: ptr<storage, u32>) {} fn shade(uv: vec2f) -> vec4f { return vec4f(0.0); }`,
+			want: "pointer parameters only support function and private address spaces, not storage",
 		},
 		{
 			name: "fragment atomicAdd call",
@@ -1964,11 +1964,11 @@ fn helper() -> u32 { return atomicLoad(&w); }
 			want: "only allowed in @compute",
 		},
 		{
-			name: "ptr type annotation rejected in pipeline",
+			name: "ptr storage address space rejected in pipeline",
 			src: `
 fn f(p: ptr<storage, atomic<u32>, read_write>) {}
 @compute @workgroup_size(1) fn main() {}`,
-			want: "a shader takes no ptr",
+			want: "pointer parameters only support function and private address spaces, not storage",
 		},
 	}
 	for _, tc := range pipelineErrCases {

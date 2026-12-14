@@ -9,6 +9,23 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
+type ptrRootKind uint8
+
+const (
+	rootNone ptrRootKind = iota
+	rootLocal
+	rootPrivate
+	rootBinding
+	rootWorkgroup
+)
+
+// ptrRoot identifies the root variable or parameter a reference or pointer originates from, for WGSL alias analysis.
+type ptrRoot struct {
+	kind  ptrRootKind
+	index int
+	name  string
+}
+
 // value is an expression checked: its type, and a constant (c, a scalar;
 // comps, an abstract vector's components; fields, a constant struct's members) or its IR.
 type value struct {
@@ -19,8 +36,13 @@ type value struct {
 	e      shaderir.Expr
 	// ref is a variable's, or a part of it, which mutable ones assign.
 	ref, mutable bool
-	// addrSpace records "storage" or "workgroup" for addressable pipeline variables and their sub-elements.
+	// addrSpace records the address space ("function", "private", "storage", "workgroup", "uniform")
+	// for addressable variables and their sub-elements.
 	addrSpace string
+	// root identifies the root variable or pointer parameter for alias analysis.
+	root ptrRoot
+	// vecComp marks a single-component reference to a vector element/swizzle, which WGSL forbids taking '&' of.
+	vecComp bool
 	// fb is a bool held as a float of 0 or 1: a part of a vec<bool>.
 	fb bool
 }
@@ -281,9 +303,12 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 	}
 	switch sym.kind {
 	case symLocal:
-		return value{t: sym.t, e: local(sym.local, sym.t), ref: true, mutable: sym.mutable}
+		if sym.t.k == kPtr {
+			return value{t: sym.t, e: local(sym.local, sym.t), mutable: sym.mutable, addrSpace: sym.addrSpace, root: ptrRoot{kind: rootLocal, index: sym.local, name: sym.name}}
+		}
+		return value{t: sym.t, e: local(sym.local, sym.t), ref: true, mutable: sym.mutable, addrSpace: sym.addrSpace, root: ptrRoot{kind: rootLocal, index: sym.local, name: sym.name}}
 	case symBinding:
-		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.BindingVariable, Index: sym.binding}, sym.t), ref: true, mutable: sym.mutable, addrSpace: sym.addrSpace}
+		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.BindingVariable, Index: sym.binding}, sym.t), ref: true, mutable: sym.mutable, addrSpace: sym.addrSpace, root: ptrRoot{kind: rootBinding, index: sym.binding, name: sym.name}}
 	case symWorkgroup:
 		if c.cur == nil {
 			fail(x.pos, "the expression is not a constant")
@@ -292,9 +317,9 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 			fail(x.pos, "var<workgroup> %s is only allowed in @compute shaders", x.name)
 		}
 		c.cur.info.usesWorkgroup = true
-		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.WorkgroupVariable, Index: sym.binding}, sym.t), ref: true, mutable: true, addrSpace: "workgroup"}
+		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.WorkgroupVariable, Index: sym.binding}, sym.t), ref: true, mutable: true, addrSpace: "workgroup", root: ptrRoot{kind: rootWorkgroup, index: sym.binding, name: sym.name}}
 	case symExpr:
-		return value{t: sym.t, e: sym.expr, mutable: sym.mutable}
+		return value{t: sym.t, e: sym.expr, mutable: sym.mutable, addrSpace: sym.addrSpace, root: sym.root}
 	case symPrivate:
 		if c.inInit {
 			fail(x.pos, "a var<private> initializer must be a constant expression")
@@ -302,7 +327,11 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 		if c.cur == nil {
 			fail(x.pos, "the expression is not a constant")
 		}
-		return value{t: sym.t, e: privateVar(sym.local, sym.t), ref: true, mutable: sym.mutable}
+		if c.cur.info.privates == nil {
+			c.cur.info.privates = map[int]bool{}
+		}
+		c.cur.info.privates[sym.local] = true
+		return value{t: sym.t, e: privateVar(sym.local, sym.t), ref: true, mutable: sym.mutable, addrSpace: "private", root: ptrRoot{kind: rootPrivate, index: sym.local, name: sym.name}}
 	case symConst:
 		c.resolveConst(sym)
 		if sym.val != nil {
@@ -379,17 +408,33 @@ func (c *checker) unary(x *unaryExpr, out *[]shaderir.Stmt) value {
 		v = c.concrete(v, x.pos)
 		return value{t: v.t, e: mk(shaderir.Expr{Type: shaderir.Unary, Op: shaderir.ComplementOp, Exprs: []shaderir.Expr{c.ir(v)}}, v.t)}
 	case "&":
-		if !c.pipeline {
-			fail(x.pos, "a shader takes no pointers")
+		if c.cur == nil {
+			fail(x.pos, "the expression is not a constant")
 		}
-		if !v.ref {
+		if !v.ref || v.addrSpace == "" {
 			fail(x.pos, "cannot take the address of a non-variable")
+		}
+		if v.vecComp {
+			fail(x.pos, "cannot take the address of a vector component")
 		}
 		elem := v.t
 		return value{
 			t:       ty{k: kPtr, arr: &elem, ptrSpace: v.addrSpace},
 			e:       v.e,
 			mutable: v.mutable,
+			root:    v.root,
+		}
+	case "*":
+		if v.t.k != kPtr || v.t.arr == nil {
+			fail(x.pos, "cannot dereference a %s", v.t)
+		}
+		return value{
+			t:         *v.t.arr,
+			e:         v.e,
+			ref:       true,
+			mutable:   v.mutable,
+			addrSpace: v.t.ptrSpace,
+			root:      v.root,
 		}
 	}
 	fail(x.pos, "the operator %s is not supported", x.op)
@@ -676,7 +721,7 @@ var compareOps = map[string]struct {
 func (c *checker) compare(op string, a, b value, pos int, out *[]shaderir.Stmt) value {
 	o := compareOps[op]
 	a, b = c.unify(a, b, pos)
-	if !a.t.equal(b.t) || a.t.k == kArray || a.t.k == kMat || a.t.k == kStruct {
+	if !a.t.equal(b.t) || a.t.k == kArray || a.t.k == kMat || a.t.k == kStruct || a.t.k == kPtr {
 		fail(pos, "%s compares values of one type, not a %s and a %s", op, a.t, b.t)
 	}
 	if (a.t.k == kBool || a.t.boolVector()) && op != "==" && op != "!=" {
@@ -720,6 +765,9 @@ func (c *checker) member(x *memberExpr, out *[]shaderir.Stmt) value {
 		}
 	}
 	v := c.expr(x.x, out)
+	if v.t.k == kPtr && v.t.arr != nil {
+		v = value{t: *v.t.arr, e: v.e, ref: true, mutable: v.mutable, addrSpace: v.t.ptrSpace, root: v.root}
+	}
 	if v.t.k == kStruct && v.t.st != nil {
 		for i, f := range v.t.st.fields {
 			if f.name == x.name {
@@ -727,7 +775,7 @@ func (c *checker) member(x *memberExpr, out *[]shaderir.Stmt) value {
 					return v.fields[i]
 				}
 				e := mk(shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{c.ir(v), {Type: shaderir.StructMember, Index: i}}}, f.t)
-				return value{t: f.t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace}
+				return value{t: f.t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace, root: v.root}
 			}
 		}
 		fail(x.pos, "struct %s has no member %s", v.t.st.name, x.name)
@@ -771,7 +819,8 @@ func (c *checker) member(x *memberExpr, out *[]shaderir.Stmt) value {
 	r := value{t: t, e: e}
 	if len(s) == 1 {
 		// Only a single component is assigned to.
-		r.ref, r.mutable = v.ref, v.mutable
+		r.ref, r.mutable, r.addrSpace, r.root = v.ref, v.mutable, v.addrSpace, v.root
+		r.vecComp = true
 		r.fb = v.t.boolVector()
 	}
 	return r
@@ -819,6 +868,9 @@ func (c *checker) builtinMember(name string, x *memberExpr) value {
 
 func (c *checker) index(x *indexExpr, out *[]shaderir.Stmt) value {
 	v := c.expr(x.x, out)
+	if v.t.k == kPtr && v.t.arr != nil {
+		v = value{t: *v.t.arr, e: v.e, ref: true, mutable: v.mutable, addrSpace: v.t.ptrSpace, root: v.root}
+	}
 	i := c.expr(x.i, out)
 	if !i.t.isScalar() || !isInt(i.t.k) {
 		fail(x.i.at(), "an index is an integer, not a %s", i.t)
@@ -862,5 +914,5 @@ func (c *checker) index(x *indexExpr, out *[]shaderir.Stmt) value {
 		v = c.concrete(v, x.pos)
 	}
 	e := mk(shaderir.Expr{Type: shaderir.Index, Exprs: []shaderir.Expr{c.ir(v), c.ir(i)}}, t)
-	return value{t: t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace, fb: v.t.boolVector()}
+	return value{t: t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace, root: v.root, vecComp: v.t.k == kVec, fb: v.t.boolVector()}
 }

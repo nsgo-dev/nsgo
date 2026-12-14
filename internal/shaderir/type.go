@@ -118,6 +118,16 @@ func (t Type) String() string {
 		return "atomic<int>"
 	case AtomicUint:
 		return "atomic<uint>"
+	case PtrFunction:
+		if len(t.Sub) > 0 {
+			return fmt.Sprintf("ptr<function,%s>", t.Sub[0].String())
+		}
+		return "ptr<function>"
+	case PtrPrivate:
+		if len(t.Sub) > 0 {
+			return fmt.Sprintf("ptr<private,%s>", t.Sub[0].String())
+		}
+		return "ptr<private>"
 	case Array:
 		if t.Length == 0 {
 			return fmt.Sprintf("[]%s", t.Sub[0].String())
@@ -390,6 +400,19 @@ func (t Type) IsAtomic() bool {
 	return t.Main == AtomicInt || t.Main == AtomicUint
 }
 
+// IsPtr reports whether t is a pointer parameter type (PtrFunction or PtrPrivate).
+func (t Type) IsPtr() bool {
+	return t.Main == PtrFunction || t.Main == PtrPrivate
+}
+
+// Deref returns the pointee type when t is a pointer type, or t itself otherwise.
+func (t Type) Deref() Type {
+	if t.IsPtr() && len(t.Sub) > 0 {
+		return t.Sub[0]
+	}
+	return t
+}
+
 // AtomicScalar returns Int for AtomicInt, Uint for AtomicUint, or None otherwise.
 func (t Type) AtomicScalar() BasicType {
 	switch t.Main {
@@ -455,6 +478,8 @@ const (
 	SamplerComparison
 	AtomicInt
 	AtomicUint
+	PtrFunction
+	PtrPrivate
 )
 
 func descendantLocalVars(block, target *Block) ([]Type, bool) {

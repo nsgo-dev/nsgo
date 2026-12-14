@@ -133,6 +133,14 @@ func (t ty) equal(u ty) bool {
 	return true
 }
 
+func isHandleType(t ty) bool {
+	switch t.k {
+	case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D, kTextureStorage2D, kSampler, kSamplerComparison:
+		return true
+	}
+	return false
+}
+
 func containsAtomic(t ty) bool {
 	switch t.k {
 	case kAtomic:
@@ -289,6 +297,14 @@ func (t ty) ir() shaderir.Type {
 			return shaderir.Type{Main: shaderir.AtomicInt}
 		}
 		return shaderir.Type{Main: shaderir.AtomicUint}
+	case kPtr:
+		if t.arr == nil {
+			return shaderir.Type{}
+		}
+		if t.ptrSpace == "private" {
+			return shaderir.Type{Main: shaderir.PtrPrivate, Sub: []shaderir.Type{t.arr.ir()}}
+		}
+		return shaderir.Type{Main: shaderir.PtrFunction, Sub: []shaderir.Type{t.arr.ir()}}
 	}
 	return shaderir.Type{}
 }

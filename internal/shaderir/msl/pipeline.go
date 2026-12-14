@@ -416,7 +416,7 @@ func (w *pipeWriter) registerStructs(t shaderir.Type) {
 	switch t.Main {
 	case shaderir.Struct:
 		w.structName(t)
-	case shaderir.Array:
+	case shaderir.Array, shaderir.PtrFunction, shaderir.PtrPrivate:
 		if len(t.Sub) > 0 {
 			w.registerStructs(t.Sub[0])
 		}
@@ -569,7 +569,11 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 		params = append(params, "thread Privates& privates")
 	}
 	for i, pt := range f.InParams {
-		params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		if pt.IsPtr() {
+			params = append(params, fmt.Sprintf("thread %s& l%d", w.typeStr(pt.Deref()), i))
+		} else {
+			params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		}
 	}
 	ret := "void"
 	if f.Return.Main != shaderir.None {
@@ -924,6 +928,94 @@ func (e *blockEnv) WorkgroupType(idx int) shaderir.Type {
 	return shaderir.Type{}
 }
 
+func (w *pipeWriter) funcByIndex(idx int) *shaderir.Func {
+	for i := range w.p.Funcs {
+		if w.p.Funcs[i].Index == idx {
+			return &w.p.Funcs[i]
+		}
+	}
+	return nil
+}
+
+// emitPackedPtrCall lowers a helper call that passes a packed_float3/int3/uint3
+// buffer-struct field to a thread T& parameter via copy-in/copy-out temporaries,
+// because Metal forbids binding a non-const unpacked vector reference directly to
+// a packed vector member.
+func (w *pipeWriter) emitPackedPtrCall(indent string, lhsExpr *shaderir.Expr, call shaderir.Expr, env *blockEnv) ([]string, bool) {
+	if call.Type != shaderir.Call || len(call.Exprs) < 2 || call.Exprs[0].Type != shaderir.FunctionExpr {
+		return nil, false
+	}
+	fn := w.funcByIndex(call.Exprs[0].Index)
+	if fn == nil {
+		return nil, false
+	}
+	type packedArg struct {
+		argIdx   int
+		lval     string
+		packed   string
+		unpacked string
+		tmp      string
+	}
+	var pArgs []packedArg
+	for i, a := range call.Exprs[1:] {
+		if i >= len(fn.InParams) || !fn.InParams[i].IsPtr() {
+			continue
+		}
+		if packed, unpacked, ok := w.packedVec3Field(a, env); ok {
+			pArgs = append(pArgs, packedArg{
+				argIdx:   i,
+				lval:     w.emitLValue(a, env),
+				packed:   packed,
+				unpacked: unpacked,
+				tmp:      fmt.Sprintf("__ptr%d", i),
+			})
+		}
+	}
+	if len(pArgs) == 0 {
+		return nil, false
+	}
+	overrides := map[int]string{}
+	lines := []string{indent + "{"}
+	for _, pa := range pArgs {
+		lines = append(lines, fmt.Sprintf("%s\t%s %s = %s(%s);", indent, pa.unpacked, pa.tmp, pa.unpacked, pa.lval))
+		overrides[pa.argIdx] = pa.tmp
+	}
+	_, bArgs := w.helperBindingParams()
+	if w.wgHelpers[fn.Index] {
+		for i := range w.p.Workgroups {
+			bArgs = append(bArgs, fmt.Sprintf("W%d", i))
+		}
+	}
+	if len(w.p.Privates) > 0 {
+		bArgs = append(bArgs, "privates")
+	}
+	callArgs := make([]string, len(call.Exprs)-1)
+	for i, a := range call.Exprs[1:] {
+		if tmp, ok := overrides[i]; ok {
+			callArgs[i] = tmp
+		} else if i < len(fn.InParams) && fn.InParams[i].IsPtr() {
+			callArgs[i] = w.emitLValue(a, env)
+		} else {
+			callArgs[i] = w.emitExpr(a, env)
+		}
+	}
+	callStr := fmt.Sprintf("F%d(%s)", fn.Index, strings.Join(append(bArgs, callArgs...), ", "))
+	if lhsExpr != nil {
+		lhs := w.emitLValue(*lhsExpr, env)
+		if packed, _, ok := w.packedVec3Field(*lhsExpr, env); ok {
+			callStr = fmt.Sprintf("%s(%s)", packed, callStr)
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s = %s;", indent, lhs, callStr))
+	} else {
+		lines = append(lines, fmt.Sprintf("%s\t%s;", indent, callStr))
+	}
+	for _, pa := range pArgs {
+		lines = append(lines, fmt.Sprintf("%s\t%s = %s(%s);", indent, pa.lval, pa.packed, pa.tmp))
+	}
+	lines = append(lines, indent+"}")
+	return lines, true
+}
+
 func (w *pipeWriter) packedVec3Field(e shaderir.Expr, env *blockEnv) (packed, unpacked string, ok bool) {
 	if e.Type != shaderir.FieldSelector || len(e.Exprs) < 2 || e.Exprs[1].Type != shaderir.StructMember {
 		return "", "", false
@@ -968,6 +1060,10 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				)
 				break
 			}
+			if packedLines, ok := w.emitPackedPtrCall(indent, nil, s.Exprs[0], env); ok {
+				lines = append(lines, packedLines...)
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], env)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
@@ -990,6 +1086,10 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 					fmt.Sprintf("%s\t%s = %s{__expected, __exchanged};", indent, w.emitLValue(s.Exprs[0], env), resName),
 					indent+"}",
 				)
+				break
+			}
+			if packedLines, ok := w.emitPackedPtrCall(indent, &s.Exprs[0], s.Exprs[1], env); ok {
+				lines = append(lines, packedLines...)
 				break
 			}
 			lhs := w.emitLValue(s.Exprs[0], env)
@@ -1129,11 +1229,16 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		return fmt.Sprintf("(%s)[%s]", w.emitExpr(e.Exprs[0], env), w.emitExpr(e.Exprs[1], env))
 	case shaderir.Call:
 		callee := e.Exprs[0]
-		args := make([]string, len(e.Exprs)-1)
-		for i, a := range e.Exprs[1:] {
-			args[i] = w.emitExpr(a, env)
-		}
 		if callee.Type == shaderir.FunctionExpr {
+			fn := w.funcByIndex(callee.Index)
+			args := make([]string, len(e.Exprs)-1)
+			for i, a := range e.Exprs[1:] {
+				if fn != nil && i < len(fn.InParams) && fn.InParams[i].IsPtr() {
+					args[i] = w.emitLValue(a, env)
+				} else {
+					args[i] = w.emitExpr(a, env)
+				}
+			}
 			_, bArgs := w.helperBindingParams()
 			if w.wgHelpers[callee.Index] {
 				for i := range w.p.Workgroups {
@@ -1145,6 +1250,10 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			}
 			all := append(bArgs, args...)
 			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(all, ", "))
+		}
+		args := make([]string, len(e.Exprs)-1)
+		for i, a := range e.Exprs[1:] {
+			args[i] = w.emitExpr(a, env)
 		}
 		var texKind shaderir.BasicType
 		if len(e.Exprs) > 1 {

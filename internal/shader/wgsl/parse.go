@@ -486,7 +486,7 @@ func (p *parser) template() []any {
 		if t := p.peek(); t.kind == tIdent && !reserved[t.text] && !p.isCallAfterIdent() && t.text != "true" && t.text != "false" {
 			args = append(args, p.typ())
 		} else {
-			args = append(args, p.binary(precShift))
+			args = append(args, p.binary(precAdditive))
 		}
 		if !p.accept(",") {
 			break
@@ -789,14 +789,9 @@ func (p *parser) unary() expr {
 		case "-", "!", "~":
 			p.next()
 			return &unaryExpr{op: t.text, x: p.unary(), pos: t.pos}
-		case "&":
-			if p.pipeline {
-				p.next()
-				return &unaryExpr{op: "&", x: p.unary(), pos: t.pos}
-			}
-			fail(t.pos, "a shader takes no pointers")
-		case "*":
-			fail(t.pos, "a shader takes no pointers")
+		case "&", "*":
+			p.next()
+			return &unaryExpr{op: t.text, x: p.unary(), pos: t.pos}
 		}
 	}
 	return p.postfix(p.primary())

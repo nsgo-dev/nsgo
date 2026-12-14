@@ -4221,6 +4221,7 @@ func encodeBytes(t shaderir.Type, data []byte, offset int, v irVal) {
 type irVM struct {
 	ctx           *softDrawCtx
 	locals        []irVal
+	localRefs     []*irVal
 	privates      []irVal
 	localFrame    irLocalFrame
 	localOffset   int
@@ -4531,6 +4532,10 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 	switch lhs.Type {
 	case shaderir.LocalVariable:
 		if lhs.Index >= 0 && lhs.Index < len(vm.locals) {
+			if lhs.Index < len(vm.localRefs) && vm.localRefs[lhs.Index] != nil {
+				*vm.localRefs[lhs.Index] = val
+				return
+			}
 			vm.locals[lhs.Index] = val
 		}
 	case shaderir.PrivateVariable:
@@ -4538,6 +4543,25 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 			vm.privates[lhs.Index] = val
 		}
 	case shaderir.FieldSelector:
+		if lhs.Exprs[1].Type == shaderir.SwizzlingExpr && lhs.Exprs[0].Type == shaderir.Index && len(lhs.Exprs[0].Exprs) >= 2 {
+			if mat := vm.evalPtr(lhs.Exprs[0].Exprs[0]); mat != nil && mat.typ.IsMatrix() {
+				idxVal := vm.evalExpr(lhs.Exprs[0].Exprs[1])
+				col := int(idxVal.i[0])
+				if idxVal.typ.Main == shaderir.Uint {
+					col = int(idxVal.u[0])
+				}
+				cols, rows := mat.typ.MatrixCols(), mat.typ.MatrixRows()
+				if col >= 0 && col < cols {
+					for i, ch := range lhs.Exprs[1].Swizzling {
+						ci := swizzleIdx(byte(ch))
+						if ci >= 0 && ci < rows {
+							mat.f[col*rows+ci] = val.f[i]
+						}
+					}
+				}
+				return
+			}
+		}
 		base := vm.evalPtr(lhs.Exprs[0])
 		if base == nil {
 			return
@@ -4558,6 +4582,25 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 			}
 		}
 	case shaderir.Index:
+		if lhs.Exprs[0].Type == shaderir.Index && len(lhs.Exprs[0].Exprs) >= 2 {
+			if mat := vm.evalPtr(lhs.Exprs[0].Exprs[0]); mat != nil && mat.typ.IsMatrix() {
+				cVal := vm.evalExpr(lhs.Exprs[0].Exprs[1])
+				col := int(cVal.i[0])
+				if cVal.typ.Main == shaderir.Uint {
+					col = int(cVal.u[0])
+				}
+				rVal := vm.evalExpr(lhs.Exprs[1])
+				row := int(rVal.i[0])
+				if rVal.typ.Main == shaderir.Uint {
+					row = int(rVal.u[0])
+				}
+				cols, rows := mat.typ.MatrixCols(), mat.typ.MatrixRows()
+				if col >= 0 && col < cols && row >= 0 && row < rows {
+					mat.f[col*rows+row] = val.f[0]
+				}
+				return
+			}
+		}
 		base := vm.evalPtr(lhs.Exprs[0])
 		if base == nil {
 			return
@@ -4569,6 +4612,13 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 		}
 		if base.typ.Main == shaderir.Array && idx >= 0 && idx < len(base.fields) {
 			base.fields[idx] = val
+		} else if base.typ.IsMatrix() {
+			cols, rows := base.typ.MatrixCols(), base.typ.MatrixRows()
+			if idx >= 0 && idx < cols {
+				for r := range rows {
+					base.f[idx*rows+r] = val.f[r]
+				}
+			}
 		} else if idx >= 0 && idx < 4 {
 			base.f[idx] = val.f[0]
 			base.i[idx] = val.i[0]
@@ -4581,6 +4631,9 @@ func (vm *irVM) evalPtr(e shaderir.Expr) *irVal {
 	switch e.Type {
 	case shaderir.LocalVariable:
 		if e.Index >= 0 && e.Index < len(vm.locals) {
+			if e.Index < len(vm.localRefs) && vm.localRefs[e.Index] != nil {
+				return vm.localRefs[e.Index]
+			}
 			return &vm.locals[e.Index]
 		}
 	case shaderir.PrivateVariable:
@@ -4598,7 +4651,11 @@ func (vm *irVM) evalPtr(e shaderir.Expr) *irVal {
 	case shaderir.Index:
 		base := vm.evalPtr(e.Exprs[0])
 		if base != nil && base.typ.Main == shaderir.Array {
-			idx := int(vm.evalExpr(e.Exprs[1]).i[0])
+			idxVal := vm.evalExpr(e.Exprs[1])
+			idx := int(idxVal.i[0])
+			if idxVal.typ.Main == shaderir.Uint {
+				idx = int(idxVal.u[0])
+			}
 			if idx >= 0 && idx < len(base.fields) {
 				return &base.fields[idx]
 			}
@@ -4631,6 +4688,9 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		}
 	case shaderir.LocalVariable:
 		if e.Index >= 0 && e.Index < len(vm.locals) {
+			if e.Index < len(vm.localRefs) && vm.localRefs[e.Index] != nil {
+				return *vm.localRefs[e.Index]
+			}
 			return vm.locals[e.Index]
 		}
 	case shaderir.BindingVariable:
@@ -5357,14 +5417,56 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		vm.ctx.callStack = slices.Grow(vm.ctx.callStack, n)[:base+n]
 		locals := vm.ctx.callStack[base : base+n : base+n]
 		clear(locals)
+		var localRefs []*irVal
+		type matColWriteback struct {
+			mat *irVal
+			col int
+			val *irVal
+		}
+		var writebacks []matColWriteback
 		for i, a := range e.Exprs[1:] {
-			if i < len(fn.InParams) {
-				locals[i] = vm.evalExpr(a)
+			if i >= len(fn.InParams) {
+				break
+			}
+			if fn.InParams[i].IsPtr() {
+				if localRefs == nil {
+					localRefs = make([]*irVal, len(fn.InParams))
+				}
+				if ptr := vm.evalPtr(a); ptr != nil {
+					localRefs[i] = ptr
+				} else if a.Type == shaderir.Index && len(a.Exprs) >= 2 {
+					if mat := vm.evalPtr(a.Exprs[0]); mat != nil && mat.typ.IsMatrix() {
+						idxVal := vm.evalExpr(a.Exprs[1])
+						col := int(idxVal.i[0])
+						if idxVal.typ.Main == shaderir.Uint {
+							col = int(idxVal.u[0])
+						}
+						rows := mat.typ.MatrixRows()
+						tmp := irVal{typ: shaderir.Type{Main: shaderir.VectorOf(shaderir.Float, rows)}}
+						if col >= 0 && col < mat.typ.MatrixCols() {
+							for r := range rows {
+								tmp.f[r] = mat.f[col*rows+r]
+							}
+						}
+						localRefs[i] = &tmp
+						writebacks = append(writebacks, matColWriteback{mat: mat, col: col, val: &tmp})
+					}
+				}
+				continue
+			}
+			locals[i] = vm.evalExpr(a)
+		}
+		if localRefs != nil {
+			for i := range fn.InParams {
+				if !fn.InParams[i].IsPtr() && len(locals[i].fields) > 0 {
+					locals[i] = cloneIRVal(locals[i])
+				}
 			}
 		}
 		sub := irVM{
 			ctx:           vm.ctx,
 			locals:        locals,
+			localRefs:     localRefs,
 			privates:      vm.privates,
 			vertID:        vm.vertID,
 			instID:        vm.instID,
@@ -5378,13 +5480,21 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		}
 		sub.initLocals(fn.Block, len(fn.InParams), base)
 		sub.execBlock(fn.Block)
+		for _, wb := range writebacks {
+			cols, rows := wb.mat.typ.MatrixCols(), wb.mat.typ.MatrixRows()
+			if wb.col >= 0 && wb.col < cols {
+				for r := range rows {
+					wb.mat.f[wb.col*rows+r] = wb.val.f[r]
+				}
+			}
+		}
 		vm.ctx.callStack = vm.ctx.callStack[:base]
 		if sub.discarded {
 			vm.discarded = true
 		}
 		// Calls may reuse this frame while an earlier result is still being
 		// evaluated by the caller (e.g. the first argument of another call).
-		if sub.retVal.borrowed {
+		if sub.retVal.borrowed || (localRefs != nil && len(sub.retVal.fields) > 0) {
 			return cloneIRVal(sub.retVal)
 		}
 		return sub.retVal

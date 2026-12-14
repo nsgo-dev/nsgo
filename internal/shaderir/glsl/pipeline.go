@@ -439,7 +439,7 @@ func (w *pipeWriter) registerStructs(t shaderir.Type) {
 	switch t.Main {
 	case shaderir.Struct:
 		w.structName(t)
-	case shaderir.Array:
+	case shaderir.Array, shaderir.PtrFunction, shaderir.PtrPrivate:
 		if len(t.Sub) > 0 {
 			w.registerStructs(t.Sub[0])
 		}
@@ -653,7 +653,11 @@ func (w *pipeWriter) registerSamplerPair(texIdx, sampIdx int, comparison bool) s
 func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	var params []string
 	for i, pt := range f.InParams {
-		params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		if pt.IsPtr() {
+			params = append(params, "inout "+w.declVar(pt.Deref(), fmt.Sprintf("l%d", i)))
+		} else {
+			params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
+		}
 	}
 	ret := "void"
 	if f.Return.Main != shaderir.None {
