@@ -219,7 +219,14 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		if first.Content == nil {
 			if !first.isRich() {
 				tint := first.IconTint
-				if tint == nil {
+				if dynamic {
+					tint = func() core.Color {
+						if t := now().IconTint; t != nil {
+							return t()
+						}
+						return colors.Accent()
+					}
+				} else if tint == nil {
 					tint = colors.Accent
 				}
 				var icon core.Icon
@@ -247,6 +254,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				}
 				iconFn := first.Icon
 				subIconFn := first.SubtitleIcon
+				iconTint := first.IconTint
+				subIconTint := first.SubtitleIconTint
 				subText, subFunc := textPair(first.Subtitle, first.SubtitleFunc)
 				if dynamic {
 					if first.Icon != nil {
@@ -265,6 +274,18 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 							return nil
 						}
 					}
+					iconTint = func() core.Color {
+						if t := now().IconTint; t != nil {
+							return t()
+						}
+						return colors.Accent()
+					}
+					subIconTint = func() core.Color {
+						if t := now().SubtitleIconTint; t != nil {
+							return t()
+						}
+						return colors.Muted()
+					}
 					subText = ""
 					subFunc = func() string {
 						it := now()
@@ -275,13 +296,13 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 					Icon:             iconFn,
 					Leading:          first.Leading,
 					LeadingWidth:     leadW,
-					IconTint:         first.IconTint,
+					IconTint:         iconTint,
 					Title:            labelText,
 					TitleFunc:        labelFunc,
 					Trailing:         first.Trailing,
 					SubtitleIcon:     subIconFn,
 					SubtitleLeading:  first.SubtitleLeading,
-					SubtitleIconTint: first.SubtitleIconTint,
+					SubtitleIconTint: subIconTint,
 					Subtitle:         subText,
 					SubtitleFunc:     subFunc,
 					SubtitleTrailing: first.SubtitleTrailing,
@@ -351,14 +372,24 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 			out := make([]keyedSidebarItem, 0, len(sec.Items))
 			list := make([]string, 0, len(sec.Items))
 			for i, it := range sec.Items {
-				k := it.ID
-				if k == "" {
-					k = "#" + strconv.Itoa(i)
+				baseKey := it.ID
+				if baseKey == "" {
+					baseKey = "#" + strconv.Itoa(i)
 				}
-				if n := seen[k]; n > 0 {
-					k = k + "#" + strconv.Itoa(n)
+				k := baseKey
+				if n := seen[baseKey]; n > 0 {
+					for {
+						k = baseKey + "#" + strconv.Itoa(n)
+						if seen[k] == 0 {
+							break
+						}
+						n++
+					}
 				}
-				seen[k]++
+				seen[baseKey]++
+				if k != baseKey {
+					seen[k]++
+				}
 				out = append(out, keyedSidebarItem{key: k, item: it})
 				list = append(list, it.ID)
 			}

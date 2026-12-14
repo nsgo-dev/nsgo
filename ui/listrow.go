@@ -93,7 +93,6 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 		line1Children = append(line1Children, core.View{
 			Style: core.Style{
 				Width:          core.Pt(slotW),
-				Height:         core.Pt(slotW),
 				FlexShrink:     core.NoShrink,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
@@ -123,9 +122,19 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 	buildLine2 := func() core.Node {
 		line2Children := make([]core.Node, 0, 3)
 		if hasLeading || hasSubLeading {
+			slotStyle := core.Style{
+				FlexShrink:     core.NoShrink,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+			}
 			subSlotW := slotW
 			if !hasLeading && r.LeadingWidth == 0 {
-				subSlotW = listRowSubIconSize
+				if r.SubtitleLeading == nil {
+					subSlotW = listRowSubIconSize
+					slotStyle.Width = core.Pt(subSlotW)
+				}
+			} else {
+				slotStyle.Width = core.Pt(subSlotW)
 			}
 			var slotChildren []core.Node
 			if r.SubtitleLeading != nil {
@@ -134,12 +143,7 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 				slotChildren = []core.Node{IconOf(r.SubtitleIcon, min(listRowSubIconSize, subSlotW), subTint)}
 			}
 			line2Children = append(line2Children, core.View{
-				Style: core.Style{
-					Width:          core.Pt(subSlotW),
-					FlexShrink:     core.NoShrink,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-				},
+				Style:    slotStyle,
 				Children: slotChildren,
 			})
 		}
@@ -239,7 +243,9 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 			Children:  content,
 		}
 	}
-	rootStyle.Disabled = Dimmed()
+	if rootStyle.Disabled == nil {
+		rootStyle.Disabled = Dimmed()
+	}
 	label, labelFunc := textBinding(r.Label, r.LabelFunc, r.Title, r.TitleFunc)
 	return base.Button{
 		Label:     label,

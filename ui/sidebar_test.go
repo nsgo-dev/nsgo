@@ -502,3 +502,72 @@ func TestSidebarReordersKeepItemIdentity(t *testing.T) {
 		t.Fatalf("down from a selected %q, want b", got)
 	}
 }
+
+// TestSidebarDynamicTintsAndDuplicateIDs updates IconTint and SubtitleIconTint
+// in place on kept items and gives 3+ duplicate IDs distinct keys without
+// rebuilding mounted rows on updates.
+func TestSidebarDynamicTintsAndDuplicateIDs(t *testing.T) {
+	var danger *core.Signal[bool]
+	var tick *core.Signal[int]
+	app, p := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		colors := ColorsOf(cx)
+		danger = core.NewSignal(cx, false)
+		tick = core.NewSignal(cx, 0)
+		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(400)}, Children: []core.Node{
+			Sidebar{
+				SectionsFunc: func() []SidebarSection {
+					isDanger := danger.Get()
+					suffix := strconv.Itoa(tick.Get())
+					tint := colors.Accent
+					subTint := colors.Muted
+					if isDanger {
+						tint = colors.Danger
+						subTint = colors.Warn
+					}
+					return []SidebarSection{{
+						Title: "Tasks",
+						Items: []SidebarItem{
+							{ID: "plain", TestID: "plain", Icon: lucide.Bell, IconTint: tint, Text: "Plain " + suffix},
+							{ID: "rich", TestID: "rich", Icon: lucide.Folder, IconTint: tint, Text: "Rich " + suffix, SubtitleIcon: lucide.GitBranch, SubtitleIconTint: subTint, Subtitle: "sub " + suffix},
+							{ID: "dup", TestID: "dup-0", Text: "Dup 0 " + suffix},
+							{ID: "dup", TestID: "dup-1", Text: "Dup 1 " + suffix},
+							{ID: "dup", TestID: "dup-2", Text: "Dup 2 " + suffix},
+						},
+					}}
+				},
+			},
+		}}
+	})
+	plainID := app.Find("plain").ID
+	richID := app.Find("rich").ID
+	dupIDs := [3]driver.NodeID{app.Find("dup-0").ID, app.Find("dup-1").ID, app.Find("dup-2").ID}
+
+	app.Post(func() {
+		danger.Set(true)
+		tick.Set(1)
+	})
+	app.Settle()
+
+	plainRow := app.Find("plain")
+	richRow := app.Find("rich")
+	if plainRow.ID != plainID || richRow.ID != richID {
+		t.Fatal("tint update remounted sidebar items")
+	}
+	if got := canvasStrokes(plainRow.Children[0]); !slices.Contains(got, p.Danger) {
+		t.Fatalf("plain IconTint strokes = %v, want Danger %x", got, p.Danger)
+	}
+	richListRow := richRow.Children[0]
+	icon1 := richListRow.Children[0].Children[0].Children[0]
+	icon2 := richListRow.Children[1].Children[0].Children[0]
+	if got := canvasStrokes(icon1); !slices.Contains(got, p.Danger) {
+		t.Fatalf("rich IconTint strokes = %v, want Danger %x", got, p.Danger)
+	}
+	if got := canvasStrokes(icon2); !slices.Contains(got, p.Warn) {
+		t.Fatalf("rich SubtitleIconTint strokes = %v, want Warn %x", got, p.Warn)
+	}
+	for i, want := range dupIDs {
+		if got := app.Find("dup-" + strconv.Itoa(i)).ID; got != want {
+			t.Fatalf("duplicate item %d remounted on update: %v -> %v", i, want, got)
+		}
+	}
+}

@@ -234,3 +234,39 @@ func TestListRowInsideList(t *testing.T) {
 		t.Fatalf("ListRow inside ui.List did not fill row width: width = %v", itemA.Frame.Size.Width)
 	}
 }
+
+// TestListRowCustomLeadingSlots verifies LeadingWidth widens both slots
+// without inflating line 1's height, and custom SubtitleLeading keeps its own
+// width when line 1 has no leading slot or explicit LeadingWidth.
+func TestListRowCustomLeadingSlots(t *testing.T) {
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(200)}, Children: []core.Node{
+			ListRow{
+				TestID:       "wide",
+				Icon:         lucide.Folder,
+				LeadingWidth: 32,
+				Title:        "Wide leading",
+				SubtitleIcon: lucide.GitBranch,
+				Subtitle:     "aligned",
+			},
+			ListRow{
+				TestID:          "sublead",
+				Title:           "No line-1 leading",
+				SubtitleLeading: core.View{TestID: "pill", Style: core.Style{Width: core.Pt(20), Height: core.Pt(12)}},
+				Subtitle:        "custom subtitle leading",
+			},
+		}}
+	})
+	wide := app.Find("wide")
+	line1, line2 := wide.Children[0], wide.Children[1]
+	if line1.Children[0].Frame.Size.Width != 32 || line2.Children[0].Frame.Size.Width != 32 {
+		t.Fatalf("wide slot widths = (%v, %v), want (32, 32)", line1.Children[0].Frame.Size.Width, line2.Children[0].Frame.Size.Width)
+	}
+	if line1.Frame.Size.Height > 22 {
+		t.Fatalf("LeadingWidth=32 stretched line 1 height to %v, want <= 22", line1.Frame.Size.Height)
+	}
+	pill := app.Find("pill")
+	if pill.Frame.Size.Width != 20 {
+		t.Fatalf("custom SubtitleLeading width = %v, want 20", pill.Frame.Size.Width)
+	}
+}
