@@ -77,10 +77,12 @@ func buildDMG(ctx context.Context, p *project, app, dir, arch string) (string, e
 		"-fs", "HFS+", "-fsargs", "-c c=64,a=16,e=16", "-format", "UDRW", rw); err != nil {
 		return "", err
 	}
-	mnt := filepath.Join(work, "mnt")
-	if err := os.Mkdir(mnt, 0o755); err != nil {
+	// External build volumes can hold the image but reject a mount point.
+	mnt, err := os.MkdirTemp("", "nsgo-dmg-mount-")
+	if err != nil {
 		return "", err
 	}
+	defer os.Remove(mnt)
 	disk, err := hdiutilAttach(ctx, "-readwrite", "-noverify", "-noautoopen", "-nobrowse", "-mountpoint", mnt, rw)
 	if err != nil {
 		return "", fmt.Errorf("mounting the disk image (the session may be headless or not allowed to mount; use -skip-installers=macos to build the .app without a DMG): %w", err)
