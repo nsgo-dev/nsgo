@@ -22,6 +22,8 @@ func TestServiceBridgeHandoff(t *testing.T) {
 		{"LiveUpdateReports", ReportLiveUpdate, HearLiveUpdates, nil},
 		{"AttestCommands", SendAttest, ConnectAttest, AttestConnected},
 		{"AttestReports", ReportAttest, HearAttest, nil},
+		{"VoiceCommands", SendVoice, ConnectVoice, VoiceConnected},
+		{"VoiceReports", ReportVoice, HearVoice, nil},
 		{"DataSyncReports", ReportDataSync, HearDataSync, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

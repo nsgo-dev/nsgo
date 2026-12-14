@@ -73,6 +73,28 @@ cx.Cleanup(stop)
 
 `microphone.Capture` and `microphone.CaptureFrom` stream 16-bit mono PCM on macOS, iOS, Windows, Linux, Android (bounded head-drop over the runtime bridge), and the web (`getUserMedia` + `AudioWorklet`, with `ScriptProcessorNode` fallback). iOS lists no per-device inputs (input routing is session-wide). `microphone.RecordWAV` buffers several seconds of audio on desktop and iOS to absorb brief disk stalls; if a longer stall forces audio to be dropped, it writes silence of the same length to preserve timing and reports the lost duration through `Recording.Dropped()`.
 
+## Full-duplex voice I/O (Experimental)
+
+For real-time voice calls (WebRTC, LiveKit, VoIP, or voice assistants), package `github.com/nsgo-dev/nsgo/audio/voice` opens a single synchronized full-duplex Float32 PCM stream with OS-level echo cancellation (AEC), noise suppression (NS), and automatic gain control (AGC) on Tier 1 targets (macOS, iOS, Android, Windows, Linux, and the web):
+
+```go
+sess, err := voice.Open(cx, voice.Config{
+	SampleRate: 48000,
+	OnCapture:  func(samples []float32) { /* send uplink PCM */ },
+	OnRender:   func(buf []float32) int { /* fill downlink PCM */ return len(buf) },
+	OnInterrupt: func(err error) { /* paused by system; call sess.Start() to resume */ },
+})
+if err == nil {
+	defer sess.Close()
+	fmt := sess.Format() // negotiated rate/channels/frame size and actual fmt.Processing.{EchoCancellation,NoiseSuppression,AutoGainControl}
+	_ = sess.Start()
+}
+```
+
+- By default `voice.Open` requests OS 3A (`DisableEchoCancellation`, `DisableNoiseSuppression`, and `DisableAutoGainControl` opt out per stage) and reports which stages are actually active in `Session.Format().Processing`. Platforms without OS 3A (for example Linux without GStreamer `webrtcdsp`, Windows without a Communications AEC APO, or handsets whose Android `AudioEffect` reports unavailable) fall back cleanly to raw full-duplex with the corresponding `Format.Processing` flags `false` so apps can enable software 3A.
+- `Session.SetMuted(true)` mutes uplink capture while keeping playback and AEC reference converged; `Session.SetOutputRoute(route)` switches mobile call routing on iOS and Android (`voice.ErrRouteUnsupported` elsewhere).
+- Non-Tier-1 targets (tvOS, watchOS, terminal, mini programs, mini games, HarmonyOS) return `voice.ErrUnsupported`. Headless tests drive `audio/voice` with `nsgotest.App.EmitVoiceCapture`, `PullVoiceRender`, `SetVoiceProcessing`, `InterruptVoice`, and `ChangeVoiceRoute`.
+
 ## Now Playing
 
 `cx.SetNowPlaying` shows the current track in macOS's Control Center, iOS and tvOS Now Playing (Lock Screen and Control Center), Windows's system media controls and Android's media controls, with its title, artwork, position and rate. Register `cx.OnMediaCommand` to handle the controls your app publishes, and call `cx.ClearNowPlaying()` to remove the session. `cx.Env().CanShowNowPlaying()` reports support. On iOS, declare `UIBackgroundModes: [audio]` and hold a `core.AudioSessionPlayback` audio session to keep playback and Lock Screen controls active in the background. On Android, set `android.media_playback: true` in `nsgo.yaml` to keep playback going in the background: while you publish Now Playing, the app keeps running after its activity closes, and its `audio.Player`s can play, resume and start the next track with the app hidden or the screen locked.

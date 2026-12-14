@@ -11,6 +11,7 @@ packages:
   audio: stable
   audio/sequence: stable
   audio/stream: stable
+  audio/voice: experimental
   automation: experimental
   base: stable
   base/camera: stable

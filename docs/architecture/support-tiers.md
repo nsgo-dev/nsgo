@@ -54,6 +54,7 @@ Every public library package in [`api-stability.yaml`](../../api-stability.yaml)
 | `keyboard_extensions` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `keyboard` |
 | `screen_capture` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `screencapture` |
 | `camera_streaming` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `camera` |
+| `full_duplex_voice` | **Experimental** | Non-blocking | `experimental` | `core-repo` | `audio/voice` |
 | `app_automation_mcp` | **Experimental** | Non-blocking | `experimental` | `core-repo` | `automation` |
 | `miniprogram_host_apis` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `miniprogram` |
 
@@ -61,7 +62,7 @@ Every public library package in [`api-stability.yaml`](../../api-stability.yaml)
 
 1. **Core releases are gated strictly on Tier 1.** Tagging and publishing a stable release (`release.yml`) requires all Tier 1 platform builds, tests, Android runtime parity, `tools/apidiff` stability checks, and Tier 1 regression guards to pass.
 2. **Experimental targets and features NEVER block core releases.**
-   - Experimental targets (`tui`, `miniprogram`, `minigame`, `harmonyos`) and experimental features (`gpu`, `nativeext`, `keyboard`, `screencapture`, `camera`, `automation`, `miniprogram`) always declare `blocks_release: false` in `support-tiers.yaml`.
+   - Experimental targets (`tui`, `miniprogram`, `minigame`, `harmonyos`) and experimental features (`gpu`, `nativeext`, `keyboard`, `screencapture`, `camera`, `audio/voice`, `automation`, `miniprogram`) always declare `blocks_release: false` in `support-tiers.yaml`.
    - Their CI checks must rely only on standard Go/Node toolchains available on GitHub runners — never on proprietary vendor DevTools (WeChat/Douyin/QQ/Alipay), HarmonyOS/OpenHarmony SDKs, or manual hardware access.
    - If an experimental target or feature regresses or flakes due to host/environment drift, maintainers quarantine or mark its check non-blocking and file a tracking issue rather than delaying a core release.
 3. **Tier 2 targets and features keep compilation healthy without holding releases on host-specific gaps.**

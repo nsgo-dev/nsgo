@@ -168,6 +168,8 @@ const (
 	msgAppShortcutsReply = 51
 	// msgCameraReport carries binary device lists, stream status and bounded camera frames for package camera (camera.go, CameraStream.java).
 	msgCameraReport = 52
+	// msgVoiceReport carries full-duplex voice I/O reports and captured PCM frames from VoiceSession.java (driver.ReportVoice).
+	msgVoiceReport = 53
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -218,6 +220,8 @@ const (
 	extCamera = 26
 	// extNotification shows or schedules a notification carrying an optional encoded image (notifications.go, NsgoView.java, Notifications.java), gated on capNotificationImage.
 	extNotification = 27
+	// extVoice carries full-duplex voice I/O control commands and playback PCM frames for package audio/voice (VoiceSession.java), answered by msgVoiceReport.
+	extVoice = 28
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -440,6 +444,13 @@ func connect(opts Options) *surface {
 	})
 	driver.ConnectRecordings(func(msg []byte) {
 		s.send(msgRecording, func(w *writer) { w.buf = append(w.buf, msg...) })
+	})
+	driver.ConnectVoice(func(msg []byte) {
+		if err := s.sendExtended(extVoice, func(w *writer) { w.buf = append(w.buf, msg...) }); err != nil {
+			if reply := voiceUnavailableReply(msg); reply != nil {
+				driver.ReportVoice(reply)
+			}
+		}
 	})
 	driver.ConnectGamepadRumble(func(id int, lowFreq, highFreq float32, duration time.Duration) {
 		var ms int32
@@ -886,6 +897,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			time.Local = readTimeZone(&r)
 		case msgRecordingReport:
 			driver.ReportRecording(slices.Clone(payload))
+		case msgVoiceReport:
+			driver.ReportVoice(slices.Clone(payload))
 		case msgDownloadReport:
 			if progress, ok := unmarshalDownloadProgressJSON(payload); ok {
 				driver.ReportDownload(progress)

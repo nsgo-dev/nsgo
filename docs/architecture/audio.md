@@ -172,6 +172,43 @@ The app resumes an interrupted stream with `Start`. Other targets return `audio.
 
 `Track.EnteredFrame` gives the frame at which the track takes over as the current item. Compare that frame with `audio.Output.Position` before changing the displayed item; in a crossfade, `EnteredFrame` falls at the end of the fade rather than its start, so displayed metadata lags when the next track first becomes audible by the fade length. An underrun leaves room for silence on the same output clock, and after the last track ends every render counts as an output underrun until the app pauses the output or sets another track. To replace already rendered audio, pause and flush the output, prepare tracks at their new positions, and reset the mixer's clock before restarting. `sequence.WAV` opens seekable mono and stereo integer PCM, Float32, or `WAVE_FORMAT_EXTENSIBLE` RIFF/WAVE sources and resamples them linearly without a low-pass filter (so downsampling can alias). The app owns queue ordering and closes removed tracks.
 
+## Full-duplex voice I/O
+
+Package `audio/voice` (`github.com/nsgo-dev/nsgo/audio/voice`, classified `Experimental` in `api-stability.yaml` and `support-tiers.yaml`, issue #4538) provides a single synchronized full-duplex voice stream (`voice.Open`) with OS-level acoustic echo cancellation (AEC), noise suppression (NS), and automatic gain control (AGC) on Tier 1 targets (`macos`, `ios`, `android`, `windows`, `linux`, `web`), returning `voice.ErrUnsupported` on non-Tier-1 targets (`tvos`, `watchos`, `tui`, `miniprogram`, `minigame`, `harmonyos`).
+
+### Package home and layering
+
+`audio/voice` is a separate optional subpackage alongside `audio/stream` and `audio/sequence` rather than a method on `audio`:
+
+- Package `audio` stays portable (`no purego, syscall, syscall/js, or unsafe`) and `stable`, so apps that only play sounds, players, or pull PCM output link no voice-processing, AEC, or duplex capture code.
+- `audio/voice` follows the same standalone platform boundary as `microphone` and `screencapture` (`layering_test.go`), importing `core`, `internal/audiosession`, `internal/driver`, `internal/platform/objcblock`, and `internal/platform/privacy`, and binding a per-app headless fake in `nsgotest` via `driver.BindVoice`.
+
+### Synchronization, back-pressure, and lifecycle contract
+
+- **Single scope-owned duplex session**: `voice.Open(cx, cfg)` validates configuration (defaulting to 48 kHz, mono, 20 ms blocks with OS 3A requested), ensures microphone permission (`ErrDenied` / `ErrNoUsageDescription`), negotiates hardware format, and returns a paused `*voice.Session`. `Start` begins capture and playback together; `Pause` suspends both without releasing the session; `Close` (and automatic cleanup on `cx` disposal) releases every native handle, audio session hold, listener, and callback without leaks.
+- **Audio-thread and back-pressure guarantees**:
+  - `OnRender(buf []float32) int` and `OnCapture(samples []float32)` run on real-time audio or capture threads (never concurrently with themselves) and must not block or touch the reactive graph directly (hop with `cx.Post`). Short renders zero-fill the tail and increment `Stats.RenderUnderruns`.
+  - `SetMuted(true)` zeros uplink capture (and sets `kAUVoiceIOProperty_MuteOutput` on Apple VPIO) while keeping downlink playback and AEC reference active so echo cancellation stays converged.
+  - Apple (`VoiceProcessingIO`) uses a lock-free generation-tagged stream table and a preallocated capture buffer (zero audio-thread allocations), dropping oversize slices into `Stats.CaptureDrops`.
+  - Android (`EXT_VOICE = 28`, `VOICE_REPORT = 53`, permission request `0x6e81`) transfers binary Float32 PCM frames over bounded head-drop queues (8 frames in Java, 16 frames in Go) so `AudioRecord` and the pipe reader never stall or grow unboundedly, and optionally acquires `RecordingService`'s microphone foreground service when `android.recording: true` is declared.
+  - Web runs both capture and playback inside one inline Blob-URL `AudioWorkletProcessor` (`nsgo-voice-duplex`) on a single `AudioContext` clock with bounded head-drop capture and render rings (falling back to `ScriptProcessorNode` when `audioWorklet` is unavailable).
+- **Interruptions and route changes**: `OnInterrupt` and `OnRouteChange` post to `cx`'s engine goroutine (never firing after `Close` or scope disposal). Interruptions pause the session; the app resumes with `Start`.
+
+### Per-platform OS 3A capability and fallback contract
+
+Backends never fail to open audio solely because an OS 3A processor is absent. Instead, `Session.Format().Processing` (`EchoCancellation`, `NoiseSuppression`, `AutoGainControl`) reports only the stages actually confirmed active by the platform, allowing applications (such as WebRTC / LiveKit clients) to enable software 3A when `Format.Processing` reports a stage as `false`:
+
+| Target | Backend ID (`Format.Backend`) | Native duplex engine | OS 3A source & fallback contract |
+| --- | --- | --- | --- |
+| macOS | `apple-vpio` | `kAudioUnitSubType_VoiceProcessingIO` AudioUnit (purego) + CoreAudio HAL device selection & listeners | Bypass (`2100`) and AGC (`2101`) read back via `AudioUnitGetProperty`; `SetOutputRoute` returns `ErrRouteUnsupported` |
+| iOS | `apple-vpio` | `kAudioUnitSubType_VoiceProcessingIO` AudioUnit + `internal/audiosession` (`VoiceChat` mode) + `NSNotificationCenter` observers | Same VPIO 3A readback; `SetOutputRoute` switches default/speaker/earpiece/Bluetooth via `internal/audiosession`; Apple TV (`UIUserInterfaceIdiomTV`) returns `ErrUnsupported` |
+| Android | `android-voice` | Java `VoiceSession` (`AudioRecord` `VOICE_COMMUNICATION` + `AudioTrack` `USAGE_VOICE_COMMUNICATION`, `AudioManager.MODE_IN_COMMUNICATION`, `RecordingService` foreground hold) | Attaches `AcousticEchoCanceler`, `NoiseSuppressor`, `AutomaticGainControl` on the `AudioRecord` session ID only when `isAvailable()` is true and reports each effect's actual `getEnabled()`; supports `SetOutputRoute` |
+| Web | `web-worklet` / `web-script` | `getUserMedia` + single `AudioContext` + `AudioWorkletNode` (`ScriptProcessorNode` fallback) + optional `setSinkId` | Requests `echoCancellation`/`noiseSuppression`/`autoGainControl` and reports only boolean values confirmed by `MediaStreamTrack.getSettings()`; `SetOutputRoute` returns `ErrRouteUnsupported` |
+| Windows | `wasapi-aec` / `wasapi-raw` | Single-thread event-driven WASAPI shared-mode communications duplex (`IAudioClient2`, `AudioCategory_Communications`, `IMMNotificationClient`) via syscall COM | Attempts `IAcousticEchoCancellationControl::SetEchoCancellationRenderEndpoint` (Windows 11 22H2+); reports `EchoCancellation: true` only on `S_OK`, otherwise falls back cleanly to `wasapi-raw` with `Processing{}` |
+| Linux | `linux-gstreamer-aec` / `linux-pulse-raw` | GStreamer `webrtcechoprobe` + `webrtcdsp` single-pipeline duplex when plugins are installed; PulseAudio (`libpulse.so.0`, PipeWire-compatible) single-context duplex fallback | Reports exact `webrtcdsp` 3A flags on `linux-gstreamer-aec`; when GStreamer WebRTC plugins are absent or fail to open, falls back cleanly to `linux-pulse-raw` reporting `Processing{}` |
+| tvOS, watchOS, TUI, Mini programs, Mini games, HarmonyOS | — | Stub (`voice_other.go`) | `Supported` is `false`; `Open` returns `voice.ErrUnsupported` |
+| `nsgotest` headless | `fake` | Per-app isolated fake (`driver.BindVoice`) | Configurable 3A flags (`SetVoiceProcessing`), device lists (`SetVoiceDevices`), route support (`SetVoiceRouteSupported`), errors (`SetVoiceDenied`, `SetVoiceOpenError`), and synchronous frame/interruption driving (`EmitVoiceCapture`, `PullVoiceRender`, `InterruptVoice`, `ChangeVoiceRoute`) |
+
 ## NSH's design and this one
 
 - **The package.** NSH's `Sound` and `AudioPlayer` are modules of its core runtime. Here the API's home is `audio`, as issue #36 asked, so `core`'s API does not grow, while `core` does the engine's part as it does `mobile`'s. A package of its own beside `microphone`, importing nothing, cannot: it would reach no backend, `asset:` resource, iOS session or Android runtime, and its callbacks would run off the engine.

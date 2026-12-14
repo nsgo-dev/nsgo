@@ -690,6 +690,25 @@ features:
       - docs/architecture/support-tiers.md
     notes: Cross-platform real-time raw camera frame streaming (NV12/I420/BGRA/RGBA) via AVFoundation, Media Foundation, XDG Camera Portal/GStreamer, Android Camera2/ImageReader and browser MediaDevices.
 
+  full_duplex_voice:
+    tier: experimental
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - audio/voice
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted across all targets and verified via unit tests, per-app nsgotest headless fakes, and Android wire/Java checks; physical microphone/speaker AEC measurements never block core releases.
+    test_gate: Unit tests in audio/voice, per-app nsgotest headless fake suites, and Android protocol/Java verification; non-Tier-1 targets return voice.ErrUnsupported.
+    perf_gate: No release-blocking performance budget until hardware round-trip and AEC convergence baselines mature.
+    compat_gate: "audio/voice is experimental in api-stability.yaml (Experimental: doc marker) across Tier 1 targets (macOS, iOS, Android, Windows, Linux and Web)."
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/audio.md
+      - docs/architecture/support-tiers.md
+    notes: Synchronized full-duplex voice I/O with OS 3A (AEC/NS/AGC) capability reporting and explicit raw-duplex fallback on Tier 1 targets (Apple VoiceProcessingIO, Android VOICE_COMMUNICATION AudioRecord/AudioTrack + AudioEffects, Web getUserMedia + AudioWorklet, Windows WASAPI communications duplex + optional IAcousticEchoCancellationControl, Linux GStreamer webrtcdsp with PulseAudio raw-duplex fallback).
   app_automation_mcp:
     tier: experimental
     blocks_release: false

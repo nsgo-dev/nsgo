@@ -1571,7 +1571,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** Whether an overlay or a foreground service keeps the app's process running without an activity. */
     private boolean keeps() {
         return (overlays != null && overlays.any()) || (sensors != null && sensors.hasBackground())
-                || RecordingService.active(engine) || DataSyncService.active(engine)
+                || RecordingService.active(engine) || VoiceSession.active(engine) || DataSyncService.active(engine)
                 || MediaPlaybackService.publishes(engine);
     }
 
@@ -2599,6 +2599,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             // The prompt asked for POST_NOTIFICATIONS too where the recording's notification needed it, which is asked once, as Notifications asks it.
             if (java.util.Arrays.asList(permissions).contains(Notifications.PERMISSION)) Notifications.markAsked(getContext());
             recordingPermission(RecordingService.granted(getContext()));
+            return;
+        }
+        if (request == VoiceSession.PERMISSION_REQUEST) {
+            VoiceSession.permissionResult(RecordingService.granted(getContext()));
             return;
         }
         if (request == Sensors.PERMISSION_REQUEST) { if (sensors != null) sensors.permissionResult(); return; }

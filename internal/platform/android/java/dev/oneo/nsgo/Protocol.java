@@ -187,6 +187,8 @@ final class Protocol {
                 return true;
             case EXT_NOTIFICATION:
                 return true;
+            case EXT_VOICE:
+                return true;
             default:
                 return false;
         }
@@ -314,6 +316,8 @@ final class Protocol {
     static final int EXT_CAMERA = 26;
     /** Shows or schedules a notification carrying an optional encoded image (notifications.go, Notifications), gated on CAP_NOTIFICATION_IMAGE. */
     static final int EXT_NOTIFICATION = 27;
+    /** Full-duplex voice I/O control and playback PCM frames for package audio/voice (voice_android.go, VoiceSession), answered by VOICE_REPORT. */
+    static final int EXT_VOICE = 28;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -595,6 +599,8 @@ final class Protocol {
     static final int APP_SHORTCUTS_REPLY = 51;
     /** Binary camera device list, start status, raw frame or stream end for package camera (CameraStream, camera.go). */
     static final int CAMERA_REPORT = 52;
+    /** Full-duplex voice I/O reports and captured PCM frames from VoiceSession (voice_android.go). */
+    static final int VOICE_REPORT = 53;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;

@@ -67,6 +67,28 @@ cx.Cleanup(stop)
 
 `microphone.Capture` 和 `microphone.CaptureFrom` 在 macOS、iOS、Windows、Linux、Android（经由运行时桥接的有界丢头队列）和 Web（`getUserMedia` + `AudioWorklet`，不支持时回退 `ScriptProcessorNode`）上输出 16 位单声道 PCM。iOS 不提供按设备的输入列表（由会话统一管理）。
 
+## 全双工语音 I/O（实验性）
+
+实时语音通话（WebRTC、LiveKit、VoIP 或语音助手）可使用 `github.com/nsgo-dev/nsgo/audio/voice` 打开同步全双工 Float32 PCM 会话，在 Tier 1 平台（macOS、iOS、Android、Windows、Linux 和 Web）上启用系统级回声消除（AEC）、降噪（NS）和自动增益控制（AGC）：
+
+```go
+sess, err := voice.Open(cx, voice.Config{
+	SampleRate:  48000,
+	OnCapture:   func(samples []float32) { /* 发送上行 PCM */ },
+	OnRender:    func(buf []float32) int { /* 填充下行 PCM */ return len(buf) },
+	OnInterrupt: func(err error) { /* 被系统打断并暂停；可调用 sess.Start() 恢复 */ },
+})
+if err == nil {
+	defer sess.Close()
+	fmt := sess.Format() // 协商后的采样率/声道/帧长以及实际启用的 fmt.Processing.{EchoCancellation,NoiseSuppression,AutoGainControl}
+	_ = sess.Start()
+}
+```
+
+- `voice.Open` 默认请求系统 3A（可通过 `DisableEchoCancellation`、`DisableNoiseSuppression`、`DisableAutoGainControl` 按需关闭），并通过 `Session.Format().Processing` 如实报告实际生效的处理器。系统未提供 3A 时（如未安装 GStreamer `webrtcdsp` 的 Linux、不支持 Communications AEC APO 的 Windows，或 `AudioEffect.isAvailable()` 为 false 的 Android 机型）会自动回退为原始全双工并将对应标志置为 `false`，便于应用按需启用软件 3A。
+- `Session.SetMuted(true)` 静音上行采集，同时保持下行播放与 AEC 参考流收敛；`Session.SetOutputRoute(route)` 在 iOS 和 Android 上切换语音通话输出路由（其他平台返回 `voice.ErrRouteUnsupported`）。
+- 非 Tier 1 平台（tvOS、watchOS、终端、小程序、小游戏、HarmonyOS）返回 `voice.ErrUnsupported`。无头测试可通过 `nsgotest.App.EmitVoiceCapture`、`PullVoiceRender`、`SetVoiceProcessing`、`InterruptVoice` 和 `ChangeVoiceRoute` 驱动。
+
 ## 正在播放
 
 `cx.SetNowPlaying` 在 macOS 控制中心、iOS 与 tvOS 的“正在播放”（锁屏与控制中心）、Windows 系统媒体控件和 Android 媒体控件中显示当前曲目的标题、封面、进度和速度。用 `cx.OnMediaCommand` 处理应用发布的媒体命令，用 `cx.ClearNowPlaying()` 移除会话。`cx.Env().CanShowNowPlaying()` 报告平台是否支持。在 iOS 上，需要声明 `UIBackgroundModes: [audio]` 并持有 `core.AudioSessionPlayback` 音频会话，以在后台保持播放和锁屏控制。

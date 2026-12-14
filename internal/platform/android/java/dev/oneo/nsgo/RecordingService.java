@@ -61,6 +61,7 @@ public final class RecordingService extends Service {
     // The app's one recording or live PCM capture, from its start to its end, the service running it, and the engine whose process connected last, which hears the terminal record of a recording whose process ended at once when its file finishes after that process connected; guarded by RecordingService.class, as is the journal (RecordingJournal) that keeps such records, and those of repaired files, until the app takes them.
     private static Recorder current;
     private static Capture currentCapture;
+    private static boolean voiceForegroundHeld;
     private static RecordingService service;
     private static NsgoEngine heir;
     /** Keep owners until their senders have delivered every terminal report. */
@@ -349,12 +350,39 @@ public final class RecordingService extends Service {
         }
     }
 
+    /** Keeps RecordingService in microphone foreground mode for an active audio/voice call when declared in the manifest. */
+    static void acquireVoiceForeground(Context context) {
+        if (context == null || !declared(context)) return;
+        synchronized (RecordingService.class) {
+            voiceForegroundHeld = true;
+        }
+        try {
+            context.startForegroundService(new Intent(context, RecordingService.class));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "voice: could not start microphone foreground service: " + e.getMessage());
+        }
+    }
+
+    /** Releases the microphone foreground-service hold taken by audio/voice. */
+    static void releaseVoiceForeground() {
+        RecordingService s;
+        synchronized (RecordingService.class) {
+            voiceForegroundHeld = false;
+            s = (current == null) ? service : null;
+        }
+        if (s != null) {
+            s.idle();
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Recorder r;
+        boolean voiceHeld;
         synchronized (RecordingService.class) {
             lastStart = startId;
             r = current;
+            voiceHeld = voiceForegroundHeld;
         }
         try {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -368,8 +396,12 @@ public final class RecordingService extends Service {
             idle();
             return START_NOT_STICKY;
         }
-        // A start the service hears after its recording ended has none to begin.
-        if (r == null || !r.begin(this)) idle();
+        // A start the service hears after its recording and voice call ended has none to begin.
+        if (r != null) {
+            if (!r.begin(this) && !voiceHeld) idle();
+        } else if (!voiceHeld) {
+            idle();
+        }
         // A recording never resumes by itself after the system killed the process.
         return START_NOT_STICKY;
     }
@@ -395,11 +427,11 @@ public final class RecordingService extends Service {
         return b.build();
     }
 
-    /** Stops the service unless a recording runs in it. */
+    /** Stops the service unless a recording or voice call runs in it. */
     private void idle() {
         int start;
         synchronized (RecordingService.class) {
-            if (current != null) return;
+            if (current != null || voiceForegroundHeld) return;
             start = lastStart;
         }
         stopForeground(STOP_FOREGROUND_REMOVE);

@@ -692,6 +692,8 @@ type App struct {
 	screenCapture *fakeScreenCapture
 	// camera is the per-app fake camera frame streaming backend for headless tests (camera.go).
 	camera *fakeCamera
+	// voice is the per-app fake full-duplex voice backend for headless tests (voice.go).
+	voice *fakeVoice
 
 	// blocked is set while the touch responder keeps native drags from
 	// starting (ItemBlockNative).
@@ -806,6 +808,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		diskSpace:         driver.DiskSpaceResult{Err: core.ErrDiskSpaceUnavailable},
 		gameServices:      newFakeGameServices(),
 		screenCapture:     newFakeScreenCapture(t),
+		voice:             newFakeVoice(),
 		attest:            newFakeAttest(),
 	}
 	for _, o := range opts {
@@ -994,6 +997,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	unbindGamepads := driver.BindGamepadSource(a.root, a.gamepads)
 	unbindScreenCapture := driver.BindScreenCapture(a.root, a.screenCapture.host())
 	unbindCamera := driver.BindCamera(a.root, a.camera.host())
+	unbindVoice := driver.BindVoice(a.root, a.voice.host())
 	unbindMiniProgramPayment := driver.BindMiniProgramPayment(a.root, a.requestMiniProgramPayment)
 	t.Cleanup(func() {
 		// Keys KeyDown and buttons MouseDown still hold go with the app; on a target they come up through the platform (target.releaseHeld).
@@ -1005,6 +1009,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		unbindGamepads()
 		unbindScreenCapture()
 		unbindCamera()
+		unbindVoice()
 		unbindMiniProgramPayment()
 	})
 	a.seed()

@@ -628,6 +628,7 @@ public final class NsgoEngine {
         NsgoBillingBridge detachedBridge = null;
         // Its recording's file is finished, for the next process to hear of.
         RecordingService.ownerEnded(this);
+        VoiceSession.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
@@ -732,6 +733,10 @@ public final class NsgoEngine {
                     Shortcuts.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
                     continue;
                 }
+                if (message.kind == Protocol.EXTENDED && (message.payload[0] & 0xff) == Protocol.EXT_VOICE) {
+                    VoiceSession.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
+                    continue;
+                }
                 if (message.kind == Protocol.TEXT_REQUEST) {
                     write(Protocol.TEXT_REPLY, text.request(message.payload));
                     continue;
@@ -798,6 +803,7 @@ public final class NsgoEngine {
         text.close();
         stateStore.clearAll();
         RecordingService.ownerEnded(this);
+        VoiceSession.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
