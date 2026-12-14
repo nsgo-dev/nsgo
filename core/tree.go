@@ -1861,8 +1861,11 @@ func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
 						n.flags |= flagStyleOwned
 					}
 					n.style.Color = savedColor
-					n.passed.Color = savedColor
-					n.passed.paletteColor = false
+					// Other nodes can share the interned fields.
+					fields := *n.passed
+					fields.Color = savedColor
+					fields.paletteColor = false
+					n.passed = t.rt.internTextFields(fields)
 					n.text.stale = true
 					t.markTextResolve(n)
 					return

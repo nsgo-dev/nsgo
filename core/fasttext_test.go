@@ -255,3 +255,29 @@ func TestTextContentWithResizeLaysOut(t *testing.T) {
 		t.Fatalf("root width = %v, want 200", w)
 	}
 }
+
+func TestTextColorChangePreservesSiblingStyle(t *testing.T) {
+	original := RGB(0x333333)
+	var color *Signal[Color]
+	var label *Signal[string]
+	h := newHost(t, Size{Width: 300, Height: 100}, func(cx *Scope) Node {
+		color = NewSignal(cx, original)
+		label = NewSignal(cx, "a")
+		return View{Children: []Node{
+			Text{Content: "first", StyleFunc: func() Style { return Style{Color: color.Get()} }},
+			Text{ContentFunc: label.Get, Style: Style{Color: original}},
+		}}
+	})
+	h.commit()
+	color.Set(original.Faded(0.55))
+	h.commit()
+
+	label.Set("b")
+	b := h.commit()
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemText || b.Items[0].Text.Text != "b" {
+		t.Fatalf("sibling update: got %v, want only the changed text", kinds(b))
+	}
+	if got := b.Items[0].Text.Style.Color; got != original {
+		t.Fatalf("sibling color = %v, want %v", got, original)
+	}
+}
