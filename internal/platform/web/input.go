@@ -56,6 +56,9 @@ type webInput struct {
 	scrollReported bool
 	// quiet is where scrollInputTo put the textarea.
 	quiet *[2]float64
+	// inserting suppresses the synchronous DOM input event during ItemInsertText
+	// so insertInput reports one change and selection update after any fallback.
+	inserting bool
 }
 
 // createInput puts an <input> in v's element.
@@ -98,6 +101,9 @@ func (s *surface) setFieldElement(v *view, tag string) {
 	}
 	on := func(name string, fn func(e js.Value)) { in.listeners.on(el, name, fn) }
 	on("input", func(js.Value) {
+		if in.inserting {
+			return
+		}
 		in.fs.Edited(el.Get("value").String())
 		s.fieldSelection(v)
 	})
@@ -135,7 +141,12 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		on(name, func(js.Value) { s.fieldSelection(v) })
 	}
 	for _, name := range []string{"select", "keyup", "pointerup", "input", "scroll", "focus"} {
-		on(name, func(js.Value) { s.caretMoved(v) })
+		on(name, func(js.Value) {
+			if in.inserting {
+				return
+			}
+			s.caretMoved(v)
+		})
 	}
 	if tag == "textarea" {
 		on("scroll", func(js.Value) {
@@ -189,6 +200,62 @@ func (s *surface) selectInput(v *view, r driver.TextRange) {
 	end := min(max(r.End, start), n)
 	v.input.fs.SetSelection(driver.TextRange{Start: start, End: end})
 	v.inner.Call("setSelectionRange", start, end)
+}
+
+// insertInput is ItemInsertText: replaces the current selection (or inserts at
+// a collapsed caret) with text as one edit obeying single-line, MaxLength,
+// Readonly and Disabled rules, preserving browser undo where supported and
+// never firing a paste event.
+func (s *surface) insertInput(v *view, text string) {
+	in := v.input
+	el := v.inner
+	if in == nil || el.IsUndefined() || el.IsNull() || in.fs.Config.Readonly || in.fs.Config.Disabled {
+		return
+	}
+	current := el.Get("value").String()
+	selRange := in.fs.Selection()
+	if !el.Get("selectionStart").IsNull() && !el.Get("selectionEnd").IsNull() {
+		selRange = driver.TextRange{
+			Start: el.Get("selectionStart").Int(),
+			End:   el.Get("selectionEnd").Int(),
+		}
+	}
+	edit, ok := driver.ApplyInsert(current, selRange, text, in.fs.Config)
+	if !ok {
+		return
+	}
+	if el.Get("selectionStart").IsNull() || el.Get("selectionStart").Int() != edit.Start || el.Get("selectionEnd").Int() != edit.End {
+		el.Call("setSelectionRange", edit.Start, edit.End)
+	}
+	in.inserting = true
+	usedExec := false
+	if el.Equal(s.doc.Get("activeElement")) && s.doc.Get("execCommand").Type() == js.TypeFunction {
+		if edit.Text == "" {
+			usedExec = s.doc.Call("execCommand", "delete", false, nil).Bool()
+		} else {
+			usedExec = s.doc.Call("execCommand", "insertText", false, edit.Text).Bool()
+		}
+	}
+	if !usedExec || el.Get("value").String() != edit.Value {
+		if el.Get("value").String() == current && el.Get("setRangeText").Type() == js.TypeFunction {
+			el.Call("setRangeText", edit.Text, edit.Start, edit.End, "end")
+		}
+		if el.Get("value").String() != edit.Value {
+			el.Set("value", edit.Value)
+			el.Call("setSelectionRange", edit.Caret, edit.Caret)
+		}
+	}
+	if el.Get("selectionStart").IsNull() || el.Get("selectionStart").Int() != edit.Caret || el.Get("selectionEnd").Int() != edit.Caret {
+		el.Call("setSelectionRange", edit.Caret, edit.Caret)
+	}
+	in.inserting = false
+	in.fs.Edited(el.Get("value").String())
+	if in.fs.Events.Has(driver.EventSelectionChange) {
+		s.fieldSelection(v)
+	} else {
+		in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+	}
+	s.caretMoved(v)
 }
 
 // fieldBox returns the box the field element fills: the padding box for a

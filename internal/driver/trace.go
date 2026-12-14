@@ -114,7 +114,7 @@ var itemNames = map[ItemKind]string{
 	ItemBackUnhandled: "back-unhandled", ItemWindow: "window", ItemMenu: "menu", ItemDockMenu: "dock-menu", ItemRecentFile: "recent-file", ItemWeb: "web",
 	ItemWebCommand: "web-command", ItemVideo: "video", ItemVideoSeek: "video-seek", ItemPictureInPicture: "picture-in-picture", ItemPictureInPictureCommand: "picture-in-picture-command",
 	ItemNative: "native", ItemNativeCommand: "native-command", ItemAnimation: "animation",
-	ItemZoomTo: "zoom-to", ItemImageInfo: "image-info", ItemSelection: "selection",
+	ItemZoomTo: "zoom-to", ItemImageInfo: "image-info", ItemSelection: "selection", ItemInsertText: "insert-text",
 	ItemScrollBy: "scroll-by", ItemStickyCells: "sticky-cells", ItemAccessibilityLabel: "label",
 	ItemAccessibilityFocus: "accessibility-focus", ItemScreen: "screen", ItemOverflow: "overflow",
 	ItemBlockNative: "block-native", ItemShader: "shader", ItemSetClipboardImage: "set-clipboard-image", ItemSetClipboardFiles: "set-clipboard-files", ItemClearTextSelection: "clear-text-selection",
@@ -180,7 +180,7 @@ func (it *MountItem) TraceLine() string {
 		} else {
 			fmt.Fprintf(&b, " %q", it.Value)
 		}
-	case ItemInputValue, ItemTitle, ItemAnnounce, ItemAccessibilityLabel,
+	case ItemInputValue, ItemInsertText, ItemTitle, ItemAnnounce, ItemAccessibilityLabel,
 		ItemOpenURL, ItemInputSource, ItemKeepImage, ItemReleaseImage:
 		fmt.Fprintf(&b, " %q", it.Value)
 	case ItemViewProps:

@@ -3425,6 +3425,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if v.input != nil {
 				v.input.setSelection(it.Selection)
 			}
+		case driver.ItemInsertText:
+			if v.input != nil {
+				if len(focus) > 0 {
+					focus = append(focus, *it)
+				} else {
+					v.input.insertText(it.Value)
+				}
+			}
 		case driver.ItemScrollConfig:
 			v.configureScroll(it.Scroll())
 		case driver.ItemScrollContent:
@@ -3446,10 +3454,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	for _, it := range focus {
 		if v := s.views[it.ID]; v != nil {
-			if it.Kind == driver.ItemFocus {
+			switch it.Kind {
+			case driver.ItemFocus:
 				v.focus()
-			} else {
+			case driver.ItemBlur:
 				v.blur()
+			case driver.ItemInsertText:
+				if v.input != nil {
+					v.input.insertText(it.Value)
+				}
 			}
 		}
 	}

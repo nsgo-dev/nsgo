@@ -52,7 +52,7 @@ ui.Field{DefaultValue: "Untitled", Style: core.Style{FontSize: 24, FontWeight: u
 
 ## Focus and events
 
-`Ref` focuses and blurs the field. `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` and `OnSelectionChange` follow what the user does.
+`Ref` focuses and blurs the field, moves its selection (`SetSelection`) and replaces the selection or inserts at the caret as one edit (`InsertText`). `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` and `OnSelectionChange` follow what the user does.
 
 ```go
 email := &core.Ref{}

@@ -51,6 +51,19 @@ func (r *Ref) SetSelection(start, end int) {
 	r.t.changed = true
 }
 
+// InsertText replaces the current selection in the element, a text field, with
+// text, or inserts text at a collapsed caret, as one edit. It follows the
+// field's single-line, MaxLength, Readonly and Disabled rules, places the caret
+// after the inserted text, reports one OnChange when the text changes, and
+// does not trigger OnPaste.
+func (r *Ref) InsertText(text string) {
+	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil {
+		return
+	}
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemInsertText, ID: r.n.id, Value: text})
+	r.t.changed = true
+}
+
 // OpenEditMenu opens the platform's touch edit menu on the element, a focused text input, anchored clear of bounds in the surface's points and offering actions (a bitmask of EditCut, EditCopy, EditPaste and EditSelectAll). On iOS and Android, choosing Cut, Copy or Select All runs Input.OnEditAction, and choosing Paste runs Input.OnPaste. Passing 0 closes any edit menu open on the input.
 func (r *Ref) OpenEditMenu(bounds Bounds, actions EditAction) {
 	if !r.placed() || r.n.input == nil {

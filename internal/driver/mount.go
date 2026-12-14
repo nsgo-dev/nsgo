@@ -448,6 +448,10 @@ const (
 	ItemClearTextSelection
 	// ItemClearClipboard empties the clipboard if it still holds the text Value that this platform's last ItemSetClipboard put there, unchanged since; anything copied after it, by this app or another, stays. Core sends it when an ItemSetClipboard's Time runs out.
 	ItemClearClipboard
+	// ItemInsertText replaces the selection in text field ID with Value, or
+	// inserts Value at a collapsed caret, as one edit obeying the field's
+	// single-line, MaxLength, Readonly and Disabled rules.
+	ItemInsertText
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

@@ -310,6 +310,51 @@ func TestInputEditMenuCommandsAndActions(t *testing.T) {
 	}
 }
 
+func TestInputInsertTextCommand(t *testing.T) {
+	var ref, viewRef Ref
+	var show *Signal[bool]
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		show = NewSignal(cx, true)
+		return View{Ref: &viewRef, Children: []Node{
+			Show{When: show.Get, Then: func(*Scope) Node {
+				return Input{Ref: &ref, TestID: "field", DefaultValue: "Hello world"}
+			}},
+		}}
+	})
+	h.commit()
+	field := h.find("field")
+
+	// SetSelection followed by InsertText preserves command order.
+	ref.SetSelection(6, 11)
+	ref.InsertText("Ada")
+	b := h.commit()
+	if len(b.Items) != 2 ||
+		b.Items[0].Kind != driver.ItemSelection || b.Items[0].ID != field.id || b.Items[0].Selection != (TextRange{Start: 6, End: 11}) ||
+		b.Items[1].Kind != driver.ItemInsertText || b.Items[1].ID != field.id || b.Items[1].Value != "Ada" {
+		t.Fatalf("items = %+v", b.Items)
+	}
+
+	// Non-input and nil refs are safe no-ops.
+	var emptyRef Ref
+	var nilRef *Ref
+	viewRef.InsertText("ignored")
+	emptyRef.InsertText("ignored")
+	nilRef.InsertText("ignored")
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("unexpected items from non-input/nil refs: %+v", b.Items)
+	}
+
+	// Unmounting the input drops any pending ItemInsertText.
+	ref.InsertText("dropped")
+	show.Set(false)
+	b = h.commit()
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemInsertText {
+			t.Fatalf("unmounted input still emitted ItemInsertText: %+v", it)
+		}
+	}
+}
+
 func TestInputPlaceholderFollowsItsSignal(t *testing.T) {
 	var text *Signal[string]
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {

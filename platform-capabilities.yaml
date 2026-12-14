@@ -331,6 +331,7 @@ domains:
       - ItemInput
       - ItemInputValue
       - ItemSelection
+      - ItemInsertText
       - ItemClearTextSelection
       - ItemInputSource
       - ItemEditMenu

@@ -694,6 +694,57 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.applying = false
 }
 
+// insertText is ItemInsertText: replaces the current selection (or inserts at
+// a collapsed caret) with text as a single native UITextInput edit obeying
+// single-line, MaxLength, Readonly and Disabled rules.
+func (in *input) insertText(text string) {
+	if in == nil || in.field == 0 || in.fs.Config.Readonly || in.fs.Config.Disabled {
+		return
+	}
+	current := in.text()
+	selRange, ok := in.selection()
+	if !ok {
+		selRange = in.fs.Selection()
+	}
+	edit, ok := driver.ApplyInsert(current, selRange, text, in.fs.Config)
+	if !ok {
+		return
+	}
+	f := in.field
+	begin := f.Send(sel("beginningOfDocument"))
+	var r objc.ID
+	if begin != 0 {
+		from := f.Send(sel("positionFromPosition:offset:"), begin, edit.Start)
+		to := f.Send(sel("positionFromPosition:offset:"), begin, edit.End)
+		if from != 0 && to != 0 {
+			r = f.Send(sel("textRangeFromPosition:toPosition:"), from, to)
+		}
+	}
+	if r != 0 {
+		in.clipping = true
+		f.Send(sel("replaceRange:withText:"), r, apple.NSString(edit.Text))
+		in.clipping = false
+		if in.text() != in.fs.Known() {
+			in.changed()
+		} else {
+			in.selectionMoved()
+		}
+		if !in.focused {
+			in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+		}
+		return
+	}
+	// Unfocused UITextField without a text range yet: update text and tracked selection directly.
+	in.applying = true
+	f.Send(selSetText, apple.NSString(edit.Value))
+	in.styleLines()
+	in.selectRange(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+	in.applying = false
+	in.updatePlaceholder()
+	in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+	in.fs.Edited(edit.Value)
+}
+
 // setBar makes bar the view above the editor's keyboard.
 func (in *input) setBar(bar objc.ID) {
 	in.bar = bar

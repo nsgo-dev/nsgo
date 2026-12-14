@@ -167,29 +167,7 @@ func (s *State) Return(text string, lineBreak bool) (insert, blur bool) {
 
 // SingleLine replaces line breaks with spaces, as a single-line field
 // holds them.
-func SingleLine(s string) string {
-	out := []byte(nil)
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c != '\n' && c != '\r' {
-			if out != nil {
-				out = append(out, c)
-			}
-			continue
-		}
-		if out == nil {
-			out = append([]byte{}, s[:i]...)
-		}
-		if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
-			i++
-		}
-		out = append(out, ' ')
-	}
-	if out == nil {
-		return s
-	}
-	return string(out)
-}
+func SingleLine(s string) string { return driver.SingleLine(s) }
 
 // Replaced is what turns old into text, in UTF-16 units, the offsets UIKit's and AppKit's text inputs take: old's units from start to end become insert. A surrogate pair stays whole, and equal texts give an empty range at old's end.
 func Replaced(old, text string) (start, end int, insert string) {

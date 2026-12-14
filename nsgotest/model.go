@@ -619,6 +619,7 @@ var viewItemNames = map[driver.ItemKind]string{
 	driver.ItemNativeCommand:      "ItemNativeCommand",
 	driver.ItemZoomTo:             "ItemZoomTo",
 	driver.ItemSelection:          "ItemSelection",
+	driver.ItemInsertText:         "ItemInsertText",
 	driver.ItemEditMenu:           "ItemEditMenu",
 	driver.ItemScrollBy:           "ItemScrollBy",
 	driver.ItemStickyCells:        "ItemStickyCells",
@@ -811,6 +812,10 @@ func (a *App) apply(b *driver.MountBatch) {
 			n := driver.UTF16Len(v.Text)
 			r := it.Selection
 			v.Selection = driver.TextRange{Start: min(max(r.Start, 0), n), End: min(max(r.End, 0), n)}
+		case driver.ItemInsertText:
+			if a.target == nil {
+				a.insertText(v, it.Value)
+			}
 		case driver.ItemEditMenu:
 			if it.Count == 0 {
 				if a.EditMenu != nil && a.EditMenu.Input == v {
@@ -2193,6 +2198,44 @@ func (a *App) commitComposingOnEnd(v *View) {
 			v.setValue(it.Value)
 			a.syncInputContent(v)
 		}
+	}
+}
+
+// insertText is ItemInsertText in headless mode: replaces v's current
+// selection (or inserts at a collapsed caret) with text as one edit obeying
+// single-line, MaxLength, Readonly and Disabled rules, reporting one
+// EventChangeText when the text changes and never EventPaste.
+func (a *App) insertText(v *View, text string) {
+	if a.target != nil || v == nil || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
+		return
+	}
+	if v.Composing != "" {
+		a.commitComposingOnEnd(v)
+	}
+	edit, ok := driver.ApplyInsert(v.Text, v.Selection, text, driver.InputConfig{
+		Multiline: v.Input.Multiline,
+		MaxLength: v.Input.MaxLength,
+		Readonly:  v.Input.Readonly,
+		Disabled:  v.Input.Disabled,
+	})
+	if !ok {
+		return
+	}
+	changed := edit.Value != v.Text
+	prevSel := v.Selection
+	v.Text = edit.Value
+	v.Selection = driver.TextRange{Start: edit.Caret, End: edit.Caret}
+	if changed {
+		a.edits[v.ID]++
+		a.post(driver.Event{Kind: driver.EventChangeText, ID: v.ID, Text: edit.Value, Count: a.edits[v.ID]})
+		a.syncInputContent(v)
+	}
+	if v.Selection != prevSel && v.Events.Has(driver.EventSelectionChange) {
+		a.post(driver.Event{Kind: driver.EventSelectionChange, ID: v.ID, Index: edit.Caret, Count: uint32(edit.Caret)})
+	}
+	if (changed || v.Selection != prevSel) && v.Focused && v.Events.Has(driver.EventCaretMove) && !a.noCaretMoves {
+		at, size := v.caret()
+		a.post(driver.Event{Kind: driver.EventCaretMove, ID: v.ID, Point: at, Size: size})
 	}
 }
 

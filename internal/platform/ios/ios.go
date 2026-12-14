@@ -2289,6 +2289,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if v.input != nil {
 				v.input.setSelection(it.Selection)
 			}
+		case driver.ItemInsertText:
+			if v.input != nil {
+				v.input.insertText(it.Value)
+			}
 		case driver.ItemEditMenu:
 			if v.input != nil && !onTV() {
 				if it.Count == 0 {

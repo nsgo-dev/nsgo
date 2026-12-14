@@ -26,7 +26,7 @@ ui.Input{
 - `KeyboardType` picks the phone keyboard, such as `core.KeyboardEmail`.
 - `AutoComplete` tells the system what to autofill.
 - `MaxLength` caps the length.
-- `OnKeyPress` and `OnPaste` hear keys and pastes.
+- `OnKeyPress` and `OnPaste` hear keys and pastes; with `PasteBehavior: core.PasteReport`, call `Ref.InsertText` to replace the selection or insert at the caret as one edit obeying single-line, `MaxLength`, `Readonly` and `Disabled` rules without firing another paste.
 - `Suggest` with a `ui.SuggestList` offers completions after `@` or another trigger.
 
 ## Focus and the keyboard

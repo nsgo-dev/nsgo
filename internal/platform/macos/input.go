@@ -1079,6 +1079,78 @@ func (in *input) setSelection(r driver.TextRange) {
 	}
 }
 
+// insertText is ItemInsertText: replaces the current selection (or inserts at
+// a collapsed caret) with text as a single native edit obeying single-line,
+// MaxLength, Readonly and Disabled rules.
+func (in *input) insertText(text string) {
+	if in == nil || in.fs.Config.Readonly || in.fs.Config.Disabled {
+		return
+	}
+	if e := in.editor(); e != 0 {
+		if objc.Send[bool](e, selHasMarkedText) {
+			e.Send(selUnmarkText)
+		}
+		current := apple.GoString(e.Send(selString))
+		curLen := int(objc.Send[uint](e.Send(selString), selLength))
+		r := objc.Send[apple.NSRange](e, selSelectedRange)
+		selRange := driver.TextRange{Start: curLen, End: curLen}
+		if r.Location != nsNotFound {
+			selRange = driver.TextRange{Start: int(r.Location), End: int(r.Location + r.Length)}
+		}
+		edit, ok := driver.ApplyInsert(current, selRange, text, in.fs.Config)
+		if !ok {
+			return
+		}
+		nsRange := apple.NSRange{Location: uint(edit.Start), Length: uint(edit.End - edit.Start)}
+		ns := apple.NSString(edit.Text)
+		// Break undo coalescing before and after so one Cmd+Z restores the exact
+		// prior text rather than merging with earlier or later typing.
+		e.Send(sel("breakUndoCoalescing"))
+		in.clipping = true
+		done := false
+		if objc.Send[bool](e, sel("shouldChangeTextInRange:replacementString:"), nsRange, ns) {
+			in.editing = true
+			e.Send(sel("replaceCharactersInRange:withString:"), nsRange, ns)
+			e.Send(selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
+			e.Send(sel("didChangeText"))
+			in.editing = false
+			done = true
+		}
+		in.clipping = false
+		if done {
+			e.Send(sel("breakUndoCoalescing"))
+			if in.text() != in.fs.Known() {
+				in.changed()
+			} else {
+				in.selectionChanged()
+				in.caretMoved()
+			}
+			if !in.focused {
+				in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+			}
+		}
+		return
+	}
+	// Unfocused single-line NSTextField has no active field editor.
+	current := in.text()
+	selRange := in.fs.Selection()
+	if in.pendingSelection != nil {
+		selRange = *in.pendingSelection
+	}
+	edit, ok := driver.ApplyInsert(current, selRange, text, in.fs.Config)
+	if !ok {
+		return
+	}
+	in.applying = true
+	in.setText(edit.Value)
+	in.applying = false
+	in.updatePlaceholder()
+	caret := driver.TextRange{Start: edit.Caret, End: edit.Caret}
+	in.pendingSelection = &caret
+	in.fs.SetSelection(caret)
+	in.fs.Edited(edit.Value)
+}
+
 // value is ItemInputValue.
 func (in *input) value(text string, count uint32) {
 	if in.fs.Value(text, count) && in.text() != text {

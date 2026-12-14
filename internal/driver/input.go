@@ -246,6 +246,91 @@ func LimitEdit(text string, replaced int, insert string, maxLength int) (kept st
 	return kept, kept != "" || insert == ""
 }
 
+// SingleLine replaces line breaks with spaces, as a single-line field holds
+// them.
+func SingleLine(s string) string {
+	out := []byte(nil)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '\n' && c != '\r' {
+			if out != nil {
+				out = append(out, c)
+			}
+			continue
+		}
+		if out == nil {
+			out = append([]byte{}, s[:i]...)
+		}
+		if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+			i++
+		}
+		out = append(out, ' ')
+	}
+	if out == nil {
+		return s
+	}
+	return string(out)
+}
+
+// InsertEdit is the resolved result of replacing a text field's selection with
+// plain text under its editing rules (ApplyInsert).
+type InsertEdit struct {
+	// Start and End are the clamped UTF-16 selection bounds in the original
+	// text, aligned to Unicode scalar value boundaries.
+	Start, End int
+	// Text is the normalized, MaxLength-clamped replacement text.
+	Text string
+	// Value is the resulting field text after replacing [Start, End) with Text.
+	Value string
+	// Caret is the UTF-16 caret offset right after Text (Start + UTF16Len(Text)).
+	Caret int
+}
+
+// ApplyInsert computes the single edit that replaces sel in current with
+// insert under c's Readonly, Disabled, Multiline and MaxLength rules. It
+// returns ok == false when the edit is a no-op (read-only, disabled, nothing
+// fits under MaxLength, or empty insert at a collapsed caret).
+func ApplyInsert(current string, sel TextRange, insert string, c InputConfig) (InsertEdit, bool) {
+	if c.Readonly || c.Disabled {
+		return InsertEdit{}, false
+	}
+	curLen := UTF16Len(current)
+	rawStart := min(max(sel.Start, 0), curLen)
+	rawEnd := min(max(sel.End, rawStart), curLen)
+	left := UTF16Offset(current, rawStart)
+	right := UTF16Offset(current, rawEnd)
+	start := UTF16Units(current, left)
+	end := UTF16Units(current, right)
+	replaced := end - start
+	if insert == "" {
+		if replaced == 0 {
+			return InsertEdit{}, false
+		}
+		return InsertEdit{
+			Start: start,
+			End:   end,
+			Text:  "",
+			Value: current[:left] + current[right:],
+			Caret: start,
+		}, true
+	}
+	normalized := insert
+	if !c.Multiline {
+		normalized = SingleLine(normalized)
+	}
+	kept, ok := LimitEdit(current, replaced, normalized, c.MaxLength)
+	if !ok {
+		return InsertEdit{}, false
+	}
+	return InsertEdit{
+		Start: start,
+		End:   end,
+		Text:  kept,
+		Value: current[:left] + kept + current[right:],
+		Caret: start + UTF16Len(kept),
+	}, true
+}
+
 // KeyOf is what EventKeyPress reports for an edit inserting text: the
 // text, or "Enter" for a line break.
 func KeyOf(text string) string {

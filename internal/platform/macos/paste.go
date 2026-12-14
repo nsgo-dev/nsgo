@@ -59,6 +59,7 @@ func registerPaste() {
 			if s.fieldEditor == 0 {
 				s.fieldEditor = objc.ID(classFieldEditor).Send(selAlloc).Send(sel("init"))
 				s.fieldEditor.Send(sel("setFieldEditor:"), true)
+				s.fieldEditor.Send(sel("setAllowsUndo:"), true)
 			}
 			return s.fieldEditor
 		},
