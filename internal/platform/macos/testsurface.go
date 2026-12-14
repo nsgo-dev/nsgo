@@ -1681,6 +1681,13 @@ func (t *testSurface) ChooseDockMenu(id uint32) error {
 
 var _ testhost.TraySurface = (*testSurface)(nil)
 var _ testhost.WebProcessSurface = (*testSurface)(nil)
+var _ testhost.SessionDiagnosticSurface = (*testSurface)(nil)
+
+// SessionDiagnostic implements testhost.SessionDiagnosticSurface, reporting the
+// macOS GUI session screen-lock state without reading user identifiers.
+func (t *testSurface) SessionDiagnostic() string {
+	return formatGUISessionDiagnostic(queryGUISessionLockState())
+}
 
 // ClickTray implements testhost.TraySurface: the status item's button performs
 // its action on the main thread, as a primary or secondary click does.

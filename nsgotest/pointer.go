@@ -1031,7 +1031,7 @@ func (a *App) SelectTextRange(selector, from string, start int, to string, end i
 		if at >= 0 {
 			missing = to
 		}
-		a.t.Fatalf("nsgotest: %q is not a selectable text of %s\n%s", missing, selector, a.Dump())
+		a.failWithDumpf("nsgotest: %q is not a selectable text of %s", missing, selector)
 	}
 	var m driver.SelectionModel
 	text := ""
@@ -1248,7 +1248,7 @@ func (a *App) Scroll(selector string, distance driver.Points) {
 	start := at()
 	to := min(max(start+distance, 0), v.scrollEnd())
 	if math.Abs(float64(to-start)) < 0.5 {
-		a.t.Fatalf("nsgotest: %q cannot scroll by %v: it is at %v of %v", selector, distance, start, v.scrollEnd())
+		a.failf("nsgotest: %q cannot scroll by %v: it is at %v of %v", selector, distance, start, v.scrollEnd())
 	}
 	if a.target != nil {
 		a.target.scroll(v, to-start)
@@ -1366,9 +1366,9 @@ func (a *App) ScrollIntoView(selector string) {
 	}
 	if scroll == nil {
 		if disabledScroll {
-			a.t.Fatalf("nsgotest: scrollIntoView(%s): enclosing scroll view has scrolling disabled\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: scrollIntoView(%s): enclosing scroll view has scrolling disabled", selector)
 		}
-		a.t.Fatalf("nsgotest: scrollIntoView(%s): no scroll view encloses %q\n%s", selector, selector, a.Dump())
+		a.failWithDumpf("nsgotest: scrollIntoView(%s): no scroll view encloses %q", selector, selector)
 	}
 	delta := scrollIntoViewDelta(match, scroll)
 	if math.Abs(float64(delta.X)) < 0.5 && math.Abs(float64(delta.Y)) < 0.5 {

@@ -2,6 +2,7 @@ package nsgotest
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -1264,4 +1265,246 @@ func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 			}
 		})
 	}
+}
+
+type diagnosticSurface struct {
+	noSurface
+	pressErr error
+	diag     string
+	calls    atomic.Int32
+}
+
+func (s *diagnosticSurface) Press(driver.Point, time.Duration, driver.Modifiers) error {
+	return s.pressErr
+}
+
+func (s *diagnosticSurface) Sync() {}
+
+func (s *diagnosticSurface) SessionDiagnostic() string {
+	s.calls.Add(1)
+	return s.diag
+}
+
+type failLogTB struct {
+	testing.TB
+	failed   bool
+	failure  string
+	logs     []string
+	cleanups []func()
+}
+
+func (f *failLogTB) Helper()           {}
+func (f *failLogTB) Failed() bool      { return f.failed }
+func (f *failLogTB) Cleanup(fn func()) { f.cleanups = append(f.cleanups, fn) }
+func (f *failLogTB) Logf(format string, args ...any) {
+	f.logs = append(f.logs, fmt.Sprintf(format, args...))
+}
+func (f *failLogTB) Fatalf(format string, args ...any) {
+	f.failed = true
+	f.failure = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+func (f *failLogTB) Fatal(args ...any) {
+	f.Fatalf("%s", fmt.Sprint(args...))
+}
+
+func TestTargetFailureIncludesSessionDiagnostic(t *testing.T) {
+	root := func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+			Children: []core.Node{
+				core.View{
+					TestID:  "btn",
+					Style:   core.Style{Width: core.Pt(80), Height: core.Pt(32)},
+					OnPress: func(core.PressEvent) {},
+					Children: []core.Node{
+						core.Text{Content: "Click"},
+					},
+				},
+			},
+		}
+	}
+
+	states := []struct {
+		name string
+		diag string
+	}{
+		{"locked", "macos GUI session: locked (WindowServer may not deliver native input while locked)"},
+		{"unlocked", "macos GUI session: unlocked"},
+		{"unknown", "macos GUI session: unknown"},
+	}
+
+	actions := []struct {
+		name     string
+		wantText string
+		hasDump  bool
+		run      func(*App)
+	}{
+		{
+			name:     "native_press_error",
+			wantText: "simulated press failure",
+			run:      func(a *App) { a.Press("id:btn") },
+		},
+		{
+			name:     "wait_for_timeout",
+			wantText: `no view matches "id:missing" after`,
+			hasDump:  true,
+			run:      func(a *App) { a.WaitFor("id:missing", 5*time.Millisecond) },
+		},
+		{
+			name:     "wait_until_timeout",
+			wantText: "the condition did not hold after",
+			hasDump:  true,
+			run:      func(a *App) { a.WaitUntil(5*time.Millisecond, func() bool { return false }) },
+		},
+		{
+			name:     "find_missing_view",
+			wantText: `no view matches "id:clip-section"`,
+			hasDump:  true,
+			run:      func(a *App) { a.Find("id:clip-section") },
+		},
+		{
+			name:     "press_missing_selector",
+			wantText: `no pressable view matches "id:use-0"`,
+			hasDump:  true,
+			run:      func(a *App) { a.Press("id:use-0") },
+		},
+	}
+
+	for _, st := range states {
+		for _, act := range actions {
+			t.Run(st.name+"/"+act.name, func(t *testing.T) {
+				surf := &diagnosticSurface{
+					pressErr: errors.New("simulated press failure"),
+					diag:     st.diag,
+				}
+				msg := fails(t, func(tb testing.TB) {
+					a := Start(tb, root, Size(240, 200))
+					a.target = &target{a: a, surface: surf, source: surf}
+					act.run(a)
+				})
+				if !strings.Contains(msg, act.wantText) {
+					t.Fatalf("failure = %q, want %q", msg, act.wantText)
+				}
+				if !strings.Contains(msg, st.diag) {
+					t.Fatalf("failure = %q, want session diagnostic %q", msg, st.diag)
+				}
+				if act.hasDump {
+					diagAt := strings.Index(msg, st.diag)
+					dumpAt := strings.Index(msg, "view 0,0")
+					if dumpAt < 0 || diagAt > dumpAt {
+						t.Fatalf("expected session diagnostic before view dump:\n%s", msg)
+					}
+				}
+				if surf.calls.Load() != 1 {
+					t.Fatalf("SessionDiagnostic called %d times, want 1", surf.calls.Load())
+				}
+			})
+		}
+	}
+
+	t.Run("secondary_surface_failure_marks_root_reported", func(t *testing.T) {
+		surf := &diagnosticSurface{diag: "macos GUI session: locked (WindowServer may not deliver native input while locked)"}
+		a := Start(t, root, Size(240, 200))
+		rootTarget := &target{a: a, surface: surf, source: surf}
+		a.target = rootTarget
+		secondary := a.openSurface(SurfaceConfig{ID: 7, Title: "Inspector", Width: 200, Height: 120}, nil, false)
+		secondary.model.target = &target{a: secondary.model, owner: rootTarget, surfaceID: 7, surface: noSurface{}}
+		capTB := &failLogTB{TB: t}
+		secondary.model.t = capTB
+		defer func() {
+			a.target = nil
+			secondary.model.target = nil
+		}()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			secondary.model.Find("id:source")
+		}()
+		<-done
+		if !strings.Contains(capTB.failure, surf.diag) {
+			t.Fatalf("secondary failure = %q, want diagnostic %q", capTB.failure, surf.diag)
+		}
+		if !rootTarget.diagnosticReported.Load() {
+			t.Fatal("rootTarget.diagnosticReported = false, want true")
+		}
+	})
+}
+
+func TestTargetSessionDiagnosticSkippedWhenPassingHeadlessOrUnsupported(t *testing.T) {
+	root := func(*core.Scope) core.Node {
+		return core.View{
+			TestID:   "btn",
+			Style:    core.Style{Width: core.Pt(80), Height: core.Pt(32)},
+			OnPress:  func(core.PressEvent) {},
+			Children: []core.Node{core.Text{Content: "OK"}},
+		}
+	}
+
+	t.Run("passing_target_never_queries_diagnostic", func(t *testing.T) {
+		surf := &diagnosticSurface{diag: "macos GUI session: locked (WindowServer may not deliver native input while locked)"}
+		a := Start(t, root, Size(240, 200))
+		a.target = &target{a: a, surface: surf, source: surf}
+		defer func() { a.target = nil }()
+		a.Press("id:btn")
+		a.Find("text:OK")
+		if got := surf.calls.Load(); got != 0 {
+			t.Fatalf("SessionDiagnostic called %d times on passing test, want 0", got)
+		}
+	})
+
+	t.Run("headless_failure_has_no_session_diagnostic", func(t *testing.T) {
+		msg := fails(t, func(tb testing.TB) {
+			a := Start(tb, root, Size(240, 200))
+			a.Find("id:missing")
+		})
+		if strings.Contains(msg, "macos GUI session") {
+			t.Fatalf("headless failure unexpectedly included session diagnostic:\n%s", msg)
+		}
+	})
+
+	t.Run("non_diagnostic_surface_has_no_session_diagnostic", func(t *testing.T) {
+		msg := fails(t, func(tb testing.TB) {
+			a := Start(tb, root, Size(240, 200))
+			a.target = &target{a: a, surface: noSurface{}, source: noSurface{}}
+			a.Find("id:missing")
+		})
+		if strings.Contains(msg, "macos GUI session") {
+			t.Fatalf("non-diagnostic target failure unexpectedly included session diagnostic:\n%s", msg)
+		}
+	})
+}
+
+func TestTargetCleanupLogsSessionDiagnosticOnce(t *testing.T) {
+	t.Run("logs_on_external_test_failure", func(t *testing.T) {
+		surf := &diagnosticSurface{diag: "macos GUI session: locked (WindowServer may not deliver native input while locked)"}
+		tb := &failLogTB{TB: t, failed: true}
+		tg := &target{a: &App{t: tb}, surface: surf, source: surf}
+		tg.logFailureSessionDiagnostic()
+		tg.logFailureSessionDiagnostic()
+		if len(tb.logs) != 1 || tb.logs[0] != "nsgotest: "+surf.diag {
+			t.Fatalf("cleanup logs = %q, want one diagnostic line", tb.logs)
+		}
+	})
+
+	t.Run("silent_when_test_passes", func(t *testing.T) {
+		surf := &diagnosticSurface{diag: "macos GUI session: locked (WindowServer may not deliver native input while locked)"}
+		tb := &failLogTB{TB: t, failed: false}
+		tg := &target{a: &App{t: tb}, surface: surf, source: surf}
+		tg.logFailureSessionDiagnostic()
+		if len(tb.logs) != 0 || surf.calls.Load() != 0 {
+			t.Fatalf("passing cleanup logged %q (calls=%d), want none", tb.logs, surf.calls.Load())
+		}
+	})
+
+	t.Run("no_duplicate_after_step_failure", func(t *testing.T) {
+		surf := &diagnosticSurface{diag: "macos GUI session: unlocked"}
+		tb := &failLogTB{TB: t, failed: true}
+		tg := &target{a: &App{t: tb}, surface: surf, source: surf}
+		tg.markSessionDiagnosticReported()
+		tg.logFailureSessionDiagnostic()
+		if len(tb.logs) != 0 || surf.calls.Load() != 0 {
+			t.Fatalf("duplicate cleanup logged %q (calls=%d), want none", tb.logs, surf.calls.Load())
+		}
+	})
 }

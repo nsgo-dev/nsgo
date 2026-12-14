@@ -120,6 +120,9 @@ type target struct {
 	popup uint32
 	// frameRates keeps the last preferred frame rate range reported for each surface ID; mu guards it.
 	frameRates map[uint32]core.FrameRateRange
+	// diagnosticReported records that a failure message already included the
+	// platform session diagnostic line so test cleanup does not log a duplicate.
+	diagnosticReported atomic.Bool
 }
 
 // takenRequest names a request a surface's batch carries: its surface's number and the request's.
@@ -380,6 +383,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	t.source, t.surface = s, s
 	// Release input before the engine's cleanup. In particular, a native context menu can still be tracking outside the graph even if its close event has not reached the model yet.
 	a.t.Cleanup(func() {
+		t.logFailureSessionDiagnostic()
 		if a.popupID != 0 {
 			_ = t.popupSurface().ChoosePopup(0)
 		}
@@ -799,7 +803,7 @@ func (t *target) closeWindow() {
 		t.check(s.RequestClose())
 		return
 	}
-	t.a.t.Fatalf("nsgotest: this surface has no native window to close")
+	t.a.failf("nsgotest: this surface has no native window to close")
 }
 
 // runPosts runs what the test's own graph posted and hands App.Post's functions to the engine, reporting whether there were any.
@@ -839,7 +843,7 @@ func (t *target) pixelRatio() float32 {
 	case r := <-ratio:
 		return r
 	case <-time.After(10 * time.Second):
-		t.a.t.Fatal("nsgotest: the engine did not report its pixel ratio")
+		t.a.failf("nsgotest: the engine did not report its pixel ratio")
 		return 0
 	}
 }
@@ -851,10 +855,82 @@ func (t *target) pending() bool {
 	return len(t.a.posts) > 0
 }
 
+// sessionDiagnostic returns a concise platform session diagnostic line when
+// the native surface implements testhost.SessionDiagnosticSurface.
+func (t *target) sessionDiagnostic() string {
+	if t == nil {
+		return ""
+	}
+	root := t.root()
+	for _, s := range []testhost.Surface{t.surface, t.source, root.surface, root.source} {
+		if d, ok := s.(testhost.SessionDiagnosticSurface); ok {
+			if msg := strings.TrimSpace(d.SessionDiagnostic()); msg != "" {
+				return msg
+			}
+		}
+	}
+	return ""
+}
+
+// markSessionDiagnosticReported records that the session diagnostic was
+// already included in a failure message so test cleanup does not log it twice.
+func (t *target) markSessionDiagnosticReported() {
+	if t != nil {
+		t.root().diagnosticReported.Store(true)
+	}
+}
+
+// logFailureSessionDiagnostic logs the host's session diagnostic once during
+// test cleanup when a target test failed outside an nsgotest failure helper.
+func (t *target) logFailureSessionDiagnostic() {
+	if t == nil || t.a == nil || t.a.t == nil || !t.a.t.Failed() {
+		return
+	}
+	root := t.root()
+	if root.diagnosticReported.Load() {
+		return
+	}
+	if diag := t.sessionDiagnostic(); diag != "" {
+		root.diagnosticReported.Store(true)
+		t.a.t.Logf("nsgotest: %s", diag)
+	}
+}
+
+func (a *App) sessionDiagnostic() string {
+	if a == nil || a.target == nil {
+		return ""
+	}
+	return a.target.sessionDiagnostic()
+}
+
+// failf fails the test with format and args, appending the target's session
+// diagnostic line when available.
+func (a *App) failf(format string, args ...any) {
+	a.t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	if diag := a.sessionDiagnostic(); diag != "" {
+		a.target.markSessionDiagnosticReported()
+		msg += "\n" + diag
+	}
+	a.t.Fatalf("%s", msg)
+}
+
+// failWithDumpf fails the test with format and args, placing the target's
+// session diagnostic line (when available) right before the view tree dump.
+func (a *App) failWithDumpf(format string, args ...any) {
+	a.t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	if diag := a.sessionDiagnostic(); diag != "" {
+		a.target.markSessionDiagnosticReported()
+		msg += "\n" + diag
+	}
+	a.t.Fatalf("%s\n%s", msg, a.Dump())
+}
+
 func (t *target) check(err error) {
 	t.a.t.Helper()
 	if err != nil {
-		t.a.t.Fatalf("nsgotest: %s: %v", t.a.stepName, err)
+		t.a.failf("nsgotest: %s: %v", t.a.stepName, err)
 	}
 }
 
@@ -1166,7 +1242,7 @@ func (t *target) ime(err error) {
 	t.a.t.Helper()
 	if errors.Is(err, testhost.ErrNoInputMethod) {
 		if testhost.RequireInputMethod() {
-			t.a.t.Fatalf("nsgotest: %s: %v (%s=1 disallows skipping)", t.a.stepName, err, testhost.RequireInputMethodEnv)
+			t.a.failf("nsgotest: %s: %v (%s=1 disallows skipping)", t.a.stepName, err, testhost.RequireInputMethodEnv)
 			return
 		}
 		t.a.t.Skipf("nsgotest: %s: %v", t.a.stepName, err)
@@ -1193,7 +1269,7 @@ func (t *target) hold(key string, down bool) {
 	name := t.a.keyName(driver.NormalizeKey(key))
 	if !down {
 		if _, ok := t.held[name]; !ok {
-			t.a.t.Fatalf("nsgotest: %s: %q is not held; KeyDown holds a key", t.a.stepName, key)
+			t.a.failf("nsgotest: %s: %q is not held; KeyDown holds a key", t.a.stepName, key)
 		}
 		delete(t.held, name)
 		t.check(s.KeyUp(key))
@@ -1258,7 +1334,7 @@ func (t *target) holdCode(code, name string, down bool) {
 	}
 	if !down {
 		if _, ok := t.heldCodes[code]; !ok {
-			t.a.t.Fatalf("nsgotest: %s: %q is not held. KeyCodeDown holds a position", t.a.stepName, code)
+			t.a.failf("nsgotest: %s: %q is not held. KeyCodeDown holds a position", t.a.stepName, code)
 		}
 		delete(t.heldCodes, code)
 		t.check(s.KeyCodeUp(code, name))
@@ -1280,7 +1356,7 @@ func (t *target) mouseButton(at driver.Point, button driver.MouseButton, mods dr
 	}
 	if !down {
 		if _, held := t.heldButtons[button]; !held {
-			t.a.t.Fatalf("nsgotest: %s: %s button is not held; MouseDown holds a button", t.a.stepName, button)
+			t.a.failf("nsgotest: %s: %s button is not held; MouseDown holds a button", t.a.stepName, button)
 		}
 		delete(t.heldButtons, button)
 		t.check(s.MouseUp(at, button, mods))
@@ -1461,7 +1537,7 @@ func (a *App) capturePNG() ([]byte, bool) {
 	}
 	png, fallback, err := a.target.screenshotPNG()
 	if err != nil {
-		a.t.Fatalf("nsgotest: capture: %v", err)
+		a.failf("nsgotest: capture: %v", err)
 	}
 	return bytes.Clone(png), fallback
 }

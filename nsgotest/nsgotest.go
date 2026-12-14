@@ -1691,10 +1691,10 @@ func (a *App) WaitFor(selector string, timeout time.Duration) *View {
 	a.t.Helper()
 	if !a.waitUntil(timeout, func() bool { return len(a.Query(selector)) == 1 }) {
 		if n := len(a.Query(selector)); n > 1 {
-			a.t.Fatalf("nsgotest: %q still matches %d views after %v: WaitFor waits for one, so say which (%q), or look inside a view around it (\"id:list >> %s\")\n%s",
-				selector, n, timeout, selector+" >> nth=0", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q still matches %d views after %v: WaitFor waits for one, so say which (%q), or look inside a view around it (\"id:list >> %s\")",
+				selector, n, timeout, selector+" >> nth=0", selector)
 		}
-		a.t.Fatalf("nsgotest: no view matches %q after %v\n%s", selector, timeout, a.Dump())
+		a.failWithDumpf("nsgotest: no view matches %q after %v", selector, timeout)
 	}
 	return a.Find(selector)
 }
@@ -1711,7 +1711,7 @@ func (a *App) WaitForGone(selector string, timeout time.Duration) {
 func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.t.Helper()
 	if !a.waitUntil(timeout, cond) {
-		a.t.Fatalf("nsgotest: the condition did not hold after %v\n%s", timeout, a.Dump())
+		a.failWithDumpf("nsgotest: the condition did not hold after %v", timeout)
 	}
 }
 
@@ -2085,11 +2085,11 @@ func (a *App) FindMounted(selector string) *View {
 	vs := a.QueryMounted(selector)
 	switch len(vs) {
 	case 0:
-		a.t.Fatalf("nsgotest: no view matches %q\n%s", selector, a.Dump())
+		a.failWithDumpf("nsgotest: no view matches %q", selector)
 	case 1:
 		return vs[0]
 	default:
-		a.t.Fatalf("nsgotest: %d views match %q\n%s", len(vs), selector, a.Dump())
+		a.failWithDumpf("nsgotest: %d views match %q", len(vs), selector)
 	}
 	return nil
 }
@@ -2111,11 +2111,11 @@ func (a *App) Find(selector string) *View {
 	vs := a.Query(selector)
 	switch len(vs) {
 	case 0:
-		a.t.Fatalf("nsgotest: no view matches %q\n%s", selector, a.Dump())
+		a.failWithDumpf("nsgotest: no view matches %q", selector)
 	case 1:
 		return vs[0]
 	default:
-		a.t.Fatalf("nsgotest: %d views match %q\n%s", len(vs), selector, a.Dump())
+		a.failWithDumpf("nsgotest: %d views match %q", len(vs), selector)
 	}
 	return nil
 }

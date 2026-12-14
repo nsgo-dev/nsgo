@@ -592,7 +592,7 @@ func (s *Surface) Post(fn func()) {
 			deadline := time.Now().Add(settleWait)
 			// Finish a previous step's barrier before starting one ordered after the graph callbacks already dispatched by this queue.
 			if t.syncing != nil && !t.sync(deadline) || !t.sync(deadline) {
-				s.app.t.Fatalf("nsgotest: surface %q: timed out waiting to post", s.title())
+				s.app.failf("nsgotest: surface %q: timed out waiting to post", s.title())
 			}
 			// Earlier callbacks may close this window or its parent. Apply those closures before validating the handle on the test goroutine.
 			t.drain()

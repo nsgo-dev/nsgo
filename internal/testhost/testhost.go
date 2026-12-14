@@ -292,6 +292,14 @@ type DetailedScreenshotSurface interface {
 	ScreenshotDetailed() (ScreenshotResult, error)
 }
 
+// SessionDiagnosticSurface is implemented by test hosts that can report a
+// concise, privacy-safe GUI session diagnostic line (for example, macOS GUI
+// session screen-lock state) when a native test step, wait or assertion fails.
+// Implementations must not include user identifiers or sensitive session data.
+type SessionDiagnosticSurface interface {
+	SessionDiagnostic() string
+}
+
 var host Host
 
 // ErrNoMenu is a platform's answer to a menu step where it shows no

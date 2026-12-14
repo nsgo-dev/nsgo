@@ -68,10 +68,10 @@ func (a *App) pressTarget(selector string) (v *View, at driver.Point, index int)
 		}
 		v = a.pressableAt(at)
 		if v == nil {
-			a.t.Fatalf("nsgotest: nothing pressable under %q\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: nothing pressable under %q", selector)
 		}
 		if v.disabled(nil) {
-			a.t.Fatalf("nsgotest: %q is disabled: a pressable view that takes no input\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q is disabled: a pressable view that takes no input", selector)
 		}
 		return v, at, 0
 	}
@@ -180,7 +180,7 @@ func (a *App) PressAtWith(selector string, at driver.Point, mods driver.Modifier
 	page := m.pagePoint(at)
 	v := a.pressableAt(page)
 	if v == nil {
-		a.t.Fatalf("nsgotest: nothing pressable at %v in %q\n%s", at, selector, a.Dump())
+		a.failWithDumpf("nsgotest: nothing pressable at %v in %q", at, selector)
 	}
 	a.pressAt(v, page, 0, mods)
 	a.done()
@@ -237,7 +237,7 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	if v.Kind == KindNative && v.Component == driver.SwitchComponent {
 		// The system switch takes the press itself, as on a target, and reports the value it flips to.
 		if v.NativeProps["disabled"] == true || v.disabled(nil) {
-			a.t.Fatalf("nsgotest: the system switch is disabled: a pressable view that takes no input\n%s", a.Dump())
+			a.failWithDumpf("nsgotest: the system switch is disabled: a pressable view that takes no input")
 		}
 		checked, _ := v.NativeProps["checked"].(bool)
 		a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: !checked})
@@ -493,7 +493,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 		})
 	}
 	if v == nil || m.disabled(v) {
-		a.t.Fatalf("nsgotest: nothing pressable at %v in %q\n%s", at, selector, a.Dump())
+		a.failWithDumpf("nsgotest: nothing pressable at %v in %q", at, selector)
 	}
 	hold := v.Props.DelayLongPress
 	if hold <= 0 {
@@ -589,11 +589,11 @@ func (a *App) Focus(selector string) {
 	if v.Kind != KindInput {
 		switch {
 		case v.Props.NoFocus:
-			a.t.Fatalf("nsgotest: %q is NoFocus: it never takes the keyboard focus\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q is NoFocus: it never takes the keyboard focus", selector)
 		case a.target != nil && !slices.Contains([]string{"macos", "windows", "linux", "tui", "web"}, Target()):
-			a.t.Fatalf("nsgotest: %q is not a text field, and on %s only text fields take the keyboard focus; pressable views do on desktops and the web\n%s", selector, Target(), a.Dump())
+			a.failWithDumpf("nsgotest: %q is not a text field, and on %s only text fields take the keyboard focus; pressable views do on desktops and the web", selector, Target())
 		case a.target == nil && !a.tabs():
-			a.t.Fatalf("nsgotest: %q is not a text field, and only text fields take the keyboard focus outside a desktop or web environment: give the test one with Environment\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q is not a text field, and only text fields take the keyboard focus outside a desktop or web environment: give the test one with Environment", selector)
 		}
 	}
 	if !v.Focused {
@@ -654,16 +654,16 @@ func (a *App) tabTo(selector string, v *View) {
 		now := focused()
 		switch {
 		case slices.Equal(now, before) && a.target != nil:
-			a.t.Fatalf("nsgotest: %q could not take the keyboard focus: Tab left the focus where it was, as it does when the app binds Tab\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab left the focus where it was, as it does when the app binds Tab", selector)
 		case slices.Equal(now, before):
-			a.t.Fatalf("nsgotest: %q could not take the keyboard focus: Tab left the focus where it was, as it does with no stop in sight\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab left the focus where it was, as it does with no stop in sight", selector)
 		case first == nil && len(now) > 0:
 			first = now
 		case first != nil && slices.Equal(now, first):
-			a.t.Fatalf("nsgotest: %q could not take the keyboard focus: Tab went around every stop without reaching it\n%s", selector, a.Dump())
+			a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab went around every stop without reaching it", selector)
 		}
 	}
-	a.t.Fatalf("nsgotest: %q could not take the keyboard focus\n%s", selector, a.Dump())
+	a.failWithDumpf("nsgotest: %q could not take the keyboard focus", selector)
 }
 
 // Type types text over the selection of the field selector names (the
@@ -902,14 +902,14 @@ func (a *App) SelectTab(selector string, index int) {
 	}
 	v := a.FindMounted(selector)
 	if v.Component != driver.TabBarComponent || v.Kind != KindNative {
-		a.t.Fatalf("nsgotest: %s: %q is not a mobile.TabBar", a.stepName, selector)
+		a.failf("nsgotest: %s: %q is not a mobile.TabBar", a.stepName, selector)
 	}
 	if v.disabled(nil) || v.upTo(func(p *View) bool { return p.Style.Hidden }) != nil {
-		a.t.Fatalf("nsgotest: %s: %q is hidden or disabled", a.stepName, selector)
+		a.failf("nsgotest: %s: %q is hidden or disabled", a.stepName, selector)
 	}
 	items, _ := v.NativeProps["items"].([]any)
 	if index < 0 || index >= len(items) {
-		a.t.Fatalf("nsgotest: %s: index %d is outside the bar's %d tabs", a.stepName, index, len(items))
+		a.failf("nsgotest: %s: index %d is outside the bar's %d tabs", a.stepName, index, len(items))
 	}
 	if native != nil {
 		a.target.check(native.SelectTab(v.ID, index))
@@ -989,7 +989,7 @@ func (a *App) TextCommand(selector, command string) {
 	a.step("textCommand(%s, %q)", selector, command)
 	v := a.Find(selector)
 	if v.Kind != KindInput {
-		a.t.Fatalf("nsgotest: %s: %s is not a text input", a.stepName, selector)
+		a.failf("nsgotest: %s: %s is not a text input", a.stepName, selector)
 	}
 	if !v.Input.ReportTextCommands || v.Composing != "" {
 		a.done()
@@ -1008,7 +1008,7 @@ func (a *App) DragCaret(selector string, offsets ...core.Point) {
 	a.step("dragCaret(%s, %v)", selector, offsets)
 	v := a.Find(selector)
 	if v.Kind != KindInput {
-		a.t.Fatalf("nsgotest: %s: %s is not a text input", a.stepName, selector)
+		a.failf("nsgotest: %s: %s is not a text input", a.stepName, selector)
 	}
 	if !v.Input.ReportCaretDrag || v.Composing != "" {
 		a.done()

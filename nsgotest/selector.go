@@ -632,12 +632,12 @@ func (a *App) pick(selector, what string, target func(*View) (*View, bool)) *Vie
 	case len(out) == 1:
 		return out[0]
 	case len(out) > 1:
-		a.t.Fatalf("nsgotest: %q matches %d %ss: say which (%q), or look inside a view around it (\"id:list >> %s\")\n%s",
-			selector, len(out), what, selector+" >> nth=0", selector, a.Dump())
+		a.failWithDumpf("nsgotest: %q matches %d %ss: say which (%q), or look inside a view around it (\"id:list >> %s\")",
+			selector, len(out), what, selector+" >> nth=0", selector)
 	case off > 0:
-		a.t.Fatalf("nsgotest: %q is disabled: a %s that takes no input\n%s", selector, what, a.Dump())
+		a.failWithDumpf("nsgotest: %q is disabled: a %s that takes no input", selector, what)
 	default:
-		a.t.Fatalf("nsgotest: no %s matches %q\n%s", what, selector, a.Dump())
+		a.failWithDumpf("nsgotest: no %s matches %q", what, selector)
 	}
 	return nil
 }
