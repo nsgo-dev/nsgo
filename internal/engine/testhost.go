@@ -48,6 +48,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.Answer = t.Answer
 	o.DiskSpace = &t.DiskSpace
 	o.LogPerf = t.FPS
+	o.PerfMark = t.PerfMark
 	// The machine's clipboard is never the test's, and its clock is.
 	o.Clipboard = &driver.MemoryClipboard{}
 	if t.Clock != nil {

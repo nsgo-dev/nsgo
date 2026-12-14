@@ -12,6 +12,7 @@ import (
 type nsgoPerfSample struct {
 	mark                string
 	phase               string
+	phaseID             *uint64
 	fps                 *float64
 	frameMeanMs         *float64
 	frameP50Ms          *float64
@@ -54,9 +55,20 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 	var currentMark string
 	var samples []nsgoPerfSample
 	var unparsedLines int
+	var stalePhaseLines int
+	var unisolatedMatched int
+	var sawMark bool
+	var prevPhaseID, curPhaseID uint64
+	var hasPrevPhaseID, hasCurPhaseID bool
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, "=== RUN") || strings.HasPrefix(line, "--- PASS:") || strings.HasPrefix(line, "--- FAIL:") {
+			currentMark = ""
+			hasPrevPhaseID = false
+			hasCurPhaseID = false
+			continue
+		}
 		if idx := strings.Index(line, "nsgo: perf "); idx >= 0 {
 			line = line[idx+len("nsgo: "):]
 		} else if idx := strings.Index(line, "perf "); idx >= 0 && (idx == 0 || line[idx-1] == ' ' || line[idx-1] == '\t') {
@@ -67,9 +79,15 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 
 		if rest, ok := strings.CutPrefix(line, "perf mark "); ok {
 			name := strings.TrimSpace(rest)
+			if strings.HasPrefix(name, "frame clock ") {
+				continue
+			}
+			sawMark = true
+			prevPhaseID, hasPrevPhaseID = curPhaseID, hasCurPhaseID
+			hasCurPhaseID = false
 			if name == "-" {
 				currentMark = ""
-			} else if !strings.HasPrefix(name, "frame clock ") {
+			} else {
 				currentMark = name
 			}
 			continue
@@ -77,12 +95,24 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 
 		if rest, ok := strings.CutPrefix(line, "perf fps "); ok {
 			if !matchesMark(currentMark, markFilter) {
+				if pid, ok := parsePhaseToken(rest); ok && pid > 0 {
+					curPhaseID, hasCurPhaseID = pid, true
+				}
 				continue
 			}
 			s, err := parseNSGoPerfLine("fps " + rest)
 			if err != nil {
 				unparsedLines++
 				continue
+			}
+			if s.phaseID != nil && *s.phaseID > 0 {
+				if hasPrevPhaseID && *s.phaseID == prevPhaseID {
+					stalePhaseLines++
+					continue
+				}
+				curPhaseID, hasCurPhaseID = *s.phaseID, true
+			} else if sawMark || markFilter != "" {
+				unisolatedMatched++
 			}
 			s.mark = currentMark
 			if phase, ok := strings.CutPrefix(currentMark, markFilter+":"); markFilter != "" && ok {
@@ -97,11 +127,18 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 		return nil, fmt.Errorf("scan nsgo-fps log: %w", err)
 	}
 	if len(samples) == 0 {
+		var details []string
 		if unparsedLines > 0 {
+			details = append(details, fmt.Sprintf("%d unparsable perf fps line(s)", unparsedLines))
+		}
+		if stalePhaseLines > 0 {
+			details = append(details, fmt.Sprintf("%d pre-transition perf fps snapshot(s) from previous phase", stalePhaseLines))
+		}
+		if len(details) > 0 {
 			if markFilter != "" {
-				return nil, fmt.Errorf("no valid nsgo perf samples matched mark %q (%d unparsable perf fps line(s))", markFilter, unparsedLines)
+				return nil, fmt.Errorf("no valid nsgo perf samples matched mark %q (%s)", markFilter, strings.Join(details, ", "))
 			}
-			return nil, fmt.Errorf("no valid nsgo perf samples found in input (%d unparsable perf fps line(s))", unparsedLines)
+			return nil, fmt.Errorf("no valid nsgo perf samples found in input (%s)", strings.Join(details, ", "))
 		}
 		if markFilter != "" {
 			return nil, fmt.Errorf("no nsgo perf samples matched mark %q", markFilter)
@@ -111,6 +148,17 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 
 	notes := []string{
 		"nsgo-fps percentiles are window-derived (120-frame snapshots); p95, p99 and jitter_p95 use worst-window max across snapshots",
+	}
+	var phaseIsolated *bool
+	if sawMark || markFilter != "" {
+		isolated := unisolatedMatched == 0
+		phaseIsolated = &isolated
+		if !isolated {
+			notes = append(notes, "nsgo-fps log lacks phase isolation metadata; snapshots after a perf mark may include rolling samples from preceding phases")
+		}
+	}
+	if stalePhaseLines > 0 {
+		notes = append(notes, fmt.Sprintf("skipped %d pre-transition perf fps snapshot(s) from previous phase", stalePhaseLines))
 	}
 	if unparsedLines > 0 {
 		notes = append(notes, fmt.Sprintf("skipped %d unparsable perf fps line(s)", unparsedLines))
@@ -124,6 +172,7 @@ func ingestNSGoFPSLog(data []byte, profile, workload, markFilter string, refresh
 		SourceFormat:  "nsgo-fps",
 		SampleCount:   len(samples),
 		WindowDerived: true,
+		PhaseIsolated: phaseIsolated,
 		UnparsedLines: unparsedLines,
 		Metrics:       aggregateNSGoSamples(samples),
 		Notes:         notes,
@@ -334,6 +383,13 @@ func parseNSGoPerfLine(line string) (nsgoPerfSample, error) {
 					i++
 				}
 			}
+		case "phase":
+			if i+1 < len(fields) {
+				if v, err := strconv.ParseUint(fields[i+1], 10, 64); err == nil {
+					s.phaseID = new(v)
+					i++
+				}
+			}
 		}
 	}
 
@@ -492,4 +548,16 @@ func parseMBToken(tok string) (float64, bool) {
 	}
 	v, err := strconv.ParseFloat(num, 64)
 	return v, err == nil
+}
+
+func parsePhaseToken(rest string) (uint64, bool) {
+	fields := strings.Fields(rest)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] == "phase" {
+			if v, err := strconv.ParseUint(fields[i+1], 10, 64); err == nil {
+				return v, true
+			}
+		}
+	}
+	return 0, false
 }

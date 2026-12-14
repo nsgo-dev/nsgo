@@ -43,6 +43,7 @@ type EvaluationResult struct {
 	BaselineStatus       string          `json:"baseline_status"`
 	Partial              bool            `json:"partial,omitempty"`
 	PartialReason        string          `json:"partial_reason,omitempty"`
+	PhaseIsolated        *bool           `json:"phase_isolated,omitempty"`
 	Passed               bool            `json:"passed"`
 	CheckedCount         int             `json:"checked_count"`
 	FailedCount          int             `json:"failed_count"`
@@ -172,6 +173,7 @@ func EvaluateWithOptions(manifest *BudgetManifest, rep *Report, opts EvaluateOpt
 		BaselineStatus: budget.BaselineStatus,
 		Partial:        rep.Partial,
 		PartialReason:  rep.PartialReason,
+		PhaseIsolated:  rep.PhaseIsolated,
 		Passed:         true,
 	}
 
@@ -399,6 +401,9 @@ func formatEvaluationText(w io.Writer, res *EvaluationResult) {
 	if res.Partial {
 		extra += " partial=true"
 	}
+	if res.PhaseIsolated != nil && !*res.PhaseIsolated {
+		extra += " phase_isolated=false"
+	}
 	fmt.Fprintf(w, "%s  profile=%s workload=%s refresh=%.0fHz checked=%d failed=%d %s\n",
 		status, res.Profile, res.Workload, res.RefreshHz, res.CheckedCount, res.FailedCount, extra)
 	if res.Partial {
@@ -407,6 +412,9 @@ func formatEvaluationText(w io.Writer, res *EvaluationResult) {
 			reason = "report is marked partial"
 		}
 		fmt.Fprintf(w, "  [PARTIAL] %s\n", reason)
+	}
+	if res.PhaseIsolated != nil && !*res.PhaseIsolated {
+		fmt.Fprintln(w, "  [NOTE] nsgo-fps log lacks phase isolation metadata; snapshots after a perf mark may include rolling samples from preceding phases")
 	}
 	for _, c := range res.Checks {
 		mark := "PASS"
@@ -437,6 +445,10 @@ func formatEvaluationMarkdown(w io.Writer, res *EvaluationResult) {
 			reason = "report is marked partial"
 		}
 		fmt.Fprintf(w, "> **PARTIAL**: %s\n\n", reason)
+	}
+	if res.PhaseIsolated != nil && !*res.PhaseIsolated {
+		fmt.Fprintln(w, "> **NOTE**: nsgo-fps log lacks phase isolation metadata; snapshots after a perf mark may include rolling samples from preceding phases")
+		fmt.Fprintln(w)
 	}
 	fmt.Fprintln(w, "| Metric | Actual | Budget | Delta | Status |")
 	fmt.Fprintln(w, "| --- | ---: | ---: | ---: | --- |")

@@ -211,8 +211,22 @@ func Measure() Option {
 
 // Mark names what the performance monitor's readings measure from here
 // on, a line of nsgo test -fps's output among them ("perf mark name");
-// "-" ends it. It logs as the monitor does, so the two keep their order.
-func (a *App) Mark(name string) { logging.Infof("nsgo: perf mark %v", name) }
+// "-" ends it. On a target with a performance monitor it partitions the
+// monitor's rolling samples at the mark boundary and logs in order with
+// the monitor's snapshots.
+func (a *App) Mark(name string) {
+	if a.target != nil {
+		t := a.target.root()
+		t.mu.Lock()
+		mark := t.markPerf
+		t.mu.Unlock()
+		if mark != nil {
+			mark(name)
+			return
+		}
+	}
+	logging.Infof("nsgo: perf mark %v", name)
+}
 
 // Errors hands what the app reports failing to report instead of failing
 // the test, as a host's overlay shows it while the app runs on. It

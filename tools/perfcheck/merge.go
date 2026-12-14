@@ -54,6 +54,7 @@ func MergeAndroidReports(traceRep, nsgoRep *Report) (*Report, error) {
 		SampleCount:   traceRep.SampleCount,
 		Partial:       traceRep.Partial || nsgoRep.Partial,
 		PartialReason: firstNonEmpty(traceRep.PartialReason, nsgoRep.PartialReason),
+		PhaseIsolated: preferBoolPtr(traceRep.PhaseIsolated, nsgoRep.PhaseIsolated),
 		Metrics:       mergeMetrics(traceRep.Metrics, nsgoRep.Metrics),
 	}
 
@@ -181,6 +182,16 @@ func clonePtr(p *float64) *float64 {
 	}
 	v := *p
 	return &v
+}
+
+func preferBoolPtr(primary, fallback *bool) *bool {
+	if primary != nil {
+		return new(*primary)
+	}
+	if fallback != nil {
+		return new(*fallback)
+	}
+	return nil
 }
 
 func firstNonEmpty(values ...string) string {

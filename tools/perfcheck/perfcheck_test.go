@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 func TestRepositoryPerfBudgets(t *testing.T) {
@@ -819,6 +822,295 @@ func TestIngestAndroidGfxInfoPartialAndMultipleSections(t *testing.T) {
 		}
 		if !foundNote {
 			t.Errorf("expected note documenting multiple PROFILEDATA sections, got %v", rep.Notes)
+		}
+	})
+}
+
+// Regression tests for #4336: phase/mark isolation of rolling PerfMonitor
+// snapshots across transitions, short phases, repeated marks, subphases,
+// boundary-crossing intervals, cost/commit windows, and legacy log detection.
+func TestIngestNSGoFPSPhaseIsolation(t *testing.T) {
+	period60 := time.Second / 60
+
+	t.Run("slow-to-fast transition reports 16.67ms without inheriting prior phase", func(t *testing.T) {
+		m := engine.NewPerfMonitor()
+		now := time.Now().Add(-10 * time.Second)
+		step := func(n int, iv, cost time.Duration) {
+			for range n {
+				now = now.Add(iv)
+				m.RecordWork(cost, true)
+				m.Vsync(now, period60)
+			}
+		}
+
+		// Prior slow phase fills the 120-frame buffer with 40ms intervals and 20ms frame costs.
+		step(130, 40*time.Millisecond, 20*time.Millisecond)
+		for range 30 {
+			m.RecordCommit(engine.CommitTiming{App: 8 * time.Millisecond, Core: 12 * time.Millisecond, Items: 400})
+			m.RecordLatency(9 * time.Millisecond)
+		}
+
+		// Transition into fast 60 Hz phase.
+		m.Mark("DataTable scrolling")
+		step(60, period60, time.Millisecond)
+		for range 10 {
+			m.RecordCommit(engine.CommitTiming{App: 400 * time.Microsecond, Core: 800 * time.Microsecond, Items: 25})
+			m.RecordLatency(300 * time.Microsecond)
+		}
+		first := "perf " + m.Snapshot().String() + "\n"
+
+		step(120, period60, time.Millisecond)
+		last := "perf " + m.Snapshot().String() + "\n"
+
+		ingest := func(body string) *Report {
+			rep, err := ingestNSGoFPSLog([]byte("perf mark DataTable scrolling\n"+body+"perf mark -\n"),
+				"linux-gtk-60hz", "datatable-scroll", "DataTable scrolling", 60)
+			if err != nil {
+				t.Fatalf("ingestNSGoFPSLog: %v", err)
+			}
+			return rep
+		}
+
+		all := ingest(first + last)
+		steady := ingest(last)
+		if *all.Metrics.FrameIntervalMs.P95 != *steady.Metrics.FrameIntervalMs.P95 {
+			t.Errorf("all marked windows p95=%.2f ms, steady-only p95=%.2f ms",
+				*all.Metrics.FrameIntervalMs.P95, *steady.Metrics.FrameIntervalMs.P95)
+		}
+		if math.Abs(*all.Metrics.FrameIntervalMs.P95-16.67) > 0.02 {
+			t.Errorf("second phase interval p95 = %.2f ms, want 16.67 ms", *all.Metrics.FrameIntervalMs.P95)
+		}
+		if *all.Metrics.FrameTimeMs.P95 > 1.05 || *all.Metrics.FrameTimeMs.Max > 1.05 {
+			t.Errorf("second phase frame cost leaked prior 20ms phase: %+v", all.Metrics.FrameTimeMs)
+		}
+		if *all.Metrics.StageTimeMs.Engine > 1.3 || *all.Metrics.Commit.ItemsMean > 26 {
+			t.Errorf("second phase commit/engine window leaked prior phase: engine=%v items=%v",
+				*all.Metrics.StageTimeMs.Engine, *all.Metrics.Commit.ItemsMean)
+		}
+		if *all.Metrics.StageTimeMs.IPC > 0.4 {
+			t.Errorf("second phase IPC latency leaked prior 9ms phase: %v", *all.Metrics.StageTimeMs.IPC)
+		}
+		if all.PhaseIsolated == nil || !*all.PhaseIsolated {
+			t.Errorf("PhaseIsolated = %v, want true", all.PhaseIsolated)
+		}
+	})
+
+	t.Run("genuine slow interval immediately after mark is retained while boundary interval is excluded", func(t *testing.T) {
+		m := engine.NewPerfMonitor()
+		now := time.Now().Add(-10 * time.Second)
+		for range 30 {
+			now = now.Add(period60)
+			m.RecordWork(time.Millisecond, true)
+			m.Vsync(now, period60)
+		}
+
+		m.Mark("DataTable scrolling")
+		// 180ms gap crossing the mark boundary must be excluded.
+		now = now.Add(180 * time.Millisecond)
+		m.RecordWork(22*time.Millisecond, true)
+		m.Vsync(now, period60)
+		// Genuine 50ms slow interval wholly inside the second phase (frame 1 -> frame 2).
+		now = now.Add(50 * time.Millisecond)
+		m.RecordWork(time.Millisecond, true)
+		m.Vsync(now, period60)
+		for range 8 {
+			now = now.Add(period60)
+			m.RecordWork(time.Millisecond, true)
+			m.Vsync(now, period60)
+		}
+		first := "perf " + m.Snapshot().String() + "\n"
+
+		for range 120 {
+			now = now.Add(period60)
+			m.RecordWork(time.Millisecond, true)
+			m.Vsync(now, period60)
+		}
+		second := "perf " + m.Snapshot().String() + "\n"
+
+		rep, err := ingestNSGoFPSLog([]byte("perf mark DataTable scrolling\n"+first+second+"perf mark -\n"),
+			"linux-gtk-60hz", "datatable-scroll", "DataTable scrolling", 60)
+		if err != nil {
+			t.Fatalf("ingestNSGoFPSLog: %v", err)
+		}
+		if math.Abs(*rep.Metrics.FrameIntervalMs.P95-50.0) > 0.05 {
+			t.Errorf("interval p95 = %.2f ms, want 50.00 ms (in-phase slow interval retained, 180ms boundary excluded)",
+				*rep.Metrics.FrameIntervalMs.P95)
+		}
+		if math.Abs(*rep.Metrics.FrameTimeMs.Max-22.0) > 0.05 {
+			t.Errorf("frame max = %.2f ms, want 22.00 ms (immediate slow frame retained)", *rep.Metrics.FrameTimeMs.Max)
+		}
+	})
+
+	t.Run("short phase, repeated marks, and subphases preserve isolation and worst-window aggregation", func(t *testing.T) {
+		m := engine.NewPerfMonitor()
+		now := time.Now().Add(-20 * time.Second)
+		step := func(n int, iv, cost time.Duration) {
+			for range n {
+				now = now.Add(iv)
+				m.RecordWork(cost, true)
+				m.Vsync(now, period60)
+			}
+		}
+
+		var logBuf strings.Builder
+		emit := func() {
+			logBuf.WriteString("perf " + m.Snapshot().String() + "\n")
+		}
+		mark := func(name string) {
+			m.Mark(name)
+			logBuf.WriteString("perf mark " + name + "\n")
+		}
+
+		// Subphase 1: fling-down has slow 40ms frames.
+		mark("list-variable-fling:fling-down")
+		step(130, 40*time.Millisecond, 14*time.Millisecond)
+		emit()
+
+		// Subphase 2: short reversal phase (only 10 frames!) at steady 60 Hz.
+		mark("list-variable-fling:reversal")
+		step(10, period60, 2*time.Millisecond)
+		emit()
+
+		// Unmarked noisy gap must not contaminate repeated marks or next subphase.
+		mark("-")
+		step(130, 60*time.Millisecond, 30*time.Millisecond)
+		emit()
+
+		// Subphase 3: fling-up has two windows; second window has a 25ms stutter
+		// so worst-window aggregation must preserve 25ms.
+		mark("list-variable-fling:fling-up")
+		step(60, period60, 2*time.Millisecond)
+		emit()
+		step(20, 25*time.Millisecond, 9*time.Millisecond)
+		emit()
+
+		// Repeated mark for reversal with a genuine 30ms spike in the second visit.
+		mark("list-variable-fling:reversal")
+		step(12, 30*time.Millisecond, 5*time.Millisecond)
+		emit()
+		mark("-")
+
+		rep, err := ingestNSGoFPSLog([]byte(logBuf.String()), "android-device-60hz", "list-variable-fling", "list-variable-fling", 60)
+		if err != nil {
+			t.Fatalf("ingestNSGoFPSLog: %v", err)
+		}
+		if rep.PhaseIsolated == nil || !*rep.PhaseIsolated {
+			t.Fatalf("PhaseIsolated = %v, want true", rep.PhaseIsolated)
+		}
+		if len(rep.Phases) != 3 {
+			t.Fatalf("phases = %d, want 3", len(rep.Phases))
+		}
+		// Unmarked 60ms/30ms gap must never appear in workload or any subphase.
+		if *rep.Metrics.FrameIntervalMs.P95 > 40.1 {
+			t.Errorf("workload interval p95 = %.2f ms, want 40.00 ms (60ms unmarked noise leaked)", *rep.Metrics.FrameIntervalMs.P95)
+		}
+		if math.Abs(*rep.Metrics.FrameIntervalMs.P95-40.0) > 0.05 {
+			t.Errorf("workload interval p95 = %.2f ms, want worst-window 40.00 ms", *rep.Metrics.FrameIntervalMs.P95)
+		}
+		if rev := rep.Phases["reversal"]; math.Abs(*rev.FrameIntervalMs.P95-30.0) > 0.05 || *rev.FrameTimeMs.Max > 5.1 {
+			t.Errorf("repeated reversal phase = interval p95=%.2f frame max=%.2f, want 30.00ms / 5.00ms",
+				*rev.FrameIntervalMs.P95, *rev.FrameTimeMs.Max)
+		}
+		if up := rep.Phases["fling-up"]; math.Abs(*up.FrameIntervalMs.P95-25.0) > 0.05 || *up.FrameTimeMs.Max > 9.1 {
+			t.Errorf("fling-up phase = interval p95=%.2f frame max=%.2f, want worst-window 25.00ms / 9.00ms",
+				*up.FrameIntervalMs.P95, *up.FrameTimeMs.Max)
+		}
+	})
+
+	t.Run("stale pre-transition snapshot carrying previous phase ID is skipped", func(t *testing.T) {
+		logData := `
+perf mark DataTable ticking
+perf fps 25 (max 60) frame 15.00ms p50 15.00ms p95 20.00ms p99 22.00ms max 25.00ms interval p50 40.00ms p95 40.00ms p99 40.00ms jitter p95 23.33ms dropped 80% commits 30/s app 5.00ms core 8.00ms items 200 latency 4.00ms p95 7.00ms engine 50% passes 30/s gc 0.00/s pause p95 0.00ms p99 0.00ms phase 1
+perf mark DataTable scrolling
+perf fps 25 (max 60) frame 15.00ms p50 15.00ms p95 20.00ms p99 22.00ms max 25.00ms interval p50 40.00ms p95 40.00ms p99 40.00ms jitter p95 23.33ms dropped 80% commits 30/s app 5.00ms core 8.00ms items 200 latency 4.00ms p95 7.00ms engine 50% passes 30/s gc 0.00/s pause p95 0.00ms p99 0.00ms phase 1
+perf fps 60 (max 60) frame 1.00ms p50 1.00ms p95 1.50ms p99 2.00ms max 2.50ms interval p50 16.67ms p95 16.67ms p99 16.67ms jitter p95 0.00ms dropped 0% commits 60/s app 0.40ms core 0.80ms items 30 latency 0.30ms p95 0.50ms engine 12% passes 60/s gc 0.00/s pause p95 0.00ms p99 0.00ms phase 2
+perf mark -
+`
+		rep, err := ingestNSGoFPSLog([]byte(logData), "linux-gtk-60hz", "datatable-scroll", "DataTable scrolling", 60)
+		if err != nil {
+			t.Fatalf("ingestNSGoFPSLog: %v", err)
+		}
+		if rep.SampleCount != 1 {
+			t.Fatalf("sample_count = %d, want 1 (stale phase 1 snapshot skipped)", rep.SampleCount)
+		}
+		if math.Abs(*rep.Metrics.FrameIntervalMs.P95-16.67) > 0.02 {
+			t.Errorf("interval p95 = %.2f ms, want 16.67 ms", *rep.Metrics.FrameIntervalMs.P95)
+		}
+		if rep.PhaseIsolated == nil || !*rep.PhaseIsolated {
+			t.Errorf("PhaseIsolated = %v, want true", rep.PhaseIsolated)
+		}
+		foundStaleNote := false
+		for _, n := range rep.Notes {
+			if strings.Contains(n, "pre-transition") {
+				foundStaleNote = true
+				break
+			}
+		}
+		if !foundStaleNote {
+			t.Errorf("expected note recording skipped pre-transition snapshot, got %v", rep.Notes)
+		}
+	})
+
+	t.Run("older logs without phase metadata indicate missing phase isolation", func(t *testing.T) {
+		legacyLog := `
+perf mark DataTable ticking
+perf fps 25 (max 60) frame 15.00ms p50 15.00ms p95 20.00ms p99 22.00ms max 25.00ms interval p50 40.00ms p95 40.00ms p99 40.00ms jitter p95 23.33ms dropped 80% commits 30/s app 5.00ms core 8.00ms items 200 latency 4.00ms p95 7.00ms engine 50% passes 30/s gc 0.00/s pause p95 0.00ms p99 0.00ms cpu 60% memory 150.0MB
+perf mark DataTable scrolling
+perf fps 60 (max 60) frame 1.00ms p50 1.00ms p95 1.50ms p99 2.00ms max 2.50ms interval p50 16.67ms p95 16.67ms p99 16.67ms jitter p95 0.00ms dropped 0% commits 60/s app 0.40ms core 0.80ms items 30 latency 0.30ms p95 0.50ms engine 12% passes 60/s gc 0.00/s pause p95 0.00ms p99 0.00ms cpu 20% memory 150.0MB
+perf mark -
+`
+		rep, err := ingestNSGoFPSLog([]byte(legacyLog), "linux-gtk-60hz", "datatable-scroll", "DataTable scrolling", 60)
+		if err != nil {
+			t.Fatalf("ingestNSGoFPSLog legacy: %v", err)
+		}
+		if rep.PhaseIsolated == nil || *rep.PhaseIsolated {
+			t.Fatalf("PhaseIsolated = %v, want false for legacy log without phase token", rep.PhaseIsolated)
+		}
+		foundNote := false
+		for _, n := range rep.Notes {
+			if strings.Contains(n, "phase isolation") {
+				foundNote = true
+				break
+			}
+		}
+		if !foundNote {
+			t.Errorf("expected note indicating missing phase isolation metadata, got %v", rep.Notes)
+		}
+
+		// JSON round-trip preserves phase_isolated=false.
+		rawJSON, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(rawJSON), `"phase_isolated":false`) {
+			t.Errorf("JSON missing explicit phase_isolated=false: %s", rawJSON)
+		}
+		roundTrip, err := parseReportJSON(rawJSON)
+		if err != nil {
+			t.Fatalf("parseReportJSON: %v", err)
+		}
+		if roundTrip.PhaseIsolated == nil || *roundTrip.PhaseIsolated {
+			t.Errorf("roundTrip.PhaseIsolated = %v, want false", roundTrip.PhaseIsolated)
+		}
+
+		// Evaluate surfaces phase_isolated=false in text and markdown output.
+		root := filepath.Join("..", "..")
+		m, err := readBudgets(root, defaultBudgetsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := Evaluate(m, rep)
+		if err != nil {
+			t.Fatalf("Evaluate legacy report: %v", err)
+		}
+		var txt, md bytes.Buffer
+		formatEvaluationText(&txt, res)
+		formatEvaluationMarkdown(&md, res)
+		if !strings.Contains(txt.String(), "phase_isolated=false") || !strings.Contains(txt.String(), "[NOTE]") {
+			t.Errorf("text output missing phase isolation indicator:\n%s", txt.String())
+		}
+		if !strings.Contains(md.String(), "**NOTE**") || !strings.Contains(md.String(), "phase isolation") {
+			t.Errorf("markdown output missing phase isolation indicator:\n%s", md.String())
 		}
 	})
 }

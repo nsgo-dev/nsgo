@@ -30,6 +30,7 @@ type Report struct {
 	Partial       bool                     `json:"partial,omitempty"`
 	PartialReason string                   `json:"partial_reason,omitempty"`
 	WindowDerived bool                     `json:"window_derived,omitempty"`
+	PhaseIsolated *bool                    `json:"phase_isolated,omitempty"`
 	UnparsedLines int                      `json:"unparsed_lines,omitempty"`
 	Metrics       ReportMetrics            `json:"metrics"`
 	Phases        map[string]ReportMetrics `json:"phases,omitempty"`

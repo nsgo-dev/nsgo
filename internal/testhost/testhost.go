@@ -77,6 +77,11 @@ type Options struct {
 	// logs its readings once a second (nsgo test -fps), where the backend
 	// has one: macOS, iOS, Windows, Linux, Android and the web.
 	FPS bool
+	// PerfMark, when set, takes from the engine as the app starts a function
+	// that partitions the app's PerfMonitor at a mark boundary and logs the
+	// mark line in strict order with periodic perf snapshots. It may be
+	// called on any goroutine.
+	PerfMark func(mark func(string))
 	// PickImages, when set, answers the photo picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickImages func(driver.PickRequest, func([]driver.PickedFile))
 	// PickFiles, when set, answers the file picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.

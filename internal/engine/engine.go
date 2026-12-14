@@ -351,6 +351,10 @@ type Options struct {
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 	// LogPerf logs Perf's readings once a second while the engine runs.
 	LogPerf bool
+	// PerfMark is a test host's (testhost.Options.PerfMark): it takes, as the
+	// app starts, a function that partitions Perf at a mark boundary and logs
+	// the mark line in strict order with LogPerf snapshots.
+	PerfMark func(mark func(string))
 	// Queue configures message queue batching and backpressure observability.
 	Queue QueueOptions
 }
@@ -475,6 +479,11 @@ type runner struct {
 	graph atomic.Int64
 	// commits tracks per-surface commit, native-apply, and presentation sequence numbers.
 	commits commitTracker
+	// perf and perfLogMu serialize phase marks with periodic LogPerf snapshots.
+	perf           *PerfMonitor
+	logPerfEnabled bool
+	perfLogMu      sync.Mutex
+	perfTickReset  chan struct{}
 }
 
 type shutdownMode uint8
@@ -576,6 +585,9 @@ func Start(p Platform, app App, opts Options) *Engine {
 		maxBatchDuration: opts.Queue.MaxBatchDuration,
 		softLimit:        opts.Queue.SoftLimit,
 		onBackpressure:   opts.Queue.OnBackpressure,
+		perf:             opts.Perf,
+		logPerfEnabled:   opts.LogPerf,
+		perfTickReset:    make(chan struct{}, 1),
 	}}
 	var tokens Tokens
 	if hs := opts.Host.Settings; hs != nil {
@@ -595,6 +607,9 @@ func Start(p Platform, app App, opts Options) *Engine {
 	if binder, ok := unwrapPlatform(p).(EngineBinder); ok {
 		binder.BindEngine(e)
 	}
+	if opts.PerfMark != nil {
+		opts.PerfMark(e.MarkPerf)
+	}
 	go e.run(p, app, opts, tokens)
 	if opts.LogPerf && opts.Perf != nil {
 		go e.logPerf(opts.Perf)
@@ -605,6 +620,28 @@ func Start(p Platform, app App, opts Options) *Engine {
 	return e
 }
 
+// MarkPerf partitions the engine's PerfMonitor at a phase boundary, flushes
+// any unlogged samples of the ending marked phase when LogPerf is enabled,
+// and logs the mark line in strict order with periodic perf snapshots.
+func (e *Engine) MarkPerf(name string) {
+	e.perfLogMu.Lock()
+	defer e.perfLogMu.Unlock()
+	if m := e.perf; m != nil {
+		if e.logPerfEnabled {
+			if snap, ok := m.markAndFlush(name); ok {
+				logging.Infof("nsgo: perf %v", snap)
+			}
+		} else {
+			m.Mark(name)
+		}
+		select {
+		case e.perfTickReset <- struct{}{}:
+		default:
+		}
+	}
+	logging.Infof("nsgo: perf mark %v", name)
+}
+
 // logPerf logs m's readings once a second until the engine closes.
 func (e *Engine) logPerf(m *PerfMonitor) {
 	tick := time.NewTicker(time.Second)
@@ -613,8 +650,19 @@ func (e *Engine) logPerf(m *PerfMonitor) {
 		select {
 		case <-e.done:
 			return
+		case <-e.perfTickReset:
+			tick.Reset(time.Second)
 		case <-tick.C:
-			logging.Infof("nsgo: perf %v", m.Snapshot())
+			e.perfLogMu.Lock()
+			select {
+			case <-e.perfTickReset:
+				tick.Reset(time.Second)
+				e.perfLogMu.Unlock()
+				continue
+			default:
+			}
+			logging.Infof("nsgo: perf %v", m.snapshotForLog())
+			e.perfLogMu.Unlock()
 		}
 	}
 }
@@ -1986,6 +2034,13 @@ func (e *Engine) close(mode shutdownMode) {
 	e.once.Do(func() {
 		e.shutdown = mode
 		close(e.done)
+		if e.logPerfEnabled && e.perf != nil {
+			e.perfLogMu.Lock()
+			if snap, ok := e.perf.flushMarked(); ok {
+				logging.Infof("nsgo: perf %v", snap)
+			}
+			e.perfLogMu.Unlock()
+		}
 	})
 	if mode == shutdownTest {
 		<-e.exited

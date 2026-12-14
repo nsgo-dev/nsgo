@@ -4,11 +4,14 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }
@@ -320,5 +323,208 @@ func TestPerfSnapshotFrameIntervalJitterMatchesPerFrameDeviation(t *testing.T) {
 	}
 	if !strings.Contains(snap.String(), "jitter p95 8.33ms") {
 		t.Errorf("snapshot string missing per-frame jitter p95: %s", snap.String())
+	}
+}
+
+func TestPerfMonitorMarkIsolatesPhaseWindows(t *testing.T) {
+	monitor := NewPerfMonitor()
+	period := time.Second / 60
+	now := time.Now().Add(-10 * time.Second)
+
+	// Phase 0: 130 slow frames (40ms intervals, 20ms frame cost), slow commits,
+	// slow latency, slow text RTT, busy work, and unclosed pending work.
+	for range 130 {
+		now = now.Add(40 * time.Millisecond)
+		monitor.RecordWork(ms(20), true)
+		monitor.Vsync(now, period)
+		monitor.RecordCommit(CommitTiming{App: ms(10), Core: ms(12), Items: 400})
+		monitor.RecordLatency(ms(9))
+		monitor.RecordTextRoundTrip(ms(7))
+		monitor.RecordBusy(ms(15))
+	}
+	// Unclosed work from phase 0 must not contaminate phase 1's first frame.
+	monitor.RecordWork(ms(30), true)
+
+	monitor.Mark("DataTable scrolling")
+
+	// Phase 1: 60 fast 60 Hz frames with 1ms cost, fast commits/latency/busy,
+	// and no text round trips.
+	for range 60 {
+		now = now.Add(period)
+		monitor.RecordWork(ms(1), true)
+		monitor.Vsync(now, period)
+	}
+	for range 10 {
+		monitor.RecordCommit(CommitTiming{App: 500 * time.Microsecond, Core: ms(1), Items: 20})
+		monitor.RecordLatency(300 * time.Microsecond)
+		monitor.RecordBusy(ms(1))
+	}
+
+	snap := monitor.Snapshot()
+	if snap.Phase != 1 || snap.Mark != "DataTable scrolling" {
+		t.Fatalf("phase/mark = %d/%q, want 1/\"DataTable scrolling\"", snap.Phase, snap.Mark)
+	}
+	if len(snap.Frames) != 60 {
+		t.Fatalf("frames = %d, want 60", len(snap.Frames))
+	}
+	if snap.RefreshRate == nil || abs32(*snap.RefreshRate-60) > 0.5 {
+		t.Errorf("refresh rate = %v, want preserved ~60 Hz", snap.RefreshRate)
+	}
+	if snap.FrameInterval.P50 != period || snap.FrameInterval.P95 != period || snap.FrameInterval.P99 != period {
+		t.Errorf("frame interval = %+v, want %v", snap.FrameInterval, period)
+	}
+	if snap.FrameIntervalJitter.P95 > time.Microsecond {
+		t.Errorf("frame interval jitter p95 = %v, want <= 1µs", snap.FrameIntervalJitter.P95)
+	}
+	if snap.TickInterval.P95 != period {
+		t.Errorf("tick interval p95 = %v, want %v", snap.TickInterval.P95, period)
+	}
+	if snap.Frame.Mean != ms(1) || snap.Frame.P95 != ms(1) || snap.Frame.P99 != ms(1) || snap.Frame.Max != ms(1) {
+		t.Errorf("frame cost = %+v, want 1ms across all stats", snap.Frame)
+	}
+	if snap.Dropped != 0 {
+		t.Errorf("dropped = %v, want 0", snap.Dropped)
+	}
+	if snap.App.Mean != 500*time.Microsecond || snap.Core.Mean != ms(1) || snap.Items != 20 {
+		t.Errorf("commit stats = app=%v core=%v items=%v, want 0.5ms/1ms/20", snap.App.Mean, snap.Core.Mean, snap.Items)
+	}
+	if snap.Latency.Mean != 300*time.Microsecond || snap.Latency.P95 != 300*time.Microsecond {
+		t.Errorf("latency = %+v, want 300µs", snap.Latency)
+	}
+	if snap.TextRoundTrip != nil {
+		t.Errorf("text round trip = %+v, want nil when phase 1 recorded none", snap.TextRoundTrip)
+	}
+	if snap.Passes != 10 {
+		t.Errorf("passes = %v, want 10", snap.Passes)
+	}
+	if !strings.Contains(snap.String(), " phase 1") {
+		t.Errorf("snapshot string missing phase token: %s", snap.String())
+	}
+}
+
+func TestPerfMonitorMarkExcludesBoundaryIntervalAndRetainsImmediateSlowFrame(t *testing.T) {
+	monitor := NewPerfMonitor()
+	period := time.Second / 60
+	now := time.Now().Add(-10 * time.Second)
+
+	for range 20 {
+		now = now.Add(period)
+		monitor.RecordWork(ms(1), true)
+		monitor.Vsync(now, period)
+	}
+
+	monitor.Mark("phase-two")
+
+	// A 150ms gap crossing the phase boundary before phase-two's first frame
+	// must be excluded from frame intervals and tick intervals, while frame 1's
+	// genuine 25ms frame cost must be retained immediately (no warmup drop).
+	now = now.Add(150 * time.Millisecond)
+	monitor.RecordWork(ms(25), true)
+	monitor.Vsync(now, period)
+
+	// A genuine 50ms interval wholly inside phase-two (frame 1 -> frame 2) must
+	// be retained.
+	now = now.Add(50 * time.Millisecond)
+	monitor.RecordWork(ms(1), true)
+	monitor.Vsync(now, period)
+
+	for range 8 {
+		now = now.Add(period)
+		monitor.RecordWork(ms(1), true)
+		monitor.Vsync(now, period)
+	}
+
+	snap := monitor.Snapshot()
+	if len(snap.Frames) != 10 {
+		t.Fatalf("frames = %d, want 10 (no frames dropped after mark)", len(snap.Frames))
+	}
+	if snap.Frame.Max != ms(25) {
+		t.Errorf("frame max = %v, want 25ms (immediate slow frame retained)", snap.Frame.Max)
+	}
+	if snap.FrameInterval.Max != 50*time.Millisecond || snap.FrameInterval.P95 != 50*time.Millisecond {
+		t.Errorf("frame interval = %+v, want 50ms (boundary 150ms excluded, in-phase 50ms retained)", snap.FrameInterval)
+	}
+	if snap.TickInterval.Max != 50*time.Millisecond {
+		t.Errorf("tick interval max = %v, want 50ms (boundary 150ms excluded)", snap.TickInterval.Max)
+	}
+}
+
+func TestEngineMarkPerfFlushesShortPhasesInOrder(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	remove := logging.AddObserver(func(_ logging.Level, msg string) {
+		if strings.HasPrefix(msg, "nsgo: perf ") {
+			mu.Lock()
+			lines = append(lines, msg)
+			mu.Unlock()
+		}
+	})
+	defer remove()
+
+	var markFn func(string)
+	var opts Options
+	opts.Perf = NewPerfMonitor()
+	opts.UseTest(testhost.Options{
+		FPS:      true,
+		PerfMark: func(fn func(string)) { markFn = fn },
+	}, &TestPin{})
+
+	p := &recorder{mounted: make(chan struct{}, 4)}
+	e := Start(p, func(cx *core.Scope) core.Node { return core.View{} }, opts)
+	<-p.mounted
+
+	if markFn == nil {
+		e.Close()
+		t.Fatal("UseTest did not deliver PerfMark callback")
+	}
+
+	period := time.Second / 60
+	now := time.Now().Add(-5 * time.Second)
+	step := func(n int, iv, cost time.Duration) {
+		for range n {
+			now = now.Add(iv)
+			opts.Perf.RecordWork(cost, true)
+			opts.Perf.Vsync(now, period)
+		}
+	}
+
+	// Pre-mark slow frames.
+	step(20, 40*time.Millisecond, ms(18))
+
+	// Short phase A (fewer than 1s, so no periodic ticker fires).
+	markFn("short-a")
+	step(8, period, ms(2))
+
+	// Transition to short phase B must flush phase A BEFORE logging "perf mark short-b".
+	markFn("short-b")
+	step(6, period, ms(3))
+
+	// Engine shutdown must flush active marked phase B before close returns.
+	e.Close()
+
+	mu.Lock()
+	got := append([]string(nil), lines...)
+	mu.Unlock()
+
+	var marksAndPhases []string
+	for _, line := range got {
+		switch {
+		case strings.HasPrefix(line, "nsgo: perf mark "):
+			marksAndPhases = append(marksAndPhases, line)
+		case strings.Contains(line, " phase 1"):
+			marksAndPhases = append(marksAndPhases, "snap phase 1")
+		case strings.Contains(line, " phase 2"):
+			marksAndPhases = append(marksAndPhases, "snap phase 2")
+		}
+	}
+	want := []string{
+		"nsgo: perf mark short-a",
+		"snap phase 1",
+		"nsgo: perf mark short-b",
+		"snap phase 2",
+	}
+	if strings.Join(marksAndPhases, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("perf log sequence =\n%s\nwant:\n%s\nfull lines:\n%s",
+			strings.Join(marksAndPhases, "\n"), strings.Join(want, "\n"), strings.Join(got, "\n"))
 	}
 }

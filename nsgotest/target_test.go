@@ -17,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -1507,4 +1508,47 @@ func TestTargetCleanupLogsSessionDiagnosticOnce(t *testing.T) {
 			t.Fatalf("duplicate cleanup logged %q (calls=%d), want none", tb.logs, surf.calls.Load())
 		}
 	})
+}
+
+func TestAppMarkDelegatesToTargetPerfMark(t *testing.T) {
+	var marked []string
+	tg := &target{}
+	a := &App{t: t, target: tg}
+	opts := a.targetOptions(tg)
+	if opts.PerfMark == nil {
+		t.Fatal("targetOptions did not wire PerfMark")
+	}
+	opts.PerfMark(func(name string) {
+		marked = append(marked, name)
+	})
+
+	a.Mark("DataTable ticking")
+	// Secondary window surface delegates through its owning root target.
+	child := &App{t: t, target: &target{owner: tg}}
+	child.Mark("DataTable scrolling")
+	a.Mark("-")
+
+	if got, want := strings.Join(marked, ","), "DataTable ticking,DataTable scrolling,-"; got != want {
+		t.Fatalf("target PerfMark calls = %q, want %q", got, want)
+	}
+
+	// Headless apps without a target still log the perf mark line.
+	var logged []string
+	var mu sync.Mutex
+	remove := logging.AddObserver(func(_ logging.Level, msg string) {
+		if strings.HasPrefix(msg, "nsgo: perf mark ") {
+			mu.Lock()
+			logged = append(logged, msg)
+			mu.Unlock()
+		}
+	})
+	defer remove()
+	headless := &App{t: t}
+	headless.Mark("headless-phase")
+	mu.Lock()
+	gotLogged := append([]string(nil), logged...)
+	mu.Unlock()
+	if len(gotLogged) != 1 || gotLogged[0] != "nsgo: perf mark headless-phase" {
+		t.Fatalf("headless Mark logs = %q, want one perf mark line", gotLogged)
+	}
 }

@@ -98,6 +98,8 @@ type target struct {
 	transitionsEnding func() bool
 	// stepFrames is the engine's StepFrame, which it sets as the app starts; mu guards it.
 	stepFrames func() bool
+	// markPerf is the engine's PerfMark, which it sets as the app starts; mu guards it.
+	markPerf func(string)
 	// pressDownWaiters receives press-down readiness notifications for surfaces without testhost.PressHoldSurface; mu guards it.
 	pressDownWaiters []chan struct{}
 	// appScope is the scope the platform renders the app under, on the engine's graph, which App.Post posts to; a.root is the test's own graph, for storage and the model's callbacks. The engine's goroutine sets it, which may be after Open returns, as on Windows and Android.
@@ -501,6 +503,11 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		StepFrame: func(step func() bool) {
 			t.mu.Lock()
 			t.stepFrames = step
+			t.mu.Unlock()
+		},
+		PerfMark: func(mark func(string)) {
+			t.mu.Lock()
+			t.markPerf = mark
 			t.mu.Unlock()
 		},
 	}
