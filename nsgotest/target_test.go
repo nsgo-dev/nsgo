@@ -1705,3 +1705,113 @@ func TestTargetAlertRoutingAndLifecycle(t *testing.T) {
 		t.Fatalf("closed surface failure = %+v, want surface 2 closed error", err)
 	}
 }
+
+func TestTargetSettleIgnoresOngoingProgressOnlyCommits(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.Text{TestID: "progress", Content: "0ms"},
+			core.Text{TestID: "presses", Content: "presses=0"},
+		}}
+	})
+	progView := a.Find("id:progress")
+	pressView := a.Find("id:presses")
+	tg := &target{a: a}
+	a.target = tg
+	defer func() { a.target = nil }()
+
+	var animating atomic.Bool
+	tg.surface = settlingSurface{
+		sync:      func() {},
+		animating: animating.Load,
+	}
+
+	// Stream ProgressOnly batches every 25 ms (well under quietFor = 100 ms),
+	// matching a playing core.Video with ProgressInterval <= 100 ms whose
+	// OnProgress updates a Text signal.
+	stop := make(chan struct{})
+	var ticks atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tk := time.NewTicker(25 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tk.C:
+				n := ticks.Add(1)
+				tg.observe(0, &driver.MountBatch{
+					ProgressOnly: true,
+					Items: []driver.MountItem{{
+						Kind: driver.ItemText,
+						ID:   progView.ID,
+						Text: &driver.TextContent{Text: fmt.Sprintf("%dms", n*25)},
+					}},
+				})
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop); <-done })
+
+	// Three consecutive button-press commits must each settle in ~quietFor
+	// rather than waiting the full 5 s settleWait, while applying both the
+	// press commit and the latest progress text to the model.
+	for i := 1; i <= 3; i++ {
+		tg.observe(0, &driver.MountBatch{
+			Items: []driver.MountItem{{
+				Kind: driver.ItemText,
+				ID:   pressView.ID,
+				Text: &driver.TextContent{Text: fmt.Sprintf("presses=%d", i)},
+			}},
+		})
+		start := time.Now()
+		tg.settle()
+		took := time.Since(start)
+		if !tg.quiet {
+			t.Fatalf("press %d: quiet=false after %v, want quiet=true", i, took)
+		}
+		if took >= time.Second {
+			t.Fatalf("press %d: settle took %v under 25ms ProgressOnly ticks, want << settleWait (%v)", i, took, settleWait)
+		}
+		if got, want := pressView.Text, fmt.Sprintf("presses=%d", i); got != want {
+			t.Fatalf("press %d: presses text = %q, want %q", i, got, want)
+		}
+	}
+	if progView.Text == "0ms" {
+		t.Fatal("ProgressOnly batches were not applied to the model during settle")
+	}
+
+	// Finite animations still hold settle even while ProgressOnly batches stream.
+	animating.Store(true)
+	time.AfterFunc(220*time.Millisecond, func() { animating.Store(false) })
+	start := time.Now()
+	tg.settle()
+	took := time.Since(start)
+	if !tg.quiet {
+		t.Fatalf("animated step: quiet=false after %v, want quiet=true", took)
+	}
+	if took < 220*time.Millisecond || took >= time.Second {
+		t.Fatalf("animated step: settle took %v, want >=220ms and <1s", took)
+	}
+
+	// A delayed non-progress commit arriving during the quiet window still resets quiet.
+	time.AfterFunc(50*time.Millisecond, func() {
+		tg.observe(0, &driver.MountBatch{
+			Items: []driver.MountItem{{
+				Kind: driver.ItemText,
+				ID:   pressView.ID,
+				Text: &driver.TextContent{Text: "delayed"},
+			}},
+		})
+	})
+	start = time.Now()
+	tg.settle()
+	took = time.Since(start)
+	if !tg.quiet || pressView.Text != "delayed" {
+		t.Fatalf("delayed commit: quiet=%v text=%q after %v", tg.quiet, pressView.Text, took)
+	}
+	if took < 140*time.Millisecond || took >= time.Second {
+		t.Fatalf("delayed commit: settle took %v, want ~150ms (50ms delay + quietFor)", took)
+	}
+}

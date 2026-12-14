@@ -412,6 +412,11 @@ type runtime struct {
 	mediaRevision uint32
 	// causes are what ran since a tree last committed, while driver.TraceCauses is set.
 	causes causes
+	// commitProgressOnly is set by internal/engine while committing a pass that
+	// ran only periodic media playback progress; sawNonVideoProgress disqualifies
+	// any pass that delivered EventProgress to a non-video view such as an image.
+	commitProgressOnly  bool
+	sawNonVideoProgress bool
 	// dev is what DevTools read, while devtools.Enabled.
 	dev *devState
 	// guide is the permission guide showing, one per engine.

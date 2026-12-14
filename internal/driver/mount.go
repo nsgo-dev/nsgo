@@ -807,6 +807,8 @@ type MountBatch struct {
 	Causes *Causes
 	// DevOnly is true when every item in the batch belongs to DevTools' own overlay (core.UpdateHighlights), so in-process DevTools profilers skip their own UI updates.
 	DevOnly bool
+	// ProgressOnly is true when the batch came from an engine pass that ran only periodic media playback progress events (a playing video's EventProgress or an audio player's AudioProgress) without layout animations, animations, alerts or surface lifecycle changes, so target-mode test settling applies the batch without resetting its quiet timer.
+	ProgressOnly bool
 }
 
 // ViewStyle is everything a platform draws for a view itself.

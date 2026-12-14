@@ -177,12 +177,13 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.items = t.items[:0]
 		t.shrinkItems(len(items))
 	}
+	progressOnly := t.rt.commitProgressOnly && !t.rt.sawNonVideoProgress && t.layoutAnim == nil && !hasNonProgressItem(items)
 	var b *driver.MountBatch
 	if shared {
-		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly}
+		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
 		b = &t.sharedBatch
 	} else {
-		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly}
+		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
 	}
 	if devtools.Available && devtools.HasCommitListeners() {
 		devtools.RecordCommit(t.Graph(), int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
@@ -249,6 +250,31 @@ func (t *Tree) PendingTransitionEnds() bool {
 	for _, n := range t.nodes {
 		if n != nil && !n.deleted && !n.owner.Disposed() && n.endStop != nil {
 			return true
+		}
+	}
+	return false
+}
+
+// SetCommitProgressOnly marks commits made while on is true as caused solely by
+// periodic media playback progress, for internal/engine and nsgotest target
+// settling. Turning it off also clears any non-video progress flag seen during
+// the pass.
+func (t *Tree) SetCommitProgressOnly(on bool) {
+	t.rt.commitProgressOnly = on
+	if !on {
+		t.rt.sawNonVideoProgress = false
+	}
+}
+
+func hasNonProgressItem(items []driver.MountItem) bool {
+	for i := range items {
+		switch items[i].Kind {
+		case driver.ItemAlert, driver.ItemOpenSurface, driver.ItemAnimation:
+			return true
+		case driver.ItemWindow:
+			if w := items[i].Window(); w != nil && w.Action == driver.WindowDestroy {
+				return true
+			}
 		}
 	}
 	return false

@@ -205,12 +205,13 @@ func (t *target) claim(id uint32) func(driver.Event) {
 
 // targetUpdate is a batch or an event reported by the named surface.
 type targetUpdate struct {
-	surface uint32
-	batch   *driver.MountBatch
-	aside   bool
-	main    bool
-	closed  bool
-	event   driver.Event
+	surface      uint32
+	batch        *driver.MountBatch
+	aside        bool
+	main         bool
+	closed       bool
+	progressOnly bool
+	event        driver.Event
 	// shown counts the alerts a live model's batch shows as the surface reported it (App.reported).
 	shown []uint64
 }
@@ -224,7 +225,7 @@ func (t *target) observe(surface uint32, b *driver.MountBatch) {
 		return
 	}
 	driver.RetainBatchDrawings(b)
-	u := targetUpdate{surface: surface, batch: b, aside: t.windowed && surface == 0}
+	u := targetUpdate{surface: surface, batch: b, aside: t.windowed && surface == 0, progressOnly: b.ProgressOnly}
 	if t.live {
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemAlert {
@@ -509,8 +510,8 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	}
 }
 
-// drain applies what came since the last call, reporting whether
-// anything did.
+// drain applies what came since the last call, reporting whether any update
+// other than a periodic media progress commit arrived.
 // drainEvents is drain, reporting only whether events came.
 func (t *target) drainEvents() bool {
 	t.mu.Lock()
@@ -540,8 +541,12 @@ func (t *target) drain() bool {
 			driver.ReleaseBatchDrawings(u.batch)
 		}
 	}()
+	changed := false
 	for _, u := range updates {
 		if b := u.batch; b != nil {
+			if !u.progressOnly {
+				changed = true
+			}
 			t.a.traceBatch(b, 0)
 			t.applying = u.surface
 			switch {
@@ -555,6 +560,7 @@ func (t *target) drain() bool {
 			}
 			continue
 		}
+		changed = true
 		if u.event.Kind == driver.EventTrayVisible {
 			t.a.setTrayVisibleRecord(u.event.Count, u.event.Finished)
 			continue
@@ -573,7 +579,7 @@ func (t *target) drain() bool {
 		}
 		a.applyPlatformEvent(u.event)
 	}
-	return len(updates) > 0
+	return changed
 }
 
 func (a *App) applyPlatformEvent(ev driver.Event) {
@@ -713,7 +719,7 @@ func (t *target) sync(deadline time.Time) bool {
 	}
 }
 
-// settle waits for the engine to commit, then for no batch or finite animation for quietFor, settleWait at most, applying what came.
+// settle waits for the engine to commit, then for no non-progress batch or finite animation for quietFor, settleWait at most, applying what came.
 func (t *target) settle() {
 	t.settleUntil(time.Now().Add(settleWait))
 }

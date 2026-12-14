@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -138,4 +139,93 @@ func TestFinishedVideoWaitsForReplay(t *testing.T) {
 	waitEnd(4)
 	scope.Post(replaceSource)
 	waitEnd(5)
+}
+
+// TestTargetStepsSettleWhileVideoProgressTicks checks that a playing video
+// whose OnProgress updates the UI every <= 100 ms does not starve target-mode
+// steps into waiting the full 5 s settle timeout (#4671).
+func TestTargetStepsSettleWhileVideoProgressTicks(t *testing.T) {
+	switch nsgotest.Target() {
+	case "", "web", "watchos_simulator":
+		t.Skip("needs a native video player and a writable filesystem")
+	}
+	const duration = 10 * time.Second
+	const sampleRate = 8000
+	samples := int(duration.Seconds() * sampleRate)
+	wav := make([]byte, 44+2*samples)
+	copy(wav, "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:], uint32(len(wav)-8))
+	copy(wav[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(wav[16:], 16)
+	binary.LittleEndian.PutUint16(wav[20:], 1)
+	binary.LittleEndian.PutUint16(wav[22:], 1)
+	binary.LittleEndian.PutUint32(wav[24:], sampleRate)
+	binary.LittleEndian.PutUint32(wav[28:], 2*sampleRate)
+	binary.LittleEndian.PutUint16(wav[32:], 2)
+	binary.LittleEndian.PutUint16(wav[34:], 16)
+	copy(wav[36:], "data")
+	binary.LittleEndian.PutUint32(wav[40:], uint32(len(wav)-44))
+	source := filepath.Join(t.TempDir(), "silence.wav")
+	if err := os.WriteFile(source, wav, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var opened atomic.Bool
+	var ticks atomic.Int32
+	var failure atomic.Value
+	failure.Store("")
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		pos := core.NewSignal(cx, time.Duration(0))
+		presses := core.NewSignal(cx, 0)
+		return core.View{Children: []core.Node{
+			core.Video{
+				Source:           source,
+				Repeat:           true,
+				Muted:            true,
+				ProgressInterval: 50 * time.Millisecond,
+				Style:            core.Style{Width: core.Pt(160), Height: core.Pt(90)},
+				OnLoad:           func(core.VideoInfo) { opened.Store(true) },
+				OnProgress: func(p, _ time.Duration) {
+					ticks.Add(1)
+					pos.Set(p)
+				},
+				OnError: func(err error) { failure.Store(err.Error()) },
+			},
+			core.Text{TestID: "pos", ContentFunc: func() string { return fmt.Sprint(pos.Get().Round(time.Millisecond)) }},
+			core.View{
+				TestID: "button",
+				Style:  core.Style{Width: core.Pt(120), Height: core.Pt(40)},
+				OnPress: func(core.PressEvent) {
+					presses.Update(func(n int) int { return n + 1 })
+				},
+				Children: []core.Node{
+					core.Text{ContentFunc: func() string { return fmt.Sprintf("presses=%d", presses.Get()) }},
+				},
+			},
+		}}
+	}, nsgotest.Size(400, 300))
+
+	app.WaitUntil(10*time.Second, func() bool {
+		return (opened.Load() && ticks.Load() >= 3) || failure.Load().(string) != ""
+	})
+	if got := failure.Load().(string); got != "" {
+		t.Fatal(got)
+	}
+	for i := 1; i <= 3; i++ {
+		start := time.Now()
+		app.Press("id:button")
+		took := time.Since(start)
+		t.Logf("Press %d took %v (ticks=%d)", i, took.Round(time.Millisecond), ticks.Load())
+		if took >= 2*time.Second {
+			t.Fatalf("Press %d took %v while video progress ticked every 50ms; settle was starved", i, took)
+		}
+		app.Find(fmt.Sprintf("text:presses=%d", i))
+	}
+	start := time.Now()
+	app.Advance(2 * time.Second)
+	took := time.Since(start)
+	t.Logf("Advance(2s) took %v (ticks=%d)", took.Round(time.Millisecond), ticks.Load())
+	if took >= 2*time.Second {
+		t.Fatalf("Advance(2s) took %v while video progress ticked every 50ms; settle was starved", took)
+	}
 }

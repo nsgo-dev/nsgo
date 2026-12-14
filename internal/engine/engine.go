@@ -541,6 +541,28 @@ func (m message) isFence() bool {
 	return m.synced != nil || m.stepFrame != nil || len(m.resized) > 0
 }
 
+// isProgressEventMessage reports whether m is a plain event dispatch carrying
+// a periodic media playback progress tick (a playing video's EventProgress or
+// an audio player's AudioProgress). Image download progress carries Loaded or
+// Total bytes (and core also disqualifies any non-video EventProgress node).
+func isProgressEventMessage(m message) bool {
+	if m.synced != nil || m.stepFrame != nil || m.frame || m.fn != nil || m.hidden != nil ||
+		m.tokens != nil || m.fonts || m.attach != nil || m.remount != nil || m.surfaceErr != nil ||
+		m.detach || m.frameWindow != frameWindowUnknown || m.resize != nil || m.env != nil ||
+		m.at != nil || m.keyDown != nil {
+		return false
+	}
+	switch m.event.Kind {
+	case driver.EventProgress:
+		return m.event.Loaded == 0 && m.event.Total == 0
+	case driver.EventAudio:
+		ae, ok := m.event.Data.(*driver.AudioEvent)
+		return ok && ae != nil && ae.Phase == driver.AudioProgress
+	default:
+		return false
+	}
+}
+
 const (
 	keyDownPending uint32 = iota
 	keyDownRunning
@@ -1121,6 +1143,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		executed := 0
 		timeBudget := e.maxBatchDuration
 		timeSplit := false
+		var passProgress, passOther bool
 		// Keep every executed resize and sync wait until this pass commits, including resizes for a surface that closed or has not attached yet. A fault closes them too.
 		for i := 0; i < len(taken); i++ {
 			if i > 0 && timeBudget > 0 && time.Since(passStart) >= timeBudget {
@@ -1140,6 +1163,13 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				taken[i].synced = nil
 			}
 			executed++
+			if m.synced == nil {
+				if isProgressEventMessage(m) {
+					passProgress = true
+				} else {
+					passOther = true
+				}
+			}
 			switch {
 			case m.synced != nil:
 				continue
@@ -1279,7 +1309,11 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			}
 		}
 		commitStart := time.Now()
+		if passProgress && !passOther {
+			tree.SetCommitProgressOnly(true)
+		}
 		committed := commit(start)
+		tree.SetCommitProgressOnly(false)
 		commitDur := time.Since(commitStart)
 		requestFrames()
 		for _, done := range pending {

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -1139,5 +1140,184 @@ func TestPhoneDrawsTextAtItsAuthoredSize(t *testing.T) {
 	}
 	if len(seenFontScales) != 2 || seenFontScales[0] != 1 || seenFontScales[1] != 2 {
 		t.Fatalf("FontScale = %v, want [1 2]", seenFontScales)
+	}
+}
+
+func TestProgressOnlyCommitClassification(t *testing.T) {
+	var mu sync.Mutex
+	var observed []*driver.MountBatch
+	p := &recorder{}
+	var scope *core.Scope
+	var openAlert atomic.Bool
+	e := Start(p, func(cx *core.Scope) core.Node {
+		scope = cx
+		videoPos := core.NewSignal(cx, time.Duration(0))
+		audioPos := core.NewSignal(cx, time.Duration(0))
+		imgLoaded := core.NewSignal(cx, int64(0))
+		presses := core.NewSignal(cx, 0)
+		player := cx.NewAudioPlayer(core.AudioSource{URI: "asset:clip.mp3"}, core.AudioPlayerOptions{
+			ProgressInterval: 50 * time.Millisecond,
+			OnProgress: func(pos, _ time.Duration) {
+				audioPos.Set(pos)
+			},
+			OnPause: func(core.AudioPauseReason) {
+				presses.Update(func(n int) int { return n + 1 })
+			},
+		})
+		player.Play(nil)
+		return core.View{Children: []core.Node{
+			core.Video{
+				Source:           "asset:clip.mp4",
+				ProgressInterval: 50 * time.Millisecond,
+				OnProgress: func(pos, _ time.Duration) {
+					videoPos.Set(pos)
+					if openAlert.Swap(false) {
+						cx.ShowAlert(core.AlertConfig{Title: "Milestone"}, nil)
+					}
+				},
+			},
+			core.Image{
+				Source: core.ImageSource{URI: "https://example.com/poster.png"},
+				OnProgress: func(loaded, _ int64) {
+					imgLoaded.Set(loaded + 1)
+				},
+			},
+			core.View{
+				OnPress: func(core.PressEvent) {
+					presses.Update(func(n int) int { return n + 1 })
+				},
+			},
+			core.Text{ContentFunc: func() string {
+				return fmt.Sprintf("v=%v a=%v i=%d p=%d", videoPos.Get(), audioPos.Get(), imgLoaded.Get(), presses.Get())
+			}},
+		}}
+	}, Options{
+		CheckCommits: true,
+		Size:         driver.Size{Width: 400, Height: 300},
+		Environment:  driver.Environment{Audio: true},
+		Observe: func(_ uint32, b *driver.MountBatch) {
+			mu.Lock()
+			observed = append(observed, b)
+			mu.Unlock()
+		},
+	})
+	defer e.Close()
+	e.Sync()
+
+	var videoID, imageID, buttonID driver.NodeID
+	var audioID uint32
+	mu.Lock()
+	for _, b := range observed {
+		for _, it := range b.Items {
+			switch it.Kind {
+			case driver.ItemCreate:
+				switch it.View {
+				case driver.KindVideo:
+					videoID = it.ID
+				case driver.KindImage:
+					imageID = it.ID
+				}
+			case driver.ItemEvents:
+				if it.Events.Has(driver.EventPress) {
+					buttonID = it.ID
+				}
+			case driver.ItemAudio:
+				if it.Count != 0 && audioID == 0 {
+					audioID = it.Count
+				}
+			}
+		}
+	}
+	observed = nil
+	mu.Unlock()
+	if videoID == 0 || imageID == 0 || buttonID == 0 || audioID == 0 {
+		t.Fatalf("missing IDs: video=%d image=%d button=%d audio=%d", videoID, imageID, buttonID, audioID)
+	}
+
+	takeBatches := func() []*driver.MountBatch {
+		mu.Lock()
+		defer mu.Unlock()
+		out := observed
+		observed = nil
+		return out
+	}
+
+	// 1. Video EventProgress alone (even combined with a Sync fence) marks ProgressOnly.
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: videoID, Time: 50 * time.Millisecond, Duration: 10 * time.Second})
+	e.Sync()
+	batches := takeBatches()
+	if len(batches) != 1 || !batches[0].ProgressOnly {
+		t.Fatalf("video progress alone: len=%d ProgressOnly=%v, want 1 batch with ProgressOnly=true", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 2. Video EventProgress combined with a discrete EventPress in the same pass is NOT ProgressOnly.
+	hold, held := make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(held); <-hold }})
+	<-held
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: videoID, Time: 100 * time.Millisecond, Duration: 10 * time.Second})
+	e.Dispatch(driver.Event{Kind: driver.EventPress, ID: buttonID})
+	close(hold)
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("video progress + press: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 3. Video EventProgress combined with Scope.Post in the same pass is NOT ProgressOnly.
+	hold, held = make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(held); <-hold }})
+	<-held
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: videoID, Time: 150 * time.Millisecond, Duration: 10 * time.Second})
+	scope.Post(func() {})
+	close(hold)
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("video progress + Post: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 4. Image EventProgress (both with bytes and with zero Loaded/Total) is NEVER ProgressOnly.
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: imageID, Loaded: 512, Total: 1024})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("image progress with bytes: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: imageID, Loaded: 0, Total: 0})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("image progress with zero bytes: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 5. A video progress tick after an image progress pass is still ProgressOnly.
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: videoID, Time: 200 * time.Millisecond, Duration: 10 * time.Second})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || !batches[0].ProgressOnly {
+		t.Fatalf("video progress after image progress: len=%d ProgressOnly=%v, want ProgressOnly=true", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 6. A video OnProgress that opens an alert disqualifies ProgressOnly.
+	openAlert.Store(true)
+	e.Dispatch(driver.Event{Kind: driver.EventProgress, ID: videoID, Time: 250 * time.Millisecond, Duration: 10 * time.Second})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("video progress opening alert: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+
+	// 7. Audio player AudioProgress alone marks ProgressOnly; AudioPaused does not.
+	e.Dispatch(driver.Event{Kind: driver.EventAudio, Count: audioID, Data: &driver.AudioEvent{Phase: driver.AudioProgress, Position: 100 * time.Millisecond, Duration: 5 * time.Second}})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || !batches[0].ProgressOnly {
+		t.Fatalf("audio progress alone: len=%d ProgressOnly=%v, want ProgressOnly=true", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
+	}
+	e.Dispatch(driver.Event{Kind: driver.EventAudio, Count: audioID, Data: &driver.AudioEvent{Phase: driver.AudioPaused, Position: 150 * time.Millisecond, Duration: 5 * time.Second}})
+	e.Sync()
+	batches = takeBatches()
+	if len(batches) != 1 || batches[0].ProgressOnly {
+		t.Fatalf("audio paused: len=%d ProgressOnly=%v, want ProgressOnly=false", len(batches), len(batches) > 0 && batches[0].ProgressOnly)
 	}
 }

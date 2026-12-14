@@ -3657,6 +3657,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	case driver.EventLoadEnd:
 		call(h.loadEnd)
 	case driver.EventProgress:
+		t.rt.sawNonVideoProgress = true
 		if h.progress != nil {
 			t.within(n.owner, func() { h.progress(ev.Loaded, ev.Total) })
 		}
