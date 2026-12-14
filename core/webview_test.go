@@ -798,3 +798,40 @@ func TestWebEvaluateDisposalNavigationAndUnsupportedUpfront(t *testing.T) {
 		t.Fatalf("SourceFunc change: calls=%d err=%v, want 1 call with ErrWebPageLeft", srcCalls, srcErr)
 	}
 }
+
+func TestWebProcessGoneValueFailureEndsEvaluates(t *testing.T) {
+	var ref Ref
+	var gotErr error
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{
+			Ref:     &ref,
+			TestID:  "web",
+			Source:  WebSrc("https://example.com/doc"),
+			OnError: func(err error) { gotErr = err },
+		}
+	})
+	h.tree.SetEnvironment(Environment{HasWebView: true})
+	h.commit()
+
+	var evalErr error
+	ref.Evaluate("1+1", func(_ string, err error) { evalErr = err })
+	h.commit()
+
+	// Dispatch a non-pointer driver.WebFailure value carrying ErrWebProcessGone.
+	h.tree.Dispatch(driver.Event{
+		Kind:       driver.EventError,
+		ID:         h.find("web").id,
+		Text:       driver.ErrWebProcessGone.Error(),
+		Navigation: &driver.WebNavigation{URL: "https://example.com/doc"},
+		Data:       driver.WebFailure{Domain: "WKErrorDomain", Code: 2, Err: driver.ErrWebProcessGone},
+	})
+	h.drain()
+
+	if !errors.Is(evalErr, ErrWebProcessGone) {
+		t.Fatalf("pending Evaluate ended with %v, want ErrWebProcessGone", evalErr)
+	}
+	var we *WebError
+	if !errors.As(gotErr, &we) || !errors.Is(we, ErrWebProcessGone) || we.Domain != "WKErrorDomain" || we.Code != 2 {
+		t.Fatalf("OnError got %#v, want *WebError wrapping ErrWebProcessGone", gotErr)
+	}
+}

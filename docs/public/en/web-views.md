@@ -17,7 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` reports the URL, title and history.
 - `UserAgent` replaces the user agent; `UserAgentSuffix` appends to it.
 - `InjectedJavaScriptBeforeContent` runs a script before the page's own.
-- When the engine's process showing the page ends, crashed or ended by the system to reclaim memory (as iOS does while the app is in the background), `OnError` receives a `*core.WebError` wrapping `core.ErrWebProcessGone`, pending `Evaluate`s end with it, and the view loads the page again, unless the process ended again before that page loaded. macOS, iOS, Linux, Windows and Android report it; test an app's handling with `nsgotest`'s `App.EndWebProcess`.
+- When the engine's process showing the page ends, crashed or ended by the system to reclaim memory (as iOS does while the app is in the background), `OnError` receives a `*core.WebError` wrapping `core.ErrWebProcessGone`, pending `Evaluate`s end with it (and late replies from the old renderer are ignored), and the view loads the page again unless the process ended again before that page loaded; `Ref.Reload`, `Ref.Load`, and changing `Source` / `SourceFunc` recover through the same `Ref` with storage isolation (`Incognito`, `DataStore`) and navigation policies intact. macOS, iOS, Linux, Windows and Android report it; test an app's handling with `nsgotest`'s `App.EndWebProcess` (or `Surface.EndWebProcess`).
 
 tvOS and mini programs have no web view: `cx.Env().HasWebView()` is false there, and the view reports an error through `OnError`. Show something else on those targets.
 

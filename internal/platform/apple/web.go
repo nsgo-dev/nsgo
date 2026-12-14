@@ -37,7 +37,9 @@ type Web struct {
 	config        driver.WebConfig
 	fileDir       string                        // the directory a file: page, or HTML with a file: base URL, may navigate in; "" for other sources
 	ownNavigation bool                          // load started the app's source, whose top-level navigation comes next
+	ownKind       int                           // expected WKNavigationType for ownNavigation (-1 load, 2 backForward, 3 reload)
 	ownStep       string                        // the URL of the entry a history command granted ownNavigation for, which only a back-forward action to it takes; "" for a load or reload
+	ownHTMLNav    objc.ID                       // WKNavigation returned by loadHTMLString:baseURL: so commit always marks ownPage even if an earlier reload's policy callback raced
 	committingOwn bool                          // the policy accepted an app-owned navigation, until commit
 	ownPage       bool                          // the document last committed came from the app
 	ownHistory    map[objc.ID]*driver.WebSource // retained native app-created entries
@@ -60,6 +62,16 @@ type Web struct {
 	proxyErr error
 	// recovery decides whether the page loads again when WebKit's content process ends.
 	recovery driver.WebRecovery
+	// processGen advances on renderer termination and close so queued main-thread
+	// callbacks from a dead process cannot overwrite a recovered page.
+	processGen uint64
+	// terminated is set from webViewWebContentProcessDidTerminate: until a new
+	// provisional navigation starts, dropping late delegate and script callbacks
+	// from the dead content process.
+	terminated bool
+	// staleNav is the in-flight navigation interrupted by renderer termination so
+	// a late finish, commit or failure callback for it is ignored.
+	staleNav objc.ID
 }
 
 var (
@@ -89,6 +101,13 @@ func loadWebKit() {
 	}
 	failed := func(self objc.ID, _ objc.SEL, _, navigation, err objc.ID) {
 		if w := webHandlers[self]; w != nil {
+			if navigation != 0 && navigation == w.staleNav {
+				w.staleNav = 0
+				return
+			}
+			if w.terminated {
+				return
+			}
 			if w.loading == navigation {
 				w.loading = 0
 			}
@@ -118,12 +137,17 @@ func loadWebKit() {
 		[]objc.MethodDef{
 			{Cmd: sel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, navigation objc.ID) {
 				if w := webHandlers[self]; w != nil {
+					w.terminated = false
+					w.staleNav = 0
 					w.loading = navigation
 					w.reportNavigation(w.navigation(true), driver.EventLoadStart, driver.EventNavigationStateChange)
 				}
 			}},
 			{Cmd: sel("webView:didFinishNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, navigation objc.ID) {
 				if w := webHandlers[self]; w != nil {
+					if w.terminated || (navigation != 0 && navigation == w.staleNav) {
+						return
+					}
 					if w.loading == navigation {
 						w.loading = 0
 					}
@@ -137,9 +161,12 @@ func loadWebKit() {
 					w.processGone()
 				}
 			}},
-			{Cmd: sel("webView:didCommitNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
+			{Cmd: sel("webView:didCommitNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, navigation objc.ID) {
 				if w := webHandlers[self]; w != nil {
-					w.committed()
+					if w.terminated || (navigation != 0 && navigation == w.staleNav) {
+						return
+					}
+					w.committed(navigation)
 				}
 			}},
 			{Cmd: sel("webView:didFailNavigation:withError:"), Fn: failed},
@@ -151,6 +178,9 @@ func loadWebKit() {
 			}},
 			{Cmd: sel("userContentController:didReceiveScriptMessage:"), Fn: func(self objc.ID, _ objc.SEL, _, message objc.ID) {
 				if w := webHandlers[self]; w != nil {
+					if w.terminated {
+						return
+					}
 					body := message.Send(sel("body"))
 					frame := message.Send(sel("frameInfo"))
 					w.Dispatch(driver.Event{Kind: driver.EventMessage, Text: GoString(body.Send(sel("description"))),
@@ -250,9 +280,17 @@ func loadWebKit() {
 						url := GoString(action.Send(sel("request")).Send(sel("URL")).Send(sel("absoluteString")))
 						// The app's source loads in the main frame, so a new window's action is the page's.
 						kind := objc.Send[int](action, sel("navigationType"))
-						const backForward, reload = 2, 3 // WKNavigationType
+						const other, backForward, reload = -1, 2, 3 // WKNavigationType
+						// A stale reload's policy callback must not consume a superseding load's grant.
+						if frame != 0 && w.ownNavigation && w.ownKind == other && kind == reload {
+							CallBlock(decide, cancel)
+							return
+						}
 						// A history step within the page starts no navigation, so the step's grant may still be set: only a back-forward action to the entry it was for takes it, never a page's navigation of another kind.
-						own := frame != 0 && w.ownNavigation && (w.ownStep == "" || kind == backForward && url == w.ownStep)
+						own := frame != 0 && w.ownNavigation &&
+							(w.ownKind == reload && (kind == reload || kind == other) ||
+								w.ownKind == other && kind == other ||
+								w.ownKind == backForward && kind == backForward && (w.ownStep == "" || url == w.ownStep))
 						if frame != 0 && !own {
 							item := w.currentHistory()
 							// A reload, the page's own included, loads the current entry again; which entry a page's back-forward action goes to WebKit does not say, so only the app's history commands grant those.
@@ -495,6 +533,9 @@ func (w *Web) Configure(c *driver.WebConfig) {
 		w.web.Send(sel(suspend), c.Muted, objc.ID(0))
 	}
 	if first || scripts || c.Source != old.Source || !maps.Equal(c.Headers, old.Headers) {
+		if !first {
+			w.recovery.Loaded()
+		}
 		w.load(c.Source)
 	}
 }
@@ -617,7 +658,7 @@ func (w *Web) load(src driver.WebSource) {
 		return
 	}
 	w.pageSource = src
-	w.ownNavigation, w.ownStep = false, ""
+	w.ownNavigation, w.ownKind, w.ownStep, w.ownHTMLNav = false, -1, "", 0
 	w.fileDir = ""
 	switch {
 	case src.HTML != "":
@@ -632,7 +673,7 @@ func (w *Web) load(src driver.WebSource) {
 			base = nsURL(src.BaseURL)
 			w.fileDir, _ = fileBaseDir(src.BaseURL)
 		}
-		w.web.Send(sel("loadHTMLString:baseURL:"), NSString(src.HTML), base)
+		w.ownHTMLNav = w.web.Send(sel("loadHTMLString:baseURL:"), NSString(src.HTML), base)
 	case src.Src != "":
 		w.htmlShown = false
 		// A URL NSURL cannot parse loads nothing.
@@ -657,8 +698,14 @@ func (w *Web) currentHistory() objc.ID {
 	return w.web.Send(sel("backForwardList")).Send(sel("currentItem"))
 }
 
-func (w *Web) committed() {
-	w.ownPage, w.committingOwn = w.committingOwn, false
+func (w *Web) committed(navigation objc.ID) {
+	own := w.committingOwn
+	if navigation != 0 && navigation == w.ownHTMLNav {
+		own = true
+		w.ownHTMLNav = 0
+		w.ownNavigation = false
+	}
+	w.ownPage, w.committingOwn = own, false
 	w.pruneHistory()
 	item := w.currentHistory()
 	if !w.ownPage && w.htmlStart != nil {
@@ -795,13 +842,14 @@ func (w *Web) reportNavigation(nav driver.WebNavigation, kinds ...driver.EventKi
 // queueStateChange reads the URL, title and history together after a WebKit
 // update. A full load reports its state through the navigation delegate.
 func (w *Web) queueStateChange() {
-	if w.stateQueued {
+	if w.stateQueued || w.terminated {
 		return
 	}
 	w.stateQueued = true
+	gen := w.processGen
 	OnMain(func() {
 		w.stateQueued = false
-		if w.web == 0 || w.loading != 0 || objc.Send[bool](w.web, sel("isLoading")) {
+		if w.web == 0 || w.terminated || w.processGen != gen || w.loading != 0 || objc.Send[bool](w.web, sel("isLoading")) {
 			return
 		}
 		nav := w.navigation(false)
@@ -822,12 +870,7 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 	defer web.Send(sel("release"))
 	switch c {
 	case driver.WebReload:
-		if w.ownPage && w.pageSource.HTML != "" {
-			w.load(w.pageSource)
-			return
-		}
-		w.ownNavigation, w.ownStep = w.ownPage, ""
-		web.Send(sel("reload"))
+		w.reload()
 	case driver.WebGoBack:
 		if w.htmlStart != nil && !w.htmlShown && w.currentHistory() == w.htmlAnchor {
 			w.load(*w.htmlStart)
@@ -852,35 +895,54 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 		w.evaluate(value)
 	case driver.WebLoad:
 		if src, ok := data.(*driver.WebSource); ok && src != nil {
+			w.recovery.Loaded()
 			w.load(*src)
 		}
 	}
 }
 
+// reload loads the current page again, replaying HTML bytes or falling back to
+// the app's source when WebKit has no committed URL to reload (for example
+// after a content process terminated before committing).
+func (w *Web) reload() {
+	if w.web == 0 {
+		return
+	}
+	shown := w.web.Send(sel("URL"))
+	if shown == 0 || (w.ownPage && w.pageSource.HTML != "") {
+		w.load(w.pageSource)
+		return
+	}
+	w.ownNavigation, w.ownKind, w.ownStep, w.ownHTMLNav = w.ownPage, 3, "", 0
+	if w.web.Send(sel("reload")) == 0 {
+		w.load(w.pageSource)
+	}
+}
+
 // processGone reports that WebKit's content process ended and, as Apple advises, loads the page again, unless it ended again before that page finished loading.
 func (w *Web) processGone() {
+	if w.web == 0 {
+		return
+	}
+	w.staleNav = w.loading
 	w.loading = 0
+	w.terminated = true
+	w.processGen++
 	shown := w.web.Send(sel("URL"))
 	url := GoString(shown.Send(sel("absoluteString")))
 	if url == "" {
-		url = cmp.Or(w.lastState.URL, w.pageSource.Src)
+		url = cmp.Or(w.lastState.URL, w.pageSource.Src, w.pageSource.BaseURL)
 	}
 	w.Dispatch(driver.WebProcessGoneEvent(url, "", 0, ""))
 	if w.web == 0 || !w.recovery.Gone() {
 		return
 	}
-	// A page that never committed leaves WebKit nothing to reload, so the app's source loads again.
-	if shown == 0 || w.ownPage && w.pageSource.HTML != "" {
-		w.load(w.pageSource)
-		return
-	}
-	w.ownNavigation, w.ownStep = w.ownPage, ""
-	w.web.Send(sel("reload"))
+	w.reload()
 }
 
 func (w *Web) useHistory(item objc.ID) {
 	src := w.ownHistory[item]
-	w.ownNavigation, w.ownStep = src != nil, ""
+	w.ownNavigation, w.ownKind, w.ownStep, w.ownHTMLNav = src != nil, 2, "", 0
 	if src != nil {
 		w.pageSource = *src
 		w.ownStep = GoString(item.Send(sel("URL")).Send(sel("absoluteString")))
@@ -899,15 +961,24 @@ func (w *Web) Close() {
 }
 
 func (w *Web) close() {
+	w.processGen++
+	w.terminated = false
+	w.staleNav = 0
+	w.ownHTMLNav = 0
+	w.loading = 0
+	// Detach delegate and handler registry before stopLoading so teardown
+	// never dispatches late cancellation, failure, or process-termination events.
 	// make observes the view's state with its handler; a view made elsewhere, as a test's, has neither, and removing an observer never added raises.
 	if w.handler != 0 {
 		for _, key := range webStateKeys {
 			w.web.Send(sel("removeObserver:forKeyPath:context:"), w.handler, NSString(key), uintptr(0))
 		}
+		delete(webHandlers, w.handler)
+		delete(schemeHandlers, w.handler)
 	}
-	w.web.Send(sel("stopLoading"))
 	w.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
 	w.web.Send(sel("setUIDelegate:"), objc.ID(0))
+	w.web.Send(sel("stopLoading"))
 	for item := range w.ownHistory {
 		item.Send(sel("release"))
 	}
@@ -922,8 +993,8 @@ func (w *Web) close() {
 	w.web.Send(sel("removeFromSuperview"))
 	w.web.Send(sel("release"))
 	w.cancelDownloads()
-	delete(webHandlers, w.handler)
-	delete(schemeHandlers, w.handler)
-	w.handler.Send(sel("release"))
+	if w.handler != 0 {
+		w.handler.Send(sel("release"))
+	}
 	w.web, w.handler = 0, 0
 }

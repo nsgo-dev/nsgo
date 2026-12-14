@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -262,5 +263,37 @@ func TestSurfacePostsObserveEarlierNativeClosures(t *testing.T) {
 				t.Fatalf("closed native post ran=%v, message=%q", ran.Load(), message)
 			}
 		})
+	}
+}
+
+func TestSurfaceEndWebProcess(t *testing.T) {
+	ref := new(core.Ref)
+	var errs []error
+	var evalErr error
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node {
+			return core.View{TestID: "root", Style: core.Style{Width: core.Pt(200), Height: core.Pt(120)}}
+		})
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: "WebChild", Width: 240, Height: 180}, func(*core.Scope) core.Node {
+			return core.WebView{
+				Ref:     ref,
+				TestID:  "child-web",
+				Source:  core.WebSrc("https://example.com/panel"),
+				OnError: func(err error) { errs = append(errs, err) },
+				Style:   core.Style{Width: core.Pt(200), Height: core.Pt(120)},
+			}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true}), Size(320, 220))
+	win := app.Surface("title:WebChild")
+	win.Post(func() {
+		ref.Evaluate("1", func(_ string, err error) { evalErr = err })
+	})
+	win.EndWebProcess("id:child-web")
+	var we *core.WebError
+	if len(errs) != 1 || !errors.As(errs[0], &we) || !errors.Is(we, core.ErrWebProcessGone) || we.URL != "https://example.com/panel" {
+		t.Fatalf("secondary surface OnError = %v, want one *WebError wrapping ErrWebProcessGone", errs)
+	}
+	if !errors.Is(evalErr, core.ErrWebProcessGone) {
+		t.Fatalf("secondary surface pending Evaluate = %v, want ErrWebProcessGone", evalErr)
 	}
 }

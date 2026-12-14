@@ -423,6 +423,12 @@ func (s *Surface) Navigate(selector string, nav core.WebNavigation) {
 	s.open().Navigate(selector, nav)
 }
 
+// EndWebProcess delegates to App.EndWebProcess in this surface.
+func (s *Surface) EndWebProcess(selector string) {
+	s.app.t.Helper()
+	s.open().EndWebProcess(selector)
+}
+
 // PostMessage delegates to App.PostMessage in this surface.
 func (s *Surface) PostMessage(selector, data string) {
 	s.app.t.Helper()

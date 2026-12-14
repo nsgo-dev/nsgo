@@ -1027,6 +1027,9 @@ func (a *App) EndWebProcess(selector string) {
 	a.t.Helper()
 	a.step("endWebProcess(%s)", selector)
 	v := a.FindMounted(selector)
+	if v.Kind != KindWeb {
+		a.t.Fatalf("nsgotest: %q is not a web view", selector)
+	}
 	if a.target != nil {
 		s, ok := a.target.surface.(testhost.WebProcessSurface)
 		if !ok {

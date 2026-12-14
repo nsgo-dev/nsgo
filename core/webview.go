@@ -126,15 +126,16 @@ type WebMessage struct {
 // UserInitiated reports when the platform associates it with user input.
 type WebWindowRequest = driver.WebWindowRequest
 
-// WebError is a page that failed to load, or a navigation the
-// platform refused; URL is the page's, when known.
+// WebError is a page that failed to load, a navigation the platform refused,
+// or a web content process that ended (wrapping ErrWebProcessGone); URL is the
+// page's, when known.
 type WebError struct {
 	URL     string
 	Message string
 	// Domain and Code are the platform's: NSError's domain and code on Apple platforms, the GError domain's name and its code on Linux, COREWEBVIEW2_WEB_ERROR_STATUS and its value, or HRESULT and the HRESULT of a navigation WebView2 refused, on Windows, and android.webkit.WebViewClient and WebResourceError's error code on Android. Both are empty for a source or navigation Access refused or when the platform has no web view host.
 	Domain string
 	Code   int
-	// Err is the underlying error when one applies, such as errors.ErrUnsupported on targets without a web view host.
+	// Err is the underlying error when one applies, such as ErrWebProcessGone when the renderer process ended, errors.ErrUnsupported on targets without a web view host, or ErrWebDataStoreUnsupported / ErrWebRestrictionUnsupported when a requested boundary is unavailable.
 	Err error
 }
 
@@ -367,20 +368,20 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 			t.within(n.owner, func() { wn.openWindow(r) })
 		}
 	case driver.EventError:
-		if f, ok := ev.Data.(*driver.WebFailure); ok && f != nil && errors.Is(f.Err, driver.ErrWebProcessGone) {
+		failure := driver.WebFailure{}
+		switch f := ev.Data.(type) {
+		case *driver.WebFailure:
+			if f != nil {
+				failure = *f
+			}
+		case driver.WebFailure:
+			failure = f
+		}
+		if errors.Is(failure.Err, driver.ErrWebProcessGone) {
 			// The page that would answer is gone.
 			t.endEvals(n, ErrWebProcessGone)
 		}
 		if wn.loadError != nil {
-			failure := driver.WebFailure{}
-			switch f := ev.Data.(type) {
-			case *driver.WebFailure:
-				if f != nil {
-					failure = *f
-				}
-			case driver.WebFailure:
-				failure = f
-			}
 			errVal := failure.Err
 			if ev.Text == driver.NoWebDataStore {
 				errVal = ErrWebDataStoreUnsupported
