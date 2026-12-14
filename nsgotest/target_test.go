@@ -895,6 +895,27 @@ func TestHeadlessWaitUntilDecouplesVirtualTimeFromCPULoad(t *testing.T) {
 	})
 }
 
+func TestHeadlessWaitUntilPacesEndlessAnimation(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless wait pacing")
+	}
+	var scope *core.Scope
+	var done atomic.Bool
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		phase := core.NewAnimatedValue(cx, 0)
+		cx.StartAnimation(core.Loop(core.Timing(phase, 1, core.TimingConfig{Duration: time.Second}), 0), nil)
+		return core.View{}
+	})
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		scope.Post(func() {
+			scope.AfterFunc(100*time.Millisecond, func() { done.Store(true) })
+		})
+	}()
+	app.WaitUntil(time.Second, done.Load)
+}
+
 func TestHeadlessWaitForPacesPendingTimers(t *testing.T) {
 	if onTarget() {
 		t.Skip("checks headless WaitFor/WaitUntil timer pacing")
