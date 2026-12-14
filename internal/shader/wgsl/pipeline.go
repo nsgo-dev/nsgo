@@ -3,6 +3,7 @@ package wgsl
 import (
 	"fmt"
 	"go/constant"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -12,6 +13,25 @@ import (
 
 // Bound the raw input before parsing, with room for composed shader libraries.
 const maxPipelineSourceBytes = 256 << 10
+
+var pipelineBuiltinsCache struct {
+	once sync.Once
+	mod  *module
+}
+
+// pipelineBuiltins parses the shared WGSL built-in helper structs and functions
+// once, shifting their source positions past maxPipelineSourceBytes so every
+// checker pos < c.user check treats them as compiler-internal declarations.
+func pipelineBuiltins() *module {
+	pipelineBuiltinsCache.once.Do(func() {
+		m, err := parseWithOffset(wgslBuiltinSource(), true, maxPipelineSourceBytes+1)
+		if err != nil {
+			panic("wgsl: invalid built-in helper source: " + err.Error())
+		}
+		pipelineBuiltinsCache.mod = m
+	})
+	return pipelineBuiltinsCache.mod
+}
 
 // PipelineProgram is a compiled 3D GPU WGSL module containing @vertex, @fragment, and/or @compute entry points and explicit @group/@binding resource declarations.
 type PipelineProgram struct {
@@ -59,15 +79,16 @@ type pipelineEntryNames struct {
 }
 
 type pipelineEntries struct {
-	base      shaderir.Program
-	global    *scope
-	src       string
-	initPriv  *shaderir.Func
-	vertices  []*fnDecl
-	fragments []*fnDecl
-	computes  []*fnDecl
-	mu        sync.Mutex
-	programs  map[pipelineEntryNames]*shaderir.Program
+	base         shaderir.Program
+	baseBuiltins map[*fnInfo]bool
+	global       *scope
+	src          string
+	initPriv     *shaderir.Func
+	vertices     []*fnDecl
+	fragments    []*fnDecl
+	computes     []*fnDecl
+	mu           sync.Mutex
+	programs     map[pipelineEntryNames]*shaderir.Program
 }
 
 func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shaderir.Program, error) {
@@ -79,19 +100,25 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 	}
 
 	// The new program shares immutable helpers and resource bindings. Lower
-	// the fragment against the selected vertex's varying layout.
+	// the fragment against the selected vertex's varying layout, then compile
+	// any built-in helpers reached by the selected entry points.
 	p := e.base
+	p.Funcs = slices.Clone(e.base.Funcs)
+	compiledBuiltins := make(map[*fnInfo]bool, len(e.baseBuiltins))
+	maps.Copy(compiledBuiltins, e.baseBuiltins)
 	c := checker{user: len(e.src), pipeline: true, prog: &p, global: e.global, scope: e.global, initPriv: e.initPriv}
 	err := catch(func() {
+		var entryInfos []*fnInfo
 		if vertex != "" {
-			c.compileVertexEntry(findPipelineEntry(e.vertices, "vertex", vertex))
+			entryInfos = append(entryInfos, c.compileVertexEntry(findPipelineEntry(e.vertices, "vertex", vertex)))
 		}
 		if fragment != "" {
-			c.compileFragmentEntry(findPipelineEntry(e.fragments, "fragment", fragment))
+			entryInfos = append(entryInfos, c.compileFragmentEntry(findPipelineEntry(e.fragments, "fragment", fragment)))
 		}
 		if compute != "" {
-			c.compileComputeEntry(findPipelineEntry(e.computes, "compute", compute))
+			entryInfos = append(entryInfos, c.compileComputeEntry(findPipelineEntry(e.computes, "compute", compute)))
 		}
+		c.compileReachedBuiltins(entryInfos, compiledBuiltins)
 	})
 	if err != nil {
 		return nil, pipelineError(e.src, err)
@@ -125,7 +152,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	c.uniforms = map[string]uniformInfo{}
 	p := c.prog
 
-	// 1. Aliases and structs (in source order so structs may reference aliases and earlier structs).
+	// 1. Aliases and structs (in source order so structs may reference aliases and earlier structs),
+	// followed by built-in helper result structs (__modf_result_*, __frexp_result_*).
+	bm := pipelineBuiltins()
 	for _, decl := range m.order {
 		switch d := decl.(type) {
 		case *aliasDecl:
@@ -151,6 +180,22 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			}
 			c.declare(d.name, d.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 		}
+	}
+	for _, decl := range bm.order {
+		d, ok := decl.(*structDecl)
+		if !ok {
+			continue
+		}
+		st := &structType{name: d.name, builtin: true}
+		for _, mb := range d.members {
+			st.fields = append(st.fields, structField{
+				name:  mb.name,
+				t:     c.resolveType(mb.typ),
+				attrs: mb.attrs,
+				pos:   mb.pos,
+			})
+		}
+		c.declare(d.name, d.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 	}
 
 	// 2. Module-scope consts, var<private>, var<workgroup>, and @group/@binding resource variables.
@@ -308,6 +353,19 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 	}
 
+	// Register built-in helper signatures so built-in lowering can call them on demand.
+	for _, f := range bm.fns {
+		info := &fnInfo{decl: f, index: len(c.fns)}
+		for _, prm := range f.params {
+			info.params = append(info.params, c.resolveType(prm.typ))
+		}
+		if f.ret != nil {
+			info.ret = c.resolveType(f.ret)
+		}
+		c.fns = append(c.fns, info)
+		c.declare(f.name, f.pos, &symbol{kind: symFn, fn: info})
+	}
+
 	if len(vertFns) == 0 && len(fragFns) == 0 && len(compFns) == 0 {
 		fail(0, "pipeline module defines no @vertex, @fragment, or @compute entry point")
 	}
@@ -320,7 +378,8 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	}
 
 	// Resolve var<private> types and build their constant initializer before compiling helper bodies.
-	c.initPriv, _ = c.initPrivates(privSyms)
+	var initCalls []*fnInfo
+	c.initPriv, initCalls = c.initPrivates(privSyms)
 	for _, sym := range privSyms {
 		if containsAtomic(sym.t) {
 			fail(sym.constDecl.pos, "private variable %s cannot contain atomic types", sym.constDecl.name)
@@ -330,27 +389,36 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 	}
 
-	// 4. Compile helper functions first.
+	// 4. Compile user helper functions and any built-in helpers they reach.
+	compiledBuiltins := map[*fnInfo]bool{}
+	var userFns []*fnInfo
 	for _, f := range c.fns {
-		p.Funcs = append(p.Funcs, c.function(f))
+		if f.decl.pos < c.user {
+			p.Funcs = append(p.Funcs, c.function(f))
+			userFns = append(userFns, f)
+		}
 	}
+	c.compileReachedBuiltins(append(userFns, initCalls...), compiledBuiltins)
 	if c.initPriv != nil {
 		p.Funcs = append(p.Funcs, *c.initPriv)
 	}
 	c.recursion()
 
-	// 5. Compile @vertex, @fragment, and @compute entry points.
+	// 5. Compile @vertex, @fragment, and @compute entry points, plus built-in helpers they reach.
 	res := &PipelineProgram{IR: p}
 	p.SourceID = shaderir.CalcSourceID([]byte(src))
 	if len(vertFns) > 1 || len(fragFns) > 1 || len(compFns) > 1 {
+		base := *p
+		base.Funcs = slices.Clone(p.Funcs)
 		entries := &pipelineEntries{
-			base:      *p,
-			global:    c.global,
-			src:       src,
-			initPriv:  c.initPriv,
-			vertices:  vertFns,
-			fragments: fragFns,
-			computes:  compFns,
+			base:         base,
+			baseBuiltins: maps.Clone(compiledBuiltins),
+			global:       c.global,
+			src:          src,
+			initPriv:     c.initPriv,
+			vertices:     vertFns,
+			fragments:    fragFns,
+			computes:     compFns,
 		}
 		res.SelectEntries = entries.selectEntries
 	}
@@ -363,16 +431,52 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	for _, cf := range compFns {
 		res.ComputeEntries = append(res.ComputeEntries, cf.name)
 	}
+	var entryInfos []*fnInfo
 	if len(vertFns) > 0 {
-		c.compileVertexEntry(vertFns[0])
+		entryInfos = append(entryInfos, c.compileVertexEntry(vertFns[0]))
 	}
 	if len(fragFns) > 0 {
-		c.compileFragmentEntry(fragFns[0])
+		entryInfos = append(entryInfos, c.compileFragmentEntry(fragFns[0]))
 	}
 	if len(compFns) > 0 {
-		c.compileComputeEntry(compFns[0])
+		entryInfos = append(entryInfos, c.compileComputeEntry(compFns[0]))
 	}
+	c.compileReachedBuiltins(entryInfos, compiledBuiltins)
 	return res
+}
+
+// compileReachedBuiltins lowers any built-in helper functions transitively
+// called by roots that have not yet been emitted into c.prog.Funcs.
+func (c *checker) compileReachedBuiltins(roots []*fnInfo, compiled map[*fnInfo]bool) {
+	var queue []*fnInfo
+	enqueue := func(f *fnInfo) {
+		if f == nil || f.decl == nil || f.decl.pos < c.user || compiled[f] {
+			return
+		}
+		compiled[f] = true
+		queue = append(queue, f)
+	}
+	for _, root := range roots {
+		if root == nil {
+			continue
+		}
+		if root.decl != nil && root.decl.pos >= c.user {
+			enqueue(root)
+			continue
+		}
+		for _, g := range root.calls {
+			enqueue(g)
+		}
+	}
+	for len(queue) > 0 {
+		f := queue[0]
+		queue = queue[1:]
+		f.calls = nil
+		c.prog.Funcs = append(c.prog.Funcs, c.function(f))
+		for _, g := range f.calls {
+			enqueue(g)
+		}
+	}
 }
 
 type stageFieldBinding struct {
@@ -387,7 +491,7 @@ type stageFieldBinding struct {
 	irIdx    int // IR local variable index
 }
 
-func (c *checker) compileVertexEntry(f *fnDecl) {
+func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 	p := c.prog
 	p.VertexEntry = f.name
 
@@ -548,9 +652,10 @@ func (c *checker) compileVertexEntry(f *fnDecl) {
 	}
 	c.cur = nil
 	p.VertexFunc.Block = top
+	return info
 }
 
-func (c *checker) compileFragmentEntry(f *fnDecl) {
+func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 	p := c.prog
 	p.FragmentEntry = f.name
 
@@ -773,9 +878,10 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 	}
 	c.cur = nil
 	p.FragmentFunc.Block = top
+	return info
 }
 
-func (c *checker) compileComputeEntry(f *fnDecl) {
+func (c *checker) compileComputeEntry(f *fnDecl) *fnInfo {
 	p := c.prog
 	p.ComputeEntry = f.name
 
@@ -848,6 +954,7 @@ func (c *checker) compileComputeEntry(f *fnDecl) {
 	}
 	c.cur = nil
 	p.ComputeFunc.Block = top
+	return info
 }
 
 func (c *checker) emitInitPrivates(out *[]shaderir.Stmt) {

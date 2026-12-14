@@ -2773,3 +2773,288 @@ func TestDeeplyNestedUnaryIsRejectedNotCrashed(t *testing.T) {
 		t.Fatalf("CompilePipeline(deep unary) err = %v, want the positioned deeply-nested error at 1:10069", err)
 	}
 }
+
+func TestPipelineBitCountingBuiltinsAndEmitters(t *testing.T) {
+	builtins := []string{
+		"reverseBits",
+		"countOneBits",
+		"countLeadingZeros",
+		"countTrailingZeros",
+		"firstLeadingBit",
+		"firstTrailingBit",
+	}
+
+	// Each bit-counting builtin in a compute pipeline on u32, i32, and vector forms.
+	for _, fn := range builtins {
+		t.Run("compute/"+fn, func(t *testing.T) {
+			src := `
+@group(0) @binding(0) var<storage, read_write> outU: array<u32>;
+@group(0) @binding(1) var<storage, read_write> outI: array<i32>;
+@group(0) @binding(2) var<storage, read_write> outVU: array<vec4<u32>>;
+@group(0) @binding(3) var<storage, read_write> outVI: array<vec2<i32>>;
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	outU[id.x] = ` + fn + `(outU[id.x]);
+	outI[id.x] = ` + fn + `(outI[id.x]);
+	outVU[id.x] = ` + fn + `(outVU[id.x]);
+	outVI[id.x] = ` + fn + `(outVI[id.x]);
+}
+`
+			prog, err := wgsl.CompilePipeline(src)
+			if err != nil {
+				t.Fatalf("CompilePipeline(%s): %v", fn, err)
+			}
+			if len(prog.IR.Funcs) == 0 {
+				t.Fatalf("%s emitted no helper functions", fn)
+			}
+			if _, err := msl.CompilePipeline(prog.IR); err != nil {
+				t.Fatalf("msl.CompilePipeline(%s): %v", fn, err)
+			}
+			if _, err := hlsl.CompilePipeline(prog.IR); err != nil {
+				t.Fatalf("hlsl.CompilePipeline(%s): %v", fn, err)
+			}
+			if _, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430); err != nil {
+				t.Fatalf("glsl.CompilePipeline(%s): %v", fn, err)
+			}
+			emitted, err := irwgsl.CompilePipeline(prog.IR)
+			if err != nil {
+				t.Fatalf("irwgsl.CompilePipeline(%s): %v", fn, err)
+			}
+			if _, err := wgsl.CompilePipeline(emitted); err != nil {
+				t.Fatalf("round-trip WGSL(%s) failed: %v\n%s", fn, err, emitted)
+			}
+			raw, err := shaderir.MarshalProgram(prog.IR)
+			if err != nil {
+				t.Fatalf("MarshalProgram(%s): %v", fn, err)
+			}
+			if _, err := shaderir.UnmarshalProgram(raw); err != nil {
+				t.Fatalf("UnmarshalProgram(%s): %v", fn, err)
+			}
+		})
+	}
+
+	// Render pipeline using all six bit-counting builtins across vertex, fragment, and user helpers.
+	t.Run("render/all_bit_counting", func(t *testing.T) {
+		const src = `
+struct Params {
+	u: u32,
+	i: i32,
+	_pad0: u32,
+	_pad1: u32,
+	vu: vec4<u32>,
+	vi: vec4<i32>,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+
+fn scramble(v: u32) -> u32 {
+	return reverseBits(v) ^ countOneBits(v);
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) @interpolate(flat) bits: vec4<u32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+	out.bits = vec4<u32>(
+		scramble(vid + params.u),
+		countLeadingZeros(params.u),
+		countTrailingZeros(params.u),
+		firstLeadingBit(params.u),
+	);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	let ft = firstTrailingBit(in.bits.x);
+	let fli = firstLeadingBit(params.i);
+	let revv = reverseBits(params.vu);
+	let popv = countOneBits(params.vi);
+	return vec4<f32>(f32(ft & 255u) / 255.0, f32(u32(fli) & 255u) / 255.0, f32(revv.x & 255u) / 255.0, f32(u32(popv.x) & 255u) / 255.0);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("CompilePipeline(render): %v", err)
+		}
+		if _, err := msl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("msl.CompilePipeline(render): %v", err)
+		}
+		if _, err := hlsl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("hlsl.CompilePipeline(render): %v", err)
+		}
+		if _, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionES300); err != nil {
+			t.Fatalf("glsl.CompilePipeline(render ES300): %v", err)
+		}
+		emitted, err := irwgsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("irwgsl.CompilePipeline(render): %v", err)
+		}
+		if _, err := wgsl.CompilePipeline(emitted); err != nil {
+			t.Fatalf("round-trip WGSL(render) failed: %v\n%s", err, emitted)
+		}
+	})
+
+	// Multi-entry module: unused entries emit no builtin helpers, selected entries emit only the helpers they reach (including transitive callees).
+	t.Run("multi_entry_select", func(t *testing.T) {
+		const src = `
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@group(0) @binding(1) var<storage, read_write> sdata: array<i32>;
+
+@compute @workgroup_size(1)
+fn noop(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = data[id.x] + 1u;
+}
+
+@compute @workgroup_size(1)
+fn rev(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = reverseBits(data[id.x]);
+}
+
+@compute @workgroup_size(1)
+fn lead_trail(@builtin(global_invocation_id) id: vec3<u32>) {
+	sdata[id.x] = firstLeadingBit(sdata[id.x]);
+	data[id.x] = firstTrailingBit(data[id.x]);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("CompilePipeline(multi): %v", err)
+		}
+		if len(prog.IR.Funcs) != 0 {
+			t.Fatalf("default entry noop emitted %d funcs, want 0", len(prog.IR.Funcs))
+		}
+		if prog.SelectEntries == nil {
+			t.Fatalf("SelectEntries is nil for multi-entry module")
+		}
+		revIR, err := prog.SelectEntries("", "", "rev")
+		if err != nil {
+			t.Fatalf("SelectEntries(rev): %v", err)
+		}
+		if len(revIR.Funcs) != 1 {
+			t.Fatalf("rev emitted %d funcs, want 1", len(revIR.Funcs))
+		}
+		ltIR, err := prog.SelectEntries("", "", "lead_trail")
+		if err != nil {
+			t.Fatalf("SelectEntries(lead_trail): %v", err)
+		}
+		// __wgsl_flb_i32 -> __wgsl_clz_u32 and __wgsl_ftb_u32 -> __wgsl_ctz_u32.
+		if len(ltIR.Funcs) != 4 {
+			t.Fatalf("lead_trail emitted %d funcs, want 4", len(ltIR.Funcs))
+		}
+		for name, ir := range map[string]*shaderir.Program{"rev": revIR, "lead_trail": ltIR} {
+			if _, err := msl.CompilePipeline(ir); err != nil {
+				t.Fatalf("msl.CompilePipeline(%s): %v", name, err)
+			}
+			if _, err := hlsl.CompilePipeline(ir); err != nil {
+				t.Fatalf("hlsl.CompilePipeline(%s): %v", name, err)
+			}
+			if _, err := glsl.CompilePipeline(ir, glsl.GLSLVersion430); err != nil {
+				t.Fatalf("glsl.CompilePipeline(%s): %v", name, err)
+			}
+			emitted, err := irwgsl.CompilePipeline(ir)
+			if err != nil {
+				t.Fatalf("irwgsl.CompilePipeline(%s): %v", name, err)
+			}
+			if _, err := wgsl.CompilePipeline(emitted); err != nil {
+				t.Fatalf("round-trip WGSL(%s): %v\n%s", name, err, emitted)
+			}
+		}
+	})
+
+	// Other helper-backed builtins (extractBits, insertBits, pack/unpack, modf, frexp) also compile in pipelines.
+	t.Run("other_helper_builtins", func(t *testing.T) {
+		const src = `
+@group(0) @binding(0) var<storage, read_write> outU: array<u32>;
+@group(0) @binding(1) var<storage, read_write> outF: array<vec4<f32>>;
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	let i = id.x;
+	let u = outU[i];
+	let ex = extractBits(u, 4u, 8u);
+	let ins = insertBits(u, ex, 16u, 8u);
+	let packed = pack4x8unorm(outF[i]);
+	let unpacked = unpack4x8unorm(packed);
+	let m = modf(unpacked.x + 1.5);
+	let fr = frexp(unpacked.y + 2.0);
+	outU[i] = ins ^ packed ^ u32(fr.exp);
+	outF[i] = vec4<f32>(m.fract, m.whole, fr.fract, unpacked.w);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("CompilePipeline(other helpers): %v", err)
+		}
+		if _, err := msl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("msl.CompilePipeline(other helpers): %v", err)
+		}
+		if _, err := hlsl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("hlsl.CompilePipeline(other helpers): %v", err)
+		}
+		if _, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430); err != nil {
+			t.Fatalf("glsl.CompilePipeline(other helpers): %v", err)
+		}
+		emitted, err := irwgsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("irwgsl.CompilePipeline(other helpers): %v", err)
+		}
+		if _, err := wgsl.CompilePipeline(emitted); err != nil {
+			t.Fatalf("round-trip WGSL(other helpers): %v\n%s", err, emitted)
+		}
+	})
+
+	// Built-in helpers coexist with var<private> and var<workgroup> in compute pipelines,
+	// and internal __wgsl_* helper names remain inaccessible to user code.
+	t.Run("private_workgroup_and_reserved_names", func(t *testing.T) {
+		const src = `
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+var<private> mask: u32 = 0x55555555u;
+var<workgroup> scratch: array<u32, 4>;
+
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) lidx: u32) {
+	scratch[lidx] = reverseBits(data[id.x] ^ mask);
+	workgroupBarrier();
+	data[id.x] = countOneBits(scratch[lidx]);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("CompilePipeline(private+workgroup): %v", err)
+		}
+		if _, err := msl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("msl.CompilePipeline(private+workgroup): %v", err)
+		}
+		if _, err := hlsl.CompilePipeline(prog.IR); err != nil {
+			t.Fatalf("hlsl.CompilePipeline(private+workgroup): %v", err)
+		}
+		if _, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430); err != nil {
+			t.Fatalf("glsl.CompilePipeline(private+workgroup): %v", err)
+		}
+		emitted, err := irwgsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("irwgsl.CompilePipeline(private+workgroup): %v", err)
+		}
+		if _, err := wgsl.CompilePipeline(emitted); err != nil {
+			t.Fatalf("round-trip WGSL(private+workgroup): %v\n%s", err, emitted)
+		}
+
+		const badSrc = `
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = __wgsl_rev_u32(data[id.x]);
+}
+`
+		if _, err := wgsl.CompilePipeline(badSrc); err == nil || !strings.Contains(err.Error(), "__wgsl_rev_u32 is not declared") {
+			t.Fatalf("CompilePipeline(direct __wgsl_rev_u32) err = %v, want __wgsl_rev_u32 is not declared", err)
+		}
+	})
+}

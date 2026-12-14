@@ -221,7 +221,22 @@ fn sample_%[2]s(uv: vec2f) -> vec4f {
 }
 `, i, name)
 	}
+	b.WriteString(wgslBuiltinSource())
 	b.WriteString(`
+fn __nsh_fragment(pos: vec2f) -> vec4f {
+	let uv = (pos - nsh.overflow) / max(nsh.size, vec2f(1e-6));
+	let color = clamp(shade(uv), vec4f(0.0), vec4f(1.0));
+	return vec4f(color.rgb * color.a, color.a);
+}
+`)
+	return b.String()
+}
+
+// wgslBuiltinSource holds the pure WGSL helper structs and functions used to
+// lower standard built-ins (bit counting/manipulation, packing/unpacking,
+// modf and frexp) in both NSH shaders and GPU pipelines.
+func wgslBuiltinSource() string {
+	return `
 struct __modf_result_f32 { fract: f32, whole: f32 }
 struct __modf_result_vec2_f32 { fract: vec2f, whole: vec2f }
 struct __modf_result_vec3_f32 { fract: vec3f, whole: vec3f }
@@ -535,14 +550,7 @@ fn __wgsl_frexp_vec4_f32(x: vec4f) -> __frexp_result_vec4_f32 {
 	let d = __wgsl_frexp_f32(x.w);
 	return __frexp_result_vec4_f32(vec4f(a.fract, b.fract, c.fract, d.fract), vec4i(a.exp, b.exp, c.exp, d.exp));
 }
-
-fn __nsh_fragment(pos: vec2f) -> vec4f {
-	let uv = (pos - nsh.overflow) / max(nsh.size, vec2f(1e-6));
-	let color = clamp(shade(uv), vec4f(0.0), vec4f(1.0));
-	return vec4f(color.rgb * color.a, color.a);
-}
-`)
-	return b.String()
+`
 }
 
 // Crossfade is the transitions' default program: from sample_from to

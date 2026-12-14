@@ -204,17 +204,22 @@ type parser struct {
 }
 
 func parse(src string) (*module, error) {
-	return parseWithMode(src, false)
+	return parseWithOffset(src, false, 0)
 }
 
 func parsePipeline(src string) (*module, error) {
-	return parseWithMode(src, true)
+	return parseWithOffset(src, true, 0)
 }
 
-func parseWithMode(src string, pipeline bool) (*module, error) {
+func parseWithOffset(src string, pipeline bool, posBase int) (*module, error) {
 	toks, err := lex(src)
 	if err != nil {
 		return nil, err
+	}
+	if posBase != 0 {
+		for i := range toks {
+			toks[i].pos += posBase
+		}
 	}
 	p := &parser{toks: toks, pipeline: pipeline}
 	m := &module{}

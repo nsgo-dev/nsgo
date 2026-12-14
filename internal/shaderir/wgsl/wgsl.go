@@ -30,7 +30,7 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	}
 
 	var body []string
-	for _, f := range p.Funcs {
+	for _, f := range p.FuncsInCallOrder() {
 		body = append(body, w.emitHelper(f)...)
 	}
 	if p.VertexFunc.Block != nil {
