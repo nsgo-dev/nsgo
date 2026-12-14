@@ -1156,13 +1156,20 @@ func (w *window) tab(back bool) bool {
 		return false
 	}
 	scope := modalScope
-	if cur := w.focusedView(); cur != nil && isAncestor(modalScope, cur) {
+	if cur := w.focusedView(); cur != nil && !cur.deleted && isAncestor(modalScope, cur) {
+		var found *view
 		for p := cur; p != nil; p = p.parent {
-			if p.props.FocusScope && !p.style.Hidden {
-				scope = p
+			if p.deleted || p.style.Hidden {
+				found = nil
 				break
 			}
+			if found == nil && p.props.FocusScope {
+				found = p
+			}
 			if p == modalScope {
+				if found != nil {
+					scope = found
+				}
 				break
 			}
 		}
@@ -1182,7 +1189,7 @@ func (w *window) tab(back bool) bool {
 	}
 	collect(scope)
 	if len(stops) == 0 {
-		return false
+		return scope != modalScope
 	}
 	next := 0
 	if back {

@@ -1168,6 +1168,63 @@ func TestFocusFollowsModalsAndTab(t *testing.T) {
 	}
 }
 
+func TestTabFocusScope(t *testing.T) {
+	w := &window{root: 1}
+	visible := driver.ViewStyle{Opacity: 1}
+	mk := func(id driver.NodeID, kind driver.ViewKind, parent *view, scope bool) *view {
+		v := &view{id: id, kind: kind, style: visible, parent: parent, props: driver.ViewProps{FocusScope: scope}}
+		if kind == driver.KindInput {
+			v.field = newTextInput(w, v)
+		}
+		if parent != nil {
+			parent.children = append(parent.children, v)
+		}
+		for len(w.views) <= int(id) {
+			w.views = append(w.views, nil)
+		}
+		w.views[id] = v
+		return v
+	}
+	root := mk(1, driver.KindView, nil, false)
+	hud := mk(2, driver.KindInput, root, false)
+	outer := mk(3, driver.KindView, root, true)
+	o1 := mk(4, driver.KindInput, outer, false)
+	mid := mk(5, driver.KindView, outer, false)
+	inner := mk(6, driver.KindView, mid, true)
+	i1 := mk(7, driver.KindInput, inner, false)
+	i2 := mk(8, driver.KindInput, inner, false)
+	o2 := mk(9, driver.KindInput, outer, false)
+
+	// Inside inner scope: Tab and Shift+Tab wrap strictly between i1 and i2.
+	w.setFocus(i1.field)
+	if !w.tab(false) || w.focus != i2.field || !w.tab(false) || w.focus != i1.field {
+		t.Fatalf("Tab inside inner scope escaped to %v", w.focusedView())
+	}
+	if !w.tab(true) || w.focus != i2.field {
+		t.Fatalf("Shift+Tab inside inner scope escaped to %v", w.focusedView())
+	}
+
+	// Empty FocusScope consumes Tab without escaping.
+	i1.props.Disabled, i2.props.Disabled = true, true
+	if !w.tab(false) || w.focus != i2.field {
+		t.Fatalf("empty FocusScope did not consume Tab (focus=%v)", w.focusedView())
+	}
+	i1.props.Disabled, i2.props.Disabled = false, false
+
+	// Hidden ancestor above inner scope falls back to root instead of trapping or using outer.
+	mid.style.Hidden = true
+	if !w.tab(false) || w.focus != hud.field {
+		t.Fatalf("hidden ancestor above inner scope focused %v, want hud", w.focusedView())
+	}
+	mid.style.Hidden = false
+
+	// Inside outer scope: wraps between o1, i1, i2, o2 without escaping to hud.
+	w.setFocus(o2.field)
+	if !w.tab(false) || w.focus != o1.field {
+		t.Fatalf("Tab from o2 focused %v, want o1", w.focusedView())
+	}
+}
+
 // TestFileURLsEscapeAndKeepHosts checks the URLs of dropped files.
 func TestFileURLsEscapeAndKeepHosts(t *testing.T) {
 	for path, want := range map[string]string{

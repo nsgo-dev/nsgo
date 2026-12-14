@@ -325,7 +325,7 @@ func (w *window) tab(back bool) bool {
 		walk(scope)
 	}
 	if len(stops) == 0 {
-		return false
+		return scope != nil && scope != modalScope
 	}
 	next := 0
 	if back {

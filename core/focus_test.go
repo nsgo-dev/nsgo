@@ -492,3 +492,98 @@ func TestMoveFocusWithin(t *testing.T) {
 		t.Fatal("MoveFocusWithin succeeded on a panel covered by a modal")
 	}
 }
+
+func TestFocusScopeEdgeCasesDisabledHiddenRemovedAndProgrammaticExit(t *testing.T) {
+	var root *Scope
+	var disableScope, hideScope, removeItem *Signal[bool]
+	var hud, a, b Ref
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		root = cx
+		disableScope = NewSignal(cx, false)
+		hideScope = NewSignal(cx, false)
+		removeItem = NewSignal(cx, false)
+		btn := func(id string, ref *Ref) Node {
+			return View{
+				TestID:  id,
+				Ref:     ref,
+				Style:   Style{Width: Pt(120), Height: Pt(36)},
+				OnPress: func(PressEvent) {},
+			}
+		}
+		return View{Style: Style{Direction: Column, Gap: 8}, Children: []Node{
+			btn("hud", &hud),
+			View{
+				TestID:     "panel",
+				FocusScope: true,
+				Disabled:   disableScope.Get,
+				StyleFunc: func() Style {
+					if hideScope.Get() {
+						return Style{Display: DisplayNone}
+					}
+					return Style{Direction: Column, Gap: 8}
+				},
+				Children: []Node{
+					Show{
+						When: func() bool { return !removeItem.Get() },
+						Then: func(*Scope) Node { return btn("a", &a) },
+					},
+					btn("b", &b),
+				},
+			},
+		}}
+	})
+	h.root.Env().set(Environment{OS: OSMacOS})
+	h.commit()
+
+	setFocus := func(r *Ref) {
+		t.Helper()
+		h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: r.n.id})
+		h.commit()
+	}
+
+	// Disabling the scope leaves no enabled stops inside it: MoveFocus does not escape to hud.
+	setFocus(&a)
+	disableScope.Set(true)
+	h.commit()
+	if MoveFocus(root, FocusDirNext, true) {
+		t.Fatal("MoveFocus escaped a disabled FocusScope")
+	}
+	disableScope.Set(false)
+	h.commit()
+
+	// Hiding the scope falls back to the active modal host (root) so navigation reaches hud.
+	setFocus(&a)
+	hideScope.Set(true)
+	h.commit()
+	if !MoveFocus(root, FocusDirNext, true) {
+		t.Fatal("MoveFocus failed after FocusScope became DisplayNone")
+	}
+	if c := command(h.commit(), driver.ItemFocus); c == nil || c.ID != hud.n.id {
+		t.Fatalf("after hiding FocusScope, ItemFocus = %+v, want hud (%d)", c, hud.n.id)
+	}
+	hideScope.Set(false)
+	h.commit()
+
+	// Unmounting the focused item inside the scope clears focus so navigation falls back cleanly.
+	setFocus(&a)
+	removeItem.Set(true)
+	h.commit()
+	if FocusedRef(root) != nil {
+		t.Fatal("unmounting focused item did not clear FocusedRef")
+	}
+	if !MoveFocus(root, FocusDirNext, true) {
+		t.Fatal("MoveFocus failed after focused item unmounted")
+	}
+	if c := command(h.commit(), driver.ItemFocus); c == nil || c.ID != hud.n.id {
+		t.Fatalf("after unmounting focused item, ItemFocus = %+v, want hud (%d)", c, hud.n.id)
+	}
+	removeItem.Set(false)
+	h.commit()
+
+	// Explicit Ref.Focus moves freely out of a FocusScope.
+	setFocus(&b)
+	hud.Focus()
+	if f := FocusedRef(root); f == nil || f.n != hud.n {
+		t.Fatalf("programmatic hud.Focus() from FocusScope: FocusedRef = %v, want hud", f)
+	}
+}

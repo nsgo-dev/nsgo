@@ -215,7 +215,14 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 						}
 					}
 					if triggerEast {
-						if cfg.onBack == nil || !cfg.onBack() {
+						consumed := false
+						if cfg.onBack != nil {
+							consumed = cfg.onBack()
+							if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {
+								return
+							}
+						}
+						if !consumed {
 							core.TriggerBack(child)
 						}
 						if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {

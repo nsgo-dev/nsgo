@@ -75,6 +75,7 @@ func (s *surface) tabFocusScope(e js.Value) {
 		modal = s.covers[n-1].modal
 	}
 	var scope *view
+	ancestorDisabled := false
 	inModal := modal == nil
 	for el := cur.el; el.Truthy(); el = el.Get("parentElement") {
 		if el.Get("inert").Bool() {
@@ -84,10 +85,14 @@ func (s *surface) tabFocusScope(e js.Value) {
 			if v.viewStyle().Hidden {
 				return
 			}
-			if scope == nil && v.viewProps().FocusScope {
+			p := v.viewProps()
+			if scope != nil && p.Disabled {
+				ancestorDisabled = true
+			}
+			if scope == nil && p.FocusScope {
 				scope = v
 			}
-			if modal != nil && v == modal {
+			if modal != nil && (v == modal || p.Topmost) {
 				inModal = true
 				break
 			}
@@ -117,7 +122,7 @@ func (s *surface) tabFocusScope(e js.Value) {
 					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || (!v.input.config.Disabled && !v.input.config.Readonly)) {
 						stops = append(stops, v.inner)
 					}
-				} else if p.FocusStop(v.events) && !p.ElementsHidden {
+				} else if !p.ElementsHidden && (p.FocusStop(v.events) || (v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction())) {
 					stops = append(stops, v.el)
 				}
 			}
@@ -126,7 +131,7 @@ func (s *surface) tabFocusScope(e js.Value) {
 			collect(child, dis)
 		}
 	}
-	collect(scope.el, false)
+	collect(scope.el, ancestorDisabled)
 	e.Call("preventDefault")
 	if len(stops) == 0 {
 		return

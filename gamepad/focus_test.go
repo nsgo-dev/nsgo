@@ -82,3 +82,49 @@ func TestFocusNavigationOptionsBackAndShoulders(t *testing.T) {
 		t.Fatalf("events = %v, want %v", events, want)
 	}
 }
+
+func TestFocusNavigationOnBackCaptureStopsTriggerBack(t *testing.T) {
+	clock := core.NewManualClock(time.Unix(0, 0))
+	var posted []func()
+	root := core.NewRoot(core.RootOptions{
+		Clock: clock,
+		Post:  func(fn func()) { posted = append(posted, fn) },
+	})
+	defer root.Dispose()
+
+	src := &mockSource{
+		pads: []driver.GamepadState{{ID: 0, Name: "Controller"}},
+	}
+	unbind := driver.BindGamepadSource(root, src)
+	defer unbind()
+
+	coreBack := 0
+	root.OnBackPress(func() bool {
+		coreBack++
+		return true
+	})
+
+	var stop func()
+	stop = EnableFocusNavigation(
+		root,
+		WithOnBack(func() bool {
+			stop()
+			return false
+		}),
+	)
+	defer stop()
+
+	src.pads[0].Buttons[ButtonEast] = 1
+	clock.Advance(16 * time.Millisecond)
+	root.RunFrame()
+	for len(posted) > 0 {
+		q := posted
+		posted = nil
+		for _, fn := range q {
+			fn()
+		}
+	}
+	if coreBack != 0 {
+		t.Fatalf("coreBack = %d, want 0 when WithOnBack stopped navigation", coreBack)
+	}
+}

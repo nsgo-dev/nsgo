@@ -108,36 +108,40 @@ func (v *view) isTabStop() bool {
 	return v.focusable()
 }
 
-// focusScopeOf returns the innermost visible FocusScope ancestor of v within the topmost modal (or surface root), or nil when v is not inside one or is outside the topmost modal.
-func (s *surface) focusScopeOf(v *view) *view {
+// focusScopeOf returns the innermost visible FocusScope ancestor of v within the topmost modal (or surface root), along with whether any ancestor above that scope is disabled, or nil when v is not inside one or is outside the topmost modal.
+func (s *surface) focusScopeOf(v *view) (*view, bool) {
 	if v == nil || v.native == 0 {
-		return nil
+		return nil, false
 	}
 	var modal *view
 	if n := len(s.modals); n > 0 {
 		modal = s.modals[n-1]
 	}
 	var scope *view
+	ancestorDisabled := false
 	for p := v; p != nil; p = p.up {
 		if p.native == 0 || objc.Send[bool](p.native, sel("isHidden")) {
-			return nil
+			return nil, false
+		}
+		if scope != nil && p.viewProps().Disabled {
+			ancestorDisabled = true
 		}
 		if scope == nil && p.viewProps().FocusScope {
 			scope = p
 		}
 		if modal != nil && p == modal {
-			return scope
+			return scope, ancestorDisabled
 		}
 	}
 	if modal != nil {
-		return nil
+		return nil, false
 	}
-	return scope
+	return scope, ancestorDisabled
 }
 
 // tabInFocusScope confines Tab and Shift+Tab to the innermost enclosing FocusScope around current when one exists, returning false to leave Tab to AppKit's normal key view loop otherwise.
 func (s *surface) tabInFocusScope(current *view, backward bool) bool {
-	scope := s.focusScopeOf(current)
+	scope, ancestorDisabled := s.focusScopeOf(current)
 	if scope == nil {
 		return false
 	}
@@ -163,7 +167,7 @@ func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 			collect(subs.Send(sel("objectAtIndex:"), i), dis)
 		}
 	}
-	collect(scope.native, false)
+	collect(scope.native, ancestorDisabled)
 	if len(stops) == 0 {
 		return true
 	}
