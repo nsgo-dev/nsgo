@@ -4,8 +4,9 @@ import android.window.BackEvent;
 import android.window.OnBackAnimationCallback;
 
 /**
- * Back on Android 14 and later, loaded only there: the screen back pops
- * follows the predictive back gesture (NsgoView.backStarted).
+ * Back on Android 14 and later, loaded only there: reports predictive back
+ * gesture start, progress, cancel and invoke to NsgoView for built-in previews
+ * and custom BackOptions.OnProgress handlers.
  */
 final class BackGesture implements OnBackAnimationCallback {
     private final NsgoView view;

@@ -558,6 +558,7 @@ type App struct {
 	Quits         int
 	Restarts      int
 	BackUnhandled int
+	backPreview   BackPreview
 	// PopupMenu is the context menu the app shows with PopupMenu, at PopupAt, or a tray icon's menu, with a zero PopupAt; nil once it closed.
 	PopupMenu []MenuItem
 	PopupAt   core.Point

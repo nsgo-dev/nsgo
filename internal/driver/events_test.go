@@ -145,3 +145,19 @@ func TestEventKindBitsUnique(t *testing.T) {
 		t.Errorf("eventMaskEnd-1 = %d, found %d exported maskable EventKind constants", eventMaskEnd-1, maskCount)
 	}
 }
+
+func TestEventBackProgressMergeable(t *testing.T) {
+	if !(Event{Kind: EventBackProgress, Phase: GestureChanged}).Mergeable() {
+		t.Error("EventBackProgress(GestureChanged).Mergeable() = false, want true")
+	}
+	for _, phase := range []GesturePhase{0, GestureBegan, GestureEnded, GestureCancelled} {
+		if (Event{Kind: EventBackProgress, Phase: phase}).Mergeable() {
+			t.Errorf("EventBackProgress(%v).Mergeable() = true, want false", phase)
+		}
+	}
+	for _, kind := range []EventKind{EventBack, EventBackStarted, EventBackCancelled} {
+		if (Event{Kind: kind, Phase: GestureChanged}).Mergeable() {
+			t.Errorf("%s.Mergeable() = true, want false", kind)
+		}
+	}
+}

@@ -165,10 +165,14 @@ const (
 	// back; the engine routes it to the topmost overlay, modal or stack.
 	// With the ID of a screen it is that screen's header's back button or
 	// swipe, which goes to the screen's stack while the screen is on top.
+	// When Phase is GestureEnded (Android 14+ predictive back completion),
+	// Index is BackEdgeLeft or BackEdgeRight and Value is 1.
 	EventBack EventKind = 64 + iota
 	// EventBackStarted says a back gesture began, before its EventBack or
 	// EventBackCancelled: the engine answers with ItemBackPreview and lays
-	// the screen it would uncover out under the one it pops.
+	// the screen it would uncover out under the one it pops. When Phase is
+	// GestureBegan (Android 14+ predictive back), Index is BackEdgeLeft or
+	// BackEdgeRight and Value is the initial normalized progress in [0, 1].
 	EventBackStarted
 	// EventBackCancelled says the back gesture EventBackStarted announced
 	// was given up.
@@ -380,6 +384,19 @@ const (
 	// took, or DragOperationNone when cancelled or dropped where nothing
 	// accepted it. It has no EventMask bit.
 	EventDragValueEnd
+	// EventBackProgress reports a predictive back gesture's progress move on
+	// Android 14 and later: Phase is GestureChanged, Index is BackEdgeLeft
+	// or BackEdgeRight, and Value is the normalized progress in [0, 1]. It
+	// has no EventMask bit.
+	EventBackProgress
+)
+
+// BackEdge values carried in Index of predictive back events
+// (EventBackStarted, EventBackProgress, EventBackCancelled and
+// gesture-finished EventBack).
+const (
+	BackEdgeLeft  = 0
+	BackEdgeRight = 1
 )
 
 // EventScreenSearch Index values.
@@ -563,7 +580,7 @@ func (e Event) Mergeable() bool {
 	switch e.Kind {
 	case EventScroll, EventVirtualScroll, EventProgress, EventMouseMove, EventCaretMove, EventValueDragMove:
 		return true
-	case EventPan, EventPinch, EventRotation, EventTouch:
+	case EventPan, EventPinch, EventRotation, EventTouch, EventBackProgress:
 		return e.Phase == GestureChanged
 	case EventPointerWatch:
 		if p, ok := e.Data.(*PointerEvent); ok && p != nil {

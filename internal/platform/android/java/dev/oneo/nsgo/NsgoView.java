@@ -333,9 +333,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * the animation settling it. backLayers says the two are views of the
      * app's own stack (BackOptions.Preview), which follow the gesture whole.
      */
-    private boolean backGesture, backLayers;
-    /** The back gesture comes from the screen's right edge. */
-    private boolean backFromRight;
+    private final BackProgress backState = new BackProgress();
+    private boolean backLayers;
     /** The scrim over the uncovered layer, which fades with the gesture, and its opacity before it. */
     private Node backScrim;
     private float backScrimAlpha;
@@ -343,7 +342,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private android.view.ViewOutlineProvider backOutline;
     private boolean backClip;
     private float backCorner;
-    private float backProgress, backBase, backBelowBase, backAt;
+    private float backBase, backBelowBase, backAt;
     private Node backScreen, backBelow;
     private int backBelowVisibility;
     private ValueAnimator backMove;
@@ -3602,43 +3601,46 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         backCallback = callback;
     }
 
+    private void emitBackEvent(int kind, int edge, int phase, float progress) {
+        if (!attached || engine == null || !engine.isAlive()) return;
+        event(kind, 0, 0, 0, 0, "", 0, 0, edge, phase, 0, 0, progress, null);
+    }
+
     /**
-     * A predictive back gesture began: the engine answers which screen it
-     * pops (ITEM_BACK_PREVIEW), which then follows the gesture.
+     * A predictive back gesture began: the engine answers which screen or
+     * layers it previews (ITEM_BACK_PREVIEW), or drives a custom OnProgress
+     * handler when ITEM_BACK_PREVIEW names no views.
      */
     void backStarted(float progress, boolean fromRight) {
         if (!inputGate.allowInput()) return;
         // The settling animator still owns the preview until its end listener
         // restores the views and reports any completed pop to the engine.
         if (backMove != null) backMove.end();
-        backGesture = true;
-        backFromRight = fromRight;
-        backProgress = progress;
-        event(Protocol.EVENT_BACK_STARTED, 0, 0, 0, 0, "");
+        backState.start(progress, fromRight, this::emitBackEvent);
     }
 
     void backProgressed(float progress) {
-        if (!inputGate.allowInput() || !backGesture) return;
-        backProgress = progress;
-        if (backScreen != null) placeBack(backDrag(progress));
+        if (!inputGate.allowInput()) return;
+        if (!backState.move(progress, backScreen != null, this::emitBackEvent)) return;
+        if (backScreen != null) placeBack(backDrag(backState.progress));
     }
 
     void backCancelled() {
-        if (!inputGate.allowInput() || !backGesture) return;
-        backGesture = false;
+        if (!inputGate.allowInput()) return;
+        if (!backState.cancel(this::emitBackEvent)) return;
         if (backScreen != null) settleBack(false);
-        event(Protocol.EVENT_BACK_CANCELLED, 0, 0, 0, 0, "");
     }
 
-    /** The gesture went through: the screen leaves, then the engine pops it. */
+    /** The gesture went through: the screen leaves, or the engine receives the finished gesture / back press. */
     void backInvoked() {
         if (!inputGate.allowInput()) return;
         // A button press can invoke back without starting a gesture.
         if (backMove != null) backMove.end();
-        backGesture = false;
-        if (backScreen != null) {
+        boolean hasPreview = backScreen != null;
+        boolean fromGesture = backState.invoke(hasPreview, this::emitBackEvent);
+        if (hasPreview) {
             settleBack(true);
-        } else {
+        } else if (!fromGesture) {
             back();
         }
     }
@@ -3653,7 +3655,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * which slides from where it lies back to its place as n goes.
      */
     private void previewLayers(Node n, Node below, Node scrim) {
-        if (!backGesture || n == null || below == null || backScreen != null || backMove != null) return;
+        if (!backState.active || n == null || below == null || backScreen != null || backMove != null) return;
         backLayers = true;
         backScreen = n;
         backBelow = below;
@@ -3670,12 +3672,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
         });
         n.view.setClipToOutline(true);
-        placeBack(backDrag(backProgress));
+        placeBack(backDrag(backState.progress));
     }
 
     /** Answers backStarted with screen n, or null when back goes elsewhere first. */
     private void previewBack(Node n) {
-        if (!backGesture || n == null || n.view.getParent() == null || backScreen != null || backMove != null) return;
+        if (!backState.active || n == null || n.view.getParent() == null || backScreen != null || backMove != null) return;
         ViewGroup up = (ViewGroup) n.view.getParent();
         Node below = null;
         for (int i = up.indexOfChild(n.view) - 1; i >= 0 && below == null; i--) {
@@ -3696,7 +3698,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             backBelowVisibility = below.view.getVisibility();
             below.view.setVisibility(VISIBLE);
         }
-        placeBack(backDrag(backProgress));
+        placeBack(backDrag(backState.progress));
     }
 
     /** Moves the screen a fraction t of the way off, and the one below from a quarter of the way in. */
@@ -3738,7 +3740,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** How far layer v leans in a back gesture, away from the edge it comes from. */
     private float backLean(View v) {
         float reach = Math.max(v.getWidth() / 20f - 8 * density, 0);
-        return backFromRight ? -reach : reach;
+        return backState.fromRight ? -reach : reach;
     }
 
     /**
@@ -3865,6 +3867,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void unregisterBack() {
+        if (backState.cancel(this::emitBackEvent) && backScreen != null) {
+            settleBack(false);
+        }
         if (backCallback == null || Build.VERSION.SDK_INT < 33) return;
         OnBackInvokedDispatcher dispatcher = (OnBackInvokedDispatcher) backDispatcher;
         dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);

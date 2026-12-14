@@ -1508,6 +1508,8 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemBlockNative:
 			// The touch responder keeps native drags from starting.
 			a.blocked = it.ID != 0
+		case driver.ItemBackPreview:
+			a.backPreview = BackPreview{Moving: it.ID, Uncovered: it.Uncovered, Scrim: it.Scrim}
 		case driver.ItemBackUnhandled:
 			a.BackUnhandled++
 		case driver.ItemDismissKeyboard:

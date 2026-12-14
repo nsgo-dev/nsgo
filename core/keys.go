@@ -445,6 +445,7 @@ type backHandler struct {
 	fn            func() bool
 	preview       func() (moving, uncovered, scrim *Ref)
 	previewed     func()
+	onProgress    func(BackProgress)
 	takes         func() bool
 }
 
@@ -532,6 +533,69 @@ func (t *Tree) focusKeys() bool {
 // OnBackPress runs fn when back is pressed (Escape, the back button or gesture, the browser's back) while the current owner lives and the user can see what it shows, as for OnKey: after the overlays and modals, which take it first, and before the navigation stacks, the newest handler first. fn returns true to take it; when none does, the top stack pops, else the platform goes back itself.
 func (cx *Scope) OnBackPress(fn func() bool) { cx.OnBackPressWith(fn, BackOptions{}) }
 
+// BackEdge is the screen edge a predictive back gesture started from.
+type BackEdge uint8
+
+const (
+	// BackEdgeLeft is the left screen edge.
+	BackEdgeLeft BackEdge = iota
+	// BackEdgeRight is the right screen edge.
+	BackEdgeRight
+)
+
+// String names the edge for logs and diagnostics.
+func (e BackEdge) String() string {
+	switch e {
+	case BackEdgeLeft:
+		return "left"
+	case BackEdgeRight:
+		return "right"
+	default:
+		return "unknown"
+	}
+}
+
+// BackGesturePhase is where a predictive back gesture is in its course.
+type BackGesturePhase uint8
+
+const (
+	// BackGestureStart is the gesture beginning from a screen edge.
+	BackGestureStart BackGesturePhase = iota + 1
+	// BackGestureMove is the user dragging forward or back during the gesture.
+	BackGestureMove
+	// BackGestureCancel is the user giving up the gesture; back is not dispatched.
+	BackGestureCancel
+	// BackGestureFinish is the gesture committing, immediately before one back action runs.
+	BackGestureFinish
+)
+
+// String names the phase for logs and diagnostics.
+func (p BackGesturePhase) String() string {
+	switch p {
+	case BackGestureStart:
+		return "start"
+	case BackGestureMove:
+		return "move"
+	case BackGestureCancel:
+		return "cancel"
+	case BackGestureFinish:
+		return "finish"
+	default:
+		return "unknown"
+	}
+}
+
+// BackProgress is one update of a predictive back gesture on Android 14 and later.
+type BackProgress struct {
+	// Edge is the screen edge where the gesture started (BackEdgeLeft or
+	// BackEdgeRight), preserved throughout the gesture.
+	Edge BackEdge
+	// Progress is the normalized gesture progress in [0, 1].
+	Progress float32
+	// Phase is start, move, cancel or finish.
+	Phase BackGesturePhase
+}
+
 // BackOptions are how a back handler of OnBackPressWith takes back.
 type BackOptions struct {
 	// Preview, when set, names what a predictive back gesture (Android 14
@@ -553,6 +617,16 @@ type BackOptions struct {
 	// gives the other two the looks the gesture left them in. It must be set
 	// with Preview.
 	Previewed func()
+	// OnProgress, when set, receives predictive back gesture updates
+	// (Android 14 and later) while the handler owns the gesture: start,
+	// move, cancel and finish, with the starting edge and normalized
+	// progress in [0, 1]. While OnProgress owns the gesture, the app drives
+	// its own preview and no built-in page or navigation stack preview runs.
+	// Cancellation delivers BackGestureCancel without dispatching back;
+	// completion delivers BackGestureFinish followed by one back action.
+	// Back buttons and older Android versions keep their normal one-step
+	// behavior without calling OnProgress. Cannot be set with Preview.
+	OnProgress func(BackProgress)
 	// Takes, when set, says whether the handler takes back now: where it
 	// says no and nothing else would, Android leaves back to the system,
 	// which previews its way out of the app. Without it the handler is
@@ -570,9 +644,20 @@ func (cx *Scope) OnBackPressWith(fn func() bool, opts BackOptions) {
 	if (opts.Preview == nil) != (opts.Previewed == nil) {
 		panic("core: BackOptions needs Preview and Previewed together")
 	}
-	b := &backHandler{owner: owner, within: confinement(owner), fn: fn, preview: opts.Preview, previewed: opts.Previewed, takes: opts.Takes}
+	if opts.Preview != nil && opts.OnProgress != nil {
+		panic("core: BackOptions cannot set both Preview and OnProgress")
+	}
+	b := &backHandler{owner: owner, within: confinement(owner), fn: fn, preview: opts.Preview, previewed: opts.Previewed, onProgress: opts.OnProgress, takes: opts.Takes}
 	t.backs = append(t.backs, b)
-	b.owner.addCleanup(func() { t.backs = slices.DeleteFunc(t.backs, func(o *backHandler) bool { return o == b }) })
+	b.owner.addCleanup(func() {
+		t.backs = slices.DeleteFunc(t.backs, func(o *backHandler) bool { return o == b })
+		if t.previewing == b {
+			t.previewing, t.previewed = nil, 0
+		}
+		if t.backProgress == b {
+			t.backProgress, t.backEdge = nil, 0
+		}
+	})
 }
 
 // ExitApp is the core's part of mobile.ExitApp, which apps use: it

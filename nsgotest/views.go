@@ -99,6 +99,9 @@ const (
 	EventLoadEnd               = driver.EventLoadEnd
 	EventPressOutside          = driver.EventPressOutside
 	EventBack                  = driver.EventBack
+	EventBackStarted           = driver.EventBackStarted
+	EventBackProgress          = driver.EventBackProgress
+	EventBackCancelled         = driver.EventBackCancelled
 	EventAlert                 = driver.EventAlert
 	EventClipboard             = driver.EventClipboard
 	EventContextMenu           = driver.EventContextMenu

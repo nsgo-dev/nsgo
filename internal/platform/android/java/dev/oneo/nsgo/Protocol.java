@@ -1027,6 +1027,11 @@ final class Protocol {
     static final int EVENT_SHARED = 119;
     static final int EVENT_EDIT_ACTION = 123;
     static final int EVENT_SCREEN_SEARCH = 139;
+    static final int EVENT_BACK_PROGRESS = 145;
+
+    // Starting edge carried in Index of predictive back events, as driver.BackEdge*.
+    static final int BACK_EDGE_LEFT = 0;
+    static final int BACK_EDGE_RIGHT = 1;
 
     // Actions carried in EVENT_SCREEN_SEARCH's index, as driver's ScreenSearch* constants.
     static final int SCREEN_SEARCH_CHANGE = 0;

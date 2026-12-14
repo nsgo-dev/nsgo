@@ -333,6 +333,17 @@ func (s *Surface) Back() {
 	s.open().Back()
 }
 
+// StartBack delegates to App.StartBack in this surface.
+func (s *Surface) StartBack(edge core.BackEdge, progress float32) *BackGesture {
+	s.app.t.Helper()
+	return s.open().StartBack(edge, progress)
+}
+
+// BackPreview delegates to App.BackPreview in this surface.
+func (s *Surface) BackPreview() BackPreview {
+	return s.open().BackPreview()
+}
+
 // HeaderBack delegates to App.HeaderBack in this surface.
 func (s *Surface) HeaderBack(selector string) {
 	s.app.t.Helper()
