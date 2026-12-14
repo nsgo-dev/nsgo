@@ -180,7 +180,7 @@ func (*window) EnableVideo() {
 			}
 		},
 		barAt: func(w *window, x, y int32) bool {
-			vd, _, _ := w.barAt(x, y)
+			vd, _, _, _, _ := w.barAt(x, y)
 			return vd != nil
 		},
 		heldButton: func(w *window, button int, down bool) bool {
@@ -196,13 +196,13 @@ func (*window) EnableVideo() {
 			return true
 		},
 		pressAt: func(w *window, x, y int32) bool {
-			vd, lx, _ := w.barAt(x, y)
+			vd, lx, ly, bw, bh := w.barAt(x, y)
 			if vd == nil {
 				return false
 			}
 			w.barVideo = vd
 			setCapture.Call(w.hwnd)
-			vd.press(lx, float32(vd.v.frame.Size.Width))
+			vd.press(lx, ly, bw, bh)
 			return true
 		},
 		drag: func(w *window, x, y int32) bool {
@@ -210,7 +210,8 @@ func (*window) EnableVideo() {
 			if vd == nil {
 				return false
 			}
-			vd.drag(float32(vd.v.surfacePoint(w.point(x, y)).X), float32(vd.v.frame.Size.Width))
+			_, lx, _, bw, _ := w.barAt(x, y)
+			vd.drag(lx, bw)
 			return true
 		},
 		captureLost: func(w *window) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
 )
 
 // TestCursorAtTakesASpansCursorAheadOfItsText finds a span's cursor over its characters, the text's own over the others, and none off the text.
@@ -86,11 +87,11 @@ func TestVideoControlBarKeepsArrowCursor(t *testing.T) {
 	root.children = []*view{web, vid}
 	w.root, w.views = 1, []*view{nil, root, web, vid}
 
-	x := int32(videoButton / 2)
-	y := int32(frame.Size.Height - videoBar/2)
-	gotVid, lx, _ := w.barAt(x, y)
-	if gotVid != vd || lx >= videoButton {
-		t.Fatalf("barAt(%d, %d) = (%v, %v), want video play button (lx < %v)", x, y, gotVid, lx, videoButton)
+	x := int32(videoplay.BarPad + videoplay.PlaySize/2)
+	y := int32(frame.Size.Height - videoplay.BarHeight/2)
+	gotVid, lx, ly, bw, bh := w.barAt(x, y)
+	if gotVid != vd || videoplay.Hit(lx, ly, bw, bh) != videoplay.ZonePlay {
+		t.Fatalf("barAt(%d, %d) = (%v, %v) hit %v, want video play button (ZonePlay)", x, y, gotVid, lx, videoplay.Hit(lx, ly, bw, bh))
 	}
 	if w.hostedCursorAt(x, y) {
 		t.Fatalf("hostedCursorAt(%d, %d) = true over video play button, want false so the arrow stays", x, y)

@@ -601,6 +601,7 @@ func (w *window) frame() {
 			f := frameOf(root)
 			p.draw(root, identity, f.Origin.X, f.Origin.Y)
 		}
+		p.drawFullscreenVideo(size)
 		p.drawScanner(size)
 		p.drawAlert(size)
 		p.drawCaptionButtons(client.Right)

@@ -610,6 +610,10 @@ type window struct {
 	rawWeb, hoverWeb *webView
 	touchWebs        map[uint32]*webView
 	barVideo         *video
+	// fullscreenVideo is the video covering the whole window: its picture
+	// and control bar are drawn over everything and the pointer belongs
+	// to its bar until it leaves fullscreen. nil otherwise.
+	fullscreenVideo *video
 
 	// The gestures in progress.
 	pan                            *pan
@@ -3658,6 +3662,13 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmKeyDown:
 		if !repeated(lParam) {
 			w.modifierKey(wParam)
+		}
+		// A fullscreen video's keys: Escape leaves fullscreen before the
+		// page's keys see it.
+		if wParam == vkEscape && !repeated(lParam) && w.fullscreenVideo != nil {
+			w.fullscreenVideo.setFullscreen(false)
+			w.skipChar = true
+			return 0
 		}
 		// The host's loop translated the key before it came here; Run's
 		// loop asks the shortcuts first.
