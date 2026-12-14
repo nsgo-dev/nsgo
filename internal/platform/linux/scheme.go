@@ -23,7 +23,7 @@ const schemeCSS = `
 #%[1]s popover > contents, #%[1]s popover > arrow { background-color: %[2]s; color: %[3]s; }
 #%[1]s popover modelbutton:hover { background-color: alpha(%[3]s, 0.08); }
 #%[1]s text, #%[1]s entry { caret-color: %[3]s; }
-#%[1]s text selection, #%[1]s entry selection { background-color: alpha(#3584e4, 0.5); color: %[3]s; }
+#%[1]s text selection, #%[1]s entry selection { background-color: alpha(%[4]s, 0.5); color: %[3]s; }
 #%[1]s scrollbar slider { background-color: alpha(%[3]s, 0.4); }
 `
 
@@ -53,7 +53,7 @@ func (w *window) scopeAppearance(shown driver.Appearance) {
 		popover, fg = "#383838", "#ffffff"
 	}
 	w.schemeProvider = gtkCssProviderNew()
-	gtkCssProviderLoadFromString(w.schemeProvider, cstr(fmt.Sprintf(schemeCSS, w.surfaceName, popover, fg)))
+	gtkCssProviderLoadFromString(w.schemeProvider, cstr(fmt.Sprintf(schemeCSS, w.surfaceName, popover, fg, schemeSelectionHex(w.env.AccentColor))))
 	// Above the theme, below each field's own style.
 	gtkStyleContextAddForDisplay(display, w.schemeProvider, 700)
 }

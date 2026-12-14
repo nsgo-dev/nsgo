@@ -1561,7 +1561,8 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 			}
 		}
 	}
-	appearance := apple.GoString(appearanceView.Send(sel("effectiveAppearance")).Send(sel("name")))
+	effectiveAppearance := appearanceView.Send(sel("effectiveAppearance"))
+	appearance := apple.GoString(effectiveAppearance.Send(sel("name")))
 	currentScreen := s.window.Send(sel("screen"))
 	if currentScreen == 0 {
 		currentScreen = objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
@@ -1648,6 +1649,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		HardwareConcurrency:       hardwareConcurrency,
 		DeviceMemoryGB:            deviceMemoryGB,
 		Dark:                      strings.Contains(appearance, "Dark"),
+		AccentColor:               systemAccentColor(effectiveAppearance),
 		FontScale:                 1,
 		ReduceMotion:              objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
 		IncreaseContrast:          objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
@@ -1984,6 +1986,7 @@ func observeApp() {
 		apple.Global(appKitPath, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"), refresh)
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
+	apple.Observe(center, apple.Global(appKitPath, "NSSystemColorsDidChangeNotification"), refresh)
 	apple.ObserveProcessPower(func() { refresh(0) })
 	apple.ObserveMediaAccessibility(func() { refresh(0) })
 	apple.ObserveMemoryPressure(func(level driver.MemoryPressure) {

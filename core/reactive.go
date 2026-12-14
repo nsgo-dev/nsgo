@@ -482,8 +482,12 @@ type runtime struct {
 	// pointerWatchers hear global pointer events across other apps (Scope.WatchPointer).
 	pointerWatchers []*pointerWatcher
 	pointerWatchOn  bool
-	// theme is DefaultTheme's, made on first use; subtreeTheme and subtreeAppearance say whether any scope has forced one.
-	theme *Theme
+	// theme is DefaultTheme's, made on first use; accentTheme caches DefaultTheme
+	// derived for accentColor; subtreeTheme and subtreeAppearance say whether any
+	// scope has forced one.
+	theme       *Theme
+	accentColor Color
+	accentTheme *Theme
 	// dynamicThemes are the themes asking for dynamic colors in dynamicColors, by the theme set (Scope.Theme).
 	dynamicThemes     map[*Theme]*Theme
 	dynamicColors     DynamicColors

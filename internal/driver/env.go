@@ -60,6 +60,8 @@ type Environment struct {
 	KeyboardHeight   Points
 	KeyboardDuration time.Duration
 	Dark             bool
+	// AccentColor is the system's accent color, or 0 where the platform reports none (core.Env.AccentColor).
+	AccentColor Color
 	// DynamicColors is the system's color scheme taken from the wallpaper, nil where the device has none (core.Env.DynamicColors).
 	DynamicColors *DynamicColors
 	// FontScale multiplies text sizes, as the user's text size setting
@@ -519,6 +521,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
 		e.Dark == other.Dark &&
+		e.AccentColor == other.AccentColor &&
 		sameDynamicColors(e.DynamicColors, other.DynamicColors) &&
 		e.FontScale == other.FontScale &&
 		e.ReduceMotion == other.ReduceMotion &&

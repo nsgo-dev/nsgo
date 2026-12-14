@@ -176,6 +176,7 @@ const (
 	wmMouseWheel          = 0x020A
 	wmMouseHWheel         = 0x020E
 	wmAppCommand          = 0x0319     // what DefWindowProc makes of XBUTTON1 and back keys
+	wmDwmColorChanged     = 0x0320     // WM_DWMCOLORIZATIONCOLORCHANGED
 	wmApply               = 0x8000 + 1 // WM_APP + 1: batches are queued
 	wmRun                 = 0x8000 + 2 // functions are queued
 	wmAlert               = 0x8000 + 3 // alerts are queued
@@ -3361,6 +3362,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if isTimeZoneSettingChange(lParam) {
 			refreshTimeZone()
 		}
+		w.updateEnvironment()
+	case wmDwmColorChanged:
 		w.updateEnvironment()
 	case wmTimeChange:
 		refreshTimeZone()

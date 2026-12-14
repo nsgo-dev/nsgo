@@ -28,7 +28,7 @@ func TestEmbeddedViewCloseReleasesRegistrations(t *testing.T) {
 				return
 			}
 			w, surface := v.w, v.Handle()
-			settings, contrast := slices.Clone(w.settingsHandlers), w.contrastHandler
+			settings, contrast, accent := slices.Clone(w.settingsHandlers), w.contrastHandler, w.accentHandler
 			if len(settings) == 0 || windowOf(w.handle) != w {
 				t.Error("the embedded view did not register its settings and handle")
 			}
@@ -46,6 +46,9 @@ func TestEmbeddedViewCloseReleasesRegistrations(t *testing.T) {
 			}
 			if contrast != 0 && connected(gnomeA11ySettingsForWatch(), contrast) != 0 {
 				t.Errorf("iteration %d: the contrast handler remains connected", i)
+			}
+			if accent != 0 && connected(gnomeAccentSettingsForWatch(), accent) != 0 {
+				t.Errorf("iteration %d: the accent handler remains connected", i)
 			}
 			if w.schemeProvider != 0 || v.Handle() != 0 {
 				t.Errorf("iteration %d: the closed view retains its scoped style or native handle", i)

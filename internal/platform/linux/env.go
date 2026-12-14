@@ -226,6 +226,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		HardwareConcurrency:     hardwareConcurrency,
 		DeviceMemoryGB:          deviceMemoryGB,
 		Dark:                    dark,
+		AccentColor:             systemAccentColor(),
 		FontScale:               fontScale,
 		ReduceMotion:            reduce,
 		IncreaseContrast:        contrast,
@@ -737,7 +738,20 @@ func (w *window) updateEnvironment() {
 		return
 	}
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
+	selectionLookChanged := env.AccentColor != w.env.AccentColor || env.Dark != w.env.Dark
 	w.env = env
+	if selectionLookChanged {
+		for _, v := range w.selected {
+			if !v.deleted && v.widget != 0 {
+				gtkWidgetQueueDraw(v.widget)
+			}
+		}
+		if w.embedded && w.scoped != driver.AppearanceSystem {
+			shown := w.scoped
+			w.scoped = driver.AppearanceSystem
+			w.scopeAppearance(shown)
+		}
+	}
 	if w.engine != nil {
 		w.engine.SetEnvironment(env)
 	}
@@ -896,12 +910,14 @@ var (
 	gSettingsMu                     sync.Mutex
 	gSettingsSchemaSourceGetDefault func() uintptr
 	gSettingsSchemaSourceLookup     func(uintptr, *byte, int32) uintptr
+	gSettingsSchemaHasKey           func(uintptr, *byte) int32
 	gSettingsSchemaUnref            func(uintptr)
 	gSettingsNew                    func(*byte) uintptr
 	gSettingsGetString              func(uintptr, *byte) uintptr
 	gSettingsGetBoolean             func(uintptr, *byte) int32
 	gnomeSettingsReady              bool
 	gnomeSettings                   uintptr
+	gnomeHasAccentKey               bool
 	gnomeA11yReady                  bool
 	gnomeA11ySettings               uintptr
 	gnomeWMLayoutReady              bool
@@ -917,6 +933,7 @@ func bindGSettings() {
 	}
 	tryBindSyscall(&gSettingsSchemaSourceGetDefault, gioLib, "g_settings_schema_source_get_default")
 	tryBindSyscall(&gSettingsSchemaSourceLookup, gioLib, "g_settings_schema_source_lookup")
+	tryBindSyscall(&gSettingsSchemaHasKey, gioLib, "g_settings_schema_has_key")
 	tryBindSyscall(&gSettingsSchemaUnref, gioLib, "g_settings_schema_unref")
 	tryBindSyscall(&gSettingsNew, gioLib, "g_settings_new")
 	tryBindSyscall(&gSettingsGetString, gioLib, "g_settings_get_string")
@@ -965,15 +982,37 @@ func openGSettingsLocked(schema string) uintptr {
 	return gSettingsNew(cstr(schema))
 }
 
+// openGnomeInterfaceSettingsLocked opens org.gnome.desktop.interface once when
+// installed and checks whether its schema defines accent-color (GNOME 47+) so
+// older releases never abort when reading or watching it. Caller holds gSettingsMu.
+func openGnomeInterfaceSettingsLocked() {
+	if gnomeSettingsReady || gSettingsSchemaSourceGetDefault == nil || gSettingsSchemaSourceLookup == nil || gSettingsNew == nil {
+		return
+	}
+	gnomeSettingsReady = true
+	src := gSettingsSchemaSourceGetDefault()
+	if src == 0 {
+		return
+	}
+	found := gSettingsSchemaSourceLookup(src, cstr("org.gnome.desktop.interface"), 1)
+	if found == 0 {
+		return
+	}
+	if gSettingsSchemaHasKey != nil {
+		gnomeHasAccentKey = gSettingsSchemaHasKey(found, cstr("accent-color")) != 0
+	}
+	if gSettingsSchemaUnref != nil {
+		gSettingsSchemaUnref(found)
+	}
+	gnomeSettings = gSettingsNew(cstr("org.gnome.desktop.interface"))
+}
+
 // gnomeClockFormat is GNOME's clock-format setting, "" where its schema
 // is not installed.
 func gnomeClockFormat() string {
 	bindGSettings()
 	gSettingsMu.Lock()
-	if !gnomeSettingsReady && gSettingsSchemaSourceGetDefault != nil {
-		gnomeSettingsReady = true
-		gnomeSettings = openGSettingsLocked("org.gnome.desktop.interface")
-	}
+	openGnomeInterfaceSettingsLocked()
 	settings := gnomeSettings
 	getString := gSettingsGetString
 	gSettingsMu.Unlock()
@@ -986,6 +1025,39 @@ func gnomeClockFormat() string {
 		gFree(p)
 	}
 	return s
+}
+
+// gnomeAccentColor reads GNOME 47+'s org.gnome.desktop.interface accent-color
+// setting, returning 0 where the schema or key is absent or unknown.
+func gnomeAccentColor() driver.Color {
+	bindGSettings()
+	gSettingsMu.Lock()
+	openGnomeInterfaceSettingsLocked()
+	settings := gnomeSettings
+	hasKey := gnomeHasAccentKey
+	getString := gSettingsGetString
+	gSettingsMu.Unlock()
+	if settings == 0 || !hasKey || getString == nil {
+		return 0
+	}
+	p := getString(settings, cstr("accent-color"))
+	s := goString(p)
+	if p != 0 {
+		gFree(p)
+	}
+	return gnomeNamedAccent(s)
+}
+
+func gnomeAccentSettingsForWatch() uintptr {
+	gnomeAccentColor()
+	gSettingsMu.Lock()
+	settings := gnomeSettings
+	hasKey := gnomeHasAccentKey
+	gSettingsMu.Unlock()
+	if !hasKey {
+		return 0
+	}
+	return settings
 }
 
 // gnomeHighContrast reads GNOME's optional accessibility setting without linking to GSettings at build time. Other GTK desktops use their theme name, handled by environment.

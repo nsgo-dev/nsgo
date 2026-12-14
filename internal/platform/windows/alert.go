@@ -242,8 +242,10 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 
 // accentColor is the system's accent, the default button's fill.
 func accentColor() driver.Color {
-	abgr := regDWORD(`Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`, "AccentColorMenu", 0xffb85f00)
-	return driver.RGB(abgr&0xff<<16 | abgr>>8&0xff<<8 | abgr>>16&0xff)
+	if c := systemAccentColor(); c != 0 {
+		return c
+	}
+	return driver.RGB(0x005fb8)
 }
 
 // drawAlert draws the alert showing over the views.

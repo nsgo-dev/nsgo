@@ -64,6 +64,9 @@ func TestEnvironmentReportsThatAffectResolutionStayFull(t *testing.T) {
 	if !environmentNeedsFullRound(Environment{}, Environment{Dark: true}) {
 		t.Fatal("dark mode did not request a full resolve")
 	}
+	if !environmentNeedsFullRound(Environment{}, Environment{AccentColor: RGB(0xed5b00)}) {
+		t.Fatal("system accent color did not request a full resolve")
+	}
 	if environmentNeedsFullRound(Environment{}, Environment{WindowFrame: WindowFrame{X: 1}}) {
 		t.Fatal("window frame requested a full resolve")
 	}

@@ -234,6 +234,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		HardwareConcurrency:     hardwareConcurrency,
 		DeviceMemoryGB:          deviceMemoryGB,
 		Dark:                    windowsThemeDark(w.kind, regDWORD),
+		AccentColor:             systemAccentColor(),
 		FontScale:               float32(regDWORD(`Software\Microsoft\Accessibility`, "TextScaleFactor", 100)) / 100,
 		ReduceMotion:            !systemFlag(spiGetClientAreaAnimation, true),
 		IncreaseContrast:        highContrastEnabled(),
@@ -628,8 +629,16 @@ func (w *window) updateEnvironment() {
 	}
 	w.devFrame.changed(w)
 	dark := w.shownDark()
+	accentChanged := env.AccentColor != w.env.AccentColor
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	w.env = env
+	if accentChanged {
+		for _, v := range w.selected {
+			if !v.deleted && v.selEnd > v.selStart {
+				w.redrawView(v)
+			}
+		}
+	}
 	if w.shownDark() != dark {
 		w.applyCaption()
 		w.refreshMaterial()
@@ -674,6 +683,39 @@ func (w *window) applyCaption() {
 	dwmSetWindowAttribute.Call(w.hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&l.text)), 4)
 }
 
+// systemAccentColor reads the user's Windows accent color from the registry,
+// returning 0 when neither AccentColorMenu nor DWM\AccentColor is present.
+func systemAccentColor() driver.Color {
+	if abgr, ok := regDWORDOK(`Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`, "AccentColorMenu"); ok {
+		return windowsAccentFromABGR(abgr)
+	}
+	if abgr, ok := regDWORDOK(`Software\Microsoft\Windows\DWM`, "AccentColor"); ok {
+		return windowsAccentFromABGR(abgr)
+	}
+	return 0
+}
+
+// regDWORDOK reads a DWORD under HKEY_CURRENT_USER and reports whether it existed.
+func regDWORDOK(path, name string) (uint32, bool) {
+	return regDWORDInOK(syscall.HKEY_CURRENT_USER, path, name)
+}
+
+// regDWORDInOK reads a DWORD under root and reports whether it existed.
+func regDWORDInOK(root syscall.Handle, path, name string) (uint32, bool) {
+	var key syscall.Handle
+	if syscall.RegOpenKeyEx(root, wide(path), 0, syscall.KEY_READ, &key) != nil {
+		return 0, false
+	}
+	defer syscall.RegCloseKey(key)
+	var value, kind uint32
+	size := uint32(unsafe.Sizeof(value))
+	if syscall.RegQueryValueEx(key, wide(name), nil, &kind, (*byte)(unsafe.Pointer(&value)), &size) != nil ||
+		kind != syscall.REG_DWORD {
+		return 0, false
+	}
+	return value, true
+}
+
 // regDWORD reads a DWORD under HKEY_CURRENT_USER, or returns fallback.
 func regDWORD(path, name string, fallback uint32) uint32 {
 	return regDWORDIn(syscall.HKEY_CURRENT_USER, path, name, fallback)
@@ -681,18 +723,10 @@ func regDWORD(path, name string, fallback uint32) uint32 {
 
 // regDWORDIn reads a DWORD under root, or returns fallback.
 func regDWORDIn(root syscall.Handle, path, name string, fallback uint32) uint32 {
-	var key syscall.Handle
-	if syscall.RegOpenKeyEx(root, wide(path), 0, syscall.KEY_READ, &key) != nil {
-		return fallback
+	if v, ok := regDWORDInOK(root, path, name); ok {
+		return v
 	}
-	defer syscall.RegCloseKey(key)
-	var value, kind uint32
-	size := uint32(unsafe.Sizeof(value))
-	if syscall.RegQueryValueEx(key, wide(name), nil, &kind, (*byte)(unsafe.Pointer(&value)), &size) != nil ||
-		kind != syscall.REG_DWORD {
-		return fallback
-	}
-	return value
+	return fallback
 }
 
 // systemFlag reads a BOOL system parameter, or returns fallback.

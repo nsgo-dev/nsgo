@@ -529,8 +529,9 @@ func (cx *Scope) SetSubtreeAppearance(a Appearance) {
 }
 
 // Theme returns the theme of cx's subtree: the nearest SetTheme's, else
-// DefaultTheme. Host tokens reach its colors through Palette. A binding
-// that reads it runs again when it changes.
+// DefaultTheme (adopting Env.AccentColor when the platform reports one). Host
+// tokens reach its colors through Palette. A binding that reads it runs again
+// when it changes.
 func (cx *Scope) Theme() *Theme {
 	for s := cx.current(); s != nil; s = s.parent {
 		if sig, ok := s.values[scopeTheme{}].(*Signal[*Theme]); ok {
@@ -539,7 +540,24 @@ func (cx *Scope) Theme() *Theme {
 			}
 		}
 	}
-	return cx.rt.defaultTheme()
+	return cx.systemDefaultTheme()
+}
+
+// systemDefaultTheme returns DefaultTheme, with its accent family derived from
+// the environment's system accent color when the platform reports one. Reading
+// Env.AccentColor tracks live system accent changes.
+func (cx *Scope) systemDefaultTheme() *Theme {
+	accent := cx.Env().AccentColor()
+	if accent == 0 {
+		return cx.rt.defaultTheme()
+	}
+	rt := cx.rt
+	if rt.accentTheme != nil && rt.accentColor == accent {
+		return rt.accentTheme
+	}
+	t := rt.defaultTheme().withSystemAccent(accent)
+	rt.accentColor, rt.accentTheme = accent, t
+	return t
 }
 
 // dynamicTheme is t in the system's dynamic colors if it asks for them

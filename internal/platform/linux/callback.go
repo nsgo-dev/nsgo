@@ -93,6 +93,8 @@ var (
 	cbVideoProgress        uintptr
 
 	cbSettingsChanged       uintptr
+	cbAccentChanged         uintptr
+	cbPortalAccentChanged   uintptr
 	cbDisplaysChanged       uintptr
 	cbCurrentDisplayChanged uintptr
 	cbMenuActivate          uintptr
@@ -177,6 +179,8 @@ func init() {
 	cbRangeSetCurrentValue = newCallback(rangeSetCurrentValueCallback)
 
 	cbSettingsChanged = newCallback(settingsChangedCallback)
+	cbAccentChanged = newCallback(accentChangedCallback)
+	cbPortalAccentChanged = newCallback(portalAccentChangedCallback)
 	cbDisplaysChanged = newCallback(displaysChangedCallback)
 	cbCurrentDisplayChanged = newCallback(currentDisplayChangedCallback)
 	cbMenuActivate = newCallback(menuActivateCallback)

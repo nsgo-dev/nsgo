@@ -194,6 +194,8 @@ type window struct {
 	settingsHandlers []uint64
 	// contrastHandler is the handler on GNOME's accessibility settings, which are not GTK's.
 	contrastHandler uint64
+	// accentHandler is the handler on GNOME 47+'s interface accent-color setting.
+	accentHandler uint64
 	// wmLayoutHandler is the handler on GNOME's wm.preferences button-layout setting, which is not GTK's.
 	wmLayoutHandler uint64
 	// compositedHandler is the handler on the display's composited property, which outlives the window.
@@ -1039,6 +1041,7 @@ func (w *window) createWindow(opts Options) {
 // app's lifecycle change.
 func (w *window) setupSettings() {
 	followPowerProfiles()
+	followPortalAccent()
 	if !w.watchingTimeZone {
 		w.watchingTimeZone = true
 		acquireTimeZoneWatcher()
@@ -1053,6 +1056,9 @@ func (w *window) setupSettings() {
 	}
 	if settings := gnomeA11ySettingsForWatch(); settings != 0 {
 		w.contrastHandler = gSignalConnect(settings, "changed::high-contrast", cbSettingsChanged, w.handle)
+	}
+	if settings := gnomeAccentSettingsForWatch(); settings != 0 {
+		w.accentHandler = gSignalConnect(settings, "changed::accent-color", cbAccentChanged, w.handle)
 	}
 	if !w.embedded {
 		if settings := gnomeWMLayoutSettingsForWatch(); settings != 0 {
@@ -1501,6 +1507,10 @@ func (w *window) releaseSurface() {
 	if w.contrastHandler != 0 {
 		gSignalHandlerDisconnect(gnomeA11ySettingsForWatch(), w.contrastHandler)
 		w.contrastHandler = 0
+	}
+	if w.accentHandler != 0 {
+		gSignalHandlerDisconnect(gnomeAccentSettingsForWatch(), w.accentHandler)
+		w.accentHandler = 0
 	}
 	if w.wmLayoutHandler != 0 {
 		gSignalHandlerDisconnect(gnomeWMLayoutSettingsForWatch(), w.wmLayoutHandler)

@@ -14,10 +14,6 @@ import (
 // clears it; a press anywhere else clears it, so the window shows one.
 // The model is driven in surface points.
 
-// defaultSelection is the highlight of a text without SelectionColor:
-// Windows' accent blue, light enough to read the text through.
-var defaultSelection = driver.RGBA(0x0078d7, 0.35)
-
 // areaAt returns the selection area a press at p goes to, unless a field,
 // a page, a pressable view or a pan inside it keeps the press.
 func (w *window) areaAt(p driver.Point) *view {
@@ -263,7 +259,7 @@ func (p *painter) drawSelection(v *view, x, y float32) {
 	}
 	c := v.props.SelectionColor
 	if c == 0 {
-		c = defaultSelection
+		c = windowsSelectionColor(driver.Pinned(p.w.env, p.w.envPin).AccentColor)
 	}
 	for _, r := range l.RangeRects(v.selStart, v.selEnd, nil) {
 		left, top := x+float32(r.Origin.X), y+float32(r.Origin.Y)

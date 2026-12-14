@@ -98,6 +98,8 @@ type Env struct {
 	openedURL      *Signal[string]
 	installChannel *Signal[string]
 	appearance     *Signal[Appearance]
+	// accent is the system's accent color, 0 where the platform reports none.
+	accent *Signal[Color]
 	// dynamic is the system's dynamic colors, nil where it has none.
 	dynamic *Signal[*DynamicColors]
 
@@ -250,6 +252,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		wideColor:                 f(),
 		secureRandom:              NewSignal(cx, true),
 		appearance:                NewSignal(cx, AppearanceSystem),
+		accent:                    NewSignal(cx, Color(0)),
 		dynamic:                   NewSignalFunc(cx, (*DynamicColors)(nil), sameDynamicColors),
 		appleKeys:                 f(),
 		hardwareKeyboard:          f(),
@@ -340,6 +343,7 @@ func (e *Env) set(v Environment) {
 	e.keyboardDuration.Set(v.KeyboardDuration)
 	e.systemDark = v.Dark
 	e.dark.Set(e.shownDark())
+	e.accent.Set(v.AccentColor)
 	var dynamic *DynamicColors
 	if v.DynamicColors != nil {
 		d := *v.DynamicColors
@@ -696,6 +700,11 @@ func (e *Env) shownDark() bool {
 // Dark reports whether the app shows dark: the appearance Scope.SetAppearance
 // forces, else the system's.
 func (e *Env) Dark() bool { return e.dark.Get() }
+
+// AccentColor returns the system's accent color, or 0 where the platform
+// reports none. It follows live system changes; DefaultTheme adopts it when
+// an app sets no theme of its own.
+func (e *Env) AccentColor() Color { return e.accent.Get() }
 
 // DynamicColors returns the system's color scheme taken from the wallpaper, Material You's on Android 12 and later, in light and dark, and whether the device has one; elsewhere it has none. It follows a new wallpaper or system colors; a theme takes them with Theme.Dynamic.
 func (e *Env) DynamicColors() (DynamicColors, bool) {

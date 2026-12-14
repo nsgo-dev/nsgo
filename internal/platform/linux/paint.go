@@ -350,7 +350,7 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 			tint = &a.TextColor
 		}
 		l.snapshotBackgrounds(snap, v.content.Origin.X, v.content.Origin.Y, tint)
-		snapshotSelection(v, l, snap, v.content.Origin.X, v.content.Origin.Y)
+		snapshotSelection(w, v, l, snap, v.content.Origin.X, v.content.Origin.Y)
 		if sh := l.shadow; sh.Color != 0 {
 			s := gskShadow{rgba(sh.Color), float32(sh.Offset.X), float32(sh.Offset.Y), float32(sh.Radius) * shadowBlurPerUnit}
 			gtkSnapshotPushShadow(snap, &s, 1)
