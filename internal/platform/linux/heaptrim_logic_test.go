@@ -163,16 +163,29 @@ func TestHeapTrimmerBoundsDeferralUnderContinuousChurn(t *testing.T) {
 		return true
 	})
 
-	// Destroy every 300ms (faster than 500ms quiet) for 1.8s: maxWait (2s) caps the final delay to 200ms.
-	for range 7 {
+	// Destroy every 400ms (faster than 500ms quiet) up to t=1.6s: maxWait (2s) caps the 5th delay to 400ms.
+	for range 5 {
 		tr.recordViews(16)
-		clk.now = clk.now.Add(300 * time.Millisecond)
+		clk.now = clk.now.Add(400 * time.Millisecond)
 	}
-	// At t=1.8s (7th call happened at t=1.8s, before the final +300ms), delay should have been 200ms.
-	if got := clk.latest().delay; got != 200*time.Millisecond {
-		t.Fatalf("capped delay at 1.8s = %v, want 200ms", got)
+	capped := clk.latest()
+	if got := capped.delay; got != 400*time.Millisecond {
+		t.Fatalf("capped delay at 1.6s = %v, want 400ms", got)
 	}
-	clk.latest().fn()
+	timersAtCap := len(clk.timers)
+
+	// Continued churn at t=2.0s and t=2.1s must not cancel or invalidate the already-due maxWait timer.
+	tr.recordViews(16)
+	clk.now = clk.now.Add(100 * time.Millisecond)
+	tr.recordViews(16)
+	if len(clk.timers) != timersAtCap {
+		t.Fatalf("timers created after hitting maxWait = %d, want %d", len(clk.timers), timersAtCap)
+	}
+	if capped.stopped {
+		t.Fatal("maxWait timer was stopped by continued churn")
+	}
+
+	capped.fn()
 	if calls != 1 {
 		t.Fatalf("trim calls = %d, want 1", calls)
 	}
@@ -196,12 +209,21 @@ func TestHeapTrimmerRespectsCooldown(t *testing.T) {
 	// Another destroy 100ms later must wait for the remaining 1.9s of cooldown, not 500ms.
 	clk.now = clk.now.Add(100 * time.Millisecond)
 	tr.recordSurfaceDestroy()
-	if got := clk.latest().delay; got != 1900*time.Millisecond {
+	cooldownTimer := clk.latest()
+	if got := cooldownTimer.delay; got != 1900*time.Millisecond {
 		t.Fatalf("cooldown delay = %v, want 1.9s", got)
 	}
 
-	clk.now = clk.now.Add(1900 * time.Millisecond)
-	clk.latest().fn()
+	// Further destroys while pinned to the cooldown deadline must keep the active timer untouched.
+	timersBefore := len(clk.timers)
+	clk.now = clk.now.Add(400 * time.Millisecond)
+	tr.recordViews(16)
+	if len(clk.timers) != timersBefore || cooldownTimer.stopped {
+		t.Fatalf("cooldown timer churned: timers=%d (want %d), stopped=%v", len(clk.timers), timersBefore, cooldownTimer.stopped)
+	}
+
+	clk.now = clk.now.Add(1500 * time.Millisecond)
+	cooldownTimer.fn()
 	if calls != 2 {
 		t.Fatalf("second trim calls = %d, want 2", calls)
 	}

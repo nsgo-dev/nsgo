@@ -1840,6 +1840,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			if fn, ok := linuxCanvasTrim.Get(); ok {
 				fn(w)
 			}
+			w.batchDestroyWeight = 0
 			trimCHeapNow()
 			continue
 		case driver.ItemKeymap:

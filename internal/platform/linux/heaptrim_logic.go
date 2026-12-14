@@ -68,6 +68,7 @@ type heapTrimmer struct {
 	pendingWeight int
 	firstPending  time.Time
 	scheduled     bool
+	scheduledAt   time.Time
 	timer         heapTrimTimer
 	gen           uint64
 	lastTrim      time.Time
@@ -115,6 +116,9 @@ func (h *heapTrimmer) recordViews(weight int) {
 			target = earliest
 		}
 	}
+	if h.scheduled && !target.After(h.scheduledAt) {
+		return
+	}
 	delay := max(target.Sub(now), 0)
 	if h.timer != nil {
 		h.timer.Stop()
@@ -122,6 +126,7 @@ func (h *heapTrimmer) recordViews(weight int) {
 	h.gen++
 	gen := h.gen
 	h.scheduled = true
+	h.scheduledAt = target
 	h.timer = h.afterFunc(delay, func() {
 		h.fire(gen)
 	})
@@ -140,6 +145,7 @@ func (h *heapTrimmer) fire(gen uint64) {
 		return
 	}
 	h.scheduled = false
+	h.scheduledAt = time.Time{}
 	h.timer = nil
 	h.pendingWeight = 0
 	h.firstPending = time.Time{}
@@ -155,6 +161,9 @@ func (h *heapTrimmer) fire(gen uint64) {
 // trimNow runs the trim function immediately (such as under OS memory pressure),
 // cancelling any pending coalesced timer and updating the cooldown timestamp.
 func (h *heapTrimmer) trimNow() bool {
+	if h.trim == nil {
+		return false
+	}
 	h.mu.Lock()
 	if h.timer != nil {
 		h.timer.Stop()
@@ -162,14 +171,12 @@ func (h *heapTrimmer) trimNow() bool {
 	}
 	h.gen++
 	h.scheduled = false
+	h.scheduledAt = time.Time{}
 	h.pendingWeight = 0
 	h.firstPending = time.Time{}
 	h.lastTrim = h.now()
 	trim := h.trim
 	h.mu.Unlock()
 
-	if trim == nil {
-		return false
-	}
 	return trim()
 }
