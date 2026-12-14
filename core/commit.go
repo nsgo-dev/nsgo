@@ -414,6 +414,10 @@ func (t *Tree) commitRound() {
 		}
 		t.timeLayout()
 	}
+	if t.updateListsFn != nil && t.updateLabels() {
+		t.tooltipsDirty = true
+		t.resolve(t.view, textFields{Language: lang}, false)
+	}
 	t.updateTooltipDescriptions()
 	// System headers cover what the stacks' places decide.
 	for range 2 {

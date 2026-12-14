@@ -210,6 +210,8 @@ func (t *Tree) setView(n *node, v View) {
 	}
 	n.setBase(t, &base)
 	t.setViewParts(n, v)
+	t.bindActiveDescendant(nil, n, v.ActiveDescendant, v.ActiveDescendantFunc)
+	t.bindControls(nil, n, v.Controls, v.ControlsFunc)
 	t.rebind(n, boundValues{pan: v.PanValues, pinch: v.PinchValue, rotation: v.RotationValue})
 	class := v.Class
 	if v.ClassFunc != nil {
@@ -419,6 +421,8 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 // a Value makes it controlled, following the value of the last Set.
 func (t *Tree) setInput(n *node, v Input) {
 	t.setLabels(n, nil, v.LabelledBy)
+	t.bindActiveDescendant(nil, n, v.ActiveDescendant, v.ActiveDescendantFunc)
+	t.bindControls(nil, n, v.Controls, v.ControlsFunc)
 	base := v.Style
 	if v.StyleFunc != nil {
 		base = base.Merge(v.StyleFunc())

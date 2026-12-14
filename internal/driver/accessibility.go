@@ -181,3 +181,11 @@ func (p *ViewProps) ActionList() []AccessibilityAction {
 	}
 	return *p.Actions
 }
+
+// ControlsList returns the mounted elements this view controls, in declared order.
+func (p *ViewProps) ControlsList() []NodeID {
+	if p.Controls == nil {
+		return nil
+	}
+	return *p.Controls
+}

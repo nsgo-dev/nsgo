@@ -378,6 +378,9 @@ type nodeExtra struct {
 	tooltipDescription string
 
 	labels *labelRelations
+	// cellRecycle counts how many times a core.List cell wrapper has been spared or recycled,
+	// so active-descendant references never linger onto a cell reused for another row.
+	cellRecycle uint64
 	// bound are the animated values its gestures and scrolling set, as
 	// an element last bound them (rebind).
 	bound        *boundValues
@@ -2453,6 +2456,8 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	t.bindClasses(cx, n, v.Class, v.ClassFunc)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	t.setViewParts(n, v)
+	t.bindActiveDescendant(cx, n, v.ActiveDescendant, v.ActiveDescendantFunc)
+	t.bindControls(cx, n, v.Controls, v.ControlsFunc)
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc, descriptionFunc: v.AccessibilityDescriptionFunc, value: v.AccessibilityValue, expanded: v.Expanded, expandable: v.Expandable,
 		hidden: v.AccessibilityElementsHidden, actions: v.AccessibilityActions, actionsFunc: v.AccessibilityActionsFunc, accessible: v.Accessible,
 		important: v.ImportantForAccessibility})
@@ -2861,6 +2866,8 @@ func (t *Tree) inputSourced(v Input) (focus, blur func()) {
 func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	n := t.newNode(driver.KindInput, parent, cx)
 	t.setLabels(n, nil, v.LabelledBy)
+	t.bindActiveDescendant(cx, n, v.ActiveDescendant, v.ActiveDescendantFunc)
+	t.bindControls(cx, n, v.Controls, v.ControlsFunc)
 	t.setClasses(n, v.Class)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	focus, blur := t.inputSourced(v)

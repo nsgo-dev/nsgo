@@ -554,6 +554,7 @@ func (t *Tree) loadMore(ln *listNode, v *node) {
 
 // spare makes c a spare cell: what runs in it waits until it shows a row again.
 func (ln *listNode) spare(c *listCell) {
+	c.node.ownExtra().cellRecycle++
 	c.scope.Batch(func() {
 		c.scope.rt.park(c.scope.park)
 		c.scope.park.spare.Set(true)
@@ -593,6 +594,7 @@ func (ln *listNode) takeFree(rt any) *listCell {
 
 // reuse makes spare cell c show row i, running what waited in it with i in one batch.
 func (ln *listNode) reuse(c *listCell, i int) {
+	c.node.ownExtra().cellRecycle++
 	c.scope.Batch(func() {
 		c.scope.rt.unpark(c.scope.park)
 		c.scope.park.spare.Set(false)
@@ -1200,6 +1202,7 @@ func (t *Tree) newCell(ln *listNode, i int, rowType any) *listCell {
 	c.pos = ListRow{index: NewSignal(c.scope, i), count: NewSignal(c.scope, ln.count.GetUntracked()), rowType: rowType}
 	t.within(c.scope, func() {
 		c.node = t.newNode(driver.KindView, ln.cells, c.scope)
+		c.node.ownExtra().cellRecycle = 1
 		b := c.node.ownBase()
 		*b = Style{Position: Absolute}
 		if ln.spec.Horizontal {

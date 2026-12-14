@@ -10,10 +10,12 @@ import (
 
 func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	ids := []core.NodeID{7, 9}
+	controls := []core.NodeID{11, 13}
 	actions := []core.AccessibilityAction{{Name: "inspect", Label: "Inspect"}}
 	selActions := []core.SelectionAction{{Name: "quote", Label: "Quote"}}
 	ripple := core.Ripple{Color: core.RGB(0x336699), Radius: 12}
 	native := driver.ViewProps{Role: core.RoleButton, Label: "Open", LabelledBy: &ids,
+		ActiveDescendant: 15, Controls: &controls,
 		Actions: &actions, SelectionActions: &selActions, Ripple: &ripple, MultiSelectable: true, SelectionItem: true,
 		Checked: true, Indeterminate: true, Pressed: true, Busy: true, Invalid: true,
 		Expandable: true, Expanded: true, Value: core.AccessibilityValue{Min: 0, Max: 10, Now: 3},
@@ -22,10 +24,11 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	model.apply(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemViewProps, ID: 1, ViewProps: &native}}})
 	got := model.views[1].Props
 	ids[0] = 90
+	controls[0] = 91
 	actions[0].Name = "removed"
 	selActions[0].Name = "removed"
 	ripple.Radius = 90
-	if (*got.LabelledBy)[0] != 7 || !got.HasAction("inspect") || !got.HasSelectionAction("quote") || got.Ripple.Radius != 12 {
+	if (*got.LabelledBy)[0] != 7 || got.ActiveDescendant != 15 || len(got.ControlsList()) != 2 || got.ControlsList()[0] != 11 || !got.HasAction("inspect") || !got.HasSelectionAction("quote") || got.Ripple.Radius != 12 {
 		t.Fatalf("mounted props retained the sender's mutable values: %+v", got)
 	}
 	if got.Role != core.RoleButton || got.Label != "Open" || !got.MultiSelectable || !got.SelectionItem ||
@@ -34,12 +37,12 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 		t.Fatalf("mounted accessibility and interaction values changed: %+v", got)
 	}
 	zero := viewProps(driver.ViewProps{})
-	if zero.LabelledBy != nil || zero.Actions != nil || zero.Ripple != nil {
+	if zero.LabelledBy != nil || zero.ActiveDescendant != 0 || zero.Controls != nil || zero.ControlsList() != nil || zero.Actions != nil || zero.Ripple != nil {
 		t.Fatal("absent props gained pointer values")
 	}
-	emptyIDs, emptyActions := []core.NodeID{}, []core.AccessibilityAction{}
-	empty := viewProps(driver.ViewProps{LabelledBy: &emptyIDs, Actions: &emptyActions})
-	if empty.LabelledBy == nil || *empty.LabelledBy == nil || empty.Actions == nil || *empty.Actions == nil {
+	emptyIDs, emptyControls, emptyActions := []core.NodeID{}, []core.NodeID{}, []core.AccessibilityAction{}
+	empty := viewProps(driver.ViewProps{LabelledBy: &emptyIDs, Controls: &emptyControls, Actions: &emptyActions})
+	if empty.LabelledBy == nil || *empty.LabelledBy == nil || empty.Controls == nil || *empty.Controls == nil || empty.Actions == nil || *empty.Actions == nil {
 		t.Fatal("explicitly empty lists lost their presence")
 	}
 }

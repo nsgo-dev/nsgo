@@ -260,6 +260,12 @@ type View struct {
 	LabelledBy []*Ref
 	// DescribedBy describes the view by the text of these visible elements, in order, over AccessibilityDescription, as LabelledBy names it.
 	DescribedBy []*Ref
+	// ActiveDescendant identifies the active item controlled by this view while keyboard focus stays here (ARIA's aria-activedescendant). Missing, hidden, detached, self, cross-surface, cross-confinement and recycled references are ignored; ActiveDescendantFunc follows reactive changes.
+	ActiveDescendant     *Ref
+	ActiveDescendantFunc func() *Ref
+	// Controls lists the elements this view controls, in declared order (ARIA's aria-controls). Missing, hidden, detached, self, repeated, cross-surface and cross-confinement references are ignored; ControlsFunc follows reactive changes.
+	Controls     []*Ref
+	ControlsFunc func() []*Ref
 	// Hint says what activating the element does, read after its label.
 	Hint     string
 	HintFunc func() string
@@ -562,6 +568,11 @@ type Input struct {
 	LabelFunc func() string
 	// LabelledBy names the input from visible elements, as a View's.
 	LabelledBy []*Ref
+	// ActiveDescendant, ActiveDescendantFunc, Controls and ControlsFunc are a View's active-descendant and controlled-elements references.
+	ActiveDescendant     *Ref
+	ActiveDescendantFunc func() *Ref
+	Controls             []*Ref
+	ControlsFunc         func() []*Ref
 	// AccessibilityDescription and Invalid are a View's: what the field
 	// expects, and that the app rejected its content.
 	AccessibilityDescription     string

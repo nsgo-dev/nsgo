@@ -2170,6 +2170,40 @@ func (a *App) Query(selector string) []*View {
 	return a.resolve(sel)
 }
 
+// ActiveDescendant returns the mounted view referenced by selector's
+// ActiveDescendant prop, or nil when none is active.
+func (a *App) ActiveDescendant(selector string) *View {
+	a.t.Helper()
+	v := a.Find(selector)
+	id := v.Props.ActiveDescendant
+	if id == 0 {
+		return nil
+	}
+	target := a.views[id]
+	if target == nil || (target.ID != a.rootID && target.Parent == nil) {
+		return nil
+	}
+	return target
+}
+
+// Controls returns the mounted views referenced by selector's Controls prop,
+// in declared order, or nil when none are controlled.
+func (a *App) Controls(selector string) []*View {
+	a.t.Helper()
+	v := a.Find(selector)
+	ids := v.Props.ControlsList()
+	if len(ids) == 0 {
+		return nil
+	}
+	var out []*View
+	for _, id := range ids {
+		if target := a.views[id]; target != nil && (target.ID == a.rootID || target.Parent != nil) {
+			out = append(out, target)
+		}
+	}
+	return out
+}
+
 // Texts returns the texts shown, in the order Query finds them.
 func (a *App) Texts() []string {
 	var out []string

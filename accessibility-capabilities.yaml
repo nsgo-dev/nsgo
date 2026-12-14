@@ -383,7 +383,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps WAI-ARIA roles, h1-h6 headings, aria-label, aria-labelledby, aria-description, and aria-rowindex/colindex/posinset/setsize.
+        notes: Maps WAI-ARIA roles, h1-h6 headings, aria-label, aria-labelledby, aria-description, aria-activedescendant, aria-controls, and aria-rowindex/colindex/posinset/setsize.
       values_and_states:
         status: supported
         notes: Maps aria-valuemin/max/now/valuetext, aria-disabled, aria-selected, aria-multiselectable, aria-checked (tri-state), aria-pressed, aria-busy, aria-invalid, aria-expanded, and aria-modal.
@@ -416,6 +416,8 @@ targets:
     verification:
       automated_tests:
         - internal/platform/web/labels_test.go
+        - core/active_descendant_test.go
+        - nsgotest/active_descendant_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go

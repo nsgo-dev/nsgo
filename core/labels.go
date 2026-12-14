@@ -12,10 +12,16 @@ type labelRelations struct {
 	forRef            *Ref
 	by                []*Ref
 	describedBy       []*Ref
+	activeDescendant  *Ref
+	activeCell        *node
+	activeCellGen     uint64
+	controls          []*Ref
 	target            *node
 	name              string
 	description       string
 	ids               *[]NodeID
+	activeID          NodeID
+	controlIDs        *[]NodeID
 	disabled, invalid bool
 	registered        bool
 }
@@ -42,6 +48,73 @@ func (t *Tree) setDescribedBy(n *node, refs []*Ref) {
 	}
 	n.labels.describedBy = slices.Clone(refs)
 	t.registerLabels(n)
+}
+
+func (t *Tree) bindActiveDescendant(cx *Scope, n *node, ref *Ref, fn func() *Ref) {
+	switch {
+	case fn == nil:
+		t.setActiveDescendant(n, ref)
+	case cx == nil:
+		t.setActiveDescendant(n, fn())
+	default:
+		cx.renderEffect(func() {
+			t.setActiveDescendant(n, fn())
+		})
+	}
+}
+
+func (t *Tree) setActiveDescendant(n *node, ref *Ref) {
+	if n.labels == nil {
+		if ref == nil {
+			return
+		}
+		n.ownExtra().labels = new(labelRelations)
+	}
+	l := n.labels
+	l.activeDescendant = ref
+	l.activeCell = nil
+	l.activeCellGen = 0
+	if ref != nil && ref.t == t && ref.n != nil && !ref.n.deleted {
+		l.activeCell, l.activeCellGen = listCellOf(ref.n)
+	}
+	t.registerLabels(n)
+	t.touch(n)
+}
+
+func (t *Tree) bindControls(cx *Scope, n *node, refs []*Ref, fn func() []*Ref) {
+	switch {
+	case fn == nil:
+		t.setControls(n, refs)
+	case cx == nil:
+		t.setControls(n, fn())
+	default:
+		cx.renderEffect(func() {
+			t.setControls(n, fn())
+		})
+	}
+}
+
+func (t *Tree) setControls(n *node, refs []*Ref) {
+	if n.labels == nil {
+		if len(refs) == 0 {
+			return
+		}
+		n.ownExtra().labels = new(labelRelations)
+	}
+	n.labels.controls = slices.Clone(refs)
+	t.registerLabels(n)
+	t.touch(n)
+}
+
+// listCellOf returns the nearest enclosing core.List cell wrapper node and its
+// current recycle generation, or (nil, 0) when n is not inside a list cell.
+func listCellOf(n *node) (*node, uint64) {
+	for p := n; p != nil; p = p.parent {
+		if p.nodeExtra != &zeroExtra && p.cellRecycle != 0 {
+			return p, p.cellRecycle
+		}
+	}
+	return nil, 0
 }
 
 func (t *Tree) registerLabels(n *node) {
@@ -116,6 +189,7 @@ func (t *Tree) updateLabels() bool {
 	by := map[*node][]*node{}
 	targets := map[*node]*node{}
 	described := map[*node][]*node{}
+	controlled := map[*node][]*node{}
 	involved := map[*node]bool{}
 	for _, n := range t.labels {
 		if n.deleted {
@@ -134,6 +208,11 @@ func (t *Tree) updateLabels() bool {
 		for _, r := range n.labels.describedBy {
 			if source := t.labelRef(n, r); source != nil && !slices.Contains(described[n], source) {
 				described[n] = append(described[n], source)
+			}
+		}
+		for _, r := range n.labels.controls {
+			if target := t.labelRef(n, r); target != nil && !slices.Contains(controlled[n], target) {
+				controlled[n] = append(controlled[n], target)
 			}
 		}
 		if target := t.labelRef(n, n.labels.forRef); target != nil {
@@ -277,15 +356,59 @@ func (t *Tree) updateLabels() bool {
 			}
 			invalid = invalid || target.props.Invalid
 		}
-		if l.name != text || l.description != description || l.target != targets[n] || l.disabled != disabled || l.invalid != invalid || idsChanged {
+		var activeID NodeID
+		if l.activeDescendant != nil {
+			if target := t.labelRef(n, l.activeDescendant); target != nil {
+				cell, gen := listCellOf(target)
+				switch {
+				case cell == nil:
+					l.activeCell, l.activeCellGen = nil, 0
+					activeID = target.id
+				case l.activeCell == nil:
+					l.activeCell, l.activeCellGen = cell, gen
+					activeID = target.id
+				case l.activeCell == cell && l.activeCellGen == gen:
+					activeID = target.id
+				case l.activeCell == cell:
+					// The list cell was spared or recycled to another row.
+				default:
+					// The ref was rebound to a freshly mounted cell.
+					l.activeCell, l.activeCellGen = cell, gen
+					activeID = target.id
+				}
+			}
+		}
+		activeChanged := l.activeID != activeID
+		if activeChanged {
+			l.activeID = activeID
+		}
+		var controlIDs []NodeID
+		for _, target := range controlled[n] {
+			controlIDs = append(controlIDs, target.id)
+		}
+		var oldControlIDs []NodeID
+		if l.controlIDs != nil {
+			oldControlIDs = *l.controlIDs
+		}
+		controlsChanged := !slices.Equal(controlIDs, oldControlIDs)
+		if controlsChanged {
+			l.controlIDs = nil
+			if len(controlIDs) > 0 {
+				l.controlIDs = &controlIDs
+			}
+		}
+		labelChanged := l.name != text || l.description != description || l.target != targets[n] || l.disabled != disabled || l.invalid != invalid || idsChanged
+		if labelChanged {
 			l.name, l.description, l.target, l.disabled, l.invalid = text, description, targets[n], disabled, invalid
 			if t.restyle(n) {
 				t.markLayout(n)
 			}
 			t.restyleGroup(n)
 			changed = true
+		} else if activeChanged || controlsChanged {
+			t.mark(n)
 		}
-		if l.target != nil || l.ids != nil || l.description != "" {
+		if l.target != nil || l.ids != nil || l.description != "" || l.activeID != 0 || l.controlIDs != nil {
 			t.labelled = append(t.labelled, n)
 		}
 	}

@@ -24,6 +24,13 @@ type ViewProps struct {
 	// marks a press handler that forwards activation to that control.
 	LabelFor   core.NodeID
 	LabelPress bool
+	// ActiveDescendant is the live active item controlled by this view while
+	// keyboard focus stays here.
+	ActiveDescendant core.NodeID
+	// Controls lists the mounted elements this view controls, in declared
+	// order. The model owns a copy; a pointer keeps ViewProps comparable.
+	// Read it with ControlsList.
+	Controls *[]core.NodeID
 	// Description says more about the element, read after its name, as
 	// ARIA's aria-description; Hint says what activating it does.
 	Description string
@@ -113,6 +120,11 @@ func viewProps(p driver.ViewProps) ViewProps {
 		ids := slices.Clone(*p.LabelledBy)
 		labelledBy = &ids
 	}
+	var controls *[]core.NodeID
+	if p.Controls != nil {
+		ids := slices.Clone(*p.Controls)
+		controls = &ids
+	}
 	var actions *[]core.AccessibilityAction
 	if p.Actions != nil {
 		list := slices.Clone(*p.Actions)
@@ -141,6 +153,8 @@ func viewProps(p driver.ViewProps) ViewProps {
 		LabelledBy:       labelledBy,
 		LabelFor:         p.LabelFor,
 		LabelPress:       p.LabelPress,
+		ActiveDescendant: p.ActiveDescendant,
+		Controls:         controls,
 		Description:      p.Description,
 		Hint:             p.Hint,
 		Disabled:         p.Disabled,
@@ -191,6 +205,8 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		LabelledBy:       p.LabelledBy,
 		LabelFor:         p.LabelFor,
 		LabelPress:       p.LabelPress,
+		ActiveDescendant: p.ActiveDescendant,
+		Controls:         p.Controls,
 		Description:      p.Description,
 		Hint:             p.Hint,
 		Disabled:         p.Disabled,
@@ -248,6 +264,12 @@ func (p *ViewProps) HasAction(name string) bool {
 func (p *ViewProps) ActionList() []core.AccessibilityAction {
 	native := p.driverProps()
 	return native.ActionList()
+}
+
+// ControlsList returns the recorded controlled target node IDs, in declared order.
+func (p *ViewProps) ControlsList() []core.NodeID {
+	native := p.driverProps()
+	return native.ControlsList()
 }
 
 // SelectionActionList returns the recorded custom selection menu actions.

@@ -2780,6 +2780,18 @@ func setViewProps(v *view, p *driver.ViewProps) {
 		}
 	}
 	setAttr(el, "aria-labelledby", strings.Join(labelled, " "))
+	active := ""
+	if p.ActiveDescendant != 0 {
+		active = v.accessPrefix + strconv.FormatUint(uint64(p.ActiveDescendant), 10)
+	}
+	setAttr(el, "aria-activedescendant", active)
+	var controls []string
+	if p.Controls != nil {
+		for _, id := range *p.Controls {
+			controls = append(controls, v.accessPrefix+strconv.FormatUint(uint64(id), 10))
+		}
+	}
+	setAttr(el, "aria-controls", strings.Join(controls, " "))
 	flag := func(on bool) string {
 		if on {
 			return "true"

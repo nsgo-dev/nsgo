@@ -51,6 +51,24 @@ return core.View{Children: []core.Node{
 
 `LabelledBy` names a control from several elements.
 
+## Active descendant and controlled elements
+
+When keyboard focus stays on a search field or combobox while arrow keys move through popup suggestions, `ActiveDescendant` (`ActiveDescendantFunc`) identifies the highlighted option and `Controls` (`ControlsFunc`) lists the elements the control owns, in declared order:
+
+```go
+listRef, optRef := new(core.Ref), new(core.Ref)
+core.Input{
+	Role:                 core.RoleCombobox,
+	Expanded:             open.Get,
+	ActiveDescendantFunc: active.Get,
+	Controls:             []*core.Ref{listRef},
+}
+```
+
+- Targets mounted later resolve automatically without refocusing the control.
+- Unmounted, hidden, detached, duplicate, self, cross-surface, cross-confinement, and recycled `core.List` row references are cleared automatically.
+- The web maps them to `aria-activedescendant` and `aria-controls`; in `nsgotest`, inspect them with `App.ActiveDescendant` and `App.Controls`.
+
 ## Actions
 
 `AccessibilityActions` lists what a screen reader can do on an element, such as increment and decrement; `OnAccessibilityAction` handles them.

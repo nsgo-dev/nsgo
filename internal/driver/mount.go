@@ -1346,6 +1346,13 @@ type ViewProps struct {
 	// LabelFor is the control this visible label activates. LabelPress says EventPress exists only to forward that activation: backends must not infer a button role or a Tab stop from it.
 	LabelFor   NodeID
 	LabelPress bool
+	// ActiveDescendant is the live active item controlled by this view while
+	// keyboard focus stays here (View.ActiveDescendant, Input.ActiveDescendant).
+	ActiveDescendant NodeID
+	// Controls lists the mounted elements this view controls, in declared order
+	// (View.Controls, Input.Controls). The slice is immutable, keeping ViewProps
+	// comparable; read it with ControlsList.
+	Controls *[]NodeID
 	// Description says more about the element, read after its name, as
 	// ARIA's aria-description; Hint says what activating it does.
 	Description string

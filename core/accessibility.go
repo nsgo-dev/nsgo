@@ -229,6 +229,8 @@ func (n *node) sentPropsWith(hasTooltips bool) driver.ViewProps {
 				p.Description = l.description
 			}
 			p.LabelledBy = l.ids
+			p.ActiveDescendant = l.activeID
+			p.Controls = l.controlIDs
 			if target := n.labelTarget(); target != nil {
 				p.LabelFor = target.id
 				p.LabelPress = n.h.press == nil && n.h.longPress == nil && n.h.pressDown == nil && n.h.pressUp == nil
