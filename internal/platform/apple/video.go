@@ -490,18 +490,19 @@ func (v *Video) close() {
 	}
 }
 
-// The macOS Now Playing center is shared by every AVPlayerView in the
-// process. These views and the manual publisher are managed on the main thread.
+// The Now Playing center is shared by every controlled AVPlayerView (macOS)
+// and AVPlayerViewController (iOS) in the process. These objects and the
+// manual publisher are managed on the main thread.
 var (
-	macControlledVideos = map[objc.ID]struct{}{}
-	manualNowPlaying    bool
+	controlledVideos = map[objc.ID]struct{}{}
+	manualNowPlaying bool
 )
 
 // SetManualNowPlaying suspends automatic publication by controlled macOS
-// videos while a manual publication owns the system's controls.
+// and iOS videos while a manual publication owns the system's controls.
 func SetManualNowPlaying(active bool) {
 	manualNowPlaying = active
-	for view := range macControlledVideos {
+	for view := range controlledVideos {
 		view.Send(sel("setUpdatesNowPlayingInfoCenter:"), !active)
 	}
 }
@@ -518,7 +519,7 @@ func (v *Video) show() {
 		return
 	}
 	retired, layer := v.shown, v.layer
-	delete(macControlledVideos, retired)
+	delete(controlledVideos, retired)
 	v.shown, v.layer = 0, 0
 	v.endPiPThen(func() { releaseMacPlayerView(retired, layer) })
 	if v.player == 0 {
@@ -527,7 +528,7 @@ func (v *Video) show() {
 	var shown objc.ID
 	if c := playerClass(v.config.Controls, "AVPlayerView"); c != 0 {
 		shown = objc.ID(c).Send(sel("alloc")).Send(sel("initWithFrame:"), CGRect{})
-		macControlledVideos[shown] = struct{}{}
+		controlledVideos[shown] = struct{}{}
 		if manualNowPlaying {
 			shown.Send(sel("setUpdatesNowPlayingInfoCenter:"), false)
 		}
@@ -581,6 +582,12 @@ func (v *Video) attach() {
 	bounds := objc.Send[CGRect](v.holder, sel("bounds"))
 	if c := playerClass(v.config.Controls, "AVPlayerViewController"); c != 0 {
 		ctrl := objc.ID(c).Send(sel("new"))
+		if objc.Send[bool](ctrl, sel("respondsToSelector:"), sel("setUpdatesNowPlayingInfoCenter:")) {
+			controlledVideos[ctrl] = struct{}{}
+			if manualNowPlaying {
+				ctrl.Send(sel("setUpdatesNowPlayingInfoCenter:"), false)
+			}
+		}
 		ctrl.Send(sel("setPlayer:"), v.player)
 		ctrl.Send(sel("setShowsPlaybackControls:"), true)
 		if view := ctrl.Send(sel("view")); view != 0 {
@@ -629,6 +636,7 @@ func releasePlayerViews(layer, controller objc.ID) {
 		layer.Send(sel("release"))
 	}
 	if controller != 0 {
+		delete(controlledVideos, controller)
 		controller.Send(sel("willMoveToParentViewController:"), objc.ID(0))
 		controller.Send(sel("view")).Send(sel("removeFromSuperview"))
 		controller.Send(sel("removeFromParentViewController"))
@@ -932,7 +940,7 @@ func (v *Video) Seek(position time.Duration) {
 // shows.
 func (v *Video) Close() {
 	if runtime.GOOS != "ios" {
-		delete(macControlledVideos, v.shown)
+		delete(controlledVideos, v.shown)
 	}
 	v.close()
 	v.frame = pipVideo{}

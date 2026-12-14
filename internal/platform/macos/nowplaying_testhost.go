@@ -2,7 +2,10 @@
 
 package macos
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+)
 
 func (t *testSurface) MediaCommand(revision uint32, command driver.MediaCommand) {
 	onMainSync(func() {
@@ -10,8 +13,6 @@ func (t *testSurface) MediaCommand(revision uint32, command driver.MediaCommand)
 			return
 		}
 		t.own.applyBatches(0, true)
-		if nowPlaying.owner == t.own && nowPlaying.input.revision == revision {
-			nowPlaying.input.send(command)
-		}
+		apple.SendMediaCommand(t.own, revision, command)
 	})
 }

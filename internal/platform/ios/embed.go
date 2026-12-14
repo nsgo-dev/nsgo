@@ -338,6 +338,9 @@ func (s *surface) close() {
 	s.releaseSpareBar()
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()
+	if clear, ok := nowPlayingClears.Get(); ok {
+		clear(s)
+	}
 	s.sensors.Close()
 	if closeDisc, ok := discoveryClose.Get(); ok {
 		closeDisc(s)

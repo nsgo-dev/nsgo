@@ -94,6 +94,15 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 		runner.app = root
 		runner.startEngine(test)
 	})
+	if o.Cleanup != nil {
+		o.Cleanup(func() {
+			onMainSync(func() {
+				if clear, ok := nowPlayingClears.Get(); ok {
+					clear(runner)
+				}
+			})
+		})
+	}
 	if err := loadHID(); err != nil {
 		return nil, err
 	}

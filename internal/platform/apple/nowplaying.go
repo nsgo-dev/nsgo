@@ -1,6 +1,6 @@
-//go:build darwin && !ios
+//go:build darwin
 
-package macos
+package apple
 
 import (
 	"context"
@@ -15,7 +15,6 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -31,6 +30,7 @@ type nowPlayingKeys struct {
 
 type mediaPlayer struct {
 	info, commands, artworkClass objc.ID
+	hasPlaybackState             bool
 	key                          nowPlayingKeys
 }
 
@@ -42,7 +42,7 @@ var (
 func loadMediaPlayer() mediaPlayer {
 	loadMediaPlayerOnce.Do(func() {
 		loadMediaPlayerVal = func() mediaPlayer {
-			lib, err := purego.Dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			lib, err := loadOptional("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer")
 			if err != nil {
 				return mediaPlayer{}
 			}
@@ -53,10 +53,13 @@ func loadMediaPlayer() mediaPlayer {
 				}
 				return **(**objc.ID)(unsafe.Pointer(&addr))
 			}
+			info := objc.ID(Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter"))
+			commands := objc.ID(Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter"))
 			return mediaPlayer{
-				info:         objc.ID(apple.Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter")),
-				commands:     objc.ID(apple.Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter")),
-				artworkClass: objc.ID(apple.Class("MPMediaItemArtwork")),
+				info:             info,
+				commands:         commands,
+				artworkClass:     objc.ID(Class("MPMediaItemArtwork")),
+				hasPlaybackState: info != 0 && objc.Send[bool](info, sel("respondsToSelector:"), sel("setPlaybackState:")),
 				key: nowPlayingKeys{
 					title:    key("MPMediaItemPropertyTitle"),
 					artist:   key("MPMediaItemPropertyArtist"),
@@ -81,12 +84,12 @@ type mediaControl struct {
 }
 
 // The system has one default info center and one command center per
-// process, shared by all surfaces and AVPlayerViews. Only the current
-// owner can clear them. The main thread owns the publication.
+// process, shared by all surfaces and controlled AVPlayer views/controllers.
+// Only the current owner can clear them. The main thread owns the publication.
 var nowPlaying nowPlayingState
 
 type nowPlayingState struct {
-	owner    *surface
+	owner    any
 	update   *driver.NowPlayingUpdate
 	input    *mediaInput
 	controls []mediaControl
@@ -101,33 +104,35 @@ type mediaInput struct {
 }
 
 func (m *mediaInput) send(command driver.MediaCommand) bool {
-	if !m.active.Load() {
+	if !m.active.Load() || m.dispatch == nil {
 		return false
 	}
 	m.dispatch(driver.Event{Kind: driver.EventMediaCommand, Count: m.revision, Data: command})
 	return true
 }
 
-func (s *surface) setNowPlaying(revision uint32, update *driver.NowPlayingUpdate) {
+// SetNowPlaying publishes update for owner through MediaPlayer, or clears
+// owner's publication when update is nil. Must run on the main thread.
+func SetNowPlaying(owner any, revision uint32, update *driver.NowPlayingUpdate, dispatch func(driver.Event)) {
 	if update == nil {
-		s.clearNowPlaying()
+		ClearNowPlaying(owner)
 		return
 	}
 	p := loadMediaPlayer()
-	if s.closed || p.info == 0 {
+	if p.info == 0 {
 		return
 	}
 	first := nowPlaying.owner == nil
-	sameOwner := nowPlaying.owner == s
+	sameOwner := nowPlaying.owner == owner
 	sameMedia := sameOwner && nowPlaying.update.At == update.At
 	sameArtwork := sameOwner && sameArtworkSource(nowPlaying.update.Info.Artwork, update.Info.Artwork)
 	if first {
-		apple.SetManualNowPlaying(true)
+		SetManualNowPlaying(true)
 		nowPlaying.controls = p.mediaControls()
 	}
 	nowPlaying.removeTargets()
-	nowPlaying.owner, nowPlaying.update = s, update
-	input := &mediaInput{revision: revision, dispatch: s.engine.Dispatch}
+	nowPlaying.owner, nowPlaying.update = owner, update
+	input := &mediaInput{revision: revision, dispatch: dispatch}
 	input.active.Store(true)
 	nowPlaying.input = input
 	for i := range nowPlaying.controls {
@@ -150,10 +155,10 @@ func (s *surface) setNowPlaying(revision uint32, update *driver.NowPlayingUpdate
 		ctx, cancel := context.WithCancel(context.Background())
 		nowPlaying.cancel = cancel
 		go func() {
-			image, size := apple.LoadStillImage(ctx, *src)
-			apple.OnMain(func() {
-				if ctx.Err() != nil {
-					apple.Release(image)
+			image, size := LoadStillImage(ctx, *src)
+			OnMain(func() {
+				if ctx.Err() != nil || nowPlaying.update == nil {
+					Release(image)
 					return
 				}
 				nowPlaying.cancel = nil
@@ -165,6 +170,38 @@ func (s *surface) setNowPlaying(revision uint32, update *driver.NowPlayingUpdate
 			})
 		}()
 	}
+}
+
+// ClearNowPlaying removes owner's Now Playing publication and restores remote
+// command targets if owner currently owns the system's centers. Must run on
+// the main thread.
+func ClearNowPlaying(owner any) {
+	if nowPlaying.owner != owner {
+		return
+	}
+	nowPlaying.removeTargets()
+	for _, control := range nowPlaying.controls {
+		control.command.Send(sel("setEnabled:"), control.wasEnabled)
+	}
+	p := loadMediaPlayer()
+	if p.info != 0 {
+		p.info.Send(sel("setNowPlayingInfo:"), objc.ID(0))
+		if p.hasPlaybackState {
+			p.info.Send(sel("setPlaybackState:"), uint(playbackStopped))
+		}
+	}
+	nowPlaying.releaseArtwork()
+	nowPlaying.owner, nowPlaying.update, nowPlaying.input, nowPlaying.controls = nil, nil, nil, nil
+	SetManualNowPlaying(false)
+}
+
+// SendMediaCommand delivers command to owner's active publication when its
+// revision matches. Must run on the main thread.
+func SendMediaCommand(owner any, revision uint32, command driver.MediaCommand) bool {
+	if nowPlaying.owner == owner && nowPlaying.input != nil && nowPlaying.input.revision == revision {
+		return nowPlaying.input.send(command)
+	}
+	return false
 }
 
 // The engine copies the artwork on each publication, so compare its content.
@@ -182,20 +219,13 @@ func sameArtworkSource(a, b *driver.ImageSource) bool {
 	return a.URI == b.URI && slices.Equal(a.Data, b.Data)
 }
 
-func (s *surface) clearNowPlaying() {
-	if nowPlaying.owner != s {
-		return
+func nowPlayingElapsed(update *driver.NowPlayingUpdate, now time.Time) float64 {
+	m := update.Info
+	elapsed := max(0, m.Position.Seconds()+now.Sub(update.At).Seconds()*float64(m.Rate))
+	if m.Duration > 0 {
+		elapsed = min(elapsed, m.Duration.Seconds())
 	}
-	nowPlaying.removeTargets()
-	for _, control := range nowPlaying.controls {
-		control.command.Send(sel("setEnabled:"), control.wasEnabled)
-	}
-	p := loadMediaPlayer()
-	p.info.Send(sel("setNowPlayingInfo:"), objc.ID(0))
-	p.info.Send(sel("setPlaybackState:"), uint(playbackStopped))
-	nowPlaying.releaseArtwork()
-	nowPlaying.owner, nowPlaying.update, nowPlaying.input, nowPlaying.controls = nil, nil, nil, nil
-	apple.SetManualNowPlaying(false)
+	return elapsed
 }
 
 func (n *nowPlayingState) removeTargets() {
@@ -224,6 +254,9 @@ func (n *nowPlayingState) releaseArtwork() {
 }
 
 func (p mediaPlayer) mediaControls() []mediaControl {
+	if p.commands == 0 {
+		return nil
+	}
 	var controls []mediaControl
 	for _, entry := range []struct {
 		name string
@@ -250,7 +283,11 @@ func (p mediaPlayer) mediaControls() []mediaControl {
 		{"dislikeCommand", 0},
 		{"bookmarkCommand", 0},
 	} {
-		if command := p.commands.Send(sel(entry.name)); command != 0 {
+		s := sel(entry.name)
+		if !objc.Send[bool](p.commands, sel("respondsToSelector:"), s) {
+			continue
+		}
+		if command := p.commands.Send(s); command != 0 {
 			controls = append(controls, mediaControl{
 				kind: entry.kind, command: command, wasEnabled: objc.Send[bool](command, sel("isEnabled")),
 			})
@@ -281,45 +318,47 @@ func addMediaTarget(command objc.ID, kind driver.MediaCommandKind, input *mediaI
 
 func (p mediaPlayer) publish(update *driver.NowPlayingUpdate, artwork objc.ID) {
 	m := update.Info
-	dict := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
+	dict := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
 	set := func(key, value objc.ID) {
 		if key != 0 && value != 0 {
 			dict.Send(sel("setObject:forKey:"), value, key)
 		}
 	}
 	number := func(n float64) objc.ID {
-		return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithDouble:"), n)
+		return objc.ID(Class("NSNumber")).Send(sel("numberWithDouble:"), n)
 	}
-	set(p.key.title, apple.NSString(m.Title))
-	set(p.key.artist, apple.NSString(m.Artist))
-	set(p.key.album, apple.NSString(m.Album))
+	set(p.key.title, NSString(m.Title))
+	set(p.key.artist, NSString(m.Artist))
+	set(p.key.album, NSString(m.Album))
 	set(p.key.artwork, artwork)
-	elapsed := max(0, m.Position.Seconds()+time.Since(update.At).Seconds()*float64(m.Rate))
+	elapsed := nowPlayingElapsed(update, time.Now())
 	if m.Duration > 0 {
-		elapsed = min(elapsed, m.Duration.Seconds())
 		set(p.key.duration, number(m.Duration.Seconds()))
 	} else {
-		set(p.key.live, objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true))
+		set(p.key.live, objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true))
 	}
 	set(p.key.elapsed, number(elapsed))
 	set(p.key.rate, number(float64(m.Rate)))
 	p.info.Send(sel("setNowPlayingInfo:"), dict)
-	state := playbackPaused
-	if m.Rate != 0 {
-		state = playbackPlaying
+	if p.hasPlaybackState {
+		state := playbackPaused
+		if m.Rate != 0 {
+			state = playbackPlaying
+		}
+		p.info.Send(sel("setPlaybackState:"), uint(state))
 	}
-	p.info.Send(sel("setPlaybackState:"), uint(state))
 }
 
 // newArtwork takes ownership of image. The system can copy the request
 // block or keep the artwork after the next publication.
-func (p mediaPlayer) newArtwork(image uintptr, size apple.CGSize) objc.ID {
-	block := objcblock.NewWithCleanup(func(_ objc.Block, requested apple.CGSize) objc.ID {
-		if requested.Width <= 0 || requested.Height <= 0 {
-			requested = size
-		}
-		return objc.ID(apple.Class("NSImage")).Send(sel("alloc")).Send(sel("initWithCGImage:size:"), image, requested).Send(sel("autorelease"))
-	}, func() { apple.Release(image) })
+func (p mediaPlayer) newArtwork(image uintptr, size CGSize) objc.ID {
+	if p.artworkClass == 0 {
+		Release(image)
+		return 0
+	}
+	block := objcblock.NewWithCleanup(func(_ objc.Block, requested CGSize) objc.ID {
+		return artworkImage(image, size, requested)
+	}, func() { Release(image) })
 	defer block.Release()
 	return p.artworkClass.Send(sel("alloc")).Send(sel("initWithBoundsSize:requestHandler:"), size, block)
 }

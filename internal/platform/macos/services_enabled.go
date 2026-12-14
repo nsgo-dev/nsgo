@@ -195,8 +195,17 @@ func (s *surface) EnablePurchases() {
 
 // EnableNowPlaying implements driver.NowPlayingEnabler.
 func (*surface) EnableNowPlaying() {
-	nowPlayings.Enable((*surface).setNowPlaying)
-	nowPlayingClears.Enable((*surface).clearNowPlaying)
+	apple.EnableHTTP(macCacheDir)
+	nowPlayings.Enable(func(s *surface, revision uint32, update *driver.NowPlayingUpdate) {
+		if update == nil {
+			apple.ClearNowPlaying(s)
+			return
+		}
+		if !s.closed {
+			apple.SetNowPlaying(s, revision, update, s.engine.Dispatch)
+		}
+	})
+	nowPlayingClears.Enable(func(s *surface) { apple.ClearNowPlaying(s) })
 }
 
 // EnableNotifications implements driver.NotificationEnabler.

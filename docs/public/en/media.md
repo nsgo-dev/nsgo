@@ -75,7 +75,7 @@ cx.Cleanup(stop)
 
 ## Now Playing
 
-`cx.SetNowPlaying` shows the current track in macOS's Control Center, Windows's system media controls and Android's media controls, with its title, artwork, position and rate. Register `cx.OnMediaCommand` to handle the controls your app publishes, and call `cx.ClearNowPlaying()` to remove the session. `cx.Env().CanShowNowPlaying()` reports support. On Android, set `android.media_playback: true` in `nsgo.yaml` to keep playback going in the background: while you publish Now Playing, the app keeps running after its activity closes, and its `audio.Player`s can play, resume and start the next track with the app hidden or the screen locked.
+`cx.SetNowPlaying` shows the current track in macOS's Control Center, iOS and tvOS Now Playing (Lock Screen and Control Center), Windows's system media controls and Android's media controls, with its title, artwork, position and rate. Register `cx.OnMediaCommand` to handle the controls your app publishes, and call `cx.ClearNowPlaying()` to remove the session. `cx.Env().CanShowNowPlaying()` reports support. On iOS, declare `UIBackgroundModes: [audio]` and hold a `core.AudioSessionPlayback` audio session to keep playback and Lock Screen controls active in the background. On Android, set `android.media_playback: true` in `nsgo.yaml` to keep playback going in the background: while you publish Now Playing, the app keeps running after its activity closes, and its `audio.Player`s can play, resume and start the next track with the app hidden or the screen locked.
 
 ## Speech recognition
 

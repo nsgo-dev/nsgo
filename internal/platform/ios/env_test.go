@@ -57,6 +57,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	if tv.ScheduledNotifications {
 		t.Error("tvOS: ScheduledNotifications = true, want false")
 	}
+	if !tv.NowPlaying {
+		t.Error("tvOS: NowPlaying = false, want true")
+	}
 	if tv.GPU || tv.AudioPlaybackControls {
 		t.Errorf("tvOS: GPU=%v AudioPlaybackControls=%v, want false, false", tv.GPU, tv.AudioPlaybackControls)
 	}
@@ -72,7 +75,7 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 
 	if !phone.Speech || !phone.Speak || !phone.Audio || !phone.Camera || !phone.ScanCode ||
 		!phone.HasWebView || !phone.HasIsolatedWebDataStore || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications ||
-		!phone.GPU || !phone.AudioPlaybackControls || !phone.CanSendInput {
+		!phone.GPU || !phone.AudioPlaybackControls || !phone.NowPlaying || !phone.CanSendInput {
 		t.Errorf("iOS phone capabilities = %+v, want all probed iOS capabilities true", phone)
 	}
 	wantFullWeb := driver.WebViewCapabilities{

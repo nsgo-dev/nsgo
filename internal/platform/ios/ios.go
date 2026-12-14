@@ -920,6 +920,9 @@ func (s *surface) terminateEngine() {
 	if s == nil || s.engine == nil {
 		return
 	}
+	if clear, ok := nowPlayingClears.Get(); ok {
+		clear(s)
+	}
 	s.quitLife.terminate(s.engine.Close, s.engine.CloseAfterHide)
 }
 
@@ -1764,6 +1767,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemAudio:
 			if handle, ok := audios.Get(); ok {
 				handle(s, it)
+			}
+			continue
+		case driver.ItemNowPlaying:
+			if handle, ok := nowPlayings.Get(); ok {
+				handle(s, it.Count, it.NowPlaying())
 			}
 			continue
 		case driver.ItemSetClipboard:

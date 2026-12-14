@@ -12,8 +12,10 @@ import (
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestNowPlayingFromMainWindow(t *testing.T) {
-	if nsgotest.Target() != "macos" {
-		t.Skip("checks the macOS Now Playing capability and command routing")
+	switch nsgotest.Target() {
+	case "macos", "ios", "ios_simulator", "tvos", "tvos_simulator":
+	default:
+		t.Skip("checks the Apple Now Playing capability and command routing")
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		if !cx.Env().CanShowNowPlaying() {
@@ -31,7 +33,7 @@ func TestNowPlayingFromMainWindow(t *testing.T) {
 		return core.Text{ContentFunc: func() string { return position.Get().String() }}
 	})
 	if app.Exists("text:Unavailable") {
-		t.Fatal("macOS did not report Now Playing support")
+		t.Fatalf("%s did not report Now Playing support", nsgotest.Target())
 	}
 	if got := app.NowPlaying(); got == nil || got.Title != "Test Track" {
 		t.Fatalf("missing Now Playing publication: %+v", got)

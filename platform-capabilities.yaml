@@ -614,13 +614,12 @@ domains:
         status: supported
         notes: AVFoundation video, Picture in Picture, CoreAudio/AVAudioEngine playback, MPNowPlayingInfoCenter, Speech, and AVSpeechSynthesizer.
       ios:
-        status: partial
-        notes: AVFoundation video, Picture in Picture, shared AVAudioSession playback, Speech, and AVSpeechSynthesizer; Now Playing integration is tracked in docs/roadmap.md.
-        fallback: Env.CanShowNowPlaying reports false until wired and ItemNowPlaying acts as a safe no-op.
+        status: supported
+        notes: AVFoundation video, Picture in Picture, shared AVAudioSession playback, MPNowPlayingInfoCenter, Speech, and AVSpeechSynthesizer.
       tvos:
         status: partial
-        notes: AVFoundation video, Picture in Picture, and audio playback; microphone speech recognition is unavailable on Apple TV.
-        fallback: Env.CanRecognizeSpeech is false and speech requests report unavailable deterministically.
+        notes: AVFoundation video, Picture in Picture, MPNowPlayingInfoCenter, and AVSpeechSynthesizer; audio playback and microphone speech recognition are unavailable on Apple TV.
+        fallback: Env.CanPlayAudio and Env.CanRecognizeSpeech are false and unsupported requests report unavailable deterministically.
       watchos:
         status: partial
         notes: Supports speech synthesis (AVSpeechSynthesizer, Env.CanSpeak); video views, audio playback engine, PiP, Now Playing, and speech recognition are unavailable.

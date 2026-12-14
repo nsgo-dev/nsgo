@@ -27,6 +27,7 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.Audio = !tv && c.audio // none on tvOS in the first stages (docs/architecture/audio.md)
 	env.AudioSchedule = !tv && c.audio
 	env.AudioPlaybackControls = !tv && c.audio
+	env.NowPlaying = true
 	env.GPU = !tv && c.gpu // tvOS waits for its own verification (docs/architecture/gpu.md)
 	env.Camera = !tv && c.camera
 	env.ScanCode = !tv && c.camera

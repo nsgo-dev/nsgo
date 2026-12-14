@@ -50,7 +50,7 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 
 ## Now Playing
 
-The [core contract](architecture/services.md#now-playing) starts on macOS ([#1084](https://github.com/nsgo-dev/nsgo/issues/1084)) and Windows through SMTC ([#3266](https://github.com/nsgo-dev/nsgo/issues/3266)). Android publishes metadata, artwork and transport commands through `MediaSession` (`NowPlaying.java`, `internal/platform/android/nowplaying.go`) backed by `MediaPlaybackService` (`android.media_playback: true`) to keep playback alive in the background. The remaining implementations are Linux through MPRIS, iOS through MediaPlayer and a playback audio session, and the web through Media Session. Each needs its own end-to-end test of publication, commands and clearing.
+The [core contract](architecture/services.md#now-playing) runs on macOS ([#1084](https://github.com/nsgo-dev/nsgo/issues/1084)), iOS and tvOS through shared `MediaPlayer` (`MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, [#4238](https://github.com/nsgo-dev/nsgo/issues/4238)), Windows through SMTC ([#3266](https://github.com/nsgo-dev/nsgo/issues/3266)), and Android through `MediaSession` (`NowPlaying.java`, `internal/platform/android/nowplaying.go`) backed by `MediaPlaybackService` (`android.media_playback: true`) to keep playback alive in the background. The remaining implementations are Linux through MPRIS and the web through Media Session. Each needs its own end-to-end test of publication, commands and clearing; physical iPhone Lock Screen / Control Center acceptance remains open.
 
 ## Background refresh
 
