@@ -13,8 +13,8 @@ import (
 )
 
 // shippedCatalogLanguages are the non-source languages every built-in NSGo
-// package catalog must ship in full alongside en.yaml (#4073).
-var shippedCatalogLanguages = []string{"ja", "zh-Hans"}
+// package catalog must ship in full alongside en.yaml (#4073, #4255).
+var shippedCatalogLanguages = []string{"ja", "zh-Hans", "zh-Hant"}
 
 // TestCatalogsShippedLanguages verifies that every built-in NSGo package
 // catalog under the module ships every required language, defines every key
@@ -48,6 +48,7 @@ func TestCatalogsShippedLanguages(t *testing.T) {
 		"base/terminal/locales",
 		"base/textview/locales",
 		"desktop/locales",
+		"devtools/locales",
 		"internal/dev/locales",
 		"mobile/locales",
 		"ui/chat/locales",

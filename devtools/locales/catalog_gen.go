@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, zh-Hant, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -210,6 +210,15 @@ var textsZhHans = i18n.NewTexts("调试DevTools点选点选中…重绘高亮布
 		6, 6, 12, 18, 18, 18, 12, 24, 24,
 	})
 
+// textsZhHant are the messages without arguments in zh-Hant.
+var textsZhHant = i18n.NewTexts("除錯DevTools點選點選中…重繪標示版面框指令搜尋指令…沒有符合的指令。右側底部關閉重新整理清除暫停繼續套用篩選…元素狀態效能因果鏈日誌檢查除錯應用程式外掛沒有符合的檢視。選取一個檢視，或點擊「點選」查看版面配置與樣式。位置與尺寸盒模型選擇器原始碼樣式類別樣式屬性尚未記錄響應式狀態。提交紀錄熱點運算尚未擷取提交紀錄。最近沒有執行運算。訊號觸發作用域釋放尚未記錄因果鏈事件。因果鏈追蹤需要 dev 或 nsgodevtools 建置版本。目前沒有日誌。全部除錯資訊警告錯誤清除標示切換元素點選切換重繪標示切換版面稽核清除日誌清除效能提交紀錄切換面板停靠位置",
+	[]uint16{
+		6, 8, 6, 12, 12, 9, 6, 15, 24, 6, 6, 6, 12, 6, 6, 6,
+		6, 9, 6, 6, 6, 9, 6, 6, 6, 12, 6, 24, 72, 15, 9, 9,
+		9, 12, 12, 30, 12, 12, 27, 27, 12, 15, 30, 58, 21, 6, 6, 6,
+		6, 6, 12, 18, 18, 18, 12, 24, 24,
+	})
+
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
 func texts(lang string) *i18n.Texts {
@@ -220,6 +229,8 @@ func texts(lang string) *i18n.Texts {
 		return textsJa
 	case "zh-Hans":
 		return textsZhHans
+	case "zh-Hant":
+		return textsZhHant
 	}
 	return nil
 }
@@ -581,6 +592,8 @@ func (msgs Messages) WindowLabel(n int) string {
 			return "ウィンドウ " + i18n.FormatNumber("ja", float64(n))
 		case "zh-Hans":
 			return "窗口 " + i18n.FormatNumber("zh-Hans", float64(n))
+		case "zh-Hant":
+			return "視窗 " + i18n.FormatNumber("zh-Hant", float64(n))
 		}
 	}
 }

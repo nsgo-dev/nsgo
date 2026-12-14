@@ -225,6 +225,7 @@ func TestCatalogsUpToDate(t *testing.T) {
 		"../../base/terminal/locales",
 		"../../base/textview/locales",
 		"../../desktop/locales",
+		"../../devtools/locales",
 		"../../internal/dev/locales",
 		"../../mobile/locales",
 		"../../ui/chat/locales",
@@ -257,26 +258,31 @@ func TestCatalogsUpToDate(t *testing.T) {
 	}
 }
 
-// TestNSGoCatalogsJapaneseZeroWarnings verifies that an app with en, ja and
-// zh-Hans catalogs runs catalog coverage checks across all built-in NSGo
-// packages without any "has no ja" or fallback warnings (#4073).
-func TestNSGoCatalogsJapaneseZeroWarnings(t *testing.T) {
+// TestNSGoCatalogsShippedLanguagesZeroWarnings verifies that an app with en,
+// ja, zh-Hans and zh-Hant (plus zh-TW and zh-HK) catalogs runs catalog
+// coverage checks across all built-in NSGo packages without any missing
+// language or fallback warnings (#4073, #4255).
+func TestNSGoCatalogsShippedLanguagesZeroWarnings(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":               "module example.com/jaapp\n",
+		"go.mod":               "module example.com/i18napp\n",
 		"locales/en.yaml":      "title: Example\n",
 		"locales/ja.yaml":      "title: 例\n",
 		"locales/zh-Hans.yaml": "title: 示例\n",
+		"locales/zh-Hant.yaml": "title: 範例\n",
+		"locales/zh-TW.yaml":   "title: 範例\n",
+		"locales/zh-HK.yaml":   "title: 範例\n",
 	})
 	p := &project{Dir: dir}
 	p.I18n.Dir, p.I18n.Source = filepath.Join(dir, "locales"), "en"
 	pkgs := []goPackage{
-		{importPath: "example.com/jaapp/locales", dir: filepath.Join(dir, "locales"), main: true},
+		{importPath: "example.com/i18napp/locales", dir: filepath.Join(dir, "locales"), main: true},
 		{importPath: nsgoModule + "/base/locales", dir: "../../base/locales"},
 		{importPath: nsgoModule + "/base/terminal/locales", dir: "../../base/terminal/locales"},
 		{importPath: nsgoModule + "/base/textview/locales", dir: "../../base/textview/locales"},
 		{importPath: nsgoModule + "/desktop/locales", dir: "../../desktop/locales"},
+		{importPath: nsgoModule + "/devtools/locales", dir: "../../devtools/locales"},
 		{importPath: nsgoModule + "/internal/dev/locales", dir: "../../internal/dev/locales"},
 		{importPath: nsgoModule + "/mobile/locales", dir: "../../mobile/locales"},
 		{importPath: nsgoModule + "/ui/chat/locales", dir: "../../ui/chat/locales"},
@@ -287,8 +293,8 @@ func TestNSGoCatalogsJapaneseZeroWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "has no ja") || strings.Contains(out, "falls back to en") || strings.Contains(out, "the app's catalogs can supply") {
-		t.Fatalf("unexpected coverage warning for en/ja/zh-Hans app:\n%s", out)
+	if strings.Contains(out, "has no ") || strings.Contains(out, "falls back to en") || strings.Contains(out, "the app's catalogs can supply") {
+		t.Fatalf("unexpected coverage warning for en/ja/zh-Hans/zh-Hant/zh-TW/zh-HK app:\n%s", out)
 	}
 }
 

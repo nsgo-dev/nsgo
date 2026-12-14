@@ -108,3 +108,47 @@ func TestJapaneseCatalogResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestTraditionalChineseCatalogResolution(t *testing.T) {
+	i18n.SetApp(i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant"))
+	defer i18n.SetApp(nil)
+
+	for _, tag := range []string{"zh-Hant", "zh-TW", "zh-HK"} {
+		t.Run("In/"+tag, func(t *testing.T) {
+			m := locales.In(tag)
+			for _, c := range []struct {
+				name, got, want string
+			}{
+				{"SortBy", m.SortBy("名稱"), "依名稱排序"},
+				{"DiffUnchangedLines", m.DiffUnchangedLines(5), "5 行未變更"},
+				{"DiffExpandAll", m.DiffExpandAll(), "全部展開"},
+				{"DiffDiscardChanges", m.DiffDiscardChanges(), "捨棄變更…"},
+				{"CollapseMerge", m.CollapseMerge(), "收合合併"},
+				{"CommandSearchPlaceholder", m.CommandSearchPlaceholder(), "搜尋指令…"},
+				{"FlowLabel", m.FlowLabel(3, 2), "3 個節點，2 條邊"},
+				{"RatingValue", m.RatingValue("4.5", 5), "4.5 顆星（滿分 5 顆星）"},
+				{"ListResults(0)", m.ListResults(0), "無結果"},
+				{"ListResults(12)", m.ListResults(12), "12 個結果"},
+				{"EmojiPicker", m.EmojiPicker(), "表情符號選擇器"},
+				{"ColorEyeDropper", m.ColorEyeDropper(), "從螢幕取色"},
+			} {
+				if c.got != c.want {
+					t.Errorf("%s in %s = %q, want %q", c.name, tag, c.got, c.want)
+				}
+			}
+		})
+
+		t.Run("Scope/"+tag, func(t *testing.T) {
+			var expandAll, search, eyeDropper string
+			nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				expandAll = locales.DiffExpandAll(cx)
+				search = locales.CommandSearchPlaceholder(cx)
+				eyeDropper = locales.ColorEyeDropper(cx)
+				return core.View{}
+			}, nsgotest.Environment(core.Environment{Locale: tag}))
+			if expandAll != "全部展開" || search != "搜尋指令…" || eyeDropper != "從螢幕取色" {
+				t.Errorf("%s scope messages = (%q, %q, %q)", tag, expandAll, search, eyeDropper)
+			}
+		})
+	}
+}

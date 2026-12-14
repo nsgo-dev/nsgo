@@ -45,6 +45,14 @@ func TestLabel(t *testing.T) {
 		{lang: "ja", role: driver.MenuHelpMenu, want: "ヘルプ"},
 		{lang: "ja", role: driver.MenuServices, want: "サービス"},
 		{lang: "ja", role: driver.MenuBringAllToFront, want: "すべてを手前に移動"},
+		{lang: "zh-Hant", role: driver.MenuAbout, app: "Neorio", want: "關於 Neorio"},
+		{lang: "zh-Hant", role: driver.MenuQuit, app: "Neorio", want: "結束 Neorio"},
+		{lang: "zh-TW", role: driver.MenuCut, want: "剪下"},
+		{lang: "zh-TW", role: driver.MenuPaste, want: "貼上"},
+		{lang: "zh-TW", role: driver.MenuPasteAndMatchStyle, want: "貼上並符合樣式"},
+		{lang: "zh-HK", role: driver.MenuWindowMenu, want: "視窗"},
+		{lang: "zh-HK", role: driver.MenuHelpMenu, want: "輔助說明"},
+		{lang: "zh-HK", role: driver.MenuBringAllToFront, want: "將全部視窗移至最前"},
 	} {
 		e := driver.MenuEntry{Label: c.label, Role: c.role}
 		if got := Label(c.lang, &e, c.app); got != c.want {
@@ -61,7 +69,7 @@ func TestEveryRoleIsSaid(t *testing.T) {
 			t.Errorf("Label(en, %v) = %q, want %q", r, got, r.Label())
 		}
 		e.Label = r.Label()
-		for _, lang := range []string{"ja", "zh-Hans"} {
+		for _, lang := range []string{"ja", "zh-Hans", "zh-Hant", "zh-TW", "zh-HK"} {
 			if got := Label(lang, &e, ""); got == "" || got == r.Label() {
 				t.Errorf("Label(%s, %v) = %q, want a translation", lang, r, got)
 			}

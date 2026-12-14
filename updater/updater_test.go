@@ -259,3 +259,51 @@ func TestUpdatePromptsInJapanese(t *testing.T) {
 		t.Fatalf("Japanese error alert = %+v", a)
 	}
 }
+
+func TestUpdatePromptsInTraditionalChinese(t *testing.T) {
+	i18n.SetApp(i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant"))
+	defer i18n.SetApp(nil)
+
+	for _, locale := range []string{"zh-Hant", "zh-TW", "zh-HK"} {
+		t.Run(locale, func(t *testing.T) {
+			startZhHant := func(found core.UpdateCheck) *nsgotest.App {
+				t.Helper()
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return base.Button{
+						OnPress: func(core.PressEvent) { updater.Check(cx) },
+						Style:   core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+						Children: []core.Node{
+							core.Text{Content: "Check"},
+						},
+					}
+				}, nsgotest.Size(300, 120), nsgotest.Environment(core.Environment{Locale: locale}))
+				app.Update = func(bool) core.UpdateCheck { return found }
+				return app
+			}
+
+			app := startZhHant(newer)
+			app.Press("text:Check")
+			a := app.Alerts()
+			if len(a) != 1 ||
+				a[0].Title != "Hello 有新版本可用" ||
+				a[0].Message != "Hello 1.1 現已推出，你目前的版本是 1.0。" {
+				t.Fatalf("%s update alert = %+v", locale, a)
+			}
+			if labels := []string{a[0].Actions[0].Label, a[0].Actions[1].Label}; !slices.Equal(labels, []string{"更新", "稍後"}) {
+				t.Errorf("%s update buttons = %v, want [更新 稍後]", locale, labels)
+			}
+
+			app = startZhHant(core.UpdateCheck{App: "Hello", Current: "1.0"})
+			app.Press("text:Check")
+			if a := app.Alerts(); len(a) != 1 || a[0].Title != "已是最新版本" || a[0].Message != "Hello 1.0 是目前可用的最新版本。" {
+				t.Fatalf("%s up-to-date alert = %+v", locale, a)
+			}
+
+			app = startZhHant(core.UpdateCheck{Err: errors.New("offline")})
+			app.Press("text:Check")
+			if a := app.Alerts(); len(a) != 1 || a[0].Title != "無法檢查更新" {
+				t.Fatalf("%s error alert = %+v", locale, a)
+			}
+		})
+	}
+}

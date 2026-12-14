@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, zh-Hant, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -280,6 +280,17 @@ var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显�
 		3, 4, 4, 6,
 	})
 
+// textsZhHant are the messages without arguments in zh-Hant.
+var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移輔助使用裝置控制與資料取用螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明連結分頁搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
+	[]uint16{
+		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 12, 6,
+		15, 15, 15, 6, 6, 3, 12, 6, 6, 12, 27, 12, 27, 12, 21, 10,
+		15, 6, 21, 54, 21, 12, 12, 27, 15, 6, 12, 6, 6, 12, 6, 6,
+		12, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 12, 6, 12, 6, 6,
+		6, 12, 12, 9, 12, 9, 9, 9, 9, 3, 5, 3, 3, 9, 3, 4,
+		3, 4, 4, 9,
+	})
+
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
 func texts(lang string) *i18n.Texts {
@@ -290,6 +301,8 @@ func texts(lang string) *i18n.Texts {
 		return textsJa
 	case "zh-Hans":
 		return textsZhHans
+	case "zh-Hant":
+		return textsZhHant
 	}
 	return nil
 }
@@ -444,6 +457,8 @@ func (msgs Messages) AboutApp(app string) string {
 			return app + "について"
 		case "zh-Hans":
 			return "关于 " + app
+		case "zh-Hant":
+			return "關於 " + app
 		}
 	}
 }
@@ -480,6 +495,8 @@ func (msgs Messages) HideApp(app string) string {
 			return app + "を隠す"
 		case "zh-Hans":
 			return "隐藏 " + app
+		case "zh-Hant":
+			return "隱藏 " + app
 		}
 	}
 }
@@ -530,6 +547,8 @@ func (msgs Messages) QuitApp(app string) string {
 			return app + "を終了"
 		case "zh-Hans":
 			return "退出 " + app
+		case "zh-Hant":
+			return "結束 " + app
 		}
 	}
 }
@@ -686,6 +705,8 @@ func (msgs Messages) GuideDrag(app string, permission string) string {
 			return permission + "を許可するには、" + app + "を上のリストにドラッグしてください。"
 		case "zh-Hans":
 			return "将 " + app + " 拖到上方列表以允许“" + permission + "”。"
+		case "zh-Hant":
+			return "將 " + app + " 拖移至上方清單以允許「" + permission + "」。"
 		}
 	}
 }
@@ -1042,6 +1063,8 @@ func (msgs Messages) RoleHeadingLevel(level string) string {
 			return "見出しレベル " + level
 		case "zh-Hans":
 			return level + " 级标题"
+		case "zh-Hant":
+			return "第 " + level + " 層標題"
 		}
 	}
 }
@@ -1071,6 +1094,8 @@ func (msgs Messages) StateLevel(level string) string {
 			return "レベル " + level
 		case "zh-Hans":
 			return "第 " + level + " 级"
+		case "zh-Hant":
+			return "第 " + level + " 層"
 		}
 	}
 }

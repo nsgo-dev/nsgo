@@ -35,19 +35,11 @@ type UpdateDownloadProgress struct{ Loaded, Total int64 }
 // client. The download runs independently of the app's surfaces.
 var UpdateDownload func(context.Context, Update, string, func(UpdateDownloadProgress)) (string, error)
 
-// AlertDismissLabel is the dismissal button of an alert with no actions in lang, a BCP 47 tag, where desktop/locales, whose catalog needs CLDR's tables, is not linked, as in mini programs. It says what desktop/locales' ok message says in its languages: 好 in Simplified Chinese, OK in English, Japanese and the rest.
+// AlertDismissLabel is the dismissal button of an alert with no actions in lang, a BCP 47 tag, where desktop/locales, whose catalog needs CLDR's tables, is not linked, as in mini programs. It says what desktop/locales' ok message says in its languages: 好 in Simplified and Traditional Chinese, OK in English, Japanese and the rest.
 func AlertDismissLabel(lang string) string {
 	tag := strings.FieldsFunc(strings.ToLower(lang), func(r rune) bool { return r == '-' || r == '_' })
 	if len(tag) == 0 || tag[0] != "zh" {
 		return "OK"
-	}
-	for _, sub := range tag[1:] {
-		switch sub {
-		case "hans":
-			return "好"
-		case "hant", "tw", "hk", "mo":
-			return "OK"
-		}
 	}
 	return "好"
 }

@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, zh-Hant, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -117,6 +117,12 @@ var textsZhHans = i18n.NewTexts("更新稍后已是最新版本无法检查更�
 		6, 6, 18, 18, 42, 18, 12, 3, 42, 63,
 	})
 
+// textsZhHant are the messages without arguments in zh-Hant.
+var textsZhHant = i18n.NewTexts("更新稍後已是最新版本無法檢查更新檢查更新時發生錯誤，請稍後再試。無法安裝更新開啟頁面好這是開發版本，不會自行更新。此版本透過其發佈管道更新，無法在應用程式內更新。",
+	[]uint16{
+		6, 6, 18, 18, 48, 18, 12, 3, 42, 72,
+	})
+
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
 func texts(lang string) *i18n.Texts {
@@ -127,6 +133,8 @@ func texts(lang string) *i18n.Texts {
 		return textsJa
 	case "zh-Hans":
 		return textsZhHans
+	case "zh-Hant":
+		return textsZhHant
 	}
 	return nil
 }
@@ -256,6 +264,8 @@ func (msgs Messages) UpdateAvailable(app string) string {
 			return app + " の新しいバージョンが利用可能です"
 		case "zh-Hans":
 			return app + " 有新版本可用"
+		case "zh-Hant":
+			return app + " 有新版本可用"
 		}
 	}
 }
@@ -287,6 +297,8 @@ func (msgs Messages) UpdateAvailableMessage(app string, version string, current 
 			return app + " " + version + " が利用可能です。現在のバージョンは " + current + " です。"
 		case "zh-Hans":
 			return app + " " + version + " 现已推出，你的版本是 " + current + "。"
+		case "zh-Hant":
+			return app + " " + version + " 現已推出，你目前的版本是 " + current + "。"
 		}
 	}
 }
@@ -316,6 +328,8 @@ func (msgs Messages) UpdateReadyMessage(app string) string {
 			return app + " の新しいビルドの準備ができました。使用するには再起動してください。"
 		case "zh-Hans":
 			return app + " 的新版本已准备好，重启即可使用。"
+		case "zh-Hant":
+			return app + " 的新版本已準備就緒，重新啟動即可使用。"
 		}
 	}
 }
@@ -374,6 +388,8 @@ func (msgs Messages) UpToDateMessage(app string, version string) string {
 			return app + " " + version + " は現在利用可能な最新バージョンです。"
 		case "zh-Hans":
 			return app + " " + version + " 是目前最新的版本。"
+		case "zh-Hant":
+			return app + " " + version + " 是目前可用的最新版本。"
 		}
 	}
 }
@@ -430,6 +446,8 @@ func (msgs Messages) InstallErrorMessage(app string, version string) string {
 			return app + " " + version + " をダウンロードまたはインストールできませんでした。配布ページから入手できます。"
 		case "zh-Hans":
 			return app + " " + version + " 下载或安装失败，你可以从它的页面获取。"
+		case "zh-Hant":
+			return app + " " + version + " 無法下載或安裝，你可以改從其頁面取得。"
 		}
 	}
 }
@@ -487,6 +505,8 @@ func (msgs Messages) UpdateStore(store string) string {
 			return "このアプリは " + store + " によってインストールされ、アップデートも管理されています。"
 		case "zh-Hans":
 			return "此应用由 " + store + " 安装并负责更新。"
+		case "zh-Hant":
+			return "此應用程式由 " + store + " 安裝並管理更新。"
 		}
 	}
 }

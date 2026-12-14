@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, zh-Hant, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans", "zh-Hant")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -115,6 +115,12 @@ var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考�
 		6, 9, 6, 6, 12, 12, 12, 6, 9, 9, 6, 9,
 	})
 
+// textsZhHant are the messages without arguments in zh-Hant.
+var textsZhHant = i18n.NewTexts("複製已複製重試編輯思考中…思考過程處理過程尋找上一個下一個關閉無結果",
+	[]uint16{
+		6, 9, 6, 6, 12, 12, 12, 6, 9, 9, 6, 9,
+	})
+
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
 func texts(lang string) *i18n.Texts {
@@ -125,6 +131,8 @@ func texts(lang string) *i18n.Texts {
 		return textsJa
 	case "zh-Hans":
 		return textsZhHans
+	case "zh-Hant":
+		return textsZhHant
 	}
 	return nil
 }
@@ -281,6 +289,8 @@ func (msgs Messages) Thinking(seconds int) string {
 			return "思考中… " + i18n.FormatNumber("ja", float64(seconds)) + " 秒"
 		case "zh-Hans":
 			return "思考中… " + i18n.FormatNumber("zh-Hans", float64(seconds)) + " 秒"
+		case "zh-Hant":
+			return "思考中… " + i18n.FormatNumber("zh-Hant", float64(seconds)) + " 秒"
 		}
 	}
 }
@@ -310,6 +320,8 @@ func (msgs Messages) ThoughtFor(seconds int) string {
 			return i18n.FormatNumber("ja", float64(seconds)) + " 秒間思考しました"
 		case "zh-Hans":
 			return "思考了 " + i18n.FormatNumber("zh-Hans", float64(seconds)) + " 秒"
+		case "zh-Hant":
+			return "已思考 " + i18n.FormatNumber("zh-Hant", float64(seconds)) + " 秒"
 		}
 	}
 }
@@ -411,6 +423,8 @@ func (msgs Messages) Matches(selected int, count int) string {
 			return i18n.FormatNumber("ja", float64(selected)) + " / " + i18n.FormatNumber("ja", float64(count))
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(selected)) + " / " + i18n.FormatNumber("zh-Hans", float64(count))
+		case "zh-Hant":
+			return i18n.FormatNumber("zh-Hant", float64(selected)) + " / " + i18n.FormatNumber("zh-Hant", float64(count))
 		}
 	}
 }

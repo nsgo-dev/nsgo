@@ -35,7 +35,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	}
 
 	enKeys := readKeys("en.yaml")
-	for _, lang := range []string{"ja", "zh-Hans"} {
+	for _, lang := range []string{"ja", "zh-Hans", "zh-Hant"} {
 		keys := readKeys(lang + ".yaml")
 		for k := range enKeys {
 			if !keys[k] {
@@ -56,6 +56,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	}
 	jaKeys := readKeys("ja.yaml")
 	zhKeys := readKeys("zh-Hans.yaml")
+	zhHantKeys := readKeys("zh-Hant.yaml")
 	for _, k := range required {
 		if !enKeys[k] {
 			t.Errorf("desktop/locales/en.yaml is missing key %q", k)
@@ -65,6 +66,9 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 		}
 		if !zhKeys[k] {
 			t.Errorf("desktop/locales/zh-Hans.yaml is missing key %q", k)
+		}
+		if !zhHantKeys[k] {
+			t.Errorf("desktop/locales/zh-Hant.yaml is missing key %q", k)
 		}
 	}
 
@@ -115,7 +119,7 @@ func TestKeyLabelUsesDesktopLocales(t *testing.T) {
 		lang  string
 		want  string
 	}{
-		// Built-in English, Japanese and Simplified Chinese.
+		// Built-in English, Japanese, Simplified Chinese and Traditional Chinese.
 		{"space", core.OSMacOS, true, "en", "Space"},
 		{"space", core.OSWindows, false, "en", "Space"},
 		{"space", core.OSMacOS, true, "ja", "スペース"},
@@ -126,6 +130,12 @@ func TestKeyLabelUsesDesktopLocales(t *testing.T) {
 		{"enter", core.OSWindows, false, "zh-Hans", "回车"},
 		{"backspace", core.OSLinux, false, "zh-Hans", "退格"},
 		{"delete", core.OSWindows, false, "zh-Hans", "删除"},
+		{"space", core.OSMacOS, true, "zh-Hant", "空白鍵"},
+		{"mod+space", core.OSMacOS, true, "zh-TW", "⌘空白鍵"},
+		{"space", core.OSWindows, false, "zh-HK", "空白鍵"},
+		{"enter", core.OSWindows, false, "zh-Hant", "Enter"},
+		{"backspace", core.OSLinux, false, "zh-TW", "Backspace"},
+		{"delete", core.OSWindows, false, "zh-HK", "Del"},
 		// Supplied German.
 		{"space", core.OSMacOS, true, "de-DE", "Leertaste"},
 		{"mod+space", core.OSMacOS, true, "de", "⌘Leertaste"},
@@ -191,7 +201,7 @@ func TestShowAlertEmptyActionsUsesDesktopLocales(t *testing.T) {
 	locales.Supply("de", locales.Translation{
 		Texts: map[string]string{"ok": "In Ordnung"},
 	})
-	i18n.SetApp(i18n.NewCatalog("en", "de", "zh-Hans"))
+	i18n.SetApp(i18n.NewCatalog("en", "de", "zh-Hans", "zh-Hant"))
 	defer i18n.SetApp(nil)
 
 	var root *core.Scope
@@ -206,6 +216,9 @@ func TestShowAlertEmptyActionsUsesDesktopLocales(t *testing.T) {
 	}{
 		{"en", "OK"},
 		{"zh-Hans", "好"},
+		{"zh-Hant", "好"},
+		{"zh-TW", "好"},
+		{"zh-HK", "好"},
 		{"de-DE", "In Ordnung"},
 		{i18n.PseudoAccents, locales.In(i18n.PseudoAccents).Ok()},
 	} {

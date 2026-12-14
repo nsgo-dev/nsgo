@@ -93,7 +93,7 @@ func TestShowAlertEmptyActionsWithoutLookupUsesBuiltInLabels(t *testing.T) {
 
 	var cx *Scope
 	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
-	for _, tc := range []struct{ locale, want string }{{"zh-CN", "好"}, {"zh-TW", "OK"}, {"ja", "OK"}, {"en", "OK"}} {
+	for _, tc := range []struct{ locale, want string }{{"zh-CN", "好"}, {"zh-TW", "好"}, {"zh-HK", "好"}, {"zh-Hant", "好"}, {"ja", "OK"}, {"en", "OK"}} {
 		h.tree.SetEnvironment(Environment{Locale: tc.locale})
 		h.commit()
 		cx.ShowAlert(AlertConfig{Title: "Saved"}, func(int) {})

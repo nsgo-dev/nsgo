@@ -246,7 +246,7 @@ func TestTurnNilSummaryAndStatus(t *testing.T) {
 	appPrompt.Find("text:Past question")
 
 	// 2. Completed turn with steps, final answer, nil Status and nil Summary
-	// mounts the fold row with the catalog label in English, Japanese and zh-Hans.
+	// mounts the fold row with the catalog label in English, Japanese, zh-Hans and zh-Hant.
 	i18n.SetApp(locales.Catalog)
 	defer i18n.SetApp(nil)
 	for _, tc := range []struct {
@@ -256,6 +256,9 @@ func TestTurnNilSummaryAndStatus(t *testing.T) {
 		{"en-US", "Worked"},
 		{"ja-JP", "作業内容"},
 		{"zh-Hans", "工作过程"},
+		{"zh-Hant", "處理過程"},
+		{"zh-TW", "處理過程"},
+		{"zh-HK", "處理過程"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			env := desktopEnv
