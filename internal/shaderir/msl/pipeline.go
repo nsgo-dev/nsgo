@@ -82,18 +82,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		body = append(body, w.emitHelper(f)...)
 	}
 
-	vEntry := p.VertexEntry
-	if vEntry == "" && p.VertexFunc.Block != nil {
-		vEntry = "vs_main"
-	}
-	fEntry := p.FragmentEntry
-	if fEntry == "" && p.FragmentFunc.Block != nil {
-		fEntry = "fs_main"
-	}
-	cEntry := p.ComputeEntry
-	if cEntry == "" && p.ComputeFunc.Block != nil {
-		cEntry = "cs_main"
-	}
+	vEntry, fEntry, cEntry := resolveEntryNames(p)
 
 	if p.VertexFunc.Block != nil {
 		body = append(body, w.emitVertex(vEntry)...)

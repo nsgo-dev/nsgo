@@ -1331,9 +1331,6 @@ func d3dCompiledHLSLFromArtifacts(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL
 		VertexEntry:  art.HLSLVertexEntry,
 		VSRegisters:  d3dRegistersFromArtifacts(art.HLSLRegisters),
 	}
-	if desc.Vertex.EntryPoint != "" && desc.Vertex.IR != nil && desc.Vertex.IR.VertexEntry == desc.Vertex.EntryPoint {
-		out.VertexEntry = desc.Vertex.EntryPoint
-	}
 	if !wantPixel {
 		return out, true
 	}
@@ -1345,9 +1342,6 @@ func d3dCompiledHLSLFromArtifacts(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL
 		out.PSRegisters = d3dRegistersFromArtifacts(art.HLSLPixelRegisters)
 	} else {
 		out.PSRegisters = d3dRegistersFromArtifacts(art.HLSLRegisters)
-	}
-	if desc.Fragment.EntryPoint != "" && desc.Fragment.IR != nil && desc.Fragment.IR.FragmentEntry == desc.Fragment.EntryPoint {
-		out.PixelEntry = desc.Fragment.EntryPoint
 	}
 	return out, true
 }
@@ -1372,9 +1366,6 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 		VertexEntry:  vsOut.VertexEntry,
 		VSRegisters:  d3dRegisters(vsOut.Registers),
 	}
-	if desc.Vertex.EntryPoint != "" && desc.Vertex.IR.VertexEntry == desc.Vertex.EntryPoint {
-		out.VertexEntry = desc.Vertex.EntryPoint
-	}
 	if desc.Fragment.IR == nil {
 		return out, nil
 	}
@@ -1390,9 +1381,6 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 		out.PixelSource = psOut.PixelSource
 		out.PixelEntry = psOut.PixelEntry
 		out.PSRegisters = d3dRegisters(psOut.Registers)
-	}
-	if desc.Fragment.EntryPoint != "" && desc.Fragment.IR.FragmentEntry == desc.Fragment.EntryPoint {
-		out.PixelEntry = desc.Fragment.EntryPoint
 	}
 	return out, nil
 }

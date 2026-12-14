@@ -1475,3 +1475,43 @@ func TestD3DHLSLBytecodeCacheAcrossDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestD3DCompilePipelineHLSLPreservesRenamedEntries(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@vertex fn float(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(i), 0.0, 0.0, 1.0);
+}
+@fragment fn sample() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	cold, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "float"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "sample"},
+	})
+	if err != nil {
+		t.Fatalf("cold d3dCompilePipelineHLSL: %v", err)
+	}
+	if cold.VertexEntry != "nsgo_entry_float" || cold.PixelEntry != "nsgo_entry_sample" {
+		t.Fatalf("cold entries = (%q, %q), want (nsgo_entry_float, nsgo_entry_sample)", cold.VertexEntry, cold.PixelEntry)
+	}
+	warm, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "float"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "sample"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			HLSLVertexSource: cold.VertexSource,
+			HLSLPixelSource:  cold.PixelSource,
+			HLSLVertexEntry:  cold.VertexEntry,
+			HLSLPixelEntry:   cold.PixelEntry,
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm d3dCompilePipelineHLSL: %v", err)
+	}
+	if warm.VertexEntry != "nsgo_entry_float" || warm.PixelEntry != "nsgo_entry_sample" {
+		t.Fatalf("warm entries = (%q, %q), want (nsgo_entry_float, nsgo_entry_sample)", warm.VertexEntry, warm.PixelEntry)
+	}
+}

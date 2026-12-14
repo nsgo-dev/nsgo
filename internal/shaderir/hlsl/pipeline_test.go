@@ -503,3 +503,47 @@ fn step(@builtin(global_invocation_id) gid: vec3<u32>) {
 		}
 	})
 }
+
+func TestCompilePipelineHLSLReservedEntryPoints(t *testing.T) {
+	for _, tc := range []struct {
+		entry string
+		want  string
+	}{
+		{"main", "main"},
+		{"cs_main", "cs_main"},
+		{"float", "nsgo_entry_float"},
+		{"sample", "nsgo_entry_sample"},
+		{"point", "nsgo_entry_point"},
+		{"float4", "nsgo_entry_float4"},
+		{"mod", "nsgo_entry_mod"},
+		{"StageOut", "nsgo_entry_StageOut"},
+		{"B0", "nsgo_entry_B0"},
+		{"CB0", "nsgo_entry_CB0"},
+		{"_main", "nsgo_entry_main"},
+	} {
+		t.Run(tc.entry, func(t *testing.T) {
+			src := `
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1)
+fn ` + tc.entry + `(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = data[id.x] + 1u;
+}
+`
+			prog, err := wgsl.CompilePipeline(src)
+			if err != nil {
+				t.Fatalf("wgsl.CompilePipeline: %v", err)
+			}
+			out, err := hlsl.CompilePipeline(prog.IR)
+			if err != nil {
+				t.Fatalf("hlsl.CompilePipeline: %v", err)
+			}
+			if out.ComputeEntry != tc.want {
+				t.Errorf("ComputeEntry = %q, want %q", out.ComputeEntry, tc.want)
+			}
+			wantDecl := "void " + tc.want + "("
+			if !strings.Contains(out.ComputeSource, wantDecl) {
+				t.Errorf("HLSL CS missing %q:\n%s", wantDecl, out.ComputeSource)
+			}
+		})
+	}
+}

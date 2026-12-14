@@ -94,18 +94,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		w.typeStr(pv)
 	}
 
-	vEntry := p.VertexEntry
-	if vEntry == "" && p.VertexFunc.Block != nil {
-		vEntry = "vs_main"
-	}
-	pEntry := p.FragmentEntry
-	if pEntry == "" && p.FragmentFunc.Block != nil {
-		pEntry = "fs_main"
-	}
-	cEntry := p.ComputeEntry
-	if cEntry == "" && p.ComputeFunc.Block != nil {
-		cEntry = "cs_main"
-	}
+	vEntry, pEntry, cEntry := resolveEntryNames(p)
 
 	var common []string
 	common = append(common, utilFuncs, "")

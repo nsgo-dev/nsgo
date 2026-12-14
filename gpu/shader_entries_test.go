@@ -342,3 +342,101 @@ func TestWGSLRenderEntryPointValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestWGSLComputeReservedEntryPointReadback(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		decl       string
+		entryPoint string
+		body       string
+	}{
+		{"main", "main", "main", "data[id.x] = data[id.x] + 1u;"},
+		{"main_default", "main", "", "data[id.x] = data[id.x] + 1u;"},
+		{"kernel", "kernel", "kernel", "data[id.x] = data[id.x] + 1u;"},
+		{"device", "device", "device", "data[id.x] = data[id.x] + 1u;"},
+		{"sin_calling_sin", "sin", "sin", "data[id.x] = u32(sin(0.0)) + 1u;"},
+		{"StageOut", "StageOut", "StageOut", "data[id.x] = data[id.x] + 1u;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mod := gpu.MustCompileWGSL(fmt.Sprintf(`
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1)
+fn %s(@builtin(global_invocation_id) id: vec3<u32>) {
+	%s
+}
+`, tc.decl, tc.body))
+			forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+				testComputeEntryPointReadback(t, ct, mod, tc.entryPoint, [2]uint32{1, 0})
+			})
+		})
+	}
+}
+
+func TestWGSLRenderReservedEntryPointReadback(t *testing.T) {
+	vsMain := gpu.MustCompileWGSL(`
+@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let points = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+	return vec4<f32>(points[i], 0.0, 1.0);
+}
+`)
+	fsMain := gpu.MustCompileWGSL(`
+@fragment fn main() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 1.0, 0.0, 1.0);
+}
+`)
+	combined := gpu.MustCompileWGSL(`
+@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let points = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+	return vec4<f32>(points[i], 0.0, 1.0);
+}
+@fragment fn device() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 1.0, 1.0);
+}
+`)
+	for _, tc := range []struct {
+		name           string
+		vsMod, fsMod   *gpu.ShaderModule
+		vsName, fsName string
+		want           color.RGBA
+	}{
+		{"separate_main", vsMain, fsMain, "main", "main", color.RGBA{G: 255, A: 255}},
+		{"combined_main_and_device", combined, combined, "main", "device", color.RGBA{B: 255, A: 255}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEachComputeTarget(t, 8, 8, func(t *testing.T, ct computeTarget) {
+				dev := ct.dev
+				cache := gpu.NewMemoryPipelineCache()
+				dev.SetPipelineCache(cache)
+				for passIdx := range 2 {
+					pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+						Vertex:   gpu.ShaderStage{Module: tc.vsMod, EntryPoint: tc.vsName},
+						Fragment: gpu.ShaderStage{Module: tc.fsMod, EntryPoint: tc.fsName},
+						Targets:  []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+					})
+					if err != nil {
+						t.Fatalf("pass %d CreatePipeline: %v", passIdx, err)
+					}
+					enc := dev.BeginEncoder()
+					pass := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{
+						LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore,
+					}}})
+					pass.SetPipeline(pipe)
+					pass.Draw(3, 0)
+					pass.End()
+					ct.submit(t, enc)
+					pipe.Close()
+					img, err := ct.image()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := img.RGBAAt(4, 4); got != tc.want {
+						t.Errorf("%s pass %d center pixel = %v, want %v", ct.name, passIdx, got, tc.want)
+					}
+				}
+				if cache.CacheStats().Hits < 1 {
+					t.Errorf("%s expected warm pipeline cache hit, stats = %+v", ct.name, cache.CacheStats())
+				}
+			})
+		})
+	}
+}

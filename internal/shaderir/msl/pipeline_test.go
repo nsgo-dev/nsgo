@@ -1,6 +1,7 @@
 package msl_test
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -1016,4 +1017,97 @@ fn cs_main(@builtin(local_invocation_index) lidx: u32) {
 			}
 		}
 	}
+}
+
+func TestCompilePipelineRenamesReservedEntryPoints(t *testing.T) {
+	t.Run("compute_reserved_names", func(t *testing.T) {
+		for _, tc := range []struct {
+			entry string
+			want  string
+		}{
+			{"main", "nsgo_entry_main"},
+			{"kernel", "nsgo_entry_kernel"},
+			{"device", "nsgo_entry_device"},
+			{"class", "nsgo_entry_class"},
+			{"float4", "nsgo_entry_float4"},
+			{"packed_float3", "nsgo_entry_packed_float3"},
+			{"float4x4", "nsgo_entry_float4x4"},
+			{"sin", "nsgo_entry_sin"},
+			{"StageOut", "nsgo_entry_StageOut"},
+			{"S0", "nsgo_entry_S0"},
+			{"F0", "nsgo_entry_F0"},
+			{"_main", "nsgo_entry_main"},
+			{"cs_main", "cs_main"},
+		} {
+			t.Run(tc.entry, func(t *testing.T) {
+				src := fmt.Sprintf(`
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1)
+fn %s(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = data[id.x] + 1u;
+}
+`, tc.entry)
+				prog, err := wgsl.CompilePipeline(src)
+				if err != nil {
+					t.Fatalf("wgsl.CompilePipeline: %v", err)
+				}
+				out, err := msl.CompilePipeline(prog.IR)
+				if err != nil {
+					t.Fatalf("msl.CompilePipeline: %v", err)
+				}
+				if out.ComputeEntry != tc.want {
+					t.Errorf("ComputeEntry = %q, want %q", out.ComputeEntry, tc.want)
+				}
+				wantDecl := fmt.Sprintf("kernel void %s(", tc.want)
+				if !strings.Contains(out.Source, wantDecl) {
+					t.Errorf("MSL missing %q:\n%s", wantDecl, out.Source)
+				}
+				if tc.want != tc.entry {
+					badDecl := fmt.Sprintf("kernel void %s(", tc.entry)
+					if strings.Contains(out.Source, badDecl) {
+						t.Errorf("MSL still emits unrenamed %q:\n%s", badDecl, out.Source)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("render_reserved_and_collision_avoidance", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, vs, fs, wantVS, wantFS string
+		}{
+			{"vertex_main_fragment_device", "main", "device", "nsgo_entry_main", "nsgo_entry_device"},
+			{"vertex_safe_fragment_main", "vs_main", "main", "vs_main", "nsgo_entry_main"},
+			{"renamed_avoids_other_stage_literal", "main", "nsgo_entry_main", "nsgo_entry_main_2", "nsgo_entry_main"},
+			{"other_stage_literal_before_renamed", "nsgo_entry_main", "main", "nsgo_entry_main", "nsgo_entry_main_2"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := fmt.Sprintf(`
+@vertex fn %s(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(i), 0.0, 0.0, 1.0);
+}
+@fragment fn %s() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`, tc.vs, tc.fs)
+				prog, err := wgsl.CompilePipeline(src)
+				if err != nil {
+					t.Fatalf("wgsl.CompilePipeline: %v", err)
+				}
+				out, err := msl.CompilePipeline(prog.IR)
+				if err != nil {
+					t.Fatalf("msl.CompilePipeline: %v", err)
+				}
+				if out.VertexEntry != tc.wantVS || out.FragmentEntry != tc.wantFS {
+					t.Errorf("entries = (%q, %q), want (%q, %q)", out.VertexEntry, out.FragmentEntry, tc.wantVS, tc.wantFS)
+				}
+				if !strings.Contains(out.Source, "vertex StageOut "+tc.wantVS+"(") {
+					t.Errorf("MSL missing vertex %q:\n%s", tc.wantVS, out.Source)
+				}
+				if !strings.Contains(out.Source, "fragment float4 "+tc.wantFS+"(") {
+					t.Errorf("MSL missing fragment %q:\n%s", tc.wantFS, out.Source)
+				}
+			})
+		}
+	})
 }
