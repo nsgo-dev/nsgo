@@ -548,18 +548,7 @@ func (vd *video) barAt(x, y, width, height float32) bool {
 func (vd *video) press(x, y, width, height float32) {
 	switch videoplay.Hit(x, y, width, height) {
 	case videoplay.ZonePlay:
-		if e := vd.engine; e != nil {
-			if vd.playingNow() {
-				vd.controlPause = true
-				e.call(mePause)
-			} else {
-				vd.controlPause = false
-				if uint32(e.call(meIsEnded)) != 0 {
-					vd.seekTo(0, true)
-				}
-				e.call(mePlay)
-			}
-		}
+		vd.togglePlay()
 	case videoplay.ZoneVolume:
 		if e := vd.engine; e != nil {
 			vd.muted = !vd.muted
@@ -570,8 +559,41 @@ func (vd *video) press(x, y, width, height float32) {
 	case videoplay.ZoneTrack:
 		vd.scrubbing = true
 		vd.scrub(x, width)
+	default:
+		// Blank. The bar's blank areas stay inert, as the browsers' bars
+		// do. Above the bar in fullscreen, the picture is the playback
+		// surface (a press toggles play, as in a browser) and the blank
+		// around it leaves fullscreen — the lightbox's
+		// click-blank-to-close idiom.
+		if !vd.fullscreen() || y >= height-videoplay.BarHeight {
+			break
+		}
+		if f := vd.frame; f != nil && f.filled {
+			px, py, pw, ph := videoFit(vd.config.ResizeMode, float32(f.width), float32(f.height), width, height)
+			if x >= px && x < px+pw && y >= py && y < py+ph {
+				vd.togglePlay()
+				break
+			}
+		}
+		vd.setFullscreen(false)
 	}
 	vd.w.redrawAll()
+}
+
+// togglePlay plays a paused or ended video and pauses a playing one.
+func (vd *video) togglePlay() {
+	if e := vd.engine; e != nil {
+		if vd.playingNow() {
+			vd.controlPause = true
+			e.call(mePause)
+		} else {
+			vd.controlPause = false
+			if uint32(e.call(meIsEnded)) != 0 {
+				vd.seekTo(0, true)
+			}
+			e.call(mePlay)
+		}
+	}
 }
 
 // drag follows a drag on the bar to x.
