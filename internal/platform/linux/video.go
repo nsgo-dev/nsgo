@@ -392,7 +392,7 @@ func (w *window) videoFrameReady(v *view) {
 
 func (w *window) emitVideoFirstFrame(v *view) {
 	vd := v.video
-	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame {
+	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame || vd.stream == 0 || gtkMediaStreamHasVideo(vd.stream) == 0 {
 		return
 	}
 	vd.firstFrame = true

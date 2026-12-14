@@ -374,6 +374,7 @@ func (v *Video) open() {
 			st.cancelLoading = nil
 			if err != nil {
 				st.failed = true
+				v.detachReadyObserver()
 				v.Dispatch(driver.Event{Kind: driver.EventError, Text: err.Error()})
 				return
 			}

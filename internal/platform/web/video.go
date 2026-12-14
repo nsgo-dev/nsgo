@@ -28,10 +28,10 @@ type video struct {
 	buffering bool
 	warned    bool // that the browser would not play before a gesture
 
-	loaded, firstFrameReady, firstFrame bool
-	paused, made                        bool
-	playback                            videoplay.State
-	pip                                 videoPictureInPicture
+	loaded, failed, firstFrameReady, firstFrame bool
+	paused, made                                bool
+	playback                                    videoplay.State
+	pip                                         videoPictureInPicture
 }
 
 // videoFit is the CSS object-fit of each resize mode.
@@ -71,7 +71,7 @@ func (s *surface) createVideo(v *view) {
 		}
 	})
 	on("loadedmetadata", func() {
-		if !vd.el.Call("hasAttribute", "src").Bool() {
+		if !vd.el.Call("hasAttribute", "src").Bool() || vd.failed {
 			return
 		}
 		vd.loaded = true
@@ -80,6 +80,9 @@ func (s *surface) createVideo(v *view) {
 			Width:  driver.Points(vd.el.Get("videoWidth").Float()),
 			Height: driver.Points(vd.el.Get("videoHeight").Float()),
 		}})
+		if !vd.el.Get("paused").Bool() {
+			vd.armVideoFrame()
+		}
 		if vd.readyState() >= 2 && (!vd.framePending || vd.el.Get("paused").Bool()) {
 			s.videoFirstFrameReady(v)
 		} else {
@@ -87,7 +90,7 @@ func (s *surface) createVideo(v *view) {
 		}
 	})
 	on("loadeddata", func() {
-		if !vd.el.Call("hasAttribute", "src").Bool() {
+		if !vd.loaded || vd.failed || !vd.el.Call("hasAttribute", "src").Bool() {
 			return
 		}
 		if vd.framePending && !vd.el.Get("paused").Bool() {
@@ -111,7 +114,7 @@ func (s *surface) createVideo(v *view) {
 		s.videoPlayback(v)
 		vd.stopProgress()
 		s.videoProgress(v)
-		if vd.el.Get("paused").Bool() && vd.readyState() >= 2 {
+		if vd.loaded && vd.el.Get("paused").Bool() && vd.readyState() >= 2 {
 			s.videoFirstFrameReady(v)
 		}
 	})
@@ -124,6 +127,8 @@ func (s *surface) createVideo(v *view) {
 		s.send(v, driver.Event{Kind: driver.EventEnd})
 	})
 	on("error", func() {
+		vd.failed = true
+		vd.cancelVideoFrame()
 		vd.stopProgress()
 		e := vd.el.Get("error")
 		if e.Truthy() && vd.el.Call("hasAttribute", "src").Bool() {
@@ -209,7 +214,7 @@ func (vd *video) cancelVideoFrame() {
 
 func (s *surface) videoFirstFrameReady(v *view) {
 	vd := v.video
-	if vd == nil || vd.firstFrame || !vd.el.Truthy() || !vd.el.Call("hasAttribute", "src").Bool() {
+	if vd == nil || !vd.loaded || vd.failed || vd.firstFrame || !vd.el.Truthy() || !vd.el.Call("hasAttribute", "src").Bool() {
 		return
 	}
 	if vd.el.Get("videoWidth").Float() <= 0 || vd.el.Get("videoHeight").Float() <= 0 {
@@ -222,7 +227,10 @@ func (s *surface) videoFirstFrameReady(v *view) {
 
 func (s *surface) emitVideoFirstFrame(v *view) {
 	vd := v.video
-	if vd == nil || !vd.loaded || !vd.firstFrameReady || vd.firstFrame {
+	if vd == nil || !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame {
+		return
+	}
+	if !vd.el.Truthy() || vd.el.Get("videoWidth").Float() <= 0 || vd.el.Get("videoHeight").Float() <= 0 {
 		return
 	}
 	vd.firstFrame = true
@@ -244,12 +252,11 @@ func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 	vd.paused, vd.made = c.Paused, true
 	if sourceChanged {
 		vd.playback = videoplay.State{}
-		vd.loaded, vd.firstFrameReady, vd.firstFrame = false, false, false
+		vd.loaded, vd.failed, vd.firstFrameReady, vd.firstFrame = false, false, false, false
 		vd.cancelVideoFrame()
 		vd.src = url
 		if url != "" {
 			vd.el.Set("src", url)
-			vd.armVideoFrame()
 		} else {
 			vd.el.Call("removeAttribute", "src")
 			vd.el.Call("load")
@@ -274,7 +281,7 @@ func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 	if c.Paused || url == "" {
 		vd.playback.Applied(false)
 		el.Call("pause")
-		if url != "" && vd.readyState() >= 2 {
+		if !sourceChanged && url != "" && vd.loaded && vd.readyState() >= 2 {
 			s.videoFirstFrameReady(v)
 		}
 	} else if el.Get("paused").Bool() {
@@ -298,7 +305,7 @@ func (vd *video) play() {
 		err := args[0]
 		if err.Truthy() {
 			vd.playback.Applied(!vd.el.Get("paused").Bool())
-			if vd.el.Get("paused").Bool() && vd.readyState() >= 2 && vd.onFirstFrame != nil {
+			if vd.loaded && vd.el.Get("paused").Bool() && vd.readyState() >= 2 && vd.onFirstFrame != nil {
 				vd.onFirstFrame()
 			}
 		}
@@ -329,6 +336,8 @@ func (vd *video) seek(t time.Duration) {
 // release stops the video: a removed media element keeps playing until
 // it is collected.
 func (vd *video) release() {
+	vd.failed = true
+	vd.onFirstFrame = nil
 	vd.pip.released = true
 	vd.pip.invalidate()
 	vd.stopProgress()

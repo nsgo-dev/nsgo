@@ -26,7 +26,9 @@ public class MediaPlayer {
 
     private final PlaybackParams params = new PlaybackParams();
     private OnPreparedListener preparedListener;
+    private OnVideoSizeChangedListener sizeListener;
     private OnInfoListener infoListener;
+    private OnErrorListener errorListener;
     public int duration = nextDuration;
     public int videoWidth = 640;
     public int videoHeight = 360;
@@ -41,11 +43,11 @@ public class MediaPlayer {
     }
 
     public void setOnPreparedListener(OnPreparedListener l) { preparedListener = l; }
-    public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) {}
+    public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) { sizeListener = l; }
     public void setOnCompletionListener(OnCompletionListener l) {}
     public void setOnSeekCompleteListener(OnSeekCompleteListener l) {}
     public void setOnInfoListener(OnInfoListener l) { infoListener = l; }
-    public void setOnErrorListener(OnErrorListener l) {}
+    public void setOnErrorListener(OnErrorListener l) { errorListener = l; }
     public void setSurface(Surface s) {}
     public void setAudioAttributes(AudioAttributes a) {}
     public void setDataSource(Context ctx, Uri uri) throws IOException {}
@@ -58,6 +60,14 @@ public class MediaPlayer {
     }
     public void triggerInfo(int what, int extra) {
         if (infoListener != null) infoListener.onInfo(this, what, extra);
+    }
+    public void triggerVideoSizeChanged(int w, int h) {
+        videoWidth = w;
+        videoHeight = h;
+        if (sizeListener != null) sizeListener.onVideoSizeChanged(this, w, h);
+    }
+    public void triggerError(int what, int extra) {
+        if (errorListener != null) errorListener.onError(this, what, extra);
     }
     public void start() { playing = true; }
     public void pause() { playing = false; }

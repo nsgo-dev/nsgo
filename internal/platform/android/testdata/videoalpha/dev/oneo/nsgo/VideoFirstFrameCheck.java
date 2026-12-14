@@ -93,6 +93,41 @@ public final class VideoFirstFrameCheck {
         require(events.size() == 2 && events.get(1) == Protocol.EVENT_LOAD,
                 "audio-only source must not emit EVENT_FIRST_FRAME, got " + events);
 
+        // 5. Delayed video size after MEDIA_INFO_VIDEO_RENDERING_START still emits EVENT_FIRST_FRAME once.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/delayed-size.mp4", false))));
+        MediaPlayer mp5 = MediaPlayer.lastInstance;
+        mp5.videoWidth = 0;
+        mp5.videoHeight = 0;
+        mp5.triggerPrepared();
+        mp5.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        require(events.size() == 2 && events.get(1) == Protocol.EVENT_LOAD,
+                "must wait for non-zero video size before EVENT_FIRST_FRAME, got " + events);
+        mp5.triggerVideoSizeChanged(1280, 720);
+        mp5.triggerVideoSizeChanged(1280, 720);
+        require(events.size() == 3 && events.get(2) == Protocol.EVENT_FIRST_FRAME,
+                "delayed video size must emit single EVENT_FIRST_FRAME, got " + events);
+
+        // 6. Error suppresses EVENT_FIRST_FRAME even if prepared earlier.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/fail.mp4", false))));
+        MediaPlayer mp6 = MediaPlayer.lastInstance;
+        mp6.triggerPrepared();
+        mp6.triggerError(1, -1004);
+        mp6.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        node.onSurfaceTextureUpdated(null);
+        require(events.size() == 3 && events.get(2) == Protocol.EVENT_ERROR,
+                "failed source must not emit EVENT_FIRST_FRAME, got " + events);
+
+        // 7. Destroyed node suppresses EVENT_FIRST_FRAME.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/disposed.mp4", false))));
+        MediaPlayer mp7 = MediaPlayer.lastInstance;
+        mp7.triggerPrepared();
         node.destroy();
+        mp7.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        node.onSurfaceTextureUpdated(null);
+        require(events.size() == 2 && events.get(1) == Protocol.EVENT_LOAD,
+                "destroyed node must not emit EVENT_FIRST_FRAME, got " + events);
     }
 }

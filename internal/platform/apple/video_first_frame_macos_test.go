@@ -201,12 +201,13 @@ func TestVideoFirstFrameReadyForDisplayAndSourceChange(t *testing.T) {
 		t.Fatalf("AVPlayerLayer.isReadyForDisplay at EventFirstFrame = %v, want [true true]", ready)
 	}
 
+	closed := video
 	onMain(func() {
 		video.Close()
 		video = nil
 	})
-	if got := countVideoReadyObservers(nil); got != 0 {
-		t.Errorf("unexpected nil observer entries: %d", got)
+	if got := countVideoReadyObservers(closed); got != 0 {
+		t.Errorf("leaked KVO observers after Close() = %d, want 0", got)
 	}
 }
 

@@ -66,7 +66,7 @@ var unsupportedEvents = map[string]string{
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange
 		EventCaretMove EventAccessibilityAction EventTextCommand
 		EventSelectionAction EventCaretDrag`,
-	"loading, media and animation": `EventLoadEnd
+	"loading, media and animation": `EventLoadEnd EventFirstFrame
 		EventAnimation EventBuffer EventVideoPause EventVideoPlay`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
 		EventScreenHeader EventScreenSearch EventOverlayArea EventOverlayPlaced

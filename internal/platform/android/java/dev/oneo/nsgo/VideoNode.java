@@ -58,7 +58,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     private Surface surface;
     private String source;
     private Map<String, String> headers = Collections.emptyMap();
-    private boolean prepared;
+    private boolean prepared, failed;
     private boolean firstFrameReady, firstFrame;
     private boolean surfacePlaying;
     /** A non-repeating end stays stopped until an explicit replay, seek or source change. */
@@ -235,9 +235,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             apply();
         });
         p.setOnVideoSizeChangedListener((mp, w, h) -> {
+            if (mp != player) return;
             videoWidth = w;
             videoHeight = h;
             fit();
+            emitFirstFrame();
             reporter.pictureInPictureChanged(this);
         });
         p.setOnCompletionListener(mp -> {
@@ -271,7 +273,10 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             return false;
         });
         p.setOnErrorListener((mp, what, extra) -> {
-            if (mp == player) report(Protocol.EVENT_ERROR, "media error " + what + " (" + extra + ")", 0, 0, 0, 0, false);
+            if (mp == player) {
+                failed = true;
+                report(Protocol.EVENT_ERROR, "media error " + what + " (" + extra + ")", 0, 0, 0, 0, false);
+            }
             return true;
         });
         if (surface != null) p.setSurface(surface);
@@ -282,6 +287,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             setMediaSource(p, source);
             p.prepareAsync();
         } catch (Exception e) {
+            failed = true;
             report(Protocol.EVENT_ERROR, String.valueOf(e.getMessage()), 0, 0, 0, 0, false);
         }
     }
@@ -293,13 +299,13 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     }
 
     private void markFirstFrameReady() {
-        if (firstFrame) return;
+        if (disposed || failed || firstFrame) return;
         firstFrameReady = true;
         emitFirstFrame();
     }
 
     private void emitFirstFrame() {
-        if (!prepared || !firstFrameReady || firstFrame || !hasVideoTrack()) return;
+        if (disposed || failed || !prepared || !firstFrameReady || firstFrame || !hasVideoTrack()) return;
         firstFrame = true;
         report(Protocol.EVENT_FIRST_FRAME, "", 0, 0, 0, 0, false);
     }
@@ -544,6 +550,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         ui.removeCallbacks(progress);
         surfacePlaying = false;
         prepared = false;
+        failed = false;
         firstFrameReady = false;
         firstFrame = false;
         videoWidth = 0;
@@ -621,7 +628,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
 
     @Override
     public void onSurfaceTextureUpdated(SurfaceTexture st) {
-        if (player != null && prepared && hasVideoTrack()) {
+        if (!disposed && !failed && player != null && prepared && hasVideoTrack()) {
             markFirstFrameReady();
         }
     }
