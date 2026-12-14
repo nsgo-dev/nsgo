@@ -2,7 +2,6 @@ package ui
 
 import (
 	"math"
-	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -164,10 +163,6 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 			thumb, startThumb = s.TestID+"-high", s.TestID+"-low"
 		}
 	}
-	valueText := s.ValueText
-	if valueText == nil {
-		valueText = func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-	}
 	// A vertical slider turns the track and the knob a quarter.
 	box := core.Style{MinWidth: core.Pt(80)}
 	track := core.Style{Height: core.Pct(100)}
@@ -182,7 +177,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	rail.CornerRadius = sliderTrack / 2
 	return base.Slider{Value: value, OnChange: change, Axis: s.Axis, Inverted: s.Inverted,
 		Min: func() float64 { lo, _ := s.bounds(); return lo }, Max: func() float64 { _, hi := s.bounds(); return hi }, Step: s.step, Disabled: s.Disabled,
-		ThumbRef: s.ThumbRef, StartThumbRef: s.StartThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, StartLabel: startLabel, StartLabelFunc: startLabelFunc, ValueText: valueText, TestID: s.TestID, ThumbTestID: thumb, StartThumbTestID: startThumb, Marks: []core.Node{marks},
+		ThumbRef: s.ThumbRef, StartThumbRef: s.StartThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, StartLabel: startLabel, StartLabelFunc: startLabelFunc, ValueText: s.ValueText, TestID: s.TestID, ThumbTestID: thumb, StartThumbTestID: startThumb, Marks: []core.Node{marks},
 		Style:              box.Merge(core.Style{Disabled: Dimmed()}).Merge(s.Style),
 		StyleFunc:          sizeStyle,
 		TrackStyle:         track,

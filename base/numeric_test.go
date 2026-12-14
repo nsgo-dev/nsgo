@@ -15,6 +15,19 @@ func TestNumberRange(t *testing.T) {
 		{linear(0, 1, 0.1).snap(0.1 + 0.2), 0.3},
 		{linear(0, 10, 3).snap(9.6), 10},
 		{linear(-5, 5, 1).snap(math.NaN()), -5},
+		{linear(0, 2.4, 1).snap(linear(0, 2.4, 1).valueAt(1)), 2.4},
+		{linear(0, 2.4, 1).snap(2.2), 2.4},
+		{linear(0, 2.4, 1).snap(2.19), 2},
+		{linear(0, 2.4, 1).stepBy(2, 1), 2.4},
+		{linear(0, 2.4, 1).stepBy(2.4, -1), 2},
+		{linear(0, 2.4, 1).stepBy(2.4, -2), 1},
+		{linear(0.5, 2.25, 1).snap(linear(0.5, 2.25, 1).valueAt(1)), 2.25},
+		{linear(0.5, 2.25, 1).stepBy(1.5, 1), 2.25},
+		{linear(0.5, 2.25, 1).stepBy(2.25, -1), 1.5},
+		{linear(0, 1.7, 0.1).snap(1.7), 1.7},
+		{linear(0, 1.7, 0.1).stepBy(1.7, -1), 1.6},
+		{linear(0, 10, 3).stepBy(9, 1), 10},
+		{linear(0, 10, 3).stepBy(10, -1), 9},
 		{linear(0, 100, 5).stepBy(42, 1), 45},
 		{linear(0, 100, 5).stepBy(42, -1), 40},
 		{linear(0, 100, 1).page(40, 1), 50},
@@ -26,11 +39,24 @@ func TestNumberRange(t *testing.T) {
 			t.Errorf("got %v, want %v", c.got, c.want)
 		}
 	}
-	if got := linear(0, 10, 0.5).format(2.5); got != "2.5" {
-		t.Errorf("format = %q", got)
-	}
-	if got := linear(-1, 1, 1).format(math.Copysign(0, -1)); got != "0" {
-		t.Errorf("format = %q", got)
+	for _, c := range []struct {
+		got, want string
+	}{
+		{linear(0, 10, 0.5).format(2.5), "2.5"},
+		{linear(-1, 1, 1).format(math.Copysign(0, -1)), "0"},
+		{linear(0, 2.4, 1).format(2.4), "2.4"},
+		{linear(0, 2.4, 1).format(2), "2"},
+		{linear(0, 2.4, 1).format(0), "0"},
+		{linear(0, 2.4, 1).format(1.5), "1.5"},
+		{linear(0.5, 2.25, 1).format(2.25), "2.25"},
+		{linear(0, 1, 0.1).format(0.1 + 0.2), "0.3"},
+		{linear(0, 1, 0).format(0.25), "0.25"},
+		{linear(0, 1, 0).format(math.Copysign(0, -1)), "0"},
+		{linear(0, 1, 0).format(1), "1"},
+	} {
+		if c.got != c.want {
+			t.Errorf("format = %q, want %q", c.got, c.want)
+		}
 	}
 }
 

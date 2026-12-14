@@ -62,25 +62,36 @@ func (r numberRange) clamp(v float64) float64 {
 }
 
 // snap is the value nearest v the range takes: min, min plus whole steps,
-// or max, so the last step may be shorter. Steps count from min, and the
-// result carries no more decimals than the step and min.
+// or max, so the last step may be shorter. Steps count from min, and
+// interior steps carry no more decimals than the step and min, while the
+// min and max endpoints keep their exact values.
 func (r numberRange) snap(v float64) float64 {
 	v = r.clamp(v)
 	if r.step == 0 {
 		return v
 	}
 	lo := r.min + math.Floor((v-r.min)/r.step)*r.step
+	if lo > r.max {
+		lo = r.max
+	}
 	hi := math.Min(lo+r.step, r.max)
 	nearest := hi
 	if v-lo < hi-v {
 		nearest = lo
+	}
+	if nearest == r.min || nearest == r.max {
+		return nearest
 	}
 	return r.clamp(r.round(nearest))
 }
 
 func (r numberRange) round(v float64) float64 {
 	scale := math.Pow(10, float64(max(decimals(r.step), decimals(r.min))))
-	return math.Round(v*scale) / scale
+	scaled := v * scale
+	if !isFinite(scaled) {
+		return v
+	}
+	return math.Round(scaled) / scale
 }
 
 // fraction is where v sits along the range, from 0 at min to 1 at max.
@@ -121,9 +132,24 @@ func (r numberRange) stepBy(v, steps float64) float64 {
 	if r.step == 0 {
 		return r.clamp(next)
 	}
+	if steps == 0 {
+		return r.snap(from)
+	}
 	grid := r.snap(from)
 	if math.Abs(grid-from) > step*1e-9 && (steps > 0 && grid > from || steps < 0 && grid < from) {
 		return grid
+	}
+	if steps < 0 {
+		lo := r.min + math.Floor((from-r.min)/step)*step
+		if lo > r.min {
+			lo = r.round(lo)
+		}
+		if d := from - lo; d > step*1e-9 && d < step*(1-1e-9) {
+			if steps == -1 {
+				return r.clamp(lo)
+			}
+			return r.snap(lo + (steps+1)*step)
+		}
 	}
 	return r.snap(next)
 }
@@ -139,10 +165,19 @@ func (r numberRange) page(v, direction float64) float64 {
 	return next
 }
 
-// format is v as text with the decimals of the step and min and no
-// trailing zeros: what screen readers say.
+// format is v as text with no trailing zeros: what screen readers say.
+// Continuous ranges, endpoints and off-grid values keep their actual
+// decimals; interior discrete steps round to the decimals of the step and
+// min so float arithmetic noise is hidden.
 func (r numberRange) format(v float64) string {
-	text := strconv.FormatFloat(v, 'f', max(decimals(r.step), decimals(r.min)), 64)
+	if r.step == 0 || v == r.min || v == r.max {
+		return numberText(v)
+	}
+	d := max(decimals(r.step), decimals(r.min))
+	if math.Abs(v-r.round(v)) > math.Max(r.step*1e-9, math.Abs(v)*1e-12) {
+		return numberText(v)
+	}
+	text := strconv.FormatFloat(v, 'f', d, 64)
 	if strings.Contains(text, ".") {
 		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
 	}

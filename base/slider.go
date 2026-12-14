@@ -111,8 +111,8 @@ type Slider struct {
 	IndicatorStyleFunc func() core.Style
 	RangeStyleFunc     func() core.Style
 	ThumbStyleFunc     func() core.Style
-	// ValueText is what assistive technology reads as a value, the number
-	// by its step's decimals when nil.
+	// ValueText is what assistive technology reads as a value, the value
+	// formatted for the range when nil.
 	ValueText func(value float64) string
 	// Marks show on the indicator, under the range and the thumbs: a
 	// stepped slider's ticks, placed by the app in percents of its length.
