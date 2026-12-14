@@ -94,8 +94,12 @@ func (wv *webView) local(x, y int32) (int32, int32) {
 func (w *window) clientSize() driver.Size {
 	var client rect
 	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
-	return driver.Size{Width: driver.Points(float64(client.Right) / w.scale),
-		Height: driver.Points(float64(client.Bottom) / w.scale)}
+	scale := w.scale
+	if scale <= 0 {
+		scale = 1
+	}
+	return driver.Size{Width: driver.Points(float64(client.Right) / scale),
+		Height: driver.Points(float64(client.Bottom) / scale)}
 }
 
 // barAt returns the video whose control bar is under client pixel x, y,
@@ -214,7 +218,7 @@ func windowAtScreenPoint(at point) uintptr {
 // repickPanelHover tracks the view that moved under a still pointer.
 // Only hover state follows the frame; this sends no mouse move or drag.
 func (w *window) repickPanelHover() {
-	if w.engine == nil || w.hwnd == 0 || lockedPointer.owner == w || w.popupTracking || w.alert != nil || w.scanner != nil {
+	if w.engine == nil || w.hwnd == 0 || lockedPointer.owner == w || w.popupTracking || w.alert != nil || w.scanner != nil || w.fullscreenVideo != nil {
 		return
 	}
 	at, ok := w.panelHoverPoint()
@@ -383,6 +387,9 @@ func (w *window) viewCursor() bool {
 
 // cursorAt returns the cursor the views name at p, a point of the client area: the nearest view's from the one under p up, a text's span under p ahead of the text's own, or the I-beam over a selectable text's glyphs; false where none names one.
 func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, bool) {
+	if w.fullscreenVideo != nil {
+		return driver.CursorAuto, nil, false
+	}
 	root := w.view(w.root)
 	if root == nil {
 		return driver.CursorAuto, nil, false
@@ -418,7 +425,7 @@ func (w *window) refreshCursor() {
 	if !w.pointerIn || hover.Pressed(uint32(w.held), mouseButtons) != driver.MouseButtonNone {
 		return
 	}
-	if !w.hostedCursor() && !w.fieldCursor() && !w.viewCursor() {
+	if w.fullscreenVideo != nil || !w.hostedCursor() && !w.fieldCursor() && !w.viewCursor() {
 		arrow, _, _ := loadCursorW.Call(0, idcArrow)
 		setCursor.Call(arrow)
 	}
@@ -450,6 +457,9 @@ func (w *window) hostedCursor() bool {
 }
 
 func (w *window) hostedCursorAt(x, y int32) bool {
+	if w.fullscreenVideo != nil {
+		return false
+	}
 	wh := webViews.Load()
 	if wh == nil {
 		return false

@@ -1,45 +1,66 @@
-//go:build !js
-
-// bar_layout.go 视频控制条的布局与命中分区——平台绘制层（画按钮/进度条）
-// 与命中层（指针分派）共用的唯一几何事实源。布局对齐浏览器原生视频控件
-// （2026-12-14 服务卡视频/控制条全套对齐定案）：底部细进度条贯穿全宽，
-// 其上一行按钮——播放圆钮、时间（紧随其后）、音量与全屏（右端）。
 package videoplay
 
-// 控制条布局常量（pt）。导出给平台绘制层按同值作画。
+// Bar layout geometry and hit zones shared by the drawing layer and
+// pointer dispatch so drawn controls and hit targets cannot drift apart.
+// The layout follows native browser video controls: a thin progress track
+// across the bottom edge, and above it a row with a round play button and
+// the time on the left, and volume and fullscreen buttons on the right.
+
+// Control bar layout constants in points, shared with the drawing layer.
 const (
-	BarHeight = 48 // 控制条总高
-	BarPad    = 12 // 左右留白
-	PlaySize  = 28 // 播放圆钮直径
-	IconSize  = 28 // 音量/全屏钮宽
-	TimeWidth = 88 // 时间文本宽（紧跟播放钮）
-	// TrackH 是底部进度条的点击区高；条本身画 3pt 居其中。
+	BarHeight = 48 // total control bar height
+	BarPad    = 12 // horizontal edge padding
+	PlaySize  = 28 // round play button diameter
+	IconSize  = 28 // volume and fullscreen button width
+	TimeWidth = 88 // time readout width beside the play button
+	// TrackH is the bottom progress track's hit height; the track itself
+	// draws 3pt tall centered inside it.
 	TrackH = 9
-	// RowGap 是播放钮与时间文本的间距。
+	// RowGap is the horizontal gap between adjacent row elements.
 	RowGap = 8
+
+	// MinBarWidth is the minimum view width that fits play, volume and
+	// fullscreen buttons without overlapping.
+	MinBarWidth = BarPad + PlaySize + RowGap + IconSize + RowGap + IconSize + BarPad
+	// MinTimeBarWidth is the minimum view width that also fits the time
+	// readout between the play and volume buttons without overlapping.
+	MinTimeBarWidth = BarPad + PlaySize + RowGap + TimeWidth + RowGap + IconSize + RowGap + IconSize + BarPad
 )
 
-// Zone 是一次按压命中控制条后落进的分区。
+// Zone is the control bar hit region for a press.
 type Zone uint8
 
 const (
-	// ZoneNone 是控制条空白与条外：不承载操作（浏览器同语义——空白点
-	// 击不 seek、不翻页面）。
+	// ZoneNone is outside the control bar or on blank bar space: inert,
+	// matching browser bars so blank clicks neither seek nor pass through.
 	ZoneNone Zone = iota
 	ZonePlay
-	// ZoneTime 是时间文本区：无操作，单独分区是命中面不越过它吸走
-	// 旁边按钮的点击。
+	// ZoneTime is the time readout region: inert, kept distinct so nearby
+	// buttons do not absorb presses over the time text.
 	ZoneTime
-	// ZoneTrack 是底部进度条：按压开始拖动 seek。
+	// ZoneTrack is the bottom progress track: a press starts scrubbing.
 	ZoneTrack
 	ZoneVolume
 	ZoneFullscreen
 )
 
-// Hit 返回控制条内点 (x, y)（视图本地 pt，条底在 y=h）落进的分区；条外
-// 与空白回 ZoneNone。
+// FitsBar reports whether a view of width w by height h points has room
+// to draw and hit-test the control bar.
+func FitsBar(w, h float32) bool {
+	return w >= MinBarWidth && h >= BarHeight
+}
+
+// ShowTime reports whether a bar of width w points has room for the time
+// readout without overlapping the volume button.
+func ShowTime(w float32) bool {
+	return w >= MinTimeBarWidth
+}
+
+// Hit returns the control bar zone at (x, y) in view-local points for a
+// bar anchored to the bottom of a w by h area, or ZoneNone outside the
+// bar or on blank space.
 func Hit(x, y, w, h float32) Zone {
-	if y < h-BarHeight || y >= h {
+	if !FitsBar(w, h) || x < 0 || x >= w || y < h-BarHeight || y >= h {
 		return ZoneNone
 	}
 	if y >= h-TrackH {
@@ -48,7 +69,7 @@ func Hit(x, y, w, h float32) Zone {
 	switch {
 	case x >= BarPad && x < BarPad+PlaySize:
 		return ZonePlay
-	case x >= BarPad+PlaySize+RowGap && x < BarPad+PlaySize+RowGap+TimeWidth:
+	case ShowTime(w) && x >= BarPad+PlaySize+RowGap && x < BarPad+PlaySize+RowGap+TimeWidth:
 		return ZoneTime
 	case x >= w-BarPad-IconSize-RowGap-IconSize && x < w-BarPad-IconSize-RowGap:
 		return ZoneVolume
@@ -58,8 +79,9 @@ func Hit(x, y, w, h float32) Zone {
 	return ZoneNone
 }
 
-// TrackFraction 返回进度条上 pt x 的播放比例（0..1，两端外 clamp；退化
-// 窄条回 0）。
+// TrackFraction maps a horizontal point coordinate x on a bar of width w
+// to a playback fraction in [0, 1], clamped at both ends (0 for a
+// degenerate narrow bar).
 func TrackFraction(x, w float32) float64 {
 	start, end := float64(BarPad), float64(w-BarPad)
 	if end <= start {
@@ -75,8 +97,8 @@ func TrackFraction(x, w float32) float64 {
 	return f
 }
 
-// TrackX 是 TrackFraction 的逆：播放比例 f 在进度条上的 pt x（绘制层画
-// playhead 用）。
+// TrackX is the inverse of TrackFraction: it maps a playback fraction f
+// in [0, 1] to the playhead's point X coordinate on a bar of width w.
 func TrackX(f float64, w float32) float32 {
 	start, end := float64(BarPad), float64(w-BarPad)
 	if end <= start {

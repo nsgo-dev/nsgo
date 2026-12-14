@@ -999,6 +999,9 @@ func serveMessage(m *msg, own func(t *window) bool) {
 			return
 		}
 		t.reportModality(m.Message, m.WParam)
+		if m.Message == wmKeyDown && t.escapeFullscreenVideo(m.WParam, m.LParam) {
+			return
+		}
 		if (m.Message == wmKeyDown || m.Message == wmSysKeyDown) && (t.keyDown(m.WParam, m.LParam) || t.shortcut(m.WParam, m.LParam)) {
 			// A consumed system key still counts as a key with Alt held.
 			// Otherwise releasing Alt would look like Alt was pressed alone
@@ -1011,6 +1014,19 @@ func serveMessage(m *msg, own func(t *window) bool) {
 	}
 	translateMessage.Call(uintptr(unsafe.Pointer(m)))
 	dispatchMessageW.Call(uintptr(unsafe.Pointer(m)))
+}
+
+// escapeFullscreenVideo leaves a fullscreen video on a non-repeated
+// Escape press when no scanner or alert overlay sits above it.
+func (w *window) escapeFullscreenVideo(vk, lParam uintptr) bool {
+	if vk != vkEscape || repeated(lParam) || w.fullscreenVideo == nil || w.scanner != nil || w.alert != nil {
+		return false
+	}
+	if vh := videos.Load(); vh != nil {
+		vh.exitFullscreen(w)
+	}
+	w.skipChar = true
+	return true
 }
 
 // placeNew sizes a new window so its client area is width by height in
@@ -3186,6 +3202,35 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 	}
+	// A fullscreen video covers the window: its overlay takes pointer and
+	// Escape input before underlying views or web views see them.
+	if w.fullscreenVideo != nil {
+		switch message {
+		case wmMouseMove, wmLButtonDown, wmLButtonUp:
+			if vh := videos.Load(); vh != nil {
+				x, y := int32(int16(lParam&0xffff)), int32(int16(lParam>>16&0xffff))
+				switch message {
+				case wmLButtonDown:
+					if wh := webViews.Load(); wh != nil {
+						wh.blurFocused(w)
+					}
+					vh.pressAt(w, x, y)
+				case wmMouseMove:
+					vh.drag(w, x, y)
+				case wmLButtonUp:
+					vh.heldButton(w, 0, false)
+				}
+			}
+			return 0
+		case wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp,
+			wmXButtonDown, wmXButtonUp, wmMouseWheel, wmMouseHWheel, wmChar:
+			return 0
+		case wmKeyDown:
+			if w.escapeFullscreenVideo(wParam, lParam) {
+				return 0
+			}
+		}
+	}
 	if message == wmMouseMove {
 		if w.opts.test != nil && w.kind == driver.SurfacePanel {
 			at := point{int32(int16(lParam)), int32(int16(lParam >> 16))}
@@ -3203,6 +3248,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 	case wmPointerDown, wmPointerUpdate, wmPointerUp, wmPointerLeave:
+		if w.fullscreenVideo != nil {
+			// Let DefWindowProc synthesize mouse messages for the fullscreen video's controls without passing touches to underlying web views or scroll views.
+			break
+		}
 		if w.hostedPointer(message, wParam, lParam) {
 			return 0
 		}
@@ -3232,7 +3281,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.mouseLeft()
 		return 0
 	case wmSetCursor:
-		if lParam&0xffff == htClientArea && !w.captionButtonUnderCursor() && (w.hostedCursor() || w.fieldCursor() || w.viewCursor()) {
+		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() && (w.hostedCursor() || w.fieldCursor() || w.viewCursor()) {
 			return 1
 		}
 	case wmImeSetContext, wmImeStartComposition, wmImeComposition, wmImeEndComposition, wmImeChar, wmImeNotify, wmImeRequest:
@@ -3662,13 +3711,6 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmKeyDown:
 		if !repeated(lParam) {
 			w.modifierKey(wParam)
-		}
-		// A fullscreen video's keys: Escape leaves fullscreen before the
-		// page's keys see it.
-		if wParam == vkEscape && !repeated(lParam) && w.fullscreenVideo != nil {
-			w.fullscreenVideo.setFullscreen(false)
-			w.skipChar = true
-			return 0
 		}
 		// The host's loop translated the key before it came here; Run's
 		// loop asks the shortcuts first.

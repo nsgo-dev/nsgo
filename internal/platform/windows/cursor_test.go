@@ -99,6 +99,18 @@ func TestVideoControlBarKeepsArrowCursor(t *testing.T) {
 	if c, custom, ok := w.cursorAt(w.point(x, y)); ok || c != driver.CursorAuto || custom != nil {
 		t.Fatalf("cursorAt over video play button = (%v, %v, %v), want (auto, nil, false)", c, custom, ok)
 	}
+
+	// While fullscreen, the video overlay covers the whole window and keeps
+	// the arrow cursor even over an underlying web view or cursor-styled view.
+	root.style.Cursor = driver.CursorHelp
+	w.fullscreenVideo = vd
+	if w.hostedCursorAt(x, y) {
+		t.Fatalf("hostedCursorAt(%d, %d) = true during fullscreen video, want false", x, y)
+	}
+	if c, custom, ok := w.cursorAt(w.point(x, y)); ok || c != driver.CursorAuto || custom != nil {
+		t.Fatalf("cursorAt during fullscreen video = (%v, %v, %v), want (auto, nil, false)", c, custom, ok)
+	}
+	w.fullscreenVideo = nil
 }
 
 // TestCursorAtShowsIBeamOnlyOverSelectableGlyphs shows CursorText over glyphs of
