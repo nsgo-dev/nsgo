@@ -613,7 +613,12 @@ func TestPackageNativesMacUniversalE2E(t *testing.T) {
 	if err != nil || len(images) != 1 {
 		t.Fatalf("installer missing: %v,%v", images, err)
 	}
-	mount := t.TempDir()
+	// t.TempDir follows GOTMPDIR, which can be on an external build volume.
+	mount, err := os.MkdirTemp("", "nsgo-test-dmg-mount-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(mount)
 	command = exec.CommandContext(t.Context(), "hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, images[0])
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("mount installer: %v\n%s", err, output)
