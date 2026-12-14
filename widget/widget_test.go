@@ -1,9 +1,11 @@
 package widget
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -312,5 +314,254 @@ func TestCurrentEntry(t *testing.T) {
 	}
 	if _, ok := currentEntry(nil, now); ok {
 		t.Error("no entries gave a current entry")
+	}
+}
+
+func TestPointerViewEncoding(t *testing.T) {
+	imgFile := filepath.Join(t.TempDir(), "photo.png")
+	if err := os.WriteFile(imgFile, []byte("\x89PNG file-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	imgData := []byte("\x89PNG inline-bytes")
+	when := time.Unix(1_800_000_000, 250_000_000)
+	baseStyle := Style{
+		Gap:          6,
+		AlignItems:   AlignStart,
+		Justify:      AlignEnd,
+		Padding:      core.All(8),
+		Width:        120,
+		Height:       60,
+		FillWidth:    true,
+		FillHeight:   true,
+		Background:   RGB(0x112233).Dark(RGB(0x000000)),
+		CornerRadius: 10,
+		Color:        RGB(0xabcdef),
+		FontSize:     16,
+		FontWeight:   core.FontWeightBold,
+		FontDesign:   Rounded,
+		Italic:       true,
+		FontVariant:  core.FontTabularNums,
+		TextAlign:    core.TextAlignCenter,
+		MaxLines:     2,
+		MinScale:     0.75,
+		Link:         "https://example.com/item",
+		Accented:     true,
+	}
+	parentFont := &font{Size: new(14.0), Design: "serif"}
+
+	textVal := Text{Content: "Today", Style: baseStyle}
+	symbolVal := Symbol{Name: "sun.max.fill", Style: baseStyle}
+	imageDataVal := Image{Data: imgData, Cover: true, Style: baseStyle}
+	imageFileVal := Image{File: imgFile, Style: baseStyle}
+	dateVal := Date{Time: when, Format: Timer, Style: baseStyle}
+	childRowVal := Row{
+		Style:    Style{Gap: 4, FontDesign: Monospaced},
+		Children: []View{Text{Content: "Sunny"}, Image{Data: imgData}},
+	}
+	colVal := Column{
+		Style:    baseStyle,
+		Children: []View{Text{Content: "Today"}, childRowVal},
+	}
+	rowVal := Row{
+		Style:    baseStyle,
+		Children: []View{Symbol{Name: "cloud.fill"}, Text{Content: "Cloudy"}},
+	}
+	stackVal := Stack{
+		Style:    baseStyle,
+		Children: []View{Rectangle{Fill: RGB(0x224466)}, Text{Content: "Overlay"}},
+	}
+	spacerVal := Spacer{}
+	dividerVal := Divider{Style: baseStyle}
+	rectVal := Rectangle{Fill: RGB(0x336699).Dark(RGB(0x111111)), Style: baseStyle}
+	progressVal := Progress{Value: 0.65, Style: baseStyle}
+	gaugeVal := Gauge{Value: 0.4, Style: baseStyle}
+	buttonVal := Button{
+		Action:   "refresh",
+		Style:    baseStyle,
+		Children: []View{Symbol{Name: "arrow.clockwise"}, Text{Content: "Refresh"}},
+	}
+
+	cases := []struct {
+		name string
+		val  View
+		ptr  View
+	}{
+		{"Text", textVal, &textVal},
+		{"Symbol", symbolVal, &symbolVal},
+		{"ImageData", imageDataVal, &imageDataVal},
+		{"ImageFile", imageFileVal, &imageFileVal},
+		{"Date", dateVal, &dateVal},
+		{"Column", colVal, &colVal},
+		{"Row", rowVal, &rowVal},
+		{"Stack", stackVal, &stackVal},
+		{"Spacer", spacerVal, &spacerVal},
+		{"Divider", dividerVal, &dividerVal},
+		{"Rectangle", rectVal, &rectVal},
+		{"Progress", progressVal, &progressVal},
+		{"Gauge", gaugeVal, &gaugeVal},
+		{"Button", buttonVal, &buttonVal},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := &encoder{images: map[string][]byte{}}
+			nv, err := ev.node(tc.val, parentFont)
+			if err != nil {
+				t.Fatalf("value encode failed: %v", err)
+			}
+			ep := &encoder{images: map[string][]byte{}}
+			np, err := ep.node(tc.ptr, parentFont)
+			if err != nil {
+				t.Fatalf("pointer encode failed: %v", err)
+			}
+			bv, err := json.Marshal(nv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bp, err := json.Marshal(np)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(bv, bp) {
+				t.Errorf("encoded node mismatch:\nval: %s\nptr: %s", bv, bp)
+			}
+			if !maps.EqualFunc(ev.images, ep.images, bytes.Equal) {
+				t.Errorf("images mismatch:\nval: %v\nptr: %v", ev.images, ep.images)
+			}
+		})
+	}
+
+	// Typed nil pointers of every built-in view must encode as nil without panicking.
+	typedNils := []View{
+		(*Text)(nil),
+		(*Symbol)(nil),
+		(*Image)(nil),
+		(*Date)(nil),
+		(*Column)(nil),
+		(*Row)(nil),
+		(*Stack)(nil),
+		(*Spacer)(nil),
+		(*Divider)(nil),
+		(*Rectangle)(nil),
+		(*Progress)(nil),
+		(*Gauge)(nil),
+		(*Button)(nil),
+	}
+	for _, v := range typedNils {
+		e := &encoder{images: map[string][]byte{}}
+		n, err := e.node(v, parentFont)
+		if err != nil || n != nil || len(e.images) != 0 {
+			t.Errorf("typed nil %T = (%+v, %v, images=%d), want (nil, nil, 0)", v, n, err, len(e.images))
+		}
+	}
+
+	// Missing image files report the same error for both value and pointer forms.
+	missing := filepath.Join(t.TempDir(), "missing.png")
+	for _, v := range []View{Image{File: missing}, &Image{File: missing}} {
+		e := &encoder{images: map[string][]byte{}}
+		if _, err := e.node(v, nil); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%T missing image = %v, want os.ErrNotExist", v, err)
+		}
+	}
+}
+
+func TestTimelineMixedPointerAndValueViews(t *testing.T) {
+	imgFile := filepath.Join(t.TempDir(), "bg.jpg")
+	if err := os.WriteFile(imgFile, []byte("\xff\xd8 bg-image"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inlineImg := []byte("\x89PNG badge")
+	now := time.Unix(1_800_000_000, 0)
+
+	valueEntries := []Entry{{
+		Date: now,
+		URL:  "https://example.com/weather",
+		View: Column{
+			Style: Style{FontSize: 18, FontDesign: Rounded, Gap: 6},
+			Children: []View{
+				Text{Content: "Today", Style: Style{FontWeight: core.FontWeightBold}},
+				Row{
+					Style: Style{Gap: 4},
+					Children: []View{
+						Symbol{Name: "sun.max.fill"},
+						Text{Content: "Sunny"},
+						Image{Data: inlineImg, Cover: true, Style: Style{Width: 24, Height: 24}},
+					},
+				},
+				Button{
+					Action:   "reload",
+					Style:    Style{CornerRadius: 6},
+					Children: []View{Text{Content: "Reload", Style: Style{TextStyle: Caption}}},
+				},
+			},
+		},
+		Families: map[Family]View{
+			Small: Stack{Children: []View{Text{Content: "22°"}}},
+		},
+		Background: Image{File: imgFile, Cover: true},
+	}}
+
+	mixedEntries := []Entry{{
+		Date: now,
+		URL:  "https://example.com/weather",
+		View: &Column{
+			Style: Style{FontSize: 18, FontDesign: Rounded, Gap: 6},
+			Children: []View{
+				&Text{Content: "Today", Style: Style{FontWeight: core.FontWeightBold}},
+				&Row{
+					Style: Style{Gap: 4},
+					Children: []View{
+						&Symbol{Name: "sun.max.fill"},
+						Text{Content: "Sunny"},
+						&Image{Data: inlineImg, Cover: true, Style: Style{Width: 24, Height: 24}},
+						(*Text)(nil),
+					},
+				},
+				&Button{
+					Action:   "reload",
+					Style:    Style{CornerRadius: 6},
+					Children: []View{&Text{Content: "Reload", Style: Style{TextStyle: Caption}}},
+				},
+				(*Column)(nil),
+			},
+		},
+		Families: map[Family]View{
+			Small: &Stack{Children: []View{&Text{Content: "22°"}}},
+			Large: (*Row)(nil),
+		},
+		Background: &Image{File: imgFile, Cover: true},
+	}}
+
+	valDir := filepath.Join(t.TempDir(), "val")
+	mixDir := filepath.Join(t.TempDir(), "mix")
+	if err := writeTimeline(valDir, valueEntries, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTimeline(mixDir, mixedEntries, now); err != nil {
+		t.Fatal(err)
+	}
+
+	valJSON, err := os.ReadFile(filepath.Join(valDir, timelineFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixJSON, err := os.ReadFile(filepath.Join(mixDir, timelineFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(valJSON, mixJSON) {
+		t.Errorf("timeline JSON mismatch:\nval: %s\nmix: %s", valJSON, mixJSON)
+	}
+	_, valImgs := read(t, valDir)
+	_, mixImgs := read(t, mixDir)
+	slices.Sort(valImgs)
+	slices.Sort(mixImgs)
+	if !slices.Equal(valImgs, mixImgs) {
+		t.Errorf("timeline images = %v, want %v", mixImgs, valImgs)
+	}
+
+	missing := filepath.Join(t.TempDir(), "nope.png")
+	if err := writeTimeline(filepath.Join(t.TempDir(), "err"), []Entry{{Background: &Image{File: missing}}}, now); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("pointer missing image in timeline = %v, want os.ErrNotExist", err)
 	}
 }

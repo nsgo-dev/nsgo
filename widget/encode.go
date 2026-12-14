@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -134,56 +135,28 @@ func ptr[T any](v T) *T { return new(v) }
 // encoder turns the app's views into the nodes the extension reads,
 // collecting their images.
 type encoder struct {
-	images map[string][]byte // by file name
+	images     map[string][]byte // by file name
+	skipImages bool
+}
+
+// isNilView reports whether v is nil or a typed nil pointer implementing View.
+func isNilView(v View) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
 // node returns the node of v inside a view of the font parent.
 func (e *encoder) node(v View, parent *font) (*node, error) {
-	if v == nil {
+	if isNilView(v) {
 		return nil, nil
 	}
-	n := v.node()
-	if n == nil {
-		return nil, nil
-	}
-	var s Style
-	var children []View
-	switch v := v.(type) {
-	case Text:
-		s = v.Style
-	case Symbol:
-		s = v.Style
-	case Image:
-		s = v.Style
-		data := v.Data
-		if v.File != "" {
-			var err error
-			if data, err = os.ReadFile(v.File); err != nil {
-				return nil, err
-			}
-		}
-		sum := sha256.Sum256(data)
-		n.Image = imagePrefix + hex.EncodeToString(sum[:16])
-		e.images[n.Image] = data
-	case Date:
-		s = v.Style
-	case Column:
-		s, children = v.Style, v.Children
-	case Row:
-		s, children = v.Style, v.Children
-	case Stack:
-		s, children = v.Style, v.Children
-	case Divider:
-		s = v.Style
-	case Rectangle:
-		s = v.Style
-	case Progress:
-		s = v.Style
-	case Gauge:
-		s = v.Style
-	case Button:
-		s, children = v.Style, v.Children
-	}
+	return v.encode(e, parent)
+}
+
+func (e *encoder) finish(n *node, s Style, children []View, parent *font) (*node, error) {
 	f := mergeFont(parent, s)
 	if n.T == "text" || n.T == "symbol" || n.T == "date" {
 		n.Font = f
@@ -201,23 +174,73 @@ func (e *encoder) node(v View, parent *font) (*node, error) {
 	return n, nil
 }
 
-func (v Text) node() *node   { return &node{T: "text", Text: v.Content} }
-func (v Symbol) node() *node { return &node{T: "symbol", Symbol: v.Name} }
-func (v Image) node() *node  { return &node{T: "image", Cover: v.Cover} }
-func (v Date) node() *node {
-	return &node{T: "date", Date: new(float64(v.Time.UnixNano()) / 1e9), DateStyle: pick(dateStyles[:], v.Format)}
+func (v Text) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "text", Text: v.Content}, v.Style, nil, parent)
 }
-func (Column) node() *node  { return &node{T: "column"} }
-func (Row) node() *node     { return &node{T: "row"} }
-func (Stack) node() *node   { return &node{T: "stack"} }
-func (Spacer) node() *node  { return &node{T: "spacer"} }
-func (Divider) node() *node { return &node{T: "divider"} }
-func (v Rectangle) node() *node {
-	return &node{T: "rectangle", Color: encodeColor(v.Fill)}
+
+func (v Symbol) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "symbol", Symbol: v.Name}, v.Style, nil, parent)
 }
-func (v Progress) node() *node { return &node{T: "progress", Value: new(min(max(v.Value, 0), 1))} }
-func (v Gauge) node() *node    { return &node{T: "gauge", Value: new(min(max(v.Value, 0), 1))} }
-func (v Button) node() *node   { return &node{T: "button", Action: v.Action} }
+
+func (v Image) encode(e *encoder, parent *font) (*node, error) {
+	n := &node{T: "image", Cover: v.Cover}
+	if !e.skipImages {
+		data := v.Data
+		if v.File != "" {
+			var err error
+			if data, err = os.ReadFile(v.File); err != nil {
+				return nil, err
+			}
+		}
+		sum := sha256.Sum256(data)
+		n.Image = imagePrefix + hex.EncodeToString(sum[:16])
+		if e.images == nil {
+			e.images = map[string][]byte{}
+		}
+		e.images[n.Image] = data
+	}
+	return e.finish(n, v.Style, nil, parent)
+}
+
+func (v Date) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "date", Date: new(float64(v.Time.UnixNano()) / 1e9), DateStyle: pick(dateStyles[:], v.Format)}, v.Style, nil, parent)
+}
+
+func (v Column) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "column"}, v.Style, v.Children, parent)
+}
+
+func (v Row) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "row"}, v.Style, v.Children, parent)
+}
+
+func (v Stack) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "stack"}, v.Style, v.Children, parent)
+}
+
+func (Spacer) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "spacer"}, Style{}, nil, parent)
+}
+
+func (v Divider) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "divider"}, v.Style, nil, parent)
+}
+
+func (v Rectangle) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "rectangle", Color: encodeColor(v.Fill)}, v.Style, nil, parent)
+}
+
+func (v Progress) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "progress", Value: new(min(max(v.Value, 0), 1))}, v.Style, nil, parent)
+}
+
+func (v Gauge) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "gauge", Value: new(min(max(v.Value, 0), 1))}, v.Style, nil, parent)
+}
+
+func (v Button) encode(e *encoder, parent *font) (*node, error) {
+	return e.finish(&node{T: "button", Action: v.Action}, v.Style, v.Children, parent)
+}
 
 // applyStyle sets a node's layout and look from s; its font is mergeFont's.
 func applyStyle(n *node, s Style) {

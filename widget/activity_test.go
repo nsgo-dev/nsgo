@@ -1,8 +1,12 @@
 package widget
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -124,5 +128,95 @@ func TestActivityHandlers(t *testing.T) {
 	OnPushToken(func(p PushToken) { tokens = append(tokens, p.Token) })
 	if strings.Join(tokens, ",") != "ab" {
 		t.Errorf("tokens = %v", tokens)
+	}
+}
+
+func TestActivityPointerViews(t *testing.T) {
+	imgFile := filepath.Join(t.TempDir(), "icon.png")
+	if err := os.WriteFile(imgFile, []byte("\x89PNG activity-file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inlineImg := []byte("\x89PNG activity-inline")
+	timer := time.Unix(1_800_000_000, 0)
+
+	valContent := ActivityContent{
+		Title: "Delivery", Body: "On its way", Status: "8 min", Timer: timer,
+		LockScreen: Column{
+			Style:    Style{FontSize: 15, FontDesign: Rounded, Gap: 4},
+			Children: []View{Text{Content: "Order #42"}, Row{Children: []View{Symbol{Name: "box.truck.fill"}, Text{Content: "Arriving"}}}},
+		},
+		Leading:         Symbol{Name: "bicycle", Style: Style{Color: Accent}},
+		Trailing:        Button{Action: "more", Style: Style{CornerRadius: 8}, Children: []View{Text{Content: "More"}}},
+		Center:          Date{Time: timer, Format: Relative, Style: Style{TextStyle: Caption}},
+		Bottom:          Progress{Value: 0.5, Style: Style{Color: RGB(0x30d158)}},
+		CompactLeading:  Image{File: imgFile, Style: Style{Width: 16, Height: 16}},
+		CompactTrailing: Gauge{Value: 0.75},
+		Minimal:         Image{Data: inlineImg, Cover: true},
+	}
+
+	mixedContent := ActivityContent{
+		Title: "Delivery", Body: "On its way", Status: "8 min", Timer: timer,
+		LockScreen: &Column{
+			Style: Style{FontSize: 15, FontDesign: Rounded, Gap: 4},
+			Children: []View{
+				&Text{Content: "Order #42"},
+				&Row{Children: []View{&Symbol{Name: "box.truck.fill"}, Text{Content: "Arriving"}, (*Text)(nil)}},
+			},
+		},
+		Leading:         &Symbol{Name: "bicycle", Style: Style{Color: Accent}},
+		Trailing:        &Button{Action: "more", Style: Style{CornerRadius: 8}, Children: []View{&Text{Content: "More"}}},
+		Center:          &Date{Time: timer, Format: Relative, Style: Style{TextStyle: Caption}},
+		Bottom:          &Progress{Value: 0.5, Style: Style{Color: RGB(0x30d158)}},
+		CompactLeading:  &Image{File: imgFile, Style: Style{Width: 16, Height: 16}},
+		CompactTrailing: &Gauge{Value: 0.75},
+		Minimal:         &Image{Data: inlineImg, Cover: true},
+	}
+
+	valData, valImgs, err := encodeActivity(valContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixData, mixImgs, err := encodeActivity(mixedContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(valData, mixData) {
+		t.Errorf("activity state mismatch:\nval: %s\nmix: %s", valData, mixData)
+	}
+	if !maps.EqualFunc(valImgs, mixImgs, bytes.Equal) {
+		t.Errorf("activity images mismatch:\nval: %v\nmix: %v", valImgs, mixImgs)
+	}
+
+	// ActivityState rejects pointer Image just like value Image.
+	if _, err := ActivityState(ActivityContent{Title: "Push", Minimal: &Image{Data: inlineImg}}); err == nil {
+		t.Error("ActivityState accepted pointer Image")
+	}
+
+	// Typed nil pointers in activity slots encode as omitted without panicking.
+	nilSlots := ActivityContent{
+		Title:           "Clean",
+		LockScreen:      (*Column)(nil),
+		Leading:         (*Symbol)(nil),
+		Trailing:        (*Button)(nil),
+		CompactLeading:  (*Image)(nil),
+		CompactTrailing: (*Gauge)(nil),
+		Minimal:         (*Image)(nil),
+	}
+	data, err := ActivityState(nilSlots)
+	if err != nil {
+		t.Fatalf("ActivityState with typed nil slots failed: %v", err)
+	}
+	var st activityState
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Lock != nil || st.Leading != nil || st.Trailing != nil || st.CL != nil || st.CT != nil || st.Min != nil {
+		t.Errorf("typed nil slots produced nodes: %+v", st)
+	}
+
+	// Missing image file in pointer form reports os.ErrNotExist.
+	missing := filepath.Join(t.TempDir(), "missing.png")
+	if _, _, err := encodeActivity(ActivityContent{Title: "Err", Minimal: &Image{File: missing}}); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("pointer missing image in activity = %v, want os.ErrNotExist", err)
 	}
 }

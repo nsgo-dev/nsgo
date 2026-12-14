@@ -15,7 +15,7 @@ import (
 // large as its content unless Style fills or sizes it, and a container
 // centers what it holds unless AlignItems and Justify say otherwise.
 type View interface {
-	node() *node
+	encode(*encoder, *font) (*node, error)
 }
 
 // Text shows a text.

@@ -41,4 +41,40 @@ func TestPublishCurrentEntry(t *testing.T) {
 	if data["kind"] != "score" || data["title"] != "Live: 1-0" {
 		t.Fatalf("published %v, want score / Live: 1-0", data)
 	}
+
+	// Nested pointer containers and typed nil pointers extract text without panicking.
+	sent = nil
+	err = publish("score", "", []Entry{
+		{View: &Column{Children: []View{
+			&Text{Content: "Live:"},
+			Spacer{},
+			(*Text)(nil),
+			&Row{Children: []View{&Text{Content: "2-1"}}},
+		}}},
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 {
+		t.Fatalf("updatewidget called %d times, want 1", len(sent))
+	}
+	data = nil
+	if err := json.Unmarshal([]byte(sent[0]), &data); err != nil {
+		t.Fatal(err)
+	}
+	if data["title"] != "Live: 2-1" {
+		t.Fatalf("published pointer tree %v, want Live: 2-1", data)
+	}
+
+	sent = nil
+	if err := publish("score", "", []Entry{{View: (*Column)(nil)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	data = nil
+	if err := json.Unmarshal([]byte(sent[0]), &data); err != nil {
+		t.Fatal(err)
+	}
+	if data["title"] != "" {
+		t.Fatalf("published typed nil %v, want empty title", data)
+	}
 }

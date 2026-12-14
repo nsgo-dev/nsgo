@@ -16,8 +16,10 @@ func publish(kind, config string, entries []Entry, now time.Time) error {
 		return ErrUnsupported
 	}
 	text := ""
-	if e, ok := currentEntry(entries, now); ok && e.View != nil {
-		text = textOf(e.View.node())
+	if entry, ok := currentEntry(entries, now); ok {
+		if n, err := (&encoder{skipImages: true}).node(entry.View, nil); err == nil {
+			text = textOf(n)
+		}
 	}
 	data, err := json.Marshal(map[string]string{"kind": kind, "title": text})
 	if err != nil {
@@ -45,7 +47,9 @@ func textOf(n *node) string {
 		parts = append(parts, n.Text)
 	}
 	for _, c := range n.Children {
-		parts = append(parts, textOf(c))
+		if s := textOf(c); s != "" {
+			parts = append(parts, s)
+		}
 	}
 	return strings.Join(parts, " ")
 }
