@@ -30,6 +30,9 @@ func TestOffscreenBatches(t *testing.T) {
 	window := driver.NewOpenSurfaceItem(&driver.SurfaceConfig{Kind: driver.SurfaceWindow, Main: true})
 	closeWindow := driver.NewWindowItem(&driver.WindowCommand{Action: driver.WindowDestroy})
 	view := driver.MountItem{Kind: driver.ItemCreate, View: driver.KindView}
+	// The drag preview takes back while its cancellable overlay is mounted.
+	takeBack := driver.MountItem{Kind: driver.ItemHistory, BackTaken: true}
+	releaseBack := driver.MountItem{Kind: driver.ItemHistory}
 	for _, it := range []driver.MountItem{
 		driver.NewAlertItem(&driver.AlertConfig{}),
 		{Kind: driver.ItemSaveFile}, {Kind: driver.ItemPickFiles}, {Kind: driver.ItemPopupMenu},
@@ -47,10 +50,10 @@ func TestOffscreenBatches(t *testing.T) {
 		accept := func(items ...driver.MountItem) bool {
 			return guard(&driver.MountBatch{Items: items})
 		}
-		if !accept(window) || !accept(view) || message != "" {
-			t.Fatalf("refused ordinary window or view: %s", message)
+		if !accept(window) || !accept(view, takeBack) || !accept(releaseBack) || message != "" {
+			t.Fatalf("refused ordinary window, view or overlay history: %s", message)
 		}
-		if accept(view, it) || !strings.Contains(message, "-offscreen") || !strings.Contains(message, it.Kind.String()) {
+		if accept(view, takeBack, it) || !strings.Contains(message, "-offscreen") || !strings.Contains(message, it.Kind.String()) {
 			t.Errorf("did not reject %s with a diagnostic: %s", it.Kind, message)
 		}
 		if accept(view) || !accept(closeWindow) {

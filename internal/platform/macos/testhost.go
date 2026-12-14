@@ -130,6 +130,10 @@ func offscreenRefusal(it *driver.MountItem) string {
 			return it.Kind.String() + " DragFiles"
 		}
 		return ""
+	case driver.ItemHistory:
+		// An overlay with OnCancel changes BackTaken. The macOS surface
+		// ignores this notification, including any page address.
+		return ""
 	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
 		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
 		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemTitle, driver.ItemAnimation,
