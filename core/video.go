@@ -69,6 +69,10 @@ type Video struct {
 	// its duration and size are known.
 	OnLoadStart func()
 	OnLoad      func(VideoInfo)
+	// OnFirstFrame is called once per source when the video's first frame
+	// is ready to display, after OnLoad (and again after a source change).
+	// Audio-only sources with no video track do not call OnFirstFrame.
+	OnFirstFrame func()
 	// OnProgress receives the position and duration while the video
 	// plays, and once more when it pauses or ends.
 	OnProgress func(position, duration time.Duration)
@@ -135,6 +139,7 @@ type videoNode struct {
 	config, sent driver.VideoConfig
 	loadStart    func()
 	load         func(VideoInfo)
+	firstFrame   func()
 	progress     func(position, duration time.Duration)
 	end          func()
 	buffer       func(bool)
@@ -162,7 +167,7 @@ func (t *Tree) mountVideo(cx *Scope, parent *node, v Video) {
 			Rate: videoRate(v.Rate), Repeat: v.Repeat, ResizeMode: v.ResizeMode, Controls: v.Controls, HitTestAlpha: alphaThreshold(v.HitTestAlpha),
 			ProgressInterval: videoInterval(v.ProgressInterval), AudioSource: v.AudioSource, AudioSession: v.AudioSession,
 			PictureInPicture: v.PictureInPicture, AutoPictureInPicture: v.AutoPictureInPicture, PreserveState: v.PreserveState},
-		loadStart: v.OnLoadStart, load: v.OnLoad, progress: v.OnProgress, end: v.OnEnd,
+		loadStart: v.OnLoadStart, load: v.OnLoad, firstFrame: v.OnFirstFrame, progress: v.OnProgress, end: v.OnEnd,
 		buffer: v.OnBuffer, pause: v.OnPause, play: v.OnPlay, loadError: v.OnError,
 	}
 	if v.PictureInPicture {
@@ -245,6 +250,10 @@ func (t *Tree) dispatchVideo(n *node, ev driver.Event) bool {
 		if vn.load != nil {
 			call(func() { vn.load(VideoInfo{Duration: ev.Duration, Size: ev.Size, RateChangeable: ev.RateChangeable}) })
 		}
+	case driver.EventFirstFrame:
+		if vn.firstFrame != nil {
+			call(vn.firstFrame)
+		}
 	case driver.EventProgress:
 		if vn.progress != nil {
 			call(func() { vn.progress(ev.Time, ev.Duration) })
@@ -285,6 +294,7 @@ func (vn *videoNode) events() driver.EventMask {
 	}
 	bit(driver.EventLoadStart, vn.loadStart != nil)
 	bit(driver.EventLoad, vn.load != nil)
+	bit(driver.EventFirstFrame, vn.firstFrame != nil)
 	bit(driver.EventProgress, vn.progress != nil)
 	bit(driver.EventEnd, vn.end != nil)
 	bit(driver.EventBuffer, vn.buffer != nil)

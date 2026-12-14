@@ -153,6 +153,7 @@ func (v *Video) showPiPVideoFrame(pixel uintptr) {
 	f.layer.Send(sel("setContents:"), image)
 	f.until = time.Time{}
 	f.owner.Dirty()
+	v.markFirstFrameReady(v.status)
 }
 
 func pipVideoTransform(item objc.ID) affine {

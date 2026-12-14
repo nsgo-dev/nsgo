@@ -22,7 +22,8 @@ type video struct {
 	config driver.VideoConfig
 	made   bool
 	// What the stream reported so far.
-	loaded, failed, buffering bool
+	loaded, failed, buffering   bool
+	firstFrameReady, firstFrame bool
 	// playing was asked for, applied again once the stream is prepared.
 	playing  bool
 	playback videoplay.State
@@ -137,6 +138,7 @@ func (w *window) openVideo(v *view) {
 	vd := v.video
 	w.closeStream(v)
 	vd.loaded, vd.failed, vd.buffering, vd.playing, vd.alpha = false, false, false, false, false
+	vd.firstFrameReady, vd.firstFrame = false, false
 	vd.playback = videoplay.State{}
 	source := vd.config.Source
 	if source == "" {
@@ -183,6 +185,7 @@ func (w *window) openVideo(v *view) {
 	// The picture's size is known with the first frame, which may come
 	// after it is prepared.
 	w.connect(v, vd.stream, "invalidate-size", cbVideoSize)
+	w.connect(v, vd.stream, "invalidate-contents", cbVideoContents)
 	w.connect(v, vd.stream, "notify::playing", cbVideoPlaying)
 	w.connect(v, vd.stream, "notify::ended", cbVideoEnded)
 	w.connect(v, vd.stream, "notify::error", cbVideoError)
@@ -369,6 +372,31 @@ func (w *window) videoLoaded(v *view) {
 	w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Duration: micros(gtkMediaStreamGetDuration(s)),
 		Size:           driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
 		RateChangeable: vd.player != nil && gtkMediaStreamIsSeekable(s) != 0})
+	w.emitVideoFirstFrame(v)
+}
+
+// videoFrameReady records that the stream's paintable has its first video
+// frame ready to draw and emits EventFirstFrame once EventLoad has fired.
+func (w *window) videoFrameReady(v *view) {
+	vd := v.video
+	s := vd.stream
+	if vd.failed || vd.firstFrame || s == 0 {
+		return
+	}
+	if gdkPaintableGetIntrinsicWidth(s) <= 0 || gdkPaintableGetIntrinsicHeight(s) <= 0 {
+		return
+	}
+	vd.firstFrameReady = true
+	w.emitVideoFirstFrame(v)
+}
+
+func (w *window) emitVideoFirstFrame(v *view) {
+	vd := v.video
+	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame {
+		return
+	}
+	vd.firstFrame = true
+	w.report(v, driver.Event{Kind: driver.EventFirstFrame, ID: v.id})
 }
 
 // micros turns GTK's microseconds into a duration.
@@ -497,6 +525,12 @@ func videoLoadTimeoutCallback(data uintptr) int32 {
 func videoSizeCallback(stream uintptr, data uintptr) {
 	if w, v := videoOf(data, stream); v != nil {
 		w.videoLoaded(v)
+	}
+}
+
+func videoContentsCallback(stream uintptr, data uintptr) {
+	if w, v := videoOf(data, stream); v != nil {
+		w.videoFrameReady(v)
 	}
 }
 

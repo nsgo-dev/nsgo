@@ -131,6 +131,7 @@ type video struct {
 	// What the engine reported so far, and whether playing was asked for,
 	// applied again once the metadata is known.
 	loaded, failed, buffering, playing bool
+	firstFrameReady, firstFrame        bool
 
 	playback videoplay.State
 
@@ -303,6 +304,7 @@ func (vd *video) stop() {
 		vd.engine = nil
 	}
 	vd.loaded, vd.failed, vd.buffering, vd.controlPause = false, false, false, false
+	vd.firstFrameReady, vd.firstFrame = false, false
 	vd.playback = videoplay.State{}
 	vd.natural = [2]uint32{}
 	vd.wantFrame, vd.progressAt = time.Time{}, time.Time{}
@@ -377,6 +379,7 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		vd.setBuffering(false)
 		vd.report(driver.Event{Kind: driver.EventLoad, Duration: seconds(duration), RateChangeable: true,
 			Size: driver.Size{Width: driver.Points(vd.natural[0]), Height: driver.Points(vd.natural[1])}})
+		vd.emitFirstFrame()
 		vd.wantFrame = time.Now().Add(videoFrameWait)
 		vd.pump()
 	case mediaPlay:
@@ -397,7 +400,17 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		if vd.playing && !vd.failed {
 			vd.setBuffering(true)
 		}
-	case mediaFirstFrame, mediaSeeked:
+	case mediaFirstFrame:
+		vd.wantFrame = time.Now().Add(videoFrameWait)
+		var pts int64
+		if uint32(e.call(meOnVideoStreamTick, uintptr(unsafe.Pointer(&pts)))) == 0 && vd.transfer() {
+			vd.wantFrame = time.Time{}
+			vd.markFirstFrame()
+			vd.w.redrawAll()
+		} else {
+			vd.pump()
+		}
+	case mediaSeeked:
 		vd.wantFrame = time.Now().Add(videoFrameWait)
 		vd.pump()
 	case mediaPause:
@@ -481,6 +494,7 @@ func (vd *video) tick(now time.Time) bool {
 	// S_FALSE, no new frame, is a success code too.
 	if fresh := uint32(e.call(meOnVideoStreamTick, uintptr(unsafe.Pointer(&pts)))) == 0; fresh && vd.transfer() {
 		vd.wantFrame = time.Time{}
+		vd.markFirstFrame()
 		vd.w.redrawAll()
 	}
 	playing := uint32(e.call(meIsPaused)) == 0 && uint32(e.call(meIsEnded)) == 0
@@ -525,6 +539,22 @@ func (vd *video) transfer() bool {
 	}
 	vd.frame.filled = true
 	return true
+}
+
+func (vd *video) markFirstFrame() {
+	if vd.failed || vd.firstFrame {
+		return
+	}
+	vd.firstFrameReady = true
+	vd.emitFirstFrame()
+}
+
+func (vd *video) emitFirstFrame() {
+	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame {
+		return
+	}
+	vd.firstFrame = true
+	vd.report(driver.Event{Kind: driver.EventFirstFrame})
 }
 
 // times returns the position and duration in seconds, 0 when unknown.

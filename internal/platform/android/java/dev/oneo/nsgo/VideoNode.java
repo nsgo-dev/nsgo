@@ -59,6 +59,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     private String source;
     private Map<String, String> headers = Collections.emptyMap();
     private boolean prepared;
+    private boolean firstFrameReady, firstFrame;
     private boolean surfacePlaying;
     /** A non-repeating end stays stopped until an explicit replay, seek or source change. */
     private boolean completed;
@@ -230,6 +231,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             // A paused player draws nothing until it seeks: show the first frame (or restored position).
             if (paused && initialPos == 0) mp.seekTo(0);
             report(Protocol.EVENT_LOAD, "", initialPos, mp.getDuration(), mp.getVideoWidth(), mp.getVideoHeight(), false);
+            emitFirstFrame();
             apply();
         });
         p.setOnVideoSizeChangedListener((mp, w, h) -> {
@@ -260,8 +262,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             apply();
         });
         p.setOnInfoListener((mp, what, extra) -> {
+            if (mp != player) return false;
             if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                 report(Protocol.EVENT_BUFFER, "", 0, 0, 0, 0, what == MediaPlayer.MEDIA_INFO_BUFFERING_START);
+            } else if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                markFirstFrameReady();
             }
             return false;
         });
@@ -279,6 +284,24 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         } catch (Exception e) {
             report(Protocol.EVENT_ERROR, String.valueOf(e.getMessage()), 0, 0, 0, 0, false);
         }
+    }
+
+    private boolean hasVideoTrack() {
+        if (videoWidth > 0 && videoHeight > 0) return true;
+        MediaPlayer p = player;
+        return p != null && prepared && p.getVideoWidth() > 0 && p.getVideoHeight() > 0;
+    }
+
+    private void markFirstFrameReady() {
+        if (firstFrame) return;
+        firstFrameReady = true;
+        emitFirstFrame();
+    }
+
+    private void emitFirstFrame() {
+        if (!prepared || !firstFrameReady || firstFrame || !hasVideoTrack()) return;
+        firstFrame = true;
+        report(Protocol.EVENT_FIRST_FRAME, "", 0, 0, 0, 0, false);
     }
 
     private void report(int kind, String text, long time, long duration, int width, int height, boolean buffering) {
@@ -521,6 +544,10 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         ui.removeCallbacks(progress);
         surfacePlaying = false;
         prepared = false;
+        firstFrameReady = false;
+        firstFrame = false;
+        videoWidth = 0;
+        videoHeight = 0;
         completed = replaying = false;
         if (player != null) {
             player.release();
@@ -593,7 +620,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     }
 
     @Override
-    public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+    public void onSurfaceTextureUpdated(SurfaceTexture st) {
+        if (player != null && prepared && hasVideoTrack()) {
+            markFirstFrameReady();
+        }
+    }
 
     // MediaController.MediaPlayerControl: the controller plays and pauses the player directly, which holds until the app changes paused and is reported as the native controls are on Apple platforms.
 

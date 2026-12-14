@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.Map;
 
 public class MediaPlayer {
+    public static final int MEDIA_INFO_VIDEO_RENDERING_START = 3;
     public static final int MEDIA_INFO_BUFFERING_START = 701;
     public static final int MEDIA_INFO_BUFFERING_END = 702;
     public static final int SEEK_CLOSEST = 3;
@@ -25,7 +26,10 @@ public class MediaPlayer {
 
     private final PlaybackParams params = new PlaybackParams();
     private OnPreparedListener preparedListener;
+    private OnInfoListener infoListener;
     public int duration = nextDuration;
+    public int videoWidth = 640;
+    public int videoHeight = 360;
     public int currentPosition;
     public boolean playing;
     public boolean failSeek = nextFailSeek;
@@ -40,7 +44,7 @@ public class MediaPlayer {
     public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) {}
     public void setOnCompletionListener(OnCompletionListener l) {}
     public void setOnSeekCompleteListener(OnSeekCompleteListener l) {}
-    public void setOnInfoListener(OnInfoListener l) {}
+    public void setOnInfoListener(OnInfoListener l) { infoListener = l; }
     public void setOnErrorListener(OnErrorListener l) {}
     public void setSurface(Surface s) {}
     public void setAudioAttributes(AudioAttributes a) {}
@@ -51,6 +55,9 @@ public class MediaPlayer {
     public void prepareAsync() {}
     public void triggerPrepared() {
         if (preparedListener != null) preparedListener.onPrepared(this);
+    }
+    public void triggerInfo(int what, int extra) {
+        if (infoListener != null) infoListener.onInfo(this, what, extra);
     }
     public void start() { playing = true; }
     public void pause() { playing = false; }
@@ -71,8 +78,8 @@ public class MediaPlayer {
     public boolean isPlaying() { return playing; }
     public int getDuration() { return duration; }
     public int getCurrentPosition() { return currentPosition; }
-    public int getVideoWidth() { return 640; }
-    public int getVideoHeight() { return 360; }
+    public int getVideoWidth() { return videoWidth; }
+    public int getVideoHeight() { return videoHeight; }
     public int getAudioSessionId() { return 0; }
     public PlaybackParams getPlaybackParams() { return params; }
     public void setPlaybackParams(PlaybackParams p) {}

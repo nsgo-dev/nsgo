@@ -967,6 +967,19 @@ func (a *App) Play(selector string, info core.VideoInfo) {
 	}
 }
 
+// FirstFrame reports that the video selector matches has its first frame
+// ready to display (Video.OnFirstFrame). Call it after Play to simulate
+// the first decoded frame arriving after OnLoad. The video need only be
+// mounted, as Play's.
+func (a *App) FirstFrame(selector string) {
+	a.t.Helper()
+	a.step("firstFrame(%s)", selector)
+	v := a.FindMounted(selector)
+	if v.Events.Has(driver.EventFirstFrame) {
+		a.dispatch(driver.Event{Kind: driver.EventFirstFrame, ID: v.ID})
+	}
+}
+
 // Progress reports that the video selector matches played to position:
 // its progress, then its end when position reaches duration. The video need
 // only be mounted, as Play's.

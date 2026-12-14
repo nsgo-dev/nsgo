@@ -1,0 +1,98 @@
+package dev.oneo.nsgo;
+
+import android.content.Context;
+import android.media.MediaPlayer;
+import android.os.Handler;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class VideoFirstFrameCheck {
+    private static void require(boolean ok, String why) {
+        if (!ok) throw new AssertionError(why);
+    }
+
+    private static byte[] config(String source, boolean paused) throws Exception {
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(raw);
+        byte[] src = source.getBytes(StandardCharsets.UTF_8);
+        out.writeInt(src.length);
+        out.write(src);
+        out.writeByte((paused ? 1 : 0) | (1 << 1)); // paused, muted
+        out.writeFloat(1.0f);
+        out.writeFloat(1.0f);
+        out.writeByte(Protocol.RESIZE_CONTAIN);
+        out.writeInt(250);
+        out.writeByte(0);
+        out.writeInt(0);
+        out.flush();
+        return raw.toByteArray();
+    }
+
+    public static void main(String[] args) throws Exception {
+        Context context = new Context();
+        Handler ui = new Handler();
+        List<Integer> events = new ArrayList<>();
+        VideoNode.Reporter reporter = new VideoNode.Reporter() {
+            @Override public boolean wants(int kind) { return true; }
+            @Override public void report(int kind, String text, long time, long duration,
+                    int width, int height, int index, boolean buffering) {
+                events.add(kind);
+            }
+        };
+        VideoNode node = new VideoNode(context, ui, reporter);
+
+        // 1. Playing video: EVENT_LOAD then EVENT_FIRST_FRAME once on MEDIA_INFO_VIDEO_RENDERING_START.
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/a.mp4", false))));
+        MediaPlayer mp1 = MediaPlayer.lastInstance;
+        mp1.triggerPrepared();
+        require(events.size() == 2 && events.get(0) == Protocol.EVENT_LOAD_START && events.get(1) == Protocol.EVENT_LOAD,
+                "expected load start and load before first frame, got " + events);
+        mp1.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        mp1.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        node.onSurfaceTextureUpdated(null);
+        require(events.size() == 3 && events.get(2) == Protocol.EVENT_FIRST_FRAME,
+                "expected single EVENT_FIRST_FRAME, got " + events);
+
+        // 2. Source change with paused video: resets and fires once via onSurfaceTextureUpdated.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/b.mp4", true))));
+        MediaPlayer mp2 = MediaPlayer.lastInstance;
+        mp2.triggerPrepared();
+        require(events.size() == 2 && events.get(1) == Protocol.EVENT_LOAD,
+                "expected load after source change, got " + events);
+        node.onSurfaceTextureUpdated(null);
+        node.onSurfaceTextureUpdated(null);
+        require(events.size() == 3 && events.get(2) == Protocol.EVENT_FIRST_FRAME,
+                "expected single EVENT_FIRST_FRAME for paused second source, got " + events);
+
+        // 3. First frame arriving before onPrepared is held until after EVENT_LOAD.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/c.mp4", false))));
+        MediaPlayer mp3 = MediaPlayer.lastInstance;
+        mp3.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        require(events.size() == 1 && events.get(0) == Protocol.EVENT_LOAD_START,
+                "must not emit EVENT_FIRST_FRAME before EVENT_LOAD, got " + events);
+        mp3.triggerPrepared();
+        require(events.size() == 3 && events.get(1) == Protocol.EVENT_LOAD && events.get(2) == Protocol.EVENT_FIRST_FRAME,
+                "expected EVENT_LOAD then EVENT_FIRST_FRAME, got " + events);
+
+        // 4. Audio-only source (0x0 video): must not emit EVENT_FIRST_FRAME.
+        events.clear();
+        node.configure(new DataInputStream(new ByteArrayInputStream(config("https://example.com/audio.mp3", false))));
+        MediaPlayer mp4 = MediaPlayer.lastInstance;
+        mp4.videoWidth = 0;
+        mp4.videoHeight = 0;
+        mp4.triggerPrepared();
+        mp4.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        node.onSurfaceTextureUpdated(null);
+        require(events.size() == 2 && events.get(1) == Protocol.EVENT_LOAD,
+                "audio-only source must not emit EVENT_FIRST_FRAME, got " + events);
+
+        node.destroy();
+    }
+}

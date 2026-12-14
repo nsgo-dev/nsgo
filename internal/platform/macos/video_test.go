@@ -499,6 +499,96 @@ func TestVideoHTTPHeadersAndReactiveSource(t *testing.T) {
 	}
 }
 
+// TestVideoFirstFrameRevealsOpacityZeroAndResetsOnSourceChange mounts a video at opacity 0, verifies OnFirstFrame fires after OnLoad only once AVPlayerLayer.isReadyForDisplay is true, reveals it, and verifies a reactive source change fires OnFirstFrame again.
+func TestVideoFirstFrameRevealsOpacityZeroAndResetsOnSourceChange(t *testing.T) {
+	if os.Getenv("NSGO_TEST_VIDEO_PROCESS") != t.Name() {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_VIDEO_PROCESS="+t.Name(), "HOME="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.mov"), filepath.Join(dir, "second.mov")
+	if err := os.WriteFile(first, alphaclips.HEVC, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, alphaclips.HEVCAlpha, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var events []string
+	var readyChecks []bool
+	app := func(cx *core.Scope) core.Node {
+		source := core.NewSignal(cx, first)
+		revealed := core.NewSignal(cx, false)
+		return core.Video{
+			SourceFunc: source.Get,
+			Paused:     true,
+			Muted:      true,
+			StyleFunc: func() core.Style {
+				op := core.Alpha(0)
+				if revealed.Get() {
+					op = core.Alpha(1)
+				}
+				return core.Style{Width: core.Pt(160), Height: core.Pt(120), Opacity: op}
+			},
+			OnLoad: func(core.VideoInfo) {
+				mu.Lock()
+				events = append(events, "load")
+				mu.Unlock()
+			},
+			OnFirstFrame: func() {
+				revealed.Set(true)
+				ready := make(chan bool, 1)
+				apple.OnMain(func() {
+					var isReady bool
+					for _, v := range views {
+						if v.video != nil && v.video.View() != 0 {
+							layer := v.video.View().Send(selLayer)
+							isReady = layer != 0 && objc.Send[bool](layer, sel("isReadyForDisplay"))
+							break
+						}
+					}
+					ready <- isReady
+				})
+				isReady := <-ready
+				mu.Lock()
+				events = append(events, "first-frame")
+				readyChecks = append(readyChecks, isReady)
+				n := len(readyChecks)
+				mu.Unlock()
+				if n == 1 {
+					revealed.Set(false)
+					source.Set(second)
+				} else {
+					cx.Post(cx.Quit)
+				}
+			},
+			OnError: func(err error) {
+				t.Error(err)
+				cx.Post(cx.Quit)
+			},
+		}
+	}
+	watchdog := time.AfterFunc(20*time.Second, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		panic("video first frame did not fire for both sources: " + strings.Join(events, ", "))
+	})
+	defer watchdog.Stop()
+	onMain(func() { Run(app, Options{Title: "Video first frame", Width: 200, Height: 140}) })
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"load", "first-frame", "load", "first-frame"}; !slices.Equal(events, want) {
+		t.Errorf("events = %v, want %v", events, want)
+	}
+	if want := []bool{true, true}; !slices.Equal(readyChecks, want) {
+		t.Errorf("AVPlayerLayer.isReadyForDisplay at OnFirstFrame = %v, want %v", readyChecks, want)
+	}
+}
+
 type layoutSpyVideo struct {
 	onLayout func()
 }

@@ -399,6 +399,12 @@ func (s *Surface) Play(selector string, info core.VideoInfo) {
 	s.open().Play(selector, info)
 }
 
+// FirstFrame delegates to App.FirstFrame in this surface.
+func (s *Surface) FirstFrame(selector string) {
+	s.app.t.Helper()
+	s.open().FirstFrame(selector)
+}
+
 // Progress delegates to App.Progress in this surface.
 func (s *Surface) Progress(selector string, position, duration time.Duration) {
 	s.app.t.Helper()

@@ -211,6 +211,7 @@ var eventKindNames = map[EventKind]string{
 	EventCaretMove:             "EventCaretMove",
 	EventPaste:                 "EventPaste",
 	EventWheel:                 "EventWheel",
+	EventFirstFrame:            "EventFirstFrame",
 	EventBack:                  "EventBack",
 	EventBackStarted:           "EventBackStarted",
 	EventBackCancelled:         "EventBackCancelled",

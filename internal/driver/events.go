@@ -148,6 +148,9 @@ const (
 	// a wheel's turns are GestureChanged. A gesture let go where the
 	// platform has no momentum of its own ends with its Velocity.
 	EventWheel
+	// EventFirstFrame reports that video ID's first video frame is ready to
+	// display, once per source after EventLoad.
+	EventFirstFrame
 
 	// eventMaskEnd is one past the last view-subscribable EventKind; it
 	// must stay <= 64 so every maskable kind has its own bit in EventMask.

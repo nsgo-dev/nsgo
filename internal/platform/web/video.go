@@ -19,13 +19,19 @@ type video struct {
 	// progress reports EventProgress every interval while playing.
 	progress js.Func
 	timer    js.Value
+	// frameCB backs requestVideoFrameCallback for the current source's first frame.
+	frameCB      js.Func
+	frameID      js.Value
+	framePending bool
+	onFirstFrame func()
 	// buffering is what EventBuffer last said.
 	buffering bool
 	warned    bool // that the browser would not play before a gesture
 
-	paused, made bool
-	playback     videoplay.State
-	pip          videoPictureInPicture
+	loaded, firstFrameReady, firstFrame bool
+	paused, made                        bool
+	playback                            videoplay.State
+	pip                                 videoPictureInPicture
 }
 
 // videoFit is the CSS object-fit of each resize mode.
@@ -48,6 +54,16 @@ func (s *surface) createVideo(v *view) {
 		s.videoProgress(v)
 		return nil
 	})
+	vd.onFirstFrame = func() { s.videoFirstFrameReady(v) }
+	vd.frameCB = js.FuncOf(func(js.Value, []js.Value) any {
+		if !vd.framePending {
+			return nil
+		}
+		vd.framePending = false
+		vd.frameID = js.Undefined()
+		s.videoFirstFrameReady(v)
+		return nil
+	})
 	on := func(name string, fn func()) { v.listeners.on(vd.el, name, func(js.Value) { fn() }) }
 	on("loadstart", func() {
 		if vd.el.Call("hasAttribute", "src").Bool() {
@@ -55,11 +71,29 @@ func (s *surface) createVideo(v *view) {
 		}
 	})
 	on("loadedmetadata", func() {
+		if !vd.el.Call("hasAttribute", "src").Bool() {
+			return
+		}
+		vd.loaded = true
 		vd.pip.emit("")
 		s.send(v, driver.Event{Kind: driver.EventLoad, Duration: vd.seconds("duration"), RateChangeable: true, Size: driver.Size{
 			Width:  driver.Points(vd.el.Get("videoWidth").Float()),
 			Height: driver.Points(vd.el.Get("videoHeight").Float()),
 		}})
+		if vd.readyState() >= 2 && (!vd.framePending || vd.el.Get("paused").Bool()) {
+			s.videoFirstFrameReady(v)
+		} else {
+			s.emitVideoFirstFrame(v)
+		}
+	})
+	on("loadeddata", func() {
+		if !vd.el.Call("hasAttribute", "src").Bool() {
+			return
+		}
+		if vd.framePending && !vd.el.Get("paused").Bool() {
+			return
+		}
+		s.videoFirstFrameReady(v)
 	})
 	on("emptied", func() { vd.pip.emit("") })
 	on("enterpictureinpicture", vd.pip.entered)
@@ -77,6 +111,9 @@ func (s *surface) createVideo(v *view) {
 		s.videoPlayback(v)
 		vd.stopProgress()
 		s.videoProgress(v)
+		if vd.el.Get("paused").Bool() && vd.readyState() >= 2 {
+			s.videoFirstFrameReady(v)
+		}
 	})
 	on("waiting", func() { s.videoBuffer(v, true) })
 	on("canplay", func() { s.videoBuffer(v, false) })
@@ -142,6 +179,56 @@ func (vd *video) stopProgress() {
 	}
 }
 
+func (vd *video) readyState() int {
+	if !vd.el.Truthy() {
+		return 0
+	}
+	rs := vd.el.Get("readyState")
+	if rs.Type() != js.TypeNumber {
+		return 0
+	}
+	return rs.Int()
+}
+
+func (vd *video) armVideoFrame() {
+	vd.cancelVideoFrame()
+	if !vd.el.Truthy() || vd.el.Get("requestVideoFrameCallback").Type() != js.TypeFunction {
+		return
+	}
+	vd.framePending = true
+	vd.frameID = vd.el.Call("requestVideoFrameCallback", vd.frameCB)
+}
+
+func (vd *video) cancelVideoFrame() {
+	if vd.framePending && vd.el.Truthy() && vd.el.Get("cancelVideoFrameCallback").Type() == js.TypeFunction {
+		vd.el.Call("cancelVideoFrameCallback", vd.frameID)
+	}
+	vd.framePending = false
+	vd.frameID = js.Undefined()
+}
+
+func (s *surface) videoFirstFrameReady(v *view) {
+	vd := v.video
+	if vd == nil || vd.firstFrame || !vd.el.Truthy() || !vd.el.Call("hasAttribute", "src").Bool() {
+		return
+	}
+	if vd.el.Get("videoWidth").Float() <= 0 || vd.el.Get("videoHeight").Float() <= 0 {
+		return
+	}
+	vd.firstFrameReady = true
+	vd.cancelVideoFrame()
+	s.emitVideoFirstFrame(v)
+}
+
+func (s *surface) emitVideoFirstFrame(v *view) {
+	vd := v.video
+	if vd == nil || !vd.loaded || !vd.firstFrameReady || vd.firstFrame {
+		return
+	}
+	vd.firstFrame = true
+	s.send(v, driver.Event{Kind: driver.EventFirstFrame})
+}
+
 func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 	vd := v.video
 	url := ""
@@ -157,9 +244,12 @@ func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 	vd.paused, vd.made = c.Paused, true
 	if sourceChanged {
 		vd.playback = videoplay.State{}
+		vd.loaded, vd.firstFrameReady, vd.firstFrame = false, false, false
+		vd.cancelVideoFrame()
 		vd.src = url
 		if url != "" {
 			vd.el.Set("src", url)
+			vd.armVideoFrame()
 		} else {
 			vd.el.Call("removeAttribute", "src")
 			vd.el.Call("load")
@@ -184,6 +274,9 @@ func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 	if c.Paused || url == "" {
 		vd.playback.Applied(false)
 		el.Call("pause")
+		if url != "" && vd.readyState() >= 2 {
+			s.videoFirstFrameReady(v)
+		}
 	} else if el.Get("paused").Bool() {
 		if vd.playback.Completed {
 			if d := vd.seconds("duration"); d > 0 && vd.seconds("currentTime") >= d {
@@ -205,6 +298,9 @@ func (vd *video) play() {
 		err := args[0]
 		if err.Truthy() {
 			vd.playback.Applied(!vd.el.Get("paused").Bool())
+			if vd.el.Get("paused").Bool() && vd.readyState() >= 2 && vd.onFirstFrame != nil {
+				vd.onFirstFrame()
+			}
 		}
 		if err.Truthy() && err.Get("name").String() == "NotAllowedError" && !vd.warned {
 			vd.warned = true
@@ -236,9 +332,14 @@ func (vd *video) release() {
 	vd.pip.released = true
 	vd.pip.invalidate()
 	vd.stopProgress()
+	vd.cancelVideoFrame()
 	if !vd.progress.IsUndefined() {
 		vd.progress.Release()
 		vd.progress = js.Func{}
+	}
+	if !vd.frameCB.IsUndefined() {
+		vd.frameCB.Release()
+		vd.frameCB = js.Func{}
 	}
 	if vd.el.Truthy() {
 		vd.el.Call("pause")

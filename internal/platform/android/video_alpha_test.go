@@ -8,3 +8,7 @@ import "testing"
 func TestVideoNodeIsNotOpaque(t *testing.T) {
 	runJavaAlgorithm(t, "videoalpha", "VideoAlphaCheck", nil, "Protocol", "VideoNode", "NativeStateStore")
 }
+
+func TestVideoNodeFirstFrame(t *testing.T) {
+	runJavaAlgorithm(t, "videoalpha", "VideoFirstFrameCheck", nil, "Protocol", "VideoNode", "NativeStateStore")
+}

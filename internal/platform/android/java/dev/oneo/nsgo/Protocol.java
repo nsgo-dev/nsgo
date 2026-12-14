@@ -996,6 +996,8 @@ final class Protocol {
     static final int EVENT_CARET_MOVE = 50;
     static final int EVENT_PASTE = 51;
     static final int EVENT_WHEEL = 52;
+    /** A video's first frame is ready to display, once per source after EVENT_LOAD. */
+    static final int EVENT_FIRST_FRAME = 53;
 
     // Non-mask event kinds (>= 64), as in internal/driver/events.go.
     static final int EVENT_BACK = 64;

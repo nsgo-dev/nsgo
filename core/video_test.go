@@ -13,6 +13,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	var ref Ref
 	var paused *Signal[bool]
 	var info []VideoInfo
+	var firstFrames int
 	var positions []time.Duration
 	var ended, buffering int
 	var pauses []VideoPauseReason
@@ -24,19 +25,20 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 			Source:      "asset:/clip.mp4",
 			AudioSource: "asset:/sound.m4a",
 
-			PausedFunc: paused.Get,
-			Volume:     2,
-			Repeat:     true,
-			Ref:        &ref,
-			TestID:     "video",
-			Style:      Style{Width: Pt(300), Height: Pt(200)},
-			OnLoad:     func(i VideoInfo) { info = append(info, i) },
-			OnProgress: func(p, _ time.Duration) { positions = append(positions, p) },
-			OnEnd:      func() { ended++ },
-			OnBuffer:   func(bool) { buffering++ },
-			OnPause:    func(r VideoPauseReason) { pauses = append(pauses, r) },
-			OnPlay:     func() { plays++ },
-			OnError:    func(err error) { failed = err },
+			PausedFunc:   paused.Get,
+			Volume:       2,
+			Repeat:       true,
+			Ref:          &ref,
+			TestID:       "video",
+			Style:        Style{Width: Pt(300), Height: Pt(200)},
+			OnLoad:       func(i VideoInfo) { info = append(info, i) },
+			OnFirstFrame: func() { firstFrames++ },
+			OnProgress:   func(p, _ time.Duration) { positions = append(positions, p) },
+			OnEnd:        func() { ended++ },
+			OnBuffer:     func(bool) { buffering++ },
+			OnPause:      func(r VideoPauseReason) { pauses = append(pauses, r) },
+			OnPlay:       func() { plays++ },
+			OnError:      func(err error) { failed = err },
 		}
 	})
 	b := h.commit()
@@ -60,7 +62,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	if cfg == nil || *cfg != want {
 		t.Fatalf("config %+v, want %+v", cfg, want)
 	}
-	if !mask.Has(driver.EventLoad) || !mask.Has(driver.EventProgress) || !mask.Has(driver.EventEnd) ||
+	if !mask.Has(driver.EventLoad) || !mask.Has(driver.EventFirstFrame) || !mask.Has(driver.EventProgress) || !mask.Has(driver.EventEnd) ||
 		!mask.Has(driver.EventVideoPause) || !mask.Has(driver.EventVideoPlay) || mask.Has(driver.EventLoadStart) {
 		t.Fatalf("mask %b", mask)
 	}
@@ -89,6 +91,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 
 	id := h.find("video").id
 	h.tree.Dispatch(driver.Event{Kind: driver.EventLoad, ID: id, Duration: 90 * time.Second, Size: Size{Width: 640, Height: 360}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFirstFrame, ID: id})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventProgress, ID: id, Time: time.Second, Duration: 90 * time.Second})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffer, ID: id, Buffering: true})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventEnd, ID: id})
@@ -96,9 +99,9 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventVideoPlay, ID: id})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventError, ID: id, Text: "no decoder"})
 	if len(info) != 1 || info[0].Duration != 90*time.Second || info[0].Size.Width != 640 ||
-		len(positions) != 1 || positions[0] != time.Second || ended != 1 || buffering != 1 ||
+		firstFrames != 1 || len(positions) != 1 || positions[0] != time.Second || ended != 1 || buffering != 1 ||
 		len(pauses) != 1 || pauses[0] != VideoPauseRouteLost || plays != 1 {
-		t.Fatalf("info %v, positions %v, ended %d, buffering %d, pauses %v, plays %d", info, positions, ended, buffering, pauses, plays)
+		t.Fatalf("info %v, firstFrames %d, positions %v, ended %d, buffering %d, pauses %v, plays %d", info, firstFrames, positions, ended, buffering, pauses, plays)
 	}
 	if me, ok := failed.(*MediaError); !ok || me.Message != "no decoder" || me.Reason != MediaErrorOther {
 		t.Fatalf("error %#v", failed)

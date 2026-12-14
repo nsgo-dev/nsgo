@@ -125,6 +125,7 @@ func (*window) EnableVideo() {
 		cbVideoPrepared = newCallback(videoPreparedCallback)
 		cbVideoPlaying = newCallback(videoPlayingCallback)
 		cbVideoSize = newCallback(videoSizeCallback)
+		cbVideoContents = newCallback(videoContentsCallback)
 		cbVideoEnded = newCallback(videoEndedCallback)
 		cbVideoError = newCallback(videoErrorCallback)
 		cbVideoProgress = newCallback(videoProgressCallback)
