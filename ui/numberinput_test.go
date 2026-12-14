@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -99,6 +102,127 @@ func TestNumberInputPrecisionFromMin(t *testing.T) {
 	app.Type(field, "9.811")
 	app.Submit(field)
 	checkNumberInputValue(t, app, value, field, 9.815, "9.815")
+}
+
+func TestNumberInputSnapFallbackFractionalMin(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		min, max, step float64
+		start          float64
+		startText      string
+		typeExact      string
+		wantExact      float64
+		wantExactText  string
+		typeSnap       string
+		wantSnap       float64
+		wantSnapText   string
+	}{
+		{
+			name:          "positive_origin",
+			min:           0.25,
+			max:           5.25,
+			step:          1,
+			start:         0.25,
+			startText:     "0.25",
+			typeExact:     "1.25",
+			wantExact:     1.25,
+			wantExactText: "1.25",
+			typeSnap:      "1.8",
+			wantSnap:      2.25,
+			wantSnapText:  "2.25",
+		},
+		{
+			name:          "negative_origin",
+			min:           -2.25,
+			max:           2.25,
+			step:          1,
+			start:         -2.25,
+			startText:     "-2.25",
+			typeExact:     "-1.25",
+			wantExact:     -1.25,
+			wantExactText: "-1.25",
+			typeSnap:      "0.6",
+			wantSnap:      0.75,
+			wantSnapText:  "0.75",
+		},
+	} {
+		for _, precision := range []float64{0, tc.step} {
+			mode := "implicit_step"
+			if precision != 0 {
+				mode = "explicit_precision"
+			}
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				const field = "label:Offset"
+				var value *core.Signal[float64]
+				app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+					value = core.NewSignal(cx, tc.start)
+					return core.View{Children: []core.Node{
+						NumberInput{Label: "Offset", Value: value.Get, OnChange: value.Set,
+							Min: tc.min, Max: tc.max, Step: tc.step, Precision: precision},
+						core.Input{TestID: "other", Label: "Other"},
+					}}
+				})
+				checkNumberInputValue(t, app, value, field, tc.start, tc.startText)
+
+				// Commit via Enter on an exact grid value.
+				app.Focus(field)
+				app.Clear(field)
+				app.Type(field, tc.typeExact)
+				app.Submit(field)
+				checkNumberInputValue(t, app, value, field, tc.wantExact, tc.wantExactText)
+
+				// Commit via blur on an off-grid value.
+				app.Focus(field)
+				app.Clear(field)
+				app.Type(field, tc.typeSnap)
+				app.Focus("id:other")
+				checkNumberInputValue(t, app, value, field, tc.wantSnap, tc.wantSnapText)
+			})
+		}
+	}
+
+	t.Run("no_snap_fractional_min", func(t *testing.T) {
+		const field = "label:Offset"
+		var value *core.Signal[float64]
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			value = core.NewSignal(cx, 0.25)
+			return NumberInput{Label: "Offset", Value: value.Get, OnChange: value.Set,
+				Min: 0.25, Max: 5.25, Step: 1, NoSnap: true}
+		})
+		app.Clear(field)
+		app.Type(field, "1.375")
+		app.Submit(field)
+		checkNumberInputValue(t, app, value, field, 1.375, "1.375")
+
+		app.Clear(field)
+		app.Type(field, "0.1")
+		app.Submit(field)
+		checkNumberInputValue(t, app, value, field, 0.25, "0.25")
+	})
+
+	t.Run("custom_format_fractional_min", func(t *testing.T) {
+		const field = "label:Offset"
+		var value *core.Signal[float64]
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			value = core.NewSignal(cx, 0.25)
+			return NumberInput{Label: "Offset", Value: value.Get, OnChange: value.Set,
+				Min: 0.25, Max: 5.25, Step: 1,
+				Format: func(v float64) string { return fmt.Sprintf("%.2f u", v) },
+				Parse: func(s string) (float64, bool) {
+					v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(s, "u")), 64)
+					return v, err == nil
+				}}
+		})
+		checkNumberInputValue(t, app, value, field, 0.25, "0.25 u")
+		app.Clear(field)
+		app.Type(field, "1.25")
+		app.Submit(field)
+		checkNumberInputValue(t, app, value, field, 1.25, "1.25 u")
+		app.Clear(field)
+		app.Type(field, "1.8")
+		app.Submit(field)
+		checkNumberInputValue(t, app, value, field, 2.25, "2.25 u")
+	})
 }
 
 func TestNumberInputNoSnap(t *testing.T) {

@@ -192,11 +192,8 @@ func (c *numberCtl) fit(v float64) float64 {
 		if lo != nil {
 			from = *lo
 		}
-		digits := decimals(step)
-		if c.n.Precision != 0 {
-			// An explicit grid can have an origin finer than its spacing.
-			digits = max(digits, decimals(from))
-		}
+		// Snapping counts from Min, whose origin can be finer than the spacing.
+		digits := max(decimals(step), decimals(from))
 		scale := math.Pow(10, float64(digits))
 		v = math.Round((from+math.Round((v-from)/step)*step)*scale) / scale
 	}

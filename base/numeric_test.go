@@ -78,3 +78,62 @@ func TestNumberText(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberCtlFitFractionalMin(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		min, max float64
+		step     float64
+		in, want float64
+	}{
+		{"positive_on_grid", 0.25, 5.25, 1, 1.25, 1.25},
+		{"positive_snap_down", 0.25, 5.25, 1, 1.6, 1.25},
+		{"positive_snap_up", 0.25, 5.25, 1, 1.8, 2.25},
+		{"positive_clamp_min", 0.25, 5.25, 1, -1, 0.25},
+		{"positive_clamp_max", 0.25, 5.25, 1, 10, 5.25},
+		{"negative_on_grid", -2.25, 2.25, 1, -1.25, -1.25},
+		{"negative_cross_zero", -2.25, 2.25, 1, 0.75, 0.75},
+		{"negative_snap_up", -2.25, 2.25, 1, -0.6, -0.25},
+		{"negative_snap_down", -2.25, 2.25, 1, -0.8, -1.25},
+		{"finer_min_than_step", 0.005, 10, 0.1, 1.105, 1.105},
+		{"finer_min_snap", 0.005, 10, 0.1, 1.16, 1.205},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lo, hi := tc.min, tc.max
+			step := tc.step
+			implicit := numberCtl{n: NumberInput{
+				Snap: true,
+				Min:  func() *float64 { return &lo },
+				Max:  func() *float64 { return &hi },
+				Step: func() float64 { return step },
+			}}
+			explicit := implicit
+			explicit.n.Precision = step
+			gotImplicit := implicit.fit(tc.in)
+			gotExplicit := explicit.fit(tc.in)
+			if gotImplicit != tc.want {
+				t.Fatalf("fit(%v) with Precision=0 = %v, want %v", tc.in, gotImplicit, tc.want)
+			}
+			if gotExplicit != tc.want {
+				t.Fatalf("fit(%v) with Precision=%v = %v, want %v", tc.in, step, gotExplicit, tc.want)
+			}
+			if gotImplicit != gotExplicit {
+				t.Fatalf("Precision=0 (%v) != Precision=%v (%v)", gotImplicit, step, gotExplicit)
+			}
+		})
+	}
+
+	lo, hi := 0.25, 5.25
+	noSnap := numberCtl{n: NumberInput{
+		Snap: false,
+		Min:  func() *float64 { return &lo },
+		Max:  func() *float64 { return &hi },
+		Step: func() float64 { return 1 },
+	}}
+	if got := noSnap.fit(1.375); got != 1.375 {
+		t.Fatalf("NoSnap fit(1.375) = %v, want 1.375", got)
+	}
+	if got := noSnap.fit(0.1); got != 0.25 {
+		t.Fatalf("NoSnap fit(0.1) = %v, want 0.25", got)
+	}
+}

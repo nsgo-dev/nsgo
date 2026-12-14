@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"math"
 	"strconv"
 	"strings"
@@ -88,13 +89,9 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	if format == nil {
 		d := -1
 		if !n.NoSnap {
-			if precision == 0 {
-				d = decimals(n.step())
-			} else {
-				d = decimals(precision)
-				if n.Max > n.Min {
-					d = max(d, decimals(n.Min))
-				}
+			d = decimals(cmp.Or(precision, n.step()))
+			if n.Max > n.Min {
+				d = max(d, decimals(n.Min))
 			}
 		}
 		format = func(v float64) string { return strconv.FormatFloat(v, 'f', d, 64) }
