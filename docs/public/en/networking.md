@@ -49,14 +49,54 @@ items := core.NewResource(cx, func() (string, bool) { return query.Get(), query.
 ```
 
 - `items.Get()`, `items.Err()` and `items.Loading()` follow the load.
+- `items.Await()` returns the resolved value directly, propagates pending state through derived `core.NewMemo`s and `core.Suspense`, and raises load errors to the nearest `core.Catch`.
 - `items.Refetch()` retries; `items.Mutate` sets a value at once, for optimistic updates.
 
-`core.Suspense` shows a fallback until the resources inside have loaded:
+`core.Suspense` shows a fallback while resources or async reads under `Content` are pending, including reads routed through derived `core.NewMemo`s:
 
 ```go
 core.Suspense{
 	Content:  func(cx *core.Scope) core.Node { return itemList(cx, items) },
 	Fallback: func(*core.Scope) core.Node { return ui.Spinner{Label: "Loading"} },
+}
+```
+
+## Async memos and transitions
+
+`core.NewAsyncMemo` (`core.NewAsyncMemoFunc` with custom equality) creates a lazy async derived value that waits until first read (or `Refetch`) before evaluating its `source` and starting `fetch`:
+
+```go
+user := core.NewAsyncMemo(cx,
+	func() (string, bool) { id := userID.Get(); return id, id != "" },
+	func(ctx context.Context, id string) (User, error) { return fetchUser(ctx, id) },
+)
+posts := core.NewAsyncMemo(cx,
+	func() (string, bool) { return user.Get().Handle, true },
+	func(ctx context.Context, handle string) ([]Post, error) { return fetchPosts(ctx, handle) },
+)
+summary := core.NewMemo(cx, func() string {
+	return fmt.Sprintf("%s (%d posts)", user.Get().Name, len(posts.Get()))
+})
+```
+
+- Because `source` runs tracked inside the reactive graph, reading `user.Get()` (or `Resource.Await()`) inside `posts`'s `source` chains automatically and waits until `user` resolves before fetching `posts`.
+- `Get()` propagates pending state to derived `core.NewMemo`s, `core.Watch`, and `core.Suspense`, and raises load errors to `core.Catch`. `Latest()`, `Pending()`, `Err()`, `Refetch()` and `Mutate()` read or control state without suspending or raising.
+- `core.IsPending(cx, func() { _ = summary.Get() })` checks whether any read inside the function hits a pending async source without suspending the caller.
+- `core.Latest(cx, func() string { return summary.Get() })` reads the last resolved value during refreshes instead of suspending, returning `ok == false` before the first resolution.
+
+Wrap source updates in a `core.AsyncTransition` (`core.NewAsyncTransition`) so existing UI keeps showing previously resolved values instead of flashing back to `Suspense`'s `Fallback` while chained refreshes load:
+
+```go
+tr := core.NewAsyncTransition(cx)
+
+ui.Button{
+	TextFunc: func() string {
+		if tr.Pending() {
+			return "Switching..."
+		}
+		return "Next user"
+	},
+	OnPress: func() { tr.Start(func() { userID.Set(nextID) }) },
 }
 ```
 

@@ -9,7 +9,7 @@ Each subject records the departures of its own area ([by subject](#departures-by
 - **The architecture.** One engine per surface owns the reactive graph, the shadow tree, styles, layout and text. Each commit sends one batch of mount items to a backend that mounts native views, and what animates runs on the platform's frame clock.
 - **The backends.** UIKit, Android views, AppKit, Win32 drawn with Direct2D, GTK 4, and DOM elements in a browser.
 - **The API.** Elements, props, events, style keys, Tailwind classes and `base`'s components keep NSH's names, with each API in NSH's home: `core`, `base`, `mobile` or `desktop`.
-- **The algorithms.** Solid's reactive graph, Taffy 0.15's layout (`internal/layout`, checked against Taffy's fixtures) and NSH's scroll physics, list virtualization, dock layout and data table.
+- **The algorithms.** Solid's reactive graph (upgraded to SolidJS 2.0 semantics in [core](core.md#reactive-graph)), Taffy 0.15's layout (`internal/layout`, checked against Taffy's fixtures) and NSH's scroll physics, list virtualization, dock layout and data table.
 - **The rule that `base` has no look.** Components own behavior, state and accessibility, and the app styles every part.
 - **Tests that act as a user.** Playwright-style selectors drive the app headless or with each platform's native input, in tests of NSGo's own ([testing](testing.md)).
 

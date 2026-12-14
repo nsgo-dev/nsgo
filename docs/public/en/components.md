@@ -82,9 +82,31 @@ More state built on signals:
 
 `cx.Cleanup(fn)` runs `fn` when the current owner is disposed or before it runs again. Once final disposal starts, new cleanups on that owner run immediately, new child scopes are already disposed and new effects never run. To start work that must outlive it, use `Run` on a separate live scope.
 
+## Memos and Watch
+
+`core.NewMemo` caches a derived value and notifies downstream readers only when its result changes (`core.NewMemoFunc` takes a custom equality function). Memos compute lazily on first read and auto-sleep while unobserved, so unused memos do no work on upstream writes:
+
+```go
+total := core.NewMemo(cx, func() int { return price.Get() * qty.Get() })
+
+core.Text{ContentFunc: func() string { return fmt.Sprintf("Total: $%d", total.Get()) }}
+```
+
+Use `core.Watch` (`core.WatchFunc` with a custom equality function) for side effects driven by reactive state. Its `compute` function runs tracked and deduplicates its result; whenever the result changes, `apply` runs untracked after render bindings settle, with its own cleanup scope that runs before the next `apply` and when `stop` or the enclosing scope is disposed. While `compute` is suspended on a pending async read, `apply` is skipped until it resolves:
+
+```go
+stop := core.Watch(cx,
+	func() string { return selectedID.Get() },
+	func(id string) {
+		cx.Cleanup(func() { log.Printf("leaving %s", id) })
+		log.Printf("selected %s", id)
+	},
+)
+```
+
 ## Goroutines and Scope.Post
 
-The reactive graph belongs to the engine goroutine and does not lock. Reading or writing a `core.Signal`, `core.Memo`, `core.Collection`, `core.Scope`, `core.Tree` or `core.Ref` from another goroutine is a data race; development and test builds check ownership and panic with a `Scope.Post` diagnostic.
+The reactive graph belongs to the engine goroutine and does not lock. Reading or writing a `core.Signal`, `core.Memo`, `core.AsyncMemo`, `core.AsyncTransition`, `core.Collection`, `core.Scope`, `core.Tree` or `core.Ref` from another goroutine is a data race; development and test builds check ownership and panic with a `Scope.Post` diagnostic.
 
 Only these `core` APIs are safe to call off the engine goroutine:
 
@@ -137,7 +159,7 @@ func SearchPage(cx *core.Scope) core.Node {
 }
 ```
 
-For request/response loading tied to a reactive source, prefer `core.NewResource`; for external push streams, use `core.From`.
+For request/response loading tied to a reactive source, prefer `core.NewResource` or `core.NewAsyncMemo` ([Networking](networking.md#requests)); for external push streams, use `core.From`.
 
 ## Look up a context value
 
