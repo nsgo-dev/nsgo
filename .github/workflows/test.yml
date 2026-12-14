@@ -352,8 +352,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # On a Cirun VM it skips the Go cache: restoring its 3.4 GB took three minutes there and saved as much of the gallery's run, which is mostly the tests in Chromium (pull request #4497).
       - name: Set up Go
         uses: ./.github/actions/setup-go
+        with:
+          go-cache: ${{ runner.environment == 'github-hosted' }}
       - name: Test gallery on the target
         run: go tool nsgo test -target web -junit "$RUNNER_TEMP/gallery.xml" -screenshots gallery-screenshots ./examples/gallery
       - name: Run the many-sprite and mesh canvas scenarios
