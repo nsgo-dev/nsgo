@@ -5889,8 +5889,10 @@ func softSampleLOD(base *softTexture, coord irVal, face uint32, ddx, ddy [4]floa
 	switch base.desc.Dimension {
 	case GPUDim3D:
 		td := float64(max(base.desc.Depth, 1))
-		rx := math.Sqrt(math.Pow(float64(ddx[0])*tw, 2) + math.Pow(float64(ddx[1])*th, 2) + math.Pow(float64(ddx[2])*td, 2))
-		ry := math.Sqrt(math.Pow(float64(ddy[0])*tw, 2) + math.Pow(float64(ddy[1])*th, 2) + math.Pow(float64(ddy[2])*td, 2))
+		dx0, dx1, dx2 := float64(ddx[0])*tw, float64(ddx[1])*th, float64(ddx[2])*td
+		dy0, dy1, dy2 := float64(ddy[0])*tw, float64(ddy[1])*th, float64(ddy[2])*td
+		rx := math.Sqrt(dx0*dx0 + dx1*dx1 + dx2*dx2)
+		ry := math.Sqrt(dy0*dy0 + dy1*dy1 + dy2*dy2)
 		rho = max(rx, ry)
 	case GPUDimCube:
 		dux, dvx := cubeFaceUVGrad(face, coord.f[0], coord.f[1], coord.f[2], ddx[0], ddx[1], ddx[2])
@@ -5899,8 +5901,11 @@ func softSampleLOD(base *softTexture, coord irVal, face uint32, ddx, ddy [4]floa
 	default:
 		rho = max(math.Hypot(float64(ddx[0])*tw, float64(ddx[1])*th), math.Hypot(float64(ddy[0])*tw, float64(ddy[1])*th))
 	}
-	if rho <= 1e-8 {
+	if math.IsNaN(rho) {
 		return 0
+	}
+	if rho <= 0 {
+		return float32(math.Inf(-1))
 	}
 	return float32(math.Log2(rho))
 }
@@ -5976,6 +5981,9 @@ func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) 
 		if is3D {
 			offZ = int(off.i[2])
 		}
+	}
+	if math.IsNaN(float64(lod)) {
+		lod = 0
 	}
 	maxLOD := desc.MaxLOD
 	if maxLOD <= 0 {

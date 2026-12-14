@@ -230,6 +230,10 @@ func TestSoftwareTextureSampleImplicitLOD(t *testing.T) {
 		{"bias_plus_1_from_mip1", nearest, 1.0, 1.0, 1.0, true, mips[2], 0},
 		{"bias_minus_1_from_mip1", nearest, 1.0, 1.0, -1.0, true, mips[0], 0},
 		{"bias_fractional_linear", linear, 1.0, 1.0, 2.5, true, color.RGBA{255, 255, 128, 255}, 2},
+		// Constant UV (zero derivative, log2(0) = -Inf) stays on mip 0 even with positive bias.
+		{"bias_plus_2_constant_uv", nearest, 0.0, 0.0, 2.0, true, mips[0], 0},
+		// NaN bias falls back cleanly to mip 0 without NaN output or out-of-bounds mip access.
+		{"bias_nan_linear", linear, 1.0, 1.0, float32(math.NaN()), true, mips[0], 0},
 	}
 
 	for _, tc := range cases {
@@ -538,6 +542,52 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 			t.Fatalf("cube minified pixel = %+v, want mip 2 %+v", got, mipColors[2])
 		}
 	})
+}
+
+// Non-power-of-two textures and odd target edges compute implicit LOD from their texel footprint and helper lanes without losing derivatives at the viewport border (#4344).
+func TestSoftwareTextureSampleImplicitLODNPOTAndOddTarget(t *testing.T) {
+	sr := gpu.NewSoftwareRenderer(5, 5, gpu.FormatUndefined)
+	defer sr.Close()
+	dev := sr.Device()
+
+	mipColors := [4]color.RGBA{
+		{255, 0, 0, 255},     // mip 0 (12x12)
+		{0, 255, 0, 255},     // mip 1 (6x6)
+		{0, 0, 255, 255},     // mip 2 (3x3)
+		{255, 255, 255, 255}, // mip 3 (1x1)
+	}
+	tex, err := dev.CreateTexture(nil, gpu.TextureDesc{
+		Dimension: gpu.Dim2D,
+		Width:     12,
+		Height:    12,
+		MipLevels: 4,
+		Format:    gpu.FormatRGBA8Unorm,
+		Usage:     gpu.TextureSampled | gpu.TextureCopyDst,
+	})
+	if err != nil {
+		t.Fatalf("CreateTexture NPOT: %v", err)
+	}
+	defer tex.Close()
+	for lvl := range uint32(4) {
+		mw, mh := gpu.MipSize(12, 12, lvl)
+		dev.WriteTextureMip(tex, lvl, 0, solidRGBA(int(mw), int(mh), mipColors[lvl]).Pix, 0)
+	}
+
+	samp := gpu.SamplerDesc{
+		MinFilter:    gpu.FilterNearest,
+		MagFilter:    gpu.FilterNearest,
+		MipmapFilter: gpu.FilterNearest,
+		AddressU:     gpu.AddressRepeat,
+		AddressV:     gpu.AddressRepeat,
+	}
+	// On a 5x5 target with a 12x12 texture, uvScale = 2 gives du/dx = 2/5 and rho = 4.8 -> log2(4.8) ≈ 2.26 -> rounds to mip 2 (blue) on every pixel including the odd border (x=4, y=4).
+	px := renderImplicitLOD2D(t, dev, func() {}, tex, samp, 5, 5, fullTarget, 2.0, 2.0, 0, false)
+	for i := 0; i < len(px); i += 4 {
+		got := color.RGBA{px[i], px[i+1], px[i+2], px[i+3]}
+		if got != mipColors[2] {
+			t.Fatalf("pixel (%d, %d) = %+v, want mip 2 %+v", (i/4)%5, (i/4)/5, got, mipColors[2])
+		}
+	}
 }
 
 // Minified mipmap selection on the software device matches the host's hardware device for nearest and linear mipmap filters (#4344).
