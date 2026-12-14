@@ -335,7 +335,8 @@ func TestWindowedRegisterFontAndCaretLinesCrossThread(t *testing.T) {
 	// Dynamically register a font from the engine goroutine via Scope.RegisterFont.
 	regDone := make(chan error, 1)
 	cx.Post(func() {
-		regDone <- cx.RegisterFont(gobold.TTF)
+		_, err := cx.RegisterFont(gobold.TTF)
+		regDone <- err
 	})
 	select {
 	case err := <-regDone:

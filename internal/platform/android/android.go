@@ -3139,17 +3139,23 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 
 // sendFonts tells Java the app's font files, paths in the APK's assets,
 // with their faces' families, which Java loads as Typefaces before it
-// prepares any text.
+// prepares any text. WOFF 1.0 assets are decoded to SFNT and sent via
+// RegisterFont because Android's Typeface.createFromAsset reads SFNT only.
 func (s *surface) sendFonts(paths []string) {
 	type font struct {
 		path string
 		face fontfile.Face
 	}
 	var fonts []font
+	var woffFonts [][]byte
 	for _, p := range paths {
 		data, err := imageload.ReadResource(p)
 		if err != nil {
 			logging.Errorf("nsgo: font %s: %v", p, err)
+			continue
+		}
+		if driver.IsWOFF1(data) {
+			woffFonts = append(woffFonts, data)
 			continue
 		}
 		faces, err := fontfile.Describe(data)
@@ -3160,24 +3166,32 @@ func (s *surface) sendFonts(paths []string) {
 		// Typeface reads a collection's first face.
 		fonts = append(fonts, font{p, faces[0]})
 	}
-	if len(fonts) == 0 {
-		return
+	if len(fonts) > 0 {
+		s.send(msgFonts, func(w *writer) {
+			w.u32(uint32(len(fonts)))
+			for _, f := range fonts {
+				w.str(f.path)
+				w.str(f.face.Family)
+				w.u16(uint16(f.face.Weight))
+				w.flags(f.face.Italic)
+			}
+		})
 	}
-	s.send(msgFonts, func(w *writer) {
-		w.u32(uint32(len(fonts)))
-		for _, f := range fonts {
-			w.str(f.path)
-			w.str(f.face.Family)
-			w.u16(uint16(f.face.Weight))
-			w.flags(f.face.Italic)
+	for _, data := range woffFonts {
+		if err := s.RegisterFont(data); err != nil {
+			logging.Errorf("nsgo: font: %v", err)
 		}
-	})
+	}
 }
 
 // RegisterFont implements driver.FontRegistrar: Java makes a Typeface of
 // it before it prepares the text sent after it.
 func (s *surface) RegisterFont(data []byte) error {
-	faces, err := fontfile.Describe(data)
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return err
+	}
+	faces, err := fontfile.Describe(sfnt)
 	if err != nil {
 		return err
 	}
@@ -3186,11 +3200,11 @@ func (s *surface) RegisterFont(data []byte) error {
 	}
 	// Typeface reads a collection's first face.
 	f := faces[0]
-	err = s.sendData(msgFontData, data, func(w *writer) {
+	err = s.sendData(msgFontData, sfnt, func(w *writer) {
 		w.str(f.Family)
 		w.u16(uint16(f.Weight))
 		w.flags(f.Italic)
-		w.u32(uint32(len(data)))
+		w.u32(uint32(len(sfnt)))
 	})
 	if err == nil {
 		s.invalidateTextFonts()

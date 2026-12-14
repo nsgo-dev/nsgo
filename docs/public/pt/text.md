@@ -57,7 +57,7 @@ Inclua fontes em `resources/` e registre-as ao iniciar, ou registre bytes depois
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // a TrueType or OpenType face
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
 ```
 
 `Language` define o idioma de um texto, o que escolhe formas regionais de caracteres, como kanji japoneses:

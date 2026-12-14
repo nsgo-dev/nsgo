@@ -11,6 +11,7 @@ import (
 
 	"github.com/ebitengine/purego"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
@@ -56,6 +57,14 @@ func registerFonts(paths []string) {
 	addAll := func() {
 		for _, p := range paths {
 			file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(p))
+			if raw, err := os.ReadFile(file); err == nil && driver.IsWOFF1(raw) {
+				cached, err := writeFontCacheFile(raw)
+				if err != nil {
+					logging.Errorf("nsgo: font %s: %v", p, err)
+					continue
+				}
+				file = cached
+			}
 			if addFile(0, cstr(file)) == 0 {
 				logging.Errorf("nsgo: font %s: fontconfig cannot read %s", p, file)
 			}
@@ -70,11 +79,13 @@ func registerFonts(paths []string) {
 	headlessPangoMu.Unlock()
 }
 
-// writeFontCacheFile writes font bytes to a content-addressed file in the user's
-// cache directory so fontconfig can load it by path without touching C libraries.
+// writeFontCacheFile validates and normalizes font bytes (decoding WOFF 1.0 to
+// SFNT) and writes them to a content-addressed file in the user's cache
+// directory so fontconfig can load them by path without touching C libraries.
 func writeFontCacheFile(data []byte) (string, error) {
-	if len(data) == 0 {
-		return "", errors.New("linux: empty font data")
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return "", err
 	}
 	if err := loadFontconfig(); err != nil {
 		return "", err
@@ -83,7 +94,7 @@ func writeFontCacheFile(data []byte) (string, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
-	return writeFontCacheFileIn(filepath.Join(cache, "nsgo", "fonts"), data)
+	return writeFontCacheFileIn(filepath.Join(cache, "nsgo", "fonts"), sfnt)
 }
 
 // registerFontFileLocked adds file to fontconfig's application fonts and

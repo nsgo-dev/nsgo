@@ -57,7 +57,7 @@ Kèm phông chữ trong `resources/` và đăng ký khi khởi động, hoặc �
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // a TrueType or OpenType face
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
 ```
 
 `Language` đặt ngôn ngữ của văn bản, giúp chọn dạng ký tự theo vùng, như kanji tiếng Nhật:

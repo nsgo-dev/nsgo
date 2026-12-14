@@ -23,6 +23,11 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return (*window)(nil).Prepare(t)
 }
 
+// RegisterFont implements driver.FontRegistrar for headless DirectWrite engines.
+func (TextEngine) RegisterFont(data []byte) error {
+	return RegisterFont(data)
+}
+
 // WordRange implements driver.WordBreaker with icu.dll.
 func (TextEngine) WordRange(text string, offset int) (int, int) {
 	return icu.WordRange(text, offset)
@@ -43,10 +48,11 @@ func PlatformTextEngine() driver.TextEngine {
 
 // RegisterFont registers font data with DirectWrite for the process.
 func RegisterFont(data []byte) error {
-	if len(data) == 0 {
-		return errors.New("windows: empty font data")
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return err
 	}
-	return addFonts(data)
+	return addFonts(false, sfnt)
 }
 
 func (p *painter) canvasImage(src driver.ImageSource) *imageSlot {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
 )
 
@@ -23,7 +24,11 @@ type fontFaceSpec struct {
 // builds a data-URI source acceptable to WeChat, QQ, Alipay and Douyin's
 // loadFontFace APIs.
 func buildFontFaceSpec(data []byte) (fontFaceSpec, error) {
-	faces, err := fontfile.Describe(data)
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return fontFaceSpec{}, err
+	}
+	faces, err := fontfile.Describe(sfnt)
 	if err != nil {
 		return fontFaceSpec{}, err
 	}
@@ -35,8 +40,8 @@ func buildFontFaceSpec(data []byte) (fontFaceSpec, error) {
 	if f.Italic {
 		style = "italic"
 	}
-	mime := fontMIME(data)
-	src := `url("data:` + mime + `;base64,` + base64.StdEncoding.EncodeToString(data) + `")`
+	mime := fontMIME(sfnt)
+	src := `url("data:` + mime + `;base64,` + base64.StdEncoding.EncodeToString(sfnt) + `")`
 	return fontFaceSpec{
 		Family: f.Family,
 		Source: src,

@@ -57,7 +57,7 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // TrueType または OpenType フォント
+families, err := cx.RegisterFont(data) // TrueType、OpenType、コレクション、または WOFF 1.0 フォント
 ```
 
 `Language` はテキストの言語を設定し、日本語の漢字のような地域ごとの字形を選びます。

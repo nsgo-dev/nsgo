@@ -1,7 +1,7 @@
 // Package fontfile reads what the backends need to register an app's
 // font files: the family, weight and slant of each face in a TrueType,
-// OpenType or collection file, from its name and OS/2 tables. Backends
-// whose systems read font files themselves (CoreText, DirectWrite,
+// OpenType, collection or WOFF 1.0 file, from its name and OS/2 tables.
+// Backends whose systems read font files themselves (CoreText, DirectWrite,
 // fontconfig) need none of it; the web's FontFace and Android's Typeface
 // take the family from the app.
 package fontfile
@@ -10,6 +10,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Face is one face of a font file.
@@ -21,25 +23,26 @@ type Face struct {
 	Italic bool
 }
 
-// Describe returns the faces of a font file.
+// Describe returns the faces of a font file (TTF, OTF, TTC/OTC, or WOFF 1.0).
 func Describe(data []byte) ([]Face, error) {
-	if len(data) < 12 {
-		return nil, errors.New("fontfile: too short")
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return nil, err
 	}
-	if string(data[:4]) != "ttcf" {
-		f, err := face(data, 0)
+	if string(sfnt[:4]) != "ttcf" {
+		f, err := face(sfnt, 0)
 		if err != nil {
 			return nil, err
 		}
 		return []Face{f}, nil
 	}
-	n := int(binary.BigEndian.Uint32(data[8:]))
-	if n <= 0 || 12+4*n > len(data) {
+	n := int(binary.BigEndian.Uint32(sfnt[8:]))
+	if n <= 0 || 12+4*n > len(sfnt) {
 		return nil, errors.New("fontfile: bad collection")
 	}
 	var out []Face
 	for i := range n {
-		f, err := face(data, int(binary.BigEndian.Uint32(data[12+4*i:])))
+		f, err := face(sfnt, int(binary.BigEndian.Uint32(sfnt[12+4*i:])))
 		if err != nil {
 			return nil, err
 		}
@@ -66,8 +69,8 @@ func face(data []byte, offset int) (Face, error) {
 			return Face{}, errors.New("fontfile: bad table directory")
 		}
 		at, size := int(binary.BigEndian.Uint32(data[rec+8:])), int(binary.BigEndian.Uint32(data[rec+12:]))
-		if at < 0 || size < 0 || at+size > len(data) {
-			continue
+		if at < 0 || size < 0 || at > len(data) || size > len(data)-at {
+			return Face{}, errors.New("fontfile: truncated table data")
 		}
 		tables[string(data[rec:rec+4])] = data[at : at+size]
 	}
@@ -90,15 +93,18 @@ func face(data []byte, offset int) (Face, error) {
 	return f, nil
 }
 
-// name returns name id's English string, preferring Windows' Unicode
-// records, else Macintosh Roman's ASCII.
+// name returns name id's preferred string, preferring Windows Unicode English,
+// then any Unicode record, else Macintosh Roman.
 func name(t []byte, id uint16) string {
 	if len(t) < 6 {
 		return ""
 	}
 	count := int(binary.BigEndian.Uint16(t[2:]))
 	strings := int(binary.BigEndian.Uint16(t[4:]))
-	var mac string
+	if strings > len(t) {
+		return ""
+	}
+	var unicodeAny, mac string
 	for i := range count {
 		rec := 6 + 12*i
 		if rec+12 > len(t) {
@@ -107,28 +113,43 @@ func name(t []byte, id uint16) string {
 		platform, encoding := binary.BigEndian.Uint16(t[rec:]), binary.BigEndian.Uint16(t[rec+2:])
 		language, nameID := binary.BigEndian.Uint16(t[rec+4:]), binary.BigEndian.Uint16(t[rec+6:])
 		size, at := int(binary.BigEndian.Uint16(t[rec+8:])), strings+int(binary.BigEndian.Uint16(t[rec+10:]))
-		if nameID != id || at+size > len(t) {
+		if nameID != id || size == 0 || at < strings || at+size > len(t) {
 			continue
 		}
 		raw := t[at : at+size]
 		switch {
-		case platform == 3 && (encoding == 1 || encoding == 10) && (language == 0x409 || language&0xff == 0x09):
+		case platform == 3 && (encoding == 1 || encoding == 10):
+			if len(raw)%2 != 0 {
+				continue
+			}
 			units := make([]uint16, len(raw)/2)
 			for k := range units {
 				units[k] = binary.BigEndian.Uint16(raw[2*k:])
 			}
-			return string(utf16.Decode(units))
+			s := string(utf16.Decode(units))
+			if language == 0x409 || language&0xff == 0x09 {
+				return s
+			}
+			if unicodeAny == "" {
+				unicodeAny = s
+			}
 		case platform == 0:
-			units := make([]uint16, len(raw)/2)
-			for k := range units {
-				units[k] = binary.BigEndian.Uint16(raw[2*k:])
+			if len(raw)%2 != 0 {
+				continue
 			}
-			if mac == "" {
-				mac = string(utf16.Decode(units))
+			if unicodeAny == "" {
+				units := make([]uint16, len(raw)/2)
+				for k := range units {
+					units[k] = binary.BigEndian.Uint16(raw[2*k:])
+				}
+				unicodeAny = string(utf16.Decode(units))
 			}
 		case platform == 1 && encoding == 0 && mac == "":
 			mac = string(raw)
 		}
+	}
+	if unicodeAny != "" {
+		return unicodeAny
 	}
 	return mac
 }

@@ -101,7 +101,7 @@ var layers = []struct {
 	{"internal/platform/codescan", []string{"internal/driver"}},
 	{"internal/platform/field", []string{"internal/driver"}},
 	{"internal/platform/finger", []string{"internal/driver"}},
-	{"internal/platform/fontfile", nil},
+	{"internal/platform/fontfile", []string{"internal/driver"}},
 	{"internal/platform/hover", []string{"internal/driver"}},
 	{"internal/platform/icu", []string{"internal/driver"}},
 	{"internal/platform/imagedecode", []string{"internal/driver", "internal/platform/svgdecode"}},

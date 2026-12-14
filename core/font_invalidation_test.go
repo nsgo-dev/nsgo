@@ -1,9 +1,12 @@
 package core
 
 import (
+	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -225,8 +228,12 @@ func TestRegisterFontScopedInvalidationMultiFontTree(t *testing.T) {
 
 	// Register BrandSans TTF.
 	ttf := testSFNTBytes("\x00\x01\x00\x00", "BrandSans", "BrandSans")
-	if err := scope.RegisterFont(ttf); err != nil {
+	families, err := scope.RegisterFont(ttf)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(families) != 1 || families[0] != "BrandSans" {
+		t.Fatalf("RegisterFont families = %v, want [BrandSans]", families)
 	}
 	h.commit()
 	subTree.Commit()
@@ -292,8 +299,12 @@ func TestRegisterFontTTCCollectionAndUnparseableFallback(t *testing.T) {
 		testSFNTBytes("\x00\x01\x00\x00", "AlphaFont", ""),
 		testSFNTBytes("OTTO", "BetaFont", ""),
 	)
-	if err := scope.RegisterFont(ttc); err != nil {
+	families, err := scope.RegisterFont(ttc)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(families) != 2 || families[0] != "AlphaFont" || families[1] != "BetaFont" {
+		t.Fatalf("TTC RegisterFont families = %v, want [AlphaFont BetaFont]", families)
 	}
 	h.commit()
 	if eng.prepares["alpha"] <= before["alpha"] || eng.prepares["beta"] <= before["beta"] {
@@ -305,12 +316,161 @@ func TestRegisterFontTTCCollectionAndUnparseableFallback(t *testing.T) {
 
 	// Unparseable font bytes must fall back to full invalidation.
 	beforeGamma := eng.prepares["gamma"]
-	if err := scope.RegisterFont([]byte("raw-font")); err != nil {
-		t.Fatal(err)
+	if fams, err := scope.RegisterFont([]byte("raw-font")); err != nil || len(fams) != 0 {
+		t.Fatalf("raw RegisterFont = (%v, %v), want (nil, nil)", fams, err)
 	}
 	h.commit()
 	if eng.prepares["gamma"] <= beforeGamma {
 		t.Fatalf("unparseable RegisterFont did not fall back to full invalidation: gamma prepares = %d", eng.prepares["gamma"])
+	}
+}
+
+func testWOFF1FromSFNT(t *testing.T, sfnt []byte) []byte {
+	t.Helper()
+	numTables := int(binary.BigEndian.Uint16(sfnt[4:6]))
+	var body bytes.Buffer
+	dir := make([]byte, numTables*20)
+	baseOff := 44 + len(dir)
+	totalSfnt := uint32(12 + 16*numTables)
+	for i := range numTables {
+		rec := 12 + 16*i
+		tag := binary.BigEndian.Uint32(sfnt[rec : rec+4])
+		off := binary.BigEndian.Uint32(sfnt[rec+8 : rec+12])
+		length := binary.BigEndian.Uint32(sfnt[rec+12 : rec+16])
+		raw := sfnt[off : off+length]
+		padded := make([]byte, (len(raw)+3)&^3)
+		copy(padded, raw)
+		var sum uint32
+		for j := 0; j < len(padded); j += 4 {
+			sum += binary.BigEndian.Uint32(padded[j : j+4])
+		}
+		var zb bytes.Buffer
+		zw := zlib.NewWriter(&zb)
+		_, _ = zw.Write(raw)
+		_ = zw.Close()
+		comp := raw
+		if zb.Len() < len(raw) {
+			comp = zb.Bytes()
+		}
+		for body.Len()%4 != 0 {
+			body.WriteByte(0)
+		}
+		wOff := uint32(baseOff + body.Len())
+		body.Write(comp)
+		drec := i * 20
+		binary.BigEndian.PutUint32(dir[drec:drec+4], tag)
+		binary.BigEndian.PutUint32(dir[drec+4:drec+8], wOff)
+		binary.BigEndian.PutUint32(dir[drec+8:drec+12], uint32(len(comp)))
+		binary.BigEndian.PutUint32(dir[drec+12:drec+16], uint32(len(raw)))
+		binary.BigEndian.PutUint32(dir[drec+16:drec+20], sum)
+		totalSfnt += uint32(len(padded))
+	}
+	out := make([]byte, 44+len(dir)+body.Len())
+	copy(out[:4], "wOFF")
+	copy(out[4:8], sfnt[:4])
+	binary.BigEndian.PutUint32(out[8:12], uint32(len(out)))
+	binary.BigEndian.PutUint16(out[12:14], uint16(numTables))
+	binary.BigEndian.PutUint32(out[16:20], totalSfnt)
+	copy(out[44:], dir)
+	copy(out[44+len(dir):], body.Bytes())
+	return out
+}
+
+func TestRegisterFontWOFFDuplicateAndErrors(t *testing.T) {
+	eng := newScopedFontEngine()
+	var scope *Scope
+	h := newHost(t, Size{Width: 400, Height: 200}, nil)
+	h.tree = NewTree(h.root, eng)
+	h.tree.Resize(Size{Width: 400, Height: 200}, Geometry{})
+	h.tree.Mount(func(cx *Scope) Node {
+		scope = cx
+		return View{Style: Style{AlignItems: AlignStart}, Children: []Node{
+			Text{TestID: "woff-text", Content: "woff-text", Style: Style{FontFamily: "WoffBrand"}},
+			Text{TestID: "other-text", Content: "other-text", Style: Style{FontFamily: "OtherBrand"}},
+		}}
+	})
+	h.commit()
+
+	beforeWoff := eng.prepares["woff-text"]
+	beforeOther := eng.prepares["other-text"]
+	beforeWidth := h.find("woff-text").frame.Size.Width
+
+	sfnt := testSFNTBytes("\x00\x01\x00\x00", "WoffBrand Bold", "WoffBrand")
+	woff := testWOFF1FromSFNT(t, sfnt)
+
+	// First registration decodes WOFF 1.0, returns preferred family name, and refreshes only matching views.
+	fams1, err := scope.RegisterFont(woff)
+	if err != nil {
+		t.Fatalf("RegisterFont(woff): %v", err)
+	}
+	if !reflect.DeepEqual(fams1, []string{"WoffBrand"}) {
+		t.Fatalf("RegisterFont(woff) families = %v, want [WoffBrand]", fams1)
+	}
+	h.commit()
+	if eng.prepares["woff-text"] <= beforeWoff {
+		t.Fatalf("woff-text did not re-prepare after WOFF RegisterFont")
+	}
+	if eng.prepares["other-text"] != beforeOther {
+		t.Fatalf("unrelated other-text re-prepared after WOFF RegisterFont")
+	}
+	afterWidth := h.find("woff-text").frame.Size.Width
+	if afterWidth <= beforeWidth*1.5 {
+		t.Fatalf("woff-text width = %v, before = %v", afterWidth, beforeWidth)
+	}
+
+	// Duplicate registration returns stable family names.
+	fams2, err := scope.RegisterFont(woff)
+	if err != nil {
+		t.Fatalf("duplicate RegisterFont(woff): %v", err)
+	}
+	if !reflect.DeepEqual(fams2, fams1) {
+		t.Fatalf("duplicate families = %v, want %v", fams2, fams1)
+	}
+	h.commit()
+
+	// Invalid/truncated WOFF, WOFF2, and empty data return errors without invalidating or clobbering working faces.
+	prepWoffBeforeErr := eng.prepares["woff-text"]
+	prepOtherBeforeErr := eng.prepares["other-text"]
+	for _, bad := range [][]byte{
+		nil,
+		woff[:20],
+		woff[:len(woff)-3],
+		[]byte("wOF2" + string(make([]byte, 48))),
+	} {
+		if got, err := scope.RegisterFont(bad); err == nil || len(got) != 0 {
+			t.Fatalf("RegisterFont(bad len=%d) = (%v, %v), want error", len(bad), got, err)
+		}
+	}
+	h.commit()
+	if eng.prepares["woff-text"] != prepWoffBeforeErr || eng.prepares["other-text"] != prepOtherBeforeErr {
+		t.Fatalf("failed RegisterFont invalidated views: woff %d->%d, other %d->%d",
+			prepWoffBeforeErr, eng.prepares["woff-text"], prepOtherBeforeErr, eng.prepares["other-text"])
+	}
+	if got := h.find("woff-text").frame.Size.Width; got != afterWidth {
+		t.Fatalf("working face width changed after failed RegisterFont: %v -> %v", afterWidth, got)
+	}
+}
+
+func TestRegisterFontHeadlessApproxEngine(t *testing.T) {
+	var scope *Scope
+	h := newHost(t, Size{Width: 200, Height: 100}, nil)
+	h.tree.Mount(func(cx *Scope) Node {
+		scope = cx
+		return Text{Content: "hello"}
+	})
+	h.commit()
+
+	sfnt := testSFNTBytes("\x00\x01\x00\x00", "HeadlessSans", "HeadlessSans")
+	woff := testWOFF1FromSFNT(t, sfnt)
+	fams, err := scope.RegisterFont(woff)
+	if err != nil || !reflect.DeepEqual(fams, []string{"HeadlessSans"}) {
+		t.Fatalf("headless RegisterFont(woff) = (%v, %v), want ([HeadlessSans], nil)", fams, err)
+	}
+	if _, err := scope.RegisterFont([]byte("not a font")); err == nil {
+		t.Fatal("headless RegisterFont accepted invalid bytes")
+	}
+	if _, err := scope.RegisterFont(woff[:30]); err == nil {
+		t.Fatal("headless RegisterFont accepted truncated WOFF")
 	}
 }
 
@@ -354,7 +514,7 @@ func BenchmarkRegisterFontScopedVsFullMultiWindow(b *testing.B) {
 		scope, mainTree, sub := buildTree(b, eng)
 		eng.total = 0
 		for b.Loop() {
-			if err := scope.RegisterFont(ttf); err != nil {
+			if _, err := scope.RegisterFont(ttf); err != nil {
 				b.Fatal(err)
 			}
 			mainTree.Commit()

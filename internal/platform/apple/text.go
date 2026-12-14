@@ -910,6 +910,9 @@ func placeholderStyle(t *driver.AttributedText, i int) driver.TextStyle {
 // delegates.
 type TextEngine struct{}
 
+// RegisterFont implements driver.FontRegistrar for headless CoreText engines.
+func (TextEngine) RegisterFont(data []byte) error { return RegisterFont(data) }
+
 // Prepare implements core.TextEngine. It is safe off the main thread.
 func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	plainASCII := isASCIILine(t.Text)

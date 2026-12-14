@@ -57,7 +57,7 @@ Livrez les polices sous `resources/` et enregistrez-les au démarrage, ou enregi
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // une fonte TrueType ou OpenType
+families, err := cx.RegisterFont(data) // une fonte TrueType, OpenType, collection ou WOFF 1.0
 ```
 
 `Language` fixe la langue d'un texte, ce qui choisit les formes régionales des caractères, comme les kanji japonais :

@@ -4,16 +4,21 @@ package nsgotest
 
 import (
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"math"
 	"os"
+	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -265,6 +270,351 @@ func TestWindowlessRegisteredFontAndMetrics(t *testing.T) {
 	}
 	if bytes.Equal(before.Pix, img.Pix) {
 		t.Fatalf("font %q glyph %U rendered the same pixels as a missing family", family, glyph)
+	}
+}
+
+func cloneTestTTFWithFamily(t *testing.T, src []byte, family string) []byte {
+	t.Helper()
+	psName := strings.ReplaceAll(family, " ", "")
+	type rec struct {
+		id  uint16
+		val string
+	}
+	recs := []rec{
+		{1, family},
+		{2, "Regular"},
+		{3, family},
+		{4, family},
+		{6, psName},
+		{16, family},
+	}
+	type nameEntry struct {
+		plat, enc, lang, id uint16
+		raw                 []byte
+	}
+	var entries []nameEntry
+	for _, r := range recs {
+		entries = append(entries, nameEntry{1, 0, 0, r.id, []byte(r.val)})
+	}
+	for _, r := range recs {
+		units := utf16.Encode([]rune(r.val))
+		raw := make([]byte, len(units)*2)
+		for k, u := range units {
+			binary.BigEndian.PutUint16(raw[2*k:], u)
+		}
+		entries = append(entries, nameEntry{3, 1, 0x0409, r.id, raw})
+	}
+	var strs bytes.Buffer
+	nameTbl := make([]byte, 6+12*len(entries))
+	binary.BigEndian.PutUint16(nameTbl[2:], uint16(len(entries)))
+	binary.BigEndian.PutUint16(nameTbl[4:], uint16(len(nameTbl)))
+	for i, e := range entries {
+		off := strs.Len()
+		strs.Write(e.raw)
+		p := 6 + 12*i
+		binary.BigEndian.PutUint16(nameTbl[p:], e.plat)
+		binary.BigEndian.PutUint16(nameTbl[p+2:], e.enc)
+		binary.BigEndian.PutUint16(nameTbl[p+4:], e.lang)
+		binary.BigEndian.PutUint16(nameTbl[p+6:], e.id)
+		binary.BigEndian.PutUint16(nameTbl[p+8:], uint16(len(e.raw)))
+		binary.BigEndian.PutUint16(nameTbl[p+10:], uint16(off))
+	}
+	nameTbl = append(nameTbl, strs.Bytes()...)
+
+	numTables := int(binary.BigEndian.Uint16(src[4:6]))
+	type tbl struct {
+		tag uint32
+		raw []byte
+	}
+	tables := make([]tbl, numTables)
+	for i := range numTables {
+		recOff := 12 + 16*i
+		tag := binary.BigEndian.Uint32(src[recOff : recOff+4])
+		off := binary.BigEndian.Uint32(src[recOff+8 : recOff+12])
+		length := binary.BigEndian.Uint32(src[recOff+12 : recOff+16])
+		raw := append([]byte(nil), src[off:off+length]...)
+		if tag == 0x6E616D65 { // "name"
+			raw = nameTbl
+		}
+		tables[i] = tbl{tag: tag, raw: raw}
+	}
+	sort.Slice(tables, func(i, j int) bool { return tables[i].tag < tables[j].tag })
+
+	total := 12 + 16*numTables
+	for _, tb := range tables {
+		total += (len(tb.raw) + 3) &^ 3
+	}
+	out := make([]byte, total)
+	copy(out[:4], src[:4])
+	binary.BigEndian.PutUint16(out[4:6], uint16(numTables))
+	copy(out[6:12], src[6:12])
+	pos := 12 + 16*numTables
+	headOff := 0
+	for i, tb := range tables {
+		copy(out[pos:], tb.raw)
+		padded := (len(tb.raw) + 3) &^ 3
+		if tb.tag == 0x68656164 {
+			headOff = pos
+			binary.BigEndian.PutUint32(out[pos+8:pos+12], 0)
+		}
+		var sum uint32
+		for j := 0; j < padded; j += 4 {
+			sum += binary.BigEndian.Uint32(out[pos+j : pos+j+4])
+		}
+		recOff := 12 + 16*i
+		binary.BigEndian.PutUint32(out[recOff:recOff+4], tb.tag)
+		binary.BigEndian.PutUint32(out[recOff+4:recOff+8], sum)
+		binary.BigEndian.PutUint32(out[recOff+8:recOff+12], uint32(pos))
+		binary.BigEndian.PutUint32(out[recOff+12:recOff+16], uint32(len(tb.raw)))
+		pos += padded
+	}
+	if headOff != 0 {
+		var sum uint32
+		for j := 0; j < len(out); j += 4 {
+			sum += binary.BigEndian.Uint32(out[j : j+4])
+		}
+		binary.BigEndian.PutUint32(out[headOff+8:headOff+12], 0xB1B0AFBA-sum)
+	}
+	return out
+}
+
+func wrapTestWOFF1(t *testing.T, sfntData []byte) []byte {
+	t.Helper()
+	numTables := int(binary.BigEndian.Uint16(sfntData[4:6]))
+	var body bytes.Buffer
+	dir := make([]byte, numTables*20)
+	baseOff := 44 + len(dir)
+	totalSfnt := uint32(12 + 16*numTables)
+	for i := range numTables {
+		rec := 12 + 16*i
+		tag := binary.BigEndian.Uint32(sfntData[rec : rec+4])
+		csum := binary.BigEndian.Uint32(sfntData[rec+4 : rec+8])
+		off := binary.BigEndian.Uint32(sfntData[rec+8 : rec+12])
+		length := binary.BigEndian.Uint32(sfntData[rec+12 : rec+16])
+		raw := sfntData[off : off+length]
+		var zb bytes.Buffer
+		zw := zlib.NewWriter(&zb)
+		_, _ = zw.Write(raw)
+		_ = zw.Close()
+		comp := raw
+		if zb.Len() < len(raw) {
+			comp = zb.Bytes()
+		}
+		for body.Len()%4 != 0 {
+			body.WriteByte(0)
+		}
+		wOff := uint32(baseOff + body.Len())
+		body.Write(comp)
+		drec := i * 20
+		binary.BigEndian.PutUint32(dir[drec:drec+4], tag)
+		binary.BigEndian.PutUint32(dir[drec+4:drec+8], wOff)
+		binary.BigEndian.PutUint32(dir[drec+8:drec+12], uint32(len(comp)))
+		binary.BigEndian.PutUint32(dir[drec+12:drec+16], length)
+		binary.BigEndian.PutUint32(dir[drec+16:drec+20], csum)
+		totalSfnt += (length + 3) &^ 3
+	}
+	out := make([]byte, 44+len(dir)+body.Len())
+	copy(out[:4], "wOFF")
+	copy(out[4:8], sfntData[:4])
+	binary.BigEndian.PutUint32(out[8:12], uint32(len(out)))
+	binary.BigEndian.PutUint16(out[12:14], uint16(numTables))
+	binary.BigEndian.PutUint32(out[16:20], totalSfnt)
+	copy(out[44:], dir)
+	copy(out[44+len(dir):], body.Bytes())
+	return out
+}
+
+func buildTestTTC(faces ...[]byte) []byte {
+	headerLen := 12 + 4*len(faces)
+	pos := headerLen
+	offsets := make([]int, len(faces))
+	for i, f := range faces {
+		offsets[i] = pos
+		pos += len(f)
+	}
+	out := make([]byte, pos)
+	copy(out[:4], "ttcf")
+	binary.BigEndian.PutUint32(out[4:8], 0x00010000)
+	binary.BigEndian.PutUint32(out[8:12], uint32(len(faces)))
+	for i, f := range faces {
+		base := offsets[i]
+		binary.BigEndian.PutUint32(out[12+4*i:16+4*i], uint32(base))
+		copy(out[base:], f)
+		numTables := int(binary.BigEndian.Uint16(f[4:6]))
+		for k := range numTables {
+			rec := base + 12 + 16*k
+			origOff := binary.BigEndian.Uint32(out[rec+8 : rec+12])
+			binary.BigEndian.PutUint32(out[rec+8:rec+12], origOff+uint32(base))
+		}
+	}
+	return out
+}
+
+func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
+	requireWindowlessHost(t)
+	baseTTF, err := os.ReadFile("../examples/gallery/resources/fonts/Go-Smallcaps.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := sfnt.Parse(baseTTF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf sfnt.Buffer
+	var glyph rune
+	for code := rune(0xe000); code <= 0xf8ff; code++ {
+		if idx, err := parsed.GlyphIndex(&buf, code); err == nil && idx != 0 {
+			glyph = code
+			break
+		}
+	}
+	if glyph == 0 {
+		t.Fatal("fixture has no PUA glyph")
+	}
+
+	const (
+		ttfFamily       = "NSGo Parity TTF"
+		woffFamily      = "NSGo Parity WOFF"
+		unrelatedFamily = "NSGo Parity Unrelated"
+	)
+	ttfBytes := cloneTestTTFWithFamily(t, baseTTF, ttfFamily)
+	woffBytes := wrapTestWOFF1(t, cloneTestTTFWithFamily(t, baseTTF, woffFamily))
+
+	var scope *core.Scope
+	var woffDrawing, unrelatedDrawing *core.Drawing
+	var woffMetrics core.TextMetrics
+	woffDraws, unrelatedDraws := 0, 0
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+			core.Text{TestID: "woff-text", Content: "lowercase " + string(glyph), Style: core.Style{FontFamily: woffFamily, FontSize: 28}},
+			core.Text{TestID: "unrelated-text", Content: "unrelated text", Style: core.Style{FontFamily: unrelatedFamily, FontSize: 28}},
+			core.Canvas{TestID: "woff-canvas", Style: core.Style{Width: core.Pt(100), Height: core.Pt(60)}, Draw: func(d *core.Drawing, _ core.Size) {
+				woffDraws++
+				woffDrawing = d
+				f := core.Font{Family: woffFamily, Size: 32}
+				woffMetrics = d.TextMetrics(string(glyph), f)
+				d.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, f)
+			}},
+			core.Canvas{TestID: "unrelated-canvas", Style: core.Style{Width: core.Pt(100), Height: core.Pt(60)}, Draw: func(d *core.Drawing, _ core.Size) {
+				unrelatedDraws++
+				unrelatedDrawing = d
+				d.SetFillColor(core.RGB(0)).FillText("abc", 10, 40, core.Font{Family: unrelatedFamily, Size: 20})
+			}},
+		}}
+	}, TextEngine(PlatformTextEngine()))
+
+	beforeWoffImg, err := Render(woffDrawing, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeUnrelatedImg, err := Render(unrelatedDrawing, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeTextWidth := app.Find("id:woff-text").Frame.Size.Width
+	beforeUnrelatedWidth := app.Find("id:unrelated-text").Frame.Size.Width
+	beforeWoffDraws, beforeUnrelatedDraws := woffDraws, unrelatedDraws
+
+	// Register equivalent TTF and WOFF 1.0 fixtures via Scope.RegisterFont.
+	var gotTTF, gotWOFF, gotDup []string
+	var errTTF, errWOFF, errDup error
+	app.Post(func() {
+		gotTTF, errTTF = scope.RegisterFont(ttfBytes)
+		gotWOFF, errWOFF = scope.RegisterFont(woffBytes)
+		gotDup, errDup = scope.RegisterFont(woffBytes)
+	})
+	app.Settle()
+
+	if errTTF != nil || !reflect.DeepEqual(gotTTF, []string{ttfFamily}) {
+		t.Fatalf("RegisterFont(ttf) = (%v, %v), want ([%s], nil)", gotTTF, errTTF, ttfFamily)
+	}
+	if errWOFF != nil || !reflect.DeepEqual(gotWOFF, []string{woffFamily}) {
+		t.Fatalf("RegisterFont(woff) = (%v, %v), want ([%s], nil)", gotWOFF, errWOFF, woffFamily)
+	}
+	if errDup != nil || !reflect.DeepEqual(gotDup, gotWOFF) {
+		t.Fatalf("duplicate RegisterFont(woff) = (%v, %v), want (%v, nil)", gotDup, errDup, gotWOFF)
+	}
+
+	// Mounted text and canvas referencing the registered WOFF family refreshed without remounting.
+	if woffDraws <= beforeWoffDraws {
+		t.Fatalf("woff canvas did not redraw after RegisterFont (before=%d after=%d)", beforeWoffDraws, woffDraws)
+	}
+	if unrelatedDraws != beforeUnrelatedDraws {
+		t.Fatalf("unrelated canvas redrew unexpectedly (before=%d after=%d)", beforeUnrelatedDraws, unrelatedDraws)
+	}
+	if afterUnrelatedWidth := app.Find("id:unrelated-text").Frame.Size.Width; afterUnrelatedWidth != beforeUnrelatedWidth {
+		t.Fatalf("unrelated text width changed: %v -> %v", beforeUnrelatedWidth, afterUnrelatedWidth)
+	}
+	afterUnrelatedImg, err := Render(unrelatedDrawing, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(beforeUnrelatedImg.Pix, afterUnrelatedImg.Pix) {
+		t.Fatal("unrelated canvas pixels changed after registering another family")
+	}
+
+	// Compare rendered PUA glyph pixels and metrics between TTF and WOFF 1.0 families returned by RegisterFont.
+	afterWoffImg, err := Render(woffDrawing, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(beforeWoffImg.Pix, afterWoffImg.Pix) {
+		t.Fatal("WOFF registration did not change rendered PUA glyph pixels from fallback")
+	}
+	ttfDraw := core.NewDrawing(PlatformTextEngine())
+	ttfMetrics := ttfDraw.TextMetrics(string(glyph), core.Font{Family: gotTTF[0], Size: 32})
+	ttfDraw.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, core.Font{Family: gotTTF[0], Size: 32})
+	ttfImg, err := Render(ttfDraw, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(ttfImg.Pix, afterWoffImg.Pix) {
+		t.Fatal("WOFF 1.0 and equivalent TTF rendered different pixels for the PUA glyph")
+	}
+	if woffMetrics != ttfMetrics {
+		t.Fatalf("WOFF metrics %+v != TTF metrics %+v", woffMetrics, ttfMetrics)
+	}
+	if afterTextWidth := app.Find("id:woff-text").Frame.Size.Width; afterTextWidth == beforeTextWidth {
+		t.Logf("woff-text width stayed %v (glyphs still refreshed)", afterTextWidth)
+	}
+
+	// Invalid/truncated WOFF and SFNT return errors without replacing or corrupting the working WOFF face.
+	var badErrs [3]error
+	app.Post(func() {
+		_, badErrs[0] = scope.RegisterFont(woffBytes[:32])
+		_, badErrs[1] = scope.RegisterFont(ttfBytes[:128])
+		_, badErrs[2] = scope.RegisterFont([]byte("wOF2" + string(make([]byte, 48))))
+	})
+	app.Settle()
+	for i, err := range badErrs {
+		if err == nil {
+			t.Fatalf("invalid font case %d succeeded, want error", i)
+		}
+	}
+	stillDraw := core.NewDrawing(PlatformTextEngine())
+	stillDraw.SetFillColor(core.RGB(0)).FillText(string(glyph), 10, 40, core.Font{Family: gotWOFF[0], Size: 32})
+	stillImg, err := Render(stillDraw, core.Size{Width: 100, Height: 60}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stillImg.Pix, afterWoffImg.Pix) {
+		t.Fatal("working WOFF face was corrupted by invalid RegisterFont calls")
+	}
+
+	// TTC collection returns distinct family names and registers both faces.
+	ttc := buildTestTTC(
+		cloneTestTTFWithFamily(t, baseTTF, "NSGo Parity TTC One"),
+		cloneTestTTFWithFamily(t, baseTTF, "NSGo Parity TTC Two"),
+	)
+	var ttcFams []string
+	var ttcErr error
+	app.Post(func() {
+		ttcFams, ttcErr = scope.RegisterFont(ttc)
+	})
+	app.Settle()
+	if ttcErr != nil || !reflect.DeepEqual(ttcFams, []string{"NSGo Parity TTC One", "NSGo Parity TTC Two"}) {
+		t.Fatalf("RegisterFont(ttc) = (%v, %v), want [NSGo Parity TTC One NSGo Parity TTC Two]", ttcFams, ttcErr)
 	}
 }
 

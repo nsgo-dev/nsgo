@@ -57,7 +57,7 @@ Sertakan font di `resources/` dan daftarkan saat mulai, atau daftarkan byte nant
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // a TrueType or OpenType face
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
 ```
 
 `Language` mengatur bahasa teks, yang memilih bentuk karakter regional, seperti kanji Jepang:

@@ -57,7 +57,7 @@ Yazı tiplerini `resources/` altında dağıtın ve açılışta kaydedin ya da 
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // a TrueType or OpenType face
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
 ```
 
 `Language` metnin dilini ayarlar; bu da Japonca kanji gibi bölgesel karakter biçimlerini seçer:

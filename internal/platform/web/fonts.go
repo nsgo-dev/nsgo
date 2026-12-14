@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"syscall/js"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
 )
@@ -42,7 +43,13 @@ func registerFonts(paths []string) {
 		loaded := fn(func(buf js.Value) any {
 			data := make([]byte, buf.Get("byteLength").Int())
 			js.CopyBytesToGo(data, g.Get("Uint8Array").New(buf))
-			faces, err := fontfile.Describe(data)
+			sfnt, err := driver.NormalizeFontData(data)
+			if err != nil {
+				logging.Errorf("nsgo: font %s: %v", p, err)
+				done <- struct{}{}
+				return nil
+			}
+			faces, err := fontfile.Describe(sfnt)
 			if err != nil || len(faces) == 0 {
 				logging.Errorf("nsgo: font %s: %v", p, err)
 				done <- struct{}{}
@@ -55,7 +62,13 @@ func registerFonts(paths []string) {
 			if f.Italic {
 				style = "italic"
 			}
-			face := g.Get("FontFace").New(f.Family, buf, map[string]any{"weight": strconv.Itoa(f.Weight), "style": style})
+			srcBuf := buf
+			if driver.IsWOFF1(data) {
+				u8 := g.Get("Uint8Array").New(len(sfnt))
+				js.CopyBytesToJS(u8, sfnt)
+				srcBuf = u8.Get("buffer")
+			}
+			face := g.Get("FontFace").New(f.Family, srcBuf, map[string]any{"weight": strconv.Itoa(f.Weight), "style": style})
 			face.Call("load").Call("then", fn(func(face js.Value) any {
 				g.Get("document").Get("fonts").Call("add", face)
 				done <- struct{}{}
@@ -82,7 +95,11 @@ func registerFonts(paths []string) {
 // take it as a FontFace, which loads after this returns, so its text is
 // prepared again once it has.
 func (s *surface) RegisterFont(data []byte) error {
-	faces, err := fontfile.Describe(data)
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return err
+	}
+	faces, err := fontfile.Describe(sfnt)
 	if err != nil {
 		return err
 	}
@@ -90,8 +107,8 @@ func (s *surface) RegisterFont(data []byte) error {
 		return errors.New("no faces")
 	}
 	g := js.Global()
-	buf := g.Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(buf, data)
+	buf := g.Get("Uint8Array").New(len(sfnt))
+	js.CopyBytesToJS(buf, sfnt)
 	f := faces[0]
 	style := "normal"
 	if f.Italic {

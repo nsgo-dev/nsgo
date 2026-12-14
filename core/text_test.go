@@ -311,7 +311,7 @@ func TestARegisteredFontPreparesTheTextAgain(t *testing.T) {
 	})
 	h.commit()
 	before := h.find("t").frame.Size.Width
-	if err := scope.RegisterFont([]byte("font")); err != nil {
+	if _, err := scope.RegisterFont([]byte("font")); err != nil {
 		t.Fatal(err)
 	}
 	h.commit()

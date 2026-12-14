@@ -49,6 +49,11 @@ func (e *headlessTextEngine) Prepare(t *driver.AttributedText) driver.PreparedTe
 	return e.w.Prepare(t)
 }
 
+// RegisterFont implements driver.FontRegistrar for headless Pango engines.
+func (e *headlessTextEngine) RegisterFont(data []byte) error {
+	return RegisterFont(data)
+}
+
 func (p *canvasPlayer) canvasImage(src driver.ImageSource) *imageSlot {
 	if p.resolveImage != nil {
 		return p.resolveImage(src)

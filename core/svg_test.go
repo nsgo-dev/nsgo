@@ -196,7 +196,7 @@ func TestCanvasDrawSVGUsesPlatformTextEngineAndRedrawsOnFontChange(t *testing.T)
 		t.Fatalf("svgview DrawFillText = %+v, want X1=%v", viewBefore, canvasBefore.X1)
 	}
 
-	if err := scope.RegisterFont([]byte("font")); err != nil {
+	if _, err := scope.RegisterFont([]byte("font")); err != nil {
 		t.Fatal(err)
 	}
 	batch := h.commit()

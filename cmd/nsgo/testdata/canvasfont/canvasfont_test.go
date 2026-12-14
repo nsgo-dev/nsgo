@@ -36,8 +36,12 @@ func TestCanvasAfterRegisterFont(t *testing.T) {
 	}, nsgotest.Size(300, 100))
 	before, initial := width, darkPixels(a.Capture())
 	a.Post(func() {
-		if err := scope.RegisterFont(gomono.TTF); err != nil {
+		families, err := scope.RegisterFont(gomono.TTF)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if len(families) != 1 || families[0] != "Go Mono" {
+			t.Fatalf("RegisterFont families = %v, want [Go Mono]", families)
 		}
 	})
 	a.WaitUntil(5*time.Second, func() bool { return width != before })

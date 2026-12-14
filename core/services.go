@@ -370,22 +370,50 @@ func CheckLinkURL(u string, extra ...string) error {
 	return driver.CheckLinkURL(u, all...)
 }
 
-// RegisterFont registers the font file data (TrueType, OpenType or a collection) with the platform, so text finds its families as a Style's FontFamily names them, as nsgo.Fonts' are, and prepares the text shown and records the canvases shown again once the font is available: call it before the text that uses it shows. When the file's family names can be read, only views referencing those families or relying on fallback fonts are invalidated; otherwise every tree falls back to full invalidation. Without a platform that registers fonts as the app runs (a headless test's) it does nothing.
-func (cx *Scope) RegisterFont(data []byte) error {
+// RegisterFont registers the font file data (TrueType, OpenType, a collection
+// or WOFF 1.0) with the platform and returns the unique registered family names
+// in a form usable directly in Style.FontFamily. Text prepared from then on
+// finds those families, as nsgo.Fonts' are, and existing text views and
+// canvases refresh once the font is available. When the file's family names can
+// be read, only views referencing those families or relying on fallback fonts
+// are invalidated; otherwise every tree falls back to full invalidation.
+// Invalid or truncated font data returns an error without replacing existing
+// faces. Without a platform that registers fonts as the app runs (a headless
+// test's), it validates the font data and returns its family names without
+// invalidating views.
+func (cx *Scope) RegisterFont(data []byte) ([]string, error) {
 	t := cx.tree()
 	if t == nil {
-		return nil
+		return nil, nil
+	}
+	if len(data) == 0 {
+		return nil, errors.New("core: empty font data")
+	}
+	if driver.IsWOFF1(data) {
+		var err error
+		data, err = driver.DecodeWOFF(data)
+		if err != nil {
+			return nil, err
+		}
+	} else if driver.IsWOFF2(data) {
+		return nil, errors.New("core: WOFF2 fonts are not supported")
 	}
 	fr, ok := t.text.(driver.FontRegistrar)
 	if !ok {
-		return nil
+		fr, ok = unwrapPlatform(t.text).(driver.FontRegistrar)
+	}
+	if !ok {
+		if err := driver.ValidateSFNT(data); err != nil {
+			return nil, err
+		}
+		return driver.FontRegisteredFamilies(data), nil
 	}
 	if err := fr.RegisterFont(data); err != nil {
-		return err
+		return nil, err
 	}
-	families := driver.FontDataFamilies(data)
-	invalidateTreesForFonts(cx.rt, t, families)
-	return nil
+	invalidationFamilies := driver.FontDataFamilies(data)
+	invalidateTreesForFonts(cx.rt, t, invalidationFamilies)
+	return driver.FontRegisteredFamilies(data), nil
 }
 
 func invalidateTreesForFonts(rt *runtime, origin *Tree, families []string) {

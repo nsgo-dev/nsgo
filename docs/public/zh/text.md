@@ -57,7 +57,7 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // 一个 TrueType 或 OpenType 字体
+families, err := cx.RegisterFont(data) // TrueType、OpenType、字体集合或 WOFF 1.0 字体
 ```
 
 `Language` 设置文本的语言，用于选择地区字形，比如日文汉字：

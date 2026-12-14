@@ -25,8 +25,11 @@ func TestARegisteredFontMeasures(t *testing.T) {
 	}
 	const words = "Registered fonts"
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		if err := cx.RegisterFont(pacifico); err != nil {
+		families, err := cx.RegisterFont(pacifico)
+		if err != nil {
 			t.Errorf("RegisterFont: %v", err)
+		} else if len(families) != 1 || families[0] != "Pacifico" {
+			t.Errorf("RegisterFont families = %v, want [Pacifico]", families)
 		}
 		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 			core.Text{TestID: "registered", Content: words, Style: core.Style{FontFamily: "Pacifico", FontSize: 20}},

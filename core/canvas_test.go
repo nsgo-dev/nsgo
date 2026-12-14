@@ -74,7 +74,7 @@ func TestCanvasDrawsAgainWhenFontsChange(t *testing.T) {
 			if async {
 				registered = true
 				h.tree.FontsChanged()
-			} else if err := scope.RegisterFont([]byte("font")); err != nil {
+			} else if _, err := scope.RegisterFont([]byte("font")); err != nil {
 				t.Fatal(err)
 			}
 			batch := h.commit()

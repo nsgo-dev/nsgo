@@ -39,7 +39,11 @@ func (gm *game) RegisterFont(data []byte) error {
 
 // loadFont writes data to the user's data folder, has the host load it and maps the family the file names to the family the host loaded it as.
 func (gm *game) loadFont(data []byte) error {
-	faces, err := fontfile.Describe(data)
+	sfnt, err := driver.NormalizeFontData(data)
+	if err != nil {
+		return err
+	}
+	faces, err := fontfile.Describe(sfnt)
 	if err != nil {
 		return err
 	}
@@ -49,9 +53,9 @@ func (gm *game) loadFont(data []byte) error {
 	if gm.bridge.Get("loadFont").Type() != js.TypeFunction {
 		return errors.New("miniprogram: the host cannot load fonts")
 	}
-	path := gm.api.Get("env").Get("USER_DATA_PATH").String() + "/" + fontFileName(data)
-	buf := js.Global().Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(buf, data)
+	path := gm.api.Get("env").Get("USER_DATA_PATH").String() + "/" + fontFileName(sfnt)
+	buf := js.Global().Get("Uint8Array").New(len(sfnt))
+	js.CopyBytesToJS(buf, sfnt)
 	if err := jsError(func() { gm.api.Call("getFileSystemManager").Call("writeFileSync", path, buf.Get("buffer")) }); err != nil {
 		return errors.New("miniprogram: font not written: " + err.Error())
 	}

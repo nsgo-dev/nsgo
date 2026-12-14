@@ -57,7 +57,7 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-cx.RegisterFont(data) // TrueType 또는 OpenType 서체
+families, err := cx.RegisterFont(data) // TrueType, OpenType, 컬렉션 또는 WOFF 1.0 서체
 ```
 
 `Language`는 텍스트의 언어를 정해 일본어 한자 같은 지역별 글자 모양을 고릅니다.

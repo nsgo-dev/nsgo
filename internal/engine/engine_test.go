@@ -490,7 +490,8 @@ func TestATestsAppRegistersFonts(t *testing.T) {
 	opts.UseTest(testhostOptions(func(uint32, *driver.MountBatch) {}), &TestPin{})
 	opts.Size = driver.Size{Width: 100, Height: 100}
 	e := Start(p, func(cx *core.Scope) core.Node {
-		answered <- cx.RegisterFont([]byte("font"))
+		_, err := cx.RegisterFont([]byte("font"))
+		answered <- err
 		return core.View{}
 	}, opts)
 	defer e.Close()
