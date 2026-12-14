@@ -25,9 +25,26 @@ type AppURLOptions struct{ History HistoryBehavior }
 type AppURLChange struct{ URL, Reason string }
 
 type appURLHandler struct {
-	owner *Scope
-	fn    func(AppURLChange)
+	addr    *appAddress
+	owner   *Scope
+	fn      func(AppURLChange)
+	cleanup *cleanup
 }
+
+func (h *appURLHandler) stop() {
+	if h.fn == nil {
+		return
+	}
+	addr, cl := h.addr, h.cleanup
+	h.addr, h.owner, h.fn, h.cleanup = nil, nil, nil, nil
+	if cl != nil {
+		cl.remove()
+	}
+	if addr != nil {
+		addr.handlers = slices.DeleteFunc(addr.handlers, func(x *appURLHandler) bool { return x == h })
+	}
+}
+
 type appAddress struct {
 	value      *Signal[string]
 	page, base string
@@ -98,17 +115,20 @@ func (cx *Scope) SetAppURL(raw string, options ...AppURLOptions) error {
 	return nil
 }
 
-// OnAppURLChange observes browser back, forward and address changes while cx lives. Its returned function unsubscribes. Read AppURL for the initial address; changes made before subscribing are not queued.
+// OnAppURLChange observes browser back, forward and address changes while cx lives. Its returned function unsubscribes immediately, including for an observer still queued in the current dispatch. Read AppURL for the initial address; changes made before subscribing are not queued.
 func (cx *Scope) OnAppURLChange(fn func(AppURLChange)) func() {
-	if cx == nil || cx.Disposed() || fn == nil || confinement(cx.current()) != nil {
+	if cx == nil || cx.Disposed() || fn == nil {
+		return func() {}
+	}
+	owner := cx.current()
+	if owner.closing() || confinement(owner) != nil {
 		return func() {}
 	}
 	a := cx.appAddress()
-	h := &appURLHandler{owner: cx.current(), fn: fn}
+	h := &appURLHandler{addr: a, owner: owner, fn: fn}
 	a.handlers = append(a.handlers, h)
-	stop := func() { a.handlers = slices.DeleteFunc(a.handlers, func(x *appURLHandler) bool { return x == h }) }
-	h.owner.Cleanup(stop)
-	return stop
+	h.cleanup = owner.addCleanup(h.stop)
+	return h.stop
 }
 func (cx *Scope) setAddressValue(value string) {
 	a := cx.appAddress()
@@ -187,8 +207,9 @@ func (t *Tree) pageAddressChanged(change driver.PageAddressChange) {
 		if changed && change.Reason != "" {
 			event := AppURLChange{URL: value, Reason: change.Reason}
 			for _, h := range slices.Clone(a.handlers) {
-				if !h.owner.Disposed() {
-					t.within(h.owner, func() { h.fn(event) })
+				fn, owner := h.fn, h.owner
+				if fn != nil && owner != nil && !owner.Disposed() {
+					t.within(owner, func() { fn(event) })
 				}
 			}
 		}

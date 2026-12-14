@@ -184,3 +184,122 @@ func TestAppURLTraversalAtTheSameAddressDoesNotNotify(t *testing.T) {
 		t.Fatal("unchanged address emitted a change")
 	}
 }
+
+func TestAppURLUnsubscribeReleasesCleanupsAndCallback(t *testing.T) {
+	h := addressHost(t, func(*Scope) Node { return View{} })
+	cx := h.root.Child()
+	liveCleanups := func(s *Scope) int {
+		n := 0
+		for _, c := range s.cleanups {
+			if c != nil && c.fn != nil {
+				n++
+			}
+		}
+		return n
+	}
+
+	beforeLen := len(cx.cleanups)
+	beforeLive := liveCleanups(cx)
+	for range 128 {
+		stop := cx.OnAppURLChange(func(AppURLChange) {})
+		handlers := cx.appAddress().handlers
+		if len(handlers) != 1 {
+			t.Fatalf("handlers=%d want 1", len(handlers))
+		}
+		entry := handlers[0]
+		stop()
+		stop()
+		if entry.fn != nil || entry.owner != nil || entry.addr != nil || entry.cleanup != nil {
+			t.Fatalf("stopped handler still retains references: %+v", entry)
+		}
+	}
+	if len(cx.cleanups) != beforeLen || liveCleanups(cx) != beforeLive {
+		t.Fatalf("cleanups len=%d live=%d want len=%d live=%d", len(cx.cleanups), liveCleanups(cx), beforeLen, beforeLive)
+	}
+	if len(cx.appAddress().handlers) != 0 {
+		t.Fatalf("active handlers=%d want 0", len(cx.appAddress().handlers))
+	}
+
+	// Out-of-order unsubscribe interleaved with an unrelated cleanup still leaves only that cleanup live.
+	unrelatedRan := 0
+	cx.Cleanup(func() { unrelatedRan++ })
+	stops := make([]func(), 0, 64)
+	for range 64 {
+		stops = append(stops, cx.OnAppURLChange(func(AppURLChange) {}))
+	}
+	for _, stop := range stops {
+		stop()
+	}
+	if liveCleanups(cx) != beforeLive+1 {
+		t.Fatalf("live cleanups=%d want %d", liveCleanups(cx), beforeLive+1)
+	}
+	if len(cx.appAddress().handlers) != 0 {
+		t.Fatalf("active handlers=%d want 0", len(cx.appAddress().handlers))
+	}
+
+	// Disposal before explicit stop tears down cleanly and makes the later stop a no-op.
+	disposedStop := cx.OnAppURLChange(func(AppURLChange) {})
+	disposedEntry := cx.appAddress().handlers[0]
+	cx.Dispose()
+	if unrelatedRan != 1 {
+		t.Fatalf("unrelated cleanup ran %d times want 1", unrelatedRan)
+	}
+	if disposedEntry.fn != nil || disposedEntry.owner != nil || disposedEntry.addr != nil || disposedEntry.cleanup != nil {
+		t.Fatalf("disposed handler still retains references: %+v", disposedEntry)
+	}
+	if len(cx.appAddress().handlers) != 0 {
+		t.Fatalf("handlers after dispose=%d want 0", len(cx.appAddress().handlers))
+	}
+	disposedStop()
+	disposedStop()
+}
+
+func TestAppURLUnsubscribeDuringDispatch(t *testing.T) {
+	h := addressHost(t, func(*Scope) Node { return View{} })
+	cx := h.root.Child()
+	change := func(u, reason string) {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: &driver.PageAddressChange{URL: u, Reason: reason}})
+		h.commit()
+	}
+
+	var order []string
+	var stopA, stopB, stopD func()
+	stopA = cx.OnAppURLChange(func(e AppURLChange) {
+		order = append(order, "A:"+e.URL)
+		stopB()
+		stopA()
+		stopD = cx.OnAppURLChange(func(e AppURLChange) {
+			order = append(order, "D:"+e.URL)
+		})
+	})
+	stopB = cx.OnAppURLChange(func(e AppURLChange) {
+		order = append(order, "B:"+e.URL)
+	})
+	stopC := cx.OnAppURLChange(func(e AppURLChange) {
+		order = append(order, "C:"+e.URL)
+	})
+
+	change("https://app.example/one", "back")
+	if len(order) != 2 || order[0] != "A:https://app.example/one" || order[1] != "C:https://app.example/one" {
+		t.Fatalf("first dispatch order=%v want [A C]", order)
+	}
+	if stopD == nil {
+		t.Fatal("observer subscribed during dispatch did not register")
+	}
+
+	change("https://app.example/two", "forward")
+	if len(order) != 4 || order[2] != "C:https://app.example/two" || order[3] != "D:https://app.example/two" {
+		t.Fatalf("second dispatch order=%v want [A C C D]", order)
+	}
+
+	stopC()
+	stopD()
+	if len(cx.appAddress().handlers) != 0 {
+		t.Fatalf("remaining handlers=%d want 0", len(cx.appAddress().handlers))
+	}
+	for _, c := range cx.cleanups {
+		if c != nil && c.fn != nil {
+			t.Fatal("stopped observer left live cleanup on owner")
+		}
+	}
+}
