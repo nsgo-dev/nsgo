@@ -793,7 +793,7 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 			}
 		}
 		passErr := c.execPass(pass, drawFBO, surfaceW, surfaceH)
-		if passErr == nil && !passIsOffscreen(pass) {
+		if !passIsOffscreen(pass) {
 			wroteSwapchain = true
 		}
 		if q != 0 {
@@ -1995,6 +1995,35 @@ func passIsOffscreen(pass driver.GPUPass) bool {
 		}
 	}
 	return pass.DepthStencil != nil && pass.DepthStencil.Texture != 0
+}
+
+// frameHasSwapchainPass reports whether frame includes any render pass targeting the swapchain framebuffer.
+func frameHasSwapchainPass(frame driver.GPUFrame) bool {
+	for _, pass := range frame.Passes {
+		if !passIsOffscreen(pass) {
+			return true
+		}
+	}
+	return false
+}
+
+// frameHasSurfaceReadback reports whether frame includes a ReadTexture op targeting the swapchain surface.
+func frameHasSurfaceReadback(frame driver.GPUFrame) bool {
+	for _, op := range frame.Ops {
+		if op.Kind == driver.GPUOpReadTexture && op.ReadbackSurface {
+			return true
+		}
+	}
+	return false
+}
+
+// frameNeedsSurfacePresent reports whether frame writes to or reads from the
+// view's swapchain surface. Resource-only and offscreen-only frames do not
+// touch GtkGLArea's presented framebuffer and must not call
+// gtk_gl_area_queue_render, because GTK 4 allocates a fresh empty texture for
+// defaultFBO on every "render" signal and would wipe the last presented frame.
+func frameNeedsSurfacePresent(frame driver.GPUFrame) bool {
+	return frameHasSwapchainPass(frame) || frameHasSurfaceReadback(frame)
 }
 
 func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW, surfaceH int32) *glGPUError {

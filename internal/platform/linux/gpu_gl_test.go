@@ -2090,3 +2090,87 @@ func TestGLUnsupportedMSAA4xRejected(t *testing.T) {
 		t.Fatalf("expected 0 renderbuffers allocated when MSAA4x is unsupported, got %d", len(gl.liveRenderbuffers))
 	}
 }
+
+func TestGLFrameNeedsSurfacePresent(t *testing.T) {
+	cases := []struct {
+		name          string
+		frame         driver.GPUFrame
+		wantSwapchain bool
+		wantSurfRead  bool
+		wantNeedsPres bool
+	}{
+		{
+			name:  "empty_ops_only",
+			frame: driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpWriteBuffer, ID: 1}}},
+		},
+		{
+			name: "offscreen_pass_and_offscreen_read",
+			frame: driver.GPUFrame{
+				Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpReadTexture, ID: 2, ReadbackSurface: false}},
+				Passes: []driver.GPUPass{{
+					ColorAttachments: []driver.GPUColorAttachment{{Texture: 2}},
+				}},
+			},
+		},
+		{
+			name:          "swapchain_pass",
+			frame:         driver.GPUFrame{Passes: []driver.GPUPass{{ColorAttachments: []driver.GPUColorAttachment{{}}}}},
+			wantSwapchain: true,
+			wantNeedsPres: true,
+		},
+		{
+			name:          "surface_readback_only",
+			frame:         driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpReadTexture, ReadbackSurface: true}}},
+			wantSurfRead:  true,
+			wantNeedsPres: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := frameHasSwapchainPass(tc.frame); got != tc.wantSwapchain {
+				t.Errorf("frameHasSwapchainPass = %v, want %v", got, tc.wantSwapchain)
+			}
+			if got := frameHasSurfaceReadback(tc.frame); got != tc.wantSurfRead {
+				t.Errorf("frameHasSurfaceReadback = %v, want %v", got, tc.wantSurfRead)
+			}
+			if got := frameNeedsSurfacePresent(tc.frame); got != tc.wantNeedsPres {
+				t.Errorf("frameNeedsSurfacePresent = %v, want %v", got, tc.wantNeedsPres)
+			}
+		})
+	}
+}
+
+func TestGLSwapchainMSAA4xPartialPassStillResolves(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{MSAA4x: true})
+	var msaa glSwapchainMSAA
+	fbo := msaa.ensure(gl, 32, 32, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatUndefined)
+	if fbo == 0 {
+		t.Fatal("msaa.ensure returned 0")
+	}
+	defer msaa.release(gl)
+	defer ctx.destroyAll()
+
+	// A swapchain pass that clears then errors on an unknown pipeline still wrote
+	// to the MSAA FBO and must resolve it into defaultFBO so presentation stays in sync.
+	const defaultFBO = 77
+	_, errs := ctx.executeFrameResolved(driver.GPUFrame{
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{
+				LoadOp:     driver.GPULoadClear,
+				StoreOp:    driver.GPUStoreStore,
+				ClearColor: driver.RGB(0x00ff00),
+			}},
+			Commands: []driver.GPUCommand{{
+				Kind: driver.GPUCmdSetPipeline,
+				ID:   999,
+			}},
+		}},
+	}, fbo, defaultFBO, 32, 32)
+	if len(errs) != 1 {
+		t.Fatalf("expected 1 unknown-pipeline error, got %+v", errs)
+	}
+	if len(gl.blitRecords) != 1 || gl.blitRecords[0].readFBO != fbo || gl.blitRecords[0].drawFBO != defaultFBO {
+		t.Fatalf("expected MSAA resolve blit after partial swapchain pass, got %+v", gl.blitRecords)
+	}
+}

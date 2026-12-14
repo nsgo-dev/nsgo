@@ -941,25 +941,6 @@ func gpuFlushCallback(data uintptr) int32 {
 	return 0
 }
 
-// frameNeedsSurfacePresent reports whether frame writes to or reads from the
-// view's swapchain surface. Resource-only and offscreen-only frames do not
-// touch GtkGLArea's presented framebuffer and must not call
-// gtk_gl_area_queue_render, because GTK 4 allocates a fresh empty texture for
-// defaultFBO on every "render" signal and would wipe the last presented frame.
-func frameNeedsSurfacePresent(frame driver.GPUFrame) bool {
-	for _, pass := range frame.Passes {
-		if !passIsOffscreen(pass) {
-			return true
-		}
-	}
-	for _, op := range frame.Ops {
-		if op.Kind == driver.GPUOpReadTexture && op.ReadbackSurface {
-			return true
-		}
-	}
-	return false
-}
-
 func (w *window) execGPUOffscreenFrames(v *view, g *glGPUView, frames []driver.GPUFrame) {
 	gtkGLAreaMakeCurrent(g.area)
 	if msg := glAreaErrorString(g.area); msg != "" {
@@ -1361,9 +1342,6 @@ func (w *window) checkGPUGraphicsReset(v *view, g *glGPUView) bool {
 		return false
 	}
 	w.handleGPURenderError(v, g, glResetStatusMessage(status))
-	if len(g.frames) > 0 {
-		gtkGLAreaQueueRender(g.area)
-	}
 	return true
 }
 
@@ -1422,18 +1400,19 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	frames := g.frames
 	g.frames = nil
 	defer completeGPUFrames(frames)
-	var wroteSwapchain bool
+	var wroteSwapchain, resolvedMSAA bool
 	for _, fr := range frames {
 		if fr.Generation != 0 && fr.Generation != g.generation {
 			continue
 		}
+		if drawFBO != singleFBO && g.hasRendered && !wroteSwapchain && !resolvedMSAA && frameHasSurfaceReadback(fr) && !frameHasSwapchainPass(fr) {
+			g.msaa.resolveTo(g.ctx.gl, singleFBO, int32(pw), int32(ph))
+			resolvedMSAA = true
+		}
 		readbacks, errs := g.ctx.executeFrameResolved(fr, drawFBO, singleFBO, int32(pw), int32(ph))
-		for _, pass := range fr.Passes {
-			if !passIsOffscreen(pass) {
-				g.hasRendered = true
-				wroteSwapchain = true
-				break
-			}
+		if frameHasSwapchainPass(fr) {
+			g.hasRendered = true
+			wroteSwapchain = true
 		}
 		for _, e := range errs {
 			w.dispatchGPUError(v.id, g.generation, e.code, e.message)
@@ -1468,7 +1447,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		}
 	}
 	if g.hasRendered {
-		if drawFBO != singleFBO && !wroteSwapchain {
+		if drawFBO != singleFBO && !wroteSwapchain && !resolvedMSAA {
 			g.msaa.resolveTo(g.ctx.gl, singleFBO, int32(pw), int32(ph))
 		}
 		if singleFBO != defaultFBO {
