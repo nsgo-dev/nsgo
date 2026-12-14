@@ -355,6 +355,7 @@ func TestWGSLComputeReservedEntryPointReadback(t *testing.T) {
 		{"kernel", "kernel", "kernel", "data[id.x] = data[id.x] + 1u;"},
 		{"device", "device", "device", "data[id.x] = data[id.x] + 1u;"},
 		{"sin_calling_sin", "sin", "sin", "data[id.x] = u32(sin(0.0)) + 1u;"},
+		{"faceforward_calling_faceForward", "faceforward", "faceforward", "data[id.x] = u32(faceForward(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0)).x);"},
 		{"StageOut", "StageOut", "StageOut", "data[id.x] = data[id.x] + 1u;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

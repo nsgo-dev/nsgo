@@ -236,7 +236,7 @@ var mslReservedEntryNames = map[string]struct{}{
 	"atomic_fetch_xor_explicit": {}, "atomic_load_explicit": {}, "atomic_store_explicit": {},
 	"ceil": {}, "clamp": {}, "clz": {}, "cos": {}, "cosh": {}, "cross": {}, "ctz": {},
 	"determinant": {}, "dfdx": {}, "dfdy": {}, "discard_fragment": {}, "distance": {}, "dot": {},
-	"exp": {}, "exp2": {}, "extract_bits": {}, "fabs": {}, "floor": {}, "fma": {}, "fmod": {},
+	"exp": {}, "exp2": {}, "extract_bits": {}, "fabs": {}, "faceforward": {}, "floor": {}, "fma": {}, "fmod": {},
 	"fract": {}, "fwidth": {}, "insert_bits": {}, "isinf": {}, "isnan": {}, "length": {},
 	"log": {}, "log2": {}, "max": {}, "min": {}, "mix": {}, "normalize": {},
 	"pack_float_to_snorm2x16": {}, "pack_float_to_snorm4x8": {},

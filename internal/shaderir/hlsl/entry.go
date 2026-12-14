@@ -181,7 +181,7 @@ var hlslReservedEntryNames = map[string]struct{}{
 	"abs": {}, "acos": {}, "all": {}, "any": {}, "asfloat": {}, "asin": {}, "asint": {}, "asuint": {},
 	"atan": {}, "atan2": {}, "ceil": {}, "clamp": {}, "clip": {}, "cos": {}, "cosh": {}, "countbits": {},
 	"cross": {}, "ddx": {}, "ddx_coarse": {}, "ddx_fine": {}, "ddy": {}, "ddy_coarse": {}, "ddy_fine": {},
-	"determinant": {}, "distance": {}, "dot": {}, "exp": {}, "exp2": {}, "firstbithigh": {},
+	"determinant": {}, "DeviceMemoryBarrierWithGroupSync": {}, "distance": {}, "dot": {}, "exp": {}, "exp2": {}, "faceforward": {}, "firstbithigh": {},
 	"firstbitlow": {}, "floor": {}, "fma": {}, "fmod": {}, "frac": {}, "fwidth": {},
 	"GroupMemoryBarrierWithGroupSync": {}, "InterlockedAdd": {}, "InterlockedAnd": {},
 	"InterlockedCompareExchange": {}, "InterlockedExchange": {}, "InterlockedMax": {},

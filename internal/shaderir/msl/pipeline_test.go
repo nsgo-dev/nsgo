@@ -1033,6 +1033,7 @@ func TestCompilePipelineRenamesReservedEntryPoints(t *testing.T) {
 			{"packed_float3", "nsgo_entry_packed_float3"},
 			{"float4x4", "nsgo_entry_float4x4"},
 			{"sin", "nsgo_entry_sin"},
+			{"faceforward", "nsgo_entry_faceforward"},
 			{"StageOut", "nsgo_entry_StageOut"},
 			{"S0", "nsgo_entry_S0"},
 			{"F0", "nsgo_entry_F0"},

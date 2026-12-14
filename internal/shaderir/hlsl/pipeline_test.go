@@ -516,6 +516,8 @@ func TestCompilePipelineHLSLReservedEntryPoints(t *testing.T) {
 		{"point", "nsgo_entry_point"},
 		{"float4", "nsgo_entry_float4"},
 		{"mod", "nsgo_entry_mod"},
+		{"faceforward", "nsgo_entry_faceforward"},
+		{"DeviceMemoryBarrierWithGroupSync", "nsgo_entry_DeviceMemoryBarrierWithGroupSync"},
 		{"StageOut", "nsgo_entry_StageOut"},
 		{"B0", "nsgo_entry_B0"},
 		{"CB0", "nsgo_entry_CB0"},
