@@ -2017,6 +2017,23 @@ func observeApp() {
 	ws.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("switchControlEnabled"), uint(0), uintptr(0))
 }
 
+var appKeyWindow = func() objc.ID { return nsApp().Send(sel("keyWindow")) }
+
+// eventWindow returns event's target window. AppKit's local event monitor can
+// deliver keyboard and flagsChanged events with a nil window, in which case
+// they belong to the active key window.
+func eventWindow(event objc.ID, kind uint) objc.ID {
+	if w := objc.ID(apple.Msg(event, selWindow)); w != 0 {
+		return w
+	}
+	const typeKeyDown, typeKeyUp, typeFlagsChanged = 10, 11, 12
+	switch kind {
+	case typeFlagsChanged, typeKeyDown, typeKeyUp:
+		return appKeyWindow()
+	}
+	return 0
+}
+
 // filter sees the app's key, mouse and wheel events before their views
 // do, and measures them when a performance monitor does. It turns back
 // keys and the back button into EventBack, which it takes, reports presses
@@ -2028,13 +2045,17 @@ func observeApp() {
 // others to the views that hit, which move the window or select text
 // before their own handling.
 func (s *surface) filter(event objc.ID) objc.ID {
-	if s.perf == nil || !s.owns(objc.ID(apple.Msg(event, selWindow))) {
+	if s.perf == nil {
+		return s.filterEvent(event)
+	}
+	kind := objc.Send[uint](event, sel("type"))
+	if !s.owns(eventWindow(event, kind)) {
 		return s.filterEvent(event)
 	}
 	start := time.Now()
 	out := s.filterEvent(event)
 	const typeLeftDragged = 6
-	dirty := objc.Send[uint](event, sel("type")) == typeLeftDragged
+	dirty := kind == typeLeftDragged
 	s.perf.RecordWork(time.Since(start), dirty)
 	return out
 }
@@ -2043,11 +2064,14 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	if !inputAllowed(event) {
 		return 0
 	}
-	if s.window == 0 || !s.owns(objc.ID(apple.Msg(event, selWindow))) || s.engine == nil {
+	if s.window == 0 || s.engine == nil {
 		return event
 	}
 	const typeLeftDown, typeLeftUp, typeRightDown, typeRightUp, typeMouseMoved, typeLeftDragged, typeRightDragged, typeKeyDown, typeKeyUp, typeFlagsChanged, typeScrollWheel, typeOtherDown, typeOtherUp, typeOtherDragged = 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 22, 25, 26, 27
 	kind := objc.Send[uint](event, sel("type"))
+	if !s.owns(eventWindow(event, kind)) {
+		return event
+	}
 	if lockedPointer.owner == s {
 		switch kind {
 		case typeMouseMoved, typeLeftDragged, typeRightDragged, typeOtherDragged:
@@ -2098,7 +2122,8 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			break
 		}
 		s.engine.InputModality(driver.ModalityKeyboard)
-		if name := keyName(event); name != "" && s.keyDown(objc.Send[uint16](event, sel("keyCode")), name, event, objc.Send[bool](event, sel("isARepeat"))) {
+		code := objc.Send[uint16](event, sel("keyCode"))
+		if name := keyName(event); (name != "" || driver.AppKitKeyCode(code) != "") && s.keyDown(code, name, event, objc.Send[bool](event, sel("isARepeat"))) {
 			s.keyMatcher.Reset()
 			return 0
 		}
@@ -2422,13 +2447,39 @@ func (s *surface) releaseNonModifierKeys(mods driver.Modifiers) {
 	}
 }
 
-// modifierKeys are the AppKit key codes of the modifier keys, with the device-dependent flag that is set while each is down, as flagsChanged reports a modifier going down or up.
+// modifierKeys are the AppKit key codes of the modifier keys, with each key's
+// device-dependent side bit, the mask of both side bits for its modifier pair,
+// and its device-independent modifier flag, as flagsChanged reports a modifier
+// going down or up.
 var modifierKeys = map[uint16]struct {
-	name string
-	flag uint
+	name  string
+	flag  uint
+	pair  uint
+	indep uint
 }{
-	56: {"shift", 0x02}, 60: {"shift", 0x04}, 59: {"ctrl", 0x01}, 62: {"ctrl", 0x2000},
-	58: {"alt", 0x20}, 61: {"alt", 0x40}, 55: {"meta", 0x08}, 54: {"meta", 0x10},
+	56: {"shift", 0x02, 0x02 | 0x04, flagShift},
+	60: {"shift", 0x04, 0x02 | 0x04, flagShift},
+	59: {"ctrl", 0x01, 0x01 | 0x2000, flagControl},
+	62: {"ctrl", 0x2000, 0x01 | 0x2000, flagControl},
+	58: {"alt", 0x20, 0x20 | 0x40, flagOption},
+	61: {"alt", 0x40, 0x20 | 0x40, flagOption},
+	55: {"meta", 0x08, 0x08 | 0x10, flagCommand},
+	54: {"meta", 0x10, 0x08 | 0x10, flagCommand},
+}
+
+// modifierKeyDown reports whether modifier key code is pressed in flags. When
+// either device-dependent side bit of that modifier pair is present, it checks
+// this side's bit so releasing one side while the other stays held is detected
+// accurately; otherwise it falls back to the device-independent modifier flag.
+func modifierKeyDown(code uint16, flags uint) (down, ok bool) {
+	m, ok := modifierKeys[code]
+	if !ok {
+		return false, false
+	}
+	if flags&m.pair != 0 {
+		return flags&m.flag != 0, true
+	}
+	return flags&m.indep != 0, true
 }
 
 // modifierKey reports a modifier key going down or coming up alone, which AppKit sends as flagsChanged, not keyDown or keyUp: its down as keyDown does, while the surface has the keys, and its up, whose flags no longer hold it, wherever the focus went since. When the last Command key comes up, any non-modifier keys still tracked in keysHeld are released too because AppKit suppresses their keyUp events while Command is held (#3567). The event goes on to AppKit whatever a view answers, as no binding takes a modifier alone.
@@ -2439,7 +2490,7 @@ func (s *surface) modifierKey(event objc.ID) {
 		return
 	}
 	flags := objc.Send[uint](event, sel("modifierFlags"))
-	if flags&m.flag == 0 {
+	if down, _ := modifierKeyDown(code, flags); !down {
 		mods := apple.Modifiers(flags)
 		s.keyUp(code, mods)
 		if m.name == "meta" && !mods.Platform {

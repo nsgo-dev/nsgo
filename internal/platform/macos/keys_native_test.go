@@ -388,3 +388,251 @@ func TestCommandReleaseUnsticksNonModifierKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func newKeyTestSurface(t *testing.T, consume bool, heard *[]string) (*surface, objc.ID, int) {
+	t.Helper()
+	win := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
+	win.Send(sel("setReleasedWhenClosed:"), false)
+	s := newSurface(Options{Width: 200, Height: 100}, false)
+	s.window = win
+	win.Send(sel("setContentView:"), s.native)
+	s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
+		return core.View{
+			Focusable: func() bool { return true },
+			OnKeyDown: func(k core.KeyEvent) bool {
+				*heard = append(*heard, fmt.Sprintf("d:%s/%s", k.Key, k.Code))
+				return consume
+			},
+			OnKeyUp: func(k core.KeyEvent) {
+				*heard = append(*heard, fmt.Sprintf("u:%s/%s", k.Key, k.Code))
+			},
+		}
+	}, engine.Options{Size: driver.Size{Width: 200, Height: 100}})
+	s.engine.Sync()
+	s.applyQueued()
+	for _, v := range s.views {
+		if v != nil && v.events.Has(driver.EventKeyDown) {
+			win.Send(sel("makeFirstResponder:"), v.native)
+		}
+	}
+	if s.keyFocus() == nil {
+		s.destroy()
+		t.Fatal("the listening view did not take focus")
+	}
+	return s, win, objc.Send[int](win, sel("windowNumber"))
+}
+
+func TestModifierKeyDownFlags(t *testing.T) {
+	const (
+		leftShiftFlag  = 0x02
+		rightShiftFlag = 0x04
+		leftCtrlFlag   = 0x01
+		rightCtrlFlag  = 0x2000
+		leftOptFlag    = 0x20
+		rightOptFlag   = 0x40
+		leftCmdFlag    = 0x08
+		rightCmdFlag   = 0x10
+	)
+	cases := []struct {
+		name      string
+		code      uint16
+		flags     uint
+		wantDown  bool
+		wantKnown bool
+	}{
+		{"left shift device-independent only", 56, flagShift, true, true},
+		{"right shift device-independent only", 60, flagShift, true, true},
+		{"left shift released", 56, 0, false, true},
+		{"left shift released while right shift held", 56, flagShift | rightShiftFlag, false, true},
+		{"right shift held while left shift held", 60, flagShift | leftShiftFlag | rightShiftFlag, true, true},
+		{"left shift with unrelated command side bit", 56, flagShift | flagCommand | leftCmdFlag, true, true},
+
+		{"left ctrl device-independent only", 59, flagControl, true, true},
+		{"right ctrl device-independent only", 62, flagControl, true, true},
+		{"left ctrl released while right ctrl held", 59, flagControl | rightCtrlFlag, false, true},
+		{"right ctrl released while left ctrl held", 62, flagControl | leftCtrlFlag, false, true},
+
+		{"left option device-independent only", 58, flagOption, true, true},
+		{"right option device-independent only", 61, flagOption, true, true},
+		{"left option released while right option held", 58, flagOption | rightOptFlag, false, true},
+		{"right option released while left option held", 61, flagOption | leftOptFlag, false, true},
+
+		{"left command device-independent only", 55, flagCommand, true, true},
+		{"right command device-independent only", 54, flagCommand, true, true},
+		{"left command released while right command held", 55, flagCommand | rightCmdFlag, false, true},
+		{"right command released while left command held", 54, flagCommand | leftCmdFlag, false, true},
+		{"right command with unrelated shift side bit", 54, flagCommand | flagShift | leftShiftFlag, true, true},
+
+		{"non-modifier key code", 11, flagShift, false, false},
+	}
+	for _, tc := range cases {
+		down, ok := modifierKeyDown(tc.code, tc.flags)
+		if down != tc.wantDown || ok != tc.wantKnown {
+			t.Errorf("%s: modifierKeyDown(%d, %#x) = (%v, %v), want (%v, %v)", tc.name, tc.code, tc.flags, down, ok, tc.wantDown, tc.wantKnown)
+		}
+	}
+}
+
+func TestWindowlessModifierAndKeyRouting(t *testing.T) {
+	const evFlagsChanged = 12
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		var keyHeard, bgHeard []string
+		keySurf, keyWin, _ := newKeyTestSurface(t, false, &keyHeard)
+		defer keySurf.destroy()
+		bgSurf, _, _ := newKeyTestSurface(t, false, &bgHeard)
+		defer bgSurf.destroy()
+
+		keySurf.perf = engine.NewPerfMonitor()
+		bgSurf.perf = engine.NewPerfMonitor()
+
+		origKeyWindow := appKeyWindow
+		defer func() { appKeyWindow = origKeyWindow }()
+		appKeyWindow = func() objc.ID { return keyWin }
+
+		// Windowless flagsChanged routes only to the active key window's surface.
+		modDown := apple.KeyEvent(evFlagsChanged, flagCommand, 0, 0, "", "", false, 55)
+		if w := objc.ID(apple.Msg(modDown, selWindow)); w != 0 {
+			t.Fatalf("expected windowless flagsChanged event, got window %#x", w)
+		}
+		keySurf.filter(modDown)
+		bgSurf.filter(modDown)
+
+		// Windowless keyDown / keyUp also route only to the active key window's surface.
+		keyDown := apple.KeyEvent(evKeyDown, flagCommand, 0, 0, "b", "b", false, 11)
+		keySurf.filter(keyDown)
+		bgSurf.filter(keyDown)
+		keyUp := apple.KeyEvent(evKeyUp, flagCommand, 0, 0, "b", "b", false, 11)
+		keySurf.filter(keyUp)
+		bgSurf.filter(keyUp)
+
+		modUp := apple.KeyEvent(evFlagsChanged, 0, 0, 0, "", "", false, 55)
+		keySurf.filter(modUp)
+		bgSurf.filter(modUp)
+
+		// Windowless mouse events must NOT fall back to the key window.
+		mouseDown := objc.ID(apple.Class("NSEvent")).Send(
+			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			uint(evLeftDown), apple.CGPoint{}, uint(0), float64(0), 0, objc.ID(0), 0, 1, float32(1))
+		if w := eventWindow(mouseDown, evLeftDown); w != 0 {
+			t.Fatalf("eventWindow(windowless mouseDown) = %#x, want 0", w)
+		}
+
+		// With no key window, windowless flagsChanged reaches neither surface.
+		appKeyWindow = func() objc.ID { return 0 }
+		keySurf.filter(modDown)
+		bgSurf.filter(modDown)
+
+		keySurf.engine.Sync()
+		bgSurf.engine.Sync()
+
+		if got, want := strings.Join(keyHeard, ","), "d:meta/MetaLeft,d:b/KeyB,u:b/KeyB,u:meta/MetaLeft"; got != want {
+			t.Fatalf("key surface events = %q, want %q", got, want)
+		}
+		if len(bgHeard) != 0 {
+			t.Fatalf("background surface received unexpected events: %v", bgHeard)
+		}
+	})
+}
+
+func TestModifierKeyDeviceIndependentAndSideDisambiguation(t *testing.T) {
+	const (
+		evFlagsChanged = 12
+		leftShiftFlag  = 0x02
+		rightShiftFlag = 0x04
+	)
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		var heard []string
+		s, _, winNum := newKeyTestSurface(t, false, &heard)
+		defer s.destroy()
+
+		sendMod := func(code uint16, flags uint) {
+			s.filter(apple.KeyEvent(evFlagsChanged, flags, 0, winNum, "", "", false, code))
+		}
+		sendKey := func(kind uint, code uint16, flags uint, ch string) {
+			s.filter(apple.KeyEvent(kind, flags, 0, winNum, ch, ch, false, code))
+		}
+
+		// Device-independent flags without side bits press and release each modifier.
+		sendMod(56, flagShift)
+		sendMod(56, 0)
+		sendMod(59, flagControl)
+		sendMod(59, 0)
+		sendMod(58, flagOption)
+		sendMod(58, 0)
+
+		// Device-independent Command press + key + release also releases held non-modifier keys.
+		sendMod(55, flagCommand)
+		sendKey(evKeyDown, 11, flagCommand, "b")
+		sendMod(55, 0)
+
+		// Side bits preserve left/right disambiguation when both sides are used.
+		sendMod(56, flagShift|leftShiftFlag)
+		sendMod(60, flagShift|leftShiftFlag|rightShiftFlag)
+		sendMod(56, flagShift|rightShiftFlag)
+		sendMod(60, 0)
+
+		s.engine.Sync()
+
+		want := strings.Join([]string{
+			"d:shift/ShiftLeft", "u:shift/ShiftLeft",
+			"d:ctrl/ControlLeft", "u:ctrl/ControlLeft",
+			"d:alt/AltLeft", "u:alt/AltLeft",
+			"d:meta/MetaLeft", "d:b/KeyB", "u:meta/MetaLeft", "u:b/KeyB",
+			"d:shift/ShiftLeft", "d:shift/ShiftRight", "u:shift/ShiftLeft", "u:shift/ShiftRight",
+		}, ",")
+		if got := strings.Join(heard, ","); got != want {
+			t.Fatalf("modifier events = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestKeyDownEmptyNameWithAppKitKeyCode(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		var heard []string
+		s, _, winNum := newKeyTestSurface(t, true, &heard)
+		defer s.destroy()
+
+		const muteCode uint16 = 0x4a
+		if got := driver.AppKitKeyCode(muteCode); got != "AudioVolumeMute" {
+			t.Fatalf("AppKitKeyCode(%#x) = %q, want AudioVolumeMute", muteCode, got)
+		}
+		down := apple.KeyEvent(evKeyDown, 0, 0, winNum, "", "", false, muteCode)
+		if name := keyName(down); name != "" {
+			t.Fatalf("expected empty keyName for AudioVolumeMute key event, got %q", name)
+		}
+		if out := s.filter(down); out != 0 {
+			t.Fatalf("filter did not consume AudioVolumeMute keyDown: returned %#x", out)
+		}
+		up := apple.KeyEvent(evKeyUp, 0, 0, winNum, "", "", false, muteCode)
+		s.filter(up)
+
+		// An unmapped key code with an empty keyName is still ignored.
+		const unknownCode uint16 = 0xff
+		if got := driver.AppKitKeyCode(unknownCode); got != "" {
+			t.Fatalf("AppKitKeyCode(%#x) = %q, want empty", unknownCode, got)
+		}
+		unknownDown := apple.KeyEvent(evKeyDown, 0, 0, winNum, "", "", false, unknownCode)
+		if out := s.filter(unknownDown); out == 0 {
+			t.Fatal("filter unexpectedly consumed keyDown with empty keyName and unknown AppKitKeyCode")
+		}
+
+		s.engine.Sync()
+
+		if got, want := strings.Join(heard, ","), "d:/AudioVolumeMute,u:/AudioVolumeMute"; got != want {
+			t.Fatalf("empty-name key events = %q, want %q", got, want)
+		}
+	})
+}
