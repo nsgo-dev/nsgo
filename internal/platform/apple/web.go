@@ -101,6 +101,9 @@ func loadWebKit() {
 	}
 	failed := func(self objc.ID, _ objc.SEL, _, navigation, err objc.ID) {
 		if w := webHandlers[self]; w != nil {
+			if navigation != 0 && navigation == w.ownHTMLNav {
+				w.ownHTMLNav = 0
+			}
 			if navigation != 0 && navigation == w.staleNav {
 				w.staleNav = 0
 				return
@@ -848,8 +851,11 @@ func (w *Web) queueStateChange() {
 	w.stateQueued = true
 	gen := w.processGen
 	OnMain(func() {
+		if w.processGen != gen {
+			return
+		}
 		w.stateQueued = false
-		if w.web == 0 || w.terminated || w.processGen != gen || w.loading != 0 || objc.Send[bool](w.web, sel("isLoading")) {
+		if w.web == 0 || w.terminated || w.loading != 0 || objc.Send[bool](w.web, sel("isLoading")) {
 			return
 		}
 		nav := w.navigation(false)
@@ -909,7 +915,7 @@ func (w *Web) reload() {
 		return
 	}
 	shown := w.web.Send(sel("URL"))
-	if shown == 0 || (w.ownPage && w.pageSource.HTML != "") {
+	if shown == 0 || (w.pageSource.HTML != "" && (w.ownPage || w.currentHistory() == 0)) {
 		w.load(w.pageSource)
 		return
 	}
@@ -926,8 +932,10 @@ func (w *Web) processGone() {
 	}
 	w.staleNav = w.loading
 	w.loading = 0
+	w.ownNavigation, w.ownStep, w.ownHTMLNav, w.committingOwn = false, "", 0, false
 	w.terminated = true
 	w.processGen++
+	w.stateQueued = false
 	shown := w.web.Send(sel("URL"))
 	url := GoString(shown.Send(sel("absoluteString")))
 	if url == "" {
@@ -962,6 +970,7 @@ func (w *Web) Close() {
 
 func (w *Web) close() {
 	w.processGen++
+	w.stateQueued = false
 	w.terminated = false
 	w.staleNav = 0
 	w.ownHTMLNav = 0

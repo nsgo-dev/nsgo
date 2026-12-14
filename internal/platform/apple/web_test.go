@@ -128,3 +128,49 @@ func TestClosingWebCancelsItsDownloads(t *testing.T) {
 		t.Error("a closing web view cancelled another view's download")
 	}
 }
+
+func TestWebFailedNavClearsOwnHTMLNavAndStateQueueGeneration(t *testing.T) {
+	WithPool(func() {
+		loadWebKit()
+		h := objc.ID(classWebHandler).Send(sel("new"))
+		defer h.Send(sel("release"))
+		var events []driver.Event
+		w := &Web{
+			handler:    h,
+			ownHTMLNav: objc.ID(0x1234),
+			Dispatch:   func(ev driver.Event) { events = append(events, ev) },
+		}
+		webHandlers[h] = w
+		defer delete(webHandlers, h)
+
+		// A cancelled/failed HTML navigation clears ownHTMLNav so a reused
+		// WKNavigation address cannot later mark an untrusted page as ownPage.
+		cancelErr := objc.ID(Class("NSError")).Send(sel("errorWithDomain:code:userInfo:"),
+			NSString("NSURLErrorDomain"), -999, objc.ID(0))
+		h.Send(sel("webView:didFailProvisionalNavigation:withError:"), objc.ID(0), objc.ID(0x1234), cancelErr)
+		if w.ownHTMLNav != 0 {
+			t.Fatalf("ownHTMLNav = %#x after failed provisional navigation, want 0", w.ownHTMLNav)
+		}
+		if len(events) != 0 {
+			t.Fatalf("cancelled navigation emitted events: %+v", events)
+		}
+
+		// A stale queued state-change closure from an earlier processGen must
+		// not clear stateQueued for a newer generation.
+		w.queueStateChange()
+		if !w.stateQueued {
+			t.Fatal("queueStateChange did not mark stateQueued")
+		}
+		w.processGen++
+		w.stateQueued = false
+		w.queueStateChange()
+		runMainStep()
+		if !w.stateQueued {
+			t.Fatal("stale processGen closure cleared stateQueued for the newer generation")
+		}
+		runMainStep()
+		if w.stateQueued {
+			t.Fatal("current processGen closure did not clear stateQueued")
+		}
+	})
+}

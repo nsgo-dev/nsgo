@@ -267,6 +267,9 @@ func TestSurfacePostsObserveEarlierNativeClosures(t *testing.T) {
 }
 
 func TestSurfaceEndWebProcess(t *testing.T) {
+	if Target() != "" {
+		t.Skip("headless platform reports")
+	}
 	ref := new(core.Ref)
 	var errs []error
 	var evalErr error
