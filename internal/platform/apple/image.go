@@ -406,6 +406,15 @@ func decodeFile(ctx context.Context, lf imageload.LocalFile, r request, progress
 		return decodeCompressed(comp, r)
 	}
 	ensureImageIO()
+	if onNetworkVolume(lf.Path) {
+		img, err := decodeNetworkFile(ctx, lf, r, progress)
+		if err != nil && imageload.MaybeSVGHeader(head) {
+			if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
+				return decodeSVG(data, r)
+			}
+		}
+		return img, err
+	}
 	cfURL := cfFileURL(lf.Path)
 	if cfURL == 0 {
 		return decoded{}, errors.New("apple: invalid image file path")
