@@ -941,3 +941,46 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+// TestCompilePipelineZeroesWorkgroupMemory checks that a kernel zeroes its workgroup variables, which WGSL starts at zero and Metal leaves undefined, before its body runs.
+func TestCompilePipelineZeroesWorkgroupMemory(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+
+var<workgroup> count: atomic<u32>;
+var<workgroup> tile: array<f32, 3>;
+var<workgroup> flag: bool;
+
+@compute @workgroup_size(4, 2)
+fn cs_main(@builtin(local_invocation_index) lidx: u32) {
+	_ = atomicAdd(&count, 1u);
+	tile[lidx % 3u] = 1.0;
+	if (flag) { out[lidx] = 1u; }
+	workgroupBarrier();
+	out[lidx] = atomicLoad(&count);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	body := out.Source[strings.Index(out.Source, "kernel void cs_main("):]
+	zeroed := strings.Index(body, "threadgroup_barrier(mem_flags::mem_threadgroup);")
+	if zeroed < 0 || zeroed > strings.Index(body, "atomic_fetch_add_explicit") {
+		t.Fatalf("the kernel does not zero workgroup memory behind a barrier before its body:\n%s", body)
+	}
+	for i := range 3 {
+		for _, want := range []string{
+			"for (uint __i = __local_invocation_index; __i < sizeof(W" + string(rune('0'+i)) + ") / 4; __i += 8u)",
+			"reinterpret_cast<threadgroup uchar*>(&W" + string(rune('0'+i)) + ")[__i] = 0;",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("kernel missing %q:\n%s", want, body)
+			}
+		}
+	}
+}

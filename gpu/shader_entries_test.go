@@ -60,59 +60,54 @@ fn write(i: u32, n: u32) { output[i] = n; }
 		{"default", "", [2]uint32{1, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sr := gpu.NewSoftwareRenderer(1, 1, gpu.FormatUndefined)
-			defer sr.Close()
-			dev := sr.Device()
-			out, err := dev.CreateBuffer(nil, gpu.BufferDesc{
-				Usage: gpu.UsageStorage | gpu.UsageCopySrc,
-				Data:  packUint32s(0, 0),
+			forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+				testComputeEntryPointReadback(t, ct, mod, tc.entry, tc.want)
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{
-				Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer,
-			}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Buffer: out}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
-				Compute: gpu.ShaderStage{Module: mod, EntryPoint: tc.entry},
-				Layouts: []*gpu.BindGroupLayout{layout},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			enc := dev.BeginEncoder()
-			pass := enc.BeginComputePass()
-			pass.SetPipeline(pipe)
-			pass.SetBindGroup(0, group)
-			if err := pass.Dispatch(1, 1, 1); err != nil {
-				t.Fatal(err)
-			}
-			pass.End()
-			dev.Submit(enc.Finish())
-			if err := sr.LastError(); err != nil {
-				t.Fatal(err)
-			}
-			var got []byte
-			dev.ReadBuffer(out, 0, 8, func(data []byte, err error) {
-				if err != nil {
-					t.Fatal(err)
-				}
-				got = data
-			})
-			if len(got) != 8 {
-				t.Fatalf("read %d bytes, want 8", len(got))
-			}
-			if vals := [2]uint32{binary.LittleEndian.Uint32(got), binary.LittleEndian.Uint32(got[4:])}; vals != tc.want {
-				t.Errorf("dispatch wrote %v, want %v", vals, tc.want)
-			}
 		})
+	}
+}
+
+func testComputeEntryPointReadback(t *testing.T, ct computeTarget, mod *gpu.ShaderModule, entry string, want [2]uint32) {
+	dev := ct.dev
+	out, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+		Usage: gpu.UsageStorage | gpu.UsageCopySrc,
+		Data:  packUint32s(0, 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{
+		Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Buffer: out}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+		Compute: gpu.ShaderStage{Module: mod, EntryPoint: entry},
+		Layouts: []*gpu.BindGroupLayout{layout},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := dev.BeginEncoder()
+	pass := enc.BeginComputePass()
+	pass.SetPipeline(pipe)
+	pass.SetBindGroup(0, group)
+	if err := pass.Dispatch(1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	pass.End()
+	ct.submit(t, enc)
+	got := ct.readBytes(t, out, 0, 8)
+	if len(got) != 8 {
+		t.Fatalf("read %d bytes, want 8", len(got))
+	}
+	if vals := [2]uint32{binary.LittleEndian.Uint32(got), binary.LittleEndian.Uint32(got[4:])}; vals != want {
+		t.Errorf("dispatch wrote %v, want %v", vals, want)
 	}
 }
 

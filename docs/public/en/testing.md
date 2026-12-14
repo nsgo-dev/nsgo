@@ -151,6 +151,8 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 - `nsgotest.NoGPU()` tests the fallback without a GPU.
 - `nsgotest.TranslateShader` checks a shader compiles for every backend.
 
+Compute passes and `Device.ReadBuffer` run on the software renderer and, on macOS and iOS, on a `gpu.HardwareRenderer`, whose Metal device reports `SupportsCompute()`; elsewhere a hardware renderer reports it false, so check it and fall back to the software renderer.
+
 On a standalone `gpu.SoftwareRenderer`, readbacks and decoded texture sources arrive inline by default. With `SetPipelined(true)`, call the renderer's `WaitIdle` to receive them on your goroutine, as with `gpu.HardwareRenderer`. Closing the renderer or switching pipelining off also delivers pending results. A frame fence alone does not run callbacks.
 
 ## Widgets and Live Activities

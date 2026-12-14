@@ -1700,15 +1700,18 @@ func TestHeadlessComputeStorageBufferAndRenderPass(t *testing.T) {
 	computeMod := gpu.MustCompileWGSL(computeParticlesWGSL)
 	renderMod := gpu.MustCompileWGSL(directVertexColorWGSL)
 	texComputeMod := gpu.MustCompileWGSL(storageTexComputeWGSL)
+	forEachComputeTarget(t, 32, 32, func(t *testing.T, ct computeTarget) {
+		testComputeStorageBufferAndRenderPass(t, ct, computeMod, renderMod, texComputeMod)
+	})
+}
 
-	sr := gpu.NewSoftwareRenderer(32, 32, gpu.FormatUndefined)
-	dev := sr.Device()
-
+func testComputeStorageBufferAndRenderPass(t *testing.T, ct computeTarget, computeMod, renderMod, texComputeMod *gpu.ShaderModule) {
+	dev := ct.dev
 	if !dev.Capabilities().Features.Compute || !dev.SupportsCompute() {
-		t.Fatalf("expected SoftwareRenderer to report Compute capability true")
+		t.Fatalf("expected %s to report Compute capability true", ct.name)
 	}
 	if !dev.Capabilities().Features.StorageBuffers || !dev.Capabilities().Features.StorageTextures {
-		t.Fatalf("expected SoftwareRenderer to support storage buffers and storage textures")
+		t.Fatalf("expected %s to support storage buffers and storage textures", ct.name)
 	}
 
 	// Start with 6 vertices (2 triangles) off-screen at x = [-2, 0] and red=0, green=0, blue=0. The compute shader adds velocity (+1.0, 0, 0, 0) * dt (1.0) so the quad moves onto [-1, +1] x [-1, +1] (covering the whole screen) and sets green = 1.0!
@@ -1861,21 +1864,10 @@ func TestHeadlessComputeStorageBufferAndRenderPass(t *testing.T) {
 	rp.Draw(6, 0)
 	rp.End()
 
-	dev.Submit(enc.Finish())
-	if sr.LastError() != nil {
-		t.Fatalf("SoftwareRenderer error: %v", sr.LastError())
-	}
+	ct.submit(t, enc)
 
 	// 1. Read back the compute-written storage buffer and verify exact float32 results.
-	var gotBytes []byte
-	var gotErr error
-	dev.ReadBuffer(vertBuf, 0, 0, func(data []byte, err error) {
-		gotBytes, gotErr = data, err
-	})
-	if gotErr != nil {
-		t.Fatalf("ReadBuffer: %v", gotErr)
-	}
-	gotFloats := unpackFloat32s(gotBytes)
+	gotFloats := unpackFloat32s(ct.readBytes(t, vertBuf, 0, 0))
 	wantFloats := []float32{
 		-1.0, -1.0, 0.5, 1.0, 0.0, 1.0, 0.0, 1.0,
 		1.0, -1.0, 0.5, 1.0, 0.0, 1.0, 0.0, 1.0,
@@ -1894,7 +1886,10 @@ func TestHeadlessComputeStorageBufferAndRenderPass(t *testing.T) {
 	}
 
 	// 2. Verify the render pass drew the compute-transformed fullscreen green quad!
-	img := sr.Image()
+	img, err := ct.image()
+	if err != nil {
+		t.Fatalf("Image: %v", err)
+	}
 	center := img.RGBAAt(16, 16)
 	if center != (color.RGBA{R: 0, G: 255, B: 0, A: 255}) {
 		t.Errorf("render pass center pixel = %+v, want green {0 255 0 255} from compute-written vertex buffer", center)
@@ -1905,13 +1900,7 @@ func TestHeadlessComputeStorageBufferAndRenderPass(t *testing.T) {
 	}
 
 	// 3. Verify the storage texture written by textureStore!
-	var texBytes []byte
-	dev.ReadTexture(storageTex, gpu.TextureRegion{Width: 4, Height: 4}, func(rgba []byte, err error) {
-		if err != nil {
-			t.Fatalf("ReadTexture storageTex: %v", err)
-		}
-		texBytes = rgba
-	})
+	texBytes := ct.readTexture(t, storageTex, gpu.TextureRegion{Width: 4, Height: 4})
 	if len(texBytes) != 4*4*4 {
 		t.Fatalf("storageTex bytes = %d, want 64", len(texBytes))
 	}

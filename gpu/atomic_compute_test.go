@@ -36,18 +36,9 @@ func readUint32s(t *testing.T, dev *gpu.Device, buf *gpu.Buffer, count int) []ui
 	return out
 }
 
-func readInt32s(t *testing.T, dev *gpu.Device, buf *gpu.Buffer, count int) []int32 {
-	t.Helper()
-	u := readUint32s(t, dev, buf, count)
-	out := make([]int32, count)
-	for i, v := range u {
-		out[i] = int32(v)
-	}
-	return out
-}
-
 // TestComputeAtomicIndirectDraw verifies GPU-driven indirect draw argument
-// generation using atomicAdd into a UsageStorage|UsageIndirect buffer (#3389).
+// generation using atomicAdd into a UsageStorage|UsageIndirect buffer (#3389),
+// on the software device and the hardware GPU.
 func TestComputeAtomicIndirectDraw(t *testing.T) {
 	const countWGSL = `
 @group(0) @binding(0) var<storage, read_write> args: array<atomic<u32>>;
@@ -85,9 +76,13 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 	return vec4<f32>(f32(in.id) / 255.0, 1.0, 0.0, 1.0);
 }
 `
-	sr := gpu.NewSoftwareRenderer(4, 4, gpu.FormatUndefined)
-	dev := sr.Device()
+	forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+		testComputeAtomicIndirectDraw(t, ct, countWGSL, drawWGSL)
+	})
+}
 
+func testComputeAtomicIndirectDraw(t *testing.T, ct computeTarget, countWGSL, drawWGSL string) {
+	dev := ct.dev
 	csMod, err := gpu.CompileWGSL(countWGSL)
 	if err != nil {
 		t.Fatalf("CompileWGSL compute: %v", err)
@@ -176,16 +171,13 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 	rp.DrawIndirect(argsBuf, 0)
 	rp.End()
 
-	dev.Submit(enc.Finish())
-	if err := sr.LastError(); err != nil {
-		t.Fatalf("SoftwareRenderer error: %v", err)
-	}
+	ct.submit(t, enc)
 
-	gotArgs := readUint32s(t, dev, argsBuf, 4)
+	gotArgs := ct.readUint32s(t, argsBuf, 4)
 	if gotArgs[0] != 3 || gotArgs[1] != 8 || gotArgs[2] != 0 || gotArgs[3] != 0 {
 		t.Fatalf("indirect args = %v, want [3 8 0 0]", gotArgs)
 	}
-	gotSlots := readUint32s(t, dev, slotsBuf, 8)
+	gotSlots := ct.readUint32s(t, slotsBuf, 8)
 	wantSlots := []uint32{0, 2, 4, 6, 8, 10, 12, 14}
 	for i, want := range wantSlots {
 		if gotSlots[i] != want {
@@ -193,7 +185,11 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 		}
 	}
 	// Last drawn instance (iid=7) had slots[7]=14 -> R=14, G=255.
-	pix := sr.Image().Pix
+	img, err := ct.image()
+	if err != nil {
+		t.Fatalf("Image: %v", err)
+	}
+	pix := img.Pix
 	if pix[0] != 14 || pix[1] != 255 || pix[2] != 0 || pix[3] != 255 {
 		t.Errorf("rendered pixel = %v, want [14 255 0 255]", pix[:4])
 	}
@@ -283,8 +279,13 @@ fn run() {
 	ilog[16] = atomicLoad(&ia[1]);               // 42
 }
 `
-	sr := gpu.NewSoftwareRenderer(4, 4, gpu.FormatUndefined)
-	dev := sr.Device()
+	forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+		testComputeAllAtomicBuiltins(t, ct, src)
+	})
+}
+
+func testComputeAllAtomicBuiltins(t *testing.T, ct computeTarget, src string) {
+	dev := ct.dev
 	mod := gpu.MustCompileWGSL(src)
 
 	mkBuf := func(n int) *gpu.Buffer {
@@ -339,12 +340,9 @@ fn run() {
 		t.Fatalf("Dispatch: %v", err)
 	}
 	cp.End()
-	dev.Submit(enc.Finish())
-	if err := sr.LastError(); err != nil {
-		t.Fatalf("SoftwareRenderer error: %v", err)
-	}
+	ct.submit(t, enc)
 
-	gotU := readUint32s(t, dev, ulog, 19)
+	gotU := ct.readUint32s(t, ulog, 19)
 	wantU := []uint32{
 		10, 10, 15, 0xFFFFFFFB,
 		5, 0x80000001, 0x80000001,
@@ -358,7 +356,7 @@ fn run() {
 		}
 	}
 
-	gotI := readInt32s(t, dev, ilog, 17)
+	gotI := ct.readInt32s(t, ilog, 17)
 	wantI := []int32{
 		-10, -10, -7, -12, -12, -2, -2, -30,
 		15, 6, 22, 21, -8, 0, -8, 1, 42,
@@ -371,7 +369,8 @@ fn run() {
 }
 
 // TestComputeWorkgroupAtomicsAndBarrier verifies var<workgroup> atomics
-// synchronized with workgroupBarrier() across multiple workgroups.
+// synchronized with workgroupBarrier() across multiple workgroups, which start
+// zeroed as WGSL requires though Metal's threadgroup memory does not.
 func TestComputeWorkgroupAtomicsAndBarrier(t *testing.T) {
 	const src = `
 @group(0) @binding(0) var<storage, read_write> wgSums: array<u32>;
@@ -399,8 +398,13 @@ fn reduce(
 	}
 }
 `
-	sr := gpu.NewSoftwareRenderer(4, 4, gpu.FormatUndefined)
-	dev := sr.Device()
+	forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+		testComputeWorkgroupAtomics(t, ct, src)
+	})
+}
+
+func testComputeWorkgroupAtomics(t *testing.T, ct computeTarget, src string) {
+	dev := ct.dev
 	mod := gpu.MustCompileWGSL(src)
 
 	sumsBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
@@ -447,19 +451,16 @@ fn reduce(
 		t.Fatalf("Dispatch: %v", err)
 	}
 	cp.End()
-	dev.Submit(enc.Finish())
-	if err := sr.LastError(); err != nil {
-		t.Fatalf("SoftwareRenderer error: %v", err)
-	}
+	ct.submit(t, enc)
 
-	gotSums := readUint32s(t, dev, sumsBuf, 3)
+	gotSums := ct.readUint32s(t, sumsBuf, 3)
 	// sum(1..8) = 36 per workgroup (workgroup vars reset per workgroup).
 	for i, got := range gotSums {
 		if got != 36 {
 			t.Errorf("wgSums[%d] = %d, want 36", i, got)
 		}
 	}
-	gotMins := readInt32s(t, dev, minsBuf, 3)
+	gotMins := ct.readInt32s(t, minsBuf, 3)
 	wantMins := []int32{-7, 3, 13}
 	for i, want := range wantMins {
 		if gotMins[i] != want {

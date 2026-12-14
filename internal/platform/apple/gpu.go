@@ -106,6 +106,8 @@ type gpuRender struct {
 	layouts     map[driver.GPUID]*gpuBindGroupLayout
 	groups      map[driver.GPUID]*gpuBindGroup
 	pipelines   map[driver.GPUID]*gpuPipeline
+	// computePipelines are the compute pipelines (gpu_compute.go).
+	computePipelines map[driver.GPUID]*gpuComputePipeline
 	// bindRecorder and bindSizesRecorder are set only in tests to record Metal bind-group calls without a live MTLRenderCommandEncoder.
 	bindRecorder      func(op gpuBindOp)
 	bindSizesRecorder func(stage driver.GPUShaderStageFlags, slot uint, sizes []uint32)
@@ -329,6 +331,7 @@ func newGPURender(dev objc.ID, devGen uint64, layer, queue objc.ID, cfg driver.G
 		buffers: map[driver.GPUID]objc.ID{}, bufferSizes: map[driver.GPUID]uint64{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
 		layouts: map[driver.GPUID]*gpuBindGroupLayout{}, groups: map[driver.GPUID]*gpuBindGroup{},
 		pipelines:           map[driver.GPUID]*gpuPipeline{},
+		computePipelines:    map[driver.GPUID]*gpuComputePipeline{},
 		timestampCounterSet: cs, calCPU: calCPU, calGPU: calGPU,
 	}
 	r.generation.Store(gpuGenerations.Add(1))
@@ -464,9 +467,18 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
+	if dev != 0 {
+		// Metal binds a buffer of any length it can allocate, so one storage binding may span a whole buffer.
+		if n := uint64(dev.Send(sel("maxBufferLength"))); n > ev.Limits.MaxBufferSize {
+			ev.Limits.MaxBufferSize = min(n, 1<<32-4)
+			ev.Limits.MaxStorageBufferBindingSize = ev.Limits.MaxBufferSize
+		}
+	}
 	bc, etc2, astc := metalCompressionFeaturesFor(dev)
 	ev.Features = driver.GPUFeatures{
 		StorageBuffers:         true,
+		StorageTextures:        true,
+		Compute:                true,
 		MSAA4x:                 true,
 		Depth32Float:           true,
 		Anisotropy:             true,
@@ -705,6 +717,9 @@ func (r *gpuRender) releaseResources(closing bool) {
 	for _, p := range r.pipelines {
 		p.release()
 	}
+	for _, p := range r.computePipelines {
+		p.release()
+	}
 	clear(r.buffers)
 	clear(r.bufferSizes)
 	clear(r.textures)
@@ -712,6 +727,7 @@ func (r *gpuRender) releaseResources(closing bool) {
 	clear(r.layouts)
 	clear(r.groups)
 	clear(r.pipelines)
+	clear(r.computePipelines)
 	for _, t := range []*gpuTexture{r.surface, r.msaa, r.depth} {
 		if t != nil {
 			t.object.Send(selRelease)
@@ -973,6 +989,7 @@ const (
 	mtlTextureType3D            = 7
 
 	mtlTextureUsageShaderRead   = 1
+	mtlTextureUsageShaderWrite  = 2
 	mtlTextureUsageRenderTarget = 4
 	mtlStorageModePrivate       = 2
 
@@ -1089,6 +1106,9 @@ func gpuNewTexture(dev objc.ID, desc driver.GPUTextureDesc) objc.ID {
 	}
 	if desc.Usage&driver.GPUTextureRenderAttachment != 0 {
 		usage |= mtlTextureUsageRenderTarget
+	}
+	if desc.Usage&driver.GPUTextureStorage != 0 {
+		usage |= mtlTextureUsageShaderRead | mtlTextureUsageShaderWrite
 	}
 	d.Send(sel("setUsage:"), usage)
 	// Uploads and readbacks blit through buffers, so no texture needs the CPU.
@@ -1650,7 +1670,7 @@ type gpuScissor struct {
 	X, Y, Width, Height uint
 }
 
-// gpuReadback is a texture region copied into a buffer, which becomes a readback event once its command buffer completes.
+// gpuReadback is a texture region or a buffer range copied into a buffer, which becomes a readback event once its command buffer completes.
 type gpuReadback struct {
 	id        uint64
 	buffer    objc.ID
@@ -1658,6 +1678,9 @@ type gpuReadback struct {
 	stride    uint
 	format    driver.GPUTextureFormat
 	failure   string
+	// raw marks a buffer range, the row bytes after skip.
+	raw  bool
+	skip uint
 }
 
 // frameRun is one frame's command buffer and the blit encoder its uploads and copies share.
@@ -1757,7 +1780,11 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			r.copyOp(f, &frame.Copies[copyIdx])
 		}
 		f.endBlit()
-		r.pass(f, passIdx, &frame.Passes[passIdx])
+		if frame.Passes[passIdx].IsCompute {
+			r.computePass(f, &frame.Passes[passIdx])
+		} else {
+			r.pass(f, passIdx, &frame.Passes[passIdx])
+		}
 	}
 	for ; copyIdx < len(frame.Copies); copyIdx++ {
 		r.copyOp(f, &frame.Copies[copyIdx])
@@ -1784,7 +1811,16 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 		switch {
 		case rb.failure != "":
 		case !ok:
-			ev.Message = "Metal could not read the texture back: " + errorText(f.cb.Send(sel("error")))
+			what := "texture"
+			if rb.raw {
+				what = "buffer"
+			}
+			ev.Message = "Metal could not read the " + what + " back: " + errorText(f.cb.Send(sel("error")))
+		case rb.raw:
+			ev.Pixels = make([]byte, rb.row)
+			if rb.buffer != 0 {
+				copy(ev.Pixels, gpuBytes(rb.buffer, int(rb.skip+rb.row))[rb.skip:])
+			}
 		default:
 			raw := gpuBytes(rb.buffer, int(rb.stride*rb.rows))
 			ev.Pixels = make([]byte, rb.row*rb.rows)
@@ -1841,7 +1877,8 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		size := max(op.Buffer.Size, uint64(len(op.Buffer.Data)), 4)
-		b := r.device.Send(sel("newBufferWithLength:options:"), uint(size), uint(0))
+		// Whole 4-byte words let a blit copy any range of it on macOS (readBuffer).
+		b := r.device.Send(sel("newBufferWithLength:options:"), alignUpUint(uint(size), 4), uint(0))
 		if b == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte buffer", size)
 			return
@@ -1956,6 +1993,26 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		delete(r.pipelines, op.ID)
 	case driver.GPUOpReadTexture:
 		r.readTexture(f, op)
+	case driver.GPUOpCreateComputePipeline:
+		if op.ComputePipeline == nil {
+			return
+		}
+		p, err := gpuNewComputePipeline(r.device, r.deviceGen, op.ComputePipeline)
+		if err != nil {
+			r.fail(driver.GPUErrorShaderCompile, "Metal could not compile compute pipeline %q: %v", op.ComputePipeline.Label, err)
+			return
+		}
+		if old := r.computePipelines[op.ID]; old != nil {
+			old.release()
+		}
+		r.computePipelines[op.ID] = p
+	case driver.GPUOpDestroyComputePipeline:
+		if p := r.computePipelines[op.ID]; p != nil {
+			p.release()
+		}
+		delete(r.computePipelines, op.ID)
+	case driver.GPUOpReadBuffer:
+		r.readBuffer(f, op)
 	}
 }
 
@@ -2727,7 +2784,7 @@ func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand
 						r.encBind(e, gpuBindOp{kind: gpuBindFragmentBuffer, obj: b, offset: offset, slot: uint(s.Slot)})
 					}
 				}
-			case shaderir.BindingTexture:
+			case shaderir.BindingTexture, shaderir.BindingStorageTexture:
 				if t := r.textures[ge.entry.Texture]; t != nil {
 					if bindV {
 						r.encBind(e, gpuBindOp{kind: gpuBindVertexTexture, obj: t.object, slot: uint(s.Slot)})

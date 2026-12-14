@@ -723,12 +723,30 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	for i, wt := range w.p.Workgroups {
 		lines = append(lines, fmt.Sprintf("\tthreadgroup %s;", w.declVar(wt, fmt.Sprintf("W%d", i))))
 	}
+	lines = append(lines, w.zeroWorkgroups()...)
 	if len(w.p.Privates) > 0 {
 		lines = append(lines, "\tPrivates privates = {};")
 	}
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
 	return lines
+}
+
+// zeroWorkgroups zeroes the workgroup variables before the body runs, as WGSL requires and Metal's threadgroup memory does not do: the workgroup's invocations share the 4-byte words, the first takes any bytes past the last word, and a barrier makes the zeros visible to all.
+func (w *pipeWriter) zeroWorkgroups() []string {
+	if len(w.p.Workgroups) == 0 {
+		return nil
+	}
+	ws := w.p.ComputeFunc.WorkgroupSize
+	threads := max(ws[0], 1) * max(ws[1], 1) * max(ws[2], 1)
+	var lines []string
+	for i := range w.p.Workgroups {
+		lines = append(lines,
+			fmt.Sprintf("\tfor (uint __i = __local_invocation_index; __i < sizeof(W%d) / 4; __i += %du) { reinterpret_cast<threadgroup uint*>(&W%d)[__i] = 0u; }", i, threads, i),
+			fmt.Sprintf("\tif (__local_invocation_index == 0u) { for (uint __i = sizeof(W%d) & ~3u; __i < sizeof(W%d); __i++) { reinterpret_cast<threadgroup uchar*>(&W%d)[__i] = 0; } }", i, i, i),
+		)
+	}
+	return append(lines, "\tthreadgroup_barrier(mem_flags::mem_threadgroup);")
 }
 
 func (w *pipeWriter) localName(stage string, idx int) string {
