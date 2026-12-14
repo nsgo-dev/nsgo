@@ -1538,13 +1538,9 @@ func d3dCompileComputePipelineHLSL(desc *driver.GPUComputePipelineDesc) (d3dComp
 	if csOut.ComputeSource == "" {
 		return d3dCompiledComputeHLSL{}, driver.GPUErrorShaderCompile, errors.New("d3d11: compute shader IR produced empty HLSL")
 	}
-	entry := csOut.ComputeEntry
-	if desc.Compute.EntryPoint != "" && desc.Compute.IR.ComputeEntry == desc.Compute.EntryPoint {
-		entry = desc.Compute.EntryPoint
-	}
 	return d3dCompiledComputeHLSL{
 		ComputeSource:         csOut.ComputeSource,
-		ComputeEntry:          entry,
+		ComputeEntry:          csOut.ComputeEntry,
 		WorkgroupSize:         [3]uint32{wx, wy, wz},
 		CSRegisters:           d3dRegisters(csOut.Registers),
 		HasNumWorkgroups:      csOut.HasNumWorkgroups,

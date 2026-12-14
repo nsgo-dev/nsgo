@@ -1574,6 +1574,38 @@ func TestD3DCompileFlagsPreciseMathAndCacheSeparation(t *testing.T) {
 	}
 }
 
+func TestD3DCompileComputePipelineHLSLPreservesRenamedEntries(t *testing.T) {
+	for _, tc := range []struct {
+		entry string
+		want  string
+	}{
+		{"float", "nsgo_entry_float"},
+		{"sample", "nsgo_entry_sample"},
+		{"DeviceMemoryBarrierWithGroupSync", "nsgo_entry_DeviceMemoryBarrierWithGroupSync"},
+	} {
+		t.Run(tc.entry, func(t *testing.T) {
+			prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1)
+fn ` + tc.entry + `(@builtin(global_invocation_id) id: vec3<u32>) {
+	data[id.x] = data[id.x] + 1u;
+}
+`)
+			if err != nil {
+				t.Fatalf("wgsl.CompilePipeline: %v", err)
+			}
+			compiled, code, err := d3dCompileComputePipelineHLSL(&driver.GPUComputePipelineDesc{
+				Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: tc.entry},
+			})
+			if err != nil || code != driver.GPUErrorNone {
+				t.Fatalf("d3dCompileComputePipelineHLSL: code=%v err=%v", code, err)
+			}
+			if compiled.ComputeEntry != tc.want {
+				t.Fatalf("ComputeEntry = %q, want %q", compiled.ComputeEntry, tc.want)
+			}
+		})
+	}
+}
 func TestD3D11ComputeFeatureLevelLimitsAndDescriptors(t *testing.T) {
 	// Feature Level 11_0 enables Compute, StorageBuffers, StorageTextures, and SM 5.0 compute limits.
 	fl11Feats := d3d11FeaturesForFeatureLevel(d3dFeatureLevel11_0)

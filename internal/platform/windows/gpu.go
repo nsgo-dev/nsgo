@@ -600,6 +600,17 @@ func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDe
 				h.Release()
 				return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView buffer", hr)
 			}
+			// D3D11 leaves newly created buffers without pInitialData undefined
+			// (drivers may recycle non-zero heap slabs), so clear raw UAV buffers on GPU.
+			if len(initData) == 0 && h.uav != nil {
+				var ctx *comObject
+				g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+				if ctx != nil {
+					var zeros [4]uint32
+					ctx.call(ctxClearUnorderedAccessViewUint, h.uav.ptr(), uintptr(unsafe.Pointer(&zeros[0])))
+					ctx.release()
+				}
+			}
 		}
 	}
 	return h, 0, nil

@@ -24,13 +24,14 @@ const (
 	d3dGetFeatureLevel           = 37
 
 	// ID3D11DeviceContext
-	ctxDispatch                  = 41
-	ctxDispatchIndirect          = 42
-	ctxCSSetShaderResources      = 67
-	ctxCSSetUnorderedAccessViews = 68
-	ctxCSSetShader               = 69
-	ctxCSSetSamplers             = 70
-	ctxCSSetConstantBuffers      = 71
+	ctxDispatch                     = 41
+	ctxDispatchIndirect             = 42
+	ctxClearUnorderedAccessViewUint = 51
+	ctxCSSetShaderResources         = 67
+	ctxCSSetUnorderedAccessViews    = 68
+	ctxCSSetShader                  = 69
+	ctxCSSetSamplers                = 70
+	ctxCSSetConstantBuffers         = 71
 
 	// ID3D11DeviceContext1 (inherits ID3D11DeviceContext vtable 0..114).
 	ctx1VSSetConstantBuffers1 = 119
@@ -209,6 +210,9 @@ func (n *d3d11NativeOps) CreateComputePipeline(
 	if csDiag != "" {
 		return nil, driver.GPUErrorShaderCompile, 0, fmt.Errorf("d3d11: compute HLSL compile: %s", csDiag)
 	}
+	if len(csBC) == 0 {
+		return nil, driver.GPUErrorShaderCompile, 0, errors.New("d3d11: compute HLSL compile returned empty bytecode")
+	}
 	h := &d3d11ComputePipelineHandle{}
 	if hr := g.d3d.call(d3dCreateComputeShader, uintptr(unsafe.Pointer(&csBC[0])), uintptr(len(csBC)), 0, uintptr(unsafe.Pointer(&h.cs))); failed(hr) {
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateComputeShader", hr)
@@ -231,6 +235,8 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 		boundGroups     [8]*d3dTrackedBindGroup
 		boundDynOffsets [8][]uint32
 		bgDirty         bool
+		dispatched      bool
+		dirtyDualCBs    []*d3dTrackedBuffer
 		maxCSCB         uint32
 		maxCSSRV        uint32
 		maxCSUAV        uint32
@@ -272,18 +278,48 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 		}
 	}
 
-	syncComputeState := func() bool {
+	syncDirtyDualCBs := func() (uint32, error) {
+		if !dispatched || len(dirtyDualCBs) == 0 {
+			dirtyDualCBs = dirtyDualCBs[:0]
+			dispatched = false
+			return 0, nil
+		}
+		for _, tb := range dirtyDualCBs {
+			bh, _ := tb.handle.(*d3d11BufferHandle)
+			if bh == nil || bh.buf == nil || bh.cb == nil || len(tb.cbShadow) == 0 {
+				continue
+			}
+			nBytes := min(uint64(len(tb.cbShadow)), uint64(tb.mainDesc.byteWidth))
+			if nBytes == 0 {
+				continue
+			}
+			raw, hr, err := d3dReadBufferRegion(g.d3d, ctx, bh.buf, 0, nBytes)
+			if err != nil {
+				return hr, err
+			}
+			copy(tb.cbShadow[:nBytes], raw)
+			ctx.call(ctxUpdateSubresource, bh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&tb.cbShadow[0])), 0, 0)
+		}
+		dirtyDualCBs = dirtyDualCBs[:0]
+		dispatched = false
+		return 0, nil
+	}
+
+	syncComputeState := func() (bool, uint32, error) {
 		if activePipe == nil || activePH == nil || activePH.cs == nil {
-			return false
+			return false, 0, nil
 		}
 		if !bgDirty {
-			return true
+			return true, 0, nil
 		}
 		bgDirty = false
 		// Clear previously bound UAVs and SRVs before binding new views so a
 		// resource switching between SRV and UAV within one compute pass is
 		// never silently nulled by D3D11 hazard detection.
 		unbindViews()
+		if hr, err := syncDirtyDualCBs(); err != nil {
+			return false, hr, err
+		}
 		for _, rb := range activePipe.csRegs {
 			e, offset, ok := d3dResolveBindingWithOffset(rb, boundGroups, boundDynOffsets)
 			if !ok {
@@ -322,6 +358,9 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 							ptr := uav.ptr()
 							ctx.call(ctxCSSetUnorderedAccessViews, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)), 0)
 							maxCSUAV = max(maxCSUAV, rb.Register+1)
+							if bh.cb != nil && len(tb.cbShadow) > 0 && !slices.Contains(dirtyDualCBs, tb) {
+								dirtyDualCBs = append(dirtyDualCBs, tb)
+							}
 						}
 					}
 				}
@@ -343,7 +382,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				}
 			}
 		}
-		return true
+		return true, 0, nil
 	}
 
 	updateNumWorkgroups := func(x, y, z uint32) (uint32, error) {
@@ -392,11 +431,21 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 			}
 
 		case driver.GPUCmdDispatch:
-			if !syncComputeState() {
+			ready, hr, err := syncComputeState()
+			if err != nil {
+				return hr, err
+			}
+			if !ready {
 				continue
 			}
 			if cmd.U0 == 0 || cmd.U1 == 0 || cmd.U2 == 0 {
 				continue
+			}
+			if cmd.U0 > d3d11CSDispatchMaxThreadGroupsPerDim ||
+				cmd.U1 > d3d11CSDispatchMaxThreadGroupsPerDim ||
+				cmd.U2 > d3d11CSDispatchMaxThreadGroupsPerDim {
+				return 0, fmt.Errorf("d3d11: dispatch (%d, %d, %d) exceeds Direct3D 11 limit (%d per dimension)",
+					cmd.U0, cmd.U1, cmd.U2, d3d11CSDispatchMaxThreadGroupsPerDim)
 			}
 			if activePipe.hasNumWorkgroups {
 				if hr, err := updateNumWorkgroups(cmd.U0, cmd.U1, cmd.U2); err != nil {
@@ -404,9 +453,14 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				}
 			}
 			ctx.call(ctxDispatch, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2))
+			dispatched = true
 
 		case driver.GPUCmdDispatchIndirect:
-			if !syncComputeState() {
+			ready, hr, err := syncComputeState()
+			if err != nil {
+				return hr, err
+			}
+			if !ready {
 				continue
 			}
 			tb := lookup.buffers[cmd.ID]
@@ -414,7 +468,9 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				continue
 			}
 			bh, _ := tb.handle.(*d3d11BufferHandle)
-			if bh == nil || bh.buf == nil || cmd.Offset%4 != 0 || cmd.Offset+12 > uint64(tb.mainDesc.byteWidth) {
+			if bh == nil || bh.buf == nil || cmd.Offset%4 != 0 ||
+				cmd.Offset > uint64(tb.mainDesc.byteWidth) ||
+				uint64(tb.mainDesc.byteWidth)-cmd.Offset < 12 {
 				continue
 			}
 			if activePipe.hasNumWorkgroups {
@@ -428,7 +484,12 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				}
 			}
 			ctx.call(ctxDispatchIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+			dispatched = true
 		}
+	}
+	unbindViews()
+	if hr, err := syncDirtyDualCBs(); err != nil {
+		return hr, err
 	}
 	return 0, nil
 }
