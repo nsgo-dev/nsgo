@@ -1,6 +1,6 @@
 name: Daily full test
 
-# Runs every job of test.yml on main once a day, those pull requests skip included: the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and the rest. They otherwise run only in the merge queue and in releases, so a pull request merged around the queue lands those suites untested; three regressions reached main that way in December 2026 (#4357, #4387, #4388). It runs at 22:00 UTC, two hours before nightly.yml cuts a prerelease, and on demand.
+# Runs every job of test.yml on main once a day, those pull requests skip included: the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and the rest. They otherwise run only in the merge queue and in releases, so a pull request merged around the queue lands those suites untested; three regressions reached main that way in December 2026 (#4357, #4387, #4388). It runs at 22:00 UTC and on demand.
 #
 # A failed run opens an issue labelled ci, or comments on the one still open, so the failure is seen without anyone watching the Actions tab; a run that passes closes it.
 
