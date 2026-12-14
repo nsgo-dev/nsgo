@@ -480,7 +480,7 @@ func (p *project) writeCatalogs(ctx context.Context, pkgs []goPackage, check boo
 	return wrote, nil
 }
 
-const catalogCacheVersion = "v3"
+const catalogCacheVersion = "v4"
 
 type catalogCachedWarning struct {
 	Path string `json:"p"`

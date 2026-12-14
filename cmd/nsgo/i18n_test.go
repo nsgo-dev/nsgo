@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -853,5 +857,299 @@ func TestWriteCatalogsCacheInvalidation(t *testing.T) {
 	updated, err := os.ReadFile(genPath)
 	if err != nil || !bytes.Contains(updated, []byte("Updated")) {
 		t.Fatalf("regenerated catalog_gen.go missing Updated: %v", err)
+	}
+}
+
+func TestAssignParamNames(t *testing.T) {
+	cases := []struct {
+		name  string
+		input []string
+		want  []string
+	}{
+		{"normal", []string{"first", "second"}, []string{"first", "second"}},
+		{"keyword_alone", []string{"type", "string"}, []string{"type_", "string_"}},
+		{"keyword_collision", []string{"type", "type_"}, []string{"type_2", "type_"}},
+		{"keyword_collision_reverse", []string{"type_", "type"}, []string{"type_", "type_2"}},
+		{"keyword_cascade", []string{"type", "type_", "type_2"}, []string{"type_3", "type_", "type_2"}},
+		{"predeclared_collision", []string{"string", "string_"}, []string{"string_2", "string_"}},
+		{"numbered_collision", []string{"0", "arg0"}, []string{"arg0_2", "arg0"}},
+		{"numbered_collision_reverse", []string{"arg0", "0"}, []string{"arg0", "arg0_2"}},
+		{"numbered_cascade", []string{"0", "arg0", "arg0_2"}, []string{"arg0_3", "arg0", "arg0_2"}},
+		{"reserved_local_collision", []string{"lang", "lang_", "cx", "cx_", "msgs", "msgs_", "b", "b_", "s", "s_", "hc", "hc_"}, []string{"lang_2", "lang_", "cx_2", "cx_", "msgs_2", "msgs_", "b_2", "b_", "s_2", "s_", "hc_2", "hc_"}},
+		{"reserved_package_syms", []string{"For", "For_", "Messages", "Messages_", "Source", "Source_", "_", "__"}, []string{"For_2", "For_", "Messages_2", "Messages_", "Source_2", "Source_", "__2", "__"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			params := make([]param, len(tc.input))
+			for i, name := range tc.input {
+				params[i] = param{name: name, typ: "string"}
+			}
+			assignParamNames(params)
+			got := names(params)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("assignParamNames(%v) = %v, want %v", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlaceholderDeclarationDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"en.yaml": `
+dup:
+  message: "{x}"
+  placeholders:
+    x: {type: String}
+    x: {type: int}
+bad:
+  message: "plain"
+  placeholders:
+    not-valid: {}
+`,
+	})
+	_, ds := loadCatalog(dir, "en")
+	err := ds.err()
+	if err == nil {
+		t.Fatal("expected errors for duplicate and invalid placeholder declarations")
+	}
+	for _, want := range []string{
+		"dup: placeholder x twice",
+		`bad: bad placeholder name "not-valid"`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q:\n%v", want, err)
+		}
+	}
+}
+
+func assertUniqueGeneratedParams(t *testing.T, src []byte) {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, genFile, src, 0)
+	if err != nil {
+		t.Fatalf("generated code failed to parse: %v\n%s", err, src)
+	}
+	checkList := func(pos token.Pos, list *ast.FieldList) {
+		if list == nil {
+			return
+		}
+		seen := map[string]bool{}
+		for _, field := range list.List {
+			for _, id := range field.Names {
+				if id.Name == "_" {
+					continue
+				}
+				if seen[id.Name] {
+					t.Errorf("%s: duplicate parameter %q", fset.Position(pos), id.Name)
+				}
+				seen[id.Name] = true
+			}
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch fn := n.(type) {
+		case *ast.FuncDecl:
+			checkList(fn.Pos(), fn.Type.Params)
+		case *ast.FuncType:
+			checkList(fn.Pos(), fn.Params)
+		}
+		return true
+	})
+}
+
+func TestCatalogParameterCollisions(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module example.com/collision\n\ngo 1.27.5\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + root + "\n",
+		"go.sum": string(sum),
+		"app.go": "package collision\n\nimport (\n\t_ \"example.com/collision/lib/locales\"\n\t_ \"example.com/collision/locales\"\n)\n",
+		"lib/locales/en.yaml": `
+suppliedCompare: "{type} vs {type_}"
+suppliedPair: "{0} then {arg0}"
+suppliedTimed: "{hc} / {hc_} at {d, time, short}"
+`,
+		"lib/locales/fr.yaml": `
+suppliedCompare: "{type_} contre {type}"
+suppliedPair: "{arg0} puis {0}"
+suppliedTimed: "{hc_} / {hc} à {d, time, short}"
+`,
+		"locales/en.yaml": `
+compare: "{type} vs {type_}"
+compareRev: "{type_} vs {type}"
+compareCascade: "{type} / {type_} / {type_2}"
+pair: "{0} then {arg0}"
+pairRev: "{arg0} then {0}"
+pairCascade: "{0} / {arg0} / {arg0_2}"
+predeclared: "{string} vs {string_}"
+reserved: "{lang} / {lang_} / {cx} / {cx_} / {msgs} / {msgs_} / {s} / {s_}"
+packageSyms: "{For} / {For_} / {Messages} / {Messages_} / {Source} / {Source_} / {_} / {__}"
+choiceBuilder: "{b, plural, one {# ({b_})} other {# ({b_})}}"
+selectKeyword: "{type, select, a {A:{type_}} other {O:{type}:{type_}}}"
+timedReserved: "{hc} / {hc_} at {time, time, short} ({time_})"
+normal: "{first} vs {second}"
+`,
+		"locales/de.yaml": `
+compare: "{type_} gegen {type}"
+compareRev: "{type} gegen {type_}"
+compareCascade: "{type_2} | {type_} | {type}"
+pair: "{arg0} nach {0}"
+pairRev: "{0} nach {arg0}"
+pairCascade: "{arg0_2} | {arg0} | {0}"
+predeclared: "{string_} gegen {string}"
+reserved: "{s_} / {s} / {msgs_} / {msgs} / {cx_} / {cx} / {lang_} / {lang}"
+packageSyms: "{__} / {_} / {Source_} / {Source} / {Messages_} / {Messages} / {For_} / {For}"
+choiceBuilder: "{b, plural, one {# [{b_}]} other {# [{b_}]}}"
+selectKeyword: "{type, select, a {DE-A:{type_}} other {DE-O:{type_}:{type}}}"
+timedReserved: "{hc_} / {hc} um {time, time, short} [{time_}]"
+normal: "{second} gegen {first}"
+example.com/collision/lib/locales:
+  suppliedCompare: "{type_} gegen {type}"
+  suppliedPair: "{arg0} nach {0}"
+  suppliedTimed: "{hc_} / {hc} um {d, time, short}"
+`,
+		"app_test.go": `package collision
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	liblocales "example.com/collision/lib/locales"
+	"example.com/collision/locales"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+func TestCollidingPlaceholders(t *testing.T) {
+	en, de, xa := locales.In("en"), locales.In("de"), locales.In("en-XA")
+	libEn, libFr, libDe := liblocales.In("en"), liblocales.In("fr"), liblocales.In("de")
+	day := time.Date(2026, 1, 5, 13, 7, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name, got, want string
+	}{
+		{"en.Compare", en.Compare("alpha", "beta"), "alpha vs beta"},
+		{"de.Compare", de.Compare("alpha", "beta"), "beta gegen alpha"},
+		{"xa.Compare", xa.Compare("alpha", "beta"), "[alpha ṽś beta ~~]"},
+		{"en.CompareRev", en.CompareRev("alpha", "beta"), "alpha vs beta"},
+		{"de.CompareRev", de.CompareRev("alpha", "beta"), "beta gegen alpha"},
+		{"en.CompareCascade", en.CompareCascade("one", "two", "three"), "one / two / three"},
+		{"de.CompareCascade", de.CompareCascade("one", "two", "three"), "three | two | one"},
+		{"en.Pair", en.Pair("zero", "named"), "zero then named"},
+		{"de.Pair", de.Pair("zero", "named"), "named nach zero"},
+		{"en.PairRev", en.PairRev("named", "zero"), "named then zero"},
+		{"de.PairRev", de.PairRev("named", "zero"), "zero nach named"},
+		{"en.PairCascade", en.PairCascade("z", "a0", "a02"), "z / a0 / a02"},
+		{"de.PairCascade", de.PairCascade("z", "a0", "a02"), "a02 | a0 | z"},
+		{"en.Predeclared", en.Predeclared("kw", "raw"), "kw vs raw"},
+		{"de.Predeclared", de.Predeclared("kw", "raw"), "raw gegen kw"},
+		{"en.Reserved", en.Reserved("L1", "L2", "C1", "C2", "M1", "M2", "S1", "S2"), "L1 / L2 / C1 / C2 / M1 / M2 / S1 / S2"},
+		{"de.Reserved", de.Reserved("L1", "L2", "C1", "C2", "M1", "M2", "S1", "S2"), "S2 / S1 / M2 / M1 / C2 / C1 / L2 / L1"},
+		{"en.PackageSyms", en.PackageSyms("F1", "F2", "MS1", "MS2", "SR1", "SR2", "U1", "U2"), "F1 / F2 / MS1 / MS2 / SR1 / SR2 / U1 / U2"},
+		{"de.PackageSyms", de.PackageSyms("F1", "F2", "MS1", "MS2", "SR1", "SR2", "U1", "U2"), "U2 / U1 / SR2 / SR1 / MS2 / MS1 / F2 / F1"},
+		{"en.ChoiceBuilder", en.ChoiceBuilder(2, "items"), "2 (items)"},
+		{"de.ChoiceBuilder", de.ChoiceBuilder(2, "Teile"), "2 [Teile]"},
+		{"en.SelectKeyword(a)", en.SelectKeyword("a", "tail"), "A:tail"},
+		{"en.SelectKeyword(x)", en.SelectKeyword("x", "tail"), "O:x:tail"},
+		{"de.SelectKeyword(x)", de.SelectKeyword("x", "Ende"), "DE-O:Ende:x"},
+		{"en.TimedReserved", en.TimedReserved("H1", "H2", day, "zone"), "H1 / H2 at 1:07 PM (zone)"},
+		{"de.TimedReserved", de.TimedReserved("H1", "H2", day, "Zone"), "H2 / H1 um 13:07 [Zone]"},
+		{"en.Normal", en.Normal("left", "right"), "left vs right"},
+		{"de.Normal", de.Normal("left", "right"), "right gegen left"},
+		{"libEn.SuppliedCompare", libEn.SuppliedCompare("alpha", "beta"), "alpha vs beta"},
+		{"libFr.SuppliedCompare", libFr.SuppliedCompare("alpha", "beta"), "beta contre alpha"},
+		{"libDe.SuppliedCompare", libDe.SuppliedCompare("alpha", "beta"), "beta gegen alpha"},
+		{"libEn.SuppliedPair", libEn.SuppliedPair("first", "second"), "first then second"},
+		{"libFr.SuppliedPair", libFr.SuppliedPair("first", "second"), "second puis first"},
+		{"libDe.SuppliedPair", libDe.SuppliedPair("first", "second"), "second nach first"},
+		{"libEn.SuppliedTimed", libEn.SuppliedTimed("H1", "H2", day), "H1 / H2 at 1:07 PM"},
+		{"libFr.SuppliedTimed", libFr.SuppliedTimed("H1", "H2", day), "H2 / H1 à 13:07"},
+		{"libDe.SuppliedTimed", libDe.SuppliedTimed("H1", "H2", day), "H2 / H1 um 13:07"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
+		}
+	}
+
+	// Verify top-level Scope wrappers and hour-cycle forwarding on supplied translations.
+	var gotCompare, gotPair, gotSyms, gotLibDe string
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		gotCompare = locales.Compare(cx, "alpha", "beta")
+		gotPair = locales.Pair(cx, "zero", "named")
+		gotSyms = locales.PackageSyms(cx, "F1", "F2", "MS1", "MS2", "SR1", "SR2", "U1", "U2")
+		gotLibDe = liblocales.SuppliedTimed(cx, "H1", "H2", day)
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Locale: "de-DE", LocaleSettings: core.LocaleSettings{HourCycle: "h12"}}))
+	if gotCompare != "beta gegen alpha" || gotPair != "named nach zero" || gotSyms != "U2 / U1 / SR2 / SR1 / MS2 / MS1 / F2 / F1" || gotLibDe != "H2 / H1 um 1:07 PM" {
+		t.Errorf("Scope wrappers = (%q, %q, %q, %q)", gotCompare, gotPair, gotSyms, gotLibDe)
+	}
+
+	// Verify Parameters metadata has unique names matching allocated Go parameters.
+	for method, params := range locales.Parameters {
+		seen := map[string]bool{}
+		for _, p := range params {
+			if seen[p] {
+				t.Errorf("locales.Parameters[%q] has duplicate parameter %q: %v", method, p, params)
+			}
+			seen[p] = true
+		}
+	}
+	if !slices.Equal(locales.Parameters["Compare"], []string{"type_2", "type_"}) {
+		t.Errorf("Parameters[Compare] = %v", locales.Parameters["Compare"])
+	}
+	if !slices.Equal(locales.Parameters["Pair"], []string{"arg0_2", "arg0"}) {
+		t.Errorf("Parameters[Pair] = %v", locales.Parameters["Pair"])
+	}
+}
+`,
+	})
+
+	ctx := context.Background()
+	libDir := filepath.Join(dir, "lib", "locales")
+	appDir := filepath.Join(dir, "locales")
+	cs := newCatalogSet(ctx)
+	libCat := cs.add(libDir, "example.com/collision/lib/locales", "en", false)
+	appCat := cs.add(appDir, "example.com/collision/locales", "en", true)
+	cs.writable[libCat] = true
+	cs.writable[appCat] = true
+	cs.resolve()
+	if err := cs.ds.err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.write(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, genPath := range []string{filepath.Join(libDir, genFile), filepath.Join(appDir, genFile)} {
+		genCode, err := os.ReadFile(genPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertUniqueGeneratedParams(t, genCode)
+	}
+
+	if testing.Short() {
+		return
+	}
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOWORK", "off")
+	p := &project{Dir: dir}
+	p.I18n.Dir, p.I18n.Source = appDir, "en"
+	if err := p.prepareCatalogs(ctx, true, "./..."); err != nil {
+		t.Fatalf("check after writing: %v", err)
+	}
+	cmd := exec.Command("go", "test", "-count=1", "./...")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		genCode, _ := os.ReadFile(filepath.Join(appDir, genFile))
+		t.Fatalf("go test: %v\n%s\n%s", err, out, genCode)
 	}
 }

@@ -70,9 +70,11 @@ type catalogMessage struct {
 }
 
 // param is a message's parameter and its Go type: string, int, float64
-// or any.
+// or any. goIdent is the unique Go identifier allocated for this
+// parameter within its message.
 type param struct {
 	name, typ string
+	goIdent   string
 	line      int
 }
 
@@ -346,6 +348,14 @@ func sourceParams(m *catalogMessage, path string, ds *diags) []param {
 	var params []param
 	declared := map[string]bool{}
 	for _, p := range m.placeholders {
+		if !validArgName(p.name) {
+			ds.errorf(path, p.line, "%s: bad placeholder name %q", m.key, p.name)
+			continue
+		}
+		if declared[p.name] {
+			ds.errorf(path, p.line, "%s: placeholder %s twice", m.key, p.name)
+			continue
+		}
 		typ := "string"
 		if p.typ != "" {
 			var ok bool
@@ -371,6 +381,7 @@ func sourceParams(m *catalogMessage, path string, ds *diags) []param {
 	for _, p := range params {
 		checkUse(m, p, uses[p.name], path, ds)
 	}
+	assignParamNames(params)
 	return params
 }
 

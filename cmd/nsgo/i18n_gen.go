@@ -530,7 +530,7 @@ func (g *goWriter) write(parts []msgPart, lang string, params []param, pound *co
 			continue
 		}
 		p := findParam(params, ch.name)
-		v := goName(p.name)
+		v := p.ident()
 		if ch.kind == "select" {
 			g.p("%sswitch %s {", indent, v)
 			for _, c := range ch.cases {
@@ -616,7 +616,7 @@ func (g *goWriter) argTerm(part msgPart, lang string, params []param, pound *cou
 		return fmt.Sprintf("i18n.FormatNumber(%q, %s)", lang, pound.value())
 	case msgArg:
 		p := findParam(params, part.name)
-		v := goName(p.name)
+		v := p.ident()
 		num := v
 		if p.typ == "int" {
 			num = "float64(" + v + ")"
@@ -705,7 +705,8 @@ func findParam(params []param, name string) param {
 // reservedLocal are the names the generated functions use besides their
 // parameters.
 var reservedLocal = map[string]bool{
-	"cx": true, "msgs": true, "lang": true, "b": true, "f": true, "s": true, "t": true,
+	"_": true, "cx": true, "msgs": true, "lang": true, "b": true, "f": true, "s": true, "t": true,
+	"For": true, "Messages": true, "Source": true,
 	"supplied": true, "suppliedTexts": true, "supplyMu": true, "hc": true, "core": true,
 	"i18n": true, "maps": true, "strings": true, "sync": true, "atomic": true, "fmt": true, "math": true, "time": true,
 }
@@ -722,22 +723,68 @@ var predeclared = map[string]bool{
 	"println": true, "real": true, "recover": true,
 }
 
-// goName is a parameter's name in Go: arg0 for {0}, and type_ for a
-// keyword or a name the code uses.
+// isReservedGoName reports whether name cannot be used directly as a
+// generated parameter identifier.
+func isReservedGoName(name string) bool {
+	return token.IsKeyword(name) || predeclared[name] || reservedLocal[name]
+}
+
+// goName is a parameter's default name in Go before per-message
+// disambiguation: arg0 for {0}, and type_ for a keyword, predeclared
+// identifier or name the generated code uses.
 func goName(name string) string {
-	if _, err := strconv.Atoi(name); err == nil {
+	if _, err := strconv.ParseUint(name, 10, 32); err == nil {
 		return "arg" + name
 	}
-	if token.IsKeyword(name) || predeclared[name] || reservedLocal[name] {
+	if isReservedGoName(name) {
 		return name + "_"
 	}
 	return name
 }
 
+// assignParamNames allocates a unique, non-reserved Go identifier for
+// each parameter of a single message. Parameters whose source names are
+// already valid unreserved Go identifiers keep them; rewritten
+// parameters take their default Go name when free, else the first free
+// numbered variant (type_2, arg0_2, ...).
+func assignParamNames(params []param) {
+	used := make(map[string]bool, len(params))
+	for i := range params {
+		base := goName(params[i].name)
+		if base == params[i].name && !used[base] {
+			params[i].goIdent = base
+			used[base] = true
+		}
+	}
+	for i := range params {
+		if params[i].goIdent != "" {
+			continue
+		}
+		base := goName(params[i].name)
+		cand := base
+		sep := "_"
+		if strings.HasSuffix(base, "_") {
+			sep = ""
+		}
+		for n := 2; used[cand] || isReservedGoName(cand); n++ {
+			cand = base + sep + strconv.Itoa(n)
+		}
+		params[i].goIdent = cand
+		used[cand] = true
+	}
+}
+
+func (p param) ident() string {
+	if p.goIdent != "" {
+		return p.goIdent
+	}
+	return goName(p.name)
+}
+
 func signature(params []param) string {
 	var parts []string
 	for _, p := range params {
-		parts = append(parts, goName(p.name)+" "+p.typ)
+		parts = append(parts, p.ident()+" "+p.typ)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -765,7 +812,7 @@ func translationSignature(params []param) string {
 func names(params []param) []string {
 	var out []string
 	for _, p := range params {
-		out = append(out, goName(p.name))
+		out = append(out, p.ident())
 	}
 	return out
 }
@@ -773,7 +820,7 @@ func names(params []param) []string {
 func arguments(params []param) string {
 	var parts []string
 	for _, p := range params {
-		parts = append(parts, goName(p.name))
+		parts = append(parts, p.ident())
 	}
 	return strings.Join(parts, ", ")
 }
