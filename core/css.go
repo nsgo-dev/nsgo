@@ -156,8 +156,8 @@ func cssAmount(s string) (float32, bool) {
 	return float32(f), ok
 }
 
-func cssColor(s string) (Color, bool) {
-	c, err := ParseColor(s)
+func cssColor(s string) (ColorValue, bool) {
+	c, err := ParseColorValue(s)
 	return c, err == nil
 }
 
@@ -180,7 +180,7 @@ func cssShadows(s string) ([]BoxShadow, bool) {
 
 // cssShadow reads [inset] <x> <y> [<blur> [<spread>]] [<color>].
 func cssShadow(s string) (BoxShadow, bool) {
-	sh := BoxShadow{Color: CurrentColor}
+	sh := BoxShadow{DeferredColor: CurrentColor}
 	var lengths []Points
 	colorSeen := false
 	for _, w := range words(s) {
@@ -189,7 +189,7 @@ func cssShadow(s string) (BoxShadow, bool) {
 		} else if l, ok := cssLength(w); ok {
 			lengths = append(lengths, l)
 		} else if c, ok := cssColor(w); ok && !colorSeen {
-			sh.Color, colorSeen = c, true
+			sh.Color, sh.DeferredColor, colorSeen = c.Color, c.Deferred, true
 		} else {
 			return sh, false
 		}
@@ -303,14 +303,14 @@ func cssGradient(s string) (Gradient, bool) {
 		}
 		modern = modern || !legacyColor(w[0])
 		if len(w) == 1 {
-			g.Stops = append(g.Stops, ColorStop{Color: c})
+			g.Stops = append(g.Stops, ColorStop{Color: c.Color, DeferredColor: c.Deferred})
 		}
 		for _, p := range w[1:] {
 			at, ok := stopPosition(p, g.Kind == GradientConic)
 			if !ok {
 				return g, false
 			}
-			g.Stops = append(g.Stops, ColorStop{Color: c, At: at})
+			g.Stops = append(g.Stops, ColorStop{Color: c.Color, DeferredColor: c.Deferred, At: at})
 		}
 	}
 	switch len(g.Stops) {
@@ -618,7 +618,7 @@ func cssFilter(s string) (Filter, bool) {
 		return HueRotate(d), ok
 	case "drop-shadow":
 		sh, ok := cssShadow(a)
-		return DropShadow(sh.Offset, sh.Blur, sh.Color), ok
+		return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: sh.Offset, Blur: sh.Blur, Color: sh.Color, DeferredColor: sh.DeferredColor}}, ok
 	}
 	return Filter{}, false
 }

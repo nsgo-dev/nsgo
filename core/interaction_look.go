@@ -88,6 +88,16 @@ func diffVisualPatch(restStyle Style, stateStyle *Style, restVS driver.ViewStyle
 		Transform:    stateStyle.Transform,
 		Transforms:   stateStyle.Transforms,
 	}
+	if dc := stateStyle.DeferredColors; dc != nil {
+		vdc := DeferredColors{
+			Background:   dc.Background,
+			BorderColor:  dc.BorderColor,
+			BorderColors: dc.BorderColors,
+		}
+		if !vdc.isZero() {
+			visual.DeferredColors = &vdc
+		}
+	}
 	if !sameStyle(stateStyle, &visual) {
 		return nil
 	}

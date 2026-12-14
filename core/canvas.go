@@ -2,7 +2,6 @@ package core
 
 import (
 	"image"
-	"reflect"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -219,22 +218,38 @@ type canvasPaintKey struct {
 // paints.
 func (t *Tree) resolvePaint(n *node, inherited *textFields) {
 	cn := n.canvas
-	bg := n.style.Background
-	if bg == CurrentColor {
-		bg = n.color
+	bg := n.style.resolveBackground(n.color)
+	grads := n.style.Gradients
+	if len(grads) > 0 {
+		var resolved []Gradient
+		for i := range grads {
+			g := currentStops(grads[i], n.color)
+			if resolved != nil {
+				resolved[i] = g
+			} else if !gradientEqual(g, grads[i]) {
+				resolved = slices.Clone(grads)
+				resolved[i] = g
+			}
+		}
+		if resolved != nil {
+			grads = resolved
+		}
 	}
 	k := canvasPaintKey{inherited.Fill, inherited.Stroke, inherited.StrokeWidth, inherited.StrokeDash, n.color, bg}
-	if k == cn.paintKey && slices.EqualFunc(n.style.Gradients, cn.paint.Gradients, sameGradient) {
+	if k.fill.Equal(cn.paintKey.fill) && k.stroke.Equal(cn.paintKey.stroke) &&
+		k.width == cn.paintKey.width && k.dash == cn.paintKey.dash &&
+		k.color == cn.paintKey.color && k.background == cn.paintKey.background &&
+		slices.EqualFunc(grads, cn.paint.Gradients, sameGradient) {
 		return
 	}
 	cn.paintKey, cn.paint, cn.color = k, inherited.paint(), n.color
-	cn.paint.Background, cn.paint.Gradients = bg, n.style.Gradients
+	cn.paint.Background, cn.paint.Gradients = bg, grads
 	if cn.drawing != nil && len(cn.drawing.ViewPaints) > 0 {
 		cn.fresh = true
 	}
 }
 
-func sameGradient(a, b Gradient) bool { return reflect.DeepEqual(a, b) }
+func sameGradient(a, b Gradient) bool { return gradientEqual(a, b) }
 
 func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 	t.enableCanvas()

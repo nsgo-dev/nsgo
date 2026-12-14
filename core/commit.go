@@ -668,7 +668,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			n.ink = nil
 		}
 		inherited = n.style.inherit(inherited)
-		if n.style.Color != 0 {
+		if n.style.Color != 0 || (n.style.DeferredColors != nil && n.style.DeferredColors.Color.IsSet() && !n.style.DeferredColors.Color.IsCurrentColor()) {
 			inherited.paletteColor = false
 			inheritedPS = nil
 		}
@@ -760,9 +760,10 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				sel = SelectableOff
 			}
 		}
-		if n.props.SelectionColor != inherited.SelectionColor || n.props.Selectable != sel {
+		selColor := inherited.resolveSelectionColor()
+		if n.props.SelectionColor != selColor || n.props.Selectable != sel {
 			p := n.ownProps()
-			p.SelectionColor = inherited.SelectionColor
+			p.SelectionColor = selColor
 			p.Selectable = sel
 			n.flags |= flagPartsDirty
 		}
@@ -826,7 +827,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 					spanStyle.Align = sidedAlign(spanStyle.Align, ts.RTL)
 					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Cursor: sp.style.Cursor, Link: sp.press != nil,
 						Background: driver.TextBackground{
-							Color: currentIn(sp.style.Background, spanStyle.Color), Radius: sp.style.CornerRadius,
+							Color: sp.style.resolveBackground(spanStyle.Color), Radius: sp.style.CornerRadius,
 							Top: sp.style.BackgroundInsetTop, Bottom: sp.style.BackgroundInsetBottom,
 						}}
 					if o := sp.style.Opacity.Value(); o < 1 {
@@ -866,12 +867,10 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		}
 	case n.input != nil:
 		in := n.input
-		in.config.PlaceholderColor, in.config.SelectionColor = inherited.PlaceholderColor, inherited.SelectionColor
-		in.config.CaretColor, in.config.AccentColor = n.style.CaretColor, in.themeCaret
-		cc := func(c *Color) { *c = currentIn(*c, inherited.Color) }
-		cc(&in.config.PlaceholderColor)
-		cc(&in.config.SelectionColor)
-		cc(&in.config.CaretColor)
+		in.config.PlaceholderColor = inherited.resolvePlaceholderColor()
+		in.config.SelectionColor = inherited.resolveSelectionColor()
+		in.config.CaretColor = n.style.resolveCaretColor(inherited.Color)
+		in.config.AccentColor = in.themeCaret
 		if in.config.SelectionColor == 0 {
 			in.config.SelectionColor = in.themeSelection
 			if in.config.CaretColor == 0 {

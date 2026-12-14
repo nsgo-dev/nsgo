@@ -1848,6 +1848,7 @@ func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
 				n.style.Animated == nil && n.style.GroupStyle == nil &&
 				n.base.GroupStyle == nil && n.dyn.GroupStyle == nil &&
 				!n.base.hasStateStyles() && !n.dyn.hasStateStyles() &&
+				n.style.DeferredColors == nil && t.sscratch.DeferredColors == nil && !n.style.hasDeferredEffects() &&
 				n.style.Color != 0 && t.sscratch.Color != 0 {
 				savedColor := t.sscratch.Color
 				t.sscratch.Color = n.dyn.Color

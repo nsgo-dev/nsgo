@@ -2,6 +2,7 @@ package driver
 
 import (
 	"cmp"
+	"hash/maphash"
 	"maps"
 	"math"
 	"slices"
@@ -1855,8 +1856,9 @@ func (d *Drawing) Node(n CanvasNode) *Drawing {
 // color, nothing or the text color. The zero Paint is unset, so the
 // property inherits.
 type Paint struct {
-	kind  viewPaintKind
-	color Color
+	kind     viewPaintKind
+	color    Color
+	deferred DeferredColor
 }
 
 type viewPaintKind uint8
@@ -1866,6 +1868,7 @@ const (
 	noPaint
 	currentPaint
 	colorPaint
+	deferredPaint
 )
 
 var (
@@ -1878,8 +1881,44 @@ var (
 // PaintColor paints with c.
 func PaintColor(c Color) Paint { return Paint{kind: colorPaint, color: c} }
 
+// PaintDeferred paints with d, resolved against the view's text color.
+func PaintDeferred(d DeferredColor) Paint {
+	if !d.IsSet() {
+		return Paint{}
+	}
+	if d.IsCurrentColor() {
+		return PaintCurrentColor
+	}
+	return Paint{kind: deferredPaint, deferred: d}
+}
+
 // IsSet reports whether p is set.
 func (p Paint) IsSet() bool { return p.kind != unsetPaint }
+
+// Equal reports whether p and o describe the same paint.
+func (p Paint) Equal(o Paint) bool {
+	if p.kind != o.kind {
+		return false
+	}
+	switch p.kind {
+	case colorPaint:
+		return p.color == o.color
+	case deferredPaint:
+		return p.deferred.Equal(o.deferred)
+	}
+	return true
+}
+
+// WriteHash writes a structural hash of p into h.
+func (p Paint) WriteHash(h *maphash.Hash) {
+	maphash.WriteComparable(h, p.kind)
+	switch p.kind {
+	case colorPaint:
+		maphash.WriteComparable(h, p.color)
+	case deferredPaint:
+		p.deferred.WriteHash(h)
+	}
+}
 
 // Color returns the color p paints with, current being the text color;
 // nothing is transparent.
@@ -1889,6 +1928,8 @@ func (p Paint) Color(current Color) Color {
 		return current
 	case colorPaint:
 		return p.color
+	case deferredPaint:
+		return p.deferred.Resolve(current)
 	}
 	return 0
 }

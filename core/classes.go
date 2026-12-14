@@ -373,13 +373,29 @@ func (n *node) withClasses(style Style) Style {
 func mergeStyles(a, b Style) Style {
 	out := a.Merge(b)
 	out.Margin, out.Padding, out.Borders = sides(a.Margin, b.Margin), sides(a.Padding, b.Padding), sides(a.Borders, b.Borders)
-	for _, c := range []struct{ dst, x, y *Color }{
-		{&out.BorderColors.Top, &a.BorderColors.Top, &b.BorderColors.Top},
-		{&out.BorderColors.Right, &a.BorderColors.Right, &b.BorderColors.Right},
-		{&out.BorderColors.Bottom, &a.BorderColors.Bottom, &b.BorderColors.Bottom},
-		{&out.BorderColors.Left, &a.BorderColors.Left, &b.BorderColors.Left},
-	} {
-		*c.dst = cmpOr(*c.y, *c.x)
+	if a.DeferredColors == nil && b.DeferredColors == nil {
+		for _, c := range []struct{ dst, x, y *Color }{
+			{&out.BorderColors.Top, &a.BorderColors.Top, &b.BorderColors.Top},
+			{&out.BorderColors.Right, &a.BorderColors.Right, &b.BorderColors.Right},
+			{&out.BorderColors.Bottom, &a.BorderColors.Bottom, &b.BorderColors.Bottom},
+			{&out.BorderColors.Left, &a.BorderColors.Left, &b.BorderColors.Left},
+		} {
+			*c.dst = cmpOr(*c.y, *c.x)
+		}
+	} else {
+		adc, bdc := a.deferred(), b.deferred()
+		outDC := out.deferred()
+		out.BorderColors = a.BorderColors
+		outDC.BorderColors = adc.BorderColors
+		mergeColorField(&out.BorderColors.Top, &outDC.BorderColors.Top, b.BorderColors.Top, bdc.BorderColors.Top)
+		mergeColorField(&out.BorderColors.Right, &outDC.BorderColors.Right, b.BorderColors.Right, bdc.BorderColors.Right)
+		mergeColorField(&out.BorderColors.Bottom, &outDC.BorderColors.Bottom, b.BorderColors.Bottom, bdc.BorderColors.Bottom)
+		mergeColorField(&out.BorderColors.Left, &outDC.BorderColors.Left, b.BorderColors.Left, bdc.BorderColors.Left)
+		if outDC.isZero() {
+			out.DeferredColors = nil
+		} else {
+			out.DeferredColors = &outDC
+		}
 	}
 	if b.CornerRadii != (Corners{}) && a.CornerRadii != (Corners{}) {
 		out.CornerRadii = Corners{TopLeft: cmpOr(b.CornerRadii.TopLeft, a.CornerRadii.TopLeft),

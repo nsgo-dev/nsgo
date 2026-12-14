@@ -2,52 +2,67 @@ package driver
 
 import (
 	"fmt"
+	"hash/maphash"
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 )
 
-// parseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), a CSS
-// color name or transparent. A malformed hex color is an error; anything
-// else it does not read reports ok false.
+// parseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), oklab(),
+// oklch(), a concrete color-mix(), a CSS color name or transparent. A
+// malformed hex color is an error; anything else it does not read reports
+// ok false.
 func parseSVGColor(v string) (c Color, ok bool, err error) {
+	cv, ok, err := parseColorValue(v, false)
+	if err != nil || !ok || cv.IsDeferred() {
+		return 0, false, err
+	}
+	return cv.Color, true, nil
+}
+
+func parseColorValue(v string, allowCurrent bool) (cv ColorValue, ok bool, err error) {
 	v = strings.TrimSpace(v)
+	if allowCurrent && strings.EqualFold(v, "currentColor") {
+		return ColorValue{Deferred: CurrentColor}, true, nil
+	}
 	if strings.HasPrefix(v, "#") {
 		c, err := parseSVGHex(v[1:])
-		return c, err == nil, err
+		return ColorValue{Color: c}, err == nil, err
 	}
 	lower := strings.ToLower(v)
 	if open := strings.IndexByte(lower, '('); open > 0 && strings.HasSuffix(lower, ")") && strings.TrimSpace(lower[:open]) == "color-mix" {
-		return cssColorMix(lower[open+1 : len(lower)-1])
+		return cssColorMix(lower[open+1:len(lower)-1], allowCurrent)
 	}
 	if open := strings.IndexByte(lower, '('); open > 0 && strings.HasSuffix(lower, ")") {
 		args := strings.FieldsFunc(lower[open+1:len(lower)-1], func(r rune) bool {
 			return r == ',' || r == '/' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
 		})
+		var c Color
 		switch strings.TrimSpace(lower[:open]) {
 		case "rgb", "rgba":
-			return cssRGB(args)
+			c, ok, err = cssRGB(args)
 		case "hsl", "hsla":
-			return cssHSL(args)
+			c, ok, err = cssHSL(args)
 		case "oklab":
-			return cssOklab(args, ColorSpaceOklab)
+			c, ok, err = cssOklab(args, ColorSpaceOklab)
 		case "oklch":
-			return cssOklab(args, ColorSpaceOklch)
+			c, ok, err = cssOklab(args, ColorSpaceOklch)
+		default:
+			return ColorValue{}, false, nil
 		}
-		return 0, false, nil
+		return ColorValue{Color: c}, ok, err
 	}
 	if lower == "transparent" {
-		return 0, true, nil
+		return ColorValue{}, true, nil
 	}
 	if i := strings.Index(cssColorNames, " "+lower+":"); i >= 0 {
 		hex := cssColorNames[i+len(lower)+2:]
 		n, err := strconv.ParseUint(hex[:6], 16, 32)
 		if err == nil {
-			return RGB(uint32(n)), true, nil
+			return ColorValue{Color: RGB(uint32(n))}, true, nil
 		}
 	}
-	return 0, false, nil
+	return ColorValue{}, false, nil
 }
 
 func parseSVGHex(h string) (Color, error) {
@@ -201,15 +216,37 @@ const cssColorNames = " aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamar
 	" thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3 white:ffffff" +
 	" whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32"
 
-// ParseColor reads a CSS color: hex, rgb(), rgba(), hsl(), hsla(), a
-// color name, transparent or currentColor, which is CurrentColor, as is
-// a color-mix() of it a mark ResolveCurrent reads.
+// ParseColor reads a concrete CSS color into a literal 32-bit RGBA Color:
+// hex, rgb(), rgba(), hsl(), hsla(), oklab(), oklch(), a concrete
+// color-mix(), a CSS color name or transparent. Colors that depend on
+// currentColor return an error; use ParseColorValue to read them as a
+// DeferredColor.
 func ParseColor(s string) (Color, error) {
-	c, ok, err := parseCSSColor(s)
-	if err == nil && !ok {
-		err = fmt.Errorf("driver: %q is no CSS color", s)
+	cv, ok, err := parseColorValue(s, true)
+	if err != nil {
+		return 0, err
 	}
-	return c, err
+	if !ok {
+		return 0, fmt.Errorf("driver: %q is no CSS color", s)
+	}
+	if cv.IsDeferred() {
+		return 0, fmt.Errorf("driver: %q depends on currentColor", s)
+	}
+	return cv.Color, nil
+}
+
+// ParseColorValue reads a CSS color, returning either a literal 32-bit
+// RGBA Color or a self-contained DeferredColor for currentColor and
+// color-mix() expressions referencing currentColor.
+func ParseColorValue(s string) (ColorValue, error) {
+	cv, ok, err := parseColorValue(s, true)
+	if err != nil {
+		return ColorValue{}, err
+	}
+	if !ok {
+		return ColorValue{}, fmt.Errorf("driver: %q is no CSS color", s)
+	}
+	return cv, nil
 }
 
 // cssOklab reads oklab(L a b [/ alpha]) or oklch(L C H [/ alpha]): L a
@@ -253,7 +290,7 @@ func cssOklab(args []string, space ColorSpace) (Color, bool, error) {
 
 // cssColorMix reads color-mix()'s arguments: "in <space>, <color> [p%],
 // <color> [p%]", as CSS Color 5 mixes them.
-func cssColorMix(args string) (Color, bool, error) {
+func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 	var parts []string
 	depth, start := 0, 0
 	for i, c := range args {
@@ -271,36 +308,39 @@ func cssColorMix(args string) (Color, bool, error) {
 	}
 	parts = append(parts, strings.TrimSpace(args[start:]))
 	if len(parts) != 3 || !strings.HasPrefix(parts[0], "in ") {
-		return 0, false, nil
+		return ColorValue{}, false, nil
 	}
 	method := strings.Fields(parts[0])
+	if len(method) < 2 {
+		return ColorValue{}, false, nil
+	}
 	space := map[string]ColorSpace{"srgb": ColorSpaceSRGB, "srgb-linear": ColorSpaceLinearSRGB,
 		"oklab": ColorSpaceOklab, "oklch": ColorSpaceOklch, "xyz": ColorSpaceLinearSRGB,
 		"xyz-d65": ColorSpaceLinearSRGB, "hsl": ColorSpaceSRGB, "hwb": ColorSpaceSRGB, "lab": ColorSpaceOklab,
 		"lch": ColorSpaceOklch}
 	sp, ok := space[method[1]]
 	if !ok {
-		return 0, false, nil
+		return ColorValue{}, false, nil
 	}
-	read := func(p string) (Color, float64, bool, bool) {
+	read := func(p string) (ColorValue, float64, bool, bool) {
 		pct, has := 0.0, false
 		if i := strings.LastIndexByte(p, ' '); i > 0 && strings.HasSuffix(p, "%") && !strings.HasSuffix(p, ")") {
 			n, err := strconv.ParseFloat(strings.TrimSuffix(p[i+1:], "%"), 64)
 			if err != nil {
-				return 0, 0, false, false
+				return ColorValue{}, 0, false, false
 			}
 			pct, has, p = n/100, true, strings.TrimSpace(p[:i])
 		}
-		c, ok, err := parseCSSColor(p)
+		cv, ok, err := parseColorValue(p, allowCurrent)
 		if err != nil || !ok {
-			return 0, 0, false, false
+			return ColorValue{}, 0, false, false
 		}
-		return c, pct, has, true
+		return cv, pct, has, true
 	}
 	c1, p1, has1, ok1 := read(parts[1])
 	c2, p2, has2, ok2 := read(parts[2])
 	if !ok1 || !ok2 {
-		return 0, false, nil
+		return ColorValue{}, false, nil
 	}
 	switch {
 	case !has1 && !has2:
@@ -312,101 +352,188 @@ func cssColorMix(args string) (Color, bool, error) {
 	}
 	sum := p1 + p2
 	if sum <= 0 {
-		return 0, false, nil
+		return ColorValue{}, false, nil
 	}
-	m := colorMix{a: c1, b: c2, t: float32(p2 / sum), scale: float32(min(sum, 1)), space: sp}
-	if hasCurrent(c1) || hasCurrent(c2) {
-		return m.mark(), true, nil
+	t := float32(p2 / sum)
+	scale := float32(min(sum, 1))
+	if c1.IsDeferred() || c2.IsDeferred() {
+		return ColorValue{Deferred: DeferredColor{expr: &deferredColor{
+			kind:  deferredMix,
+			a:     c1,
+			b:     c2,
+			t:     t,
+			scale: scale,
+			space: sp,
+		}}}, true, nil
 	}
-	return m.color(), true, nil
+	return ColorValue{Color: mixScaled(c1.Color, c2.Color, t, scale, sp)}, true, nil
 }
 
-// parseCSSColor is parseSVGColor with currentColor, which SVG's paints
-// read themselves.
-func parseCSSColor(s string) (Color, bool, error) {
-	if strings.EqualFold(strings.TrimSpace(s), "currentColor") {
-		return CurrentColor, true, nil
-	}
-	return parseSVGColor(s)
+// DeferredColor is an immutable, self-contained CSS color expression whose
+// RGBA value depends on the view's inherited text color (CSS currentColor):
+// CurrentColor itself, an alpha-scaled form (such as Tailwind's
+// bg-current/50), or a color-mix() tree referencing currentColor. Its zero
+// value is unset.
+type DeferredColor struct {
+	expr *deferredColor
 }
 
-// CurrentColor, in a style's colors other than the text color itself, is the text color the view has: its own, else the one it inherits, else the engine's default text color, as CSS's currentColor. It never draws as itself.
-const CurrentColor Color = 0x00000001
+type deferredColorKind uint8
 
-// A color-mix() of currentColor waits for the text color as a mark: a
-// color with no alpha, which draws nothing and so is free, in the range
-// of mixMark, holding its index in currentMixes.
 const (
-	mixMark Color = 0x7f000000
-	mixMask Color = 0xff0000ff
+	deferredCurrent deferredColorKind = iota + 1
+	deferredAlpha
+	deferredMix
 )
 
-// colorMix is a color-mix(): b at t over a, its alpha scaled by scale,
-// as percentages that add to less than 100% do.
-type colorMix struct {
-	a, b     Color
-	t, scale float32
-	space    ColorSpace
+type deferredColor struct {
+	kind  deferredColorKind
+	a, b  ColorValue
+	t     float32
+	scale float32
+	space ColorSpace
 }
 
-func (m colorMix) color() Color {
-	c := MixColors(m.a, m.b, m.t, m.space)
-	if m.scale >= 1 {
+// ColorValue is either a literal 32-bit RGBA Color or a DeferredColor
+// resolved against the view's text color. Its zero value is unset.
+type ColorValue struct {
+	Color    Color
+	Deferred DeferredColor
+}
+
+// CurrentColor is the CSS currentColor expression: the text color the view
+// has (its own, else inherited, else its subtree's Palette.Text). It is
+// carried separately from literal 32-bit RGBA Color values.
+var CurrentColor = DeferredColor{expr: &deferredColor{kind: deferredCurrent}}
+
+// IsSet reports whether d carries a deferred color expression.
+func (d DeferredColor) IsSet() bool { return d.expr != nil }
+
+// IsCurrentColor reports whether d is plain CSS currentColor without alpha
+// scaling or color-mix().
+func (d DeferredColor) IsCurrentColor() bool {
+	return d.expr != nil && d.expr.kind == deferredCurrent
+}
+
+// WithAlpha returns d with its resolved alpha multiplied by alpha (0 to 1).
+func (d DeferredColor) WithAlpha(alpha float32) DeferredColor {
+	if d.expr == nil || alpha >= 1 {
+		return d
+	}
+	if alpha < 0 || alpha != alpha {
+		alpha = 0
+	}
+	if d.expr.kind == deferredAlpha {
+		return DeferredColor{expr: &deferredColor{
+			kind:  deferredAlpha,
+			a:     d.expr.a,
+			scale: d.expr.scale * alpha,
+		}}
+	}
+	return DeferredColor{expr: &deferredColor{
+		kind:  deferredAlpha,
+		a:     ColorValue{Deferred: d},
+		scale: alpha,
+	}}
+}
+
+// Resolve evaluates d against text color current and returns the literal
+// 32-bit RGBA Color.
+func (d DeferredColor) Resolve(current Color) Color {
+	if d.expr == nil {
+		return 0
+	}
+	switch d.expr.kind {
+	case deferredCurrent:
+		return current
+	case deferredAlpha:
+		return fadeColor(d.expr.a.Resolve(current), d.expr.scale)
+	case deferredMix:
+		a, b := d.expr.a.Resolve(current), d.expr.b.Resolve(current)
+		return mixScaled(a, b, d.expr.t, d.expr.scale, d.expr.space)
+	}
+	return 0
+}
+
+// Equal reports whether d and o represent the same deferred color expression.
+func (d DeferredColor) Equal(o DeferredColor) bool {
+	if d.expr == o.expr {
+		return true
+	}
+	if d.expr == nil || o.expr == nil {
+		return false
+	}
+	a, b := d.expr, o.expr
+	if a.kind != b.kind || a.t != b.t || a.scale != b.scale || a.space != b.space {
+		return false
+	}
+	return a.a.Equal(b.a) && a.b.Equal(b.b)
+}
+
+// WriteHash writes a structural hash of d into h.
+func (d DeferredColor) WriteHash(h *maphash.Hash) {
+	if d.expr == nil {
+		h.WriteByte(0)
+		return
+	}
+	h.WriteByte(1)
+	maphash.WriteComparable(h, d.expr.kind)
+	maphash.WriteComparable(h, d.expr.t)
+	maphash.WriteComparable(h, d.expr.scale)
+	maphash.WriteComparable(h, d.expr.space)
+	d.expr.a.WriteHash(h)
+	d.expr.b.WriteHash(h)
+}
+
+// IsSet reports whether v holds either a deferred color or a non-zero literal color.
+func (v ColorValue) IsSet() bool { return v.Deferred.IsSet() || v.Color != 0 }
+
+// IsDeferred reports whether v carries a deferred color expression.
+func (v ColorValue) IsDeferred() bool { return v.Deferred.IsSet() }
+
+// Resolve returns v's concrete 32-bit RGBA Color for text color current.
+func (v ColorValue) Resolve(current Color) Color {
+	if v.Deferred.IsSet() {
+		return v.Deferred.Resolve(current)
+	}
+	return v.Color
+}
+
+// Equal reports whether v and o represent the same color value.
+func (v ColorValue) Equal(o ColorValue) bool {
+	if v.Deferred.IsSet() || o.Deferred.IsSet() {
+		return v.Deferred.Equal(o.Deferred)
+	}
+	return v.Color == o.Color
+}
+
+// WriteHash writes a structural hash of v into h.
+func (v ColorValue) WriteHash(h *maphash.Hash) {
+	if v.Deferred.IsSet() {
+		h.WriteByte(2)
+		v.Deferred.WriteHash(h)
+		return
+	}
+	h.WriteByte(1)
+	maphash.WriteComparable(h, v.Color)
+}
+
+func mixScaled(a, b Color, t, scale float32, space ColorSpace) Color {
+	c := MixColors(a, b, t, space)
+	if scale >= 1 {
 		return c
 	}
-	r, g, b, a := c.Components()
-	return packColor([4]float64{r, g, b, a * float64(m.scale)})
+	r, g, bl, al := c.Components()
+	return packColor([4]float64{r, g, bl, al * float64(scale)})
 }
 
-var currentMixes struct {
-	sync.RWMutex
-	list  []colorMix
-	index map[colorMix]int
-}
-
-// mark returns m's mark, the same for the same mix. Apps that write
-// more mixes than a mark holds get transparent for the rest.
-func (m colorMix) mark() Color {
-	mixes := &currentMixes
-	mixes.Lock()
-	defer mixes.Unlock()
-	i, ok := mixes.index[m]
-	if !ok {
-		if len(mixes.list) >= 1<<16 {
-			return 0
-		}
-		if mixes.index == nil {
-			mixes.index = map[colorMix]int{}
-		}
-		i = len(mixes.list)
-		mixes.list = append(mixes.list, m)
-		mixes.index[m] = i
-	}
-	return mixMark | Color(i)<<8
-}
-
-func isCurrentMix(c Color) bool { return c&mixMask == mixMark }
-
-func hasCurrent(c Color) bool { return c == CurrentColor || isCurrentMix(c) }
-
-// ResolveCurrent returns c with CurrentColor, or the marks of its mixes,
-// replaced by color.
-func ResolveCurrent(c, color Color) Color {
-	switch {
-	case c == CurrentColor:
-		return color
-	case !isCurrentMix(c):
+func fadeColor(c Color, a float32) Color {
+	if a >= 1 {
 		return c
 	}
-	mixes := &currentMixes
-	mixes.RLock()
-	i := int(c >> 8 & 0xffff)
-	if i >= len(mixes.list) {
-		mixes.RUnlock()
-		return c
+	if a < 0 {
+		a = 0
 	}
-	m := mixes.list[i]
-	mixes.RUnlock()
-	m.a, m.b = ResolveCurrent(m.a, color), ResolveCurrent(m.b, color)
-	return m.color()
+	alpha := float32(c&0xff) * a
+	return c&^0xff | Color(alpha+0.5)
 }

@@ -28,6 +28,12 @@ type (
 	ColorSpace = driver.ColorSpace
 	// ColorStop is a color at a place along a gradient.
 	ColorStop = driver.ColorStop
+	// DeferredColor is a CSS color expression resolved against a view's
+	// inherited text color (CSS currentColor), carried separately from
+	// literal 32-bit RGBA Color values.
+	DeferredColor = driver.DeferredColor
+	// ColorValue is either a literal 32-bit RGBA Color or a DeferredColor.
+	ColorValue = driver.ColorValue
 	// Filter is one of CSS's filter functions; Blur, Brightness and the
 	// other constructors make them.
 	Filter = driver.Filter
@@ -168,8 +174,11 @@ var (
 // flex item keeps its content's size, where an unset minimum is 0.
 var AutoMinimum = driver.AutoMinimum
 
-// CurrentColor, in a style's colors other than Color, is the text color the view has: its own, else the one it inherits, else its subtree's Palette.Text, as CSS's currentColor. It is the one color value set aside: it never draws as itself.
-const CurrentColor = driver.CurrentColor
+// CurrentColor is the CSS currentColor expression: the text color the view
+// has (its own, else inherited, else its subtree's Palette.Text). Carry it in
+// Style.DeferredColors, BoxShadow.DeferredColor or ColorStop.DeferredColor so
+// it never aliases a literal 32-bit RGBA Color.
+var CurrentColor = driver.CurrentColor
 
 // Transparent is a color that draws nothing but, unlike 0, is set: a
 // border Transparent colors draws none, where one left 0 draws in the

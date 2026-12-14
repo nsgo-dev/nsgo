@@ -332,10 +332,13 @@ func corners(points []point, weights []float64, bend func(a, control, b point, w
 	}
 }
 
-// ink is what the edge canvas paints a part with: color at alpha, where color core.CurrentColor is the canvas's text color, which it takes from its view (Drawing.FillFromView) as a recorded color cannot.
+// ink is what the edge canvas paints a part with: color at alpha, or the
+// canvas's text color when current is true, which it takes from its view
+// (Drawing.FillFromView) as a recorded color cannot.
 type ink struct {
-	color core.Color
-	alpha float32
+	color   core.Color
+	current bool
+	alpha   float32
 }
 
 // inks are a Look's colors as the edge canvas paints them.
@@ -345,7 +348,7 @@ type inks struct {
 
 // faded returns k with its opacity scaled by f.
 func (k ink) faded(f float32) ink {
-	if k.color == core.CurrentColor {
+	if k.current {
 		k.alpha *= f
 	} else {
 		k.color = k.color.Faded(f)
@@ -356,7 +359,7 @@ func (k ink) faded(f float32) ink {
 // fill and stroke make k the paint of the fills or strokes that follow; each sets the drawing's alpha, which a current color fades by.
 func (k ink) fill(d *core.Drawing) {
 	d.SetAlpha(k.alpha)
-	if k.color == core.CurrentColor {
+	if k.current {
 		d.FillFromView(core.PaintCurrentColor)
 	} else {
 		d.SetFillColor(k.color)
@@ -365,7 +368,7 @@ func (k ink) fill(d *core.Drawing) {
 
 func (k ink) stroke(d *core.Drawing) {
 	d.SetAlpha(k.alpha)
-	if k.color == core.CurrentColor {
+	if k.current {
 		d.StrokeFromView(core.PaintCurrentColor)
 	} else {
 		d.SetStrokeColor(k.color)

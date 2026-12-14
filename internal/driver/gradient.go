@@ -1,6 +1,9 @@
 package driver
 
-import "math"
+import (
+	"hash/maphash"
+	"math"
+)
 
 // Gradient is a gradient image, as CSS's linear-gradient(),
 // radial-gradient() and conic-gradient() and their repeating forms. A
@@ -85,7 +88,22 @@ const (
 // auto At, the zero value, spreads the stop evenly between its neighbors.
 type ColorStop struct {
 	Color Color
-	At    Length
+	// DeferredColor, when set, overrides Color and resolves against the
+	// view's text color before Paint turns the gradient into a GradientPaint.
+	DeferredColor DeferredColor
+	At            Length
+}
+
+// Equal reports whether s and o describe the same color stop.
+func (s ColorStop) Equal(o ColorStop) bool {
+	return s.Color == o.Color && s.At == o.At && s.DeferredColor.Equal(o.DeferredColor)
+}
+
+// WriteHash writes a structural hash of s into h.
+func (s ColorStop) WriteHash(h *maphash.Hash) {
+	maphash.WriteComparable(h, s.Color)
+	maphash.WriteComparable(h, s.At)
+	s.DeferredColor.WriteHash(h)
 }
 
 // GradientPaint is a gradient resolved against a box, what platforms

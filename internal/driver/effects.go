@@ -45,7 +45,27 @@ type BoxShadow struct {
 	Blur   Points
 	Spread Points
 	Color  Color
-	Inset  bool
+	// DeferredColor, when set, overrides Color and resolves against the
+	// view's text color during style resolution. Backends only see
+	// resolved shadows with DeferredColor unset.
+	DeferredColor DeferredColor
+	Inset         bool
+}
+
+// Equal reports whether s and o describe the same shadow.
+func (s BoxShadow) Equal(o BoxShadow) bool {
+	return s.Offset == o.Offset && s.Blur == o.Blur && s.Spread == o.Spread &&
+		s.Color == o.Color && s.Inset == o.Inset && s.DeferredColor.Equal(o.DeferredColor)
+}
+
+// WriteHash writes a structural hash of s into h.
+func (s BoxShadow) WriteHash(h *maphash.Hash) {
+	maphash.WriteComparable(h, s.Offset)
+	maphash.WriteComparable(h, s.Blur)
+	maphash.WriteComparable(h, s.Spread)
+	maphash.WriteComparable(h, s.Color)
+	maphash.WriteComparable(h, s.Inset)
+	s.DeferredColor.WriteHash(h)
 }
 
 // Ring returns the shadow Tailwind's ring utilities draw: a solid line
@@ -78,6 +98,18 @@ type Filter struct {
 	Amount float32
 	// Shadow is a drop shadow's offset, blur and color.
 	Shadow BoxShadow
+}
+
+// Equal reports whether f and o describe the same filter.
+func (f Filter) Equal(o Filter) bool {
+	return f.Kind == o.Kind && f.Amount == o.Amount && f.Shadow.Equal(o.Shadow)
+}
+
+// WriteHash writes a structural hash of f into h.
+func (f Filter) WriteHash(h *maphash.Hash) {
+	maphash.WriteComparable(h, f.Kind)
+	maphash.WriteComparable(h, f.Amount)
+	f.Shadow.WriteHash(h)
 }
 
 // FilterKind is which filter function a Filter is.
@@ -282,8 +314,9 @@ func (e *Effects) Equal(o *Effects) bool {
 	if e.Empty() || o.Empty() {
 		return e.Empty() && o.Empty()
 	}
-	return slices.Equal(e.Shadows, o.Shadows) && slices.Equal(e.Filters, o.Filters) &&
-		slices.Equal(e.BackdropFilters, o.BackdropFilters) && e.Mask.Equal(o.Mask) &&
+	return slices.EqualFunc(e.Shadows, o.Shadows, BoxShadow.Equal) &&
+		slices.EqualFunc(e.Filters, o.Filters, Filter.Equal) &&
+		slices.EqualFunc(e.BackdropFilters, o.BackdropFilters, Filter.Equal) && e.Mask.Equal(o.Mask) &&
 		slices.EqualFunc(e.Gradients, o.Gradients, func(a, b GradientPaint) bool { return a.Equal(&b) })
 }
 

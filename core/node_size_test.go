@@ -372,6 +372,8 @@ func setNonZero(t *testing.T, v reflect.Value) {
 			v.Set(reflect.ValueOf(Pt(1)))
 		case reflect.TypeFor[Opacity]():
 			v.Set(reflect.ValueOf(Alpha(0.5)))
+		case reflect.TypeFor[DeferredColor]():
+			v.Set(reflect.ValueOf(CurrentColor))
 		case reflect.TypeFor[FlexShrink]():
 			v.Set(reflect.ValueOf(NoShrink))
 		case reflect.TypeFor[GridPlacement]():

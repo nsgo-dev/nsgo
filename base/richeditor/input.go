@@ -80,8 +80,9 @@ func (v *rv) sinkView() core.Node {
 			v.geo.Get()
 			r, _ := v.CoordsAtPos(v.s.State().Selection.Head())
 			y := core.Points(r.Y) - v.scrollY.Get()
-			caret := v.looks.Get().Caret.Background
-			if caret == core.CurrentColor || caret&0xff == 0 {
+			caretStyle := v.looks.Get().Caret
+			caret := caretStyle.Background
+			if (caretStyle.DeferredColors != nil && caretStyle.DeferredColors.Background.IsSet()) || caret&0xff == 0 {
 				caret = 0
 			}
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(max(y, 0)), Width: core.Pt(1), Height: core.Pt(core.Points(max(r.Height, 1))),

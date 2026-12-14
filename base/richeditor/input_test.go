@@ -266,7 +266,13 @@ func TestSinkViewKeepsVisibleCaretColor(t *testing.T) {
 	})
 
 	t.Run("ignores CurrentColor and zero-alpha Caret background", func(t *testing.T) {
-		for _, bg := range []core.Color{core.CurrentColor, core.RGBA(0x1f6feb, 0)} {
+		for _, tc := range []struct {
+			name  string
+			style core.Style
+		}{
+			{"CurrentColor", core.Style{DeferredColors: &core.DeferredColors{Background: core.CurrentColor}}},
+			{"zero-alpha", core.Style{Background: core.RGBA(0x1f6feb, 0)}},
+		} {
 			s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: "hello\n"})
 			if err != nil {
 				t.Fatal(err)
@@ -276,7 +282,7 @@ func TestSinkViewKeepsVisibleCaretColor(t *testing.T) {
 				return View{
 					Editor: s,
 					Label:  "Composer",
-					Styles: Styles{Caret: core.Style{Background: bg}},
+					Styles: Styles{Caret: tc.style},
 					Style:  core.Style{Width: core.Pt(300), Height: core.Pt(100)},
 				}
 			}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
@@ -284,10 +290,10 @@ func TestSinkViewKeepsVisibleCaretColor(t *testing.T) {
 
 			sink := findSink(t, app)
 			if sink.Input.CaretColor != 0 {
-				t.Fatalf("bg=%08x: sink CaretColor = %08x, want 0", uint32(bg), uint32(sink.Input.CaretColor))
+				t.Fatalf("%s: sink CaretColor = %08x, want 0", tc.name, uint32(sink.Input.CaretColor))
 			}
 			if sink.Input.AccentColor != accent {
-				t.Fatalf("bg=%08x: sink AccentColor = %08x, want %08x", uint32(bg), uint32(sink.Input.AccentColor), uint32(accent))
+				t.Fatalf("%s: sink AccentColor = %08x, want %08x", tc.name, uint32(sink.Input.AccentColor), uint32(accent))
 			}
 		}
 	})

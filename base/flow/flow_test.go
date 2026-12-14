@@ -241,12 +241,12 @@ func edgeInks(t *testing.T, app *nsgotest.App) (strokes, fills, erases []ink) {
 		case driver.DrawComposite:
 			st.composite = op.Composite
 		case driver.DrawStrokeColor:
-			strokes = append(strokes, ink{op.Color, st.alpha})
+			strokes = append(strokes, ink{color: op.Color, alpha: st.alpha})
 		case driver.DrawFillColor:
 			if st.composite == driver.CompositeDestinationOut {
-				erases = append(erases, ink{op.Color, st.alpha})
+				erases = append(erases, ink{color: op.Color, alpha: st.alpha})
 			} else {
-				fills = append(fills, ink{op.Color, st.alpha})
+				fills = append(fills, ink{color: op.Color, alpha: st.alpha})
 			}
 		}
 	}

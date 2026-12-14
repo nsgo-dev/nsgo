@@ -20,7 +20,8 @@ func viewStyles(b *driver.MountBatch) map[NodeID]*driver.ViewStyle {
 func TestShapesResolve(t *testing.T) {
 	red, blue := RGB(0xff0000), RGB(0x0000ff)
 	s := Style{CornerRadii: Corners{TopLeft: 8, BottomRight: 4}, BorderCurve: BorderCurveContinuous,
-		BorderWidth: 2, BorderColor: CurrentColor, BorderStyle: BorderDashed, OutlineWidth: 2, OutlineOffset: 1}
+		BorderWidth: 2, BorderStyle: BorderDashed, OutlineWidth: 2, OutlineOffset: 1,
+		DeferredColors: &DeferredColors{BorderColor: CurrentColor}}
 	vs := s.viewStyle(Size{Width: 100, Height: 50}, blue, false)
 	if vs.Corners != (Corners{TopLeft: 8, BottomRight: 4}) || !vs.ContinuousCorners || vs.CornerRadius != 0 {
 		t.Errorf("corners = %+v, continuous %v", vs.Corners, vs.ContinuousCorners)
@@ -68,7 +69,7 @@ func TestEffectsKeepTheirPointerWhileEqual(t *testing.T) {
 		tint = NewSignal(cx, RGB(0xff0000))
 		return View{TestID: "box", StyleFunc: func() Style {
 			return Style{Width: Pt(width.Get()), Height: Pt(50), Background: tint.Get(),
-				Shadows:   []BoxShadow{{Blur: 8, Color: RGBA(0, 0.3)}, Ring(2, CurrentColor)},
+				Shadows:   []BoxShadow{{Blur: 8, Color: RGBA(0, 0.3)}, {Spread: 2, DeferredColor: CurrentColor}},
 				Gradients: []Gradient{LinearGradient(45, RGB(0xffffff), RGB(0x000000))}}
 		}}
 	})

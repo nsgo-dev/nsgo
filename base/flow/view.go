@@ -222,7 +222,7 @@ func (v *view) look() inks {
 	}
 	pick := func(c core.Color, alpha float32) ink {
 		if c == 0 {
-			return ink{color: core.CurrentColor, alpha: alpha}
+			return ink{current: true, alpha: alpha}
 		}
 		return ink{color: c, alpha: 1}
 	}
@@ -326,8 +326,8 @@ func (v *view) nodeBox(cx *core.Scope, snap *core.Memo[dataSnapshot], item func(
 					Left: core.Pt(-ringGap), Top: core.Pt(-ringGap), Right: core.Pt(-ringGap), Bottom: core.Pt(-ringGap)}),
 				StyleFunc: func() core.Style {
 					s := core.Style{}
-					if v.spec.RingStyle.BorderColor == 0 {
-						s.BorderColor = core.CurrentColor
+					if v.spec.RingStyle.BorderColor == 0 && (v.spec.RingStyle.DeferredColors == nil || !v.spec.RingStyle.DeferredColors.BorderColor.IsSet()) {
+						s.DeferredColors = &core.DeferredColors{BorderColor: core.CurrentColor}
 					}
 					if v.spec.RingStyleFunc != nil {
 						s = s.Merge(v.spec.RingStyleFunc())
