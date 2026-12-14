@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -28,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -51,8 +53,14 @@ public final class RecordingService extends Service {
     private static final long RESERVE = 8 << 20;
     private static final String PART = ".part";
 
-    // The app's one recording, from its start to the end of its file, the service running it, and the engine whose process connected last, which hears the terminal record of a recording whose process ended at once when its file finishes after that process connected; guarded by RecordingService.class, as is the journal (RecordingJournal) that keeps such records, and those of repaired files, until the app takes them.
+    /** Binary PCM chunk frame tag over Protocol.RECORDING_REPORT: [0x01][id:8 BE][int16le...]. */
+    private static final byte PCM_CHUNK_TAG = 0x01;
+    /** Maximum queued PCM chunks per live capture stream before head-dropping the oldest chunk. */
+    private static final int MAX_PCM_QUEUE = 8;
+
+    // The app's one recording or live PCM capture, from its start to its end, the service running it, and the engine whose process connected last, which hears the terminal record of a recording whose process ended at once when its file finishes after that process connected; guarded by RecordingService.class, as is the journal (RecordingJournal) that keeps such records, and those of repaired files, until the app takes them.
     private static Recorder current;
+    private static Capture currentCapture;
     private static RecordingService service;
     private static NsgoEngine heir;
     /** Keep owners until their senders have delivered every terminal report. */
@@ -74,9 +82,108 @@ public final class RecordingService extends Service {
         return context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** What the app's Go process hears as it connects and whenever RECORD_AUDIO may have changed: whether the app records and may. */
+    /** What the app's Go process hears as it connects and whenever RECORD_AUDIO or input devices change. */
     static byte[] state(Context context) {
-        return json(new Json().put("type", "state").put("supported", declared(context)).put("allowed", granted(context)));
+        return json(new Json()
+                .put("type", "state")
+                .put("supported", declared(context))
+                .put("allowed", granted(context))
+                .put("devices", inputDevicesJson(context)));
+    }
+
+    /** Enumerates user-selectable microphone sources from AudioManager. */
+    static List<AudioDeviceInfo> inputDevices(Context context) {
+        List<AudioDeviceInfo> out = new ArrayList<>();
+        if (context == null) return out;
+        AudioManager am = context.getSystemService(AudioManager.class);
+        if (am == null) return out;
+        AudioDeviceInfo[] all = am.getDevices(AudioManager.GET_DEVICES_INPUTS);
+        if (all == null) return out;
+        for (AudioDeviceInfo dev : all) {
+            if (dev == null || !dev.isSource()) continue;
+            int type = dev.getType();
+            if (type == AudioDeviceInfo.TYPE_TELEPHONY
+                    || type == AudioDeviceInfo.TYPE_FM_TUNER
+                    || type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX
+                    || type == AudioDeviceInfo.TYPE_BUS) {
+                continue;
+            }
+            out.add(dev);
+        }
+        return out;
+    }
+
+    static AudioDeviceInfo findInputDevice(Context context, String id) {
+        if (id == null || id.isEmpty()) return null;
+        int want;
+        try {
+            want = Integer.parseInt(id);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        for (AudioDeviceInfo dev : inputDevices(context)) {
+            if (dev.getId() == want) return dev;
+        }
+        return null;
+    }
+
+    private static int inputPriority(int type) {
+        switch (type) {
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                return 4;
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return 3;
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+                return 2;
+            case AudioDeviceInfo.TYPE_BUILTIN_MIC:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    private static String inputDeviceName(AudioDeviceInfo dev) {
+        CharSequence product = dev.getProductName();
+        String name = product == null ? "" : product.toString().trim();
+        if (!name.isEmpty()) return name;
+        switch (dev.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_MIC:
+                return "Built-in Microphone";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                return "Wired Headset";
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return "Bluetooth Headset";
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+                return "USB Microphone";
+            default:
+                return "Microphone " + dev.getId();
+        }
+    }
+
+    private static JSONArray inputDevicesJson(Context context) {
+        List<AudioDeviceInfo> list = inputDevices(context);
+        int defaultIdx = -1;
+        int bestPrio = -1;
+        for (int i = 0; i < list.size(); i++) {
+            int p = inputPriority(list.get(i).getType());
+            if (p > bestPrio) {
+                bestPrio = p;
+                defaultIdx = i;
+            }
+        }
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < list.size(); i++) {
+            AudioDeviceInfo dev = list.get(i);
+            arr.put(new Json()
+                    .put("id", String.valueOf(dev.getId()))
+                    .put("name", inputDeviceName(dev))
+                    .put("default", i == defaultIdx).o);
+        }
+        return arr;
     }
 
     /** Hands engine, whose Go process just started, the terminal records its recordings directory's journal keeps: those of recordings whose Go process ended and of files a start repaired, which earlier processes heard but did not take. Those of recordings still finishing their file go to it as they finish. */
@@ -131,21 +238,24 @@ public final class RecordingService extends Service {
         List<byte[]> reports = new ArrayList<>();
         Recorder r = null;
         synchronized (RecordingService.class) {
-            if (current != null) {
+            if (current != null || currentCapture != null) {
                 reports.add(refusal("ended", id, "busy", ""));
             } else if (dir == null || !(dir.isDirectory() || dir.mkdirs())) {
                 reports.add(refusal("ended", id, "failed", "cannot make the recordings directory"));
             } else {
                 reports.addAll(repair(dir));
                 String name = command.optString("name");
+                String device = command.optString("device");
                 File target = new File(dir, name), part = new File(dir, "." + name + PART);
-                if (target.exists() || part.exists()) {
+                if (!device.isEmpty() && findInputDevice(context, device) == null) {
+                    reports.add(refusal("ended", id, "nodevice", ""));
+                } else if (target.exists() || part.exists()) {
                     reports.add(json(new Json().put("type", "ended").put("id", id).put("error", "exists")
                             .put("path", target.getAbsolutePath())));
                 } else if (dir.getUsableSpace() < RESERVE) {
                     reports.add(refusal("ended", id, "space", ""));
                 } else {
-                    r = new Recorder(owner, id, target, part, command.optInt("rate"), command.optInt("channels", 1),
+                    r = new Recorder(owner, id, target, part, device, command.optInt("rate"), command.optInt("channels", 1),
                             command.optInt("level"), command.optBoolean("pause"));
                     current = r;
                 }
@@ -161,9 +271,45 @@ public final class RecordingService extends Service {
         }
     }
 
-    /** A recording and its pending terminal reports keep their owner running when its activity goes away. */
+    /** Starts a bounded real-time 16-bit mono PCM capture stream over Protocol.RECORDING_REPORT. */
+    static void startCapture(Context context, NsgoEngine owner, JSONObject command) {
+        long id = command.optLong("id");
+        String device = command.optString("device");
+        int rate = command.optInt("rate", 16000);
+        AudioDeviceInfo targetDevice = null;
+        if (!device.isEmpty()) {
+            targetDevice = findInputDevice(context, device);
+            if (targetDevice == null) {
+                owner.write(Protocol.RECORDING_REPORT, refusal("capture_ended", id, "nodevice", ""));
+                return;
+            }
+        }
+        Capture c;
+        synchronized (RecordingService.class) {
+            if (current != null || currentCapture != null) {
+                owner.write(Protocol.RECORDING_REPORT, refusal("capture_ended", id, "busy", ""));
+                return;
+            }
+            c = new Capture(owner, id, targetDevice, rate);
+            currentCapture = c;
+        }
+        c.begin();
+    }
+
+    /** Stops owner's live PCM capture id; nothing if it ended already. */
+    static void stopCapture(NsgoEngine owner, long id) {
+        Capture c;
+        synchronized (RecordingService.class) {
+            c = currentCapture;
+        }
+        if (c != null && c.owner == owner && c.id == id) c.end("", "");
+    }
+
+    /** A recording, active capture, or pending terminal reports keep their owner running when its activity goes away. */
     static synchronized boolean active(NsgoEngine owner) {
-        return current != null && current.owner == owner || reporting.containsKey(owner);
+        return (current != null && current.owner == owner)
+                || (currentCapture != null && currentCapture.owner == owner)
+                || reporting.containsKey(owner);
     }
 
     /** Stops owner's recording id; nothing if it ended already. */
@@ -175,17 +321,24 @@ public final class RecordingService extends Service {
         if (r != null && r.owner == owner && r.id == id) r.end("", "");
     }
 
-    /** Finishes owner's recording as its Go process ended: the next process to connect hears of it. */
+    /** Finishes owner's recording or live capture as its Go process ended. */
     static void ownerEnded(NsgoEngine owner) {
         Recorder r;
+        Capture c;
         synchronized (RecordingService.class) {
             if (heir == owner) heir = null;
             r = current;
-            if (r == null || r.owner != owner) return;
-            // Under the lock its report reads it by, so the report goes whole to this process or to the next.
-            r.orphaned = true;
+            c = currentCapture;
+            if (r != null && r.owner == owner) {
+                // Under the lock its report reads it by, so the report goes whole to this process or to the next.
+                r.orphaned = true;
+            } else {
+                r = null;
+            }
+            if (c != null && c.owner != owner) c = null;
         }
-        r.end("abandoned", "");
+        if (r != null) r.end("abandoned", "");
+        if (c != null) c.end("abandoned", "");
     }
 
     @Override
@@ -341,6 +494,7 @@ public final class RecordingService extends Service {
         final NsgoEngine owner;
         final long id;
         private final File target, part;
+        private final String device;
         private final int rate, channels, levelMillis;
         private final boolean pause;
         private final Sender sender;
@@ -353,11 +507,12 @@ public final class RecordingService extends Service {
         /** Whether the system silences the capture, from the recording callback. */
         private volatile boolean silenced;
 
-        Recorder(NsgoEngine owner, long id, File target, File part, int rate, int channels, int levelMillis, boolean pause) {
+        Recorder(NsgoEngine owner, long id, File target, File part, String device, int rate, int channels, int levelMillis, boolean pause) {
             this.owner = owner;
             this.id = id;
             this.target = target;
             this.part = part;
+            this.device = device == null ? "" : device;
             this.rate = rate;
             this.channels = channels == 2 ? 2 : 1;
             this.levelMillis = levelMillis;
@@ -371,6 +526,13 @@ public final class RecordingService extends Service {
                 if (ending || opening || audio != null) return !ending;
                 opening = true;
             }
+            AudioDeviceInfo preferred = null;
+            if (!device.isEmpty()) {
+                preferred = findInputDevice(context, device);
+                if (preferred == null) {
+                    return failToOpen(null, null, null, "nodevice", "");
+                }
+            }
             AudioRecord a;
             try {
                 a = open(rate, channels);
@@ -378,6 +540,9 @@ public final class RecordingService extends Service {
                 return failToOpen(null, null, null, "denied", "");
             } catch (RuntimeException e) {
                 return failToOpen(null, null, null, "unavailable", String.valueOf(e.getMessage()));
+            }
+            if (preferred != null && !a.setPreferredDevice(preferred)) {
+                return failToOpen(a, null, null, "nodevice", "");
             }
             RandomAccessFile file = null;
             try {
@@ -638,6 +803,213 @@ public final class RecordingService extends Service {
             // Written outside the lock, as a pipe Go does not read may block. The engine's lock never takes this one.
             if (to != null) to.write(Protocol.RECORDING_REPORT, end);
             sender.finish(gone ? null : end);
+        }
+    }
+
+    /** Bounded real-time 16-bit mono PCM capture stream over Protocol.RECORDING_REPORT. */
+    private static final class Capture {
+        final NsgoEngine owner;
+        final long id;
+        private final AudioDeviceInfo preferred;
+        private final int rate;
+        private final CaptureSender sender;
+        private boolean ending;
+        private String code = "", detail = "";
+        private AudioRecord audio;
+
+        Capture(NsgoEngine owner, long id, AudioDeviceInfo preferred, int rate) {
+            this.owner = owner;
+            this.id = id;
+            this.preferred = preferred;
+            this.rate = rate;
+            this.sender = new CaptureSender(owner);
+        }
+
+        void begin() {
+            Thread t = new Thread(this::run, "nsgo-capture");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        private void run() {
+            AudioRecord a;
+            try {
+                a = Recorder.open(rate, 1);
+            } catch (SecurityException e) {
+                finish(null, null, "denied", "");
+                return;
+            } catch (RuntimeException e) {
+                finish(null, null, "unavailable", String.valueOf(e.getMessage()));
+                return;
+            }
+            if (preferred != null && !a.setPreferredDevice(preferred)) {
+                finish(a, null, "nodevice", "");
+                return;
+            }
+            AudioManager.AudioRecordingCallback watch = null;
+            if (Build.VERSION.SDK_INT >= 29) {
+                int session = a.getAudioSessionId();
+                watch = new AudioManager.AudioRecordingCallback() {
+                    @Override
+                    public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                        for (AudioRecordingConfiguration c : configs) {
+                            if (c.getClientAudioSessionId() == session && c.isClientSilenced()) {
+                                end("interrupted", "");
+                            }
+                        }
+                    }
+                };
+                a.registerAudioRecordingCallback(Runnable::run, watch);
+            }
+            try {
+                a.startRecording();
+            } catch (IllegalStateException e) {
+                // Handled below.
+            }
+            if (a.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                finish(a, watch, "busy", "");
+                return;
+            }
+            boolean stopped;
+            synchronized (this) {
+                stopped = ending;
+                if (!stopped) audio = a;
+            }
+            if (stopped) {
+                finish(a, watch, null, null);
+                return;
+            }
+            int actualRate = a.getSampleRate();
+            sender.postControl(json(new Json().put("type", "capture_started").put("id", id).put("rate", actualRate)));
+            int chunkBytes = Math.max(256, actualRate / 50) * 2;
+            byte[] buf = new byte[chunkBytes];
+            while (!ending()) {
+                int n = a.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
+                if (n < 0) {
+                    end("failed", "AudioRecord.read: " + n);
+                    break;
+                }
+                n -= n % 2;
+                if (n <= 0) continue;
+                byte[] frame = new byte[9 + n];
+                frame[0] = PCM_CHUNK_TAG;
+                for (int i = 0; i < 8; i++) {
+                    frame[1 + i] = (byte) (id >>> (56 - 8 * i));
+                }
+                System.arraycopy(buf, 0, frame, 9, n);
+                sender.offerPCM(frame);
+            }
+            finish(a, watch, null, null);
+        }
+
+        void end(String c, String d) {
+            synchronized (this) {
+                if (ending) return;
+                ending = true;
+                code = c == null ? "" : c;
+                detail = d == null ? "" : d;
+                if (audio != null) audio.stop();
+            }
+        }
+
+        private synchronized boolean ending() {
+            return ending;
+        }
+
+        private void finish(AudioRecord a, AudioManager.AudioRecordingCallback watch, String c, String d) {
+            if (a != null) {
+                if (watch != null) a.unregisterAudioRecordingCallback(watch);
+                a.release();
+            }
+            String errCode, errDetail;
+            synchronized (this) {
+                audio = null;
+                if (!ending && c != null) {
+                    ending = true;
+                    code = c;
+                    detail = d == null ? "" : d;
+                }
+                errCode = code;
+                errDetail = detail;
+            }
+            synchronized (RecordingService.class) {
+                if (currentCapture == this) currentCapture = null;
+            }
+            sender.finish(refusal("capture_ended", id, errCode, errDetail));
+        }
+    }
+
+    /** Writes live PCM capture frames to the engine pipe with bounded head-drop back-pressure. */
+    private static final class CaptureSender implements Runnable {
+        private final NsgoEngine owner;
+        private final ArrayDeque<byte[]> control = new ArrayDeque<>();
+        private final ArrayDeque<byte[]> pcm = new ArrayDeque<>();
+        private boolean finished;
+
+        CaptureSender(NsgoEngine owner) {
+            this.owner = owner;
+            synchronized (RecordingService.class) {
+                reporting.put(owner, reporting.getOrDefault(owner, 0) + 1);
+            }
+            Thread t = new Thread(this, "nsgo-capture-send");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        synchronized void postControl(byte[] report) {
+            if (finished) return;
+            control.add(report);
+            notifyAll();
+        }
+
+        synchronized void offerPCM(byte[] frame) {
+            if (finished) return;
+            while (pcm.size() >= MAX_PCM_QUEUE) {
+                pcm.pollFirst();
+            }
+            pcm.addLast(frame);
+            notifyAll();
+        }
+
+        synchronized void finish(byte[] last) {
+            if (finished) return;
+            finished = true;
+            pcm.clear();
+            if (last != null) control.add(last);
+            notifyAll();
+        }
+
+        @Override
+        public void run() {
+            try {
+                while (true) {
+                    byte[] next;
+                    synchronized (this) {
+                        while (control.isEmpty() && pcm.isEmpty() && !finished) {
+                            try {
+                                wait();
+                            } catch (InterruptedException e) {
+                                return;
+                            }
+                        }
+                        if (!control.isEmpty()) {
+                            next = control.pollFirst();
+                        } else if (!pcm.isEmpty()) {
+                            next = pcm.pollFirst();
+                        } else {
+                            return;
+                        }
+                    }
+                    owner.write(Protocol.RECORDING_REPORT, next);
+                }
+            } finally {
+                synchronized (RecordingService.class) {
+                    int remaining = reporting.get(owner) - 1;
+                    if (remaining == 0) reporting.remove(owner);
+                    else reporting.put(owner, remaining);
+                }
+                owner.recordingEnded();
+            }
         }
     }
 

@@ -3,6 +3,8 @@
 package apple
 
 import (
+	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -255,4 +257,32 @@ func TestRenderPCMConcurrentOpenCloseNoRace(t *testing.T) {
 
 	stop.Store(true)
 	wg.Wait()
+}
+
+func TestAppleOutputDevicesAndUnknownDevice(t *testing.T) {
+	if runtime.GOOS != "ios" {
+		devices := OutputDevices()
+		seen := map[string]bool{}
+		defaults := 0
+		for _, d := range devices {
+			if d.ID == "" || d.Name == "" || seen[d.ID] {
+				t.Errorf("invalid output device: %+v", d)
+			}
+			seen[d.ID] = true
+			if d.Default {
+				defaults++
+			}
+		}
+		if defaults > 1 {
+			t.Errorf("%d default outputs, want at most 1", defaults)
+		}
+	}
+	if _, err := OpenAudioOutput(driver.AudioOutputConfig{
+		SampleRate: 48000,
+		Channels:   2,
+		Device:     "nsgo-no-such-output-device",
+		Render:     func([]float32) int { return 0 },
+	}); !errors.Is(err, driver.ErrAudioNoDevice) {
+		t.Fatalf("OpenAudioOutput(unknown) = %v, want ErrAudioNoDevice", err)
+	}
 }

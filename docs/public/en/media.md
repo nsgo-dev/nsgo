@@ -49,15 +49,19 @@ On native targets, `stream.Open` from `github.com/nsgo-dev/nsgo/audio/stream` pr
 
 By default a sound holds up to 5 seconds and 8 MiB, with 64 sounds and 32 overlapping playbacks. Raise them with `audio.SetSoundLimits` before loading.
 
-## Pull PCM audio
+## Pull PCM audio and voice-call routing
 
-`audio.NewOutput` plays Float32 samples your app makes, such as from a decoder or synthesizer. Its `Render` function runs on the audio thread: fill the buffer quickly, without blocking or allocating.
+`audio.NewOutput` plays Float32 samples your app makes, such as from a decoder, synthesizer, or WebRTC voice track. Its `Render` function runs on the audio thread: fill the buffer quickly, without blocking or allocating.
+
+- Set `OutputConfig.Session` to control the platform audio session (`core.AudioSessionDefault`, `core.AudioSessionMixWithOthers`, `core.AudioSessionPlayback` for iOS background playback, or `core.AudioSessionVoiceChat` for bidirectional voice calls with system echo cancellation).
+- Set `OutputConfig.Device` to target a specific output from `audio.OutputDevices(cx)` without changing the system default (supported on macOS, Windows, Linux, Android, and browsers with `AudioContext.setSinkId`). `audio.OnOutputDevicesChange(cx, fn)` watches hot-plug changes, and `audio.SetOutputDevice(cx, id)` directs engine sounds and players.
+- On iOS and Android, call `audio.SetOutputRoute(cx, route)` with `audio.OutputRouteDefault`, `audio.OutputRouteSpeaker`, `audio.OutputRouteEarpiece`, or `audio.OutputRouteBluetooth` to switch voice-call output routes; other targets return `audio.ErrRouteUnsupported`.
 
 `audio/sequence` prepares the current and next stereo PCM tracks for one `audio.Output`. Set `OutputConfig.Render` to `Mixer.Render` and use `Mixer.Set` to choose gapless playback or an equal-power crossfade in frames, at most half of either track (requiring a known current `Source.Frames`; zero turns a crossfade into a gapless join). If the next track stalls during a fade, the outgoing track holds its level. Use `Track.EnteredFrame` (recorded at the end of a crossfade) with `Output.Position()` to update the current track, and pause the output once the last track ends so later renders do not count as underruns. `sequence.WAV` makes a source from a seekable WAV reader using linear resampling without a low-pass filter.
 
 ## Choosing a microphone
 
-`microphone.Devices()` lists inputs, and `RecordOptions.Device` records from one. `WatchDevices` hears connections:
+`microphone.Devices()` lists inputs on macOS, Windows, Linux, Android, and the web, and `RecordOptions.Device` or `microphone.CaptureFrom(device, rate, samples)` records from one (`WatchDevices` hears hot-plug and default changes):
 
 ```go
 stop := microphone.WatchDevices(func() {
@@ -67,7 +71,7 @@ stop := microphone.WatchDevices(func() {
 cx.Cleanup(stop)
 ```
 
-Only macOS lists inputs so far; elsewhere the default records. `microphone.RecordWAV` buffers several seconds of audio on desktop and iOS to absorb brief disk stalls; if a longer stall forces audio to be dropped, it writes silence of the same length to preserve timing and reports the lost duration through `Recording.Dropped()`.
+`microphone.Capture` and `microphone.CaptureFrom` stream 16-bit mono PCM on macOS, iOS, Windows, Linux, Android (bounded head-drop over the runtime bridge), and the web (`getUserMedia` + `AudioWorklet`, with `ScriptProcessorNode` fallback). iOS lists no per-device inputs (input routing is session-wide). `microphone.RecordWAV` buffers several seconds of audio on desktop and iOS to absorb brief disk stalls; if a longer stall forces audio to be dropped, it writes silence of the same length to preserve timing and reports the lost duration through `Recording.Dropped()`.
 
 ## Now Playing
 

@@ -1,6 +1,7 @@
 package microphone
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,8 +9,17 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// pcmChunkTag marks a binary PCM capture report over driver.ReportRecording:
+// [pcmChunkTag (1 byte)][stream ID (8 bytes big-endian)][16-bit LE mono PCM samples...].
+// JSON reports always begin with '{', so a leading 0x01 unambiguously identifies binary PCM.
+const (
+	pcmChunkTag          = 0x01
+	captureQueueCapacity = 16
 )
 
 // The recorder is what records for RecordWAV: Android's runtime, which the backend connects through internal/driver, or nsgotest's fake microphone. Its messages and reports are JSON; RecordingService.java and nsgotest/microphone.go speak them too.
@@ -64,8 +74,28 @@ var recorder struct {
 	allowed    bool
 	devices    []Device
 	recordings map[uint64]*Recording
+	captures   map[uint64]*recorderStream
 	asks       map[uint64]chan error
 	earlier    []*Recording
+}
+
+// recorderStream holds one live CaptureFrom stream over the recorder bridge
+// (Android's runtime or nsgotest's fake microphone) with a bounded head-drop
+// sample queue so a slow callback never blocks the backend reader or grows memory.
+type recorderStream struct {
+	id            uint64
+	requestedRate int
+	actualRate    int
+	samples       func([]int16)
+	started       chan struct{}
+	ended         chan struct{}
+	delivered     chan struct{}
+	queue         chan []int16
+	stopped       atomic.Bool
+	startOnce     sync.Once
+	endOnce       sync.Once
+	mu            sync.Mutex
+	err           error
 }
 
 // reachable says a recorder is or will be connected: always on Android, whose backend connects as the app starts, and elsewhere while nsgotest's fake is.
@@ -76,6 +106,7 @@ func listen() {
 	recorder.once.Do(func() {
 		recorder.mu.Lock()
 		recorder.recordings = map[uint64]*Recording{}
+		recorder.captures = map[uint64]*recorderStream{}
 		recorder.asks = map[uint64]chan error{}
 		recorder.mu.Unlock()
 		driver.HearRecordings(hear)
@@ -92,6 +123,10 @@ func send(c command) {
 
 // hear takes one of the recorder's reports, on the goroutine that reports, which it never holds up: the Android backend's, which serves the app's views too.
 func hear(data []byte) {
+	if len(data) >= 9 && data[0] == pcmChunkTag {
+		hearCapturePCM(data)
+		return
+	}
 	var m report
 	if json.Unmarshal(data, &m) != nil {
 		return
@@ -113,6 +148,23 @@ func hear(data []byte) {
 		if ask, ok := recorder.asks[m.ID]; ok {
 			delete(recorder.asks, m.ID)
 			ask <- reportError(m)
+		}
+	case "capture_started":
+		if c := recorder.captures[m.ID]; c != nil {
+			c.startOnce.Do(func() {
+				c.mu.Lock()
+				c.actualRate = m.Rate
+				c.mu.Unlock()
+				close(c.started)
+			})
+		}
+	case "capture_ended":
+		if c := recorder.captures[m.ID]; c != nil {
+			delete(recorder.captures, m.ID)
+			c.mu.Lock()
+			c.err = reportError(m)
+			c.mu.Unlock()
+			c.endOnce.Do(func() { close(c.ended) })
 		}
 	case "earlier":
 		r := &Recording{started: make(chan struct{}), ended: make(chan struct{})}
@@ -246,4 +298,133 @@ func recorderAuthorize() error {
 	recorder.mu.Unlock()
 	send(command{Op: "authorize", ID: id})
 	return <-answer
+}
+
+// hearCapturePCM decodes one binary PCM frame and enqueues it on the capture
+// stream's bounded channel, dropping the oldest queued chunk on overflow so
+// the backend reader goroutine never blocks.
+func hearCapturePCM(data []byte) {
+	id := binary.BigEndian.Uint64(data[1:9])
+	pcmBytes := data[9:]
+	n := len(pcmBytes) / 2
+	if n == 0 {
+		return
+	}
+	recorder.mu.Lock()
+	c := recorder.captures[id]
+	recorder.mu.Unlock()
+	if c == nil || c.stopped.Load() {
+		return
+	}
+	chunk := make([]int16, n)
+	for i := range n {
+		chunk[i] = int16(binary.LittleEndian.Uint16(pcmBytes[2*i:]))
+	}
+	select {
+	case c.queue <- chunk:
+	default:
+		// Bounded back-pressure: drop the oldest queued chunk to preserve low-latency voice audio.
+		select {
+		case <-c.queue:
+		default:
+		}
+		select {
+		case c.queue <- chunk:
+		default:
+		}
+	}
+}
+
+// recorderCapture opens a bounded real-time 16-bit mono PCM stream over the
+// recorder bridge (Android's runtime or nsgotest's fake microphone).
+func recorderCapture(device string, rate int, samples func([]int16)) (*Stream, error) {
+	if rate <= 0 {
+		return nil, errors.New("microphone: sample rate must be positive")
+	}
+	listen()
+	if device != "" && !slices.ContainsFunc(recorderDevices(), func(d Device) bool { return d.ID == device }) {
+		return nil, ErrNoDevice
+	}
+	c := &recorderStream{
+		requestedRate: rate,
+		samples:       samples,
+		started:       make(chan struct{}),
+		ended:         make(chan struct{}),
+		delivered:     make(chan struct{}),
+		queue:         make(chan []int16, captureQueueCapacity),
+	}
+	recorder.mu.Lock()
+	recorder.nextID++
+	c.id = recorder.nextID
+	recorder.captures[c.id] = c
+	recorder.mu.Unlock()
+	send(command{Op: "capture_start", ID: c.id, Device: device, Rate: rate, Channels: 1})
+	select {
+	case <-c.started:
+	case <-c.ended:
+		select {
+		case <-c.started:
+		default:
+			c.mu.Lock()
+			err := c.err
+			c.mu.Unlock()
+			if err == nil {
+				err = ErrUnavailable
+			}
+			return nil, err
+		}
+	}
+	c.mu.Lock()
+	actualRate := c.actualRate
+	c.mu.Unlock()
+	var conv *pcmConverter
+	if actualRate > 0 && actualRate != rate {
+		conv = newPCMConverter(waveFormat{
+			encoding:      pcmInt16,
+			channels:      1,
+			sampleRate:    actualRate,
+			bitsPerSample: 16,
+			blockAlign:    2,
+		}, rate, 1)
+	}
+	go func() {
+		defer close(c.delivered)
+		var raw []byte
+		for {
+			select {
+			case chunk := <-c.queue:
+				if c.stopped.Load() || samples == nil || len(chunk) == 0 {
+					continue
+				}
+				if conv != nil {
+					need := len(chunk) * 2
+					if cap(raw) < need {
+						raw = make([]byte, need)
+					} else {
+						raw = raw[:need]
+					}
+					for i, s := range chunk {
+						binary.LittleEndian.PutUint16(raw[2*i:], uint16(s))
+					}
+					if out := conv.convert(raw, len(chunk), false); len(out) > 0 && !c.stopped.Load() {
+						samples(out)
+					}
+				} else {
+					samples(chunk)
+				}
+			case <-c.ended:
+				return
+			}
+		}
+	}()
+	stop := sync.OnceFunc(func() {
+		c.stopped.Store(true)
+		recorder.mu.Lock()
+		delete(recorder.captures, c.id)
+		recorder.mu.Unlock()
+		send(command{Op: "capture_stop", ID: c.id})
+		c.endOnce.Do(func() { close(c.ended) })
+		<-c.delivered
+	})
+	return &Stream{stop: stop, ended: c.ended}, nil
 }

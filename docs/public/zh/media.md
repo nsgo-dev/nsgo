@@ -43,15 +43,19 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 默认每个音效最长 5 秒、8 MiB，最多 64 个音效、32 个同时播放。加载前用 `audio.SetSoundLimits` 调高。
 
-## 拉取 PCM 音频
+## 拉取 PCM 音频与语音通话路由
 
-`audio.NewOutput` 播放应用生成的 Float32 采样，比如来自解码器或合成器。它的 `Render` 函数在音频线程上运行：请尽快填满缓冲区，不要阻塞或分配内存。
+`audio.NewOutput` 播放应用生成的 Float32 采样，比如来自解码器、合成器或 WebRTC 语音轨道。它的 `Render` 函数在音频线程上运行：请尽快填满缓冲区，不要阻塞或分配内存。
+
+- 通过 `OutputConfig.Session` 设置平台音频会话（`core.AudioSessionDefault`、`core.AudioSessionMixWithOthers`、用于 iOS 后台播放的 `core.AudioSessionPlayback`，以及用于双向语音通话与回声消除的 `core.AudioSessionVoiceChat`）。
+- 通过 `OutputConfig.Device` 指定 `audio.OutputDevices(cx)` 列出的输出设备而不修改系统默认设备（支持 macOS、Windows、Linux、Android 和支持 `AudioContext.setSinkId` 的浏览器）。`audio.OnOutputDevicesChange(cx, fn)` 监听热插拔，`audio.SetOutputDevice(cx, id)` 可为音效与播放器指定输出设备。
+- 在 iOS 和 Android 上，调用 `audio.SetOutputRoute(cx, route)`（`audio.OutputRouteDefault`、`audio.OutputRouteSpeaker`、`audio.OutputRouteEarpiece`、`audio.OutputRouteBluetooth`）切换语音通话输出路由；其他平台返回 `audio.ErrRouteUnsupported`。
 
 `audio/sequence` 为同一个 `audio.Output` 准备当前曲目和下一首的立体声 PCM。将 `OutputConfig.Render` 设为 `Mixer.Render`，通过 `Mixer.Set` 选择无缝接续或指定交叉淡化帧数，最长为任一曲目的一半（交叉淡化需要当前曲目已知 `Source.Frames`；为 0 时会退化为无缝接续）。对照 `Track.EnteredFrame`（交叉淡化时落在淡化结束处）和 `Output.Position()` 更新当前曲目；最后一首播完后请暂停输出，以免后续渲染持续计入 underrun。`sequence.WAV` 可从可寻址的 WAV 读取器创建音源，重采样采用无低通滤波的线性插值。
 
 ## 选择麦克风
 
-`microphone.Devices()` 列出输入设备，`RecordOptions.Device` 指定从哪个录音。`WatchDevices` 监听设备连接：
+`microphone.Devices()` 在 macOS、Windows、Linux、Android 和 Web 上列出输入设备，`RecordOptions.Device` 或 `microphone.CaptureFrom(device, rate, samples)` 指定从哪个录音，`WatchDevices` 监听设备热插拔和默认设备变化：
 
 ```go
 stop := microphone.WatchDevices(func() {
@@ -61,7 +65,7 @@ stop := microphone.WatchDevices(func() {
 cx.Cleanup(stop)
 ```
 
-目前只有 macOS 能列出输入设备；其他平台从默认设备录音。
+`microphone.Capture` 和 `microphone.CaptureFrom` 在 macOS、iOS、Windows、Linux、Android（经由运行时桥接的有界丢头队列）和 Web（`getUserMedia` + `AudioWorklet`，不支持时回退 `ScriptProcessorNode`）上输出 16 位单声道 PCM。iOS 不提供按设备的输入列表（由会话统一管理）。
 
 ## 正在播放
 

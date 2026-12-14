@@ -1,8 +1,8 @@
-//go:build !darwin && !windows && !(linux && !android)
+//go:build !darwin && !windows && !(linux && !android) && !(js && wasm && !nsgominiprogram && !nsgoharmony)
 
 package microphone
 
-// Supported says this target can record: on Android, that the app declares the runtime's recording service (nsgo.yaml's android.recording), once the runtime has said so; elsewhere only while nsgotest's fake microphone is connected.
+// Supported says this target can record: on Android, that the runtime reports recording support; elsewhere only while nsgotest's fake microphone is connected.
 func Supported() bool { return reachable() && recorderSupported() }
 
 // Allowed says the app may record without asking: on Android, that it holds RECORD_AUDIO.
@@ -16,5 +16,10 @@ func Authorize() error {
 	return recorderAuthorize()
 }
 
-// CaptureFrom reports ErrUnsupported. Android records only to a file, with RecordWAV, rather than streaming PCM through the runtime's pipe.
-func CaptureFrom(string, int, func([]int16)) (*Stream, error) { return nil, ErrUnsupported }
+// CaptureFrom streams bounded 16-bit mono PCM over the recorder bridge on Android (or nsgotest's fake microphone), and reports ErrUnsupported on targets without capture support.
+func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
+	if reachable() {
+		return recorderCapture(device, rate, samples)
+	}
+	return nil, ErrUnsupported
+}

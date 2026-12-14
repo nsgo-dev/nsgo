@@ -179,6 +179,73 @@ func (*surface) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput,
 	return openWebAudioOutput(c)
 }
 
+// AudioOutputDevices implements driver.AudioDeviceProvider for the web backend
+// via navigator.mediaDevices.enumerateDevices().
+func (*surface) AudioOutputDevices() []driver.AudioOutputDevice {
+	return webOutputDevices()
+}
+
+func webOutputDevices() []driver.AudioOutputDevice {
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		return nil
+	}
+	md := nav.Get("mediaDevices")
+	if !md.Truthy() || md.Get("enumerateDevices").Type() != js.TypeFunction {
+		return nil
+	}
+	list, err := await(md.Call("enumerateDevices"))
+	if err != nil || !list.Truthy() {
+		return nil
+	}
+	type rawOut struct {
+		id      string
+		label   string
+		groupID string
+	}
+	var all []rawOut
+	var defaultGroup string
+	var hasRealID bool
+	for i := range list.Length() {
+		item := list.Index(i)
+		if !item.Truthy() || item.Get("kind").String() != "audiooutput" {
+			continue
+		}
+		id := item.Get("deviceId").String()
+		label := item.Get("label").String()
+		group := item.Get("groupId").String()
+		if id == "default" {
+			defaultGroup = group
+		} else if id != "" && id != "communications" {
+			hasRealID = true
+		}
+		all = append(all, rawOut{id: id, label: label, groupID: group})
+	}
+	var devices []driver.AudioOutputDevice
+	defaultMarked := false
+	for _, r := range all {
+		if r.id == "" {
+			continue
+		}
+		if hasRealID && (r.id == "default" || r.id == "communications") {
+			continue
+		}
+		name := r.label
+		if name == "" {
+			name = fmt.Sprintf("Speaker %d", len(devices)+1)
+		}
+		isDef := !defaultMarked && (r.id == "default" || (defaultGroup != "" && r.groupID == defaultGroup))
+		if isDef {
+			defaultMarked = true
+		}
+		devices = append(devices, driver.AudioOutputDevice{ID: r.id, Name: name, Default: isDef})
+	}
+	if len(devices) > 0 && !defaultMarked {
+		devices[0].Default = true
+	}
+	return devices
+}
+
 type webAudioOutput struct {
 	conf  driver.AudioOutputConfig
 	mu    sync.Mutex
@@ -210,6 +277,18 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 	if !ctor.Truthy() {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
+	if conf.Device != "" {
+		found := false
+		for _, d := range webOutputDevices() {
+			if d.ID == conf.Device {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, driver.ErrAudioNoDevice
+		}
+	}
 
 	opts := map[string]any{"sampleRate": conf.SampleRate}
 	if conf.Latency > 0 {
@@ -217,11 +296,18 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 	} else {
 		opts["latencyHint"] = "interactive"
 	}
+	if conf.Device != "" {
+		opts["sinkId"] = conf.Device
+	}
 
 	var ctx js.Value
 	err := jsTry(func() { ctx = ctor.New(opts) })
 	if err != nil || !ctx.Truthy() {
-		err = jsTry(func() { ctx = ctor.New(map[string]any{"latencyHint": opts["latencyHint"]}) })
+		fallbackOpts := map[string]any{"latencyHint": opts["latencyHint"]}
+		if conf.Device != "" {
+			fallbackOpts["sinkId"] = conf.Device
+		}
+		err = jsTry(func() { ctx = ctor.New(fallbackOpts) })
 	}
 	if err != nil || !ctx.Truthy() {
 		err = jsTry(func() { ctx = ctor.New() })
@@ -231,6 +317,20 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 			return nil, fmt.Errorf("nsgo: audio: open Web Audio context: %w", err)
 		}
 		return nil, driver.ErrAudioOutputUnsupported
+	}
+	if conf.Device != "" {
+		if ctx.Get("setSinkId").Type() != js.TypeFunction {
+			if ctx.Get("close").Type() == js.TypeFunction {
+				catchPromise(ctx.Call("close"))
+			}
+			return nil, driver.ErrAudioOutputUnsupported
+		}
+		if _, sinkErr := await(ctx.Call("setSinkId", conf.Device)); sinkErr != nil {
+			if ctx.Get("close").Type() == js.TypeFunction {
+				catchPromise(ctx.Call("close"))
+			}
+			return nil, driver.ErrAudioNoDevice
+		}
 	}
 
 	st := webpcm.NewState(conf.SampleRate, conf.Channels, conf.Latency)

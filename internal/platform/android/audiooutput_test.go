@@ -2,6 +2,7 @@ package android
 
 import (
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -101,6 +102,9 @@ type fakeAndroidPCM struct {
 	gen            uint32
 	sampleRate     int
 	channels       int
+	session        driver.AudioSession
+	device         string
+	openError      string
 	writtenInGen   int64
 	playedInGen    int64
 	keepFocusSeen  []bool
@@ -170,16 +174,25 @@ func (f *fakeAndroidPCM) handle(payload []byte) {
 		id, req := r.u32(), r.u32()
 		rate, ch := int(r.u32()), int(r.byte())
 		_ = r.u64()
+		var session driver.AudioSession
+		var device string
+		if len(r.buf) > 0 {
+			session = driver.AudioSession(r.byte())
+			device = r.str()
+		}
 		f.mu.Lock()
 		f.streamID = id
 		f.sampleRate = rate
 		f.channels = ch
+		f.session = session
+		f.device = device
+		openErr := f.openError
 		f.mu.Unlock()
 		go f.sendReport(func(w *writer) {
 			w.byte(pcmReply)
 			w.u32(id)
 			w.u32(req)
-			w.str("")
+			w.str(openErr)
 			w.u32(f.bufferFrames)
 			w.u32(f.chunkFrames)
 			w.u64(0)
@@ -570,5 +583,35 @@ func TestAudioOutputPipeDisconnectDoesNotHang(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("open hung after closeAll")
+	}
+}
+
+func TestAudioOutputOpenSessionAndDevice(t *testing.T) {
+	mgr, fake := newFakeAndroidPCM(1024, 256, int64(20*time.Millisecond))
+	out, err := mgr.open(driver.AudioOutputConfig{
+		SampleRate: 48000,
+		Channels:   1,
+		Session:    driver.AudioSessionVoiceChat,
+		Device:     "42",
+		Render:     func([]float32) int { return 0 },
+	})
+	if err != nil {
+		t.Fatalf("open with VoiceChat+device: %v", err)
+	}
+	out.Close()
+	fake.mu.Lock()
+	gotSession, gotDevice := fake.session, fake.device
+	fake.openError = "nodevice"
+	fake.mu.Unlock()
+	if gotSession != driver.AudioSessionVoiceChat || gotDevice != "42" {
+		t.Fatalf("wire open = (%v, %q), want (VoiceChat, \"42\")", gotSession, gotDevice)
+	}
+	if _, err := mgr.open(driver.AudioOutputConfig{
+		SampleRate: 48000,
+		Channels:   1,
+		Device:     "999",
+		Render:     func([]float32) int { return 0 },
+	}); !errors.Is(err, driver.ErrAudioNoDevice) {
+		t.Fatalf("open unknown device = %v, want ErrAudioNoDevice", err)
 	}
 }

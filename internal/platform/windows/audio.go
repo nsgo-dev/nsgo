@@ -142,6 +142,12 @@ func (a *windowAudio) watchRoute() {
 				a.report(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: change})
 			}
 		})
+	}, func() {
+		a.w.post(func() {
+			if a.w.audio == a {
+				a.report(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
+			}
+		})
 	})
 	if hr := enum.call(mmEnumRegisterEndpointNotificationCallback, notifier.ptr()); failed(hr) {
 		notifier.closeAndRelease()

@@ -54,6 +54,8 @@ type Audio struct {
 	unwatchEngine func()
 	// mono mixes sounds and players down to mono (main thread); engineMono tracks the main mixer's current output format (sound queue).
 	mono, engineMono bool
+	// outputDevice is the preferred macOS CoreAudio UID for sounds and players ("" for the system default).
+	outputDevice string
 	// observing says system audio observers (iOS session notifications or macOS CoreAudio default-device listener) are installed; stopObservers tears them down on Close.
 	observing     bool
 	stopObservers []func()
@@ -208,6 +210,10 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 	}
 	if r.Command == driver.AudioObserve {
 		a.watchSystemEvents()
+		return
+	}
+	if r.Command == driver.AudioSetOutputDevice {
+		a.setOutputDevice(r.Device)
 		return
 	}
 	a.watchSystemEvents()
@@ -1363,6 +1369,7 @@ func (p *audioPlayer) openQueue(intro objc.ID) {
 	p.player = objc.ID(Class("AVQueuePlayer")).Send(sel("queuePlayerWithItems:"), items).Send(sel("retain"))
 	p.player.Send(sel("setActionAtItemEnd:"), playerPauseAtEnd)
 	p.player.Send(sel("setVolume:"), p.volume)
+	applyPlayerOutputDevice(p.player, p.audio.outputDevice)
 	p.observe()
 }
 
@@ -1660,6 +1667,8 @@ func (p *audioPlayer) hold() {
 		level = audiosession.Playback
 	case driver.AudioSessionMixWithOthers:
 		level = audiosession.Mixing
+	case driver.AudioSessionVoiceChat:
+		level = audiosession.VoiceChat
 	}
 	release, err := audiosession.Hold(level)
 	if err != nil {

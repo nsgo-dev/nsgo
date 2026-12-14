@@ -39,11 +39,15 @@ final class Audio {
     private static final int LOAD = 0, PLAY = 1, STOP = 2, UNLOAD = 3, OPEN = 4,
             PRELOAD = 5, RESUME = 6, PAUSE = 7, SEEK = 8, SET = 9, CLOSE = 10,
             PLAYBACK_SET = 12, PLAYBACK_STOP = 13, PLAYBACK_PAUSE = 14, PLAYBACK_RESUME = 15,
-            SET_MONO = 16;
+            SET_MONO = 16, SET_OUTPUT_DEVICE = 18, SET_ROUTE = 19;
     // The driver's AudioPhase.
     static final int LOADED = 0, OPENED = 1, PLAYING = 2, PAUSED = 3, PROGRESS = 4,
             BUFFER = 5, ENDED = 6, FAILURE = 7, PLAYBACK_ENDED = 9,
-            INTERRUPTED = 10, ROUTE_CHANGED = 11, OTHER_AUDIO = 12;
+            INTERRUPTED = 10, ROUTE_CHANGED = 11, OTHER_AUDIO = 12, OUTPUT_DEVICES = 14;
+    // The driver's AudioOutputRoute.
+    static final int ROUTE_DEFAULT = 0, ROUTE_SPEAKER = 1, ROUTE_EARPIECE = 2, ROUTE_BLUETOOTH = 3;
+    private static final Object commLock = new Object();
+    private static int commHolders;
     // The driver's AudioPauseReason, AudioInterruptionKind and AudioRouteChange.
     static final int PAUSE_APP = 1, PAUSE_SYSTEM = 2;
     static final int INTERRUPTION_BEGAN = 1, INTERRUPTION_ENDED = 2;
@@ -121,6 +125,8 @@ final class Audio {
     private final HashSet<Integer> outputDeviceIds = new HashSet<>();
     private long lastUnavailableNanos;
     private boolean lastOtherAudio;
+    private int activeRoute = ROUTE_DEFAULT;
+    private boolean routeHoldsCommMode;
 
     Audio(Context context, Downloads.Writer out) {
         this.context = context.getApplicationContext();
@@ -130,6 +136,192 @@ final class Audio {
     static boolean otherAudioPlaying(Context context) {
         AudioManager am = context.getSystemService(AudioManager.class);
         return am != null && am.isMusicActive();
+    }
+
+    static void acquireCommunicationMode(Context context) {
+        synchronized (commLock) {
+            if (commHolders++ == 0 && context != null) {
+                AudioManager am = context.getSystemService(AudioManager.class);
+                if (am != null) {
+                    try {
+                        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    static void releaseCommunicationMode(Context context) {
+        synchronized (commLock) {
+            if (commHolders <= 0) return;
+            if (--commHolders == 0 && context != null) {
+                AudioManager am = context.getSystemService(AudioManager.class);
+                if (am != null) {
+                    try {
+                        am.setMode(AudioManager.MODE_NORMAL);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    static AudioDeviceInfo findOutputDevice(Context context, String id) {
+        if (context == null || id == null || id.isEmpty()) return null;
+        int want;
+        try {
+            want = Integer.parseInt(id);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        AudioManager am = context.getSystemService(AudioManager.class);
+        if (am == null) return null;
+        for (AudioDeviceInfo dev : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (dev != null && dev.isSink() && dev.getId() == want) return dev;
+        }
+        return null;
+    }
+
+    private static int outputPriority(int type) {
+        switch (type) {
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+                return 4;
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return 3;
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+                return 2;
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    private static String outputDeviceName(AudioDeviceInfo dev) {
+        CharSequence p = dev.getProductName();
+        String name = p == null ? "" : p.toString().replace('\t', ' ').replace('\n', ' ').trim();
+        if (!name.isEmpty()) return name;
+        switch (dev.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+                return "Speaker";
+            case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
+                return "Earpiece";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                return "Wired Headphones";
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return "Bluetooth Audio";
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+                return "USB Audio";
+            default:
+                return "Output " + dev.getId();
+        }
+    }
+
+    private void reportOutputDevices() {
+        AudioManager am = context.getSystemService(AudioManager.class);
+        if (am == null) return;
+        ArrayList<AudioDeviceInfo> sinks = new ArrayList<>();
+        for (AudioDeviceInfo dev : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (dev == null || !dev.isSink()) continue;
+            int type = dev.getType();
+            if (type == AudioDeviceInfo.TYPE_TELEPHONY
+                    || type == AudioDeviceInfo.TYPE_BUS
+                    || type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX) {
+                continue;
+            }
+            sinks.add(dev);
+        }
+        int defIdx = -1, bestPrio = -1;
+        for (int i = 0; i < sinks.size(); i++) {
+            int p = outputPriority(sinks.get(i).getType());
+            if (p > bestPrio) {
+                bestPrio = p;
+                defIdx = i;
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < sinks.size(); i++) {
+            AudioDeviceInfo dev = sinks.get(i);
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(dev.getId()).append('\t').append(outputDeviceName(dev)).append('\t').append(i == defIdx ? '1' : '0');
+        }
+        report(observerOwner, 0, OUTPUT_DEVICES, 0, 0, 0, 0, 0, false, "", sb.toString(), 0, 0);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setRoute(int route) {
+        AudioManager am = context.getSystemService(AudioManager.class);
+        if (am == null) return;
+        activeRoute = route;
+        if (route == ROUTE_DEFAULT) {
+            try {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    am.clearCommunicationDevice();
+                } else {
+                    am.stopBluetoothSco();
+                    am.setBluetoothScoOn(false);
+                    am.setSpeakerphoneOn(false);
+                }
+            } catch (RuntimeException ignored) {
+            }
+            if (routeHoldsCommMode) {
+                routeHoldsCommMode = false;
+                releaseCommunicationMode(context);
+            }
+            return;
+        }
+        if (!routeHoldsCommMode) {
+            acquireCommunicationMode(context);
+            routeHoldsCommMode = true;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo chosen = null;
+                for (AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                    int type = dev.getType();
+                    if (route == ROUTE_SPEAKER && type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        chosen = dev;
+                        break;
+                    } else if (route == ROUTE_EARPIECE && type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                        chosen = dev;
+                        break;
+                    } else if (route == ROUTE_BLUETOOTH
+                            && (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                        chosen = dev;
+                        break;
+                    }
+                }
+                if (chosen != null) {
+                    am.setCommunicationDevice(chosen);
+                } else {
+                    am.clearCommunicationDevice();
+                }
+            } else {
+                if (route == ROUTE_SPEAKER) {
+                    am.stopBluetoothSco();
+                    am.setBluetoothScoOn(false);
+                    am.setSpeakerphoneOn(true);
+                } else if (route == ROUTE_EARPIECE) {
+                    am.stopBluetoothSco();
+                    am.setBluetoothScoOn(false);
+                    am.setSpeakerphoneOn(false);
+                } else if (route == ROUTE_BLUETOOTH) {
+                    am.setSpeakerphoneOn(false);
+                    am.startBluetoothSco();
+                    am.setBluetoothScoOn(true);
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     void observe(int owner) {
@@ -170,7 +362,10 @@ final class Audio {
                     for (AudioDeviceInfo dev : added) {
                         if (dev.isSink() && outputDeviceIds.add(dev.getId())) addedSink = true;
                     }
-                    if (addedSink) reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_NEW_DEVICE);
+                    if (addedSink) {
+                        reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_NEW_DEVICE);
+                        reportOutputDevices();
+                    }
                 }
 
                 @Override
@@ -182,6 +377,7 @@ final class Audio {
                     if (removedSink) {
                         lastUnavailableNanos = SystemClock.elapsedRealtimeNanos();
                         reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_DEVICE_UNAVAILABLE);
+                        reportOutputDevices();
                     }
                 }
             };
@@ -196,6 +392,7 @@ final class Audio {
         }
         lastOtherAudio = otherAudioPlaying(context);
         reportExtra(observerOwner, 0, OTHER_AUDIO, lastOtherAudio ? 1 : 0);
+        reportOutputDevices();
     }
 
     void refreshOtherAudio() {
@@ -249,6 +446,21 @@ final class Audio {
                 break;
             case SET_MONO:
                 setMono(in.readBoolean());
+                break;
+            case SET_OUTPUT_DEVICE: {
+                String deviceId = Protocol.readString(in);
+                AudioDeviceInfo preferred = deviceId.isEmpty() ? null : findOutputDevice(context, deviceId);
+                if (media != null) {
+                    media.post(() -> {
+                        for (int i = 0; i < players.size(); i++) {
+                            players.valueAt(i).setPreferredDevice(preferred);
+                        }
+                    });
+                }
+                break;
+            }
+            case SET_ROUTE:
+                setRoute(in.readUnsignedByte());
                 break;
             case STOP:
                 stop(sounds.get(id));
@@ -589,6 +801,9 @@ final class Audio {
             }
             deviceCallback = null;
             playbackCallback = null;
+        }
+        if (activeRoute != ROUTE_DEFAULT || routeHoldsCommMode) {
+            setRoute(ROUTE_DEFAULT);
         }
         for (int i = sounds.size() - 1; i >= 0; i--) unload(sounds.keyAt(i));
         if (pool != null) { pool.release(); pool = null; }

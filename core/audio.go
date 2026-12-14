@@ -261,11 +261,22 @@ type audioState struct {
 	allowed *Signal[bool]
 	// otherAudio reports whether another app is playing audio the system advises silencing background music for.
 	otherAudio *Signal[bool]
+	// outputDevicesRev increments when the output device list changes so reactive readers of AudioOutputDevices re-run.
+	outputDevicesRev *Signal[uint64]
+	// readOutputDevices is installed on first AudioOutputDevices / OnAudioOutputDevicesChange / SetAudioOutputDevice call so apps without output-device queries link no backend device provider.
+	readOutputDevices func(*Tree) []AudioOutputDevice
+	// pushedOutputDevices stores the last backend-pushed device snapshot (used on Android and nsgotest).
+	pushedOutputDevices []AudioOutputDevice
+	hasPushedDevices    bool
+	// outputDevice is the preferred output device ID for sounds and players; outputDeviceTrees tracks synced surfaces.
+	outputDevice      string
+	outputDeviceTrees map[*Tree]string
 	// Listeners for audio system events, owned directly by the scope passed to the registration function.
-	interruptions      []*audioInterruptionHandler
-	routeChanges       []*audioRouteHandler
-	otherAudioHandlers []*audioOtherHandler
-	allowedHandlers    []*audioAllowedHandler
+	interruptions        []*audioInterruptionHandler
+	routeChanges         []*audioRouteHandler
+	otherAudioHandlers   []*audioOtherHandler
+	allowedHandlers      []*audioAllowedHandler
+	outputDeviceHandlers []*audioOutputDevicesHandler
 }
 
 type audioInterruptionHandler struct {
@@ -286,6 +297,11 @@ type audioOtherHandler struct {
 type audioAllowedHandler struct {
 	owner *Scope
 	fn    func()
+}
+
+type audioOutputDevicesHandler struct {
+	owner *Scope
+	fn    func([]AudioOutputDevice)
 }
 
 // SetAudioMonoOutput implements audio.SetMonoOutput.
@@ -353,14 +369,15 @@ func (rt *runtime) audioState() *audioState {
 			otherAudio = rt.tree.reported.OtherAudioPlaying
 		}
 		rt.audio = &audioState{
-			rt:         rt,
-			buffers:    map[soundKey]*soundBuffer{},
-			sounds:     map[uint32]*soundBuffer{},
-			players:    map[uint32]*AudioPlayer{},
-			observed:   map[*Tree]bool{},
-			limits:     defaultSoundLimits,
-			allowed:    NewSignal(rt.root, allowed),
-			otherAudio: NewSignal(rt.root, otherAudio),
+			rt:               rt,
+			buffers:          map[soundKey]*soundBuffer{},
+			sounds:           map[uint32]*soundBuffer{},
+			players:          map[uint32]*AudioPlayer{},
+			observed:         map[*Tree]bool{},
+			limits:           defaultSoundLimits,
+			allowed:          NewSignal(rt.root, allowed),
+			otherAudio:       NewSignal(rt.root, otherAudio),
+			outputDevicesRev: NewSignal(rt.root, uint64(0)),
 		}
 	}
 	return rt.audio
@@ -559,6 +576,11 @@ func (rt *runtime) audioEvent(ev driver.Event) {
 		return
 	case driver.AudioAllowed:
 		rt.audioState().setAllowed(true)
+		return
+	case driver.AudioOutputDevicesChanged:
+		if st := rt.audio; st != nil {
+			st.handleOutputDevicesChanged(report.Devices)
+		}
 		return
 	}
 	st := rt.audio

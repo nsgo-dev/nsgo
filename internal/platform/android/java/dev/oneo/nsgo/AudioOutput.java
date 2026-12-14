@@ -99,7 +99,9 @@ final class AudioOutput {
                 int sampleRate = in.readInt();
                 int channels = in.readUnsignedByte();
                 long latencyNanos = in.readLong();
-                control.execute(() -> open(id, req, sampleRate, channels, latencyNanos));
+                int session = in.available() > 0 ? in.readUnsignedByte() : 0;
+                String device = in.available() > 0 ? Protocol.readString(in) : "";
+                control.execute(() -> open(id, req, sampleRate, channels, latencyNanos, session, device));
                 break;
             }
             case Protocol.PCM_START: {
@@ -154,10 +156,10 @@ final class AudioOutput {
         });
     }
 
-    private void open(int id, int req, int sampleRate, int channels, long latencyNanos) {
+    private void open(int id, int req, int sampleRate, int channels, long latencyNanos, int session, String device) {
         if (closed) return;
         try {
-            Stream s = new Stream(id, sampleRate, channels, latencyNanos);
+            Stream s = new Stream(id, sampleRate, channels, latencyNanos, session, device);
             s.buildTrack();
             streams.put(id, s);
             sendReply(id, req, "", s.bufferFrames, s.chunkFrames, 0L, 0L, s.nominalLatencyNanos());
@@ -260,11 +262,15 @@ final class AudioOutput {
         out.write(Protocol.AUDIO_OUTPUT_REPORT, bytes.toByteArray());
     }
 
+    private static final int SESSION_VOICE_CHAT = 3;
+
     private final class Stream {
         final int id;
         final int sampleRate;
         final int channels;
         final long latencyHintNanos;
+        final int session;
+        final String deviceId;
         final AudioAttributes attrs;
 
         AudioTrack track;
@@ -278,6 +284,7 @@ final class AudioOutput {
 
         AudioFocusRequest focusRequest;
         boolean hasFocus;
+        boolean holdsCommMode;
         BroadcastReceiver noisyReceiver;
         boolean hearsNoisy;
         AudioRouting.OnRoutingChangedListener routingListener;
@@ -293,15 +300,24 @@ final class AudioOutput {
         boolean tsBaseDecided;
         Timing lastTiming = new Timing(0L, 0L, 0L);
 
-        Stream(int id, int sampleRate, int channels, long latencyHintNanos) {
+        Stream(int id, int sampleRate, int channels, long latencyHintNanos, int session, String deviceId) {
             this.id = id;
             this.sampleRate = sampleRate;
             this.channels = channels;
             this.latencyHintNanos = Math.max(0L, latencyHintNanos);
-            this.attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build();
+            this.session = session;
+            this.deviceId = deviceId == null ? "" : deviceId;
+            if (session == SESSION_VOICE_CHAT) {
+                this.attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+            } else {
+                this.attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(session == 0 ? AudioAttributes.CONTENT_TYPE_MUSIC : AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+            }
         }
 
         long nominalLatencyNanos() {
@@ -361,6 +377,13 @@ final class AudioOutput {
                 created.release();
                 throw new IllegalStateException("AudioTrack failed to initialize");
             }
+            if (!deviceId.isEmpty()) {
+                AudioDeviceInfo preferred = Audio.findOutputDevice(context, deviceId);
+                if (preferred == null || !created.setPreferredDevice(preferred)) {
+                    created.release();
+                    throw new IllegalArgumentException("nodevice");
+                }
+            }
             if (track != null) {
                 track.release();
             }
@@ -404,6 +427,10 @@ final class AudioOutput {
             routedDeviceId = -1;
 
             generation = gen;
+            if (session == SESSION_VOICE_CHAT && !holdsCommMode) {
+                Audio.acquireCommunicationMode(context);
+                holdsCommMode = true;
+            }
             requestFocus(gen);
             registerListeners(gen);
 
@@ -435,6 +462,10 @@ final class AudioOutput {
             running = false;
             unregisterListeners();
             abandonFocus();
+            if (holdsCommMode) {
+                holdsCommMode = false;
+                Audio.releaseCommunicationMode(context);
+            }
             if (track != null && track.getState() == AudioTrack.STATE_INITIALIZED) {
                 try {
                     track.pause();
@@ -489,6 +520,10 @@ final class AudioOutput {
             if (!keepFocus) {
                 unregisterListeners();
                 abandonFocus();
+                if (holdsCommMode) {
+                    holdsCommMode = false;
+                    Audio.releaseCommunicationMode(context);
+                }
             }
             return finalTiming;
         }
@@ -518,6 +553,10 @@ final class AudioOutput {
             } else {
                 unregisterListeners();
                 abandonFocus();
+                if (holdsCommMode) {
+                    holdsCommMode = false;
+                    Audio.releaseCommunicationMode(context);
+                }
             }
             if (track != null) {
                 try {

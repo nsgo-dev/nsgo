@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -37,9 +38,9 @@ func loadMacRouteFuncs() {
 		purego.RegisterLibFunc(&macRouteFuncs.add, lib, "AudioObjectAddPropertyListener")
 		purego.RegisterLibFunc(&macRouteFuncs.remove, lib, "AudioObjectRemovePropertyListener")
 		purego.RegisterLibFunc(&macRouteFuncs.get, lib, "AudioObjectGetPropertyData")
-		macRouteFuncs.cb = purego.NewCallback(func(_, _ uint32, _ *pcmHardwareProperty, id uintptr) int32 {
+		macRouteFuncs.cb = purego.NewCallback(func(_, _ uint32, prop *pcmHardwareProperty, id uintptr) int32 {
 			if v, ok := macRoutes.Load(id); ok {
-				v.(*macAudioRouteWatcher).changed()
+				v.(*macAudioRouteWatcher).changed(prop)
 			}
 			return 0
 		})
@@ -79,7 +80,7 @@ func classifyMacRouteChange(prev, next uint32, prevAlive bool) (driver.AudioRout
 	return driver.AudioRouteNewDevice, true
 }
 
-func (w *macAudioRouteWatcher) changed() {
+func (w *macAudioRouteWatcher) changed(prop *pcmHardwareProperty) {
 	next := macDefaultOutputDevice()
 	w.mu.Lock()
 	prev := w.prev
@@ -87,29 +88,83 @@ func (w *macAudioRouteWatcher) changed() {
 	w.mu.Unlock()
 	prevAlive := prev != 0 && macAudioDeviceAlive(prev)
 	change, ok := classifyMacRouteChange(prev, next, prevAlive)
-	if !ok {
-		return
-	}
+	devicesChanged := prop != nil && (prop.selector == macPropDevices || prop.selector == macPropDefaultOutputDevice)
 	OnMain(func() {
-		if !w.audio.closed {
+		if w.audio.closed {
+			return
+		}
+		if ok {
 			w.audio.report(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: change})
+		}
+		if devicesChanged || ok {
+			w.audio.report(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
 		}
 	})
 }
 
-// watchPlatformEvents listens for CoreAudio default output device changes on macOS.
+// watchPlatformEvents listens for CoreAudio device list and default output changes on macOS.
 func (a *Audio) watchPlatformEvents() {
 	loadMacRouteFuncs()
 	const systemObject = 1
 	id := macRouteNextID.Add(1)
 	w := &macAudioRouteWatcher{audio: a, prev: macDefaultOutputDevice()}
 	macRoutes.Store(id, w)
-	if macRouteFuncs.add(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id) != 0 {
+	addedDefault := macRouteFuncs.add(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id) == 0
+	addedDevices := macRouteFuncs.add(systemObject, &pcmAllDevices, macRouteFuncs.cb, id) == 0
+	if !addedDefault && !addedDevices {
 		macRoutes.Delete(id)
 		return
 	}
 	a.stopObservers = append(a.stopObservers, func() {
-		macRouteFuncs.remove(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id)
+		if addedDefault {
+			macRouteFuncs.remove(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id)
+		}
+		if addedDevices {
+			macRouteFuncs.remove(systemObject, &pcmAllDevices, macRouteFuncs.cb, id)
+		}
 		macRoutes.Delete(id)
+	})
+}
+
+func applyPlayerOutputDevice(player objc.ID, uid string) {
+	if player == 0 {
+		return
+	}
+	if !objc.Send[bool](player, sel("respondsToSelector:"), sel("setAudioOutputDeviceUniqueID:")) {
+		return
+	}
+	if uid == "" {
+		player.Send(sel("setAudioOutputDeviceUniqueID:"), objc.ID(0))
+		return
+	}
+	player.Send(sel("setAudioOutputDeviceUniqueID:"), NSString(uid))
+}
+
+func (a *Audio) setOutputDevice(uid string) {
+	a.outputDevice = uid
+	for _, p := range a.players {
+		applyPlayerOutputDevice(p.player, uid)
+	}
+	a.queue.push(func() {
+		if a.engine == 0 || !loadPCMUnit() {
+			return
+		}
+		node := a.engine.Send(sel("outputNode"))
+		if node == 0 {
+			return
+		}
+		unit := uintptr(node.Send(sel("audioUnit")))
+		if unit == 0 {
+			return
+		}
+		var devID uint32
+		if uid == "" {
+			devID = macDefaultOutputDevice()
+		} else if id, ok := macOutputDeviceID(uid); ok {
+			devID = id
+		}
+		if devID != 0 {
+			pcmUnit.set(unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&devID), uint32(unsafe.Sizeof(devID)))
+		}
 	})
 }

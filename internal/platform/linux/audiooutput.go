@@ -94,6 +94,9 @@ func loadALSA() bool {
 }
 
 func (*window) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
+	if c.Device != "" {
+		return openPulseAudioOutput(c)
+	}
 	return openALSAOutput(c)
 }
 

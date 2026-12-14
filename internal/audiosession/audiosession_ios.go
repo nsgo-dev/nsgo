@@ -22,6 +22,9 @@ const (
 	optionSpeaker   = 0x8
 	// notifyOthers is AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation.
 	notifyOthers = 1
+	// AVAudioSessionPortOverride constants.
+	portOverrideNone    uint = 0
+	portOverrideSpeaker uint = 0x73706b72 // 'spkr'
 )
 
 var errSession = errors.New("audiosession: cannot set and activate the audio session")
@@ -78,7 +81,7 @@ func constant(name string) objc.ID {
 			return
 		}
 		for _, n := range []string{"AVAudioSessionCategoryAmbient", "AVAudioSessionCategoryPlayback", "AVAudioSessionCategoryPlayAndRecord",
-			"AVAudioSessionModeDefault", "AVAudioSessionModeSpokenAudio", "AVAudioSessionModeMeasurement"} {
+			"AVAudioSessionModeDefault", "AVAudioSessionModeSpokenAudio", "AVAudioSessionModeVoiceChat", "AVAudioSessionModeMeasurement"} {
 			if symbol, err := purego.Dlsym(lib, n); err == nil {
 				system.names[n] = **(**objc.ID)(unsafe.Pointer(&symbol))
 			}
@@ -100,6 +103,12 @@ func of(level Level) category {
 		return category{constant("AVAudioSessionCategoryPlayback"), constant("AVAudioSessionModeSpokenAudio"), 0}
 	case Recording:
 		return category{constant("AVAudioSessionCategoryPlayAndRecord"), constant("AVAudioSessionModeDefault"), optionBluetooth | optionSpeaker}
+	case VoiceChat:
+		opts := uint(optionBluetooth)
+		if holders.route == RouteEarpiece {
+			opts = 0
+		}
+		return category{constant("AVAudioSessionCategoryPlayAndRecord"), constant("AVAudioSessionModeVoiceChat"), opts}
 	}
 	return category{constant("AVAudioSessionCategoryPlayAndRecord"), constant("AVAudioSessionModeMeasurement"), optionBluetooth | optionSpeaker}
 }
@@ -113,6 +122,7 @@ func setCategory(shared objc.ID, c category) bool {
 
 // restore deactivates the session, telling the apps it interrupted that they may play, and gives back the category from before.
 func restore(shared objc.ID) {
+	objc.Send[bool](shared, sel("overrideOutputAudioPort:error:"), portOverrideNone, objc.ID(0))
 	objc.Send[bool](shared, sel("setActive:withOptions:error:"), false, uint(notifyOthers), objc.ID(0))
 	if !setCategory(shared, system.before) {
 		logging.Errorf("nsgo: cannot restore the audio session")
@@ -148,6 +158,34 @@ func applySession(from, to Level) error {
 		} else {
 			setCategory(shared, of(from))
 		}
+		return errSession
+	}
+	return nil
+}
+
+// applyOutputRoute updates AVAudioSession's port override and Bluetooth HFP option for voice-call routing.
+func applyOutputRoute(applied Level, route OutputRoute) error {
+	if constant("AVAudioSessionCategoryAmbient") == 0 {
+		return errSession
+	}
+	var ok bool
+	withPool(func() {
+		shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+		if shared == 0 {
+			return
+		}
+		if applied == VoiceChat {
+			if !setCategory(shared, of(VoiceChat)) {
+				return
+			}
+		}
+		override := portOverrideNone
+		if route == RouteSpeaker {
+			override = portOverrideSpeaker
+		}
+		ok = objc.Send[bool](shared, sel("overrideOutputAudioPort:error:"), override, objc.ID(0))
+	})
+	if !ok {
 		return errSession
 	}
 	return nil

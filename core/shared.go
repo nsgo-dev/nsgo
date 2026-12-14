@@ -1110,6 +1110,7 @@ const (
 	AudioSessionDefault       = driver.AudioSessionDefault
 	AudioSessionPlayback      = driver.AudioSessionPlayback
 	AudioSessionMixWithOthers = driver.AudioSessionMixWithOthers
+	AudioSessionVoiceChat     = driver.AudioSessionVoiceChat
 )
 
 const (

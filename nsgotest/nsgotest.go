@@ -519,11 +519,19 @@ type App struct {
 	// AudioOutputLatency is the test output's latency, zero when unknown.
 	AudioOutputLatency time.Duration
 	// AudioMono records whether audio.SetMonoOutput is currently enabled.
-	AudioMono      bool
-	RefusePlayback bool
-	Sounds         []*Sound
-	audioPlaybacks []*AudioPlayback
-	Players        []*AudioPlayer
+	AudioMono bool
+	// AudioOutputDevices are the output devices reported by audio.OutputDevices. SetAudioOutputDevices changes them while the app runs.
+	AudioOutputDevices []core.AudioOutputDevice
+	// AudioOutputDevice records the device ID last chosen via audio.SetOutputDevice.
+	AudioOutputDevice string
+	// AudioOutputRoute records the voice-call route last chosen via audio.SetOutputRoute.
+	AudioOutputRoute core.AudioOutputRoute
+	// AudioRouteUnsupported causes audio.SetOutputRoute to return audio.ErrRouteUnsupported.
+	AudioRouteUnsupported bool
+	RefusePlayback        bool
+	Sounds                []*Sound
+	audioPlaybacks        []*AudioPlayback
+	Players               []*AudioPlayer
 	// OnAlert answers each alert the app shows with the index of the
 	// button the user presses, or -1 to dismiss it, once the step that
 	// showed it ends. Without it Alerts lists them and Answer answers
@@ -1003,7 +1011,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if a.textEngine != nil {
 		engine = a.textEngine
 	}
-	a.tree = core.NewTree(a.root, engine)
+	a.tree = core.NewTree(a.root, testAudioEngine{TextEngine: engine, app: a})
 	a.tree.SetGPUSubmitter(a.submitGPU)
 	// Steps reach every view, not only those in sight.
 	a.tree.SetViewPacing(false)

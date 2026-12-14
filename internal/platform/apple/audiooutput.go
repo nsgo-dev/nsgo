@@ -20,6 +20,7 @@ import (
 const (
 	auOutput            = 0x61756f75 // 'auou'
 	auDefaultOutput     = 0x64656620 // 'def '
+	auHALOutput         = 0x6168616c // 'ahal'
 	auRemoteIO          = 0x72696f63 // 'rioc'
 	auApple             = 0x6170706c // 'appl'
 	auLinearPCM         = 0x6c70636d // 'lpcm'
@@ -28,6 +29,7 @@ const (
 	auScopeInput        = 1
 	auStreamFormat      = 8
 	auSetRenderCallback = 23
+	auCurrentDevice     = 2000
 	auHostTimeValid     = 1 << 1
 )
 
@@ -197,14 +199,15 @@ func (t *pcmStreamTable) lookup(id uintptr) *audioOutput {
 
 // audioOutput controls one output unit. The control lock is never taken by its render callback. Only that callback writes scheduled buffers.
 type audioOutput struct {
-	id      uintptr
-	unit    uintptr
-	conf    driver.AudioOutputConfig
-	mu      sync.Mutex
-	closed  bool
-	active  bool
-	letGo   func()
-	unwatch func()
+	id       uintptr
+	unit     uintptr
+	deviceID uint32
+	conf     driver.AudioOutputConfig
+	mu       sync.Mutex
+	closed   bool
+	active   bool
+	letGo    func()
+	unwatch  func()
 
 	timeline     pcmTimeline
 	base, frames int64
@@ -218,17 +221,29 @@ func OpenAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error) 
 	if !loadPCMUnit() {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
+	deviceID, err := selectOutputDevice(conf.Device)
+	if err != nil {
+		return nil, err
+	}
 	kind := uint32(auDefaultOutput)
 	if runtime.GOOS == "ios" {
 		kind = auRemoteIO
+	} else if deviceID != 0 {
+		kind = auHALOutput
 	}
 	component := pcmUnit.find(0, &componentDescription{kind: auOutput, subtype: kind, manufacturer: auApple})
 	if component == 0 {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
-	o := &audioOutput{conf: conf}
+	o := &audioOutput{conf: conf, deviceID: deviceID}
 	if err := pcmStatus("open output", pcmUnit.create(component, &o.unit)); err != nil {
 		return nil, err
+	}
+	if deviceID != 0 {
+		if err := pcmStatus("select output device", pcmUnit.set(o.unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&deviceID), uint32(unsafe.Sizeof(deviceID)))); err != nil {
+			pcmUnit.dispose(o.unit)
+			return nil, fmt.Errorf("%w: %v", driver.ErrAudioNoDevice, err)
+		}
 	}
 	if _, err := pcmStreams.register(o); err != nil {
 		pcmUnit.dispose(o.unit)

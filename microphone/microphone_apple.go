@@ -157,6 +157,9 @@ func authorizeSystem() error {
 
 // CaptureFrom records 16-bit mono at rate hertz from device, one of Devices' IDs, or the system's default input for "", passing samples to the callback, on a thread of the system's, until the Stream stops or the system takes the microphone away, which Ended tells. A device Devices does not list answers ErrNoDevice, as every one does on iOS, which lists none. It may wait for the user to answer the permission prompt, so call it off the UI.
 func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
+	if reachable() {
+		return recorderCapture(device, rate, samples)
+	}
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
 	}

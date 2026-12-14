@@ -10,3 +10,7 @@ import (
 func (*surface) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
 	return apple.OpenAudioOutput(c)
 }
+
+func (*surface) AudioOutputDevices() []driver.AudioOutputDevice {
+	return apple.OutputDevices()
+}

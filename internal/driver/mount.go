@@ -2138,4 +2138,8 @@ const (
 	// AudioSessionMixWithOthers plays in iOS's silent mode as speech, with
 	// other apps' audio going on.
 	AudioSessionMixWithOthers
+	// AudioSessionVoiceChat configures bidirectional voice communication:
+	// on iOS, AVAudioSessionCategoryPlayAndRecord with AVAudioSessionModeVoiceChat;
+	// on Android, AudioManager.MODE_IN_COMMUNICATION and USAGE_VOICE_COMMUNICATION.
+	AudioSessionVoiceChat
 )

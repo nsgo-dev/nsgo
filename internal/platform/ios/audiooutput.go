@@ -13,3 +13,10 @@ func (*surface) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput,
 	}
 	return apple.OpenAudioOutput(c)
 }
+
+func (*surface) SetAudioOutputRoute(r driver.AudioOutputRoute) error {
+	if onTV() {
+		return driver.ErrAudioRouteUnsupported
+	}
+	return apple.SetOutputRoute(r)
+}

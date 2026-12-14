@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 var (
@@ -15,6 +16,30 @@ var (
 	errPCMRoute       = errors.New("nsgo: audio: the output route changed")
 	errPCMDevice      = errors.New("nsgo: audio: the system's media services stopped")
 )
+
+// OutputDevices returns nil on iOS, where output routing is controlled via SetOutputRoute.
+func OutputDevices() []driver.AudioOutputDevice { return nil }
+
+func selectOutputDevice(uid string) (uint32, error) {
+	if uid != "" {
+		return 0, driver.ErrAudioNoDevice
+	}
+	return 0, nil
+}
+
+// SetOutputRoute applies a mobile voice-call audio output route on iOS through internal/audiosession.
+func SetOutputRoute(route driver.AudioOutputRoute) error {
+	r := audiosession.RouteDefault
+	switch route {
+	case driver.AudioOutputRouteSpeaker:
+		r = audiosession.RouteSpeaker
+	case driver.AudioOutputRouteEarpiece:
+		r = audiosession.RouteEarpiece
+	case driver.AudioOutputRouteBluetooth:
+		r = audiosession.RouteBluetooth
+	}
+	return audiosession.SetOutputRoute(r)
+}
 
 func (o *audioOutput) watchRoute() func() {
 	if !loadAudio() {
@@ -50,5 +75,14 @@ func (o *audioOutput) watchRoute() func() {
 }
 
 func (o *audioOutput) holdSession() (func(), error) {
-	return audiosession.HoldOutput(o.conf.Latency)
+	level := audiosession.Ambient
+	switch o.conf.Session {
+	case driver.AudioSessionPlayback:
+		level = audiosession.Playback
+	case driver.AudioSessionMixWithOthers:
+		level = audiosession.Mixing
+	case driver.AudioSessionVoiceChat:
+		level = audiosession.VoiceChat
+	}
+	return audiosession.HoldOutput(level, o.conf.Latency)
 }

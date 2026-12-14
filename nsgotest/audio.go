@@ -74,6 +74,12 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 	case driver.AudioSetMono:
 		a.AudioMono = r.Mono
 		return
+	case driver.AudioSetOutputDevice:
+		a.AudioOutputDevice = r.Device
+		return
+	case driver.AudioSetRoute:
+		a.AudioOutputRoute = core.AudioOutputRoute(r.Route)
+		return
 	case driver.AudioObserve:
 		return
 	case driver.AudioReadLatency:
@@ -387,4 +393,45 @@ func (a *App) AllowAudio() {
 	}
 	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioAllowed}})
 	a.Settle()
+}
+
+// SetAudioOutputDevices updates the fake audio output devices, notifies audio.OnOutputDevicesChange and reactive audio.OutputDevices readers, and settles.
+func (a *App) SetAudioOutputDevices(devices []core.AudioOutputDevice) {
+	a.t.Helper()
+	a.AudioOutputDevices = slices.Clone(devices)
+	ddevs := make([]driver.AudioOutputDevice, len(devices))
+	for i, d := range devices {
+		ddevs[i] = driver.AudioOutputDevice{ID: d.ID, Name: d.Name, Default: d.Default}
+	}
+	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{
+		Phase:   driver.AudioOutputDevicesChanged,
+		Devices: ddevs,
+	}})
+	a.Settle()
+}
+
+type testAudioEngine struct {
+	driver.TextEngine
+	app *App
+}
+
+func (e testAudioEngine) UnwrapPlatform() any { return e.TextEngine }
+
+func (e testAudioEngine) AudioOutputDevices() []driver.AudioOutputDevice {
+	if len(e.app.AudioOutputDevices) == 0 {
+		return nil
+	}
+	out := make([]driver.AudioOutputDevice, len(e.app.AudioOutputDevices))
+	for i, d := range e.app.AudioOutputDevices {
+		out[i] = driver.AudioOutputDevice{ID: d.ID, Name: d.Name, Default: d.Default}
+	}
+	return out
+}
+
+func (e testAudioEngine) SetAudioOutputRoute(route driver.AudioOutputRoute) error {
+	if e.app.AudioRouteUnsupported {
+		return driver.ErrAudioRouteUnsupported
+	}
+	e.app.AudioOutputRoute = core.AudioOutputRoute(route)
+	return nil
 }

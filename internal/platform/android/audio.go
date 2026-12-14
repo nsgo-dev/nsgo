@@ -45,6 +45,10 @@ func writeAudio(w *writer, id uint32, r *driver.AudioRequest) {
 	case driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 	case driver.AudioSetMono:
 		w.flags(r.Mono)
+	case driver.AudioSetOutputDevice:
+		w.str(r.Device)
+	case driver.AudioSetRoute:
+		w.byte(byte(r.Route))
 	case driver.AudioOpen:
 		writeAudioSource(w, r.Source)
 		w.float(r.Volume)
@@ -256,6 +260,56 @@ func (s *surface) audioReport(r *reader) {
 		s.audioFiles.drop(key, true)
 	case driver.AudioPlaybackEnded:
 		s.soundVoices.ended(key.id, report.Playback)
+	case driver.AudioOutputDevicesChanged:
+		report.Devices = parseAndroidOutputDevices(report.Message)
+		s.setOutputDevices(report.Devices)
 	}
 	s.dispatchTo(key.surface, driver.Event{Kind: driver.EventAudio, Count: key.id, Data: report})
+}
+
+func parseAndroidOutputDevices(encoded string) []driver.AudioOutputDevice {
+	if encoded == "" {
+		return nil
+	}
+	var out []driver.AudioOutputDevice
+	for line := range strings.SplitSeq(encoded, "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 2 || parts[0] == "" {
+			continue
+		}
+		def := len(parts) == 3 && parts[2] == "1"
+		out = append(out, driver.AudioOutputDevice{ID: parts[0], Name: parts[1], Default: def})
+	}
+	return out
+}
+
+var androidOutputDevices struct {
+	mu     sync.Mutex
+	bySurf map[*surface][]driver.AudioOutputDevice
+}
+
+func (s *surface) setOutputDevices(devices []driver.AudioOutputDevice) {
+	androidOutputDevices.mu.Lock()
+	if androidOutputDevices.bySurf == nil {
+		androidOutputDevices.bySurf = map[*surface][]driver.AudioOutputDevice{}
+	}
+	cp := make([]driver.AudioOutputDevice, len(devices))
+	copy(cp, devices)
+	androidOutputDevices.bySurf[s] = cp
+	androidOutputDevices.mu.Unlock()
+}
+
+func (s *surface) getOutputDevices() []driver.AudioOutputDevice {
+	androidOutputDevices.mu.Lock()
+	list := androidOutputDevices.bySurf[s]
+	androidOutputDevices.mu.Unlock()
+	if len(list) == 0 {
+		return nil
+	}
+	cp := make([]driver.AudioOutputDevice, len(list))
+	copy(cp, list)
+	return cp
 }

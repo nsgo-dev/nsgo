@@ -115,6 +115,78 @@ func TestReleaseDefersDeactivation(t *testing.T) {
 	}
 }
 
+func TestVoiceChatArbitrationAndRoute(t *testing.T) {
+	moves := recordMoves(t, time.Millisecond, nil)
+	var routeMoves []struct {
+		level Level
+		route OutputRoute
+	}
+	oldApplyRoute := applyRoute
+	applyRoute = func(applied Level, route OutputRoute) error {
+		routeMoves = append(routeMoves, struct {
+			level Level
+			route OutputRoute
+		}{applied, route})
+		return nil
+	}
+	t.Cleanup(func() {
+		holders.Lock()
+		holders.route = RouteDefault
+		holders.Unlock()
+		applyRoute = oldApplyRoute
+	})
+
+	// Setting a route while inactive stores it and applies it once a session activates.
+	if err := SetOutputRoute(RouteSpeaker); err != nil {
+		t.Fatalf("SetOutputRoute(Speaker) inactive = %v", err)
+	}
+	if CurrentOutputRoute() != RouteSpeaker {
+		t.Fatalf("CurrentOutputRoute = %v, want RouteSpeaker", CurrentOutputRoute())
+	}
+	if len(routeMoves) != 0 {
+		t.Fatalf("route applied while inactive: %+v", routeMoves)
+	}
+
+	// Recording + VoiceChat -> VoiceChat wins (keeping AEC/VoiceChat active while mic records).
+	rec, err := Hold(Recording)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vc, err := Hold(VoiceChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := level(); got != VoiceChat {
+		t.Fatalf("level with Recording+VoiceChat = %v, want VoiceChat", got)
+	}
+	if err := SetOutputRoute(RouteEarpiece); err != nil {
+		t.Fatalf("SetOutputRoute(Earpiece) = %v", err)
+	}
+	if err := SetOutputRoute(RouteBluetooth); err != nil {
+		t.Fatalf("SetOutputRoute(Bluetooth) = %v", err)
+	}
+	// Dictation still beats VoiceChat.
+	dict, err := Hold(Dictation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := level(); got != Dictation {
+		t.Fatalf("level with Dictation+VoiceChat = %v, want Dictation", got)
+	}
+	dict()
+	vc()
+	rec()
+	waitFor(t, func() bool { return holders.applied == 0 })
+
+	wantMoves := []move{{0, Recording}, {Recording, VoiceChat}, {VoiceChat, Dictation}, {Dictation, VoiceChat}, {VoiceChat, Recording}, {Recording, 0}}
+	if got := moves(); !slices.Equal(got, wantMoves) {
+		t.Fatalf("moves = %v, want %v", got, wantMoves)
+	}
+	if len(routeMoves) < 3 || routeMoves[0].route != RouteSpeaker || routeMoves[len(routeMoves)-2].route != RouteBluetooth {
+		t.Fatalf("unexpected route moves: %+v", routeMoves)
+	}
+}
+
 // A hold of another level before the deactivation runs moves the session from the level it still has.
 func TestHoldBeforeDeactivationMovesAcross(t *testing.T) {
 	moves := recordMoves(t, time.Hour, nil)

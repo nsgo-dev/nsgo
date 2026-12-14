@@ -1,10 +1,12 @@
 package microphone
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -360,5 +362,87 @@ func TestDuplicateStartedReport(t *testing.T) {
 	}
 	if got := r.File(); got.Path != "/data/recordings/take.wav" || got.Rate != 48000 || got.Channels != 1 || got.Duration != time.Second {
 		t.Errorf("File after late reports = %+v, want original take.wav 48 kHz mono at 1s", got)
+	}
+}
+
+// TestRecorderCaptureBoundedHeadDrop verifies that flooding binary PCM frames
+// faster than the consumer reads never blocks driver.ReportRecording and drops
+// the oldest queued chunks so the consumer receives the newest audio.
+func TestRecorderCaptureBoundedHeadDrop(t *testing.T) {
+	var id uint64
+	connect(t, func(c command) []report {
+		switch c.Op {
+		case "capture_start":
+			id = c.ID
+			return []report{{Type: "capture_started", ID: c.ID, Rate: 16000}}
+		case "capture_stop":
+			return []report{{Type: "capture_ended", ID: c.ID}}
+		}
+		return nil
+	})
+	firstSeen := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var markers []int16
+	s, err := recorderCapture("", 16000, func(samples []int16) {
+		mu.Lock()
+		first := len(markers) == 0
+		markers = append(markers, samples[0])
+		mu.Unlock()
+		if first {
+			select {
+			case firstSeen <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+
+	sendFrame := func(marker int16) {
+		frame := make([]byte, 9+4)
+		frame[0] = pcmChunkTag
+		binary.BigEndian.PutUint64(frame[1:9], id)
+		binary.LittleEndian.PutUint16(frame[9:11], uint16(marker))
+		binary.LittleEndian.PutUint16(frame[11:13], uint16(marker))
+		driver.ReportRecording(frame)
+	}
+
+	// Send first frame and wait until the callback blocks on release.
+	sendFrame(1)
+	select {
+	case <-firstSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first PCM frame was not delivered")
+	}
+
+	// Flood 2x the queue capacity while the callback is blocked: must not block.
+	const total = captureQueueCapacity * 2
+	for i := 2; i <= total; i++ {
+		sendFrame(int16(i))
+	}
+	close(release)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		done := len(markers) > 0 && markers[len(markers)-1] == total
+		mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	got := slices.Clone(markers)
+	mu.Unlock()
+	if len(got) == 0 || got[len(got)-1] != total {
+		t.Fatalf("latest marker = %v, want %d", got, total)
+	}
+	if len(got) >= total {
+		t.Fatalf("expected bounded head-drop (received %d of %d frames)", len(got), total)
 	}
 }

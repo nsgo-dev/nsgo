@@ -20,6 +20,7 @@ import (
 
 var (
 	wasapiCoUninitialize            = ole32.NewProc("CoUninitialize")
+	wasapiPropVariantClear          = ole32.NewProc("PropVariantClear")
 	wasapiCreateEventW              = kernel32.NewProc("CreateEventW")
 	wasapiSetEvent                  = kernel32.NewProc("SetEvent")
 	wasapiResetEvent                = kernel32.NewProc("ResetEvent")
@@ -44,13 +45,23 @@ var (
 // WASAPI COM vtable indexes (mmdeviceapi.h and audioclient.h).
 const (
 	// IMMDeviceEnumerator
+	mmEnumEnumAudioEndpoints                     = 3
 	mmEnumGetDefaultAudioEndpoint                = 4
+	mmEnumGetDevice                              = 5
 	mmEnumRegisterEndpointNotificationCallback   = 6
 	mmEnumUnregisterEndpointNotificationCallback = 7
 
+	// IMMDeviceCollection
+	mmCollGetCount = 3
+	mmCollItem     = 4
+
 	// IMMDevice
-	mmDeviceActivate = 3
-	mmDeviceGetID    = 5
+	mmDeviceActivate          = 3
+	mmDeviceOpenPropertyStore = 4
+	mmDeviceGetID             = 5
+
+	// IPropertyStore
+	mmPropStoreGetValue = 5
 
 	// IAudioClient
 	acInitialize        = 3
@@ -97,6 +108,126 @@ var (
 // OpenAudioOutput implements driver.AudioOutputFactory for the Windows backend.
 func (*window) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
 	return openWASAPIOutput(c)
+}
+
+type wasapiPropertyKey struct {
+	fmtid guid
+	pid   uint32
+}
+
+type wasapiPropVariant struct {
+	vt  uint16
+	r1  uint16
+	r2  uint16
+	r3  uint16
+	val unsafe.Pointer
+	pad uintptr
+}
+
+var pkeyWASAPIFriendlyName = wasapiPropertyKey{
+	fmtid: parseGUID("a45c254e-df1c-4efd-8020-67d146a850e0"),
+	pid:   14,
+}
+
+func wasapiDeviceFriendlyName(dev *comObject) string {
+	if dev == nil {
+		return ""
+	}
+	var store *comObject
+	if hr := dev.call(mmDeviceOpenPropertyStore, 0 /*STGM_READ*/, uintptr(unsafe.Pointer(&store))); failed(hr) || store == nil {
+		return ""
+	}
+	defer store.release()
+	var pv wasapiPropVariant
+	if hr := store.call(mmPropStoreGetValue, uintptr(unsafe.Pointer(&pkeyWASAPIFriendlyName)), uintptr(unsafe.Pointer(&pv))); failed(hr) {
+		return ""
+	}
+	defer wasapiPropVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
+	if pv.vt != 31 /*VT_LPWSTR*/ || pv.val == nil {
+		return ""
+	}
+	return wideString((*uint16)(pv.val))
+}
+
+// AudioOutputDevices implements driver.AudioDeviceProvider for the Windows backend.
+func (*window) AudioOutputDevices() []driver.AudioOutputDevice {
+	ch := make(chan []driver.AudioOutputDevice, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+		comInit := hr == sOK || hr == sFalse
+		if !comInit && uint32(hr) != rpcEChangedMode {
+			ch <- nil
+			return
+		}
+		if comInit {
+			defer wasapiCoUninitialize.Call()
+		}
+
+		var enum *comObject
+		hr, _, _ = coCreateInstance.Call(
+			uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
+			0,
+			clsctxAll,
+			uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
+			uintptr(unsafe.Pointer(&enum)),
+		)
+		if failed(hr) || enum == nil {
+			ch <- nil
+			return
+		}
+		defer enum.release()
+
+		var defaultID string
+		var defDev *comObject
+		if hr := enum.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&defDev))); !failed(hr) && defDev != nil {
+			var idPtr *uint16
+			if hr := defDev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+				defaultID = wideString(idPtr)
+				coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+			}
+			defDev.release()
+		}
+
+		var coll *comObject
+		if hr := enum.call(mmEnumEnumAudioEndpoints, mmFlowRender, mmDeviceStateActive, uintptr(unsafe.Pointer(&coll))); failed(hr) || coll == nil {
+			ch <- nil
+			return
+		}
+		defer coll.release()
+
+		var count uint32
+		if hr := coll.call(mmCollGetCount, uintptr(unsafe.Pointer(&count))); failed(hr) || count == 0 {
+			ch <- nil
+			return
+		}
+		devices := make([]driver.AudioOutputDevice, 0, count)
+		for i := range count {
+			var dev *comObject
+			if hr := coll.call(mmCollItem, uintptr(i), uintptr(unsafe.Pointer(&dev))); failed(hr) || dev == nil {
+				continue
+			}
+			var id string
+			var idPtr *uint16
+			if hr := dev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+				id = wideString(idPtr)
+				coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+			}
+			name := wasapiDeviceFriendlyName(dev)
+			dev.release()
+			if id == "" {
+				continue
+			}
+			if name == "" {
+				name = id
+			}
+			devices = append(devices, driver.AudioOutputDevice{ID: id, Name: name, Default: id == defaultID})
+		}
+		ch <- devices
+	}()
+	return <-ch
 }
 
 type wasapiOutput struct {
@@ -231,8 +362,17 @@ func (o *wasapiOutput) openDevice() error {
 	o.closeDevice()
 
 	var dev *comObject
-	if hr := o.enumerator.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) {
-		return hresultError("nsgo: audio: GetDefaultAudioEndpoint", hr)
+	if o.conf.Device == "" {
+		if hr := o.enumerator.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) {
+			return hresultError("nsgo: audio: GetDefaultAudioEndpoint", hr)
+		}
+	} else {
+		idWide := wide(o.conf.Device)
+		hr := o.enumerator.call(mmEnumGetDevice, uintptr(unsafe.Pointer(idWide)), uintptr(unsafe.Pointer(&dev)))
+		runtime.KeepAlive(idWide)
+		if failed(hr) || dev == nil {
+			return driver.ErrAudioNoDevice
+		}
 	}
 	o.device = dev
 
@@ -648,11 +788,13 @@ func (o *wasapiOutput) Close() {
 
 // wasapiNotifier implements IMMNotificationClient so default playback device switches, removals and state changes wake the worker to pause and interrupt, or report route changes to audio.OnRouteChange.
 type wasapiNotifier struct {
-	vtbl    *[8]uintptr
-	refs    atomic.Int32
-	closed  atomic.Bool
-	owner   *wasapiOutput
-	onRoute func(driver.AudioRouteChange)
+	vtbl      *[8]uintptr
+	refs      atomic.Int32
+	closed    atomic.Bool
+	owner     *wasapiOutput
+	pinned    bool
+	onRoute   func(driver.AudioRouteChange)
+	onDevices func()
 
 	mu            sync.Mutex
 	deviceID      string
@@ -683,7 +825,7 @@ func initWASAPINotifyVtbl() {
 
 func newWASAPINotifier(owner *wasapiOutput) *wasapiNotifier {
 	initWASAPINotifyVtbl()
-	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, owner: owner}
+	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, owner: owner, pinned: owner != nil && owner.conf.Device != ""}
 	n.refs.Store(1)
 	wasapiNotifiersMu.Lock()
 	wasapiNotifiers[n] = struct{}{}
@@ -691,9 +833,9 @@ func newWASAPINotifier(owner *wasapiOutput) *wasapiNotifier {
 	return n
 }
 
-func newWASAPIRouteNotifier(initialID string, onRoute func(driver.AudioRouteChange)) *wasapiNotifier {
+func newWASAPIRouteNotifier(initialID string, onRoute func(driver.AudioRouteChange), onDevices func()) *wasapiNotifier {
 	initWASAPINotifyVtbl()
-	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, onRoute: onRoute, deviceID: initialID}
+	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, onRoute: onRoute, onDevices: onDevices, deviceID: initialID}
 	n.refs.Store(1)
 	wasapiNotifiersMu.Lock()
 	wasapiNotifiers[n] = struct{}{}
@@ -765,7 +907,13 @@ func wasapiNotifyRelease(n *wasapiNotifier) uintptr {
 }
 
 func wasapiNotifyDeviceStateChanged(n *wasapiNotifier, deviceID *uint16, newState uintptr) uintptr {
-	if n.closed.Load() || uint32(newState) == mmDeviceStateActive || deviceID == nil {
+	if n.closed.Load() {
+		return sOK
+	}
+	if n.onDevices != nil {
+		n.onDevices()
+	}
+	if uint32(newState) == mmDeviceStateActive || deviceID == nil {
 		return sOK
 	}
 	id := wideString(deviceID)
@@ -787,12 +935,21 @@ func wasapiNotifyDeviceStateChanged(n *wasapiNotifier, deviceID *uint16, newStat
 	return sOK
 }
 
-func wasapiNotifyDeviceAdded(_ *wasapiNotifier, _ *uint16) uintptr {
+func wasapiNotifyDeviceAdded(n *wasapiNotifier, _ *uint16) uintptr {
+	if !n.closed.Load() && n.onDevices != nil {
+		n.onDevices()
+	}
 	return sOK
 }
 
 func wasapiNotifyDeviceRemoved(n *wasapiNotifier, deviceID *uint16) uintptr {
-	if n.closed.Load() || deviceID == nil {
+	if n.closed.Load() {
+		return sOK
+	}
+	if n.onDevices != nil {
+		n.onDevices()
+	}
+	if deviceID == nil {
 		return sOK
 	}
 	id := wideString(deviceID)
@@ -822,6 +979,9 @@ func wasapiNotifyDefaultDeviceChanged(n *wasapiNotifier, flow, role uintptr, dev
 	if deviceID != nil {
 		nextID = wideString(deviceID)
 	}
+	if n.onDevices != nil {
+		n.onDevices()
+	}
 	if n.onRoute != nil {
 		n.mu.Lock()
 		prev := n.deviceID
@@ -840,6 +1000,9 @@ func wasapiNotifyDefaultDeviceChanged(n *wasapiNotifier, flow, role uintptr, dev
 		} else if !prevUnavail {
 			n.onRoute(driver.AudioRouteNewDevice)
 		}
+		return sOK
+	}
+	if n.pinned {
 		return sOK
 	}
 	if current := n.getDeviceID(); current == "" || nextID != current {

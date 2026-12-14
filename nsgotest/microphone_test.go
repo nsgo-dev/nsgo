@@ -163,3 +163,64 @@ func TestMicrophoneInputDevices(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+// TestMicrophoneCaptureFromFake checks CaptureFrom over nsgotest's fake microphone:
+// device selection, unknown device rejection, PCM delivery, resampling, interruption, and clean stop.
+func TestMicrophoneCaptureFromFake(t *testing.T) {
+	builtIn := MicrophoneDevice{ID: "built-in", Name: "Built-in Microphone", Default: true}
+	usb := MicrophoneDevice{ID: "usb-mic", Name: "USB Mic"}
+	m := &Microphone{Rate: 16000, Devices: []MicrophoneDevice{builtIn, usb}}
+	Start(t, func(cx *core.Scope) core.Node { return core.View{} }, MicrophoneInput(m))
+
+	if _, err := microphone.CaptureFrom("missing", 16000, func([]int16) {}); !errors.Is(err, microphone.ErrNoDevice) {
+		t.Fatalf("CaptureFrom(missing) = %v, want ErrNoDevice", err)
+	}
+
+	got := make(chan []int16, 8)
+	s, err := microphone.CaptureFrom("usb-mic", 16000, func(samples []int16) {
+		cp := append([]int16(nil), samples...)
+		got <- cp
+	})
+	if err != nil {
+		t.Fatalf("CaptureFrom(usb-mic) = %v", err)
+	}
+	if !m.Capturing() {
+		t.Fatal("Capturing() = false while stream is open")
+	}
+	if _, err := microphone.Capture(16000, func([]int16) {}); !errors.Is(err, microphone.ErrBusy) {
+		t.Fatalf("second Capture while active = %v, want ErrBusy", err)
+	}
+
+	want := []int16{1000, -1000, 2000, -2000}
+	m.Emit(want)
+	select {
+	case chunk := <-got:
+		if !slices.Equal(chunk, want) {
+			t.Fatalf("captured samples = %v, want %v", chunk, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no captured samples arrived")
+	}
+
+	s.Stop()
+	<-s.Ended()
+	if m.Capturing() {
+		t.Fatal("Capturing() = true after Stop")
+	}
+	if caps := m.Captures(); len(caps) != 1 || caps[0].Device != "usb-mic" || caps[0].Rate != 16000 {
+		t.Fatalf("Captures = %+v", caps)
+	}
+
+	// Interruption closes Ended() cleanly.
+	s2, err := microphone.Capture(16000, func([]int16) {})
+	if err != nil {
+		t.Fatalf("Capture default = %v", err)
+	}
+	m.Interrupt(true)
+	select {
+	case <-s2.Ended():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Interrupt did not close Capture Ended()")
+	}
+	s2.Stop()
+}

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -18,6 +19,7 @@ import java.io.IOException;
 final class AudioPlayer {
     private static final long LOAD_TIMEOUT = 60000;
     private static final int PLAYBACK = 1;
+    private static final int VOICE_CHAT = 3;
 
     final int owner, id;
     private final Audio audio;
@@ -39,6 +41,7 @@ final class AudioPlayer {
     // cannot accidentally acknowledge an earlier seek's position to Go.
     private int seeks, seekingNumber, appliedSeeks, laps;
     private AudioFocusRequest focus;
+    private AudioDeviceInfo preferredDevice;
     private final Runnable progress = this::progress;
     private final Runnable timeout = () -> fail(
             AudioSource.remote(source) ? "network" : "failed", "audio preparation timed out");
@@ -67,9 +70,26 @@ final class AudioPlayer {
         this.interval = Math.max(16, interval);
         this.position = position;
         this.pendingSeek = position > 0;
-        attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(session == 0 ? AudioAttributes.CONTENT_TYPE_MUSIC : AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build();
+        if (session == VOICE_CHAT) {
+            attributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+        } else {
+            attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(session == 0 ? AudioAttributes.CONTENT_TYPE_MUSIC : AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+        }
+    }
+
+    void setPreferredDevice(AudioDeviceInfo device) {
+        preferredDevice = device;
+        if (player != null) {
+            try {
+                player.setPreferredDevice(device);
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     void file(String path, String code, String message) {
@@ -107,6 +127,9 @@ final class AudioPlayer {
             MediaPlayer p = new MediaPlayer();
             player = p;
             p.setAudioAttributes(attributes);
+            if (preferredDevice != null) {
+                p.setPreferredDevice(preferredDevice);
+            }
             p.setOnPreparedListener(this::prepared);
             p.setOnCompletionListener(this::completed);
             p.setOnSeekCompleteListener(this::sought);

@@ -33,7 +33,7 @@ func TestLinuxAudioLayoutsAndHelpers(t *testing.T) {
 	if _, err := Capture(0, func([]int16) {}); err == nil {
 		t.Error("Capture(0) succeeded, want error")
 	}
-	// No devices are listed here yet, so naming one fails before the system is asked.
+	// An unknown device name fails with ErrNoDevice before opening a stream.
 	if _, err := CaptureFrom("headset", 16000, func([]int16) {}); !errors.Is(err, ErrNoDevice) {
 		t.Errorf("CaptureFrom(headset) = %v, want ErrNoDevice", err)
 	}
@@ -154,7 +154,7 @@ func TestPulseCaptureStopUnblocksStalledSource(t *testing.T) {
 			if rate == 0 {
 				rate = 16000
 			}
-			return openPulseCaptureWith(fp.ops(), rate, max(channels, 1), onSamples, onError)
+			return openPulseCaptureWith(fp.ops(), "", rate, max(channels, 1), onSamples, onError)
 		},
 	})
 
@@ -187,7 +187,7 @@ func TestPulseCaptureStopUnblocksStalledSource(t *testing.T) {
 			if rate == 0 {
 				rate = 16000
 			}
-			return openPulseCaptureWith(fp2.ops(), rate, max(channels, 1), onSamples, onError)
+			return openPulseCaptureWith(fp2.ops(), "", rate, max(channels, 1), onSamples, onError)
 		},
 	})
 	r2, err := RecordWAV("after-stalled-pulse.wav", RecordOptions{})
@@ -206,7 +206,7 @@ func TestPulseCaptureHandlesUnalignedChunksAndHoles(t *testing.T) {
 	}
 
 	gotCh := make(chan []int16, 4)
-	sess, err := openPulseCaptureWith(fp.ops(), 16000, 2, func(s []int16) {
+	sess, err := openPulseCaptureWith(fp.ops(), "", 16000, 2, func(s []int16) {
 		gotCh <- s
 	}, func(err error) {
 		t.Errorf("unexpected error: %v", err)
@@ -238,6 +238,57 @@ func TestPulseCaptureHandlesUnalignedChunksAndHoles(t *testing.T) {
 	}
 	if fp.drops.Load() != 3 {
 		t.Errorf("streamDrop count = %d, want 3", fp.drops.Load())
+	}
+}
+
+func TestPulseCaptureForwardsDeviceName(t *testing.T) {
+	cString := func(p *byte) string {
+		if p == nil {
+			return ""
+		}
+		var out []byte
+		for cur := unsafe.Pointer(p); ; cur = unsafe.Add(cur, 1) {
+			b := *(*byte)(cur)
+			if b == 0 {
+				return string(out)
+			}
+			out = append(out, b)
+		}
+	}
+
+	var gotDev string
+	var gotNil bool
+	fp := newFakePulse()
+	ops := fp.ops()
+	ops.streamConnectRecord = func(_ uintptr, dev *byte, _ *paBufferAttr, _ uint32) int32 {
+		gotNil = dev == nil
+		gotDev = cString(dev)
+		return 0
+	}
+
+	sess, err := openPulseCaptureWith(ops, "alsa_input.usb-mic", 16000, 1, func([]int16) {}, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.stop()
+	if gotNil || gotDev != "alsa_input.usb-mic" {
+		t.Fatalf("streamConnectRecord device = %q (nil=%v), want %q", gotDev, gotNil, "alsa_input.usb-mic")
+	}
+
+	fpDefault := newFakePulse()
+	opsDefault := fpDefault.ops()
+	opsDefault.streamConnectRecord = func(_ uintptr, dev *byte, _ *paBufferAttr, _ uint32) int32 {
+		gotNil = dev == nil
+		gotDev = cString(dev)
+		return 0
+	}
+	sessDefault, err := openPulseCaptureWith(opsDefault, "", 16000, 1, func([]int16) {}, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessDefault.stop()
+	if !gotNil {
+		t.Fatalf("streamConnectRecord default device = %q, want nil", gotDev)
 	}
 }
 

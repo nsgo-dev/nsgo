@@ -379,8 +379,10 @@ func audioRouteBusMessage(_, msg, handle uintptr) int32 {
 	switch kind {
 	case gstMessageDeviceAdded, gstMessageDeviceChanged:
 		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteNewDevice})
+		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
 	case gstMessageDeviceRemoved:
 		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteDeviceUnavailable})
+		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
 	}
 	return 1
 }

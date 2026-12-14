@@ -209,8 +209,11 @@ func authorizeSystem() error {
 	return fmt.Errorf("%w: neither libpulse.so.0 nor libasound.so.2 is available", ErrUnavailable)
 }
 
-// CaptureFrom records 16-bit mono PCM at rate hertz from the default input via PulseAudio (or PipeWire's PulseAudio compatibility layer) with an ALSA fallback, passing samples to the callback until the Stream stops or the input stream ends. Linux lists no devices yet, so a device other than "" answers ErrNoDevice.
+// CaptureFrom records 16-bit mono PCM at rate hertz from device (one of Devices' IDs, or the system's default input for "") via PulseAudio (or PipeWire's PulseAudio compatibility layer) with an ALSA fallback for the default input, passing samples to the callback until the Stream stops or the input stream ends.
 func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
+	if reachable() {
+		return recorderCapture(device, rate, samples)
+	}
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
 	}
@@ -222,7 +225,7 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 	}
 	ended := make(chan struct{})
 	end := sync.OnceFunc(func() { close(ended) })
-	sess, err := openLinuxCapture(rate, 1, false, samples, func(bool) { end() }, func(error) { end() })
+	sess, err := openLinuxCapture(device, rate, 1, false, samples, func(bool) { end() }, func(error) { end() })
 	if err != nil {
 		return nil, err
 	}
@@ -237,10 +240,10 @@ func openWAVCapture(device string, rate, channels int, onSamples func([]int16), 
 	if device != "" && !hasDevice(device) {
 		return nil, ErrNoDevice
 	}
-	return openLinuxCapture(rate, channels, true, onSamples, onInterrupt, onError)
+	return openLinuxCapture(device, rate, channels, true, onSamples, onInterrupt, onError)
 }
 
-func openLinuxCapture(rate, channels int, allowFallback bool, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func openLinuxCapture(device string, rate, channels int, allowFallback bool, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
 	channelList := []int{max(channels, 1)}
 	if allowFallback && channels == 2 {
 		channelList = []int{2, 1}
@@ -256,7 +259,7 @@ func openLinuxCapture(rate, channels int, allowFallback bool, onSamples func([]i
 	if loadPulse() == nil {
 		for _, ch := range channelList {
 			for _, r := range rateList {
-				if sess, err := openPulseCapture(r, ch, onSamples, onInterrupt, onError); err == nil {
+				if sess, err := openPulseCapture(device, r, ch, onSamples, onInterrupt, onError); err == nil {
 					return sess, nil
 				} else {
 					lastErr = err
@@ -264,7 +267,7 @@ func openLinuxCapture(rate, channels int, allowFallback bool, onSamples func([]i
 			}
 		}
 	}
-	if loadALSA() == nil {
+	if device == "" && loadALSA() == nil {
 		for _, ch := range channelList {
 			for _, r := range rateList {
 				if sess, err := openALSACapture(r, ch, onSamples, onInterrupt, onError); err == nil {
@@ -276,16 +279,19 @@ func openLinuxCapture(rate, channels int, allowFallback bool, onSamples func([]i
 		}
 	}
 	if lastErr == nil {
+		if device != "" {
+			return nil, ErrNoDevice
+		}
 		lastErr = ErrUnavailable
 	}
 	return nil, lastErr
 }
 
-func openPulseCapture(rate, channels int, onSamples func([]int16), _ func(bool), onError func(error)) (*captureSession, error) {
-	return openPulseCaptureWith(pulseLib.ops, rate, channels, onSamples, onError)
+func openPulseCapture(device string, rate, channels int, onSamples func([]int16), _ func(bool), onError func(error)) (*captureSession, error) {
+	return openPulseCaptureWith(pulseLib.ops, device, rate, channels, onSamples, onError)
 }
 
-func openPulseCaptureWith(ops pulseOps, rate, channels int, onSamples func([]int16), onError func(error)) (*captureSession, error) {
+func openPulseCaptureWith(ops pulseOps, device string, rate, channels int, onSamples func([]int16), onError func(error)) (*captureSession, error) {
 	ml := ops.mainloopNew()
 	if ml == 0 {
 		return nil, fmt.Errorf("%w: pa_threaded_mainloop_new failed", ErrUnavailable)
@@ -370,10 +376,18 @@ func openPulseCaptureWith(ops pulseOps, rate, channels int, onSamples func([]int
 		minreq:    ^uint32(0),
 		fragsize:  uint32(chunkBytes),
 	}
-	if ops.streamConnectRecord(stream, nil, &attr, paStreamAdjustLatency) < 0 {
+	var devName []byte
+	var devPtr *byte
+	if device != "" {
+		devName = append([]byte(device), 0)
+		devPtr = &devName[0]
+	}
+	if ops.streamConnectRecord(stream, devPtr, &attr, paStreamAdjustLatency) < 0 {
+		runtime.KeepAlive(devName)
 		runtime.KeepAlive(&attr)
 		return failLocked(stream, "pa_stream_connect_record failed")
 	}
+	runtime.KeepAlive(devName)
 	runtime.KeepAlive(&attr)
 
 	for {

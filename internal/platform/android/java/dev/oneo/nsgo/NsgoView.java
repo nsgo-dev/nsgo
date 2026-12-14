@@ -35,6 +35,9 @@ import android.graphics.text.LineBreakConfig;
 import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.display.DisplayManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.LinkProperties;
@@ -1312,6 +1315,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (livePressEarly != null) write(Protocol.LIVE_REPORT, livePressEarly);
         livePressEarly = null;
         recordingState();
+        watchMicDevices();
         RecordingService.connected(engine);
         dataSyncState();
     }
@@ -1655,6 +1659,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (sensors != null) { sensors.close(); sensors = null; }
         if (systemPermissions != null) systemPermissions.clear();
         if (audioOutputs != null) audioOutputs.closeAll();
+        unwatchMicDevices();
         if (network != null) {
             getContext().getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
             network = null;
@@ -6469,11 +6474,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (changed) write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
     }
 
-    // Package microphone's recordings (RecordingService), on the UI thread: the starts and the authorizes waiting for RECORD_AUDIO's prompt, whether it shows, and the state last sent.
+    // Package microphone's recordings and live PCM captures (RecordingService), on the UI thread: the starts and the authorizes waiting for RECORD_AUDIO's prompt, whether it shows, and the state last sent.
     private final ArrayList<JSONObject> recordingStarts = new ArrayList<>();
+    private final ArrayList<JSONObject> captureStarts = new ArrayList<>();
     private final ArrayList<Long> recordingAsks = new ArrayList<>();
     private boolean recordingAsking;
     private String recordingSent;
+    private AudioDeviceCallback micDeviceCallback;
 
     /**
      * Takes a COOKIES message on the engine's reader thread and carries it out in CookieManager on the UI thread, whose looper its callbacks need: sets its cookies and flushes them to disk, reads the Cookie header of its URL, or removes every cookie and WebStorage's data, and answers with COOKIES_SET: the request's surface, count, an error, "" for none, and op, with the URL and the header for a list. CookieManager is the store every WebView of the app reads, so it needs no web view.
@@ -6601,6 +6608,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case "start":
                 ui.post(() -> recordingStart(m));
                 break;
+            case "capture_start":
+                ui.post(() -> captureStart(m));
+                break;
+            case "capture_stop":
+                RecordingService.stopCapture(engine, id);
+                break;
             case "authorize":
                 ui.post(() -> recordingAuthorize(id));
                 break;
@@ -6609,6 +6622,43 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             default:
         }
+    }
+
+    /** Starts a bounded real-time PCM capture, on the UI thread, asking for RECORD_AUDIO first when needed. */
+    private void captureStart(JSONObject m) {
+        long id = m.optLong("id");
+        if (RecordingService.granted(getContext())) {
+            RecordingService.startCapture(getContext().getApplicationContext(), engine, m);
+            return;
+        }
+        String refusal = capturePermissionRefusal();
+        if (refusal != null) {
+            write(Protocol.RECORDING_REPORT, RecordingService.refusal("capture_ended", id, "unavailable", refusal));
+            return;
+        }
+        captureStarts.add(m);
+        askCapturePermission();
+    }
+
+    /** Why the app cannot show a RECORD_AUDIO prompt right now, or null. */
+    private String capturePermissionRefusal() {
+        Activity activity = activity();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                || activity.getWindow().getDecorView().getWindowVisibility() != View.VISIBLE) {
+            return "no activity of the app is visible";
+        }
+        return null;
+    }
+
+    /** Asks for RECORD_AUDIO alone for live PCM capture (no foreground notification needed). */
+    private void askCapturePermission() {
+        if (recordingAsking) return;
+        if (RecordingService.granted(getContext())) {
+            recordingPermission(true);
+            return;
+        }
+        recordingAsking = true;
+        activity().requestPermissions(new String[] {RecordingService.PERMISSION}, RecordingService.PERMISSION_REQUEST);
     }
 
     /**
@@ -6686,11 +6736,57 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 RecordingService.start(getContext().getApplicationContext(), engine, m);
             }
         }
+        ArrayList<JSONObject> captures = new ArrayList<>(captureStarts);
+        captureStarts.clear();
+        for (JSONObject m : captures) {
+            long id = m.optLong("id");
+            if (!granted) {
+                write(Protocol.RECORDING_REPORT, RecordingService.refusal("capture_ended", id, "denied", ""));
+            } else {
+                RecordingService.startCapture(getContext().getApplicationContext(), engine, m);
+            }
+        }
     }
 
-    /** Tells an app that records whether it does and may, when that changed. */
+    /** Watches input audio device hot-plug so microphone.WatchDevices hears changes. */
+    private void watchMicDevices() {
+        if (micDeviceCallback != null) return;
+        AudioManager am = getContext().getSystemService(AudioManager.class);
+        if (am == null) return;
+        micDeviceCallback = new AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+                for (AudioDeviceInfo dev : added) {
+                    if (dev != null && dev.isSource()) {
+                        recordingState();
+                        return;
+                    }
+                }
+            }
+
+            @Override
+            public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+                for (AudioDeviceInfo dev : removed) {
+                    if (dev != null && dev.isSource()) {
+                        recordingState();
+                        return;
+                    }
+                }
+            }
+        };
+        am.registerAudioDeviceCallback(micDeviceCallback, ui);
+    }
+
+    private void unwatchMicDevices() {
+        if (micDeviceCallback == null) return;
+        AudioManager am = getContext().getSystemService(AudioManager.class);
+        if (am != null) am.unregisterAudioDeviceCallback(micDeviceCallback);
+        micDeviceCallback = null;
+    }
+
+    /** Tells the app its recording service support, permission state, and available input devices when changed. */
     private void recordingState() {
-        if (engine == null || !engine.isAlive() || !RecordingService.declared(getContext())) return;
+        if (engine == null || !engine.isAlive()) return;
         byte[] state = RecordingService.state(getContext());
         String sent = new String(state, java.nio.charset.StandardCharsets.UTF_8);
         if (sent.equals(recordingSent)) return;

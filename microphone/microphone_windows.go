@@ -222,8 +222,11 @@ func regStringValue(root syscall.Handle, path, name string) string {
 	return syscall.UTF16ToString(buf)
 }
 
-// CaptureFrom records 16-bit mono PCM at rate hertz from the default Windows capture endpoint via WASAPI shared mode, passing samples to the callback until the Stream stops or the device disconnects. Windows lists no devices yet, so a device other than "" answers ErrNoDevice.
+// CaptureFrom records 16-bit mono PCM at rate hertz from device (one of Devices' IDs, or the system's default Windows capture endpoint for "") via WASAPI shared mode, passing samples to the callback until the Stream stops or the device disconnects.
 func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
+	if reachable() {
+		return recorderCapture(device, rate, samples)
+	}
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
 	}
@@ -235,7 +238,7 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 	}
 	ended := make(chan struct{})
 	end := sync.OnceFunc(func() { close(ended) })
-	sess, err := openWASAPICapture(rate, 1, true, samples, func(error) { end() })
+	sess, err := openWASAPICapture(device, rate, 1, true, samples, func(error) { end() })
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +253,7 @@ func openWAVCapture(device string, rate, channels int, onSamples func([]int16), 
 	if device != "" && !hasDevice(device) {
 		return nil, ErrNoDevice
 	}
-	return openWASAPICapture(rate, channels, false, onSamples, onError)
+	return openWASAPICapture(device, rate, channels, false, onSamples, onError)
 }
 
 type wasapiStartResult struct {
@@ -259,7 +262,7 @@ type wasapiStartResult struct {
 	err      error
 }
 
-func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool, onSamples func([]int16), onError func(error)) (*captureSession, error) {
+func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, exactChannels bool, onSamples func([]int16), onError func(error)) (*captureSession, error) {
 	stopEvent, _, err := createEventW.Call(0, 1 /*manual-reset*/, 0, 0)
 	if stopEvent == 0 {
 		return nil, fmt.Errorf("microphone: CreateEventW: %w", err)
@@ -310,10 +313,24 @@ func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool,
 		defer enumerator.release()
 
 		var device *wasapiObj
-		hr = enumerator.call(4 /*GetDefaultAudioEndpoint*/, eCapture, eConsole, uintptr(unsafe.Pointer(&device)))
-		if failedHR(hr) || device == nil {
-			started <- wasapiStartResult{err: mapWASAPIError("GetDefaultAudioEndpoint", hr)}
-			return
+		if deviceID == "" {
+			hr = enumerator.call(4 /*GetDefaultAudioEndpoint*/, eCapture, eConsole, uintptr(unsafe.Pointer(&device)))
+			if failedHR(hr) || device == nil {
+				started <- wasapiStartResult{err: mapWASAPIError("GetDefaultAudioEndpoint", hr)}
+				return
+			}
+		} else {
+			idPtr, err := syscall.UTF16PtrFromString(deviceID)
+			if err != nil {
+				started <- wasapiStartResult{err: ErrNoDevice}
+				return
+			}
+			hr = enumerator.call(5 /*GetDevice*/, uintptr(unsafe.Pointer(idPtr)), uintptr(unsafe.Pointer(&device)))
+			runtime.KeepAlive(idPtr)
+			if failedHR(hr) || device == nil {
+				started <- wasapiStartResult{err: ErrNoDevice}
+				return
+			}
 		}
 		defer device.release()
 

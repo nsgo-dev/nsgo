@@ -42,6 +42,9 @@ func (gm *game) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput,
 }
 
 func (a *gameAudio) openOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error) {
+	if conf.Device != "" {
+		return nil, driver.ErrAudioNoDevice
+	}
 	if a.api.Get("createWebAudioContext").Type() != js.TypeFunction {
 		return nil, driver.ErrAudioOutputUnsupported
 	}

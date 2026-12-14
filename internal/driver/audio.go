@@ -60,9 +60,13 @@ const (
 	AudioSetMono
 	// AudioObserve starts observing system audio interruptions, route changes, other-app audio, and (on the web) the first allowed user gesture.
 	AudioObserve
+	// AudioSetOutputDevice selects the preferred output device ID for the surface's sounds and players ("" resets to the system default).
+	AudioSetOutputDevice
+	// AudioSetRoute selects the preferred voice-call output route on platforms that support mobile voice routing.
+	AudioSetRoute
 )
 
-var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop", "playback-pause", "playback-resume", "set-mono", "observe"}
+var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop", "playback-pause", "playback-resume", "set-mono", "observe", "set-output-device", "set-route"}
 
 // String returns the command's name, as traces print it: load, play, ...
 func (c AudioCommand) String() string {
@@ -100,6 +104,10 @@ type AudioRequest struct {
 	Position time.Duration
 	// Mono is AudioSetMono's: true sums stereo output to mono and ignores voice pan.
 	Mono bool
+	// Device is AudioSetOutputDevice's: the output device ID, or "" for the system default.
+	Device string
+	// Route is AudioSetRoute's: the preferred voice-call output route.
+	Route AudioOutputRoute
 }
 
 // AudioLoopStart keeps a loop's start inside a finite track. An offset at or beyond the end falls back to the start of the track.
@@ -142,6 +150,8 @@ const (
 	AudioOtherAudio
 	// AudioAllowed reports that the platform (the web, after the first trusted user gesture) now allows audio playback.
 	AudioAllowed
+	// AudioOutputDevicesChanged reports that the system's output devices or default output changed (Devices carries the snapshot when the backend pushes it).
+	AudioOutputDevicesChanged
 )
 
 // AudioInterruptionKind says whether a system audio interruption began or ended.
@@ -247,6 +257,8 @@ type AudioEvent struct {
 	RouteChange AudioRouteChange
 	// OtherAudio is AudioOtherAudio's: whether another app's audio is playing.
 	OtherAudio bool
+	// Devices is AudioOutputDevicesChanged's optional snapshot when pushed by the backend (such as Android or nsgotest).
+	Devices []AudioOutputDevice
 	// Error is one of the Audio errors and Message the platform's words.
 	Error, Message string
 }

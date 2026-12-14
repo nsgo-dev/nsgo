@@ -283,3 +283,35 @@ func TestAudioOutputMonoDownmix(t *testing.T) {
 		t.Fatalf("restored stereo render = %v, want L=1 R=0", buf[:2])
 	}
 }
+
+func TestAudioOutputForwardsDeviceAndSession(t *testing.T) {
+	eng := &fakeAudioOutputEngine{}
+	root := testRoot(RootOptions{})
+	tree := NewTree(root, eng)
+	tree.Resize(Size{Width: 100, Height: 100}, Geometry{})
+	tree.Mount(func(cx *Scope) Node {
+		for _, tc := range []struct {
+			device  string
+			session AudioSession
+		}{
+			{"usb-dac", AudioSessionPlayback},
+			{"", AudioSessionVoiceChat},
+		} {
+			out, err := cx.NewAudioOutput(AudioOutputConfig{
+				SampleRate: 48000,
+				Channels:   1,
+				Device:     tc.device,
+				Session:    tc.session,
+				Render:     func(buf []float32) int { return len(buf) },
+			})
+			if err != nil {
+				t.Fatalf("NewAudioOutput(%+v): %v", tc, err)
+			}
+			if eng.opened.conf.Device != tc.device || eng.opened.conf.Session != tc.session {
+				t.Fatalf("forwarded = (%q, %v), want (%q, %v)", eng.opened.conf.Device, eng.opened.conf.Session, tc.device, tc.session)
+			}
+			out.Close()
+		}
+		return View{}
+	})
+}

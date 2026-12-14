@@ -16,19 +16,33 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// Microphone is a fake recorder for package microphone's RecordWAV, Authorize, Allowed, Devices and WatchDevices, which MicrophoneInput gives an app: it writes the samples a test emits into real WAV files under the test's temporary directory, as Android's runtime writes them, so a test checks what the app recorded and how long.
+// Microphone is a fake recorder for package microphone's RecordWAV, Capture, CaptureFrom, Authorize, Allowed, Devices and WatchDevices, which MicrophoneInput gives an app: it writes the samples a test emits into real WAV files under the test's temporary directory, as Android's runtime writes them, and streams them to active Capture/CaptureFrom streams, so a test checks what the app recorded and captured.
 type Microphone struct {
-	// Denied refuses the app the microphone: Authorize and RecordWAV answer microphone.ErrDenied.
+	// Denied refuses the app the microphone: Authorize, RecordWAV and CaptureFrom answer microphone.ErrDenied.
 	Denied bool
 	// Rate is the rate the fake records at whatever the app asks, as a device with only its own does; 0 records at the rate asked, or 48 kHz.
 	Rate int
-	// Devices are the inputs microphone.Devices lists. RecordWAV records from the one RecordOptions.Device names, or the default, and answers microphone.ErrNoDevice for an ID none has. SetDevices changes them while the app runs. They do not reach microphone.CaptureFrom, which the fake does not stand in for and which checks an ID against the system's real inputs.
+	// Devices are the inputs microphone.Devices lists. RecordWAV and CaptureFrom record from the one named, or the default, and answer microphone.ErrNoDevice for an ID none has. SetDevices changes them while the app runs.
 	Devices []MicrophoneDevice
 
-	mu       sync.Mutex
-	dir      string
-	running  *fakeRecording
-	recorded []Recorded
+	mu        sync.Mutex
+	dir       string
+	running   *fakeRecording
+	capturing *fakeCapture
+	recorded  []Recorded
+	captures  []Captured
+}
+
+// Captured describes one Capture or CaptureFrom stream opened against the fake microphone.
+type Captured struct {
+	Device string
+	Rate   int
+}
+
+type fakeCapture struct {
+	id     uint64
+	device string
+	rate   int
 }
 
 // MicrophoneDevice is an input the fake microphone lists, as microphone.Device is.
@@ -89,13 +103,20 @@ func (m *Microphone) connect(t testing.TB) {
 	m.report(state)
 	t.Cleanup(func() {
 		m.mu.Lock()
-		var end map[string]any
+		var end, capEnd map[string]any
 		if m.running != nil {
 			end = m.finish("unavailable")
+		}
+		if m.capturing != nil {
+			capEnd = map[string]any{"type": "capture_ended", "id": m.capturing.id, "error": "unavailable"}
+			m.capturing = nil
 		}
 		m.mu.Unlock()
 		if end != nil {
 			m.report(end)
+		}
+		if capEnd != nil {
+			m.report(capEnd)
 		}
 		m.report(map[string]any{"type": "state"})
 		driver.ConnectRecordings(nil)
@@ -105,9 +126,20 @@ func (m *Microphone) connect(t testing.TB) {
 	})
 }
 
-// Emit records samples, interleaved when the recording is stereo, into the running recording, reporting their level to an app that asked for levels and the duration written to one that did not; nothing records while none runs or while Interrupt silences it.
+// Emit records samples, interleaved when the recording is stereo, into the running recording or live CaptureFrom stream, reporting their level to an app that asked for levels and the duration written to one that did not; nothing records while none runs or while Interrupt silences it.
 func (m *Microphone) Emit(samples []int16) {
 	m.mu.Lock()
+	if c := m.capturing; c != nil && len(samples) > 0 {
+		frame := make([]byte, 9+2*len(samples))
+		frame[0] = 0x01
+		binary.BigEndian.PutUint64(frame[1:9], c.id)
+		for i, s := range samples {
+			binary.LittleEndian.PutUint16(frame[9+2*i:], uint16(s))
+		}
+		m.mu.Unlock()
+		driver.ReportRecording(frame)
+		return
+	}
 	r := m.running
 	if r == nil || r.silenced || len(samples) < r.channels {
 		m.mu.Unlock()
@@ -145,9 +177,16 @@ func (m *Microphone) Emit(samples []int16) {
 	m.report(level)
 }
 
-// Interrupt silences the running recording, as a call does, or ends its silence: one that pauses on interruption writes nothing meanwhile, and another ends with microphone.ErrInterrupted.
+// Interrupt silences the running recording or ends a live CaptureFrom stream, as a call does.
 func (m *Microphone) Interrupt(silenced bool) {
 	m.mu.Lock()
+	if c := m.capturing; c != nil && silenced {
+		m.capturing = nil
+		rep := map[string]any{"type": "capture_ended", "id": c.id, "error": "interrupted"}
+		m.mu.Unlock()
+		m.report(rep)
+		return
+	}
 	r := m.running
 	if r == nil || r.silenced == silenced {
 		m.mu.Unlock()
@@ -187,6 +226,20 @@ func (m *Microphone) Recordings() []Recorded {
 	return slices.Clone(m.recorded)
 }
 
+// Captures returns the Capture/CaptureFrom streams opened against the fake, oldest first.
+func (m *Microphone) Captures() []Captured {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.captures)
+}
+
+// Capturing reports whether a live Capture/CaptureFrom stream is running.
+func (m *Microphone) Capturing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.capturing != nil
+}
+
 // command takes one of package microphone's messages, as the runtime's RecordingService does.
 func (m *Microphone) command(data []byte) {
 	var c struct {
@@ -217,6 +270,13 @@ func (m *Microphone) command(data []byte) {
 		}
 	case "start":
 		reports = append(reports, m.state(), m.start(c.ID, c.Name, c.Device, c.Rate, c.Channels, c.Level > 0, c.Pause))
+	case "capture_start":
+		reports = append(reports, m.state(), m.startCapture(c.ID, c.Device, c.Rate))
+	case "capture_stop":
+		if m.capturing != nil && m.capturing.id == c.ID {
+			m.capturing = nil
+			reports = append(reports, map[string]any{"type": "capture_ended", "id": c.ID, "error": ""})
+		}
 	}
 	m.mu.Unlock()
 	for _, r := range reports {
@@ -230,7 +290,7 @@ func (m *Microphone) start(id uint64, name, device string, rate, channels int, l
 	if m.Denied {
 		return refuse("denied")
 	}
-	if m.running != nil {
+	if m.running != nil || m.capturing != nil {
 		return refuse("busy")
 	}
 	found := device == ""
@@ -272,6 +332,37 @@ func (m *Microphone) start(id uint64, name, device string, rate, channels int, l
 	}
 	m.running = r
 	return map[string]any{"type": "started", "id": id, "path": path, "rate": rate, "channels": r.channels, "frames": 0}
+}
+
+// startCapture starts a live PCM capture stream, or reports why it cannot; m.mu is held.
+func (m *Microphone) startCapture(id uint64, device string, rate int) map[string]any {
+	refuse := func(code string) map[string]any {
+		return map[string]any{"type": "capture_ended", "id": id, "error": code}
+	}
+	if m.Denied {
+		return refuse("denied")
+	}
+	if m.running != nil || m.capturing != nil {
+		return refuse("busy")
+	}
+	found := device == ""
+	for _, d := range m.Devices {
+		if device == "" && d.Default || device != "" && d.ID == device {
+			device, found = d.ID, true
+			break
+		}
+	}
+	if !found {
+		return refuse("nodevice")
+	}
+	if m.Rate > 0 {
+		rate = m.Rate
+	} else if rate <= 0 {
+		rate = 48000
+	}
+	m.capturing = &fakeCapture{id: id, device: device, rate: rate}
+	m.captures = append(m.captures, Captured{Device: device, Rate: rate})
+	return map[string]any{"type": "capture_started", "id": id, "rate": rate}
 }
 
 // finish ends the running recording with code, renaming its file; m.mu is held.

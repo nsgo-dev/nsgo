@@ -5,7 +5,8 @@ import java.util.concurrent.Executor;
 public final class AudioRecord {
     public static final int RECORDSTATE_RECORDING = 3;
     public static volatile AudioRecord latest;
-    public static volatile boolean denied, busy, stereo;
+    public static volatile boolean denied, busy, stereo, refusePreferredDevice;
+    public volatile AudioDeviceInfo preferredDevice;
     /** Sizes a buffer for any rate, as an audio server may for one AudioFormat cannot describe. */
     public static volatile boolean anyRate;
     /** Runs before each read, to pace the reader against what the test has heard. */
@@ -17,12 +18,17 @@ public final class AudioRecord {
     private int reads;
     private Executor executor;
     private AudioManager.AudioRecordingCallback callback;
-    public static void reset() { denied = busy = stereo = anyRate = false; beforeRead = null; supportedRate = 48000; starve = 0; failAfter = Integer.MAX_VALUE; latest = null; }
+    public static void reset() { denied = busy = stereo = anyRate = refusePreferredDevice = false; beforeRead = null; supportedRate = 48000; starve = 0; failAfter = Integer.MAX_VALUE; latest = null; }
     private AudioRecord(AudioFormat format) { rate = format.rate; channels = format.mask == AudioFormat.CHANNEL_IN_STEREO ? 2 : 1; latest = this; }
     public static int getMinBufferSize(int rate, int mask, int format) { return anyRate ? 256 : rate != supportedRate || mask == AudioFormat.CHANNEL_IN_STEREO && !stereo ? -2 : 256; }
     public int getSampleRate() { return rate; }
     public int getChannelCount() { return channels; }
     public int getAudioSessionId() { return 1; }
+    public boolean setPreferredDevice(AudioDeviceInfo deviceInfo) {
+        if (refusePreferredDevice) return false;
+        preferredDevice = deviceInfo;
+        return true;
+    }
     public void registerAudioRecordingCallback(Executor e, AudioManager.AudioRecordingCallback c) { executor = e; callback = c; }
     public void unregisterAudioRecordingCallback(AudioManager.AudioRecordingCallback c) { callback = null; }
     public void startRecording() { running = !busy; }

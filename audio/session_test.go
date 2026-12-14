@@ -13,6 +13,7 @@ func TestSessionLevel(t *testing.T) {
 		core.AudioSessionDefault:       audiosession.Ambient,
 		core.AudioSessionPlayback:      audiosession.Playback,
 		core.AudioSessionMixWithOthers: audiosession.Mixing,
+		core.AudioSessionVoiceChat:     audiosession.VoiceChat,
 	} {
 		if got := sessionLevel(session); got != want {
 			t.Errorf("session %v holds %v, want %v", session, got, want)

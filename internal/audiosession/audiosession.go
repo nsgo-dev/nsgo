@@ -22,8 +22,24 @@ const (
 	Playback
 	// Recording is a recording, microphone.Capture: PlayAndRecord with AllowBluetoothHFP and DefaultToSpeaker in the Default mode, which the other levels' sounds play through and the Ring/Silent switch does not silence.
 	Recording
+	// VoiceChat is a bidirectional voice call: PlayAndRecord in the VoiceChat mode with AllowBluetoothHFP, enabling system echo cancellation and voice-call output routing (earpiece by default unless RouteSpeaker is set).
+	VoiceChat
 	// Dictation is a speech session listening: Recording in the Measurement mode.
 	Dictation
+)
+
+// OutputRoute selects the preferred voice-call audio output route on iOS.
+type OutputRoute uint8
+
+const (
+	// RouteDefault lets iOS pick the route (wired headset, Bluetooth HFP, or earpiece in VoiceChat mode).
+	RouteDefault OutputRoute = iota
+	// RouteSpeaker overrides output to the built-in loudspeaker.
+	RouteSpeaker
+	// RouteEarpiece routes to the built-in receiver (clearing speaker override and Bluetooth HFP option).
+	RouteEarpiece
+	// RouteBluetooth prefers a connected Bluetooth HFP headset (clearing speaker override with AllowBluetoothHFP enabled).
+	RouteBluetooth
 )
 
 // deactivateAfter is how long the session stays active after its last holder let go: a player's output has run down by then, so the deactivation does not wait on it, and a hold within it, as a play right after a pause, finds the session as it was.
@@ -32,12 +48,17 @@ var deactivateAfter = time.Second
 // apply moves the session from level from to level to, 0 being none held; a variable so tests see the moves.
 var apply = applySession
 
+// applyRoute updates the preferred voice-call output route while applied != 0; a variable so tests see route moves.
+var applyRoute = applyOutputRoute
+
 var holders struct {
 	sync.Mutex
 	// held counts the holders of each level.
 	held [Dictation + 1]int
 	// applied is the level the session is at, 0 for none; it stays at the last level held until the deactivation runs.
 	applied Level
+	// route is the preferred voice-call output route.
+	route OutputRoute
 	// deactivation is the deactivation arranged, nil for none: a hold stops its timer, and one whose timer already fired finds it is no longer the one arranged.
 	deactivation *deactivation
 }
@@ -84,7 +105,33 @@ func settle() error {
 		return err
 	}
 	holders.applied = want
+	if holders.route != RouteDefault {
+		_ = applyRoute(holders.applied, holders.route)
+	}
 	return nil
+}
+
+// SetOutputRoute sets the preferred voice-call output route (default, speaker, earpiece, or Bluetooth). When a session is active, the route applies immediately; otherwise it takes effect when the next session activates.
+func SetOutputRoute(route OutputRoute) error {
+	holders.Lock()
+	defer holders.Unlock()
+	prev := holders.route
+	holders.route = route
+	if holders.applied == 0 {
+		return nil
+	}
+	if err := applyRoute(holders.applied, route); err != nil {
+		holders.route = prev
+		return err
+	}
+	return nil
+}
+
+// CurrentOutputRoute returns the preferred voice-call output route.
+func CurrentOutputRoute() OutputRoute {
+	holders.Lock()
+	defer holders.Unlock()
+	return holders.route
 }
 
 // wanted is the highest level held, 0 for none.

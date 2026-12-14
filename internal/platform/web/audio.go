@@ -32,6 +32,8 @@ type webAudio struct {
 	clockAt float64
 	// outputStateChange observes AudioContext statechange for "interrupted" transitions.
 	outputStateChange js.Func
+	deviceChange      js.Func
+	outputDevice      string
 	interrupted       bool
 }
 
@@ -100,6 +102,10 @@ func (a *webAudio) handle(id uint32, r *driver.AudioRequest) {
 	switch r.Command {
 	case driver.AudioSetMono:
 		a.setMono(r.Mono)
+	case driver.AudioObserve:
+		a.watchDevices()
+	case driver.AudioSetOutputDevice:
+		a.setOutputDevice(r.Device)
 	case driver.AudioLoad:
 		a.load(id, r.Source, r.MaxBytes, r.MaxDecodedBytes, r.MaxDuration)
 	case driver.AudioPlay:
@@ -142,6 +148,9 @@ func (a *webAudio) resumeOutput() {
 	if !a.output.Truthy() {
 		a.output = js.Global().Get("AudioContext").New()
 		a.watchOutputState()
+		if a.outputDevice != "" && a.output.Get("setSinkId").Type() == js.TypeFunction {
+			catchPromise(a.output.Call("setSinkId", a.outputDevice))
+		}
 	}
 	if a.output.Get("state").String() != "running" {
 		then(a.output.Call("resume"), func(js.Value) {}, func(js.Value) {
@@ -687,6 +696,15 @@ func (a *webAudio) close() {
 	if a.master.Truthy() {
 		a.master.Call("disconnect")
 	}
+	if a.deviceChange.Truthy() {
+		if nav := js.Global().Get("navigator"); nav.Truthy() {
+			if md := nav.Get("mediaDevices"); md.Truthy() && md.Get("removeEventListener").Type() == js.TypeFunction {
+				md.Call("removeEventListener", "devicechange", a.deviceChange)
+			}
+		}
+		a.deviceChange.Release()
+		a.deviceChange = js.Func{}
+	}
 	if a.output.Truthy() {
 		if a.outputStateChange.Truthy() {
 			a.output.Call("removeEventListener", "statechange", a.outputStateChange)
@@ -698,6 +716,37 @@ func (a *webAudio) close() {
 	a.output, a.master, a.decoder = js.Undefined(), js.Undefined(), js.Undefined()
 	a.clockGo = time.Time{}
 	a.interrupted = false
+}
+
+func (a *webAudio) watchDevices() {
+	if a.deviceChange.Truthy() {
+		return
+	}
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		return
+	}
+	md := nav.Get("mediaDevices")
+	if !md.Truthy() || md.Get("addEventListener").Type() != js.TypeFunction {
+		return
+	}
+	a.deviceChange = js.FuncOf(func(js.Value, []js.Value) any {
+		a.report(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
+		return nil
+	})
+	md.Call("addEventListener", "devicechange", a.deviceChange)
+}
+
+func (a *webAudio) setOutputDevice(id string) {
+	a.outputDevice = id
+	if a.output.Truthy() && a.output.Get("setSinkId").Type() == js.TypeFunction {
+		catchPromise(a.output.Call("setSinkId", id))
+	}
+	for _, p := range a.players {
+		if p.el.Truthy() && p.el.Get("setSinkId").Type() == js.TypeFunction {
+			catchPromise(p.el.Call("setSinkId", id))
+		}
+	}
 }
 
 func (a *webAudio) watchOutputState() {

@@ -2,6 +2,8 @@ package dev.oneo.nsgo;
 
 import android.app.Service;
 import android.content.Context;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import java.io.*;
 import java.lang.reflect.*;
@@ -33,10 +35,13 @@ public final class RecordingServiceCheck {
         processDeathAndRepair();
         blockedHeirDoesNotHoldTheMicrophone();
         blockedReportsKeepTheirOwner();
+        devicesAndPreferredSelection();
+        livePcmCapture();
     }
 
     private static NsgoEngine owner() throws Exception {
         AudioRecord.reset();
+        AudioManager.inputs = new AudioDeviceInfo[0];
         Context.refuseService = Service.refuseForeground = false;
         return new NsgoEngine(Files.createDirectory(root.resolve("case-" + directory++)).toFile());
     }
@@ -285,6 +290,66 @@ public final class RecordingServiceCheck {
         check(!RecordingService.active(owner), "drained sender kept its engine");
         check(owner.report("ended") != null, "terminal report was lost behind levels");
         wav(file, 48000, 1);
+    }
+
+    private static void devicesAndPreferredSelection() throws Exception {
+        NsgoEngine owner = owner();
+        AudioManager.inputs = new AudioDeviceInfo[] {
+                new AudioDeviceInfo(10, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Built-in Mic", true),
+                new AudioDeviceInfo(20, AudioDeviceInfo.TYPE_USB_HEADSET, "USB Headset", true),
+                new AudioDeviceInfo(30, AudioDeviceInfo.TYPE_TELEPHONY, "Telephony", true),
+        };
+        String state = new String(RecordingService.state(new Context()), java.nio.charset.StandardCharsets.UTF_8);
+        check(state.contains("\"id\":\"10\"") && state.contains("\"id\":\"20\"") && !state.contains("\"id\":\"30\""),
+                "unexpected input device state: " + state);
+        check(state.contains("\"id\":\"20\",\"name\":\"USB Headset\",\"default\":true"),
+                "USB headset should be marked default: " + state);
+
+        // Unknown device fails with nodevice.
+        RecordingService.start(new Context(), owner, start(1, "bad.wav", false).put("device", "999"));
+        check(owner.report("ended") != null && owner.report("ended").contains("\"error\":\"nodevice\""),
+                "unknown device did not fail with nodevice");
+
+        // Known device sets preferredDevice on AudioRecord.
+        NsgoEngine owner2 = owner();
+        AudioManager.inputs = new AudioDeviceInfo[] {
+                new AudioDeviceInfo(10, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Built-in Mic", true),
+                new AudioDeviceInfo(20, AudioDeviceInfo.TYPE_USB_HEADSET, "USB Headset", true),
+        };
+        RecordingService.start(new Context(), owner2, start(2, "usb.wav", false).put("device", "20"));
+        await(() -> owner2.report("started") != null, "preferred device start");
+        check(AudioRecord.latest != null && AudioRecord.latest.preferredDevice != null
+                && AudioRecord.latest.preferredDevice.getId() == 20, "preferred device was not set on AudioRecord");
+        RecordingService.stop(owner2, 2);
+        drained(owner2);
+    }
+
+    private static void livePcmCapture() throws Exception {
+        NsgoEngine owner = owner();
+        AudioManager.inputs = new AudioDeviceInfo[] {
+                new AudioDeviceInfo(11, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Built-in Mic", true),
+        };
+        RecordingService.startCapture(new Context(), owner,
+                new JSONObject().put("id", 7L).put("device", "999").put("rate", 16000));
+        check(owner.report("capture_ended") != null && owner.report("capture_ended").contains("\"error\":\"nodevice\""),
+                "capture with unknown device did not fail with nodevice");
+
+        NsgoEngine owner2 = owner();
+        AudioManager.inputs = new AudioDeviceInfo[] {
+                new AudioDeviceInfo(11, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Built-in Mic", true),
+        };
+        RecordingService.startCapture(new Context(), owner2,
+                new JSONObject().put("id", 8L).put("device", "11").put("rate", 48000));
+        await(() -> owner2.report("capture_started") != null, "capture_started report");
+        await(() -> owner2.pcmFrames.size() >= 3, "binary PCM frames");
+        byte[] first = owner2.pcmFrames.get(0);
+        check(first.length > 9 && first[0] == 1 && first[8] == 8, "invalid binary PCM frame header");
+        check(AudioRecord.latest != null && AudioRecord.latest.preferredDevice != null
+                && AudioRecord.latest.preferredDevice.getId() == 11, "capture did not set preferred device");
+        RecordingService.stopCapture(owner2, 8L);
+        await(() -> owner2.report("capture_ended") != null, "capture_ended report");
+        drained(owner2);
+        check(AudioRecord.latest.released && !RecordingService.active(owner2), "capture stop leaked resources");
     }
 
     private static void drained(NsgoEngine owner) throws Exception {
