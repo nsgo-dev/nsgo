@@ -231,9 +231,9 @@ func (r *Resource[T]) Await() T {
 		if rv.ok && (rt.latestDepth > 0 || (r.transition != nil && r.transition.active())) {
 			if rt.pendingFlag == nil && rt.latestDepth == 0 {
 				if obs := rt.observer; obs != nil {
-					obs.stalePending = true
+					obs.flags |= compStalePending
 					if r.transition != nil {
-						obs.staleTransition = r.transition
+						obs.ensureAsync().staleTransition = r.transition
 					}
 				}
 			}

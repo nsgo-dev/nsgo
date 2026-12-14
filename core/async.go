@@ -100,10 +100,10 @@ func NewAsyncMemoFunc[S, T any](cx *Scope, source func() (S, bool), fetch func(c
 		if c.Disposed() {
 			return
 		}
-		c.noSuspense = true
-		c.strictAsync = true
-		c.onNotReady = a.onSourceNotReady
-		c.onAsyncErr = a.onSourceError
+		c.flags |= compNoSuspense | compStrictAsync
+		ca := c.ensureAsync()
+		ca.onNotReady = a.onSourceNotReady
+		ca.onAsyncErr = a.onSourceError
 		c.effect = func() {
 			a.rt.track(&a.triggerSubs, &a.triggerSubs.subs)
 			var src S
@@ -353,9 +353,9 @@ func (a *AsyncMemo[T]) Get() T {
 		if a.hasValue && (a.rt.latestDepth > 0 || tr != nil) {
 			if a.rt.pendingFlag == nil && a.rt.latestDepth == 0 {
 				if obs := a.rt.observer; obs != nil {
-					obs.stalePending = true
+					obs.flags |= compStalePending
 					if tr != nil {
-						obs.staleTransition = tr
+						obs.ensureAsync().staleTransition = tr
 					}
 				}
 			}

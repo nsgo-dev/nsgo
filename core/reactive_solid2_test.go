@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 )
@@ -398,6 +399,113 @@ func TestSolid2StaticRenderEffectAutoPruning(t *testing.T) {
 			t.Fatal("DevTools still holds pruned static renderEffect in comps")
 		}
 	})
+
+	t.Run("nested static and reactive renderEffects do not alias spareComp", func(t *testing.T) {
+		r := testRoot(RootOptions{})
+		defer r.Dispose()
+		parent := r.Child()
+		sig := NewSignal(parent, 1)
+
+		// Warm spareComp first.
+		parent.renderEffect(func() {})
+		if r.rt.spareComp == nil {
+			t.Fatal("spareComp was not populated after static renderEffect")
+		}
+
+		var innerStatic, innerReactive *computation
+		var got int
+		outer := parent.renderEffect(func() {
+			innerStatic = parent.renderEffect(func() {})
+			innerReactive = parent.renderEffect(func() {
+				got = sig.Get()
+			})
+		})
+		if outer.Disposed() {
+			t.Fatal("outer renderEffect owning reactive child was pruned")
+		}
+		if !innerStatic.Disposed() {
+			t.Fatal("nested static renderEffect was not pruned")
+		}
+		if innerReactive.Disposed() {
+			t.Fatal("nested reactive renderEffect was pruned")
+		}
+		if outer == innerReactive {
+			t.Fatal("outer and innerReactive aliased the same computation")
+		}
+		if got != 1 {
+			t.Fatalf("got = %d, want 1", got)
+		}
+		sig.Set(9)
+		if got != 9 {
+			t.Fatalf("after sig.Set(9): got = %d, want 9", got)
+		}
+		parent.Dispose()
+		if !outer.Disposed() || !innerReactive.Disposed() {
+			t.Fatal("disposing parent did not dispose outer and innerReactive")
+		}
+	})
+
+	t.Run("static renderEffect reuses spareComp with zero allocations", func(t *testing.T) {
+		r := NewRoot(RootOptions{})
+		defer r.Dispose()
+		parent := r.Child()
+		var sink int
+		fn := func() { sink++ }
+		// Warm spareComp.
+		parent.renderEffect(fn)
+		allocs := testing.AllocsPerRun(100, func() {
+			c := parent.renderEffect(fn)
+			if c != prunedComp {
+				t.Fatal("expected prunedComp sentinel")
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("static renderEffect allocs = %v, want 0", allocs)
+		}
+		if sink == 0 {
+			t.Fatal("fn did not run")
+		}
+	})
+
+	t.Run("renderEffect with stopped timer is pruned without recycling", func(t *testing.T) {
+		clk := NewManualClock(time.Unix(0, 0))
+		r := testRoot(RootOptions{Clock: clk, Post: func(fn func()) { fn() }})
+		defer r.Dispose()
+		parent := r.Child()
+		c := parent.renderEffect(func() {
+			stop := parent.AfterFunc(time.Second, func() {})
+			stop()
+		})
+		if !c.Disposed() {
+			t.Fatal("renderEffect with stopped timer was not pruned")
+		}
+		if c == prunedComp {
+			t.Fatal("renderEffect that armed a timer should not recycle into spareComp")
+		}
+	})
+}
+
+func TestSolid2StructSizesAndLazyAsync(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(compCausal{}) == 0 {
+		if got := unsafe.Sizeof(Scope{}); got > 184 {
+			t.Fatalf("unsafe.Sizeof(Scope{}) = %d, want <= 184", got)
+		}
+		if got := unsafe.Sizeof(computation{}); got > 256 {
+			t.Fatalf("unsafe.Sizeof(computation{}) = %d, want <= 256", got)
+		}
+	}
+	root := testRoot(RootOptions{})
+	defer root.Dispose()
+	s := NewSignal(root, 1)
+	m := NewMemo(root, func() int { return s.Get() + 1 })
+	var got int
+	c := root.renderEffect(func() { got = m.Get() })
+	if got != 2 {
+		t.Fatalf("got = %d, want 2", got)
+	}
+	if m.c.async != nil || c.async != nil {
+		t.Fatal("synchronous memo or renderEffect allocated compAsync")
+	}
 }
 
 func TestSolid2LazyMemoAndUnobservedAutoSleep(t *testing.T) {

@@ -111,18 +111,19 @@ func (b *suspense) removePending(c *computation) {
 }
 
 func (c *computation) suspendInBoundary() {
-	if c.suspendedIn != nil {
+	if c.async != nil && c.async.suspendedIn != nil {
 		return
 	}
 	if b := suspenseOf(&c.Scope); b != nil && !b.disposed {
-		c.suspendedIn = b
+		c.ensureAsync().suspendedIn = b
 		b.addPending(c)
 	}
 }
 
 func (c *computation) unsuspendFromBoundary() {
-	if b := c.suspendedIn; b != nil {
-		c.suspendedIn = nil
+	if c.async != nil && c.async.suspendedIn != nil {
+		b := c.async.suspendedIn
+		c.async.suspendedIn = nil
 		b.removePending(c)
 	}
 }
