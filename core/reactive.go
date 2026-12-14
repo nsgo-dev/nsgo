@@ -290,6 +290,7 @@ type runtime struct {
 	graphOwner
 	causalState
 	workObserved     bool
+	workSuspended    bool
 	activeWork       *workObserver
 	automation       automationToolRegistry
 	aborted          bool // fault recovery must never schedule another computation

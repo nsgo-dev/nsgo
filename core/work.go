@@ -33,7 +33,7 @@ func (cx *Scope) BeginWork() func() {
 }
 
 func (rt *runtime) beginWork(cx *Scope) func() {
-	if !rt.workObserved {
+	if !rt.workObserved || rt.workSuspended {
 		return nil
 	}
 	var next *workObserver
@@ -49,6 +49,25 @@ func (rt *runtime) beginWork(cx *Scope) func() {
 	}
 	rt.setWork(next)
 	return func() { rt.setWork(prev) }
+}
+
+// suspendWork pauses work attribution until the returned function runs, so
+// commit verification passes never charge Scope.ObserveWork observers.
+func (rt *runtime) suspendWork() func() {
+	if !rt.workObserved || rt.workSuspended {
+		return nil
+	}
+	prev := rt.activeWork
+	rt.workSuspended = true
+	if prev != nil {
+		rt.setWork(nil)
+	}
+	return func() {
+		rt.workSuspended = false
+		if prev != nil {
+			rt.setWork(prev)
+		}
+	}
 }
 
 func (rt *runtime) setWork(next *workObserver) {

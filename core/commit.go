@@ -269,6 +269,9 @@ func (t *Tree) shrinkItems(n int) {
 func (t *Tree) checkCommit(needLayout bool) {
 	t.checking = true
 	defer func() { t.checking = false }()
+	if resume := t.rt.suspendWork(); resume != nil {
+		defer resume()
+	}
 	sent := len(t.items)
 	if cap(t.checkFrames) < len(t.nodes) {
 		t.checkFrames = make([]Bounds, len(t.nodes))
