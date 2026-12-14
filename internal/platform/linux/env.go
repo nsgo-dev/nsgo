@@ -990,6 +990,7 @@ func openGnomeInterfaceSettingsLocked() {
 		return
 	}
 	gnomeSettingsReady = true
+	gnomeHasAccentKey = false
 	src := gSettingsSchemaSourceGetDefault()
 	if src == 0 {
 		return

@@ -187,19 +187,28 @@ func TestExplicitThemePreservesAccent(t *testing.T) {
 
 // Tailwind classes and Input theme selection follow the system accent reactively.
 func TestTailwindAndInputFollowSystemAccent(t *testing.T) {
+	orange := core.RGB(0xed5b00)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return core.View{Children: []core.Node{
 			core.View{TestID: "tw", Class: "bg-accent"},
 			core.Input{TestID: "in", Value: func() string { return "hello" }},
 		}}
-	}, nsgotest.Environment(driver.Environment{OS: driver.OSLinux, AccentColor: core.RGB(0xed5b00)}))
+	}, nsgotest.Environment(driver.Environment{OS: driver.OSLinux, AccentColor: orange}))
 
-	if got := app.FindMounted("id:tw").Style.Background; got != core.RGB(0xed5b00) {
-		t.Fatalf("bg-accent = %08x, want %08x", got, core.RGB(0xed5b00))
+	if got := app.FindMounted("id:tw").Style.Background; got != orange {
+		t.Fatalf("bg-accent = %08x, want %08x", got, orange)
+	}
+	if in := app.FindMounted("id:in").Input; in.AccentColor != orange || in.SelectionColor != orange.Faded(0.22) || in.CaretColor != orange {
+		t.Fatalf("input colors = (accent=%08x sel=%08x caret=%08x), want (%08x, %08x, %08x)",
+			in.AccentColor, in.SelectionColor, in.CaretColor, orange, orange.Faded(0.22), orange)
 	}
 	green := core.RGB(0x3a944a)
 	app.SetAccentColor(green)
 	if got := app.FindMounted("id:tw").Style.Background; got != green {
 		t.Fatalf("bg-accent after change = %08x, want %08x", got, green)
+	}
+	if in := app.FindMounted("id:in").Input; in.AccentColor != green || in.SelectionColor != green.Faded(0.22) || in.CaretColor != green {
+		t.Fatalf("input colors after change = (accent=%08x sel=%08x caret=%08x), want (%08x, %08x, %08x)",
+			in.AccentColor, in.SelectionColor, in.CaretColor, green, green.Faded(0.22), green)
 	}
 }

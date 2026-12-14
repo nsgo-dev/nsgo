@@ -16,12 +16,14 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 	gSettingsMu.Lock()
 	prevSource := gSettingsSchemaSourceGetDefault
 	prevLookup := gSettingsSchemaSourceLookup
+	prevHasKey := gSettingsSchemaHasKey
 	prevUnref := gSettingsSchemaUnref
 	prevNew := gSettingsNew
 	prevGetStr := gSettingsGetString
 	prevGetBool := gSettingsGetBoolean
 	prevReady := gnomeSettingsReady
 	prevSettings := gnomeSettings
+	prevHasAccentKey := gnomeHasAccentKey
 	prevA11yReady := gnomeA11yReady
 	prevA11y := gnomeA11ySettings
 	gSettingsMu.Unlock()
@@ -31,12 +33,14 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 		gSettingsMu.Lock()
 		gSettingsSchemaSourceGetDefault = prevSource
 		gSettingsSchemaSourceLookup = prevLookup
+		gSettingsSchemaHasKey = prevHasKey
 		gSettingsSchemaUnref = prevUnref
 		gSettingsNew = prevNew
 		gSettingsGetString = prevGetStr
 		gSettingsGetBoolean = prevGetBool
 		gnomeSettingsReady = prevReady
 		gnomeSettings = prevSettings
+		gnomeHasAccentKey = prevHasAccentKey
 		gnomeA11yReady = prevA11yReady
 		gnomeA11ySettings = prevA11y
 		gSettingsMu.Unlock()
@@ -53,9 +57,12 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 	var unreffed []uintptr
 	var freed []uintptr
 	clockVal := append([]byte("24h"), 0)
+	accentVal := append([]byte("orange"), 0)
+	hasAccent := int32(1)
+	accentReads := 0
 
 	gSettingsMu.Lock()
-	gnomeSettingsReady, gnomeSettings = false, 0
+	gnomeSettingsReady, gnomeSettings, gnomeHasAccentKey = false, 0, false
 	gnomeA11yReady, gnomeA11ySettings = false, 0
 	gSettingsSchemaSourceGetDefault = func() uintptr { return fakeSource }
 	gSettingsSchemaSourceLookup = func(src uintptr, schema *byte, recursive int32) uintptr {
@@ -71,6 +78,14 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 		default:
 			return 0
 		}
+	}
+	gSettingsSchemaHasKey = func(schema uintptr, key *byte) int32 {
+		runtime.GC()
+		if schema != fakeInterfaceRef || goString(uintptr(unsafe.Pointer(key))) != "accent-color" {
+			t.Errorf("hasKey(%#x, %q)", schema, goString(uintptr(unsafe.Pointer(key))))
+			return 0
+		}
+		return hasAccent
 	}
 	gSettingsSchemaUnref = func(schema uintptr) {
 		unreffed = append(unreffed, schema)
@@ -88,11 +103,20 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 	}
 	gSettingsGetString = func(settings uintptr, key *byte) uintptr {
 		runtime.GC()
-		if settings != fakeInterfaceObj || goString(uintptr(unsafe.Pointer(key))) != "clock-format" {
+		if settings != fakeInterfaceObj {
 			t.Errorf("getString(%#x, %q)", settings, goString(uintptr(unsafe.Pointer(key))))
 			return 0
 		}
-		return uintptr(unsafe.Pointer(&clockVal[0]))
+		switch goString(uintptr(unsafe.Pointer(key))) {
+		case "clock-format":
+			return uintptr(unsafe.Pointer(&clockVal[0]))
+		case "accent-color":
+			accentReads++
+			return uintptr(unsafe.Pointer(&accentVal[0]))
+		default:
+			t.Errorf("getString(%#x, %q)", settings, goString(uintptr(unsafe.Pointer(key))))
+			return 0
+		}
 	}
 	gSettingsGetBoolean = func(settings uintptr, key *byte) int32 {
 		runtime.GC()
@@ -108,22 +132,36 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 	if got := gnomeClockFormat(); got != "24h" {
 		t.Fatalf("gnomeClockFormat() = %q, want 24h", got)
 	}
+	if got := gnomeAccentColor(); got != driver.RGB(0xed5b00) {
+		t.Fatalf("gnomeAccentColor() = %08x, want %08x", got, driver.RGB(0xed5b00))
+	}
 	runtime.KeepAlive(clockVal)
+	runtime.KeepAlive(accentVal)
 	if !gnomeHighContrast() {
 		t.Fatal("gnomeHighContrast() = false, want true")
 	}
 	if len(unreffed) != 2 || unreffed[0] != fakeInterfaceRef || unreffed[1] != fakeA11yRef {
 		t.Fatalf("unreffed schemas = %#x, want [%#x %#x]", unreffed, fakeInterfaceRef, fakeA11yRef)
 	}
-	if len(freed) != 1 || freed[0] != uintptr(unsafe.Pointer(&clockVal[0])) {
-		t.Fatalf("freed pointers = %#x, want [%#x]", freed, uintptr(unsafe.Pointer(&clockVal[0])))
+	if len(freed) != 2 || freed[0] != uintptr(unsafe.Pointer(&clockVal[0])) || freed[1] != uintptr(unsafe.Pointer(&accentVal[0])) {
+		t.Fatalf("freed pointers = %#x, want [%#x %#x]", freed, uintptr(unsafe.Pointer(&clockVal[0])), uintptr(unsafe.Pointer(&accentVal[0])))
+	}
+
+	// Older GNOME schemas without accent-color do not query the key.
+	hasAccent = 0
+	accentReads = 0
+	gSettingsMu.Lock()
+	gnomeSettingsReady, gnomeSettings, gnomeHasAccentKey = false, 0, false
+	gSettingsMu.Unlock()
+	if got := gnomeAccentColor(); got != 0 || accentReads != 0 {
+		t.Fatalf("without accent-color key: got=%08x reads=%d, want 0, 0", got, accentReads)
 	}
 
 	// Missing schemas do not unref nil or call g_settings_new.
 	unreffed = nil
 	newCalled := false
 	gSettingsMu.Lock()
-	gnomeSettingsReady, gnomeSettings = false, 0
+	gnomeSettingsReady, gnomeSettings, gnomeHasAccentKey = false, 0, false
 	gnomeA11yReady, gnomeA11ySettings = false, 0
 	gSettingsSchemaSourceLookup = func(uintptr, *byte, int32) uintptr { return 0 }
 	gSettingsNew = func(*byte) uintptr {
@@ -133,6 +171,9 @@ func TestGSettingsUnrefsSchemaAndReadsValues(t *testing.T) {
 	gSettingsMu.Unlock()
 	if got := gnomeClockFormat(); got != "" {
 		t.Fatalf("missing schema gnomeClockFormat() = %q, want empty", got)
+	}
+	if got := gnomeAccentColor(); got != 0 {
+		t.Fatalf("missing schema gnomeAccentColor() = %08x, want 0", got)
 	}
 	if gnomeHighContrast() {
 		t.Fatal("missing schema gnomeHighContrast() = true, want false")
@@ -240,12 +281,14 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		gSettingsMu.Lock()
 		prevSource := gSettingsSchemaSourceGetDefault
 		prevLookup := gSettingsSchemaSourceLookup
+		prevHasKey := gSettingsSchemaHasKey
 		prevUnref := gSettingsSchemaUnref
 		prevNew := gSettingsNew
 		prevGetStr := gSettingsGetString
 		prevGetBool := gSettingsGetBoolean
 		prevReady := gnomeSettingsReady
 		prevSettings := gnomeSettings
+		prevHasAccentKey := gnomeHasAccentKey
 		prevA11yReady := gnomeA11yReady
 		prevA11y := gnomeA11ySettings
 		gSettingsMu.Unlock()
@@ -256,12 +299,14 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 			gSettingsMu.Lock()
 			gSettingsSchemaSourceGetDefault = prevSource
 			gSettingsSchemaSourceLookup = prevLookup
+			gSettingsSchemaHasKey = prevHasKey
 			gSettingsSchemaUnref = prevUnref
 			gSettingsNew = prevNew
 			gSettingsGetString = prevGetStr
 			gSettingsGetBoolean = prevGetBool
 			gnomeSettingsReady = prevReady
 			gnomeSettings = prevSettings
+			gnomeHasAccentKey = prevHasAccentKey
 			gnomeA11yReady = prevA11yReady
 			gnomeA11ySettings = prevA11y
 			gSettingsMu.Unlock()
@@ -271,6 +316,7 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		if err := openLibs(); err == nil {
 			for range 32 {
 				_ = gnomeClockFormat()
+				_ = gnomeAccentColor()
 				_ = gnomeHighContrast()
 			}
 			if gtkDisplayReady() {
@@ -286,6 +332,7 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 
 		// Always run GC-aggressive stubbed verification even in headless environments.
 		valStr := append([]byte("12h"), 0)
+		accentStr := append([]byte("orange"), 0)
 		gFree = func(uintptr) {}
 		gObjectGet = func(_ uintptr, args ...any) {
 			runtime.GC()
@@ -298,7 +345,7 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 			}
 		}
 		gSettingsMu.Lock()
-		gnomeSettingsReady, gnomeSettings = false, 0
+		gnomeSettingsReady, gnomeSettings, gnomeHasAccentKey = false, 0, false
 		gnomeA11yReady, gnomeA11ySettings = false, 0
 		gSettingsSchemaSourceGetDefault = func() uintptr { return 1 }
 		gSettingsSchemaSourceLookup = func(_ uintptr, schema *byte, _ int32) uintptr {
@@ -307,6 +354,14 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 				t.Error("empty schema")
 			}
 			return 2
+		}
+		gSettingsSchemaHasKey = func(_ uintptr, key *byte) int32 {
+			runtime.GC()
+			if goString(uintptr(unsafe.Pointer(key))) != "accent-color" {
+				t.Errorf("unexpected hasKey %q", goString(uintptr(unsafe.Pointer(key))))
+				return 0
+			}
+			return 1
 		}
 		gSettingsSchemaUnref = func(uintptr) {}
 		gSettingsNew = func(schema *byte) uintptr {
@@ -318,10 +373,15 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		}
 		gSettingsGetString = func(_ uintptr, key *byte) uintptr {
 			runtime.GC()
-			if goString(uintptr(unsafe.Pointer(key))) != "clock-format" {
+			switch goString(uintptr(unsafe.Pointer(key))) {
+			case "clock-format":
+				return uintptr(unsafe.Pointer(&valStr[0]))
+			case "accent-color":
+				return uintptr(unsafe.Pointer(&accentStr[0]))
+			default:
 				t.Errorf("unexpected key %q", goString(uintptr(unsafe.Pointer(key))))
+				return 0
 			}
-			return uintptr(unsafe.Pointer(&valStr[0]))
 		}
 		gSettingsGetBoolean = func(_ uintptr, key *byte) int32 {
 			runtime.GC()
@@ -342,11 +402,15 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 			if got := gnomeClockFormat(); got != "12h" {
 				t.Fatalf("gnomeClockFormat = %q, want 12h", got)
 			}
+			if got := gnomeAccentColor(); got != driver.RGB(0xed5b00) {
+				t.Fatalf("gnomeAccentColor = %08x, want %08x", got, driver.RGB(0xed5b00))
+			}
 			if !gnomeHighContrast() {
 				t.Fatal("gnomeHighContrast returned false")
 			}
 		}
 		runtime.KeepAlive(valStr)
+		runtime.KeepAlive(accentStr)
 	})
 
 	t.Run("update_access", func(t *testing.T) {
