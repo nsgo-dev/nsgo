@@ -164,13 +164,13 @@ func (f Frame) PlaneBytes(index int) []byte {
 		return nil
 	}
 	p := f.Planes[index]
-	if p.Offset < 0 || p.Stride < 0 || p.Rows < 0 {
+	if p.Offset < 0 || p.Stride < 0 || p.Rows < 0 || p.Offset > len(f.Data) {
+		return nil
+	}
+	if p.Rows > 0 && p.Stride > (len(f.Data)-p.Offset)/p.Rows {
 		return nil
 	}
 	end := p.Offset + p.Stride*p.Rows
-	if end < p.Offset || end > len(f.Data) {
-		return nil
-	}
 	return f.Data[p.Offset:end]
 }
 

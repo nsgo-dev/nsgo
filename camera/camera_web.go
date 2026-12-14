@@ -259,9 +259,21 @@ func (s *webCameraSession) onStream(stream js.Value) {
 }
 
 func (s *webCameraSession) startTrackProcessor(procCtor, track js.Value) {
-	proc := procCtor.New(map[string]any{"track": track})
-	readable := proc.Get("readable")
-	if !readable.Truthy() || readable.Get("getReader").Type() != js.TypeFunction {
+	var proc js.Value
+	ok := func() (built bool) {
+		defer func() {
+			if recover() != nil {
+				built = false
+			}
+		}()
+		proc = procCtor.New(map[string]any{"track": track})
+		return proc.Truthy()
+	}()
+	var readable js.Value
+	if ok {
+		readable = proc.Get("readable")
+	}
+	if !ok || !readable.Truthy() || readable.Get("getReader").Type() != js.TypeFunction {
 		s.mu.Lock()
 		stream := s.stream
 		s.mu.Unlock()
@@ -470,6 +482,10 @@ func (s *webCameraSession) startCanvasFallback(stream js.Value) {
 
 	if video.Get("requestVideoFrameCallback").Type() == js.TypeFunction {
 		s.mu.Lock()
+		if s.stopped {
+			s.mu.Unlock()
+			return
+		}
 		s.rvfcFn = js.FuncOf(func(js.Value, []js.Value) any {
 			s.drawCanvasFrame()
 			s.mu.Lock()
@@ -479,7 +495,9 @@ func (s *webCameraSession) startCanvasFallback(stream js.Value) {
 			if !stopped {
 				id := video.Call("requestVideoFrameCallback", fn)
 				s.mu.Lock()
-				s.rvfcID = id
+				if !s.stopped {
+					s.rvfcID = id
+				}
 				s.mu.Unlock()
 			}
 			return nil
@@ -492,6 +510,10 @@ func (s *webCameraSession) startCanvasFallback(stream js.Value) {
 
 	frameInterval := time.Second / time.Duration(max(s.opts.FPS, 1))
 	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
 	s.rafFn = js.FuncOf(func(js.Value, []js.Value) any {
 		now := time.Now()
 		s.mu.Lock()
@@ -507,6 +529,12 @@ func (s *webCameraSession) startCanvasFallback(stream js.Value) {
 		}
 		if due {
 			s.drawCanvasFrame()
+		}
+		s.mu.Lock()
+		stopped = s.stopped
+		s.mu.Unlock()
+		if stopped {
+			return nil
 		}
 		id := js.Global().Call("requestAnimationFrame", fn)
 		s.mu.Lock()
@@ -536,7 +564,7 @@ func (s *webCameraSession) drawCanvasFrame() {
 	ts := time.Since(s.startTime)
 	s.mu.Unlock()
 
-	if onFrame == nil {
+	if onFrame == nil || video.Get("readyState").Int() < 2 {
 		return
 	}
 	w := video.Get("videoWidth").Int()

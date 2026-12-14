@@ -553,6 +553,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.downloads.close()
 			s.secrets.close()
 			driver.ConnectCloudStorage(nil)
+			driver.ConnectCamera(nil)
 			if s.background != nil {
 				driver.ConnectBackgroundRefresh(nil)
 				s.background.close()

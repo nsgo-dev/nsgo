@@ -204,6 +204,25 @@ func TestFramePlaneBytesAndConversions(t *testing.T) {
 	oddI420 := convertFrame(odd, FormatI420)
 	_ = convertFrame(oddNV12, FormatBGRA)
 	_ = convertFrame(oddI420, FormatRGBA)
+
+	// Malformed plane strides/rows must not panic on conversion or PlaneBytes.
+	badNV12 := Frame{
+		Data:   make([]byte, 16),
+		Format: FormatNV12,
+		Width:  8,
+		Height: 4,
+		Planes: []Plane{{Offset: 0, Stride: 2, Rows: 4}, {Offset: 8, Stride: 2, Rows: 2}},
+	}
+	_ = convertFrame(badNV12, FormatI420)
+	_ = convertFrame(badNV12, FormatBGRA)
+	overflowFrame := Frame{
+		Data:   make([]byte, 16),
+		Format: FormatBGRA,
+		Planes: []Plane{{Offset: 0, Stride: 1 << 30, Rows: 1 << 20}},
+	}
+	if p := overflowFrame.PlaneBytes(0); p != nil {
+		t.Fatalf("overflow PlaneBytes(0) = %v, want nil", p)
+	}
 }
 
 func TestAndroidWireCodecRoundTrip(t *testing.T) {

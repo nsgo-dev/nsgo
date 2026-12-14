@@ -701,10 +701,23 @@ func extractWindowsSample(sample *comObj, format PixelFormat, width, height, def
 			stride = width
 		}
 	}
+	// IMFMediaBuffer::Lock always returns the lowest address in memory, whereas
+	// copyWindowsPixels expects scanline 0 (the top row, at the end of the buffer
+	// for bottom-up RGB32 with a negative stride).
+	if stride < 0 {
+		absStride := -stride
+		if height <= 0 || (curLen > 0 && int(curLen) < absStride*height) {
+			return Frame{}, false
+		}
+		dataPtr = (*byte)(unsafe.Add(unsafe.Pointer(dataPtr), (height-1)*absStride))
+	}
 	return copyWindowsPixels(dataPtr, stride, int(curLen), format, width, height, ts, mirrored)
 }
 
 func copyWindowsPixels(base *byte, pitch, curLen int, format PixelFormat, width, height int, ts time.Duration, mirrored bool) (Frame, bool) {
+	if base == nil || width <= 0 || height <= 0 {
+		return Frame{}, false
+	}
 	absPitch := pitch
 	bottomUp := false
 	if absPitch < 0 {
@@ -787,6 +800,9 @@ func copyWindowsPixels(base *byte, pitch, curLen int, format PixelFormat, width,
 		cW := (width + 1) / 2
 		cH := (height + 1) / 2
 		cPitch := max(absPitch/2, cW)
+		if curLen > 0 && curLen < absPitch*height+2*cPitch*cH {
+			return Frame{}, false
+		}
 		planes, total := i420Planes(width, height)
 		dst := make([]byte, total)
 		for row := range height {

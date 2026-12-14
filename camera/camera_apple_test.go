@@ -6,6 +6,9 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
 func TestAppleCMTimeDuration(t *testing.T) {
@@ -35,8 +38,26 @@ func TestAppleUndeclaredUsageReturnsDenied(t *testing.T) {
 	if isAppleTV() {
 		t.Skip("tvOS has no camera")
 	}
-	// The Go test binary has no Info.plist NSCameraUsageDescription, so Devices
-	// and Frames must return ErrDenied cleanly instead of aborting via TCC.
+	if privacy.DeclaresUsage("NSCameraUsageDescription") {
+		if privacy.Status(driver.PermissionCamera) != driver.PermissionGranted {
+			// Devices must return ErrDenied immediately without triggering a TCC prompt.
+			doneCh := make(chan error, 1)
+			Devices(nil, func(_ []Device, err error) {
+				doneCh <- err
+			})
+			select {
+			case err := <-doneCh:
+				if !errors.Is(err, ErrDenied) {
+					t.Fatalf("Devices(nil) without camera permission = %v, want ErrDenied", err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("Devices(nil) timed out")
+			}
+		}
+		t.Skip("responsible process declares NSCameraUsageDescription")
+	}
+	// Without NSCameraUsageDescription, Devices and Frames must return ErrDenied
+	// cleanly instead of aborting via TCC.
 	doneCh := make(chan error, 1)
 	Devices(nil, func(_ []Device, err error) {
 		doneCh <- err

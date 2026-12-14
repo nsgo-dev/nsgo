@@ -556,7 +556,7 @@ final class CameraStream {
     private static void copyPlane(ByteBuffer src, int rowStride, int pixelStride,
             int width, int height, byte[] dst, int dstOffset, int dstStride) {
         int limit = src.limit();
-        if (pixelStride == 1 && rowStride == width) {
+        if (pixelStride == 1 && rowStride == width && dstStride == width) {
             int count = Math.min(width * height, Math.max(0, limit));
             src.position(0);
             src.get(dst, dstOffset, count);
@@ -779,28 +779,38 @@ final class CameraStream {
         void close(boolean reportEnded, int errCode, String msg) {
             if (!ended.compareAndSet(false, true)) return;
             Handler h = handler;
-            CameraCaptureSession s = session;
-            CameraDevice d = device;
-            ImageReader r = reader;
             HandlerThread t = thread;
-            session = null;
-            device = null;
-            reader = null;
             if (h != null) {
                 h.post(() -> {
-                    if (s != null) {
-                        try { s.close(); } catch (Throwable ignored) {}
+                    if (session != null) {
+                        try { session.close(); } catch (Throwable ignored) {}
+                        session = null;
                     }
-                    if (d != null) {
-                        try { d.close(); } catch (Throwable ignored) {}
+                    if (device != null) {
+                        try { device.close(); } catch (Throwable ignored) {}
+                        device = null;
                     }
-                    if (r != null) {
-                        try { r.close(); } catch (Throwable ignored) {}
+                    if (reader != null) {
+                        try { reader.close(); } catch (Throwable ignored) {}
+                        reader = null;
                     }
                     if (t != null) {
                         t.quitSafely();
                     }
                 });
+            } else {
+                if (session != null) {
+                    try { session.close(); } catch (Throwable ignored) {}
+                    session = null;
+                }
+                if (device != null) {
+                    try { device.close(); } catch (Throwable ignored) {}
+                    device = null;
+                }
+                if (reader != null) {
+                    try { reader.close(); } catch (Throwable ignored) {}
+                    reader = null;
+                }
             }
             if (reportEnded) {
                 sendEnded(streamID, errCode, msg);

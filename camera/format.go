@@ -179,16 +179,19 @@ func nv12ToI420(f Frame) Frame {
 		return f
 	}
 	w, h := f.Width, f.Height
+	cW := (w + 1) / 2
+	cH := (h + 1) / 2
+	ySrcStride := f.Planes[0].Stride
+	uvSrcStride := f.Planes[1].Stride
+	if ySrcStride < w || f.Planes[0].Rows < h || uvSrcStride < cW*2 || f.Planes[1].Rows < cH {
+		return f
+	}
 	planes, total := i420Planes(w, h)
 	dst := make([]byte, total)
 
-	ySrcStride := f.Planes[0].Stride
 	for row := range h {
 		copy(dst[row*w:(row+1)*w], yPlane[row*ySrcStride:row*ySrcStride+w])
 	}
-	cW := (w + 1) / 2
-	cH := (h + 1) / 2
-	uvSrcStride := f.Planes[1].Stride
 	uOff := planes[1].Offset
 	vOff := planes[2].Offset
 	for row := range cH {
@@ -222,17 +225,20 @@ func i420ToNV12(f Frame) Frame {
 		return f
 	}
 	w, h := f.Width, f.Height
+	cW := (w + 1) / 2
+	cH := (h + 1) / 2
+	ySrcStride := f.Planes[0].Stride
+	uSrcStride := f.Planes[1].Stride
+	vSrcStride := f.Planes[2].Stride
+	if ySrcStride < w || f.Planes[0].Rows < h || uSrcStride < cW || f.Planes[1].Rows < cH || vSrcStride < cW || f.Planes[2].Rows < cH {
+		return f
+	}
 	planes, total := nv12Planes(w, h)
 	dst := make([]byte, total)
 
-	ySrcStride := f.Planes[0].Stride
 	for row := range h {
 		copy(dst[row*w:(row+1)*w], yPlane[row*ySrcStride:row*ySrcStride+w])
 	}
-	cW := (w + 1) / 2
-	cH := (h + 1) / 2
-	uSrcStride := f.Planes[1].Stride
-	vSrcStride := f.Planes[2].Stride
 	uvOff := planes[1].Offset
 	uvStride := planes[1].Stride
 	for row := range cH {
@@ -285,10 +291,14 @@ func nv12ToRGB32(f Frame, bgra bool) Frame {
 		return f
 	}
 	w, h := f.Width, f.Height
-	dstStride := w * 4
-	dst := make([]byte, dstStride*h)
+	cH := (h + 1) / 2
 	yStride := f.Planes[0].Stride
 	uvStride := f.Planes[1].Stride
+	if yStride < w || f.Planes[0].Rows < h || f.Planes[1].Rows < cH {
+		return f
+	}
+	dstStride := w * 4
+	dst := make([]byte, dstStride*h)
 	for row := range h {
 		yRow := yPlane[row*yStride:]
 		uvRow := uvPlane[(row/2)*uvStride:]
@@ -330,11 +340,15 @@ func i420ToRGB32(f Frame, bgra bool) Frame {
 		return f
 	}
 	w, h := f.Width, f.Height
-	dstStride := w * 4
-	dst := make([]byte, dstStride*h)
+	cH := (h + 1) / 2
 	yStride := f.Planes[0].Stride
 	uStride := f.Planes[1].Stride
 	vStride := f.Planes[2].Stride
+	if yStride < w || f.Planes[0].Rows < h || f.Planes[1].Rows < cH || f.Planes[2].Rows < cH {
+		return f
+	}
+	dstStride := w * 4
+	dst := make([]byte, dstStride*h)
 	for row := range h {
 		yRow := yPlane[row*yStride:]
 		uRow := uPlane[(row/2)*uStride:]

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,10 +29,11 @@ const (
 	linuxDBusProps    = "org.freedesktop.DBus.Properties"
 	linuxPortalDevID  = DeviceID("portal:default")
 
-	gstStateNull    = 1
-	gstStatePlaying = 4
-	gstMessageEOS   = 1 << 0
-	gstMessageError = 1 << 1
+	gstStateChangeFailure = 0
+	gstStateNull          = 1
+	gstStatePlaying       = 4
+	gstMessageEOS         = 1 << 0
+	gstMessageError       = 1 << 1
 
 	linuxPullTimeoutNS = 100_000_000 // 100ms
 
@@ -416,6 +418,7 @@ func platformDevices(done func([]Device, error)) {
 
 var (
 	portalTokenSeq atomic.Uint64
+	portalWaitSeq  atomic.Uintptr
 	portalWaitMu   sync.Mutex
 	portalWaiters  = map[uintptr]*portalWait{}
 	portalCBOnce   sync.Once
@@ -478,6 +481,9 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 	token := fmt.Sprintf("nsgo_cam_%d", portalTokenSeq.Add(1))
 	reqPath := "/org/freedesktop/portal/desktop/request/" + sanitized + "/" + token
 
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	ctx := linuxCam.gMainContextNew()
 	defer linuxCam.gMainContextUnref(ctx)
 	linuxCam.gMainContextPush(ctx)
@@ -485,7 +491,7 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 
 	cb := registerPortalCallback()
 	wait := &portalWait{ctx: ctx}
-	key := uintptr(unsafe.Pointer(wait))
+	key := portalWaitSeq.Add(1)
 	portalWaitMu.Lock()
 	portalWaiters[key] = wait
 	portalWaitMu.Unlock()
@@ -730,7 +736,9 @@ func runLinuxCameraStream(o Options, stopped *atomic.Bool, onFrame func(Frame)) 
 		linuxCam.gstObjectUnref(pipeline)
 	}()
 
-	linuxCam.gstElementSetState(pipeline, gstStatePlaying)
+	if linuxCam.gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFailure {
+		return errors.New("camera: GStreamer pipeline failed to start")
+	}
 	startTime := time.Now()
 	mirrored := selected.Facing == FacingFront
 

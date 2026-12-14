@@ -150,7 +150,7 @@ func (r *androidWireReader) u64() (uint64, bool) {
 
 func (r *androidWireReader) str() (string, bool) {
 	n, ok := r.u32()
-	if !ok || int(n) > len(r.b) {
+	if !ok || uint64(n) > uint64(len(r.b)) {
 		return "", false
 	}
 	s := string(r.b[:n])
@@ -294,11 +294,11 @@ func decodeAndroidFrameReport(payload []byte) (androidFrameReport, bool) {
 		return androidFrameReport{}, false
 	}
 	width, ok := r.u32()
-	if !ok {
+	if !ok || width == 0 || width > 65536 {
 		return androidFrameReport{}, false
 	}
 	height, ok := r.u32()
-	if !ok {
+	if !ok || height == 0 || height > 65536 {
 		return androidFrameReport{}, false
 	}
 	rotation, ok := r.u16()
@@ -334,7 +334,7 @@ func decodeAndroidFrameReport(payload []byte) (androidFrameReport, bool) {
 		planes = append(planes, Plane{Offset: int(off), Stride: int(stride), Rows: int(rows)})
 	}
 	dataLen, ok := r.u32()
-	if !ok || int(dataLen) > len(r.b) {
+	if !ok || uint64(dataLen) > uint64(len(r.b)) {
 		return androidFrameReport{}, false
 	}
 	data := make([]byte, dataLen)

@@ -360,13 +360,16 @@ func platformDevices(done func([]Device, error)) {
 		return
 	}
 	go func() {
-		ensureAppleCameraPermission(func(err error) {
-			if err != nil {
-				done(nil, err)
-				return
-			}
-			done(discoverAppleDevices(), nil)
-		})
+		if !privacy.DeclaresUsage("NSCameraUsageDescription") {
+			warnUndeclaredCamera()
+			done(nil, ErrDenied)
+			return
+		}
+		if privacy.Status(driver.PermissionCamera) != driver.PermissionGranted {
+			done(nil, ErrDenied)
+			return
+		}
+		done(discoverAppleDevices(), nil)
 	}()
 }
 
@@ -411,6 +414,7 @@ type appleCameraSession struct {
 	done    func(error)
 
 	mu          sync.Mutex
+	runMu       sync.Mutex
 	stopped     bool
 	finished    bool
 	session     objc.ID
@@ -524,9 +528,11 @@ func (s *appleCameraSession) start() {
 		dev.Send(selRetain)
 		observers := s.installObservers(session, dev)
 
+		s.runMu.Lock()
 		s.mu.Lock()
 		if s.stopped {
 			s.mu.Unlock()
+			s.runMu.Unlock()
 			s.cleanupObjects(session, output, delegate, dev, queue, observers)
 			s.finish(nil)
 			return
@@ -539,10 +545,13 @@ func (s *appleCameraSession) start() {
 		s.facing = chosen.Facing
 		s.queue = queue
 		s.observers = observers
+		session.Send(selRetain)
 		s.mu.Unlock()
 
 		session.Send(sel("startRunning"))
 		running := objc.Send[bool](session, sel("isRunning"))
+		session.Send(selRelease)
+		s.runMu.Unlock()
 		if !running {
 			s.mu.Lock()
 			wasStopped := s.stopped
@@ -799,14 +808,17 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 			yRows := appleCam.cvPixelPlaneHeight(pixelBuf, 0)
 			uvStride := int(appleCam.cvPixelPlaneRow(pixelBuf, 1))
 			uvRows := appleCam.cvPixelPlaneHeight(pixelBuf, 1)
+			uvW := ((w + 1) / 2) * 2
+			uvH := (h + 1) / 2
+			if yStride < w || yRows <= 0 || uvStride < uvW || uvRows <= 0 {
+				return Frame{}, false
+			}
 			planes, total := nv12Planes(w, h)
 			data := make([]byte, total)
 			ySrc := unsafe.Slice((*byte)(yBase), yStride*yRows)
 			for row := range min(h, yRows) {
 				copy(data[row*w:(row+1)*w], ySrc[row*yStride:row*yStride+w])
 			}
-			uvW := ((w + 1) / 2) * 2
-			uvH := (h + 1) / 2
 			uvSrc := unsafe.Slice((*byte)(uvBase), uvStride*uvRows)
 			uvOff := planes[1].Offset
 			for row := range min(uvH, uvRows) {
@@ -836,6 +848,9 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 				srcRows := appleCam.cvPixelPlaneHeight(pixelBuf, uintptr(i))
 				dstStride := planes[i].Stride
 				dstRows := planes[i].Rows
+				if srcStride < dstStride || srcRows <= 0 {
+					return Frame{}, false
+				}
 				dstOff := planes[i].Offset
 				src := unsafe.Slice((*byte)(base), srcStride*srcRows)
 				for row := range min(dstRows, srcRows) {
@@ -940,7 +955,9 @@ func (s *appleCameraSession) cleanupObjects(session, output, delegate, dev objc.
 		output.Send(sel("setSampleBufferDelegate:queue:"), objc.ID(0), uintptr(0))
 	}
 	if session != 0 {
+		s.runMu.Lock()
 		session.Send(sel("stopRunning"))
+		s.runMu.Unlock()
 		session.Send(selRelease)
 	}
 	if output != 0 {
