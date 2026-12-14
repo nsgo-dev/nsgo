@@ -72,6 +72,7 @@ func (p linuxEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Envi
 		env.NotificationActions = caps["actions"]
 		env.NotificationReply = caps["actions"] && caps["inline-reply"]
 		env.NotificationSound = true
+		env.NotificationImage = true
 		linuxProbed.Or(uint32(driver.EnvLazyNotifications))
 	}
 }
@@ -286,6 +287,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		NotificationReply:      notifReply,
 		// Its sound-file and sound-name hints, which servers that play sounds follow.
 		NotificationSound: true,
+		NotificationImage: true,
 
 		// X11 positions windows and asks its window manager for stacking; a Wayland compositor chooses both for an ordinary toplevel.
 		CanPlaceWindows:        w.canPlace(),

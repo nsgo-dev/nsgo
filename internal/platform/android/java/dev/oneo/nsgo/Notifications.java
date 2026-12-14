@@ -11,6 +11,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.net.Uri;
@@ -124,12 +126,22 @@ final class Notifications {
 
     /** Shows a notification now, replacing one of its ID, shown or scheduled; whether the system took it. */
     static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound) {
+        return showNow(context, activity, id, title, body, silent, actions, sound, null);
+    }
+
+    /** Shows a notification now with an optional encoded image, replacing one of its ID, shown or scheduled; whether the system took it. */
+    static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound, byte[] image) {
         unschedule(context, id);
-        return show(context, activity, id, title, body, silent, actions, sound);
+        return show(context, activity, id, title, body, silent, actions, sound, decodeLargeIcon(image));
     }
 
     /** Shows a notification, replacing one of its ID; whether the system took it. */
     static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound) {
+        return show(context, activity, id, title, body, silent, actions, sound, null);
+    }
+
+    /** Shows a notification with an optional large icon bitmap, replacing one of its ID; whether the system took it. */
+    static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound, Bitmap largeIcon) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
         String channel = silent ? SILENT : soundChannel(context, manager, sound);
@@ -146,6 +158,7 @@ final class Notifications {
                 .setAutoCancel(true)
                 .setContentIntent(pressIntent(context, activity, id));
         if (!body.isEmpty()) b.setContentText(body);
+        if (largeIcon != null) b.setLargeIcon(largeIcon);
         if (badge > 0) b.setNumber(badge);
         addActions(context, b, id, actions, icon != 0 ? icon : android.R.drawable.ic_dialog_info);
         try {
@@ -183,11 +196,19 @@ final class Notifications {
      * Schedules a notification to show at at, in Unix milliseconds, and again each day or week after as repeat says, replacing a scheduled one of its ID; whether the system took it, which needs the permission now.
      */
     static boolean schedule(Context context, String id, String title, String body, boolean silent, String actions, String sound, long at, int repeat) {
+        return schedule(context, id, title, body, silent, actions, sound, at, repeat, null);
+    }
+
+    /** Schedules a notification with an optional encoded image. */
+    static boolean schedule(Context context, String id, String title, String body, boolean silent, String actions, String sound, long at, int repeat, byte[] image) {
         if (permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
+        String imageFile = saveScheduledImage(context, id, image);
         JSONObject n = new JSONObject();
         try {
             n.put("title", title).put("body", body).put("silent", silent).put("actions", actions).put("sound", sound).put("at", at).put("repeat", repeat);
+            if (imageFile != null) n.put("imageFile", imageFile);
         } catch (JSONException e) {
+            deleteScheduledImage(context, id);
             return false;
         }
         pending(context).edit().putString(id, n.toString()).commit();
@@ -196,6 +217,7 @@ final class Notifications {
 
     /** Takes the notification called id off the schedule, if it is on it. */
     private static void unschedule(Context context, String id) {
+        deleteScheduledImage(context, id);
         SharedPreferences prefs = pending(context);
         if (!prefs.contains(id)) return;
         prefs.edit().remove(id).commit();
@@ -212,7 +234,8 @@ final class Notifications {
     static void fire(Context context, String id) {
         JSONObject n = scheduled(context, id);
         if (n == null) return;
-        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"), n.optString("actions"), n.optString("sound"));
+        Bitmap largeIcon = decodeLargeIconFile(n.optString("imageFile"));
+        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"), n.optString("actions"), n.optString("sound"), largeIcon);
         next(context, id, n, System.currentTimeMillis());
     }
 
@@ -240,6 +263,7 @@ final class Notifications {
         int repeat = n.optInt("repeat");
         if (repeat == ONCE) {
             pending(context).edit().remove(id).commit();
+            deleteScheduledImage(context, id);
             return;
         }
         // The calendar keeps the time of day across daylight saving's changes.
@@ -445,5 +469,87 @@ final class Notifications {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(context, id.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static final int LARGE_ICON_MAX_SIDE = 512;
+
+    private static int largeIconSampleSize(int width, int height) {
+        int sample = 1;
+        while (width / (sample * 2) >= LARGE_ICON_MAX_SIDE || height / (sample * 2) >= LARGE_ICON_MAX_SIDE) {
+            sample *= 2;
+        }
+        return sample;
+    }
+
+    private static Bitmap decodeLargeIcon(byte[] data) {
+        if (data == null || data.length == 0) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = largeIconSampleSize(bounds.outWidth, bounds.outHeight);
+            return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Bitmap decodeLargeIconFile(String path) {
+        if (path == null || path.isEmpty()) return null;
+        File f = new File(path);
+        if (!f.isFile()) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = largeIconSampleSize(bounds.outWidth, bounds.outHeight);
+            return BitmapFactory.decodeFile(path, opts);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static File scheduledImageFile(Context context, String id) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+            StringBuilder name = new StringBuilder();
+            for (int i = 0; i < 16; i++) name.append(String.format("%02x", hash[i]));
+            name.append(".img");
+            return new File(new File(context.getFilesDir(), "nsgo-notification-images"), name.toString());
+        } catch (NoSuchAlgorithmException e) {
+            return null;
+        }
+    }
+
+    private static String saveScheduledImage(Context context, String id, byte[] image) {
+        File dst = scheduledImageFile(context, id);
+        if (dst == null) return null;
+        if (image == null || image.length == 0) {
+            dst.delete();
+            return null;
+        }
+        File dir = dst.getParentFile();
+        if (dir != null) dir.mkdirs();
+        File tmp = new File(dst.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(image);
+        } catch (IOException e) {
+            tmp.delete();
+            return null;
+        }
+        if (!tmp.renameTo(dst)) {
+            tmp.delete();
+            return null;
+        }
+        return dst.getPath();
+    }
+
+    private static void deleteScheduledImage(Context context, String id) {
+        File dst = scheduledImageFile(context, id);
+        if (dst != null) dst.delete();
     }
 }

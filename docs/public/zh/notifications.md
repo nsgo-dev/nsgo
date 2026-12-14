@@ -28,6 +28,13 @@ err := cx.ShowNotification(core.Notification{ID: "sync", Title: "已同步", Bod
 cx.CloseNotification("sync")
 ```
 
+- `Image` 在 `cx.Env().CanNotificationImage()` 为真时附带图片（例如发送者头像或缩略图），支持任意 `core.ImageSource`（打包的 `asset:`、本地文件、URL、编码字节或 `Pixels`）：
+
+```go
+cx.ShowNotification(core.Notification{ID: "chat:42", Title: "Ada", Body: "一起吃午饭？",
+	Image: core.Src("asset:/avatars/ada.png")}, nil)
+```
+
 - `Silent` 不播放声音。
 - `Sound` 播放 `resources/` 中的声音文件，或平台提供的声音（在支持的平台上）：
 

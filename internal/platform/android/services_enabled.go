@@ -42,6 +42,7 @@ var (
 	andReleaseDir        driver.Service[func(*surface, uint32, uint32, string)]
 	andPickFolders       driver.Service[func(*surface, uint64)]
 	andFolderReply       driver.Service[func(*surface, *reader)]
+	andNotificationImage driver.Service[func(*surface, uint32, uint32, driver.Notification)]
 )
 
 func enableImageCacheOps() {
@@ -177,16 +178,25 @@ func (*surface) EnableFilePickers() {
 	andFolderReply.Enable((*surface).folderReply)
 }
 
-func (o *overlay) EnableImages()       { o.s.EnableImages() }
-func (o *overlay) EnableCanvasImages() { o.s.EnableCanvasImages() }
-func (o *overlay) EnableImageSizes()   { o.s.EnableImageSizes() }
-func (*overlay) EnableCamera()         { (*surface)(nil).EnableCamera() }
-func (*overlay) EnableDiscovery()      { (*surface)(nil).EnableDiscovery() }
-func (*overlay) EnableDiskSpace()      { (*surface)(nil).EnableDiskSpace() }
-func (*overlay) EnableNowPlaying()     { (*surface)(nil).EnableNowPlaying() }
-func (*overlay) EnableAgeRange()       { (*surface)(nil).EnableAgeRange() }
-func (o *overlay) EnablePurchases()    { o.s.EnablePurchases() }
-func (o *overlay) EnableAudio()        { o.s.EnableAudio() }
-func (*overlay) EnableSensors()        { (*surface)(nil).EnableSensors() }
-func (*overlay) EnableSpeak()          { (*surface)(nil).EnableSpeak() }
-func (*overlay) EnableFilePickers()    { (*surface)(nil).EnableFilePickers() }
+// EnableNotifications implements driver.NotificationEnabler.
+func (s *surface) EnableNotifications() {
+	if s != nil {
+		s.enableImageLoad()
+	}
+	andNotificationImage.Enable((*surface).showNotificationWithImage)
+}
+
+func (o *overlay) EnableImages()        { o.s.EnableImages() }
+func (o *overlay) EnableCanvasImages()  { o.s.EnableCanvasImages() }
+func (o *overlay) EnableImageSizes()    { o.s.EnableImageSizes() }
+func (*overlay) EnableCamera()          { (*surface)(nil).EnableCamera() }
+func (*overlay) EnableDiscovery()       { (*surface)(nil).EnableDiscovery() }
+func (*overlay) EnableDiskSpace()       { (*surface)(nil).EnableDiskSpace() }
+func (*overlay) EnableNowPlaying()      { (*surface)(nil).EnableNowPlaying() }
+func (*overlay) EnableAgeRange()        { (*surface)(nil).EnableAgeRange() }
+func (o *overlay) EnablePurchases()     { o.s.EnablePurchases() }
+func (o *overlay) EnableAudio()         { o.s.EnableAudio() }
+func (*overlay) EnableSensors()         { (*surface)(nil).EnableSensors() }
+func (*overlay) EnableSpeak()           { (*surface)(nil).EnableSpeak() }
+func (*overlay) EnableFilePickers()     { (*surface)(nil).EnableFilePickers() }
+func (o *overlay) EnableNotifications() { o.s.EnableNotifications() }

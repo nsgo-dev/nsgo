@@ -17,8 +17,10 @@ var shownNotifications = map[string]*shownNotification{}
 // shownNotification is a shown notification and the function its click
 // and its close, the user's dismissal included, call.
 type shownNotification struct {
-	note  js.Value
-	ended js.Func
+	note        js.Value
+	ended       js.Func
+	imageURL    string
+	imageObject bool
 }
 
 // endNotification closes the notification of id, if the page shows one,
@@ -33,6 +35,9 @@ func endNotification(id string) {
 	n.note.Set("onclose", js.Null())
 	n.note.Call("close")
 	n.ended.Release()
+	if n.imageObject && n.imageURL != "" {
+		js.Global().Get("URL").Call("revokeObjectURL", n.imageURL)
+	}
 }
 
 func (s *surface) notificationScheduler() *webNotificationScheduler {
@@ -49,33 +54,66 @@ func (s *surface) notificationScheduler() *webNotificationScheduler {
 	return s.notifications
 }
 
+func notificationImageURL(s *surface, src driver.ImageSource) (url string, object bool) {
+	if src.Empty() {
+		return "", false
+	}
+	if src.Offscreen != nil {
+		if getOff, ok := webOffscreenCanvas.Get(); ok {
+			if canvas, _, ok := getOff(s, src.Offscreen, nil); ok && canvas.Truthy() {
+				return canvas.Call("toDataURL", "image/png").String(), false
+			}
+		}
+		return "", false
+	}
+	if src.Pixels != nil && !src.Pixels.Rect.Empty() {
+		return pixelsURL(src.Pixels), false
+	}
+	if src.Compressed != nil {
+		if rgba, err := driver.DecodeCompressedImageToRGBA(src.Compressed); err == nil && rgba != nil {
+			return pixelsURL(rgba), false
+		}
+		return "", false
+	}
+	return imageURL(src)
+}
+
 func (s *surface) showWebNotification(n driver.Notification) bool {
 	api := js.Global().Get("Notification")
 	if !api.Truthy() || api.Get("permission").String() != "granted" {
 		return false
 	}
 	endNotification(n.ID)
+	opts := map[string]any{"body": n.Body, "tag": n.ID, "silent": n.Silent}
+	imgURL, imgObject := notificationImageURL(s, n.Image)
+	if imgURL != "" {
+		opts["icon"] = imgURL
+	}
 	shown := func() (note js.Value, ok bool) {
 		// The constructor throws where only a service worker shows them.
 		defer func() { ok = recover() == nil }()
-		return api.New(n.Title, map[string]any{"body": n.Body, "tag": n.ID, "silent": n.Silent}), true
+		return api.New(n.Title, opts), true
 	}
 	note, ok := shown()
-	if ok {
-		shown := &shownNotification{note: note}
-		shown.ended = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			endNotification(n.ID)
-			if args[0].Get("type").String() == "click" {
-				js.Global().Call("focus")
-				s.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: n.ID})
-			}
-			return nil
-		})
-		shownNotifications[n.ID] = shown
-		note.Set("onclick", shown.ended)
-		note.Set("onclose", shown.ended)
+	if !ok {
+		if imgObject && imgURL != "" {
+			js.Global().Get("URL").Call("revokeObjectURL", imgURL)
+		}
+		return false
 	}
-	return ok
+	entry := &shownNotification{note: note, imageURL: imgURL, imageObject: imgObject}
+	entry.ended = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		endNotification(n.ID)
+		if args[0].Get("type").String() == "click" {
+			js.Global().Call("focus")
+			s.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: n.ID})
+		}
+		return nil
+	})
+	shownNotifications[n.ID] = entry
+	note.Set("onclick", entry.ended)
+	note.Set("onclose", entry.ended)
+	return true
 }
 
 func (s *surface) closeWebNotifications(id string) {

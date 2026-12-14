@@ -4,6 +4,7 @@ package windows
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/png"
 	"math"
@@ -404,7 +405,26 @@ func (w *window) notify(it *driver.MountItem) {
 	case driver.ItemNotificationPermission:
 		e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Index: w.notificationSetting()})
 	case driver.ItemShowNotification:
-		e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: w.showToast(*it.Notification())})
+		n := *it.Notification()
+		if n.Image.Empty() {
+			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: w.showToast(n)})
+			return
+		}
+		dir := w.toastImageDir()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			staged := stageToastImage(ctx, dir, n.Image)
+			cancel()
+			if staged != "" {
+				n.Image = driver.ImageSource{URI: toastImageFileURI(staged)}
+			} else {
+				n.Image = driver.ImageSource{}
+			}
+			w.postToastTask(func() {
+				comApartment()
+				e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: w.showToast(n)})
+			})
+		}()
 	case driver.ItemCloseNotification:
 		w.closeToast(it.Value)
 	case driver.ItemBadge:
@@ -543,6 +563,9 @@ func toastXML(n driver.Notification, launch string, packaged bool) string {
 	s.WriteString(`><visual><binding template="ToastGeneric"><text>` + esc(n.Title) + `</text>`)
 	if n.Body != "" {
 		s.WriteString(`<text>` + esc(n.Body) + `</text>`)
+	}
+	if imgURI := toastXMLImageURI(n.Image); imgURI != "" {
+		s.WriteString(`<image placement="appLogoOverride" src="` + esc(imgURI) + `"/>`)
 	}
 	s.WriteString(`</binding></visual>`)
 	if len(actions) > 0 {
@@ -767,6 +790,15 @@ func (w *window) showToast(n driver.Notification) bool {
 	removeToastHistory(n.ID, true)
 	toasts.shown.put(n.ID, entry)
 	return true
+}
+
+// toastImageDir is where staged notification images live for Windows Toasts.
+func (w *window) toastImageDir() string {
+	_, dir, _ := engine.AppDirs(toastAppID(w.opts.ID))
+	if dir != "" {
+		return filepath.Join(dir, "notifications")
+	}
+	return ""
 }
 
 // toastSchedulePath is where repeating scheduled toasts are persisted between launches, or "" when the app has no data directory.

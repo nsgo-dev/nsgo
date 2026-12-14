@@ -1,0 +1,128 @@
+package android
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestNotificationImageCapabilityAndProtocolSync(t *testing.T) {
+	if notificationImageSupported(0, capNotificationImage) {
+		t.Error("notificationImageSupported without capExtendedMessages = true, want false")
+	}
+	if notificationImageSupported(capExtendedMessages, 0) {
+		t.Error("notificationImageSupported without capNotificationImage = true, want false")
+	}
+	if notificationImageSupported(capExtendedMessages, capFolderWrite) {
+		t.Error("notificationImageSupported with only capFolderWrite = true, want false")
+	}
+	if !notificationImageSupported(capExtendedMessages, capFolderWrite|capNotificationImage) {
+		t.Error("notificationImageSupported with capExtendedMessages and capNotificationImage = false, want true")
+	}
+
+	protoSrc, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"static final int EXT_NOTIFICATION = 27;",
+		"case EXT_NOTIFICATION:",
+		"static final int CAP_NOTIFICATION_IMAGE = 2;",
+	} {
+		if !strings.Contains(string(protoSrc), want) {
+			t.Errorf("Protocol.java missing %q", want)
+		}
+	}
+
+	viewSrc, err := os.ReadFile("java/dev/oneo/nsgo/NsgoView.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Protocol.CAP_NOTIFICATION_IMAGE",
+		"case Protocol.EXT_NOTIFICATION:",
+	} {
+		if !strings.Contains(string(viewSrc), want) {
+			t.Errorf("NsgoView.java missing %q", want)
+		}
+	}
+
+	notifSrc, err := os.ReadFile("java/dev/oneo/nsgo/Notifications.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(notifSrc), "b.setLargeIcon(largeIcon)") {
+		t.Error("Notifications.java missing b.setLargeIcon(largeIcon)")
+	}
+}
+
+func TestWriteNotificationExtendedAndEncodeImage(t *testing.T) {
+	pix := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	pix.SetRGBA(0, 0, color.RGBA{R: 255, G: 128, B: 64, A: 255})
+	imgBytes := encodeNotificationImage(context.Background(), driver.ImageSource{Pixels: pix})
+	if len(imgBytes) == 0 || driver.SniffImage(imgBytes) != "image/png" {
+		t.Fatalf("encodeNotificationImage(Pixels) = %d bytes (%q), want PNG", len(imgBytes), driver.SniffImage(imgBytes))
+	}
+
+	at := time.Date(2026, 12, 14, 10, 30, 0, 0, time.UTC)
+	n := driver.Notification{
+		ID:     "chat:7",
+		Title:  "Ada",
+		Body:   "Hi there",
+		Silent: true,
+		At:     at,
+		Repeat: driver.NotificationDaily,
+		Sound:  driver.NotificationSound{File: "sounds/ping.ogg"},
+		Actions: []driver.NotificationAction{
+			{ID: "reply", Title: "Reply", Reply: true, ReplyPlaceholder: "Message"},
+		},
+	}
+	var w writer
+	writeNotificationExtended(&w, 42, 9, n, imgBytes)
+
+	r := reader{buf: w.buf}
+	if got := r.u32(); got != 42 {
+		t.Errorf("surfaceID = %d, want 42", got)
+	}
+	if got := r.u32(); got != 9 {
+		t.Errorf("count = %d, want 9", got)
+	}
+	if got := r.str(); got != "chat:7" {
+		t.Errorf("id = %q, want chat:7", got)
+	}
+	if got := r.str(); got != "Ada" {
+		t.Errorf("title = %q, want Ada", got)
+	}
+	if got := r.str(); got != "Hi there" {
+		t.Errorf("body = %q, want Hi there", got)
+	}
+	if got := r.byte(); got != 1 {
+		t.Errorf("silent = %d, want 1", got)
+	}
+	if got := int64(r.u64()); got != at.UnixMilli() {
+		t.Errorf("at = %d, want %d", got, at.UnixMilli())
+	}
+	if got := r.byte(); got != byte(driver.NotificationDaily) {
+		t.Errorf("repeat = %d, want %d", got, driver.NotificationDaily)
+	}
+	if got := r.str(); !strings.Contains(got, `"reply"`) {
+		t.Errorf("actions = %q, want reply action JSON", got)
+	}
+	if got := r.str(); got != "sounds/ping.ogg" {
+		t.Errorf("sound = %q, want sounds/ping.ogg", got)
+	}
+	imgLen := int(r.u32())
+	if imgLen != len(imgBytes) || !bytes.Equal(r.buf[:imgLen], imgBytes) {
+		t.Fatalf("image payload len=%d match=%v, want %d", imgLen, imgLen == len(imgBytes) && bytes.Equal(r.buf[:imgLen], imgBytes), len(imgBytes))
+	}
+	if len(r.buf) != imgLen {
+		t.Errorf("trailing bytes = %d, want 0", len(r.buf)-imgLen)
+	}
+}

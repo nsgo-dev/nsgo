@@ -46,6 +46,8 @@ type Notification struct {
 	ID string
 	// Title and Body are its text.
 	Title, Body string
+	// Image is an optional image shown with the notification (such as a sender's avatar or thumbnail), where Env.CanNotificationImage says the platform shows one; elsewhere it is ignored. Bytes and pixels are copied before returning.
+	Image ImageSource
 	// Silent shows it without the system's sound or vibration, whatever Sound says.
 	Silent bool
 	// Sound is the sound it plays, the system's default when zero, where Env.CanNotificationSound says the platform plays one of the app's; elsewhere it plays the default.
@@ -140,6 +142,16 @@ func (cx *Scope) notificationPermission(ask bool, done func(NotificationPermissi
 
 // ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, with a Repeat but no At, with an action without an ID or a title or with another's ID, or with a Sound.File that is not a path in the app's resources.
 func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
+	if n.Image.Pixels != nil && n.Image.Pixels.Rect.Empty() {
+		n.Image.Pixels = nil
+	}
+	if !n.Image.Empty() {
+		if prepared, err := PrepareImageSource(cx, n.Image); err == nil {
+			n.Image = prepared
+		} else {
+			n.Image = ImageSource{}
+		}
+	}
 	dn, err := n.driverNotification(cx.WallTime())
 	if err != nil {
 		return err
@@ -182,6 +194,12 @@ func (n Notification) driverNotification(now time.Time) (driver.Notification, er
 		}
 	}
 	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
+	if n.Image.Pixels != nil && n.Image.Pixels.Rect.Empty() {
+		n.Image.Pixels = nil
+	}
+	if !n.Image.Empty() {
+		dn.Image = driver.CloneImageSource(n.Image)
+	}
 	if !n.Silent {
 		dn.Sound = driver.NotificationSound(n.Sound)
 	}

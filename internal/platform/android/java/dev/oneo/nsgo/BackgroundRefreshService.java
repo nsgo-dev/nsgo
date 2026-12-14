@@ -324,8 +324,17 @@ public final class BackgroundRefreshService extends JobService {
         String actions = cmd.optString("actions"), sound = cmd.optString("sound");
         boolean silent = cmd.optBoolean("silent");
         long at = cmd.optLong("at");
-        boolean shown = at == 0 ? Notifications.showNow(context, null, id, title, body, silent, actions, sound)
-                : Notifications.schedule(context, id, title, body, silent, actions, sound, at, cmd.optInt("repeat"));
+        byte[] image = null;
+        String imgB64 = cmd.optString("image");
+        if (!imgB64.isEmpty()) {
+            try {
+                image = java.util.Base64.getDecoder().decode(imgB64);
+            } catch (IllegalArgumentException e) {
+                image = null;
+            }
+        }
+        boolean shown = at == 0 ? Notifications.showNow(context, null, id, title, body, silent, actions, sound, image)
+                : Notifications.schedule(context, id, title, body, silent, actions, sound, at, cmd.optInt("repeat"), image);
         owner.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder()
                 .put("op", "notified").put("seq", cmd.optLong("seq")).put("shown", shown)));
     }

@@ -187,7 +187,10 @@ func (*surface) EnableAgeRange() {
 }
 
 // EnableNotifications implements driver.NotificationEnabler.
-func (*surface) EnableNotifications() { notifications.Enable((*surface).notifyNotification) }
+func (*surface) EnableNotifications() {
+	apple.EnableHTTP(iosCacheDir)
+	notifications.Enable((*surface).notifyNotification)
+}
 
 // EnableBiometric implements driver.BiometricEnabler.
 func (*surface) EnableBiometric() {

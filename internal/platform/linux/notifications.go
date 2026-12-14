@@ -3,13 +3,18 @@
 package linux
 
 import (
+	"context"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -20,6 +25,7 @@ var (
 	gVariantNewInt32               func(v int32) uintptr
 	gVariantNewDouble              func(v float64) uintptr
 	gVariantNewArray               func(childType uintptr, children *uintptr, n uintptr) uintptr
+	gVariantNewFixedArrayNotif     func(elementType uintptr, data unsafe.Pointer, n, elementSize uintptr) uintptr
 	gVariantNewDictEntry           func(key, value uintptr) uintptr
 	gVariantNewVariant             func(v uintptr) uintptr
 	gVariantGetInt32               func(v uintptr) int32
@@ -39,6 +45,7 @@ func bindNotifications() {
 		purego.RegisterLibFunc(&gVariantNewInt32, glibLib, "g_variant_new_int32")
 		purego.RegisterLibFunc(&gVariantNewDouble, glibLib, "g_variant_new_double")
 		purego.RegisterLibFunc(&gVariantNewArray, glibLib, "g_variant_new_array")
+		purego.RegisterLibFunc(&gVariantNewFixedArrayNotif, glibLib, "g_variant_new_fixed_array")
 		purego.RegisterLibFunc(&gVariantNewDictEntry, glibLib, "g_variant_new_dict_entry")
 		purego.RegisterLibFunc(&gVariantNewVariant, glibLib, "g_variant_new_variant")
 		purego.RegisterLibFunc(&gVariantGetInt32, glibLib, "g_variant_get_int32")
@@ -334,6 +341,30 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 		hints = append(hints, gVariantNewDictEntry(str("sound-file"), gVariantNewVariant(str(file))))
 	case n.Sound.Name != "":
 		hints = append(hints, gVariantNewDictEntry(str("sound-name"), gVariantNewVariant(str(n.Sound.Name))))
+	}
+	if !n.Image.Empty() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		w, h, pix := imagedecode.NotificationRGBA(n.Image, func(src driver.ImageSource) ([]byte, error) {
+			return imageload.Load(ctx, src, nil)
+		}, 512)
+		cancel()
+		if w > 0 && h > 0 && len(pix) >= w*h*4 {
+			byteType := gVariantTypeNew(cstr("y"))
+			dataVal := gVariantNewFixedArrayNotif(byteType, unsafe.Pointer(&pix[0]), uintptr(len(pix)), 1)
+			runtime.KeepAlive(pix)
+			gVariantTypeFree(byteType)
+			imgTuple := []uintptr{
+				gVariantNewInt32(int32(w)),
+				gVariantNewInt32(int32(h)),
+				gVariantNewInt32(int32(w * 4)),
+				gVariantNewBoolean(1),
+				gVariantNewInt32(8),
+				gVariantNewInt32(4),
+				dataVal,
+			}
+			hints = append(hints, gVariantNewDictEntry(str("image-data"),
+				gVariantNewVariant(gVariantNewTuple(&imgTuple[0], uintptr(len(imgTuple))))))
+		}
 	}
 	caps := notifyCapabilities()
 	var replyAction string

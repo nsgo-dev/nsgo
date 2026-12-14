@@ -2052,6 +2052,33 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
+            case Protocol.EXT_NOTIFICATION: {
+                int to = message.readInt();
+                long count = message.readInt() & 0xffffffffL;
+                String nid = Protocol.readString(message), title = Protocol.readString(message), body = Protocol.readString(message);
+                boolean silent = message.readUnsignedByte() != 0;
+                long at = message.readLong();
+                int repeat = message.readUnsignedByte();
+                String actions = Protocol.readString(message);
+                String sound = Protocol.readString(message);
+                int imgLen = message.readInt();
+                byte[] image = null;
+                if (imgLen > 0) {
+                    image = new byte[imgLen];
+                    message.readFully(image);
+                }
+                byte[] finalImage = image;
+                ui.post(() -> {
+                    if (hostStopped) return;
+                    NsgoView target = to == surface ? this : (overlays != null ? overlays.view(to) : null);
+                    NsgoView owner = target != null ? target : this;
+                    boolean shown = at == 0
+                            ? Notifications.showNow(owner.getContext(), owner.activity(), nid, title, body, silent, actions, sound, finalImage)
+                            : Notifications.schedule(owner.getContext(), nid, title, body, silent, actions, sound, at, repeat, finalImage);
+                    owner.event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "", shown);
+                });
+                break;
+            }
             case Protocol.EXT_TRIM_MEMORY:
                 ui.post(() -> {
                     if (hostStopped) return;
@@ -2290,8 +2317,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE.
-            d.writeByte(Protocol.CAP_FOLDER_WRITE);
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE.
+            d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE);
             // The system's dynamic colors end the environment.
             DynamicColors.write(getContext(), d);
         } catch (IOException impossible) {

@@ -175,7 +175,7 @@ func TestDynamicColorsJavaMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_FOLDER_WRITE\);\s*(//[^\n]*\n\s*)*DynamicColors\.write\(getContext\(\), d\);\s*\}`).Match(view) {
+	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_FOLDER_WRITE[^)]*\);\s*(//[^\n]*\n\s*)*DynamicColors\.write\(getContext\(\), d\);\s*\}`).Match(view) {
 		t.Fatal("NsgoView.java does not end the environment with DynamicColors.write after the seventh capability byte")
 	}
 }

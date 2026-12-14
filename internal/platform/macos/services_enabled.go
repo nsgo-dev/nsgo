@@ -210,6 +210,7 @@ func (*surface) EnableNowPlaying() {
 
 // EnableNotifications implements driver.NotificationEnabler.
 func (s *surface) EnableNotifications() {
+	apple.EnableHTTP(macCacheDir)
 	macNotifyOnce.Do(func() {
 		if own != nil && own.engine != nil {
 			apple.SetNotificationPress(own.engine.Dispatch)

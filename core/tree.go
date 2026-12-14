@@ -1338,6 +1338,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.NotificationActions = env.NotificationActions
 	previous.NotificationReply = env.NotificationReply
 	previous.NotificationSound = env.NotificationSound
+	previous.NotificationImage = env.NotificationImage
 	previous.CanQuickLook = env.CanQuickLook
 	previous.ScreenColor = env.ScreenColor
 	previous.DiscoverServices = env.DiscoverServices

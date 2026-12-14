@@ -1517,6 +1517,7 @@ func (macEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 			env.NotificationActions = ok
 			env.NotificationReply = ok
 			env.NotificationSound = ok
+			env.NotificationImage = ok
 			macProbed.Or(uint32(driver.EnvLazyNotifications))
 		}
 		if group&driver.EnvLazyQuickLook != 0 {
@@ -1734,6 +1735,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		NotificationActions:    notifOK,
 		NotificationReply:      notifOK,
 		NotificationSound:      notifOK,
+		NotificationImage:      notifOK,
 
 		// An embedding host owns its window.
 		CanSetWindowLevel: !s.embedded && s.window != 0,

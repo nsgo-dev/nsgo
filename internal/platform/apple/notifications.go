@@ -3,7 +3,9 @@
 package apple
 
 import (
+	"context"
 	"encoding/hex"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -203,8 +206,11 @@ func NotificationPermission(ask bool, answer func(int)) {
 	asked.Release()
 }
 
-// NotificationsAvailable reports whether the process has a notification center, which also shows the notifications it schedules after the process ends, their actions, and plays their sounds from the bundle: Environment.ScheduledNotifications, NotificationActions, NotificationReply and NotificationSound. It leaves the center untouched, as the environment is read before the app uses notifications.
+// NotificationsAvailable reports whether the process has a notification center, which also shows the notifications it schedules after the process ends, their actions and image attachments, and plays their sounds from the bundle: Environment.ScheduledNotifications, NotificationActions, NotificationReply, NotificationSound and NotificationImage. It leaves the center untouched, as the environment is read before the app uses notifications.
 func NotificationsAvailable() bool { return hasNotificationCenter() }
+
+// notificationImageTimeout bounds how long ShowNotification waits to load or encode an attachment image before posting without one.
+const notificationImageTimeout = 15 * time.Second
 
 // ShowNotification shows n, or schedules it for its At, replacing a notification of its ID, delivered or pending, and answers with whether the center took it: not without the permission. answer runs on any goroutine.
 func ShowNotification(n driver.Notification, answer func(bool)) {
@@ -213,17 +219,41 @@ func ShowNotification(n driver.Notification, answer func(bool)) {
 		answer(false)
 		return
 	}
+	if n.Image.Empty() {
+		postNotification(center, n, "", answer)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), notificationImageTimeout)
+		defer cancel()
+		WithPool(func() {
+			path := stageNotificationImage(ctx, n.Image)
+			postNotification(center, n, path, answer)
+		})
+	}()
+}
+
+func postNotification(center objc.ID, n driver.Notification, imagePath string, answer func(bool)) {
 	content := objc.ID(Class("UNMutableNotificationContent")).Send(sel("new"))
 	content.Send(sel("setTitle:"), NSString(n.Title))
 	content.Send(sel("setBody:"), NSString(n.Body))
 	if !n.Silent {
 		content.Send(sel("setSound:"), notificationSound(n.Sound))
 	}
+	if att := notificationAttachment(imagePath); att != 0 {
+		list := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), att)
+		content.Send(sel("setAttachments:"), list)
+	}
 	add := func() {
 		request := objc.ID(Class("UNNotificationRequest")).Send(sel("requestWithIdentifier:content:trigger:"),
 			NSString(n.ID), content, notificationTrigger(n))
 		content.Send(sel("release"))
-		added := objcblock.New(func(_ objc.Block, failure objc.ID) { answer(failure == 0) })
+		added := objcblock.New(func(_ objc.Block, failure objc.ID) {
+			if imagePath != "" {
+				_ = os.Remove(imagePath)
+			}
+			answer(failure == 0)
+		})
 		center.Send(sel("addNotificationRequest:withCompletionHandler:"), request, added)
 		added.Release()
 	}
@@ -234,6 +264,109 @@ func ShowNotification(n driver.Notification, answer func(bool)) {
 	category := notificationCategoryID(n.Actions)
 	content.Send(sel("setCategoryIdentifier:"), NSString(category))
 	registerNotificationCategory(center, category, n.Actions, add)
+}
+
+// notificationAttachment builds a UNNotificationAttachment from a staged local image file, removing the temp file if UserNotifications rejects it.
+func notificationAttachment(path string) objc.ID {
+	if path == "" {
+		return 0
+	}
+	cls := Class("UNNotificationAttachment")
+	if cls == 0 {
+		_ = os.Remove(path)
+		return 0
+	}
+	fileURL := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(path))
+	var errObj objc.ID
+	att := objc.ID(cls).Send(sel("attachmentWithIdentifier:URL:options:error:"),
+		NSString("image"), fileURL, objc.ID(0), unsafe.Pointer(&errObj))
+	if att == 0 {
+		_ = os.Remove(path)
+	}
+	return att
+}
+
+// stageNotificationImage loads and encodes src into a temporary file with a UNNotificationAttachment-supported extension (.png, .jpg, or .gif), returning "" if loading or encoding fails. UNNotificationAttachment moves the staged file into UserNotifications' store, so original files are never passed directly.
+func stageNotificationImage(ctx context.Context, src driver.ImageSource) string {
+	data, ext := notificationImageData(ctx, src)
+	if len(data) == 0 || ext == "" {
+		return ""
+	}
+	f, err := os.CreateTemp("", "nsgo-notif-*"+ext)
+	if err != nil {
+		return ""
+	}
+	path := f.Name()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return ""
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return ""
+	}
+	return path
+}
+
+func notificationImageData(ctx context.Context, src driver.ImageSource) ([]byte, string) {
+	if src.Empty() {
+		return nil, ""
+	}
+	if src.Pixels != nil {
+		d := pixelsImage(src, request{})
+		defer d.release()
+		if d.image == 0 {
+			return nil, ""
+		}
+		pngData, err := PNGImage(d.image)
+		if err != nil {
+			return nil, ""
+		}
+		return pngData, ".png"
+	}
+	if src.Compressed != nil {
+		rgba, err := driver.DecodeCompressedImageToRGBA(src.Compressed)
+		if err != nil {
+			return nil, ""
+		}
+		return notificationImageData(ctx, driver.ImageSource{Pixels: rgba})
+	}
+	raw, err := imageload.Load(ctx, src, nil)
+	if err != nil || len(raw) == 0 {
+		return nil, ""
+	}
+	switch driver.SniffImage(raw) {
+	case "image/png":
+		return raw, ".png"
+	case "image/jpeg":
+		return raw, ".jpg"
+	case "image/gif":
+		return raw, ".gif"
+	}
+	if driver.IsKTX2(raw) {
+		comp, err := driver.ParseKTX2(raw)
+		if err != nil {
+			return nil, ""
+		}
+		return notificationImageData(ctx, driver.ImageSource{Compressed: comp})
+	}
+	if pngData, _, err := Encode(raw, 0, false, 0); err == nil && len(pngData) > 0 {
+		return pngData, ".png"
+	}
+	d, err := decode(ctx, raw, request{mode: driver.Stretch, still: true})
+	if err != nil {
+		return nil, ""
+	}
+	defer d.release()
+	if d.image == 0 {
+		return nil, ""
+	}
+	pngData, err := PNGImage(d.image)
+	if err != nil {
+		return nil, ""
+	}
+	return pngData, ".png"
 }
 
 // notificationCategoryID names the category of a set of actions after their hash, so notifications with the same actions share one, in this run and later ones.

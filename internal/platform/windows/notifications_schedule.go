@@ -25,27 +25,33 @@ type toastScheduleFile struct {
 }
 
 type persistedToast struct {
-	ID      string                      `json:"id"`
-	Title   string                      `json:"title"`
-	Body    string                      `json:"body,omitempty"`
-	Silent  bool                        `json:"silent,omitempty"`
-	Sound   driver.NotificationSound    `json:"sound,omitzero"`
-	At      time.Time                   `json:"at"`
-	Repeat  driver.NotificationRepeat   `json:"repeat"`
-	Hour    int                         `json:"hour"`
-	Minute  int                         `json:"minute"`
-	Second  int                         `json:"second"`
-	Weekday time.Weekday                `json:"weekday"`
-	Actions []driver.NotificationAction `json:"actions,omitempty"`
+	ID       string                      `json:"id"`
+	Title    string                      `json:"title"`
+	Body     string                      `json:"body,omitempty"`
+	ImageURI string                      `json:"image_uri,omitempty"`
+	Silent   bool                        `json:"silent,omitempty"`
+	Sound    driver.NotificationSound    `json:"sound,omitzero"`
+	At       time.Time                   `json:"at"`
+	Repeat   driver.NotificationRepeat   `json:"repeat"`
+	Hour     int                         `json:"hour"`
+	Minute   int                         `json:"minute"`
+	Second   int                         `json:"second"`
+	Weekday  time.Weekday                `json:"weekday"`
+	Actions  []driver.NotificationAction `json:"actions,omitempty"`
 
 	seq uint64
 }
 
 func (p persistedToast) notification() driver.Notification {
+	var img driver.ImageSource
+	if p.ImageURI != "" {
+		img.URI = p.ImageURI
+	}
 	return driver.Notification{
 		ID:      p.ID,
 		Title:   p.Title,
 		Body:    p.Body,
+		Image:   img,
 		Silent:  p.Silent,
 		Sound:   p.Sound,
 		At:      p.At,
@@ -125,18 +131,19 @@ func (m *toastRepeatManager) Schedule(n driver.Notification) bool {
 	wd := n.At.Weekday()
 	m.mu.Lock()
 	entry := &persistedToast{
-		ID:      n.ID,
-		Title:   n.Title,
-		Body:    n.Body,
-		Silent:  n.Silent,
-		Sound:   n.Sound,
-		At:      scheduledAt,
-		Repeat:  n.Repeat,
-		Hour:    h,
-		Minute:  min,
-		Second:  sec,
-		Weekday: wd,
-		Actions: n.Actions,
+		ID:       n.ID,
+		Title:    n.Title,
+		Body:     n.Body,
+		ImageURI: toastXMLImageURI(n.Image),
+		Silent:   n.Silent,
+		Sound:    n.Sound,
+		At:       scheduledAt,
+		Repeat:   n.Repeat,
+		Hour:     h,
+		Minute:   min,
+		Second:   sec,
+		Weekday:  wd,
+		Actions:  n.Actions,
 	}
 	seq, armed := m.sched.Schedule(driver.Notification{
 		ID:     n.ID,

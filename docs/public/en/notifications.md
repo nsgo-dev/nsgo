@@ -28,6 +28,13 @@ err := cx.ShowNotification(core.Notification{ID: "sync", Title: "Synced", Body: 
 cx.CloseNotification("sync")
 ```
 
+- `Image` attaches an image (such as a sender's avatar or thumbnail) from any `core.ImageSource` — bundled `asset:`, local file, URL, encoded bytes or `Pixels` — where `cx.Env().CanNotificationImage()` is true:
+
+```go
+cx.ShowNotification(core.Notification{ID: "chat:42", Title: "Ada", Body: "Lunch?",
+	Image: core.Src("asset:/avatars/ada.png")}, nil)
+```
+
 - `Silent` skips the sound.
 - `Sound` plays a sound file from `resources/`, or a sound the platform names, where supported:
 

@@ -286,7 +286,7 @@ func TestFolderHandlesCapabilityBit(t *testing.T) {
 	if !strings.Contains(string(view), "Protocol.CAP_FOLDER_PERSIST") {
 		t.Fatal("NsgoView.java does not advertise Protocol.CAP_FOLDER_PERSIST")
 	}
-	if !strings.Contains(string(view), "d.writeByte(Protocol.CAP_FOLDER_WRITE);") {
+	if !strings.Contains(string(view), "Protocol.CAP_FOLDER_WRITE") {
 		t.Fatal("NsgoView.java does not advertise Protocol.CAP_FOLDER_WRITE on the seventh capability byte")
 	}
 

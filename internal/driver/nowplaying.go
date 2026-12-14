@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"maps"
 	"slices"
 	"time"
 )
@@ -19,10 +18,7 @@ type NowPlaying struct {
 func CloneNowPlaying(info NowPlaying) NowPlaying {
 	info.Commands = slices.Clone(info.Commands)
 	if info.Artwork != nil {
-		src := *info.Artwork
-		src.Data = slices.Clone(src.Data)
-		src.Pixels = CopyPixels(src.Pixels)
-		src.Variants = maps.Clone(src.Variants)
+		src := CloneImageSource(*info.Artwork)
 		info.Artwork = &src
 	}
 	return info

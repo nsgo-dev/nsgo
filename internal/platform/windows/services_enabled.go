@@ -172,6 +172,7 @@ func (*window) EnableCamera() {
 
 // EnableNotifications implements driver.NotificationEnabler.
 func (w *window) EnableNotifications() {
+	enableHTTP()
 	winNotifications.Enable((*window).notify)
 	winNotifyRearm.Enable((*window).rearmToastRepeats)
 	winNotifyStop.Enable(stopToastRepeats)

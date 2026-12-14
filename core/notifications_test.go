@@ -1,7 +1,9 @@
 package core_test
 
 import (
+	"bytes"
 	"errors"
+	"image"
 	"math"
 	"slices"
 	"testing"
@@ -326,5 +328,96 @@ func TestNotificationSoundIsRecordedAndSilentWins(t *testing.T) {
 		if err := scope.ShowNotification(core.Notification{ID: "x", Title: "X", Sound: core.NotificationSound{File: file}}, nil); !errors.Is(err, core.ErrNotification) {
 			t.Errorf("sound file %q: %v", file, err)
 		}
+	}
+}
+
+type notificationsOnlyAccess struct{}
+
+func (notificationsOnlyAccess) Allows(req core.AccessRequest) bool {
+	return req.Permission == core.AccessNotifications
+}
+func (notificationsOnlyAccess) WebHosts() []string { return nil }
+
+func TestNotificationImageIsRecordedCopiedAndGated(t *testing.T) {
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{
+		PixelRatio:             2,
+		ScheduledNotifications: true,
+		NotificationImage:      true,
+	}))
+	if !scope.Env().CanNotificationImage() {
+		t.Fatal("CanNotificationImage() = false, want true")
+	}
+	scope.RequestNotificationPermission(nil)
+	app.Settle()
+
+	// Asset URI resolves density variants for the surface pixel ratio.
+	assetSrc := core.ImageSource{URI: "asset:/avatars/ada.png", Scales: core.ScalesOf(1, 2)}
+	if err := scope.ShowNotification(core.Notification{ID: "uri", Title: "Ada", Image: assetSrc}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Encoded bytes are defensively copied before ShowNotification returns.
+	data := []byte{0x89, 'P', 'N', 'G', 1, 2, 3}
+	if err := scope.ShowNotification(core.Notification{ID: "data", Title: "Bytes", Image: core.ImageSource{Data: data}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	data[4] = 99
+
+	// Pixels are defensively copied before ShowNotification returns.
+	pix := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	pix.Pix[0], pix.Pix[1], pix.Pix[2], pix.Pix[3] = 200, 100, 50, 255
+	if err := scope.ShowNotification(core.Notification{ID: "pix", Title: "Pixels", Image: core.ImageSource{Pixels: pix}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pix.Pix[0] = 1
+
+	// Empty pixel buffer is normalized to an empty ImageSource.
+	emptyPix := image.NewRGBA(image.Rect(0, 0, 0, 0))
+	if err := scope.ShowNotification(core.Notification{ID: "empty", Title: "Empty", Image: core.ImageSource{Pixels: emptyPix}}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Scheduled notifications keep their Image through delivery.
+	due := scope.WallTime().Add(time.Minute)
+	if err := scope.ShowNotification(core.Notification{ID: "sched", Title: "Later", Image: core.Src("asset:/later.png"), At: due}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restricted scope with AccessNotifications but no AccessNetwork drops blocked image URLs while still showing the notification.
+	restricted := scope.Child()
+	restricted.ProvideAccess(notificationsOnlyAccess{})
+	if err := restricted.ShowNotification(core.Notification{ID: "gated", Title: "Gated", Image: core.Src("https://blocked.example/avatar.png")}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	app.Settle()
+	if len(app.Notifications) != 5 {
+		t.Fatalf("got %d notifications, want 5: %+v", len(app.Notifications), app.Notifications)
+	}
+	if got := app.Notifications[0].Image.URI; got != "asset:/avatars/ada@2x.png" {
+		t.Errorf("asset URI = %q, want asset:/avatars/ada@2x.png", got)
+	}
+	if got := app.Notifications[1].Image.Data; !bytes.Equal(got, []byte{0x89, 'P', 'N', 'G', 1, 2, 3}) {
+		t.Errorf("data = %v, want unmutated copy", got)
+	}
+	if got := app.Notifications[2].Image.Pixels; got == nil || got.Pix[0] != 200 || got.Pix[3] != 255 {
+		t.Errorf("pixels = %+v, want unmutated copy with R=200 A=255", got)
+	}
+	if !app.Notifications[3].Image.Empty() {
+		t.Errorf("empty pixels left non-empty image: %+v", app.Notifications[3].Image)
+	}
+	if !app.Notifications[4].Image.Empty() {
+		t.Errorf("blocked URI left non-empty image: %+v", app.Notifications[4].Image)
+	}
+	if len(app.PendingNotifications) != 1 || app.PendingNotifications[0].Image.URI != "asset:/later.png" {
+		t.Fatalf("pending = %+v", app.PendingNotifications)
+	}
+	app.FastForward(time.Minute)
+	if len(app.Notifications) != 6 || app.Notifications[5].ID != "sched" || app.Notifications[5].Image.URI != "asset:/later.png" {
+		t.Errorf("delivered scheduled = %+v", app.Notifications)
 	}
 }

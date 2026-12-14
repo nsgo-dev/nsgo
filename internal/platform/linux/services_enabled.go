@@ -162,6 +162,7 @@ func (*window) EnableCamera() {
 
 // EnableNotifications implements driver.NotificationEnabler.
 func (*window) EnableNotifications() {
+	enableHTTP()
 	linuxNotifyCBOnce.Do(func() {
 		cbNotificationAction = newCallback(notificationActionCallback)
 		cbNotificationClosed = newCallback(notificationClosedCallback)

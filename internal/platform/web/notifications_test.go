@@ -3,6 +3,9 @@
 package web
 
 import (
+	goimage "image"
+	"image/color"
+	"strings"
 	"syscall/js"
 	"testing"
 
@@ -33,7 +36,7 @@ func TestNotificationsLetGoWhenTheyEnd(t *testing.T) {
 		}
 	}()
 	fake := global.Get("Function").New(`
-		const N = function (title, options) { this.tag = options.tag; this.closed = false; N.made.push(this) };
+		const N = function (title, options) { this.tag = options.tag; this.icon = options.icon || ""; this.closed = false; N.made.push(this) };
 		N.prototype.close = function () { this.closed = true };
 		N.permission = "granted";
 		N.made = [];
@@ -73,6 +76,34 @@ func TestNotificationsLetGoWhenTheyEnd(t *testing.T) {
 	show("e")
 	made(5).Call("onclick", event("click"))
 	ended("clicked", made(5))
+
+	// Image sources populate Notification.icon and revoke object URLs on close.
+	s.notify(&driver.MountItem{Kind: driver.ItemShowNotification, Payload: &driver.Notification{
+		ID: "img-uri", Title: "Ada", Image: driver.ImageSource{URI: "https://example.com/ada.png"},
+	}})
+	if got := made(6).Get("icon").String(); got != "https://example.com/ada.png" {
+		t.Errorf("URI icon = %q, want https://example.com/ada.png", got)
+	}
+	s.notify(&driver.MountItem{Kind: driver.ItemCloseNotification, Value: "img-uri"})
+
+	pix := goimage.NewRGBA(goimage.Rect(0, 0, 2, 2))
+	pix.SetRGBA(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	s.notify(&driver.MountItem{Kind: driver.ItemShowNotification, Payload: &driver.Notification{
+		ID: "img-pix", Title: "Pix", Image: driver.ImageSource{Pixels: pix},
+	}})
+	if got := made(7).Get("icon").String(); !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Errorf("Pixels icon = %q, want data:image/png;base64,...", got)
+	}
+	s.notify(&driver.MountItem{Kind: driver.ItemCloseNotification, Value: "img-pix"})
+
+	s.notify(&driver.MountItem{Kind: driver.ItemShowNotification, Payload: &driver.Notification{
+		ID: "img-data", Title: "Data", Image: driver.ImageSource{Data: []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}},
+	}})
+	if got := made(8).Get("icon").String(); !strings.HasPrefix(got, "blob:") {
+		t.Errorf("Data icon = %q, want blob:...", got)
+	}
+	s.notify(&driver.MountItem{Kind: driver.ItemCloseNotification, Value: "img-data"})
+
 	if n := len(shownNotifications); n != 0 {
 		t.Errorf("%d shown at the end, want 0", n)
 	}

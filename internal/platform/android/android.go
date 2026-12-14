@@ -216,6 +216,8 @@ const (
 	extAppShortcuts = 25
 	// extCamera sends binary device-list, stream-start, stream-stop and frame-credit commands for package camera (camera.go, CameraStream.java), answered by msgCameraReport.
 	extCamera = 26
+	// extNotification shows or schedules a notification carrying an optional encoded image (notifications.go, NsgoView.java, Notifications.java), gated on capNotificationImage.
+	extNotification = 27
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -299,6 +301,8 @@ type surface struct {
 	folderPersist atomic.Bool
 	// folderWrite is set once the runtime's environment says it writes into picked document trees (capFolderWrite).
 	folderWrite atomic.Bool
+	// notificationImageCap is set once the runtime's environment says it reads extNotification with an optional image (capNotificationImage).
+	notificationImageCap atomic.Bool
 	// fetchNoRedirect is set once the runtime's environment says Downloads.java honors fetchNoRedirect (capFetchNoRedirect).
 	fetchNoRedirect atomic.Bool
 	// dataSync is set once the runtime's environment says it reads extDataSync and runs DataSyncService (capDataSync).
@@ -798,6 +802,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.folderHandles.Store(fourth&capFolderHandles != 0)
 			s.folderPersist.Store(fourth&capFolderPersist != 0)
 			s.folderWrite.Store(seventh&capFolderWrite != 0)
+			env.NotificationImage = notificationImageSupported(third, seventh)
+			s.notificationImageCap.Store(env.NotificationImage)
 			s.fetchNoRedirect.Store(fourth&capFetchNoRedirect != 0)
 			s.dataSync.Store(fourth&capDataSync != 0)
 			env.NowPlaying = nowPlayingSupported(third, fifth)
@@ -2053,6 +2059,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	}
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. Go also loads images itself, so image size queries and encoded-byte cache limits stay in Go instead of reaching Java. A test's observer may hold the batch, so filter these items from a copy.
 	allItems := b.Items
+	_, notifyImgExt := andNotificationImage.Get()
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
@@ -2063,6 +2070,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemClearTextSelection ||
 			it.Kind == driver.ItemImageInfo || it.Kind == driver.ItemImageCacheLimit ||
 			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
+			it.Kind == driver.ItemShowNotification && !it.Notification().Image.Empty() && s.notificationImageCap.Load() && notifyImgExt ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -2091,6 +2099,13 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			case driver.ItemNowPlaying:
 				if fn, ok := andNowPlaying.Get(); ok {
 					fn(s, it.Count, it.NowPlaying())
+				}
+			case driver.ItemShowNotification:
+				if !it.Notification().Image.Empty() && s.notificationImageCap.Load() {
+					if fn, ok := andNotificationImage.Get(); ok {
+						n := *it.Notification()
+						go fn(s, v.id, it.Count, n)
+					}
 				}
 			case driver.ItemAgeRange:
 				if fn, ok := andAgeSignals.Get(); ok {
@@ -3452,4 +3467,17 @@ func (s *surface) connectAppShortcuts() {
 		return err
 	})
 	driver.ConnectAppShortcuts(s.shortcuts.host())
+}
+
+// showNotificationWithImage prepares n's image off the engine goroutine and sends extNotification to the runtime, reporting shown=false if the pipe rejects it.
+func (s *surface) showNotificationWithImage(surfaceID, count uint32, n driver.Notification) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	imgData := encodeNotificationImage(ctx, n.Image)
+	cancel()
+	err := s.sendExtended(extNotification, func(w *writer) {
+		writeNotificationExtended(w, surfaceID, count, n, imgData)
+	})
+	if err != nil {
+		s.dispatchTo(surfaceID, driver.Event{Kind: driver.EventNotification, Count: count, Finished: false})
+	}
 }

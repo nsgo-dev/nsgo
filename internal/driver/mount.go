@@ -545,6 +545,7 @@ func NoBiometric(it *MountItem) Event {
 // Notification is a system notification (ItemShowNotification), as core.Notification. At is when it shows, zero for now; core sends a later one only where Environment.ScheduledNotifications says so, and with Repeat, At is the first time it shows, after now, and its clock reading in At's location the time of day it shows again, in the device's time zone.
 type Notification struct {
 	ID, Title, Body string
+	Image           ImageSource
 	Silent          bool
 	Sound           NotificationSound
 	At              time.Time
@@ -1810,6 +1811,14 @@ func (s ImageSource) Same(o ImageSource) bool {
 // Empty reports whether s names no image.
 func (s ImageSource) Empty() bool {
 	return s.URI == "" && len(s.Data) == 0 && s.Compressed == nil && s.Pixels == nil && s.Offscreen == nil
+}
+
+// CloneImageSource snapshots mutable Data, Pixels and Variants fields of src.
+func CloneImageSource(src ImageSource) ImageSource {
+	src.Data = slices.Clone(src.Data)
+	src.Pixels = CopyPixels(src.Pixels)
+	src.Variants = maps.Clone(src.Variants)
+	return src
 }
 
 // CopyPixels returns a copy of img's pixels in a buffer of its own, at the origin with rows of 4 bytes a pixel, as the core hands them to a platform; nil for nil.

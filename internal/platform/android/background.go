@@ -2,6 +2,7 @@ package android
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -40,6 +41,7 @@ type backgroundCommand struct {
 	Repeat  int    `json:"repeat,omitempty"`
 	Actions string `json:"actions,omitempty"`
 	Sound   string `json:"sound,omitempty"`
+	Image   string `json:"image,omitempty"`
 }
 
 // backgroundReport is what BackgroundRefreshService sends Go as msgBackgroundRefresh's JSON: a run to start or stop, or the answer to a schedule or a notify.
@@ -161,6 +163,14 @@ func (b *backgroundRefresh) notify(ctx context.Context, n driver.Notification) (
 		Repeat: int(n.Repeat), Actions: notificationActionsJSON(n.Actions), Sound: n.Sound.File}
 	if !n.At.IsZero() {
 		c.At = n.At.UnixMilli()
+	}
+	if !n.Image.Empty() {
+		imgCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		imgData := encodeNotificationImage(imgCtx, n.Image)
+		cancel()
+		if len(imgData) > 0 {
+			c.Image = base64.StdEncoding.EncodeToString(imgData)
+		}
 	}
 	r, err := b.ask(ctx, c)
 	return r.Shown, err

@@ -73,6 +73,7 @@ type Env struct {
 	notificationActions                            *Signal[bool]
 	notificationReply                              *Signal[bool]
 	notificationSound                              *Signal[bool]
+	notificationImage                              *Signal[bool]
 	transparent, taskbar                           *Signal[bool]
 	excludeCapture                                 *Signal[bool]
 	fontScale, ratio                               *Signal[float32]
@@ -218,6 +219,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		notificationActions:       f(),
 		notificationReply:         f(),
 		notificationSound:         f(),
+		notificationImage:         f(),
 		transparent:               f(),
 		taskbar:                   f(),
 		excludeCapture:            f(),
@@ -528,6 +530,7 @@ func (e *Env) applyGroup(group driver.EnvLazy, v Environment, seed bool) {
 		setBool(e.notificationActions, v.NotificationActions)
 		setBool(e.notificationReply, v.NotificationReply)
 		setBool(e.notificationSound, v.NotificationSound)
+		setBool(e.notificationImage, v.NotificationImage)
 	}
 	if group&driver.EnvLazyBattery != 0 {
 		if seed {
@@ -924,6 +927,12 @@ func (e *Env) CanNotificationReply() bool {
 func (e *Env) CanNotificationSound() bool {
 	e.resolve(driver.EnvLazyNotifications)
 	return e.notificationSound.Get()
+}
+
+// CanNotificationImage reports whether a Notification's Image shows alongside its text: on macOS, iOS and watchOS in an app bundle, Android (where the runtime supports it), Windows, Linux and the web where Notification is available. Elsewhere (tvOS, HarmonyOS, mini programs and the terminal) a notification shows without an image.
+func (e *Env) CanNotificationImage() bool {
+	e.resolve(driver.EnvLazyNotifications)
+	return e.notificationImage.Get()
 }
 
 // CanMakeWindowsTransparent reports whether the scope's desktop window shows what is behind it while transparent (WindowOptions.Transparent, SetWindowTransparent): the core's part of desktop.CanMakeWindowsTransparent, which apps use.
