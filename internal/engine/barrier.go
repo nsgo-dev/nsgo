@@ -14,7 +14,8 @@ var (
 	// the engine stopped or exited first.
 	ErrEngineStopped = errors.New("engine: stopped")
 	// ErrSurfaceClosed is returned when a surface barrier cannot complete
-	// because the surface closed, detached, or was fault-isolated first.
+	// because the surface is not attached or closed, detached, or was
+	// fault-isolated before reaching the requested sequence.
 	ErrSurfaceClosed = errors.New("engine: surface closed")
 	// ErrBarrierUnsupported is returned by WaitApplied or WaitPresented when
 	// the surface's platform does not report that barrier stage. It wraps
@@ -80,55 +81,78 @@ func platformBarrierCapabilities(p Platform) BarrierCapabilities {
 type seqWaiter struct {
 	seq  uint64
 	done chan struct{}
+	err  error
+}
+
+func (w *seqWaiter) complete(err error) {
+	w.err = err
+	close(w.done)
 }
 
 type surfaceProgress struct {
 	committed         uint64
 	applied           uint64
 	presented         uint64
-	closed            bool
 	supportsApplied   bool
 	supportsPresented bool
-	appliedWaiters    []seqWaiter
-	presentedWaiters  []seqWaiter
+	appliedWaiters    []*seqWaiter
+	presentedWaiters  []*seqWaiter
 }
 
 // commitTracker records per-surface commit, native-apply, and screen-presentation
-// sequence numbers and coordinates WaitApplied / WaitPresented barriers.
+// sequence numbers for live (currently attached) surfaces and coordinates
+// WaitApplied / WaitPresented barriers.
+//
+// Surface progress entries are removed on closeSurface and closeAll so retired
+// surfaces do not accumulate metadata. Waiters carry their own completion result
+// once woken, queries for retired or unattached surface IDs return
+// ErrSurfaceClosed (or ErrEngineStopped once stopped), and late acknowledgements
+// for non-live surfaces are ignored without recreating map entries.
 type commitTracker struct {
 	mu       sync.Mutex
 	stopped  bool
 	surfaces map[uint32]*surfaceProgress
 }
 
-func (t *commitTracker) surfaceLocked(id uint32) *surfaceProgress {
+func (t *commitTracker) openSurface(id uint32, caps BarrierCapabilities) {
+	t.mu.Lock()
+	t.openSurfaceLocked(id, caps)
+	t.mu.Unlock()
+}
+
+func (t *commitTracker) openSurfaceLocked(id uint32, caps BarrierCapabilities) {
+	if t.stopped {
+		return
+	}
 	if t.surfaces == nil {
 		t.surfaces = make(map[uint32]*surfaceProgress, 2)
 	}
-	sp := t.surfaces[id]
-	if sp == nil {
-		sp = &surfaceProgress{}
-		t.surfaces[id] = sp
+	if prev := t.surfaces[id]; prev != nil {
+		completeSurfaceWaiters(prev, ErrSurfaceClosed)
 	}
-	return sp
-}
-
-func (t *commitTracker) openSurface(id uint32, caps BarrierCapabilities) {
-	t.mu.Lock()
-	sp := t.surfaceLocked(id)
-	sp.closed = false
-	sp.supportsApplied = caps.Applied
-	sp.supportsPresented = caps.Presented
-	t.mu.Unlock()
+	t.surfaces[id] = &surfaceProgress{
+		supportsApplied:   caps.Applied,
+		supportsPresented: caps.Presented,
+	}
 }
 
 func (t *commitTracker) recordCommit(id uint32) uint64 {
 	t.mu.Lock()
-	sp := t.surfaceLocked(id)
-	sp.committed++
-	seq := sp.committed
+	seq := t.recordCommitLocked(id)
 	t.mu.Unlock()
 	return seq
+}
+
+func (t *commitTracker) recordCommitLocked(id uint32) uint64 {
+	if t.stopped {
+		return 0
+	}
+	sp := t.surfaces[id]
+	if sp == nil {
+		return 0
+	}
+	sp.committed++
+	return sp.committed
 }
 
 func (t *commitTracker) commitSeq(id uint32) uint64 {
@@ -143,82 +167,116 @@ func (t *commitTracker) commitSeq(id uint32) uint64 {
 
 func (t *commitTracker) markApplied(id uint32, seq uint64) {
 	t.mu.Lock()
-	sp := t.surfaceLocked(id)
-	if seq > sp.applied {
-		sp.applied = seq
-		sp.appliedWaiters = wakeSeqWaiters(sp.appliedWaiters, sp.applied)
-	}
+	t.markAppliedLocked(id, seq)
 	t.mu.Unlock()
 }
 
-func (t *commitTracker) markPresented(id uint32, seq uint64) {
-	t.mu.Lock()
-	sp := t.surfaceLocked(id)
-	if seq > sp.presented {
-		sp.presented = seq
-		sp.presentedWaiters = wakeSeqWaiters(sp.presentedWaiters, sp.presented)
+func (t *commitTracker) markAppliedLocked(id uint32, seq uint64) {
+	if t.stopped {
+		return
 	}
-	t.mu.Unlock()
-}
-
-func (t *commitTracker) closeSurface(id uint32) {
-	t.mu.Lock()
-	sp := t.surfaceLocked(id)
-	sp.closed = true
-	for _, w := range sp.appliedWaiters {
-		close(w.done)
-	}
-	sp.appliedWaiters = nil
-	for _, w := range sp.presentedWaiters {
-		close(w.done)
-	}
-	sp.presentedWaiters = nil
-	t.mu.Unlock()
-}
-
-func (t *commitTracker) closeAll() {
-	t.mu.Lock()
-	t.stopped = true
-	for _, sp := range t.surfaces {
-		for _, w := range sp.appliedWaiters {
-			close(w.done)
-		}
-		sp.appliedWaiters = nil
-		for _, w := range sp.presentedWaiters {
-			close(w.done)
-		}
-		sp.presentedWaiters = nil
-	}
-	t.mu.Unlock()
-}
-
-func (t *commitTracker) removeWaiter(id uint32, presented bool, ch chan struct{}) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	sp := t.surfaces[id]
 	if sp == nil {
 		return
 	}
+	if seq > sp.applied {
+		sp.applied = seq
+		sp.appliedWaiters = wakeSeqWaiters(sp.appliedWaiters, sp.applied)
+	}
+}
+
+func (t *commitTracker) markPresented(id uint32, seq uint64) {
+	t.mu.Lock()
+	t.markPresentedLocked(id, seq)
+	t.mu.Unlock()
+}
+
+func (t *commitTracker) markPresentedLocked(id uint32, seq uint64) {
+	if t.stopped {
+		return
+	}
+	sp := t.surfaces[id]
+	if sp == nil {
+		return
+	}
+	if seq > sp.presented {
+		sp.presented = seq
+		sp.presentedWaiters = wakeSeqWaiters(sp.presentedWaiters, sp.presented)
+	}
+}
+
+func (t *commitTracker) closeSurface(id uint32) {
+	t.mu.Lock()
+	t.closeSurfaceLocked(id)
+	t.mu.Unlock()
+}
+
+func (t *commitTracker) closeSurfaceLocked(id uint32) {
+	sp := t.surfaces[id]
+	if sp == nil {
+		return
+	}
+	delete(t.surfaces, id)
+	completeSurfaceWaiters(sp, ErrSurfaceClosed)
+}
+
+func (t *commitTracker) closeAll() {
+	t.mu.Lock()
+	t.closeAllLocked()
+	t.mu.Unlock()
+}
+
+func (t *commitTracker) closeAllLocked() {
+	t.stopped = true
+	for _, sp := range t.surfaces {
+		completeSurfaceWaiters(sp, ErrEngineStopped)
+	}
+	t.surfaces = nil
+}
+
+func completeSurfaceWaiters(sp *surfaceProgress, closeErr error) {
+	for _, w := range sp.appliedWaiters {
+		if w.seq <= sp.applied {
+			w.complete(nil)
+		} else {
+			w.complete(closeErr)
+		}
+	}
+	sp.appliedWaiters = nil
+	for _, w := range sp.presentedWaiters {
+		if w.seq <= sp.presented {
+			w.complete(nil)
+		} else {
+			w.complete(closeErr)
+		}
+	}
+	sp.presentedWaiters = nil
+}
+
+func (t *commitTracker) removeWaiter(sp *surfaceProgress, presented bool, target *seqWaiter) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	waiters := &sp.appliedWaiters
 	if presented {
 		waiters = &sp.presentedWaiters
 	}
 	for i, w := range *waiters {
-		if w.done == ch {
+		if w == target {
 			last := len(*waiters) - 1
 			(*waiters)[i] = (*waiters)[last]
-			(*waiters)[last] = seqWaiter{}
+			(*waiters)[last] = nil
 			*waiters = (*waiters)[:last]
-			return
+			return true
 		}
 	}
+	return false
 }
 
-func wakeSeqWaiters(waiters []seqWaiter, reached uint64) []seqWaiter {
+func wakeSeqWaiters(waiters []*seqWaiter, reached uint64) []*seqWaiter {
 	kept := waiters[:0]
 	for _, w := range waiters {
 		if w.seq <= reached {
-			close(w.done)
+			w.complete(nil)
 		} else {
 			kept = append(kept, w)
 		}
@@ -236,7 +294,7 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 	sp := t.surfaces[id]
 	if sp == nil {
 		t.mu.Unlock()
-		return nil
+		return ErrSurfaceClosed
 	}
 	if presented && !sp.supportsPresented {
 		t.mu.Unlock()
@@ -248,11 +306,7 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 	}
 	target := sp.committed
 	if target == 0 {
-		closed := sp.closed
 		t.mu.Unlock()
-		if closed {
-			return ErrSurfaceClosed
-		}
 		return nil
 	}
 	cur := sp.applied
@@ -263,55 +317,24 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 		t.mu.Unlock()
 		return nil
 	}
-	if sp.closed {
-		t.mu.Unlock()
-		return ErrSurfaceClosed
-	}
-	ch := make(chan struct{})
+	w := &seqWaiter{seq: target, done: make(chan struct{})}
 	if presented {
-		sp.presentedWaiters = append(sp.presentedWaiters, seqWaiter{seq: target, done: ch})
+		sp.presentedWaiters = append(sp.presentedWaiters, w)
 	} else {
-		sp.appliedWaiters = append(sp.appliedWaiters, seqWaiter{seq: target, done: ch})
+		sp.appliedWaiters = append(sp.appliedWaiters, w)
 	}
 	t.mu.Unlock()
 
 	select {
-	case <-ch:
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if sp := t.surfaces[id]; sp != nil {
-			cur := sp.applied
-			if presented {
-				cur = sp.presented
-			}
-			if cur >= target {
-				return nil
-			}
-			if sp.closed {
-				return ErrSurfaceClosed
-			}
-		}
-		if t.stopped {
-			return ErrEngineStopped
-		}
-		// The wake was a close, not a reach: the surface may have
-		// reopened since, but this target was never applied.
-		return ErrSurfaceClosed
+	case <-w.done:
+		return w.err
 	case <-ctx.Done():
-		t.removeWaiter(id, presented, ch)
+		t.removeWaiter(sp, presented, w)
 		return ctx.Err()
 	case <-exited:
-		t.removeWaiter(id, presented, ch)
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if sp := t.surfaces[id]; sp != nil {
-			cur := sp.applied
-			if presented {
-				cur = sp.presented
-			}
-			if cur >= target {
-				return nil
-			}
+		if !t.removeWaiter(sp, presented, w) {
+			<-w.done
+			return w.err
 		}
 		return ErrEngineStopped
 	}
@@ -327,8 +350,8 @@ func (e *Engine) SurfaceID() uint32 {
 }
 
 // CommitSeq returns the latest commit sequence number handed to the platform
-// for this Engine's surface (0 before its first commit). Safe to call from any
-// goroutine, including inside Platform.Mount.
+// for this Engine's surface (0 before its first commit or once retired). Safe
+// to call from any goroutine, including inside Platform.Mount.
 func (e *Engine) CommitSeq() uint64 {
 	if e == nil || e.runner == nil {
 		return 0
@@ -337,7 +360,7 @@ func (e *Engine) CommitSeq() uint64 {
 }
 
 // SurfaceCommitSeq returns the latest commit sequence number handed to the
-// platform for surfaceID (0 before its first commit).
+// platform for surfaceID (0 before its first commit or once retired).
 func (e *Engine) SurfaceCommitSeq(surfaceID uint32) uint64 {
 	if e == nil || e.runner == nil {
 		return 0
@@ -346,8 +369,9 @@ func (e *Engine) SurfaceCommitSeq(surfaceID uint32) uint64 {
 }
 
 // MarkApplied reports that surfaceID's platform finished applying commit batches
-// through seq to its native views. Older sequence numbers are ignored. Safe to
-// call from any goroutine.
+// through seq to its native views. Older sequence numbers and acknowledgements
+// for closed, detached, or unknown surfaces are ignored. Safe to call from any
+// goroutine.
 func (e *Engine) MarkApplied(surfaceID uint32, seq uint64) {
 	if e == nil || e.runner == nil || seq == 0 {
 		return
@@ -356,8 +380,9 @@ func (e *Engine) MarkApplied(surfaceID uint32, seq uint64) {
 }
 
 // MarkPresented reports that surfaceID's platform presented commit batches
-// through seq on screen. Older sequence numbers are ignored. Safe to call from
-// any goroutine.
+// through seq on screen. Older sequence numbers and acknowledgements for
+// closed, detached, or unknown surfaces are ignored. Safe to call from any
+// goroutine.
 func (e *Engine) MarkPresented(surfaceID uint32, seq uint64) {
 	if e == nil || e.runner == nil || seq == 0 {
 		return
@@ -401,12 +426,12 @@ func (e *Engine) SyncContext(ctx context.Context) error {
 // (as SyncContext does) and surfaceID's platform has reported MarkApplied
 // through that surface's latest commit sequence number.
 //
-// Returns nil once satisfied (including when no commit has been issued for
-// surfaceID), ErrBarrierUnsupported if surfaceID's platform does not report
-// applied progress, ctx.Err() if ctx ends first, ErrSurfaceClosed if the
-// surface closed or fault-isolated before reaching that sequence, or
-// ErrEngineStopped if the engine exited first. It must not be called from the
-// engine goroutine.
+// Returns nil once satisfied (including when surfaceID is live and no commit
+// has been issued for it), ErrBarrierUnsupported if surfaceID's platform does
+// not report applied progress, ctx.Err() if ctx ends first, ErrSurfaceClosed
+// if surfaceID is not attached or closed, detached, or fault-isolated before
+// reaching that sequence, or ErrEngineStopped if the engine exited first. It
+// must not be called from the engine goroutine.
 func (e *Engine) WaitApplied(ctx context.Context, surfaceID uint32) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -421,12 +446,13 @@ func (e *Engine) WaitApplied(ctx context.Context, surfaceID uint32) error {
 // (as SyncContext does) and surfaceID's platform has reported MarkPresented
 // through that surface's latest commit sequence number.
 //
-// Returns nil once satisfied (including when no commit has been issued for
-// surfaceID), ErrBarrierUnsupported if surfaceID's platform cannot observe
-// on-screen presentation (such as Android, HarmonyOS, page-based mini programs,
-// or watchOS), ctx.Err() if ctx ends first, ErrSurfaceClosed if the surface
-// closed or fault-isolated before reaching that sequence, or ErrEngineStopped
-// if the engine exited first. It must not be called from the engine goroutine.
+// Returns nil once satisfied (including when surfaceID is live and no commit
+// has been issued for it), ErrBarrierUnsupported if surfaceID's platform cannot
+// observe on-screen presentation (such as Android, HarmonyOS, page-based mini
+// programs, or watchOS), ctx.Err() if ctx ends first, ErrSurfaceClosed if
+// surfaceID is not attached or closed, detached, or fault-isolated before
+// reaching that sequence, or ErrEngineStopped if the engine exited first. It
+// must not be called from the engine goroutine.
 func (e *Engine) WaitPresented(ctx context.Context, surfaceID uint32) error {
 	if ctx == nil {
 		ctx = context.Background()

@@ -380,10 +380,10 @@ func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
 
 // TestWaitSurfaceReopenInWakeWindow: a waiter woken by its surface
 // closing must not succeed when the surface reopens before the waiter
-// rechecks: the target commit was never applied by either incarnation.
-// Holding mu across the close and reopen field writes forces that
-// legal schedule (engine goroutine detaches then reattaches the same
-// id while the waiter is descheduled).
+// rechecks, even if the new incarnation commits and applies the same
+// sequence number: the original incarnation closed without applying it.
+// Holding mu across close, reopen, and the new incarnation's commit/apply
+// forces that legal schedule.
 func TestWaitSurfaceReopenInWakeWindow(t *testing.T) {
 	tr := &commitTracker{}
 	tr.openSurface(9, BarrierCapabilities{Applied: true})
@@ -406,13 +406,10 @@ func TestWaitSurfaceReopenInWakeWindow(t *testing.T) {
 	}
 
 	tr.mu.Lock()
-	sp := tr.surfaces[9]
-	sp.closed = true
-	for _, w := range sp.appliedWaiters {
-		close(w.done)
-	}
-	sp.appliedWaiters = nil
-	sp.closed = false // reopened before the waiter rechecks: applied still 0 < 1
+	tr.closeSurfaceLocked(9)
+	tr.openSurfaceLocked(9, BarrierCapabilities{Applied: true})
+	seq := tr.recordCommitLocked(9)
+	tr.markAppliedLocked(9, seq) // new incarnation reaches seq 1 before waiter resumes
 	tr.mu.Unlock()
 
 	select {
@@ -572,5 +569,409 @@ func TestEngineBinderAndSequencedFallibleMounter(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected SurfaceFault on OnError")
+	}
+}
+
+func TestCommitTrackerClosedSurfacesBounded(t *testing.T) {
+	var tracker commitTracker
+	exited := make(chan struct{})
+	for id := uint32(1); id <= 10000; id++ {
+		tracker.openSurface(id, BarrierCapabilities{Applied: true, Presented: true})
+		// A live surface with no commits yet satisfies waits immediately.
+		if err := tracker.wait(context.Background(), id, false, exited); err != nil {
+			t.Fatalf("live uncommitted surface %d WaitApplied = %v, want nil", id, err)
+		}
+		if err := tracker.wait(context.Background(), id, true, exited); err != nil {
+			t.Fatalf("live uncommitted surface %d WaitPresented = %v, want nil", id, err)
+		}
+		seq := tracker.recordCommit(id)
+		tracker.markApplied(id, seq)
+		tracker.markPresented(id, seq)
+		tracker.closeSurface(id)
+	}
+
+	tracker.mu.Lock()
+	retained := len(tracker.surfaces)
+	tracker.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("retained=%d after closing 10000 surfaces, want 0", retained)
+	}
+
+	// Retired and unknown IDs report ErrSurfaceClosed and 0 commit seq,
+	// distinct from a live surface with no commit (which returns nil).
+	for _, id := range []uint32{1, 5000, 10000, 99999} {
+		if seq := tracker.commitSeq(id); seq != 0 {
+			t.Fatalf("commitSeq(%d) after close = %d, want 0", id, seq)
+		}
+		if err := tracker.wait(context.Background(), id, false, exited); !errors.Is(err, ErrSurfaceClosed) {
+			t.Fatalf("wait applied on retired/unknown id %d = %v, want ErrSurfaceClosed", id, err)
+		}
+		if err := tracker.wait(context.Background(), id, true, exited); !errors.Is(err, ErrSurfaceClosed) {
+			t.Fatalf("wait presented on retired/unknown id %d = %v, want ErrSurfaceClosed", id, err)
+		}
+		// Late acknowledgements and duplicate closes cannot revive retired entries.
+		tracker.markApplied(id, 42)
+		tracker.markPresented(id, 42)
+		tracker.closeSurface(id)
+	}
+
+	tracker.mu.Lock()
+	retained = len(tracker.surfaces)
+	tracker.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("retained=%d after late acknowledgements, want 0", retained)
+	}
+}
+
+func TestCommitTrackerWaiterResultAcrossCloseAndShutdown(t *testing.T) {
+	waitForCount := func(tr *commitTracker, id uint32, presented bool, want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			tr.mu.Lock()
+			var n int
+			if sp := tr.surfaces[id]; sp != nil {
+				if presented {
+					n = len(sp.presentedWaiters)
+				} else {
+					n = len(sp.appliedWaiters)
+				}
+			}
+			tr.mu.Unlock()
+			if n == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %d waiters on surface %d (got %d)", want, id, n)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	// 1. Reached sequence before close returns nil, while unmet sequence returns ErrSurfaceClosed.
+	tr := &commitTracker{}
+	exited := make(chan struct{})
+	tr.openSurface(1, BarrierCapabilities{Applied: true, Presented: true})
+	seq1 := tr.recordCommit(1)
+	done1 := make(chan error, 1)
+	go func() { done1 <- tr.wait(context.Background(), 1, false, exited) }()
+	waitForCount(tr, 1, false, 1)
+
+	seq2 := tr.recordCommit(1)
+	if seq2 != seq1+1 {
+		t.Fatalf("seq2=%d, want %d", seq2, seq1+1)
+	}
+	done2 := make(chan error, 1)
+	go func() { done2 <- tr.wait(context.Background(), 1, false, exited) }()
+	waitForCount(tr, 1, false, 2)
+
+	// Hold mu across markApplied(seq1) and closeSurface(1) so neither waiter
+	// resumes until the surface entry has already been deleted.
+	tr.mu.Lock()
+	tr.markAppliedLocked(1, seq1)
+	tr.closeSurfaceLocked(1)
+	tr.mu.Unlock()
+
+	if err := <-done1; err != nil {
+		t.Fatalf("waiter for reached seq1 got %v, want nil", err)
+	}
+	if err := <-done2; !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("waiter for unmet seq2 got %v, want ErrSurfaceClosed", err)
+	}
+	tr.mu.Lock()
+	retained := len(tr.surfaces)
+	tr.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("retained=%d after close, want 0", retained)
+	}
+
+	// 2. Reached sequence right before closeAll + close(exited) still returns nil,
+	// while unmet sequence returns ErrEngineStopped, and shutdown clears all entries.
+	tr2 := &commitTracker{}
+	exited2 := make(chan struct{})
+	tr2.openSurface(2, BarrierCapabilities{Applied: true, Presented: true})
+	pSeq1 := tr2.recordCommit(2)
+	pDone1 := make(chan error, 1)
+	go func() { pDone1 <- tr2.wait(context.Background(), 2, true, exited2) }()
+	waitForCount(tr2, 2, true, 1)
+
+	_ = tr2.recordCommit(2)
+	pDone2 := make(chan error, 1)
+	go func() { pDone2 <- tr2.wait(context.Background(), 2, true, exited2) }()
+	waitForCount(tr2, 2, true, 2)
+
+	tr2.mu.Lock()
+	tr2.markPresentedLocked(2, pSeq1)
+	tr2.closeAllLocked()
+	tr2.mu.Unlock()
+	close(exited2)
+
+	if err := <-pDone1; err != nil {
+		t.Fatalf("presented waiter for reached seq1 before shutdown got %v, want nil", err)
+	}
+	if err := <-pDone2; !errors.Is(err, ErrEngineStopped) {
+		t.Fatalf("presented waiter for unmet seq2 on shutdown got %v, want ErrEngineStopped", err)
+	}
+
+	// Late acknowledgements and openSurface calls after shutdown cannot revive entries.
+	tr2.markApplied(2, 10)
+	tr2.markPresented(2, 10)
+	tr2.openSurface(3, BarrierCapabilities{Applied: true, Presented: true})
+	tr2.mu.Lock()
+	retained = len(tr2.surfaces)
+	tr2.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("retained=%d after shutdown and late acks, want 0", retained)
+	}
+}
+
+func TestEngineCommitTrackerRetentionAcrossCloseDetachFaultAndShutdown(t *testing.T) {
+	app := &barrierRecorder{
+		mounted: make(chan struct{}, 16),
+		caps:    BarrierCapabilities{Applied: true, Presented: true},
+	}
+	var scope *core.Scope
+	var label *core.Signal[string]
+	errorsSeen := make(chan error, 8)
+	e := Start(app, core.AppRoot(func(cx *core.Scope) {
+		scope = cx
+		label = core.NewSignal(cx, "v0")
+		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{ContentFunc: label.Get} })
+	}), Options{
+		Windows: &core.WindowOptions{Width: 200, Height: 100},
+		Host: HostOptions{
+			Channel: NewHost(),
+			OnError: func(err error) { errorsSeen <- err },
+		},
+	})
+
+	app.wait(t, "main surface to open", func() bool {
+		return len(app.items(driver.ItemOpenSurface)) >= 1
+	})
+	mainID := app.items(driver.ItemOpenSurface)[0].Surface().ID
+	mainPlat := &barrierRecorder{caps: BarrierCapabilities{Applied: true, Presented: true}}
+	mainWin := e.Attach(mainID, mainPlat)
+	mainWin.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
+	e.Sync()
+
+	trackedCount := func() int {
+		e.commits.mu.Lock()
+		defer e.commits.mu.Unlock()
+		return len(e.commits.surfaces)
+	}
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("tracked surfaces with app + main = %d, want 2", got)
+	}
+
+	openTransient := func() (*core.Window, uint32, *Engine) {
+		t.Helper()
+		before := len(app.items(driver.ItemOpenSurface))
+		winCh := make(chan *core.Window, 1)
+		scope.Post(func() {
+			w := scope.OpenWindow(core.WindowOptions{Width: 160, Height: 80}, func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: label.Get}
+			})
+			winCh <- w
+		})
+		app.wait(t, "transient surface to open", func() bool {
+			return len(app.items(driver.ItemOpenSurface)) > before
+		})
+		w := <-winCh
+		id := app.items(driver.ItemOpenSurface)[before].Surface().ID
+		sub := e.Attach(id, &barrierRecorder{caps: BarrierCapabilities{Applied: true, Presented: true}})
+		sub.Resize(driver.Size{Width: 160, Height: 80}, driver.Geometry{})
+		e.Sync()
+		return w, id, sub
+	}
+
+	// 1. Repeated ordinary closes keep metadata bounded and ignore late acks.
+	for i := range 20 {
+		w, id, _ := openTransient()
+		seq := e.SurfaceCommitSeq(id)
+		if seq == 0 {
+			t.Fatalf("iter %d: SurfaceCommitSeq(%d) = 0", i, id)
+		}
+		e.MarkApplied(id, seq)
+		e.MarkPresented(id, seq)
+		if err := e.WaitPresented(context.Background(), id); err != nil {
+			t.Fatalf("iter %d: WaitPresented(%d) = %v, want nil", i, id, err)
+		}
+		scope.Post(w.Close)
+		e.Sync()
+		if got := trackedCount(); got != 2 {
+			t.Fatalf("iter %d: tracked surfaces after close = %d, want 2", i, got)
+		}
+		e.MarkApplied(id, seq+10)
+		e.MarkPresented(id, seq+10)
+		if got := trackedCount(); got != 2 {
+			t.Fatalf("iter %d: late ack revived retired surface %d (tracked=%d)", i, id, got)
+		}
+		if err := e.WaitApplied(context.Background(), id); !errors.Is(err, ErrSurfaceClosed) {
+			t.Fatalf("iter %d: WaitApplied on closed surface %d = %v, want ErrSurfaceClosed", i, id, err)
+		}
+	}
+
+	// 2. Ordinary close with an unmet pending barrier returns ErrSurfaceClosed.
+	closeWin, closeID, _ := openTransient()
+	unmetClose := make(chan error, 1)
+	go func() { unmetClose <- e.WaitPresented(context.Background(), closeID) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		e.commits.mu.Lock()
+		sp := e.commits.surfaces[closeID]
+		ready := sp != nil && len(sp.presentedWaiters) == 1
+		e.commits.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiter on closing window never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	scope.Post(closeWin.Close)
+	if err := <-unmetClose; !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("WaitPresented on ordinary close = %v, want ErrSurfaceClosed", err)
+	}
+	e.Sync()
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("tracked surfaces after unmet close = %d, want 2", got)
+	}
+
+	// 3. Detach removes progress, wakes pending waiter, and rejects late acks.
+	_, detachID, detachSub := openTransient()
+	detachWait := make(chan error, 1)
+	go func() { detachWait <- e.WaitApplied(context.Background(), detachID) }()
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		e.commits.mu.Lock()
+		sp := e.commits.surfaces[detachID]
+		ready := sp != nil && len(sp.appliedWaiters) == 1
+		e.commits.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiter on detaching window never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	detachSub.Close()
+	if err := <-detachWait; !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("WaitApplied on detach = %v, want ErrSurfaceClosed", err)
+	}
+	e.Sync()
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("tracked surfaces after detach = %d, want 2", got)
+	}
+	e.MarkApplied(detachID, 99)
+	e.MarkPresented(detachID, 99)
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("late ack revived detached surface %d (tracked=%d)", detachID, got)
+	}
+	if err := e.WaitApplied(context.Background(), detachID); !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("WaitApplied after detach = %v, want ErrSurfaceClosed", err)
+	}
+
+	// 4. Fault isolation removes progress, wakes pending waiter, and rejects late acks.
+	_, faultID, faultSub := openTransient()
+	faultWait := make(chan error, 1)
+	go func() { faultWait <- e.WaitPresented(context.Background(), faultID) }()
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		e.commits.mu.Lock()
+		sp := e.commits.surfaces[faultID]
+		ready := sp != nil && len(sp.presentedWaiters) == 1
+		e.commits.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiter on faulting window never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	faultSub.ReportSurfaceError(errors.New("lost window surface"))
+	if err := <-faultWait; !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("WaitPresented on fault isolation = %v, want ErrSurfaceClosed", err)
+	}
+	select {
+	case <-errorsSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected SurfaceFault on OnError")
+	}
+	e.Sync()
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("tracked surfaces after fault isolation = %d, want 2", got)
+	}
+	e.MarkApplied(faultID, 99)
+	e.MarkPresented(faultID, 99)
+	if got := trackedCount(); got != 2 {
+		t.Fatalf("late ack revived fault-isolated surface %d (tracked=%d)", faultID, got)
+	}
+
+	// 5. Engine shutdown clears remaining surface entries and rejects late acks.
+	e.Close()
+	if got := trackedCount(); got != 0 {
+		t.Fatalf("tracked surfaces after engine shutdown = %d, want 0", got)
+	}
+	e.MarkApplied(0, 99)
+	e.MarkPresented(0, 99)
+	e.MarkApplied(mainID, 99)
+	e.MarkPresented(mainID, 99)
+	if got := trackedCount(); got != 0 {
+		t.Fatalf("late ack revived entries after shutdown (tracked=%d)", got)
+	}
+	if err := e.WaitApplied(context.Background(), 0); !errors.Is(err, ErrEngineStopped) {
+		t.Fatalf("WaitApplied after shutdown = %v, want ErrEngineStopped", err)
+	}
+}
+
+func TestCommitTrackerConcurrentCloseAndLateAckRace(t *testing.T) {
+	var tr commitTracker
+	exited := make(chan struct{})
+	const surfaces = 64
+
+	var wg sync.WaitGroup
+	for id := uint32(1); id <= surfaces; id++ {
+		wg.Add(1)
+		go func(id uint32) {
+			defer wg.Done()
+			tr.openSurface(id, BarrierCapabilities{Applied: true, Presented: true})
+			seq1 := tr.recordCommit(id)
+			seq2 := tr.recordCommit(id)
+
+			var subWG sync.WaitGroup
+			subWG.Add(3)
+			go func() {
+				defer subWG.Done()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+				defer cancel()
+				_ = tr.wait(ctx, id, false, exited)
+			}()
+			go func() {
+				defer subWG.Done()
+				_ = tr.wait(context.Background(), id, true, exited)
+			}()
+			go func() {
+				defer subWG.Done()
+				tr.markApplied(id, seq1)
+				tr.markPresented(id, seq1)
+			}()
+
+			tr.closeSurface(id)
+			// Fire late acknowledgements concurrently with waiter wakeup.
+			tr.markApplied(id, seq2)
+			tr.markPresented(id, seq2)
+			subWG.Wait()
+		}(id)
+	}
+	wg.Wait()
+
+	tr.mu.Lock()
+	retained := len(tr.surfaces)
+	tr.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("retained=%d after concurrent open/wait/close/late-ack, want 0", retained)
 	}
 }
