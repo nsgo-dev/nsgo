@@ -85,6 +85,9 @@ func (m *Mixer) Render(out []float32) int {
 		out[2*i], out[2*i+1] = limitSample(left), limitSample(right)
 		m.last = frame
 	}
+	if n > 0 && m.current.entered.Load() != 0 && m.current.ended() {
+		m.current.left.CompareAndSwap(0, m.last)
+	}
 	return n
 }
 
@@ -95,13 +98,15 @@ func (m *Mixer) ready() bool {
 	if m.current.available() {
 		return true
 	}
-	if !m.current.complete.Load() && !m.current.closed.Load() {
-		return false
-	}
-	// The producer may have enqueued its final packet between the first
-	// read and our noticing that it completed.
-	if m.current.available() {
-		return true
+	if !(m.current.length > 0 && m.current.consumed >= m.current.length) && !m.current.closed.Load() {
+		if !m.current.complete.Load() {
+			return false
+		}
+		// The producer may have enqueued its final packet between the first
+		// read and our noticing that it completed.
+		if m.current.available() {
+			return true
+		}
 	}
 	if m.current.entered.Load() != 0 {
 		m.current.left.CompareAndSwap(0, m.last)

@@ -167,6 +167,10 @@ func (t *Track) available() bool {
 	if t.closed.Load() {
 		return false
 	}
+	return t.hasBuffered()
+}
+
+func (t *Track) hasBuffered() bool {
 	if len(t.data) == 0 {
 		select {
 		case t.data = <-t.queue:
@@ -175,6 +179,19 @@ func (t *Track) available() bool {
 		}
 	}
 	return true
+}
+
+func (t *Track) ended() bool {
+	if t.length > 0 && t.consumed >= t.length {
+		return true
+	}
+	if t.hasBuffered() {
+		return false
+	}
+	if !t.complete.Load() || t.closed.Load() {
+		return false
+	}
+	return !t.hasBuffered()
 }
 
 func (t *Track) take() (float32, float32) {

@@ -242,6 +242,280 @@ func TestReplaceNextUsesTheNewPreparedTrack(t *testing.T) {
 	}
 }
 
+func TestEndFramePublishedOnExactFill(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		var m Mixer
+		m.ResetClock(20)
+		a := readyTrack(t, .2, .3)
+		m.Set(a, nil, 0)
+		if got := m.Render(make([]float32, 2*n)); got != 2 {
+			t.Fatalf("capacity=%d rendered %d frames, want 2", n, got)
+		}
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("capacity=%d before replacement: entered=%d end=%d, want (21, 22)", n, a.EnteredFrame(), a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		if got := m.Render(make([]float32, 2)); got != 1 {
+			t.Fatalf("capacity=%d replacement rendered %d frames, want 1", n, got)
+		}
+		if a.EndFrame() != 22 {
+			t.Errorf("capacity=%d after replacement: entered=%d end=%d, want end=22", n, a.EnteredFrame(), a.EndFrame())
+		}
+		if b.EnteredFrame() != 20+int64(n)+1 || b.EndFrame() != 20+int64(n)+1 {
+			t.Errorf("capacity=%d replacement boundaries = (%d, %d), want (%d, %d)", n, b.EnteredFrame(), b.EndFrame(), 20+n+1, 20+n+1)
+		}
+	}
+}
+
+func TestInterruptedTrackKeepsZeroEndFrame(t *testing.T) {
+	t.Run("buffered", func(t *testing.T) {
+		var m Mixer
+		m.ResetClock(20)
+		a := readyTrack(t, .2, .3, .4)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 {
+			t.Fatalf("partial playback boundaries = (%d, %d), want (21, 0)", a.EnteredFrame(), a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		a.Close()
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 0 {
+			t.Fatalf("interrupted track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+		if b.EnteredFrame() != 23 || b.EndFrame() != 23 {
+			t.Fatalf("replacement boundaries = (%d, %d), want (23, 23)", b.EnteredFrame(), b.EndFrame())
+		}
+	})
+
+	t.Run("stalled", func(t *testing.T) {
+		stalled := make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Frames: 4,
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				sent := false
+				return fixtureReader(func(out []float32) (int, error) {
+					if !sent {
+						sent = true
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					}
+					close(stalled)
+					<-ctx.Done()
+					return 0, ctx.Err()
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-stalled:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EndFrame() != 0 {
+			t.Fatalf("stalled track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		a.Close()
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 0 {
+			t.Fatalf("replaced stalled track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+	})
+}
+
+func TestGaplessTransitionOnExactCallbackBoundary(t *testing.T) {
+	first := readyTrack(t, .2, .3)
+	next := readyTrack(t, .5, .6)
+	var m Mixer
+	m.ResetClock(20)
+	m.Set(first, next, 0)
+
+	assertRender(t, &m, 2, .2, .3)
+	if first.EnteredFrame() != 21 || first.EndFrame() != 22 {
+		t.Fatalf("first boundaries after exact fill = (%d, %d), want (21, 22)", first.EnteredFrame(), first.EndFrame())
+	}
+	if next.EnteredFrame() != 0 || next.EndFrame() != 0 {
+		t.Fatalf("next boundaries before handoff = (%d, %d), want (0, 0)", next.EnteredFrame(), next.EndFrame())
+	}
+
+	assertRender(t, &m, 2, .5, .6)
+	if first.EndFrame() != 22 || next.EnteredFrame() != 23 || next.EndFrame() != 24 {
+		t.Fatalf("boundaries after gapless handoff = (%d, %d), (%d, %d)", first.EnteredFrame(), first.EndFrame(), next.EnteredFrame(), next.EndFrame())
+	}
+
+	t.Run("known length finishes before reader close", func(t *testing.T) {
+		closing, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Frames: 2,
+			Open: func(context.Context, int64) (Reader, error) {
+				return &blockingCloseReader{
+					r:       &monoFixture{samples: []float32{.2, .3}},
+					closing: closing,
+					release: release,
+				}, nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+			a.Close()
+		})
+		select {
+		case <-closing:
+		case <-time.After(time.Second):
+			t.Fatal("reader did not finish producing declared frames")
+		}
+		b := readyTrack(t, .5)
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, b, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("boundaries = (%d, %d), want (21, 22)", a.EnteredFrame(), a.EndFrame())
+		}
+		assertRender(t, &m, 1, .5)
+		if b.EnteredFrame() != 23 || b.EndFrame() != 23 {
+			t.Fatalf("next boundaries = (%d, %d), want (23, 23)", b.EnteredFrame(), b.EndFrame())
+		}
+		close(release)
+		waitPrepared(t, a)
+	})
+}
+
+func TestUnknownLengthStreamEndFrame(t *testing.T) {
+	t.Run("decoded exact fill", func(t *testing.T) {
+		a := readyTrackFrom(t, 0, &monoFixture{samples: []float32{.2, .3}})
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("decoded unknown-length boundaries = (%d, %d), want (21, 22)", a.EnteredFrame(), a.EndFrame())
+		}
+	})
+
+	t.Run("streaming continuation", func(t *testing.T) {
+		firstSent, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				step := 0
+				return fixtureReader(func(out []float32) (int, error) {
+					switch step {
+					case 0:
+						step++
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					case 1:
+						step++
+						close(firstSent)
+						select {
+						case <-release:
+							out[0], out[1] = .4, .4
+							return 1, io.EOF
+						case <-ctx.Done():
+							return 0, ctx.Err()
+						}
+					default:
+						return 0, io.EOF
+					}
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-firstSent:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 {
+			t.Fatalf("streaming boundaries before EOF = (%d, %d), want (21, 0)", a.EnteredFrame(), a.EndFrame())
+		}
+
+		close(release)
+		waitPrepared(t, a)
+		assertRender(t, &m, 1, .4)
+		if a.EndFrame() != 23 {
+			t.Fatalf("streaming EndFrame after final sample = %d, want 23", a.EndFrame())
+		}
+	})
+
+	t.Run("deferred EOF transitions to next", func(t *testing.T) {
+		firstSent, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				step := 0
+				return fixtureReader(func(out []float32) (int, error) {
+					if step == 0 {
+						step++
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					}
+					close(firstSent)
+					select {
+					case <-release:
+						return 0, io.EOF
+					case <-ctx.Done():
+						return 0, ctx.Err()
+					}
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-firstSent:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+		next := readyTrack(t, .5)
+
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, next, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 || next.EnteredFrame() != 0 {
+			t.Fatalf("boundaries before EOF = (%d, %d), next=%d", a.EnteredFrame(), a.EndFrame(), next.EnteredFrame())
+		}
+
+		close(release)
+		waitPrepared(t, a)
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 22 || next.EnteredFrame() != 23 || next.EndFrame() != 23 {
+			t.Fatalf("boundaries after deferred EOF = (%d, %d), (%d, %d)", a.EnteredFrame(), a.EndFrame(), next.EnteredFrame(), next.EndFrame())
+		}
+	})
+}
+
 func TestPrepareUsesOffsetAndCancelsReader(t *testing.T) {
 	opening := make(chan int64, 1)
 	canceled := make(chan struct{})
@@ -364,3 +638,19 @@ type fixtureReader func([]float32) (int, error)
 
 func (r fixtureReader) ReadFrames(out []float32) (int, error) { return r(out) }
 func (fixtureReader) Close() error                            { return nil }
+
+type blockingCloseReader struct {
+	r       Reader
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingCloseReader) ReadFrames(out []float32) (int, error) {
+	return r.r.ReadFrames(out)
+}
+
+func (r *blockingCloseReader) Close() error {
+	close(r.closing)
+	<-r.release
+	return r.r.Close()
+}
