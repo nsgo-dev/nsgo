@@ -1670,34 +1670,26 @@ func isStdlibImport(imp string) bool {
 // evaluateCopyLicenses classifies every license document carried by c and
 // enforces the app's licenses policy.
 func evaluateCopyLicenses(c *plannedComponent, policy licensePolicy) error {
-	types := map[string]bool{}
-	var unknown []string
-	var docCount int
+	var inputs []licenseInput
 	for _, f := range c.effectiveFiles() {
 		primary, include := isLicenseDocument(path.Base(f.relPath))
 		if !include {
 			continue
 		}
-		docCount++
-		matched, err := classifyLicenseData(f.data)
-		if err != nil {
-			return err
-		}
-		for _, name := range matched {
-			types[name] = true
-		}
-		if primary && len(matched) == 0 {
-			unknown = append(unknown, f.relPath)
-		}
+		inputs = append(inputs, licenseInput{filename: f.relPath, primary: primary, data: f.data})
 	}
-	c.licenseIDs = slices.Sorted(maps.Keys(types))
+	classified, err := classifyLicenseInputs(inputs)
+	if err != nil {
+		return err
+	}
+	c.licenseIDs = classified.types
 
 	allowed := slices.Contains(policy.Allow, c.srcMod) || slices.Contains(policy.Allow, c.importPath)
 	if !allowed {
-		if docCount == 0 || len(types) == 0 || len(unknown) > 0 {
+		if len(classified.docs) == 0 || len(classified.types) == 0 || len(classified.unknown) > 0 {
 			reason := "has no recognized license text"
-			if len(unknown) > 0 {
-				reason = "has unrecognized license text in " + strings.Join(unknown, ", ")
+			if len(classified.unknown) > 0 {
+				reason = "has unrecognized license text in " + strings.Join(classified.unknown, ", ")
 			}
 			if policy.Unknown != "warn" {
 				c.licenseRefusals = append(c.licenseRefusals, fmt.Sprintf("%s %s; add %q to licenses.allow in nsgo.yaml or set licenses.unknown: warn", c.srcMod, reason, c.srcMod))
@@ -1705,18 +1697,12 @@ func evaluateCopyLicenses(c *plannedComponent, policy licensePolicy) error {
 				c.licenseWarnings = append(c.licenseWarnings, fmt.Sprintf("%s %s (licenses.unknown: warn)", c.srcMod, reason))
 			}
 		}
-		var copyleft []string
-		for _, id := range c.licenseIDs {
-			if copyleftLicense(id) {
-				copyleft = append(copyleft, id)
-			}
-		}
-		if len(copyleft) > 0 {
-			reason := "has copyleft license text (" + strings.Join(copyleft, ", ") + ")"
+		if len(classified.copyleft) > 0 {
+			reason := "has copyleft license text (" + strings.Join(classified.copyleft, ", ") + ")"
 			if policy.Copyleft == "error" {
 				c.licenseRefusals = append(c.licenseRefusals, fmt.Sprintf("%s %s; add %q to licenses.allow in nsgo.yaml (licenses.copyleft: error)", c.srcMod, reason, c.srcMod))
 			} else {
-				c.licenseWarnings = append(c.licenseWarnings, fmt.Sprintf("copyleft %s (%s)", strings.Join(copyleft, ", "), cmp.Or(policy.Copyleft, "warn")))
+				c.licenseWarnings = append(c.licenseWarnings, fmt.Sprintf("copyleft %s (%s)", strings.Join(classified.copyleft, ", "), cmp.Or(policy.Copyleft, "warn")))
 			}
 		}
 	}
