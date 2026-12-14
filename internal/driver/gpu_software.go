@@ -134,8 +134,10 @@ type softProgram struct {
 	hasWorkgroups bool
 	// hasBarrier reports whether the program calls workgroupBarrier() or storageBarrier().
 	hasBarrier bool
-	// derivatives reports whether the program takes screen-space derivatives, so its fragments are shaded a 2x2 quad at a time.
+	// derivatives reports whether the program takes explicit screen-space derivatives, so its fragments are shaded a 2x2 quad at a time.
 	derivatives bool
+	// implicitLOD reports whether the program calls textureSample or textureSampleBias, which shade 2x2 quads when a bound texture has mipmaps or a sampler has distinct min/mag filters.
+	implicitLOD bool
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
@@ -174,8 +176,12 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 		if e.Type == shaderir.BuiltinFuncExpr && (e.BuiltinFunc == shaderir.WorkgroupBarrier || e.BuiltinFunc == shaderir.StorageBarrier) {
 			sp.hasBarrier = true
 		}
-		if e.Type == shaderir.BuiltinFuncExpr && isSoftDerivative(e.BuiltinFunc) {
-			sp.derivatives = true
+		if e.Type == shaderir.BuiltinFuncExpr {
+			if isSoftDerivative(e.BuiltinFunc) {
+				sp.derivatives = true
+			} else if isSoftImplicitLOD(e.BuiltinFunc) {
+				sp.implicitLOD = true
+			}
 		}
 		for _, sub := range e.Exprs {
 			visit(sub)
@@ -1583,6 +1589,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			callStack:    s.callStack[:0],
 			localStorage: s.localStorage,
 		}
+		ctx.shadeQuads = ctx.needsQuads()
 		activeWorkers := d.beginRasterDraw(ctx, nb, nv, fLocalN)
 		// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them, and worker draw references are always cleared.
 		defer d.finishRasterDraw(ctx, activeWorkers)
@@ -2592,11 +2599,47 @@ type softDrawCtx struct {
 	bands, band int
 	// batch, when set, collects the draw's clipped triangles for the workers to rasterize instead of rasterizing them as they come.
 	batch *rasterBatch
-	// quad shades the draw's fragments a 2x2 quad at a time when its program takes derivatives; it is made on the first quad and stopped when the draw finishes.
+	// shadeQuads reports whether this draw shades 2x2 quads in lockstep for explicit derivatives or implicit texture LOD.
+	shadeQuads bool
+	// quad shades the draw's fragments a 2x2 quad at a time when shadeQuads is true; it is made on the first quad and stopped when the draw finishes.
 	quad *softQuad
 	// lane is set on the context of a quad's lane, which a derivative stops to wait for its neighbours; helper marks a lane outside the triangle, which shades only for its neighbours' derivatives.
 	lane   *softQuadLane
 	helper bool
+}
+
+// needsQuads reports whether the draw must shade 2x2 quads in lockstep: always for explicit derivatives, and for implicit-LOD texture sampling whenever a bound texture has mipmaps or a bound sampler distinguishes minification and magnification filters.
+func (c *softDrawCtx) needsQuads() bool {
+	if c.sp == nil {
+		return false
+	}
+	if c.sp.derivatives {
+		return true
+	}
+	if !c.sp.implicitLOD {
+		return false
+	}
+	for _, b := range c.prog.Bindings {
+		bound := c.bindGroups[b.Group]
+		if bound.bg == nil {
+			continue
+		}
+		e, ok := bound.bg.entries[b.Binding]
+		if !ok {
+			continue
+		}
+		if e.Texture != 0 {
+			if tex := c.dev.textures[e.Texture]; tex != nil && tex.mips > 1 {
+				return true
+			}
+		}
+		if e.Sampler != 0 {
+			if samp := c.dev.samplers[e.Sampler]; samp != nil && samp.desc.MinFilter != samp.desc.MagFilter {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // rasterBandRows is the height of the row bands the raster workers own in turn; the bands interleave so that a triangle covering a part of the target spreads across all workers.
@@ -3316,7 +3359,7 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 		}
 	}
 
-	if c.sp != nil && c.sp.derivatives && !skipFragment {
+	if c.shadeQuads && !skipFragment {
 		// Shade 2x2 quads aligned to even pixels, as hardware does, so derivatives can take differences across them. The bands are a multiple of two rows, so a quad never straddles two workers.
 		q := c.readyQuad()
 		var (
@@ -5803,7 +5846,66 @@ func cubeDirToFaceUV(x, y, z float32) (face uint32, u, v float32) {
 	return face, 0.5 * (sc/ma + 1.0), 0.5 * (tc/ma + 1.0)
 }
 
-// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). The software device takes the implicit LOD as 0 rather than from the quad's derivatives, so textureSample reads the base level clamped by the sampler's MinLOD/MaxLOD.
+// cubeFaceUVGrad projects a 3D direction derivative (dx, dy, dz) onto the tangent plane of face at (x, y, z), returning face-local (du, dv) derivatives without face-seam jumps across a quad.
+func cubeFaceUVGrad(face uint32, x, y, z, dx, dy, dz float32) (du, dv float64) {
+	var sc, tc, ma, dsc, dtc, dma float64
+	switch face {
+	case GPUCubeFacePosX:
+		ma, dma = float64(x), float64(dx)
+		sc, dsc = -float64(z), -float64(dz)
+		tc, dtc = -float64(y), -float64(dy)
+	case GPUCubeFaceNegX:
+		ma, dma = -float64(x), -float64(dx)
+		sc, dsc = float64(z), float64(dz)
+		tc, dtc = -float64(y), -float64(dy)
+	case GPUCubeFacePosY:
+		ma, dma = float64(y), float64(dy)
+		sc, dsc = float64(x), float64(dx)
+		tc, dtc = float64(z), float64(dz)
+	case GPUCubeFaceNegY:
+		ma, dma = -float64(y), -float64(dy)
+		sc, dsc = float64(x), float64(dx)
+		tc, dtc = -float64(z), -float64(dz)
+	case GPUCubeFacePosZ:
+		ma, dma = float64(z), float64(dz)
+		sc, dsc = float64(x), float64(dx)
+		tc, dtc = -float64(y), -float64(dy)
+	default: // GPUCubeFaceNegZ
+		ma, dma = -float64(z), -float64(dz)
+		sc, dsc = -float64(x), -float64(dx)
+		tc, dtc = -float64(y), -float64(dy)
+	}
+	if ma < 1e-12 {
+		return 0, 0
+	}
+	inv := 0.5 / (ma * ma)
+	return (dsc*ma - sc*dma) * inv, (dtc*ma - tc*dma) * inv
+}
+
+// softSampleLOD computes the unclamped mipmap level of detail from screen-space coordinate derivatives (ddx, ddy) as log2 of the larger texel-space footprint.
+func softSampleLOD(base *softTexture, coord irVal, face uint32, ddx, ddy [4]float32) float32 {
+	tw, th := float64(base.desc.Width), float64(base.desc.Height)
+	var rho float64
+	switch base.desc.Dimension {
+	case GPUDim3D:
+		td := float64(max(base.desc.Depth, 1))
+		rx := math.Sqrt(math.Pow(float64(ddx[0])*tw, 2) + math.Pow(float64(ddx[1])*th, 2) + math.Pow(float64(ddx[2])*td, 2))
+		ry := math.Sqrt(math.Pow(float64(ddy[0])*tw, 2) + math.Pow(float64(ddy[1])*th, 2) + math.Pow(float64(ddy[2])*td, 2))
+		rho = max(rx, ry)
+	case GPUDimCube:
+		dux, dvx := cubeFaceUVGrad(face, coord.f[0], coord.f[1], coord.f[2], ddx[0], ddx[1], ddx[2])
+		duy, dvy := cubeFaceUVGrad(face, coord.f[0], coord.f[1], coord.f[2], ddy[0], ddy[1], ddy[2])
+		rho = max(math.Hypot(dux*tw, dvx*th), math.Hypot(duy*tw, dvy*th))
+	default:
+		rho = max(math.Hypot(float64(ddx[0])*tw, float64(ddx[1])*th), math.Hypot(float64(ddy[0])*tw, float64(ddy[1])*th))
+	}
+	if rho <= 1e-8 {
+		return 0
+	}
+	return float32(math.Log2(rho))
+}
+
+// evalTextureSampleCall evaluates textureSample, textureSampleLevel, textureSampleBias and textureSampleGrad. Arguments follow the IR order (texture, sampler, coords[, layer for 2D arrays], level/bias/gradients[, offset]). textureSample and textureSampleBias compute their implicit LOD from the 2x2 quad's coordinate derivatives (#4344), clamped to the sampler's MinLOD/MaxLOD and the texture's mip levels.
 func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) irVal {
 	opaque := irVal{typ: shaderir.Type{Main: shaderir.Vec4}, f: [16]float32{0, 0, 0, 1}}
 	if len(e.Exprs) < 4 {
@@ -5840,28 +5942,32 @@ func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) 
 		}
 	}
 	var lod float32
+	needLOD := base.mips > 1 || desc.MinFilter != desc.MagFilter
 	switch fn {
-	case shaderir.TextureSampleLevel, shaderir.TextureSampleBias:
+	case shaderir.TextureSample:
+		if needLOD && vm.ctx != nil && vm.ctx.lane != nil {
+			ddx, ddy := vm.ctx.lane.grad(coord)
+			lod = softSampleLOD(base, coord, layer, ddx, ddy)
+		}
+	case shaderir.TextureSampleLevel:
 		if l, ok := arg(); ok {
 			lod = irValFloat(l)
 		}
+	case shaderir.TextureSampleBias:
+		var bias float32
+		if l, ok := arg(); ok {
+			bias = clampRange(irValFloat(l), -16.0, 15.99)
+		}
+		if needLOD && vm.ctx != nil && vm.ctx.lane != nil {
+			ddx, ddy := vm.ctx.lane.grad(coord)
+			lod = softSampleLOD(base, coord, layer, ddx, ddy)
+		}
+		lod += bias
 	case shaderir.TextureSampleGrad:
 		ddx, ok1 := arg()
 		ddy, ok2 := arg()
 		if ok1 && ok2 {
-			tw, th := float64(base.desc.Width), float64(base.desc.Height)
-			var rho float64
-			if is3D {
-				td := float64(max(base.desc.Depth, 1))
-				rx := math.Sqrt(math.Pow(float64(ddx.f[0])*tw, 2) + math.Pow(float64(ddx.f[1])*th, 2) + math.Pow(float64(ddx.f[2])*td, 2))
-				ry := math.Sqrt(math.Pow(float64(ddy.f[0])*tw, 2) + math.Pow(float64(ddy.f[1])*th, 2) + math.Pow(float64(ddy.f[2])*td, 2))
-				rho = max(rx, ry)
-			} else {
-				rho = max(math.Hypot(float64(ddx.f[0])*tw, float64(ddx.f[1])*th), math.Hypot(float64(ddy.f[0])*tw, float64(ddy.f[1])*th))
-			}
-			if rho > 1e-8 {
-				lod = float32(math.Log2(rho))
-			}
+			lod = softSampleLOD(base, coord, layer, [4]float32(ddx.f[:4]), [4]float32(ddy.f[:4]))
 		}
 	}
 	var offX, offY, offZ int
@@ -5876,6 +5982,7 @@ func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) 
 		maxLOD = 32
 	}
 	lod = min(max(lod, max(desc.MinLOD, 0)), maxLOD)
+	minified := lod > 0
 	mips := max(base.mips, 1)
 	lod = min(max(lod, 0), float32(mips-1))
 	if cube {
@@ -5884,9 +5991,9 @@ func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) 
 	}
 	sampleAt := func(mip uint32) irVal {
 		if is3D {
-			return sampleSoftLevel3D(base.level(0, mip), desc, u, v, w, offX, offY, offZ, lod > 0)
+			return sampleSoftLevel3D(base.level(0, mip), desc, u, v, w, offX, offY, offZ, minified)
 		}
-		return sampleSoftLevel(base.level(layer, mip), desc, u, v, offX, offY, lod > 0)
+		return sampleSoftLevel(base.level(layer, mip), desc, u, v, offX, offY, minified)
 	}
 	if mips <= 1 || desc.MipmapFilter != GPUFilterLinear {
 		return sampleAt(uint32(math.Round(float64(lod))))

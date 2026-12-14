@@ -252,6 +252,110 @@ func TestGPUSoftwareRasterWorkersWithDerivativesOnLockedThread(t *testing.T) {
 	}
 }
 
+// A draw that samples a mipmapped texture via textureSample shades 2x2 quads for implicit LOD; its parallel render matches the serial one bit-for-bit (#4344).
+func TestGPUSoftwareRasterWorkersMatchSerialWithImplicitLOD(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
+struct VOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> VOut {
+	var out: VOut;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.uv = (pos * 0.5 + vec2<f32>(0.5, 0.5)) * 12.0;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+	return textureSample(tex, samp, in.uv);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fillSolid := func(w, h int, r, g, b byte) []byte {
+		px := make([]byte, w*h*4)
+		for i := 0; i < len(px); i += 4 {
+			px[i], px[i+1], px[i+2], px[i+3] = r, g, b, 255
+		}
+		return px
+	}
+	verts := packF32s(-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1)
+	render := func(workers int) []byte {
+		dev := NewGPUSoftwareDevice(97, 53, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+		defer dev.Close()
+		dev.rasterWorkers = workers
+		ops := []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(verts)), Usage: GPUBufferVertex, Data: verts}},
+			{Kind: GPUOpCreateTexture, ID: 2, Texture: &GPUTextureDesc{
+				Dimension: GPUDim2D, Width: 16, Height: 16, MipLevels: 5, Format: GPUFormatRGBA8Unorm,
+				Usage: GPUTextureSampled | GPUTextureCopyDst,
+			}},
+			{Kind: GPUOpWriteTexture, TextureDst: GPUTextureCopy{Texture: 2, MipLevel: 0}, Data: fillSolid(16, 16, 255, 0, 0)},
+			{Kind: GPUOpWriteTexture, TextureDst: GPUTextureCopy{Texture: 2, MipLevel: 1}, Data: fillSolid(8, 8, 0, 255, 0)},
+			{Kind: GPUOpWriteTexture, TextureDst: GPUTextureCopy{Texture: 2, MipLevel: 2}, Data: fillSolid(4, 4, 0, 0, 255)},
+			{Kind: GPUOpWriteTexture, TextureDst: GPUTextureCopy{Texture: 2, MipLevel: 3}, Data: fillSolid(2, 2, 255, 255, 0)},
+			{Kind: GPUOpWriteTexture, TextureDst: GPUTextureCopy{Texture: 2, MipLevel: 4}, Data: fillSolid(1, 1, 255, 255, 255)},
+			{Kind: GPUOpCreateSampler, ID: 3, Sampler: &GPUSamplerDesc{
+				MinFilter: GPUFilterLinear, MagFilter: GPUFilterLinear, MipmapFilter: GPUFilterLinear,
+				AddressU: GPUAddressRepeat, AddressV: GPUAddressRepeat,
+			}},
+			{Kind: GPUOpCreateBindGroupLayout, ID: 4, BindGroupLayout: &GPUBindGroupLayoutDesc{
+				Entries: []GPUBindGroupLayoutEntry{
+					{Binding: 0, Visibility: GPUStageFragment, Type: GPUBindingTexture},
+					{Binding: 1, Visibility: GPUStageFragment, Type: GPUBindingSampler},
+				},
+			}},
+			{Kind: GPUOpCreateBindGroup, ID: 5, BindGroup: &GPUBindGroupDesc{
+				Layout: 4,
+				Entries: []GPUBindGroupEntry{
+					{Binding: 0, Texture: 2},
+					{Binding: 1, Sampler: 3},
+				},
+			}},
+			{Kind: GPUOpCreatePipeline, ID: 6, Pipeline: &GPUPipelineDesc{
+				Vertex:        GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+				Fragment:      GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				Layouts:       []GPUID{4},
+				VertexBuffers: []GPUVertexBufferLayout{{Stride: 8, Attributes: []GPUVertexAttribute{{Format: GPUVertexFloat32x2, Location: 0}}}},
+				Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+			}},
+		}
+		if _, err := dev.Submit(GPUFrame{
+			Ops: ops,
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+				Commands: []GPUCommand{
+					{Kind: GPUCmdSetPipeline, ID: 6},
+					{Kind: GPUCmdSetBindGroup, Slot: 0, ID: 5},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+					{Kind: GPUCmdDraw, U0: 6},
+				},
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return dev.SurfaceImage().Pix
+	}
+	serial := render(1)
+	// UV spans 12 across 53 rows of a 16-texel texture -> ry = 12*16/53 ≈ 3.62 -> LOD ≈ 1.86 (blend of mip 1 green and mip 2 blue, never mip 0 red).
+	if serial[0] != 0 || serial[1] == 0 || serial[2] == 0 {
+		t.Fatalf("serial pixel 0 = %v, want green/blue trilinear blend between mip 1 and mip 2", serial[:4])
+	}
+	for _, workers := range []int{2, 3, 8} {
+		if got := render(workers); !bytes.Equal(got, serial) {
+			t.Errorf("%d workers differ from serial render", workers)
+		}
+	}
+}
+
 func TestGPUSoftwareAggregateLocals(t *testing.T) {
 	const src = `
 struct Cell { value: f32 }

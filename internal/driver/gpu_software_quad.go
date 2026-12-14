@@ -7,16 +7,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
-// softQuad shades a 2x2 quad of fragments in lockstep, as hardware does, so that a derivative is the difference of its operand across the quad (#4198). Lane i sits at column i&1 and row i>>1 of the quad. Each lane runs the fragment shader on a coroutine of its own that stops at every derivative; once every lane still running has stopped, the quad answers them all and lets them go on. A lane the triangle does not cover runs as a helper: its writes to storage are dropped and its outputs are not written.
+// softQuad shades a 2x2 quad of fragments in lockstep, as hardware does, so that a derivative or implicit-LOD texture sample can take differences across the quad (#4198, #4344). Lane i sits at column i&1 and row i>>1 of the quad. Each lane runs the fragment shader on a coroutine of its own that stops at every derivative or implicit-LOD sample; once every lane still running has stopped, the quad answers them all and lets them go on. A lane the triangle does not cover runs as a helper: its writes to storage are dropped and its outputs are not written.
 //
-// Only a draw whose program takes derivatives shades quads, as the coroutines and the helper lanes cost time a fragment at a time does not.
+// Only a draw whose program takes derivatives or needs implicit texture LOD shades quads, as the coroutines and the helper lanes cost time a fragment at a time does not.
 type softQuad struct {
 	lanes [4]softQuadLane
-	// waiting marks the lanes stopped at a derivative, with the function and operand each stopped at, and res holds the answers they go on with.
+	// waiting marks the lanes stopped at a derivative or implicit-LOD sample, with the function and operand each stopped at, and res (or gradDX/gradDY for TextureSample) holds the answers they go on with.
 	waiting [4]bool
 	fn      [4]shaderir.BuiltinFunc
 	arg     [4]irVal
 	res     [4]irVal
+	gradDX  [4][4]float32
+	gradDY  [4][4]float32
 }
 
 // softQuadLane is one fragment invocation of a softQuad, with a copy of the draw's context whose locals, varyings and call stack are its own.
@@ -33,7 +35,7 @@ type softQuadLane struct {
 	discarded   bool
 }
 
-// isSoftDerivative reports whether fn is a screen-space derivative.
+// isSoftDerivative reports whether fn is an explicit screen-space derivative.
 func isSoftDerivative(fn shaderir.BuiltinFunc) bool {
 	switch fn {
 	case shaderir.Dfdx, shaderir.Dfdy, shaderir.Fwidth,
@@ -42,6 +44,11 @@ func isSoftDerivative(fn shaderir.BuiltinFunc) bool {
 		return true
 	}
 	return false
+}
+
+// isSoftImplicitLOD reports whether fn computes an implicit mipmap LOD from 2x2 quad UV derivatives.
+func isSoftImplicitLOD(fn shaderir.BuiltinFunc) bool {
+	return fn == shaderir.TextureSample || fn == shaderir.TextureSampleBias
 }
 
 // readyQuad returns c's quad, making it and starting its lanes' coroutines on the draw's first quad.
@@ -97,6 +104,14 @@ func (l *softQuadLane) derivative(fn shaderir.BuiltinFunc, v irVal) irVal {
 	return q.res[l.index]
 }
 
+// grad stops the lane at an implicit-LOD texture sample of coordinates v until the rest of its quad reaches one or finishes, and returns fine x and y differences across the quad.
+func (l *softQuadLane) grad(v irVal) (dx, dy [4]float32) {
+	q := l.quad
+	q.fn[l.index], q.arg[l.index], q.waiting[l.index] = shaderir.TextureSample, v, true
+	l.yield(struct{}{})
+	return q.gradDX[l.index], q.gradDY[l.index]
+}
+
 // shade runs the quad's lanes, readied with their fragments, to their ends.
 func (q *softQuad) shade() {
 	q.waiting = [4]bool{}
@@ -105,7 +120,14 @@ func (q *softQuad) shade() {
 	}
 	for q.waiting != [4]bool{} {
 		for i, w := range q.waiting {
-			if w {
+			if !w {
+				continue
+			}
+			if q.fn[i] == shaderir.TextureSample {
+				row, col := i>>1, i&1
+				q.gradDX[i] = q.diff(2*row, 2*row+1, 2*(1-row), 2*(1-row)+1)
+				q.gradDY[i] = q.diff(col, col+2, 1-col, 1-col+2)
+			} else {
 				q.res[i] = q.derive(i)
 			}
 		}
