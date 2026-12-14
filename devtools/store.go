@@ -29,6 +29,7 @@ type logEntry struct {
 
 type commitEntry struct {
 	id      uint64
+	graph   int
 	surface int
 	items   int
 	took    time.Duration
@@ -564,6 +565,7 @@ func (s *panelStore) appendCommit(rec idev.CommitRecord) {
 	s.nextCommitID++
 	entry := commitEntry{
 		id:      s.nextCommitID,
+		graph:   rec.Graph,
 		surface: rec.Surface,
 		items:   rec.Items,
 		took:    rec.Took,

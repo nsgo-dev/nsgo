@@ -185,7 +185,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly}
 	}
 	if devtools.Available && devtools.HasCommitListeners() {
-		devtools.RecordCommit(int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
+		devtools.RecordCommit(t.Graph(), int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
 	}
 	if devtools.Available && t.devNative != nil && t.devNative.requested {
 		b.GeometryVersion = uint64(t.commits)

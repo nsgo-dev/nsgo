@@ -314,13 +314,8 @@ func (t *Tree) Graph() int {
 // devSurface is a tree as DevTools read and drive it.
 type devSurface struct{ t *Tree }
 
-func (s *devSurface) ID() int { return int(s.t.id) }
-func (s *devSurface) Graph() int {
-	if s.t.rt.dev == nil {
-		return 0
-	}
-	return s.t.rt.dev.graph
-}
+func (s *devSurface) ID() int                    { return int(s.t.id) }
+func (s *devSurface) Graph() int                 { return s.t.Graph() }
 func (s *devSurface) Post(fn func())             { s.t.root.Post(fn) }
 func (s *devSurface) Highlight(on bool)          { s.highlights(func(h *highlights) { h.updates = on }) }
 func (s *devSurface) Follow(f devtools.Follower) { s.t.follower = f }

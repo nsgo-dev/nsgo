@@ -870,12 +870,120 @@ func renderStateTab(cx *core.Scope, ps *panelState) core.Node {
 	}
 }
 
+type commitOriginScope struct {
+	multiGraph   bool
+	multiSurface bool
+}
+
+func computeCommitOriginScope(commits []commitEntry, surfaces []idev.Surface, target idev.Surface) commitOriginScope {
+	var sc commitOriginScope
+	haveGraph := false
+	firstGraph := 0
+	haveSurface := false
+	firstSurface := 0
+
+	seenGraph := func(g int) {
+		if !haveGraph {
+			haveGraph, firstGraph = true, g
+		} else if g != firstGraph {
+			sc.multiGraph = true
+		}
+	}
+	seenSurface := func(id int) {
+		if !haveSurface {
+			haveSurface, firstSurface = true, id
+		} else if id != firstSurface {
+			sc.multiSurface = true
+		}
+	}
+
+	if target != nil {
+		seenGraph(target.Graph())
+		seenSurface(target.ID())
+	}
+	for _, s := range surfaces {
+		if s != nil {
+			seenGraph(s.Graph())
+			seenSurface(s.ID())
+		}
+	}
+	for _, c := range commits {
+		seenGraph(c.graph)
+		seenSurface(c.surface)
+	}
+	return sc
+}
+
+func commitMatchesSurface(c commitEntry, target idev.Surface) bool {
+	if target == nil {
+		return true
+	}
+	return c.graph == target.Graph() && c.surface == target.ID()
+}
+
+func formatCommitOrigin(c commitEntry, sc commitOriginScope) string {
+	if sc.multiGraph {
+		return fmt.Sprintf("g%d:s%d", c.graph, c.surface)
+	}
+	return fmt.Sprintf("s%d", c.surface)
+}
+
 func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
+	originScope := core.NewMemo(cx, func() commitOriginScope {
+		return computeCommitOriginScope(ps.commits.Get(), ps.snap.Get().surfaces, ps.currentTarget())
+	})
 	commits := func() []commitEntry {
 		raw := ps.commits.Get()
-		out := slices.Clone(raw)
-		slices.Reverse(out)
+		onlyCurrent := ps.profilerCurrent.Get()
+		target := ps.currentTarget()
+		out := make([]commitEntry, 0, len(raw))
+		for _, c := range slices.Backward(raw) {
+			if onlyCurrent && !commitMatchesSurface(c, target) {
+				continue
+			}
+			out = append(out, c)
+		}
 		return out
+	}
+	scopeSeg := func(id string, onlyCurrent bool, label func() string) core.Node {
+		return core.View{
+			TestID: "nsgo-devtools-profiler-scope-" + id,
+			Role:   core.RoleButton,
+			StyleFunc: func() core.Style {
+				pal := paletteFor(cx.Env().Dark())
+				bg := core.Color(0)
+				if ps.profilerCurrent.Get() == onlyCurrent {
+					bg = pal.bg
+				}
+				return core.Style{
+					Height:         core.Pt(22),
+					Padding:        core.Edges{Left: 8, Right: 8},
+					CornerRadius:   5,
+					BorderCurve:    core.BorderCurveContinuous,
+					Background:     bg,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				}
+			},
+			OnPress: func(core.PressEvent) {
+				ps.profilerCurrent.Set(onlyCurrent)
+			},
+			Children: []core.Node{
+				core.Text{
+					ContentFunc: label,
+					StyleFunc: func() core.Style {
+						pal := paletteFor(cx.Env().Dark())
+						col := pal.muted
+						w := core.FontWeightNormal
+						if ps.profilerCurrent.Get() == onlyCurrent {
+							col = pal.text
+							w = core.FontWeightMedium
+						}
+						return core.Style{Color: col, FontSize: 11, FontWeight: w}
+					},
+				},
+			},
+		}
 	}
 
 	return core.View{
@@ -896,6 +1004,33 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 				}, func() bool { return ps.snap.Get().profilerPaused }, store.toggleProfilerPaused),
 				iconButton(cx, "nsgo-devtools-clear", icoTrash.get(), func() string { return locales.For(cx).Clear() }, nil, store.clearCommits),
 				iconButton(cx, "nsgo-devtools-refresh", icoRefresh.get(), func() string { return locales.For(cx).Refresh() }, nil, ps.refreshProfiler),
+				core.Show{
+					When: func() bool {
+						sc := originScope.Get()
+						return sc.multiGraph || sc.multiSurface
+					},
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							StyleFunc: func() core.Style {
+								pal := paletteFor(cx.Env().Dark())
+								return core.Style{
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Gap:          2,
+									Margin:       core.Edges{Left: 4},
+									Padding:      core.Edges{Top: 2, Bottom: 2, Left: 2, Right: 2},
+									CornerRadius: 7,
+									BorderCurve:  core.BorderCurveContinuous,
+									Background:   pal.surface,
+								}
+							},
+							Children: []core.Node{
+								scopeSeg("all", false, func() string { return locales.For(cx).ProfilerAll() }),
+								scopeSeg("current", true, func() string { return locales.For(cx).ProfilerCurrent() }),
+							},
+						}
+					},
+				},
 			),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -911,7 +1046,9 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 								},
 							},
 							core.Each(commits, func(c commitEntry) uint64 { return c.id }, func(cx *core.Scope, item func() commitEntry, _ func() int) core.Node {
+								commitID := item().id
 								return core.View{
+									TestID: fmt.Sprintf("nsgo-devtools-commit-%d", commitID),
 									StyleFunc: func() core.Style {
 										pal := paletteFor(cx.Env().Dark())
 										return core.Style{
@@ -924,16 +1061,60 @@ func renderProfilerTab(cx *core.Scope, ps *panelState) core.Node {
 									},
 									Children: []core.Node{
 										core.View{
-											Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
+											Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter, Gap: 6},
 											Children: []core.Node{
-												core.Text{
-													ContentFunc: func() string {
-														c := item()
-														return fmt.Sprintf("#%d · %d items", c.id, c.items)
-													},
-													StyleFunc: func() core.Style {
-														pal := paletteFor(cx.Env().Dark())
-														return core.Style{Color: pal.text, FontSize: 11.5, FontFamily: core.FontMonospace, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}
+												core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+													Children: []core.Node{
+														core.Text{
+															ContentFunc: func() string {
+																c := item()
+																return fmt.Sprintf("#%d · %d items", c.id, c.items)
+															},
+															StyleFunc: func() core.Style {
+																pal := paletteFor(cx.Env().Dark())
+																return core.Style{Color: pal.text, FontSize: 11.5, FontFamily: core.FontMonospace, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}
+															},
+														},
+														core.Show{
+															When: func() bool {
+																sc := originScope.Get()
+																return sc.multiGraph || sc.multiSurface
+															},
+															Then: func(cx *core.Scope) core.Node {
+																return core.View{
+																	TestID: fmt.Sprintf("nsgo-devtools-commit-origin-%d", commitID),
+																	StyleFunc: func() core.Style {
+																		pal := paletteFor(cx.Env().Dark())
+																		return core.Style{
+																			Padding:      core.Edges{Top: 1, Bottom: 1, Left: 5, Right: 5},
+																			CornerRadius: 5,
+																			Background:   pal.surface,
+																			BorderWidth:  1,
+																			BorderColor:  pal.border,
+																			FlexShrink:   core.NoShrink,
+																		}
+																	},
+																	Children: []core.Node{
+																		core.Text{
+																			ContentFunc: func() string {
+																				return formatCommitOrigin(item(), originScope.Get())
+																			},
+																			StyleFunc: func() core.Style {
+																				pal := paletteFor(cx.Env().Dark())
+																				return core.Style{
+																					Color:       pal.textSub,
+																					FontSize:    10,
+																					FontFamily:  core.FontMonospace,
+																					FontWeight:  core.FontWeightMedium,
+																					FontVariant: core.FontTabularNums,
+																				}
+																			},
+																		},
+																	},
+																}
+															},
+														},
 													},
 												},
 												core.View{

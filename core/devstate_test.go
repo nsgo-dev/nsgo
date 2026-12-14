@@ -113,3 +113,94 @@ func TestDevToolsHighlightsOffFromTheFirstCommit(t *testing.T) {
 		t.Fatalf("the first commit outlined %d views with outlines off", n)
 	}
 }
+
+// Multiple embedded engines (separate roots) share local surface ID 0, so commit records carry each root's graph ID alongside the local surface ID and preserve distinction after a graph closes and another opens.
+func TestDevToolsCommitRecordsPreserveGraphIdentity(t *testing.T) {
+	prevEnabled := devtools.Enabled
+	devtools.Enabled = true
+	t.Cleanup(func() {
+		devtools.Enabled = prevEnabled
+		for _, s := range devtools.Surfaces() {
+			devtools.Unregister(s)
+		}
+	})
+
+	var records []devtools.CommitRecord
+	remove := devtools.AddCommitListener(func(rec devtools.CommitRecord) {
+		records = append(records, rec)
+	})
+	t.Cleanup(remove)
+
+	newEmbedded := func() (*Scope, *Tree) {
+		r := NewRoot(RootOptions{})
+		tr := NewTree(r, ApproxTextEngine{})
+		tr.Resize(Size{Width: 40, Height: 40}, Geometry{})
+		tr.Mount(func(*Scope) Node {
+			return View{Style: Style{Width: Pt(40), Height: Pt(40), Background: RGB(0x2563eb)}}
+		})
+		return r, tr
+	}
+
+	r1, t1 := newEmbedded()
+	defer r1.Dispose()
+	r2, t2 := newEmbedded()
+	defer r2.Dispose()
+
+	g1, g2 := t1.devSurface.Graph(), t2.devSurface.Graph()
+	if g1 <= 0 || g2 <= 0 || g1 == g2 {
+		t.Fatalf("concurrent graph IDs = (%d, %d), want distinct positive IDs", g1, g2)
+	}
+	if t1.devSurface.ID() != 0 || t2.devSurface.ID() != 0 {
+		t.Fatalf("local surface IDs = (%d, %d), want (0, 0)", t1.devSurface.ID(), t2.devSurface.ID())
+	}
+
+	if b := t1.Commit(); b == nil {
+		t.Fatal("tree 1 first commit returned nil")
+	}
+	if b := t2.Commit(); b == nil {
+		t.Fatal("tree 2 first commit returned nil")
+	}
+
+	if len(records) != 2 {
+		t.Fatalf("got %d commit records, want 2: %+v", len(records), records)
+	}
+	if records[0].Graph != g1 || records[0].Surface != 0 {
+		t.Fatalf("record[0] = (graph=%d, surface=%d), want (graph=%d, surface=0)", records[0].Graph, records[0].Surface, g1)
+	}
+	if records[1].Graph != g2 || records[1].Surface != 0 {
+		t.Fatalf("record[1] = (graph=%d, surface=%d), want (graph=%d, surface=0)", records[1].Graph, records[1].Surface, g2)
+	}
+
+	// Closing graph 1 and opening a new graph that reuses local surface ID 0 must preserve a distinct graph identity.
+	r1.Dispose()
+
+	r3, t3 := newEmbedded()
+	defer r3.Dispose()
+	g3 := t3.devSurface.Graph()
+	if g3 <= 0 || g3 == g1 || g3 == g2 {
+		t.Fatalf("reopened graph ID = %d, want positive ID distinct from %d and %d", g3, g1, g2)
+	}
+	if t3.devSurface.ID() != 0 {
+		t.Fatalf("reopened local surface ID = %d, want 0", t3.devSurface.ID())
+	}
+	if b := t3.Commit(); b == nil {
+		t.Fatal("tree 3 first commit returned nil")
+	}
+	if len(records) != 3 {
+		t.Fatalf("got %d commit records after reopen, want 3: %+v", len(records), records)
+	}
+	if records[2].Graph != g3 || records[2].Surface != 0 {
+		t.Fatalf("record[2] = (graph=%d, surface=%d), want (graph=%d, surface=0)", records[2].Graph, records[2].Surface, g3)
+	}
+
+	// Removing all listeners restores the fast no-listener path.
+	remove()
+	if devtools.HasCommitListeners() {
+		t.Fatal("HasCommitListeners() = true after removing listener")
+	}
+	t3.Resize(Size{Width: 50, Height: 50}, Geometry{})
+	t3.Commit()
+	if len(records) != 3 {
+		t.Fatalf("listener received commit after removal: %+v", records)
+	}
+}

@@ -101,6 +101,8 @@ const (
 	textHotHeading
 	textNoCommits
 	textNoHot
+	textProfilerAll
+	textProfilerCurrent
 	textTriggersHeading
 	textDisposalsHeading
 	textNoCausal
@@ -164,6 +166,8 @@ var keyOfText = [numTexts]string{
 	"hotHeading",
 	"noCommits",
 	"noHot",
+	"profilerAll",
+	"profilerCurrent",
 	"triggersHeading",
 	"disposalsHeading",
 	"noCausal",
@@ -184,39 +188,39 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("DevDevToolsPickPicking…HighlightLayoutCommandsSearch commands…No matching commands.RightBottomCloseRefreshClearPauseResumeApplyFilter…ElementsStateProfilerCausalLogsInspectDebugAppPluginsNo matching views.Select a view or use Pick to inspect its layout and styles.BoundsBoxSelectorSourceClassesStylesNo reactive state recorded.CommitsHot computationsNo commits recorded yet.No computations ran recently.Signal triggersScope disposalsNo causal events recorded.Causal tracking requires a dev or nsgodevtools build.No logs yet.AllDebugInfoWarnErrorClear outlineToggle element pickerToggle update highlightsToggle layout auditClear logsClear profiler commitsSwitch panel dock side",
+var textsEn = i18n.NewTexts("DevDevToolsPickPicking…HighlightLayoutCommandsSearch commands…No matching commands.RightBottomCloseRefreshClearPauseResumeApplyFilter…ElementsStateProfilerCausalLogsInspectDebugAppPluginsNo matching views.Select a view or use Pick to inspect its layout and styles.BoundsBoxSelectorSourceClassesStylesNo reactive state recorded.CommitsHot computationsNo commits recorded yet.No computations ran recently.AllCurrentSignal triggersScope disposalsNo causal events recorded.Causal tracking requires a dev or nsgodevtools build.No logs yet.AllDebugInfoWarnErrorClear outlineToggle element pickerToggle update highlightsToggle layout auditClear logsClear profiler commitsSwitch panel dock side",
 	[]uint16{
 		3, 8, 4, 10, 9, 6, 8, 18, 21, 5, 6, 5, 7, 5, 5, 6,
 		5, 9, 8, 5, 8, 6, 4, 7, 5, 3, 7, 18, 59, 6, 3, 8,
-		6, 7, 6, 27, 7, 16, 24, 29, 15, 15, 26, 53, 12, 3, 5, 4,
-		4, 5, 13, 21, 24, 19, 10, 22, 22,
+		6, 7, 6, 27, 7, 16, 24, 29, 3, 7, 15, 15, 26, 53, 12, 3,
+		5, 4, 4, 5, 13, 21, 24, 19, 10, 22, 22,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("デバッグDevTools選択選択中…更新ハイライトレイアウトコマンドコマンドを検索…一致するコマンドがありません。右下閉じる更新クリア一時停止再開適用フィルター…要素状態プロファイラー因果関係ログ検査デバッグアプリプラグイン一致するビューがありません。ビューを選択するか「選択」でレイアウトとスタイルを確認します。境界ボックスセレクターソースクラススタイル記録されたリアクティブ状態はありません。コミット高頻度計算コミットはまだ記録されていません。最近実行された計算はありません。シグナルトリガースコープ破棄因果イベントはまだありません。因果追跡には dev または nsgodevtools ビルドが必要です。ログはまだありません。すべてデバッグ情報警告エラー枠を消す要素ピッカーを切替更新ハイライトを切替レイアウト監査を切替ログをクリアプロファイラー履歴をクリアパネルの配置を切替",
+var textsJa = i18n.NewTexts("デバッグDevTools選択選択中…更新ハイライトレイアウトコマンドコマンドを検索…一致するコマンドがありません。右下閉じる更新クリア一時停止再開適用フィルター…要素状態プロファイラー因果関係ログ検査デバッグアプリプラグイン一致するビューがありません。ビューを選択するか「選択」でレイアウトとスタイルを確認します。境界ボックスセレクターソースクラススタイル記録されたリアクティブ状態はありません。コミット高頻度計算コミットはまだ記録されていません。最近実行された計算はありません。すべて現在シグナルトリガースコープ破棄因果イベントはまだありません。因果追跡には dev または nsgodevtools ビルドが必要です。ログはまだありません。すべてデバッグ情報警告エラー枠を消す要素ピッカーを切替更新ハイライトを切替レイアウト監査を切替ログをクリアプロファイラー履歴をクリアパネルの配置を切替",
 	[]uint16{
 		12, 8, 6, 12, 21, 15, 12, 24, 45, 3, 3, 9, 6, 9, 12, 6,
 		6, 18, 6, 6, 21, 12, 6, 6, 12, 9, 15, 42, 93, 6, 12, 15,
-		9, 9, 12, 60, 12, 15, 51, 48, 24, 18, 45, 73, 33, 9, 12, 6,
-		6, 9, 12, 27, 30, 30, 18, 39, 27,
+		9, 9, 12, 60, 12, 15, 51, 48, 9, 6, 24, 18, 45, 73, 33, 9,
+		12, 6, 6, 9, 12, 27, 30, 30, 18, 39, 27,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("调试DevTools点选点选中…重绘高亮布局框命令搜索命令…没有匹配的命令。右侧底部关闭刷新清空暂停继续应用筛选…元素状态性能因果链日志检查调试应用插件没有匹配的视图。选择一个视图，或点击「点选」查看布局与样式。位置尺寸盒模型选择器源码样式类样式属性暂无已记录的响应式状态。提交记录热点计算暂未捕获提交记录。最近没有运行计算。信号触发作用域销毁暂无因果链记录。因果链追踪需要在 dev 或 nsgodevtools 构建下启用。暂无日志。全部调试信息警告错误清除高亮切换元素点选切换重绘高亮切换布局审计清空日志清空性能提交记录切换面板停靠位置",
+var textsZhHans = i18n.NewTexts("调试DevTools点选点选中…重绘高亮布局框命令搜索命令…没有匹配的命令。右侧底部关闭刷新清空暂停继续应用筛选…元素状态性能因果链日志检查调试应用插件没有匹配的视图。选择一个视图，或点击「点选」查看布局与样式。位置尺寸盒模型选择器源码样式类样式属性暂无已记录的响应式状态。提交记录热点计算暂未捕获提交记录。最近没有运行计算。全部当前信号触发作用域销毁暂无因果链记录。因果链追踪需要在 dev 或 nsgodevtools 构建下启用。暂无日志。全部调试信息警告错误清除高亮切换元素点选切换重绘高亮切换布局审计清空日志清空性能提交记录切换面板停靠位置",
 	[]uint16{
 		6, 8, 6, 12, 12, 9, 6, 15, 24, 6, 6, 6, 6, 6, 6, 6,
 		6, 9, 6, 6, 6, 9, 6, 6, 6, 6, 6, 24, 66, 12, 9, 9,
-		6, 9, 12, 36, 12, 12, 27, 27, 12, 15, 24, 64, 15, 6, 6, 6,
-		6, 6, 12, 18, 18, 18, 12, 24, 24,
+		6, 9, 12, 36, 12, 12, 27, 27, 6, 6, 12, 15, 24, 64, 15, 6,
+		6, 6, 6, 6, 12, 18, 18, 18, 12, 24, 24,
 	})
 
 // textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("除錯DevTools點選點選中…重繪標示版面框指令搜尋指令…沒有符合的指令。右側底部關閉重新整理清除暫停繼續套用篩選…元素狀態效能因果鏈日誌檢查除錯應用程式外掛沒有符合的檢視。選取一個檢視，或點擊「點選」查看版面配置與樣式。位置與尺寸盒模型選擇器原始碼樣式類別樣式屬性尚未記錄響應式狀態。提交紀錄熱點運算尚未擷取提交紀錄。最近沒有執行運算。訊號觸發作用域釋放尚未記錄因果鏈事件。因果鏈追蹤需要 dev 或 nsgodevtools 建置版本。目前沒有日誌。全部除錯資訊警告錯誤清除標示切換元素點選切換重繪標示切換版面稽核清除日誌清除效能提交紀錄切換面板停靠位置",
+var textsZhHant = i18n.NewTexts("除錯DevTools點選點選中…重繪標示版面框指令搜尋指令…沒有符合的指令。右側底部關閉重新整理清除暫停繼續套用篩選…元素狀態效能因果鏈日誌檢查除錯應用程式外掛沒有符合的檢視。選取一個檢視，或點擊「點選」查看版面配置與樣式。位置與尺寸盒模型選擇器原始碼樣式類別樣式屬性尚未記錄響應式狀態。提交紀錄熱點運算尚未擷取提交紀錄。最近沒有執行運算。全部目前訊號觸發作用域釋放尚未記錄因果鏈事件。因果鏈追蹤需要 dev 或 nsgodevtools 建置版本。目前沒有日誌。全部除錯資訊警告錯誤清除標示切換元素點選切換重繪標示切換版面稽核清除日誌清除效能提交紀錄切換面板停靠位置",
 	[]uint16{
 		6, 8, 6, 12, 12, 9, 6, 15, 24, 6, 6, 6, 12, 6, 6, 6,
 		6, 9, 6, 6, 6, 9, 6, 6, 6, 12, 6, 24, 72, 15, 9, 9,
-		9, 12, 12, 30, 12, 12, 27, 27, 12, 15, 30, 58, 21, 6, 6, 6,
-		6, 6, 12, 18, 18, 18, 12, 24, 24,
+		9, 12, 12, 30, 12, 12, 27, 27, 6, 6, 12, 15, 30, 58, 21, 6,
+		6, 6, 6, 6, 12, 18, 18, 18, 12, 24, 24,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -714,6 +718,24 @@ func NoHot(cx *core.Scope) string { return textFor(cx, textNoHot) }
 
 // NoHot is the package's NoHot in the language of msgs.
 func (msgs Messages) NoHot() string { return msgs.text(textNoHot) }
+
+// ProfilerAll says "All"
+// in the language the app shows under cx.
+//
+// Profiler filter option showing commits from every graph and surface.
+func ProfilerAll(cx *core.Scope) string { return textFor(cx, textProfilerAll) }
+
+// ProfilerAll is the package's ProfilerAll in the language of msgs.
+func (msgs Messages) ProfilerAll() string { return msgs.text(textProfilerAll) }
+
+// ProfilerCurrent says "Current"
+// in the language the app shows under cx.
+//
+// Profiler filter option showing only commits from the selected graph and surface.
+func ProfilerCurrent(cx *core.Scope) string { return textFor(cx, textProfilerCurrent) }
+
+// ProfilerCurrent is the package's ProfilerCurrent in the language of msgs.
+func (msgs Messages) ProfilerCurrent() string { return msgs.text(textProfilerCurrent) }
 
 // TriggersHeading says "Signal triggers"
 // in the language the app shows under cx.

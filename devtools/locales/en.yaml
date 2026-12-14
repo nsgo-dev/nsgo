@@ -124,6 +124,12 @@ noCommits:
 noHot:
   message: "No computations ran recently."
   description: Empty state when no hot computations were recorded.
+profilerAll:
+  message: "All"
+  description: Profiler filter option showing commits from every graph and surface.
+profilerCurrent:
+  message: "Current"
+  description: Profiler filter option showing only commits from the selected graph and surface.
 triggersHeading:
   message: "Signal triggers"
   description: Section heading for causal signal triggers.

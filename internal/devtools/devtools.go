@@ -238,6 +238,7 @@ func Surfaces() []Surface {
 
 // CommitRecord summarizes one committed mount batch for in-process DevTools observers.
 type CommitRecord struct {
+	Graph   int
 	Surface int
 	Items   int
 	Took    time.Duration
@@ -272,8 +273,8 @@ func AddCommitListener(fn func(CommitRecord)) func() {
 // HasCommitListeners reports whether any in-process DevTools observer is listening for commits.
 func HasCommitListeners() bool { return hasCommitWatch.Load() }
 
-// RecordCommit notifies in-process commit listeners about batch b committed on surfaceID.
-func RecordCommit(surfaceID int, b *driver.MountBatch, took time.Duration) {
+// RecordCommit notifies in-process commit listeners about batch b committed on graphID's surfaceID.
+func RecordCommit(graphID, surfaceID int, b *driver.MountBatch, took time.Duration) {
 	if !hasCommitWatch.Load() || b == nil || b.DevOnly {
 		return
 	}
@@ -284,6 +285,7 @@ func RecordCommit(surfaceID int, b *driver.MountBatch, took time.Duration) {
 		return
 	}
 	rec := CommitRecord{
+		Graph:   graphID,
 		Surface: surfaceID,
 		Items:   len(b.Items),
 		Took:    took,

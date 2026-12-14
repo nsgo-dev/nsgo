@@ -106,10 +106,13 @@ func TestSurfaceAndCommitListeners(t *testing.T) {
 	}
 
 	// DevOnly commits must be skipped so the in-app panel does not profile itself.
-	RecordCommit(1, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}}, DevOnly: true}, time.Millisecond)
-	RecordCommit(1, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}, {Kind: driver.ItemText}}}, 2*time.Millisecond)
-	if len(commits) != 1 || commits[0].Items != 2 || commits[0].Surface != 1 {
-		t.Fatalf("commits = %+v, want 1 non-DevOnly commit with 2 items", commits)
+	RecordCommit(1, 0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}}, DevOnly: true}, time.Millisecond)
+	RecordCommit(1, 0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}, {Kind: driver.ItemText}}}, 2*time.Millisecond)
+	RecordCommit(2, 0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCreate}}}, 3*time.Millisecond)
+	if len(commits) != 2 ||
+		commits[0].Graph != 1 || commits[0].Surface != 0 || commits[0].Items != 2 ||
+		commits[1].Graph != 2 || commits[1].Surface != 0 || commits[1].Items != 1 {
+		t.Fatalf("commits = %+v, want 2 non-DevOnly commits preserving graph and surface IDs", commits)
 	}
 
 	removeCommit()

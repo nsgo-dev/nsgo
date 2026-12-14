@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/devtools"
+	idev "github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -340,6 +342,99 @@ func TestProfilerRecordsAppCommitsAndSkipsSelf(t *testing.T) {
 	}
 }
 
+func TestProfilerDistinguishesAndFiltersMultipleGraphs(t *testing.T) {
+	resetPanel(t, devtools.StartOpen())
+
+	before := idev.Surfaces()
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		n := core.NewSignal(cx, 0)
+		return core.View{
+			Children: []core.Node{
+				core.View{
+					TestID:  "bump-main-btn",
+					OnPress: func(core.PressEvent) { n.Set(n.GetUntracked() + 1) },
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string { return fmt.Sprintf("main=%d", n.Get()) }},
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(960, 640))
+
+	mainGraph := 0
+	for _, s := range idev.Surfaces() {
+		if !slices.Contains(before, s) && s.Graph() > 0 {
+			mainGraph = s.Graph()
+			break
+		}
+	}
+	if mainGraph <= 0 {
+		t.Fatal("failed to resolve main app graph ID")
+	}
+
+	app.Press("id:nsgo-devtools-tab-profiler")
+	app.Press("id:nsgo-devtools-clear")
+
+	// Trigger a commit on the main app graph (local surface 0).
+	app.Press("id:bump-main-btn")
+
+	// Start a second independent embedded root (also local surface 0) and commit.
+	newEmbedded := func() (*core.Scope, *core.Tree) {
+		r := core.NewRoot(core.RootOptions{})
+		tr := core.NewTree(r, core.ApproxTextEngine{})
+		tr.Resize(core.Size{Width: 40, Height: 40}, core.Geometry{})
+		tr.Mount(func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), Background: core.RGB(0x16a34a)}}
+		})
+		return r, tr
+	}
+
+	r2, t2 := newEmbedded()
+	defer r2.Dispose()
+	g2 := t2.Graph()
+	if g2 <= 0 || g2 == mainGraph {
+		t.Fatalf("second graph ID = %d, want distinct from main graph %d", g2, mainGraph)
+	}
+	t2.Commit()
+
+	mainTag := fmt.Sprintf("g%d:s0", mainGraph)
+	g2Tag := fmt.Sprintf("g%d:s0", g2)
+
+	// Under All, both graphs' commits are shown with distinct graph:surface origin tags.
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:"`+mainTag+`"`) && app.Exists(`text:"`+g2Tag+`"`)
+	})
+
+	// Switching to Current filters out graph 2's commit despite sharing local surface ID 0.
+	app.Press("id:nsgo-devtools-profiler-scope-current")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:"`+mainTag+`"`) && !app.Exists(`text:"`+g2Tag+`"`)
+	})
+
+	// Close graph 2 and open graph 3 reusing local surface ID 0; identity stays distinct.
+	r2.Dispose()
+	r3, t3 := newEmbedded()
+	defer r3.Dispose()
+	g3 := t3.Graph()
+	if g3 <= 0 || g3 == mainGraph || g3 == g2 {
+		t.Fatalf("third graph ID = %d, want distinct from %d and %d", g3, mainGraph, g2)
+	}
+	t3.Commit()
+	g3Tag := fmt.Sprintf("g%d:s0", g3)
+
+	// Switching back to All shows all three distinct graph identities.
+	app.Press("id:nsgo-devtools-profiler-scope-all")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:"`+mainTag+`"`) && app.Exists(`text:"`+g2Tag+`"`) && app.Exists(`text:"`+g3Tag+`"`)
+	})
+
+	// Switching to Current keeps only mainGraph and hides both closed g2 and reopened g3.
+	app.Press("id:nsgo-devtools-profiler-scope-current")
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists(`text:"`+mainTag+`"`) && !app.Exists(`text:"`+g2Tag+`"`) && !app.Exists(`text:"`+g3Tag+`"`)
+	})
+}
+
 func TestNarrowViewportUsesBottomDrawer(t *testing.T) {
 	resetPanel(t, devtools.StartOpen())
 
@@ -640,7 +735,7 @@ func main() {
 	}
 
 	relSyms := buildAndNM("nsgo_release")
-	for _, sym := range []string{"devtools.renderDebugPanel", "devtools.renderElementsTab", "devtools.(*panelStore).mountPanel"} {
+	for _, sym := range []string{"devtools.renderDebugPanel", "devtools.renderElementsTab", "devtools.(*panelStore).mountPanel", "internal/devtools.RecordCommit"} {
 		if strings.Contains(relSyms, sym) {
 			t.Errorf("nsgo_release build unexpectedly linked %s", sym)
 		}

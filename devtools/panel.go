@@ -156,32 +156,43 @@ func pillShadows() []core.BoxShadow {
 type panelState struct {
 	self idev.Surface
 
-	snap         *core.Signal[storeSnapshot]
-	logs         *core.Signal[[]logEntry]
-	commits      *core.Signal[[]commitEntry]
-	shortcuts    *core.Signal[shortcutBindings]
-	activeDock   *core.Signal[string]
-	targetSurf   *core.Signal[idev.Surface]
-	paletteQuery *core.Signal[string]
-	elements     *core.Signal[*idev.Node]
-	selectedID   *core.Signal[uint32]
-	elemFilter   *core.Signal[string]
-	owners       *core.Signal[*idev.Owner]
-	stateFilter  *core.Signal[string]
-	editSigID    *core.Signal[uint64]
-	editDraft    *core.Signal[string]
-	editErr      *core.Signal[string]
-	hot          *core.Signal[[]idev.Computation]
-	causalAvail  *core.Signal[bool]
-	triggers     *core.Signal[[]indexedTrigger]
-	disposals    *core.Signal[[]idev.DisposalRecord]
-	logLevel     *core.Signal[int]
-	logFilter    *core.Signal[string]
+	snap            *core.Signal[storeSnapshot]
+	logs            *core.Signal[[]logEntry]
+	commits         *core.Signal[[]commitEntry]
+	shortcuts       *core.Signal[shortcutBindings]
+	activeDock      *core.Signal[string]
+	targetSurf      *core.Signal[idev.Surface]
+	paletteQuery    *core.Signal[string]
+	elements        *core.Signal[*idev.Node]
+	selectedID      *core.Signal[uint32]
+	elemFilter      *core.Signal[string]
+	owners          *core.Signal[*idev.Owner]
+	stateFilter     *core.Signal[string]
+	editSigID       *core.Signal[uint64]
+	editDraft       *core.Signal[string]
+	editErr         *core.Signal[string]
+	hot             *core.Signal[[]idev.Computation]
+	profilerCurrent *core.Signal[bool]
+	causalAvail     *core.Signal[bool]
+	triggers        *core.Signal[[]indexedTrigger]
+	disposals       *core.Signal[[]idev.DisposalRecord]
+	logLevel        *core.Signal[int]
+	logFilter       *core.Signal[string]
 }
 
 func (ps *panelState) target() idev.Surface {
 	if s := ps.targetSurf.GetUntracked(); s != nil {
 		snap := ps.snap.GetUntracked()
+		if slices.Contains(snap.surfaces, s) {
+			return s
+		}
+	}
+	return ps.self
+}
+
+func (ps *panelState) currentTarget() idev.Surface {
+	if s := ps.targetSurf.Get(); s != nil {
+		snap := ps.snap.Get()
 		if slices.Contains(snap.surfaces, s) {
 			return s
 		}
@@ -320,28 +331,29 @@ func renderPanelRoot(cx *core.Scope, surf idev.Surface) core.Node {
 
 	initial := store.snapshot()
 	ps := &panelState{
-		self:         surf,
-		snap:         core.NewSignalFunc(cx, initial, nil),
-		logs:         core.NewSignalFunc(cx, store.logsSnapshot(), nil),
-		commits:      core.NewSignalFunc(cx, store.commitsSnapshot(), nil),
-		shortcuts:    core.NewSignalFunc(cx, extractShortcuts(initial), equalShortcuts),
-		activeDock:   core.NewSignal(cx, initial.activeDock),
-		targetSurf:   core.NewSignal(cx, surf),
-		paletteQuery: core.NewSignal(cx, ""),
-		elements:     core.NewSignalFunc[*idev.Node](cx, nil, nil),
-		selectedID:   core.NewSignal(cx, uint32(0)),
-		elemFilter:   core.NewSignal(cx, ""),
-		owners:       core.NewSignalFunc[*idev.Owner](cx, nil, nil),
-		stateFilter:  core.NewSignal(cx, ""),
-		editSigID:    core.NewSignal(cx, uint64(0)),
-		editDraft:    core.NewSignal(cx, ""),
-		editErr:      core.NewSignal(cx, ""),
-		hot:          core.NewSignalFunc[[]idev.Computation](cx, nil, nil),
-		causalAvail:  core.NewSignal(cx, true),
-		triggers:     core.NewSignalFunc[[]indexedTrigger](cx, nil, nil),
-		disposals:    core.NewSignalFunc[[]idev.DisposalRecord](cx, nil, nil),
-		logLevel:     core.NewSignal(cx, -1),
-		logFilter:    core.NewSignal(cx, ""),
+		self:            surf,
+		snap:            core.NewSignalFunc(cx, initial, nil),
+		logs:            core.NewSignalFunc(cx, store.logsSnapshot(), nil),
+		commits:         core.NewSignalFunc(cx, store.commitsSnapshot(), nil),
+		shortcuts:       core.NewSignalFunc(cx, extractShortcuts(initial), equalShortcuts),
+		activeDock:      core.NewSignal(cx, initial.activeDock),
+		targetSurf:      core.NewSignal(cx, surf),
+		paletteQuery:    core.NewSignal(cx, ""),
+		elements:        core.NewSignalFunc[*idev.Node](cx, nil, nil),
+		selectedID:      core.NewSignal(cx, uint32(0)),
+		elemFilter:      core.NewSignal(cx, ""),
+		owners:          core.NewSignalFunc[*idev.Owner](cx, nil, nil),
+		stateFilter:     core.NewSignal(cx, ""),
+		editSigID:       core.NewSignal(cx, uint64(0)),
+		editDraft:       core.NewSignal(cx, ""),
+		editErr:         core.NewSignal(cx, ""),
+		hot:             core.NewSignalFunc[[]idev.Computation](cx, nil, nil),
+		profilerCurrent: core.NewSignal(cx, false),
+		causalAvail:     core.NewSignal(cx, true),
+		triggers:        core.NewSignalFunc[[]indexedTrigger](cx, nil, nil),
+		disposals:       core.NewSignalFunc[[]idev.DisposalRecord](cx, nil, nil),
+		logLevel:        core.NewSignal(cx, -1),
+		logFilter:       core.NewSignal(cx, ""),
 	}
 
 	unsub := store.subscribe(surf,
@@ -846,7 +858,7 @@ func renderPanelHeader(cx *core.Scope, ps *panelState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return chipButton(cx, "nsgo-devtools-window", func() string {
 								s := ps.snap.Get()
-								cur := ps.target()
+								cur := ps.currentTarget()
 								idx := max(slices.Index(s.surfaces, cur), 0)
 								return locales.For(cx).WindowLabel(idx + 1)
 							}, func() bool { return false }, func() {
