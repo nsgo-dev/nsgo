@@ -83,7 +83,11 @@ func storageMatrixColumn(t shaderir.Type) shaderir.Type {
 func (w *pipeWriter) storageLoad(r storageRef) string {
 	t := r.typ
 	if t.Main == shaderir.Struct || t.Main == shaderir.Array || t.IsMatrix() {
-		return fmt.Sprintf("%s(%s)", w.storageHelper(r.binding, t), r.address())
+		call := fmt.Sprintf("%s(%s)", w.storageHelper(r.binding, t), r.address())
+		if t.Main == shaderir.Array {
+			return fmt.Sprintf("(%s).v", call)
+		}
+		return call
 	}
 	suffix := [...]string{"", "", "2", "3", "4"}[max(t.VectorElementCount(), 1)]
 	load := fmt.Sprintf("B%d.Load%s(%s)", r.binding, suffix, r.address())
@@ -122,7 +126,11 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 	name := fmt.Sprintf("__load_B%d_%d", binding, len(w.storageHelpers))
 	w.storageHelpers[key] = name
 	typ := w.typeStr(t)
-	lines := []string{fmt.Sprintf("%s %s(uint at) {", typ, name)}
+	retTyp := typ
+	if t.Main == shaderir.Array {
+		retTyp = w.arrayReturnStruct(t)
+	}
+	lines := []string{fmt.Sprintf("%s %s(uint at) {", retTyp, name)}
 	switch {
 	case t.Main == shaderir.Struct:
 		lines = append(lines, fmt.Sprintf("\t%s value = (%s)0;", typ, typ))
@@ -134,9 +142,9 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 	case t.Main == shaderir.Array:
 		elem := t.Sub[0]
 		r := storageRef{binding: binding, typ: elem, dynamic: fmt.Sprintf("at + i * %du", elem.StorageStride())}
-		lines = append(lines, fmt.Sprintf("\t%s value;", typ),
+		lines = append(lines, fmt.Sprintf("\t%s value = (%s)0;", retTyp, retTyp),
 			fmt.Sprintf("\tfor (uint i = 0u; i < %du; ++i) {", t.Length),
-			"\t\tvalue[i] = "+w.storageLoad(r)+";", "\t}", "\treturn value;")
+			"\t\tvalue.v[i] = "+w.storageLoad(r)+";", "\t}", "\treturn value;")
 	case t.IsMatrix():
 		col := storageMatrixColumn(t)
 		parts := make([]string, t.MatrixCols())

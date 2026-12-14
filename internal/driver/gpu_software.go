@@ -4529,6 +4529,9 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 		encodeBytes(addr.typ, slice, addr.offset, val)
 		return
 	}
+	if len(val.fields) > 0 {
+		val = cloneIRVal(val)
+	}
 	switch lhs.Type {
 	case shaderir.LocalVariable:
 		if lhs.Index >= 0 && lhs.Index < len(vm.locals) {
@@ -4750,8 +4753,11 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		v := zeroIRVal(*e.StructType)
 		for i, a := range e.Exprs {
 			if i < len(v.fields) {
-				v.fields[i] = vm.evalExpr(a)
-				v.borrowed = v.borrowed || v.fields[i].borrowed
+				f := vm.evalExpr(a)
+				if len(f.fields) > 0 {
+					f = cloneIRVal(f)
+				}
+				v.fields[i] = f
 			}
 		}
 		return v
@@ -5454,14 +5460,11 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 				}
 				continue
 			}
-			locals[i] = vm.evalExpr(a)
-		}
-		if localRefs != nil {
-			for i := range fn.InParams {
-				if !fn.InParams[i].IsPtr() && len(locals[i].fields) > 0 {
-					locals[i] = cloneIRVal(locals[i])
-				}
+			arg := vm.evalExpr(a)
+			if len(arg.fields) > 0 {
+				arg = cloneIRVal(arg)
 			}
+			locals[i] = arg
 		}
 		sub := irVM{
 			ctx:           vm.ctx,

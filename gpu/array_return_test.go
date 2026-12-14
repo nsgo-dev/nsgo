@@ -219,6 +219,104 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 			}
 		})
 	})
+
+	t.Run("value_semantics_and_matrix_arrays", func(t *testing.T) {
+		const src = `
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+
+fn pair(x: f32) -> array<f32, 2> {
+	return array<f32, 2>(x, x * 2.0);
+}
+
+fn bump(a: array<f32, 2>) -> array<f32, 2> {
+	var out = a;
+	out[0] = out[0] + 10.0;
+	return out;
+}
+
+fn make_mats(x: f32) -> array<mat2x2<f32>, 2> {
+	return array<mat2x2<f32>, 2>(
+		mat2x2<f32>(x, 1.0, 2.0, x + 3.0),
+		mat2x2<f32>(x + 4.0, 5.0, 6.0, x + 7.0),
+	);
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	let x = src[id.x];
+	var a = pair(x);
+	var b = a;
+	b[0] = 99.0;
+	let bumped = bump(a);
+	var g = array<array<f32, 2>, 2>(a, a);
+	g[0][0] = 77.0;
+	let mCol = make_mats(x)[1][0];
+	// a[0] must remain x (not 99, not x+10, not 77), g[1][0] must remain x.
+	dst[id.x] = a[0] + b[0] + bumped[0] + g[1][0] + mCol.x + mCol.y;
+}
+`
+		mod, err := gpu.CompileWGSL(src)
+		if err != nil {
+			t.Fatalf("gpu.CompileWGSL: %v", err)
+		}
+		forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+			dev := ct.dev
+			input := []float32{1.0, 2.5, -3.0, 4.0}
+			inBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage,
+				Data:  packFloat32s(input...),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer in: %v", err)
+			}
+			outBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage | gpu.UsageCopySrc,
+				Size:  uint64(len(input) * 4),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer out: %v", err)
+			}
+			layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+				{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeReadOnlyStorageBuffer},
+				{Binding: 1, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroupLayout: %v", err)
+			}
+			group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+				{Binding: 0, Buffer: inBuf},
+				{Binding: 1, Buffer: outBuf},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroup: %v", err)
+			}
+			pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+				Compute: gpu.ShaderStage{Module: mod, EntryPoint: "run"},
+				Layouts: []*gpu.BindGroupLayout{layout},
+			})
+			if err != nil {
+				t.Fatalf("CreateComputePipeline: %v", err)
+			}
+			enc := dev.BeginEncoder()
+			pass := enc.BeginComputePass()
+			pass.SetPipeline(pipe)
+			pass.SetBindGroup(0, group)
+			if err := pass.Dispatch(uint32(len(input)), 1, 1); err != nil {
+				t.Fatalf("Dispatch: %v", err)
+			}
+			pass.End()
+			ct.submit(t, enc)
+
+			got := readFloat32s(t, ct, outBuf, len(input))
+			for i, x := range input {
+				want := x + 99.0 + (x + 10.0) + x + (x + 4.0) + 5.0
+				if math.Abs(float64(got[i]-want)) > 1e-4 {
+					t.Errorf("%s dst[%d] = %v, want %v", ct.name, i, got[i], want)
+				}
+			}
+		})
+	})
 }
 
 func TestWGSLArrayReturnRender(t *testing.T) {

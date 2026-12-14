@@ -641,6 +641,9 @@ func (c *checker) arrayOf(t *ty, x *callExpr, out *[]shaderir.Stmt) value {
 		}
 		e = e.concrete()
 		at = ty{k: kArray, n: len(args), arr: &e}
+		if !isConstructible(at) {
+			fail(x.at(), "cannot construct %s directly", at)
+		}
 	}
 	if c.cur == nil {
 		fail(x.at(), "an array is not a constant")

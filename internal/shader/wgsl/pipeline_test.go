@@ -3486,6 +3486,42 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	if _, err := wgsl.CompilePipeline(rwgsl); err != nil {
 		t.Fatalf("render WGSL round-trip failed: %v\nsource:\n%s", err, rwgsl)
 	}
+
+	// Raw storage buffer containing a fixed-size array alongside a runtime-sized array:
+	// HLSL's raw load helper must also wrap its array return in a struct R* (never A* __load_B0_*).
+	const rawStorageSrc = `
+struct Buf {
+	fixed: array<f32, 2>,
+	items: array<f32>,
+}
+
+@group(0) @binding(0) var<storage, read> buf: Buf;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+
+fn get_fixed() -> array<f32, 2> {
+	return buf.fixed;
+}
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+	let f = get_fixed();
+	out[id.x] = f[0] + f[1] + buf.items[id.x];
+}
+`
+	rawProg, err := wgsl.CompilePipeline(rawStorageSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline(rawStorage): %v", err)
+	}
+	rawHLSL, err := hlsl.CompilePipeline(rawProg.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline(rawStorage): %v", err)
+	}
+	if !strings.Contains(rawHLSL.ComputeSource, "R0 __load_B0_") || !strings.Contains(rawHLSL.ComputeSource, "value.v[i] =") {
+		t.Errorf("HLSL raw storage array load helper did not wrap return in R0:\n%s", rawHLSL.ComputeSource)
+	}
+	if strings.Contains(rawHLSL.ComputeSource, "A0 __load_B0_") {
+		t.Errorf("HLSL raw storage array load helper returned raw array typedef A0:\n%s", rawHLSL.ComputeSource)
+	}
 }
 
 func TestPipelineFunctionArrayReturnRejections(t *testing.T) {
@@ -3559,6 +3595,14 @@ fn bad(a: array<atomic<u32>, 2>) {}
 			name: "construct_runtime_sized_array",
 			src: `
 @compute @workgroup_size(1) fn main() { let a = array<f32>(); }
+`,
+			want: "cannot construct",
+		},
+		{
+			name: "construct_inferred_texture_array",
+			src: `
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@compute @workgroup_size(1) fn main() { let a = array(tex, tex); }
 `,
 			want: "cannot construct",
 		},
