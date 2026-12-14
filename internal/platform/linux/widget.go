@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
@@ -368,6 +369,26 @@ func (w *window) restoreFocusWidget(saved uintptr) {
 	}
 }
 
+// orderChildWidgets ensures every child in children that is parented to parent
+// appears in slice order right before after. It performs no GTK calls when the
+// widgets are already ordered.
+func orderChildWidgets(parent uintptr, children []*view, after uintptr) bool {
+	moved := false
+	next := after
+	for _, c := range slices.Backward(children) {
+		cw := c.widget
+		if cw == 0 || gtkWidgetGetParent(cw) != parent {
+			continue
+		}
+		if gtkWidgetGetNextSibling(cw) != next {
+			gtkWidgetInsertBefore(cw, parent, next)
+			moved = true
+		}
+		next = cw
+	}
+	return moved
+}
+
 // teardownScrollContent moves every GTK child of v.scrollContent back into
 // v.widget in place and releases the content container.
 func (w *window) teardownScrollContent(v *view) {
@@ -388,6 +409,10 @@ func (w *window) teardownScrollContent(v *view) {
 	v.scrollContentPlaced = false
 	v.scrollContentAllocNeeded = false
 	v.scrollContentChildAllocNeeded = false
+	// Reconcile GTK sibling order in case a child that triggered teardown
+	// (such as a non-trailing sticky or blending view) was inserted into
+	// v.widget after sc while belonging earlier in v.children.
+	orderChildWidgets(v.widget, v.children, firstNative(v))
 	w.queueAllocate(v.widget)
 	gtkWidgetQueueDraw(v.widget)
 	w.restoreFocusWidget(savedFocus)
@@ -464,6 +489,13 @@ func (w *window) syncScrollContent(v *view) {
 		changedContent = true
 		changedOuter = true
 	}
+	if orderChildWidgets(v.scrollContent, v.children[:split], 0) {
+		changedContent = true
+		changedOuter = true
+	}
+	if orderChildWidgets(v.widget, v.children[split:], firstNative(v)) {
+		changedOuter = true
+	}
 	v.scrollContentSplit = split
 	if changedContent {
 		w.queueAllocate(v.scrollContent)
@@ -484,9 +516,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 	if v.widget == 0 || p.widget == 0 {
 		return false
 	}
-	if gtkWidgetGetParent(v.widget) != 0 {
-		gtkWidgetUnparent(v.widget)
-	}
+	w.unparentWidget(v.widget)
 	if p.kind == driver.KindScroll {
 		if p.scrollContent == 0 && len(p.children) == 1 && len(p.sticky) == 0 && w.scrollLayerEligibility(p).eligible() {
 			p.scrollContent = w.newScrollContentWidget(p)
@@ -501,15 +531,18 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 		}
 		if p.scrollContent != 0 {
 			if at <= p.scrollContentSplit && v.style.BlendMode == driver.BlendNormal && !isStickyCellID(p.sticky, v.id) {
-				var next uintptr
-				if before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.scrollContent {
-					next = before.widget
+				beforeInLayer := before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.scrollContent
+				if beforeInLayer || at == p.scrollContentSplit {
+					var next uintptr
+					if beforeInLayer {
+						next = before.widget
+					}
+					gtkWidgetInsertBefore(v.widget, p.scrollContent, next)
+					p.scrollContentSplit++
+					w.queueAllocate(p.scrollContent)
+					gtkWidgetQueueDraw(p.scrollContent)
+					return false
 				}
-				gtkWidgetInsertBefore(v.widget, p.scrollContent, next)
-				p.scrollContentSplit++
-				w.queueAllocate(p.scrollContent)
-				gtkWidgetQueueDraw(p.scrollContent)
-				return false
 			}
 			// Inserted into or past the sticky suffix, or carries BlendMode:
 			// attach under p.widget and let the caller reconcile the scroll layer.

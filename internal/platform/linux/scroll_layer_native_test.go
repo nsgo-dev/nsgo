@@ -793,6 +793,91 @@ func TestScrollContentLayerStickyAndFallbacksNative(t *testing.T) {
 			return px[0] == 0xff && px[1] == 0 && px[2] == 0
 		})
 	})
+
+	t.Run("prepend_blending_child_preserves_z_order_on_teardown", func(t *testing.T) {
+		title := "nsgo-scroll-blend-teardown-order"
+		var prepend func()
+		app := func(cx *core.Scope) core.Node {
+			withBlend := core.NewSignal(cx, false)
+			prepend = func() { cx.Post(func() { withBlend.Set(true) }) }
+			cx.Effect(func() {
+				cx.SetTitle(fmt.Sprintf("%s|%v", title, withBlend.Get()))
+			})
+			return core.View{
+				Style: core.Style{Width: driver.Pt(160), Height: driver.Pt(120), Background: driver.RGB(0xffffff)},
+				Children: []core.Node{
+					core.Scroll{
+						TestID:        "scroll",
+						HideIndicator: true,
+						Style:         core.Style{Width: driver.Pt(160), Height: driver.Pt(120), Background: driver.RGB(0xff00ff)},
+						Children: []core.Node{
+							core.Show{
+								When: withBlend.Get,
+								Then: func(*core.Scope) core.Node {
+									return core.View{
+										TestID: "blend-back",
+										Style: core.Style{
+											Position:   core.Absolute,
+											Left:       driver.Pt(0),
+											Top:        driver.Pt(0),
+											Width:      driver.Pt(160),
+											Height:     driver.Pt(120),
+											Background: driver.RGB(0x00ffff),
+											BlendMode:  core.BlendMultiply,
+										},
+									}
+								},
+							},
+							core.View{
+								TestID: "front-card",
+								Style: core.Style{
+									Width:      driver.Pt(160),
+									Height:     driver.Pt(120),
+									FlexShrink: core.NoShrink,
+									Background: driver.RGB(0xff0000),
+								},
+							},
+						},
+					},
+				},
+			}
+		}
+		w := startTestWindow(t, app, Options{Title: title, Width: 160, Height: 120})
+		waitForTitle(t, w, title+"|false")
+		sv := waitScrollMounted(t, w, "scroll", 1, false)
+		w.onLoop(t, func() {
+			if sv.scrollContent == 0 {
+				t.Fatal("scroll missing scrollContent before blending child is prepended")
+			}
+		})
+		prepend()
+		waitForTitle(t, w, title+"|true")
+		waitScrollMounted(t, w, "scroll", 2, false)
+		w.onLoop(t, func() {
+			if sv.scrollContent != 0 {
+				t.Fatalf("scroll kept scrollContent=%#x after prepending blending child", sv.scrollContent)
+			}
+			back := findViewByTestID(w, "blend-back")
+			front := findViewByTestID(w, "front-card")
+			if back == nil || front == nil {
+				t.Fatalf("missing views: back=%v front=%v", back, front)
+			}
+			first := gtkWidgetGetFirstChild(sv.widget)
+			second := gtkWidgetGetNextSibling(first)
+			if first != back.widget || second != front.widget {
+				t.Fatalf("GTK child order = [%#x, %#x], want [blend-back %#x, front-card %#x]", first, second, back.widget, front.widget)
+			}
+			if picked := gtkWidgetPick(w.surface, 40, 40, gtkPickDefault); picked != front.widget {
+				t.Fatalf("gtkWidgetPick(40, 40) = %#x, want front-card %#x", picked, front.widget)
+			}
+		})
+		// front-card (#ff0000) sits after blend-back in child order so it must paint opaque red on top
+		// (if blend-back #00ffff were wrongly ordered above front-card, multiply would yield black #000000).
+		waitPixels(t, w, "opaque red front-card stays on top of prepended blending child", func(p pixels) bool {
+			px := p.at(40, 40)
+			return px[2] == 0xff && px[1] == 0 && px[0] == 0
+		})
+	})
 }
 
 const scrollATSPIButtonLabel = "NSGo scrolled focusable button"
