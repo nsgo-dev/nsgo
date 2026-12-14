@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -89,29 +90,57 @@ func (cx *Scope) Download(req DownloadRequest, destination string, opts Download
 
 // OnDownloadUpdate reports saved and live transfers while the current owner lives.
 func (cx *Scope) OnDownloadUpdate(fn func(DownloadProgress)) {
+	if fn == nil {
+		return
+	}
+	cx.subscribeDownload("", fn)
+}
+
+func (cx *Scope) subscribeDownload(task DownloadTask, fn func(DownloadProgress)) {
 	owner := cx.current()
-	if accessOf(owner) != nil {
+	if accessOf(owner) != nil || owner.closing() {
 		return
 	}
 	if t := owner.tree(); t != nil {
 		enableService(t, driver.DownloadEnabler.EnableDownloads)
 	}
-	last := make(map[DownloadTask]DownloadProgress)
-	stop := driver.HearDownloads(func(report driver.DownloadProgress) {
+	var stopped atomic.Bool
+	var stopDriver func()
+	cl := owner.addCleanup(func() {
+		stopped.Store(true)
+		if stopDriver != nil {
+			stopDriver()
+		}
+	})
+	stop, err := driver.SubscribeDownloads(string(task), func(drain func()) {
+		if stopped.Load() || owner.Disposed() {
+			return
+		}
 		owner.Post(func() {
-			progress := DownloadProgress{Task: DownloadTask(report.ID), Path: report.Path, State: DownloadState(report.State),
-				Loaded: report.Loaded, Total: report.Total, Error: report.Error}
-			if previous, ok := last[progress.Task]; ok && previous == progress {
-				return
+			if !stopped.Load() {
+				drain()
 			}
-			last[progress.Task] = progress
-			fn(progress)
+		})
+	}, func(report driver.DownloadProgress) {
+		fn(DownloadProgress{
+			Task:   DownloadTask(report.ID),
+			Path:   report.Path,
+			State:  DownloadState(report.State),
+			Loaded: report.Loaded,
+			Total:  report.Total,
+			Error:  report.Error,
 		})
 	})
-	owner.addCleanup(stop)
-	if err := driver.SendDownload(driver.DownloadCommand{Op: "list"}); err != nil {
-		stop()
+	if err != nil || stopped.Load() {
+		if stop != nil {
+			stop()
+		}
+		if cl != nil {
+			cl.remove()
+		}
+		return
 	}
+	stopDriver = stop
 }
 
 // Pause asks the host to pause the task and retain its partial file.
@@ -134,9 +163,8 @@ func (t DownloadTask) command(op string) {
 
 // OnUpdate reports changes to this task on cx's engine.
 func (t DownloadTask) OnUpdate(cx *Scope, fn func(DownloadProgress)) {
-	cx.OnDownloadUpdate(func(p DownloadProgress) {
-		if p.Task == t {
-			fn(p)
-		}
-	})
+	if t == "" || fn == nil {
+		return
+	}
+	cx.subscribeDownload(t, fn)
 }
