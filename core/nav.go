@@ -539,6 +539,13 @@ func (t *Tree) markNextScreen(n *node) {
 func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 	sn := n.screen
 	s := sn.screen
+	header := sn.headerClass.Merge(sn.headerStyle)
+	hdc := header.deferred()
+	titleColor := header.Color
+	if hdc.Color.IsSet() {
+		titleColor = hdc.Color.Resolve(n.color)
+	}
+	ink := cmpOr(titleColor, n.color)
 	c := driver.ScreenConfig{
 		Title:             sn.title,
 		HeaderHidden:      s.HeaderHidden,
@@ -548,9 +555,9 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 		OwnBackTitle:      s.HeaderBackTitle,
 		NoPopOnSwipe:      s.NoPopOnSwipe,
 		NoPopOnBack:       s.NoPopOnBack,
-		Background:        cmpOr(sn.headerStyle.Background, sn.headerClass.Background),
-		TitleColor:        cmpOr(sn.headerStyle.Color, sn.headerClass.Color),
-		TintColor:         cmpOr(sn.headerStyle.TintColor, sn.headerClass.TintColor),
+		Background:        resolveColorPair(header.Background, hdc.Background, ink),
+		TitleColor:        titleColor,
+		TintColor:         resolveColorPair(header.TintColor, hdc.TintColor, ink),
 		Animation:         s.Animation,
 		Left:              headerID(sn.left),
 		Right:             headerID(sn.right),

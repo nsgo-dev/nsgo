@@ -1284,7 +1284,7 @@ func (s *Style) inherit(parent textFields) textFields {
 	dc := s.deferred()
 	if dc.Color.IsSet() {
 		if !dc.Color.IsCurrentColor() {
-			t.Color = dc.Color.Resolve(parent.Color)
+			t.Color = SetColor(dc.Color.Resolve(parent.Color))
 		}
 	} else {
 		set(&t.Color, s.Color)

@@ -294,4 +294,80 @@ func TestDeferredColorMergeCacheAndInteractionLook(t *testing.T) {
 	if !sameStyle(&empty, &zeroStyle) || !isZeroStyle(&empty) {
 		t.Error("Style with all-zero DeferredColors should equal zeroStyle")
 	}
+
+	// Independently constructed deferred colors deduplicate inside textFieldCache.
+	tf1 := (&Style{
+		DeferredColors: &DeferredColors{
+			SelectionColor:      CurrentColor.WithAlpha(0.5),
+			TextDecorationColor: mix1.Deferred,
+		},
+		Fill: PaintDeferred(mix1.Deferred),
+	}).inherit(textFields{Color: RGB(0xff0000)})
+	tf2 := (&Style{
+		DeferredColors: &DeferredColors{
+			SelectionColor:      CurrentColor.WithAlpha(0.5),
+			TextDecorationColor: mix2.Deferred,
+		},
+		Fill: PaintDeferred(mix2.Deferred),
+	}).inherit(textFields{Color: RGB(0xff0000)})
+	if tf1 != tf2 {
+		t.Error("structurally equal deferred textFields did not compare == equal")
+	}
+	if rt.internTextFields(tf1) != rt.internTextFields(tf2) {
+		t.Error("internTextFields did not deduplicate structurally equal deferred textFields")
+	}
+}
+
+func TestDeferredTextColorZeroAlphaAndInheritedSelectionFastPath(t *testing.T) {
+	var textSig *Signal[Color]
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		textSig = NewSignal(cx, RGB(0xff0000))
+		return View{
+			Style: Style{Color: RGB(0x000000)},
+			Children: []Node{
+				// text-current/0 on opaque black must stay transparent on descendants, not reset to Palette.Text.
+				View{
+					Class: "text-current/0",
+					Children: []Node{
+						Text{TestID: "zero-alpha-child", Content: "hidden"},
+					},
+				},
+				// Text-color-only StyleFunc updates must still refresh inherited deferred SelectionColor.
+				View{
+					Class: "selection:bg-current/50",
+					Children: []Node{
+						Text{
+							TestID:  "sel-fast",
+							Content: "select me",
+							StyleFunc: func() Style {
+								return Style{Color: textSig.Get()}
+							},
+						},
+					},
+				},
+				// scrolledOver resolves deferred backgrounds.
+				View{
+					Style: Style{Color: RGB(0x00ff00), DeferredColors: &DeferredColors{Background: CurrentColor.WithAlpha(0.5)}},
+					Children: []Node{
+						Scroll{TestID: "scroll-bg", Children: []Node{Text{Content: "row"}}},
+					},
+				},
+			},
+		}
+	})
+	h.commit()
+
+	zeroChild := h.find("zero-alpha-child").text.text.Style.Color
+	if zeroChild&0xff != 0 {
+		t.Errorf("zero-alpha descendant text color = %08x, want alpha 0 (not Palette.Text)", uint32(zeroChild))
+	}
+
+	selNode := h.find("sel-fast")
+	want(t, "initial inherited deferred selection", selNode.props.SelectionColor, RGB(0xff0000).Faded(0.5))
+	textSig.Set(RGB(0x0000ff))
+	h.commit()
+	want(t, "updated inherited deferred selection", selNode.props.SelectionColor, RGB(0x0000ff).Faded(0.5))
+
+	scNode := h.find("scroll-bg")
+	want(t, "scrolledOver deferred bg", h.tree.scrolledOver(scNode), RGB(0x00ff00).Faded(0.5))
 }

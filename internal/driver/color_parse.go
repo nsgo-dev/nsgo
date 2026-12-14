@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unique"
 )
 
 // parseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), oklab(),
@@ -326,7 +327,7 @@ func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 		pct, has := 0.0, false
 		if i := strings.LastIndexByte(p, ' '); i > 0 && strings.HasSuffix(p, "%") && !strings.HasSuffix(p, ")") {
 			n, err := strconv.ParseFloat(strings.TrimSuffix(p[i+1:], "%"), 64)
-			if err != nil {
+			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 100 {
 				return ColorValue{}, 0, false, false
 			}
 			pct, has, p = n/100, true, strings.TrimSpace(p[:i])
@@ -354,28 +355,35 @@ func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 	if sum <= 0 {
 		return ColorValue{}, false, nil
 	}
-	t := float32(p2 / sum)
-	scale := float32(min(sum, 1))
+	t := canonicalFloat32(float32(p2 / sum))
+	scale := canonicalFloat32(float32(min(sum, 1)))
 	if c1.IsDeferred() || c2.IsDeferred() {
-		return ColorValue{Deferred: DeferredColor{expr: &deferredColor{
+		return ColorValue{Deferred: DeferredColor{expr: unique.Make(deferredColor{
 			kind:  deferredMix,
 			a:     c1,
 			b:     c2,
 			t:     t,
 			scale: scale,
 			space: sp,
-		}}}, true, nil
+		})}}, true, nil
 	}
 	return ColorValue{Color: mixScaled(c1.Color, c2.Color, t, scale, sp)}, true, nil
+}
+
+func canonicalFloat32(v float32) float32 {
+	if v == 0 {
+		return 0
+	}
+	return v
 }
 
 // DeferredColor is an immutable, self-contained CSS color expression whose
 // RGBA value depends on the view's inherited text color (CSS currentColor):
 // CurrentColor itself, an alpha-scaled form (such as Tailwind's
 // bg-current/50), or a color-mix() tree referencing currentColor. Its zero
-// value is unset.
+// value is unset. Equal expressions compare equal with == as well as Equal.
 type DeferredColor struct {
-	expr *deferredColor
+	expr unique.Handle[deferredColor]
 }
 
 type deferredColorKind uint8
@@ -404,85 +412,78 @@ type ColorValue struct {
 // CurrentColor is the CSS currentColor expression: the text color the view
 // has (its own, else inherited, else its subtree's Palette.Text). It is
 // carried separately from literal 32-bit RGBA Color values.
-var CurrentColor = DeferredColor{expr: &deferredColor{kind: deferredCurrent}}
+var CurrentColor = DeferredColor{expr: unique.Make(deferredColor{kind: deferredCurrent})}
 
 // IsSet reports whether d carries a deferred color expression.
-func (d DeferredColor) IsSet() bool { return d.expr != nil }
+func (d DeferredColor) IsSet() bool { return d.expr != (unique.Handle[deferredColor]{}) }
 
 // IsCurrentColor reports whether d is plain CSS currentColor without alpha
 // scaling or color-mix().
 func (d DeferredColor) IsCurrentColor() bool {
-	return d.expr != nil && d.expr.kind == deferredCurrent
+	return d.expr == CurrentColor.expr
 }
 
 // WithAlpha returns d with its resolved alpha multiplied by alpha (0 to 1).
 func (d DeferredColor) WithAlpha(alpha float32) DeferredColor {
-	if d.expr == nil || alpha >= 1 {
+	if !d.IsSet() || alpha >= 1 {
 		return d
 	}
 	if alpha < 0 || alpha != alpha {
 		alpha = 0
 	}
-	if d.expr.kind == deferredAlpha {
-		return DeferredColor{expr: &deferredColor{
+	v := d.expr.Value()
+	if v.kind == deferredAlpha {
+		return DeferredColor{expr: unique.Make(deferredColor{
 			kind:  deferredAlpha,
-			a:     d.expr.a,
-			scale: d.expr.scale * alpha,
-		}}
+			a:     v.a,
+			scale: canonicalFloat32(v.scale * alpha),
+		})}
 	}
-	return DeferredColor{expr: &deferredColor{
+	return DeferredColor{expr: unique.Make(deferredColor{
 		kind:  deferredAlpha,
 		a:     ColorValue{Deferred: d},
-		scale: alpha,
-	}}
+		scale: canonicalFloat32(alpha),
+	})}
 }
 
 // Resolve evaluates d against text color current and returns the literal
 // 32-bit RGBA Color.
 func (d DeferredColor) Resolve(current Color) Color {
-	if d.expr == nil {
+	if !d.IsSet() {
 		return 0
 	}
-	switch d.expr.kind {
+	v := d.expr.Value()
+	switch v.kind {
 	case deferredCurrent:
 		return current
 	case deferredAlpha:
-		return fadeColor(d.expr.a.Resolve(current), d.expr.scale)
+		return fadeColor(v.a.Resolve(current), v.scale)
 	case deferredMix:
-		a, b := d.expr.a.Resolve(current), d.expr.b.Resolve(current)
-		return mixScaled(a, b, d.expr.t, d.expr.scale, d.expr.space)
+		a, b := v.a.Resolve(current), v.b.Resolve(current)
+		return mixScaled(a, b, v.t, v.scale, v.space)
 	}
 	return 0
 }
 
 // Equal reports whether d and o represent the same deferred color expression.
 func (d DeferredColor) Equal(o DeferredColor) bool {
-	if d.expr == o.expr {
-		return true
-	}
-	if d.expr == nil || o.expr == nil {
-		return false
-	}
-	a, b := d.expr, o.expr
-	if a.kind != b.kind || a.t != b.t || a.scale != b.scale || a.space != b.space {
-		return false
-	}
-	return a.a.Equal(b.a) && a.b.Equal(b.b)
+	return d.expr == o.expr
 }
 
 // WriteHash writes a structural hash of d into h.
 func (d DeferredColor) WriteHash(h *maphash.Hash) {
-	if d.expr == nil {
+	if !d.IsSet() {
 		h.WriteByte(0)
 		return
 	}
+	v := d.expr.Value()
 	h.WriteByte(1)
-	maphash.WriteComparable(h, d.expr.kind)
-	maphash.WriteComparable(h, d.expr.t)
-	maphash.WriteComparable(h, d.expr.scale)
-	maphash.WriteComparable(h, d.expr.space)
-	d.expr.a.WriteHash(h)
-	d.expr.b.WriteHash(h)
+	maphash.WriteComparable(h, v.kind)
+	maphash.WriteComparable(h, v.t)
+	maphash.WriteComparable(h, v.scale)
+	maphash.WriteComparable(h, v.space)
+	v.a.WriteHash(h)
+	v.b.WriteHash(h)
 }
 
 // IsSet reports whether v holds either a deferred color or a non-zero literal color.

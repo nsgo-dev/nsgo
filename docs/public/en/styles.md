@@ -20,7 +20,7 @@ card := core.Style{
 }
 ```
 
-- **Colors**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` clears one.
+- **Colors**: `core.RGB`, `core.RGBA`, `core.ParseColor` (or `core.ParseColorValue` for `currentColor` and deferred `color-mix()`); `core.Transparent` clears one, and deferred colors such as `core.CurrentColor` go in `Style.DeferredColors`.
 - **Shapes**: corners, borders, outlines, shadows and gradients, as in CSS. `BorderCurveContinuous` rounds corners as iOS does.
 - **Effects**: filters, masks, blend modes, 3D transforms and transitions.
 - **Backdrops**: `BackdropFilters` blurs what is behind a view; `BackdropMaterial` picks an iOS or macOS system material (blending behind transparent windows, panels and anchored overlay panels on macOS). `GlassEffect` draws Liquid Glass on macOS and iOS 26, and an imitation elsewhere.

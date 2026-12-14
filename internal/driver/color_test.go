@@ -92,15 +92,27 @@ func TestParseColorValueDeferred(t *testing.T) {
 		t.Errorf("faded(0.5*0.2) = %#x, want 0xfb2c361a", got)
 	}
 
-	// Two independently parsed identical mixes are structurally equal and hash identically.
+	// Two independently parsed identical mixes are structurally equal (both == and Equal) and hash identically.
 	mix1Again, err := ParseColorValue("color-mix(in srgb, currentColor, white)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mix1.Equal(mix1Again) {
-		t.Error("independently parsed identical deferred mixes did not compare Equal")
+	if !mix1.Equal(mix1Again) || mix1 != mix1Again || mix1.Deferred != mix1Again.Deferred {
+		t.Error("independently parsed identical deferred mixes did not compare equal")
 	}
-	if mix1.Equal(nested) {
+	if CurrentColor.WithAlpha(0.5) != CurrentColor.WithAlpha(0.5) {
+		t.Error("identical WithAlpha deferred colors did not compare == equal")
+	}
+	if PaintDeferred(mix1.Deferred) != PaintDeferred(mix1Again.Deferred) {
+		t.Error("identical deferred paints did not compare == equal")
+	}
+	if (BoxShadow{Blur: 2, DeferredColor: mix1.Deferred}) != (BoxShadow{Blur: 2, DeferredColor: mix1Again.Deferred}) {
+		t.Error("identical deferred box shadows did not compare == equal")
+	}
+	if (ColorStop{DeferredColor: mix1.Deferred}) != (ColorStop{DeferredColor: mix1Again.Deferred}) {
+		t.Error("identical deferred color stops did not compare == equal")
+	}
+	if mix1.Equal(nested) || mix1 == nested {
 		t.Error("different deferred mixes compared Equal")
 	}
 	seed := maphash.MakeSeed()
@@ -112,6 +124,18 @@ func TestParseColorValueDeferred(t *testing.T) {
 	}
 	if hashOf(mix1.Deferred) != hashOf(mix1Again.Deferred) {
 		t.Error("independently parsed identical deferred mixes hashed differently")
+	}
+
+	// Non-finite and out-of-range color-mix percentages are rejected.
+	for _, invalid := range []string{
+		"color-mix(in srgb, currentColor NaN%, white)",
+		"color-mix(in srgb, currentColor Inf%, white)",
+		"color-mix(in srgb, currentColor -10%, white)",
+		"color-mix(in srgb, currentColor 150%, white)",
+	} {
+		if got, err := ParseColorValue(invalid); err == nil {
+			t.Errorf("ParseColorValue(%q) = %+v, nil; want error", invalid, got)
+		}
 	}
 }
 

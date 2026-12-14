@@ -148,7 +148,7 @@ func (t *Tree) markEdgeScrolls() {
 // over: its own, or the nearest of its ancestors'.
 func (t *Tree) scrolledOver(n *node) Color {
 	for ; n != nil; n = n.nativeParent() {
-		if c := n.style.Background; c != 0 {
+		if c := n.style.resolveBackground(n.color); c != 0 {
 			return c
 		}
 	}
