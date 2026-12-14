@@ -33,6 +33,8 @@ var layers = []struct {
 	{"microphone", []string{"internal/audiosession", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
 	// Screen capture reaches ScreenCaptureKit and AVFoundation on macOS through purego and objcblock, checks Screen Recording access through privacy, and binds nsgotest's per-app fake through internal/driver.
 	{"screencapture", []string{"core", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
+	// Camera frame streaming reaches AVFoundation on macOS/iOS through purego, objcblock and privacy, Media Foundation on Windows through syscall/COM, XDG Camera Portal and GStreamer on Linux through purego, Android's Camera2 runtime through internal/driver, navigator.mediaDevices on the web, and nsgotest's per-app fake through internal/driver.
+	{"camera", []string{"core", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
 	{"internal/audiosession", nil},
 	{"internal/crashreport", nil},
 	// The automation's protocol, which the nsgo tool and the agent in a running app speak, is the standard library's JSON alone.
@@ -137,7 +139,7 @@ var layers = []struct {
 	// System keyboard extension types, session proxy and options; nsgo.RunKeyboard runs them on macOS, iOS and Linux.
 	{"keyboard", []string{"core", "internal/driver"}},
 	// Headless browser tests reuse the browser asset reader. Windowless rendering and text measurement reuse the host's native canvas and text player without starting a platform host; core still imports no backend.
-	{"nsgotest", []string{"core", "desktop/locales", "gamepad", "internal/automation", "internal/devtools", "internal/driver", "internal/platform/apple", "internal/platform/imageload", "internal/platform/linux", "internal/platform/perfhud", "internal/platform/windows", "internal/processstart", "internal/shaderir/", "internal/testhost", "keyboard", "miniprogram", "screencapture", "widget"}},
+	{"nsgotest", []string{"camera", "core", "desktop/locales", "gamepad", "internal/automation", "internal/devtools", "internal/driver", "internal/platform/apple", "internal/platform/imageload", "internal/platform/linux", "internal/platform/perfhud", "internal/platform/windows", "internal/processstart", "internal/shaderir/", "internal/testhost", "keyboard", "miniprogram", "screencapture", "widget"}},
 	{"", []string{"core", "internal/backend", "internal/dev", "internal/driver", "internal/engine", "keyboard"}},
 	// The backend runs the app on the platform build tags pick, with the launch flags, the dev client, restarts and, where the platform's updater keeps no schedule, update checks.
 	{"internal/backend", []string{"core", "internal/crashreport", "internal/dev", "internal/driver", "internal/engine", "internal/logging", "internal/platform/", "internal/restart", "updater"}},
@@ -180,7 +182,7 @@ var layers = []struct {
 	{"ui/", []string{"core", "base/", "ui/", "mobile", "mobile/locales", "desktop", "icons/"}},
 	// Apps use the public packages only, and the hosts that embed an
 	// example app its package.
-	{"examples/", []string{"", "attest", "attest/appattest", "audio", "cloud", "automation", "core", "base/", "ui/", "devtools", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
+	{"examples/", []string{"", "attest", "attest/appattest", "audio", "camera", "cloud", "automation", "core", "base/", "ui/", "devtools", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.

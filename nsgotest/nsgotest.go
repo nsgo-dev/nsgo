@@ -690,6 +690,8 @@ type App struct {
 	gamepads *fakeGamepads
 	// screenCapture is the per-app fake screen capture backend for headless tests (screencapture.go).
 	screenCapture *fakeScreenCapture
+	// camera is the per-app fake camera frame streaming backend for headless tests (camera.go).
+	camera *fakeCamera
 
 	// blocked is set while the touch responder keeps native drags from
 	// starting (ItemBlockNative).
@@ -987,9 +989,11 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		HotKeys:      true,
 		Windows:      windows,
 	})
+	a.camera = newFakeCamera(t, a)
 	a.gamepads = newFakeGamepads()
 	unbindGamepads := driver.BindGamepadSource(a.root, a.gamepads)
 	unbindScreenCapture := driver.BindScreenCapture(a.root, a.screenCapture.host())
+	unbindCamera := driver.BindCamera(a.root, a.camera.host())
 	unbindMiniProgramPayment := driver.BindMiniProgramPayment(a.root, a.requestMiniProgramPayment)
 	t.Cleanup(func() {
 		// Keys KeyDown and buttons MouseDown still hold go with the app; on a target they come up through the platform (target.releaseHeld).
@@ -1000,6 +1004,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		a.releaseSurfaceDrawings()
 		unbindGamepads()
 		unbindScreenCapture()
+		unbindCamera()
 		unbindMiniProgramPayment()
 	})
 	a.seed()

@@ -670,6 +670,26 @@ features:
       - docs/architecture/support-tiers.md
     notes: Display/window enumeration, BGRA frame streaming (`Frames`), interactive system-picker capture (`PickFrames`) on macOS 14+, Windows (`Windows.Graphics.Capture`), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer) and Web (`getDisplayMedia`), plus H.264/HEVC recording (`Record`) on macOS 14+.
 
+  camera_streaming:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - camera
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted across all targets and verified via headless nsgotest fakes, format/wire unit tests and Android JVM CameraStream checks; physical camera hardware flows never block core releases.
+    test_gate: Per-app headless fake tests in nsgotest, pixel-format conversion and Android wire/Java unit tests, and platform-gated tests on Tier 1 targets; non-Tier-1 targets report ErrUnsupported.
+    perf_gate: Bounded in-flight frame delivery and drop-oldest backpressure verified by unit tests; no release-blocking hardware perf budget until camera stabilizes.
+    compat_gate: "camera is experimental in api-stability.yaml (Experimental: doc marker), covering Tier 1 targets (macOS, iOS, Windows, Linux, Android, web) and returning ErrUnsupported elsewhere."
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/camera.md
+      - docs/architecture/support-tiers.md
+    notes: Cross-platform real-time raw camera frame streaming (NV12/I420/BGRA/RGBA) via AVFoundation, Media Foundation, XDG Camera Portal/GStreamer, Android Camera2/ImageReader and browser MediaDevices.
+
   app_automation_mcp:
     tier: experimental
     blocks_release: false

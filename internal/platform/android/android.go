@@ -166,6 +166,8 @@ const (
 	msgBackgroundRefresh = 50
 	// msgAppShortcutsReply answers extAppShortcuts with JSON (shortcuts.go, Shortcuts.java).
 	msgAppShortcutsReply = 51
+	// msgCameraReport carries binary device lists, stream status and bounded camera frames for package camera (camera.go, CameraStream.java).
+	msgCameraReport = 52
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -212,6 +214,8 @@ const (
 	extBackgroundRefresh = 24
 	// extAppShortcuts replaces the app's dynamic launcher shortcuts through ShortcutManager as JSON (shortcuts.go, Shortcuts.java), answered by msgAppShortcutsReply.
 	extAppShortcuts = 25
+	// extCamera sends binary device-list, stream-start, stream-stop and frame-credit commands for package camera (camera.go, CameraStream.java), answered by msgCameraReport.
+	extCamera = 26
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -489,6 +493,14 @@ func connect(opts Options) *surface {
 		// If the runtime reads no extended messages or writing fails, answer unavailable immediately rather than leaving package cloud waiting for a reply that never comes.
 		if err != nil {
 			driver.ReportCloudStorage(cloudStorageUnavailable(msg))
+		}
+	})
+	driver.ConnectCamera(func(msg []byte) {
+		err := s.sendExtended(extCamera, func(w *writer) { w.buf = append(w.buf, msg...) })
+		if err != nil {
+			if reply := cameraUnavailableReply(msg); len(reply) > 0 {
+				driver.ReportCamera(reply)
+			}
 		}
 	})
 	driver.ConnectDataSync(func(msg []byte) error {
@@ -914,6 +926,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if s.shortcuts != nil {
 				s.shortcuts.report(payload)
 			}
+		case msgCameraReport:
+			driver.ReportCamera(slices.Clone(payload))
 		case msgNowPlayingCommand:
 			if fn, ok := andNowPlayingCmd.Get(); ok {
 				fn(s, &r)

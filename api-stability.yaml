@@ -30,6 +30,7 @@ packages:
   base/textview/highlight: stable
   base/textview/locales: stable
   base/toast: stable
+  camera: experimental
   cloud: stable
   core: stable
   desktop: stable

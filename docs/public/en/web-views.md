@@ -70,3 +70,29 @@ core.CameraPreview{
 - `Device` picks one of `cx.Env().Cameras()`; empty means the default camera.
 - It asks for camera permission the first time, which needs `NSCameraUsageDescription` in `apple.info`. A refusal reaches `OnError` with `core.CodeDenied`.
 - `cx.Env().CanPreviewCamera()` says whether the platform supports it.
+
+## Camera frame streaming
+
+Package `camera` (`Experimental`) lists cameras (`camera.Devices`) and streams raw real-time video frames (`camera.Frames`) in `FormatNV12`, `FormatI420`, `FormatBGRA` or `FormatRGBA` on macOS, iOS, Windows, Linux, Android and the web, reporting `camera.ErrUnsupported` on other targets.
+
+```go
+stop := camera.Frames(cx, camera.Options{
+    Facing: camera.FacingFront,
+    Width:  1280,
+    Height: 720,
+    FPS:    30,
+    Format: camera.FormatNV12,
+}, func(f camera.Frame) {
+    // Runs on a capture goroutine; use cx.Post before touching signals.
+    _ = f.PlaneBytes(0)
+}, func(err error) {
+    if err != nil {
+        log.Print(err)
+    }
+})
+defer stop()
+```
+
+- `Device.ID` matches `core.CameraDevice.ID` on platforms with `cx.Env().Cameras()`, so preview and raw frame streaming address the same cameras.
+- Apple builds need `NSCameraUsageDescription` in `apple.info`, and Android builds need `android.permission.CAMERA` in `android.permissions`; without permission, `Devices` and `Frames` answer `camera.ErrDenied`.
+- Disposing `cx` automatically stops an active stream. Headless tests drive the flow through `nsgotest` (`SetCameraDevices`, `SetCameraDenied`, `EmitCameraFrame`, `InterruptCamera`).

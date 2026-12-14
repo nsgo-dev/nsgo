@@ -500,6 +500,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** Downloads the app's images, as its Go process asks. */
     private final Downloads downloads;
     private final AudioOutput audioOutputs;
+    private final CameraStream cameraStreams;
     private java.util.Locale hostLocale;
     private float hostFontScale;
     private int hostAppearance;
@@ -563,12 +564,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             host = new Host(this);
             downloads = new Downloads(this::write);
             audioOutputs = new AudioOutput(context.getApplicationContext(), this::write);
+            cameraStreams = new CameraStream(context.getApplicationContext(), this::activity, this::write);
             overlays = new Overlays(this);
             discovery = new Discovery(context.getApplicationContext(), ui, this::write);
         } else {
             host = first.host;
             downloads = first.downloads;
             audioOutputs = first.audioOutputs;
+            cameraStreams = first.cameraStreams;
             overlays = null;
             discovery = first.discovery;
             engine = first.engine;
@@ -1660,6 +1663,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (systemPermissions != null) systemPermissions.clear();
         if (audioOutputs != null) audioOutputs.closeAll();
         unwatchMicDevices();
+        if (cameraStreams != null) cameraStreams.closeAll();
         if (network != null) {
             getContext().getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
             network = null;
@@ -2015,6 +2019,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.EXT_AUDIO_OUTPUT:
                 audioOutputs.message(message);
+                break;
+            case Protocol.EXT_CAMERA:
+                cameraStreams.message(message);
                 break;
             case Protocol.EXT_NOW_PLAYING: {
                 byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
@@ -2574,6 +2581,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         if (request == Scanner.PERMISSION_REQUEST) {
             if (scanner != null) scanner.permissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+            return;
+        }
+        if (request == CameraStream.PERMISSION_REQUEST) {
+            if (cameraStreams != null) cameraStreams.permissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
             return;
         }
         if (request == Notifications.PERMISSION_REQUEST) {

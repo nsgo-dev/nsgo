@@ -183,6 +183,8 @@ final class Protocol {
                 return true;
             case EXT_APP_SHORTCUTS:
                 return true;
+            case EXT_CAMERA:
+                return true;
             default:
                 return false;
         }
@@ -306,6 +308,8 @@ final class Protocol {
     static final int EXT_BACKGROUND_REFRESH = 24;
     /** Replaces dynamic launcher shortcuts through ShortcutManager as JSON (shortcuts.go, Shortcuts), answered by APP_SHORTCUTS_REPLY. */
     static final int EXT_APP_SHORTCUTS = 25;
+    /** Binary camera device-list, stream-start, stream-stop and frame-credit commands for package camera (camera.go, CameraStream), answered by CAMERA_REPORT. */
+    static final int EXT_CAMERA = 26;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -583,6 +587,8 @@ final class Protocol {
     static final int BACKGROUND_REFRESH = 50;
     /** Answers EXT_APP_SHORTCUTS with JSON (Shortcuts, shortcuts.go). */
     static final int APP_SHORTCUTS_REPLY = 51;
+    /** Binary camera device list, start status, raw frame or stream end for package camera (CameraStream, camera.go). */
+    static final int CAMERA_REPORT = 52;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;
@@ -644,6 +650,16 @@ final class Protocol {
     static final int PCM_REPLY = 1;
     static final int PCM_PULL = 2;
     static final int PCM_INTERRUPTED = 3;
+
+    // What an EXT_CAMERA message asks and a CAMERA_REPORT reports, as camera/android_wire.go has them.
+    static final int CAMERA_CMD_LIST = 1;
+    static final int CAMERA_CMD_START = 2;
+    static final int CAMERA_CMD_STOP = 3;
+    static final int CAMERA_CMD_CREDIT = 4;
+    static final int CAMERA_REP_DEVICES = 1;
+    static final int CAMERA_REP_STARTED = 2;
+    static final int CAMERA_REP_FRAME = 3;
+    static final int CAMERA_REP_ENDED = 4;
 
     // What a SCAN message asks and a SCAN_REPORT reports, as scan.go has them.
     static final int SCAN_START = 0;
