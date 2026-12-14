@@ -2,6 +2,7 @@ package gpu_test
 
 import (
 	"encoding/binary"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +49,7 @@ func TestComputeAtomicIndirectDraw(t *testing.T) {
 fn count(@builtin(global_invocation_id) gid: vec3<u32>) {
 	if ((gid.x & 1u) == 0u) {
 		let slot = atomicAdd(&args[1], 1u);
-		slots[slot] = gid.x;
+		slots[slot] = gid.x + 2u;
 	}
 }
 `
@@ -178,20 +179,22 @@ func testComputeAtomicIndirectDraw(t *testing.T, ct computeTarget, countWGSL, dr
 		t.Fatalf("indirect args = %v, want [3 8 0 0]", gotArgs)
 	}
 	gotSlots := ct.readUint32s(t, slotsBuf, 8)
-	wantSlots := []uint32{0, 2, 4, 6, 8, 10, 12, 14}
-	for i, want := range wantSlots {
-		if gotSlots[i] != want {
-			t.Errorf("slots[%d] = %d, want %d (all=%v)", i, gotSlots[i], want, gotSlots)
-		}
+	sortedSlots := slices.Clone(gotSlots)
+	slices.Sort(sortedSlots)
+	wantSlots := []uint32{2, 4, 6, 8, 10, 12, 14, 16}
+	if !slices.Equal(sortedSlots, wantSlots) {
+		t.Errorf("sorted slots = %v, want %v (raw=%v)", sortedSlots, wantSlots, gotSlots)
 	}
-	// Last drawn instance (iid=7) had slots[7]=14 -> R=14, G=255.
+	// Workgroups may claim atomic slots in any order, so compare the last drawn
+	// instance (iid=7) against the actual non-zero value written to slots[7].
 	img, err := ct.image()
 	if err != nil {
 		t.Fatalf("Image: %v", err)
 	}
 	pix := img.Pix
-	if pix[0] != 14 || pix[1] != 255 || pix[2] != 0 || pix[3] != 255 {
-		t.Errorf("rendered pixel = %v, want [14 255 0 255]", pix[:4])
+	wantR := byte(gotSlots[7])
+	if pix[0] != wantR || pix[1] != 255 || pix[2] != 0 || pix[3] != 255 {
+		t.Errorf("rendered pixel = %v, want [%d 255 0 255] (slots=%v)", pix[:4], wantR, gotSlots)
 	}
 }
 
@@ -467,6 +470,93 @@ func testComputeWorkgroupAtomics(t *testing.T, ct computeTarget, src string) {
 			t.Errorf("wgMins[%d] = %d, want %d", i, gotMins[i], want)
 		}
 	}
+}
+
+// TestComputeWorkgroupByteAlignedZeroing verifies 1-byte-aligned var<workgroup>
+// variables (such as array<bool, 8> and a bool-only struct placed after a bool)
+// are zeroed cleanly without misaligned 4-byte stores on Metal.
+func TestComputeWorkgroupByteAlignedZeroing(t *testing.T) {
+	const src = `
+struct BoolPair {
+	a: bool,
+	b: bool,
+}
+
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+
+var<workgroup> pad: bool;
+var<workgroup> flags: array<bool, 8>;
+var<workgroup> pair: BoolPair;
+
+@compute @workgroup_size(8)
+fn check(@builtin(local_invocation_index) lidx: u32) {
+	var bad = 0u;
+	if (pad || flags[lidx] || pair.a || pair.b) {
+		bad = 1u;
+	}
+	workgroupBarrier();
+	if ((lidx & 1u) == 0u) {
+		flags[lidx] = true;
+	}
+	if (lidx == 0u) {
+		pad = true;
+		pair.b = true;
+	}
+	workgroupBarrier();
+	var v = bad * 100u;
+	if (flags[lidx]) { v = v + 1u; }
+	if (pad) { v = v + 2u; }
+	if (pair.a) { v = v + 4u; }
+	if (pair.b) { v = v + 8u; }
+	out[lidx] = v;
+}
+`
+	forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+		dev := ct.dev
+		mod := gpu.MustCompileWGSL(src)
+		outBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+			Usage: gpu.UsageStorage | gpu.UsageCopySrc,
+			Data:  packUint32s(make([]uint32, 8)...),
+		})
+		if err != nil {
+			t.Fatalf("CreateBuffer: %v", err)
+		}
+		bgl, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+			{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroupLayout: %v", err)
+		}
+		bg, err := dev.CreateBindGroup(nil, bgl, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: outBuf},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+			Compute: gpu.ShaderStage{Module: mod, EntryPoint: "check"},
+			Layouts: []*gpu.BindGroupLayout{bgl},
+		})
+		if err != nil {
+			t.Fatalf("CreateComputePipeline: %v", err)
+		}
+		want := []uint32{11, 10, 11, 10, 11, 10, 11, 10}
+		for pass := range 2 {
+			enc := dev.BeginEncoder()
+			cp := enc.BeginComputePass()
+			cp.SetPipeline(pipe)
+			cp.SetBindGroup(0, bg)
+			if err := cp.Dispatch(1, 1, 1); err != nil {
+				t.Fatalf("pass %d Dispatch: %v", pass, err)
+			}
+			cp.End()
+			ct.submit(t, enc)
+			got := ct.readUint32s(t, outBuf, 8)
+			if !slices.Equal(got, want) {
+				t.Errorf("pass %d out = %v, want %v", pass, got, want)
+			}
+		}
+	})
 }
 
 // TestCoreCompileWGSLStillRejectsAtomicAndPtr verifies non-pipeline fragment

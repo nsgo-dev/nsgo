@@ -732,7 +732,38 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	return lines
 }
 
-// zeroWorkgroups zeroes the workgroup variables before the body runs, as WGSL requires and Metal's threadgroup memory does not do: the workgroup's invocations share the 4-byte words, the first takes any bytes past the last word, and a barrier makes the zeros visible to all.
+// mslWorkgroupAlign returns the Metal alignment in bytes of a threadgroup
+// variable type. Types with alignment < 4 (such as bool, array<bool, N>, or a
+// struct of only bools) cannot be zeroed via threadgroup uint* without
+// misaligned 4-byte stores.
+func mslWorkgroupAlign(t shaderir.Type) int {
+	switch t.Main {
+	case shaderir.Bool:
+		return 1
+	case shaderir.Int, shaderir.Uint, shaderir.Float, shaderir.AtomicInt, shaderir.AtomicUint:
+		return 4
+	case shaderir.Vec2, shaderir.IVec2, shaderir.UVec2, shaderir.Mat2, shaderir.Mat3x2, shaderir.Mat4x2:
+		return 8
+	case shaderir.Vec3, shaderir.Vec4, shaderir.IVec3, shaderir.IVec4, shaderir.UVec3, shaderir.UVec4,
+		shaderir.Mat2x3, shaderir.Mat2x4, shaderir.Mat3, shaderir.Mat3x4, shaderir.Mat4x3, shaderir.Mat4:
+		return 16
+	case shaderir.Array:
+		if len(t.Sub) == 0 {
+			return 1
+		}
+		return mslWorkgroupAlign(t.Sub[0])
+	case shaderir.Struct:
+		align := 1
+		for _, f := range t.Sub {
+			align = max(align, mslWorkgroupAlign(f))
+		}
+		return align
+	default:
+		return 1
+	}
+}
+
+// zeroWorkgroups zeroes the workgroup variables before the body runs, as WGSL requires and Metal's threadgroup memory does not do: 4-byte-aligned variables are zeroed by 4-byte words across the workgroup's invocations, variables with smaller alignment are zeroed by bytes to avoid misaligned stores, and a barrier makes the zeros visible to all.
 func (w *pipeWriter) zeroWorkgroups() []string {
 	if len(w.p.Workgroups) == 0 {
 		return nil
@@ -740,11 +771,16 @@ func (w *pipeWriter) zeroWorkgroups() []string {
 	ws := w.p.ComputeFunc.WorkgroupSize
 	threads := max(ws[0], 1) * max(ws[1], 1) * max(ws[2], 1)
 	var lines []string
-	for i := range w.p.Workgroups {
-		lines = append(lines,
-			fmt.Sprintf("\tfor (uint __i = __local_invocation_index; __i < sizeof(W%d) / 4; __i += %du) { reinterpret_cast<threadgroup uint*>(&W%d)[__i] = 0u; }", i, threads, i),
-			fmt.Sprintf("\tif (__local_invocation_index == 0u) { for (uint __i = sizeof(W%d) & ~3u; __i < sizeof(W%d); __i++) { reinterpret_cast<threadgroup uchar*>(&W%d)[__i] = 0; } }", i, i, i),
-		)
+	for i, wt := range w.p.Workgroups {
+		if mslWorkgroupAlign(wt) >= 4 {
+			lines = append(lines,
+				fmt.Sprintf("\tfor (uint __i = __local_invocation_index; __i < sizeof(W%d) / 4; __i += %du) { reinterpret_cast<threadgroup uint*>(&W%d)[__i] = 0u; }", i, threads, i),
+			)
+		} else {
+			lines = append(lines,
+				fmt.Sprintf("\tfor (uint __i = __local_invocation_index; __i < sizeof(W%d); __i += %du) { reinterpret_cast<threadgroup uchar*>(&W%d)[__i] = 0; }", i, threads, i),
+			)
+		}
 	}
 	return append(lines, "\tthreadgroup_barrier(mem_flags::mem_threadgroup);")
 }

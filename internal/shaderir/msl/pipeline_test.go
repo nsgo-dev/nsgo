@@ -942,20 +942,33 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 }
 
-// TestCompilePipelineZeroesWorkgroupMemory checks that a kernel zeroes its workgroup variables, which WGSL starts at zero and Metal leaves undefined, before its body runs.
+// TestCompilePipelineZeroesWorkgroupMemory checks that a kernel zeroes its workgroup variables, which WGSL starts at zero and Metal leaves undefined, before its body runs, using threadgroup uint* for 4-byte-aligned variables and threadgroup uchar* for 1-byte-aligned ones.
 func TestCompilePipelineZeroesWorkgroupMemory(t *testing.T) {
 	const src = `
+struct BoolPair {
+	a: bool,
+	b: bool,
+}
+
+struct Mixed {
+	a: bool,
+	b: u32,
+}
+
 @group(0) @binding(0) var<storage, read_write> out: array<u32>;
 
 var<workgroup> count: atomic<u32>;
 var<workgroup> tile: array<f32, 3>;
 var<workgroup> flag: bool;
+var<workgroup> flags: array<bool, 8>;
+var<workgroup> pair: BoolPair;
+var<workgroup> mixed: Mixed;
 
 @compute @workgroup_size(4, 2)
 fn cs_main(@builtin(local_invocation_index) lidx: u32) {
 	_ = atomicAdd(&count, 1u);
 	tile[lidx % 3u] = 1.0;
-	if (flag) { out[lidx] = 1u; }
+	if (flag || flags[lidx] || pair.a || mixed.a) { out[lidx] = mixed.b; }
 	workgroupBarrier();
 	out[lidx] = atomicLoad(&count);
 }
@@ -973,13 +986,33 @@ fn cs_main(@builtin(local_invocation_index) lidx: u32) {
 	if zeroed < 0 || zeroed > strings.Index(body, "atomic_fetch_add_explicit") {
 		t.Fatalf("the kernel does not zero workgroup memory behind a barrier before its body:\n%s", body)
 	}
-	for i := range 3 {
-		for _, want := range []string{
-			"for (uint __i = __local_invocation_index; __i < sizeof(W" + string(rune('0'+i)) + ") / 4; __i += 8u)",
-			"reinterpret_cast<threadgroup uchar*>(&W" + string(rune('0'+i)) + ")[__i] = 0;",
-		} {
-			if !strings.Contains(body, want) {
-				t.Errorf("kernel missing %q:\n%s", want, body)
+	for _, tc := range []struct {
+		idx       int
+		wordAlign bool
+	}{
+		{0, true},  // atomic<u32>
+		{1, true},  // array<f32, 3>
+		{2, false}, // bool
+		{3, false}, // array<bool, 8>
+		{4, false}, // struct BoolPair
+		{5, true},  // struct Mixed
+	} {
+		w := string(rune('0' + tc.idx))
+		uintZero := "for (uint __i = __local_invocation_index; __i < sizeof(W" + w + ") / 4; __i += 8u) { reinterpret_cast<threadgroup uint*>(&W" + w + ")[__i] = 0u; }"
+		ucharZero := "for (uint __i = __local_invocation_index; __i < sizeof(W" + w + "); __i += 8u) { reinterpret_cast<threadgroup uchar*>(&W" + w + ")[__i] = 0; }"
+		if tc.wordAlign {
+			if !strings.Contains(body, uintZero) {
+				t.Errorf("W%s missing word-aligned zeroing %q:\n%s", w, uintZero, body)
+			}
+			if strings.Contains(body, "reinterpret_cast<threadgroup uchar*>(&W"+w+")") {
+				t.Errorf("W%s unexpectedly used byte zeroing:\n%s", w, body)
+			}
+		} else {
+			if !strings.Contains(body, ucharZero) {
+				t.Errorf("W%s missing byte-aligned zeroing %q:\n%s", w, ucharZero, body)
+			}
+			if strings.Contains(body, "reinterpret_cast<threadgroup uint*>(&W"+w+")") {
+				t.Errorf("W%s unexpectedly used misaligned uint* zeroing:\n%s", w, body)
 			}
 		}
 	}
