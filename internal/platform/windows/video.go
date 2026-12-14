@@ -754,6 +754,10 @@ func (p *painter) drawFullscreenVideo(size driver.Size) {
 	if vd == nil {
 		return
 	}
+	// The tree draw leaves the painter's transform at the last view's
+	// world matrix; the overlays draw in window coordinates, so identity
+	// first — as drawScanner and drawAlert do.
+	p.setTransform(identity)
 	w, h := float32(size.Width), float32(size.Height)
 	p.fillRect(rectF{0, 0, w, h}, driver.RGB(0x000000))
 	p.drawVideoPicture(vd, w, h)
