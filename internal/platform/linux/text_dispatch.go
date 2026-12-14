@@ -31,6 +31,11 @@ var (
 	// pangoDispatchTimeout optionally bounds Direction 1 (engine->GTK) waits
 	// when injected by stress tests; zero uses window-close cancellation alone.
 	pangoDispatchTimeout time.Duration
+	// pangoBatchMaxOps and pangoBatchTimeBudget bound each GTK main-thread
+	// dispatch slice for MeasureBatch and LayoutBatch so large updates yield
+	// regularly to input events and frame clock ticks.
+	pangoBatchMaxOps     = defaultTextBatchMaxOps
+	pangoBatchTimeBudget = defaultTextBatchTimeBudget
 )
 
 func markGtkThread() {

@@ -108,6 +108,18 @@ func (t *Tree) deferHidden(n *node) bool {
 	return !t.views.off && !n.created && n.hidden && n.pace != paceNow
 }
 
+// wouldHoldView is the read-only mirror of holdView for pre-emit batching,
+// using a simulated view-creation count made without mutating Tree.waiting.
+func (t *Tree) wouldHoldView(p, c *node, made int) bool {
+	if t.deferHidden(c) {
+		return true
+	}
+	if t.views.off || c.pace == paceNow || !t.views.all && made < paceAfter || neverPaced(t, c) || !pacesIn(p) {
+		return false
+	}
+	return true
+}
+
 // holdView reports whether c, about to be made in p, waits, putting it in
 // Tree.waiting when it should pace over frames.
 func (t *Tree) holdView(p, c *node) bool {
@@ -392,6 +404,7 @@ func (t *Tree) syncPaced() {
 		// One level: the children of what it makes wait, ranked in the
 		// next pass.
 		t.views.all = true
+		t.batchLayoutTexts(t.view)
 		t.emit(t.view)
 		t.views.all = false
 		// Only what shows goes down a level in this commit; the rest waits

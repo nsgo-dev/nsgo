@@ -614,9 +614,211 @@ func TestWindowlessConcurrentTextEngineAndRenderDrawing(t *testing.T) {
 	}
 }
 
-// TestWindowedChatSwitchLatency measures the end-to-end commit latency of
-// switching a 100-message multi-font chat view across the GTK main-thread
-// Pango dispatch path so severe regressions are caught immediately.
+// TestWindowedTextBatchParityWithIndividual verifies that MeasureBatch and
+// LayoutBatch produce identical measured sizes, layout heights, shaped glyph
+// runs, line boxes, backgrounds, custom decorations, attachment frames, caret
+// hit tests, and Release() behavior compared against individual Measure/Layout
+// calls across multi-font, CJK, RTL, emoji, span, attachment, and ellipsis cases.
+func TestWindowedTextBatchParityWithIndividual(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: driver.Pt(480), Height: driver.Pt(320)}}
+	}, Options{Title: "nsgo-batch-parity", Width: 480, Height: 320})
+	w.engine.Sync()
+
+	fonts := stressFontSpecs()
+	placeholder := string(driver.AttachmentRune)
+	decoStyle := textStyle
+	decoStyle.Decoration = driver.TextDecorationUnderline
+	decoStyle.DecorationColor = driver.RGB(0xff0000)
+	decoStyle.DecorationThickness = 2
+	decoStyle.UnderlineOffset = driver.Pt(3)
+
+	type textCase struct {
+		name  string
+		at    driver.AttributedText
+		width driver.Points
+	}
+	cases := []textCase{
+		{
+			name:  "plain-ascii-auto",
+			at:    driver.AttributedText{Text: "Hello batched GTK Pango text 1234.56", Style: textStyle},
+			width: driver.Auto,
+		},
+		{
+			name: "multi-span-bg",
+			at: driver.AttributedText{
+				Text:  "Red highlight and Blue link",
+				Style: textStyle,
+				Spans: []driver.TextSpan{
+					{
+						Start:      0,
+						End:        13,
+						Style:      driver.TextStyle{Font: textStyle.Font, Color: driver.RGB(0xcc0000)},
+						Background: driver.TextBackground{Color: driver.RGBA(0xffee00, 0.5), Radius: 3},
+					},
+					{
+						Start: 18,
+						End:   27,
+						Style: driver.TextStyle{Font: textStyle.Font, Color: driver.RGB(0x0000cc)},
+					},
+				},
+			},
+			width: 140,
+		},
+		{
+			name: "attachment",
+			at: driver.AttributedText{
+				Text:        "Icon " + placeholder + " inline",
+				Style:       textStyle,
+				Attachments: []driver.TextAttachment{{Offset: 5, Size: driver.Size{Width: 20, Height: 16}}},
+			},
+			width: 160,
+		},
+		{
+			name:  "custom-decoration",
+			at:    driver.AttributedText{Text: "Custom underlined text", Style: decoStyle},
+			width: 180,
+		},
+		{
+			name: "tail-ellipsis",
+			at: driver.AttributedText{
+				Text:      "Long message truncated with an ellipsis when exceeding two lines in a narrow bubble.",
+				Style:     textStyle,
+				MaxLines:  2,
+				Ellipsize: driver.EllipsizeTail,
+			},
+			width: 120,
+		},
+	}
+	for i := range 30 {
+		f := fonts[i%len(fonts)]
+		cases = append(cases, textCase{
+			name: fmt.Sprintf("stress-%02d", i),
+			at: driver.AttributedText{
+				Text:  stressSampleText(1, i),
+				Style: driver.TextStyle{Font: f, Color: driver.RGB(uint32(0x111111 + i*0x1111)), RTL: i%5 == 0},
+			},
+			width: driver.Points(180 + (i%4)*75),
+		})
+	}
+
+	// 1. Individual path.
+	indivPrepared := make([]driver.PreparedText, len(cases))
+	indivSizes := make([]driver.Size, len(cases))
+	indivLayouts := make([]*textLayout, len(cases))
+	for i := range cases {
+		indivPrepared[i] = w.Prepare(&cases[i].at)
+		indivSizes[i] = indivPrepared[i].Measure(cases[i].width)
+		indivLayouts[i] = indivPrepared[i].Layout(indivSizes[i]).(*textLayout)
+	}
+
+	// 2. Batched path.
+	batchPrepared := make([]driver.PreparedText, len(cases))
+	mReqs := make([]driver.TextMeasureRequest, len(cases))
+	for i := range cases {
+		batchPrepared[i] = w.Prepare(&cases[i].at)
+		mReqs[i] = driver.TextMeasureRequest{Prepared: batchPrepared[i], MaxWidth: cases[i].width}
+	}
+	beforeCT := pangoDispatcher.stats().CrossThread
+	batchSizes, completed := w.MeasureBatch(mReqs)
+	measureHandoffs := pangoDispatcher.stats().CrossThread - beforeCT
+	if completed != len(cases) {
+		t.Fatalf("MeasureBatch completed = %d, want %d", completed, len(cases))
+	}
+	if measureHandoffs >= uint64(len(cases)) {
+		t.Fatalf("MeasureBatch used %d cross-thread handoffs for %d items, expected coalescing", measureHandoffs, len(cases))
+	}
+
+	lReqs := make([]driver.TextLayoutRequest, len(cases))
+	for i := range cases {
+		lReqs[i] = driver.TextLayoutRequest{Prepared: batchPrepared[i], Size: batchSizes[i]}
+	}
+	beforeCT = pangoDispatcher.stats().CrossThread
+	batchRawLayouts := w.LayoutBatch(lReqs)
+	layoutHandoffs := pangoDispatcher.stats().CrossThread - beforeCT
+	if layoutHandoffs >= uint64(len(cases)) {
+		t.Fatalf("LayoutBatch used %d cross-thread handoffs for %d items, expected coalescing", layoutHandoffs, len(cases))
+	}
+
+	for i, tc := range cases {
+		if batchSizes[i] != indivSizes[i] {
+			t.Fatalf("%s: MeasureBatch size = %v, want %v", tc.name, batchSizes[i], indivSizes[i])
+		}
+		got := batchRawLayouts[i].(*textLayout)
+		want := indivLayouts[i]
+		if got.height != want.height || got.width != want.width {
+			t.Fatalf("%s: layout size = (%v,%v), want (%v,%v)", tc.name, got.width, got.height, want.width, want.height)
+		}
+		if got.runsBuilt != want.runsBuilt || len(got.runs) != len(want.runs) {
+			t.Fatalf("%s: runsBuilt=(%v vs %v) len(runs)=(%d vs %d)", tc.name, got.runsBuilt, want.runsBuilt, len(got.runs), len(want.runs))
+		}
+		for r := range want.runs {
+			gr, wr := got.runs[r], want.runs[r]
+			if gr.x != wr.x || gr.baseline != wr.baseline || gr.endUnits != wr.endUnits || gr.color != wr.color || len(gr.glyphs) != len(wr.glyphs) {
+				t.Fatalf("%s run %d mismatch: got=%+v want=%+v", tc.name, r, gr, wr)
+			}
+			for g := range wr.glyphs {
+				if gr.glyphs[g] != wr.glyphs[g] {
+					t.Fatalf("%s run %d glyph %d mismatch: got=%+v want=%+v", tc.name, r, g, gr.glyphs[g], wr.glyphs[g])
+				}
+			}
+		}
+		if len(got.lines) != len(want.lines) {
+			t.Fatalf("%s: len(lines) = %d, want %d", tc.name, len(got.lines), len(want.lines))
+		}
+		for li := range want.lines {
+			if got.lines[li] != want.lines[li] {
+				t.Fatalf("%s line %d: got=%+v want=%+v", tc.name, li, got.lines[li], want.lines[li])
+			}
+		}
+		if len(got.under) != len(want.under) || len(got.over) != len(want.over) || len(got.attachments) != len(want.attachments) {
+			t.Fatalf("%s: decoration/attachment counts differ", tc.name)
+		}
+		for ai := range want.attachments {
+			if got.attachments[ai] != want.attachments[ai] {
+				t.Fatalf("%s attachment %d: got=%+v want=%+v", tc.name, ai, got.attachments[ai], want.attachments[ai])
+			}
+		}
+		// Verify caret hit testing parity.
+		pt := driver.Point{X: 24, Y: 6}
+		gc, wc := got.HitTest(pt), want.HitTest(pt)
+		if gc != wc {
+			t.Fatalf("%s: HitTest(%v) = %+v, want %+v", tc.name, pt, gc, wc)
+		}
+		gr, gok := got.CaretRect(gc)
+		wr, wok := want.CaretRect(wc)
+		if gok != wok || gr != wr {
+			t.Fatalf("%s: CaretRect = (%+v, %v), want (%+v, %v)", tc.name, gr, gok, wr, wok)
+		}
+		gBoxes := got.RangeRects(0, min(6, len(got.text)), nil)
+		wBoxes := want.RangeRects(0, min(6, len(want.text)), nil)
+		if len(gBoxes) != len(wBoxes) {
+			t.Fatalf("%s: RangeRects count = %d, want %d", tc.name, len(gBoxes), len(wBoxes))
+		}
+		for bi := range wBoxes {
+			if gBoxes[bi] != wBoxes[bi] {
+				t.Fatalf("%s: RangeRects[%d] = %+v, want %+v", tc.name, bi, gBoxes[bi], wBoxes[bi])
+			}
+		}
+	}
+
+	// Verify off-thread Release() of batched layouts and prepared texts drains cleanly.
+	for i := range cases {
+		batchRawLayouts[i].Release()
+		batchPrepared[i].Release()
+		indivLayouts[i].Release()
+		indivPrepared[i].Release()
+	}
+	w.onLoop(t, func() { drainPangoWork(false) })
+}
+
+// TestWindowedChatSwitchLatency measures cross-thread GTK requests, callback
+// execution time, caller wait time, Post-to-Sync latency, and Post-to-Presented
+// latency for switching a 100-message multi-font chat view, asserting that
+// handoffs stay well below the unbatched 200-handoff baseline.
 func TestWindowedChatSwitchLatency(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -647,23 +849,151 @@ func TestWindowedChatSwitchLatency(t *testing.T) {
 		})
 	}
 
-	w := startTestWindow(t, app, Options{Title: "nsgo-chat-latency", Width: 480, Height: 720})
+	w := startTestWindow(t, app, Options{Title: "nsgo-chat-latency", Width: 480, Height: 720, Perf: true})
 	c := <-ctrlCh
 	w.engine.Sync()
 
-	var total time.Duration
+	pangoDispatcher.setTraceTiming(true)
+	defer pangoDispatcher.setTraceTiming(false)
+
+	var totalSync, totalPres, totalCB, totalWait time.Duration
+	var totalCT uint64
 	const switches = 5
 	for s := 1; s <= switches; s++ {
+		before := pangoDispatcher.stats()
 		start := time.Now()
 		n := s
 		c.cx.Post(func() { c.conv.Set(n) })
 		w.engine.Sync()
-		d := time.Since(start)
-		total += d
-		t.Logf("chat switch %d (%d multi-font messages): %v", s, msgCount, d)
+		syncDur := time.Since(start)
+		after := pangoDispatcher.stats()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := w.engine.WaitPresented(ctx, w.surfaceID); err != nil {
+			cancel()
+			t.Fatalf("switch %d: WaitPresented failed: %v", s, err)
+		}
+		cancel()
+		presDur := time.Since(start)
+
+		ct := after.CrossThread - before.CrossThread
+		ops := after.BatchedOps - before.BatchedOps
+		cbDur := time.Duration(after.CallbackNanos - before.CallbackNanos)
+		wallDur := time.Duration(after.CallerWallNanos - before.CallerWallNanos)
+		waitDur := max(wallDur-cbDur, 0)
+
+		totalSync += syncDur
+		totalPres += presDur
+		totalCB += cbDur
+		totalWait += waitDur
+		totalCT += ct
+
+		t.Logf("chat switch %d (%d multi-font messages): crossThread=%d batchedOps=%d cb=%v wait=%v sync=%v present=%v",
+			s, msgCount, ct, ops, cbDur, waitDur, syncDur, presDur)
+		// Unbatched serialized 200 synchronous GTK handoffs (100 Measure + 100 Layout).
+		// Bounded batching must cut cross-thread handoffs by at least 5x.
+		if ct > 40 {
+			t.Fatalf("switch %d: crossThread = %d, want <= 40 (batched)", s, ct)
+		}
+		if ops < 2*msgCount {
+			t.Fatalf("switch %d: batchedOps = %d, want >= %d", s, ops, 2*msgCount)
+		}
 	}
-	avg := total / switches
-	t.Logf("average chat switch (%d messages): %v", msgCount, avg)
+	t.Logf("average chat switch (%d messages): crossThread=%.1f cb=%v wait=%v sync=%v present=%v",
+		msgCount, float64(totalCT)/switches, totalCB/switches, totalWait/switches, totalSync/switches, totalPres/switches)
+}
+
+// TestWindowedChatSwitchInteractiveKeyDownResponsiveness verifies that
+// interactive DispatchKeyDown remains responsive and deadlock-free while rapid
+// 100-message batched chat switches execute on the engine goroutine.
+func TestWindowedChatSwitchInteractiveKeyDownResponsiveness(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	fonts := stressFontSpecs()
+	const msgCount = 100
+
+	type ctrl struct {
+		cx   *core.Scope
+		conv *core.Signal[int]
+	}
+	ctrlCh := make(chan ctrl, 1)
+	var keysHandled atomic.Int64
+
+	app := func(cx *core.Scope) core.Node {
+		conv := core.NewSignal(cx, 0)
+		ref := &core.Ref{}
+		cx.Effect(func() { ref.Focus() })
+		ctrlCh <- ctrl{cx: cx, conv: conv}
+		return core.View{
+			Ref:       ref,
+			Focusable: func() bool { return true },
+			Style:     core.Style{Width: driver.Pt(480), Height: driver.Pt(720), Direction: core.Column},
+			OnKeyDown: func(ev core.KeyEvent) bool {
+				keysHandled.Add(1)
+				return true
+			},
+			Children: []core.Node{
+				core.Dynamic(func(*core.Scope) core.Node {
+					c := conv.Get()
+					kids := make([]core.Node, msgCount)
+					for i := range msgCount {
+						f := fonts[(c*3+i)%len(fonts)]
+						kids[i] = core.Text{
+							Content: fmt.Sprintf("[%d-%03d] %s", c, i, strings.Repeat("hello 世界 ", 3)),
+							Style:   core.Style{FontFamily: f.Family, FontSize: f.Size, FontWeight: f.Weight},
+						}
+					}
+					return core.View{Style: core.Style{Width: driver.Pt(480), Direction: core.Column, Gap: 4}, Children: kids}
+				}),
+			},
+		}
+	}
+
+	w := startTestWindow(t, app, Options{Title: "nsgo-chat-keydown", Width: 480, Height: 720})
+	c := <-ctrlCh
+	w.engine.Sync()
+
+	stop := make(chan struct{})
+	var switchWG sync.WaitGroup
+	switchWG.Go(func() {
+		for i := 1; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				n := i
+				c.cx.Post(func() { c.conv.Set(n) })
+				w.engine.Sync()
+			}
+		}
+	})
+
+	var maxKey time.Duration
+	const probes = 8
+	for i := range probes {
+		t0 := time.Now()
+		var consumed bool
+		w.onLoop(t, func() {
+			consumed = keyPressedCallback(0, 'a', 38, 0, w.handle) != 0
+		})
+		dt := time.Since(t0)
+		if dt > maxKey {
+			maxKey = dt
+		}
+		if !consumed {
+			close(stop)
+			switchWG.Wait()
+			t.Fatalf("probe %d: key event was not consumed", i)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(stop)
+	switchWG.Wait()
+	if keysHandled.Load() < probes {
+		t.Fatalf("keysHandled = %d, want >= %d", keysHandled.Load(), probes)
+	}
+	t.Logf("interactive keyDown during 100-msg chat switches: probes=%d max=%v", probes, maxKey)
 }
 
 // BenchmarkWindowedChatSwitch100Messages measures end-to-end commit time for

@@ -164,6 +164,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"selection_format_on.go":  subText,
 	"selection_text.go":       subText,
 	"text.go":                 subText,
+	"text_batch.go":           subText,
 	"textfit.go":              subText,
 
 	// layout: styles, themes, Tailwind/CSS/selectors, grid templates, layout engine adapter, layout audit.

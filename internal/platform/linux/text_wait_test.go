@@ -414,3 +414,237 @@ func TestFontExtentCacheAvoidsCrossThreadRoundTrips(t *testing.T) {
 		t.Fatalf("cache size = %d, exceeds bound %d", n, maxFontExtentEntries)
 	}
 }
+
+func TestTextWaitBatchMaxOpsAndTimeBudget(t *testing.T) {
+	clock := newFakePerfClock()
+	var onMain atomic.Bool
+	wake := make(chan struct{}, 1)
+	d := newTextDispatcher(onMain.Load, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	d.now = clock.now
+	gate := newTextWaitGate()
+
+	// Disallowed op is rejected immediately without executing any step.
+	called := 0
+	if n, err := d.runBatch(&gate, textOpInvalid, time.Second, 5, 2, 0, func(start, limit int) textBatchSlice {
+		return textBatchSlice{step: func(int) { called++ }}
+	}); n != 0 || !errors.Is(err, errTextOpDisallowed) || called != 0 {
+		t.Fatalf("invalid runBatch = (%d, %v, called=%d), want (0, errTextOpDisallowed, 0)", n, err, called)
+	}
+
+	// 1. maxOps cap splits 100 ops into exactly 4 cross-thread dispatches of 25.
+	done := make(chan error, 1)
+	var seen [100]int
+	var committed int
+	go func() {
+		n, err := d.runBatch(&gate, textOpMeasure, 2*time.Second, 100, 25, 0, func(start, limit int) textBatchSlice {
+			buf := make([]int, limit)
+			return textBatchSlice{
+				step: func(i int) { buf[i-start] = i + 1 },
+				commit: func(ran int) {
+					for j := range ran {
+						seen[start+j] = buf[j]
+					}
+					committed += ran
+				},
+			}
+		})
+		if err != nil {
+			done <- err
+			return
+		}
+		if n != 100 {
+			done <- fmt.Errorf("completed = %d, want 100", n)
+			return
+		}
+		done <- nil
+	}()
+	for range 4 {
+		select {
+		case <-wake:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for batch slice")
+		}
+		onMain.Store(true)
+		d.drain(true)
+		onMain.Store(false)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if committed != 100 {
+		t.Fatalf("committed = %d, want 100", committed)
+	}
+	for i, v := range seen {
+		if v != i+1 {
+			t.Fatalf("seen[%d] = %d, want %d", i, v, i+1)
+		}
+	}
+	st := d.stats()
+	if st.CrossThread != 4 || st.BatchDispatches != 4 || st.BatchedOps != 100 {
+		t.Fatalf("maxOps stats = %+v, want CrossThread=4 BatchDispatches=4 BatchedOps=100", st)
+	}
+
+	// 2. timeBudget yields mid-slice when ops are slow (1.5 ms each, 2 ms budget
+	// => 2 ops per slice, 5 ops => 3 slices), always completing at least 1 op.
+	beforeCT := d.stats().CrossThread
+	var sliceSizes []int
+	done2 := make(chan error, 1)
+	go func() {
+		n, err := d.runBatch(&gate, textOpLayout, 2*time.Second, 5, 25, 2*time.Millisecond, func(start, limit int) textBatchSlice {
+			return textBatchSlice{
+				step:   func(int) { clock.advance(1500 * time.Microsecond) },
+				commit: func(ran int) { sliceSizes = append(sliceSizes, ran) },
+			}
+		})
+		if err != nil || n != 5 {
+			done2 <- fmt.Errorf("timeBudget runBatch = (%d, %v), want (5, nil)", n, err)
+			return
+		}
+		done2 <- nil
+	}()
+	for range 3 {
+		select {
+		case <-wake:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for time-budget slice")
+		}
+		onMain.Store(true)
+		d.drain(true)
+		onMain.Store(false)
+	}
+	if err := <-done2; err != nil {
+		t.Fatal(err)
+	}
+	if got := d.stats().CrossThread - beforeCT; got != 3 {
+		t.Fatalf("timeBudget CrossThread = %d, want 3", got)
+	}
+	if len(sliceSizes) != 3 || sliceSizes[0] != 2 || sliceSizes[1] != 2 || sliceSizes[2] != 1 {
+		t.Fatalf("timeBudget sliceSizes = %v, want [2 2 1]", sliceSizes)
+	}
+
+	// 3. Inline on-main runBatch executes all ops in 1 dispatch without blocking.
+	beforeCT = d.stats().CrossThread
+	onMain.Store(true)
+	inlineSum := 0
+	n, err := d.runBatch(&gate, textOpMeasure, 0, 10, 4, time.Millisecond, func(start, limit int) textBatchSlice {
+		return textBatchSlice{step: func(i int) { inlineSum += i }}
+	})
+	onMain.Store(false)
+	if n != 10 || err != nil || inlineSum != 45 {
+		t.Fatalf("inline runBatch = (%d, %v, sum=%d), want (10, nil, 45)", n, err, inlineSum)
+	}
+	if got := d.stats().CrossThread - beforeCT; got != 0 {
+		t.Fatalf("inline runBatch incremented CrossThread by %d, want 0", got)
+	}
+}
+
+func TestTextWaitBatchCancellationCloseAndDiscard(t *testing.T) {
+	// 1. Gate close between slices stops remaining slices immediately.
+	var onMain atomic.Bool
+	wake := make(chan struct{}, 1)
+	d := newTextDispatcher(onMain.Load, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	gate := newTextWaitGate()
+	resCh := make(chan struct {
+		n   int
+		err error
+	}, 1)
+	go func() {
+		n, err := d.runBatch(&gate, textOpMeasure, 2*time.Second, 20, 5, 0, func(start, limit int) textBatchSlice {
+			return textBatchSlice{step: func(int) {}}
+		})
+		resCh <- struct {
+			n   int
+			err error
+		}{n, err}
+	}()
+	<-wake
+	onMain.Store(true)
+	d.drain(true)
+	onMain.Store(false)
+	// Close gate before second slice drains.
+	<-wake
+	gate.Close()
+	res := <-resCh
+	if res.n != 5 || !errors.Is(res.err, errTextWaitClosed) {
+		t.Fatalf("gate-closed mid-batch = (%d, %v), want (5, errTextWaitClosed)", res.n, res.err)
+	}
+	onMain.Store(true)
+	d.drain(true)
+	onMain.Store(false)
+
+	// 2. Post-claim timeout invokes discard exactly once without data races.
+	gate2 := newTextWaitGate()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var discarded atomic.Int32
+	var committed atomic.Int32
+	go func() {
+		n, err := d.runBatch(&gate2, textOpLayout, 25*time.Millisecond, 6, 3, 0, func(start, limit int) textBatchSlice {
+			return textBatchSlice{
+				step: func(i int) {
+					if i == 0 {
+						close(entered)
+						<-release
+					}
+				},
+				commit:  func(ran int) { committed.Add(int32(ran)) },
+				discard: func(ran int) { discarded.Add(int32(ran)) },
+			}
+		})
+		resCh <- struct {
+			n   int
+			err error
+		}{n, err}
+	}()
+	<-wake
+	drainDone := make(chan struct{})
+	go func() {
+		onMain.Store(true)
+		d.drain(true)
+		onMain.Store(false)
+		close(drainDone)
+	}()
+	<-entered
+	// Wait for caller timeout while GTK main thread is mid-slice.
+	res = <-resCh
+	if res.n != 0 || !errors.Is(res.err, context.DeadlineExceeded) {
+		t.Fatalf("post-claim timeout = (%d, %v), want (0, DeadlineExceeded)", res.n, res.err)
+	}
+	close(release)
+	<-drainDone
+	if committed.Load() != 0 {
+		t.Fatalf("aborted slice committed %d items, want 0", committed.Load())
+	}
+	if got := discarded.Load(); got != 3 {
+		t.Fatalf("aborted slice discarded %d items, want 3", got)
+	}
+
+	// 3. waitForEngine pumps queued batch slices cleanly without deadlock.
+	gate3 := newTextWaitGate()
+	engineDone := make(chan struct{})
+	go func() {
+		defer close(engineDone)
+		n, err := d.runBatch(&gate3, textOpMeasure, 2*time.Second, 12, 4, 0, func(start, limit int) textBatchSlice {
+			return textBatchSlice{step: func(int) {}}
+		})
+		if n != 12 || err != nil {
+			t.Errorf("waitForEngine-pumped runBatch = (%d, %v), want (12, nil)", n, err)
+		}
+	}()
+	onMain.Store(true)
+	waitRes := d.waitForEngine(engineWaitResize, &gate3, engineDone, 2*time.Second)
+	onMain.Store(false)
+	if waitRes != waitCompleted {
+		t.Fatalf("waitForEngine(resize) with batch = %v, want waitCompleted", waitRes)
+	}
+}

@@ -295,14 +295,43 @@ type textWaitRequest struct {
 	done  chan struct{}
 }
 
+const (
+	// defaultTextBatchMaxOps bounds the number of independent Pango operations
+	// executed in a single GTK main-thread dispatch slice so large text updates
+	// yield regularly to input events and frame clock ticks.
+	defaultTextBatchMaxOps = 16
+
+	// defaultTextBatchTimeBudget caps wall-clock execution time per GTK
+	// main-thread batch slice so slow/long paragraphs yield promptly without
+	// starving interactive input or frame presentation.
+	defaultTextBatchTimeBudget = 2 * time.Millisecond
+)
+
 // textWaitStats captures diagnostic counters for a textDispatcher.
 type textWaitStats struct {
 	Dispatched        uint64
+	CrossThread       uint64
+	BatchDispatches   uint64
+	BatchedOps        uint64
 	Drained           uint64
 	Cancelled         uint64
 	TimedOut          uint64
 	ClosedAborts      uint64
 	ReentrancyRejects uint64
+	CallerWallNanos   int64
+	CallbackNanos     int64
+}
+
+// textBatchSlice holds per-slice callbacks for textDispatcher.runBatch.
+type textBatchSlice struct {
+	// step executes item i (start <= i < start+limit) on the GTK main thread.
+	step func(i int)
+	// commit runs on the caller goroutine after the slice completes normally
+	// with the number of items executed in the slice (ran <= limit).
+	commit func(ran int)
+	// discard runs if the caller aborted (timeout or gate close) after the GTK
+	// main thread executed ran items, freeing any slice-local native resources.
+	discard func(ran int)
 }
 
 // textDispatcher coordinates Direction 1 (engine->GTK pure text tasks and
@@ -316,6 +345,7 @@ type textDispatcher struct {
 	wake       chan struct{}
 	onMain     func() bool
 	onSchedule func()
+	now        func() time.Time
 
 	reqPool sync.Pool
 
@@ -323,12 +353,18 @@ type textDispatcher struct {
 	waitDepth    atomic.Int32
 	activeTiming textTimingFrame
 
+	traceTiming       atomic.Bool
 	dispatched        atomic.Uint64
+	crossThread       atomic.Uint64
+	batchDispatches   atomic.Uint64
+	batchedOps        atomic.Uint64
 	drained           atomic.Uint64
 	cancelled         atomic.Uint64
 	timedOut          atomic.Uint64
 	closedAborts      atomic.Uint64
 	reentrancyRejects atomic.Uint64
+	callerWallNanos   atomic.Int64
+	callbackNanos     atomic.Int64
 }
 
 func newTextDispatcher(onMain func() bool, onSchedule func()) *textDispatcher {
@@ -354,14 +390,30 @@ func (d *textDispatcher) signalWake() {
 	}
 }
 
+func (d *textDispatcher) clockNow() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
+}
+
+func (d *textDispatcher) setTraceTiming(on bool) {
+	d.traceTiming.Store(on)
+}
+
 func (d *textDispatcher) stats() textWaitStats {
 	return textWaitStats{
 		Dispatched:        d.dispatched.Load(),
+		CrossThread:       d.crossThread.Load(),
+		BatchDispatches:   d.batchDispatches.Load(),
+		BatchedOps:        d.batchedOps.Load(),
 		Drained:           d.drained.Load(),
 		Cancelled:         d.cancelled.Load(),
 		TimedOut:          d.timedOut.Load(),
 		ClosedAborts:      d.closedAborts.Load(),
 		ReentrancyRejects: d.reentrancyRejects.Load(),
+		CallerWallNanos:   d.callerWallNanos.Load(),
+		CallbackNanos:     d.callbackNanos.Load(),
 	}
 }
 
@@ -452,13 +504,28 @@ func (d *textDispatcher) run(gate *textWaitGate, op textOpKind, timeout time.Dur
 	var ran bool
 
 	d.dispatched.Add(1)
+	d.crossThread.Add(1)
+	trace := d.traceTiming.Load()
+	var wallStart time.Time
+	if trace {
+		wallStart = d.clockNow()
+		defer func() {
+			d.callerWallNanos.Add(int64(d.clockNow().Sub(wallStart)))
+		}()
+	}
 	d.mu.Lock()
 	d.tasks = append(d.tasks, func() {
 		if !req.state.CompareAndSwap(textReqPending, textReqRunning) {
 			return
 		}
 		if !gate.Closed() {
-			d.runTimed(gate, fn)
+			if trace {
+				cbStart := d.clockNow()
+				d.runTimed(gate, fn)
+				d.callbackNanos.Add(int64(d.clockNow().Sub(cbStart)))
+			} else {
+				d.runTimed(gate, fn)
+			}
 			ran = true
 			d.drained.Add(1)
 		}
@@ -520,6 +587,114 @@ func (d *textDispatcher) run(gate *textWaitGate, op textOpKind, timeout time.Dur
 			return false, context.DeadlineExceeded
 		}
 	}
+}
+
+// runBatch executes count independent allowlisted pure text operations
+// (indexed 0..count-1) in bounded GTK main-thread dispatch slices.
+//
+// Each slice runs at most maxOps operations and yields once timeBudget has
+// elapsed on the GTK main thread (always completing at least one operation per
+// slice so progress is guaranteed). It preserves the Direction 1 allowlist,
+// gate closure, timeout cancellation, wait-pump reentrancy, and per-surface
+// perfWork attribution of run.
+//
+// Returns the number of prefix operations completed (0..count) and any error
+// from the slice that failed (nil if all count operations completed).
+func (d *textDispatcher) runBatch(
+	gate *textWaitGate,
+	op textOpKind,
+	timeout time.Duration,
+	count int,
+	maxOps int,
+	timeBudget time.Duration,
+	makeSlice func(start, limit int) textBatchSlice,
+) (int, error) {
+	if !op.allowed() {
+		return 0, errTextOpDisallowed
+	}
+	if count <= 0 {
+		return 0, nil
+	}
+	if maxOps <= 0 {
+		maxOps = defaultTextBatchMaxOps
+	}
+	if d.isOnMain() {
+		if gate.Closed() {
+			d.closedAborts.Add(1)
+			return 0, errTextWaitClosed
+		}
+		slice := makeSlice(0, count)
+		d.dispatched.Add(1)
+		d.batchDispatches.Add(1)
+		d.batchedOps.Add(uint64(count))
+		d.runTimed(gate, func() {
+			for i := range count {
+				slice.step(i)
+			}
+		})
+		d.drained.Add(1)
+		if slice.commit != nil {
+			slice.commit(count)
+		}
+		return count, nil
+	}
+	if gate.Closed() {
+		d.closedAborts.Add(1)
+		return 0, errTextWaitClosed
+	}
+
+	idx := 0
+	for idx < count {
+		if gate.Closed() {
+			d.closedAborts.Add(1)
+			return idx, errTextWaitClosed
+		}
+		limit := min(maxOps, count-idx)
+		startIdx := idx
+		slice := makeSlice(startIdx, limit)
+		d.batchDispatches.Add(1)
+
+		var state atomic.Int32 // 0=active, 1=gtkDone, 2=callerAborted
+		var sliceRan int
+		ok, err := d.run(gate, op, timeout, func() {
+			var t0 time.Time
+			if timeBudget > 0 {
+				t0 = d.clockNow()
+			}
+			ran := 0
+			for ran < limit {
+				slice.step(startIdx + ran)
+				ran++
+				if timeBudget > 0 && ran < limit && d.clockNow().Sub(t0) >= timeBudget {
+					break
+				}
+			}
+			sliceRan = ran
+			if !state.CompareAndSwap(0, 1) {
+				if slice.discard != nil {
+					slice.discard(ran)
+				}
+			}
+		})
+		if !ok {
+			if !state.CompareAndSwap(0, 2) {
+				// GTK thread finished and stored sliceRan before CAS(0, 1).
+				if slice.discard != nil {
+					slice.discard(sliceRan)
+				}
+			}
+			return idx, err
+		}
+		if slice.commit != nil {
+			slice.commit(sliceRan)
+		}
+		idx += sliceRan
+		d.batchedOps.Add(uint64(sliceRan))
+		if sliceRan == 0 {
+			break
+		}
+	}
+	return idx, nil
 }
 
 // deferRelease runs fn immediately on the main thread, or queues it onto the

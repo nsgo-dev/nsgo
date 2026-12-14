@@ -1615,6 +1615,29 @@ type FontRegistrar interface {
 	RegisterFont(data []byte) error
 }
 
+// TextMeasureRequest is one text measurement in a TextBatcher batch.
+type TextMeasureRequest struct {
+	Prepared PreparedText
+	MaxWidth Points
+}
+
+// TextLayoutRequest is one final text layout in a TextBatcher batch.
+type TextLayoutRequest struct {
+	Prepared PreparedText
+	Size     Size
+}
+
+// TextBatcher is an optional TextEngine interface for backends that amortize
+// cross-thread or cross-process round-trips by executing multiple independent
+// measurements or layouts together (such as Linux's GTK main-thread Pango
+// dispatcher). MeasureBatch returns results index-for-index with reqs and the
+// number of prefix requests completed before any cancellation or surface close.
+// LayoutBatch returns layouts index-for-index with reqs.
+type TextBatcher interface {
+	MeasureBatch(reqs []TextMeasureRequest) (sizes []Size, completed int)
+	LayoutBatch(reqs []TextLayoutRequest) []TextLayout
+}
+
 // PreparedText is text a TextEngine shaped.
 type PreparedText interface {
 	// Measure returns the size of the text wrapped at maxWidth (Auto: no

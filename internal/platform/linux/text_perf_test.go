@@ -561,3 +561,132 @@ func TestTextPerfDisabledFastPathZeroAllocs(t *testing.T) {
 		t.Fatalf("disabled perf inline run allocated %.1f times, want 0", allocs)
 	}
 }
+
+// TestTextPerfBatchAttributionAndTiming verifies that batched GTK text slices
+// attribute only their GTK main-thread callback execution time (excluding
+// caller queue wait) to the owning surface's PerfMonitor without double-counting
+// enclosed intervals, and that traceTiming reports cross-thread requests,
+// callback time, and caller wall/wait time separately.
+func TestTextPerfBatchAttributionAndTiming(t *testing.T) {
+	const period = time.Second / 60
+	clock := newFakePerfClock()
+	monA, pwA := newWarmedMonitor(clock)
+	monB, pwB := newWarmedMonitor(clock)
+
+	var onMain atomic.Bool
+	wake := make(chan struct{}, 1)
+	d := newTextDispatcher(onMain.Load, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	d.now = clock.now
+	d.setTraceTiming(true)
+
+	gateA := newTextWaitGate()
+	gateA.setPerfWork(pwA)
+	gateB := newTextWaitGate()
+	gateB.setPerfWork(pwB)
+
+	// Run 6 ops in slices of 2 (3 slices), each op taking 2 ms on GTK (12 ms
+	// total callback time) with 5 ms simulated queue wait before each slice
+	// (15 ms total caller wait).
+	done := make(chan error, 1)
+	go func() {
+		n, err := d.runBatch(&gateA, textOpMeasure, 2*time.Second, 6, 2, 0, func(start, limit int) textBatchSlice {
+			return textBatchSlice{
+				step: func(int) { clock.advance(2 * time.Millisecond) },
+			}
+		})
+		if n != 6 || err != nil {
+			done <- errors.New("unexpected runBatch failure")
+			return
+		}
+		done <- nil
+	}()
+	for range 3 {
+		<-wake
+		clock.advance(5 * time.Millisecond) // queue wait, must NOT bill MAIN
+		onMain.Store(true)
+		d.drain(true)
+		onMain.Store(false)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	st := d.stats()
+	if st.CrossThread != 3 || st.BatchDispatches != 3 || st.BatchedOps != 6 {
+		t.Fatalf("batch stats = %+v, want CrossThread=3 BatchDispatches=3 BatchedOps=6", st)
+	}
+	if got := time.Duration(st.CallbackNanos); got != 12*time.Millisecond {
+		t.Fatalf("CallbackNanos = %v, want 12ms", got)
+	}
+	if got := time.Duration(st.CallerWallNanos - st.CallbackNanos); got != 15*time.Millisecond {
+		t.Fatalf("caller wait = %v, want 15ms", got)
+	}
+
+	// Standalone batched work alone must not mark a refresh dirty.
+	clock.advance(period)
+	monA.Vsync(clock.now(), period)
+	if got := len(monA.Snapshot().Frames); got != 0 {
+		t.Fatalf("standalone batched work presented %d frames, want 0", got)
+	}
+
+	// Run a 4 ms batch on A and a 7 ms batch on B, plus 1 ms dirty batch on each,
+	// verifying exact per-surface attribution without cross-talk.
+	runSimple := func(g *textWaitGate, op textOpKind, ops int, perOp time.Duration) {
+		ch := make(chan error, 1)
+		go func() {
+			n, err := d.runBatch(g, op, 2*time.Second, ops, ops, 0, func(start, limit int) textBatchSlice {
+				return textBatchSlice{step: func(int) { clock.advance(perOp) }}
+			})
+			if n != ops || err != nil {
+				ch <- errors.New("batch failed")
+				return
+			}
+			ch <- nil
+		}()
+		<-wake
+		onMain.Store(true)
+		d.drain(true)
+		onMain.Store(false)
+		if err := <-ch; err != nil {
+			t.Fatal(err)
+		}
+	}
+	runSimple(&gateA, textOpLayout, 2, 2*time.Millisecond)
+	runSimple(&gateB, textOpLayout, 1, 7*time.Millisecond)
+
+	// Enclosed batch on A inside beginInterval must NOT double-count.
+	endA := pwA.beginInterval(true)
+	clock.advance(1 * time.Millisecond)
+	onMain.Store(true)
+	if n, err := d.runBatch(&gateA, textOpMeasure, 0, 2, 2, 0, func(start, limit int) textBatchSlice {
+		return textBatchSlice{step: func(int) { clock.advance(3 * time.Millisecond) }}
+	}); n != 2 || err != nil {
+		t.Fatalf("enclosed inline runBatch = (%d, %v)", n, err)
+	}
+	onMain.Store(false)
+	endA()
+
+	endB := pwB.beginInterval(true)
+	clock.advance(1 * time.Millisecond)
+	endB()
+
+	clock.advance(period)
+	monA.Vsync(clock.now(), period)
+	monB.Vsync(clock.now(), period)
+
+	snapA := monA.Snapshot()
+	snapB := monB.Snapshot()
+	// A: 4ms standalone + (1ms + 6ms enclosed) = 11ms (NOT 11+6=17ms).
+	if len(snapA.Frames) != 1 || snapA.Frames[0] != 11*time.Millisecond {
+		t.Fatalf("surface A frames = %v, want [11ms]", snapA.Frames)
+	}
+	// B: 7ms standalone + 1ms dirty = 8ms.
+	if len(snapB.Frames) != 1 || snapB.Frames[0] != 8*time.Millisecond {
+		t.Fatalf("surface B frames = %v, want [8ms]", snapB.Frames)
+	}
+}

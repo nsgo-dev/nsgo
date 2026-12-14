@@ -47,6 +47,32 @@ func (c *MeasureCache) Len() int {
 	return len(c.now) + len(c.old)
 }
 
+// Has reports whether the cache already holds a measurement for (text, width).
+func (c *MeasureCache) Has(text uint64, width driver.Points) bool {
+	k := measureKey{text: text}
+	if width.IsAuto() {
+		k.auto = true
+	} else {
+		k.width = float32(width)
+	}
+	if _, ok := c.now[k]; ok {
+		return true
+	}
+	_, ok := c.old[k]
+	return ok
+}
+
+// Put stores a precomputed measurement for (text, width).
+func (c *MeasureCache) Put(text uint64, width driver.Points, size driver.Size) {
+	k := measureKey{text: text}
+	if width.IsAuto() {
+		k.auto = true
+	} else {
+		k.width = float32(width)
+	}
+	c.put(k, size)
+}
+
 // Size returns what p, prepared from a text of layout hash text, measures
 // wrapped at width.
 func (c *MeasureCache) Size(text uint64, p driver.PreparedText, width driver.Points) driver.Size {

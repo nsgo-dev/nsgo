@@ -451,6 +451,7 @@ func (t *Tree) commitRound() {
 	}
 	t.checkPointerLock()
 	t.makeCommanded()
+	t.batchLayoutTexts(t.view)
 	t.emit(t.view)
 	t.syncPaced()
 	for _, n := range t.transits {
@@ -587,6 +588,7 @@ func (t *Tree) commitFastTexts() bool {
 		}
 	}
 	// All fast texts measured as before: emit directly and clear dirty/resolve marks.
+	t.batchLayoutFastTexts(t.fastTexts)
 	for _, n := range t.fastTexts {
 		n.unresolved = false
 		n.dirty = false

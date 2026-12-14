@@ -751,26 +751,200 @@ func (p *preparedText) Measure(maxWidth driver.Points) driver.Size {
 	return size
 }
 
-// Layout implements core.PreparedText.
-func (p *preparedText) Layout(size driver.Size) driver.TextLayout {
+// layoutLocked builds a textLayout at size on the GTK main thread (windowed)
+// or under headlessPangoMu (windowless).
+func (p *preparedText) layoutLocked(size driver.Size) *textLayout {
+	src := p.textSource
+	src.spans = append([]driver.TextSpan(nil), p.spans...)
+	l := &textLayout{textSource: src, w: p.w, width: size.Width}
+	// Measure once at the final width so layout and drawing agree on height.
+	measured := p.measureLocked(size.Width)
+	l.height = measured.Height
+	p.placeBackgrounds(l)
+	p.placeDecorations(l)
+	p.placeAttachments(l)
+	p.placeLines(l)
+	p.placeRuns(l)
+	return l
+}
+
+// emptyLayout constructs a valid unpopulated textLayout matching the fallback
+// Layout returns when a windowed surface closes or times out before execution.
+func (p *preparedText) emptyLayout(size driver.Size) *textLayout {
 	src := p.textSource
 	src.spans = append([]driver.TextSpan(nil), p.spans...)
 	w := p.w
 	l := &textLayout{textSource: src, w: w, width: size.Width}
-	w.runPangoOp(textOpLayout, func() {
-		// Measure once at the final width so layout and drawing agree on height.
-		measured := p.measureLocked(size.Width)
-		l.height = measured.Height
-		p.placeBackgrounds(l)
-		p.placeDecorations(l)
-		p.placeAttachments(l)
-		p.placeLines(l)
-		p.placeRuns(l)
-	})
+	l.carets.SetDetached(func() driver.CaretLayout { return l.caretLines(w) })
+	return l
+}
+
+// Layout implements core.PreparedText.
+func (p *preparedText) Layout(size driver.Size) driver.TextLayout {
+	w := p.w
+	var l *textLayout
+	if !w.runPangoOp(textOpLayout, func() {
+		l = p.layoutLocked(size)
+	}) || l == nil {
+		return p.emptyLayout(size)
+	}
 	// Detached: caretLines waits for the GTK main thread, which asks for
 	// these lines itself while it draws a selection.
 	l.carets.SetDetached(func() driver.CaretLayout { return l.caretLines(w) })
 	return l
+}
+
+var _ driver.TextBatcher = (*window)(nil)
+
+// MeasureBatch implements driver.TextBatcher by coalescing independent Pango
+// measurements into bounded GTK main-thread dispatch slices (or one lock
+// acquisition in windowless mode), preserving thread affinity, cancellation,
+// wait-pump reentrancy, and per-surface MAIN work attribution.
+func (w *window) MeasureBatch(reqs []driver.TextMeasureRequest) ([]driver.Size, int) {
+	if len(reqs) == 0 {
+		return nil, 0
+	}
+	out := make([]driver.Size, len(reqs))
+	pending := make([]int, 0, len(reqs))
+	for i, req := range reqs {
+		p, ok := req.Prepared.(*preparedText)
+		if !ok || p == nil || p.w != w {
+			if req.Prepared != nil {
+				out[i] = req.Prepared.Measure(req.MaxWidth)
+			}
+			continue
+		}
+		limit := p.pangoWidth(req.MaxWidth, false)
+		if p.hasMeasured && p.lastLimit == limit {
+			size := pangoMeasuredSize(p.lastW, p.lastH, req.MaxWidth, limit)
+			p.width, p.height = size.Width, size.Height
+			out[i] = size
+			continue
+		}
+		pending = append(pending, i)
+	}
+	if len(pending) == 0 {
+		return out, len(reqs)
+	}
+	if w == nil || !w.windowed {
+		headlessPangoMu.Lock()
+		for _, idx := range pending {
+			p := reqs[idx].Prepared.(*preparedText)
+			size := p.measureLocked(reqs[idx].MaxWidth)
+			p.width, p.height = size.Width, size.Height
+			out[idx] = size
+		}
+		headlessPangoMu.Unlock()
+		return out, len(reqs)
+	}
+
+	completedPending, _ := pangoDispatcher.runBatch(
+		&w.textGate,
+		textOpMeasure,
+		pangoDispatchTimeout,
+		len(pending),
+		pangoBatchMaxOps,
+		pangoBatchTimeBudget,
+		func(start, limit int) textBatchSlice {
+			buf := make([]driver.Size, limit)
+			return textBatchSlice{
+				step: func(i int) {
+					idx := pending[i]
+					p := reqs[idx].Prepared.(*preparedText)
+					buf[i-start] = p.measureLocked(reqs[idx].MaxWidth)
+				},
+				commit: func(ran int) {
+					for j := range ran {
+						idx := pending[start+j]
+						p := reqs[idx].Prepared.(*preparedText)
+						sz := buf[j]
+						p.width, p.height = sz.Width, sz.Height
+						out[idx] = sz
+					}
+				},
+			}
+		},
+	)
+	if completedPending == len(pending) {
+		return out, len(reqs)
+	}
+	return out, pending[completedPending]
+}
+
+// LayoutBatch implements driver.TextBatcher by coalescing independent Pango
+// text layouts into bounded GTK main-thread dispatch slices (or one lock
+// acquisition in windowless mode), preserving thread affinity, cancellation,
+// ownership, wait-pump reentrancy, and per-surface MAIN work attribution.
+func (w *window) LayoutBatch(reqs []driver.TextLayoutRequest) []driver.TextLayout {
+	if len(reqs) == 0 {
+		return nil
+	}
+	out := make([]driver.TextLayout, len(reqs))
+	pending := make([]int, 0, len(reqs))
+	for i, req := range reqs {
+		p, ok := req.Prepared.(*preparedText)
+		if !ok || p == nil || p.w != w {
+			if req.Prepared != nil {
+				out[i] = req.Prepared.Layout(req.Size)
+			}
+			continue
+		}
+		pending = append(pending, i)
+	}
+	if len(pending) == 0 {
+		return out
+	}
+	if w == nil || !w.windowed {
+		headlessPangoMu.Lock()
+		for _, idx := range pending {
+			p := reqs[idx].Prepared.(*preparedText)
+			l := p.layoutLocked(reqs[idx].Size)
+			l.carets.SetDetached(func() driver.CaretLayout { return l.caretLines(w) })
+			out[idx] = l
+		}
+		headlessPangoMu.Unlock()
+		return out
+	}
+
+	completedPending, _ := pangoDispatcher.runBatch(
+		&w.textGate,
+		textOpLayout,
+		pangoDispatchTimeout,
+		len(pending),
+		pangoBatchMaxOps,
+		pangoBatchTimeBudget,
+		func(start, limit int) textBatchSlice {
+			buf := make([]*textLayout, limit)
+			return textBatchSlice{
+				step: func(i int) {
+					idx := pending[i]
+					p := reqs[idx].Prepared.(*preparedText)
+					buf[i-start] = p.layoutLocked(reqs[idx].Size)
+				},
+				commit: func(ran int) {
+					for j := range ran {
+						idx := pending[start+j]
+						l := buf[j]
+						l.carets.SetDetached(func() driver.CaretLayout { return l.caretLines(w) })
+						out[idx] = l
+					}
+				},
+				discard: func(ran int) {
+					for j := range ran {
+						if buf[j] != nil {
+							buf[j].Release()
+						}
+					}
+				},
+			}
+		},
+	)
+	for i := completedPending; i < len(pending); i++ {
+		idx := pending[i]
+		p := reqs[idx].Prepared.(*preparedText)
+		out[idx] = p.emptyLayout(reqs[idx].Size)
+	}
+	return out
 }
 
 // pangoDecorated reports whether Pango itself draws any underline or

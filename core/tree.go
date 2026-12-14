@@ -51,6 +51,7 @@ type Tree struct {
 	menuOrder    uint64
 	rt           *runtime
 	text         driver.TextEngine
+	textBatcher  driver.TextBatcher
 	nodes        []*node // index is NodeID; 0 is unused
 	free         []NodeID
 	nodesCreated uint64 // monotonic count of native view nodes allocated
@@ -1062,6 +1063,9 @@ func (t *Tree) resetMeasureCache() {
 // newTree returns an empty tree under root, numbered id, which becomes the graph's first unless one is.
 func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: coretext.NewMeasureCache(), ratio: 1}
+	if tb, ok := unwrapPlatform(text).(driver.TextBatcher); ok {
+		t.textBatcher = tb
+	}
 	t.anim.t = t
 	if root.rt.tree != nil {
 		root.surf = t

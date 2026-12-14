@@ -260,6 +260,9 @@ func (t *Tree) relayoutBoundaries() bool {
 			continue
 		}
 		syncScrollAxes(b)
+		if bs := b.unroundedLayout().Size; bs.Width > 0 {
+			t.batchMeasureTexts(b, Size{Width: Points(bs.Width), Height: Points(bs.Height)}, true)
+		}
 		if !layout.Relayout(b) {
 			if p := b.nativeParent(); p != nil {
 				t.markLayout(p)
@@ -682,6 +685,7 @@ func (t *Tree) layoutRoot(root *node, space Size, fill bool) {
 		root.invalidateLayout()
 	}
 	syncScrollAxes(root)
+	t.batchMeasureTexts(root, space, fill)
 	layout.Compute(root, layout.Size[layout.AvailableSpace]{
 		Width:  layout.Definite(float32(space.Width)),
 		Height: layout.Definite(float32(space.Height)),
