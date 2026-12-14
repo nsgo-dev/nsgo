@@ -41,13 +41,17 @@ func CheckHTTP(t *testing.T, get func(ctx context.Context, url string, header im
 			w.Header().Set("ETag", `"v1"`)
 			w.Header().Add("Cache-Control", "max-age=60")
 			w.Header().Set("Content-Type", "text/plain")
-			w.Write([]byte(r.Header.Get("If-None-Match") + " png"))
+			w.Write([]byte(r.Header.Get("If-None-Match") + "|" + r.Header.Get("Authorization") + "|" + r.Header.Get("X-Custom") + " png"))
 		}
 	}))
 	defer srv.Close()
 
-	resp, err := get(context.Background(), srv.URL+"/a.png?x=1", imageload.Header{"If-None-Match": {`"v0"`}}, nil)
-	if err != nil || resp.Status != 200 || string(resp.Body) != `"v0" png` || resp.Header.Get("Etag") != `"v1"` ||
+	resp, err := get(context.Background(), srv.URL+"/a.png?x=1", imageload.Header{
+		"If-None-Match": {`"v0"`},
+		"Authorization": {"Bearer secret"},
+		"X-Custom":      {"alpha"},
+	}, nil)
+	if err != nil || resp.Status != 200 || string(resp.Body) != `"v0"|Bearer secret|alpha png` || resp.Header.Get("Etag") != `"v1"` ||
 		resp.Header.Get("cache-control") != "max-age=60" {
 		t.Fatalf("get = %+v, %v", resp, err)
 	}
@@ -106,11 +110,17 @@ func CheckHTTP(t *testing.T, get func(ctx context.Context, url string, header im
 // buffering oversized 3xx redirect bodies.
 func CheckHTTPNoRedirect(t *testing.T, getNoRedirect func(ctx context.Context, url string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error)) {
 	t.Helper()
-	var targetHits atomic.Int32
+	var (
+		targetHits atomic.Int32
+		seenAuth   atomic.Value
+		seenCustom atomic.Value
+	)
 	oversizedBody := bytes.Repeat([]byte("R"), 64<<10)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/redirect":
+			seenAuth.Store(r.Header.Get("Authorization"))
+			seenCustom.Store(r.Header.Get("X-Custom"))
 			http.Redirect(w, r, "/target", http.StatusFound)
 		case "/redirect-big":
 			w.Header().Set("Location", "/target")
@@ -123,12 +133,21 @@ func CheckHTTPNoRedirect(t *testing.T, getNoRedirect func(ctx context.Context, u
 	}))
 	defer srv.Close()
 
-	resp, err := getNoRedirect(context.Background(), srv.URL+"/redirect", imageload.Header{}, nil)
+	resp, err := getNoRedirect(context.Background(), srv.URL+"/redirect", imageload.Header{
+		"Authorization": {"Bearer hop-token"},
+		"X-Custom":      {"hop-val"},
+	}, nil)
 	if err != nil {
 		t.Fatalf("getNoRedirect: %v", err)
 	}
 	if resp.Status != http.StatusFound || resp.Header.Get("Location") != "/target" {
 		t.Fatalf("getNoRedirect = status %d location %q, want 302 /target", resp.Status, resp.Header.Get("Location"))
+	}
+	if gotAuth, _ := seenAuth.Load().(string); gotAuth != "Bearer hop-token" {
+		t.Fatalf("getNoRedirect forwarded Authorization = %q, want %q", gotAuth, "Bearer hop-token")
+	}
+	if gotCustom, _ := seenCustom.Load().(string); gotCustom != "hop-val" {
+		t.Fatalf("getNoRedirect forwarded X-Custom = %q, want %q", gotCustom, "hop-val")
 	}
 
 	// Oversized 302 body exceeding DownloadLimit must be skipped, not buffered.

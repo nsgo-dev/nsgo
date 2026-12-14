@@ -8,16 +8,29 @@ import (
 )
 
 func TestMediaRecordsKeepSourcesAndSnapshots(t *testing.T) {
-	source := core.ImageSource{Data: []byte{1, 2}, Variants: map[float32]string{2: "double"}}
-	placeholder := core.ImageSource{URI: "placeholder", Variants: map[float32]string{2: "placeholder-double"}}
+	source := core.ImageSource{
+		URI:      "https://cdn.example/a.png",
+		Headers:  map[string]string{"authorization": "Bearer 1", "Host": "evil.invalid"},
+		Data:     []byte{1, 2},
+		Variants: map[float32]string{2: "double"},
+	}
+	placeholder := core.ImageSource{
+		URI:      "https://cdn.example/p.png",
+		Headers:  map[string]string{"x-ph": "v"},
+		Variants: map[float32]string{2: "placeholder-double"},
+	}
 	image := imageConfig(driver.ImageConfig{Source: source, Placeholder: placeholder})
 	if !image.Source.Same(source) || !image.Placeholder.Same(placeholder) {
 		t.Fatal("recording the image changed its source identity")
 	}
 	source.Variants[2] = "changed"
+	source.Headers["authorization"] = "changed"
 	placeholder.Variants[2] = "changed"
-	if image.Source.Variants[2] != "double" || image.Placeholder.Variants[2] != "placeholder-double" {
-		t.Fatal("the image record shares its source variant maps")
+	placeholder.Headers["x-ph"] = "changed"
+	if image.Source.Variants[2] != "double" || image.Placeholder.Variants[2] != "placeholder-double" ||
+		image.Source.Headers["Authorization"] != "Bearer 1" || image.Source.Headers["Host"] != "" ||
+		image.Placeholder.Headers["X-Ph"] != "v" {
+		t.Fatal("the image record shares or failed to normalize its source maps")
 	}
 	changed := image
 	changed.Sampling = core.ImageSamplingNearest

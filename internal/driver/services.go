@@ -850,6 +850,9 @@ func (m MenuIcon) Clone() MenuIcon {
 	if len(m.Source.Variants) > 0 {
 		out.Source.Variants = maps.Clone(m.Source.Variants)
 	}
+	if len(m.Source.Headers) > 0 {
+		out.Source.Headers = NormalizeImageHeaders(m.Source.Headers)
+	}
 	return out
 }
 

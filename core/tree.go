@@ -503,6 +503,14 @@ func (n *node) ownExtra() *nodeExtra {
 func (n *node) hasFlag(f nodeFlags) bool { return n.flags&f != 0 }
 
 func (n *node) setBase(t *Tree, s *Style) {
+	if s.CursorImage != nil && (len(s.CursorImage.Image.Headers) > 0 || len(s.CursorImage.Image2x.Headers) > 0) {
+		cp := *s
+		ci := *s.CursorImage
+		ci.Image = cloneImageSource(ci.Image)
+		ci.Image2x = cloneImageSource(ci.Image2x)
+		cp.CursorImage = &ci
+		s = &cp
+	}
 	n.flags &^= flagBaseOwned
 	n.base = t.internStyle(s)
 }

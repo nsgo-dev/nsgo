@@ -2,6 +2,7 @@ package imageload
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -379,5 +380,51 @@ func TestDiskCacheAgeOverflow(t *testing.T) {
 	e.header.Set("Age", "120, 10")
 	if e.fresh(stored) {
 		t.Fatal("list-based Age=120, 10 should use first member 120")
+	}
+}
+
+func TestDiskCacheHeaderIsolationRevalidationAndSensitiveBypass(t *testing.T) {
+	ctx := context.Background()
+	var ver atomic.Int32
+	ver.Store(1)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		tenant := r.Header.Get("X-Tenant")
+		etag := fmt.Sprintf(`"%s-v%d"`, tenant, ver.Load())
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "max-age=0")
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Write([]byte(tenant + ":" + r.Header.Get("Authorization")))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dc := newDiskCache(dir, 1<<20)
+
+	// Populate isolated non-sensitive entries and revalidate with 304 while preserving headers.
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"X-Tenant": "one"}, nil); err != nil || string(b) != "one:" {
+		t.Fatalf("first fetch = %q, %v", b, err)
+	}
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"X-Tenant": "two"}, nil); err != nil || string(b) != "two:" {
+		t.Fatalf("second fetch = %q, %v", b, err)
+	}
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"X-Tenant": "one"}, nil); err != nil || string(b) != "one:" {
+		t.Fatalf("304 revalidation = %q, %v", b, err)
+	}
+
+	// Sensitive header fetches bypass disk read and write cleanly.
+	hitsBefore := hits.Load()
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"Authorization": "Bearer s1"}, nil); err != nil || string(b) != ":Bearer s1" {
+		t.Fatalf("sensitive fetch 1 = %q, %v", b, err)
+	}
+	if b, err := dc.fetchWithHeaders(ctx, srv.URL+"/r.png", map[string]string{"Authorization": "Bearer s1"}, nil); err != nil || string(b) != ":Bearer s1" {
+		t.Fatalf("sensitive fetch 2 = %q, %v", b, err)
+	}
+	if hits.Load()-hitsBefore != 2 {
+		t.Fatalf("sensitive fetches hit disk cache (hits=%d, want 2)", hits.Load()-hitsBefore)
 	}
 }

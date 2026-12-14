@@ -2409,7 +2409,7 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 }
 
 func sameSource(a, b driver.ImageSource) bool {
-	return a.URI == b.URI && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
+	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
 		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 

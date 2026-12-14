@@ -36,6 +36,7 @@ core.Image{Source: core.ImageSource{
 ```
 
 - `Placeholder` 在加载时显示，`FadeDuration` 让图片淡入。
+- `ImageSource.Headers` 在 Apple 平台、Windows、Linux 和 Android 上为 HTTP(S) 图片附带请求头（如 `Authorization`、`Cookie`、`Referer`）；挂载时拷贝并规范化，按请求头隔离缓存、跨源重定向时剥离自定义头，且含敏感头时绕过共享磁盘缓存。Web、鸿蒙和小程序忽略 `Headers`。
 - `OnLoad` 和 `OnError` 跟踪加载结果。
 - `cx.PrefetchImage` 预先下载；`cx.ImageSize` 不显示就读取尺寸。
 - `cx.SetImageCacheLimit` 设置内存缓存，默认 32 MiB。

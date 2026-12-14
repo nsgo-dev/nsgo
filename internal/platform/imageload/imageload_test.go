@@ -1095,3 +1095,305 @@ func TestConcurrentCheckedLoadsDeduplicateAndEnforcePerWaiterPolicy(t *testing.T
 		}
 	})
 }
+
+func TestLoadHeadersCacheIsolationAndPin(t *testing.T) {
+	isolatedCache(t)
+	var hits atomic.Int32
+	var seenHeaders []http.Header
+	var muHdr sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		muHdr.Lock()
+		seenHeaders = append(seenHeaders, r.Header.Clone())
+		muHdr.Unlock()
+		auth := r.Header.Get("Authorization")
+		custom := r.Header.Get("X-Custom")
+		w.Write([]byte(auth + "|" + custom))
+	}))
+	defer srv.Close()
+
+	urlA := srv.URL + "/item.png"
+	src1 := driver.ImageSource{URI: urlA, Headers: map[string]string{
+		"authorization": "Bearer token-1",
+		"x-custom":      "alpha",
+		"Host":          "spoofed.invalid",
+		"Bad\nName":     "ignored",
+	}}
+	got, err := Load(context.Background(), src1, nil)
+	if err != nil || string(got) != "Bearer token-1|alpha" {
+		t.Fatalf("Load(src1) = %q, %v", got, err)
+	}
+
+	// Same normalized header under different case hits memory cache.
+	src1Upper := driver.ImageSource{URI: urlA, Headers: map[string]string{"Authorization": " Bearer token-1 ", "X-CUSTOM": "alpha"}}
+	got, err = Load(context.Background(), src1Upper, nil)
+	if err != nil || string(got) != "Bearer token-1|alpha" || hits.Load() != 1 {
+		t.Fatalf("normalized hit = %q, %v (hits=%d)", got, err, hits.Load())
+	}
+
+	// Different Authorization value or missing headers must not reuse cached entry.
+	src2 := driver.ImageSource{URI: urlA, Headers: map[string]string{"Authorization": "Bearer token-2"}}
+	got, err = Load(context.Background(), src2, nil)
+	if err != nil || string(got) != "Bearer token-2|" || hits.Load() != 2 {
+		t.Fatalf("Load(src2) = %q, %v (hits=%d)", got, err, hits.Load())
+	}
+	got, err = Load(context.Background(), driver.ImageSource{URI: urlA}, nil)
+	if err != nil || string(got) != "|" || hits.Load() != 3 {
+		t.Fatalf("Load(plain) = %q, %v (hits=%d)", got, err, hits.Load())
+	}
+
+	// Wire check: spoofed Host / invalid names were dropped.
+	muHdr.Lock()
+	h0 := seenHeaders[0]
+	muHdr.Unlock()
+	if h0.Get("Authorization") != "Bearer token-1" || h0.Get("X-Custom") != "alpha" || h0.Get("Host") != "" {
+		t.Fatalf("wire headers = %v", h0)
+	}
+
+	// Keep with ImageSource.Key() pins src1 across SetCacheLimit(0), while src2 is evicted.
+	owner := new(int)
+	Keep(owner, src1.Key())
+	SetCacheLimit(0)
+	defer SetCacheLimit(driver.DefaultImageCacheLimit)
+	if _, err := Load(context.Background(), src1, nil); err != nil || hits.Load() != 3 {
+		t.Fatalf("pinned Load(src1) refetched (%d) or failed: %v", hits.Load(), err)
+	}
+	if _, err := Load(context.Background(), src2, nil); err != nil || hits.Load() != 4 {
+		t.Fatalf("unpinned Load(src2) should have been evicted (hits=%d, err=%v)", hits.Load(), err)
+	}
+	ReleaseOwner(owner)
+
+	// Checked sources also isolate memory cache by headers.
+	checkedSrc1 := src1
+	checkedSrc2 := src2
+	allow := func(string) error { return nil }
+	driver.SetImageSourceCheck(&checkedSrc1, allow)
+	driver.SetImageSourceCheck(&checkedSrc2, allow)
+	if _, err := Load(context.Background(), checkedSrc1, nil); err != nil {
+		t.Fatalf("checkedSrc1 err = %v", err)
+	}
+	if d, err := Load(context.Background(), checkedSrc2, nil); err != nil || string(d) != "Bearer token-2|" {
+		t.Fatalf("checkedSrc2 = %q, %v", d, err)
+	}
+
+	// Concurrent in-flight requests for the same URI with different headers do not share one fetch.
+	beforeConcurrent := hits.Load()
+	gate := make(chan struct{})
+	srvBlock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-gate
+		w.Write([]byte(r.Header.Get("X-Variant")))
+	}))
+	defer srvBlock.Close()
+	var wg sync.WaitGroup
+	var g1, g2 []byte
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		g1, _ = Load(context.Background(), driver.ImageSource{URI: srvBlock.URL + "/x.png", Headers: map[string]string{"X-Variant": "one"}}, nil)
+	}()
+	go func() {
+		defer wg.Done()
+		g2, _ = Load(context.Background(), driver.ImageSource{URI: srvBlock.URL + "/x.png", Headers: map[string]string{"X-Variant": "two"}}, nil)
+	}()
+	time.Sleep(40 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+	if hits.Load()-beforeConcurrent != 2 || string(g1) != "one" || string(g2) != "two" {
+		t.Fatalf("concurrent distinct headers: hits=%d g1=%q g2=%q", hits.Load()-beforeConcurrent, g1, g2)
+	}
+}
+
+func TestLoadHeadersCrossOriginRedirectStripsCustomHeaders(t *testing.T) {
+	type captured struct {
+		path, auth, cookie, referer, custom string
+	}
+	var originBLog, originALog []captured
+	var muLog sync.Mutex
+	var originAURL, originBURL string
+
+	originB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		muLog.Lock()
+		originBLog = append(originBLog, captured{
+			path:    r.URL.Path,
+			auth:    r.Header.Get("Authorization"),
+			cookie:  r.Header.Get("Cookie"),
+			referer: r.Header.Get("Referer"),
+			custom:  r.Header.Get("X-Custom"),
+		})
+		muLog.Unlock()
+		switch r.URL.Path {
+		case "/cross-final":
+			w.Write([]byte("cross-ok"))
+		case "/bounce-back":
+			http.Redirect(w, r, originAURL+"/landed-after-cross", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer originB.Close()
+	originBURL = originB.URL
+
+	originA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		muLog.Lock()
+		originALog = append(originALog, captured{
+			path:    r.URL.Path,
+			auth:    r.Header.Get("Authorization"),
+			cookie:  r.Header.Get("Cookie"),
+			referer: r.Header.Get("Referer"),
+			custom:  r.Header.Get("X-Custom"),
+		})
+		muLog.Unlock()
+		switch r.URL.Path {
+		case "/same-origin":
+			http.Redirect(w, r, "/same-final", http.StatusFound)
+		case "/same-final":
+			w.Write([]byte(r.Header.Get("Authorization") + "|" + r.Header.Get("X-Custom")))
+		case "/to-cross":
+			http.Redirect(w, r, originBURL+"/cross-final", http.StatusFound)
+		case "/to-bounce":
+			http.Redirect(w, r, originBURL+"/bounce-back", http.StatusFound)
+		case "/landed-after-cross":
+			w.Write([]byte("bounced:" + r.Header.Get("Authorization")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer originA.Close()
+	originAURL = originA.URL
+
+	hdrs := map[string]string{
+		"Authorization": "Bearer super-secret",
+		"Cookie":        "session=xyz",
+		"Referer":       originAURL + "/page",
+		"X-Custom":      "tag",
+	}
+
+	for _, restricted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restricted=%v", restricted), func(t *testing.T) {
+			isolatedCache(t)
+			muLog.Lock()
+			originALog, originBLog = nil, nil
+			muLog.Unlock()
+
+			makeSrc := func(path string) driver.ImageSource {
+				s := driver.ImageSource{URI: originAURL + path, Headers: hdrs}
+				if restricted {
+					driver.SetImageSourceCheck(&s, func(string) error { return nil })
+				}
+				return s
+			}
+
+			// Same-origin redirect retains headers.
+			if data, err := Load(context.Background(), makeSrc("/same-origin"), nil); err != nil || string(data) != "Bearer super-secret|tag" {
+				t.Fatalf("same-origin redirect = %q, %v", data, err)
+			}
+			// Cross-origin redirect drops all custom headers on originB.
+			if data, err := Load(context.Background(), makeSrc("/to-cross"), nil); err != nil || string(data) != "cross-ok" {
+				t.Fatalf("cross-origin redirect = %q, %v", data, err)
+			}
+			// Bounce back originA -> originB -> originA never re-attaches custom headers.
+			if data, err := Load(context.Background(), makeSrc("/to-bounce"), nil); err != nil || string(data) != "bounced:" {
+				t.Fatalf("bounce-back redirect = %q, %v", data, err)
+			}
+
+			muLog.Lock()
+			bHits := slices.Clone(originBLog)
+			aHits := slices.Clone(originALog)
+			muLog.Unlock()
+			if len(bHits) != 2 {
+				t.Fatalf("originB hits = %d, want 2: %+v", len(bHits), bHits)
+			}
+			for _, h := range bHits {
+				if h.auth != "" || h.cookie != "" || h.referer != "" || h.custom != "" {
+					t.Fatalf("originB received leaked headers on %s: %+v", h.path, h)
+				}
+			}
+			for _, h := range aHits {
+				if h.path == "/landed-after-cross" && (h.auth != "" || h.cookie != "" || h.referer != "" || h.custom != "") {
+					t.Fatalf("bounce-back re-sent custom headers on %s: %+v", h.path, h)
+				}
+			}
+		})
+	}
+
+	// Custom headers fail closed when HTTPNoRedirect is missing.
+	isolatedCache(t)
+	savedNoRedirect := HTTPNoRedirect
+	HTTPNoRedirect = nil
+	defer func() { HTTPNoRedirect = savedNoRedirect }()
+	if _, err := Load(context.Background(), driver.ImageSource{URI: originAURL + "/same-final", Headers: hdrs}, nil); !errors.Is(err, errNoRedirectControl) {
+		t.Fatalf("nil HTTPNoRedirect with Headers = %v, want %v", err, errNoRedirectControl)
+	}
+}
+
+func TestLoadSensitiveHeadersBypassDiskCacheAndIsolatePublicHeaders(t *testing.T) {
+	isolatedCache(t)
+	dir := t.TempDir()
+	prev := disk.Swap(newDiskCache(filepath.Join(dir, "images"), 1<<20))
+	defer disk.Store(prev)
+
+	var bodyVer atomic.Int32
+	bodyVer.Store(1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=3600")
+		w.Write([]byte(fmt.Sprintf("v%d:%s:%s:%s", bodyVer.Load(), r.Header.Get("Authorization"), r.Header.Get("Cookie"), r.Header.Get("X-Tenant"))))
+	}))
+	defer srv.Close()
+
+	// Sensitive headers never write to disk and never read an existing public disk entry.
+	for _, hdr := range []map[string]string{
+		{"Authorization": "Bearer secret-jwt"},
+		{"Cookie": "sid=secret-cookie"},
+		{"X-Api-Key": "secret-key"},
+	} {
+		if _, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/priv.png", Headers: hdr}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "images")); len(entries) != 0 {
+		t.Fatalf("sensitive headers wrote %d disk cache files, want 0", len(entries))
+	}
+
+	// Populate public disk cache for the same URL without headers, then verify sensitive request ignores it.
+	if got, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/shared.png"}, nil); err != nil || string(got) != "v1:::" {
+		t.Fatalf("public load = %q, %v", got, err)
+	}
+	bodyVer.Store(2)
+	mu.Lock()
+	cache.trim()
+	mu.Unlock()
+	if got, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/shared.png", Headers: map[string]string{"Authorization": "Bearer priv"}}, nil); err != nil || string(got) != "v2:Bearer priv::" {
+		t.Fatalf("authenticated load reused public disk cache: %q, %v", got, err)
+	}
+
+	// Non-sensitive custom headers use isolated disk cache entries without storing plaintext header values.
+	if got, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/tenant.png", Headers: map[string]string{"X-Tenant": "acme-tenant"}}, nil); err != nil || string(got) != "v2:::acme-tenant" {
+		t.Fatalf("tenant acme load = %q, %v", got, err)
+	}
+	bodyVer.Store(3)
+	mu.Lock()
+	cache.trim()
+	mu.Unlock()
+	// Different non-sensitive header misses acme entry and gets v3.
+	if got, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/tenant.png", Headers: map[string]string{"X-Tenant": "beta-tenant"}}, nil); err != nil || string(got) != "v3:::beta-tenant" {
+		t.Fatalf("tenant beta load = %q, %v", got, err)
+	}
+	// Repeat acme header hits acme's disk cache entry after memory trim, and disk file never stores plaintext value.
+	if got, err := Load(context.Background(), driver.ImageSource{URI: srv.URL + "/tenant.png", Headers: map[string]string{"X-Tenant": "acme-tenant"}}, nil); err != nil || string(got) != "v2:::acme-tenant" {
+		t.Fatalf("tenant acme disk hit = %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "images"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ent := range entries {
+		raw, err := os.ReadFile(filepath.Join(dir, "images", ent.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, err := decodeEntry(raw); err == nil && strings.Contains(e.url, "acme-tenant") {
+			t.Fatalf("disk entry url leaked plaintext header value: %q", e.url)
+		}
+	}
+}

@@ -170,6 +170,8 @@ func session() objc.ID {
 		config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
 		config.Send(sel("setURLCache:"), objc.ID(0))
 		config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
+		config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
+		config.Send(sel("setHTTPShouldSetCookies:"), false)
 		config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
 		config.Send(sel("setTimeoutIntervalForResource:"), float64(imageload.HTTPResourceTimeout.Seconds()))
 		urlSession.id = objc.ID(Class("NSURLSession")).Send(

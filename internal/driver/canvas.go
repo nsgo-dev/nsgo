@@ -300,6 +300,9 @@ func (d *Drawing) addImage(img ImageSource) int32 {
 	if img.Empty() {
 		return 0
 	}
+	if len(img.Headers) > 0 {
+		img.Headers = NormalizeImageHeaders(img.Headers)
+	}
 	canvasImagesHook.CompareAndSwap(nil, &enableCanvasImagesFn)
 	if n := len(d.Images); n > 0 && sameDrawingImage(d.Images[n-1], img) {
 		return int32(n)
@@ -309,7 +312,7 @@ func (d *Drawing) addImage(img ImageSource) int32 {
 }
 
 func sameDrawingImage(a, b ImageSource) bool {
-	if a.URI != b.URI || a.Size != b.Size || a.Scales != b.Scales ||
+	if a.URI != b.URI || !SameImageHeaders(a.Headers, b.Headers) || a.Size != b.Size || a.Scales != b.Scales ||
 		len(a.Data) != len(b.Data) || (len(a.Data) > 0 && &a.Data[0] != &b.Data[0]) ||
 		a.Pixels != b.Pixels || a.Offscreen != b.Offscreen || a.Version != b.Version ||
 		a.ColorSpace != b.ColorSpace {

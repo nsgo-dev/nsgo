@@ -16,6 +16,7 @@ const decodedCacheMaxEntries = 256
 
 type decodedCacheKey struct {
 	uri      string
+	headers  string
 	version  uint64
 	mode     driver.ResizeMode
 	sampling driver.ImageSampling
@@ -72,8 +73,13 @@ func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
 	if r.blur > 0 {
 		return decodedCacheKey{}, false
 	}
+	var hdrKey string
+	if driver.HasSchemePrefix(src.URI, "http") || driver.HasSchemePrefix(src.URI, "https") {
+		hdrKey = driver.ImageHeadersKey(src.Headers)
+	}
 	key := decodedCacheKey{
 		uri:      src.URI,
+		headers:  hdrKey,
 		version:  src.Version,
 		sampling: r.sampling,
 		still:    r.still,

@@ -377,6 +377,18 @@ func TestMakeDecodedKey(t *testing.T) {
 	if kn1 == knStill {
 		t.Fatal("nearest still and animated requests must not collide in decoded cache")
 	}
+
+	httpSrc := driver.ImageSource{URI: "https://example.com/a.png"}
+	kNoHdr, _ := makeDecodedKey(httpSrc, baseReq)
+	kHdrA, _ := makeDecodedKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"authorization": "Bearer a"}}, baseReq)
+	kHdrASame, _ := makeDecodedKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"Authorization": " Bearer a "}}, baseReq)
+	kHdrB, _ := makeDecodedKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"Authorization": "Bearer b"}}, baseReq)
+	if kHdrA != kHdrASame {
+		t.Fatalf("equivalent normalized header keys differ: %+v vs %+v", kHdrA, kHdrASame)
+	}
+	if kNoHdr == kHdrA || kHdrA == kHdrB {
+		t.Fatalf("distinct headers collided in decoded cache: none=%+v a=%+v b=%+v", kNoHdr, kHdrA, kHdrB)
+	}
 }
 
 func TestDecodedImageCacheLRUEvictionAndLimit(t *testing.T) {

@@ -37,9 +37,10 @@ import (
 //     refreshes its headers, 4xx drops it, and a failed request or a 5xx
 //     serves it unless it said must-revalidate or no-cache.
 //
-// Entries are keyed by URL alone, since sources carry no request
-// headers. Each is one file named by a digest of its URL, written under
-// a temporary name and renamed, so readers on any goroutine or process
+// Entries are keyed by URL plus a SHA-256 digest of any normalized custom
+// request headers (never writing plaintext header values to disk); requests with
+// sensitive headers bypass the disk cache altogether. Each entry is one file
+// named by a digest of its key, written under a temporary name and renamed, so readers on any goroutine or process
 // see a whole entry or none; one that does not read back whole is a miss
 // and is deleted. The least recently used go first: a hit refreshes the
 // file's time at most every 10 minutes, and past the limit a scan
@@ -101,25 +102,59 @@ func (c *diskCache) path(url string) string {
 	return filepath.Join(c.dir, hex.EncodeToString(sum[:16]))
 }
 
+func diskCacheKey(url string, headers map[string]string) string {
+	if len(headers) == 0 {
+		return url
+	}
+	if hk := driver.ImageHeadersKey(headers); hk != "" {
+		return url + "\x00hdr:" + hk
+	}
+	return url
+}
+
 // fetch returns the bytes at url, from the cache when a fresh copy is
 // there, else from the network through the cache.
 func (c *diskCache) fetch(ctx context.Context, url string, progress Progress) ([]byte, error) {
-	e := c.read(url)
+	return c.fetchWithHeaders(ctx, url, nil, progress)
+}
+
+func (c *diskCache) fetchWithHeaders(ctx context.Context, url string, headers map[string]string, progress Progress) ([]byte, error) {
+	norm := driver.NormalizeImageHeaders(headers)
+	if shouldSkipDiskCache(norm) {
+		resp, hops, _, _, err := getWithHeadersAndRedirects(ctx, url, norm, nil, nil, progress)
+		if err != nil {
+			return nil, err
+		}
+		if resp.Status != 200 && resp.Status != 203 {
+			return nil, fmt.Errorf("imageload: %s: status %d", hops[len(hops)-1], resp.Status)
+		}
+		return resp.Body, nil
+	}
+	key := diskCacheKey(url, norm)
+	e := c.read(key)
 	now := c.now()
 	if e != nil && e.fresh(now) {
 		c.touch(e, now)
 		return e.body, nil
 	}
-	header := Header{}
+	condHeader := Header{}
 	if e != nil {
 		if tag := e.header.Get("Etag"); tag != "" {
-			header.Set("If-None-Match", tag)
+			condHeader.Set("If-None-Match", tag)
 		}
 		if lm := e.header.Get("Last-Modified"); lm != "" {
-			header.Set("If-Modified-Since", lm)
+			condHeader.Set("If-Modified-Since", lm)
 		}
 	}
-	resp, err := get(ctx, url, header, progress)
+	var (
+		resp *Response
+		err  error
+	)
+	if len(norm) > 0 {
+		resp, _, _, _, err = getWithHeadersAndRedirects(ctx, url, norm, condHeader, nil, progress)
+	} else {
+		resp, err = get(ctx, url, condHeader, progress)
+	}
 	if err != nil {
 		if e != nil && e.servesStale() && ctx.Err() == nil {
 			return e.body, nil
@@ -132,7 +167,7 @@ func (c *diskCache) fetch(ctx context.Context, url string, progress Progress) ([
 		fresh = e
 		delete(fresh.header, "Age")
 	case resp.Status == 200 || resp.Status == 203:
-		fresh = &cached{url: url, header: Header{}, body: resp.Body}
+		fresh = &cached{url: key, header: Header{}, body: resp.Body}
 	case resp.Status >= 500 && e != nil && e.servesStale():
 		return e.body, nil
 	default:

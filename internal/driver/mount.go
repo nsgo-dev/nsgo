@@ -1716,8 +1716,15 @@ const (
 
 // ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels), or a retained offscreen canvas drawing (Offscreen).
 type ImageSource struct {
-	URI  string
-	Data []byte
+	URI string
+	// Headers supplies HTTP request headers when loading an HTTP or HTTPS URI on
+	// Apple platforms, Windows, Linux and Android (ignored on the web, HarmonyOS
+	// and mini programs, and for non-HTTP sources). Field names are
+	// canonicalized, invalid or hop-by-hop headers are dropped, fields are copied
+	// when mounted or prepared, and custom headers are stripped across
+	// cross-origin redirects.
+	Headers map[string]string
+	Data    []byte
 	// Compressed, when set, holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4). Backends that draw images on the GPU upload it natively when the device supports Format; other backends and devices without Format decode level 0 to premultiplied RGBA once and cache it.
 	Compressed *CompressedImage
 	// Pixels, when set, is the image itself, premultiplied as image.RGBA is: nothing loads or decodes, and the view fires no load events and fades nothing in. The core copies it when the commit that carries a new Pixels or Version runs, so the app may write the next frame into the same buffer from then on, from its next RequestAnimationFrame callback for one. Without Size it measures its pixels in points. An Image's Source, a canvas's images and a Shader's Images take pixels; a Placeholder, which shows while a source loads, ignores them.
@@ -1795,6 +1802,11 @@ func (s ImageSource) Key() string {
 		key = fmt.Sprintf("data:%x", Sum256(s.Data))
 	default:
 		key = s.URI
+		if HasSchemePrefix(key, "http") || HasSchemePrefix(key, "https") {
+			if hk := ImageHeadersKey(s.Headers); hk != "" {
+				key = fmt.Sprintf("%s|hdr:%s", key, hk)
+			}
+		}
 	}
 	if key != "" {
 		if s.ColorSpace != ImageColorSpaceSRGB {
@@ -1832,7 +1844,7 @@ func (s ImageSource) Key() string {
 
 // Same reports whether s and o load the same image: inline data must be the same bytes, not equal ones, compressed images the same descriptor and backing slices, pixels the same buffer at the same Version, and offscreen canvases the same ID and Version.
 func (s ImageSource) Same(o ImageSource) bool {
-	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
+	return s.URI == o.URI && SameImageHeaders(s.Headers, o.Headers) && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
 		s.Pixels == o.Pixels && s.Frozen == o.Frozen && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
 		s.ColorSpace == o.ColorSpace && maps.Equal(s.Variants, o.Variants) &&
@@ -1844,11 +1856,12 @@ func (s ImageSource) Empty() bool {
 	return s.URI == "" && len(s.Data) == 0 && s.Compressed == nil && s.Pixels == nil && s.Offscreen == nil
 }
 
-// CloneImageSource snapshots mutable Data, Pixels and Variants fields of src.
+// CloneImageSource snapshots mutable Data, Pixels, Variants and Headers fields of src.
 func CloneImageSource(src ImageSource) ImageSource {
 	src.Data = slices.Clone(src.Data)
 	src.Pixels = CopyPixels(src.Pixels)
 	src.Variants = maps.Clone(src.Variants)
+	src.Headers = NormalizeImageHeaders(src.Headers)
 	return src
 }
 

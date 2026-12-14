@@ -41,7 +41,7 @@ func (c *CustomCursor) Equal(o *CustomCursor) bool {
 }
 
 func cursorSourceEqual(a, b ImageSource) bool {
-	if a.URI != b.URI || a.Size != b.Size || a.Scales != b.Scales ||
+	if a.URI != b.URI || !SameImageHeaders(a.Headers, b.Headers) || a.Size != b.Size || a.Scales != b.Scales ||
 		a.Pixels != b.Pixels || a.Version != b.Version || len(a.Data) != len(b.Data) {
 		return false
 	}

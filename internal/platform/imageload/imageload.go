@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -170,6 +171,94 @@ type call struct {
 // HTTP redirect hop is validated before it is followed, cached entries are
 // served only after every recorded hop passes the check, and local files are
 // re-verified right before reading.
+// memCacheKey isolates memory cache and in-flight keys by normalized request
+// headers on HTTP(S) URLs using the same "|hdr:<digest>" suffix as
+// ImageSource.Key so KeepImage / Keep and Load share one key without putting raw
+// header values into cache keys.
+func memCacheKey(uri string, headers map[string]string) string {
+	if len(headers) == 0 || (!driver.HasSchemePrefix(uri, "http") && !driver.HasSchemePrefix(uri, "https")) {
+		return uri
+	}
+	if hk := driver.ImageHeadersKey(headers); hk != "" {
+		return uri + "|hdr:" + hk
+	}
+	return uri
+}
+
+func hasSensitiveHeader(headers map[string]string) bool {
+	for k := range headers {
+		if isSensitiveHeaderName(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSensitiveHeaderName(name string) bool {
+	canon := driver.CanonicalHeaderKey(name)
+	switch canon {
+	case "Authorization", "Cookie", "Cookie2", "Proxy-Authorization", "Set-Cookie", "Set-Cookie2":
+		return true
+	}
+	lower := strings.ToLower(canon)
+	for _, token := range [...]string{
+		"auth",
+		"cookie",
+		"token",
+		"secret",
+		"api-key",
+		"apikey",
+		"session",
+		"credential",
+		"password",
+		"passwd",
+		"signature",
+	} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldSkipDiskCache(headers map[string]string) bool {
+	if hasSensitiveHeader(headers) {
+		return true
+	}
+	for k := range headers {
+		switch k {
+		case "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since":
+			return true
+		}
+	}
+	return false
+}
+
+func sameHTTPOrigin(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Scheme == "" || ub.Scheme == "" || ua.Hostname() == "" || ub.Hostname() == "" {
+		return false
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) &&
+		strings.EqualFold(ua.Hostname(), ub.Hostname()) &&
+		effectivePort(ua) == effectivePort(ub)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
+}
+
 func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byte, error) {
 	if len(src.Data) > 0 {
 		return src.Data, nil
@@ -181,24 +270,26 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	normHeaders := driver.NormalizeImageHeaders(src.Headers)
 	if check := driver.ImageSourceCheck(src); check != nil {
-		return loadChecked(ctx, uri, check, progress)
+		return loadChecked(ctx, uri, normHeaders, check, progress)
 	}
 	if isLocalURI(uri) {
-		return fetch(ctx, uri, progress)
+		return fetch(ctx, uri, nil, progress)
 	}
+	key := memCacheKey(uri, normHeaders)
 	mu.Lock()
-	if ent, ok := cache.get(uri); ok {
+	if ent, ok := cache.get(key); ok {
 		mu.Unlock()
 		return ent.data, nil
 	}
-	c := inflight[uri]
+	c := inflight[key]
 	if c == nil || c.waiters == 0 {
 		// A call nobody waits for is cancelled, its fetch only not yet returned: joining it would fail with its cancellation.
 		fetchCtx, cancel := context.WithCancel(context.Background())
 		c = &call{done: make(chan struct{}), cancel: cancel}
-		inflight[uri] = c
-		go c.fetch(fetchCtx, uri)
+		inflight[key] = c
+		go c.fetch(fetchCtx, key, uri, normHeaders)
 	}
 	c.waiters++
 	if progress != nil {
@@ -279,21 +370,21 @@ func (c *checkedCall) report(loaded, total int64) {
 	}
 }
 
-func (c *checkedCall) fetch(ctx context.Context, canon string) {
-	data, hops, badLoc, policyDenied, err := fetchCheckedHTTP(ctx, canon, c.checkHop, c.report)
+func (c *checkedCall) fetch(ctx context.Context, key, canon string, headers map[string]string) {
+	data, hops, badLoc, policyDenied, err := fetchCheckedHTTP(ctx, canon, headers, c.checkHop, c.report)
 	mu.Lock()
-	if checkedInflight[canon] == c {
-		delete(checkedInflight, canon)
+	if checkedInflight[key] == c {
+		delete(checkedInflight, key)
 	}
 	if err == nil && ctx.Err() == nil {
-		cache.put(canon, data, hops, true)
+		cache.put(key, data, hops, true)
 	}
 	c.data, c.hops, c.badLocation, c.policyDenied, c.err = data, hops, badLoc, policyDenied, err
 	mu.Unlock()
 	close(c.done)
 }
 
-func loadChecked(ctx context.Context, uri string, check func(string) error, progress Progress) ([]byte, error) {
+func loadChecked(ctx context.Context, uri string, headers map[string]string, check func(string) error, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
@@ -311,9 +402,10 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 		if err := check(canon); err != nil {
 			return nil, err
 		}
+		key := memCacheKey(canon, headers)
 		for attempt := 0; ; attempt++ {
 			mu.Lock()
-			if ent, ok := cache.get(canon); ok && ent.hopsVerified {
+			if ent, ok := cache.get(key); ok && ent.hopsVerified {
 				mu.Unlock()
 				for _, hop := range ent.hops {
 					if err := check(hop); err != nil {
@@ -325,7 +417,7 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 			var c *checkedCall
 			w := &checkedWaiter{check: check, progress: progress}
 			if attempt == 0 {
-				if existing := checkedInflight[canon]; existing != nil && len(existing.waiters) > 0 {
+				if existing := checkedInflight[key]; existing != nil && len(existing.waiters) > 0 {
 					c = existing
 					c.waiters = append(c.waiters, w)
 				}
@@ -333,10 +425,10 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 			if c == nil {
 				fetchCtx, cancel := context.WithCancel(context.Background())
 				c = &checkedCall{done: make(chan struct{}), cancel: cancel, waiters: []*checkedWaiter{w}}
-				if attempt == 0 || checkedInflight[canon] == nil {
-					checkedInflight[canon] = c
+				if attempt == 0 || checkedInflight[key] == nil {
+					checkedInflight[key] = c
 				}
-				go c.fetch(fetchCtx, canon)
+				go c.fetch(fetchCtx, key, canon, headers)
 			}
 			mu.Unlock()
 
@@ -389,16 +481,34 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 	}
 }
 
-func fetchCheckedHTTP(ctx context.Context, startURL string, check func(string) error, progress Progress) ([]byte, []string, string, bool, error) {
+func fetchCheckedHTTP(ctx context.Context, startURL string, headers map[string]string, check func(string) error, progress Progress) ([]byte, []string, string, bool, error) {
+	resp, hops, badLoc, policyDenied, err := getWithHeadersAndRedirects(ctx, startURL, headers, nil, check, progress)
+	if err != nil {
+		return nil, hops, badLoc, policyDenied, err
+	}
+	if resp.Status == 200 || resp.Status == 203 {
+		return resp.Body, hops, "", false, nil
+	}
+	return nil, hops, "", false, fmt.Errorf("imageload: %s: status %d", hops[len(hops)-1], resp.Status)
+}
+
+func getWithHeadersAndRedirects(ctx context.Context, startURL string, headers map[string]string, condHeader Header, check func(string) error, progress Progress) (*Response, []string, string, bool, error) {
 	cur := startURL
 	hops := []string{cur}
-	for range MaxRedirects + 1 {
-		resp, err := getNoRedirect(ctx, cur, Header{}, progress)
+	leftOrigin := false
+	for hop := 0; hop <= MaxRedirects; hop++ {
+		reqHeader := Header{}
+		if hop == 0 {
+			maps.Copy(reqHeader, condHeader)
+		}
+		if !leftOrigin {
+			for k, v := range headers {
+				reqHeader.Set(k, v)
+			}
+		}
+		resp, err := getNoRedirect(ctx, cur, reqHeader, progress)
 		if err != nil {
 			return nil, hops, "", false, err
-		}
-		if resp.Status == 200 || resp.Status == 203 {
-			return resp.Body, hops, "", false, nil
 		}
 		if IsRedirectStatus(resp.Status) {
 			if len(hops) > MaxRedirects {
@@ -412,14 +522,20 @@ func fetchCheckedHTTP(ctx context.Context, startURL string, check func(string) e
 			if err != nil {
 				return nil, hops, loc, false, err
 			}
-			if err := check(next); err != nil {
-				return nil, append(hops, next), "", true, err
+			if check != nil {
+				if err := check(next); err != nil {
+					return nil, append(hops, next), "", true, err
+				}
+			}
+			// Strip all custom headers permanently once any hop leaves startURL's origin.
+			if !leftOrigin && !sameHTTPOrigin(startURL, next) {
+				leftOrigin = true
 			}
 			hops = append(hops, next)
 			cur = next
 			continue
 		}
-		return nil, hops, "", false, fmt.Errorf("imageload: %s: status %d", cur, resp.Status)
+		return resp, hops, "", false, nil
 	}
 	return nil, hops, "", false, fmt.Errorf("imageload: %s: too many redirects", startURL)
 }
@@ -456,14 +572,14 @@ func Info(it *driver.MountItem, size func(data []byte) (driver.Size, error)) dri
 	return ev
 }
 
-func (c *call) fetch(ctx context.Context, uri string) {
-	data, err := fetch(ctx, uri, c.report)
+func (c *call) fetch(ctx context.Context, key, uri string, headers map[string]string) {
+	data, err := fetch(ctx, uri, headers, c.report)
 	mu.Lock()
-	if inflight[uri] == c {
-		delete(inflight, uri)
+	if inflight[key] == c {
+		delete(inflight, key)
 	}
 	if err == nil && ctx.Err() == nil {
-		cache.put(uri, data, nil, false)
+		cache.put(key, data, nil, false)
 	}
 	c.data, c.err = data, err
 	mu.Unlock()
@@ -479,7 +595,7 @@ func (c *call) report(loaded, total int64) {
 	}
 }
 
-func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
+func fetch(ctx context.Context, uri string, headers map[string]string, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
@@ -500,8 +616,20 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 		}
 		return readFile(ctx, path, progress)
 	case strings.HasPrefix(uri, "http://"), strings.HasPrefix(uri, "https://"):
-		if c := disk.Load(); c != nil {
-			return c.fetch(ctx, uri, progress)
+		if !shouldSkipDiskCache(headers) {
+			if c := disk.Load(); c != nil {
+				return c.fetchWithHeaders(ctx, uri, headers, progress)
+			}
+		}
+		if len(headers) > 0 {
+			resp, hops, _, _, err := getWithHeadersAndRedirects(ctx, uri, headers, nil, nil, progress)
+			if err != nil {
+				return nil, err
+			}
+			if resp.Status != 200 && resp.Status != 203 {
+				return nil, fmt.Errorf("imageload: %s: status %d", hops[len(hops)-1], resp.Status)
+			}
+			return resp.Body, nil
 		}
 		resp, err := get(ctx, uri, Header{}, progress)
 		if err != nil {

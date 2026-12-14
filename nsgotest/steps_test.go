@@ -1428,6 +1428,61 @@ func TestSetImageCacheLimitEnforcesByteBudgetLRUAndKeepPins(t *testing.T) {
 	}
 }
 
+func TestImageHeadersModelCacheAndImageSizeIsolation(t *testing.T) {
+	url := "https://cdn.example/private.png"
+	srcA := core.ImageSource{URI: url, Headers: map[string]string{"authorization": "Bearer a"}}
+	srcASame := core.ImageSource{URI: url, Headers: map[string]string{"Authorization": " Bearer a "}}
+	srcB := core.ImageSource{URI: url, Headers: map[string]string{"Authorization": "Bearer b"}}
+	srcPlain := core.ImageSource{URI: url}
+
+	var root *core.Scope
+	app := Start(t, func(cx *core.Scope) core.Node {
+		root = cx
+		return core.Canvas{
+			Style: core.Style{Width: core.Pt(80), Height: core.Pt(80)},
+			Draw: func(d *core.Drawing, _ core.Size) {
+				d.DrawImageIn(srcA, 0, 0, 40, 40)
+			},
+		}
+	})
+	app.ImageSizes = map[string]driver.Size{
+		srcA.Key(): {Width: 120, Height: 60},
+		url:        {Width: 32, Height: 32},
+	}
+	app.ImageBytes = map[string]int64{
+		srcA.Key(): 100,
+		url:        50,
+	}
+
+	var gotA, gotPlain core.Size
+	var errA, errPlain error
+	var relA func()
+	app.Post(func() {
+		relA = root.KeepImage(srcA)
+		root.ImageSize(srcA, func(s core.Size, err error) { gotA, errA = s, err })
+		root.ImageSize(srcPlain, func(s core.Size, err error) { gotPlain, errPlain = s, err })
+	})
+	app.Settle()
+	if errA != nil || gotA != (core.Size{Width: 120, Height: 60}) {
+		t.Fatalf("ImageSize(srcA) = %v, %v; want 120x60", gotA, errA)
+	}
+	if errPlain != nil || gotPlain != (core.Size{Width: 32, Height: 32}) {
+		t.Fatalf("ImageSize(srcPlain) = %v, %v; want 32x32", gotPlain, errPlain)
+	}
+	if !app.KeptImage(srcASame) || !app.ImageCached(srcASame) || !app.CanvasImageCached(srcASame) {
+		t.Fatal("normalized equivalent header source did not share kept/cached state")
+	}
+	if app.KeptImage(srcB) || app.ImageCached(srcB) || app.CanvasImageCached(srcB) ||
+		app.KeptImage(srcPlain) || app.CanvasImageCached(srcPlain) || !app.ImageCached(srcPlain) {
+		t.Fatal("distinct headers or plain URL aliased srcA cache state")
+	}
+	relA()
+	app.Settle()
+	if app.KeptImage(srcA) {
+		t.Fatal("released kept image remained kept")
+	}
+}
+
 // TestPicksRecordTheirHints checks that a test sees the title, button label, type name and starting folder an app asked its pickers for.
 func TestPicksRecordTheirHints(t *testing.T) {
 	var files, dirs int

@@ -3,9 +3,10 @@ package imageload
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 const (
@@ -142,18 +143,7 @@ func (h Header) Values(key string) []string { return h[CanonicalKey(key)] }
 // upper-cased and the rest lower-cased, as net/textproto's
 // CanonicalMIMEHeaderKey makes it: "etag" and "ETag" are "Etag".
 func CanonicalKey(key string) string {
-	b := []byte(strings.TrimSpace(key))
-	upper := true
-	for i, c := range b {
-		switch {
-		case upper && 'a' <= c && c <= 'z':
-			b[i] = c - 'a' + 'A'
-		case !upper && 'A' <= c && c <= 'Z':
-			b[i] = c - 'A' + 'a'
-		}
-		upper = c == '-'
-	}
-	return string(b)
+	return driver.CanonicalHeaderKey(key)
 }
 
 // parseTime parses an HTTP date in any of the three formats RFC 9110

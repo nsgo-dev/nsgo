@@ -36,6 +36,7 @@ core.Image{Source: core.ImageSource{
 ```
 
 - `Placeholder` shows while loading, and `FadeDuration` fades the picture in.
+- `ImageSource.Headers` sends HTTP request headers (such as `Authorization`, `Cookie` or `Referer`) on Apple platforms, Windows, Linux and Android; headers are copied on mount, isolated in caches, stripped on cross-origin redirects, and sensitive headers bypass the disk cache. The web, HarmonyOS and mini programs ignore `Headers`.
 - `OnLoad` and `OnError` follow the load.
 - `cx.PrefetchImage` downloads ahead; `cx.ImageSize` reads a size without showing.
 - `cx.SetImageCacheLimit` sets the memory cache, 32 MiB by default.

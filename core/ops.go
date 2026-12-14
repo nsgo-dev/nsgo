@@ -540,10 +540,11 @@ func (t *Tree) setImage(n *node, v Image) {
 	if n.image == nil {
 		n.ownExtra().image = &imageNode{}
 	}
+	src = cloneImageSource(src)
 	if naturalOf(src) != naturalOf(n.image.config.Source) {
 		t.markLayout(n)
 	}
-	n.image.config = driver.ImageConfig{Source: src, Placeholder: v.Placeholder, ResizeMode: v.ResizeMode,
+	n.image.config = driver.ImageConfig{Source: src, Placeholder: cloneImageSource(v.Placeholder), ResizeMode: v.ResizeMode,
 		Sampling: v.Sampling, BlurRadius: v.BlurRadius, FadeDuration: v.FadeDuration, MaxPixels: v.MaxPixels, Still: v.Still, HitTestAlpha: alphaThreshold(v.HitTestAlpha)}
 	t.restyled(n)
 }

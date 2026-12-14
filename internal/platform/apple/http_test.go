@@ -3,6 +3,9 @@
 package apple
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
@@ -23,5 +26,33 @@ func TestHTTPTimeouts(t *testing.T) {
 	}
 	if got := objc.Send[float64](cfg, sel("timeoutIntervalForResource")); got != imageload.HTTPResourceTimeout.Seconds() {
 		t.Fatalf("timeoutIntervalForResource = %v, want %v", got, imageload.HTTPResourceTimeout.Seconds())
+	}
+	if objc.Send[bool](cfg, sel("HTTPShouldSetCookies")) {
+		t.Fatal("URLSession should not store cookies from image responses")
+	}
+}
+
+func TestHTTPCookiesNotStoredOrReplayed(t *testing.T) {
+	var secondCookie string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/set":
+			w.Header().Set("Set-Cookie", "session=leak; Path=/")
+			w.Write([]byte("ok"))
+		case "/check":
+			secondCookie = r.Header.Get("Cookie")
+			w.Write([]byte("checked"))
+		}
+	}))
+	defer srv.Close()
+
+	if _, err := httpGetNoRedirect(context.Background(), srv.URL+"/set", imageload.Header{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := httpGetNoRedirect(context.Background(), srv.URL+"/check", imageload.Header{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if secondCookie != "" {
+		t.Fatalf("URLSession replayed stored cookie %q on second request", secondCookie)
 	}
 }

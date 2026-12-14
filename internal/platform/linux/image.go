@@ -176,7 +176,7 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 }
 
 func sameSource(a, b driver.ImageSource) bool {
-	return a.URI == b.URI && a.Size == b.Size && len(a.Data) == len(b.Data) &&
+	return a.URI == b.URI && driver.SameImageHeaders(a.Headers, b.Headers) && a.Size == b.Size && len(a.Data) == len(b.Data) &&
 		(len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) && a.Compressed.Same(b.Compressed) &&
 		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }

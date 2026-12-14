@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -659,5 +660,135 @@ func TestImageStillOptionPropagatesAndToggles(t *testing.T) {
 	restored := pixelsItem(b3, stillID)
 	if restored == nil || !restored.Still {
 		t.Fatalf("restored ImageConfig = %+v, want Still=true", restored)
+	}
+}
+
+func TestImageSourceHeadersSnapshotNormalizationAndKeep(t *testing.T) {
+	srcHdr := map[string]string{
+		"authorization": "Bearer secret-1",
+		"Host":          "evil.example",
+		"x-trace":       "v1",
+	}
+	phHdr := map[string]string{"x-ph": "p1"}
+	curHdr := map[string]string{"cookie": "sid=abc"}
+	var dynToken *Signal[string]
+	var dynCase *Signal[string]
+	var root *Scope
+
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		root = cx
+		dynToken = NewSignal(cx, "t1")
+		dynCase = NewSignal(cx, "x-dyn")
+		return View{
+			Style: Style{
+				CursorImage: &CustomCursor{
+					Image: ImageSource{URI: "https://cdn.example/cur.png", Headers: curHdr},
+				},
+			},
+			Children: []Node{
+				Image{
+					TestID:      "static",
+					Source:      ImageSource{URI: "https://cdn.example/static.png", Headers: srcHdr},
+					Placeholder: ImageSource{URI: "https://cdn.example/ph.png", Headers: phHdr},
+					Style:       Style{Width: Pt(40), Height: Pt(40)},
+				},
+				Image{
+					TestID: "dyn",
+					SourceFunc: func() ImageSource {
+						return ImageSource{
+							URI:     "https://cdn.example/dyn.png",
+							Headers: map[string]string{dynCase.Get(): dynToken.Get()},
+						}
+					},
+					Style: Style{Width: Pt(40), Height: Pt(40)},
+				},
+			},
+		}
+	})
+
+	b := h.commit()
+	srcHdr["authorization"] = "mutated"
+	phHdr["x-ph"] = "mutated"
+	curHdr["cookie"] = "mutated"
+
+	staticID := h.find("static").id
+	cfg := pixelsItem(b, staticID)
+	if cfg == nil || cfg.Source.Headers["Authorization"] != "Bearer secret-1" || cfg.Source.Headers["X-Trace"] != "v1" || cfg.Source.Headers["Host"] != "" {
+		t.Fatalf("mounted Source headers = %+v, want copied canonical headers without Host", cfg)
+	}
+	if cfg.Placeholder.Headers["X-Ph"] != "p1" {
+		t.Fatalf("mounted Placeholder headers = %+v, want X-Ph=p1", cfg.Placeholder.Headers)
+	}
+	var sentCursor *driver.CustomCursor
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemViewStyle && it.ViewStyle != nil && it.ViewStyle.CursorImage != nil {
+			sentCursor = it.ViewStyle.CursorImage
+		}
+	}
+	if sentCursor == nil || sentCursor.Image.Headers["Cookie"] != "sid=abc" {
+		t.Fatalf("committed CursorImage headers = %+v, want Cookie=sid=abc", sentCursor)
+	}
+
+	// SourceFunc returning equivalent header with different case emits no ItemImage; changing value does.
+	dynID := h.find("dyn").id
+	dynCase.Set("X-DYN")
+	if got := pixelsItem(h.commit(), dynID); got != nil {
+		t.Fatalf("equivalent header casing re-emitted ItemImage: %+v", got)
+	}
+	dynToken.Set("t2")
+	if got := pixelsItem(h.commit(), dynID); got == nil || got.Source.Headers["X-Dyn"] != "t2" {
+		t.Fatalf("updated header value = %+v, want X-Dyn=t2", got)
+	}
+
+	// updateImage isolates from caller mutation.
+	updHdr := map[string]string{"authorization": "Bearer next"}
+	h.tree.setImage(h.find("static"), Image{
+		TestID: "static",
+		Source: ImageSource{URI: "https://cdn.example/static.png", Headers: updHdr},
+		Style:  Style{Width: Pt(40), Height: Pt(40)},
+	})
+	updHdr["authorization"] = "mutated"
+	if got := pixelsItem(h.commit(), staticID); got == nil || got.Source.Headers["Authorization"] != "Bearer next" {
+		t.Fatalf("updated Image headers = %+v, want Bearer next", got)
+	}
+
+	// KeepImage keys by normalized header digest without leaking secret values.
+	keepSrc := ImageSource{URI: "https://cdn.example/keep.png", Headers: map[string]string{"authorization": "Bearer topsecret"}}
+	var release func()
+	root.Run(func() { release = root.KeepImage(keepSrc) })
+	keepCmd := command(h.commit(), driver.ItemKeepImage)
+	if keepCmd == nil || keepCmd.Value != keepSrc.Key() || strings.Contains(keepCmd.Value, "topsecret") {
+		t.Fatalf("KeepImage = %+v, want %q without secret", keepCmd, keepSrc.Key())
+	}
+	release()
+	h.drain()
+	if relCmd := command(h.commit(), driver.ItemReleaseImage); relCmd == nil || relCmd.Value != keepSrc.Key() {
+		t.Fatalf("ReleaseImage = %+v, want %q", relCmd, keepSrc.Key())
+	}
+
+	// PrepareImageSource and ResolveImage clone and normalize Headers.
+	prepHdr := map[string]string{"authorization": "Bearer prep"}
+	prepIn := ImageSource{URI: "https://cdn.example/prep.png", Headers: prepHdr}
+	var prepped, resolved ImageSource
+	var prepErr error
+	root.Run(func() {
+		prepped, prepErr = PrepareImageSource(root, prepIn)
+		resolved = root.ResolveImage(prepIn)
+	})
+	prepHdr["authorization"] = "mutated"
+	if prepErr != nil || prepped.Headers["Authorization"] != "Bearer prep" || resolved.Headers["Authorization"] != "Bearer prep" {
+		t.Fatalf("PrepareImageSource/ResolveImage did not isolate normalized headers: %v %+v %+v", prepErr, prepped.Headers, resolved.Headers)
+	}
+
+	// ShaderProgram.Paint isolates Shader.Images Headers.
+	prog, err := CompileShader("package main\nfunc Fragment(dst vec4) vec4 { return vec4(1) }")
+	if err != nil {
+		t.Fatalf("CompileShader: %v", err)
+	}
+	shHdr := map[string]string{"x-sh": "one"}
+	sp := prog.Paint(nil, ImageSource{URI: "https://cdn.example/sh.png", Headers: shHdr})
+	shHdr["x-sh"] = "mutated"
+	if got := driver.PaintShader(sp).Images[0].Headers["X-Sh"]; got != "one" {
+		t.Fatalf("ShaderProgram.Paint aliased Headers: %+v", driver.PaintShader(sp).Images[0].Headers)
 	}
 }

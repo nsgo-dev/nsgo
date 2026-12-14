@@ -1677,6 +1677,12 @@ func (n *node) viewStyle() driver.ViewStyle {
 				enableService(t, driver.CustomCursorEnabler.EnableCustomCursors)
 			}
 		}
+		if len(vs.CursorImage.Image.Headers) > 0 || len(vs.CursorImage.Image2x.Headers) > 0 {
+			ci := *vs.CursorImage
+			ci.Image = cloneImageSource(ci.Image)
+			ci.Image2x = cloneImageSource(ci.Image2x)
+			vs.CursorImage = &ci
+		}
 		if n.owner != nil && n.owner.rt.restricted {
 			if t := n.owner.tree(); t != nil {
 				ci := *vs.CursorImage

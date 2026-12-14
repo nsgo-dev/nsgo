@@ -208,8 +208,11 @@ func (p *ShaderProgram) Paint(u Uniforms, images ...ImageSource) ShaderPaint {
 	}
 	d := p.values(nil, u)
 	p.builtins(d, driver.ShaderFill, nil, nil, false, 0)
-	d.Images = slices.Clone(images)
 	if len(images) > 0 {
+		d.Images = make([]ImageSource, len(images))
+		for i, img := range images {
+			d.Images[i] = cloneImageSource(img)
+		}
 		driver.MarkCanvasImagesUsed()
 	}
 	shadeCanvases.CompareAndSwap(nil, &enableCanvasShaders)
@@ -310,7 +313,7 @@ func (t *Tree) resolveShaderImages(n *node, prefix int, images []ImageSource) []
 	enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
 	out := make([]ImageSource, prefix, prefix+len(images))
 	for _, img := range images {
-		img = t.pickScale(img)
+		img = cloneImageSource(t.pickScale(img))
 		if t.rt.restricted {
 			var refused string
 			t.refuseImage(n, &img, &refused, nil)

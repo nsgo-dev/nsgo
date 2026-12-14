@@ -667,9 +667,9 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 		}
 	}
 
-	// ImageSize with an allowed canonical URL attaches sourceCheck.
+	// ImageSize with an allowed canonical URL attaches sourceCheck and preserves normalized Headers.
 	held.Run(func() {
-		held.ImageSize(Src("https://OK.COM:443/x/../y.png"), func(Size, error) {})
+		held.ImageSize(ImageSource{URI: "https://OK.COM:443/x/../y.png", Headers: map[string]string{"authorization": "Bearer ok"}}, func(Size, error) {})
 	})
 	infoBatch := h.commit()
 	var gotInfo *driver.ImageSource
@@ -678,8 +678,8 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 			gotInfo = &it.Image().Source
 		}
 	}
-	if gotInfo == nil || gotInfo.URI != "https://ok.com/y.png" || driver.ImageSourceCheck(*gotInfo) == nil {
-		t.Fatalf("ImageSize item = %+v, want canonical URI and redirect check", gotInfo)
+	if gotInfo == nil || gotInfo.URI != "https://ok.com/y.png" || driver.ImageSourceCheck(*gotInfo) == nil || gotInfo.Headers["Authorization"] != "Bearer ok" {
+		t.Fatalf("ImageSize item = %+v, want canonical URI, Headers and redirect check", gotInfo)
 	}
 
 	h.drain()

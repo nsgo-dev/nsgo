@@ -1390,14 +1390,18 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.post(driver.DiskSpaceEvent(it.Count, a.diskSpace.Space, a.diskSpace.Err))
 		case driver.ItemImageInfo:
 			ev := driver.Event{Kind: driver.EventImageInfo, Count: it.Count}
-			if size, ok := a.ImageSizes[it.Image().Source.URI]; ok {
+			src := it.Image().Source
+			if size, ok := a.ImageSizes[src.Key()]; ok {
 				ev.Size = size
-				a.touchEncodedImage(it.Image().Source)
-			} else if len(it.Image().Source.Data) > 0 {
-				a.touchEncodedImage(it.Image().Source)
-				ev.Text = "nsgotest: no image at " + it.Image().Source.URI
+				a.touchEncodedImage(src)
+			} else if size, ok := a.ImageSizes[src.URI]; ok {
+				ev.Size = size
+				a.touchEncodedImage(src)
+			} else if len(src.Data) > 0 {
+				a.touchEncodedImage(src)
+				ev.Text = "nsgotest: no image at " + src.URI
 			} else {
-				ev.Text = "nsgotest: no image at " + it.Image().Source.URI
+				ev.Text = "nsgotest: no image at " + src.URI
 			}
 			a.post(ev)
 		case driver.ItemKeepImage:

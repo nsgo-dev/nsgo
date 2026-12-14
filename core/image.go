@@ -104,12 +104,12 @@ func (t *Tree) mountImage(cx *Scope, parent *node, v Image) {
 	if v.TestIDFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().TestID, v.TestIDFunc)
 	}
-	n.ownExtra().image = &imageNode{config: driver.ImageConfig{Source: v.Source, Placeholder: v.Placeholder,
+	n.ownExtra().image = &imageNode{config: driver.ImageConfig{Source: cloneImageSource(v.Source), Placeholder: cloneImageSource(v.Placeholder),
 		ResizeMode: v.ResizeMode, Sampling: v.Sampling, BlurRadius: v.BlurRadius, FadeDuration: v.FadeDuration,
 		MaxPixels: v.MaxPixels, Still: v.Still, HitTestAlpha: alphaThreshold(v.HitTestAlpha)}}
 	if v.SourceFunc != nil {
 		cx.renderEffect(func() {
-			src := v.SourceFunc()
+			src := cloneImageSource(v.SourceFunc())
 			if !src.Same(n.image.config.Source) {
 				if naturalOf(src) != naturalOf(n.image.config.Source) {
 					t.markLayout(n)
@@ -335,7 +335,7 @@ func (t *Tree) pickScale(s ImageSource) ImageSource {
 // the resolved source for image loaders and gpu.Device.CreateTextureFromSource.
 func PrepareImageSource(cx *Scope, src ImageSource) (ImageSource, error) {
 	if cx == nil || src.Pixels != nil || src.Offscreen != nil {
-		return src, nil
+		return cloneImageSource(src), nil
 	}
 	if t := cx.tree(); t != nil {
 		src = t.pickScale(src)
@@ -353,16 +353,25 @@ func PrepareImageSource(cx *Scope, src ImageSource) (ImageSource, error) {
 			driver.SetImageSourceCheck(&src, imageSourceCheck(a))
 		}
 	}
-	return src, nil
+	return cloneImageSource(src), nil
 }
 
 // ResolveImage returns src as core mounts it at the screen's current pixel ratio, for a tool that must act on the file an image really shows: the URI is the variant the scales pick, and Scales and Variants are cleared. It reads the pixel ratio tracked, so the caller runs again when the window moves to a screen of another ratio.
 func (cx *Scope) ResolveImage(src ImageSource) ImageSource {
 	t := cx.tree()
 	if t == nil {
-		return src
+		return cloneImageSource(src)
 	}
-	return PickImageScale(src, t.root.Env().ratio.Get())
+	return cloneImageSource(PickImageScale(src, t.root.Env().ratio.Get()))
+}
+
+func cloneImageSource(src ImageSource) ImageSource {
+	if len(src.Headers) > 0 {
+		src.Headers = driver.NormalizeImageHeaders(src.Headers)
+	} else {
+		src.Headers = nil
+	}
+	return src
 }
 
 // PickImageScale returns s as the platform loads it at ratio: an "asset:" image with scales names the variant they pick, a source with Variants names the variant's URI, and a URI with a query or fragment, which no file name has, stays. Scales and Variants are cleared.
