@@ -1550,7 +1550,7 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 			// answers the terminal when it will.
 			drawings := d.name != "Stocks" && d.name != "Terminal"
 			shown := "id:demo-" + d.name
-			// The live price ticks each second and glides to each tick: both builds pause it, so they show the same prices at rest. What goroutines of their own do, which the clock does not wait for, is waited for in real time: the Editor's language server answering, the code lexing in the Editor, the DiffView and the TextView's document.
+			// The live price ticks each second and glides to each tick: both builds pause it, so they show the same prices at rest. What goroutines of their own do, which the clock does not wait for, is waited for in real time: the Editor's language server answering, the code lexing in the Editor, the DiffView and the TextView's document, and the Widgets demo's initial timeline update.
 			settle := func(app *nsgotest.App) {
 				if d.name == "Plot" {
 					app.Press("role:button Pause")
@@ -1565,6 +1565,8 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 					app.WaitUntil(5*time.Second, func() bool { return lexed(app, `id:diff-rows >> text:/^ *"sync"$/`) })
 				case "TextView":
 					app.WaitUntil(10*time.Second, func() bool { return lexed(app, "id:document >> text:/func Root/") })
+				case "Widgets":
+					app.WaitUntil(5*time.Second, func() bool { return app.Find("id:widgets-status").Text != "" })
 				}
 			}
 			app := startDesktop(t)
