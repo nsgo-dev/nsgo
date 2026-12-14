@@ -247,21 +247,34 @@ func (s *d3d11SwapTargets) ensureBitmap(dc *comObject, scale float32) *comObject
 }
 
 type d3d11BufferHandle struct {
-	buf *comObject // non-constant buffer (vertex/index/storage), nil for uniform-only
-	cb  *comObject // constant buffer (D3D11_BIND_CONSTANT_BUFFER), nil if not uniform
-	srv *comObject // optional structured-buffer SRV
+	buf     *comObject // non-constant buffer (vertex/index/storage/indirect), nil for uniform-only
+	cb      *comObject // constant buffer (D3D11_BIND_CONSTANT_BUFFER), nil if not uniform
+	srv     *comObject // raw byte-address buffer SRV (full buffer)
+	uav     *comObject // raw byte-address buffer UAV (full buffer)
+	subSRVs map[uint64]*comObject
+	subUAVs map[uint64]*comObject
 }
 
 func (b *d3d11BufferHandle) Release() {
 	if b == nil {
 		return
 	}
-	releaseAll(&b.srv, &b.cb, &b.buf)
+	for k, v := range b.subUAVs {
+		v.release()
+		delete(b.subUAVs, k)
+	}
+	b.subUAVs = nil
+	for k, v := range b.subSRVs {
+		v.release()
+		delete(b.subSRVs, k)
+	}
+	b.subSRVs = nil
+	releaseAll(&b.uav, &b.srv, &b.cb, &b.buf)
 }
 
 type d3d11TextureHandle struct {
-	tex, srv, rtv, dsv *comObject
-	sliceRTVs          map[uint64]*comObject
+	tex, srv, rtv, dsv, uav *comObject
+	sliceRTVs               map[uint64]*comObject
 	// shared is the shared texture an imported plane views, and mutex its IDXGIKeyedMutex (gpu_external.go).
 	shared *d3d11SharedTexture
 	mutex  *comObject
@@ -276,7 +289,7 @@ func (t *d3d11TextureHandle) Release() {
 		delete(t.sliceRTVs, k)
 	}
 	t.sliceRTVs = nil
-	releaseAll(&t.mutex, &t.dsv, &t.rtv, &t.srv, &t.tex)
+	releaseAll(&t.mutex, &t.uav, &t.dsv, &t.rtv, &t.srv, &t.tex)
 	if t.shared != nil {
 		t.shared.release()
 		t.shared = nil
@@ -581,6 +594,13 @@ func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDe
 				return nil, uint32(hr), hresultError("d3d11: CreateShaderResourceView buffer", hr)
 			}
 		}
+		if mainDesc.bindFlags&d3d11BindUnorderedAccess != 0 {
+			uavDesc := d3dRawBufferUAV(mainDesc.byteWidth)
+			if hr := g.d3d.call(d3dCreateUnorderedAccessView, h.buf.ptr(), uintptr(unsafe.Pointer(&uavDesc)), uintptr(unsafe.Pointer(&h.uav))); failed(hr) {
+				h.Release()
+				return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView buffer", hr)
+			}
+		}
 	}
 	return h, 0, nil
 }
@@ -662,6 +682,12 @@ func (n *d3d11NativeOps) CreateTexture(desc driver.GPUTextureDesc, td d3d11Textu
 		if hr := g.d3d.call(d3dCreateDepthStencilView, h.tex.ptr(), uintptr(unsafe.Pointer(&dsv)), uintptr(unsafe.Pointer(&h.dsv))); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateDepthStencilView", hr)
+		}
+	}
+	if uav := d3dTexture2DUAVDescriptor(desc, td); uav.format != dxgiFmtUnknown && td.bindFlags&d3d11BindUnorderedAccess != 0 {
+		if hr := g.d3d.call(d3dCreateUnorderedAccessView, h.tex.ptr(), uintptr(unsafe.Pointer(&uav)), uintptr(unsafe.Pointer(&h.uav))); failed(hr) {
+			h.Release()
+			return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView texture", hr)
 		}
 	}
 	return h, 0, nil
@@ -979,10 +1005,17 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 				ctx.call(ctxUpdateSubresource, dh.buf.ptr(), 0, uintptr(unsafe.Pointer(&dbox)), uintptr(unsafe.Pointer(&sb.cbShadow[cp.SrcOffset])), 0, 0)
 			}
 		}
-		if dh.cb != nil {
-			// Mirror into shadow constant buffer if source has shadow data.
-			if len(sb.cbShadow) > 0 && cp.SrcOffset+cp.Size <= uint64(len(sb.cbShadow)) && cp.DstOffset+cp.Size <= uint64(len(db.cbShadow)) {
+		if dh.cb != nil && cp.DstOffset+cp.Size <= uint64(len(db.cbShadow)) {
+			// Mirror into shadow constant buffer from CPU shadow or GPU buffer.
+			if len(sb.cbShadow) > 0 && cp.SrcOffset+cp.Size <= uint64(len(sb.cbShadow)) {
 				copy(db.cbShadow[cp.DstOffset:cp.DstOffset+cp.Size], sb.cbShadow[cp.SrcOffset:cp.SrcOffset+cp.Size])
+				ctx.call(ctxUpdateSubresource, dh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&db.cbShadow[0])), 0, 0)
+			} else if sh.buf != nil && cp.SrcOffset+cp.Size <= uint64(sb.mainDesc.byteWidth) {
+				raw, hr, rErr := d3dReadBufferRegion(g.d3d, ctx, sh.buf, cp.SrcOffset, cp.Size)
+				if rErr != nil {
+					return hr, rErr
+				}
+				copy(db.cbShadow[cp.DstOffset:cp.DstOffset+cp.Size], raw)
 				ctx.call(ctxUpdateSubresource, dh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&db.cbShadow[0])), 0, 0)
 			}
 		}
@@ -1292,17 +1325,26 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 	ctx.call(ctxRSSetScissorRects, 1, uintptr(unsafe.Pointer(&sc)))
 
 	var (
-		activePipe  *d3dTrackedPipeline
-		activePH    *d3d11PipelineHandle
-		boundGroups [8]*d3dTrackedBindGroup
-		boundVBs    [8]d3d11BoundVB
-		vbDirty     bool
-		bgDirty     bool
-		stencilRef  uint32
-		blendFactor = [4]float32{0, 0, 0, 0}
-		maxVSSRV    uint32
-		maxPSSRV    uint32
+		ctx1            *comObject
+		activePipe      *d3dTrackedPipeline
+		activePH        *d3d11PipelineHandle
+		boundGroups     [8]*d3dTrackedBindGroup
+		boundDynOffsets [8][]uint32
+		boundVBs        [8]d3d11BoundVB
+		vbDirty         bool
+		bgDirty         bool
+		stencilRef      uint32
+		blendFactor     = [4]float32{0, 0, 0, 0}
+		maxVSSRV        uint32
+		maxPSSRV        uint32
+		maxVB           uint32
+		boundIB         bool
 	)
+	defer func() {
+		if ctx1 != nil {
+			ctx1.release()
+		}
+	}()
 
 	syncDrawState := func() bool {
 		if activePipe == nil || activePH == nil {
@@ -1333,12 +1375,13 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					uintptr(unsafe.Pointer(&ptr)),
 					uintptr(unsafe.Pointer(&st)),
 					uintptr(unsafe.Pointer(&off)))
+				maxVB = max(maxVB, uint32(slot+1))
 			}
 		}
 		if bgDirty {
 			bgDirty = false
 			for _, rb := range activePipe.vsRegs {
-				e, ok := d3dResolveBinding(rb, boundGroups)
+				e, offset, ok := d3dResolveBindingWithOffset(rb, boundGroups, boundDynOffsets)
 				if !ok {
 					continue
 				}
@@ -1346,8 +1389,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				case shaderir.BindingUniformBuffer:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.cb != nil {
-							ptr := bh.cb.ptr()
-							ctx.call(ctxVSSetConstantBuffers, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							d3dSetConstantBuffer(ctx, &ctx1, ctxVSSetConstantBuffers, ctx1VSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
 						}
 					}
 				case shaderir.BindingTexture:
@@ -1360,10 +1402,12 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					}
 				case shaderir.BindingStorageBufferRead:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
-						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.srv != nil {
-							ptr := bh.srv.ptr()
-							ctx.call(ctxVSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
-							maxVSSRV = max(maxVSSRV, rb.Register+1)
+						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
+							if srv := bh.srvForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); srv != nil {
+								ptr := srv.ptr()
+								ctx.call(ctxVSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+								maxVSSRV = max(maxVSSRV, rb.Register+1)
+							}
 						}
 					}
 				case shaderir.BindingSampler:
@@ -1376,7 +1420,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				}
 			}
 			for _, rb := range activePipe.psRegs {
-				e, ok := d3dResolveBinding(rb, boundGroups)
+				e, offset, ok := d3dResolveBindingWithOffset(rb, boundGroups, boundDynOffsets)
 				if !ok {
 					continue
 				}
@@ -1384,8 +1428,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				case shaderir.BindingUniformBuffer:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.cb != nil {
-							ptr := bh.cb.ptr()
-							ctx.call(ctxPSSetConstantBuffers, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							d3dSetConstantBuffer(ctx, &ctx1, ctxPSSetConstantBuffers, ctx1PSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
 						}
 					}
 				case shaderir.BindingTexture:
@@ -1398,10 +1441,12 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					}
 				case shaderir.BindingStorageBufferRead:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
-						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.srv != nil {
-							ptr := bh.srv.ptr()
-							ctx.call(ctxPSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
-							maxPSSRV = max(maxPSSRV, rb.Register+1)
+						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
+							if srv := bh.srvForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); srv != nil {
+								ptr := srv.ptr()
+								ctx.call(ctxPSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+								maxPSSRV = max(maxPSSRV, rb.Register+1)
+							}
 						}
 					}
 				case shaderir.BindingSampler:
@@ -1460,6 +1505,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		case driver.GPUCmdSetBindGroup:
 			if cmd.Slot < uint32(len(boundGroups)) {
 				boundGroups[cmd.Slot] = lookup.bindGroups[cmd.ID]
+				boundDynOffsets[cmd.Slot] = cmd.DynamicOffsets
 				bgDirty = true
 			}
 
@@ -1473,6 +1519,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
 				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil {
 					ctx.call(ctxIASetIndexBuffer, bh.buf.ptr(), uintptr(d3dIndexFormatDXGI(cmd.IndexFormat)), uintptr(uint32(cmd.Offset)))
+					boundIB = true
 				}
 			}
 
@@ -1536,6 +1583,14 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 	if maxPSSRV > 0 {
 		zeros := make([]uintptr, maxPSSRV)
 		ctx.call(ctxPSSetShaderResources, 0, uintptr(maxPSSRV), uintptr(unsafe.Pointer(&zeros[0])))
+	}
+	if maxVB > 0 {
+		zeroBufs := make([]uintptr, maxVB)
+		zeroVals := make([]uint32, maxVB)
+		ctx.call(ctxIASetVertexBuffers, 0, uintptr(maxVB), uintptr(unsafe.Pointer(&zeroBufs[0])), uintptr(unsafe.Pointer(&zeroVals[0])), uintptr(unsafe.Pointer(&zeroVals[0])))
+	}
+	if boundIB {
+		ctx.call(ctxIASetIndexBuffer, 0, uintptr(dxgiFmtR16Uint), 0)
 	}
 
 	// Resolve MSAA render targets at pass end.
@@ -2048,7 +2103,7 @@ func (w *window) processGPUFrames() {
 			completeGPUFrame(frame)
 			// Complete any pending readbacks with an error if the view unmounted.
 			for _, op := range frame.Ops {
-				if op.Kind == driver.GPUOpReadTexture && w.engine != nil {
+				if (op.Kind == driver.GPUOpReadTexture || op.Kind == driver.GPUOpReadBuffer) && w.engine != nil {
 					w.engine.Dispatch(driver.Event{
 						Kind: driver.EventGPU,
 						ID:   frame.ViewID,

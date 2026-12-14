@@ -701,8 +701,8 @@ func TestCompileComputeShaderAndEmitters(t *testing.T) {
 		"SV_GroupThreadID",
 		"SV_GroupID",
 		"SV_GroupIndex",
-		"StructuredBuffer<S1> B1 : register(t0);",
-		"RWStructuredBuffer<S1> B2 : register(u0);",
+		"ByteAddressBuffer B1 : register(t0);",
+		"RWByteAddressBuffer B2 : register(u0);",
 		"RWTexture2D<float4> B3 : register(u1);",
 		"uint3 __num_workgroups;",
 		"B2.GetDimensions(",
@@ -1763,13 +1763,13 @@ fn all_atomics(
 		t.Fatalf("hlsl.CompilePipeline: %v", err)
 	}
 	for _, want := range []string{
-		"RWStructuredBuffer<uint> B0 : register(u0);",
-		"RWStructuredBuffer<int> B1 : register(u1);",
+		"RWByteAddressBuffer B0 : register(u0);",
+		"RWByteAddressBuffer B1 : register(u1);",
 		"groupshared uint W0;",
 		"groupshared int W1[4];",
 		"InterlockedAdd(",
 		"(0u - (2u))",
-		"-(4)",
+		"(0u - (asuint(4)))",
 		"InterlockedMax(",
 		"InterlockedMin(",
 		"InterlockedAnd(",

@@ -421,13 +421,13 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 			t.Fatalf("hlsl.CompilePipeline: %v", err)
 		}
 		for _, want := range []string{
-			"StructuredBuffer<uint> B0 : register(t0);",
+			"ByteAddressBuffer B0 : register(t0);",
 			"ByteAddressBuffer B1 : register(t1);",
 			"RWByteAddressBuffer B2 : register(u0);",
-			"uint __len_B0() { uint __n = 0u, __s = 0u; B0.GetDimensions(__n, __s); return __n; }",
+			"uint __len_B0(uint base, uint stride) { uint size; B0.GetDimensions(size); return (max(size, base) - base) / stride; }",
 			"uint __len_B1(uint base, uint stride) { uint size; B1.GetDimensions(size); return (max(size, base) - base) / stride; }",
 			"uint __len_B2(uint base, uint stride) { uint size; B2.GetDimensions(size); return (max(size, base) - base) / stride; }",
-			"__len_B0()",
+			"__len_B0(0u, 4u)",
 			"__len_B1(16u, 16u)",
 			"__len_B2(16u, 16u)",
 			"asfloat(B1.Load3((uint((__global_invocation_id).x) * 16u + 16u)))",
@@ -547,5 +547,96 @@ fn ` + tc.entry + `(@builtin(global_invocation_id) id: vec3<u32>) {
 				t.Errorf("HLSL CS missing %q:\n%s", wantDecl, out.ComputeSource)
 			}
 		})
+	}
+}
+
+func TestCompilePipelineHLSLZeroesWorkgroupMemory(t *testing.T) {
+	const src = `
+struct BoolPair {
+	a: bool,
+	b: bool,
+}
+
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+
+var<workgroup> count: atomic<u32>;
+var<workgroup> tile: array<f32, 3>;
+var<workgroup> flag: bool;
+var<workgroup> flags: array<bool, 8>;
+var<workgroup> pair: BoolPair;
+var<workgroup> grid: array<array<u32, 4>, 2>;
+
+@compute @workgroup_size(4, 2)
+fn cs_main(@builtin(local_invocation_index) lidx: u32) {
+	_ = atomicAdd(&count, 1u);
+	tile[lidx % 3u] = 1.0;
+	if (flag || flags[lidx] || pair.a) {
+		out[lidx] = grid[0][0];
+	}
+	workgroupBarrier();
+	out[lidx] = atomicLoad(&count);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	idx := strings.Index(out.ComputeSource, "void cs_main(")
+	if idx < 0 {
+		t.Fatalf("missing cs_main:\n%s", out.ComputeSource)
+	}
+	body := out.ComputeSource[idx:]
+	zeroBarrier := strings.Index(body, "GroupMemoryBarrierWithGroupSync();")
+	firstOp := strings.Index(body, "InterlockedAdd(")
+	if zeroBarrier < 0 || firstOp < 0 || zeroBarrier > firstOp {
+		t.Fatalf("workgroup zeroing barrier must precede kernel body:\n%s", body)
+	}
+	for _, want := range []string{
+		"if (__local_invocation_index == 0u) {",
+		"W0 = (uint)0;",
+		"W2 = (bool)0;",
+		"W4 = (S0)0;",
+		"for (uint __wg_i = __local_invocation_index; __wg_i < 3u; __wg_i += 8u)",
+		"W1[__wg_i] = (float)0;",
+		"for (uint __wg_i = __local_invocation_index; __wg_i < 8u; __wg_i += 8u)",
+		"W3[__wg_i] = (bool)0;",
+		"W5[__wg_i / 4u][__wg_i % 4u] = (uint)0;",
+	} {
+		if !strings.Contains(body[:zeroBarrier], want) {
+			t.Errorf("workgroup zeroing prelude missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestCompilePipelineHLSLNumWorkgroupsRegister(t *testing.T) {
+	const src = `
+struct Params {
+	scale: u32,
+}
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(num_workgroups) nwg: vec3<u32>) {
+	out[0] = nwg.x * params.scale;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	if !out.HasNumWorkgroups || out.NumWorkgroupsRegister != 1 {
+		t.Fatalf("HasNumWorkgroups=%v NumWorkgroupsRegister=%d, want true, 1", out.HasNumWorkgroups, out.NumWorkgroupsRegister)
+	}
+	if !strings.Contains(out.ComputeSource, "cbuffer __NSGoComputeMeta : register(b1)") {
+		t.Errorf("missing __NSGoComputeMeta at register(b1):\n%s", out.ComputeSource)
 	}
 }

@@ -31,6 +31,7 @@ func TestD3D11StructSizesMatchABI(t *testing.T) {
 		{"D3D11_SHADER_RESOURCE_VIEW_DESC", unsafe.Sizeof(d3d11SRVDesc{}), 24},
 		{"D3D11_RENDER_TARGET_VIEW_DESC", unsafe.Sizeof(d3d11RTVDesc{}), 20},
 		{"D3D11_DEPTH_STENCIL_VIEW_DESC", unsafe.Sizeof(d3d11DSVDesc{}), 24},
+		{"D3D11_UNORDERED_ACCESS_VIEW_DESC", unsafe.Sizeof(d3d11UAVDesc{}), 20},
 		{"D3D11_SAMPLER_DESC", unsafe.Sizeof(d3d11SamplerDesc{}), 52},
 		{"D3D11_RASTERIZER_DESC", unsafe.Sizeof(d3d11RasterizerDesc{}), 40},
 		{"D3D11_DEPTH_STENCILOP_DESC", unsafe.Sizeof(d3d11DepthStencilOpDesc{}), 16},
@@ -99,16 +100,19 @@ func TestD3D11ConstantBufferAlignmentAndDescriptors(t *testing.T) {
 		t.Fatalf("vertex+index desc = %+v, hasCB=%v", main, hasCB)
 	}
 
-	// Raw storage buffers and SRVs count complete 32-bit words.
+	// Raw storage buffers and SRVs/UAVs count complete 32-bit words.
 	main, hasCB, _ = d3dBufferDescriptor(driver.GPUBufferDesc{
 		Size:  10,
 		Usage: driver.GPUBufferStorage,
 	})
-	if hasCB || main.bindFlags != d3d11BindShaderResource || main.miscFlags != d3d11MiscBufferAllowRawViews || main.structureByteStride != 0 || main.byteWidth != 12 {
+	if hasCB || main.bindFlags != (d3d11BindShaderResource|d3d11BindUnorderedAccess) || main.miscFlags != d3d11MiscBufferAllowRawViews || main.structureByteStride != 0 || main.byteWidth != 12 {
 		t.Fatalf("storage buffer desc = %+v, hasCB=%v", main, hasCB)
 	}
 	if srv := d3dRawBufferSRV(main.byteWidth); srv != (d3d11SRVDesc{format: dxgiFmtR32Typeless, viewDimension: d3d11SRVDimBufferEx, u1: 3, u2: d3d11BufferExSRVFlagRaw}) {
 		t.Fatalf("raw storage SRV desc = %+v", srv)
+	}
+	if uav := d3dRawBufferUAV(main.byteWidth); uav != (d3d11UAVDesc{format: dxgiFmtR32Typeless, viewDimension: d3d11UAVDimBuffer, u1: 3, u2: d3d11BufferUAVFlagRaw}) {
+		t.Fatalf("raw storage UAV desc = %+v", uav)
 	}
 
 	// Indirect-argument buffer sets D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS and keeps BindFlags == 0 when no other bind flag is requested.
@@ -120,12 +124,12 @@ func TestD3D11ConstantBufferAlignmentAndDescriptors(t *testing.T) {
 		t.Fatalf("indirect buffer desc = %+v, hasCB=%v", main, hasCB)
 	}
 
-	// Combined Indirect + Storage buffer sets both misc flags and SRV bind flag.
+	// Combined Indirect + Storage buffer sets both misc flags and SRV+UAV bind flags.
 	main, hasCB, _ = d3dBufferDescriptor(driver.GPUBufferDesc{
 		Size:  20,
 		Usage: driver.GPUBufferIndirect | driver.GPUBufferStorage,
 	})
-	if hasCB || main.bindFlags != d3d11BindShaderResource || main.miscFlags != (d3d11MiscDrawIndirectArgs|d3d11MiscBufferAllowRawViews) || main.byteWidth != 20 {
+	if hasCB || main.bindFlags != (d3d11BindShaderResource|d3d11BindUnorderedAccess) || main.miscFlags != (d3d11MiscDrawIndirectArgs|d3d11MiscBufferAllowRawViews) || main.byteWidth != 20 {
 		t.Fatalf("indirect+storage desc = %+v, hasCB=%v", main, hasCB)
 	}
 
@@ -333,22 +337,26 @@ func (h *fakeD3DHandle) Release() {
 }
 
 type fakeD3D11Ops struct {
-	created           int
-	released          int
-	alive             int
-	deviceRemovedHR   uint32
-	failNextCreateHR  uint32
-	lastCBShadow      []byte
-	lastCompiledHLSL  d3dCompiledHLSL
-	executedPasses    int
-	executedCopies    int
-	execLog           []string
-	readbackPixelsOut []byte
-	imports           int
-	sharedOpens       int
-	shared            map[uintptr]int
-	keyedMutexBusy    bool
-	keyedMutexLog     []string
+	created             int
+	released            int
+	alive               int
+	deviceRemovedHR     uint32
+	failNextCreateHR    uint32
+	lastCBShadow        []byte
+	lastCompiledHLSL    d3dCompiledHLSL
+	lastCompiledCompute d3dCompiledComputeHLSL
+	executedPasses      int
+	executedComputes    int
+	executedCopies      int
+	execLog             []string
+	readbackPixelsOut   []byte
+	readbackBufferOut   []byte
+	imports             int
+	sharedOpens         int
+	shared              map[uintptr]int
+	keyedMutexBusy      bool
+	keyedMutexLog       []string
+	featureLevel        uint32
 }
 
 func (f *fakeD3D11Ops) alloc(kind string) *fakeD3DHandle {
@@ -402,6 +410,16 @@ func (f *fakeD3D11Ops) CreatePipeline(desc *driver.GPUPipelineDesc, compiled d3d
 	return f.alloc("pipeline"), driver.GPUErrorNone, 0, nil
 }
 
+func (f *fakeD3D11Ops) CreateComputePipeline(desc *driver.GPUComputePipelineDesc, compiled d3dCompiledComputeHLSL) (d3dReleaser, driver.GPUErrorCode, uint32, error) {
+	if f.failNextCreateHR != 0 {
+		hr := f.failNextCreateHR
+		f.failNextCreateHR = 0
+		return nil, driver.GPUErrorFailed, hr, errors.New("simulated compute pipeline creation failure")
+	}
+	f.lastCompiledCompute = compiled
+	return f.alloc("compute-pipeline"), driver.GPUErrorNone, 0, nil
+}
+
 func (f *fakeD3D11Ops) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup) (uint32, error) {
 	f.executedCopies++
 	f.execLog = append(f.execLog, fmt.Sprintf("copy:%d->%d@%d", cp.SrcID, cp.DstID, cp.PassIndex))
@@ -420,8 +438,32 @@ func (f *fakeD3D11Ops) ExecutePass(pass driver.GPUPass, swap d3dReleaser, swapW,
 	return drewSwap, 0, nil
 }
 
+func (f *fakeD3D11Ops) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPassLookup) (uint32, error) {
+	f.executedComputes++
+	f.execLog = append(f.execLog, fmt.Sprintf("compute:%s", pass.Label))
+	return 0, nil
+}
+
 func (f *fakeD3D11Ops) ReadTexture(swap d3dReleaser, swapW, swapH uint32, tex *d3dTrackedTexture, region driver.GPUTextureRegion, surface bool) ([]byte, uint32, error) {
 	return append([]byte(nil), f.readbackPixelsOut...), 0, nil
+}
+
+func (f *fakeD3D11Ops) ReadBuffer(buf *d3dTrackedBuffer, offset, size uint64) ([]byte, uint32, error) {
+	if f.readbackBufferOut != nil {
+		return append([]byte(nil), f.readbackBufferOut...), 0, nil
+	}
+	logical := d3dBufferLogicalSize(buf)
+	if size == 0 && offset <= logical {
+		size = logical - offset
+	}
+	return make([]byte, size), 0, nil
+}
+
+func (f *fakeD3D11Ops) FeatureLevel() uint32 {
+	if f.featureLevel == 0 {
+		return d3dFeatureLevel11_0
+	}
+	return f.featureLevel
 }
 
 func (f *fakeD3D11Ops) ImportTexture(desc driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
@@ -1529,5 +1571,173 @@ func TestD3DCompileFlagsPreciseMathAndCacheSeparation(t *testing.T) {
 	preciseKey := d3dHLSLCacheKey(src, "main", "ps_5_0", d3dCompileFlags(true))
 	if fastKey == preciseKey {
 		t.Fatalf("d3dHLSLCacheKey collided for default and precise math flags: %q", fastKey)
+	}
+}
+
+func TestD3D11ComputeFeatureLevelLimitsAndDescriptors(t *testing.T) {
+	// Feature Level 11_0 enables Compute, StorageBuffers, StorageTextures, and SM 5.0 compute limits.
+	fl11Feats := d3d11FeaturesForFeatureLevel(d3dFeatureLevel11_0)
+	if !fl11Feats.Compute || !fl11Feats.StorageBuffers || !fl11Feats.StorageTextures {
+		t.Fatalf("FL 11_0 features = %+v, want Compute/StorageBuffers/StorageTextures true", fl11Feats)
+	}
+	fl11Lim := d3d11LimitsForFeatureLevel(d3dFeatureLevel11_0)
+	if fl11Lim.MaxComputeWorkgroupSizeX != 1024 || fl11Lim.MaxComputeWorkgroupSizeY != 1024 ||
+		fl11Lim.MaxComputeWorkgroupSizeZ != 64 || fl11Lim.MaxComputeInvocationsPerGroup != 1024 ||
+		fl11Lim.MaxComputeWorkgroupsPerDim != 65535 || fl11Lim.MaxStorageBufferBindingSize != 128<<20 {
+		t.Fatalf("FL 11_0 limits = %+v", fl11Lim)
+	}
+
+	// Feature Level 10_1 disables compute and storage capabilities.
+	const fl10_1 uint32 = 0xa100
+	fl10Feats := d3d11FeaturesForFeatureLevel(fl10_1)
+	if fl10Feats.Compute || fl10Feats.StorageBuffers || fl10Feats.StorageTextures {
+		t.Fatalf("FL 10_1 features = %+v, want Compute/StorageBuffers/StorageTextures false", fl10Feats)
+	}
+	fl10Lim := d3d11LimitsForFeatureLevel(fl10_1)
+	if fl10Lim.MaxComputeInvocationsPerGroup != 0 || fl10Lim.MaxStorageBufferBindingSize != 0 {
+		t.Fatalf("FL 10_1 limits = %+v, want zero compute limits", fl10Lim)
+	}
+
+	// Storage texture descriptor sets D3D11_BIND_UNORDERED_ACCESS and builds a Texture2D UAV.
+	texDesc := driver.GPUTextureDesc{
+		Dimension: driver.GPUDim2D,
+		Width:     16,
+		Height:    16,
+		Format:    driver.GPUFormatRGBA8Unorm,
+		Usage:     driver.GPUTextureStorage | driver.GPUTextureSampled,
+	}
+	td, srv, _, _ := d3dTexture2DDescriptor(texDesc)
+	uav := d3dTexture2DUAVDescriptor(texDesc, td)
+	if td.bindFlags != (d3d11BindShaderResource|d3d11BindUnorderedAccess) || srv.format != dxgiFmtR8G8B8A8Unorm {
+		t.Fatalf("storage tex td=%+v srv=%+v", td, srv)
+	}
+	if uav != (d3d11UAVDesc{format: dxgiFmtR8G8B8A8Unorm, viewDimension: d3d11UAVDimTexture2D, u0: 0}) {
+		t.Fatalf("storage tex uav = %+v", uav)
+	}
+}
+
+func TestD3D11ComputeWorkgroupLimitValidation(t *testing.T) {
+	check := func(wgslSrc string, wantErr bool) {
+		t.Helper()
+		prog, err := wgsl.CompilePipeline(wgslSrc)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		_, code, err := d3dCompileComputePipelineHLSL(&driver.GPUComputePipelineDesc{
+			Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: prog.IR.ComputeEntry},
+		})
+		if wantErr {
+			if err == nil || code != driver.GPUErrorInvalidDescriptor {
+				t.Fatalf("expected GPUErrorInvalidDescriptor, got code=%v err=%v", code, err)
+			}
+		} else if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	check(`@compute @workgroup_size(32, 32, 1) fn ok_1024() {}`, false)
+	check(`@compute @workgroup_size(16, 1, 64) fn ok_z64() {}`, false)
+	check(`@compute @workgroup_size(32, 33, 1) fn too_many() {}`, true)
+	check(`@compute @workgroup_size(1025, 1, 1) fn too_wide() {}`, true)
+	check(`@compute @workgroup_size(1, 1, 65) fn too_deep() {}`, true)
+}
+
+func TestD3D11ControllerComputeLifecycleAndDynamicOffsets(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<uniform> u: vec4<f32>;
+@group(0) @binding(2) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(4)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
+	out[gid.x] = nwg.x + u32(u.x);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	ops := &fakeD3D11Ops{readbackBufferOut: []byte{1, 2, 3, 4}}
+	var events []*driver.GPUEvent
+	ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) {
+		events = append(events, ev)
+	})
+	if !ctrl.MountOrResize(16, 16) {
+		t.Fatal("MountOrResize failed")
+	}
+	if !events[0].Features.Compute || !events[0].Features.StorageTextures {
+		t.Fatalf("ready event missing compute features: %+v", events[0].Features)
+	}
+
+	ctrl.Submit(driver.GPUFrame{
+		Generation: 1,
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateBuffer, ID: 1, Buffer: &driver.GPUBufferDesc{Size: 512, Usage: driver.GPUBufferUniform}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 2, Buffer: &driver.GPUBufferDesc{Size: 64, Usage: driver.GPUBufferStorage | driver.GPUBufferCopySrc}},
+			{Kind: driver.GPUOpCreateBindGroupLayout, ID: 3, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+				Entries: []driver.GPUBindGroupLayoutEntry{
+					{Binding: 2, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorage, HasDynamicOffset: true},
+					{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
+				},
+			}},
+			{Kind: driver.GPUOpCreateBindGroup, ID: 4, BindGroup: &driver.GPUBindGroupDesc{
+				Layout: 3,
+				Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: 1, Offset: 0, Size: 256},
+					{Binding: 2, Buffer: 2, Offset: 16, Size: 32},
+				},
+			}},
+			{Kind: driver.GPUOpCreateComputePipeline, ID: 5, ComputePipeline: &driver.GPUComputePipelineDesc{
+				Label:   "cs",
+				Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "main"},
+				Layouts: []driver.GPUID{3},
+			}},
+			{Kind: driver.GPUOpReadBuffer, ID: 2, Offset: 0, ReadbackID: 99, ReadbackSize: 4},
+		},
+		Passes: []driver.GPUPass{{
+			Label:     "step",
+			IsCompute: true,
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetComputePipeline, ID: 5},
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 4, DynamicOffsets: []uint32{256, 32}},
+				{Kind: driver.GPUCmdDispatch, U0: 1, U1: 1, U2: 1},
+			},
+		}},
+	})
+
+	if ops.executedComputes != 1 {
+		t.Fatalf("executedComputes = %d, want 1", ops.executedComputes)
+	}
+	if !ops.lastCompiledCompute.HasNumWorkgroups || ops.lastCompiledCompute.NumWorkgroupsRegister != 1 {
+		t.Fatalf("compiled compute meta = %+v", ops.lastCompiledCompute)
+	}
+	// Verify dynamic offset sorting: binding 0 gets index 0 (256), binding 2 gets index 1 (+32 over static 16 = 48).
+	var bound [8]*d3dTrackedBindGroup
+	var dyns [8][]uint32
+	bound[0] = ctrl.bindGroups[4]
+	dyns[0] = []uint32{256, 32}
+	_, off0, ok0 := d3dResolveBindingWithOffset(d3dRegisterBinding{Group: 0, Binding: 0}, bound, dyns)
+	_, off2, ok2 := d3dResolveBindingWithOffset(d3dRegisterBinding{Group: 0, Binding: 2}, bound, dyns)
+	if !ok0 || off0 != 256 || !ok2 || off2 != 48 {
+		t.Fatalf("dynamic offsets = (%v,%d), (%v,%d); want (true,256), (true,48)", ok0, off0, ok2, off2)
+	}
+	var gotRB []byte
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventReadback && ev.ReadbackID == 99 {
+			gotRB = ev.Pixels
+		}
+	}
+	if !bytes.Equal(gotRB, []byte{1, 2, 3, 4}) {
+		t.Fatalf("ReadBuffer event pixels = %v, want [1 2 3 4]", gotRB)
+	}
+
+	// Destroy compute pipeline and release controller: every native handle must release cleanly.
+	ctrl.Submit(driver.GPUFrame{
+		Generation: 1,
+		Ops:        []driver.GPUResourceOp{{Kind: driver.GPUOpDestroyComputePipeline, ID: 5}},
+	})
+	if len(ctrl.computePipelines) != 0 {
+		t.Fatalf("computePipelines not cleaned up on destroy")
+	}
+	ctrl.Release()
+	if ops.alive != 0 {
+		t.Fatalf("leaked %d handles after Release", ops.alive)
 	}
 }

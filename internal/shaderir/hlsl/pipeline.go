@@ -3,7 +3,6 @@ package hlsl
 import (
 	"fmt"
 	"go/constant"
-	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -20,14 +19,16 @@ type RegisterBinding struct {
 
 // PipelineSource holds HLSL Shader Model 5.0 vertex, pixel, and/or compute shader sources and register bindings compiled from a GPU pipeline shaderir.Program.
 type PipelineSource struct {
-	VertexSource  string
-	PixelSource   string
-	ComputeSource string
-	VertexEntry   string
-	PixelEntry    string
-	ComputeEntry  string
-	WorkgroupSize [3]uint32
-	Registers     []RegisterBinding
+	VertexSource          string
+	PixelSource           string
+	ComputeSource         string
+	VertexEntry           string
+	PixelEntry            string
+	ComputeEntry          string
+	WorkgroupSize         [3]uint32
+	Registers             []RegisterBinding
+	HasNumWorkgroups      bool
+	NumWorkgroupsRegister uint32
 }
 
 // CompilePipeline emits HLSL SM 5.0 vertex, pixel, and/or compute shaders for a 3D GPU pipeline program.
@@ -35,14 +36,14 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("hlsl: nil program")
 	}
-	renderStages := p.ComputeFunc.Block == nil || p.VertexFunc.Block != nil || p.FragmentFunc.Block != nil
+	// Every storage buffer uses a raw byte-address view (ByteAddressBuffer / RWByteAddressBuffer)
+	// so one D3D11 buffer can be bound as storage, vertex, index, and indirect-argument buffer
+	// across shaders with different WGSL element types and exact WGSL byte offsets.
 	rawBindings := make([]bool, len(p.Bindings))
 	for i, b := range p.Bindings {
 		switch b.Kind {
-		case shaderir.BindingStorageBufferRead:
-			rawBindings[i] = renderStages || hasEmbeddedRuntimeArray(b.Type)
-		case shaderir.BindingStorageBufferReadWrite:
-			rawBindings[i] = b.Type.Main == shaderir.None || hasEmbeddedRuntimeArray(b.Type)
+		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
+			rawBindings[i] = true
 		}
 	}
 	w := &pipeWriter{
@@ -64,16 +65,10 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: bReg})
 			bReg++
 		case shaderir.BindingStorageBufferRead, shaderir.BindingTexture:
-			if b.Kind == shaderir.BindingStorageBufferRead && !w.rawBindings[i] {
-				w.typeStr(storageElement(b.Type))
-			}
 			w.bindingReg[i] = tReg
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: tReg})
 			tReg++
 		case shaderir.BindingStorageBufferReadWrite, shaderir.BindingStorageTexture:
-			if b.Kind == shaderir.BindingStorageBufferReadWrite && !w.rawBindings[i] {
-				w.typeStr(storageElement(b.Type))
-			}
 			w.bindingReg[i] = uReg
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: uReg})
 			uReg++
@@ -158,17 +153,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			header = append(header, fmt.Sprintf("\t%s;", w.declVar(b.Type, fmt.Sprintf("B%d", i))))
 			header = append(header, "};")
 		case shaderir.BindingStorageBufferRead:
-			if w.rawBindings[i] {
-				header = append(header, fmt.Sprintf("ByteAddressBuffer B%d : register(t%d);", i, reg))
-			} else {
-				header = append(header, fmt.Sprintf("StructuredBuffer<%s> B%d : register(t%d);", w.typeStr(storageElement(b.Type)), i, reg))
-			}
+			header = append(header, fmt.Sprintf("ByteAddressBuffer B%d : register(t%d);", i, reg))
 		case shaderir.BindingStorageBufferReadWrite:
-			if w.rawBindings[i] {
-				header = append(header, fmt.Sprintf("RWByteAddressBuffer B%d : register(u%d);", i, reg))
-			} else {
-				header = append(header, fmt.Sprintf("RWStructuredBuffer<%s> B%d : register(u%d);", w.typeStr(storageElement(b.Type)), i, reg))
-			}
+			header = append(header, fmt.Sprintf("RWByteAddressBuffer B%d : register(u%d);", i, reg))
 		case shaderir.BindingTexture:
 			header = append(header, fmt.Sprintf("%s B%d : register(t%d);", w.typeStr(b.Type), i, reg))
 		case shaderir.BindingStorageTexture:
@@ -181,8 +168,13 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			header = append(header, fmt.Sprintf("%s B%d : register(s%d);", samp, i, reg))
 		}
 	}
+	var numWorkgroupsReg uint32
 	if w.usesNumWorkgroups {
-		header = append(header, "cbuffer __NSGoComputeMeta : register(b15) {", "\tuint3 __num_workgroups;", "};")
+		if bReg >= 14 {
+			return PipelineSource{}, fmt.Errorf("hlsl: no constant buffer register left for __num_workgroups (all 14 b0..b13 slots used)")
+		}
+		numWorkgroupsReg = bReg
+		header = append(header, fmt.Sprintf("cbuffer __NSGoComputeMeta : register(b%d) {", numWorkgroupsReg), "\tuint3 __num_workgroups;", "};")
 	}
 	if w.usesDim2Helper {
 		header = append(header, "uint2 __dim2(Texture2D t, uint lod) { uint __w = 0u, __h = 0u, __n = 0u; t.GetDimensions(lod, __w, __h, __n); return uint2(__w, __h); }")
@@ -208,11 +200,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		if !w.lenHelpers[i] {
 			continue
 		}
-		if w.rawBindings[i] {
-			header = append(header, fmt.Sprintf("uint __len_B%d(uint base, uint stride) { uint size; B%d.GetDimensions(size); return (max(size, base) - base) / stride; }", i, i))
-		} else {
-			header = append(header, fmt.Sprintf("uint __len_B%d() { uint __n = 0u, __s = 0u; B%d.GetDimensions(__n, __s); return __n; }", i, i))
-		}
+		header = append(header, fmt.Sprintf("uint __len_B%d(uint base, uint stride) { uint size; B%d.GetDimensions(size); return (max(size, base) - base) / stride; }", i, i))
 	}
 	header = append(header, w.storageFuncs...)
 	for i, pv := range p.Privates {
@@ -251,14 +239,16 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		csSrc = strings.TrimSpace(csHdr+"\n"+strings.Join(csBody, "\n")) + "\n"
 	}
 	return PipelineSource{
-		VertexSource:  vsSrc,
-		PixelSource:   psSrc,
-		ComputeSource: csSrc,
-		VertexEntry:   vEntry,
-		PixelEntry:    pEntry,
-		ComputeEntry:  cEntry,
-		WorkgroupSize: p.ComputeFunc.WorkgroupSize,
-		Registers:     w.regs,
+		VertexSource:          vsSrc,
+		PixelSource:           psSrc,
+		ComputeSource:         csSrc,
+		VertexEntry:           vEntry,
+		PixelEntry:            pEntry,
+		ComputeEntry:          cEntry,
+		WorkgroupSize:         p.ComputeFunc.WorkgroupSize,
+		Registers:             w.regs,
+		HasNumWorkgroups:      w.usesNumWorkgroups,
+		NumWorkgroupsRegister: numWorkgroupsReg,
 	}, nil
 }
 
@@ -317,41 +307,6 @@ type pipeWriter struct {
 	storageHelpers      map[storageHelperKey]string
 	storageFuncs        []string
 	storageErr          error
-}
-
-// hasEmbeddedRuntimeArray reports whether t is a struct containing a
-// runtime-sized array member (directly or nested). HLSL SM 5.0 cannot express
-// such structs inside StructuredBuffer<T>/RWStructuredBuffer<T>, so those
-// bindings must lower to ByteAddressBuffer/RWByteAddressBuffer.
-func hasEmbeddedRuntimeArray(t shaderir.Type) bool {
-	if t.Main != shaderir.Struct {
-		return false
-	}
-	return containsRuntimeArray(t)
-}
-
-func containsRuntimeArray(t shaderir.Type) bool {
-	switch t.Main {
-	case shaderir.Array:
-		if t.Length == 0 {
-			return true
-		}
-		if len(t.Sub) > 0 {
-			return containsRuntimeArray(t.Sub[0])
-		}
-	case shaderir.Struct:
-		if slices.ContainsFunc(t.Sub, containsRuntimeArray) {
-			return true
-		}
-	}
-	return false
-}
-
-func storageElement(t shaderir.Type) shaderir.Type {
-	if t.Main == shaderir.Array && len(t.Sub) > 0 {
-		return t.Sub[0]
-	}
-	return t
 }
 
 func computeWorkgroupHelpers(p *shaderir.Program) map[int]bool {
@@ -571,8 +526,71 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	var lines []string
 	lines = append(lines, fmt.Sprintf("[numthreads(%d, %d, %d)]", ws[0], ws[1], ws[2]))
 	lines = append(lines, fmt.Sprintf("void %s(uint3 __global_invocation_id : SV_DispatchThreadID, uint3 __local_invocation_id : SV_GroupThreadID, uint3 __workgroup_id : SV_GroupID, uint __local_invocation_index : SV_GroupIndex) {", entry))
+	lines = append(lines, w.zeroWorkgroups(ws)...)
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
+	return lines
+}
+
+// zeroWorkgroups emits statements that clear every groupshared variable before
+// the kernel body runs, followed by a workgroup barrier. WGSL guarantees
+// workgroup memory starts zero-initialized, whereas Direct3D 11 leaves
+// groupshared memory undefined.
+func (w *pipeWriter) zeroWorkgroups(ws [3]uint32) []string {
+	if len(w.p.Workgroups) == 0 {
+		return nil
+	}
+	threads := uint64(ws[0]) * uint64(ws[1]) * uint64(ws[2])
+	var lines []string
+	var scalarInits []string
+	for i, wt := range w.p.Workgroups {
+		var dims []int
+		elem := wt
+		for elem.Main == shaderir.Array && len(elem.Sub) > 0 {
+			dims = append(dims, elem.Length)
+			elem = elem.Sub[0]
+		}
+		elemType := w.typeStr(elem)
+		if len(dims) == 0 {
+			scalarInits = append(scalarInits, fmt.Sprintf("\t\tW%d = (%s)0;", i, elemType))
+			continue
+		}
+		total := uint64(1)
+		for _, d := range dims {
+			total *= uint64(d)
+		}
+		if total == 0 {
+			continue
+		}
+		var idxExpr strings.Builder
+		stride := total
+		for dIdx, d := range dims {
+			stride /= uint64(d)
+			switch {
+			case dIdx == 0 && stride == 1:
+				idxExpr.WriteString("[__wg_i]")
+			case dIdx == 0:
+				fmt.Fprintf(&idxExpr, "[__wg_i / %du]", stride)
+			case stride == 1:
+				fmt.Fprintf(&idxExpr, "[__wg_i %% %du]", d)
+			default:
+				fmt.Fprintf(&idxExpr, "[(__wg_i / %du) %% %du]", stride, d)
+			}
+		}
+		lines = append(lines,
+			fmt.Sprintf("\tfor (uint __wg_i = __local_invocation_index; __wg_i < %du; __wg_i += %du) {", total, threads),
+			fmt.Sprintf("\t\tW%d%s = (%s)0;", i, idxExpr.String(), elemType),
+			"\t}",
+		)
+	}
+	if len(scalarInits) > 0 {
+		block := make([]string, 0, len(scalarInits)+2)
+		block = append(block, "\tif (__local_invocation_index == 0u) {")
+		block = append(block, scalarInits...)
+		block = append(block, "\t}")
+		lines = append(block, lines...)
+	}
+	lines = append(lines, "\tGroupMemoryBarrierWithGroupSync();")
 	return lines
 }
 
