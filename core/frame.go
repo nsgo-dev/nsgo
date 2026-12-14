@@ -2,7 +2,6 @@ package core
 
 import (
 	"math"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core/internal/scheduler"
@@ -12,7 +11,29 @@ import (
 type frameCallback struct {
 	owner   *Scope
 	fn      func(at time.Time)
+	queue   *frameQueue
+	cleanup *cleanup
+	idx     int // index in queue.waiting, or -1 once removed or taken for a frame
 	stopped bool
+}
+
+func (cb *frameCallback) cancel() {
+	if cb.stopped {
+		return
+	}
+	// Already taken into the running frame: the flag keeps
+	// runFrames from calling it when its turn comes.
+	cb.stopped = true
+	cb.owner = nil
+	cb.fn = nil
+	cl := cb.cleanup
+	cb.cleanup = nil
+	q := cb.queue
+	cb.queue = nil
+	if q != nil {
+		q.remove(cb)
+	}
+	cl.remove()
 }
 
 // FrameRateRange requests a display rate in Hz for a surface. A zero
@@ -45,8 +66,50 @@ func (cx *Scope) SetPreferredFrameRate(rate FrameRateRange) {
 
 type frameQueue struct {
 	waiting   []*frameCallback
+	removed   int
 	requested bool
 	cadence   scheduler.FrameCadence
+}
+
+func (q *frameQueue) remove(cb *frameCallback) {
+	i := cb.idx
+	if i < 0 {
+		return
+	}
+	cb.idx = -1
+	q.waiting[i] = nil
+	if i == len(q.waiting)-1 {
+		n := i
+		for n > 0 && q.waiting[n-1] == nil {
+			n--
+			q.removed--
+		}
+		q.waiting = q.waiting[:n]
+	} else {
+		q.removed++
+	}
+	if len(q.waiting) == 0 {
+		q.waiting = nil
+		q.removed = 0
+		return
+	}
+	if q.removed > 0 && q.removed*2 >= len(q.waiting) {
+		q.compact()
+	}
+}
+
+func (q *frameQueue) compact() {
+	w := 0
+	for _, cb := range q.waiting {
+		if cb != nil {
+			cb.idx = w
+			q.waiting[w] = cb
+			w++
+		}
+	}
+	clear(q.waiting[w:])
+	q.waiting = q.waiting[:w]
+	q.removed = 0
 }
 
 func (cx *Scope) frameQueue() (uint32, *frameQueue) {
@@ -74,8 +137,9 @@ func (t *Tree) FramePending() bool { return t.frameQueue().requested }
 
 // RequestAnimationFrame calls fn once, on the graph's goroutine, when the next display frame begins, with the frame's time: the display's own where the platform gives one, so the difference between two frames' times is the display's frame length rather than when the graph got to each, and the graph clock's otherwise. The time is on the graph clock's base, never precedes the previous frame's, and may lie a frame ahead of Scope.Now where it is when the frame will show. The core asks the host for that frame when the first callback waits (RootOptions.RequestFrame), and the host calls RunFrame or RunFrameAt when it begins. A host without display frames never does, so the callback waits.
 //
-// stop cancels the wait, and a callback whose owner is disposed does not
-// run. A callback that wants every frame registers again from within fn:
+// stop cancels the wait, and a callback whose owner is disposed or runs again
+// is cancelled immediately and does not run. A callback that wants every frame
+// registers again from within fn:
 //
 //	var loop func(at time.Time)
 //	loop = func(at time.Time) {
@@ -88,23 +152,16 @@ func (cx *Scope) RequestAnimationFrame(fn func(at time.Time)) (stop func()) {
 		return func() {}
 	}
 	owner := cx.current()
-	id, q := owner.frameQueue()
-	cb := &frameCallback{owner: owner, fn: fn}
-	q.waiting = append(q.waiting, cb)
-	cx.rt.wantFrame(id, q)
-	return func() {
-		if cb.stopped {
-			return
-		}
-		// Already taken into the running frame: the flag keeps
-		// runFrames from calling it when its turn comes.
-		cb.stopped = true
-		cb.owner = nil
-		cb.fn = nil
-		if i := slices.Index(q.waiting, cb); i >= 0 {
-			q.waiting = slices.Delete(q.waiting, i, i+1)
-		}
+	if owner.closing() || owner.rt.aborted {
+		return func() {}
 	}
+	id, q := owner.frameQueue()
+	cb := &frameCallback{owner: owner, fn: fn, queue: q, idx: len(q.waiting)}
+	q.waiting = append(q.waiting, cb)
+	stop = cb.cancel
+	cb.cleanup = owner.addCleanup(stop)
+	cx.rt.wantFrame(id, q)
+	return stop
 }
 
 // RunFrame runs the callbacks waiting for the display frame that begins
@@ -152,6 +209,8 @@ type frameRun struct {
 func (rt *runtime) takeFrame(id uint32, q *frameQueue, at time.Time) frameRun {
 	q.requested = false
 	if len(q.waiting) == 0 {
+		q.waiting = nil
+		q.removed = 0
 		return frameRun{}
 	}
 	clamped, due := q.cadence.Take(at)
@@ -159,9 +218,16 @@ func (rt *runtime) takeFrame(id uint32, q *frameQueue, at time.Time) frameRun {
 		rt.wantFrame(id, q)
 		return frameRun{}
 	}
-	run := frameRun{at: clamped, waiting: q.waiting}
+	waiting := q.waiting
 	q.waiting = nil
-	return run
+	q.removed = 0
+	for _, cb := range waiting {
+		if cb != nil {
+			cb.idx = -1
+			cb.queue = nil
+		}
+	}
+	return frameRun{at: clamped, waiting: waiting}
 }
 
 // runFrames runs the callbacks taken for one display frame. Every callback in it sees the same frame sequence number, so package gamepad's snapshot holds for the whole pass (FrameState).
@@ -170,14 +236,21 @@ func (rt *runtime) runFrames(runs ...frameRun) {
 	rt.inFrame = true
 	defer func() { rt.inFrame = false }()
 	for _, run := range runs {
-		for _, cb := range run.waiting {
+		for i, cb := range run.waiting {
+			if cb == nil {
+				continue
+			}
+			run.waiting[i] = nil
 			// A callback whose owner is gone does not run, and the frame that was asked for it takes it away.
 			owner, fn := cb.owner, cb.fn
 			stopped := cb.stopped
+			cl := cb.cleanup
 			cb.stopped = true
 			cb.owner = nil
 			cb.fn = nil
-			if !stopped && !owner.Disposed() {
+			cb.cleanup = nil
+			cl.remove()
+			if !stopped && owner != nil && !owner.Disposed() {
 				rt.run(owner, func() { fn(run.at) })
 			}
 		}
@@ -217,7 +290,6 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 	start := cx.rt.clock.Now().Add(delay)
 	stopped := false
 	var cancel func()
-	var cl *cleanup
 	var tick func(at time.Time)
 	tick = func(at time.Time) {
 		if stopped {
@@ -233,8 +305,7 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 		}
 		if x >= 1 {
 			stopped = true
-			cl.remove()
-			cl = nil
+			cancel = nil
 		}
 		step(easing.At(x))
 		if x < 1 && !stopped {
@@ -242,15 +313,11 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 		}
 	}
 	cancel = o.RequestAnimationFrame(tick)
-	stop = func() {
+	return func() {
 		stopped = true
-		cl.remove()
-		cl = nil
 		if cancel != nil {
 			cancel()
 			cancel = nil
 		}
 	}
-	cl = o.addCleanup(stop)
-	return stop
 }

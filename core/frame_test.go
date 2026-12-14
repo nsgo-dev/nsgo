@@ -1,8 +1,11 @@
 package core
 
 import (
+	goruntime "runtime"
+	"slices"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -288,4 +291,395 @@ func TestChangingFrameRateWaitsForADistinctFrame(t *testing.T) {
 	if len(frames) != 2 || !frames[1].Equal(start.Add(driver.FrameInterval)) {
 		t.Errorf("retuning delivered frames at %v, want distinct display times", frames)
 	}
+}
+
+type rafAuditPayload [65536]byte
+
+func rafCountAlive[T any](ws []weak.Pointer[T]) int {
+	goruntime.GC()
+	goruntime.GC()
+	n := 0
+	for _, w := range ws {
+		if w.Value() != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRequestAnimationFrameDisposedOwnersWithoutFrames(t *testing.T) {
+	requests := 0
+	root := testRoot(RootOptions{})
+	defer root.Dispose()
+
+	var scopeRefs []weak.Pointer[Scope]
+	var payloadRefs []weak.Pointer[rafAuditPayload]
+	for range 128 {
+		child := root.Child()
+		p := new(rafAuditPayload)
+		scopeRefs = append(scopeRefs, weak.Make(child))
+		payloadRefs = append(payloadRefs, weak.Make(p))
+		child.RequestAnimationFrame(func(time.Time) { p[0]++ })
+		child.Dispose()
+	}
+
+	_, q := root.frameQueue()
+	if len(q.waiting) != 0 || q.removed != 0 {
+		t.Fatalf("queue after disposing children without frames: len=%d removed=%d, want 0, 0", len(q.waiting), q.removed)
+	}
+	if alive := rafCountAlive(scopeRefs); alive != 0 {
+		t.Fatalf("reachable disposed scopes without frames = %d, want 0", alive)
+	}
+	if alive := rafCountAlive(payloadRefs); alive != 0 {
+		t.Fatalf("reachable captured payloads without frames = %d, want 0", alive)
+	}
+	goruntime.KeepAlive(root)
+
+	// Registering on an already-disposed scope neither queues nor requests a frame.
+	rootWithClock := testRoot(RootOptions{
+		Clock:        NewManualClock(time.Unix(0, 0)),
+		RequestFrame: func() { requests++ },
+	})
+	defer rootWithClock.Dispose()
+	dead := rootWithClock.Child()
+	dead.Dispose()
+	p := new(rafAuditPayload)
+	pw := weak.Make(p)
+	stop := dead.RequestAnimationFrame(func(time.Time) { p[0]++ })
+	p = nil
+	stop()
+	_, q2 := rootWithClock.frameQueue()
+	if len(q2.waiting) != 0 || requests != 0 {
+		t.Fatalf("disposed owner registration queued=%d requests=%d, want 0, 0", len(q2.waiting), requests)
+	}
+	if alive := rafCountAlive([]weak.Pointer[rafAuditPayload]{pw}); alive != 0 {
+		t.Fatalf("disposed owner registration retained payload")
+	}
+	goruntime.KeepAlive(rootWithClock)
+}
+
+func TestRequestAnimationFramePausedSurface(t *testing.T) {
+	clock := NewManualClock(time.Unix(100, 0))
+	root := testRoot(RootOptions{
+		Clock:               clock,
+		RequestSurfaceFrame: func(uint32) {},
+	})
+	defer root.Dispose()
+
+	second := &Tree{rt: root.rt, id: 1}
+	secondScope := root.Child()
+	secondScope.surf = second
+	root.rt.surfaces = append(root.rt.surfaces, second)
+
+	var scopeRefs []weak.Pointer[Scope]
+	var payloadRefs []weak.Pointer[rafAuditPayload]
+	var ran int
+	for i := range 64 {
+		child := secondScope.Child()
+		p := new(rafAuditPayload)
+		scopeRefs = append(scopeRefs, weak.Make(child))
+		payloadRefs = append(payloadRefs, weak.Make(p))
+		child.RequestAnimationFrame(func(time.Time) {
+			p[0]++
+			ran++
+		})
+		child.Dispose()
+		// Surface 0 keeps ticking while surface 1 remains paused.
+		if i%8 == 0 {
+			clock.Advance(driver.FrameInterval)
+			root.rt.runFrames(root.rt.takeFrame(0, &root.rt.firstFrames, clock.Now()))
+		}
+	}
+
+	// Explicit forward and reverse stops on the paused surface.
+	for _, rev := range []bool{true, false} {
+		var stops []func()
+		for range 16 {
+			p := new(rafAuditPayload)
+			payloadRefs = append(payloadRefs, weak.Make(p))
+			stops = append(stops, secondScope.RequestAnimationFrame(func(time.Time) {
+				p[0]++
+				ran++
+			}))
+		}
+		for i := range stops {
+			if rev {
+				stops[len(stops)-1-i]()
+			} else {
+				stops[i]()
+			}
+		}
+	}
+
+	q := second.frameQueue()
+	if len(q.waiting) != 0 || q.removed != 0 {
+		t.Fatalf("paused surface queue: len=%d removed=%d, want 0, 0", len(q.waiting), q.removed)
+	}
+	if got := liveCleanups(secondScope); got != 0 {
+		t.Fatalf("paused surface live cleanups = %d, want 0", got)
+	}
+	if alive := rafCountAlive(scopeRefs); alive != 0 {
+		t.Fatalf("paused surface retained %d disposed scopes", alive)
+	}
+	if alive := rafCountAlive(payloadRefs); alive != 0 {
+		t.Fatalf("paused surface retained %d payloads", alive)
+	}
+
+	// Resuming the paused surface runs only live callbacks and clears cleanups.
+	disposedChild := secondScope.Child()
+	disposedChild.RequestAnimationFrame(func(time.Time) { ran += 100 })
+	disposedChild.Dispose()
+	stopped := secondScope.RequestAnimationFrame(func(time.Time) { ran += 10 })
+	stopped()
+	secondScope.RequestAnimationFrame(func(time.Time) { ran++ })
+
+	clock.Advance(driver.FrameInterval)
+	second.RunFrameAt(clock.Now())
+	if ran != 1 {
+		t.Fatalf("resumed paused surface ran=%d, want 1", ran)
+	}
+	if got := liveCleanups(secondScope); got != 0 {
+		t.Fatalf("resumed paused surface live cleanups = %d, want 0", got)
+	}
+	goruntime.KeepAlive(root)
+	goruntime.KeepAlive(second)
+}
+
+func TestRequestAnimationFrameExplicitCancelClearsBackingSlots(t *testing.T) {
+	for _, rev := range []bool{true, false} {
+		root := testRoot(RootOptions{})
+		child := root.Child()
+
+		var stops []func()
+		var ws []weak.Pointer[rafAuditPayload]
+		var ran int
+		for range 32 {
+			p := new(rafAuditPayload)
+			ws = append(ws, weak.Make(p))
+			stops = append(stops, child.RequestAnimationFrame(func(time.Time) {
+				p[0]++
+				ran++
+			}))
+		}
+		_, q := root.frameQueue()
+		full := q.waiting[:cap(q.waiting)]
+
+		for i := range stops {
+			if rev {
+				stops[len(stops)-1-i]()
+			} else {
+				stops[i]()
+			}
+		}
+		stops = nil
+
+		// Before delivery, every vacated backing slot must already be nil.
+		if len(q.waiting) != 0 || q.removed != 0 {
+			t.Fatalf("reverse=%t before frame: len=%d removed=%d, want 0, 0", rev, len(q.waiting), q.removed)
+		}
+		for i, slot := range full {
+			if slot != nil {
+				t.Fatalf("reverse=%t before frame: backing slot %d was not cleared", rev, i)
+			}
+		}
+		if got := liveCleanups(child); got != 0 {
+			t.Fatalf("reverse=%t before frame: live cleanups=%d, want 0", rev, got)
+		}
+		if alive := rafCountAlive(ws); alive != 0 {
+			t.Fatalf("reverse=%t before frame (owner live): reachable payloads=%d, want 0", rev, alive)
+		}
+
+		// Also verify after owner disposal and RunFrame.
+		child.Dispose()
+		root.RunFrame()
+		if ran != 0 {
+			t.Fatalf("reverse=%t canceled callbacks ran %d times", rev, ran)
+		}
+		if len(q.waiting) != 0 {
+			t.Fatalf("reverse=%t queue nonempty after RunFrame: len=%d", rev, len(q.waiting))
+		}
+		if alive := rafCountAlive(ws); alive != 0 {
+			t.Fatalf("reverse=%t after canceled frame: reachable payloads=%d, want 0", rev, alive)
+		}
+		goruntime.KeepAlive(root)
+		root.Dispose()
+	}
+
+	// Partial cancellation in reverse and forward order clears vacated slots
+	// while delivering remaining callbacks in FIFO order.
+	for _, rev := range []bool{true, false} {
+		root := testRoot(RootOptions{})
+		var stops []func()
+		var cancelled []weak.Pointer[rafAuditPayload]
+		var order []int
+		for i := range 32 {
+			idx := i
+			p := new(rafAuditPayload)
+			if (rev && idx >= 16) || (!rev && idx < 16) {
+				cancelled = append(cancelled, weak.Make(p))
+			}
+			stops = append(stops, root.RequestAnimationFrame(func(time.Time) {
+				p[0]++
+				order = append(order, idx)
+			}))
+		}
+		_, q := root.frameQueue()
+		full := q.waiting[:cap(q.waiting)]
+
+		if rev {
+			for i := 31; i >= 16; i-- {
+				stops[i]()
+			}
+		} else {
+			for i := range 16 {
+				stops[i]()
+			}
+		}
+		stops = nil
+
+		for i := len(q.waiting); i < len(full); i++ {
+			if full[i] != nil {
+				t.Fatalf("partial reverse=%t before frame: vacated tail slot %d not cleared", rev, i)
+			}
+		}
+		if alive := rafCountAlive(cancelled); alive != 0 {
+			t.Fatalf("partial reverse=%t before frame: retained %d canceled payloads", rev, alive)
+		}
+
+		root.RunFrame()
+		want := make([]int, 16)
+		base := 0
+		if !rev {
+			base = 16
+		}
+		for i := range 16 {
+			want[i] = base + i
+		}
+		if !slices.Equal(order, want) {
+			t.Fatalf("partial reverse=%t order=%v, want %v", rev, order, want)
+		}
+		if got := liveCleanups(root); got != 0 {
+			t.Fatalf("partial reverse=%t live cleanups after frame=%d, want 0", rev, got)
+		}
+		goruntime.KeepAlive(root)
+		root.Dispose()
+	}
+}
+
+func TestRequestAnimationFrameLoopBoundsCleanupsAndMidFrameDisposal(t *testing.T) {
+	clock := NewManualClock(time.Unix(100, 0))
+	root := testRoot(RootOptions{
+		Clock:        clock,
+		RequestFrame: func() {},
+	})
+	defer root.Dispose()
+
+	baseline := liveCleanups(root)
+	const frames = 500
+	count := 0
+	var loop func(time.Time)
+	loop = func(time.Time) {
+		count++
+		if count < frames {
+			root.RequestAnimationFrame(loop)
+		}
+	}
+	root.RequestAnimationFrame(loop)
+	for range frames {
+		clock.Advance(driver.FrameInterval)
+		root.RunFrame()
+	}
+	if count != frames {
+		t.Fatalf("loop ran %d times, want %d", count, frames)
+	}
+	if got := liveCleanups(root); got != baseline {
+		t.Fatalf("live cleanups after %d-frame loop = %d, want %d", frames, got, baseline)
+	}
+	if len(root.cleanups) > baseline+4 {
+		t.Fatalf("root.cleanups backing slice grew to %d (baseline %d)", len(root.cleanups), baseline)
+	}
+
+	// Disposing another callback's owner mid-frame skips that callback without
+	// disturbing callbacks newly queued for the next frame.
+	childB := root.Child()
+	var bRuns, cRuns int
+	root.RequestAnimationFrame(func(time.Time) {
+		root.RequestAnimationFrame(func(time.Time) { cRuns++ })
+		childB.Dispose()
+	})
+	childB.RequestAnimationFrame(func(time.Time) { bRuns++ })
+
+	root.RunFrame()
+	if bRuns != 0 {
+		t.Fatalf("mid-frame disposed owner callback ran %d times, want 0", bRuns)
+	}
+	if cRuns != 0 {
+		t.Fatalf("next-frame callback ran too early: %d times", cRuns)
+	}
+	root.RunFrame()
+	if cRuns != 1 {
+		t.Fatalf("next-frame callback ran %d times, want 1", cRuns)
+	}
+
+	// Re-running an effect cancels its pending RAF immediately and does not accumulate cleanups.
+	sig := NewSignal(root, 0)
+	var seen []int
+	root.Effect(func() {
+		v := sig.Get()
+		root.RequestAnimationFrame(func(time.Time) { seen = append(seen, v) })
+	})
+	sig.Set(1)
+	sig.Set(2)
+	root.RunFrame()
+	if !slices.Equal(seen, []int{2}) {
+		t.Fatalf("effect re-run RAF delivered %v, want [2]", seen)
+	}
+}
+
+func TestRequestAnimationFrameMassTeardown(t *testing.T) {
+	const n = 4096
+
+	// 1. Disposing a parent with many child scopes (LIFO teardown).
+	root := testRoot(RootOptions{})
+	parent := root.Child()
+	for range n {
+		c := parent.Child()
+		c.RequestAnimationFrame(func(time.Time) {})
+	}
+	parent.Dispose()
+	_, q := root.frameQueue()
+	if len(q.waiting) != 0 || q.removed != 0 {
+		t.Fatalf("after parent mass teardown: len=%d removed=%d, want 0, 0", len(q.waiting), q.removed)
+	}
+
+	// 2. Disposing many child scopes in forward registration order.
+	children := make([]*Scope, n)
+	for i := range n {
+		c := root.Child()
+		c.RequestAnimationFrame(func(time.Time) {})
+		children[i] = c
+	}
+	for _, c := range children {
+		c.Dispose()
+	}
+	if len(q.waiting) != 0 || q.removed != 0 {
+		t.Fatalf("after forward mass disposal: len=%d removed=%d, want 0, 0", len(q.waiting), q.removed)
+	}
+
+	// 3. Forward-order explicit cancellation of many callbacks on one scope.
+	child := root.Child()
+	stops := make([]func(), n)
+	for i := range n {
+		stops[i] = child.RequestAnimationFrame(func(time.Time) {})
+	}
+	for _, stop := range stops {
+		stop()
+	}
+	if len(q.waiting) != 0 || q.removed != 0 {
+		t.Fatalf("after forward mass stop: len=%d removed=%d, want 0, 0", len(q.waiting), q.removed)
+	}
+	if got := liveCleanups(child); got != 0 {
+		t.Fatalf("after forward mass stop: live cleanups=%d, want 0", got)
+	}
+	root.Dispose()
 }
