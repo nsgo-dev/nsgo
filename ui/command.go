@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"reflect"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
@@ -77,9 +79,9 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		emptyText, emptyTextFunc := textBinding(c.EmptyText, c.EmptyTextFunc, "", func() string { return locales.CommandNoMatches(cx) })
 		empty = commandMessage(cx, emptyText, emptyTextFunc)
 	}
-	renderItem := c.RenderItem
-	if renderItem == nil {
-		renderItem = func(e base.CommandEntry) core.Node { return CommandRow(cx, e) }
+	var row func(*core.Scope, base.CommandRow) core.Node
+	if c.RenderItem == nil {
+		row = commandRow
 	}
 	group, groupLook := listGroupStyle(cx)
 	group.Padding = core.Symmetric(8, 10)
@@ -104,7 +106,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		GroupStyle: group, GroupStyleFunc: groupLook, NoSeparator: true,
 		Empty: empty, Pending: commandMessage(cx, loading, loadingFunc),
 		RenderError: func(message string) core.Node { return commandMessage(cx, message, nil) },
-		RenderItem:  renderItem, RenderGroup: c.RenderGroup}
+		Row:         row, RenderItem: c.RenderItem, RenderGroup: c.RenderGroup}
 }
 
 // commandMessage is what shows in a palette's rows' place.
@@ -142,4 +144,385 @@ func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 		})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: children}
+}
+
+// commandRow is the recycled stock row of ui.Command: it keeps its views alive
+// across list cell reuse and updates each slot in place.
+func commandRow(cx *core.Scope, row base.CommandRow) core.Node {
+	colors := ColorsOf(cx)
+	label := core.NewMemo(cx, func() string { return row.Entry().Label })
+	desc := core.NewMemo(cx, func() string { return row.Entry().Description })
+	icon := core.NewMemo(cx, func() *core.SVG {
+		e := row.Entry()
+		if e.Leading != nil {
+			return nil
+		}
+		return e.Icon
+	})
+	shortcut := core.NewMemo(cx, func() string { return row.Entry().ShortcutLabel })
+	hasLeading := core.NewMemo(cx, func() bool { return row.Entry().Leading != nil })
+
+	leading := core.View{
+		Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		StyleFunc: func() core.Style {
+			if !hasLeading.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+		Children: commandSlotNodes(cx, colors, func() core.Node { return row.Entry().Leading }),
+	}
+	glyph := core.Icon{
+		SVGFunc: icon.Get,
+		Style:   core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			if icon.Get() == nil {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{Color: colors.Text()}
+		},
+	}
+	text := core.View{
+		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Text{ContentFunc: label.Get, MaxLines: 1, Style: TypeBody, StyleFunc: Colored(colors.Text)},
+			core.Text{
+				ContentFunc: desc.Get,
+				MaxLines:    1,
+				Style:       TypeCaption,
+				StyleFunc: func() core.Style {
+					if desc.Get() == "" {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{Color: colors.Muted()}
+				},
+			},
+		},
+	}
+	shortcutText := core.Text{
+		ContentFunc: shortcut.Get,
+		MaxLines:    1,
+		Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+		StyleFunc: func() core.Style {
+			if shortcut.Get() == "" || !showShortcuts(cx) {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{Color: colors.Muted()}
+		},
+	}
+	trailing := commandSlotNodes(cx, colors, func() core.Node { return row.Entry().Trailing })
+	children := make([]core.Node, 0, 4+len(trailing))
+	children = append(children, leading, glyph, text)
+	children = append(children, trailing...)
+	children = append(children, shortcutText)
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: children}
+}
+
+type commandSlotKind uint8
+
+const (
+	commandSlotNone commandSlotKind = iota
+	commandSlotText
+	commandSlotIcon
+	commandSlotBadge
+	commandSlotView
+	commandSlotOther
+)
+
+type commandSlot struct {
+	kind  commandSlotKind
+	text  core.Text
+	icon  core.Icon
+	badge Badge
+	view  core.View
+	other core.Node
+}
+
+func classifyCommandSlot(n core.Node) commandSlot {
+	if n == nil {
+		return commandSlot{kind: commandSlotNone}
+	}
+	if t, ok := recyclableCommandText(n); ok {
+		return commandSlot{kind: commandSlotText, text: t}
+	}
+	if ic, ok := recyclableCommandIcon(n); ok {
+		return commandSlot{kind: commandSlotIcon, icon: ic}
+	}
+	if b, ok := n.(Badge); ok {
+		return commandSlot{kind: commandSlotBadge, badge: b}
+	}
+	if v, ok := recyclableCommandView(n); ok {
+		return commandSlot{kind: commandSlotView, view: v}
+	}
+	return commandSlot{kind: commandSlotOther, other: n}
+}
+
+func recyclableCommandText(n core.Node) (core.Text, bool) {
+	t, ok := n.(core.Text)
+	if !ok {
+		return core.Text{}, false
+	}
+	rest := t
+	rest.Class, rest.ClassFunc = "", nil
+	rest.Content, rest.ContentFunc = "", nil
+	rest.Style, rest.StyleFunc = core.Style{}, nil
+	rest.Label, rest.LabelFunc = "", nil
+	rest.Hint, rest.HintFunc = "", nil
+	rest.TestID, rest.TestIDFunc = "", nil
+	if !reflect.ValueOf(rest).IsZero() {
+		return core.Text{}, false
+	}
+	return t, true
+}
+
+func recyclableCommandIcon(n core.Node) (core.Icon, bool) {
+	ic, ok := n.(core.Icon)
+	if !ok {
+		return core.Icon{}, false
+	}
+	rest := ic
+	rest.SVG, rest.SVGFunc = nil, nil
+	rest.Style, rest.StyleFunc = core.Style{}, nil
+	rest.Label, rest.LabelFunc = "", nil
+	if !reflect.ValueOf(rest).IsZero() {
+		return core.Icon{}, false
+	}
+	return ic, true
+}
+
+func recyclableCommandView(n core.Node) (core.View, bool) {
+	v, ok := n.(core.View)
+	if !ok {
+		return core.View{}, false
+	}
+	rest := v
+	rest.Class, rest.ClassFunc = "", nil
+	rest.Style, rest.StyleFunc = core.Style{}, nil
+	rest.Label, rest.LabelFunc = "", nil
+	rest.Hint, rest.HintFunc = "", nil
+	rest.TestID, rest.TestIDFunc = "", nil
+	if !reflect.ValueOf(rest).IsZero() {
+		return core.View{}, false
+	}
+	return v, true
+}
+
+func commandSlotNodes(cx *core.Scope, colors Colors, read func() core.Node) []core.Node {
+	slot := core.NewMemoFunc(cx, func() commandSlot {
+		return classifyCommandSlot(read())
+	}, func(a, b commandSlot) bool {
+		return a.kind == commandSlotNone && b.kind == commandSlotNone
+	})
+	other := core.NewMemoFunc(cx, func() core.Node {
+		s := slot.Get()
+		if s.kind != commandSlotOther {
+			return nil
+		}
+		return s.other
+	}, func(a, b core.Node) bool {
+		return a == nil && b == nil
+	})
+
+	textNode := core.Text{
+		ClassFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return ""
+			}
+			if s.text.ClassFunc != nil {
+				return s.text.ClassFunc()
+			}
+			return s.text.Class
+		},
+		ContentFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return ""
+			}
+			if s.text.ContentFunc != nil {
+				return s.text.ContentFunc()
+			}
+			return s.text.Content
+		},
+		StyleFunc: func() core.Style {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return core.Style{Display: core.DisplayNone}
+			}
+			st := s.text.Style
+			if s.text.StyleFunc != nil {
+				st = st.Merge(s.text.StyleFunc())
+			}
+			return st
+		},
+		LabelFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return ""
+			}
+			if s.text.LabelFunc != nil {
+				return s.text.LabelFunc()
+			}
+			return s.text.Label
+		},
+		HintFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return ""
+			}
+			if s.text.HintFunc != nil {
+				return s.text.HintFunc()
+			}
+			return s.text.Hint
+		},
+		TestIDFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotText {
+				return ""
+			}
+			if s.text.TestIDFunc != nil {
+				return s.text.TestIDFunc()
+			}
+			return s.text.TestID
+		},
+	}
+
+	iconNode := core.Icon{
+		SVGFunc: func() *core.SVG {
+			s := slot.Get()
+			if s.kind != commandSlotIcon {
+				return nil
+			}
+			if s.icon.SVGFunc != nil {
+				return s.icon.SVGFunc()
+			}
+			return s.icon.SVG
+		},
+		StyleFunc: func() core.Style {
+			s := slot.Get()
+			if s.kind != commandSlotIcon {
+				return core.Style{Display: core.DisplayNone}
+			}
+			st := s.icon.Style
+			if s.icon.StyleFunc != nil {
+				st = st.Merge(s.icon.StyleFunc())
+			}
+			return st
+		},
+		LabelFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotIcon {
+				return ""
+			}
+			if s.icon.LabelFunc != nil {
+				return s.icon.LabelFunc()
+			}
+			return s.icon.Label
+		},
+	}
+
+	badgeVariant := func(b Badge) BadgeVariant {
+		if b.VariantFunc != nil {
+			return b.VariantFunc()
+		}
+		return b.Variant
+	}
+	badgeNode := core.View{
+		TestIDFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotBadge {
+				return ""
+			}
+			return s.badge.TestID
+		},
+		Style: core.Style{Padding: core.Symmetric(2, 8), AlignSelf: core.AlignStart, CornerRadius: 12, JustifyContent: core.JustifyCenter, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			s := slot.Get()
+			if s.kind != commandSlotBadge {
+				return core.Style{Display: core.DisplayNone}
+			}
+			if tint, ok := badgeVariant(s.badge).tint(colors); ok {
+				return core.Style{Background: Mix(colors.Background(), tint, 0.12), BorderColor: Mix(colors.Background(), tint, 0.3)}.Merge(s.badge.Style)
+			}
+			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}.Merge(s.badge.Style)
+		},
+		Children: []core.Node{
+			Textf(func() string {
+				s := slot.Get()
+				if s.kind != commandSlotBadge {
+					return ""
+				}
+				if s.badge.TextFunc != nil {
+					return s.badge.TextFunc()
+				}
+				return s.badge.Text
+			}, 11, Medium, func() core.Color {
+				s := slot.Get()
+				if s.kind != commandSlotBadge {
+					return colors.Text()
+				}
+				if tint, ok := badgeVariant(s.badge).tint(colors); ok {
+					return Mix(tint, colors.Text(), 0.3)
+				}
+				return colors.Text()
+			}),
+		},
+	}
+
+	viewNode := core.View{
+		ClassFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotView {
+				return ""
+			}
+			if s.view.ClassFunc != nil {
+				return s.view.ClassFunc()
+			}
+			return s.view.Class
+		},
+		StyleFunc: func() core.Style {
+			s := slot.Get()
+			if s.kind != commandSlotView {
+				return core.Style{Display: core.DisplayNone}
+			}
+			st := s.view.Style
+			if s.view.StyleFunc != nil {
+				st = st.Merge(s.view.StyleFunc())
+			}
+			return st
+		},
+		LabelFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotView {
+				return ""
+			}
+			if s.view.LabelFunc != nil {
+				return s.view.LabelFunc()
+			}
+			return s.view.Label
+		},
+		HintFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotView {
+				return ""
+			}
+			if s.view.HintFunc != nil {
+				return s.view.HintFunc()
+			}
+			return s.view.Hint
+		},
+		TestIDFunc: func() string {
+			s := slot.Get()
+			if s.kind != commandSlotView {
+				return ""
+			}
+			if s.view.TestIDFunc != nil {
+				return s.view.TestIDFunc()
+			}
+			return s.view.TestID
+		},
+	}
+
+	fallback := core.Dynamic(func(*core.Scope) core.Node { return other.Get() })
+	return []core.Node{textNode, iconNode, badgeNode, viewNode, fallback}
 }

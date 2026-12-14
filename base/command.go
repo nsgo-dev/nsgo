@@ -46,6 +46,13 @@ type CommandEntry struct {
 // CommandGroup is what RenderGroup draws.
 type CommandGroup struct{ Heading string }
 
+// CommandRow is the item a cell of a Command shows, as signals.
+type CommandRow struct {
+	Row core.ListRow
+	// Entry is what the item is, with its shortcut as this platform shows it.
+	Entry func() CommandEntry
+}
+
 // CommandRef is a Command's ref.
 type CommandRef struct {
 	focus     func()
@@ -152,8 +159,12 @@ type Command struct {
 
 	Header, Footer, Empty      core.Node
 	SearchPrefix, SearchSuffix core.Node
-	RenderItem                 func(CommandEntry) core.Node
-	RenderGroup                func(CommandGroup) core.Node
+	// RenderItem draws an item's row, for the rows in view; Row does with
+	// what the row follows, so its views stay as the cell shows other
+	// items.
+	RenderItem  func(CommandEntry) core.Node
+	Row         func(cx *core.Scope, row CommandRow) core.Node
+	RenderGroup func(CommandGroup) core.Node
 
 	OnSelect          func(id string)
 	OnHighlightChange func(highlighted *string)
@@ -284,8 +295,8 @@ const (
 	commandSeparatorRow
 )
 
-// commandRow is a row of the palette.
-type commandRow struct {
+// commandShownRow is a row of the palette.
+type commandShownRow struct {
 	kind    commandRowKind
 	heading string
 	first   int
@@ -296,7 +307,7 @@ type commandSeparatorKey struct{ first int }
 
 // commandShown is the rows for a query.
 type commandShown struct {
-	rows           []commandRow
+	rows           []commandShownRow
 	items, enabled []rowItem
 	keys           []any
 	// at is each shown item's row.
@@ -304,7 +315,7 @@ type commandShown struct {
 }
 
 func newCommandShown(x *commandIndex, matches []int, separators bool) *commandShown {
-	s := &commandShown{rows: make([]commandRow, 0, len(matches)), at: make(map[int]int, len(matches))}
+	s := &commandShown{rows: make([]commandShownRow, 0, len(matches)), at: make(map[int]int, len(matches))}
 	// The sections in the order of their best matches, each whole.
 	var sections []int
 	buckets := make(map[int][]int)
@@ -320,17 +331,17 @@ func newCommandShown(x *commandIndex, matches []int, separators bool) *commandSh
 		// never leading, trailing or doubled.
 		if separators && n > 0 {
 			s.keys = append(s.keys, commandSeparatorKey{start})
-			s.rows = append(s.rows, commandRow{kind: commandSeparatorRow, item: -1})
+			s.rows = append(s.rows, commandShownRow{kind: commandSeparatorRow, item: -1})
 		}
 		if group := x.items[start].Group; group != "" {
 			s.keys = append(s.keys, listHeaderKey{group, start})
-			s.rows = append(s.rows, commandRow{kind: commandHeaderRow, heading: group, first: start, item: -1})
+			s.rows = append(s.rows, commandShownRow{kind: commandHeaderRow, heading: group, first: start, item: -1})
 		}
 		for _, i := range buckets[start] {
 			item := &x.items[i]
 			at := rowItem{len(s.rows), i}
 			s.at[i] = at.row
-			s.rows = append(s.rows, commandRow{item: i})
+			s.rows = append(s.rows, commandShownRow{item: i})
 			s.keys = append(s.keys, item.ID)
 			s.items = append(s.items, at)
 			if !item.Disabled {
@@ -674,6 +685,12 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			}
 			return i
 		},
+		RowType: func(i int) any {
+			if rows := p.shown.GetUntracked().rows; i >= 0 && i < len(rows) {
+				return rows[i].kind
+			}
+			return commandItemRow
+		},
 		Row:                   p.row,
 		ViewabilityConfig:     core.ViewabilityConfig{ItemVisiblePercentThreshold: listInView},
 		OnViewableItemsChange: p.viewable}
@@ -731,32 +748,36 @@ func (c Command) Render(cx *core.Scope) core.Node {
 
 func (p *palette) row(cx *core.Scope, r core.ListRow) core.Node {
 	c := p.c
-	entry := core.NewMemo(cx, func() commandRow {
-		if rows := p.shown.Get().rows; r.Index() < len(rows) {
-			return rows[r.Index()]
-		}
-		return commandRow{item: -1}
-	})
-	kind := core.NewMemo(cx, func() commandRowKind { return entry.Get().kind })
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		switch kind.Get() {
-		case commandHeaderRow:
-			content := core.Node(core.Text{ContentFunc: func() string { return entry.Get().heading }})
-			if c.RenderGroup != nil {
-				content = core.Dynamic(func(*core.Scope) core.Node {
-					e := entry.Get()
-					if e.kind != commandHeaderRow {
-						return nil
-					}
-					return c.RenderGroup(CommandGroup{Heading: e.heading})
-				})
+	switch r.Type() {
+	case commandHeaderRow:
+		heading := core.NewMemo(cx, func() string {
+			if rows := p.shown.Get().rows; r.Index() >= 0 && r.Index() < len(rows) && rows[r.Index()].kind == commandHeaderRow {
+				return rows[r.Index()].heading
 			}
-			return core.View{Role: core.RoleHeader, NoFocus: true, Class: c.GroupClass, Style: c.GroupStyle, StyleFunc: c.GroupStyleFunc, Children: []core.Node{content}}
-		case commandSeparatorRow:
-			return core.View{NoFocus: true, AccessibilityElementsHidden: func() bool { return true }, Class: c.SeparatorClass, Style: c.SeparatorStyle, StyleFunc: c.SeparatorStyleFunc}
+			return ""
+		})
+		content := core.Node(core.Text{ContentFunc: heading.Get})
+		if c.RenderGroup != nil {
+			content = core.Dynamic(func(*core.Scope) core.Node {
+				h := heading.Get()
+				if h == "" {
+					return nil
+				}
+				return c.RenderGroup(CommandGroup{Heading: h})
+			})
 		}
-		return p.itemRow(cx, entry)
-	})
+		return core.View{Role: core.RoleHeader, NoFocus: true, Class: c.GroupClass, Style: c.GroupStyle, StyleFunc: c.GroupStyleFunc, Children: []core.Node{content}}
+	case commandSeparatorRow:
+		return core.View{NoFocus: true, AccessibilityElementsHidden: func() bool { return true }, Class: c.SeparatorClass, Style: c.SeparatorStyle, StyleFunc: c.SeparatorStyleFunc}
+	default:
+		entry := core.NewMemo(cx, func() commandShownRow {
+			if rows := p.shown.Get().rows; r.Index() >= 0 && r.Index() < len(rows) && rows[r.Index()].kind == commandItemRow {
+				return rows[r.Index()]
+			}
+			return commandShownRow{item: -1}
+		})
+		return p.itemRow(cx, r, entry)
+	}
 }
 
 // commandEntry is item as RenderItem draws it.
@@ -769,7 +790,7 @@ func commandEntry(cx *core.Scope, item CommandItem) CommandEntry {
 	return e
 }
 
-func (p *palette) itemRow(cx *core.Scope, row *core.Memo[commandRow]) core.Node {
+func (p *palette) itemRow(cx *core.Scope, r core.ListRow, row *core.Memo[commandShownRow]) core.Node {
 	c := p.c
 	index := func() int { return row.Get().item }
 	item := func() (CommandItem, bool) {
@@ -799,8 +820,18 @@ func (p *palette) itemRow(cx *core.Scope, row *core.Memo[commandRow]) core.Node 
 			p.choose(i)
 		}
 	}
-	content := core.Node(core.Text{ContentFunc: label.Get})
-	if c.RenderItem != nil {
+	var content core.Node
+	switch {
+	case c.Row != nil:
+		entry := core.NewMemoFunc(cx, func() CommandEntry {
+			it, ok := item()
+			if !ok {
+				return CommandEntry{}
+			}
+			return commandEntry(cx, it)
+		}, func(a, b CommandEntry) bool { return false })
+		content = c.Row(cx, CommandRow{Row: r, Entry: entry.Get})
+	case c.RenderItem != nil:
 		content = core.Dynamic(func(*core.Scope) core.Node {
 			it, ok := item()
 			if !ok {
@@ -808,6 +839,8 @@ func (p *palette) itemRow(cx *core.Scope, row *core.Memo[commandRow]) core.Node 
 			}
 			return c.RenderItem(commandEntry(cx, it))
 		})
+	default:
+		content = core.Text{ContentFunc: label.Get}
 	}
 	return core.View{Ref: me, Role: core.RoleOption, NoFocus: true, Disabled: disabled.Get, Checked: checked.Get, LabelFunc: label.Get,
 		PartStates: func() core.PartStates { return core.PartStates{Focused: highlighted.Get()} },

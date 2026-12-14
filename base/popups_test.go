@@ -1,8 +1,11 @@
 package base_test
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -619,6 +622,55 @@ func TestKeptCommandSelectsItsInputSourceEachFocus(t *testing.T) {
 		if app.InputSource != "" {
 			t.Fatalf("blurred, left %q", app.InputSource)
 		}
+	}
+}
+
+func TestCommandRowPoolsKindsAndUpdatesInPlace(t *testing.T) {
+	var buf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(oldOut)
+
+	var items []base.CommandItem
+	for i := range 50 {
+		title := fmt.Sprintf("Cmd %02d", i)
+		items = append(items, base.CommandItem{
+			ID:          title,
+			Label:       title,
+			Description: fmt.Sprintf("Desc %02d", i),
+			Group:       fmt.Sprintf("Sec %d", i%3),
+		})
+	}
+	built := 0
+	app := commandApp(t, base.Command{
+		Items: func() []base.CommandItem { return items },
+		Row: func(cx *core.Scope, row base.CommandRow) core.Node {
+			built++
+			return core.View{
+				Children: []core.Node{
+					core.Text{ContentFunc: func() string { return row.Entry().Label }},
+					core.Text{ContentFunc: func() string { return row.Entry().Description }},
+				},
+			}
+		},
+	})
+	app.Settle()
+	initial := built
+	if initial == 0 {
+		t.Fatal("Row builder was never called")
+	}
+	app.Type("label:Search", "4")
+	app.Settle()
+	app.Type("label:Search", "7")
+	app.Settle()
+	app.Find("text:Cmd 47")
+	app.Find("text:Desc 47")
+	app.Find("text:Sec 2")
+	if built > initial {
+		t.Fatalf("filtering built %d rows (initial %d), expected recycled cells", built, initial)
+	}
+	if out := buf.String(); strings.Contains(out, "List.RowType") || strings.Contains(out, "while reusing") {
+		t.Fatalf("base.Command triggered List reuse-churn warning:\n%s", out)
 	}
 }
 

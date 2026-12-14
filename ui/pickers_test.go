@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"bytes"
+	"fmt"
+	"log"
 	"strings"
 	"testing"
 	"time"
@@ -413,6 +416,152 @@ func TestCommandDialogTextFuncsUpdateWhileOpen(t *testing.T) {
 		if !app.Exists("text:" + wantEmpty) {
 			t.Fatalf("blank EmptyTextFunc did not fall back to %q", wantEmpty)
 		}
+	})
+}
+
+func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
+	headless(t)
+	t.Run("description-and-trailing", func(t *testing.T) {
+		var buf bytes.Buffer
+		oldOut := log.Writer()
+		log.SetOutput(&buf)
+		defer log.SetOutput(oldOut)
+
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			var items []base.CommandItem
+			for i := range 50 {
+				title := fmt.Sprintf("Demo %02d", i)
+				items = append(items, base.CommandItem{
+					ID:          title,
+					Label:       title,
+					Description: "Caption",
+					Trailing:    core.Text{Content: "✓"},
+				})
+			}
+			return Command{
+				Items: func() []base.CommandItem { return items },
+				Style: core.Style{Height: core.Pt(380)},
+			}
+		}, nsgotest.Size(800, 480))
+		app.Advance(300 * time.Millisecond)
+		app.Type("role:textbox", "4")
+		app.Advance(400 * time.Millisecond)
+		app.Type("role:textbox", "7")
+		app.Advance(400 * time.Millisecond)
+		app.WaitFor("text:Demo 47", time.Second)
+		if !app.Exists("text:Caption") || !app.Exists("text:✓") {
+			t.Fatal("recycled stock row lost description or trailing text")
+		}
+		if out := buf.String(); strings.Contains(out, "List.RowType") || strings.Contains(out, "while reusing") {
+			t.Fatalf("Command filter triggered List reuse-churn warning:\n%s", out)
+		}
+	})
+
+	t.Run("all-slots-and-groups", func(t *testing.T) {
+		var buf bytes.Buffer
+		oldOut := log.Writer()
+		log.SetOutput(&buf)
+		defer log.SetOutput(oldOut)
+
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			colors := ColorsOf(cx)
+			items := make([]base.CommandItem, 0, 60)
+			for i := range 60 {
+				title := fmt.Sprintf("Action %02d", i)
+				item := base.CommandItem{
+					ID:          title,
+					Label:       title,
+					Description: fmt.Sprintf("Detail %02d", i),
+					Group:       fmt.Sprintf("Group %d", i%4),
+					Shortcut:    "mod+k",
+					Icon:        lucide.Settings(),
+				}
+				switch i % 4 {
+				case 0:
+					item.Leading = core.Text{Content: "★"}
+					item.Trailing = Badge{Text: fmt.Sprintf("Tag %02d", i)}
+				case 1:
+					item.Leading = Icon(lucide.Check, 14, colors.Muted)
+					item.Trailing = core.Text{Content: fmt.Sprintf("#%02d", i)}
+				case 2:
+					item.Leading = core.View{TestID: fmt.Sprintf("dot-%02d", i), Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: colors.Accent()}}
+					item.Trailing = Icon(lucide.ArrowRight, 14, colors.Muted)
+				default:
+					// Keeps Icon visible (Leading == nil) with a text trailing label.
+					item.Trailing = Text(fmt.Sprintf("End %02d", i), 11, Regular, colors.Muted)
+				}
+				items = append(items, item)
+			}
+			return Command{
+				Items: func() []base.CommandItem { return items },
+				Style: core.Style{Height: core.Pt(380)},
+			}
+		}, nsgotest.Size(800, 480))
+		app.Settle()
+
+		// Filter across multiple queries so cells recycle across every slot kind and group header.
+		app.Type("role:textbox", "4")
+		app.Settle()
+		app.Type("role:textbox", "8")
+		app.Settle()
+		for _, want := range []string{"text:Action 48", "text:Detail 48", "text:Group 0", "text:★", "text:Tag 48"} {
+			app.Find(want)
+		}
+
+		// Clear and filter to a different slot combination (case 2: leaf View leading + Icon trailing).
+		app.Key("escape")
+		app.Settle()
+		app.Type("role:textbox", "5")
+		app.Settle()
+		app.Type("role:textbox", "4")
+		app.Settle()
+		for _, want := range []string{"text:Action 54", "text:Detail 54", "text:Group 2", "id:dot-54"} {
+			app.Find(want)
+		}
+
+		// Clear and filter to case 3 (Icon without Leading + ui.Text trailing).
+		app.Key("escape")
+		app.Settle()
+		app.Type("role:textbox", "5")
+		app.Settle()
+		app.Type("role:textbox", "9")
+		app.Settle()
+		for _, want := range []string{"text:Action 59", "text:Detail 59", "text:Group 3", "text:End 59"} {
+			app.Find(want)
+		}
+
+		if out := buf.String(); strings.Contains(out, "List.RowType") || strings.Contains(out, "while reusing") {
+			t.Fatalf("Command filter with all slots and groups triggered List reuse-churn warning:\n%s", out)
+		}
+	})
+
+	t.Run("custom-slot-fallback", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			items := make([]base.CommandItem, 0, 30)
+			for i := range 30 {
+				title := fmt.Sprintf("Item %02d", i)
+				items = append(items, base.CommandItem{
+					ID:          title,
+					Label:       title,
+					Description: "Caption",
+					Trailing: core.View{
+						Style:    core.Style{Direction: core.Row},
+						Children: []core.Node{core.Text{Content: fmt.Sprintf("Custom %02d", i)}},
+					},
+				})
+			}
+			return Command{
+				Items: func() []base.CommandItem { return items },
+				Style: core.Style{Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(800, 480))
+		app.Settle()
+		app.Type("role:textbox", "2")
+		app.Settle()
+		app.Type("role:textbox", "7")
+		app.Settle()
+		app.Find("text:Item 27")
+		app.Find("text:Custom 27")
 	})
 }
 
