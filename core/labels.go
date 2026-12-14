@@ -71,6 +71,9 @@ func (t *Tree) setActiveDescendant(n *node, ref *Ref) {
 		n.ownExtra().labels = new(labelRelations)
 	}
 	l := n.labels
+	if l.activeDescendant == ref {
+		return
+	}
 	l.activeDescendant = ref
 	l.activeCell = nil
 	l.activeCellGen = 0
@@ -100,6 +103,9 @@ func (t *Tree) setControls(n *node, refs []*Ref) {
 			return
 		}
 		n.ownExtra().labels = new(labelRelations)
+	}
+	if slices.Equal(n.labels.controls, refs) {
+		return
 	}
 	n.labels.controls = slices.Clone(refs)
 	t.registerLabels(n)
@@ -355,6 +361,9 @@ func (t *Tree) updateLabels() bool {
 				disabled = disabled || off
 			}
 			invalid = invalid || target.props.Invalid
+		}
+		if l.activeCell != nil && l.activeCell.deleted {
+			l.activeCell, l.activeCellGen = nil, 0
 		}
 		var activeID NodeID
 		if l.activeDescendant != nil {

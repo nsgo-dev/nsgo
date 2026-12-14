@@ -347,6 +347,78 @@ func TestActiveDescendantClearsOnListRowRecycleAndFollowsKeyedShift(t *testing.T
 	}
 }
 
+func TestActiveDescendantDoesNotResurrectRecycledCellOnReevaluation(t *testing.T) {
+	listRef := new(Ref)
+	var showList *Signal[bool]
+	var tick *Signal[int]
+	var activeRef *Signal[*Ref]
+	var row0Ref *Ref
+	h := newHost(t, Size{Width: 200, Height: 120}, func(cx *Scope) Node {
+		showList = NewSignal(cx, true)
+		tick = NewSignal(cx, 0)
+		activeRef = NewSignal[*Ref](cx, nil)
+		return View{Style: Style{Width: Pt(200), Height: Pt(120)}, Children: []Node{
+			Input{
+				TestID: "search",
+				Role:   RoleCombobox,
+				Style:  Style{Height: Pt(30)},
+				ActiveDescendantFunc: func() *Ref {
+					_ = tick.Get()
+					return activeRef.Get()
+				},
+			},
+			Show{When: showList.Get, Then: func(*Scope) Node {
+				return List{
+					Ref:           listRef,
+					Style:         Style{Height: Pt(90)},
+					Count:         func() int { return 40 },
+					EstimatedSize: 30,
+					Row: func(cx *Scope, r ListRow) Node {
+						ref := new(Ref)
+						if r.Index() == 0 && row0Ref == nil {
+							row0Ref = ref
+						}
+						return View{Ref: ref, Role: RoleOption, Style: Style{Height: Pt(30)}}
+					},
+				}
+			}},
+		}}
+	})
+	h.commit()
+	if row0Ref == nil || row0Ref.n == nil {
+		t.Fatal("row 0 did not mount")
+	}
+	search := h.find("search")
+	activeRef.Set(row0Ref)
+	h.commit()
+	if search.sent.props.ActiveDescendant != row0Ref.n.id {
+		t.Fatalf("initial active descendant = %d, want %d", search.sent.props.ActiveDescendant, row0Ref.n.id)
+	}
+
+	// Scroll so row 0's cell is spared and recycled to a later row.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: listRef.n.id, Point: Point{Y: 900}})
+	h.commit()
+	h.commit()
+	if search.sent.props.ActiveDescendant != 0 {
+		t.Fatalf("recycled cell ActiveDescendant = %d, want 0", search.sent.props.ActiveDescendant)
+	}
+
+	// Re-evaluating ActiveDescendantFunc due to an unrelated signal returning the same stale ref
+	// must not re-adopt the recycled cell's new generation.
+	tick.Set(1)
+	h.commit()
+	if search.sent.props.ActiveDescendant != 0 {
+		t.Fatalf("re-evaluated ActiveDescendantFunc resurrected recycled cell = %d, want 0", search.sent.props.ActiveDescendant)
+	}
+
+	// Unmounting the list releases the deleted activeCell pointer.
+	showList.Set(false)
+	h.commit()
+	if search.labels.activeCell != nil || search.labels.activeCellGen != 0 {
+		t.Fatalf("unmounted list retained deleted activeCell = %v (gen %d)", search.labels.activeCell, search.labels.activeCellGen)
+	}
+}
+
 func TestActiveDescendantTwinGuardPanics(t *testing.T) {
 	ref := new(Ref)
 	checkErr := func(name string, build func(*Scope) Node) {
