@@ -82,6 +82,67 @@ func TestFormatDateToParts(t *testing.T) {
 	}
 }
 
+func TestFormatDateGregorianEras(t *testing.T) {
+	for _, c := range []struct {
+		lang     string
+		year     int
+		skeleton string
+		want     string
+		wantYear string
+		wantEra  string
+	}{
+		{"en", 2026, "Gy", "2026 AD", "2026", "AD"},
+		{"en", 2026, "Gyy", "26 AD", "26", "AD"},
+		{"en", 2026, "Gyyyy", "2026 AD", "2026", "AD"},
+		{"en", 1, "Gy", "1 AD", "1", "AD"},
+		{"en", 1, "Gyy", "01 AD", "01", "AD"},
+		{"en", 1, "Gyyyy", "0001 AD", "0001", "AD"},
+		{"en", 0, "Gy", "1 BC", "1", "BC"},
+		{"en", 0, "Gyy", "01 BC", "01", "BC"},
+		{"en", 0, "Gyyyy", "0001 BC", "0001", "BC"},
+		{"en", -1, "Gy", "2 BC", "2", "BC"},
+		{"en", -1, "Gyy", "02 BC", "02", "BC"},
+		{"en", -1, "Gyyyy", "0002 BC", "0002", "BC"},
+		{"en", -43, "Gyy", "44 BC", "44", "BC"},
+		{"en", -99, "Gyy", "00 BC", "00", "BC"},
+		{"en", -100, "Gyy", "01 BC", "01", "BC"},
+		{"ar-EG", 1, "Gy", "١ م", "١", "م"},
+		{"ar-EG", 1, "Gyyyy", "٠٠٠١ م", "٠٠٠١", "م"},
+		{"ar-EG", 0, "Gy", "١ ق.م", "١", "ق.م"},
+		{"ar-EG", 0, "Gyyyy", "٠٠٠١ ق.م", "٠٠٠١", "ق.م"},
+		{"ar-EG", -1, "Gy", "٢ ق.م", "٢", "ق.م"},
+		{"ar-EG", -1, "Gyy", "٠٢ ق.م", "٠٢", "ق.م"},
+		{"ar-EG", -1, "Gyyyy", "٠٠٠٢ ق.م", "٠٠٠٢", "ق.م"},
+	} {
+		d := time.Date(c.year, 1, 1, 12, 0, 0, 0, time.UTC)
+		o := i18n.DateOptions{Skeleton: c.skeleton}
+		if got := i18n.FormatDate(c.lang, d, o); got != c.want {
+			t.Errorf("FormatDate(%q, year=%d, %q) = %q, want %q", c.lang, c.year, c.skeleton, got, c.want)
+		}
+		parts := i18n.FormatDateToParts(c.lang, d, o)
+		var joined strings.Builder
+		var gotYear, gotEra string
+		for _, p := range parts {
+			joined.WriteString(p.Value)
+			switch p.Field {
+			case i18n.YearField:
+				gotYear = p.Value
+			case i18n.EraField:
+				gotEra = p.Value
+			}
+		}
+		if joined.String() != c.want {
+			t.Errorf("FormatDateToParts(%q, year=%d, %q) joins to %q, want %q", c.lang, c.year, c.skeleton, joined.String(), c.want)
+		}
+		if gotYear != c.wantYear {
+			t.Errorf("FormatDateToParts(%q, year=%d, %q) year part = %q, want %q", c.lang, c.year, c.skeleton, gotYear, c.wantYear)
+		}
+		if gotEra != c.wantEra {
+			t.Errorf("FormatDateToParts(%q, year=%d, %q) era part = %q, want %q", c.lang, c.year, c.skeleton, gotEra, c.wantEra)
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	for _, c := range []struct {
 		got  []string

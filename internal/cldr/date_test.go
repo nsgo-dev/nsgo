@@ -120,3 +120,60 @@ func TestParsePatternEscapedQuotes(t *testing.T) {
 		t.Errorf("parsePattern(cycled = %q) = %+v, want %+v", gotCycled, got, wantItems)
 	}
 }
+
+func TestYearFields(t *testing.T) {
+	formatPattern := func(locale, pat string, tm time.Time) string {
+		f := &formatter{data: dataAt(find(locale)), items: parsePattern(pat)}
+		return f.format(tm)
+	}
+
+	// Year-of-era ('y') maps nonpositive Go years to 1-based BC years before padding or 2-digit truncation.
+	for _, c := range []struct {
+		locale  string
+		year    int
+		pattern string
+		want    string
+	}{
+		{"en", 2026, "y G", "2026 AD"},
+		{"en", 2026, "yy G", "26 AD"},
+		{"en", 2026, "yyyy G", "2026 AD"},
+		{"en", 1, "y G", "1 AD"},
+		{"en", 1, "yy G", "01 AD"},
+		{"en", 1, "yyyy G", "0001 AD"},
+		{"en", 0, "y G", "1 BC"},
+		{"en", 0, "yy G", "01 BC"},
+		{"en", 0, "yyyy G", "0001 BC"},
+		{"en", -1, "y G", "2 BC"},
+		{"en", -1, "yy G", "02 BC"},
+		{"en", -1, "yyyy G", "0002 BC"},
+		{"en", -43, "yy G", "44 BC"},
+		{"en", -99, "yy G", "00 BC"},
+		{"en", -100, "yy G", "01 BC"},
+		{"ar-EG", 1, "yyyy G", "٠٠٠١ م"},
+		{"ar-EG", 0, "yyyy G", "٠٠٠١ ق.م"},
+		{"ar-EG", -1, "yyyy G", "٠٠٠٢ ق.م"},
+		// Extended year ('u') keeps signed astronomical years, pads after '-', and never truncates at uu.
+		{"en", 2026, "u", "2026"},
+		{"en", 2026, "uu", "2026"},
+		{"en", 2026, "uuuu", "2026"},
+		{"en", 1, "u", "1"},
+		{"en", 1, "uu", "01"},
+		{"en", 1, "uuuu", "0001"},
+		{"en", 0, "u", "0"},
+		{"en", 0, "uu", "00"},
+		{"en", 0, "uuuu", "0000"},
+		{"en", -1, "u", "-1"},
+		{"en", -1, "uu", "-01"},
+		{"en", -1, "uuuu", "-0001"},
+		{"ar-EG", -1, "uuuu", "-٠٠٠١"},
+		// Week-numbering year ('Y') places '-' before zero padding on negative years.
+		{"en", -1, "Y", "-1"},
+		{"en", -1, "YY", "-01"},
+		{"en", -1, "YYYY", "-0001"},
+	} {
+		tm := time.Date(c.year, 6, 15, 12, 0, 0, 0, time.UTC)
+		if got := formatPattern(c.locale, c.pattern, tm); got != c.want {
+			t.Errorf("%s pattern %q for year %d = %q, want %q", c.locale, c.pattern, c.year, got, c.want)
+		}
+	}
+}

@@ -294,21 +294,30 @@ var spaces = strings.NewReplacer("\u202f", " ", "\u2009", " ")
 
 // num writes v padded with zeros to n digits, in the locale's digits.
 func (f *formatter) num(b *strings.Builder, v, n int) {
-	s := strconv.Itoa(v)
-	for len(s) < n {
-		s = "0" + s
+	neg := v < 0
+	var mag uint64
+	if neg {
+		mag = uint64(-(v + 1)) + 1
+	} else {
+		mag = uint64(v)
+	}
+	s := strconv.FormatUint(mag, 10)
+	if neg {
+		b.WriteByte('-')
 	}
 	digits := []rune(f.data["N"])
 	if len(digits) != 10 || digits[0] == '0' {
+		for i := len(s); i < n; i++ {
+			b.WriteByte('0')
+		}
 		b.WriteString(s)
 		return
 	}
+	for i := len(s); i < n; i++ {
+		b.WriteRune(digits[0])
+	}
 	for _, c := range s {
-		if '0' <= c && c <= '9' {
-			b.WriteRune(digits[c-'0'])
-		} else {
-			b.WriteRune(c)
-		}
+		b.WriteRune(digits[c-'0'])
 	}
 }
 
@@ -343,16 +352,25 @@ func (f *formatter) field(b *strings.Builder, c byte, n int, t time.Time) {
 			era = "0"
 		}
 		f.name(b, "G"+width(n)+"."+era, "G3."+era)
-	case 'y', 'Y', 'u':
+	case 'y':
 		y := t.Year()
-		if c == 'Y' {
-			y, _ = t.ISOWeek()
+		if y <= 0 {
+			y = 1 - y
 		}
 		if n == 2 {
 			f.num(b, y%100, 2)
 		} else {
 			f.num(b, y, n)
 		}
+	case 'Y':
+		y, _ := t.ISOWeek()
+		if n == 2 {
+			f.num(b, y%100, 2)
+		} else {
+			f.num(b, y, n)
+		}
+	case 'u':
+		f.num(b, t.Year(), n)
 	case 'M', 'L':
 		m := strconv.Itoa(int(t.Month()))
 		if n <= 2 {
