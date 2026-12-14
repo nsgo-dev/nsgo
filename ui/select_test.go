@@ -437,4 +437,42 @@ func TestSelectAutoWidthTriggerAndPopupStyle(t *testing.T) {
 			t.Fatalf("compact sheet width = %v, expected full window width rather than PopupStyle.Width", sheet.Size.Width)
 		}
 	})
+
+	t.Run("Compact searchable sheet adapts to KeyboardHeight", func(t *testing.T) {
+		e := phoneEnv
+		e.SafeArea = core.Edges{Top: 47, Bottom: 34}
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			v := core.NewSignal(cx, "low")
+			return Select[string]{
+				TestID:     "sheet-select",
+				Label:      "Sheet",
+				Searchable: true,
+				Value:      v.Get,
+				OnChange:   v.Set,
+				Options:    []Option[string]{{Value: "low", Label: "Low"}, {Value: "high", Label: "High"}},
+			}
+		})
+
+		app.Press("id:sheet-select")
+		list := app.Find("role:listbox")
+		sheet := list.Parent.Bounds()
+		if got := sheet.Origin.Y + sheet.Size.Height; got != 844 {
+			t.Fatalf("initial select sheet bottom = %v, want 844", got)
+		}
+		if below := sheet.Origin.Y + sheet.Size.Height - (list.Bounds().Origin.Y + list.Bounds().Size.Height); below != 34+8 {
+			t.Fatalf("select sheet bottom padding without keyboard = %v, want 42", below)
+		}
+
+		kb := e
+		kb.KeyboardHeight = 300
+		app.SetEnvironment(kb)
+		list = app.Find("role:listbox")
+		sheet = list.Parent.Bounds()
+		if got := sheet.Origin.Y + sheet.Size.Height; got != 544 {
+			t.Fatalf("raised select sheet bottom = %v, want 544", got)
+		}
+		if below := sheet.Origin.Y + sheet.Size.Height - (list.Bounds().Origin.Y + list.Bounds().Size.Height); below != 8 {
+			t.Fatalf("select sheet bottom padding with keyboard = %v, want 8 (no SafeArea.Bottom duplication)", below)
+		}
+	})
 }

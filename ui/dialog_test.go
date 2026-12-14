@@ -610,3 +610,160 @@ func TestDialogBackdrop(t *testing.T) {
 		}
 	})
 }
+
+func TestDialogSheetRespondsToKeyboardHeight(t *testing.T) {
+	cases := []struct {
+		name  string
+		env   core.Environment
+		adapt Adapt
+	}{
+		{
+			name:  "compact-on-desktop",
+			env:   core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", SafeArea: core.Edges{Top: 47, Bottom: 34}},
+			adapt: Adapt{Compact: CompactOn},
+		},
+		{
+			name:  "compact-auto-phone",
+			env:   core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US", SafeArea: core.Edges{Top: 47, Bottom: 34}},
+			adapt: Adapt{Touch: TouchAuto, Compact: CompactAuto},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"/lifts-avoids-double-safe-area-and-dismisses", func(t *testing.T) {
+			var open *core.Signal[bool]
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(core.DefaultTheme())
+				SetAdapt(cx, tc.adapt)
+				open = core.NewSignal(cx, true)
+				return Dialog{
+					Open:         open.Get,
+					OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+					Title:        "Edit note",
+					TestID:       "dialog",
+					Children:     []core.Node{Input{AutoFocus: true, TestID: "input", Label: "Note"}},
+					Footer:       []core.Node{Button{Text: "Cancel", TestID: "cancel", OnPress: func() { open.Set(false) }}},
+				}
+			}, nsgotest.Size(390, 844), nsgotest.Environment(tc.env), nsgotest.ManualFrames())
+
+			app.Advance(300 * time.Millisecond)
+			panel := app.Find("dialog").Bounds()
+			cancel := app.Find("cancel").Bounds()
+			if got := panel.Origin.Y + panel.Size.Height; got != 844 {
+				t.Fatalf("initial sheet bottom = %v, want 844", got)
+			}
+			// sheetContent pads 16pt + SafeArea.Bottom (34pt) below the footer when keyboard is hidden.
+			if below := panel.Origin.Y + panel.Size.Height - (cancel.Origin.Y + cancel.Size.Height); below != 34+16 {
+				t.Fatalf("space below footer without keyboard = %v, want %v", below, 34+16)
+			}
+
+			e := tc.env
+			e.KeyboardHeight = 300
+			app.SetEnvironment(e)
+
+			panel = app.Find("dialog").Bounds()
+			cancel = app.Find("cancel").Bounds()
+			if got := panel.Origin.Y + panel.Size.Height; got != 544 {
+				t.Fatalf("raised sheet bottom = %v, want 544", got)
+			}
+			if below := panel.Origin.Y + panel.Size.Height - (cancel.Origin.Y + cancel.Size.Height); below != 16 {
+				t.Fatalf("space below footer with keyboard = %v, want 16 (no SafeArea.Bottom duplication)", below)
+			}
+			if !app.Find("input").Focused {
+				t.Fatal("input inside compact dialog lost focus when keyboard rose")
+			}
+
+			app.Press("cancel")
+			if app.Find("input").Focused {
+				t.Fatal("closing compact dialog did not dismiss keyboard focus")
+			}
+			app.Advance(250 * time.Millisecond)
+			app.WaitForGone("dialog", time.Second)
+		})
+
+		t.Run(tc.name+"/constrains-max-height", func(t *testing.T) {
+			e := tc.env
+			e.KeyboardHeight = 300
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(core.DefaultTheme())
+				SetAdapt(cx, tc.adapt)
+				return Dialog{
+					Open:     func() bool { return true },
+					Title:    "Tall dialog",
+					TestID:   "dialog",
+					Style:    core.Style{Height: core.Pt(600)},
+					Children: []core.Node{core.Text{Content: "Body"}},
+				}
+			}, nsgotest.Size(390, 844), nsgotest.Environment(e))
+
+			f := app.Find("dialog").Frame
+			if f.Origin.Y != 47 || f.Size.Height != 497 || f.Origin.Y+f.Size.Height != 544 {
+				t.Fatalf("tall compact dialog frame = %+v, want origin.y=47 height=497 bottom=544", f)
+			}
+		})
+	}
+
+	t.Run("command-dialog-compact-height-and-dismiss", func(t *testing.T) {
+		e := phoneEnv
+		e.SafeArea = core.Edges{Top: 47, Bottom: 34}
+		e.KeyboardHeight = 450
+		var open *core.Signal[bool]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return CommandDialog{
+				Open:         open.Get,
+				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+				TestID:       "palette",
+				Command: Command{
+					Items: func() []base.CommandItem {
+						return []base.CommandItem{{ID: "a", Label: "Alpha"}}
+					},
+				},
+			}
+		}, nsgotest.ManualFrames())
+		app.Advance(300 * time.Millisecond)
+		f := app.Find("palette").Frame
+		// 844 - 47 - 450 = 347 < Command's default 440pt height.
+		if f.Origin.Y != 47 || f.Size.Height != 347 || f.Origin.Y+f.Size.Height != 394 {
+			t.Fatalf("compact command dialog frame = %+v, want origin.y=47 height=347 bottom=394", f)
+		}
+		if !app.Find("role:textbox").Focused {
+			t.Fatal("command dialog searchbox is not focused")
+		}
+		app.Key("escape")
+		if app.Find("role:textbox").Focused {
+			t.Fatal("closing compact command dialog did not dismiss keyboard focus")
+		}
+		app.Advance(250 * time.Millisecond)
+		app.WaitForGone("palette", time.Second)
+	})
+
+	t.Run("does-not-dismiss-when-keyboard-hidden", func(t *testing.T) {
+		e := phoneEnv
+		e.ReduceMotion = true
+		var open *core.Signal[bool]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, false)
+			return core.View{Children: []core.Node{
+				Input{AutoFocus: true, TestID: "outside", Label: "Outside"},
+				Dialog{
+					Open:         open.Get,
+					OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+					Title:        "Info",
+					TestID:       "dialog",
+					Children:     []core.Node{core.Text{Content: "Details"}},
+				},
+			}}
+		})
+		if !app.Find("id:outside").Focused {
+			t.Fatal("outside input not focused")
+		}
+		app.Post(func() { open.Set(true) })
+		app.WaitFor("id:dialog", time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:dialog", time.Second)
+		if !app.Find("id:outside").Focused {
+			t.Fatal("closing compact dialog with KeyboardHeight == 0 unexpectedly dismissed keyboard focus")
+		}
+	})
+}

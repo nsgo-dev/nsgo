@@ -13,7 +13,11 @@ import (
 // asked for less motion; OnOpen and OnClose follow the motion's end. A
 // press on the backdrop, Escape and back close it, and with
 // CloseOnSwipe a bottom sheet follows a downward drag and closes on a
-// release past 30% of its height or 800 points a second.
+// release past 30% of its height or 800 points a second. While
+// Env.KeyboardHeight is positive, a bottom sheet lifts above the
+// keyboard, subtracts the keyboard height from its bottom safe-area
+// inset, caps its maximum height to the remaining height below the top
+// safe area, and calls Scope.DismissKeyboard when closing.
 type Sheet struct {
 	Open         func() bool
 	DefaultOpen  bool

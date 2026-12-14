@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestSheetNamesItsDialog(t *testing.T) {
@@ -156,4 +157,75 @@ func TestSheetStyleFuncFollowsAppearanceAndSignals(t *testing.T) {
 			t.Fatal("restyling rebuilt the sheet's surface")
 		}
 	}
+}
+
+func TestSheetRespondsToKeyboardHeight(t *testing.T) {
+	e := phoneEnv
+	e.SafeArea = core.Edges{Top: 47, Bottom: 34}
+	app, _ := start(t, e, func(*core.Scope) core.Node {
+		return Sheet{Open: func() bool { return true }, TestID: "sheet",
+			Children: []core.Node{core.Text{Content: "Sheet body", TestID: "body"}}}
+	})
+
+	body := app.Find("id:body")
+	surface := body.Parent
+	if got := surface.Frame.Origin.Y + surface.Frame.Size.Height; got != 844 {
+		t.Fatalf("initial sheet bottom = %v, want 844", got)
+	}
+	if below := surface.Frame.Size.Height - body.Frame.Origin.Y - body.Frame.Size.Height; below != 34+16 {
+		t.Fatalf("space below body without keyboard = %v, want 50", below)
+	}
+
+	kb := e
+	kb.KeyboardHeight = 300
+	app.SetEnvironment(kb)
+
+	body = app.Find("id:body")
+	surface = body.Parent
+	if got := surface.Frame.Origin.Y + surface.Frame.Size.Height; got != 544 {
+		t.Fatalf("raised sheet bottom = %v, want 544", got)
+	}
+	if below := surface.Frame.Size.Height - body.Frame.Origin.Y - body.Frame.Size.Height; below != 16 {
+		t.Fatalf("space below body with keyboard = %v, want 16", below)
+	}
+
+	app.SetEnvironment(e)
+	body = app.Find("id:body")
+	surface = body.Parent
+	if got := surface.Frame.Origin.Y + surface.Frame.Size.Height; got != 844 {
+		t.Fatalf("restored sheet bottom = %v, want 844", got)
+	}
+	if below := surface.Frame.Size.Height - body.Frame.Origin.Y - body.Frame.Size.Height; below != 34+16 {
+		t.Fatalf("restored space below body = %v, want 50", below)
+	}
+
+	t.Run("constrains-max-height-and-dismisses-keyboard", func(t *testing.T) {
+		var open *core.Signal[bool]
+		app, _ := start(t, kb, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return Sheet{
+				Open:    open.Get,
+				OnClose: func() { open.Set(false) },
+				TestID:  "sheet",
+				Style:   core.Style{Height: core.Pt(600)},
+				Children: []core.Node{
+					Input{AutoFocus: true, TestID: "field", Label: "Search"},
+				},
+			}
+		}, nsgotest.ManualFrames())
+		app.Advance(300 * time.Millisecond)
+		f := app.Find("id:sheet").Frame
+		if f.Origin.Y != 47 || f.Size.Height != 497 || f.Origin.Y+f.Size.Height != 544 {
+			t.Fatalf("tall ui.Sheet frame = %+v, want origin.y=47 height=497 bottom=544", f)
+		}
+		if !app.Find("id:field").Focused {
+			t.Fatal("input inside ui.Sheet is not focused")
+		}
+		app.Key("escape")
+		if app.Find("id:field").Focused {
+			t.Fatal("closing ui.Sheet did not dismiss keyboard focus")
+		}
+		app.Advance(250 * time.Millisecond)
+		app.WaitForGone("id:sheet", time.Second)
+	})
 }

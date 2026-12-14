@@ -1598,3 +1598,307 @@ func TestSelectPopupGrowsPastNarrowTrigger(t *testing.T) {
 		}
 	})
 }
+
+func TestBottomSheetRespondsToKeyboardHeight(t *testing.T) {
+	// Test on a desktop environment too to verify keyboard response depends only on KeyboardHeight > 0, never on device idiom or OS.
+	for _, baseEnv := range []core.Environment{
+		{OS: core.OSMacOS, Idiom: core.IdiomDesktop, SafeArea: core.Edges{Top: 47, Bottom: 34}},
+		{OS: core.OSIOS, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34}},
+	} {
+		t.Run(string(baseEnv.OS), func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return base.Sheet{
+					Open:   func() bool { return true },
+					TestID: "sheet",
+					Children: []core.Node{
+						core.View{
+							Style:    core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}},
+							Children: []core.Node{core.View{TestID: "body", Style: core.Style{Height: core.Pt(100)}}},
+						},
+					},
+				}
+			}, nsgotest.Environment(baseEnv), nsgotest.Size(390, 844))
+
+			panel := app.Find("id:sheet")
+			body := app.Find("id:body")
+			if got := panel.Frame.Origin.Y + panel.Frame.Size.Height; got != 844 {
+				t.Fatalf("initial sheet bottom = %v, want 844", got)
+			}
+			if got := panel.Frame.Size.Height - body.Frame.Size.Height; got != 34 {
+				t.Fatalf("initial bottom safe inset = %v, want 34", got)
+			}
+
+			e := baseEnv
+			e.KeyboardHeight = 20
+			app.SetEnvironment(e)
+			panel = app.Find("id:sheet")
+			body = app.Find("id:body")
+			if got := panel.Frame.Origin.Y + panel.Frame.Size.Height; got != 844-20 {
+				t.Fatalf("partially raised sheet bottom = %v, want 824", got)
+			}
+			if got := panel.Frame.Size.Height - body.Frame.Size.Height; got != 14 {
+				t.Fatalf("partial bottom safe inset = %v, want 14 (34 - 20)", got)
+			}
+
+			e.KeyboardHeight = 300
+			e.KeyboardDuration = 280 * time.Millisecond
+			app.LayoutAnimation = nil
+			app.SetEnvironment(e)
+
+			if a := app.LayoutAnimation; a == nil || a.Update == nil || a.Update.Curve != core.LayoutKeyboard || a.Update.Duration != 280*time.Millisecond {
+				t.Fatalf("keyboard layout animation = %+v, want LayoutKeyboard 280ms", a)
+			}
+			panel = app.Find("id:sheet")
+			body = app.Find("id:body")
+			if got := panel.Frame.Origin.Y + panel.Frame.Size.Height; got != 844-300 {
+				t.Fatalf("raised sheet bottom = %v, want 544", got)
+			}
+			if got := panel.Frame.Size.Height - body.Frame.Size.Height; got != 0 {
+				t.Fatalf("bottom safe inset over keyboard = %v, want 0 (no SafeArea.Bottom duplication)", got)
+			}
+
+			app.SetEnvironment(baseEnv)
+			panel = app.Find("id:sheet")
+			body = app.Find("id:body")
+			if got := panel.Frame.Origin.Y + panel.Frame.Size.Height; got != 844 {
+				t.Fatalf("restored sheet bottom = %v, want 844", got)
+			}
+			if got := panel.Frame.Size.Height - body.Frame.Size.Height; got != 34 {
+				t.Fatalf("restored bottom safe inset = %v, want 34", got)
+			}
+		})
+	}
+}
+
+func TestBottomSheetConstrainsMaxHeightToKeyboardRoom(t *testing.T) {
+	baseEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34}}
+
+	t.Run("clamps tall bottom sheet to remaining height below top safe area", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.Sheet{
+				Open:       func() bool { return true },
+				TestID:     "sheet",
+				PopupStyle: core.Style{Height: core.Pt(600)},
+				Children:   []core.Node{core.Text{Content: "tall"}},
+			}
+		}, nsgotest.Environment(baseEnv), nsgotest.Size(390, 844))
+
+		if got := app.Find("id:sheet").Frame.Size.Height; got != 600 {
+			t.Fatalf("height without keyboard = %v, want 600", got)
+		}
+
+		e := baseEnv
+		e.KeyboardHeight = 300
+		app.SetEnvironment(e)
+		f := app.Find("id:sheet").Frame
+		if f.Origin.Y != 47 || f.Size.Height != 497 || f.Origin.Y+f.Size.Height != 544 {
+			t.Fatalf("with 300pt keyboard: frame = %+v, want origin.y=47 height=497 bottom=544", f)
+		}
+
+		e.KeyboardHeight = 400
+		app.SetEnvironment(e)
+		f = app.Find("id:sheet").Frame
+		if f.Origin.Y != 47 || f.Size.Height != 397 || f.Origin.Y+f.Size.Height != 444 {
+			t.Fatalf("with 400pt keyboard: frame = %+v, want origin.y=47 height=397 bottom=444", f)
+		}
+	})
+
+	t.Run("preserves smaller explicit MaxHeight", func(t *testing.T) {
+		e := baseEnv
+		e.KeyboardHeight = 300
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.Sheet{
+				Open:       func() bool { return true },
+				TestID:     "sheet",
+				PopupStyle: core.Style{Height: core.Pt(600), MaxHeight: core.Pt(200)},
+				Children:   []core.Node{core.Text{Content: "capped"}},
+			}
+		}, nsgotest.Environment(e), nsgotest.Size(390, 844))
+
+		f := app.Find("id:sheet").Frame
+		if f.Size.Height != 200 || f.Origin.Y+f.Size.Height != 544 {
+			t.Fatalf("explicit smaller MaxHeight frame = %+v, want height=200 bottom=544", f)
+		}
+	})
+
+	t.Run("lifts explicit Bottom offset and constrains remaining height", func(t *testing.T) {
+		e := baseEnv
+		e.KeyboardHeight = 300
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.Sheet{
+				Open:       func() bool { return true },
+				TestID:     "sheet",
+				PopupStyle: core.Style{Bottom: core.Pt(12), Height: core.Pt(600)},
+				Children:   []core.Node{core.Text{Content: "floating"}},
+			}
+		}, nsgotest.Environment(e), nsgotest.Size(390, 844))
+
+		f := app.Find("id:sheet").Frame
+		// 844 - 47 - 300 - 12 = 485 max height; bottom sits at 844 - (300 + 12) = 532.
+		if f.Origin.Y != 47 || f.Size.Height != 485 || f.Origin.Y+f.Size.Height != 532 {
+			t.Fatalf("floating bottom sheet frame = %+v, want origin.y=47 height=485 bottom=532", f)
+		}
+	})
+
+	t.Run("non-bottom sheets ignore KeyboardHeight", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			side core.Placement
+			want core.Bounds
+		}{
+			{"top", core.PlaceTop, core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 390, Height: 600}}},
+			{"left", core.PlaceLeft, core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 200, Height: 844}}},
+			{"right", core.PlaceRight, core.Bounds{Origin: core.Point{X: 190, Y: 0}, Size: core.Size{Width: 200, Height: 844}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := baseEnv
+				e.KeyboardHeight = 300
+				style := core.Style{Width: core.Pt(200)}
+				if tc.side == core.PlaceTop {
+					style = core.Style{Height: core.Pt(600)}
+				}
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return base.Sheet{
+						Open:       func() bool { return true },
+						Side:       tc.side,
+						TestID:     "side-sheet",
+						PopupStyle: style,
+						Children:   []core.Node{core.Text{Content: tc.name}},
+					}
+				}, nsgotest.Environment(e), nsgotest.Size(390, 844))
+
+				if f := app.Find("id:side-sheet").Frame; f != tc.want {
+					t.Fatalf("%s sheet frame = %+v, want %+v", tc.name, f, tc.want)
+				}
+			})
+		}
+	})
+}
+
+func TestBottomSheetDismissesKeyboardOnClose(t *testing.T) {
+	t.Run("dismisses when closing while KeyboardHeight > 0", func(t *testing.T) {
+		for _, how := range []string{"escape", "backdrop", "swipe", "controlled"} {
+			t.Run(how, func(t *testing.T) {
+				var open *core.Signal[bool]
+				e := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, KeyboardHeight: 300}
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					open = core.NewSignal(cx, true)
+					return base.Sheet{
+						Open:         open.Get,
+						CloseOnSwipe: true,
+						TestID:       "sheet",
+						OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+						PopupStyle:   core.Style{Height: core.Pt(300)},
+						Children: []core.Node{
+							core.Input{AutoFocus: true, TestID: "field", Style: core.Style{Height: core.Pt(36)}},
+						},
+					}
+				}, nsgotest.Environment(e), nsgotest.Size(390, 844), nsgotest.ManualFrames())
+
+				app.Advance(300 * time.Millisecond)
+				if !app.Find("id:field").Focused {
+					t.Fatal("input inside sheet did not take focus")
+				}
+				switch how {
+				case "escape":
+					app.Key("escape")
+				case "backdrop":
+					app.PressAt("id:sheet", core.Point{X: 10, Y: -50})
+				case "swipe":
+					app.Pan("id:sheet", core.Point{Y: 60}, core.Point{Y: 200})
+				case "controlled":
+					app.Post(func() { open.Set(false) })
+					app.Settle()
+				}
+				// DismissKeyboard clears focus immediately as the sheet begins closing, before its exit motion completes.
+				if app.Find("id:field").Focused {
+					t.Fatal("keyboard focus was not dismissed when bottom sheet closed")
+				}
+				app.Advance(250 * time.Millisecond)
+				app.WaitForGone("id:sheet", time.Second)
+			})
+		}
+	})
+
+	t.Run("dismisses under ReduceMotion when KeyboardHeight > 0", func(t *testing.T) {
+		var open *core.Signal[bool]
+		e := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, KeyboardHeight: 300, ReduceMotion: true}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, false)
+			return core.View{Children: []core.Node{
+				core.Input{AutoFocus: true, TestID: "outside", Style: core.Style{Height: core.Pt(36)}},
+				base.Sheet{
+					Open:         open.Get,
+					TestID:       "sheet",
+					OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+					Children:     []core.Node{core.Text{Content: "plain"}},
+				},
+			}}
+		}, nsgotest.Environment(e), nsgotest.Size(390, 844))
+
+		if !app.Find("id:outside").Focused {
+			t.Fatal("outside input not focused")
+		}
+		app.Post(func() { open.Set(true) })
+		app.WaitFor("id:sheet", time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:sheet", time.Second)
+		if app.Find("id:outside").Focused {
+			t.Fatal("closing bottom sheet under ReduceMotion with KeyboardHeight > 0 did not dismiss keyboard")
+		}
+	})
+
+	t.Run("does not dismiss when KeyboardHeight == 0", func(t *testing.T) {
+		var open *core.Signal[bool]
+		e := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, KeyboardHeight: 0, ReduceMotion: true}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, false)
+			return core.View{Children: []core.Node{
+				core.Input{AutoFocus: true, TestID: "outside", Style: core.Style{Height: core.Pt(36)}},
+				base.Sheet{
+					Open:         open.Get,
+					TestID:       "sheet",
+					OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+					Children:     []core.Node{core.Text{Content: "plain"}},
+				},
+			}}
+		}, nsgotest.Environment(e), nsgotest.Size(390, 844))
+
+		if !app.Find("id:outside").Focused {
+			t.Fatal("outside input not focused")
+		}
+		app.Post(func() { open.Set(true) })
+		app.WaitFor("id:sheet", time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:sheet", time.Second)
+		if !app.Find("id:outside").Focused {
+			t.Fatal("closing bottom sheet with KeyboardHeight == 0 unexpectedly dismissed keyboard focus")
+		}
+	})
+
+	t.Run("non-bottom sheet does not dismiss on close", func(t *testing.T) {
+		var open *core.Signal[bool]
+		e := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, KeyboardHeight: 300}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return base.Sheet{
+				Open:         open.Get,
+				Side:         core.PlaceTop,
+				TestID:       "sheet",
+				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+				PopupStyle:   core.Style{Height: core.Pt(200)},
+				Children: []core.Node{
+					core.Input{AutoFocus: true, TestID: "field", Style: core.Style{Height: core.Pt(36)}},
+				},
+			}
+		}, nsgotest.Environment(e), nsgotest.Size(390, 844), nsgotest.ManualFrames())
+
+		app.Advance(300 * time.Millisecond)
+		app.Key("escape")
+		if !app.Find("id:field").Focused {
+			t.Fatal("non-bottom sheet unexpectedly dismissed keyboard focus on close")
+		}
+		app.Advance(250 * time.Millisecond)
+		app.WaitForGone("id:sheet", time.Second)
+	})
+}

@@ -41,7 +41,8 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		},
 		BackdropStyle: core.Style{Background: Black(0.4)},
 		PopupStyleFunc: func() core.Style {
-			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: 16, Bottom: env.SafeArea().Bottom + 16, Left: 16},
+			bottomSafe := max(env.SafeArea().Bottom-max(env.KeyboardHeight(), 0), 0)
+			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: 16, Bottom: bottomSafe + 16, Left: 16},
 				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: colors.Surface()}
 			style = mergeSheetSurface(style, s.Style)
 			if s.StyleFunc != nil {

@@ -77,6 +77,10 @@ func (m *Motion) There() bool {
 
 func (m *Motion) reduced() bool { return core.Untracked(m.cx, m.cx.Env().ReduceMotion) }
 
+func isBottom(side core.Placement) bool {
+	return side == core.PlaceBottom || side == core.PlaceDefault
+}
+
 func (m *Motion) follow(open bool) {
 	if open {
 		if m.closing.GetUntracked() {
@@ -98,6 +102,9 @@ func (m *Motion) follow(open bool) {
 	}
 	if !m.shown.GetUntracked() || m.closing.GetUntracked() {
 		return
+	}
+	if isBottom(m.side) && core.Untracked(m.cx, m.cx.Env().KeyboardHeight) > 0 {
+		m.cx.DismissKeyboard()
 	}
 	gen := m.next()
 	m.entering = false
@@ -184,6 +191,39 @@ func (m *Motion) setAway(size core.Size) {
 	m.away = [2]float64{x, y}
 }
 
+func applyBottomKeyboard(s *core.Style, base core.Style, winH, safeTop, kb core.Points) {
+	baseBottom := core.Points(0)
+	curBottom := s.Bottom
+	if curBottom == (core.Length{}) {
+		curBottom = base.Bottom
+	}
+	if curBottom == (core.Length{}) {
+		s.Bottom = core.Pt(kb)
+	} else if p, ok := curBottom.Points(); ok {
+		baseBottom = p
+		s.Bottom = core.Pt(p + kb)
+	} else if winH > 0 {
+		if p := curBottom.Resolve(winH); !p.IsAuto() {
+			baseBottom = p
+			s.Bottom = core.Pt(p + kb)
+		}
+	}
+	if winH <= 0 {
+		return
+	}
+	avail := max(winH-safeTop-kb-baseBottom, 0)
+	curMax := s.MaxHeight
+	if curMax == (core.Length{}) {
+		curMax = base.MaxHeight
+	}
+	if curMax != (core.Length{}) {
+		if resolved := curMax.Resolve(winH); !resolved.IsAuto() {
+			avail = min(avail, resolved)
+		}
+	}
+	s.MaxHeight = core.Pt(avail)
+}
+
 // panelPlace is where a panel on side sits in its layer.
 func panelPlace(side core.Placement) core.Style {
 	zero := core.Pt(0)
@@ -236,6 +276,19 @@ func (l Layer) Node() core.Node {
 		if l.Confirm != nil {
 			cx.OnKey("enter", l.Confirm)
 		}
+		env := cx.Env()
+		bottom := isBottom(l.Side)
+		if bottom {
+			// The software keyboard covers the bottom edge and its home-indicator safe area; reduce provided bottom insets by the keyboard height so content padded with EnvSafeArea does not add SafeArea.Bottom again.
+			outer := core.InsetsFunc(cx)
+			core.ProvideInsets(cx, func() core.Edges {
+				in := outer()
+				if kb := max(env.KeyboardHeight(), 0); kb > 0 {
+					in.Bottom = max(in.Bottom-kb, 0)
+				}
+				return in
+			})
+		}
 		// The backdrop fades with the panel and with a drag away.
 		extent := core.NewAnimatedValue(cx, 1)
 		down := core.Interpolate(m.drag, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1},
@@ -248,6 +301,7 @@ func (l Layer) Node() core.Node {
 			StyleFunc: l.Backdrop.Fn, NoFocus: true,
 			OnPress: func(core.PressEvent) { l.BackdropPress() }}
 		// The panel takes Starting until its motion in settles and Ending once it closes, reading them as the motion goes, as the Show's content is built once.
+		var wasKB core.Points = -1
 		panelFn := func() core.Style {
 			var s core.Style
 			if l.Panel.Fn != nil {
@@ -262,6 +316,17 @@ func (l Layer) Node() core.Node {
 					if p.part.Fn != nil {
 						s = s.Merge(p.part.Fn())
 					}
+				}
+			}
+			if bottom {
+				kb := max(env.KeyboardHeight(), 0)
+				if wasKB >= 0 && wasKB != kb {
+					d := core.Untracked(cx, env.KeyboardDuration)
+					cx.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutKeyboard, Duration: d}})
+				}
+				wasKB = kb
+				if kb > 0 {
+					applyBottomKeyboard(&s, l.Panel.Style, env.Window().Height, max(env.SafeArea().Top, 0), kb)
 				}
 			}
 			return s

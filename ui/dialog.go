@@ -9,10 +9,12 @@ import (
 )
 
 // Dialog is a modal surface over a dimmed app, or a sheet from the bottom
-// in the touch form (SetAdapt): a title, a description, the app's
+// in the compact form (SetAdapt): a title, a description, the app's
 // children and its Footer of actions. As a surface it pops in and fades out, centered
 // across and above the middle, nearer to it the more of the window's
-// height it takes.
+// height it takes. As a bottom sheet it lifts above Env.KeyboardHeight
+// without duplicating the bottom safe area, constrains its height to the
+// remaining space, and dismisses the keyboard when closing.
 type Dialog struct {
 	Open         func() bool
 	OnOpenChange func(open bool, reason base.Reason)

@@ -33,7 +33,7 @@ ui.Dialog{
 
 ## 底部面板
 
-`ui.Sheet` 是从底部滑出的面板。点击外部、按 Esc 或返回会调用 `OnClose`；`CloseOnSwipe` 增加向下滑动关闭。
+`ui.Sheet` 是从底部滑出的面板。点击外部、按 Esc 或返回会调用 `OnClose`；`CloseOnSwipe` 增加向下滑动关闭。软键盘弹起时（`cx.Env().KeyboardHeight() > 0`），底部面板（包括紧凑形态的 `ui.Dialog`）会自动抬升到键盘上方、不重复叠加底部安全区、按剩余可视高度约束最大高度，并在关闭时自动收起键盘。
 
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}

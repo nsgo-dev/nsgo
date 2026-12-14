@@ -89,9 +89,11 @@ func popupSurface(cx *core.Scope, sheet bool, minWidth core.Length) (popup func(
 				BorderWidth: 1, Color: ColorsOf(cx).Text(), Transition: popupPop})
 		}, core.Style{}
 	}
-	safe := core.Untracked(cx, cx.Env().SafeArea)
+	env := cx.Env()
 	return func() core.Style {
-		return sheetPanel(cx, core.PlaceBottom).Merge(core.Style{Padding: core.Edges{Top: 8, Bottom: 8 + safe.Bottom,
+		safe := env.SafeArea()
+		bottomSafe := max(safe.Bottom-max(env.KeyboardHeight(), 0), 0)
+		return sheetPanel(cx, core.PlaceBottom).Merge(core.Style{Padding: core.Edges{Top: 8, Bottom: 8 + bottomSafe,
 			Left: safe.Left, Right: safe.Right}})
 	}, scrim
 }

@@ -135,7 +135,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` takes backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `OnConfirm` runs on Return. `Presentation` picks an iOS presentation. `base.Sheet` slides from any edge; `base.Popover` anchors to a trigger. `base.ShowAlertDialog` shows the system's alert:
+`base.Dialog` takes backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `OnConfirm` runs on Return. `Presentation` picks an iOS presentation. `base.Sheet` slides from any edge (a bottom sheet lifts above `Env.KeyboardHeight`, subtracts it from its bottom safe-area inset, caps its max height to the remaining space, and calls `DismissKeyboard` on close); `base.Popover` anchors to a trigger. `base.ShowAlertDialog` shows the system's alert:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
