@@ -701,6 +701,15 @@ func (in *input) insertText(text string) {
 	if in == nil || in.field == 0 || in.fs.Config.Readonly || in.fs.Config.Disabled {
 		return
 	}
+	f := in.field
+	if f.Send(sel("markedTextRange")) != 0 {
+		in.applying = true
+		f.Send(sel("unmarkText"))
+		in.applying = false
+		in.updatePlaceholder()
+		in.fs.Edited(in.text())
+		in.compose(false, "")
+	}
 	current := in.text()
 	selRange, ok := in.selection()
 	if !ok {
@@ -710,7 +719,6 @@ func (in *input) insertText(text string) {
 	if !ok {
 		return
 	}
-	f := in.field
 	begin := f.Send(sel("beginningOfDocument"))
 	var r objc.ID
 	if begin != 0 {
@@ -720,17 +728,17 @@ func (in *input) insertText(text string) {
 			r = f.Send(sel("textRangeFromPosition:toPosition:"), from, to)
 		}
 	}
+	caret := driver.TextRange{Start: edit.Caret, End: edit.Caret}
 	if r != 0 {
-		in.clipping = true
+		in.applying = true
 		f.Send(sel("replaceRange:withText:"), r, apple.NSString(edit.Text))
-		in.clipping = false
-		if in.text() != in.fs.Known() {
-			in.changed()
-		} else {
-			in.selectionMoved()
+		if curSel, ok := in.selection(); !ok || curSel != caret {
+			in.selectRange(caret)
 		}
+		in.applying = false
+		in.changed()
 		if !in.focused {
-			in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+			in.fs.SetSelection(caret)
 		}
 		return
 	}
@@ -738,10 +746,10 @@ func (in *input) insertText(text string) {
 	in.applying = true
 	f.Send(selSetText, apple.NSString(edit.Value))
 	in.styleLines()
-	in.selectRange(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+	in.selectRange(caret)
 	in.applying = false
 	in.updatePlaceholder()
-	in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
+	in.fs.SetSelection(caret)
 	in.fs.Edited(edit.Value)
 }
 

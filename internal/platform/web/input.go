@@ -4,6 +4,7 @@ package web
 
 import (
 	"strconv"
+	"strings"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -138,7 +139,12 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		}
 	})
 	for _, name := range []string{"select", "keyup", "pointerup"} {
-		on(name, func(js.Value) { s.fieldSelection(v) })
+		on(name, func(js.Value) {
+			if in.inserting {
+				return
+			}
+			s.fieldSelection(v)
+		})
 	}
 	for _, name := range []string{"select", "keyup", "pointerup", "input", "scroll", "focus"} {
 		on(name, func(js.Value) {
@@ -212,22 +218,31 @@ func (s *surface) insertInput(v *view, text string) {
 	if in == nil || el.IsUndefined() || el.IsNull() || in.fs.Config.Readonly || in.fs.Config.Disabled {
 		return
 	}
+	if in.fs.Composing() {
+		in.fs.Edited(el.Get("value").String())
+		s.compose(v, false, "")
+	}
 	current := el.Get("value").String()
 	selRange := in.fs.Selection()
-	if !el.Get("selectionStart").IsNull() && !el.Get("selectionEnd").IsNull() {
+	if ss, se := el.Get("selectionStart"), el.Get("selectionEnd"); ss.Type() == js.TypeNumber && se.Type() == js.TypeNumber {
 		selRange = driver.TextRange{
-			Start: el.Get("selectionStart").Int(),
-			End:   el.Get("selectionEnd").Int(),
+			Start: ss.Int(),
+			End:   se.Int(),
 		}
+	}
+	if in.fs.Config.Multiline {
+		// HTML <textarea> normalizes CRLF and CR to LF; match it so MaxLength,
+		// caret placement, and execCommand undo preservation stay exact.
+		text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 	}
 	edit, ok := driver.ApplyInsert(current, selRange, text, in.fs.Config)
 	if !ok {
 		return
 	}
-	if el.Get("selectionStart").IsNull() || el.Get("selectionStart").Int() != edit.Start || el.Get("selectionEnd").Int() != edit.End {
+	in.inserting = true
+	if ss, se := el.Get("selectionStart"), el.Get("selectionEnd"); ss.Type() != js.TypeNumber || se.Type() != js.TypeNumber || ss.Int() != edit.Start || se.Int() != edit.End {
 		el.Call("setSelectionRange", edit.Start, edit.End)
 	}
-	in.inserting = true
 	usedExec := false
 	if el.Equal(s.doc.Get("activeElement")) && s.doc.Get("execCommand").Type() == js.TypeFunction {
 		if edit.Text == "" {
@@ -245,7 +260,7 @@ func (s *surface) insertInput(v *view, text string) {
 			el.Call("setSelectionRange", edit.Caret, edit.Caret)
 		}
 	}
-	if el.Get("selectionStart").IsNull() || el.Get("selectionStart").Int() != edit.Caret || el.Get("selectionEnd").Int() != edit.Caret {
+	if ss, se := el.Get("selectionStart"), el.Get("selectionEnd"); ss.Type() != js.TypeNumber || se.Type() != js.TypeNumber || ss.Int() != edit.Caret || se.Int() != edit.Caret {
 		el.Call("setSelectionRange", edit.Caret, edit.Caret)
 	}
 	in.inserting = false

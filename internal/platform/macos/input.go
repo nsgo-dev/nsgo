@@ -1088,7 +1088,7 @@ func (in *input) insertText(text string) {
 	}
 	if e := in.editor(); e != 0 {
 		if objc.Send[bool](e, selHasMarkedText) {
-			e.Send(selUnmarkText)
+			in.commitMarked(e)
 		}
 		current := apple.GoString(e.Send(selString))
 		curLen := int(objc.Send[uint](e.Send(selString), selLength))
@@ -1108,22 +1108,21 @@ func (in *input) insertText(text string) {
 		e.Send(sel("breakUndoCoalescing"))
 		in.clipping = true
 		done := false
+		notified := false
 		if objc.Send[bool](e, sel("shouldChangeTextInRange:replacementString:"), nsRange, ns) {
 			in.editing = true
 			e.Send(sel("replaceCharactersInRange:withString:"), nsRange, ns)
 			e.Send(selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
 			e.Send(sel("didChangeText"))
+			notified = !in.editing
 			in.editing = false
 			done = true
 		}
 		in.clipping = false
 		if done {
 			e.Send(sel("breakUndoCoalescing"))
-			if in.text() != in.fs.Known() {
+			if !notified {
 				in.changed()
-			} else {
-				in.selectionChanged()
-				in.caretMoved()
 			}
 			if !in.focused {
 				in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
