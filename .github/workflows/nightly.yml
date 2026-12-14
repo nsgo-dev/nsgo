@@ -1,12 +1,12 @@
 name: Nightly
 
-# Cuts a nightly prerelease from main at 00:00 UTC (and on demand via workflow_dispatch), named X.Y.(Z+1)-nightly.YYYYMMDD after the highest stable vX.Y.Z tag and the UTC date.
+# Cuts a nightly prerelease from main at 20:07 UTC, 05:07 in Tokyo, off the top of the hour, where GitHub delays scheduled runs most (and on demand via workflow_dispatch), named X.Y.(Z+1)-nightly.YYYYMMDD after the highest stable vX.Y.Z tag and the UTC date.
 #
 # When main's tip already carries a release or nightly tag, the run skips publishing unless workflow_dispatch sets force=true. It refuses a ref other than main, a commit main has moved past, a tag that already exists and a version the Go module proxy already serves. It builds the prebuilt nsgo archives and checksums.txt through release-assets.yml without re-running test.yml, since main receives only commits tested by the merge queue. Only after the archives build and verify cleanly does it create the annotated tag vX.Y.(Z+1)-nightly.YYYYMMDD on the built commit, publish it as a GitHub prerelease with those archives attached and announce the version to the Go module proxy. A tag created with GITHUB_TOKEN does not trigger release.yml.
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "7 20 * * *"
   workflow_dispatch:
     inputs:
       force:
