@@ -160,17 +160,20 @@ func (w *window) attachEffect(v *view) {
 	if host == nil || host.widget == 0 || fx.gl == nil || fx.host == host {
 		return
 	}
-	if fx.host != nil {
-		if fx.host.fxArea == fx.gl.area {
-			fx.host.fxArea = 0
+	oldHost := fx.host
+	if oldHost != nil {
+		if oldHost.fxArea == fx.gl.area {
+			oldHost.fxArea = 0
 		}
 		if gtkWidgetGetParent(fx.gl.area) != 0 {
 			gtkWidgetUnparent(fx.gl.area)
 		}
+		w.syncScrollContent(oldHost)
 	}
-	gtkWidgetSetParent(fx.gl.area, host.widget)
 	fx.host = host
 	host.fxArea = fx.gl.area
+	w.syncScrollContent(host)
+	gtkWidgetSetParent(fx.gl.area, host.widget)
 	w.queueAllocate(host.widget)
 }
 
@@ -451,15 +454,18 @@ func (w *window) endEffect(v *view) {
 			gSignalHandlerDisconnect(fx.gl.area, id)
 		}
 		delete(w.natives, fx.gl.area)
-		if fx.host != nil {
-			if fx.host.fxArea == fx.gl.area {
-				fx.host.fxArea = 0
+		host := fx.host
+		if host != nil {
+			if host.fxArea == fx.gl.area {
+				host.fxArea = 0
 			}
-			gtkWidgetQueueDraw(fx.host.widget)
+			gtkWidgetQueueDraw(host.widget)
 		}
 		if gtkWidgetGetParent(fx.gl.area) != 0 {
 			gtkWidgetUnparent(fx.gl.area)
 		}
 		gObjectUnref(fx.gl.area)
+		w.syncScrollContent(host)
 	}
+	w.syncScrollContent(v)
 }

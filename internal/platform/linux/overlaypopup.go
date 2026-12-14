@@ -247,6 +247,7 @@ func (w *window) openPopup(root, v *view) {
 	gSignalConnect(p.popover, "realize", cbPopupRealize, h)
 	w.setupPointerInputs(p.popover, h)
 	w.overlayPopups = append(w.overlayPopups, p)
+	w.syncScrollContent(root)
 	p.place()
 	gtkPopoverPopup(p.popover)
 	// The window no longer draws it.
@@ -269,6 +270,7 @@ func (p *overlayPopup) close() {
 	}
 	p.dropAbove()
 	if root := w.view(w.root); root != nil && root.widget != 0 {
+		w.syncScrollContent(root)
 		gtkWidgetQueueDraw(root.widget)
 	}
 }
@@ -644,7 +646,7 @@ func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
 // it, and reports whether it did.
 func (w *window) shareTopmost(v *view, c, snap uintptr) bool {
 	r, ok := lookupWidget(c)
-	if !ok || r.v == nil || !r.v.props.Topmost {
+	if !ok || r.v == nil || r.scrollContent || !r.v.props.Topmost {
 		return false
 	}
 	at := slices.Index(v.children, r.v)

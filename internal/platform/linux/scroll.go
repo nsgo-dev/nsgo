@@ -66,12 +66,18 @@ func (w *window) configureScrollZoom(v *view, old *driver.ScrollConfig) {
 		v.zooming = nil
 		if v.zoom != 0 && v.zoom != 1 {
 			v.zoom = 1
+			if v.widget != 0 {
+				w.queueAllocate(v.widget)
+			}
 			w.moved(v)
 		}
 		return
 	}
 	if !old.Zooms() {
 		v.zoom = float64(c.ClampZoom(c.ZoomScale))
+		if v.widget != 0 {
+			w.queueAllocate(v.widget)
+		}
 		w.moved(v)
 		return
 	}
@@ -80,6 +86,9 @@ func (w *window) configureScrollZoom(v *view, old *driver.ScrollConfig) {
 		z := scrollbar.LimitZoom(c, v.zoomScale(), false)
 		if z != v.zoom {
 			v.zoom = z
+			if v.widget != 0 {
+				w.queueAllocate(v.widget)
+			}
 			w.moved(v)
 		}
 	}
@@ -345,6 +354,7 @@ func (w *window) scrollBy(v *view, d driver.Point) {
 // sticky go back to their frames.
 func (w *window) setSticky(v *view, cells []driver.StickyCell) {
 	w.stickyBound.Replace(v, v.id, &v.sticky, cells, w.placeSticky, w.pinSticky)
+	w.syncScrollContent(v)
 }
 
 func (w *window) pinSticky(v *view) {

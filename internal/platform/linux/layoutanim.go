@@ -210,7 +210,7 @@ func (w *window) retiring(v *view, lb *layoutBatch) bool {
 		return false
 	}
 	p := v.parent
-	return p != nil && !p.deleted && v.widget != 0 && p.widget != 0 && gtkWidgetGetParent(v.widget) == p.widget
+	return p != nil && !p.deleted && v.widget != 0 && p.widget != 0 && p.ownsChildWidget(v.widget)
 }
 
 // retire deletes v but leaves its widget where it is, fading or shrinking

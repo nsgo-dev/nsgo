@@ -33,6 +33,15 @@ const (
 // border over the content, as UIKit draws layer borders, and its outline.
 // Its opacity, filters and mask take all of it, natives included.
 func (w *window) snapshotView(v *view, snap uintptr) {
+	if w.scrollPerf != nil && w.scrollPerf.target == v && !w.trayWalk && w.backdropStop == nil {
+		perf := w.scrollPerf
+		start := time.Now()
+		perf.inSnap = true
+		defer func() {
+			perf.inSnap = false
+			perf.snapDur += time.Since(start)
+		}()
+	}
 	s := w.styleOf(v)
 	k, _ := v.keyframe()
 	opacity := s.Opacity * v.layoutOpacity() * k.Opacity
@@ -128,7 +137,10 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	}
 	if !drawn {
 		w.beginOverlaySnapshot(v)
-		if v.plainChildren() && !blends {
+		switch {
+		case v.scrollContent != 0 && !blends:
+			w.snapshotScrollLayerChildren(v, cur)
+		case v.plainChildren() && !blends:
 			for _, child := range v.children {
 				if w.backdropStop != nil && child == w.backdropStop {
 					w.backdropStopped = true
@@ -148,7 +160,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 					break
 				}
 			}
-		} else {
+		default:
 			for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
 				if w.backdropStop != nil && c == w.backdropStop.widget {
 					w.backdropStopped = true
@@ -158,7 +170,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 					continue // drawn only while its effect shows
 				}
 				// A view inserted since the last layout has no allocation until the next frame's; a snapshot taken between skips it, unless it draws a tray icon.
-				if r, ok := lookupWidget(c); ok && r.v != nil && !w.trayWalk && !r.v.allocated &&
+				if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && !w.trayWalk && !r.v.allocated &&
 					r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
 					gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 					continue
@@ -214,7 +226,7 @@ var gskBlends = [...]int32{
 // none.
 func (w *window) blendOf(c uintptr) int32 {
 	r, ok := lookupWidget(c)
-	if !ok || r.v == nil {
+	if !ok || r.v == nil || r.scrollContent {
 		return 0
 	}
 	if b := w.styleOf(r.v).BlendMode; int(b) < len(gskBlends) {
@@ -223,14 +235,168 @@ func (w *window) blendOf(c uintptr) int32 {
 	return 0
 }
 
-// blendingChild reports whether a child of v blends.
+// blendingChild reports whether a direct child of v blends.
 func blendingChild(v *view) bool {
-	for _, c := range v.children {
-		if c.style.BlendMode != driver.BlendNormal {
-			return true
+	return v.blendingChildren > 0
+}
+
+// snapshotScrollLayerChildren draws a KindScroll view that hosts its non-sticky
+// direct children inside v.scrollContent: one gtkWidgetSnapshotChild submission
+// for the content layer (reusing its cached GskRenderNode on offset-only
+// scrolls), followed by any trailing sticky children parented directly to
+// v.widget. Tray walks and backdrop passes targeting a descendant walk the
+// child list directly so they stop at backdropStop without reusing the cached
+// subtree node.
+func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
+	if w.trayWalk {
+		for _, child := range v.children {
+			if child.widget != 0 {
+				w.walkChild(v, child, cur)
+			}
+		}
+		return
+	}
+	limit := min(v.scrollContentSplit, len(v.children))
+	if next := w.backdropPath[v]; next != nil {
+		ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
+		gtkSnapshotSave(cur)
+		if z := v.zoomScale(); z != 1 {
+			m := driver.Translate3D(-float64(ox), -float64(oy), 0).
+				Mul(driver.Matrix3D{z, 0, 0, 0, 0, z, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1})
+			if t := gskMatrixTransform(0, m); t != 0 {
+				gtkSnapshotTransform(cur, t)
+				gskTransformUnref(t)
+			}
+		} else if ox != 0 || oy != 0 {
+			gtkSnapshotTranslate(cur, &graphenePoint{-ox, -oy})
+		}
+		for i := range limit {
+			child := v.children[i]
+			if child == w.backdropStop {
+				w.backdropStopped = true
+				break
+			}
+			if child == next {
+				gtkSnapshotSave(cur)
+				if t := gskMatrixTransform(0, child.placement(0, 0)); t != 0 {
+					gtkSnapshotTransform(cur, t)
+					gskTransformUnref(t)
+				}
+				w.snapshotView(child, cur)
+				gtkSnapshotRestore(cur)
+				if w.backdropStopped {
+					break
+				}
+				continue
+			}
+			c := child.widget
+			if c == 0 {
+				continue
+			}
+			if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
+				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+				continue
+			}
+			gtkWidgetSnapshotChild(v.scrollContent, c, cur)
+		}
+		gtkSnapshotRestore(cur)
+		if w.backdropStopped {
+			return
+		}
+		for i := limit; i < len(v.children); i++ {
+			child := v.children[i]
+			if child == w.backdropStop {
+				w.backdropStopped = true
+				break
+			}
+			c := child.widget
+			if c == 0 || gtkWidgetGetParent(c) != v.widget {
+				continue
+			}
+			if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
+				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+				continue
+			}
+			w.snapshotChildWidget(v, c, cur)
+			if w.backdropStopped {
+				break
+			}
+		}
+		return
+	}
+	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
+		w.scrollPerf.snaps++
+	}
+	gtkWidgetSnapshotChild(v.widget, v.scrollContent, cur)
+	for i := limit; i < len(v.children); i++ {
+		child := v.children[i]
+		c := child.widget
+		if c == 0 || gtkWidgetGetParent(c) != v.widget {
+			continue
+		}
+		if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
+			gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+			continue
+		}
+		w.snapshotChildWidget(v, c, cur)
+	}
+	if v.dyingChildren > 0 {
+		for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+			if c == v.scrollContent {
+				continue
+			}
+			if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && r.v.dying {
+				w.snapshotChildWidget(v, c, cur)
+			}
 		}
 	}
-	return false
+}
+
+// snapshotScrollContent draws the children hosted inside v.scrollContent.
+// On offset-only scrolls GTK reuses v.scrollContent's cached GskRenderNode and
+// does not call this callback.
+func (w *window) snapshotScrollContent(v *view, snap uintptr) {
+	var perf *scrollPerfObserver
+	var start time.Time
+	if w.scrollPerf != nil && w.scrollPerf.target == v {
+		perf = w.scrollPerf
+		if !perf.inSnap {
+			start = time.Now()
+			defer func() { perf.snapDur += time.Since(start) }()
+		}
+	}
+	if v.dyingChildren == 0 {
+		limit := min(v.scrollContentSplit, len(v.children))
+		for i := range limit {
+			child := v.children[i]
+			c := child.widget
+			if c == 0 {
+				continue
+			}
+			if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
+				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+				continue
+			}
+			if perf != nil {
+				perf.snaps++
+				perf.contentSnaps++
+			}
+			gtkWidgetSnapshotChild(v.scrollContent, c, snap)
+		}
+		return
+	}
+	for c := gtkWidgetGetFirstChild(v.scrollContent); c != 0; c = gtkWidgetGetNextSibling(c) {
+		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && !r.v.allocated &&
+			r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
+			gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+			continue
+		}
+		if perf != nil {
+			perf.snaps++
+			perf.contentSnaps++
+		}
+		gtkWidgetSnapshotChild(v.scrollContent, c, snap)
+	}
 }
 
 // snapshotChild draws child widget c of v into cur, its content clip
@@ -293,6 +459,9 @@ func (w *window) snapshotChildWidget(v *view, c, snap uintptr) {
 	if (c == v.entry || c == v.hint) && pangoFontMapReloadFont != nil {
 		w.snapshotEditor(v.widget, c, snap)
 		return
+	}
+	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
+		w.scrollPerf.snaps++
 	}
 	gtkWidgetSnapshotChild(v.widget, c, snap)
 }

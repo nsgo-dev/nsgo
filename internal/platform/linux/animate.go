@@ -239,6 +239,9 @@ func (w *window) step(v *view, now time.Time) bool {
 		prev := t.shown
 		if elapsed >= t.duration {
 			v.transition = nil
+			if v.kind == driver.KindScroll && (prev.ChildPerspective > 0 || t.from.ChildPerspective > 0 || t.to.ChildPerspective > 0) {
+				w.syncScrollContent(v)
+			}
 			inv, allocSelf := classifyStyleInvalidation(&prev, &t.to, false, false)
 			w.invalidate(v, inv)
 			if allocSelf && v.widget != 0 {

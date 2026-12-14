@@ -120,7 +120,7 @@ func nativeOf(data, p uintptr) (*window, *view) {
 func (w *window) controlAt(widget uintptr) *view {
 	for ; widget != 0 && widget != w.surface; widget = gtkWidgetGetParent(widget) {
 		r, ok := lookupWidget(gtkWidgetGetParent(widget))
-		if !ok || r.v == nil {
+		if !ok || r.v == nil || r.scrollContent {
 			continue
 		}
 		v := r.v

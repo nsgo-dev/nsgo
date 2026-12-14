@@ -690,7 +690,7 @@ func (w *window) inSight(v *view) bool {
 	}
 	for a := gtkWidgetGetParent(v.widget); a != 0; a = gtkWidgetGetParent(a) {
 		ref, ok := lookupWidget(a)
-		if !ok {
+		if !ok || ref.scrollContent {
 			continue
 		}
 		root := ref.v == nil // the surface: the window's bounds

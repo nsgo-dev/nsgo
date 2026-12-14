@@ -75,7 +75,14 @@ var testWindowCalls = sync.OnceValue(func() chan func() {
 })
 
 // startTestWindow opens the window on the shared GTK thread and returns it once its engine runs. The test skips where no display can open one, and fails when the previous test's window still holds the thread.
-func startTestWindow(t *testing.T, app engine.App, opts Options) *window {
+func startTestWindow(t testing.TB, app engine.App, opts Options) *window {
+	t.Helper()
+	w, closeWin := openTestWindow(t, app, opts)
+	t.Cleanup(closeWin)
+	return w
+}
+
+func openTestWindow(t testing.TB, app engine.App, opts Options) (*window, func()) {
 	t.Helper()
 	type result struct {
 		w   *window
@@ -117,23 +124,26 @@ func startTestWindow(t *testing.T, app engine.App, opts Options) *window {
 		}
 		t.Fatal(r.err)
 	}
-	t.Cleanup(func() {
-		w := r.w
-		if !w.closing.Load() {
-			// What the window's close-request does, which gtk_window_close skips for a window not realized yet: one whose first batch has not arrived, so it has not shown.
-			w.onLoop(t, w.requestClose)
-		}
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Error("the window did not close")
-		}
-	})
-	return r.w
+	var once sync.Once
+	closeWin := func() {
+		once.Do(func() {
+			w := r.w
+			if !w.closing.Load() {
+				// What the window's close-request does, which gtk_window_close skips for a window not realized yet: one whose first batch has not arrived, so it has not shown.
+				w.onLoop(t, w.requestClose)
+			}
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Error("the window did not close")
+			}
+		})
+	}
+	return r.w, closeWin
 }
 
 // onLoop runs fn on the window's GTK thread and waits for it, after applying the mount batches the engine already handed over. Loop calls run between GLib dispatches, so a batch whose idle has not been dispatched yet would otherwise land after fn, and a step after engine.Sync would not see it.
-func (w *window) onLoop(t *testing.T, fn func()) {
+func (w *window) onLoop(t testing.TB, fn func()) {
 	t.Helper()
 	if !runOnThread(postLoopCall, 10*time.Second, "panic on the GTK thread", func() {
 		w.applyBatches()
@@ -144,7 +154,7 @@ func (w *window) onLoop(t *testing.T, fn func()) {
 }
 
 // title returns the window's GTK title.
-func (w *window) titleOf(t *testing.T) string {
+func (w *window) titleOf(t testing.TB) string {
 	t.Helper()
 	var title string
 	w.onLoop(t, func() { title = goString(gtkWindowGetTitle(w.win)) })
@@ -152,7 +162,7 @@ func (w *window) titleOf(t *testing.T) string {
 }
 
 // waitForTitle waits for the engine to set the window's title.
-func waitForTitle(t *testing.T, w *window, want string) {
+func waitForTitle(t testing.TB, w *window, want string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -331,7 +341,7 @@ func (p pixels) at(x, y int) []byte {
 }
 
 // surfacePixels draws the surface, natives included, into an image.
-func (w *window) surfacePixels(t *testing.T) pixels {
+func (w *window) surfacePixels(t testing.TB) pixels {
 	t.Helper()
 	var p pixels
 	w.onLoop(t, func() { p = w.drawnPixels() })
@@ -358,7 +368,7 @@ func (w *window) drawnPixels() pixels {
 
 // waitPixels waits until the drawn surface satisfies ok: GTK lays out and
 // draws a batch on its next frame.
-func waitPixels(t *testing.T, w *window, what string, ok func(pixels) bool) pixels {
+func waitPixels(t testing.TB, w *window, what string, ok func(pixels) bool) pixels {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

@@ -138,6 +138,17 @@ type view struct {
 	// layout is a running layout animation: the frame moving, the view
 	// appearing or leaving.
 	layout *layoutAnim
+	// scrollContent is an internal NsgoView child of a KindScroll's widget
+	// holding its non-sticky direct children so offset-only scrolls translate
+	// one container widget and reuse its cached GskRenderNode instead of
+	// re-allocating and re-snapshotting every direct child.
+	scrollContent                 uintptr
+	scrollContentSplit            int
+	scrollContentPlaced           bool
+	scrollContentAllocNeeded      bool
+	scrollContentChildAllocNeeded bool
+	// blendingChildren counts direct children in v.children with BlendMode != BlendNormal.
+	blendingChildren int
 	// dying views are deleted but still drawn while they leave; their
 	// IDs may belong to new views already. dyingChildren counts leaving
 	// child widgets still parented to v.widget while detached from v.children.
@@ -147,17 +158,27 @@ type view struct {
 }
 
 // plainChildren reports whether v.widget's GTK child list consists solely of
-// v.children's widgets in order, with no hosted native widgets, effect area,
-// canvas accessibility parts or dying children attached.
+// v.children's widgets in order, with no scroll content layer, hosted native
+// widgets, effect area, canvas accessibility parts or dying children attached.
 func (v *view) plainChildren() bool {
-	return v.entry == 0 && v.hint == 0 && v.fxArea == 0 && len(v.parts) == 0 &&
+	return v.scrollContent == 0 && v.entry == 0 && v.hint == 0 && v.fxArea == 0 && len(v.parts) == 0 &&
 		v.dyingChildren == 0 && v.web == nil && v.video == nil && v.native == nil &&
 		v.shader == nil && v.gpu == nil
 }
 
-// hasTransform reports whether placing v requires a general matrix transform
-// rather than a plain translation by (frame.Origin - scrollOffset).
-func (v *view) hasTransform() bool {
+// ownsChildWidget reports whether widget is currently parented to v.widget or
+// v.scrollContent.
+func (v *view) ownsChildWidget(widget uintptr) bool {
+	if widget == 0 {
+		return false
+	}
+	parent := gtkWidgetGetParent(widget)
+	return parent != 0 && (parent == v.widget || (v.scrollContent != 0 && parent == v.scrollContent))
+}
+
+// hasOwnTransform reports whether placing v requires a general matrix transform
+// beyond its parent's scroll zoom (which a scroll content layer applies once).
+func (v *view) hasOwnTransform() bool {
 	if v.transition != nil || styleHasTransform(&v.style) {
 		return true
 	}
@@ -171,9 +192,18 @@ func (v *view) hasTransform() bool {
 		if p.style.ChildPerspective > 0 || (p.transition != nil && p.transition.shown.ChildPerspective > 0) {
 			return true
 		}
-		if p.kind == driver.KindScroll && p.zoomScale() != 1 {
-			return true
-		}
+	}
+	return false
+}
+
+// hasTransform reports whether placing v requires a general matrix transform
+// rather than a plain translation by (frame.Origin - scrollOffset).
+func (v *view) hasTransform() bool {
+	if v.hasOwnTransform() {
+		return true
+	}
+	if p := v.parent; p != nil && p.kind == driver.KindScroll && p.zoomScale() != 1 {
+		return true
 	}
 	return false
 }
@@ -183,6 +213,12 @@ func (v *view) detach() {
 	if p := v.parent; p != nil {
 		if i := slices.Index(p.children, v); i >= 0 {
 			p.children = slices.Delete(p.children, i, i+1)
+			if p.scrollContent != 0 && i < p.scrollContentSplit {
+				p.scrollContentSplit--
+			}
+			if v.style.BlendMode != driver.BlendNormal {
+				p.blendingChildren--
+			}
 		}
 		v.parent = nil
 	}
