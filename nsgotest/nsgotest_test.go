@@ -484,7 +484,12 @@ func TestAppDirectoriesAreTemporary(t *testing.T) {
 		}
 		return
 	}
-	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	root := os.TempDir()
+	// Headless apps use t.TempDir, which follows GOTMPDIR even when it is on a separate volume.
+	if dir := os.Getenv("GOTMPDIR"); !onTarget() && dir != "" {
+		root = dir
+	}
+	tmp, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
