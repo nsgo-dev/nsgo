@@ -73,10 +73,11 @@ func Storage(entries map[string]string) Option {
 }
 
 // AssetReader replaces the bundled asset reader used by core.Scope.ReadAsset and
-// core.Scope.ReadAssetWith in headless tests. The function receives the validated
-// slash-separated resource path and a progress callback (nil when the caller did
-// not pass OnProgress), and may call progress incrementally before returning the
-// asset's bytes or an error (fs.ErrNotExist becomes core.ErrAssetNotFound).
+// core.Scope.ReadAssetWith in headless tests (skipping under -target). The
+// function receives the validated slash-separated resource path and a progress
+// callback (nil when the caller did not pass OnProgress), and may call progress
+// incrementally before returning the asset's bytes or an error (fs.ErrNotExist
+// becomes core.ErrAssetNotFound).
 func AssetReader(read func(ctx context.Context, path string, progress func(loaded, total int64)) ([]byte, error)) Option {
 	return func(a *App) { a.readAsset = read }
 }
@@ -890,6 +891,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		}
 		if a.displayRateSet {
 			t.Skip("nsgotest: DisplayRate simulates a display refresh rate, which runs headless only")
+		}
+		if a.readAsset != nil {
+			t.Skip("nsgotest: AssetReader simulates bundled asset reads, which runs headless only")
 		}
 		a.startTarget(view, fn)
 		return a

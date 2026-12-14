@@ -67,6 +67,7 @@ func (cx *Scope) ReadAssetWith(uri string, opts ReadAssetOptions, done func(data
 		mu         sync.Mutex
 		lastLoaded int64 = -1
 		lastTotal  int64 = -1
+		finished   bool
 	)
 	var report func(loaded, total int64)
 	if opts.OnProgress != nil {
@@ -82,6 +83,10 @@ func (cx *Scope) ReadAssetWith(uri string, opts ReadAssetOptions, done func(data
 				total = 0
 			}
 			mu.Lock()
+			if finished {
+				mu.Unlock()
+				return
+			}
 			lastLoaded, lastTotal = loaded, total
 			mu.Unlock()
 			owner.Post(func() {
@@ -104,17 +109,21 @@ func (cx *Scope) ReadAssetWith(uri string, opts ReadAssetOptions, done func(data
 		if errors.Is(err, fs.ErrNotExist) {
 			err = fmt.Errorf("%w: %s", ErrAssetNotFound, uri)
 		}
+		mu.Lock()
+		needFinal := err == nil && report != nil && (lastLoaded != int64(len(data)) || lastTotal != int64(len(data)))
+		finished = true
+		mu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
-		if err == nil && report != nil {
+		if needFinal {
 			n := int64(len(data))
-			mu.Lock()
-			needFinal := lastLoaded != n || lastTotal != n
-			mu.Unlock()
-			if needFinal {
-				report(n, n)
-			}
+			onProgress := opts.OnProgress
+			owner.Post(func() {
+				if ctx.Err() == nil {
+					onProgress(n, n)
+				}
+			})
 		}
 		finish(data, err)
 	}()

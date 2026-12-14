@@ -235,3 +235,75 @@ func TestFetchAssetProgressErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestFetchAssetProgressCanceledMidStream(t *testing.T) {
+	g := js.Global()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var canceled bool
+	var aborted bool
+	installMockFetch(t, func(_ string, init js.Value) js.Value {
+		if sig := init.Get("signal"); sig.Type() == js.TypeObject {
+			onAbort := js.FuncOf(func(js.Value, []js.Value) any {
+				aborted = true
+				return nil
+			})
+			t.Cleanup(onAbort.Release)
+			sig.Call("addEventListener", "abort", onAbort)
+		}
+		resp := g.Get("Object").New()
+		resp.Set("status", 200)
+		resp.Set("ok", true)
+		resp.Set("headers", makeJSHeaders(t, map[string]string{"content-length": "10"}))
+
+		stepNum := 0
+		readFn := js.FuncOf(func(js.Value, []js.Value) any {
+			stepNum++
+			if stepNum == 1 {
+				arr := g.Get("Uint8Array").New(4)
+				js.CopyBytesToJS(arr, []byte("abcd"))
+				step := g.Get("Object").New()
+				step.Set("done", false)
+				step.Set("value", arr)
+				return g.Get("Promise").Call("resolve", step)
+			}
+			// Never-resolving promise for second chunk; canceled via ctx.
+			executor := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+			t.Cleanup(executor.Release)
+			return g.Get("Promise").New(executor)
+		})
+		cancelFn := js.FuncOf(func(js.Value, []js.Value) any {
+			canceled = true
+			return g.Get("Promise").Call("resolve")
+		})
+		t.Cleanup(func() {
+			readFn.Release()
+			cancelFn.Release()
+		})
+		reader := g.Get("Object").New()
+		reader.Set("read", readFn)
+		reader.Set("cancel", cancelFn)
+		getReaderFn := js.FuncOf(func(js.Value, []js.Value) any { return reader })
+		t.Cleanup(getReaderFn.Release)
+		body := g.Get("Object").New()
+		body.Set("getReader", getReaderFn)
+		resp.Set("body", body)
+		return g.Get("Promise").Call("resolve", resp)
+	})
+
+	var got [][2]int64
+	_, err := FetchAssetProgress(ctx, "https://example.test/app/", "slow.bin", func(loaded, total int64) {
+		got = append(got, [2]int64{loaded, total})
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if !aborted || !canceled {
+		t.Fatalf("aborted=%v canceled=%v, want both true", aborted, canceled)
+	}
+	if want := [][2]int64{{4, 10}}; !slices.Equal(got, want) {
+		t.Fatalf("progress = %v, want %v", got, want)
+	}
+}

@@ -210,8 +210,8 @@ func TestReadAssetWithErrorAndDisposal(t *testing.T) {
 }
 
 func TestReadAssetWithDiskResources(t *testing.T) {
-	if runtime.GOOS == "js" {
-		t.Skip("uses NSGO_TEST_RESOURCES on local filesystem")
+	if runtime.GOOS == "js" || nsgotest.Target() != "" {
+		t.Skip("uses NSGO_TEST_RESOURCES on local headless filesystem")
 	}
 	resDir := t.TempDir()
 	content := []byte("level-pack-data")

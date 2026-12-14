@@ -282,6 +282,32 @@ func TestReadAssetWithProgressKnownAndUnknownTotal(t *testing.T) {
 	if len(samples) != 2 || samples[1] != (progressSample{10, 10}) {
 		t.Fatalf("nil done progress = %v", samples)
 	}
+
+	// Late progress callback after readProgress returns must be ignored.
+	var lateReport func(int64, int64)
+	lateRoot := testRoot(RootOptions{
+		Post: func(fn func()) { posts <- fn },
+		ReadAssetProgress: func(ctx context.Context, path string, progress func(loaded, total int64)) ([]byte, error) {
+			lateReport = progress
+			return []byte("done"), nil
+		},
+	})
+	defer lateRoot.Dispose()
+	samples = nil
+	var doneCount int
+	lateRoot.ReadAssetWith("asset:late.bin", ReadAssetOptions{
+		OnProgress: func(loaded, total int64) {
+			samples = append(samples, progressSample{loaded, total})
+		},
+	}, func(data []byte, err error) {
+		doneCount++
+	})
+	drain(2)
+	lateReport(99, 99)
+	drain(0)
+	if doneCount != 1 || len(samples) != 1 || samples[0] != (progressSample{4, 4}) {
+		t.Fatalf("late progress leaked: doneCount=%d samples=%v", doneCount, samples)
+	}
 }
 
 func TestReadAssetWithFallbackReaderAndUnavailable(t *testing.T) {
