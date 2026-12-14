@@ -152,15 +152,24 @@ func glLibrariesLoad(open func(name string, mode int) (uintptr, error)) (desktop
 // softwareRenderers are what GL_RENDERER names a rasterizer on the CPU by, which is no hardware GPU.
 var softwareRenderers = []string{"llvmpipe", "softpipe", "swrast", "software rasterizer", "swiftshader"}
 
-// newGPUHeadless makes an OpenGL device of no view whose surface is width by height pixels of cfg's depth, from any goroutine: OpenGL 3.3 Core where the driver has it, else OpenGL ES 3.0. emit reports its events from its render goroutine. It fails where EGL makes no context or only a software rasterizer, such as Mesa's llvmpipe, draws.
+type headlessOptions struct {
+	allowSoftware bool
+	forceES       bool
+}
+
+// newGPUHeadless makes an OpenGL device of no view whose surface is width by height pixels of cfg's depth, from any goroutine: OpenGL 4.3/3.3 Core where the driver has it, else OpenGL ES 3.1/3.0. emit reports its events from its render goroutine. It fails where EGL makes no context or only a software rasterizer, such as Mesa's llvmpipe, draws.
 func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
+	return newGPUHeadlessWithOptions(cfg, width, height, emit, headlessOptions{})
+}
+
+func newGPUHeadlessWithOptions(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent), opts headlessOptions) (*headlessGPU, error) {
 	if !loadEGLHeadless() {
 		return nil, errors.New("libepoxy, EGL or OpenGL is unavailable")
 	}
 	sctx, scancel := context.WithCancel(context.Background())
 	h := &headlessGPU{work: make(chan func(), 64), done: make(chan struct{}), emit: emit, width: int32(width), height: int32(height), sourceCtx: sctx, sourceCancel: scancel}
 	started := make(chan error, 1)
-	go h.loop(cfg, started)
+	go h.loop(cfg, opts, started)
 	if err := <-started; err != nil {
 		return nil, err
 	}
@@ -168,11 +177,11 @@ func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driv
 }
 
 // loop makes the context current on its own thread, reports whether it could on started, and runs the work it is given until Release.
-func (h *headlessGPU) loop(cfg driver.GPUViewConfig, started chan<- error) {
+func (h *headlessGPU) loop(cfg driver.GPUViewConfig, opts headlessOptions, started chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(h.done)
-	if err := h.start(cfg); err != nil {
+	if err := h.start(cfg, opts); err != nil {
 		h.stop()
 		started <- err
 		return
@@ -185,7 +194,7 @@ func (h *headlessGPU) loop(cfg driver.GPUViewConfig, started chan<- error) {
 }
 
 // start makes the EGL context and the surface's framebuffer, on the render goroutine.
-func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
+func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) error {
 	// Mesa's surfaceless platform needs no window system; elsewhere, such as NVIDIA's driver, the default display finds the GPU.
 	if eglGetPlatformDisplayEXT != nil {
 		h.dpy = eglGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
@@ -202,15 +211,22 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 		config uintptr
 		ok     bool
 	)
-	if headlessDesktopGL {
+	if !opts.forceES && headlessDesktopGL {
 		if config, ok = h.chooseConfig(eglOpenGLAPI, eglOpenGLBit); ok {
-			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+			// Request OpenGL 4.3 Core first so drivers that honor exact requested versions enable compute; fall back to 3.3 Core.
+			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 4, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+			if h.ctx == 0 {
+				h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+			}
 		}
 	}
 	if h.ctx == 0 && headlessGLES {
 		es = true
 		if config, ok = h.chooseConfig(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
-			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 1, eglNone}[0])
+			if h.ctx == 0 {
+				h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+			}
 		}
 	}
 	if h.ctx == 0 {
@@ -224,9 +240,11 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 		}
 	}
 	renderer := goString(glGetString(gpuGLRenderer))
-	for _, name := range softwareRenderers {
-		if strings.Contains(strings.ToLower(renderer), name) {
-			return fmt.Errorf("only %s, a software rasterizer, draws OpenGL", renderer)
+	if !opts.allowSoftware {
+		for _, name := range softwareRenderers {
+			if strings.Contains(strings.ToLower(renderer), name) {
+				return fmt.Errorf("only %s, a software rasterizer, draws OpenGL", renderer)
+			}
 		}
 	}
 
@@ -255,6 +273,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 	feat.ImportDMABuf = importer != nil
 	h.gl = newGLGPUContext(api, es, 1, lim, feat)
 	feat = h.gl.features
+	lim = h.gl.limits
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
 		h.gl.hasDrawIndirect = false
 	}

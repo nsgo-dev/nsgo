@@ -1185,3 +1185,149 @@ func TestCompileGPUPipelineCachedArtifactsFastPath(t *testing.T) {
 		t.Fatalf("warm depth-only unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
 	}
 }
+
+func TestGPUComputeEncodingAndDeviceReadyLimits(t *testing.T) {
+	const compWGSL = `
+@group(0) @binding(0) var<storage, read> src: array<u32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(2) var outTex: texture_storage_2d<rgba8unorm, write>;
+var<workgroup> tile: array<u32, 4>;
+
+@compute @workgroup_size(4)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) lidx: u32) {
+	tile[lidx] = src[gid.x];
+	workgroupBarrier();
+	dst[gid.x] = tile[lidx];
+	textureStore(outTex, vec2<i32>(i32(gid.x), 0), vec4<f32>(1.0));
+}
+`
+	prog, err := wgsl.CompilePipeline(compWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	frame := driver.GPUFrame{
+		SurfaceID:  1,
+		ViewID:     2,
+		Generation: 3,
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateComputePipeline, ID: 70, ComputePipeline: &driver.GPUComputePipelineDesc{
+				Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "main"},
+			}},
+			{Kind: driver.GPUOpReadBuffer, ID: 10, ReadbackID: 55, Offset: 4, ReadbackSize: 16},
+			{Kind: driver.GPUOpDestroyComputePipeline, ID: 70},
+		},
+		Passes: []driver.GPUPass{{
+			IsCompute: true,
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetComputePipeline, ID: 70},
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 50, DynamicOffsets: []uint32{128}},
+				{Kind: driver.GPUCmdDispatch, U0: 4, U1: 1, U2: 1},
+				{Kind: driver.GPUCmdDispatchIndirect, ID: 12, Offset: 8},
+			},
+		}},
+	}
+	var w writer
+	if err := encodeGPUFrame(&w, frame); err != nil {
+		t.Fatalf("encodeGPUFrame compute: %v", err)
+	}
+	r := reader{buf: w.buf}
+	_, _, _, _ = r.u32(), r.u32(), r.u32(), r.byte()
+	if opCount := r.u32(); opCount != 3 {
+		t.Fatalf("opCount = %d, want 3", opCount)
+	}
+	// Op 0: CreateComputePipeline
+	if k, id := r.byte(), r.u64(); k != byte(driver.GPUOpCreateComputePipeline) || id != 70 {
+		t.Fatalf("op 0 header = (%d, %d)", k, id)
+	}
+	compSrc := r.str()
+	if !strings.HasPrefix(compSrc, "#version 310 es\n") || !strings.Contains(compSrc, "memoryBarrierShared();") {
+		t.Fatalf("compute GLSL ES 3.10 missing header or workgroup zeroing:\n%s", compSrc)
+	}
+	if ubCount := r.u32(); ubCount != 0 {
+		t.Fatalf("ubCount = %d, want 0", ubCount)
+	}
+	if sbCount := r.u32(); sbCount != 2 {
+		t.Fatalf("sbCount = %d, want 2", sbCount)
+	}
+	for i := range uint32(2) {
+		if g, b, s := r.u32(), r.u32(), r.u32(); g != 0 || b != i || s != i {
+			t.Fatalf("sb[%d] = (%d,%d,%d)", i, g, b, s)
+		}
+	}
+	if siCount := r.u32(); siCount != 1 {
+		t.Fatalf("siCount = %d, want 1", siCount)
+	}
+	if g, b, s, a := r.u32(), r.u32(), r.u32(), r.byte(); g != 0 || b != 2 || s != 0 || a != byte(shaderir.StorageAccessWrite) {
+		t.Fatalf("si[0] = (%d,%d,%d,%d)", g, b, s, a)
+	}
+	if spCount := r.u32(); spCount != 0 {
+		t.Fatalf("spCount = %d, want 0", spCount)
+	}
+	// Op 1: ReadBuffer
+	if k, id, rid, off, sz := r.byte(), r.u64(), r.u64(), r.u64(), r.u64(); k != byte(driver.GPUOpReadBuffer) || id != 10 || rid != 55 || off != 4 || sz != 16 {
+		t.Fatalf("op 1 ReadBuffer = (%d,%d,%d,%d,%d)", k, id, rid, off, sz)
+	}
+	// Op 2: DestroyComputePipeline
+	if k, id := r.byte(), r.u64(); k != byte(driver.GPUOpDestroyComputePipeline) || id != 70 {
+		t.Fatalf("op 2 DestroyComputePipeline = (%d,%d)", k, id)
+	}
+	// Copies = 0, Passes = 1
+	if copyCount, passCount := r.u32(), r.u32(); copyCount != 0 || passCount != 1 {
+		t.Fatalf("copyCount=%d passCount=%d", copyCount, passCount)
+	}
+	if sentinel, cmdCount := r.u32(), r.u32(); sentinel != 0xffffffff || cmdCount != 4 {
+		t.Fatalf("compute pass header = (%#x, %d)", sentinel, cmdCount)
+	}
+	if k, pid := r.byte(), r.u64(); k != byte(driver.GPUCmdSetComputePipeline) || pid != 70 {
+		t.Fatalf("cmd 0 = (%d, %d)", k, pid)
+	}
+	if k, slot, bgID, dynN, dyn0 := r.byte(), r.u32(), r.u64(), r.u32(), r.u32(); k != byte(driver.GPUCmdSetBindGroup) || slot != 0 || bgID != 50 || dynN != 1 || dyn0 != 128 {
+		t.Fatalf("cmd 1 = (%d,%d,%d,%d,%d)", k, slot, bgID, dynN, dyn0)
+	}
+	if k, x, y, z := r.byte(), r.u32(), r.u32(), r.u32(); k != byte(driver.GPUCmdDispatch) || x != 4 || y != 1 || z != 1 {
+		t.Fatalf("cmd 2 = (%d,%d,%d,%d)", k, x, y, z)
+	}
+	if k, bid, off := r.byte(), r.u64(), r.u64(); k != byte(driver.GPUCmdDispatchIndirect) || bid != 12 || off != 8 {
+		t.Fatalf("cmd 3 = (%d,%d,%d)", k, bid, off)
+	}
+	if len(r.buf) != 0 {
+		t.Fatalf("trailing unread bytes: %d", len(r.buf))
+	}
+
+	// Verify DeviceReady decoding with ES 3.1 compute features and limits.
+	var ew writer
+	ew.u32(1)
+	ew.u32(7)
+	ew.byte(byte(driver.GPUEventDeviceReady))
+	ew.u32(1)
+	ew.u32(800)
+	ew.u32(600)
+	ew.byte(byte(driver.GPUFormatRGBA8Unorm))
+	ew.u32(4096)
+	ew.u64(256 << 20)
+	ew.u64(65536)
+	ew.u32(4)
+	ew.u32(8)
+	ew.u32(16)
+	ew.u32(256)
+	ew.flags(true, true, true, true, false, true, true, false) // StorageBuffers, Compute, MSAA4x, Depth32Float, Texture3D, ETC2
+	ew.u32(2048)
+	ew.str("ARM")
+	ew.str("Mali-G715")
+	ew.flags(false, true) // compBC=false, storageTextures=true
+	ew.u64(512 << 20)
+	ew.u32(512)
+	ew.u32(512)
+	ew.u32(64)
+	ew.u32(512)
+	ew.u32(65535)
+	_, ev := readGPUEvent(&reader{buf: ew.buf})
+	ge := ev.Data.(*driver.GPUEvent)
+	if !ge.Features.Compute || !ge.Features.StorageBuffers || !ge.Features.StorageTextures ||
+		ge.Limits.MaxStorageBufferBindingSize != 512<<20 || ge.Limits.MaxBufferSize != 512<<20 ||
+		ge.Limits.MaxComputeWorkgroupSizeX != 512 || ge.Limits.MaxComputeWorkgroupSizeY != 512 ||
+		ge.Limits.MaxComputeWorkgroupSizeZ != 64 || ge.Limits.MaxComputeInvocationsPerGroup != 512 ||
+		ge.Limits.MaxComputeWorkgroupsPerDim != 65535 {
+		t.Fatalf("DeviceReady ES 3.1 compute fields mismatch: features=%+v limits=%+v", ge.Features, ge.Limits)
+	}
+}

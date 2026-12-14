@@ -95,6 +95,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int BUF_VERTEX = 1 << 0;
     static final int BUF_INDEX = 1 << 1;
     static final int BUF_UNIFORM = 1 << 2;
+    static final int BUF_STORAGE = 1 << 3;
     static final int BUF_COPY_DST = 1 << 5;
 
     // driver.GPUFilterMode
@@ -196,7 +197,33 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int OP_CREATE_PIPELINE = 13;
     static final int OP_DESTROY_PIPELINE = 14;
     static final int OP_READ_TEXTURE = 15;
+    static final int OP_CREATE_COMPUTE_PIPELINE = 16;
+    static final int OP_DESTROY_COMPUTE_PIPELINE = 17;
+    static final int OP_READ_BUFFER = 18;
     static final int OP_CREATE_TEXTURE_FROM_SOURCE = 21;
+
+    // shaderir.StorageAccess
+    static final int STORAGE_ACCESS_READ = 0;
+    static final int STORAGE_ACCESS_WRITE = 1;
+    static final int STORAGE_ACCESS_READ_WRITE = 2;
+
+    static final int COMPUTE_DISPATCH_BARRIERS = GLES31.GL_SHADER_STORAGE_BARRIER_BIT
+            | GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+            | GLES31.GL_COMMAND_BARRIER_BIT
+            | GLES31.GL_TEXTURE_FETCH_BARRIER_BIT
+            | GLES31.GL_UNIFORM_BARRIER_BIT;
+
+    static final int COMPUTE_ALL_BARRIERS = GLES31.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT
+            | GLES31.GL_ELEMENT_ARRAY_BARRIER_BIT
+            | GLES31.GL_UNIFORM_BARRIER_BIT
+            | GLES31.GL_TEXTURE_FETCH_BARRIER_BIT
+            | GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+            | GLES31.GL_COMMAND_BARRIER_BIT
+            | GLES31.GL_PIXEL_BUFFER_BARRIER_BIT
+            | GLES31.GL_TEXTURE_UPDATE_BARRIER_BIT
+            | GLES31.GL_BUFFER_UPDATE_BARRIER_BIT
+            | GLES31.GL_FRAMEBUFFER_BARRIER_BIT
+            | GLES31.GL_SHADER_STORAGE_BARRIER_BIT;
 
     // driver.GPUCopyOpKind
     static final int COPY_BUFFER_TO_BUFFER = 1;
@@ -216,6 +243,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int CMD_DRAW_INDEXED = 10;
     static final int CMD_DRAW_INSTANCED = 11;
     static final int CMD_DRAW_INDEXED_INSTANCED = 12;
+    static final int CMD_SET_COMPUTE_PIPELINE = 16;
+    static final int CMD_DISPATCH = 17;
+    static final int CMD_DISPATCH_INDIRECT = 18;
     static final int CMD_DRAW_INDIRECT = 19;
     static final int CMD_DRAW_INDEXED_INDIRECT = 20;
 
@@ -281,12 +311,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int glId;
         final int target;
         final long size;
+        final long allocSize;
         final int usage;
 
-        BufferObj(int glId, int target, long size, int usage) {
+        BufferObj(int glId, int target, long size, long allocSize, int usage) {
             this.glId = glId;
             this.target = target;
             this.size = size;
+            this.allocSize = allocSize;
             this.usage = usage;
         }
     }
@@ -300,6 +332,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final boolean isDepth;
         final boolean isCompressed;
         final boolean isRenderbuffer;
+        boolean rendered;
 
         TextureObj(int glId, int target, int width, int height, int layers, int mipLevels, int sampleCount,
                 int format, int internalFormat, int pixelFormat, int pixelType, int bpp,
@@ -366,14 +399,94 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int unit;
         final int texGroup, texBinding;
         final int sampGroup, sampBinding;
+        final boolean hasSampler;
 
-        SamplerPair(String name, int unit, int texGroup, int texBinding, int sampGroup, int sampBinding) {
+        SamplerPair(String name, int unit, int texGroup, int texBinding, int sampGroup, int sampBinding, boolean hasSampler) {
             this.name = name;
             this.unit = unit;
             this.texGroup = texGroup;
             this.texBinding = texBinding;
             this.sampGroup = sampGroup;
             this.sampBinding = sampBinding;
+            this.hasSampler = hasSampler;
+        }
+    }
+
+    private static final class StorageBufferSlot {
+        final int group, binding, slot;
+
+        StorageBufferSlot(int group, int binding, int slot) {
+            this.group = group;
+            this.binding = binding;
+            this.slot = slot;
+        }
+    }
+
+    private static final class StorageImageSlot {
+        final int group, binding, slot, access;
+
+        StorageImageSlot(int group, int binding, int slot, int access) {
+            this.group = group;
+            this.binding = binding;
+            this.slot = slot;
+            this.access = access;
+        }
+    }
+
+    private static final class ComputePipelineObj {
+        final int program;
+        final UniformBlockSlot[] uniformBlocks;
+        final StorageBufferSlot[] storageBuffers;
+        final StorageImageSlot[] storageImages;
+        final SamplerPair[] samplerPairs;
+
+        ComputePipelineObj(int program, UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
+                StorageImageSlot[] storageImages, SamplerPair[] samplerPairs) {
+            this.program = program;
+            this.uniformBlocks = uniformBlocks;
+            this.storageBuffers = storageBuffers;
+            this.storageImages = storageImages;
+            this.samplerPairs = samplerPairs;
+        }
+    }
+
+    private static final class PendingReadback {
+        final boolean isBuffer;
+        final long id;
+        final long readbackId;
+        final boolean readSurface;
+        final int mipLevel, arrayLayer, rx, ry, rw, rh;
+        final long offset, size;
+
+        PendingReadback(long texId, long readbackId, boolean readSurface,
+                int mipLevel, int arrayLayer, int rx, int ry, int rw, int rh) {
+            this.isBuffer = false;
+            this.id = texId;
+            this.readbackId = readbackId;
+            this.readSurface = readSurface;
+            this.mipLevel = mipLevel;
+            this.arrayLayer = arrayLayer;
+            this.rx = rx;
+            this.ry = ry;
+            this.rw = rw;
+            this.rh = rh;
+            this.offset = 0;
+            this.size = 0;
+        }
+
+        PendingReadback(long bufId, long readbackId, long offset, long size) {
+            this.isBuffer = true;
+            this.id = bufId;
+            this.readbackId = readbackId;
+            this.readSurface = false;
+            this.mipLevel = 0;
+            this.arrayLayer = 0;
+            this.rx = 0;
+            this.ry = 0;
+            this.rw = 0;
+            this.rh = 0;
+            this.offset = offset;
+            this.size = size;
         }
     }
 
@@ -405,6 +518,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int program;
         final int vao;
         final UniformBlockSlot[] uniformBlocks;
+        final StorageBufferSlot[] storageBuffers;
+        final StorageImageSlot[] storageImages;
         final SamplerPair[] samplerPairs;
         final VertexBufferLayout[] vertexBuffers;
         final int glTopology;
@@ -420,7 +535,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int srcColor, dstColor, opColor;
         final int srcAlpha, dstAlpha, opAlpha;
 
-        PipelineObj(int program, int vao, UniformBlockSlot[] uniformBlocks, SamplerPair[] samplerPairs,
+        PipelineObj(int program, int vao, UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
+                StorageImageSlot[] storageImages, SamplerPair[] samplerPairs,
                 VertexBufferLayout[] vertexBuffers, int glTopology, int glFrontFace, int cullMode,
                 boolean depthEnabled, boolean depthWrite, int glDepthCompare, int depthBias, float depthBiasSlopeScale,
                 int writeMask, boolean blendEnabled, int srcColor, int dstColor, int opColor,
@@ -428,6 +544,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             this.program = program;
             this.vao = vao;
             this.uniformBlocks = uniformBlocks;
+            this.storageBuffers = storageBuffers;
+            this.storageImages = storageImages;
             this.samplerPairs = samplerPairs;
             this.vertexBuffers = vertexBuffers;
             this.glTopology = glTopology;
@@ -470,6 +588,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private boolean ready;
     private boolean anisotropySupported;
     private boolean drawIndirectSupported;
+    private boolean computeSupported;
+    private boolean computeDirty;
     private float maxAnisotropy = 1f;
     private int maxSamples = 1;
     private int offscreenFbo;
@@ -483,6 +603,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private final Map<Long, Map<Integer, Integer>> bindGroupLayoutDynSlots = new HashMap<>();
     private final Map<Long, BindGroupObj> bindGroups = new HashMap<>();
     private final Map<Long, PipelineObj> pipelines = new HashMap<>();
+    private final Map<Long, ComputePipelineObj> computePipelines = new HashMap<>();
 
     GpuView(Context context, int surfaceId, int viewId, Reporter reporter) {
         super(context);
@@ -576,7 +697,34 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         maxSamples = Math.max(glInt(GLES30.GL_MAX_SAMPLES, 1), 1);
         int glMajor = glInt(GLES30.GL_MAJOR_VERSION, 3);
         int glMinor = glInt(GLES30.GL_MINOR_VERSION, 0);
-        drawIndirectSupported = glMajor > 3 || (glMajor == 3 && glMinor >= 1);
+        boolean es31 = glMajor > 3 || (glMajor == 3 && glMinor >= 1);
+        drawIndirectSupported = es31;
+        int maxComputeSSBO = es31 ? glInt(GLES31.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, 0) : 0;
+        int maxComputeImages = es31 ? glInt(GLES31.GL_MAX_COMPUTE_IMAGE_UNIFORMS, 0) : 0;
+        int maxImageUnits = es31 ? glInt(GLES31.GL_MAX_IMAGE_UNITS, 0) : 0;
+        computeSupported = es31 && maxComputeSSBO > 0;
+        boolean storageTextures = computeSupported && maxComputeImages > 0 && maxImageUnits > 0;
+        long maxBuf = 256L << 20;
+        long maxSSBO = 128L << 20;
+        int wgSizeX = 256, wgSizeY = 256, wgSizeZ = 64, wgInvocations = 256, wgCount = 65535;
+        if (computeSupported) {
+            long queriedSSBO = glLong(GLES31.GL_MAX_SHADER_STORAGE_BLOCK_SIZE, maxSSBO);
+            if (queriedSSBO > 0) {
+                long cap = (1L << 31) - 4L;
+                maxSSBO = Math.min(queriedSSBO, cap);
+                if (maxSSBO > maxBuf) maxBuf = maxSSBO;
+            }
+            int ssboAlign = glInt(GLES31.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, 0);
+            if (ssboAlign > uboAlign) uboAlign = ssboAlign;
+            wgSizeX = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0, wgSizeX);
+            wgSizeY = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 1, wgSizeY);
+            wgSizeZ = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 2, wgSizeZ);
+            wgInvocations = glInt(GLES31.GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, wgInvocations);
+            int cx = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0, wgCount);
+            int cy = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1, wgCount);
+            int cz = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2, wgCount);
+            wgCount = Math.min(cx, Math.min(cy, cz));
+        }
         String exts = GLES30.glGetString(GLES30.GL_EXTENSIONS);
         anisotropySupported = exts != null && exts.contains("GL_EXT_texture_filter_anisotropic");
         if (anisotropySupported) {
@@ -595,9 +743,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 && exts.contains("GL_EXT_texture_compression_s3tc_srgb")
                 && exts.contains("GL_EXT_texture_compression_bptc");
         emitDeviceReady(generation, width, height, FORMAT_RGBA8_UNORM,
-                maxTex, max3D, 256L << 20, maxUbo, 4, 8, maxAttribs, uboAlign,
-                false, false, msaa4x, true, anisotropySupported, true,
-                glVendor, glRenderer, compETC2, compASTC, compBC);
+                maxTex, max3D, maxBuf, maxUbo, 4, 8, maxAttribs, uboAlign,
+                computeSupported, computeSupported, msaa4x, true, anisotropySupported, true,
+                glVendor, glRenderer, compETC2, compASTC, compBC,
+                storageTextures, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount);
     }
 
     @Override
@@ -682,6 +831,11 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             }
             GLES30.glDeleteVertexArrays(vaos.length, vaos, 0);
         }
+        if (!computePipelines.isEmpty()) {
+            for (ComputePipelineObj cp : computePipelines.values()) {
+                if (cp.program != 0) GLES30.glDeleteProgram(cp.program);
+            }
+        }
         int[] fbos = new int[3];
         int fboCount = 0;
         if (offscreenFbo != 0) { fbos[fboCount++] = offscreenFbo; offscreenFbo = 0; }
@@ -698,6 +852,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         bindGroupLayoutDynSlots.clear();
         bindGroups.clear();
         pipelines.clear();
+        computePipelines.clear();
+        computeDirty = false;
         offscreenFbo = 0;
         readFbo = 0;
         drawFbo = 0;
@@ -733,34 +889,58 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 return;
             }
 
-            // 1. Retained resource ops (create, write, destroy, readback).
+            // 1. Retained resource ops (create, write, destroy; readbacks run after passes and copies).
             int opCount = in.readInt();
+            java.util.ArrayList<PendingReadback> pendingReads = null;
             for (int i = 0; i < opCount; i++) {
-                execResourceOp(in);
+                PendingReadback rb = execResourceOp(in);
+                if (rb != null) {
+                    if (pendingReads == null) pendingReads = new java.util.ArrayList<>();
+                    pendingReads.add(rb);
+                }
             }
 
-            // 2. Decode copy ops so they can run interleaved with render passes by passIndex.
+            // 2. Decode copy ops so they can run interleaved with render/compute passes by passIndex.
             int copyCount = in.readInt();
             CopyOp[] copies = copyCount > 0 ? new CopyOp[copyCount] : null;
             for (int i = 0; i < copyCount; i++) {
                 copies[i] = readCopyOp(in);
             }
 
-            // 3. Render passes interleaved with copy ops in recorded encoder order.
+            // 3. Render and compute passes interleaved with copy ops in recorded encoder order.
             int copyIdx = 0;
             int passCount = in.readInt();
             for (int passIdx = 0; passIdx < passCount; passIdx++) {
                 while (copies != null && copyIdx < copyCount && copies[copyIdx].passIndex <= passIdx) {
                     execCopyOp(copies[copyIdx++]);
                 }
-                int units = execRenderPass(in);
+                int colorCount = in.readInt();
+                int units;
+                if (colorCount == -1) {
+                    units = execComputePass(in);
+                } else {
+                    flushComputeBarrier();
+                    units = execRenderPass(in, colorCount);
+                }
                 if (units > maxUnitUsed) maxUnitUsed = units;
             }
             while (copies != null && copyIdx < copyCount) {
                 execCopyOp(copies[copyIdx++]);
             }
 
-            // 4. Present swapchain if requested.
+            // 4. Execute deferred texture/buffer readbacks after all passes and copies in this frame.
+            if (pendingReads != null) {
+                for (PendingReadback rb : pendingReads) {
+                    if (rb.isBuffer) {
+                        execReadBuffer(rb.id, rb.readbackId, rb.offset, rb.size);
+                    } else {
+                        execReadTexture(rb.id, rb.readbackId, rb.readSurface,
+                                rb.mipLevel, rb.arrayLayer, rb.rx, rb.ry, rb.rw, rb.rh);
+                    }
+                }
+            }
+
+            // 5. Present swapchain if requested.
             if (present && eglSurface != null) {
                 if (!EGL14.eglSwapBuffers(display, eglSurface)) {
                     if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
@@ -788,6 +968,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0);
         GLES30.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, 0);
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0);
+        if (computeSupported) {
+            GLES30.glBindBuffer(GLES31.GL_SHADER_STORAGE_BUFFER, 0);
+            GLES30.glBindBuffer(GLES31.GL_DISPATCH_INDIRECT_BUFFER, 0);
+        }
         GLES30.glUseProgram(0);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glDepthMask(true);
@@ -837,7 +1021,19 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         ShaderNode.recreateContext(this);
     }
 
-    private void execResourceOp(DataInputStream in) throws IOException {
+    private void flushComputeBarrier() {
+        if (!computeDirty || !computeSupported) return;
+        GLES31.glMemoryBarrier(COMPUTE_ALL_BARRIERS);
+        computeDirty = false;
+    }
+
+    private void flushComputeDispatchBarrier() {
+        if (!computeDirty || !computeSupported) return;
+        GLES31.glMemoryBarrier(COMPUTE_DISPATCH_BARRIERS);
+        computeDirty = false;
+    }
+
+    private PendingReadback execResourceOp(DataInputStream in) throws IOException {
         int kind = in.readUnsignedByte();
         long id = in.readLong();
         switch (kind) {
@@ -846,23 +1042,31 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int usage = in.readInt();
                 byte[] data = Protocol.readBytes(in);
                 int target = chooseBufferTarget(usage);
+                long allocSize = size;
+                if ((usage & BUF_UNIFORM) != 0 && (usage & BUF_STORAGE) == 0 && allocSize > 0) {
+                    allocSize = Math.max((allocSize + 15L) & ~15L, 16L);
+                }
                 int[] ids = new int[1];
                 GLES30.glGenBuffers(1, ids, 0);
                 int glId = ids[0];
                 GLES30.glBindBuffer(target, glId);
-                int hint = (usage & (BUF_COPY_DST | BUF_UNIFORM)) != 0
+                int hint = (usage & (BUF_COPY_DST | BUF_UNIFORM | BUF_STORAGE)) != 0
                         ? GLES30.GL_DYNAMIC_DRAW : GLES30.GL_STATIC_DRAW;
-                if (data.length == size && data.length > 0) {
-                    GLES30.glBufferData(target, (int) size, ByteBuffer.wrap(data), hint);
+                if (data.length == allocSize && data.length > 0) {
+                    GLES30.glBufferData(target, (int) allocSize, ByteBuffer.wrap(data), hint);
+                } else if (allocSize != size && data.length > 0) {
+                    byte[] padded = new byte[(int) allocSize];
+                    System.arraycopy(data, 0, padded, 0, Math.min(data.length, padded.length));
+                    GLES30.glBufferData(target, (int) allocSize, ByteBuffer.wrap(padded), hint);
                 } else {
-                    GLES30.glBufferData(target, (int) size, null, hint);
+                    GLES30.glBufferData(target, (int) allocSize, null, hint);
                     if (data.length > 0) {
-                        int n = (int) Math.min(data.length, size);
+                        int n = (int) Math.min(data.length, allocSize);
                         GLES30.glBufferSubData(target, 0, n, ByteBuffer.wrap(data, 0, n).slice());
                     }
                 }
                 GLES30.glBindBuffer(target, 0);
-                BufferObj prev = buffers.put(id, new BufferObj(glId, target, size, usage));
+                BufferObj prev = buffers.put(id, new BufferObj(glId, target, size, allocSize, usage));
                 if (prev != null) GLES30.glDeleteBuffers(1, new int[] {prev.glId}, 0);
                 break;
             }
@@ -871,6 +1075,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 byte[] data = Protocol.readBytes(in);
                 BufferObj buf = buffers.get(id);
                 if (buf != null && data.length > 0 && offset >= 0 && offset + data.length <= buf.size) {
+                    flushComputeBarrier();
                     GLES30.glBindBuffer(buf.target, buf.glId);
                     GLES30.glBufferSubData(buf.target, (int) offset, data.length, ByteBuffer.wrap(data));
                     GLES30.glBindBuffer(buf.target, 0);
@@ -1057,6 +1262,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         }
                         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
                         GLES30.glBindTexture(tex.target, 0);
+                        tex.rendered = false;
                     }
                 }
                 break;
@@ -1165,6 +1371,23 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 }
                 break;
             }
+            case OP_CREATE_COMPUTE_PIPELINE: {
+                execCreateComputePipeline(id, in);
+                break;
+            }
+            case OP_DESTROY_COMPUTE_PIPELINE: {
+                ComputePipelineObj prev = computePipelines.remove(id);
+                if (prev != null && prev.program != 0) {
+                    GLES30.glDeleteProgram(prev.program);
+                }
+                break;
+            }
+            case OP_READ_BUFFER: {
+                long readbackId = in.readLong();
+                long offset = in.readLong();
+                long size = in.readLong();
+                return new PendingReadback(id, readbackId, offset, size);
+            }
             case OP_READ_TEXTURE: {
                 long readbackId = in.readLong();
                 boolean readSurface = Protocol.flag(in.readUnsignedByte(), 0);
@@ -1174,12 +1397,12 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int ry = in.readInt();
                 int rw = in.readInt();
                 int rh = in.readInt();
-                execReadTexture(id, readbackId, readSurface, mipLevel, arrayLayer, rx, ry, rw, rh);
-                break;
+                return new PendingReadback(id, readbackId, readSurface, mipLevel, arrayLayer, rx, ry, rw, rh);
             }
             default:
                 throw new IOException("unknown GPU resource op " + kind);
         }
+        return null;
     }
 
     private void execCreatePipeline(long id, DataInputStream in) throws IOException {
@@ -1205,7 +1428,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int texBinding = in.readInt();
             int sampGroup = in.readInt();
             int sampBinding = in.readInt();
-            sps[i] = new SamplerPair(name, unit, texGroup, texBinding, sampGroup, sampBinding);
+            sps[i] = new SamplerPair(name, unit, texGroup, texBinding, sampGroup, sampBinding, true);
         }
 
         int vbCount = in.readInt();
@@ -1267,11 +1490,28 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 srcA = sa; dstA = da; opA = oa;
             }
         }
-        in.readInt(); // sampleCount
+        int sampleWord = in.readInt();
+        boolean hasStorage = (sampleWord & 0x80000000) != 0;
+        StorageBufferSlot[] sbs = new StorageBufferSlot[0];
+        StorageImageSlot[] sis = new StorageImageSlot[0];
+        if (hasStorage) {
+            int sbCount = in.readInt();
+            sbs = new StorageBufferSlot[sbCount];
+            for (int i = 0; i < sbCount; i++) {
+                sbs[i] = new StorageBufferSlot(in.readInt(), in.readInt(), in.readInt());
+            }
+            int siCount = in.readInt();
+            sis = new StorageImageSlot[siCount];
+            for (int i = 0; i < siCount; i++) {
+                sis[i] = new StorageImageSlot(in.readInt(), in.readInt(), in.readInt(), in.readUnsignedByte());
+            }
+        }
 
         if (fragSrc.isEmpty()) {
-            // Depth-only pass needs a minimal valid ES 3.00 fragment shader.
-            fragSrc = "#version 300 es\nprecision highp float;\nvoid main() {}\n";
+            // Depth-only pass needs a minimal valid ES 3.00/3.10 fragment shader matching vertex version.
+            fragSrc = vertSrc.startsWith("#version 310 es")
+                    ? "#version 310 es\nprecision highp float;\nvoid main() {}\n"
+                    : "#version 300 es\nprecision highp float;\nvoid main() {}\n";
         }
         StringBuilder errLog = new StringBuilder();
         int vs = compileShader(GLES30.GL_VERTEX_SHADER, vertSrc, errLog);
@@ -1317,7 +1557,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
         int[] vaos = new int[1];
         GLES30.glGenVertexArrays(1, vaos, 0);
-        PipelineObj pipe = new PipelineObj(prog, vaos[0], ubs, sps, vbs,
+        PipelineObj pipe = new PipelineObj(prog, vaos[0], ubs, sbs, sis, sps, vbs,
                 mapTopology(topology),
                 frontFace == FRONT_CW ? GLES30.GL_CW : GLES30.GL_CCW,
                 cullMode, depthEnabled, depthWrite, glDepthCompare, depthBias, depthBiasSlope,
@@ -1329,8 +1569,120 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         }
     }
 
+    private void execCreateComputePipeline(long id, DataInputStream in) throws IOException {
+        String compSrc = Protocol.readString(in);
+
+        int ubCount = in.readInt();
+        UniformBlockSlot[] ubs = new UniformBlockSlot[ubCount];
+        for (int i = 0; i < ubCount; i++) {
+            ubs[i] = new UniformBlockSlot(in.readInt(), in.readInt(), Protocol.readString(in), in.readInt());
+        }
+        int sbCount = in.readInt();
+        StorageBufferSlot[] sbs = new StorageBufferSlot[sbCount];
+        for (int i = 0; i < sbCount; i++) {
+            sbs[i] = new StorageBufferSlot(in.readInt(), in.readInt(), in.readInt());
+        }
+        int siCount = in.readInt();
+        StorageImageSlot[] sis = new StorageImageSlot[siCount];
+        for (int i = 0; i < siCount; i++) {
+            sis[i] = new StorageImageSlot(in.readInt(), in.readInt(), in.readInt(), in.readUnsignedByte());
+        }
+        int spCount = in.readInt();
+        SamplerPair[] sps = new SamplerPair[spCount];
+        for (int i = 0; i < spCount; i++) {
+            String name = Protocol.readString(in);
+            int unit = in.readInt();
+            int tg = in.readInt();
+            int tb = in.readInt();
+            int sg = in.readInt();
+            int sb = in.readInt();
+            boolean hasSamp = Protocol.flag(in.readUnsignedByte(), 0);
+            sps[i] = new SamplerPair(name, unit, tg, tb, sg, sb, hasSamp);
+        }
+
+        if (!computeSupported) {
+            emitError(generation, ERR_UNSUPPORTED, "compute pipelines require OpenGL ES 3.1");
+            return;
+        }
+        StringBuilder errLog = new StringBuilder();
+        int cs = compileShader(GLES31.GL_COMPUTE_SHADER, compSrc, errLog);
+        if (cs == 0) {
+            emitError(generation, ERR_SHADER_COMPILE, errLog.toString());
+            return;
+        }
+        int prog = GLES30.glCreateProgram();
+        GLES30.glAttachShader(prog, cs);
+        GLES30.glLinkProgram(prog);
+        GLES30.glDeleteShader(cs);
+        int[] ok = new int[1];
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) {
+            String info = GLES30.glGetProgramInfoLog(prog);
+            Log.w(TAG, "gpu: compute program link error: " + info);
+            GLES30.glDeleteProgram(prog);
+            emitError(generation, ERR_SHADER_COMPILE, "compute program link failed: " + info);
+            return;
+        }
+        GLES30.glUseProgram(prog);
+        for (UniformBlockSlot ub : ubs) {
+            int idx = GLES30.glGetUniformBlockIndex(prog, ub.blockName);
+            if (idx != GLES30.GL_INVALID_INDEX) {
+                GLES30.glUniformBlockBinding(prog, idx, ub.slot);
+            }
+        }
+        for (SamplerPair sp : sps) {
+            int loc = GLES30.glGetUniformLocation(prog, sp.name);
+            if (loc >= 0) {
+                GLES30.glUniform1i(loc, sp.unit);
+            }
+        }
+        GLES30.glUseProgram(0);
+
+        ComputePipelineObj prev = computePipelines.put(id, new ComputePipelineObj(prog, ubs, sbs, sis, sps));
+        if (prev != null && prev.program != 0) {
+            GLES30.glDeleteProgram(prev.program);
+        }
+    }
+
+    private void execReadBuffer(long bufId, long readbackId, long offset, long size) {
+        if (!computeSupported) {
+            emitReadback(generation, readbackId, "buffer readback requires OpenGL ES 3.1", new byte[0]);
+            return;
+        }
+        BufferObj buf = buffers.get(bufId);
+        if (buf == null) {
+            emitReadback(generation, readbackId, "unknown buffer " + bufId, new byte[0]);
+            return;
+        }
+        long n = size == 0 && offset <= buf.size ? (buf.size - offset) : size;
+        if (offset < 0 || n < 0 || offset > buf.size || n > buf.size - offset) {
+            emitReadback(generation, readbackId, "buffer readback range out of bounds", new byte[0]);
+            return;
+        }
+        if (n == 0) {
+            emitReadback(generation, readbackId, "", new byte[0]);
+            return;
+        }
+        flushComputeBarrier();
+        GLES30.glBindBuffer(GLES30.GL_COPY_READ_BUFFER, buf.glId);
+        java.nio.Buffer mapped = GLES30.glMapBufferRange(
+                GLES30.GL_COPY_READ_BUFFER, (int) offset, (int) n, GLES30.GL_MAP_READ_BIT);
+        if (!(mapped instanceof ByteBuffer)) {
+            if (mapped != null) GLES30.glUnmapBuffer(GLES30.GL_COPY_READ_BUFFER);
+            GLES30.glBindBuffer(GLES30.GL_COPY_READ_BUFFER, 0);
+            emitReadback(generation, readbackId, "OpenGL ES could not map buffer for readback", new byte[0]);
+            return;
+        }
+        byte[] out = new byte[(int) n];
+        ((ByteBuffer) mapped).get(out);
+        GLES30.glUnmapBuffer(GLES30.GL_COPY_READ_BUFFER);
+        GLES30.glBindBuffer(GLES30.GL_COPY_READ_BUFFER, 0);
+        emitReadback(generation, readbackId, "", out);
+    }
+
     private void execReadTexture(long texId, long readbackId, boolean readSurface,
             int mipLevel, int arrayLayer, int rx, int ry, int rw, int rh) {
+        flushComputeBarrier();
         int srcW, srcH;
         boolean flipY = true;
         if (readSurface) {
@@ -1352,6 +1704,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, readFbo);
             attachTextureToFbo(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, tex, mipLevel, arrayLayer);
+            flipY = tex.rendered;
             if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
                 emitReadback(generation, readbackId, "readback framebuffer incomplete", new byte[0]);
@@ -1365,7 +1718,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             emitReadback(generation, readbackId, "", new byte[0]);
             return;
         }
-        int glY = Math.max(0, srcH - (ry + h));
+        int glY = flipY ? Math.max(0, srcH - (ry + h)) : ry;
         byte[] raw = new byte[w * h * 4];
         ByteBuffer buf = ByteBuffer.wrap(raw);
         GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1);
@@ -1441,6 +1794,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     }
 
     private void execCopyOp(CopyOp cp) {
+        flushComputeBarrier();
         switch (cp.kind) {
             case COPY_BUFFER_TO_BUFFER: {
                 BufferObj src = buffers.get(cp.srcId);
@@ -1522,6 +1876,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         GLES30.glBlitFramebuffer(cp.sx, cp.sy, cp.sx + cp.w, cp.sy + cp.h, cp.dx, cp.dy, cp.dx + cp.w, cp.dy + cp.h,
                                 mask, GLES30.GL_NEAREST);
                     }
+                    dst.rendered = src.rendered;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
                 }
                 break;
@@ -1529,8 +1884,93 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         }
     }
 
-    private int execRenderPass(DataInputStream in) throws IOException {
-        int colorCount = in.readInt();
+    private int execComputePass(DataInputStream in) throws IOException {
+        ComputePipelineObj activePipe = null;
+        BindGroupObj[] boundGroups = new BindGroupObj[8];
+        int[][] boundDynOffsets = new int[8][];
+        boolean bindingsDirty = true;
+        int maxUnitUsed = 0;
+
+        int cmdCount = in.readInt();
+        for (int i = 0; i < cmdCount; i++) {
+            int cmd = in.readUnsignedByte();
+            switch (cmd) {
+                case CMD_SET_COMPUTE_PIPELINE: {
+                    long pipeId = in.readLong();
+                    activePipe = computePipelines.get(pipeId);
+                    if (activePipe != null) {
+                        GLES30.glUseProgram(activePipe.program);
+                        bindingsDirty = true;
+                    }
+                    break;
+                }
+                case CMD_SET_BIND_GROUP: {
+                    int slot = in.readInt();
+                    long bgId = in.readLong();
+                    int dynCount = in.readInt();
+                    int[] dyn = dynCount > 0 ? new int[dynCount] : null;
+                    for (int d = 0; d < dynCount; d++) dyn[d] = in.readInt();
+                    if (slot >= 0 && slot < boundGroups.length) {
+                        boundGroups[slot] = bindGroups.get(bgId);
+                        boundDynOffsets[slot] = dyn;
+                        bindingsDirty = true;
+                    }
+                    break;
+                }
+                case CMD_DISPATCH: {
+                    int gx = in.readInt();
+                    int gy = in.readInt();
+                    int gz = in.readInt();
+                    if (!computeSupported) {
+                        emitError(generation, ERR_UNSUPPORTED, "compute dispatch requires OpenGL ES 3.1");
+                        break;
+                    }
+                    if (activePipe != null && gx > 0 && gy > 0 && gz > 0) {
+                        flushComputeDispatchBarrier();
+                        if (bindingsDirty) {
+                            maxUnitUsed = Math.max(maxUnitUsed, bindStageResources(
+                                    activePipe.uniformBlocks, activePipe.storageBuffers,
+                                    activePipe.storageImages, activePipe.samplerPairs,
+                                    boundGroups, boundDynOffsets));
+                            bindingsDirty = false;
+                        }
+                        GLES31.glDispatchCompute(gx, gy, gz);
+                        computeDirty = true;
+                    }
+                    break;
+                }
+                case CMD_DISPATCH_INDIRECT: {
+                    long bufId = in.readLong();
+                    long offset = in.readLong();
+                    if (!computeSupported) {
+                        emitError(generation, ERR_UNSUPPORTED, "indirect compute dispatch requires OpenGL ES 3.1");
+                        break;
+                    }
+                    BufferObj indirectBuf = buffers.get(bufId);
+                    if (activePipe != null && indirectBuf != null) {
+                        flushComputeDispatchBarrier();
+                        if (bindingsDirty) {
+                            maxUnitUsed = Math.max(maxUnitUsed, bindStageResources(
+                                    activePipe.uniformBlocks, activePipe.storageBuffers,
+                                    activePipe.storageImages, activePipe.samplerPairs,
+                                    boundGroups, boundDynOffsets));
+                            bindingsDirty = false;
+                        }
+                        GLES30.glBindBuffer(GLES31.GL_DISPATCH_INDIRECT_BUFFER, indirectBuf.glId);
+                        GLES31.glDispatchComputeIndirect(offset);
+                        GLES30.glBindBuffer(GLES31.GL_DISPATCH_INDIRECT_BUFFER, 0);
+                        computeDirty = true;
+                    }
+                    break;
+                }
+                default:
+                    throw new IOException("unknown GPU compute command " + cmd);
+            }
+        }
+        return maxUnitUsed;
+    }
+
+    private int execRenderPass(DataInputStream in, int colorCount) throws IOException {
         long[] colorTexIds = new long[colorCount];
         long[] resolveTexIds = new long[colorCount];
         int[] colorMips = new int[colorCount];
@@ -1583,6 +2023,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 if (tex != null) {
                     attachTextureToFbo(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0 + i,
                             tex, colorMips[i], colorLayers[i]);
+                    tex.rendered = true;
                     drawBufs[i] = GLES30.GL_COLOR_ATTACHMENT0 + i;
                     attachedColors++;
                     if (i == 0) {
@@ -1903,6 +2344,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 attachTextureToFbo(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, dst, 0, 0);
                 GLES30.glBlitFramebuffer(0, 0, passW, passH, 0, 0, dst.width, dst.height,
                         GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+                dst.rendered = true;
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         }
@@ -2012,7 +2454,13 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     }
 
     private int bindResources(PipelineObj p, BindGroupObj[] groups, int[][] dynOffsets) {
-        for (UniformBlockSlot ub : p.uniformBlocks) {
+        return bindStageResources(p.uniformBlocks, p.storageBuffers, p.storageImages, p.samplerPairs, groups, dynOffsets);
+    }
+
+    private int bindStageResources(UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
+            StorageImageSlot[] storageImages, SamplerPair[] samplerPairs,
+            BindGroupObj[] groups, int[][] dynOffsets) {
+        for (UniformBlockSlot ub : uniformBlocks) {
             if (ub.group < 0 || ub.group >= groups.length) continue;
             BindGroupObj bg = groups[ub.group];
             if (bg == null) continue;
@@ -2031,12 +2479,57 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             long sz = entry.size > 0 ? entry.size : (buf.size - off);
             if (off == 0 && sz >= buf.size) {
                 GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, ub.slot, buf.glId);
-            } else {
-                GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, ub.slot, buf.glId, (int) off, (int) sz);
+            } else if (off < buf.size && sz > 0) {
+                if (off + sz > buf.size) sz = buf.size - off;
+                long padded = (sz + 15L) & ~15L;
+                long bindSz = (padded > sz && off + padded <= buf.allocSize) ? padded : sz;
+                GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, ub.slot, buf.glId, (int) off, (int) bindSz);
+            }
+        }
+        if (computeSupported && storageBuffers != null) {
+            for (StorageBufferSlot sb : storageBuffers) {
+                if (sb.group < 0 || sb.group >= groups.length) continue;
+                BindGroupObj bg = groups[sb.group];
+                if (bg == null) continue;
+                BindGroupEntryObj entry = bg.entries.get(sb.binding);
+                if (entry == null || entry.bufferId == 0) continue;
+                BufferObj buf = buffers.get(entry.bufferId);
+                if (buf == null) continue;
+                long off = entry.offset;
+                if (dynOffsets[sb.group] != null) {
+                    Map<Integer, Integer> dynSlots = bindGroupLayoutDynSlots.get(bg.layoutId);
+                    Integer dynIdx = dynSlots != null ? dynSlots.get(sb.binding) : null;
+                    if (dynIdx != null && dynIdx >= 0 && dynIdx < dynOffsets[sb.group].length) {
+                        off += dynOffsets[sb.group][dynIdx] & 0xffffffffL;
+                    }
+                }
+                long sz = entry.size > 0 ? entry.size : (buf.size - off);
+                if (off == 0 && sz >= buf.size) {
+                    GLES30.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, sb.slot, buf.glId);
+                } else if (off < buf.size && sz > 0) {
+                    if (off + sz > buf.size) sz = buf.size - off;
+                    GLES30.glBindBufferRange(GLES31.GL_SHADER_STORAGE_BUFFER, sb.slot, buf.glId, (int) off, (int) sz);
+                }
+            }
+        }
+        if (computeSupported && storageImages != null) {
+            for (StorageImageSlot si : storageImages) {
+                if (si.group < 0 || si.group >= groups.length) continue;
+                BindGroupObj bg = groups[si.group];
+                if (bg == null) continue;
+                BindGroupEntryObj entry = bg.entries.get(si.binding);
+                if (entry == null || entry.textureId == 0) continue;
+                TextureObj tex = textures.get(entry.textureId);
+                if (tex == null || tex.isRenderbuffer) continue;
+                int access = GLES31.GL_READ_WRITE;
+                if (si.access == STORAGE_ACCESS_READ) access = GLES31.GL_READ_ONLY;
+                else if (si.access == STORAGE_ACCESS_WRITE) access = GLES31.GL_WRITE_ONLY;
+                GLES31.glBindImageTexture(si.slot, tex.glId, 0, false, 0, access, tex.internalFormat);
+                if (access != GLES31.GL_READ_ONLY) tex.rendered = false;
             }
         }
         int maxUnits = 0;
-        for (SamplerPair sp : p.samplerPairs) {
+        for (SamplerPair sp : samplerPairs) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + sp.unit);
             int texGlId = 0;
             int texTarget = GLES30.GL_TEXTURE_2D;
@@ -2053,7 +2546,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             GLES30.glBindTexture(texTarget, texGlId);
 
             int sampGlId = 0;
-            if (sp.sampGroup >= 0 && sp.sampGroup < groups.length && groups[sp.sampGroup] != null) {
+            if (sp.hasSampler && sp.sampGroup >= 0 && sp.sampGroup < groups.length && groups[sp.sampGroup] != null) {
                 BindGroupEntryObj se = groups[sp.sampGroup].entries.get(sp.sampBinding);
                 if (se != null && se.samplerId != 0) {
                     Integer sId = samplers.get(se.samplerId);
@@ -2071,7 +2564,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private void emitDeviceReady(int gen, int w, int h, int surfaceFmt,
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
             boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
-            String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC) {
+            String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC,
+            boolean storageTextures, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {
@@ -2096,7 +2590,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(max3D);
             Protocol.writeString(d, vendor == null ? "" : vendor);
             Protocol.writeString(d, renderer == null ? "" : renderer);
-            d.writeByte(compBC ? 1 : 0);
+            int feats2 = (compBC ? 1 : 0) | (storageTextures ? 2 : 0);
+            d.writeByte(feats2);
+            d.writeLong(maxSSBO);
+            d.writeInt(wgSizeX);
+            d.writeInt(wgSizeY);
+            d.writeInt(wgSizeZ);
+            d.writeInt(wgInvocations);
+            d.writeInt(wgCount);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2327,6 +2828,18 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         return v[0] > 0 ? v[0] : fallback;
     }
 
+    private static int glIntIndexed(int pname, int index, int fallback) {
+        int[] v = new int[1];
+        GLES30.glGetIntegeri_v(pname, index, v, 0);
+        return v[0] > 0 ? v[0] : fallback;
+    }
+
+    private static long glLong(int pname, long fallback) {
+        long[] v = new long[1];
+        GLES30.glGetInteger64v(pname, v, 0);
+        return v[0] > 0 ? v[0] : fallback;
+    }
+
     private static int compileShader(int type, String source, StringBuilder errOut) {
         int sh = GLES30.glCreateShader(type);
         GLES30.glShaderSource(sh, source);
@@ -2336,7 +2849,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         if (ok[0] == 0) {
             String info = GLES30.glGetShaderInfoLog(sh);
             Log.w(TAG, "gpu: shader compile error: " + info);
-            errOut.append(type == GLES30.GL_VERTEX_SHADER ? "vertex: " : "fragment: ").append(info);
+            String stage = type == GLES30.GL_VERTEX_SHADER ? "vertex: "
+                    : (type == GLES31.GL_COMPUTE_SHADER ? "compute: " : "fragment: ");
+            errOut.append(stage).append(info);
             GLES30.glDeleteShader(sh);
             return 0;
         }

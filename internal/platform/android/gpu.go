@@ -80,22 +80,44 @@ func compiledGLESFromArtifacts(desc *driver.GPUPipelineDesc) (glsl.PipelineSourc
 	return out, true
 }
 
-// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 vertex and fragment sources plus flattened uniform block slots and combined sampler pairs for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid GLSL ES 3.00 sources.
+func programUsesStorage(p *shaderir.Program) bool {
+	if p == nil {
+		return false
+	}
+	for _, b := range p.Bindings {
+		switch b.Kind {
+		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite, shaderir.BindingStorageTexture:
+			return true
+		}
+	}
+	return false
+}
+
+// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 (or ES 3.10 when storage bindings are used) vertex and fragment sources plus flattened resource binding tables for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid GLSL ES 3.00 sources.
 func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, error) {
 	if desc == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: nil pipeline descriptor")
 	}
-	if compiled, ok := compiledGLESFromArtifacts(desc); ok {
-		return compiled, nil
+	needsES31 := programUsesStorage(desc.Vertex.IR) || programUsesStorage(desc.Fragment.IR)
+	if !needsES31 {
+		if compiled, ok := compiledGLESFromArtifacts(desc); ok {
+			return compiled, nil
+		}
 	}
 	if desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: pipeline missing vertex shader IR")
 	}
+	ver := glsl.GLSLVersionES300
+	verName := "GLSL ES 3.00"
+	if needsES31 {
+		ver = glsl.GLSLVersionES310
+		verName = "GLSL ES 3.10"
+	}
 	// Common case: single WGSL module containing both @vertex and @fragment.
 	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
-		src, err := glslCompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
+		src, err := glslCompilePipeline(desc.Vertex.IR, ver)
 		if err != nil {
-			return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile GLSL ES 3.00: %w", err)
+			return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile %s: %w", verName, err)
 		}
 		if desc.Fragment.IR == nil {
 			src.FragmentSource = ""
@@ -103,14 +125,14 @@ func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, erro
 		return src, nil
 	}
 
-	// Separate vertex and fragment shaderir programs: compile each and merge their uniform block and combined-sampler binding tables deterministically.
-	vs, err := glslCompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
+	// Separate vertex and fragment shaderir programs: compile each and merge their binding tables deterministically.
+	vs, err := glslCompilePipeline(desc.Vertex.IR, ver)
 	if err != nil {
-		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile vertex GLSL ES 3.00: %w", err)
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile vertex %s: %w", verName, err)
 	}
-	fs, err := glslCompilePipeline(desc.Fragment.IR, glsl.GLSLVersionES300)
+	fs, err := glslCompilePipeline(desc.Fragment.IR, ver)
 	if err != nil {
-		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile fragment GLSL ES 3.00: %w", err)
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile fragment %s: %w", verName, err)
 	}
 	merged := glsl.PipelineSource{
 		VertexSource:   vs.VertexSource,
@@ -139,7 +161,40 @@ func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, erro
 		nextUnit++
 		merged.SamplerPairs = append(merged.SamplerPairs, sp)
 	}
+	seenSB := map[string]bool{}
+	for _, sb := range append(vs.StorageBuffers, fs.StorageBuffers...) {
+		key := fmt.Sprintf("%d:%d:%s", sb.Group, sb.Binding, sb.BlockName)
+		if seenSB[key] {
+			continue
+		}
+		seenSB[key] = true
+		merged.StorageBuffers = append(merged.StorageBuffers, sb)
+	}
+	seenSI := map[string]bool{}
+	for _, si := range append(vs.StorageImages, fs.StorageImages...) {
+		key := fmt.Sprintf("%d:%d:%s", si.Group, si.Binding, si.Name)
+		if seenSI[key] {
+			continue
+		}
+		seenSI[key] = true
+		merged.StorageImages = append(merged.StorageImages, si)
+	}
 	return merged, nil
+}
+
+// compileGPUComputePipeline compiles a GPUComputePipelineDesc's shaderir stage into GLSL ES 3.10 compute source and resource binding tables for Android's GpuView.java.
+func compileGPUComputePipeline(desc *driver.GPUComputePipelineDesc) (glsl.PipelineSource, error) {
+	if desc == nil || desc.Compute.IR == nil || desc.Compute.IR.ComputeFunc.Block == nil {
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compute pipeline missing compute shader IR")
+	}
+	src, err := glslCompilePipeline(desc.Compute.IR, glsl.GLSLVersionES310)
+	if err != nil {
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile compute GLSL ES 3.10: %w", err)
+	}
+	if src.ComputeSource == "" {
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: empty compute shader source")
+	}
+	return src, nil
 }
 
 // splitGPUFrames expands oversized buffer uploads into chunks <= maxGPUChunk and splits multi-op frames so every encoded extGPUFrame stays safely below maxMessage. Only the final frame preserves f.Copies, f.Passes, and f.Present.
@@ -471,8 +526,68 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 				w.byte(byte(t.Blend.Alpha.Operation))
 			}
 		}
-		w.u32(uint32(max(p.SampleCount, 1)))
+		sampleWord := uint32(max(p.SampleCount, 1))
+		if len(src.StorageBuffers) > 0 || len(src.StorageImages) > 0 {
+			sampleWord |= 0x80000000
+		}
+		w.u32(sampleWord)
+		if len(src.StorageBuffers) > 0 || len(src.StorageImages) > 0 {
+			w.u32(uint32(len(src.StorageBuffers)))
+			for _, sb := range src.StorageBuffers {
+				w.u32(sb.Group)
+				w.u32(sb.Binding)
+				w.u32(sb.Slot)
+			}
+			w.u32(uint32(len(src.StorageImages)))
+			for _, si := range src.StorageImages {
+				w.u32(si.Group)
+				w.u32(si.Binding)
+				w.u32(si.Slot)
+				w.byte(byte(si.Access))
+			}
+		}
 	case driver.GPUOpDestroyPipeline:
+	case driver.GPUOpCreateComputePipeline:
+		src, err := compileGPUComputePipeline(op.ComputePipeline)
+		if err != nil {
+			return err
+		}
+		w.str(src.ComputeSource)
+		w.u32(uint32(len(src.UniformBlocks)))
+		for _, ub := range src.UniformBlocks {
+			w.u32(ub.Group)
+			w.u32(ub.Binding)
+			w.str(ub.BlockName)
+			w.u32(ub.Slot)
+		}
+		w.u32(uint32(len(src.StorageBuffers)))
+		for _, sb := range src.StorageBuffers {
+			w.u32(sb.Group)
+			w.u32(sb.Binding)
+			w.u32(sb.Slot)
+		}
+		w.u32(uint32(len(src.StorageImages)))
+		for _, si := range src.StorageImages {
+			w.u32(si.Group)
+			w.u32(si.Binding)
+			w.u32(si.Slot)
+			w.byte(byte(si.Access))
+		}
+		w.u32(uint32(len(src.SamplerPairs)))
+		for _, sp := range src.SamplerPairs {
+			w.str(sp.Name)
+			w.u32(sp.Unit)
+			w.u32(sp.TextureGroup)
+			w.u32(sp.TextureBinding)
+			w.u32(sp.SamplerGroup)
+			w.u32(sp.SamplerBinding)
+			w.flags(sp.HasSampler)
+		}
+	case driver.GPUOpDestroyComputePipeline:
+	case driver.GPUOpReadBuffer:
+		w.u64(op.ReadbackID)
+		w.u64(op.Offset)
+		w.u64(op.ReadbackSize)
 	case driver.GPUOpReadTexture:
 		zOrLayer := op.ReadbackRegion.ArrayLayer
 		if op.ReadbackRegion.Z > 0 && zOrLayer == 0 {
@@ -560,6 +675,34 @@ func writeGPUCopyOp(w *writer, cp *driver.GPUCopyOp) {
 }
 
 func writeGPUPass(w *writer, pass *driver.GPUPass) {
+	if pass.IsCompute {
+		// Sentinel colorCount == 0xffffffff marks a compute pass on the wire without changing render pass encoding.
+		w.u32(0xffffffff)
+		w.u32(uint32(len(pass.Commands)))
+		for i := range pass.Commands {
+			c := &pass.Commands[i]
+			w.byte(byte(c.Kind))
+			switch c.Kind {
+			case driver.GPUCmdSetComputePipeline:
+				w.u64(uint64(c.ID))
+			case driver.GPUCmdSetBindGroup:
+				w.u32(c.Slot)
+				w.u64(uint64(c.ID))
+				w.u32(uint32(len(c.DynamicOffsets)))
+				for _, off := range c.DynamicOffsets {
+					w.u32(off)
+				}
+			case driver.GPUCmdDispatch:
+				w.u32(c.U0)
+				w.u32(c.U1)
+				w.u32(c.U2)
+			case driver.GPUCmdDispatchIndirect:
+				w.u64(uint64(c.ID))
+				w.u64(c.Offset)
+			}
+		}
+		return
+	}
 	w.u32(uint32(len(pass.ColorAttachments)))
 	for _, ca := range pass.ColorAttachments {
 		w.u64(uint64(ca.Texture))
@@ -685,6 +828,18 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		if len(r.buf) >= 1 {
 			feats2 := r.byte()
 			ge.Features.TextureCompressionBC = feats2&1 != 0
+			ge.Features.StorageTextures = feats2&2 != 0
+		}
+		if len(r.buf) >= 28 {
+			ge.Limits.MaxStorageBufferBindingSize = r.u64()
+			if ge.Limits.MaxStorageBufferBindingSize > ge.Limits.MaxBufferSize {
+				ge.Limits.MaxBufferSize = ge.Limits.MaxStorageBufferBindingSize
+			}
+			ge.Limits.MaxComputeWorkgroupSizeX = r.u32()
+			ge.Limits.MaxComputeWorkgroupSizeY = r.u32()
+			ge.Limits.MaxComputeWorkgroupSizeZ = r.u32()
+			ge.Limits.MaxComputeInvocationsPerGroup = r.u32()
+			ge.Limits.MaxComputeWorkgroupsPerDim = r.u32()
 		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())

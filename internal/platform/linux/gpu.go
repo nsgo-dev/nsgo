@@ -125,6 +125,15 @@ var (
 	glProgramParameteri               func(prog, pname uint32, value int32)
 	glGetProgramBinary                func(prog uint32, bufSize int32, length *int32, binaryFormat *uint32, binary unsafe.Pointer)
 	glProgramBinary                   func(prog, binaryFormat uint32, binary unsafe.Pointer, length int32)
+	glDispatchCompute                 func(x, y, z uint32)
+	glDispatchComputeIndirect         func(offset uintptr)
+	glMemoryBarrier                   func(barriers uint32)
+	glBindImageTexture                func(unit, texture uint32, level int32, layered uint8, layer int32, access, format uint32)
+	glTexStorage2D                    func(target uint32, levels int32, internalFormat uint32, width, height int32)
+	glMapBufferRange                  func(target uint32, offset, length int, access uint32) uintptr
+	glUnmapBuffer                     func(target uint32) uint8
+	glGetIntegeri_v                   func(target, index uint32, data *int32)
+	glGetInteger64v                   func(pname uint32, data *int64)
 
 	gtkGLAreaSetHasDepthBuffer   func(uintptr, int32)
 	gtkGLAreaSetHasStencilBuffer func(uintptr, int32)
@@ -267,6 +276,15 @@ func loadGPUFuncs() bool {
 			opt(&glProgramParameteri, "glProgramParameteri")
 			opt(&glGetProgramBinary, "glGetProgramBinary")
 			opt(&glProgramBinary, "glProgramBinary")
+			opt(&glDispatchCompute, "glDispatchCompute")
+			opt(&glDispatchComputeIndirect, "glDispatchComputeIndirect")
+			opt(&glMemoryBarrier, "glMemoryBarrier")
+			opt(&glBindImageTexture, "glBindImageTexture")
+			opt(&glTexStorage2D, "glTexStorage2D")
+			opt(&glMapBufferRange, "glMapBufferRange")
+			opt(&glUnmapBuffer, "glUnmapBuffer")
+			opt(&glGetIntegeri_v, "glGetIntegeri_v")
+			opt(&glGetInteger64v, "glGetInteger64v")
 			opt(&glGetGraphicsResetStatus, "glGetGraphicsResetStatus")
 			opt(&glGetGraphicsResetStatusARB, "glGetGraphicsResetStatusARB")
 			opt(&glGetGraphicsResetStatusEXT, "glGetGraphicsResetStatusEXT")
@@ -775,6 +793,61 @@ func (e epoxyGL) GetProgramBinary(prog uint32) (uint32, []byte, bool) {
 	return binFmt, buf[:written], true
 }
 
+func (e epoxyGL) SupportsCompute() bool {
+	if glDispatchCompute == nil || glDispatchComputeIndirect == nil || glMemoryBarrier == nil ||
+		glBindImageTexture == nil || glTexStorage2D == nil || glMapBufferRange == nil ||
+		glUnmapBuffer == nil || glGetIntegeri_v == nil || glGetInteger64v == nil {
+		return false
+	}
+	major := e.GetIntegerv(gpuGLMajorVersion)
+	minor := e.GetIntegerv(gpuGLMinorVersion)
+	if e.es {
+		if major < 3 || (major == 3 && minor < 1) {
+			return false
+		}
+	} else {
+		if major < 4 || (major == 4 && minor < 3) {
+			return false
+		}
+	}
+	return e.GetIntegerv(gpuGLMaxComputeShaderStorageBlocks) > 0
+}
+
+func (e epoxyGL) DispatchCompute(x, y, z uint32) { glDispatchCompute(x, y, z) }
+func (e epoxyGL) DispatchComputeIndirect(offset uintptr) {
+	glDispatchComputeIndirect(offset)
+}
+func (e epoxyGL) MemoryBarrier(barriers uint32) { glMemoryBarrier(barriers) }
+func (e epoxyGL) BindImageTexture(unit, texture uint32, level int32, layered bool, layer int32, access, format uint32) {
+	glBindImageTexture(unit, texture, level, boolU8(layered), layer, access, format)
+}
+func (e epoxyGL) TexStorage2D(target uint32, levels int32, internalFormat uint32, width, height int32) {
+	glTexStorage2D(target, levels, internalFormat, width, height)
+}
+func (e epoxyGL) MapBufferRangeRead(target uint32, offset, length int) ([]byte, bool) {
+	if glMapBufferRange == nil || glUnmapBuffer == nil || length <= 0 {
+		return nil, false
+	}
+	ptr := glMapBufferRange(target, offset, length, gpuGLMapReadBit)
+	if ptr == 0 {
+		return nil, false
+	}
+	out := make([]byte, length)
+	copy(out, unsafe.Slice((*byte)(cPointer(ptr)), length))
+	glUnmapBuffer(target)
+	return out, true
+}
+func (e epoxyGL) GetIntegeri_v(target, index uint32) int32 {
+	var v int32
+	glGetIntegeri_v(target, index, &v)
+	return v
+}
+func (e epoxyGL) GetInteger64v(pname uint32) int64 {
+	var v int64
+	glGetInteger64v(pname, &v)
+	return v
+}
+
 // setGPU configures v's GtkGLArea for 3D rendering, creating it on first mount.
 func (w *window) setGPU(v *view, cfg driver.GPUViewConfig) {
 	if v.gpu == nil {
@@ -1083,6 +1156,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	g.generation++
 	g.ctx = newGLGPUContext(api, es, g.generation, lim, feat)
 	feat = g.ctx.features
+	lim = g.ctx.limits
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
 		g.ctx.hasDrawIndirect = false
 	}

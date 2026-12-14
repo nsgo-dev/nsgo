@@ -41,12 +41,13 @@ type StorageBufferSlot struct {
 	ReadOnly  bool
 }
 
-// StorageImageSlot records the GLSL image uniform name and binding slot for a @group(G) @binding(B) storage texture.
+// StorageImageSlot records the GLSL image uniform name, binding slot, and access mode for a @group(G) @binding(B) storage texture.
 type StorageImageSlot struct {
 	Group   uint32
 	Binding uint32
 	Name    string
 	Slot    uint32
+	Access  shaderir.StorageAccess
 }
 
 // PipelineSource holds GLSL 3.30 / 4.30 or GLSL ES 3.00 / 3.10 vertex, fragment, and/or compute shader sources plus resource binding tables.
@@ -113,6 +114,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 				Binding: b.Binding,
 				Name:    fmt.Sprintf("B%d", i),
 				Slot:    imgSlot,
+				Access:  b.StorageAccess,
 			})
 			imgSlot++
 		}
@@ -493,9 +495,9 @@ func (w *pipeWriter) zeroExpr(t shaderir.Type) string {
 	switch t.Main {
 	case shaderir.Bool:
 		return "false"
-	case shaderir.Int:
+	case shaderir.Int, shaderir.AtomicInt:
 		return "0"
-	case shaderir.Uint:
+	case shaderir.Uint, shaderir.AtomicUint:
 		return "0u"
 	case shaderir.Float:
 		return "0.0"
@@ -691,9 +693,37 @@ func (w *pipeWriter) emitFragment() []string {
 
 func (w *pipeWriter) emitCompute() []string {
 	lines := []string{"void main() {"}
+	lines = append(lines, w.zeroWorkgroups()...)
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
 	return lines
+}
+
+// zeroWorkgroups zeroes the workgroup variables before the kernel body runs, as WGSL requires and OpenGL/GLES shared memory does not guarantee: top-level fixed arrays are distributed across the workgroup's invocations, scalar/struct variables are zeroed by invocation 0, and memoryBarrierShared() + barrier() make the zeros visible to every invocation.
+func (w *pipeWriter) zeroWorkgroups() []string {
+	if len(w.p.Workgroups) == 0 {
+		return nil
+	}
+	ws := w.p.ComputeFunc.WorkgroupSize
+	threads := max(ws[0], 1) * max(ws[1], 1) * max(ws[2], 1)
+	var lines []string
+	var singleLines []string
+	for i, wt := range w.p.Workgroups {
+		name := fmt.Sprintf("W%d", i)
+		if wt.Main == shaderir.Array && wt.Length > 0 && len(wt.Sub) > 0 {
+			lines = append(lines, fmt.Sprintf("\tfor (uint __wi = gl_LocalInvocationIndex; __wi < %du; __wi += %du) {", wt.Length, threads))
+			lines = append(lines, w.emitInitTarget("\t\t", fmt.Sprintf("%s[__wi]", name), wt.Sub[0], 0)...)
+			lines = append(lines, "\t}")
+			continue
+		}
+		singleLines = append(singleLines, w.emitInitTarget("\t\t", name, wt, 0)...)
+	}
+	if len(singleLines) > 0 {
+		lines = append(lines, "\tif (gl_LocalInvocationIndex == 0u) {")
+		lines = append(lines, singleLines...)
+		lines = append(lines, "\t}")
+	}
+	return append(lines, "\tmemoryBarrierShared();", "\tbarrier();")
 }
 
 func (w *pipeWriter) localType(top, b *shaderir.Block, idx int, stage string, fn *shaderir.Func) shaderir.Type {
@@ -1075,7 +1105,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		case shaderir.ArrayLength:
 			return fmt.Sprintf("uint((%s).length())", w.emitExpr(e.Exprs[1], stage))
 		case shaderir.WorkgroupBarrier:
-			return "barrier()"
+			return "memoryBarrierShared(); barrier()"
 		case shaderir.StorageBarrier:
 			return "memoryBarrierBuffer(); barrier()"
 		case shaderir.AtomicLoad:
