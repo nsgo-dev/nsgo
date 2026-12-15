@@ -2,6 +2,8 @@ package driver
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -33,7 +35,14 @@ func (p *svgParser) checkAsset(n *svgNode) error {
 			return fmt.Errorf("svg: unsupported element <%s>", n.name)
 		}
 	}
-	for name, value := range n.attrs {
+	if value, ok := n.attrs["style"]; ok && !p.assetAttribute(n, "style", strings.TrimSpace(value)) {
+		return fmt.Errorf("svg: unsupported or invalid style=%.100q on <%s>", value, n.name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(n.attrs)) {
+		if name == "style" {
+			continue
+		}
+		value := n.attrs[name]
 		if !p.assetAttribute(n, name, strings.TrimSpace(value)) {
 			return fmt.Errorf("svg: unsupported or invalid %s=%.100q on <%s>", name, value, n.name)
 		}
