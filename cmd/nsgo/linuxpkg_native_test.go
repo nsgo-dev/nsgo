@@ -30,6 +30,8 @@ func TestLinuxPackagesNative(t *testing.T) {
 	}
 	p := &project{Dir: dir, Name: "PackageCheck", ID: "dev.nsgo.test.package1410", Version: "1.0.0", URLSchemes: []string{"nsgo1410"}}
 	p.Linux.Maintainer = "NSGo <packages@example.invalid>"
+	// A direct build's packages carry the marker the Linux updater reads back through dpkg-query and pacman.
+	p.Updates.Key = "jm5Rl2qD2RoZCZiKHoeiPLHQs/Jz5+ZKvWLdRmZ8vfw="
 	deb, arch, err := buildLinuxPackages(t.Context(), p, stage, "amd64", true, true)
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +79,7 @@ apt-get install -y --no-install-recommends libgtk-4-1 desktop-file-utils shared-
 dpkg -i "$1"
 test "$(dpkg-query -W -f='${Status}' packagecheck)" = 'install ok installed'
 test -z "$(dpkg --verify packagecheck)"
+test "$(dpkg-query -W -f='${NSGo-Channel}' packagecheck)" = direct
 ` + linuxInstalledChecks + `
 dpkg --purge packagecheck
 ! dpkg-query -W -f='${Status}' packagecheck 2>/dev/null | grep -qx 'install ok installed'
@@ -91,6 +94,7 @@ pacman -Syu --noconfirm --needed gtk4 desktop-file-utils shared-mime-info >/dev/
 pacman -U --noconfirm "$1"
 pacman -Q packagecheck
 pacman -Qk packagecheck
+LC_ALL=C pacman -Qii packagecheck | grep -q 'nsgo-channel=direct$'
 test -f /var/lib/pacman/local/packagecheck-1.0.0-1/mtree
 pacman -Qkk packagecheck
 ` + linuxInstalledChecks + `
