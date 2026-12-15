@@ -96,14 +96,14 @@ func (c *checker) pipelineRayQueryBuiltin(name string, x *callExpr, out *[]shade
 	case "rayQueryGetCandidateIntersection":
 		irFn = shaderir.RayQueryGetCandidateIntersection
 	case "rayQueryGenerateIntersection":
-		if !c.m.rayQuery {
+		if !c.rayQuery {
 			return value{}, false
 		}
 		fail(x.at(), "%s reports a hit on a bounding box, and acceleration structures hold only triangles", name)
 	default:
 		return value{}, false
 	}
-	if !c.m.rayQuery {
+	if !c.rayQuery {
 		fail(x.at(), "%s needs the wgpu_ray_query extension: write enable wgpu_ray_query; first", name)
 	}
 	if c.cur == nil {

@@ -84,6 +84,7 @@ type pipelineEntries struct {
 	baseBuiltins map[*fnInfo]bool
 	global       *scope
 	src          string
+	rayQuery     bool
 	initPriv     *shaderir.Func
 	vertices     []*fnDecl
 	fragments    []*fnDecl
@@ -107,7 +108,7 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 	p.Funcs = slices.Clone(e.base.Funcs)
 	compiledBuiltins := make(map[*fnInfo]bool, len(e.baseBuiltins))
 	maps.Copy(compiledBuiltins, e.baseBuiltins)
-	c := checker{user: len(e.src), pipeline: true, prog: &p, global: e.global, scope: e.global, initPriv: e.initPriv}
+	c := checker{user: len(e.src), pipeline: true, rayQuery: e.rayQuery, prog: &p, global: e.global, scope: e.global, initPriv: e.initPriv}
 	err := catch(func() {
 		var entryInfos []*fnInfo
 		if vertex != "" {
@@ -147,6 +148,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		m:        m,
 		user:     len(src),
 		pipeline: true,
+		rayQuery: m.rayQuery,
 		prog:     &shaderir.Program{},
 	}
 	c.global = &scope{names: map[string]*symbol{}}
@@ -274,6 +276,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			if containsAtomic(t) {
 				fail(g.pos, "uniform buffer %s cannot contain atomic types", g.name)
 			}
+			if holdsRayTracing(t) {
+				fail(g.pos, "uniform buffer %s cannot hold %s", g.name, t)
+			}
 			if t.k == kArray && t.n == 0 {
 				fail(g.pos, "uniform buffer %s cannot have a runtime-sized array type", g.name)
 			}
@@ -285,6 +290,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			}
 			kind = shaderir.BindingUniformBuffer
 		case "storage":
+			if holdsRayTracing(t) {
+				fail(g.pos, "storage buffer %s cannot hold %s", g.name, t)
+			}
 			switch g.access {
 			case "", "read":
 				if containsAtomic(t) {
@@ -447,6 +455,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			baseBuiltins: maps.Clone(compiledBuiltins),
 			global:       c.global,
 			src:          src,
+			rayQuery:     m.rayQuery,
 			initPriv:     c.initPriv,
 			vertices:     vertFns,
 			fragments:    fragFns,

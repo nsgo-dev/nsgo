@@ -23,6 +23,7 @@ type checker struct {
 	// lies past it may use the intrinsics and names starting with __.
 	user     int
 	pipeline bool
+	rayQuery bool
 	prog     *shaderir.Program
 	global   *scope
 	scope    *scope
@@ -711,7 +712,7 @@ func (c *checker) resolveType(t *typeExpr) ty {
 		if !c.pipeline {
 			fail(t.pos, "a shader takes no %s", t.name)
 		}
-		if !c.m.rayQuery {
+		if !c.rayQuery {
 			fail(t.pos, "%s needs the wgpu_ray_query extension: write enable wgpu_ray_query; first", t.name)
 		}
 		if t.args != nil {
@@ -1186,6 +1187,12 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		}
 		if v.t.k == kRayQuery {
 			fail(s.init.at(), "a ray_query cannot be copied: pass a pointer to it")
+		}
+		if v.t.k == kAccelerationStructure {
+			if s.name != "_" {
+				c.declare(s.name, s.pos, &symbol{kind: symExpr, t: v.t, expr: v.e})
+			}
+			return
 		}
 		v = c.concrete(v, s.init.at())
 		if s.name == "_" {

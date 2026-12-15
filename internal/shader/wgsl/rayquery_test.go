@@ -6,6 +6,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
+	irwgsl "github.com/nsgo-dev/nsgo/internal/shaderir/wgsl"
 )
 
 // rayQueryModule casts a ray from a helper that takes the acceleration
@@ -165,6 +169,18 @@ func TestRayQueryRejects(t *testing.T) {
 		{"generated", head + `@compute @workgroup_size(1) fn main() { var q: ray_query; rayQueryGenerateIntersection(&q, 1.0); }`, "bounding box"},
 		{"returned", head + `fn f() -> acceleration_structure { return scene; }
 @compute @workgroup_size(1) fn main() {}`, "cannot return acceleration_structure"},
+		{"uniform ray_query", `enable wgpu_ray_query;
+@group(0) @binding(0) var<uniform> u: ray_query;
+@compute @workgroup_size(1) fn main() {}`, "cannot hold ray_query"},
+		{"uniform accel", `enable wgpu_ray_query;
+@group(0) @binding(0) var<uniform> u: acceleration_structure;
+@compute @workgroup_size(1) fn main() {}`, "cannot hold acceleration_structure"},
+		{"storage ray_query", `enable wgpu_ray_query;
+@group(0) @binding(0) var<storage, read_write> s: ray_query;
+@compute @workgroup_size(1) fn main() {}`, "cannot hold ray_query"},
+		{"storage accel array", `enable wgpu_ray_query;
+@group(0) @binding(0) var<storage, read> s: array<acceleration_structure>;
+@compute @workgroup_size(1) fn main() {}`, "cannot hold array<acceleration_structure>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := wgsl.CompilePipeline(tc.src)
@@ -175,5 +191,89 @@ func TestRayQueryRejects(t *testing.T) {
 				t.Fatalf("CompilePipeline error = %v, want it to contain %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestRayQueryLocalOnlyAndAlias(t *testing.T) {
+	// A shader with only a ray_query var (no binding, no calls) must still report UsesRayQuery,
+	// emit the MSL prelude, and be rejected by unsupported backends.
+	pp, err := wgsl.CompilePipeline(`enable wgpu_ray_query;
+@compute @workgroup_size(1) fn main() { var q: ray_query; }`)
+	if err != nil {
+		t.Fatalf("CompilePipeline(var only): %v", err)
+	}
+	if !pp.IR.UsesRayQuery() {
+		t.Fatal("UsesRayQuery() = false for shader declaring var q: ray_query")
+	}
+	mslSrc, err := msl.CompilePipeline(pp.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(mslSrc.Source, "#include <metal_raytracing>") || !strings.Contains(mslSrc.Source, "typedef ") {
+		t.Errorf("MSL output missing ray query prelude:\n%s", mslSrc.Source)
+	}
+	if _, err := glsl.CompilePipeline(pp.IR, glsl.GLSLVersion430); err == nil {
+		t.Error("glsl.CompilePipeline succeeded for ray_query var")
+	}
+	if _, err := hlsl.CompilePipeline(pp.IR); err == nil {
+		t.Error("hlsl.CompilePipeline succeeded for ray_query var")
+	}
+	if _, err := irwgsl.CompilePipeline(pp.IR); err == nil {
+		t.Error("wgsl.CompilePipeline succeeded for ray_query var")
+	}
+
+	// let aliasing an acceleration_structure must compile cleanly without a local variable copy.
+	ppAlias, err := wgsl.CompilePipeline(`enable wgpu_ray_query;
+@group(0) @binding(0) var scene: acceleration_structure;
+@compute @workgroup_size(1) fn main() {
+	let a = scene;
+	var q: ray_query;
+	rayQueryInitialize(&q, a, RayDesc(RAY_FLAG_NONE, 0xFFu, 0.0, 10.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0)));
+	rayQueryProceed(&q);
+}`)
+	if err != nil {
+		t.Fatalf("CompilePipeline(let alias): %v", err)
+	}
+	mslAlias, err := msl.CompilePipeline(ppAlias.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline(let alias): %v", err)
+	}
+	if strings.Contains(mslAlias.Source, "instance_acceleration_structure l") {
+		t.Errorf("MSL emitted a local acceleration_structure variable for let alias:\n%s", mslAlias.Source)
+	}
+
+	// Render stage declaring a ray_query var without calling a built-in must report RenderCallsRayQuery.
+	ppRender, err := wgsl.CompilePipeline(`enable wgpu_ray_query;
+@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+@fragment fn fs() -> @location(0) vec4<f32> { var q: ray_query; return vec4<f32>(1.0); }`)
+	if err != nil {
+		t.Fatalf("CompilePipeline(render var only): %v", err)
+	}
+	if !ppRender.IR.RenderCallsRayQuery() {
+		t.Fatal("RenderCallsRayQuery() = false for fragment declaring var q: ray_query")
+	}
+
+	// Selecting an alternate @compute entry point in a multi-entry ray query module must work.
+	ppMulti, err := wgsl.CompilePipeline(`enable wgpu_ray_query;
+@group(0) @binding(0) var scene: acceleration_structure;
+@compute @workgroup_size(1) fn primary() {
+	var q: ray_query;
+	rayQueryInitialize(&q, scene, RayDesc(RAY_FLAG_NONE, 0xFFu, 0.0, 10.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0)));
+	rayQueryProceed(&q);
+}
+@compute @workgroup_size(1) fn shadow() {
+	var q: ray_query;
+	rayQueryInitialize(&q, scene, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0xFFu, 0.0, 10.0, vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0)));
+	rayQueryProceed(&q);
+}`)
+	if err != nil {
+		t.Fatalf("CompilePipeline(multi-compute): %v", err)
+	}
+	alt, err := ppMulti.SelectEntries("", "", "shadow")
+	if err != nil {
+		t.Fatalf("SelectEntries(shadow): %v", err)
+	}
+	if !alt.UsesRayQuery() || alt.ComputeEntry != "shadow" {
+		t.Fatalf("SelectEntries(shadow) = (UsesRayQuery=%v, entry=%q), want (true, shadow)", alt.UsesRayQuery(), alt.ComputeEntry)
 	}
 }

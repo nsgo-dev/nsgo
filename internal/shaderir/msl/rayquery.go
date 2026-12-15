@@ -22,14 +22,25 @@ func (w *pipeWriter) rayQueryHelpers() []string {
 	hit := w.structName(shaderir.RayIntersectionType())
 	lines := []string{
 		// The ray flags are WGSL's (RAY_FLAG_*), which Metal sets through intersection_params.
+		// Do not call assume_geometry_type(geometry_type::triangle): on Apple9 (M4) hardware RT,
+		// combining it with forced_opacity::opaque in an intersection_query drops every opaque hit.
+		// Also keep force_opacity and set_opacity_cull_mode mutually exclusive as Metal requires:
+		// a ray that forces an opacity and then culls that same opacity hits nothing (mask 0).
 		fmt.Sprintf("static inline void __nsgo_rq_init(thread __nsgo_ray_query& q, raytracing::instance_acceleration_structure as, %s d) {", desc),
 		"\tuint flags = d.M0;",
+		"\tuint mask = (flags & 0x100u) != 0u ? 0u : (d.M1 & 0xFFu);",
 		"\traytracing::intersection_params p;",
-		"\tp.assume_geometry_type(raytracing::geometry_type::triangle);",
 		"\tif ((flags & 0x01u) != 0u) {",
+		"\t\tif ((flags & 0x40u) != 0u) { mask = 0u; }",
 		"\t\tp.force_opacity(raytracing::forced_opacity::opaque);",
 		"\t} else if ((flags & 0x02u) != 0u) {",
+		"\t\tif ((flags & 0x80u) != 0u) { mask = 0u; }",
 		"\t\tp.force_opacity(raytracing::forced_opacity::non_opaque);",
+		"\t} else if ((flags & 0x40u) != 0u) {",
+		"\t\tif ((flags & 0x80u) != 0u) { mask = 0u; }",
+		"\t\tp.set_opacity_cull_mode(raytracing::opacity_cull_mode::opaque);",
+		"\t} else if ((flags & 0x80u) != 0u) {",
+		"\t\tp.set_opacity_cull_mode(raytracing::opacity_cull_mode::non_opaque);",
 		"\t}",
 		"\tp.accept_any_intersection((flags & 0x04u) != 0u);",
 		"\tif ((flags & 0x10u) != 0u) {",
@@ -37,13 +48,6 @@ func (w *pipeWriter) rayQueryHelpers() []string {
 		"\t} else if ((flags & 0x20u) != 0u) {",
 		"\t\tp.set_triangle_cull_mode(raytracing::triangle_cull_mode::front);",
 		"\t}",
-		"\tif ((flags & 0x40u) != 0u) {",
-		"\t\tp.set_opacity_cull_mode(raytracing::opacity_cull_mode::opaque);",
-		"\t} else if ((flags & 0x80u) != 0u) {",
-		"\t\tp.set_opacity_cull_mode(raytracing::opacity_cull_mode::non_opaque);",
-		"\t}",
-		// Skipping triangles leaves nothing to hit: no instance matches an empty mask.
-		"\tuint mask = (flags & 0x100u) != 0u ? 0u : (d.M1 & 0xFFu);",
 		"\tq.reset(raytracing::ray(d.M4, d.M5, d.M2, d.M3), as, mask, p);",
 		"}",
 		"",

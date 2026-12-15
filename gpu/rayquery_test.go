@@ -327,6 +327,19 @@ func TestRayQueryMatchesSoftware(t *testing.T) {
 		t.Fatal("refitting changed no hit on the software device")
 	}
 	compareRayHits(t, ct.name+" after refit", hw.trace(t), refit, ints)
+
+	// Swap an instance's BLAS while keeping the same unique BLAS set and instance count:
+	// Metal must rebuild rather than refit in place with a changed accelerationStructureIndex.
+	for _, sc := range []*rayScene{soft, hw} {
+		swapped := append([]gpu.TLASInstance(nil), sc.instances...)
+		swapped[1].BLAS = sc.mixed
+		enc := sc.ct.dev.BeginEncoder()
+		if err := enc.RefitTLAS(sc.tlas, swapped); err != nil {
+			t.Fatalf("RefitTLAS(swapped BLAS): %v", err)
+		}
+		sc.ct.submit(t, enc)
+	}
+	compareRayHits(t, ct.name+" after BLAS swap", hw.trace(t), soft.trace(t), ints)
 }
 
 // checkRaySceneHits holds the software device to hits worked out by hand.
@@ -408,5 +421,35 @@ func TestRayQueryUnsupportedDevice(t *testing.T) {
 	_, err = ct.dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{Compute: gpu.ShaderStage{Module: gpu.MustCompileWGSL(rayQueryWGSL), EntryPoint: "trace"}})
 	if !errors.Is(err, gpu.ErrUnsupported) {
 		t.Fatalf("CreateComputePipeline error = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestRayQueryRenderStageRejected(t *testing.T) {
+	soft := softwareTarget(t, 1, 1)
+	mod := gpu.MustCompileWGSL(`enable wgpu_ray_query;
+@group(0) @binding(0) var scene: acceleration_structure;
+
+@vertex fn vs() -> @builtin(position) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+@fragment fn fs_plain() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0);
+}
+
+@fragment fn fs_ray() -> @location(0) vec4<f32> {
+	var q: ray_query;
+	rayQueryInitialize(&q, scene, RayDesc(RAY_FLAG_NONE, 0xFFu, 0.0, 10.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0)));
+	rayQueryProceed(&q);
+	return vec4<f32>(1.0);
+}
+`)
+	_, err := soft.dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs"},
+		Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_ray"},
+		Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+	})
+	if !errors.Is(err, gpu.ErrUnsupported) {
+		t.Fatalf("CreatePipeline(alternate fragment using ray_query) error = %v, want ErrUnsupported", err)
 	}
 }

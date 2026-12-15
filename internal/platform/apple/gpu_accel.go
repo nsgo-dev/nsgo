@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -46,10 +47,9 @@ type gpuAccel struct {
 	tlas    *driver.GPUTLASDesc
 	object  objc.ID // MTLAccelerationStructure, 0 until built
 	scratch objc.ID
-	// instanced are the BLAS a TLAS's instances name, in its descriptor's order, and blasIDs their IDs.
-	instanced []objc.ID
-	blasIDs   []driver.GPUID
-	count     int
+	// instanced are the unique BLAS a TLAS's instances name (retained), and instObjects each instance's BLAS object in instance order (unretained; lifetime held by instanced).
+	instanced   []objc.ID
+	instObjects []objc.ID
 }
 
 func (a *gpuAccel) release() {
@@ -58,12 +58,16 @@ func (a *gpuAccel) release() {
 			o.Send(selRelease)
 		}
 	}
-	a.object, a.scratch, a.instanced = 0, 0, nil
+	a.object, a.scratch, a.instanced, a.instObjects = 0, 0, nil, nil
 }
 
-// metalSupportsRayQuery reports whether dev runs ray queries: Apple GPUs from Apple7 (A14, M1) on.
+// metalSupportsRayQuery reports whether dev runs ray queries: Apple GPUs from Apple7 (A14, M1) on with Metal 2.4+ (macOS 12 / iOS 15, which adds user-ID instance descriptors and intersection_query).
 func metalSupportsRayQuery(dev objc.ID) bool {
-	return dev != 0 && objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsRaytracing")) && objc.Send[bool](dev, sel("supportsRaytracing"))
+	if dev == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsRaytracing")) || !objc.Send[bool](dev, sel("supportsRaytracing")) {
+		return false
+	}
+	cls := objc.ID(Class("MTLInstanceAccelerationStructureDescriptor"))
+	return cls != 0 && objc.Send[bool](cls, sel("instancesRespondToSelector:"), sel("setInstanceDescriptorType:"))
 }
 
 func (r *gpuRender) accelResourceOp(op *driver.GPUResourceOp) {
@@ -121,18 +125,17 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 			err = fmt.Errorf("%d is not a TLAS", op.ID)
 			break
 		}
-		var instanced []objc.ID
-		var ids []driver.GPUID
-		desc, instanced, ids, err = r.instanceAccelDesc(f, a.tlas.Flags, op.Instances)
+		var instanced, instObjects []objc.ID
+		desc, instanced, instObjects, err = r.instanceAccelDesc(f, a.tlas.Flags, op.Instances)
 		if err == nil {
-			// Metal refits an instance structure only over the same BLAS; anything else is built again.
-			if refit && (a.object == 0 || len(ids) != len(a.blasIDs) || len(op.Instances) != a.count || !equalIDs(ids, a.blasIDs)) {
+			// Metal refits an instance structure only when instance count and each instance's BLAS object are unchanged; anything else is built again.
+			if refit && (a.object == 0 || !slices.Equal(instObjects, a.instObjects)) {
 				refit = false
 			}
 			for _, o := range a.instanced {
 				o.Send(selRelease)
 			}
-			a.instanced, a.blasIDs, a.count = instanced, ids, len(op.Instances)
+			a.instanced, a.instObjects = instanced, instObjects
 		}
 	}
 	if err != nil {
@@ -141,9 +144,10 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 	}
 	defer desc.Send(selRelease)
 	sizes := objc.Send[mtlAccelSizes](r.device, selAccelSizes, desc)
-	if refit && a.object == 0 {
+	if refit && (a.object == 0 || uint(a.object.Send(sel("size"))) < sizes.accel) {
 		refit = false
 	}
+	allocated := false
 	if !refit && (a.object == 0 || uint(a.object.Send(sel("size"))) < sizes.accel) {
 		if a.object != 0 {
 			a.object.Send(selRelease)
@@ -153,6 +157,7 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte acceleration structure", sizes.accel)
 			return
 		}
+		allocated = true
 	}
 	need := max(sizes.buildScratch, sizes.refitScratch, 4)
 	if a.scratch == 0 || uint(a.scratch.Send(sel("length"))) < need {
@@ -161,6 +166,10 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 		}
 		a.scratch = r.device.Send(sel("newBufferWithLength:options:"), need, uint(mtlResourceStorageModePriv))
 		if a.scratch == 0 {
+			if allocated && a.object != 0 {
+				a.object.Send(selRelease)
+				a.object = 0
+			}
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte acceleration structure scratch buffer", need)
 			return
 		}
@@ -171,15 +180,6 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 	} else {
 		enc.Send(selBuildAccel, a.object, desc, a.scratch, uint(0))
 	}
-}
-
-func equalIDs(a, b []driver.GPUID) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return len(a) == len(b)
 }
 
 func accelUsage(flags driver.GPUAccelBuildFlags) uint {
@@ -247,10 +247,10 @@ func (r *gpuRender) primitiveAccelDesc(flags driver.GPUAccelBuildFlags, geoms []
 	return desc, nil
 }
 
-// instanceAccelDesc makes the retained MTLInstanceAccelerationStructureDescriptor of a TLAS's instances, writing their descriptors to the frame's staging memory. It returns the retained BLAS objects the instances name and their IDs, in the descriptor's order.
-func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFlags, insts []driver.GPUTLASInstance) (objc.ID, []objc.ID, []driver.GPUID, error) {
+// instanceAccelDesc makes the retained MTLInstanceAccelerationStructureDescriptor of a TLAS's instances, writing their descriptors to the frame's staging memory. It returns the unique retained BLAS objects and each instance's BLAS object in instance order.
+func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFlags, insts []driver.GPUTLASInstance) (objc.ID, []objc.ID, []objc.ID, error) {
 	var objects []objc.ID
-	var ids []driver.GPUID
+	instObjects := make([]objc.ID, len(insts))
 	index := map[driver.GPUID]uint32{}
 	data := make([]byte, max(len(insts), 1)*mtlInstanceDescriptorSize)
 	for i, inst := range insts {
@@ -261,12 +261,12 @@ func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFla
 			}
 			return 0, nil, nil, fmt.Errorf("TLAS instance %d names BLAS %d, which is not built", i, inst.BLAS)
 		}
+		instObjects[i] = a.object
 		k, ok := index[inst.BLAS]
 		if !ok {
 			k = uint32(len(objects))
 			index[inst.BLAS] = k
 			objects = append(objects, a.object.Send(selRetain))
-			ids = append(ids, inst.BLAS)
 		}
 		d := data[i*mtlInstanceDescriptorSize:]
 		// MTLPackedFloat4x3 holds the transform's four columns.
@@ -301,7 +301,7 @@ func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFla
 	desc.Send(sel("setInstanceDescriptorStride:"), uint(mtlInstanceDescriptorSize))
 	desc.Send(sel("setInstanceDescriptorType:"), uint(mtlInstanceDescriptorUserID))
 	desc.Send(sel("setUsage:"), accelUsage(flags))
-	return desc, objects, ids, nil
+	return desc, objects, instObjects, nil
 }
 
 // bindComputeAccel binds the TLAS of ge at slot and makes the BLAS it names resident for the pass.
