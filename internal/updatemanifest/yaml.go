@@ -352,6 +352,9 @@ func unquote(text string) (string, error) {
 				if v >= 0xd800 && v <= 0xdfff {
 					return "", errors.New("\\u escape of a surrogate")
 				}
+				if v > 0x10ffff {
+					return "", errors.New("\\u escape out of range")
+				}
 				b.WriteRune(rune(v))
 				i += 6
 			default:

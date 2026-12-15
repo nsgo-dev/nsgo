@@ -87,6 +87,19 @@ func TestParsesAsYAMLDoes(t *testing.T) {
 	}
 }
 
+func TestUnquoteUEscapeRange(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{`"\u0000"`, "\x00"},
+		{`"\u00e9"`, "é"},
+		{`"\uffff"`, "\uffff"},
+	} {
+		got, err := unquote(tc.text)
+		if err != nil || got != tc.want {
+			t.Errorf("unquote(%s) = %q, %v; want %q", tc.text, got, err, tc.want)
+		}
+	}
+}
+
 func FuzzParseYAML(f *testing.F) {
 	for _, seed := range yamlSeeds {
 		f.Add([]byte(seed))

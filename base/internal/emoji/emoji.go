@@ -15,6 +15,7 @@ import (
 	_ "embed"
 	"encoding/binary"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -542,36 +543,39 @@ func shortcodeMap() map[string]shortcodeTarget {
 		if h.shortcodeLen == 0 {
 			return
 		}
-		raw := inflate(h.shortcodeOff, h.shortcodeLen)
-		m := make(map[string]shortcodeTarget, strings.Count(raw, "\n")+1)
-		for line := range strings.SplitSeq(raw, "\n") {
-			if line == "" {
-				continue
-			}
-			code, rest, ok := strings.Cut(line, "\t")
-			if !ok || code == "" {
-				continue
-			}
-			baseStr, skinStr, hasSkin := strings.Cut(rest, "\t")
-			baseIdx, err := strconv.Atoi(baseStr)
-			if err != nil {
-				continue
-			}
-			skinIdx := -1
-			if hasSkin {
-				skinIdx, err = strconv.Atoi(skinStr)
-				if err != nil {
-					continue
-				}
-			}
-			m[code] = shortcodeTarget{
-				baseIdx: int32(baseIdx),
-				skinIdx: int32(skinIdx),
-			}
-		}
-		shortcodeVal = m
+		shortcodeVal = parseShortcodeTable(inflate(h.shortcodeOff, h.shortcodeLen))
 	})
 	return shortcodeVal
+}
+
+func parseShortcodeTable(raw string) map[string]shortcodeTarget {
+	m := make(map[string]shortcodeTarget, strings.Count(raw, "\n")+1)
+	for line := range strings.SplitSeq(raw, "\n") {
+		if line == "" {
+			continue
+		}
+		code, rest, ok := strings.Cut(line, "\t")
+		if !ok || code == "" {
+			continue
+		}
+		baseStr, skinStr, hasSkin := strings.Cut(rest, "\t")
+		baseIdx, err := strconv.Atoi(baseStr)
+		if err != nil || baseIdx < 0 || baseIdx > math.MaxInt32 {
+			continue
+		}
+		skinIdx := -1
+		if hasSkin {
+			skinIdx, err = strconv.Atoi(skinStr)
+			if err != nil || skinIdx < -1 || skinIdx > math.MaxInt32 {
+				continue
+			}
+		}
+		m[code] = shortcodeTarget{
+			baseIdx: int32(baseIdx),
+			skinIdx: int32(skinIdx),
+		}
+	}
+	return m
 }
 
 func normalizeShortcode(s string) (string, bool) {

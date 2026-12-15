@@ -1,6 +1,7 @@
 package emoji
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -302,5 +303,26 @@ func TestShortcodeLookup(t *testing.T) {
 	tonedZH, ok := ByShortcode(":wave_tone3:", []string{"zh-Hans"})
 	if !ok || tonedZH.Emoji != "👋🏽" || tonedZH.Name == "" || tonedZH.Name == "waving hand" {
 		t.Fatalf("ByShortcode(:wave_tone3:, zh-Hans) = %+v, %v", tonedZH, ok)
+	}
+}
+
+func TestShortcodeTableSkipsOutOfRange(t *testing.T) {
+	raw := "ok\t0\t-1\n" +
+		"skinned\t1\t2\n" +
+		"max\t2147483647\n" +
+		"negbase\t-1\n" +
+		"hugebase\t2147483648\n" +
+		"hugeskin\t0\t2147483648\n" +
+		"negskin\t0\t-2\n" +
+		"badnum\tx\n" +
+		"notab\n"
+	got := parseShortcodeTable(raw)
+	want := map[string]shortcodeTarget{
+		"ok":      {baseIdx: 0, skinIdx: -1},
+		"skinned": {baseIdx: 1, skinIdx: 2},
+		"max":     {baseIdx: 2147483647, skinIdx: -1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseShortcodeTable() = %#v, want %#v", got, want)
 	}
 }
