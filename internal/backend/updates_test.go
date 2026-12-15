@@ -3,13 +3,18 @@
 package backend
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
@@ -173,4 +178,49 @@ func mustConfigured(t *testing.T) core.UpdaterConfig {
 		t.Fatal("nothing configured")
 	}
 	return rc
+}
+
+// A plain go build configured at run time reads its feed through its mirror, verifies it with its key and offers the package for the platform it runs on, with the releases since its version.
+func TestRuntimeConfigurationFindsTheRunningTargetsPackage(t *testing.T) {
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	const feed = "https://example.com/downloads/nsgo-update.yaml"
+	release := func(build string, days int) updatemanifest.Release {
+		return updatemanifest.Release{Version: build, Build: build, Published: time.Date(2026, 12, 1+days, 0, 0, 0, 0, time.UTC), Notes: "- " + build,
+			Targets: map[string][]updatemanifest.Package{
+				runningTarget(): {{URL: "hello-" + build + ".pkg", Size: 7, SHA256: strings.Repeat("ab", 32), Kind: updatemanifest.APK}},
+				"other_target":  {{URL: "other-" + build + ".pkg", Size: 7, SHA256: strings.Repeat("cd", 32), Kind: updatemanifest.APK}},
+			}}
+	}
+	body, err := (&updatemanifest.Manifest{Name: "Hello", Releases: []updatemanifest.Release{release("1.1.0", 0), release("1.2.0", 1)}}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := updatemanifest.Sign(body, nil, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	was, wasNoRedirect := imageload.HTTP, imageload.HTTPNoRedirect
+	imageload.HTTPNoRedirect = nil
+	imageload.HTTP = func(_ context.Context, url string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+		asked = append(asked, url)
+		if url == "https://mirror.example/"+feed {
+			return &imageload.Response{Status: 200, Body: signed}, nil
+		}
+		return &imageload.Response{Status: 404}, nil
+	}
+	t.Cleanup(func() { imageload.HTTP, imageload.HTTPNoRedirect = was, wasNoRedirect })
+
+	configureUpdates(t, updater.Config{Version: "1.0.0", Feed: feed, Keys: []updatekey.PublicKey{key.Public()}, Mirrors: []string{"https://mirror.example/"}})
+	c := updateConfig()
+	got := updatefeed.Find(context.Background(), c, driver.UpdateRequest{}, func(updatemanifest.Kind, string) bool { return true })
+	if got.Err != "" || got.Version != "1.2.0" || got.Download != "https://example.com/downloads/hello-1.2.0.pkg" || got.Size != 7 {
+		t.Fatalf("found %+v", got)
+	}
+	if len(got.Releases) != 2 || got.Releases[1].Version != "1.1.0" || got.Releases[1].Notes != "- 1.1.0" {
+		t.Errorf("releases since 1.0.0 %+v", got.Releases)
+	}
+	if len(asked) != 1 || asked[0] != "https://mirror.example/"+feed {
+		t.Errorf("asked %q", asked)
+	}
 }
