@@ -156,20 +156,41 @@ func TestWebFailedNavClearsOwnHTMLNavAndStateQueueGeneration(t *testing.T) {
 		}
 
 		// A stale queued state-change closure from an earlier processGen must
-		// not clear stateQueued for a newer generation.
+		// not clear stateQueued for a newer generation. Observe state via FIFO
+		// sentinels and drain with runMain so unrelated OnMain closures queued
+		// before or between them cannot shift or coalesce either check.
+		OnMain(func() {})
 		w.queueStateChange()
 		if !w.stateQueued {
 			t.Fatal("queueStateChange did not mark stateQueued")
 		}
+		var staleChecked, staleSawQueued bool
+		OnMain(func() {
+			staleChecked = true
+			staleSawQueued = w.stateQueued
+		})
 		w.processGen++
 		w.stateQueued = false
 		w.queueStateChange()
-		runMainStep()
 		if !w.stateQueued {
+			t.Fatal("current queueStateChange did not mark stateQueued")
+		}
+		var currentChecked, currentSawQueued bool
+		OnMain(func() {
+			currentChecked = true
+			currentSawQueued = w.stateQueued
+		})
+		runMain()
+		if !staleChecked {
+			t.Fatal("stale processGen sentinel did not run")
+		}
+		if !staleSawQueued {
 			t.Fatal("stale processGen closure cleared stateQueued for the newer generation")
 		}
-		runMainStep()
-		if w.stateQueued {
+		if !currentChecked {
+			t.Fatal("current processGen sentinel did not run")
+		}
+		if currentSawQueued || w.stateQueued {
 			t.Fatal("current processGen closure did not clear stateQueued")
 		}
 	})
