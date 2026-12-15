@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/internal/appcast"
 	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
@@ -26,9 +27,16 @@ import (
 type feedInput struct{ path, url string }
 
 func parseFeedInput(arg string) (feedInput, error) {
-	i := strings.LastIndex(arg, "=")
-	if i < 0 || !strings.Contains(arg[i+1:], "://") {
+	before, _, ok := strings.Cut(arg, "://")
+	if !ok {
 		return feedInput{path: arg}, nil
+	}
+	i := strings.LastIndex(before, "=")
+	if i < 0 {
+		return feedInput{path: arg}, nil
+	}
+	if i == 0 {
+		return feedInput{}, fmt.Errorf("%s: give a manifest path before =URL", arg)
 	}
 	in := feedInput{path: arg[:i], url: arg[i+1:]}
 	u, err := url.Parse(in.url)
@@ -79,12 +87,26 @@ func signFeed(args []string, stdout io.Writer) error {
 		return err
 	}
 	var feed []updatemanifest.Release
-	name := ""
+	name, nameBuild := "", ""
+	pickName := func(n string, rs []updatemanifest.Release) {
+		if n == "" {
+			return
+		}
+		newest := ""
+		for _, r := range rs {
+			if newest == "" || appcast.Compare(r.Build, newest) > 0 {
+				newest = r.Build
+			}
+		}
+		if name == "" || appcast.Compare(newest, nameBuild) >= 0 {
+			name, nameBuild = n, newest
+		}
+	}
 	if base != nil {
 		if feed, err = feedReleases(base, *out, "", dir, dir, trusted); err != nil {
 			return err
 		}
-		name = base.Name
+		pickName(base.Name, feed)
 	}
 	var added []updatemanifest.Release
 	for _, arg := range fs.Args() {
@@ -96,7 +118,7 @@ func signFeed(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if from == path {
+		if from == path && in.url == "" {
 			continue
 		}
 		f, err := readManifest(from)
@@ -111,9 +133,7 @@ func signFeed(args []string, stdout io.Writer) error {
 			return err
 		}
 		added = append(added, releases...)
-		if f.Name != "" {
-			name = f.Name
-		}
+		pickName(f.Name, releases)
 	}
 
 	m := updatemanifest.Manifest{Name: name, Releases: updatemanifest.Merge(feed, *keep, added...)}
@@ -179,6 +199,8 @@ func feedReleases(f *updatemanifest.File, path, base, from, dir string, trusted 
 					if got.Size != pkg.Size || got.SHA256 != pkg.SHA256 {
 						return nil, fmt.Errorf("%s: %s: %s: size or SHA-256 differs from the manifest's", path, target, pkg.URL)
 					}
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return nil, err
 				}
 				switch {
 				case baseURL != nil:

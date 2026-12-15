@@ -16,7 +16,7 @@ import (
 //
 // Whatever this reads, YAML reads the same, which the tool's tests check against go.yaml.in/yaml/v3.
 
-// maxDepth bounds nesting, which a manifest needs four levels of.
+// maxDepth bounds nesting, which a manifest of several releases needs six levels of.
 const maxDepth = 8
 
 type nodeKind int

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -66,24 +67,39 @@ func (q *Query) takes(r *Release) bool {
 	return r.RolledOut(q.Group, q.Now)
 }
 
-// RolledOut reports whether the release has reached rollout group by now: group g takes a phased release g intervals after its publication, and every group takes one without a rollout.
+// RolledOut reports whether the release has reached rollout group by now: group g takes a phased release g intervals after its publication, group 0 takes it at once, and every group takes one without a rollout.
 func (r *Release) RolledOut(group int, now time.Time) bool {
 	if r.PhasedRollout <= 0 {
 		return true
 	}
 	group = ((group % RolloutGroups) + RolloutGroups) % RolloutGroups
+	if group == 0 {
+		return true
+	}
+	if r.PhasedRollout > math.MaxInt64/time.Duration(group) {
+		return false
+	}
 	return !now.Before(r.Published.Add(time.Duration(group) * r.PhasedRollout))
 }
 
-// Select is the index of the newest release q takes that is newer than its build, -1 for none. Each release's phased rollout applies to it alone, so a group a channel's newest release has not reached yet may take another channel's.
+// Select is the index of the newest release q takes that is newer than its build, -1 for none. When two allowed channels list the same build, the channel listed earlier in q.Channels wins. Each release's phased rollout applies to it alone, so a group a channel's newest release has not reached yet may take another channel's.
 func (m *Manifest) Select(q Query) int {
+	channels := q.Channels
+	if channels == nil {
+		channels = []string{""}
+	}
 	best := -1
 	for i := range m.Releases {
 		r := &m.Releases[i]
 		if !q.takes(r) || (q.Build != "" && appcast.Compare(r.Build, q.Build) <= 0) {
 			continue
 		}
-		if best < 0 || appcast.Compare(r.Build, m.Releases[best].Build) > 0 {
+		if best < 0 {
+			best = i
+			continue
+		}
+		c := appcast.Compare(r.Build, m.Releases[best].Build)
+		if c > 0 || (c == 0 && slices.Index(channels, r.Channel) < slices.Index(channels, m.Releases[best].Channel)) {
 			best = i
 		}
 	}
@@ -120,7 +136,9 @@ func (f Feed) URLs(channels []string) []string {
 func Sources(rawURL string, mirrors []string) []string {
 	sources := make([]string, 0, len(mirrors)+1)
 	for _, mirror := range mirrors {
-		sources = append(sources, mirror+rawURL)
+		if mirror != "" {
+			sources = append(sources, mirror+rawURL)
+		}
 	}
 	return append(sources, rawURL)
 }
@@ -183,7 +201,7 @@ func read(ctx context.Context, sources []string, get Getter, keys []updatekey.Pu
 func Merge(feed []Release, keep int, releases ...Release) []Release {
 	merged := slices.Clone(feed)
 	for _, r := range releases {
-		if i := slices.IndexFunc(merged, func(o Release) bool { return o.Channel == r.Channel && o.Build == r.Build }); i >= 0 {
+		if i := slices.IndexFunc(merged, func(o Release) bool { return o.Channel == r.Channel && appcast.Compare(o.Build, r.Build) == 0 }); i >= 0 {
 			merged[i] = r
 		} else {
 			merged = append(merged, r)

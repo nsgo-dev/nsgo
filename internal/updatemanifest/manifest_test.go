@@ -412,6 +412,10 @@ func TestParseRejectsReleases(t *testing.T) {
 	if _, err := m.Marshal(); err == nil {
 		t.Error("Marshal wrote two releases of one build on one channel")
 	}
+	m.Releases[1].Build = "011"
+	if _, err := m.Marshal(); err == nil {
+		t.Error("Marshal wrote two releases of equivalent build on one channel")
+	}
 	if _, err := (&Manifest{Name: "x"}).Marshal(); err == nil {
 		t.Error("Marshal wrote no releases")
 	}

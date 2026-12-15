@@ -482,8 +482,10 @@ func writeManifestFile(path string, data []byte) error {
 		return err
 	}
 	sidecar := path + ".sha256"
-	if _, err := os.Stat(sidecar); err != nil {
+	if _, err := os.Stat(sidecar); errors.Is(err, os.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err
 	}
 	sum := sha256.Sum256(data)
 	return os.WriteFile(sidecar, []byte(hex.EncodeToString(sum[:])+"  "+filepath.Base(path)+"\n"), 0o644)

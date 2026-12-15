@@ -178,7 +178,11 @@ func (p *project) verifyUpdateManifest(file string, targets []string, checkInter
 		want := p.updateInstallers(target)
 		var got []string
 		for _, pkg := range r.Targets[target] {
-			got = append(got, packageFileName(pkg.URL))
+			name, err := packageFileName(pkg.URL)
+			if err != nil {
+				return fmt.Errorf("%s: %w", target, err)
+			}
+			got = append(got, name)
 		}
 		if !slices.Equal(got, want) {
 			return fmt.Errorf("%s lists %v, expected %v", target, got, want)
@@ -186,7 +190,11 @@ func (p *project) verifyUpdateManifest(file string, targets []string, checkInter
 	}
 	for _, target := range slices.Sorted(maps.Keys(r.Targets)) {
 		for _, pkg := range r.Targets[target] {
-			got, err := manifestPackage(filepath.Join(p.releaseDir(), packageFileName(pkg.URL)), pkg.URL, pkg.Kind)
+			name, err := packageFileName(pkg.URL)
+			if err != nil {
+				return fmt.Errorf("%s: %w", target, err)
+			}
+			got, err := manifestPackage(filepath.Join(p.releaseDir(), name), pkg.URL, pkg.Kind)
 			if err != nil {
 				return fmt.Errorf("%s: %w", target, err)
 			}
@@ -200,12 +208,19 @@ func (p *project) verifyUpdateManifest(file string, targets []string, checkInter
 
 // packageFileName is the name of the file a package's URL, relative or
 // absolute, downloads.
-func packageFileName(ref string) string {
+func packageFileName(ref string) (string, error) {
 	u, err := url.Parse(ref)
 	if err != nil {
-		return ref
+		return "", fmt.Errorf("package URL %q: %w", ref, err)
 	}
-	return path.Base(u.Path)
+	if strings.HasSuffix(u.Path, "/") {
+		return "", fmt.Errorf("package URL %q has no file name", ref)
+	}
+	name := path.Base(u.Path)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return "", fmt.Errorf("package URL %q has no file name", ref)
+	}
+	return name, nil
 }
 
 // Keep all occurrences so an empty or repeated element cannot hide a

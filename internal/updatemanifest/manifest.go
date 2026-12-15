@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/internal/appcast"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
@@ -187,7 +188,7 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("release %s (build %s): %w", r.Version, r.Build, err)
 		}
 		for _, other := range m.Releases[:i] {
-			if other.Channel == r.Channel && other.Build == r.Build {
+			if other.Channel == r.Channel && appcast.Compare(other.Build, r.Build) == 0 {
 				return fmt.Errorf("two releases of build %s on release channel %q", r.Build, r.Channel)
 			}
 		}

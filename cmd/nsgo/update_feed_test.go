@@ -107,6 +107,7 @@ func TestSignFeed(t *testing.T) {
 	// What is refused.
 	run("not in", "-o", filepath.Join(dir, "v1.3.0", "nightly", "feed.yaml"), next)
 	run("give the https URL", "-o", next, beta+"=http://example.com/"+updatemanifest.FileName)
+	run("manifest path before =URL", "-o", next, "=https://example.com/"+updatemanifest.FileName)
 	run("-keep 0", "-keep", "0", "-o", next, beta)
 	run("name the manifests", "-o", next)
 	run("no such manifest", "-o", next, filepath.Join(dir, "none.yaml"))
@@ -118,10 +119,44 @@ func TestSignFeed(t *testing.T) {
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	run("NSGO_UPDATES_KEY", "-o", next, beta)
 
-	// nsgo sign updates leaves a feed to nsgo sign feed.
+	// Passing -o itself with =URL rewrites its relative package URLs in place, and URLs containing '=' parse cleanly.
 	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	inPlace := signRelease("inplace", "1.5.0", "20", "")
+	run("", "-o", inPlace, inPlace+"="+download+"tag=v1.5.0/"+updatemanifest.FileName)
+	if _, urls := feedReleasesOf(t, inPlace); !slices.Equal(urls, []string{download + "tag=v1.5.0/app-1.5.0.deb"}) {
+		t.Errorf("in-place =URL: %q", urls)
+	}
+
+	// Merging an older feed into a newer release keeps the newer release's app name.
+	oldNamed := filepath.Join(dir, "old-named", updatemanifest.FileName)
+	writeFiles(t, filepath.Dir(oldNamed), map[string]string{"app-1.0.deb": "old"})
+	if err := signUpdates([]string{"-o", oldNamed, "-name", "Old Name", "-version", "1.0.0", "-build-number", "10", "-published", "2026-12-15T10:00:00Z", "linux_x64=" + filepath.Join(filepath.Dir(oldNamed), "app-1.0.deb")}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	newNamed := filepath.Join(dir, "new-named", updatemanifest.FileName)
+	writeFiles(t, filepath.Dir(newNamed), map[string]string{"app-2.0.deb": "new"})
+	if err := signUpdates([]string{"-o", newNamed, "-name", "New Name", "-version", "2.0.0", "-build-number", "20", "-published", "2026-12-15T10:00:00Z", "linux_x64=" + filepath.Join(filepath.Dir(newNamed), "app-2.0.deb")}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	run("", "-o", newNamed, oldNamed+"="+download+"v1.0.0/"+updatemanifest.FileName)
+	if f, err := readManifest(newNamed); err != nil || f.Name != "New Name" {
+		t.Errorf("name after merging older feed = %q, %v", f.Name, err)
+	}
+
+	// nsgo sign updates leaves a feed to nsgo sign feed.
 	if err := signUpdates([]string{"-o", next, "-version", "1.3.0"}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "nsgo sign feed") {
 		t.Errorf("sign updates of a feed: %v", err)
+	}
+}
+
+func TestPackageFileName(t *testing.T) {
+	for _, bad := range []string{"https://example.com/", "https://example.com/v1.2.0/", "https://example.com/a/..", "https://example.com/a/..\\evil.deb"} {
+		if got, err := packageFileName(bad); err == nil {
+			t.Errorf("packageFileName(%q) = %q, want error", bad, got)
+		}
+	}
+	if got, err := packageFileName("https://example.com/v1.2.0/App%20Portable.exe"); err != nil || got != "App Portable.exe" {
+		t.Errorf("packageFileName = %q, %v", got, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package updatemanifest
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +110,8 @@ func TestSelectRollsOutEachRelease(t *testing.T) {
 		{6, 288 * time.Hour, "12"},
 		// A rollout ID's group is taken modulo the groups.
 		{10, 72 * time.Hour, "10"},
+		// Group 0 (manual check) takes a phased release even with clock skew or zero Now.
+		{0, -time.Hour, "12"},
 	} {
 		q.Group, q.Now = tc.group, published.Add(tc.after)
 		got := ""
@@ -117,6 +120,34 @@ func TestSelectRollsOutEachRelease(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("group %d after %v: %q, want %q", tc.group, tc.after, got, tc.want)
+		}
+	}
+	// Group 0 with zero Now takes a phased release at once.
+	if i := m.Select(Query{Target: "linux_x64", Channels: []string{"beta", ""}}); i < 0 || m.Releases[i].Build != "12" {
+		t.Errorf("zero Now with group 0: %d", i)
+	}
+	// A maximum-size phased rollout interval must not overflow int64 for groups 1..6.
+	huge := release("", "20", 0, "linux_x64")
+	huge.PhasedRollout = time.Duration(math.MaxInt64/int64(time.Second)) * time.Second
+	for group := 1; group < RolloutGroups; group++ {
+		if huge.RolledOut(group, published.Add(24*time.Hour)) {
+			t.Errorf("huge rollout overflowed for group %d", group)
+		}
+	}
+	if !huge.RolledOut(0, published.Add(-time.Hour)) {
+		t.Error("group 0 did not take huge rollout")
+	}
+}
+
+// When two allowed channels list the same build, the channel listed earlier in Query.Channels wins regardless of manifest order.
+func TestSelectTieBreaksByChannelOrder(t *testing.T) {
+	stable := release("", "12", 0, "linux_x64")
+	beta := release("beta", "12", 0, "linux_x64")
+	for _, releases := range [][]Release{{stable, beta}, {beta, stable}} {
+		m := Manifest{Releases: releases}
+		i := m.Select(Query{Target: "linux_x64", Channels: Channels(nil).Allowed("beta")})
+		if i < 0 || m.Releases[i].Channel != "beta" {
+			t.Errorf("order %+v: selected %d", releases, i)
 		}
 	}
 }
@@ -139,7 +170,7 @@ func TestFeedURLs(t *testing.T) {
 			t.Errorf("%+v.URLs(%q) = %q, want %q", tc.feed, tc.channels, got, tc.want)
 		}
 	}
-	if got := Sources("https://example.com/a.yaml", []string{"https://m1.example/", "https://m2.example/p/"}); !slices.Equal(got, []string{"https://m1.example/https://example.com/a.yaml", "https://m2.example/p/https://example.com/a.yaml", "https://example.com/a.yaml"}) {
+	if got := Sources("https://example.com/a.yaml", []string{"https://m1.example/", "", "https://m2.example/p/"}); !slices.Equal(got, []string{"https://m1.example/https://example.com/a.yaml", "https://m2.example/p/https://example.com/a.yaml", "https://example.com/a.yaml"}) {
 		t.Errorf("Sources = %q", got)
 	}
 }
@@ -270,6 +301,11 @@ func TestMerge(t *testing.T) {
 	got = Merge(feed, 2, release("beta", "12", 1), release("beta", "13", 2), release("alpha", "14", 2), release("", "9", 0))
 	if want := []string{":10", ":9", "alpha:14", "beta:13", "beta:12"}; !slices.Equal(builds(got), want) {
 		t.Errorf("keep 2: %q, want %q", builds(got), want)
+	}
+	// An equivalent build number on the same channel replaces it rather than duplicating.
+	equiv := Merge([]Release{release("beta", "12", 1, "linux_x64")}, 2, release("beta", "012", 2, "linux_x64"))
+	if want := []string{"beta:012"}; !slices.Equal(builds(equiv), want) {
+		t.Errorf("equivalent build: %q, want %q", builds(equiv), want)
 	}
 	// The feed is not changed.
 	if !slices.Equal(builds(feed), []string{"beta:11", ":10"}) {
