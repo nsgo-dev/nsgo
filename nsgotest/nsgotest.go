@@ -114,6 +114,11 @@ func UserDirs(dirs map[core.StandardDir]string) Option {
 // UpdaterState supplies the updater snapshot before the first render.
 func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.updater = state } }
 
+// UpdaterMirrors starts the app as a build whose nsgo.yaml lists mirrors under updates.mirrors, which updater.Mirrors reports until the app replaces them.
+func UpdaterMirrors(mirrors ...string) Option {
+	return func(a *App) { a.updaterMirrors = slices.Clone(mirrors) }
+}
+
 // UpdaterOrigin starts the app as a copy from origin, as a Linux backend finds one as the app starts: the app's update policy (updater.SetPolicy), set before the app starts, chooses how it updates, and the updater's state reports origin and what the policy chose, as Managed and Store, as the backend does for a build of the direct channel. An action the copy cannot take offers the release's page.
 func UpdaterOrigin(origin core.UpdaterOrigin) Option {
 	return func(a *App) {
@@ -395,8 +400,10 @@ type App struct {
 	// platform's updater for (updater.Check), oldest first, true for one
 	// in the background. Update answers each with what the updater found;
 	// with none the app is the newest. UpdateRequests are the same checks'
-	// release channel and rollout ID, which Background repeats.
+	// release channel, rollout ID, mirrors, remembered source and accepted
+	// manifests, which Background repeats.
 	updater        core.UpdaterState
+	updaterMirrors []string
 	UpdateChecks   []bool
 	UpdateRequests []core.UpdateRequest
 	Update         func(background bool) core.UpdateCheck
@@ -1038,15 +1045,16 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		ReadAsset:         readAsset,
 		ReadAssetProgress: readAssetProgress,
 		DataDir:           data, CacheDir: cache, LogsDir: logs, ConfigDir: config,
-		UserDir:      userDirFn,
-		Secrets:      a.Secrets,
-		Cloud:        a.cloud,
-		GameServices: a.gameServices,
-		Attest:       a.attest,
-		Updater:      a.updater,
-		Host:         a.host,
-		HotKeys:      true,
-		Windows:      windows,
+		UserDir:        userDirFn,
+		Secrets:        a.Secrets,
+		Cloud:          a.cloud,
+		GameServices:   a.gameServices,
+		Attest:         a.attest,
+		Updater:        a.updater,
+		UpdaterMirrors: a.updaterMirrors,
+		Host:           a.host,
+		HotKeys:        true,
+		Windows:        windows,
 	})
 	a.camera = newFakeCamera(t, a)
 	a.gamepads = newFakeGamepads()
@@ -2324,7 +2332,8 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	a.UpdateChecks = append(a.UpdateChecks, it.On)
 	r := core.UpdateRequest{Background: it.On}
 	if it.Update() != nil {
-		r.Channel, r.RolloutID = it.Update().Channel, it.Update().RolloutID
+		u := it.Update()
+		r.Channel, r.RolloutID, r.Mirrors, r.Source, r.Accepted = u.Channel, u.RolloutID, u.Mirrors, u.Source, u.Accepted
 	}
 	a.UpdateRequests = append(a.UpdateRequests, r)
 	var c core.UpdateCheck
@@ -2334,7 +2343,8 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventUpdate, Count: it.Count, Finished: c.Shown}
 	if !c.Shown {
 		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL, Notes: c.Notes,
-			Download: c.Download, Signature: c.Signature, SHA256: c.SHA256, Key: c.Key, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store}
+			Download: c.Download, Sources: c.Sources, SHA256: c.SHA256, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store,
+			Source: c.Source, Accepted: c.Accepted}
 		if c.Err != nil {
 			u.Err = c.Err.Error()
 		}

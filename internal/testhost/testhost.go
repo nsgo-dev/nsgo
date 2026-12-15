@@ -46,7 +46,9 @@ type Options struct {
 	Errorf func(string, ...any)
 	// Updater is the test's updater snapshot, not the installed app's updater.
 	Updater core.UpdaterState
-	Size    driver.Size
+	// UpdaterMirrors are the test's nsgo.yaml updates.mirrors.
+	UpdaterMirrors []string
+	Size           driver.Size
 	// Windows runs the app with the windowless surface that opens its windows.
 	Windows bool
 	// Environment pins what the test sets over what the platform reports,

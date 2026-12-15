@@ -5,7 +5,9 @@
 // nsgo.yaml configures updates, read the app's appcast on their own
 // schedule, download a newer release, verify its EdDSA signature,
 // install it and restart the app. Linux and direct Android builds read the
-// same appcast and install its verified package after confirmation. Apple
+// release's signed manifest, nsgo-update.yaml, through the app's mirrors
+// (Mirrors), and install its package, verified by the SHA-256 the manifest
+// lists, after confirmation. Apple
 // App Store builds offer their store page; Google Play handles a manual
 // check with its native update flow.
 package updater
@@ -99,8 +101,14 @@ func CheckDaily(cx *core.Scope) {
 // answered, if any, hears first.
 func check(cx *core.Scope, background bool, answered func(core.UpdateCheck)) {
 	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
-	if s := core.UpdaterStatus(cx); background && !s.NativePreferences && releaseChannels(cx, s) {
-		r.RolloutID = rolloutID(cx)
+	manifest := false
+	if s := core.UpdaterStatus(cx); !s.NativePreferences && releaseChannels(cx, s) {
+		// Linux and Android read the release manifest themselves, through the mirrors and with what the last check accepted.
+		manifest = true
+		r = withSources(cx, r)
+		if background {
+			r.RolloutID = rolloutID(cx)
+		}
 	}
 	cx.CheckForUpdates(r, func(c core.UpdateCheck) {
 		if answered != nil {
@@ -108,6 +116,9 @@ func check(cx *core.Scope, background bool, answered func(core.UpdateCheck)) {
 		}
 		if c.Shown {
 			return
+		}
+		if manifest {
+			keepSources(cx, c)
 		}
 		if s := core.UpdaterStatus(cx); !s.NativePreferences && (s.Managed == ManagedSelf || s.Managed == ManagedPage) {
 			if err := scheduleStorage(cx).SetItem(lastCheckKey, strconv.FormatInt(cx.WallTime().Unix(), 10)); err != nil {

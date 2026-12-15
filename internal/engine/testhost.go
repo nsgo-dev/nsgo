@@ -38,7 +38,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.TestCleanup = t.Cleanup
 	o.Updater = driver.UpdaterState{Managed: driver.UpdateManaged(t.Updater.Managed), Store: t.Updater.Store, NativePreferences: t.Updater.NativePreferences,
 		AutomaticChecks: t.Updater.AutomaticChecks, AutomaticDownloads: t.Updater.AutomaticDownloads, Channel: t.Updater.Channel, Available: t.Updater.Available, Notes: t.Updater.Notes,
-		LastCheck: t.Updater.LastCheck, CheckInterval: t.Updater.CheckInterval, Origin: t.Updater.Origin}
+		LastCheck: t.Updater.LastCheck, CheckInterval: t.Updater.CheckInterval, Origin: t.Updater.Origin, Mirrors: t.UpdaterMirrors}
 	if t.Size.Width > 0 && t.Size.Height > 0 {
 		// A geometry measured at the surface's size is not the test's.
 		o.Size, o.Geometry = t.Size, driver.Geometry{}

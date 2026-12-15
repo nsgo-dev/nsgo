@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,9 +20,9 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 )
 
-// signedNewer is a newer version whose signed package the platform can install itself.
+// signedNewer is a newer version whose package, listed in a signed release manifest, the platform can install itself.
 var signedNewer = core.UpdateCheck{App: "Hello", Current: "1.0", Version: "1.1", URL: "https://example.com/hello/1.1",
-	Download: "https://example.com/hello-1.1-linux-x64.deb", Signature: "c2ln", Key: "a2V5"}
+	Download: "https://example.com/hello-1.1-linux-x64.deb", SHA256: strings.Repeat("ab", 32), Size: 3}
 
 // stagedDownload models the platform's downloader. It waits for release
 // when set, then stages the package or reports the download error.

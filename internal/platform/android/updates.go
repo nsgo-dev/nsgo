@@ -8,14 +8,15 @@ import (
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
 // updateConfig is how the app Run runs updates. A check of an APK the
-// user installed reads the app's appcast through the runtime's HTTP, and
+// user installed reads the app's release manifest through the runtime's HTTP, or the app's own client (updater/updatehttp), and
 // package updater hands a verified APK to Android's package installer; one
 // of a Google Play app enters its native update flow, and other stores
-// answer as managed without reading an appcast.
+// answer as managed without reading a manifest.
 var updateConfig updates.Config
 
 // InstalledBy names the store that installed the app, which updates it,
@@ -42,13 +43,13 @@ func (s *surface) withoutUpdateChecks(id uint32, b *driver.MountBatch) *driver.M
 				}
 				continue
 			}
-			if c.Key != "" && !c.PageOnly {
+			if c.ManifestKey != "" && !c.PageOnly {
 				enableUpdateDownload(s)
 			} else {
 				enableUpdateHTTP(s)
 			}
 			r := updates.RequestOf(&it)
-			updates.Answer(it.Count, func(ctx context.Context) driver.Update { return updates.Find(ctx, c, r) },
+			updates.Answer(it.Count, func(ctx context.Context) driver.Update { return updatefeed.Find(ctx, c, r, updatefeed.Android) },
 				func(ev driver.Event) { s.dispatchTo(id, ev) })
 		}
 	}

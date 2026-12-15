@@ -20,6 +20,7 @@ import (
 
 	"github.com/yuin/goldmark"
 
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
@@ -231,7 +232,9 @@ func envTarget(env []string) string {
 
 // updateLdflags give nsgo.Run the updates of a build for env's target:
 // on the direct channel its appcast and key, where the backend reads one
-// rather than Sparkle, and whether it checks on its own.
+// rather than Sparkle, the release manifest, its key, the target whose
+// packages the build installs and the mirrors, which Linux and Android
+// read, and whether it checks on its own.
 func (p *project) updateLdflags(env []string) []string {
 	if p.devClient {
 		return nil
@@ -242,9 +245,15 @@ func (p *project) updateLdflags(env []string) []string {
 	if !p.updatesOn() {
 		return flags
 	}
-	if feed := p.appcastURL(envTarget(env)); feed != "" && p.updates() {
-		flags = append(flags, xflag(pkgPath+".updateFeed", feed),
-			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, base64.StdEncoding.EncodeToString(p.updatesPublic)))
+	if target := envTarget(env); p.appcastURL(target) != "" && p.updates() {
+		flags = append(flags, xflag(pkgPath+".updateFeed", p.appcastURL(target)),
+			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, base64.StdEncoding.EncodeToString(p.updatesPublic)),
+			xflag(pkgPath+".updateManifest", p.feedBase()+updatemanifest.FileName),
+			xflag(pkgPath+".updateManifestKey", strings.TrimSpace(p.Updates.Key)),
+			xflag(pkgPath+".updateTarget", target))
+		if len(p.Updates.Mirrors) > 0 {
+			flags = append(flags, xflag(pkgPath+".updateMirrors", strings.Join(p.Updates.Mirrors, " ")))
+		}
 	}
 	if p.updatesAutomatic() {
 		flags = append(flags, fmt.Sprintf("-X %s.updateAutomatic=1", pkgPath))

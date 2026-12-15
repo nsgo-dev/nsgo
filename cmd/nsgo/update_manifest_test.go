@@ -179,6 +179,9 @@ func TestHybridUpdatesKey(t *testing.T) {
 		!strings.Contains(strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "), "updateKey="+half) {
 		t.Errorf("legacy updaters do not get the Ed25519 half")
 	}
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateManifestKey="+hybrid.Public().String()+"'") {
+		t.Errorf("the manifest reader does not get the hybrid key: %s", flags)
+	}
 	if err := p.cleanReleaseDir(); err != nil {
 		t.Fatal(err)
 	}

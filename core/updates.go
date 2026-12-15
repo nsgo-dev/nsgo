@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -28,11 +29,14 @@ type UpdateCheck struct {
 	Version, URL string
 	// Notes are Version's release notes as plain text, "" when its feed has none.
 	Notes string
-	// Download is the signed package for Version, when this target can
-	// install it itself. Signature and SHA256 authenticate its bytes; Key is
-	// the public Ed25519 key from the app's update configuration.
-	Download, Signature, SHA256, Key string
-	Size                             int64
+	// Download is the package for Version at its origin, when this target can install it itself, and Sources where it is read from, in order: the mirrors, then Download. SHA256 and Size, which the verified release manifest lists, decide whether the bytes read are the package.
+	Download string
+	Sources  []string
+	SHA256   string
+	Size     int64
+	// Source and Accepted are what package updater keeps for its next check (UpdateRequest).
+	Source   string
+	Accepted map[string]string
 	// Err says why the updater could not check.
 	Err error
 }
@@ -73,7 +77,7 @@ func DownloadUpdate(ctx context.Context, update UpdateCheck, dir string, progres
 		return "", errors.New("core: update download is unavailable")
 	}
 	d := driver.Update{App: update.App, Current: update.Current, Version: update.Version, URL: update.URL, Notes: update.Notes,
-		Download: update.Download, Signature: update.Signature, SHA256: update.SHA256, Key: update.Key, Size: update.Size}
+		Download: update.Download, Sources: update.Sources, SHA256: update.SHA256, Size: update.Size}
 	path, err := driver.UpdateDownload(ctx, d, dir, func(p driver.UpdateDownloadProgress) {
 		if progress != nil {
 			progress(UpdateDownloadProgress(p))
@@ -220,11 +224,16 @@ func InstallUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done f
 	}()
 }
 
-// UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies the appcast's phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only. Sparkle and WinSparkle keep their own channel and rollout group, so only Background reaches them.
+// UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only. Sparkle and WinSparkle keep their own channel and rollout group, so only Background reaches them.
+//
+// Where the backend reads the release manifest itself (Linux and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
 type UpdateRequest struct {
 	Background bool
 	Channel    string
 	RolloutID  uint32
+	Mirrors    []string
+	Source     string
+	Accepted   map[string]string
 }
 
 // CheckForUpdates is the core's part of updater.Check and updater.CheckInBackground, which apps use: it asks the platform's updater for a newer version of the app as r says, and done hears its answer. A platform with no updater, such as the web, never answers.
@@ -234,18 +243,24 @@ func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 		return
 	}
 	item := driver.MountItem{Kind: driver.ItemCheckForUpdates, On: r.Background,
-		Payload: &driver.UpdateRequest{Channel: r.Channel, Phased: r.Background, RolloutID: r.RolloutID}}
+		Payload: &driver.UpdateRequest{Channel: r.Channel, Phased: r.Background, RolloutID: r.RolloutID, Mirrors: r.Mirrors, Source: r.Source, Accepted: r.Accepted}}
 	t.request(cx, item, func(ev driver.Event) {
 		c := UpdateCheck{Shown: ev.Finished}
 		if u, ok := ev.Data.(*driver.Update); ok && u != nil {
 			c.Restart = u.Restart
 			c.Managed, c.Store = UpdaterManaged(u.Managed), u.Store
 			c.App, c.Current, c.Version, c.URL, c.Notes = u.App, u.Current, u.Version, u.URL, u.Notes
-			c.Download, c.Signature, c.SHA256, c.Key, c.Size = u.Download, u.Signature, u.SHA256, u.Key, u.Size
+			c.Download, c.Sources, c.SHA256, c.Size = u.Download, u.Sources, u.SHA256, u.Size
+			c.Source, c.Accepted = u.Source, u.Accepted
 			if u.Err != "" {
 				c.Err = errors.New(u.Err)
 			}
 		}
 		done(c)
 	})
+}
+
+// SetUpdaterHTTP is the core's part of updater/updatehttp's Use: get carries every request for update manifests and packages in place of the platform's HTTP client, nil restoring the platform's. get sends header with one GET of url, follows no redirect, writes the body of a 200 or 206 answer to body while reporting progress, and returns the status and the answer's headers, a redirect's Location among them.
+func SetUpdaterHTTP(get func(ctx context.Context, url string, header map[string][]string, body io.Writer, progress func(loaded, total int64)) (status int, respHeader map[string][]string, err error)) {
+	driver.SetUpdateHTTP(get)
 }

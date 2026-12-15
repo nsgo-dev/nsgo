@@ -25,6 +25,8 @@ type UpdaterState struct {
 	LastCheck                           time.Time
 	CheckInterval                       time.Duration
 	Origin                              UpdateOrigin
+	// Mirrors are the https URL prefixes nsgo.yaml's updates.mirrors lists, which a check reads the manifest and its packages through before their origin unless the app replaced them (updater.SetMirrors).
+	Mirrors []string
 }
 
 // UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Only Linux reports one so far.
@@ -105,9 +107,14 @@ type UpdatePreference struct {
 	Channel                             *string
 }
 
-// UpdateRequest narrows the releases an ItemCheckForUpdates may offer, for a backend that reads the appcast itself (Linux and Android): Channel is the release channel the user opted into, "" for the default stream only, and Phased applies the appcast's phased rollouts to the installation RolloutID identifies, as a background check does and a manual one does not.
+// UpdateRequest narrows the releases an ItemCheckForUpdates may offer, for a backend that reads the release manifest itself (Linux and Android): Channel is the release channel the user opted into, "" for the default stream only, and Phased applies phased rollouts to the installation RolloutID identifies, as a background check does and a manual one does not.
+//
+// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, nil for the build's own (UpdaterState.Mirrors); Source is the one that served the last check, a mirror's prefix or "origin", tried first; and Accepted maps each manifest's URL to the newest build it listed when last accepted, so an older one is refused. The answer carries the new Source and Accepted for the updater to keep.
 type UpdateRequest struct {
 	Channel   string
 	Phased    bool
 	RolloutID uint32
+	Mirrors   []string
+	Source    string
+	Accepted  map[string]string
 }

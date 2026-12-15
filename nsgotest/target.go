@@ -475,10 +475,11 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		})
 	}
 	return testhost.Options{
-		CheckCommits: !automationBuild && !a.measure,
-		Updater:      a.updater,
-		Environment:  a.environmentPin(),
-		Size:         size, Windows: t.windowed, Storage: a.store, Secrets: a.Secrets, Host: a.host, Clock: clock,
+		CheckCommits:   !automationBuild && !a.measure,
+		Updater:        a.updater,
+		UpdaterMirrors: a.updaterMirrors,
+		Environment:    a.environmentPin(),
+		Size:           size, Windows: t.windowed, Storage: a.store, Secrets: a.Secrets, Host: a.host, Clock: clock,
 		FPS:             os.Getenv("NSGO_TEST_FPS") != "",
 		Observe:         t.observe,
 		Event:           t.surfaceEvent,

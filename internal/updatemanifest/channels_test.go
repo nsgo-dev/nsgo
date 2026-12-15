@@ -273,6 +273,115 @@ func TestFind(t *testing.T) {
 	})
 }
 
+// A reader tries the source that served last first, gives each source a share of the check's deadline, and passes over a manifest older than one it accepted.
+func TestReader(t *testing.T) {
+	key, _ := updatekey.Generate(updatekey.Ed25519)
+	keys := []updatekey.PublicKey{key.Public()}
+	feed := Feed{URL: "https://example.com/nsgo-update.yaml"}
+	mirrors := []string{"https://m1.example/", "https://m2.example/"}
+	q := Query{Target: "linux_x64", Build: "9", Now: published.AddDate(0, 0, 1)}
+	ctx := context.Background()
+
+	t.Run("prefixes", func(t *testing.T) {
+		for _, tc := range []struct {
+			source string
+			want   []string
+		}{
+			{"", []string{"https://m1.example/", "https://m2.example/", ""}},
+			{"https://m2.example/", []string{"https://m2.example/", "https://m1.example/", ""}},
+			{OriginSource, []string{"", "https://m1.example/", "https://m2.example/"}},
+			// A source no longer listed keeps the order.
+			{"https://gone.example/", []string{"https://m1.example/", "https://m2.example/", ""}},
+		} {
+			r := Reader{Mirrors: append(mirrors, "", "https://m1.example/"), Source: tc.source}
+			if got := r.Prefixes(); !slices.Equal(got, tc.want) {
+				t.Errorf("Source %q: Prefixes = %q, want %q", tc.source, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("remembered source", func(t *testing.T) {
+		s := &server{files: map[string][]byte{
+			"https://m2.example/" + feed.URL: signed(t, key, release("", "10", 0, "linux_x64")),
+			feed.URL:                         signed(t, key, release("", "10", 0, "linux_x64")),
+		}}
+		r := Reader{Feed: feed, Mirrors: mirrors, Get: s.get, Keys: keys}
+		if found, err := r.Find(ctx, q); err != nil || found == nil || found.Build != "10" {
+			t.Fatalf("Find = %+v, %v", found, err)
+		}
+		if r.Source != "https://m2.example/" || r.Accepted[feed.URL] != "10" {
+			t.Errorf("served by %q, accepted %v", r.Source, r.Accepted)
+		}
+		// The next check asks the mirror that served first.
+		s.asked = nil
+		if _, err := r.Find(ctx, q); err != nil || !slices.Equal(s.asked, []string{"https://m2.example/" + feed.URL}) {
+			t.Errorf("asked %q, %v", s.asked, err)
+		}
+		// Once the mirrors fail, the origin serves, and is asked first next.
+		delete(s.files, "https://m2.example/"+feed.URL)
+		if _, err := r.Find(ctx, q); err != nil || r.Source != OriginSource {
+			t.Errorf("served by %q, %v", r.Source, err)
+		}
+		s.asked = nil
+		if _, err := r.Find(ctx, q); err != nil || !slices.Equal(s.asked, []string{feed.URL}) {
+			t.Errorf("asked %q, %v", s.asked, err)
+		}
+	})
+
+	t.Run("replay", func(t *testing.T) {
+		s := &server{files: map[string][]byte{
+			// A mirror replays the manifest of an older release, which the origin has replaced.
+			"https://m1.example/" + feed.URL: signed(t, key, release("", "10", 0, "linux_x64")),
+			feed.URL:                         signed(t, key, release("", "11", 1, "linux_x64")),
+		}}
+		r := Reader{Feed: feed, Mirrors: mirrors, Get: s.get, Keys: keys, Accepted: map[string]string{feed.URL: "11"}}
+		found, err := r.Find(ctx, q)
+		if err != nil || found == nil || found.Build != "11" || r.Source != OriginSource {
+			t.Fatalf("Find = %+v, %v, from %q", found, err, r.Source)
+		}
+		// With nothing newer anywhere, the replay is an error rather than an update that is not there.
+		delete(s.files, feed.URL)
+		found, err = r.Find(ctx, q)
+		if found != nil || !errors.Is(err, ErrReplayed) {
+			t.Errorf("only a replay: %+v, %v", found, err)
+		}
+		// The same newest build, or a newer one, is accepted, and recorded.
+		r.Accepted = map[string]string{feed.URL: "10"}
+		if found, err := r.Find(ctx, q); err != nil || found == nil {
+			t.Errorf("the same build: %+v, %v", found, err)
+		}
+		s.files[feed.URL] = signed(t, key, release("", "12", 2, "linux_x64"), release("beta", "13", 2, "linux_x64"))
+		r.Source = OriginSource
+		if _, err := r.Find(ctx, q); err != nil || r.Accepted[feed.URL] != "13" {
+			t.Errorf("accepted %v, %v: the newest build of any channel", r.Accepted, err)
+		}
+	})
+
+	t.Run("shared deadline", func(t *testing.T) {
+		var deadlines []time.Duration
+		get := func(ctx context.Context, u string) ([]byte, error) {
+			d, _ := ctx.Deadline()
+			deadlines = append(deadlines, time.Until(d))
+			if u != feed.URL {
+				// The mirrors hang.
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return signed(t, key, release("", "10", 0, "linux_x64")), nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
+		defer cancel()
+		r := Reader{Feed: feed, Mirrors: mirrors, Get: get, Keys: keys}
+		found, err := r.Find(ctx, q)
+		if err != nil || found == nil {
+			t.Fatalf("Find = %+v, %v: the origin had no time left", found, err)
+		}
+		if len(deadlines) != 3 || deadlines[0] > 250*time.Millisecond || deadlines[1] > 350*time.Millisecond {
+			t.Errorf("each source's time: %v, want a third, then half of what is left", deadlines)
+		}
+	})
+}
+
 func TestMerge(t *testing.T) {
 	builds := func(rs []Release) []string {
 		var s []string

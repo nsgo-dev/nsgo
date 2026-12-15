@@ -147,6 +147,8 @@ type RootOptions struct {
 	ReadAssetProgress func(context.Context, string, func(loaded, total int64)) ([]byte, error)
 	// Updater is the initial state of package updater, supplied by the platform.
 	Updater UpdaterState
+	// UpdaterMirrors are nsgo.yaml's updates.mirrors (UpdaterMirrors).
+	UpdaterMirrors []string
 	// GameServices is a per-app game services backend (such as nsgotest's fake) for package gameservices; nil uses the platform backend.
 	GameServices GameServices
 	// Attest is a per-app device attestation backend (such as nsgotest's fake) for package attest; nil uses the platform backend.
@@ -198,6 +200,7 @@ func NewRoot(opts RootOptions) *Scope {
 		rt.dev = newDevState()
 	}
 	rt.updater = NewSignal(rt.root, opts.Updater)
+	rt.updaterMirrors = opts.UpdaterMirrors
 	if opts.Host != nil {
 		rt.attachHost(opts.Host)
 	}
@@ -389,6 +392,7 @@ type runtime struct {
 	networkWatcher      driver.NetworkWatcher
 	envProbe            driver.EnvProbe
 	updater             *Signal[UpdaterState]
+	updaterMirrors      []string
 	// restricted says an owner was given an Access (ProvideAccess), so
 	// requests look for one, and access hooks check services and sources against it.
 	restricted bool

@@ -17,8 +17,11 @@ type Config struct {
 	// number, else Version.
 	Version, Build string
 	// Feed is this target's appcast, and Key the public EdDSA key its
-	// downloads are signed with, in base64.
+	// downloads are signed with, in base64, which Sparkle and WinSparkle read.
 	Feed, Key string
+	// Manifest is the release manifest (nsgo-update.yaml) Linux and Android read, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
+	Manifest, ManifestKey, Target string
+	Mirrors                       []string
 	// Automatic has the app check on its own: WinSparkle on its schedule,
 	// and nsgo.Run once a day as the app starts elsewhere.
 	Automatic bool
@@ -45,8 +48,16 @@ type Config struct {
 	Declined bool
 }
 
+// CurrentBuild is the running build an appcast's items and a manifest's releases are compared with: Build, else Version.
+func (c Config) CurrentBuild() string {
+	if c.Build != "" {
+		return c.Build
+	}
+	return c.Version
+}
+
 // Checks reports whether the app has anything to check, appStore for iOS,
-// which asks the App Store, and elsewhere its appcast. It is constant false in a build of the none channel (built), where the callers' updaters and schedules compile away.
+// which asks the App Store, and elsewhere its appcast or release manifest. It is constant false in a build of the none channel (built), where the callers' updaters and schedules compile away.
 func (c Config) Checks(appStore bool) bool {
 	return built && c.checks(appStore)
 }
@@ -76,7 +87,7 @@ func AndroidStore(installer string) string {
 	return installer
 }
 
-// RequestOf is what check it asks of an appcast: its Update, else the default stream's releases without phased rollouts.
+// RequestOf is what check it asks of a feed: its Update, else the default stream's releases without phased rollouts.
 func RequestOf(it *driver.MountItem) driver.UpdateRequest {
 	if it.Update() == nil {
 		return driver.UpdateRequest{}
@@ -98,16 +109,17 @@ func (c Config) State(appStore bool) driver.UpdaterState {
 		managed = driver.UpdateManagedPage
 	case c.Channel == "store":
 		managed = driver.UpdateManagedChannel
-	case c.Feed == "", c.Declined:
+	case c.Feed == "" && c.Manifest == "", c.Declined:
 		managed = driver.UpdateManagedChannel
 	case c.PageOnly:
 		managed = driver.UpdateManagedPage
 	}
 	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage),
-		CheckInterval: c.Interval, Origin: c.Origin}
+		CheckInterval: c.Interval, Origin: c.Origin, Mirrors: c.Mirrors}
 }
 
-func (c Config) answer(appStore bool) driver.Update {
+// Reply is the answer to a check before it reads anything: the app, its running version and who updates it.
+func (c Config) Reply(appStore bool) driver.Update {
 	s := c.State(appStore)
 	return driver.Update{App: c.App, Current: c.Version, Managed: s.Managed, Store: s.Store}
 }

@@ -566,6 +566,29 @@ func TestCoreImportsNoNet(t *testing.T) {
 	}
 }
 
+// Linux and Android read release manifests and packages through the platform's HTTP client, so an app links net/http for its updates only when it hands the updater its own client (updater/updatehttp).
+func TestUpdatesLinkNetHTTPOnlyThroughUpdatehttp(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	t.Parallel()
+	for _, target := range [][2]string{{"linux", "amd64"}, {"android", "arm64"}} {
+		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			minimal := linkedPackages(t, target[0], target[1], "")
+			if !minimal["github.com/nsgo-dev/nsgo/internal/platform/updatefeed"] {
+				t.Error("the minimal app links no manifest reader")
+			}
+			if minimal["net/http"] || minimal["github.com/nsgo-dev/nsgo/updater/updatehttp"] {
+				t.Error("an app that hands the updater no client links net/http")
+			}
+			if !linkedPackagesOf(t, moduleRoot+"/testdata/updatehttp", target[0], target[1], "")["net/http"] {
+				t.Error("an app that hands the updater its client does not link net/http: the control fails")
+			}
+		})
+	}
+}
+
 // TestDevBuildsLink builds the minimal app as nsgo dev does, with the dev client (nsgodev), for each target, which TestReleaseBuildsLinkNoDevClient does for this machine's alone, and checks that the client, which reaches the dev server over HTTP, links.
 func TestDevBuildsLink(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {

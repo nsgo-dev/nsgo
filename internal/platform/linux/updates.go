@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
@@ -61,7 +62,7 @@ func installUpdate(path string, done func(error)) {
 }
 
 // verifyLinuxDownloadedPackage checks embedded Debian, Arch, or AppImage
-// metadata from the signature-verified open file descriptor before the
+// metadata from the digest-verified open file descriptor before the
 // download is committed, preventing downgrade and cross-package swap attacks.
 func verifyLinuxDownloadedPackage(f *os.File, update driver.Update) error {
 	kind := updates.LinuxPackageFormat(update.Download)
@@ -101,22 +102,20 @@ func verifyLinuxDownloadedPackage(f *os.File, update driver.Update) error {
 	return updates.VerifyLinuxPackage(f, kind, expect)
 }
 
-// configureUpdates readies the HTTP client the appcast and packages are read with, once ResolveUpdates has found out how the copy updates.
+// configureUpdates readies the HTTP client the release manifest and packages are read with, unless the app hands the updater its own (updater/updatehttp), once ResolveUpdates has found out how the copy updates.
 func configureUpdates(c updates.Config) updates.Config {
 	enableHTTP()
 	return c
 }
 
-// checkForUpdates reads the appcast off the main thread and selects the signed package matching this installation, or falls back to the release's page.
+// checkForUpdates reads the release manifest off the main thread and selects the package the update policy chose for this installation, or falls back to the release's page.
 func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	c := updateConfig
-	if c.Key != "" && !c.PageOnly {
+	if c.ManifestKey != "" && !c.PageOnly {
 		updatedownload.VerifyPackage = verifyLinuxDownloadedPackage
 		updatedownload.Enable()
 	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {
-		return updates.FindMatching(ctx, c, r, func(it updates.Item) bool {
-			return updates.LinuxOffers(c, it.Download)
-		})
+		return updatefeed.Find(ctx, c, r, updatefeed.Linux(c))
 	}, w.engine.Dispatch)
 }

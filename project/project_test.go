@@ -520,6 +520,21 @@ func TestChannelAndUpdatesValidation(t *testing.T) {
 			wantErr: "updates: key:",
 		},
 		{
+			name:        "mirrors",
+			yaml:        "name: App\nupdates:\n  key: " + pubKey + "\n  mirrors: [https://mirror.example/, https://cdn.example/p/]\n",
+			wantChannel: project.ChannelDirect,
+		},
+		{
+			name:    "non-https mirror",
+			yaml:    "name: App\nupdates:\n  key: " + pubKey + "\n  mirrors: [http://mirror.example/]\n",
+			wantErr: "not an https URL prefix",
+		},
+		{
+			name:    "mirrors without key and empty channel",
+			yaml:    "name: App\nupdates:\n  mirrors: [https://mirror.example/]\n",
+			wantErr: "key holds no public key",
+		},
+		{
 			name:    "non-https feed",
 			yaml:    "name: App\nupdates:\n  key: " + pubKey + "\n  feed: http://example.com/\n",
 			wantErr: "not an https URL",

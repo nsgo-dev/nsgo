@@ -1,10 +1,6 @@
 //go:build !nsgo_noupdates
 
-// Package updates finds a newer version of the app for the backends whose
-// platforms have no updater of their own (updater.Check): in the app's
-// appcast, the RSS feed in Sparkle's format that nsgo build writes, on
-// Linux and Android, and in the App Store on iOS. macOS and Windows hand
-// the same appcast to Sparkle and WinSparkle instead.
+// Package updates holds how the app updates (Config) and finds a newer version of the app in the App Store on iOS and the Mac App Store, and in the appcast, the RSS feed in Sparkle's format that nsgo build writes, for the status of WinSparkle, which installs from it on Windows; macOS hands the same appcast to Sparkle. Linux and Android read the release manifest instead (package updatefeed).
 package updates
 
 import (
@@ -21,14 +17,6 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
-
-// build is the version an appcast's items are compared with.
-func (c Config) build() string {
-	if c.Build != "" {
-		return c.Build
-	}
-	return c.Version
-}
 
 // timeout bounds one check.
 const timeout = 30 * time.Second
@@ -55,36 +43,17 @@ func ChannelFeed(feed, name string) string {
 	return u.String()
 }
 
-// Find reads c's appcast and answers with the newest item r allows when that is newer than the running build.
+// Find reads c's appcast, which WinSparkle installs from, and answers with the newest release r allows (ParseAppcastItems) when that is newer than the running build, for the updater's status; an appcast none of whose releases r allows, such as one whose only release is on another channel or still rolling out to other groups, has none newer, as Sparkle answers. Linux and Android read the release manifest instead (package updatefeed).
 func Find(ctx context.Context, c Config, r driver.UpdateRequest) driver.Update {
-	return FindMatching(ctx, c, r, nil)
-}
-
-// FindMatching reads c's appcast and answers with the newest release r allows (ParseAppcastItems) when that is newer than the running build; an appcast none of whose releases r allows, such as one whose only release is on another channel or still rolling out to other groups, has none newer, as Sparkle answers. Among items of that build, it selects the first signed item match accepts (or the first signed item when match is nil) as the downloadable package; when none matches or the appcast is unsigned, Download is left empty so the updater offers the release's page.
-func FindMatching(ctx context.Context, c Config, r driver.UpdateRequest, match func(Item) bool) driver.Update {
-	u := c.answer(false)
+	u := c.Reply(false)
 	if !c.Checks(false) {
 		return u
 	}
 	body, err := get(ctx, c.Feed)
 	if err == nil {
 		var items []Item
-		if items, err = ParseAppcastItems(body, r, time.Now()); err == nil && len(items) > 0 && Newer(items[0].Build, c.build()) {
-			chosen := items[0]
-			u.Version, u.URL, u.Notes = chosen.Version, chosen.Link, chosen.Notes
-			// Only a package signed with the app's key is installed; an unsigned appcast, which a release built without NSGO_UPDATES_KEY writes, offers the release's page instead.
-			if c.Key != "" && !c.PageOnly {
-				for _, item := range items {
-					if item.Signature == "" || item.Download == "" {
-						continue
-					}
-					if match == nil || match(item) {
-						u.Version, u.URL, u.Notes = item.Version, item.Link, item.Notes
-						u.Download, u.Signature, u.SHA256, u.Key, u.Size = item.Download, item.Signature, item.SHA256, c.Key, item.Size
-						break
-					}
-				}
-			}
+		if items, err = ParseAppcastItems(body, r, time.Now()); err == nil && len(items) > 0 && Newer(items[0].Build, c.CurrentBuild()) {
+			u.Version, u.URL, u.Notes = items[0].Version, items[0].Link, items[0].Notes
 		}
 	}
 	if err != nil {
@@ -113,7 +82,7 @@ func FindInMacAppStore(ctx context.Context, c Config, country string) driver.Upd
 }
 
 func findInAppStore(ctx context.Context, c Config, country, entity string) driver.Update {
-	u := c.answer(true)
+	u := c.Reply(true)
 	if !c.Checks(true) {
 		return u
 	}

@@ -187,8 +187,20 @@ func TestUpdateBuildSettings(t *testing.T) {
 			t.Errorf("ldflags %s lack %s", flags, want)
 		}
 	}
-	if strings.Contains(flags, "updateAutomatic") {
-		t.Errorf("automatic: false sets %s", flags)
+	if strings.Contains(flags, "updateAutomatic") || strings.Contains(flags, "updateMirrors") {
+		t.Errorf("automatic: false and no mirrors set %s", flags)
+	}
+	// Linux and Android read the release manifest beside the appcasts, with the key, their target and the mirrors.
+	mirrored, mirroredKey := updatingProject(t, ", mirrors: ['https://m1.example/', 'https://m2.example/p/']")
+	for _, want := range []string{
+		"internal/backend.updateManifest=https://github.com/example/hello/releases/latest/download/nsgo-update.yaml'",
+		"internal/backend.updateManifestKey=" + mirroredKey.Public().String() + "'",
+		"internal/backend.updateTarget=linux_arm64'",
+		"internal/backend.updateMirrors=https://m1.example/ https://m2.example/p/'",
+	} {
+		if flags := strings.Join(mirrored.updateLdflags([]string{"GOOS=linux", "GOARCH=arm64"}), " "); !strings.Contains(flags, want) {
+			t.Errorf("ldflags %s lack %s", flags, want)
+		}
 	}
 	if flags := strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "); strings.Contains(flags, "updateFeed") {
 		t.Errorf("iOS's flags %s name an appcast", flags)

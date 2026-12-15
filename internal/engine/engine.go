@@ -942,6 +942,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			NativePreferences: opts.Updater.NativePreferences, AutomaticChecks: opts.Updater.AutomaticChecks,
 			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Available: opts.Updater.Available, Notes: opts.Updater.Notes,
 			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval, Origin: opts.Updater.Origin},
+		UpdaterMirrors: opts.Updater.Mirrors,
 		NetworkWatcher: opts.NetworkWatcher,
 		EnvProbe:       e.wrapEnvProbe(opts.EnvProbe),
 	})

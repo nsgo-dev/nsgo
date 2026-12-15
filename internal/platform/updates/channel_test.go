@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -74,10 +75,10 @@ func TestFindAnswersNoneWhenEveryReleaseIsWithheld(t *testing.T) {
 func TestFindOffersChannelReleasesToOptedIn(t *testing.T) {
 	serve(t, 200, mixedFeed)
 	c := Config{App: "App", Version: "1.0.0", Build: "100", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "1.5.0" || got.Download != "https://example.com/app-1.5.0.deb" {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "1.5.0" {
 		t.Errorf("default stream = %+v, want 1.5.0", got)
 	}
-	if got := Find(context.Background(), c, driver.UpdateRequest{Channel: "beta"}); got.Version != "2.0.0-beta.1" || got.Signature != "sig-beta" {
+	if got := Find(context.Background(), c, driver.UpdateRequest{Channel: "beta"}); got.Version != "2.0.0-beta.1" {
 		t.Errorf("beta channel = %+v, want 2.0.0-beta.1", got)
 	}
 }
@@ -145,11 +146,11 @@ func TestChannelFeed(t *testing.T) {
 }
 
 func TestRequestOf(t *testing.T) {
-	if got := RequestOf(&driver.MountItem{}); got != (driver.UpdateRequest{}) {
+	if got := RequestOf(&driver.MountItem{}); !reflect.DeepEqual(got, driver.UpdateRequest{}) {
 		t.Errorf("RequestOf without Update = %+v", got)
 	}
-	r := driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 9}
-	if got := RequestOf(&driver.MountItem{Payload: &r}); got != r {
+	r := driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 9, Mirrors: []string{"https://m.example/"}, Source: "origin", Accepted: map[string]string{"https://example.com/nsgo-update.yaml": "9"}}
+	if got := RequestOf(&driver.MountItem{Payload: &r}); !reflect.DeepEqual(got, r) {
 		t.Errorf("RequestOf = %+v, want %+v", got, r)
 	}
 }

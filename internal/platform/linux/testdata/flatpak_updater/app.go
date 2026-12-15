@@ -12,8 +12,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 var requests atomic.Int32
@@ -28,7 +30,13 @@ func main() {
 		requests.Add(1)
 		return nil, errors.New("fixture observes every attempted network fetch")
 	}
-	control := updates.Find(context.Background(), updates.Config{Channel: "direct", Feed: "https://fixture.invalid/appcast.xml"}, driver.UpdateRequest{})
+	key, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	control := updatefeed.Find(context.Background(), updates.Config{Channel: "direct", Feed: "https://fixture.invalid/appcast.xml",
+		Manifest: "https://fixture.invalid/nsgo-update.yaml", ManifestKey: key.Public().String()}, driver.UpdateRequest{}, nil)
 	if requests.Swap(0) != 1 || control.Err == "" {
 		fmt.Fprintln(os.Stderr, "transport positive control failed")
 		os.Exit(2)

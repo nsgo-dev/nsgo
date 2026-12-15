@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -162,3 +163,6 @@ func setUpdaterPreference(cx *Scope, preference *driver.UpdatePreference) {
 		t.changed = true
 	}
 }
+
+// UpdaterMirrors is the core's part of updater.Mirrors: nsgo.yaml's updates.mirrors, the https URL prefixes the build reads its release manifest and packages through before their origin.
+func UpdaterMirrors(cx *Scope) []string { return slices.Clone(cx.rt.updaterMirrors) }

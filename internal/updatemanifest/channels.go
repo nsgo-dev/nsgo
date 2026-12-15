@@ -153,21 +153,78 @@ type Found struct {
 	Manifest string
 }
 
-// Find reads the manifest of each URL feed gives for q's channels, from its Sources in order, keeping the first that parses and verifies with keys, and selects the newest release they list together (Select). It returns nil when none is newer, and an error naming each manifest no source served, beside the release another manifest gave if there is one.
-func Find(ctx context.Context, feed Feed, mirrors []string, get Getter, keys []updatekey.PublicKey, q Query) (*Found, error) {
+// OriginSource names the origin among a check's sources, where a mirror goes by its prefix.
+const OriginSource = "origin"
+
+// ErrReplayed says a source served a manifest older than one accepted before from the same URL, as a mirror or a cache replaying an old manifest would.
+var ErrReplayed = errors.New("the manifest is older than one accepted before")
+
+// Reader reads a feed's manifests through mirrors, and remembers which source served and how new each manifest was.
+type Reader struct {
+	Feed Feed
+	// Mirrors are https URL prefixes, each put before a manifest's full URL, tried in order before the origin.
+	Mirrors []string
+	// Source is the source that served the last check, a mirror's prefix or OriginSource, which Find tries first; "" keeps Mirrors' order. Find leaves in it the source that served the first manifest it read.
+	Source string
+	Get    Getter
+	Keys   []updatekey.PublicKey
+	// Accepted maps each manifest's URL to the newest build the last manifest accepted from it listed. Find passes over a source that serves one listing an older newest build (ErrReplayed), and records the newest build of each manifest it accepts; nil starts empty.
+	Accepted map[string]string
+}
+
+// Prefixes lists what Find puts before a URL, in the order it tries them: Source, then each mirror, then "" for the origin.
+func (r *Reader) Prefixes() []string {
+	var prefixes []string
+	for _, mirror := range r.Mirrors {
+		if mirror != "" && !slices.Contains(prefixes, mirror) {
+			prefixes = append(prefixes, mirror)
+		}
+	}
+	prefixes = append(prefixes, "")
+	first := r.Source
+	if first == OriginSource {
+		first = ""
+	} else if first == "" {
+		return prefixes
+	}
+	if i := slices.Index(prefixes, first); i > 0 {
+		prefixes = slices.Insert(slices.Delete(prefixes, i, i+1), 0, first)
+	}
+	return prefixes
+}
+
+// Sources lists where Find reads rawURL from, in order: each of Prefixes put before it.
+func (r *Reader) Sources(rawURL string) []string {
+	prefixes := r.Prefixes()
+	sources := make([]string, len(prefixes))
+	for i, prefix := range prefixes {
+		sources[i] = prefix + rawURL
+	}
+	return sources
+}
+
+// Find reads the manifest of each URL r's feed gives for q's channels, from its sources in order (Sources), keeping the first that parses, verifies with r's keys and is no older than r accepted before, and selects the newest release they list together (Select). The sources share ctx's deadline: each in turn has an equal share of what is left of it, so a source that hangs leaves time for the rest. It returns nil when none is newer, and an error naming each manifest no source served, beside the release another manifest gave if there is one.
+func (r *Reader) Find(ctx context.Context, q Query) (*Found, error) {
 	var all Manifest
 	var from []string
 	var errs []error
-	for _, u := range feed.URLs(q.Channels) {
-		f, err := read(ctx, Sources(u, mirrors), get, keys)
+	served := ""
+	for _, u := range r.Feed.URLs(q.Channels) {
+		f, prefix, err := r.read(ctx, u)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", u, err))
 			continue
 		}
-		for _, r := range f.Releases {
-			all.Releases = append(all.Releases, r)
+		if served == "" {
+			served = cmp.Or(prefix, OriginSource)
+		}
+		for _, rel := range f.Releases {
+			all.Releases = append(all.Releases, rel)
 			from = append(from, u)
 		}
+	}
+	if served != "" {
+		r.Source = served
 	}
 	var found *Found
 	if i := all.Select(q); i >= 0 {
@@ -176,25 +233,67 @@ func Find(ctx context.Context, feed Feed, mirrors []string, get Getter, keys []u
 	return found, errors.Join(errs...)
 }
 
-// read reads the first of sources that serves a manifest signed by keys.
-func read(ctx context.Context, sources []string, get Getter, keys []updatekey.PublicKey) (*File, error) {
+// Find reads feed's manifests through mirrors with a Reader that remembers nothing (Reader.Find).
+func Find(ctx context.Context, feed Feed, mirrors []string, get Getter, keys []updatekey.PublicKey, q Query) (*Found, error) {
+	r := Reader{Feed: feed, Mirrors: mirrors, Get: get, Keys: keys}
+	return r.Find(ctx, q)
+}
+
+// read reads the manifest at u from the first of r's sources that serves one signed by r's keys and no older than accepted before, and the prefix that served it.
+func (r *Reader) read(ctx context.Context, u string) (*File, string, error) {
+	prefixes := r.Prefixes()
 	var errs []error
-	for _, source := range sources {
-		data, err := get(ctx, source)
+	for i, prefix := range prefixes {
+		f, err := r.readFrom(ctx, prefix+u, u, len(prefixes)-i)
 		if err == nil {
-			var f *File
-			if f, err = Parse(data); err == nil {
-				if err = f.Verify(keys...); err == nil {
-					return f, nil
-				}
-			}
+			return f, prefix, nil
 		}
 		errs = append(errs, err)
 		if ctx.Err() != nil {
 			break
 		}
 	}
-	return nil, errors.Join(errs...)
+	return nil, "", errors.Join(errs...)
+}
+
+// readFrom reads source, one of left sources still to try for the manifest at u, within its share of ctx's deadline.
+func (r *Reader) readFrom(ctx context.Context, source, u string, left int) (*File, error) {
+	if deadline, ok := ctx.Deadline(); ok && left > 1 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left))
+		defer cancel()
+	}
+	data, err := r.Get(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	f, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Verify(r.Keys...); err != nil {
+		return nil, err
+	}
+	newest := f.Newest()
+	if before := r.Accepted[u]; before != "" && appcast.Compare(newest, before) < 0 {
+		return nil, fmt.Errorf("%w: %s lists build %s, and build %s was accepted before", ErrReplayed, source, newest, before)
+	}
+	if r.Accepted == nil {
+		r.Accepted = map[string]string{}
+	}
+	r.Accepted[u] = newest
+	return f, nil
+}
+
+// Newest is the newest build the manifest lists, "" for none.
+func (m *Manifest) Newest() string {
+	newest := ""
+	for _, r := range m.Releases {
+		if newest == "" || appcast.Compare(r.Build, newest) > 0 {
+			newest = r.Build
+		}
+	}
+	return newest
 }
 
 // Merge adds releases to a feed's: one of the same channel and build replaces the feed's, and each channel keeps its keep newest releases, dropping the older ones they supersede. The result lists the default stream first, then the channels by name, each newest first.

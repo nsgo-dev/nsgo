@@ -8,10 +8,8 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"debug/elf"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -41,7 +39,7 @@ func TestResolveUpdatesFindsWhereTheCopyCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := updates.Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key"}
+	direct := updates.Config{Channel: "direct", Feed: "https://example.invalid/appcast", Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: "key"}
 	bin := t.TempDir()
 	// dpkg owns the running executable, without NSGo's marker.
 	fakeCommand(t, bin, "dpkg-query", `[ "$1" = --search ] && printf 'hello: %s\n' "$2"; exit 0`)
@@ -312,12 +310,9 @@ func buildLinuxTestAppImage(t *testing.T, machine elf.Machine, appID, version st
 	return append(elfHdr, sqfs...)
 }
 
-func downloadSignedLinuxFixture(t *testing.T, url string, claimedVersion string, body []byte) (string, error) {
+// downloadListedLinuxFixture downloads body as the package at url, whose size and SHA-256 a verified manifest lists.
+func downloadListedLinuxFixture(t *testing.T, url string, claimedVersion string, body []byte) (string, error) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	wasHTTP := imageload.HTTP
 	wasNoRedir := imageload.HTTPNoRedirect
 	wasFile := imageload.HTTPToFile
@@ -338,13 +333,11 @@ func downloadSignedLinuxFixture(t *testing.T, url string, claimedVersion string,
 		updatedownload.VerifyPackage = wasVerify
 	}()
 	u := driver.Update{
-		Current:   updateConfig.Version,
-		Version:   claimedVersion,
-		Download:  url,
-		Size:      int64(len(body)),
-		SHA256:    fmt.Sprintf("%x", sha256.Sum256(body)),
-		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body)),
-		Key:       base64.StdEncoding.EncodeToString(pub),
+		Current:  updateConfig.Version,
+		Version:  claimedVersion,
+		Download: url,
+		Size:     int64(len(body)),
+		SHA256:   fmt.Sprintf("%x", sha256.Sum256(body)),
 	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -360,7 +353,7 @@ func downloadSignedLinuxFixture(t *testing.T, url string, claimedVersion string,
 	return updatedownload.Download(context.Background(), u, dir, nil)
 }
 
-func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
+func TestLinuxDownloadRejectsListedDowngradesAndSwappedPackages(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -368,41 +361,41 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 	deb := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Direct: true, Path: exe}
 	useConfig(t, "2.0.0", deb, driver.UpdateActionPackage)
 
-	// Signed older .deb advertised as 999.0.0 in unsigned XML is rejected.
+	// A listed older .deb advertised as 999.0.0 is rejected.
 	t.Setenv("APPIMAGE", "")
 	t.Setenv("APPDIR", "")
 	newDeb := buildLinuxTestDeb(t, "hello", "3.0.0", debArchForRuntime())
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err != nil {
-		t.Fatalf("a newer signed .deb was refused: %v", err)
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err != nil {
+		t.Fatalf("a newer listed .deb was refused: %v", err)
 	}
 	oldDeb := buildLinuxTestDeb(t, "hello", "1.5.0", debArchForRuntime())
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.deb", "999.0.0", oldDeb); err == nil {
-		t.Fatal("validly signed older .deb was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-999.0.0.deb", "999.0.0", oldDeb); err == nil {
+		t.Fatal("listed older .deb was accepted")
 	}
 	wrongPkgDeb := buildLinuxTestDeb(t, "evil-app", "9.0.0", debArchForRuntime())
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-9.0.0.deb", "9.0.0", wrongPkgDeb); err == nil {
-		t.Fatal("validly signed mismatched .deb package was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-9.0.0.deb", "9.0.0", wrongPkgDeb); err == nil {
+		t.Fatal("listed mismatched .deb package was accepted")
 	}
 
 	// A copy the policy left to dpkg downloads no package.
 	deb.Direct = false
 	useConfig(t, "2.0.0", deb, driver.UpdateActionNone)
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err == nil {
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err == nil {
 		t.Fatal("a copy left to dpkg downloaded its package")
 	}
 
-	// Signed older .pkg.tar.gz advertised as 999.0.0 is rejected.
+	// A listed older .pkg.tar.gz advertised as 999.0.0 is rejected.
 	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "pacman", Package: "hello", Direct: true, Path: exe}, driver.UpdateActionPackage)
 	oldArch := buildLinuxTestArchGz(t, "hello", "1.5.0-1", archNameForRuntime())
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.pkg.tar.gz", "999.0.0", oldArch); err == nil {
-		t.Fatal("validly signed older .pkg.tar.gz was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-999.0.0.pkg.tar.gz", "999.0.0", oldArch); err == nil {
+		t.Fatal("listed older .pkg.tar.gz was accepted")
 	}
 	wrongArchPkg := buildLinuxTestArchGz(t, "evil-app", "9.0.0-1", archNameForRuntime())
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-9.0.0.pkg.tar.gz", "9.0.0", wrongArchPkg); err == nil {
-		t.Fatal("validly signed mismatched .pkg.tar.gz was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-9.0.0.pkg.tar.gz", "9.0.0", wrongArchPkg); err == nil {
+		t.Fatal("listed mismatched .pkg.tar.gz was accepted")
 	}
 
-	// Signed older .AppImage or mismatched app ID advertised as 999.0.0 is rejected.
+	// A listed older .AppImage or mismatched app ID advertised as 999.0.0 is rejected.
 	target := filepath.Join(t.TempDir(), "Hello.AppImage")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
@@ -411,17 +404,17 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 	t.Setenv("APPDIR", filepath.Dir(exe))
 	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target, Writable: true}, driver.UpdateActionReplace)
 	oldImg := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "1.5.0")
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.AppImage", "999.0.0", oldImg); err == nil {
-		t.Fatal("validly signed older .AppImage was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-999.0.0.AppImage", "999.0.0", oldImg); err == nil {
+		t.Fatal("listed older .AppImage was accepted")
 	}
 	wrongIDImg := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.evil", "9.0.0")
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-9.0.0.AppImage", "9.0.0", wrongIDImg); err == nil {
-		t.Fatal("validly signed mismatched .AppImage app ID was accepted")
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-9.0.0.AppImage", "9.0.0", wrongIDImg); err == nil {
+		t.Fatal("listed mismatched .AppImage app ID was accepted")
 	}
 	// An AppImage whose policy chose the release page refuses downloading an .AppImage.
 	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target}, driver.UpdateActionPage)
 	newImg := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "3.0.0")
-	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.AppImage", "3.0.0", newImg); err == nil {
+	if _, err := downloadListedLinuxFixture(t, "https://example.com/hello-3.0.0.AppImage", "3.0.0", newImg); err == nil {
 		t.Fatal("a page-only AppImage downloaded an .AppImage")
 	}
 }
@@ -465,7 +458,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 
 	// Verified .deb installs via hardened pkexec staging copy.
 	debBytes := buildLinuxTestDeb(t, "hello", "1.2.0", debArchForRuntime())
-	debPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
+	debPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
 	if err != nil {
 		t.Fatalf("download verified deb: %v", err)
 	}
@@ -476,7 +469,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	// Verified .pkg.tar.gz installs via hardened pkexec staging copy.
 	useConfig(t, "1.1.0", archOrigin, driver.UpdateActionPackage)
 	archBytes := buildLinuxTestArchGz(t, "hello", "1.2.0-1", archNameForRuntime())
-	archPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.pkg.tar.gz", "1.2.0", archBytes)
+	archPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.pkg.tar.gz", "1.2.0", archBytes)
 	if err != nil {
 		t.Fatalf("download verified arch: %v", err)
 	}
@@ -498,7 +491,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	fakeCommand(t, bin, "pkexec", `echo "pkexec $@" >> '`+pkexecLog+`'; exec "$@"`)
 	for _, action := range []driver.UpdateAction{driver.UpdateActionNone, driver.UpdateActionPage} {
 		useConfig(t, "1.1.0", debOrigin, driver.UpdateActionPackage)
-		unmarked, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
+		unmarked, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
 		if err != nil {
 			t.Fatalf("download verified deb: %v", err)
 		}
@@ -518,7 +511,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	useConfig(t, "1.1.0", debOrigin, driver.UpdateActionPackage)
 
 	// TOCTOU swap during polkit authentication: fake pkexec mutates staged file right before exec "$@".
-	swappedDebPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
+	swappedDebPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
 	if err != nil {
 		t.Fatalf("download deb for swap test: %v", err)
 	}
@@ -532,7 +525,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 
 	// Refused polkit authentication (exit 126) fails the install.
 	fakeCommand(t, bin, "pkexec", "exit 126")
-	refusedDebPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
+	refusedDebPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +543,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	useConfig(t, "1.1.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target, Writable: true}, driver.UpdateActionReplace)
 
 	imgBytes := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "1.2.0")
-	swappedImgPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.AppImage", "1.2.0", imgBytes)
+	swappedImgPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.AppImage", "1.2.0", imgBytes)
 	if err != nil {
 		t.Fatalf("download AppImage for swap test: %v", err)
 	}
@@ -564,7 +557,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 		t.Fatalf("swapped AppImage modified target: %q, %v", data, err)
 	}
 
-	validImgPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.AppImage", "1.2.0", imgBytes)
+	validImgPath, err := downloadListedLinuxFixture(t, "https://example.com/hello-1.2.0.AppImage", "1.2.0", imgBytes)
 	if err != nil {
 		t.Fatalf("download verified AppImage: %v", err)
 	}

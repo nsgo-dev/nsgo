@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -93,11 +94,11 @@ func TestFind(t *testing.T) {
 	got := Find(context.Background(), c, driver.UpdateRequest{})
 	// An unsigned appcast offers the release's page alone, whether or not the app has a key.
 	want := driver.Update{App: "Hello", Current: "1.1", Version: "1.2", URL: "https://example.com/hello-1.2.deb", Managed: driver.UpdateManagedSelf}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Find = %+v, want %+v", got, want)
 	}
 	c.Key = "a2V5"
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); got != want {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); !reflect.DeepEqual(got, want) {
 		t.Errorf("Find of an unsigned appcast with a key = %+v, want %+v", got, want)
 	}
 	c.Key = ""
@@ -119,20 +120,14 @@ func TestFind(t *testing.T) {
 	}
 }
 
-func TestFindOffersOnlySignedPackages(t *testing.T) {
+// The appcast, which WinSparkle installs from, is read only for the newer version and its page: it names no package for the app to install itself.
+func TestFindOffersNoPackage(t *testing.T) {
 	signed := strings.Replace(feed, `sparkle:version="12"`, `sparkle:version="12" sparkle:edSignature="c2ln" sparkle:sha256="abc"`, 1)
 	serve(t, 200, signed)
-	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
+	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-windows_x64.xml", Key: "a2V5"}
 	got := Find(context.Background(), c, driver.UpdateRequest{})
-	want := driver.Update{App: "Hello", Current: "1.1", Version: "1.2", URL: "https://example.com/hello-1.2.deb",
-		Download: "https://example.com/hello-1.2.deb", Signature: "c2ln", SHA256: "abc", Key: "a2V5", Size: 10, Managed: driver.UpdateManagedSelf}
-	if got != want {
-		t.Errorf("Find = %+v, want %+v", got, want)
-	}
-	// Without a key to check it against, a signature is worth nothing.
-	c.Key = ""
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Download != "" || got.Version != "1.2" {
-		t.Errorf("Find without a key = %+v, want the page alone", got)
+	if got.Version != "1.2" || got.URL != "https://example.com/hello-1.2.deb" || got.Download != "" || got.SHA256 != "" {
+		t.Errorf("Find = %+v, want the version and its page alone", got)
 	}
 }
 
@@ -141,7 +136,7 @@ func TestFindInAppStore(t *testing.T) {
 	c := Config{App: "Hello", ID: "com.example.hello", Version: "1.9"}
 	got := FindInAppStore(context.Background(), c, "CN")
 	want := driver.Update{App: "Hello", Current: "1.9", Version: "2.0", URL: "https://apps.apple.com/cn/app/hello/id123", Managed: driver.UpdateManagedPage}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FindInAppStore = %+v, want %+v", got, want)
 	}
 	if u := (*asked)[0]; u != "https://itunes.apple.com/lookup?bundleId=com.example.hello&country=cn" {
@@ -220,7 +215,7 @@ func TestNotesText(t *testing.T) {
 	}
 }
 
-func TestParseAppcastItemsAndFindMatching(t *testing.T) {
+func TestParseAppcastItems(t *testing.T) {
 	multiFeed := `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -264,27 +259,6 @@ func TestParseAppcastItemsAndFindMatching(t *testing.T) {
 	}
 	if first, err := ParseAppcast([]byte(multiFeed)); err != nil || first != items[0] {
 		t.Fatalf("ParseAppcast = %+v, %v; want first item %+v", first, err, items[0])
-	}
-	serve(t, 200, multiFeed)
-	cfg := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
-
-	arch := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(it Item) bool {
-		return LinuxPackageFormat(it.Download) == LinuxPackageArch
-	})
-	if arch.Download != "https://example.com/hello-1.2-linux-x64.pkg.tar.gz" || arch.Signature != "sig-arch" || arch.SHA256 != "sha-arch" || arch.Size != 200 {
-		t.Fatalf("arch match = %+v", arch)
-	}
-
-	appImg := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(it Item) bool {
-		return LinuxPackageFormat(it.Download) == LinuxPackageAppImage
-	})
-	if appImg.Download != "https://example.com/hello-1.2-linux-x64.AppImage" || appImg.Signature != "sig-appimage" || appImg.Size != 300 {
-		t.Fatalf("appimage match = %+v", appImg)
-	}
-
-	unmanaged := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(Item) bool { return false })
-	if unmanaged.Version != "1.2" || unmanaged.URL != "https://example.com/releases/1.2" || unmanaged.Download != "" {
-		t.Fatalf("unmanaged match = %+v, want release page without download", unmanaged)
 	}
 }
 

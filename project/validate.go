@@ -1312,8 +1312,14 @@ func (c *Config) validateUpdates() error {
 			return fmt.Errorf("updates: interval %q is not a duration of at least an hour, such as 6h", u.Interval)
 		}
 	}
+	for _, m := range u.Mirrors {
+		f, err := url.Parse(m)
+		if err != nil || f.Scheme != "https" || f.Host == "" || f.User != nil || strings.ContainsAny(m, "'\" \t\r\n") {
+			return fmt.Errorf("updates: mirrors: %q is not an https URL prefix, such as https://mirror.example/", m)
+		}
+	}
 	if u.Key == "" {
-		if u.Channel == "" && (u.Feed != "" || u.Automatic != nil || u.AutomaticDownloads || u.Interval != "") {
+		if u.Channel == "" && (u.Feed != "" || len(u.Mirrors) > 0 || u.Automatic != nil || u.AutomaticDownloads || u.Interval != "") {
 			return errors.New("updates: key holds no public key; make one with nsgo keygen, or set channel to store")
 		}
 		return nil

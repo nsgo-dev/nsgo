@@ -2,11 +2,9 @@ package updatedownload
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,13 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // VerifyPackage, when set by the platform backend (Linux), inspects embedded
-// package metadata from the signature-verified open file descriptor before the
+// package metadata from the digest-verified open file descriptor before the
 // staged download is committed.
 var VerifyPackage func(f *os.File, update driver.Update) error
 
@@ -63,16 +62,19 @@ func recordVerified(path string, v Verified) {
 	verifiedFiles[filepath.Clean(path)] = v
 }
 
+// partMeta is what a partial download keeps of the answer it came from: the source that served it and that source's validators, which only a request to the same source sends.
 type partMeta struct {
+	Source       string `json:"source,omitempty"`
 	ETag         string `json:"etag,omitempty"`
 	LastModified string `json:"last_modified,omitempty"`
 }
 
-func metaFromHeader(h imageload.Header) partMeta {
+func metaFromHeader(source string, h imageload.Header) partMeta {
 	if h == nil {
-		return partMeta{}
+		return partMeta{Source: source}
 	}
 	return partMeta{
+		Source:       source,
 		ETag:         strings.TrimSpace(h.Get("ETag")),
 		LastModified: strings.TrimSpace(h.Get("Last-Modified")),
 	}
@@ -110,28 +112,45 @@ func (m partMeta) compatibleWith(h imageload.Header) bool {
 	return true
 }
 
-// Download streams an appcast package over HTTPS (rejecting HTTPS-to-HTTP
-// redirects) to a partial file in dir, resuming with HTTP Range and If-Range
-// when a partial file from an interrupted attempt for the same update already
-// exists. It verifies size, SHA-256, Ed25519 signature, and any platform
-// package metadata directly from the staged file before atomically renaming it
-// to an unpredictable filename in dir. Unverified, rejected, or empty files are
-// removed; non-empty partial files from interrupted transfers are retained in
-// caller-supplied directories so retries resume instead of starting from zero.
+// SourceStall is how long a source may send no bytes before Download leaves it for the next one; the last source is left to the caller's context.
+var SourceStall = 30 * time.Second
+
+// Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP
+// redirects) to a partial file in dir from each of its sources in turn
+// (update.Sources, else update.Download), until one serves it. A source that
+// fails, answers with an error or stalls for SourceStall leaves what it sent
+// for the next to resume with HTTP Range, and a source resumes its own bytes
+// with If-Range too; the final SHA-256 decides, so a mismatch discards the
+// file and starts again from the same source. It verifies size, SHA-256 and
+// any platform package metadata directly from the staged file before
+// atomically renaming it to an unpredictable filename in dir. Unverified,
+// rejected, or empty files are removed; non-empty partial files from
+// interrupted transfers are retained in caller-supplied directories so
+// retries resume instead of starting from zero.
 func Download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress)) (string, error) {
 	if update.Version == "" || update.Download == "" {
 		return "", errors.New("updater: update has no downloadable package")
 	}
-	startURL, err := imageload.ParseHTTPSURL(update.Download, false)
-	if err != nil {
-		return "", fmt.Errorf("updater: %w", err)
+	if update.Size <= 0 {
+		return "", errors.New("updater: update package has no size")
 	}
-	if imageload.HTTPToFileNoRedirect == nil && imageload.HTTPToFile == nil && imageload.HTTPNoRedirect == nil && imageload.HTTP == nil {
-		return "", errors.New("updater: no platform HTTP client")
-	}
-	key, sig, err := decodeSignature(update)
-	if err != nil {
+	if _, err := normalizeSHA256(update.SHA256); err != nil {
 		return "", err
+	}
+	sources := update.Sources
+	if len(sources) == 0 {
+		sources = []string{update.Download}
+	}
+	urls := make([]*url.URL, 0, len(sources))
+	for _, source := range sources {
+		u, err := imageload.ParseHTTPSURL(source, false)
+		if err != nil {
+			return "", fmt.Errorf("updater: %w", err)
+		}
+		urls = append(urls, u)
+	}
+	if driver.UpdateHTTP() == nil && imageload.HTTPToFileNoRedirect == nil && imageload.HTTPToFile == nil && imageload.HTTPNoRedirect == nil && imageload.HTTP == nil {
+		return "", errors.New("updater: no platform HTTP client")
 	}
 	dir, createdTempDir, err := prepareStagingDir(dir)
 	if err != nil {
@@ -148,7 +167,7 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	pruneOtherParts(dir, partBase)
 
 	report := func(loaded, total int64) {
-		if total <= 0 && update.Size > 0 {
+		if total <= 0 {
 			total = update.Size
 		}
 		if progress != nil {
@@ -157,14 +176,14 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	}
 
 	existing := readPartSize(partName)
-	if update.Size > 0 && existing > update.Size {
+	if existing > update.Size {
 		removePart(partName, metaName)
 		existing = 0
 	}
-	if update.Size > 0 && existing == update.Size {
-		if verified, err := verifyFile(partName, update, key, sig); err == nil {
+	if existing == update.Size {
+		if verified, err := verifyFile(partName, update); err == nil {
 			report(existing, existing)
-			dst, err := commitVerified(dir, startURL.Path, partName, metaName, verified)
+			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
 			if err != nil {
 				return "", err
 			}
@@ -172,44 +191,79 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 			return dst, nil
 		}
 		removePart(partName, metaName)
-		existing = 0
 	}
 
-	resumed, err := fetchToFile(ctx, startURL, dir, partName, metaName, existing, update.Size, report)
-	if err != nil {
-		if createdTempDir || readPartSize(partName) == 0 {
-			removePart(partName, metaName)
-		}
-		return "", err
-	}
-	verified, err := verifyFile(partName, update, key, sig)
-	if err != nil {
-		removePart(partName, metaName)
-		if !resumed {
-			return "", err
-		}
-		// Resumed bytes failed cryptographic verification (for example the
-		// server replaced the file without changing validators or the .part
-		// file was corrupted on disk): retry once cleanly from byte 0.
-		if _, ferr := fetchFullToFile(ctx, startURL, partName, metaName, report); ferr != nil {
-			if createdTempDir || readPartSize(partName) == 0 {
+	var errs []error
+	for i, source := range urls {
+		verified, err := downloadFrom(ctx, source, i == len(urls)-1, dir, partName, metaName, update, report)
+		if err == nil {
+			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
+			if err != nil {
 				removePart(partName, metaName)
+				return "", err
 			}
-			return "", ferr
+			committed = true
+			return dst, nil
 		}
-		verified, err = verifyFile(partName, update, key, sig)
-		if err != nil {
-			removePart(partName, metaName)
-			return "", err
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	dst, err := commitVerified(dir, startURL.Path, partName, metaName, verified)
+	if createdTempDir || readPartSize(partName) == 0 {
+		removePart(partName, metaName)
+	}
+	return "", errors.Join(errs...)
+}
+
+// downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends nothing for SourceStall is left. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
+func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName, metaName string, update driver.Update, report imageload.Progress) (Verified, error) {
+	if !last {
+		var stop func()
+		ctx, report, stop = stallGuard(ctx, report)
+		defer stop()
+	}
+	existing := readPartSize(partName)
+	if existing >= update.Size {
+		removePart(partName, metaName)
+		existing = 0
+	}
+	resumed, err := fetchToFile(ctx, source, dir, partName, metaName, existing, update.Size, report)
+	if err != nil {
+		return Verified{}, err
+	}
+	verified, err := verifyFile(partName, update)
+	if err == nil {
+		return verified, nil
+	}
+	removePart(partName, metaName)
+	if !resumed {
+		return Verified{}, err
+	}
+	// Resumed bytes failed verification, as bytes another source or another version of the file sent would: read the whole package again.
+	if _, err := fetchFullToFile(ctx, source, partName, metaName, report); err != nil {
+		return Verified{}, err
+	}
+	verified, err = verifyFile(partName, update)
 	if err != nil {
 		removePart(partName, metaName)
-		return "", err
+		return Verified{}, err
 	}
-	committed = true
-	return dst, nil
+	return verified, nil
+}
+
+// stallGuard cancels ctx's child once report has not been called for SourceStall.
+func stallGuard(ctx context.Context, report imageload.Progress) (context.Context, imageload.Progress, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	stalled := errors.New("updater: the source sent nothing for " + SourceStall.String())
+	timer := time.AfterFunc(SourceStall, func() { cancel(stalled) })
+	guarded := func(loaded, total int64) {
+		timer.Reset(SourceStall)
+		if report != nil {
+			report(loaded, total)
+		}
+	}
+	return ctx, guarded, func() { timer.Stop(); cancel(nil) }
 }
 
 func commitVerified(dir, urlPath, partName, metaName string, verified Verified) (string, error) {
@@ -225,6 +279,7 @@ func commitVerified(dir, urlPath, partName, metaName string, verified Verified) 
 	return dst, nil
 }
 
+// partPaths names the partial download of update after its origin URL, version and digest, which every source it is read from shares.
 func partPaths(dir string, update driver.Update) (base, partPath, metaPath string) {
 	h := sha256.New()
 	_, _ = io.WriteString(h, update.Download)
@@ -232,8 +287,6 @@ func partPaths(dir string, update driver.Update) (base, partPath, metaPath strin
 	_, _ = io.WriteString(h, update.Version)
 	_, _ = h.Write([]byte{0})
 	_, _ = io.WriteString(h, strings.ToLower(strings.TrimSpace(update.SHA256)))
-	_, _ = h.Write([]byte{0})
-	_, _ = io.WriteString(h, update.Signature)
 	base = ".nsgo-update-" + hex.EncodeToString(h.Sum(nil)[:16])
 	return base, filepath.Join(dir, base+".part"), filepath.Join(dir, base+".meta")
 }
@@ -293,7 +346,7 @@ func readPartMeta(metaName string) partMeta {
 }
 
 func writePartMeta(metaName string, m partMeta) {
-	if m.ETag == "" && m.LastModified == "" {
+	if m.Source == "" && m.ETag == "" && m.LastModified == "" {
 		return
 	}
 	data, err := json.Marshal(m)
@@ -311,6 +364,9 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 		var r *imageload.Response
 		var e error
 		switch {
+		case driver.UpdateHTTP() != nil:
+			wroteToFile = true
+			r, e = getToFile(ctx, driver.UpdateHTTP(), cur.String(), headers, dst, report)
 		case imageload.HTTPToFileNoRedirect != nil:
 			wroteToFile = true
 			r, e = imageload.HTTPToFileNoRedirect(ctx, cur.String(), headers, dst, report)
@@ -338,7 +394,12 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		return fetchFullToFile(ctx, startURL, partName, metaName, report)
 	}
 
+	source := startURL.String()
 	meta := readPartMeta(metaName)
+	if meta.Source != source {
+		// Another source's validators say nothing of this one's file: the final SHA-256 decides instead.
+		meta = partMeta{}
+	}
 	headers := imageload.Header{"Cache-Control": {"no-cache"}}
 	headers.Set("Range", fmt.Sprintf("bytes=%d-", existing))
 	if validator := meta.ifRange(); validator != "" {
@@ -384,14 +445,14 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 				if ok && start == existing && (expectedTotal <= 0 || total <= 0 || total == expectedTotal) && meta.compatibleWith(resp.Header) {
 					if n := readPartSize(chunkName); n > 0 && n <= end-start+1 {
 						if appendErr := appendFile(partName, chunkName); appendErr == nil {
-							writePartMeta(metaName, metaFromHeader(resp.Header))
+							writePartMeta(metaName, metaFromHeader(source, resp.Header))
 						}
 					}
 				}
 			case 200:
 				if readPartSize(chunkName) > 0 {
 					if renameErr := os.Rename(chunkName, partName); renameErr == nil {
-						writePartMeta(metaName, metaFromHeader(resp.Header))
+						writePartMeta(metaName, metaFromHeader(source, resp.Header))
 					}
 				}
 			}
@@ -424,7 +485,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 				return false, fmt.Errorf("updater: append download: %w", err)
 			}
 		}
-		writePartMeta(metaName, metaFromHeader(resp.Header))
+		writePartMeta(metaName, metaFromHeader(source, resp.Header))
 		if report != nil {
 			finalTotal := total
 			if finalTotal <= 0 {
@@ -444,7 +505,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 				return false, fmt.Errorf("updater: stage download: %w", err)
 			}
 		}
-		writePartMeta(metaName, metaFromHeader(resp.Header))
+		writePartMeta(metaName, metaFromHeader(source, resp.Header))
 		return false, nil
 
 	case 416:
@@ -460,12 +521,13 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 }
 
 func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName string, report imageload.Progress) (bool, error) {
+	source := startURL.String()
 	headers := imageload.Header{"Cache-Control": {"no-cache"}}
 	resp, wroteToFile, err := doFetch(ctx, startURL, headers, partName, report)
 	if err != nil {
 		if readPartSize(partName) > 0 {
 			if resp != nil {
-				writePartMeta(metaName, metaFromHeader(resp.Header))
+				writePartMeta(metaName, metaFromHeader(source, resp.Header))
 			}
 		} else {
 			removePart(partName, metaName)
@@ -482,7 +544,7 @@ func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName 
 			return false, fmt.Errorf("updater: stage download: %w", err)
 		}
 	}
-	writePartMeta(metaName, metaFromHeader(resp.Header))
+	writePartMeta(metaName, metaFromHeader(source, resp.Header))
 	return false, nil
 }
 
@@ -583,22 +645,21 @@ func unpredictableStagedPath(dir, urlPath string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-func decodeSignature(update driver.Update) (ed25519.PublicKey, []byte, error) {
-	if update.Signature == "" || update.Key == "" {
-		return nil, nil, errors.New("updater: update package is not signed with the app's key")
+// normalizeSHA256 is digest in lowercase hex, or an error when it is no SHA-256.
+func normalizeSHA256(digest string) (string, error) {
+	digest = strings.ToLower(strings.TrimSpace(digest))
+	if _, err := hex.DecodeString(digest); err != nil || len(digest) != sha256.Size*2 {
+		return "", errors.New("updater: update package has no valid SHA-256 digest")
 	}
-	key, err := base64.StdEncoding.DecodeString(update.Key)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil, nil, errors.New("updater: update key is not an Ed25519 public key")
-	}
-	sig, err := base64.StdEncoding.DecodeString(update.Signature)
-	if err != nil || len(sig) != ed25519.SignatureSize {
-		return nil, nil, errors.New("updater: update signature is invalid")
-	}
-	return ed25519.PublicKey(key), sig, nil
+	return digest, nil
 }
 
-func verifyFile(path string, update driver.Update, key ed25519.PublicKey, sig []byte) (Verified, error) {
+// verifyFile checks the file at path against the size and SHA-256 the verified release manifest lists for update, then the platform's package metadata (VerifyPackage).
+func verifyFile(path string, update driver.Update) (Verified, error) {
+	want, err := normalizeSHA256(update.SHA256)
+	if err != nil {
+		return Verified{}, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return Verified{}, fmt.Errorf("updater: open staged download: %w", err)
@@ -612,25 +673,16 @@ func verifyFile(path string, update driver.Update, key ed25519.PublicKey, sig []
 		return Verified{}, errors.New("updater: staged download is not a regular file")
 	}
 	size := info.Size()
-	if update.Size > 0 && size != update.Size {
+	if size != update.Size {
 		return Verified{}, fmt.Errorf("updater: download size %d, want %d", size, update.Size)
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return Verified{}, fmt.Errorf("updater: hash download: %w", err)
 	}
-	gotSHA256 := fmt.Sprintf("%x", h.Sum(nil))
-	if want := strings.ToLower(strings.TrimSpace(update.SHA256)); want != "" {
-		if subtle.ConstantTimeCompare([]byte(gotSHA256), []byte(want)) != 1 {
-			return Verified{}, fmt.Errorf("updater: SHA-256 mismatch: got %s, want %s", gotSHA256, update.SHA256)
-		}
-	}
-	ok, err := verifyEd25519File(f, size, key, sig)
-	if err != nil {
-		return Verified{}, fmt.Errorf("updater: verify download: %w", err)
-	}
-	if !ok {
-		return Verified{}, errors.New("updater: update signature is invalid")
+	got := hex.EncodeToString(h.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+		return Verified{}, fmt.Errorf("updater: SHA-256 mismatch: got %s, want %s", got, want)
 	}
 	if VerifyPackage != nil {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -640,5 +692,5 @@ func verifyFile(path string, update driver.Update, key ed25519.PublicKey, sig []
 			return Verified{}, err
 		}
 	}
-	return Verified{SHA256: gotSHA256, Size: size}, nil
+	return Verified{SHA256: got, Size: size}, nil
 }
