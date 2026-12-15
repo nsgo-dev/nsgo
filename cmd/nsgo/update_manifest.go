@@ -148,14 +148,17 @@ func readManifest(path string) (*updatemanifest.File, error) {
 }
 
 // releasePackages lists the update packages of target in the releases
-// directory, in the appcasts' order.
+// directory, in the appcasts' order, then a Windows target's portable executable.
 func (p *project) releasePackages(target string) ([]updatemanifest.Package, error) {
-	system, _, _ := strings.Cut(target, "_")
+	system, arch, _ := strings.Cut(target, "_")
 	var pkgs []updatemanifest.Package
 	for _, name := range p.updateInstallers(target) {
 		kind, ok := packageKind(system, name)
 		if !ok {
 			continue
+		}
+		if system == "windows" && name == windowsPortableName(p, arch) {
+			kind = updatemanifest.Exe
 		}
 		pkg, err := manifestPackage(filepath.Join(p.releaseDir(), name), url.PathEscape(name), kind)
 		if errors.Is(err, os.ErrNotExist) {

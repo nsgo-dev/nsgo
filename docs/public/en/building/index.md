@@ -25,6 +25,7 @@ Everything goes in `dist/releases`:
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | [Installers](installers.md) for macOS, Windows and Linux |
 | `*.AppImage.zsync` | Delta update controls for AppImageUpdate and compatible launchers |
+| `*-windows-<arch>.exe` | With `windows.portable`, the Windows executable alone, which [updates itself](publishing.md#windows-copies) where the user puts it |
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | The iOS, tvOS, watchOS and Android packages, for the stores or devices |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` and `flatpak/` | A `store` build's [store packages](stores.md) |
 | `install.sh`, `install.ps1` | Scripts installing the app from [GitHub releases](publishing.md#publish-on-github) |

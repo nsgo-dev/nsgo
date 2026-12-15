@@ -15,7 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-// Set by the nsgo tool with -ldflags -X: updateFeed is this target's appcast, updateKey the public Ed25519 key its downloads are signed with, updateAutomatic "1" when the app checks on its own, updateAutomaticDownloads "1" when it downloads what a check in the background finds and installs it as it quits, and updateInterval the seconds between automatic checks, "" for a day; updateManifest is the release manifest Linux and Android read, updateManifestKey nsgo.yaml's updates.key it is signed with, updateTarget the target whose packages it lists for this build, and updateMirrors nsgo.yaml's updates.mirrors, separated by spaces. The app's runtime configuration (updater.Configure) takes precedence over each.
+// Set by the nsgo tool with -ldflags -X: updateFeed is this target's appcast, updateKey the public Ed25519 key its downloads are signed with, updateAutomatic "1" when the app checks on its own, updateAutomaticDownloads "1" when it downloads what a check in the background finds and installs it as it quits, and updateInterval the seconds between automatic checks, "" for a day; updateManifest is the release manifest Linux, Windows and Android read, updateManifestKey nsgo.yaml's updates.key it is signed with, updateTarget the target whose packages it lists for this build, and updateMirrors nsgo.yaml's updates.mirrors, separated by spaces. The app's runtime configuration (updater.Configure) takes precedence over each.
 var updateFeed, updateKey, updateAutomatic, updateAutomaticDownloads, updateChannel, updateInterval = "", "", "", "", "", ""
 var updateManifest, updateManifestKey, updateTarget, updateMirrors = "", "", "", ""
 

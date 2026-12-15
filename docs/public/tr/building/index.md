@@ -25,6 +25,7 @@ Her şey `dist/releases` içine gider:
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | macOS, Windows ve Linux için [yükleyiciler](installers.md) |
 | `*.AppImage.zsync` | AppImageUpdate ve uyumlu başlatıcılar için delta güncelleme denetimleri |
+| `*-windows-<arch>.exe` | `windows.portable` ile, kullanıcının koyduğu yerde [kendini güncelleyen](publishing.md#windows-kopyaları) tek başına Windows yürütülebilir dosyası |
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Mağazalar veya cihazlar için iOS, tvOS, watchOS ve Android paketleri |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` ve `flatpak/` | Bir `store` derlemesinin [mağaza paketleri](stores.md) |
 | `install.sh`, `install.ps1` | Uygulamayı [GitHub sürümlerinden](publishing.md#githubda-yayınlamak) kuran betikler |

@@ -230,6 +230,30 @@ func RemoveDroppedFiles(destination string, previous InstalledRecord, current Ma
 	return first
 }
 
+// legacyUpdater is the updater DLL NSGo's earlier direct builds put beside the app, WinSparkle's, which the app now updates itself without.
+const legacyUpdater = "WinSparkle.dll"
+
+// RemoveLegacyUpdater removes WinSparkle.dll from destination, an installation this setup upgrades, unless current carries it still: an install whose record lists it loses it with RemoveDroppedFiles, and this removes it too from one with no record, as an NSIS installer or a copy moved here left.
+func RemoveLegacyUpdater(destination string, current Manifest) error {
+	for _, name := range current.Files {
+		if strings.EqualFold(name, legacyUpdater) {
+			return nil
+		}
+	}
+	root, err := os.OpenRoot(destination)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(legacyUpdater); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // RemoveFiles removes manifest files and empty directories, never recursively. The uninstaller runs from a temporary copy, so its installed image can go too.
 func RemoveFiles(destination string, m Manifest, keepUninstaller bool) error {
 	return RemoveInstalled(destination, m, InstalledRecord{}, keepUninstaller)

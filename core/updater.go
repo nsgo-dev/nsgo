@@ -77,6 +77,8 @@ const (
 	UpdaterOriginBinary = driver.UpdateOriginBinary
 	// UpdaterOriginPackage is the core's part of updater.OriginPackage.
 	UpdaterOriginPackage = driver.UpdateOriginPackage
+	// UpdaterOriginPortable is the core's part of updater.OriginPortable.
+	UpdaterOriginPortable = driver.UpdateOriginPortable
 )
 
 // UpdaterAction is the core's part of updater.Action.
@@ -119,12 +121,15 @@ func UpdaterActionFor(o UpdaterOrigin) UpdaterAction {
 // DefaultUpdaterPolicy is the core's part of updater.DefaultPolicy.
 func DefaultUpdaterPolicy(o UpdaterOrigin) UpdaterAction {
 	switch {
-	case o.Kind == UpdaterOriginAppImage && o.Writable:
+	case (o.Kind == UpdaterOriginAppImage || o.Kind == UpdaterOriginPortable) && o.Writable:
 		return UpdaterActionReplace
-	case o.Kind == UpdaterOriginAppImage, o.Kind == UpdaterOriginBinary:
+	case o.Kind == UpdaterOriginAppImage, o.Kind == UpdaterOriginPortable, o.Kind == UpdaterOriginBinary:
 		return UpdaterActionPage
 	case o.Kind == UpdaterOriginPackage && o.Direct && o.Can(UpdaterActionPackage):
 		return UpdaterActionPackage
+	case o.Kind == UpdaterOriginPackage && o.Manager == driver.SetupManager:
+		// NSGo's setup installed it where the app may not write, which the setup cannot update.
+		return UpdaterActionPage
 	default:
 		return UpdaterActionNone
 	}
@@ -146,7 +151,7 @@ func SetUpdaterChannel(cx *Scope, name string) {
 }
 
 // ClearUpdaterAvailable is the core's part of updater.SetChannel where the
-// updater keeps its own schedule (Linux and Android): it clears Available and
+// updater keeps its own schedule (Linux, Windows and Android): it clears Available and
 // Notes so switching channels does not keep showing the previous channel's
 // pending update.
 func ClearUpdaterAvailable(cx *Scope) {

@@ -925,7 +925,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	var client rect
 	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
 	size := w.point(client.Right, client.Bottom)
-	prepareWinSparkle(opts.Updates, hwnd)
+	prepareUpdates(opts.Updates, hwnd)
 	w.startEngine(app, opts, driver.Size{Width: size.X, Height: size.Y})
 	// Shown once its first batch is applied (presentFirst), so Windows does not reveal an unpainted window before the app's title bar, menu bar and first views arrive.
 	w.showFirst.arm(opts.Hidden)
@@ -955,8 +955,8 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 		}
 	}
 	if opts.test == nil {
-		// Language waits for the app's mount, so WinSparkle starts in the language the app shows.
-		startWinSparkle(opts.Updates, w, w.engine.Language)
+		// Language waits for the app's mount, so WinSparkle, where it updates the app, starts in the language the app shows.
+		startUpdates(opts.Updates, w, w.engine.Language)
 	}
 
 	return w, end
@@ -990,7 +990,7 @@ func (w *window) endMessages() {
 	}
 	w.closeEngine()
 	unwatchFrontmost()
-	stopWinSparkle()
+	stopUpdates()
 	if fn, ok := winNotifyStop.Get(); ok {
 		fn()
 	}
@@ -1167,7 +1167,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	eopts := engine.Options{
 		ReadAsset:         imageload.ReadAsset,
 		ReadAssetProgress: imageload.ReadAssetProgress,
-		Updater:           winSparkleStatus(),
+		Updater:           updaterStatus(),
 		Size:              size,
 		Environment:       w.env,
 		NetworkWatcher:    networkWatcher{},
@@ -1867,7 +1867,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			if it.UpdatePreference() != nil {
 				w.setUpdatePreference(it.UpdatePreference())
 			} else {
-				w.checkForUpdates(it.On, it.Count)
+				w.checkForUpdates(it.On, it.Count, updates.RequestOf(it))
 			}
 			continue
 		case driver.ItemPointerLock:
@@ -1891,7 +1891,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 			continue
 		case driver.ItemInstallPackage:
-			w.engine.Dispatch(driver.NoPackageInstaller(it.Count))
+			w.installPackage(it.Count, it.Open().Path)
 			continue
 		case driver.ItemQuickLook:
 			if fn, ok := winQuickLooks.Get(); ok {
@@ -3954,7 +3954,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	if w.primary {
 		unwatchFrontmost()
-		stopWinSparkle()
+		stopUpdates()
 		if fn, ok := winNotifyStop.Get(); ok {
 			fn()
 		}

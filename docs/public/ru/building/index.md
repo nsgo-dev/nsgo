@@ -25,6 +25,7 @@ nsgo build
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | [Установщики](installers.md) для macOS, Windows и Linux |
 | `*.AppImage.zsync` | Файлы дельта-обновлений для AppImageUpdate и совместимых лаунчеров |
+| `*-windows-<arch>.exe` | С `windows.portable` — отдельный исполняемый файл Windows, который [обновляется сам](publishing.md#копии-в-windows) там, куда его положил пользователь |
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Пакеты для iOS, tvOS, watchOS и Android, для магазинов или устройств |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` и `flatpak/` | [Пакеты для магазинов](stores.md) из сборки `store` |
 | `install.sh`, `install.ps1` | Скрипты, устанавливающие приложение из [выпусков GitHub](publishing.md#публикация-на-github) |

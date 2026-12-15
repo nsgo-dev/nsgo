@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -139,6 +140,7 @@ func Run(m Manifest) int {
 			}
 			return err
 		}
+		awaitUpdatingApp()
 		payload, closer, err := OpenPayload(self)
 		if err != nil {
 			return err
@@ -179,6 +181,9 @@ func Run(m Manifest) int {
 				if err := RemoveDroppedFiles(dir, previousRecord, m); err != nil {
 					return err
 				}
+			}
+			if err := RemoveLegacyUpdater(dir, m); err != nil {
+				return err
 			}
 			if err := registerDeclarations(m, dir); err != nil {
 				return err
@@ -245,6 +250,24 @@ func startInstalledApp(dir, exe string, allowForeground bool) error {
 	}
 	command.Process.Release()
 	return nil
+}
+
+// restartAfter names the app's process that started this setup to update itself as it exits, which waits for it before closing the app's processes, as the app's own restart does (internal/restart).
+const restartAfter = "NSGO_RESTART_AFTER"
+
+// awaitUpdatingApp waits, at most 10 seconds, for the app that started this setup to update itself to exit, so it finishes quitting rather than being ended.
+func awaitUpdatingApp() {
+	pid, err := strconv.ParseUint(os.Getenv(restartAfter), 10, 32)
+	os.Unsetenv(restartAfter)
+	if err != nil {
+		return
+	}
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer syscall.CloseHandle(h)
+	syscall.WaitForSingleObject(h, 10_000)
 }
 
 func stopApp(m Manifest, dir string, w dialogWords, silent bool) error {

@@ -10,9 +10,19 @@ import (
 )
 
 func run(root engine.App, app func(*core.Scope), o Options) {
+	updates := updateConfig()
+	if updates.OwnUpdater() {
+		// WinSparkle keeps a schedule of its own; the updater in Go does not.
+		updates = windows.ResolveUpdates(updates, core.UpdaterActionFor)
+		root, app = withUpdateChecks(root, app, updates, false)
+	}
 	root, app = hiddenMain(root, app, o)
 	windows.Run(rootOf(root, app), windows.Options{Title: name, Width: o.Width, Height: o.Height, Frame: o.Frame, Hidden: app != nil, PlatformMain: app == nil, MainHidden: o.Hidden, ID: id,
 		Components: o.Components, Material: o.Material, Constraints: o.Constraints, Fonts: o.Fonts, Appearance: o.Appearance, Perf: o.Monitor,
 		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, ExcludeFromCapture: o.ExcludeFromCapture, Maximized: o.Maximized, TitleBar: o.TitleBar, TitleBarHeight: o.TitleBarHeight,
-		Updates: updateConfig(), RegisterToast: launch.registerToast, UnregisterToast: launch.unregisterToast, DockTask: launch.dockTask, LaunchedAtLogin: launch.launchedAtLogin, InstanceKey: o.InstanceKey, LaunchFiles: o.LaunchFiles, SkipSingleInstance: dev.Build, StrictSingleInstance: strictInstance()})
+		Updates: updates, RegisterToast: launch.registerToast, UnregisterToast: launch.unregisterToast, DockTask: launch.dockTask, LaunchedAtLogin: launch.launchedAtLogin, InstanceKey: o.InstanceKey, LaunchFiles: o.LaunchFiles, SkipSingleInstance: dev.Build, StrictSingleInstance: strictInstance()})
+	if !core.Restarting() {
+		// A restart runs a staged setup with /RELAUNCH itself.
+		windows.RunStagedSetup()
+	}
 }

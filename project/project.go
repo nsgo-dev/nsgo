@@ -816,7 +816,9 @@ type WindowsConfig struct {
 	InstallerIcon   string `yaml:"installer_icon"`
 	UninstallerIcon string `yaml:"uninstaller_icon"`
 	// BeforeUninstall are the arguments the uninstaller runs the installed app with before it removes anything, such as [--restore].
-	BeforeUninstall    []string           `yaml:"before_uninstall"`
+	BeforeUninstall []string `yaml:"before_uninstall"`
+	// Portable has a direct build also release the app's executable alone, which a copy run where the user put it updates itself from (windows.portable).
+	Portable           bool               `yaml:"portable"`
 	DeviceCapabilities []string           `yaml:"device_capabilities"`
 	Store              WindowsStoreConfig `yaml:"store"`
 }

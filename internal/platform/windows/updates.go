@@ -295,7 +295,7 @@ func notifyWinSparkle(found bool) {
 	})
 }
 
-func (w *window) setUpdatePreference(p *driver.UpdatePreference) {
+func (w *window) setWinSparklePreference(p *driver.UpdatePreference) {
 	if p.AutomaticChecks != nil && winSparkle != nil {
 		on := uintptr(0)
 		if *p.AutomaticChecks {
@@ -315,7 +315,7 @@ func (w *window) setUpdatePreference(p *driver.UpdatePreference) {
 	reportWinSparkle()
 }
 
-func (w *window) checkForUpdates(background bool, id uint32) {
+func (w *window) checkWinSparkle(background bool, id uint32) {
 	state := winSparkleStatus()
 	update := driver.Update{App: winUpdateConfig.App, Current: winUpdateConfig.Version, Managed: state.Managed, Store: state.Store, Err: winUpdateFailure}
 	ev := driver.Event{Kind: driver.EventUpdate, Count: id, Data: &update, Finished: winSparkle != nil}

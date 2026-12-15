@@ -25,6 +25,7 @@ nsgo build
 | --- | --- |
 | `*.dmg`、`*-setup.exe`、`*.deb`、`*.pkg.tar.gz`、`*.AppImage` | macOS、Windows 和 Linux 的[安装程序](installers.md) |
 | `*.AppImage.zsync` | AppImageUpdate 和兼容启动器使用的差量更新控制文件 |
+| `*-windows-<arch>.exe` | 设置 `windows.portable` 时单独发布的 Windows 可执行文件，在用户放置的位置[自行更新](publishing.md#windows-上的副本) |
 | `*-ios.ipa`、`*-tvos.ipa`、`*-watchos.ipa`、`*.apk` | iOS、tvOS、watchOS 和 Android 的包，用于商店或设备 |
 | `*.pkg`、`*.msix`、`*.aab`、`*.flatpak`、`*.tar.gz` 和 `flatpak/` | `store` 构建的[商店包](stores.md) |
 | `install.sh`、`install.ps1` | 从 [GitHub Releases](publishing.md#发布到-github) 安装应用的脚本 |

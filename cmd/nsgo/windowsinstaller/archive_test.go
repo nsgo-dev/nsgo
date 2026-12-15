@@ -317,3 +317,37 @@ func TestMultiStringRoundTrip(t *testing.T) {
 		t.Fatal("accepted NUL byte in multi-string")
 	}
 }
+
+// An upgrade removes the WinSparkle.dll an earlier direct build left beside the app, even from an installation with no record of it, unless this version carries it still; the user's other files stay.
+func TestUpgradeRemovesTheLegacyUpdater(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"App.exe", "WinSparkle.dll", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	carrying := testManifest()
+	carrying.Files = append(carrying.Files, "winsparkle.dll")
+	if err := RemoveLegacyUpdater(dir, carrying); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "WinSparkle.dll")); err != nil {
+		t.Fatalf("a version carrying WinSparkle.dll lost it: %v", err)
+	}
+	for range 2 {
+		if err := RemoveLegacyUpdater(dir, testManifest()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"App.exe", "notes.txt"}) {
+		t.Fatalf("left %v", names)
+	}
+	if err := RemoveLegacyUpdater(filepath.Join(dir, "missing"), testManifest()); err != nil {
+		t.Fatal(err)
+	}
+}

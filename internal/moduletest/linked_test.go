@@ -58,8 +58,9 @@ var unlinked = map[string][]string{
 		"image/png", "image/jpeg", "image/gif", "golang.org/x/image/webp",
 		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
 	},
+	// Windows, like Linux and Android, verifies the release manifest's signatures in Go, so it links crypto/ed25519.
 	"windows": {
-		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3", "crypto/ed25519",
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3",
 		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
 	},
 	"linux": {

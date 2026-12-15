@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,31 @@ import (
 // windowsSetupName is the installer's release file name.
 func windowsSetupName(p *project, arch string) string {
 	return p.releaseName("windows_"+arch, "-setup.exe")
+}
+
+// windowsPortableName is the release file name of the app's executable alone, which windows.portable releases.
+func windowsPortableName(p *project, arch string) string {
+	return p.releaseName("windows_"+arch, ".exe")
+}
+
+// releaseWindowsPortable copies the app's executable from dir, its package, into the releases directory as windowsPortableName, for a copy run where the user put it to update itself from. The package must be the executable alone: a portable copy has nothing beside it. Its license notices are inside it (buildOverlayWith), and WinSparkle.dll, which an app that updates itself in Go never loads, stays behind.
+func releaseWindowsPortable(p *project, dir, arch string) (string, error) {
+	exe := p.Name + ".exe"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	var beside []string
+	for _, e := range entries {
+		if name := e.Name(); !strings.EqualFold(name, exe) && !strings.EqualFold(name, "WinSparkle.dll") && name != noticesName {
+			beside = append(beside, name)
+		}
+	}
+	if len(beside) > 0 {
+		return "", fmt.Errorf("windows.portable releases the app's executable alone, but its package holds %s beside it: leave out resources, libraries, commands and command_line, or portable", strings.Join(beside, ", "))
+	}
+	name := windowsPortableName(p, arch)
+	return filepath.Join(p.releaseDir(), name), p.releaseCopy(filepath.Join(dir, exe), name)
 }
 
 // buildWindowsInstaller builds a per-user setup and its embedded uninstaller with Go alone. Both use native Windows controls and run without elevation.

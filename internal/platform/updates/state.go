@@ -19,7 +19,7 @@ type Config struct {
 	// Feed is this target's appcast, and Key the public EdDSA key its
 	// downloads are signed with, in base64, which Sparkle and WinSparkle read.
 	Feed, Key string
-	// Manifest is the release manifest (nsgo-update.yaml) Linux and Android read for the default stream and each release channel Feeds does not name, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, or several such keys separated by spaces, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
+	// Manifest is the release manifest (nsgo-update.yaml) Linux, Windows and Android read (OwnUpdater) for the default stream and each release channel Feeds does not name, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, or several such keys separated by spaces, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
 	Manifest, ManifestKey, Target string
 	Mirrors                       []string
 	// Feeds maps a release channel to its own manifest's URL, and Channels a release channel to those whose releases it takes besides its own (updatemanifest.Channels), both from the app's runtime configuration (updater.Configure).
@@ -37,18 +37,38 @@ type Config struct {
 	PageOnly bool
 	// Store is what installed the app and updates it in nsgo.yaml's
 	// place, as the backend finds as the app starts: Google Play or
-	// another store on Android, on Linux the package manager or sandbox the
-	// update policy leaves the copy to (ResolveLinux), TestFlight on
+	// another store on Android, on Linux and Windows the package manager, sandbox or setup the
+	// update policy leaves the copy to (ResolveLinux, ResolveWindows), TestFlight on
 	// iOS. Store installs read no appcast; Google Play supports manual native checks.
 	Store string
-	// Origin is what Linux found out about where the copy came from, and
-	// Action what the app's update policy chose for it (ResolveLinux).
+	// Origin is what Linux and Windows found out about where the copy came from, and
+	// Action what the app's update policy chose for it (ResolveLinux, ResolveWindows).
 	Origin driver.UpdateOrigin
 	Action driver.UpdateAction
 	// Declined means the update policy left the copy to no known
 	// package manager (UpdateActionNone), which reports the distribution
 	// channel.
 	Declined bool
+}
+
+// OwnUpdater reports whether Windows updates c's copy in Go from a release manifest, which nsgo build names in every direct build and the app's runtime configuration may name, rather than with WinSparkle from the appcast.
+func (c Config) OwnUpdater() bool { return c.Manifest != "" || len(c.Feeds) > 0 }
+
+// Decide keeps in as c's Origin and has decide, the app's update policy, choose its Action, taking the release's page for one the copy cannot take (driver.UpdateOrigin.Can), and turns it into c's Store, PageOnly or Declined.
+func (c Config) Decide(in driver.UpdateOrigin, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
+	c.Origin, c.Action = in, decide(in)
+	if !in.Can(c.Action) {
+		c.Action = driver.UpdateActionPage
+	}
+	switch managed, store := driver.UpdateManagedFor(in, c.Action); managed {
+	case driver.UpdateManagedStore:
+		c.Store = store
+	case driver.UpdateManagedChannel:
+		c.Declined = true
+	case driver.UpdateManagedPage:
+		c.PageOnly = true
+	}
+	return c
 }
 
 // CurrentBuild is the running build an appcast's items and a manifest's releases are compared with: Build, else Version.

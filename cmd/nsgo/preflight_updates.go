@@ -276,7 +276,7 @@ func (p *project) verifyUpdateFeed(target string, checkInterval bool) error {
 		return fmt.Errorf("%s: got %d RSS channels, expected one", name, len(feed.Channels))
 	}
 	items := feed.Channels[0].Items
-	want := p.updateInstallers(target)
+	want := p.appcastInstallers(target)
 	if len(items) != len(want) {
 		return fmt.Errorf("%s: got %d items, expected %d for %s", name, len(items), len(want), strings.Join(want, ", "))
 	}
@@ -325,8 +325,17 @@ func (p *project) verifyUpdateFeed(target string, checkInterval bool) error {
 	return nil
 }
 
-// Match buildTarget's order: older Linux clients take the first item.
+// updateInstallers are the packages the release manifest lists for target: its appcast's, then, with windows.portable, the Windows executable alone.
 func (p *project) updateInstallers(target string) []string {
+	names := p.appcastInstallers(target)
+	if system, arch, _ := strings.Cut(target, "_"); system == "windows" && p.Windows.Portable {
+		names = append(names, windowsPortableName(p, arch))
+	}
+	return names
+}
+
+// appcastInstallers are the packages target's appcast lists. Match buildTarget's order: older Linux clients take the first item.
+func (p *project) appcastInstallers(target string) []string {
 	system, arch, _ := strings.Cut(target, "_")
 	switch system {
 	case "macos":

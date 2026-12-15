@@ -29,15 +29,15 @@ type UpdaterState struct {
 	Mirrors []string
 }
 
-// UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Only Linux reports one so far.
+// UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Linux and Windows report one.
 type UpdateOrigin struct {
 	// Kind is the form the copy takes.
 	Kind UpdateOriginKind
-	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself; "" when nothing does, or nothing is known.
+	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself, or setup, NSGo's Windows setup; "" when nothing does, or nothing is known.
 	Manager string
-	// Package is the owning package's name, "" with no Manager.
+	// Package is the owning package's name, "" with no Manager: the app's ID for NSGo's Windows setup, the name of the key it registers the installation under.
 	Package string
-	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit.
+	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit, and that NSGo's Windows setup, the direct channel's installer, installed the copy.
 	Direct bool
 	// Writable reports whether the app may write the directory holding Path, where replacing the copy in place puts the new one.
 	Writable bool
@@ -57,7 +57,12 @@ const (
 	UpdateOriginBinary
 	// UpdateOriginPackage is a copy that Manager owns.
 	UpdateOriginPackage
+	// UpdateOriginPortable is a Windows executable no setup installed, run where the user put it.
+	UpdateOriginPortable
 )
+
+// SetupManager is the Manager of a Windows copy NSGo's setup installed.
+const SetupManager = "setup"
 
 // UpdateAction is how an installed copy updates (updater.Action).
 type UpdateAction uint8
@@ -67,19 +72,19 @@ const (
 	UpdateActionNone UpdateAction = iota
 	// UpdateActionPackage installs the release's package through Manager.
 	UpdateActionPackage
-	// UpdateActionReplace replaces the AppImage in place.
+	// UpdateActionReplace replaces the AppImage or portable executable in place.
 	UpdateActionReplace
 	// UpdateActionPage offers the release's page.
 	UpdateActionPage
 )
 
-// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, as releases carry no other package, and a replacement only of an AppImage whose directory is writable, as releases carry no bare executable. Offering the page or nothing is always possible.
+// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or NSGo's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, as releases carry no other bare executable. Offering the page or nothing is always possible.
 func (in UpdateOrigin) Can(a UpdateAction) bool {
 	switch a {
 	case UpdateActionPackage:
-		return in.Kind == UpdateOriginPackage && in.Package != "" && (in.Manager == "dpkg" || in.Manager == "pacman")
+		return in.Kind == UpdateOriginPackage && in.Package != "" && (in.Manager == "dpkg" || in.Manager == "pacman" || in.Manager == SetupManager && in.Writable)
 	case UpdateActionReplace:
-		return in.Kind == UpdateOriginAppImage && in.Writable
+		return (in.Kind == UpdateOriginAppImage || in.Kind == UpdateOriginPortable) && in.Writable
 	case UpdateActionNone, UpdateActionPage:
 		return true
 	default:
@@ -107,7 +112,7 @@ type UpdatePreference struct {
 	Channel                             *string
 }
 
-// UpdateRequest narrows the releases an ItemCheckForUpdates may offer, for a backend that reads the release manifest itself (Linux and Android): Channel is the release channel the user opted into, "" for the default stream only, and Phased applies phased rollouts to the installation RolloutID identifies, as a background check does and a manual one does not.
+// UpdateRequest narrows the releases an ItemCheckForUpdates may offer, for a backend that reads the release manifest itself (Linux, Windows and Android): Channel is the release channel the user opted into, "" for the default stream only, and Phased applies phased rollouts to the installation RolloutID identifies, as a background check does and a manual one does not.
 //
 // Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, nil for the build's own (UpdaterState.Mirrors); Source is the one that served the last check, a mirror's prefix or "origin", tried first; and Accepted maps each manifest's URL to the newest build it listed when last accepted, so an older one is refused. The answer carries the new Source and Accepted for the updater to keep.
 type UpdateRequest struct {

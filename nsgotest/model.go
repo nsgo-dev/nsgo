@@ -1268,7 +1268,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			a.post(ev)
 		case driver.ItemInstallPackage:
-			if a.env == nil || a.env.Simulated || (a.env.OS != core.OSAndroid && a.env.OS != core.OSLinux) {
+			if a.env == nil || a.env.Simulated || (a.env.OS != core.OSAndroid && a.env.OS != core.OSLinux && a.env.OS != core.OSWindows) {
 				a.post(driver.NoPackageInstaller(it.Count))
 				break
 			}

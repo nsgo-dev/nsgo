@@ -25,6 +25,7 @@ nsgo build
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | macOS, Windows, Linux용 [인스톨러](installers.md) |
 | `*.AppImage.zsync` | AppImageUpdate 및 호환 런처용 델타 업데이트 제어 파일 |
+| `*-windows-<arch>.exe` | `windows.portable`을 켜면 사용자가 둔 곳에서 [스스로 업데이트](publishing.md#windows의-사본)하는 Windows 실행 파일 단독본 |
 | `*-ios.ipa`, `*-tvos.ipa`, `*.apk` | 스토어 또는 기기 배포용 iOS, tvOS, Android 패키지 |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` 및 `flatpak/` | `store` 빌드의 [스토어 패키지](stores.md) |
 | `install.sh`, `install.ps1` | [GitHub 릴리스](publishing.md#github에-게시)에서 앱을 설치하는 스크립트 |

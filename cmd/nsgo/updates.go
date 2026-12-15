@@ -31,9 +31,10 @@ import (
 // nsgo build writes appcast-<target>.xml into the releases directory: an
 // RSS feed in Sparkle's format whose one item is this version's
 // installer, signed with the updates key. macOS packages carry
-// Sparkle.framework and Windows ones WinSparkle.dll, which read that feed
-// and install; Linux and Android read it themselves. iOS asks the App
-// Store on the direct and store channels.
+// Sparkle.framework, which reads that feed and installs, and Windows ones
+// WinSparkle.dll for the versions before the updater in Go; Linux, Windows
+// and Android read the release manifest themselves. iOS asks the App Store
+// on the direct and store channels.
 
 // The channels updates.channel names: the app's own downloads, which
 // update themselves; a store, or a package manager, that updates them;
@@ -233,7 +234,7 @@ func envTarget(env []string) string {
 // updateLdflags give nsgo.Run the updates of a build for env's target:
 // on the direct channel its appcast and key, where the backend reads one
 // rather than Sparkle, the release manifest, its key, the target whose
-// packages the build installs and the mirrors, which Linux and Android
+// packages the build installs and the mirrors, which Linux, Windows and Android
 // read, and whether it checks and downloads on its own.
 func (p *project) updateLdflags(env []string) []string {
 	if p.devClient {

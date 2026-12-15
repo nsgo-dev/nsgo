@@ -342,3 +342,48 @@ func TestSignUpdates(t *testing.T) {
 	}
 	run("not 2.0.0", "-o", merged, out)
 }
+
+// windows.portable releases the app's executable alone beside the setup: the manifest lists it as a portable executable after the setup, while the appcast, which WinSparkle reads, lists the setup alone, and preflight checks both.
+func TestWindowsPortableRelease(t *testing.T) {
+	p, key := updatingProject(t, "")
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	p.Windows.Portable = true
+	if err := p.cleanReleaseDir(); err != nil {
+		t.Fatal(err)
+	}
+	pkg := t.TempDir()
+	writeFiles(t, pkg, map[string]string{p.Name + ".exe": "app", "WinSparkle.dll": "dll", noticesName: "notices"})
+	win := stagePackages(t, map[string]string{"hello-1.2.0-windows-x64-setup.exe": "setup"})
+	if err := p.releaseInstaller("windows_x64", win...); err != nil {
+		t.Fatal(err)
+	}
+	portable, err := releaseWindowsPortable(p, pkg, "x64")
+	if err != nil || filepath.Base(portable) != "hello-1.2.0-windows-x64.exe" {
+		t.Fatalf("portable %q: %v", portable, err)
+	}
+	if got, _ := os.ReadFile(portable); string(got) != "app" {
+		t.Fatalf("portable holds %q", got)
+	}
+	if _, err := os.Stat(portable + ".sha256"); err != nil {
+		t.Error(err)
+	}
+	if err := p.writeUpdateManifest([]string{"windows_x64"}); err != nil {
+		t.Fatal(err)
+	}
+	f := readReleaseManifest(t, p)
+	if got := urls(f.Targets["windows_x64"]); !slices.Equal(got, []string{"hello-1.2.0-windows-x64-setup.exe setup", "hello-1.2.0-windows-x64.exe exe"}) {
+		t.Errorf("windows_x64 lists %v", got)
+	}
+	if got := p.appcastInstallers("windows_x64"); !slices.Equal(got, []string{"hello-1.2.0-windows-x64-setup.exe"}) {
+		t.Errorf("the appcast lists %v", got)
+	}
+	if err := p.verifyUpdateManifest("", []string{"windows_x64"}, false); err != nil {
+		t.Errorf("preflight: %v", err)
+	}
+
+	// A package with anything else beside the executable has no portable form.
+	writeFiles(t, pkg, map[string]string{"assets/logo.png": "png", p.Name + ".com": "console"})
+	if _, err := releaseWindowsPortable(p, pkg, "x64"); err == nil || !strings.Contains(err.Error(), "assets") || !strings.Contains(err.Error(), p.Name+".com") {
+		t.Errorf("a package with resources: %v", err)
+	}
+}

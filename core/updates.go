@@ -53,7 +53,7 @@ type UpdateRelease struct {
 // UpdateDownloadProgress reports bytes received by DownloadUpdate.
 type UpdateDownloadProgress struct{ Loaded, Total int64 }
 
-// UpdatePhase is what an in-app update is doing on Linux and Android
+// UpdatePhase is what an in-app update is doing on Linux, Windows and Android
 // (package updater).
 type UpdatePhase uint8
 
@@ -265,7 +265,7 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 	}()
 }
 
-// InstallStagedUpdate is the core's part of updater.Install: it hands the package DownloadUpdateInBackground staged to the platform's installer (InstallUpdate), with UpdaterStatus's Phase UpdateInstalling meanwhile. done runs on the graph's goroutine under the root scope, which it is given, with the update and its package's path and what failed, nil once Linux's installer finished or Android's installer started, which forgets the staged update; a failed install keeps it staged. An update the platform prepared itself has nothing to install, and done hears it at once for the caller to restart.
+// InstallStagedUpdate is the core's part of updater.Install: it hands the package DownloadUpdateInBackground staged to the platform's installer (InstallUpdate), with UpdaterStatus's Phase UpdateInstalling meanwhile. done runs on the graph's goroutine under the root scope, which it is given, with the update and its package's path and what failed, nil once Linux's installer finished, Windows replaced its portable executable or staged its setup for the restart, or Android's installer started, which forgets the staged update; a failed install keeps it staged. An update the platform prepared itself has nothing to install, and done hears it at once for the caller to restart.
 func InstallStagedUpdate(cx *Scope, done func(app *Scope, update UpdateCheck, path string, err error)) {
 	app := cx.rt.root
 	rt := app.rt
@@ -323,7 +323,7 @@ func (rt *runtime) installOnQuit(reply func(bool)) {
 
 // UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only. Sparkle and WinSparkle keep their own channel and rollout group, so only Background reaches them.
 //
-// Where the backend reads the release manifest itself (Linux and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
+// Where the backend reads the release manifest itself (Linux, Windows and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
 type UpdateRequest struct {
 	Background bool
 	Channel    string

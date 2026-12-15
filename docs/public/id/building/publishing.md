@@ -52,19 +52,19 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Jalankan `nsgo keygen` (atau `nsgo keygen -hybrid` untuk pasangan kunci pascakuantum ML-DSA-65 dan Ed25519). Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
-2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux dan Android. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
+2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux, Windows, dan Android. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
 3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
 
 | Platform | Cara memperbarui |
 | --- | --- |
 | macOS | Sparkle mengunduh, memverifikasi, dan memasang disk image baru; menu aplikasi mendapat Periksa Pembaruan… |
-| Windows | WinSparkle menjalankan installer baru secara senyap |
+| Windows | Aplikasi mengunduh dan memverifikasi setup baru, lalu menjalankannya secara senyap saat dimulai ulang; salinan portabel mengganti executable-nya |
 | Linux, Android | Aplikasi mengunduh dan memverifikasi paket, lalu memasangnya dengan persetujuan pengguna |
 | iOS | App Store yang memperbarui |
 | Web | `updater.Check` menawarkan memuat ulang versi baru |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Feed yang sudah ada di `-o` menjadi dasarnya. Setiap manifes harus ditandatangani oleh kunci di `NSGO_UPDATES_KEY`, yang juga menandatangani hasilnya.
 - `MANIFEST=URL` menyatakan tempat manifes itu disajikan, sehingga paketnya diunduh dari sana bila tidak berada di samping feed.
 
-Linux dan Android membaca feed `nsgo-update.yaml` di bawah `updates.feed` dan mengambil rilis terbaru dari kanal pengguna atau aliran bawaan; macOS dan Windows tetap membaca appcast. Kanal apa saja yang ada dan kanal mana mencakup kanal mana [diatur](#mengatur-saat-berjalan) oleh aplikasi.
+Linux, Windows, dan Android membaca feed `nsgo-update.yaml` di bawah `updates.feed` dan mengambil rilis terbaru dari kanal pengguna atau aliran bawaan; macOS tetap membaca appcast. Kanal apa saja yang ada dan kanal mana mencakup kanal mana [diatur](#mengatur-saat-berjalan) oleh aplikasi.
 
 Salah satu tata letak di GitHub, sebagai contoh: simpan feed di samping rilis stabil terbaru, yang disajikan `releases/latest/download/`, dan rujuk paket prarilis dengan URL absolut.
 
@@ -131,11 +131,11 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 ### Kanal rilis dan rilis bertahap
 
 - `-release-channel beta` menawarkan rilis hanya kepada pengguna yang ikut dengan `updater.SetChannel(cx, "beta")`. Pelihara `feed` yang menggabungkan item dari semua kanal.
-- `-phased-rollout 24h` menjangkau sepertujuh pengguna lagi setiap hari; pemeriksaan manual langsung mendapatkannya. Windows tidak punya rilis bertahap.
+- `-phased-rollout 24h` menjangkau sepertujuh pengguna lagi setiap hari; pemeriksaan manual langsung mendapatkannya.
 
 ### Mirror
 
-Linux dan Android membaca `nsgo-update.yaml` beserta paketnya lebih dulu melalui `updates.mirrors`, masing-masing prefiks https yang diletakkan di depan URL lengkap, seperti `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, lalu dari feed itu sendiri.
+Linux, Windows, dan Android membaca `nsgo-update.yaml` beserta paketnya lebih dulu melalui `updates.mirrors`, masing-masing prefiks https yang diletakkan di depan URL lengkap, seperti `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, lalu dari feed itu sendiri.
 
 - Sumber yang berhasil terakhir kali dicoba lebih dulu. Satu pemeriksaan membagi waktunya ke tiap sumber, dan unduhan yang berhenti di satu sumber dilanjutkan dari sumber berikutnya.
 - Tanda tangan manifes dan SHA-256 tiap paket menentukan apa yang dipasang, jadi mirror bisa gagal tetapi tidak bisa mengubah pembaruan. Manifes yang lebih lama daripada yang sudah diterima aplikasi ditolak.
@@ -179,13 +179,25 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 Kebijakan mengembalikan `ActionPackage`, `ActionReplace`, `ActionPage`, atau `ActionNone`: memasang paket, mengganti AppImage, menawarkan halaman, atau membiarkan salinan.
 
+### Salinan di Windows
+
+Di Windows, salinan di folder tempat setup memasangnya menjalankan setup rilis berikutnya, yang memasang secara senyap dan membuka aplikasi lagi setelah handler `OnQuitRequest` aplikasi mengizinkannya keluar; jika salah satunya membatalkan, aplikasi tetap berjalan dan setup memasang saat aplikasi ditutup berikutnya. `windows.portable: true` juga merilis executable-nya saja, `<name>-<version>-windows-<arch>.exe`, untuk pengguna yang menjalankannya di tempat mereka menaruhnya:
+
+| Salinan | Bawaan |
+| --- | --- |
+| Dipasang oleh setup | Menjalankan setup berikutnya |
+| Executable portabel, di folder yang bisa ditulisi pengguna | Mengganti dirinya sendiri, menyimpan yang lama sebagai `<name>.exe.old` sampai peluncuran berikutnya |
+| Keduanya, di folder yang tidak bisa ditulisi pengguna | Menawarkan halaman rilis |
+
+Executable portabel membawa pemberitahuan lisensinya di dalamnya, jadi paketnya tidak boleh berisi apa pun lagi: tanpa resource, library, perintah, atau `windows.command_line`. `updater.Origin` melaporkan setup sebagai `Manager: "setup"` dan salinan portabel sebagai `OriginPortable`, dan `Policy` yang sama yang memutuskan.
+
 ### Memeriksa dari aplikasi
 
 - `updater.Check(cx)` memeriksa sekarang, seperti item menu; `updater.CheckInBackground(cx)` hanya bersuara bila ada yang baru; `updater.CheckDaily(cx)` paling banyak sekali sehari.
-- `updater.Status(cx)` mengikuti state, termasuk kemajuan unduhan di Linux dan Android.
+- `updater.Status(cx)` mengikuti state, termasuk kemajuan unduhan di Linux, Windows, dan Android.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` dan `updater.SetChannel` menyimpan pilihan pengguna.
-- Dengan unduhan otomatis, `updates.automatic_downloads`, pemeriksaan di latar belakang mengunduh versi baru tanpa bertanya: Linux memasangnya saat aplikasi ditutup, dan Android menawarkannya setelah terunduh.
-- `updater.CapabilityOf(cx)` memberi tahu cara salinan ini diperbarui, dan di Linux dari mana asalnya (`Origin`), tanpa permintaan jaringan.
+- Dengan unduhan otomatis, `updates.automatic_downloads`, pemeriksaan di latar belakang mengunduh versi baru tanpa bertanya: Linux dan Windows memasangnya saat aplikasi ditutup, dan Android menawarkannya setelah terunduh.
+- `updater.CapabilityOf(cx)` memberi tahu cara salinan ini diperbarui, dan di Linux dan Windows dari mana asalnya (`Origin`), tanpa permintaan jaringan.
 
 Build pengembangan tidak pernah diperbarui.
 
@@ -213,8 +225,8 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `true` pada `Find` memeriksa seperti pemeriksaan otomatis, termasuk peluncuran bertahap.
 - `updater.Status(cx)` mengikuti unduhan (`Phase`, `Loaded`, `Total`) sampai pembaruan siap (`PhaseReady`).
-- `Install` memasang sekarang dan memulai ulang. `InstallOnQuit` memasang saat aplikasi ditutup, di Linux; installer Android bertanya kepada pengguna, jadi pakai `Install` di sana.
-- macOS dan Windows masih menampilkan jendela Sparkle dan WinSparkle, dan `Find` menjawab `Shown`.
+- `Install` memasang sekarang dan memulai ulang. `InstallOnQuit` memasang saat aplikasi ditutup, di Linux dan Windows; installer Android bertanya kepada pengguna, jadi pakai `Install` di sana.
+- macOS masih menampilkan jendela Sparkle, dan `Find` menjawab `Shown`.
 
 ### Mengatur saat berjalan
 
@@ -235,4 +247,4 @@ nsgo.Run(app)
 - Setiap bidang yang diisi menggantikan milik `nsgo.yaml`; bidang kosong mempertahankannya. Ada juga `Mirrors`, `Target` dan `Policy`.
 - Build yang tidak dibuat `nsgo build` memperbarui dirinya sendiri begitu menyebut feed; `nsgo dev` tidak pernah memeriksa.
 - `Feeds` memberi kanal manifesnya sendiri, dan `Channels` menyatakan kanal mana yang juga diambil sebuah kanal. Kanal yang tidak disebut mengambil miliknya sendiri dan aliran bawaan.
-- Linux dan Android membacanya; macOS dan Windows akan membacanya saat beralih ke pembaru milik NSGo.
+- Linux, Windows, dan Android membacanya; macOS akan membacanya saat beralih ke pembaru milik NSGo.

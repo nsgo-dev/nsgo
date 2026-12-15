@@ -3,6 +3,8 @@
 package windows
 
 import (
+	"sync/atomic"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
@@ -11,6 +13,9 @@ const (
 	wmQueryEndSession = 0x0011
 	wmEndSession      = 0x0016
 )
+
+// sessionEnded is set once Windows ends the user's session, which forces the app to quit.
+var sessionEnded atomic.Bool
 
 func (w *window) appWindow() *window {
 	if w.hostWindow != nil {
@@ -43,6 +48,7 @@ func (w *window) endSession() {
 		return
 	}
 	w.sessionEnding = true
+	sessionEnded.Store(true)
 	w.engine.CloseForForcedQuit()
 	engine.SyncStorage()
 	w.finishQuit()

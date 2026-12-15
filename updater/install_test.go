@@ -104,6 +104,44 @@ func TestUpdateInstallsAndRestartsOnLinux(t *testing.T) {
 	}
 }
 
+// On Windows the backend runs the release's setup from where it was staged as the app restarts, or has replaced the portable executable, so the package stays until a check finds the app up to date.
+func TestUpdateInstallsAndRestartsOnWindows(t *testing.T) {
+	in := fakeDownload(t)
+	setup := signedNewer
+	setup.Download = "https://example.com/hello-1.1-windows-x64-setup.exe"
+	app := startOn(t, driver.OSWindows, setup)
+	app.Press("text:Check")
+	app.Answer(0)
+	app.WaitUntil(5*time.Second, func() bool { return app.Restarts == 1 })
+	if len(in.downloaded) != 1 || len(app.Installs) != 1 || app.Installs[0].Path != in.downloaded[0] {
+		t.Fatalf("downloaded %v, installed %+v", in.downloaded, app.Installs)
+	}
+	if _, err := os.Stat(in.downloaded[0]); err != nil {
+		t.Errorf("the setup the restart runs is gone: %v", err)
+	}
+	if len(app.OpenedURLs) != 0 || len(app.Alerts()) != 0 {
+		t.Errorf("an install opened %v and showed %+v", app.OpenedURLs, app.Alerts())
+	}
+}
+
+// A package the backend refuses to install, as one whose SHA-256 it finds changed, restarts nothing and offers the release's page.
+func TestUpdateFailureOnWindowsOffersThePage(t *testing.T) {
+	fakeDownload(t)
+	setup := signedNewer
+	setup.Download = "https://example.com/hello-1.1-windows-x64.exe"
+	app := startOn(t, driver.OSWindows, setup)
+	app.InstallPackage = func(string) error {
+		return errors.New("updater: the staged executable's SHA-256 differs from the release's")
+	}
+	app.Press("text:Check")
+	app.Answer(0)
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Alerts()) == 1 })
+	app.Answer(0)
+	if app.Restarts != 0 || !slices.Equal(app.OpenedURLs, []string{setup.URL}) {
+		t.Fatalf("restarts %d, opened %v", app.Restarts, app.OpenedURLs)
+	}
+}
+
 func TestUpdateHandsTheAPKToAndroidsInstaller(t *testing.T) {
 	in := fakeDownload(t)
 	apk := signedNewer

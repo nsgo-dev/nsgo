@@ -1,6 +1,6 @@
 //go:build !nsgo_noupdates
 
-// Package updatefeed finds a newer version of the app for Linux and Android, which install its packages themselves: it reads the release manifest (nsgo-update.yaml) through the app's mirrors, verifies it against the key built into the app, refuses one older than it accepted before, and selects the newest release the installation takes. A package of its own, so other targets link neither the manifest's reader nor its keys.
+// Package updatefeed finds a newer version of the app for Linux, Android and Windows, which install its packages themselves: it reads the release manifest (nsgo-update.yaml) through the app's mirrors, verifies it against the key built into the app, refuses one older than it accepted before, and selects the newest release the installation takes. A package of its own, so other targets link neither the manifest's reader nor its keys.
 package updatefeed
 
 import (
@@ -128,6 +128,23 @@ func Linux(c updates.Config) Match {
 			updatemanifest.Deb: updates.LinuxPackageDeb, updatemanifest.Pacman: updates.LinuxPackageArch, updatemanifest.AppImage: updates.LinuxPackageAppImage,
 		}[kind]
 		return want != updates.LinuxPackageNone && updates.LinuxPackageFormat(link) == want && updates.LinuxOffers(c, link)
+	}
+}
+
+// Windows matches the package c's copy installs as the update policy chose: the release's setup for a copy NSGo's setup installed (driver.UpdateActionPackage), its portable executable to replace a portable one (driver.UpdateActionReplace), each a .exe.
+func Windows(c updates.Config) Match {
+	return func(kind updatemanifest.Kind, link string) bool {
+		u, err := url.Parse(link)
+		if err != nil || !strings.HasSuffix(strings.ToLower(path.Base(u.Path)), ".exe") {
+			return false
+		}
+		switch kind {
+		case updatemanifest.Setup:
+			return c.Action == driver.UpdateActionPackage && c.Origin.Manager == driver.SetupManager
+		case updatemanifest.Exe:
+			return c.Action == driver.UpdateActionReplace && c.Origin.Kind == driver.UpdateOriginPortable
+		}
+		return false
 	}
 }
 

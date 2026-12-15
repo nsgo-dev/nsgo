@@ -22,7 +22,7 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux, Windows and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
 type Capability struct {
 	Managed  Managed
 	Store    string
@@ -30,7 +30,7 @@ type Capability struct {
 	Origin   Origin
 }
 
-// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available and Notes are the newer version the last check found and its notes. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android (Download, Install).
+// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available and Notes are the newer version the last check found and its notes. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux, Windows and Android (Download, Install).
 type State struct {
 	Capability                          Capability
 	AutomaticChecks, AutomaticDownloads bool
@@ -114,7 +114,7 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	}
 }
 
-// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the releases on channel name besides the default stream's, as Sparkle does: an appcast's items whose sparkle:channel is name, or a release manifest's releases whose channel is. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the releases on channel name besides the default stream's, as Sparkle does: an appcast's items whose sparkle:channel is name, or a release manifest's releases whose channel is. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux, Android and Windows builds that read the release manifest keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
 	if name != "" && !validChannel(name) {
@@ -162,7 +162,7 @@ func validChannel(name string) bool {
 	return true
 }
 
-// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux and Android release manifest reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
+// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux, Windows and Android release manifest reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
 func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
 		return false
@@ -189,7 +189,7 @@ func rolloutID(cx *core.Scope) uint32 {
 	return id
 }
 
-// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux then installs it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle on macOS, which keeps the choice itself, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
+// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux and Windows then install it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle on macOS, which keeps the choice itself, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
 func SetAutomaticDownloads(cx *core.Scope, on bool) {
 	s := core.UpdaterStatus(cx)
 	switch {
@@ -214,8 +214,16 @@ func scheduleStorage(cx *core.Scope) core.Storage {
 	return storage
 }
 
-// installs reports whether the app downloads and installs packages itself: on Linux and Android, not a web build that runs as them (core.Env.Simulated).
+// installs reports whether the app downloads and installs packages itself: on Linux and Android, and on Windows where it updates itself in Go rather than with WinSparkle, which keeps its own preferences, not a web build that runs as them (core.Env.Simulated).
 func installs(cx *core.Scope) bool {
-	sys := cx.Env().OS()
-	return (sys == core.OSLinux || sys == core.OSAndroid) && !cx.Env().Simulated()
+	if cx.Env().Simulated() {
+		return false
+	}
+	switch cx.Env().OS() {
+	case core.OSLinux, core.OSAndroid:
+		return true
+	case core.OSWindows:
+		return !core.UpdaterStatus(cx).NativePreferences
+	}
+	return false
 }

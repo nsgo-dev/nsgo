@@ -25,6 +25,7 @@ Semuanya masuk ke `dist/releases`:
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | [Installer](installers.md) untuk macOS, Windows, dan Linux |
 | `*.AppImage.zsync` | Kontrol pembaruan delta untuk AppImageUpdate dan launcher yang kompatibel |
+| `*-windows-<arch>.exe` | Dengan `windows.portable`, executable Windows saja, yang [memperbarui dirinya sendiri](publishing.md#salinan-di-windows) di tempat pengguna menaruhnya |
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Paket iOS, tvOS, watchOS, dan Android, untuk toko atau perangkat |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz`, dan `flatpak/` | [Paket toko](stores.md) dari build `store` |
 | `install.sh`, `install.ps1` | Skrip yang memasang aplikasi dari [rilis GitHub](publishing.md#menerbitkan-di-github) |

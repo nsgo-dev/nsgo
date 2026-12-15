@@ -463,7 +463,17 @@ func buildTarget(ctx context.Context, p *project, target, dir string) error {
 			}
 			detailIn(ctx, "signed %s", filepath.Base(setup))
 		}
-		return p.releaseInstaller(target, setup)
+		if err := p.releaseInstaller(target, setup); err != nil {
+			return err
+		}
+		if !p.Windows.Portable {
+			return nil
+		}
+		portable, err := releaseWindowsPortable(p, dir, arch)
+		if err == nil {
+			detailIn(ctx, "→ %s", rel(portable))
+		}
+		return err
 	case "watchos":
 		app, err := buildWatchApp(ctx, p, dir, false)
 		if err != nil {
@@ -1112,7 +1122,9 @@ func (p *project) buildOverlayWith(ctx context.Context, target string, env, tags
 	if !hasCore {
 		return overlay, nil, nil
 	}
-	if prelisted != nil && !listedPackagesUseThirdPartyNotices(prelisted, files) {
+	// A portable Windows executable has no THIRD_PARTY_NOTICES.txt beside it, so it carries them inside, where core.ThirdPartyNotices reads them.
+	portable := p.Windows.Portable && strings.HasPrefix(target, "windows")
+	if prelisted != nil && !portable && !listedPackagesUseThirdPartyNotices(prelisted, files) {
 		return overlay, nil, nil
 	}
 	return p.licenseOverlay(files)

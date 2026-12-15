@@ -52,19 +52,19 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Chạy `nsgo keygen` (hoặc `nsgo keygen -hybrid` để có cặp khóa hậu lượng tử ML-DSA-65 và Ed25519). Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
-2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux và Android đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
+2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux, Windows và Android đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
 3. `-release-notes notes.md` thêm ghi chú phát hành vào lời nhắc cập nhật.
 
 | Nền tảng | Cách cập nhật |
 | --- | --- |
 | macOS | Sparkle tải, kiểm tra và cài ảnh đĩa mới; menu ứng dụng có mục Kiểm tra cập nhật… |
-| Windows | WinSparkle chạy trình cài đặt mới ở chế độ im lặng |
+| Windows | Ứng dụng tải và xác minh trình cài đặt mới, rồi chạy nó ở chế độ im lặng khi khởi động lại; bản di động thay tệp thực thi của nó |
 | Linux, Android | Ứng dụng tải và kiểm tra gói, rồi cài khi người dùng đồng ý |
 | iOS | App Store cập nhật nó |
 | Web | `updater.Check` đề nghị tải lại phiên bản mới |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Nguồn đã có tại `-o` là nền. Mọi manifest phải được ký bằng một khóa trong `NSGO_UPDATES_KEY`, khóa này cũng ký kết quả.
 - `MANIFEST=URL` cho biết manifest đó được phục vụ ở đâu, để các gói của nó được tải từ đó khi chúng không nằm cạnh nguồn.
 
-Linux và Android đọc nguồn `nsgo-update.yaml` dưới `updates.feed` và lấy bản mới nhất trên kênh của người dùng hoặc luồng mặc định; macOS và Windows vẫn đọc appcast. Có những kênh nào và kênh nào bao gồm kênh nào do ứng dụng [cấu hình](#cấu-hình-khi-chạy).
+Linux, Windows và Android đọc nguồn `nsgo-update.yaml` dưới `updates.feed` và lấy bản mới nhất trên kênh của người dùng hoặc luồng mặc định; macOS vẫn đọc appcast. Có những kênh nào và kênh nào bao gồm kênh nào do ứng dụng [cấu hình](#cấu-hình-khi-chạy).
 
 Một cách bố trí trên GitHub, chỉ để làm ví dụ: đặt nguồn cạnh bản ổn định mới nhất, bản mà `releases/latest/download/` phục vụ, và trỏ tới gói của các bản phát hành trước bằng URL tuyệt đối.
 
@@ -131,11 +131,11 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 ### Kênh phát hành và phát hành theo giai đoạn
 
 - `-release-channel beta` chỉ cung cấp bản phát hành cho người dùng đã đăng ký bằng `updater.SetChannel(cx, "beta")`. Hãy duy trì một `feed` gộp các mục của các kênh.
-- `-phased-rollout 24h` tiếp cận thêm một phần bảy người dùng mỗi ngày; kiểm tra thủ công nhận ngay. Windows không có phát hành theo giai đoạn.
+- `-phased-rollout 24h` tiếp cận thêm một phần bảy người dùng mỗi ngày; kiểm tra thủ công nhận ngay.
 
 ### Bản sao (mirror)
 
-Linux và Android đọc `nsgo-update.yaml` và các gói của nó qua `updates.mirrors` trước, mỗi mục là một tiền tố https đặt trước URL đầy đủ, như `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, rồi mới đến chính nguồn.
+Linux, Windows và Android đọc `nsgo-update.yaml` và các gói của nó qua `updates.mirrors` trước, mỗi mục là một tiền tố https đặt trước URL đầy đủ, như `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, rồi mới đến chính nguồn.
 
 - Nguồn thành công lần trước được thử đầu tiên. Một lần kiểm tra chia thời gian của nó cho từng nguồn, và bản tải dừng ở một nguồn sẽ tiếp tục từ nguồn kế tiếp.
 - Chữ ký của manifest và SHA-256 của từng gói quyết định thứ được cài, nên một mirror có thể hỏng nhưng không thể thay đổi bản cập nhật. Manifest cũ hơn bản ứng dụng đã chấp nhận sẽ bị từ chối.
@@ -179,13 +179,25 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 Chính sách trả về `ActionPackage`, `ActionReplace`, `ActionPage` hoặc `ActionNone`: cài gói, thay AppImage, đưa ra trang, hoặc để yên bản đó.
 
+### Bản trên Windows
+
+Trên Windows, bản nằm trong thư mục mà trình cài đặt đã cài sẽ chạy trình cài đặt của bản phát hành tiếp theo; trình cài đặt cài im lặng và mở lại ứng dụng khi các trình xử lý `OnQuitRequest` của ứng dụng cho phép thoát. Nếu một trình xử lý hủy, ứng dụng vẫn chạy và trình cài đặt sẽ cài khi ứng dụng thoát lần tới. `windows.portable: true` phát hành thêm riêng tệp thực thi, `<name>-<version>-windows-<arch>.exe`, cho người dùng chạy nó ở nơi họ đặt:
+
+| Bản | Mặc định |
+| --- | --- |
+| Do trình cài đặt cài | Chạy trình cài đặt tiếp theo |
+| Tệp thực thi di động, trong thư mục người dùng ghi được | Tự thay thế, giữ tệp cũ dưới tên `<name>.exe.old` đến lần mở tiếp theo |
+| Một trong hai, trong thư mục người dùng không ghi được | Đưa ra trang của bản phát hành |
+
+Tệp thực thi di động mang thông báo giấy phép bên trong, nên gói của nó không được chứa gì khác: không tài nguyên, thư viện, lệnh hay `windows.command_line`. `updater.Origin` báo trình cài đặt là `Manager: "setup"` và bản di động là `OriginPortable`, và cùng `Policy` quyết định.
+
 ### Kiểm tra từ ứng dụng
 
 - `updater.Check(cx)` kiểm tra ngay, như mục menu; `updater.CheckInBackground(cx)` chỉ lên tiếng khi có bản mới; `updater.CheckDaily(cx)` tối đa một lần mỗi ngày.
-- `updater.Status(cx)` theo dõi trạng thái, kể cả tiến độ tải trên Linux và Android.
+- `updater.Status(cx)` theo dõi trạng thái, kể cả tiến độ tải trên Linux, Windows và Android.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` và `updater.SetChannel` giữ lựa chọn của người dùng.
-- Khi bật tải tự động, `updates.automatic_downloads`, một lần kiểm tra nền tải phiên bản mới mà không hỏi: Linux cài nó khi ứng dụng thoát, còn Android đề nghị cài sau khi tải xong.
-- `updater.CapabilityOf(cx)` cho biết bản này cập nhật thế nào, và trên Linux nó đến từ đâu (`Origin`), không cần yêu cầu mạng.
+- Khi bật tải tự động, `updates.automatic_downloads`, một lần kiểm tra nền tải phiên bản mới mà không hỏi: Linux và Windows cài nó khi ứng dụng thoát, còn Android đề nghị cài sau khi tải xong.
+- `updater.CapabilityOf(cx)` cho biết bản này cập nhật thế nào, và trên Linux và Windows nó đến từ đâu (`Origin`), không cần yêu cầu mạng.
 
 Bản build phát triển không bao giờ cập nhật.
 
@@ -213,8 +225,8 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `true` cho `Find` kiểm tra như các lần kiểm tra tự động, gồm cả phát hành theo giai đoạn.
 - `updater.Status(cx)` theo dõi việc tải (`Phase`, `Loaded`, `Total`) cho đến khi bản cập nhật sẵn sàng (`PhaseReady`).
-- `Install` cài ngay và khởi động lại. `InstallOnQuit` cài khi ứng dụng thoát, trên Linux; trình cài đặt của Android hỏi người dùng, nên ở đó hãy dùng `Install`.
-- macOS và Windows vẫn hiện cửa sổ của Sparkle và WinSparkle, và `Find` trả lời `Shown`.
+- `Install` cài ngay và khởi động lại. `InstallOnQuit` cài khi ứng dụng thoát, trên Linux và Windows; trình cài đặt của Android hỏi người dùng, nên ở đó hãy dùng `Install`.
+- macOS vẫn hiện cửa sổ của Sparkle, và `Find` trả lời `Shown`.
 
 ### Cấu hình khi chạy
 
@@ -235,4 +247,4 @@ nsgo.Run(app)
 - Mỗi trường được đặt thay cho giá trị trong `nsgo.yaml`; trường để trống giữ nguyên. Còn có `Mirrors`, `Target` và `Policy`.
 - Bản dựng không do `nsgo build` tạo sẽ tự cập nhật khi nó chỉ ra một nguồn; `nsgo dev` không bao giờ kiểm tra.
 - `Feeds` cho một kênh manifest riêng, còn `Channels` cho biết một kênh lấy thêm những kênh nào. Kênh không được nêu lấy bản của chính nó và của luồng mặc định.
-- Linux và Android đọc nó; macOS và Windows sẽ đọc khi chuyển sang trình cập nhật riêng của NSGo.
+- Linux, Windows và Android đọc nó; macOS sẽ đọc khi chuyển sang trình cập nhật riêng của NSGo.

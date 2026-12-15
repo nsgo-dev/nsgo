@@ -52,19 +52,19 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. `nsgo keygen`（耐量子の ML-DSA-65 と Ed25519 の鍵ペアには `nsgo keygen -hybrid`）を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
-2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。Linux と Android はこのファイルを読みます。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
+2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。Linux、Windows、Android はこのファイルを読みます。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
 3. `-release-notes notes.md` で更新の案内にリリースノートを入れます。
 
 | プラットフォーム | 更新の仕方 |
 | --- | --- |
 | macOS | Sparkle が新しいディスクイメージをダウンロード、検証、インストールし、アプリのメニューに「アップデートを確認…」が付きます |
-| Windows | WinSparkle が新しいインストーラをサイレントで実行します |
+| Windows | アプリが新しいセットアップをダウンロードして検証し、再起動時にサイレントで実行します。ポータブル版は実行ファイルを置き換えます |
 | Linux、Android | アプリがパッケージをダウンロードして検証し、ユーザーの同意のうえインストールします |
 | iOS | App Store が更新します |
 | Web | `updater.Check` が新しいバージョンへの再読み込みを勧めます |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` にすでにあるフィードが土台になります。どのマニフェストも `NSGO_UPDATES_KEY` の鍵で署名されている必要があり、結果もその鍵で署名されます。
 - `MANIFEST=URL` はそのマニフェストの配信先を示します。パッケージがフィードの隣にない場合は、そこからダウンロードされます。
 
-Linux と Android は `updates.feed` の下の `nsgo-update.yaml` を読み、ユーザーのチャンネル、または既定のストリームの最新リリースを選びます。macOS と Windows は引き続き appcast を読みます。どのチャンネルがあり、どれがどれを含むかは、アプリが[設定します](#実行時に設定する)。
+Linux、Windows、Android は `updates.feed` の下の `nsgo-update.yaml` を読み、ユーザーのチャンネル、または既定のストリームの最新リリースを選びます。macOS は引き続き appcast を読みます。どのチャンネルがあり、どれがどれを含むかは、アプリが[設定します](#実行時に設定する)。
 
 GitHub での配置例です（一例であり決まりではありません）。フィードは `releases/latest/download/` が配信する最新の安定版リリースの隣に置き、プレリリースのパッケージは絶対 URL で指します。
 
@@ -131,11 +131,11 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 ### リリースチャンネルと段階的配信
 
 - `-release-channel beta` は `updater.SetChannel(cx, "beta")` で参加したユーザーにだけリリースを届けます。チャンネルの項目をまとめた `feed` を管理してください。
-- `-phased-rollout 24h` は毎日ユーザーの 7 分の 1 ずつ広げ、手動の確認ではすぐに届きます。Windows には段階的配信がありません。
+- `-phased-rollout 24h` は毎日ユーザーの 7 分の 1 ずつ広げ、手動の確認ではすぐに届きます。
 
 ### ミラー
 
-Linux と Android は `nsgo-update.yaml` とそのパッケージを、まず `updates.mirrors` から読み、最後にフィード自体から読みます。各ミラーは完全な URL の前に付ける https のプレフィックスで、たとえば `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml` のようになります。
+Linux、Windows、Android は `nsgo-update.yaml` とそのパッケージを、まず `updates.mirrors` から読み、最後にフィード自体から読みます。各ミラーは完全な URL の前に付ける https のプレフィックスで、たとえば `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml` のようになります。
 
 - 前回うまくいったソースを最初に試します。1 回の確認はその時間を各ソースに分け、あるソースで止まったダウンロードは次のソースから再開します。
 - 何をインストールするかはマニフェストの署名と各パッケージの SHA-256 が決めるので、ミラーは失敗することはあっても更新を書き換えることはできません。アプリがすでに受け入れたものより古いマニフェストは拒否されます。
@@ -179,13 +179,25 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 `ActionPackage`、`ActionReplace`、`ActionPage`、`ActionNone` を返し、それぞれパッケージのインストール、AppImage の置き換え、リリースページの案内、何もしないことを表します。
 
+### Windows のコピー
+
+Windows では、セットアップがインストールしたフォルダーにあるコピーは、次のリリースのセットアップを実行します。セットアップはアプリの `OnQuitRequest` ハンドラーが終了を許すとサイレントでインストールし、アプリを再び起動します。ハンドラーが取り消すとアプリは動き続け、セットアップは次にアプリが終了するときにインストールします。`windows.portable: true` を指定すると、ユーザーが置いた場所で実行するための実行ファイル単体 `<name>-<version>-windows-<arch>.exe` もリリースします。
+
+| コピー | 既定の動作 |
+| --- | --- |
+| セットアップでインストールしたもの | 次のセットアップを実行します |
+| ユーザーが書き込めるフォルダーのポータブル実行ファイル | 自身を置き換え、古いものを次の起動まで `<name>.exe.old` として残します |
+| いずれかが、ユーザーが書き込めないフォルダーにあるもの | リリースのページを案内します |
+
+ポータブル実行ファイルはライセンス表示を内部に持つので、そのパッケージには他に何も含められません。リソース、ライブラリ、コマンド、`windows.command_line` は使えません。`updater.Origin` はセットアップを `Manager: "setup"`、ポータブル版を `OriginPortable` として報告し、同じ `Policy` で決めます。
+
 ### アプリから確認する
 
 - `updater.Check(cx)` はメニュー項目と同じく今すぐ確認し、`updater.CheckInBackground(cx)` は新しいものがあるときだけ知らせ、`updater.CheckDaily(cx)` は 1 日 1 回までです。
-- `updater.Status(cx)` は Linux と Android でのダウンロードの進み具合を含めて状態を追います。
+- `updater.Status(cx)` は Linux、Windows、Android でのダウンロードの進み具合を含めて状態を追います。
 - `updater.SetAutomaticChecks`、`updater.SetAutomaticDownloads`、`updater.SetChannel` はユーザーの選択を保存します。
-- 自動ダウンロード（`updates.automatic_downloads`）が有効なら、バックグラウンドの確認は新しいバージョンを確認なしでダウンロードします。Linux はアプリの終了時にインストールし、Android はダウンロード後に提示します。
-- `updater.CapabilityOf(cx)` は、ネットワークに問い合わせずにこのコピーの更新方法を返し、Linux ではどこから来たか（`Origin`）も返します。
+- 自動ダウンロード（`updates.automatic_downloads`）が有効なら、バックグラウンドの確認は新しいバージョンを確認なしでダウンロードします。Linux と Windows はアプリの終了時にインストールし、Android はダウンロード後に提示します。
+- `updater.CapabilityOf(cx)` は、ネットワークに問い合わせずにこのコピーの更新方法を返し、Linux と Windows ではどこから来たか（`Origin`）も返します。
 
 開発ビルドは更新されません。
 
@@ -213,8 +225,8 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find` に `true` を渡すと、段階的配信も含め自動確認と同じように確認します。
 - `updater.Status(cx)` は更新の準備ができる（`PhaseReady`）までダウンロード（`Phase`、`Loaded`、`Total`）を追います。
-- `Install` はすぐにインストールして再起動します。`InstallOnQuit` は Linux でアプリの終了時にインストールします。Android ではインストーラがユーザーに確認するため `Install` を使います。
-- macOS と Windows はまだ Sparkle と WinSparkle のウィンドウを表示し、`Find` は `Shown` を返します。
+- `Install` はすぐにインストールして再起動します。`InstallOnQuit` は Linux と Windows でアプリの終了時にインストールします。Android ではインストーラがユーザーに確認するため `Install` を使います。
+- macOS はまだ Sparkle のウィンドウを表示し、`Find` は `Shown` を返します。
 
 ### 実行時に設定する
 
@@ -235,4 +247,4 @@ nsgo.Run(app)
 - 設定したフィールドは `nsgo.yaml` の値を置き換え、ゼロ値なら元の値を保ちます。`Mirrors`、`Target`、`Policy` もあります。
 - `nsgo build` 以外で作ったビルドは、フィードを指定すれば自分で更新します。`nsgo dev` は確認しません。
 - `Feeds` はチャンネルに専用のマニフェストを与え、`Channels` はあるチャンネルがほかにどのチャンネルを含むかを指定します。指定しないチャンネルは自分のリリースと既定のストリームのリリースを含みます。
-- Linux と Android が読みます。macOS と Windows は NSGo 独自のアップデーターに移るときに読むようになります。
+- Linux、Windows、Android が読みます。macOS は NSGo 独自のアップデーターに移るときに読むようになります。

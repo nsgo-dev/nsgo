@@ -633,6 +633,10 @@ func packageSuffix(urlPath string) string {
 			return suffix
 		}
 	}
+	// Windows runs a setup only by a name with its extension.
+	if strings.HasSuffix(strings.ToLower(base), ".exe") {
+		return ".exe"
+	}
 	return ""
 }
 

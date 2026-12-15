@@ -52,19 +52,19 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Lancez `nsgo keygen` (ou `nsgo keygen -hybrid` pour une paire post-quantique ML-DSA-65 et Ed25519). Commitez la clé publique en `updates.key` ; gardez la clé secrète dans `NSGO_UPDATES_KEY` là où se compilent les versions, comme un secret de CI.
-2. Avec `NSGO_UPDATES_KEY`, chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Elle écrit aussi `nsgo-update.yaml`, un manifeste signé des paquets de toutes les cibles, que lisent Linux et Android. Téléversez-les avec les installeurs. Le remplacement d’un installeur ou d’un APK supprime les anciens flux et leurs sommes de contrôle pour cette cible. Les canaux Windows partagent le même installeur, donc utilisez un dossier de sortie par canal.
+2. Avec `NSGO_UPDATES_KEY`, chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Elle écrit aussi `nsgo-update.yaml`, un manifeste signé des paquets de toutes les cibles, que lisent Linux, Windows et Android. Téléversez-les avec les installeurs. Le remplacement d’un installeur ou d’un APK supprime les anciens flux et leurs sommes de contrôle pour cette cible. Les canaux Windows partagent le même installeur, donc utilisez un dossier de sortie par canal.
 3. `-release-notes notes.md` ajoute des notes de version à l'invite de mise à jour.
 
 | Plateforme | Comment elle se met à jour |
 | --- | --- |
 | macOS | Sparkle télécharge, vérifie et installe la nouvelle image disque ; le menu de l'application reçoit Rechercher des mises à jour… |
-| Windows | WinSparkle lance le nouvel installeur en silence |
+| Windows | L'application télécharge et vérifie le nouvel installeur, puis le lance en silence en redémarrant ; une copie portable remplace son exécutable |
 | Linux, Android | L'application télécharge et vérifie le paquet, puis l'installe avec le consentement de l'utilisateur |
 | iOS | L'App Store la met à jour |
 | Web | `updater.Check` propose de recharger une nouvelle version |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Un flux déjà présent à `-o` sert de base. Chaque manifeste doit être signé par une clé de `NSGO_UPDATES_KEY`, qui signe le résultat.
 - `MANIFEST=URL` indique où ce manifeste est servi, pour que ses paquets se téléchargent de là quand ils ne sont pas à côté du flux.
 
-Linux et Android lisent le flux `nsgo-update.yaml` sous `updates.feed` et prennent la version la plus récente du canal de l’utilisateur ou du flux par défaut ; macOS et Windows lisent toujours les appcasts. Quels canaux existent et lesquels en incluent d’autres, c’est à l’app de le [configurer](#configurer-au-lancement).
+Linux, Windows et Android lisent le flux `nsgo-update.yaml` sous `updates.feed` et prennent la version la plus récente du canal de l’utilisateur ou du flux par défaut ; macOS lit toujours les appcasts. Quels canaux existent et lesquels en incluent d’autres, c’est à l’app de le [configurer](#configurer-au-lancement).
 
 Une organisation possible sur GitHub, à titre d’exemple : gardez le flux à côté de la dernière version stable, que sert `releases/latest/download/`, et désignez les paquets des préversions par URL absolue.
 
@@ -131,11 +131,11 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 ### Canaux de publication et déploiements progressifs
 
 - `-release-channel beta` ne propose une version qu'aux utilisateurs inscrits avec `updater.SetChannel(cx, "beta")`. Maintenez un `feed` qui fusionne les éléments des canaux.
-- `-phased-rollout 24h` atteint un septième d'utilisateurs de plus chaque jour ; une vérification manuelle l'obtient tout de suite. Windows n'a pas de déploiements progressifs.
+- `-phased-rollout 24h` atteint un septième d'utilisateurs de plus chaque jour ; une vérification manuelle l'obtient tout de suite.
 
 ### Miroirs
 
-Linux et Android lisent `nsgo-update.yaml` et ses paquets d’abord via `updates.mirrors`, chacun un préfixe https placé devant l’URL complète, comme `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, puis depuis le flux lui-même.
+Linux, Windows et Android lisent `nsgo-update.yaml` et ses paquets d’abord via `updates.mirrors`, chacun un préfixe https placé devant l’URL complète, comme `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, puis depuis le flux lui-même.
 
 - La source qui a fonctionné la dernière fois passe en premier. Une vérification donne à chaque source une part de son temps, et un téléchargement qui s’arrête sur l’une reprend sur la suivante.
 - La signature du manifeste et le SHA-256 de chaque paquet décident de ce qui s’installe : un miroir peut échouer mais pas modifier une mise à jour. Un manifeste plus ancien qu’un manifeste déjà accepté par l’app est refusé.
@@ -179,13 +179,25 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 Elle renvoie `ActionPackage`, `ActionReplace`, `ActionPage` ou `ActionNone` : installer le paquet, remplacer l'AppImage, proposer la page ou laisser la copie telle quelle.
 
+### Copies sous Windows
+
+Sous Windows, une copie dans le dossier où l'installeur l'a installée lance l'installeur de la version suivante, qui installe en silence et relance l'application une fois que ses gestionnaires `OnQuitRequest` la laissent quitter ; si l'un d'eux annule, l'application continue de tourner et l'installeur installe quand l'application quitte la fois suivante. `windows.portable: true` publie en plus l'exécutable seul, `<name>-<version>-windows-<arch>.exe`, pour qui le lance là où il l'a posé :
+
+| Copie | Par défaut |
+| --- | --- |
+| Installée par l'installeur | Lance l'installeur suivant |
+| L'exécutable portable, dans un dossier où l'utilisateur peut écrire | Se remplace lui-même et garde l'ancien sous `<name>.exe.old` jusqu'au prochain lancement |
+| L'une ou l'autre, dans un dossier où l'utilisateur ne peut pas écrire | Propose la page de la version |
+
+L'exécutable portable porte ses mentions de licence en lui-même, donc son paquet ne doit rien contenir d'autre : ni ressources, ni bibliothèques, ni commandes, ni `windows.command_line`. `updater.Origin` signale l'installeur par `Manager: "setup"` et une copie portable par `OriginPortable`, et la même `Policy` décide.
+
 ### Vérifier depuis l'application
 
 - `updater.Check(cx)` vérifie maintenant, comme l'élément de menu ; `updater.CheckInBackground(cx)` ne parle que s'il y a du nouveau ; `updater.CheckDaily(cx)` au plus une fois par jour.
-- `updater.Status(cx)` suit l'état, y compris la progression du téléchargement sur Linux et Android.
+- `updater.Status(cx)` suit l'état, y compris la progression du téléchargement sur Linux, Windows et Android.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` et `updater.SetChannel` gardent les choix de l'utilisateur.
-- Avec les téléchargements automatiques, `updates.automatic_downloads`, une vérification en arrière-plan télécharge une nouvelle version sans demander : Linux l’installe quand l’app quitte, et Android la propose une fois téléchargée.
-- `updater.CapabilityOf(cx)` dit comment cette copie se met à jour et, sous Linux, d'où elle vient (`Origin`), sans requête réseau.
+- Avec les téléchargements automatiques, `updates.automatic_downloads`, une vérification en arrière-plan télécharge une nouvelle version sans demander : Linux et Windows l’installent quand l’app quitte, et Android la propose une fois téléchargée.
+- `updater.CapabilityOf(cx)` dit comment cette copie se met à jour et, sous Linux et Windows, d'où elle vient (`Origin`), sans requête réseau.
 
 Les compilations de développement ne se mettent jamais à jour.
 
@@ -213,8 +225,8 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `true` pour `Find` vérifie comme les vérifications automatiques, déploiements progressifs compris.
 - `updater.Status(cx)` suit le téléchargement (`Phase`, `Loaded`, `Total`) jusqu’à ce que la mise à jour soit prête (`PhaseReady`).
-- `Install` installe tout de suite et redémarre. `InstallOnQuit` installe quand l’app quitte, sous Linux ; l’installeur d’Android demande à l’utilisateur, donc utilisez-y `Install`.
-- macOS et Windows affichent encore les fenêtres de Sparkle et de WinSparkle, et `Find` répond `Shown`.
+- `Install` installe tout de suite et redémarre. `InstallOnQuit` installe quand l’app quitte, sous Linux et Windows ; l’installeur d’Android demande à l’utilisateur, donc utilisez-y `Install`.
+- macOS affiche encore les fenêtres de Sparkle, et `Find` répond `Shown`.
 
 ### Configurer au lancement
 
@@ -235,4 +247,4 @@ nsgo.Run(app)
 - Chaque champ renseigné remplace celui de `nsgo.yaml` ; un champ vide le garde. `Mirrors`, `Target` et `Policy` existent aussi.
 - Un build que `nsgo build` n’a pas fait se met à jour seul dès qu’il nomme un flux ; `nsgo dev` ne vérifie jamais.
 - `Feeds` donne à un canal son propre manifeste, et `Channels` dit quels canaux un canal prend en plus. Un canal qu’il ne nomme pas prend les siens et ceux du flux par défaut.
-- Linux et Android la lisent ; macOS et Windows le feront en passant au programme de mise à jour de NSGo.
+- Linux, Windows et Android la lisent ; macOS le fera en passant au programme de mise à jour de NSGo.

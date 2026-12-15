@@ -52,20 +52,20 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
   # interval: 6h                      # how long automatic checks leave between them, an hour at least; a day by default
 ```
 
 1. Run `nsgo keygen`, or `nsgo keygen -hybrid` for a post-quantum ML-DSA-65 and Ed25519 pair. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
-2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux and Android read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
+2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux, Windows and Android read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
 3. `-release-notes notes.md` adds release notes to the update prompt.
 
 | Platform | How it updates |
 | --- | --- |
 | macOS | Sparkle downloads, verifies and installs the new disk image; the app menu gets Check for Updates… |
-| Windows | WinSparkle runs the new installer silently |
+| Windows | The app downloads and verifies the new setup, then runs it silently as it restarts; a portable copy replaces its executable |
 | Linux, Android | The app downloads and verifies the package, then installs it with the user's consent |
 | iOS | The App Store updates it |
 | Web | `updater.Check` offers to reload a new version |
@@ -112,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - A feed already at `-o` is the base. Every manifest must be signed by a key in `NSGO_UPDATES_KEY`, which signs the result.
 - `MANIFEST=URL` says where that manifest is served, so its packages download from there when they are not beside the feed.
 
-Linux and Android read the feed at `nsgo-update.yaml` under `updates.feed`, taking the newest release on the user's channel or the default stream; macOS and Windows still read appcasts. Which channels exist, and which include which, is the app's to [configure](#configuring-at-run-time).
+Linux, Windows and Android read the feed at `nsgo-update.yaml` under `updates.feed`, taking the newest release on the user's channel or the default stream; macOS still reads appcasts. Which channels exist, and which include which, is the app's to [configure](#configuring-at-run-time).
 
 One layout on GitHub, as an example: keep the feed beside the latest stable release, which `releases/latest/download/` serves, and point to prerelease packages by absolute URL.
 
@@ -132,11 +132,11 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 ### Release channels and phased rollouts
 
 - `-release-channel beta` offers a release only to users who opted in with `updater.SetChannel(cx, "beta")`. Maintain a `feed` that merges the channels' items.
-- `-phased-rollout 24h` reaches a seventh more of users each day; a manual check gets it at once. Windows has no phased rollouts.
+- `-phased-rollout 24h` reaches a seventh more of users each day; a manual check gets it at once.
 
 ### Mirrors
 
-Linux and Android read `nsgo-update.yaml` and its packages through `updates.mirrors` first, each an https prefix put before the full URL, such as `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, then from the feed itself.
+Linux, Windows and Android read `nsgo-update.yaml` and its packages through `updates.mirrors` first, each an https prefix put before the full URL, such as `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, then from the feed itself.
 
 - The source that worked last time goes first. A check gives each source a share of its time, and a download that stops on one resumes from the next.
 - The manifest's signature and each package's SHA-256 decide what installs, so a mirror can fail but cannot change an update. A manifest older than one the app accepted is refused.
@@ -180,13 +180,25 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 It returns `ActionPackage`, `ActionReplace`, `ActionPage` or `ActionNone`: install the package, replace the AppImage, offer the page, or leave the copy alone.
 
+### Windows copies
+
+On Windows, a copy in the folder the setup installed it in runs the next release's setup, which installs quietly and starts the app again once the app's `OnQuitRequest` handlers let it quit; one that cancels keeps the app running, and the setup installs when the app next quits. `windows.portable: true` also releases the app's executable alone, `<name>-<version>-windows-<arch>.exe`, for users who run it where they put it:
+
+| Copy | By default |
+| --- | --- |
+| Installed by the setup | Runs the next setup |
+| The portable executable, in a folder the user can write | Replaces itself, keeping the old one as `<name>.exe.old` until the next launch |
+| Either, in a folder the user cannot write | Offers the release's page |
+
+The portable executable carries its license notices inside, so its package must hold nothing else: no resources, libraries, commands or `windows.command_line`. `updater.Origin` reports the setup as `Manager: "setup"` and a portable copy as `OriginPortable`, and the same `Policy` decides.
+
 ### Checking from the app
 
 - `updater.Check(cx)` checks now, as the menu item does; `updater.CheckInBackground(cx)` speaks only when there is something new; `updater.CheckDaily(cx)` at most once a day.
-- `updater.Status(cx)` follows the state, including download progress on Linux and Android.
+- `updater.Status(cx)` follows the state, including download progress on Linux, Windows and Android.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` and `updater.SetChannel` keep the user's choices.
-- With automatic downloads, `updates.automatic_downloads`, a check in the background downloads a new version without asking: Linux installs it when the app quits, and Android offers it once it is downloaded.
-- `updater.CapabilityOf(cx)` says how this copy updates, and on Linux where it came from (`Origin`), without a network request.
+- With automatic downloads, `updates.automatic_downloads`, a check in the background downloads a new version without asking: Linux and Windows install it when the app quits, and Android offers it once it is downloaded.
+- `updater.CapabilityOf(cx)` says how this copy updates, and on Linux and Windows where it came from (`Origin`), without a network request.
 
 Development builds never update.
 
@@ -214,8 +226,8 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find`'s `true` checks as automatic checks do, phased rollouts included.
 - `updater.Status(cx)` follows the download (`Phase`, `Loaded`, `Total`) until the update is ready (`PhaseReady`).
-- `Install` installs now and restarts. `InstallOnQuit` installs once the app quits, on Linux; Android's installer asks the user, so use `Install` there.
-- macOS and Windows still show Sparkle's and WinSparkle's windows, and `Find` answers `Shown`.
+- `Install` installs now and restarts. `InstallOnQuit` installs once the app quits, on Linux and Windows; Android's installer asks the user, so use `Install` there.
+- macOS still shows Sparkle's windows, and `Find` answers `Shown`.
 
 ### Configuring at run time
 
@@ -236,4 +248,4 @@ nsgo.Run(app)
 - Each field set replaces `nsgo.yaml`'s; a zero field keeps it. `Mirrors`, `Target` and `Policy` are there too.
 - A build `nsgo build` did not make updates itself once it names a feed; `nsgo dev` never checks.
 - `Feeds` gives a channel its own manifest, and `Channels` says which channels a channel also takes. A channel it does not name takes its own and the default stream's.
-- Linux and Android read it; macOS and Windows will as they move to NSGo's own updater.
+- Linux, Windows and Android read it; macOS will as it moves to NSGo's own updater.

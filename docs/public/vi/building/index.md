@@ -25,6 +25,7 @@ Mọi thứ nằm trong `dist/releases`:
 | --- | --- |
 | `*.dmg`, `*-setup.exe`, `*.deb`, `*.pkg.tar.gz`, `*.AppImage` | [Trình cài đặt](installers.md) cho macOS, Windows và Linux |
 | `*.AppImage.zsync` | Tệp điều khiển cập nhật delta cho AppImageUpdate và launcher tương thích |
+| `*-windows-<arch>.exe` | Với `windows.portable`, riêng tệp thực thi Windows, tự [cập nhật](publishing.md#bản-trên-windows) tại nơi người dùng đặt nó |
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Gói iOS, tvOS, watchOS và Android, cho cửa hàng hoặc thiết bị |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` và `flatpak/` | [Gói cửa hàng](stores.md) của bản build `store` |
 | `install.sh`, `install.ps1` | Script cài ứng dụng từ [bản phát hành GitHub](publishing.md#phát-hành-trên-github) |

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,8 +109,64 @@ func httpGetNoRedirect(ctx context.Context, rawURL string, header imageload.Head
 }
 
 func httpGetWith(ctx context.Context, rawURL string, header imageload.Header, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	ctx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
 	defer cancel()
+	return httpRequest(ctx, rawURL, header, noRedirect, func(resp *imageload.Response, body io.Reader, length int64) (err error) {
+		resp.Body, err = imageload.ReadAll(body, length, progress)
+		return err
+	})
+}
+
+// enableHTTPToFile installs WinHTTP as imageload's transport that streams to a file, which update packages download with.
+func enableHTTPToFile() {
+	httpToFileOnce.Do(func() {
+		if imageload.HTTPToFile == nil {
+			imageload.HTTPToFile = httpGetToFile
+		}
+		if imageload.HTTPToFileNoRedirect == nil {
+			imageload.HTTPToFileNoRedirect = httpGetToFileNoRedirect
+		}
+	})
+}
+
+var httpToFileOnce sync.Once
+
+// httpGetToFile is imageload.HTTPToFile: it streams a 200 or 206 answer's body to dst, with no deadline but ctx's, as a package may be large, and returns the answer with Body empty.
+func httpGetToFile(ctx context.Context, rawURL string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+	return httpGetToFileWith(ctx, rawURL, header, dst, progress, false)
+}
+
+// httpGetToFileNoRedirect is imageload.HTTPToFileNoRedirect: httpGetToFile, returning a 3xx answer without following it.
+func httpGetToFileNoRedirect(ctx context.Context, rawURL string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+	return httpGetToFileWith(ctx, rawURL, header, dst, progress, true)
+}
+
+func httpGetToFileWith(ctx context.Context, rawURL string, header imageload.Header, dst string, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
+	var partial *imageload.Response
+	resp, err := httpRequest(ctx, rawURL, header, noRedirect, func(resp *imageload.Response, body io.Reader, length int64) error {
+		if resp.Status != 200 && resp.Status != 206 {
+			return nil
+		}
+		partial = resp
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = imageload.Copy(f, body, length, progress)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	})
+	if err != nil && partial != nil {
+		return partial, err
+	}
+	return resp, err
+}
+
+// httpRequest sends a GET for rawURL and hands the answer's body to read, unless noRedirect leaves a 3xx answer unread. Closing the request's handle cancels it when ctx ends.
+func httpRequest(ctx context.Context, rawURL string, header imageload.Header, noRedirect bool, read func(resp *imageload.Response, body io.Reader, length int64) error) (*imageload.Response, error) {
+	reqCtx := ctx
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -141,14 +198,14 @@ func httpGetWith(ctx context.Context, rawURL string, header imageload.Header, pr
 	closeReq := func() { closeOnce.Do(func() { winHTTPCloseHandle.Call(req) }) }
 	defer closeReq()
 	defer context.AfterFunc(reqCtx, closeReq)()
-	resp, err := receive(req, header, progress, noRedirect)
+	resp, err := receive(req, header, noRedirect, read)
 	if reqCtx.Err() != nil {
 		return nil, reqCtx.Err()
 	}
 	return resp, err
 }
 
-func receive(req uintptr, header imageload.Header, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
+func receive(req uintptr, header imageload.Header, noRedirect bool, read func(resp *imageload.Response, body io.Reader, length int64) error) (*imageload.Response, error) {
 	var lines strings.Builder
 	for k, vs := range header {
 		for _, v := range vs {
@@ -185,8 +242,7 @@ func receive(req uintptr, header imageload.Header, progress imageload.Progress, 
 		return resp, nil
 	}
 	length, _ := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
-	resp.Body, err = imageload.ReadAll(httpBody(req), length, progress)
-	if err != nil {
+	if err := read(resp, httpBody(req), length); err != nil {
 		return nil, err
 	}
 	return resp, nil

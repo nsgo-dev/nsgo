@@ -1,13 +1,14 @@
 //go:build !nsgo_steam
 
 // Package updater keeps an app up to date the way its platform does. On
-// direct macOS and Windows builds, Sparkle and WinSparkle, which nsgo build bundles when
-// nsgo.yaml configures updates, read the app's appcast on their own
-// schedule, download a newer release, verify its EdDSA signature,
-// install it and restart the app. Linux and direct Android builds read the
+// direct macOS builds, Sparkle, which nsgo build bundles when
+// nsgo.yaml configures updates, reads the app's appcast on its own
+// schedule, downloads a newer release, verifies its EdDSA signature,
+// installs it and restarts the app. Linux, Windows and direct Android builds read the
 // release's signed manifest, nsgo-update.yaml, through the app's mirrors
 // (Mirrors), and install its package, verified by the SHA-256 the manifest
-// lists, after confirmation. Apple
+// lists, after confirmation: on Windows the release's setup, run once
+// OnQuitRequest's handlers approve the restart, or its portable executable. Apple
 // App Store builds offer their store page; Google Play handles a manual
 // check with its native update flow.
 package updater
@@ -28,8 +29,8 @@ import (
 )
 
 // Check checks for a newer version now, as a Check for Updates… item
-// does, and shows what it finds: on direct macOS and Windows in Sparkle's and
-// WinSparkle's windows, on Linux and direct Android an alert that installs the
+// does, and shows what it finds: on direct macOS in Sparkle's
+// windows, on Linux, Windows and direct Android an alert that installs the
 // signed package after confirmation, on Google Play its native update flow,
 // elsewhere an alert that offers to open
 // the newer version's page, says the app is up to date, or says the check
@@ -50,7 +51,7 @@ const (
 // a partition of the app's storage, which the app's own Storage neither
 // lists nor clears.
 
-// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. Sparkle and WinSparkle keep such a schedule of their own, which updates.interval sets too; on Linux, direct Android and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later.
+// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. Sparkle and WinSparkle keep such a schedule of their own, which updates.interval sets too; on Linux, direct Windows and Android, and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later.
 func CheckDaily(cx *core.Scope) {
 	if !Status(cx).AutomaticChecks {
 		return
@@ -103,7 +104,7 @@ func Find(cx *core.Scope, background bool, done func(Update)) {
 	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
 	manifest := false
 	if s := core.UpdaterStatus(cx); !s.NativePreferences && releaseChannels(cx, s) {
-		// Linux and Android read the release manifest themselves, through the mirrors and with what the last check accepted.
+		// Linux, Windows and Android read the release manifest themselves, through the mirrors and with what the last check accepted.
 		manifest = true
 		r = withSources(cx, r)
 		if background {
@@ -134,7 +135,7 @@ func Find(cx *core.Scope, background bool, done func(Update)) {
 // errNoPackage says Download was given an update this copy cannot install itself.
 var errNoPackage = errors.New("updater: this copy cannot install the update itself; open its page")
 
-// Download downloads u's package off the app's graph and main threads and verifies its size and SHA-256 against the signed release manifest, from the mirrors and then its origin, and done hears what failed, nil once it is ready to install (Install, InstallOnQuit). Status reports its Phase, PhaseDownloading then PhaseReady, and its Loaded and Total bytes, as does the platform's task progress bar. The work outlives the scope that asked, and done runs under the app's root scope. u must be one this copy installs itself (Size above 0), on Linux and Android; an update the platform prepared (Restart) is ready at once. Downloading while another update downloads or installs fails; downloading the one already ready succeeds at once, and another replaces it.
+// Download downloads u's package off the app's graph and main threads and verifies its size and SHA-256 against the signed release manifest, from the mirrors and then its origin, and done hears what failed, nil once it is ready to install (Install, InstallOnQuit). Status reports its Phase, PhaseDownloading then PhaseReady, and its Loaded and Total bytes, as does the platform's task progress bar. The work outlives the scope that asked, and done runs under the app's root scope. u must be one this copy installs itself (Size above 0), on Linux, Windows and Android; an update the platform prepared (Restart) is ready at once. Downloading while another update downloads or installs fails; downloading the one already ready succeeds at once, and another replaces it.
 func Download(cx *core.Scope, u Update, done func(error)) {
 	download(cx, u, func(_ *core.Scope, err error) {
 		if done != nil {
@@ -187,7 +188,7 @@ func sameUpdate(a, b core.UpdateCheck) bool {
 	return a.Version == b.Version && a.Restart == b.Restart && a.Download == b.Download && a.SHA256 == b.SHA256
 }
 
-// Install installs the update Download readied now, and done hears what failed: on Linux it hands the package to dpkg or pacman, which ask for administrator rights through pkexec, or replaces the AppImage, then restarts into the new version once the app's OnQuitRequest handlers agree; on Android it opens the system's package installer, which asks the user and restarts the app itself; an update the platform prepared restarts. done runs under the app's root scope. A failed install keeps the update ready, so the app can try again or offer Release.Page.
+// Install installs the update Download readied now, and done hears what failed: on Linux it hands the package to dpkg or pacman, which ask for administrator rights through pkexec, or replaces the AppImage, then restarts into the new version once the app's OnQuitRequest handlers agree; on Windows it replaces a portable executable, or for a copy NSGo's setup installed has the restart run the release's setup quietly, and restarts the same way, and a handler that cancels leaves the setup to run as the app next quits; on Android it opens the system's package installer, which asks the user and restarts the app itself; an update the platform prepared restarts. done runs under the app's root scope. A failed install keeps the update ready, so the app can try again or offer Release.Page.
 func Install(cx *core.Scope, done func(error)) {
 	install(cx, func(_ *core.Scope, err error) {
 		if done != nil {
@@ -204,22 +205,28 @@ func install(cx *core.Scope, done func(app *core.Scope, err error)) {
 		} else if staged.Restart || app.Env().OS() == core.OSLinux {
 			installed(path)
 			defer app.RequestRestart()
+		} else if app.Env().OS() == core.OSWindows {
+			// A portable executable is in place, or the restart runs the release's setup from where it was staged.
+			defer app.RequestRestart()
 		}
 		done(app, err)
 	})
 }
 
-// InstallOnQuit has the update Download readied install as the app next quits, on Linux: once the app's OnQuitRequest handlers agreed to a quit the user or the system asked for, or to RequestQuit or RequestRestart, the app installs it before it quits, and the next launch runs the new version; a failure is logged and the app quits anyway. A forced quit, as at logout, and Quit, which asks no handler, leave it for the next time. Android, whose installer the user confirms with the app in front, installs only through Install. Downloading another update or finding the app up to date cancels it.
+// InstallOnQuit has the update Download readied install as the app next quits, on Linux and Windows: once the app's OnQuitRequest handlers agreed to a quit the user or the system asked for, or to RequestQuit or RequestRestart, the app installs it before it quits, and the next launch runs the new version: Windows' setup installs it as the app exits, and starts it again only for a restart; a failure is logged and the app quits anyway. A forced quit, as at logout, and Quit, which asks no handler, leave it for the next time. Android, whose installer the user confirms with the app in front, installs only through Install. Downloading another update or finding the app up to date cancels it.
 func InstallOnQuit(cx *core.Scope) {
-	if cx.Env().OS() != core.OSLinux || !installs(cx) {
+	if sys := cx.Env().OS(); sys != core.OSLinux && sys != core.OSWindows || !installs(cx) {
 		return
 	}
-	core.InstallStagedUpdateOnQuit(cx, func(_ *core.Scope, _ core.UpdateCheck, path string, err error) {
+	core.InstallStagedUpdateOnQuit(cx, func(app *core.Scope, _ core.UpdateCheck, path string, err error) {
 		if err != nil {
 			logging.Errorf("updater: %v", err)
 			return
 		}
-		installed(path)
+		// Windows' setup runs from where it was staged as the app exits.
+		if app.Env().OS() == core.OSLinux {
+			installed(path)
+		}
 	})
 }
 
@@ -250,7 +257,7 @@ func check(cx *core.Scope, background bool, answered func(Update)) {
 	})
 }
 
-// present says what a check found in NSGo's alerts: in the background only a newer release, which a copy with automatic downloads on Linux downloads and installs as the app quits without asking.
+// present says what a check found in NSGo's alerts: in the background only a newer release, which a copy with automatic downloads on Linux or Windows downloads and installs as the app quits without asking.
 func present(cx *core.Scope, background bool, u Update) {
 	if u.Shown {
 		return
@@ -281,12 +288,12 @@ func present(cx *core.Scope, background bool, u Update) {
 				Actions: ok, Cancelable: true}, func(int) {})
 		}
 	case background && u.Size > 0 && Status(cx).AutomaticDownloads:
-		// Downloaded without asking: Linux installs it as the app quits, and Android, whose installer the user confirms, offers it once it is here.
+		// Downloaded without asking: Linux and Windows install it as the app quits, and Android, whose installer the user confirms, offers it once it is here.
 		Download(cx, u, func(err error) {
 			switch {
 			case err != nil:
 				offer(cx, u)
-			case cx.Env().OS() == core.OSLinux:
+			case cx.Env().OS() == core.OSLinux || cx.Env().OS() == core.OSWindows:
 				InstallOnQuit(cx)
 			default:
 				offer(cx, u)
@@ -398,7 +405,7 @@ func removeTempStaging(dir string) {
 	}
 }
 
-// discardStaged forgets the update Download readied and removes the packages it staged on Linux and Android. Android's installer reads one through a content URI after it starts, so a package stays until the next download or a check that finds the app up to date.
+// discardStaged forgets the update Download readied and removes the packages it staged on Linux, Windows and Android. Android's installer reads one through a content URI after it starts, and Windows' setup runs from it as the app exits, so a package stays until the next download or a check that finds the app up to date.
 func discardStaged(cx *core.Scope) {
 	core.DiscardStagedUpdate(cx)
 	if !installs(cx) {

@@ -401,3 +401,55 @@ func TestTestsStartWithTheRuntimeConfiguration(t *testing.T) {
 		t.Errorf("status %+v, mirrors %q", h.status, mirrors)
 	}
 }
+
+// On Windows the setup installs as the process exits, from where it was staged, so InstallOnQuit and automatic downloads keep the package, and Install restarts without removing it.
+func TestWindowsInstallsOnQuitAndKeepsTheSetup(t *testing.T) {
+	setup := signedNewer
+	setup.Download = "https://example.com/hello-1.1-windows-x64-setup.exe"
+	t.Run("on quit", func(t *testing.T) {
+		in := fakeDownload(t)
+		h := startHeadless(t, core.OSWindows, setup)
+		h.Press("text:find")
+		h.Press("text:download")
+		h.WaitUntil(5*time.Second, func() bool { return len(h.errs) == 1 })
+		h.Press("text:on quit")
+		h.RequestQuit(false)
+		h.WaitUntil(5*time.Second, func() bool { return h.Quits == 1 })
+		if len(h.Installs) != 1 || h.Installs[0].Path != in.downloaded[0] || h.Restarts != 0 {
+			t.Fatalf("installs %+v, restarts %d", h.Installs, h.Restarts)
+		}
+		if _, err := os.Stat(in.downloaded[0]); err != nil {
+			t.Errorf("the staged setup is gone: %v", err)
+		}
+	})
+	t.Run("install", func(t *testing.T) {
+		in := fakeDownload(t)
+		h := startHeadless(t, core.OSWindows, setup)
+		h.Press("text:find")
+		h.Press("text:download")
+		h.WaitUntil(5*time.Second, func() bool { return len(h.errs) == 1 })
+		h.Press("text:install")
+		h.WaitUntil(5*time.Second, func() bool { return h.Restarts == 1 })
+		if len(h.Installs) != 1 || h.errs[1] != nil {
+			t.Fatalf("installs %+v, errs %v", h.Installs, h.errs)
+		}
+		if _, err := os.Stat(in.downloaded[0]); err != nil {
+			t.Errorf("the staged setup is gone: %v", err)
+		}
+	})
+	t.Run("automatic downloads", func(t *testing.T) {
+		in := fakeDownload(t)
+		h := startHeadless(t, core.OSWindows, setup)
+		h.Press("text:auto on")
+		h.Press("text:quietly")
+		h.WaitUntil(5*time.Second, func() bool { return h.status.Phase == updater.PhaseReady })
+		if len(h.Alerts()) != 0 || len(in.downloaded) != 1 {
+			t.Fatalf("alerts %+v, downloaded %v", h.Alerts(), in.downloaded)
+		}
+		h.RequestQuit(false)
+		h.WaitUntil(5*time.Second, func() bool { return h.Quits == 1 })
+		if len(h.Installs) != 1 || h.Restarts != 0 {
+			t.Fatalf("installs %+v, restarts %d", h.Installs, h.Restarts)
+		}
+	})
+}

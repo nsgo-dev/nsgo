@@ -21,5 +21,8 @@ func Find(_ context.Context, c updates.Config, _ driver.UpdateRequest, _ Match) 
 // Linux matches nothing in a build of the none channel.
 func Linux(updates.Config) Match { return nil }
 
+// Windows matches nothing in a build of the none channel.
+func Windows(updates.Config) Match { return nil }
+
 // Android matches nothing in a build of the none channel.
 func Android(updatemanifest.Kind, string) bool { return false }

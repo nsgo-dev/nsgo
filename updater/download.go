@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Phase is what an in-app update is doing on Linux and Android.
+// Phase is what an in-app update is doing on Linux, Windows and Android.
 type Phase = core.UpdatePhase
 
 const (
@@ -23,9 +23,9 @@ const (
 // Release is one release a check found: its Version as users see it and the Build compared with the running one, the release Channel it is on, "" for the default stream, when it was Published, its Page and its Notes, in Markdown. Feeds that say less, such as an appcast or the App Store, leave the rest zero.
 type Release = core.UpdateRelease
 
-// Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux and Android read them from the release manifest).
+// Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux, Windows and Android read them from the release manifest).
 //
-// Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Sparkle on macOS and WinSparkle on Windows do until NSGo's own updater replaces them. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
+// Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Sparkle on macOS does until NSGo's own updater replaces it, and WinSparkle in a Windows build without a release manifest. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
 type Update struct {
 	App, Current string
 	Release
@@ -66,7 +66,7 @@ func updateOf(c core.UpdateCheck, installs bool) Update {
 
 // Config is how the app updates, set at run time before nsgo.Run (Configure), in place of what nsgo build built in from nsgo.yaml's updates, for builds made outside nsgo build, such as with a plain go build, Nix or another build system, and for apps that decide at run time. A zero field keeps the build's: nsgo.yaml's value in a build of nsgo build, none in another.
 //
-// It applies where NSGo's own updater reads the release manifest: on Linux and Android, and on macOS and Windows once it replaces Sparkle and WinSparkle there; Policy applies on Linux, and Schedule's checks and interval to WinSparkle too.
+// It applies where NSGo's own updater reads the release manifest: on Linux, Windows and Android, and on macOS once it replaces Sparkle there; Policy applies on Linux and Windows.
 type Config struct {
 	// Version and Build are the running version as users see it and the build number releases are compared with, Build "" for Version; "" keeps nsgo.yaml's version and build_number.
 	Version, Build string
@@ -83,11 +83,11 @@ type Config struct {
 	Target string
 	// Schedule is when the app checks and downloads on its own, in place of nsgo.yaml's updates.automatic, automatic_downloads and interval, until its user chooses (SetAutomaticChecks, SetAutomaticDownloads); nil keeps the build's.
 	Schedule *Schedule
-	// Policy chooses how the running copy updates from what NSGo found out about where it came from, nil for DefaultPolicy. It is asked once as the app starts, and the result is reported through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg nor pacman owns the copy, as releases carry no other, or a replacement of anything but an AppImage whose directory is writable, as they carry no bare executable. A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds that check nothing never ask it.
+	// Policy chooses how the running copy updates from what NSGo found out about where it came from, nil for DefaultPolicy. It is asked once as the app starts, and the result is reported through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg, pacman nor NSGo's setup owns the copy, as releases carry no other, or the setup's in a directory the app may not write, or a replacement of anything but an AppImage or a portable Windows executable whose directory is writable. A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds that check nothing never ask it.
 	Policy func(Origin) Action
 }
 
-// Schedule is when the app checks for updates and downloads them on its own by default (Config.Schedule). Checks has nsgo.Run check in the background as the app starts and comes back, every Interval, 0 for a day (CheckDaily). Downloads has such a check download what it finds and install it as the app quits (InstallOnQuit), on Linux; Android, whose installer the user confirms, downloads it and offers to install it.
+// Schedule is when the app checks for updates and downloads them on its own by default (Config.Schedule). Checks has nsgo.Run check in the background as the app starts and comes back, every Interval, 0 for a day (CheckDaily). Downloads has such a check download what it finds and install it as the app quits (InstallOnQuit), on Linux and Windows; Android, whose installer the user confirms, downloads it and offers to install it.
 type Schedule struct {
 	Checks, Downloads bool
 	Interval          time.Duration

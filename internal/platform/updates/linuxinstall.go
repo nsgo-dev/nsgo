@@ -34,19 +34,7 @@ func ResolveLinux(c Config, exe, appImage, sandbox string, decide func(driver.Up
 		in = ProbeLinuxOrigin(ctx, exe)
 		cancel()
 	}
-	c.Origin, c.Action = in, decide(in)
-	if !in.Can(c.Action) {
-		c.Action = driver.UpdateActionPage
-	}
-	switch managed, store := driver.UpdateManagedFor(in, c.Action); managed {
-	case driver.UpdateManagedStore:
-		c.Store = store
-	case driver.UpdateManagedChannel:
-		c.Declined = true
-	case driver.UpdateManagedPage:
-		c.PageOnly = true
-	}
-	return c
+	return c.Decide(in, decide)
 }
 
 // linuxManager is a package manager ProbeLinuxOrigin asks: owner reports the package owning a file, or owned false where none does, and marked whether that package carries the direct-release marker, nil for a manager NSGo builds no packages for.

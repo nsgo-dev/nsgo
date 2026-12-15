@@ -21,6 +21,9 @@ var (
 	readOnlyImg = updater.Origin{Kind: updater.OriginAppImage, Path: "/opt/Hello.AppImage"}
 	binary      = updater.Origin{Kind: updater.OriginBinary, Writable: true, Path: "/home/u/hello"}
 	unknown     = updater.Origin{Path: "/usr/bin/hello"}
+	setupCopy   = updater.Origin{Kind: updater.OriginPackage, Manager: "setup", Package: "dev.nsgo.hello", Direct: true, Writable: true, Path: `C:\Users\u\AppData\Local\Programs\Hello\Hello.exe`}
+	portable    = updater.Origin{Kind: updater.OriginPortable, Writable: true, Path: `C:\Users\u\Tools\Hello.exe`}
+	roPortable  = updater.Origin{Kind: updater.OriginPortable, Path: `C:\Program Files\Hello\Hello.exe`}
 )
 
 func TestDefaultPolicyLeavesUnmarkedPackagesToTheirManager(t *testing.T) {
@@ -40,6 +43,10 @@ func TestDefaultPolicyLeavesUnmarkedPackagesToTheirManager(t *testing.T) {
 		{"binary", binary, updater.ActionPage},
 		{"unknown", unknown, updater.ActionNone},
 		{"unknown owned by dpkg", updater.Origin{Manager: "dpkg", Package: "hello", Direct: true}, updater.ActionNone},
+		{"Windows setup", setupCopy, updater.ActionPackage},
+		{"Windows setup, read-only", updater.Origin{Kind: updater.OriginPackage, Manager: "setup", Package: "dev.nsgo.hello", Direct: true}, updater.ActionPage},
+		{"writable portable", portable, updater.ActionReplace},
+		{"read-only portable", roPortable, updater.ActionPage},
 	} {
 		if got := updater.DefaultPolicy(tc.origin); got != tc.want {
 			t.Errorf("%s: DefaultPolicy = %v, want %v", tc.name, got, tc.want)

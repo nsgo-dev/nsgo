@@ -479,9 +479,9 @@ type App struct {
 	LookUps []LookUp
 	// ReviewRequests counts the in-app store rating prompts the app asked for (core.Scope.RequestReview), where the environment sets CanRequestReview.
 	ReviewRequests int
-	// Installs are the packages handed to Linux's or Android's installer,
+	// Installs are the packages handed to Linux's, Windows' or Android's installer,
 	// oldest first. InstallPackage can return the installation error. With
-	// no function, Linux installs the package and Android opens the
+	// no function, Linux and Windows install the package and Android opens the
 	// installer. InstallAllowed is what Android's CanInstallPackages
 	// answers. InstallSettings counts the requests to open its setting.
 	Installs        []driver.SharedFile
