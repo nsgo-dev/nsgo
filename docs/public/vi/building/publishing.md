@@ -145,11 +145,35 @@ Kênh quyết định ai cập nhật ứng dụng. `-channel` ghi đè `updates
 
 Đừng bao giờ tải bản build trực tiếp lên cửa hàng. Bản phát hành trực tiếp cũng ghi Homebrew cask và manifest winget vào `dist/releases`. Ứng dụng được cài bởi cửa hàng, Flatpak hoặc TestFlight để việc cập nhật cho chúng.
 
+### Bản trên Linux
+
+Trên Linux, khi khởi động ứng dụng xem bản của nó đến từ đâu, và mặc định chỉ cập nhật những gì NSGo phát hành:
+
+| Bản | Mặc định |
+| --- | --- |
+| AppImage trong thư mục người dùng ghi được | Tự thay thế |
+| Gói `.deb` hoặc Arch do `nsgo build` tạo cho `direct` | Cài bản tiếp theo qua dpkg hoặc pacman |
+| Tệp thực thi không do gì cài đặt, hoặc AppImage chỉ đọc | Đưa ra trang phát hành |
+| Mọi gói khác: của bản phân phối, PPA hay AUR, rpm, Nix, Guix, Homebrew, Flatpak hoặc Snap | Để trình quản lý gói của nó lo |
+
+`nsgo build` đánh dấu các gói direct của nó trong siêu dữ liệu (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), thứ mà gói được dựng lại từ tệp của bản phát hành không mang theo, nên người đóng gói không phải đổi gì. Để tự quyết định, đặt chính sách trước `nsgo.Run`:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // cập nhật cả bản dựng AUR
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Chính sách trả về `ActionPackage`, `ActionReplace`, `ActionPage` hoặc `ActionNone`: cài gói, thay AppImage, đưa ra trang, hoặc để yên bản đó.
+
 ### Kiểm tra từ ứng dụng
 
 - `updater.Check(cx)` kiểm tra ngay, như mục menu; `updater.CheckInBackground(cx)` chỉ lên tiếng khi có bản mới; `updater.CheckDaily(cx)` tối đa một lần mỗi ngày.
 - `updater.Status(cx)` theo dõi trạng thái, kể cả tiến độ tải trên Linux và Android.
 - `updater.SetAutomaticChecks` và `updater.SetChannel` giữ lựa chọn của người dùng.
-- `updater.CapabilityOf(cx)` cho biết bản này cập nhật thế nào, không cần yêu cầu mạng.
+- `updater.CapabilityOf(cx)` cho biết bản này cập nhật thế nào, và trên Linux nó đến từ đâu (`Origin`), không cần yêu cầu mạng.
 
 Bản build phát triển không bao giờ cập nhật.

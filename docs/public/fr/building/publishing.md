@@ -145,11 +145,35 @@ Le canal décide qui met à jour l'application. `-channel` remplace `updates.cha
 
 Ne téléversez jamais une compilation directe sur un store. Les publications directes écrivent aussi un cask Homebrew et un manifeste winget dans `dist/releases`. Une application installée par un store, Flatpak ou TestFlight lui laisse les mises à jour.
 
+### Copies sous Linux
+
+Sous Linux, l'app regarde au démarrage d'où vient sa copie et, par défaut, ne met à jour que ce que NSGo a publié :
+
+| Copie | Par défaut |
+| --- | --- |
+| Un AppImage dans un dossier où l'utilisateur peut écrire | Se remplace lui-même |
+| Un paquet `.deb` ou Arch que `nsgo build` a produit pour `direct` | Installe le suivant via dpkg ou pacman |
+| Un exécutable que rien n'a installé, ou un AppImage en lecture seule | Propose la page de la version |
+| Tout autre paquet : celui d'une distribution, d'un PPA ou de l'AUR, rpm, Nix, Guix, Homebrew, Flatpak ou Snap | Le laisse à son gestionnaire de paquets |
+
+`nsgo build` marque ses paquets direct dans leurs métadonnées (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), qu'un paquet reconstruit à partir des fichiers de la version ne porte pas : les empaqueteurs n'ont rien à changer. Pour décider vous-même, définissez une politique avant `nsgo.Run` :
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // mettre aussi à jour les builds de l'AUR
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Elle renvoie `ActionPackage`, `ActionReplace`, `ActionPage` ou `ActionNone` : installer le paquet, remplacer l'AppImage, proposer la page ou laisser la copie telle quelle.
+
 ### Vérifier depuis l'application
 
 - `updater.Check(cx)` vérifie maintenant, comme l'élément de menu ; `updater.CheckInBackground(cx)` ne parle que s'il y a du nouveau ; `updater.CheckDaily(cx)` au plus une fois par jour.
 - `updater.Status(cx)` suit l'état, y compris la progression du téléchargement sur Linux et Android.
 - `updater.SetAutomaticChecks` et `updater.SetChannel` gardent les choix de l'utilisateur.
-- `updater.CapabilityOf(cx)` dit comment cette copie se met à jour, sans requête réseau.
+- `updater.CapabilityOf(cx)` dit comment cette copie se met à jour et, sous Linux, d'où elle vient (`Origin`), sans requête réseau.
 
 Les compilations de développement ne se mettent jamais à jour.

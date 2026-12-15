@@ -146,11 +146,35 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 不要把直接分发的构建上传到商店。直接发布还会在 `dist/releases` 中写出 Homebrew cask 和 winget 清单。由商店、Flatpak 或 TestFlight 安装的应用会把更新交给它们。
 
+### Linux 上的副本
+
+在 Linux 上，应用启动时会查看这份副本从何而来，默认只更新 NSGo 自己发布的副本：
+
+| 副本 | 默认 |
+| --- | --- |
+| 位于用户可写目录中的 AppImage | 替换自身 |
+| `nsgo build` 为 `direct` 构建的 `.deb` 或 Arch 包 | 通过 dpkg 或 pacman 安装新版本 |
+| 不由任何包管理器安装的可执行文件，或只读的 AppImage | 提供发布页面 |
+| 其他任何包：发行版、PPA 或 AUR 构建的包，rpm、Nix、Guix、Homebrew、Flatpak 或 Snap | 交给它的包管理器 |
+
+`nsgo build` 在直接分发的包的元数据中写入标记（`NSGo-Channel: direct`、`xdata = nsgo-channel=direct`），用发布文件重新打包的包不会带上它，因此打包者无需改动。要自己决定，在 `nsgo.Run` 之前设置策略：
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // AUR 构建也自己更新
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+它返回 `ActionPackage`、`ActionReplace`、`ActionPage` 或 `ActionNone`：安装包、替换 AppImage、提供发布页面，或不处理这份副本。
+
 ### 在应用中检查
 
 - `updater.Check(cx)` 立即检查，与菜单项相同；`updater.CheckInBackground(cx)` 只在有新版本时提示；`updater.CheckDaily(cx)` 每天最多一次。
 - `updater.Status(cx)` 跟踪状态，包括 Linux 和 Android 上的下载进度。
 - `updater.SetAutomaticChecks` 和 `updater.SetChannel` 保存用户的选择。
-- `updater.CapabilityOf(cx)` 说明这份副本如何更新，不需要网络请求。
+- `updater.CapabilityOf(cx)` 说明这份副本如何更新，在 Linux 上还说明它从何而来（`Origin`），不需要网络请求。
 
 开发构建永远不会更新。

@@ -145,11 +145,35 @@ Kanal menentukan siapa yang memperbarui aplikasi. `-channel` menimpa `updates.ch
 
 Jangan pernah mengunggah build langsung ke toko. Rilis langsung juga menulis cask Homebrew dan manifest winget ke `dist/releases`. Aplikasi yang dipasang toko, Flatpak, atau TestFlight menyerahkan pembaruan kepada mereka.
 
+### Salinan di Linux
+
+Di Linux, aplikasi memeriksa saat mulai dari mana salinannya berasal, dan secara bawaan hanya memperbarui yang dirilis NSGo:
+
+| Salinan | Bawaan |
+| --- | --- |
+| AppImage di folder yang dapat ditulisi pengguna | Mengganti dirinya sendiri |
+| Paket `.deb` atau Arch yang dibuat `nsgo build` untuk `direct` | Memasang versi berikutnya lewat dpkg atau pacman |
+| Berkas eksekusi yang tidak dipasang apa pun, atau AppImage hanya-baca | Menawarkan halaman rilis |
+| Paket lainnya: milik distribusi, PPA, atau AUR, rpm, Nix, Guix, Homebrew, Flatpak, atau Snap | Menyerahkannya ke pengelola paketnya |
+
+`nsgo build` menandai paket direct-nya di metadatanya (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), yang tidak dibawa paket yang dibangun ulang dari berkas rilis, jadi pemaket tidak perlu mengubah apa pun. Untuk memutuskan sendiri, atur kebijakan sebelum `nsgo.Run`:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // perbarui juga build AUR
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Kebijakan mengembalikan `ActionPackage`, `ActionReplace`, `ActionPage`, atau `ActionNone`: memasang paket, mengganti AppImage, menawarkan halaman, atau membiarkan salinan.
+
 ### Memeriksa dari aplikasi
 
 - `updater.Check(cx)` memeriksa sekarang, seperti item menu; `updater.CheckInBackground(cx)` hanya bersuara bila ada yang baru; `updater.CheckDaily(cx)` paling banyak sekali sehari.
 - `updater.Status(cx)` mengikuti state, termasuk kemajuan unduhan di Linux dan Android.
 - `updater.SetAutomaticChecks` dan `updater.SetChannel` menyimpan pilihan pengguna.
-- `updater.CapabilityOf(cx)` memberi tahu cara salinan ini diperbarui, tanpa permintaan jaringan.
+- `updater.CapabilityOf(cx)` memberi tahu cara salinan ini diperbarui, dan di Linux dari mana asalnya (`Origin`), tanpa permintaan jaringan.
 
 Build pengembangan tidak pernah diperbarui.

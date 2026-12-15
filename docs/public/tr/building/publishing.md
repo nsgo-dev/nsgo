@@ -145,11 +145,35 @@ Kanal, uygulamayı kimin güncelleyeceğine karar verir. `-channel`, `updates.ch
 
 Doğrudan bir derlemeyi asla bir mağazaya yüklemeyin. Doğrudan sürümler ayrıca `dist/releases` içine bir Homebrew cask'ı ve bir winget manifesti yazar. Bir mağaza, Flatpak veya TestFlight tarafından kurulan bir uygulama güncellemeleri ona bırakır.
 
+### Linux kopyaları
+
+Linux'ta uygulama açılırken kopyasının nereden geldiğine bakar ve varsayılan olarak yalnızca NSGo'nun yayımladığını günceller:
+
+| Kopya | Varsayılan |
+| --- | --- |
+| Kullanıcının yazabildiği bir klasördeki AppImage | Kendini değiştirir |
+| `nsgo build`'in `direct` için yaptığı `.deb` veya Arch paketi | Sonrakini dpkg veya pacman ile kurar |
+| Hiçbir şeyin kurmadığı bir yürütülebilir dosya ya da salt okunur bir AppImage | Sürüm sayfasını önerir |
+| Diğer her paket: bir dağıtımın, bir PPA'nın ya da AUR'un, rpm, Nix, Guix, Homebrew, Flatpak veya Snap | Kendi paket yöneticisine bırakır |
+
+`nsgo build` direct paketlerini meta verilerinde işaretler (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`); sürümün dosyalarından yeniden derlenen bir pakette bu işaret olmaz, bu yüzden paketleyicilerin bir şey değiştirmesi gerekmez. Kendiniz karar vermek için `nsgo.Run`'dan önce bir politika ayarlayın:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // AUR derlemelerini de güncelle
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+`ActionPackage`, `ActionReplace`, `ActionPage` veya `ActionNone` döndürür: paketi kurmak, AppImage'ı değiştirmek, sayfayı önermek ya da kopyaya dokunmamak.
+
 ### Uygulamadan denetlemek
 
 - `updater.Check(cx)` menü öğesi gibi hemen denetler; `updater.CheckInBackground(cx)` yalnızca yeni bir şey varsa konuşur; `updater.CheckDaily(cx)` en fazla günde bir kez.
 - `updater.Status(cx)`, Linux ve Android'deki indirme ilerlemesi dahil durumu izler.
 - `updater.SetAutomaticChecks` ve `updater.SetChannel` kullanıcının seçimlerini tutar.
-- `updater.CapabilityOf(cx)`, ağ isteği yapmadan bu kopyanın nasıl güncellendiğini söyler.
+- `updater.CapabilityOf(cx)`, ağ isteği yapmadan bu kopyanın nasıl güncellendiğini ve Linux'ta nereden geldiğini (`Origin`) söyler.
 
 Geliştirme derlemeleri asla güncellenmez.

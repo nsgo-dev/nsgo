@@ -145,11 +145,35 @@ Il canale decide chi aggiorna l'app. `-channel` sostituisce `updates.channel`:
 
 Non caricare mai una build diretta su uno store. Le release dirette scrivono anche un cask Homebrew e un manifest winget in `dist/releases`. Un'app installata da uno store, Flatpak o TestFlight lascia a loro gli aggiornamenti.
 
+### Copie su Linux
+
+Su Linux l'app guarda all'avvio da dove viene la sua copia e, per impostazione predefinita, aggiorna solo ciò che NSGo ha distribuito:
+
+| Copia | Predefinito |
+| --- | --- |
+| Un AppImage in una cartella in cui l'utente può scrivere | Si sostituisce da solo |
+| Un pacchetto `.deb` o Arch che `nsgo build` ha creato per `direct` | Installa il successivo tramite dpkg o pacman |
+| Un eseguibile che nulla ha installato, o un AppImage in sola lettura | Offre la pagina della versione |
+| Qualsiasi altro pacchetto: di una distribuzione, di un PPA o dell'AUR, rpm, Nix, Guix, Homebrew, Flatpak o Snap | Lo lascia al suo gestore di pacchetti |
+
+`nsgo build` contrassegna i suoi pacchetti direct nei metadati (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), che un pacchetto ricostruito dai file della versione non porta, quindi chi impacchetta non deve cambiare nulla. Per decidere tu, imposta una policy prima di `nsgo.Run`:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // aggiorna anche le build dell'AUR
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Restituisce `ActionPackage`, `ActionReplace`, `ActionPage` o `ActionNone`: installare il pacchetto, sostituire l'AppImage, offrire la pagina o lasciare la copia com'è.
+
 ### Verificare dall'app
 
 - `updater.Check(cx)` verifica ora, come la voce di menu; `updater.CheckInBackground(cx)` parla solo se c'è qualcosa di nuovo; `updater.CheckDaily(cx)` al massimo una volta al giorno.
 - `updater.Status(cx)` segue lo stato, compreso l'avanzamento del download su Linux e Android.
 - `updater.SetAutomaticChecks` e `updater.SetChannel` conservano le scelte dell'utente.
-- `updater.CapabilityOf(cx)` dice come si aggiorna questa copia, senza richieste di rete.
+- `updater.CapabilityOf(cx)` dice come si aggiorna questa copia e, su Linux, da dove viene (`Origin`), senza richieste di rete.
 
 Le build di sviluppo non si aggiornano mai.

@@ -145,11 +145,35 @@ Der Kanal entscheidet, wer die App aktualisiert. `-channel` überschreibt `updat
 
 Lade nie einen Direkt-Build in einen Store hoch. Direkt-Releases schreiben auch einen Homebrew-Cask und ein winget-Manifest nach `dist/releases`. Eine App, die ein Store, Flatpak oder TestFlight installiert hat, überlässt ihm die Updates.
 
+### Linux-Kopien
+
+Unter Linux prüft die App beim Start, woher ihre Kopie stammt, und aktualisiert standardmäßig nur, was NSGo ausgeliefert hat:
+
+| Kopie | Standard |
+| --- | --- |
+| Ein AppImage in einem Ordner, in den der Nutzer schreiben kann | Ersetzt sich selbst |
+| Ein `.deb`- oder Arch-Paket, das `nsgo build` für `direct` gebaut hat | Installiert das nächste über dpkg oder pacman |
+| Eine ausführbare Datei, die nichts installiert hat, oder ein schreibgeschütztes AppImage | Bietet die Release-Seite an |
+| Jedes andere Paket: das einer Distribution, eines PPA oder des AUR, rpm, Nix, Guix, Homebrew, Flatpak oder Snap | Überlässt es seinem Paketmanager |
+
+`nsgo build` markiert seine direct-Pakete in ihren Metadaten (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), die ein aus den Dateien des Releases neu gebautes Paket nicht trägt; Paketierer müssen also nichts ändern. Um selbst zu entscheiden, setze vor `nsgo.Run` eine Richtlinie:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // auch AUR-Builds aktualisieren
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Sie gibt `ActionPackage`, `ActionReplace`, `ActionPage` oder `ActionNone` zurück: das Paket installieren, das AppImage ersetzen, die Seite anbieten oder die Kopie in Ruhe lassen.
+
 ### Aus der App prüfen
 
 - `updater.Check(cx)` prüft jetzt, wie der Menüeintrag; `updater.CheckInBackground(cx)` meldet sich nur bei Neuem; `updater.CheckDaily(cx)` höchstens einmal am Tag.
 - `updater.Status(cx)` folgt dem Zustand, einschließlich des Download-Fortschritts unter Linux und Android.
 - `updater.SetAutomaticChecks` und `updater.SetChannel` behalten die Wahl des Nutzers.
-- `updater.CapabilityOf(cx)` sagt, wie sich diese Kopie aktualisiert, ohne Netzwerkanfrage.
+- `updater.CapabilityOf(cx)` sagt, wie sich diese Kopie aktualisiert, und unter Linux, woher sie stammt (`Origin`), ohne Netzwerkanfrage.
 
 Entwicklungs-Builds aktualisieren sich nie.

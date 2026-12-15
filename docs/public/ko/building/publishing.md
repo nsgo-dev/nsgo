@@ -145,11 +145,35 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 직접 배포 빌드를 스토어에 올리지 마세요. 직접 배포 릴리스는 `dist/releases`에 Homebrew cask와 winget 매니페스트도 씁니다. 스토어, Flatpak, TestFlight가 설치한 앱은 업데이트를 그쪽에 맡깁니다.
 
+### Linux의 사본
+
+Linux에서 앱은 시작할 때 사본이 어디서 왔는지 살펴보고, 기본적으로 NSGo가 배포한 것만 업데이트합니다.
+
+| 사본 | 기본 동작 |
+| --- | --- |
+| 사용자가 쓸 수 있는 폴더의 AppImage | 스스로를 교체합니다 |
+| `nsgo build`가 `direct`용으로 만든 `.deb` 또는 Arch 패키지 | dpkg 또는 pacman으로 다음 버전을 설치합니다 |
+| 어떤 패키지 관리자도 설치하지 않은 실행 파일, 또는 읽기 전용 AppImage | 릴리스 페이지를 안내합니다 |
+| 그 밖의 패키지: 배포판, PPA, AUR이 빌드한 패키지, rpm, Nix, Guix, Homebrew, Flatpak, Snap | 해당 패키지 관리자에게 맡깁니다 |
+
+`nsgo build`는 direct 패키지의 메타데이터에 표시를 남깁니다(`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`). 릴리스 파일로 다시 만든 패키지에는 이 표시가 없으므로 패키저는 아무것도 바꿀 필요가 없습니다. 직접 정하려면 `nsgo.Run` 전에 정책을 설정하세요.
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // AUR 빌드도 업데이트
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+`ActionPackage`, `ActionReplace`, `ActionPage`, `ActionNone`을 반환하며, 각각 패키지 설치, AppImage 교체, 릴리스 페이지 안내, 아무것도 하지 않음을 뜻합니다.
+
 ### 앱에서 확인
 
 - `updater.Check(cx)`는 메뉴 항목처럼 지금 확인하고, `updater.CheckInBackground(cx)`는 새것이 있을 때만 알리고, `updater.CheckDaily(cx)`는 하루 한 번까지입니다.
 - `updater.Status(cx)`는 Linux와 Android의 다운로드 진행률을 포함해 상태를 따릅니다.
 - `updater.SetAutomaticChecks`와 `updater.SetChannel`은 사용자의 선택을 저장합니다.
-- `updater.CapabilityOf(cx)`는 네트워크 요청 없이 이 사본의 업데이트 방식을 알려 줍니다.
+- `updater.CapabilityOf(cx)`는 네트워크 요청 없이 이 사본의 업데이트 방식을 알려 주고, Linux에서는 어디서 왔는지(`Origin`)도 알려 줍니다.
 
 개발 빌드는 업데이트되지 않습니다.

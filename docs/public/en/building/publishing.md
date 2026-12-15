@@ -146,11 +146,35 @@ The channel decides who updates the app. `-channel` overrides `updates.channel`:
 
 Never upload a direct build to a store. Direct releases also write a Homebrew cask and a winget manifest into `dist/releases`. An app installed by a store, Flatpak or TestFlight leaves updates to it.
 
+### Linux copies
+
+On Linux the app looks at where its copy came from as it starts, and by default updates only what NSGo shipped:
+
+| Copy | By default |
+| --- | --- |
+| An AppImage in a folder the user can write | Replaces itself |
+| A `.deb` or Arch package `nsgo build` made for `direct` | Installs the next one through dpkg or pacman |
+| An executable nothing installed, or a read-only AppImage | Offers the release's page |
+| Any other package: a distribution's, a PPA's or the AUR's, rpm, Nix, Guix, Homebrew, Flatpak or Snap | Leaves it to its package manager |
+
+`nsgo build` marks its direct packages in their metadata (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), which a package rebuilt from the release's files does not carry, so packagers change nothing. To decide yourself, set a policy before `nsgo.Run`:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // update AUR builds too
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+It returns `ActionPackage`, `ActionReplace`, `ActionPage` or `ActionNone`: install the package, replace the AppImage, offer the page, or leave the copy alone.
+
 ### Checking from the app
 
 - `updater.Check(cx)` checks now, as the menu item does; `updater.CheckInBackground(cx)` speaks only when there is something new; `updater.CheckDaily(cx)` at most once a day.
 - `updater.Status(cx)` follows the state, including download progress on Linux and Android.
 - `updater.SetAutomaticChecks` and `updater.SetChannel` keep the user's choices.
-- `updater.CapabilityOf(cx)` says how this copy updates, without a network request.
+- `updater.CapabilityOf(cx)` says how this copy updates, and on Linux where it came from (`Origin`), without a network request.
 
 Development builds never update.

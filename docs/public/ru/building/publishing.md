@@ -145,11 +145,35 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 Никогда не загружайте прямую сборку в магазин. Прямые выпуски также пишут Homebrew cask и манифест winget в `dist/releases`. Приложение, установленное магазином, Flatpak или TestFlight, оставляет обновления им.
 
+### Копии в Linux
+
+В Linux приложение при запуске смотрит, откуда взялась его копия, и по умолчанию обновляет только то, что выпустил NSGo:
+
+| Копия | По умолчанию |
+| --- | --- |
+| AppImage в папке, куда пользователь может писать | Заменяет себя |
+| Пакет `.deb` или Arch, который `nsgo build` собрал для `direct` | Устанавливает следующий через dpkg или pacman |
+| Исполняемый файл, который ничто не устанавливало, или AppImage только для чтения | Предлагает страницу релиза |
+| Любой другой пакет: дистрибутива, PPA или AUR, rpm, Nix, Guix, Homebrew, Flatpak или Snap | Оставляет его своему менеджеру пакетов |
+
+`nsgo build` помечает свои пакеты direct в метаданных (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), которых нет у пакета, пересобранного из файлов релиза, поэтому сопровождающим пакетов ничего менять не нужно. Чтобы решать самому, задайте политику до `nsgo.Run`:
+
+```go
+updater.SetPolicy(func(o updater.Origin) updater.Action {
+	if o.Manager == "pacman" {
+		return updater.ActionPackage // обновлять и сборки из AUR
+	}
+	return updater.DefaultPolicy(o)
+})
+```
+
+Она возвращает `ActionPackage`, `ActionReplace`, `ActionPage` или `ActionNone`: установить пакет, заменить AppImage, предложить страницу или оставить копию как есть.
+
 ### Проверка из приложения
 
 - `updater.Check(cx)` проверяет сейчас, как пункт меню; `updater.CheckInBackground(cx)` сообщает только о новом; `updater.CheckDaily(cx)` — не чаще раза в день.
 - `updater.Status(cx)` следит за состоянием, включая прогресс загрузки на Linux и Android.
 - `updater.SetAutomaticChecks` и `updater.SetChannel` сохраняют выбор пользователя.
-- `updater.CapabilityOf(cx)` сообщает, как обновляется эта копия, без сетевого запроса.
+- `updater.CapabilityOf(cx)` сообщает, как обновляется эта копия, а в Linux — и откуда она взялась (`Origin`), без сетевого запроса.
 
 Сборки разработки никогда не обновляются.
