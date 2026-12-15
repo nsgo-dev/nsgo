@@ -848,11 +848,12 @@ func TestDownloadResumesFromPartialWithRangeAndFallbacks(t *testing.T) {
 	})
 }
 
-// A staged package keeps its kind's suffix, which Windows needs to run a setup: CreateProcess through os/exec looks up a name without an extension among PATHEXT's.
+// A staged package keeps its kind's suffix, which its installer tells it by; Windows needs it to run a setup: CreateProcess through os/exec looks up a name without an extension among PATHEXT's.
 func TestStagedPathKeepsThePackagesSuffix(t *testing.T) {
 	for url, want := range map[string]string{
 		"/hello-1.1-windows-x64-setup.exe": ".exe", "/Hello-1.1-windows-x64.EXE": ".exe", "/hello_1.1_amd64.deb": ".deb",
-		"/hello-1.1-linux-x64.AppImage": ".AppImage", "/hello.pkg.tar.zst": ".pkg.tar.zst", "/hello.zip": "",
+		"/hello-1.1-linux-x64.AppImage": ".AppImage", "/hello.pkg.tar.zst": ".pkg.tar.zst", "/hello-1.apk": ".apk",
+		"/hello-1-macos-universal.dmg": ".dmg", "/Hello-1-macos-universal.zip": ".zip", "/hello.tar": "",
 	} {
 		path, err := unpredictableStagedPath(t.TempDir(), url)
 		if err != nil || !strings.HasSuffix(path, want) || (want == "" && strings.Contains(filepath.Base(path), ".")) {

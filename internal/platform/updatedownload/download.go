@@ -626,9 +626,10 @@ func appendBytes(dstPath string, data []byte) error {
 	return closeErr
 }
 
+// packageSuffix is the suffix of the package at urlPath that its installer tells its kind by, which the staged file keeps: Linux's packages, Android's APK, macOS's disk image or zip and Windows' setup.
 func packageSuffix(urlPath string) string {
 	base := path.Base(urlPath)
-	for _, suffix := range []string{".pkg.tar.zst", ".pkg.tar.gz", ".deb", ".AppImage", ".apk"} {
+	for _, suffix := range []string{".pkg.tar.zst", ".pkg.tar.gz", ".deb", ".AppImage", ".apk", ".dmg", ".zip"} {
 		if strings.HasSuffix(base, suffix) {
 			return suffix
 		}
