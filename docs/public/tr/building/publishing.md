@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. `nsgo keygen` (ya da kuantum sonrası ML-DSA-65 ve Ed25519 anahtar çifti için `nsgo keygen -hybrid`) çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
-2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; NSGo'nun kendi güncelleyicisi bunu okuyacaktır. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
+2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux ve Android bunu okur. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
 3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
 
 | Platform | Nasıl güncellenir |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` konumunda zaten bulunan bir akış temel alınır. Her manifest, sonucu da imzalayan `NSGO_UPDATES_KEY` içindeki bir anahtarla imzalanmış olmalıdır.
 - `MANIFEST=URL`, o manifestin nereden sunulduğunu belirtir; böylece paketleri akışın yanında değilse oradan indirilir.
 
-NSGo’nun kendi güncelleyicisi bu akışları okuyacak ve uygulamanın izin verdiği kanallardaki en yeni sürümü alacak; hangi kanalların olduğunu ve hangisinin hangisini kapsadığını, örneğin beta kanalının kararlı sürümleri de alıp almadığını, uygulama yapılandıracak. Appcast’ler aşağıda anlatıldığı gibi çalışmaya devam eder.
+Linux ve Android, `updates.feed` altındaki `nsgo-update.yaml` akışını okur ve kullanıcının kanalındaki ya da varsayılan akıştaki en yeni sürümü alır; macOS ve Windows appcast okumaya devam eder. Hangi kanalların olduğunu ve hangisinin hangisini kapsadığını uygulama yapılandıracak.
 
 GitHub’da olası bir düzen, örnek olarak: akışı `releases/latest/download/` tarafından sunulan en son kararlı sürümün yanında tutun ve ön sürüm paketlerine mutlak URL ile başvurun.
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta`, bir sürümü yalnızca `updater.SetChannel(cx, "beta")` ile katılan kullanıcılara sunar. Kanalların öğelerini birleştiren bir `feed` tutun.
 - `-phased-rollout 24h` her gün kullanıcıların yedide birine daha ulaşır; elle yapılan bir denetim onu hemen alır. Windows'ta aşamalı dağıtım yoktur.
+
+### Yansılar
+
+Linux ve Android, `nsgo-update.yaml` dosyasını ve paketlerini önce `updates.mirrors` üzerinden, sonra akışın kendisinden okur; her yansı tam URL'nin önüne konan bir https önekidir, örneğin `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`.
+
+- Son seferde çalışan kaynak önce denenir. Bir denetim süresini kaynaklar arasında paylaştırır ve birinde duran indirme sonrakinden devam eder.
+- Neyin kurulacağına bildirimin imzası ve her paketin SHA-256'sı karar verir; bu yüzden bir yansı başarısız olabilir ama bir güncellemeyi değiştiremez. Uygulamanın kabul ettiğinden eski bir bildirim reddedilir.
+- `updater.SetMirrors(cx, list)` listeyi değiştirir, örneğin kullanıcının seçtiği kaynaklarla; `nil`, `nsgo.yaml` dosyasındakini geri getirir. `updater.Mirrors(cx)` listeyi bildirir.
+- `github.com/nsgo-dev/nsgo/updater/updatehttp` paketindeki `updatehttp.Use(client)`, bu istekleri uygulamanın kendi `*http.Client` istemcisiyle, örneğin kullanıcının proxy'sini kullananla gönderir. Uygulama yalnızca o zaman `net/http` bağlar.
 
 ### Kanallar
 

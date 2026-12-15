@@ -22,7 +22,7 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads an appcast, where release channels and phased rollouts apply (Sparkle, WinSparkle, and the direct Linux and Android reader), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (SetPolicy).
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (SetPolicy).
 type Capability struct {
 	Managed  Managed
 	Store    string
@@ -107,7 +107,7 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	}
 }
 
-// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the releases on channel name besides the default stream's, as Sparkle does: an appcast's items whose sparkle:channel is name, or a release manifest's releases whose channel is. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
 	if name != "" && !validChannel(name) {
@@ -155,7 +155,7 @@ func validChannel(name string) bool {
 	return true
 }
 
-// releaseChannels reports whether s's updater reads an appcast, where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux and Android reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
+// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux and Android release manifest reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
 func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
 		return false

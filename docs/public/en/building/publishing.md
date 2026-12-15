@@ -52,13 +52,14 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
   # interval: 6h                      # how long automatic checks leave between them, an hour at least; a day by default
 ```
 
 1. Run `nsgo keygen`, or `nsgo keygen -hybrid` for a post-quantum ML-DSA-65 and Ed25519 pair. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
-2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which NSGo's own updater is to read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
+2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux and Android read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
 3. `-release-notes notes.md` adds release notes to the update prompt.
 
 | Platform | How it updates |
@@ -111,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - A feed already at `-o` is the base. Every manifest must be signed by a key in `NSGO_UPDATES_KEY`, which signs the result.
 - `MANIFEST=URL` says where that manifest is served, so its packages download from there when they are not beside the feed.
 
-NSGo's own updater is to read these feeds, taking the newest release on the channels the app allows; which channels exist, and which include which, such as beta also taking stable releases, will be the app's to configure. Appcasts keep working as below.
+Linux and Android read the feed at `nsgo-update.yaml` under `updates.feed`, taking the newest release on the user's channel or the default stream; macOS and Windows still read appcasts. Which channels exist, and which include which, will be the app's to configure.
 
 One layout on GitHub, as an example: keep the feed beside the latest stable release, which `releases/latest/download/` serves, and point to prerelease packages by absolute URL.
 
@@ -132,6 +133,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` offers a release only to users who opted in with `updater.SetChannel(cx, "beta")`. Maintain a `feed` that merges the channels' items.
 - `-phased-rollout 24h` reaches a seventh more of users each day; a manual check gets it at once. Windows has no phased rollouts.
+
+### Mirrors
+
+Linux and Android read `nsgo-update.yaml` and its packages through `updates.mirrors` first, each an https prefix put before the full URL, such as `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, then from the feed itself.
+
+- The source that worked last time goes first. A check gives each source a share of its time, and a download that stops on one resumes from the next.
+- The manifest's signature and each package's SHA-256 decide what installs, so a mirror can fail but cannot change an update. A manifest older than one the app accepted is refused.
+- `updater.SetMirrors(cx, list)` replaces the list, such as with sources the user chose; `nil` restores `nsgo.yaml`'s. `updater.Mirrors(cx)` reports it.
+- `updatehttp.Use(client)`, from `github.com/nsgo-dev/nsgo/updater/updatehttp`, sends these requests through the app's own `*http.Client`, such as one with the user's proxy. Only then does the app link `net/http`.
 
 ### Channels
 

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,14 +111,49 @@ type File struct {
 	Signatures []Signature
 }
 
+// The names a manifest's fields take, checked by hand rather than with package-level regular expressions, which every Linux and Android app, reading manifests, would compile as it starts.
 var (
-	targetName  = regexp.MustCompile(`^[a-z0-9]+_[a-z0-9]+$`)
-	channelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	kindName    = regexp.MustCompile(`^[a-z0-9]+$`)
-	algName     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	keyID       = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	sha256Hex   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// targetName is a target, such as linux_x64: lowercase letters and digits on each side of one underscore.
+	targetName = matcher(func(s string) bool {
+		os, arch, ok := strings.Cut(s, "_")
+		return ok && runs(os, lowerDigit) && runs(arch, lowerDigit)
+	})
+	// channelName is a release channel: a letter or digit, then letters, digits, periods, hyphens and underscores.
+	channelName = matcher(func(s string) bool {
+		return s != "" && alnum(s[0]) && runs(s, func(c byte) bool { return alnum(c) || c == '.' || c == '_' || c == '-' })
+	})
+	// kindName is a package's kind: lowercase letters and digits.
+	kindName = matcher(func(s string) bool { return runs(s, lowerDigit) })
+	// algName is a signature's algorithm: a lowercase letter or digit, then those and hyphens.
+	algName = matcher(func(s string) bool {
+		return s != "" && lowerDigit(s[0]) && runs(s, func(c byte) bool { return lowerDigit(c) || c == '-' })
+	})
+	// keyID is a key's ID, and sha256Hex a digest: lowercase hex of 16 and 64 digits.
+	keyID     = matcher(func(s string) bool { return len(s) == 16 && runs(s, lowerHex) })
+	sha256Hex = matcher(func(s string) bool { return len(s) == 64 && runs(s, lowerHex) })
 )
+
+// matcher has the MatchString method of the regular expression it stands for.
+type matcher func(string) bool
+
+func (m matcher) MatchString(s string) bool { return m(s) }
+
+// runs reports whether s is not empty and each of its bytes is one ok takes.
+func runs(s string, ok func(byte) bool) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if !ok(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerDigit(c byte) bool { return 'a' <= c && c <= 'z' || '0' <= c && c <= '9' }
+func lowerHex(c byte) bool   { return 'a' <= c && c <= 'f' || '0' <= c && c <= '9' }
+func alnum(c byte) bool      { return lowerDigit(c) || 'A' <= c && c <= 'Z' }
 
 // Marshal writes the manifest, unsigned: Sign appends its signatures. It writes the same manifest as the same bytes: a single release's fields at the top level, as a release's own manifest has them, and several releases as a list under releases.
 func (m *Manifest) Marshal() ([]byte, error) {

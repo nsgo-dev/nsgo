@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Lancez `nsgo keygen` (ou `nsgo keygen -hybrid` pour une paire post-quantique ML-DSA-65 et Ed25519). Commitez la clé publique en `updates.key` ; gardez la clé secrète dans `NSGO_UPDATES_KEY` là où se compilent les versions, comme un secret de CI.
-2. Avec `NSGO_UPDATES_KEY`, chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Elle écrit aussi `nsgo-update.yaml`, un manifeste signé des paquets de toutes les cibles, que lira l’outil de mise à jour propre à NSGo. Téléversez-les avec les installeurs. Le remplacement d’un installeur ou d’un APK supprime les anciens flux et leurs sommes de contrôle pour cette cible. Les canaux Windows partagent le même installeur, donc utilisez un dossier de sortie par canal.
+2. Avec `NSGO_UPDATES_KEY`, chaque compilation directe signe ses installeurs et écrit `appcast-<target>.xml`, un flux [Sparkle](https://sparkle-project.org). Elle écrit aussi `nsgo-update.yaml`, un manifeste signé des paquets de toutes les cibles, que lisent Linux et Android. Téléversez-les avec les installeurs. Le remplacement d’un installeur ou d’un APK supprime les anciens flux et leurs sommes de contrôle pour cette cible. Les canaux Windows partagent le même installeur, donc utilisez un dossier de sortie par canal.
 3. `-release-notes notes.md` ajoute des notes de version à l'invite de mise à jour.
 
 | Plateforme | Comment elle se met à jour |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Un flux déjà présent à `-o` sert de base. Chaque manifeste doit être signé par une clé de `NSGO_UPDATES_KEY`, qui signe le résultat.
 - `MANIFEST=URL` indique où ce manifeste est servi, pour que ses paquets se téléchargent de là quand ils ne sont pas à côté du flux.
 
-Le système de mise à jour propre à NSGo lira ces flux et prendra la version la plus récente des canaux que l’app autorise ; quels canaux existent et lesquels en incluent d’autres, par exemple beta recevant aussi les versions stables, ce sera à l’app de le configurer. Les appcasts continuent de fonctionner comme ci-dessous.
+Linux et Android lisent le flux `nsgo-update.yaml` sous `updates.feed` et prennent la version la plus récente du canal de l’utilisateur ou du flux par défaut ; macOS et Windows lisent toujours les appcasts. Quels canaux existent et lesquels en incluent d’autres, ce sera à l’app de le configurer.
 
 Une organisation possible sur GitHub, à titre d’exemple : gardez le flux à côté de la dernière version stable, que sert `releases/latest/download/`, et désignez les paquets des préversions par URL absolue.
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` ne propose une version qu'aux utilisateurs inscrits avec `updater.SetChannel(cx, "beta")`. Maintenez un `feed` qui fusionne les éléments des canaux.
 - `-phased-rollout 24h` atteint un septième d'utilisateurs de plus chaque jour ; une vérification manuelle l'obtient tout de suite. Windows n'a pas de déploiements progressifs.
+
+### Miroirs
+
+Linux et Android lisent `nsgo-update.yaml` et ses paquets d’abord via `updates.mirrors`, chacun un préfixe https placé devant l’URL complète, comme `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, puis depuis le flux lui-même.
+
+- La source qui a fonctionné la dernière fois passe en premier. Une vérification donne à chaque source une part de son temps, et un téléchargement qui s’arrête sur l’une reprend sur la suivante.
+- La signature du manifeste et le SHA-256 de chaque paquet décident de ce qui s’installe : un miroir peut échouer mais pas modifier une mise à jour. Un manifeste plus ancien qu’un manifeste déjà accepté par l’app est refusé.
+- `updater.SetMirrors(cx, list)` remplace la liste, par exemple par des sources choisies par l’utilisateur ; `nil` rétablit celle de `nsgo.yaml`. `updater.Mirrors(cx)` la renvoie.
+- `updatehttp.Use(client)`, de `github.com/nsgo-dev/nsgo/updater/updatehttp`, envoie ces requêtes par le `*http.Client` de l’app, par exemple un client avec le proxy de l’utilisateur. Ce n’est qu’alors que l’app lie `net/http`.
 
 ### Canaux
 

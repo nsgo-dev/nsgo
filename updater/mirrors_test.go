@@ -25,7 +25,9 @@ func mirrorsApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) 
 			base.Button{OnPress: func(core.PressEvent) { err = updater.SetMirrors(cx, []string{"https://mine.example/"}) }, Children: []core.Node{core.Text{Content: "mine"}}},
 			base.Button{OnPress: func(core.PressEvent) { err = updater.SetMirrors(cx, []string{}) }, Children: []core.Node{core.Text{Content: "none"}}},
 			base.Button{OnPress: func(core.PressEvent) { err = updater.SetMirrors(cx, nil) }, Children: []core.Node{core.Text{Content: "build"}}},
-			base.Button{OnPress: func(core.PressEvent) { err = updater.SetMirrors(cx, []string{"https://ok.example/", "http://plain.example/"}) }, Children: []core.Node{core.Text{Content: "plain"}}},
+			base.Button{OnPress: func(core.PressEvent) {
+				err = updater.SetMirrors(cx, []string{"https://ok.example/", "http://plain.example/"})
+			}, Children: []core.Node{core.Text{Content: "plain"}}},
 			base.Button{OnPress: func(core.PressEvent) { updater.Check(cx) }, Children: []core.Node{core.Text{Content: "check"}}},
 		}}
 	}, append([]nsgotest.Option{nsgotest.UpdaterState(state)}, opts...)...)

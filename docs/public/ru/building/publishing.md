@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Запустите `nsgo keygen` (или `nsgo keygen -hybrid` для постквантовой пары ключей ML-DSA-65 и Ed25519). Закоммитьте открытый ключ как `updates.key`; секретный храните в `NSGO_UPDATES_KEY` там, где собираются выпуски, например в секрете CI.
-2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `appcast-<target>.xml` — ленту [Sparkle](https://sparkle-project.org). Ещё она пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который будет читать собственный механизм обновления NSGo. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
+2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `appcast-<target>.xml` — ленту [Sparkle](https://sparkle-project.org). Ещё она пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который читают Linux и Android. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
 3. `-release-notes notes.md` добавляет примечания к выпуску в запрос обновления.
 
 | Платформа | Как обновляется |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Фид, уже лежащий по пути `-o`, служит основой. Каждый манифест должен быть подписан ключом из `NSGO_UPDATES_KEY`, которым подписывается и результат.
 - `MANIFEST=URL` указывает, откуда отдаётся этот манифест, чтобы его пакеты скачивались оттуда, если они лежат не рядом с фидом.
 
-Собственный механизм обновлений NSGo будет читать эти фиды и брать новейший выпуск из каналов, разрешённых приложением; какие каналы существуют и какой включает какой, например чтобы beta получал и стабильные выпуски, будет настраивать приложение. Appcast продолжают работать, как описано ниже.
+Linux и Android читают фид `nsgo-update.yaml` в `updates.feed` и берут новейший выпуск канала пользователя или потока по умолчанию; macOS и Windows по-прежнему читают appcast. Какие каналы существуют и какой включает какой, будет настраивать приложение.
 
 Один из вариантов размещения на GitHub, для примера: держите фид рядом с последним стабильным выпуском, который отдаёт `releases/latest/download/`, а на пакеты предварительных выпусков ссылайтесь абсолютными URL.
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` предлагает выпуск только пользователям, которые подписались через `updater.SetChannel(cx, "beta")`. Ведите `feed`, объединяющий элементы каналов.
 - `-phased-rollout 24h` каждый день охватывает ещё седьмую часть пользователей; ручная проверка получает выпуск сразу. В Windows поэтапных выпусков нет.
+
+### Зеркала
+
+Linux и Android читают `nsgo-update.yaml` и его пакеты сначала через `updates.mirrors` — каждое зеркало это https-префикс перед полным URL, например `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, — а затем из самого фида.
+
+- Источник, сработавший в прошлый раз, пробуется первым. Проверка делит своё время между источниками, а загрузка, остановившаяся на одном, продолжается со следующего.
+- Что устанавливать, решают подпись манифеста и SHA-256 каждого пакета, поэтому зеркало может отказать, но не может изменить обновление. Манифест старше уже принятого приложением отклоняется.
+- `updater.SetMirrors(cx, list)` заменяет список, например источниками, которые выбрал пользователь; `nil` возвращает список из `nsgo.yaml`. `updater.Mirrors(cx)` сообщает его.
+- `updatehttp.Use(client)` из `github.com/nsgo-dev/nsgo/updater/updatehttp` отправляет эти запросы через собственный `*http.Client` приложения, например с прокси пользователя. Только тогда приложение линкует `net/http`.
 
 ### Каналы
 

@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Chạy `nsgo keygen` (hoặc `nsgo keygen -hybrid` để có cặp khóa hậu lượng tử ML-DSA-65 và Ed25519). Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
-2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà trình cập nhật riêng của NSGo sẽ đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
+2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux và Android đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
 3. `-release-notes notes.md` thêm ghi chú phát hành vào lời nhắc cập nhật.
 
 | Nền tảng | Cách cập nhật |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Nguồn đã có tại `-o` là nền. Mọi manifest phải được ký bằng một khóa trong `NSGO_UPDATES_KEY`, khóa này cũng ký kết quả.
 - `MANIFEST=URL` cho biết manifest đó được phục vụ ở đâu, để các gói của nó được tải từ đó khi chúng không nằm cạnh nguồn.
 
-Trình cập nhật riêng của NSGo sẽ đọc các nguồn này và lấy bản mới nhất trên các kênh mà ứng dụng cho phép; có những kênh nào và kênh nào bao gồm kênh nào, chẳng hạn beta cũng nhận các bản ổn định, sẽ do ứng dụng cấu hình. Appcast vẫn hoạt động như mô tả bên dưới.
+Linux và Android đọc nguồn `nsgo-update.yaml` dưới `updates.feed` và lấy bản mới nhất trên kênh của người dùng hoặc luồng mặc định; macOS và Windows vẫn đọc appcast. Có những kênh nào và kênh nào bao gồm kênh nào sẽ do ứng dụng cấu hình.
 
 Một cách bố trí trên GitHub, chỉ để làm ví dụ: đặt nguồn cạnh bản ổn định mới nhất, bản mà `releases/latest/download/` phục vụ, và trỏ tới gói của các bản phát hành trước bằng URL tuyệt đối.
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` chỉ cung cấp bản phát hành cho người dùng đã đăng ký bằng `updater.SetChannel(cx, "beta")`. Hãy duy trì một `feed` gộp các mục của các kênh.
 - `-phased-rollout 24h` tiếp cận thêm một phần bảy người dùng mỗi ngày; kiểm tra thủ công nhận ngay. Windows không có phát hành theo giai đoạn.
+
+### Bản sao (mirror)
+
+Linux và Android đọc `nsgo-update.yaml` và các gói của nó qua `updates.mirrors` trước, mỗi mục là một tiền tố https đặt trước URL đầy đủ, như `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, rồi mới đến chính nguồn.
+
+- Nguồn thành công lần trước được thử đầu tiên. Một lần kiểm tra chia thời gian của nó cho từng nguồn, và bản tải dừng ở một nguồn sẽ tiếp tục từ nguồn kế tiếp.
+- Chữ ký của manifest và SHA-256 của từng gói quyết định thứ được cài, nên một mirror có thể hỏng nhưng không thể thay đổi bản cập nhật. Manifest cũ hơn bản ứng dụng đã chấp nhận sẽ bị từ chối.
+- `updater.SetMirrors(cx, list)` thay danh sách, chẳng hạn bằng các nguồn người dùng chọn; `nil` khôi phục danh sách trong `nsgo.yaml`. `updater.Mirrors(cx)` cho biết danh sách hiện tại.
+- `updatehttp.Use(client)`, từ `github.com/nsgo-dev/nsgo/updater/updatehttp`, gửi các yêu cầu này qua `*http.Client` của chính ứng dụng, chẳng hạn một client dùng proxy của người dùng. Chỉ khi đó ứng dụng mới liên kết `net/http`.
 
 ### Kênh
 

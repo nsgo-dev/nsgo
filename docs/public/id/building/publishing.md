@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. Jalankan `nsgo keygen` (atau `nsgo keygen -hybrid` untuk pasangan kunci pascakuantum ML-DSA-65 dan Ed25519). Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
-2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang akan dibaca oleh pembaru milik NSGo sendiri. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
+2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux dan Android. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
 3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
 
 | Platform | Cara memperbarui |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Feed yang sudah ada di `-o` menjadi dasarnya. Setiap manifes harus ditandatangani oleh kunci di `NSGO_UPDATES_KEY`, yang juga menandatangani hasilnya.
 - `MANIFEST=URL` menyatakan tempat manifes itu disajikan, sehingga paketnya diunduh dari sana bila tidak berada di samping feed.
 
-Pembaru milik NSGo sendiri nantinya membaca feed ini dan mengambil rilis terbaru dari kanal yang diizinkan aplikasi; kanal apa saja yang ada dan kanal mana mencakup kanal mana, misalnya beta juga menerima rilis stabil, akan diatur oleh aplikasi. Appcast tetap berjalan seperti di bawah.
+Linux dan Android membaca feed `nsgo-update.yaml` di bawah `updates.feed` dan mengambil rilis terbaru dari kanal pengguna atau aliran bawaan; macOS dan Windows tetap membaca appcast. Kanal apa saja yang ada dan kanal mana mencakup kanal mana akan diatur oleh aplikasi.
 
 Salah satu tata letak di GitHub, sebagai contoh: simpan feed di samping rilis stabil terbaru, yang disajikan `releases/latest/download/`, dan rujuk paket prarilis dengan URL absolut.
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` menawarkan rilis hanya kepada pengguna yang ikut dengan `updater.SetChannel(cx, "beta")`. Pelihara `feed` yang menggabungkan item dari semua kanal.
 - `-phased-rollout 24h` menjangkau sepertujuh pengguna lagi setiap hari; pemeriksaan manual langsung mendapatkannya. Windows tidak punya rilis bertahap.
+
+### Mirror
+
+Linux dan Android membaca `nsgo-update.yaml` beserta paketnya lebih dulu melalui `updates.mirrors`, masing-masing prefiks https yang diletakkan di depan URL lengkap, seperti `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, lalu dari feed itu sendiri.
+
+- Sumber yang berhasil terakhir kali dicoba lebih dulu. Satu pemeriksaan membagi waktunya ke tiap sumber, dan unduhan yang berhenti di satu sumber dilanjutkan dari sumber berikutnya.
+- Tanda tangan manifes dan SHA-256 tiap paket menentukan apa yang dipasang, jadi mirror bisa gagal tetapi tidak bisa mengubah pembaruan. Manifes yang lebih lama daripada yang sudah diterima aplikasi ditolak.
+- `updater.SetMirrors(cx, list)` mengganti daftar itu, misalnya dengan sumber pilihan pengguna; `nil` memulihkan daftar dari `nsgo.yaml`. `updater.Mirrors(cx)` melaporkannya.
+- `updatehttp.Use(client)`, dari `github.com/nsgo-dev/nsgo/updater/updatehttp`, mengirim permintaan ini lewat `*http.Client` milik aplikasi, misalnya yang memakai proxy pengguna. Hanya dengan itu aplikasi menautkan `net/http`.
 
 ### Kanal
 

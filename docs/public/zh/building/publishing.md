@@ -52,13 +52,14 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # nsgo keygen 打印的公钥
   # channel: store                    # direct、store、steam 或 none；有 key 时默认 direct，没有时为 none
   # feed: https://example.com/hello/  # appcast 和安装程序所在的地址；默认为 GitHub 上最新的 Release
+  # mirrors: [https://mirror.example/]  # 在 Linux 和 Android 上先于更新源尝试
   # automatic: false                  # 只在要求时检查；默认为 true
   # automatic_downloads: true          # 仅 macOS 的 Sparkle 自动下载；默认为 false
   # interval: 6h                      # 自动检查的间隔，至少一小时；默认为一天
 ```
 
 1. 运行 `nsgo keygen`（要抗量子的 ML-DSA-65 与 Ed25519 混合密钥对，运行 `nsgo keygen -hybrid`）。把公钥作为 `updates.key` 提交；私钥放在构建发布的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的机密。
-2. 提供 `NSGO_UPDATES_KEY` 后，直接分发的构建会为安装程序签名，并写出 `appcast-<target>.xml`，这是 [Sparkle](https://sparkle-project.org) 格式的更新源。构建还会写出 `nsgo-update.yaml`：一份整体签名、列出所有目标安装包的清单，供 NSGo 自己的更新器读取。请把它们和安装程序一起上传。替换安装包或 APK 时会移除该目标的旧更新清单及其校验文件。Windows 各版本流共用同名安装包，请用不同的输出目录分别构建。
+2. 提供 `NSGO_UPDATES_KEY` 后，直接分发的构建会为安装程序签名，并写出 `appcast-<target>.xml`，这是 [Sparkle](https://sparkle-project.org) 格式的更新源。构建还会写出 `nsgo-update.yaml`：一份整体签名、列出所有目标安装包的清单，供 Linux 和 Android 读取。请把它们和安装程序一起上传。替换安装包或 APK 时会移除该目标的旧更新清单及其校验文件。Windows 各版本流共用同名安装包，请用不同的输出目录分别构建。
 3. `-release-notes notes.md` 在更新提示中加入更新说明。
 
 | 平台 | 更新方式 |
@@ -111,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` 处已有的更新源作为基础。每个清单都必须由 `NSGO_UPDATES_KEY` 中的密钥签名，合并结果也用这些密钥签名。
 - `MANIFEST=URL` 指明该清单的发布地址；安装包不在更新源旁边时，就从那里下载。
 
-NSGo 自己的更新器之后会读取这些更新源，在应用允许的渠道中选最新版本；有哪些渠道、哪个渠道包含哪个（比如 beta 也接收稳定版），将由应用配置。appcast 仍按下文的方式工作。
+Linux 和 Android 读取 `updates.feed` 下的 `nsgo-update.yaml`，选取用户所在渠道或默认版本流的最新版本；macOS 和 Windows 仍读取 appcast。有哪些渠道、哪个渠道包含哪个，将由应用配置。
 
 GitHub 上的一种布局，仅作示例：把更新源放在 `releases/latest/download/` 指向的最新稳定版旁边，预发布版本的安装包用绝对 URL 引用。
 
@@ -132,6 +133,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` 只向用 `updater.SetChannel(cx, "beta")` 加入的用户提供这个版本。请维护一个合并各渠道条目的 `feed`。
 - `-phased-rollout 24h` 每天多覆盖七分之一的用户；手动检查会立即获得。Windows 不支持分阶段推送。
+
+### 镜像
+
+Linux 和 Android 先通过 `updates.mirrors` 读取 `nsgo-update.yaml` 及其安装包，再从更新源本身读取。每个镜像是加在完整 URL 前面的 https 前缀，比如 `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`。
+
+- 上次成功的来源排在最前。一次检查把时间分给各个来源，在某个来源中断的下载会从下一个来源续传。
+- 安装什么由清单的签名和每个安装包的 SHA-256 决定，所以镜像可能失败，却无法篡改更新。比应用已接受的清单更旧的清单会被拒绝。
+- `updater.SetMirrors(cx, list)` 替换列表，比如换成用户选择的来源；传 `nil` 恢复 `nsgo.yaml` 中的列表。`updater.Mirrors(cx)` 返回当前列表。
+- `github.com/nsgo-dev/nsgo/updater/updatehttp` 的 `updatehttp.Use(client)` 让这些请求走应用自己的 `*http.Client`，比如使用用户代理的客户端。只有这样应用才会链接 `net/http`。
 
 ### 渠道
 

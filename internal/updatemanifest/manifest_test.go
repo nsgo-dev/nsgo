@@ -438,3 +438,31 @@ func TestParseIgnoresUnknownKeys(t *testing.T) {
 	}
 	sameAsYAML(t, []byte(data))
 }
+
+// The hand-written checks of names take what their regular expressions took.
+func TestNames(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		match matcher
+		ok    []string
+		not   []string
+	}{
+		{"target", targetName, []string{"linux_x64", "macos_universal", "a1_b2"}, []string{"", "linux", "linux_", "_x64", "Linux_x64", "linux_x64_v2", "linux-x64"}},
+		{"channel", channelName, []string{"beta", "Beta.1", "rc_2-x", "9"}, []string{"", ".beta", "-x", "be ta", "béta"}},
+		{"kind", kindName, []string{"deb", "apk", "x86"}, []string{"", "Deb", "app-image"}},
+		{"algorithm", algName, []string{"ed25519", "mldsa65-ed25519"}, []string{"", "-ed", "Ed25519", "ed_25519"}},
+		{"key", keyID, []string{"0123456789abcdef"}, []string{"0123456789abcde", "0123456789ABCDEF", "0123456789abcdeg"}},
+		{"digest", sha256Hex, []string{strings.Repeat("0a", 32)}, []string{strings.Repeat("0a", 31), strings.Repeat("0A", 32)}},
+	} {
+		for _, s := range tc.ok {
+			if !tc.match.MatchString(s) {
+				t.Errorf("%s %q refused", tc.name, s)
+			}
+		}
+		for _, s := range tc.not {
+			if tc.match.MatchString(s) {
+				t.Errorf("%s %q taken", tc.name, s)
+			}
+		}
+	}
+}

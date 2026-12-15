@@ -52,12 +52,13 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
 1. `nsgo keygen`（耐量子の ML-DSA-65 と Ed25519 の鍵ペアには `nsgo keygen -hybrid`）を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
-2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。NSGo 独自のアップデーターが読む予定のファイルです。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
+2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。Linux と Android はこのファイルを読みます。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
 3. `-release-notes notes.md` で更新の案内にリリースノートを入れます。
 
 | プラットフォーム | 更新の仕方 |
@@ -110,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` にすでにあるフィードが土台になります。どのマニフェストも `NSGO_UPDATES_KEY` の鍵で署名されている必要があり、結果もその鍵で署名されます。
 - `MANIFEST=URL` はそのマニフェストの配信先を示します。パッケージがフィードの隣にない場合は、そこからダウンロードされます。
 
-NSGo 独自のアップデーターは今後これらのフィードを読み、アプリが許可するチャンネルの最新リリースを選ぶ予定です。どのチャンネルがあり、どれがどれを含むか（たとえば beta が安定版も受け取るか）は、アプリが設定することになります。appcast は下記のとおり引き続き動作します。
+Linux と Android は `updates.feed` の下の `nsgo-update.yaml` を読み、ユーザーのチャンネル、または既定のストリームの最新リリースを選びます。macOS と Windows は引き続き appcast を読みます。どのチャンネルがあり、どれがどれを含むかは、アプリが設定することになります。
 
 GitHub での配置例です（一例であり決まりではありません）。フィードは `releases/latest/download/` が配信する最新の安定版リリースの隣に置き、プレリリースのパッケージは絶対 URL で指します。
 
@@ -131,6 +132,15 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 - `-release-channel beta` は `updater.SetChannel(cx, "beta")` で参加したユーザーにだけリリースを届けます。チャンネルの項目をまとめた `feed` を管理してください。
 - `-phased-rollout 24h` は毎日ユーザーの 7 分の 1 ずつ広げ、手動の確認ではすぐに届きます。Windows には段階的配信がありません。
+
+### ミラー
+
+Linux と Android は `nsgo-update.yaml` とそのパッケージを、まず `updates.mirrors` から読み、最後にフィード自体から読みます。各ミラーは完全な URL の前に付ける https のプレフィックスで、たとえば `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml` のようになります。
+
+- 前回うまくいったソースを最初に試します。1 回の確認はその時間を各ソースに分け、あるソースで止まったダウンロードは次のソースから再開します。
+- 何をインストールするかはマニフェストの署名と各パッケージの SHA-256 が決めるので、ミラーは失敗することはあっても更新を書き換えることはできません。アプリがすでに受け入れたものより古いマニフェストは拒否されます。
+- `updater.SetMirrors(cx, list)` はリストを置き換えます（ユーザーが選んだソースなど）。`nil` で `nsgo.yaml` のリストに戻ります。`updater.Mirrors(cx)` は現在のリストを返します。
+- `github.com/nsgo-dev/nsgo/updater/updatehttp` の `updatehttp.Use(client)` は、これらのリクエストをアプリ自身の `*http.Client`（ユーザーのプロキシを使うものなど）で送ります。アプリが `net/http` をリンクするのはこのときだけです。
 
 ### チャンネル
 
