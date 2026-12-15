@@ -303,11 +303,6 @@ func InstallStagedUpdateOnQuit(cx *Scope, done func(app *Scope, update UpdateChe
 	cx.rt.updateOnQuit = done
 }
 
-// UpdateInstallsOnQuit reports whether the staged update installs as the app quits (InstallStagedUpdateOnQuit).
-func UpdateInstallsOnQuit(cx *Scope) bool {
-	return cx.rt.updateOnQuit != nil && cx.rt.updateStaged != nil
-}
-
 // installOnQuit installs the staged update for an approved quit, then replies; without one it replies at once.
 func (rt *runtime) installOnQuit(reply func(bool)) {
 	done := rt.updateOnQuit
