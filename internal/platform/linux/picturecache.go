@@ -87,6 +87,7 @@ type pictureKey struct {
 	sum           uint64 // the bytes' maphash
 	n             int
 	uri           string
+	headers       string
 	version       uint64
 	natural       driver.Size
 	mode          driver.ResizeMode
@@ -150,8 +151,13 @@ func pictureCacheKey(src driver.ImageSource, r decodeRequest) (pictureKey, bool)
 		(len(src.Data) == 0 && src.URI == "") || driver.ImageSourceCheck(src) != nil {
 		return pictureKey{}, false
 	}
+	var hdrKey string
+	if len(src.Data) == 0 && (driver.HasSchemePrefix(src.URI, "http") || driver.HasSchemePrefix(src.URI, "https")) {
+		hdrKey = driver.ImageHeadersKey(src.Headers)
+	}
 	k := pictureKey{
 		uri:           src.URI,
+		headers:       hdrKey,
 		version:       src.Version,
 		natural:       src.Size,
 		mode:          r.mode,

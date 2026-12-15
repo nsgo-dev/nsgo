@@ -286,3 +286,30 @@ func TestPictureCacheInvalidatesModifiedLocalFile(t *testing.T) {
 		t.Fatalf("removed local file: hit=%v freed=%v unheld=%d", pictures.get(key) != nil, nat2.freed.Load(), pictures.unheld)
 	}
 }
+
+func TestPictureCacheKeyIsolatesHTTPHeaders(t *testing.T) {
+	req := decodeRequest{view: driver.Size{Width: 10, Height: 10}, ratio: 1, density: 1}
+	httpSrc := driver.ImageSource{URI: "https://example.com/a.png"}
+	kNoHdr, ok := pictureCacheKey(httpSrc, req)
+	if !ok {
+		t.Fatal("HTTP image source not cacheable")
+	}
+	kHdrA, ok := pictureCacheKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"authorization": "Bearer a"}}, req)
+	if !ok {
+		t.Fatal("HTTP image source with headers not cacheable")
+	}
+	kHdrASame, _ := pictureCacheKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"Authorization": " Bearer a "}}, req)
+	kHdrB, _ := pictureCacheKey(driver.ImageSource{URI: httpSrc.URI, Headers: map[string]string{"Authorization": "Bearer b"}}, req)
+	if kHdrA != kHdrASame {
+		t.Fatalf("equivalent normalized header keys differ: %+v vs %+v", kHdrA, kHdrASame)
+	}
+	if kNoHdr == kHdrA || kHdrA == kHdrB {
+		t.Fatalf("distinct headers collided in picture cache: none=%+v a=%+v b=%+v", kNoHdr, kHdrA, kHdrB)
+	}
+	// Non-HTTP sources ignore Headers in the cache key.
+	fileNoHdr, _ := pictureCacheKey(driver.ImageSource{URI: "/tmp/a.png"}, req)
+	fileWithHdr, _ := pictureCacheKey(driver.ImageSource{URI: "/tmp/a.png", Headers: map[string]string{"Authorization": "Bearer a"}}, req)
+	if fileNoHdr != fileWithHdr {
+		t.Fatalf("non-HTTP source should ignore Headers in picture cache key: %+v vs %+v", fileNoHdr, fileWithHdr)
+	}
+}
