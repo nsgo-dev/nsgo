@@ -1,4 +1,4 @@
-package linux
+package glgpu
 
 import (
 	"encoding/binary"
@@ -1050,27 +1050,6 @@ func glTextureTarget(dim driver.GPUTextureDimension) uint32 {
 	}
 }
 
-// resolveLinuxGPUSurface chooses the negotiated swapchain pixel format and color
-// space for cfg on Linux given the color space negotiated with the compositor.
-func resolveLinuxGPUSurface(cfg driver.GPUViewConfig, negotiatedCS driver.GPUColorSpace) (driver.GPUTextureFormat, driver.GPUColorSpace) {
-	if negotiatedCS == driver.GPUColorSpaceDefault {
-		negotiatedCS = driver.GPUColorSpaceSRGB
-	}
-	switch negotiatedCS {
-	case driver.GPUColorSpaceExtendedLinearSRGB:
-		return driver.GPUFormatRGBA16Float, driver.GPUColorSpaceExtendedLinearSRGB
-	case driver.GPUColorSpaceHDR10PQ, driver.GPUColorSpaceHDR10HLG:
-		if cfg.ColorFormat == driver.GPUFormatRGBA16Float {
-			return driver.GPUFormatRGBA16Float, negotiatedCS
-		}
-		return driver.GPUFormatRGB10A2Unorm, negotiatedCS
-	}
-	if cfg.ColorFormat == driver.GPUFormatRGBA16Float || cfg.ColorFormat == driver.GPUFormatRGB10A2Unorm {
-		return cfg.ColorFormat, negotiatedCS
-	}
-	return driver.GPUFormatRGBA8Unorm, negotiatedCS
-}
-
 func glTextureFormatInfo(f driver.GPUTextureFormat) (internalFmt int32, pixelFmt, pixelType uint32, bgraSwizzle, ok bool) {
 	switch f {
 	case driver.GPUFormatRGBA8Unorm:
@@ -1625,14 +1604,20 @@ func compilePipelineGLSL(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion)
 	if desc == nil || desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("pipeline missing vertex shader IR")
 	}
-	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
-		return glslCompilePipeline(desc.Vertex.IR, version)
+	compileOne := func(ir *shaderir.Program) (glsl.PipelineSource, error) {
+		if desc.PreciseMath && version == glsl.GLSLVersion430 {
+			return glsl.CompilePipelineWithOptions(ir, version, glsl.PipelineOptions{PreciseMath: true})
+		}
+		return glslCompilePipeline(ir, version)
 	}
-	vs, err := glslCompilePipeline(desc.Vertex.IR, version)
+	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
+		return compileOne(desc.Vertex.IR)
+	}
+	vs, err := compileOne(desc.Vertex.IR)
 	if err != nil {
 		return glsl.PipelineSource{}, err
 	}
-	fs, err := glslCompilePipeline(desc.Fragment.IR, version)
+	fs, err := compileOne(desc.Fragment.IR)
 	if err != nil {
 		return glsl.PipelineSource{}, err
 	}
@@ -1703,7 +1688,7 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 			ver = glsl.GLSLVersionES310
 			binBackend = "gles310_progbin"
 		}
-	} else if needsComputeGLSL {
+	} else if needsComputeGLSL || (desc.PreciseMath && c.features.Compute) {
 		ver = glsl.GLSLVersion430
 		binBackend = "gl430_progbin"
 	}

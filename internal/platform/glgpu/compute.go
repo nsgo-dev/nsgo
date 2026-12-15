@@ -1,6 +1,7 @@
-package linux
+package glgpu
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -179,10 +180,20 @@ func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUCo
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: "compute pipeline missing compute shader IR"}
 	}
 	ver := glsl.GLSLVersion430
+	binBackend := "gl430_compute_progbin"
 	if c.es {
 		ver = glsl.GLSLVersionES310
+		binBackend = "gles310_compute_progbin"
 	}
-	compiled, err := glslCompilePipeline(desc.Compute.IR, ver)
+	var (
+		compiled glsl.PipelineSource
+		err      error
+	)
+	if desc.PreciseMath && ver == glsl.GLSLVersion430 {
+		compiled, err = glsl.CompilePipelineWithOptions(desc.Compute.IR, ver, glsl.PipelineOptions{PreciseMath: true})
+	} else {
+		compiled, err = glslCompilePipeline(desc.Compute.IR, ver)
+	}
 	if err != nil {
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: err.Error()}
 	}
@@ -190,22 +201,59 @@ func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUCo
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: "empty compute shader source"}
 	}
 
-	sh := c.gl.CreateShader(gpuGLComputeShader)
-	c.gl.ShaderSource(sh, compiled.ComputeSource)
-	c.gl.CompileShader(sh)
-	if c.gl.GetShaderiv(sh, gpuGLCompileStatus) == 0 {
-		info := c.gl.GetShaderInfoLog(sh)
-		c.gl.DeleteShader(sh)
-		return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("compute shader compile failed: %s", info)}
+	var (
+		prog         uint32
+		binAPI       glProgramBinaryAPI
+		canProgBin   bool
+		loadedBinary bool
+	)
+	if desc.BlobCache != nil && desc.CacheKey != "" {
+		if api, ok := c.gl.(glProgramBinaryAPI); ok && api.SupportsProgramBinary() {
+			binAPI = api
+			canProgBin = true
+			if raw, hit := desc.BlobCache.GetBackendBlob(desc.CacheKey, binBackend); hit && len(raw) > 4 {
+				binFmt := binary.LittleEndian.Uint32(raw[:4])
+				cand := c.gl.CreateProgram()
+				binAPI.ProgramBinary(cand, binFmt, raw[4:])
+				if c.gl.GetProgramiv(cand, gpuGLLinkStatus) != 0 {
+					prog = cand
+					loadedBinary = true
+				} else {
+					c.gl.DeleteProgram(cand)
+				}
+			}
+		}
 	}
-	prog := c.gl.CreateProgram()
-	c.gl.AttachShader(prog, sh)
-	c.gl.LinkProgram(prog)
-	c.gl.DeleteShader(sh)
-	if c.gl.GetProgramiv(prog, gpuGLLinkStatus) == 0 {
-		info := c.gl.GetProgramInfoLog(prog)
-		c.gl.DeleteProgram(prog)
-		return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("compute program link failed: %s", info)}
+
+	if prog == 0 {
+		sh := c.gl.CreateShader(gpuGLComputeShader)
+		c.gl.ShaderSource(sh, compiled.ComputeSource)
+		c.gl.CompileShader(sh)
+		if c.gl.GetShaderiv(sh, gpuGLCompileStatus) == 0 {
+			info := c.gl.GetShaderInfoLog(sh)
+			c.gl.DeleteShader(sh)
+			return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("compute shader compile failed: %s", info)}
+		}
+		prog = c.gl.CreateProgram()
+		if canProgBin {
+			binAPI.ProgramBinaryHint(prog)
+		}
+		c.gl.AttachShader(prog, sh)
+		c.gl.LinkProgram(prog)
+		c.gl.DeleteShader(sh)
+		if c.gl.GetProgramiv(prog, gpuGLLinkStatus) == 0 {
+			info := c.gl.GetProgramInfoLog(prog)
+			c.gl.DeleteProgram(prog)
+			return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("compute program link failed: %s", info)}
+		}
+		if canProgBin && !loadedBinary {
+			if binFmt, data, ok := binAPI.GetProgramBinary(prog); ok && len(data) > 0 {
+				payload := make([]byte, 4+len(data))
+				binary.LittleEndian.PutUint32(payload[:4], binFmt)
+				copy(payload[4:], data)
+				_ = desc.BlobCache.PutBackendBlob(desc.CacheKey, binBackend, payload)
+			}
+		}
 	}
 
 	c.gl.UseProgram(prog)

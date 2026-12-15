@@ -59,7 +59,7 @@ var unlinked = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
 	},
 	"windows": {
-		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "go.yaml.in/yaml/v3", "crypto/ed25519",
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3", "crypto/ed25519",
 		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
 	},
 	"linux": {

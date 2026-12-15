@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
 func TestResolveLinuxGPUSurface(t *testing.T) {
@@ -70,8 +71,8 @@ func TestResolveLinuxGPUSurface(t *testing.T) {
 }
 
 func TestGLTextureFormatRGB10A2Unorm(t *testing.T) {
-	internalFmt, pixelFmt, pixelType, swizzle, ok := glTextureFormatInfo(driver.GPUFormatRGB10A2Unorm)
-	if !ok || internalFmt != gpuGLRGB10A2 || pixelFmt != gpuGLRGBA || pixelType != gpuGLUnsignedInt2101010R || swizzle {
-		t.Fatalf("glTextureFormatInfo(RGB10A2Unorm) = (%x, %x, %x, %v, %v)", internalFmt, pixelFmt, pixelType, swizzle, ok)
+	internalFmt, pixelFmt, pixelType, swizzle, ok := glgpu.TextureFormatInfo(driver.GPUFormatRGB10A2Unorm)
+	if !ok || internalFmt != glgpu.GLRGB10A2 || pixelFmt != glgpu.GLRGBA || pixelType != glgpu.GLUnsignedInt2101010 || swizzle {
+		t.Fatalf("TextureFormatInfo(RGB10A2Unorm) = (%x, %x, %x, %v, %v)", internalFmt, pixelFmt, pixelType, swizzle, ok)
 	}
 }

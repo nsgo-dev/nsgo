@@ -62,8 +62,20 @@ type PipelineSource struct {
 	SamplerPairs   []SamplerPair
 }
 
+// PipelineOptions configures GLSL pipeline compilation.
+type PipelineOptions struct {
+	// PreciseMath disables FMA contraction and enforces IEEE-754 evaluation order
+	// via the GLSL 4.00+ precise qualifier when targeting GLSLVersion430.
+	PreciseMath bool
+}
+
 // CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
 func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, error) {
+	return CompilePipelineWithOptions(p, version, PipelineOptions{})
+}
+
+// CompilePipelineWithOptions emits GLSL vertex, fragment, and/or compute shaders with opts.
+func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts PipelineOptions) (PipelineSource, error) {
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("glsl: nil program")
 	}
@@ -77,6 +89,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 	w := &pipeWriter{
 		p:           p,
 		version:     version,
+		precise:     opts.PreciseMath && version == GLSLVersion430,
 		structNames: map[string]string{},
 		pairByKey:   map[[2]int]string{},
 		bindingSlot: make([]uint32, len(p.Bindings)),
@@ -273,7 +286,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			lines = append(lines, fmt.Sprintf("uniform %s %s;", glslType, sp.Name))
 		}
 		for i, pv := range p.Privates {
-			lines = append(lines, fmt.Sprintf("%s;", w.declVar(pv, fmt.Sprintf("P%d", i))))
+			lines = append(lines, fmt.Sprintf("%s%s;", w.precisePrefix(pv), w.declVar(pv, fmt.Sprintf("P%d", i))))
 		}
 		lines = append(lines, "")
 		switch stage {
@@ -307,10 +320,10 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 						if i < len(p.FragmentOutputMeta) {
 							loc = p.FragmentOutputMeta[i].Location
 						}
-						lines = append(lines, fmt.Sprintf("layout(location = %d) out %s;", loc, w.declVar(ot, fmt.Sprintf("fragColor%d", i))))
+						lines = append(lines, fmt.Sprintf("layout(location = %d) %sout %s;", loc, w.precisePrefix(ot), w.declVar(ot, fmt.Sprintf("fragColor%d", i))))
 					}
 				} else {
-					lines = append(lines, "layout(location = 0) out vec4 fragColor;")
+					lines = append(lines, fmt.Sprintf("layout(location = 0) %sout vec4 fragColor;", w.precisePrefix(shaderir.Type{Main: shaderir.Vec4})))
 				}
 			}
 		case "compute":
@@ -430,6 +443,7 @@ func glslImageType(f shaderir.StorageTextureFormat) string {
 type pipeWriter struct {
 	p              *shaderir.Program
 	version        GLSLVersion
+	precise        bool
 	structNames    map[string]string
 	structTypes    []shaderir.Type
 	bindingSlot    []uint32
@@ -438,6 +452,28 @@ type pipeWriter struct {
 	storageImages  []StorageImageSlot
 	samplerPairs   []SamplerPair
 	pairByKey      map[[2]int]string
+}
+
+func typeHasFloat(t shaderir.Type) bool {
+	switch t.Main {
+	case shaderir.Float, shaderir.Vec2, shaderir.Vec3, shaderir.Vec4,
+		shaderir.Mat2, shaderir.Mat3, shaderir.Mat4,
+		shaderir.Mat2x3, shaderir.Mat2x4, shaderir.Mat3x2, shaderir.Mat3x4, shaderir.Mat4x2, shaderir.Mat4x3:
+		return true
+	case shaderir.Array, shaderir.PtrFunction, shaderir.PtrPrivate:
+		return len(t.Sub) > 0 && typeHasFloat(t.Sub[0])
+	case shaderir.Struct:
+		return slices.ContainsFunc(t.Sub, typeHasFloat)
+	default:
+		return false
+	}
+}
+
+func (w *pipeWriter) precisePrefix(t shaderir.Type) string {
+	if w.precise && typeHasFloat(t) {
+		return "precise "
+	}
+	return ""
 }
 
 func (w *pipeWriter) registerStructs(t shaderir.Type) {
@@ -602,11 +638,12 @@ func (w *pipeWriter) emitInitLocal(indent, name string, t shaderir.Type, decl bo
 		return nil
 	}
 	if decl {
+		qual := w.precisePrefix(t)
 		if t.Main == shaderir.Array || (t.Main == shaderir.Struct && hasLargeArray(t)) {
-			lines := []string{fmt.Sprintf("%s%s;", indent, w.declVar(t, name))}
+			lines := []string{fmt.Sprintf("%s%s%s;", indent, qual, w.declVar(t, name))}
 			return append(lines, w.emitInitTarget(indent, name, t, 0)...)
 		}
-		return []string{fmt.Sprintf("%s%s = %s;", indent, w.declVar(t, name), w.zeroExpr(t))}
+		return []string{fmt.Sprintf("%s%s%s = %s;", indent, qual, w.declVar(t, name), w.zeroExpr(t))}
 	}
 	return w.emitInitTarget(indent, name, t, 0)
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
@@ -24,7 +25,7 @@ type glGPUView struct {
 	hosted
 	area              uintptr
 	cfg               driver.GPUViewConfig
-	ctx               *glGPUContext
+	ctx               *glgpu.Context
 	generation        uint32
 	realized          bool
 	hasRendered       bool
@@ -37,7 +38,7 @@ type glGPUView struct {
 	hdrFBO            uint32
 	hdrTex            uint32
 	hdrW, hdrH        int
-	msaa              glSwapchainMSAA
+	msaa              glgpu.SwapchainMSAA
 	frames            []driver.GPUFrame
 }
 
@@ -477,47 +478,16 @@ func probeGLCompressionFeatures(api epoxyGL, es bool) (bc, etc2, astc bool, form
 	}
 	exts := map[string]bool{}
 	if glGetStringi != nil {
-		n := api.GetIntegerv(gpuGLNumExtensions)
+		n := api.GetIntegerv(glgpu.GLNumExtensions)
 		for i := range n {
-			if p := glGetStringi(gpuGLExtensions, uint32(i)); p != 0 {
+			if p := glGetStringi(glgpu.GLExtensions, uint32(i)); p != 0 {
 				exts[goString(p)] = true
 			}
 		}
 	}
-	major := api.GetIntegerv(gpuGLMajorVersion)
-	minor := api.GetIntegerv(gpuGLMinorVersion)
-	if es {
-		etc2 = true // Core in GLES 3.0.
-		astc = (major > 3 || (major == 3 && minor >= 2)) || exts["GL_KHR_texture_compression_astc_ldr"]
-	} else {
-		etc2 = (major > 4 || (major == 4 && minor >= 3)) || exts["GL_ARB_ES3_compatibility"]
-		astc = exts["GL_KHR_texture_compression_astc_ldr"]
-	}
-	hasS3TC := exts["GL_EXT_texture_compression_s3tc"]
-	hasS3TCSRGB := exts["GL_EXT_texture_compression_s3tc_srgb"] || exts["GL_EXT_texture_sRGB"]
-	hasBPTC := (!es && (major > 4 || (major == 4 && minor >= 2))) || exts["GL_ARB_texture_compression_bptc"] || exts["GL_EXT_texture_compression_bptc"]
-	bc = hasS3TC && hasS3TCSRGB && hasBPTC
-	if !bc && (hasS3TC || hasBPTC) {
-		if hasS3TC {
-			formats = append(formats, driver.GPUFormatBC1RGBAUnorm, driver.GPUFormatBC3RGBAUnorm)
-			if hasS3TCSRGB {
-				formats = append(formats, driver.GPUFormatBC1RGBAUnormSRGB, driver.GPUFormatBC3RGBAUnormSRGB)
-			}
-		}
-		if hasBPTC {
-			formats = append(formats, driver.GPUFormatBC7RGBAUnorm, driver.GPUFormatBC7RGBAUnormSRGB)
-		}
-		if etc2 {
-			formats = append(formats,
-				driver.GPUFormatETC2RGB8Unorm, driver.GPUFormatETC2RGB8UnormSRGB,
-				driver.GPUFormatETC2RGBA8Unorm, driver.GPUFormatETC2RGBA8UnormSRGB,
-			)
-		}
-		if astc {
-			formats = append(formats, driver.GPUFormatASTC4x4Unorm, driver.GPUFormatASTC4x4UnormSRGB)
-		}
-	}
-	return bc, etc2, astc, formats
+	major := api.GetIntegerv(glgpu.GLMajorVersion)
+	minor := api.GetIntegerv(glgpu.GLMinorVersion)
+	return glgpu.ProbeCompressionFeatures(exts, major, minor, es)
 }
 func (e epoxyGL) TexParameteri(target, pname uint32, param int32) {
 	glTexParameteri(target, pname, param)
@@ -691,9 +661,9 @@ func (e epoxyGL) hasExtension(name string) bool {
 	if glGetStringi == nil {
 		return false
 	}
-	n := int(e.GetIntegerv(gpuGLNumExtensions))
+	n := int(e.GetIntegerv(glgpu.GLNumExtensions))
 	for i := range n {
-		if goString(glGetStringi(gpuGLExtensions, uint32(i))) == name {
+		if goString(glGetStringi(glgpu.GLExtensions, uint32(i))) == name {
 			return true
 		}
 	}
@@ -710,15 +680,15 @@ func (e epoxyGL) SupportsTimerQueries() (supported, hasDisjoint bool) {
 		}
 		hasDisjoint = true
 	} else {
-		major := e.GetIntegerv(gpuGLMajorVersion)
-		minor := e.GetIntegerv(gpuGLMinorVersion)
+		major := e.GetIntegerv(glgpu.GLMajorVersion)
+		minor := e.GetIntegerv(glgpu.GLMinorVersion)
 		if major < 3 || (major == 3 && minor < 3) || glGetQueryObjectui64v == nil {
 			return false, false
 		}
 		hasDisjoint = e.hasExtension("GL_EXT_disjoint_timer_query")
 	}
 	var bits int32
-	glGetQueryiv(gpuGLTimeElapsed, gpuGLQueryCounterBits, &bits)
+	glGetQueryiv(glgpu.GLTimeElapsed, glgpu.GLQueryCounterBits, &bits)
 	return bits > 0, hasDisjoint
 }
 
@@ -734,16 +704,16 @@ func (e epoxyGL) EndQuery(target uint32)       { glEndQuery(target) }
 
 func (e epoxyGL) QueryResultAvailable(id uint32) bool {
 	var avail uint32
-	glGetQueryObjectuiv(id, gpuGLQueryResultAvailable, &avail)
+	glGetQueryObjectuiv(id, glgpu.GLQueryResultAvailable, &avail)
 	return avail != 0
 }
 
 func (e epoxyGL) QueryResultUI64(id uint32) uint64 {
 	var ns uint64
 	if e.es && glGetQueryObjectui64vEXT != nil {
-		glGetQueryObjectui64vEXT(id, gpuGLQueryResult, &ns)
+		glGetQueryObjectui64vEXT(id, glgpu.GLQueryResult, &ns)
 	} else {
-		glGetQueryObjectui64v(id, gpuGLQueryResult, &ns)
+		glGetQueryObjectui64v(id, glgpu.GLQueryResult, &ns)
 	}
 	return ns
 }
@@ -753,18 +723,18 @@ func (e epoxyGL) SupportsProgramBinary() bool {
 		return false
 	}
 	if !e.es {
-		major := e.GetIntegerv(gpuGLMajorVersion)
-		minor := e.GetIntegerv(gpuGLMinorVersion)
+		major := e.GetIntegerv(glgpu.GLMajorVersion)
+		minor := e.GetIntegerv(glgpu.GLMinorVersion)
 		if (major < 4 || (major == 4 && minor < 1)) && !e.hasExtension("GL_ARB_get_program_binary") {
 			return false
 		}
 	}
-	return e.GetIntegerv(gpuGLNumProgramBinaryFormats) > 0
+	return e.GetIntegerv(glgpu.GLNumProgramBinaryFormats) > 0
 }
 
 func (e epoxyGL) ProgramBinaryHint(prog uint32) {
 	if glProgramParameteri != nil {
-		glProgramParameteri(prog, gpuGLProgramBinaryRetrievableHint, gpuGLTrue)
+		glProgramParameteri(prog, glgpu.GLProgramBinaryRetrievableHint, glgpu.GLTrue)
 	}
 }
 
@@ -779,7 +749,7 @@ func (e epoxyGL) GetProgramBinary(prog uint32) (uint32, []byte, bool) {
 	if glGetProgramBinary == nil {
 		return 0, nil, false
 	}
-	n := e.GetProgramiv(prog, gpuGLProgramBinaryLength)
+	n := e.GetProgramiv(prog, glgpu.GLProgramBinaryLength)
 	if n <= 0 {
 		return 0, nil, false
 	}
@@ -799,8 +769,8 @@ func (e epoxyGL) SupportsCompute() bool {
 		glUnmapBuffer == nil || glGetIntegeri_v == nil || glGetInteger64v == nil {
 		return false
 	}
-	major := e.GetIntegerv(gpuGLMajorVersion)
-	minor := e.GetIntegerv(gpuGLMinorVersion)
+	major := e.GetIntegerv(glgpu.GLMajorVersion)
+	minor := e.GetIntegerv(glgpu.GLMinorVersion)
 	if e.es {
 		if major < 3 || (major == 3 && minor < 1) {
 			return false
@@ -810,7 +780,7 @@ func (e epoxyGL) SupportsCompute() bool {
 			return false
 		}
 	}
-	return e.GetIntegerv(gpuGLMaxComputeShaderStorageBlocks) > 0
+	return e.GetIntegerv(glgpu.GLMaxComputeShaderStorageBlocks) > 0
 }
 
 func (e epoxyGL) DispatchCompute(x, y, z uint32) { glDispatchCompute(x, y, z) }
@@ -828,7 +798,7 @@ func (e epoxyGL) MapBufferRangeRead(target uint32, offset, length int) ([]byte, 
 	if glMapBufferRange == nil || glUnmapBuffer == nil || length <= 0 {
 		return nil, false
 	}
-	ptr := glMapBufferRange(target, offset, length, gpuGLMapReadBit)
+	ptr := glMapBufferRange(target, offset, length, glgpu.GLMapReadBit)
 	if ptr == 0 {
 		return nil, false
 	}
@@ -947,8 +917,8 @@ func (w *window) closeGPU(v *view) {
 		gtkGLAreaMakeCurrent(g.area)
 		if gtkGLAreaGetError(g.area) == 0 {
 			g.releaseHDRTarget()
-			g.msaa.release(g.ctx.gl)
-			g.ctx.destroyAll()
+			g.msaa.Release(g.ctx.GL())
+			g.ctx.DestroyAll()
 		}
 		g.ctx = nil
 	}
@@ -1026,9 +996,9 @@ func (w *window) execGPUOffscreenFrames(v *view, g *glGPUView, frames []driver.G
 		if fr.Generation != 0 && fr.Generation != g.generation {
 			continue
 		}
-		readbacks, errs := g.ctx.executeFrame(fr, 0, int32(g.width), int32(g.height))
+		readbacks, errs := g.ctx.ExecuteFrame(fr, 0, int32(g.width), int32(g.height))
 		for _, e := range errs {
-			w.dispatchGPUError(v.id, g.generation, e.code, e.message)
+			w.dispatchGPUError(v.id, g.generation, e.Code, e.Message)
 		}
 		for _, rb := range readbacks {
 			if w.engine != nil && !w.closing.Load() {
@@ -1038,15 +1008,15 @@ func (w *window) execGPUOffscreenFrames(v *view, g *glGPUView, frames []driver.G
 					Data: &driver.GPUEvent{
 						Kind:       driver.GPUEventReadback,
 						Generation: g.generation,
-						ReadbackID: rb.id,
-						Pixels:     rb.pixels,
-						Message:    rb.errMsg,
+						ReadbackID: rb.ID,
+						Pixels:     rb.Pixels,
+						Message:    rb.ErrMsg,
 					},
 				})
 			}
 		}
 	}
-	for _, batch := range g.ctx.drainTimings(false) {
+	for _, batch := range g.ctx.DrainTimings(false) {
 		if w.engine != nil && !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{
 				Kind: driver.EventGPU,
@@ -1075,7 +1045,7 @@ func (w *window) flushGPU() {
 			continue
 		}
 		g := v.gpu
-		needsPresent := !g.realized || g.ctx == nil || len(g.frames) > 0 || slices.ContainsFunc(frames, frameNeedsSurfacePresent)
+		needsPresent := !g.realized || g.ctx == nil || len(g.frames) > 0 || slices.ContainsFunc(frames, glgpu.FrameNeedsSurfacePresent)
 		if !needsPresent {
 			w.execGPUOffscreenFrames(v, g, frames)
 			continue
@@ -1131,17 +1101,17 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	es := context != 0 && gdkGLContextGetUseES(context) != 0
 	api := epoxyGL{es: es}
-	lim := mergeGPULimits(
-		api.GetIntegerv(gpuGLMaxTextureSize),
-		api.GetIntegerv(gpuGLMaxUniformBlockSize),
-		api.GetIntegerv(gpuGLUniformBufferOffsetAlign),
-		api.GetIntegerv(gpuGLMaxVertexAttribs),
+	lim := glgpu.MergeLimits(
+		api.GetIntegerv(glgpu.GLMaxTextureSize),
+		api.GetIntegerv(glgpu.GLMaxUniformBlockSize),
+		api.GetIntegerv(glgpu.GLUniformBufferOffsetAlign),
+		api.GetIntegerv(glgpu.GLMaxVertexAttribs),
 	)
-	if max3D := api.GetIntegerv(gpuGLMax3DTextureSize); max3D > 0 {
+	if max3D := api.GetIntegerv(glgpu.GLMax3DTextureSize); max3D > 0 {
 		lim.MaxTextureDimension3D = uint32(max3D)
 	}
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
-	msaa4x := hasGLRenderbufferFuncs() && glSupportsMSAA4x(api)
+	msaa4x := hasGLRenderbufferFuncs() && glgpu.SupportsMSAA4x(api)
 	feat := driver.GPUFeatures{
 		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
@@ -1154,14 +1124,14 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	g.generation++
-	g.ctx = newGLGPUContext(api, es, g.generation, lim, feat)
-	feat = g.ctx.features
-	lim = g.ctx.limits
+	g.ctx = glgpu.NewContext(api, es, g.generation, lim, feat)
+	feat = g.ctx.Features()
+	lim = g.ctx.Limits()
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
-		g.ctx.hasDrawIndirect = false
+		g.ctx.SetHasDrawIndirect(false)
 	}
 	if importer != nil {
-		g.ctx.importer = importer
+		g.ctx.SetImporter(importer)
 	}
 	if g.colorCleanup != nil {
 		g.colorCleanup()
@@ -1226,8 +1196,8 @@ const (
 // entry point (OpenGL 4.5 / GLES 3.2 core, GL_KHR_robustness, GL_ARB_robustness, or
 // GL_EXT_robustness), returning nil when robustness reset queries are unsupported.
 func probeGLGraphicsResetStatus(api epoxyGL, es bool) func() uint32 {
-	major := api.GetIntegerv(gpuGLMajorVersion)
-	minor := api.GetIntegerv(gpuGLMinorVersion)
+	major := api.GetIntegerv(glgpu.GLMajorVersion)
+	minor := api.GetIntegerv(glgpu.GLMinorVersion)
 	if glGetGraphicsResetStatus != nil {
 		if (!es && (major > 4 || (major == 4 && minor >= 5))) || (es && (major > 3 || (major == 3 && minor >= 2))) {
 			return glGetGraphicsResetStatus
@@ -1290,11 +1260,11 @@ func (g *glGPUView) releaseHDRTarget() {
 		return
 	}
 	if g.hdrFBO != 0 {
-		g.ctx.gl.DeleteFramebuffer(g.hdrFBO)
+		g.ctx.GL().DeleteFramebuffer(g.hdrFBO)
 		g.hdrFBO = 0
 	}
 	if g.hdrTex != 0 {
-		g.ctx.gl.DeleteTexture(g.hdrTex)
+		g.ctx.GL().DeleteTexture(g.hdrTex)
 		g.hdrTex = 0
 	}
 	g.hdrW, g.hdrH = 0, 0
@@ -1308,23 +1278,23 @@ func (g *glGPUView) ensureHDRTarget(pw, ph int) uint32 {
 		return g.hdrFBO
 	}
 	g.releaseHDRTarget()
-	internalFmt, pixelFmt, pixelType, _, ok := glTextureFormatInfo(g.surfaceFormat)
+	internalFmt, pixelFmt, pixelType, _, ok := glgpu.TextureFormatInfo(g.surfaceFormat)
 	if !ok {
 		return 0
 	}
-	gl := g.ctx.gl
+	gl := g.ctx.GL()
 	tex := gl.GenTexture()
-	gl.BindTexture(gpuGLTexture2D, tex)
-	gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, int32(pw), int32(ph), 0, pixelFmt, pixelType, nil)
-	gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
-	gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
-	gl.BindTexture(gpuGLTexture2D, 0)
+	gl.BindTexture(glgpu.GLTexture2D, tex)
+	gl.TexImage2D(glgpu.GLTexture2D, 0, internalFmt, int32(pw), int32(ph), 0, pixelFmt, pixelType, nil)
+	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMinFit, glgpu.GLNearest)
+	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMagFit, glgpu.GLNearest)
+	gl.BindTexture(glgpu.GLTexture2D, 0)
 
 	fbo := gl.GenFramebuffer()
-	gl.BindFramebuffer(gpuGLFramebuffer, fbo)
-	gl.FramebufferTexture2D(gpuGLFramebuffer, gpuGLColorAttachment0, gpuGLTexture2D, tex, 0)
-	if gl.CheckFramebufferStatus(gpuGLFramebuffer) != gpuGLFramebufferComplete {
-		gl.BindFramebuffer(gpuGLFramebuffer, 0)
+	gl.BindFramebuffer(glgpu.GLFramebuffer, fbo)
+	gl.FramebufferTexture2D(glgpu.GLFramebuffer, glgpu.GLColorAttachment0, glgpu.GLTexture2D, tex, 0)
+	if gl.CheckFramebufferStatus(glgpu.GLFramebuffer) != glgpu.GLFramebufferComplete {
+		gl.BindFramebuffer(glgpu.GLFramebuffer, 0)
 		gl.DeleteFramebuffer(fbo)
 		gl.DeleteTexture(tex)
 		return 0
@@ -1389,7 +1359,7 @@ func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
 	}
 	g.hasRendered = false
 	g.hdrFBO, g.hdrTex, g.hdrW, g.hdrH = 0, 0, 0, 0
-	g.msaa.reset()
+	g.msaa.Reset()
 	g.resetStatus = nil
 	if g.realized {
 		g.realized = false
@@ -1439,7 +1409,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 
 	// GtkGLArea binds its own internal framebuffer before emitting "render".
-	defaultFBO := uint32(g.ctx.gl.GetIntegerv(gpuGLFramebufferBinding))
+	defaultFBO := uint32(g.ctx.GL().GetIntegerv(glgpu.GLFramebufferBinding))
 	pw, ph := gpuPhysicalSize(v, area)
 	if pw != g.width || ph != g.height {
 		g.width, g.height = pw, ph
@@ -1463,12 +1433,12 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		singleFBO = hdrFBO
 	}
 	drawFBO := singleFBO
-	if g.cfg.SampleCount == 4 && g.ctx.features.MSAA4x {
-		if msaaFBO := g.msaa.ensure(g.ctx.gl, int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat); msaaFBO != 0 {
+	if g.cfg.SampleCount == 4 && g.ctx.Features().MSAA4x {
+		if msaaFBO := g.msaa.Ensure(g.ctx.GL(), int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat); msaaFBO != 0 {
 			drawFBO = msaaFBO
 		}
-	} else if g.msaa.fbo != 0 {
-		g.msaa.release(g.ctx.gl)
+	} else if g.msaa.FBO() != 0 {
+		g.msaa.Release(g.ctx.GL())
 	}
 
 	frames := g.frames
@@ -1479,17 +1449,17 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		if fr.Generation != 0 && fr.Generation != g.generation {
 			continue
 		}
-		if drawFBO != singleFBO && g.hasRendered && !wroteSwapchain && !resolvedMSAA && frameHasSurfaceReadback(fr) && !frameHasSwapchainPass(fr) {
-			g.msaa.resolveTo(g.ctx.gl, singleFBO, int32(pw), int32(ph))
+		if drawFBO != singleFBO && g.hasRendered && !wroteSwapchain && !resolvedMSAA && glgpu.FrameHasSurfaceReadback(fr) && !glgpu.FrameHasSwapchainPass(fr) {
+			g.msaa.ResolveTo(g.ctx.GL(), singleFBO, int32(pw), int32(ph))
 			resolvedMSAA = true
 		}
-		readbacks, errs := g.ctx.executeFrameResolved(fr, drawFBO, singleFBO, int32(pw), int32(ph))
-		if frameHasSwapchainPass(fr) {
+		readbacks, errs := g.ctx.ExecuteFrameResolved(fr, drawFBO, singleFBO, int32(pw), int32(ph))
+		if glgpu.FrameHasSwapchainPass(fr) {
 			g.hasRendered = true
 			wroteSwapchain = true
 		}
 		for _, e := range errs {
-			w.dispatchGPUError(v.id, g.generation, e.code, e.message)
+			w.dispatchGPUError(v.id, g.generation, e.Code, e.Message)
 		}
 		for _, rb := range readbacks {
 			if w.engine != nil && !w.closing.Load() {
@@ -1499,15 +1469,15 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 					Data: &driver.GPUEvent{
 						Kind:       driver.GPUEventReadback,
 						Generation: g.generation,
-						ReadbackID: rb.id,
-						Pixels:     rb.pixels,
-						Message:    rb.errMsg,
+						ReadbackID: rb.ID,
+						Pixels:     rb.Pixels,
+						Message:    rb.ErrMsg,
 					},
 				})
 			}
 		}
 	}
-	for _, batch := range g.ctx.drainTimings(false) {
+	for _, batch := range g.ctx.DrainTimings(false) {
 		if w.engine != nil && !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{
 				Kind: driver.EventGPU,
@@ -1522,24 +1492,24 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	if g.hasRendered {
 		if drawFBO != singleFBO && !wroteSwapchain && !resolvedMSAA {
-			g.msaa.resolveTo(g.ctx.gl, singleFBO, int32(pw), int32(ph))
+			g.msaa.ResolveTo(g.ctx.GL(), singleFBO, int32(pw), int32(ph))
 		}
 		if singleFBO != defaultFBO {
-			g.ctx.gl.Disable(gpuGLScissorTest)
-			g.ctx.gl.BindFramebuffer(gpuGLReadFramebuffer, singleFBO)
-			g.ctx.gl.ReadBuffer(gpuGLColorAttachment0)
-			g.ctx.gl.BindFramebuffer(gpuGLDrawFramebuffer, defaultFBO)
-			g.ctx.gl.BlitFramebuffer(0, 0, int32(pw), int32(ph), 0, 0, int32(pw), int32(ph), gpuGLColorBufferBit, gpuGLNearest)
-			g.ctx.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+			g.ctx.GL().Disable(glgpu.GLScissorTest)
+			g.ctx.GL().BindFramebuffer(glgpu.GLReadFramebuffer, singleFBO)
+			g.ctx.GL().ReadBuffer(glgpu.GLColorAttachment0)
+			g.ctx.GL().BindFramebuffer(glgpu.GLDrawFramebuffer, defaultFBO)
+			g.ctx.GL().BlitFramebuffer(0, 0, int32(pw), int32(ph), 0, 0, int32(pw), int32(ph), glgpu.GLColorBufferBit, glgpu.GLNearest)
+			g.ctx.GL().BindFramebuffer(glgpu.GLFramebuffer, defaultFBO)
 		}
 	}
 	if !g.hasRendered {
-		g.ctx.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
-		g.ctx.gl.Disable(gpuGLScissorTest)
-		g.ctx.gl.ColorMask(true, true, true, true)
-		g.ctx.gl.Viewport(0, 0, int32(pw), int32(ph))
-		g.ctx.gl.ClearColor(0, 0, 0, 0)
-		g.ctx.gl.Clear(gpuGLColorBufferBit)
+		g.ctx.GL().BindFramebuffer(glgpu.GLFramebuffer, defaultFBO)
+		g.ctx.GL().Disable(glgpu.GLScissorTest)
+		g.ctx.GL().ColorMask(true, true, true, true)
+		g.ctx.GL().Viewport(0, 0, int32(pw), int32(ph))
+		g.ctx.GL().ClearColor(0, 0, 0, 0)
+		g.ctx.GL().Clear(glgpu.GLColorBufferBit)
 	}
 	if w.checkGPUGraphicsReset(v, g) {
 		return 0
@@ -1556,8 +1526,8 @@ func gpuUnrealizeCallback(area, data uintptr) {
 	gtkGLAreaMakeCurrent(area)
 	if gtkGLAreaGetError(area) == 0 && g.ctx != nil {
 		g.releaseHDRTarget()
-		g.msaa.release(g.ctx.gl)
-		g.ctx.destroyAll()
+		g.msaa.Release(g.ctx.GL())
+		g.ctx.DestroyAll()
 	}
 	if g.colorCleanup != nil {
 		g.colorCleanup()

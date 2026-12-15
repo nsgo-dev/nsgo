@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
 func TestLinuxGPURenderErrorDrainsFramesRunsColorCleanupAndEmitsDeviceLost(t *testing.T) {
@@ -25,7 +26,7 @@ func TestLinuxGPURenderErrorDrainsFramesRunsColorCleanupAndEmitsDeviceLost(t *te
 	w := &window{}
 	v := &view{id: 42}
 	g := &glGPUView{
-		ctx:          &glGPUContext{},
+		ctx:          &glgpu.Context{},
 		generation:   3,
 		realized:     true,
 		hasRendered:  true,
@@ -116,7 +117,7 @@ func TestLinuxGPUGraphicsResetStatusTriggersDeviceLost(t *testing.T) {
 
 	// GL_NO_ERROR (0) must be a no-op.
 	gOK := &glGPUView{
-		ctx:         &glGPUContext{},
+		ctx:         &glgpu.Context{},
 		generation:  2,
 		realized:    true,
 		resetStatus: func() uint32 { return 0 },
@@ -131,7 +132,7 @@ func TestLinuxGPUGraphicsResetStatusTriggersDeviceLost(t *testing.T) {
 	// Non-zero reset status (GL_GUILTY_CONTEXT_RESET) must drain frames, run colorCleanup, drop ctx, and emit GPUEventDeviceLost.
 	var completed, colorCleaned atomic.Int32
 	gLost := &glGPUView{
-		ctx:          &glGPUContext{},
+		ctx:          &glgpu.Context{},
 		generation:   4,
 		realized:     true,
 		hasRendered:  true,

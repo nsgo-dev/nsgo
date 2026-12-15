@@ -1,4 +1,4 @@
-//go:build !nsgo_noshader && ((linux && !android) || nsgotest || nsgocheck || nsgo_allshaders)
+//go:build !nsgo_noshader && ((linux && !android) || windows || nsgotest || nsgocheck || nsgo_allshaders)
 
 package gpu
 

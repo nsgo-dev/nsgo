@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
 // EGL entry points for importing DMA-BUFs (gpu_gl_external.go), bound once through libepoxy.
@@ -101,7 +102,7 @@ func newEGLImporter() *eglImporter {
 func (e *eglImporter) Modifiers() bool { return e.modifiers }
 
 func (e *eglImporter) CreateDMABufImage(attribs []int32) (uintptr, error) {
-	img := eglCreateImageKHR(e.dpy, 0, eglLinuxDMABufTarget, 0, &attribs[0])
+	img := eglCreateImageKHR(e.dpy, 0, glgpu.EGLLinuxDMABufTarget, 0, &attribs[0])
 	runtime.KeepAlive(attribs)
 	if img == 0 {
 		return 0, fmt.Errorf("eglCreateImageKHR of a DMA-BUF failed with EGL error %#x", eglGetError())

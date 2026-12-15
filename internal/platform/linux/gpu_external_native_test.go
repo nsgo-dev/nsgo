@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
 // gbmAPI is the part of libgbm the test makes DMA-BUFs with, standing in for a decoder's VAAPI surfaces.
@@ -135,8 +136,8 @@ func TestLinuxGPUViewImportedDMABufMatchesUpload(t *testing.T) {
 		chroma[i] = byte(240 - i*13)
 	}
 	g, gbmDev := openGBM(t)
-	lumaPlane := g.plane(t, gbmDev, w, h, 1, drmFormatR8, luma)
-	chromaPlane := g.plane(t, gbmDev, w/2, h/2, 2, drmFormatGR88, chroma)
+	lumaPlane := g.plane(t, gbmDev, w, h, 1, glgpu.DRMFormatR8, luma)
+	chromaPlane := g.plane(t, gbmDev, w/2, h/2, 2, glgpu.DRMFormatGR88, chroma)
 
 	mod := gpu.MustCompileWGSL(yuvPlanesWGSL)
 	quad := packF32(
@@ -190,11 +191,11 @@ func TestLinuxGPUViewImportedDMABufMatchesUpload(t *testing.T) {
 					}
 					return err != nil
 				}
-				y, err := dev.ImportTexture(cx, gpu.ExternalTextureDesc{Kind: gpu.ExternalDMABuf, Width: w, Height: h, Format: gpu.FormatR8Unorm, FourCC: drmFormatR8, Planes: []gpu.DMABufPlane{lumaPlane}})
+				y, err := dev.ImportTexture(cx, gpu.ExternalTextureDesc{Kind: gpu.ExternalDMABuf, Width: w, Height: h, Format: gpu.FormatR8Unorm, FourCC: glgpu.DRMFormatR8, Planes: []gpu.DMABufPlane{lumaPlane}})
 				if fail(err) {
 					return
 				}
-				uv, err := dev.ImportTexture(cx, gpu.ExternalTextureDesc{Kind: gpu.ExternalDMABuf, Width: w / 2, Height: h / 2, Format: gpu.FormatRG8Unorm, FourCC: drmFormatGR88, Planes: []gpu.DMABufPlane{chromaPlane}})
+				uv, err := dev.ImportTexture(cx, gpu.ExternalTextureDesc{Kind: gpu.ExternalDMABuf, Width: w / 2, Height: h / 2, Format: gpu.FormatRG8Unorm, FourCC: glgpu.DRMFormatGR88, Planes: []gpu.DMABufPlane{chromaPlane}})
 				if fail(err) {
 					return
 				}
@@ -302,11 +303,7 @@ func TestLinuxGPUViewImportedDMABufMatchesUpload(t *testing.T) {
 		win.onLoop(t, func() {
 			for _, v := range win.views {
 				if v != nil && v.gpu != nil && v.gpu.ctx != nil {
-					for _, tex := range v.gpu.ctx.textures {
-						if tex.eglImage != 0 {
-							n++
-						}
-					}
+					n += v.gpu.ctx.ImportedTextureCount()
 				}
 			}
 		})
