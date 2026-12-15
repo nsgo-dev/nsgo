@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -1885,13 +1887,28 @@ func (n *d3d11NativeOps) PollTimestampFrame(f *d3dTimestampFrame, block bool) ([
 
 // --- Window integration for KindGPU views ---
 
-// gpuView holds one KindGPU view's D3D11 controller on the main UI thread.
+// gpuView holds one KindGPU view's WGL OpenGL 4.3+ runner (for hardware SDR
+// views) or Direct3D 11 controller (for HDR swapchains and WARP/fallback hosts).
 type gpuView struct {
 	w        *window
 	v        *view
 	ctrl     *d3dGPUController
 	portal   *portal    // DirectComposition visual when presenting an HDR IDXGISwapChain3
 	boundRef *comObject // swapchain last bound to portal.inner
+
+	// WGL OpenGL 4.3+ backend state for non-HDR hardware views (#4738).
+	wgl             *wglRunner
+	wglCfg          driver.GPUViewConfig
+	wglTried        bool
+	glMu            sync.Mutex
+	glFrame         wglSurfaceFrame
+	glSeq           uint64
+	glPendingRedraw atomic.Bool
+	glBitmap        *comObject
+	glBitmapGen     uint64
+	glBitmapW       uint32
+	glBitmapH       uint32
+	glBitmapSeq     uint64
 }
 
 func (w *window) newGPUView(v *view) *gpuView {
@@ -1913,6 +1930,11 @@ func (gv *gpuView) release() {
 	if gv == nil {
 		return
 	}
+	if gv.wgl != nil {
+		gv.wgl.Release()
+		gv.wgl = nil
+	}
+	releaseAll(&gv.glBitmap)
 	if gv.portal != nil {
 		gv.portal.inner.call(visualSetContent, 0)
 		gv.portal.release()
@@ -1928,6 +1950,73 @@ func (gv *gpuView) release() {
 			delete(gv.w.gpuViews, gv.v.id)
 		}
 	}
+}
+
+func (gv *gpuView) mountOrResize(pw, ph uint32) bool {
+	if !gv.wglTried {
+		gv.wglTried = true
+		if !gv.wglCfg.ColorSpace.IsHDR() {
+			w, v := gv.w, gv.v
+			emit := func(ev *driver.GPUEvent) {
+				if w != nil && w.engine != nil && !v.deleted {
+					w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: v.id, Data: ev})
+				}
+			}
+			onPresent := func(f wglSurfaceFrame) {
+				gv.glMu.Lock()
+				gv.glFrame = f
+				gv.glSeq++
+				gv.glMu.Unlock()
+				gv.glPendingRedraw.Store(true)
+				w.gpuMu.Lock()
+				hwnd := w.hwnd
+				closed := w.gpuClosed
+				w.gpuMu.Unlock()
+				if !closed && hwnd != 0 {
+					postMessageW.Call(hwnd, wmGPU, 0, 0)
+				}
+			}
+			if r, err := newWGLRunner(gv.wglCfg, int(pw), int(ph), emit, onPresent); err == nil {
+				gv.wgl = r
+				emit(r.Ready())
+				return true
+			}
+		}
+	}
+	if gv.wgl != nil {
+		gv.wgl.Resize(pw, ph)
+		return false
+	}
+	return gv.ctrl.MountOrResize(pw, ph)
+}
+
+func (gv *gpuView) ensureGLBitmap(dc *comObject, scale float32) *comObject {
+	gv.glMu.Lock()
+	f := gv.glFrame
+	seq := gv.glSeq
+	gv.glMu.Unlock()
+	if f.width == 0 || f.height == 0 || len(f.bgra) < int(f.width*f.height*4) {
+		return nil
+	}
+	if gv.glBitmap != nil && gv.glBitmapGen == gfxGeneration && gv.glBitmapW == f.width && gv.glBitmapH == f.height {
+		if gv.glBitmapSeq != seq {
+			if !failed(gv.glBitmap.call(bitmapCopyFromMemory, 0, uintptr(unsafe.Pointer(&f.bgra[0])), uintptr(f.width*4))) {
+				gv.glBitmapSeq = seq
+			}
+		}
+		return gv.glBitmap
+	}
+	releaseAll(&gv.glBitmap)
+	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale, dpiY: 96 * scale}
+	if failed(dc.callSize(dcCreateBitmap, f.width, f.height, uintptr(unsafe.Pointer(&f.bgra[0])), uintptr(f.width*4), uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&gv.glBitmap)))) {
+		gv.glBitmap = nil
+		return nil
+	}
+	gv.glBitmapGen = gfxGeneration
+	gv.glBitmapW = f.width
+	gv.glBitmapH = f.height
+	gv.glBitmapSeq = seq
+	return gv.glBitmap
 }
 
 func (gv *gpuView) hdrSwap() *comObject {
@@ -1988,6 +2077,7 @@ func (w *window) configureGPU(v *view, cfg driver.GPUViewConfig) {
 	if v.gpuView == nil {
 		v.gpuView = w.newGPUView(v)
 	}
+	v.gpuView.wglCfg = cfg
 	v.gpuView.ctrl.Configure(cfg)
 }
 
@@ -1999,7 +2089,7 @@ func (w *window) syncGPUViews(configured, resized []*view) {
 		}
 		seen[v.id] = true
 		pw, ph := w.gpuPixelSize(v)
-		if v.gpuView.ctrl.MountOrResize(pw, ph) {
+		if v.gpuView.mountOrResize(pw, ph) {
 			v.gpuView.ensurePortal()
 			w.redrawView(v)
 		}
@@ -2009,7 +2099,7 @@ func (w *window) syncGPUViews(configured, resized []*view) {
 			continue
 		}
 		pw, ph := w.gpuPixelSize(v)
-		if v.gpuView.ctrl.MountOrResize(pw, ph) {
+		if v.gpuView.mountOrResize(pw, ph) {
 			v.gpuView.ensurePortal()
 			w.redrawView(v)
 		}
@@ -2022,7 +2112,7 @@ func (w *window) resizeGPUViews() {
 			continue
 		}
 		pw, ph := w.gpuPixelSize(v)
-		if v.gpuView.ctrl.MountOrResize(pw, ph) {
+		if v.gpuView.mountOrResize(pw, ph) {
 			w.redrawView(v)
 		}
 	}
@@ -2108,6 +2198,12 @@ func (w *window) processGPUFrames() {
 	w.gpuQueue = nil
 	w.gpuMu.Unlock()
 
+	for _, v := range w.gpuViews {
+		if v != nil && !v.deleted && v.gpuView != nil && v.gpuView.wgl != nil && v.gpuView.glPendingRedraw.Swap(false) {
+			w.redrawView(v)
+		}
+	}
+
 	for i, frame := range frames {
 		v := w.view(frame.ViewID)
 		if v == nil || v.deleted || v.gpuView == nil {
@@ -2127,6 +2223,10 @@ func (w *window) processGPUFrames() {
 					})
 				}
 			}
+			continue
+		}
+		if v.gpuView.wgl != nil {
+			v.gpuView.wgl.Submit(frame)
 			continue
 		}
 		wasLost := v.gpuView.ctrl.lost
@@ -2157,6 +2257,10 @@ func completeGPUFrame(frame driver.GPUFrame) {
 func (w *window) notifyGPUDeviceLost(hr uint32, msg string) {
 	for _, v := range w.gpuViews {
 		if v != nil && !v.deleted && v.gpuView != nil {
+			if v.gpuView.wgl != nil {
+				releaseAll(&v.gpuView.glBitmap)
+				continue
+			}
 			v.gpuView.ctrl.NotifyDeviceLost(hr, msg)
 		}
 	}
@@ -2168,9 +2272,15 @@ func (w *window) recoverGPUViews() {
 		return
 	}
 	for _, v := range w.gpuViews {
-		if v != nil && !v.deleted && v.gpuView != nil && v.gpuView.ctrl.lost {
-			if v.gpuView.ctrl.Recover() {
+		if v != nil && !v.deleted && v.gpuView != nil {
+			if v.gpuView.wgl != nil {
 				w.redrawView(v)
+				continue
+			}
+			if v.gpuView.ctrl.lost {
+				if v.gpuView.ctrl.Recover() {
+					w.redrawView(v)
+				}
 			}
 		}
 	}
@@ -2199,11 +2309,23 @@ func (w *window) releaseAllGPUViews() {
 	}
 }
 
-// drawGPU composites a KindGPU view's D3D11 swapchain texture through Direct2D,
+// drawGPU composites a KindGPU view's WGL OpenGL or D3D11 swapchain texture through Direct2D,
 // or places its DirectComposition HDR swapchain portal when HDR output is active.
 func (p *painter) drawGPU(v *view, world matrix, width, height, radius float32, clip bool) {
 	gv := v.gpuView
-	if gv == nil || gv.ctrl == nil || width <= 0 || height <= 0 {
+	if gv == nil || width <= 0 || height <= 0 {
+		return
+	}
+	if gv.wgl != nil {
+		bmp := gv.ensureGLBitmap(p.dc, p.scale)
+		if bmp == nil {
+			return
+		}
+		dst := rectF{0, 0, width, height}
+		p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		return
+	}
+	if gv.ctrl == nil {
 		return
 	}
 	swap, _ := gv.ctrl.swap.(*d3d11SwapTargets)

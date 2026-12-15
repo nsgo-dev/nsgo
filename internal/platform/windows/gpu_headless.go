@@ -36,6 +36,11 @@ func init() { driver.GPUHeadlessHost = headlessHost{} }
 type headlessHost struct{}
 
 func (headlessHost) NewGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (driver.GPUHeadless, error) {
+	// Prefer hardware OpenGL 4.3+ Core via WGL so large WGSL compute kernels
+	// compile through the vendor's native compiler instead of Direct3D 11's FXC (#4738).
+	if r, err := newWGLRunner(cfg, width, height, emit, nil); err == nil {
+		return r, nil
+	}
 	h, err := newGPUHeadless(cfg, width, height, emit)
 	if err != nil {
 		return nil, err

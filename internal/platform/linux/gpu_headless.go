@@ -268,6 +268,11 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	h.gl = glgpu.NewContext(api, es, 1, lim, feat)
+	vendor := goString(glGetString(gpuGLVendor))
+	version := goString(glGetString(glgpu.GLVersion))
+	if dc := glgpu.NewDefaultDiskProgramCache(vendor, renderer, version); dc != nil {
+		h.gl.SetDefaultBlobCache(dc)
+	}
 	feat = h.gl.Features()
 	lim = h.gl.Limits()
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {

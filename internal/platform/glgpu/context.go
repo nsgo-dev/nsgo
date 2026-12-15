@@ -438,7 +438,8 @@ type glGPUContext struct {
 	limits          driver.GPULimits
 	features        driver.GPUFeatures
 	// importer makes EGLImages of DMA-BUFs; nil where GTK's context is not EGL.
-	importer glExternalImporter
+	importer         glExternalImporter
+	defaultBlobCache driver.GPUPipelineBlobCache
 
 	buffers          map[driver.GPUID]*glGPUBuffer
 	textures         map[driver.GPUID]*glGPUTexture
@@ -961,6 +962,8 @@ func (c *glGPUContext) applyOp(op driver.GPUResourceOp) *glGPUError {
 	return nil
 }
 
+var glZeroBytes [64 * 1024]byte
+
 func glBufferTarget(usage driver.GPUBufferUsage) uint32 {
 	switch {
 	case usage&driver.GPUBufferUniform != 0:
@@ -998,14 +1001,26 @@ func (c *glGPUContext) createBuffer(id driver.GPUID, desc *driver.GPUBufferDesc)
 	switch {
 	case len(desc.Data) == allocSize:
 		c.gl.BufferData(target, allocSize, desc.Data, usageHint)
-	case allocSize != size && len(desc.Data) > 0:
+	case allocSize <= len(glZeroBytes) && len(desc.Data) == 0:
+		c.gl.BufferData(target, allocSize, glZeroBytes[:allocSize], usageHint)
+	case allocSize != size && len(desc.Data) > 0 && allocSize <= len(glZeroBytes):
 		padded := make([]byte, allocSize)
 		copy(padded, desc.Data)
 		c.gl.BufferData(target, allocSize, padded, usageHint)
 	default:
+		// OpenGL leaves glBufferData(..., NULL) uninitialized, whereas WebGPU/Metal/D3D11
+		// guarantee zero-initialized buffers. Zero all unwritten bytes so newly allocated
+		// buffers never expose stale VRAM contents.
 		c.gl.BufferData(target, allocSize, nil, usageHint)
+		off := 0
 		if len(desc.Data) > 0 {
 			c.gl.BufferSubData(target, 0, desc.Data)
+			off = len(desc.Data)
+		}
+		for off < allocSize {
+			n := min(allocSize-off, len(glZeroBytes))
+			c.gl.BufferSubData(target, off, glZeroBytes[:n])
+			off += n
 		}
 	}
 	c.gl.BindBuffer(target, 0)
@@ -1700,17 +1715,23 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: "empty vertex shader source"}
 	}
 
+	blobCache := desc.BlobCache
+	blobKey := desc.CacheKey
+	if (blobCache == nil || blobKey == "") && c.defaultBlobCache != nil {
+		blobCache = c.defaultBlobCache
+		blobKey = sourceBlobCacheKey(binBackend, compiled.VertexSource, compiled.FragmentSource)
+	}
 	var (
 		prog         uint32
 		binAPI       glProgramBinaryAPI
 		canProgBin   bool
 		loadedBinary bool
 	)
-	if desc.BlobCache != nil && desc.CacheKey != "" {
+	if blobCache != nil && blobKey != "" {
 		if api, ok := c.gl.(glProgramBinaryAPI); ok && api.SupportsProgramBinary() {
 			binAPI = api
 			canProgBin = true
-			if raw, hit := desc.BlobCache.GetBackendBlob(desc.CacheKey, binBackend); hit && len(raw) > 4 {
+			if raw, hit := blobCache.GetBackendBlob(blobKey, binBackend); hit && len(raw) > 4 {
 				binFmt := binary.LittleEndian.Uint32(raw[:4])
 				cand := c.gl.CreateProgram()
 				binAPI.ProgramBinary(cand, binFmt, raw[4:])
@@ -1781,7 +1802,7 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 				payload := make([]byte, 4+len(data))
 				binary.LittleEndian.PutUint32(payload[:4], binFmt)
 				copy(payload[4:], data)
-				_ = desc.BlobCache.PutBackendBlob(desc.CacheKey, binBackend, payload)
+				_ = blobCache.PutBackendBlob(blobKey, binBackend, payload)
 			}
 		}
 	}

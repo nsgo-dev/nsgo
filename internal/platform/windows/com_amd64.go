@@ -16,6 +16,15 @@ func (o *comObject) callF(method int, floats uint32, args ...uintptr) uintptr {
 	return o.call(method, args...)
 }
 
+// callProcF calls a C function pointer with args whose bits in floats are
+// float32 bits: SyscallN mirrors the first four words into XMM0-3 on amd64.
+//
+//go:uintptrescapes
+func callProcF(fn uintptr, floats uint32, args ...uintptr) uintptr {
+	r, _, _ := syscall.SyscallN(fn, args...)
+	return r
+}
+
 // callPoint calls method with a D2D1_POINT_2F by value first, which x64
 // passes in one register, then args.
 //

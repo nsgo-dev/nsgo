@@ -44,6 +44,26 @@ func (o *comObject) callF(method int, floats uint32, args ...uintptr) uintptr {
 	return r
 }
 
+// callProcF calls a C function pointer with args whose bits in floats are
+// float32 bits, loading integer and float registers separately on ARM64.
+//
+//go:uintptrescapes
+func callProcF(fn uintptr, floats uint32, args ...uintptr) uintptr {
+	f := &floatFrame{fn: fn}
+	nx, nd := 0, 0
+	for i, a := range args {
+		if floats&(1<<i) != 0 {
+			f.d[nd] = uint64(a)
+			nd++
+		} else {
+			f.x[nx] = a
+			nx++
+		}
+	}
+	r, _, _ := syscall.SyscallN(floatCallAddr, uintptr(unsafe.Pointer(f)))
+	return r
+}
+
 // callPoint calls method with a D2D1_POINT_2F by value first, which ARM64
 // passes as two floats, then args.
 //

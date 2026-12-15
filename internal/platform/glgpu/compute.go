@@ -201,17 +201,23 @@ func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUCo
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: "empty compute shader source"}
 	}
 
+	blobCache := desc.BlobCache
+	blobKey := desc.CacheKey
+	if (blobCache == nil || blobKey == "") && c.defaultBlobCache != nil {
+		blobCache = c.defaultBlobCache
+		blobKey = sourceBlobCacheKey(binBackend, compiled.ComputeSource)
+	}
 	var (
 		prog         uint32
 		binAPI       glProgramBinaryAPI
 		canProgBin   bool
 		loadedBinary bool
 	)
-	if desc.BlobCache != nil && desc.CacheKey != "" {
+	if blobCache != nil && blobKey != "" {
 		if api, ok := c.gl.(glProgramBinaryAPI); ok && api.SupportsProgramBinary() {
 			binAPI = api
 			canProgBin = true
-			if raw, hit := desc.BlobCache.GetBackendBlob(desc.CacheKey, binBackend); hit && len(raw) > 4 {
+			if raw, hit := blobCache.GetBackendBlob(blobKey, binBackend); hit && len(raw) > 4 {
 				binFmt := binary.LittleEndian.Uint32(raw[:4])
 				cand := c.gl.CreateProgram()
 				binAPI.ProgramBinary(cand, binFmt, raw[4:])
@@ -251,7 +257,7 @@ func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUCo
 				payload := make([]byte, 4+len(data))
 				binary.LittleEndian.PutUint32(payload[:4], binFmt)
 				copy(payload[4:], data)
-				_ = desc.BlobCache.PutBackendBlob(desc.CacheKey, binBackend, payload)
+				_ = blobCache.PutBackendBlob(blobKey, binBackend, payload)
 			}
 		}
 	}

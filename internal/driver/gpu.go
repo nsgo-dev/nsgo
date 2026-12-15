@@ -1627,7 +1627,7 @@ type GPUHeadlessMaker interface {
 	NewGPUHeadless(cfg GPUViewConfig, width, height int, emit func(*GPUEvent)) (GPUHeadless, error)
 }
 
-// GPUHeadless is a hardware GPU device of no view, which gpu.HardwareRenderer draws with: Metal on macOS and iOS, Direct3D 11 on Windows, OpenGL on Linux. Its surface is a texture of the size it was made with. It reports what GPUEvent a view would, readbacks and errors among them, through the emit function it was made with, from any goroutine.
+// GPUHeadless is a hardware GPU device of no view, which gpu.HardwareRenderer draws with: Metal on macOS and iOS, OpenGL 4.3+ (falling back to Direct3D 11) on Windows, OpenGL on Linux. Its surface is a texture of the size it was made with. It reports what GPUEvent a view would, readbacks and errors among them, through the emit function it was made with, from any goroutine.
 type GPUHeadless interface {
 	// Ready is the device's GPUEventDeviceReady: its generation, surface format, limits and features.
 	Ready() *GPUEvent

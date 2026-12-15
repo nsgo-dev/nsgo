@@ -16,6 +16,15 @@ func (o *comObject) callF(method int, floats uint32, args ...uintptr) uintptr {
 	return o.call(method, args...)
 }
 
+// callProcF calls a C function pointer with args whose bits in floats are
+// float32 bits: x86 takes every argument on the stack, a word each.
+//
+//go:uintptrescapes
+func callProcF(fn uintptr, floats uint32, args ...uintptr) uintptr {
+	r, _, _ := syscall.SyscallN(fn, args...)
+	return r
+}
+
 // callPoint calls method with a D2D1_POINT_2F by value first, two words
 // on the stack, then args.
 //

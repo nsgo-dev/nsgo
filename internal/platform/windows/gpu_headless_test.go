@@ -58,8 +58,20 @@ func TestD3D11HeadlessHardwareAdapter(t *testing.T) {
 			t.Fatal(err)
 		}
 		adapter := r.Device().Adapter()
-		if adapter.API != gpu.APIDirect3D11 || adapter.Vendor != dxgiVendorName(desc.vendorID) || adapter.Description != syscall.UTF16ToString(desc.description[:]) {
-			t.Errorf("hardware renderer adapter = %+v; want Direct3D 11 on the default adapter", adapter)
+		switch adapter.API {
+		case gpu.APIOpenGL:
+			if adapter.Description == "" {
+				t.Errorf("hardware renderer OpenGL adapter missing description: %+v", adapter)
+			}
+			if !r.Device().SupportsCompute() {
+				t.Errorf("hardware renderer OpenGL adapter does not report compute support")
+			}
+		case gpu.APIDirect3D11:
+			if adapter.Vendor != dxgiVendorName(desc.vendorID) || adapter.Description != syscall.UTF16ToString(desc.description[:]) {
+				t.Errorf("hardware renderer adapter = %+v; want Direct3D 11 on the default adapter", adapter)
+			}
+		default:
+			t.Errorf("hardware renderer adapter = %+v; want OpenGL or Direct3D 11", adapter)
 		}
 	})
 }

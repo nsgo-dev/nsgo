@@ -1125,6 +1125,11 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	feat.ImportDMABuf = importer != nil
 	g.generation++
 	g.ctx = glgpu.NewContext(api, es, g.generation, lim, feat)
+	if glGetString != nil {
+		if dc := glgpu.NewDefaultDiskProgramCache(goString(glGetString(gpuGLVendor)), goString(glGetString(gpuGLRenderer)), goString(glGetString(glgpu.GLVersion))); dc != nil {
+			g.ctx.SetDefaultBlobCache(dc)
+		}
+	}
 	feat = g.ctx.Features()
 	lim = g.ctx.Limits()
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {

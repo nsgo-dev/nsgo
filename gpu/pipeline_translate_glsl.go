@@ -14,7 +14,11 @@ const pipelineGLSLEnabled = true
 
 func translatePipelineGLSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
 	ps.GLSLError = runPipelineBackend("GLSL", func() error {
-		glSrc, err := compileGLSLStages(vs, fs, glsl.GLSLVersionDefault)
+		ver := glsl.GLSLVersionDefault
+		if (vs != nil && vs.ComputeFunc.Block != nil) || (fs != nil && fs.ComputeFunc.Block != nil) {
+			ver = glsl.GLSLVersion430
+		}
+		glSrc, err := compileGLSLStages(vs, fs, ver)
 		if err != nil {
 			return err
 		}

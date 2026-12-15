@@ -112,12 +112,13 @@ func NewContext(gl API, es bool, generation uint32, limits driver.GPULimits, fea
 	return newGLGPUContext(gl, es, generation, limits, features)
 }
 
-func (c *glGPUContext) GL() API                          { return c.gl }
-func (c *glGPUContext) Generation() uint32               { return c.generation }
-func (c *glGPUContext) Limits() driver.GPULimits         { return c.limits }
-func (c *glGPUContext) Features() driver.GPUFeatures     { return c.features }
-func (c *glGPUContext) SetHasDrawIndirect(v bool)        { c.hasDrawIndirect = v }
-func (c *glGPUContext) SetImporter(imp ExternalImporter) { c.importer = imp }
+func (c *glGPUContext) GL() API                                            { return c.gl }
+func (c *glGPUContext) Generation() uint32                                 { return c.generation }
+func (c *glGPUContext) Limits() driver.GPULimits                           { return c.limits }
+func (c *glGPUContext) Features() driver.GPUFeatures                       { return c.features }
+func (c *glGPUContext) SetHasDrawIndirect(v bool)                          { c.hasDrawIndirect = v }
+func (c *glGPUContext) SetImporter(imp ExternalImporter)                   { c.importer = imp }
+func (c *glGPUContext) SetDefaultBlobCache(bc driver.GPUPipelineBlobCache) { c.defaultBlobCache = bc }
 
 // ImportedTextureCount reports how many currently live textures hold an imported EGLImage.
 func (c *glGPUContext) ImportedTextureCount() int {
@@ -161,9 +162,9 @@ func (c *glGPUContext) DestroyAll() {
 	c.destroyAll()
 }
 
-func (m *glSwapchainMSAA) FBO() uint32        { return m.fbo }
-func (m *glSwapchainMSAA) Reset()             { m.reset() }
-func (m *glSwapchainMSAA) Release(gl API)     { m.release(gl) }
+func (m *glSwapchainMSAA) FBO() uint32    { return m.fbo }
+func (m *glSwapchainMSAA) Reset()         { m.reset() }
+func (m *glSwapchainMSAA) Release(gl API) { m.release(gl) }
 func (m *glSwapchainMSAA) Ensure(gl API, width, height int32, samples int, colorFmt, depthFmt driver.GPUTextureFormat) uint32 {
 	return m.ensure(gl, width, height, samples, colorFmt, depthFmt)
 }

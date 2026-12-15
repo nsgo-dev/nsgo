@@ -231,8 +231,8 @@ func TestHardwareRendererSurfaceImage(t *testing.T) {
 	if adapter := dev.Capabilities().Adapter; adapter.Description == "" || dev.Adapter() != adapter {
 		t.Errorf("hardware renderer Adapter = %+v (dev=%+v), want non-empty Description", adapter, dev.Adapter())
 	}
-	if api, want := dev.Adapter().API, hardwareAPI(); api != want && (want != gpu.APIOpenGL || api != gpu.APIOpenGLES) {
-		t.Errorf("hardware renderer Adapter.API = %q, want %q", api, want)
+	if api := dev.Adapter().API; !hardwareAPIMatches(api) {
+		t.Errorf("hardware renderer Adapter.API = %q, want %q", api, hardwareAPI())
 	}
 	enc := dev.BeginEncoder()
 	p := enc.BeginRenderPass(gpu.RenderPassDesc{})
@@ -709,13 +709,25 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 }
 
-// hardwareAPI is the graphics API the host's hardware renderer runs on; Linux's may run OpenGL ES where EGL offers no desktop OpenGL.
+func hardwareAPIMatches(api gpu.GraphicsAPI) bool {
+	switch runtime.GOOS {
+	case "darwin", "ios":
+		return api == gpu.APIMetal
+	case "windows":
+		return api == gpu.APIOpenGL || api == gpu.APIDirect3D11
+	case "linux":
+		return api == gpu.APIOpenGL || api == gpu.APIOpenGLES
+	}
+	return false
+}
+
+// hardwareAPI is the primary graphics API the host's hardware renderer runs on.
 func hardwareAPI() gpu.GraphicsAPI {
 	switch runtime.GOOS {
 	case "darwin", "ios":
 		return gpu.APIMetal
 	case "windows":
-		return gpu.APIDirect3D11
+		return gpu.APIOpenGL
 	case "linux":
 		return gpu.APIOpenGL
 	}
