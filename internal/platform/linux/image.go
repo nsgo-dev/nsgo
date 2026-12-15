@@ -72,6 +72,9 @@ type imageSlot struct {
 	canvasTintColor driver.Color
 	// holds marks the slot as one of pic.data's holders (setPicture).
 	holds bool
+	// validated reports the first frame was reported before layout; the
+	// display decode sends no more events.
+	validated bool
 	// redecode is a load of the source at a larger size, for a view that
 	// grew past the one it was decoded for, which replaces pic when done.
 	redecode *imageLoad
@@ -104,6 +107,7 @@ func (s *imageSlot) empty() bool { return s.src.Empty() }
 
 // stopLoads cancels s's loads.
 func (s *imageSlot) stopLoads() {
+	s.validated = false
 	if s.load != nil {
 		s.load.cancel()
 		s.load = nil
@@ -219,7 +223,7 @@ func (v *view) waitForImageLayout() bool {
 	const callbacks driver.EventMask = 1<<driver.EventLoadStart | 1<<driver.EventProgress |
 		1<<driver.EventLoad | 1<<driver.EventError | 1<<driver.EventLoadEnd
 	return (v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0) && v.events&callbacks == 0 &&
-		v.image.Sampling != driver.ImageSamplingNearest && (!v.source.empty() || !v.placeholder.empty())
+		v.imageConfig().Sampling != driver.ImageSamplingNearest && (!v.source.empty() || !v.placeholder.empty())
 }
 
 // load fetches and decodes s's source on a goroutine of its own and hands
@@ -232,8 +236,22 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 	}
 	src := s.src
 	r := w.decodeRequest(v, s)
+	// An OnLoad handler can supply the layout. Validate a real first frame
+	// and report its source size, but never display the one-pixel probe.
+	// Only probe resident bytes: a second fetch may return different data.
+	probe := src.Compressed == nil && len(src.Data) > 0 && v.imageConfig().Sampling != driver.ImageSamplingNearest &&
+		(r.view.Width <= 0 || r.view.Height <= 0)
+	if s.validated {
+		if probe {
+			return
+		}
+		s.validated, report = false, false
+	}
+	if probe {
+		r.still, r.limit = true, 1
+	}
 	key, cacheable := pictureCacheKey(src, r)
-	if cacheable {
+	if cacheable && !probe {
 		if pic := pictures.get(key); pic != nil {
 			if report {
 				w.report(v, driver.Event{Kind: driver.EventLoadStart, ID: v.id})
@@ -297,6 +315,15 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 				}
 				return
 			}
+			if probe && !pic.vector {
+				s.validated = true
+				if report {
+					w.reportLoaded(v, pic)
+				}
+				pic.free()
+				w.load(v, s, report)
+				return
+			}
 			if cacheable {
 				if isLocal {
 					pic = pictures.putFile(key, pic, lf)
@@ -312,22 +339,28 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 	}()
 }
 
+func (w *window) reportLoaded(v *view, pic *picture) {
+	// The source's size: an SVG's in whole points, a bitmap's
+	// pixels, however many it decoded.
+	pw, ph := pic.sourceSize()
+	size := driver.Size{Width: driver.Points(pw), Height: driver.Points(ph)}
+	if pic.vector {
+		size = driver.Size{Width: driver.Points(math.Round(float64(pic.size.Width))),
+			Height: driver.Points(math.Round(float64(pic.size.Height)))}
+	}
+	w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Size: size})
+	w.report(v, driver.Event{Kind: driver.EventLoadEnd, ID: v.id})
+}
+
 // showLoaded makes pic, s's source loaded, what s shows, reports it when
 // report is set and fades it in when fade is and v asks.
 func (w *window) showLoaded(v *view, s *imageSlot, pic *picture, report, fade bool) {
 	s.setPicture(pic)
 	s.asked = max(pic.width, pic.height)
 	if report {
-		// The source's size: an SVG's in whole points, a bitmap's
-		// pixels, however many it decoded.
-		pw, ph := pic.sourceSize()
-		size := driver.Size{Width: driver.Points(pw), Height: driver.Points(ph)}
-		if pic.vector {
-			size = driver.Size{Width: driver.Points(math.Round(float64(pic.size.Width))),
-				Height: driver.Points(math.Round(float64(pic.size.Height)))}
-		}
-		w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Size: size})
-		w.report(v, driver.Event{Kind: driver.EventLoadEnd, ID: v.id})
+		w.reportLoaded(v, pic)
+	}
+	if s == &v.source {
 		if d := v.imageConfig().FadeDuration; fade && d > 0 {
 			s.fadeAt, s.fade = time.Now(), d
 			w.fading = append(w.fading, v)
