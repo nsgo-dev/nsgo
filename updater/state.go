@@ -22,7 +22,7 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (SetPolicy).
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
 type Capability struct {
 	Managed  Managed
 	Store    string
@@ -30,7 +30,7 @@ type Capability struct {
 	Origin   Origin
 }
 
-// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticDownloads is supported only by Sparkle on macOS. Channel is the release channel the user opted into (SetChannel), "" for the default stream. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android.
+// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available and Notes are the newer version the last check found and its notes. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android (Download, Install).
 type State struct {
 	Capability                          Capability
 	AutomaticChecks, AutomaticDownloads bool
@@ -55,6 +55,7 @@ func CapabilityOf(cx *core.Scope) Capability {
 const schedulePartition = "nsgo.updater"
 const checkedKey = "checked"
 const automaticKey = "automatic"
+const automaticDownloadsKey = "automatic-downloads"
 const lastCheckKey = "last-check"
 const channelKey = "channel"
 const rolloutKey = "rollout-id"
@@ -69,6 +70,9 @@ func Status(cx *core.Scope) State {
 		storage := scheduleStorage(cx)
 		if value, ok := storage.GetItem(automaticKey); ok {
 			result.AutomaticChecks = value == "true"
+		}
+		if value, ok := storage.GetItem(automaticDownloadsKey); ok {
+			result.AutomaticDownloads = value == "true"
 		}
 		if releaseChannels(cx, s) {
 			result.Channel, _ = storage.GetItem(channelKey)
@@ -86,8 +90,11 @@ func Status(cx *core.Scope) State {
 	}
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
 		result.AutomaticChecks = false
-		result.AutomaticDownloads = false
 		result.Channel = ""
+	}
+	if s.Managed != ManagedSelf || (!s.NativePreferences && !installs(cx)) {
+		// Nothing to download: the copy offers a page, or another updates it.
+		result.AutomaticDownloads = false
 	}
 	return result
 }
@@ -182,10 +189,19 @@ func rolloutID(cx *core.Scope) uint32 {
 	return id
 }
 
-// SetAutomaticDownloads changes Sparkle's persisted choice on macOS. It is a no-op on platforms with no automatic-download setting.
+// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux then installs it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle on macOS, which keeps the choice itself, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
 func SetAutomaticDownloads(cx *core.Scope, on bool) {
-	if cx.Env().OS() == core.OSMacOS && core.UpdaterStatus(cx).NativePreferences {
-		core.SetUpdaterAutomaticDownloads(cx, on)
+	s := core.UpdaterStatus(cx)
+	switch {
+	case s.Managed != ManagedSelf:
+	case s.NativePreferences:
+		if cx.Env().OS() == core.OSMacOS {
+			core.SetUpdaterAutomaticDownloads(cx, on)
+		}
+	case installs(cx):
+		if err := scheduleStorage(cx).SetItem(automaticDownloadsKey, strconv.FormatBool(on)); err != nil {
+			logging.Errorf("updater: %v", err)
+		}
 	}
 }
 
@@ -196,4 +212,10 @@ func scheduleStorage(cx *core.Scope) core.Storage {
 	part.Run(func() { part.ProvideStorage(schedulePartition, 0); storage = part.Storage() })
 	part.Dispose()
 	return storage
+}
+
+// installs reports whether the app downloads and installs packages itself: on Linux and Android, not a web build that runs as them (core.Env.Simulated).
+func installs(cx *core.Scope) bool {
+	sys := cx.Env().OS()
+	return (sys == core.OSLinux || sys == core.OSAndroid) && !cx.Env().Simulated()
 }

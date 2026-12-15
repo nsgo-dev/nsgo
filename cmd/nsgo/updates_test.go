@@ -328,6 +328,10 @@ func TestUpdateAutomaticDownloadsDefault(t *testing.T) {
 		if plist := p.sparklePlist("macos_arm64"); !strings.Contains(plist, "<key>SUAutomaticallyUpdate</key><"+automatic+"/>") {
 			t.Fatalf("automatic_downloads=%s: %s", automatic, plist)
 		}
+		flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " ")
+		if got := strings.Contains(flags, "updateAutomaticDownloads=1"); got != (automatic == "true") {
+			t.Errorf("automatic_downloads=%s: Linux flags %s", automatic, flags)
+		}
 	}
 }
 

@@ -111,15 +111,15 @@ func UserDirs(dirs map[core.StandardDir]string) Option {
 	return func(a *App) { a.userDirs = maps.Clone(dirs); a.userDirsPinned = true }
 }
 
-// UpdaterState supplies the updater snapshot before the first render.
+// UpdaterState supplies the updater snapshot before the first render, in place of the default: a build that updates itself and checks on its own, with the schedule the app's runtime configuration sets (updater.Configure).
 func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.updater = state } }
 
-// UpdaterMirrors starts the app as a build whose nsgo.yaml lists mirrors under updates.mirrors, which updater.Mirrors reports until the app replaces them.
+// UpdaterMirrors starts the app as a build whose nsgo.yaml lists mirrors under updates.mirrors, which updater.Mirrors reports until the app replaces them, in place of those the app's runtime configuration lists (updater.Configure).
 func UpdaterMirrors(mirrors ...string) Option {
 	return func(a *App) { a.updaterMirrors = slices.Clone(mirrors) }
 }
 
-// UpdaterOrigin starts the app as a copy from origin, as a Linux backend finds one as the app starts: the app's update policy (updater.SetPolicy), set before the app starts, chooses how it updates, and the updater's state reports origin and what the policy chose, as Managed and Store, as the backend does for a build of the direct channel. An action the copy cannot take offers the release's page.
+// UpdaterOrigin starts the app as a copy from origin, as a Linux backend finds one as the app starts: the app's update policy (updater.Config's Policy), configured before the app starts, chooses how it updates, and the updater's state reports origin and what the policy chose, as Managed and Store, as the backend does for a build of the direct channel. An action the copy cannot take offers the release's page.
 func UpdaterOrigin(origin core.UpdaterOrigin) Option {
 	return func(a *App) {
 		action := core.UpdaterActionFor(origin)
@@ -860,6 +860,15 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		screenCapture:     newFakeScreenCapture(t),
 		voice:             newFakeVoice(),
 		attest:            newFakeAttest(),
+	}
+	if rc, ok := core.UpdaterConfigured(); ok {
+		// As a backend starts the app: the runtime configuration's schedule and mirrors in place of the build's, which options may set in turn.
+		if s := rc.Schedule; s != nil {
+			a.updater.AutomaticChecks, a.updater.AutomaticDownloads, a.updater.CheckInterval = s.Checks, s.Downloads, s.Interval
+		}
+		if rc.Mirrors != nil {
+			a.updaterMirrors = slices.Clone(rc.Mirrors)
+		}
 	}
 	for _, o := range opts {
 		o(a)
@@ -2344,7 +2353,7 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	if !c.Shown {
 		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL, Notes: c.Notes,
 			Download: c.Download, Sources: c.Sources, SHA256: c.SHA256, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store,
-			Source: c.Source, Accepted: c.Accepted}
+			Source: c.Source, Accepted: c.Accepted, Releases: c.Releases}
 		if c.Err != nil {
 			u.Err = c.Err.Error()
 		}

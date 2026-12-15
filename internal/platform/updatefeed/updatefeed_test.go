@@ -286,3 +286,41 @@ func TestMirrors(t *testing.T) {
 		t.Errorf("Mirrors = %q, want %q", got, want)
 	}
 }
+
+// The app's runtime configuration names which channels take which, a manifest per channel and several keys; the answer lists the releases since the running build.
+func TestFindFollowsTheRuntimeConfiguration(t *testing.T) {
+	old, _ := updatekey.Generate(updatekey.Ed25519)
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	const betaURL = "https://beta.example/nsgo-update.yaml"
+	serve(t, map[string][]byte{
+		manifestURL: signed(t, key, linuxRelease("", "11", 0), linuxRelease("", "12", 1)),
+		betaURL:     signed(t, old, linuxRelease("beta", "13", 1), linuxRelease("nightly", "14", 1)),
+	})
+	c := config(key, "android_arm64")
+	c.ManifestKey = old.Public().String() + " " + key.Public().String()
+	c.Feeds = map[string]string{"beta": betaURL, "nightly": betaURL}
+	got := Find(context.Background(), c, driver.UpdateRequest{Channel: "beta"}, Android)
+	if got.Err != "" || got.Version != "13.0" {
+		t.Fatalf("beta found %+v", got)
+	}
+	var builds []string
+	for _, r := range got.Releases {
+		builds = append(builds, r.Channel+"/"+r.Build)
+	}
+	if want := []string{"beta/13", "/12", "/11"}; !slices.Equal(builds, want) {
+		t.Errorf("releases since 10 = %q, want %q", builds, want)
+	}
+	if r := got.Releases[1]; r.Version != "12.0" || r.Page != "https://example.com/releases/12" || r.Notes != "- Faster" || !r.Published.Equal(published.AddDate(0, 0, 1)) {
+		t.Errorf("release 12 = %+v", r)
+	}
+	// A channel the app says takes only beta leaves the default stream out.
+	c.Channels = map[string][]string{"nightly": {"beta"}, "beta": nil}
+	if got := Find(context.Background(), c, driver.UpdateRequest{Channel: "nightly"}, Android); got.Version != "14.0" || len(got.Releases) != 2 {
+		t.Errorf("nightly found %+v", got)
+	}
+	// A key that is not one fails the check rather than trusting none.
+	c.ManifestKey = "not-a-key"
+	if got := Find(context.Background(), c, driver.UpdateRequest{}, Android); got.Err == "" || got.Version != "" {
+		t.Errorf("a bad key found %+v", got)
+	}
+}

@@ -435,3 +435,42 @@ func TestSelectKeptReleases(t *testing.T) {
 		}
 	}
 }
+
+func TestSinceListsTheReleasesBetween(t *testing.T) {
+	phased := release("", "11", 0, "linux_x64")
+	phased.PhasedRollout = 30 * 24 * time.Hour
+	m := Manifest{Releases: []Release{
+		release("", "9", 0, "linux_x64"),
+		release("", "10", 0, "linux_x64"),
+		phased,
+		release("beta", "12", 1, "linux_x64"),
+		release("", "12", 1, "linux_x64"),
+		release("", "13", 2, "windows_x64"),
+		release("nightly", "14", 3, "linux_x64"),
+		release("", "15", 4, "linux_x64"),
+	}}
+	builds := func(q Query) []string {
+		t.Helper()
+		q.Now = published.AddDate(0, 0, 5)
+		i := m.Select(q)
+		var out []string
+		for _, j := range m.Since(q, i) {
+			out = append(out, m.Releases[j].Channel+"/"+m.Releases[j].Build)
+		}
+		return out
+	}
+	// The newest is offered, then every release it supersedes on the allowed channels and target, the phased one too.
+	if got, want := builds(Query{Target: "linux_x64", Build: "10", Group: 6}), []string{"/15", "/12", "/11"}; !slices.Equal(got, want) {
+		t.Errorf("default stream since 10 = %q, want %q", got, want)
+	}
+	// A build two allowed channels list comes from the channel listed first.
+	if got, want := builds(Query{Target: "linux_x64", Build: "10", Channels: []string{"beta", ""}}), []string{"/15", "beta/12", "/11"}; !slices.Equal(got, want) {
+		t.Errorf("beta since 10 = %q, want %q", got, want)
+	}
+	if got := builds(Query{Target: "linux_x64", Build: "15"}); got != nil {
+		t.Errorf("up to date: %q", got)
+	}
+	if got := m.Since(Query{}, -1); got != nil {
+		t.Errorf("Since(-1) = %v", got)
+	}
+}

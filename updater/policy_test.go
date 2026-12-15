@@ -98,8 +98,7 @@ func TestUpdatePolicyChoosesEachAction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var asked []updater.Origin
-			updater.SetPolicy(func(o updater.Origin) updater.Action { asked = append(asked, o); return tc.action })
-			t.Cleanup(func() { updater.SetPolicy(nil) })
+			configure(t, updater.Config{Policy: func(o updater.Origin) updater.Action { asked = append(asked, o); return tc.action }})
 			_, seen := startAs(t, tc.origin)
 			if len(asked) != 1 || asked[0] != tc.origin {
 				t.Fatalf("policy asked about %+v", asked)
@@ -115,11 +114,20 @@ func TestUpdatePolicyChoosesEachAction(t *testing.T) {
 	}
 }
 
-func TestUpdatePolicyNilRestoresTheDefault(t *testing.T) {
-	updater.SetPolicy(func(updater.Origin) updater.Action { return updater.ActionPackage })
-	updater.SetPolicy(nil)
+func TestUpdatePolicyNilIsTheDefault(t *testing.T) {
+	configure(t, updater.Config{Policy: func(updater.Origin) updater.Action { return updater.ActionPackage }})
+	configure(t, updater.Config{})
 	_, seen := startAs(t, unmarkedDeb)
 	if seen.Capability.Managed != updater.ManagedStore {
 		t.Fatalf("capability %+v", seen.Capability)
 	}
+}
+
+// configure sets the app's runtime configuration for a test, restoring the build's after it.
+func configure(t *testing.T, c updater.Config) {
+	t.Helper()
+	if err := updater.Configure(c); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { updater.Configure(updater.Config{}) })
 }

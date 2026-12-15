@@ -451,6 +451,9 @@ type runtime struct {
 	taskProgressSent bool
 	// updateActive says an in-app update downloads or installs (UpdateActive).
 	updateActive atomic.Bool
+	// updateStaged is the update a download staged, which waits to be installed, and updateOnQuit hears it installed as the app quits (InstallStagedUpdateOnQuit).
+	updateStaged *stagedUpdate
+	updateOnQuit func(app *Scope, update UpdateCheck, path string, err error)
 	// windows are the main window's options where the platform opens
 	// windows (RootOptions.Windows); surfaces the trees of the windows,
 	// panels and tray views opened, keyed those opened with a key.

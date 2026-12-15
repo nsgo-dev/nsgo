@@ -234,7 +234,7 @@ func envTarget(env []string) string {
 // on the direct channel its appcast and key, where the backend reads one
 // rather than Sparkle, the release manifest, its key, the target whose
 // packages the build installs and the mirrors, which Linux and Android
-// read, and whether it checks on its own.
+// read, and whether it checks and downloads on its own.
 func (p *project) updateLdflags(env []string) []string {
 	if p.devClient {
 		return nil
@@ -257,6 +257,9 @@ func (p *project) updateLdflags(env []string) []string {
 	}
 	if p.updatesAutomatic() {
 		flags = append(flags, fmt.Sprintf("-X %s.updateAutomatic=1", pkgPath))
+	}
+	if p.Updates.AutomaticDownloads && p.updates() {
+		flags = append(flags, fmt.Sprintf("-X %s.updateAutomaticDownloads=1", pkgPath))
 	}
 	if p.Updates.Interval != "" {
 		flags = append(flags, fmt.Sprintf("-X %s.updateInterval=%d", pkgPath, int64(p.UpdatesInterval()/time.Second)))

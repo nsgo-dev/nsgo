@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -26,7 +27,7 @@ const (
 	UpdaterStore UpdaterManaged = UpdaterManaged(driver.UpdateManagedStore)
 )
 
-// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download and install on Linux and Android (InstallUpdateInBackground), which the core tracks itself.
+// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download, staging and install on Linux and Android (DownloadUpdateInBackground and InstallStagedUpdate), which the core tracks itself.
 type UpdaterState struct {
 	Managed                             UpdaterManaged
 	Store                               string
@@ -97,7 +98,7 @@ var (
 	updaterPolicy   func(UpdaterOrigin) UpdaterAction
 )
 
-// SetUpdaterPolicy is the core's part of updater.SetPolicy.
+// SetUpdaterPolicy is the core's part of updater.Config's Policy, which updater.Configure sets.
 func SetUpdaterPolicy(policy func(UpdaterOrigin) UpdaterAction) {
 	updaterPolicyMu.Lock()
 	updaterPolicy = policy
@@ -166,3 +167,48 @@ func setUpdaterPreference(cx *Scope, preference *driver.UpdatePreference) {
 
 // UpdaterMirrors is the core's part of updater.Mirrors: nsgo.yaml's updates.mirrors, the https URL prefixes the build reads its release manifest and packages through before their origin.
 func UpdaterMirrors(cx *Scope) []string { return slices.Clone(cx.rt.updaterMirrors) }
+
+// UpdaterConfig is the core's part of updater.Config: how the app updates, as it set before it runs, over what nsgo build built in, which the backends read as the app starts. Keys are the public keys in updatekey's text form; Schedule, nil for the build's, the automatic checks and downloads the app has by default and how long checks leave between them.
+type UpdaterConfig struct {
+	Version, Build string
+	Feed           string
+	Feeds          map[string]string
+	Keys           []string
+	Mirrors        []string
+	Channels       map[string][]string
+	Target         string
+	Schedule       *UpdaterSchedule
+}
+
+// UpdaterSchedule is the core's part of updater.Schedule.
+type UpdaterSchedule struct {
+	Checks, Downloads bool
+	Interval          time.Duration
+}
+
+var (
+	updaterConfigMu  sync.Mutex
+	updaterConfig    UpdaterConfig
+	updaterConfigSet bool
+)
+
+// SetUpdaterConfig is the core's part of updater.Configure. The zero UpdaterConfig restores the build's.
+func SetUpdaterConfig(c UpdaterConfig) {
+	c.Feeds, c.Channels = maps.Clone(c.Feeds), maps.Clone(c.Channels)
+	c.Keys, c.Mirrors = slices.Clone(c.Keys), slices.Clone(c.Mirrors)
+	if c.Schedule != nil {
+		s := *c.Schedule
+		c.Schedule = &s
+	}
+	updaterConfigMu.Lock()
+	updaterConfig, updaterConfigSet = c, c.Version != "" || c.Build != "" || c.Feed != "" || c.Feeds != nil || c.Keys != nil ||
+		c.Mirrors != nil || c.Channels != nil || c.Target != "" || c.Schedule != nil
+	updaterConfigMu.Unlock()
+}
+
+// UpdaterConfigured is what SetUpdaterConfig set, and whether it set anything, which the backends and nsgotest read as the app starts.
+func UpdaterConfigured() (UpdaterConfig, bool) {
+	updaterConfigMu.Lock()
+	defer updaterConfigMu.Unlock()
+	return updaterConfig, updaterConfigSet
+}

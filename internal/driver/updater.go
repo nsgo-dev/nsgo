@@ -118,3 +118,10 @@ type UpdateRequest struct {
 	Source    string
 	Accepted  map[string]string
 }
+
+// UpdateRelease is one release a feed lists (updater.Release): its version as users see it and the build compared, the release channel it is on, "" for the default stream, when it was published, its page and its notes.
+type UpdateRelease struct {
+	Version, Build, Channel string
+	Published               time.Time
+	Page, Notes             string
+}

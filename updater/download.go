@@ -1,35 +1,95 @@
 package updater
 
 import (
-	"context"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // Phase is what an in-app update is doing on Linux and Android.
 type Phase = core.UpdatePhase
 
 const (
-	// PhaseIdle says no update is downloading or installing.
+	// PhaseIdle says no update is downloading, waiting or installing.
 	PhaseIdle = core.UpdateIdle
-	// PhaseDownloading says an update package is streaming to disk.
+	// PhaseDownloading says an update package is streaming to disk (Download).
 	PhaseDownloading = core.UpdateDownloading
-	// PhaseInstalling says the verified package is being installed.
+	// PhaseInstalling says the verified package is being installed (Install).
 	PhaseInstalling = core.UpdateInstalling
+	// PhaseReady says a verified package is downloaded and waits to be installed (Install, InstallOnQuit).
+	PhaseReady = core.UpdateReady
 )
 
-// DownloadProgress reports bytes written while an update is downloaded.
-type DownloadProgress struct {
-	Loaded, Total int64
+// Release is one release a check found: its Version as users see it and the Build compared with the running one, the release Channel it is on, "" for the default stream, when it was Published, its Page and its Notes, in Markdown. Feeds that say less, such as an appcast or the App Store, leave the rest zero.
+type Release = core.UpdateRelease
+
+// Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux and Android read them from the release manifest).
+//
+// Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Sparkle on macOS and WinSparkle on Windows do until NSGo's own updater replaces them. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
+type Update struct {
+	App, Current string
+	Release
+	Releases []Release
+	Size     int64
+	Restart  bool
+	Shown    bool
+	Managed  Managed
+	Store    string
+	Err      error
+
+	check core.UpdateCheck
 }
 
-// Download streams an update's signed package directly to a temporary file in
-// dir. It verifies size, SHA-256 and Ed25519 signature from the streamed file
-// before making it visible, removing partial or invalid files on error.
-func Download(ctx context.Context, update core.UpdateCheck, dir string, progress func(DownloadProgress)) (string, error) {
-	return core.DownloadUpdate(ctx, update, dir, func(p core.UpdateDownloadProgress) {
-		if progress != nil {
-			progress(DownloadProgress(p))
+// Found reports whether the check found an update to offer: a newer release, or one the platform prepared.
+func (u Update) Found() bool {
+	return u.Err == nil && !u.Shown && (u.Version != "" || u.Restart) && u.Managed != ManagedDevelopment && u.Managed != ManagedChannel && u.Managed != ManagedStore
+}
+
+// updateOf is the Update c, a check's answer, says, for a copy that installs packages itself when installs.
+func updateOf(c core.UpdateCheck, installs bool) Update {
+	u := Update{App: c.App, Current: c.Current, Restart: c.Restart, Shown: c.Shown, Managed: c.Managed, Store: c.Store, Err: c.Err, check: c}
+	if c.Version != "" {
+		rel, rest := Release{Version: c.Version, Page: c.URL, Notes: c.Notes}, c.Releases
+		if len(rest) > 0 && rest[0].Version == c.Version {
+			rel, rest = rest[0], rest[1:]
+			if rel.Page == "" {
+				rel.Page = c.URL
+			}
 		}
-	})
+		u.Release, u.Releases = rel, append([]Release{rel}, rest...)
+	}
+	if installs && c.Download != "" {
+		u.Size = c.Size
+	}
+	return u
+}
+
+// Config is how the app updates, set at run time before nsgo.Run (Configure), in place of what nsgo build built in from nsgo.yaml's updates, for builds made outside nsgo build, such as with a plain go build, Nix or another build system, and for apps that decide at run time. A zero field keeps the build's: nsgo.yaml's value in a build of nsgo build, none in another.
+//
+// It applies where NSGo's own updater reads the release manifest: on Linux and Android, and on macOS and Windows as it replaces Sparkle and WinSparkle there (#4711, #4712); Policy applies on Linux, and Schedule's checks and interval to WinSparkle too.
+type Config struct {
+	// Version and Build are the running version as users see it and the build number releases are compared with, Build "" for Version; "" keeps nsgo.yaml's version and build_number.
+	Version, Build string
+	// Feed is the https URL of the release manifest (nsgo-update.yaml) of the default stream and of each release channel Feeds does not name, in place of the one nsgo.yaml's updates.feed gives; Feeds maps a release channel to its own manifest's URL. A build nsgo build did not make that names a feed updates itself, as one of the direct channel does; one nsgo dev runs never checks, and builds of the none, store and steam channels keep checking nothing.
+	Feed  string
+	Feeds map[string]string
+	// Keys are the public keys the manifest must be signed by, in place of nsgo.yaml's updates.key: a manifest verifies when every signature by one of them does and it carries at least one, so an app can trust an old key beside a new one.
+	Keys []updatekey.PublicKey
+	// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, in place of nsgo.yaml's updates.mirrors; an empty list reads from the origin alone. SetMirrors still replaces them with its user's choice.
+	Mirrors []string
+	// Channels maps a release channel to the others whose releases it takes besides its own, followed transitively, such as "nightly" to "beta" and "beta" to "": the app decides which channels exist and which take which. A channel it does not name takes its own and the default stream's, as Sparkle's do. SetChannel chooses among them.
+	Channels map[string][]string
+	// Target is the target whose packages the copy installs, such as linux_x64, in place of the one nsgo build built for; a build nsgo build did not make takes the platform's it runs on.
+	Target string
+	// Schedule is when the app checks and downloads on its own, in place of nsgo.yaml's updates.automatic, automatic_downloads and interval, until its user chooses (SetAutomaticChecks, SetAutomaticDownloads); nil keeps the build's.
+	Schedule *Schedule
+	// Policy chooses how the running copy updates from what NSGo found out about where it came from, nil for DefaultPolicy. It is asked once as the app starts, and the result is reported through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg nor pacman owns the copy, as releases carry no other, or a replacement of anything but an AppImage whose directory is writable, as they carry no bare executable. A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds that check nothing never ask it.
+	Policy func(Origin) Action
+}
+
+// Schedule is when the app checks for updates and downloads them on its own by default (Config.Schedule). Checks has nsgo.Run check in the background as the app starts and comes back, every Interval, 0 for a day (CheckDaily). Downloads has such a check download what it finds and install it as the app quits (InstallOnQuit), on Linux; Android, whose installer the user confirms, downloads it and offers to install it.
+type Schedule struct {
+	Checks, Downloads bool
+	Interval          time.Duration
 }

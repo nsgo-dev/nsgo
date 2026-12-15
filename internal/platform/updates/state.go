@@ -19,12 +19,15 @@ type Config struct {
 	// Feed is this target's appcast, and Key the public EdDSA key its
 	// downloads are signed with, in base64, which Sparkle and WinSparkle read.
 	Feed, Key string
-	// Manifest is the release manifest (nsgo-update.yaml) Linux and Android read, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
+	// Manifest is the release manifest (nsgo-update.yaml) Linux and Android read for the default stream and each release channel Feeds does not name, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, or several such keys separated by spaces, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
 	Manifest, ManifestKey, Target string
 	Mirrors                       []string
+	// Feeds maps a release channel to its own manifest's URL, and Channels a release channel to those whose releases it takes besides its own (updatemanifest.Channels), both from the app's runtime configuration (updater.Configure).
+	Feeds    map[string]string
+	Channels map[string][]string
 	// Automatic has the app check on its own: WinSparkle on its schedule,
-	// and nsgo.Run once a day as the app starts elsewhere.
-	Automatic bool
+	// and nsgo.Run once a day as the app starts elsewhere. AutomaticDownloads, nsgo.yaml's updates.automatic_downloads, has a check in the background download what it finds and install it as the app quits, until the user chooses otherwise.
+	Automatic, AutomaticDownloads bool
 	// Interval is how long automatic checks leave between them, nsgo.yaml's updates.interval, 0 for a day.
 	Interval time.Duration
 	// Channel and Development distinguish intentionally disabled builds.
@@ -114,7 +117,8 @@ func (c Config) State(appStore bool) driver.UpdaterState {
 	case c.PageOnly:
 		managed = driver.UpdateManagedPage
 	}
-	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage),
+	checks := managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage
+	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && checks, AutomaticDownloads: c.AutomaticDownloads && managed == driver.UpdateManagedSelf,
 		CheckInterval: c.Interval, Origin: c.Origin, Mirrors: c.Mirrors}
 }
 

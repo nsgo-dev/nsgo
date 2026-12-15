@@ -32,6 +32,8 @@ type Update struct {
 	// Source and Accepted are what the updater keeps for the next check (UpdateRequest).
 	Source   string
 	Accepted map[string]string
+	// Releases lists, where the platform's feed says, the releases since the running one, newest first: Version's own first, then those it supersedes.
+	Releases []UpdateRelease
 	Err      string
 }
 

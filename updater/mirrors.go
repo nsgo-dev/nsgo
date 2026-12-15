@@ -2,7 +2,6 @@ package updater
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -14,7 +13,7 @@ const mirrorsKey = "mirrors"
 const sourceKey = "source"
 const acceptedKey = "accepted"
 
-// Mirrors lists the sources Linux and direct Android read the release manifest and its packages through before their origin: the https URL prefixes SetMirrors set, else those nsgo.yaml's updates.mirrors lists. Each goes before the full URL, as https://mirror.example/https://example.com/nsgo-update.yaml, and they are tried in order, except that the source that served the last check, a mirror or the origin, goes first. Every source shares the check's deadline, and the manifest's signature and the package's SHA-256 decide what is accepted, wherever it came from.
+// Mirrors lists the sources Linux and direct Android read the release manifest and its packages through before their origin: the https URL prefixes SetMirrors set, else those the app's Config or nsgo.yaml's updates.mirrors lists. Each goes before the full URL, as https://mirror.example/https://example.com/nsgo-update.yaml, and they are tried in order, except that the source that served the last check, a mirror or the origin, goes first. Every source shares the check's deadline, and the manifest's signature and the package's SHA-256 decide what is accepted, wherever it came from.
 func Mirrors(cx *core.Scope) []string {
 	if mirrors, ok := ownMirrors(cx); ok {
 		return mirrors
@@ -22,11 +21,10 @@ func Mirrors(cx *core.Scope) []string {
 	return core.UpdaterMirrors(cx)
 }
 
-// SetMirrors replaces the mirrors checks read through, such as with sources the app's user chose, and keeps them across launches in the updater's private partition; an empty list reads from the origin alone, and nil restores nsgo.yaml's updates.mirrors. Each must be an https URL, which is put before the full URL of what is read. It returns an error, and changes nothing, for one that is not.
+// SetMirrors replaces the mirrors checks read through, such as with sources the app's user chose, and keeps them across launches in the updater's private partition; an empty list reads from the origin alone, and nil restores the app's Config's or nsgo.yaml's updates.mirrors. Each must be an https URL, which is put before the full URL of what is read. It returns an error, and changes nothing, for one that is not.
 func SetMirrors(cx *core.Scope, mirrors []string) error {
 	for _, m := range mirrors {
-		u, err := url.Parse(m)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsAny(m, " \t\r\n") {
+		if !httpsURL(m) {
 			return fmt.Errorf("updater: mirror %q is not an https URL", m)
 		}
 	}

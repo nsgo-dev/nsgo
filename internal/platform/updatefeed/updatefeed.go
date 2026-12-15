@@ -25,16 +25,24 @@ var now = time.Now
 // Match reports whether a package of kind at url, which the release lists for the installation's target, is one this copy installs.
 type Match func(kind updatemanifest.Kind, url string) bool
 
-// Find reads c's release manifest and answers r with the newest release the installation takes, when that is newer than the running build: on r's channel and those it takes (updatemanifest.Channels), rolled out to its group for a background check, listing packages for c.Target. The manifest and its packages are read through r's mirrors, or c's when r names none, before their origin, starting with the source that served last (r.Source), and a manifest listing an older newest build than r accepted before is passed over. The answer names the first package match accepts, with its size, SHA-256 and sources, unless c offers only the page; and the source that served and what was accepted, for the next check.
+// Find reads c's release manifest and answers r with the newest release the installation takes, when that is newer than the running build, and the releases since the running build it supersedes: on r's channel and those it takes as c.Channels says (updatemanifest.Channels), read from the manifest c.Feeds names for each, else c.Manifest, rolled out to its group for a background check, listing packages for c.Target. The manifest and its packages are read through r's mirrors, or c's when r names none, before their origin, starting with the source that served last (r.Source), and a manifest listing an older newest build than r accepted before is passed over. The answer names the first package match accepts, with its size, SHA-256 and sources, unless c offers only the page; and the source that served and what was accepted, for the next check.
 func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match Match) driver.Update {
 	u := c.Reply(false)
 	if !c.Checks(false) {
 		return u
 	}
 	u.Source, u.Accepted = r.Source, r.Accepted
-	key, err := updatekey.ParsePublic(c.ManifestKey)
-	if err != nil {
-		u.Err = "updates: the app's update key: " + err.Error()
+	var keys []updatekey.PublicKey
+	for text := range strings.FieldsSeq(c.ManifestKey) {
+		key, err := updatekey.ParsePublic(text)
+		if err != nil {
+			u.Err = "updates: the app's update key: " + err.Error()
+			return u
+		}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		u.Err = "updates: the app has no update key"
 		return u
 	}
 	mirrors := r.Mirrors
@@ -42,13 +50,13 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		mirrors = c.Mirrors
 	}
 	reader := updatemanifest.Reader{
-		Feed: updatemanifest.Feed{URL: c.Manifest}, Mirrors: Mirrors(mirrors), Source: r.Source,
+		Feed: updatemanifest.Feed{URL: c.Manifest, Channels: c.Feeds}, Mirrors: Mirrors(mirrors), Source: r.Source,
 		Get: func(ctx context.Context, url string) ([]byte, error) {
 			return updatedownload.Get(ctx, url, updatemanifest.MaxSize)
 		},
-		Keys: []updatekey.PublicKey{key}, Accepted: maps.Clone(r.Accepted),
+		Keys: keys, Accepted: maps.Clone(r.Accepted),
 	}
-	q := updatemanifest.Query{Target: c.Target, Build: c.CurrentBuild(), Channels: updatemanifest.Channels(nil).Allowed(r.Channel), Now: now()}
+	q := updatemanifest.Query{Target: c.Target, Build: c.CurrentBuild(), Channels: updatemanifest.Channels(c.Channels).Allowed(r.Channel), Now: now()}
 	if r.Phased {
 		q.Group = int(r.RolloutID % updatemanifest.RolloutGroups)
 	}
@@ -61,6 +69,9 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		return u
 	}
 	u.Version, u.URL, u.Notes = found.Version, webURL(found.Page), found.Notes
+	for _, r := range found.Since {
+		u.Releases = append(u.Releases, driver.UpdateRelease{Version: r.Version, Build: r.Build, Channel: r.Channel, Published: r.Published, Page: webURL(r.Page), Notes: r.Notes})
+	}
 	base, err := url.Parse(found.Manifest)
 	if err != nil {
 		return u

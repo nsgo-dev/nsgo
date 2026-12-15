@@ -21,7 +21,7 @@ const (
 	OriginPackage = core.UpdaterOriginPackage
 )
 
-// Action is how an installed copy updates, which the app's update policy chooses (SetPolicy).
+// Action is how an installed copy updates, which the app's update policy chooses (Config.Policy).
 type Action = core.UpdaterAction
 
 const (
@@ -34,9 +34,6 @@ const (
 	// ActionPage offers the release's page, which installs nothing: ManagedPage.
 	ActionPage = core.UpdaterActionPage
 )
-
-// SetPolicy has policy choose how the running copy updates from what NSGo found out about where it came from, in place of DefaultPolicy; nil restores DefaultPolicy. Call it before nsgo.Run, which asks policy once as the app starts and reports the result through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg nor pacman owns the copy, as releases carry no other, or a replacement of anything but an AppImage whose directory is writable, as they carry no bare executable. A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds of the none, store and steam channels, development builds and builds without a feed check nothing and never ask it.
-func SetPolicy(policy func(Origin) Action) { core.SetUpdaterPolicy(policy) }
 
 // DefaultPolicy is the conservative update policy an app has unless it sets its own: an AppImage whose directory is writable replaces itself, a read-only AppImage or an executable no package manager owns offers the release's page, a package carrying NSGo's direct-release marker installs the next one through dpkg or pacman, and every other copy, owned without the marker or unknown, is left to its package manager (ActionNone), so pkexec never runs for a package NSGo did not build for the direct channel.
 func DefaultPolicy(o Origin) Action { return core.DefaultUpdaterPolicy(o) }

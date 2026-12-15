@@ -106,6 +106,35 @@ func (m *Manifest) Select(q Query) int {
 	return best
 }
 
+// Since lists the releases between q's build and release i, which Select chose, newest first, release i first: those on q's channels that list its target, newer than its build and no newer than release i, whatever their phased rollouts, as release i carries what they changed. Where allowed channels list one build twice, the channel listed earlier in q.Channels wins, as in Select.
+func (m *Manifest) Since(q Query, i int) []int {
+	if i < 0 || i >= len(m.Releases) {
+		return nil
+	}
+	channels := q.Channels
+	if channels == nil {
+		channels = []string{""}
+	}
+	top := m.Releases[i].Build
+	since := []int{i}
+	for j := range m.Releases {
+		r := &m.Releases[j]
+		if j == i || !slices.Contains(channels, r.Channel) || (q.Target != "" && len(r.Targets[q.Target]) == 0) ||
+			(q.Build != "" && appcast.Compare(r.Build, q.Build) <= 0) || appcast.Compare(r.Build, top) >= 0 {
+			continue
+		}
+		if k := slices.IndexFunc(since, func(k int) bool { return appcast.Compare(m.Releases[k].Build, r.Build) == 0 }); k >= 0 {
+			if slices.Index(channels, r.Channel) < slices.Index(channels, m.Releases[since[k]].Channel) {
+				since[k] = j
+			}
+			continue
+		}
+		since = append(since, j)
+	}
+	slices.SortStableFunc(since[1:], func(a, b int) int { return appcast.Compare(m.Releases[b].Build, m.Releases[a].Build) })
+	return since
+}
+
 // Feed says where each release channel's manifest is: one feed of every channel, a manifest per channel, or both.
 type Feed struct {
 	// URL is the manifest of the default stream, and of each channel Channels does not name.
@@ -151,6 +180,8 @@ type Found struct {
 	Release
 	// Manifest is the URL of the manifest that listed it, at its origin rather than a mirror: its packages' relative URLs resolve against it (Package.Resolve), and mirrors then apply to them as to the manifest.
 	Manifest string
+	// Since lists the releases since the running build, newest first, this one first (Manifest.Since).
+	Since []Release
 }
 
 // OriginSource names the origin among a check's sources, where a mirror goes by its prefix.
@@ -229,6 +260,9 @@ func (r *Reader) Find(ctx context.Context, q Query) (*Found, error) {
 	var found *Found
 	if i := all.Select(q); i >= 0 {
 		found = &Found{Release: all.Releases[i], Manifest: from[i]}
+		for _, j := range all.Since(q, i) {
+			found.Since = append(found.Since, all.Releases[j])
+		}
 	}
 	return found, errors.Join(errs...)
 }

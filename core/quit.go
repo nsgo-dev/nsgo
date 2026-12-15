@@ -119,6 +119,14 @@ func (rt *runtime) requestQuit(forced bool, reply func(bool)) {
 		rt.quitPending = true
 	}
 	answer := func(quit bool) {
+		if quit && !forced {
+			// An update the app installs on quit installs once every handler approved, before the app quits.
+			rt.installOnQuit(func(bool) {
+				rt.quitPending = false
+				reply(true)
+			})
+			return
+		}
 		if !forced {
 			rt.quitPending = false
 		}

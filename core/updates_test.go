@@ -89,7 +89,7 @@ func setUpdateDownloadStallTimeoutForTest(t *testing.T, d time.Duration) {
 	})
 }
 
-func TestInstallUpdateInBackgroundSlowProgressSucceedsPastStallTimeout(t *testing.T) {
+func TestDownloadAndInstallStagedUpdateSlowProgressSucceedsPastStallTimeout(t *testing.T) {
 	setUpdateDownloadStallTimeoutForTest(t, 80*time.Millisecond)
 	prevDownload := driver.UpdateDownload
 	t.Cleanup(func() { driver.UpdateDownload = prevDownload })
@@ -124,13 +124,38 @@ func TestInstallUpdateInBackgroundSlowProgressSucceedsPastStallTimeout(t *testin
 		donePath   string
 		doneErr    error
 	)
-	InstallUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 6 * 1024}, dir, func(_ *Scope, path string, err error) {
+	DownloadUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 6 * 1024}, dir, func(_ *Scope, path string, err error) {
 		doneCalled = true
 		donePath = path
 		doneErr = err
 	})
-
 	deadline := time.Now().Add(3 * time.Second)
+	for !doneCalled && time.Now().Before(deadline) {
+		h.drain()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !doneCalled {
+		t.Fatal("DownloadUpdateInBackground did not complete")
+	}
+	if doneErr != nil || donePath != staged {
+		t.Fatalf("DownloadUpdateInBackground = (%q, %v), want (%q, nil)", donePath, doneErr, staged)
+	}
+	if update, path, ok := StagedUpdate(cx); !ok || path != staged || update.Version != "2.0" {
+		t.Fatalf("staged %+v at %q, %v", update, path, ok)
+	}
+	if s := cx.rt.updater.GetUntracked(); s.Phase != UpdateReady || s.Loaded != 6*1024 || s.Total != 6*1024 {
+		t.Fatalf("after the download the state is %+v, want ready with every byte", s)
+	}
+	if cx.UpdateActive() {
+		t.Fatal("UpdateActive remained true after the download")
+	}
+
+	doneCalled = false
+	InstallStagedUpdate(cx, func(_ *Scope, update UpdateCheck, path string, err error) {
+		doneCalled = true
+		donePath, doneErr = path, err
+	})
+	deadline = time.Now().Add(3 * time.Second)
 	for !doneCalled && time.Now().Before(deadline) {
 		h.drain()
 		if it := command(h.commit(), driver.ItemInstallPackage); it != nil {
@@ -138,18 +163,19 @@ func TestInstallUpdateInBackgroundSlowProgressSucceedsPastStallTimeout(t *testin
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !doneCalled {
-		t.Fatal("InstallUpdateInBackground did not complete")
+	if !doneCalled || doneErr != nil || donePath != staged {
+		t.Fatalf("InstallStagedUpdate = (%v, %q, %v), want (true, %q, nil)", doneCalled, donePath, doneErr, staged)
 	}
-	if doneErr != nil || donePath != staged {
-		t.Fatalf("InstallUpdateInBackground = (%q, %v), want (%q, nil)", donePath, doneErr, staged)
+	if _, _, ok := StagedUpdate(cx); ok || cx.UpdateActive() || cx.rt.updater.GetUntracked().Phase != UpdateIdle {
+		t.Fatalf("after installing: staged %v, active %v, state %+v", ok, cx.UpdateActive(), cx.rt.updater.GetUntracked())
 	}
-	if cx.UpdateActive() {
-		t.Fatal("UpdateActive remained true after completion")
+	InstallStagedUpdate(cx, func(_ *Scope, _ UpdateCheck, _ string, err error) { doneErr = err })
+	if doneErr == nil {
+		t.Fatal("installing with nothing staged succeeded")
 	}
 }
 
-func TestInstallUpdateInBackgroundStallCancelsWithStallError(t *testing.T) {
+func TestDownloadUpdateInBackgroundStallCancelsWithStallError(t *testing.T) {
 	setUpdateDownloadStallTimeoutForTest(t, 60*time.Millisecond)
 	prevDownload := driver.UpdateDownload
 	t.Cleanup(func() { driver.UpdateDownload = prevDownload })
@@ -178,7 +204,7 @@ func TestInstallUpdateInBackgroundStallCancelsWithStallError(t *testing.T) {
 		doneCalled bool
 		doneErr    error
 	)
-	InstallUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 10240}, t.TempDir(), func(_ *Scope, _ string, err error) {
+	DownloadUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 10240}, t.TempDir(), func(_ *Scope, _ string, err error) {
 		doneCalled = true
 		doneErr = err
 	})
@@ -189,7 +215,7 @@ func TestInstallUpdateInBackgroundStallCancelsWithStallError(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if !doneCalled {
-		t.Fatal("stalled InstallUpdateInBackground did not cancel")
+		t.Fatal("stalled DownloadUpdateInBackground did not cancel")
 	}
 	if doneErr == nil || !strings.Contains(doneErr.Error(), "stalled") {
 		t.Fatalf("stall error = %v, want error naming the stall", doneErr)
