@@ -1,0 +1,578 @@
+scheduler -> reactive
+Deferred Scope:3
+Deferred.Render Dynamic NewSignal:2 Scope.Cleanup Scope.Post Scope:2 Signal.Get:2 Signal.Set:10
+Deferred.wrapBuilt Scope:2 wrapBuild:2
+Scope.Animate Curve Scope
+Scope.ObserveWork Scope Scope.Disposed Scope.addCleanup Scope.rt:6 Scope.work:3 runtime.surfaces runtime.tree:2 runtime.workObserved:2
+Scope.RequestAnimationFrame Scope Scope.addCleanup Scope.closing Scope.current Scope.rt:2 runtime.aborted
+Scope.RunFrameAt Scope Scope.rt runtime.firstFrames runtime.frameRequested runtime.surfaces:3
+Scope.SetPreferredFrameRate Scope Scope.current Scope.rt runtime.setFrameRate:2
+Scope.animate Easing Scope Scope.current Scope.rt runtime.clock
+Scope.frameQueue Scope Scope.rt Scope.tree runtime.firstFrames
+Tree.frameQueue runtime.firstFrames
+Tree.paceLeft runtime.clock
+Tree.syncPaced runtime.clock
+frameCallback Scope cleanup
+frameCallback.cancel cleanup.remove
+gap Points:2
+moves Transform
+runtime.beginWork Scope Scope.parent Scope.work:2 runtime runtime.activeWork runtime.workObserved runtime.workSuspended
+runtime.frameTime runtime runtime.clock
+runtime.runFrames Scope.Disposed cleanup.remove runtime runtime.frameSeq runtime.inFrame:2 runtime.run
+runtime.setWork runtime runtime.activeWork:3
+runtime.suspendWork runtime runtime.activeWork runtime.workObserved runtime.workSuspended:3
+runtime.takeFrame runtime
+runtime.wantFrame runtime runtime.frameRequested:2 runtime.requestFrame:2 runtime.requestSurfaceFrame:2
+sight Point Points:4
+
+scheduler -> lifecycle
+Scope.ObserveWork runtime.check
+Tree.SetViewPacing Tree.detached
+Tree.makeCommanded Tree.detached:4
+
+scheduler -> text
+Tree.syncPaced Tree.batchLayoutTexts
+
+scheduler -> layout
+moves Style.Animated Style.Transform Style.Transforms
+
+scheduler -> reconciler
+Deferred Node:3
+Deferred.Render Node:2
+Deferred.wrapBuilt Node:4
+Scope.Animate BezierEasing
+Scope.RunFrameAt Tree.id
+Scope.frameQueue Tree.id
+Tree.RunFrameAt Tree Tree.id Tree.rt:3
+Tree.SetViewPacing Tree Tree.nodes Tree.views:2 Tree.waiting node.created node.deleted node.hidden
+Tree.deferHidden Tree Tree.views node node.created node.hidden node.pace
+Tree.frameQueue Tree Tree.animationFrames Tree.id Tree.rt
+Tree.holdView Tree Tree.views:3 Tree.waiting:2 node node.pace:5
+Tree.makeCommanded Tree Tree.commands:6 Tree.focus:7 Tree.nodes:3 Tree.remounting deferOverlayFocus inputNode.deferredSelection:2 node.created:4 node.deleted:3 node.hidden:2 nodeExtra.input:4 nodeExtra.scroll:7 scrollNode.deferredOffset:4 scrollNode.deferredScroll:4 scrollNode.deferredScrollAnim:2 scrollNode.deferredZoom:2 scrollNode.deferredZoomAnim scrollNode.zoom
+Tree.makeNow Tree Tree.mark Tree.reorder node node.created node.deleted node.nativeParent:2 node.pace
+Tree.observeLayoutWork Tree Tree.nodes node.lstate:2 node.owner:2
+Tree.paceLeft Tree Tree.rt Tree.views:2
+Tree.resetPace Tree Tree.views:4 Tree.waiting
+Tree.syncPaced Tree Tree.emit Tree.mark Tree.reorder Tree.rt Tree.view:2 Tree.views:6 Tree.waiting:7 node node.created:2 node.deleted:2 node.nativeParent:2 node.pace:4
+Tree.wouldHoldView Tree Tree.views:2 node node.pace
+madeChildren node.created:2 node:3
+moves node node.style:3 nodeExtra.anim
+neverPaced Tree Tree.sticky handlers.layout inputNode.autoFocus node node.h node.inputBar node.isRoot nodeExtra.attach nodeExtra.follow nodeExtra.hoist nodeExtra.input:2
+pacesIn node node.isRoot node.nativeParent nodeExtra.list nodeExtra.scroll
+sight node node.created node.frame:5 node.hidden node.isRoot node.nativeParent:2 nodeExtra.scroll scrollNode.config
+
+reactive -> lifecycle
+AsyncMemo.Err runtime.check
+AsyncMemo.Get runtime.check
+AsyncMemo.Latest runtime.check
+AsyncMemo.Mutate runtime.check
+AsyncMemo.Pending runtime.check
+AsyncMemo.Refetch runtime.check
+AsyncTransition.Pending runtime.check
+AsyncTransition.Start runtime.check
+ErrorCode ErrHostTimeout
+IsPending runtime.check
+Latest runtime.check
+Memo.Get runtime.check
+Memo.GetUntracked runtime.check
+NewAsyncMemoFunc runtime.check
+NewAsyncTransition runtime.check
+NewRoot newGraphOwner runtime.attachHost
+NewSignal runtime.check
+NewSignalFunc runtime.check
+RootOptions Host WindowOptions
+Scope.Abort runtime.check runtime.detachHost
+Scope.Batch runtime.check
+Scope.Dispose runtime.check runtime.detachHost
+Scope.PauseTracking runtime.check
+Scope.Untrack runtime.check
+Scope.renderEffect runtime.check
+Signal.Get runtime.check
+Signal.GetUntracked runtime.check
+Signal.Set runtime.check
+Signal.Update runtime.check
+Suspense.wrapBuilt Suspense Suspense.Content:2 Suspense.Fallback:2
+WatchFunc runtime.check
+Window.attachDevWindowState Window
+Window.releaseDevWindowState Window
+compAsync suspense
+computation.clearOnDispose computation.unsuspendFromBoundary
+computation.run computation.suspendInBoundary computation.unsuspendFromBoundary runtime.check
+newComputation runtime.check
+runtime Env ShutdownMode Tray Window:3 WindowOptions graphOwner hostApp hotKey memoryPressureHandler openQueue:2 quitHandler quitRequestHandler reopenHandler
+runtime.restoreDevWindowState WindowOptions
+runtime.run runtime.check
+
+reactive -> layout
+PaintDeferred DeferredColor
+ParseColorValue ColorValue
+runtime GridTracks Theme:4 classList classSource gridTemplate layoutStyleIntern styleIntern textFields:2
+
+reactive -> reconciler
+AfterEachRow Node:4
+Catch Node:2
+Catch.Render Node
+Catch.wrapBuilt Node:4
+Dynamic Node
+Dynamic.Render Node
+Dynamic.wrapBuilt Node:3
+Each Node:2
+Presence.wrapBuilt Node:3
+PresenceOf.wrapBuilt Node:4
+Scope Tree
+Scope.tree Tree
+Show Node:2
+Show.Render Node
+Show.wrapBuilt Node:3
+Suspense.wrapBuilt Node:3
+Tree.recordDevWindowState Tree
+WrapRegion Node:4
+afterRows Node:3
+each Node:5
+each.Render Node
+each.mount Tree Tree.discard:4 Tree.mount:2 Tree.newRegion Tree.setChildren:2 Tree.within node:3
+each.withAfter Group Node:5
+each.wrapBuilt Node:5
+eachRow node
+runtime Node:2 Tree:4 globalKey
+wrapBuild Node:5
+wrapsBuilt Node:3
+
+reactive -> services
+ErrorCode StorageFullError
+NewRoot newDevState
+NewSignal Scope.devOwner devSignal
+NewSignalFunc Scope.devOwner devSignal
+ParseSVG enableIconMount
+Presence.wrapBuilt Presence Presence.Else:2 Presence.Then:2
+PresenceOf.wrapBuilt PresenceOf PresenceOf.Content:2
+RootOptions Attester CloudStore GameServices Network:2 SecretStore StandardDir Store UpdaterState
+Scope.Dispose devState.forget
+Scope.disposeDetached devState.forget
+Scope.renderEffect devState.computation devState.forget
+computation.run devState.ran
+devSurface.fillCompCausal devSurface
+devSurface.fillOwnerCausal devSurface
+newComputation devState.computation
+newMemoOn devState.memo
+runtime CloudStore NotificationResponse SpeechSession StandardDir Store Transaction UpdaterState accessHooks appAddress audioState authSession automationToolRegistry devState dockMenu iconDrawingKey mediaHandler notificationActionHandler notificationPressHandler permissionGuide pointerWatcher purchaseUpdateHandler service:2 storageWatch textIconDrawingKey utterance
+runtime.compLabel compKindName
+runtime.cycleError compKindName
+runtime.takeCauses devState.takeRan
+
+lifecycle -> layout
+Env hostColors
+Holder.show dropLayoutStyles
+Style.envUses GroupStyle.Active GroupStyle.Checked GroupStyle.Disabled GroupStyle.Focus GroupStyle.FocusVisible GroupStyle.Hover GroupStyle.Indeterminate GroupStyle.Selected Style.Active Style.Checked Style.Disabled Style.Focus Style.FocusVisible Style.GroupStyle Style.Hover Style.Indeterminate Style.MarginEnv:2 Style.PaddingEnv:2 Style.Selected Style:4
+TabBar Style
+TabBar.Render DisplayNone Style Style.Display
+TabBar.native DefaultTheme Palette.Accent:3 Palette.Color:3 Palette.Danger Palette.Surface:3 Palette.TextMuted:3 Scope.Dark Scope.Palette Theme.Dark Theme.Light
+Tree.SetTokens hostColors.any hostColors.id parseTokens
+Tree.layoutPictureInPictures Tree.layoutRoot Tree.setFrame Tree.syncFrames
+Tree.mountSuspense Tree.markLayout
+Tree.overlayPlaced Tree.markLayout
+Tree.readEnv Style zeroExtra
+Tree.rehost Tree.markLayout:2
+Tree.setOverlayRoom Tree.markLayout
+Window.MoveTo Align:2
+Window.ShowAt Align:2
+newEnv hostColors
+node.applyEnvStyle PhysicalEdges.Margin PhysicalEdges.Padding SideLeft SideRight Sides Style Style.Margin:4 Style.MarginEnv:5 Style.Padding:4 Style.PaddingEnv:5 Style.PhysicalEdges:2
+runtime.trimMemory layoutStyleIntern.clear styleIntern.clear
+windowAlign Align AlignEnd AlignStart
+
+lifecycle -> reconciler
+AppRoot Node:2
+Env.NotifyLanguageChanged Tree.changed
+Env.resolve Tree.id Tree.reported:2
+Holder Node Tree node:2
+Holder.Place Node
+Holder.detach Tree.changed Tree.childrenChanged Tree.keysChanged node node.children:2 node.parent:2
+Holder.discard Tree.discard node.deleted
+Holder.show Tree.carry Tree.changed Tree.childrenChanged Tree.keysChanged Tree.markResolve Tree.mount Tree.newRegion Tree.within node node.children:2 node.deleted node.ownExtra node.parent:3 nodeExtra.held
+Holder.unplace node.parent node:2
+NewHolder Node
+PanelDock Placement
+PictureInPicture Node Ref
+PictureInPicture.Render Node
+PictureInPicture.mountIn Tree Tree.childrenChanged Tree.mount Tree.newNode Tree.pips:2 Tree.reports:2 Tree.setRef Tree.touch node node.ownExtra node.parent:2 node.setProps nodeExtra.pip:4 report report.fn report.owner
+Ref.StartPictureInPicture Ref
+Ref.StopPictureInPicture Ref
+Ref.pictureInPictureCommand Ref Ref.n:9 Ref.t:3 Tree.changed Tree.commands:2 node.deleted node.id node.owner:2 nodeExtra.pip nodeExtra.video:3
+Scope.CurrentWindow Tree.window:3
+Scope.Env Tree.env:3 Tree.root
+Scope.OpenPanel Node PlaceBottom PlaceRight Tree.fitContent
+Scope.OpenWindow Node
+Scope.SetLocale Tree.changed
+Scope.SetMainView Node
+Scope.SetStatusBar Tree.changed Tree.status:2
+Scope.openWindow Node Tree.rt
+Suspense Node:2
+Suspense.Render Node
+Suspense.mountIn Tree node
+TabBar.Render Node:2 View View.Style View.TestID
+TabBar.native Node readText
+Tray.clicked Tree.within
+Tray.showMenu Tree.alertID:2 Tree.changed Tree.commands:2 Tree.popup:4 Tree.within
+TrayOptions Node
+Tree.Closed Tree Tree.closed
+Tree.Forget Tree.rt:2 Tree:2
+Tree.ID Tree Tree.id
+Tree.SetTokens Tree Tree.root Tree.rt:2
+Tree.Surfaces Tree.rt Tree:2
+Tree.Window Tree Tree.window
+Tree.beyondWindow Tree Tree.overlayRoom Tree.view node nodeExtra.hoist
+Tree.bindStatusBar Tree Tree.changed:2 Tree.status:2 node
+Tree.detached Tree node node.parent:2 nodeExtra.held
+Tree.dispatchPictureInPicture Tree Tree.changed Tree.commands:2 Tree.within node node.id node.owner nodeExtra.pip nodeExtra.video:2
+Tree.emitPictureInPictures Tree Tree.emit Tree.pips node.deleted
+Tree.emitStatusBar Tree Tree.commands:2 Tree.status node.deleted
+Tree.layoutPictureInPictures Tree Tree.pips:4 node.deleted node.layoutDirty nodeExtra.pip:2
+Tree.mountSuspense Tree Tree.mount:2 Tree.newRegion Tree.restyle Tree.suspended:5 Tree.within node.children node:2
+Tree.overlayPlaced OverlayPosition.Bounds:3 Placement Tree Tree.changed Tree.node Tree.overlayRoom:2 hoistNode.beyond:2 hoistNode.placed nodeExtra.hoist:4
+Tree.readEnv Scope.AnimateLayout Tree node node.nodeExtra:2 node.ownExtra nodeExtra.env:6
+Tree.rehost Tree Tree.addFrame Tree.hostOf Tree.reorder:2 addHosted hoistNode.host:4 node.children node.ownExtra node.parent node:2 nodeExtra.hoist nodeExtra.hosted:2
+Tree.setBeyond Placement Tree Tree.mark:2 hoistNode.beyond:9 node nodeExtra.hoist
+Tree.setOverlayRoom Tree Tree.changed Tree.mark Tree.overlayRoom:5 Tree.view:3 hoistNode.overlay node.deleted nodeExtra.hoist:2 nodeExtra.hosted
+Tree.shownLanguage Tree Tree.root
+Tree.surfaceEvent OverlayEnd Tree Tree.fullScreenErrors Tree.orientationErrors Tree.root:9 Tree.rt:2 Tree.window:4 Tree.within:16 Window.end
+Tree.suspendedIn Tree Tree.suspended node node.kind node.parent:2
+Window Node OverlayEnd Tree node
+Window.Close Tree.id
+Window.Frame Tree.root
+Window.Mount Func Node Tree.clear Tree.id Tree.mount Tree.mountDevOverlay Tree.newRegion Tree.view Tree.within:2
+Window.MoveTo Placement
+Window.NativeHandle Tree.root
+Window.PortalParent Tree.root
+Window.ShowAt Placement
+Window.command Tree.changed Tree.commands:2 Tree.rt
+Window.endsApp Tree.closed Tree.id Tree.rt Tree.window:4
+Window.gone Tree.closed Tree.id Tree.rt Tree.window
+Window.platformRoot Func Node:6
+Window.requestClose Tree.reported Tree.root:2 Tree.rt Tree.within:3
+beyondSpace hoistNode.beyond node nodeExtra.hoist
+beyondState Placement
+hoistNode.anchored Overlay.Anchor hoistNode hoistNode.anchorBounds hoistNode.overlay:2
+hoistNode.beyondProps hoistNode hoistNode.beyond
+holderPlace.Render Node
+holderPlace.mount Tree node node.ownExtra nodeExtra.place
+node.applyEnvStyle node node.rtl nodeExtra.env:3 nodeExtra.scroll:2 scrollNode.config
+node.layered hoistNode.dismissed hoistNode.modal node node.deleted nodeExtra.hoist:3 nodeExtra.screen:2 screenNode.popped
+openQueue.open Tree.within
+ownViews node.children node.kind node:3
+placedBy PlaceBottom PlaceLeft PlaceRight PlaceTop Placement:2 hoistNode.beyond node nodeExtra.hoist
+platformAnchor PlaceLeft PlaceRight PlaceTop Placement
+platformPlaced Placement:2
+runtime.app Tree.changed Tree.commands:2
+runtime.hotKey Tree.within
+runtime.mainViewSignal Node:3
+runtime.memoryPressure Tree Tree.within
+runtime.openSurface Node Tree.Resize Tree.SetEnvironment Tree.changed Tree.commands:2 Tree.id:3 Tree.reported Tree.root Tree.text Tree.window newTree
+runtime.quit Tree.changed Tree.commands:2
+runtime.reopen Tree.within
+runtime.requestQuit Tree.within
+runtime.showMainView Func Node:2
+runtime.trimMemory Tree.changed:2 Tree.closed Tree.commands:4
+statusLayer node
+suspense Tree node
+windowPlacement PlaceLeft PlaceRight PlaceTop Placement
+
+lifecycle -> services
+Env MiniProgramAPI networkState
+Env.HasMiniProgramAPI MiniProgramAPI
+Env.applyGroup audioState.otherAudio
+NewPersisted Scope.Storage
+Persisted Storage
+Persisted.Reset Storage.RemoveItem
+Persisted.Set Storage.SetItem
+Persisted.read Storage.GetItem
+Ref.pictureInPictureCommand videoNode.config videoNode.pip
+Scope.CallHostTimeout Scope.gate serviceHost
+Scope.CrashReports Scope.LogsDir
+Scope.LaunchAtLogin Tree.request
+Scope.NewTray Scope.denied enableService serviceTray
+Scope.OpenPanel Scope.windowPointer
+Scope.PostHost Scope.denied serviceHost
+Scope.RegisterHotKey Scope.denied serviceHotKey
+Scope.RequestRestart Scope.Restart
+Scope.RequestRestartWith Scope.RestartWith
+Scope.SetLaunchAtLogin Scope.denied serviceLaunchAtLogin
+Scope.SetStatusBar Scope.denied serviceStatusBar
+Scope.openWindow Scope.windowPointer titleBarHeight
+TabBar.native Native Native.Component Native.OnEvent Native.PropsFunc Native.Style Native.TestID
+Tray.showMenu MenuItem Tree.menuEntries Tree.popupClosed menuAction popupMenu popupMenu.actions:2 popupMenu.id:3 popupMenu.owner
+TrayOptions MenuItem
+Tree.bindStatusBar Scope.denied:2 serviceStatusBar:2
+Tree.dispatchPictureInPicture videoNode.pip
+Tree.surfaceEvent ErrFullScreenNotAllowed ErrFullScreenUnsupported ErrOrientationNotAllowed ErrOrientationUnsupported NotificationResponse NotificationResponse.ActionID NotificationResponse.NotificationID NotificationResponse.Text Scope.setAddressValue Tree.answer Tree.pageAddressChanged pointerEventFromDriver runtime.notificationActed runtime.notificationPressed runtime.openAuthLinks runtime.pointerEvent runtime.purchaseUpdated screenErrorHandler.fn:2 screenErrorHandler.owner:4 screenRequestError:2
+Window.SetFrame Scope.SetWindowFrame
+Window.gone Tree.menuClosed
+newEnv MiniProgramAPI newNetworkState
+runtime.reopen Scope.OrderFront
+runtime.trimMemory audioState.trimMemory
+
+text -> layout
+Tree.batchMeasureTexts node.Style:3 node.unroundedLayout
+Tree.batchTextBox TextAlignVertical.fraction ceil
+Tree.fitAttachmentTexts TextAlignVertical.fraction ceil
+fittedAttachmentNode.Measure fitNatural node.Measure
+fittedAttachmentNode.apply Absolute Static Style.Position:2 Tree.setFrame contentBox
+fittedAttachmentNode.firstBaseline Absolute DisplayNone Style.Display Style.Position Style.Visibility TextAlignVertical.fraction VisibilityHidden contentBox
+newFittedAttachmentNode node.layoutStyle
+setSelectionBlock zeroExtra
+
+text -> reconciler
+Ref.TextCaretAt Ref textNode.layout textNode.shownBox:2
+Ref.TextCaretBox Ref textNode.layout textNode.shownBox:2
+Ref.TextRangeBoxes Ref textNode.layout textNode.shownBox:2
+Ref.laidOut Ref Ref.n:5 node.deleted node.text:3 textNode textNode.layout
+Scope.wordBreaker Tree.text
+SelectedText Ref
+Tree.applyLayoutBatch Tree Tree.textBatcher node node.text textNode.pending textNode.text
+Tree.batchLayoutFastTexts Tree Tree.textBatcher node.text node:2 textFitState.fitted textNode.box textNode.fit textNode.fitState:2 textNode.pending textNode.prepared:2 textNode.resent textNode.sentBox
+Tree.batchLayoutTexts Tree Tree.fullRound:2 Tree.hasStacked Tree.textBatcher Tree.views node.created:2 node.dirty:2 node.dirtyKids:2 node.nativeChildrenWith node.text node:4 textFitState.fitted textNode.box textNode.fit textNode.fitState:2 textNode.pending textNode.prepared:2 textNode.resent textNode.sentBox
+Tree.batchMeasureTexts Tree Tree.measures:2 Tree.textBatcher:2 attachmentSpace node.deleted:2 node.flatChildren node.layoutDirty:5 node.lstate node.text node:3 textNode textNode.hash:3 textNode.noWrap textNode.prepared:2
+Tree.batchTextBox Tree Tree.measures:2 Tree.ratio textNode textNode.alignV textNode.box textNode.hash:2 textNode.noWrap textNode.size:2
+Tree.buildSelectedLeaf Tree Tree.surfaceBounds node node.props:4 node.text
+Tree.fitAttachmentTexts Tree Tree.fullRound Tree.placeAttachments:2 Tree.ratio:2 Tree.text:2 attachNode.fitScale attachNode.fitSize attachmentSpace:2 fitText makeTextContent node node.dirty node.dirtyKids node.frame node.nativeChildren node.text:2 nodeExtra.attach:2 spanNode.attach:2 textFitState.fitStale:3 textFitState.fitText:3 textFitState.fitTrees:4 textFitState.fitted:5 textNode.alignV textNode.attachments:2 textNode.box:4 textNode.dropTextLayout textNode.ensureFitState textNode.fit textNode.fitState:5 textNode.layout:2 textNode.minScale textNode.noWrap textNode.pending:6 textNode.prepared:2 textNode.resent:2 textNode.sentBox:2 textNode.shownBox textNode.size textNode.spans textNode.text:2
+Tree.formatTextSelection Tree Tree.node node.children node.deleted node.parent:2 node:9 nodeExtra.selection:3
+Tree.selectionRangeBounds Tree Tree.node:2 Tree.surfaceBounds:3 node node.deleted:2 node.text:10 textNode.layout:4 textNode.shownBox:4
+attachNode.shownSize attachNode attachNode.fitScale attachNode.fitSize attachNode.size
+fittedAttachmentNode node
+fittedAttachmentNode.Measure nodeExtra.canvas:3 nodeExtra.icon:3
+fittedAttachmentNode.apply Tree Tree.mark node.frame:2 node.isRoot node.style:2 node.text nodeExtra.canvas:6 textNode.box:2 textNode.dropTextLayout
+fittedAttachmentNode.descent nodeExtra.canvas:3
+fittedAttachmentNode.firstBaseline firstLineBaseline node.style:3 node.text textNode.alignV textNode.prepared:2 textNode.size textNode.text
+inferredInlinesFromText textNode textNode.content textNode.text:3
+newFittedAttachmentNode node node.flatChildren
+nodePlainText node node.text:4 textNode.content textNode.text:2
+selNode node
+setSelectionBlock node node.nodeExtra:2 node.ownExtra nodeExtra.selection:5
+
+text -> services
+Scope.wordBreaker unwrapPlatform
+fittedAttachmentNode.Measure EmBox.Ascent EmBox.Descent EmBox.Width canvasNode.em:2 emNode.boxAt emNode.fontSize:2 emNode.measure emNode.naturalSize iconNode.documentSize iconNode.naturalSize
+fittedAttachmentNode.apply canvasNode.effect canvasNode.em:4 emNode.fitFontSize:2 emNode.fontSize
+fittedAttachmentNode.descent canvasNode.em:2 emNode.descentAt
+
+layout -> lifecycle
+ParseEnvLength EnvInset EnvKeyboard EnvNone:7 EnvSafeArea
+Scope.Dark Env.Dark Scope.Env
+Scope.dynamicTheme Env.DynamicColors Scope.Env
+Scope.palettePtr Env.tokens Scope.Env
+Scope.systemDefaultTheme Env.AccentColor Scope.Env
+Style EnvEdges
+Tree.auditLayerIn Env.PixelRatio Env.SafeArea Env.Window Scope.Env:3
+Tree.classEnv Env.IncreaseContrast Env.OS Env.Pointer Env.RTL Env.ReduceMotion Env.Window Env.tokens Scope.Env
+Tree.drawnSelfMatrix Env.reduce Scope.Env
+Tree.layout Tree.layoutPictureInPictures:2
+Tree.markEdgeScrolls Env.dark Scope.Env
+Tree.observeDevGeometry Tree.Closed:2
+Tree.syncDevDrawn Env.reduce Scope.Env
+clearEnv EnvEdges.Bottom:2 EnvEdges.Left:2 EnvEdges.Right:2 EnvEdges.Top:2 EnvInset EnvNone
+devDrawn.active Env.reduce Scope.Env
+devDrawn.step Env.reduce Scope.Env
+envSpacing EnvEdges.Bottom EnvEdges.Left EnvEdges.Right EnvEdges.Top EnvInset
+layoutAudit.leaveRuler Env.Pointer Scope.Env
+layoutAudit.measuring Env.SafeArea Env.Window Scope.Env:2
+layoutAudit.measuringIn Env.Pointer Scope.Env
+layoutAudit.readout Env.SafeArea Env.Window Scope.Env:2
+layoutAudit.readoutIn Env.Pointer Scope.Env
+layoutAudit.toggleRuler Env.Pointer Env.Window Scope.Env:2
+node.resolveWithoutHoverActive node.applyEnvStyle
+parseTokens Tokens Tokens.Dark Tokens.Values
+
+layout -> reconciler
+EdgeBar Ref
+Style AnimatedStyle
+Style.effects AnimatedStyle.Background
+Tree.SetDevGeometrySource Tree Tree.devDrawn Tree.devNative Tree.devSource:3 Tree.syncDevDrawnFn
+Tree.acceptDevGeometry Tree Tree.changed Tree.framesMoved Tree.highlights:4 Tree.node:3 node.deleted:3 node.id:3
+Tree.auditBoxes Tree Tree.view
+Tree.auditBoxesFrom Tree node.frame node.hidden node.id:3 node.style:2 node:4 nodeExtra.hoist
+Tree.auditLayer Node Tree Tree.view
+Tree.auditLayerIn Node:5 Tree Tree.view View View.AccessibilityElementsHidden View.Children View.PointerEvents View.Style View.TestID node
+Tree.bindClasses Tree Tree.restyle Tree.restyleGroup node
+Tree.boundary Tree node node.deleted:2 node.headerView node.inputBar node.isRoot node.kind node.lstyle:3 node.nativeParent nodeExtra.accessory nodeExtra.attach nodeExtra.hoist nodeExtra.pip
+Tree.classEnv Tree node node.owner
+Tree.classEnvUntracked Tree Tree.rt:3 node
+Tree.classKids Tree Tree.peerScan:3 Tree.peerStyled:2 Tree.restyle node node.cls:4 node.flatChildren
+Tree.devCommittedGeometryFrame Tree Tree.nodes:3 node.deleted:2 node.frame node.id:3 node.nativeParent node.pointerMatrixAt nodeExtra.scroll:8 scrollNode.config:2 scrollNode.sticky
+Tree.devDrawnGesture Tree Tree.auditRead:2 Tree.changed Tree.devDrawn:2 Tree.framesMoved
+Tree.devDrawnScroll Tree Tree.devDrawn node node.id:3 nodeExtra.scroll:3 scrollNode.config:2
+Tree.devDrawnScrollEnd Tree Tree.devDrawn Tree.rt Tree.tickAudit:2 node node.id
+Tree.devGeometry Tree
+Tree.devGeometryFrame Tree.devSource Tree.highlights:2 Tree.node Tree.nodes:3 Tree:2 node.deleted:3 node.id:4
+Tree.devGeometryState Tree Tree.devNative:3
+Tree.devSpace Tree Tree.view node node.id
+Tree.drawnBounds Tree node
+Tree.drawnContentSurfaceOrigin Tree Tree.devDrawn Tree.node nodeExtra.scroll:3
+Tree.drawnFrame Tree Tree.devDrawn node node.frame node.id
+Tree.drawnMatrix Tree node node.nativeParent
+Tree.drawnMatrixWith Tree node
+Tree.drawnPointerMatrix Tree node node.nativeParent nodeExtra.scroll:3
+Tree.drawnSelfMatrix Tree Tree.devDrawn Tree.root node node.id
+Tree.drawnStyle Tree Tree.devDrawn node node.id:2 node.sent sent.viewStyle
+Tree.drawnViewSurfaceBounds Tree Tree.devDrawn Tree.node nodeExtra.scroll:3
+Tree.ensureDevDrawn Tree Tree.devDrawn:3 Tree.devSource Tree.nodes Tree.rt Tree.syncDevDrawnFn node.created node.deleted node.id:2 node.kind node.nativeParent node.sent:3 sent.frame sent.viewStyle:2
+Tree.followEnv Tree Tree.restyle Tree.restyleGroup Tree.rt:2 Tree.within node node.cls node.created node.deleted node.owner:2 node.rtl
+Tree.followSpanClasses Tree Tree.rt node node.cls:4
+Tree.hitDevWith Tree Tree.devSource attachNode.cut node.hidden node.id:3 node.nativeChildren node.props node.sent node.style:2 node:4 nodeExtra.attach:2 sent.overflow
+Tree.hitDrawnWith Tree attachNode.cut node.hidden node.id node.nativeChildren node.props node.sent node.style:2 node:2 nodeExtra.attach:2 nodeExtra.scroll:4 scrollNode.zoom sent.overflow
+Tree.inspected Tree node node.id
+Tree.internStyle Tree Tree.rt
+Tree.isDevNode Tree Tree.highlights:2 Tree.node
+Tree.keepAudit Tree Tree.auditRead:2 Tree.bumpAudit Tree.framesMoved:2 Tree.root Tree.tickAudit Tree.within
+Tree.layout Tree Tree.fit Tree.fitted Tree.frames:2 Tree.hoistedDirty:3 Tree.layoutAccessories:2 Tree.layoutInputBars:2 Tree.layoutRuns:2 Tree.nav:4 Tree.placeFollowers:2 Tree.placeFrames:2 Tree.placeHoisted:2 Tree.size:2 Tree.view:8 anchored navHooks.layoutHeaderViews:2 node.layoutDirty:2
+Tree.layoutOrigin Tree node node.isRoot node.nativeParent:3 node.style:2
+Tree.layoutRoot Tree Tree.ratio node node.isRoot node.lstyle node.nodeExtra node.ownExtra nodeExtra.fill:3
+Tree.markEdgeScrolls Ref.n Tree Tree.edgeBars:5 Tree.edgeScrolls:7 Tree.mark Tree.root Tree.surfaceBounds:2 node.deleted:3 node.id node:2 nodeExtra.edgeBar:2 nodeExtra.scroll:2 scrollNode.edges:2
+Tree.markLayout Tree Tree.boundaries:2 Tree.fastTextsOverflow Tree.markResolve node node.layoutDirty node.parent:3 node.queued:2 nodeExtra.attach nodeExtra.hoist
+Tree.mountHighlights Group Modal.Presentation:2 MouseEvent MouseEvent.PagePosition Node:7 Overlay.Children:2 Overlay.PointerEvents:2 Overlay.Ref:2 Overlay.Style:2 Overlay.TestID:2 Overlay.Topmost:2 Overlay:2 PressEvent.PagePosition PressEvent:2 Ref:2 Tree Tree.auditRead Tree.bumpAudit Tree.highlights:3 Tree.mount:2 Tree.tickAudit Tree.view:2 Tree.within:2 View.OnMouseMove View.OnPress View.OnPressDown View.PointerEvents:4 View.Style View.StyleFunc:4 View.TestID View:5 hoistNode.modal hoistNode.reported:4 modalSize.insets modalSize.size node.deleted node.frame node.owner node:5 nodeExtra.hoist:8 nodeExtra.hosted
+Tree.noteChanges Tree Tree.highlights Tree.nodes:2 node.deleted node.id
+Tree.noteGeometryVersion Tree Tree.commits Tree.devNative
+Tree.observeDevGeometry Tree Tree.devSource:5 Tree.root:2
+Tree.onlyDevItems Tree Tree.appDeleted Tree.highlights Tree.nodes:2
+Tree.paletteScope Tree Tree.root:3 Tree.rt:2
+Tree.paletteText Tree Tree.markResolve Tree.rt:2 Tree.textColors:5 Tree.within node.ink:4 node.owner node:2
+Tree.pickIn Tree Tree.highlights Tree.node Tree.view:2 node.id node:2
+Tree.queueClassKids Tree Tree.changed Tree.classParents:4 flagClassKidsQueued node.cls:2 node.flags node:2
+Tree.queueRelationRoot Tree Tree.changed Tree.refreshingRelations Tree.relationRoots:3 node:2
+Tree.queueRelations Tree Tree.refreshingRelations Tree.relationScopes Tree.relationSources:3 node node.deleted:2
+Tree.relationCondition Tree Tree.groupState node node.cls:2 node.owner
+Tree.relationIndex Tree Tree.relationScopes:5 Tree.relationSources:3 node:4
+Tree.relationMatches Tree node:4
+Tree.relayoutAll Tree Tree.markAll Tree.nodes Tree.view node.lstyle
+Tree.relayoutBoundaries Tree Tree.boundaries:8 Tree.ratio node.deleted node.layoutDirty node.nativeParent:2 node.parent:2 node.queued node:2
+Tree.requestDevGeometry Tree Tree.changed Tree.devNative Tree.devSource
+Tree.resolveClasses Tree node node.cls
+Tree.resolveClassesAt Tree Tree.cimportant:2 Tree.ciprops Tree.cnormal:5 Tree.cnprops node node.cls
+Tree.resolveRelationClasses Tree node.cls:2 node:2
+Tree.resolveSpanClasses Tree Tree.markResolve Tree.rt:2 node node.cls:2 node.text:4 spanNode.cls:9 spanNode.style:2 textNode.spans:2 textNode.stale
+Tree.scrolledOver Tree node node.color node.nativeParent node.style
+Tree.selectorStates Tree Tree.sharedStates node
+Tree.setClasses Tree Tree.peerStyled Tree.refreshingPeers Tree.rt:2 node node.cls:9 node.created:2 node.inFlow node.nativeParent:2
+Tree.setFrame Tree Tree.framesMoved Tree.mark node node.frame:2
+Tree.setRTL Tree Tree.nodes Tree.restyle Tree.rtl node.rtl nodeExtra.env
+Tree.sourcesFor Tree node.cls:2 node.deleted node.id:2 node.nativeParent node:4
+Tree.spanStyle Tree Tree.rt:2 node
+Tree.stepDevDrawn Tree Tree.devDrawn:2 Tree.rt
+Tree.stickyShift Tree Tree.devDrawn:2 node node.id node.nativeParent:2 nodeExtra.hoist:2 nodeExtra.scroll:6 scrollNode.config scrollNode.sticky:2
+Tree.syncContent Tree Tree.mark:3 inputNode.config:4 inputNode.platformScroll node node.hidden:2 node.text:4 nodeExtra.input:6 nodeExtra.scroll:8 scrollNode.config:3 scrollNode.content:2 scrollNode.contentEnd:2 textNode.box:2 textNode.dropTextLayout
+Tree.syncDevDrawn Tree Tree.devDrawn Tree.framesMoved Tree.items:4 Tree.layoutAnim Tree.root Tree.tickAudit:2
+Tree.syncFrames Tree node
+Tree.syncFramesWalk Tree Tree.hoistedDirty Tree.laidFollower Tree.mark Tree.reorder Tree.view Tree.within node node.children node.covered node.created node.flatChildren node.frame:3 node.hidden:4 node.isRoot node.layoutContentBox node.layoutDirty:3 node.nativeParent node.owner:2 node.parent node.rtl node.style:5 node.synced:3 node.text nodeExtra.contentBox:5 nodeExtra.follow nodeExtra.hosted nodeExtra.input nodeExtra.scroll:4 scrollNode.config scrollNode.content
+Tree.trackClassRelations Tree Tree.relationScopes:2 Tree.relationSources:5 node.cls:6 node:3
+Tree.updateClassKids Tree Tree.classParents:3 flagClassKidsQueued node.deleted node.flags
+Tree.updateRelationStyles Tree Tree.refreshingRelations:2 Tree.relationRoots:4 Tree.restyle:2 Tree.rt:3 node.cls:4 node.created node.deleted:2 node.flatChildren:2 node.owner:2 node.rtl node:3
+UpdateHighlights Node
+UpdateHighlights.Render Node
+UpdateHighlights.mountIn Tree node
+auditToggle Node:2 PressEvent Ref View View.Children View.Focusable View.OnPress View.Ref View.StyleFunc View.TestID
+audited attachNode.cut hoistNode.dismissed hoistNode.modal hoistNode.reported node node.headerView node.hidden node.inputBar node.parent:3 node.style nodeExtra.accessory nodeExtra.attach:2 nodeExtra.hoist:4 nodeExtra.scroll:2 scrollNode.barHost
+classSelector.eachAnchor Tree node.flatChildren node.nativeParent:4 node:5
+classSelector.has Tree node.flatChildren node.kind node.nativeParent:2 node:3
+classSelector.matches Tree node:2
+classSelectorPart.matches Tree inputNode.config node node.cls:2 node.deleted node.flatChildren node.kind:9 node.nativeParent nodeExtra.icon:2 nodeExtra.input:2 nodeExtra.native
+devDrawn.active Tree Tree.root
+devDrawn.animAffectsBounds Tree Tree.nodes node.deleted nodeExtra.scroll:2 scrollNode.sticky
+devDrawn.step Tree Tree.root
+devGeometryState Tree
+dropLayoutStyles node node.children node.kind node.lstyle
+hasEnvSpans node node.text:2 spanNode.cls:3 textNode.spans
+highlightBox node
+highlights Ref node:2
+highlights.owns Ref.n:2 node node.parent
+highlights.setInspect Tree node
+highlights.sheetFor hoistNode.dismissed node node.nativeParent nodeExtra.hoist
+inRelationScope node node.nativeParent
+layoutAudit Ref
+layoutAudit.keepTicking Tree Tree.auditRead:4 Tree.devDrawn:4
+layoutAudit.measuring Node
+layoutAudit.measuringIn KeyAlways:5 KeyOptions.Repeat:2 KeyOptions.When:5 KeyOptions:5 Node:3 Overlay Overlay.Children Overlay.OnCancel Overlay.Style Overlay.Topmost PanEvent PanEvent.Phase PanEvent.Translation:2 PressEvent PressEvent.PagePosition Ref Ref.Focus Scope.OnKeyWith:5 View.AccessibilityElementsHidden View.Children View.Focusable View.OnPan View.OnPress View.Ref View.Style:2 View.TestID View:2
+layoutAudit.readout Node
+layoutAudit.readoutIn Node:3 Ref Ref.Focus Text.ContentFunc:2 Text.Style:2 Text.TestID Text:2 View View.Children View.StyleFunc View.TestID
+newLayoutAudit Ref Scope.OnKey
+noHandlers handlers
+node.Child node node.flatChildren
+node.ChildCount node node.flatChildren
+node.LayoutState node node.lstate:3 node.owner:3 node.text
+node.Measure inputNode.measure node node.text:7 nodeExtra.canvas:3 nodeExtra.icon:2 nodeExtra.image:2 nodeExtra.input:2 nodeExtra.native:2 textNode.minContent textNode.noWrap textNode.prepared textNode.ratio:2 textNode.size
+node.Style node node.lstyle:4 node.owner:2
+node.centeredZoomContent node node.flatChildren
+node.clips node node.style nodeExtra.scroll
+node.defaultFlexShrink node node.nativeParent node.scrollAxes:2 node.style nodeExtra.scroll:6 scrollNode.config:3
+node.flexMainIsRow node node.style:2 nodeExtra.scroll:2 scrollNode.config
+node.interactionLook PartStates.Disabled node node.color:3 node.confines node.frame:3 node.labelProps node.rtl:3 node.states node.style node.takesPresses nodeExtra.elevation nodeExtra.material nodeExtra.part
+node.invalidateLayout node node.lstate:2
+node.layoutRounds node node.lstate:2
+node.layoutStyle accessoryNode.width hoistNode.held:3 node node.covered node.headerView node.isRoot node.owner:4 node.parent:4 node.rtl node.style:2 nodeExtra.accessory nodeExtra.attach nodeExtra.fill:3 nodeExtra.hoist nodeExtra.input nodeExtra.screen:4 nodeExtra.scroll:3 screenNode.pad:2 screenNode.titleFills screenNode.titleLaidWidth:3 screenNode.view scrollNode.config
+node.position node node.flatChildren node.nativeParent
+node.resizeMode node node.style
+node.resolveWithoutHoverActive PartStates.Data PartStates.Focused node node.base node.cls:4 node.dyn:2 node.states nodeExtra.part:2
+node.roundedLayout node node.lstate:2
+node.textLimits node node.style:2 node.text textNode.ellipsize textNode.maxLines
+node.unroundedLayout node node.lstate:2
+node.withClasses node node.cls:5 node.flatChildren node.nativeParent
+relationScope node.cls:2 node.nativeParent:3 node:2
+scrollContentMatrix node nodeExtra.scroll:4 scrollNode.zoom
+scrollNode.scrollEdges scrollNode scrollNode.edges scrollNode.effects:4
+selectorAttr node node.props:2
+sheetHighlights Ref node
+syncScrollAxes node node.covered node.flatChildren node.layoutDirty node.lstyle:3 node.scrollAxes:5 node.style:2 nodeExtra.accessory nodeExtra.attach nodeExtra.hoist nodeExtra.pip nodeExtra.scroll:2 scrollNode.config
+textColorBinding node
+zeroExtra nodeExtra
+
+layout -> services
+Tree.auditBoxesFrom Tree.devChildren devBoxEdges
+Tree.auditLayerIn Canvas Canvas.Draw Canvas.Style Canvas.TestID
+Tree.classKids node.peerMarked peerWalk peerWalk.record peerWalk.reset
+Tree.relationCondition Tree.matchesPeer
+Tree.resolveClassesAt Tree.matchesPeer
+Tree.setClasses Tree.queuePeerParent Tree.queuePeerSiblings
+auditToggle Canvas Canvas.Draw Canvas.Style
+node.Measure EmBox.Ascent EmBox.Descent EmBox.Width canvasNode.em:2 emNode.boxAt emNode.fontSize emNode.measure emNode.naturalSize iconNode.naturalSize imageNode.naturalSize nativeNode.size
+node.resizeMode resolveMode
+
+reconciler -> services
+Image.mountIn Tree.mountImage
+Modal TransitionShader
+Motion.Exit Scope.OnExit
+NewElement enableService
+Ref.LockPointer enableService
+Scope.RenderDrawing Tree.enableCanvas Tree.enableCanvasShaders Tree.pickDrawingScales Tree.refuseDrawingImagesOwner Tree.request copyDrawingFrames enableService unwrapPlatform:2
+Scope.overlayPermission Tree.request
+Scope.overlays Scope.denied serviceOverlay
+Screen TransitionShader
+Tree OffscreenImage SensorStream SystemGestureOptions alertWait authSession devSurface discoveryOperation imageInfoWait menuAction orientationRequests pageHeads peerWalk popupMenu screenErrorHandler:2 wait
+Tree.Dispatch CanvasActionEvent CanvasActionEvent.Action CanvasActionEvent.HasValue CanvasActionEvent.NodeID CanvasActionEvent.Value GPUSurface.disposed Tree.answer:3 Tree.answerAlert Tree.answerImageInfo Tree.answerSavePreflight Tree.authEvent Tree.canvasNodeAccepts Tree.chooseDockMenu Tree.chooseMenu Tree.devFlushScrolls:3 Tree.devRecordEdit Tree.devRecordPress Tree.devRecordScroll Tree.discoveryEvent Tree.dispatchFx Tree.dispatchNative Tree.dispatchShader Tree.dispatchVideo Tree.popupClosed Tree.sensorEvent Tree.speakEvent UpdaterState.Available UpdaterState.Loaded:2 UpdaterState.Notes UpdaterState.Phase:2 UpdaterState.Total:2 gpuNode.onEvent:2 gpuNode.surf imageNode.sent:2 runtime.audioEvent runtime.mediaCommand runtime.speechEvent updaterState
+Tree.Remount canvasNode.fresh fxNode.fresh gpuNode.fresh nativeNode.bound nativeNode.named nativeNode.sent shaderNode.fresh
+Tree.SetEnvironment Tree.setHapticPattern Tree.updateAppAddress audioState.allowed:3 audioState.allowedHandlers audioState.notifyAllowed audioState.notifyOtherAudio audioState.otherAudio:2 networkState.setEnvironment
+Tree.baselineDescent canvasNode.em:3 emNode.descentAt:2
+Tree.childrenChanged Tree.queuePeerParent
+Tree.commit Tree.Graph Tree.emitOrientation Tree.markShaderInputs
+Tree.commitFastTexts Tree.emitPageHead Tree.keepShownMenu Tree.setTextFontDeps
+Tree.commitRound Tree.emitPageHead Tree.emitWindowBackground Tree.keepShownMenu Tree.navigate Tree.updatePeerStyles:2 appAddress.pending
+Tree.discard ErrWebViewClosed Tree.clearNodeFontDeps Tree.endEvals
+Tree.emitHistory appAddress.page appAddress.pending:3 appAddress.tree appAddress.value
+Tree.emitParts AccessNetwork:2 ErrWebPageLeft Tree.emitFx Tree.emitNative Tree.emitSeeks Tree.endEvalsDeferred:2 Tree.enforceWebCapabilities Tree.pickScale:2 Tree.refuseImage:2 Tree.refuseSource:2 Tree.restrictWeb canvasNode.color canvasNode.drawing:2 canvasNode.fresh:2 canvasNode.paint canvasNode.scaled canvasNode.withFrames cloneWebHeaders errWebNoJS gpuNode.cfg gpuNode.fresh:2 imageNode.config imageNode.frame imageNode.refused imageNode.refusedPlaceholder imageNode.sent:2 pixelFrame.of shaderNode.fresh:2 shaderNode.withFrames videoNode.config videoNode.loadError:2 videoNode.refused videoNode.refusedAudio videoNode.sent:4 webNode.config webNode.sent:9
+Tree.inputSourced Tree.selectInputSource:2
+Tree.mount devState.component
+Tree.mountDevOverlay devSurface
+Tree.mountModal Tree.navShader:2
+Tree.pressLabel nativeNode.component
+Tree.resolveNode Tree.resolvePaint Tree.setInputFontDeps Tree.setTextFontDeps canvasNode.em canvasNode.measureFont emNode.fontSize:2 iconNode.color:2 iconNode.fontSize
+Tree.restyle Tree.queuePeerSiblings
+Tree.restyleGroup Tree.queuePeerSiblings
+Tree.setImage alphaThreshold imageNode imageNode.config:2 naturalOf:2
+Tree.sizeCanvases canvasNode.size:2
+Tree.updateLabels nativeNode.component nativeNode.props
+attachmentCopyItem canvasNode.copyItem:2
+handlers CanvasActionEvent
+newTree devSurface unwrapPlatform
+node.events fxNode.onError nativeNode.event nativeNode.onError node.peerMarked shaderNode.onError videoNode.events webNode.events
+node.labelProps nativeNode.component nativeNode.props
+node.releaseMemory canvasNode.drawing canvasNode.effect
+node.viewStyle Tree.pickScale:2 Tree.refuseImageOwner:2 canvasNode.drawing:2 enableService pixelFrame pixelFrame.of:2
+nodeExtra canvasNode fxNode gpuNode iconNode imageNode nativeNode pixelFrame shaderNode videoNode webNode
+replacingTwins Uniforms

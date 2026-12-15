@@ -187,7 +187,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 
 ## Inside core
 
-`core` serves as both the public API facade and the portable runtime. Internally, its responsibilities are partitioned into seven logical subsystems arranged in an acyclic dependency graph:
+`core` serves as both the public API facade and the portable runtime. Its seven logical subsystems have an **intended** acyclic dependency graph. The last column lists its direct edges, from user to dependency. The source still has [cycles within the package](#same-package-references).
 
 | Subsystem | Owns | Extracted packages | Allowed subsystem dependencies |
 | --- | --- | --- | --- |
@@ -198,21 +198,6 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 | `layout` | `Style`, `Theme`, Tailwind/CSS/selector parsing, style interning, grid templates, `internal/layout` adapter, layout audit and highlights | `core/internal/parse` | `reactive`, `text` |
 | `reconciler` | Shadow tree (`Tree`, `node`, `Ref`), commit pipeline, elements, hoisting/overlays, virtual lists, scroll tracking, navigation, focus, hit testing, input/pointer/keys | `core/internal/scroll` | `reactive`, `scheduler`, `lifecycle`, `layout`, `text` |
 | `services` | Platform services, audio/video/camera, shaders/canvas/GPU, storage/secrets, permissions, notifications, auth, DevTools/automation bridges | — | `reactive`, `scheduler`, `lifecycle`, `reconciler` |
-
-```text
-          services     reconciler
-          /  |  \      /   |   \
-         /   |   \    /    |    \
-        v    |    v  v     v     v
-   lifecycle |   layout   text   |
-        \    |    /  \    /      |
-         \   |   /    \  /       |
-          v  v  v      v         |
-          reactive <─────────────┘
-             │
-             v
-         scheduler
-```
 
 ### `Scope` ownership vs. explicit resource lifetime
 
@@ -226,7 +211,29 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 ### Enforcement
 
 - `internal/moduletest/layering_test.go` (`TestLayering`, `TestCoreInternalDAG`) verifies that every `core/internal/*` package has an explicit layer rule, stays portable and private to `core`, forms an acyclic graph with no upward imports to `core`, and declares no package `init()` function.
-- `core/subsystems_test.go` (`TestCoreSubsystemDAG`, `TestCoreSubsystemBoundaries`) verifies that the seven-subsystem DAG is acyclic, every non-test Go file in `core/` is assigned to a subsystem, and every file's module imports stay within its subsystem's allowed set.
+- `core/subsystems_test.go` (`TestCoreSubsystemDAG`, `TestCoreSubsystemBoundaries`) verifies that the **declaration** is acyclic, every non-test Go file in `core/` is assigned to a subsystem, and every file's module imports stay within its subsystem's allowed set.
+- `core/subsystem_references_test.go` (`TestCoreSubsystemReferences`) checks the references between those files that imports cannot show.
+
+### Same-package references
+
+Run `go tool nsgo test -run '^TestCoreSubsystemReferences$' ./core -- -v -count=1` on a desktop host. The test selects non-test sources and dependency export data for **linux/amd64, `CGO_ENABLED=0`, `-tags=nsgocheck`**, independent of the host's tags. It type-checks `core` and follows `go/types.Info.Uses` from each identifier to its declaration, assigning both files with `coreFileSubsystem`. This includes receivers, types, fields and method values, not just calls. It measures source dependencies, not runtime recursion or package import cycles.
+
+A reference is downward if the declared graph has a path to the target, even through another subsystem. All other cross-subsystem references are reverse references. The initial measurement (#4308) on 180 files found 37 directed pairs, 17 of them mutual. The table gives the observed directions and the number of **implementation** sites outside the declared graph.
+
+| From | Observed downward | Reverse implementation sites by target |
+| --- | --- | --- |
+| `scheduler` | — | reactive 122, lifecycle 6, text 1, layout 3, reconciler 204 |
+| `reactive` | scheduler | lifecycle 65, layout 14, reconciler 91, services 62 |
+| `lifecycle` | scheduler, reactive | layout 98, reconciler 483, services 85 |
+| `text` | scheduler, reactive | layout 26, reconciler 308, services 24 |
+| `layout` | scheduler, reactive | lifecycle 84, reconciler 1,329, services 30 |
+| `reconciler` | scheduler, reactive, lifecycle, text, layout | services 251 |
+| `services` | scheduler, reactive, lifecycle, layout, reconciler | — |
+
+- **Facade exceptions.** `coreFacadeRefs` lists 22 individual scheduler references in the clock accessors `Scope.Now` and `Scope.WallTime`, the adapters `Scope.BeginWork` and `Scope.RunFrame`, and the queries `FrameState`, `Tree.FramePending` and `Tree.PreferredFrameRate`. Only the listed targets and counts are exceptions, not entire methods or files.
+- **Implementation cycles.** Even without those exceptions all seven subsystems are mutually reachable. The test marks a reverse edge as cyclic only when the observed implementation graph has a path back. `core/testdata/subsystem_refs.txt` records the 3,286 reverse implementation sites by declaration pair. These include `runtime` naming `audioState` and `Store`, frame delivery calling `runtime.run`, and callback registration calling `Scope.addCleanup`.
+
+Each `from -> to` section lists the using declaration followed by the declarations it references (`name:3` means three sites). A new pair or a higher count fails with use and declaration locations. Remove entries or lower counts as dependencies go away: stale allowances also fail. Keep new dependencies downward rather than refreshing the baseline.
 
 ## Why core and backends do not meet
 
