@@ -108,6 +108,8 @@ type gpuRender struct {
 	pipelines   map[driver.GPUID]*gpuPipeline
 	// computePipelines are the compute pipelines (gpu_compute.go).
 	computePipelines map[driver.GPUID]*gpuComputePipeline
+	// accels are the BLAS and TLAS (gpu_accel.go).
+	accels map[driver.GPUID]*gpuAccel
 	// bindRecorder and bindSizesRecorder are set only in tests to record Metal bind-group calls without a live MTLRenderCommandEncoder.
 	bindRecorder      func(op gpuBindOp)
 	bindSizesRecorder func(stage driver.GPUShaderStageFlags, slot uint, sizes []uint32)
@@ -488,6 +490,12 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
+		RayQuery:               metalSupportsRayQuery(dev),
+	}
+	if ev.Features.RayQuery {
+		ev.Limits.MaxBLASGeometries = 1 << 16
+		ev.Limits.MaxBLASTriangles = 1 << 28
+		ev.Limits.MaxTLASInstances = 1 << 24
 	}
 	ev.Adapter = metalAdapterFor(dev)
 	ev.Adapter.API = driver.GPUAPIMetal
@@ -720,6 +728,10 @@ func (r *gpuRender) releaseResources(closing bool) {
 	for _, p := range r.computePipelines {
 		p.release()
 	}
+	for _, a := range r.accels {
+		a.release()
+	}
+	clear(r.accels)
 	clear(r.buffers)
 	clear(r.bufferSizes)
 	clear(r.textures)
@@ -1748,6 +1760,7 @@ type gpuReadback struct {
 type frameRun struct {
 	r             *gpuRender
 	cb, blit      objc.ID
+	accel         objc.ID // the MTLAccelerationStructureCommandEncoder open, if any
 	readbacks     []gpuReadback
 	sampleBuf     metalSampleBuf
 	timedPasses   []gpuTimedPass
@@ -1764,6 +1777,7 @@ func (f *frameRun) commandBuffer() objc.ID {
 
 func (f *frameRun) blitter() objc.ID {
 	if f.blit == 0 {
+		f.endAccel()
 		f.blit = f.commandBuffer().Send(sel("blitCommandEncoder"))
 	}
 	return f.blit
@@ -1835,22 +1849,35 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	for i := range frame.Ops {
 		r.op(f, &frame.Ops[i])
 	}
-	copyIdx := 0
-	for passIdx := range frame.Passes {
-		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
-			r.copyOp(f, &frame.Copies[copyIdx])
+	copyIdx, accelIdx := 0, 0
+	// before encodes the copies and acceleration structure builds recorded before pass passIdx, or all that are left for -1, in the order the encoder recorded them.
+	before := func(passIdx int) {
+		for {
+			nextCopy := copyIdx < len(frame.Copies) && (passIdx < 0 || frame.Copies[copyIdx].PassIndex <= passIdx)
+			nextAccel := accelIdx < len(frame.AccelOps) && (passIdx < 0 || frame.AccelOps[accelIdx].PassIndex <= passIdx)
+			switch {
+			case nextCopy && (!nextAccel || copyIdx < frame.AccelOps[accelIdx].AfterCopies):
+				r.copyOp(f, &frame.Copies[copyIdx])
+				copyIdx++
+			case nextAccel:
+				r.accelOp(f, &frame.AccelOps[accelIdx])
+				accelIdx++
+			default:
+				f.endBlit()
+				f.endAccel()
+				return
+			}
 		}
-		f.endBlit()
+	}
+	for passIdx := range frame.Passes {
+		before(passIdx)
 		if frame.Passes[passIdx].IsCompute {
 			r.computePass(f, &frame.Passes[passIdx])
 		} else {
 			r.pass(f, passIdx, &frame.Passes[passIdx])
 		}
 	}
-	for ; copyIdx < len(frame.Copies); copyIdx++ {
-		r.copyOp(f, &frame.Copies[copyIdx])
-	}
-	f.endBlit()
+	before(-1)
 	if frame.Present && len(frame.Passes) > 0 && r.surface != nil && r.layer != 0 {
 		r.present(f)
 	}
@@ -2074,6 +2101,8 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		delete(r.computePipelines, op.ID)
 	case driver.GPUOpReadBuffer:
 		r.readBuffer(f, op)
+	case driver.GPUOpCreateBLAS, driver.GPUOpDestroyBLAS, driver.GPUOpCreateTLAS, driver.GPUOpDestroyTLAS:
+		r.accelResourceOp(op)
 	}
 }
 

@@ -252,6 +252,8 @@ func (r *gpuRender) bindComputeResource(enc objc.ID, s gpuBindingSlot, ge *gpuBi
 		if sm := r.samplers[ge.entry.Sampler]; sm != 0 {
 			Msg(enc, selSetComputeSamplerStateAtIdx, uintptr(sm), uintptr(s.Slot))
 		}
+	case shaderir.BindingAccelerationStructure:
+		r.bindComputeAccel(enc, s.Slot, ge)
 	}
 }
 

@@ -301,7 +301,6 @@ type softTLASInstance struct {
 	desc            GPUTLASInstance
 	worldToObject64 [3][4]float64
 	worldToObject32 [3][4]float32
-	det             float64
 	singular        bool
 	bounds          bvhAABB
 }
@@ -764,7 +763,7 @@ func (d *GPUSoftwareDevice) prepareTLASInstances(raw []GPUTLASInstance) ([]softT
 		if !isFiniteMat3x4(ri.Transform) {
 			return nil, nil, fmt.Errorf("gpu: TLAS instance %d transform contains non-finite value", i)
 		}
-		inv64, inv32, det, singular := invertAffine3x4(ri.Transform)
+		inv64, inv32, _, singular := invertAffine3x4(ri.Transform)
 		box := emptyAABB()
 		if !singular && len(b.nodes) > 0 {
 			box = transformAABB3x4(ri.Transform, b.nodes[0].bounds)
@@ -773,7 +772,6 @@ func (d *GPUSoftwareDevice) prepareTLASInstances(raw []GPUTLASInstance) ([]softT
 			desc:            ri,
 			worldToObject64: inv64,
 			worldToObject32: inv32,
-			det:             det,
 			singular:        singular,
 			bounds:          box,
 		}
@@ -1185,17 +1183,14 @@ func (q *GPURayQuery) testTriangle(tri softBVHTriangle) (GPURayHit, float64, boo
 		return GPURayHit{}, 0, false
 	}
 
-	// det > 0 means CCW winding viewed from the ray origin in object space.
-	// A negative-determinant instance transform flips winding in world space.
-	isCCW := det > 0
-	if q.curInst.det < 0 {
-		isCCW = !isCCW
-	}
-	var frontFace bool
+	// Facing is the object space's, as DXR, Vulkan and Metal define it: by
+	// default a triangle is front-facing where its vertices run clockwise
+	// seen from the ray's origin in a left-handed system, so where the ray
+	// meets the side its right-handed normal, (v1-v0)x(v2-v0), points to;
+	// det > 0 there. The instance transform, mirroring or not, leaves it.
+	frontFace := det > 0
 	if instFlags&GPUAccelInstanceTriangleFrontFaceCCW != 0 {
-		frontFace = isCCW
-	} else {
-		frontFace = !isCCW
+		frontFace = !frontFace
 	}
 
 	if instFlags&GPUAccelInstanceTriangleCullDisable == 0 {

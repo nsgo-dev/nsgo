@@ -327,7 +327,6 @@ func TestAccelEndToEndBuildRefitAndTrace(t *testing.T) {
 		Transform:   IdentityTransform(),
 		CustomIndex: 11,
 		Mask:        0x01,
-		Flags:       AccelInstanceTriangleFrontFaceCCW,
 	}
 	inst1 := TLASInstance{
 		BLAS: blas,
@@ -338,7 +337,7 @@ func TestAccelEndToEndBuildRefitAndTrace(t *testing.T) {
 		},
 		CustomIndex: 22,
 		Mask:        0x02,
-		Flags:       AccelInstanceTriangleFrontFaceCCW | AccelInstanceForceNonOpaque,
+		Flags:       AccelInstanceForceNonOpaque,
 	}
 	if err := frame.BuildTLAS(tlas, []TLASInstance{inst0, inst1}); err != nil {
 		t.Fatalf("frame.BuildTLAS: %v", err)

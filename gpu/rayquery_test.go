@@ -181,6 +181,8 @@ func newRayScene(t testing.TB, ct computeTarget, rays []float32, raysU []uint32)
 		{BLAS: sc.quad, Transform: translate(0.5, math.Pi/2, 3, 0, 6), CustomIndex: 11, Mask: 0x02, Flags: gpu.AccelInstanceTriangleCullDisable},
 		{BLAS: sc.mixed, Transform: translate(1, 0, -3, 0, 4), CustomIndex: 0xABCDEF, Mask: 0x04},
 		{BLAS: sc.quad, Transform: translate(1.5, 0.3, 0, 3, 8), CustomIndex: 3, Mask: 0x01, Flags: gpu.AccelInstanceTriangleFrontFaceCCW},
+		// Mirrored in x: a transform of negative determinant, which leaves facing as the object space has it.
+		{BLAS: sc.quad, Transform: [3][4]float32{{-0.7, 0, 0, 3}, {0, 0.7, 0, 3.2}, {0, 0, 0.7, 7}}, CustomIndex: 5, Mask: 0x02},
 	}
 	sc.tlas, err = dev.CreateTLAS(nil, gpu.TLASDesc{Label: "scene", Flags: gpu.AccelBuildAllowUpdate, MaxInstances: uint32(len(sc.instances))})
 	if err != nil {
@@ -336,7 +338,7 @@ func checkRaySceneHits(t *testing.T, hits []queryHit, ints []uint32) {
 			counts[h.custom]++
 		}
 	}
-	for _, custom := range []uint32{7, 11, 0xABCDEF, 3} {
+	for _, custom := range []uint32{7, 11, 0xABCDEF, 3, 5} {
 		if counts[custom] == 0 {
 			t.Errorf("no ray hit the instance of custom index %#x; hits per instance: %v", custom, counts)
 		}
@@ -361,7 +363,9 @@ func checkRaySceneHits(t *testing.T, hits []queryHit, ints []uint32) {
 
 func compareRayHits(t *testing.T, name string, got, want []queryHit, ints []uint32) {
 	t.Helper()
-	near := func(a, b, tol float32) bool { return math.Abs(float64(a-b)) <= float64(tol)*max(1, math.Abs(float64(b))) }
+	near := func(a, b, tol float32) bool {
+		return math.Abs(float64(a-b)) <= float64(tol)*max(1, math.Abs(float64(b)))
+	}
 	bad := 0
 	for i := range want {
 		g, w := got[i], want[i]

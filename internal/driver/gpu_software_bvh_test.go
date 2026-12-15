@@ -346,15 +346,15 @@ func TestSoftwareBVHRefitBLASAndTLASWithCopyOrdering(t *testing.T) {
 
 func TestSoftwareBVHTransformsMasksCullingAndAnyHit(t *testing.T) {
 	dev := NewGPUSoftwareDevice(8, 8, GPUViewConfig{})
-	// Single CCW triangle (viewed from +Z) in XY plane: (0,0,0), (2,0,0), (0,2,0).
+	// Single triangle in the XY plane, (0,0,0), (2,0,0), (0,2,0), whose normal (v1-v0)x(v2-v0) points to +Z: front-facing from +Z by default.
 	verts := packFloat32s(
 		0, 0, 0,
 		2, 0, 0,
 		0, 2, 0,
 	)
-	// Instance 0: at z=0, mask 0x01, FrontFaceCCW, non-opaque.
+	// Instance 0: at z=0, mask 0x01, non-opaque.
 	// Instance 1: at z=-2, scale 2x + rotate 90deg around Z (non-trivial affine), mask 0x02, ForceOpaque.
-	// Instance 2: at z=-4, mirrored X (-1,1,1) + translate (2,0,-4), mask 0x04, FrontFaceCCW (mirror flips CCW->CW!).
+	// Instance 2: at z=-4, mirrored X (-1,1,1) + translate (2,0,-4), mask 0x04, FrontFaceCCW; facing is the object space's, so the mirror leaves it.
 	rotScale := [3][4]float32{
 		{0, -2, 0, 2},
 		{2, 0, 0, 0},
@@ -378,7 +378,7 @@ func TestSoftwareBVHTransformsMasksCullingAndAnyHit(t *testing.T) {
 		AccelOps: []GPUAccelOp{
 			{Kind: GPUAccelBuildBLAS, ID: 10},
 			{Kind: GPUAccelBuildTLAS, ID: 20, Instances: []GPUTLASInstance{
-				{BLAS: 10, Transform: identityMat3x4(), CustomIndex: 100, Mask: 0x01, Flags: GPUAccelInstanceTriangleFrontFaceCCW},
+				{BLAS: 10, Transform: identityMat3x4(), CustomIndex: 100, Mask: 0x01},
 				{BLAS: 10, Transform: rotScale, CustomIndex: 200, Mask: 0x02, Flags: GPUAccelInstanceForceOpaque | GPUAccelInstanceTriangleCullDisable},
 				{BLAS: 10, Transform: mirrored, CustomIndex: 300, Mask: 0x04, Flags: GPUAccelInstanceTriangleFrontFaceCCW},
 			}},
@@ -403,7 +403,7 @@ func TestSoftwareBVHTransformsMasksCullingAndAnyHit(t *testing.T) {
 		t.Fatalf("barycentrics = %v, want [0.125 0.125]", hit.Barycentrics)
 	}
 
-	// 2. Back-face culling on instance 0 (FrontFaceCCW):
+	// 2. Back-face culling on instance 0:
 	// From +Z looking -Z -> front-facing (kept by CullBackFacing, culled by CullFrontFacing).
 	if hit, ok := dev.TraceRay(20, GPURayDesc{
 		Flags: GPURayFlagCullBackFacing, CullMask: 0x01, TMin: 0.01, TMax: 20,
@@ -433,12 +433,12 @@ func TestSoftwareBVHTransformsMasksCullingAndAnyHit(t *testing.T) {
 		t.Fatal("instance with TriangleCullDisable should ignore ray cull flags")
 	}
 
-	// 4. Negative-determinant mirror (instance 2, FrontFaceCCW): mirror flips CCW->CW so from +Z it is back-facing!
+	// 4. Negative-determinant mirror (instance 2, FrontFaceCCW): facing stays the object space's, where FrontFaceCCW makes the +Z side the back.
 	if _, ok := dev.TraceRay(20, GPURayDesc{
 		Flags: GPURayFlagCullBackFacing, CullMask: 0x04, TMin: 0.01, TMax: 20,
 		Origin: [3]float32{1.5, 0.5, 5}, Direction: [3]float32{0, 0, -1},
 	}, nil); ok {
-		t.Fatal("mirrored instance should flip winding to back-facing and be culled by CullBackFacing")
+		t.Fatal("mirrored FrontFaceCCW instance should be back-facing from +Z and culled by CullBackFacing")
 	}
 	if hit, ok := dev.TraceRay(20, GPURayDesc{
 		Flags: GPURayFlagCullFrontFacing, CullMask: 0x04, TMin: 0.01, TMax: 20,
