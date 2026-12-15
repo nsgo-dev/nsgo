@@ -690,6 +690,21 @@ func (w *window) syncCanTarget(v *view) {
 	gtkWidgetSetCanTarget(v.widget, boolInt(target))
 }
 
+// syncPickClip makes GTK's pick skip the children of a view that clips them
+// (Clip or a scroll) where the point is outside the view, so a child scrolled
+// out of sight does not take the pointer from what is visible there. A
+// box-none view's contains is always false, so it cannot clip GTK's pick.
+func (w *window) syncPickClip(v *view) {
+	if v.widget == 0 {
+		return
+	}
+	overflow := int32(gtkOverflowVisible)
+	if (v.viewStyle().Clip || v.kind == driver.KindScroll) && !v.passWidget {
+		overflow = gtkOverflowHidden
+	}
+	gtkWidgetSetOverflow(v.widget, overflow)
+}
+
 // allocateSurface reports the size GTK gave the surface and places the
 // root view in it.
 func (w *window) allocateSurface(width, height int32) {

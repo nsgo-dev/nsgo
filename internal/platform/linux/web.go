@@ -310,6 +310,7 @@ const (
 	webkitNetworkProxyDefault = 0   // WEBKIT_NETWORK_PROXY_MODE_DEFAULT
 	webkitNetworkProxyNoProxy = 1   // WEBKIT_NETWORK_PROXY_MODE_NO_PROXY
 	webkitNetworkProxyCustom  = 2   // WEBKIT_NETWORK_PROXY_MODE_CUSTOM
+	gtkOverflowVisible        = 0
 	gtkOverflowHidden         = 1
 )
 
