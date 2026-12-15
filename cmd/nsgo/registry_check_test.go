@@ -1400,6 +1400,8 @@ func TestRegistryCheckValidLibrary(t *testing.T) {
 
 	validNatives := `version: 2
 libraries:
+  macos_arm64: []
+  windows_x64: []
   linux_x64:
     - name: libchart.so.1
       url: https://example.com/libchart.so.1
