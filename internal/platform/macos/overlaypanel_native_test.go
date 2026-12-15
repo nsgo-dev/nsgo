@@ -447,26 +447,52 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 		return nil
 	}
 
-	if !pump(func() bool { return ev.s.overlayAreaSent && find("trigger") != nil }) {
-		t.Fatal("overlay area was not sent")
-	}
-
-	// Open the plain overlay by clicking the trigger (opens on mouseUp when clicking() is false).
-	ts := &testSurface{s: ev.s, fixed: true}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = ts.Press(driver.Point{X: 40, Y: 165}, 0, driver.Modifiers{})
-	}()
 	if !pump(func() bool {
-		select {
-		case <-done:
-			return find("plain-menu") != nil && overlayPanelOf(find("plain-menu")) != nil
-		default:
+		if !ev.s.overlayAreaSent {
 			return false
 		}
+		tr := find("trigger")
+		if tr == nil {
+			return false
+		}
+		f := tr.nativeFrame()
+		return f.Size.Width > 0 && f.Size.Height > 0
 	}) {
-		t.Fatal("plain overlay panel did not open on trigger press")
+		t.Fatal("overlay area or trigger frame was not ready")
+	}
+
+	// Open the plain overlay by clicking the trigger through NSWindow directly
+	// so the test does not depend on WindowServer translating posted mouse
+	// events (which shifts coordinates on headless runners without a window
+	// session, #2771). The overlay opens on mouseUp when clicking() is false.
+	trigger := find("trigger")
+	tb := objc.Send[apple.CGRect](trigger.native, selBounds)
+	winPt := objc.Send[apple.CGPoint](trigger.native, sel("convertPoint:toView:"),
+		apple.CGPoint{X: tb.Origin.X + tb.Size.Width/2, Y: tb.Origin.Y + tb.Size.Height/2}, objc.ID(0))
+	if got := ev.s.hitTestAt(winPt, false); got != trigger.native {
+		t.Fatalf("trigger hitTest at %v = %#x, want trigger %#x", winPt, got, trigger.native)
+	}
+	winNum := objc.Send[int](window, sel("windowNumber"))
+	nsEvent := objc.ID(apple.Class("NSEvent"))
+	makeMouse := func(kind uint) objc.ID {
+		e := nsEvent.Send(
+			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			kind, winPt, uint(0), uptime(), winNum, objc.ID(0), 1, 1, float32(1))
+		rememberTestInput(e)
+		return e
+	}
+	if down := ev.s.filter(makeMouse(evLeftDown)); down != 0 {
+		window.Send(sel("sendEvent:"), down)
+	}
+	if up := ev.s.filter(makeMouse(evLeftUp)); up != 0 {
+		window.Send(sel("sendEvent:"), up)
+	}
+	if !pump(func() bool {
+		return find("plain-menu") != nil && overlayPanelOf(find("plain-menu")) != nil
+	}) {
+		menu := find("plain-menu")
+		t.Fatalf("plain overlay panel did not open on trigger press (menu=%v, panel=%v, overlayAreaSent=%v)",
+			menu != nil, menu != nil && overlayPanelOf(menu) != nil, ev.s.overlayAreaSent)
 	}
 	drain(50 * time.Millisecond)
 
