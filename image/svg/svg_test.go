@@ -125,8 +125,16 @@ func TestRasterizeRejectsUnsupportedFeatures(t *testing.T) {
 		{`<g style="mask:url(#a)"/>`, "mask"},
 		{`<style>.dash { stroke-dasharray:1,2 }</style><path class="dash"/>`, "stroke-dasharray"},
 		{`<style>g > path {fill:red}</style>`, "selector"},
+		{`<style>/* unterminated</style>`, "comment"},
+		{`<style>.a { fill: red</style>`, "CSS rule"},
+		{`<style>.a { fill: red !IMPORTANT }</style>`, "!important"},
+		{`<path style="fill:red !IMPORTANT"/>`, "style"},
 		{`<path fill="var(--brand)"/>`, "var("},
 		{`<clipPath clipPathUnits="objectBoundingBox"/>`, "clipPathUnits"},
+		{`<clipPath id="c"><g><rect width="4" height="4"/></g></clipPath>`, "clipPath"},
+		{`<defs><g id="g"><rect width="4" height="4"/></g></defs><clipPath id="c"><use href="#g"/></clipPath>`, "clipPath"},
+		{`<defs><symbol id="s" transform="scale(2)"><rect width="4" height="4"/></symbol></defs><use href="#s"/>`, "transform"},
+		{`<defs><symbol id="s"><rect width="4" height="4"/></symbol></defs><use href="#s" width="4" height="4"/>`, "width"},
 		{`<use href="other.svg#brand"/>`, "other.svg"},
 		{`<path fill="url(#missing)"/>`, "missing"},
 		{`<svg viewBox="0 0 10 10"/>`, "nested"},
@@ -136,6 +144,12 @@ func TestRasterizeRejectsUnsupportedFeatures(t *testing.T) {
 		if img != nil || err == nil || !strings.Contains(err.Error(), tc.feature) {
 			t.Errorf("%s: got image=%t, error=%v; want error naming %q", tc.body, img != nil, err, tc.feature)
 		}
+	}
+	if _, err := svg.Rasterize([]byte(`<svg id="root" viewBox="0 0 8 8"><use href="#root"/></svg>`), 16, 16); err == nil {
+		t.Errorf("accepted <use> targeting root <svg>")
+	}
+	if _, err := svg.Rasterize([]byte(`<svg viewBox="0 0 8 8"><path d="M0 4H8" stroke="#000" stroke-dasharray="none" stroke-dashoffset="0px"/></svg>`), 16, 16); err != nil {
+		t.Errorf("rejected zero stroke-dashoffset with units: %v", err)
 	}
 }
 

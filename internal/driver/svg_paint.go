@@ -459,6 +459,9 @@ func parseCSSRules(sheets []string, strict bool) ([]cssRule, error) {
 				b.WriteString(s[:i])
 				j := strings.Index(s[i+2:], "*/")
 				if j < 0 {
+					if strict {
+						return nil, fmt.Errorf("svg: unterminated CSS comment")
+					}
 					break
 				}
 				b.WriteByte(' ')
@@ -480,14 +483,20 @@ func parseCSSRules(sheets []string, strict bool) ([]cssRule, error) {
 			}
 			open := strings.IndexByte(s, '{')
 			if open < 0 {
+				if strict {
+					return nil, fmt.Errorf("svg: invalid CSS rule %.40q", s)
+				}
 				break
 			}
 			end := strings.IndexByte(s[open:], '}')
 			if end < 0 {
+				if strict {
+					return nil, fmt.Errorf("svg: unterminated CSS rule %.40q", s)
+				}
 				break
 			}
 			body := s[open+1 : open+end]
-			if strict && strings.Contains(body, "!important") {
+			if strict && strings.Contains(strings.ToLower(body), "!important") {
 				return nil, fmt.Errorf("svg: unsupported CSS !important")
 			}
 			decls := parseCSSDeclarations(body)

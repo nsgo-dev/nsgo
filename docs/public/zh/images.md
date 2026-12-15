@@ -23,6 +23,7 @@ core.Image{
 - 给图片设置尺寸，或在来源中给出尺寸：都没有时它是 0×0。
 - GIF 和 WebP 动画会播放；SVG 在任何尺寸下都清晰。
 - `core.RasterizeSVG` 用纯 Go 在任意 goroutine 上把 SVG 文档按固定尺寸（单边不超过 8192、总像素不超过 16 Mi，忽略 `<text>`）栅格化为预乘 RGBA 像素，按 `preserveAspectRatio` 缩放居中，可交给 `core.ImageSource.Pixels` 显示。
+- 如果要[从 SVG 生成 PNG 应用图标](building/configuration.md#从-svg-生成图标)，用 `image/svg.Rasterize` 直接传入 SVG 字节，它会把 `<text>` 等不支持的特性作为错误报告，而不是静默略过。
 
 ## 资源
 

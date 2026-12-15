@@ -42,6 +42,9 @@ func (p *svgParser) checkAsset(n *svgNode) error {
 		if c.name == "svg" {
 			return fmt.Errorf("svg: unsupported nested <svg> viewport")
 		}
+		if n.name == "clipPath" && !p.assetClipChild(c) {
+			return fmt.Errorf("svg: unsupported <%s> inside <clipPath>", c.name)
+		}
 		if err := p.checkAsset(c); err != nil {
 			return err
 		}
@@ -49,19 +52,52 @@ func (p *svgParser) checkAsset(n *svgNode) error {
 	return nil
 }
 
+func (p *svgParser) assetClipChild(c *svgNode) bool {
+	switch c.name {
+	case "title", "desc", "metadata":
+		return true
+	case "use":
+		target := p.ids[svgHref(c.attrs)]
+		return target != nil && assetBasicShape(target.name)
+	default:
+		return assetBasicShape(c.name)
+	}
+}
+
+func assetBasicShape(name string) bool {
+	switch name {
+	case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
+		return true
+	}
+	return false
+}
+
 func (p *svgParser) assetAttribute(n *svgNode, name, value string) bool {
 	switch name {
 	case "xmlns", "version", "id", "class", "role", "focusable", "xml:space", "type":
 		return true
 	case "style":
-		return !strings.Contains(value, "!important")
+		return !strings.Contains(strings.ToLower(value), "!important")
 	case "viewBox", "preserveAspectRatio":
 		return n.name == "svg" || n.name == "marker"
-	case "x", "y", "width", "height", "rx", "ry", "r", "cx", "cy", "x1", "x2", "y1", "y2", "fx", "fy", "fr", "points", "d",
+	case "x", "y", "width", "height":
+		if n.name == "symbol" {
+			return false
+		}
+		if n.name == "use" && (name == "width" || name == "height") {
+			if target := p.ids[svgHref(n.attrs)]; target != nil && target.name == "symbol" {
+				return false
+			}
+		}
+		return !strings.Contains(value, "var(")
+	case "rx", "ry", "r", "cx", "cy", "x1", "x2", "y1", "y2", "fx", "fy", "fr", "points", "d",
 		"opacity", "display", "visibility", "fill-rule", "clip-rule", "fill-opacity", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin",
 		"gradientUnits", "offset", "stop-opacity", "spreadMethod", "refX", "refY", "markerWidth", "markerHeight", "markerUnits", "orient", "overflow":
 		return !strings.Contains(value, "var(")
 	case "transform", "gradientTransform":
+		if n.name == "symbol" {
+			return false
+		}
 		_, ok := parseSVGTransform(value)
 		return ok
 	case "fill", "stroke", "color":
@@ -82,13 +118,16 @@ func (p *svgParser) assetAttribute(n *svgNode, name, value string) bool {
 		case "a":
 			return true // Links do not affect the picture.
 		case "use":
-			return target != nil && (target.name == "symbol" || drawable(target.name))
+			return target != nil && (target.name == "symbol" || (drawable(target.name) && target.name != "svg"))
 		default:
 			return assetGradient(n) && assetGradient(target)
 		}
 	case "clipPathUnits":
 		return value == "userSpaceOnUse"
 	case "clip-path", "marker-start", "marker-mid", "marker-end":
+		if name == "clip-path" && n.name == "symbol" {
+			return false
+		}
 		if value == "none" {
 			return true
 		}
@@ -100,7 +139,8 @@ func (p *svgParser) assetAttribute(n *svgNode, name, value string) bool {
 	case "stroke-dasharray", "mask", "filter":
 		return value == "none"
 	case "stroke-dashoffset":
-		return value == "0"
+		n, err := svgLength(value)
+		return err == nil && n == 0
 	}
 	return strings.HasPrefix(name, "aria-") || strings.HasPrefix(name, "data-")
 }

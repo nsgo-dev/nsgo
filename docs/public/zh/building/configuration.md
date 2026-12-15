@@ -45,6 +45,45 @@ build:
 
 默认会使用 `assets/IconWindows.png`、`assets/AppIconTV.*` 等文件。`dev.icon` 为开发构建设置单独的图标。
 
+### 从 SVG 生成图标
+
+把 `assets/logo.svg` 作为源文件、`icon.png: assets/Icon.png` 作为构建输入。在应用的 `main.go` 中单独一行写上 `//go:generate go run ./cmd/genicon`，并把下面代码保存为 `cmd/genicon/main.go`：
+
+```go
+package main
+
+import (
+	"errors"
+	"image/png"
+	"log"
+	"os"
+
+	"github.com/nsgo-dev/nsgo/image/svg"
+)
+
+func main() {
+	src, err := os.ReadFile("assets/logo.svg")
+	if err != nil {
+		log.Fatal(err)
+	}
+	icon, err := svg.Rasterize(src, 1024, 1024)
+	if err != nil {
+		log.Fatal(err)
+	}
+	f, err := os.Create("assets/Icon.png")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := errors.Join(png.Encode(f, icon), f.Close()); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+在执行 `go tool nsgo build` 之前（包括 CI 中），先在应用目录运行 `go generate .`。把 SVG 和生成器提交进仓库，忽略生成的 `assets/Icon.png`。构建输入依然是 PNG 而非 SVG，各目标尺寸和 iOS 全出血图标按常规方式生成。
+
+正方形图标请使用正方形 `viewBox`。`svg.Rasterize` 按 `preserveAspectRatio`（默认等比居中）适配，留白透明，除非 SVG 自身设置了 `color`，否则 `currentColor` 按黑色绘制。支持路径、基本图形、分组、本地引用、变换、实线描边、渐变、标记、用户空间裁剪路径以及简单 CSS 选择器；文字和虚线描边需先转为路径。图片、遮罩、图案、滤镜和动画等不支持的特性会返回错误。解压后 SVG 上限为 16 MiB，单边不超过 8192 像素，总像素不超过 16,777,216。
+
 ## 启动画面
 
 背景色、居中的 PNG 或两者都有，支持 iOS、Android 12+ 和 Web：
