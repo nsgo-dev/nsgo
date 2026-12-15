@@ -123,6 +123,7 @@ func UpdaterOrigin(origin core.UpdaterOrigin) Option {
 		}
 		managed, store := driver.UpdateManagedFor(origin, action)
 		a.updater.Origin, a.updater.Managed, a.updater.Store = origin, core.UpdaterManaged(managed), store
+		a.updater.AutomaticChecks = a.updater.AutomaticChecks && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage)
 	}
 }
 

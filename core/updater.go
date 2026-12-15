@@ -60,7 +60,7 @@ func updaterState(s driver.UpdaterState) UpdaterState {
 		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin}
 }
 
-// UpdaterOrigin is the core's part of updater.Install.
+// UpdaterOrigin is the core's part of updater.Origin.
 type UpdaterOrigin = driver.UpdateOrigin
 
 // UpdaterOriginKind is the core's part of updater.OriginKind.

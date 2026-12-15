@@ -86,6 +86,9 @@ func verifyLinuxDownloadedPackage(f *os.File, update driver.Update) error {
 		if appimage.Path(exe) == "" {
 			return errors.New("updater: app is not running from an AppImage")
 		}
+		if !updates.LinuxOffers(updateConfig, update.Download) {
+			return errors.New("updater: the update policy does not install this package over this copy")
+		}
 	case updates.LinuxPackageDeb, updates.LinuxPackageArch:
 		if appimage.Path(exe) != "" {
 			return errors.New("updater: AppImage installation cannot install system packages")

@@ -78,8 +78,10 @@ func (in UpdateOrigin) Can(a UpdateAction) bool {
 		return in.Kind == UpdateOriginPackage && in.Package != "" && (in.Manager == "dpkg" || in.Manager == "pacman")
 	case UpdateActionReplace:
 		return in.Kind == UpdateOriginAppImage && in.Writable
-	default:
+	case UpdateActionNone, UpdateActionPage:
 		return true
+	default:
+		return false
 	}
 }
 

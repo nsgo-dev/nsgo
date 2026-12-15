@@ -65,6 +65,8 @@ func TestProbeLinuxOriginAsksThePackageManagers(t *testing.T) {
 		{"no package manager", nil, driver.UpdateOrigin{Kind: driver.UpdateOriginBinary, Path: exe}},
 		{"dpkg fails", map[string]string{"dpkg-query": "exit 2", "pacman": pacmanNoneScript},
 			driver.UpdateOrigin{Path: exe}},
+		{"dpkg fails with exit 1", map[string]string{"dpkg-query": `echo "dpkg-query: error: broken" >&2; exit 1`, "pacman": pacmanNoneScript},
+			driver.UpdateOrigin{Path: exe}},
 		{"pacman fails another way", map[string]string{"pacman": `echo "error: could not open database" >&2; exit 1`},
 			driver.UpdateOrigin{Path: exe}},
 		{"marker unreadable", map[string]string{"dpkg-query": dpkgOwnsScript + "\nexit 2"},
@@ -144,6 +146,55 @@ func TestLinuxOriginOfThePath(t *testing.T) {
 		got, _ := linuxOriginOf("/tmp/.mount_x/usr/bin/hello", filepath.Join(readOnly, "Hello.AppImage"), "")
 		if got.Writable {
 			t.Error("an AppImage in a read-only directory is writable")
+		}
+		// Symlinked AppImages check writability on the target's directory, matching ReplaceAppImage.
+		roTargetDir := filepath.Join(t.TempDir(), "ro-target")
+		if err := os.Mkdir(roTargetDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		roTarget := filepath.Join(roTargetDir, "Hello.AppImage")
+		if err := os.WriteFile(roTarget, []byte("img"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(roTargetDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roTargetDir, 0o755) })
+		linkInWritable := filepath.Join(writable, "link-to-ro.AppImage")
+		if err := os.Symlink(roTarget, linkInWritable); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := linuxOriginOf("/tmp/.mount_x/usr/bin/hello", linkInWritable, ""); got.Writable {
+			t.Error("a symlink in a writable directory targeting a read-only AppImage reported writable")
+		}
+
+		rwTarget := filepath.Join(writable, "real.AppImage")
+		if err := os.WriteFile(rwTarget, []byte("img"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		roLinkDir := filepath.Join(t.TempDir(), "ro-link")
+		if err := os.Mkdir(roLinkDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		linkInReadOnly := filepath.Join(roLinkDir, "link-to-rw.AppImage")
+		if err := os.Symlink(rwTarget, linkInReadOnly); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(roLinkDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roLinkDir, 0o755) })
+		if got, _ := linuxOriginOf("/tmp/.mount_x/usr/bin/hello", linkInReadOnly, ""); !got.Writable {
+			t.Error("a symlink in a read-only directory targeting a writable AppImage reported read-only")
+		}
+
+		writeOnly := filepath.Join(t.TempDir(), "wo")
+		if err := os.Mkdir(writeOnly, 0o200); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(writeOnly, 0o755) })
+		if got, _ := linuxOriginOf("/tmp/.mount_x/usr/bin/hello", filepath.Join(writeOnly, "Hello.AppImage"), ""); got.Writable {
+			t.Error("a write-only directory without search permission reported writable")
 		}
 	}
 }

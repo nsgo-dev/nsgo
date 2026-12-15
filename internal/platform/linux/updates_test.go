@@ -418,6 +418,12 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-9.0.0.AppImage", "9.0.0", wrongIDImg); err == nil {
 		t.Fatal("validly signed mismatched .AppImage app ID was accepted")
 	}
+	// An AppImage whose policy chose the release page refuses downloading an .AppImage.
+	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target}, driver.UpdateActionPage)
+	newImg := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "3.0.0")
+	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.AppImage", "3.0.0", newImg); err == nil {
+		t.Fatal("a page-only AppImage downloaded an .AppImage")
+	}
 }
 
 func TestInstallUpdateRunsHardenedPkexecFailsClosedOnSwapAndReplacesAppImage(t *testing.T) {

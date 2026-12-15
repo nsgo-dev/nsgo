@@ -52,8 +52,14 @@ func linuxOriginOf(exe, appImage, sandbox string) (in driver.UpdateOrigin, known
 	return in, false
 }
 
-// dirWritable reports whether this process may create and rename files in the directory holding path, as replacing it in place does.
+// dirWritable reports whether this process may create and rename files in the directory holding path (or its symlink target, which ReplaceAppImage replaces in place).
 func dirWritable(path string) bool {
-	const wOK = 2
-	return path != "" && syscall.Access(filepath.Dir(path), wOK) == nil
+	if path == "" {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	const wxOK = 3 // W_OK | X_OK
+	return syscall.Access(filepath.Dir(path), wxOK) == nil
 }

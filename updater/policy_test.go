@@ -94,6 +94,7 @@ func TestUpdatePolicyChoosesEachAction(t *testing.T) {
 		{"a package Nix cannot take", nixBuild, updater.ActionPackage, updater.ManagedPage, ""},
 		{"a read-only AppImage", readOnlyImg, updater.ActionReplace, updater.ManagedPage, ""},
 		{"a binary cannot be replaced", binary, updater.ActionReplace, updater.ManagedPage, ""},
+		{"an unknown action falls back to the page", markedDeb, updater.Action(99), updater.ManagedPage, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var asked []updater.Origin

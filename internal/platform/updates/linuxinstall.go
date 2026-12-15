@@ -121,11 +121,11 @@ func exitCode(err error) int {
 	return -1
 }
 
-// dpkgOwner asks dpkg-query --search, which exits 1 for a path no package owns.
+// dpkgOwner asks dpkg-query --search, which exits 1 with "no path found" for a path no package owns.
 func dpkgOwner(ctx context.Context, exe string) (string, bool, error) {
-	out, _, err := query(ctx, "dpkg-query", "--search", dpkgPattern.Replace(exe))
+	out, stderr, err := query(ctx, "dpkg-query", "--search", dpkgPattern.Replace(exe))
 	if err != nil {
-		if exitCode(err) == 1 {
+		if exitCode(err) == 1 && strings.Contains(stderr, "no path found") {
 			return "", false, nil
 		}
 		return "", false, fmt.Errorf("updater: dpkg-query --search: %w", err)
