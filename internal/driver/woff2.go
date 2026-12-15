@@ -26,7 +26,7 @@ var woff2Tags = [...]string{
 type woff2Stream []byte
 
 func (s *woff2Stream) take(n int) []byte {
-	if n > len(*s) {
+	if n < 0 || n > len(*s) {
 		return nil
 	}
 	p := (*s)[:n]
@@ -76,6 +76,9 @@ func decodeWOFF2(data []byte) ([]byte, error) {
 	count := int(be.Uint16(data[12:]))
 	if uint64(be.Uint32(data[8:])) != uint64(len(data)) || count == 0 || count > maxWOFFTables {
 		return nil, errors.New("woff2: invalid file length or table count")
+	}
+	if be.Uint16(data[14:]) != 0 {
+		return nil, errors.New("woff2: non-zero reserved header field")
 	}
 	// totalSfntSize and the original glyf length are not exact after
 	// reconstruction. Bound both the declared and actual sizes independently.
@@ -137,23 +140,21 @@ func decodeWOFF2(data []byte) ([]byte, error) {
 	if !woff2Trailer(data, len(data)-len(s)) {
 		return nil, errors.New("woff2: invalid padding, metadata or private data bounds")
 	}
-	// Read at most one extra byte. Require a real end of stream even when
-	// the last output byte arrived before a truncated/corrupt Brotli trailer.
+	// Read at most one extra byte without pre-allocating up to 64 MiB from
+	// an untrusted header. Require a real end of stream even when the last
+	// output byte arrived before a truncated/corrupt Brotli trailer.
 	r := brotli.NewReader(bytes.NewReader(src))
-	block := make(woff2Stream, decodedSize+1)
-	for n := 0; ; {
-		m, err := r.Read(block[n:])
-		n += m
-		if n > decodedSize {
-			return nil, errors.New("woff2: Brotli stream exceeds declared size")
-		}
-		if err == io.EOF && n == decodedSize {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("woff2: invalid Brotli stream at byte %d of %d: %w", n, decodedSize, err)
-		}
+	raw, err := io.ReadAll(io.LimitReader(r, int64(decodedSize)+1))
+	if err != nil {
+		return nil, fmt.Errorf("woff2: invalid Brotli stream at byte %d of %d: %w", len(raw), decodedSize, err)
 	}
+	if len(raw) > decodedSize {
+		return nil, errors.New("woff2: Brotli stream exceeds declared size")
+	}
+	if len(raw) < decodedSize {
+		return nil, fmt.Errorf("woff2: Brotli stream truncated at byte %d of %d", len(raw), decodedSize)
+	}
+	block := woff2Stream(raw)
 	for i := range dir {
 		dir[i].src = block.take(dir[i].size)
 	}
@@ -210,17 +211,23 @@ func buildWOFF2Font(flavor uint32, dir []woff2Table, tables map[string]*woff2Tab
 		if loca == nil || glyf.transformed != loca.transformed || format > 1 || loca.length != (glyphs+1)*(2<<format) {
 			return nil, errors.New("woff2: inconsistent glyf/loca pair")
 		}
-	} else if loca != nil || hmtx.transformed || tables["CFF "] == nil && tables["CFF2"] == nil {
+	} else if loca != nil || hmtx.transformed ||
+		tables["CFF "] == nil && tables["CFF2"] == nil &&
+			tables["CBDT"] == nil && tables["sbix"] == nil && tables["EBDT"] == nil && tables["SVG "] == nil {
 		return nil, errors.New("woff2: missing glyph outlines")
 	}
 
 	// Place transformed glyf last: its final size depends on how point flags
 	// are packed. Keep offsets, not pointers into out, across any growth.
 	fixed := size
+	capacity := size
 	if glyf != nil && glyf.transformed {
 		fixed -= (glyf.length + 3) &^ 3
+		// Avoid pre-allocating up to 64 MiB from an untrusted origLength before
+		// reconstructGlyf validates and expands the transformed stream.
+		capacity = fixed + min((glyf.length+3)&^3, 4*len(glyf.src)+4096)
 	}
-	out := make([]byte, fixed, size)
+	out := make([]byte, fixed, capacity)
 	off := sfntHeaderSize + len(dir)*sfntDirEntrySize
 	for i := range dir {
 		t := &dir[i]

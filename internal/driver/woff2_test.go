@@ -186,6 +186,7 @@ func TestWOFF2RejectsMalformed(t *testing.T) {
 	for name, change := range map[string]func([]byte){
 		"collection":        func(p []byte) { copy(p[4:], "ttcf") },
 		"table count":       func(p []byte) { be.PutUint16(p[12:], maxWOFFTables+1) },
+		"nonzero reserved":  func(p []byte) { be.PutUint16(p[14:], 1) },
 		"oversized SFNT":    func(p []byte) { be.PutUint32(p[16:], maxWOFFDecodedSize+1) },
 		"compressed size":   func(p []byte) { be.PutUint32(p[20:], 0xffffffff) },
 		"metadata overlap":  func(p []byte) { be.PutUint32(p[28:], 52); be.PutUint32(p[32:], 5); be.PutUint32(p[36:], 9) },
@@ -221,5 +222,58 @@ func TestWOFF2RejectsMalformed(t *testing.T) {
 		p := bytes.Clone(block)
 		change(p)
 		reject(name, woff2TestPack(t, font[:72], p))
+	}
+}
+
+func TestWOFF2OpenTypeCFF(t *testing.T) {
+	ttf := woff2Fixture(t, "ttf")
+	cff := []byte{1, 0, 4, 1, 0, 0, 0, 0}
+	entries := []struct {
+		idx  byte
+		data []byte
+	}{
+		{0, woff2TestTable(ttf, "cmap")},
+		{1, woff2TestTable(ttf, "head")},
+		{2, woff2TestTable(ttf, "hhea")},
+		{3, woff2TestTable(ttf, "hmtx")},
+		{4, woff2TestTable(ttf, "maxp")},
+		{5, woff2TestTable(ttf, "name")},
+		{13, cff}, // CFF
+	}
+	header := make([]byte, 48)
+	copy(header[0:4], "wOF2")
+	copy(header[4:8], "OTTO")
+	binary.BigEndian.PutUint16(header[12:14], uint16(len(entries)))
+	sfntSize := sfntHeaderSize + len(entries)*sfntDirEntrySize
+	var block []byte
+	for _, e := range entries {
+		header = append(header, e.idx)
+		n := len(e.data)
+		if n >= 128 {
+			header = append(header, byte(0x80|(n>>7)), byte(n&0x7f))
+		} else {
+			header = append(header, byte(n))
+		}
+		sfntSize += (n + 3) &^ 3
+		block = append(block, e.data...)
+	}
+	binary.BigEndian.PutUint32(header[16:20], uint32(sfntSize))
+	woff2 := woff2TestPack(t, header, block)
+
+	decoded, err := NormalizeFontData(woff2)
+	if err != nil {
+		t.Fatalf("NormalizeFontData(OTTO WOFF2): %v", err)
+	}
+	if string(decoded[:4]) != "OTTO" {
+		t.Fatalf("flavor = %q, want OTTO", decoded[:4])
+	}
+	if got := sfntTableChecksum(decoded, false); got != sfntChecksumMagic {
+		t.Fatalf("SFNT checksum = %#x", got)
+	}
+	if !bytes.Equal(woff2TestTable(decoded, "CFF "), cff) {
+		t.Fatal("CFF table bytes differ")
+	}
+	if !slices.Equal(FontRegisteredFamilies(woff2), []string{"NSGo Signal"}) {
+		t.Fatalf("families = %v, want [NSGo Signal]", FontRegisteredFamilies(woff2))
 	}
 }
