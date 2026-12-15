@@ -58,8 +58,10 @@ Ship fonts under `resources/` and register them at start, or register bytes late
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, WOFF 1.0 or WOFF2
 ```
+
+Use the returned names in `Style.FontFamily`. NSGo reads them from the font, not its filename. WOFF2 takes a single face, not a collection. The compressed font stream, decompressed tables and reconstructed font are each limited to 64 MiB. An invalid stream returns an error without replacing registered faces. On the web, text refreshes when the browser finishes loading the face.
 
 `Language` sets a text's language, which picks regional character forms, such as Japanese kanji:
 

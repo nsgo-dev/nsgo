@@ -57,8 +57,10 @@ Livrez les polices sous `resources/` et enregistrez-les au démarrage, ou enregi
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // une fonte TrueType, OpenType, collection ou WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, WOFF 1.0 ou WOFF2
 ```
+
+Les noms renvoyés pour `Style.FontFamily` proviennent de la fonte, pas du nom du fichier. WOFF2 accepte une seule fonte, pas les collections. Le flux compressé, les tables décompressées et la fonte reconstituée sont chacun limités à 64 Mio. Un flux invalide renvoie une erreur sans remplacer les fontes enregistrées. Sur le web, le texte est actualisé dès que le navigateur a chargé la fonte.
 
 `Language` fixe la langue d'un texte, ce qui choisit les formes régionales des caractères, comme les kanji japonais :
 

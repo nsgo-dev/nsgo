@@ -370,8 +370,8 @@ func CheckLinkURL(u string, extra ...string) error {
 	return driver.CheckLinkURL(u, all...)
 }
 
-// RegisterFont registers the font file data (TrueType, OpenType, a collection
-// or WOFF 1.0) with the platform and returns the unique registered family names
+// RegisterFont registers the font file data (TrueType, OpenType, a collection,
+// WOFF 1.0 or single-face WOFF2) and returns the unique registered family names
 // in a form usable directly in Style.FontFamily. Text prepared from then on
 // finds those families, as nsgo.Fonts' are, and existing text views and
 // canvases refresh once the font is available. When the file's family names can
@@ -389,14 +389,12 @@ func (cx *Scope) RegisterFont(data []byte) ([]string, error) {
 	if len(data) == 0 {
 		return nil, errors.New("core: empty font data")
 	}
-	if driver.IsWOFF1(data) {
+	if driver.IsWOFF(data) {
 		var err error
-		data, err = driver.DecodeWOFF(data)
+		data, err = driver.NormalizeFontData(data)
 		if err != nil {
 			return nil, err
 		}
-	} else if driver.IsWOFF2(data) {
-		return nil, errors.New("core: WOFF2 fonts are not supported")
 	}
 	fr, ok := t.text.(driver.FontRegistrar)
 	if !ok {

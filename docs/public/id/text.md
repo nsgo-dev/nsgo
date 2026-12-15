@@ -57,8 +57,10 @@ Sertakan font di `resources/` dan daftarkan saat mulai, atau daftarkan byte nant
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, koleksi, WOFF 1.0 atau WOFF2
 ```
+
+Nama untuk `Style.FontFamily` dibaca dari isi fon, bukan nama berkas. WOFF2 hanya mendukung satu fon, bukan koleksi. Aliran data terkompresi, tabel setelah dekompresi, dan fon hasil rekonstruksi masing-masing dibatasi hingga 64 MiB. Aliran yang tidak valid mengembalikan galat tanpa mengganti fon yang telah terdaftar. Di web, teks diperbarui setelah peramban selesai memuat fon.
 
 `Language` mengatur bahasa teks, yang memilih bentuk karakter regional, seperti kanji Jepang:
 

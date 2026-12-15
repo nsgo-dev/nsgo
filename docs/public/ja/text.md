@@ -57,8 +57,10 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType、OpenType、コレクション、または WOFF 1.0 フォント
+families, err := cx.RegisterFont(data) // TrueType、OpenType、コレクション、WOFF 1.0、WOFF2
 ```
+
+返された名前は `Style.FontFamily` にそのまま指定できます。名前はファイル名ではなくフォントの内容から読み取ります。WOFF2 は単一のフォントのみ対応し、コレクションは対象外です。圧縮ストリーム、展開後のテーブル、復元後のフォントの上限はそれぞれ 64 MiB です。不正なストリームではエラーを返し、登録済みのフォントは置き換えません。Web ではブラウザーがフォントを読み込むとテキストが更新されます。
 
 `Language` はテキストの言語を設定し、日本語の漢字のような地域ごとの字形を選びます。
 

@@ -1,6 +1,6 @@
 // Package fontfile reads what the backends need to register an app's
 // font files: the family, weight and slant of each face in a TrueType,
-// OpenType, collection or WOFF 1.0 file, from its name and OS/2 tables.
+// OpenType, collection, WOFF 1.0 or WOFF2 file, from its name and OS/2 tables.
 // Backends whose systems read font files themselves (CoreText, DirectWrite,
 // fontconfig) need none of it; the web's FontFace and Android's Typeface
 // take the family from the app.
@@ -24,7 +24,7 @@ type Face struct {
 	Italic bool
 }
 
-// Describe returns the faces of a font file (TTF, OTF, TTC/OTC, or WOFF 1.0).
+// Describe returns the faces of a font file (TTF, OTF, TTC/OTC, WOFF 1.0 or WOFF2).
 func Describe(data []byte) ([]Face, error) {
 	sfnt, err := driver.NormalizeFontData(data)
 	if err != nil {

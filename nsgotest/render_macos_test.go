@@ -450,6 +450,74 @@ func buildTestTTC(faces ...[]byte) []byte {
 	return out
 }
 
+func TestWindowlessRegisterFontWOFF2(t *testing.T) {
+	requireWindowlessHost(t)
+	woff, err := os.ReadFile("../internal/platform/web/testdata/a17.woff2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ttf, err := os.ReadFile("../internal/platform/web/testdata/a17.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the reference under a separate name: loading the TTF first under
+	// the same name would hide a failed WOFF2 registration in native caches.
+	const family, reference = "NSGo Signal", "NSGo Signal Reference"
+	ttf = cloneTestTTFWithFamily(t, ttf, reference)
+	var scope *core.Scope
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.Text{Content: "\ue519\ue51a", Style: core.Style{FontFamily: family}}
+	}, TextEngine(PlatformTextEngine()))
+	register := func(data []byte, want string) {
+		t.Helper()
+		var names []string
+		var err error
+		app.Post(func() { names, err = scope.RegisterFont(data) })
+		app.Settle()
+		if want == "" {
+			if err == nil || len(names) != 0 {
+				t.Fatalf("bad WOFF2 registered: %v, %v", names, err)
+			}
+		} else if err != nil || !reflect.DeepEqual(names, []string{want}) {
+			t.Fatalf("RegisterFont = (%v, %v), want [%s]", names, err, want)
+		}
+	}
+	render := func(name string) ([]byte, core.TextMetrics) {
+		t.Helper()
+		const glyphs = "\ue519\ue51a"
+		d := core.NewDrawing(PlatformTextEngine())
+		f := core.Font{Family: name, Size: 48}
+		d.SetFillColor(core.RGB(0)).FillText(glyphs, 4, 46, f)
+		img, err := Render(d, core.Size{Width: 120, Height: 64}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img.Pix, d.TextMetrics(glyphs, f)
+	}
+	before, _ := render(family)
+	register(woff, family)
+	got, metrics := render(family)
+	if bytes.Equal(before, got) {
+		t.Fatal("WOFF2 did not replace the fallback glyphs")
+	}
+	register(ttf, reference)
+	want, wantMetrics := render(reference)
+	if !bytes.Equal(got, want) || metrics != wantMetrics {
+		t.Fatalf("WOFF2 pixels or metrics differ from TTF: %+v vs %+v", metrics, wantMetrics)
+	}
+	register(woff[:len(woff)-5], "")
+	corrupt := bytes.Clone(woff)
+	binary.BigEndian.PutUint32(corrupt[16:], 0xffffffff)
+	register(corrupt, "")
+	corrupt = bytes.Clone(woff)
+	clear(corrupt[len(corrupt)/2:])
+	register(corrupt, "")
+	if still, m := render(family); !bytes.Equal(still, want) || m != wantMetrics {
+		t.Fatal("invalid WOFF2 replaced the working face")
+	}
+}
+
 func TestWindowlessRegisterFontWOFFAndFamilyParity(t *testing.T) {
 	requireWindowlessHost(t)
 	baseTTF, err := os.ReadFile("../examples/gallery/resources/fonts/Go-Smallcaps.ttf")

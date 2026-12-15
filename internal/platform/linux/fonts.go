@@ -57,7 +57,7 @@ func registerFonts(paths []string) {
 	addAll := func() {
 		for _, p := range paths {
 			file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(p))
-			if raw, err := os.ReadFile(file); err == nil && driver.IsWOFF1(raw) {
+			if raw, err := os.ReadFile(file); err == nil && driver.IsWOFF(raw) {
 				cached, err := writeFontCacheFile(raw)
 				if err != nil {
 					logging.Errorf("nsgo: font %s: %v", p, err)
@@ -79,7 +79,7 @@ func registerFonts(paths []string) {
 	headlessPangoMu.Unlock()
 }
 
-// writeFontCacheFile validates and normalizes font bytes (decoding WOFF 1.0 to
+// writeFontCacheFile validates and normalizes font bytes (decoding WOFF to
 // SFNT) and writes them to a content-addressed file in the user's cache
 // directory so fontconfig can load them by path without touching C libraries.
 func writeFontCacheFile(data []byte) (string, error) {

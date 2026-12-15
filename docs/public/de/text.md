@@ -57,8 +57,10 @@ Liefere Schriften unter `resources/` aus und registriere sie beim Start, oder re
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, Sammlung, WOFF 1.0 oder WOFF2
 ```
+
+Die zurückgegebenen Namen für `Style.FontFamily` stammen aus der Schrift, nicht aus dem Dateinamen. WOFF2 unterstützt einzelne Schnitte, keine Sammlungen. Der komprimierte Datenstrom, die entpackten Tabellen und die rekonstruierte Schrift dürfen jeweils höchstens 64 MiB groß sein. Fehlerhafte Datenströme führen zu einem Fehler, ohne registrierte Schriften zu ersetzen. Im Web wird der Text aktualisiert, sobald der Browser die Schrift geladen hat.
 
 `Language` setzt die Sprache eines Textes, was regionale Zeichenformen wählt, etwa japanische Kanji:
 

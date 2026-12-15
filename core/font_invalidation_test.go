@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -471,6 +472,38 @@ func TestRegisterFontHeadlessApproxEngine(t *testing.T) {
 	}
 	if _, err := scope.RegisterFont(woff[:30]); err == nil {
 		t.Fatal("headless RegisterFont accepted truncated WOFF")
+	}
+}
+
+func TestRegisterFontWOFF2Headless(t *testing.T) {
+	var scope *Scope
+	h := newHost(t, Size{Width: 200, Height: 100}, nil)
+	h.tree.Mount(func(cx *Scope) Node {
+		scope = cx
+		return Text{Content: "hello"}
+	})
+	h.commit()
+
+	var want []string
+	for _, ext := range []string{"ttf", "woff2"} {
+		data, err := os.ReadFile("../internal/platform/web/testdata/a17." + ext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := scope.RegisterFont(data)
+		if err != nil || !reflect.DeepEqual(names, []string{"NSGo Signal"}) {
+			t.Fatalf("RegisterFont(%s) = (%v, %v)", ext, names, err)
+		}
+		if ext == "ttf" {
+			want = names
+			continue
+		}
+		if got, err := scope.RegisterFont(data[:len(data)-5]); err == nil || len(got) != 0 {
+			t.Fatalf("truncated WOFF2 returned %v, %v", got, err)
+		}
+		if got, err := scope.RegisterFont(data); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("repeat WOFF2 registration returned %v, %v; want %v", got, err, want)
+		}
 	}
 }
 

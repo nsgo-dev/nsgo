@@ -57,8 +57,10 @@ Kèm phông chữ trong `resources/` và đăng ký khi khởi động, hoặc �
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, bộ sưu tập, WOFF 1.0 hoặc WOFF2
 ```
+
+Tên trả về cho `Style.FontFamily` được đọc từ nội dung phông chữ chứ không phải tên tệp. WOFF2 chỉ hỗ trợ một phông chữ, không hỗ trợ bộ sưu tập. Luồng nén, các bảng sau khi giải nén và phông chữ được khôi phục đều có giới hạn riêng là 64 MiB. Luồng không hợp lệ sẽ trả về lỗi mà không thay thế phông chữ đã đăng ký. Trên web, văn bản được cập nhật khi trình duyệt tải xong phông chữ.
 
 `Language` đặt ngôn ngữ của văn bản, giúp chọn dạng ký tự theo vùng, như kanji tiếng Nhật:
 

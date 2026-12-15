@@ -80,7 +80,7 @@ func FontFamilies(value string) []Family {
 }
 
 // FontDataFamilies extracts the distinct family names (name IDs 1 and 16)
-// declared in a TrueType, OpenType, TrueType Collection, or WOFF 1.0 font file.
+// declared in a TrueType, OpenType, collection, WOFF 1.0 or WOFF2 font file.
 // It returns nil when data is not a recognized valid font file or declares no
 // family names, signaling callers to fall back to full font invalidation.
 func FontDataFamilies(data []byte) []string {
@@ -119,7 +119,7 @@ func FontDataFamilies(data []byte) []string {
 }
 
 // FontRegisteredFamilies returns the unique primary family names registered by
-// a TrueType, OpenType, TrueType Collection, or WOFF 1.0 font file, formatted
+// a TrueType, OpenType, collection, WOFF 1.0 or WOFF2 font file, formatted
 // so each entry can be used directly in Style.FontFamily. Each face prefers its
 // typographic family (name ID 16) over its legacy family (name ID 1), matching
 // platform font registration; duplicates across faces are collapsed

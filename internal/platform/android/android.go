@@ -3155,7 +3155,7 @@ func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 
 // sendFonts tells Java the app's font files, paths in the APK's assets,
 // with their faces' families, which Java loads as Typefaces before it
-// prepares any text. WOFF 1.0 assets are decoded to SFNT and sent via
+// prepares any text. WOFF 1.0 and WOFF2 assets are decoded to SFNT and sent via
 // RegisterFont because Android's Typeface.createFromAsset reads SFNT only.
 func (s *surface) sendFonts(paths []string) {
 	type font struct {
@@ -3170,7 +3170,7 @@ func (s *surface) sendFonts(paths []string) {
 			logging.Errorf("nsgo: font %s: %v", p, err)
 			continue
 		}
-		if driver.IsWOFF1(data) {
+		if driver.IsWOFF(data) {
 			woffFonts = append(woffFonts, data)
 			continue
 		}

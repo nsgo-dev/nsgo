@@ -57,8 +57,10 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, коллекция, WOFF 1.0 или WOFF2
 ```
+
+Имена для `Style.FontFamily` берутся из самого шрифта, а не из имени файла. WOFF2 поддерживает отдельные шрифты, но не коллекции. Размер сжатого потока, распакованных таблиц и восстановленного шрифта по отдельности ограничен 64 МиБ. При неверном потоке функция возвращает ошибку, не заменяя зарегистрированные шрифты. В веб-версии текст обновляется после загрузки шрифта браузером.
 
 `Language` задаёт язык текста, что выбирает региональные формы символов, например японские кандзи:
 

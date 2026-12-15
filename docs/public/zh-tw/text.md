@@ -57,8 +57,10 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType、OpenType、字型集合或 WOFF 1.0 字型
+families, err := cx.RegisterFont(data) // TrueType、OpenType、字型集合、WOFF 1.0 或 WOFF2
 ```
+
+傳回的字型家族名稱可直接用於 `Style.FontFamily`。NSGo 從字型內容而非檔名讀取名稱。WOFF2 只支援單一字型，不支援字型集合。壓縮資料流、解壓縮後的表格和重建的字型大小均不得超過 64 MiB。無效的資料流會傳回錯誤，不會取代已註冊的字型。在 Web 上，瀏覽器載入字型後會重新顯示文字。
 
 `Language` 設定文字的語言，用於選擇地區字形，比如日文漢字：
 

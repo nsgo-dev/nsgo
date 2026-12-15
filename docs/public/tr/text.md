@@ -57,8 +57,10 @@ Yazı tiplerini `resources/` altında dağıtın ve açılışta kaydedin ya da 
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, koleksiyon, WOFF 1.0 veya WOFF2
 ```
+
+`Style.FontFamily` için döndürülen adlar dosya adından değil, yazı tipinden okunur. WOFF2 yalnızca tek bir yazı tipini destekler, koleksiyonları desteklemez. Sıkıştırılmış akış, açılan tablolar ve yeniden oluşturulan yazı tipi için ayrı ayrı 64 MiB sınırı vardır. Geçersiz akış, kayıtlı yazı tiplerini değiştirmeden hata döndürür. Web'de tarayıcı yazı tipini yüklediğinde metin güncellenir.
 
 `Language` metnin dilini ayarlar; bu da Japonca kanji gibi bölgesel karakter biçimlerini seçer:
 

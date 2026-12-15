@@ -57,8 +57,10 @@ Includi i font in `resources/` e registrali all'avvio, oppure registra dei byte 
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, collection, or WOFF 1.0
+families, err := cx.RegisterFont(data) // TrueType, OpenType, raccolta, WOFF 1.0 o WOFF2
 ```
+
+I nomi restituiti per `Style.FontFamily` provengono dal font, non dal nome del file. WOFF2 accetta un solo font, non le raccolte. Il flusso compresso, le tabelle decompresse e il font ricostruito hanno ciascuno un limite di 64 MiB. Un flusso non valido restituisce un errore senza sostituire i font registrati. Sul web il testo si aggiorna quando il browser finisce di caricare il font.
 
 `Language` imposta la lingua di un testo, il che sceglie le forme regionali dei caratteri, come i kanji giapponesi:
 

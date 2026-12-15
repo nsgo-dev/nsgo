@@ -63,7 +63,7 @@ func registerFonts(paths []string) {
 				style = "italic"
 			}
 			srcBuf := buf
-			if driver.IsWOFF1(data) {
+			if driver.IsWOFF(data) {
 				u8 := g.Get("Uint8Array").New(len(sfnt))
 				js.CopyBytesToJS(u8, sfnt)
 				srcBuf = u8.Get("buffer")

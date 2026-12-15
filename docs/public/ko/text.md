@@ -57,8 +57,10 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 ```go
 func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
 
-families, err := cx.RegisterFont(data) // TrueType, OpenType, 컬렉션 또는 WOFF 1.0 서체
+families, err := cx.RegisterFont(data) // TrueType, OpenType, 컬렉션, WOFF 1.0 또는 WOFF2
 ```
+
+반환된 이름은 `Style.FontFamily`에 바로 사용할 수 있습니다. 이름은 파일명이 아니라 글꼴 데이터에서 읽습니다. WOFF2는 단일 글꼴만 지원하며 컬렉션은 지원하지 않습니다. 압축 스트림, 압축을 푼 테이블, 복원된 글꼴은 각각 최대 64 MiB입니다. 잘못된 스트림은 기존 글꼴을 교체하지 않고 오류를 반환합니다. 웹에서는 브라우저가 글꼴을 불러오면 텍스트가 갱신됩니다.
 
 `Language`는 텍스트의 언어를 정해 일본어 한자 같은 지역별 글자 모양을 고릅니다.
 

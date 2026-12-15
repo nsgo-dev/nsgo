@@ -35,6 +35,24 @@ func IsWOFF2(data []byte) bool {
 	return len(data) >= 4 && binary.BigEndian.Uint32(data[:4]) == woff2Signature
 }
 
+// IsWOFF reports whether data needs decoding before a native SFNT reader
+// can use it, independent of the resource's filename.
+func IsWOFF(data []byte) bool {
+	return IsWOFF1(data) || IsWOFF2(data)
+}
+
+func writeSFNTHeader(out []byte, flavor uint32, numTables uint16) {
+	entrySelector := uint16(bits.Len16(numTables) - 1)
+	searchRange := uint16(1<<entrySelector) * 16
+	rangeShift := numTables*16 - searchRange
+
+	binary.BigEndian.PutUint32(out[0:4], flavor)
+	binary.BigEndian.PutUint16(out[4:6], numTables)
+	binary.BigEndian.PutUint16(out[6:8], searchRange)
+	binary.BigEndian.PutUint16(out[8:10], entrySelector)
+	binary.BigEndian.PutUint16(out[10:12], rangeShift)
+}
+
 func validSFNTFlavor(tag uint32) bool {
 	switch tag {
 	case 0x00010000, // TrueType
@@ -177,15 +195,7 @@ func DecodeWOFF(data []byte) ([]byte, error) {
 	}
 
 	out := make([]byte, sfntSize)
-	entrySelector := uint16(bits.Len16(numTables) - 1)
-	searchRange := uint16(1<<entrySelector) * 16
-	rangeShift := numTables*16 - searchRange
-
-	binary.BigEndian.PutUint32(out[0:4], flavor)
-	binary.BigEndian.PutUint16(out[4:6], numTables)
-	binary.BigEndian.PutUint16(out[6:8], searchRange)
-	binary.BigEndian.PutUint16(out[8:10], entrySelector)
-	binary.BigEndian.PutUint16(out[10:12], rangeShift)
+	writeSFNTHeader(out, flavor, numTables)
 
 	writeOff := uint64(sfntHeaderSize) + uint64(numTables)*sfntDirEntrySize
 	var headOff, headLen uint64
@@ -293,7 +303,7 @@ func validateSFNTFace(data []byte, offset uint64) error {
 		return errors.New("font: truncated SFNT header")
 	}
 	if !validSFNTFlavor(binary.BigEndian.Uint32(data[offset : offset+4])) {
-		return errors.New("font: not a TrueType, OpenType, or WOFF 1.0 font")
+		return errors.New("font: not a TrueType, OpenType, WOFF 1.0 or WOFF2 font")
 	}
 	numTables := uint64(binary.BigEndian.Uint16(data[offset+4 : offset+6]))
 	if numTables == 0 {
@@ -320,7 +330,7 @@ func validateSFNTFace(data []byte, offset uint64) error {
 	return nil
 }
 
-// NormalizeFontData validates font file bytes and decodes WOFF 1.0 containers
+// NormalizeFontData validates font bytes and decodes WOFF 1.0 and WOFF2
 // into valid SFNT bytes. TrueType, OpenType, and TTC/OTC files are validated
 // and returned unchanged.
 func NormalizeFontData(data []byte) ([]byte, error) {
@@ -331,7 +341,7 @@ func NormalizeFontData(data []byte) ([]byte, error) {
 		return DecodeWOFF(data)
 	}
 	if IsWOFF2(data) {
-		return nil, errors.New("font: WOFF2 is not supported")
+		return decodeWOFF2(data)
 	}
 	if err := ValidateSFNT(data); err != nil {
 		return nil, err

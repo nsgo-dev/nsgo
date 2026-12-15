@@ -37,8 +37,8 @@ func RegisterFonts(paths []string) {
 	}
 }
 
-// RegisterFont registers font file data (TrueType, OpenType, collection or
-// WOFF 1.0) with CoreText for the process, as the app runs: text prepared from
+// RegisterFont registers font file data (TrueType, OpenType, collection,
+// WOFF 1.0 or WOFF2) with CoreText for the process, as the app runs: text prepared from
 // then on finds its families.
 func RegisterFont(data []byte) error {
 	sfnt, err := driver.NormalizeFontData(data)
