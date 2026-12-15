@@ -65,7 +65,17 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			w.bindingSlot[i] = sampSlot
 			w.slots = append(w.slots, BindingSlot{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Slot: sampSlot})
 			sampSlot++
+		case shaderir.BindingAccelerationStructure:
+			// Metal binds an acceleration structure at a buffer index.
+			w.bindingSlot[i] = bufSlot
+			w.slots = append(w.slots, BindingSlot{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Slot: bufSlot})
+			bufSlot++
 		}
+	}
+	w.rayQuery = p.UsesRayQuery()
+	if w.rayQuery {
+		w.registerStructs(shaderir.RayDescType())
+		w.registerStructs(shaderir.RayIntersectionType())
 	}
 	for _, wt := range p.Workgroups {
 		w.registerStructs(wt)
@@ -96,12 +106,18 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 
 	var out []string
 	out = append(out, Prelude(), "")
+	if w.rayQuery {
+		out = append(out, rayQueryPrelude, "")
+	}
 	for i, st := range w.structTypes {
 		name := fmt.Sprintf("S%d", i)
 		out = append(out, w.emitStructDecl(name, st)...)
 		if w.needStructCtor[name] {
 			out = append(out, w.emitStructCtor(name, st)...)
 		}
+	}
+	if w.rayQuery {
+		out = append(out, w.rayQueryHelpers()...)
 	}
 	if len(p.Privates) > 0 {
 		out = append(out, "struct Privates {")
@@ -136,6 +152,8 @@ type pipeWriter struct {
 	bufferSizeBindings []BindingSlot
 	bufferSizeIndex    map[int]int
 	wgHelpers          map[int]bool
+	// rayQuery is whether the program binds an acceleration structure or casts rays.
+	rayQuery bool
 }
 
 func (w *pipeWriter) resolveArrayLength(e shaderir.Expr) (bindingIdx, baseOffset, elemStride int, ok bool) {
@@ -463,6 +481,10 @@ func (w *pipeWriter) typeStr(t shaderir.Type) string {
 		return "texture2d<float, access::write>"
 	case shaderir.Sampler, shaderir.SamplerComparison:
 		return "sampler"
+	case shaderir.AccelerationStructure:
+		return "raytracing::instance_acceleration_structure"
+	case shaderir.RayQuery:
+		return "__nsgo_ray_query"
 	default:
 		return basicTypeString(t.Main)
 	}
@@ -518,6 +540,8 @@ func (w *pipeWriter) bindingParam(i int, b shaderir.Binding) string {
 		return fmt.Sprintf("texture2d<%s, %s> B%d [[texture(%d)]]", mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i, slot)
 	case shaderir.BindingSampler:
 		return fmt.Sprintf("sampler B%d [[sampler(%d)]]", i, slot)
+	case shaderir.BindingAccelerationStructure:
+		return fmt.Sprintf("%s B%d [[buffer(%d)]]", w.typeStr(b.Type), i, slot)
 	default:
 		return ""
 	}
@@ -547,6 +571,8 @@ func (w *pipeWriter) helperBindingParams() ([]string, []string) {
 			params = append(params, fmt.Sprintf("texture2d<%s, %s> B%d", mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i))
 		case shaderir.BindingSampler:
 			params = append(params, fmt.Sprintf("sampler B%d", i))
+		case shaderir.BindingAccelerationStructure:
+			params = append(params, fmt.Sprintf("%s B%d", w.typeStr(b.Type), i))
 		}
 		args = append(args, fmt.Sprintf("B%d", i))
 	}
@@ -1039,7 +1065,12 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 	indent := strings.Repeat("\t", level)
 	var lines []string
 	for i, lt := range b.LocalVars {
-		if lt.Main != shaderir.None {
+		switch lt.Main {
+		case shaderir.None:
+		case shaderir.RayQuery:
+			// A query holds no value to zero; rayQueryInitialize resets it.
+			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.declVar(lt, fmt.Sprintf("l%d", b.LocalVarIndexOffset+i))))
+		default:
 			lines = append(lines, fmt.Sprintf("%s%s = {};", indent, w.declVar(lt, fmt.Sprintf("l%d", b.LocalVarIndexOffset+i))))
 		}
 	}
@@ -1099,6 +1130,9 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", indent, lhs, rhs))
 		case shaderir.Init:
+			if env.LocalType(s.InitIndex).Main == shaderir.RayQuery {
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s = {};", indent, w.localName(stage, s.InitIndex)))
 		case shaderir.If:
 			lines = append(lines, fmt.Sprintf("%sif (%s) {", indent, w.emitExpr(s.Exprs[0], env)))
@@ -1266,6 +1300,18 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			texKind = w.texType(e.Exprs[1])
 		}
 		switch callee.BuiltinFunc {
+		case shaderir.RayQueryInitialize:
+			return fmt.Sprintf("__nsgo_rq_init(%s)", strings.Join(args, ", "))
+		case shaderir.RayQueryProceed:
+			return fmt.Sprintf("%s.next()", args[0])
+		case shaderir.RayQueryConfirmIntersection:
+			return fmt.Sprintf("%s.commit_triangle_intersection()", args[0])
+		case shaderir.RayQueryTerminate:
+			return fmt.Sprintf("%s.abort()", args[0])
+		case shaderir.RayQueryGetCommittedIntersection:
+			return fmt.Sprintf("__nsgo_rq_committed(%s)", args[0])
+		case shaderir.RayQueryGetCandidateIntersection:
+			return fmt.Sprintf("__nsgo_rq_candidate(%s)", args[0])
 		case shaderir.TextureSample:
 			if texKind == shaderir.Texture2DArray && len(args) >= 4 {
 				return fmt.Sprintf("%s.sample(%s, %s, uint(%s))", args[0], args[1], args[2], args[3])

@@ -15,6 +15,9 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("shaderir/wgsl: nil program")
 	}
+	if p.UsesRayQuery() {
+		return "", fmt.Errorf("shaderir/wgsl: ray queries are not supported on WebGPU")
+	}
 	w := &writer{
 		p:           p,
 		structNames: map[string]string{},

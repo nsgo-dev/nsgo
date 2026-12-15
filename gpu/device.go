@@ -3094,6 +3094,11 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 	if desc.Fragment.Module != nil && !desc.Fragment.Module.HasFragmentEntry(desc.Fragment.EntryPoint) {
 		return driver.GPUPipelineDesc{}, "", Error{Code: ErrInvalidDescriptor, Message: "pipeline Fragment entry point not found in module"}
 	}
+	for _, m := range []*ShaderModule{desc.Vertex.Module, desc.Fragment.Module} {
+		if m != nil && m.ir != nil && m.ir.RenderCallsRayQuery() {
+			return driver.GPUPipelineDesc{}, "", Error{Code: ErrUnsupported, Message: "ray queries run in compute pipelines only"}
+		}
+	}
 	if d.limits.MaxVertexBuffers > 0 && uint32(len(desc.VertexBuffers)) > d.limits.MaxVertexBuffers {
 		return driver.GPUPipelineDesc{}, "", Error{Code: ErrInvalidDescriptor, Message: "too many vertex buffers in pipeline"}
 	}
@@ -3896,6 +3901,9 @@ func (d *Device) prepareComputePipelineDesc(desc ComputePipelineDesc) (driver.GP
 		if err != nil {
 			return driver.GPUComputePipelineDesc{}, err
 		}
+	}
+	if ir.UsesRayQuery() && !d.features.RayQuery {
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrUnsupported, Message: "ray queries are not supported on this device"}
 	}
 	ws := ir.ComputeFunc.WorkgroupSize
 	if d.limits.MaxComputeWorkgroupSizeX > 0 && ws[0] > d.limits.MaxComputeWorkgroupSizeX {

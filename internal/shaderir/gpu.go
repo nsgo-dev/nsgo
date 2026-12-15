@@ -183,18 +183,42 @@ func (p *Program) UsesRayQuery() bool {
 			return true
 		}
 	}
-	found := false
-	visit := func(e *Expr) {
-		if e.Type == BuiltinFuncExpr && strings.HasPrefix(string(e.BuiltinFunc), "rayQuery") {
-			found = true
+	return p.callsRayQuery(p.ComputeFunc.Block, p.VertexFunc.Block, p.FragmentFunc.Block) || p.callsRayQuery(nil)
+}
+
+// RenderCallsRayQuery reports whether p's vertex or fragment stage, or a function either calls, calls a ray query built-in.
+func (p *Program) RenderCallsRayQuery() bool {
+	return p.callsRayQuery(p.VertexFunc.Block, p.FragmentFunc.Block)
+}
+
+// callsRayQuery reports whether roots, or the functions they reach, call a ray query built-in; with a nil root, whether any function of p does.
+func (p *Program) callsRayQuery(roots ...*Block) bool {
+	funcs := make(map[int]*Block, len(p.Funcs))
+	for i := range p.Funcs {
+		funcs[p.Funcs[i].Index] = p.Funcs[i].Block
+	}
+	all := len(roots) == 1 && roots[0] == nil
+	if all {
+		roots = roots[:0]
+		for i := range p.Funcs {
+			roots = append(roots, p.Funcs[i].Block)
 		}
 	}
-	for i := range p.Funcs {
-		walkExprs(visit, p.Funcs[i].Block)
+	seen := map[int]bool{}
+	found := false
+	var visit func(e *Expr)
+	visit = func(e *Expr) {
+		switch {
+		case e.Type == BuiltinFuncExpr && strings.HasPrefix(string(e.BuiltinFunc), "rayQuery"):
+			found = true
+		case e.Type == FunctionExpr && !all && !seen[e.Index]:
+			seen[e.Index] = true
+			walkExprs(visit, funcs[e.Index])
+		}
 	}
-	walkExprs(visit, p.ComputeFunc.Block)
-	walkExprs(visit, p.VertexFunc.Block)
-	walkExprs(visit, p.FragmentFunc.Block)
+	for _, b := range roots {
+		walkExprs(visit, b)
+	}
 	return found
 }
 

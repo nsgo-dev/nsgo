@@ -36,6 +36,10 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("hlsl: nil program")
 	}
+	if p.UsesRayQuery() {
+		// DXR 1.1's RayQuery needs Direct3D 12; Direct3D 11's HLSL has none.
+		return PipelineSource{}, fmt.Errorf("hlsl: ray queries are not supported on Direct3D 11")
+	}
 	// Every storage buffer uses a raw byte-address view (ByteAddressBuffer / RWByteAddressBuffer)
 	// so one D3D11 buffer can be bound as storage, vertex, index, and indirect-argument buffer
 	// across shaders with different WGSL element types and exact WGSL byte offsets.

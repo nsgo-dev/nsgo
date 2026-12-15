@@ -1333,6 +1333,8 @@ const (
 	GPURayFlagCullFrontFacing     GPURayFlags = 0x20
 	GPURayFlagCullOpaque          GPURayFlags = 0x40
 	GPURayFlagCullNoOpaque        GPURayFlags = 0x80
+	GPURayFlagSkipTriangles       GPURayFlags = 0x100
+	GPURayFlagSkipAABBs           GPURayFlags = 0x200
 )
 
 // GPURayDesc describes a ray cast against a TLAS.

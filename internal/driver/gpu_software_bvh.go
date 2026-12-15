@@ -907,22 +907,30 @@ func (d *GPUSoftwareDevice) NewRayQuery(tlasID GPUID, ray GPURayDesc) *GPURayQue
 }
 
 func (d *GPUSoftwareDevice) initRayQueryLocked(tlasID GPUID, ray GPURayDesc) *GPURayQuery {
-	q := &GPURayQuery{
-		ray:  ray,
-		done: true,
-	}
+	q := &GPURayQuery{}
+	d.resetRayQuery(q, tlasID, ray)
+	return q
+}
+
+// resetRayQuery starts q over for ray against tlasID, keeping its stacks'
+// storage. A shader's ray_query resets its query this way each time it calls
+// rayQueryInitialize; a ray skipping triangles finds nothing, as the TLAS
+// holds nothing else.
+func (d *GPUSoftwareDevice) resetRayQuery(q *GPURayQuery, tlasID GPUID, ray GPURayDesc) {
+	tlasStack, blasStack := q.tlasStack[:0], q.blasStack[:0]
+	*q = GPURayQuery{ray: ray, done: true, tlasStack: tlasStack, blasStack: blasStack}
 	if !isFinite3(ray.Origin) || !isFinite3(ray.Direction) || !isFinite32(ray.TMin) || !isFinite32(ray.TMax) {
-		return q
+		return
 	}
-	if ray.TMin < 0 || ray.TMax < ray.TMin {
-		return q
+	if ray.TMin < 0 || ray.TMax < ray.TMin || ray.Flags&GPURayFlagSkipTriangles != 0 {
+		return
 	}
 	if ray.Direction[0] == 0 && ray.Direction[1] == 0 && ray.Direction[2] == 0 {
-		return q
+		return
 	}
 	tlas, ok := d.tlases[tlasID]
 	if !ok || !tlas.built || len(tlas.nodes) == 0 {
-		return q
+		return
 	}
 	q.done = false
 	q.tlas = tlas
@@ -932,10 +940,13 @@ func (d *GPUSoftwareDevice) initRayQueryLocked(tlasID GPUID, ray GPURayDesc) *GP
 	q.worldOrig = [3]float64{float64(ray.Origin[0]), float64(ray.Origin[1]), float64(ray.Origin[2])}
 	q.worldDir = [3]float64{float64(ray.Direction[0]), float64(ray.Direction[1]), float64(ray.Direction[2])}
 	q.worldInvDir = [3]float64{1.0 / q.worldDir[0], 1.0 / q.worldDir[1], 1.0 / q.worldDir[2]}
-	q.tlasStack = make([]uint32, 1, 64)
-	q.tlasStack[0] = 0
-	q.blasStack = make([]uint32, 0, 64)
-	return q
+	if cap(q.tlasStack) == 0 {
+		q.tlasStack = make([]uint32, 0, 64)
+	}
+	if cap(q.blasStack) == 0 {
+		q.blasStack = make([]uint32, 0, 64)
+	}
+	q.tlasStack = append(q.tlasStack, 0)
 }
 
 // TraceRay casts ray against tlasID and returns the committed hit (if any).

@@ -67,6 +67,9 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("glsl: nil program")
 	}
+	if p.UsesRayQuery() {
+		return PipelineSource{}, fmt.Errorf("glsl: ray queries are not supported on OpenGL, OpenGL ES or WebGL")
+	}
 	supportsCompute := version == GLSLVersion430 || version == GLSLVersionES310
 	if (p.ComputeFunc.Block != nil || len(p.Workgroups) > 0) && !supportsCompute {
 		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")

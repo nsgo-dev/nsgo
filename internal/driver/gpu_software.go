@@ -3974,6 +3974,8 @@ type irVal struct {
 	b        bool
 	borrowed bool // aggregate fields refer to reusable local storage, directly or via a constructor
 	fields   []irVal
+	// rq is a ray_query's state, which rayQueryInitialize sets.
+	rq *GPURayQuery
 }
 
 func zeroIRVal(t shaderir.Type) irVal {
@@ -4927,6 +4929,9 @@ func (vm *irVM) evalBinding(idx int) irVal {
 			// Read/write storage changes while the shader runs, so it is never cached.
 			return val
 		}
+	case shaderir.BindingAccelerationStructure:
+		// The value names its binding, through which rayQueryInitialize finds the TLAS bound when it runs.
+		val = irVal{typ: b.Type, u: [4]uint32{uint32(idx) + 1}}
 	default:
 		val = zeroIRVal(b.Type)
 	}
@@ -5240,6 +5245,9 @@ var softBuiltins = map[shaderir.BuiltinFunc]bool{
 	shaderir.AtomicLoad: true, shaderir.AtomicStore: true, shaderir.AtomicAdd: true, shaderir.AtomicSub: true,
 	shaderir.AtomicMax: true, shaderir.AtomicMin: true, shaderir.AtomicAnd: true, shaderir.AtomicOr: true,
 	shaderir.AtomicXor: true, shaderir.AtomicExchange: true, shaderir.AtomicCompareExchangeWeak: true,
+	// Ray queries, against the software device's BVH.
+	shaderir.RayQueryInitialize: true, shaderir.RayQueryProceed: true, shaderir.RayQueryConfirmIntersection: true,
+	shaderir.RayQueryTerminate: true, shaderir.RayQueryGetCommittedIntersection: true, shaderir.RayQueryGetCandidateIntersection: true,
 }
 
 // unsupportedSoftBuiltin returns the first builtin a program calls that the interpreter does not evaluate, or "".
@@ -5584,6 +5592,9 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		shaderir.AtomicMax, shaderir.AtomicMin, shaderir.AtomicAnd, shaderir.AtomicOr,
 		shaderir.AtomicXor, shaderir.AtomicExchange, shaderir.AtomicCompareExchangeWeak:
 		return vm.evalAtomicCall(e, callee.BuiltinFunc)
+	case shaderir.RayQueryInitialize, shaderir.RayQueryProceed, shaderir.RayQueryConfirmIntersection,
+		shaderir.RayQueryTerminate, shaderir.RayQueryGetCommittedIntersection, shaderir.RayQueryGetCandidateIntersection:
+		return vm.evalRayQueryCall(e, callee.BuiltinFunc)
 	}
 
 	var argBuf [8]irVal
