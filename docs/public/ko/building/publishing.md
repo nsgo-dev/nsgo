@@ -52,18 +52,18 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
-  # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
+  # automatic_downloads: true          # download updates on their own; false by default
 ```
 
 1. `nsgo keygen`(양자 내성 ML-DSA-65와 Ed25519 키 쌍은 `nsgo keygen -hybrid`)을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
-2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 또한 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`도 씁니다. Linux, Windows, Android가 이 파일을 읽습니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
+2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 또한 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`도 씁니다. Linux, Windows, macOS, Android가 이 파일을 읽습니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
 3. `-release-notes notes.md`는 업데이트 안내에 릴리스 노트를 넣습니다.
 
 | 플랫폼 | 업데이트 방식 |
 | --- | --- |
-| macOS | Sparkle이 새 디스크 이미지를 내려받아 확인하고 설치하며, 앱 메뉴에 "업데이트 확인…"이 생깁니다 |
+| macOS | 앱이 새 디스크 이미지를 내려받아 확인하고, 그 안의 앱이 같은 팀의 서명인지 확인한 뒤 종료할 때 자신을 교체하며, 앱 메뉴에 "업데이트 확인…"이 생깁니다. 사용자가 쓸 수 없는 폴더에 있는 앱처럼 교체할 수 없는 앱은 릴리스 페이지를 엽니다 |
 | Windows | 앱이 새 설치 프로그램을 내려받아 검증하고, 다시 시작할 때 조용히 실행합니다. 포터블 사본은 실행 파일을 교체합니다 |
 | Linux, Android | 앱이 패키지를 내려받아 확인하고, 사용자 동의를 받아 설치합니다 |
 | iOS | App Store가 업데이트합니다 |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o`에 이미 있는 피드가 기반이 됩니다. 모든 매니페스트는 `NSGO_UPDATES_KEY`의 키로 서명되어 있어야 하며, 결과도 그 키로 서명됩니다.
 - `MANIFEST=URL`은 그 매니페스트가 제공되는 위치를 알려 주므로, 패키지가 피드 옆에 없으면 그곳에서 내려받습니다.
 
-Linux, Windows, Android는 `updates.feed` 아래의 `nsgo-update.yaml`을 읽어 사용자의 채널이나 기본 스트림의 최신 릴리스를 고릅니다. macOS는 계속 appcast를 읽습니다. 어떤 채널이 있고 어느 채널이 어느 채널을 포함하는지는 앱이 [설정합니다](#실행-중에-설정하기).
+Linux, Windows, macOS, Android는 `updates.feed` 아래의 `nsgo-update.yaml`을 읽어 사용자의 채널이나 기본 스트림의 최신 릴리스를 고릅니다. 어떤 채널이 있고 어느 채널이 어느 채널을 포함하는지는 앱이 [설정합니다](#실행-중에-설정하기).
 
 GitHub에서의 배치 예시입니다(규칙이 아닌 한 가지 예). 피드는 `releases/latest/download/`가 제공하는 최신 안정 릴리스 옆에 두고, 프리릴리스 패키지는 절대 URL로 가리킵니다.
 
@@ -135,7 +135,7 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 ### 미러
 
-Linux, Windows, Android는 `nsgo-update.yaml`과 그 패키지를 먼저 `updates.mirrors`를 통해 읽고, 그다음 피드 자체에서 읽습니다. 각 미러는 전체 URL 앞에 붙이는 https 접두사로, 예를 들어 `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`과 같습니다.
+Linux, Windows, macOS, Android는 `nsgo-update.yaml`과 그 패키지를 먼저 `updates.mirrors`를 통해 읽고, 그다음 피드 자체에서 읽습니다. 각 미러는 전체 URL 앞에 붙이는 https 접두사로, 예를 들어 `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`과 같습니다.
 
 - 지난번에 성공한 소스를 먼저 시도합니다. 한 번의 확인은 시간을 각 소스에 나눠 주고, 한 소스에서 멈춘 다운로드는 다음 소스에서 이어 받습니다.
 - 무엇을 설치할지는 매니페스트의 서명과 각 패키지의 SHA-256이 정하므로, 미러는 실패할 수는 있어도 업데이트를 바꿀 수는 없습니다. 앱이 이미 받아들인 것보다 오래된 매니페스트는 거부됩니다.
@@ -194,10 +194,10 @@ Windows에서는 설치 프로그램이 설치한 폴더에 있는 사본이 다
 ### 앱에서 확인
 
 - `updater.Check(cx)`는 메뉴 항목처럼 지금 확인하고, `updater.CheckInBackground(cx)`는 새것이 있을 때만 알리고, `updater.CheckDaily(cx)`는 하루 한 번까지입니다.
-- `updater.Status(cx)`는 Linux, Windows, Android의 다운로드 진행률을 포함해 상태를 따릅니다.
+- `updater.Status(cx)`는 Linux, Windows, macOS, Android의 다운로드 진행률을 포함해 상태를 따릅니다.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads`, `updater.SetChannel`은 사용자의 선택을 저장합니다.
-- 자동 다운로드(`updates.automatic_downloads`)가 켜져 있으면 백그라운드 확인이 새 버전을 묻지 않고 내려받습니다. Linux와 Windows는 앱이 종료될 때 설치하고, Android는 내려받은 뒤 제안합니다.
-- `updater.CapabilityOf(cx)`는 네트워크 요청 없이 이 사본의 업데이트 방식을 알려 주고, Linux와 Windows에서는 어디서 왔는지(`Origin`)도 알려 줍니다.
+- 자동 다운로드(`updates.automatic_downloads`)가 켜져 있으면 백그라운드 확인이 새 버전을 묻지 않고 내려받습니다. Linux, Windows, macOS는 앱이 종료될 때 설치하고, Android는 내려받은 뒤 제안합니다.
+- `updater.CapabilityOf(cx)`는 네트워크 요청 없이 이 사본의 업데이트 방식을 알려 주고, Linux, Windows, macOS에서는 어디서 왔는지(`Origin`)도 알려 줍니다.
 
 개발 빌드는 업데이트되지 않습니다.
 
@@ -225,8 +225,7 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find`에 `true`를 넘기면 단계적 배포를 포함해 자동 확인처럼 확인합니다.
 - `updater.Status(cx)`는 업데이트가 준비될 때(`PhaseReady`)까지 다운로드(`Phase`, `Loaded`, `Total`)를 따라갑니다.
-- `Install`은 바로 설치하고 다시 시작합니다. `InstallOnQuit`은 Linux와 Windows에서 앱이 종료될 때 설치합니다. Android는 설치 프로그램이 사용자에게 묻기 때문에 `Install`을 사용하세요.
-- macOS는 아직 Sparkle의 창을 보여 주며, `Find`는 `Shown`으로 답합니다.
+- `Install`은 바로 설치하고 다시 시작합니다. `InstallOnQuit`은 Linux, Windows, macOS에서 앱이 종료될 때 설치합니다. Android는 설치 프로그램이 사용자에게 묻기 때문에 `Install`을 사용하세요.
 
 ### 실행 중에 설정하기
 
@@ -247,4 +246,4 @@ nsgo.Run(app)
 - 설정한 필드는 `nsgo.yaml`의 값을 대신하고, 비워 둔 필드는 그대로 둡니다. `Mirrors`, `Target`, `Policy`도 있습니다.
 - `nsgo build`가 만들지 않은 빌드도 피드를 지정하면 스스로 업데이트합니다. `nsgo dev`는 확인하지 않습니다.
 - `Feeds`는 채널에 전용 매니페스트를 주고, `Channels`는 한 채널이 어떤 채널을 더 포함하는지 정합니다. 지정하지 않은 채널은 자기 릴리스와 기본 스트림의 릴리스를 포함합니다.
-- Linux, Windows, Android가 읽습니다. macOS는 NSGo 자체 업데이터로 옮겨 가면 읽게 됩니다.
+- Linux, Windows, macOS, Android가 읽습니다.

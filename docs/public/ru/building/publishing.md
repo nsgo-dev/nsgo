@@ -52,18 +52,18 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
-  # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
+  # automatic_downloads: true          # download updates on their own; false by default
 ```
 
 1. Запустите `nsgo keygen` (или `nsgo keygen -hybrid` для постквантовой пары ключей ML-DSA-65 и Ed25519). Закоммитьте открытый ключ как `updates.key`; секретный храните в `NSGO_UPDATES_KEY` там, где собираются выпуски, например в секрете CI.
-2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `appcast-<target>.xml` — ленту [Sparkle](https://sparkle-project.org). Ещё она пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который читают Linux, Windows и Android. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
+2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `appcast-<target>.xml` — ленту [Sparkle](https://sparkle-project.org). Ещё она пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который читают Linux, Windows, macOS и Android. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
 3. `-release-notes notes.md` добавляет примечания к выпуску в запрос обновления.
 
 | Платформа | Как обновляется |
 | --- | --- |
-| macOS | Sparkle скачивает, проверяет и устанавливает новый образ диска; в меню приложения появляется «Проверить обновления…» |
+| macOS | Приложение скачивает и проверяет новый образ диска, убеждается, что приложение в нём подписано той же командой, и заменяет себя при выходе; в меню приложения появляется «Проверить обновления…». Приложение, которое нельзя заменить, например лежащее в папке без права записи, открывает страницу релиза |
 | Windows | Приложение загружает и проверяет новый установщик и тихо запускает его при перезапуске; переносная копия заменяет свой исполняемый файл |
 | Linux, Android | Приложение скачивает и проверяет пакет, затем устанавливает его с согласия пользователя |
 | iOS | Обновляет App Store |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Фид, уже лежащий по пути `-o`, служит основой. Каждый манифест должен быть подписан ключом из `NSGO_UPDATES_KEY`, которым подписывается и результат.
 - `MANIFEST=URL` указывает, откуда отдаётся этот манифест, чтобы его пакеты скачивались оттуда, если они лежат не рядом с фидом.
 
-Linux, Windows и Android читают фид `nsgo-update.yaml` в `updates.feed` и берут новейший выпуск канала пользователя или потока по умолчанию; macOS по-прежнему читает appcast. Какие каналы существуют и какой включает какой, [настраивает](#настройка-во-время-работы) приложение.
+Linux, Windows, macOS и Android читают фид `nsgo-update.yaml` в `updates.feed` и берут новейший выпуск канала пользователя или потока по умолчанию. Какие каналы существуют и какой включает какой, [настраивает](#настройка-во-время-работы) приложение.
 
 Один из вариантов размещения на GitHub, для примера: держите фид рядом с последним стабильным выпуском, который отдаёт `releases/latest/download/`, а на пакеты предварительных выпусков ссылайтесь абсолютными URL.
 
@@ -135,7 +135,7 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 ### Зеркала
 
-Linux, Windows и Android читают `nsgo-update.yaml` и его пакеты сначала через `updates.mirrors` — каждое зеркало это https-префикс перед полным URL, например `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, — а затем из самого фида.
+Linux, Windows, macOS и Android читают `nsgo-update.yaml` и его пакеты сначала через `updates.mirrors` — каждое зеркало это https-префикс перед полным URL, например `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`, — а затем из самого фида.
 
 - Источник, сработавший в прошлый раз, пробуется первым. Проверка делит своё время между источниками, а загрузка, остановившаяся на одном, продолжается со следующего.
 - Что устанавливать, решают подпись манифеста и SHA-256 каждого пакета, поэтому зеркало может отказать, но не может изменить обновление. Манифест старше уже принятого приложением отклоняется.
@@ -194,10 +194,10 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 ### Проверка из приложения
 
 - `updater.Check(cx)` проверяет сейчас, как пункт меню; `updater.CheckInBackground(cx)` сообщает только о новом; `updater.CheckDaily(cx)` — не чаще раза в день.
-- `updater.Status(cx)` следит за состоянием, включая прогресс загрузки на Linux, Windows и Android.
+- `updater.Status(cx)` следит за состоянием, включая прогресс загрузки на Linux, Windows, macOS и Android.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` и `updater.SetChannel` сохраняют выбор пользователя.
-- С автоматической загрузкой, `updates.automatic_downloads`, фоновая проверка скачивает новую версию без вопроса: Linux и Windows устанавливают её при выходе из приложения, а Android предлагает после загрузки.
-- `updater.CapabilityOf(cx)` сообщает, как обновляется эта копия, а в Linux и Windows — и откуда она взялась (`Origin`), без сетевого запроса.
+- С автоматической загрузкой, `updates.automatic_downloads`, фоновая проверка скачивает новую версию без вопроса: Linux, Windows и macOS устанавливают её при выходе из приложения, а Android предлагает после загрузки.
+- `updater.CapabilityOf(cx)` сообщает, как обновляется эта копия, а в Linux, Windows и macOS — и откуда она взялась (`Origin`), без сетевого запроса.
 
 Сборки разработки никогда не обновляются.
 
@@ -225,8 +225,7 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `true` в `Find` проверяет так же, как автоматические проверки, с поэтапным выпуском.
 - `updater.Status(cx)` следит за загрузкой (`Phase`, `Loaded`, `Total`), пока обновление не будет готово (`PhaseReady`).
-- `Install` устанавливает сразу и перезапускает. `InstallOnQuit` устанавливает при выходе из приложения в Linux и Windows; установщик Android спрашивает пользователя, поэтому там используйте `Install`.
-- macOS пока показывает окна Sparkle, а `Find` отвечает `Shown`.
+- `Install` устанавливает сразу и перезапускает. `InstallOnQuit` устанавливает при выходе из приложения в Linux, Windows и macOS; установщик Android спрашивает пользователя, поэтому там используйте `Install`.
 
 ### Настройка во время работы
 
@@ -247,4 +246,4 @@ nsgo.Run(app)
 - Каждое заданное поле заменяет значение из `nsgo.yaml`; пустое его сохраняет. Есть также `Mirrors`, `Target` и `Policy`.
 - Сборка, сделанная не `nsgo build`, обновляется сама, как только указывает фид; `nsgo dev` никогда не проверяет.
 - `Feeds` даёт каналу собственный манифест, а `Channels` говорит, какие ещё каналы берёт канал. Канал, которого там нет, берёт свои выпуски и выпуски потока по умолчанию.
-- Linux, Windows и Android читают её; macOS начнёт, перейдя на собственный механизм обновлений NSGo.
+- Linux, Windows, macOS и Android читают её.

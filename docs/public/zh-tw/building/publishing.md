@@ -52,19 +52,19 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # nsgo keygen 列印的公鑰
   # channel: store                    # direct、store、steam 或 none；有 key 時預設 direct，沒有時為 none
   # feed: https://example.com/hello/  # appcast 和安裝程式所在的地址；預設為 GitHub 上最新的 Release
-  # mirrors: [https://mirror.example/]  # 在 Linux、Windows 和 Android 上先於更新來源嘗試
+  # mirrors: [https://mirror.example/]  # 在 Linux、Windows、macOS 和 Android 上先於更新來源嘗試
   # automatic: false                  # 只在要求時檢查；預設為 true
-  # automatic_downloads: true          # 僅 macOS 的 Sparkle 自動下載；預設為 false
+  # automatic_downloads: true          # 自動下載更新；預設為 false
   # interval: 6h                      # 自動檢查的間隔，至少一小時；預設為一天
 ```
 
 1. 執行 `nsgo keygen`（要抗量子的 ML-DSA-65 與 Ed25519 混合金鑰對，執行 `nsgo keygen -hybrid`）。把公鑰作為 `updates.key` 提交；私鑰放在建置發佈的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的機密。
-2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `appcast-<target>.xml`，這是 [Sparkle](https://sparkle-project.org) 格式的更新源。建置還會寫出 `nsgo-update.yaml`：一份整體簽署、列出所有目標安裝套件的清單，供 Linux、Windows 和 Android 讀取。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
+2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `appcast-<target>.xml`，這是 [Sparkle](https://sparkle-project.org) 格式的更新源。建置還會寫出 `nsgo-update.yaml`：一份整體簽署、列出所有目標安裝套件的清單，供 Linux、Windows、macOS 和 Android 讀取。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
 3. `-release-notes notes.md` 在更新提示中加入更新說明。
 
 | 平台 | 更新方式 |
 | --- | --- |
-| macOS | Sparkle 下載、校驗並安裝新的磁碟映像；應用程式選單中有"檢查更新…" |
+| macOS | 應用程式下載並校驗新的磁碟映像，確認其中的應用程式由同一團隊簽署，並在結束時替換自己；應用程式選單中有"檢查更新…"。無法替換的應用程式（例如位於使用者無權寫入的資料夾中）會開啟版本頁面 |
 | Windows | 應用程式下載並驗證新的安裝程式，在重新啟動時靜默執行它；可攜版取代自身的執行檔 |
 | Linux、Android | 應用程式下載並校驗安裝套件，經使用者同意後安裝 |
 | iOS | 由 App Store 更新 |
@@ -112,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` 處已有的更新來源作為基礎。每個清單都必須由 `NSGO_UPDATES_KEY` 中的金鑰簽署，合併結果也以這些金鑰簽署。
 - `MANIFEST=URL` 指明該清單的發布位址；安裝包不在更新來源旁邊時，就從那裡下載。
 
-Linux、Windows 和 Android 讀取 `updates.feed` 下的 `nsgo-update.yaml`，選取使用者所在渠道或預設版本流的最新版本；macOS 仍讀取 appcast。有哪些渠道、哪個渠道包含哪個，由應用程式[設定](#執行時設定)。
+Linux、Windows、macOS 和 Android 讀取 `updates.feed` 下的 `nsgo-update.yaml`，選取使用者所在渠道或預設版本流的最新版本。有哪些渠道、哪個渠道包含哪個，由應用程式[設定](#執行時設定)。
 
 GitHub 上的一種配置，僅作範例：把更新來源放在 `releases/latest/download/` 指向的最新穩定版旁邊，預先發布版本的安裝包以絕對 URL 參照。
 
@@ -136,7 +136,7 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 ### 鏡像
 
-Linux、Windows 和 Android 先透過 `updates.mirrors` 讀取 `nsgo-update.yaml` 及其安裝套件，再從更新來源本身讀取。每個鏡像是加在完整 URL 前面的 https 前綴，例如 `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`。
+Linux、Windows、macOS 和 Android 先透過 `updates.mirrors` 讀取 `nsgo-update.yaml` 及其安裝套件，再從更新來源本身讀取。每個鏡像是加在完整 URL 前面的 https 前綴，例如 `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`。
 
 - 上次成功的來源排在最前。一次檢查把時間分給各個來源，在某個來源中斷的下載會從下一個來源續傳。
 - 安裝什麼由清單的簽署和每個安裝套件的 SHA-256 決定，所以鏡像可能失敗，卻無法竄改更新。比應用程式已接受的清單更舊的清單會被拒絕。
@@ -195,10 +195,10 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 ### 在應用程式中檢查
 
 - `updater.Check(cx)` 立即檢查，與選單項相同；`updater.CheckInBackground(cx)` 只在有新版本時提示；`updater.CheckDaily(cx)` 每天最多一次。
-- `updater.Status(cx)` 跟蹤狀態，包括 Linux、Windows 和 Android 上的下載進度。
+- `updater.Status(cx)` 跟蹤狀態，包括 Linux、Windows、macOS 和 Android 上的下載進度。
 - `updater.SetAutomaticChecks`、`updater.SetAutomaticDownloads` 和 `updater.SetChannel` 儲存使用者的選擇。
-- 開啟自動下載（`updates.automatic_downloads`）後，背景檢查會不經詢問下載新版本：Linux 和 Windows 在應用程式結束時安裝，Android 在下載完成後提示安裝。
-- `updater.CapabilityOf(cx)` 說明這份副本如何更新，在 Linux 和 Windows 上還說明它從何而來（`Origin`），不需要網路請求。
+- 開啟自動下載（`updates.automatic_downloads`）後，背景檢查會不經詢問下載新版本：Linux、Windows 和 macOS 在應用程式結束時安裝，Android 在下載完成後提示安裝。
+- `updater.CapabilityOf(cx)` 說明這份副本如何更新，在 Linux、Windows 和 macOS 上還說明它從何而來（`Origin`），不需要網路請求。
 
 開發建置永遠不會更新。
 
@@ -226,8 +226,7 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find` 傳 `true` 時像自動檢查一樣檢查，包括分階段推送。
 - `updater.Status(cx)` 追蹤下載（`Phase`、`Loaded`、`Total`），直到更新就緒（`PhaseReady`）。
-- `Install` 立即安裝並重新啟動。`InstallOnQuit` 在 Linux 和 Windows 上於應用程式結束時安裝；Android 的安裝程式會詢問使用者，所以在 Android 上用 `Install`。
-- macOS 仍顯示 Sparkle 的視窗，`Find` 回答 `Shown`。
+- `Install` 立即安裝並重新啟動。`InstallOnQuit` 在 Linux、Windows 和 macOS 上於應用程式結束時安裝；Android 的安裝程式會詢問使用者，所以在 Android 上用 `Install`。
 
 ### 執行時設定
 
@@ -248,4 +247,4 @@ nsgo.Run(app)
 - 設定的欄位取代 `nsgo.yaml` 的值；零值則保留它。另有 `Mirrors`、`Target` 和 `Policy`。
 - 不是 `nsgo build` 建置的應用程式，只要指定了更新來源就會自己更新；`nsgo dev` 從不檢查。
 - `Feeds` 為渠道指定自己的清單，`Channels` 說明一個渠道還包含哪些渠道。未列出的渠道包含它自己和預設版本流的版本。
-- Linux、Windows 和 Android 讀取它；macOS 改用 NSGo 自己的更新器後也會讀取。
+- Linux、Windows、macOS 和 Android 讀取它。

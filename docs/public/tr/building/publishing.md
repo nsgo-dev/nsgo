@@ -52,18 +52,18 @@ updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
   # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
-  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows and Android
+  # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
-  # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
+  # automatic_downloads: true          # download updates on their own; false by default
 ```
 
 1. `nsgo keygen` (ya da kuantum sonrası ML-DSA-65 ve Ed25519 anahtar çifti için `nsgo keygen -hybrid`) çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
-2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux, Windows ve Android bunu okur. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
+2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux, Windows, macOS ve Android bunu okur. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
 3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
 
 | Platform | Nasıl güncellenir |
 | --- | --- |
-| macOS | Sparkle yeni disk görüntüsünü indirir, doğrular ve kurar; uygulama menüsüne Güncellemeleri Denetle… eklenir |
+| macOS | Uygulama yeni disk görüntüsünü indirip doğrular, içindeki uygulamanın aynı ekip tarafından imzalandığını denetler ve çıkarken kendini değiştirir; uygulama menüsüne Güncellemeleri Denetle… eklenir. Yazma izni olmayan bir klasördeki gibi değiştirilemeyen bir uygulama sürümün sayfasını açar |
 | Windows | Uygulama yeni kurulumu indirip doğrular ve yeniden başlarken sessizce çalıştırır; taşınabilir kopya kendi çalıştırılabilir dosyasını değiştirir |
 | Linux, Android | Uygulama paketi indirir ve doğrular, sonra kullanıcının onayıyla kurar |
 | iOS | App Store günceller |
@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` konumunda zaten bulunan bir akış temel alınır. Her manifest, sonucu da imzalayan `NSGO_UPDATES_KEY` içindeki bir anahtarla imzalanmış olmalıdır.
 - `MANIFEST=URL`, o manifestin nereden sunulduğunu belirtir; böylece paketleri akışın yanında değilse oradan indirilir.
 
-Linux, Windows ve Android, `updates.feed` altındaki `nsgo-update.yaml` akışını okur ve kullanıcının kanalındaki ya da varsayılan akıştaki en yeni sürümü alır; macOS appcast okumaya devam eder. Hangi kanalların olduğunu ve hangisinin hangisini kapsadığını uygulama [yapılandırır](#çalışırken-yapılandırmak).
+Linux, Windows, macOS ve Android, `updates.feed` altındaki `nsgo-update.yaml` akışını okur ve kullanıcının kanalındaki ya da varsayılan akıştaki en yeni sürümü alır. Hangi kanalların olduğunu ve hangisinin hangisini kapsadığını uygulama [yapılandırır](#çalışırken-yapılandırmak).
 
 GitHub’da olası bir düzen, örnek olarak: akışı `releases/latest/download/` tarafından sunulan en son kararlı sürümün yanında tutun ve ön sürüm paketlerine mutlak URL ile başvurun.
 
@@ -135,7 +135,7 @@ nsgo sign feed -o dist/releases/nsgo-update.yaml \
 
 ### Yansılar
 
-Linux, Windows ve Android, `nsgo-update.yaml` dosyasını ve paketlerini önce `updates.mirrors` üzerinden, sonra akışın kendisinden okur; her yansı tam URL'nin önüne konan bir https önekidir, örneğin `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`.
+Linux, Windows, macOS ve Android, `nsgo-update.yaml` dosyasını ve paketlerini önce `updates.mirrors` üzerinden, sonra akışın kendisinden okur; her yansı tam URL'nin önüne konan bir https önekidir, örneğin `https://mirror.example/https://github.com/OWNER/REPO/releases/latest/download/nsgo-update.yaml`.
 
 - Son seferde çalışan kaynak önce denenir. Bir denetim süresini kaynaklar arasında paylaştırır ve birinde duran indirme sonrakinden devam eder.
 - Neyin kurulacağına bildirimin imzası ve her paketin SHA-256'sı karar verir; bu yüzden bir yansı başarısız olabilir ama bir güncellemeyi değiştiremez. Uygulamanın kabul ettiğinden eski bir bildirim reddedilir.
@@ -194,10 +194,10 @@ Taşınabilir dosya lisans bildirimlerini kendi içinde taşır, bu yüzden pake
 ### Uygulamadan denetlemek
 
 - `updater.Check(cx)` menü öğesi gibi hemen denetler; `updater.CheckInBackground(cx)` yalnızca yeni bir şey varsa konuşur; `updater.CheckDaily(cx)` en fazla günde bir kez.
-- `updater.Status(cx)`, Linux, Windows ve Android'deki indirme ilerlemesi dahil durumu izler.
+- `updater.Status(cx)`, Linux, Windows, macOS ve Android'deki indirme ilerlemesi dahil durumu izler.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` ve `updater.SetChannel` kullanıcının seçimlerini tutar.
-- Otomatik indirmeler, `updates.automatic_downloads`, açıkken arka plandaki bir denetim yeni sürümü sormadan indirir: Linux ve Windows uygulama kapanırken kurar, Android ise indirildiğinde önerir.
-- `updater.CapabilityOf(cx)`, ağ isteği yapmadan bu kopyanın nasıl güncellendiğini ve Linux ile Windows'ta nereden geldiğini (`Origin`) söyler.
+- Otomatik indirmeler, `updates.automatic_downloads`, açıkken arka plandaki bir denetim yeni sürümü sormadan indirir: Linux, Windows ve macOS uygulama kapanırken kurar, Android ise indirildiğinde önerir.
+- `updater.CapabilityOf(cx)`, ağ isteği yapmadan bu kopyanın nasıl güncellendiğini ve Linux, Windows ve macOS'ta nereden geldiğini (`Origin`) söyler.
 
 Geliştirme derlemeleri asla güncellenmez.
 
@@ -225,8 +225,7 @@ updater.Find(cx, false, func(u updater.Update) {
 
 - `Find` için `true`, aşamalı dağıtımlar dahil otomatik denetimler gibi denetler.
 - `updater.Status(cx)`, güncelleme hazır olana (`PhaseReady`) kadar indirmeyi (`Phase`, `Loaded`, `Total`) izler.
-- `Install` hemen kurar ve yeniden başlatır. `InstallOnQuit` Linux ve Windows'ta uygulama kapanırken kurar; Android'in yükleyicisi kullanıcıya sorar, orada `Install` kullanın.
-- macOS hâlâ Sparkle pencerelerini gösterir ve `Find` `Shown` ile yanıt verir.
+- `Install` hemen kurar ve yeniden başlatır. `InstallOnQuit` Linux, Windows ve macOS'ta uygulama kapanırken kurar; Android'in yükleyicisi kullanıcıya sorar, orada `Install` kullanın.
 
 ### Çalışırken yapılandırmak
 
@@ -247,4 +246,4 @@ nsgo.Run(app)
 - Ayarlanan her alan `nsgo.yaml`'dakinin yerini alır; boş alan onu korur. `Mirrors`, `Target` ve `Policy` de vardır.
 - `nsgo build`'in yapmadığı bir derleme, bir akış adlandırdığında kendini günceller; `nsgo dev` hiç denetlemez.
 - `Feeds` bir kanala kendi bildirimini verir, `Channels` ise bir kanalın başka hangi kanalları da aldığını söyler. Adı geçmeyen bir kanal kendi sürümlerini ve varsayılan akışınkileri alır.
-- Linux, Windows ve Android okur; macOS, NSGo'nun kendi güncelleyicisine geçtiğinde okuyacak.
+- Linux, Windows, macOS ve Android okur.
