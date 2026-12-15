@@ -51,6 +51,9 @@ func Open(path string) (http.Handler, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// Serialize SQLite access on a single pooled connection so concurrent
+	// requests in tests and dev never contend on SQLite's writer lock.
+	conn.SetMaxOpenConns(1)
 	if err := server.Migrate(db); err != nil {
 		conn.Close()
 		return nil, nil, err

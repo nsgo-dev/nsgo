@@ -2,6 +2,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -85,17 +86,22 @@ func New(db *gorm.DB, allowOrigin string) http.Handler {
 		if !ok || !bind(c, &body) {
 			return
 		}
-		res := db.WithContext(c).Model(&todo{}).Where("id = ?", id).Update("done", body.Done)
-		if res.Error != nil {
-			fail(c, res.Error)
-			return
-		}
-		if res.RowsAffected == 0 {
+		var row todo
+		err := db.WithContext(c).Transaction(func(tx *gorm.DB) error {
+			res := tx.Model(&todo{}).Where("id = ?", id).Update("done", body.Done)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			return tx.First(&row, id).Error
+		})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
-		var row todo
-		if err := db.WithContext(c).First(&row, id).Error; err != nil {
+		if err != nil {
 			fail(c, err)
 			return
 		}
