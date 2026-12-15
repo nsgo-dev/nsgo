@@ -873,6 +873,12 @@ func (s Style) unzeroed() Style {
 // IsZero reports whether s sets nothing.
 func (s Style) IsZero() bool { return isZeroStyle(&s) }
 
+// Box is a View with s as its style and children and no other props. Use a
+// View literal when the view sets StyleFunc, an event or another field.
+func (s Style) Box(children ...Node) View {
+	return View{Style: s, Children: children}
+}
+
 // Merge returns s with every field o sets replacing s's.
 func (s Style) Merge(o Style) Style {
 	set(&s.Display, o.Display)

@@ -5,11 +5,11 @@ group: Components
 order: 42
 ---
 
-`ui.Text` and `ui.Textf` make a line of text in `ui`'s type, from a string or a function.
+`ui.Text`, `ui.Textf` and `ui.TextSignal` make a line of text in `ui`'s type, from a string, a function or one signal with a format.
 
 ```go preview=text/basic
 ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+ui.TextSignal(n, "%d files", 13, ui.Regular, colors.Muted)
 ```
 
 They return a `core.Text`, which takes `Style` and `Spans` too:

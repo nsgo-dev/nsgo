@@ -37,8 +37,6 @@ An app is Go components that return elements, with signals updating what reads t
 package main
 
 import (
-	"fmt"
-
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -46,10 +44,10 @@ import (
 
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
-	return core.View{Class: "gap-3 p-6", Children: []core.Node{
-		ui.Textf(func() string { return fmt.Sprintf("Clicks: %d", count.Get()) }, 20, ui.Semibold, ui.ColorsOf(cx).Text),
+	return core.Box("gap-3 p-6",
+		ui.TextSignal(count, "Clicks: %d", 20, ui.Semibold, ui.ColorsOf(cx).Text),
 		ui.Button{Text: "Click me", OnPress: func() { count.Set(count.Get() + 1) }},
-	}}
+	)
 }
 
 func main() { nsgo.Run(Root) }

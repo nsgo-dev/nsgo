@@ -5,11 +5,11 @@ group: 组件
 order: 42
 ---
 
-`ui.Text` 和 `ui.Textf` 用字符串或函数生成一行 `ui` 字体的文字。
+`ui.Text`、`ui.Textf` 和 `ui.TextSignal` 用字符串、函数或一个带格式的 signal 生成一行 `ui` 字体的文字。
 
 ```go preview=text/basic
 ui.Text("设置", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d 个文件", n.Get()) }, 13, ui.Regular, colors.Muted)
+ui.TextSignal(n, "%d 个文件", 13, ui.Regular, colors.Muted)
 ```
 
 它们返回 `core.Text`，同样接受 `Style` 和 `Spans`：

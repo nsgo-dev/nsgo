@@ -310,6 +310,12 @@ type View struct {
 	TestIDFunc func() string
 }
 
+// Box is a View with class and children and no other props. Use a View
+// literal when the view sets Style, StyleFunc, an event or another field.
+func Box(class string, children ...Node) View {
+	return View{Class: class, Children: children}
+}
+
 // A HintTooltip is a View's Tooltip that decides itself when it shows,
 // as base.Tooltip does: Hint mounts it against the view anchor names,
 // and change tells it what the pointer and the keyboard's focus did.

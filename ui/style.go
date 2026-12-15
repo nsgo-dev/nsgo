@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -24,6 +25,16 @@ func Textf(fn func() string, size core.Points, weight core.FontWeight, c func() 
 	t := Text("", size, weight, c)
 	t.ContentFunc = fn
 	return t
+}
+
+// TextSignal is a line whose content is format applied to s's value,
+// following s as it changes. format must contain the verbs for that one
+// value, as fmt.Sprintf expects; derived or multi-signal text stays Textf.
+func TextSignal[T any](s *core.Signal[T], format string, size core.Points,
+	weight core.FontWeight, c func() core.Color) core.Text {
+	return Textf(func() string {
+		return fmt.Sprintf(format, s.Get())
+	}, size, weight, c)
 }
 
 // Weights, short.
