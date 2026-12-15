@@ -8,7 +8,7 @@ import (
 	"io"
 	"sort"
 
-	"github.com/andybalholm/brotli"
+	"github.com/nsgo-dev/nsgo/internal/brotli"
 )
 
 // WOFF2 §4.1. Index 63 is followed by an explicit four-byte tag.

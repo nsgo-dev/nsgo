@@ -57,6 +57,8 @@ var layers = []struct {
 	// Desktop in-process native extensions load versioned C-ABI shared libraries through purego (macOS/Linux) and syscall (Windows), scheduling host callbacks on core.Scope.
 	{"nativeext", []string{"core"}},
 	{"internal/mimeinfo", nil},
+	// Decoder-only Brotli subset for WOFF2 fonts, using the standard library alone so runtime packages never import net/http through upstream brotli.
+	{"internal/brotli", nil},
 	// The shortcut stroke splitter the runtime, the nsgo tool and the terminal share is the standard library's alone.
 	{"internal/keystroke", nil},
 	{"internal/logging", nil},
@@ -73,7 +75,7 @@ var layers = []struct {
 	{"internal/cldr", nil},
 	// The ICU MessageFormat parser and placeholder validator shared by the nsgo tool and i18n is the standard library's alone.
 	{"internal/icumsg", nil},
-	{"internal/driver", []string{"internal/colorspace", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
+	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -215,12 +217,13 @@ var platformShared = []string{
 
 // owned lists modules outside NSGo that only some packages may import, by module path: what is large enough that an app links it only by asking for what needs it (docs/architecture/layers.md, What an app links).
 var owned = map[string][]string{
-	"github.com/gdamore/tcell/v3": {"internal/platform/tui"},
+	"github.com/andybalholm/brotli": {"cmd/"},
+	"github.com/gdamore/tcell/v3":   {"internal/platform/tui"},
 }
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
+var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
 	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "image/svg", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest"}
 
 // unportable are the packages among portable's that reach the system: the
