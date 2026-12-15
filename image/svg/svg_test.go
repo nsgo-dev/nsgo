@@ -172,3 +172,30 @@ func TestRasterizeRejectsInvalidInput(t *testing.T) {
 		}
 	}
 }
+
+func TestSVGAssetAttributesCheckedInDeterministicOrder(t *testing.T) {
+	for _, tc := range []struct{ name, doc, want string }{
+		{
+			"style is checked before every other attribute",
+			`<svg viewBox="0 0 8 8"><path d="M0 0H4" filter="url(#missing)" style="fill:red !IMPORTANT"/></svg>`,
+			`svg: unsupported or invalid style="fill:red !IMPORTANT" on <path>`,
+		},
+		{
+			"remaining attributes are checked in sorted key order",
+			`<svg viewBox="0 0 8 8"><defs><symbol id="s"><rect width="4" height="4"/></symbol></defs><use href="#s" width="4" height="4"/></svg>`,
+			`svg: unsupported or invalid height="4" on <use>`,
+		},
+	} {
+		// Attributes live in a Go map, so repeat the same input to catch
+		// any iteration-order dependence in the first reported error.
+		for run := range 50 {
+			img, err := svg.Rasterize([]byte(tc.doc), 16, 16)
+			if img != nil || err == nil {
+				t.Fatalf("%s run %d: got image=%t, error=%v; want error %q", tc.name, run, img != nil, err, tc.want)
+			}
+			if got := err.Error(); got != tc.want {
+				t.Fatalf("%s run %d: got %q, want %q", tc.name, run, got, tc.want)
+			}
+		}
+	}
+}
