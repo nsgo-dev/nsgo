@@ -121,7 +121,7 @@ func UpdaterOrigin(origin core.UpdaterOrigin) Option {
 		if !origin.Can(action) {
 			action = core.UpdaterActionPage
 		}
-		managed, store := origin.Managed(action)
+		managed, store := driver.UpdateManagedFor(origin, action)
 		a.updater.Origin, a.updater.Managed, a.updater.Store = origin, core.UpdaterManaged(managed), store
 	}
 }

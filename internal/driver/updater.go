@@ -83,14 +83,14 @@ func (in UpdateOrigin) Can(a UpdateAction) bool {
 	}
 }
 
-// Managed is who updates the copy once it takes a, and the store that names: the copy itself for a package or replacement it can take, the release's page for UpdateActionPage or one it cannot take, and for UpdateActionNone its Manager as a store, or its distribution channel when no Manager is known.
-func (in UpdateOrigin) Managed(a UpdateAction) (UpdateManaged, string) {
+// UpdateManagedFor is who updates a copy from o once it takes a, and the store that names: the copy itself for a package or replacement it can take, the release's page for UpdateActionPage or one it cannot take, and for UpdateActionNone its Manager as a store, or its distribution channel when no Manager is known.
+func UpdateManagedFor(o UpdateOrigin, a UpdateAction) (UpdateManaged, string) {
 	switch {
-	case a == UpdateActionNone && in.Manager != "":
-		return UpdateManagedStore, in.Manager
+	case a == UpdateActionNone && o.Manager != "":
+		return UpdateManagedStore, o.Manager
 	case a == UpdateActionNone:
 		return UpdateManagedChannel, ""
-	case a == UpdateActionPage || !in.Can(a):
+	case a == UpdateActionPage || !o.Can(a):
 		return UpdateManagedPage, ""
 	default:
 		return UpdateManagedSelf, ""

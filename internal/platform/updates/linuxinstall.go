@@ -38,7 +38,7 @@ func ResolveLinux(c Config, exe, appImage, sandbox string, decide func(driver.Up
 	if !in.Can(c.Action) {
 		c.Action = driver.UpdateActionPage
 	}
-	switch managed, store := in.Managed(c.Action); managed {
+	switch managed, store := driver.UpdateManagedFor(in, c.Action); managed {
 	case driver.UpdateManagedStore:
 		c.Store = store
 	case driver.UpdateManagedChannel:
