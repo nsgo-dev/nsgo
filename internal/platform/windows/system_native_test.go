@@ -656,10 +656,66 @@ const dialogTimeout = 30 * time.Second
 // comes before its dialog shows reaches.
 var dialogAnswers chan string
 
-// fileDialog waits for the open or save dialog owned by hwnd and
-// returns it and its file name field once it shows: the open dialog's
-// control 0x47C, or the save dialog's, which has another, as the field
-// that has the focus.
+// windowClass returns the Win32 class name of hwnd.
+func windowClass(hwnd uintptr) string {
+	if hwnd == 0 {
+		return ""
+	}
+	class := make([]uint16, 128)
+	n, _, _ := getClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	if n == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(class[:n])
+}
+
+// dialogEditFrom resolves a Win32 control to its Edit handle if it is an Edit
+// or a ComboBox containing an Edit child; otherwise it returns 0.
+func dialogEditFrom(ctrl uintptr) uintptr {
+	if ctrl == 0 {
+		return 0
+	}
+	switch windowClass(ctrl) {
+	case "Edit":
+		return ctrl
+	case "ComboBox":
+		if edit, _, _ := findWindowExW.Call(ctrl, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+			return edit
+		}
+		return ctrl
+	default:
+		if edit, _, _ := findWindowExW.Call(ctrl, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+			return edit
+		}
+		return 0
+	}
+}
+
+// findDialogNameEdit walks dlg's child hierarchy for the filename ComboBox's
+// Edit control (Vista+ IFileSaveDialog hosts it under FloatNotifySink ->
+// ComboBox -> Edit rather than direct child ID 0x47C).
+func findDialogNameEdit(dlg uintptr) uintptr {
+	queue := []uintptr{dlg}
+	for len(queue) > 0 {
+		parent := queue[0]
+		queue = queue[1:]
+		for child, _, _ := findWindowExW.Call(parent, 0, 0, 0); child != 0; child, _, _ = findWindowExW.Call(parent, child, 0, 0) {
+			if windowClass(child) == "ComboBox" {
+				if edit, _, _ := findWindowExW.Call(child, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+					return edit
+				}
+			}
+			queue = append(queue, child)
+		}
+	}
+	return 0
+}
+
+// fileDialog waits for a native file dialog owned by hwnd and returns it and
+// its file name edit field once it shows: the open dialog's control 0x47C, the
+// focused Edit/ComboBox, or the filename ComboBox's Edit child inside the save
+// dialog (avoiding non-edit controls such as DirectUIHWND while the dialog is
+// still loading its folder).
 func fileDialog(t *testing.T, hwnd uintptr) (dlg, field uintptr) {
 	t.Helper()
 	deadline := time.Now().Add(dialogTimeout)
@@ -675,12 +731,18 @@ func fileDialog(t *testing.T, hwnd uintptr) (dlg, field uintptr) {
 		if dlg != 0 {
 			time.Sleep(500 * time.Millisecond) // the dialog finishes loading its folder
 			const fileName = 0x47C
-			if field, _, _ = getDlgItem.Call(dlg, fileName); field == 0 {
+			if ctrl, _, _ := getDlgItem.Call(dlg, fileName); ctrl != 0 {
+				field = dialogEditFrom(ctrl)
+			}
+			if field == 0 {
 				thread, _, _ := getWindowThreadProcessID.Call(dlg, 0)
 				var info guiThreadInfo
 				info.Size = uint32(unsafe.Sizeof(info))
 				getGUIThreadInfo.Call(thread, uintptr(unsafe.Pointer(&info)))
-				field = info.Focus
+				field = dialogEditFrom(info.Focus)
+			}
+			if field == 0 {
+				field = findDialogNameEdit(dlg)
 			}
 			if field != 0 {
 				return dlg, field
