@@ -1,6 +1,6 @@
 //go:build !nsgo_noupdates
 
-// Package updatefeed finds a newer version of the app for Linux, Android and Windows, which install its packages themselves: it reads the release manifest (nsgo-update.yaml) through the app's mirrors, verifies it against the key built into the app, refuses one older than it accepted before, and selects the newest release the installation takes. A package of its own, so other targets link neither the manifest's reader nor its keys.
+// Package updatefeed finds a newer version of the app for Linux, Android, Windows and direct macOS builds, which install its packages themselves: it reads the release manifest (nsgo-update.yaml) through the app's mirrors, verifies it against the key built into the app, refuses one older than it accepted before, and selects the newest release the installation takes. A package of its own, so other targets link neither the manifest's reader nor its keys.
 package updatefeed
 
 import (
@@ -152,4 +152,16 @@ func Windows(c updates.Config) Match {
 func Android(kind updatemanifest.Kind, link string) bool {
 	u, err := url.Parse(link)
 	return err == nil && kind == updatemanifest.APK && strings.HasSuffix(path.Base(u.Path), ".apk")
+}
+
+// Mac matches a disk image or a zip of the app, each named with its suffix, when the update policy has c's macOS copy replace its bundle (updates.ResolveMac), which installs either: the first of them the release lists, in its order of preference.
+func Mac(c updates.Config) Match {
+	return func(kind updatemanifest.Kind, link string) bool {
+		u, err := url.Parse(link)
+		if err != nil || c.Action != driver.UpdateActionReplace {
+			return false
+		}
+		name := strings.ToLower(path.Base(u.Path))
+		return kind == updatemanifest.DMG && strings.HasSuffix(name, ".dmg") || kind == updatemanifest.Zip && strings.HasSuffix(name, ".zip")
+	}
 }

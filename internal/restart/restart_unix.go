@@ -15,10 +15,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 )
 
-// Start starts the program again with args once this process has exited, through a shell that waits for it at most 10 seconds: the executable the process started from, whatever replaced it since (executable), an AppImage its image and a macOS app in a bundle through Launch Services, as the user opens it.
+// Start starts the program again with args once this process has exited, through a shell that waits for it at most 10 seconds: the executable the process started from, whatever replaced it since (executable), an AppImage its image and a macOS app in a bundle through Launch Services, as the user opens it. A macOS update staged with SetUpdate is applied first, by a helper that waits for this process to exit.
 func Start(args []string) error {
 	if executableErr != nil {
 		return executableErr
+	}
+	if startUpdate != nil {
+		if started, err := startUpdate(args, true); started {
+			return err
+		}
 	}
 	return restartCommand(os.Getpid(), restartProgram(executable, args)).Start()
 }
@@ -47,13 +52,18 @@ func restartProgram(exe string, args []string) []string {
 		return append([]string{image}, args...)
 	}
 	if bundle := appBundle(exe); runtime.GOOS == "darwin" && bundle != "" {
-		program := []string{"/usr/bin/open", "-n", "--env", guardEnv + "=1", bundle}
-		if len(args) > 0 {
-			program = append(append(program, "--args"), args...)
-		}
-		return program
+		return openBundle(bundle, args)
 	}
 	return append([]string{exe}, args...)
+}
+
+// openBundle is the command line opening the macOS app bundle with args through Launch Services, as a new instance marked as restarted.
+func openBundle(bundle string, args []string) []string {
+	program := []string{"/usr/bin/open", "-n", "--env", guardEnv + "=1", bundle}
+	if len(args) > 0 {
+		program = append(append(program, "--args"), args...)
+	}
+	return program
 }
 
 // appBundle is the .app bundle whose executable exe is, or "".

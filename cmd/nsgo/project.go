@@ -150,7 +150,9 @@ type project struct {
 	packageLicenses bool
 	// noticeArchitectures is set for a bundle with more than one Go binary.
 	noticeArchitectures []string
-	thirdPartyNotices   string
+	// updateTarget is the target whose packages the release manifest lists for this build, where it is not the one its Go environment builds for: macos_universal for each architecture of a universal app.
+	updateTarget      string
+	thirdPartyNotices string
 	// nativeLibraries are the declarations selected for each executable slice.
 	nativeLibraries map[string][]nativeLibrary
 	// nativeLinuxDeps are, for each Linux target, the linux entries of the selected packages, in the order go list gives the packages (linuxRequirements).

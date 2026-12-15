@@ -246,7 +246,11 @@ func (p *project) updateLdflags(env []string) []string {
 	if !p.updatesOn() {
 		return flags
 	}
-	if target := envTarget(env); p.appcastURL(target) != "" && p.updates() {
+	target := envTarget(env)
+	if p.updateTarget != "" {
+		target = p.updateTarget
+	}
+	if p.appcastURL(target) != "" && p.updates() {
 		flags = append(flags, xflag(pkgPath+".updateFeed", p.appcastURL(target)),
 			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, base64.StdEncoding.EncodeToString(p.updatesPublic)),
 			xflag(pkgPath+".updateManifest", p.feedBase()+updatemanifest.FileName),

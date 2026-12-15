@@ -125,6 +125,38 @@ func TestFindSelectsThePackageThePolicyChose(t *testing.T) {
 	}
 }
 
+// macOS takes the first disk image or zip of the app the release lists, as the update policy has a writable bundle replace itself, and the page alone otherwise.
+func TestFindSelectsTheMacPackage(t *testing.T) {
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	release := linuxRelease("", "11", 0)
+	release.Targets["macos_universal"] = []updatemanifest.Package{
+		{URL: "Hello-11-macos-universal.dmg", Size: 7, SHA256: strings.Repeat("05", 32), Kind: updatemanifest.DMG},
+		{URL: "Hello-11-macos-universal.zip", Size: 8, SHA256: strings.Repeat("06", 32), Kind: updatemanifest.Zip},
+	}
+	zipFirst := linuxRelease("", "11", 0)
+	zipFirst.Targets["macos_universal"] = []updatemanifest.Package{release.Targets["macos_universal"][1], release.Targets["macos_universal"][0]}
+	bundle := driver.UpdateOrigin{Kind: driver.UpdateOriginBundle, Path: "/Applications/Hello.app", Writable: true}
+	for _, tc := range []struct {
+		name     string
+		release  updatemanifest.Release
+		action   driver.UpdateAction
+		writable bool
+		want     string
+	}{
+		{"disk image", release, driver.UpdateActionReplace, true, "https://example.com/releases/latest/download/Hello-11-macos-universal.dmg"},
+		{"zip first", zipFirst, driver.UpdateActionReplace, true, "https://example.com/releases/latest/download/Hello-11-macos-universal.zip"},
+		{"unwritable", release, driver.UpdateActionPage, false, ""},
+	} {
+		serve(t, map[string][]byte{manifestURL: signed(t, key, tc.release)})
+		c := config(key, "macos_universal")
+		c.Origin, c.Origin.Writable, c.Action, c.PageOnly = bundle, tc.writable, tc.action, tc.action == driver.UpdateActionPage
+		got := Find(context.Background(), c, driver.UpdateRequest{}, Mac(c))
+		if got.Err != "" || got.Version != "11.0" || got.URL != "https://example.com/releases/11" || got.Download != tc.want {
+			t.Errorf("%s: %+v, want download %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestFindVerifiesTheManifest(t *testing.T) {
 	key, _ := updatekey.Generate(updatekey.Ed25519)
 	other, _ := updatekey.Generate(updatekey.Ed25519)

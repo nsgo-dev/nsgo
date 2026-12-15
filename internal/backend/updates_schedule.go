@@ -33,3 +33,6 @@ func withUpdateChecks(root engine.App, app func(*core.Scope), c updates.Config, 
 		inner(cx)
 	}
 }
+
+// checkForUpdates checks now and shows what it finds, as the default menu's Check for Updates… does where the app reads the release manifest itself (macOS).
+func checkForUpdates(cx *core.Scope) { updater.Check(cx) }

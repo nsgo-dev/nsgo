@@ -91,6 +91,10 @@ func Run(root engine.App, app func(*core.Scope), o Options) {
 	if core.Restarting() && !dev.Build {
 		startAgain()
 	}
+	// An update staged for the restart, or kept from it by a quit handler, replaces the app as it quits.
+	if err := restart.FinishUpdate(); err != nil {
+		logging.Errorf("nsgo: cannot apply the update: %v", err)
+	}
 	// A panic unwinding Run still needs the output file when the runtime prints it.
 	stopCrashReports()
 }

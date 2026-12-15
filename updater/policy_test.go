@@ -41,6 +41,8 @@ func TestDefaultPolicyLeavesUnmarkedPackagesToTheirManager(t *testing.T) {
 		{"writable AppImage", appImage, updater.ActionReplace},
 		{"read-only AppImage", readOnlyImg, updater.ActionPage},
 		{"binary", binary, updater.ActionPage},
+		{"writable Mac bundle", updater.Origin{Kind: updater.OriginBundle, Writable: true, Path: "/Applications/Hello.app"}, updater.ActionReplace},
+		{"read-only Mac bundle", updater.Origin{Kind: updater.OriginBundle, Path: "/Volumes/Hello/Hello.app"}, updater.ActionPage},
 		{"unknown", unknown, updater.ActionNone},
 		{"unknown owned by dpkg", updater.Origin{Manager: "dpkg", Package: "hello", Direct: true}, updater.ActionNone},
 		{"Windows setup", setupCopy, updater.ActionPackage},

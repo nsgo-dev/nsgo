@@ -22,7 +22,7 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux, Windows and Android builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux, Windows, Android and macOS builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
 type Capability struct {
 	Managed  Managed
 	Store    string
@@ -162,7 +162,7 @@ func validChannel(name string) bool {
 	return true
 }
 
-// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux, Windows and Android release manifest reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
+// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the release manifest's reader on direct Linux, Windows, Android and macOS builds. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
 func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
 		return false
@@ -170,8 +170,14 @@ func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
 	if s.NativePreferences {
 		return true
 	}
-	os := cx.Env().OS()
-	return os != core.OSIOS && os != core.OSMacOS
+	switch cx.Env().OS() {
+	case core.OSIOS:
+		return false
+	case core.OSMacOS:
+		// A direct build reads the release manifest; an App Store build looks the app up in the store.
+		return s.ReadsManifest
+	}
+	return true
 }
 
 // rolloutID is the installation's random identifier, kept in the updater's partition, whose group decides when a phased rollout reaches it.
@@ -189,7 +195,7 @@ func rolloutID(cx *core.Scope) uint32 {
 	return id
 }
 
-// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux and Windows then install it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle on macOS, which keeps the choice itself, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
+// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux, Windows and macOS then install it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle, which keeps the choice itself in macOS builds without a release manifest, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
 func SetAutomaticDownloads(cx *core.Scope, on bool) {
 	s := core.UpdaterStatus(cx)
 	switch {
@@ -214,7 +220,7 @@ func scheduleStorage(cx *core.Scope) core.Storage {
 	return storage
 }
 
-// installs reports whether the app downloads and installs packages itself: on Linux and Android, and on Windows where it updates itself in Go rather than with WinSparkle, which keeps its own preferences, not a web build that runs as them (core.Env.Simulated).
+// installs reports whether the app downloads and installs packages itself: on Linux and Android, on Windows where it updates itself in Go rather than with WinSparkle, which keeps its own preferences, and in direct macOS builds that read the release manifest, not a web build that runs as them (core.Env.Simulated).
 func installs(cx *core.Scope) bool {
 	if cx.Env().Simulated() {
 		return false
@@ -224,6 +230,8 @@ func installs(cx *core.Scope) bool {
 		return true
 	case core.OSWindows:
 		return !core.UpdaterStatus(cx).NativePreferences
+	case core.OSMacOS:
+		return core.UpdaterStatus(cx).ReadsManifest
 	}
 	return false
 }

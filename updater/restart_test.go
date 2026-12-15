@@ -12,15 +12,17 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 )
 
-// TestUpdateWaitsForQuitRequest checks that the restart into an installed update, which on Windows runs the release's setup or starts the portable executable that replaced the running one, waits for OnQuitRequest's handlers, and that one canceling it keeps the app running.
+// TestUpdateWaitsForQuitRequest checks that the restart into an installed update, which on Windows runs the release's setup or starts the portable executable that replaced the running one, and on macOS swaps in the bundle it staged, waits for OnQuitRequest's handlers, and that one canceling it keeps the app running.
 func TestUpdateWaitsForQuitRequest(t *testing.T) {
 	windowsSetup := signedNewer
 	windowsSetup.Download = "https://example.com/hello-1.1-windows-x64-setup.exe"
 	for _, platform := range []struct {
 		name  string
 		os    core.OS
+		opts  []nsgotest.Option
 		found core.UpdateCheck
-	}{{"linux", core.OSLinux, signedNewer}, {"windows", core.OSWindows, windowsSetup}} {
+	}{{"linux", core.OSLinux, nil, signedNewer}, {"windows", core.OSWindows, nil, windowsSetup},
+		{"macos", core.OSMacOS, []nsgotest.Option{nsgotest.UpdaterState(macManifest)}, signedNewerDMG}} {
 		for _, decision := range []string{"cancel", "defer-cancel", "defer-approve"} {
 			t.Run(platform.name+"/"+decision, func(t *testing.T) {
 				fakeDownload(t)
@@ -41,7 +43,7 @@ func TestUpdateWaitsForQuitRequest(t *testing.T) {
 					})
 					return base.Button{OnPress: func(core.PressEvent) { updater.Check(cx) },
 						Children: []core.Node{core.Text{Content: "Check"}}}
-				}, nsgotest.Environment(core.Environment{OS: platform.os}))
+				}, append([]nsgotest.Option{nsgotest.Environment(core.Environment{OS: platform.os})}, platform.opts...)...)
 				app.Update = func(bool) core.UpdateCheck { return platform.found }
 				app.Press("text:Check")
 				app.Answer(0)

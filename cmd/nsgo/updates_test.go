@@ -69,6 +69,15 @@ func TestUpdatesConfig(t *testing.T) {
 	if !p.updatesAutomatic() {
 		t.Error("updates are not automatic by default")
 	}
+	// Each architecture of a universal app installs the universal app's packages.
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=darwin", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateTarget=macos_x64'") {
+		t.Errorf("an Intel Mac build's flags %s", flags)
+	}
+	universal := *p
+	universal.updateTarget = "macos_universal"
+	if flags := strings.Join(universal.updateLdflags([]string{"GOOS=darwin", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateTarget=macos_universal'") || !strings.Contains(flags, "appcast-macos_universal.xml") {
+		t.Errorf("a universal app's Intel flags %s", flags)
+	}
 	p, _ = updatingProject(t, ", feed: 'https://example.com/hello', automatic: false")
 	if got := p.appcastURL("windows_x64"); got != "https://example.com/hello/appcast-windows_x64.xml" {
 		t.Errorf("appcast under a feed of its own %s", got)

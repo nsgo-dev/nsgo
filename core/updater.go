@@ -27,11 +27,12 @@ const (
 	UpdaterStore UpdaterManaged = UpdaterManaged(driver.UpdateManagedStore)
 )
 
-// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download, staging and install on Linux and Android (DownloadUpdateInBackground and InstallStagedUpdate), which the core tracks itself.
+// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. ReadsManifest says a direct macOS build reads the release manifest and installs its package itself, as Linux and Android always do. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download, staging and install on Linux, macOS and Android (DownloadUpdateInBackground and InstallStagedUpdate), which the core tracks itself.
 type UpdaterState struct {
 	Managed                             UpdaterManaged
 	Store                               string
 	NativePreferences                   bool
+	ReadsManifest                       bool
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
 	Available, Notes                    string
@@ -57,7 +58,7 @@ func (s UpdaterState) Fraction() float64 {
 func UpdaterStatus(cx *Scope) UpdaterState { return cx.rt.updater.Get() }
 
 func updaterState(s driver.UpdaterState) UpdaterState {
-	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences,
+	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences, ReadsManifest: s.ReadsManifest,
 		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes,
 		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin}
 }
@@ -79,6 +80,8 @@ const (
 	UpdaterOriginPackage = driver.UpdateOriginPackage
 	// UpdaterOriginPortable is the core's part of updater.OriginPortable.
 	UpdaterOriginPortable = driver.UpdateOriginPortable
+	// UpdaterOriginBundle is the core's part of updater.OriginBundle.
+	UpdaterOriginBundle = driver.UpdateOriginBundle
 )
 
 // UpdaterAction is the core's part of updater.Action.
@@ -121,9 +124,9 @@ func UpdaterActionFor(o UpdaterOrigin) UpdaterAction {
 // DefaultUpdaterPolicy is the core's part of updater.DefaultPolicy.
 func DefaultUpdaterPolicy(o UpdaterOrigin) UpdaterAction {
 	switch {
-	case (o.Kind == UpdaterOriginAppImage || o.Kind == UpdaterOriginPortable) && o.Writable:
+	case (o.Kind == UpdaterOriginAppImage || o.Kind == UpdaterOriginPortable || o.Kind == UpdaterOriginBundle) && o.Writable:
 		return UpdaterActionReplace
-	case o.Kind == UpdaterOriginAppImage, o.Kind == UpdaterOriginPortable, o.Kind == UpdaterOriginBinary:
+	case o.Kind == UpdaterOriginAppImage, o.Kind == UpdaterOriginPortable, o.Kind == UpdaterOriginBundle, o.Kind == UpdaterOriginBinary:
 		return UpdaterActionPage
 	case o.Kind == UpdaterOriginPackage && o.Direct && o.Can(UpdaterActionPackage):
 		return UpdaterActionPackage

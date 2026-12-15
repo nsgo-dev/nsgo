@@ -51,8 +51,12 @@ type Options struct {
 	NativeInactiveAppearance bool
 	// ID names the app's directories and storage (engine.AppDirs).
 	ID string
-	// Updates is the build's update channel and defaults.
+	// Updates is the build's update channel and defaults, with the copy's origin and the update policy's action resolved (ResolveUpdates).
 	Updates updates.Config
+	// CheckForUpdates runs the app's update check (updater.Check), which the default menu's Check for Updates… item calls where the app reads the release manifest itself.
+	CheckForUpdates func()
+	// UpdateStaged has the app's bundle replaced with staged once the app has exited (restart.SetUpdate), which installing an update calls once it staged one.
+	UpdateStaged func(bundle, staged string)
 	// Components are the native components Native elements name.
 	Components driver.NativeComponents
 	// Material is the material behind the app's views, where they draw
@@ -849,9 +853,9 @@ func Run(app engine.App, opts Options) {
 			})
 		}
 	})
-	startSparkle(opts.Updates)
-	if sparkleEnabled && sparkle != 0 {
-		// The default menu was made before Sparkle ran, without Check for Updates….
+	startUpdater(opts)
+	if updatesMenu() {
+		// The default menu was made before the updater started, without Check for Updates….
 		rebuildDefaultMenu(defaultLanguage)
 	}
 	// AppKit delivers the login Apple event as launching finishes. Start the engine from that callback so the app sees its launch reason on its first execution.
@@ -1361,7 +1365,7 @@ func activateApp() {
 	}
 }
 
-// mainMenu is the menu bar of an app that sets none, in lang, after AppKit's template: the app menu with About, Check for Updates… where Sparkle runs (startSparkle comes first), Hide, Hide Others, Show All and Quit, then Edit and Window. It leaves out Services, whose one menu AppKit moves into each bar an app sets (registerMenus), so the default bar would keep an empty item; showDefaultMenu registers the Window menu.
+// mainMenu is the menu bar of an app that sets none, in lang, after AppKit's template: the app menu with About, Check for Updates… where the app checks for updates (startUpdater comes first), Hide, Hide Others, Show All and Quit, then Edit and Window. It leaves out Services, whose one menu AppKit moves into each bar an app sets (registerMenus), so the default bar would keep an empty item; showDefaultMenu registers the Window menu.
 //
 // Hide and Hide Others carry no key equivalents, and the Window menu has no Minimize, which AppKit gives ⌘M whatever its key: the menu bar takes a key equivalent before the window's keyDown: matches the app's key bindings, so ⌘H, ⌥⌘H and ⌘M would stop reaching an app that binds them and sets no menu, as they reached it before. An app that wants those items and keys sets its menu with the roles, which carry them.
 func mainMenu(lang string) objc.ID {
@@ -1389,10 +1393,10 @@ func mainMenu(lang string) objc.ID {
 	bar := menu("")
 	app := menu("")
 	item(app, msgs.AboutApp(name), "orderFrontStandardAboutPanel:", "")
-	if sparkleEnabled && sparkle != 0 {
+	if updatesMenu() {
 		separator(app)
-		// SPUStandardUpdaterController answers checkForUpdates: and enables the item while no check runs.
-		item(app, msgs.CheckForUpdates(), "checkForUpdates:", "").Send(sel("setTarget:"), sparkle)
+		// SPUStandardUpdaterController answers checkForUpdates: and enables the item while no check runs; the app's own updater's target runs updater.Check.
+		item(app, msgs.CheckForUpdates(), "checkForUpdates:", "").Send(sel("setTarget:"), updatesMenuTarget())
 	}
 	separator(app)
 	item(app, msgs.HideApp(name), "hide:", "")
@@ -2993,7 +2997,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if it.UpdatePreference() != nil {
 				s.setUpdatePreference(it.UpdatePreference())
 			} else {
-				s.checkForUpdates(it.On, it.Count)
+				s.checkForUpdates(it.On, it.Count, updates.RequestOf(it))
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
@@ -3049,7 +3053,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemInstallPackage:
-			s.engine.Dispatch(driver.NoPackageInstaller(it.Count))
+			s.installPackage(it.Count, it.Open().Path)
 			continue
 		case driver.ItemCapture:
 			if handle, ok := captures.Get(); ok {

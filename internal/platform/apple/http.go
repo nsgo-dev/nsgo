@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -39,6 +40,26 @@ var urlSession struct {
 	delegate objc.ID
 }
 
+// fileSession is EnableHTTPToFile's URLSession, the same as session's but without its bound on a fetch's whole duration, which a large update's download may exceed while it keeps receiving.
+var fileSession struct {
+	sync.Once
+	id objc.ID
+}
+
+var httpFileOnce sync.Once
+
+// EnableHTTPToFile installs URLSession as imageload's HTTPToFile and HTTPToFileNoRedirect, which stream a response's body to a file, for the macOS updater's downloads.
+func EnableHTTPToFile() {
+	httpFileOnce.Do(func() {
+		if imageload.HTTPToFile == nil {
+			imageload.HTTPToFile = httpGetToFile
+		}
+		if imageload.HTTPToFileNoRedirect == nil {
+			imageload.HTTPToFileNoRedirect = httpGetToFileNoRedirect
+		}
+	})
+}
+
 var httpTasks struct {
 	sync.Mutex
 	byTask map[objc.ID]*httpTask
@@ -52,6 +73,10 @@ type httpTask struct {
 	body            []byte
 	tooLarge        bool
 	redirectStopped bool
+	// dst is the file a 200 or 206 response's body streams to instead of body (httpGetToFile), file the open file and writeErr what writing it failed with.
+	dst      string
+	file     *os.File
+	writeErr error
 }
 
 func httpTaskOf(task objc.ID) *httpTask {
@@ -117,6 +142,17 @@ func session() objc.ID {
 							CallBlock(handler, cancel)
 							return
 						}
+						if t.dst != "" && (t.resp.Status == 200 || t.resp.Status == 206) {
+							f, err := os.OpenFile(t.dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+							if err != nil {
+								t.writeErr = err
+								CallBlock(handler, cancel)
+								return
+							}
+							t.file = f
+							CallBlock(handler, allow)
+							return
+						}
 						if exp := objc.Send[int64](response, sel("expectedContentLength")); exp > 0 {
 							initCap := min(exp, maxAppleInitCap, t.limit)
 							t.body = make([]byte, 0, int(initCap))
@@ -126,7 +162,14 @@ func session() objc.ID {
 				{Cmd: sel("URLSession:dataTask:didReceiveData:"),
 					Fn: func(_ objc.ID, _ objc.SEL, _, task, data objc.ID) {
 						t := httpTaskOf(task)
-						if t == nil || t.tooLarge || t.redirectStopped || data == 0 {
+						if t == nil || t.tooLarge || t.redirectStopped || t.writeErr != nil || data == 0 {
+							return
+						}
+						if t.file != nil {
+							if _, err := t.file.Write(Bytes(data)); err != nil {
+								t.writeErr = err
+								task.Send(sel("cancel"))
+							}
 							return
 						}
 						chunkLen := int64(objc.Send[uint](data, sel("length")))
@@ -150,7 +193,14 @@ func session() objc.ID {
 						if t == nil {
 							return
 						}
+						if t.file != nil {
+							if err := t.file.Close(); err != nil && t.writeErr == nil {
+								t.writeErr = err
+							}
+						}
 						switch {
+						case t.writeErr != nil:
+							t.done <- httpResult{resp: t.resp, err: fmt.Errorf("apple: writing %s: %w", t.dst, t.writeErr)}
 						case t.tooLarge:
 							t.done <- httpResult{err: fmt.Errorf("%w (limit %d bytes)", imageload.ErrResponseTooLarge, t.limit)}
 						case t.redirectStopped:
@@ -178,6 +228,19 @@ func session() objc.ID {
 			sel("sessionWithConfiguration:delegate:delegateQueue:"),
 			config, urlSession.delegate, objc.ID(0),
 		).Send(sel("retain"))
+		fileSession.Do(func() {
+			// The same configuration, but a fetch to a file is bounded only by URLSession's default week, as updatedownload stops one that stalls.
+			config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
+			config.Send(sel("setURLCache:"), objc.ID(0))
+			config.Send(sel("setRequestCachePolicy:"), uint(1))
+			config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
+			config.Send(sel("setHTTPShouldSetCookies:"), false)
+			config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
+			fileSession.id = objc.ID(Class("NSURLSession")).Send(
+				sel("sessionWithConfiguration:delegate:delegateQueue:"),
+				config, urlSession.delegate, objc.ID(0),
+			).Send(sel("retain"))
+		})
 	})
 	return urlSession.id
 }
@@ -200,15 +263,33 @@ func httpGetNoRedirect(ctx context.Context, url string, header imageload.Header,
 	return httpGetWith(ctx, url, header, progress, true)
 }
 
+// httpGetToFile is imageload.HTTPToFile: httpGet, streaming a 200 or 206 response's body to dst rather than memory, without the buffered fetches' size and duration limits; any other response's body is read as httpGet reads it.
+func httpGetToFile(ctx context.Context, url string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+	return httpGetTo(ctx, url, header, progress, false, dst)
+}
+
+// httpGetToFileNoRedirect is imageload.HTTPToFileNoRedirect: httpGetToFile, returning 3xx responses without following them.
+func httpGetToFileNoRedirect(ctx context.Context, url string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+	return httpGetTo(ctx, url, header, progress, true, dst)
+}
+
 func httpGetWith(ctx context.Context, url string, header imageload.Header, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
+	return httpGetTo(ctx, url, header, progress, noRedirect, "")
+}
+
+func httpGetTo(ctx context.Context, url string, header imageload.Header, progress imageload.Progress, noRedirect bool, dst string) (*imageload.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	sess := session()
+	if dst != "" {
+		sess = fileSession.id
+	}
 	t := &httpTask{
 		done:       make(chan httpResult, 1),
 		noRedirect: noRedirect,
 		limit:      imageload.DownloadLimit(),
+		dst:        dst,
 	}
 	var task objc.ID
 	withPool(func() {
@@ -245,7 +326,11 @@ func httpGetWith(ctx context.Context, url string, header imageload.Header, progr
 		select {
 		case r := <-t.done:
 			if r.err == nil && progress != nil && !r.skippedBody {
-				progress(int64(len(r.resp.Body)), expected(task))
+				if n := objc.Send[int64](task, sel("countOfBytesReceived")); dst != "" && n > 0 {
+					progress(n, expected(task))
+				} else {
+					progress(int64(len(r.resp.Body)), expected(task))
+				}
 			}
 			return r.resp, r.err
 		case <-ctx.Done():

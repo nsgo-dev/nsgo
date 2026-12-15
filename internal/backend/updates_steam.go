@@ -11,3 +11,6 @@ import (
 func withUpdateChecks(root engine.App, app func(*core.Scope), _ updates.Config, _ bool) (engine.App, func(*core.Scope)) {
 	return root, app
 }
+
+// checkForUpdates does nothing: Steam updates the app.
+func checkForUpdates(*core.Scope) {}

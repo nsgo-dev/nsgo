@@ -16,9 +16,11 @@ const (
 
 // UpdaterState is the updater's latest snapshot. NativePreferences means the platform updater owns persistence and the schedule; otherwise package updater does. Channel is the release channel the user opted into, "" for the default stream, where the platform updater keeps it (Sparkle and WinSparkle). CheckInterval is how long the app's own scheduler leaves between background checks, 0 for a day.
 type UpdaterState struct {
-	Managed                             UpdateManaged
-	Store                               string
-	NativePreferences                   bool
+	Managed           UpdateManaged
+	Store             string
+	NativePreferences bool
+	// ReadsManifest says the backend reads the release manifest and installs its package itself where its platform has a store or a native updater too: a direct macOS build, which reports it, unlike an App Store build.
+	ReadsManifest                       bool
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
 	Available, Notes                    string
@@ -29,7 +31,7 @@ type UpdaterState struct {
 	Mirrors []string
 }
 
-// UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Linux and Windows report one.
+// UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Linux, Windows and macOS report one.
 type UpdateOrigin struct {
 	// Kind is the form the copy takes.
 	Kind UpdateOriginKind
@@ -39,9 +41,9 @@ type UpdateOrigin struct {
 	Package string
 	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit, and that NSGo's Windows setup, the direct channel's installer, installed the copy.
 	Direct bool
-	// Writable reports whether the app may write the directory holding Path, where replacing the copy in place puts the new one.
+	// Writable reports whether the app may write the directory holding Path, where replacing the copy in place puts the new one, and for a macOS bundle the bundle itself, which is neither translocated nor on a read-only volume.
 	Writable bool
-	// Path is the AppImage the app runs from, else its executable.
+	// Path is the AppImage the app runs from, the macOS app bundle, else its executable.
 	Path string
 }
 
@@ -59,6 +61,8 @@ const (
 	UpdateOriginPackage
 	// UpdateOriginPortable is a Windows executable no setup installed, run where the user put it.
 	UpdateOriginPortable
+	// UpdateOriginBundle is a macOS app bundle.
+	UpdateOriginBundle
 )
 
 // SetupManager is the Manager of a Windows copy NSGo's setup installed.
@@ -72,19 +76,19 @@ const (
 	UpdateActionNone UpdateAction = iota
 	// UpdateActionPackage installs the release's package through Manager.
 	UpdateActionPackage
-	// UpdateActionReplace replaces the AppImage or portable executable in place.
+	// UpdateActionReplace replaces the AppImage, the portable executable or the macOS app bundle in place.
 	UpdateActionReplace
 	// UpdateActionPage offers the release's page.
 	UpdateActionPage
 )
 
-// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or NSGo's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, as releases carry no other bare executable. Offering the page or nothing is always possible.
+// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or NSGo's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, or a macOS app bundle the app may replace (Writable), as releases carry no other bare executable. Offering the page or nothing is always possible.
 func (in UpdateOrigin) Can(a UpdateAction) bool {
 	switch a {
 	case UpdateActionPackage:
 		return in.Kind == UpdateOriginPackage && in.Package != "" && (in.Manager == "dpkg" || in.Manager == "pacman" || in.Manager == SetupManager && in.Writable)
 	case UpdateActionReplace:
-		return (in.Kind == UpdateOriginAppImage || in.Kind == UpdateOriginPortable) && in.Writable
+		return (in.Kind == UpdateOriginAppImage || in.Kind == UpdateOriginPortable || in.Kind == UpdateOriginBundle) && in.Writable
 	case UpdateActionNone, UpdateActionPage:
 		return true
 	default:

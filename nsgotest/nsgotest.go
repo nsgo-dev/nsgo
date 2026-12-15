@@ -479,10 +479,11 @@ type App struct {
 	LookUps []LookUp
 	// ReviewRequests counts the in-app store rating prompts the app asked for (core.Scope.RequestReview), where the environment sets CanRequestReview.
 	ReviewRequests int
-	// Installs are the packages handed to Linux's, Windows' or Android's installer,
-	// oldest first. InstallPackage can return the installation error. With
-	// no function, Linux and Windows install the package and Android opens the
-	// installer. InstallAllowed is what Android's CanInstallPackages
+	// Installs are the packages handed to the installer of Linux, Windows,
+	// Android or a macOS build whose UpdaterState reads the release manifest,
+	// oldest first. InstallPackage can return the installation error. With no
+	// function, Linux and Windows install the package, macOS stages it and
+	// Android opens the installer. InstallAllowed is what Android's CanInstallPackages
 	// answers. InstallSettings counts the requests to open its setting.
 	Installs        []driver.SharedFile
 	InstallPackage  func(path string) error
@@ -2332,7 +2333,7 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 			a.updater.Available = ""
 			a.updater.Notes = ""
 		}
-		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences,
+		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences, ReadsManifest: a.updater.ReadsManifest,
 			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,
 			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin}
 		a.post(driver.Event{Kind: driver.EventUpdate, Data: &state})

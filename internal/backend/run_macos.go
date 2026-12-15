@@ -3,19 +3,28 @@
 package backend
 
 import (
+	"sync/atomic"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/dev"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/macos"
+	"github.com/nsgo-dev/nsgo/internal/restart"
 )
 
 // run runs the app on its own surface, which opens its windows.
 func run(root engine.App, app func(*core.Scope), o Options) {
-	config := updateConfig()
-	if config.Channel == "store" {
-		root, app = withUpdateChecks(root, app, config, true)
+	config := macos.ResolveUpdates(updateConfig(), core.UpdaterActionFor)
+	if config.Channel == "store" || config.ReadsManifest() {
+		// Sparkle keeps a schedule of its own; the Mac App Store's lookup and the release manifest's reader have none.
+		root, app = withUpdateChecks(root, app, config, config.Channel == "store")
 	}
-	macos.Run(core.AppRoot(appOf(root, app)), macos.Options{
+	var scope atomic.Pointer[core.Scope]
+	inner := appOf(root, app)
+	macos.Run(core.AppRoot(func(cx *core.Scope) {
+		scope.Store(cx)
+		inner(cx)
+	}), macos.Options{
 		Updates: config, Title: name, Width: o.Width, Height: o.Height, Frame: o.Frame, ID: id,
 		Hidden:     o.Hidden,
 		Components: o.Components, Perf: o.Monitor, Material: o.Material, Constraints: o.Constraints, Fonts: o.Fonts,
@@ -23,5 +32,11 @@ func run(root engine.App, app func(*core.Scope), o Options) {
 		InstanceKey: o.InstanceKey, LaunchFiles: o.LaunchFiles, SkipSingleInstance: dev.Build, StrictSingleInstance: strictInstance(),
 		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, ExcludeFromCapture: o.ExcludeFromCapture, Maximized: o.Maximized, TitleBar: o.TitleBar, TitleBarHeight: o.TitleBarHeight,
 		NativeInactiveAppearance: o.NativeInactiveAppearance,
+		CheckForUpdates: func() {
+			if cx := scope.Load(); cx != nil {
+				cx.Post(func() { checkForUpdates(cx) })
+			}
+		},
+		UpdateStaged: restart.SetUpdate,
 	})
 }

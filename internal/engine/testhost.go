@@ -36,7 +36,7 @@ func (p *TestPin) Apply(env driver.Environment) driver.Environment {
 func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.CheckCommits = t.CheckCommits
 	o.TestCleanup = t.Cleanup
-	o.Updater = driver.UpdaterState{Managed: driver.UpdateManaged(t.Updater.Managed), Store: t.Updater.Store, NativePreferences: t.Updater.NativePreferences,
+	o.Updater = driver.UpdaterState{Managed: driver.UpdateManaged(t.Updater.Managed), Store: t.Updater.Store, NativePreferences: t.Updater.NativePreferences, ReadsManifest: t.Updater.ReadsManifest,
 		AutomaticChecks: t.Updater.AutomaticChecks, AutomaticDownloads: t.Updater.AutomaticDownloads, Channel: t.Updater.Channel, Available: t.Updater.Available, Notes: t.Updater.Notes,
 		LastCheck: t.Updater.LastCheck, CheckInterval: t.Updater.CheckInterval, Origin: t.Updater.Origin, Mirrors: t.UpdaterMirrors}
 	if t.Size.Width > 0 && t.Size.Height > 0 {

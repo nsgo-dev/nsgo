@@ -1268,7 +1268,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			a.post(ev)
 		case driver.ItemInstallPackage:
-			if a.env == nil || a.env.Simulated || (a.env.OS != core.OSAndroid && a.env.OS != core.OSLinux && a.env.OS != core.OSWindows) {
+			// macOS installs only in a direct build that reads the release manifest; its App Store and Sparkle builds have no installer.
+			installs := a.env != nil && !a.env.Simulated && (a.env.OS == core.OSAndroid || a.env.OS == core.OSLinux || a.env.OS == core.OSWindows || a.env.OS == core.OSMacOS && a.updater.ReadsManifest)
+			if !installs {
 				a.post(driver.NoPackageInstaller(it.Count))
 				break
 			}

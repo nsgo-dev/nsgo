@@ -616,6 +616,8 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 	}
 	armP, x64P := *p, *p
 	armP.buildParallel, x64P.buildParallel = perArchWorkers, perArchWorkers
+	// Both architectures' binaries install the universal app's packages.
+	armP.updateTarget, x64P.updateTarget = "macos_universal", "macos_universal"
 	var (
 		arm, x64       string
 		armErr, x64Err error
