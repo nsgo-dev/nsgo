@@ -70,11 +70,11 @@ func main() { nsgo.Run(Root) }
 
 ## Highlights
 
-- **Native views.** Text, input methods, scrolling, menus and accessibility are each platform's own, and what one platform has, such as Liquid Glass, the others imitate.
-- **Every platform from one Mac.** Go builds every target, with Xcode for iOS, tvOS and watchOS and an NDK only for the x86_64 Android emulator: no Android SDK, JDK, GTK or Windows toolchain.
-- **Fine-grained updates.** Components run once and signals update only what reads them, with flexbox and grid layout, CSS-like styles, Tailwind classes, themes, animations on the platform's frame clock, and YAML message catalogs with CLDR plurals, numbers, dates and right-to-left layout.
-- **Components and platform services.** `base` offers unstyled components from buttons to a million-row `DataTable`, charts, flow diagrams, a code editor, a rich-text editor and a terminal, `ui` gives them NSGo's look, and platform services cover navigation, notifications, permissions, pickers, sharing, haptics, in-app purchases, widgets, Live Activities, desktop windows, panels, menus, tray icons and global shortcuts.
-- **Small, fast and tested as users act.** A counter app packs to about 8 MB on the desktops and starts faster than NSH, MyGo and GPUI in NSGo's benchmarks; the `nsgo` tool creates, runs, tests and packages apps for app stores, Flathub and direct downloads, and `nsgotest` presses, types and reads what is on screen headless or on each platform with native input and screenshots.
+- **Native views.** Text, input, scrolling, menus and accessibility are each platform's own; effects like Liquid Glass are imitated elsewhere.
+- **Every platform from one Mac.** Go and Xcode build every target: no Android SDK, JDK, GTK or Windows toolchain, an NDK only for the x86_64 Android emulator.
+- **Fine-grained updates.** Components run once and signals update only what reads them, with flexbox and grid layout, styles, animations and localization.
+- **Components and platform services.** `base` has unstyled components from buttons to a million-row `DataTable`, `ui` styles them, and platform services cover navigation, notifications, pickers and windows.
+- **Small and fast.** A counter app packs to about 8 MB on the desktops and starts faster than NSH, MyGo and GPUI in NSGo's benchmarks.
 
 ## Platforms
 
