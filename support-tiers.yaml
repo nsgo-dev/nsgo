@@ -538,6 +538,7 @@ features:
       - gameservices/verify
       - updater
       - updater/locales
+      - updater/updatehttp
       - updater/updatekey
     ci_workflows:
       - .github/workflows/check.yml
