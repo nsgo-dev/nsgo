@@ -44,7 +44,8 @@ func TestAListScrolledEveryFrameWakesTheEngineOnceAFrame(t *testing.T) {
 	from := frames.Load()
 	time.Sleep(time.Second)
 	n, passes := frames.Load()-from, w.hud.monitor.Snapshot().Passes
-	if n < 20 || passes > float32(n+n/10+2) {
+	// Allow slack for rolling 1-second window boundary skew while still catching double-wakeup regressions (~2x passes per frame).
+	if n < 20 || passes > float32(n+n/4+4) {
 		t.Errorf("%d frames took %.0f engine passes, want about one a frame", n, passes)
 	}
 }

@@ -114,6 +114,8 @@ func runEngineFault(t *testing.T, mode string) {
 	}
 	waitFault(t, e.exited)
 	if mode == "check" {
+		// e.exited closes in a defer while the unrecovered panic is still unwinding and printing its stack. Wait briefly for the runtime to terminate the process with exit code 2 before declaring the panic swallowed.
+		time.Sleep(2 * time.Second)
 		t.Fatal("CheckCommits swallowed its panic")
 	}
 	var reported *core.PanicError

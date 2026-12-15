@@ -152,10 +152,12 @@ func TestCrossWindowValueDragNativeX11(t *testing.T) {
 	defer purego.Dlclose(xtst)
 
 	var xMoveWindow func(uintptr, uintptr, int32, int32) int32
+	var xRaiseWindow func(uintptr, uintptr) int32
 	var xSync func(uintptr, int32) int32
 	var xtestMotion func(uintptr, int32, int32, int32, uintptr) int32
 	var xtestButton func(uintptr, uint32, int32, uintptr) int32
 	purego.RegisterLibFunc(&xMoveWindow, libX, "XMoveWindow")
+	purego.RegisterLibFunc(&xRaiseWindow, libX, "XRaiseWindow")
 	purego.RegisterLibFunc(&xSync, libX, "XSync")
 	purego.RegisterLibFunc(&xtestMotion, xtst, "XTestFakeMotionEvent")
 	purego.RegisterLibFunc(&xtestButton, xtst, "XTestFakeButtonEvent")
@@ -322,9 +324,14 @@ func TestCrossWindowValueDragNativeX11(t *testing.T) {
 				// Without a window manager (bare Xvfb), move windows directly via XMoveWindow.
 				xMoveWindow(display, xid1, int32(40*scale), int32(80*scale))
 				xMoveWindow(display, xid2, int32(340*scale), int32(80*scale))
+				xRaiseWindow(display, xid1)
+				xRaiseWindow(display, xid2)
 				xSync(display, 0)
 				return
 			}
+			xRaiseWindow(display, xid1)
+			xRaiseWindow(display, xid2)
+			xSync(display, 0)
 			var srcV, accV, rejV *view
 			for _, v := range w1.views {
 				if v != nil && v.props.TestID == "drag-source" {
@@ -392,11 +399,69 @@ func TestCrossWindowValueDragNativeX11(t *testing.T) {
 		}
 	}
 
+	// Let GTK process ConfigureNotify after XMoveWindow before starting XTest input.
+	time.Sleep(100 * time.Millisecond)
+
+	beginDrag := func() driver.Point {
+		t.Helper()
+		// Retry press+threshold drag if bare Xvfb had not finished routing pointer events yet.
+		for range 3 {
+			movePointer(srcCenter)
+			pressButton(true)
+			armed := false
+			armDL := time.Now().Add(time.Second)
+			for time.Now().Before(armDL) {
+				w1.onLoop(t, func() { armed = w1.dragOut.from != nil || w1.dragOut.dragging != nil })
+				if armed {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if !armed {
+				pressButton(false)
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
+			startDrag := driver.Point{X: srcCenter.X + 24, Y: srcCenter.Y}
+			dragSteps(srcCenter, startDrag, 4)
+			dragging := false
+			dragDL := time.Now().Add(time.Second)
+			for time.Now().Before(dragDL) {
+				w1.onLoop(t, func() { dragging = w1.dragOut.dragging != nil })
+				if dragging {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if dragging {
+				return startDrag
+			}
+			pressButton(false)
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("GtkDragSource did not start a drag from drag-source")
+		return srcCenter
+	}
+
+	waitEvent := func(want string) {
+		t.Helper()
+		dl := time.Now().Add(2 * time.Second)
+		for time.Now().Before(dl) {
+			mu.Lock()
+			ok := slices.Contains(events, want)
+			mu.Unlock()
+			if ok {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
 	// Drag 1: window 1 drag-source -> window 2 accept-target (move inside, then drop).
-	movePointer(srcCenter)
-	pressButton(true)
-	dragSteps(srcCenter, driver.Point{X: acceptCenter.X - 20, Y: acceptCenter.Y}, 12)
+	dragStart1 := beginDrag()
+	dragSteps(dragStart1, driver.Point{X: acceptCenter.X - 20, Y: acceptCenter.Y}, 12)
 	dragSteps(driver.Point{X: acceptCenter.X - 20, Y: acceptCenter.Y}, driver.Point{X: acceptCenter.X + 20, Y: acceptCenter.Y}, 4)
+	waitEvent("move:term.tab")
 	pressButton(false)
 
 	waitEnd := func(wantCount int) {
@@ -443,10 +508,11 @@ func TestCrossWindowValueDragNativeX11(t *testing.T) {
 	}
 
 	// Drag 2: window 1 drag-source -> hover window 2 accept-target -> move to reject-target -> release (cancelled).
-	movePointer(srcCenter)
-	pressButton(true)
-	dragSteps(srcCenter, acceptCenter, 12)
+	dragStart2 := beginDrag()
+	dragSteps(dragStart2, acceptCenter, 12)
+	waitEvent("enter:term.tab")
 	dragSteps(acceptCenter, rejectCenter, 6)
+	waitEvent("leave:term.tab")
 	pressButton(false)
 	waitEnd(2)
 

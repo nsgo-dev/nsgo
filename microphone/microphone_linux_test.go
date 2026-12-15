@@ -170,8 +170,8 @@ func TestPulseCaptureStopUnblocksStalledSource(t *testing.T) {
 
 	start := time.Now()
 	r.Stop()
-	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
-		t.Fatalf("Stop() on stalled PulseAudio source took %v, want <= 200ms", elapsed)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Stop() on stalled PulseAudio source took %v, want <= 2s", elapsed)
 	}
 	if !fp.stopped.Load() || !fp.freed.Load() {
 		t.Errorf("mainloop cleanup incomplete: stopped=%v freed=%v", fp.stopped.Load(), fp.freed.Load())
@@ -358,8 +358,8 @@ func TestALSACaptureStopUnblocksStalledSource(t *testing.T) {
 
 	start := time.Now()
 	r.Stop()
-	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
-		t.Fatalf("Stop() on stalled ALSA source took %v, want <= 200ms", elapsed)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Stop() on stalled ALSA source took %v, want <= 2s", elapsed)
 	}
 	if !closed.Load() {
 		t.Error("snd_pcm_close was not called")

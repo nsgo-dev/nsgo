@@ -74,16 +74,31 @@ func TestLinuxAudioSilenceBetweenPlaysIsNotAGap(t *testing.T) {
 		t.Fatal("the mixer has no test output")
 	}
 	defer gstObjectUnref(sink)
-	sample := gstAppSinkTryPullSample(sink, uint64(100*time.Millisecond))
-	if sample == 0 {
-		t.Fatal("the mixer produced no sample")
+	// Under live aggregation, audiomixer may emit a startup timeout gap buffer before audiotestsrc delivers its first 10 ms chunk; steady-state idle buffers must never carry the gap flag.
+	const wantConsecutive = 3
+	consecutive := 0
+	for i := 0; i < 6 && consecutive < wantConsecutive; i++ {
+		sample := gstAppSinkTryPullSample(sink, uint64(250*time.Millisecond))
+		if sample == 0 {
+			t.Fatal("the mixer produced no sample")
+		}
+		buffer := gstSampleGetBuffer(sample)
+		if buffer == 0 {
+			gstMiniObjectUnref(sample)
+			t.Fatal("the mixer's sample holds no buffer")
+		}
+		isGap := gstBufferGetFlags(buffer)&gstBufferFlagGap != 0
+		gstMiniObjectUnref(sample)
+		if isGap {
+			if i >= 2 {
+				t.Fatal("the silence between plays is a gap, which a sink drops and which cuts the start of the next play")
+			}
+			consecutive = 0
+			continue
+		}
+		consecutive++
 	}
-	defer gstMiniObjectUnref(sample)
-	buffer := gstSampleGetBuffer(sample)
-	if buffer == 0 {
-		t.Fatal("the mixer's sample holds no buffer")
-	}
-	if gstBufferGetFlags(buffer)&gstBufferFlagGap != 0 {
+	if consecutive < wantConsecutive {
 		t.Fatal("the silence between plays is a gap, which a sink drops and which cuts the start of the next play")
 	}
 }
