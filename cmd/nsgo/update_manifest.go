@@ -464,7 +464,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(path, data); err != nil {
+	if err := writeManifestFile(path, data); err != nil {
 		return err
 	}
 	var by []string
@@ -473,6 +473,20 @@ func signUpdates(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "Signed %s %s (build %s) for %s with %s\n", *out, m.Version, m.Build, strings.Join(slices.Sorted(maps.Keys(m.Targets)), ", "), strings.Join(by, ", "))
 	return err
+}
+
+// writeManifestFile writes a manifest the command signed, and the SHA-256
+// checksum beside it when a release directory has one.
+func writeManifestFile(path string, data []byte) error {
+	if err := writeFile(path, data); err != nil {
+		return err
+	}
+	sidecar := path + ".sha256"
+	if _, err := os.Stat(sidecar); err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(data)
+	return os.WriteFile(sidecar, []byte(hex.EncodeToString(sum[:])+"  "+filepath.Base(path)+"\n"), 0o644)
 }
 
 // mergeManifest merges the targets of the manifest at path into m, whose

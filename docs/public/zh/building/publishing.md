@@ -82,7 +82,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 沿用 `nsgo build` 的覆盖参数，包括构建时指定的 `-name`、`-id`、`-output` 和 `-release-channel`。默认检查 `build.targets` 中会生成 appcast 的目标。显式指定 `-target` 时，每个目标都必须通过检查，除非本次命令用 `-skip-installers` 排除了对应系统。`skipped` 列出跳过的目标。没有可检查的目标时，命令会失败。传入 `-previous-build` 可要求构建号递增，未设置构建号时比较版本号。
 
-传入与构建时相同的 `-phased-rollout` 可核对分批间隔。指定 `-phased-rollout 0` 可要求立即向所有用户发布。
+传入与构建时相同的 `-phased-rollout` 可核对分批间隔。指定 `-phased-rollout 0` 可要求立即向所有用户发布。`-manifest feed/nsgo-update.yaml` 检查[更新源](#多个发布渠道的更新源)中的这个版本，而不是它自己的清单。
 
 ### 为别处构建的安装包签名
 
@@ -97,6 +97,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - 安装包的类型由文件名判断；判断不出时写在目标后面：`dmg`、`zip`、`setup`、`exe`、`deb`、`pacman`、`appimage` 或 `apk`。
 - `-o` 处已有的清单作为基础：列出的目标替换它的安装包，作为参数传入的其他清单加入它们的目标，供分别构建不同目标的多台机器合并。
 - `NSGO_UPDATES_KEY` 可以放多个以空格分隔的私钥，每个都会签名。换一个密钥再运行一次会加上它的签名，用于轮换密钥或迁移到混合密钥。
+
+### 多个发布渠道的更新源
+
+发布渠道是可组合的构件：除了默认渠道，NSGo 不规定任何渠道，也不决定托管在哪里。`nsgo sign feed` 把多个版本清单合并成一个签名的更新源，列出每个渠道的最新版本，你可以在任意托管处为所有渠道维护一个更新源，或每个渠道各一个：
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- 渠道和构建号都相同的版本会替换更新源里的那个。每个渠道保留最新的一个版本（`-keep N` 则保留 N 个），丢弃更旧的。
+- `-o` 处已有的更新源作为基础。每个清单都必须由 `NSGO_UPDATES_KEY` 中的密钥签名，合并结果也用这些密钥签名。
+- `MANIFEST=URL` 指明该清单的发布地址；安装包不在更新源旁边时，就从那里下载。
+
+NSGo 自己的更新器之后会读取这些更新源，在应用允许的渠道中选最新版本；有哪些渠道、哪个渠道包含哪个（比如 beta 也接收稳定版），将由应用配置。appcast 仍按下文的方式工作。
+
+GitHub 上的一种布局，仅作示例：把更新源放在 `releases/latest/download/` 指向的最新稳定版旁边，预发布版本的安装包用绝对 URL 引用。
+
+```sh
+# 以预发布版本发布的 beta：加入最新稳定版的更新源。
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# 稳定版：上传前把上一个更新源并入新版本的清单。
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### 发布渠道与分阶段推送
 

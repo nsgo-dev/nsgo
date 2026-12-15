@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 `nsgo build` で上書きした値を使います。`-name`、`-id`、`-output`、`-release-channel` も指定した場合は同じ値にします。既定では `build.targets` のうち appcast を生成するターゲットを確認します。`-target` で明示したターゲットは、同じコマンドの `-skip-installers` で対象 OS を除外しない限り必須です。除外されたターゲットは `skipped` に表示されます。確認対象がなければ失敗します。`-previous-build` を指定すると、ビルド番号（未設定の場合はバージョン）が上がっていることも確認します。
 
-ビルド時と同じ `-phased-rollout` を渡すと配信間隔を確認できます。全員への即時配信を必須にするには `-phased-rollout 0` を指定します。
+ビルド時と同じ `-phased-rollout` を渡すと配信間隔を確認できます。全員への即時配信を必須にするには `-phased-rollout 0` を指定します。`-manifest feed/nsgo-update.yaml` を指定すると、リリース自身のマニフェストではなく[フィード](#複数のリリースチャンネルのフィード)内のリリースを確認します。
 
 ### 他の場所でビルドしたパッケージに署名する
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - 各パッケージの種類はファイル名から決まります。決まらない場合はターゲットの後に指定します: `dmg`、`zip`、`setup`、`exe`、`deb`、`pacman`、`appimage`、`apk`。
 - `-o` に既にあるマニフェストが土台になります。指定したターゲットはそのパッケージを置き換え、引数に渡した別のマニフェストはそのターゲットを追加します。別々のマシンで異なるターゲットをビルドした場合に使います。
 - `NSGO_UPDATES_KEY` には空白で区切って複数の秘密鍵を入れられ、それぞれが署名します。別の鍵でもう一度実行するとその署名が加わり、鍵の交換やハイブリッド鍵への移行に使えます。
+
+### 複数のリリースチャンネルのフィード
+
+リリースチャンネルは組み合わせて使う部品です。NSGo は既定のストリーム以外のチャンネルを決めず、ホストする場所も決めません。`nsgo sign feed` はリリースのマニフェストを、各チャンネルの最新リリースを並べた 1 つの署名付きフィードにまとめます。全チャンネル共通のフィードでも、チャンネルごとのフィードでも、どのホストにも置けます。
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- 同じチャンネルで同じビルド番号のリリースは、フィード内のものを置き換えます。各チャンネルは最新のリリース（`-keep N` なら N 件）を残し、古いものを外します。
+- `-o` にすでにあるフィードが土台になります。どのマニフェストも `NSGO_UPDATES_KEY` の鍵で署名されている必要があり、結果もその鍵で署名されます。
+- `MANIFEST=URL` はそのマニフェストの配信先を示します。パッケージがフィードの隣にない場合は、そこからダウンロードされます。
+
+NSGo 独自のアップデーターは今後これらのフィードを読み、アプリが許可するチャンネルの最新リリースを選ぶ予定です。どのチャンネルがあり、どれがどれを含むか（たとえば beta が安定版も受け取るか）は、アプリが設定することになります。appcast は下記のとおり引き続き動作します。
+
+GitHub での配置例です（一例であり決まりではありません）。フィードは `releases/latest/download/` が配信する最新の安定版リリースの隣に置き、プレリリースのパッケージは絶対 URL で指します。
+
+```sh
+# プレリリースとして公開したベータ：最新の安定版リリースのフィードに追加する。
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# 安定版リリース：アップロード前に、前のフィードを新しいリリースのマニフェストへ引き継ぐ。
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### リリースチャンネルと段階的配信
 

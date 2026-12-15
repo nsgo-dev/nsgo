@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 `nsgo build`에서 재정의한 값을 그대로 사용하세요. `-name`, `-id`, `-output`, `-release-channel`을 지정했다면 같은 값을 전달합니다. 기본적으로 `build.targets`에서 appcast를 생성하는 대상을 검사합니다. `-target`에 지정한 대상은 같은 명령의 `-skip-installers`로 해당 시스템을 제외한 경우에만 건너뜁니다. 건너뛴 대상은 `skipped`에 표시됩니다. 검사 대상이 없으면 실패합니다. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
 
-빌드와 같은 `-phased-rollout` 값을 지정해 배포 간격을 확인합니다. `-phased-rollout 0`은 모든 사용자에게 즉시 배포하도록 요구합니다.
+빌드와 같은 `-phased-rollout` 값을 지정해 배포 간격을 확인합니다. `-phased-rollout 0`은 모든 사용자에게 즉시 배포하도록 요구합니다. `-manifest feed/nsgo-update.yaml`은 릴리스 자체 매니페스트 대신 [피드](#여러-릴리스-채널의-피드) 안의 릴리스를 확인합니다.
 
 ### 다른 곳에서 빌드한 패키지에 서명하기
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - 각 패키지의 종류는 파일 이름으로 정해집니다. 정해지지 않으면 대상 뒤에 적으세요: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage`, `apk`.
 - `-o`에 이미 있는 매니페스트가 기준이 됩니다. 지정한 대상은 그 패키지를 바꾸고, 인수로 준 다른 매니페스트는 그 대상을 더합니다. 서로 다른 대상을 빌드한 여러 머신에 필요합니다.
 - `NSGO_UPDATES_KEY`에는 공백으로 구분한 여러 비밀 키를 넣을 수 있고, 각각 서명합니다. 다른 키로 명령을 다시 실행하면 그 서명이 추가되어 키를 교체하거나 하이브리드 키로 옮길 수 있습니다.
+
+### 여러 릴리스 채널의 피드
+
+릴리스 채널은 조립용 부품입니다. NSGo는 기본 스트림 외에는 어떤 채널도 정하지 않고, 어디에 호스팅할지도 정하지 않습니다. `nsgo sign feed`는 릴리스 매니페스트들을 각 채널의 최신 릴리스를 나열한 하나의 서명된 피드로 합칩니다. 모든 채널을 담은 피드 하나든, 채널마다 피드 하나든 어떤 호스트에나 둘 수 있습니다.
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- 채널과 빌드 번호가 같은 릴리스는 피드의 릴리스를 대체합니다. 각 채널은 최신 릴리스(`-keep N`이면 N개)를 남기고 오래된 것은 버립니다.
+- `-o`에 이미 있는 피드가 기반이 됩니다. 모든 매니페스트는 `NSGO_UPDATES_KEY`의 키로 서명되어 있어야 하며, 결과도 그 키로 서명됩니다.
+- `MANIFEST=URL`은 그 매니페스트가 제공되는 위치를 알려 주므로, 패키지가 피드 옆에 없으면 그곳에서 내려받습니다.
+
+NSGo 자체 업데이터는 앞으로 이 피드를 읽어 앱이 허용한 채널의 최신 릴리스를 고를 예정입니다. 어떤 채널이 있고 어느 채널이 어느 채널을 포함하는지(예: beta가 안정 릴리스도 받는지)는 앱이 설정하게 됩니다. appcast는 아래 설명대로 계속 동작합니다.
+
+GitHub에서의 배치 예시입니다(규칙이 아닌 한 가지 예). 피드는 `releases/latest/download/`가 제공하는 최신 안정 릴리스 옆에 두고, 프리릴리스 패키지는 절대 URL로 가리킵니다.
+
+```sh
+# 프리릴리스로 게시한 베타: 최신 안정 릴리스의 피드에 추가합니다.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# 안정 릴리스: 업로드하기 전에 이전 피드를 새 릴리스의 매니페스트로 옮깁니다.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### 릴리스 채널과 단계적 배포
 

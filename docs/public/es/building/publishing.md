@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Reutiliza los valores de `nsgo build`, incluidos `-name`, `-id`, `-output` y `-release-channel` si los especificaste. Por defecto se comprueban los destinos de `build.targets` que generan appcasts. Cada destino indicado con `-target` es obligatorio salvo que el mismo comando excluya su sistema con `-skip-installers`. `skipped` enumera los destinos omitidos. La comprobación falla si no queda ninguno. Con `-previous-build` se exige un número de compilación mayor o, si no lo hay, una versión más reciente.
 
-Usa el mismo `-phased-rollout` de la compilación para comprobar el intervalo. `-phased-rollout 0` exige una publicación inmediata para todos.
+Usa el mismo `-phased-rollout` de la compilación para comprobar el intervalo. `-phased-rollout 0` exige una publicación inmediata para todos. `-manifest feed/nsgo-update.yaml` comprueba la versión dentro de una [fuente](#fuentes-de-varios-canales-de-versión) en lugar de en su propio manifiesto.
 
 ### Firmar paquetes compilados en otro sitio
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - El nombre del archivo indica el tipo de cada paquete; si no lo hace, escríbelo tras el destino: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` o `apk`.
 - Un manifiesto que ya esté en `-o` es la base: un destino indicado reemplaza sus paquetes, y otro manifiesto pasado como argumento añade sus destinos, como necesitan las máquinas que compilaron destinos distintos.
 - `NSGO_UPDATES_KEY` puede contener varias claves secretas separadas por espacios, y cada una firma. Ejecutar el comando de nuevo con otra clave añade su firma, para rotar claves o pasar a una híbrida.
+
+### Fuentes de varios canales de versión
+
+Los canales de versión son piezas para construir: NSGo no nombra ninguno salvo el flujo predeterminado ni decide dónde se alojan. `nsgo sign feed` combina manifiestos de versión en una sola fuente firmada que lista la versión más reciente de cada canal, para mantener una fuente con todos los canales, o una por canal, en cualquier servidor:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Una versión del mismo canal y número de compilación sustituye a la de la fuente. Cada canal conserva su versión más reciente, o `-keep N`, y descarta las anteriores.
+- Una fuente que ya exista en `-o` es la base. Cada manifiesto debe estar firmado por una clave de `NSGO_UPDATES_KEY`, que firma el resultado.
+- `MANIFEST=URL` indica dónde se sirve ese manifiesto, para que sus paquetes se descarguen de allí cuando no están junto a la fuente.
+
+El actualizador propio de NSGo leerá estas fuentes y tomará la versión más reciente de los canales que la app permita; qué canales existen y cuál incluye a cuál, por ejemplo que beta reciba también las versiones estables, lo configurará la app. Los appcasts siguen funcionando como se describe abajo.
+
+Una disposición posible en GitHub, como ejemplo: deja la fuente junto a la última versión estable, la que sirve `releases/latest/download/`, y apunta a los paquetes de las prerreleases con URL absolutas.
+
+```sh
+# Una beta publicada como prerrelease: añádela a la fuente de la última versión estable.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Una versión estable: lleva la fuente anterior al manifiesto de la nueva versión antes de subirla.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Canales de versión y lanzamientos escalonados
 

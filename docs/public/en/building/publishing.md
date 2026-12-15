@@ -82,7 +82,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Use the same overrides as `nsgo build`, including `-name`, `-id`, `-output` and `-release-channel` if set. By default the check covers the appcast targets in `build.targets`. Every explicit `-target` is required unless the same command excludes its system with `-skip-installers`. The report lists skipped targets under `skipped`. An empty selection fails. `-previous-build` requires a newer build number or, for unnumbered builds, a newer version.
 
-Pass the build's `-phased-rollout` to check the interval. Use `-phased-rollout 0` to require an immediate release to everyone.
+Pass the build's `-phased-rollout` to check the interval. Use `-phased-rollout 0` to require an immediate release to everyone. `-manifest feed/nsgo-update.yaml` checks the release in a [feed](#feeds-of-several-release-channels) instead of its own manifest.
 
 ### Sign packages built elsewhere
 
@@ -97,6 +97,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - The file name gives each package's kind; name it after the target when it does not: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` or `apk`.
 - A manifest already at `-o` is the base: a listed target replaces its packages, and another manifest given as an argument adds its targets, as machines that built different targets need.
 - `NSGO_UPDATES_KEY` may hold several secret keys separated by spaces, and each signs. Running the command again with another key adds its signature, for rotating keys or moving to a hybrid one.
+
+### Feeds of several release channels
+
+Release channels are building blocks: NSGo names none but the default stream and does not decide where they are hosted. `nsgo sign feed` merges release manifests into one signed feed that lists each channel's newest release, so you can keep one feed for every channel, or one per channel, on any host:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- A release of the same channel and build replaces the feed's. Each channel keeps its newest release, or `-keep N`, and drops older ones.
+- A feed already at `-o` is the base. Every manifest must be signed by a key in `NSGO_UPDATES_KEY`, which signs the result.
+- `MANIFEST=URL` says where that manifest is served, so its packages download from there when they are not beside the feed.
+
+NSGo's own updater is to read these feeds, taking the newest release on the channels the app allows; which channels exist, and which include which, such as beta also taking stable releases, will be the app's to configure. Appcasts keep working as below.
+
+One layout on GitHub, as an example: keep the feed beside the latest stable release, which `releases/latest/download/` serves, and point to prerelease packages by absolute URL.
+
+```sh
+# A beta, published as a prerelease: add it to the latest stable release's feed.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# A stable release: carry the previous feed into the new release's manifest before uploading it.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Release channels and phased rollouts
 

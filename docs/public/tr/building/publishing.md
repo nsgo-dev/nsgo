@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 `nsgo build` için belirttiğiniz değerleri kullanın. Ayarladıysanız `-name`, `-id`, `-output` ve `-release-channel` değerlerini de aktarın. Varsayılan olarak `build.targets` içinde appcast üreten hedefler denetlenir. `-target` ile belirtilen her hedef, aynı komutta sistemi `-skip-installers` ile hariç tutulmadıkça zorunludur. Atlanan hedefler `skipped` alanında listelenir. Hedef kalmazsa denetim başarısız olur. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
 
-Aralığı doğrulamak için derlemedeki `-phased-rollout` değerini kullanın. `-phased-rollout 0` sürümün hemen herkese sunulmasını gerektirir.
+Aralığı doğrulamak için derlemedeki `-phased-rollout` değerini kullanın. `-phased-rollout 0` sürümün hemen herkese sunulmasını gerektirir. `-manifest feed/nsgo-update.yaml`, sürümü kendi manifestinde değil bir [akışın](#birden-çok-yayın-kanalının-akışları) içinde denetler.
 
 ### Başka yerde derlenen paketleri imzalama
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Her paketin türü dosya adından anlaşılır; anlaşılmazsa hedeften sonra yazın: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` ya da `apk`.
 - `-o` konumunda zaten bulunan bildirim temel alınır: belirtilen hedef paketlerini değiştirir, argüman olarak verilen başka bir bildirim kendi hedeflerini ekler; farklı hedefleri derleyen makineler bunu gerektirir.
 - `NSGO_UPDATES_KEY` boşluklarla ayrılmış birden çok gizli anahtar içerebilir ve her biri imzalar. Komutu başka bir anahtarla yeniden çalıştırmak onun imzasını ekler; anahtar değiştirmek ya da hibrit bir anahtara geçmek için kullanılır.
+
+### Birden çok yayın kanalının akışları
+
+Yayın kanalları yapı taşlarıdır: NSGo varsayılan akış dışında hiçbir kanala ad vermez ve nerede barındırılacaklarına karar vermez. `nsgo sign feed`, sürüm manifestlerini her kanalın en yeni sürümünü listeleyen tek bir imzalı akışta birleştirir; böylece her barındırıcıda tüm kanallar için tek bir akış ya da kanal başına bir akış tutabilirsiniz:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Aynı kanal ve derleme numarasına sahip bir sürüm, akıştakinin yerini alır. Her kanal en yeni sürümünü, ya da `-keep N` kadarını, tutar ve eskilerini bırakır.
+- `-o` konumunda zaten bulunan bir akış temel alınır. Her manifest, sonucu da imzalayan `NSGO_UPDATES_KEY` içindeki bir anahtarla imzalanmış olmalıdır.
+- `MANIFEST=URL`, o manifestin nereden sunulduğunu belirtir; böylece paketleri akışın yanında değilse oradan indirilir.
+
+NSGo’nun kendi güncelleyicisi bu akışları okuyacak ve uygulamanın izin verdiği kanallardaki en yeni sürümü alacak; hangi kanalların olduğunu ve hangisinin hangisini kapsadığını, örneğin beta kanalının kararlı sürümleri de alıp almadığını, uygulama yapılandıracak. Appcast’ler aşağıda anlatıldığı gibi çalışmaya devam eder.
+
+GitHub’da olası bir düzen, örnek olarak: akışı `releases/latest/download/` tarafından sunulan en son kararlı sürümün yanında tutun ve ön sürüm paketlerine mutlak URL ile başvurun.
+
+```sh
+# Ön sürüm olarak yayımlanan bir beta: en son kararlı sürümün akışına ekleyin.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Kararlı bir sürüm: yüklemeden önce önceki akışı yeni sürümün manifestine taşıyın.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Yayın kanalları ve aşamalı dağıtımlar
 

@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Gunakan nilai yang sama dengan `nsgo build`, termasuk `-name`, `-id`, `-output`, dan `-release-channel` jika ditetapkan. Secara default, perintah memeriksa target di `build.targets` yang menghasilkan appcast. Setiap target yang disebutkan di `-target` wajib diperiksa kecuali jika sistemnya dikecualikan dengan `-skip-installers` pada perintah yang sama. `skipped` mencantumkan target yang dilewati. Pemeriksaan gagal jika tidak ada target tersisa. Gunakan `-previous-build` untuk mewajibkan nomor build yang lebih tinggi atau versi yang lebih baru jika build tidak bernomor.
 
-Gunakan nilai `-phased-rollout` yang sama dengan build untuk memeriksa interval. `-phased-rollout 0` mengharuskan rilis langsung untuk semua pengguna.
+Gunakan nilai `-phased-rollout` yang sama dengan build untuk memeriksa interval. `-phased-rollout 0` mengharuskan rilis langsung untuk semua pengguna. `-manifest feed/nsgo-update.yaml` memeriksa rilis di dalam sebuah [feed](#feed-untuk-beberapa-kanal-rilis), bukan di manifesnya sendiri.
 
 ### Menandatangani paket yang di-build di tempat lain
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Nama berkas menentukan jenis tiap paket; jika tidak, tulis jenisnya setelah target: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` atau `apk`.
 - Manifes yang sudah ada di `-o` menjadi dasar: target yang dicantumkan mengganti paketnya, dan manifes lain yang diberikan sebagai argumen menambahkan targetnya, seperti yang dibutuhkan mesin yang mem-build target berbeda.
 - `NSGO_UPDATES_KEY` boleh berisi beberapa kunci rahasia yang dipisahkan spasi, dan masing-masing menandatangani. Menjalankan perintah lagi dengan kunci lain menambahkan tanda tangannya, untuk mengganti kunci atau beralih ke kunci hibrida.
+
+### Feed untuk beberapa kanal rilis
+
+Kanal rilis adalah bahan penyusun: NSGo tidak menamai kanal apa pun selain aliran bawaan dan tidak menentukan tempat kanal di-hosting. `nsgo sign feed` menggabungkan manifes rilis menjadi satu feed bertanda tangan yang mencantumkan rilis terbaru tiap kanal, sehingga Anda bisa menyimpan satu feed untuk semua kanal, atau satu per kanal, di host mana pun:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Rilis dengan kanal dan nomor build yang sama menggantikan rilis di feed. Setiap kanal menyimpan rilis terbarunya, atau `-keep N`, dan membuang yang lebih lama.
+- Feed yang sudah ada di `-o` menjadi dasarnya. Setiap manifes harus ditandatangani oleh kunci di `NSGO_UPDATES_KEY`, yang juga menandatangani hasilnya.
+- `MANIFEST=URL` menyatakan tempat manifes itu disajikan, sehingga paketnya diunduh dari sana bila tidak berada di samping feed.
+
+Pembaru milik NSGo sendiri nantinya membaca feed ini dan mengambil rilis terbaru dari kanal yang diizinkan aplikasi; kanal apa saja yang ada dan kanal mana mencakup kanal mana, misalnya beta juga menerima rilis stabil, akan diatur oleh aplikasi. Appcast tetap berjalan seperti di bawah.
+
+Salah satu tata letak di GitHub, sebagai contoh: simpan feed di samping rilis stabil terbaru, yang disajikan `releases/latest/download/`, dan rujuk paket prarilis dengan URL absolut.
+
+```sh
+# Beta yang diterbitkan sebagai prarilis: tambahkan ke feed rilis stabil terbaru.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Rilis stabil: bawa feed sebelumnya ke manifes rilis baru sebelum mengunggahnya.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Kanal rilis dan rilis bertahap
 

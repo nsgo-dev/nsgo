@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Dùng lại các giá trị đã truyền cho `nsgo build`, kể cả `-name`, `-id`, `-output` và `-release-channel` nếu đã đặt. Mặc định, lệnh kiểm tra các đích tạo appcast trong `build.targets`. Mọi đích chỉ định bằng `-target` đều bắt buộc trừ khi hệ thống tương ứng bị loại bằng `-skip-installers` trong cùng lệnh. `skipped` liệt kê các đích đã bỏ qua. Phép kiểm tra thất bại nếu không còn đích nào. Thêm `-previous-build` để yêu cầu số bản dựng lớn hơn hoặc phiên bản mới hơn nếu không có số bản dựng.
 
-Dùng cùng giá trị `-phased-rollout` như khi dựng để kiểm tra khoảng thời gian giữa các đợt. `-phased-rollout 0` yêu cầu phát hành ngay cho tất cả người dùng.
+Dùng cùng giá trị `-phased-rollout` như khi dựng để kiểm tra khoảng thời gian giữa các đợt. `-phased-rollout 0` yêu cầu phát hành ngay cho tất cả người dùng. `-manifest feed/nsgo-update.yaml` kiểm tra bản phát hành trong một [nguồn cập nhật](#nguồn-cập-nhật-của-nhiều-kênh-phát-hành) thay vì trong manifest riêng của nó.
 
 ### Ký các gói build ở nơi khác
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Tên tệp cho biết loại của từng gói; nếu không, hãy ghi loại sau đích: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` hoặc `apk`.
 - Manifest đã có ở `-o` là nền: đích được liệt kê sẽ thay các gói của nó, và manifest khác truyền làm đối số sẽ thêm các đích của nó, như các máy build những đích khác nhau cần.
 - `NSGO_UPDATES_KEY` có thể chứa nhiều khóa bí mật cách nhau bằng dấu cách, và mỗi khóa đều ký. Chạy lại lệnh với một khóa khác sẽ thêm chữ ký của khóa đó, để xoay vòng khóa hoặc chuyển sang khóa lai.
+
+### Nguồn cập nhật của nhiều kênh phát hành
+
+Kênh phát hành là các khối để bạn tự lắp ghép: NSGo không đặt tên kênh nào ngoài luồng mặc định và không quyết định nơi lưu trữ chúng. `nsgo sign feed` gộp các manifest phát hành thành một nguồn cập nhật đã ký liệt kê bản mới nhất của từng kênh, để bạn giữ một nguồn cho mọi kênh, hoặc mỗi kênh một nguồn, trên bất kỳ máy chủ nào:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Bản phát hành cùng kênh và cùng số bản dựng sẽ thay bản trong nguồn. Mỗi kênh giữ bản mới nhất của nó, hoặc `-keep N` bản, và bỏ các bản cũ hơn.
+- Nguồn đã có tại `-o` là nền. Mọi manifest phải được ký bằng một khóa trong `NSGO_UPDATES_KEY`, khóa này cũng ký kết quả.
+- `MANIFEST=URL` cho biết manifest đó được phục vụ ở đâu, để các gói của nó được tải từ đó khi chúng không nằm cạnh nguồn.
+
+Trình cập nhật riêng của NSGo sẽ đọc các nguồn này và lấy bản mới nhất trên các kênh mà ứng dụng cho phép; có những kênh nào và kênh nào bao gồm kênh nào, chẳng hạn beta cũng nhận các bản ổn định, sẽ do ứng dụng cấu hình. Appcast vẫn hoạt động như mô tả bên dưới.
+
+Một cách bố trí trên GitHub, chỉ để làm ví dụ: đặt nguồn cạnh bản ổn định mới nhất, bản mà `releases/latest/download/` phục vụ, và trỏ tới gói của các bản phát hành trước bằng URL tuyệt đối.
+
+```sh
+# Một bản beta phát hành dưới dạng bản phát hành trước: thêm vào nguồn của bản ổn định mới nhất.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Một bản ổn định: đưa nguồn trước đó vào manifest của bản mới trước khi tải lên.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Kênh phát hành và phát hành theo giai đoạn
 

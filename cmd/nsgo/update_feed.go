@@ -129,7 +129,7 @@ func signFeed(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(path, data); err != nil {
+	if err := writeManifestFile(path, data); err != nil {
 		return err
 	}
 	var listed []string

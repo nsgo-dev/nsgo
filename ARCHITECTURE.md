@@ -54,7 +54,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `internal/automation` | — (MyGo's `plugins/automation`) | The requests the nsgo tool sends a running dev build's agent ([automation](docs/architecture/tool.md#automation)) |
 | `internal/testhost` | `nsh-testing`'s agent | A backend's test host for `nsgotest`: the main thread, native input, screenshots |
 | `internal/appcast` | — | The update feed format and build ordering shared by the tool and the backends ([updates](docs/architecture/updates.md)) |
-| `internal/updatemanifest` | — | The signed release manifest `nsgo-update.yaml` in a strict YAML subset it reads without a YAML library, shared by the tool and the updater to come ([release manifest](docs/architecture/updates.md#release-manifest)) |
+| `internal/updatemanifest` | — | The signed update manifest `nsgo-update.yaml` of a release or a feed of several channels' releases, in a strict YAML subset it reads without a YAML library, and the channel selection and feed merging shared by the tool and the updater to come ([release manifest](docs/architecture/updates.md#release-manifest)) |
 | `internal/appstartup` | — | Packaged startup identities shared by the tool and native backends without linking the runtime |
 | `internal/processstart` | — | The OS or browser launch timestamp used by `core.ProcessStart`, without a backend |
 | `internal/mimeinfo` | — | Fixed extension/MIME tables shared by packaging and the driver, independent of the host's database |

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,6 +93,15 @@ func TestSignFeed(t *testing.T) {
 	run("", "-o", next, nested)
 	if builds, urls := feedReleasesOf(t, next); !slices.Equal(builds, []string{":15", "beta:14", "nightly:16"}) || urls[2] != "nightly/app-1.4.0-nightly.deb" {
 		t.Errorf("nested: %q, %q", builds, urls)
+	}
+
+	// A checksum beside the feed follows it.
+	sidecar := next + ".sha256"
+	writeFiles(t, filepath.Dir(next), map[string]string{filepath.Base(sidecar): "stale"})
+	run("", "-o", next, beta2+"="+download+"v1.3.0-beta.2/")
+	data, _ := os.ReadFile(next)
+	if sum, _ := os.ReadFile(sidecar); !strings.HasPrefix(string(sum), fmt.Sprintf("%x  %s\n", sha256.Sum256(data), updatemanifest.FileName)) {
+		t.Errorf("checksum %q", sum)
 	}
 
 	// What is refused.

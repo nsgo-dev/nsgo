@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Riutilizza i valori specificati per `nsgo build`, compresi `-name`, `-id`, `-output` e `-release-channel` se impostati. Per impostazione predefinita vengono controllate le destinazioni di `build.targets` che generano appcast. Ogni destinazione indicata con `-target` è obbligatoria, a meno che lo stesso comando non ne escluda il sistema con `-skip-installers`. `skipped` elenca le destinazioni ignorate. Se non ne rimane nessuna, la verifica fallisce. Con `-previous-build` il numero di build deve aumentare o, se assente, deve aumentare la versione.
 
-Usa lo stesso `-phased-rollout` della build per verificare l’intervallo. `-phased-rollout 0` richiede un rilascio immediato per tutti.
+Usa lo stesso `-phased-rollout` della build per verificare l’intervallo. `-phased-rollout 0` richiede un rilascio immediato per tutti. `-manifest feed/nsgo-update.yaml` verifica il rilascio all’interno di un [feed](#feed-di-più-canali-di-rilascio) invece che nel suo manifesto.
 
 ### Firmare pacchetti compilati altrove
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Il nome del file indica il tipo di ogni pacchetto; se non basta, scrivilo dopo la destinazione: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` o `apk`.
 - Un manifesto già presente in `-o` fa da base: una destinazione indicata ne sostituisce i pacchetti, e un altro manifesto passato come argomento aggiunge le sue destinazioni, come serve a macchine che hanno compilato destinazioni diverse.
 - `NSGO_UPDATES_KEY` può contenere più chiavi segrete separate da spazi, e ognuna firma. Eseguire di nuovo il comando con un’altra chiave aggiunge la sua firma, per ruotare le chiavi o passare a una ibrida.
+
+### Feed di più canali di rilascio
+
+I canali di rilascio sono mattoni: NSGo non ne nomina nessuno oltre al flusso predefinito e non decide dove ospitarli. `nsgo sign feed` unisce i manifesti dei rilasci in un unico feed firmato che elenca il rilascio più recente di ogni canale, così puoi tenere un feed di tutti i canali, o uno per canale, su qualsiasi host:
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Un rilascio con lo stesso canale e numero di build sostituisce quello del feed. Ogni canale tiene il suo rilascio più recente, o `-keep N`, e scarta i più vecchi.
+- Un feed già presente in `-o` fa da base. Ogni manifesto deve essere firmato da una chiave in `NSGO_UPDATES_KEY`, che firma il risultato.
+- `MANIFEST=URL` indica dove viene servito quel manifesto, così i suoi pacchetti si scaricano da lì quando non stanno accanto al feed.
+
+L’aggiornamento proprio di NSGo leggerà questi feed e prenderà il rilascio più recente dei canali che l’app consente; quali canali esistono e quale include quale, per esempio beta che riceve anche i rilasci stabili, lo configurerà l’app. Gli appcast continuano a funzionare come descritto sotto.
+
+Una disposizione possibile su GitHub, come esempio: tieni il feed accanto all’ultimo rilascio stabile, servito da `releases/latest/download/`, e indica i pacchetti delle prerelease con URL assoluti.
+
+```sh
+# Una beta pubblicata come prerelease: aggiungila al feed dell’ultimo rilascio stabile.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Un rilascio stabile: porta il feed precedente nel manifesto del nuovo rilascio prima di caricarlo.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Canali di rilascio e rilasci graduali
 

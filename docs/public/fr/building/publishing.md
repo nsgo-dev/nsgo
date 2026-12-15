@@ -81,7 +81,7 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 
 Reprenez les valeurs fournies à `nsgo build`, y compris `-name`, `-id`, `-output` et `-release-channel` le cas échéant. Par défaut, la commande vérifie les cibles de `build.targets` qui produisent des appcasts. Chaque cible indiquée par `-target` est exigée sauf si la même commande exclut son système via `-skip-installers`. `skipped` indique les cibles ignorées. La vérification échoue si aucune cible ne reste. Avec `-previous-build`, le numéro de build doit augmenter ou, à défaut, la version.
 
-Passez le même `-phased-rollout` que lors de la compilation pour vérifier l’intervalle. `-phased-rollout 0` exige une diffusion immédiate pour tous.
+Passez le même `-phased-rollout` que lors de la compilation pour vérifier l’intervalle. `-phased-rollout 0` exige une diffusion immédiate pour tous. `-manifest feed/nsgo-update.yaml` vérifie la version dans un [flux](#flux-de-plusieurs-canaux-de-publication) plutôt que dans son propre manifeste.
 
 ### Signer des paquets compilés ailleurs
 
@@ -96,6 +96,36 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Le nom du fichier donne le type de chaque paquet ; sinon, indiquez-le après la cible : `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` ou `apk`.
 - Un manifeste déjà présent à `-o` sert de base : une cible indiquée remplace ses paquets, et un autre manifeste passé en argument ajoute ses cibles, comme il le faut quand des machines ont compilé des cibles différentes.
 - `NSGO_UPDATES_KEY` peut contenir plusieurs clés secrètes séparées par des espaces, et chacune signe. Relancer la commande avec une autre clé ajoute sa signature, pour changer de clé ou passer à une clé hybride.
+
+### Flux de plusieurs canaux de publication
+
+Les canaux de publication sont des briques : NSGo n’en nomme aucun en dehors du flux par défaut et ne décide pas où ils sont hébergés. `nsgo sign feed` fusionne des manifestes de version en un seul flux signé qui liste la version la plus récente de chaque canal, pour tenir un flux de tous les canaux, ou un par canal, sur n’importe quel hébergeur :
+
+```sh
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
+```
+
+- Une version du même canal et du même numéro de build remplace celle du flux. Chaque canal garde sa version la plus récente, ou `-keep N`, et abandonne les plus anciennes.
+- Un flux déjà présent à `-o` sert de base. Chaque manifeste doit être signé par une clé de `NSGO_UPDATES_KEY`, qui signe le résultat.
+- `MANIFEST=URL` indique où ce manifeste est servi, pour que ses paquets se téléchargent de là quand ils ne sont pas à côté du flux.
+
+Le système de mise à jour propre à NSGo lira ces flux et prendra la version la plus récente des canaux que l’app autorise ; quels canaux existent et lesquels en incluent d’autres, par exemple beta recevant aussi les versions stables, ce sera à l’app de le configurer. Les appcasts continuent de fonctionner comme ci-dessous.
+
+Une organisation possible sur GitHub, à titre d’exemple : gardez le flux à côté de la dernière version stable, que sert `releases/latest/download/`, et désignez les paquets des préversions par URL absolue.
+
+```sh
+# Une bêta publiée en préversion : l’ajouter au flux de la dernière version stable.
+gh release download v1.2.0 -p nsgo-update.yaml -D feed
+nsgo sign feed -o feed/nsgo-update.yaml \
+  dist/releases/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/nsgo-update.yaml
+gh release upload v1.2.0 feed/nsgo-update.yaml --clobber
+
+# Une version stable : reprendre le flux précédent dans le manifeste de la nouvelle version avant de l’envoyer.
+gh release download v1.2.0 -p nsgo-update.yaml -D previous
+nsgo sign feed -o dist/releases/nsgo-update.yaml \
+  previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
+```
 
 ### Canaux de publication et déploiements progressifs
 
