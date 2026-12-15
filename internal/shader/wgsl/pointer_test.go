@@ -237,8 +237,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 	}
 	for _, want := range []string{
 		"inout float3 l0",
-		"inout A1 l0",
-		"inout S0 l0",
+		"inout A0 l0",
+		"inout S1 l0",
 		"inout S2 l0",
 		"inout uint l0",
 		"transpose(", // matrix column copy-in/copy-out
