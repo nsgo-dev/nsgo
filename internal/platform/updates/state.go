@@ -71,6 +71,11 @@ func (c Config) Decide(in driver.UpdateOrigin, decide func(driver.UpdateOrigin) 
 	return c
 }
 
+// ReadsManifest reports whether a macOS build checks the release manifest and installs from it itself, rather than through Sparkle: a direct build whose manifest, or the runtime configuration's feeds, and key are named, never one built with nsgo_noupdates.
+func (c Config) ReadsManifest() bool {
+	return built && (c.Manifest != "" || len(c.Feeds) > 0) && c.ManifestKey != "" && c.Channel != "store"
+}
+
 // CurrentBuild is the running build an appcast's items and a manifest's releases are compared with: Build, else Version.
 func (c Config) CurrentBuild() string {
 	if c.Build != "" {

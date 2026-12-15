@@ -42,11 +42,6 @@ func bundleWritable(bundle string) bool {
 	return syscall.Access(filepath.Dir(bundle), wxOK) == nil && syscall.Access(bundle, wxOK) == nil
 }
 
-// ReadsManifest reports whether a macOS build checks the release manifest and installs from it itself, rather than through Sparkle: a direct build whose manifest and key nsgo build named.
-func (c Config) ReadsManifest() bool {
-	return c.Manifest != "" && c.ManifestKey != "" && c.Channel != "store"
-}
-
 // ResolveMac finds out, once as the app starts, where the running macOS copy whose executable is exe came from (MacOrigin), and for a build that reads the release manifest and checks for updates asks decide, the app's update policy, how it updates, as ResolveLinux does: replacing the bundle in place, which the copy can only where it may (driver.UpdateOrigin.Can), offering the release's page, or nothing. Any other build reports the origin alone.
 func ResolveMac(c Config, exe string, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
 	in := MacOrigin(exe)

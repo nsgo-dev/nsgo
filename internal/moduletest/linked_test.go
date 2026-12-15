@@ -52,9 +52,9 @@ var unlinked = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
 		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
 	},
-	// macOS decodes raster images with CoreGraphics and verifies updates through Sparkle.
+	// macOS decodes raster images with CoreGraphics; it verifies the release manifest with its keys as Linux does, so like Linux it links crypto/ed25519.
 	"darwin": {
-		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/msl", "go.yaml.in/yaml/v3", "crypto/ed25519",
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/msl", "go.yaml.in/yaml/v3",
 		"image/png", "image/jpeg", "image/gif", "golang.org/x/image/webp",
 		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
 	},
@@ -238,7 +238,6 @@ func TestUIAppLinks(t *testing.T) {
 			name: "darwin_arm64", goos: "darwin", goarch: "arm64",
 			unlinkedPkgs: []string{
 				"go.yaml.in/yaml/v3",
-				"crypto/ed25519",
 				"github.com/yuin/goldmark",
 				"golang.org/x/text/language",
 				"golang.org/x/text/feature/plural",

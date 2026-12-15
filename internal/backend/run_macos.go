@@ -21,10 +21,7 @@ func run(root engine.App, app func(*core.Scope), o Options) {
 	}
 	var scope atomic.Pointer[core.Scope]
 	inner := appOf(root, app)
-	macos.Run(core.AppRoot(func(cx *core.Scope) {
-		scope.Store(cx)
-		inner(cx)
-	}), macos.Options{
+	opts := macos.Options{
 		Updates: config, Title: name, Width: o.Width, Height: o.Height, Frame: o.Frame, ID: id,
 		Hidden:     o.Hidden,
 		Components: o.Components, Perf: o.Monitor, Material: o.Material, Constraints: o.Constraints, Fonts: o.Fonts,
@@ -32,11 +29,18 @@ func run(root engine.App, app func(*core.Scope), o Options) {
 		InstanceKey: o.InstanceKey, LaunchFiles: o.LaunchFiles, SkipSingleInstance: dev.Build, StrictSingleInstance: strictInstance(),
 		Transparent: o.Transparent, NoShadow: o.NoShadow, SkipTaskbar: o.SkipTaskbar, ExcludeFromCapture: o.ExcludeFromCapture, Maximized: o.Maximized, TitleBar: o.TitleBar, TitleBarHeight: o.TitleBarHeight,
 		NativeInactiveAppearance: o.NativeInactiveAppearance,
-		CheckForUpdates: func() {
+	}
+	if config.ReadsManifest() {
+		// Only an app reading the manifest links its checks and the restart they may end in.
+		opts.CheckForUpdates = func() {
 			if cx := scope.Load(); cx != nil {
 				cx.Post(func() { checkForUpdates(cx) })
 			}
-		},
-		UpdateStaged: restart.SetUpdate,
-	})
+		}
+		opts.UpdateStaged = restart.SetUpdate
+	}
+	macos.Run(core.AppRoot(func(cx *core.Scope) {
+		scope.Store(cx)
+		inner(cx)
+	}), opts)
 }
