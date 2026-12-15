@@ -206,8 +206,13 @@ func callType(e *Expr, env TypeEnv) Type {
 		return Type{Main: UVec2}
 	case ArrayLength:
 		return Type{Main: Uint}
-	case TextureStore, WorkgroupBarrier, StorageBarrier, AtomicStore:
+	case TextureStore, WorkgroupBarrier, StorageBarrier, AtomicStore,
+		RayQueryInitialize, RayQueryConfirmIntersection, RayQueryTerminate:
 		return Type{}
+	case RayQueryProceed:
+		return Type{Main: Bool}
+	case RayQueryGetCommittedIntersection, RayQueryGetCandidateIntersection:
+		return RayIntersectionType()
 	case AtomicLoad, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange:
 		if len(args) > 0 {
 			if s := TypeOf(&args[0], env).AtomicScalar(); s != None {

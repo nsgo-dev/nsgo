@@ -77,6 +77,9 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, asStmt bool) value {
 		if v, ok := c.pipelineAtomicBuiltin(name, x, out); ok {
 			return v
 		}
+		if v, ok := c.pipelineRayQueryBuiltin(name, x, out); ok {
+			return v
+		}
 	}
 	if strings.HasPrefix(name, "texture") || name == "arrayLength" || strings.HasPrefix(name, "atomic") {
 		fail(x.at(), "a shader takes no resources: read pictures with sample_content, sample_backdrop, sample_from and sample_to")

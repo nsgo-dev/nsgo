@@ -33,6 +33,8 @@ const (
 	kSamplerComparison
 	kAtomic
 	kPtr
+	kAccelerationStructure
+	kRayQuery
 )
 
 type structField struct {
@@ -135,8 +137,28 @@ func (t ty) equal(u ty) bool {
 
 func isHandleType(t ty) bool {
 	switch t.k {
-	case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D, kTextureStorage2D, kSampler, kSamplerComparison:
+	case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D, kTextureStorage2D, kSampler, kSamplerComparison, kAccelerationStructure:
 		return true
+	}
+	return false
+}
+
+// holdsRayTracing reports whether t is, or holds, an acceleration_structure
+// or a ray_query, which no struct, array or copy may hold.
+func holdsRayTracing(t ty) bool {
+	switch t.k {
+	case kAccelerationStructure, kRayQuery:
+		return true
+	case kArray:
+		return t.arr != nil && holdsRayTracing(*t.arr)
+	case kStruct:
+		if t.st != nil {
+			for _, f := range t.st.fields {
+				if holdsRayTracing(f.t) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -257,6 +279,10 @@ func (t ty) String() string {
 		return "sampler_comparison"
 	case kAtomic:
 		return fmt.Sprintf("atomic<%s>", scalarName(t.elem))
+	case kAccelerationStructure:
+		return "acceleration_structure"
+	case kRayQuery:
+		return "ray_query"
 	case kPtr:
 		if t.ptrSpace != "" {
 			return fmt.Sprintf("ptr<%s, %s>", t.ptrSpace, t.arr)
@@ -317,6 +343,10 @@ func (t ty) ir() shaderir.Type {
 		return shaderir.Type{Main: shaderir.Sampler}
 	case kSamplerComparison:
 		return shaderir.Type{Main: shaderir.SamplerComparison}
+	case kAccelerationStructure:
+		return shaderir.Type{Main: shaderir.AccelerationStructure}
+	case kRayQuery:
+		return shaderir.Type{Main: shaderir.RayQuery}
 	case kAtomic:
 		if t.elem == kI32 {
 			return shaderir.Type{Main: shaderir.AtomicInt}

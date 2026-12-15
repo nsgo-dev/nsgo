@@ -479,6 +479,16 @@ const (
 	AtomicExchange            BuiltinFunc = "atomicExchange"
 	AtomicCompareExchangeWeak BuiltinFunc = "atomicCompareExchangeWeak"
 
+	// Ray queries (WGSL ray_query). Each takes the query's variable first, as
+	// an lvalue; rayQueryInitialize then takes the acceleration structure and
+	// a RayDesc.
+	RayQueryInitialize               BuiltinFunc = "rayQueryInitialize"
+	RayQueryProceed                  BuiltinFunc = "rayQueryProceed"
+	RayQueryConfirmIntersection      BuiltinFunc = "rayQueryConfirmIntersection"
+	RayQueryTerminate                BuiltinFunc = "rayQueryTerminate"
+	RayQueryGetCommittedIntersection BuiltinFunc = "rayQueryGetCommittedIntersection"
+	RayQueryGetCandidateIntersection BuiltinFunc = "rayQueryGetCandidateIntersection"
+
 	// Added by NSGo for WGSL non-square matrices and determinant.
 	Mat2x3F     BuiltinFunc = "mat2x3"
 	Mat2x4F     BuiltinFunc = "mat2x4"

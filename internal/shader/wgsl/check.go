@@ -477,6 +477,9 @@ func (c *checker) initPrivates(syms []*symbol) (*shaderir.Func, []*fnInfo) {
 		if t.k == kPtr {
 			fail(g.pos, "var %s cannot have a pointer type", g.name)
 		}
+		if holdsRayTracing(t) {
+			fail(g.pos, "var<private> %s cannot hold %s", g.name, t)
+		}
 		pIdx := len(p.Privates)
 		p.Privates = append(p.Privates, t.ir())
 		sym.t = t
@@ -673,6 +676,12 @@ func (c *checker) resolveType(t *typeExpr) ty {
 		if containsAtomic(elem) {
 			fail(t.pos, "pointer in %s address space cannot point to atomic type %s", space, elem)
 		}
+		if elem.k == kRayQuery && space != "function" {
+			fail(t.pos, "a ray_query lives in the function address space, not %s", space)
+		}
+		if elem.k != kRayQuery && holdsRayTracing(elem) {
+			fail(t.pos, "cannot form a pointer to %s", elem)
+		}
 		if hasRuntimeSizedArray(elem) {
 			fail(t.pos, "pointer in %s address space cannot point to runtime-sized array", space)
 		}
@@ -698,6 +707,20 @@ func (c *checker) resolveType(t *typeExpr) ty {
 			fail(t.pos, "atomic element type must be i32 or u32, not %s", e)
 		}
 		return ty{k: kAtomic, elem: e.k}
+	case "acceleration_structure", "ray_query":
+		if !c.pipeline {
+			fail(t.pos, "a shader takes no %s", t.name)
+		}
+		if !c.m.rayQuery {
+			fail(t.pos, "%s needs the wgpu_ray_query extension: write enable wgpu_ray_query; first", t.name)
+		}
+		if t.args != nil {
+			fail(t.pos, "%s takes no template", t.name)
+		}
+		if t.name == "ray_query" {
+			return ty{k: kRayQuery}
+		}
+		return ty{k: kAccelerationStructure}
 	case "sampler":
 		if !c.pipeline {
 			fail(t.pos, "a shader takes no %s", t.name)
@@ -1161,6 +1184,9 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if containsAtomic(v.t) {
 			fail(s.init.at(), "cannot read an atomic value directly; use atomicLoad")
 		}
+		if v.t.k == kRayQuery {
+			fail(s.init.at(), "a ray_query cannot be copied: pass a pointer to it")
+		}
 		v = c.concrete(v, s.init.at())
 		if s.name == "_" {
 			if v.e.Type == shaderir.Call && v.e.Exprs[0].Type == shaderir.FunctionExpr {
@@ -1209,6 +1235,13 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if t.k == kArray && t.n == 0 {
 			fail(s.pos, "var %s cannot have a runtime-sized array type", s.name)
 		}
+		if t.k == kRayQuery {
+			if s.init != nil {
+				fail(s.init.at(), "a ray_query var takes no value: initialize it with rayQueryInitialize")
+			}
+		} else if holdsRayTracing(t) {
+			fail(s.pos, "var %s cannot hold %s", s.name, t)
+		}
 		idx := c.newLocal(t)
 		if s.init != nil {
 			if t.k == kArray {
@@ -1233,6 +1266,9 @@ func (c *checker) assign(s *assignStmt, out *[]shaderir.Stmt) {
 	lhs := c.ref(s.lhs, out)
 	if containsAtomic(lhs.t) {
 		fail(s.pos, "cannot assign directly to an atomic; use atomicStore")
+	}
+	if holdsRayTracing(lhs.t) {
+		fail(s.pos, "cannot assign a %s", lhs.t)
 	}
 	var rhsPre []shaderir.Stmt
 	rhs := c.expr(s.rhs, &rhsPre)

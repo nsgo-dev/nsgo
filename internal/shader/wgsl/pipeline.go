@@ -58,6 +58,7 @@ func CompilePipeline(src string) (*PipelineProgram, error) {
 		if err != nil {
 			panic(bail{err.(*Error)})
 		}
+		enableRayQuery(m)
 		out = compilePipelineModule(m, src)
 	})
 	if err != nil {
@@ -172,6 +173,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				if ft.k == kPtr {
 					fail(mb.pos, "struct %s member %s cannot have a pointer type", d.name, mb.name)
 				}
+				if holdsRayTracing(ft) {
+					fail(mb.pos, "struct %s member %s cannot hold %s", d.name, mb.name, ft)
+				}
 				if ft.k == kArray && ft.n == 0 && i != len(d.members)-1 {
 					fail(mb.pos, "runtime-sized array must be the last member of struct %s", d.name)
 				}
@@ -240,6 +244,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			if t.k == kPtr {
 				fail(g.pos, "workgroup variable %s cannot have a pointer type", g.name)
 			}
+			if holdsRayTracing(t) {
+				fail(g.pos, "workgroup variable %s cannot hold %s", g.name, t)
+			}
 			if hasRuntimeSizedArray(t) {
 				fail(g.pos, "workgroup variable %s cannot have a runtime-sized array type", g.name)
 			}
@@ -302,8 +309,10 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				storageAcc = t.storageAccess
 			case kSampler, kSamplerComparison:
 				kind = shaderir.BindingSampler
+			case kAccelerationStructure:
+				kind = shaderir.BindingAccelerationStructure
 			default:
-				fail(g.pos, "handle variable %s must be a texture or sampler, not %s", g.name, t)
+				fail(g.pos, "handle variable %s must be a texture, sampler or acceleration_structure, not %s", g.name, t)
 			}
 		default:
 			fail(g.pos, "unsupported address space %s for resource %s", g.space, g.name)
@@ -346,6 +355,9 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 				}
 				if containsAtomic(t) {
 					fail(prm.pos, "a function cannot take atomic types by value")
+				}
+				if t.k == kRayQuery || (t.k != kAccelerationStructure && holdsRayTracing(t)) {
+					fail(prm.pos, "a function takes a ray_query through a ptr<function, ray_query>")
 				}
 				if t.k == kArray && !isConstructible(t) {
 					fail(prm.pos, "a function cannot take %s", t)

@@ -1,5 +1,7 @@
 package shaderir
 
+import "strings"
+
 // StageBuiltin identifies a shader stage built-in input or output.
 type StageBuiltin uint8
 
@@ -83,6 +85,7 @@ const (
 	BindingSampler
 	BindingStorageBufferReadWrite
 	BindingStorageTexture
+	BindingAccelerationStructure
 )
 
 // StorageTextureFormat identifies the texel format of a storage texture binding.
@@ -171,6 +174,28 @@ type Binding struct {
 // rather than the legacy fragment-only UI shader convention.
 func (p *Program) IsPipeline() bool {
 	return len(p.Bindings) > 0 || len(p.Workgroups) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
+}
+
+// UsesRayQuery reports whether p binds an acceleration structure or calls a ray query built-in.
+func (p *Program) UsesRayQuery() bool {
+	for _, b := range p.Bindings {
+		if b.Kind == BindingAccelerationStructure {
+			return true
+		}
+	}
+	found := false
+	visit := func(e *Expr) {
+		if e.Type == BuiltinFuncExpr && strings.HasPrefix(string(e.BuiltinFunc), "rayQuery") {
+			found = true
+		}
+	}
+	for i := range p.Funcs {
+		walkExprs(visit, p.Funcs[i].Block)
+	}
+	walkExprs(visit, p.ComputeFunc.Block)
+	walkExprs(visit, p.VertexFunc.Block)
+	walkExprs(visit, p.FragmentFunc.Block)
+	return found
 }
 
 // FuncsInCallOrder returns p.Funcs with every function after the functions it calls, otherwise in source order. WGSL lets a function call one declared later, but MSL, HLSL and GLSL need a function declared before its first call, so their pipeline backends emit functions in this order. WGSL forbids recursion; a cycle, which the front end rejects, keeps the order in which it is first reached.

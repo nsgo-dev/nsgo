@@ -194,6 +194,8 @@ type (
 		asserts []*assertStmt
 		// order is the declarations as they come, for names declared once.
 		order []any
+		// rayQuery is whether the module enables wgpu_ray_query.
+		rayQuery bool
 	}
 )
 
@@ -364,6 +366,25 @@ func (p *parser) topLevel(m *module) {
 		f.attrs = attrs
 		m.fns = append(m.fns, f)
 		m.order = append(m.order, f)
+		return
+	case p.is("enable") && p.pipeline && len(attrs) == 0:
+		if len(m.order) > 0 || len(m.fns) > 0 {
+			fail(t.pos, "an enable directive comes before the module's declarations")
+		}
+		p.next()
+		for {
+			ext := p.ident()
+			switch ext.text {
+			case "wgpu_ray_query":
+				m.rayQuery = true
+			default:
+				fail(ext.pos, "the extension %s is not supported", ext.text)
+			}
+			if !p.accept(",") || p.is(";") {
+				break
+			}
+		}
+		p.expect(";")
 		return
 	case p.is("enable"), p.is("requires"), p.is("diagnostic"):
 		fail(t.pos, "a shader takes no %s directive", t.text)

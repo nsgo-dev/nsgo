@@ -118,6 +118,10 @@ func (t Type) String() string {
 		return "atomic<int>"
 	case AtomicUint:
 		return "atomic<uint>"
+	case AccelerationStructure:
+		return "acceleration_structure"
+	case RayQuery:
+		return "ray_query"
 	case PtrFunction:
 		if len(t.Sub) > 0 {
 			return fmt.Sprintf("ptr<function,%s>", t.Sub[0].String())
@@ -425,6 +429,48 @@ func (t Type) AtomicScalar() BasicType {
 	}
 }
 
+// RayDescType returns the IR struct type of WGSL's RayDesc, the ray that
+// rayQueryInitialize casts: flags, cull_mask, t_min, t_max, origin and dir.
+func RayDescType() Type {
+	return Type{
+		Main:       Struct,
+		Sub:        []Type{{Main: Uint}, {Main: Uint}, {Main: Float}, {Main: Float}, {Main: Vec3}, {Main: Vec3}},
+		FieldNames: []string{"flags", "cull_mask", "t_min", "t_max", "origin", "dir"},
+	}
+}
+
+// RayIntersectionType returns the IR struct type of WGSL's RayIntersection,
+// which rayQueryGetCommittedIntersection and rayQueryGetCandidateIntersection
+// return. The fields' indices are the RayIntersection* constants.
+func RayIntersectionType() Type {
+	return Type{
+		Main: Struct,
+		Sub: []Type{
+			{Main: Uint}, {Main: Float}, {Main: Uint}, {Main: Uint}, {Main: Uint}, {Main: Uint}, {Main: Uint},
+			{Main: Vec2}, {Main: Bool}, {Main: Mat4x3}, {Main: Mat4x3},
+		},
+		FieldNames: []string{
+			"kind", "t", "instance_custom_data", "instance_index", "sbt_record_offset", "geometry_index", "primitive_index",
+			"barycentrics", "front_face", "object_to_world", "world_to_object",
+		},
+	}
+}
+
+// The fields of [RayIntersectionType] by index.
+const (
+	RayIntersectionKind = iota
+	RayIntersectionT
+	RayIntersectionInstanceCustomData
+	RayIntersectionInstanceIndex
+	RayIntersectionSBTRecordOffset
+	RayIntersectionGeometryIndex
+	RayIntersectionPrimitiveIndex
+	RayIntersectionBarycentrics
+	RayIntersectionFrontFace
+	RayIntersectionObjectToWorld
+	RayIntersectionWorldToObject
+)
+
 // AtomicCompareExchangeResultType returns the IR struct type for WGSL's
 // __atomic_compare_exchange_result<T> ({old_value: T, exchanged: bool}).
 func AtomicCompareExchangeResultType(scalar BasicType) Type {
@@ -480,6 +526,11 @@ const (
 	AtomicUint
 	PtrFunction
 	PtrPrivate
+	// AccelerationStructure is a top-level acceleration structure binding
+	// (WGSL acceleration_structure), and RayQuery a ray query's state
+	// (WGSL ray_query), which only a function's var holds.
+	AccelerationStructure
+	RayQuery
 )
 
 func descendantLocalVars(block, target *Block) ([]Type, bool) {
