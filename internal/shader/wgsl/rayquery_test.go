@@ -123,6 +123,23 @@ func TestRayQueryCompiles(t *testing.T) {
 	if want := shaderir.RayIntersectionType(); !trace.Return.Equal(&want) {
 		t.Errorf("trace returns %s, want %s", trace.Return, want)
 	}
+
+	// Precompiled IR keeps the handles and the built-in calls.
+	data, err := shaderir.MarshalProgram(p)
+	if err != nil {
+		t.Fatalf("MarshalProgram: %v", err)
+	}
+	back, err := shaderir.UnmarshalProgram(data)
+	if err != nil {
+		t.Fatalf("UnmarshalProgram: %v", err)
+	}
+	again, err := shaderir.MarshalProgram(back)
+	if err != nil {
+		t.Fatalf("MarshalProgram after a round trip: %v", err)
+	}
+	if !back.UsesRayQuery() || string(again) != string(data) {
+		t.Error("a ray query program changes through MarshalProgram and UnmarshalProgram")
+	}
 }
 
 func TestRayQueryRejects(t *testing.T) {
