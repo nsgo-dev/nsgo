@@ -46,19 +46,23 @@ const (
 
 // keygen prints a key pair for updates on standard output and writes
 // nothing: the public key for nsgo.yaml's updates.key, the secret one for
-// the user to keep and set in NSGO_UPDATES_KEY.
-func keygen() error {
-	key, err := updatekey.Generate()
+// the user to keep and set in NSGO_UPDATES_KEY. A hybrid pair signs with
+// ML-DSA-65 and Ed25519 both.
+func keygen(hybrid bool) error {
+	alg := updatekey.Ed25519
+	if hybrid {
+		alg = updatekey.MLDSA65Ed25519
+	}
+	key, err := updatekey.Generate(alg)
 	if err != nil {
 		return err
 	}
-	pub := key.Public().(ed25519.PublicKey)
-	fmt.Printf("public: %s\nsecret: %s\n", updatekey.EncodePublic(pub), updatekey.EncodeSecret(key))
-	done("made key %s: set updates.key to the public one, and keep the secret one out of the repository, in NSGO_UPDATES_KEY", updatekey.ID(pub))
+	fmt.Printf("public: %s\nsecret: %s\n", key.Public(), key)
+	done("made %s key %s: set updates.key to the public one, and keep the secret one out of the repository, in NSGO_UPDATES_KEY", alg, key.Public().ID())
 	return nil
 }
 
-// readReleaseNotes renders -release-notes' Markdown, if any, into the HTML each appcast's item carries as its description, which Sparkle and WinSparkle show in their update dialogs and the other backends' updater shows as text.
+// readReleaseNotes reads -release-notes' Markdown, if any, which the update manifest carries, and renders it into the HTML each appcast's item carries as its description, which Sparkle and WinSparkle show in their update dialogs and the other backends' updater shows as text.
 func (p *project) readReleaseNotes() error {
 	if p.updatesNotes == "" {
 		return nil
@@ -67,6 +71,7 @@ func (p *project) readReleaseNotes() error {
 	if err != nil {
 		return fmt.Errorf("-release-notes: %w", err)
 	}
+	p.updatesNotesText = releaseNotesText(data)
 	var b bytes.Buffer
 	if err := goldmark.Convert(data, &b); err != nil {
 		return fmt.Errorf("-release-notes: %w", err)
@@ -82,11 +87,11 @@ func (p *project) resolveUpdatesRuntime(ctx context.Context) error {
 	if p.Updates.Key == "" {
 		return nil
 	}
-	key, err := updatekey.DecodePublic(p.Updates.Key)
+	key, err := updatekey.ParsePublic(p.Updates.Key)
 	if err != nil {
 		return fmt.Errorf("updates: key: %w; set it to the public key nsgo keygen prints", err)
 	}
-	p.updatesPublic = key
+	p.updatesKey, p.updatesPublic = key, key.Ed25519()
 	if p.Updates.Feed == "" {
 		p.updatesRepo = p.githubRepository(ctx)
 	}
@@ -239,7 +244,7 @@ func (p *project) updateLdflags(env []string) []string {
 	}
 	if feed := p.appcastURL(envTarget(env)); feed != "" && p.updates() {
 		flags = append(flags, xflag(pkgPath+".updateFeed", feed),
-			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, updatekey.EncodePublic(p.updatesPublic)))
+			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, base64.StdEncoding.EncodeToString(p.updatesPublic)))
 	}
 	if p.updatesAutomatic() {
 		flags = append(flags, fmt.Sprintf("-X %s.updateAutomatic=1", pkgPath))
@@ -266,7 +271,7 @@ func (p *project) sparklePlist(target string) string {
 		downloads = "<true/>"
 	}
 	plist := fmt.Sprintf("\t<key>SUAutomaticallyUpdate</key>%s\n\t<key>SUFeedURL</key><string>%s</string>\n\t<key>SUPublicEDKey</key><string>%s</string>\n\t<key>SUEnableAutomaticChecks</key>%s",
-		downloads, xmlText(p.appcastURL(target)), updatekey.EncodePublic(p.updatesPublic), automatic)
+		downloads, xmlText(p.appcastURL(target)), base64.StdEncoding.EncodeToString(p.updatesPublic), automatic)
 	if p.Updates.Interval != "" {
 		plist += fmt.Sprintf("\n\t<key>SUScheduledCheckInterval</key><integer>%d</integer>", int64(p.UpdatesInterval()/time.Second))
 	}
@@ -402,22 +407,31 @@ func addWinSparkle(ctx context.Context, p *project, dir, arch string) error {
 	return os.WriteFile(filepath.Join(dir, "WinSparkle.dll"), data, 0o644)
 }
 
-// updatesSecretKey is the secret key a release's installers are signed
-// with, NSGO_UPDATES_KEY's; nil without one. One of another public key
-// than updates.key is refused.
-func (p *project) updatesSecretKey() (ed25519.PrivateKey, error) {
-	text := os.Getenv("NSGO_UPDATES_KEY")
-	if text == "" {
-		return nil, nil
+// updatesSecretKeys are the secret keys a release is signed with, NSGO_UPDATES_KEY's, separated by spaces; none without any. One of them must be updates.key's, whose Ed25519 key, or Ed25519 half, signs the installers the legacy appcasts list, as Sparkle and WinSparkle verify only Ed25519; the update manifest carries a signature by each, for apps that trust another key.
+func (p *project) updatesSecretKeys() (keys []updatekey.SecretKey, legacy ed25519.PrivateKey, err error) {
+	keys, err = envUpdatesKeys()
+	if err != nil || len(keys) == 0 {
+		return nil, nil, err
 	}
-	key, err := updatekey.DecodeSecret(text)
-	if err != nil {
-		return nil, fmt.Errorf("NSGO_UPDATES_KEY: %w", err)
+	for _, key := range keys {
+		if key.Public().Equal(p.updatesKey) {
+			return keys, key.Ed25519(), nil
+		}
 	}
-	if !key.Public().(ed25519.PublicKey).Equal(p.updatesPublic) {
-		return nil, errors.New("NSGO_UPDATES_KEY: the secret key is not the one of updates.key")
+	return nil, nil, errors.New("NSGO_UPDATES_KEY: no secret key is the one of updates.key")
+}
+
+// envUpdatesKeys reads NSGO_UPDATES_KEY's secret keys.
+func envUpdatesKeys() ([]updatekey.SecretKey, error) {
+	var keys []updatekey.SecretKey
+	for text := range strings.FieldsSeq(os.Getenv("NSGO_UPDATES_KEY")) {
+		key, err := updatekey.ParseSecret(text)
+		if err != nil {
+			return nil, fmt.Errorf("NSGO_UPDATES_KEY: %w", err)
+		}
+		keys = append(keys, key)
 	}
-	return key, nil
+	return keys, nil
 }
 
 // Rebuilding one target keeps the other targets' files. Invalidate its
@@ -495,7 +509,7 @@ func (p *project) writeAppcast(target string, installers ...string) error {
 	if !p.updates() || len(installers) == 0 || !feedTarget(target) {
 		return nil
 	}
-	key, err := p.updatesSecretKey()
+	_, key, err := p.updatesSecretKeys()
 	if err != nil {
 		return err
 	}

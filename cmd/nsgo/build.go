@@ -106,6 +106,9 @@ func buildAll(ctx context.Context, p *project) error {
 			return err
 		}
 	}
+	if err := p.pruneUpdateManifest(buildTargets); err != nil {
+		return err
+	}
 	total, err := buildPackages(ctx, p, buildTargets, jobs)
 	if err != nil {
 		return err
@@ -117,6 +120,9 @@ func buildAll(ctx context.Context, p *project) error {
 		return err
 	}
 	if err := p.writePackageManifests(ctx, buildTargets); err != nil {
+		return err
+	}
+	if err := p.writeUpdateManifest(buildTargets); err != nil {
 		return err
 	}
 	buildSummary(p, len(buildTargets), total, time.Since(started))

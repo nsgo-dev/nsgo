@@ -32,8 +32,10 @@
 //	                                                      through a go mod tidy shown and confirmed first
 //	nsgo version                                         print which nsgo runs
 //	nsgo doctor                                          show which targets this machine builds and runs
-//	nsgo keygen                                          print a key pair for updates
+//	nsgo keygen [-hybrid]                                print a key pair for updates, ML-DSA-65 and Ed25519 with -hybrid
 //	nsgo sign  [-target T,...] [-dry-run] [dir]          register Apple bundle IDs and capabilities and fetch App Store certificates and profiles
+//	nsgo sign updates [-o FILE] [-version V] [-build-number N] [release flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]
+//	                                                      write and sign an update manifest for packages built anywhere
 //	nsgo publish itch -target web,macos_arm64 [dir]
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
@@ -368,11 +370,16 @@ func main() {
 		err = doctor(ctx)
 	case "keygen":
 		fs := flag.NewFlagSet("keygen", flag.ExitOnError)
+		hybrid := fs.Bool("hybrid", false, "print a hybrid ML-DSA-65 and Ed25519 key pair, whose update manifests verify only when both signatures do")
 		if err = parseCommand(fs, args, 0); err != nil {
 			break
 		}
-		err = keygen()
+		err = keygen(*hybrid)
 	case "sign":
+		if len(args) > 0 && args[0] == "updates" {
+			err = signUpdates(args[1:], os.Stdout)
+			break
+		}
 		err = runSignCommand(ctx, args)
 	case "publish":
 		if len(args) > 0 && args[0] == "itch" {
@@ -485,8 +492,9 @@ func usage() {
   nsgo remove [-dry-run] [-y] name|@registry/name|module ...
   nsgo doctor
   nsgo version
-  nsgo keygen
+  nsgo keygen [-hybrid]
   nsgo sign  [-target ios,tvos,watchos,macos] [-dry-run] [dir]
+  nsgo sign updates [-o FILE] [-version V] [-build-number N] [-name N] [-page URL] [-release-channel C] [-phased-rollout D] [-release-notes FILE] [-published TIME] [TARGET[:KIND]=PACKAGE | MANIFEST ...]
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit] [-track TRACK] [-rollout FRACTION] [dir]

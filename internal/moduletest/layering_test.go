@@ -182,6 +182,8 @@ var layers = []struct {
 	{"updater/locales", []string{"core", "i18n"}},
 	// Update keys' text is the standard library's alone, so the nsgo tool links it.
 	{"updater/updatekey", nil},
+	// The update manifest's reader and writer, which the nsgo tool and the apps that verify a manifest share, is the standard library's and the update keys' alone: it links no YAML library.
+	{"internal/updatemanifest", []string{"updater/updatekey"}},
 	{"updater", []string{"core", "updater/locales"}},
 	{"icons/", []string{"core"}},
 	{"ui/chat/locales", []string{"core", "i18n"}},
@@ -193,7 +195,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 
@@ -218,7 +220,7 @@ var owned = map[string][]string{
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
 var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
-	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
+	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest"}
 
 // unportable are the packages among portable's that reach the system: the
 // terminal loads libghostty-vt and runs programs, on macOS, Linux and

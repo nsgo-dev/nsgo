@@ -1,0 +1,280 @@
+package updatemanifest
+
+import (
+	"bytes"
+	"errors"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
+)
+
+func sampleManifest() Manifest {
+	return Manifest{
+		Name: "Hello World", Version: "1.2.0", Build: "12",
+		Published: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC),
+		Page:      "https://github.com/example/hello/releases/tag/v1.2.0",
+		Channel:   "beta", PhasedRollout: 24 * time.Hour,
+		Notes: "Faster `sync`, and:\n\n- A dark theme\n- \"Quotes\" and: colons",
+		Targets: map[string][]Package{
+			"macos_universal": {{URL: "hello-1.2.0-macos-universal.dmg", Size: 9, SHA256: strings.Repeat("ab", 32), Kind: DMG}},
+			"linux_x64": {
+				{URL: "hello_1.2.0_amd64.deb", Size: 3, SHA256: strings.Repeat("01", 32), Kind: Deb},
+				{URL: "https://mirror.example.com/hello-1.2.0-linux-x64.AppImage", Size: 4, SHA256: strings.Repeat("02", 32), Kind: AppImage},
+			},
+		},
+	}
+}
+
+const sampleYAML = `format: 1
+name: "Hello World"
+version: "1.2.0"
+build: "12"
+published: "2026-12-15T10:00:00Z"
+page: "https://github.com/example/hello/releases/tag/v1.2.0"
+channel: beta
+phased_rollout: 86400
+notes: |-
+  Faster ` + "`sync`" + `, and:
+
+  - A dark theme
+  - "Quotes" and: colons
+targets:
+  linux_x64:
+    - url: hello_1.2.0_amd64.deb
+      size: 3
+      sha256: "0101010101010101010101010101010101010101010101010101010101010101"
+      kind: deb
+    - url: "https://mirror.example.com/hello-1.2.0-linux-x64.AppImage"
+      size: 4
+      sha256: "0202020202020202020202020202020202020202020202020202020202020202"
+      kind: appimage
+  macos_universal:
+    - url: hello-1.2.0-macos-universal.dmg
+      size: 9
+      sha256: abababababababababababababababababababababababababababababababab
+      kind: dmg
+`
+
+func TestMarshal(t *testing.T) {
+	m := sampleManifest()
+	data, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != sampleYAML {
+		t.Fatalf("Marshal wrote\n%s", data)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Manifest, m) || !bytes.Equal(f.Signed, data) || f.Signatures != nil {
+		t.Fatalf("Parse read %+v", f)
+	}
+}
+
+// The tool round-trips the manifest through YAML: what it writes YAML reads as the same manifest, as a YAML reader of another language would.
+func TestYAMLReadsTheManifest(t *testing.T) {
+	m := sampleManifest()
+	body, _ := m.Marshal()
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	data, err := Sign(body, nil, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Format        int    `yaml:"format"`
+		Name          string `yaml:"name"`
+		Version       string `yaml:"version"`
+		Build         string `yaml:"build"`
+		Published     string `yaml:"published"`
+		Page          string `yaml:"page"`
+		Channel       string `yaml:"channel"`
+		PhasedRollout int64  `yaml:"phased_rollout"`
+		Notes         string `yaml:"notes"`
+		Targets       map[string][]struct {
+			URL    string `yaml:"url"`
+			Size   int64  `yaml:"size"`
+			SHA256 string `yaml:"sha256"`
+			Kind   string `yaml:"kind"`
+		} `yaml:"targets"`
+		Signatures []struct {
+			Algorithm string `yaml:"algorithm"`
+			Key       string `yaml:"key"`
+			Signature string `yaml:"signature"`
+		} `yaml:"signatures"`
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Format != Format || doc.Name != m.Name || doc.Version != m.Version || doc.Build != m.Build || doc.Published != "2026-12-15T10:00:00Z" ||
+		doc.Page != m.Page || doc.Channel != m.Channel || doc.PhasedRollout != 86400 || doc.Notes != m.Notes || len(doc.Targets) != 2 {
+		t.Fatalf("YAML read %+v", doc)
+	}
+	for target, pkgs := range m.Targets {
+		for i, pkg := range pkgs {
+			got := doc.Targets[target][i]
+			if got.URL != pkg.URL || got.Size != pkg.Size || got.SHA256 != pkg.SHA256 || got.Kind != string(pkg.Kind) {
+				t.Errorf("%s: YAML read %+v, want %+v", target, got, pkg)
+			}
+		}
+	}
+	if len(doc.Signatures) != 1 || doc.Signatures[0].Algorithm != "mldsa65-ed25519" || doc.Signatures[0].Key != key.Public().ID() {
+		t.Errorf("YAML read signatures %+v", doc.Signatures)
+	}
+	sameAsYAML(t, data)
+}
+
+func TestSignAndVerify(t *testing.T) {
+	m := sampleManifest()
+	body, _ := m.Marshal()
+	ed, _ := updatekey.Generate(updatekey.Ed25519)
+	hybrid, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	other, _ := updatekey.Generate(updatekey.Ed25519)
+	data, err := Sign(body, nil, ed, hybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(f.Signed, body) || len(f.Signatures) != 2 {
+		t.Fatalf("signed %d bytes of %d, %d signatures", len(f.Signed), len(body), len(f.Signatures))
+	}
+	for _, keys := range [][]updatekey.PublicKey{{ed.Public()}, {hybrid.Public()}, {other.Public(), hybrid.Public()}, {ed.Public(), hybrid.Public()}} {
+		if err := f.Verify(keys...); err != nil {
+			t.Errorf("Verify(%v): %v", keys, err)
+		}
+	}
+	if err := f.Verify(other.Public()); !errors.Is(err, ErrUntrusted) {
+		t.Errorf("another key: %v", err)
+	}
+	if err := f.Verify(); !errors.Is(err, ErrUntrusted) {
+		t.Errorf("no keys: %v", err)
+	}
+
+	// Signing again with a key replaces its signature; another key's stays.
+	again, err := Sign(f.Signed, f.Signatures, ed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f2, err := Parse(again); err != nil || len(f2.Signatures) != 2 || f2.Verify(ed.Public(), hybrid.Public()) != nil {
+		t.Errorf("re-signed: %v", err)
+	}
+
+	unsigned, _ := Parse(body)
+	if err := unsigned.Verify(ed.Public()); !errors.Is(err, ErrUnsigned) {
+		t.Errorf("unsigned: %v", err)
+	}
+}
+
+func TestVerifyRejects(t *testing.T) {
+	m := sampleManifest()
+	body, _ := m.Marshal()
+	ed, _ := updatekey.Generate(updatekey.Ed25519)
+	hybrid, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	for _, key := range []updatekey.SecretKey{ed, hybrid} {
+		data, _ := Sign(body, nil, key)
+		pub := key.Public()
+		// Any change to the signed bytes, such as another version or package digest, breaks the signature.
+		for _, edit := range [][2]string{{`version: "1.2.0"`, `version: "1.3.0"`}, {"abababab", "abababac"}, {"size: 9", "size: 8"}, {"- A dark theme", "- A light theme"}} {
+			tampered := bytes.Replace(data, []byte(edit[0]), []byte(edit[1]), 1)
+			f, err := Parse(tampered)
+			if err != nil {
+				t.Fatalf("%s: %v", edit[1], err)
+			}
+			if err := f.Verify(pub); err == nil || errors.Is(err, ErrUntrusted) {
+				t.Errorf("%s: tampered %q verified: %v", pub.Algorithm(), edit[1], err)
+			}
+		}
+		// A signature relabeled to another algorithm is refused.
+		f, _ := Parse(data)
+		f.Signatures[0].Algorithm = "ed448"
+		if err := f.Verify(pub); err == nil {
+			t.Errorf("%s: relabeled signature verified", pub.Algorithm())
+		}
+		// So is a signature of an algorithm nobody knows, from an unknown key, alone.
+		f.Signatures[0].Key = "0000000000000000"
+		if err := f.Verify(pub); !errors.Is(err, ErrUntrusted) {
+			t.Errorf("%s: unknown algorithm: %v", pub.Algorithm(), err)
+		}
+	}
+	// An unknown algorithm beside a known signature is left alone.
+	data, _ := Sign(body, []Signature{{Algorithm: "slh-dsa", Key: "0123456789abcdef", Value: []byte{1}}}, ed)
+	f, err := Parse(data)
+	if err != nil || f.Verify(ed.Public()) != nil {
+		t.Errorf("an unknown algorithm beside Ed25519: %v", err)
+	}
+	// Bytes after the signatures, or a key after them, are refused.
+	if _, err := Parse(append(bytes.Clone(data), "extra: 1\n"...)); err == nil {
+		t.Error("read a key after the signatures")
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	good := sampleYAML
+	for _, tc := range []struct{ old, new string }{
+		{"format: 1", "format: 2"},
+		{"format: 1", "format: \"1\""},
+		{`version: "1.2.0"`, `version: ""`},
+		{`build: "12"`, `build: 12`},
+		{`published: "2026-12-15T10:00:00Z"`, `published: "yesterday"`},
+		{"channel: beta", "channel: \"no spaces\""},
+		{"phased_rollout: 86400", "phased_rollout: 0"},
+		{"size: 3", "size: 0"},
+		{"size: 3", "size: \"3\""},
+		{"kind: deb", "kind: \"Deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: ../hello_1.2.0_amd64.deb"},
+		{"url: hello_1.2.0_amd64.deb", "url: \"/hello_1.2.0_amd64.deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"http://example.com/a.deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"a.deb?x=1\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"file:///a.deb\""},
+		{"  linux_x64:", "  linux:"},
+		{"0101010101", "0X01010101"},
+		{"targets:\n", "other: 1\ntargets:\n"},
+	} {
+		data := strings.Replace(good, tc.old, tc.new, 1)
+		if data == good {
+			t.Fatalf("%q is not in the sample", tc.old)
+		}
+		if _, err := Parse([]byte(data)); err == nil && tc.new != "other: 1\ntargets:\n" {
+			t.Errorf("Parse read %q", tc.new)
+		} else if err != nil && tc.new == "other: 1\ntargets:\n" {
+			t.Errorf("an unknown key: %v", err)
+		}
+	}
+	if _, err := Parse(bytes.Repeat([]byte("a"), MaxSize+1)); err == nil {
+		t.Error("read a manifest over MaxSize")
+	}
+}
+
+func TestKinds(t *testing.T) {
+	for kind, system := range map[Kind]string{DMG: "macos", Zip: "macos", Setup: "windows", Exe: "windows", Deb: "linux", Pacman: "linux", AppImage: "linux", APK: "android", "msix": ""} {
+		if kind.System() != system {
+			t.Errorf("%s.System() = %q, want %q", kind, kind.System(), system)
+		}
+	}
+}
+
+func TestResolve(t *testing.T) {
+	base, _ := url.Parse("https://github.com/example/hello/releases/latest/download/nsgo-update.yaml")
+	for rel, want := range map[string]string{
+		"hello.dmg":                    "https://github.com/example/hello/releases/latest/download/hello.dmg",
+		"sub/hello%20world.dmg":        "https://github.com/example/hello/releases/latest/download/sub/hello%20world.dmg",
+		"https://mirror.example.com/x": "https://mirror.example.com/x",
+	} {
+		got, err := Package{URL: rel}.Resolve(base)
+		if err != nil || got.String() != want {
+			t.Errorf("Resolve(%q) = %v, %v; want %s", rel, got, err, want)
+		}
+	}
+}

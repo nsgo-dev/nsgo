@@ -1,7 +1,6 @@
 package project_test
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"os"
 	"path/filepath"
@@ -23,11 +22,11 @@ func writeYAML(t *testing.T, dir, content string) {
 
 func testPublicKey(t *testing.T) string {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(nil)
+	key, err := updatekey.Generate(updatekey.Ed25519)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return updatekey.EncodePublic(pub)
+	return key.Public().String()
 }
 
 func TestLoadMissingFile(t *testing.T) {

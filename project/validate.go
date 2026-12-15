@@ -1318,7 +1318,7 @@ func (c *Config) validateUpdates() error {
 		}
 		return nil
 	}
-	if _, err := updatekey.DecodePublic(u.Key); err != nil {
+	if _, err := updatekey.ParsePublic(u.Key); err != nil {
 		return fmt.Errorf("updates: key: %w; set it to the public key nsgo keygen prints", err)
 	}
 	if u.Feed == "" {

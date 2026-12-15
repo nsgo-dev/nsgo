@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // Use the real writer with inert packages. Preflight runs with only the
@@ -19,18 +17,28 @@ func stagedUpdate(t *testing.T, target, channel string, names ...string) *projec
 	t.Helper()
 	p, key := updatingProject(t, ", feed: https://example.com/downloads/")
 	p.releaseChannel = channel
-	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
 	dir := t.TempDir()
 	var files []string
 	for _, name := range names {
 		writeFiles(t, dir, map[string]string{name: "installer " + name})
 		files = append(files, filepath.Join(dir, name))
 	}
-	if err := p.releaseInstaller(target, files...); err != nil {
-		t.Fatal(err)
-	}
+	releaseUpdate(t, p, target, files...)
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	return p
+}
+
+// releaseUpdate releases target's installers and writes the release's
+// update manifest, as nsgo build does.
+func releaseUpdate(t *testing.T, p *project, target string, paths ...string) {
+	t.Helper()
+	if err := p.releaseInstaller(target, paths...); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.writeUpdateManifest([]string{target}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestUpdatePreflightCLI(t *testing.T) {
@@ -231,7 +239,8 @@ func TestUpdatePreflightRollout(t *testing.T) {
 	check(string(data), "", "-phased-rollout=0")
 	check(string(data), "phased-rollout", "-phased-rollout=24h")
 	check(phased, "")
-	check(phased, "", "-phased-rollout=24h")
+	// The manifest, written without a rollout, disagrees with the edited appcast.
+	check(phased, "nsgo-update.yaml: got rollout interval 0s", "-phased-rollout=24h")
 	check(phased, "phased-rollout", "-phased-rollout=0")
 	check(phased, "phased-rollout", "-phased-rollout=1h")
 	check(phased, "at least a second", "-phased-rollout=500ms")
@@ -282,10 +291,8 @@ updates: {key: '` + pub + `', channel: ` + channel + `}
 	}
 	project.Build.Output = project.resolve("staged")
 	writeFiles(t, dir, map[string]string{installer: "appimage"})
-	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
-	if err := project.releaseInstaller(target, filepath.Join(dir, installer)); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	releaseUpdate(t, project, target, filepath.Join(dir, installer))
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	check := func(previous, want string) {
 		t.Helper()
@@ -342,10 +349,8 @@ updates:
 		t.Fatalf("build named the installer %q, want %q", got, file)
 	}
 	writeFiles(t, p.Dir, map[string]string{file: "installer"})
-	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
-	if err := p.releaseInstaller("linux_x64", filepath.Join(p.Dir, file)); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	releaseUpdate(t, p, "linux_x64", filepath.Join(p.Dir, file))
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	for _, tc := range []struct {
 		extra []string
@@ -421,10 +426,8 @@ func TestUpdatePreflightVersionFallback(t *testing.T) {
 	p.Build.Output = p.Dir
 	const file = "studio-1.10.0-macos-arm64.dmg"
 	writeFiles(t, p.Dir, map[string]string{file: "installer"})
-	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
-	if err := p.releaseInstaller("macos_arm64", filepath.Join(p.Dir, file)); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	releaseUpdate(t, p, "macos_arm64", filepath.Join(p.Dir, file))
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	check := func(previous string) error {
 		return preflightUpdates([]string{"-name", p.Name, "-id", p.ID, "-target", "macos_arm64", "-output=",

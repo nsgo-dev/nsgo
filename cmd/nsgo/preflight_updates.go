@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/appcast"
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
 )
 
 type updatePreflightResult struct {
@@ -116,7 +118,59 @@ func (result *updatePreflightResult) check(dir string, app *appFlags, release *r
 	if len(result.Targets) == 0 && len(result.Errors) == 0 {
 		result.Errors = append(result.Errors, "no direct update targets selected")
 	}
+	if len(result.Targets) != 0 {
+		if err := p.verifyUpdateManifest(result.Targets, release.rollout.set); err != nil {
+			result.Errors = append(result.Errors, updatemanifest.FileName+": "+err.Error())
+		}
+	}
 	return nil
+}
+
+// verifyUpdateManifest checks the release's manifest offline: its signature
+// by updates.key, its release, channel and rollout, the packages each of
+// targets lists, which are those its appcast lists, and the size and SHA-256
+// of every package it lists in the releases directory.
+func (p *project) verifyUpdateManifest(targets []string, checkInterval bool) error {
+	f, err := readManifest(p.updateManifestPath())
+	if err != nil {
+		return err
+	}
+	if f == nil {
+		return errors.New("missing: build the release with nsgo build, or write it with nsgo sign updates")
+	}
+	if err := f.Verify(p.updatesKey); err != nil {
+		return fmt.Errorf("%w for updates.key %s", err, p.updatesKey.ID())
+	}
+	if f.Version != p.Version || f.Build != p.BundleVersion() {
+		return fmt.Errorf("lists %s (build %s), expected %s (build %s)", f.Version, f.Build, p.Version, p.BundleVersion())
+	}
+	if f.Channel != p.releaseChannel {
+		return fmt.Errorf("release channel %q, expected %q", f.Channel, p.releaseChannel)
+	}
+	if checkInterval && f.PhasedRollout != p.phasedRollout.Truncate(time.Second) {
+		return fmt.Errorf("got rollout interval %v, expected -phased-rollout %s", f.PhasedRollout, p.phasedRollout)
+	}
+	for target, pkgs := range f.Targets {
+		system, _, _ := strings.Cut(target, "_")
+		for _, pkg := range pkgs {
+			if pkg.Kind.System() != system {
+				return fmt.Errorf("%s: %s is a %s package, which does not install on %s", target, pkg.URL, pkg.Kind, system)
+			}
+		}
+	}
+	for _, target := range targets {
+		var want, got []string
+		for _, name := range p.updateInstallers(target) {
+			want = append(want, url.PathEscape(name))
+		}
+		for _, pkg := range f.Targets[target] {
+			got = append(got, pkg.URL)
+		}
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("%s lists %v, expected %v", target, got, want)
+		}
+	}
+	return checkPackages(p.releaseDir(), &f.Manifest)
 }
 
 // Keep all occurrences so an empty or repeated element cannot hide a

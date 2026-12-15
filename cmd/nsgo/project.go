@@ -13,6 +13,7 @@ import (
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/toolplugin"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // Type aliases for nsgo.yaml's nested config types, which live in package project.
@@ -93,14 +94,19 @@ type project struct {
 	androidChannel string
 	// androidExtraExcludes adds per-channel exclude_resources during channel APK packaging.
 	androidExtraExcludes []string
-	// updatesPublic is Updates.Key's decoded public key, and updatesRepo the
-	// GitHub repository the feed is in without an explicit Updates.Feed.
+	// updatesKey is Updates.Key's decoded public key, updatesPublic the
+	// Ed25519 key, or a hybrid key's Ed25519 half, that the legacy appcasts
+	// and Sparkle verify with, and updatesRepo the GitHub repository the
+	// feed is in without an explicit Updates.Feed.
+	updatesKey    updatekey.PublicKey
 	updatesPublic ed25519.PublicKey
 	updatesRepo   string
 	// updatesNotes is build's -release-notes file, and updatesNotesHTML its
 	// Markdown as HTML for the appcasts.
 	updatesNotes     string
 	updatesNotesHTML string
+	// updatesNotesText is -release-notes' Markdown, which the update manifest carries.
+	updatesNotesText string
 	// releaseChannel is build's -release-channel, "" for the default stream, and phasedRollout its -phased-rollout, 0 for none.
 	releaseChannel string
 	phasedRollout  time.Duration
