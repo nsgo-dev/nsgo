@@ -221,11 +221,10 @@ updater.Find(cx, false, func(u updater.Update) {
 `nsgo.Run` öncesinde `updater.Configure`, `nsgo build`'in `nsgo.yaml` içindeki `updates`'ten aldığını değiştirir; `go build` ya da Nix gibi başka yollarla derlenen veya başlarken karar veren uygulamalar içindir:
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // derlemenizin ayarladığı gibi
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

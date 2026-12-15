@@ -222,11 +222,10 @@ updater.Find(cx, false, func(u updater.Update) {
 在 `nsgo.Run` 之前呼叫 `updater.Configure`，取代 `nsgo build` 從 `nsgo.yaml` 的 `updates` 中取得的值，供以其他方式建置（如 `go build` 或 Nix）或在啟動時才決定的應用程式使用：
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // 由你的建置設定
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

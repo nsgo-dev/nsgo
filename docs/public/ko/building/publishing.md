@@ -221,11 +221,10 @@ updater.Find(cx, false, func(u updater.Update) {
 `nsgo.Run` 전에 호출하는 `updater.Configure`는 `nsgo build`가 `nsgo.yaml`의 `updates`에서 가져오는 값을 대신합니다. `go build`나 Nix처럼 다른 방식으로 빌드하거나 시작할 때 정하는 앱을 위한 것입니다.
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // 빌드에서 정한 값
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

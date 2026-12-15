@@ -221,11 +221,10 @@ updater.Find(cx, false, func(u updater.Update) {
 `nsgo.Run` の前に呼ぶ `updater.Configure` は、`nsgo build` が `nsgo.yaml` の `updates` から取る値を置き換えます。`go build` や Nix など別の方法でビルドするアプリや、起動時に決めるアプリのためのものです。
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // ビルドで設定した値
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

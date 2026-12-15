@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // Configure sets how the app updates (Config) in place of what nsgo build built in. Call it before nsgo.Run, which reads it as the app starts; a later call takes effect at the next launch. It returns an error, and changes nothing, for a feed or mirror that is not an https URL or a channel name SetChannel would refuse. The zero Config restores the build's.
@@ -38,10 +37,11 @@ func Configure(c Config) error {
 		keys = []string{}
 	}
 	for _, k := range c.Keys {
-		if k == (updatekey.PublicKey{}) {
-			return fmt.Errorf("updater: the zero public key")
+		k = strings.TrimSpace(k)
+		if k == "" || strings.ContainsAny(k, " \t\r\n") {
+			return fmt.Errorf("updater: public key %q: give one key per entry", k)
 		}
-		keys = append(keys, k.String())
+		keys = append(keys, k)
 	}
 	var schedule *core.UpdaterSchedule
 	if s := c.Schedule; s != nil {

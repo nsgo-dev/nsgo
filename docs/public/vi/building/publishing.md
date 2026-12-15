@@ -221,11 +221,10 @@ updater.Find(cx, false, func(u updater.Update) {
 `updater.Configure`, gọi trước `nsgo.Run`, thay cho những gì `nsgo build` lấy từ `updates` trong `nsgo.yaml`, cho ứng dụng dựng theo cách khác, như bằng `go build` hay Nix, hoặc quyết định khi khởi động:
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // như bản dựng của bạn đặt
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

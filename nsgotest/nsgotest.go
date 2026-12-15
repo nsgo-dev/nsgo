@@ -2353,7 +2353,10 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	if !c.Shown {
 		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL, Notes: c.Notes,
 			Download: c.Download, Sources: c.Sources, SHA256: c.SHA256, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store,
-			Source: c.Source, Accepted: c.Accepted, Releases: c.Releases}
+			Source: c.Source, Accepted: c.Accepted}
+		for _, r := range c.Releases {
+			u.Releases = append(u.Releases, driver.UpdateRelease(r))
+		}
 		if c.Err != nil {
 			u.Err = c.Err.Error()
 		}

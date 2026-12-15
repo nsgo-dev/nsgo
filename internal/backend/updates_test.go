@@ -126,7 +126,7 @@ func TestRuntimeConfigurationUpdatesAPlainGoBuild(t *testing.T) {
 	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
 	old, _ := updatekey.Generate(updatekey.Ed25519)
 	configureUpdates(t, updater.Config{Version: "1.2.0", Build: "120", Feed: "https://example.com/nsgo-update.yaml",
-		Feeds: map[string]string{"beta": "https://example.com/beta.yaml"}, Keys: []updatekey.PublicKey{key.Public(), old.Public()},
+		Feeds: map[string]string{"beta": "https://example.com/beta.yaml"}, Keys: []string{key.Public().String(), old.Public().String()},
 		Mirrors: []string{"https://mirror.example/"}, Channels: map[string][]string{"beta": {""}},
 		Schedule: &updater.Schedule{Checks: true, Downloads: true, Interval: 6 * time.Hour}})
 	c := updateConfig()
@@ -211,7 +211,7 @@ func TestRuntimeConfigurationFindsTheRunningTargetsPackage(t *testing.T) {
 	}
 	t.Cleanup(func() { imageload.HTTP, imageload.HTTPNoRedirect = was, wasNoRedirect })
 
-	configureUpdates(t, updater.Config{Version: "1.0.0", Feed: feed, Keys: []updatekey.PublicKey{key.Public()}, Mirrors: []string{"https://mirror.example/"}})
+	configureUpdates(t, updater.Config{Version: "1.0.0", Feed: feed, Keys: []string{key.Public().String()}, Mirrors: []string{"https://mirror.example/"}})
 	c := updateConfig()
 	got := updatefeed.Find(context.Background(), c, driver.UpdateRequest{}, func(updatemanifest.Kind, string) bool { return true })
 	if got.Err != "" || got.Version != "1.2.0" || got.Download != "https://example.com/downloads/hello-1.2.0.pkg" || got.Size != 7 {

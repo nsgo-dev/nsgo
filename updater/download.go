@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // Phase is what an in-app update is doing on Linux and Android.
@@ -74,8 +73,8 @@ type Config struct {
 	// Feed is the https URL of the release manifest (nsgo-update.yaml) of the default stream and of each release channel Feeds does not name, in place of the one nsgo.yaml's updates.feed gives; Feeds maps a release channel to its own manifest's URL. A build nsgo build did not make that names a feed updates itself, as one of the direct channel does; one nsgo dev runs never checks, and builds of the none, store and steam channels keep checking nothing.
 	Feed  string
 	Feeds map[string]string
-	// Keys are the public keys the manifest must be signed by, in place of nsgo.yaml's updates.key: a manifest verifies when every signature by one of them does and it carries at least one, so an app can trust an old key beside a new one.
-	Keys []updatekey.PublicKey
+	// Keys are the public keys the manifest must be signed by, each written as nsgo.yaml's updates.key is, such as nsgo keygen prints it, in place of updates.key: a manifest verifies when every signature by one of them does and it carries at least one, so an app can trust an old key beside a new one. A key that does not parse fails the checks.
+	Keys []string
 	// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, in place of nsgo.yaml's updates.mirrors; an empty list reads from the origin alone. SetMirrors still replaces them with its user's choice.
 	Mirrors []string
 	// Channels maps a release channel to the others whose releases it takes besides its own, followed transitively, such as "nightly" to "beta" and "beta" to "": the app decides which channels exist and which take which. A channel it does not name takes its own and the default stream's, as Sparkle's do. SetChannel chooses among them.

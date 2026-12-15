@@ -222,11 +222,10 @@ updater.Find(cx, false, func(u updater.Update) {
 `updater.Configure`, before `nsgo.Run`, replaces what `nsgo build` takes from `nsgo.yaml`'s `updates`, for apps built another way, such as with `go build` or Nix, or that decide as they start:
 
 ```go
-key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
 updater.Configure(updater.Config{
 	Version:  version, // as your build sets it
 	Feed:     "https://example.com/downloads/nsgo-update.yaml",
-	Keys:     []updatekey.PublicKey{key},
+	Keys:     []string{"mldsa65-ed25519:…"}, // updates.key
 	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
 	Channels: map[string][]string{"nightly": {"beta", ""}},
 	Schedule: &updater.Schedule{Checks: true, Downloads: true},

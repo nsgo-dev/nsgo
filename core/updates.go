@@ -44,7 +44,11 @@ type UpdateCheck struct {
 }
 
 // UpdateRelease is the core's part of updater.Release.
-type UpdateRelease = driver.UpdateRelease
+type UpdateRelease struct {
+	Version, Build, Channel string
+	Published               time.Time
+	Page, Notes             string
+}
 
 // UpdateDownloadProgress reports bytes received by DownloadUpdate.
 type UpdateDownloadProgress struct{ Loaded, Total int64 }
@@ -344,7 +348,10 @@ func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 			c.Managed, c.Store = UpdaterManaged(u.Managed), u.Store
 			c.App, c.Current, c.Version, c.URL, c.Notes = u.App, u.Current, u.Version, u.URL, u.Notes
 			c.Download, c.Sources, c.SHA256, c.Size = u.Download, u.Sources, u.SHA256, u.Size
-			c.Source, c.Accepted, c.Releases = u.Source, u.Accepted, u.Releases
+			c.Source, c.Accepted = u.Source, u.Accepted
+			for _, r := range u.Releases {
+				c.Releases = append(c.Releases, UpdateRelease(r))
+			}
 			if u.Err != "" {
 				c.Err = errors.New(u.Err)
 			}

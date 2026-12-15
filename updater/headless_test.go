@@ -368,7 +368,7 @@ func TestConfigureRefusesWhatItCannotUse(t *testing.T) {
 		{Feeds: map[string]string{"../beta": "https://example.com/beta.yaml"}},
 		{Mirrors: []string{"https://mirror.example/", "mirror.example"}},
 		{Channels: map[string][]string{"nightly": {"be ta"}}},
-		{Keys: []updatekey.PublicKey{key.Public(), {}}},
+		{Keys: []string{key.Public().String(), "two keys"}},
 		{Schedule: &updater.Schedule{Checks: true, Interval: -time.Hour}},
 	} {
 		if err := updater.Configure(c); err == nil {
@@ -378,7 +378,7 @@ func TestConfigureRefusesWhatItCannotUse(t *testing.T) {
 	if _, set := core.UpdaterConfigured(); set {
 		t.Error("a refused configuration was kept")
 	}
-	configure(t, updater.Config{Version: " 2.0 ", Feed: "https://example.com/nsgo-update.yaml", Keys: []updatekey.PublicKey{key.Public()},
+	configure(t, updater.Config{Version: " 2.0 ", Feed: "https://example.com/nsgo-update.yaml", Keys: []string{key.Public().String()},
 		Channels: map[string][]string{"nightly": {"beta"}}, Schedule: &updater.Schedule{Downloads: true, Interval: 6 * time.Hour}})
 	got, set := core.UpdaterConfigured()
 	if !set || got.Version != "2.0" || got.Feed != "https://example.com/nsgo-update.yaml" || !slices.Equal(got.Keys, []string{key.Public().String()}) ||
