@@ -15,8 +15,12 @@ import (
 )
 
 func sampleManifest() Manifest {
-	return Manifest{
-		Name: "Hello World", Version: "1.2.0", Build: "12",
+	return Manifest{Name: "Hello World", Releases: []Release{sampleRelease()}}
+}
+
+func sampleRelease() Release {
+	return Release{
+		Version: "1.2.0", Build: "12",
 		Published: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC),
 		Page:      "https://github.com/example/hello/releases/tag/v1.2.0",
 		Channel:   "beta", PhasedRollout: 24 * time.Hour,
@@ -115,11 +119,12 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 	if err := dec.Decode(&doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Format != Format || doc.Name != m.Name || doc.Version != m.Version || doc.Build != m.Build || doc.Published != "2026-12-15T10:00:00Z" ||
-		doc.Page != m.Page || doc.Channel != m.Channel || doc.PhasedRollout != 86400 || doc.Notes != m.Notes || len(doc.Targets) != 2 {
+	r := m.Releases[0]
+	if doc.Format != Format || doc.Name != m.Name || doc.Version != r.Version || doc.Build != r.Build || doc.Published != "2026-12-15T10:00:00Z" ||
+		doc.Page != r.Page || doc.Channel != r.Channel || doc.PhasedRollout != 86400 || doc.Notes != r.Notes || len(doc.Targets) != 2 {
 		t.Fatalf("YAML read %+v", doc)
 	}
-	for target, pkgs := range m.Targets {
+	for target, pkgs := range r.Targets {
 		for i, pkg := range pkgs {
 			got := doc.Targets[target][i]
 			if got.URL != pkg.URL || got.Size != pkg.Size || got.SHA256 != pkg.SHA256 || got.Kind != string(pkg.Kind) {
@@ -276,5 +281,138 @@ func TestResolve(t *testing.T) {
 		if err != nil || got.String() != want {
 			t.Errorf("Resolve(%q) = %v, %v; want %s", rel, got, err, want)
 		}
+	}
+}
+
+// sampleFeed lists a release of the default stream and a beta, which a feed of both channels does.
+func sampleFeed() Manifest {
+	beta := sampleRelease()
+	stable := Release{
+		Version: "1.1.0", Build: "11", Published: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		Notes:   "Fixes.\n\n- One",
+		Targets: map[string][]Package{"windows_x64": {{URL: "hello-1.1.0-windows-x64-setup.exe", Size: 5, SHA256: strings.Repeat("cd", 32), Kind: Setup}}},
+	}
+	return Manifest{Name: "Hello World", Releases: []Release{stable, beta}}
+}
+
+const sampleFeedYAML = `format: 1
+name: "Hello World"
+releases:
+  - version: "1.1.0"
+    build: "11"
+    published: "2026-12-01T00:00:00Z"
+    notes: |-
+      Fixes.
+
+      - One
+    targets:
+      windows_x64:
+        - url: hello-1.1.0-windows-x64-setup.exe
+          size: 5
+          sha256: cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+          kind: setup
+  - version: "1.2.0"
+    build: "12"
+    published: "2026-12-15T10:00:00Z"
+    page: "https://github.com/example/hello/releases/tag/v1.2.0"
+    channel: beta
+    phased_rollout: 86400
+    notes: |-
+      Faster ` + "`sync`" + `, and:
+
+      - A dark theme
+      - "Quotes" and: colons
+    targets:
+      linux_x64:
+        - url: hello_1.2.0_amd64.deb
+          size: 3
+          sha256: "0101010101010101010101010101010101010101010101010101010101010101"
+          kind: deb
+        - url: "https://mirror.example.com/hello-1.2.0-linux-x64.AppImage"
+          size: 4
+          sha256: "0202020202020202020202020202020202020202020202020202020202020202"
+          kind: appimage
+      macos_universal:
+        - url: hello-1.2.0-macos-universal.dmg
+          size: 9
+          sha256: abababababababababababababababababababababababababababababababab
+          kind: dmg
+`
+
+// A manifest of several releases lists them under releases, which YAML reads as the parser does, and signs and verifies as one of a release does.
+func TestMarshalReleases(t *testing.T) {
+	m := sampleFeed()
+	body, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != sampleFeedYAML {
+		t.Fatalf("Marshal wrote\n%s", body)
+	}
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	data, err := Sign(body, nil, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Manifest, m) || !bytes.Equal(f.Signed, body) || f.Verify(key.Public()) != nil {
+		t.Fatalf("Parse read %+v", f)
+	}
+	sameAsYAML(t, data)
+	tampered, _ := Parse(bytes.Replace(data, []byte("channel: beta"), []byte("channel: betb"), 1))
+	if tampered == nil || tampered.Verify(key.Public()) == nil {
+		t.Error("a release moved to another channel verified")
+	}
+
+	// A list of one release is the manifest of that release.
+	head, release, _ := strings.Cut(sampleYAML, "version:")
+	lines := strings.Split("version:"+release, "\n")
+	for i, line := range lines {
+		switch {
+		case i == 0:
+			lines[i] = "  - " + line
+		case line != "":
+			lines[i] = "    " + line
+		}
+	}
+	listed, err := Parse([]byte(head + "releases:\n" + strings.Join(lines, "\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := sampleManifest(); !reflect.DeepEqual(listed.Manifest, want) {
+		t.Errorf("a list of one read %+v", listed.Manifest)
+	}
+}
+
+func TestParseRejectsReleases(t *testing.T) {
+	for _, tc := range []struct{ old, new string }{
+		// A release's fields beside the list.
+		{"releases:\n", "version: \"1.0.0\"\nreleases:\n"},
+		// Two releases of one build on one channel.
+		{"build: \"12\"", "build: \"11\""},
+		{"releases:\n", "releases: 1\n"},
+		{"    published: \"2026-12-01T00:00:00Z\"\n", ""},
+	} {
+		data := strings.Replace(sampleFeedYAML, tc.old, tc.new, 1)
+		if data == sampleFeedYAML {
+			t.Fatalf("%q is not in the sample", tc.old)
+		}
+		if tc.new == "build: \"11\"" {
+			data = strings.Replace(data, "channel: beta\n", "", 1)
+		}
+		if _, err := Parse([]byte(data)); err == nil {
+			t.Errorf("Parse read %q", tc.new)
+		}
+	}
+	m := sampleFeed()
+	m.Releases[1].Channel, m.Releases[1].Build = "", "11"
+	if _, err := m.Marshal(); err == nil {
+		t.Error("Marshal wrote two releases of one build on one channel")
+	}
+	if _, err := (&Manifest{Name: "x"}).Marshal(); err == nil {
+		t.Error("Marshal wrote no releases")
 	}
 }

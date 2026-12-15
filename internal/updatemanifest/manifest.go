@@ -1,4 +1,4 @@
-// Package updatemanifest reads, writes, signs and verifies nsgo-update.yaml, the one manifest of a release that lists every target's update packages ([updates]). nsgo build and nsgo sign updates write it; the apps that update from it will read it, so it links no YAML library: the manifest is a strict subset of YAML this package reads itself.
+// Package updatemanifest reads, writes, signs and verifies nsgo-update.yaml, the manifest that lists every target's update packages of a release, or of several releases on different release channels ([updates]). nsgo build and nsgo sign updates write a release's, nsgo sign feed merges them into a feed, and the apps that update from it will read it, so it links no YAML library: the manifest is a strict subset of YAML this package reads itself.
 //
 // The manifest is signed, not each package: its signatures, the last top-level key, cover the exact bytes before their line, and each names its algorithm and its key's ID ([updatekey]). The packages it lists are checked by their size and SHA-256.
 //
@@ -59,10 +59,16 @@ var kindSystems = map[Kind]string{DMG: "macos", Zip: "macos", Setup: "windows", 
 // System is the system the kind installs on, "" for a kind this package does not know, which a reader skips.
 func (k Kind) System() string { return kindSystems[k] }
 
-// Manifest is one release's update.
+// Manifest lists one or more releases of an app: a release's own manifest lists it alone, and a feed may list the newest release of each release channel ([Merge]).
 type Manifest struct {
 	// Name is the app's name as users see it; "" for none.
 	Name string
+	// Releases are the releases it lists, in the order it lists them.
+	Releases []Release
+}
+
+// Release is one release's update.
+type Release struct {
 	// Version is the release's version, as users see it, and Build its build number, which orders releases.
 	Version, Build string
 	// Published is when the release was made, which a phased rollout counts from.
@@ -114,7 +120,7 @@ var (
 	sha256Hex   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// Marshal writes the manifest, unsigned: Sign appends its signatures. It writes the same manifest as the same bytes.
+// Marshal writes the manifest, unsigned: Sign appends its signatures. It writes the same manifest as the same bytes: a single release's fields at the top level, as a release's own manifest has them, and several releases as a list under releases.
 func (m *Manifest) Marshal() ([]byte, error) {
 	if err := m.validate(); err != nil {
 		return nil, err
@@ -124,60 +130,96 @@ func (m *Manifest) Marshal() ([]byte, error) {
 	if m.Name != "" {
 		w.value("", "name", m.Name)
 	}
-	w.value("", "version", m.Version)
-	w.value("", "build", m.Build)
-	w.value("", "published", m.Published.UTC().Format(time.RFC3339))
-	if m.Page != "" {
-		w.value("", "page", m.Page)
-	}
-	if m.Channel != "" {
-		w.value("", "channel", m.Channel)
-	}
-	if m.PhasedRollout > 0 {
-		w.int("", "phased_rollout", int64(m.PhasedRollout/time.Second))
-	}
-	if m.Notes != "" {
-		w.value("", "notes", m.Notes)
-	}
-	w.open("", "targets")
-	for _, target := range slices.Sorted(maps.Keys(m.Targets)) {
-		w.open("  ", target)
-		for _, pkg := range m.Targets[target] {
-			w.value("    - ", "url", pkg.URL)
-			w.int("      ", "size", pkg.Size)
-			w.value("      ", "sha256", pkg.SHA256)
-			w.value("      ", "kind", string(pkg.Kind))
+	if len(m.Releases) == 1 {
+		m.Releases[0].write(&w, "", "")
+	} else {
+		w.open("", "releases")
+		for _, r := range m.Releases {
+			r.write(&w, "  - ", "    ")
 		}
 	}
 	return []byte(w.b.String()), nil
 }
 
+// write writes the release's fields, the first after first and the others after indent.
+func (r *Release) write(w *writer, first, indent string) {
+	w.value(first, "version", r.Version)
+	w.value(indent, "build", r.Build)
+	w.value(indent, "published", r.Published.UTC().Format(time.RFC3339))
+	if r.Page != "" {
+		w.value(indent, "page", r.Page)
+	}
+	if r.Channel != "" {
+		w.value(indent, "channel", r.Channel)
+	}
+	if r.PhasedRollout > 0 {
+		w.int(indent, "phased_rollout", int64(r.PhasedRollout/time.Second))
+	}
+	if r.Notes != "" {
+		w.value(indent, "notes", r.Notes)
+	}
+	w.open(indent, "targets")
+	for _, target := range slices.Sorted(maps.Keys(r.Targets)) {
+		w.open(indent+"  ", target)
+		for _, pkg := range r.Targets[target] {
+			w.value(indent+"    - ", "url", pkg.URL)
+			w.int(indent+"      ", "size", pkg.Size)
+			w.value(indent+"      ", "sha256", pkg.SHA256)
+			w.value(indent+"      ", "kind", string(pkg.Kind))
+		}
+	}
+}
+
 // validate checks what Marshal writes, as Parse would read it.
 func (m *Manifest) validate() error {
-	for _, s := range []string{m.Name, m.Version, m.Build, m.Page, m.Channel, m.Notes} {
+	if !utf8.ValidString(m.Name) {
+		return errors.New("text that is not UTF-8")
+	}
+	if len(m.Releases) == 0 {
+		return errors.New("no releases")
+	}
+	for i := range m.Releases {
+		r := &m.Releases[i]
+		if err := r.validate(); err != nil {
+			if len(m.Releases) == 1 {
+				return err
+			}
+			return fmt.Errorf("release %s (build %s): %w", r.Version, r.Build, err)
+		}
+		for _, other := range m.Releases[:i] {
+			if other.Channel == r.Channel && other.Build == r.Build {
+				return fmt.Errorf("two releases of build %s on release channel %q", r.Build, r.Channel)
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Release) validate() error {
+	for _, s := range []string{r.Version, r.Build, r.Page, r.Channel, r.Notes} {
 		if !utf8.ValidString(s) {
 			return errors.New("text that is not UTF-8")
 		}
 	}
-	if m.Version == "" || m.Build == "" {
+	if r.Version == "" || r.Build == "" {
 		return errors.New("no version or build")
 	}
-	if m.Published.IsZero() {
+	if r.Published.IsZero() {
 		return errors.New("no publication date")
 	}
-	if m.Page != "" && !httpsURL(m.Page) {
-		return fmt.Errorf("page %q is not an https URL", m.Page)
+	if r.Page != "" && !httpsURL(r.Page) {
+		return fmt.Errorf("page %q is not an https URL", r.Page)
 	}
-	if m.Channel != "" && !channelName.MatchString(m.Channel) {
-		return fmt.Errorf("release channel %q: use letters, digits, periods, hyphens and underscores", m.Channel)
+	if r.Channel != "" && !channelName.MatchString(r.Channel) {
+		return fmt.Errorf("release channel %q: use letters, digits, periods, hyphens and underscores", r.Channel)
 	}
-	if m.PhasedRollout < 0 || m.PhasedRollout%time.Second != 0 {
-		return fmt.Errorf("phased rollout %v is not a whole number of seconds", m.PhasedRollout)
+	if r.PhasedRollout < 0 || r.PhasedRollout%time.Second != 0 {
+		return fmt.Errorf("phased rollout %v is not a whole number of seconds", r.PhasedRollout)
 	}
-	if len(m.Targets) == 0 {
+	if len(r.Targets) == 0 {
 		return errors.New("no targets")
 	}
-	for target, pkgs := range m.Targets {
+	for target, pkgs := range r.Targets {
 		if !targetName.MatchString(target) {
 			return fmt.Errorf("target %q", target)
 		}
@@ -240,7 +282,7 @@ func (pkg Package) Resolve(base *url.URL) (*url.URL, error) {
 	return base.ResolveReference(ref), nil
 }
 
-// Parse reads a manifest and its signatures, without verifying them.
+// Parse reads a manifest and its signatures, without verifying them. A manifest lists its one release's fields at the top level, or its releases as a list under releases, never both.
 func Parse(data []byte) (*File, error) {
 	if len(data) > MaxSize {
 		return nil, fmt.Errorf("%s is larger than %d bytes", FileName, MaxSize)
@@ -259,36 +301,21 @@ func Parse(data []byte) (*File, error) {
 	}
 	m := &f.Manifest
 	m.Name = d.str(root, "name", false)
-	m.Version = d.str(root, "version", true)
-	m.Build = d.str(root, "build", true)
-	if published := d.str(root, "published", true); d.err == nil {
-		m.Published, err = time.Parse(time.RFC3339, published)
-		if err != nil {
-			d.fail(root.get("published"), "published %q is not an RFC 3339 time", published)
-		}
-	}
-	m.Page = d.str(root, "page", false)
-	m.Channel = d.str(root, "channel", false)
-	if seconds := d.int(root, "phased_rollout", false); seconds > 0 && seconds <= int64(1<<63-1)/int64(time.Second) {
-		m.PhasedRollout = time.Duration(seconds) * time.Second
-	} else if d.err == nil && root.get("phased_rollout") != nil {
-		d.fail(root.get("phased_rollout"), "phased_rollout %d is not a positive number of seconds", seconds)
-	}
-	m.Notes = d.str(root, "notes", false)
-	if targets := d.mapping(root, "targets"); targets != nil {
-		m.Targets = map[string][]Package{}
-		for i, target := range targets.keys {
-			pkgs := d.sequence(targets.values[i], target)
-			for _, item := range pkgs {
-				if item.kind != mappingNode {
-					d.fail(item, "%s: expected a package's mapping", target)
-					break
-				}
-				m.Targets[target] = append(m.Targets[target], Package{
-					URL: d.str(item, "url", true), Size: d.int(item, "size", true), SHA256: d.str(item, "sha256", true), Kind: Kind(d.str(item, "kind", true)),
-				})
+	if list := root.get("releases"); list != nil {
+		for _, key := range releaseKeys {
+			if root.get(key) != nil {
+				d.fail(root.get(key), "%s beside releases: a manifest of several releases gives each its own", key)
 			}
 		}
+		for _, item := range d.sequence(list, "releases") {
+			if item.kind != mappingNode {
+				d.fail(item, "expected a release's mapping")
+				break
+			}
+			m.Releases = append(m.Releases, d.release(item))
+		}
+	} else {
+		m.Releases = []Release{d.release(root)}
 	}
 	if d.err != nil {
 		return nil, d.err
@@ -326,6 +353,47 @@ func Parse(data []byte) (*File, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// releaseKeys are a release's keys, which a manifest of one release has at its top level.
+var releaseKeys = []string{"version", "build", "published", "page", "channel", "phased_rollout", "notes", "targets"}
+
+// release reads the release whose fields are n's.
+func (d *decoder) release(n *node) Release {
+	var r Release
+	r.Version = d.str(n, "version", true)
+	r.Build = d.str(n, "build", true)
+	if published := d.str(n, "published", true); d.err == nil {
+		var err error
+		r.Published, err = time.Parse(time.RFC3339, published)
+		if err != nil {
+			d.fail(n.get("published"), "published %q is not an RFC 3339 time", published)
+		}
+	}
+	r.Page = d.str(n, "page", false)
+	r.Channel = d.str(n, "channel", false)
+	if seconds := d.int(n, "phased_rollout", false); seconds > 0 && seconds <= int64(1<<63-1)/int64(time.Second) {
+		r.PhasedRollout = time.Duration(seconds) * time.Second
+	} else if d.err == nil && n.get("phased_rollout") != nil {
+		d.fail(n.get("phased_rollout"), "phased_rollout %d is not a positive number of seconds", seconds)
+	}
+	r.Notes = d.str(n, "notes", false)
+	if targets := d.mapping(n, "targets"); targets != nil {
+		r.Targets = map[string][]Package{}
+		for i, target := range targets.keys {
+			pkgs := d.sequence(targets.values[i], target)
+			for _, item := range pkgs {
+				if item.kind != mappingNode {
+					d.fail(item, "%s: expected a package's mapping", target)
+					break
+				}
+				r.Targets[target] = append(r.Targets[target], Package{
+					URL: d.str(item, "url", true), Size: d.int(item, "size", true), SHA256: d.str(item, "sha256", true), Kind: Kind(d.str(item, "kind", true)),
+				})
+			}
+		}
+	}
+	return r
 }
 
 // decoder reads typed values from the nodes, keeping its first error.

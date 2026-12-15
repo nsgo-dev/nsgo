@@ -28,13 +28,25 @@ func stagePackages(t *testing.T, files map[string]string) []string {
 	return paths
 }
 
-func readReleaseManifest(t *testing.T, p *project) *updatemanifest.File {
+// releaseFile is a manifest of one release, with its release's fields.
+type releaseFile struct {
+	*updatemanifest.File
+	*updatemanifest.Release
+}
+
+// readRelease reads the manifest of one release at path.
+func readRelease(t *testing.T, path string) releaseFile {
 	t.Helper()
-	f, err := readManifest(p.updateManifestPath())
-	if err != nil || f == nil {
-		t.Fatalf("manifest: %v, %v", f, err)
+	f, err := readManifest(path)
+	if err != nil || f == nil || len(f.Releases) != 1 {
+		t.Fatalf("manifest: %+v, %v", f, err)
 	}
-	return f
+	return releaseFile{f, &f.Releases[0]}
+}
+
+func readReleaseManifest(t *testing.T, p *project) releaseFile {
+	t.Helper()
+	return readRelease(t, p.updateManifestPath())
 }
 
 func urls(pkgs []updatemanifest.Package) []string {
@@ -78,7 +90,7 @@ func TestWriteUpdateManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.Name != "Hello" || f.Version != "1.2.0" || f.Build != "12" || f.Page != "https://github.com/example/hello/releases/tag/v1.2.0" || f.Notes != "Faster `sync`:\n\n- A dark theme" || time.Since(f.Published) > time.Minute {
-		t.Errorf("manifest %+v", f.Manifest)
+		t.Errorf("manifest %+v", *f.Release)
 	}
 	if got := urls(f.Targets["linux_x64"]); !slices.Equal(got, []string{"hello-1.2.0-linux-x64.deb deb", "hello-1.2.0-linux-x64.AppImage appimage"}) {
 		t.Errorf("linux_x64 lists %v", got)
@@ -86,7 +98,7 @@ func TestWriteUpdateManifest(t *testing.T) {
 	if got := urls(f.Targets["macos_universal"]); !slices.Equal(got, []string{"hello-1.2.0-macos-universal.dmg dmg"}) || len(f.Targets) != 2 {
 		t.Errorf("targets %v", f.Targets)
 	}
-	if err := checkPackages(p.releaseDir(), &f.Manifest); err != nil {
+	if err := checkPackages(p.releaseDir(), f.Release); err != nil {
 		t.Error(err)
 	}
 	// The legacy appcasts are written as before.
@@ -186,7 +198,7 @@ func TestHybridUpdatesKey(t *testing.T) {
 	if len(f.Signatures) != 2 || f.Verify(hybrid.Public()) != nil || f.Verify(old.Public()) != nil {
 		t.Errorf("signatures %+v", f.Signatures)
 	}
-	if err := p.verifyUpdateManifest([]string{"windows_x64"}, false); err != nil {
+	if err := p.verifyUpdateManifest("", []string{"windows_x64"}, false); err != nil {
 		t.Error(err)
 	}
 	// Without updates.key's secret key among them, nothing is signed.
@@ -202,7 +214,7 @@ func TestHybridUpdatesKey(t *testing.T) {
 	if f := readReleaseManifest(t, p); len(f.Signatures) != 0 {
 		t.Errorf("signatures %+v", f.Signatures)
 	}
-	if err := p.verifyUpdateManifest([]string{"windows_x64"}, false); err == nil || !strings.Contains(err.Error(), "unsigned") {
+	if err := p.verifyUpdateManifest("", []string{"windows_x64"}, false); err == nil || !strings.Contains(err.Error(), "unsigned") {
 		t.Errorf("preflight of an unsigned manifest: %v", err)
 	}
 }
@@ -217,7 +229,7 @@ func TestUpdatePreflightChecksManifest(t *testing.T) {
 	p := stagedUpdate(t, "linux_x64", "", "hello-1.2.0-linux-x64.deb", "hello-1.2.0-linux-x64.pkg.tar.gz", "hello-1.2.0-linux-x64.AppImage")
 	check := func(want string) {
 		t.Helper()
-		err := p.verifyUpdateManifest([]string{"linux_x64"}, false)
+		err := p.verifyUpdateManifest("", []string{"linux_x64"}, false)
 		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
 			t.Errorf("got %v, want %q", err, want)
 		}
@@ -286,17 +298,13 @@ func TestSignUpdates(t *testing.T) {
 	run("not in", "-o", filepath.Join(dir, "sub", updatemanifest.FileName), "-version", "1.0.0", "linux_x64="+filepath.Join(dir, "app.deb"))
 	run("", "-o", out, "-version", "1.0.0", "-build-number", "100", "-release-channel", "beta", "-phased-rollout", "6h", "-release-notes", filepath.Join(dir, "notes.md"),
 		"-published", "2026-12-15T10:00:00Z", "linux_x64="+filepath.Join(dir, "app.deb"), "windows_x64:exe="+filepath.Join(dir, "App Portable.exe"), "macos_arm64="+filepath.Join(dir, "sub", "app.dmg"))
-	read := func() *updatemanifest.File {
+	read := func() releaseFile {
 		t.Helper()
-		f, err := readManifest(out)
-		if err != nil || f == nil {
-			t.Fatal(err)
-		}
-		return f
+		return readRelease(t, out)
 	}
 	f := read()
 	if f.Version != "1.0.0" || f.Build != "100" || f.Channel != "beta" || f.PhasedRollout != 6*time.Hour || f.Notes != "Notes" || !f.Published.Equal(time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)) {
-		t.Errorf("manifest %+v", f.Manifest)
+		t.Errorf("manifest %+v", *f.Release)
 	}
 	if !slices.Equal(urls(f.Targets["windows_x64"]), []string{"App%20Portable.exe exe"}) || !slices.Equal(urls(f.Targets["macos_arm64"]), []string{"sub/app.dmg dmg"}) || f.Verify(ed.Public()) != nil {
 		t.Errorf("targets %v", f.Targets)
@@ -325,9 +333,9 @@ func TestSignUpdates(t *testing.T) {
 	run("", "-o", filepath.Join(dir, "windows.yaml"), "-version", "2.0.0", "-published", "2026-12-16T00:00:00Z", "windows_arm64="+filepath.Join(dir, "App Portable.exe"))
 	merged := filepath.Join(dir, "merged.yaml")
 	run("", "-o", merged, filepath.Join(dir, "linux.yaml"), filepath.Join(dir, "windows.yaml"))
-	f, err := readManifest(merged)
-	if err != nil || len(f.Targets) != 2 || f.Version != "2.0.0" || !slices.Equal(urls(f.Targets["windows_arm64"]), []string{"App%20Portable.exe setup"}) {
-		t.Fatalf("merged %+v, %v", f, err)
+	f = readRelease(t, merged)
+	if len(f.Targets) != 2 || f.Version != "2.0.0" || !slices.Equal(urls(f.Targets["windows_arm64"]), []string{"App%20Portable.exe setup"}) {
+		t.Fatalf("merged %+v", f.Manifest)
 	}
 	run("not 2.0.0", "-o", merged, out)
 }

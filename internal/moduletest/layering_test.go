@@ -183,7 +183,7 @@ var layers = []struct {
 	// Update keys' text is the standard library's alone, so the nsgo tool links it.
 	{"updater/updatekey", nil},
 	// The update manifest's reader and writer, which the nsgo tool and the apps that verify a manifest share, is the standard library's and the update keys' alone: it links no YAML library.
-	{"internal/updatemanifest", []string{"updater/updatekey"}},
+	{"internal/updatemanifest", []string{"internal/appcast", "updater/updatekey"}},
 	{"updater", []string{"core", "updater/locales"}},
 	{"icons/", []string{"core"}},
 	{"ui/chat/locales", []string{"core", "i18n"}},

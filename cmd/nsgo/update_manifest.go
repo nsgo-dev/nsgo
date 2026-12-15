@@ -110,11 +110,11 @@ func localPackage(dir, ref string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(u.Path)), nil
 }
 
-// checkPackages checks that each package a manifest in dir lists by a
-// relative path is there, with the size and SHA-256 it lists.
-func checkPackages(dir string, m *updatemanifest.Manifest) error {
-	for _, target := range slices.Sorted(maps.Keys(m.Targets)) {
-		for _, pkg := range m.Targets[target] {
+// checkPackages checks that each package of r a manifest in dir lists by
+// a relative path is there, with the size and SHA-256 it lists.
+func checkPackages(dir string, r *updatemanifest.Release) error {
+	for _, target := range slices.Sorted(maps.Keys(r.Targets)) {
+		for _, pkg := range r.Targets[target] {
 			path, err := localPackage(dir, pkg.URL)
 			if err != nil || path == "" {
 				continue
@@ -175,17 +175,35 @@ func (p *project) releaseManifest() (updatemanifest.Manifest, error) {
 	if err != nil {
 		return updatemanifest.Manifest{}, err
 	}
-	return updatemanifest.Manifest{
-		Name: name, Version: p.Version, Build: p.BundleVersion(), Published: time.Now().UTC().Truncate(time.Second),
+	return updatemanifest.Manifest{Name: name, Releases: []updatemanifest.Release{{
+		Version: p.Version, Build: p.BundleVersion(), Published: time.Now().UTC().Truncate(time.Second),
 		Page: p.releasePage(), Channel: p.releaseChannel, PhasedRollout: p.phasedRollout.Truncate(time.Second), Notes: p.updatesNotesText,
 		Targets: map[string][]updatemanifest.Package{},
-	}, nil
+	}}}, nil
 }
 
-// sameRelease reports whether f lists this release's packages, so that
-// targets other machines built into it stay.
-func (p *project) sameRelease(f *updatemanifest.File) bool {
-	return f != nil && f.Version == p.Version && f.Build == p.BundleVersion() && f.Channel == p.releaseChannel
+// isRelease reports whether r is this release.
+func (p *project) isRelease(r *updatemanifest.Release) bool {
+	return r.Version == p.Version && r.Build == p.BundleVersion() && r.Channel == p.releaseChannel
+}
+
+// sameRelease is the release f lists when it is this release alone, so
+// that targets other machines built into it stay; nil for another release,
+// or a feed of several.
+func (p *project) sameRelease(f *updatemanifest.File) *updatemanifest.Release {
+	if f == nil || len(f.Releases) != 1 || !p.isRelease(&f.Releases[0]) {
+		return nil
+	}
+	return &f.Releases[0]
+}
+
+// onlyRelease is the release of a manifest of one release, which nsgo sign
+// updates writes; a feed of several is nsgo sign feed's.
+func onlyRelease(path string, f *updatemanifest.File) (*updatemanifest.Release, error) {
+	if len(f.Releases) != 1 {
+		return nil, fmt.Errorf("%s lists %d releases: merge it into a feed with nsgo sign feed", path, len(f.Releases))
+	}
+	return &f.Releases[0], nil
 }
 
 // pruneUpdateManifest drops the targets about to be built from the release's
@@ -201,11 +219,11 @@ func (p *project) pruneUpdateManifest(built []string) error {
 	if f == nil && err == nil {
 		return nil
 	}
-	if err == nil && p.sameRelease(f) {
+	if r := p.sameRelease(f); err == nil && r != nil {
 		for _, target := range built {
-			delete(f.Targets, target)
+			delete(r.Targets, target)
 		}
-		if len(f.Targets) > 0 {
+		if len(r.Targets) > 0 {
 			body, err := f.Marshal()
 			if err != nil {
 				return err
@@ -232,6 +250,7 @@ func (p *project) writeUpdateManifest(built []string) error {
 	if err != nil {
 		return err
 	}
+	r := &m.Releases[0]
 	for _, target := range built {
 		system, _, _ := strings.Cut(target, "_")
 		if !slices.Contains(manifestSystems, system) || !feedTarget(target) {
@@ -242,7 +261,7 @@ func (p *project) writeUpdateManifest(built []string) error {
 			return err
 		}
 		if len(pkgs) > 0 {
-			m.Targets[target] = pkgs
+			r.Targets[target] = pkgs
 		}
 	}
 	path := p.updateManifestPath()
@@ -250,20 +269,20 @@ func (p *project) writeUpdateManifest(built []string) error {
 	if err != nil {
 		warn("%v: writing a new one", err)
 	}
-	if p.sameRelease(old) {
-		for target, pkgs := range old.Targets {
-			if _, ok := m.Targets[target]; ok || slices.Contains(built, target) {
+	if same := p.sameRelease(old); same != nil {
+		for target, pkgs := range same.Targets {
+			if _, ok := r.Targets[target]; ok || slices.Contains(built, target) {
 				continue
 			}
-			kept := &updatemanifest.Manifest{Targets: map[string][]updatemanifest.Package{target: pkgs}}
+			kept := &updatemanifest.Release{Targets: map[string][]updatemanifest.Package{target: pkgs}}
 			if err := checkPackages(p.releaseDir(), kept); err != nil {
 				warn("%s leaves out %v", updatemanifest.FileName, err)
 				continue
 			}
-			m.Targets[target] = pkgs
+			r.Targets[target] = pkgs
 		}
 	}
-	if len(m.Targets) == 0 {
+	if len(r.Targets) == 0 {
 		return nil
 	}
 	body, err := m.Marshal()
@@ -287,7 +306,7 @@ func (p *project) writeUpdateManifest(built []string) error {
 	if err := p.releaseAssets(path); err != nil {
 		return err
 	}
-	detail("→ %s (%s)", rel(path), strings.Join(slices.Sorted(maps.Keys(m.Targets)), ", "))
+	detail("→ %s (%s)", rel(path), strings.Join(slices.Sorted(maps.Keys(r.Targets)), ", "))
 	return nil
 }
 
@@ -333,19 +352,27 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var m updatemanifest.Manifest
+	var m updatemanifest.Release
 	if base != nil {
-		m = base.Manifest
+		r, err := onlyRelease(*out, base)
+		if err != nil {
+			return err
+		}
+		m = *r
 		m.Targets = maps.Clone(m.Targets)
 	}
 	if m.Targets == nil {
 		m.Targets = map[string][]updatemanifest.Package{}
 	}
+	appName := ""
+	if base != nil {
+		appName = base.Name
+	}
 	listed := map[string]bool{}
 	for _, arg := range fs.Args() {
 		match := packageArg.FindStringSubmatch(arg)
 		if match == nil {
-			if err := mergeManifest(&m, dir, arg, base == nil); err != nil {
+			if err := mergeManifest(&m, &appName, dir, arg, base == nil); err != nil {
 				return err
 			}
 			continue
@@ -378,7 +405,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	}
 
 	if set["name"] {
-		m.Name = *name
+		appName = *name
 	}
 	if set["version"] {
 		m.Version = *version
@@ -423,7 +450,8 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if err := checkPackages(dir, &m); err != nil {
 		return err
 	}
-	body, err := m.Marshal()
+	manifest := updatemanifest.Manifest{Name: appName, Releases: []updatemanifest.Release{m}}
+	body, err := manifest.Marshal()
 	if err != nil {
 		return err
 	}
@@ -448,8 +476,9 @@ func signUpdates(args []string, stdout io.Writer) error {
 }
 
 // mergeManifest merges the targets of the manifest at path into m, whose
-// release it must be; first, it gives m its release.
-func mergeManifest(m *updatemanifest.Manifest, dir, path string, first bool) error {
+// release it must be; first, it gives m its release, and name the app's
+// name if it has none.
+func mergeManifest(m *updatemanifest.Release, name *string, dir, path string, first bool) error {
 	f, err := readManifest(path)
 	if err != nil {
 		return err
@@ -457,18 +486,25 @@ func mergeManifest(m *updatemanifest.Manifest, dir, path string, first bool) err
 	if f == nil {
 		return fmt.Errorf("%s: no such manifest; list a package as TARGET=PACKAGE", path)
 	}
+	r, err := onlyRelease(path, f)
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		*name = f.Name
+	}
 	if first && m.Version == "" {
 		targets := m.Targets
-		*m = f.Manifest
+		*m = *r
 		m.Targets = targets
-	} else if f.Version != m.Version || f.Build != m.Build || f.Channel != m.Channel {
-		return fmt.Errorf("%s is the manifest of %s (build %s), not %s (build %s)", path, f.Version, f.Build, m.Version, m.Build)
+	} else if r.Version != m.Version || r.Build != m.Build || r.Channel != m.Channel {
+		return fmt.Errorf("%s is the manifest of %s (build %s), not %s (build %s)", path, r.Version, r.Build, m.Version, m.Build)
 	}
 	from, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	for target, pkgs := range f.Targets {
+	for target, pkgs := range r.Targets {
 		var moved []updatemanifest.Package
 		for _, pkg := range pkgs {
 			file, err := localPackage(from, pkg.URL)

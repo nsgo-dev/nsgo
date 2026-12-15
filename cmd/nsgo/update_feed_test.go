@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
+)
+
+// feedReleasesOf lists a feed's releases as channel:build and its packages' URLs.
+func feedReleasesOf(t *testing.T, path string) (builds, urls []string) {
+	t.Helper()
+	f, err := readManifest(path)
+	if err != nil || f == nil {
+		t.Fatalf("feed: %v", err)
+	}
+	for _, r := range f.Releases {
+		builds = append(builds, r.Channel+":"+r.Build)
+		for _, pkg := range r.Targets["linux_x64"] {
+			urls = append(urls, pkg.URL)
+		}
+	}
+	return builds, urls
+}
+
+// The GitHub example: the feed is uploaded beside the latest stable release, and prereleases' packages are referenced by absolute URL.
+func TestSignFeed(t *testing.T) {
+	dir := t.TempDir()
+	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	signRelease := func(sub, version, build, channel string) string {
+		t.Helper()
+		name := "app-" + version + ".deb"
+		writeFiles(t, filepath.Join(dir, sub), map[string]string{name: "deb " + version})
+		out := filepath.Join(dir, sub, updatemanifest.FileName)
+		args := []string{"-o", out, "-version", version, "-build-number", build, "-published", "2026-12-15T10:00:00Z", "-release-channel", channel, "linux_x64=" + filepath.Join(dir, sub, name)}
+		if err := signUpdates(args, new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run := func(want string, args ...string) string {
+		t.Helper()
+		var stdout bytes.Buffer
+		err := signFeed(args, &stdout)
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
+			t.Fatalf("%v: got %v, want %q", args, err, want)
+		}
+		return stdout.String()
+	}
+	download := "https://github.com/example/hello/releases/download/"
+
+	stable := signRelease("v1.2.0", "1.2.0", "12", "")
+	beta := signRelease("v1.3.0-beta.1", "1.3.0-beta.1", "13", "beta")
+	// A beta joins the feed beside the stable release, its packages by absolute URL.
+	if out := run("", "-o", stable, beta+"="+download+"v1.3.0-beta.1/"+updatemanifest.FileName); !strings.Contains(out, "default stream 1.2.0 (build 12), beta 1.3.0-beta.1 (build 13)") {
+		t.Errorf("printed %q", out)
+	}
+	builds, urls := feedReleasesOf(t, stable)
+	if !slices.Equal(builds, []string{":12", "beta:13"}) || !slices.Equal(urls, []string{"app-1.2.0.deb", download + "v1.3.0-beta.1/app-1.3.0-beta.1.deb"}) {
+		t.Errorf("feed %q, %q", builds, urls)
+	}
+	f, _ := readManifest(stable)
+	if f.Verify(key.Public()) != nil || f.Name != "" {
+		t.Errorf("feed signatures %+v", f.Signatures)
+	}
+	// The next beta supersedes the first.
+	beta2 := signRelease("v1.3.0-beta.2", "1.3.0-beta.2", "14", "beta")
+	run("", "-o", stable, beta2+"="+download+"v1.3.0-beta.2/")
+	if builds, urls := feedReleasesOf(t, stable); !slices.Equal(builds, []string{":12", "beta:14"}) || urls[1] != download+"v1.3.0-beta.2/app-1.3.0-beta.2.deb" {
+		t.Errorf("after beta.2: %q, %q", builds, urls)
+	}
+	// The next stable release takes the feed from the last one's directory, whose packages then download from it.
+	next := signRelease("v1.3.0", "1.3.0", "15", "")
+	run("", "-keep", "2", "-o", next, stable+"="+download+"v1.2.0/"+updatemanifest.FileName)
+	builds, urls = feedReleasesOf(t, next)
+	if !slices.Equal(builds, []string{":15", ":12", "beta:14"}) || !slices.Equal(urls, []string{"app-1.3.0.deb", download + "v1.2.0/app-1.2.0.deb", download + "v1.3.0-beta.2/app-1.3.0-beta.2.deb"}) {
+		t.Errorf("after 1.3.0: %q, %q", builds, urls)
+	}
+	run("", "-o", next, stable+"="+download+"v1.2.0/"+updatemanifest.FileName)
+	if builds, _ := feedReleasesOf(t, next); !slices.Equal(builds, []string{":15", "beta:14"}) {
+		t.Errorf("keeping one: %q", builds)
+	}
+	// A manifest in a directory of its own joins with paths relative to the feed when the feed's directory holds its packages.
+	nested := signRelease("v1.3.0/nightly", "1.4.0-nightly", "16", "nightly")
+	run("", "-o", next, nested)
+	if builds, urls := feedReleasesOf(t, next); !slices.Equal(builds, []string{":15", "beta:14", "nightly:16"}) || urls[2] != "nightly/app-1.4.0-nightly.deb" {
+		t.Errorf("nested: %q, %q", builds, urls)
+	}
+
+	// What is refused.
+	run("not in", "-o", filepath.Join(dir, "v1.3.0", "nightly", "feed.yaml"), next)
+	run("give the https URL", "-o", next, beta+"=http://example.com/"+updatemanifest.FileName)
+	run("-keep 0", "-keep", "0", "-o", next, beta)
+	run("name the manifests", "-o", next)
+	run("no such manifest", "-o", next, filepath.Join(dir, "none.yaml"))
+	writeFiles(t, filepath.Join(dir, "v1.3.0-beta.1"), map[string]string{"app-1.3.0-beta.1.deb": "changed"})
+	run("size or SHA-256", "-o", next, beta+"="+download+"v1.3.0-beta.1/")
+	other, _ := updatekey.Generate(updatekey.Ed25519)
+	t.Setenv("NSGO_UPDATES_KEY", other.String())
+	run("no signature by a trusted key", "-o", filepath.Join(dir, "other.yaml"), next)
+	t.Setenv("NSGO_UPDATES_KEY", "")
+	run("NSGO_UPDATES_KEY", "-o", next, beta)
+
+	// nsgo sign updates leaves a feed to nsgo sign feed.
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	if err := signUpdates([]string{"-o", next, "-version", "1.3.0"}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "nsgo sign feed") {
+		t.Errorf("sign updates of a feed: %v", err)
+	}
+}
+
+// Preflight checks the release in a feed nsgo sign feed merged it into, wherever its packages download from.
+func TestUpdatePreflightChecksFeed(t *testing.T) {
+	p, key := updatingProject(t, ", feed: https://example.com/downloads/")
+	p.releaseChannel = "beta"
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	staged := stagePackages(t, map[string]string{"hello-1.2.0-linux-x64.deb": "deb", "hello-1.2.0-linux-x64.pkg.tar.gz": "pacman", "hello-1.2.0-linux-x64.AppImage": "appimage"})
+	releaseUpdate(t, p, "linux_x64", staged...)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"old.deb": "old"})
+	feed := filepath.Join(dir, updatemanifest.FileName)
+	if err := signUpdates([]string{"-o", feed, "-version", "1.1.0", "-build-number", "11", "linux_x64=" + filepath.Join(dir, "old.deb")}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		err := p.verifyUpdateManifest(feed, []string{"linux_x64"}, false)
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	check("expected 1.2.0 (build 12)")
+	if err := signFeed([]string{"-o", feed, p.updateManifestPath() + "=https://github.com/example/hello/releases/download/v1.2.0/"}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	// The release's packages must be the releases directory's.
+	if err := os.WriteFile(filepath.Join(p.releaseDir(), "hello-1.2.0-linux-x64.deb"), []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("size or SHA-256")
+	// A feed that lists another beta lacks this release.
+	p.releaseChannel = "nightly"
+	check("lists no release 1.2.0 (build 12) on release channel \"nightly\"")
+}

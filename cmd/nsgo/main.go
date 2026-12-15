@@ -36,6 +36,8 @@
 //	nsgo sign  [-target T,...] [-dry-run] [dir]          register Apple bundle IDs and capabilities and fetch App Store certificates and profiles
 //	nsgo sign updates [-o FILE] [-version V] [-build-number N] [release flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]
 //	                                                      write and sign an update manifest for packages built anywhere
+//	nsgo sign feed [-o FILE] [-keep N] MANIFEST[=URL] ...
+//	                                                      merge update manifests into a signed feed of several release channels
 //	nsgo publish itch -target web,macos_arm64 [dir]
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
@@ -78,7 +80,7 @@
 //	                                                      change a staged release without uploading
 //	nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle to Google Play Internal App Sharing and print its download URL
-//	nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-json] [dir]
+//	nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-manifest FILE] [-json] [dir]
 //	                                                      check a direct release's signed appcasts, update manifest and installers offline
 //	nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
@@ -380,6 +382,10 @@ func main() {
 			err = signUpdates(args[1:], os.Stdout)
 			break
 		}
+		if len(args) > 0 && args[0] == "feed" {
+			err = signFeed(args[1:], os.Stdout)
+			break
+		}
 		err = runSignCommand(ctx, args)
 	case "publish":
 		if len(args) > 0 && args[0] == "itch" {
@@ -495,6 +501,7 @@ func usage() {
   nsgo keygen [-hybrid]
   nsgo sign  [-target ios,tvos,watchos,macos] [-dry-run] [dir]
   nsgo sign updates [-o FILE] [-version V] [-build-number N] [-name N] [-page URL] [-release-channel C] [-phased-rollout D] [-release-notes FILE] [-published TIME] [TARGET[:KIND]=PACKAGE | MANIFEST ...]
+  nsgo sign feed [-o FILE] [-keep N] MANIFEST[=URL] ...
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit] [-track TRACK] [-rollout FRACTION] [dir]
@@ -519,7 +526,7 @@ func usage() {
   nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
   nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
-  nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-json] [dir]
+  nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-manifest FILE] [-json] [dir]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
   nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
   nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]

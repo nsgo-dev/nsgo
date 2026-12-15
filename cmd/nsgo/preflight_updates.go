@@ -10,8 +10,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,6 +36,7 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 	app := bindAppFlags(fs)
 	release := bindReleaseFlags(fs)
 	previous := fs.String("previous-build", "", "require an increase over this prior build number or version")
+	manifest := fs.String("manifest", "", "the update manifest `file` to check, the release's own or a feed nsgo sign feed merged it into (default: the releases directory's "+updatemanifest.FileName+")")
 	asJSON := fs.Bool("json", false, "write results as JSON")
 	var result updatePreflightResult
 	err := parseCommand(fs, args, 1)
@@ -41,7 +44,7 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 		return err
 	}
 	if err == nil {
-		err = result.check(fs.Arg(0), app, release, *previous)
+		err = result.check(fs.Arg(0), app, release, *previous, *manifest)
 	} else {
 		// Parsing can stop before -json, including on an invalid override.
 		*asJSON = hasJSONFlag(fs, args)
@@ -77,7 +80,7 @@ func preflightUpdates(args []string, stdout io.Writer) error {
 // Check the files to upload, before merging streams or publishing. The
 // expected targets come from the build plan, never a listing of the files
 // that happened to make it to this machine.
-func (result *updatePreflightResult) check(dir string, app *appFlags, release *releaseFlags, previous string) error {
+func (result *updatePreflightResult) check(dir string, app *appFlags, release *releaseFlags, previous, manifest string) error {
 	p, err := load(dir)
 	if err != nil {
 		return err
@@ -119,19 +122,24 @@ func (result *updatePreflightResult) check(dir string, app *appFlags, release *r
 		result.Errors = append(result.Errors, "no direct update targets selected")
 	}
 	if len(result.Targets) != 0 {
-		if err := p.verifyUpdateManifest(result.Targets, release.rollout.set); err != nil {
+		if err := p.verifyUpdateManifest(manifest, result.Targets, release.rollout.set); err != nil {
 			result.Errors = append(result.Errors, updatemanifest.FileName+": "+err.Error())
 		}
 	}
 	return nil
 }
 
-// verifyUpdateManifest checks the release's manifest offline: its signature
-// by updates.key, its release, channel and rollout, the packages each of
-// targets lists, which are those its appcast lists, and the size and SHA-256
-// of every package it lists in the releases directory.
-func (p *project) verifyUpdateManifest(targets []string, checkInterval bool) error {
-	f, err := readManifest(p.updateManifestPath())
+// verifyUpdateManifest checks offline the manifest file, the releases
+// directory's when "", which is the release's own or a feed of several
+// (nsgo sign feed): its signature by updates.key, that it lists this
+// release on its channel, with its rollout, the packages each of targets
+// lists, which are those its appcast lists, and the size and SHA-256 of
+// each of the release's packages in the releases directory.
+func (p *project) verifyUpdateManifest(file string, targets []string, checkInterval bool) error {
+	if file == "" {
+		file = p.updateManifestPath()
+	}
+	f, err := readManifest(file)
 	if err != nil {
 		return err
 	}
@@ -141,36 +149,63 @@ func (p *project) verifyUpdateManifest(targets []string, checkInterval bool) err
 	if err := f.Verify(p.updatesKey); err != nil {
 		return fmt.Errorf("%w for updates.key %s", err, p.updatesKey.ID())
 	}
-	if f.Version != p.Version || f.Build != p.BundleVersion() {
-		return fmt.Errorf("lists %s (build %s), expected %s (build %s)", f.Version, f.Build, p.Version, p.BundleVersion())
-	}
-	if f.Channel != p.releaseChannel {
-		return fmt.Errorf("release channel %q, expected %q", f.Channel, p.releaseChannel)
-	}
-	if checkInterval && f.PhasedRollout != p.phasedRollout.Truncate(time.Second) {
-		return fmt.Errorf("got rollout interval %v, expected -phased-rollout %s", f.PhasedRollout, p.phasedRollout)
-	}
-	for target, pkgs := range f.Targets {
-		system, _, _ := strings.Cut(target, "_")
-		for _, pkg := range pkgs {
-			if pkg.Kind.System() != system {
-				return fmt.Errorf("%s: %s is a %s package, which does not install on %s", target, pkg.URL, pkg.Kind, system)
+	for _, r := range f.Releases {
+		for target, pkgs := range r.Targets {
+			system, _, _ := strings.Cut(target, "_")
+			for _, pkg := range pkgs {
+				if pkg.Kind.System() != system {
+					return fmt.Errorf("%s (build %s): %s: %s is a %s package, which does not install on %s", r.Version, r.Build, target, pkg.URL, pkg.Kind, system)
+				}
 			}
 		}
 	}
-	for _, target := range targets {
-		var want, got []string
-		for _, name := range p.updateInstallers(target) {
-			want = append(want, url.PathEscape(name))
+	i := slices.IndexFunc(f.Releases, func(r updatemanifest.Release) bool { return p.isRelease(&r) })
+	if i < 0 {
+		if len(f.Releases) == 1 {
+			r := f.Releases[0]
+			if r.Version != p.Version || r.Build != p.BundleVersion() {
+				return fmt.Errorf("lists %s (build %s), expected %s (build %s)", r.Version, r.Build, p.Version, p.BundleVersion())
+			}
+			return fmt.Errorf("release channel %q, expected %q", r.Channel, p.releaseChannel)
 		}
-		for _, pkg := range f.Targets[target] {
-			got = append(got, pkg.URL)
+		return fmt.Errorf("lists no release %s (build %s) on release channel %q", p.Version, p.BundleVersion(), p.releaseChannel)
+	}
+	r := &f.Releases[i]
+	if checkInterval && r.PhasedRollout != p.phasedRollout.Truncate(time.Second) {
+		return fmt.Errorf("got rollout interval %v, expected -phased-rollout %s", r.PhasedRollout, p.phasedRollout)
+	}
+	for _, target := range targets {
+		want := p.updateInstallers(target)
+		var got []string
+		for _, pkg := range r.Targets[target] {
+			got = append(got, packageFileName(pkg.URL))
 		}
 		if !slices.Equal(got, want) {
 			return fmt.Errorf("%s lists %v, expected %v", target, got, want)
 		}
 	}
-	return checkPackages(p.releaseDir(), &f.Manifest)
+	for _, target := range slices.Sorted(maps.Keys(r.Targets)) {
+		for _, pkg := range r.Targets[target] {
+			got, err := manifestPackage(filepath.Join(p.releaseDir(), packageFileName(pkg.URL)), pkg.URL, pkg.Kind)
+			if err != nil {
+				return fmt.Errorf("%s: %w", target, err)
+			}
+			if got.Size != pkg.Size || got.SHA256 != pkg.SHA256 {
+				return fmt.Errorf("%s: %s: size or SHA-256 differs from the release's", target, pkg.URL)
+			}
+		}
+	}
+	return nil
+}
+
+// packageFileName is the name of the file a package's URL, relative or
+// absolute, downloads.
+func packageFileName(ref string) string {
+	u, err := url.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return path.Base(u.Path)
 }
 
 // Keep all occurrences so an empty or repeated element cannot hide a

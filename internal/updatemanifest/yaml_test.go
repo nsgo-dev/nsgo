@@ -91,9 +91,10 @@ func FuzzParseYAML(f *testing.F) {
 	for _, seed := range yamlSeeds {
 		f.Add([]byte(seed))
 	}
-	m := sampleManifest()
-	data, _ := m.Marshal()
-	f.Add(data)
+	for _, m := range []Manifest{sampleManifest(), sampleFeed()} {
+		data, _ := m.Marshal()
+		f.Add(data)
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		sameAsYAML(t, data)
 		// Parse never panics, and what it reads it writes the same.
@@ -139,7 +140,7 @@ func FuzzWriteString(f *testing.F) {
 	})
 }
 
-// Apps verify manifests, so the package links no YAML library, nor anything outside the standard library but the module's update keys.
+// Apps verify manifests, so the package links no YAML library, nor anything outside the standard library but the module's update keys and version order.
 func TestLinksNoYAMLLibrary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
@@ -153,7 +154,7 @@ func TestLinksNoYAMLLibrary(t *testing.T) {
 	}
 	for pkg := range strings.FieldsSeq(string(out)) {
 		switch pkg {
-		case "github.com/nsgo-dev/nsgo/internal/updatemanifest", "github.com/nsgo-dev/nsgo/updater/updatekey":
+		case "github.com/nsgo-dev/nsgo/internal/updatemanifest", "github.com/nsgo-dev/nsgo/internal/appcast", "github.com/nsgo-dev/nsgo/updater/updatekey":
 		default:
 			t.Errorf("links %s", pkg)
 		}
