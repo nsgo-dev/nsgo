@@ -39,17 +39,20 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 
 	const title = "nsgo-insert-text"
 	var (
-		mu          sync.Mutex
-		acceptPaste = true
-		changes     = map[string][]string{}
-		pastes      = map[string][]string{}
-		selections  = map[string][]core.TextRange{}
-		ctrlRef     core.Ref
-		unctrlRef   core.Ref
-		multiRef    core.Ref
-		maxRef      core.Ref
-		roRef       core.Ref
-		rootScope   *core.Scope
+		mu           sync.Mutex
+		acceptPaste  = true
+		changes      = map[string][]string{}
+		pastes       = map[string][]string{}
+		selections   = map[string][]core.TextRange{}
+		caretMoves   = map[string]int{}
+		keyPresses   = map[string][]string{}
+		compositions = map[string][]core.Composition{}
+		ctrlRef      core.Ref
+		unctrlRef    core.Ref
+		multiRef     core.Ref
+		maxRef       core.Ref
+		roRef        core.Ref
+		rootScope    *core.Scope
 	)
 	recordChange := func(id, s string) {
 		mu.Lock()
@@ -67,11 +70,29 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		selections[id] = append(selections[id], r)
 		mu.Unlock()
 	}
+	recordCaret := func(id string) {
+		mu.Lock()
+		caretMoves[id]++
+		mu.Unlock()
+	}
+	recordKey := func(id, k string) {
+		mu.Lock()
+		keyPresses[id] = append(keyPresses[id], k)
+		mu.Unlock()
+	}
+	recordComp := func(id string, c core.Composition) {
+		mu.Lock()
+		compositions[id] = append(compositions[id], c)
+		mu.Unlock()
+	}
 	clearRecords := func(id string) {
 		mu.Lock()
 		changes[id] = nil
 		pastes[id] = nil
 		selections[id] = nil
+		caretMoves[id] = 0
+		keyPresses[id] = nil
+		compositions[id] = nil
 		mu.Unlock()
 	}
 
@@ -224,6 +245,9 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 			gotCtrlChanges := slices.Clone(changes["ctrl"])
 			gotCtrlPastes := slices.Clone(pastes["ctrl"])
 			gotCtrlSels := slices.Clone(selections["ctrl"])
+			gotCtrlCarets := caretMoves["ctrl"]
+			gotCtrlKeys := slices.Clone(keyPresses["ctrl"])
+			gotCtrlComps := slices.Clone(compositions["ctrl"])
 			mu.Unlock()
 			if !slices.Equal(gotCtrlChanges, []string{"Hello Ada"}) {
 				return fmt.Errorf("ctrl changes = %q, want [Hello Ada]", gotCtrlChanges)
@@ -233,6 +257,15 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 			}
 			if !slices.Equal(gotCtrlSels, []core.TextRange{{Start: 9, End: 9}}) {
 				return fmt.Errorf("ctrl selections = %+v, want [{9 9}]", gotCtrlSels)
+			}
+			if gotCtrlCarets != 1 {
+				return fmt.Errorf("ctrl caret moves = %d, want 1", gotCtrlCarets)
+			}
+			if len(gotCtrlKeys) != 0 {
+				return fmt.Errorf("ctrl key presses = %q, want empty", gotCtrlKeys)
+			}
+			if len(gotCtrlComps) != 0 {
+				return fmt.Errorf("ctrl compositions = %+v, want empty", gotCtrlComps)
 			}
 			// One native undo restores "Hello world".
 			if err := choose(driver.MenuUndo); err != nil {
@@ -380,12 +413,24 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 			mu.Lock()
 			gotMultiChanges := slices.Clone(changes["multi"])
 			gotMultiPastes := slices.Clone(pastes["multi"])
+			gotMultiCarets := caretMoves["multi"]
+			gotMultiKeys := slices.Clone(keyPresses["multi"])
+			gotMultiComps := slices.Clone(compositions["multi"])
 			mu.Unlock()
 			if !slices.Equal(gotMultiChanges, []string{wantMulti}) {
 				return fmt.Errorf("multi changes = %q, want [%q]", gotMultiChanges, wantMulti)
 			}
 			if !slices.Equal(gotMultiPastes, []string{"  Ada\nLovelace  "}) {
 				return fmt.Errorf("multi pastes = %q", gotMultiPastes)
+			}
+			if gotMultiCarets != 1 {
+				return fmt.Errorf("multi caret moves = %d, want 1", gotMultiCarets)
+			}
+			if len(gotMultiKeys) != 0 {
+				return fmt.Errorf("multi key presses = %q, want empty", gotMultiKeys)
+			}
+			if len(gotMultiComps) != 0 {
+				return fmt.Errorf("multi compositions = %+v, want empty", gotMultiComps)
 			}
 			if err := choose(driver.MenuUndo); err != nil {
 				return err
@@ -457,7 +502,10 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 							ctrlVal.Set(s)
 							recordChange("ctrl", s)
 						},
-						OnSelectionChange: func(r core.TextRange) { recordSel("ctrl", r) },
+						OnSelectionChange:   func(r core.TextRange) { recordSel("ctrl", r) },
+						OnCaretMove:         func(core.CaretEvent) { recordCaret("ctrl") },
+						OnKeyPress:          func(k string) { recordKey("ctrl", k) },
+						OnCompositionChange: func(c core.Composition) { recordComp("ctrl", c) },
 						OnPaste: func(p core.PasteEvent) {
 							if recordPaste("ctrl", p.Text) {
 								ctrlRef.InsertText(strings.TrimSpace(p.Text))
@@ -493,7 +541,10 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 							multiVal.Set(s)
 							recordChange("multi", s)
 						},
-						OnSelectionChange: func(r core.TextRange) { recordSel("multi", r) },
+						OnSelectionChange:   func(r core.TextRange) { recordSel("multi", r) },
+						OnCaretMove:         func(core.CaretEvent) { recordCaret("multi") },
+						OnKeyPress:          func(k string) { recordKey("multi", k) },
+						OnCompositionChange: func(c core.Composition) { recordComp("multi", c) },
 						OnPaste: func(p core.PasteEvent) {
 							if recordPaste("multi", p.Text) {
 								multiRef.InsertText(strings.TrimSpace(p.Text))
@@ -524,5 +575,107 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 	})
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestInputInsertTextSingleEventSet verifies that input.insertText emits one
+// EventChangeText, one EventSelectionChange, and one EventCaretMove (with zero
+// EventKeyPress, EventPaste, or EventCompositionChange) on both single-line
+// NSTextField and multiline NSTextView, while preserving single-step AppKit undo.
+func TestInputInsertTextSingleEventSet(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		multiline bool
+		insert    string
+		wantText  string
+		wantCaret int
+	}{
+		{name: "single-line", multiline: false, insert: "Ada\nLovelace", wantText: "Hello Ada Lovelace", wantCaret: 18},
+		{name: "multiline", multiline: true, insert: "Ada\nLovelace", wantText: "Hello Ada\nLovelace", wantCaret: 18},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			onMain(func() {
+				loadAppKit()
+				window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+					apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+				window.Send(sel("setReleasedWhenClosed:"), false)
+				defer window.Send(selRelease)
+				root := window.Send(sel("contentView"))
+
+				s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+				v := s.create(driver.KindInput, 1)
+				s.views[v.id] = v
+				defer func() {
+					window.Send(selMakeFirstResponer, objc.ID(0))
+					s.delete(v, false)
+				}()
+
+				root.Send(selAddSubview, v.native)
+				v.native.Send(selSetFrame, apple.Rect(0, 0, 320, 120))
+				cfg := driver.InputConfig{
+					Multiline: tc.multiline,
+					Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+					Content:   driver.Bounds{Size: driver.Size{Width: 320, Height: 120}},
+				}
+				v.configure(&cfg)
+				v.native.Send(sel("layoutSubtreeIfNeeded"))
+
+				var events []driver.Event
+				v.input.fs.Events = driver.EventMask(^uint64(0))
+				v.input.fs.Dispatch = func(ev driver.Event) { events = append(events, ev) }
+
+				v.input.value("Hello world", 0)
+				v.input.focus()
+				v.input.setSelection(driver.TextRange{Start: 6, End: 11})
+				events = nil
+
+				v.input.insertText(tc.insert)
+
+				if got := v.input.text(); got != tc.wantText {
+					t.Fatalf("text = %q, want %q", got, tc.wantText)
+				}
+				if selRange, ok := v.input.selection(); !ok || selRange != (driver.TextRange{Start: tc.wantCaret, End: tc.wantCaret}) {
+					t.Fatalf("selection = %+v (ok=%v), want {%d %d}", selRange, ok, tc.wantCaret, tc.wantCaret)
+				}
+
+				counts := map[driver.EventKind]int{}
+				for _, ev := range events {
+					counts[ev.Kind]++
+					if ev.Kind == driver.EventChangeText && ev.Text != tc.wantText {
+						t.Fatalf("EventChangeText = %q, want %q", ev.Text, tc.wantText)
+					}
+					if ev.Kind == driver.EventSelectionChange && (ev.Index != tc.wantCaret || ev.Count != uint32(tc.wantCaret)) {
+						t.Fatalf("EventSelectionChange = %d..%d, want %d..%d", ev.Index, ev.Count, tc.wantCaret, tc.wantCaret)
+					}
+				}
+				if counts[driver.EventChangeText] != 1 {
+					t.Fatalf("EventChangeText count = %d, want 1; events = %+v", counts[driver.EventChangeText], events)
+				}
+				if counts[driver.EventSelectionChange] != 1 {
+					t.Fatalf("EventSelectionChange count = %d, want 1; events = %+v", counts[driver.EventSelectionChange], events)
+				}
+				if counts[driver.EventCaretMove] != 1 {
+					t.Fatalf("EventCaretMove count = %d, want 1; events = %+v", counts[driver.EventCaretMove], events)
+				}
+				for _, unwanted := range []driver.EventKind{driver.EventKeyPress, driver.EventPaste, driver.EventCompositionChange} {
+					if counts[unwanted] != 0 {
+						t.Fatalf("%v count = %d, want 0; events = %+v", unwanted, counts[unwanted], events)
+					}
+				}
+
+				e := v.input.editor()
+				if e == 0 {
+					t.Fatal("focused input has no active editor")
+				}
+				um := e.Send(sel("undoManager"))
+				if um == 0 || !objc.Send[bool](um, sel("canUndo")) {
+					t.Fatal("editor undoManager cannot undo insertText edit")
+				}
+				um.Send(sel("undo"))
+				if got := v.input.text(); got != "Hello world" {
+					t.Fatalf("text after undo = %q, want %q", got, "Hello world")
+				}
+			})
+		})
 	}
 }

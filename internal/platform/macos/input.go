@@ -1106,24 +1106,20 @@ func (in *input) insertText(text string) {
 		// Break undo coalescing before and after so one Cmd+Z restores the exact
 		// prior text rather than merging with earlier or later typing.
 		e.Send(sel("breakUndoCoalescing"))
+		in.applying = true
 		in.clipping = true
 		done := false
-		notified := false
 		if objc.Send[bool](e, sel("shouldChangeTextInRange:replacementString:"), nsRange, ns) {
-			in.editing = true
 			e.Send(sel("replaceCharactersInRange:withString:"), nsRange, ns)
 			e.Send(selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
 			e.Send(sel("didChangeText"))
-			notified = !in.editing
-			in.editing = false
 			done = true
 		}
 		in.clipping = false
+		in.applying = false
 		if done {
 			e.Send(sel("breakUndoCoalescing"))
-			if !notified {
-				in.changed()
-			}
+			in.changed()
 			if !in.focused {
 				in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
 			}

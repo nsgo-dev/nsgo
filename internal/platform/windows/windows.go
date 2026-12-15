@@ -2046,13 +2046,13 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 		switch it.Kind {
 		case driver.ItemEvents, driver.ItemViewProps, driver.ItemNativeCommand, driver.ItemWebCommand,
-			driver.ItemOverflow:
+			driver.ItemOverflow, driver.ItemInsertText:
 		default:
 			// Where it was, where it goes, or what it draws.
 			w.redrawView(v)
 		}
 		switch it.Kind {
-		case driver.ItemText, driver.ItemInputValue, driver.ItemSelection, driver.ItemImage,
+		case driver.ItemText, driver.ItemInputValue, driver.ItemSelection, driver.ItemInsertText, driver.ItemImage,
 			driver.ItemCanvas, driver.ItemShader, driver.ItemShaderInput, driver.ItemShaderTransition,
 			driver.ItemVideoSeek, driver.ItemOverflow, driver.ItemNativeCommand, driver.ItemWebCommand,
 			driver.ItemViewStyle:
@@ -2153,6 +2153,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			if v.field != nil {
 				v.field.selectRange(it.Selection)
 			}
+		case driver.ItemInsertText:
+			// ItemInsertText is not implemented on Windows yet (#4599).
 		case driver.ItemEvents:
 			oldEvents := v.events
 			v.events = it.Events
