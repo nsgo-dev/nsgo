@@ -29,6 +29,7 @@ Mọi thứ nằm trong `dist/releases`:
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` và `flatpak/` | [Gói cửa hàng](stores.md) của bản build `store` |
 | `install.sh`, `install.ps1` | Script cài ứng dụng từ [bản phát hành GitHub](publishing.md#phát-hành-trên-github) |
 | `appcast-<target>.xml` | Feed mà ứng dụng đọc để [cập nhật](publishing.md#cập-nhật) |
+| `nsgo-update.yaml` | [Manifest cập nhật](publishing.md#cập-nhật) có chữ ký của bản phát hành, cho mọi đích |
 | `homebrew/<name>.rb`, `winget/` | [Manifest Homebrew cask và winget](publishing.md#kênh) cho bản phát hành trực tiếp |
 | `*-web.zip` | Trang web, để giải nén và phục vụ nguyên trạng |
 | `miniprogram/<platform>/` | Dự án của từng mini program, để tải lên từ công cụ dành cho nhà phát triển |

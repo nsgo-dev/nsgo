@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Execute `nsgo keygen`. Faça commit da chave pública como `updates.key`; guarde a secreta em `NSGO_UPDATES_KEY` onde os releases são compilados, como um secret de CI.
-2. Com `NSGO_UPDATES_KEY`, cada build direto assina seus instaladores e escreve `appcast-<target>.xml`, um feed do [Sparkle](https://sparkle-project.org). Envie-os com os instaladores. Substituir um instalador ou APK remove os feeds antigos e as respectivas somas de verificação desse destino. Os canais do Windows compartilham o mesmo instalador, por isso use um diretório de saída para cada canal.
+1. Execute `nsgo keygen` (ou `nsgo keygen -hybrid` para um par pós-quântico ML-DSA-65 e Ed25519). Faça commit da chave pública como `updates.key`; guarde a secreta em `NSGO_UPDATES_KEY` onde os releases são compilados, como um secret de CI.
+2. Com `NSGO_UPDATES_KEY`, cada build direto assina seus instaladores e escreve `appcast-<target>.xml`, um feed do [Sparkle](https://sparkle-project.org). Ele também escreve `nsgo-update.yaml`, um manifesto assinado com os pacotes de todos os destinos, que o atualizador próprio do NSGo vai ler. Envie-os com os instaladores. Substituir um instalador ou APK remove os feeds antigos e as respectivas somas de verificação desse destino. Os canais do Windows compartilham o mesmo instalador, por isso use um diretório de saída para cada canal.
 3. `-release-notes notes.md` adiciona notas de versão ao aviso de atualização.
 
 | Plataforma | Como atualiza |
@@ -70,7 +70,7 @@ updates:
 
 ### Verificar uma versão de distribuição direta
 
-Antes de mesclar os feeds ou enviar os arquivos, verifique uma única versão `direct` offline. O comando verifica as assinaturas dos instaladores com `updates.key`, as URLs e as somas de verificação SHA-256. Se faltar um arquivo ou uma assinatura, a verificação falha.
+Antes de mesclar os feeds ou enviar os arquivos, verifique uma única versão `direct` offline. O comando verifica as assinaturas dos instaladores com `updates.key`, as URLs e as somas de verificação SHA-256. Também verifica a assinatura de `nsgo-update.yaml` e o tamanho de cada pacote. Se faltar um arquivo ou uma assinatura, a verificação falha.
 
 Com `-json`, mesmo opções ou configurações de projeto inválidas geram um relatório na saída padrão com `passed: false` e `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Use os mesmos valores de `nsgo build`, incluindo `-name`, `-id`, `-output` e `-release-channel` se definidos. Por padrão, o comando verifica os alvos de `build.targets` que geram appcasts. Cada alvo indicado com `-target` é obrigatório, a menos que o mesmo comando exclua seu sistema com `-skip-installers`. `skipped` lista os alvos ignorados. A verificação falha se não restar nenhum alvo. Com `-previous-build`, o número da compilação deve aumentar ou, na ausência dele, a versão.
 
 Use o mesmo `-phased-rollout` da compilação para verificar o intervalo. `-phased-rollout 0` exige a liberação imediata para todos.
+
+### Assinar pacotes compilados em outro lugar
+
+`nsgo sign updates` escreve e assina `nsgo-update.yaml` para pacotes que o `nsgo build` não gerou, como os de um build com Nix, com as chaves em `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Mantenha os pacotes na pasta do manifesto: ele os lista por caminhos relativos, então um espelho da pasta serve tudo.
+- O nome do arquivo indica o tipo de cada pacote; quando não indicar, escreva-o depois do destino: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` ou `apk`.
+- Um manifesto que já esteja em `-o` é a base: um destino listado substitui seus pacotes, e outro manifesto passado como argumento acrescenta seus destinos, como precisam máquinas que compilaram destinos diferentes.
+- `NSGO_UPDATES_KEY` pode conter várias chaves secretas separadas por espaços, e cada uma assina. Rodar o comando de novo com outra chave acrescenta a assinatura dela, para trocar de chave ou migrar para uma híbrida.
 
 ### Canais de release e lançamentos graduais
 

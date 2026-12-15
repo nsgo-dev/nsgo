@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Chạy `nsgo keygen`. Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
-2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
+1. Chạy `nsgo keygen` (hoặc `nsgo keygen -hybrid` để có cặp khóa hậu lượng tử ML-DSA-65 và Ed25519). Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
+2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà trình cập nhật riêng của NSGo sẽ đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
 3. `-release-notes notes.md` thêm ghi chú phát hành vào lời nhắc cập nhật.
 
 | Nền tảng | Cách cập nhật |
@@ -70,7 +70,7 @@ updates:
 
 ### Kiểm tra bản phát hành trực tiếp
 
-Trước khi gộp các nguồn cấp hoặc tải tệp lên, hãy kiểm tra ngoại tuyến từng bản phát hành `direct`. Lệnh dùng `updates.key` để xác minh chữ ký của bộ cài đặt, đồng thời kiểm tra URL và tổng kiểm SHA-256. Nếu thiếu tệp hoặc chữ ký, lệnh sẽ báo lỗi.
+Trước khi gộp các nguồn cấp hoặc tải tệp lên, hãy kiểm tra ngoại tuyến từng bản phát hành `direct`. Lệnh dùng `updates.key` để xác minh chữ ký của bộ cài đặt, đồng thời kiểm tra URL và tổng kiểm SHA-256. Lệnh cũng xác minh chữ ký của `nsgo-update.yaml` và kích thước của từng gói. Nếu thiếu tệp hoặc chữ ký, lệnh sẽ báo lỗi.
 
 Với `-json`, ngay cả khi cờ hoặc cấu hình dự án không hợp lệ, stdout vẫn có báo cáo chứa `passed: false` và `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Dùng lại các giá trị đã truyền cho `nsgo build`, kể cả `-name`, `-id`, `-output` và `-release-channel` nếu đã đặt. Mặc định, lệnh kiểm tra các đích tạo appcast trong `build.targets`. Mọi đích chỉ định bằng `-target` đều bắt buộc trừ khi hệ thống tương ứng bị loại bằng `-skip-installers` trong cùng lệnh. `skipped` liệt kê các đích đã bỏ qua. Phép kiểm tra thất bại nếu không còn đích nào. Thêm `-previous-build` để yêu cầu số bản dựng lớn hơn hoặc phiên bản mới hơn nếu không có số bản dựng.
 
 Dùng cùng giá trị `-phased-rollout` như khi dựng để kiểm tra khoảng thời gian giữa các đợt. `-phased-rollout 0` yêu cầu phát hành ngay cho tất cả người dùng.
+
+### Ký các gói build ở nơi khác
+
+`nsgo sign updates` ghi và ký `nsgo-update.yaml` cho các gói không do `nsgo build` tạo ra, chẳng hạn bản build bằng Nix, bằng các khóa trong `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Để các gói trong thư mục của manifest: manifest liệt kê chúng bằng đường dẫn tương đối, nên bản mirror của thư mục sẽ phục vụ tất cả.
+- Tên tệp cho biết loại của từng gói; nếu không, hãy ghi loại sau đích: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` hoặc `apk`.
+- Manifest đã có ở `-o` là nền: đích được liệt kê sẽ thay các gói của nó, và manifest khác truyền làm đối số sẽ thêm các đích của nó, như các máy build những đích khác nhau cần.
+- `NSGO_UPDATES_KEY` có thể chứa nhiều khóa bí mật cách nhau bằng dấu cách, và mỗi khóa đều ký. Chạy lại lệnh với một khóa khác sẽ thêm chữ ký của khóa đó, để xoay vòng khóa hoặc chuyển sang khóa lai.
 
 ### Kênh phát hành và phát hành theo giai đoạn
 

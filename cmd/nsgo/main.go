@@ -79,7 +79,7 @@
 //	nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle to Google Play Internal App Sharing and print its download URL
 //	nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-json] [dir]
-//	                                                      check a direct release's signed appcasts and installers offline
+//	                                                      check a direct release's signed appcasts, update manifest and installers offline
 //	nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
 //	nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]

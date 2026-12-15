@@ -29,6 +29,7 @@ Tout va dans `dist/releases` :
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` et `flatpak/` | Les [paquets de store](stores.md) d'une compilation `store` |
 | `install.sh`, `install.ps1` | Les scripts qui installent l'application depuis les [versions GitHub](publishing.md#publier-sur-github) |
 | `appcast-<target>.xml` | Les flux que lisent les applications pour se [mettre à jour](publishing.md#mises-à-jour) |
+| `nsgo-update.yaml` | Le [manifeste de mise à jour](publishing.md#mises-à-jour) signé de la version, pour toutes les cibles |
 | `homebrew/<name>.rb`, `winget/` | Les [manifestes cask Homebrew et winget](publishing.md#canaux) de publication directe |
 | `*-web.zip` | Le site, à décompresser et servir tel quel |
 | `miniprogram/<platform>/` | Le projet de chaque mini-programme, à téléverser depuis son outil de développement |

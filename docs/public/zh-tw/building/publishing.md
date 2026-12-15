@@ -57,8 +57,8 @@ updates:
   # interval: 6h                      # 自動檢查的間隔，至少一小時；預設為一天
 ```
 
-1. 執行 `nsgo keygen`。把公鑰作為 `updates.key` 提交；私鑰放在建置發佈的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的機密。
-2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `appcast-<target>.xml`，這是 [Sparkle](https://sparkle-project.org) 格式的更新源。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
+1. 執行 `nsgo keygen`（要抗量子的 ML-DSA-65 與 Ed25519 混合金鑰對，執行 `nsgo keygen -hybrid`）。把公鑰作為 `updates.key` 提交；私鑰放在建置發佈的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的機密。
+2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `appcast-<target>.xml`，這是 [Sparkle](https://sparkle-project.org) 格式的更新源。建置還會寫出 `nsgo-update.yaml`：一份整體簽署、列出所有目標安裝套件的清單，供 NSGo 自己的更新器讀取。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
 3. `-release-notes notes.md` 在更新提示中加入更新說明。
 
 | 平台 | 更新方式 |
@@ -71,7 +71,7 @@ updates:
 
 ### 檢查直接發佈的版本
 
-合併更新來源或上傳檔案前，可離線檢查一次 `direct` 建置。工具用 `updates.key` 驗證安裝套件簽章，核對下載網址和 SHA-256 檢查碼。缺少更新檔案或簽章時，指令會傳回非零狀態碼。
+合併更新來源或上傳檔案前，可離線檢查一次 `direct` 建置。工具用 `updates.key` 驗證安裝套件簽章，核對下載網址和 SHA-256 檢查碼。同時驗證 `nsgo-update.yaml` 的簽章和每個安裝套件的大小。缺少更新檔案或簽章時，指令會傳回非零狀態碼。
 
 使用 `-json` 時，即使參數或專案設定有誤，標準輸出也會提供含有 `passed: false` 和 `errors` 的報告。
 
@@ -83,6 +83,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 沿用 `nsgo build` 的覆寫參數，包括建置時指定的 `-name`、`-id`、`-output` 和 `-release-channel`。預設檢查 `build.targets` 中會產生 appcast 的目標。明確指定 `-target` 時，每個目標都必須通過檢查，除非本次指令用 `-skip-installers` 排除了對應系統。`skipped` 列出略過的目標。沒有可檢查的目標時，指令會失敗。傳入 `-previous-build` 可要求建置編號遞增，未設定建置編號時會比較版本號。
 
 傳入與建置時相同的 `-phased-rollout` 可核對分批間隔。指定 `-phased-rollout 0` 可要求立即向所有使用者發布。
+
+### 為他處建置的安裝套件簽署
+
+`nsgo sign updates` 為不是 `nsgo build` 建置的安裝套件（例如 Nix 建置的）寫出 `nsgo-update.yaml`，並用 `NSGO_UPDATES_KEY` 中的金鑰簽署：
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- 安裝套件放在清單所在的資料夾裡：清單用相對路徑列出它們，鏡像這個資料夾就能提供全部檔案。
+- 安裝套件的類型由檔名判斷；判斷不出時寫在目標後面：`dmg`、`zip`、`setup`、`exe`、`deb`、`pacman`、`appimage` 或 `apk`。
+- `-o` 處已有的清單作為基礎：列出的目標取代它的安裝套件，作為參數傳入的其他清單加入它們的目標，供分別建置不同目標的多台機器合併。
+- `NSGO_UPDATES_KEY` 可以放多個以空格分隔的私鑰，每個都會簽署。換一個金鑰再執行一次會加上它的簽章，用於輪換金鑰或遷移到混合金鑰。
 
 ### 發佈渠道與分階段推送
 

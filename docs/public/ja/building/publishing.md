@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. `nsgo keygen` を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
-2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
+1. `nsgo keygen`（耐量子の ML-DSA-65 と Ed25519 の鍵ペアには `nsgo keygen -hybrid`）を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
+2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。NSGo 独自のアップデーターが読む予定のファイルです。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
 3. `-release-notes notes.md` で更新の案内にリリースノートを入れます。
 
 | プラットフォーム | 更新の仕方 |
@@ -70,7 +70,7 @@ updates:
 
 ### 直接配布するリリースの確認
 
-フィードの統合やファイルのアップロードの前に、`direct` リリースを 1 件ずつオフラインで確認します。`updates.key` でインストーラーの署名を検証し、URL と SHA-256 チェックサムを照合します。ファイルまたは署名が欠けていると失敗します。
+フィードの統合やファイルのアップロードの前に、`direct` リリースを 1 件ずつオフラインで確認します。`updates.key` でインストーラーの署名を検証し、URL と SHA-256 チェックサムを照合します。`nsgo-update.yaml` の署名と各パッケージのサイズも検証します。ファイルまたは署名が欠けていると失敗します。
 
 `-json` を指定すると、フラグやプロジェクト設定が無効な場合も、`passed: false` と `errors` を含むレポートが標準出力に書き込まれます。
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 `nsgo build` で上書きした値を使います。`-name`、`-id`、`-output`、`-release-channel` も指定した場合は同じ値にします。既定では `build.targets` のうち appcast を生成するターゲットを確認します。`-target` で明示したターゲットは、同じコマンドの `-skip-installers` で対象 OS を除外しない限り必須です。除外されたターゲットは `skipped` に表示されます。確認対象がなければ失敗します。`-previous-build` を指定すると、ビルド番号（未設定の場合はバージョン）が上がっていることも確認します。
 
 ビルド時と同じ `-phased-rollout` を渡すと配信間隔を確認できます。全員への即時配信を必須にするには `-phased-rollout 0` を指定します。
+
+### 他の場所でビルドしたパッケージに署名する
+
+`nsgo sign updates` は、Nix でのビルドなど `nsgo build` 以外で作ったパッケージ用に `nsgo-update.yaml` を書き出し、`NSGO_UPDATES_KEY` の鍵で署名します。
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- パッケージはマニフェストと同じフォルダーに置きます。相対パスで記載されるため、フォルダーのミラーがすべてを配信できます。
+- 各パッケージの種類はファイル名から決まります。決まらない場合はターゲットの後に指定します: `dmg`、`zip`、`setup`、`exe`、`deb`、`pacman`、`appimage`、`apk`。
+- `-o` に既にあるマニフェストが土台になります。指定したターゲットはそのパッケージを置き換え、引数に渡した別のマニフェストはそのターゲットを追加します。別々のマシンで異なるターゲットをビルドした場合に使います。
+- `NSGO_UPDATES_KEY` には空白で区切って複数の秘密鍵を入れられ、それぞれが署名します。別の鍵でもう一度実行するとその署名が加わり、鍵の交換やハイブリッド鍵への移行に使えます。
 
 ### リリースチャンネルと段階的配信
 

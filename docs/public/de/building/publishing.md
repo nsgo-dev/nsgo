@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Führe `nsgo keygen` aus. Committe den öffentlichen Schlüssel als `updates.key`; bewahre den geheimen in `NSGO_UPDATES_KEY` dort auf, wo Releases gebaut werden, etwa als CI-Secret.
-2. Mit `NSGO_UPDATES_KEY` signiert jeder Direkt-Build seine Installer und schreibt `appcast-<target>.xml`, einen [Sparkle](https://sparkle-project.org)-Feed. Lade sie mit den Installern hoch. Beim Ersetzen eines Installers oder einer APK werden die alten Feeds und Prüfsummen des Ziels entfernt. Da Windows-Kanäle dieselbe Setup-Datei nutzen, baue sie in getrennten Ausgabeverzeichnissen.
+1. Führe `nsgo keygen` (oder `nsgo keygen -hybrid` für ein Post-Quanten-Schlüsselpaar aus ML-DSA-65 und Ed25519) aus. Committe den öffentlichen Schlüssel als `updates.key`; bewahre den geheimen in `NSGO_UPDATES_KEY` dort auf, wo Releases gebaut werden, etwa als CI-Secret.
+2. Mit `NSGO_UPDATES_KEY` signiert jeder Direkt-Build seine Installer und schreibt `appcast-<target>.xml`, einen [Sparkle](https://sparkle-project.org)-Feed. Außerdem schreibt er `nsgo-update.yaml`, ein signiertes Manifest der Pakete aller Ziele, das der eigene Updater von NSGo lesen soll. Lade sie mit den Installern hoch. Beim Ersetzen eines Installers oder einer APK werden die alten Feeds und Prüfsummen des Ziels entfernt. Da Windows-Kanäle dieselbe Setup-Datei nutzen, baue sie in getrennten Ausgabeverzeichnissen.
 3. `-release-notes notes.md` fügt der Update-Abfrage Versionshinweise hinzu.
 
 | Plattform | Wie sie aktualisiert |
@@ -70,7 +70,7 @@ updates:
 
 ### Eine direkte Veröffentlichung prüfen
 
-Prüfe vor dem Zusammenführen der Feeds oder dem Hochladen der Dateien ein einzelnes `direct`-Release offline. Der Befehl verifiziert die Installationspakete mit `updates.key` und prüft URLs und SHA-256-Prüfsummen. Fehlende Dateien oder Signaturen führen zu einem Fehler.
+Prüfe vor dem Zusammenführen der Feeds oder dem Hochladen der Dateien ein einzelnes `direct`-Release offline. Der Befehl verifiziert die Installationspakete mit `updates.key` und prüft URLs und SHA-256-Prüfsummen. Auch die Signatur von `nsgo-update.yaml` und die Größe jedes Pakets werden geprüft. Fehlende Dateien oder Signaturen führen zu einem Fehler.
 
 Mit `-json` enthält die Standardausgabe auch bei ungültigen Optionen oder Projekteinstellungen einen Bericht mit `passed: false` und `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Übernimm die Optionen aus `nsgo build`, auch `-name`, `-id`, `-output` und `-release-channel`, falls gesetzt. Standardmäßig werden die Appcast-Ziele aus `build.targets` geprüft. Jedes mit `-target` angegebene Ziel ist erforderlich, sofern derselbe Befehl sein System nicht mit `-skip-installers` ausschließt. `skipped` listet übersprungene Ziele auf. Ohne verbleibendes Ziel schlägt die Prüfung fehl. Mit `-previous-build` muss die Buildnummer steigen, bei Builds ohne Nummer die Version.
 
 Prüfen Sie das Intervall mit dem `-phased-rollout` des Builds oder verlangen Sie mit `-phased-rollout 0` eine sofortige Freigabe für alle.
+
+### Anderswo gebaute Pakete signieren
+
+`nsgo sign updates` schreibt und signiert `nsgo-update.yaml` für Pakete, die nicht `nsgo build` gebaut hat, etwa die eines Nix-Builds, mit den Schlüsseln in `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Lege die Pakete in den Ordner des Manifests: Es nennt sie über relative Pfade, sodass ein Spiegel des Ordners alles bereitstellt.
+- Der Dateiname bestimmt die Art jedes Pakets; wo er das nicht tut, nenne sie hinter dem Ziel: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` oder `apk`.
+- Ein Manifest, das schon unter `-o` liegt, ist die Grundlage: Ein angegebenes Ziel ersetzt dessen Pakete, und ein weiteres Manifest als Argument fügt seine Ziele hinzu, wie es Rechner brauchen, die verschiedene Ziele gebaut haben.
+- `NSGO_UPDATES_KEY` kann mehrere geheime Schlüssel durch Leerzeichen getrennt enthalten, und jeder signiert. Läuft der Befehl erneut mit einem anderen Schlüssel, kommt dessen Signatur hinzu, um Schlüssel zu wechseln oder auf einen hybriden umzusteigen.
 
 ### Release-Kanäle und gestaffelte Rollouts
 

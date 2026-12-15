@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. `nsgo keygen` çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
-2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
+1. `nsgo keygen` (ya da kuantum sonrası ML-DSA-65 ve Ed25519 anahtar çifti için `nsgo keygen -hybrid`) çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
+2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; NSGo'nun kendi güncelleyicisi bunu okuyacaktır. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
 3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
 
 | Platform | Nasıl güncellenir |
@@ -70,7 +70,7 @@ updates:
 
 ### Doğrudan dağıtımı denetleme
 
-Akışları birleştirmeden veya dosyaları yüklemeden önce tek bir `direct` sürümünü çevrimdışı denetleyin. Komut, yükleyici imzalarını `updates.key` ile doğrular, URL’leri ve SHA-256 sağlama toplamlarını denetler. Dosya veya imza eksikse denetim başarısız olur.
+Akışları birleştirmeden veya dosyaları yüklemeden önce tek bir `direct` sürümünü çevrimdışı denetleyin. Komut, yükleyici imzalarını `updates.key` ile doğrular, URL’leri ve SHA-256 sağlama toplamlarını denetler. `nsgo-update.yaml` imzasını ve her paketin boyutunu da doğrular. Dosya veya imza eksikse denetim başarısız olur.
 
 `-json` ile seçenekler veya proje ayarları geçersiz olsa bile standart çıktıya `passed: false` ve `errors` içeren bir rapor yazılır.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 `nsgo build` için belirttiğiniz değerleri kullanın. Ayarladıysanız `-name`, `-id`, `-output` ve `-release-channel` değerlerini de aktarın. Varsayılan olarak `build.targets` içinde appcast üreten hedefler denetlenir. `-target` ile belirtilen her hedef, aynı komutta sistemi `-skip-installers` ile hariç tutulmadıkça zorunludur. Atlanan hedefler `skipped` alanında listelenir. Hedef kalmazsa denetim başarısız olur. `-previous-build` ile derleme numarasının, numara yoksa sürümün artması gerekir.
 
 Aralığı doğrulamak için derlemedeki `-phased-rollout` değerini kullanın. `-phased-rollout 0` sürümün hemen herkese sunulmasını gerektirir.
+
+### Başka yerde derlenen paketleri imzalama
+
+`nsgo sign updates`, Nix derlemesi gibi `nsgo build` dışında üretilen paketler için `nsgo-update.yaml` yazar ve `NSGO_UPDATES_KEY` içindeki anahtarlarla imzalar:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Paketleri bildirimin klasöründe tutun: onları göreli yollarla listeler, böylece klasörün bir yansısı her şeyi sunar.
+- Her paketin türü dosya adından anlaşılır; anlaşılmazsa hedeften sonra yazın: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` ya da `apk`.
+- `-o` konumunda zaten bulunan bildirim temel alınır: belirtilen hedef paketlerini değiştirir, argüman olarak verilen başka bir bildirim kendi hedeflerini ekler; farklı hedefleri derleyen makineler bunu gerektirir.
+- `NSGO_UPDATES_KEY` boşluklarla ayrılmış birden çok gizli anahtar içerebilir ve her biri imzalar. Komutu başka bir anahtarla yeniden çalıştırmak onun imzasını ekler; anahtar değiştirmek ya da hibrit bir anahtara geçmek için kullanılır.
 
 ### Yayın kanalları ve aşamalı dağıtımlar
 

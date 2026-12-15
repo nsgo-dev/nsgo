@@ -57,8 +57,8 @@ updates:
   # interval: 6h                      # how long automatic checks leave between them, an hour at least; a day by default
 ```
 
-1. Run `nsgo keygen`. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
-2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
+1. Run `nsgo keygen`, or `nsgo keygen -hybrid` for a post-quantum ML-DSA-65 and Ed25519 pair. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
+2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which NSGo's own updater is to read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
 3. `-release-notes notes.md` adds release notes to the update prompt.
 
 | Platform | How it updates |
@@ -71,7 +71,7 @@ updates:
 
 ### Check a direct release
 
-Before merging feeds or uploading files, verify one `direct` release offline. The check uses `updates.key` to verify installer signatures and checks URLs and SHA-256 checksums. Missing or unsigned updates fail the check.
+Before merging feeds or uploading files, verify one `direct` release offline. The check uses `updates.key` to verify installer signatures and the signature of `nsgo-update.yaml`, and checks URLs, sizes and SHA-256 checksums. Missing or unsigned updates fail the check.
 
 With `-json`, even invalid flags or project settings produce a report on stdout with `passed: false` and `errors`.
 
@@ -83,6 +83,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Use the same overrides as `nsgo build`, including `-name`, `-id`, `-output` and `-release-channel` if set. By default the check covers the appcast targets in `build.targets`. Every explicit `-target` is required unless the same command excludes its system with `-skip-installers`. The report lists skipped targets under `skipped`. An empty selection fails. `-previous-build` requires a newer build number or, for unnumbered builds, a newer version.
 
 Pass the build's `-phased-rollout` to check the interval. Use `-phased-rollout 0` to require an immediate release to everyone.
+
+### Sign packages built elsewhere
+
+`nsgo sign updates` writes and signs `nsgo-update.yaml` for packages `nsgo build` did not make, such as a Nix build's, with the keys in `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Keep the packages in the manifest's folder: it lists them by relative paths, so a mirror of the folder serves everything.
+- The file name gives each package's kind; name it after the target when it does not: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` or `apk`.
+- A manifest already at `-o` is the base: a listed target replaces its packages, and another manifest given as an argument adds its targets, as machines that built different targets need.
+- `NSGO_UPDATES_KEY` may hold several secret keys separated by spaces, and each signs. Running the command again with another key adds its signature, for rotating keys or moving to a hybrid one.
 
 ### Release channels and phased rollouts
 

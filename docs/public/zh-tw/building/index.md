@@ -29,6 +29,7 @@ nsgo build
 | `*.pkg`、`*.msix`、`*.aab`、`*.flatpak`、`*.tar.gz` 和 `flatpak/` | `store` 建置的[商店套件](stores.md) |
 | `install.sh`、`install.ps1` | 從 [GitHub Releases](publishing.md#發佈到-github) 安裝應用程式的指令碼 |
 | `appcast-<目標>.xml` | [自動更新](publishing.md#自動更新)的應用程式讀取的更新源 |
+| `nsgo-update.yaml` | 發佈的簽署[更新清單](publishing.md#自動更新)，涵蓋所有目標 |
 | `homebrew/<name>.rb`、`winget/` | direct 發佈的 [Homebrew cask 與 winget 清單](publishing.md#渠道) |
 | `*-web.zip` | 網站，解壓後原樣部署即可 |
 | `miniprogram/<平臺>/` | 各小程式的專案，用對應開發者工具上傳 |

@@ -29,6 +29,7 @@ Her şey `dist/releases` içine gider:
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` ve `flatpak/` | Bir `store` derlemesinin [mağaza paketleri](stores.md) |
 | `install.sh`, `install.ps1` | Uygulamayı [GitHub sürümlerinden](publishing.md#githubda-yayınlamak) kuran betikler |
 | `appcast-<target>.xml` | Uygulamaların [güncellemek](publishing.md#güncellemeler) için okuduğu akışlar |
+| `nsgo-update.yaml` | Sürümün tüm hedefler için imzalı [güncelleme bildirimi](publishing.md#güncellemeler) |
 | `homebrew/<name>.rb`, `winget/` | Doğrudan yayın için [Homebrew cask ve winget manifestleri](publishing.md#kanallar) |
 | `*-web.zip` | Açılıp olduğu gibi sunulacak site |
 | `miniprogram/<platform>/` | Her mini programın, geliştirici aracından yüklenecek projesi |

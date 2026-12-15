@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Jalankan `nsgo keygen`. Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
-2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
+1. Jalankan `nsgo keygen` (atau `nsgo keygen -hybrid` untuk pasangan kunci pascakuantum ML-DSA-65 dan Ed25519). Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
+2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang akan dibaca oleh pembaru milik NSGo sendiri. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
 3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
 
 | Platform | Cara memperbarui |
@@ -70,7 +70,7 @@ updates:
 
 ### Memeriksa rilis langsung
 
-Sebelum menggabungkan umpan atau mengunggah berkas, periksa satu rilis `direct` secara luring. Perintah ini memverifikasi tanda tangan penginstal dengan `updates.key` serta memeriksa URL dan checksum SHA-256. Pemeriksaan gagal jika ada berkas atau tanda tangan yang hilang.
+Sebelum menggabungkan umpan atau mengunggah berkas, periksa satu rilis `direct` secara luring. Perintah ini memverifikasi tanda tangan penginstal dengan `updates.key` serta memeriksa URL dan checksum SHA-256. Perintah ini juga memverifikasi tanda tangan `nsgo-update.yaml` dan ukuran setiap paket. Pemeriksaan gagal jika ada berkas atau tanda tangan yang hilang.
 
 Dengan `-json`, opsi atau pengaturan proyek yang tidak valid pun menghasilkan laporan di stdout dengan `passed: false` dan `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Gunakan nilai yang sama dengan `nsgo build`, termasuk `-name`, `-id`, `-output`, dan `-release-channel` jika ditetapkan. Secara default, perintah memeriksa target di `build.targets` yang menghasilkan appcast. Setiap target yang disebutkan di `-target` wajib diperiksa kecuali jika sistemnya dikecualikan dengan `-skip-installers` pada perintah yang sama. `skipped` mencantumkan target yang dilewati. Pemeriksaan gagal jika tidak ada target tersisa. Gunakan `-previous-build` untuk mewajibkan nomor build yang lebih tinggi atau versi yang lebih baru jika build tidak bernomor.
 
 Gunakan nilai `-phased-rollout` yang sama dengan build untuk memeriksa interval. `-phased-rollout 0` mengharuskan rilis langsung untuk semua pengguna.
+
+### Menandatangani paket yang di-build di tempat lain
+
+`nsgo sign updates` menulis dan menandatangani `nsgo-update.yaml` untuk paket yang tidak dibuat oleh `nsgo build`, seperti hasil build Nix, dengan kunci di `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Simpan paket di folder manifes: manifes mencantumkannya dengan path relatif, sehingga mirror folder itu menyajikan semuanya.
+- Nama berkas menentukan jenis tiap paket; jika tidak, tulis jenisnya setelah target: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` atau `apk`.
+- Manifes yang sudah ada di `-o` menjadi dasar: target yang dicantumkan mengganti paketnya, dan manifes lain yang diberikan sebagai argumen menambahkan targetnya, seperti yang dibutuhkan mesin yang mem-build target berbeda.
+- `NSGO_UPDATES_KEY` boleh berisi beberapa kunci rahasia yang dipisahkan spasi, dan masing-masing menandatangani. Menjalankan perintah lagi dengan kunci lain menambahkan tanda tangannya, untuk mengganti kunci atau beralih ke kunci hibrida.
 
 ### Kanal rilis dan rilis bertahap
 

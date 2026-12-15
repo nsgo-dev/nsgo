@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Ejecuta `nsgo keygen`. Confirma la clave pública como `updates.key`; guarda la secreta en `NSGO_UPDATES_KEY` donde se compilan las versiones, como un secreto de CI.
-2. Con `NSGO_UPDATES_KEY`, cada compilación directa firma sus instaladores y escribe `appcast-<target>.xml`, un feed de [Sparkle](https://sparkle-project.org). Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
+1. Ejecuta `nsgo keygen` (o `nsgo keygen -hybrid` para un par poscuántico de ML-DSA-65 y Ed25519). Confirma la clave pública como `updates.key`; guarda la secreta en `NSGO_UPDATES_KEY` donde se compilan las versiones, como un secreto de CI.
+2. Con `NSGO_UPDATES_KEY`, cada compilación directa firma sus instaladores y escribe `appcast-<target>.xml`, un feed de [Sparkle](https://sparkle-project.org). También escribe `nsgo-update.yaml`, un manifiesto firmado con los paquetes de todos los destinos, que leerá el actualizador propio de NSGo. Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
 3. `-release-notes notes.md` añade notas de versión al aviso de actualización.
 
 | Plataforma | Cómo se actualiza |
@@ -70,7 +70,7 @@ updates:
 
 ### Comprobar una publicación directa
 
-Antes de combinar los canales o subir los archivos, comprueba una sola versión `direct` sin conexión. El comando verifica las firmas de los instaladores con `updates.key`, las URL y las sumas SHA-256. Si faltan archivos o firmas, falla la comprobación.
+Antes de combinar los canales o subir los archivos, comprueba una sola versión `direct` sin conexión. El comando verifica las firmas de los instaladores con `updates.key`, las URL y las sumas SHA-256. También verifica la firma de `nsgo-update.yaml` y el tamaño de cada paquete. Si faltan archivos o firmas, falla la comprobación.
 
 Con `-json`, incluso si hay opciones o ajustes del proyecto no válidos, la salida estándar incluye un informe con `passed: false` y `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Reutiliza los valores de `nsgo build`, incluidos `-name`, `-id`, `-output` y `-release-channel` si los especificaste. Por defecto se comprueban los destinos de `build.targets` que generan appcasts. Cada destino indicado con `-target` es obligatorio salvo que el mismo comando excluya su sistema con `-skip-installers`. `skipped` enumera los destinos omitidos. La comprobación falla si no queda ninguno. Con `-previous-build` se exige un número de compilación mayor o, si no lo hay, una versión más reciente.
 
 Usa el mismo `-phased-rollout` de la compilación para comprobar el intervalo. `-phased-rollout 0` exige una publicación inmediata para todos.
+
+### Firmar paquetes compilados en otro sitio
+
+`nsgo sign updates` escribe y firma `nsgo-update.yaml` para paquetes que no compiló `nsgo build`, como los de una compilación con Nix, con las claves de `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Deja los paquetes en la carpeta del manifiesto: los lista con rutas relativas, así que un espejo de la carpeta lo sirve todo.
+- El nombre del archivo indica el tipo de cada paquete; si no lo hace, escríbelo tras el destino: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` o `apk`.
+- Un manifiesto que ya esté en `-o` es la base: un destino indicado reemplaza sus paquetes, y otro manifiesto pasado como argumento añade sus destinos, como necesitan las máquinas que compilaron destinos distintos.
+- `NSGO_UPDATES_KEY` puede contener varias claves secretas separadas por espacios, y cada una firma. Ejecutar el comando de nuevo con otra clave añade su firma, para rotar claves o pasar a una híbrida.
 
 ### Canales de versión y lanzamientos escalonados
 

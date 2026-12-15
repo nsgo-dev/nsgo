@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. Esegui `nsgo keygen`. Fai commit della chiave pubblica come `updates.key`; tieni quella segreta in `NSGO_UPDATES_KEY` dove si compilano le release, come un secret della CI.
-2. Con `NSGO_UPDATES_KEY` ogni build diretta firma i suoi installer e scrive `appcast-<target>.xml`, un feed [Sparkle](https://sparkle-project.org). Caricali con gli installer. Sostituire un installer o un APK rimuove i vecchi feed e i relativi checksum per quella destinazione. I canali Windows condividono lo stesso installer, quindi usa una directory di output per ciascun canale.
+1. Esegui `nsgo keygen` (o `nsgo keygen -hybrid` per una coppia post-quantistica ML-DSA-65 ed Ed25519). Fai commit della chiave pubblica come `updates.key`; tieni quella segreta in `NSGO_UPDATES_KEY` dove si compilano le release, come un secret della CI.
+2. Con `NSGO_UPDATES_KEY` ogni build diretta firma i suoi installer e scrive `appcast-<target>.xml`, un feed [Sparkle](https://sparkle-project.org). Scrive anche `nsgo-update.yaml`, un manifesto firmato dei pacchetti di tutte le destinazioni, che leggerà l’aggiornatore di NSGo. Caricali con gli installer. Sostituire un installer o un APK rimuove i vecchi feed e i relativi checksum per quella destinazione. I canali Windows condividono lo stesso installer, quindi usa una directory di output per ciascun canale.
 3. `-release-notes notes.md` aggiunge note di rilascio alla richiesta di aggiornamento.
 
 | Piattaforma | Come si aggiorna |
@@ -70,7 +70,7 @@ updates:
 
 ### Verificare un rilascio diretto
 
-Prima di unire i feed o caricare i file, verifica offline un singolo rilascio `direct`. Il comando verifica le firme degli installer con `updates.key`, gli URL e i checksum SHA-256. La verifica fallisce se mancano file o firme.
+Prima di unire i feed o caricare i file, verifica offline un singolo rilascio `direct`. Il comando verifica le firme degli installer con `updates.key`, gli URL e i checksum SHA-256. Verifica anche la firma di `nsgo-update.yaml` e la dimensione di ogni pacchetto. La verifica fallisce se mancano file o firme.
 
 Con `-json`, anche opzioni o impostazioni del progetto non valide producono un rapporto su stdout con `passed: false` ed `errors`.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 Riutilizza i valori specificati per `nsgo build`, compresi `-name`, `-id`, `-output` e `-release-channel` se impostati. Per impostazione predefinita vengono controllate le destinazioni di `build.targets` che generano appcast. Ogni destinazione indicata con `-target` è obbligatoria, a meno che lo stesso comando non ne escluda il sistema con `-skip-installers`. `skipped` elenca le destinazioni ignorate. Se non ne rimane nessuna, la verifica fallisce. Con `-previous-build` il numero di build deve aumentare o, se assente, deve aumentare la versione.
 
 Usa lo stesso `-phased-rollout` della build per verificare l’intervallo. `-phased-rollout 0` richiede un rilascio immediato per tutti.
+
+### Firmare pacchetti compilati altrove
+
+`nsgo sign updates` scrive e firma `nsgo-update.yaml` per pacchetti che `nsgo build` non ha prodotto, come quelli di una build Nix, con le chiavi in `NSGO_UPDATES_KEY`:
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- Tieni i pacchetti nella cartella del manifesto: li elenca con percorsi relativi, quindi un mirror della cartella serve tutto.
+- Il nome del file indica il tipo di ogni pacchetto; se non basta, scrivilo dopo la destinazione: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` o `apk`.
+- Un manifesto già presente in `-o` fa da base: una destinazione indicata ne sostituisce i pacchetti, e un altro manifesto passato come argomento aggiunge le sue destinazioni, come serve a macchine che hanno compilato destinazioni diverse.
+- `NSGO_UPDATES_KEY` può contenere più chiavi segrete separate da spazi, e ognuna firma. Eseguire di nuovo il comando con un’altra chiave aggiunge la sua firma, per ruotare le chiavi o passare a una ibrida.
 
 ### Canali di rilascio e rilasci graduali
 

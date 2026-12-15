@@ -56,8 +56,8 @@ updates:
   # automatic_downloads: true          # Sparkle downloads automatically; false by default, macOS only
 ```
 
-1. `nsgo keygen`을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
-2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
+1. `nsgo keygen`(양자 내성 ML-DSA-65와 Ed25519 키 쌍은 `nsgo keygen -hybrid`)을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
+2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 또한 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`도 씁니다. NSGo 자체 업데이터가 읽을 파일입니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
 3. `-release-notes notes.md`는 업데이트 안내에 릴리스 노트를 넣습니다.
 
 | 플랫폼 | 업데이트 방식 |
@@ -70,7 +70,7 @@ updates:
 
 ### 직접 배포할 릴리스 확인
 
-피드를 병합하거나 파일을 업로드하기 전에 `direct` 릴리스 하나를 오프라인으로 확인합니다. `updates.key`로 설치 프로그램의 서명을 검증하고 URL과 SHA-256 체크섬을 확인합니다. 파일이나 서명이 누락되면 검사에 실패합니다.
+피드를 병합하거나 파일을 업로드하기 전에 `direct` 릴리스 하나를 오프라인으로 확인합니다. `updates.key`로 설치 프로그램의 서명을 검증하고 URL과 SHA-256 체크섬을 확인합니다. `nsgo-update.yaml`의 서명과 각 패키지의 크기도 검증합니다. 파일이나 서명이 누락되면 검사에 실패합니다.
 
 `-json`을 사용하면 플래그나 프로젝트 설정이 잘못된 경우에도 `passed: false`와 `errors`가 포함된 보고서를 표준 출력으로 보냅니다.
 
@@ -82,6 +82,20 @@ nsgo publish preflight updates -target macos_universal,windows_x64 -channel dire
 `nsgo build`에서 재정의한 값을 그대로 사용하세요. `-name`, `-id`, `-output`, `-release-channel`을 지정했다면 같은 값을 전달합니다. 기본적으로 `build.targets`에서 appcast를 생성하는 대상을 검사합니다. `-target`에 지정한 대상은 같은 명령의 `-skip-installers`로 해당 시스템을 제외한 경우에만 건너뜁니다. 건너뛴 대상은 `skipped`에 표시됩니다. 검사 대상이 없으면 실패합니다. `-previous-build`를 지정하면 빌드 번호가 이전보다 커야 합니다. 번호가 없으면 버전을 비교합니다.
 
 빌드와 같은 `-phased-rollout` 값을 지정해 배포 간격을 확인합니다. `-phased-rollout 0`은 모든 사용자에게 즉시 배포하도록 요구합니다.
+
+### 다른 곳에서 빌드한 패키지에 서명하기
+
+`nsgo sign updates`는 Nix 빌드처럼 `nsgo build`가 만들지 않은 패키지를 위해 `nsgo-update.yaml`을 쓰고 `NSGO_UPDATES_KEY`의 키로 서명합니다.
+
+```sh
+nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+  linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
+```
+
+- 패키지는 매니페스트와 같은 폴더에 두세요. 상대 경로로 나열하므로 폴더를 미러링하면 모두 제공됩니다.
+- 각 패키지의 종류는 파일 이름으로 정해집니다. 정해지지 않으면 대상 뒤에 적으세요: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage`, `apk`.
+- `-o`에 이미 있는 매니페스트가 기준이 됩니다. 지정한 대상은 그 패키지를 바꾸고, 인수로 준 다른 매니페스트는 그 대상을 더합니다. 서로 다른 대상을 빌드한 여러 머신에 필요합니다.
+- `NSGO_UPDATES_KEY`에는 공백으로 구분한 여러 비밀 키를 넣을 수 있고, 각각 서명합니다. 다른 키로 명령을 다시 실행하면 그 서명이 추가되어 키를 교체하거나 하이브리드 키로 옮길 수 있습니다.
 
 ### 릴리스 채널과 단계적 배포
 

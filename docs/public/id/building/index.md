@@ -29,6 +29,7 @@ Semuanya masuk ke `dist/releases`:
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz`, dan `flatpak/` | [Paket toko](stores.md) dari build `store` |
 | `install.sh`, `install.ps1` | Skrip yang memasang aplikasi dari [rilis GitHub](publishing.md#menerbitkan-di-github) |
 | `appcast-<target>.xml` | Feed yang dibaca aplikasi untuk [pembaruan](publishing.md#pembaruan) |
+| `nsgo-update.yaml` | [Manifes pembaruan](publishing.md#pembaruan) rilis yang bertanda tangan, untuk semua target |
 | `homebrew/<name>.rb`, `winget/` | [Manifest cask Homebrew dan winget](publishing.md#kanal) untuk rilis langsung |
 | `*-web.zip` | Situs web, untuk diekstrak dan disajikan apa adanya |
 | `miniprogram/<platform>/` | Proyek setiap mini program, untuk diunggah dari alat developernya |
