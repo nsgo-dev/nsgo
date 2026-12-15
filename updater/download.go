@@ -67,7 +67,7 @@ func updateOf(c core.UpdateCheck, installs bool) Update {
 
 // Config is how the app updates, set at run time before nsgo.Run (Configure), in place of what nsgo build built in from nsgo.yaml's updates, for builds made outside nsgo build, such as with a plain go build, Nix or another build system, and for apps that decide at run time. A zero field keeps the build's: nsgo.yaml's value in a build of nsgo build, none in another.
 //
-// It applies where NSGo's own updater reads the release manifest: on Linux and Android, and on macOS and Windows as it replaces Sparkle and WinSparkle there (#4711, #4712); Policy applies on Linux, and Schedule's checks and interval to WinSparkle too.
+// It applies where NSGo's own updater reads the release manifest: on Linux and Android, and on macOS and Windows once it replaces Sparkle and WinSparkle there; Policy applies on Linux, and Schedule's checks and interval to WinSparkle too.
 type Config struct {
 	// Version and Build are the running version as users see it and the build number releases are compared with, Build "" for Version; "" keeps nsgo.yaml's version and build_number.
 	Version, Build string

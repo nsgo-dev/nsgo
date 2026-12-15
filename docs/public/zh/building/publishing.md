@@ -112,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` 处已有的更新源作为基础。每个清单都必须由 `NSGO_UPDATES_KEY` 中的密钥签名，合并结果也用这些密钥签名。
 - `MANIFEST=URL` 指明该清单的发布地址；安装包不在更新源旁边时，就从那里下载。
 
-Linux 和 Android 读取 `updates.feed` 下的 `nsgo-update.yaml`，选取用户所在渠道或默认版本流的最新版本；macOS 和 Windows 仍读取 appcast。有哪些渠道、哪个渠道包含哪个，将由应用配置。
+Linux 和 Android 读取 `updates.feed` 下的 `nsgo-update.yaml`，选取用户所在渠道或默认版本流的最新版本；macOS 和 Windows 仍读取 appcast。有哪些渠道、哪个渠道包含哪个，由应用[配置](#运行时配置)。
 
 GitHub 上的一种布局，仅作示例：把更新源放在 `releases/latest/download/` 指向的最新稳定版旁边，预发布版本的安装包用绝对 URL 引用。
 
@@ -170,12 +170,12 @@ Linux 和 Android 先通过 `updates.mirrors` 读取 `nsgo-update.yaml` 及其�
 `nsgo build` 在直接分发的包的元数据中写入标记（`NSGo-Channel: direct`、`xdata = nsgo-channel=direct`），用发布文件重新打包的包不会带上它，因此打包者无需改动。要自己决定，在 `nsgo.Run` 之前设置策略：
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // AUR 构建也自己更新
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 它返回 `ActionPackage`、`ActionReplace`、`ActionPage` 或 `ActionNone`：安装包、替换 AppImage、提供发布页面，或不处理这份副本。
@@ -184,7 +184,57 @@ updater.SetPolicy(func(o updater.Origin) updater.Action {
 
 - `updater.Check(cx)` 立即检查，与菜单项相同；`updater.CheckInBackground(cx)` 只在有新版本时提示；`updater.CheckDaily(cx)` 每天最多一次。
 - `updater.Status(cx)` 跟踪状态，包括 Linux 和 Android 上的下载进度。
-- `updater.SetAutomaticChecks` 和 `updater.SetChannel` 保存用户的选择。
+- `updater.SetAutomaticChecks`、`updater.SetAutomaticDownloads` 和 `updater.SetChannel` 保存用户的选择。
+- 开启自动下载（`updates.automatic_downloads`）后，后台检查会不经询问下载新版本：Linux 在应用退出时安装，Android 在下载完成后提示安装。
 - `updater.CapabilityOf(cx)` 说明这份副本如何更新，在 Linux 上还说明它从何而来（`Origin`），不需要网络请求。
 
 开发构建永远不会更新。
+
+### 自己的更新界面
+
+`updater.Check` 显示 NSGo 的提示。要显示自己的界面，用它所用的同样步骤：
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// 显示 u.Version，以及 u.Releases 中自运行版本以来每个版本的说明
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // 这份副本无法自己安装
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // 或用 updater.Install(cx, nil) 立即重启
+		}
+	})
+})
+```
+
+- `Find` 传 `true` 时像自动检查一样检查，包括分阶段推送。
+- `updater.Status(cx)` 跟踪下载（`Phase`、`Loaded`、`Total`），直到更新就绪（`PhaseReady`）。
+- `Install` 立即安装并重启。`InstallOnQuit` 在 Linux 上于应用退出时安装；Android 的安装器会询问用户，所以在 Android 上用 `Install`。
+- macOS 和 Windows 仍显示 Sparkle 和 WinSparkle 的窗口，`Find` 回答 `Shown`。
+
+### 运行时配置
+
+在 `nsgo.Run` 之前调用 `updater.Configure`，取代 `nsgo build` 从 `nsgo.yaml` 的 `updates` 中取得的值，供用其他方式构建（如 `go build` 或 Nix）或在启动时才决定的应用使用：
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // 由你的构建设置
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- 设置的字段取代 `nsgo.yaml` 的值；零值则保留它。另有 `Mirrors`、`Target` 和 `Policy`。
+- 不是 `nsgo build` 构建的应用，只要指定了更新源就会自己更新；`nsgo dev` 从不检查。
+- `Feeds` 为渠道指定自己的清单，`Channels` 说明一个渠道还包含哪些渠道。未列出的渠道包含它自己和默认版本流的版本。
+- Linux 和 Android 读取它；macOS 和 Windows 改用 NSGo 自己的更新器后也会读取。

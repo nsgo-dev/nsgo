@@ -112,7 +112,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - A feed already at `-o` is the base. Every manifest must be signed by a key in `NSGO_UPDATES_KEY`, which signs the result.
 - `MANIFEST=URL` says where that manifest is served, so its packages download from there when they are not beside the feed.
 
-Linux and Android read the feed at `nsgo-update.yaml` under `updates.feed`, taking the newest release on the user's channel or the default stream; macOS and Windows still read appcasts. Which channels exist, and which include which, will be the app's to configure.
+Linux and Android read the feed at `nsgo-update.yaml` under `updates.feed`, taking the newest release on the user's channel or the default stream; macOS and Windows still read appcasts. Which channels exist, and which include which, is the app's to [configure](#configuring-at-run-time).
 
 One layout on GitHub, as an example: keep the feed beside the latest stable release, which `releases/latest/download/` serves, and point to prerelease packages by absolute URL.
 
@@ -170,12 +170,12 @@ On Linux the app looks at where its copy came from as it starts, and by default 
 `nsgo build` marks its direct packages in their metadata (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), which a package rebuilt from the release's files does not carry, so packagers change nothing. To decide yourself, set a policy before `nsgo.Run`:
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // update AUR builds too
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 It returns `ActionPackage`, `ActionReplace`, `ActionPage` or `ActionNone`: install the package, replace the AppImage, offer the page, or leave the copy alone.
@@ -184,7 +184,57 @@ It returns `ActionPackage`, `ActionReplace`, `ActionPage` or `ActionNone`: insta
 
 - `updater.Check(cx)` checks now, as the menu item does; `updater.CheckInBackground(cx)` speaks only when there is something new; `updater.CheckDaily(cx)` at most once a day.
 - `updater.Status(cx)` follows the state, including download progress on Linux and Android.
-- `updater.SetAutomaticChecks` and `updater.SetChannel` keep the user's choices.
+- `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` and `updater.SetChannel` keep the user's choices.
+- With automatic downloads, `updates.automatic_downloads`, a check in the background downloads a new version without asking: Linux installs it when the app quits, and Android offers it once it is downloaded.
 - `updater.CapabilityOf(cx)` says how this copy updates, and on Linux where it came from (`Origin`), without a network request.
 
 Development builds never update.
+
+### Your own update UI
+
+`updater.Check` shows NSGo's alerts. To show your own, use the same steps it does:
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// Show u.Version, and u.Releases' notes: every release since the running one.
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // this copy cannot install it itself
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // or updater.Install(cx, nil) to restart now
+		}
+	})
+})
+```
+
+- `Find`'s `true` checks as automatic checks do, phased rollouts included.
+- `updater.Status(cx)` follows the download (`Phase`, `Loaded`, `Total`) until the update is ready (`PhaseReady`).
+- `Install` installs now and restarts. `InstallOnQuit` installs once the app quits, on Linux; Android's installer asks the user, so use `Install` there.
+- macOS and Windows still show Sparkle's and WinSparkle's windows, and `Find` answers `Shown`.
+
+### Configuring at run time
+
+`updater.Configure`, before `nsgo.Run`, replaces what `nsgo build` takes from `nsgo.yaml`'s `updates`, for apps built another way, such as with `go build` or Nix, or that decide as they start:
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // as your build sets it
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- Each field set replaces `nsgo.yaml`'s; a zero field keeps it. `Mirrors`, `Target` and `Policy` are there too.
+- A build `nsgo build` did not make updates itself once it names a feed; `nsgo dev` never checks.
+- `Feeds` gives a channel its own manifest, and `Channels` says which channels a channel also takes. A channel it does not name takes its own and the default stream's.
+- Linux and Android read it; macOS and Windows will as they move to NSGo's own updater.

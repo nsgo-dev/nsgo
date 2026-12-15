@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Фид, уже лежащий по пути `-o`, служит основой. Каждый манифест должен быть подписан ключом из `NSGO_UPDATES_KEY`, которым подписывается и результат.
 - `MANIFEST=URL` указывает, откуда отдаётся этот манифест, чтобы его пакеты скачивались оттуда, если они лежат не рядом с фидом.
 
-Linux и Android читают фид `nsgo-update.yaml` в `updates.feed` и берут новейший выпуск канала пользователя или потока по умолчанию; macOS и Windows по-прежнему читают appcast. Какие каналы существуют и какой включает какой, будет настраивать приложение.
+Linux и Android читают фид `nsgo-update.yaml` в `updates.feed` и берут новейший выпуск канала пользователя или потока по умолчанию; macOS и Windows по-прежнему читают appcast. Какие каналы существуют и какой включает какой, [настраивает](#настройка-во-время-работы) приложение.
 
 Один из вариантов размещения на GitHub, для примера: держите фид рядом с последним стабильным выпуском, который отдаёт `releases/latest/download/`, а на пакеты предварительных выпусков ссылайтесь абсолютными URL.
 
@@ -169,12 +169,12 @@ Linux и Android читают `nsgo-update.yaml` и его пакеты снач
 `nsgo build` помечает свои пакеты direct в метаданных (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), которых нет у пакета, пересобранного из файлов релиза, поэтому сопровождающим пакетов ничего менять не нужно. Чтобы решать самому, задайте политику до `nsgo.Run`:
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // обновлять и сборки из AUR
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 Она возвращает `ActionPackage`, `ActionReplace`, `ActionPage` или `ActionNone`: установить пакет, заменить AppImage, предложить страницу или оставить копию как есть.
@@ -183,7 +183,57 @@ updater.SetPolicy(func(o updater.Origin) updater.Action {
 
 - `updater.Check(cx)` проверяет сейчас, как пункт меню; `updater.CheckInBackground(cx)` сообщает только о новом; `updater.CheckDaily(cx)` — не чаще раза в день.
 - `updater.Status(cx)` следит за состоянием, включая прогресс загрузки на Linux и Android.
-- `updater.SetAutomaticChecks` и `updater.SetChannel` сохраняют выбор пользователя.
+- `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` и `updater.SetChannel` сохраняют выбор пользователя.
+- С автоматической загрузкой, `updates.automatic_downloads`, фоновая проверка скачивает новую версию без вопроса: Linux устанавливает её при выходе из приложения, а Android предлагает после загрузки.
 - `updater.CapabilityOf(cx)` сообщает, как обновляется эта копия, а в Linux — и откуда она взялась (`Origin`), без сетевого запроса.
 
 Сборки разработки никогда не обновляются.
+
+### Свой интерфейс обновления
+
+`updater.Check` показывает уведомления NSGo. Чтобы показать свои, используйте те же шаги:
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// Покажите u.Version и заметки из u.Releases: каждый выпуск после запущенного.
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // эта копия не может установить его сама
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // или updater.Install(cx, nil), чтобы перезапуститься сразу
+		}
+	})
+})
+```
+
+- `true` в `Find` проверяет так же, как автоматические проверки, с поэтапным выпуском.
+- `updater.Status(cx)` следит за загрузкой (`Phase`, `Loaded`, `Total`), пока обновление не будет готово (`PhaseReady`).
+- `Install` устанавливает сразу и перезапускает. `InstallOnQuit` устанавливает при выходе из приложения в Linux; установщик Android спрашивает пользователя, поэтому там используйте `Install`.
+- macOS и Windows пока показывают окна Sparkle и WinSparkle, а `Find` отвечает `Shown`.
+
+### Настройка во время работы
+
+`updater.Configure` перед `nsgo.Run` заменяет то, что `nsgo build` берёт из `updates` в `nsgo.yaml`, для приложений, собранных иначе, например через `go build` или Nix, или решающих при запуске:
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // как задаёт ваша сборка
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- Каждое заданное поле заменяет значение из `nsgo.yaml`; пустое его сохраняет. Есть также `Mirrors`, `Target` и `Policy`.
+- Сборка, сделанная не `nsgo build`, обновляется сама, как только указывает фид; `nsgo dev` никогда не проверяет.
+- `Feeds` даёт каналу собственный манифест, а `Channels` говорит, какие ещё каналы берёт канал. Канал, которого там нет, берёт свои выпуски и выпуски потока по умолчанию.
+- Linux и Android читают её; macOS и Windows начнут, перейдя на собственный механизм обновлений NSGo.

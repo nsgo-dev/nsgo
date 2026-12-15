@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Nguồn đã có tại `-o` là nền. Mọi manifest phải được ký bằng một khóa trong `NSGO_UPDATES_KEY`, khóa này cũng ký kết quả.
 - `MANIFEST=URL` cho biết manifest đó được phục vụ ở đâu, để các gói của nó được tải từ đó khi chúng không nằm cạnh nguồn.
 
-Linux và Android đọc nguồn `nsgo-update.yaml` dưới `updates.feed` và lấy bản mới nhất trên kênh của người dùng hoặc luồng mặc định; macOS và Windows vẫn đọc appcast. Có những kênh nào và kênh nào bao gồm kênh nào sẽ do ứng dụng cấu hình.
+Linux và Android đọc nguồn `nsgo-update.yaml` dưới `updates.feed` và lấy bản mới nhất trên kênh của người dùng hoặc luồng mặc định; macOS và Windows vẫn đọc appcast. Có những kênh nào và kênh nào bao gồm kênh nào do ứng dụng [cấu hình](#cấu-hình-khi-chạy).
 
 Một cách bố trí trên GitHub, chỉ để làm ví dụ: đặt nguồn cạnh bản ổn định mới nhất, bản mà `releases/latest/download/` phục vụ, và trỏ tới gói của các bản phát hành trước bằng URL tuyệt đối.
 
@@ -169,12 +169,12 @@ Trên Linux, khi khởi động ứng dụng xem bản của nó đến từ đ�
 `nsgo build` đánh dấu các gói direct của nó trong siêu dữ liệu (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), thứ mà gói được dựng lại từ tệp của bản phát hành không mang theo, nên người đóng gói không phải đổi gì. Để tự quyết định, đặt chính sách trước `nsgo.Run`:
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // cập nhật cả bản dựng AUR
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 Chính sách trả về `ActionPackage`, `ActionReplace`, `ActionPage` hoặc `ActionNone`: cài gói, thay AppImage, đưa ra trang, hoặc để yên bản đó.
@@ -183,7 +183,57 @@ Chính sách trả về `ActionPackage`, `ActionReplace`, `ActionPage` hoặc `A
 
 - `updater.Check(cx)` kiểm tra ngay, như mục menu; `updater.CheckInBackground(cx)` chỉ lên tiếng khi có bản mới; `updater.CheckDaily(cx)` tối đa một lần mỗi ngày.
 - `updater.Status(cx)` theo dõi trạng thái, kể cả tiến độ tải trên Linux và Android.
-- `updater.SetAutomaticChecks` và `updater.SetChannel` giữ lựa chọn của người dùng.
+- `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` và `updater.SetChannel` giữ lựa chọn của người dùng.
+- Khi bật tải tự động, `updates.automatic_downloads`, một lần kiểm tra nền tải phiên bản mới mà không hỏi: Linux cài nó khi ứng dụng thoát, còn Android đề nghị cài sau khi tải xong.
 - `updater.CapabilityOf(cx)` cho biết bản này cập nhật thế nào, và trên Linux nó đến từ đâu (`Origin`), không cần yêu cầu mạng.
 
 Bản build phát triển không bao giờ cập nhật.
+
+### Giao diện cập nhật của riêng bạn
+
+`updater.Check` hiện thông báo của NSGo. Để hiện giao diện của bạn, dùng đúng các bước nó dùng:
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// Hiện u.Version và ghi chú trong u.Releases: mọi bản phát hành kể từ bản đang chạy.
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // bản này không tự cài được
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // hoặc updater.Install(cx, nil) để khởi động lại ngay
+		}
+	})
+})
+```
+
+- `true` cho `Find` kiểm tra như các lần kiểm tra tự động, gồm cả phát hành theo giai đoạn.
+- `updater.Status(cx)` theo dõi việc tải (`Phase`, `Loaded`, `Total`) cho đến khi bản cập nhật sẵn sàng (`PhaseReady`).
+- `Install` cài ngay và khởi động lại. `InstallOnQuit` cài khi ứng dụng thoát, trên Linux; trình cài đặt của Android hỏi người dùng, nên ở đó hãy dùng `Install`.
+- macOS và Windows vẫn hiện cửa sổ của Sparkle và WinSparkle, và `Find` trả lời `Shown`.
+
+### Cấu hình khi chạy
+
+`updater.Configure`, gọi trước `nsgo.Run`, thay cho những gì `nsgo build` lấy từ `updates` trong `nsgo.yaml`, cho ứng dụng dựng theo cách khác, như bằng `go build` hay Nix, hoặc quyết định khi khởi động:
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // như bản dựng của bạn đặt
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- Mỗi trường được đặt thay cho giá trị trong `nsgo.yaml`; trường để trống giữ nguyên. Còn có `Mirrors`, `Target` và `Policy`.
+- Bản dựng không do `nsgo build` tạo sẽ tự cập nhật khi nó chỉ ra một nguồn; `nsgo dev` không bao giờ kiểm tra.
+- `Feeds` cho một kênh manifest riêng, còn `Channels` cho biết một kênh lấy thêm những kênh nào. Kênh không được nêu lấy bản của chính nó và của luồng mặc định.
+- Linux và Android đọc nó; macOS và Windows sẽ đọc khi chuyển sang trình cập nhật riêng của NSGo.

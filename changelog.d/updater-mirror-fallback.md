@@ -1,6 +1,6 @@
 ### Breaking
 
-- `core.UpdateCheck` drops `Signature` and `Key`, as Linux and Android now verify a package by the size and SHA-256 the signed release manifest lists, and `updater.Download` requires both (#4709 by @oneo-me): set `SHA256` and `Size` on an `UpdateCheck` you build yourself, and `Sources` to read it from mirrors before `Download`.
+- `core.UpdateCheck` drops `Signature` and `Key`, as Linux and Android now verify a package by the size and SHA-256 the signed release manifest lists, and a package downloads only with both (#4709 by @oneo-me): set `SHA256` and `Size` on an `UpdateCheck` you build yourself, and `Sources` to read it from mirrors before `Download`.
 
 ### Added
 

@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - Feed yang sudah ada di `-o` menjadi dasarnya. Setiap manifes harus ditandatangani oleh kunci di `NSGO_UPDATES_KEY`, yang juga menandatangani hasilnya.
 - `MANIFEST=URL` menyatakan tempat manifes itu disajikan, sehingga paketnya diunduh dari sana bila tidak berada di samping feed.
 
-Linux dan Android membaca feed `nsgo-update.yaml` di bawah `updates.feed` dan mengambil rilis terbaru dari kanal pengguna atau aliran bawaan; macOS dan Windows tetap membaca appcast. Kanal apa saja yang ada dan kanal mana mencakup kanal mana akan diatur oleh aplikasi.
+Linux dan Android membaca feed `nsgo-update.yaml` di bawah `updates.feed` dan mengambil rilis terbaru dari kanal pengguna atau aliran bawaan; macOS dan Windows tetap membaca appcast. Kanal apa saja yang ada dan kanal mana mencakup kanal mana [diatur](#mengatur-saat-berjalan) oleh aplikasi.
 
 Salah satu tata letak di GitHub, sebagai contoh: simpan feed di samping rilis stabil terbaru, yang disajikan `releases/latest/download/`, dan rujuk paket prarilis dengan URL absolut.
 
@@ -169,12 +169,12 @@ Di Linux, aplikasi memeriksa saat mulai dari mana salinannya berasal, dan secara
 `nsgo build` menandai paket direct-nya di metadatanya (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`), yang tidak dibawa paket yang dibangun ulang dari berkas rilis, jadi pemaket tidak perlu mengubah apa pun. Untuk memutuskan sendiri, atur kebijakan sebelum `nsgo.Run`:
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // perbarui juga build AUR
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 Kebijakan mengembalikan `ActionPackage`, `ActionReplace`, `ActionPage`, atau `ActionNone`: memasang paket, mengganti AppImage, menawarkan halaman, atau membiarkan salinan.
@@ -183,7 +183,57 @@ Kebijakan mengembalikan `ActionPackage`, `ActionReplace`, `ActionPage`, atau `Ac
 
 - `updater.Check(cx)` memeriksa sekarang, seperti item menu; `updater.CheckInBackground(cx)` hanya bersuara bila ada yang baru; `updater.CheckDaily(cx)` paling banyak sekali sehari.
 - `updater.Status(cx)` mengikuti state, termasuk kemajuan unduhan di Linux dan Android.
-- `updater.SetAutomaticChecks` dan `updater.SetChannel` menyimpan pilihan pengguna.
+- `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` dan `updater.SetChannel` menyimpan pilihan pengguna.
+- Dengan unduhan otomatis, `updates.automatic_downloads`, pemeriksaan di latar belakang mengunduh versi baru tanpa bertanya: Linux memasangnya saat aplikasi ditutup, dan Android menawarkannya setelah terunduh.
 - `updater.CapabilityOf(cx)` memberi tahu cara salinan ini diperbarui, dan di Linux dari mana asalnya (`Origin`), tanpa permintaan jaringan.
 
 Build pengembangan tidak pernah diperbarui.
+
+### Antarmuka pembaruan sendiri
+
+`updater.Check` menampilkan peringatan NSGo. Untuk menampilkan milik Anda, pakai langkah yang sama:
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// Tampilkan u.Version dan catatan u.Releases: setiap rilis sejak yang sedang berjalan.
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // salinan ini tidak bisa memasangnya sendiri
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // atau updater.Install(cx, nil) untuk memulai ulang sekarang
+		}
+	})
+})
+```
+
+- `true` pada `Find` memeriksa seperti pemeriksaan otomatis, termasuk peluncuran bertahap.
+- `updater.Status(cx)` mengikuti unduhan (`Phase`, `Loaded`, `Total`) sampai pembaruan siap (`PhaseReady`).
+- `Install` memasang sekarang dan memulai ulang. `InstallOnQuit` memasang saat aplikasi ditutup, di Linux; installer Android bertanya kepada pengguna, jadi pakai `Install` di sana.
+- macOS dan Windows masih menampilkan jendela Sparkle dan WinSparkle, dan `Find` menjawab `Shown`.
+
+### Mengatur saat berjalan
+
+`updater.Configure`, sebelum `nsgo.Run`, menggantikan yang diambil `nsgo build` dari `updates` di `nsgo.yaml`, untuk aplikasi yang dibangun dengan cara lain, seperti `go build` atau Nix, atau yang memutuskan saat mulai:
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // seperti yang diatur build Anda
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- Setiap bidang yang diisi menggantikan milik `nsgo.yaml`; bidang kosong mempertahankannya. Ada juga `Mirrors`, `Target` dan `Policy`.
+- Build yang tidak dibuat `nsgo build` memperbarui dirinya sendiri begitu menyebut feed; `nsgo dev` tidak pernah memeriksa.
+- `Feeds` memberi kanal manifesnya sendiri, dan `Channels` menyatakan kanal mana yang juga diambil sebuah kanal. Kanal yang tidak disebut mengambil miliknya sendiri dan aliran bawaan.
+- Linux dan Android membacanya; macOS dan Windows akan membacanya saat beralih ke pembaru milik NSGo.

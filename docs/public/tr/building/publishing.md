@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` konumunda zaten bulunan bir akış temel alınır. Her manifest, sonucu da imzalayan `NSGO_UPDATES_KEY` içindeki bir anahtarla imzalanmış olmalıdır.
 - `MANIFEST=URL`, o manifestin nereden sunulduğunu belirtir; böylece paketleri akışın yanında değilse oradan indirilir.
 
-Linux ve Android, `updates.feed` altındaki `nsgo-update.yaml` akışını okur ve kullanıcının kanalındaki ya da varsayılan akıştaki en yeni sürümü alır; macOS ve Windows appcast okumaya devam eder. Hangi kanalların olduğunu ve hangisinin hangisini kapsadığını uygulama yapılandıracak.
+Linux ve Android, `updates.feed` altındaki `nsgo-update.yaml` akışını okur ve kullanıcının kanalındaki ya da varsayılan akıştaki en yeni sürümü alır; macOS ve Windows appcast okumaya devam eder. Hangi kanalların olduğunu ve hangisinin hangisini kapsadığını uygulama [yapılandırır](#çalışırken-yapılandırmak).
 
 GitHub’da olası bir düzen, örnek olarak: akışı `releases/latest/download/` tarafından sunulan en son kararlı sürümün yanında tutun ve ön sürüm paketlerine mutlak URL ile başvurun.
 
@@ -169,12 +169,12 @@ Linux'ta uygulama açılırken kopyasının nereden geldiğine bakar ve varsayı
 `nsgo build` direct paketlerini meta verilerinde işaretler (`NSGo-Channel: direct`, `xdata = nsgo-channel=direct`); sürümün dosyalarından yeniden derlenen bir pakette bu işaret olmaz, bu yüzden paketleyicilerin bir şey değiştirmesi gerekmez. Kendiniz karar vermek için `nsgo.Run`'dan önce bir politika ayarlayın:
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // AUR derlemelerini de güncelle
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 `ActionPackage`, `ActionReplace`, `ActionPage` veya `ActionNone` döndürür: paketi kurmak, AppImage'ı değiştirmek, sayfayı önermek ya da kopyaya dokunmamak.
@@ -183,7 +183,57 @@ updater.SetPolicy(func(o updater.Origin) updater.Action {
 
 - `updater.Check(cx)` menü öğesi gibi hemen denetler; `updater.CheckInBackground(cx)` yalnızca yeni bir şey varsa konuşur; `updater.CheckDaily(cx)` en fazla günde bir kez.
 - `updater.Status(cx)`, Linux ve Android'deki indirme ilerlemesi dahil durumu izler.
-- `updater.SetAutomaticChecks` ve `updater.SetChannel` kullanıcının seçimlerini tutar.
+- `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` ve `updater.SetChannel` kullanıcının seçimlerini tutar.
+- Otomatik indirmeler, `updates.automatic_downloads`, açıkken arka plandaki bir denetim yeni sürümü sormadan indirir: Linux uygulama kapanırken kurar, Android ise indirildiğinde önerir.
 - `updater.CapabilityOf(cx)`, ağ isteği yapmadan bu kopyanın nasıl güncellendiğini ve Linux'ta nereden geldiğini (`Origin`) söyler.
 
 Geliştirme derlemeleri asla güncellenmez.
+
+### Kendi güncelleme arayüzünüz
+
+`updater.Check` NSGo'nun uyarılarını gösterir. Kendinizinkini göstermek için aynı adımları kullanın:
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// u.Version ile u.Releases notlarını gösterin: çalışan sürümden bu yana her sürüm.
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // bu kopya onu kendisi kuramaz
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // ya da hemen yeniden başlatmak için updater.Install(cx, nil)
+		}
+	})
+})
+```
+
+- `Find` için `true`, aşamalı dağıtımlar dahil otomatik denetimler gibi denetler.
+- `updater.Status(cx)`, güncelleme hazır olana (`PhaseReady`) kadar indirmeyi (`Phase`, `Loaded`, `Total`) izler.
+- `Install` hemen kurar ve yeniden başlatır. `InstallOnQuit` Linux'ta uygulama kapanırken kurar; Android'in yükleyicisi kullanıcıya sorar, orada `Install` kullanın.
+- macOS ve Windows hâlâ Sparkle ve WinSparkle pencerelerini gösterir ve `Find` `Shown` ile yanıt verir.
+
+### Çalışırken yapılandırmak
+
+`nsgo.Run` öncesinde `updater.Configure`, `nsgo build`'in `nsgo.yaml` içindeki `updates`'ten aldığını değiştirir; `go build` ya da Nix gibi başka yollarla derlenen veya başlarken karar veren uygulamalar içindir:
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // derlemenizin ayarladığı gibi
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- Ayarlanan her alan `nsgo.yaml`'dakinin yerini alır; boş alan onu korur. `Mirrors`, `Target` ve `Policy` de vardır.
+- `nsgo build`'in yapmadığı bir derleme, bir akış adlandırdığında kendini günceller; `nsgo dev` hiç denetlemez.
+- `Feeds` bir kanala kendi bildirimini verir, `Channels` ise bir kanalın başka hangi kanalları da aldığını söyler. Adı geçmeyen bir kanal kendi sürümlerini ve varsayılan akışınkileri alır.
+- Linux ve Android okur; macOS ve Windows, NSGo'nun kendi güncelleyicisine geçtiklerinde okuyacak.

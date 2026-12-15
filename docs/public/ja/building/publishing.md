@@ -111,7 +111,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
 - `-o` にすでにあるフィードが土台になります。どのマニフェストも `NSGO_UPDATES_KEY` の鍵で署名されている必要があり、結果もその鍵で署名されます。
 - `MANIFEST=URL` はそのマニフェストの配信先を示します。パッケージがフィードの隣にない場合は、そこからダウンロードされます。
 
-Linux と Android は `updates.feed` の下の `nsgo-update.yaml` を読み、ユーザーのチャンネル、または既定のストリームの最新リリースを選びます。macOS と Windows は引き続き appcast を読みます。どのチャンネルがあり、どれがどれを含むかは、アプリが設定することになります。
+Linux と Android は `updates.feed` の下の `nsgo-update.yaml` を読み、ユーザーのチャンネル、または既定のストリームの最新リリースを選びます。macOS と Windows は引き続き appcast を読みます。どのチャンネルがあり、どれがどれを含むかは、アプリが[設定します](#実行時に設定する)。
 
 GitHub での配置例です（一例であり決まりではありません）。フィードは `releases/latest/download/` が配信する最新の安定版リリースの隣に置き、プレリリースのパッケージは絶対 URL で指します。
 
@@ -169,12 +169,12 @@ Linux では、アプリは起動時に自分のコピーがどこから来た�
 `nsgo build` は direct のパッケージのメタデータに印を付けます（`NSGo-Channel: direct`、`xdata = nsgo-channel=direct`）。リリースのファイルから作り直したパッケージには付かないため、パッケージャーは何も変える必要がありません。自分で決めるには、`nsgo.Run` の前にポリシーを設定します。
 
 ```go
-updater.SetPolicy(func(o updater.Origin) updater.Action {
+updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 	if o.Manager == "pacman" {
 		return updater.ActionPackage // AUR のビルドも更新する
 	}
 	return updater.DefaultPolicy(o)
-})
+}})
 ```
 
 `ActionPackage`、`ActionReplace`、`ActionPage`、`ActionNone` を返し、それぞれパッケージのインストール、AppImage の置き換え、リリースページの案内、何もしないことを表します。
@@ -183,7 +183,57 @@ updater.SetPolicy(func(o updater.Origin) updater.Action {
 
 - `updater.Check(cx)` はメニュー項目と同じく今すぐ確認し、`updater.CheckInBackground(cx)` は新しいものがあるときだけ知らせ、`updater.CheckDaily(cx)` は 1 日 1 回までです。
 - `updater.Status(cx)` は Linux と Android でのダウンロードの進み具合を含めて状態を追います。
-- `updater.SetAutomaticChecks` と `updater.SetChannel` はユーザーの選択を保存します。
+- `updater.SetAutomaticChecks`、`updater.SetAutomaticDownloads`、`updater.SetChannel` はユーザーの選択を保存します。
+- 自動ダウンロード（`updates.automatic_downloads`）が有効なら、バックグラウンドの確認は新しいバージョンを確認なしでダウンロードします。Linux はアプリの終了時にインストールし、Android はダウンロード後に提示します。
 - `updater.CapabilityOf(cx)` は、ネットワークに問い合わせずにこのコピーの更新方法を返し、Linux ではどこから来たか（`Origin`）も返します。
 
 開発ビルドは更新されません。
+
+### 独自の更新 UI
+
+`updater.Check` は NSGo のアラートを表示します。独自の表示にするには、同じ手順を使います。
+
+```go
+updater.Find(cx, false, func(u updater.Update) {
+	if !u.Found() {
+		return
+	}
+	// u.Version と、実行中のバージョン以降の全リリースである u.Releases のノートを表示する
+	if u.Size == 0 {
+		cx.OpenURL(u.Page, nil) // このコピーは自分でインストールできない
+		return
+	}
+	updater.Download(cx, u, func(err error) {
+		if err == nil {
+			updater.InstallOnQuit(cx) // すぐ再起動するなら updater.Install(cx, nil)
+		}
+	})
+})
+```
+
+- `Find` に `true` を渡すと、段階的配信も含め自動確認と同じように確認します。
+- `updater.Status(cx)` は更新の準備ができる（`PhaseReady`）までダウンロード（`Phase`、`Loaded`、`Total`）を追います。
+- `Install` はすぐにインストールして再起動します。`InstallOnQuit` は Linux でアプリの終了時にインストールします。Android ではインストーラがユーザーに確認するため `Install` を使います。
+- macOS と Windows はまだ Sparkle と WinSparkle のウィンドウを表示し、`Find` は `Shown` を返します。
+
+### 実行時に設定する
+
+`nsgo.Run` の前に呼ぶ `updater.Configure` は、`nsgo build` が `nsgo.yaml` の `updates` から取る値を置き換えます。`go build` や Nix など別の方法でビルドするアプリや、起動時に決めるアプリのためのものです。
+
+```go
+key, _ := updatekey.ParsePublic("mldsa65-ed25519:…")
+updater.Configure(updater.Config{
+	Version:  version, // ビルドで設定した値
+	Feed:     "https://example.com/downloads/nsgo-update.yaml",
+	Keys:     []updatekey.PublicKey{key},
+	Feeds:    map[string]string{"nightly": "https://example.com/nightly/nsgo-update.yaml"},
+	Channels: map[string][]string{"nightly": {"beta", ""}},
+	Schedule: &updater.Schedule{Checks: true, Downloads: true},
+})
+nsgo.Run(app)
+```
+
+- 設定したフィールドは `nsgo.yaml` の値を置き換え、ゼロ値なら元の値を保ちます。`Mirrors`、`Target`、`Policy` もあります。
+- `nsgo build` 以外で作ったビルドは、フィードを指定すれば自分で更新します。`nsgo dev` は確認しません。
+- `Feeds` はチャンネルに専用のマニフェストを与え、`Channels` はあるチャンネルがほかにどのチャンネルを含むかを指定します。指定しないチャンネルは自分のリリースと既定のストリームのリリースを含みます。
+- Linux と Android が読みます。macOS と Windows は NSGo 独自のアップデーターに移るときに読むようになります。
