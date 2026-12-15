@@ -4,7 +4,6 @@ package restart
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,21 +123,4 @@ func TestRestartAppBundlePreservesGuard(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("relaunched bundle reported:\n%s\nwant:\n%s", string(data), want)
 	}
-}
-
-func copyExecutable(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
 }

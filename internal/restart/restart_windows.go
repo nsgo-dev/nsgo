@@ -11,13 +11,12 @@ import (
 // restartAfter names the process a restarted app waits for.
 const restartAfter = "NSGO_RESTART_AFTER"
 
-// Start starts the program again with args, naming this process for Await to wait for.
+// Start starts the program again with args, the executable the process started from whatever replaced it since (executable), naming this process for Await to wait for.
 func Start(args []string) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+	if executableErr != nil {
+		return executableErr
 	}
-	cmd := exec.Command(exe, args...)
+	cmd := exec.Command(executable, args...)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", restartAfter, os.Getpid()), guardEnv+"=1")
 	return cmd.Start()
 }

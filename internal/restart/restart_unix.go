@@ -15,13 +15,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 )
 
-// Start starts the program again with args once this process has exited, through a shell that waits for it at most 10 seconds: a macOS app in a bundle through Launch Services, as the user opens it.
+// Start starts the program again with args once this process has exited, through a shell that waits for it at most 10 seconds: the executable the process started from, whatever replaced it since (executable), an AppImage its image and a macOS app in a bundle through Launch Services, as the user opens it.
 func Start(args []string) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+	if executableErr != nil {
+		return executableErr
 	}
-	return restartCommand(os.Getpid(), restartProgram(exe, args)).Start()
+	return restartCommand(os.Getpid(), restartProgram(executable, args)).Start()
 }
 
 // restartCommand runs program once process pid has exited, or 10 seconds

@@ -511,6 +511,12 @@ func InstalledBy() string {
 	return ""
 }
 
+// UpdateStore names what updates the app in nsgo.yaml's place: the sandbox InstalledBy names, or Nix for an executable in its read-only store (updates.LinuxStore).
+func UpdateStore() string {
+	exe, _ := os.Executable()
+	return updates.LinuxStore(InstalledBy(), exe)
+}
+
 // Run opens a window showing app and runs GTK's main loop. Call it from
 // main; it returns when the window closes.
 func Run(app engine.App, opts Options) {

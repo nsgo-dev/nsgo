@@ -31,7 +31,7 @@ type Config struct {
 	PageOnly bool
 	// Store is what installed the app and updates it in nsgo.yaml's
 	// place, as the backend finds as the app starts: Google Play or
-	// another store on Android, Flatpak or Snap on Linux, TestFlight on
+	// another store on Android, Flatpak, Snap or Nix on Linux, TestFlight on
 	// iOS. Store installs read no appcast; Google Play supports manual native checks.
 	Store string
 }
@@ -65,6 +65,17 @@ func AndroidStore(installer string) string {
 		return ""
 	}
 	return installer
+}
+
+// LinuxStore names what updates a Linux app in nsgo.yaml's place (Config.Store): sandbox, the Flatpak or Snap the app runs in, else Nix for an executable exe in the Nix store, which is read-only and which only Nix replaces, else "".
+func LinuxStore(sandbox, exe string) string {
+	if sandbox != "" {
+		return sandbox
+	}
+	if strings.HasPrefix(exe, "/nix/store/") {
+		return "Nix"
+	}
+	return ""
 }
 
 // RequestOf is what check it asks of an appcast: its Update, else the default stream's releases without phased rollouts.

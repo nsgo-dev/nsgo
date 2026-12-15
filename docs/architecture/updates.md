@@ -39,7 +39,7 @@ The mini-program runtime captures `getUpdateManager` events before WebAssembly s
 | `ManagedPage` | iOS and Mac App Store builds; direct Linux copies outside Debian, Arch and AppImage installs |
 | `ManagedDevelopment` | `nsgo dev`, `nsgo test` and plain Go builds |
 | `ManagedChannel` | `none`, Steam, and `store` builds outside Apple's App Stores |
-| `ManagedStore` | Android store installers, Flatpak, Snap and TestFlight; `Store` names them, and Google Play alone supports manual native checks |
+| `ManagedStore` | Android store installers, Flatpak, Snap, Nix and TestFlight; `Store` names them, and Google Play alone supports manual native checks |
 | `ManagedUnavailable` | Targets with no updater, or a configured native updater that failed to load |
 
 Linux resolves Debian or Arch package ownership, or the running AppImage, once at launch before the first feed request. A copy outside those formats, or a failed or timed-out ownership probe, gives the release's page.
@@ -88,10 +88,10 @@ A build cannot know every channel it ends up in, so where the system says who in
 | Target | Sign | Store |
 | --- | --- | --- |
 | Android | The installing package, which the runtime passes as `NSGO_INSTALLER` | Any but the system's package installer and adb, so an unknown installer counts as a store |
-| Linux | `/.flatpak-info`, `SNAP` | Flatpak, Snap |
+| Linux | `/.flatpak-info`, `SNAP`, an executable under `/nix/store` | Flatpak, Snap, Nix |
 | iOS | A receipt named `sandboxReceipt` | TestFlight and development builds on a device, whose versions the App Store does not list; the simulator still asks |
 
-Linux cannot tell a distribution's package from a downloaded one, so its packagers build with `-channel none`. macOS and Windows select their stores through the build channel, using separate packages without a self-updater. macOS checks its store; Windows remains managed by its channel.
+Nix is a store rather than a page (`ManagedStore`, not `ManagedPage`): `/nix/store` is read-only and Nix moves to a new version only by building another store path the user's profile or system configuration selects, so the release's downloads are nothing the user can install over it, and the check says what updates the app without reading the appcast. Linux cannot tell a distribution's package from a downloaded one, so its packagers build with `-channel none`. macOS and Windows select their stores through the build channel, using separate packages without a self-updater. macOS checks its store; Windows remains managed by its channel.
 
 ## Limits
 
@@ -101,6 +101,7 @@ Linux cannot tell a distribution's package from a downloaded one, so its package
 - Windows applies a release channel the user chose from the next launch and has no phased rollouts; App Store, Google Play, the web and mini programs have no release channels.
 - Linux asks `OnQuitRequest` before restarting after its package manager finishes. Cancellation keeps the current process running; a deferred answer can finish saving first. The package is already installed on disk. On Windows, WinSparkle waits on its worker thread for the same decision, leaving the app's main thread free; denial prevents installer launch, and cleanup releases an unanswered callback before joining the updater's workers. The approved shutdown bypasses a second close request, so a tray or window-close handler cannot strand an installer beside the old process.
 - The Linux appcast lists signed items for the release's Debian package (`.deb`), Arch package (`.pkg.tar.gz`) and AppImage (`.AppImage`). The Linux backend selects the matching item—installing `.deb` through `pkexec dpkg`, `.pkg.tar.gz`/`.pkg.tar.zst` through `pkexec pacman`, or atomically replacing `$APPIMAGE` with executable permissions before restarting—and falls back to the release's page for installs outside those formats; the backend resolves ownership once at launch, before any appcast request. Android hands its APK to the system installer, which asks the user and keeps store installs out of the direct channel.
+- A restart after an update starts the executable the process resolved as it started (`internal/restart`), not `os.Executable` at restart time: by then Linux's `/proc/self/exe` may name a deleted inode or the name the running file was moved to, and Windows' module path the `.old` name an in-place update renames the running `.exe` to, while the new file waits at the original path. An AppImage restarts its image and a macOS bundle restarts through Launch Services.
 - `updater.Install` sends the staged path with `ItemInstallPackage`. Linux replies after its package manager or AppImage replacement finishes, and Android replies when the system installer starts. Backends without a package installer reply that the service is unavailable. Headless tests can record paths in `App.Installs` and return errors through `App.InstallPackage`.
 - Update downloads stream directly to a temporary file on disk (`imageload.HTTPToFile`: libsoup 3 on Linux and `HttpURLConnection` to a file on Android) and verify SHA-256 and Ed25519 directly from the staged file (via read-only `mmap` on Unix), reporting live progress to `core.UpdaterStatus` and `SetTaskProgress` instead of buffering the whole package in memory.
 

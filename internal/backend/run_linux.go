@@ -11,7 +11,7 @@ import (
 
 func run(root engine.App, app func(*core.Scope), o Options) {
 	updates := updateConfig()
-	updates.Store = linux.InstalledBy()
+	updates.Store = linux.UpdateStore()
 	root, app = withUpdateChecks(root, app, updates, false)
 	root, app = hiddenMain(root, app, o)
 	linux.Run(rootOf(root, app), linux.Options{Title: name, Name: core.App().Name, Width: o.Width, Height: o.Height, Hidden: app != nil, PlatformMain: app == nil, MainHidden: o.Hidden, ID: id,
