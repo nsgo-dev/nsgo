@@ -334,7 +334,7 @@ func TestTargetTestFlagsNeverDisappear(t *testing.T) {
 		t.Fatalf("flags=%+v, want %q with count=2 and failfast", f, want)
 	}
 	for _, args := range [][]string{
-		{"-race"}, {"-tags=extra"}, {"-shuffle=on"}, {"-run=TestOne"}, {"-test.timeout=1s"},
+		{"-race"}, {"-shuffle=on"}, {"-run=TestOne"}, {"-test.timeout=1s"},
 		{"-skip=TestOne"}, {"-args", "-custom=one"}, {"-coverprofile=cover.out"}, {"-v=false"},
 		{"-short=maybe"}, {"-count"}, {"-count=x"}, {"-parallel=0"}, {"-cpu=1,0"},
 	} {
@@ -528,5 +528,24 @@ func TestWithTargetFailFast(t *testing.T) {
 	got = withTargetFailFast(disabled)
 	if !got.failfast || !slices.Equal(got.args, []string{"-test.count=3", "-test.failfast=true"}) {
 		t.Fatalf("replaced failfast = %+v, want failfast=true and a single -test.failfast=true", got)
+	}
+}
+
+// -tags adds build tags, before the path as the command's own flag, and after it on a target, where the test binary never sees them (#4728).
+func TestTestTags(t *testing.T) {
+	var o testOptions
+	fs := testFlagSet(&o)
+	if err := parseCommand(fs, []string{"-tags", "a,b", "-tags=c", "."}, -1); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(o.tags, []string{"a", "b", "c"}) {
+		t.Fatalf("tags = %q, want a, b and c", o.tags)
+	}
+	f, err := parseTargetTestFlags([]string{"-tags=x,y", "-short"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.tags, []string{"x", "y"}) || !slices.Equal(f.args, []string{"-test.short=true"}) {
+		t.Fatalf("target flags = %+v, want tags x and y and only -test.short for the binary", f)
 	}
 }

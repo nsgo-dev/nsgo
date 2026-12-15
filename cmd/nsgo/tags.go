@@ -19,7 +19,7 @@ func goTags(ctx context.Context, p *project, env []string, extra ...string) ([]s
 	if err != nil {
 		return nil, err
 	}
-	tags := append(goFlagTags(flags), p.Build.Tags...)
+	tags := append(append(goFlagTags(flags), p.Build.Tags...), p.testTags...)
 	if p.buildReleaseTags && !p.devClient && !p.testBinary {
 		tags = append(tags, p.Build.ReleaseTags...)
 	}

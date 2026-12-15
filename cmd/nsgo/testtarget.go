@@ -64,6 +64,7 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 	if opts.failfast {
 		flags = withTargetFailFast(flags)
 	}
+	p.testTags = append(p.testTags, flags.tags...)
 	if flags.count <= 0 {
 		plain("no tests run (-count=%d)", flags.count)
 		return (&testRun{out: os.Stderr}).finish(opts, nil)

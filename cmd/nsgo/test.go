@@ -35,6 +35,7 @@ type testOptions struct {
 	target      string        // the platform to run on; headless when ""
 	screenshots string        // screenshot output directory for target runs
 	fps         bool          // log the performance monitor's readings on target
+	tags        []string      // build tags -tags adds to the app's
 	device      string        // the simulator or device a mobile target runs on
 	team        string        // the Apple developer team an iPhone's test build is signed with
 	ldflags     []string      // app linker flags -ldflags adds to nsgo.yaml's build.ldflags
@@ -159,6 +160,10 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 	})
 	fs.StringVar(&o.bench, "bench", "", "run the benchmarks matching this `regexp`, as go test's -bench, and no tests unless -run names them")
 	fs.BoolVar(&o.failfast, "failfast", false, "stop the run at the first failing test")
+	fs.Func("tags", "add comma-separated build `tags` to those of GOFLAGS and nsgo.yaml; repeat for more", func(v string) error {
+		o.tags = append(o.tags, strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })...)
+		return nil
+	})
 	fs.StringVar(&o.junit, "junit", "", "write a JUnit XML report to `file`")
 	fs.BoolVar(&o.trace, "trace", false, "print each step's mount items and commit times")
 	fs.BoolVar(&o.activate, "activate", false, "activate the test app for keyboard input (with -target macos)")
@@ -206,6 +211,9 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		}
 	}
 	opts.target = target
+	if p != nil {
+		p.testTags = opts.tags
+	}
 	// go test would take another package inside the app's directory, and a target never reads it.
 	if err := testPathError(opts.args); err != nil {
 		return err
@@ -352,6 +360,8 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	args = append(args, overlayFlags...)
 	// Keep core's graph ownership checks even when the command line replaces the app's tags.
 	runTags, flags, listFlags, profile := testTagArgs(p.Dir, tags, opts.args)
+	// Tags after the directory replace the earlier ones, as go test's do, but not those of the command's own -tags.
+	runTags = uniqueTags(append(runTags, opts.tags...))
 	command := func(patterns []string, tags, testFlags []string) (*exec.Cmd, error) {
 		tagFlags := tagsArgs(tags)
 		// Probe the same test packages, leaving package load errors to go test's reporter.

@@ -59,6 +59,12 @@ func TestGoTagsMergeEnvironmentAndProject(t *testing.T) {
 	if want := []string{"demo_lite", "netgo", "timetzdata", "nsgodev"}; !slices.Equal(tags, want) {
 		t.Fatalf("goTags = %v, want %v", tags, want)
 	}
+	// nsgo test -tags adds to both.
+	withTest := *p
+	withTest.testTags = []string{"fixture", "netgo"}
+	if tags, err := goTags(t.Context(), &withTest, nil, "nsgotest"); err != nil || !slices.Equal(tags, []string{"demo_lite", "netgo", "timetzdata", "fixture", "nsgotest"}) {
+		t.Fatalf("with -tags, goTags = %v, %v", tags, err)
+	}
 	// What go env -w wrote counts too.
 	t.Setenv("GOFLAGS", "")
 	env := filepath.Join(t.TempDir(), "env")

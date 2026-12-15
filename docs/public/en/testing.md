@@ -105,6 +105,7 @@ nsgo test
 - `-bench REGEXP` runs benchmarks and prints each result line (with `-v`, any `b.Log` output under it); pass `-- -benchmem` for allocations or `-json` to stream `go test -json` to stdout for tools such as `benchstat`.
 - `nsgo test . ./cmd/...` takes package patterns; with none, it tests everything below.
 - Flags after `--` go to `go test`: `nsgo test ./pkg -- -count=3`.
+- `-tags a,b` before the path adds build tags to those of `GOFLAGS` and `nsgo.yaml`, headless and on a target. A later `-- -tags=x` replaces them headless, as `go test`'s does, but keeps those of `-tags`.
 - `-timeout 20m` before the path sets Go's timeout for each package; `-timeout 0` disables it. If omitted, Go's default applies. A later `-- -timeout=30m` overrides it.
 - Fuzz with `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
 

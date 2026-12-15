@@ -14,6 +14,7 @@ type targetTestFlags struct {
 	count    int
 	cpus     []string
 	failfast bool
+	tags     []string
 }
 
 // executions keeps Go's in-process repetitions for libraries. A linked native host runs each repetition and CPU setting in a fresh process: phone and web hosts can open only one app, and desktop tests get the same isolation.
@@ -50,7 +51,7 @@ func (f targetTestFlags) executions(hosted bool) iter.Seq[[]string] {
 	}
 }
 
-// parseTargetTestFlags accepts only flags the target runner can honor. Build, profiling and discovery flags need go test, and the runner itself owns run, timeout and verbose output; none may disappear on a target.
+// parseTargetTestFlags accepts only flags the target runner can honor; -tags it returns for the build. Other build, profiling and discovery flags need go test, and the runner itself owns run, timeout and verbose output; none may disappear on a target.
 func parseTargetTestFlags(args []string) (targetTestFlags, error) {
 	var f targetTestFlags
 	fs := flag.NewFlagSet("target test flags", flag.ContinueOnError)
@@ -61,6 +62,11 @@ func parseTargetTestFlags(args []string) (targetTestFlags, error) {
 	fs.IntVar(&f.count, "count", 1, "")
 	parallel := fs.Int("parallel", 1, "")
 	cpu := fs.String("cpu", "", "")
+	// The test binary is built with -tags, which it never sees.
+	fs.Func("tags", "", func(v string) error {
+		f.tags = append(f.tags, strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })...)
+		return nil
+	})
 	normal := make([]string, len(args))
 	for i, arg := range args {
 		if name, ok := strings.CutPrefix(arg, "--test."); ok {
@@ -88,6 +94,9 @@ func parseTargetTestFlags(args []string) (targetTestFlags, error) {
 		}
 	}
 	fs.Visit(func(option *flag.Flag) {
+		if option.Name == "tags" {
+			return
+		}
 		f.args = append(f.args, "-test."+option.Name+"="+option.Value.String())
 	})
 	return f, nil

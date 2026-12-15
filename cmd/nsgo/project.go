@@ -82,6 +82,8 @@ type project struct {
 	// on buildDevice (-device), an iPhone signed for buildTeam (-team);
 	// buildEmbed packages the app for host apps of their own (-embed).
 	buildRun, buildEmbed bool
+	// testTags are the build tags nsgo test's -tags adds to the app's.
+	testTags []string
 	// buildReleaseTags selects the release source variant, independently of Release's packaging settings.
 	buildReleaseTags bool
 	// buildPanel embeds the in-app DevTools debug panel into nsgo build packages (-panel).

@@ -12,6 +12,8 @@ import (
 func TestTargetTestDiscoveryUsesProjectAndGoFlagTags(t *testing.T) {
 	p := &project{Dir: t.TempDir()}
 	p.Build.Tags = []string{"project", "shared"}
+	// nsgo test -tags adds its own (#4728).
+	p.testTags = []string{"fixture"}
 	calls := 0
 	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
 		if cmd.name != "go" || cmd.dir != p.Dir || !slices.Contains(cmd.env, "GOOS=android") ||
@@ -26,7 +28,7 @@ func TestTargetTestDiscoveryUsesProjectAndGoFlagTags(t *testing.T) {
 			}
 			return []byte("-tags=env,shared -mod=readonly\n"), nil
 		case 2:
-			want := []string{"list", "-tags", "env,shared,project,nsgotest", "-json", "."}
+			want := []string{"list", "-tags", "env,shared,project,fixture,nsgotest", "-json", "."}
 			if !slices.Equal(cmd.args, want) {
 				t.Fatalf("go list args = %q, want %q", cmd.args, want)
 			}
