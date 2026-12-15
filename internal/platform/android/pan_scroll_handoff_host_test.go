@@ -18,8 +18,8 @@ func TestEncodeBatchDefaultsAndItemPanScrollHandoffGated(t *testing.T) {
 	}
 
 	var stBatch, modernBatch writer
-	encodeBatchWith(&stBatch, batch, true, true, false, false, false, false, false, "", nil, nil, nil, nil)
-	encodeBatchWith(&modernBatch, batch, true, true, true, false, false, false, false, "", nil, nil, nil, nil)
+	encodeBatchWith(&stBatch, batch, true, true, false, false, false, false, false, nil, "", nil, nil, nil, nil)
+	encodeBatchWith(&modernBatch, batch, true, true, true, false, false, false, false, nil, "", nil, nil, nil, nil)
 
 	// Both defaults' ViewProps and ItemViewProps gain 1 byte when sendPanScrollHandoff is true.
 	if len(modernBatch.buf) != len(stBatch.buf)+2 {

@@ -275,6 +275,7 @@ type surface struct {
 	protocolVer         atomic.Uint32
 	protocolFeatures    atomic.Uint64
 	handshakeDone       atomic.Bool
+	eventIDs            atomic.Pointer[eventIDs]
 	nativeCheckpointCap atomic.Bool
 	textBatchCap        atomic.Bool
 	// frameWanted is set while the app waits for a display frame, from
@@ -692,7 +693,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				s.invalidateTextSurface(0)
 			}
 		case msgEvent:
-			from, ev, data, gen := readEventWithGeneration(&r)
+			from, ev, data, gen := readEvent(&r, s.eventIDs.Load())
 			if !s.fence.permits(from, ev.ID, gen) {
 				break
 			}
@@ -793,6 +794,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				s.protocolVer.Store(ver)
 			}
 			env, third, fourth := readEnvironmentCapabilities(&r)
+			s.eventIDs.Store(runtimeEventIDs(s.handshakeDone.Load(), r.buf))
 			fifth := readFifthCapabilities(&r)
 			env.InterfaceOrientation = readInterfaceOrientation(&r)
 			readAccessibilityFlags(&r, &env)
@@ -2206,7 +2208,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchWith(w, batch, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchWith(w, batch, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2757,10 +2759,10 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCh
 }
 
 func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatchWith(w, b, first, sendScrollTarget, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, lang, requests, nativeItems, shaderItems, canvasesMap)
+	encodeBatchWith(w, b, first, sendScrollTarget, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, nil, lang, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2842,7 +2844,7 @@ func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 				w.points(c.Inset)
 			}
 		case driver.ItemEvents:
-			w.u64(uint64(it.Events))
+			w.u64(ids.mask(it.Events))
 		case driver.ItemViewProps:
 			writeViewPropsCaps(w, it.ViewProps, sendScrollTarget, sendPanScrollHandoff)
 		case driver.ItemScrollConfig:

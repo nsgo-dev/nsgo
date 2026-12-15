@@ -1106,12 +1106,17 @@ func cookiesOfHeader(rawURL, header string) []driver.WebCookie {
 	return cookies
 }
 
-// readEvent reads a msgEvent as NsgoView.event writes it: the target surface, the event and its trailing payload string.
-func readEvent(r *reader) (uint32, driver.Event, string) {
+// readEvent reads a msgEvent as NsgoView.event writes it: the target surface,
+// the event, its payload string and the optional v2 attachment generation.
+func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) {
 	// The surface the event is for: 0 for the activity's view, else an overlay's.
 	from := r.u32()
+	kind := driver.EventKind(r.byte())
+	if ids != nil {
+		kind = ids[kind]
+	}
 	ev := driver.Event{
-		Kind:  driver.EventKind(r.byte()),
+		Kind:  kind,
 		ID:    driver.NodeID(r.u32()),
 		Count: r.u32(),
 		Point: driver.Point{X: r.points(), Y: r.points()},
@@ -1169,13 +1174,6 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 		// A canvas node action carries its node ID in data and optional progress flag in finished.
 		ev.CanvasNode, ev.HasValue, ev.Finished, data = data, ev.Finished, false, ""
 	}
-	return from, ev, data
-}
-
-// readEventWithGeneration reads a msgEvent like readEvent and, when present,
-// the trailing 64-bit attachment generation written by protocol v2 runtimes.
-func readEventWithGeneration(r *reader) (uint32, driver.Event, string, uint64) {
-	from, ev, data := readEvent(r)
 	var gen uint64
 	if len(r.buf) >= 8 {
 		gen = r.u64()

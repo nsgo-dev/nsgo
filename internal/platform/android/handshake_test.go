@@ -210,17 +210,16 @@ func TestHandshakeCompatibilityMatrix(t *testing.T) {
 // TestSurfaceGenerationFenceAndEventTagging verifies 64-bit generation fencing across
 // detach, view replacement, multi-surface isolation, and concurrent access under -race.
 func TestSurfaceGenerationFenceAndEventTagging(t *testing.T) {
-	// Verify readEventWithGeneration handles both untagged legacy events and tagged v2 events.
-	legacy := encodeErrorEvent(0, 7, "msg", 0, nil, "")
-	legacy = append(legacy, 0) // button byte
-	from, ev, _, gen := readEventWithGeneration(&reader{buf: legacy})
+	// Verify readEvent handles both untagged legacy events and tagged v2 events.
+	legacy := encodeTestEvent(0, byte(driver.EventError), 7, "msg", 0, nil, "")
+	from, ev, _, gen := readEvent(&reader{buf: legacy}, nil)
 	if from != 0 || ev.ID != 7 || gen != 0 {
 		t.Fatalf("legacy event decoded as from=%d id=%d gen=%d", from, ev.ID, gen)
 	}
 	var tagged writer
 	tagged.buf = append(tagged.buf, legacy...)
 	tagged.u64(0x1122334455667788)
-	from, ev, _, gen = readEventWithGeneration(&reader{buf: tagged.buf})
+	from, ev, _, gen = readEvent(&reader{buf: tagged.buf}, nil)
 	if from != 0 || ev.ID != 7 || gen != 0x1122334455667788 {
 		t.Fatalf("tagged event decoded as from=%d id=%d gen=%#x", from, ev.ID, gen)
 	}

@@ -113,7 +113,7 @@ func TestPermissionsJava(t *testing.T) {
 				t.Fatalf("roundtrip: %v", err)
 			}
 			r := reader{out}
-			from, ev, _ := readEvent(&r)
+			from, ev, _, _ := readEvent(&r, nil)
 			if len(r.buf) != 0 {
 				t.Errorf("%d bytes left unread", len(r.buf))
 			}

@@ -61,7 +61,7 @@ func TestReadBackProgressWireEvents(t *testing.T) {
 		w.floats(0, 0)
 		w.byte(0) // mods
 		w.byte(0) // button
-		from, ev, data := readEvent(&reader{buf: w.buf})
+		from, ev, data, _ := readEvent(&reader{buf: w.buf}, nil)
 		if from != 0 || data != "" {
 			t.Fatalf("unexpected surface=%d data=%q", from, data)
 		}
@@ -281,7 +281,7 @@ public final class BackProgressCheck {
 		}
 		fr := reader{buf: r.buf[:length]}
 		r.buf = r.buf[length:]
-		_, ev, _ := readEvent(&fr)
+		_, ev, _, _ := readEvent(&fr, nil)
 		got = append(got, ev)
 	}
 

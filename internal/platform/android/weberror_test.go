@@ -13,10 +13,10 @@ import (
 
 const androidWebErrorDomain = "android.webkit.WebViewClient"
 
-func encodeErrorEvent(surface uint32, id driver.NodeID, text string, index int32, nav *driver.WebNavigation, data string) []byte {
+func encodeTestEvent(surface uint32, code byte, id driver.NodeID, text string, index int32, nav *driver.WebNavigation, data string) []byte {
 	var w writer
 	w.u32(surface)
-	w.byte(byte(driver.EventError))
+	w.byte(code)
 	w.u32(uint32(id))
 	w.u32(0) // count
 	w.points(0)
@@ -46,6 +46,7 @@ func encodeErrorEvent(surface uint32, id driver.NodeID, text string, index int32
 	w.points(0)
 	w.points(0)
 	w.byte(0) // mods
+	w.byte(0) // button
 	return w.buf
 }
 
@@ -65,9 +66,9 @@ func TestReadEventWebErrorFailure(t *testing.T) {
 		{"ERROR_FILE_NOT_FOUND", "file:///missing.html", "net::ERR_FILE_NOT_FOUND", -14},
 		{"ERROR_UNSAFE_RESOURCE", "https://unsafe.invalid/", "net::ERR_BLOCKED_BY_CLIENT", -16},
 	} {
-		raw := encodeErrorEvent(0, 12, tc.msg, int32(tc.code), &driver.WebNavigation{URL: tc.url}, androidWebErrorDomain)
+		raw := encodeTestEvent(0, byte(driver.EventError), 12, tc.msg, int32(tc.code), &driver.WebNavigation{URL: tc.url}, androidWebErrorDomain)
 		r := reader{raw}
-		from, ev, data := readEvent(&r)
+		from, ev, data, _ := readEvent(&r, nil)
 		if len(r.buf) != 0 || from != 0 || data != "" {
 			t.Fatalf("%s: from=%d data=%q remaining=%d", tc.name, from, data, len(r.buf))
 		}
@@ -86,16 +87,16 @@ func TestReadEventWebErrorFailure(t *testing.T) {
 	// Refused navigation leaves Domain and Code empty (ev.Data == nil).
 	refusedURL := "https://evil.invalid/"
 	refusedMsg := driver.RefusedNavigation(refusedURL)
-	r := reader{encodeErrorEvent(0, 12, refusedMsg, 0, &driver.WebNavigation{URL: refusedURL}, "")}
-	_, ev, data := readEvent(&r)
+	r := reader{encodeTestEvent(0, byte(driver.EventError), 12, refusedMsg, 0, &driver.WebNavigation{URL: refusedURL}, "")}
+	_, ev, data, _ := readEvent(&r, nil)
 	if len(r.buf) != 0 || data != "" || ev.Data != nil || ev.Index != 0 || ev.Text != refusedMsg ||
 		ev.Navigation == nil || ev.Navigation.URL != refusedURL {
 		t.Errorf("refused navigation: ev=%+v data=%q left=%d", ev, data, len(r.buf))
 	}
 
 	// Non-web error (video alpha unsupported) preserves ev.Index and leaves ev.Data nil.
-	r = reader{encodeErrorEvent(0, 34, "alpha unsupported", driver.VideoErrorAlphaUnsupported, nil, "")}
-	_, ev, data = readEvent(&r)
+	r = reader{encodeTestEvent(0, byte(driver.EventError), 34, "alpha unsupported", driver.VideoErrorAlphaUnsupported, nil, "")}
+	_, ev, data, _ = readEvent(&r, nil)
 	if len(r.buf) != 0 || data != "" || ev.Data != nil || ev.Index != driver.VideoErrorAlphaUnsupported {
 		t.Errorf("video error: ev=%+v data=%q left=%d", ev, data, len(r.buf))
 	}
@@ -145,7 +146,7 @@ func TestWebNodeErrorsJava(t *testing.T) {
 	for i, w := range want {
 		frame := r.bytes()
 		fr := reader{frame}
-		from, ev, data := readEvent(&fr)
+		from, ev, data, _ := readEvent(&fr, nil)
 		if len(fr.buf) != 0 || from != 0 || data != "" {
 			t.Fatalf("event %d: from=%d data=%q left=%d", i, from, data, len(fr.buf))
 		}
@@ -191,7 +192,7 @@ func TestWebNodeRenderProcessGoneJava(t *testing.T) {
 	}
 	for i, w := range want {
 		fr := reader{r.bytes()}
-		_, ev, data := readEvent(&fr)
+		_, ev, data, _ := readEvent(&fr, nil)
 		f, ok := ev.Data.(*driver.WebFailure)
 		code := 0
 		if w.crashed {

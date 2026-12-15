@@ -91,7 +91,7 @@ func TestCanvasNodeWireAndActionDecode(t *testing.T) {
 	ew.byte(0) // mods
 	ew.byte(0) // button
 	er := reader{buf: ew.buf}
-	_, ev, trailing := readEvent(&er)
+	_, ev, trailing, _ := readEvent(&er, nil)
 	if ev.Kind != driver.EventAccessibilityAction || ev.ID != 9 || ev.Text != driver.ActionIncrement ||
 		ev.CanvasNode != "vol" || ev.Value != 60 || !ev.HasValue || ev.Finished || trailing != "" {
 		t.Fatalf("decoded event = %+v trailing=%q", ev, trailing)

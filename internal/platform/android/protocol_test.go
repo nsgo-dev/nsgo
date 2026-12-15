@@ -769,7 +769,7 @@ func TestReadEventLongPressIndex(t *testing.T) {
 	for _, want := range []int{-1, 0, 5, 14} {
 		raw := encodeEvent(0, driver.EventLongPress, 42, 1, driver.Point{X: 18, Y: 9}, driver.Point{X: 30, Y: 40}, int32(want), 4)
 		r := reader{raw}
-		from, ev, data := readEvent(&r)
+		from, ev, data, _ := readEvent(&r, nil)
 		if len(r.buf) != 0 || from != 0 || data != "" {
 			t.Fatalf("index %d: from=%d data=%q remaining=%d", want, from, data, len(r.buf))
 		}
@@ -963,7 +963,7 @@ func TestReadEventSelectionChange(t *testing.T) {
 	}
 	for _, tc := range cases {
 		r := reader{encode(tc.surface, tc.id, tc.text, tc.box)}
-		from, ev, data := readEvent(&r)
+		from, ev, data, _ := readEvent(&r, nil)
 		if len(r.buf) != 0 || from != tc.surface || data != "" {
 			t.Fatalf("%s: from=%d data=%q remaining=%d", tc.name, from, data, len(r.buf))
 		}
@@ -1099,7 +1099,7 @@ func TestReadEventMouse(t *testing.T) {
 	for _, tc := range cases {
 		raw := encode(tc.surface, tc.kind, tc.id, tc.pt, tc.page, tc.mods, byte(tc.button), true)
 		r := reader{raw}
-		from, ev, data := readEvent(&r)
+		from, ev, data, _ := readEvent(&r, nil)
 		if len(r.buf) != 0 || data != "" || from != tc.surface {
 			t.Fatalf("%s: from=%d data=%q left=%d", tc.name, from, data, len(r.buf))
 		}
@@ -1112,14 +1112,14 @@ func TestReadEventMouse(t *testing.T) {
 	// EventPan copies Page into PagePosition and ScreenPosition.
 	panRaw := encode(0, driver.EventPan, 19, driver.Point{X: 12, Y: -4}, driver.Point{X: 80, Y: 120}, 0, 0, true)
 	panReader := reader{panRaw}
-	_, panEv, _ := readEvent(&panReader)
+	_, panEv, _, _ := readEvent(&panReader, nil)
 	if panEv.PagePosition != (driver.Point{X: 80, Y: 120}) || panEv.ScreenPosition != panEv.PagePosition {
 		t.Errorf("pan event decoded %+v, want PagePosition and ScreenPosition {80 120}", panEv)
 	}
 	// Legacy payload without a trailing button byte decodes Button as MouseButtonNone.
 	legacy := encode(0, driver.EventMouseMove, 5, driver.Point{X: 2, Y: 3}, driver.Point{X: 2, Y: 3}, 1, 0, false)
 	r := reader{legacy}
-	_, ev, _ := readEvent(&r)
+	_, ev, _, _ := readEvent(&r, nil)
 	if ev.Button != driver.MouseButtonNone || !ev.Modifiers.Control || len(r.buf) != 0 {
 		t.Errorf("legacy event decoded %+v, left=%d", ev, len(r.buf))
 	}
@@ -1255,13 +1255,13 @@ func TestReadModalAndScreenInsetsEvents(t *testing.T) {
 	}
 	for _, kind := range []driver.EventKind{driver.EventModalShown, driver.EventModalDismissed} {
 		r := reader{encodeEvent(kind, 9, 0, 0, 0, 0)}
-		_, ev, _ := readEvent(&r)
+		_, ev, _, _ := readEvent(&r, nil)
 		if len(r.buf) != 0 || ev.Kind != kind || ev.ID != 9 {
 			t.Errorf("%v: decoded %+v (remaining %d)", kind, ev, len(r.buf))
 		}
 	}
 	r := reader{encodeEvent(driver.EventScreenInsets, 7, 88, 12, 34, 16)}
-	_, ev, _ := readEvent(&r)
+	_, ev, _, _ := readEvent(&r, nil)
 	want := driver.Edges{Top: 88, Right: 12, Bottom: 34, Left: 16}
 	if len(r.buf) != 0 || ev.Kind != driver.EventScreenInsets || ev.ID != 7 || ev.Insets != want ||
 		ev.Point != (driver.Point{}) || ev.Size != (driver.Size{}) {

@@ -183,7 +183,7 @@ func TestDecodeWheelEventCarriesDeltaAndMomentumVelocity(t *testing.T) {
 	w.points(0)                       // Position.Y
 	w.byte(5)                         // Modifiers: Control | Shift
 
-	from, ev, _ := readEvent(&reader{w.buf})
+	from, ev, _, _ := readEvent(&reader{w.buf}, nil)
 	if from != 0 || ev.Kind != driver.EventWheel {
 		t.Fatalf("readEvent = (from=%d, kind=%v)", from, ev.Kind)
 	}
