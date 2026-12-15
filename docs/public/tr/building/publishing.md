@@ -106,7 +106,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- Aynı kanal ve derleme numarasına sahip bir sürüm, akıştakinin yerini alır. Her kanal en yeni sürümünü, ya da `-keep N` kadarını, tutar ve eskilerini bırakır.
+- Aynı kanal ve derleme numarasına sahip bir sürüm, akıştakinin yerini alır. Her kanal en yeni sürümünü, ya da `-keep N` kadarını, tutar ve eskilerini bırakır. Kullanıcılara yalnızca en yenisi sunulur.
 - `-o` konumunda zaten bulunan bir akış temel alınır. Her manifest, sonucu da imzalayan `NSGO_UPDATES_KEY` içindeki bir anahtarla imzalanmış olmalıdır.
 - `MANIFEST=URL`, o manifestin nereden sunulduğunu belirtir; böylece paketleri akışın yanında değilse oradan indirilir.
 

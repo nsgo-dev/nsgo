@@ -10,7 +10,7 @@ import (
 
 // The manifest is written in a strict subset of YAML, which this file reads and writes without a YAML library, so the apps that verify a manifest link none:
 //
-//   - block mappings, whose keys are lowercase words, and block sequences, each level indented two spaces past its parent, a sequence's items by a "- " at the parent key's column plus two; a sequence's mapping item starts on its "- " line;
+//   - block mappings, whose keys are words of letters, digits, '_' and '-' starting with a letter (as validKey says), and block sequences, each level indented two spaces past its parent, a sequence's items by a "- " at the parent key's column plus two; a sequence's mapping item starts on its "- " line;
 //   - scalars on their key's line: plain decimal integers, plain strings that YAML reads as strings alone (a letter, then letters, digits and ._/+=-, never a word YAML reads as a boolean or null), double-quoted strings with the escapes \\, \", \n, \t and \uXXXX, and |- literal blocks indented two spaces past their key;
 //   - no comments, anchors, tags, flow collections, documents markers, tabs outside literal text, blank lines outside literal blocks, or carriage returns; every line ends with a line feed.
 //
@@ -124,7 +124,7 @@ func (p *parser) mapping(col, first, depth int) (*node, error) {
 		}
 		key, rest, ok := strings.Cut(line[at:], ":")
 		if !ok || !validKey(key) {
-			return nil, p.errorf("expected a key of lowercase letters, digits, '_' and '-'")
+			return nil, p.errorf("expected a key of letters, digits, '_' and '-' starting with a letter")
 		}
 		if n.get(key) != nil {
 			return nil, p.errorf("key %q repeats", key)
@@ -256,12 +256,13 @@ func (p *parser) scalar(text string) (*node, error) {
 	return n, nil
 }
 
+// validKey reports whether key may be a mapping's key: a letter, then letters, digits, '_' and '-', such as phased_rollout or a BCP 47 language tag like zh-Hans, never a word YAML reads as a boolean or null.
 func validKey(key string) bool {
-	if key == "" || key[0] < 'a' || key[0] > 'z' || specialWord(key) {
+	if key == "" || !(key[0] >= 'a' && key[0] <= 'z' || key[0] >= 'A' && key[0] <= 'Z') || specialWord(key) {
 		return false
 	}
 	for _, c := range []byte(key) {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
 			return false
 		}
 	}

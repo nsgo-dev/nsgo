@@ -107,7 +107,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- A release of the same channel and build replaces the feed's. Each channel keeps its newest release, or `-keep N`, and drops older ones.
+- A release of the same channel and build replaces the feed's. Each channel keeps its newest release, or its N newest with `-keep N`, and drops older ones. Users are offered only the newest.
 - A feed already at `-o` is the base. Every manifest must be signed by a key in `NSGO_UPDATES_KEY`, which signs the result.
 - `MANIFEST=URL` says where that manifest is served, so its packages download from there when they are not beside the feed.
 

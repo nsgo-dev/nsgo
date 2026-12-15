@@ -312,3 +312,17 @@ func TestMerge(t *testing.T) {
 		t.Errorf("feed changed to %q", builds(feed))
 	}
 }
+
+// A feed that keeps earlier releases of a channel, for the notes of the versions between an installation's and the newest (-keep N), still offers the newest alone.
+func TestSelectKeptReleases(t *testing.T) {
+	m := Manifest{Releases: Merge(nil, 3,
+		release("", "10", 0, "linux_x64"), release("", "11", 1, "linux_x64"), release("", "12", 2, "linux_x64"), release("", "9", 0, "linux_x64"))}
+	if len(m.Releases) != 3 || m.Releases[0].Build != "12" || m.Releases[2].Build != "10" {
+		t.Fatalf("kept %+v", m.Releases)
+	}
+	for _, running := range []string{"9", "10", "11"} {
+		if i := m.Select(Query{Target: "linux_x64", Build: running, Now: published.AddDate(0, 0, 3)}); i < 0 || m.Releases[i].Build != "12" {
+			t.Errorf("running %s: offered %d", running, i)
+		}
+	}
+}

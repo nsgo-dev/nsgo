@@ -74,13 +74,16 @@ var yamlSeeds = []string{
 	"a: 1\r\n",
 	"a: \"\u0085\"\n",
 	"x: |-\n  a\n\tb\n",
+	"zh-Hans: x\nA_b-1:\n  pt-BR: 2\n",
+	"No: 1\n",
+	"NULL: x\n",
 }
 
 func TestParsesAsYAMLDoes(t *testing.T) {
 	for _, seed := range yamlSeeds {
 		sameAsYAML(t, []byte(seed))
 	}
-	for _, bad := range []string{"k: yes\n", "k: 012\n", "k: 1.2\n", "k: a:b\n", "k: |-\n   leading\n", "a:\n- b\n", "a: \"x\" \n", "a: \"\\ud800\"\n", "\ufeffa: 1\n", "a: 1\r\n", "a: 1", "a: \"\u0085\"\n", "a: 1\na: 2\n", "a: 1\n\nb: 2\n", "# c\na: 1\n", "a: [1]\n", "a: &x 1\n", "a: !!str 1\n", "---\na: 1\n", "a:\n", "k: |-\n  a\n  \n  b\n"} {
+	for _, bad := range []string{"k: yes\n", "k: 012\n", "k: 1.2\n", "k: a:b\n", "k: |-\n   leading\n", "a:\n- b\n", "a: \"x\" \n", "a: \"\\ud800\"\n", "\ufeffa: 1\n", "a: 1\r\n", "a: 1", "a: \"\u0085\"\n", "a: 1\na: 2\n", "a: 1\n\nb: 2\n", "# c\na: 1\n", "a: [1]\n", "a: &x 1\n", "a: !!str 1\n", "---\na: 1\n", "a:\n", "k: |-\n  a\n  \n  b\n", "No: 1\n", "NULL: x\n", "1a: x\n", "_a: x\n"} {
 		if _, err := parseYAML([]byte(bad)); err == nil {
 			t.Errorf("parseYAML(%q) read it", bad)
 		}

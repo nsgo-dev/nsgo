@@ -106,7 +106,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- Una versión del mismo canal y número de compilación sustituye a la de la fuente. Cada canal conserva su versión más reciente, o `-keep N`, y descarta las anteriores.
+- Una versión del mismo canal y número de compilación sustituye a la de la fuente. Cada canal conserva su versión más reciente, o `-keep N`, y descarta las anteriores. A los usuarios solo se les ofrece la más reciente.
 - Una fuente que ya exista en `-o` es la base. Cada manifiesto debe estar firmado por una clave de `NSGO_UPDATES_KEY`, que firma el resultado.
 - `MANIFEST=URL` indica dónde se sirve ese manifiesto, para que sus paquetes se descarguen de allí cuando no están junto a la fuente.
 

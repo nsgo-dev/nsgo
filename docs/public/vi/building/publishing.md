@@ -106,7 +106,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- Bản phát hành cùng kênh và cùng số bản dựng sẽ thay bản trong nguồn. Mỗi kênh giữ bản mới nhất của nó, hoặc `-keep N` bản, và bỏ các bản cũ hơn.
+- Bản phát hành cùng kênh và cùng số bản dựng sẽ thay bản trong nguồn. Mỗi kênh giữ bản mới nhất của nó, hoặc `-keep N` bản, và bỏ các bản cũ hơn. Người dùng chỉ được đề xuất bản mới nhất.
 - Nguồn đã có tại `-o` là nền. Mọi manifest phải được ký bằng một khóa trong `NSGO_UPDATES_KEY`, khóa này cũng ký kết quả.
 - `MANIFEST=URL` cho biết manifest đó được phục vụ ở đâu, để các gói của nó được tải từ đó khi chúng không nằm cạnh nguồn.
 

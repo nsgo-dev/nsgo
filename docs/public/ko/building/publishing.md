@@ -106,7 +106,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- 채널과 빌드 번호가 같은 릴리스는 피드의 릴리스를 대체합니다. 각 채널은 최신 릴리스(`-keep N`이면 N개)를 남기고 오래된 것은 버립니다.
+- 채널과 빌드 번호가 같은 릴리스는 피드의 릴리스를 대체합니다. 각 채널은 최신 릴리스(`-keep N`이면 N개)를 남기고 오래된 것은 버립니다. 사용자에게는 최신 릴리스만 제공됩니다.
 - `-o`에 이미 있는 피드가 기반이 됩니다. 모든 매니페스트는 `NSGO_UPDATES_KEY`의 키로 서명되어 있어야 하며, 결과도 그 키로 서명됩니다.
 - `MANIFEST=URL`은 그 매니페스트가 제공되는 위치를 알려 주므로, 패키지가 피드 옆에 없으면 그곳에서 내려받습니다.
 

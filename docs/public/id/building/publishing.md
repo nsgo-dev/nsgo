@@ -106,7 +106,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- Rilis dengan kanal dan nomor build yang sama menggantikan rilis di feed. Setiap kanal menyimpan rilis terbarunya, atau `-keep N`, dan membuang yang lebih lama.
+- Rilis dengan kanal dan nomor build yang sama menggantikan rilis di feed. Setiap kanal menyimpan rilis terbarunya, atau `-keep N`, dan membuang yang lebih lama. Pengguna hanya ditawari rilis terbaru.
 - Feed yang sudah ada di `-o` menjadi dasarnya. Setiap manifes harus ditandatangani oleh kunci di `NSGO_UPDATES_KEY`, yang juga menandatangani hasilnya.
 - `MANIFEST=URL` menyatakan tempat manifes itu disajikan, sehingga paketnya diunduh dari sana bila tidak berada di samping feed.
 

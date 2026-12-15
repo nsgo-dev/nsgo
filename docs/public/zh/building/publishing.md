@@ -107,7 +107,7 @@ nsgo sign feed -o feed/nsgo-update.yaml \
   dist/releases/nsgo-update.yaml=https://example.com/downloads/1.3.0-beta.1/nsgo-update.yaml
 ```
 
-- 渠道和构建号都相同的版本会替换更新源里的那个。每个渠道保留最新的一个版本（`-keep N` 则保留 N 个），丢弃更旧的。
+- 渠道和构建号都相同的版本会替换更新源里的那个。每个渠道保留最新的一个版本（`-keep N` 则保留 N 个），丢弃更旧的。用户只会收到最新的那个。
 - `-o` 处已有的更新源作为基础。每个清单都必须由 `NSGO_UPDATES_KEY` 中的密钥签名，合并结果也用这些密钥签名。
 - `MANIFEST=URL` 指明该清单的发布地址；安装包不在更新源旁边时，就从那里下载。
 

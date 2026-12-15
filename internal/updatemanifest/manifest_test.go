@@ -420,3 +420,21 @@ func TestParseRejectsReleases(t *testing.T) {
 		t.Error("Marshal wrote no releases")
 	}
 }
+
+// Later fields of format 1, such as localized notes or a notes file, join as new keys at any level, which a reader of today ignores, mappings and lists included.
+func TestParseIgnoresUnknownKeys(t *testing.T) {
+	data := strings.Replace(sampleFeedYAML, "name: \"Hello World\"\n", "name: \"Hello World\"\nfuture:\n  - a: 1\n", 1)
+	data = strings.Replace(data, "    notes: |-\n      Fixes.", "    notes_localized:\n      zh-Hans: \"修复。\"\n      de:\n        url: notes-de.md\n        size: 10\n    notes: |-\n      Fixes.", 1)
+	data = strings.Replace(data, "          kind: setup\n", "          kind: setup\n          delta:\n            from: \"10\"\n", 1)
+	if data == sampleFeedYAML || !strings.Contains(data, "notes_localized") || !strings.Contains(data, "delta:") {
+		t.Fatal("the sample changed")
+	}
+	f, err := Parse([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Manifest, sampleFeed()) {
+		t.Errorf("read %+v", f.Manifest)
+	}
+	sameAsYAML(t, []byte(data))
+}
