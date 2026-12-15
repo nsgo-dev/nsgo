@@ -46,6 +46,45 @@ The floors are macOS 13.0, iOS 15.0, tvOS 17.0 and watchOS 26.0. Raise them with
 
 Files named `assets/IconWindows.png`, `assets/AppIconTV.*` and so on are picked up by default. `dev.icon` sets a separate icon for development builds.
 
+### Generating an icon from SVG
+
+Keep `assets/logo.svg` as the source and `icon.png: assets/Icon.png` as the build input. Add `//go:generate go run ./cmd/genicon` on its own line in the app's `main.go`, then save this as `cmd/genicon/main.go`:
+
+```go
+package main
+
+import (
+	"errors"
+	"image/png"
+	"log"
+	"os"
+
+	"github.com/nsgo-dev/nsgo/image/svg"
+)
+
+func main() {
+	src, err := os.ReadFile("assets/logo.svg")
+	if err != nil {
+		log.Fatal(err)
+	}
+	icon, err := svg.Rasterize(src, 1024, 1024)
+	if err != nil {
+		log.Fatal(err)
+	}
+	f, err := os.Create("assets/Icon.png")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := errors.Join(png.Encode(f, icon), f.Close()); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+Run `go generate .` from the app directory before `go tool nsgo build`, including in CI. Commit the SVG and generator and ignore `assets/Icon.png`. The build still takes a PNG, not an SVG, and makes the target sizes and the full-bleed iOS icon as usual.
+
+Use a square `viewBox` for a square logo. `svg.Rasterize` fits it by `preserveAspectRatio` (centered by default), with transparent margins and black for `currentColor` unless the SVG sets `color`. It reads paths, basic shapes, groups, local references, transforms, solid strokes, gradients, markers, user-space clips and simple CSS selectors. Convert text and dashed strokes to paths. Unsupported features such as images, masks, patterns, filters and animation return errors. The limit is 16 MiB of SVG after decompression, 8192 pixels per side and 16,777,216 pixels in all.
+
 ## Launch screen
 
 A background, a centered PNG, or both, on iOS, Android 12+ and the web:

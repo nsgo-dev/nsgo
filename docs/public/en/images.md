@@ -23,6 +23,7 @@ core.Image{
 - Give the image a size, or a size in its source: without one it is 0 by 0.
 - GIF, WebP and APNG animations play by default; set `Still: true` to decode only the first frame without playing frame animations. SVGs stay sharp at any size.
 - `core.RasterizeSVG` draws an SVG document into premultiplied RGBA pixels at a fixed size (up to 8192 per side and 16 Mi pixels total, omitting `<text>`), fitted according to its `preserveAspectRatio`, in plain Go off the main thread, for `core.ImageSource.Pixels` to show.
+- For [generating a PNG app icon](building/configuration.md#generating-an-icon-from-svg), `image/svg.Rasterize` takes SVG bytes and reports unsupported features such as `<text>` instead of leaving them out.
 
 ## Resources
 

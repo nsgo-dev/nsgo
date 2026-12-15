@@ -44,13 +44,24 @@ const (
 var errSVGTooComplex = errors.New("svg: too complex to draw")
 
 func parseSVGVector(data []byte) (*svgVector, error) {
-	root, err := parseSVGTree(data)
+	return readSVGVector(data, nil)
+}
+
+// Only asset generators need to reject unsupported features. Keep their
+// validation out of binaries that just display SVGs.
+func readSVGVector(data []byte, check func(*svgParser, *svgNode) error) (*svgVector, error) {
+	root, err := parseSVGTree(data, check != nil)
 	if err != nil {
 		return nil, err
 	}
 	v := &svgVector{}
 	p := &svgParser{ids: map[string]*svgNode{}}
 	p.index(root, nil)
+	if check != nil {
+		if err := check(p, root); err != nil {
+			return nil, err
+		}
+	}
 	if err := p.root(root, v); err != nil {
 		return nil, err
 	}
@@ -120,26 +131,36 @@ type svgNode struct {
 
 // parseSVGTree reads the document's elements, with each element's style
 // sheet rules and style attribute folded into its attributes.
-func parseSVGTree(data []byte) (*svgNode, error) {
+func parseSVGTree(data []byte, strict bool) (*svgNode, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	// Exporters declare entities (Illustrator's xmlns="&ns_svg;") and
-	// encodings Go does not read. Entities stay as written, never expanded,
-	// and documents in other encodings read as their ASCII.
-	dec.Strict = false
-	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	if !strict {
+		// Exporters declare entities (Illustrator's xmlns="&ns_svg;") and
+		// encodings Go does not read. Entities stay as written, never expanded,
+		// and documents in other encodings read as their ASCII.
+		dec.Strict = false
+		dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	}
 	var root *svgNode
 	var stack []*svgNode
 	var sheets []string
-	for root == nil || len(stack) > 0 {
+	for strict || root == nil || len(stack) > 0 {
 		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) && root == nil {
-			return nil, errors.New("svg: no svg element")
+		if errors.Is(err, io.EOF) {
+			if root == nil {
+				return nil, errors.New("svg: no svg element")
+			}
+			if len(stack) == 0 {
+				break
+			}
 		}
 		if err != nil {
 			return nil, fmt.Errorf("svg: %w", err)
 		}
 		switch tok := tok.(type) {
 		case xml.StartElement:
+			if root != nil && len(stack) == 0 {
+				return nil, errors.New("svg: multiple root elements")
+			}
 			n := &svgNode{name: tok.Name.Local, attrs: svgAttrs(tok)}
 			if space := tok.Name.Space; space != "" && space != "http://www.w3.org/2000/svg" && !strings.HasPrefix(space, "&") {
 				n.name = ""
@@ -163,7 +184,14 @@ func parseSVGTree(data []byte) (*svgNode, error) {
 				sheets = append(sheets, n.text)
 			}
 			stack = stack[:len(stack)-1]
+		case xml.ProcInst:
+			if strict && tok.Target == "xml-stylesheet" {
+				return nil, errors.New("svg: unsupported external stylesheet")
+			}
 		case xml.CharData:
+			if strict && len(stack) == 0 && len(bytes.TrimSpace(bytes.TrimPrefix(tok, []byte("\xef\xbb\xbf")))) != 0 {
+				return nil, errors.New("svg: text outside the root element")
+			}
 			if len(stack) > 0 {
 				top := stack[len(stack)-1]
 				switch top.name {
@@ -177,7 +205,10 @@ func parseSVGTree(data []byte) (*svgNode, error) {
 			}
 		}
 	}
-	rules := parseCSSRules(sheets)
+	rules, err := parseCSSRules(sheets, strict)
+	if err != nil {
+		return nil, err
+	}
 	var style func(n *svgNode)
 	style = func(n *svgNode) {
 		if n.isText {

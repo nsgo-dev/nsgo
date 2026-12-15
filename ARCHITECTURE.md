@@ -30,6 +30,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `base/internal/*` | `nsh-base`'s `syntax`, `window` | What `base`'s packages share: highlighting, the rows a virtualized view makes, part styles and sheets |
 | `i18n`, `*/locales`, `internal/cldr` | — | The language the app shows, and what the code `nsgo` writes from a package's catalogs runs on, formatting by CLDR's data; `base`'s own catalogs ([languages](docs/architecture/languages.md)) |
 | `icons/lucide`, `tools/lucidegen` | — (NSH loads SVG as images) | The bundled Lucide pack, an accessor per icon, and its generator ([icons](docs/architecture/icons.md)) |
+| `image/svg` | `nsh_core::svg` | Rasterizing static SVG bytes into RGBA pixels for asset generators ([icons](docs/architecture/icons.md#generating-assets)) |
 | `audio` | `nsh`'s `Sound` and `AudioPlayer` | Overlapping, panned short sounds and streaming players on macOS, iOS, Windows, Linux, Android and the web, with shared state in `core` ([audio playback](docs/architecture/audio.md)) |
 | `audio/stream` | — | Optional native audio input for authenticated HTTP media and application-owned seekable readers ([streamed sources](docs/architecture/audio.md#streamed-sources)) |
 | `audio/sequence` | — | Continuous stereo PCM across prepared tracks, on one output's frame clock, with bounded lookahead and a WAV reader ([PCM sequences](docs/architecture/audio.md#pcm-sequences)) |

@@ -28,6 +28,10 @@ Parsing reads the document into a tree first, so references may point forward, t
 - Unknown elements are skipped, an unread paint keeps the inherited one, and a reference to no gradient paints its fallback, or nothing.
 - Nesting deeper than 256 elements fails, and so does a document whose `use` elements and markers draw over 262,144 (2^18) elements or that records over two million operations; neither a `use` nor a marker draws an element it is inside of.
 
+## Generating assets
+
+`image/svg.Rasterize` takes bytes and exact pixel dimensions, so a [Go generator](../public/en/building/configuration.md#generating-an-icon-from-svg) needs neither `core` nor a platform backend. It shares `internal/platform/svgdecode`'s pure-Go player, size limits and work budget with `core.RasterizeSVG`. Unlike that function, which accepts an already parsed drawing, the generator can report unsupported features before parsing drops them. `driver.DrawSVGAsset` checks the XML, the CSS rules and the indexed tree with styles applied, then records the same vector operations on every target. The asset path rejects text and dashed strokes because the player cannot paint them; `core.ParseSVG` and images still read documents permissively.
+
 ## Icon element
 
 `core.Icon` mounts as a `KindCanvas` view, so no backend knows about icons. It takes the text color of its ancestors and, without a style size, is as high as the inherited font size, as wide as the SVG's aspect ratio makes it. `Measure` sizes it like an image, and `SVG.Draw` fits it into the result.
@@ -64,4 +68,4 @@ The pack keeps Lucide's ISC license and Feather's MIT notice in `icons/lucide/LI
 
 ## Verification
 
-`go test ./internal/driver -run SVG` covers the parser, the path grammar and fitting; `go test ./internal/platform/imagedecode` checks rasterized SVG pixels, decoded frames and the bounds. `go test ./icons/lucide` parses every icon, checks its size and that accessors share their document.
+`go tool nsgo test -run SVG ./internal/driver` covers the parser, the path grammar and fitting; `go tool nsgo test ./internal/platform/imagedecode` checks rasterized SVG pixels, decoded frames and the bounds. `go tool nsgo test ./image/svg` checks generated icon pixels at packaging sizes, PNG encoding and asset errors. `go tool nsgo test ./icons/lucide` parses every icon, checks its size and that accessors share their document.

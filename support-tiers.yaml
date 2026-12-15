@@ -380,6 +380,7 @@ features:
       - desktop/locales
       - i18n
       - icons/lucide
+      - image/svg
       - mobile
       - mobile/locales
       - nsgotest

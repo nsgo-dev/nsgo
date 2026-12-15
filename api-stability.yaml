@@ -45,6 +45,7 @@ packages:
   gpu/headless: experimental
   i18n: stable
   icons/lucide: stable
+  image/svg: stable
   keyboard: experimental
   microphone: stable
   miniprogram: experimental

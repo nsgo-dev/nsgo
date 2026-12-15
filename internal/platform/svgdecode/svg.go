@@ -186,11 +186,29 @@ func Rasterize(s *driver.SVG, width, height int, color driver.Color) (pix []byte
 	if s == nil {
 		return nil, errors.New("imagedecode: nil SVG")
 	}
+	return rasterizeVector(width, height, func(d *driver.Drawing, box driver.Size) error {
+		return s.DrawVector(d, box, color)
+	})
+}
+
+// RasterizeAsset draws a self-contained SVG at an exact size, reporting
+// unsupported features instead of silently dropping parts of the asset.
+func RasterizeAsset(data []byte, width, height int) ([]byte, error) {
+	return rasterizeVector(width, height, func(d *driver.Drawing, box driver.Size) error {
+		doc, err := svgDocument(data)
+		if err != nil {
+			return err
+		}
+		return driver.DrawSVGAsset(doc, d, box)
+	})
+}
+
+func rasterizeVector(width, height int, draw func(*driver.Drawing, driver.Size) error) (pix []byte, err error) {
 	if width <= 0 || height <= 0 {
-		return nil, errors.New("imagedecode: invalid SVG raster size")
+		return nil, fmt.Errorf("imagedecode: invalid SVG raster size %d×%d: both dimensions must be positive", width, height)
 	}
 	if width > MaxSide || height > MaxSide || width*height > MaxPixels {
-		return nil, fmt.Errorf("%w: %d×%d pixels", ErrTooLarge, width, height)
+		return nil, fmt.Errorf("%w: %d×%d pixels (maximum %d per side and %d total)", ErrTooLarge, width, height, MaxSide, MaxPixels)
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -199,7 +217,7 @@ func Rasterize(s *driver.SVG, width, height int, color driver.Color) (pix []byte
 		}
 	}()
 	d := &driver.Drawing{}
-	if err := s.DrawVector(d, driver.Size{Width: driver.Points(width), Height: driver.Points(height)}, color); err != nil {
+	if err := draw(d, driver.Size{Width: driver.Points(width), Height: driver.Points(height)}); err != nil {
 		return nil, err
 	}
 	return rasterize(d, width, height)

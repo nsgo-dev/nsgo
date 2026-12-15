@@ -82,7 +82,7 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 
 ## After NSH 0.9.0
 
-NSH's `main` had 643 commits past 0.9.0 (`4639cf88`, 2026-12-14). These are not planned until a release ships them: list overscan with `onPrefetch` (#5276, #5990), UI Automation's Text pattern on Windows (#5999, #6026), `keymap.keystrokesFor` (#5439), an app's own text size (#5678), find and replace in the rich editor (#3786), `isComposing` on key events (#5104), `nsh check --format json` (#5255), and `android.extractNativeLibs` (#5822). An SVG app icon, NSGo's [#4242](https://github.com/nsgo-dev/nsgo/issues/4242), waits on NSH's open #5609.
+NSH's `main` had 643 commits past 0.9.0 (`4639cf88`, 2026-12-14). These are not planned until a release ships them: list overscan with `onPrefetch` (#5276, #5990), UI Automation's Text pattern on Windows (#5999, #6026), `keymap.keystrokesFor` (#5439), an app's own text size (#5678), find and replace in the rich editor (#3786), `isComposing` on key events (#5104), `nsh check --format json` (#5255), and `android.extractNativeLibs` (#5822). Taking an SVG app icon directly in `nsgo.yaml` waits on NSH's open #5609; apps can [generate the PNG from SVG](public/en/building/configuration.md#generating-an-icon-from-svg) with `image/svg` ([#4242](https://github.com/nsgo-dev/nsgo/issues/4242)).
 
 ## Now Playing
 

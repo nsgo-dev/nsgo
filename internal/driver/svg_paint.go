@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -442,7 +443,7 @@ type cssRule struct {
 // parseCSSRules reads the rules of style sheets that ParseSVG applies:
 // those with simple selectors. Rules with combinators, attribute selectors
 // or pseudo-classes, and at-rules, are skipped.
-func parseCSSRules(sheets []string) []cssRule {
+func parseCSSRules(sheets []string, strict bool) ([]cssRule, error) {
 	var rules []cssRule
 	for _, sheet := range sheets {
 		s := sheet
@@ -471,6 +472,9 @@ func parseCSSRules(sheets []string) []cssRule {
 				break
 			}
 			if s[0] == '@' {
+				if strict {
+					return nil, fmt.Errorf("svg: unsupported CSS at-rule %.40q", s)
+				}
 				s = skipCSSAtRule(s)
 				continue
 			}
@@ -482,17 +486,23 @@ func parseCSSRules(sheets []string) []cssRule {
 			if end < 0 {
 				break
 			}
-			decls := parseCSSDeclarations(s[open+1 : open+end])
+			body := s[open+1 : open+end]
+			if strict && strings.Contains(body, "!important") {
+				return nil, fmt.Errorf("svg: unsupported CSS !important")
+			}
+			decls := parseCSSDeclarations(body)
 			for sel := range strings.SplitSeq(s[:open], ",") {
 				if r, ok := parseCSSSelector(strings.TrimSpace(sel)); ok {
 					r.decls = decls
 					rules = append(rules, r)
+				} else if strict {
+					return nil, fmt.Errorf("svg: unsupported CSS selector %.80q", sel)
 				}
 			}
 			s = s[open+end+1:]
 		}
 	}
-	return rules
+	return rules, nil
 }
 
 // skipCSSAtRule returns what follows the at-rule s starts with.

@@ -41,7 +41,7 @@ Every public library package in [`api-stability.yaml`](../../api-stability.yaml)
 
 | Feature area | Tier | Release gate | API stability | Module boundary | Owned public packages / scope |
 | --- | --- | --- | --- | --- | --- |
-| `core_engine` | **Tier 1** | Blocking | `stable` | `core-repo` | `.`, `core`, `apple`, `desktop`, `desktop/locales`, `mobile`, `mobile/locales`, `web`, `i18n`, `icons/lucide`, `nsgotest` (+ engine, layout, 2D shaders, Canvas, Video, WebView) |
+| `core_engine` | **Tier 1** | Blocking | `stable` | `core-repo` | `.`, `core`, `apple`, `desktop`, `desktop/locales`, `mobile`, `mobile/locales`, `web`, `i18n`, `icons/lucide`, `image/svg`, `nsgotest` (+ engine, layout, 2D shaders, Canvas, Video, WebView) |
 | `base_and_ui_components` | **Tier 1** | Blocking | `stable` | `core-repo` | `base`, `base/locales`, `base/datatable`, `base/dock`, `base/dragdrop`, `base/plot`, `base/toast`, `base/textview`, `base/textview/highlight`, `base/textview/locales`, `ui`, `ui/chat`, `ui/chat/locales`, `ui/filepicker` |
 | `toolchain_and_packaging` | **Tier 1** | Blocking | `stable` | `core-repo` | `project`, `targets`, `toolplugin` (+ `cmd/nsgo` build/dev/check/test, installers, signing) |
 | `editors_and_workspace_views` | **Tier 2** | Non-blocking | `stable` | `extraction-candidate` | `base/editor`, `ui/editor`, `base/diff`, `ui/diff`, `base/richeditor`, `ui/richeditor`, `base/terminal`, `base/terminal/locales`, `ui/terminal`, `base/camera`, `base/flow`, `ui/flow`, `base/commitgraph`, `ui/commitgraph` |

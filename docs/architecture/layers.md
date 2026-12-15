@@ -52,6 +52,7 @@ nsgo
 │   ├── updater                          Updating the app the platform's way
 │   │   └── locales                      Its alerts' words
 │   ├── icons/lucide                     The bundled icons
+│   ├── image/svg                        Static SVG assets to RGBA, through internal/platform/svgdecode
 │   └── i18n                             The language the app shows
 │       ├── internal/cldr                Dates and pseudo locales by CLDR's data
 │       └── internal/icumsg              ICU MessageFormat parser and placeholder checks shared with cmd/nsgo
@@ -74,7 +75,7 @@ nsgo
 │   │   ├── pcmoutput                    Shared pull-based PCM output loop and timing
 │   │   ├── webpcm                       Shared Web Audio PCM output state of the web and mini games
 │   │   ├── webstorage                   Shared Web Storage (localStorage) backend of the web and HarmonyOS fallback
-│   │   ├── imagedecode, imageload       Shared images
+│   │   ├── imagedecode, imageload, svgdecode  Shared images and SVG rasterizer
 │   │   ├── canvasmesh                   Shared triangle-mesh rasterizer of canvases without textured vertices
 │   │   ├── menutext, menuspeech         Shared menu labels and the Speech menu's read of a focused page
 │   │   ├── caption                      Shared caption buttons of Windows’ and Linux’s hidden title bars
@@ -247,7 +248,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `ScopeCleanup`, which `core` sets, registers a cleanup on a scope's running owner, as `Scope.Cleanup` does, and returns what takes it off again, so a `gpu` resource's `Close` leaves nothing on the scope it was created under.
 - `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine.
 
-Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `internal/icumsg`, `mobile`, `web`, `audio`, `devtools`, `devtools/locales`, `desktop`, `icons`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/colorspace`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
+Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `internal/icumsg`, `mobile`, `web`, `audio`, `devtools`, `devtools/locales`, `desktop`, `icons`, `image/svg`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/colorspace`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
 
 ## Backends
 
