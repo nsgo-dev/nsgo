@@ -106,6 +106,7 @@ type view struct {
 	lastInputScrollMax  driver.Points
 	lastInputApplied    uint32
 	inputScrollReported bool
+	imagePending        bool // the image waits for its first layout to decode
 
 	// An image view's configuration, source and placeholder.
 	image               *driver.ImageConfig
