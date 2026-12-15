@@ -25,6 +25,22 @@ func TestUpdaterStateReportsAreTrackedAcrossScopes(t *testing.T) {
 	}
 }
 
+func TestUpdaterReportsKeepTheOriginFoundAtLaunch(t *testing.T) {
+	origin := UpdaterOrigin{Kind: UpdaterOriginPackage, Manager: "dpkg", Package: "hello", Path: "/opt/hello/hello"}
+	root := NewRoot(RootOptions{Updater: UpdaterState{Managed: UpdaterStore, Store: "dpkg", Origin: origin}})
+	defer root.Dispose()
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &driver.UpdaterState{Managed: driver.UpdateManagedStore, Store: "dpkg", LastCheck: time.Unix(5, 0)}})
+	if got := UpdaterStatus(root); got.Origin != origin || got.LastCheck.Unix() != 5 {
+		t.Fatalf("a report without an origin left %+v", got)
+	}
+	other := UpdaterOrigin{Kind: UpdaterOriginAppImage, Path: "/home/u/Hello.AppImage", Writable: true}
+	tree.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &driver.UpdaterState{Managed: driver.UpdateManagedSelf, Origin: other}})
+	if got := UpdaterStatus(root).Origin; got != other {
+		t.Fatalf("a report naming an origin left %+v", got)
+	}
+}
+
 func TestClearUpdaterAvailablePreservesProgressAndNotifiesSubscribers(t *testing.T) {
 	root := NewRoot(RootOptions{Updater: UpdaterState{
 		Managed:   UpdaterSelf,

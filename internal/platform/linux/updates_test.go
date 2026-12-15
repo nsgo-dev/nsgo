@@ -36,66 +36,44 @@ func fakeCommand(t *testing.T, dir, name, script string) {
 	}
 }
 
-func TestSelfUpdatableAsksThePackageManagerThatOwnsTheApp(t *testing.T) {
+func TestResolveUpdatesFindsWhereTheCopyCameFrom(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	direct := updates.Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key"}
+	bin := t.TempDir()
+	// dpkg owns the running executable, without NSGo's marker.
+	fakeCommand(t, bin, "dpkg-query", `[ "$1" = --search ] && printf 'hello: %s\n' "$2"; exit 0`)
+	t.Setenv("PATH", bin)
 	t.Setenv("APPIMAGE", "")
 	t.Setenv("APPDIR", "")
-	escaped := strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(exe)
-	bin := t.TempDir()
-	// dpkg owns the running executable; pacman owns nothing.
-	fakeCommand(t, bin, "dpkg-query", `[ "$1" = --search ] && [ "$2" = '`+escaped+`' ]`)
-	fakeCommand(t, bin, "pacman", "exit 1")
-	t.Setenv("PATH", bin)
-	ctx := context.Background()
-	for download, want := range map[string]bool{
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb":         true,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.gz":  false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.zst": false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.AppImage":    false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.tar.gz":      false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb?x=1.zip": true,
-	} {
-		if got := selfUpdatable(ctx, download); got != want {
-			t.Errorf("selfUpdatable(%q) = %v, want %v", download, got, want)
-		}
+	var asked []driver.UpdateOrigin
+	decide := func(o driver.UpdateOrigin) driver.UpdateAction {
+		asked = append(asked, o)
+		return driver.UpdateActionNone
 	}
-	// Arch install: pacman owns the running executable; dpkg owns nothing.
-	fakeCommand(t, bin, "dpkg-query", "exit 1")
-	fakeCommand(t, bin, "pacman", `[ "$1" = --query ] && [ "$2" = --owns ] && [ "$3" = '`+exe+`' ]`)
-	for download, want := range map[string]bool{
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb":         false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.gz":  true,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.zst": true,
-		"https://example.com/v1.2/hello-1.2-linux-x64.AppImage":    false,
-	} {
-		if got := selfUpdatable(ctx, download); got != want {
-			t.Errorf("arch selfUpdatable(%q) = %v, want %v", download, got, want)
-		}
+	c := ResolveUpdates(direct, decide)
+	want := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Path: exe, Writable: c.Origin.Writable}
+	if len(asked) != 1 || asked[0] != want || c.Origin != want || c.Store != "dpkg" {
+		t.Fatalf("asked %+v, resolved %+v", asked, c)
 	}
-	// AppImage install: exe lives inside APPDIR and APPIMAGE names the image.
+	// The AppImage the app runs from.
 	image := filepath.Join(t.TempDir(), "hello.AppImage")
 	t.Setenv("APPIMAGE", image)
 	t.Setenv("APPDIR", filepath.Dir(exe))
-	for download, want := range map[string]bool{
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb":        false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.gz": false,
-		"https://example.com/v1.2/hello-1.2-linux-x64.AppImage":   true,
-		"https://example.com/v1.2/hello-1.2-linux-x64.tar.gz":     false,
-	} {
-		if got := selfUpdatable(ctx, download); got != want {
-			t.Errorf("appimage selfUpdatable(%q) = %v, want %v", download, got, want)
-		}
+	c = ResolveUpdates(direct, func(o driver.UpdateOrigin) driver.UpdateAction { return driver.UpdateActionReplace })
+	if c.Origin.Kind != driver.UpdateOriginAppImage || c.Origin.Path != image || !c.Origin.Writable || c.Action != driver.UpdateActionReplace {
+		t.Fatalf("AppImage resolved %+v", c)
 	}
-	// A system without dpkg or pacman installs neither package.
-	t.Setenv("APPIMAGE", "")
-	t.Setenv("APPDIR", "")
-	t.Setenv("PATH", t.TempDir())
-	if selfUpdatable(ctx, "https://example.com/hello-1.2-linux-x64.deb") {
-		t.Error("a Debian package is installable without dpkg")
-	}
+}
+
+// useConfig has the backend update as an app whose policy chose action for origin.
+func useConfig(t *testing.T, version string, origin driver.UpdateOrigin, action driver.UpdateAction) {
+	t.Helper()
+	old := updateConfig
+	updateConfig = updates.Config{App: "Hello", ID: "com.example.hello", Version: version, Origin: origin, Action: action}
+	t.Cleanup(func() { updateConfig = old })
 }
 
 func debArchForRuntime() string {
@@ -387,18 +365,16 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldCfg := updateConfig
-	updateConfig = updates.Config{App: "Hello", ID: "com.example.hello", Version: "2.0.0"}
-	t.Cleanup(func() { updateConfig = oldCfg })
-
-	bin := t.TempDir()
-	fakeCommand(t, bin, "dpkg-query", `printf 'hello: %s\n' '`+exe+`'`)
-	fakeCommand(t, bin, "pacman", `printf '%s is owned by hello 2.0.0-1\n' '`+exe+`'`)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	deb := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Direct: true, Path: exe}
+	useConfig(t, "2.0.0", deb, driver.UpdateActionPackage)
 
 	// Signed older .deb advertised as 999.0.0 in unsigned XML is rejected.
 	t.Setenv("APPIMAGE", "")
 	t.Setenv("APPDIR", "")
+	newDeb := buildLinuxTestDeb(t, "hello", "3.0.0", debArchForRuntime())
+	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err != nil {
+		t.Fatalf("a newer signed .deb was refused: %v", err)
+	}
 	oldDeb := buildLinuxTestDeb(t, "hello", "1.5.0", debArchForRuntime())
 	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.deb", "999.0.0", oldDeb); err == nil {
 		t.Fatal("validly signed older .deb was accepted")
@@ -408,7 +384,15 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 		t.Fatal("validly signed mismatched .deb package was accepted")
 	}
 
+	// A copy the policy left to dpkg downloads no package.
+	deb.Direct = false
+	useConfig(t, "2.0.0", deb, driver.UpdateActionNone)
+	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-3.0.0.deb", "3.0.0", newDeb); err == nil {
+		t.Fatal("a copy left to dpkg downloaded its package")
+	}
+
 	// Signed older .pkg.tar.gz advertised as 999.0.0 is rejected.
+	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "pacman", Package: "hello", Direct: true, Path: exe}, driver.UpdateActionPackage)
 	oldArch := buildLinuxTestArchGz(t, "hello", "1.5.0-1", archNameForRuntime())
 	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.pkg.tar.gz", "999.0.0", oldArch); err == nil {
 		t.Fatal("validly signed older .pkg.tar.gz was accepted")
@@ -425,6 +409,7 @@ func TestLinuxDownloadRejectsSignedDowngradesAndSwappedPackages(t *testing.T) {
 	}
 	t.Setenv("APPIMAGE", target)
 	t.Setenv("APPDIR", filepath.Dir(exe))
+	useConfig(t, "2.0.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target, Writable: true}, driver.UpdateActionReplace)
 	oldImg := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "1.5.0")
 	if _, err := downloadSignedLinuxFixture(t, "https://example.com/hello-999.0.0.AppImage", "999.0.0", oldImg); err == nil {
 		t.Fatal("validly signed older .AppImage was accepted")
@@ -440,9 +425,9 @@ func TestInstallUpdateRunsHardenedPkexecFailsClosedOnSwapAndReplacesAppImage(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldCfg := updateConfig
-	updateConfig = updates.Config{App: "Hello", ID: "com.example.hello", Version: "1.1.0"}
-	t.Cleanup(func() { updateConfig = oldCfg })
+	debOrigin := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Direct: true, Path: exe}
+	archOrigin := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "pacman", Package: "hello", Direct: true, Path: exe}
+	useConfig(t, "1.1.0", debOrigin, driver.UpdateActionPackage)
 
 	bin, logDir := t.TempDir(), t.TempDir()
 	mgrLog := filepath.Join(logDir, "mgr.log")
@@ -483,6 +468,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	}
 
 	// Verified .pkg.tar.gz installs via hardened pkexec staging copy.
+	useConfig(t, "1.1.0", archOrigin, driver.UpdateActionPackage)
 	archBytes := buildLinuxTestArchGz(t, "hello", "1.2.0-1", archNameForRuntime())
 	archPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.pkg.tar.gz", "1.2.0", archBytes)
 	if err != nil {
@@ -498,10 +484,34 @@ echo "pacman $@" >> '`+mgrLog+`'
 		t.Fatalf("expected isolated root-staged installs, got:\n%s", gotLog)
 	}
 
-	// TOCTOU swap during polkit authentication: fake pkexec mutates staged file right before exec "$@".
+	// A copy the policy left to its package manager, or to its page, never runs pkexec, even for a verified package handed to updater.Install.
 	if err := os.Remove(mgrLog); err != nil {
 		t.Fatal(err)
 	}
+	pkexecLog := filepath.Join(logDir, "pkexec.log")
+	fakeCommand(t, bin, "pkexec", `echo "pkexec $@" >> '`+pkexecLog+`'; exec "$@"`)
+	for _, action := range []driver.UpdateAction{driver.UpdateActionNone, driver.UpdateActionPage} {
+		useConfig(t, "1.1.0", debOrigin, driver.UpdateActionPackage)
+		unmarked, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
+		if err != nil {
+			t.Fatalf("download verified deb: %v", err)
+		}
+		origin := debOrigin
+		origin.Direct = false
+		useConfig(t, "1.1.0", origin, action)
+		if err := install(unmarked); err == nil {
+			t.Fatalf("action %v installed a package", action)
+		}
+	}
+	for _, log := range []string{pkexecLog, mgrLog} {
+		if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("an unchosen package reached %s", filepath.Base(log))
+		}
+	}
+	fakeCommand(t, bin, "pkexec", `exec "$@"`)
+	useConfig(t, "1.1.0", debOrigin, driver.UpdateActionPackage)
+
+	// TOCTOU swap during polkit authentication: fake pkexec mutates staged file right before exec "$@".
 	swappedDebPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.deb", "1.2.0", debBytes)
 	if err != nil {
 		t.Fatalf("download deb for swap test: %v", err)
@@ -531,6 +541,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	}
 	t.Setenv("APPIMAGE", target)
 	t.Setenv("APPDIR", filepath.Dir(exe))
+	useConfig(t, "1.1.0", driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: target, Writable: true}, driver.UpdateActionReplace)
 
 	imgBytes := buildLinuxTestAppImage(t, elfMachineForRuntime(), "com.example.hello", "1.2.0")
 	swappedImgPath, err := downloadSignedLinuxFixture(t, "https://example.com/hello-1.2.0.AppImage", "1.2.0", imgBytes)

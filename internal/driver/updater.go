@@ -24,6 +24,77 @@ type UpdaterState struct {
 	Available, Notes                    string
 	LastCheck                           time.Time
 	CheckInterval                       time.Duration
+	Origin                              UpdateOrigin
+}
+
+// UpdateOrigin is what a backend found out, as the app started, about where the running copy came from (updater.Origin). Only Linux reports one so far.
+type UpdateOrigin struct {
+	// Kind is the form the copy takes.
+	Kind UpdateOriginKind
+	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself; "" when nothing does, or nothing is known.
+	Manager string
+	// Package is the owning package's name, "" with no Manager.
+	Package string
+	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit.
+	Direct bool
+	// Writable reports whether the app may write the directory holding Path, where replacing the copy in place puts the new one.
+	Writable bool
+	// Path is the AppImage the app runs from, else its executable.
+	Path string
+}
+
+// UpdateOriginKind is the form an installed copy takes (updater.OriginKind).
+type UpdateOriginKind uint8
+
+const (
+	// UpdateOriginUnknown says a probe failed or timed out, or the platform reports nothing.
+	UpdateOriginUnknown UpdateOriginKind = iota
+	// UpdateOriginAppImage is an AppImage the app runs from.
+	UpdateOriginAppImage
+	// UpdateOriginBinary is an executable nothing owns.
+	UpdateOriginBinary
+	// UpdateOriginPackage is a copy that Manager owns.
+	UpdateOriginPackage
+)
+
+// UpdateAction is how an installed copy updates (updater.Action).
+type UpdateAction uint8
+
+const (
+	// UpdateActionNone leaves the copy to its Manager.
+	UpdateActionNone UpdateAction = iota
+	// UpdateActionPackage installs the release's package through Manager.
+	UpdateActionPackage
+	// UpdateActionReplace replaces the AppImage in place.
+	UpdateActionReplace
+	// UpdateActionPage offers the release's page.
+	UpdateActionPage
+)
+
+// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, as releases carry no other package, and a replacement only of an AppImage whose directory is writable, as releases carry no bare executable. Offering the page or nothing is always possible.
+func (in UpdateOrigin) Can(a UpdateAction) bool {
+	switch a {
+	case UpdateActionPackage:
+		return in.Kind == UpdateOriginPackage && in.Package != "" && (in.Manager == "dpkg" || in.Manager == "pacman")
+	case UpdateActionReplace:
+		return in.Kind == UpdateOriginAppImage && in.Writable
+	default:
+		return true
+	}
+}
+
+// Managed is who updates the copy once it takes a, and the store that names: the copy itself for a package or replacement it can take, the release's page for UpdateActionPage or one it cannot take, and for UpdateActionNone its Manager as a store, or its distribution channel when no Manager is known.
+func (in UpdateOrigin) Managed(a UpdateAction) (UpdateManaged, string) {
+	switch {
+	case a == UpdateActionNone && in.Manager != "":
+		return UpdateManagedStore, in.Manager
+	case a == UpdateActionNone:
+		return UpdateManagedChannel, ""
+	case a == UpdateActionPage || !in.Can(a):
+		return UpdateManagedPage, ""
+	default:
+		return UpdateManagedSelf, ""
+	}
 }
 
 // UpdatePreference changes one preference through ItemCheckForUpdates instead of checking the feed. Nil leaves that preference alone.

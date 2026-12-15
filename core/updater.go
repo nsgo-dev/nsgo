@@ -1,6 +1,7 @@
 package core
 
 import (
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -36,6 +37,7 @@ type UpdaterState struct {
 	CheckInterval                       time.Duration
 	Phase                               UpdatePhase
 	Loaded, Total                       int64
+	Origin                              UpdaterOrigin
 }
 
 // Fraction is the download's progress from 0 to 1, or 0 when Total is unknown or no bytes have arrived yet.
@@ -55,7 +57,75 @@ func UpdaterStatus(cx *Scope) UpdaterState { return cx.rt.updater.Get() }
 func updaterState(s driver.UpdaterState) UpdaterState {
 	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences,
 		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes,
-		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval}
+		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin}
+}
+
+// UpdaterOrigin is the core's part of updater.Install.
+type UpdaterOrigin = driver.UpdateOrigin
+
+// UpdaterOriginKind is the core's part of updater.OriginKind.
+type UpdaterOriginKind = driver.UpdateOriginKind
+
+const (
+	// UpdaterOriginUnknown is the core's part of updater.OriginUnknown.
+	UpdaterOriginUnknown = driver.UpdateOriginUnknown
+	// UpdaterOriginAppImage is the core's part of updater.OriginAppImage.
+	UpdaterOriginAppImage = driver.UpdateOriginAppImage
+	// UpdaterOriginBinary is the core's part of updater.OriginBinary.
+	UpdaterOriginBinary = driver.UpdateOriginBinary
+	// UpdaterOriginPackage is the core's part of updater.OriginPackage.
+	UpdaterOriginPackage = driver.UpdateOriginPackage
+)
+
+// UpdaterAction is the core's part of updater.Action.
+type UpdaterAction = driver.UpdateAction
+
+const (
+	// UpdaterActionNone is the core's part of updater.ActionNone.
+	UpdaterActionNone = driver.UpdateActionNone
+	// UpdaterActionPackage is the core's part of updater.ActionPackage.
+	UpdaterActionPackage = driver.UpdateActionPackage
+	// UpdaterActionReplace is the core's part of updater.ActionReplace.
+	UpdaterActionReplace = driver.UpdateActionReplace
+	// UpdaterActionPage is the core's part of updater.ActionPage.
+	UpdaterActionPage = driver.UpdateActionPage
+)
+
+var (
+	updaterPolicyMu sync.Mutex
+	updaterPolicy   func(UpdaterOrigin) UpdaterAction
+)
+
+// SetUpdaterPolicy is the core's part of updater.SetPolicy.
+func SetUpdaterPolicy(policy func(UpdaterOrigin) UpdaterAction) {
+	updaterPolicyMu.Lock()
+	updaterPolicy = policy
+	updaterPolicyMu.Unlock()
+}
+
+// UpdaterActionFor is the action a copy from o takes, which the backends and nsgotest ask as the app starts: the one the app's policy (SetUpdaterPolicy) chooses, else DefaultUpdaterPolicy's.
+func UpdaterActionFor(o UpdaterOrigin) UpdaterAction {
+	updaterPolicyMu.Lock()
+	policy := updaterPolicy
+	updaterPolicyMu.Unlock()
+	if policy == nil {
+		return DefaultUpdaterPolicy(o)
+	}
+	return policy(o)
+}
+
+// DefaultUpdaterPolicy is the core's part of updater.DefaultPolicy.
+func DefaultUpdaterPolicy(o UpdaterOrigin) UpdaterAction {
+	switch {
+	case o.Kind == UpdaterOriginAppImage && o.Writable:
+		return UpdaterActionReplace
+	case o.Kind == UpdaterOriginAppImage, o.Kind == UpdaterOriginBinary:
+		return UpdaterActionPage
+	case o.Kind == UpdaterOriginPackage && o.Direct && o.Can(UpdaterActionPackage):
+		return UpdaterActionPackage
+	default:
+		return UpdaterActionNone
+	}
 }
 
 // SetUpdaterAutomaticChecks is the core's part of updater.SetAutomaticChecks.

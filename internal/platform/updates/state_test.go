@@ -2,9 +2,6 @@ package updates
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -33,7 +30,8 @@ func TestUpdateCapabilityNeedsNoNetwork(t *testing.T) {
 		{"unowned", Config{Channel: "direct", Feed: "https://example.invalid/appcast", PageOnly: true}, false, driver.UpdateManagedPage},
 		{"Flatpak", Config{Store: "Flatpak"}, false, driver.UpdateManagedStore},
 		{"Snap", Config{Store: "Snap"}, false, driver.UpdateManagedStore},
-		{"Nix", Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key", Store: LinuxStore("", "/nix/store/0c8x1m-hello-1.0/bin/hello")}, false, driver.UpdateManagedStore},
+		{"Nix", Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key", Store: "Nix"}, false, driver.UpdateManagedStore},
+		{"declined", Config{Channel: "direct", Feed: "https://example.invalid/appcast", Declined: true}, false, driver.UpdateManagedChannel},
 		{"Play", Config{Store: "com.android.vending"}, false, driver.UpdateManagedStore},
 		{"TestFlight", Config{Store: "TestFlight"}, true, driver.UpdateManagedStore},
 	} {
@@ -55,69 +53,6 @@ func TestUpdateCapabilityNeedsNoNetwork(t *testing.T) {
 				t.Fatalf("disabled answer=%+v", answer)
 			}
 		})
-	}
-}
-
-func TestLinuxStore(t *testing.T) {
-	for _, test := range []struct{ sandbox, exe, want string }{
-		{"", "/nix/store/0c8x1m-hello-1.0/bin/hello", "Nix"},
-		{"Flatpak", "/app/bin/hello", "Flatpak"},
-		{"Snap", "/snap/hello/12/bin/hello", "Snap"},
-		{"", "/usr/bin/hello", ""},
-		{"", "/opt/nix/store/hello", ""},
-		{"", "/nix/var/nix/profiles/default/bin/hello", ""},
-		{"", "", ""},
-	} {
-		if got := LinuxStore(test.sandbox, test.exe); got != test.want {
-			t.Errorf("LinuxStore(%q, %q) = %q, want %q", test.sandbox, test.exe, got, test.want)
-		}
-	}
-	// Nix leaves no ownership to probe: the dpkg-query a direct copy runs must not.
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if runtime.GOOS != "windows" && runtime.GOOS != "js" {
-		probe := filepath.Join(bin, "probed")
-		if err := os.WriteFile(filepath.Join(bin, "dpkg-query"), []byte("#!/bin/sh\ntouch '"+probe+"'\n"), 0755); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if _, err := os.Stat(probe); err == nil {
-				t.Error("a Nix copy probed dpkg")
-			}
-		})
-	}
-	c := LinuxConfig(Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key", Store: "Nix"})
-	if c.Checks(false) || c.PageOnly {
-		t.Fatalf("a Nix copy checks its appcast: %+v", c)
-	}
-}
-
-func TestLinuxOwnershipIsKnownBeforeTheFirstCheck(t *testing.T) {
-	if runtime.GOOS == "windows" || runtime.GOOS == "js" {
-		t.Skip("exercises the Linux package probe through a POSIX shell fixture")
-	}
-	bin := t.TempDir()
-	count := filepath.Join(bin, "ownership-probes")
-	command := filepath.Join(bin, "dpkg-query")
-	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf x >> '"+count+"'\nexit 0\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-	c := LinuxConfig(Config{Feed: "https://example.invalid/appcast", Channel: "direct"})
-	for range 3 {
-		if state := c.State(false); state.Managed != driver.UpdateManagedSelf {
-			t.Fatalf("owned state=%+v", state)
-		}
-	}
-	data, err := os.ReadFile(count)
-	if err != nil || string(data) != "x" {
-		t.Fatalf("ownership was not probed once: %q, %v", data, err)
-	}
-	if err := os.WriteFile(command, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if state := LinuxConfig(Config{Feed: "https://example.invalid/appcast", Channel: "direct"}).State(false); state.Managed != driver.UpdateManagedPage {
-		t.Fatalf("unowned state=%+v", state)
 	}
 }
 

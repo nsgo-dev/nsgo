@@ -114,6 +114,18 @@ func UserDirs(dirs map[core.StandardDir]string) Option {
 // UpdaterState supplies the updater snapshot before the first render.
 func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.updater = state } }
 
+// UpdaterOrigin starts the app as a copy from origin, as a Linux backend finds one as the app starts: the app's update policy (updater.SetPolicy), set before the app starts, chooses how it updates, and the updater's state reports origin and what the policy chose, as Managed and Store, as the backend does for a build of the direct channel. An action the copy cannot take offers the release's page.
+func UpdaterOrigin(origin core.UpdaterOrigin) Option {
+	return func(a *App) {
+		action := core.UpdaterActionFor(origin)
+		if !origin.Can(action) {
+			action = core.UpdaterActionPage
+		}
+		managed, store := origin.Managed(action)
+		a.updater.Origin, a.updater.Managed, a.updater.Store = origin, core.UpdaterManaged(managed), store
+	}
+}
+
 // Environment starts the app in env from its first frame. Under `nsgo test -target` it pins appearance, dynamic colors, reduced motion, increased contrast, captions, mono audio, differentiate without color, dim flashing lights, switch control, camera, code scanner, camera preview, timed haptic and hardware keyboard support, thermal state, low-power mode, battery, the login launch reason and frontmost app and its availability, even to zero values. It also pins locale, text size, device name and model, vertical bar edge, network, displays (with DisplayID) and cameras when set. Other fields, such as the OS, idiom, safe area and header heights, stay the platform's.
 func Environment(env driver.Environment) Option {
 	env.AudioPlaybackControls = env.Audio
@@ -2304,7 +2316,7 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		}
 		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences,
 			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,
-			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval}
+			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin}
 		a.post(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return
 	}

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
-	"context"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
@@ -18,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func sha256Hex(data []byte) string {
@@ -167,24 +168,6 @@ func TestLinuxInstallCommandHardenedScriptExecution(t *testing.T) {
 	}
 }
 
-func TestLinuxOwnershipCommand(t *testing.T) {
-	got, ok := LinuxOwnershipCommand("https://example.com/app.deb", `/opt/a*b?[c]\d/app`)
-	want := []string{"dpkg-query", "--search", `/opt/a\*b\?\[c]\\d/app`}
-	if !ok || !slices.Equal(got, want) {
-		t.Fatalf("dpkg ownership cmd = %v, %v; want %v", got, ok, want)
-	}
-	for _, url := range []string{"https://example.com/app.pkg.tar.gz", "https://example.com/app.pkg.tar.zst"} {
-		got, ok := LinuxOwnershipCommand(url, "/opt/app/app")
-		want := []string{"pacman", "--query", "--owns", "/opt/app/app"}
-		if !ok || !slices.Equal(got, want) {
-			t.Fatalf("pacman ownership cmd for %q = %v, %v; want %v", url, got, ok, want)
-		}
-	}
-	if _, ok := LinuxOwnershipCommand("https://example.com/app.AppImage", "/tmp/.mount/app"); ok {
-		t.Fatal("AppImage should not use a package manager ownership command")
-	}
-}
-
 func TestLinuxOwningPackageParsing(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -232,51 +215,29 @@ func writeFakeScript(t *testing.T, dir, name, body string) {
 	}
 }
 
-func TestLinuxSelfUpdatableDetection(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell test")
-	}
-	const exe = "/opt/hello/hello"
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	ctx := context.Background()
-
-	// Arch install: pacman owns exe, dpkg does not.
-	writeFakeScript(t, bin, "dpkg-query", "exit 1")
-	writeFakeScript(t, bin, "pacman", `[ "$1" = --query ] && [ "$2" = --owns ] && [ "$3" = '/opt/hello/hello' ]`)
-	for url, want := range map[string]bool{
-		"https://example.com/hello-1.2-linux-x64.deb":         false,
-		"https://example.com/hello-1.2-linux-x64.pkg.tar.gz":  true,
-		"https://example.com/hello-1.2-linux-x64.pkg.tar.zst": true,
-		"https://example.com/hello-1.2-linux-x64.AppImage":    false,
-		"https://example.com/hello-1.2-linux-x64.tar.gz":      false,
+func TestLinuxOffersOnlyWhatThePolicyChose(t *testing.T) {
+	deb := Config{Origin: driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Direct: true}, Action: driver.UpdateActionPackage}
+	arch := Config{Origin: driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "pacman", Package: "hello", Direct: true}, Action: driver.UpdateActionPackage}
+	image := Config{Origin: driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: "/home/u/Hello.AppImage", Writable: true}, Action: driver.UpdateActionReplace}
+	left := Config{Origin: driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello"}, Action: driver.UpdateActionNone}
+	page := Config{Origin: driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "pacman", Package: "hello"}, Action: driver.UpdateActionPage}
+	for _, tc := range []struct {
+		name string
+		c    Config
+		want []bool // .deb, .pkg.tar.gz, .pkg.tar.zst, .AppImage, .tar.gz
+	}{
+		{"dpkg", deb, []bool{true, false, false, false, false}},
+		{"pacman", arch, []bool{false, true, true, false, false}},
+		{"AppImage", image, []bool{false, false, false, true, false}},
+		{"left to dpkg", left, []bool{false, false, false, false, false}},
+		{"page", page, []bool{false, false, false, false, false}},
 	} {
-		if got := LinuxSelfUpdatable(ctx, exe, "", url); got != want {
-			t.Errorf("arch LinuxSelfUpdatable(%q) = %v, want %v", url, got, want)
+		for i, url := range []string{"https://example.com/hello-1.2-linux-x64.deb", "https://example.com/hello-1.2-linux-x64.pkg.tar.gz",
+			"https://example.com/hello-1.2-linux-x64.pkg.tar.zst", "https://example.com/hello-1.2-linux-x64.AppImage", "https://example.com/hello-1.2-linux-x64.tar.gz"} {
+			if got := LinuxOffers(tc.c, url); got != tc.want[i] {
+				t.Errorf("%s: LinuxOffers(%q) = %v, want %v", tc.name, url, got, tc.want[i])
+			}
 		}
-	}
-
-	// AppImage install: appImage path is set; only .AppImage is self-updatable.
-	for url, want := range map[string]bool{
-		"https://example.com/hello-1.2-linux-x64.deb":         false,
-		"https://example.com/hello-1.2-linux-x64.pkg.tar.gz":  false,
-		"https://example.com/hello-1.2-linux-x64.pkg.tar.zst": false,
-		"https://example.com/hello-1.2-linux-x64.AppImage":    true,
-		"https://example.com/hello-1.2-linux-x64.tar.gz":      false,
-	} {
-		if got := LinuxSelfUpdatable(ctx, exe, "/home/u/Hello.AppImage", url); got != want {
-			t.Errorf("appimage LinuxSelfUpdatable(%q) = %v, want %v", url, got, want)
-		}
-	}
-
-	// Debian install: dpkg owns exe.
-	writeFakeScript(t, bin, "dpkg-query", `[ "$1" = --search ] && [ "$2" = '/opt/hello/hello' ]`)
-	writeFakeScript(t, bin, "pacman", "exit 1")
-	if !LinuxSelfUpdatable(ctx, exe, "", "https://example.com/hello-1.2-linux-x64.deb") {
-		t.Error("debian install should accept .deb")
-	}
-	if LinuxSelfUpdatable(ctx, exe, "", "https://example.com/hello-1.2-linux-x64.pkg.tar.zst") {
-		t.Error("debian install should reject Arch package")
 	}
 }
 

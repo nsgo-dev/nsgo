@@ -13,7 +13,7 @@ import (
 func run(root engine.App, app func(*core.Scope), o Options) {
 	driver.RuntimeReporter = linux.RuntimeInfo
 	updates := updateConfig()
-	updates.Store = linux.UpdateStore()
+	updates = linux.ResolveUpdates(updates, core.UpdaterActionFor)
 	root, app = withUpdateChecks(root, app, updates, false)
 	root, app = hiddenMain(root, app, o)
 	linux.Run(rootOf(root, app), linux.Options{Title: name, Name: core.App().Name, Width: o.Width, Height: o.Height, Hidden: app != nil, PlatformMain: app == nil, MainHidden: o.Hidden, ID: id,

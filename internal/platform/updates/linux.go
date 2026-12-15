@@ -3,7 +3,6 @@
 package updates
 
 import (
-	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -13,11 +12,12 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // LinuxPackageKind identifies a self-updatable Linux package format.
@@ -119,50 +119,6 @@ func normalizeSHA256Hex(s string) (string, error) {
 	return s, nil
 }
 
-// LinuxOwnershipCommand returns the package-manager query command that checks
-// whether the package manager matching download owns exe.
-func LinuxOwnershipCommand(download, exe string) ([]string, bool) {
-	switch LinuxPackageFormat(download) {
-	case LinuxPackageDeb:
-		return []string{"dpkg-query", "--search", dpkgPattern.Replace(exe)}, true
-	case LinuxPackageArch:
-		return []string{"pacman", "--query", "--owns", exe}, true
-	default:
-		return nil, false
-	}
-}
-
-// LinuxOwningPackage returns the Debian or Arch package name owning exe.
-// It fails closed when the package manager does not report an unambiguous owner.
-func LinuxOwningPackage(ctx context.Context, kind LinuxPackageKind, exe string) (string, error) {
-	if exe == "" {
-		return "", errors.New("updater: cannot determine executable path")
-	}
-	var args []string
-	switch kind {
-	case LinuxPackageDeb:
-		args = []string{"dpkg-query", "--search", dpkgPattern.Replace(exe)}
-	case LinuxPackageArch:
-		args = []string{"pacman", "--query", "--owns", exe}
-	default:
-		return "", errors.New("updater: package ownership applies only to Debian and Arch packages")
-	}
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("updater: query owning package: %w", err)
-	}
-	switch kind {
-	case LinuxPackageDeb:
-		return parseDpkgSearchOutput(string(out), exe)
-	case LinuxPackageArch:
-		return parsePacmanOwnsOutput(string(out))
-	default:
-		return "", errors.New("updater: unsupported package kind")
-	}
-}
-
 func parseDpkgSearchOutput(out, exe string) (string, error) {
 	cleanExe := filepath.Clean(exe)
 	var found string
@@ -216,22 +172,15 @@ func parsePacmanOwnsOutput(out string) (string, error) {
 	return "", errors.New("updater: pacman does not report an owning package")
 }
 
-// LinuxSelfUpdatable reports whether download can replace the running Linux
-// app: an AppImage when appImage is non-empty, or a Debian/Arch package when
-// its package manager owns exe and the app is not running from an AppImage.
-func LinuxSelfUpdatable(ctx context.Context, exe, appImage, download string) bool {
+// LinuxOffers reports whether download, a package an appcast offers, is how c's copy updates: a Debian package for dpkg's or an Arch package for pacman's when the update policy chose ActionPackage, an AppImage when it chose ActionReplace (ResolveLinux).
+func LinuxOffers(c Config, download string) bool {
 	switch LinuxPackageFormat(download) {
+	case LinuxPackageDeb:
+		return c.Action == driver.UpdateActionPackage && c.Origin.Manager == "dpkg"
+	case LinuxPackageArch:
+		return c.Action == driver.UpdateActionPackage && c.Origin.Manager == "pacman"
 	case LinuxPackageAppImage:
-		return appImage != ""
-	case LinuxPackageDeb, LinuxPackageArch:
-		if appImage != "" || exe == "" {
-			return false
-		}
-		args, ok := LinuxOwnershipCommand(download, exe)
-		if !ok {
-			return false
-		}
-		return exec.CommandContext(ctx, args[0], args[1:]...).Run() == nil
+		return c.Action == driver.UpdateActionReplace
 	default:
 		return false
 	}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
@@ -30,8 +29,12 @@ func (w *window) installPackage(id uint32, path string) {
 // installUpdate installs a verified Debian or Arch package through a hardened
 // pkexec wrapper that stages into a root-owned 0700 directory and re-verifies
 // SHA-256 before invoking dpkg/pacman, or atomically replaces the running
-// AppImage while re-verifying SHA-256. Unverified paths fail closed.
+// AppImage while re-verifying SHA-256. Unverified paths, and packages the
+// update policy did not choose for this copy (updates.LinuxOffers), fail
+// closed, so pkexec never runs for a copy the policy left to its package
+// manager.
 func installUpdate(path string, done func(error)) {
+	c := updateConfig
 	go func() {
 		verified, ok := updatedownload.LookupVerified(path)
 		if !ok {
@@ -39,14 +42,13 @@ func installUpdate(path string, done func(error)) {
 			return
 		}
 		defer updatedownload.ForgetVerified(path)
+		if !updates.LinuxOffers(c, path) {
+			done(errors.New("updater: the update policy does not install this package over this copy"))
+			return
+		}
 
 		if updates.LinuxPackageFormat(path) == updates.LinuxPackageAppImage {
-			exe, err := os.Executable()
-			if err != nil {
-				done(err)
-				return
-			}
-			done(updates.ReplaceAppImage(path, appimage.Path(exe), verified.SHA256))
+			done(updates.ReplaceAppImage(path, c.Origin.Path, verified.SHA256))
 			return
 		}
 		args, err := updates.LinuxInstallCommand(path, verified.SHA256, verified.Size)
@@ -88,37 +90,17 @@ func verifyLinuxDownloadedPackage(f *os.File, update driver.Update) error {
 		if appimage.Path(exe) != "" {
 			return errors.New("updater: AppImage installation cannot install system packages")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		pkgName, err := updates.LinuxOwningPackage(ctx, kind, exe)
-		if err != nil {
-			return err
+		if !updates.LinuxOffers(updateConfig, update.Download) || updateConfig.Origin.Package == "" {
+			return errors.New("updater: the update policy does not install this package over this copy")
 		}
-		expect.PackageName = pkgName
+		expect.PackageName = updateConfig.Origin.Package
 	}
 	return updates.VerifyLinuxPackage(f, kind, expect)
 }
 
-// selfUpdatable reports whether download, a package an appcast offers, can
-// replace the running app: an AppImage when running from one, or a Debian or
-// Arch package whose package manager owns the app's executable.
-func selfUpdatable(ctx context.Context, download string) bool {
-	exe, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	return updates.LinuxSelfUpdatable(ctx, exe, appimage.Path(exe), download)
-}
-
-// configureUpdates probes, once at launch and only in builds with a self-updater, whether a package can replace the app: updates.LinuxConfig asks dpkg, and an Arch package pacman owns or the AppImage the app runs from replaces it as well.
+// configureUpdates readies the HTTP client the appcast and packages are read with, once ResolveUpdates has found out how the copy updates.
 func configureUpdates(c updates.Config) updates.Config {
 	enableHTTP()
-	c = updates.LinuxConfig(c)
-	if c.PageOnly && c.Checks(false) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		c.PageOnly = !selfUpdatable(ctx, "update.pkg.tar.gz") && !selfUpdatable(ctx, "update.AppImage")
-	}
 	return c
 }
 
@@ -131,7 +113,7 @@ func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {
 		return updates.FindMatching(ctx, c, r, func(it updates.Item) bool {
-			return it.Download != "" && selfUpdatable(ctx, it.Download)
+			return updates.LinuxOffers(c, it.Download)
 		})
 	}, w.engine.Dispatch)
 }

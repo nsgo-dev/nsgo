@@ -39,6 +39,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
@@ -502,7 +503,7 @@ type menuBuild struct {
 	refs   map[uintptr]menuRef
 }
 
-// updateConfig is how the app Run runs updates. Linux has no updater of its own: a check reads the app's appcast, and package updater hands a verified package to the package manager that installed the app, or offers the release's page where none did (selfUpdatable).
+// updateConfig is how the app Run runs updates. Linux has no updater of its own: a check reads the app's appcast, and package updater hands a verified package to the package manager that installed the app or replaces its AppImage, as the app's update policy chose (ResolveUpdates), or offers the release's page.
 var updateConfig updates.Config
 
 // InstalledBy names the sandbox whose store installed the app and updates
@@ -519,10 +520,10 @@ func InstalledBy() string {
 	return ""
 }
 
-// UpdateStore names what updates the app in nsgo.yaml's place: the sandbox InstalledBy names, or Nix for an executable in its read-only store (updates.LinuxStore).
-func UpdateStore() string {
+// ResolveUpdates finds out, once as the app starts, where the running copy came from and how it updates, which decide, the app's update policy, chooses (updates.ResolveLinux): the sandbox InstalledBy names, the AppImage the app runs from, a read-only store, or the package manager that owns the executable.
+func ResolveUpdates(c updates.Config, decide func(driver.UpdateOrigin) driver.UpdateAction) updates.Config {
 	exe, _ := os.Executable()
-	return updates.LinuxStore(InstalledBy(), exe)
+	return updates.ResolveLinux(c, exe, appimage.Path(exe), InstalledBy(), decide)
 }
 
 // Run opens a window showing app and runs GTK's main loop. Call it from

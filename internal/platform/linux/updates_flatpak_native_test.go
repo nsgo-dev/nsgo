@@ -55,8 +55,13 @@ func TestInstalledFlatpakNeverFetchesItsAppcast(t *testing.T) {
 	if err := os.Remove(probe); err != nil {
 		t.Fatal(err)
 	}
-	c.Store = InstalledBy()
-	c = configureUpdates(c)
+	// The default policy leaves a Flatpak copy to Flatpak.
+	c = configureUpdates(ResolveUpdates(c, func(o driver.UpdateOrigin) driver.UpdateAction {
+		if o.Kind != driver.UpdateOriginPackage || o.Manager != "Flatpak" {
+			t.Errorf("a Flatpak copy reported %+v", o)
+		}
+		return driver.UpdateActionNone
+	}))
 	state := c.State(false)
 	if c.Checks(false) || state.Managed != driver.UpdateManagedStore || state.Store != "Flatpak" || state.AutomaticChecks {
 		t.Fatalf("Flatpak policy = %+v", state)

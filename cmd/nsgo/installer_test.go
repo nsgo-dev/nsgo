@@ -247,6 +247,53 @@ func TestLinuxPackages(t *testing.T) {
 	}
 }
 
+// The direct channel's Linux packages carry NSGo's direct-release marker in their metadata, and a build for another channel's, such as a packager's -channel none, do not.
+func TestLinuxPackagesMarkTheDirectChannel(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"App": "binary", "dev.example.app.png": "icon", "dev.example.app.desktop": "entry"})
+	for _, tc := range []struct {
+		name    string
+		key     string
+		channel string
+		marked  bool
+	}{
+		{"direct", "key", "", true},
+		{"none", "", "", false},
+		{"packager", "key", channelNone, false},
+		{"store", "key", channelStore, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &project{Dir: dir, Name: "App", ID: "dev.example.app", Version: "1.0.0"}
+			p.Updates.Key, p.Updates.Channel = tc.key, tc.channel
+			files, err := linuxPackageFiles(p, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deb, err := debPackage(p, files, "amd64")
+			if err != nil {
+				t.Fatal(err)
+			}
+			control := tarFiles(t, arMembers(t, deb)["control.tar.gz"])["./control"]
+			if got := strings.Contains(control, "\nNSGo-Channel: direct\n"); got != tc.marked {
+				t.Errorf("control marked %v:\n%s", got, control)
+			}
+			pkg, err := archPackage(p, files, "amd64")
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := tarFiles(t, pkg)[".PKGINFO"]
+			if got := strings.Contains(info, "\nxdata = nsgo-channel=direct\n"); got != tc.marked {
+				t.Errorf(".PKGINFO marked %v:\n%s", got, info)
+			}
+			for _, f := range files {
+				if strings.Contains(f.name, "nsgo-channel") || bytes.Contains(f.data, []byte("NSGo-Channel")) {
+					t.Errorf("the package installs the marker in %s", f.name)
+				}
+			}
+		})
+	}
+}
+
 // arMembers reads the members of an ar archive by name.
 func arMembers(t *testing.T, data []byte) map[string][]byte {
 	t.Helper()

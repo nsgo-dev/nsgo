@@ -1,0 +1,59 @@
+//go:build linux || darwin
+
+package updates
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// The direct-release marker nsgo build writes into the metadata of the direct channel's packages, which ProbeLinuxOrigin reads back: a Debian control field and an Arch .PKGINFO xdata entry. It lives in the package's metadata rather than in a file the package installs, so a package rebuilt from the release's files, as an AUR -bin PKGBUILD does, does not inherit it; the control field is the name dpkg-gencontrol gives a source package's XB-NSGo-Channel field, Debian's form for a binary package's own fields, and its value names nsgo build's distribution channel.
+const (
+	DebChannelField = "NSGo-Channel"
+	ArchChannelKey  = "nsgo-channel"
+	DirectChannel   = "direct"
+)
+
+// linuxOriginOf is what the path alone tells about the copy whose executable is exe: the Flatpak or Snap sandbox it runs in, the AppImage it runs from, or the read-only store of Nix or Guix or a Homebrew cellar it lies in. known is false when only a package manager can tell, and in then names exe alone.
+func linuxOriginOf(exe, appImage, sandbox string) (in driver.UpdateOrigin, known bool) {
+	in.Path = exe
+	switch {
+	case sandbox != "":
+		in.Kind, in.Manager = driver.UpdateOriginPackage, sandbox
+		switch sandbox {
+		case "Flatpak":
+			in.Package = os.Getenv("FLATPAK_ID")
+		case "Snap":
+			in.Package = os.Getenv("SNAP_NAME")
+		}
+		return in, true
+	case appImage != "":
+		in.Kind, in.Path, in.Writable = driver.UpdateOriginAppImage, appImage, dirWritable(appImage)
+		return in, true
+	}
+	for _, store := range []struct{ prefix, manager string }{{"/nix/store/", "Nix"}, {"/gnu/store/", "Guix"}} {
+		if rest, ok := strings.CutPrefix(exe, store.prefix); ok {
+			dir, _, _ := strings.Cut(rest, "/")
+			_, name, _ := strings.Cut(dir, "-")
+			in.Kind, in.Manager, in.Package = driver.UpdateOriginPackage, store.manager, name
+			return in, true
+		}
+	}
+	if before, rest, ok := strings.Cut(exe, "/Cellar/"); ok && strings.Contains(before, "linuxbrew") {
+		name, _, _ := strings.Cut(rest, "/")
+		in.Kind, in.Manager, in.Package = driver.UpdateOriginPackage, "Homebrew", name
+		in.Writable = dirWritable(exe)
+		return in, true
+	}
+	return in, false
+}
+
+// dirWritable reports whether this process may create and rename files in the directory holding path, as replacing it in place does.
+func dirWritable(path string) bool {
+	const wOK = 2
+	return path != "" && syscall.Access(filepath.Dir(path), wOK) == nil
+}

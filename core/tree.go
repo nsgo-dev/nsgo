@@ -3264,9 +3264,12 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	case driver.EventUpdate:
 		if state, ok := ev.Data.(*driver.UpdaterState); ok && state != nil {
-			// The platform's report leaves the core's own download progress as it is.
+			// The platform's report leaves the core's own download progress as it is, and the copy's origin, found as the app started, when it names none.
 			next, cur := updaterState(*state), t.rt.updater.GetUntracked()
 			next.Phase, next.Loaded, next.Total = cur.Phase, cur.Loaded, cur.Total
+			if next.Origin == (UpdaterOrigin{}) {
+				next.Origin = cur.Origin
+			}
 			t.rt.updater.Set(next)
 			return
 		}

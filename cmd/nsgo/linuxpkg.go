@@ -383,6 +383,12 @@ func archPackageName(p *project, arch string) string {
 	return p.releaseName("linux_"+goArchName(arch), ".pkg.tar.gz")
 }
 
+// The direct-release marker a direct channel's Debian and Arch packages carry in their metadata, which the Linux updater reads back through dpkg-query and pacman to tell them from packages a distribution, a PPA or the AUR built, which their package manager updates (internal/platform/updates.ProbeLinuxOrigin). A control field and an xdata entry, unlike a file the package installs, do not pass to a package rebuilt from the release's files.
+const (
+	debDirectField  = "NSGo-Channel: direct\n"
+	archDirectXdata = "xdata = nsgo-channel=direct\n"
+)
+
 // debPackage is the Debian package installing files: an ar archive of
 // debian-binary, control.tar.gz and data.tar.gz. It depends on GTK 4 and
 // recommends WebKitGTK, which only web views load.
@@ -402,6 +408,9 @@ func debPackage(p *project, files []linuxPackageEntry, arch string) ([]byte, err
 		"Depends: %s\nRecommends: %s\nSection: misc\nPriority: optional\nDescription: %s\n",
 		p.packageSlug(), debVersion(p.Version), debArch[arch], p.maintainer(), (linuxPackageSize(files)+1023)/1024,
 		strings.Join(depends.Deb, ", "), strings.Join(recommends.Deb, ", "), name)
+	if p.updates() {
+		control += debDirectField
+	}
 	controlFiles := []linuxPackageEntry{
 		{name: "control", data: []byte(control), mode: 0o644},
 		{name: "md5sums", data: md5sums.Bytes(), mode: 0o644},
@@ -454,6 +463,9 @@ func archPackage(p *project, files []linuxPackageEntry, arch string) ([]byte, er
 	}
 	for _, dep := range recommends.Arch {
 		fmt.Fprintf(&info, "optdepend = %s\n", dep)
+	}
+	if p.updates() {
+		info.WriteString(archDirectXdata)
 	}
 	entries := append([]linuxPackageEntry{{name: ".PKGINFO", data: []byte(info.String()), mode: 0o644}}, files...)
 	if p.linuxRegisters() {

@@ -31,9 +31,18 @@ type Config struct {
 	PageOnly bool
 	// Store is what installed the app and updates it in nsgo.yaml's
 	// place, as the backend finds as the app starts: Google Play or
-	// another store on Android, Flatpak, Snap or Nix on Linux, TestFlight on
+	// another store on Android, on Linux the package manager or sandbox the
+	// update policy leaves the copy to (ResolveLinux), TestFlight on
 	// iOS. Store installs read no appcast; Google Play supports manual native checks.
 	Store string
+	// Origin is what Linux found out about where the copy came from, and
+	// Action what the app's update policy chose for it (ResolveLinux).
+	Origin driver.UpdateOrigin
+	Action driver.UpdateAction
+	// Declined means the update policy left the copy to no known
+	// package manager (UpdateActionNone), which reports the distribution
+	// channel.
+	Declined bool
 }
 
 // Checks reports whether the app has anything to check, appStore for iOS,
@@ -67,17 +76,6 @@ func AndroidStore(installer string) string {
 	return installer
 }
 
-// LinuxStore names what updates a Linux app in nsgo.yaml's place (Config.Store): sandbox, the Flatpak or Snap the app runs in, else Nix for an executable exe in the Nix store, which is read-only and which only Nix replaces, else "".
-func LinuxStore(sandbox, exe string) string {
-	if sandbox != "" {
-		return sandbox
-	}
-	if strings.HasPrefix(exe, "/nix/store/") {
-		return "Nix"
-	}
-	return ""
-}
-
 // RequestOf is what check it asks of an appcast: its Update, else the default stream's releases without phased rollouts.
 func RequestOf(it *driver.MountItem) driver.UpdateRequest {
 	if it.Update() == nil {
@@ -100,13 +98,13 @@ func (c Config) State(appStore bool) driver.UpdaterState {
 		managed = driver.UpdateManagedPage
 	case c.Channel == "store":
 		managed = driver.UpdateManagedChannel
-	case c.Feed == "":
+	case c.Feed == "", c.Declined:
 		managed = driver.UpdateManagedChannel
 	case c.PageOnly:
 		managed = driver.UpdateManagedPage
 	}
 	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage),
-		CheckInterval: c.Interval}
+		CheckInterval: c.Interval, Origin: c.Origin}
 }
 
 func (c Config) answer(appStore bool) driver.Update {
