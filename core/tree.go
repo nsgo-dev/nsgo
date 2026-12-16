@@ -3270,7 +3270,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if update, ok := ev.Data.(*driver.Update); ok && update != nil {
 			state := t.rt.updater.GetUntracked()
 			if update.Err == "" && !ev.Finished {
-				state.Available, state.Notes = update.Version, update.Notes
+				state.Releases = updateReleases(update)
 			}
 			t.rt.updater.Set(state)
 		}

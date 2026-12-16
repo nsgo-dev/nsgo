@@ -2330,12 +2330,11 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		}
 		if p.Channel != nil && *p.Channel != a.updater.Channel {
 			a.updater.Channel = *p.Channel
-			a.updater.Available = ""
-			a.updater.Notes = ""
+			a.updater.Releases = nil
 		}
 		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences, ReadsManifest: a.updater.ReadsManifest,
 			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,
-			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin, Legacy: (*driver.UpdatePreference)(a.updater.Legacy)}
+			Releases: driverReleases(a.updater.Releases), LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin, Legacy: (*driver.UpdatePreference)(a.updater.Legacy)}
 		a.post(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return
 	}
@@ -2352,18 +2351,25 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	}
 	ev := driver.Event{Kind: driver.EventUpdate, Count: it.Count, Finished: c.Shown}
 	if !c.Shown {
-		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL, Notes: c.Notes,
+		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL,
 			Download: c.Download, Sources: c.Sources, SHA256: c.SHA256, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store,
 			Source: c.Source, Accepted: c.Accepted}
-		for _, r := range c.Releases {
-			u.Releases = append(u.Releases, driver.UpdateRelease(r))
-		}
+		u.Releases = driverReleases(c.Releases)
 		if c.Err != nil {
 			u.Err = c.Err.Error()
 		}
 		ev.Data = u
 	}
 	a.post(ev)
+}
+
+// driverReleases are releases the core keeps, as a platform reports them.
+func driverReleases(releases []core.UpdateRelease) []driver.UpdateRelease {
+	var out []driver.UpdateRelease
+	for _, r := range releases {
+		out = append(out, driver.UpdateRelease(r))
+	}
+	return out
 }
 
 // Alerts returns the alerts shown and not answered yet, oldest first.

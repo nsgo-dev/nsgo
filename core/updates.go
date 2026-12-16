@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -27,8 +31,6 @@ type UpdateCheck struct {
 	App, Current string
 	// Version is the newer version found, "" when Current is the newest or Restart is true and the platform exposes no version label, and URL the page that gets it: the App Store's on iOS, the release's elsewhere.
 	Version, URL string
-	// Notes are Version's release notes as plain text, "" when its feed has none.
-	Notes string
 	// Download is the package for Version at its origin, when this target can install it itself, and Sources where it is read from, in order: the mirrors, then Download. SHA256 and Size, which the verified release manifest lists, decide whether the bytes read are the package.
 	Download string
 	Sources  []string
@@ -37,17 +39,132 @@ type UpdateCheck struct {
 	// Source and Accepted are what package updater keeps for its next check (UpdateRequest).
 	Source   string
 	Accepted map[string]string
-	// Releases lists, where the platform's feed says, the releases since Current, newest first: Version's own first, then those it supersedes.
+	// Releases lists the releases since Current, newest first: Version's own first, then, where the platform's feed says, those it supersedes; none when Version is "".
 	Releases []UpdateRelease
 	// Err says why the updater could not check.
 	Err error
 }
 
-// UpdateRelease is the core's part of updater.Release.
+// UpdateRelease is the core's part of updater.Release: its notes in each language its feed has them in, the release's default first.
 type UpdateRelease struct {
 	Version, Build, Channel string
 	Published               time.Time
-	Page, Notes             string
+	Page                    string
+	Notes                   []UpdateNotes
+}
+
+// UpdateNotes is the core's part of updater.Notes: a release's notes in one language, Text or a file at URL the release manifest pins (LoadUpdateNotes).
+type UpdateNotes = driver.UpdateNotes
+
+// updateReleases are the releases u found, newest first: the one it offers first, as its feed lists it, else as u names it, with the notes it gives as plain text; none when it offers none.
+func updateReleases(u *driver.Update) []UpdateRelease {
+	if u.Version == "" {
+		return nil
+	}
+	releases := updateReleasesOf(u.Releases)
+	if len(releases) == 0 || releases[0].Version != u.Version {
+		found := UpdateRelease{Version: u.Version, Page: u.URL}
+		if u.Notes != "" {
+			found.Notes = []UpdateNotes{{Text: u.Notes}}
+		}
+		releases = append([]UpdateRelease{found}, releases...)
+	} else if releases[0].Page == "" {
+		releases[0].Page = u.URL
+	}
+	return releases
+}
+
+// updateReleasesOf is the core's form of releases a platform reported.
+func updateReleasesOf(releases []driver.UpdateRelease) []UpdateRelease {
+	if releases == nil {
+		return nil
+	}
+	out := make([]UpdateRelease, len(releases))
+	for i, r := range releases {
+		out[i] = UpdateRelease(r)
+	}
+	return out
+}
+
+// notesTimeout bounds reading a release's notes file from its sources, which share it as a manifest's share a check's deadline.
+var notesTimeout = 30 * time.Second
+
+// LoadUpdateNotes is the core's part of updater.LoadNotes: done hears n's Markdown on the app's graph goroutine. Notes the manifest carries answer at once; a file is read from its sources in turn off the graph, through the platform's HTTP client or the app's (SetUpdaterHTTP), within notesTimeout, checked against the size and SHA-256 the manifest pins, and kept: in the updater's state, whose releases then carry its text (UpdaterStatus), and for later loads.
+func LoadUpdateNotes(cx *Scope, n UpdateNotes, done func(text string, err error)) {
+	rt := cx.rt
+	if n.Text != "" || n.URL == "" {
+		done(n.Text, nil)
+		return
+	}
+	if text, ok := rt.updateNotes[n.SHA256]; ok {
+		done(text, nil)
+		return
+	}
+	if driver.UpdateDownload == nil {
+		done("", errors.New("core: update notes cannot be read here"))
+		return
+	}
+	app := rt.root
+	go func() {
+		text, err := readUpdateNotes(n)
+		app.Post(func() {
+			if err == nil {
+				keepUpdateNotes(app, n.SHA256, text)
+			}
+			done(text, err)
+		})
+	}()
+}
+
+// readUpdateNotes reads n's file through driver.UpdateDownload into a directory of its own, which it removes.
+func readUpdateNotes(n UpdateNotes) (string, error) {
+	dir, err := os.MkdirTemp("", "nsgo-update-notes-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), notesTimeout)
+	defer cancel()
+	path, err := driver.UpdateDownload(ctx, driver.Update{Version: "notes", Download: n.URL, Sources: n.Sources, SHA256: n.SHA256, Size: n.Size}, dir, func(driver.UpdateDownloadProgress) {})
+	if err != nil {
+		return "", fmt.Errorf("core: update notes: %w", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) != n.Size || !utf8.Valid(data) {
+		return "", fmt.Errorf("core: update notes %s are not %d bytes of UTF-8", n.URL, n.Size)
+	}
+	return strings.TrimRight(string(data), " \t\r\n"), nil
+}
+
+// keepUpdateNotes keeps the text of the notes file whose digest is sum, for later loads and in the releases of the updater's state.
+func keepUpdateNotes(app *Scope, sum, text string) {
+	rt := app.rt
+	if rt.updateNotes == nil {
+		rt.updateNotes = map[string]string{}
+	}
+	rt.updateNotes[sum] = text
+	state := rt.updater.GetUntracked()
+	changed := false
+	releases := slices.Clone(state.Releases)
+	for i, r := range releases {
+		for j, n := range r.Notes {
+			if n.Text == "" && n.SHA256 == sum {
+				if !changed {
+					changed = true
+				}
+				notes := slices.Clone(releases[i].Notes)
+				notes[j].Text = text
+				releases[i].Notes = notes
+			}
+		}
+	}
+	if changed {
+		state.Releases = releases
+		rt.updater.Set(state)
+	}
 }
 
 // UpdateDownloadProgress reports bytes received by DownloadUpdate.
@@ -87,7 +204,7 @@ func DownloadUpdate(ctx context.Context, update UpdateCheck, dir string, progres
 	if driver.UpdateDownload == nil {
 		return "", errors.New("core: update download is unavailable")
 	}
-	d := driver.Update{App: update.App, Current: update.Current, Version: update.Version, URL: update.URL, Notes: update.Notes,
+	d := driver.Update{App: update.App, Current: update.Current, Version: update.Version, URL: update.URL,
 		Download: update.Download, Sources: update.Sources, SHA256: update.SHA256, Size: update.Size}
 	path, err := driver.UpdateDownload(ctx, d, dir, func(p driver.UpdateDownloadProgress) {
 		if progress != nil {
@@ -346,12 +463,10 @@ func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 		if u, ok := ev.Data.(*driver.Update); ok && u != nil {
 			c.Restart = u.Restart
 			c.Managed, c.Store = UpdaterManaged(u.Managed), u.Store
-			c.App, c.Current, c.Version, c.URL, c.Notes = u.App, u.Current, u.Version, u.URL, u.Notes
+			c.App, c.Current, c.Version, c.URL = u.App, u.Current, u.Version, u.URL
 			c.Download, c.Sources, c.SHA256, c.Size = u.Download, u.Sources, u.SHA256, u.Size
 			c.Source, c.Accepted = u.Source, u.Accepted
-			for _, r := range u.Releases {
-				c.Releases = append(c.Releases, UpdateRelease(r))
-			}
+			c.Releases = updateReleases(u)
 			if u.Err != "" {
 				c.Err = errors.New(u.Err)
 			}

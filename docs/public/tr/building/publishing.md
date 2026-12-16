@@ -60,7 +60,7 @@ updates:
 
 1. `nsgo keygen` (ya da kuantum sonrası ML-DSA-65 ve Ed25519 anahtar çifti için `nsgo keygen -hybrid`) çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
 2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux, Windows, macOS ve Android bunu okur. Ayrıca NSGo 0.6 ile derlenen kopyaların güncellendiği akış olan `appcast-<target>.xml` dosyasını yazar; kullanıcılarınız geçiş yaptığında `legacy_appcasts: false` ayarlayın. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
-3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
+3. `-release-notes notes.md`, güncelleme isteminin gösterdiği [sürüm notlarını](#sürüm-notları) ekler.
 
 | Platform | Nasıl güncellenir |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### Sürüm notları
+
+Sürüm notları Markdown'dır. Kendi notu olmayan her dilin gösterdiği varsayılan notları verin, ardından her çeviriyi [dil etiketiyle](../localization.md), örneğin `zh-Hans`, verin:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- 4 KB'a kadar notlar `nsgo-update.yaml` içinde kalır. Daha uzun olanlar yanındaki `nsgo-update-notes-<sürüm>.<dil>.md` dosyasına gider ve imzalı manifest onu sabitler: onunla birlikte yükleyin. Her dilin notları 64 KB'a kadar olabilir.
+- `nsgo sign updates` aynı `-release-notes` seçeneğini alır.
+- Önceki sürümleri tutan bir akış (`nsgo sign feed -keep N`) onların notlarını da tutar; böylece birkaç sürüm geride olan bir kullanıcı her birinde neyin değiştiğini görür.
+- Güncelleme istemi, kullanıcının sürümünden bu yana her sürümün notlarını, uygulamanın gösterdiği dilde düz metin olarak gösterir.
 
 ### Yayın kanalları ve aşamalı dağıtımlar
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `Find` için `true`, aşamalı dağıtımlar dahil otomatik denetimler gibi denetler.
+- Her sürümün `Notes` alanı, uygulamanın gösterdiği dilde, yoksa varsayılan Markdown notlardır. Manifestin yanındaki bir dosyada tutulan notların `Markdown` alanı, `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` onları okuyana dek boştur. Onları `ui.TextView{Markdown: markdown}` ile gösterin.
 - `updater.Status(cx)`, güncelleme hazır olana (`PhaseReady`) kadar indirmeyi (`Phase`, `Loaded`, `Total`) izler.
 - `Install` hemen kurar ve yeniden başlatır. `InstallOnQuit` Linux, Windows ve macOS'ta uygulama kapanırken kurar; Android'in yükleyicisi kullanıcıya sorar, orada `Install` kullanın.
 

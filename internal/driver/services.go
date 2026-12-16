@@ -19,8 +19,9 @@ import (
 // running one is the newest, or why it could not check.
 type Update struct {
 	// Restart identifies a prepared platform update applied by restarting, including platforms whose updater exposes no version label.
-	Restart             bool
-	App, Current        string
+	Restart      bool
+	App, Current string
+	// Version is the newer version, "" for none, URL its page, and Notes its notes as plain text where the feed lists no Releases, as an appcast does.
 	Version, URL, Notes string
 	// Download is the package's URL at its origin, and Sources where it is read from, in order: its mirrors and the origin. SHA256 and Size, from the verified manifest, decide whether its bytes are the package.
 	Download string

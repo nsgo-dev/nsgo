@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,13 +69,14 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		}
 		return u
 	}
-	u.Version, u.URL, u.Notes = found.Version, webURL(found.Page), found.Notes
-	for _, r := range found.Since {
-		u.Releases = append(u.Releases, driver.UpdateRelease{Version: r.Version, Build: r.Build, Channel: r.Channel, Published: r.Published, Page: webURL(r.Page), Notes: r.Notes})
-	}
+	u.Version, u.URL = found.Version, webURL(found.Page)
 	base, err := url.Parse(found.Manifest)
 	if err != nil {
 		return u
+	}
+	for _, r := range found.Since {
+		u.Releases = append(u.Releases, driver.UpdateRelease{Version: r.Version, Build: r.Build, Channel: r.Channel, Published: r.Published, Page: webURL(r.Page),
+			Notes: notes(r.Notes, base, reader.Sources)})
 	}
 	for _, pkg := range found.Targets[c.Target] {
 		ref, err := pkg.Resolve(base)
@@ -93,6 +95,25 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		u.Sources = reader.Sources(link)
 	}
 	return u
+}
+
+// notes are a release's notes by language, the default first and then the others by tag, each file's URL resolved against base, the URL of the manifest that listed the release, and read from the sources the reader gives for it. A file whose URL is not https is left out.
+func notes(byLang map[string]updatemanifest.Notes, base *url.URL, sources func(string) []string) []driver.UpdateNotes {
+	var out []driver.UpdateNotes
+	for _, lang := range slices.Sorted(maps.Keys(byLang)) {
+		n := byLang[lang]
+		if n.File.URL == "" {
+			out = append(out, driver.UpdateNotes{Language: lang, Text: n.Text})
+			continue
+		}
+		ref, err := n.File.Resolve(base)
+		if err != nil || webURL(ref.String()) == "" {
+			continue
+		}
+		link := ref.String()
+		out = append(out, driver.UpdateNotes{Language: lang, URL: link, Sources: sources(link), Size: n.File.Size, SHA256: n.File.SHA256})
+	}
+	return out
 }
 
 // Mirrors is mirrors without the prefixes that are not https URLs, which a mirror must be so that reading through it keeps the transport's protection.

@@ -103,12 +103,12 @@ type project struct {
 	updatesKey    updatekey.PublicKey
 	updatesPublic ed25519.PublicKey
 	updatesRepo   string
-	// updatesNotes is build's -release-notes file, and updatesNotesHTML its
-	// Markdown as HTML for the appcasts.
-	updatesNotes     string
+	// updatesNotes are build's -release-notes arguments, FILE or LANG=FILE,
+	// and updatesNotesHTML the default notes' Markdown as HTML for the appcasts.
+	updatesNotes     []string
 	updatesNotesHTML string
-	// updatesNotesText is -release-notes' Markdown, which the update manifest carries.
-	updatesNotesText string
+	// updatesNotesText is -release-notes' Markdown by language, "" the default, which the update manifest carries.
+	updatesNotesText map[string]string
 	// releaseChannel is build's -release-channel, "" for the default stream, and phasedRollout its -phased-rollout, 0 for none.
 	releaseChannel string
 	phasedRollout  time.Duration

@@ -60,7 +60,7 @@ updates:
 
 1. Chạy `nsgo keygen` (hoặc `nsgo keygen -hybrid` để có cặp khóa hậu lượng tử ML-DSA-65 và Ed25519). Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
 2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux, Windows, macOS và Android đọc. Bản build còn ghi `appcast-<target>.xml`, feed mà các bản được build bằng NSGo 0.6 dùng để cập nhật; hãy đặt `legacy_appcasts: false` khi người dùng của bạn đã chuyển sang bản mới. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
-3. `-release-notes notes.md` thêm ghi chú phát hành vào lời nhắc cập nhật.
+3. `-release-notes notes.md` thêm [ghi chú phát hành](#ghi-chú-phát-hành), được lời nhắc cập nhật hiển thị.
 
 | Nền tảng | Cách cập nhật |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### Ghi chú phát hành
+
+Ghi chú phát hành viết bằng Markdown. Đưa ghi chú mặc định, được mọi ngôn ngữ không có ghi chú riêng hiển thị, rồi từng bản dịch với [thẻ ngôn ngữ](../localization.md) của nó, như `zh-Hans`:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- Ghi chú đến 4 KB nằm trong `nsgo-update.yaml`. Ghi chú dài hơn được đưa vào `nsgo-update-notes-<phiên bản>.<ngôn ngữ>.md` bên cạnh, được manifest đã ký cố định: hãy tải lên cùng manifest. Ghi chú của mỗi ngôn ngữ tối đa 64 KB.
+- `nsgo sign updates` nhận cùng `-release-notes`.
+- Feed giữ các bản phát hành trước (`nsgo sign feed -keep N`) cũng giữ ghi chú của chúng, nên người dùng chậm vài bản vẫn thấy mỗi bản đã thay đổi gì.
+- Lời nhắc cập nhật hiển thị ghi chú của từng bản phát hành kể từ phiên bản của người dùng, dưới dạng văn bản thuần, bằng ngôn ngữ ứng dụng đang hiển thị.
 
 ### Kênh phát hành và phát hành theo giai đoạn
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `true` cho `Find` kiểm tra như các lần kiểm tra tự động, gồm cả phát hành theo giai đoạn.
+- `Notes` của mỗi bản phát hành là Markdown bằng ngôn ngữ ứng dụng hiển thị, nếu không thì là ghi chú mặc định. Ghi chú lưu trong tệp bên cạnh manifest có `Markdown` rỗng cho đến khi `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` đọc chúng. Hiển thị bằng `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` theo dõi việc tải (`Phase`, `Loaded`, `Total`) cho đến khi bản cập nhật sẵn sàng (`PhaseReady`).
 - `Install` cài ngay và khởi động lại. `InstallOnQuit` cài khi ứng dụng thoát, trên Linux, Windows và macOS; trình cài đặt của Android hỏi người dùng, nên ở đó hãy dùng `Install`.
 

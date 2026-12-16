@@ -14,13 +14,13 @@ func TestUpdaterStateReportsAreTrackedAcrossScopes(t *testing.T) {
 	child := root.Child()
 	var got UpdaterState
 	child.Effect(func() { got = UpdaterStatus(child) })
-	state := driver.UpdaterState{Managed: driver.UpdateManagedSelf, AutomaticChecks: true, Available: "2", Notes: "notes", LastCheck: time.Unix(123, 0)}
+	state := driver.UpdaterState{Managed: driver.UpdateManagedSelf, AutomaticChecks: true, Releases: driver.Found("2", "notes"), LastCheck: time.Unix(123, 0)}
 	tree.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
-	if got.Available != "2" || got.Notes != "notes" || !got.AutomaticChecks || got.LastCheck.Unix() != 123 {
+	if len(got.Releases) != 1 || got.Releases[0].Version != "2" || got.Releases[0].Notes[0].Text != "notes" || !got.AutomaticChecks || got.LastCheck.Unix() != 123 {
 		t.Fatalf("state=%+v", got)
 	}
 	child.Dispose()
-	if UpdaterStatus(root).Available != "2" {
+	if r := UpdaterStatus(root).Releases; len(r) != 1 || r[0].Version != "2" {
 		t.Fatal("disposing reader discarded application state")
 	}
 }
@@ -43,12 +43,11 @@ func TestUpdaterReportsKeepTheOriginFoundAtLaunch(t *testing.T) {
 
 func TestClearUpdaterAvailablePreservesProgressAndNotifiesSubscribers(t *testing.T) {
 	root := NewRoot(RootOptions{Updater: UpdaterState{
-		Managed:   UpdaterSelf,
-		Available: "2.0-beta1",
-		Notes:     "Beta release notes",
-		Phase:     UpdateDownloading,
-		Loaded:    50,
-		Total:     100,
+		Managed:  UpdaterSelf,
+		Releases: []UpdateRelease{{Version: "2.0-beta1", Notes: []UpdateNotes{{Text: "Beta release notes"}}}},
+		Phase:    UpdateDownloading,
+		Loaded:   50,
+		Total:    100,
 	}})
 	defer root.Dispose()
 	var got UpdaterState
@@ -58,8 +57,8 @@ func TestClearUpdaterAvailablePreservesProgressAndNotifiesSubscribers(t *testing
 		got = UpdaterStatus(root)
 	})
 	ClearUpdaterAvailable(root)
-	if got.Available != "" || got.Notes != "" {
-		t.Fatalf("ClearUpdaterAvailable left Available=%q Notes=%q", got.Available, got.Notes)
+	if got.Releases != nil {
+		t.Fatalf("ClearUpdaterAvailable left %+v", got.Releases)
 	}
 	if got.Phase != UpdateDownloading || got.Loaded != 50 || got.Total != 100 {
 		t.Fatalf("ClearUpdaterAvailable clobbered progress: %+v", got)

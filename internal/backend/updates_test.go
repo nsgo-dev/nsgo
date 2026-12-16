@@ -185,7 +185,7 @@ func TestRuntimeConfigurationFindsTheRunningTargetsPackage(t *testing.T) {
 	key, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
 	const feed = "https://example.com/downloads/nsgo-update.yaml"
 	release := func(build string, days int) updatemanifest.Release {
-		return updatemanifest.Release{Version: build, Build: build, Published: time.Date(2026, 12, 1+days, 0, 0, 0, 0, time.UTC), Notes: "- " + build,
+		return updatemanifest.Release{Version: build, Build: build, Published: time.Date(2026, 12, 1+days, 0, 0, 0, 0, time.UTC), Notes: map[string]updatemanifest.Notes{"": {Text: "- " + build}},
 			Targets: map[string][]updatemanifest.Package{
 				runningTarget(): {{URL: "hello-" + build + ".pkg", Size: 7, SHA256: strings.Repeat("ab", 32), Kind: updatemanifest.APK}},
 				"other_target":  {{URL: "other-" + build + ".pkg", Size: 7, SHA256: strings.Repeat("cd", 32), Kind: updatemanifest.APK}},
@@ -217,7 +217,7 @@ func TestRuntimeConfigurationFindsTheRunningTargetsPackage(t *testing.T) {
 	if got.Err != "" || got.Version != "1.2.0" || got.Download != "https://example.com/downloads/hello-1.2.0.pkg" || got.Size != 7 {
 		t.Fatalf("found %+v", got)
 	}
-	if len(got.Releases) != 2 || got.Releases[1].Version != "1.1.0" || got.Releases[1].Notes != "- 1.1.0" {
+	if len(got.Releases) != 2 || got.Releases[1].Version != "1.1.0" || got.Releases[1].Notes[0].Text != "- 1.1.0" {
 		t.Errorf("releases since 1.0.0 %+v", got.Releases)
 	}
 	if len(asked) != 1 || asked[0] != "https://mirror.example/"+feed {

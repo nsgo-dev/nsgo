@@ -39,6 +39,109 @@ func releaseNotesText(data []byte) string {
 	return strings.TrimRight(text, " \t\r\n")
 }
 
+// inlineNotes is the longest notes, in bytes, a manifest carries itself;
+// longer ones go into a file beside it, which it pins by size and SHA-256,
+// so a feed keeping many releases' notes in many languages stays small and
+// apps read only the language they show.
+const inlineNotes = 4 << 10
+
+// readReleaseNotes reads -release-notes' arguments, each a Markdown FILE of
+// the release's default notes or LANG=FILE of its notes in LANG, a BCP 47
+// tag, into the notes by language, "" the default.
+func readReleaseNotes(args []string) (map[string]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	notes := map[string]string{}
+	for _, arg := range args {
+		lang, path := splitNotesArg(arg)
+		if _, ok := notes[lang]; ok {
+			if lang == "" {
+				return nil, fmt.Errorf("-release-notes %s: the default notes are given twice; give other languages as LANG=FILE, such as zh-Hans=notes.zh-Hans.md", arg)
+			}
+			return nil, fmt.Errorf("-release-notes %s: the notes in %s are given twice", arg, lang)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("-release-notes: %w", err)
+		}
+		text := releaseNotesText(data)
+		if len(text) > updatemanifest.MaxNotes {
+			return nil, fmt.Errorf("-release-notes %s: %d bytes, more than the %d an update prompt reads; link the rest from the release's page", arg, len(text), updatemanifest.MaxNotes)
+		}
+		if text != "" {
+			notes[lang] = text
+		}
+	}
+	if _, ok := notes[""]; !ok && len(notes) > 0 {
+		return nil, errors.New("-release-notes: give the default notes as -release-notes FILE, which languages without their own show")
+	}
+	return notes, nil
+}
+
+// splitNotesArg splits a -release-notes argument into its language, "" for
+// the default notes, and its file.
+func splitNotesArg(arg string) (lang, path string) {
+	if lang, path, ok := strings.Cut(arg, "="); ok && updatemanifest.ValidLanguage(lang) {
+		return lang, path
+	}
+	return "", arg
+}
+
+// manifestNotes are notes, by language, as a manifest in dir lists them for
+// release version: each up to inlineNotes in the manifest itself, a longer
+// one in nsgo-update-notes-VERSION[.LANG].md beside it, which it writes and
+// returns among files.
+func manifestNotes(dir, version string, texts map[string]string) (notes map[string]updatemanifest.Notes, files []string, err error) {
+	if len(texts) == 0 {
+		return nil, nil, nil
+	}
+	notes = map[string]updatemanifest.Notes{}
+	for _, lang := range slices.Sorted(maps.Keys(texts)) {
+		text := texts[lang]
+		if len(text) <= inlineNotes {
+			notes[lang] = updatemanifest.Notes{Text: text}
+			continue
+		}
+		name := "nsgo-update-notes-" + fileSafe(version)
+		if lang != "" {
+			name += "." + lang
+		}
+		name += ".md"
+		path := filepath.Join(dir, name)
+		if err := writeFile(path, []byte(text+"\n")); err != nil {
+			return nil, nil, err
+		}
+		file, err := notesFile(path, url.PathEscape(name))
+		if err != nil {
+			return nil, nil, err
+		}
+		notes[lang] = updatemanifest.Notes{File: file}
+		files = append(files, path)
+	}
+	return notes, files, nil
+}
+
+// fileSafe is s with each character a file's name may not hold, or that a
+// release's assets rename, made a hyphen.
+func fileSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '.' || r == '_' || r == '-' || r == '+' {
+			return r
+		}
+		return '-'
+	}, s)
+}
+
+// notesFile describes the notes file at path, which the manifest names by ref.
+func notesFile(path, ref string) (updatemanifest.NotesFile, error) {
+	pkg, err := manifestPackage(path, ref, "")
+	if err != nil {
+		return updatemanifest.NotesFile{}, err
+	}
+	return updatemanifest.NotesFile{URL: pkg.URL, Size: pkg.Size, SHA256: pkg.SHA256}, nil
+}
+
 // manifestSystems are the systems whose targets a manifest lists.
 var manifestSystems = []string{"macos", "windows", "linux", "android"}
 
@@ -128,6 +231,23 @@ func checkPackages(dir string, r *updatemanifest.Release) error {
 			}
 		}
 	}
+	for _, lang := range slices.Sorted(maps.Keys(r.Notes)) {
+		f := r.Notes[lang].File
+		if f.URL == "" {
+			continue
+		}
+		path, err := localPackage(dir, f.URL)
+		if err != nil || path == "" {
+			continue
+		}
+		got, err := notesFile(path, f.URL)
+		if err != nil {
+			return fmt.Errorf("notes: %w", err)
+		}
+		if got != f {
+			return fmt.Errorf("notes: %s: size or SHA-256 differs from %s", f.URL, updatemanifest.FileName)
+		}
+	}
 	return nil
 }
 
@@ -180,7 +300,7 @@ func (p *project) releaseManifest() (updatemanifest.Manifest, error) {
 	}
 	return updatemanifest.Manifest{Name: name, Releases: []updatemanifest.Release{{
 		Version: p.Version, Build: p.BundleVersion(), Published: time.Now().UTC().Truncate(time.Second),
-		Page: p.releasePage(), Channel: p.releaseChannel, PhasedRollout: p.phasedRollout.Truncate(time.Second), Notes: p.updatesNotesText,
+		Page: p.releasePage(), Channel: p.releaseChannel, PhasedRollout: p.phasedRollout.Truncate(time.Second),
 		Targets: map[string][]updatemanifest.Package{},
 	}}}, nil
 }
@@ -288,6 +408,10 @@ func (p *project) writeUpdateManifest(built []string) error {
 	if len(r.Targets) == 0 {
 		return nil
 	}
+	var notesFiles []string
+	if r.Notes, notesFiles, err = manifestNotes(p.releaseDir(), p.Version, p.updatesNotesText); err != nil {
+		return err
+	}
 	body, err := m.Marshal()
 	if err != nil {
 		return err
@@ -306,7 +430,7 @@ func (p *project) writeUpdateManifest(built []string) error {
 	if err := writeFile(path, data); err != nil {
 		return err
 	}
-	if err := p.releaseAssets(path); err != nil {
+	if err := p.releaseAssets(append([]string{path}, notesFiles...)...); err != nil {
 		return err
 	}
 	detail("→ %s (%s)", rel(path), strings.Join(slices.Sorted(maps.Keys(r.Targets)), ", "))
@@ -327,7 +451,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	page := fs.String("page", "", "the release's page, an https `URL`")
 	channel := fs.String("release-channel", "", "the release `channel`, such as beta, the release is offered on (default: the default stream)")
 	rollout := fs.Duration("phased-rollout", 0, "roll out in seven groups one `interval` apart, such as 24h, for automatic checks (0 for everyone at once)")
-	notes := fs.String("release-notes", "", "a Markdown `file` of the release's notes")
+	notes := stringListFlag(fs, "release-notes", "a Markdown `file` of the release's notes, or LANG=FILE of its notes in LANG, a BCP 47 tag such as zh-Hans; repeat for more languages, and give the default notes, which other languages show, as FILE")
 	published := fs.String("published", "", "when the release was made, an RFC 3339 `time` (default: the base manifest's, else now)")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: nsgo sign updates [flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]\n\nWrites and signs the update manifest of a release with NSGO_UPDATES_KEY's secret keys, separated by spaces.\nTARGET=PACKAGE lists a package of the target, such as linux_x64=app.deb; KIND is one of dmg, zip, setup, exe, deb, pacman, appimage or apk (default: by the file's name, a .exe being a setup).\nMANIFEST merges the targets of another manifest.\n\n")
@@ -430,12 +554,11 @@ func signUpdates(args []string, stdout io.Writer) error {
 		}
 		m.PhasedRollout = rollout.Truncate(time.Second)
 	}
+	var notesText map[string]string
 	if set["release-notes"] {
-		data, err := os.ReadFile(*notes)
-		if err != nil {
-			return fmt.Errorf("-release-notes: %w", err)
+		if notesText, err = readReleaseNotes(*notes); err != nil {
+			return err
 		}
-		m.Notes = releaseNotesText(data)
 	}
 	if set["published"] {
 		if m.Published, err = time.Parse(time.RFC3339, *published); err != nil {
@@ -449,6 +572,11 @@ func signUpdates(args []string, stdout io.Writer) error {
 	}
 	if len(m.Targets) == 0 {
 		return errors.New("sign updates: list the release's packages as TARGET=PACKAGE, such as linux_x64=app.deb")
+	}
+	if set["release-notes"] {
+		if m.Notes, _, err = manifestNotes(dir, m.Version, notesText); err != nil {
+			return err
+		}
 	}
 	if err := checkPackages(dir, &m); err != nil {
 		return err
@@ -476,6 +604,33 @@ func signUpdates(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "Signed %s %s (build %s) for %s with %s\n", *out, m.Version, m.Build, strings.Join(slices.Sorted(maps.Keys(m.Targets)), ", "), strings.Join(by, ", "))
 	return err
+}
+
+// moveNotes is notes, which a manifest in from lists, as one in dir lists
+// them: a file beside the manifest in from by a path relative to dir, which
+// must hold it.
+func moveNotes(notes map[string]updatemanifest.Notes, from, dir string) (map[string]updatemanifest.Notes, error) {
+	if notes == nil || from == dir {
+		return notes, nil
+	}
+	moved := maps.Clone(notes)
+	for lang, n := range notes {
+		if n.File.URL == "" {
+			continue
+		}
+		file, err := localPackage(from, n.File.URL)
+		if err != nil {
+			return nil, err
+		}
+		if file == "" {
+			continue
+		}
+		if n.File.URL, err = relativeRef(dir, file); err != nil {
+			return nil, err
+		}
+		moved[lang] = n
+	}
+	return moved, nil
 }
 
 // writeManifestFile writes a manifest the command signed, and the SHA-256
@@ -516,6 +671,13 @@ func mergeManifest(m *updatemanifest.Release, name *string, dir, path string, fi
 		targets := m.Targets
 		*m = *r
 		m.Targets = targets
+		from, err := filepath.Abs(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		if m.Notes, err = moveNotes(r.Notes, from, dir); err != nil {
+			return err
+		}
 	} else if r.Version != m.Version || r.Build != m.Build || r.Channel != m.Channel {
 		return fmt.Errorf("%s is the manifest of %s (build %s), not %s (build %s)", path, r.Version, r.Build, m.Version, m.Build)
 	}

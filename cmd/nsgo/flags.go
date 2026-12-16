@@ -287,7 +287,7 @@ type buildFlags struct {
 	open           *boolOverride
 	jobs           *override[int]
 	androidChannel string
-	notes          string
+	notes          *[]string
 	run            bool
 	embed          bool
 	release        bool
@@ -304,7 +304,7 @@ func bindBuildFlags(fs *flag.FlagSet) *buildFlags {
 	f.open = boolFlag(fs, "open", "open the output directory (default: nsgo.yaml's build.open)")
 	f.jobs = intFlag(fs, "jobs", "how many targets build at once, sharing compile workers across them (default: nsgo.yaml's build.jobs, else half the CPUs)")
 	fs.StringVar(&f.androidChannel, "android-channel", "", "build signed Android APKs for configured android.channels `names` (comma-separated, or all)")
-	fs.StringVar(&f.notes, "release-notes", "", "a Markdown `file` of the release's notes, which the appcasts carry for the update prompts to show")
+	f.notes = stringListFlag(fs, "release-notes", "a Markdown `file` of the release's notes, which the update prompts show, or LANG=FILE of its notes in LANG, a BCP 47 tag such as zh-Hans; repeat for more languages, giving the default notes, which other languages show, as FILE")
 	fs.BoolVar(&f.run, "run", false, "start the package built for this machine: the app, the iPhone's, simulator's or Android device's, or the site served")
 	fs.StringVar(&f.device, "device", "", "the `device` -run starts the package on: an iPhone's name, UDID, serial or ECID, a simulator's name or UDID, or an adb serial or emulator's AVD name (default: the only one connected, or the booted simulator)")
 	fs.StringVar(&f.team, "team", "", "the Apple developer `team` -run signs the iPhone's package with (default: the team Xcode last used)")
@@ -326,8 +326,17 @@ func (f *buildFlags) apply(p *project) error {
 	}
 	f.jobs.replace(&p.Build.Jobs)
 	p.androidChannel = f.androidChannel
-	if f.notes != "" {
-		p.updatesNotes, _ = filepath.Abs(f.notes)
+	p.updatesNotes = nil
+	for _, arg := range *f.notes {
+		// Relative to where the command runs, as the files are.
+		lang, path := splitNotesArg(arg)
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		if lang != "" {
+			path = lang + "=" + path
+		}
+		p.updatesNotes = append(p.updatesNotes, path)
 	}
 	p.Build.LDFlags = append(p.Build.LDFlags, (*f.ldflags)...)
 	p.buildRun, p.buildEmbed, p.buildDynamic = f.run, f.embed, f.dynamic

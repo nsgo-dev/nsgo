@@ -60,7 +60,7 @@ updates:
 
 1. Ejecuta `nsgo keygen` (o `nsgo keygen -hybrid` para un par poscuántico de ML-DSA-65 y Ed25519). Confirma la clave pública como `updates.key`; guarda la secreta en `NSGO_UPDATES_KEY` donde se compilan las versiones, como un secreto de CI.
 2. Con `NSGO_UPDATES_KEY`, cada compilación directa firma sus instaladores y escribe `nsgo-update.yaml`, un manifiesto firmado con los paquetes de todos los destinos, que leen Linux, Windows, macOS y Android. También escribe `appcast-<target>.xml`, el feed con el que se actualizan las copias compiladas con NSGo 0.6; pon `legacy_appcasts: false` cuando tus usuarios ya se hayan actualizado. Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
-3. `-release-notes notes.md` añade notas de versión al aviso de actualización.
+3. `-release-notes notes.md` añade [notas de versión](#notas-de-versión), que muestra el aviso de actualización.
 
 | Plataforma | Cómo se actualiza |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### Notas de versión
+
+Las notas de versión son Markdown. Indica las notas predeterminadas, que muestra todo idioma sin las suyas, y luego cada traducción con su [etiqueta de idioma](../localization.md), como `zh-Hans`:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- Las notas de hasta 4 KB quedan en `nsgo-update.yaml`. Las más largas van a `nsgo-update-notes-<versión>.<idioma>.md` a su lado, que el manifiesto firmado fija: súbelas con él. Las notas de cada idioma pueden ocupar hasta 64 KB.
+- `nsgo sign updates` acepta el mismo `-release-notes`.
+- Un feed que conserva versiones anteriores (`nsgo sign feed -keep N`) conserva sus notas, así que un usuario varias versiones atrás ve qué cambió en cada una.
+- El aviso de actualización muestra las notas de cada versión desde la del usuario, como texto plano, en el idioma que muestra la app.
 
 ### Canales de versión y lanzamientos escalonados
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `true` en `Find` comprueba como las comprobaciones automáticas, despliegues por fases incluidos.
+- Las `Notes` de cada versión son Markdown en el idioma que muestra la app, o las predeterminadas. Las notas guardadas en un archivo junto al manifiesto tienen `Markdown` vacío hasta que `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` las lee. Muéstralas con `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` sigue la descarga (`Phase`, `Loaded`, `Total`) hasta que la actualización está lista (`PhaseReady`).
 - `Install` instala ya y reinicia. `InstallOnQuit` instala cuando la app se cierra, en Linux, Windows y macOS; el instalador de Android pregunta al usuario, así que allí usa `Install`.
 

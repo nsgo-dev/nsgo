@@ -571,6 +571,7 @@ wrapsBuilt Node
 reactive -> services
 ErrorCode StorageFullError
 NewRoot newDevState
+NewRoot sameUpdaterState
 NewSignal Scope.devOwner
 NewSignal devSignal
 NewSignalFunc Scope.devOwner
@@ -2283,8 +2284,7 @@ Tree.Dispatch Tree.dispatchVideo
 Tree.Dispatch Tree.popupClosed
 Tree.Dispatch Tree.sensorEvent
 Tree.Dispatch Tree.speakEvent
-Tree.Dispatch UpdaterState.Available
-Tree.Dispatch UpdaterState.Notes
+Tree.Dispatch UpdaterState.Releases
 Tree.Dispatch gpuNode.onEvent
 Tree.Dispatch gpuNode.surf
 Tree.Dispatch imageNode.sent
@@ -2292,6 +2292,7 @@ Tree.Dispatch reportedUpdaterState
 Tree.Dispatch runtime.audioEvent
 Tree.Dispatch runtime.mediaCommand
 Tree.Dispatch runtime.speechEvent
+Tree.Dispatch updateReleases
 Tree.SetEnvironment Tree.setHapticPattern
 Tree.SetEnvironment Tree.updateAppAddress
 Tree.SetEnvironment audioState.allowed

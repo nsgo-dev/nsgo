@@ -24,7 +24,11 @@ func sampleRelease() Release {
 		Published: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC),
 		Page:      "https://github.com/example/hello/releases/tag/v1.2.0",
 		Channel:   "beta", PhasedRollout: 24 * time.Hour,
-		Notes: "Faster `sync`, and:\n\n- A dark theme\n- \"Quotes\" and: colons",
+		Notes: map[string]Notes{
+			"":        {Text: "Faster `sync`, and:\n\n- A dark theme\n- \"Quotes\" and: colons"},
+			"zh-Hans": {Text: "更快的同步：\n\n- 深色主题"},
+			"ja":      {File: NotesFile{URL: "nsgo-update-notes-1.2.0.ja.md", Size: 120, SHA256: strings.Repeat("ef", 32)}},
+		},
 		Targets: map[string][]Package{
 			"macos_universal": {{URL: "hello-1.2.0-macos-universal.dmg", Size: 9, SHA256: strings.Repeat("ab", 32), Kind: DMG}},
 			"linux_x64": {
@@ -48,6 +52,15 @@ notes: |-
 
   - A dark theme
   - "Quotes" and: colons
+localized_notes:
+  ja:
+    url: nsgo-update-notes-1.2.0.ja.md
+    size: 120
+    sha256: efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef
+  zh-Hans: |-
+    更快的同步：
+
+    - 深色主题
 targets:
   linux_x64:
     - url: hello_1.2.0_amd64.deb
@@ -93,15 +106,16 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var doc struct {
-		Format        int    `yaml:"format"`
-		Name          string `yaml:"name"`
-		Version       string `yaml:"version"`
-		Build         string `yaml:"build"`
-		Published     string `yaml:"published"`
-		Page          string `yaml:"page"`
-		Channel       string `yaml:"channel"`
-		PhasedRollout int64  `yaml:"phased_rollout"`
-		Notes         string `yaml:"notes"`
+		Format        int            `yaml:"format"`
+		Name          string         `yaml:"name"`
+		Version       string         `yaml:"version"`
+		Build         string         `yaml:"build"`
+		Published     string         `yaml:"published"`
+		Page          string         `yaml:"page"`
+		Channel       string         `yaml:"channel"`
+		PhasedRollout int64          `yaml:"phased_rollout"`
+		Notes         string         `yaml:"notes"`
+		Localized     map[string]any `yaml:"localized_notes"`
 		Targets       map[string][]struct {
 			URL    string `yaml:"url"`
 			Size   int64  `yaml:"size"`
@@ -121,8 +135,12 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 	}
 	r := m.Releases[0]
 	if doc.Format != Format || doc.Name != m.Name || doc.Version != r.Version || doc.Build != r.Build || doc.Published != "2026-12-15T10:00:00Z" ||
-		doc.Page != r.Page || doc.Channel != r.Channel || doc.PhasedRollout != 86400 || doc.Notes != r.Notes || len(doc.Targets) != 2 {
+		doc.Page != r.Page || doc.Channel != r.Channel || doc.PhasedRollout != 86400 || doc.Notes != r.Notes[""].Text || len(doc.Targets) != 2 {
 		t.Fatalf("YAML read %+v", doc)
+	}
+	ja, _ := doc.Localized["ja"].(map[string]any)
+	if doc.Localized["zh-Hans"] != r.Notes["zh-Hans"].Text || ja["url"] != r.Notes["ja"].File.URL || ja["size"] != 120 || ja["sha256"] != r.Notes["ja"].File.SHA256 {
+		t.Errorf("YAML read localized notes %+v", doc.Localized)
 	}
 	for target, pkgs := range r.Targets {
 		for i, pkg := range pkgs {
@@ -289,7 +307,7 @@ func sampleFeed() Manifest {
 	beta := sampleRelease()
 	stable := Release{
 		Version: "1.1.0", Build: "11", Published: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
-		Notes:   "Fixes.\n\n- One",
+		Notes:   map[string]Notes{"": {Text: "Fixes.\n\n- One"}},
 		Targets: map[string][]Package{"windows_x64": {{URL: "hello-1.1.0-windows-x64-setup.exe", Size: 5, SHA256: strings.Repeat("cd", 32), Kind: Setup}}},
 	}
 	return Manifest{Name: "Hello World", Releases: []Release{stable, beta}}
@@ -322,6 +340,15 @@ releases:
 
       - A dark theme
       - "Quotes" and: colons
+    localized_notes:
+      ja:
+        url: nsgo-update-notes-1.2.0.ja.md
+        size: 120
+        sha256: efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef
+      zh-Hans: |-
+        更快的同步：
+
+        - 深色主题
     targets:
       linux_x64:
         - url: hello_1.2.0_amd64.deb
@@ -421,12 +448,12 @@ func TestParseRejectsReleases(t *testing.T) {
 	}
 }
 
-// Later fields of format 1, such as localized notes or a notes file, join as new keys at any level, which a reader of today ignores, mappings and lists included.
+// Later fields of format 1 join as new keys at any level, which a reader of today ignores, mappings and lists included.
 func TestParseIgnoresUnknownKeys(t *testing.T) {
 	data := strings.Replace(sampleFeedYAML, "name: \"Hello World\"\n", "name: \"Hello World\"\nfuture:\n  - a: 1\n", 1)
-	data = strings.Replace(data, "    notes: |-\n      Fixes.", "    notes_localized:\n      zh-Hans: \"修复。\"\n      de:\n        url: notes-de.md\n        size: 10\n    notes: |-\n      Fixes.", 1)
+	data = strings.Replace(data, "    notes: |-\n      Fixes.", "    notes_audio:\n      zh-Hans: \"修复。\"\n      de:\n        url: notes-de.md\n        size: 10\n    notes: |-\n      Fixes.", 1)
 	data = strings.Replace(data, "          kind: setup\n", "          kind: setup\n          delta:\n            from: \"10\"\n", 1)
-	if data == sampleFeedYAML || !strings.Contains(data, "notes_localized") || !strings.Contains(data, "delta:") {
+	if data == sampleFeedYAML || !strings.Contains(data, "notes_audio") || !strings.Contains(data, "delta:") {
 		t.Fatal("the sample changed")
 	}
 	f, err := Parse([]byte(data))
@@ -463,6 +490,63 @@ func TestNames(t *testing.T) {
 			if tc.match.MatchString(s) {
 				t.Errorf("%s %q taken", tc.name, s)
 			}
+		}
+	}
+}
+
+// Notes name their language with a BCP 47 tag, hold text or a pinned file, never both, and stay within MaxNotes.
+func TestNotesRules(t *testing.T) {
+	file := NotesFile{URL: "notes.md", Size: 10, SHA256: strings.Repeat("ab", 32)}
+	for _, tc := range []struct {
+		notes map[string]Notes
+		ok    bool
+	}{
+		{map[string]Notes{"": {Text: "x"}, "zh-Hans": {Text: "y"}, "pt-BR": {File: file}, "sr-Latn-RS": {Text: "z"}}, true},
+		{map[string]Notes{"": {File: file}}, true},
+		{map[string]Notes{"": {Text: strings.Repeat("a", MaxNotes)}}, true},
+		{map[string]Notes{"": {Text: strings.Repeat("a", MaxNotes+1)}}, false},
+		{map[string]Notes{"": {Text: "x", File: file}}, false},
+		{map[string]Notes{"": {}}, false},
+		{map[string]Notes{"no": {Text: "x"}}, false},
+		{map[string]Notes{"zh_Hans": {Text: "x"}}, false},
+		{map[string]Notes{"z": {Text: "x"}}, false},
+		{map[string]Notes{"en-": {Text: "x"}}, false},
+		{map[string]Notes{"en-toolongsubtag": {Text: "x"}}, false},
+		{map[string]Notes{"1en": {Text: "x"}}, false},
+		{map[string]Notes{"ja": {File: NotesFile{URL: "../notes.md", Size: 10, SHA256: file.SHA256}}}, false},
+		{map[string]Notes{"ja": {File: NotesFile{URL: "notes.md", Size: MaxNotes + 1, SHA256: file.SHA256}}}, false},
+		{map[string]Notes{"ja": {File: NotesFile{URL: "notes.md", SHA256: file.SHA256}}}, false},
+		{map[string]Notes{"ja": {File: NotesFile{URL: "notes.md", Size: 10, SHA256: "AB"}}}, false},
+	} {
+		m := sampleManifest()
+		m.Releases[0].Notes = tc.notes
+		data, err := m.Marshal()
+		if (err == nil) != tc.ok {
+			t.Errorf("Marshal of notes %v: %v", tc.notes, err)
+			continue
+		}
+		if tc.ok {
+			f, err := Parse(data)
+			if err != nil || !reflect.DeepEqual(f.Releases[0].Notes, tc.notes) {
+				t.Errorf("Parse of notes %v: %+v, %v", tc.notes, f, err)
+			}
+			sameAsYAML(t, data)
+		}
+	}
+	for _, tc := range []struct{ old, new string }{
+		// The default notes twice.
+		{"localized_notes:\n", "notes_file:\n  url: notes.md\n  size: 10\n  sha256: " + file.SHA256 + "\nlocalized_notes:\n"},
+		{"localized_notes:\n  ja:\n", "localized_notes: 1\nfuture:\n  ja:\n"},
+		{"    size: 120\n", ""},
+		{"  zh-Hans: |-\n", "  no: |-\n"},
+		{"  zh-Hans: |-\n", "  zh-Hans: 12\n  ko: |-\n"},
+	} {
+		data := strings.Replace(sampleYAML, tc.old, tc.new, 1)
+		if data == sampleYAML {
+			t.Fatalf("%q is not in the sample", tc.old)
+		}
+		if _, err := Parse([]byte(data)); err == nil {
+			t.Errorf("Parse read %q", tc.new)
 		}
 	}
 }

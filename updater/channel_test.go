@@ -168,31 +168,31 @@ func TestChannelSwitchClearsAvailableAndNotes(t *testing.T) {
 		app, seen, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
 		app.Press("text:beta")
 		app.Update = func(bool) core.UpdateCheck {
-			return core.UpdateCheck{Managed: core.UpdaterSelf, App: "Hello", Current: "1.0", Version: "2.0-beta1", Notes: "Beta notes"}
+			return withNotes(core.UpdateCheck{Managed: core.UpdaterSelf, App: "Hello", Current: "1.0", Version: "2.0-beta1"}, "Beta notes")
 		}
 		app.Press("text:daily")
-		if seen.Channel != "beta" || seen.Available != "2.0-beta1" || seen.Notes != "Beta notes" {
+		if seen.Channel != "beta" || seen.Available.Version != "2.0-beta1" || seen.Available.Notes.Markdown != "Beta notes" {
 			t.Fatalf("after beta check = %+v, want beta / 2.0-beta1 / Beta notes", *seen)
 		}
 
-		// Setting the same channel again leaves Available and Notes unchanged.
+		// Setting the same channel again leaves the releases found unchanged.
 		app.Press("text:beta")
-		if seen.Channel != "beta" || seen.Available != "2.0-beta1" || seen.Notes != "Beta notes" {
-			t.Fatalf("after re-selecting beta = %+v, want unchanged Available and Notes", *seen)
+		if seen.Channel != "beta" || seen.Available.Version != "2.0-beta1" || seen.Available.Notes.Markdown != "Beta notes" {
+			t.Fatalf("after re-selecting beta = %+v, want unchanged the releases found", *seen)
 		}
 
-		// Switching to the default channel clears Available and Notes until a check on the new channel reports.
+		// Switching to the default channel clears the releases found until a check on the new channel reports.
 		app.Press("text:default")
-		if seen.Channel != "" || seen.Available != "" || seen.Notes != "" {
-			t.Fatalf("after switching to default = %+v, want Channel=\"\" with empty Available and Notes", *seen)
+		if seen.Channel != "" || seen.Available.Version != "" || seen.Available.Notes.Markdown != "" {
+			t.Fatalf("after switching to default = %+v, want Channel=\"\" with empty the releases found", *seen)
 		}
 
-		// Next check on the new channel refills Available and Notes.
+		// Next check on the new channel refills the releases found.
 		app.Update = func(bool) core.UpdateCheck {
-			return core.UpdateCheck{Managed: core.UpdaterSelf, App: "Hello", Current: "1.0", Version: "1.5", Notes: "Stable notes"}
+			return withNotes(core.UpdateCheck{Managed: core.UpdaterSelf, App: "Hello", Current: "1.0", Version: "1.5"}, "Stable notes")
 		}
 		app.Press("text:check")
-		if seen.Channel != "" || seen.Available != "1.5" || seen.Notes != "Stable notes" {
+		if seen.Channel != "" || seen.Available.Version != "1.5" || seen.Available.Notes.Markdown != "Stable notes" {
 			t.Fatalf("after default check = %+v, want default / 1.5 / Stable notes", *seen)
 		}
 	})

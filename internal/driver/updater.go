@@ -23,10 +23,11 @@ type UpdaterState struct {
 	ReadsManifest                       bool
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
-	Available, Notes                    string
-	LastCheck                           time.Time
-	CheckInterval                       time.Duration
-	Origin                              UpdateOrigin
+	// Releases are those the platform's updater last found since the running version, newest first, the one it offers first; none when it found none.
+	Releases      []UpdateRelease
+	LastCheck     time.Time
+	CheckInterval time.Duration
+	Origin        UpdateOrigin
 	// Legacy are the choices the updater of the app's earlier builds kept, Sparkle on macOS and WinSparkle on Windows, which package updater moves into its own partition once; nil for none.
 	Legacy *UpdatePreference
 	// Mirrors are the https URL prefixes nsgo.yaml's updates.mirrors lists, which a check reads the manifest and its packages through before their origin unless the app replaced them (updater.SetMirrors).
@@ -130,9 +131,31 @@ type UpdateRequest struct {
 	Accepted  map[string]string
 }
 
-// UpdateRelease is one release a feed lists (updater.Release): its version as users see it and the build compared, the release channel it is on, "" for the default stream, when it was published, its page and its notes.
+// UpdateRelease is one release a feed lists (updater.Release): its version as users see it and the build compared, the release channel it is on, "" for the default stream, when it was published, its page and its notes in each language the feed has them in, the default first.
 type UpdateRelease struct {
 	Version, Build, Channel string
 	Published               time.Time
-	Page, Notes             string
+	Page                    string
+	Notes                   []UpdateNotes
+}
+
+// Found is the releases an updater that names only the version it offers and that version's notes, as plain text, reports: none for no version.
+func Found(version, notes string) []UpdateRelease {
+	if version == "" {
+		return nil
+	}
+	r := UpdateRelease{Version: version}
+	if notes != "" {
+		r.Notes = []UpdateNotes{{Text: notes}}
+	}
+	return []UpdateRelease{r}
+}
+
+// UpdateNotes are a release's notes in one language (updater.Notes): Language is a BCP 47 tag, "" for the release's default language, and Text the Markdown, or "" for notes in a file beside the release manifest, at URL at its origin, read from Sources in order, its mirrors then URL, whose Size and SHA256 the verified manifest pins.
+type UpdateNotes struct {
+	Language, Text string
+	URL            string
+	Sources        []string
+	Size           int64
+	SHA256         string
 }

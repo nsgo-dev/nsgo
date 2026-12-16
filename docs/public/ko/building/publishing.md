@@ -60,7 +60,7 @@ updates:
 
 1. `nsgo keygen`(양자 내성 ML-DSA-65와 Ed25519 키 쌍은 `nsgo keygen -hybrid`)을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
 2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`을 씁니다. Linux, Windows, macOS, Android가 이 파일을 읽습니다. 또한 NSGo 0.6으로 빌드한 사본이 업데이트에 쓰는 피드 `appcast-<target>.xml`도 씁니다. 사용자가 모두 옮겨 오면 `legacy_appcasts: false`로 설정하세요. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
-3. `-release-notes notes.md`는 업데이트 안내에 릴리스 노트를 넣습니다.
+3. `-release-notes notes.md`는 업데이트 안내에 표시되는 [릴리스 노트](#릴리스-노트)를 넣습니다.
 
 | 플랫폼 | 업데이트 방식 |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### 릴리스 노트
+
+릴리스 노트는 Markdown입니다. 자체 노트가 없는 모든 언어에 표시되는 기본 노트를 주고, 이어서 각 번역을 [언어 태그](../localization.md)(`zh-Hans` 등)와 함께 줍니다:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- 4 KB 이하의 노트는 `nsgo-update.yaml` 안에 남습니다. 더 긴 노트는 그 옆의 `nsgo-update-notes-<버전>.<언어>.md`로 들어가고, 서명된 매니페스트가 이를 고정합니다. 매니페스트와 함께 올리세요. 언어별 노트는 64 KB까지입니다.
+- `nsgo sign updates`도 같은 `-release-notes`를 받습니다.
+- 이전 릴리스를 보관하는 피드(`nsgo sign feed -keep N`)는 그 노트도 보관하므로, 여러 릴리스 뒤처진 사용자도 각 릴리스에서 바뀐 점을 봅니다.
+- 업데이트 안내는 사용자 버전 이후 각 릴리스의 노트를 앱이 표시하는 언어의 일반 텍스트로 보여 줍니다.
 
 ### 릴리스 채널과 단계적 배포
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `Find`에 `true`를 넘기면 단계적 배포를 포함해 자동 확인처럼 확인합니다.
+- 각 릴리스의 `Notes`는 앱이 표시하는 언어의 Markdown이며, 없으면 기본 노트입니다. 매니페스트 옆 파일에 있는 노트는 `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})`가 읽기 전까지 `Markdown`이 비어 있습니다. `ui.TextView{Markdown: markdown}`로 표시하세요.
 - `updater.Status(cx)`는 업데이트가 준비될 때(`PhaseReady`)까지 다운로드(`Phase`, `Loaded`, `Total`)를 따라갑니다.
 - `Install`은 바로 설치하고 다시 시작합니다. `InstallOnQuit`은 Linux, Windows, macOS에서 앱이 종료될 때 설치합니다. Android는 설치 프로그램이 사용자에게 묻기 때문에 `Install`을 사용하세요.
 

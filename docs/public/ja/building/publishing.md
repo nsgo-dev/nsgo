@@ -60,7 +60,7 @@ updates:
 
 1. `nsgo keygen`（耐量子の ML-DSA-65 と Ed25519 の鍵ペアには `nsgo keygen -hybrid`）を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
 2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` を書き出します。Linux、Windows、macOS、Android はこのファイルを読みます。さらに、NSGo 0.6 でビルドしたコピーが更新に使うフィード `appcast-<target>.xml` も書きます。ユーザーの移行が済んだら `legacy_appcasts: false` にしてください。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
-3. `-release-notes notes.md` で更新の案内にリリースノートを入れます。
+3. `-release-notes notes.md` で[リリースノート](#リリースノート)を加えます。更新の案内に表示されます。
 
 | プラットフォーム | 更新の仕方 |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### リリースノート
+
+リリースノートは Markdown です。独自のノートがない言語すべてに表示する既定のノートを渡し、続けて各翻訳を[言語タグ](../localization.md)（`zh-Hans` など）付きで渡します:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- 4 KB までのノートは `nsgo-update.yaml` の中に置かれます。それより長いものは隣の `nsgo-update-notes-<バージョン>.<言語>.md` に入り、署名済みマニフェストがそれを固定します。マニフェストと一緒にアップロードしてください。各言語のノートは 64 KB までです。
+- `nsgo sign updates` も同じ `-release-notes` を受け付けます。
+- 以前のリリースを残すフィード（`nsgo sign feed -keep N`）はそのノートも残すので、数リリース遅れているユーザーにも各リリースの変更点が表示されます。
+- 更新の案内は、ユーザーのバージョン以降の各リリースのノートを、アプリが表示している言語のプレーンテキストで表示します。
 
 ### リリースチャンネルと段階的配信
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `Find` に `true` を渡すと、段階的配信も含め自動確認と同じように確認します。
+- 各リリースの `Notes` は、アプリが表示している言語の Markdown で、なければ既定のノートです。マニフェストの隣のファイルにあるノートは、`updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` が読むまで `Markdown` が空です。`ui.TextView{Markdown: markdown}` で表示できます。
 - `updater.Status(cx)` は更新の準備ができる（`PhaseReady`）までダウンロード（`Phase`、`Loaded`、`Total`）を追います。
 - `Install` はすぐにインストールして再起動します。`InstallOnQuit` は Linux、Windows、macOS でアプリの終了時にインストールします。Android ではインストーラがユーザーに確認するため `Install` を使います。
 

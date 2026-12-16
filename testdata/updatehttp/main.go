@@ -13,6 +13,6 @@ import (
 func main() {
 	updatehttp.Use(http.DefaultClient)
 	nsgo.Run(func(cx *core.Scope) core.Node {
-		return core.Text{ContentFunc: func() string { return updater.Status(cx).Available }}
+		return core.Text{ContentFunc: func() string { return updater.Status(cx).Available.Version }}
 	})
 }

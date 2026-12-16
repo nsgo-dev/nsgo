@@ -20,10 +20,7 @@ const (
 	PhaseReady = core.UpdateReady
 )
 
-// Release is one release a check found: its Version as users see it and the Build compared with the running one, the release Channel it is on, "" for the default stream, when it was Published, its Page and its Notes, in Markdown. Feeds that say less, such as an appcast or the App Store, leave the rest zero.
-type Release = core.UpdateRelease
-
-// Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux, Windows and Android read them from the release manifest).
+// Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux, Windows, macOS and Android read them from the release manifest, which keeps as many as nsgo sign feed -keep says).
 //
 // Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Google Play's in-app update flow does. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
 type Update struct {
@@ -45,18 +42,11 @@ func (u Update) Found() bool {
 	return u.Err == nil && !u.Shown && (u.Version != "" || u.Restart) && u.Managed != ManagedDevelopment && u.Managed != ManagedChannel && u.Managed != ManagedStore
 }
 
-// updateOf is the Update c, a check's answer, says, for a copy that installs packages itself when installs.
-func updateOf(c core.UpdateCheck, installs bool) Update {
+// updateOf is the Update c, a check's answer, says, for a copy that installs packages itself when installs, with its notes in the language the app shows under cx.
+func updateOf(cx *core.Scope, c core.UpdateCheck, installs bool) Update {
 	u := Update{App: c.App, Current: c.Current, Restart: c.Restart, Shown: c.Shown, Managed: c.Managed, Store: c.Store, Err: c.Err, check: c}
-	if c.Version != "" {
-		rel, rest := Release{Version: c.Version, Page: c.URL, Notes: c.Notes}, c.Releases
-		if len(rest) > 0 && rest[0].Version == c.Version {
-			rel, rest = rest[0], rest[1:]
-			if rel.Page == "" {
-				rel.Page = c.URL
-			}
-		}
-		u.Release, u.Releases = rel, append([]Release{rel}, rest...)
+	if u.Releases = releasesOf(cx, c.Releases); len(u.Releases) > 0 {
+		u.Release = u.Releases[0]
 	}
 	if installs && c.Download != "" {
 		u.Size = c.Size

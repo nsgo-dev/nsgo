@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -179,42 +180,61 @@ func feedReleases(f *updatemanifest.File, path, base, from, dir string, trusted 
 			return nil, err
 		}
 	}
+	// place checks the file a manifest lists by ref, if it is there, against size and sum, and gives the ref the feed lists it by.
+	place := func(what, ref string, size int64, sum string) (string, error) {
+		file, err := localPackage(from, ref)
+		if err != nil || file == "" {
+			return ref, err
+		}
+		if _, err := os.Stat(file); err == nil {
+			got, err := manifestPackage(file, ref, "")
+			if err != nil {
+				return "", err
+			}
+			if got.Size != size || got.SHA256 != sum {
+				return "", fmt.Errorf("%s: %s: %s: size or SHA-256 differs from the manifest's", path, what, ref)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		switch {
+		case baseURL != nil:
+			u, err := updatemanifest.Package{URL: ref}.Resolve(baseURL)
+			if err != nil {
+				return "", err
+			}
+			return u.String(), nil
+		case from != dir:
+			moved, err := relativeRef(dir, file)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w, or give the URL %s is served at as %s=URL", path, err, path, path)
+			}
+			return moved, nil
+		}
+		return ref, nil
+	}
 	var releases []updatemanifest.Release
 	for _, r := range f.Releases {
 		r.Targets = cloneTargets(r.Targets)
 		for target, pkgs := range r.Targets {
 			for i, pkg := range pkgs {
-				file, err := localPackage(from, pkg.URL)
-				if err != nil {
+				var err error
+				if pkgs[i].URL, err = place(target, pkg.URL, pkg.Size, pkg.SHA256); err != nil {
 					return nil, err
-				}
-				if file == "" {
-					continue
-				}
-				if _, err := os.Stat(file); err == nil {
-					got, err := manifestPackage(file, pkg.URL, pkg.Kind)
-					if err != nil {
-						return nil, err
-					}
-					if got.Size != pkg.Size || got.SHA256 != pkg.SHA256 {
-						return nil, fmt.Errorf("%s: %s: %s: size or SHA-256 differs from the manifest's", path, target, pkg.URL)
-					}
-				} else if !errors.Is(err, os.ErrNotExist) {
-					return nil, err
-				}
-				switch {
-				case baseURL != nil:
-					u, err := pkg.Resolve(baseURL)
-					if err != nil {
-						return nil, err
-					}
-					pkgs[i].URL = u.String()
-				case from != dir:
-					if pkgs[i].URL, err = relativeRef(dir, file); err != nil {
-						return nil, fmt.Errorf("%s: %w, or give the URL %s is served at as %s=URL", path, err, path, path)
-					}
 				}
 			}
+		}
+		// The notes files of the releases a feed keeps move with them, so a client several releases behind reads each one's notes.
+		r.Notes = maps.Clone(r.Notes)
+		for lang, n := range r.Notes {
+			if n.File.URL == "" {
+				continue
+			}
+			var err error
+			if n.File.URL, err = place("notes", n.File.URL, n.File.Size, n.File.SHA256); err != nil {
+				return nil, err
+			}
+			r.Notes[lang] = n
 		}
 		releases = append(releases, r)
 	}

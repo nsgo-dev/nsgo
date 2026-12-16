@@ -35,6 +35,12 @@ func start(t *testing.T, found core.UpdateCheck) *nsgotest.App {
 
 var newer = core.UpdateCheck{App: "Hello", Current: "1.0", Version: "1.1", URL: "https://example.com/hello/1.1"}
 
+// withNotes is c offering its version with notes, in Markdown, in its default language alone, as a feed of one release gives them.
+func withNotes(c core.UpdateCheck, notes string) core.UpdateCheck {
+	c.Releases = []core.UpdateRelease{{Version: c.Version, Page: c.URL, Notes: []core.UpdateNotes{{Text: notes}}}}
+	return c
+}
+
 func TestPreparedPlatformUpdateConfirmsRestart(t *testing.T) {
 	app := start(t, core.UpdateCheck{App: "Hello", Current: "1.0", Restart: true})
 	app.Press("text:Check")
@@ -77,18 +83,15 @@ func TestUpdateOpensTheNewerVersion(t *testing.T) {
 }
 
 func TestUpdateShowsTheReleaseNotes(t *testing.T) {
-	notes := newer
-	notes.Notes = "• A dark theme"
-	app := start(t, notes)
+	app := start(t, withNotes(newer, "## What's new\n\n- A **dark** theme\n- [Faster](https://example.com) `sync`"))
 	app.Press("text:Check")
-	if a := app.Alerts(); len(a) != 1 || a[0].Message != "Hello 1.1 is available. You have 1.0.\n\n• A dark theme" {
+	if a := app.Alerts(); len(a) != 1 || a[0].Message != "Hello 1.1 is available. You have 1.0.\n\nWhat's new\n• A dark theme\n• Faster sync" {
 		t.Fatalf("alerts %+v", a)
 	}
 	app.Answer(1)
-	notes.Notes = strings.Repeat("a", 2000)
-	app = start(t, notes)
+	app = start(t, withNotes(newer, strings.Repeat("a", 2500)))
 	app.Press("text:Check")
-	if a := app.Alerts(); len(a) != 1 || !strings.HasSuffix(a[0].Message, "\n\n"+strings.Repeat("a", 1500)+"…") {
+	if a := app.Alerts(); len(a) != 1 || !strings.HasSuffix(a[0].Message, "\n\n"+strings.Repeat("a", 2000)+"…") {
 		t.Fatalf("long notes shown as %q", a[0].Message)
 	}
 }

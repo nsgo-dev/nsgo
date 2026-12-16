@@ -60,8 +60,8 @@ func startHeadless(t *testing.T, os core.OS, found core.UpdateCheck, opts ...nsg
 func withReleases(c core.UpdateCheck) core.UpdateCheck {
 	published := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	c.Releases = []core.UpdateRelease{
-		{Version: "1.1", Build: "11", Published: published, Page: c.URL, Notes: "- Faster"},
-		{Version: "1.0.1", Build: "10.1", Channel: "beta", Published: published.AddDate(0, 0, -7), Page: "https://example.com/hello/1.0.1", Notes: "- Fixed"},
+		{Version: "1.1", Build: "11", Published: published, Page: c.URL, Notes: []core.UpdateNotes{{Text: "- Faster"}}},
+		{Version: "1.0.1", Build: "10.1", Channel: "beta", Published: published.AddDate(0, 0, -7), Page: "https://example.com/hello/1.0.1", Notes: []core.UpdateNotes{{Text: "- Fixed"}}},
 	}
 	return c
 }
@@ -73,13 +73,13 @@ func TestFindAnswersWithoutShowingAnything(t *testing.T) {
 	if h.finds != 1 || !u.Found() || u.Err != nil || len(h.Alerts()) != 0 {
 		t.Fatalf("found %+v after %d finds, alerts %+v", u, h.finds, h.Alerts())
 	}
-	if u.App != "Hello" || u.Current != "1.0" || u.Version != "1.1" || u.Build != "11" || u.Page != signedNewer.URL || u.Notes != "- Faster" || u.Size != signedNewer.Size {
+	if u.App != "Hello" || u.Current != "1.0" || u.Version != "1.1" || u.Build != "11" || u.Page != signedNewer.URL || u.Notes.Markdown != "- Faster" || u.Size != signedNewer.Size {
 		t.Errorf("found %+v", u)
 	}
-	if len(u.Releases) != 2 || u.Releases[0] != u.Release || u.Releases[1].Version != "1.0.1" || u.Releases[1].Channel != "beta" || u.Releases[1].Notes != "- Fixed" {
+	if len(u.Releases) != 2 || u.Releases[0] != u.Release || u.Releases[1].Version != "1.0.1" || u.Releases[1].Channel != "beta" || u.Releases[1].Notes.Markdown != "- Fixed" {
 		t.Errorf("releases since 1.0 %+v", u.Releases)
 	}
-	if h.status.Available != "1.1" || h.status.LastCheck.IsZero() {
+	if h.status.Available != u.Release || len(h.status.Releases) != 2 || h.status.LastCheck.IsZero() {
 		t.Errorf("status %+v after finding 1.1", h.status)
 	}
 	if !slices.Equal(h.UpdateChecks, []bool{false}) {

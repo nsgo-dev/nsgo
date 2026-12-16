@@ -194,3 +194,61 @@ func TestUpdatePreflightChecksFeed(t *testing.T) {
 	p.releaseChannel = "nightly"
 	check("lists no release 1.2.0 (build 12) on release channel \"nightly\"")
 }
+
+// A feed that keeps earlier releases keeps their notes, each language's file by a URL that still reaches it, so a client several releases behind shows the notes of each.
+func TestSignFeedKeepsNotes(t *testing.T) {
+	dir := t.TempDir()
+	key, _ := updatekey.Generate(updatekey.Ed25519)
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	long := strings.Repeat("- 更快\n", inlineNotes/8)
+	signRelease := func(version, build string) string {
+		t.Helper()
+		sub := filepath.Join(dir, "v"+version)
+		writeFiles(t, sub, map[string]string{"app.deb": "deb " + version, "notes.md": "- Fixes in " + version, "notes.zh-Hans.md": long + version})
+		out := filepath.Join(sub, updatemanifest.FileName)
+		args := []string{"-o", out, "-version", version, "-build-number", build, "-published", "2026-12-15T10:00:00Z",
+			"-release-notes", filepath.Join(sub, "notes.md"), "-release-notes", "zh-Hans=" + filepath.Join(sub, "notes.zh-Hans.md"), "linux_x64=" + filepath.Join(sub, "app.deb")}
+		if err := signUpdates(args, new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	download := "https://github.com/example/hello/releases/download/"
+	v1, v2, v3 := signRelease("1.0.0", "10"), signRelease("1.1.0", "11"), signRelease("1.2.0", "12")
+	if err := signFeed([]string{"-keep", "3", "-o", v3, v1 + "=" + download + "v1.0.0/" + updatemanifest.FileName, v2 + "=" + download + "v1.1.0/" + updatemanifest.FileName}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readManifest(v3)
+	if err != nil || f.Verify(key.Public()) != nil || len(f.Releases) != 3 {
+		t.Fatalf("feed %+v, %v", f, err)
+	}
+	for i, want := range []struct{ version, file string }{
+		{"1.2.0", "nsgo-update-notes-1.2.0.zh-Hans.md"},
+		{"1.1.0", download + "v1.1.0/nsgo-update-notes-1.1.0.zh-Hans.md"},
+		{"1.0.0", download + "v1.0.0/nsgo-update-notes-1.0.0.zh-Hans.md"},
+	} {
+		r := f.Releases[i]
+		if r.Version != want.version || r.Notes[""].Text != "- Fixes in "+want.version || r.Notes["zh-Hans"].File.URL != want.file || r.Notes["zh-Hans"].File.Size != int64(len(long+want.version)+1) {
+			t.Errorf("release %d: %s, notes %+v", i, r.Version, r.Notes)
+		}
+	}
+	// A notes file that changed since its manifest pinned it is refused.
+	writeFiles(t, filepath.Join(dir, "v1.0.0"), map[string]string{"nsgo-update-notes-1.0.0.zh-Hans.md": "changed"})
+	if err := signFeed([]string{"-keep", "3", "-o", v3, v1 + "=" + download + "v1.0.0/" + updatemanifest.FileName}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "size or SHA-256") {
+		t.Errorf("a changed notes file merged: %v", err)
+	}
+	// So is one that sign updates finds changed, and a language without the default notes.
+	if err := signUpdates([]string{"-o", v1}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "notes") {
+		t.Errorf("sign updates kept a changed notes file: %v", err)
+	}
+	if err := signUpdates([]string{"-o", v2, "-release-notes", "ja=" + filepath.Join(dir, "v1.1.0", "notes.md")}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "default notes") {
+		t.Errorf("notes in Japanese alone: %v", err)
+	}
+	if err := signUpdates([]string{"-o", v2, "-release-notes", filepath.Join(dir, "v1.1.0", "notes.md"), "-release-notes", filepath.Join(dir, "v1.1.0", "notes.md")}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Errorf("default notes twice: %v", err)
+	}
+	writeFiles(t, dir, map[string]string{"huge.md": strings.Repeat("a", updatemanifest.MaxNotes+1)})
+	if err := signUpdates([]string{"-o", v2, "-release-notes", filepath.Join(dir, "huge.md")}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("notes over MaxNotes: %v", err)
+	}
+}

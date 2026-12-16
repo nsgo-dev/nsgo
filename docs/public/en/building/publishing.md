@@ -61,7 +61,7 @@ updates:
 
 1. Run `nsgo keygen`, or `nsgo keygen -hybrid` for a post-quantum ML-DSA-65 and Ed25519 pair. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
 2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux, Windows, macOS and Android read, and `appcast-<target>.xml`, the feed copies built with NSGo 0.6 update through; set `legacy_appcasts: false` once your users have moved. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
-3. `-release-notes notes.md` adds release notes to the update prompt.
+3. `-release-notes notes.md` adds [release notes](#release-notes), which the update prompt shows.
 
 | Platform | How it updates |
 | --- | --- |
@@ -129,6 +129,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### Release notes
+
+Release notes are Markdown. Give the default notes, which every language without its own shows, then each translation with its [language tag](../localization.md), such as `zh-Hans`:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- Notes up to 4 KB stay in `nsgo-update.yaml`. Longer ones go into `nsgo-update-notes-<version>.<language>.md` beside it, which the signed manifest pins: upload them with it. Each language's notes may be up to 64 KB.
+- `nsgo sign updates` takes the same `-release-notes`.
+- A feed that keeps earlier releases (`nsgo sign feed -keep N`) keeps their notes, so a user several releases behind sees what changed in each.
+- The update prompt shows each release's notes since the user's version, as plain text, in the language the app shows.
 
 ### Release channels and phased rollouts
 
@@ -226,6 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `Find`'s `true` checks as automatic checks do, phased rollouts included.
+- Each release's `Notes` are Markdown in the language the app shows, else the default ones. Notes kept in a file beside the manifest have an empty `Markdown` until `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` reads them. Show them with `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` follows the download (`Phase`, `Loaded`, `Total`) until the update is ready (`PhaseReady`).
 - `Install` installs now and restarts. `InstallOnQuit` installs once the app quits, on Linux, Windows and macOS; Android's installer asks the user, so use `Install` there.
 

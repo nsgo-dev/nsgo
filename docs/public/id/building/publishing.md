@@ -60,7 +60,7 @@ updates:
 
 1. Jalankan `nsgo keygen` (atau `nsgo keygen -hybrid` untuk pasangan kunci pascakuantum ML-DSA-65 dan Ed25519). Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
 2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux, Windows, macOS, dan Android. Build itu juga menulis `appcast-<target>.xml`, feed yang dipakai salinan hasil build NSGo 0.6 untuk memperbarui diri; setel `legacy_appcasts: false` setelah pengguna Anda beralih. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
-3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
+3. `-release-notes notes.md` menambahkan [catatan rilis](#catatan-rilis), yang ditampilkan permintaan pembaruan.
 
 | Platform | Cara memperbarui |
 | --- | --- |
@@ -128,6 +128,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### Catatan rilis
+
+Catatan rilis berupa Markdown. Berikan catatan bawaan, yang ditampilkan setiap bahasa tanpa catatannya sendiri, lalu setiap terjemahan dengan [tag bahasanya](../localization.md), seperti `zh-Hans`:
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- Catatan hingga 4 KB tetap di `nsgo-update.yaml`. Yang lebih panjang masuk ke `nsgo-update-notes-<versi>.<bahasa>.md` di sebelahnya, yang dipatok manifes bertanda tangan: unggah bersamanya. Catatan tiap bahasa boleh hingga 64 KB.
+- `nsgo sign updates` menerima `-release-notes` yang sama.
+- Feed yang menyimpan rilis sebelumnya (`nsgo sign feed -keep N`) menyimpan catatannya, sehingga pengguna yang tertinggal beberapa rilis melihat apa yang berubah di masing-masing.
+- Permintaan pembaruan menampilkan catatan setiap rilis sejak versi pengguna, sebagai teks biasa, dalam bahasa yang ditampilkan aplikasi.
 
 ### Kanal rilis dan rilis bertahap
 
@@ -225,6 +238,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `true` pada `Find` memeriksa seperti pemeriksaan otomatis, termasuk peluncuran bertahap.
+- `Notes` setiap rilis berupa Markdown dalam bahasa yang ditampilkan aplikasi, atau catatan bawaan. Catatan yang disimpan dalam file di sebelah manifes memiliki `Markdown` kosong sampai `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` membacanya. Tampilkan dengan `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` mengikuti unduhan (`Phase`, `Loaded`, `Total`) sampai pembaruan siap (`PhaseReady`).
 - `Install` memasang sekarang dan memulai ulang. `InstallOnQuit` memasang saat aplikasi ditutup, di Linux, Windows, dan macOS; installer Android bertanya kepada pengguna, jadi pakai `Install` di sana.
 

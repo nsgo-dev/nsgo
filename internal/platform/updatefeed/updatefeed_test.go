@@ -51,7 +51,8 @@ func serve(t *testing.T, files map[string][]byte) *site {
 func linuxRelease(channel, build string, days int) updatemanifest.Release {
 	return updatemanifest.Release{
 		Version: build + ".0", Build: build, Channel: channel, Published: published.AddDate(0, 0, days),
-		Page: "https://example.com/releases/" + build, Notes: "- Faster",
+		Page:  "https://example.com/releases/" + build,
+		Notes: map[string]updatemanifest.Notes{"": {Text: "- Faster"}, "zh-Hans": {File: updatemanifest.NotesFile{URL: "notes-" + build + ".zh-Hans.md", Size: 7, SHA256: strings.Repeat("05", 32)}}},
 		Targets: map[string][]updatemanifest.Package{
 			"linux_x64": {
 				{URL: "hello_" + build + "_amd64.deb", Size: 3, SHA256: strings.Repeat("01", 32), Kind: updatemanifest.Deb},
@@ -101,7 +102,7 @@ func TestFindSelectsThePackageThePolicyChose(t *testing.T) {
 		c := base
 		c.Origin, c.Action, c.PageOnly = tc.origin, tc.action, tc.action == driver.UpdateActionPage
 		got := Find(context.Background(), c, driver.UpdateRequest{}, Linux(c))
-		if got.Err != "" || got.Version != "11.0" || got.URL != "https://example.com/releases/11" || got.Notes != "- Faster" {
+		if got.Err != "" || got.Version != "11.0" || got.URL != "https://example.com/releases/11" || len(got.Releases) != 1 || got.Releases[0].Notes[0].Text != "- Faster" {
 			t.Fatalf("%s: %+v", tc.name, got)
 		}
 		if got.Download != tc.want || got.Size != tc.size || (tc.want != "" && !slices.Equal(got.Sources, []string{tc.want})) {
@@ -231,6 +232,12 @@ func TestFindReadsThroughMirrors(t *testing.T) {
 	if want := []string{m2 + pkg, m1 + pkg, pkg}; got.Download != pkg || !slices.Equal(got.Sources, want) {
 		t.Errorf("package %q from %q, want %q", got.Download, got.Sources, want)
 	}
+	// A release's notes file, beside the manifest, reads from the same sources in the same order.
+	notes := "https://example.com/releases/latest/download/notes-11.zh-Hans.md"
+	if n := got.Releases[0].Notes; len(n) != 2 || n[0].Language != "" || n[1].Language != "zh-Hans" || n[1].Text != "" || n[1].URL != notes ||
+		n[1].Size != 7 || n[1].SHA256 != strings.Repeat("05", 32) || !slices.Equal(n[1].Sources, []string{m2 + notes, m1 + notes, notes}) {
+		t.Errorf("notes %+v", n)
+	}
 	if got.Source != m2 || got.Accepted[manifestURL] != "11" {
 		t.Errorf("served by %q, accepted %v", got.Source, got.Accepted)
 	}
@@ -342,7 +349,7 @@ func TestFindFollowsTheRuntimeConfiguration(t *testing.T) {
 	if want := []string{"beta/13", "/12", "/11"}; !slices.Equal(builds, want) {
 		t.Errorf("releases since 10 = %q, want %q", builds, want)
 	}
-	if r := got.Releases[1]; r.Version != "12.0" || r.Page != "https://example.com/releases/12" || r.Notes != "- Faster" || !r.Published.Equal(published.AddDate(0, 0, 1)) {
+	if r := got.Releases[1]; r.Version != "12.0" || r.Page != "https://example.com/releases/12" || r.Notes[0].Text != "- Faster" || !r.Published.Equal(published.AddDate(0, 0, 1)) {
 		t.Errorf("release 12 = %+v", r)
 	}
 	// A channel the app says takes only beta leaves the default stream out.

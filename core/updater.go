@@ -2,6 +2,7 @@ package core
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -35,13 +36,14 @@ type UpdaterState struct {
 	ReadsManifest                       bool
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
-	Available, Notes                    string
-	LastCheck                           time.Time
-	CheckInterval                       time.Duration
-	Phase                               UpdatePhase
-	Loaded, Total                       int64
-	Origin                              UpdaterOrigin
-	Legacy                              *UpdaterPreferences
+	// Releases are those the last check found since the running version, newest first, the one it offers first; none when it found none.
+	Releases      []UpdateRelease
+	LastCheck     time.Time
+	CheckInterval time.Duration
+	Phase         UpdatePhase
+	Loaded, Total int64
+	Origin        UpdaterOrigin
+	Legacy        *UpdaterPreferences
 }
 
 // UpdaterPreferences are the choices an earlier build's updater kept (UpdaterState.Legacy): each nil when it kept none. Its fields match driver.UpdatePreference's, which a backend reports them in.
@@ -61,13 +63,16 @@ func (s UpdaterState) Fraction() float64 {
 	return float64(s.Loaded) / float64(s.Total)
 }
 
+// sameUpdaterState reports whether a and b say the same, releases included.
+func sameUpdaterState(a, b UpdaterState) bool { return reflect.DeepEqual(a, b) }
+
 // UpdaterStatus is the core's tracked read for updater.Status.
 func UpdaterStatus(cx *Scope) UpdaterState { return cx.rt.updater.Get() }
 
 func updaterState(s driver.UpdaterState) UpdaterState {
 	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences, ReadsManifest: s.ReadsManifest,
-		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes,
-		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin, Legacy: (*UpdaterPreferences)(s.Legacy)}
+		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel,
+		Releases: updateReleasesOf(s.Releases), LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin, Legacy: (*UpdaterPreferences)(s.Legacy)}
 }
 
 // reportedUpdaterState is the state after the platform's report s, which leaves cur's download progress, which the core tracks itself, as it is, and the copy's origin and an earlier updater's choices, found as the app started, when it names none.
@@ -164,15 +169,15 @@ func SetUpdaterAutomaticChecks(cx *Scope, on bool) {
 }
 
 // ClearUpdaterAvailable is the core's part of updater.SetChannel where the
-// updater keeps its own schedule (Linux, Windows and Android): it clears Available and
-// Notes so switching channels does not keep showing the previous channel's
-// pending update.
+// updater keeps its own schedule (Linux, Windows and Android): it clears the
+// releases found, so switching channels does not keep showing the previous
+// channel's pending update.
 func ClearUpdaterAvailable(cx *Scope) {
 	state := cx.rt.updater.GetUntracked()
-	if state.Available == "" && state.Notes == "" {
+	if state.Releases == nil {
 		return
 	}
-	state.Available, state.Notes = "", ""
+	state.Releases = nil
 	cx.rt.updater.Set(state)
 }
 

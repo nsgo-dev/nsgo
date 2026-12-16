@@ -167,7 +167,7 @@ func (s *surface) checkForUpdates(it *driver.MountItem) {
 			}
 			s.updates.last = time.Now()
 			state := s.updateState()
-			state.Available = u.Version
+			state.Releases = driver.Found(u.Version, u.Notes)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
 			for _, id := range ids {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Count: id, Data: &u})

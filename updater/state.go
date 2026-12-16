@@ -30,12 +30,13 @@ type Capability struct {
 	Origin   Origin
 }
 
-// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available and Notes are the newer version the last check found and its notes. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux, Windows and Android (Download, Install).
+// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available is the newer release the last check found, its Version "" for none, and Releases those since the running version, newest first, Available first, as Update has them, their notes in the language the app shows, and Markdown once LoadNotes read a file of them. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux, Windows, macOS and Android (Download, Install).
 type State struct {
 	Capability                          Capability
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
-	Available, Notes                    string
+	Available                           Release
+	Releases                            []Release
 	LastCheck                           time.Time
 	Phase                               Phase
 	Loaded, Total                       int64
@@ -65,8 +66,11 @@ const migratedKey = "migrated"
 func Status(cx *core.Scope) State {
 	s := core.UpdaterStatus(cx)
 	result := State{Capability: CapabilityOf(cx), AutomaticChecks: s.AutomaticChecks,
-		AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes, LastCheck: s.LastCheck,
+		AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Releases: releasesOf(cx, s.Releases), LastCheck: s.LastCheck,
 		Phase: s.Phase, Loaded: s.Loaded, Total: s.Total}
+	if len(result.Releases) > 0 {
+		result.Available = result.Releases[0]
+	}
 	if !s.NativePreferences {
 		storage := scheduleStorage(cx)
 		if value, ok := storage.GetItem(automaticKey); ok {

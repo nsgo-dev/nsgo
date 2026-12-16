@@ -199,7 +199,7 @@ func NewRoot(opts RootOptions) *Scope {
 	if devtools.Enabled {
 		rt.dev = newDevState()
 	}
-	rt.updater = NewSignal(rt.root, opts.Updater)
+	rt.updater = NewSignalFunc(rt.root, opts.Updater, sameUpdaterState)
 	rt.updaterMirrors = opts.UpdaterMirrors
 	if opts.Host != nil {
 		rt.attachHost(opts.Host)
@@ -454,6 +454,8 @@ type runtime struct {
 	// updateStaged is the update a download staged, which waits to be installed, and updateOnQuit hears it installed as the app quits (InstallStagedUpdateOnQuit).
 	updateStaged *stagedUpdate
 	updateOnQuit func(app *Scope, update UpdateCheck, path string, err error)
+	// updateNotes are the release notes files LoadUpdateNotes read, by their SHA-256.
+	updateNotes map[string]string
 	// windows are the main window's options where the platform opens
 	// windows (RootOptions.Windows); surfaces the trees of the windows,
 	// panels and tray views opened, keyed those opened with a key.

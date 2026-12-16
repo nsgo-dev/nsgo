@@ -37,10 +37,10 @@ func TestUpdaterPreferenceTracksAndStopsDailyChecks(t *testing.T) {
 	}
 	app.Press("text:on")
 	app.Update = func(bool) core.UpdateCheck {
-		return core.UpdateCheck{Managed: core.UpdaterSelf, Version: "2", Notes: "changes"}
+		return withNotes(core.UpdateCheck{Managed: core.UpdaterSelf, Version: "2"}, "changes")
 	}
 	app.Press("text:daily")
-	if !seen.AutomaticChecks || seen.Available != "2" || seen.Notes != "changes" || !seen.LastCheck.Equal(app.Clock.WallTime().Truncate(time.Second)) {
+	if !seen.AutomaticChecks || seen.Available.Version != "2" || seen.Available.Notes.Markdown != "changes" || len(seen.Releases) != 1 || !seen.LastCheck.Equal(app.Clock.WallTime().Truncate(time.Second)) {
 		t.Fatalf("updated=%+v", seen)
 	}
 }

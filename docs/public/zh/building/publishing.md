@@ -61,7 +61,7 @@ updates:
 
 1. 运行 `nsgo keygen`（要抗量子的 ML-DSA-65 与 Ed25519 混合密钥对，运行 `nsgo keygen -hybrid`）。把公钥作为 `updates.key` 提交；私钥放在构建发布的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的机密。
 2. 提供 `NSGO_UPDATES_KEY` 后，直接分发的构建会为安装程序签名，并写出 `nsgo-update.yaml`：一份整体签名、列出所有目标安装包的清单，供 Linux、Windows、macOS 和 Android 读取。构建还会写出 `appcast-<target>.xml`，用 NSGo 0.6 构建的副本靠它更新；用户都升级后，可设 `legacy_appcasts: false` 停止写出。请把它们和安装程序一起上传。替换安装包或 APK 时会移除该目标的旧更新清单及其校验文件。Windows 各版本流共用同名安装包，请用不同的输出目录分别构建。
-3. `-release-notes notes.md` 在更新提示中加入更新说明。
+3. `-release-notes notes.md` 加入[更新说明](#更新说明)，更新提示会显示它。
 
 | 平台 | 更新方式 |
 | --- | --- |
@@ -129,6 +129,19 @@ gh release download v1.2.0 -p nsgo-update.yaml -D previous
 nsgo sign feed -o dist/releases/nsgo-update.yaml \
   previous/nsgo-update.yaml=https://github.com/OWNER/REPO/releases/download/v1.2.0/nsgo-update.yaml
 ```
+
+### 更新说明
+
+更新说明是 Markdown。先给出默认说明，没有自己说明的语言都显示它，再给出各个译本及其[语言标签](../localization.md)，如 `zh-Hans`：
+
+```sh
+nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -release-notes ja=notes.ja.md
+```
+
+- 不超过 4 KB 的说明留在 `nsgo-update.yaml` 里；更长的写到它旁边的 `nsgo-update-notes-<版本>.<语言>.md`，由签名的清单固定，和清单一起上传。每种语言的说明最多 64 KB。
+- `nsgo sign updates` 接受同样的 `-release-notes`。
+- 保留早先版本的源（`nsgo sign feed -keep N`）也保留它们的说明，落后几个版本的用户能看到每个版本改了什么。
+- 更新提示以纯文本、用 App 显示的语言列出用户所用版本之后每个版本的说明。
 
 ### 发布渠道与分阶段推送
 
@@ -226,6 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 ```
 
 - `Find` 传 `true` 时像自动检查一样检查，包括分阶段推送。
+- 每个版本的 `Notes` 是 App 显示的语言的 Markdown，没有则是默认说明。放在清单旁文件里的说明，在 `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` 读取前 `Markdown` 为空。可以用 `ui.TextView{Markdown: markdown}` 显示。
 - `updater.Status(cx)` 跟踪下载（`Phase`、`Loaded`、`Total`），直到更新就绪（`PhaseReady`）。
 - `Install` 立即安装并重启。`InstallOnQuit` 在 Linux、Windows 和 macOS 上于应用退出时安装；Android 的安装器会询问用户，所以在 Android 上用 `Install`。
 

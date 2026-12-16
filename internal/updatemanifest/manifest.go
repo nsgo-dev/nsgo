@@ -30,6 +30,9 @@ const Format = 1
 // MaxSize bounds a manifest, whose notes are its largest part.
 const MaxSize = 1 << 20
 
+// MaxNotes bounds a release's notes in one language, in bytes, whether the manifest carries them or a file beside it does.
+const MaxNotes = 64 << 10
+
 // Kind is how a package installs.
 type Kind string
 
@@ -79,8 +82,8 @@ type Release struct {
 	Channel string
 	// PhasedRollout is the interval, in whole seconds, between a phased rollout's seven groups; 0 offers it to everyone at once.
 	PhasedRollout time.Duration
-	// Notes are the release's notes in Markdown; "" for none.
-	Notes string
+	// Notes are the release's notes in Markdown, by the BCP 47 tag of the language they are written in, such as zh-Hans, "" for the release's default language; nil for none.
+	Notes map[string]Notes
 	// Targets lists each target's packages, such as linux_x64's, in the order a reader prefers them.
 	Targets map[string][]Package
 }
@@ -93,6 +96,24 @@ type Package struct {
 	Size   int64
 	SHA256 string
 	Kind   Kind
+}
+
+// Notes are a release's notes in one language, in Markdown: the manifest carries their Text, or a File beside it holds them, whose size and SHA-256 the signed manifest pins, so that long notes in many languages keep the manifest small and mirrors serve them as they serve the packages.
+type Notes struct {
+	Text string
+	File NotesFile
+}
+
+// NotesFile is a file of a release's notes in one language: URL is a path relative to the manifest, or an absolute https URL, as a package's is, and Size and SHA256 its length and digest.
+type NotesFile struct {
+	URL    string
+	Size   int64
+	SHA256 string
+}
+
+// Resolve is the file's URL against base, the manifest's own.
+func (f NotesFile) Resolve(base *url.URL) (*url.URL, error) {
+	return Package{URL: f.URL}.Resolve(base)
 }
 
 // Signature is a signature of the manifest.
@@ -128,10 +149,28 @@ var (
 	algName = matcher(func(s string) bool {
 		return s != "" && lowerDigit(s[0]) && runs(s, func(c byte) bool { return lowerDigit(c) || c == '-' })
 	})
+	// languageTag is a BCP 47 language tag, such as zh-Hans or pt-BR: a language of two to eight letters, then subtags of one to eight letters and digits, each after a hyphen; one YAML reads as a boolean, such as no, cannot be a key.
+	languageTag = matcher(func(s string) bool {
+		lang, rest, _ := strings.Cut(s, "-")
+		if len(lang) < 2 || len(lang) > 8 || !runs(lang, alpha) || !validKey(s) {
+			return false
+		}
+		for rest != "" {
+			var sub string
+			sub, rest, _ = strings.Cut(rest, "-")
+			if len(sub) > 8 || !runs(sub, func(c byte) bool { return alnum(c) }) {
+				return false
+			}
+		}
+		return !strings.HasSuffix(s, "-")
+	})
 	// keyID is a key's ID, and sha256Hex a digest: lowercase hex of 16 and 64 digits.
 	keyID     = matcher(func(s string) bool { return len(s) == 16 && runs(s, lowerHex) })
 	sha256Hex = matcher(func(s string) bool { return len(s) == 64 && runs(s, lowerHex) })
 )
+
+// ValidLanguage reports whether tag may name the language of a release's notes: a BCP 47 tag, such as zh-Hans or pt-BR, other than one YAML reads as a boolean, which leaves Norwegian to nb and nn.
+func ValidLanguage(tag string) bool { return languageTag.MatchString(tag) }
 
 // matcher has the MatchString method of the regular expression it stands for.
 type matcher func(string) bool
@@ -154,6 +193,7 @@ func runs(s string, ok func(byte) bool) bool {
 func lowerDigit(c byte) bool { return 'a' <= c && c <= 'z' || '0' <= c && c <= '9' }
 func lowerHex(c byte) bool   { return 'a' <= c && c <= 'f' || '0' <= c && c <= '9' }
 func alnum(c byte) bool      { return lowerDigit(c) || 'A' <= c && c <= 'Z' }
+func alpha(c byte) bool      { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 
 // Marshal writes the manifest, unsigned: Sign appends its signatures. It writes the same manifest as the same bytes: a single release's fields at the top level, as a release's own manifest has them, and several releases as a list under releases.
 func (m *Manifest) Marshal() ([]byte, error) {
@@ -190,8 +230,24 @@ func (r *Release) write(w *writer, first, indent string) {
 	if r.PhasedRollout > 0 {
 		w.int(indent, "phased_rollout", int64(r.PhasedRollout/time.Second))
 	}
-	if r.Notes != "" {
-		w.value(indent, "notes", r.Notes)
+	if n, ok := r.Notes[""]; ok {
+		if n.File.URL != "" {
+			w.open(indent, "notes_file")
+			n.File.write(w, indent+"  ")
+		} else {
+			w.value(indent, "notes", n.Text)
+		}
+	}
+	if tags := slices.DeleteFunc(slices.Sorted(maps.Keys(r.Notes)), func(tag string) bool { return tag == "" }); len(tags) > 0 {
+		w.open(indent, "localized_notes")
+		for _, tag := range tags {
+			if n := r.Notes[tag]; n.File.URL != "" {
+				w.open(indent+"  ", tag)
+				n.File.write(w, indent+"    ")
+			} else {
+				w.value(indent+"  ", tag, n.Text)
+			}
+		}
 	}
 	w.open(indent, "targets")
 	for _, target := range slices.Sorted(maps.Keys(r.Targets)) {
@@ -203,6 +259,12 @@ func (r *Release) write(w *writer, first, indent string) {
 			w.value(indent+"      ", "kind", string(pkg.Kind))
 		}
 	}
+}
+
+func (f NotesFile) write(w *writer, indent string) {
+	w.value(indent, "url", f.URL)
+	w.int(indent, "size", f.Size)
+	w.value(indent, "sha256", f.SHA256)
 }
 
 // validate checks what Marshal writes, as Parse would read it.
@@ -231,7 +293,7 @@ func (m *Manifest) validate() error {
 }
 
 func (r *Release) validate() error {
-	for _, s := range []string{r.Version, r.Build, r.Page, r.Channel, r.Notes} {
+	for _, s := range []string{r.Version, r.Build, r.Page, r.Channel} {
 		if !utf8.ValidString(s) {
 			return errors.New("text that is not UTF-8")
 		}
@@ -251,6 +313,17 @@ func (r *Release) validate() error {
 	if r.PhasedRollout < 0 || r.PhasedRollout%time.Second != 0 {
 		return fmt.Errorf("phased rollout %v is not a whole number of seconds", r.PhasedRollout)
 	}
+	for _, tag := range slices.Sorted(maps.Keys(r.Notes)) {
+		if tag != "" && !languageTag.MatchString(tag) {
+			return fmt.Errorf("notes in language %q: name it with a BCP 47 tag, such as zh-Hans, and Norwegian as nb or nn", tag)
+		}
+		if err := r.Notes[tag].validate(); err != nil {
+			if tag == "" {
+				return fmt.Errorf("notes: %w", err)
+			}
+			return fmt.Errorf("notes in %s: %w", tag, err)
+		}
+	}
 	if len(r.Targets) == 0 {
 		return errors.New("no targets")
 	}
@@ -266,6 +339,31 @@ func (r *Release) validate() error {
 				return fmt.Errorf("%s: %w", target, err)
 			}
 		}
+	}
+	return nil
+}
+
+func (n Notes) validate() error {
+	switch {
+	case n.Text != "" && n.File != (NotesFile{}):
+		return errors.New("both text and a file")
+	case n.File != (NotesFile{}):
+		f := n.File
+		if !validURL(f.URL) {
+			return fmt.Errorf("file URL %q is neither a relative path nor an https URL", f.URL)
+		}
+		if f.Size <= 0 || f.Size > MaxNotes {
+			return fmt.Errorf("%s: size %d is not 1 to %d bytes", f.URL, f.Size, MaxNotes)
+		}
+		if !sha256Hex.MatchString(f.SHA256) {
+			return fmt.Errorf("%s: SHA-256 %q is not 64 lowercase hex digits", f.URL, f.SHA256)
+		}
+	case n.Text == "":
+		return errors.New("empty")
+	case len(n.Text) > MaxNotes:
+		return fmt.Errorf("%d bytes, more than %d", len(n.Text), MaxNotes)
+	case !utf8.ValidString(n.Text):
+		return errors.New("text that is not UTF-8")
 	}
 	return nil
 }
@@ -391,7 +489,7 @@ func Parse(data []byte) (*File, error) {
 }
 
 // releaseKeys are a release's keys, which a manifest of one release has at its top level.
-var releaseKeys = []string{"version", "build", "published", "page", "channel", "phased_rollout", "notes", "targets"}
+var releaseKeys = []string{"version", "build", "published", "page", "channel", "phased_rollout", "notes", "notes_file", "localized_notes", "targets"}
 
 // release reads the release whose fields are n's.
 func (d *decoder) release(n *node) Release {
@@ -412,7 +510,32 @@ func (d *decoder) release(n *node) Release {
 	} else if d.err == nil && n.get("phased_rollout") != nil {
 		d.fail(n.get("phased_rollout"), "phased_rollout %d is not a positive number of seconds", seconds)
 	}
-	r.Notes = d.str(n, "notes", false)
+	notes := map[string]Notes{}
+	if text := d.str(n, "notes", false); text != "" {
+		notes[""] = Notes{Text: text}
+	}
+	if v := n.get("notes_file"); v != nil {
+		if _, ok := notes[""]; ok {
+			d.fail(v, "notes beside notes_file: give the default notes once")
+		}
+		notes[""] = Notes{File: d.notesFile(v, "notes_file")}
+	}
+	if v := n.get("localized_notes"); v != nil {
+		if v.kind != mappingNode {
+			d.fail(v, "localized_notes: expected a mapping of languages")
+		} else {
+			for i, tag := range v.keys {
+				if item := v.values[i]; item.kind == scalarNode {
+					notes[tag] = Notes{Text: d.str(v, tag, true)}
+				} else {
+					notes[tag] = Notes{File: d.notesFile(item, tag)}
+				}
+			}
+		}
+	}
+	if len(notes) > 0 {
+		r.Notes = notes
+	}
 	if targets := d.mapping(n, "targets"); targets != nil {
 		r.Targets = map[string][]Package{}
 		for i, target := range targets.keys {
@@ -429,6 +552,15 @@ func (d *decoder) release(n *node) Release {
 		}
 	}
 	return r
+}
+
+// notesFile reads the notes file whose fields are n's, the value of key.
+func (d *decoder) notesFile(n *node, key string) NotesFile {
+	if n.kind != mappingNode {
+		d.fail(n, "%s: expected a file's url, size and sha256", key)
+		return NotesFile{}
+	}
+	return NotesFile{URL: d.str(n, "url", true), Size: d.int(n, "size", true), SHA256: d.str(n, "sha256", true)}
 }
 
 // decoder reads typed values from the nodes, keeping its first error.

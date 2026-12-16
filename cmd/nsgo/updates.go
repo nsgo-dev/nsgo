@@ -62,18 +62,15 @@ func keygen(hybrid bool) error {
 	return nil
 }
 
-// readReleaseNotes reads -release-notes' Markdown, if any, which the update manifest carries, and renders it into the HTML each legacy appcast's item carries as its description.
+// readReleaseNotes reads -release-notes' Markdown, if any, by language, which the update manifest carries, and renders the default notes into the HTML each legacy appcast's item carries as its description.
 func (p *project) readReleaseNotes() error {
-	if p.updatesNotes == "" {
-		return nil
+	notes, err := readReleaseNotes(p.updatesNotes)
+	if err != nil || notes == nil {
+		return err
 	}
-	data, err := os.ReadFile(p.updatesNotes)
-	if err != nil {
-		return fmt.Errorf("-release-notes: %w", err)
-	}
-	p.updatesNotesText = releaseNotesText(data)
+	p.updatesNotesText = notes
 	var b bytes.Buffer
-	if err := goldmark.Convert(data, &b); err != nil {
+	if err := goldmark.Convert([]byte(notes[""]), &b); err != nil {
 		return fmt.Errorf("-release-notes: %w", err)
 	}
 	p.updatesNotesHTML = strings.TrimSpace(b.String())

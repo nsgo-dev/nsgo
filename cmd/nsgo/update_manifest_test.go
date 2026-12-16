@@ -65,8 +65,9 @@ func TestWriteUpdateManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	notes := filepath.Join(t.TempDir(), "notes.md")
-	writeFiles(t, filepath.Dir(notes), map[string]string{"notes.md": "Faster `sync`:\r\n\r\n- A dark theme\r\n\r\n"})
-	p.updatesNotes = notes
+	long := "- " + strings.Repeat("更快", inlineNotes/6+1)
+	writeFiles(t, filepath.Dir(notes), map[string]string{"notes.md": "Faster `sync`:\r\n\r\n- A dark theme\r\n\r\n", "notes.zh-Hans.md": long + "\n", "notes.ja.md": "- 速い"})
+	p.updatesNotes = []string{notes, "zh-Hans=" + filepath.Join(filepath.Dir(notes), "notes.zh-Hans.md"), "ja=" + filepath.Join(filepath.Dir(notes), "notes.ja.md")}
 	if err := p.readReleaseNotes(); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +90,19 @@ func TestWriteUpdateManifest(t *testing.T) {
 	if err := f.Verify(p.updatesKey); err != nil {
 		t.Fatal(err)
 	}
-	if f.Name != "Hello" || f.Version != "1.2.0" || f.Build != "12" || f.Page != "https://github.com/example/hello/releases/tag/v1.2.0" || f.Notes != "Faster `sync`:\n\n- A dark theme" || time.Since(f.Published) > time.Minute {
+	if f.Name != "Hello" || f.Version != "1.2.0" || f.Build != "12" || f.Page != "https://github.com/example/hello/releases/tag/v1.2.0" || f.Notes[""].Text != "Faster `sync`:\n\n- A dark theme" || time.Since(f.Published) > time.Minute {
 		t.Errorf("manifest %+v", *f.Release)
+	}
+	// Short notes stay in the manifest; long ones go into a file beside it, a release asset the manifest pins.
+	zh := f.Notes["zh-Hans"].File
+	if f.Notes["ja"].Text != "- 速い" || zh.URL != "nsgo-update-notes-1.2.0.zh-Hans.md" || zh.Size != int64(len(long)+1) || len(f.Notes) != 3 {
+		t.Errorf("notes %+v", f.Notes)
+	}
+	if data, err := os.ReadFile(filepath.Join(p.releaseDir(), zh.URL)); err != nil || string(data) != long+"\n" || !slices.Contains(p.released, filepath.Join(p.releaseDir(), zh.URL)) {
+		t.Errorf("notes file %q, %v, released %v", data, err, p.released)
+	}
+	if _, err := os.Stat(filepath.Join(p.releaseDir(), zh.URL+".sha256")); err != nil {
+		t.Error(err)
 	}
 	if got := urls(f.Targets["linux_x64"]); !slices.Equal(got, []string{"hello-1.2.0-linux-x64.deb deb", "hello-1.2.0-linux-x64.AppImage appimage"}) {
 		t.Errorf("linux_x64 lists %v", got)
@@ -274,7 +286,7 @@ func TestUpdatePreflightChecksManifest(t *testing.T) {
 
 func TestSignUpdates(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"app.deb": "deb", "App Portable.exe": "exe", "sub/app.dmg": "dmg", "notes.md": "Notes\n"})
+	writeFiles(t, dir, map[string]string{"app.deb": "deb", "App Portable.exe": "exe", "sub/app.dmg": "dmg", "notes.md": "Notes\n", "notes.de.md": strings.Repeat("Schneller. ", inlineNotes/10)})
 	ed, _ := updatekey.Generate(updatekey.Ed25519)
 	hybrid, _ := updatekey.Generate(updatekey.MLDSA65Ed25519)
 	out := filepath.Join(dir, updatemanifest.FileName)
@@ -294,14 +306,14 @@ func TestSignUpdates(t *testing.T) {
 	run("does not install on linux", "-o", out, "-version", "1.0.0", "linux_x64:dmg="+filepath.Join(dir, "app.deb"))
 	run("macos, windows, linux and android", "-o", out, "-version", "1.0.0", "ios_arm64="+filepath.Join(dir, "app.deb"))
 	run("not in", "-o", filepath.Join(dir, "sub", updatemanifest.FileName), "-version", "1.0.0", "linux_x64="+filepath.Join(dir, "app.deb"))
-	run("", "-o", out, "-version", "1.0.0", "-build-number", "100", "-release-channel", "beta", "-phased-rollout", "6h", "-release-notes", filepath.Join(dir, "notes.md"),
+	run("", "-o", out, "-version", "1.0.0", "-build-number", "100", "-release-channel", "beta", "-phased-rollout", "6h", "-release-notes", filepath.Join(dir, "notes.md"), "-release-notes", "de="+filepath.Join(dir, "notes.de.md"),
 		"-published", "2026-12-15T10:00:00Z", "linux_x64="+filepath.Join(dir, "app.deb"), "windows_x64:exe="+filepath.Join(dir, "App Portable.exe"), "macos_arm64="+filepath.Join(dir, "sub", "app.dmg"))
 	read := func() releaseFile {
 		t.Helper()
 		return readRelease(t, out)
 	}
 	f := read()
-	if f.Version != "1.0.0" || f.Build != "100" || f.Channel != "beta" || f.PhasedRollout != 6*time.Hour || f.Notes != "Notes" || !f.Published.Equal(time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)) {
+	if f.Version != "1.0.0" || f.Build != "100" || f.Channel != "beta" || f.PhasedRollout != 6*time.Hour || f.Notes[""].Text != "Notes" || f.Notes["de"].File.URL != "nsgo-update-notes-1.0.0.de.md" || !f.Published.Equal(time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("manifest %+v", *f.Release)
 	}
 	if !slices.Equal(urls(f.Targets["windows_x64"]), []string{"App%20Portable.exe exe"}) || !slices.Equal(urls(f.Targets["macos_arm64"]), []string{"sub/app.dmg dmg"}) || f.Verify(ed.Public()) != nil {

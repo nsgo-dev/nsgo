@@ -35,6 +35,7 @@ const (
 	alertRadius  = 8
 	alertMaxW    = 448
 	alertMinW    = 320
+	alertMargin  = 16 // around a card that fills its surface's height
 
 	vkSpace = 0x20
 )
@@ -46,6 +47,7 @@ type shownAlert struct {
 	labels                []string // the buttons'
 	title, message        *comObject
 	titleH, messageH      float32
+	messageShown          float32 // messageH, or less where the surface cannot fit the card, whose message is then clipped
 	buttonLayouts         []*comObject
 	card, band            rectF
 	buttons               []rectF
@@ -104,9 +106,8 @@ func (w *window) showAlert() {
 
 // showAlertWindow shows a hidden root window as the window of an alert the app asked from its own scope, which has no window to show it over, as macOS runs such an alert app-modal: sized to the alert's card and in front.
 func (w *window) showAlertWindow(s *shownAlert) {
-	const margin = 16
-	s.layout(driver.Size{Width: alertMaxW + 2*margin}, w.rtl)
-	w.placeNew(alertMaxW+2*margin, driver.Points(s.card.bottom-s.card.top)+2*margin, true)
+	s.layout(driver.Size{Width: alertMaxW + 2*alertMargin}, w.rtl)
+	w.placeNew(alertMaxW+2*alertMargin, driver.Points(s.card.bottom-s.card.top)+2*alertMargin, true)
 	w.alertWindow = true
 	w.orderFront()
 }
@@ -183,7 +184,8 @@ func alertText(text string, font driver.Font, width float32, rtl bool) (*comObje
 }
 
 // layout places the alert's parts in a surface of size, making its
-// texts' layouts at the card's width.
+// texts' layouts at the card's width. A message too tall for the surface
+// is clipped so the buttons stay in it; a height of 0 sets no limit.
 func (s *shownAlert) layout(size driver.Size, rtl bool) {
 	width := float32(min(max(float64(size.Width)-32, alertMinW), alertMaxW))
 	inner := width - 2*alertPad
@@ -199,20 +201,26 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 			s.buttonLayouts = append(s.buttonLayouts, b)
 		}
 	}
-	body := float32(alertPad) + s.titleH
-	if s.message != nil {
-		if s.title != nil {
-			body += alertGap
-		}
-		body += s.messageH
-	}
-	body += alertPad
 	n := len(s.labels)
 	stacked := s.config.Sheet && n > 1
 	band := float32(2*alertPad + alertButtonH)
 	if stacked {
 		band = float32(2*alertPad + n*alertButtonH + (n-1)*alertSpacing)
 	}
+	body := float32(alertPad) + s.titleH
+	s.messageShown = 0
+	if s.message != nil {
+		if s.title != nil {
+			body += alertGap
+		}
+		s.messageShown = s.messageH
+		if size.Height > 0 {
+			room := float32(size.Height) - 2*alertMargin - body - alertPad - band
+			s.messageShown = min(s.messageH, max(room, 0))
+		}
+		body += s.messageShown
+	}
+	body += alertPad
 	left := (float32(size.Width) - width) / 2
 	top := max((float32(size.Height)-body-band)/2, 0)
 	s.card = rectF{left, top, left + width, top + body + band}
@@ -277,7 +285,14 @@ func (p *painter) drawAlert(size driver.Size) {
 		y += s.titleH + alertGap
 	}
 	if s.message != nil {
+		clipped := s.messageShown < s.messageH
+		if clipped {
+			p.pushClipRect(rectF{s.card.left, y, s.card.right, y + s.messageShown})
+		}
 		p.dc.callPoint(rtDrawTextLayout, s.card.left+alertPad, y, s.message.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
+		if clipped {
+			p.pop()
+		}
 	}
 	accent := accentColor()
 	for i, r := range s.buttons {

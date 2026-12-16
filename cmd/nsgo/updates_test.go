@@ -295,7 +295,7 @@ func TestWriteAppcastReleaseNotes(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"hello-1.2.0-windows-x64-setup.exe": "installer",
 		"notes.md": "Faster `sync`, and:\n\n- A dark theme\n- No more ]]> in feeds\n\n<script>alert(1)</script>\n"})
-	p.updatesNotes = filepath.Join(dir, "notes.md")
+	p.updatesNotes = []string{filepath.Join(dir, "notes.md")}
 	if err := p.readReleaseNotes(); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestWriteAppcastReleaseNotes(t *testing.T) {
 	if err != nil || item.Notes != "Faster sync, and:\n• A dark theme\n• No more ]]> in feeds" {
 		t.Errorf("ParseAppcast's notes %q, %v", item.Notes, err)
 	}
-	p.updatesNotes = filepath.Join(dir, "missing.md")
+	p.updatesNotes = []string{filepath.Join(dir, "missing.md")}
 	if err := p.readReleaseNotes(); err == nil {
 		t.Error("missing release notes read")
 	}

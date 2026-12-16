@@ -72,3 +72,30 @@ func TestDialogFiltersHandleNUL(t *testing.T) {
 		t.Fatalf("fileFilter = (%q, %q), want (%q, %q)", name, pattern, "Docs", "*.txt;*.md")
 	}
 }
+
+// TestAlertClipsATallMessage keeps a message taller than the surface from
+// pushing the buttons out of it.
+func TestAlertClipsATallMessage(t *testing.T) {
+	s := &shownAlert{
+		config: driver.AlertConfig{Title: "Update", Message: strings.Repeat("A long line of release notes.\n", 80)},
+		labels: []string{"Later", "Install"},
+	}
+	defer s.resetLayouts()
+	s.layout(driver.Size{Width: 420, Height: 300}, false)
+	if s.messageShown >= s.messageH {
+		t.Fatalf("message shown %v of %v, want it clipped", s.messageShown, s.messageH)
+	}
+	if s.card.top < alertMargin || s.card.bottom > 300-alertMargin {
+		t.Fatalf("card %v outside the surface's margins", s.card)
+	}
+	for _, b := range s.buttons {
+		if b.bottom > s.card.bottom {
+			t.Fatalf("button %v below the card %v", b, s.card)
+		}
+	}
+	s.resetLayouts()
+	s.layout(driver.Size{Width: 420}, false)
+	if s.messageShown != s.messageH {
+		t.Fatalf("with no height, message shown %v of %v, want all", s.messageShown, s.messageH)
+	}
+}

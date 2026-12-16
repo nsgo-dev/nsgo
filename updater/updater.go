@@ -98,7 +98,7 @@ func CheckDaily(cx *core.Scope) {
 	})
 }
 
-// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports what Find found meanwhile (Available, Notes, LastCheck). Where the platform's own updater shows what it finds in its windows, as Google Play's does, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
+// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports what Find found meanwhile (Available, Releases, LastCheck). Where the platform's own updater shows what it finds in its windows, as Google Play's does, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
 func Find(cx *core.Scope, background bool, done func(Update)) {
 	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
 	manifest := false
@@ -126,7 +126,7 @@ func Find(cx *core.Scope, background bool, done func(Update)) {
 			}
 		}
 		if done != nil {
-			done(updateOf(c, installs(cx)))
+			done(updateOf(cx, c, installs(cx)))
 		}
 	})
 }
@@ -303,30 +303,61 @@ func present(cx *core.Scope, background bool, u Update) {
 	}
 }
 
-// offer asks whether to update to u now: Update installs it, downloading it first unless it is ready, and restarts; elsewhere it opens its page.
+// offer asks whether to update to u now, saying what changed since the running version: each release's notes, newest first, read first from the files a manifest keeps long ones in. Update installs it, downloading it first unless it is ready, and restarts; elsewhere it opens its page.
 func offer(cx *core.Scope, u Update) {
-	msgs := locales.For(cx)
-	message := msgs.UpdateAvailableMessage(u.App, u.Version, u.Current)
-	if u.Restart && (u.Version == "" || u.Version == u.Current) {
-		message = msgs.UpdateReadyMessage(u.App)
-	}
-	cx.ShowAlert(core.AlertConfig{
-		Title:   msgs.UpdateAvailable(u.App),
-		Message: updateMessage(message, u.Notes),
-		Actions: []core.AlertAction{{Label: msgs.Update(), Role: core.AlertDefault},
-			{Label: msgs.Later(), Role: core.AlertCancel}},
-		Cancelable: true,
-	}, func(index int) {
-		switch {
-		case index != 0:
-		case u.Restart:
-			cx.RequestRestart()
-		case u.Size > 0:
-			update(cx, u)
-		default:
-			cx.OpenURL(u.Page, nil)
+	loadNotes(cx, u.Releases, func(notes []string) {
+		if cx.Disposed() {
+			return
 		}
+		msgs := locales.For(cx)
+		message := msgs.UpdateAvailableMessage(u.App, u.Version, u.Current)
+		if u.Restart && (u.Version == "" || u.Version == u.Current) {
+			message = msgs.UpdateReadyMessage(u.App)
+		}
+		cx.ShowAlert(core.AlertConfig{
+			Title:   msgs.UpdateAvailable(u.App),
+			Message: updateMessage(message, u.Releases, notes),
+			Actions: []core.AlertAction{{Label: msgs.Update(), Role: core.AlertDefault},
+				{Label: msgs.Later(), Role: core.AlertCancel}},
+			Cancelable: true,
+		}, func(index int) {
+			switch {
+			case index != 0:
+			case u.Restart:
+				cx.RequestRestart()
+			case u.Size > 0:
+				update(cx, u)
+			default:
+				cx.OpenURL(u.Page, nil)
+			}
+		})
 	})
+}
+
+// loadNotes reads the Markdown of each release's notes, those in files at once, and done hears them in order, "" for a release whose notes have none or could not be read, which leaves them out rather than the offer.
+func loadNotes(cx *core.Scope, releases []Release, done func([]string)) {
+	notes := make([]string, len(releases))
+	pending := 1
+	finish := func() {
+		if pending--; pending == 0 {
+			done(notes)
+		}
+	}
+	for i, r := range releases {
+		if r.Notes.Markdown != "" || r.Notes.Size == 0 {
+			notes[i] = r.Notes.Markdown
+			continue
+		}
+		pending++
+		LoadNotes(cx, r.Notes, func(markdown string, err error) {
+			if err != nil {
+				logging.Warnf("updater: the notes of %s: %v", r.Version, err)
+			}
+			notes[i] = markdown
+			finish()
+		})
+	}
+	finish()
 }
 
 // update downloads u, unless it is ready, and installs it, after the user chose Update, which is their approval; package managers still ask for their own elevation or install permission. A failure offers the release's page, where the user can get the package themselves. Update chosen again while one runs is ignored.
@@ -348,19 +379,28 @@ func update(cx *core.Scope, u Update) {
 	})
 }
 
-// maxNotes is how many characters of a release's notes the prompt shows; longer notes end in an ellipsis, as the release's page has them whole.
-const maxNotes = 1500
+// maxNotes is how many characters of the releases' notes the prompt shows; longer notes end in an ellipsis, as the releases' pages have them whole.
+const maxNotes = 2000
 
-// updateMessage is the prompt's message: the line offering the version, then its notes, if any, cut to maxNotes characters.
-func updateMessage(offer, notes string) string {
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
+// updateMessage is the prompt's message: the line offering the version, then the notes, Markdown as plain text, of each of releases, newest first, under its version when more than one has notes, cut to maxNotes characters.
+func updateMessage(offer string, releases []Release, notes []string) string {
+	var parts []string
+	for i, markdown := range notes {
+		if text := plainText(markdown); text != "" {
+			parts = append(parts, releases[i].Version+"\n"+text)
+		}
+	}
+	text := strings.Join(parts, "\n\n")
+	switch len(parts) {
+	case 0:
 		return offer
+	case 1:
+		_, text, _ = strings.Cut(parts[0], "\n")
 	}
-	if r := []rune(notes); len(r) > maxNotes {
-		notes = strings.TrimSpace(string(r[:maxNotes])) + "…"
+	if r := []rune(text); len(r) > maxNotes {
+		text = strings.TrimSpace(string(r[:maxNotes])) + "…"
 	}
-	return offer + "\n\n" + notes
+	return offer + "\n\n" + text
 }
 
 // stagingDir is the directory under the app's cache that holds the packages Download stages, which only it writes.

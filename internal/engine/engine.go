@@ -940,7 +940,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		Tray:              opts.Tray,
 		Updater: core.UpdaterState{Managed: core.UpdaterManaged(opts.Updater.Managed), Store: opts.Updater.Store,
 			NativePreferences: opts.Updater.NativePreferences, ReadsManifest: opts.Updater.ReadsManifest, AutomaticChecks: opts.Updater.AutomaticChecks,
-			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Available: opts.Updater.Available, Notes: opts.Updater.Notes,
+			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Releases: coreReleases(opts.Updater.Releases),
 			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval, Origin: opts.Updater.Origin, Legacy: (*core.UpdaterPreferences)(opts.Updater.Legacy)},
 		UpdaterMirrors: opts.Updater.Mirrors,
 		NetworkWatcher: opts.NetworkWatcher,
@@ -2132,3 +2132,21 @@ func (e *Engine) Hide() {
 // quitGrace is how long Close waits past core.QuitTimeout for the
 // engine to end once its quit handlers' context is done.
 const quitGrace = 100 * time.Millisecond
+
+// coreReleases are releases a platform reported, as the core keeps them.
+func coreReleases(releases []driver.UpdateRelease) []core.UpdateRelease {
+	var out []core.UpdateRelease
+	for _, r := range releases {
+		out = append(out, core.UpdateRelease(r))
+	}
+	return out
+}
+
+// driverReleases are releases the core keeps, as a platform reports them.
+func driverReleases(releases []core.UpdateRelease) []driver.UpdateRelease {
+	var out []driver.UpdateRelease
+	for _, r := range releases {
+		out = append(out, driver.UpdateRelease(r))
+	}
+	return out
+}
