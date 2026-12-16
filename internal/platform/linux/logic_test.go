@@ -2465,7 +2465,15 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 	}
 }
 
-func TestPressOutsideConsumesPrimaryClickDown(t *testing.T) {
+func TestPressOutsideGoesOnToViewUnderPointer(t *testing.T) {
+	prevSettings, prevDraw := gtkSettingsGetDefault, gtkWidgetQueueDraw
+	gtkSettingsGetDefault = func() uintptr { return 0 }
+	gtkWidgetQueueDraw = func(uintptr) {}
+	t.Cleanup(func() {
+		gtkSettingsGetDefault = prevSettings
+		gtkWidgetQueueDraw = prevDraw
+	})
+
 	var events []driver.Event
 	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
 		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
@@ -2482,52 +2490,60 @@ func TestPressOutsideConsumesPrimaryClickDown(t *testing.T) {
 		events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventMouseDown | 1<<driver.EventContextMenu,
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 100, Height: 40}},
 	}
-	anchorBtn := &view{
-		id: 3, kind: driver.KindView, parent: root, style: visible,
-		events: 1<<driver.EventPress | 1<<driver.EventPressDown,
-		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 80}, Size: driver.Size{Width: 80, Height: 30}},
-	}
 	popup := &view{
-		id: 4, kind: driver.KindView, parent: root, style: visible,
+		id: 3, kind: driver.KindView, parent: root, style: visible,
 		events: 1 << driver.EventPressOutside,
 		frame:  driver.Bounds{Origin: driver.Point{X: 200, Y: 200}, Size: driver.Size{Width: 120, Height: 120}},
 	}
-	root.children = []*view{target, anchorBtn, popup}
+	layer := &view{
+		id: 4, kind: driver.KindView, parent: root, style: driver.ViewStyle{Opacity: 1, Hidden: true},
+		frame: driver.Bounds{Origin: driver.Point{X: 200, Y: 0}, Size: driver.Size{Width: 100, Height: 100}},
+	}
+	hiddenPopup := &view{
+		id: 5, kind: driver.KindView, parent: layer, style: visible,
+		events: 1 << driver.EventPressOutside,
+		frame:  driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
+	}
+	deletedPopup := &view{
+		id: 6, kind: driver.KindView, parent: root, style: visible, deleted: true,
+		events: 1 << driver.EventPressOutside,
+		frame:  driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: driver.Size{Width: 100, Height: 100}},
+	}
+	layer.children = []*view{hiddenPopup}
+	root.children = []*view{target, popup, layer, deletedPopup}
 
 	w := &window{
 		engine:   eng,
 		root:     root.id,
-		views:    []*view{nil, root, target, anchorBtn, popup},
+		views:    []*view{nil, root, target, popup, layer, hiddenPopup, deletedPopup},
 		animator: driver.NewAnimator(func(driver.Event) {}),
 		ticking:  true,
 	}
 
-	// 1. Primary click outside an unanchored popup (e.g. context menu) is absorbed by pressOutside.
+	// A primary press outside the open popup tells it, then goes on to the view under the pointer.
 	outsidePt := driver.Point{X: 50, Y: 25}
-	if !w.pressOutsideConsumes(outsidePt) {
-		t.Fatal("pressOutsideConsumes(outsidePt) = false, want true")
-	}
 	w.pointerDown(outsidePt, 1, 0, 0, 1)
 	w.pointerUp(outsidePt)
-	var sawOutsideOnly bool
+	var sawOutside, sawPress bool
 	for _, ev := range events {
-		if ev.Kind == driver.EventInputModality {
-			continue
+		switch {
+		case ev.Kind == driver.EventPressOutside && ev.ID == popup.id:
+			sawOutside = true
+		case ev.Kind == driver.EventPressOutside:
+			t.Fatalf("EventPressOutside sent to hidden or deleted view %d", ev.ID)
+		case ev.Kind == driver.EventPress && ev.ID == target.id:
+			sawPress = true
 		}
-		if ev.Kind == driver.EventPressOutside && ev.ID == popup.id {
-			sawOutsideOnly = true
-			continue
-		}
-		t.Fatalf("unexpected event %+v leaked past pressOutside", ev)
 	}
-	if !sawOutsideOnly {
-		t.Fatalf("events = %+v, want EventPressOutside on popup", events)
+	if !sawOutside || !sawPress {
+		t.Fatalf("primary press outside events = %+v, want EventPressOutside on popup and EventPress on target", events)
 	}
 
-	// 2. Right click outside dismisses the popup and still opens the new context menu.
+	// A secondary press outside also tells the popup and opens the context menu under the pointer.
 	events = nil
 	w.pointerDown(outsidePt, 3, 0, 0, 1)
-	var sawOutside, sawContext bool
+	sawOutside = false
+	var sawContext bool
 	for _, ev := range events {
 		if ev.Kind == driver.EventPressOutside && ev.ID == popup.id {
 			sawOutside = true
@@ -2537,26 +2553,7 @@ func TestPressOutsideConsumesPrimaryClickDown(t *testing.T) {
 		}
 	}
 	if !sawOutside || !sawContext {
-		t.Fatalf("right click outside events = %+v, want both EventPressOutside and EventContextMenu", events)
-	}
-
-	// 3. Clicking the popup's own anchor button is not absorbed, so the button can toggle it closed.
-	events = nil
-	popup.props.OverlayAnchor = anchorBtn.frame
-	anchorPt := driver.Point{X: 30, Y: 95}
-	if w.pressOutsideConsumes(anchorPt) {
-		t.Fatal("pressOutsideConsumes(anchorPt) = true, want false on OverlayAnchor")
-	}
-	w.pointerDown(anchorPt, 1, 0, 0, 1)
-	w.pointerUp(anchorPt)
-	var sawAnchorPress bool
-	for _, ev := range events {
-		if ev.Kind == driver.EventPress && ev.ID == anchorBtn.id {
-			sawAnchorPress = true
-		}
-	}
-	if !sawAnchorPress {
-		t.Fatalf("anchor click events = %+v, want EventPress on anchorBtn", events)
+		t.Fatalf("secondary press outside events = %+v, want EventPressOutside on popup and EventContextMenu on target", events)
 	}
 }
 

@@ -691,56 +691,26 @@ func (w *window) pressOn(v *view, at driver.Point) {
 	w.engine.Dispatch(ev)
 }
 
-// pressOutsideHit reports whether a press at at falls outside overlay v (so v
-// should hear EventPressOutside) and whether v absorbs that press (it does not
-// absorb presses on its own anchor, which handles its own toggle click).
-func (w *window) pressOutsideHit(v *view, at driver.Point) (notify, consume bool) {
-	if v == nil || v.deleted || !v.events.Has(driver.EventPressOutside) {
-		return false, false
-	}
-	for p := v; p != nil; p = p.parent {
-		if p.style.Hidden {
-			return false, false
-		}
-	}
-	if _, shown := w.surfaceBounds(v); !shown {
-		return false, false
-	}
-	if (driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) {
-		return false, false
-	}
-	anchor := v.props.OverlayAnchor
-	onAnchor := anchor.Size.Width > 0 && anchor.Size.Height > 0 && anchor.Contains(at)
-	return true, !onAnchor
-}
-
-// pressOutsideConsumes reports whether an open overlay will absorb a primary
-// press at at via EventPressOutside.
-func (w *window) pressOutsideConsumes(at driver.Point) bool {
+// pressOutside reports a press at at to each shown view that asks for presses outside it and does not contain the point. It does not take the press: on desktops a press outside goes on to what is under the pointer.
+func (w *window) pressOutside(at driver.Point) {
 	for _, v := range w.views {
-		if _, consume := w.pressOutsideHit(v, at); consume {
-			return true
-		}
-	}
-	return false
-}
-
-// pressOutside reports a press at at to each view that asks for presses
-// outside it and does not contain the point, returning whether any overlay
-// absorbed the press.
-func (w *window) pressOutside(at driver.Point) bool {
-	consumed := false
-	for _, v := range w.views {
-		notify, consume := w.pressOutsideHit(v, at)
-		if !notify {
+		if v == nil || v.deleted || !v.events.Has(driver.EventPressOutside) {
 			continue
 		}
-		if consume {
-			consumed = true
+		hidden := false
+		for p := v; p != nil; p = p.parent {
+			if p.style.Hidden {
+				hidden = true
+				break
+			}
 		}
-		w.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: at})
+		if hidden {
+			continue
+		}
+		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: at})
+		}
 	}
-	return consumed
 }
 
 // contextMenu reports a secondary click at p to the view under it that

@@ -243,17 +243,10 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 	if f := w.focusedEntry(); (f != nil && !w.onEntry(f, at) || w.focusedWeb() != nil) && !w.keepsFocusOnPress(at) {
 		w.focusEntry(nil)
 	}
-	outsideConsumed := w.pressOutside(at)
+	w.pressOutside(at)
 	if braked {
 		w.cancelTouches()
 		w.pressConsumed = true
-		w.panning = nil
-		return
-	}
-	if button == 1 && outsideConsumed {
-		w.cancelTouches()
-		w.pressConsumed = true
-		w.pressFrom = nil
 		w.panning = nil
 		return
 	}
@@ -1949,9 +1942,7 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 				}
 				absorbed := native
 				if !absorbed && btn == driver.MouseButtonLeft {
-					if w.pressOutsideConsumes(at) {
-						absorbed = true
-					} else if root := w.view(w.root); root != nil {
+					if root := w.view(w.root); root != nil {
 						if bar, _ := barAt(root, at); bar != nil {
 							absorbed = true
 						}
