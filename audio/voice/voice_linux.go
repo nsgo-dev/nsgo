@@ -454,7 +454,7 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 	}
 	caps := fmt.Sprintf("audio/x-raw,format=F32LE,layout=interleaved,rate=%d,channels=%d", cfg.SampleRate, cfg.Channels)
 	desc := fmt.Sprintf(
-		`appsrc name=nsgo_src is-live=true format=time do-timestamp=true caps="%s" ! audioconvert ! audioresample ! webrtcechoprobe name=nsgo_probe ! %s  %s ! audioconvert ! audioresample ! webrtcdsp probe=nsgo_probe echo-cancel=%t noise-suppression=%t gain-control=%t ! %s ! appsink name=nsgo_sink emit-signals=false sync=false max-buffers=8 drop=true`,
+		`appsrc name=nsgo_src is-live=true format=time do-timestamp=true caps="%s" ! audioconvert ! audioresample ! webrtcechoprobe name=nsgo_probe ! audioconvert ! audioresample ! %s  %s ! audioconvert ! audioresample ! webrtcdsp probe=nsgo_probe echo-cancel=%t noise-suppression=%t gain-control=%t ! audioconvert ! audioresample ! %s ! appsink name=nsgo_sink emit-signals=false sync=false max-buffers=8 drop=true`,
 		caps, sinkElem, srcElem,
 		req.EchoCancellation, req.NoiseSuppression, req.AutoGainControl,
 		caps,
@@ -464,6 +464,11 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 	pipe := gstVoice.parseLaunch(cstr(desc), &gerr)
 	if gerr != 0 {
 		gstVoice.errorFree(gerr)
+		if pipe != 0 {
+			gstVoice.setState(pipe, gstStateNull)
+			gstVoice.objectUnref(pipe)
+		}
+		return nil, fmt.Errorf("%w: GStreamer webrtcdsp pipeline unavailable", ErrUnavailable)
 	}
 	if pipe == 0 {
 		return nil, fmt.Errorf("%w: GStreamer webrtcdsp pipeline unavailable", ErrUnavailable)
