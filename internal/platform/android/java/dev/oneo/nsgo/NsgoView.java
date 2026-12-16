@@ -4700,6 +4700,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n.field != null) n.field.select(start, end);
                 break;
             }
+            case Protocol.ITEM_INSERT_TEXT: {
+                String text = Protocol.readString(in);
+                if (n != null && n.field != null) n.field.insertText(text);
+                break;
+            }
             case Protocol.ITEM_EDIT_MENU: {
                 float x = in.readFloat(), y = in.readFloat(), w = in.readFloat(), h = in.readFloat();
                 int actions = in.readInt();

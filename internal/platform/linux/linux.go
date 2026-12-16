@@ -2169,6 +2169,12 @@ func (w *window) apply(b *driver.MountBatch) {
 				selections = make(map[*view]bool)
 			}
 			selections[v] = true
+		case driver.ItemInsertText:
+			w.insertText(v, it.Value)
+			if selections == nil {
+				selections = make(map[*view]bool)
+			}
+			selections[v] = true
 		case driver.ItemEvents:
 			oldEvents := v.events
 			oldStop := v.focusStopSelf()

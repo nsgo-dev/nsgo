@@ -341,9 +341,11 @@ final class Protocol {
     static final long FEAT_APP_SHORTCUTS = 1L << 8;
     /** Reads EXT_VIDEO_FRAME and answers with VIDEO_FRAME_REPLY (featVideoFrames in handshake.go). */
     static final long FEAT_VIDEO_FRAMES = 1L << 9;
+    /** Reads ITEM_INSERT_TEXT in mount batches (featInsertText in handshake.go). */
+    static final long FEAT_INSERT_TEXT = 1L << 10;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
-            | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES;
+            | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -900,6 +902,7 @@ final class Protocol {
     static final int ITEM_EDIT_MENU = 126;
     static final int ITEM_CAPTURE = 132;
     static final int ITEM_SAVE_PHOTO = 136;
+    static final int ITEM_INSERT_TEXT = 144;
 
     // Bitmask carried in ITEM_EDIT_MENU and EVENT_EDIT_ACTION, as driver.EditAction.
     static final int EDIT_CUT = 1;

@@ -2072,7 +2072,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 		switch it.Kind {
 		case driver.ItemEvents, driver.ItemViewProps, driver.ItemNativeCommand, driver.ItemWebCommand,
-			driver.ItemOverflow, driver.ItemInsertText:
+			driver.ItemOverflow:
 		default:
 			// Where it was, where it goes, or what it draws.
 			w.redrawView(v)
@@ -2180,7 +2180,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				v.field.selectRange(it.Selection)
 			}
 		case driver.ItemInsertText:
-			// ItemInsertText is not implemented on Windows yet (#4599).
+			if v.field != nil {
+				v.field.insertText(it.Value)
+			}
 		case driver.ItemEvents:
 			oldEvents := v.events
 			v.events = it.Events
