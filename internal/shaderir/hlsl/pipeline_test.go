@@ -640,3 +640,199 @@ fn main(@builtin(num_workgroups) nwg: vec3<u32>) {
 		t.Errorf("missing __NSGoComputeMeta at register(b1):\n%s", out.ComputeSource)
 	}
 }
+
+func TestHLSLFallbackReturnForTrailingLoops(t *testing.T) {
+	t.Run("pipeline_helpers_and_types", func(t *testing.T) {
+		const src = `
+struct Hit {
+	pos: vec3<f32>,
+	idx: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<u32>;
+@group(0) @binding(1) var<storage, read_write> output: array<u32>;
+
+fn findBool(x: u32) -> bool {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return false;
+		}
+		if (input[n] > 5u) {
+			return true;
+		}
+		n = input[n + 1u];
+	}
+}
+
+fn findVec(x: u32) -> vec3<f32> {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return vec3<f32>(1.0, 2.0, 3.0);
+		}
+		n = input[n];
+	}
+}
+
+fn findMat(x: u32) -> mat2x3<f32> {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return mat2x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
+		}
+		n = input[n];
+	}
+}
+
+fn findStruct(x: u32) -> Hit {
+	var n = x;
+	if (n == 0u) {
+		return Hit(vec3<f32>(0.0), 0u);
+	} else {
+		loop {
+			if (input[n] > 3u) {
+				return Hit(vec3<f32>(f32(n)), n);
+			}
+			n = input[n];
+		}
+	}
+}
+
+fn findArray(x: u32) -> array<u32, 2> {
+	var n = x;
+	loop {
+		if (input[n] > 0u) {
+			return array<u32, 2>(n, n + 1u);
+		}
+		n = n + 1u;
+	}
+}
+
+fn directIfElse(x: u32) -> u32 {
+	if (x > 5u) {
+		return 1u;
+	} else {
+		return 2u;
+	}
+}
+
+fn voidLoop(x: u32) {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return;
+		}
+		n = input[n];
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	var acc = 0u;
+	for (var i = 0u; i < input[0]; i++) {
+		if (findBool(id.x + i)) {
+			acc++;
+		}
+		let v = findVec(i);
+		let m = findMat(i);
+		let h = findStruct(i);
+		let a = findArray(i);
+		voidLoop(i);
+		acc += directIfElse(i) + h.idx + a[0] + u32(v.x + m[0].x);
+	}
+	output[id.x] = acc;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"\treturn (bool)0;\n}",
+			"\treturn (float3)0;\n}",
+			"\treturn (float3x2)0;\n}",
+			"\treturn (S0)0;\n}",
+			"\treturn (R0)0;\n}",
+		} {
+			if !strings.Contains(out.ComputeSource, want) {
+				t.Errorf("HLSL CS missing fallback return %q:\n%s", want, out.ComputeSource)
+			}
+		}
+		// directIfElse ends syntactically in return on both branches; no fallback needed.
+		if strings.Contains(out.ComputeSource, "return (uint)0;") {
+			t.Errorf("HLSL CS emitted unnecessary fallback return for directIfElse:\n%s", out.ComputeSource)
+		}
+		// voidLoop returns void; must not emit a value return.
+		if strings.Contains(out.ComputeSource, "return (void)0;") {
+			t.Errorf("HLSL CS emitted invalid void fallback return:\n%s", out.ComputeSource)
+		}
+	})
+
+	t.Run("fragment_and_view_shader", func(t *testing.T) {
+		const pipeSrc = `
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	var v = pos.x;
+	loop {
+		if (v >= 0.0) {
+			return vec4<f32>(v, 0.0, 0.0, 1.0);
+		}
+		v = v + 1.0;
+	}
+}
+`
+		pProg, err := wgsl.CompilePipeline(pipeSrc)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		pOut, err := hlsl.CompilePipeline(pProg.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if !strings.Contains(pOut.PixelSource, "\t}\n\treturn (float4)0;\n}") {
+			t.Errorf("HLSL pipeline PS missing fallback return after trailing loop:\n%s", pOut.PixelSource)
+		}
+
+		const viewSrc = `
+fn pick(x: f32) -> f32 {
+	var v = x;
+	loop {
+		if (v > 0.5) {
+			return v;
+		}
+		v = v + 0.25;
+	}
+}
+
+fn shade(uv: vec2f) -> vec4f {
+	var v = pick(uv.x);
+	loop {
+		if (v >= 0.0) {
+			return vec4f(v, uv.y, 0.0, 1.0);
+		}
+		v = v + 1.0;
+	}
+}
+`
+		vProg, err := wgsl.Compile(viewSrc)
+		if err != nil {
+			t.Fatalf("wgsl.Compile: %v", err)
+		}
+		_, ps, _, _ := hlsl.Compile(vProg.IR)
+		if !strings.Contains(ps, "\treturn (float)0;\n}") {
+			t.Errorf("hlsl.Compile missing helper fallback return:\n%s", ps)
+		}
+		if !strings.Contains(ps, "\treturn (float4)0;\n}") {
+			t.Errorf("hlsl.Compile missing PSMain fallback return:\n%s", ps)
+		}
+		frag := hlsl.Fragment(vProg.IR, "Shade", 0, 0)
+		if !strings.Contains(frag, "\treturn (float)0;\n}") || !strings.Contains(frag, "\treturn (float4)0;\n}") {
+			t.Errorf("hlsl.Fragment missing fallback returns:\n%s", frag)
+		}
+	})
+}

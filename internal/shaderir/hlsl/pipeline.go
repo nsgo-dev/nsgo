@@ -490,6 +490,9 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	}
 	lines := []string{fmt.Sprintf("%s F%d(%s) {", ret, f.Index, strings.Join(params, ", "))}
 	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper", &f)...)
+	if f.Return.Main != shaderir.None && !blockEndsWithReturn(f.Block, false) {
+		lines = append(lines, fmt.Sprintf("\treturn (%s)0;", ret))
+	}
 	lines = append(lines, "}", "")
 	return lines
 }
@@ -538,6 +541,9 @@ func (w *pipeWriter) emitPixel(entry string) []string {
 	}
 	lines = append(lines, fmt.Sprintf("float4 %s(StageOut __in, bool __front_facing : SV_IsFrontFace) : SV_TARGET {", entry))
 	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
+	if !blockEndsWithReturn(w.p.FragmentFunc.Block, true) {
+		lines = append(lines, "\treturn (float4)0;")
+	}
 	lines = append(lines, "}", "")
 	return lines
 }

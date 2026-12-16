@@ -315,6 +315,9 @@ func Compile(p *shaderir.Program) (vertexShader, pixelShader, vertexPrelude, pix
 		pslines = append(pslines, "")
 		pslines = append(pslines, fmt.Sprintf("float4 PSMain(Varyings %s) : SV_TARGET {", vsOut))
 		pslines = append(pslines, c.block(p, p.FragmentFunc.Block, p.FragmentFunc.Block, 0)...)
+		if !blockEndsWithReturn(p.FragmentFunc.Block, true) {
+			pslines = append(pslines, "\treturn (float4)0;")
+		}
 		pslines = append(pslines, "}")
 	}
 
@@ -436,10 +439,36 @@ func (c *compileContext) function(p *shaderir.Program, f *shaderir.Func, prototy
 	c.curFunc = f
 	lines = append(lines, fmt.Sprintf("%s {", sig))
 	lines = append(lines, c.block(p, f.Block, f.Block, 0)...)
+	if f.Return.Main != shaderir.None && !blockEndsWithReturn(f.Block, true) {
+		lines = append(lines, fmt.Sprintf("\treturn (%s)0;", retType))
+	}
 	lines = append(lines, "}")
 	c.curFunc = prevFunc
 
 	return lines
+}
+
+// blockEndsWithReturn reports whether b syntactically terminates in a return
+// statement on every path without relying on infinite-loop analysis. FXC
+// rejects non-void functions ending in for (;;) with X3507 once inlined into a
+// caller's loop (#4736).
+func blockEndsWithReturn(b *shaderir.Block, discardReturns bool) bool {
+	if b == nil || len(b.Stmts) == 0 {
+		return false
+	}
+	last := b.Stmts[len(b.Stmts)-1]
+	switch last.Type {
+	case shaderir.Return:
+		return true
+	case shaderir.Discard:
+		return discardReturns
+	case shaderir.BlockStmt:
+		return len(last.Blocks) > 0 && blockEndsWithReturn(last.Blocks[0], discardReturns)
+	case shaderir.If:
+		return len(last.Blocks) > 1 && blockEndsWithReturn(last.Blocks[0], discardReturns) && blockEndsWithReturn(last.Blocks[1], discardReturns)
+	default:
+		return false
+	}
 }
 
 func constantToNumberLiteral(v constant.Value) string {

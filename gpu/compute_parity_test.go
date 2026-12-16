@@ -480,6 +480,113 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 	})
 }
 
+// TestComputeLoopReturnCalledInLoop verifies the issue #4736 reproducer: a
+// helper whose body ends in a loop left only by return, called inside a
+// caller's loop, compiles and produces identical results across software and
+// hardware compute backends (including FXC on Direct3D 11).
+func TestComputeLoopReturnCalledInLoop(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<storage, read> input: array<u32>;
+@group(0) @binding(1) var<storage, read_write> output: array<u32>;
+
+fn find(x: u32) -> bool {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return false;
+		}
+		if (input[n] > 5u) {
+			return true;
+		}
+		n = input[n + 1u];
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	var hits = 0u;
+	for (var i = 0u; i < input[0]; i++) {
+		if (find(id.x + i)) {
+			hits++;
+		}
+	}
+	output[id.x] = hits;
+}
+`
+	mod, err := gpu.CompileWGSL(src)
+	if err != nil {
+		t.Fatalf("gpu.CompileWGSL: %v", err)
+	}
+	// input[0] = 3 (loop iterations per thread).
+	// Chains:
+	//   n=0 -> false
+	//   n=1 -> input[1]=2 (<=5), next=input[2]=3 -> input[3]=9 (>5) -> true
+	//   n=2 -> input[2]=3 (<=5), next=input[3]=9 -> input[9]=0, next=input[10]=0 -> false
+	//   n=3 -> input[3]=9 (>5) -> true
+	//   n=4 -> input[4]=1 (<=5), next=input[5]=0 -> false
+	//   n=5 -> input[5]=0 (<=5), next=input[6]=7 -> input[7]=8 (>5) -> true
+	//   n=6 -> input[6]=7 (>5) -> true
+	input := []uint32{3, 2, 3, 9, 1, 0, 7, 8, 0, 0, 0}
+	// id.x=0 checks n=0,1,2 -> F,T,F -> 1
+	// id.x=1 checks n=1,2,3 -> T,F,T -> 2
+	// id.x=2 checks n=2,3,4 -> F,T,F -> 1
+	// id.x=3 checks n=3,4,5 -> T,F,T -> 2
+	// id.x=4 checks n=4,5,6 -> F,T,T -> 2
+	want := []uint32{1, 2, 1, 2, 2}
+
+	forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+		dev := ct.dev
+		inBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+			Usage: gpu.UsageStorage,
+			Data:  packUint32s(input...),
+		})
+		if err != nil {
+			t.Fatalf("CreateBuffer input: %v", err)
+		}
+		outBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+			Usage: gpu.UsageStorage | gpu.UsageCopySrc | gpu.UsageCopyDst,
+			Size:  uint64(len(want) * 4),
+		})
+		if err != nil {
+			t.Fatalf("CreateBuffer output: %v", err)
+		}
+		layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+			{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeReadOnlyStorageBuffer},
+			{Binding: 1, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroupLayout: %v", err)
+		}
+		group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: inBuf},
+			{Binding: 1, Buffer: outBuf},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+			Compute: gpu.ShaderStage{Module: mod, EntryPoint: "run"},
+			Layouts: []*gpu.BindGroupLayout{layout},
+		})
+		if err != nil {
+			t.Fatalf("CreateComputePipeline: %v", err)
+		}
+		enc := dev.BeginEncoder()
+		pass := enc.BeginComputePass()
+		pass.SetPipeline(pipe)
+		pass.SetBindGroup(0, group)
+		if err := pass.Dispatch(uint32(len(want)), 1, 1); err != nil {
+			t.Fatalf("Dispatch: %v", err)
+		}
+		pass.End()
+		ct.submit(t, enc)
+
+		if got := ct.readUint32s(t, outBuf, len(want)); !slices.Equal(got, want) {
+			t.Errorf("%s output = %v, want %v", ct.name, got, want)
+		}
+	})
+}
+
 // BenchmarkComputeReduce1M sums a million u32 values on each compute device, timing the dispatch through its readback being ready.
 func BenchmarkComputeReduce1M(b *testing.B) {
 	benchmarkComputeTargets(b, func(b *testing.B, ct computeTarget) {

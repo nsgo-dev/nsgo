@@ -963,3 +963,249 @@ fn half() -> f32 {
 		t.Errorf("pixel: %s\n%s", diag, out.PixelSource)
 	}
 }
+
+// TestD3DCompilesLoopReturnInCallerLoop verifies that FXC accepts functions
+// ending in non-breaking loops (left only by return) when called inside a
+// caller's loop across scalar, vector, matrix, struct and array return types,
+// as well as fragment entry points and view shaders (#4736).
+func TestD3DCompilesLoopReturnInCallerLoop(t *testing.T) {
+	if err := d3dCompile.Find(); err != nil {
+		t.Skip(err)
+	}
+
+	t.Run("issue4736_repro", func(t *testing.T) {
+		const src = `
+@group(0) @binding(0) var<storage, read> input: array<u32>;
+@group(0) @binding(1) var<storage, read_write> output: array<u32>;
+
+fn find(x: u32) -> bool {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return false;
+		}
+		if (input[n] > 5u) {
+			return true;
+		}
+		n = input[n + 1u];
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	var hits = 0u;
+	for (var i = 0u; i < input[0]; i++) {
+		if (find(id.x + i)) {
+			hits++;
+		}
+	}
+	output[id.x] = hits;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.ComputeSource, out.ComputeEntry, "cs_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("compute: %s\n%s", diag, out.ComputeSource)
+		}
+	})
+
+	t.Run("return_types_and_nested_control_flow", func(t *testing.T) {
+		const src = `
+struct Hit {
+	pos: vec3<f32>,
+	idx: u32,
+	weights: array<f32, 2>,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<u32>;
+@group(0) @binding(1) var<storage, read_write> output: array<u32>;
+
+fn retScalar(x: u32) -> u32 {
+	for (var n = x; ; n++) {
+		for (var j = 0u; j < input[1]; j++) {
+			if (input[n + j] > 1u) {
+				return n + j;
+			}
+		}
+	}
+}
+
+fn retVec(x: u32) -> vec3<f32> {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return vec3<f32>(1.0, 2.0, 3.0);
+		}
+		n = input[n];
+	}
+}
+
+fn retMat(x: u32) -> mat2x3<f32> {
+	var n = x;
+	loop {
+		if (n == 0u) {
+			return mat2x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
+		}
+		n = input[n];
+	}
+}
+
+fn retStruct(x: u32) -> Hit {
+	var n = x;
+	if (n == 0u) {
+		return Hit(vec3<f32>(0.0), 0u, array<f32, 2>(1.0, 0.0));
+	} else {
+		loop {
+			if (input[n] > 3u) {
+				return Hit(vec3<f32>(f32(n)), n, array<f32, 2>(0.5, 0.5));
+			}
+			n = input[n];
+		}
+	}
+}
+
+fn retArray(x: u32) -> array<u32, 3> {
+	switch (x) {
+		case 0u: {
+			var n = x;
+			loop {
+				if (input[n] > 0u) {
+					return array<u32, 3>(n, n + 1u, n + 2u);
+				}
+				n = n + 1u;
+			}
+		}
+		default: {
+			return array<u32, 3>(x, x, x);
+		}
+	}
+}
+
+fn retIfElse(x: u32) -> u32 {
+	if (x > 5u) {
+		return 1u;
+	} else {
+		return 2u;
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	var acc = 0u;
+	for (var i = 0u; i < input[0]; i++) {
+		acc += retScalar(id.x + i);
+		let v = retVec(i);
+		let m = retMat(i);
+		let h = retStruct(i);
+		let a = retArray(i);
+		acc += retIfElse(i) + h.idx + a[0] + u32(v.x + m[0].x + h.weights[0]);
+	}
+	output[id.x] = acc;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.ComputeSource, out.ComputeEntry, "cs_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("compute: %s\n%s", diag, out.ComputeSource)
+		}
+	})
+
+	t.Run("fragment_and_view_shader", func(t *testing.T) {
+		const pipeSrc = `
+@group(0) @binding(0) var<uniform> limit: vec4<f32>;
+
+fn stepLoop(x: f32) -> f32 {
+	var v = x;
+	loop {
+		if (v > limit.x) {
+			return v;
+		}
+		v = v + 0.25;
+	}
+}
+
+fn maybeDiscard(x: f32) -> f32 {
+	if (x < 0.0) {
+		discard;
+	} else {
+		return x;
+	}
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	var acc = 0.0;
+	for (var i = 0; i < 4; i++) {
+		acc += stepLoop(pos.x + f32(i)) + maybeDiscard(pos.y);
+	}
+	loop {
+		if (acc >= 0.0) {
+			return vec4<f32>(acc, 0.0, 0.0, 1.0);
+		}
+		acc = acc + 1.0;
+	}
+}
+`
+		prog, err := wgsl.CompilePipeline(pipeSrc)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.PixelSource, out.PixelEntry, "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("pixel: %s\n%s", diag, out.PixelSource)
+		}
+
+		const viewSrc = `
+fn pick(x: f32) -> f32 {
+	var v = x;
+	loop {
+		if (v > 0.5) {
+			return v;
+		}
+		v = v + 0.25;
+	}
+}
+
+fn shade(uv: vec2f) -> vec4f {
+	var acc = 0.0;
+	let limit = i32(uv.x * 8.0) + 1;
+	for (var i = 0; i < limit; i++) {
+		acc += pick(uv.x + f32(i) * 0.1);
+	}
+	loop {
+		if (acc >= 0.0) {
+			return vec4f(acc, uv.y, 0.0, 1.0);
+		}
+		acc = acc + 1.0;
+	}
+}
+`
+		vprog, err := wgsl.Compile(viewSrc)
+		if err != nil {
+			t.Fatalf("wgsl.Compile: %v", err)
+		}
+		_, ps, _, _ := hlsl.Compile(vprog.IR)
+		if _, diag := d3dCompileHLSLRaw(ps, "PSMain", "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("view PSMain: %s\n%s", diag, ps)
+		}
+		frag := hlsl.Fragment(vprog.IR, "ViewFrag", 0, 0) + "\nfloat4 Main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET { return ViewFrag(pos, uv); }\n"
+		if _, diag := d3dCompileHLSLRaw(frag, "Main", "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("view Fragment: %s\n%s", diag, frag)
+		}
+	})
+}
