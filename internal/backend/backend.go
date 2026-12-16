@@ -53,6 +53,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the desktop command-line file scan; nil keeps the default.
 	LaunchFiles func(args []string) []string
+	// LaunchData parses app-defined launch payload bytes on desktops (nsgo.LaunchData).
+	LaunchData func(args []string) ([]byte, error)
 	// HideDock starts the app out of the Dock (macOS).
 	HideDock bool
 	// Transparent, NoShadow and SkipTaskbar are the main window's (core.WindowOptions).

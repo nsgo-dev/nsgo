@@ -30,7 +30,11 @@ func TestHandsOffFilesAndLinks(t *testing.T) {
 	defer first.Close()
 
 	got := make(chan engine.Launch, 1)
-	want := engine.Launch{Files: []string{"/tmp/example.txt"}, Links: []string{"umapp://connect?endpoint=https%3A%2F%2Fx&key=1"}}
+	want := engine.Launch{
+		Files: []string{"/tmp/example.txt"},
+		Links: []string{"umapp://connect?endpoint=https%3A%2F%2Fx&key=1"},
+		Data:  []byte(`{"mode":"tab","dir":"/tmp/日本 語"}`),
+	}
 	second, already := Claim("dev.nsgo.instance-test", "", want)
 	if !already || second != nil {
 		t.Fatalf("second claim = (%v, %v), want handoff", second, already)
@@ -39,7 +43,7 @@ func TestHandsOffFilesAndLinks(t *testing.T) {
 
 	select {
 	case l := <-got:
-		if !slices.Equal(l.Files, want.Files) || !slices.Equal(l.Links, want.Links) {
+		if !slices.Equal(l.Files, want.Files) || !slices.Equal(l.Links, want.Links) || !bytes.Equal(l.Data, want.Data) {
 			t.Fatalf("handoff = %+v, want %+v", l, want)
 		}
 	case <-time.After(time.Second):

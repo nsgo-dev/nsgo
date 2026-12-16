@@ -296,6 +296,7 @@ var eventKindNames = map[EventKind]string{
 	EventDragValueEnd:          "EventDragValueEnd",
 	EventBackProgress:          "EventBackProgress",
 	EventSystemWake:            "EventSystemWake",
+	EventLaunchData:            "EventLaunchData",
 }
 
 // String returns the kind's name, as a log or an event prints it.

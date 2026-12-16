@@ -133,6 +133,33 @@ func LaunchFiles(parse func(args []string) []string) Option {
 	return func(o *options) { o.platform.LaunchFiles = parse }
 }
 
+// LaunchData parses app-defined launch arguments into an opaque payload on
+// macOS, Windows and Linux, delivered to desktop.OnLaunchData on first launch
+// and forwarded to the running instance over the single-instance channel on a
+// second launch.
+//
+// When there are arguments after the engine removes its own flags, parse runs
+// in the launching process with a copy of those arguments (excluding the
+// executable name). Unlike LaunchFiles, "--" and any arguments after it are
+// kept so standard CLI parsers (flag, subcommands, "-- cmd args") see the full
+// app command line. On Windows, a launch naming a URL-scheme link bypasses
+// parse as it bypasses LaunchFiles.
+//
+// Returning (nil, nil) or an empty slice with nil error means this launch has
+// no custom payload and keeps default OnReopen, OnOpenFiles and OnOpenLinks
+// behavior. Returning a non-nil error prints the error to stderr and exits the
+// launching process non-zero without starting the engine or handing off to a
+// running instance. Returning a non-empty payload delivers it to
+// desktop.OnLaunchData before OnOpenFiles and OnOpenLinks and suppresses the
+// default OnReopen on second launches.
+//
+// Pass nsgo.LaunchFiles alongside LaunchData when CLI flags take path values
+// that should not also be treated as opened documents. A nil parser is a no-op.
+// Other platforms ignore this option.
+func LaunchData(parse func(args []string) ([]byte, error)) Option {
+	return func(o *options) { o.platform.LaunchData = parse }
+}
+
 // WindowFrame opens the main window with frame f, as desktop.Frame reported it, instead of centered at WindowSize: an app restores its window with it. A window no screen would show, as on a screen that went away, opens centered on the main screen. Linux takes only the size. A frame the app keeps in its storage, which it reads only once Run has started, goes to desktop.SetMainWindowFrame in the app's function instead.
 func WindowFrame(f core.WindowFrame) Option {
 	return func(o *options) { o.platform.Frame = f }

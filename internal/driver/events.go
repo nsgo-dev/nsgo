@@ -395,6 +395,10 @@ const (
 	// EventSystemWake reports that the system woke from sleep. It names no
 	// view and has no EventMask bit.
 	EventSystemWake
+	// EventLaunchData delivers app-defined launch payload bytes produced by
+	// nsgo.LaunchData (Data, a []byte) on first launch and desktop
+	// single-instance handoffs. It names no view and has no EventMask bit.
+	EventLaunchData
 )
 
 // BackEdge values carried in Index of predictive back events

@@ -87,6 +87,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the command-line file scan; nil keeps the default (nsgo.LaunchFiles).
 	LaunchFiles func(args []string) []string
+	// LaunchData parses app-defined launch payload bytes (nsgo.LaunchData).
+	LaunchData func(args []string) ([]byte, error)
 	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy.
 	SkipSingleInstance bool
 	// StrictSingleInstance claims the lock even where SkipSingleInstance is set, quitting there rather than handing the launch to a running copy, and keeps the app from starting when the lock cannot be taken (nsgo.yaml's single_instance: strict).
@@ -814,7 +816,11 @@ func register(name string, super objc.Class, protocols []*objc.Protocol, methods
 // is gone and its storage written, leaving the process to the caller,
 // as NSH's run_app does.
 func Run(app engine.App, opts Options) {
-	args := engine.Launched(opts.LaunchFiles)
+	args, err := engine.Launched(opts.LaunchFiles, opts.LaunchData)
+	if err != nil {
+		engine.FailLaunch(err)
+		return
+	}
 	// One copy runs per app ID and optional InstanceKey; an app without an ID, or a dev build of an app without single_instance: strict, runs as many as it is started. Direct executable launches (from a terminal, script or symlink) hand their files and links to the running instance here before AppKit or a second engine starts (#3691).
 	var inst *unixinstance.Instance
 	if opts.ID != "" && (opts.StrictSingleInstance || !opts.SkipSingleInstance) {
@@ -833,6 +839,9 @@ func Run(app engine.App, opts Options) {
 	nsApp := startApp(opts, func(login bool) {
 		opts.LaunchedAtLogin = login
 		s = startOwn(app, opts)
+		if len(args.Data) > 0 {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
+		}
 		if len(args.Files) > 0 {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: args.Files})
 		}
@@ -866,12 +875,14 @@ func Run(app engine.App, opts Options) {
 	nsApp.Send(sel("setDelegate:"), objc.ID(0))
 }
 
-// deliverLaunch hands the running app what a direct second launch asked of it: a link-only launch brings a visible window forward without reopening, any other launch activates the app and dispatches EventReopen, and any files and links reach OnOpenFiles and OnOpenLinks. Must run on the main thread.
+// deliverLaunch hands the running app what a direct second launch asked of it: non-empty Data delivers EventLaunchData before any files or links and suppresses EventReopen, a link-only launch brings a visible window forward without reopening, any other launch activates the app and dispatches EventReopen, and any files and links reach OnOpenFiles and OnOpenLinks. Must run on the main thread.
 func deliverLaunch(args engine.Launch) {
 	if finished || own == nil || own.engine == nil {
 		return
 	}
 	switch {
+	case len(args.Data) > 0:
+		own.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
 	case len(args.Links) > 0 && len(args.Files) == 0:
 		for s := range surfaces {
 			if s.kind == driver.SurfaceWindow && !s.embedded && s.window != 0 && objc.Send[bool](s.window, sel("isVisible")) {

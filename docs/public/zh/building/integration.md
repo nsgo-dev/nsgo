@@ -40,7 +40,8 @@ file_types:
 desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
-- 在 Windows 和 Linux 上，启动参数中的文件路径会被打开；`nsgo.LaunchFiles(parse)` 让命令行应用自己决定哪些参数是文件。
+- 在 macOS、Windows 和 Linux 上，启动参数中的文件和文件夹路径（以及本地 `file://` URL）会被打开（包括 macOS 上直接启动可执行文件时的单实例转交）；`nsgo.LaunchFiles(parse)` 让命令行应用自己决定哪些参数是文件。
+- 要将自定义命令行参数或动作（如 `--new-tab --working-directory=/path`）在首次启动和二次启动时转交给运行中的桌面实例，可在 `nsgo.Run` 中传入 `nsgo.LaunchData(parse)`，并用 `desktop.OnLaunchData(cx, fn)` 接收字节载荷。`parse` 返回错误时会打印到 stderr 并以非零状态退出而不转交；返回非空字节时，载荷会先于 `desktop.OnOpenFiles` 和 `desktop.OnOpenLinks` 投递，并抑制默认的 `desktop.OnReopen`。在无头测试中可用 `app.Launch` 模拟桌面启动转交。
 - iOS 会把文档复制成临时文件；要保留请移到 `cx.DataDir()`。
 - `desktop.AddRecentFile` 加入"最近打开"和跳转列表。若应用以文件夹作为项目单位，请在 `file_types` 中声明 `folders: true`，让 macOS 在"最近打开"与程序坞菜单中保留文件夹（`LSHandlerRank: Alternate`，不会抢占访达默认打开方式）并在 Linux 的桌面条目中加入 `inode/directory`；Linux 的 `GtkRecentManager` 本身支持记录文件夹，而 Windows 跳转列表仅对注册了文件夹关联的应用显示文件夹。
 - `desktop.SetDockMenu` 设置程序坞或任务栏图标上的操作。

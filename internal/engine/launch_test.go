@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"bytes"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,7 +36,10 @@ func TestLaunchSortsFilesFromLinks(t *testing.T) {
 	// can pass a path or a file URL, without a separator. Both regular files
 	// and folders (such as folders: true entries) reach OnOpenFiles.
 	for _, preferLinks := range []bool{false, true} {
-		got := parseLaunch(append([]string{doc, fileURL, dir, folderURL}, otherArgs...), nil, preferLinks)
+		got, err := parseLaunch(append([]string{doc, fileURL, dir, folderURL}, otherArgs...), nil, nil, preferLinks)
+		if err != nil {
+			t.Fatalf("document launch error: %v", err)
+		}
 		if want := []string{doc, spaced, dir, folder}; !slices.Equal(got.Files, want) || len(got.Links) != 0 {
 			t.Errorf("document launch = %+v, want files %q and no links", got, want)
 		}
@@ -42,11 +47,11 @@ func TestLaunchSortsFilesFromLinks(t *testing.T) {
 
 	links := []string{"umapp://connect?endpoint=https%3A%2F%2Fexample.com&key=k", "Umapp:settings", "https://example.com/a"}
 	args := append([]string{links[0], doc, folder, "--", spaced, fileURL, folderURL, links[1], "--", links[2]}, otherArgs...)
-	if got := parseLaunch(args, nil, false); !slices.Equal(got.Files, []string{doc, folder}) || !slices.Equal(got.Links, links) {
-		t.Errorf("launch with separator = %+v, want only %q and links %q", got, []string{doc, folder}, links)
+	if got, err := parseLaunch(args, nil, nil, false); err != nil || !slices.Equal(got.Files, []string{doc, folder}) || !slices.Equal(got.Links, links) {
+		t.Errorf("launch with separator = (%+v, %v), want only %q and links %q", got, err, []string{doc, folder}, links)
 	}
-	if got := parseLaunch([]string{"--", doc, fileURL, folder}, nil, true); len(got.Files) != 0 || len(got.Links) != 0 {
-		t.Errorf("launch with only arguments after -- = %+v, want no files or links", got)
+	if got, err := parseLaunch([]string{"--", doc, fileURL, folder}, nil, nil, true); err != nil || len(got.Files) != 0 || len(got.Links) != 0 {
+		t.Errorf("launch with only arguments after -- = (%+v, %v), want no files or links", got, err)
 	}
 
 	// LaunchLinks is also used independently of file activation.
@@ -75,24 +80,24 @@ func TestLaunchFilesCustomParser(t *testing.T) {
 		return path
 	}
 	doc := absolute("scene.flow")
-	if got, want := parseLaunch(args, nil, false).Files, []string{absolute("editor"), absolute("settings.yaml"), doc}; !slices.Equal(got, want) {
-		t.Errorf("default files = %q, want %q", got, want)
+	if got, err := parseLaunch(args, nil, nil, false); err != nil || !slices.Equal(got.Files, []string{absolute("editor"), absolute("settings.yaml"), doc}) {
+		t.Errorf("default files = (%q, %v), want %q", got.Files, err, []string{absolute("editor"), absolute("settings.yaml"), doc})
 	}
 	calls := 0
-	got := parseLaunch(args, func(args []string) []string {
+	got, err := parseLaunch(args, func(args []string) []string {
 		calls++
 		if want := []string{"editor", "-config", "settings.yaml", "scene.flow"}; !slices.Equal(args, want) {
 			t.Fatalf("parser arguments = %q, want %q", args, want)
 		}
 		// The app's CLI owns the subcommand and the flag with its value.
 		return []string{absolute(args[3])}
-	}, false)
-	if calls != 1 || !slices.Equal(got.Files, []string{doc}) {
-		t.Errorf("custom launch = %+v with %d parser calls, want %q with one call", got, calls, doc)
+	}, nil, false)
+	if err != nil || calls != 1 || !slices.Equal(got.Files, []string{doc}) {
+		t.Errorf("custom launch = (%+v, %v) with %d parser calls, want %q with one call", got, err, calls, doc)
 	}
-	got = parseLaunch(args, func([]string) []string { return nil }, false)
-	if len(got.Files) != 0 || len(got.Links) != 0 {
-		t.Errorf("disabled launch = %+v, want no files or links", got)
+	got, err = parseLaunch(args, func([]string) []string { return nil }, nil, false)
+	if err != nil || len(got.Files) != 0 || len(got.Links) != 0 {
+		t.Errorf("disabled launch = (%+v, %v), want no files or links", got, err)
 	}
 	// A desktop entry's %U reaches the parser as a path, and a relative result is resolved here, not by the running instance it may be handed to.
 	urlPath := filepath.ToSlash(doc)
@@ -100,21 +105,86 @@ func TestLaunchFilesCustomParser(t *testing.T) {
 		urlPath = "/" + urlPath
 	}
 	fileURL := (&url.URL{Scheme: "file", Path: urlPath}).String()
-	got = parseLaunch([]string{"open", fileURL}, func(args []string) []string {
+	got, err = parseLaunch([]string{"open", fileURL}, func(args []string) []string {
 		if want := []string{"open", doc}; !slices.Equal(args, want) {
 			t.Fatalf("parser arguments = %q, want %q", args, want)
 		}
 		return []string{"settings.yaml", "", args[1]}
-	}, false)
-	if want := []string{absolute("settings.yaml"), doc}; !slices.Equal(got.Files, want) {
-		t.Errorf("parsed files = %q, want %q", got.Files, want)
+	}, nil, false)
+	if err != nil || !slices.Equal(got.Files, []string{absolute("settings.yaml"), doc}) {
+		t.Errorf("parsed files = (%q, %v), want %q", got.Files, err, []string{absolute("settings.yaml"), doc})
 	}
-	got = parseLaunch([]string{"--", "editor"}, func(args []string) []string {
+	got, err = parseLaunch([]string{"--", "editor"}, func(args []string) []string {
 		t.Fatalf("no file arguments before --, but called parser with %q", args)
 		return nil
+	}, nil, false)
+	if err != nil || len(got.Files) != 0 {
+		t.Errorf("separated launch = (%+v, %v), want no files", got, err)
+	}
+}
+
+func TestLaunchDataParser(t *testing.T) {
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(doc, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Valid payload, preserving "--" and everything after it, coexisting with Files and Links.
+	args := []string{"--new-tab", "--working-directory=/tmp/my folder/日本語", doc, "xtty://open", "--", "vim", "file.txt"}
+	rawPayload := []byte("tab:/tmp/my folder/日本語")
+	got, err := parseLaunch(args, nil, func(in []string) ([]byte, error) {
+		if !slices.Equal(in, args) {
+			t.Fatalf("parseData args = %q, want %q", in, args)
+		}
+		// Mutating in must not affect file scanning.
+		in[2] = "mutated"
+		return rawPayload, nil
 	}, false)
-	if len(got.Files) != 0 {
-		t.Errorf("separated launch = %+v, want no files", got)
+	if err != nil {
+		t.Fatalf("parseLaunch error: %v", err)
+	}
+	// Mutating returned slice later must not affect launch.Data.
+	rawPayload[0] = 'X'
+	if !bytes.Equal(got.Data, []byte("tab:/tmp/my folder/日本語")) {
+		t.Errorf("got.Data = %q, want %q", got.Data, "tab:/tmp/my folder/日本語")
+	}
+	if !slices.Equal(got.Files, []string{doc}) {
+		t.Errorf("got.Files = %q, want [%q]", got.Files, doc)
+	}
+	if !slices.Equal(got.Links, []string{"xtty://open"}) {
+		t.Errorf("got.Links = %q, want [xtty://open]", got.Links)
+	}
+
+	// 2. Empty non-nil slice and nil slice both produce nil Data.
+	for _, ret := range [][]byte{nil, {}} {
+		got, err := parseLaunch([]string{"--noop"}, nil, func([]string) ([]byte, error) {
+			return ret, nil
+		}, false)
+		if err != nil || got.Data != nil {
+			t.Errorf("empty return %#v => (%+v, %v), want nil Data", ret, got, err)
+		}
+	}
+
+	// 3. No arguments does not invoke parseData.
+	got, err = parseLaunch(nil, nil, func(in []string) ([]byte, error) {
+		t.Fatalf("empty launch called parseData with %q", in)
+		return nil, nil
+	}, false)
+	if err != nil || got.Data != nil {
+		t.Errorf("empty launch = (%+v, %v), want zero", got, err)
+	}
+
+	// 4. Parse error aborts launch without invoking parseFiles.
+	wantErr := errors.New("unknown flag: --bogus")
+	_, err = parseLaunch([]string{"--bogus", doc}, func(in []string) []string {
+		t.Fatalf("parseFiles called after parseData error with %q", in)
+		return nil
+	}, func([]string) ([]byte, error) {
+		return nil, wantErr
+	}, false)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("parseData error = %v, want %v", err, wantErr)
 	}
 }
 
@@ -132,8 +202,12 @@ func TestLaunchWindowsLinkPrecedence(t *testing.T) {
 			return nil
 		},
 	} {
-		if got := parseLaunch(args, parse, true); len(got.Files) != 0 || !slices.Equal(got.Links, []string{link}) {
-			t.Errorf("Windows link launch = %+v, want only link %q", got, link)
+		parseData := func(args []string) ([]byte, error) {
+			t.Fatalf("Windows link launch called the data parser with %q", args)
+			return nil, nil
+		}
+		if got, err := parseLaunch(args, parse, parseData, true); err != nil || len(got.Files) != 0 || len(got.Data) != 0 || !slices.Equal(got.Links, []string{link}) {
+			t.Errorf("Windows link launch = (%+v, %v), want only link %q", got, err, link)
 		}
 	}
 }

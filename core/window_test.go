@@ -1400,6 +1400,61 @@ func TestOpenFilesWaitForAHandler(t *testing.T) {
 	}
 }
 
+func TestLaunchDataWaitsForAHandlerAndCopiesPayloads(t *testing.T) {
+	var posted []func()
+	root := testRoot(RootOptions{Post: func(fn func()) { posted = append(posted, fn) }, Clock: NewManualClock(time.Unix(0, 0))})
+	tree := NewTree(root, ApproxTextEngine{})
+	var first, second []string
+	handle := NewSignal(root, false)
+	tree.Mount(func(cx *Scope) Node {
+		return Show{When: handle.Get, Then: func(cx *Scope) Node {
+			cx.OnLaunchData(nil) // safe no-op
+			cx.OnLaunchData(func(data []byte) {
+				first = append(first, string(data))
+				// Mutating the slice must not affect other handlers.
+				if len(data) > 0 {
+					data[0] = 'X'
+				}
+			})
+			cx.OnLaunchData(func(data []byte) {
+				second = append(second, string(data))
+			})
+			return nil
+		}}
+	})
+	tree.Commit()
+	send := func(s string) {
+		b := []byte(s)
+		tree.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: b})
+		if len(b) > 0 {
+			b[0] = 'Z'
+		}
+	}
+	send("") // ignored
+	send("tab:/tmp/a")
+	send("window:/tmp/b")
+	handle.Set(true)
+	tree.Commit()
+	for len(posted) > 0 {
+		fn := posted[0]
+		posted = posted[1:]
+		fn()
+	}
+	send("tab:/tmp/c")
+	if want := []string{"tab:/tmp/a", "window:/tmp/b", "tab:/tmp/c"}; !slices.Equal(first, want) {
+		t.Errorf("first handler = %q, want %q", first, want)
+	}
+	if want := []string{"tab:/tmp/c"}; !slices.Equal(second, want) {
+		t.Errorf("second handler = %q, want %q", second, want)
+	}
+	handle.Set(false)
+	tree.Commit()
+	send("tab:/tmp/d")
+	if len(first) != 3 || len(second) != 1 {
+		t.Errorf("disposed handlers heard extra payloads: first=%q second=%q", first, second)
+	}
+}
+
 // A window or a panel opens taking the pointer where the app asked, and SetWindowPointerEvents changes it; code whose Access does not grant overlays keeps the pointer.
 func TestWindowPointerEvents(t *testing.T) {
 	var inside, held *Scope

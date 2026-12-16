@@ -78,7 +78,7 @@ var unsupportedEvents = map[string]string{
 	"notifications and input modality": `EventNotificationPress EventInputModality
 		EventWindowEnded`,
 	"system and desktop": `EventTray EventTrayVisible EventHotKey EventLaunchAtLogin EventSpeech
-		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint EventIdleTime EventPointerWatch EventSystemWake`,
+		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint EventIdleTime EventPointerWatch EventSystemWake EventLaunchData`,
 	"Apple only":         `EventSignInWithApple EventOpenScene`,
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.

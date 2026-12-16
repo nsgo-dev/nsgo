@@ -484,8 +484,9 @@ type runtime struct {
 	rootView        func(cx *Scope) Node
 	reopens         []*reopenHandler
 	memoryPressures []*memoryPressureHandler
-	// opens hear the files the system opens with the app, and links the app's own links (desktop.OnOpenLinks).
+	// opens hear the files the system opens with the app, links the app's own links (desktop.OnOpenLinks), and launchData app-defined launch payloads (desktop.OnLaunchData).
 	opens, links openQueue[string]
+	launchData   openQueue[[]byte]
 	address      *appAddress
 	shares       openQueue[driver.SharedDelivery]
 	// authLinks claim the private redirect URIs whose callbacks arrive as open links, including sessions started in an opened surface.

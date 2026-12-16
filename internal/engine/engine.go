@@ -1732,38 +1732,63 @@ func (e *Engine) InputModality(m uint32) {
 	}
 }
 
-// Launch is what a launch of the app on Windows or Linux asks it to open, which a second launch hands the running copy over the one-instance claim: the files (EventOpenFiles) and the links (EventOpenLinks) its command line names.
+// Launch is what a launch of the app on macOS, Windows or Linux asks it to
+// open, which a second launch hands the running copy over the one-instance
+// claim: app-defined payload bytes (EventLaunchData), files (EventOpenFiles),
+// and links (EventOpenLinks) its command line names.
 type Launch struct {
 	Files []string `json:"files,omitempty"`
 	Links []string `json:"links,omitempty"`
+	Data  []byte   `json:"data,omitempty"`
 }
 
 // Launched returns what this process's command line asks the app to open,
 // after the backend has removed engine flags. A nil parseFiles uses the
-// default file scan.
-func Launched(parseFiles func([]string) []string) Launch {
-	return parseLaunch(os.Args[1:], parseFiles, runtime.GOOS == "windows")
+// default file scan; a non-nil parseData parses app-defined launch payload
+// bytes from all remaining arguments (including "--" and what follows it).
+// Returning a non-nil error from parseData fails the launch without handing
+// off to a running instance.
+func Launched(parseFiles func([]string) []string, parseData func([]string) ([]byte, error)) (Launch, error) {
+	return parseLaunch(os.Args[1:], parseFiles, parseData, runtime.GOOS == "windows")
 }
 
-func parseLaunch(args []string, parseFiles func([]string) []string, preferLinks bool) Launch {
+// FailLaunch reports a launch-argument parse error to stderr and exits the
+// launching process with a non-zero status without starting the engine or
+// handing off to a running instance.
+func FailLaunch(err error) {
+	_, _ = os.Stderr.WriteString(err.Error() + "\n")
+	os.Exit(1)
+}
+
+func parseLaunch(args []string, parseFiles func([]string) []string, parseData func([]string) ([]byte, error), preferLinks bool) (Launch, error) {
 	launch := Launch{Links: launchLinks(args)}
 	// The Windows shell inserts a link into a quoted argument. If the
-	// link breaks out of the quotes, it still cannot name files to open.
+	// link breaks out of the quotes, it still cannot name files or app
+	// launch data.
 	if preferLinks && len(launch.Links) > 0 {
-		return launch
+		return launch, nil
+	}
+	if len(args) > 0 && parseData != nil {
+		data, err := parseData(slices.Clone(args))
+		if err != nil {
+			return Launch{}, err
+		}
+		if len(data) > 0 {
+			launch.Data = slices.Clone(data)
+		}
 	}
 	if i := slices.Index(args, "--"); i >= 0 {
 		args = args[:i]
 	}
 	if len(args) == 0 {
-		return launch
+		return launch, nil
 	}
 	if parseFiles != nil {
 		launch.Files = parsedFiles(args, parseFiles)
 	} else {
 		launch.Files = launchFiles(args)
 	}
-	return launch
+	return launch, nil
 }
 
 // parsedFiles runs the app's parser on a copy of args in which local file URLs, as a Linux desktop entry's %U passes them, are already paths, and resolves the relative paths it returns against this process's working directory, since a running instance the launch is handed to may have another.

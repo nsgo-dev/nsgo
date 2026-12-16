@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -24,7 +25,11 @@ func TestInstanceHandsOffFilesAndLinks(t *testing.T) {
 	defer first.Close()
 
 	got := make(chan engine.Launch, 1)
-	want := engine.Launch{Files: []string{"/tmp/example.txt"}, Links: []string{"umapp://connect?endpoint=https%3A%2F%2Fx&key=1"}}
+	want := engine.Launch{
+		Files: []string{"/tmp/example.txt"},
+		Links: []string{"umapp://connect?endpoint=https%3A%2F%2Fx&key=1"},
+		Data:  []byte(`{"mode":"tab","dir":"/tmp/my folder/日本語"}`),
+	}
 	second, already := claimInstance("dev.nsgo.instance-test", "", want)
 	if !already || second != nil {
 		t.Fatalf("second claim = (%v, %v), want handoff", second, already)
@@ -33,7 +38,7 @@ func TestInstanceHandsOffFilesAndLinks(t *testing.T) {
 
 	select {
 	case l := <-got:
-		if !slices.Equal(l.Files, want.Files) || !slices.Equal(l.Links, want.Links) {
+		if !slices.Equal(l.Files, want.Files) || !slices.Equal(l.Links, want.Links) || !bytes.Equal(l.Data, want.Data) {
 			t.Fatalf("handoff = %+v, want %+v", l, want)
 		}
 	case <-time.After(time.Second):

@@ -20,6 +20,7 @@ func TestReadInstanceMessageSingleAndMultiChunk(t *testing.T) {
 	wantLaunch := engine.Launch{
 		Files: files,
 		Links: []string{"nsgo://open/中文路径"},
+		Data:  []byte(`{"mode":"window","dir":"C:\\用户\\my folder\\日本語"}`),
 	}
 	const wantTask = "Open All"
 	payload, err := marshalInstanceLaunch(wantLaunch, wantTask)
@@ -53,8 +54,8 @@ func TestReadInstanceMessageSingleAndMultiChunk(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UnmarshalLaunchJSON: %v", err)
 			}
-			if !slices.Equal(gotLaunch.Files, wantLaunch.Files) || !slices.Equal(gotLaunch.Links, wantLaunch.Links) || gotTask != wantTask {
-				t.Fatalf("decoded launch mismatch: files=%d links=%v task=%q", len(gotLaunch.Files), gotLaunch.Links, gotTask)
+			if !slices.Equal(gotLaunch.Files, wantLaunch.Files) || !slices.Equal(gotLaunch.Links, wantLaunch.Links) || !bytes.Equal(gotLaunch.Data, wantLaunch.Data) || gotTask != wantTask {
+				t.Fatalf("decoded launch mismatch: files=%d links=%v data=%q task=%q", len(gotLaunch.Files), gotLaunch.Links, gotLaunch.Data, gotTask)
 			}
 		})
 	}
@@ -113,6 +114,10 @@ func TestMarshalInstanceLaunchCap(t *testing.T) {
 	huge := engine.Launch{Files: []string{strings.Repeat("x", engine.MaxLaunchPayload)}}
 	if _, err := marshalInstanceLaunch(huge, ""); !errors.Is(err, errInstancePayloadTooLarge) {
 		t.Fatalf("oversized marshal err = %v, want errInstancePayloadTooLarge", err)
+	}
+	hugeData := engine.Launch{Data: bytes.Repeat([]byte("y"), engine.MaxLaunchPayload)}
+	if _, err := marshalInstanceLaunch(hugeData, ""); !errors.Is(err, errInstancePayloadTooLarge) {
+		t.Fatalf("oversized data marshal err = %v, want errInstancePayloadTooLarge", err)
 	}
 }
 

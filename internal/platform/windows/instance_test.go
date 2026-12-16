@@ -60,15 +60,16 @@ func TestInstanceReceivesAClosedSender(t *testing.T) {
 	}
 	defer closeHandle.Call(pipe)
 	path, link := `C:\Documents\closed.txt`, "umapp://open/closed"
-	if err := sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Task: "Open"}); err != nil {
+	payload := []byte(`{"mode":"tab","dir":"C:\\用户\\my folder"}`)
+	if err := sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Data: payload, Task: "Open"}); err != nil {
 		t.Fatalf("sendInstance failed: %v", err)
 	}
 	got, ok := receiveInstance(pipe)
 	if !ok {
 		t.Fatal("receiveInstance dropped the message of a sender that had already closed")
 	}
-	if len(got.Files) != 1 || got.Files[0] != path || len(got.Links) != 1 || got.Links[0] != link || got.Task != "Open" {
-		t.Fatalf("received %+v; want %q, %q and task Open", got, path, link)
+	if len(got.Files) != 1 || got.Files[0] != path || len(got.Links) != 1 || got.Links[0] != link || !bytes.Equal(got.Data, payload) || got.Task != "Open" {
+		t.Fatalf("received %+v; want %q, %q, data %q and task Open", got, path, link, payload)
 	}
 }
 
@@ -91,6 +92,7 @@ func TestInstanceHandsOffLargeLaunch(t *testing.T) {
 	want := launch{
 		Files: files,
 		Links: []string{"nsgo://open/中文链接"},
+		Data:  []byte(`{"mode":"window","dir":"C:\\用户\\文档\\日本 語"}`),
 		Task:  "Open Batch",
 	}
 	if raw := engine.MarshalLaunchJSON(want.Launch, want.Task); len(raw) <= 64<<10 || len(raw) > engine.MaxLaunchPayload {
@@ -105,9 +107,9 @@ func TestInstanceHandsOffLargeLaunch(t *testing.T) {
 
 	select {
 	case received := <-got:
-		if !slices.Equal(received.Files, want.Files) || !slices.Equal(received.Links, want.Links) || received.Task != want.Task {
-			t.Fatalf("received mismatch: files=%d (want %d) links=%v task=%q",
-				len(received.Files), len(want.Files), received.Links, received.Task)
+		if !slices.Equal(received.Files, want.Files) || !slices.Equal(received.Links, want.Links) || !bytes.Equal(received.Data, want.Data) || received.Task != want.Task {
+			t.Fatalf("received mismatch: files=%d (want %d) links=%v data=%q task=%q",
+				len(received.Files), len(want.Files), received.Links, received.Data, received.Task)
 		}
 	case <-time.After(deliveryWait):
 		t.Fatalf("owner did not receive large launch within %v", deliveryWait)

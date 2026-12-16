@@ -71,6 +71,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the command-line file scan (nsgo.LaunchFiles).
 	LaunchFiles func(args []string) []string
+	// LaunchData parses app-defined launch payload bytes (nsgo.LaunchData).
+	LaunchData func(args []string) ([]byte, error)
 	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy or an overlapping reload.
 	SkipSingleInstance bool
 	// StrictSingleInstance claims the lock even where SkipSingleInstance is set, quitting there rather than handing the launch to a running copy, and keeps the app from starting when the lock cannot be taken (nsgo.yaml's single_instance: strict).
@@ -529,7 +531,11 @@ func ResolveUpdates(c updates.Config, decide func(driver.UpdateOrigin) driver.Up
 // Run opens a window showing app and runs GTK's main loop. Call it from
 // main; it returns when the window closes.
 func Run(app engine.App, opts Options) {
-	args := engine.Launched(opts.LaunchFiles)
+	args, err := engine.Launched(opts.LaunchFiles, opts.LaunchData)
+	if err != nil {
+		engine.FailLaunch(err)
+		return
+	}
 	// One copy runs per app ID; an app without one, a test's window, or a dev build of an app without single_instance: strict runs as many as it is started.
 	instance, alreadyRunning := claimRunInstance(opts, args)
 	if alreadyRunning {
@@ -547,6 +553,9 @@ func Run(app engine.App, opts Options) {
 		instance.SetDelivery(func(args engine.Launch) { w.post(func() { w.launched(args) }) })
 	}
 	// The core keeps them until the app's first handlers register.
+	if len(args.Data) > 0 {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
+	}
 	if len(args.Files) > 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: args.Files})
 	}
@@ -572,14 +581,17 @@ func claimRunInstance(opts Options, args engine.Launch) (*instance, bool) {
 	return claimInstance(opts.ID, opts.InstanceKey, args)
 }
 
-// launched hands the running app what a second launch asked of it: a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
+// launched hands the running app what a second launch asked of it: non-empty Data delivers EventLaunchData before any files or links and suppresses EventReopen, a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
 func (w *window) launched(args engine.Launch) {
-	if len(args.Links) > 0 && len(args.Files) == 0 {
+	switch {
+	case len(args.Data) > 0:
+		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
+	case len(args.Links) > 0 && len(args.Files) == 0:
 		// A window the app hid stays hidden: the app's handler shows what the link asks for.
 		if gtkWidgetGetVisible(w.win) != 0 {
 			w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront})
 		}
-	} else {
+	default:
 		w.engine.Dispatch(driver.Event{Kind: driver.EventReopen})
 	}
 	if len(args.Files) > 0 {

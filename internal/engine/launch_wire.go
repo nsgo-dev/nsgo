@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/base64"
 	"errors"
 	"strconv"
 	"strings"
@@ -11,8 +12,8 @@ import (
 const MaxLaunchPayload = 1 << 20
 
 // MarshalLaunchJSON encodes l (plus an optional Windows jump-list task) as a
-// JSON object matching {"files":[...],"links":[...],"task":"..."} without
-// linking encoding/json.
+// JSON object matching {"files":[...],"links":[...],"data":"...","task":"..."}
+// without linking encoding/json.
 func MarshalLaunchJSON(l Launch, task string) []byte {
 	var b []byte
 	b = append(b, '{')
@@ -28,6 +29,15 @@ func MarshalLaunchJSON(l Launch, task string) []byte {
 		}
 		b = append(b, `"links":`...)
 		b = appendJSONStringSlice(b, l.Links)
+		wrote = true
+	}
+	if len(l.Data) > 0 {
+		if wrote {
+			b = append(b, ',')
+		}
+		b = append(b, `"data":"`...)
+		b = base64.StdEncoding.AppendEncode(b, l.Data)
+		b = append(b, '"')
 		wrote = true
 	}
 	if task != "" {
@@ -69,6 +79,18 @@ func UnmarshalLaunchJSON(data []byte) (l Launch, task string, err error) {
 			l.Files, err = p.readStringSlice()
 		case "links":
 			l.Links, err = p.readStringSlice()
+		case "data":
+			if p.consumeNull() {
+				l.Data = nil
+			} else {
+				var s string
+				s, err = p.readString()
+				if err == nil && s != "" {
+					l.Data, err = base64.StdEncoding.DecodeString(s)
+				} else if err == nil {
+					l.Data = nil
+				}
+			}
 		case "task":
 			if p.consumeNull() {
 				task = ""

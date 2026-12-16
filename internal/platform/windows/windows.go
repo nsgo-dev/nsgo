@@ -73,6 +73,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the command-line file scan (nsgo.LaunchFiles).
 	LaunchFiles func(args []string) []string
+	// LaunchData parses app-defined launch payload bytes (nsgo.LaunchData).
+	LaunchData func(args []string) ([]byte, error)
 	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy or an overlapping reload.
 	SkipSingleInstance bool
 	// StrictSingleInstance claims the lock even where SkipSingleInstance is set, quitting there rather than handing the launch to a running copy, and keeps the app from starting when the lock cannot be taken (nsgo.yaml's single_instance: strict).
@@ -729,12 +731,14 @@ func wide(s string) *uint16 {
 	return p
 }
 
-// launched hands the running app what a second launch asked of it: a Jump List task chooses its item, a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
+// launched hands the running app what a second launch asked of it: a Jump List task chooses its item, non-empty Data delivers EventLaunchData before any files or links and suppresses EventReopen, a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
 func (w *window) launched(args launch) {
 	switch {
 	case args.Task != "":
 		// As choosing a Dock menu item on macOS, it does not reopen the app.
 		w.engine.Dispatch(driver.Event{Kind: driver.EventDockMenu, Text: args.Task})
+	case len(args.Data) > 0:
+		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
 	case len(args.Links) > 0 && len(args.Files) == 0:
 		// A window the app hid stays hidden: the app's handler shows what the link asks for.
 		if visible, _, _ := isWindowVisible.Call(w.hwnd); visible != 0 {
@@ -814,7 +818,13 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	}
 	var args launch
 	if opts.test == nil {
-		args = launch{Launch: engine.Launched(opts.LaunchFiles), Task: opts.DockTask}
+		l, err := engine.Launched(opts.LaunchFiles, opts.LaunchData)
+		if err != nil {
+			end()
+			engine.FailLaunch(err)
+			return nil, func() {}
+		}
+		args = launch{Launch: l, Task: opts.DockTask}
 	}
 	// One copy runs per app ID; an app without one, a test's window, or a dev build of an app without single_instance: strict runs as many as it is started.
 	single, alreadyRunning, instErr := claimRunInstance(opts, args)
@@ -947,6 +957,9 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventDockMenu, Text: args.Task})
 	} else {
 		// The core keeps them until the app's first handlers register.
+		if len(args.Data) > 0 {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
+		}
 		if len(args.Files) > 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: args.Files})
 		}

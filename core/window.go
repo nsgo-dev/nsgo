@@ -1248,6 +1248,18 @@ func (cx *Scope) OnOpenFiles(fn func(paths []string)) { cx.rt.opens.add(cx, fn) 
 // OnOpenLinks is the core's part of desktop.OnOpenLinks and mobile.OnOpenLinks, which apps use: fn runs, while the current owner lives, with the links of the app's own URL schemes the system asks it to open. Links that came before any handler, as one the app launched to open, go to the first one registered.
 func (cx *Scope) OnOpenLinks(fn func(links []string)) { cx.rt.links.add(cx, fn) }
 
+// OnLaunchData is the core's part of desktop.OnLaunchData, which apps use: fn runs, while the current owner lives, with each app-defined launch payload produced by nsgo.LaunchData. Payloads that came before any handler, as the one the app launched with, go to the first one registered.
+func (cx *Scope) OnLaunchData(fn func(data []byte)) {
+	if fn == nil {
+		return
+	}
+	cx.rt.launchData.add(cx, func(payloads [][]byte) {
+		for _, payload := range payloads {
+			fn(slices.Clone(payload))
+		}
+	})
+}
+
 // SharedItem is the core's part of mobile.SharedItem.
 type SharedItem = driver.SharedItem
 
@@ -1317,6 +1329,10 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 	case driver.EventOpenFiles:
 		paths, _ := ev.Data.([]string)
 		t.within(t.root, func() { rt.opens.open(rt, paths) })
+	case driver.EventLaunchData:
+		if data, ok := ev.Data.([]byte); ok && len(data) > 0 {
+			t.within(t.root, func() { rt.launchData.open(rt, [][]byte{slices.Clone(data)}) })
+		}
 	case driver.EventOpenLinks:
 		if change, ok := ev.Data.(*driver.PageAddressChange); ok && change != nil {
 			t.pageAddressChanged(*change)
