@@ -74,8 +74,7 @@ func CanStartDrag(cx *core.Scope) bool { return cx.CanStartDrag() }
 //
 // Returns ErrDragInvalid when opts.Type is empty, and ErrDragUnsupported on
 // platforms or surfaces that do not support desktop drag sessions (non-desktop
-// targets, simulated environments, non-windowed scopes, and Windows until OLE
-// drag support lands).
+// targets, simulated environments, and non-windowed scopes).
 func StartDrag(cx *core.Scope, opts DragOptions) (*DragSession, error) {
 	return cx.StartDrag(opts)
 }

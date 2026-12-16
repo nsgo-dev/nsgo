@@ -190,6 +190,7 @@ const (
 	scRestore             = 0xF120      // SC_RESTORE
 	wmGPU                 = 0x8000 + 10 // off-commit GPUFrame batches are queued
 	wmBareZoomed          = 0x8000 + 11 // the window has begun to maximize
+	wmStartDrag           = 0x8000 + 13 // explicit OLE value drag sessions are queued
 
 	wsOverlappedWindow = 0x00CF0000
 	wsCaption          = 0x00C00000
@@ -591,11 +592,14 @@ type window struct {
 	components driver.NativeComponents
 	hosts      map[*component]bool
 	missing    map[string]bool
-	// drop is the window's file drop target while views take dropped
-	// files: drops holds those views. oleInitialized tracks the paired
-	// OleInitialize/OleUninitialize lifecycle for this window.
+	// drop is the window's OLE drop target while views take dropped files
+	// or values: drops holds file-drop views and valueDrops holds value-drop
+	// views. oleInitialized tracks the paired OleInitialize/OleUninitialize
+	// lifecycle for this window.
 	drop           *dropTarget
 	drops          map[*view]bool
+	valueDrops     map[*view]bool
+	pendingDrags   []*winDragSession
 	oleInitialized bool
 	sharing        *shareState
 
@@ -1750,6 +1754,16 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.alerts = append(w.alerts, *it.Alert())
 			postMessageW.Call(w.hwnd, wmAlert, 0, 0)
 			continue
+		case driver.ItemStartDrag:
+			if cfg := it.DragSession(); cfg != nil {
+				w.queueStartDragSession(cfg)
+			}
+			continue
+		case driver.ItemCancelDrag:
+			if cfg := it.DragSession(); cfg != nil {
+				w.cancelDragSession(cfg.SessionID)
+			}
+			continue
 		case driver.ItemDismissKeyboard:
 			focus = append(focus, focusChange{})
 			continue
@@ -2213,6 +2227,7 @@ func (w *window) apply(b *driver.MountBatch) {
 					activeChanged = append(activeChanged, v)
 				}
 				w.uiaChanged(held)
+				w.valueDropProps(v)
 			}
 		case driver.ItemScrollConfig:
 			oldCfg := v.scroll
@@ -3380,6 +3395,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w)
 		}
 		return 0
+	case wmStartDrag:
+		w.runPendingDragSessions()
+		return 0
 	case trayCallbackMessage:
 		w.trayMessage(lParam)
 		return 0
@@ -3406,7 +3424,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		// The menu's own loop takes the keys and mouse buttons from here on, their ups too.
 		if message == wmEnterMenuLoop {
 			w.releaseKeys()
-			w.releaseMouseButtons()
+			if !hasActiveWinValueDrag() {
+				w.releaseMouseButtons()
+			}
 		}
 		w.menuLoop(message == wmEnterMenuLoop, wParam != 0)
 	case wmSettingChange:
@@ -3697,12 +3717,14 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.releaseBar()
 		}
 		w.captureLost(lParam)
-		w.panLost()
-		if lParam != hwnd {
-			w.pressCancel()
-		}
-		if lParam != hwnd {
-			w.touch(w.fingers.Cancel(w.pointer))
+		if !hasActiveWinValueDrag() {
+			w.panLost()
+			if lParam != hwnd {
+				w.pressCancel()
+			}
+			if lParam != hwnd {
+				w.touch(w.fingers.Cancel(w.pointer))
+			}
 		}
 		return 0
 	case wmGesture:
@@ -4046,6 +4068,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	if wh := webViews.Load(); wh != nil {
 		wh.closeWindow(w)
 	}
+	w.failPendingDrags()
 	w.revokeDrop()
 	if fn, ok := winFilePickerClose.Get(); ok {
 		fn(w)

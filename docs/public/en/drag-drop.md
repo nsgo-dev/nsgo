@@ -67,7 +67,7 @@ Test it with `app.DragFilesOut("id:recording", core.DragCopied)`.
 
 ## Values across windows
 
-On desktop platforms that support native value drags (Linux over X11/Wayland and macOS; Windows OLE support is pending), call `desktop.StartDrag` from your own pointer gesture once your drag threshold is crossed, and receive drops on views with `Desktop.OnValueDrop`:
+On desktop platforms (Linux over X11/Wayland, macOS, and Windows over OLE), call `desktop.StartDrag` from your own pointer gesture once your drag threshold is crossed, and receive drops on views with `Desktop.OnValueDrop`:
 
 ```go
 // Source view in window 1: start a drag session from your own gesture
@@ -113,8 +113,8 @@ core.View{
 }
 ```
 
-- `desktop.StartDrag` returns a `*desktop.DragSession` with `ID()` and `Cancel()`, and fails with `desktop.ErrDragUnsupported` on unsupported targets (mobile, web, simulated environments, and Windows until OLE lands) or `desktop.ErrDragInvalid` when `Type` is empty. Check availability ahead of time with `desktop.CanStartDrag(cx)`.
-- `DragOptions.OnEnd` belongs to the session, not the source view: it runs once even when a drop deletes the source view or closes its window. `DragResult` carries both `Operation` (`DragMoved`, `DragCopied`, `DragLinked`, or `DragCancelled`) and `Reason` (`DragEndCompleted`, `DragEndNoTarget`, `DragEndCancelled`, or `DragEndFailed`), distinguishing Escape/cancel from dropping where no target accepted.
+- `desktop.StartDrag` returns a `*desktop.DragSession` with `ID()` and `Cancel()`, and fails with `desktop.ErrDragUnsupported` on unsupported targets (mobile, web, simulated environments, and non-windowed scopes) or `desktop.ErrDragInvalid` when `Type` is empty. Check availability ahead of time with `desktop.CanStartDrag(cx)`.
+- `DragOptions.OnEnd` belongs to the session, not the source view: it runs once even when a drop deletes the source view or closes its window. `DragResult` carries both `Operation` (`DragMoved`, `DragCopied`, `DragLinked`, or `DragCancelled`) and `Reason` (`DragEndCompleted`, `DragEndNoTarget`, `DragEndCancelled`, or `DragEndFailed`), distinguishing Escape/cancel from dropping where no target accepted. On Windows OLE, `DoDragDrop` runs a modal message loop on the UI thread (still dispatching window updates); an external target that rejects inside `Drop` with `DROPEFFECT_NONE` reports `DragEndNoTarget`, while Escape, secondary-button abort, capture loss, and `Cancel()` report `DragEndCancelled`.
 - For in-process drags (both within the same window and across windows), `ValueDropEvent` carries `SessionID`, `Data` and typed `Value` synchronously on enter, move and drop. Cross-process drags deliver `Data` on drop with `SessionID == 0` and `Value == nil`. On Wayland, an initial enter may report `(0, 0)` coordinates before motion resolves the target slot.
 - `Actions` defaults to `DragActionCopy`; pass a single flag such as `DragActionMove` when only one operation applies. `DropValueTypes` filters accepted types (empty accepts any), and `DropValueActions` restricts accepted actions (zero accepts any offered action and selects one).
 - Compose with `base/dragdrop` when you want app-drawn in-window reordering and OS-level cross-window transfers: handle local reordering in your gesture and call `desktop.StartDrag` when the pointer leaves the local region or starts a cross-window drag.
