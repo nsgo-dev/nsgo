@@ -324,7 +324,8 @@ func (s *surface) modalCame(v *view) {
 		objc.Send[bool](first, sel("isFieldEditor")) {
 		first = first.Send(sel("delegate"))
 	}
-	if first != 0 && first != s.window {
+	// A window, including an overlay's panel, can be its own first responder.
+	if first != 0 && objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSView")) {
 		v.focusBefore = first.Send(sel("retain"))
 	}
 	s.modals = append(s.modals, v)
@@ -346,8 +347,7 @@ func (s *surface) modalGone(v *view) {
 	defer back.Send(selRelease)
 	// A newer modal that remembered a view of v remembers v's instead.
 	for _, m := range s.modals[i:] {
-		if m.focusBefore != 0 && objc.Send[bool](m.focusBefore, sel("isKindOfClass:"), apple.Class("NSView")) &&
-			objc.Send[bool](m.focusBefore, sel("isDescendantOf:"), v.native) {
+		if m.focusBefore != 0 && objc.Send[bool](m.focusBefore, sel("isDescendantOf:"), v.native) {
 			m.focusBefore.Send(selRelease)
 			m.focusBefore = back.Send(sel("retain"))
 			return

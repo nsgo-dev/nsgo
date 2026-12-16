@@ -121,7 +121,7 @@ type view struct {
 	hover    objc.ID       // the tracking area of a view reporting hovers
 	overflow driver.Bounds // where its children reach outside it (ItemOverflow)
 
-	// focusBefore is what had the keyboard focus as a modal came.
+	// focusBefore retains the NSView that had keyboard focus as a modal came, if any.
 	focusBefore objc.ID
 
 	layout *apple.Layout // a text view's
