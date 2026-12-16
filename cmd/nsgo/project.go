@@ -97,8 +97,8 @@ type project struct {
 	// androidExtraExcludes adds per-channel exclude_resources during channel APK packaging.
 	androidExtraExcludes []string
 	// updatesKey is Updates.Key's decoded public key, updatesPublic the
-	// Ed25519 key, or a hybrid key's Ed25519 half, that the legacy appcasts
-	// and Sparkle verify with, and updatesRepo the GitHub repository the
+	// Ed25519 key, or a hybrid key's Ed25519 half, that the legacy appcasts'
+	// installers are verified with, and updatesRepo the GitHub repository the
 	// feed is in without an explicit Updates.Feed.
 	updatesKey    updatekey.PublicKey
 	updatesPublic ed25519.PublicKey

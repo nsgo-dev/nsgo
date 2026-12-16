@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -60,22 +59,6 @@ const feed = `<?xml version="1.0" encoding="utf-8"?>
   </channel>
 </rss>`
 
-func TestParseAppcast(t *testing.T) {
-	item, err := ParseAppcast([]byte(feed))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The highest build with a link: the enclosure's older form, and its
-	// download where the item has no page.
-	want := Item{Version: "1.2", Build: "12", Link: "https://example.com/hello-1.2.deb", Download: "https://example.com/hello-1.2.deb", Size: 10}
-	if item != want {
-		t.Errorf("ParseAppcast = %+v, want %+v", item, want)
-	}
-	if _, err := ParseAppcast([]byte(`<rss><channel></channel></rss>`)); err == nil {
-		t.Error("an appcast of no release parsed")
-	}
-}
-
 // serve has the backend's HTTP client answer with body, or status alone.
 func serve(t *testing.T, status int, body string) *[]string {
 	var asked []string
@@ -86,49 +69,6 @@ func serve(t *testing.T, status int, body string) *[]string {
 	}
 	t.Cleanup(func() { imageload.HTTP = was })
 	return &asked
-}
-
-func TestFind(t *testing.T) {
-	serve(t, 200, feed)
-	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml"}
-	got := Find(context.Background(), c, driver.UpdateRequest{})
-	// An unsigned appcast offers the release's page alone, whether or not the app has a key.
-	want := driver.Update{App: "Hello", Current: "1.1", Version: "1.2", URL: "https://example.com/hello-1.2.deb", Managed: driver.UpdateManagedSelf}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Find = %+v, want %+v", got, want)
-	}
-	c.Key = "a2V5"
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); !reflect.DeepEqual(got, want) {
-		t.Errorf("Find of an unsigned appcast with a key = %+v, want %+v", got, want)
-	}
-	c.Key = ""
-	c.Build = "12"
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "" || got.Err != "" {
-		t.Errorf("Find of the newest build = %+v, want none newer", got)
-	}
-	// Without a build number the version is compared.
-	c.Build, c.Version = "", "13"
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "" {
-		t.Errorf("Find of version 13 = %+v, want none newer", got)
-	}
-	if got := Find(context.Background(), Config{}, driver.UpdateRequest{}); got.Err != "" || got.Managed != driver.UpdateManagedChannel {
-		t.Error("Find without a feed did not report its disabled capability")
-	}
-	serve(t, 404, "")
-	if got := Find(context.Background(), c, driver.UpdateRequest{}); !strings.Contains(got.Err, "404") {
-		t.Errorf("Find of a missing appcast = %+v, want its status", got)
-	}
-}
-
-// The appcast, which WinSparkle installs from, is read only for the newer version and its page: it names no package for the app to install itself.
-func TestFindOffersNoPackage(t *testing.T) {
-	signed := strings.Replace(feed, `sparkle:version="12"`, `sparkle:version="12" sparkle:edSignature="c2ln" sparkle:sha256="abc"`, 1)
-	serve(t, 200, signed)
-	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-windows_x64.xml", Key: "a2V5"}
-	got := Find(context.Background(), c, driver.UpdateRequest{})
-	if got.Version != "1.2" || got.URL != "https://example.com/hello-1.2.deb" || got.Download != "" || got.SHA256 != "" {
-		t.Errorf("Find = %+v, want the version and its page alone", got)
-	}
 }
 
 func TestFindInAppStore(t *testing.T) {
@@ -186,79 +126,18 @@ func TestStoreInstalls(t *testing.T) {
 		}
 	}
 	serve(t, 200, feed)
-	c := Config{App: "Hello", ID: "com.example.hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast.xml", Store: "com.android.vending"}
+	c := Config{App: "Hello", ID: "com.example.hello", Version: "1.1", Build: "11", Manifest: "https://example.com/nsgo-update.yaml", Store: "com.android.vending"}
 	if c.Checks(false) || c.Checks(true) {
 		t.Error("an app a store installed checks")
 	}
-	for _, got := range []driver.Update{Find(context.Background(), c, driver.UpdateRequest{}), FindInAppStore(context.Background(), c, "")} {
+	for _, got := range []driver.Update{FindInAppStore(context.Background(), c, "")} {
 		if got.Version != "" || got.Err != "" || got.Managed != driver.UpdateManagedStore || got.Store != "com.android.vending" {
 			t.Errorf("a check of an app a store installed = %+v", got)
 		}
 	}
 	c.Store = ""
 	if !c.Checks(false) || (Config{}).Checks(false) || !(Config{}).Checks(true) {
-		t.Error("Checks: an appcast or the App Store is not checked")
-	}
-}
-
-func TestNotesText(t *testing.T) {
-	for _, c := range []struct{ html, want string }{
-		{"", ""},
-		{"<p>Faster <code>sync</code>,\nand more.</p>", "Faster sync, and more."},
-		{"<h2>New</h2>\n<ul>\n<li>A <strong>dark</strong> theme</li>\n<li><p>Tabs</p></li>\n</ul>\n<p>Fixes &amp; more</p>", "New\n• A dark theme\n• Tabs\nFixes & more"},
-		{"Plain text", "Plain text"},
-		{"<html><head><title>v2</title><style>p { color: red }</style></head><body><p>Fixes</p><script>track()</script></body></html>", "Fixes"},
-	} {
-		if got := NotesText(c.html); got != c.want {
-			t.Errorf("NotesText(%q) = %q, want %q", c.html, got, c.want)
-		}
-	}
-}
-
-func TestParseAppcastItems(t *testing.T) {
-	multiFeed := `<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>Hello</title>
-    <item>
-      <title>Hello 1.1</title>
-      <link>https://example.com/releases/1.1</link>
-      <sparkle:version>11</sparkle:version>
-      <sparkle:shortVersionString>1.1</sparkle:shortVersionString>
-      <enclosure url="https://example.com/hello-1.1-linux-x64.deb" length="10" sparkle:edSignature="old" sparkle:sha256="old"/>
-    </item>
-    <item>
-      <title>Hello 1.2</title>
-      <link>https://example.com/releases/1.2</link>
-      <sparkle:version>12</sparkle:version>
-      <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
-      <enclosure url="https://example.com/hello-1.2-linux-x64.deb" length="100" sparkle:edSignature="sig-deb" sparkle:sha256="sha-deb"/>
-    </item>
-    <item>
-      <title>Hello 1.2</title>
-      <link>https://example.com/releases/1.2</link>
-      <sparkle:version>12</sparkle:version>
-      <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
-      <enclosure url="https://example.com/hello-1.2-linux-x64.pkg.tar.gz" length="200" sparkle:edSignature="sig-arch" sparkle:sha256="sha-arch"/>
-    </item>
-    <item>
-      <title>Hello 1.2</title>
-      <link>https://example.com/releases/1.2</link>
-      <sparkle:version>12</sparkle:version>
-      <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
-      <enclosure url="https://example.com/hello-1.2-linux-x64.AppImage" length="300" sparkle:edSignature="sig-appimage" sparkle:sha256="sha-appimage"/>
-    </item>
-  </channel>
-</rss>`
-	items, err := ParseAppcastItems([]byte(multiFeed), driver.UpdateRequest{}, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 3 {
-		t.Fatalf("ParseAppcastItems returned %d items, want 3", len(items))
-	}
-	if first, err := ParseAppcast([]byte(multiFeed)); err != nil || first != items[0] {
-		t.Fatalf("ParseAppcast = %+v, %v; want first item %+v", first, err, items[0])
+		t.Error("Checks: a release manifest or the App Store is not checked")
 	}
 }
 
@@ -278,7 +157,7 @@ func TestFindInMacAppStoreSelectsMacSoftware(t *testing.T) {
 	}
 }
 
-func TestWebURLAndAppcastEnforceHTTPS(t *testing.T) {
+func TestWebURLAndGetEnforceHTTPS(t *testing.T) {
 	if got := webURL("http://example.com/hello-2.0.deb"); got != "" {
 		t.Errorf("webURL accepted plaintext http: %q", got)
 	}
@@ -289,31 +168,10 @@ func TestWebURLAndAppcastEnforceHTTPS(t *testing.T) {
 		t.Errorf("webURL rejected valid https: %q", got)
 	}
 
-	httpFeed := `<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>Hello</title>
-    <item>
-      <title>Hello 2.0</title>
-      <link>https://example.com/releases/2.0</link>
-      <sparkle:version>2.0</sparkle:version>
-      <enclosure url="http://example.com/hello-2.0.deb" length="10" sparkle:edSignature="c2ln" sparkle:sha256="abc"/>
-    </item>
-  </channel>
-</rss>`
-	items, err := ParseAppcastItems([]byte(httpFeed), driver.UpdateRequest{}, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].Download != "" {
-		t.Fatalf("ParseAppcastItems accepted http enclosure: %+v", items)
-	}
-
-	// Plaintext feed URL itself is rejected before making any HTTP call.
+	// A plaintext URL is refused before any request.
 	asked := serve(t, 200, feed)
-	got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "http://example.com/appcast.xml"}, driver.UpdateRequest{})
-	if got.Err == "" || len(*asked) != 0 {
-		t.Fatalf("Find fetched http feed: got=%+v asked=%v", got, *asked)
+	if _, err := get(context.Background(), "http://example.com/lookup"); err == nil || len(*asked) != 0 {
+		t.Fatalf("get fetched an http URL: err=%v asked=%v", err, *asked)
 	}
 
 	// Explicit loopback test hook allows loopback http:// but still rejects non-loopback http://.
@@ -329,7 +187,7 @@ func TestWebURLAndAppcastEnforceHTTPS(t *testing.T) {
 	}
 }
 
-func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T) {
+func TestGetRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T) {
 	wasHTTP, wasNoRedir := imageload.HTTP, imageload.HTTPNoRedirect
 	imageload.HTTP = nil
 	t.Cleanup(func() { imageload.HTTP, imageload.HTTPNoRedirect = wasHTTP, wasNoRedir })
@@ -343,9 +201,8 @@ func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T)
 				Header: imageload.Header{"Location": {"http://evil.example/appcast.xml"}},
 			}, nil
 		}
-		got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
-		if got.Err == "" || got.Version != "" || len(hops) != 1 {
-			t.Fatalf("HTTPS->HTTP redirect = %+v, hops=%v", got, hops)
+		if _, err := get(context.Background(), "https://example.com/appcast.xml"); err == nil || len(hops) != 1 {
+			t.Fatalf("HTTPS->HTTP redirect = %v, hops=%v", err, hops)
 		}
 	})
 
@@ -357,9 +214,8 @@ func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T)
 				Header: imageload.Header{"Location": {"http://127.0.0.1:8080/appcast.xml"}},
 			}, nil
 		}
-		got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
-		if got.Err == "" || got.Version != "" {
-			t.Fatalf("HTTPS->loopback HTTP redirect = %+v", got)
+		if _, err := get(context.Background(), "https://example.com/appcast.xml"); err == nil {
+			t.Fatal("HTTPS->loopback HTTP redirect succeeded")
 		}
 	})
 
@@ -375,9 +231,8 @@ func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T)
 			}
 			return &imageload.Response{Status: 200, Body: []byte(feed)}, nil
 		}
-		got := Find(context.Background(), Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
-		if got.Err != "" || got.Version != "1.2" || len(hops) != 2 {
-			t.Fatalf("HTTPS->HTTPS redirect = %+v, hops=%v", got, hops)
+		if body, err := get(context.Background(), "https://example.com/appcast.xml"); err != nil || string(body) != feed || len(hops) != 2 {
+			t.Fatalf("HTTPS->HTTPS redirect = %v, hops=%v", err, hops)
 		}
 	})
 

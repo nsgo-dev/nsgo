@@ -81,7 +81,8 @@ func TestUpdaterNativePreferencesUseTheBackend(t *testing.T) {
 		return base.Button{OnPress: func(core.PressEvent) { updater.SetAutomaticChecks(cx, false); updater.SetAutomaticDownloads(cx, true) }, Children: []core.Node{core.Text{Content: "set"}}}
 	}, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true, AutomaticChecks: true}), nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
 	app.Press("text:set")
-	if got.AutomaticChecks || !got.AutomaticDownloads || len(app.UpdateChecks) != 0 {
+	// The host keeps automatic checks; a copy that installs nothing itself downloads nothing.
+	if got.AutomaticChecks || got.AutomaticDownloads || len(app.UpdateChecks) != 0 {
 		t.Fatalf("state=%+v, checks=%v", got, app.UpdateChecks)
 	}
 }

@@ -51,14 +51,15 @@ Setze nach dem ersten Web-Upload auf itch.io den Spieltyp auf HTML ([Butler](htt
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Führe `nsgo keygen` (oder `nsgo keygen -hybrid` für ein Post-Quanten-Schlüsselpaar aus ML-DSA-65 und Ed25519) aus. Committe den öffentlichen Schlüssel als `updates.key`; bewahre den geheimen in `NSGO_UPDATES_KEY` dort auf, wo Releases gebaut werden, etwa als CI-Secret.
-2. Mit `NSGO_UPDATES_KEY` signiert jeder Direkt-Build seine Installer und schreibt `appcast-<target>.xml`, einen [Sparkle](https://sparkle-project.org)-Feed. Außerdem schreibt er `nsgo-update.yaml`, ein signiertes Manifest der Pakete aller Ziele, das Linux, Windows, macOS und Android lesen. Lade sie mit den Installern hoch. Beim Ersetzen eines Installers oder einer APK werden die alten Feeds und Prüfsummen des Ziels entfernt. Da Windows-Kanäle dieselbe Setup-Datei nutzen, baue sie in getrennten Ausgabeverzeichnissen.
+2. Mit `NSGO_UPDATES_KEY` signiert jeder Direkt-Build seine Installer und schreibt `nsgo-update.yaml`, ein signiertes Manifest der Pakete aller Ziele, das Linux, Windows, macOS und Android lesen. Außerdem schreibt er `appcast-<target>.xml`, den Feed, über den mit NSGo 0.6 gebaute Kopien aktualisieren; setze `legacy_appcasts: false`, sobald deine Nutzer umgestiegen sind. Lade sie mit den Installern hoch. Beim Ersetzen eines Installers oder einer APK werden die alten Feeds und Prüfsummen des Ziels entfernt. Da Windows-Kanäle dieselbe Setup-Datei nutzen, baue sie in getrennten Ausgabeverzeichnissen.
 3. `-release-notes notes.md` fügt der Update-Abfrage Versionshinweise hinzu.
 
 | Plattform | Wie sie aktualisiert |

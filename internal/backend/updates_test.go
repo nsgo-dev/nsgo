@@ -41,9 +41,9 @@ func TestAutomaticUpdatesCheckAsTheAppStarts(t *testing.T) {
 	if root, app := withUpdateChecks(view, nil, updateConfig(), true); root == nil || app != nil {
 		t.Fatal("an app with no automatic updates changed what it runs")
 	}
-	// Nothing to check: an appcast-reading build with no appcast, and an
-	// app a store installed, which updates it.
-	for _, c := range []updates.Config{{Automatic: true}, {Automatic: true, Feed: "https://example.com/appcast.xml", Store: "com.android.vending"}} {
+	// Nothing to check: a build with no release manifest, and an app a
+	// store installed, which updates it.
+	for _, c := range []updates.Config{{Automatic: true}, {Automatic: true, Manifest: "https://example.com/nsgo-update.yaml", Store: "com.android.vending"}} {
 		if root, app := withUpdateChecks(view, nil, c, false); root == nil || app != nil {
 			t.Errorf("an app with nothing to check, %+v, changed what it runs", c)
 		}
@@ -95,7 +95,7 @@ func TestAutomaticUpdatesCanEnableAnOffDefault(t *testing.T) {
 	view := func(cx *core.Scope) core.Node {
 		return core.Text{Content: "enable", OnPress: func(core.PressEvent) { updater.SetAutomaticChecks(cx, true) }}
 	}
-	root, app := withUpdateChecks(view, nil, updates.Config{Channel: "direct", Feed: "https://example.invalid/feed"}, false)
+	root, app := withUpdateChecks(view, nil, updates.Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml"}, false)
 	if root != nil || app == nil {
 		t.Fatal("off default removed the runtime scheduler")
 	}

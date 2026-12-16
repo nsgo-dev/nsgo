@@ -201,7 +201,7 @@ func TestLinuxOriginOfThePath(t *testing.T) {
 
 func TestResolveLinuxAsksThePolicy(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "hello")
-	direct := Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key", Automatic: true}
+	direct := Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: "key", Automatic: true}
 	choose := func(a driver.UpdateAction) func(driver.UpdateOrigin) driver.UpdateAction {
 		return func(driver.UpdateOrigin) driver.UpdateAction { return a }
 	}
@@ -268,7 +268,7 @@ func TestResolveLinuxProbesOnlyWhatChecks(t *testing.T) {
 	fakeManagers(t, map[string]string{"dpkg-query": "touch '" + probed + "'\n" + dpkgMarkedScript})
 	asked := false
 	decide := func(o driver.UpdateOrigin) driver.UpdateAction { asked = true; return defaultPolicy(o) }
-	direct := Config{Channel: "direct", Feed: "https://example.invalid/appcast", Key: "key"}
+	direct := Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: "key"}
 	for _, tc := range []struct {
 		name       string
 		c          Config
@@ -276,7 +276,7 @@ func TestResolveLinuxProbesOnlyWhatChecks(t *testing.T) {
 		asked      bool
 	}{
 		{"none channel", Config{Channel: "none"}, "/usr/bin/hello", "", false},
-		{"development", Config{Development: true, Feed: direct.Feed}, "/usr/bin/hello", "", false},
+		{"development", Config{Development: true, Manifest: direct.Manifest}, "/usr/bin/hello", "", false},
 		{"none channel under Nix", Config{Channel: "none"}, "/nix/store/0c8x1m-hello-1.0/bin/hello", "Nix", false},
 		{"Nix", direct, "/nix/store/0c8x1m-hello-1.0/bin/hello", "Nix", true},
 	} {

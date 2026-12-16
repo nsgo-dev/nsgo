@@ -319,7 +319,7 @@ func TestMenuEditingKeys(t *testing.T) {
 	})
 }
 
-// TestDefaultMenu checks the menu bar of an app that sets none: AppKit's template for the app menu, with Check for Updates… where Sparkle runs, and a Window menu that AppKit lists the windows in.
+// TestDefaultMenu checks the menu bar of an app that sets none: AppKit's template for the app menu, with Check for Updates… where the app checks for updates (TestDefaultMenuChecksForUpdates), and a Window menu that AppKit lists the windows in.
 func TestDefaultMenu(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -335,10 +335,9 @@ func TestDefaultMenu(t *testing.T) {
 			}
 			return out
 		}
-		was, wasMenu, wasLang := sparkle, defaultMenu, defaultLanguage
-		defer func() { sparkle, defaultMenu, defaultLanguage = was, wasMenu, wasLang }()
+		wasMenu, wasLang := defaultMenu, defaultLanguage
+		defer func() { defaultMenu, defaultLanguage = wasMenu, wasLang }()
 
-		sparkle = 0
 		bar := mainMenu("en")
 		defer bar.Send(selRelease)
 		app := bar.Send(selItemAtIndex, 0).Send(sel("submenu"))
@@ -378,17 +377,6 @@ func TestDefaultMenu(t *testing.T) {
 		}
 		if keyed(bar, "q", flagCommand) == 0 {
 			t.Error("Quit lost ⌘Q")
-		}
-
-		if sparkleEnabled {
-			sparkle = objc.ID(apple.Class("NSObject")).Send(selNew)
-			defer sparkle.Send(selRelease)
-			bar := mainMenu("zh-Hans")
-			defer bar.Send(selRelease)
-			check := bar.Send(selItemAtIndex, 0).Send(sel("submenu")).Send(selItemAtIndex, 2)
-			if title := apple.GoString(check.Send(sel("title"))); title != "检查更新…" || check.Send(sel("target")) != sparkle || objc.Send[objc.SEL](check, sel("action")) != sel("checkForUpdates:") {
-				t.Errorf("Check for Updates… is %q, target %v, want Sparkle's checkForUpdates:", title, check.Send(sel("target")))
-			}
 		}
 
 		defaultMenu = bar

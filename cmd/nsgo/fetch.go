@@ -19,17 +19,10 @@ func listPackagingPins(w io.Writer, targetFlag string) error {
 	seen := map[string]bool{}
 	for _, target := range targets {
 		system, arch, _ := strings.Cut(target, "_")
-		var release pinned
-		switch system {
-		case "linux":
-			release = appImageRuntimes[goArch(arch)]
-		case "macos":
-			release = sparkleRelease
-		case "windows":
-			release = winSparkleRelease
-		default:
+		if system != "linux" {
 			continue
 		}
+		release := appImageRuntimes[goArch(arch)]
 		if release.name == "" || seen[release.name] {
 			continue
 		}

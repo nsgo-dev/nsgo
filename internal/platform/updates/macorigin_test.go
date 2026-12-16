@@ -106,9 +106,9 @@ func TestResolveMacAsksThePolicyOnlyForBuildsReadingTheManifest(t *testing.T) {
 			t.Fatalf("unwritable folder: %+v", c)
 		}
 	}
-	// Sparkle's builds, the Mac App Store's and development builds report the bundle without asking.
+	// Builds without a manifest, the Mac App Store's and development builds report the bundle without asking.
 	for _, other := range []Config{
-		{Channel: "direct", Feed: "https://example.com/appcast-macos_universal.xml"},
+		{Channel: "direct"},
 		{Channel: "store", Manifest: direct.Manifest, ManifestKey: "key"},
 		{Channel: "direct", Manifest: direct.Manifest, ManifestKey: "key", Development: true},
 	} {

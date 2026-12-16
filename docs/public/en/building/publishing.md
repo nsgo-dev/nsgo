@@ -51,15 +51,16 @@ After the first web upload, set the game type to HTML on itch.io ([Butler](https
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
   # interval: 6h                      # how long automatic checks leave between them, an hour at least; a day by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Run `nsgo keygen`, or `nsgo keygen -hybrid` for a post-quantum ML-DSA-65 and Ed25519 pair. Commit the public key as `updates.key`; keep the secret one in `NSGO_UPDATES_KEY` where releases build, such as a CI secret.
-2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `appcast-<target>.xml`, a [Sparkle](https://sparkle-project.org) feed, and `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux, Windows, macOS and Android read. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
+2. With `NSGO_UPDATES_KEY`, each direct build signs its installers and writes `nsgo-update.yaml`, one signed manifest of every target's packages, which Linux, Windows, macOS and Android read, and `appcast-<target>.xml`, the feed copies built with NSGo 0.6 update through; set `legacy_appcasts: false` once your users have moved. Upload them with the installers. Replacing an installer or APK removes that target's old feeds and checksums. Windows channels share a setup file, so build separate streams in separate output directories.
 3. `-release-notes notes.md` adds release notes to the update prompt.
 
 | Platform | How it updates |

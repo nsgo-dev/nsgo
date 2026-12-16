@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-const sparkleEnabled = false
+const updatesEnabled = false
 
 // ResolveUpdates leaves c as it is: Steam updates the app.
 func ResolveUpdates(c updates.Config, _ func(driver.UpdateOrigin) driver.UpdateAction) updates.Config {
@@ -22,7 +22,7 @@ func updatesMenu() bool { return false }
 
 func updatesMenuTarget() objc.ID { return 0 }
 
-func sparkleStatus() driver.UpdaterState {
+func updaterStatus() driver.UpdaterState {
 	return driver.UpdaterState{Managed: driver.UpdateManagedChannel}
 }
 func (s *surface) setUpdatePreference(*driver.UpdatePreference) {}

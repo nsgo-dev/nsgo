@@ -51,14 +51,15 @@ Tras la primera subida web, fija el tipo de juego como HTML en itch.io ([Butler]
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Ejecuta `nsgo keygen` (o `nsgo keygen -hybrid` para un par poscuántico de ML-DSA-65 y Ed25519). Confirma la clave pública como `updates.key`; guarda la secreta en `NSGO_UPDATES_KEY` donde se compilan las versiones, como un secreto de CI.
-2. Con `NSGO_UPDATES_KEY`, cada compilación directa firma sus instaladores y escribe `appcast-<target>.xml`, un feed de [Sparkle](https://sparkle-project.org). También escribe `nsgo-update.yaml`, un manifiesto firmado con los paquetes de todos los destinos, que leen Linux, Windows, macOS y Android. Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
+2. Con `NSGO_UPDATES_KEY`, cada compilación directa firma sus instaladores y escribe `nsgo-update.yaml`, un manifiesto firmado con los paquetes de todos los destinos, que leen Linux, Windows, macOS y Android. También escribe `appcast-<target>.xml`, el feed con el que se actualizan las copias compiladas con NSGo 0.6; pon `legacy_appcasts: false` cuando tus usuarios ya se hayan actualizado. Súbelos con los instaladores. Al reemplazar un instalador o APK se eliminan los feeds y las sumas de verificación anteriores de ese destino. Los canales de Windows comparten el instalador, así que usa un directorio de salida distinto para cada canal.
 3. `-release-notes notes.md` añade notas de versión al aviso de actualización.
 
 | Plataforma | Cómo se actualiza |

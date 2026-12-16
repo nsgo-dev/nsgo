@@ -25,7 +25,7 @@ type Release = core.UpdateRelease
 
 // Update is what a check found (Find). App and Current are the app's name and running version. Release is the newest release the copy takes, its Version "" when Current is the newest, and Releases lists the releases since Current, newest first: Release first, then those it supersedes, whose notes say what changed since, where the feed lists them (Linux, Windows and Android read them from the release manifest).
 //
-// Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Sparkle on macOS does until NSGo's own updater replaces it, and WinSparkle in a Windows build without a release manifest. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
+// Size is the size of the package this copy downloads and installs itself (Download), 0 when it cannot: then the app offers Release.Page. Restart says the platform prepared the update itself and applies it by restarting, as a web app's reload does, Version "" when it names none. Shown says the platform's own updater showed what it found in windows of its own, as Google Play's in-app update flow does. Managed and Store say who updates the copy where that is not the app (ManagedDevelopment, ManagedChannel, ManagedStore), which is no error. Err says why the check failed.
 type Update struct {
 	App, Current string
 	Release
@@ -77,7 +77,7 @@ type Config struct {
 	Keys []string
 	// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, in place of nsgo.yaml's updates.mirrors; an empty list reads from the origin alone. SetMirrors still replaces them with its user's choice.
 	Mirrors []string
-	// Channels maps a release channel to the others whose releases it takes besides its own, followed transitively, such as "nightly" to "beta" and "beta" to "": the app decides which channels exist and which take which. A channel it does not name takes its own and the default stream's, as Sparkle's do. SetChannel chooses among them.
+	// Channels maps a release channel to the others whose releases it takes besides its own, followed transitively, such as "nightly" to "beta" and "beta" to "": the app decides which channels exist and which take which. A channel it does not name takes its own and the default stream's. SetChannel chooses among them.
 	Channels map[string][]string
 	// Target is the target whose packages the copy installs, such as linux_x64, in place of the one nsgo build built for; a build nsgo build did not make takes the platform's it runs on.
 	Target string

@@ -1,8 +1,10 @@
-//go:build darwin && !ios && !nsgo_steam
+//go:build darwin && !ios && !nsgo_steam && !nsgo_noupdates
 
 package macos
 
 import (
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -14,99 +16,29 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-// Exercise the real ObjC property bridge without downloading an updater or checking a feed. Sparkle's own persistence remains behind those selectors.
-func TestSparkleStateAndPreferencesUseNativeProperties(t *testing.T) {
+// Sparkle's choices are read from real user defaults, a suite of the test's own that it removes again.
+func TestReadLegacyPreferences(t *testing.T) {
 	onMain(func() {
-		old, config, failure := sparkle, sparkleConfig, sparkleFailure
-		defer func() { sparkle, sparkleConfig, sparkleFailure = old, config, failure }()
-		checks, downloads := true, false
-		class := register("NsgoUpdaterStateFixture", apple.Class("NSObject"), nil, []objc.MethodDef{
-			{Cmd: sel("updater"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return self }},
-			{Cmd: sel("automaticallyChecksForUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return checks }},
-			{Cmd: sel("automaticallyDownloadsUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return downloads }},
-			{Cmd: sel("setAutomaticallyChecksForUpdates:"), Fn: func(_ objc.ID, _ objc.SEL, on bool) { checks = on }},
-			{Cmd: sel("setAutomaticallyDownloadsUpdates:"), Fn: func(_ objc.ID, _ objc.SEL, on bool) { downloads = on }},
-			{Cmd: sel("lastUpdateCheckDate"), Fn: func(_ objc.ID, _ objc.SEL) objc.ID {
-				return objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), float64(12345))
-			}},
-		})
-		fixture := objc.ID(class).Send(selAlloc).Send(sel("init"))
-		defer fixture.Send(selRelease)
-		sparkle = fixture
-		sparkleConfig = updates.Config{Channel: "direct", Feed: "https://example.invalid/feed"}
-		sparkleFailure = ""
-		if state := sparkleStatus(); !state.AutomaticChecks || state.AutomaticDownloads || state.LastCheck.Unix() != 12345 || state.Managed != driver.UpdateManagedSelf {
-			t.Errorf("native state=%+v", state)
+		name := fmt.Sprintf("dev.nsgo.test.legacy-updater-%d", os.Getpid())
+		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(selAlloc).Send(sel("initWithSuiteName:"), apple.NSString(name))
+		defer defaults.Send(selRelease)
+		defer defaults.Send(sel("removePersistentDomainForName:"), apple.NSString(name))
+		if got := readLegacyPreferences(defaults); got != nil {
+			t.Errorf("defaults without Sparkle's keys = %+v, want nil", got)
 		}
-		off, on := false, true
-		(&surface{}).setUpdatePreference(&driver.UpdatePreference{AutomaticChecks: &off, AutomaticDownloads: &on})
-		if state := sparkleStatus(); state.AutomaticChecks || !state.AutomaticDownloads {
-			t.Errorf("native preferences=%+v", state)
+		defaults.Send(sel("setBool:forKey:"), false, apple.NSString("SUEnableAutomaticChecks"))
+		got := readLegacyPreferences(defaults)
+		if got == nil || got.AutomaticChecks == nil || *got.AutomaticChecks || got.AutomaticDownloads != nil || got.Channel != nil {
+			t.Fatalf("automatic checks turned off = %+v", got)
 		}
-		sparkle = 0
-		sparkleFailure = "framework load failed"
-		if state := sparkleStatus(); state.Managed != driver.UpdateManagedUnavailable {
-			t.Errorf("load failure=%+v", state)
+		defaults.Send(sel("setBool:forKey:"), true, apple.NSString("SUAutomaticallyUpdate"))
+		defaults.Send(sel("setObject:forKey:"), apple.NSString("beta"), apple.NSString("NSGoReleaseChannel"))
+		got = readLegacyPreferences(defaults)
+		if got == nil || got.AutomaticChecks == nil || *got.AutomaticChecks || got.AutomaticDownloads == nil || !*got.AutomaticDownloads || got.Channel == nil || *got.Channel != "beta" {
+			t.Fatalf("every choice = %+v", got)
 		}
-	})
-}
-
-func TestSparkleChannelSwitchClearsAvailableAndChecksWhenAutomatic(t *testing.T) {
-	onMain(func() {
-		old, config, failure := sparkle, sparkleConfig, sparkleFailure
-		oldFound, oldNotes := sparkleFound, sparkleNotes
-		oldChannel := sparkleChannel()
-		defer func() {
-			sparkle, sparkleConfig, sparkleFailure = old, config, failure
-			sparkleFound, sparkleNotes = oldFound, oldNotes
-			defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-			if oldChannel == "" {
-				defaults.Send(sel("removeObjectForKey:"), apple.NSString(channelDefault))
-			} else {
-				defaults.Send(sel("setObject:forKey:"), apple.NSString(oldChannel), apple.NSString(channelDefault))
-			}
-		}()
-
-		checks := true
-		bgChecks := 0
-		class := register("NsgoUpdaterChannelFixture", apple.Class("NSObject"), nil, []objc.MethodDef{
-			{Cmd: sel("updater"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return self }},
-			{Cmd: sel("automaticallyChecksForUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return checks }},
-			{Cmd: sel("automaticallyDownloadsUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return false }},
-			{Cmd: sel("lastUpdateCheckDate"), Fn: func(_ objc.ID, _ objc.SEL) objc.ID { return 0 }},
-			{Cmd: sel("checkForUpdatesInBackground"), Fn: func(_ objc.ID, _ objc.SEL) { bgChecks++ }},
-		})
-		fixture := objc.ID(class).Send(selAlloc).Send(sel("init"))
-		defer fixture.Send(selRelease)
-		sparkle = fixture
-		sparkleConfig = updates.Config{Channel: "direct", Feed: "https://example.invalid/feed"}
-		sparkleFailure = ""
-
-		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-		defaults.Send(sel("setObject:forKey:"), apple.NSString("beta"), apple.NSString(channelDefault))
-		sparkleFound, sparkleNotes = "2.0-beta1", "Beta notes"
-
-		// Re-selecting the same channel preserves Available/Notes and starts no background check.
-		beta := "beta"
-		(&surface{}).setUpdatePreference(&driver.UpdatePreference{Channel: &beta})
-		if state := sparkleStatus(); state.Channel != "beta" || state.Available != "2.0-beta1" || state.Notes != "Beta notes" || bgChecks != 0 {
-			t.Fatalf("same channel = %+v, bgChecks=%d; want beta with unchanged Available/Notes and 0 checks", state, bgChecks)
-		}
-
-		// Switching to the default channel clears Available/Notes and triggers a background check when automatic checks are on.
-		stable := ""
-		(&surface{}).setUpdatePreference(&driver.UpdatePreference{Channel: &stable})
-		if state := sparkleStatus(); state.Channel != "" || state.Available != "" || state.Notes != "" || bgChecks != 1 {
-			t.Fatalf("switch to default = %+v, bgChecks=%d; want empty Available/Notes and 1 background check", state, bgChecks)
-		}
-
-		// Switching channels with automatic checks off still clears Available/Notes but does not start a background check.
-		checks = false
-		sparkleFound, sparkleNotes = "1.5", "Stable notes"
-		nightly := "nightly"
-		(&surface{}).setUpdatePreference(&driver.UpdatePreference{Channel: &nightly})
-		if state := sparkleStatus(); state.Channel != "nightly" || state.Available != "" || state.Notes != "" || bgChecks != 1 {
-			t.Fatalf("switch with automatic checks off = %+v, bgChecks=%d; want empty Available/Notes and still 1 check", state, bgChecks)
+		if readLegacyPreferences(0) != nil {
+			t.Error("no defaults reported choices")
 		}
 	})
 }
@@ -114,21 +46,13 @@ func TestSparkleChannelSwitchClearsAvailableAndChecksWhenAutomatic(t *testing.T)
 func TestStandaloneAppStartsWithInitialUpdaterState(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		old, config, failure, prevOwn := sparkle, sparkleConfig, sparkleFailure, own
+		config, wasOwn, legacy, prevOwn := updateConfig, ownUpdates, legacyPreferences, own
 		defer func() {
-			sparkle, sparkleConfig, sparkleFailure, own = old, config, failure, prevOwn
+			updateConfig, ownUpdates, legacyPreferences, own = config, wasOwn, legacy, prevOwn
 		}()
-		class := register("NsgoStandaloneUpdaterFixture", apple.Class("NSObject"), nil, []objc.MethodDef{
-			{Cmd: sel("updater"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return self }},
-			{Cmd: sel("automaticallyChecksForUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return true }},
-			{Cmd: sel("automaticallyDownloadsUpdates"), Fn: func(_ objc.ID, _ objc.SEL) bool { return false }},
-			{Cmd: sel("lastUpdateCheckDate"), Fn: func(_ objc.ID, _ objc.SEL) objc.ID { return 0 }},
-		})
-		fixture := objc.ID(class).Send(selAlloc).Send(sel("init"))
-		defer fixture.Send(selRelease)
-		sparkle = fixture
-		sparkleConfig = updates.Config{Channel: "direct", Feed: "https://example.invalid/feed"}
-		sparkleFailure = ""
+		beta := "beta"
+		updateConfig = updates.Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml", Automatic: true}
+		ownUpdates, legacyPreferences = true, &driver.UpdatePreference{Channel: &beta}
 		gotCh := make(chan core.UpdaterState, 1)
 		s := startOwn(func(cx *core.Scope) core.Node {
 			gotCh <- core.UpdaterStatus(cx)
@@ -140,11 +64,36 @@ func TestStandaloneAppStartsWithInitialUpdaterState(t *testing.T) {
 		}()
 		select {
 		case got := <-gotCh:
-			if got.Managed != core.UpdaterSelf || !got.NativePreferences || !got.AutomaticChecks || got.AutomaticDownloads {
-				t.Errorf("standalone initial updater state = %+v, want Managed=self NativePreferences=true AutomaticChecks=true", got)
+			if got.Managed != core.UpdaterSelf || got.NativePreferences || !got.ReadsManifest || !got.AutomaticChecks || got.Legacy == nil || *got.Legacy.Channel != "beta" {
+				t.Errorf("standalone initial updater state = %+v, want Managed=self ReadsManifest AutomaticChecks and Sparkle's channel", got)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("standalone app did not render initial frame")
+		}
+	})
+}
+
+// Check for Updates… in the default menu runs the app's check where the app reads the release manifest.
+func TestDefaultMenuChecksForUpdates(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		wasOwn, wasCheck, wasConfig := ownUpdates, checkUpdates, updateConfig
+		defer func() { ownUpdates, checkUpdates, updateConfig = wasOwn, wasCheck, wasConfig }()
+		ownUpdates, updateConfig = false, updates.Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml"}
+		if updatesMenu() {
+			t.Error("a build that reads no manifest offers Check for Updates…")
+		}
+		checked := 0
+		ownUpdates, checkUpdates = true, func() { checked++ }
+		bar := mainMenu("zh-Hans")
+		defer bar.Send(selRelease)
+		check := bar.Send(selItemAtIndex, 0).Send(sel("submenu")).Send(selItemAtIndex, 2)
+		if title := apple.GoString(check.Send(sel("title"))); title != "检查更新…" || objc.Send[objc.SEL](check, sel("action")) != sel("checkForUpdates:") {
+			t.Fatalf("Check for Updates… is %q, action %v, want checkForUpdates:", title, objc.Send[objc.SEL](check, sel("action")))
+		}
+		check.Send(sel("target")).Send(sel("checkForUpdates:"), objc.ID(0))
+		if checked != 1 {
+			t.Errorf("Check for Updates… ran the app's check %d times, want once", checked)
 		}
 	})
 }

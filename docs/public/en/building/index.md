@@ -29,7 +29,7 @@ Everything goes in `dist/releases`:
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | The iOS, tvOS, watchOS and Android packages, for the stores or devices |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` and `flatpak/` | A `store` build's [store packages](stores.md) |
 | `install.sh`, `install.ps1` | Scripts installing the app from [GitHub releases](publishing.md#publish-on-github) |
-| `appcast-<target>.xml` | The feeds [updating](publishing.md#updates) apps read |
+| `appcast-<target>.xml` | The feeds apps built with NSGo 0.6 [update](publishing.md#updates) through |
 | `nsgo-update.yaml` | The release's signed [update manifest](publishing.md#updates) of every target |
 | `homebrew/<name>.rb`, `winget/` | Direct-release [Homebrew cask and winget manifests](publishing.md#channels) |
 | `*-web.zip` | The site, to unpack and serve as it is |

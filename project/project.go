@@ -870,9 +870,11 @@ type UpdatesConfig struct {
 	Channel            string   `yaml:"channel"`
 	// Interval is how long automatic checks leave between them, a Go duration such as 6h of at least MinUpdatesInterval; "" for a day.
 	Interval string `yaml:"interval"`
+	// LegacyAppcasts has a direct release write the appcasts the versions before NSGo's own updater read (true by default), so they update to it; turn it off once the app's users have moved.
+	LegacyAppcasts *bool `yaml:"legacy_appcasts"`
 }
 
-// MinUpdatesInterval is the shortest updates.interval, as Sparkle and WinSparkle check at most hourly.
+// MinUpdatesInterval is the shortest updates.interval, so automatic checks do not ask the feed more than hourly.
 const MinUpdatesInterval = time.Hour
 
 // SteamConfig is nsgo.yaml's steam section.
@@ -1407,6 +1409,11 @@ func (c *Config) HotReload() bool { return c.Dev.HotReload == nil || *c.Dev.HotR
 // UpdatesAutomatic reports whether the app checks for updates on its own (true by default).
 func (c *Config) UpdatesAutomatic() bool {
 	return c.Updates.Automatic == nil || *c.Updates.Automatic
+}
+
+// UpdatesLegacyAppcasts reports whether a direct release writes the appcasts earlier versions read (true by default).
+func (c *Config) UpdatesLegacyAppcasts() bool {
+	return c.Updates.LegacyAppcasts == nil || *c.Updates.LegacyAppcasts
 }
 
 // UpdatesInterval is how long automatic update checks leave between them: updates.interval, else a day.

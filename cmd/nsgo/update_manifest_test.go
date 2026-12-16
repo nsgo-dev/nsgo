@@ -159,7 +159,7 @@ func TestWriteUpdateManifest(t *testing.T) {
 	}
 }
 
-// A hybrid updates.key signs the manifest with ML-DSA-65 and Ed25519, and the legacy appcasts with its Ed25519 half, which Sparkle's Info.plist names; NSGO_UPDATES_KEY's other keys sign the manifest too.
+// A hybrid updates.key signs the manifest with ML-DSA-65 and Ed25519, and the legacy appcasts' installers with its Ed25519 half, which v0.6 builds verify; NSGO_UPDATES_KEY's other keys sign the manifest too.
 func TestHybridUpdatesKey(t *testing.T) {
 	hybrid, err := updatekey.Generate(updatekey.MLDSA65Ed25519)
 	if err != nil {
@@ -173,11 +173,6 @@ func TestHybridUpdatesKey(t *testing.T) {
 	p, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
-	}
-	half := base64.StdEncoding.EncodeToString(hybrid.Public().Ed25519())
-	if !strings.Contains(p.sparklePlist("macos_arm64"), "<key>SUPublicEDKey</key><string>"+half+"</string>") ||
-		!strings.Contains(strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "), "updateKey="+half) {
-		t.Errorf("legacy updaters do not get the Ed25519 half")
 	}
 	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateManifestKey="+hybrid.Public().String()+"'") {
 		t.Errorf("the manifest reader does not get the hybrid key: %s", flags)
@@ -343,7 +338,7 @@ func TestSignUpdates(t *testing.T) {
 	run("not 2.0.0", "-o", merged, out)
 }
 
-// windows.portable releases the app's executable alone beside the setup: the manifest lists it as a portable executable after the setup, while the appcast, which WinSparkle reads, lists the setup alone, and preflight checks both.
+// windows.portable releases the app's executable alone beside the setup: the manifest lists it as a portable executable after the setup, while the legacy appcast, which WinSparkle reads, lists the setup alone, and preflight checks both.
 func TestWindowsPortableRelease(t *testing.T) {
 	p, key := updatingProject(t, "")
 	t.Setenv("NSGO_UPDATES_KEY", key.String())
@@ -352,7 +347,7 @@ func TestWindowsPortableRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := t.TempDir()
-	writeFiles(t, pkg, map[string]string{p.Name + ".exe": "app", "WinSparkle.dll": "dll", noticesName: "notices"})
+	writeFiles(t, pkg, map[string]string{p.Name + ".exe": "app", noticesName: "notices"})
 	win := stagePackages(t, map[string]string{"hello-1.2.0-windows-x64-setup.exe": "setup"})
 	if err := p.releaseInstaller("windows_x64", win...); err != nil {
 		t.Fatal(err)

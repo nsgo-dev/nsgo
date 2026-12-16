@@ -29,7 +29,7 @@ nsgo build
 | `*-ios.ipa`、`*-tvos.ipa`、`*-watchos.ipa`、`*.apk` | iOS、tvOS、watchOS 和 Android 的包，用于商店或设备 |
 | `*.pkg`、`*.msix`、`*.aab`、`*.flatpak`、`*.tar.gz` 和 `flatpak/` | `store` 构建的[商店包](stores.md) |
 | `install.sh`、`install.ps1` | 从 [GitHub Releases](publishing.md#发布到-github) 安装应用的脚本 |
-| `appcast-<目标>.xml` | [自动更新](publishing.md#自动更新)的应用读取的更新源 |
+| `appcast-<目标>.xml` | 用 NSGo 0.6 构建的应用[自动更新](publishing.md#自动更新)时读取的更新源 |
 | `nsgo-update.yaml` | 发布的签名[更新清单](publishing.md#自动更新)，覆盖所有目标 |
 | `homebrew/<name>.rb`、`winget/` | direct 发布的 [Homebrew cask 与 winget 清单](publishing.md#渠道) |
 | `*-web.zip` | 网站，解压后原样部署即可 |

@@ -172,7 +172,7 @@ func parsePacmanOwnsOutput(out string) (string, error) {
 	return "", errors.New("updater: pacman does not report an owning package")
 }
 
-// LinuxOffers reports whether download, a package an appcast offers, is how c's copy updates: a Debian package for dpkg's or an Arch package for pacman's when the update policy chose ActionPackage, an AppImage when it chose ActionReplace (ResolveLinux).
+// LinuxOffers reports whether download, a package the release manifest lists, is how c's copy updates: a Debian package for dpkg's or an Arch package for pacman's when the update policy chose ActionPackage, an AppImage when it chose ActionReplace (ResolveLinux).
 func LinuxOffers(c Config, download string) bool {
 	switch LinuxPackageFormat(download) {
 	case LinuxPackageDeb:

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -9,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,14 +25,14 @@ import (
 
 // nsgo.yaml's updates have the app update the way its platform and the
 // channel it is handed out through do (package updater). On the direct
-// channel, for each macOS, Windows, Linux and Android target it releases,
-// nsgo build writes appcast-<target>.xml into the releases directory: an
-// RSS feed in Sparkle's format whose one item is this version's
-// installer, signed with the updates key. macOS packages carry
-// Sparkle.framework, which reads that feed and installs, and Windows ones
-// WinSparkle.dll for the versions before the updater in Go; Linux, Windows
-// and Android read the release manifest themselves. iOS asks the App Store
-// on the direct and store channels.
+// channel, nsgo build writes the release manifest, nsgo-update.yaml,
+// which macOS, Windows, Linux and Android builds read, and, while
+// updates.legacy_appcasts is on, appcast-<target>.xml for each of those
+// targets it releases: an RSS feed in Sparkle's format whose items are
+// this version's installers, signed with the updates key, which the
+// versions before NSGo's own updater read (Sparkle, WinSparkle and v0.6's
+// Linux and Android updater). iOS asks the App Store on the direct and
+// store channels.
 
 // The channels updates.channel names: the app's own downloads, which
 // update themselves; a store, or a package manager, that updates them;
@@ -64,7 +62,7 @@ func keygen(hybrid bool) error {
 	return nil
 }
 
-// readReleaseNotes reads -release-notes' Markdown, if any, which the update manifest carries, and renders it into the HTML each appcast's item carries as its description, which Sparkle and WinSparkle show in their update dialogs and the other backends' updater shows as text.
+// readReleaseNotes reads -release-notes' Markdown, if any, which the update manifest carries, and renders it into the HTML each legacy appcast's item carries as its description.
 func (p *project) readReleaseNotes() error {
 	if p.updatesNotes == "" {
 		return nil
@@ -112,13 +110,16 @@ func (p *project) updatesOn() bool {
 }
 
 // updates reports whether the app's builds update themselves, on the
-// direct channel: Sparkle and WinSparkle, and the appcasts.
+// direct channel.
 func (p *project) updates() bool { return p.updatesOn() && p.channel() == channelDirect }
+
+// legacyAppcasts reports whether a direct release writes the appcasts the versions before NSGo's own updater read (updates.legacy_appcasts, on by default).
+func (p *project) legacyAppcasts() bool { return p.updates() && p.Config.UpdatesLegacyAppcasts() }
 
 // updatesAutomatic reports whether the app checks on its own.
 func (p *project) updatesAutomatic() bool { return p.Config.UpdatesAutomatic() }
 
-// feedTarget reports whether target's releases have an appcast.
+// feedTarget reports whether target's releases update themselves from the release manifest, and have a legacy appcast.
 func feedTarget(target string) bool {
 	for _, prefix := range []string{"macos_", "windows_", "linux_", "android_"} {
 		if strings.HasPrefix(target, prefix) {
@@ -131,7 +132,7 @@ func feedTarget(target string) bool {
 // appcastName is target's appcast's file name.
 func appcastName(target string) string { return "appcast-" + target + ".xml" }
 
-// releaseAppcastName is the file this release's appcast for target goes in: target's appcast, or on Windows, whose WinSparkle reads no sparkle:channel, the release channel's own beside it (updates.ChannelFeed).
+// releaseAppcastName is the file this release's appcast for target goes in: target's appcast, or on Windows, whose WinSparkle reads no sparkle:channel, the release channel's own beside it, which v0.6's WinSparkle read for a channel.
 func (p *project) releaseAppcastName(target string) string {
 	if strings.HasPrefix(target, "windows_") && p.releaseChannel != "" {
 		return "appcast-" + target + "-" + p.releaseChannel + ".xml"
@@ -139,15 +140,15 @@ func (p *project) releaseAppcastName(target string) string {
 	return appcastName(target)
 }
 
-// releaseChannelName is what -release-channel may name: letters, digits, periods, hyphens and underscores, as it names a Windows appcast's file.
+// releaseChannelName is what -release-channel may name: letters, digits, periods, hyphens and underscores, as it names a Windows legacy appcast's file.
 var releaseChannelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// checkRelease refuses a -release-channel or -phased-rollout an appcast cannot carry.
+// checkRelease refuses a -release-channel or -phased-rollout a release cannot carry.
 func (p *project) checkRelease() error {
 	if p.releaseChannel != "" && !releaseChannelName.MatchString(p.releaseChannel) {
 		return fmt.Errorf("-release-channel %q: use letters, digits, periods, hyphens and underscores", p.releaseChannel)
 	}
-	// GitHub's releases/latest/download/ names the latest release alone, so a channel's release published there would replace the default stream's appcasts, and one published as a prerelease would never be read.
+	// GitHub's releases/latest/download/ names the latest release alone, so a channel's release published there would replace the default stream's manifest and appcasts, and one published as a prerelease would never be read.
 	if p.releaseChannel != "" && p.Updates.Feed == "" {
 		return fmt.Errorf("-release-channel %q: a channel needs a feed you maintain: set updates.feed", p.releaseChannel)
 	}
@@ -169,15 +170,6 @@ func (p *project) feedBase() string {
 	return ""
 }
 
-// appcastURL is target's appcast, which its builds read; "" for a target
-// with none.
-func (p *project) appcastURL(target string) string {
-	if base := p.feedBase(); base != "" && feedTarget(target) {
-		return base + appcastName(target)
-	}
-	return ""
-}
-
 // checkUpdateFeed refuses to build target's updating package without a
 // channel nsgo knows, the key the direct one signs with, or a feed for it
 // to read.
@@ -192,7 +184,7 @@ func (p *project) checkUpdateFeed(target string) error {
 		return errors.New("updates: the direct channel signs its installers: set updates.key to the public key nsgo keygen prints")
 	}
 	if p.updates() && feedTarget(target) && p.feedBase() == "" {
-		return errors.New("updates: no feed for the appcasts: set updates.feed, or release.github to the repository whose releases hold them")
+		return errors.New("updates: no feed for the release manifest: set updates.feed, or release.github to the repository whose releases hold it")
 	}
 	return nil
 }
@@ -232,10 +224,9 @@ func envTarget(env []string) string {
 }
 
 // updateLdflags give nsgo.Run the updates of a build for env's target:
-// on the direct channel its appcast and key, where the backend reads one
-// rather than Sparkle, the release manifest, its key, the target whose
-// packages the build installs and the mirrors, which Linux, Windows and Android
-// read, and whether it checks and downloads on its own.
+// on the direct channel the release manifest, its key, the target whose
+// packages the build installs and the mirrors, and whether it checks and
+// downloads on its own.
 func (p *project) updateLdflags(env []string) []string {
 	if p.devClient {
 		return nil
@@ -250,10 +241,8 @@ func (p *project) updateLdflags(env []string) []string {
 	if p.updateTarget != "" {
 		target = p.updateTarget
 	}
-	if p.appcastURL(target) != "" && p.updates() {
-		flags = append(flags, xflag(pkgPath+".updateFeed", p.appcastURL(target)),
-			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, base64.StdEncoding.EncodeToString(p.updatesPublic)),
-			xflag(pkgPath+".updateManifest", p.feedBase()+updatemanifest.FileName),
+	if p.updates() && feedTarget(target) && p.feedBase() != "" {
+		flags = append(flags, xflag(pkgPath+".updateManifest", p.feedBase()+updatemanifest.FileName),
 			xflag(pkgPath+".updateManifestKey", strings.TrimSpace(p.Updates.Key)),
 			xflag(pkgPath+".updateTarget", target))
 		if len(p.Updates.Mirrors) > 0 {
@@ -270,158 +259,6 @@ func (p *project) updateLdflags(env []string) []string {
 		flags = append(flags, fmt.Sprintf("-X %s.updateInterval=%d", pkgPath, int64(p.UpdatesInterval()/time.Second)))
 	}
 	return flags
-}
-
-// sparklePlist is what a macOS app's Info.plist tells Sparkle: its
-// appcast, the key its downloads are signed with, whether it checks on
-// its own and how often. A user's choice in Sparkle's settings wins.
-func (p *project) sparklePlist(target string) string {
-	if !p.updates() {
-		return ""
-	}
-	automatic := "<false/>"
-	if p.updatesAutomatic() {
-		automatic = "<true/>"
-	}
-	downloads := "<false/>"
-	if p.Updates.AutomaticDownloads {
-		downloads = "<true/>"
-	}
-	plist := fmt.Sprintf("\t<key>SUAutomaticallyUpdate</key>%s\n\t<key>SUFeedURL</key><string>%s</string>\n\t<key>SUPublicEDKey</key><string>%s</string>\n\t<key>SUEnableAutomaticChecks</key>%s",
-		downloads, xmlText(p.appcastURL(target)), base64.StdEncoding.EncodeToString(p.updatesPublic), automatic)
-	if p.Updates.Interval != "" {
-		plist += fmt.Sprintf("\n\t<key>SUScheduledCheckInterval</key><integer>%d</integer>", int64(p.UpdatesInterval()/time.Second))
-	}
-	return plist
-}
-
-// The updaters nsgo bundles: Sparkle in macOS packages and WinSparkle in Windows ones, under their MIT licenses. Moving WinSparkle to another release means checking its translations against internal/platform/updates' WinSparkleLanguage.
-var (
-	sparkleRelease = pinned{
-		name:     "Sparkle-2.10.1.tar.xz",
-		url:      "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz",
-		sha256:   "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27",
-		maxBytes: 64 << 20,
-	}
-	winSparkleRelease = pinned{
-		name:     "WinSparkle-0.9.4.zip",
-		url:      "https://github.com/vslavik/winsparkle/releases/download/v0.9.4/WinSparkle-0.9.4.zip",
-		sha256:   "6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976",
-		maxBytes: 64 << 20,
-	}
-)
-
-// sparkleFramework returns Sparkle.framework, unpacked once from its
-// release in the user's cache. Unpacking takes macOS's tar, as the
-// framework's links and signatures must stay whole.
-func sparkleFramework(ctx context.Context) (string, error) {
-	downloadsDir, err := pinnedDownloadsDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(downloadsDir, "Sparkle-"+sparkleRelease.shortDigest())
-	framework := filepath.Join(dir, "Sparkle.framework")
-	required := filepath.Join("Sparkle.framework", "Sparkle")
-	if isUnpackedCacheReady(dir, sparkleRelease.sha256, required) {
-		return framework, nil
-	}
-	archive, err := sparkleRelease.fetch(ctx)
-	if err != nil {
-		return "", err
-	}
-	if err := ensureUnpackedDir(ctx, dir, sparkleRelease.sha256, required, "sparkle-unpack-*", func(tmp string) error {
-		if err := run(ctx, "tar", "-xJf", archive, "-C", tmp, "./Sparkle.framework"); err != nil {
-			return err
-		}
-		if fi, err := os.Stat(filepath.Join(tmp, required)); err != nil || !fi.Mode().IsRegular() {
-			return fmt.Errorf("unpacked %s lacks %s", sparkleRelease.name, required)
-		}
-		return nil
-	}); err != nil {
-		return "", err
-	}
-	return framework, nil
-}
-
-// addSparkle puts Sparkle.framework into an updating macOS app's
-// Frameworks, signed ad hoc until signMacApp signs it with the app's
-// identity.
-func addSparkle(ctx context.Context, p *project, app string) error {
-	if !p.updates() {
-		return nil
-	}
-	framework, err := sparkleFramework(ctx)
-	if err != nil {
-		return fmt.Errorf("updates: Sparkle: %w", err)
-	}
-	dst := filepath.Join(app, "Contents", "Frameworks", "Sparkle.framework")
-	if err := os.RemoveAll(dst); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := run(ctx, "ditto", framework, dst); err != nil {
-		return err
-	}
-	return signSparkle(ctx, app, func(path string) []string { return []string{"--force", "--sign", "-", path} })
-}
-
-// signSparkle signs the Sparkle.framework in app, if any, with args'
-// codesign arguments for each path: its helpers inside out, then the
-// framework, as Sparkle's documentation orders them, the downloader
-// keeping its entitlements.
-func signSparkle(ctx context.Context, app string, args func(path string) []string) error {
-	framework := filepath.Join(app, "Contents", "Frameworks", "Sparkle.framework")
-	if _, err := os.Stat(framework); err != nil {
-		return nil
-	}
-	version, err := filepath.EvalSymlinks(filepath.Join(framework, "Versions", "Current"))
-	if err != nil {
-		return err
-	}
-	for _, part := range []string{"XPCServices/Installer.xpc", "XPCServices/Downloader.xpc", "Autoupdate", "Updater.app"} {
-		path := filepath.Join(version, filepath.FromSlash(part))
-		if _, err := os.Stat(path); err != nil {
-			continue
-		}
-		a := args(path)
-		if part == "XPCServices/Downloader.xpc" {
-			a = append(a[:len(a)-1:len(a)-1], "--preserve-metadata=entitlements", path)
-		}
-		if err := run(ctx, "codesign", a...); err != nil {
-			return err
-		}
-	}
-	return run(ctx, "codesign", args(framework)...)
-}
-
-// addWinSparkle puts WinSparkle.dll for arch, Go's, beside an updating
-// Windows app's executable, from its release in the user's cache.
-func addWinSparkle(ctx context.Context, p *project, dir, arch string) error {
-	if !p.updates() {
-		return nil
-	}
-	archive, err := winSparkleRelease.fetch(ctx)
-	if err != nil {
-		return fmt.Errorf("updates: WinSparkle: %w", err)
-	}
-	name := strings.TrimSuffix(winSparkleRelease.name, ".zip") + "/" + map[string]string{"amd64": "x64", "arm64": "ARM64"}[arch] + "/Release/WinSparkle.dll"
-	z, err := zip.OpenReader(archive)
-	if err != nil {
-		return err
-	}
-	defer z.Close()
-	f, err := z.Open(name)
-	if err != nil {
-		return fmt.Errorf("updates: %s holds no %s", winSparkleRelease.name, name)
-	}
-	defer f.Close()
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "WinSparkle.dll"), data, 0o644)
 }
 
 // updatesSecretKeys are the secret keys a release is signed with, NSGO_UPDATES_KEY's, separated by spaces; none without any. One of them must be updates.key's, whose Ed25519 key, or Ed25519 half, signs the installers the legacy appcasts list, as Sparkle and WinSparkle verify only Ed25519; the update manifest carries a signature by each, for apps that trust another key.
@@ -452,8 +289,9 @@ func envUpdatesKeys() ([]updatekey.SecretKey, error) {
 }
 
 // Rebuilding one target keeps the other targets' files. Invalidate its
-// feeds before replacing the first installer, even if a later step fails
-// or the new build writes no feed. All Windows streams share one setup.
+// legacy appcasts before replacing the first installer, even if a later
+// step fails or the new build writes none, as with updates.legacy_appcasts
+// off. All Windows streams share one setup.
 func (p *project) invalidateAppcasts(target, source string) error {
 	if _, err := os.Stat(source); err != nil {
 		return err
@@ -498,7 +336,7 @@ func (p *project) releaseAPK(target, apk string) error {
 }
 
 // releaseInstaller moves target's installers, if any, into the releases
-// directory with their checksums, and writes the appcast offering them.
+// directory with their checksums, and writes the legacy appcast offering them.
 func (p *project) releaseInstaller(target string, paths ...string) error {
 	var released []string
 	for _, path := range paths {
@@ -519,11 +357,12 @@ func (p *project) releaseInstaller(target string, paths ...string) error {
 	return p.writeAppcast(target, released...)
 }
 
-// writeAppcast writes target's appcast into the releases directory, listing
-// each installer in order. macOS and Windows install only a signed installer,
-// so without the secret key their appcast is left out.
+// writeAppcast writes target's legacy appcast into the releases directory,
+// listing each installer in order, while updates.legacy_appcasts is on.
+// Sparkle and WinSparkle install only a signed installer, so without the
+// secret key the macOS and Windows appcasts are left out.
 func (p *project) writeAppcast(target string, installers ...string) error {
-	if !p.updates() || len(installers) == 0 || !feedTarget(target) {
+	if !p.legacyAppcasts() || len(installers) == 0 || !feedTarget(target) {
 		return nil
 	}
 	_, key, err := p.updatesSecretKeys()
@@ -556,7 +395,7 @@ func (p *project) writeAppcast(target string, installers ...string) error {
 			item.signature = base64.StdEncoding.EncodeToString(ed25519.Sign(key, data))
 		}
 		if system == "windows" {
-			// The installer quits the app, installs quietly and starts the new version (windowsinstaller/runtime_windows.go).
+			// WinSparkle runs the setup so: it waits for the app, installs quietly, removes WinSparkle.dll and starts the new version (windowsinstaller/runtime_windows.go).
 			item.arguments = "/S /RELAUNCH"
 		}
 		items = append(items, item)

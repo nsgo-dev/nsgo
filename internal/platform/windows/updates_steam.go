@@ -7,10 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-func startUpdates(updates.Config, *window, func() string) {}
-func stopUpdates()                                        {}
-func answerUpdateQuit(*window, *driver.MountItem) bool    { return false }
-func prepareUpdates(updates.Config, uintptr)              {}
+func prepareUpdates(updates.Config, uintptr) {}
 func updaterStatus() driver.UpdaterState {
 	return driver.UpdaterState{Managed: driver.UpdateManagedChannel}
 }

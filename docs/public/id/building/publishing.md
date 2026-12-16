@@ -51,14 +51,15 @@ Setelah unggahan web pertama, atur jenis game ke HTML di itch.io ([Butler](https
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Jalankan `nsgo keygen` (atau `nsgo keygen -hybrid` untuk pasangan kunci pascakuantum ML-DSA-65 dan Ed25519). Commit kunci publik sebagai `updates.key`; simpan kunci rahasia di `NSGO_UPDATES_KEY` di tempat rilis di-build, seperti secret CI.
-2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `appcast-<target>.xml`, feed [Sparkle](https://sparkle-project.org). Build itu juga menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux, Windows, macOS, dan Android. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
+2. Dengan `NSGO_UPDATES_KEY`, setiap build langsung menandatangani installer-nya dan menulis `nsgo-update.yaml`, satu manifes bertanda tangan berisi paket semua target, yang dibaca Linux, Windows, macOS, dan Android. Build itu juga menulis `appcast-<target>.xml`, feed yang dipakai salinan hasil build NSGo 0.6 untuk memperbarui diri; setel `legacy_appcasts: false` setelah pengguna Anda beralih. Unggah bersama installer. Mengganti installer atau APK akan menghapus feed lama dan checksum-nya untuk target tersebut. Karena semua kanal Windows memakai berkas installer yang sama, gunakan direktori keluaran terpisah untuk tiap kanal.
 3. `-release-notes notes.md` menambahkan catatan rilis ke permintaan pembaruan.
 
 | Platform | Cara memperbarui |

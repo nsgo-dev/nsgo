@@ -1126,8 +1126,8 @@ jobs:
         run: go tool nsgo test -target windows ./internal/testhost/testdata/keys
       - name: Test physical key names on AZERTY and QWERTZ layouts and modifier sides
         run: go tool nsgo test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
-      - name: Test WinSparkle quit approval and callback cleanup
-        run: go tool nsgo test -run '^TestWinSparkleQuit' ./internal/platform/windows -- -count=1
+      - name: Test reading WinSparkle's saved preferences
+        run: go tool nsgo test -run '^TestReadLegacyPreferences$' ./internal/platform/windows -- -count=1
       - name: Test native file preview rendering and keyboard forwarding
         run: go tool nsgo test -run '^(TestRegisteredTextPreviewHandler|TestPreviewFrameCOM|TestNativePreviewSelectionAndClose)$' ./internal/platform/windows -- -count=1 -timeout=90s
       - name: Test Windows DevTools presentation bounds

@@ -47,11 +47,11 @@ func TestMacAppStoreLiveLookup(t *testing.T) {
 	t.Logf("public Mac app version %s resolves to %s", update.Version, handler)
 }
 
-func TestMacStoreCapabilityDoesNotRequireSparkle(t *testing.T) {
-	old := sparkleConfig
-	sparkleConfig = updates.Config{Channel: "store", Automatic: true}
-	t.Cleanup(func() { sparkleConfig = old })
-	state := sparkleStatus()
+func TestMacStoreCapability(t *testing.T) {
+	old := updateConfig
+	updateConfig = updates.Config{Channel: "store", Automatic: true}
+	t.Cleanup(func() { updateConfig = old })
+	state := updaterStatus()
 	if state.Managed != driver.UpdateManagedPage || !state.AutomaticChecks || state.NativePreferences || state.AutomaticDownloads {
 		t.Fatalf("Mac store capability = %+v", state)
 	}

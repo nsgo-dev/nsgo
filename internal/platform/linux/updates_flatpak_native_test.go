@@ -39,7 +39,7 @@ func TestInstalledFlatpakNeverFetchesItsManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := updates.Config{App: "Flatpak fixture", Version: "1.0", Channel: "direct", Feed: "https://fixture.invalid/appcast.xml",
+	c := updates.Config{App: "Flatpak fixture", Version: "1.0", Channel: "direct",
 		Manifest: "https://fixture.invalid/nsgo-update.yaml", ManifestKey: key.Public().String(), Automatic: true}
 	// Show that the transport interception observes an ordinary direct check.
 	if answer := updatefeed.Find(context.Background(), c, driver.UpdateRequest{}, nil); calls != 1 || answer.Err == "" {

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
 func TestUpdateInterval(t *testing.T) {
@@ -16,15 +15,9 @@ func TestUpdateInterval(t *testing.T) {
 	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); !strings.Contains(flags, "internal/backend.updateInterval=21600") {
 		t.Errorf("ldflags %s lack the interval", flags)
 	}
-	if plist := p.sparklePlist("macos_arm64"); !strings.Contains(plist, "<key>SUScheduledCheckInterval</key><integer>21600</integer>") {
-		t.Errorf("Info.plist's %s lacks the interval", plist)
-	}
 	p, _ = updatingProject(t, "")
 	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); strings.Contains(flags, "updateInterval") {
 		t.Errorf("the default interval sets %s", flags)
-	}
-	if plist := p.sparklePlist("macos_arm64"); strings.Contains(plist, "SUScheduledCheckInterval") {
-		t.Errorf("the default interval sets %s", plist)
 	}
 	if got := p.UpdatesInterval(); got != 24*time.Hour {
 		t.Errorf("default interval %v", got)
@@ -73,20 +66,20 @@ func TestReleaseChannelAndPhasedRollout(t *testing.T) {
 		}
 	}
 	// The backends' reader offers it to the beta channel alone, and to the last group only six intervals on.
-	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{}, time.Now()); err != nil || len(items) != 0 {
+	if items, err := parseAppcastItems(linux, driver.UpdateRequest{}, time.Now()); err != nil || len(items) != 0 {
 		t.Errorf("the default stream was offered %+v, %v", items, err)
 	}
-	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now()); err != nil || len(items) != 0 {
+	if items, err := parseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now()); err != nil || len(items) != 0 {
 		t.Errorf("the last group was offered %+v, %v on its first day", items, err)
 	}
-	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now().Add(6*24*time.Hour)); err != nil || len(items) == 0 {
+	if items, err := parseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now().Add(6*24*time.Hour)); err != nil || len(items) == 0 {
 		t.Errorf("the last group was not offered the release six days on: %v", err)
 	}
-	// WinSparkle reads no sparkle:channel, so Windows has the channel's own appcast, which updates.ChannelFeed names.
+	// WinSparkle reads no sparkle:channel, so Windows has the channel's own appcast, the one v0.6's WinSparkle read for it.
 	if _, err := os.Stat(filepath.Join(p.releaseDir(), "appcast-windows_x64.xml")); err == nil {
 		t.Error("a beta release wrote the default Windows appcast")
 	}
-	want := filepath.Base(updates.ChannelFeed(p.appcastURL("windows_x64"), "beta"))
+	want := filepath.Base(channelFeed(p.feedBase()+appcastName("windows_x64"), "beta"))
 	if _, err := os.Stat(filepath.Join(p.releaseDir(), want)); err != nil {
 		t.Errorf("no %s: %v", want, err)
 	}

@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // vdfNode represents a parsed KeyValues VDF entry (either a string value or child entries).
@@ -358,16 +360,6 @@ func TestSteamPreflightChecksLayoutsAndChannelGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects macOS direct-update build with Sparkle.framework", func(t *testing.T) {
-		dir := writeSteamFixtureApp(t, "Game", "1.0.0")
-		writeFiles(t, filepath.Join(dir, "dist", "Game-1.0.0-macos_universal"), map[string]string{
-			"Game.app/Contents/Frameworks/Sparkle.framework/Sparkle": "sparkle",
-		})
-		if _, err := prepareSteamPublish(steamPublishOptions{}, dir); err == nil || !strings.Contains(err.Error(), "Sparkle.framework") {
-			t.Fatalf("error = %v, want Sparkle.framework rejection", err)
-		}
-	})
-
 	t.Run("missing Windows exe", func(t *testing.T) {
 		dir := writeSteamFixtureApp(t, "Game", "1.0.0")
 		if err := os.Remove(filepath.Join(dir, "dist", "Game-1.0.0-windows_x64", "Game.exe")); err != nil {
@@ -378,15 +370,34 @@ func TestSteamPreflightChecksLayoutsAndChannelGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects Windows direct-update build with WinSparkle.dll", func(t *testing.T) {
-		dir := writeSteamFixtureApp(t, "Game", "1.0.0")
-		writeFiles(t, filepath.Join(dir, "dist", "Game-1.0.0-windows_x64"), map[string]string{
-			"WinSparkle.dll": "sparkle",
+	// A build of the direct channel carries the release manifest's URL nsgo build gives it.
+	for target, exe := range map[string]string{
+		"macos_universal": "Game-1.0.0-macos_universal/Game.app/Contents/MacOS/Game",
+		"windows_x64":     "Game-1.0.0-windows_x64/Game.exe",
+		"linux_x64":       "Game-1.0.0-linux_x64/Game",
+	} {
+		t.Run("rejects a direct build for "+target, func(t *testing.T) {
+			dir := writeSteamFixtureApp(t, "Game", "1.0.0")
+			key, err := updatekey.Generate(updatekey.Ed25519)
+			if err != nil {
+				t.Fatal(err)
+			}
+			yaml := filepath.Join(dir, "nsgo.yaml")
+			data, err := os.ReadFile(yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data = append(data, "updates: {key: '"+key.Public().String()+"', feed: 'https://example.com/game/'}\n"...)
+			writeFiles(t, dir, map[string]string{"nsgo.yaml": string(data)})
+			if _, err := prepareSteamPublish(steamPublishOptions{targets: []string{target}}, dir); err != nil {
+				t.Fatalf("a Steam build: %v", err)
+			}
+			writeFiles(t, filepath.Join(dir, "dist"), map[string]string{exe: "bin\x00https://example.com/game/nsgo-update.yaml\x00"})
+			if _, err := prepareSteamPublish(steamPublishOptions{targets: []string{target}}, dir); err == nil || !strings.Contains(err.Error(), "direct channel") {
+				t.Fatalf("error = %v, want a direct build refused", err)
+			}
 		})
-		if _, err := prepareSteamPublish(steamPublishOptions{}, dir); err == nil || !strings.Contains(err.Error(), "WinSparkle.dll") {
-			t.Fatalf("error = %v, want WinSparkle.dll rejection", err)
-		}
-	})
+	}
 
 	t.Run("missing app_id or depots in nsgo.yaml", func(t *testing.T) {
 		d1 := t.TempDir()

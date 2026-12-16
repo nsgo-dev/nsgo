@@ -1405,7 +1405,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 // Size returns the surface size.
 func (t *Tree) Size() Size { return t.size }
 
-// Language returns the language the app shows (Env.Language): of its catalogs' languages, the one that suits the locale best, "" for an app without catalogs. The engine reads it for platform services that take a language only as they start, as WinSparkle does.
+// Language returns the language the app shows (Env.Language): of its catalogs' languages, the one that suits the locale best, "" for an app without catalogs.
 func (t *Tree) Language() string { return t.root.Env().Language() }
 
 // Changed reports whether a Commit would produce items.
@@ -3264,13 +3264,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	case driver.EventUpdate:
 		if state, ok := ev.Data.(*driver.UpdaterState); ok && state != nil {
-			// The platform's report leaves the core's own download progress as it is, and the copy's origin, found as the app started, when it names none.
-			next, cur := updaterState(*state), t.rt.updater.GetUntracked()
-			next.Phase, next.Loaded, next.Total = cur.Phase, cur.Loaded, cur.Total
-			if next.Origin == (UpdaterOrigin{}) {
-				next.Origin = cur.Origin
-			}
-			t.rt.updater.Set(next)
+			t.rt.updater.Set(reportedUpdaterState(*state, t.rt.updater.GetUntracked()))
 			return
 		}
 		if update, ok := ev.Data.(*driver.Update); ok && update != nil {

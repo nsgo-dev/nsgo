@@ -51,14 +51,15 @@ nsgo publish itch -target web,macos_arm64
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Запустите `nsgo keygen` (или `nsgo keygen -hybrid` для постквантовой пары ключей ML-DSA-65 и Ed25519). Закоммитьте открытый ключ как `updates.key`; секретный храните в `NSGO_UPDATES_KEY` там, где собираются выпуски, например в секрете CI.
-2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `appcast-<target>.xml` — ленту [Sparkle](https://sparkle-project.org). Ещё она пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который читают Linux, Windows, macOS и Android. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
+2. При наличии `NSGO_UPDATES_KEY` каждая прямая сборка подписывает свои установщики и пишет `nsgo-update.yaml` — подписанный целиком манифест пакетов всех целей, который читают Linux, Windows, macOS и Android. Ещё она пишет `appcast-<target>.xml` — ленту, через которую обновляются копии, собранные NSGo 0.6; когда пользователи перейдут на новую версию, задайте `legacy_appcasts: false`. Загружайте их вместе с установщиками. При замене установщика или APK удаляются старые ленты и их контрольные суммы для этой цели. Каналы Windows используют один установщик, поэтому собирайте их в разных выходных каталогах.
 3. `-release-notes notes.md` добавляет примечания к выпуску в запрос обновления.
 
 | Платформа | Как обновляется |

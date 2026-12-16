@@ -54,7 +54,7 @@ Each subject records the departures of its own area ([by subject](#departures-by
 | A Swift module and a C ABI for iOS hosts | Classes Go registers, one cgo export the tool generates ([embedding](embedding.md)) | NSGo writes no C or Swift |
 | A runtime library loads an app's bundle | The framework, library or program is the app | Go apps are compiled with the engine |
 | The GPUI backend embeds apps in GPUI apps | Desktops embed with `nsgo.NewView` on their own backend | One backend per desktop to keep |
-| `nsh/updater` swaps in the next version itself from a signed `latest.json`, and only links on phones | Sparkle on macOS and WinSparkle on Windows from appcasts `nsgo build` signs, the same appcast on Linux and Android, the App Store on iOS ([updates](updates.md)) | Each platform's own updater and windows, as the user decided (2026-11-10) |
+| `nsh/updater` swaps in the next version itself from a signed `latest.json`, and only links on phones | A signed `nsgo-update.yaml` `nsgo build` writes, read through the app's mirrors on macOS, Windows, Linux and Android, which install its package themselves; the App Store on iOS ([updates](updates.md)) | NSGo first left updates to Sparkle and WinSparkle (2026-11-10), then replaced them with its own updater on every desktop, as NSH's is (decided by the user, 2026-12-15) |
 
 ### Consistency across platforms
 

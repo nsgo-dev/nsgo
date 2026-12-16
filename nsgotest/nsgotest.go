@@ -2335,7 +2335,7 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		}
 		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences, ReadsManifest: a.updater.ReadsManifest,
 			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,
-			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin}
+			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval, Origin: a.updater.Origin, Legacy: (*driver.UpdatePreference)(a.updater.Legacy)}
 		a.post(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return
 	}

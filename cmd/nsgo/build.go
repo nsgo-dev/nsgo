@@ -646,7 +646,7 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 	if err := matchMacLibraries(arm, x64); err != nil {
 		return err
 	}
-	// Moving the arm64 bundle keeps its framework links, executable modes and the signatures of what lipo leaves alone, such as Sparkle's.
+	// Moving the arm64 bundle keeps its framework links, executable modes and the signatures of what lipo leaves alone.
 	app := filepath.Join(dir, p.Name+".app")
 	if err := os.Rename(arm, app); err != nil {
 		return err
@@ -660,11 +660,6 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 			return err
 		}
 		return releaseMacStorePackage(ctx, p, app, dir, "universal")
-	}
-	if p.updates() {
-		if err := rewriteUniversalFeed(p, app); err != nil {
-			return err
-		}
 	}
 	if p.Sign.Identity != "" {
 		if err := signMacApp(ctx, p, app); err != nil {
@@ -688,7 +683,7 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 	return p.releaseInstaller("macos_universal", dmg)
 }
 
-// lipoMacBinaries replaces every executable or dylib that differs between the two architecture bundles with a universal binary. One that is the same in both, such as Sparkle's helpers or a library already universal, stays as it is, signature included, as lipo refuses to join two files of the same architectures. Resource files remain those from the arm64 bundle, which are identical inputs from buildMacApp.
+// lipoMacBinaries replaces every executable or dylib that differs between the two architecture bundles with a universal binary. One that is the same in both, such as a library already universal, stays as it is, signature included, as lipo refuses to join two files of the same architectures. Resource files remain those from the arm64 bundle, which are identical inputs from buildMacApp.
 func lipoMacBinaries(ctx context.Context, app, other string) error {
 	return filepath.WalkDir(app, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() {
@@ -713,21 +708,6 @@ func lipoMacBinaries(ctx context.Context, app, other string) error {
 		}
 		return run(ctx, "lipo", "-create", path, otherPath, "-output", path)
 	})
-}
-
-// rewriteUniversalFeed points the joined bundle's Sparkle feed, the arm64 build's, at macos_universal's appcast.
-func rewriteUniversalFeed(p *project, app string) error {
-	path := filepath.Join(app, "Contents", "Info.plist")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	for _, arch := range []string{"macos_arm64", "macos_x64"} {
-		if feed := p.appcastURL(arch); feed != "" {
-			data = bytes.ReplaceAll(data, []byte(feed), []byte(p.appcastURL("macos_universal")))
-		}
-	}
-	return os.WriteFile(path, data, 0o644)
 }
 
 // signUniversalAdHoc signs the joined bundle ad hoc again without sign.identity, as buildMacApp signed each architecture's, since lipo broke the signatures of what it joined.
@@ -1767,7 +1747,7 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := p.writeFileTypeIcons(resources); err != nil {
 		return "", err
 	}
-	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false) + "\n" + p.sparklePlist("macos_"+goArchName(arch))
+	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false)
 	if game := p.gamePlist(true, false); game != "" {
 		extra += "\n" + game
 	}
@@ -1787,9 +1767,6 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 		return "", err
 	}
 	if err := addMacStoreKit(ctx, p, app, arch); err != nil {
-		return "", err
-	}
-	if err := addSparkle(ctx, p, app); err != nil {
 		return "", err
 	}
 	if err := p.addCommands(ctx, "macos_"+goArchName(arch), filepath.Join(app, "Contents", "MacOS")); err != nil {
@@ -1821,7 +1798,7 @@ func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byt
 	return syso, err
 }
 
-// buildWindows writes <dir>/<name>.exe with the icon and version linked in, and the resources beside it with WinSparkle.dll where the app updates and the app's commands.
+// buildWindows writes <dir>/<name>.exe with the icon and version linked in, and the resources and the app's commands beside it.
 func buildWindows(ctx context.Context, p *project, dir, arch string) error {
 	syso, err := compileWindowsExe(ctx, p, dir, arch)
 	if err != nil {
@@ -1837,9 +1814,6 @@ func buildWindows(ctx context.Context, p *project, dir, arch string) error {
 	}
 	stage(ctx, "copying resources")
 	if err := copyResources(p, dir); err != nil {
-		return err
-	}
-	if err := addWinSparkle(ctx, p, dir, arch); err != nil {
 		return err
 	}
 	if err := addDesktopLibraries(ctx, p, dir, "windows", arch); err != nil {

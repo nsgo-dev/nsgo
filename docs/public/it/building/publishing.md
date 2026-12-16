@@ -51,14 +51,15 @@ Dopo il primo caricamento web, imposta il tipo di gioco su HTML su itch.io ([But
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Esegui `nsgo keygen` (o `nsgo keygen -hybrid` per una coppia post-quantistica ML-DSA-65 ed Ed25519). Fai commit della chiave pubblica come `updates.key`; tieni quella segreta in `NSGO_UPDATES_KEY` dove si compilano le release, come un secret della CI.
-2. Con `NSGO_UPDATES_KEY` ogni build diretta firma i suoi installer e scrive `appcast-<target>.xml`, un feed [Sparkle](https://sparkle-project.org). Scrive anche `nsgo-update.yaml`, un manifesto firmato dei pacchetti di tutte le destinazioni, che leggono Linux, Windows, macOS e Android. Caricali con gli installer. Sostituire un installer o un APK rimuove i vecchi feed e i relativi checksum per quella destinazione. I canali Windows condividono lo stesso installer, quindi usa una directory di output per ciascun canale.
+2. Con `NSGO_UPDATES_KEY` ogni build diretta firma i suoi installer e scrive `nsgo-update.yaml`, un manifesto firmato dei pacchetti di tutte le destinazioni, che leggono Linux, Windows, macOS e Android. Scrive anche `appcast-<target>.xml`, il feed con cui si aggiornano le copie compilate con NSGo 0.6; imposta `legacy_appcasts: false` quando i tuoi utenti sono passati alla nuova versione. Caricali con gli installer. Sostituire un installer o un APK rimuove i vecchi feed e i relativi checksum per quella destinazione. I canali Windows condividono lo stesso installer, quindi usa una directory di output per ciascun canale.
 3. `-release-notes notes.md` aggiunge note di rilascio alla richiesta di aggiornamento.
 
 | Piattaforma | Come si aggiorna |

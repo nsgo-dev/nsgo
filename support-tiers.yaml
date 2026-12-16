@@ -545,7 +545,7 @@ features:
       - .github/workflows/test.yml
       - .github/workflows/quality.yml
     ci_gate: Cross-vetted in check.yml and verified with nsgotest fakes and cryptographic/appcast unit tests in test.yml; live cloud/vendor sandbox flows never block core releases.
-    test_gate: Isolated per-app nsgotest fakes, server-side attestation/receipt verifiers (attest/appattest, gameservices/verify), and Sparkle/WinSparkle/appcast unit tests.
+    test_gate: Isolated per-app nsgotest fakes, server-side attestation/receipt verifiers (attest/appattest, gameservices/verify), and updater, release-manifest and legacy-appcast unit tests.
     perf_gate: Network and I/O bound services with no frame-budget impact.
     compat_gate: All packages are stable in api-stability.yaml; unsupported targets deterministically return ErrUnsupported.
     docs:

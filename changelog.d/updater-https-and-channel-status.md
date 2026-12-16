@@ -1,6 +1,6 @@
 ### Fixed
 
-- Clear stale `Available` version and `Notes` in `updater.Status` when switching release channels on macOS, Windows, Linux, and Android, and trigger a Sparkle background check on macOS when automatic checks are enabled (#3981).
+- Clear stale `Available` version and `Notes` in `updater.Status` when switching release channels on macOS, Windows, Linux, and Android (#3981).
 
 ### Security
 

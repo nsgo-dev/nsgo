@@ -13,33 +13,30 @@ type Config struct {
 	// App and ID are the app's name and identifier.
 	App, ID string
 	// Version is the running version as users see it, and Build the one
-	// an appcast item's sparkle:version is compared with: the build
-	// number, else Version.
+	// a release manifest's builds are compared with: the build number,
+	// else Version.
 	Version, Build string
-	// Feed is this target's appcast, and Key the public EdDSA key its
-	// downloads are signed with, in base64, which Sparkle and WinSparkle read.
-	Feed, Key string
-	// Manifest is the release manifest (nsgo-update.yaml) Linux, Windows, macOS and Android read (OwnUpdater on Windows, ReadsManifest on macOS) for the default stream and each release channel Feeds does not name, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, or several such keys separated by spaces, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
+	// Manifest is the release manifest (nsgo-update.yaml) Linux, Windows, macOS and Android read (ReadsManifest on macOS and Windows) for the default stream and each release channel Feeds does not name, ManifestKey nsgo.yaml's updates.key it must be signed with, as updatekey.ParsePublic reads it, or several such keys separated by spaces, Target the target whose packages it lists for this build, such as linux_x64, and Mirrors nsgo.yaml's updates.mirrors, the https URL prefixes put before the manifest's and packages' URLs and tried in order before their origin.
 	Manifest, ManifestKey, Target string
 	Mirrors                       []string
 	// Feeds maps a release channel to its own manifest's URL, and Channels a release channel to those whose releases it takes besides its own (updatemanifest.Channels), both from the app's runtime configuration (updater.Configure).
 	Feeds    map[string]string
 	Channels map[string][]string
-	// Automatic has the app check on its own: WinSparkle on its schedule,
-	// and nsgo.Run once a day as the app starts elsewhere. AutomaticDownloads, nsgo.yaml's updates.automatic_downloads, has a check in the background download what it finds and install it as the app quits, until the user chooses otherwise.
+	// Automatic has the app check on its own: nsgo.Run checks once a day
+	// as the app starts and as the user comes back to it. AutomaticDownloads, nsgo.yaml's updates.automatic_downloads, has a check in the background download what it finds and install it as the app quits, until the user chooses otherwise.
 	Automatic, AutomaticDownloads bool
 	// Interval is how long automatic checks leave between them, nsgo.yaml's updates.interval, 0 for a day.
 	Interval time.Duration
 	// Channel and Development distinguish intentionally disabled builds.
 	Channel     string
 	Development bool
-	// PageOnly means this installation cannot install the appcast package.
+	// PageOnly means this installation cannot install the release's package.
 	PageOnly bool
 	// Store is what installed the app and updates it in nsgo.yaml's
 	// place, as the backend finds as the app starts: Google Play or
 	// another store on Android, on Linux and Windows the package manager, sandbox or setup the
 	// update policy leaves the copy to (ResolveLinux, ResolveWindows), TestFlight on
-	// iOS. Store installs read no appcast; Google Play supports manual native checks.
+	// iOS. Store installs read no release manifest; Google Play supports manual native checks.
 	Store string
 	// Origin is what Linux and Windows found out about where the copy came from, and
 	// Action what the app's update policy chose for it (ResolveLinux, ResolveWindows).
@@ -50,9 +47,6 @@ type Config struct {
 	// channel.
 	Declined bool
 }
-
-// OwnUpdater reports whether Windows updates c's copy in Go from a release manifest, which nsgo build names in every direct build and the app's runtime configuration may name, rather than with WinSparkle from the appcast.
-func (c Config) OwnUpdater() bool { return c.Manifest != "" || len(c.Feeds) > 0 }
 
 // Decide keeps in as c's Origin and has decide, the app's update policy, choose its Action, taking the release's page for one the copy cannot take (driver.UpdateOrigin.Can), and turns it into c's Store, PageOnly or Declined.
 func (c Config) Decide(in driver.UpdateOrigin, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
@@ -71,12 +65,12 @@ func (c Config) Decide(in driver.UpdateOrigin, decide func(driver.UpdateOrigin) 
 	return c
 }
 
-// ReadsManifest reports whether a macOS build checks the release manifest and installs from it itself, rather than through Sparkle: a direct build whose manifest, or the runtime configuration's feeds, and key are named, never one built with nsgo_noupdates.
+// ReadsManifest reports whether a macOS or Windows build checks the release manifest and installs from it: one whose manifest, or the runtime configuration's feeds, are named, as nsgo build names them in every direct build, never a store build or one built with nsgo_noupdates. A build without the key to verify the manifest with fails its checks.
 func (c Config) ReadsManifest() bool {
-	return built && (c.Manifest != "" || len(c.Feeds) > 0) && c.ManifestKey != "" && c.Channel != "store"
+	return built && (c.Manifest != "" || len(c.Feeds) > 0) && c.Channel != "store"
 }
 
-// CurrentBuild is the running build an appcast's items and a manifest's releases are compared with: Build, else Version.
+// CurrentBuild is the running build a manifest's releases are compared with: Build, else Version.
 func (c Config) CurrentBuild() string {
 	if c.Build != "" {
 		return c.Build
@@ -85,7 +79,7 @@ func (c Config) CurrentBuild() string {
 }
 
 // Checks reports whether the app has anything to check, appStore for iOS,
-// which asks the App Store, and elsewhere its appcast or release manifest. It is constant false in a build of the none channel (built), where the callers' updaters and schedules compile away.
+// which asks the App Store, and elsewhere its release manifest. It is constant false in a build of the none channel (built), where the callers' updaters and schedules compile away.
 func (c Config) Checks(appStore bool) bool {
 	return built && c.checks(appStore)
 }
@@ -97,7 +91,7 @@ func (c Config) checks(appStore bool) bool {
 
 // PlayUpdates reports whether a manual check may enter Google's native update
 // flow. Play keeps its own automatic schedule; other stores and disabled or
-// development builds never enter this SDK or fall back to an appcast.
+// development builds never enter this SDK or fall back to a release manifest.
 func (c Config) PlayUpdates() bool {
 	return c.Store == "com.android.vending" && !c.Development && c.Channel != "none" && c.Channel != "steam"
 }
@@ -137,7 +131,7 @@ func (c Config) State(appStore bool) driver.UpdaterState {
 		managed = driver.UpdateManagedPage
 	case c.Channel == "store":
 		managed = driver.UpdateManagedChannel
-	case c.Feed == "" && c.Manifest == "", c.Declined:
+	case c.Manifest == "" && len(c.Feeds) == 0, c.Declined:
 		managed = driver.UpdateManagedChannel
 	case c.PageOnly:
 		managed = driver.UpdateManagedPage

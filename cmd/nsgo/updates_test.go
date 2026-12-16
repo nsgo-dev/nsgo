@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/xml"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
@@ -57,11 +57,11 @@ func TestUpdatesConfig(t *testing.T) {
 		}
 	}
 	p, _ := updatingProject(t, "")
-	if got := p.appcastURL("macos_arm64"); got != "https://github.com/example/hello/releases/latest/download/appcast-macos_arm64.xml" {
-		t.Errorf("appcast %s", got)
+	if got := p.feedBase(); got != "https://github.com/example/hello/releases/latest/download/" {
+		t.Errorf("feed %s", got)
 	}
-	if got := p.appcastURL("ios"); got != "" {
-		t.Errorf("iOS, which the App Store updates, reads appcast %s", got)
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "); strings.Contains(flags, "updateManifest") {
+		t.Errorf("iOS, which the App Store updates, reads the release manifest: %s", flags)
 	}
 	if got := p.downloadURL("hello-1.2.0-macos-arm64.dmg"); got != "https://github.com/example/hello/releases/download/v1.2.0/hello-1.2.0-macos-arm64.dmg" {
 		t.Errorf("download %s", got)
@@ -75,12 +75,12 @@ func TestUpdatesConfig(t *testing.T) {
 	}
 	universal := *p
 	universal.updateTarget = "macos_universal"
-	if flags := strings.Join(universal.updateLdflags([]string{"GOOS=darwin", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateTarget=macos_universal'") || !strings.Contains(flags, "appcast-macos_universal.xml") {
+	if flags := strings.Join(universal.updateLdflags([]string{"GOOS=darwin", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateTarget=macos_universal'") {
 		t.Errorf("a universal app's Intel flags %s", flags)
 	}
 	p, _ = updatingProject(t, ", feed: 'https://example.com/hello', automatic: false")
-	if got := p.appcastURL("windows_x64"); got != "https://example.com/hello/appcast-windows_x64.xml" {
-		t.Errorf("appcast under a feed of its own %s", got)
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=windows", "GOARCH=amd64"}), " "); !strings.Contains(flags, "updateManifest=https://example.com/hello/nsgo-update.yaml'") {
+		t.Errorf("manifest under a feed of its own %s", flags)
 	}
 	if got := p.releasePage(); got != "" {
 		t.Errorf("a feed of its own has the release page %s", got)
@@ -100,7 +100,7 @@ func TestUpdatesConfig(t *testing.T) {
 // and check.
 func TestUpdateChannels(t *testing.T) {
 	// A store's builds need no key: iOS asks the App Store, and the
-	// others carry no updater and read no appcast.
+	// others carry no updater and read no release manifest.
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: app\nid: dev.example.app\nversion: 1.2.0\nupdates: {channel: store}\n"})
 	p, err := load(dir)
@@ -114,11 +114,11 @@ func TestUpdateChannels(t *testing.T) {
 	if !strings.Contains(ios, "updateAutomatic=1") {
 		t.Errorf("a store's iOS flags %s do not check the App Store", ios)
 	}
-	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); strings.Contains(flags, "updateFeed") {
-		t.Errorf("a store's Linux flags %s name an appcast", flags)
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " "); strings.Contains(flags, "updateManifest") {
+		t.Errorf("a store's Linux flags %s name a release manifest", flags)
 	}
-	if p.sparklePlist("macos_arm64") != "" {
-		t.Error("a store's macOS app carries Sparkle")
+	if p.legacyAppcasts() {
+		t.Error("a store's release writes legacy appcasts")
 	}
 	if err := p.checkUpdateFeed("windows_x64"); err != nil {
 		t.Errorf("a store's build: %v", err)
@@ -134,7 +134,7 @@ func TestUpdateChannels(t *testing.T) {
 		t.Errorf("a direct Android app asks for %v, want the installer's permission", perms)
 	}
 	p.Updates.Channel = channelNone
-	if p.updatesOn() || !strings.Contains(strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "), "updateChannel=none") || p.sparklePlist("macos_arm64") != "" {
+	if p.updatesOn() || !strings.Contains(strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "), "updateChannel=none") || p.legacyAppcasts() {
 		t.Error("channel none checks for updates")
 	}
 	if slices.Contains(p.androidPermissions(), install) {
@@ -191,15 +191,18 @@ func TestUpdateBuildSettings(t *testing.T) {
 	p, key := updatingProject(t, ", automatic: false")
 	pub := key.Public().String()
 	flags := strings.Join(p.updateLdflags([]string{"GOOS=windows", "GOARCH=amd64"}), " ")
-	for _, want := range []string{"internal/backend.updateFeed=https://github.com/example/hello/releases/latest/download/appcast-windows_x64.xml'", "internal/backend.updateKey=" + pub} {
+	for _, want := range []string{"internal/backend.updateManifest=https://github.com/example/hello/releases/latest/download/nsgo-update.yaml'", "internal/backend.updateManifestKey=" + pub + "'"} {
 		if !strings.Contains(flags, want) {
 			t.Errorf("ldflags %s lack %s", flags, want)
 		}
 	}
+	if strings.Contains(flags, "updateFeed") || strings.Contains(flags, "updateKey=") {
+		t.Errorf("ldflags %s name an appcast", flags)
+	}
 	if strings.Contains(flags, "updateAutomatic") || strings.Contains(flags, "updateMirrors") {
 		t.Errorf("automatic: false and no mirrors set %s", flags)
 	}
-	// Linux and Android read the release manifest beside the appcasts, with the key, their target and the mirrors.
+	// The release manifest is read with the key, the build's target and the mirrors.
 	mirrored, mirroredKey := updatingProject(t, ", mirrors: ['https://m1.example/', 'https://m2.example/p/']")
 	for _, want := range []string{
 		"internal/backend.updateManifest=https://github.com/example/hello/releases/latest/download/nsgo-update.yaml'",
@@ -211,19 +214,12 @@ func TestUpdateBuildSettings(t *testing.T) {
 			t.Errorf("ldflags %s lack %s", flags, want)
 		}
 	}
-	if flags := strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "); strings.Contains(flags, "updateFeed") {
-		t.Errorf("iOS's flags %s name an appcast", flags)
-	}
-	plist := p.sparklePlist("macos_arm64")
-	for _, want := range []string{"<key>SUFeedURL</key><string>https://github.com/example/hello/releases/latest/download/appcast-macos_arm64.xml</string>",
-		"<key>SUPublicEDKey</key><string>" + pub + "</string>", "<key>SUEnableAutomaticChecks</key><false/>"} {
-		if !strings.Contains(plist, want) {
-			t.Errorf("Info.plist's %s lacks %s", plist, want)
-		}
+	if flags := strings.Join(p.updateLdflags([]string{"GOOS=ios", "GOARCH=arm64"}), " "); strings.Contains(flags, "updateManifest") {
+		t.Errorf("iOS's flags %s name a release manifest", flags)
 	}
 	// Development builds never update.
 	p.devClient = true
-	if p.updateLdflags(nil) != nil || p.sparklePlist("macos_arm64") != "" {
+	if p.updateLdflags(nil) != nil || p.legacyAppcasts() {
 		t.Error("a development build updates")
 	}
 }
@@ -252,8 +248,8 @@ func TestWriteAppcast(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The backends' reader takes it.
-	item, err := updates.ParseAppcast(data)
-	want := updates.Item{Version: "1.2.0", Build: "12", Link: "https://github.com/example/hello/releases/tag/v1.2.0", Download: "https://github.com/example/hello/releases/download/v1.2.0/hello-1.2.0-windows-x64-setup.exe", Size: int64(len("installer")), SHA256: "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c"}
+	item, err := parseAppcast(data)
+	want := legacyItem{Version: "1.2.0", Build: "12", Link: "https://github.com/example/hello/releases/tag/v1.2.0", Download: "https://github.com/example/hello/releases/download/v1.2.0/hello-1.2.0-windows-x64-setup.exe", Size: int64(len("installer")), SHA256: "9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c"}
 	if err != nil || item.Version != want.Version || item.Build != want.Build || item.Link != want.Link || item.Download != want.Download || item.Size != want.Size || item.SHA256 != want.SHA256 || item.Signature == "" {
 		t.Fatalf("ParseAppcast = %+v, %v; want %+v", item, err, want)
 	}
@@ -310,7 +306,7 @@ func TestWriteAppcastReleaseNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Sparkle and WinSparkle read the description as HTML, which leaves the notes' raw HTML out.
+	// Earlier versions read the description as HTML, which leaves the notes' raw HTML out.
 	var feed struct {
 		Description string `xml:"channel>item>description"`
 	}
@@ -321,7 +317,7 @@ func TestWriteAppcastReleaseNotes(t *testing.T) {
 	if feed.Description != want {
 		t.Errorf("description %q, want %q", feed.Description, want)
 	}
-	item, err := updates.ParseAppcast(data)
+	item, err := parseAppcast(data)
 	if err != nil || item.Notes != "Faster sync, and:\n• A dark theme\n• No more ]]> in feeds" {
 		t.Errorf("ParseAppcast's notes %q, %v", item.Notes, err)
 	}
@@ -334,9 +330,6 @@ func TestWriteAppcastReleaseNotes(t *testing.T) {
 func TestUpdateAutomaticDownloadsDefault(t *testing.T) {
 	for _, automatic := range []string{"false", "true"} {
 		p, _ := updatingProject(t, ", automatic_downloads: "+automatic)
-		if plist := p.sparklePlist("macos_arm64"); !strings.Contains(plist, "<key>SUAutomaticallyUpdate</key><"+automatic+"/>") {
-			t.Fatalf("automatic_downloads=%s: %s", automatic, plist)
-		}
 		flags := strings.Join(p.updateLdflags([]string{"GOOS=linux", "GOARCH=amd64"}), " ")
 		if got := strings.Contains(flags, "updateAutomaticDownloads=1"); got != (automatic == "true") {
 			t.Errorf("automatic_downloads=%s: Linux flags %s", automatic, flags)
@@ -370,7 +363,7 @@ func TestWriteLinuxAppcastListsAllPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, err := updates.ParseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
+	items, err := parseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +378,7 @@ func TestWriteLinuxAppcastListsAllPackages(t *testing.T) {
 		t.Fatalf("released control checksum = %q, %v", data, err)
 	}
 	// First item stays .deb for backwards compatibility with older Linux builds.
-	first, err := updates.ParseAppcast(data)
+	first, err := parseAppcast(data)
 	if err != nil || first != items[0] || !strings.HasSuffix(first.Download, ".deb") {
 		t.Fatalf("ParseAppcast = %+v, %v; want .deb first", first, err)
 	}
@@ -510,7 +503,7 @@ func TestRebuildUpdateFeeds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			items, err := updates.ParseAppcastItems(data, driver.UpdateRequest{Channel: p.releaseChannel}, time.Now())
+			items, err := parseAppcastItems(data, driver.UpdateRequest{Channel: p.releaseChannel}, time.Now())
 			if err != nil || len(items) != 1 {
 				t.Fatalf("retry: %v, %v", items, err)
 			}
@@ -543,5 +536,45 @@ func TestRebuildUpdateFailure(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.releaseDir(), feed)); !os.IsNotExist(err) {
 		t.Errorf("stale feed after partial rebuild: %v", err)
+	}
+}
+
+// The legacy appcasts are on by default and read as v0.6 reads them; updates.legacy_appcasts: false writes none, removes an earlier build's, and preflight checks the release manifest alone.
+func TestLegacyAppcasts(t *testing.T) {
+	p := stagedUpdate(t, "macos_universal", "", "hello-1.2.0-macos-universal.dmg")
+	data, err := os.ReadFile(filepath.Join(p.releaseDir(), "appcast-macos_universal.xml"))
+	if err != nil {
+		t.Fatalf("no appcast by default: %v", err)
+	}
+	if item, err := parseAppcast(data); err != nil || item.Version != "1.2.0" || item.Download != "https://example.com/downloads/hello-1.2.0-macos-universal.dmg" || item.Signature == "" {
+		t.Errorf("v0.6 reads the appcast as %+v, %v", item, err)
+	}
+
+	p, key := updatingProject(t, ", feed: https://example.com/downloads/, legacy_appcasts: false")
+	if p.legacyAppcasts() || !p.updates() {
+		t.Fatal("legacy_appcasts: false still writes appcasts")
+	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	writeFiles(t, p.releaseDir(), map[string]string{"appcast-macos_universal.xml": "<rss/>", "appcast-macos_universal.xml.sha256": "stale"})
+	dmg := stagePackages(t, map[string]string{"hello-1.2.0-macos-universal.dmg": "installer"})
+	releaseUpdate(t, p, "macos_universal", dmg...)
+	t.Setenv("NSGO_UPDATES_KEY", "")
+	for _, name := range []string{"appcast-macos_universal.xml", "appcast-macos_universal.xml.sha256"} {
+		if _, err := os.Stat(filepath.Join(p.releaseDir(), name)); !os.IsNotExist(err) {
+			t.Errorf("%s left in the release: %v", name, err)
+		}
+	}
+	if f := readReleaseManifest(t, p); len(f.Targets["macos_universal"]) != 1 {
+		t.Errorf("the manifest lists %+v", f.Targets)
+	}
+	var out bytes.Buffer
+	if err := preflightUpdates([]string{"-target", "macos_universal", p.Dir}, &out); err != nil {
+		t.Errorf("preflight without legacy appcasts: %v, %s", err, out.String())
+	}
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: app\nid: dev.example.app\nupdates: {legacy_appcasts: false}\n"})
+	if _, err := load(dir); err == nil || !strings.Contains(err.Error(), "key holds no public key") {
+		t.Errorf("legacy_appcasts without a key: %v", err)
 	}
 }

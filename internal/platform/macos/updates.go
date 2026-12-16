@@ -11,21 +11,21 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-const sparkleEnabled = true
+const updatesEnabled = true
 
-var sparkleConfig updates.Config
-var sparkleFailure string
-var sparkleDelegate objc.ID
-var sparkleFound, sparkleNotes string
+// updateConfig is how the app updates, which startUpdater keeps.
+var updateConfig updates.Config
 
-// ownUpdates is set when the app checks the release manifest and installs from it itself (updates.Config.ReadsManifest) rather than through Sparkle, which it then never loads; checkUpdates runs its check from the default menu, and updateStaged hands a staged update on to be applied as the app exits.
+// legacyPreferences are the choices Sparkle, which direct builds before NSGo's own updater updated with, kept in the app's user defaults, which package updater moves into its own partition once.
+var legacyPreferences *driver.UpdatePreference
+
+// ownUpdates is set when the app checks the release manifest and installs from it itself (updates.Config.ReadsManifest), as every direct build nsgo build makes does; checkUpdates runs its check from the default menu, and updateStaged hands a staged update on to be applied as the app exits.
 var (
 	ownUpdates   bool
 	checkUpdates func()
@@ -35,90 +35,68 @@ var (
 // stageTimeout bounds staging an update: attaching its disk image, copying and verifying the app.
 const stageTimeout = 10 * time.Minute
 
-// channelDefault is the user defaults key that keeps the release channel the user chose, which Sparkle's delegate allows besides the default stream.
-const channelDefault = "NSGoReleaseChannel"
-
 // ResolveUpdates finds out, once as the app starts, where the running copy came from, its app bundle, and, for a direct build that reads the release manifest, how it updates, which decide, the app's update policy, chooses (updates.ResolveMac).
 func ResolveUpdates(c updates.Config, decide func(driver.UpdateOrigin) driver.UpdateAction) updates.Config {
 	exe, _ := os.Executable()
 	return updates.ResolveMac(c, exe, decide)
 }
 
-// sparkleChannel reads the release channel the user chose, "" for the default stream.
-func sparkleChannel() string {
-	defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-	return apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString(channelDefault)))
-}
-
-// startUpdater starts the app's updater before the engine's first view: for a build that reads the release manifest the HTTP client its checks and downloads use, else Sparkle.
+// startUpdater prepares the app's updater before the engine's first view: for a build that reads the release manifest the HTTP client its checks and downloads use, and the choices Sparkle kept for the build it replaced.
 func startUpdater(opts Options) {
 	c := opts.Updates
-	sparkleConfig = c
-	sparkleFailure = ""
-	sparkleFound, sparkleNotes = "", ""
+	updateConfig, legacyPreferences = c, nil
 	ownUpdates, checkUpdates, updateStaged = c.ReadsManifest(), opts.CheckForUpdates, opts.UpdateStaged
-	if ownUpdates {
-		if c.Checks(false) {
-			apple.EnableHTTPToFile()
-			updatedownload.Enable()
+	if !ownUpdates {
+		return
+	}
+	legacyPreferences = readLegacyPreferences(objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults")))
+	if c.Checks(false) {
+		apple.EnableHTTPToFile()
+		updatedownload.Enable()
+	}
+}
+
+// The user defaults keys Sparkle kept the user's choices under, and NSGo the release channel beside them.
+const (
+	sparkleAutomaticChecks    = "SUEnableAutomaticChecks"
+	sparkleAutomaticDownloads = "SUAutomaticallyUpdate"
+	sparkleChannel            = "NSGoReleaseChannel"
+)
+
+// readLegacyPreferences reads the choices Sparkle kept in defaults, an NSUserDefaults: whether it checks on its own and downloads what it finds, and the release channel NSGo kept beside them. It is nil when defaults holds none of them. Info.plist's defaults, which the build set, are no choice of the user's and are not read.
+func readLegacyPreferences(defaults objc.ID) *driver.UpdatePreference {
+	if defaults == 0 {
+		return nil
+	}
+	has := func(key string) bool { return defaults.Send(sel("objectForKey:"), apple.NSString(key)) != 0 }
+	flag := func(key string) *bool {
+		if !has(key) {
+			return nil
 		}
-		return
+		on := objc.Send[bool](defaults, sel("boolForKey:"), apple.NSString(key))
+		return &on
 	}
-	startSparkle(c)
+	var p driver.UpdatePreference
+	p.AutomaticChecks, p.AutomaticDownloads = flag(sparkleAutomaticChecks), flag(sparkleAutomaticDownloads)
+	if has(sparkleChannel) {
+		name := apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString(sparkleChannel)))
+		p.Channel = &name
+	}
+	if p.AutomaticChecks == nil && p.AutomaticDownloads == nil && p.Channel == nil {
+		return nil
+	}
+	return &p
 }
 
-// startSparkle starts Sparkle, for a direct build that reads no release manifest.
-func startSparkle(c updates.Config) {
-	if !c.Checks(false) {
-		return
-	}
-	main := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
-	path := apple.GoString(main.Send(sel("privateFrameworksPath"))) + "/Sparkle.framework"
-	framework := objc.ID(apple.Class("NSBundle")).Send(sel("bundleWithPath:"), apple.NSString(path))
-	controller := objc.Class(0)
-	if framework != 0 && objc.Send[bool](framework, sel("load")) {
-		controller = apple.Class("SPUStandardUpdaterController")
-	}
-	if controller == 0 {
-		sparkleFailure = "updates: this direct build's Sparkle.framework could not be loaded"
-		logging.Errorf("nsgo: %s: %s", sparkleFailure, path)
-		return
-	}
-	cls := register("NsgoUpdaterDelegate", apple.Class("NSObject"), []*objc.Protocol{objc.GetProtocol("SPUUpdaterDelegate")}, []objc.MethodDef{
-		{Cmd: sel("updater:didFindValidUpdate:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, item objc.ID) {
-			sparkleFound = apple.GoString(item.Send(sel("displayVersionString")))
-			sparkleNotes = updates.NotesText(apple.GoString(item.Send(sel("itemDescription"))))
-			reportSparkle()
-		}},
-		{Cmd: sel("updaterDidNotFindUpdate:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { sparkleFound, sparkleNotes = "", ""; reportSparkle() }},
-		{Cmd: sel("updater:didAbortWithError:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID) { apple.OnMain(reportSparkle) }},
-		{Cmd: sel("updaterSettingsChanged:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { apple.OnMain(reportSparkle) }},
-		{Cmd: sel("allowedChannelsForUpdater:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) objc.ID {
-			set := objc.ID(apple.Class("NSSet"))
-			if channel := sparkleChannel(); channel != "" {
-				return set.Send(sel("setWithObject:"), apple.NSString(channel))
-			}
-			return set.Send(sel("set"))
-		}},
-	})
-	sparkleDelegate = objc.ID(cls).Send(selAlloc).Send(sel("init"))
-	sparkle = objc.ID(controller).Send(selAlloc).Send(sel("initWithStartingUpdater:updaterDelegate:userDriverDelegate:"), true, sparkleDelegate, objc.ID(0))
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	center.Send(sel("addObserver:selector:name:object:"), sparkleDelegate, sel("updaterSettingsChanged:"), apple.NSString("NSUserDefaultsDidChangeNotification"), objc.ID(0))
-}
-
-// updatesMenu reports whether the default menu offers Check for Updates…: where Sparkle runs, or the app checks the release manifest itself and gave the check to run.
+// updatesMenu reports whether the default menu offers Check for Updates…: where the app checks the release manifest itself and gave the check to run.
 func updatesMenu() bool {
-	return sparkle != 0 || ownUpdates && checkUpdates != nil && sparkleConfig.Checks(false)
+	return ownUpdates && checkUpdates != nil && updateConfig.Checks(false)
 }
 
 var updatesTarget objc.ID
 
-// updatesMenuTarget is what Check for Updates… sends checkForUpdates: to: Sparkle's controller, or an object of NSGo's that runs the app's check.
+// updatesMenuTarget is what Check for Updates… sends checkForUpdates: to: an object of NSGo's that runs the app's check.
 func updatesMenuTarget() objc.ID {
-	if sparkle != 0 {
-		return sparkle
-	}
 	if updatesTarget == 0 {
 		cls := register("NsgoUpdatesMenuTarget", apple.Class("NSObject"), nil, []objc.MethodDef{
 			{Cmd: sel("checkForUpdates:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
@@ -132,97 +110,35 @@ func updatesMenuTarget() objc.ID {
 	return updatesTarget
 }
 
-func sparkleStatus() driver.UpdaterState {
-	appStore := sparkleConfig.Channel == "store"
-	state := sparkleConfig.State(appStore)
-	if appStore {
-		return state
+// updaterStatus is the updater's state as the app starts; package updater keeps the preferences and the schedule, as on Linux.
+func updaterStatus() driver.UpdaterState {
+	appStore := updateConfig.Channel == "store"
+	state := updateConfig.State(appStore)
+	if !appStore && ownUpdates {
+		state.ReadsManifest, state.Legacy = true, legacyPreferences
 	}
-	if ownUpdates {
-		// package updater keeps the preferences and the schedule, as on Linux.
-		state.ReadsManifest = true
-		return state
-	}
-	state.NativePreferences = true
-	if sparkleFailure != "" {
-		state.Managed = driver.UpdateManagedUnavailable
-	}
-	if sparkle == 0 {
-		return state
-	}
-	updater := sparkle.Send(sel("updater"))
-	state.AutomaticChecks = objc.Send[bool](updater, sel("automaticallyChecksForUpdates"))
-	state.AutomaticDownloads = objc.Send[bool](updater, sel("automaticallyDownloadsUpdates"))
-	state.Channel = sparkleChannel()
-	if date := updater.Send(sel("lastUpdateCheckDate")); date != 0 {
-		state.LastCheck = time.UnixMilli(int64(objc.Send[float64](date, sel("timeIntervalSince1970")) * 1000))
-	}
-	state.Available, state.Notes = sparkleFound, sparkleNotes
 	return state
 }
 
-func reportSparkle() {
-	state := sparkleStatus()
-	for surface := range surfaces {
-		if surface.engine != nil {
-			surface.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
-		}
-	}
-}
+// setUpdatePreference does nothing: package updater keeps the preferences.
+func (s *surface) setUpdatePreference(*driver.UpdatePreference) {}
 
-func (s *surface) setUpdatePreference(p *driver.UpdatePreference) {
-	if sparkle == 0 {
+// checkForUpdates answers a check: the Mac App Store's for a store build, else the release manifest's, read off the main thread, choosing the disk image or zip the update policy has the copy install.
+func (s *surface) checkForUpdates(_ bool, id uint32, r driver.UpdateRequest) {
+	c := updateConfig
+	if c.Channel == "store" {
+		apple.CheckAppStore(c, true, id, s.engine.Dispatch)
 		return
 	}
-	updater := sparkle.Send(sel("updater"))
-	if p.AutomaticChecks != nil {
-		updater.Send(sel("setAutomaticallyChecksForUpdates:"), *p.AutomaticChecks)
-	}
-	if p.AutomaticDownloads != nil {
-		updater.Send(sel("setAutomaticallyDownloadsUpdates:"), *p.AutomaticDownloads)
-	}
-	channelChanged := false
-	if p.Channel != nil && *p.Channel != sparkleChannel() {
-		channelChanged = true
-		sparkleFound, sparkleNotes = "", ""
-		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-		if *p.Channel == "" {
-			defaults.Send(sel("removeObjectForKey:"), apple.NSString(channelDefault))
-		} else {
-			defaults.Send(sel("setObject:forKey:"), apple.NSString(*p.Channel), apple.NSString(channelDefault))
-		}
-	}
-	reportSparkle()
-	if channelChanged && objc.Send[bool](updater, sel("automaticallyChecksForUpdates")) {
-		updater.Send(sel("checkForUpdatesInBackground"))
-	}
-}
-
-// checkForUpdates answers a check: the Mac App Store's for a store build, the release manifest's, read off the main thread, for one that reads it, choosing the disk image or zip the update policy has the copy install, else Sparkle's, which shows what it finds itself.
-func (s *surface) checkForUpdates(background bool, id uint32, r driver.UpdateRequest) {
-	if sparkleConfig.Channel == "store" {
-		apple.CheckAppStore(sparkleConfig, true, id, s.engine.Dispatch)
+	if !ownUpdates {
+		state := c.State(false)
+		u := driver.Update{App: c.App, Current: c.Version, Managed: state.Managed, Store: state.Store}
+		s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Count: id, Data: &u})
 		return
 	}
-	if ownUpdates {
-		c := sparkleConfig
-		updates.Answer(id, func(ctx context.Context) driver.Update {
-			return updatefeed.Find(ctx, c, r, updatefeed.Mac(c))
-		}, s.engine.Dispatch)
-		return
-	}
-	state := sparkleStatus()
-	update := driver.Update{App: sparkleConfig.App, Current: sparkleConfig.Version, Managed: state.Managed, Store: state.Store, Err: sparkleFailure}
-	ev := driver.Event{Kind: driver.EventUpdate, Count: id, Data: &update}
-	if sparkle != 0 {
-		ev.Finished = true
-		if background {
-			sparkle.Send(sel("updater")).Send(sel("checkForUpdatesInBackground"))
-		} else {
-			sparkle.Send(sel("checkForUpdates:"), objc.ID(0))
-		}
-	}
-	s.engine.Dispatch(ev)
+	updates.Answer(id, func(ctx context.Context) driver.Update {
+		return updatefeed.Find(ctx, c, r, updatefeed.Mac(c))
+	}, s.engine.Dispatch)
 }
 
 // installPackage stages the update in the verified package at path off the main thread (installUpdate) and answers request id once it is staged, to be applied as the app exits.
@@ -231,7 +147,7 @@ func (s *surface) installPackage(id uint32, path string) {
 		s.engine.Dispatch(driver.NoPackageInstaller(id))
 		return
 	}
-	dispatch, c, staged := s.engine.Dispatch, sparkleConfig, updateStaged
+	dispatch, c, staged := s.engine.Dispatch, updateConfig, updateStaged
 	go func() {
 		err := installUpdate(c, path, staged)
 		ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: err == nil}

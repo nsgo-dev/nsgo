@@ -23,7 +23,6 @@ Every current departure from `CGO_ENABLED=0` pure Go is explicitly scoped, docum
 | Prebuilt Android Java runtime | `internal/platform/android/runtime/{classes.dex,classes.jar}` | Android views, IME, WebView, ExoPlayer, and OpenGL ES run in the Android Java host process over pipes. | Rebuilt via `internal/platform/android/runtime/build.sh` and `android-runtime.yml` on `main`; PRs edit Java source only. |
 | Prebuilt `libghostty-vt` | `base/terminal/internal/library/lib/`, `tools/libghostty` | Ghostty's VT emulator is written in Zig; users do not install Zig or Android NDK. | Rebuilt from a pinned Ghostty commit and SHA-256-verified Zig/NDK archives via `go run ./tools/libghostty`; linked only when an app imports `base/terminal`. |
 | Android arm64 `internal/purego` subset | `internal/purego/` | Upstream `ebitengine/purego` v0.11.3 still requires cgo on Android (`ebitengine/purego#572`). | Vendored Apache-2.0 subset importing bionic `libdl.so`/`libc.so` with `CGO_ENABLED=0` (Android API 29+); scoped to `base/terminal/internal/vt`. |
-| Cached third-party desktop updaters | Sparkle (macOS), WinSparkle (Windows) ([tool](tool.md)) | Upstream native updater frameworks (WinSparkle builds with Visual C++ only). | Downloaded on demand into user cache with pinned SHA-256 verification only for direct desktop apps with updates enabled. |
 
 ## Measurement-driven exception gate
 

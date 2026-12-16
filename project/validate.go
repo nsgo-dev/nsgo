@@ -1319,7 +1319,7 @@ func (c *Config) validateUpdates() error {
 		}
 	}
 	if u.Key == "" {
-		if u.Channel == "" && (u.Feed != "" || len(u.Mirrors) > 0 || u.Automatic != nil || u.AutomaticDownloads || u.Interval != "") {
+		if u.Channel == "" && (u.Feed != "" || len(u.Mirrors) > 0 || u.Automatic != nil || u.AutomaticDownloads || u.Interval != "" || u.LegacyAppcasts != nil) {
 			return errors.New("updates: key holds no public key; make one with nsgo keygen, or set channel to store")
 		}
 		return nil

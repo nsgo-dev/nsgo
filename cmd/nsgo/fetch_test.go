@@ -18,9 +18,8 @@ func TestFetchPackagingPins(t *testing.T) {
 	}{
 		{"linux_x64", []pinned{appImageRuntimes["amd64"]}},
 		{"linux", []pinned{appImageRuntimes["arm64"], appImageRuntimes["amd64"]}},
-		{"macos_universal,macos_arm64", []pinned{sparkleRelease}},
-		{"windows", []pinned{winSparkleRelease}},
-		{"web,ios,tui_linux_x64", nil},
+		// macOS and Windows packages fetch nothing.
+		{"macos_universal,macos_arm64,windows,web,ios,tui_linux_x64", nil},
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestCLIProcess$", "--", "fetch", "-target", tc.target)

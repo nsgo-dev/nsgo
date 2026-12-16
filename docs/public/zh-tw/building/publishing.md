@@ -51,15 +51,16 @@ nsgo publish itch -target web,macos_arm64
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # nsgo keygen 列印的公鑰
   # channel: store                    # direct、store、steam 或 none；有 key 時預設 direct，沒有時為 none
-  # feed: https://example.com/hello/  # appcast 和安裝程式所在的地址；預設為 GitHub 上最新的 Release
+  # feed: https://example.com/hello/  # 發布清單和安裝程式所在的地址；預設為 GitHub 上最新的 Release
   # mirrors: [https://mirror.example/]  # 在 Linux、Windows、macOS 和 Android 上先於更新來源嘗試
   # automatic: false                  # 只在要求時檢查；預設為 true
   # automatic_downloads: true          # 自動下載更新；預設為 false
   # interval: 6h                      # 自動檢查的間隔，至少一小時；預設為一天
+  # legacy_appcasts: false            # 不再寫出 NSGo 0.6 建置的應用程式更新所用的 appcast；預設為 true
 ```
 
 1. 執行 `nsgo keygen`（要抗量子的 ML-DSA-65 與 Ed25519 混合金鑰對，執行 `nsgo keygen -hybrid`）。把公鑰作為 `updates.key` 提交；私鑰放在建置發佈的地方的 `NSGO_UPDATES_KEY` 中，比如 CI 的機密。
-2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `appcast-<target>.xml`，這是 [Sparkle](https://sparkle-project.org) 格式的更新源。建置還會寫出 `nsgo-update.yaml`：一份整體簽署、列出所有目標安裝套件的清單，供 Linux、Windows、macOS 和 Android 讀取。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
+2. 提供 `NSGO_UPDATES_KEY` 後，直接分發的建置會為安裝程式簽署，並寫出 `nsgo-update.yaml`：一份整體簽署、列出所有目標安裝套件的清單，供 Linux、Windows、macOS 和 Android 讀取。建置還會寫出 `appcast-<target>.xml`，以 NSGo 0.6 建置的副本靠它更新；使用者都升級後，可設 `legacy_appcasts: false` 停止寫出。請把它們和安裝程式一起上傳。替換安裝程式或 APK 時會移除該目標的舊更新清單及其校驗檔。Windows 各版本流共用同名安裝程式，請使用不同的輸出目錄分別建置。
 3. `-release-notes notes.md` 在更新提示中加入更新說明。
 
 | 平台 | 更新方式 |

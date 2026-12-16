@@ -9,9 +9,6 @@ import (
 
 var winUpdateConfig updates.Config
 
-func startUpdates(updates.Config, *window, func() string)    {}
-func stopUpdates()                                           {}
-func answerUpdateQuit(*window, *driver.MountItem) bool       { return false }
 func prepareUpdates(c updates.Config, _ uintptr)             { winUpdateConfig = c }
 func updaterStatus() driver.UpdaterState                     { return winUpdateConfig.State(false) }
 func (*window) setUpdatePreference(*driver.UpdatePreference) {}

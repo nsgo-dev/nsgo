@@ -14,7 +14,7 @@ const (
 	UpdateManagedStore
 )
 
-// UpdaterState is the updater's latest snapshot. NativePreferences means the platform updater owns persistence and the schedule; otherwise package updater does. Channel is the release channel the user opted into, "" for the default stream, where the platform updater keeps it (Sparkle and WinSparkle). CheckInterval is how long the app's own scheduler leaves between background checks, 0 for a day.
+// UpdaterState is the updater's latest snapshot. NativePreferences means the platform updater owns persistence and the schedule, as a browser's or a mini program's host does; otherwise package updater does. Channel is the release channel the user opted into, "" for the default stream, where the platform updater keeps it. CheckInterval is how long the app's own scheduler leaves between background checks, 0 for a day.
 type UpdaterState struct {
 	Managed           UpdateManaged
 	Store             string
@@ -27,6 +27,8 @@ type UpdaterState struct {
 	LastCheck                           time.Time
 	CheckInterval                       time.Duration
 	Origin                              UpdateOrigin
+	// Legacy are the choices the updater of the app's earlier builds kept, Sparkle on macOS and WinSparkle on Windows, which package updater moves into its own partition once; nil for none.
+	Legacy *UpdatePreference
 	// Mirrors are the https URL prefixes nsgo.yaml's updates.mirrors lists, which a check reads the manifest and its packages through before their origin unless the app replaced them (updater.SetMirrors).
 	Mirrors []string
 }

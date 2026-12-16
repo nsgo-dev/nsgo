@@ -1,12 +1,11 @@
 //go:build !nsgo_noupdates
 
-// Package updates holds how the app updates (Config) and finds a newer version of the app in the App Store on iOS and the Mac App Store, and in the appcast, the RSS feed in Sparkle's format that nsgo build writes, for the status of WinSparkle, which installs from it on Windows; macOS hands the same appcast to Sparkle. Linux and Android read the release manifest instead (package updatefeed).
+// Package updates holds how the app updates (Config), finds out where the running copy came from and installs packages on each desktop, and finds a newer version of the app in the App Store on iOS and the Mac App Store. Direct builds read the release manifest (package updatefeed).
 package updates
 
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/url"
@@ -30,36 +29,6 @@ func Answer(id uint32, find func(context.Context) driver.Update, dispatch func(d
 		u := find(ctx)
 		dispatch(driver.Event{Kind: driver.EventUpdate, Count: id, Data: &u})
 	}()
-}
-
-// ChannelFeed is release channel name's appcast beside feed, for an updater that reads no sparkle:channel and so a feed of each channel's own (WinSparkle): appcast-windows_x64.xml's beta channel is appcast-windows_x64-beta.xml. The default stream, "", reads feed itself.
-func ChannelFeed(feed, name string) string {
-	u, err := url.Parse(feed)
-	if name == "" || err != nil {
-		return feed
-	}
-	u.Path = strings.TrimSuffix(u.Path, ".xml") + "-" + name + ".xml"
-	u.RawPath = ""
-	return u.String()
-}
-
-// Find reads c's appcast, which WinSparkle installs from, and answers with the newest release r allows (ParseAppcastItems) when that is newer than the running build, for the updater's status; an appcast none of whose releases r allows, such as one whose only release is on another channel or still rolling out to other groups, has none newer, as Sparkle answers. Linux and Android read the release manifest instead (package updatefeed).
-func Find(ctx context.Context, c Config, r driver.UpdateRequest) driver.Update {
-	u := c.Reply(false)
-	if !c.Checks(false) {
-		return u
-	}
-	body, err := get(ctx, c.Feed)
-	if err == nil {
-		var items []Item
-		if items, err = ParseAppcastItems(body, r, time.Now()); err == nil && len(items) > 0 && Newer(items[0].Build, c.CurrentBuild()) {
-			u.Version, u.URL, u.Notes = items[0].Version, items[0].Link, items[0].Notes
-		}
-	}
-	if err != nil {
-		u.Err = err.Error()
-	}
-	return u
 }
 
 // FindInAppStore asks the App Store of country, an ISO 3166 code or ""
@@ -162,93 +131,6 @@ func get(ctx context.Context, rawURL string) ([]byte, error) {
 	return resp.Body, nil
 }
 
-// Item is a release an appcast lists.
-type Item struct {
-	// Version is what users see (sparkle:shortVersionString, else
-	// sparkle:version) and Build what is compared (sparkle:version).
-	Version, Build string
-	// Link is the release's page, else its download.
-	Link string
-	// Notes are the release's notes as plain text, "" without any.
-	Notes string
-	// Download and its integrity metadata name the package itself.
-	Download, Signature, SHA256 string
-	Size                        int64
-}
-
-// ParseAppcast reads an appcast's newest release on the default stream: its first item of the highest build that names one and a page or download.
-func ParseAppcast(data []byte) (Item, error) {
-	items, err := ParseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
-	if err != nil {
-		return Item{}, err
-	}
-	if len(items) == 0 {
-		return Item{}, errors.New("updates: the appcast lists no release on the default stream")
-	}
-	return items[0], nil
-}
-
-// RolloutGroups is how many groups phased rollouts split installations into, as Sparkle's: an installation's group is its rollout ID modulo RolloutGroups.
-const RolloutGroups = 7
-
-// ParseAppcastItems reads all items of the newest release r allows at now: every item of the highest build that names a build and a page or download, in feed order. Linux appcasts list one item per package format for the same build. As Sparkle does, an item whose sparkle:channel is not r's is skipped, and, for a phased check, so is one whose sparkle:phasedRolloutInterval has not reached r's group: group g takes it g intervals after its pubDate. It returns no items and no error when it skipped every release for r, and an error when the appcast lists none at all.
-func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]Item, error) {
-	var feed struct {
-		Items []struct {
-			appcast.Item
-			Enclosure appcast.Enclosure `xml:"enclosure"`
-		} `xml:"channel>item"`
-	}
-	if err := xml.Unmarshal(data, &feed); err != nil {
-		return nil, fmt.Errorf("updates: the appcast: %w", err)
-	}
-	var newest []Item
-	withheld := false
-	for _, it := range feed.Items {
-		item := Item{
-			Build:    first(it.Version, it.Enclosure.Version),
-			Download: webURL(it.Enclosure.URL), Signature: strings.TrimSpace(it.Enclosure.Signature),
-			SHA256: strings.TrimSpace(it.Enclosure.SHA256), Size: it.Enclosure.Length,
-		}
-		item.Version = first(it.ShortVersion, it.Enclosure.ShortVersion, item.Build)
-		item.Link = first(webURL(it.Link), webURL(it.Enclosure.URL))
-		item.Notes = NotesText(it.Description)
-		if item.Build == "" || item.Link == "" {
-			continue
-		}
-		if channel := strings.TrimSpace(it.Channel); channel != "" && channel != r.Channel {
-			withheld = true
-			continue
-		}
-		if r.Phased && !rolledOut(it.PubDate, it.Rollout, r.RolloutID, now) {
-			withheld = true
-			continue
-		}
-		if len(newest) == 0 || Newer(item.Build, newest[0].Build) {
-			newest = []Item{item}
-		} else if appcast.Compare(item.Build, newest[0].Build) == 0 {
-			newest = append(newest, item)
-		}
-	}
-	if len(newest) == 0 && !withheld {
-		return nil, errors.New("updates: the appcast lists no release")
-	}
-	return newest, nil
-}
-
-// rolledOut reports whether a phased rollout released on date, an RFC 822 time, every interval seconds a group, has reached the group of the installation id identifies by now. An item without a valid interval or date is released to every group, as Sparkle's.
-func rolledOut(date, interval string, id uint32, now time.Time) bool {
-	seconds, ok := appcast.RolloutSeconds(interval)
-	if !ok {
-		return true
-	}
-	released, ok := appcast.PubDate(date)
-	if !ok {
-		return true
-	}
-	return now.Sub(released).Seconds() >= float64(id%RolloutGroups)*float64(seconds)
-}
-
 // webURL returns link as a browser or a store opens it when it is an https
 // URL with a host, else "".
 func webURL(link string) string {
@@ -257,16 +139,6 @@ func webURL(link string) string {
 		return ""
 	}
 	return u.String()
-}
-
-// first returns the first of values that is not blank, trimmed.
-func first(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // Newer reports whether version a is newer than b, as Sparkle compares

@@ -439,25 +439,25 @@ func TestPinnedDownloadMultiProcessConcurrency(t *testing.T) {
 	}
 }
 
-func TestHelperSparkleUnpack(t *testing.T) {
-	if os.Getenv("NSGO_TEST_HELPER_SPARKLE") != "1" {
+func TestHelperFrameworkUnpack(t *testing.T) {
+	if os.Getenv("NSGO_TEST_HELPER_UNPACK") != "1" {
 		return
 	}
-	orig := sparkleRelease
-	sparkleRelease = pinned{
-		name:     os.Getenv("NSGO_TEST_SPARKLE_NAME"),
-		url:      os.Getenv("NSGO_TEST_SPARKLE_URL"),
-		sha256:   os.Getenv("NSGO_TEST_SPARKLE_SHA"),
+	orig := unpackRelease
+	unpackRelease = pinned{
+		name:     os.Getenv("NSGO_TEST_UNPACK_NAME"),
+		url:      os.Getenv("NSGO_TEST_UNPACK_URL"),
+		sha256:   os.Getenv("NSGO_TEST_UNPACK_SHA"),
 		maxBytes: 1 << 20,
 	}
-	defer func() { sparkleRelease = orig }()
+	defer func() { unpackRelease = orig }()
 
-	marker := os.Getenv("NSGO_TEST_SPARKLE_MARKER")
+	marker := os.Getenv("NSGO_TEST_UNPACK_MARKER")
 	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
 		if cmd.name != "tar" {
 			return nil, fmt.Errorf("unexpected command %s", cmd.name)
 		}
-		// tar -xJf <archive> -C <tmp> ./Sparkle.framework
+		// tar -xJf <archive> -C <tmp> ./Kit.framework
 		tmpDir := cmd.args[3]
 		time.Sleep(60 * time.Millisecond)
 		if marker != "" {
@@ -468,34 +468,34 @@ func TestHelperSparkleUnpack(t *testing.T) {
 			_, _ = f.WriteString("x\n")
 			_ = f.Close()
 		}
-		fw := filepath.Join(tmpDir, "Sparkle.framework")
+		fw := filepath.Join(tmpDir, "Kit.framework")
 		if err := os.MkdirAll(fw, 0o755); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(filepath.Join(fw, "Sparkle"), []byte("sparkle-binary-"+sparkleRelease.shortDigest()), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(fw, "Kit"), []byte("kit-binary-"+unpackRelease.shortDigest()), 0o755); err != nil {
 			return nil, err
 		}
 		return nil, nil
 	})
 
-	fw, err := sparkleFramework(ctx)
+	fw, err := unpackFramework(ctx)
 	if err != nil {
-		t.Fatalf("helper sparkleFramework: %v", err)
+		t.Fatalf("helper unpackFramework: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(fw, "Sparkle"))
-	if err != nil || string(data) != "sparkle-binary-"+sparkleRelease.shortDigest() {
-		t.Fatalf("unpacked Sparkle binary = %q, %v", data, err)
+	data, err := os.ReadFile(filepath.Join(fw, "Kit"))
+	if err != nil || string(data) != "kit-binary-"+unpackRelease.shortDigest() {
+		t.Fatalf("unpacked Kit binary = %q, %v", data, err)
 	}
-	fmt.Printf("SPARKLE_FRAMEWORK=%s\n", fw)
+	fmt.Printf("UNPACK_FRAMEWORK=%s\n", fw)
 }
 
-func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
+func TestUnpackedFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 	t.Run("version bump resolves to new digest-keyed cache directory", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Setenv(downloadsDirEnv, dir)
 
-		v1Archive := []byte("sparkle-archive-v1")
-		v2Archive := []byte("sparkle-archive-v2")
+		v1Archive := []byte("kit-archive-v1")
+		v2Archive := []byte("kit-archive-v2")
 		v1SHA := fmt.Sprintf("%x", sha256.Sum256(v1Archive))
 		v2SHA := fmt.Sprintf("%x", sha256.Sum256(v2Archive))
 
@@ -521,48 +521,48 @@ func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			fw := filepath.Join(cmd.args[3], "Sparkle.framework")
+			fw := filepath.Join(cmd.args[3], "Kit.framework")
 			if err := os.MkdirAll(fw, 0o755); err != nil {
 				return nil, err
 			}
-			return nil, os.WriteFile(filepath.Join(fw, "Sparkle"), archiveBytes, 0o755)
+			return nil, os.WriteFile(filepath.Join(fw, "Kit"), archiveBytes, 0o755)
 		})
 
-		orig := sparkleRelease
-		t.Cleanup(func() { sparkleRelease = orig })
+		orig := unpackRelease
+		t.Cleanup(func() { unpackRelease = orig })
 
-		sparkleRelease = pinned{name: "Sparkle.tar.xz", url: srv.URL + "/v1", sha256: v1SHA, maxBytes: 1 << 20}
-		fw1, err := sparkleFramework(ctx)
+		unpackRelease = pinned{name: "Kit.tar.xz", url: srv.URL + "/v1", sha256: v1SHA, maxBytes: 1 << 20}
+		fw1, err := unpackFramework(ctx)
 		if err != nil {
-			t.Fatalf("sparkleFramework v1: %v", err)
+			t.Fatalf("unpackFramework v1: %v", err)
 		}
-		if !strings.Contains(fw1, "Sparkle-"+v1SHA[:16]) {
-			t.Errorf("fw1 = %q; want digest-keyed dir %q", fw1, "Sparkle-"+v1SHA[:16])
+		if !strings.Contains(fw1, "Kit-"+v1SHA[:16]) {
+			t.Errorf("fw1 = %q; want digest-keyed dir %q", fw1, "Kit-"+v1SHA[:16])
 		}
 		// Cache hit must not invoke tar again.
-		fw1Again, err := sparkleFramework(ctx)
+		fw1Again, err := unpackFramework(ctx)
 		if err != nil || fw1Again != fw1 {
-			t.Fatalf("sparkleFramework v1 cache hit = %q, %v", fw1Again, err)
+			t.Fatalf("unpackFramework v1 cache hit = %q, %v", fw1Again, err)
 		}
 		if got := tarCalls.Load(); got != 1 {
 			t.Errorf("tar calls after v1 cache hit = %d; want 1", got)
 		}
 
 		// Bump SHA-256 (even with the same archive name): must resolve to a new cache directory.
-		sparkleRelease = pinned{name: "Sparkle.tar.xz", url: srv.URL + "/v2", sha256: v2SHA, maxBytes: 1 << 20}
-		fw2, err := sparkleFramework(ctx)
+		unpackRelease = pinned{name: "Kit.tar.xz", url: srv.URL + "/v2", sha256: v2SHA, maxBytes: 1 << 20}
+		fw2, err := unpackFramework(ctx)
 		if err != nil {
-			t.Fatalf("sparkleFramework v2: %v", err)
+			t.Fatalf("unpackFramework v2: %v", err)
 		}
-		if fw2 == fw1 || !strings.Contains(fw2, "Sparkle-"+v2SHA[:16]) {
-			t.Fatalf("fw2 = %q (fw1=%q); want new digest-keyed dir %q", fw2, fw1, "Sparkle-"+v2SHA[:16])
+		if fw2 == fw1 || !strings.Contains(fw2, "Kit-"+v2SHA[:16]) {
+			t.Fatalf("fw2 = %q (fw1=%q); want new digest-keyed dir %q", fw2, fw1, "Kit-"+v2SHA[:16])
 		}
-		if data, err := os.ReadFile(filepath.Join(fw2, "Sparkle")); err != nil || !bytes.Equal(data, v2Archive) {
-			t.Fatalf("fw2 Sparkle = %q, %v; want %q", data, err, v2Archive)
+		if data, err := os.ReadFile(filepath.Join(fw2, "Kit")); err != nil || !bytes.Equal(data, v2Archive) {
+			t.Fatalf("fw2 Kit = %q, %v; want %q", data, err, v2Archive)
 		}
 		// v1 directory remains intact for any concurrent consumer.
-		if data, err := os.ReadFile(filepath.Join(fw1, "Sparkle")); err != nil || !bytes.Equal(data, v1Archive) {
-			t.Fatalf("fw1 Sparkle disturbed = %q, %v", data, err)
+		if data, err := os.ReadFile(filepath.Join(fw1, "Kit")); err != nil || !bytes.Equal(data, v1Archive) {
+			t.Fatalf("fw1 Kit disturbed = %q, %v", data, err)
 		}
 	})
 
@@ -570,39 +570,39 @@ func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 		dir := t.TempDir()
 		t.Setenv(downloadsDirEnv, dir)
 
-		archive := []byte("sparkle-archive-recovery")
+		archive := []byte("kit-archive-recovery")
 		sum := fmt.Sprintf("%x", sha256.Sum256(archive))
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write(archive)
 		}))
 		defer srv.Close()
 
-		orig := sparkleRelease
-		t.Cleanup(func() { sparkleRelease = orig })
-		sparkleRelease = pinned{name: "Sparkle.tar.xz", url: srv.URL, sha256: sum, maxBytes: 1 << 20}
+		orig := unpackRelease
+		t.Cleanup(func() { unpackRelease = orig })
+		unpackRelease = pinned{name: "Kit.tar.xz", url: srv.URL, sha256: sum, maxBytes: 1 << 20}
 
-		// Seed a corrupt partial directory (missing .nsgo-ready and Sparkle binary).
-		corruptDir := filepath.Join(dir, "Sparkle-"+sum[:16])
-		if err := os.MkdirAll(filepath.Join(corruptDir, "Sparkle.framework"), 0o755); err != nil {
+		// Seed a corrupt partial directory (missing .nsgo-ready and Kit binary).
+		corruptDir := filepath.Join(dir, "Kit-"+sum[:16])
+		if err := os.MkdirAll(filepath.Join(corruptDir, "Kit.framework"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(corruptDir, "Sparkle.framework", "partial"), []byte("junk"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(corruptDir, "Kit.framework", "partial"), []byte("junk"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
 		ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
-			fw := filepath.Join(cmd.args[3], "Sparkle.framework")
+			fw := filepath.Join(cmd.args[3], "Kit.framework")
 			if err := os.MkdirAll(fw, 0o755); err != nil {
 				return nil, err
 			}
-			return nil, os.WriteFile(filepath.Join(fw, "Sparkle"), []byte("recovered-sparkle"), 0o755)
+			return nil, os.WriteFile(filepath.Join(fw, "Kit"), []byte("recovered-kit"), 0o755)
 		})
-		fw, err := sparkleFramework(ctx)
+		fw, err := unpackFramework(ctx)
 		if err != nil {
-			t.Fatalf("sparkleFramework recovery: %v", err)
+			t.Fatalf("unpackFramework recovery: %v", err)
 		}
-		if data, err := os.ReadFile(filepath.Join(fw, "Sparkle")); err != nil || string(data) != "recovered-sparkle" {
-			t.Fatalf("recovered Sparkle = %q, %v", data, err)
+		if data, err := os.ReadFile(filepath.Join(fw, "Kit")); err != nil || string(data) != "recovered-kit" {
+			t.Fatalf("recovered Kit = %q, %v", data, err)
 		}
 		if _, err := os.Stat(filepath.Join(fw, "partial")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("corrupt leftover file survived recovery: %v", err)
@@ -611,7 +611,7 @@ func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 
 	t.Run("multi-process concurrent unpacks without tearing", func(t *testing.T) {
 		dir := t.TempDir()
-		archive := []byte("sparkle-archive-concurrent")
+		archive := []byte("kit-archive-concurrent")
 		sum := fmt.Sprintf("%x", sha256.Sum256(archive))
 		marker := filepath.Join(t.TempDir(), "tar-invocations.log")
 
@@ -634,14 +634,14 @@ func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 		outs := make([]string, workers)
 		for i := range workers {
 			wg.Go(func() {
-				cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestHelperSparkleUnpack$", "-test.v")
+				cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestHelperFrameworkUnpack$", "-test.v")
 				cmd.Env = append(os.Environ(),
-					"NSGO_TEST_HELPER_SPARKLE=1",
+					"NSGO_TEST_HELPER_UNPACK=1",
 					downloadsDirEnv+"="+dir,
-					"NSGO_TEST_SPARKLE_NAME=Sparkle-test.tar.xz",
-					"NSGO_TEST_SPARKLE_URL="+srv.URL,
-					"NSGO_TEST_SPARKLE_SHA="+sum,
-					"NSGO_TEST_SPARKLE_MARKER="+marker,
+					"NSGO_TEST_UNPACK_NAME=Kit-test.tar.xz",
+					"NSGO_TEST_UNPACK_URL="+srv.URL,
+					"NSGO_TEST_UNPACK_SHA="+sum,
+					"NSGO_TEST_UNPACK_MARKER="+marker,
 				)
 				out, err := cmd.CombinedOutput()
 				outs[i] = string(out)
@@ -650,12 +650,12 @@ func TestSparkleFrameworkVersioningRecoveryAndMultiProcess(t *testing.T) {
 		}
 		wg.Wait()
 
-		wantFW := filepath.Join(dir, "Sparkle-"+sum[:16], "Sparkle.framework")
+		wantFW := filepath.Join(dir, "Kit-"+sum[:16], "Kit.framework")
 		for i := range workers {
 			if errs[i] != nil {
 				t.Fatalf("worker %d failed: %v\n%s", i, errs[i], outs[i])
 			}
-			if !strings.Contains(outs[i], "SPARKLE_FRAMEWORK="+wantFW) {
+			if !strings.Contains(outs[i], "UNPACK_FRAMEWORK="+wantFW) {
 				t.Fatalf("worker %d missing %q:\n%s", i, wantFW, outs[i])
 			}
 		}
@@ -709,4 +709,37 @@ func TestAppImageUsesSeededPinnedRuntime(t *testing.T) {
 	if got := calls.Load(); got != 0 {
 		t.Errorf("AppImage issued %d network requests with a verified runtime in the override directory", got)
 	}
+}
+
+// unpackRelease is the archive the unpack tests fetch, a framework the tool unpacks once into a content-addressed directory of the downloads cache (ensureUnpackedDir).
+var unpackRelease pinned
+
+// unpackFramework returns Kit.framework, unpacked once from unpackRelease in the downloads cache with tar, as a framework's links and signatures must stay whole.
+func unpackFramework(ctx context.Context) (string, error) {
+	downloadsDir, err := pinnedDownloadsDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(downloadsDir, "Kit-"+unpackRelease.shortDigest())
+	framework := filepath.Join(dir, "Kit.framework")
+	required := filepath.Join("Kit.framework", "Kit")
+	if isUnpackedCacheReady(dir, unpackRelease.sha256, required) {
+		return framework, nil
+	}
+	archive, err := unpackRelease.fetch(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := ensureUnpackedDir(ctx, dir, unpackRelease.sha256, required, "kit-unpack-*", func(tmp string) error {
+		if err := run(ctx, "tar", "-xJf", archive, "-C", tmp, "./Kit.framework"); err != nil {
+			return err
+		}
+		if fi, err := os.Stat(filepath.Join(tmp, required)); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("unpacked %s lacks %s", unpackRelease.name, required)
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	return framework, nil
 }

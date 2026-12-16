@@ -29,7 +29,7 @@ Mọi thứ nằm trong `dist/releases`:
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Gói iOS, tvOS, watchOS và Android, cho cửa hàng hoặc thiết bị |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` và `flatpak/` | [Gói cửa hàng](stores.md) của bản build `store` |
 | `install.sh`, `install.ps1` | Script cài ứng dụng từ [bản phát hành GitHub](publishing.md#phát-hành-trên-github) |
-| `appcast-<target>.xml` | Feed mà ứng dụng đọc để [cập nhật](publishing.md#cập-nhật) |
+| `appcast-<target>.xml` | Feed mà ứng dụng build bằng NSGo 0.6 đọc để [cập nhật](publishing.md#cập-nhật) |
 | `nsgo-update.yaml` | [Manifest cập nhật](publishing.md#cập-nhật) có chữ ký của bản phát hành, cho mọi đích |
 | `homebrew/<name>.rb`, `winget/` | [Manifest Homebrew cask và winget](publishing.md#kênh) cho bản phát hành trực tiếp |
 | `*-web.zip` | Trang web, để giải nén và phục vụ nguyên trạng |

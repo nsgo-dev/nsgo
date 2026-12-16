@@ -35,7 +35,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	control := updatefeed.Find(context.Background(), updates.Config{Channel: "direct", Feed: "https://fixture.invalid/appcast.xml",
+	control := updatefeed.Find(context.Background(), updates.Config{Channel: "direct",
 		Manifest: "https://fixture.invalid/nsgo-update.yaml", ManifestKey: key.Public().String()}, driver.UpdateRequest{}, nil)
 	if requests.Swap(0) != 1 || control.Err == "" {
 		fmt.Fprintln(os.Stderr, "transport positive control failed")

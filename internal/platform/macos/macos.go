@@ -807,15 +807,6 @@ func register(name string, super objc.Class, protocols []*objc.Protocol, methods
 	return apple.RegisterClass(name, super, protocols, methods)
 }
 
-// sparkle is the app's SPUStandardUpdaterController, which startSparkle
-// makes when the bundle carries Sparkle.framework and its Info.plist names
-// an appcast (SUFeedURL), as nsgo build makes them from nsgo.yaml's
-// updates. Sparkle takes the public key (SUPublicEDKey) and its schedule
-// (SUEnableAutomaticChecks) from Info.plist too, checks on its own and
-// shows its windows. Installing, it quits the app as Quit does and starts
-// the new version once this one has exited.
-var sparkle objc.ID
-
 // Run runs app and the event loop until the app ends, by its shutdown
 // mode or by quitting. The app opens its windows, panels and tray icons
 // itself (core.RootOptions.Windows); opts' size, title and material are
@@ -1211,7 +1202,7 @@ func (s *surface) start(app engine.App, opts Options) {
 		s.perf = monitor
 	}
 	size := objc.Send[apple.CGRect](s.native, selBounds).Size
-	eopts := engine.Options{Updater: sparkleStatus(), ReadAsset: imageload.ReadAsset, ReadAssetProgress: imageload.ReadAssetProgress, Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)},
+	eopts := engine.Options{Updater: updaterStatus(), ReadAsset: imageload.ReadAsset, ReadAssetProgress: imageload.ReadAssetProgress, Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)},
 		Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, EnvProbe: macEnvProbe{}, Perf: monitor, Thread: apple.RaiseThread, Appearance: opts.Appearance, Host: opts.Host,
 		Secrets: apple.Keychain{}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))

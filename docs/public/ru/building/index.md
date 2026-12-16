@@ -29,7 +29,7 @@ nsgo build
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Пакеты для iOS, tvOS, watchOS и Android, для магазинов или устройств |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` и `flatpak/` | [Пакеты для магазинов](stores.md) из сборки `store` |
 | `install.sh`, `install.ps1` | Скрипты, устанавливающие приложение из [выпусков GitHub](publishing.md#публикация-на-github) |
-| `appcast-<target>.xml` | Ленты, которые приложения читают для [обновлений](publishing.md#обновления) |
+| `appcast-<target>.xml` | Ленты, которые приложения, собранные NSGo 0.6, читают для [обновлений](publishing.md#обновления) |
 | `nsgo-update.yaml` | Подписанный [манифест обновления](publishing.md#обновления) выпуска для всех целей |
 | `homebrew/<name>.rb`, `winget/` | [Манифесты Homebrew cask и winget](publishing.md#каналы) для прямых выпусков |
 | `*-web.zip` | Сайт: распаковать и раздавать как есть |

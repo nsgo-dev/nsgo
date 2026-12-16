@@ -78,7 +78,7 @@ func signed(t *testing.T, key updatekey.SecretKey, releases ...updatemanifest.Re
 }
 
 func config(key updatekey.SecretKey, target string) updates.Config {
-	return updates.Config{App: "Hello", Version: "1.0", Build: "10", Channel: "direct", Feed: "https://example.com/appcast.xml",
+	return updates.Config{App: "Hello", Version: "1.0", Build: "10", Channel: "direct",
 		Manifest: manifestURL, ManifestKey: key.Public().String(), Target: target}
 }
 

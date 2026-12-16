@@ -27,7 +27,7 @@ const (
 	UpdaterStore UpdaterManaged = UpdaterManaged(driver.UpdateManagedStore)
 )
 
-// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. ReadsManifest says a direct macOS build reads the release manifest and installs its package itself, as Linux and Android always do. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download, staging and install on Linux, macOS and Android (DownloadUpdateInBackground and InstallStagedUpdate), which the core tracks itself.
+// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, a browser's or a mini program's host, and Channel is the release channel it keeps. Legacy are the choices the updater of the app's earlier builds kept, Sparkle on macOS and WinSparkle on Windows, which package updater moves into its own partition once. ReadsManifest says a direct macOS build reads the release manifest and installs its package itself, as Linux and Android always do. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download, staging and install on Linux, macOS and Android (DownloadUpdateInBackground and InstallStagedUpdate), which the core tracks itself.
 type UpdaterState struct {
 	Managed                             UpdaterManaged
 	Store                               string
@@ -41,6 +41,13 @@ type UpdaterState struct {
 	Phase                               UpdatePhase
 	Loaded, Total                       int64
 	Origin                              UpdaterOrigin
+	Legacy                              *UpdaterPreferences
+}
+
+// UpdaterPreferences are the choices an earlier build's updater kept (UpdaterState.Legacy): each nil when it kept none. Its fields match driver.UpdatePreference's, which a backend reports them in.
+type UpdaterPreferences struct {
+	AutomaticChecks, AutomaticDownloads *bool
+	Channel                             *string
 }
 
 // Fraction is the download's progress from 0 to 1, or 0 when Total is unknown or no bytes have arrived yet.
@@ -60,7 +67,20 @@ func UpdaterStatus(cx *Scope) UpdaterState { return cx.rt.updater.Get() }
 func updaterState(s driver.UpdaterState) UpdaterState {
 	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences, ReadsManifest: s.ReadsManifest,
 		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes,
-		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin}
+		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval, Origin: s.Origin, Legacy: (*UpdaterPreferences)(s.Legacy)}
+}
+
+// reportedUpdaterState is the state after the platform's report s, which leaves cur's download progress, which the core tracks itself, as it is, and the copy's origin and an earlier updater's choices, found as the app started, when it names none.
+func reportedUpdaterState(s driver.UpdaterState, cur UpdaterState) UpdaterState {
+	next := updaterState(s)
+	next.Phase, next.Loaded, next.Total = cur.Phase, cur.Loaded, cur.Total
+	if next.Origin == (UpdaterOrigin{}) {
+		next.Origin = cur.Origin
+	}
+	if next.Legacy == nil {
+		next.Legacy = cur.Legacy
+	}
+	return next
 }
 
 // UpdaterOrigin is the core's part of updater.Origin.
@@ -141,16 +161,6 @@ func DefaultUpdaterPolicy(o UpdaterOrigin) UpdaterAction {
 // SetUpdaterAutomaticChecks is the core's part of updater.SetAutomaticChecks.
 func SetUpdaterAutomaticChecks(cx *Scope, on bool) {
 	setUpdaterPreference(cx, &driver.UpdatePreference{AutomaticChecks: &on})
-}
-
-// SetUpdaterAutomaticDownloads is the core's part of updater.SetAutomaticDownloads.
-func SetUpdaterAutomaticDownloads(cx *Scope, on bool) {
-	setUpdaterPreference(cx, &driver.UpdatePreference{AutomaticDownloads: &on})
-}
-
-// SetUpdaterChannel is the core's part of updater.SetChannel where the platform's updater keeps the channel.
-func SetUpdaterChannel(cx *Scope, name string) {
-	setUpdaterPreference(cx, &driver.UpdatePreference{Channel: &name})
 }
 
 // ClearUpdaterAvailable is the core's part of updater.SetChannel where the

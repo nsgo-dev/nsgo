@@ -29,7 +29,7 @@ nsgo build
 | `*-ios.ipa`, `*-tvos.ipa`, `*.apk` | ストアまたは実機配布向けの iOS、tvOS、Android パッケージ |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz`, `flatpak/` | `store` ビルドの[ストアパッケージ](stores.md) |
 | `install.sh`, `install.ps1` | [GitHub リリース](publishing.md#github-での公開)からアプリをインストールするスクリプト |
-| `appcast-<target>.xml` | アプリの[アップデート](publishing.md#アップデート)が読み込むフィード |
+| `appcast-<target>.xml` | NSGo 0.6 でビルドしたアプリの[アップデート](publishing.md#アップデート)が読み込むフィード |
 | `nsgo-update.yaml` | 全ターゲットをまとめた、リリースの署名付き[アップデートマニフェスト](publishing.md#アップデート) |
 | `homebrew/<name>.rb`, `winget/` | 直接配信用の [Homebrew cask および winget マニフェスト](publishing.md#チャンネル) |
 | `*-web.zip` | 展開してそのまま配信できる Web サイト |

@@ -8,8 +8,8 @@
 // in the window's DirectComposition tree, videos played by Media
 // Foundation's media engine, images decoded by Go, native components'
 // child windows following their views (component.go), files dropped
-// through OLE (drop.go), alerts as task dialogs and updates through
-// WinSparkle (updates.go). A window with a
+// through OLE (drop.go), alerts as task dialogs and updates from the
+// release manifest (updates_own.go). A window with a
 // material behind its content draws through DirectComposition too, over
 // the system backdrop DWM draws (material.go). It uses only the syscall
 // package, so it builds without cgo.
@@ -102,7 +102,7 @@ type Options struct {
 	Appearance driver.Appearance
 	// Perf shows the performance monitor over the app (perf.go).
 	Perf bool
-	// Updates is how the app updates, with WinSparkle (updates.go).
+	// Updates is how the app updates, from the release manifest (updates_own.go).
 	Updates updates.Config
 	// RegisterToast is the shortcut the installer has the app stamp with the toast activator, and UnregisterToast has the uninstaller's run remove the activator's registration, from the launch flags; either run does that alone and returns (toast_activation.go).
 	RegisterToast   string
@@ -954,10 +954,6 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: args.Links})
 		}
 	}
-	if opts.test == nil {
-		// Language waits for the app's mount, so WinSparkle, where it updates the app, starts in the language the app shows.
-		startUpdates(opts.Updates, w, w.engine.Language)
-	}
 
 	return w, end
 }
@@ -990,7 +986,6 @@ func (w *window) endMessages() {
 	}
 	w.closeEngine()
 	unwatchFrontmost()
-	stopUpdates()
 	if fn, ok := winNotifyStop.Get(); ok {
 		fn()
 	}
@@ -1976,7 +1971,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.finishQuit()
 			continue
 		case driver.ItemQuitResponse:
-			if !answerUpdateQuit(w, it) && it.On {
+			if it.On {
 				w.finishQuit()
 			}
 			continue
@@ -3962,7 +3957,6 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	if w.primary {
 		unwatchFrontmost()
-		stopUpdates()
 		if fn, ok := winNotifyStop.Get(); ok {
 			fn()
 		}

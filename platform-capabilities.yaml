@@ -841,7 +841,7 @@ domains:
     targets:
       macos:
         status: supported
-        notes: Full alerts, URLs, permissions, notifications/badges, Touch ID biometrics, location, IOPM power assertions, disk space, Bonjour discovery, Sparkle/App Store updates, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, and store review; Android-only overlay/package install and mini-program sign-in are gated off.
+        notes: Full alerts, URLs, permissions, notifications/badges, Touch ID biometrics, location, IOPM power assertions, disk space, Bonjour discovery, release-manifest/App Store updates, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, and store review; Android-only overlay/package install and mini-program sign-in are gated off.
       ios:
         status: supported
         notes: Full alerts, URLs, permissions, notifications/badges, Face ID/Touch ID, location/motion/pedometer/altimeter sensors, idle-timer keep-awake, disk space, Bonjour discovery, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, Declared Age Range (iOS 26+), and review prompts.
@@ -859,7 +859,7 @@ domains:
         fallback: Apple-only and unconfigured store services are gated by Env flags and report unavailable cleanly.
       windows:
         status: partial
-        notes: Full alerts, URLs, toast notifications, Windows Hello biometrics, location, keep-awake, disk space, DNS-SD discovery, WinSparkle updates, and loopback OAuth sessions; Apple/Android/mini-program-only services are absent.
+        notes: Full alerts, URLs, toast notifications, Windows Hello biometrics, location, keep-awake, disk space, DNS-SD discovery, release-manifest updates, and loopback OAuth sessions; Apple/Android/mini-program-only services are absent.
         fallback: Target-specific services are gated by Env flags and return deterministic unavailable results.
       linux:
         status: partial

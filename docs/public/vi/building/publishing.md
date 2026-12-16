@@ -51,14 +51,15 @@ Sau lần tải lên web đầu tiên, đặt loại game là HTML trên itch.io
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. Chạy `nsgo keygen` (hoặc `nsgo keygen -hybrid` để có cặp khóa hậu lượng tử ML-DSA-65 và Ed25519). Commit khóa công khai dưới dạng `updates.key`; giữ khóa bí mật trong `NSGO_UPDATES_KEY` ở nơi build bản phát hành, như secret của CI.
-2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `appcast-<target>.xml`, một feed [Sparkle](https://sparkle-project.org). Bản build còn ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux, Windows, macOS và Android đọc. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
+2. Khi có `NSGO_UPDATES_KEY`, mỗi bản build trực tiếp ký trình cài đặt và ghi `nsgo-update.yaml`, một manifest được ký nguyên khối liệt kê gói của mọi đích, mà Linux, Windows, macOS và Android đọc. Bản build còn ghi `appcast-<target>.xml`, feed mà các bản được build bằng NSGo 0.6 dùng để cập nhật; hãy đặt `legacy_appcasts: false` khi người dùng của bạn đã chuyển sang bản mới. Tải chúng lên cùng trình cài đặt. Khi thay trình cài đặt hoặc APK, các feed cũ và tổng kiểm tra của chúng cho đích đó sẽ bị xóa. Các kênh Windows dùng chung tệp cài đặt, nên hãy dùng thư mục đầu ra riêng cho từng kênh.
 3. `-release-notes notes.md` thêm ghi chú phát hành vào lời nhắc cập nhật.
 
 | Nền tảng | Cách cập nhật |

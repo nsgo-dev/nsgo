@@ -1,7 +1,7 @@
 ### Changed
 
 - Direct macOS builds read the release's signed `nsgo-update.yaml` instead of loading Sparkle, and install a newer build signed by the same team from the release's disk image in Go, swapping the app's bundle once it quits (#4711 by @oneo-me).
-- The Check for Updates… menu item, `updater.Status`, automatic checks and downloads, channels, phased rollouts, the headless `updater.Find`, `Download`, `Install` and `InstallOnQuit`, and `updater.Configure` work on direct macOS builds as on other targets, though Sparkle's saved preferences do not carry over yet ([#4713](https://github.com/nsgo-dev/nsgo/issues/4713)) (#4711 by @oneo-me).
+- The Check for Updates… menu item, `updater.Status`, automatic checks and downloads, channels, phased rollouts, the headless `updater.Find`, `Download`, `Install` and `InstallOnQuit`, and `updater.Configure` work on direct macOS builds as on other targets (#4711 by @oneo-me).
 
 ### Added
 

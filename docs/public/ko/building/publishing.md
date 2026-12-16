@@ -51,14 +51,15 @@ nsgo publish itch -target web,macos_arm64
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. `nsgo keygen`(양자 내성 ML-DSA-65와 Ed25519 키 쌍은 `nsgo keygen -hybrid`)을 실행합니다. 공개 키는 `updates.key`로 커밋하고, 비밀 키는 CI 시크릿처럼 릴리스를 빌드하는 곳의 `NSGO_UPDATES_KEY`에 둡니다.
-2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 [Sparkle](https://sparkle-project.org) 형식의 피드 `appcast-<target>.xml`을 씁니다. 또한 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`도 씁니다. Linux, Windows, macOS, Android가 이 파일을 읽습니다. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
+2. `NSGO_UPDATES_KEY`가 있으면 직접 배포 빌드에서 설치 프로그램에 서명하고 모든 대상의 패키지를 담아 통째로 서명한 매니페스트 `nsgo-update.yaml`을 씁니다. Linux, Windows, macOS, Android가 이 파일을 읽습니다. 또한 NSGo 0.6으로 빌드한 사본이 업데이트에 쓰는 피드 `appcast-<target>.xml`도 씁니다. 사용자가 모두 옮겨 오면 `legacy_appcasts: false`로 설정하세요. 설치 프로그램과 함께 올리세요. 설치 프로그램이나 APK를 교체하면 해당 대상의 이전 피드와 체크섬이 삭제됩니다. Windows 채널은 같은 이름의 설치 파일을 사용하므로 채널마다 별도 출력 디렉터리에 빌드하세요.
 3. `-release-notes notes.md`는 업데이트 안내에 릴리스 노트를 넣습니다.
 
 | 플랫폼 | 업데이트 방식 |

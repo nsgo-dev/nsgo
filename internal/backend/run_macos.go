@@ -15,10 +15,7 @@ import (
 // run runs the app on its own surface, which opens its windows.
 func run(root engine.App, app func(*core.Scope), o Options) {
 	config := macos.ResolveUpdates(updateConfig(), core.UpdaterActionFor)
-	if config.Channel == "store" || config.ReadsManifest() {
-		// Sparkle keeps a schedule of its own; the Mac App Store's lookup and the release manifest's reader have none.
-		root, app = withUpdateChecks(root, app, config, config.Channel == "store")
-	}
+	root, app = withUpdateChecks(root, app, config, config.Channel == "store")
 	var scope atomic.Pointer[core.Scope]
 	inner := appOf(root, app)
 	opts := macos.Options{

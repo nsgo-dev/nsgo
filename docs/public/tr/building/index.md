@@ -29,7 +29,7 @@ Her şey `dist/releases` içine gider:
 | `*-ios.ipa`, `*-tvos.ipa`, `*-watchos.ipa`, `*.apk` | Mağazalar veya cihazlar için iOS, tvOS, watchOS ve Android paketleri |
 | `*.pkg`, `*.msix`, `*.aab`, `*.flatpak`, `*.tar.gz` ve `flatpak/` | Bir `store` derlemesinin [mağaza paketleri](stores.md) |
 | `install.sh`, `install.ps1` | Uygulamayı [GitHub sürümlerinden](publishing.md#githubda-yayınlamak) kuran betikler |
-| `appcast-<target>.xml` | Uygulamaların [güncellemek](publishing.md#güncellemeler) için okuduğu akışlar |
+| `appcast-<target>.xml` | NSGo 0.6 ile derlenen uygulamaların [güncellemek](publishing.md#güncellemeler) için okuduğu akışlar |
 | `nsgo-update.yaml` | Sürümün tüm hedefler için imzalı [güncelleme bildirimi](publishing.md#güncellemeler) |
 | `homebrew/<name>.rb`, `winget/` | Doğrudan yayın için [Homebrew cask ve winget manifestleri](publishing.md#kanallar) |
 | `*-web.zip` | Açılıp olduğu gibi sunulacak site |

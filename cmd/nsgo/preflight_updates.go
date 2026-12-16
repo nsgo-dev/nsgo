@@ -114,7 +114,12 @@ func (result *updatePreflightResult) check(dir string, app *appFlags, release *r
 			continue
 		}
 		result.Targets = append(result.Targets, target)
-		if err := p.verifyUpdateFeed(target, release.rollout.set); err != nil {
+		err := p.checkUpdateFeed(target)
+		if err == nil && p.legacyAppcasts() {
+			// While updates.legacy_appcasts is on, the release carries the appcast earlier versions read.
+			err = p.verifyUpdateFeed(target, release.rollout.set)
+		}
+		if err != nil {
 			result.Errors = append(result.Errors, target+": "+err.Error())
 		}
 	}
@@ -133,7 +138,7 @@ func (result *updatePreflightResult) check(dir string, app *appFlags, release *r
 // directory's when "", which is the release's own or a feed of several
 // (nsgo sign feed): its signature by updates.key, that it lists this
 // release on its channel, with its rollout, the packages each of targets
-// lists, which are those its appcast lists, and the size and SHA-256 of
+// lists, which are those its legacy appcast lists, and the size and SHA-256 of
 // each of the release's packages in the releases directory.
 func (p *project) verifyUpdateManifest(file string, targets []string, checkInterval bool) error {
 	if file == "" {
@@ -248,12 +253,10 @@ func (item releaseItem) rollout() (int64, time.Time, error) {
 	return 0, time.Time{}, errors.New("phased rollout requires one valid pubDate")
 }
 
-// A local build writes exactly one release. Inspect every item, including
-// entries that a client selecting the newest eligible build would skip.
+// verifyUpdateFeed checks target's legacy appcast. A local build writes
+// exactly one release. Inspect every item, including entries that a
+// client selecting the newest eligible build would skip.
 func (p *project) verifyUpdateFeed(target string, checkInterval bool) error {
-	if err := p.checkUpdateFeed(target); err != nil {
-		return err
-	}
 	name := p.releaseAppcastName(target)
 	data, _, err := p.readReleaseFile(name)
 	if err != nil {
@@ -325,7 +328,7 @@ func (p *project) verifyUpdateFeed(target string, checkInterval bool) error {
 	return nil
 }
 
-// updateInstallers are the packages the release manifest lists for target: its appcast's, then, with windows.portable, the Windows executable alone.
+// updateInstallers are the packages the release manifest lists for target: those its legacy appcast lists, then, with windows.portable, the Windows executable alone.
 func (p *project) updateInstallers(target string) []string {
 	names := p.appcastInstallers(target)
 	if system, arch, _ := strings.Cut(target, "_"); system == "windows" && p.Windows.Portable {
@@ -334,7 +337,7 @@ func (p *project) updateInstallers(target string) []string {
 	return names
 }
 
-// appcastInstallers are the packages target's appcast lists. Match buildTarget's order: older Linux clients take the first item.
+// appcastInstallers are the packages target's legacy appcast lists, and the release manifest first. Match buildTarget's order: older Linux clients take the first item.
 func (p *project) appcastInstallers(target string) []string {
 	system, arch, _ := strings.Cut(target, "_")
 	switch system {

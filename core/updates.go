@@ -15,8 +15,8 @@ import (
 // with.
 type UpdateCheck struct {
 	// Shown says the platform's own updater showed what it found in its
-	// windows, as Sparkle on macOS and WinSparkle on Windows do: they
-	// offer the newer version, install it and restart the app. Version metadata arrives separately through updater.Status; capability is still set.
+	// windows, as Google Play's in-app update flow does: it offers the
+	// newer version, installs it and restarts the app. Capability is still set.
 	Shown bool
 	// Restart is updater's signal that the platform has an update ready to apply by restarting. Version may be empty when the platform hides it.
 	Restart bool
@@ -321,7 +321,7 @@ func (rt *runtime) installOnQuit(reply func(bool)) {
 	})
 }
 
-// UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only. Sparkle and WinSparkle keep their own channel and rollout group, so only Background reaches them.
+// UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only.
 //
 // Where the backend reads the release manifest itself (Linux, Windows and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
 type UpdateRequest struct {

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"cmp"
 	"compress/gzip"
 	"context"
@@ -20,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
 )
 
 // steamPublishFlags holds the Steam-specific flags on nsgo publish.
@@ -306,6 +309,23 @@ func selectSteamTargets(depots map[string]uint32, requested []string) ([]string,
 	return selected, nil
 }
 
+// refuseDirectBuild refuses exe, target's executable, when it is a build of the direct channel, which updates itself: one that carries the URL of the release manifest nsgo build gives such a build (updateLdflags).
+func (p *project) refuseDirectBuild(target, exe string) error {
+	base := p.feedBase()
+	if base == "" || p.Updates.Key == "" {
+		// Nothing could have made it a direct build.
+		return nil
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(data, []byte(base+updatemanifest.FileName)) {
+		return fmt.Errorf("publish steam: %s is a build of the direct channel, which updates itself; rebuild with nsgo build -channel steam -target %s", target, target)
+	}
+	return nil
+}
+
 // validateSteamDepotDir checks that dir holds the expected -channel steam layout
 // for target before any VDF is written or steamcmd runs.
 func validateSteamDepotDir(p *project, target, dir string) error {
@@ -326,21 +346,24 @@ func validateSteamDepotDir(p *project, target, dir string) error {
 				return fmt.Errorf("publish steam: %s needs a completed nsgo build -channel steam -target %s (missing %s)", target, target, rel(required))
 			}
 		}
-		if _, err := os.Stat(filepath.Join(appDir, "Contents", "Frameworks", "Sparkle.framework")); err == nil {
-			return fmt.Errorf("publish steam: %s includes Sparkle.framework (direct update channel); rebuild with nsgo build -channel steam -target %s", target, target)
+		if err := p.refuseDirectBuild(target, filepath.Join(appDir, "Contents", "MacOS", p.Name)); err != nil {
+			return err
 		}
 	case "windows":
 		exe := filepath.Join(dir, p.Name+".exe")
 		if fi, err := os.Stat(exe); err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("publish steam: %s needs a completed nsgo build -channel steam -target %s (missing %s)", target, target, rel(exe))
 		}
-		if _, err := os.Stat(filepath.Join(dir, "WinSparkle.dll")); err == nil {
-			return fmt.Errorf("publish steam: %s includes WinSparkle.dll (direct update channel); rebuild with nsgo build -channel steam -target %s", target, target)
+		if err := p.refuseDirectBuild(target, exe); err != nil {
+			return err
 		}
 	case "linux":
 		bin := filepath.Join(dir, p.Name)
 		if fi, err := os.Stat(bin); err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("publish steam: %s needs a completed nsgo build -channel steam -target %s (missing %s)", target, target, rel(bin))
+		}
+		if err := p.refuseDirectBuild(target, bin); err != nil {
+			return err
 		}
 		if target == "linux_x64" {
 			launcher := filepath.Join(dir, steamLinuxLauncher)

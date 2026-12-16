@@ -51,14 +51,15 @@ nsgo publish itch -target web,macos_arm64
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. `nsgo keygen`（耐量子の ML-DSA-65 と Ed25519 の鍵ペアには `nsgo keygen -hybrid`）を実行します。公開鍵は `updates.key` としてコミットし、秘密鍵は CI のシークレットなど、リリースをビルドする場所の `NSGO_UPDATES_KEY` に置きます。
-2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、[Sparkle](https://sparkle-project.org) 形式のフィード `appcast-<target>.xml` を書きます。さらに、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` も書き出します。Linux、Windows、macOS、Android はこのファイルを読みます。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
+2. `NSGO_UPDATES_KEY` がある場合、直接配布のビルドはインストーラに署名し、全ターゲットのパッケージをまとめて署名したマニフェスト `nsgo-update.yaml` を書き出します。Linux、Windows、macOS、Android はこのファイルを読みます。さらに、NSGo 0.6 でビルドしたコピーが更新に使うフィード `appcast-<target>.xml` も書きます。ユーザーの移行が済んだら `legacy_appcasts: false` にしてください。インストーラと一緒にアップロードしてください。インストーラや APK を置き換えると、そのターゲットの古いフィードとチェックサムが削除されます。Windows の各チャネルは同名のインストーラを使うため、別々の出力先でビルドしてください。
 3. `-release-notes notes.md` で更新の案内にリリースノートを入れます。
 
 | プラットフォーム | 更新の仕方 |

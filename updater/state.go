@@ -22,7 +22,7 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads a feed where release channels and phased rollouts apply (Sparkle's and WinSparkle's appcasts, and the release manifest direct Linux, Windows, Android and macOS builds read), so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads the release manifest, where release channels and phased rollouts apply, as direct Linux, Windows, Android and macOS builds do, so an app offers a channel choice only then. Origin is what NSGo found out about where the copy came from, from which the app's update policy chose Managed (Config.Policy).
 type Capability struct {
 	Managed  Managed
 	Store    string
@@ -59,6 +59,7 @@ const automaticDownloadsKey = "automatic-downloads"
 const lastCheckKey = "last-check"
 const channelKey = "channel"
 const rolloutKey = "rollout-id"
+const migratedKey = "migrated"
 
 // Status returns tracked state and preferences, without checking for updates.
 func Status(cx *core.Scope) State {
@@ -99,7 +100,7 @@ func Status(cx *core.Scope) State {
 	return result
 }
 
-// SetAutomaticChecks persists the user's choice. Native updaters own their preferences; the daily scheduler on Linux, Android and iOS uses its own partition.
+// SetAutomaticChecks persists the user's choice in the updater's private partition, which the daily schedule reads; a browser or a mini program's host, which keeps its own preferences, takes it itself.
 func SetAutomaticChecks(cx *core.Scope, on bool) {
 	s := core.UpdaterStatus(cx)
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
@@ -114,19 +115,14 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	}
 }
 
-// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the releases on channel name besides the default stream's, as Sparkle does: an appcast's items whose sparkle:channel is name, or a release manifest's releases whose channel is. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux, Android and Windows builds that read the release manifest keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the release manifest's releases on channel name besides the default stream's, and those of the channels it takes (Config's Channels). The choice is kept in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without a release manifest have no release channels: they ignore it and report "".
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
 	if name != "" && !validChannel(name) {
 		logging.Warnf("updater: release channel %q: use letters, digits, periods, hyphens and underscores", name)
 		return
 	}
-	s := core.UpdaterStatus(cx)
-	if !releaseChannels(cx, s) {
-		return
-	}
-	if s.NativePreferences {
-		core.SetUpdaterChannel(cx, name)
+	if !releaseChannels(cx, core.UpdaterStatus(cx)) {
 		return
 	}
 	storage := scheduleStorage(cx)
@@ -148,7 +144,7 @@ func SetChannel(cx *core.Scope, name string) {
 	core.ClearUpdaterAvailable(cx)
 }
 
-// validChannel reports whether name is a channel nsgo build's -release-channel accepts: a letter or digit, then letters, digits, periods, hyphens and underscores, since WinSparkle's channel names its appcast's file. SetChannel refuses other names, which no release could be published on.
+// validChannel reports whether name is a channel nsgo build's -release-channel accepts: a letter or digit, then letters, digits, periods, hyphens and underscores, since a Windows channel names its legacy appcast's file. SetChannel refuses other names, which no release could be published on.
 func validChannel(name string) bool {
 	for i := range len(name) {
 		c := name[i]
@@ -162,13 +158,11 @@ func validChannel(name string) bool {
 	return true
 }
 
-// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: Sparkle, WinSparkle, and the release manifest's reader on direct Linux, Windows, Android and macOS builds. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
+// releaseChannels reports whether s's updater reads a feed where release channels and phased rollouts apply: the release manifest's reader on direct Linux, Windows, Android and macOS builds. The web, mini programs and Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
 func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
-	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
+	if s.Managed != ManagedSelf && s.Managed != ManagedPage || s.NativePreferences {
+		// A browser and a mini program's host keep no release channels.
 		return false
-	}
-	if s.NativePreferences {
-		return true
 	}
 	switch cx.Env().OS() {
 	case core.OSIOS:
@@ -195,15 +189,11 @@ func rolloutID(cx *core.Scope) uint32 {
 	return id
 }
 
-// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux, Windows and macOS then install it as the app quits (InstallOnQuit), Android, whose installer the user confirms, offers to install it, and Sparkle, which keeps the choice itself in macOS builds without a release manifest, installs it as the app quits. Copies that download nothing, which report it false, and WinSparkle ignore it.
+// SetAutomaticDownloads persists the user's choice of whether a check in the background downloads what it finds without asking: Linux, Windows and macOS then install it as the app quits (InstallOnQuit), and Android, whose installer the user confirms, offers to install it. Copies that download nothing, which report it false, ignore it.
 func SetAutomaticDownloads(cx *core.Scope, on bool) {
 	s := core.UpdaterStatus(cx)
 	switch {
-	case s.Managed != ManagedSelf:
-	case s.NativePreferences:
-		if cx.Env().OS() == core.OSMacOS {
-			core.SetUpdaterAutomaticDownloads(cx, on)
-		}
+	case s.Managed != ManagedSelf, s.NativePreferences:
 	case installs(cx):
 		if err := scheduleStorage(cx).SetItem(automaticDownloadsKey, strconv.FormatBool(on)); err != nil {
 			logging.Errorf("updater: %v", err)
@@ -211,25 +201,56 @@ func SetAutomaticDownloads(cx *core.Scope, on bool) {
 	}
 }
 
-// scheduleStorage gets the private partition without moving a caller's bindings under a new owner: GetItem below this call still tracks that caller.
+// scheduleStorage gets the private partition without moving a caller's bindings under a new owner: GetItem below this call still tracks that caller. The choices an earlier build's updater kept are moved into it first (migrate).
 func scheduleStorage(cx *core.Scope) core.Storage {
 	part := cx.Child()
 	var storage core.Storage
 	part.Run(func() { part.ProvideStorage(schedulePartition, 0); storage = part.Storage() })
 	part.Dispose()
+	migrate(storage, core.UpdaterStatus(cx).Legacy)
 	return storage
 }
 
-// installs reports whether the app downloads and installs packages itself: on Linux and Android, on Windows where it updates itself in Go rather than with WinSparkle, which keeps its own preferences, and in direct macOS builds that read the release manifest, not a web build that runs as them (core.Env.Simulated).
+// migrate moves the choices the updater of the app's earlier builds kept, legacy, Sparkle's on macOS and WinSparkle's on Windows, into storage, the partition, once: at the first launch of a build that updates itself, each the user had made and has not made again here, then a mark that it ran, so a choice changed here later, such as the default stream chosen again, stays.
+func migrate(storage core.Storage, legacy *core.UpdaterPreferences) {
+	if legacy == nil {
+		return
+	}
+	if _, ok := storage.GetItem(migratedKey); ok {
+		return
+	}
+	keep := func(key, value string) {
+		if _, ok := storage.GetItem(key); ok {
+			return
+		}
+		if err := storage.SetItem(key, value); err != nil {
+			logging.Errorf("updater: %v", err)
+		}
+	}
+	if on := legacy.AutomaticChecks; on != nil {
+		keep(automaticKey, strconv.FormatBool(*on))
+	}
+	if on := legacy.AutomaticDownloads; on != nil {
+		keep(automaticDownloadsKey, strconv.FormatBool(*on))
+	}
+	if name := legacy.Channel; name != nil {
+		if channel := strings.TrimSpace(*name); channel != "" && validChannel(channel) {
+			keep(channelKey, channel)
+		}
+	}
+	if err := storage.SetItem(migratedKey, "1"); err != nil {
+		logging.Errorf("updater: %v", err)
+	}
+}
+
+// installs reports whether the app downloads and installs packages itself: on Linux, Windows and Android, and in direct macOS builds that read the release manifest, not a web build that runs as them (core.Env.Simulated).
 func installs(cx *core.Scope) bool {
 	if cx.Env().Simulated() {
 		return false
 	}
 	switch cx.Env().OS() {
-	case core.OSLinux, core.OSAndroid:
+	case core.OSLinux, core.OSAndroid, core.OSWindows:
 		return true
-	case core.OSWindows:
-		return !core.UpdaterStatus(cx).NativePreferences
 	case core.OSMacOS:
 		return core.UpdaterStatus(cx).ReadsManifest
 	}

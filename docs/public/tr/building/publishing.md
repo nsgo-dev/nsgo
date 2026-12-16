@@ -51,14 +51,15 @@ nsgo publish itch -target web,macos_arm64
 updates:
   key: zE0hx2FZwwHy6X7LbEP3GjTTE3KWfCAp5gsaBysC+vg=  # the public key nsgo keygen prints
   # channel: store                    # direct, store, steam or none; direct by default with a key, none without
-  # feed: https://example.com/hello/  # where the appcasts and installers are; by default the latest GitHub release
+  # feed: https://example.com/hello/  # where the release manifest and installers are; by default the latest GitHub release
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
+  # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 
 1. `nsgo keygen` (ya da kuantum sonrası ML-DSA-65 ve Ed25519 anahtar çifti için `nsgo keygen -hybrid`) çalıştırın. Ortak anahtarı `updates.key` olarak commit'leyin; gizli olanı, sürümlerin derlendiği yerde, örneğin bir CI gizlisi olarak `NSGO_UPDATES_KEY` içinde tutun.
-2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve bir [Sparkle](https://sparkle-project.org) akışı olan `appcast-<target>.xml` yazar. Ayrıca tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux, Windows, macOS ve Android bunu okur. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
+2. `NSGO_UPDATES_KEY` ayarlandığında her doğrudan derleme yükleyicilerini imzalar ve tüm hedeflerin paketlerini listeleyen ve bütün olarak imzalanan `nsgo-update.yaml` bildirimini yazar; Linux, Windows, macOS ve Android bunu okur. Ayrıca NSGo 0.6 ile derlenen kopyaların güncellendiği akış olan `appcast-<target>.xml` dosyasını yazar; kullanıcılarınız geçiş yaptığında `legacy_appcasts: false` ayarlayın. Onları yükleyicilerle birlikte yükleyin. Yükleyici veya APK değiştirildiğinde bu hedefin eski akışları ve sağlama toplamları silinir. Windows kanalları aynı kurulum dosyasını kullandığından her kanal için ayrı bir çıktı dizini kullanın.
 3. `-release-notes notes.md`, güncelleme istemine sürüm notları ekler.
 
 | Platform | Nasıl güncellenir |

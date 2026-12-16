@@ -39,7 +39,7 @@ func TestResolveUpdatesFindsWhereTheCopyCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := updates.Config{Channel: "direct", Feed: "https://example.invalid/appcast", Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: "key"}
+	direct := updates.Config{Channel: "direct", Manifest: "https://example.invalid/nsgo-update.yaml", ManifestKey: "key"}
 	bin := t.TempDir()
 	// dpkg owns the running executable, without NSGo's marker.
 	fakeCommand(t, bin, "dpkg-query", `[ "$1" = --search ] && printf 'hello: %s\n' "$2"; exit 0`)

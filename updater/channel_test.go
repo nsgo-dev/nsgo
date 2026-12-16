@@ -82,21 +82,15 @@ func TestChannelSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
+// A browser or a mini program's host, which keeps its own preferences, has no release channels.
+func TestChannelIgnoredWithNativePreferences(t *testing.T) {
 	app, seen, storage := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
-	if seen.Capability.Channels != true {
-		t.Errorf("Capability.Channels = %v, want true", seen.Capability.Channels)
+	if seen.Capability.Channels {
+		t.Error("Capability.Channels = true with native preferences")
 	}
 	app.Press("text:beta")
-	if seen.Channel != "beta" {
-		t.Fatalf("Status().Channel = %q, want the backend's beta", seen.Channel)
-	}
-	if _, ok := storage.GetItem("channel"); ok {
-		t.Error("a native updater's channel went into the partition")
-	}
-	app.Press("text:check")
-	if r := app.UpdateRequests[0]; r.RolloutID != 0 {
-		t.Errorf("Sparkle's check carried rollout ID %d, which Sparkle keeps itself", r.RolloutID)
+	if _, ok := storage.GetItem("channel"); ok || seen.Channel != "" {
+		t.Errorf("channel %q kept with native preferences", seen.Channel)
 	}
 }
 
@@ -170,7 +164,7 @@ func TestDailyChecksFollowTheConfiguredInterval(t *testing.T) {
 }
 
 func TestChannelSwitchClearsAvailableAndNotes(t *testing.T) {
-	t.Run("scheduler path (Linux and Android)", func(t *testing.T) {
+	t.Run("scheduler path", func(t *testing.T) {
 		app, seen, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
 		app.Press("text:beta")
 		app.Update = func(bool) core.UpdateCheck {
@@ -200,32 +194,6 @@ func TestChannelSwitchClearsAvailableAndNotes(t *testing.T) {
 		app.Press("text:check")
 		if seen.Channel != "" || seen.Available != "1.5" || seen.Notes != "Stable notes" {
 			t.Fatalf("after default check = %+v, want default / 1.5 / Stable notes", *seen)
-		}
-	})
-
-	t.Run("native preferences path", func(t *testing.T) {
-		app, seen, _ := channelApp(t, core.UpdaterState{
-			Managed:           core.UpdaterSelf,
-			NativePreferences: true,
-			AutomaticChecks:   true,
-			Channel:           "beta",
-			Available:         "2.0-beta1",
-			Notes:             "Beta notes",
-		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
-		if seen.Channel != "beta" || seen.Available != "2.0-beta1" || seen.Notes != "Beta notes" {
-			t.Fatalf("initial native state = %+v", *seen)
-		}
-
-		// Setting the same channel again leaves Available and Notes unchanged.
-		app.Press("text:beta")
-		if seen.Channel != "beta" || seen.Available != "2.0-beta1" || seen.Notes != "Beta notes" {
-			t.Fatalf("after re-selecting beta = %+v, want unchanged Available and Notes", *seen)
-		}
-
-		// Switching to the default channel clears Available and Notes.
-		app.Press("text:default")
-		if seen.Channel != "" || seen.Available != "" || seen.Notes != "" {
-			t.Fatalf("after switching to default = %+v, want empty Available and Notes", *seen)
 		}
 	})
 }

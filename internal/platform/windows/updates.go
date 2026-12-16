@@ -5,326 +5,209 @@ package windows
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
+	"strings"
 	"sync/atomic"
-	"syscall"
-	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
-// winSparkle is WinSparkle.dll from beside the executable, which nsgo
-// build puts there when nsgo.yaml configures updates, once
-// startWinSparkle started it. WinSparkle reads the app's appcast on its
-// own schedule and shows its windows; it downloads a newer installer,
-// checks its EdDSA signature, has the app quit and runs it, and the
-// installer starts the new version.
-var winSparkle *syscall.DLL
-
-var updateQuitOwner atomic.Pointer[updateQuit]
+// winUpdateConfig is how the app updates, which prepareUpdates keeps: a check reads the release manifest through the app's mirrors (updatefeed), package updater downloads and verifies the package it lists, and installPackage runs the release's setup once the app quits or replaces a portable executable.
 var winUpdateConfig updates.Config
-var winUpdateFailure string
-var winUpdateOwner atomic.Pointer[window]
-var winUpdateFound, winUpdateNotes string
-var winUpdateGeneration uint64
 
-// winUpdateChannel is the release channel the user chose, which WinSparkle's registry key keeps under channelValue. WinSparkle reads no sparkle:channel and takes its feed only before it starts, so prepareWinSparkle points it at the channel's own appcast (updates.ChannelFeed), and a channel chosen later takes effect from the next launch.
-var winUpdateChannel string
+// winLegacyPreferences are the choices WinSparkle, which direct builds before NSGo's own updater updated with, kept in the registry, which package updater moves into its own partition once.
+var winLegacyPreferences *driver.UpdatePreference
 
-// winFeedChannel is the channel whose appcast WinSparkle reads in this run.
-var winFeedChannel string
-
-const channelValue = "NSGoReleaseChannel"
-
-var updateFoundCallback = syscall.NewCallbackCDecl(func() uintptr { notifyWinSparkle(true); return 0 })
-var updateNotFoundCallback = syscall.NewCallbackCDecl(func() uintptr { notifyWinSparkle(false); return 0 })
-var updateChangedCallback = syscall.NewCallbackCDecl(func() uintptr {
-	if w := winUpdateOwner.Load(); w != nil {
-		w.post(func() { reportWinSparkle() })
+// ResolveUpdates finds out, once as the app starts, where the running copy came from and how it updates, which decide, the app's update policy, chooses (updates.ResolveWindows): a copy in the directory NSGo's setup registered for the current user is the setup's, any other a portable executable. Only a build that reads a release manifest asks.
+func ResolveUpdates(c updates.Config, decide func(driver.UpdateOrigin) driver.UpdateAction) updates.Config {
+	if !c.ReadsManifest() {
+		return c
 	}
-	return 0
-})
-
-// WinSparkle's callbacks, made once: it may call them from any thread.
-var (
-	canShutdown = syscall.NewCallbackCDecl(func() uintptr {
-		if owner := updateQuitOwner.Load(); owner != nil && owner.ask() {
-			return 1
-		}
-		return 0
-	})
-	shutdownRequest = syscall.NewCallbackCDecl(func() uintptr {
-		if owner := updateQuitOwner.Load(); owner != nil {
-			owner.shutdown()
-		}
-		return 0
-	})
-)
-
-// prepareWinSparkle loads the bundled updater and persisted preferences before the first view. startWinSparkle initializes it once the app's language is known.
-func prepareWinSparkle(c updates.Config, hwnd uintptr) {
-	winUpdateConfig = c
-	winUpdateFailure = ""
-	winUpdateFound, winUpdateNotes = "", ""
-	winUpdateOwner.Store(windows[hwnd])
-	if !c.Checks(false) {
-		return
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
-	dll, err := syscall.LoadDLL(filepath.Join(filepath.Dir(exe), "WinSparkle.dll"))
-	if err != nil {
-		winUpdateFailure = "updates: this direct build's WinSparkle.dll could not be loaded: " + err.Error()
-		logging.Errorf("nsgo: %s", winUpdateFailure)
-		return
-	}
-	var keep []any
-	cstr := func(s string) uintptr {
-		p, _ := syscall.BytePtrFromString(s)
-		keep = append(keep, p)
-		return uintptr(unsafe.Pointer(p))
-	}
-	wstr := func(s string) uintptr {
-		p := wide(s)
-		keep = append(keep, p)
-		return uintptr(unsafe.Pointer(p))
-	}
-	call := func(name string, args ...uintptr) uintptr {
-		p, err := dll.FindProc(name)
-		if err != nil {
-			logging.Errorf("nsgo: WinSparkle.dll: %v", err)
-			return 0
-		}
-		r, _, _ := p.Call(args...)
-		return r
-	}
-	registryPath := winSparkleRegistry(c)
-	winUpdateChannel = readChannel(registryPath)
-	winFeedChannel = winUpdateChannel
-	winUpdateConfig.Feed = updates.ChannelFeed(c.Feed, winFeedChannel)
-	call("win_sparkle_set_appcast_url", cstr(winUpdateConfig.Feed))
-	if call("win_sparkle_set_eddsa_public_key", cstr(c.Key)) == 0 {
-		logging.Errorf("nsgo: WinSparkle refuses updates.key's public key: it installs no update")
-	}
-	call("win_sparkle_set_app_details", wstr(c.App), wstr(c.App), wstr(c.Version))
-	if c.Build != "" && c.Build != c.Version {
-		call("win_sparkle_set_app_build_version", wstr(c.Build))
-	}
-	// Unset, WinSparkle follows the Windows UI language; set to one it lacks, it would say English instead.
-	call("win_sparkle_set_registry_path", cstr(registryPath))
-	// WinSparkle keeps the interval in its registry key, so every build sets its own, a day without updates.interval, lest a former build's stay.
-	interval := 24 * time.Hour
-	if c.Interval > 0 {
-		interval = c.Interval
-	}
-	call("win_sparkle_set_update_check_interval", uintptr(interval/time.Second))
-	// nsgo.yaml's choice is the default; the user's, in WinSparkle's
-	// settings, stays.
-	if !registryValue(registryPath, "CheckForUpdates") {
-		automatic := uintptr(0)
-		if c.Automatic {
-			automatic = 1
-		}
-		call("win_sparkle_set_automatic_check_for_updates", automatic)
-	}
-	call("win_sparkle_set_can_shutdown_callback", canShutdown)
-	call("win_sparkle_set_shutdown_request_callback", shutdownRequest)
-	call("win_sparkle_set_did_find_update_callback", updateFoundCallback)
-	call("win_sparkle_set_did_not_find_update_callback", updateNotFoundCallback)
-	call("win_sparkle_set_update_dismissed_callback", updateChangedCallback)
-	call("win_sparkle_set_error_callback", updateChangedCallback)
-	runtime.KeepAlive(keep)
-	winSparkle = dll
+	exe, _ := os.Executable()
+	return updates.ResolveWindows(c, exe, setupLocation(c.ID), updates.DirWritable, decide)
 }
 
-// stopWinSparkle stops WinSparkle's checks and downloads as the app ends.
-func stopWinSparkle() {
-	// A callback may be waiting for a deferred app decision. Release it
-	// before cleanup joins WinSparkle's worker threads.
-	if owner := updateQuitOwner.Swap(nil); owner != nil {
-		owner.close()
+// setupLocation is the directory NSGo's setup registered the app with id as installed in, for the current user, under the uninstall key it shares with the app's earlier NSIS installers; "" for none.
+func setupLocation(id string) string {
+	if id == "" {
+		return ""
 	}
-	if winSparkle == nil {
-		return
-	}
-	if p, err := winSparkle.FindProc("win_sparkle_cleanup"); err == nil {
-		p.Call()
-	}
-	winSparkle = nil
-	winUpdateOwner.Store(nil)
-}
-
-// winSparkleRegistry is the current user's key WinSparkle keeps c's settings under.
-func winSparkleRegistry(c updates.Config) string { return `Software\` + c.ID + `\WinSparkle` }
-
-// readChannel reads the release channel kept under path, "" for the default stream.
-func readChannel(path string) string {
-	key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\`+id, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
 	defer key.Close()
-	name, _, err := key.GetStringValue(channelValue)
+	dir, _, err := key.GetStringValue("InstallLocation")
 	if err != nil {
 		return ""
 	}
-	return name
+	return dir
 }
 
-// writeChannel keeps the release channel name under path, removing it for the default stream.
-func writeChannel(path, name string) error {
-	key, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	defer key.Close()
-	if name == "" {
-		if err := key.DeleteValue(channelValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	return key.SetStringValue(channelValue, name)
-}
-
-// registryValue reports whether the current user's key path holds a value
-// named name.
-func registryValue(path, name string) bool {
-	var key syscall.Handle
-	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, wide(path), 0, syscall.KEY_READ, &key) != nil {
-		return false
-	}
-	defer syscall.RegCloseKey(key)
-	return syscall.RegQueryValueEx(key, wide(name), nil, nil, nil, nil) == nil
-}
-
-// startWinSparkle waits until the mounted app can supply its language.
-func startWinSparkle(_ updates.Config, w *window, lang func() string) {
-	if winSparkle == nil {
+func prepareUpdates(c updates.Config, _ uintptr) {
+	winUpdateConfig, winLegacyPreferences = c, nil
+	if !c.ReadsManifest() {
 		return
 	}
-	if name := updates.WinSparkleLanguage(lang()); name != "" {
-		if proc, err := winSparkle.FindProc("win_sparkle_set_lang"); err == nil {
-			p, _ := syscall.BytePtrFromString(name)
-			proc.Call(uintptr(unsafe.Pointer(p)))
-			runtime.KeepAlive(p)
+	winLegacyPreferences = readLegacyPreferences(winSparkleKey(c.ID))
+	// An update that replaced this portable executable moved the one it replaced aside; the process that ran it has exited by now (restart.Await).
+	if err := updates.RemoveOldExecutable(c.Origin.Path); err != nil {
+		logging.Warnf("nsgo: updates: %v", err)
+	}
+	if c.Checks(false) {
+		enableHTTP()
+		enableHTTPToFile()
+		if !c.PageOnly {
+			updatedownload.Enable()
 		}
 	}
-	updateQuitOwner.Store(newUpdateQuit(w))
-	winUpdateCall("win_sparkle_init")
-	reportWinSparkle()
 }
 
-func winUpdateCall(name string, args ...uintptr) uintptr {
-	if winSparkle != nil {
-		if proc, err := winSparkle.FindProc(name); err == nil {
-			v, _, _ := proc.Call(args...)
-			return v
-		}
-	}
-	return 0
-}
-
-func winSparkleStatus() driver.UpdaterState {
+func updaterStatus() driver.UpdaterState {
 	state := winUpdateConfig.State(false)
-	state.NativePreferences = true
-	if winUpdateFailure != "" {
-		state.Managed = driver.UpdateManagedUnavailable
-	}
-	if winSparkle == nil {
-		return state
-	}
-	state.Channel = winUpdateChannel
-	state.AutomaticChecks = winUpdateCall("win_sparkle_get_automatic_check_for_updates") != 0
-	if seconds := int64(winUpdateCall("win_sparkle_get_last_check_time")); seconds > 0 {
-		state.LastCheck = time.Unix(seconds, 0)
-	}
-	state.Available, state.Notes = winUpdateFound, winUpdateNotes
+	state.Legacy = winLegacyPreferences
 	return state
 }
 
-func reportWinSparkle() {
-	state := winSparkleStatus()
-	if w := winUpdateOwner.Load(); w != nil && w.engine != nil {
-		w.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
-	}
+// setUpdatePreference does nothing: package updater keeps the preferences.
+func (w *window) setUpdatePreference(*driver.UpdatePreference) {}
+
+func (w *window) checkForUpdates(_ bool, id uint32, r driver.UpdateRequest) {
+	c := winUpdateConfig
+	updates.Answer(id, func(ctx context.Context) driver.Update {
+		return updatefeed.Find(ctx, c, r, updatefeed.Windows(c))
+	}, w.engine.Dispatch)
 }
 
-// WinSparkle's public callbacks have no version payload. A confirmed find reads only status metadata from the configured appcast; WinSparkle still installs it.
-func notifyWinSparkle(found bool) {
-	w := winUpdateOwner.Load()
-	if w == nil {
+func (w *window) installPackage(id uint32, path string) {
+	if !winUpdateConfig.ReadsManifest() {
+		w.engine.Dispatch(driver.NoPackageInstaller(id))
 		return
 	}
-	w.post(func() {
-		winUpdateGeneration++
-		generation := winUpdateGeneration
-		if !found {
-			winUpdateFound, winUpdateNotes = "", ""
-			reportWinSparkle()
-			return
+	c, dispatch := winUpdateConfig, w.engine.Dispatch
+	go func() {
+		err := installUpdate(c, path)
+		ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: err == nil}
+		if err != nil {
+			ev.Text = err.Error()
 		}
-		if winUpdateChannel != winFeedChannel {
-			reportWinSparkle()
-			return
-		}
-		config := winUpdateConfig
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			update := updates.Find(ctx, config, driver.UpdateRequest{Channel: winFeedChannel})
-			w.post(func() {
-				if winUpdateOwner.Load() != w || generation != winUpdateGeneration {
-					return
-				}
-				if update.Err == "" {
-					winUpdateFound, winUpdateNotes = update.Version, update.Notes
-				}
-				reportWinSparkle()
-			})
-		}()
-	})
+		dispatch(ev)
+	}()
 }
 
-func (w *window) setWinSparklePreference(p *driver.UpdatePreference) {
-	if p.AutomaticChecks != nil && winSparkle != nil {
-		on := uintptr(0)
-		if *p.AutomaticChecks {
-			on = 1
-		}
-		winUpdateCall("win_sparkle_set_automatic_check_for_updates", on)
+// installUpdate installs the package at path, which package updater downloaded and verified against the release manifest, as the update policy chose for c's copy: the release's setup becomes what restarting the app runs, so it runs once the app's quit request handlers approve the restart package updater asks for next, or as the app exits without restarting (RunStagedSetup), and a portable executable takes the running one's place now, to start at the next launch. A package the updater did not verify, or one the policy did not choose, fails closed.
+func installUpdate(c updates.Config, path string) error {
+	verified, ok := updatedownload.LookupVerified(path)
+	if !ok {
+		return errors.New("updater: package was not verified by the updater")
 	}
-	if p.Channel != nil && winSparkle != nil && *p.Channel != winUpdateChannel {
-		if err := writeChannel(winSparkleRegistry(winUpdateConfig), *p.Channel); err != nil {
-			logging.Errorf("nsgo: updates: %v", err)
-		} else {
-			winUpdateChannel = *p.Channel
-			winUpdateGeneration++
-			winUpdateFound, winUpdateNotes = "", ""
+	defer updatedownload.ForgetVerified(path)
+	switch {
+	case c.PageOnly:
+	case c.Action == driver.UpdateActionPackage && c.Origin.Manager == driver.SetupManager:
+		restarter := setupRestarter{setup: path}
+		switch prev := driver.AppRestarter.(type) {
+		case setupRestarter:
+			restarter.then = prev.then
+		case driver.Restarter:
+			restarter.then = prev
 		}
+		driver.AppRestarter = restarter
+		stagedSetup.Store(&path)
+		return nil
+	case c.Action == driver.UpdateActionReplace && c.Origin.Kind == driver.UpdateOriginPortable:
+		if err := updates.ReplaceExecutable(path, c.Origin.Path, verified.SHA256); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			logging.Warnf("nsgo: updates: %v", err)
+		}
+		return nil
 	}
-	reportWinSparkle()
+	return errors.New("updater: the update policy does not install this package over this copy")
 }
 
-func (w *window) checkWinSparkle(background bool, id uint32) {
-	state := winSparkleStatus()
-	update := driver.Update{App: winUpdateConfig.App, Current: winUpdateConfig.Version, Managed: state.Managed, Store: state.Store, Err: winUpdateFailure}
-	ev := driver.Event{Kind: driver.EventUpdate, Count: id, Data: &update, Finished: winSparkle != nil}
-	if winSparkle != nil {
-		name := "win_sparkle_check_update_with_ui"
-		if background {
-			name = "win_sparkle_check_update_without_ui"
-		}
-		winUpdateCall(name)
+// restartAfter is the variable internal/restart names the exiting process in, which NSGo's setup waits for before it closes the app's processes.
+const restartAfter = "NSGO_RESTART_AFTER"
+
+// setupRestarter restarts an app whose update is the release's setup by running that setup quietly, /S, which replaces the installed files once this process exits and starts the app again, /RELAUNCH. If the setup cannot start, then restarts the app as it was.
+type setupRestarter struct {
+	setup string
+	then  driver.Restarter
+}
+
+func (r setupRestarter) RestartApp(args []string) error {
+	stagedSetup.Store(nil)
+	err := startSetup(r.setup, "/S", "/RELAUNCH")
+	if err == nil {
+		return nil
 	}
-	w.engine.Dispatch(ev)
+	if r.then == nil {
+		return err
+	}
+	logging.Errorf("nsgo: %v", err)
+	return r.then.RestartApp(args)
+}
+
+// stagedSetup is the release's setup installUpdate staged, until a restart runs it.
+var stagedSetup atomic.Pointer[string]
+
+// RunStagedSetup runs the release's setup installUpdate staged quietly, /S, once the app exits without restarting, as when a quit request handler cancelled the restart package updater asked for and the app later quits, or the app installs the update as it quits (updater.InstallOnQuit); it does not start the app again. It runs none as the session ends, which could stop the setup half done.
+func RunStagedSetup() {
+	setup := stagedSetup.Swap(nil)
+	if setup == nil || sessionEnded.Load() {
+		return
+	}
+	if err := startSetup(*setup, "/S"); err != nil {
+		logging.Errorf("nsgo: %v", err)
+	}
+}
+
+// startSetup starts setup with args, telling it this process, which it waits for before it closes the app's processes.
+func startSetup(setup string, args ...string) error {
+	cmd := exec.Command(setup, args...)
+	cmd.Dir = filepath.Dir(setup)
+	cmd.Env = append(os.Environ(), restartAfter+"="+strconv.Itoa(os.Getpid()))
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("updates: start the release's setup: %w", err)
+	}
+	return cmd.Process.Release()
+}
+
+// winSparkleKey is the current user's key WinSparkle kept the settings of the app with id under, in direct builds before NSGo's own updater.
+func winSparkleKey(id string) string { return `Software\` + id + `\WinSparkle` }
+
+// readLegacyPreferences reads the choices WinSparkle kept under the current user's key path: whether it checks on its own (CheckForUpdates, "1" or "0") and the release channel NSGo kept beside it (NSGoReleaseChannel). It is nil when WinSparkle kept neither.
+func readLegacyPreferences(path string) *driver.UpdatePreference {
+	key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer key.Close()
+	var p driver.UpdatePreference
+	if text, _, err := key.GetStringValue("CheckForUpdates"); err == nil {
+		if on, err := strconv.ParseBool(strings.TrimSpace(text)); err == nil {
+			p.AutomaticChecks = &on
+		}
+	} else if n, _, err := key.GetIntegerValue("CheckForUpdates"); err == nil {
+		on := n != 0
+		p.AutomaticChecks = &on
+	}
+	if name, _, err := key.GetStringValue("NSGoReleaseChannel"); err == nil {
+		p.Channel = &name
+	}
+	if p.AutomaticChecks == nil && p.Channel == nil {
+		return nil
+	}
+	return &p
 }

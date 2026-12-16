@@ -21,7 +21,7 @@ func windowsPortableName(p *project, arch string) string {
 	return p.releaseName("windows_"+arch, ".exe")
 }
 
-// releaseWindowsPortable copies the app's executable from dir, its package, into the releases directory as windowsPortableName, for a copy run where the user put it to update itself from. The package must be the executable alone: a portable copy has nothing beside it. Its license notices are inside it (buildOverlayWith), and WinSparkle.dll, which an app that updates itself in Go never loads, stays behind.
+// releaseWindowsPortable copies the app's executable from dir, its package, into the releases directory as windowsPortableName, for a copy run where the user put it to update itself from. The package must be the executable alone: a portable copy has nothing beside it. Its license notices are inside it (buildOverlayWith).
 func releaseWindowsPortable(p *project, dir, arch string) (string, error) {
 	exe := p.Name + ".exe"
 	entries, err := os.ReadDir(dir)
@@ -30,7 +30,7 @@ func releaseWindowsPortable(p *project, dir, arch string) (string, error) {
 	}
 	var beside []string
 	for _, e := range entries {
-		if name := e.Name(); !strings.EqualFold(name, exe) && !strings.EqualFold(name, "WinSparkle.dll") && name != noticesName {
+		if name := e.Name(); !strings.EqualFold(name, exe) && name != noticesName {
 			beside = append(beside, name)
 		}
 	}

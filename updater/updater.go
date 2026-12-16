@@ -40,7 +40,7 @@ func Check(cx *core.Scope) { check(cx, false, nil) }
 // newer version, as the platforms' scheduled checks do.
 func CheckInBackground(cx *core.Scope) { check(cx, true, nil) }
 
-// CheckDaily's schedule: day is how long it leaves between its checks unless nsgo.yaml's updates.interval says otherwise, as Sparkle and WinSparkle leave between theirs, and retry how long after a check that failed.
+// CheckDaily's schedule: day is how long it leaves between its checks unless nsgo.yaml's updates.interval says otherwise, and retry how long after a check that failed.
 const (
 	day   = 24 * time.Hour
 	retry = time.Hour
@@ -50,7 +50,7 @@ const (
 // a partition of the app's storage, which the app's own Storage neither
 // lists nor clears.
 
-// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. Sparkle and WinSparkle keep such a schedule of their own, which updates.interval sets too; on Linux, direct Windows and Android, and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later.
+// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. On Linux, direct Windows, macOS and Android, and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later.
 func CheckDaily(cx *core.Scope) {
 	if !Status(cx).AutomaticChecks {
 		return
@@ -98,11 +98,11 @@ func CheckDaily(cx *core.Scope) {
 	})
 }
 
-// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports what Find found meanwhile (Available, Notes, LastCheck). Where the platform's own updater shows what it finds in its windows, as Sparkle and WinSparkle do, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
+// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports what Find found meanwhile (Available, Notes, LastCheck). Where the platform's own updater shows what it finds in its windows, as Google Play's does, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
 func Find(cx *core.Scope, background bool, done func(Update)) {
 	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
 	manifest := false
-	if s := core.UpdaterStatus(cx); !s.NativePreferences && releaseChannels(cx, s) {
+	if releaseChannels(cx, core.UpdaterStatus(cx)) {
 		// Linux, Windows, Android and direct macOS builds read the release manifest themselves, through the mirrors and with what the last check accepted.
 		manifest = true
 		r = withSources(cx, r)
