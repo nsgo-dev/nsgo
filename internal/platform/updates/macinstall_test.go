@@ -212,6 +212,19 @@ func TestStageMacUpdateRefusesAnotherApp(t *testing.T) {
 	}
 }
 
+// The update of an app with a Team ID must be signed with that team's certificate: the requirement names the team, and anything but a Team ID is refused rather than written into it.
+func TestTeamRequirement(t *testing.T) {
+	req, err := teamRequirement("ABCDE12345")
+	if err != nil || req != `=anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345"` {
+		t.Fatalf("teamRequirement = %q, %v", req, err)
+	}
+	for _, team := range []string{"", "abcde12345", "ABCDE1234", "ABCDE123456", `ABCD"12345`, "ABCDE 1234"} {
+		if _, err := teamRequirement(team); err == nil {
+			t.Errorf("teamRequirement(%q) succeeded", team)
+		}
+	}
+}
+
 func TestMacUpdatesMatchesTheTeamOrForAdHocAppsTheBundleID(t *testing.T) {
 	team := MacIdentity{TeamID: "ABCDE12345", BundleID: "dev.example.hello", Build: "10"}
 	adHoc := MacIdentity{BundleID: "dev.example.hello", Build: "10"}

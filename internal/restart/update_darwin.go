@@ -79,6 +79,10 @@ func applyUpdate(relaunch bool) int {
 		fmt.Fprintln(os.Stderr, "nsgo: update helper: nothing to apply")
 		return 2
 	}
+	if err := checkStaged(bundle, staged); err != nil {
+		fmt.Fprintf(os.Stderr, "nsgo: update helper: %v\n", err)
+		return 2
+	}
 	if !waitForExit(pid, applyWait) {
 		fmt.Fprintf(os.Stderr, "nsgo: update helper: the app (process %d) did not exit; the update stays staged\n", pid)
 		return 1
@@ -101,6 +105,18 @@ func applyUpdate(relaunch bool) int {
 		return 1
 	}
 	return 0
+}
+
+// checkStaged reports whether staged is where updates.StageMacUpdate stages bundle's replacement: a bundle of the same name in a hidden .<bundle>.nsgo-update-* folder beside it (updates.stagingPrefix). The helper swaps the two and removes that folder, and it learns both paths from its environment, so it touches nothing else.
+func checkStaged(bundle, staged string) error {
+	bundle, staged = filepath.Clean(bundle), filepath.Clean(staged)
+	stage := filepath.Dir(staged)
+	name := filepath.Base(bundle)
+	if !filepath.IsAbs(bundle) || filepath.Ext(name) != ".app" || filepath.Base(staged) != name ||
+		filepath.Dir(stage) != filepath.Dir(bundle) || !strings.HasPrefix(filepath.Base(stage), "."+name+".nsgo-update-") {
+		return fmt.Errorf("%s is not an update staged beside %s", staged, bundle)
+	}
+	return nil
 }
 
 // waitForExit waits until process pid has exited, at most wait, and reports whether it has.

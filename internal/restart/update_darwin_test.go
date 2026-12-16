@@ -81,7 +81,7 @@ func TestUpdateHelperLeavesARunningApp(t *testing.T) {
 	t.Cleanup(func() { applyWait = was })
 	dir := t.TempDir()
 	bundle := bundleWith(t, dir, "Hello.app", "old")
-	staged := bundleWith(t, filepath.Join(dir, ".stage"), "Hello.app", "new")
+	staged := bundleWith(t, filepath.Join(dir, ".Hello.app.nsgo-update-1"), "Hello.app", "new")
 	t.Setenv(applyPID, strconv.Itoa(os.Getpid()))
 	t.Setenv(applyBundle, bundle)
 	t.Setenv(applyStaged, staged)
@@ -90,6 +90,42 @@ func TestUpdateHelperLeavesARunningApp(t *testing.T) {
 	}
 	if !has(filepath.Join(bundle, "old")) || !has(filepath.Join(staged, "new")) {
 		t.Fatal("the helper swapped the bundles of an app still running")
+	}
+}
+
+// The helper swaps and removes only an update staged beside the app, in the folder StageMacUpdate names: paths from its environment that point elsewhere are refused before anything moves.
+func TestUpdateHelperRefusesAStagedPathElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	bundle := bundleWith(t, dir, "Hello.app", "old")
+	other := bundleWith(t, filepath.Join(dir, "Documents"), "Hello.app", "mine")
+	t.Setenv(applyPID, "1")
+	t.Setenv(applyBundle, bundle)
+	t.Setenv(applyStaged, other)
+	if status := applyUpdate(false); status != 2 {
+		t.Fatalf("status %d, want 2", status)
+	}
+	if !has(filepath.Join(bundle, "old")) || !has(filepath.Join(other, "mine")) {
+		t.Fatal("the helper moved or removed a bundle that was not staged beside the app")
+	}
+}
+
+func TestCheckStaged(t *testing.T) {
+	for _, c := range []struct {
+		bundle, staged string
+		ok             bool
+	}{
+		{"/Applications/Hello.app", "/Applications/.Hello.app.nsgo-update-123/Hello.app", true},
+		{"/Applications/Hello.app", "/Applications/.Hello.app.nsgo-update-123/Other.app", false},
+		{"/Applications/Hello.app", "/Users/me/.Hello.app.nsgo-update-123/Hello.app", false},
+		{"/Applications/Hello.app", "/Applications/.stage/Hello.app", false},
+		{"/Applications/Hello.app", "/Applications/Hello.app", false},
+		{"/Applications/Hello.app", "/Applications/.Hello.app.nsgo-update-1/../../Users/Hello.app", false},
+		{"/Users/me", "/Users/.me.nsgo-update-1/me", false},
+		{"Hello.app", ".Hello.app.nsgo-update-1/Hello.app", false},
+	} {
+		if err := checkStaged(c.bundle, c.staged); (err == nil) != c.ok {
+			t.Errorf("checkStaged(%q, %q) = %v, want ok %v", c.bundle, c.staged, err, c.ok)
+		}
 	}
 }
 

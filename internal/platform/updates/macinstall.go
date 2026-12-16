@@ -64,6 +64,14 @@ func MacUpdates(running, next MacIdentity, current string) error {
 	return nil
 }
 
+// teamRequirement is the code requirement that an update signed by team, the running app's Team ID, must meet: a certificate Apple issued to that team. The Team ID codesign --display shows is a field of the code directory that nothing checks against a certificate, which an ad hoc signature can name freely, so the update's signature is verified against the team's certificate instead, as Sparkle verifies it against the old app's designated requirement.
+func teamRequirement(team string) (string, error) {
+	if len(team) != 10 || strings.ContainsFunc(team, func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '0' || r > '9') }) {
+		return "", fmt.Errorf("updates: %q is not a Team ID", team)
+	}
+	return `=anchor apple generic and certificate leaf[subject.OU] = "` + team + `"`, nil
+}
+
 // stagingPrefix begins the hidden folder beside a bundle that StageMacUpdate stages its replacement in: .<bundle>.nsgo-update-.
 func stagingPrefix(bundle string) string { return "." + filepath.Base(bundle) + ".nsgo-update-" }
 
@@ -96,7 +104,19 @@ func StageMacUpdate(ctx context.Context, pkg, bundle string, running MacIdentity
 	if err := removeQuarantineAll(staged); err != nil {
 		return "", err
 	}
-	if out, err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", staged).CombinedOutput(); err != nil {
+	args := []string{"--verify", "--deep", "--strict"}
+	if running.TeamID != "" {
+		req, err := teamRequirement(running.TeamID)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "--test-requirement", req)
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/codesign", append(args, staged)...).CombinedOutput(); err != nil {
+		// codesign exits with 3 when the code is valid but does not meet the requirement.
+		if exit := (*exec.ExitError)(nil); running.TeamID != "" && errors.As(err, &exit) && exit.ExitCode() == 3 {
+			return "", fmt.Errorf("updates: the update is not signed by team %q: %s", running.TeamID, strings.TrimSpace(string(out)))
+		}
 		return "", fmt.Errorf("updates: the update's code signature: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	next, err := MacIdentityOf(ctx, staged)
