@@ -1,25 +1,12 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../.github/banner/en-dark.webp">
-    <img src="../../.github/banner/en-light.webp" alt="NSGo: UI native di setiap platform, ditulis dengan Go" width="100%">
+    <img src="../../.github/banner/en-light.webp" alt="NSGo: UI native di setiap platform, ditulis dalam Go" width="100%">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="../../README.md">English</a> |
-  <a href="README.zh-CN.md">简体中文</a> |
-  <a href="README.zh-TW.md">繁體中文</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.pt.md">Português</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.vi.md">Tiếng Việt</a> |
-  <strong>Bahasa Indonesia</strong> |
-  <a href="README.tr.md">Türkçe</a>
+  <a href="../../README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.pt.md">Português</a> | <a href="README.ru.md">Русский</a> | <a href="README.it.md">Italiano</a> | <a href="README.vi.md">Tiếng Việt</a> | <strong>Bahasa Indonesia</strong> | <a href="README.tr.md">Türkçe</a>
 </p>
 
 <p align="center">
@@ -29,17 +16,42 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/oneo-me"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-oneo--me-181717?logo=github&logoColor=white"></a>
-  <a href="https://oneo.me"><img alt="Blog" src="https://img.shields.io/badge/Blog-oneo.me-0969da"></a>
-  <a href="https://x.com/oneo666"><img alt="X" src="https://img.shields.io/badge/X-%40oneo666-000000?logo=x&logoColor=white"></a>
-  <a href="https://t.me/nsgo_dev"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-%40nsgo__dev-26a5e4?logo=telegram&logoColor=white"></a>
-  <a href="https://github.com/sponsors/oneo-me"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white"></a>
+  Mesin UI native lintas platform dengan backend Go: logika aplikasi, graf reaktif, dan tata letak berjalan di Go, dan setiap platform menggambar dengan UI native-nya sendiri, mengikuti desain <a href="https://nsh.dev">Native Shell (NSH)</a> untuk tim yang menginginkan model NSH tanpa menulis Rust.
 </p>
 
-<p align="center">
-  Mesin UI native lintas platform dengan backend Go: logika aplikasi, graf reaktif, dan tata letak berjalan di Go, sementara setiap platform menggambar dengan UI native-nya sendiri.<br>
-  NSGo mengikuti desain <a href="https://nsh.dev">Native Shell (NSH)</a>, untuk tim yang menginginkan model NSH tanpa menulis Rust.
-</p>
+## Memulai
+
+Dengan [Go](https://go.dev/dl/) 1.27.5 atau lebih baru, dan Xcode untuk iOS, tvOS, dan watchOS, pasang `nsgo` ([cara lain](../../docs/public/id/getting-started.md#memasang-nsgo)):
+
+```sh
+brew install nsgo-dev/tap/nsgo
+curl -fsSL https://nsgo.dev/install.sh | sh # atau, tanpa Homebrew, di macOS dan Linux
+nsgo init -module example.com/hello hello
+cd hello
+nsgo dev # -target web, ios_simulator, tvos_simulator, watchos_simulator, android, atau miniprogram_wechat untuk menjalankan di tempat lain
+```
+
+Aplikasi adalah komponen Go yang mengembalikan elemen, dengan signal memperbarui apa yang membacanya:
+
+```go
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func Root(cx *core.Scope) core.Node {
+	count := core.NewSignal(cx, 0)
+	return core.Box("gap-3 p-6",
+		ui.TextSignal(count, "Clicks: %d", 20, ui.Semibold, ui.ColorsOf(cx).Text),
+		ui.Button{Text: "Click me", OnPress: func() { count.Set(count.Get() + 1) }},
+	)
+}
+
+func main() { nsgo.Run(Root) }
+```
 
 <p align="center">
   <picture>
@@ -52,84 +64,34 @@
   </picture>
 </p>
 
+`nsgo doctor` mencantumkan target yang dapat dibangun dan dijalankan mesin ini, serta apa yang kurang untuk yang lain. Untuk mencoba apa yang ada di `main` sebelum dirilis, jalankan `go get github.com/nsgo-dev/nsgo@main`.
+
 ## Sorotan
 
-- **View native.** Teks, metode input, gulir, menu, dan aksesibilitas adalah milik masing-masing platform, dan apa yang dimiliki satu platform, seperti Liquid Glass, ditiru oleh platform lainnya.
-- **Semua platform dari satu Mac.** Go membangun setiap target, dengan Xcode untuk iOS, tvOS, dan watchOS serta NDK hanya untuk emulator Android x86_64: tanpa Android SDK, JDK, GTK, atau toolchain Windows.
-- **Pembaruan yang presisi.** Komponen berjalan sekali dan signal hanya memperbarui bagian yang membacanya, dengan tata letak flexbox dan grid, gaya mirip CSS, kelas Tailwind, tema, dan animasi pada frame clock platform.
-- **Komponen.** `base` menyediakan komponen tanpa gaya, dari tombol hingga `DataTable` sejuta baris, grafik, diagram alir, editor kode, editor teks kaya, dan terminal, sementara `ui` memberinya tampilan NSGo.
-- **Layanan platform.** Navigasi, notifikasi, izin, pemilih, berbagi, haptik, pembelian dalam aplikasi, widget, dan Live Activities, serta di desktop: jendela, panel, menu, ikon tray, dan pintasan global.
-- **Terlokalisasi.** Katalog pesan YAML dengan bentuk jamak, angka, dan tanggal CLDR, serta tata letak kanan-ke-kiri.
-- **Pengujian yang bertindak seperti pengguna.** `nsgotest` menekan, mengetik, dan membaca apa yang ada di layar, secara headless atau di setiap platform dengan input native dan tangkapan layar.
-- **Tool `nsgo`.** Buat aplikasi, jalankan dengan hot reload dan DevTools, lalu kemas untuk toko aplikasi, Flathub, dan unduhan langsung dengan pembaruan.
+- **View native.** Teks, input, gulir, menu, dan aksesibilitas adalah milik masing-masing platform; efek seperti Liquid Glass ditiru di platform lain.
+- **Semua platform dari satu Mac.** Go dan Xcode membangun setiap target: tanpa Android SDK, JDK, GTK, atau toolchain Windows, dan NDK hanya untuk emulator Android x86_64.
+- **Pembaruan yang presisi.** Komponen berjalan sekali dan signal hanya memperbarui bagian yang membacanya, dengan tata letak flexbox dan grid, gaya, animasi, dan lokalisasi.
+- **Komponen dan layanan platform.** `base` menyediakan komponen tanpa gaya, dari tombol hingga `DataTable` sejuta baris, `ui` memberi tampilannya, dan layanan platform mencakup navigasi, notifikasi, pemilih, dan jendela.
 - **Kecil dan cepat.** Aplikasi penghitung berukuran sekitar 8 MB di desktop dan mulai lebih cepat daripada NSH, MyGo, dan GPUI dalam tolok ukur NSGo.
 
 ## Platform
 
-| Platform | Menggambar dengan | Status |
-| --- | --- | --- |
-| macOS | AppKit dan Core Text | Berjalan |
-| iOS dan App Clips | UIKit dan Core Text | Berjalan di simulator dan perangkat; App Clips di simulator |
-| tvOS | UIKit, dikendalikan oleh fokus remote | Berjalan di simulator |
-| watchOS | SwiftUI dan Core Graphics | Berjalan di simulator |
-| Android | Android Views | Berjalan di perangkat arm64 dan emulator x86_64 |
-| Windows | Direct2D dan DirectWrite | Berjalan |
-| Linux | GTK 4, Pango, dan Cairo | Berjalan |
-| Web | Elemen DOM, dari WebAssembly | Berjalan |
-| HarmonyOS | ArkUI | Eksperimental |
-| Program mini WeChat, QQ, Alipay, dan Douyin | View masing-masing platform | Eksperimental, dalam batas 2 MB mereka |
-| Game mini WeChat dan Douyin | Kanvas tempat Go melukis view | Eksperimental |
+macOS, iOS dan App Clips, tvOS, watchOS, Android, Windows, Linux, dan Web sudah berjalan; HarmonyOS, program mini WeChat, QQ, Alipay, dan Douyin, serta game mini WeChat dan Douyin masih eksperimental. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) menjelaskan bagaimana setiap target menjangkau sistemnya, dan aplikasi juga dapat disematkan ke dalam aplikasi iOS, Android, desktop Go, dan web milik sendiri.
 
-Aplikasi juga dapat disematkan ke dalam aplikasi iOS, Android, desktop Go, dan web yang sudah ada. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) menjelaskan bagaimana setiap target menjangkau sistemnya.
+## Pengujian
 
-## Mulai
-
-Dengan [Go](https://go.dev/dl/) 1.27.5 atau lebih baru, serta Xcode untuk iOS, tvOS, dan watchOS, pasang `nsgo` ([cara lain](../../docs/public/en/getting-started.md#install-nsgo)), lalu buat aplikasi dan jalankan dengan hot reload:
-
-```sh
-brew install nsgo-dev/tap/nsgo
-curl -fsSL https://nsgo.dev/install.sh | sh # atau, tanpa Homebrew, di macOS dan Linux
-nsgo init -module example.com/hello hello
-cd hello
-nsgo dev    # -target web, ios_simulator, tvos_simulator, watchos_simulator, android, atau miniprogram_wechat untuk menjalankan di tempat lain
-nsgo doctor # target mana yang dapat dibangun dan dijalankan mesin ini, dan apa yang kurang untuk yang lain
-```
-
-Aplikasi adalah komponen Go yang mengembalikan elemen, dengan signal yang memperbarui bagian yang membacanya:
+Pengujian menggunakan `nsgotest` untuk menekan, mengetik, dan membaca layar seperti pengguna; `nsgo test` menjalankan tes secara headless atau, dengan `-target`, di sebuah platform ([dokumentasi](../../docs/public/id/testing.md)).
 
 ```go
-package main
-
-import (
-	"fmt"
-
-	"github.com/nsgo-dev/nsgo"
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
-)
-
-func Root(cx *core.Scope) core.Node {
-	count := core.NewSignal(cx, 0)
-	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
-		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
-	}}
-}
-
-func main() { nsgo.Run(Root) }
-```
-
-Pengujiannya menggunakan aplikasi seperti pengguna, dan `nsgo test` menjalankannya secara headless atau, dengan `-target`, di sebuah platform:
-
-```go
-func TestPress(t *testing.T) {
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+func TestClick(t *testing.T) {
 	app := nsgotest.Start(t, Root)
-	app.Press("role:button Press me")
-	app.Find("text:Pressed 1 times")
+	var before int
+	fmt.Sscanf(app.Find("text:/^Clicks: /").Text, "Clicks: %d", &before)
+	app.Press("role:button Click me")
+	app.Find(fmt.Sprintf("text:Clicks: %d", before+1))
 }
 ```
-
-Untuk mencoba apa yang ada di `main` sebelum dirilis, jalankan `go get github.com/nsgo-dev/nsgo@main`.
 
 ## Status
 
@@ -137,21 +99,9 @@ NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo
 
 ## Dokumentasi
 
-[Dokumentasi](https://nsgo.dev/id/docs/) mencakup komponen dan state, tata letak, gaya, navigasi, referensi komponen, lokalisasi, pengujian, penyematan, build, dan distribusi; [demo langsung](https://nsgo.dev/gallery/) menjalankan gallery di browser.
+[Dokumentasi](https://nsgo.dev/id/docs/) mencakup komponen dan state, tata letak, gaya, navigasi, referensi komponen, lokalisasi, pengujian, penyematan, build, dan distribusi; [demo langsung](https://nsgo.dev/gallery/) menjalankan gallery di browser. Agen pemrograman mempelajari NSGo dari skill-nya, `bunx skills add nsgo-dev/nsgo`, dan membaca dokumentasi dalam format Markdown dari [llms.txt](https://nsgo.dev/llms.txt).
 
-Agen pemrograman mempelajari NSGo dari skill-nya, `bunx skills add nsgo-dev/nsgo`, dan membaca dokumentasi dalam format Markdown dari [llms.txt](https://nsgo.dev/llms.txt).
-
-Untuk game, [NSGo Game](https://github.com/nsgo-dev/game) membangun game 2D dan 3D di atas NSGo dengan Go, lengkap dengan editor scene dan template proyek. Mulailah dari salah satunya, seperti platformer 2D, atau pilih yang lain dari [daftar template](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md):
-
-```sh
-nsgo init platformer2d mygame
-```
-
-Untuk aplikasi TSX, [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) menulisnya seperti NSH, dengan pembaruan langsung yang mempertahankan state, lalu mengirimkannya sebagai paket bertanda tangan dan ber-sandbox yang dijalankan oleh aplikasi Go. Mulailah dari templatenya:
-
-```sh
-nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
-```
+Untuk game, [NSGo Game](https://github.com/nsgo-dev/game) membangun game 2D dan 3D di atas NSGo dengan editor scene dan [template proyek](https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md), seperti `nsgo init platformer2d mygame`. Untuk TSX, [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) menulis aplikasi seperti NSH, dengan pembaruan langsung yang mempertahankan state dan paket bertanda tangan serta ber-sandbox yang dijalankan aplikasi Go: `nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp`.
 
 ## Pengembangan
 
@@ -161,24 +111,11 @@ go tool nsgo check                  # memeriksa setiap paket
 go tool nsgo test                   # pengujian setiap paket
 ```
 
-[Pengaturan pengembangan](https://nsgo.dev/id/docs/contributing/) berisi sisa penyiapannya. Baca [ARCHITECTURE.md](../../ARCHITECTURE.md) dan [AGENTS.md](../../AGENTS.md) sebelum mengubah kode, dan [CHANGELOG.md](../../CHANGELOG.md) untuk apa yang berubah sejak rilis terakhir.
+Jalankan `go tool nsgo check` dan `go tool nsgo test` pada commit yang Anda push, lalu isi blok `Local CI` di templat pull request, yang oleh `pr-triage.yml` diubah menjadi `local-ci-pass`, `local-ci-fail`, atau `local-ci-skipped`; [Membuat perubahan](https://nsgo.dev/id/docs/contributing/changes/) menjelaskan apa yang dibutuhkan blok tersebut. [Berkontribusi](https://nsgo.dev/id/docs/contributing/) berisi sisa penyiapannya; baca [ARCHITECTURE.md](../../ARCHITECTURE.md) dan [AGENTS.md](../../AGENTS.md) sebelum mengubah kode, dan [CHANGELOG.md](../../CHANGELOG.md) untuk apa yang berubah sejak rilis terakhir.
 
 ## Komunitas
 
-Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-community, grup Telegram [@nsgo_dev](https://t.me/nsgo_dev). Laporkan bug dan usulkan perubahan di [issue](https://github.com/nsgo-dev/nsgo/issues).
-
-<p align="center">
-  <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Kode QR grup Telegram @nsgo_dev" width="200"></a>
-</p>
-
-## Riwayat Star
-
-<p align="center">
-  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
-    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Grafik riwayat Star" width="100%">
-  </picture></a>
-</p>
+Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di grup Telegram [@nsgo_dev](https://t.me/nsgo_dev); laporkan bug dan usulkan perubahan di [issue](https://github.com/nsgo-dev/nsgo/issues). Ikuti penulisnya di [GitHub](https://github.com/oneo-me), [blog](https://oneo.me), dan [X](https://x.com/oneo666), atau sponsori di [GitHub Sponsors](https://github.com/sponsors/oneo-me).
 
 ## Lisensi
 
