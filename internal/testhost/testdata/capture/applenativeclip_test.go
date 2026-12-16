@@ -34,7 +34,7 @@ func TestAppleNativeClipKeepsOuterDecoration(t *testing.T) {
 	var ratio float32
 	var focus, blur int
 	var changes []bool
-	var videoLoads atomic.Int32
+	var changed, videoLoads atomic.Int32
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ratio = cx.Env().PixelRatio()
 		selected = core.NewSignal(cx, sample{kind: "input", corners: "round", plain: true})
@@ -93,6 +93,7 @@ window.addEventListener('message',()=>window.nsgo.postMessage('step:'+(++counter
 					OnEvent: func(name string, data any) {
 						if on, ok := data.(bool); name == "change" && ok {
 							changes = append(changes, on)
+							changed.Add(1)
 						}
 					}})
 			default:
@@ -174,8 +175,10 @@ window.addEventListener('message',()=>window.nsgo.postMessage('step:'+(++counter
 	}
 	app.Post(func() { selected.Set(sample{kind: "native", corners: "round", plain: true}) })
 	app.Settle()
-	for range 2 {
+	// The switch reports each change from AppKit after the press returns, so wait for both before reading them.
+	for want := range int32(2) {
 		app.Press("id:clip-native")
+		app.WaitUntil(5*time.Second, func() bool { return changed.Load() > want })
 	}
 	if got := videoLoads.Load(); got != 2 {
 		t.Errorf("videos loaded %d times, want one load per retained player", got)
