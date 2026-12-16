@@ -209,6 +209,35 @@ func TestSceneConnectionDocumentsWaitForTheFirstHandler(t *testing.T) {
 // It presents Open In, then invokes UIKit's default-recipient action to
 // perform a real system transfer without tapping an out-of-process picker.
 // Its auxiliary link case uses UIApplication through the public core API.
+// waitOpenInSheet waits up to 15 seconds for the Open In sheet over the test window to be fully presented (shown), or to be gone with the app active and its window key (not shown).
+func waitOpenInSheet(t *testing.T, shown bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		done := false
+		onMainSync(func() {
+			var sheet objc.ID
+			if root := runner.window.Send(sel("rootViewController")); root != 0 {
+				sheet = root.Send(sel("presentedViewController"))
+			}
+			if shown {
+				done = sheet != 0 && !objc.Send[bool](sheet, sel("isBeingPresented"))
+				return
+			}
+			application := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+			done = sheet == 0 && objc.Send[int](application, sel("applicationState")) == 0 && objc.Send[bool](runner.window, sel("isKeyWindow"))
+		})
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			if shown {
+				t.Fatal("the Open In sheet did not finish presenting")
+			}
+			t.Fatal("the Open In sheet did not go away, leaving the app active")
+		}
+	}
+}
+
 func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 	which := os.Getenv("NSGO_IOS_DOCUMENT_CASE")
 	if which != "cold" && which != "warm" && which != "link" {
@@ -278,14 +307,15 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		delegate    objc.ID
 		unavailable bool
 	)
+	// cx.OpenFile reports the Open In sheet once UIKit starts presenting it, which takes about a second more on a hosted runner. Dismissing it before then missed it: the sheet showed after the dismissal, stayed over this app, and the handoff below never reached the receiver (#4765).
+	waitOpenInSheet(t, true)
 	onMainSync(func() {
 		controller = runner.opening
 		if controller == 0 {
 			return
 		}
 		t.Logf("native document UTI: %s", apple.GoString(controller.Send(sel("UTI"))))
-		// Dismiss the Open In modal sheet now that cx.OpenFile has verified
-		// UIKit presented it, before handing off to Launch Services.
+		// Dismiss the Open In modal sheet before handing off to Launch Services.
 		controller.Send(sel("dismissMenuAnimated:"), false)
 		if !objc.Send[bool](controller, sel("respondsToSelector:"), action) {
 			unavailable = true
@@ -321,6 +351,8 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 	if unavailable {
 		t.Fatal("UIKit's native document handoff action is unavailable")
 	}
+	// Hand off only once the sheet is gone and this app is active again with its window key.
+	waitOpenInSheet(t, false)
 	// The test host already uses private UIKit input helpers. Keep this
 	// selector test-only too: UIKit performs the transfer and creates the
 	// receiver's real UIOpenURLContext; no delegate event is fabricated.
