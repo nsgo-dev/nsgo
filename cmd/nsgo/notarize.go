@@ -13,9 +13,15 @@ import (
 
 // The notary service checks a Developer ID build for malware and issues a
 // ticket that Gatekeeper accepts, so a downloaded app opens without
-// warnings. nsgo build submits the disk image, or the app zipped without
-// one, with notarytool, waits for the verdict and staples the ticket to
-// what it submitted and to the app, so they open offline too.
+// warnings. nsgo build uses Apple's single-stage distribution flow: it
+// submits the signed disk image, or the app zipped when built without a
+// DMG, waits for the verdict and staples the ticket. For a DMG build, the
+// ticket is stapled to the outer .dmg and to the standalone .app beside it
+// in the build output; the read-only .app copy inside the .dmg carries no
+// separate stapled ticket, matching Apple's guidance. After stapling,
+// nsgo build validates the distributed artifact — the stapled outer .dmg
+// and the mounted .app copy's code signature, or the standalone .app's
+// ticket and signature when built without a DMG — before release signing.
 
 // notaryKeyEnv are the environment variables of an App Store Connect API
 // key: the .p8 file, its ID and its issuer.
@@ -54,7 +60,11 @@ func (p *project) checkNotarizing() error {
 }
 
 // notarizeMac notarizes the macOS package in dir: dmg when there is one,
-// else app zipped, stapling the ticket to both.
+// else app zipped. For a DMG build, it staples the ticket to the standalone
+// app in the build output and to the outer dmg (the read-only app copy inside
+// the dmg carries no separate stapled ticket), then validates the stapled
+// dmg and the mounted app copy's code signature. Without a dmg, it staples
+// and validates app directly.
 func notarizeMac(ctx context.Context, p *project, app, dmg string) error {
 	if !p.notarizing() {
 		return nil
@@ -80,9 +90,84 @@ func notarizeMac(ctx context.Context, p *project, app, dmg string) error {
 		return err
 	}
 	if dmg != "" {
-		return run(ctx, "xcrun", "stapler", "staple", dmg)
+		if err := run(ctx, "xcrun", "stapler", "staple", dmg); err != nil {
+			return err
+		}
 	}
-	return nil
+	return validateNotarizedMac(ctx, app, dmg)
+}
+
+// validateNotarizedMac verifies the distributed macOS artifact after
+// notarization and stapling, before release/update signatures are produced.
+func validateNotarizedMac(ctx context.Context, app, dmg string) error {
+	if dmg == "" {
+		stage(ctx, "validating the notarized app")
+		if err := run(ctx, "xcrun", "stapler", "validate", app); err != nil {
+			return err
+		}
+		return run(ctx, "codesign", "--verify", "--deep", "--strict", app)
+	}
+	return validateNotarizedDMG(ctx, app, dmg)
+}
+
+// validateNotarizedDMG checks the stapled ticket on the outer disk image and
+// verifies the code signature of the .app copy mounted read-only from it.
+func validateNotarizedDMG(ctx context.Context, app, dmg string) (retErr error) {
+	stage(ctx, "validating the notarized disk image")
+	if err := run(ctx, "xcrun", "stapler", "validate", dmg); err != nil {
+		return err
+	}
+	// External build volumes can hold the image but reject a mount point.
+	mnt, err := os.MkdirTemp("", "nsgo-dmg-verify-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(mnt)
+	if err := hdiutil(ctx, "attach", "-nobrowse", "-readonly", "-mountpoint", mnt, dmg); err != nil {
+		return fmt.Errorf("mounting notarized disk image %s: %w", filepath.Base(dmg), err)
+	}
+	defer func() {
+		detachCtx := context.WithoutCancel(ctx)
+		if derr := hdiutil(detachCtx, "detach", mnt); derr != nil {
+			if ferr := run(detachCtx, "hdiutil", "detach", "-force", mnt); ferr != nil {
+				retErr = errors.Join(retErr, derr, ferr)
+			}
+		}
+	}()
+	mountedApp, err := findMountedApp(mnt, app)
+	if err != nil {
+		return fmt.Errorf("validating notarized disk image %s: %w", filepath.Base(dmg), err)
+	}
+	return run(ctx, "codesign", "--verify", "--deep", "--strict", mountedApp)
+}
+
+func findMountedApp(mnt, app string) (string, error) {
+	if app != "" {
+		name := filepath.Base(app)
+		candidate := filepath.Join(mnt, name)
+		info, err := os.Stat(candidate)
+		if err != nil {
+			return "", fmt.Errorf("missing %s in mounted disk image: %w", name, err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("%s in mounted disk image is not a bundle directory", name)
+		}
+		return candidate, nil
+	}
+	entries, err := os.ReadDir(mnt)
+	if err != nil {
+		return "", err
+	}
+	var apps []string
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasSuffix(entry.Name(), ".app") {
+			apps = append(apps, filepath.Join(mnt, entry.Name()))
+		}
+	}
+	if len(apps) != 1 {
+		return "", fmt.Errorf("expected 1 .app bundle in mounted disk image, found %d", len(apps))
+	}
+	return apps[0], nil
 }
 
 // notarize submits file to the notary service and waits for its verdict,
@@ -95,7 +180,7 @@ func notarize(ctx context.Context, p *project, file string) error {
 		return err
 	}
 	args := append([]string{"notarytool", "submit", file, "--wait", "--output-format", "json"}, creds...)
-	out, err := exec.CommandContext(ctx, "xcrun", args...).Output()
+	out, err := execute(ctx, processCommand{name: "xcrun", args: args})
 	result, perr := parseNotaryResult(out)
 	if err == nil && perr == nil && result.Status == "Accepted" {
 		return nil
@@ -108,7 +193,7 @@ func notarize(ctx context.Context, p *project, file string) error {
 	}
 	if result.ID != "" {
 		logArgs := append([]string{"notarytool", "log", result.ID}, creds...)
-		if log, err := exec.CommandContext(ctx, "xcrun", logArgs...).Output(); err == nil {
+		if log, err := execute(ctx, processCommand{name: "xcrun", args: logArgs}); err == nil {
 			msg += "\n" + strings.TrimSpace(string(log))
 		}
 	}
