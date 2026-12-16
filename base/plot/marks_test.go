@@ -327,6 +327,106 @@ func TestAlignedAxesSettle(t *testing.T) {
 	app.Find("id:plot")
 }
 
+// Inspect just the first commit, before a host can run posted callbacks or
+// settle a second drawing. Both marks must reach the same rightmost sample.
+func TestSeriesCommitWithScales(t *testing.T) {
+	for _, animated := range []bool{false, true} {
+		name := "immediate"
+		var motion plot.Motion
+		if animated {
+			name = "animated"
+			motion.Update = &core.TimingConfig{Duration: 200 * time.Millisecond}
+		}
+		t.Run(name, func(t *testing.T) {
+			var posts []func()
+			root := core.NewRoot(core.RootOptions{
+				CheckCommits: true,
+				Post:         func(fn func()) { posts = append(posts, fn) },
+				Report:       func(err error) { t.Error(err) },
+			})
+			t.Cleanup(root.Dispose)
+			tree := core.NewTree(root, core.ApproxTextEngine{})
+			values := core.NewSignalFunc(root, []float64{0, 20}, nil)
+			top := core.NewSignal(root, 100.0)
+			tree.Mount(func(cx *core.Scope) core.Node {
+				return frame(plot.Plot{
+					Y:      values.Get,
+					YScale: func() plot.Scale { return plot.LinearScale(0, top.Get()) },
+					Motion: motion,
+					Children: []core.Node{
+						plot.Line{Curve: plot.CurveLinear},
+						plot.Area{Curve: plot.CurveLinear},
+					},
+				}, "plot")
+			})
+			tree.Resize(core.Size{Width: 240, Height: 140}, core.Geometry{})
+			anim := driver.NewAnimator(tree.Dispatch)
+			commit := func() *driver.MountBatch {
+				t.Helper()
+				b := tree.Commit()
+				if b == nil {
+					t.Fatal("missing plot commit")
+				}
+				for _, item := range b.Items {
+					switch item.Kind {
+					case driver.ItemCanvas:
+						anim.BindCanvas(item.ID, item.Drawing.Slots)
+					case driver.ItemAnimation:
+						anim.Apply(item.Animation())
+					}
+				}
+				return b
+			}
+			commit()
+			for len(posts) > 0 {
+				fn := posts[0]
+				posts = posts[1:]
+				fn()
+				commit()
+			}
+			check := func(b *driver.MountBatch, lo, hi float32) {
+				t.Helper()
+				found := 0
+				for _, item := range b.Items {
+					if item.Kind != driver.ItemCanvas {
+						continue
+					}
+					for _, op := range anim.CanvasOps(item.ID, item.Drawing) {
+						if op.Kind == driver.DrawLineTo && op.X == 200 {
+							if !(op.Y >= lo-0.001 && op.Y <= hi+0.001) {
+								t.Errorf("rightmost y = %g, want [%g, %g] on the new scale", op.Y, lo, hi)
+							}
+							found++
+							break
+						}
+					}
+				}
+				if found != 2 {
+					t.Fatalf("%d marks reached the right edge, want line and area", found)
+				}
+			}
+
+			root.Batch(func() {
+				top.Set(200)
+				values.Set([]float64{0, 120})
+			})
+			b := commit()
+			if animated {
+				// Advance only this batch's bindings. On the new scale
+				// the old value maps to 90 and the new one to 40.
+				anim.Step(0)
+				anim.Step(100 * time.Millisecond)
+				check(b, 41, 89)
+			} else {
+				check(b, 40, 40)
+			}
+			// An append during a move has no matching rows to interpolate.
+			values.Set([]float64{0, 120, 150})
+			check(commit(), 25, 25)
+		})
+	}
+}
+
 func TestDomainsGlideWithUpdate(t *testing.T) {
 	var top *core.Signal[float64]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -812,7 +912,7 @@ func TestMovingCornersKeepTheirRadius(t *testing.T) {
 func TestValuesMoveWithUpdate(t *testing.T) {
 	var high *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		high = core.NewSignal(cx, false)
+		high = core.NewSignalFunc(cx, false, nil)
 		values := func() []float64 {
 			if high.Get() {
 				return []float64{20, 40}
@@ -852,6 +952,8 @@ func TestValuesMoveWithUpdate(t *testing.T) {
 	if y := lineEnd(); y <= 0 || y >= 50 {
 		t.Errorf("mid-move the line ends at %v", y)
 	}
+	// A fresh read of equal values must not stop the move halfway.
+	high.Set(true)
 	app.Advance(time.Second)
 	if height() != 100 || lineEnd() != 0 {
 		t.Errorf("after the move: bar %v high, line ends at %v", height(), lineEnd())

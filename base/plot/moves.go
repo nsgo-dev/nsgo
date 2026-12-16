@@ -38,72 +38,52 @@ type moves[P pose[P]] struct {
 // newMoves follows what read returns, moving to each new pose. sized says
 // its poses are laid out for the plot's size, so a new size moves nothing.
 func newMoves[P pose[P]](cx *core.Scope, plot *plotState, sized bool, read func() (P, bool)) *moves[P] {
+	return watchMoves(cx, plot, sized, nil, read)
+}
+
+// watchMoves applies a batch's pose in the same flush as the scales. A
+// distinct target owns its animation and any pending progress read, so an
+// equal pose leaves both alone and a newer one cancels both.
+func watchMoves[P pose[P]](cx *core.Scope, plot *plotState, sized bool, jump func(P, P) bool, read func() (P, bool)) *moves[P] {
 	m := &moves[P]{cx: cx, shown: core.NewSignalFunc(cx, moveState[P]{}, nil), progress: core.NewAnimatedValue(cx, 1)}
-	var last P
-	hasLast := false
+	type target struct {
+		to   P
+		has  bool
+		size core.Size
+	}
 	var lastSize core.Size
-	changes := 0
-	settle := func(to P, ok bool) {
-		size := plot.size.GetUntracked()
-		before, had, was := last, hasLast, lastSize
-		last, hasLast, lastSize = to, ok, size
-		if !ok {
-			if m.shown.GetUntracked().has {
+	core.WatchFunc(cx, func() target {
+		to, ok := read()
+		next := target{to: to, has: ok}
+		if sized {
+			next.size = plot.size.Get()
+		}
+		return next
+	}, func(a, b target) bool {
+		return a.has == b.has && (!a.has || a.size == b.size && a.to.same(b.to))
+	}, func(next target) {
+		now := m.shown.GetUntracked()
+		resized := lastSize != next.size
+		lastSize = next.size
+		if !next.has {
+			if now.has {
 				m.shown.Set(moveState[P]{})
 			}
 			return
 		}
-		if !had {
-			m.shown.Set(moveState[P]{to: to, has: true})
-			return
-		}
-		if before.same(to) {
-			return
-		}
-		changes++
-		change := changes
+		to := next.to
 		timing := plot.updateTiming()
-		if timing == nil || sized && was != size {
+		if !now.has || timing == nil || resized || jump != nil && jump(now.to, to) {
 			m.shown.Set(moveState[P]{to: to, has: true})
 			return
 		}
-		now := m.shown.GetUntracked()
-		if !now.has || !now.moving {
-			at := before
-			if now.has {
-				at = now.to
-			}
-			m.run(at, to, *timing)
+		if !now.moving {
+			m.run(now.to, to, *timing)
 			return
 		}
-		m.progress.Stop()
+		// The previous watch scope stopped the run at its displayed pose.
 		m.progress.Read(cx, func(t float64) {
-			// A newer change asks again.
-			if changes != change {
-				return
-			}
-			now := m.shown.GetUntracked()
 			m.run(now.from.lerp(now.to, float32(t)), to, *timing)
-		})
-	}
-	first := true
-	cx.Effect(func() {
-		to, ok := read()
-		// Decided once the turn's changes are all in; what comes first, or
-		// goes, shows at once.
-		if first || !ok || !hasLast {
-			first = false
-			settle(to, ok)
-			return
-		}
-		cx.Post(func() {
-			var to P
-			var ok bool
-			core.Untracked(cx, func() struct{} {
-				to, ok = read()
-				return struct{}{}
-			})
-			settle(to, ok)
 		})
 	})
 	return m
