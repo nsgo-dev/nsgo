@@ -21,7 +21,7 @@ core.Image{
 - `TintColor` recolors, `BlurRadius` blurs, `ObjectPosition` aligns.
 - `Sampling: core.ImageSamplingNearest` keeps pixel art crisp.
 - Give the image a size, or a positive finite size in its source: without one (or with an invalid size) it is 0 by 0. An `@2x` or `@1.5x` file name suffix scales bitmap pixels to points only when written as a plain positive decimal; any other suffix loads at 1 pixel per point.
-- GIF, WebP and APNG animations play by default; set `Still: true` to decode only the first frame without playing frame animations. SVGs stay sharp at any size.
+- GIF, WebP and APNG animations play by default; set `Still: true` to decode only the first frame without playing frame animations, or `StillFunc` to follow state, as a list row reused for another picture does. SVGs stay sharp at any size.
 - `core.RasterizeSVG` draws an SVG document into premultiplied RGBA pixels at a fixed size (up to 8192 per side and 16 Mi pixels total, omitting `<text>`), fitted according to its `preserveAspectRatio`, in plain Go off the main thread, for `core.ImageSource.Pixels` to show.
 - For [generating a PNG app icon](building/configuration.md#generating-an-icon-from-svg), `image/svg.Rasterize` takes SVG bytes and reports unsupported features such as `<text>` instead of leaving them out.
 
