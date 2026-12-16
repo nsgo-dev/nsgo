@@ -512,6 +512,9 @@ func (w *window) makeEditor(v *view, multiline bool) {
 	gtkWidgetInsertBefore(v.entry, v.widget, firstView)
 	w.entries[v.entry] = v
 	v.editorFocusable = w.inputFocusWidget(v) != 0
+	if v.props.ActiveDescendant != 0 || v.props.Controls != nil {
+		w.updateActiveAndControlsRelations(v)
+	}
 	if v.provider == 0 {
 		v.provider = gtkCssProviderNew()
 		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), v.provider, 800)
@@ -521,6 +524,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 
 // dropEditor unparents and releases v's editor.
 func (w *window) dropEditor(v *view) {
+	w.clearEditorRelations(v)
 	if w.focus == v {
 		w.focus = nil
 	}

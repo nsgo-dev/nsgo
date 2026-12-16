@@ -1718,7 +1718,8 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.devGeometry.Begin(b.GeometryVersion)
 	defer func() { w.devGeometry.End(); w.reportGeometry() }()
 	w.batch++
-	var rescroll, loads, gpuConfigured, gpuResized []*view
+	var rescroll, loads, gpuConfigured, gpuResized, activeChanged []*view
+	var batchAnnounced map[string]bool
 	structure := false  // views came or went, for UI Automation
 	recursor := false   // a text's span cursors changed
 	hoverDirty := false // geometry, visibility, events, or transforms changed
@@ -2033,6 +2034,12 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAnnounce:
+			if it.Value != "" {
+				if batchAnnounced == nil {
+					batchAnnounced = make(map[string]bool)
+				}
+				batchAnnounced[it.Value] = true
+			}
 			w.uiaAnnounce(it.Value)
 			continue
 		case driver.ItemInputSource:
@@ -2196,10 +2203,14 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
 				oldSel, oldArea := v.props.Selectable, v.props.SelectionArea
+				oldActive := v.props.ActiveDescendant
 				held := w.uiaHeld(v)
 				v.props = *it.ViewProps
 				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
 					recursor = true
+				}
+				if v.props.ActiveDescendant != oldActive && v.props.ActiveDescendant != 0 {
+					activeChanged = append(activeChanged, v)
 				}
 				w.uiaChanged(held)
 			}
@@ -2385,6 +2396,9 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.refreshSelection()
 	if structure {
 		w.structureChanged()
+	}
+	for _, v := range activeChanged {
+		w.uiaAnnounceActiveDescendant(v, batchAnnounced)
 	}
 	if w.showFirst.consume(w.destroying) {
 		w.presentFirst()

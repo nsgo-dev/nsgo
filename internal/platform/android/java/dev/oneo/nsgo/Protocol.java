@@ -480,6 +480,8 @@ final class Protocol {
     static final int CAP_NOTIFICATION_IMAGE = 2;
     /** The environment's seventh capability byte's bit for a runtime that reads ViewProps.PanScrollHandoff after ScrollTarget and shares vertical drags with an inner vertical Scroll or List back to its top before handing off to the outer pan (capPanScrollHandoff in protocol.go). */
     static final int CAP_PAN_SCROLL_HANDOFF = 4;
+    /** The environment's seventh capability byte's bit for a runtime that reads ViewProps.ActiveDescendant and ViewProps.Controls after PanScrollHandoff and announces active-descendant changes without moving keyboard focus (capActiveDescendant in protocol.go). */
+    static final int CAP_ACTIVE_DESCENDANT = 8;
     /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
     static final int DYNAMIC_COLORS_NONE = 0;
     static final int DYNAMIC_COLORS_ROLES = 1;

@@ -2952,8 +2952,17 @@ func (t *Tree) inputSourced(v Input) (focus, blur func()) {
 func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	n := t.newNode(driver.KindInput, parent, cx)
 	t.setLabels(n, nil, v.LabelledBy)
-	t.bindActiveDescendant(cx, n, v.ActiveDescendant, v.ActiveDescendantFunc)
-	t.bindControls(cx, n, v.Controls, v.ControlsFunc)
+	activeFn, controlsFn := v.ActiveDescendantFunc, v.ControlsFunc
+	if v.Suggest != nil {
+		if v.ActiveDescendant == nil && activeFn == nil {
+			activeFn = v.Suggest.ActiveDescendant
+		}
+		if len(v.Controls) == 0 && controlsFn == nil {
+			controlsFn = v.Suggest.Controls
+		}
+	}
+	t.bindActiveDescendant(cx, n, v.ActiveDescendant, activeFn)
+	t.bindControls(cx, n, v.Controls, controlsFn)
 	t.setClasses(n, v.Class)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	focus, blur := t.inputSourced(v)

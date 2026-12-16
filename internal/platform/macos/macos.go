@@ -254,6 +254,8 @@ type surface struct {
 	discovery    apple.Discovery
 
 	// openFrame is the frame the window opened at, until its first batch,
+	inBatch        bool
+	batchAnnounced map[string]bool
 	// whose title bar would change it.
 	openFrame driver.WindowFrame
 	devFrame  devWindowFrame
@@ -2853,6 +2855,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 		}
 	}()
 	s.batch++
+	s.inBatch = true
+	clear(s.batchAnnounced)
+	defer func() {
+		s.inBatch = false
+		clear(s.batchAnnounced)
+	}()
+	var activeChanged []*view
 	var focus []driver.MountItem
 	hasDeferredInsert := false
 	var lb *layoutBatch
@@ -3192,6 +3201,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAnnounce:
+			if it.Value != "" {
+				if s.batchAnnounced == nil {
+					s.batchAnnounced = make(map[string]bool)
+				}
+				s.batchAnnounced[it.Value] = true
+			}
 			announce(it.Value)
 			continue
 		case driver.ItemKeymap:
@@ -3385,8 +3400,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemViewProps:
 			wasBeyond := v.viewProps().BeyondWindow
+			wasActive := v.viewProps().ActiveDescendant
 			v.setProps(it.ViewProps)
 			p := it.ViewProps
+			if p != nil && p.ActiveDescendant != wasActive && p.ActiveDescendant != 0 {
+				activeChanged = append(activeChanged, v)
+			}
 			if p.BeyondWindow != wasBeyond {
 				if p.BeyondWindow {
 					s.beyondCount++
@@ -3492,6 +3511,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 					v.input.insertText(it.Value)
 				}
 			}
+		}
+	}
+	for _, v := range activeChanged {
+		if int(v.id) < len(s.views) && s.views[v.id] == v {
+			v.announceActiveDescendant()
 		}
 	}
 	s.revisit()

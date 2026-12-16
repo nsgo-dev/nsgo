@@ -563,8 +563,17 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 // a Value makes it controlled, following the value of the last Set.
 func (t *Tree) setInput(n *node, v Input) {
 	t.setLabels(n, nil, v.LabelledBy)
-	t.bindActiveDescendant(nil, n, v.ActiveDescendant, v.ActiveDescendantFunc)
-	t.bindControls(nil, n, v.Controls, v.ControlsFunc)
+	activeFn, controlsFn := v.ActiveDescendantFunc, v.ControlsFunc
+	if v.Suggest != nil {
+		if v.ActiveDescendant == nil && activeFn == nil {
+			activeFn = v.Suggest.ActiveDescendant
+		}
+		if len(v.Controls) == 0 && controlsFn == nil {
+			controlsFn = v.Suggest.Controls
+		}
+	}
+	t.bindActiveDescendant(nil, n, v.ActiveDescendant, activeFn)
+	t.bindControls(nil, n, v.Controls, controlsFn)
 	base := v.Style
 	if v.StyleFunc != nil {
 		base = base.Merge(v.StyleFunc())

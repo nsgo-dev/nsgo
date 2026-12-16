@@ -1639,6 +1639,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	defer func() { w.devGeometry.End(); w.reportGeometry() }()
 	w.batch++
 	var rescroll, loads, labels, removed, scrollSync []*view
+	var deletedIDs map[driver.NodeID]bool
 	queueScrollSync := func(sv *view) {
 		if sv != nil && !sv.deleted && sv.kind == driver.KindScroll && !slices.Contains(scrollSync, sv) {
 			scrollSync = append(scrollSync, sv)
@@ -2046,6 +2047,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			oldParent := v.parent
 			hadBlend := v.style.BlendMode != driver.BlendNormal
 			id := v.id
+			if deletedIDs == nil {
+				deletedIDs = make(map[driver.NodeID]bool)
+			}
+			deletedIDs[id] = true
 			switch {
 			case v.parent != nil && v.parent.dying:
 				w.retireInner(v)
@@ -2199,7 +2204,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				oldSel := v.props.Selectable
 				oldArea := v.props.SelectionArea
 				oldAcceptsValue := v.props.AcceptsValueDrop
-				if v.props.LabelledBy != it.ViewProps.LabelledBy {
+				if v.props.LabelledBy != it.ViewProps.LabelledBy ||
+					v.props.ActiveDescendant != it.ViewProps.ActiveDescendant ||
+					v.props.Controls != it.ViewProps.Controls {
 					labels = append(labels, v)
 				}
 				v.props = *it.ViewProps
@@ -2360,8 +2367,41 @@ func (w *window) apply(b *driver.MountBatch) {
 	for _, v := range scrollSync {
 		w.syncScrollContent(v)
 	}
-	for _, v := range labels {
-		w.updateLabelRelation(v)
+	if len(deletedIDs) > 0 {
+		for _, v := range w.views {
+			if v == nil || v.deleted {
+				continue
+			}
+			stale := v.props.ActiveDescendant != 0 && deletedIDs[v.props.ActiveDescendant]
+			if !stale && v.props.Controls != nil {
+				for _, cid := range *v.props.Controls {
+					if deletedIDs[cid] {
+						stale = true
+						break
+					}
+				}
+			}
+			if !stale && v.props.LabelledBy != nil {
+				for _, lid := range *v.props.LabelledBy {
+					if deletedIDs[lid] {
+						stale = true
+						break
+					}
+				}
+			}
+			if stale {
+				labels = append(labels, v)
+			}
+		}
+	}
+	if len(labels) > 0 {
+		seen := make(map[*view]bool, len(labels))
+		for _, v := range labels {
+			if !seen[v] {
+				seen[v] = true
+				w.updateLabelRelation(v)
+			}
+		}
 	}
 	// Bindings change with the batch, and its views exist now.
 	w.showAnimated()
