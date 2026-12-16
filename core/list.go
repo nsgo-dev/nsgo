@@ -24,10 +24,9 @@ import (
 // which moves to other rows.
 type List struct {
 	Count func() int
-	// Key returns row i's identity, a comparable value such as an ID.
-	// With it, rows that stay keep their cells and sizes as rows come and
-	// go, and rows inserted or removed above the viewport keep the
-	// visible rows in place.
+	// Key returns row i's identity, a comparable value such as an ID. With it, rows that stay keep their cells and sizes as rows come and go, and rows inserted or removed above the viewport keep the visible rows in place.
+	//
+	// Past 4,096 rows, the list compares only the rows near its live cells, as NSH's key_at does: rows away from the viewport keep their sizes only where they stayed in place or moved with it, and the others are measured again. Only Count and Key(0) are tracked then, so Key should read its rows through one source that every change of them notifies, such as a signal holding the whole list, not state of each row: a sort that leaves row 0 and the count alone is otherwise not seen.
 	Key func(i int) any
 	// RowType returns row i's reusable cell kind, a comparable value such as
 	// a string or enum. When set, spare cells are pooled by type so lists

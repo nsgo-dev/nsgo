@@ -261,7 +261,7 @@ func TestIndexedKeysCrossingTheFullLimit(t *testing.T) {
 	// Up past the limit, down under it, and up again.
 	h.setIndexed(rows, keysFrom(0, 4100))
 	h.setIndexed(rows, keysFrom(0, 4000))
-	if !isNaN(list.st.sizes[0]) && list.st.count != 4000 {
+	if list.st.count != 4000 {
 		t.Fatalf("count %d after crossing under the limit", list.st.count)
 	}
 	h.setIndexed(rows, keysFrom(0, 4100))
