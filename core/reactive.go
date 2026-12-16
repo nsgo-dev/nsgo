@@ -321,6 +321,7 @@ type runtime struct {
 	disposing        bool // true while root.Dispose tears down the entire graph
 	checkCommits     bool
 	classCache       parse.Cache[classSource, *classList]
+	resolvedClasses  parse.Cache[resolvedClassKey, *nodeClasses]
 	templates        parse.Cache[GridTracks, *gridTemplate]
 	reported         parse.Cache[string, bool]
 	styles           styleIntern

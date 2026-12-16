@@ -370,6 +370,9 @@ const (
 	flagPeerQueued
 	flagClassKidsQueued
 	flagHasTooltip
+	flagElement
+	flagClassShared
+	flagClassEnvBound
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -430,8 +433,10 @@ type nodeExtra struct {
 	place, held *Holder
 	// placeholder is the unbuilt row of a lazy Each this view stands in for.
 	placeholder rowPlaceholder
-	// elem is the Element the node is, which its own owner releases.
-	elem *Element
+	// elemState holds optional per-prop composition state for an Element
+	// (state style overrides, classList, Scroll NoShrink, Input InputSource);
+	// nil for ordinary elements.
+	elemState *elementState
 	// selection holds rich Markdown/HTML selection semantics when set (e.g. by base/textview).
 	selection *selectionNode
 	endStop   func() bool // stops the OnTransitionEnd waiting for its transition
@@ -536,6 +541,11 @@ func (n *node) setBase(t *Tree, s *Style) {
 	n.base = t.internStyle(s)
 }
 
+func (n *node) setSharedBase(ss *SharedStyle) {
+	n.flags &^= flagBaseOwned
+	n.base = ss.ptr()
+}
+
 func (n *node) ownBase() *Style {
 	if n.flags&flagBaseOwned == 0 {
 		cp := *n.base
@@ -586,9 +596,18 @@ func (n *node) setHandlers(h handlers) {
 	*n.h = h
 }
 
+func (n *node) ownClasses() *nodeClasses {
+	if n.cls != nil && n.hasFlag(flagClassShared) {
+		cp := *n.cls
+		n.cls = &cp
+		n.flags &^= flagClassShared
+	}
+	return n.cls
+}
+
 func (n *node) hasParentSpacing() bool {
 	p := n.nativeParent()
-	return p != nil && p.cls != nil && (p.cls.props.hasSpaceX || p.cls.props.hasSpaceY)
+	return p != nil && p.cls != nil && (p.cls.spacing.hasSpaceX || p.cls.spacing.hasSpaceY)
 }
 
 type handlers struct {
@@ -1666,7 +1685,7 @@ func (t *Tree) discard(n *node) {
 	if n.deleted {
 		return
 	}
-	if n.elem != nil && !n.elem.released {
+	if n.hasFlag(flagElement) {
 		// An element only leaves; its owner releases it.
 		n.parent = nil
 		return
@@ -1946,22 +1965,33 @@ func (t *Tree) restyle(n *node) bool {
 		n.restyled = true
 		t.ending = append(t.ending, n)
 	}
-	// Fast path: static view sharing its interned base style directly.
-	if n.dyn == nil && n.cls == nil && !n.hasFlag(flagBaseOwned) &&
-		!n.base.hasStateStyles() && !n.base.hasZeroSentinel() &&
-		n.env == nil && (n.screen == nil || !n.screen.hidden) &&
-		len(t.suspended) == 0 && !n.hasParentSpacing() {
-		if f := n.nativeParent(); f != nil && f.showsExpanded {
-			p := n.labelProps()
-			t.showTrigger(n, &p)
+	// Fast path: static view sharing its interned base style directly, or a
+	// classed view with no inline style sharing its resolved normal class style.
+	if n.dyn == nil && !n.hasFlag(flagBaseOwned) && n.env == nil &&
+		(n.screen == nil || !n.screen.hidden) && len(t.suspended) == 0 && !n.hasParentSpacing() {
+		var shared *Style
+		switch {
+		case n.cls == nil:
+			if !n.base.hasStateStyles() && !n.base.hasZeroSentinel() {
+				shared = n.base
+			}
+		case n.base == &zeroStyle && !n.cls.related && n.cls.important == &zeroStyle &&
+			!n.cls.normal.hasStateStyles() && !n.cls.normal.hasZeroSentinel():
+			shared = n.cls.normal
 		}
-		z, sticky := n.stackRank()
-		was := n.style
-		lines, overflow, pointer, visibility, display := was.NumberOfLines, was.TextOverflow, was.PointerEvents, was.Visibility, was.Display
-		n.style = n.base
-		n.flags &^= flagStyleOwned
-		n.covered = false
-		return t.finishRestyle(n, z, sticky, lines, overflow, pointer, visibility, display)
+		if shared != nil {
+			if f := n.nativeParent(); f != nil && f.showsExpanded {
+				p := n.labelProps()
+				t.showTrigger(n, &p)
+			}
+			z, sticky := n.stackRank()
+			was := n.style
+			lines, overflow, pointer, visibility, display := was.NumberOfLines, was.TextOverflow, was.PointerEvents, was.Visibility, was.Display
+			n.style = shared
+			n.flags &^= flagStyleOwned
+			n.covered = false
+			return t.finishRestyle(n, z, sticky, lines, overflow, pointer, visibility, display)
+		}
 	}
 	p := n.labelProps()
 	p.Checked = p.Checked || n.part.Checked
