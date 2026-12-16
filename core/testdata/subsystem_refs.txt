@@ -564,6 +564,7 @@ placeholderParent.settlePlaceholders Tree
 placeholderParent.settlePlaceholders node.deleted
 placeholderSizer Tree
 rowPlaceholder Tree
+runtime DragSessionID
 runtime Node
 runtime Tree
 runtime globalKey
@@ -602,6 +603,7 @@ devSurface.fillOwnerCausal devSurface
 newComputation devState.computation
 newMemoOn devState.memo
 runtime CloudStore
+runtime DragSession
 runtime NotificationResponse
 runtime SpeechSession
 runtime StandardDir
@@ -1088,6 +1090,7 @@ Tree.surfaceEvent Scope.setAddressValue
 Tree.surfaceEvent Tree.answer
 Tree.surfaceEvent Tree.pageAddressChanged
 Tree.surfaceEvent pointerEventFromDriver
+Tree.surfaceEvent runtime.dragSessionEnd
 Tree.surfaceEvent runtime.notificationActed
 Tree.surfaceEvent runtime.notificationPressed
 Tree.surfaceEvent runtime.openAuthLinks
@@ -2424,6 +2427,9 @@ Tree.sizeCanvases canvasNode.size
 Tree.syncInputFocusHandlers Tree.selectInputSource
 Tree.updateLabels nativeNode.component
 Tree.updateLabels nativeNode.props
+Tree.valueDropEvent DragSession.actions
+Tree.valueDropEvent DragSession.data
+Tree.valueDropEvent DragSession.value
 attachmentCopyItem canvasNode.copyItem
 cloneCursorHeaders cloneImageSource
 handlers CanvasActionEvent

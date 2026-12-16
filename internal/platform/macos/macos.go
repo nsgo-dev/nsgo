@@ -156,9 +156,6 @@ type view struct {
 	// up is the view the batches inserted v in, nil while v is out of
 	// the tree.
 	up *view
-	// draggingValue is set while an NSDraggingSession started by dragValueOut
-	// is active on this view, distinguishing it from DragFiles sessions.
-	draggingValue bool
 
 	image   imageView
 	drawMu  sync.Mutex      // guards drawing between main thread and async CALayer draws
@@ -437,23 +434,30 @@ type surface struct {
 	// frameWanted is set while the app waits for a display frame, by the
 	// engine goroutine; fullRate while the clock ticks at the display's
 	// full rate, which serves it without a hop to the main thread.
-	frameWanted      atomic.Bool
-	fullRate         atomic.Bool
-	stepping         bool // while tick steps a frame, up to the frame it reports
-	motions          map[*view]*apple.LayoutMotion
-	cachedLayoutHost apple.LayoutHost[*view]
-	layoutHostReady  bool
-	transitions      map[*view]bool
-	ghosts           []*apple.LayoutGhost
-	components       driver.NativeComponents
-	unknown          map[string]bool   // component names warned about
-	dragTarget       *view             // the view files are dragged over
-	dragFiles        bool              // whether the drag carries files
-	valueDragTarget  *view             // the view a DragValue is dragged over
-	dragValue        *driver.DragValue // decoded payload of the active value drag
-	valueDragLocal   driver.Point      // last view-local point reported to valueDragTarget
-	valueDragPage    driver.Point      // last root/modal page point reported to valueDragTarget
-	applying         bool              // whether batches are applying
+	frameWanted        atomic.Bool
+	fullRate           atomic.Bool
+	stepping           bool // while tick steps a frame, up to the frame it reports
+	motions            map[*view]*apple.LayoutMotion
+	cachedLayoutHost   apple.LayoutHost[*view]
+	layoutHostReady    bool
+	transitions        map[*view]bool
+	ghosts             []*apple.LayoutGhost
+	components         driver.NativeComponents
+	unknown            map[string]bool    // component names warned about
+	dragTarget         *view              // the view files are dragged over
+	dragFiles          bool               // whether the drag carries files
+	valueDragTarget    *view              // the view a value drag is over
+	dragValue          *driver.DragValue  // decoded payload of the active value drag
+	dragSessionID      uint64             // in-process SessionID of the active value drag (0 if cross-process)
+	dragValueActions   driver.DragActions // offered actions of the active value drag
+	dragInProcess      bool               // whether the active value drag originated in this process
+	valueDragSessionID uint64             // SessionID last reported to valueDragTarget
+	valueDragActions   driver.DragActions // offered actions last reported to valueDragTarget
+	valueDragOp        int                // negotiated op last reported to valueDragTarget
+	valueDragLocal     driver.Point       // last view-local point reported to valueDragTarget
+	valueDragPage      driver.Point       // last root/modal page point reported to valueDragTarget
+	lastDragEvent      objc.ID            // retained last leftMouseDown/leftMouseDragged NSEvent for ItemStartDrag
+	applying           bool               // whether batches are applying
 	// reapply says a nested run loop delivered Mount's wakeup while
 	// batches applied: what it queued waits for the applying call.
 	reapply bool
@@ -1751,6 +1755,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		CanReadFrontmostApp: true,
 		CanReadIdleTime:     true,
 		CanWatchPointer:     true,
+		CanStartDrag:        s.native != 0,
 		CustomCursor:        true,
 		HardwareKeyboard:    true,
 
@@ -1973,8 +1978,10 @@ func (s *surface) observe() {
 		if note.Send(sel("object")) == s.window && !s.settingPanelFrame && !s.keyToPanel() {
 			s.commitMarked()
 			s.releaseKeys()
-			s.releaseMouseButtons()
-			s.cancelPan()
+			if !hasActiveMacValueDrag() {
+				s.releaseMouseButtons()
+				s.cancelPan()
+			}
 		}
 	}))
 
@@ -1987,6 +1994,7 @@ func (s *surface) observe() {
 	s.stops = append(s.stops, func() {
 		nsEvent.Send(sel("removeMonitor:"), monitor)
 		monitor.Send(selRelease)
+		s.setLastDragEvent(0)
 	})
 }
 
@@ -2172,6 +2180,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeLeftDown:
+		s.setLastDragEvent(event)
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
@@ -2181,12 +2190,14 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeLeftDragged:
+		s.setLastDragEvent(event)
 		if s.dragScrolls(event) || s.selectDrag(event) {
 			return 0
 		}
 	case typeRightDragged, typeOtherDragged:
 		s.dragMoved(event)
 	case typeLeftUp:
+		s.setLastDragEvent(0)
 		s.mouseButtonUp(driver.MouseButtonLeft, event)
 		s.pick(eventLocation(event), true, false)
 		if s.releaseScrolls() || s.selectUp() {
@@ -3160,6 +3171,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemWatchPointer:
 			s.setPointerWatch(it.On)
 			continue
+		case driver.ItemStartDrag:
+			s.startDragSession(it.DragSession())
+			continue
+		case driver.ItemCancelDrag:
+			if cfg := it.DragSession(); cfg != nil {
+				s.cancelDragSession(cfg.SessionID)
+			}
+			continue
 		case driver.ItemLaunchAtLogin:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: it.Count, Finished: launchesAtLogin()})
 			continue
@@ -3402,8 +3421,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if v.disabled && s.dragTarget == v {
 				s.enter(nil)
 			}
-			if s.valueDragTarget == v && !driver.AcceptsValueDrop(v.viewProps(), s.activeDragValueType()) {
-				s.setValueDragTarget(nil, "", driver.Point{}, driver.Point{})
+			if s.valueDragTarget == v {
+				if _, ok := driver.MatchesValueDrop(v.viewProps(), s.activeDragValueType(), s.valueDragActions); !ok || v.disabled {
+					s.setValueDragTarget(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
+				}
 			}
 			s.repick = true
 			if v.selColor != p.SelectionColor {
@@ -4516,11 +4537,11 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 // it is in an area, or selectable on its own, with no pressable or pan
 // ancestor between.
 func (v *view) selects() bool {
-	if v.kind != driver.KindText || v.selectable == driver.SelectableOff || v.events.Has(driver.EventPan) || v.dragsFiles() || v.dragsValue() {
+	if v.kind != driver.KindText || v.selectable == driver.SelectableOff || v.events.Has(driver.EventPan) || v.dragsFiles() {
 		return false
 	}
 	for n := v.up; n != nil; n = n.up {
-		if n.events.Has(driver.EventPan) || n.pressable() || n.dragsFiles() || n.dragsValue() {
+		if n.events.Has(driver.EventPan) || n.pressable() || n.dragsFiles() {
 			return false
 		}
 		if n.area {

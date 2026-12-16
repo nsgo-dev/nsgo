@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 
@@ -383,13 +382,6 @@ func (t *Tree) setView(n *node, v View) {
 		if files := v.Desktop.DragFiles(); len(files) > 0 {
 			files = slices.Clone(files)
 			p.DragFiles = &files
-		}
-	}
-	p.DragValue = nil
-	if v.Desktop.DragValue != nil {
-		if val := v.Desktop.DragValue(); val.Type != "" {
-			snapshot := driver.DragValue{Type: val.Type, Data: bytes.Clone(val.Data)}
-			p.DragValue = &snapshot
 		}
 	}
 	n.setProps(p)

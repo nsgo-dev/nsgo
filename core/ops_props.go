@@ -96,8 +96,8 @@ const (
 	epAndroidElevation
 	epDesktopWindowDrag
 	epDesktopDragFiles
-	epDesktopDragValue
 	epDesktopDropValueTypes
+	epDesktopDropValueActions
 
 	// Event handlers (NSH's Op::Listen).
 	epOnPress
@@ -133,7 +133,6 @@ const (
 	epOnSelectionAction
 	epOnAccessibilityAction
 	epOnDragFilesEnd
-	epOnDragValueEnd
 	epOnValueDragEnter
 	epOnValueDragMove
 	epOnValueDragLeave
@@ -381,11 +380,11 @@ func PropDesktopWindowDrag(d WindowDrag) ElementProp {
 func PropDesktopDragFiles(files []string, move bool) ElementProp {
 	return ElementProp{kind: epDesktopDragFiles, num: boolNum(move), val: files}
 }
-func PropDesktopDragValue(val DragValue, move bool) ElementProp {
-	return ElementProp{kind: epDesktopDragValue, num: boolNum(move), val: val}
-}
 func PropDesktopDropValueTypes(types []string) ElementProp {
 	return ElementProp{kind: epDesktopDropValueTypes, val: types}
+}
+func PropDesktopDropValueActions(actions DragActions) ElementProp {
+	return ElementProp{kind: epDesktopDropValueActions, num: uint64(actions)}
 }
 
 // Event handler ElementProp constructors (matching NSH's Op::Listen).
@@ -454,9 +453,6 @@ func PropOnAccessibilityAction(fn func(string)) ElementProp {
 }
 func PropOnDragFilesEnd(fn func(DragOperation)) ElementProp {
 	return ElementProp{kind: epOnDragFilesEnd, val: fn}
-}
-func PropOnDragValueEnd(fn func(DragOperation)) ElementProp {
-	return ElementProp{kind: epOnDragValueEnd, val: fn}
 }
 func PropOnValueDragEnter(fn func(ValueDropEvent)) ElementProp {
 	return ElementProp{kind: epOnValueDragEnter, val: fn}
@@ -1578,15 +1574,6 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return edTouch
 		}
 		return 0
-	case epDesktopDragValue:
-		val, _ := prop.val.(DragValue)
-		move := prop.num != 0
-		t.setDragValue(n, val)
-		if n.props.DragValueMove != move {
-			n.ownProps().DragValueMove = move
-			return edTouch
-		}
-		return 0
 	case epDesktopDropValueTypes:
 		types, _ := prop.val.([]string)
 		var ptr *[]string
@@ -1595,6 +1582,13 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			ptr = &cp
 		}
 		n.ownProps().DropValueTypes = ptr
+		return edTouch
+	case epDesktopDropValueActions:
+		a := driver.DragActions(prop.num)
+		if n.props.DropValueActions == a {
+			return 0
+		}
+		n.ownProps().DropValueActions = a
 		return edTouch
 
 	// Event handlers.
@@ -1719,9 +1713,6 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 	case epOnDragFilesEnd:
 		fn, _ := prop.val.(func(DragOperation))
 		return setHandler(n, fn == nil, func(h *handlers) { h.dragFilesEnd = fn })
-	case epOnDragValueEnd:
-		fn, _ := prop.val.(func(DragOperation))
-		return setHandler(n, fn == nil, func(h *handlers) { h.dragValueEnd = fn })
 	case epOnValueDragEnter:
 		fn, _ := prop.val.(func(ValueDropEvent))
 		return setHandler(n, fn == nil, func(h *handlers) { h.valueEnter = fn })

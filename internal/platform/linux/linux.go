@@ -320,6 +320,7 @@ type window struct {
 	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
 	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
 	mouseClicks          map[driver.MouseButton]buttonClicks
+	lastPointerDevice    uintptr // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
 	keyLayoutGroup       int32
 	animating            []*view
 	ticking              bool
@@ -657,7 +658,7 @@ func newWindow(opts Options, embedded bool) *window {
 		textGate: newTextWaitGate(),
 
 		actionRefs: map[uintptr]menuRef{},
-		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
+		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
 		components: opts.Components,
 		epoch:      time.Now(),
 		embedded:   embedded,
@@ -1547,6 +1548,7 @@ func (w *window) releaseSurface() {
 	w.releasing = true
 	w.closing.Store(true)
 	w.clearDragOut()
+	w.clearValueDropController()
 	w.stopMemoryPressure()
 	w.cancelPinchTimeout()
 	w.stopCaretBlink()
@@ -1860,6 +1862,14 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemWatchPointer:
 			w.setPointerWatch(it.On)
+			continue
+		case driver.ItemStartDrag:
+			w.startDragSession(it.DragSession())
+			continue
+		case driver.ItemCancelDrag:
+			if cfg := it.DragSession(); cfg != nil {
+				w.cancelDragSession(cfg.SessionID)
+			}
 			continue
 		case driver.ItemLaunchAtLogin, driver.ItemSetLaunchAtLogin:
 			w.launchAtLoginItem(it)

@@ -505,6 +505,12 @@ type runtime struct {
 	// pointerWatchers hear global pointer events across other apps (Scope.WatchPointer).
 	pointerWatchers []*pointerWatcher
 	pointerWatchOn  bool
+	// dragSessions tracks active desktop value drag sessions (Scope.StartDrag)
+	// across all surfaces of this runtime so drop targets resolve in-process
+	// payloads synchronously and OnEnd fires even if the source view or window
+	// is removed during drop.
+	dragSessions    map[DragSessionID]*DragSession
+	nextDragSession uint64
 	// theme is DefaultTheme's, made on first use; accentTheme caches DefaultTheme
 	// derived for accentColor; subtreeTheme and subtreeAppearance say whether any
 	// scope has forced one.
