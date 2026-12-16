@@ -177,7 +177,7 @@ func TestWindowedPangoStressChatSwitchInputsAndResize(t *testing.T) {
 		}
 	})
 
-	// Drive rapid conversation switching, native input edits, snapshots, and synchronous resizes.
+	// Drive rapid conversation switching, native input edits, snapshots, and resizes.
 	for r := 1; r <= rounds; r++ {
 		round := r
 		ctrl.cx.Post(func() {
@@ -185,22 +185,11 @@ func TestWindowedPangoStressChatSwitchInputsAndResize(t *testing.T) {
 			ctrl.entryText.Set(fmt.Sprintf("query-%d 中文 🚀", round))
 			ctrl.notesText.Set(fmt.Sprintf("multiline draft %d\nsecond line 日本語 ✨", round))
 		})
-		// Interleave synchronous resize + real snapshot on GTK main thread.
+		// Interleave resize + real snapshot on GTK main thread.
 		w.onLoop(t, func() {
-			defer lengthenResizeWait()()
 			wPx := int32(360 + (round%5)*30)
 			hPx := int32(520 + (round%4)*40)
-			// Clear any earlier default-16ms background allocation timeout before measuring our explicit resize.
-			if w.resized != nil {
-				pangoDispatcher.waitForEngine(engineWaitResize, &w.textGate, w.resized, 0)
-				w.resized = nil
-			}
-			t0 := time.Now()
 			gtkWidgetAllocate(w.surface, wPx, hPx, -1, 0)
-			elapsed := time.Since(t0)
-			if w.resized != nil {
-				t.Errorf("round %d: resize timed out after %v while draining Pango requests", round, elapsed)
-			}
 			snap := gtkSnapshotNew()
 			viewSnapshotCallback(w.surface, snap)
 			if node := gtkSnapshotFreeToNode(snap); node != 0 {
@@ -288,16 +277,9 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 		ctrl.cx.Post(func() { ctrl.tick.Set(round) })
 		eng.Sync()
 		host.onLoop(t, func() {
-			defer lengthenResizeWait()()
-			if embedded.w.resized != nil {
-				pangoDispatcher.waitForEngine(engineWaitResize, &embedded.w.textGate, embedded.w.resized, 0)
-				embedded.w.resized = nil
-			}
 			gtkWidgetAllocate(embedded.w.surface, int32(200+round*10), int32(180+round*5), -1, 0)
-			if embedded.w.resized != nil {
-				t.Errorf("embedded round %d: resize timed out", round)
-			}
 		})
+		eng.Sync()
 	}
 }
 

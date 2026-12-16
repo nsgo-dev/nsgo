@@ -396,13 +396,20 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 		return out
 	}
 
-	// Poll until the window has painted and the close fade has been seen at rest.
+	// Poll until the window has painted its current caption look and the close
+	// fade has been seen settled at rest (works both with a window manager and
+	// under bare Xvfb where another parallel test may hold X11 focus or leave
+	// solid-csd borders unexpanded).
 	var rest [4]int
 	var restWant [3]int
 	var target driver.Color
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		target = 0
 		w.onLoop(t, func() {
-			if f := w.caption.fades[caption.Close]; f.seen {
+			if w.caption.drawn != w.currentCaptionLook() {
+				return
+			}
+			if f := w.caption.fades[caption.Close]; f.seen && !f.active {
 				target = f.toBg
 			}
 		})
@@ -457,8 +464,23 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 			responded = true
 		}
 		var active bool
-		w.onLoop(t, func() { active = w.caption.fades[caption.Close].active })
-		if !active {
+		var hover caption.Button
+		w.onLoop(t, func() {
+			active = w.caption.fades[caption.Close].active
+			hover = w.caption.hover
+		})
+		if !responded && hover != caption.Close {
+			// A real pointer leave on a crowded display can clear synthetic hover;
+			// re-issue motion so the fade runs.
+			w.onLoop(t, func() {
+				c := center()
+				motionCallback(0, float64(c.X), float64(c.Y), w.handle)
+				hoverBg = w.caption.fades[caption.Close].toBg
+				hoverWant = composite(hoverBg)
+			})
+			continue
+		}
+		if !active && responded {
 			break
 		}
 	}

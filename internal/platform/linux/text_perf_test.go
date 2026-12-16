@@ -398,7 +398,7 @@ func TestTextPerfMultiWindowIsolation(t *testing.T) {
 	// Window A is in layout-to-after-paint and pumps waitForEngine (which drains
 	// all three queued tasks).
 	go func() {
-		// Wait until all 3 callbacks finish, then complete resize wait.
+		// Wait until all 3 callbacks finish, then complete flush wait.
 		for i := range errs {
 			if err := <-errs[i]; err != nil {
 				t.Errorf("task %d failed: %v", i, err)
@@ -409,7 +409,7 @@ func TestTextPerfMultiWindowIsolation(t *testing.T) {
 
 	pwA.beginLayout()
 	onMain.Store(true)
-	res := d.waitForEngine(engineWaitResize, &gateA, waitDone, 2*time.Second)
+	res := d.waitForEngine(engineWaitFlush, &gateA, waitDone, 2*time.Second)
 	onMain.Store(false)
 	pwA.endLayout()
 	if res != waitCompleted {

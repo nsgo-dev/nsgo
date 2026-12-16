@@ -19,29 +19,28 @@ import (
 // view is the main thread's copy of one mounted view, drawn by its
 // widget.
 type view struct {
-	win              *window
-	widget           uintptr // NsgoView, or NsgoPassView for a box-none view
-	passWidget       bool    // widget is NsgoPassView
-	role             int32   // GtkAccessibleRole the widget was made with
-	roleSet          bool
-	id               driver.NodeID
-	kind             driver.ViewKind
-	parent           *view
-	children         []*view
-	frame            driver.Bounds
-	allocNeeded      bool
-	childAllocNeeded bool
-	placed           bool
-	style            driver.ViewStyle
-	cursor           driver.Cursor // the cursor set on widget
-	cursorKey        string
-	cursorSet        bool
-	events           driver.EventMask
-	props            driver.ViewProps
-	overflow         driver.Bounds // where its children reach outside it (ItemOverflow)
-	deleted          bool
-	allocated        bool         // true once place allocated v.widget with a non-empty size
-	allocOrigin      driver.Point // shownFrame().Origin when place last allocated v.widget
+	win         *window
+	widget      uintptr // NsgoView, or NsgoPassView for a box-none view
+	passWidget  bool    // widget is NsgoPassView
+	role        int32   // GtkAccessibleRole the widget was made with
+	roleSet     bool
+	id          driver.NodeID
+	kind        driver.ViewKind
+	parent      *view
+	children    []*view
+	frame       driver.Bounds
+	allocNeeded bool
+	placed      bool
+	style       driver.ViewStyle
+	cursor      driver.Cursor // the cursor set on widget
+	cursorKey   string
+	cursorSet   bool
+	events      driver.EventMask
+	props       driver.ViewProps
+	overflow    driver.Bounds // where its children reach outside it (ItemOverflow)
+	deleted     bool
+	allocated   bool         // true once place allocated v.widget with a non-empty size
+	allocOrigin driver.Point // shownFrame().Origin when place last allocated v.widget
 	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
 	transformedKids bool
 
@@ -150,11 +149,10 @@ type view struct {
 	// holding its non-sticky direct children so offset-only scrolls translate
 	// one container widget and reuse its cached GskRenderNode instead of
 	// re-allocating and re-snapshotting every direct child.
-	scrollContent                 uintptr
-	scrollContentSplit            int
-	scrollContentPlaced           bool
-	scrollContentAllocNeeded      bool
-	scrollContentChildAllocNeeded bool
+	scrollContent            uintptr
+	scrollContentSplit       int
+	scrollContentPlaced      bool
+	scrollContentAllocNeeded bool
 	// blendingChildren counts direct children in v.children with BlendMode != BlendNormal.
 	blendingChildren int
 	// dying views are deleted but still drawn while they leave; their

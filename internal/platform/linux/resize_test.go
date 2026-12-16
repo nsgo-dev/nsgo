@@ -11,30 +11,29 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// TestSurfaceAllocationAppliesResizeBeforeReturning exercises GTK's actual size_allocate vfunc, reading both the native widget allocations and GSK's snapshot before the main loop can dispatch an idle callback.
-func TestSurfaceAllocationAppliesResizeBeforeReturning(t *testing.T) {
+// TestSurfaceAllocationReportsResizeAsynchronously exercises real window resizes
+// through GTK's size_allocate vfunc: size_allocate reports each new size to the
+// engine without blocking, and the idle mount path applies the layout, native
+// widget allocations, and rendered pixels for every size.
+func TestSurfaceAllocationReportsResizeAsynchronously(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
 	w := startTestWindow(t, resizeTestApp, Options{Width: 240, Height: 160})
+	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
 	waitResizeApp(t, w)
-	w.onLoop(t, func() {
-		defer lengthenResizeWait()()
-		for _, size := range []driver.Size{{Width: 320, Height: 200}, {Width: 180, Height: 140}, {Width: 280, Height: 180}} {
-			gtkWidgetAllocate(w.surface, int32(size.Width), int32(size.Height), -1, 0)
+	for _, size := range []driver.Size{{Width: 320, Height: 200}, {Width: 180, Height: 140}, {Width: 280, Height: 180}} {
+		resizeTestWindow(t, w, size)
+		w.onLoop(t, func() {
 			checkResizeAllocation(t, w, size)
-		}
-	})
+		})
+	}
 }
 
-// lengthenResizeWait gives a responsive engine time to commit on a loaded runner, so a test of the synchronous path does not race the production frame deadline. Call it on the main thread, which reads resizeWait, and call what it returns there to restore the deadline.
-func lengthenResizeWait() (restore func()) {
-	old := resizeWait
-	resizeWait = 2 * time.Second
-	return func() { resizeWait = old }
-}
-
-// TestWindowDestroyDuringAllocationWaitsForGTK applies an opened window's WindowDestroy from the batches its resize drains inside GTK's size_allocate: the window outlives the allocation, which still holds its surface, and goes once the main loop runs again.
+// TestWindowDestroyDuringAllocationWaitsForGTK verifies that a queued
+// WindowDestroy batch is not drained synchronously inside GTK's size_allocate,
+// keeping the surface alive until GTK returns and destroying the window on the
+// following main-loop turn.
 func TestWindowDestroyDuringAllocationWaitsForGTK(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -63,12 +62,8 @@ func TestWindowDestroyDuringAllocationWaitsForGTK(t *testing.T) {
 		}
 	}
 	w.onLoop(t, func() {
-		defer lengthenResizeWait()()
-		opened.batches.Push(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
+		opened.Mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
 		gtkWidgetAllocate(opened.surface, 220, 150, -1, 0)
-		if !opened.destroyPending {
-			t.Fatal("the allocation did not apply the queued WindowDestroy")
-		}
 		if opened.win == 0 || opened.surface == 0 {
 			t.Error("WindowDestroy released the surface GTK was allocating")
 		}
@@ -104,17 +99,63 @@ func waitResizeApp(t *testing.T, w *window) {
 	})
 }
 
+func resizeTestWindow(t *testing.T, w *window, size driver.Size) {
+	t.Helper()
+	w.onLoop(t, func() {
+		gtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
+	})
+	waitResizeSettled(t, w, size)
+}
+
+func waitResizeSettled(t *testing.T, w *window, size driver.Size) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var settled bool
+		w.onLoop(t, func() {
+			root := w.view(w.root)
+			if root == nil || root.widget == 0 {
+				return
+			}
+			settled = w.lastWidth == size.Width && w.lastHeight == size.Height &&
+				root.frame.Size == size &&
+				gtkWidgetGetWidth(w.surface) == int32(size.Width) &&
+				gtkWidgetGetHeight(w.surface) == int32(size.Height) &&
+				gtkWidgetGetWidth(root.widget) == int32(size.Width) &&
+				gtkWidgetGetHeight(root.widget) == int32(size.Height)
+		})
+		if settled {
+			return
+		}
+		if time.Now().After(deadline) {
+			var lw, lh, rw, rh, sw, sh, nw, nh float64
+			w.onLoop(t, func() {
+				lw, lh = float64(w.lastWidth), float64(w.lastHeight)
+				sw, sh = float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface))
+				if r := w.view(w.root); r != nil {
+					rw, rh = float64(r.frame.Size.Width), float64(r.frame.Size.Height)
+					if r.widget != 0 {
+						nw, nh = float64(gtkWidgetGetWidth(r.widget)), float64(gtkWidgetGetHeight(r.widget))
+					}
+				}
+			})
+			t.Fatalf("surface resize did not settle at %v: last=%vx%v surf=%vx%v root=%vx%v native=%vx%v",
+				size, lw, lh, sw, sh, rw, rh, nw, nh)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func checkResizeAllocation(t *testing.T, w *window, size driver.Size) {
 	t.Helper()
 	root := w.view(w.root)
 	if root == nil || root.frame.Size != size {
-		t.Errorf("root layout does not match %v before allocation returned", size)
+		t.Errorf("root layout does not match %v", size)
 		return
 	}
 	if width, height := gtkWidgetGetWidth(root.widget), gtkWidgetGetHeight(root.widget); width != int32(size.Width) || height != int32(size.Height) {
 		t.Errorf("native root allocation = %dx%d, want %v", width, height, size)
 	}
-	// GtkWidgetPaintable snapshots the last completed frame until GTK's paint phase. Invoke the surface's real snapshot callback here to test the next frame using the allocations we have just given GTK.
 	width, height := int32(size.Width), int32(size.Height)
 	surface := cairoImageSurfaceCreate(0, width, height)
 	defer cairoSurfaceDestroy(surface)
@@ -131,12 +172,15 @@ func checkResizeAllocation(t *testing.T, w *window, size driver.Size) {
 	data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[:stride*int(height)]
 	p := pixels{data: data, stride: stride, width: int(width), height: int(height)}
 	if !isColor(p.at(p.width-10, p.height-10), 0x0000ff) || !isColor(p.at(p.width-30, p.height-10), 0xff0000) {
-		t.Errorf("snapshot before allocation returned did not lay out the bottom right marker at %v", size)
+		t.Errorf("snapshot did not lay out the bottom right marker at %v", size)
 	}
 }
 
-// TestSurfaceResizeTimeoutSkipsFurtherWaitsAndAppliesLateCommit holds the engine while GTK allocates several sizes: the first wait is bounded, later sizes are still reported without multiplying that wait, and the idle path eventually applies the latest size once the app becomes responsive again.
-func TestSurfaceResizeTimeoutSkipsFurtherWaitsAndAppliesLateCommit(t *testing.T) {
+// TestSurfaceResizeStormDoesNotBlockAndAppliesLatestSize holds the engine while
+// GTK allocates a burst of sizes: none of the allocations wait on the engine
+// (whether inside a mount batch or not), and once the engine resumes the idle
+// commit applies the latest allocated size with no stale size left behind.
+func TestSurfaceResizeStormDoesNotBlockAndAppliesLatestSize(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
@@ -145,6 +189,7 @@ func TestSurfaceResizeTimeoutSkipsFurtherWaitsAndAppliesLateCommit(t *testing.T)
 		ready <- cx
 		return resizeTestApp(cx)
 	}, Options{Width: 240, Height: 160})
+	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
 	waitResizeApp(t, w)
 	cx := <-ready
 	held, release := make(chan struct{}), make(chan struct{})
@@ -157,37 +202,20 @@ func TestSurfaceResizeTimeoutSkipsFurtherWaitsAndAppliesLateCommit(t *testing.T)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the engine did not enter the held handler")
 	}
-	var timedOut <-chan struct{}
 	w.onLoop(t, func() {
-		// A native window command can allocate its surface inside a mount batch. Reporting those sizes must not wait on the busy engine.
-		w.applying = true
+		// Reporting sizes during a mount batch or across a rapid resize storm
+		// must never block GTK's size_allocate on the engine.
 		start := time.Now()
+		w.applying = true
 		for i := range 12 {
 			w.resize(driver.Size{Width: driver.Points(250 + i), Height: 160})
 		}
 		w.applying = false
-		if elapsed := time.Since(start); elapsed >= 6*resizeWait || w.resized != nil {
-			t.Errorf("resize during a mount waited on the engine: %v, pending %v", elapsed, w.resized != nil)
+		for i := range 20 {
+			gtkWidgetAllocate(w.surface, int32(260+i*4), int32(170+i*2), -1, 0)
 		}
-		start = time.Now()
-		gtkWidgetAllocate(w.surface, 260, 170, -1, 0)
-		elapsed := time.Since(start)
-		if elapsed < resizeWait || elapsed > time.Second {
-			t.Errorf("first allocation waited %v, want a bounded %v wait", elapsed, resizeWait)
-		}
-		timedOut = w.resized
-		if timedOut == nil {
-			t.Error("the allocation did not record the unfinished resize")
-		}
-		start = time.Now()
-		for i := range 12 {
-			gtkWidgetAllocate(w.surface, int32(280+i), 180, -1, 0)
-		}
-		if elapsed := time.Since(start); elapsed >= 6*resizeWait {
-			t.Errorf("later allocations waited %v while the engine was still busy", elapsed)
-		}
-		if w.resized != timedOut {
-			t.Error("later allocations replaced the unfinished resize wait")
+		if elapsed := time.Since(start); elapsed >= 100*time.Millisecond {
+			t.Errorf("resize storm blocked GTK's allocation for %v while engine was held", elapsed)
 		}
 	})
 	unblock()
@@ -201,17 +229,11 @@ func TestSurfaceResizeTimeoutSkipsFurtherWaitsAndAppliesLateCommit(t *testing.T)
 		if root := w.view(w.root); root == nil || root.frame.Size != size {
 			t.Errorf("late layout does not match the most recent allocation %v", size)
 		}
-		select {
-		case <-timedOut:
-		default:
-			t.Error("the engine did not finish the timed-out resize")
-		}
-		defer lengthenResizeWait()()
-		gtkWidgetAllocate(w.surface, 300, 190, -1, 0)
-		if w.resized != nil {
-			t.Error("responsive allocation did not resume waiting after the late commit")
-		}
-		checkResizeAllocation(t, w, driver.Size{Width: 300, Height: 190})
+	})
+	finalSize := driver.Size{Width: 300, Height: 190}
+	resizeTestWindow(t, w, finalSize)
+	w.onLoop(t, func() {
+		checkResizeAllocation(t, w, finalSize)
 	})
 }
 
@@ -226,87 +248,10 @@ func TestApplyBatchesDoesNotDrainRecursively(t *testing.T) {
 	}
 }
 
-// TestQueueAllocateDefersGTKDuringSurfaceResize verifies that queueAllocate
-// marks the Go view tree and queues a draw without calling
-// gtk_widget_queue_allocate during allocateSurface's resize drain, while
-// forwarding normally to GTK outside it.
-func TestQueueAllocateDefersGTKDuringSurfaceResize(t *testing.T) {
-	oldAlloc, oldDraw, oldParent := gtkWidgetQueueAllocate, gtkWidgetQueueDraw, gtkWidgetGetParent
-	t.Cleanup(func() {
-		gtkWidgetQueueAllocate = oldAlloc
-		gtkWidgetQueueDraw = oldDraw
-		gtkWidgetGetParent = oldParent
-	})
-	var allocCalls, drawCalls []uintptr
-	parents := map[uintptr]uintptr{}
-	gtkWidgetQueueAllocate = func(widget uintptr) { allocCalls = append(allocCalls, widget) }
-	gtkWidgetQueueDraw = func(widget uintptr) { drawCalls = append(drawCalls, widget) }
-	gtkWidgetGetParent = func(widget uintptr) uintptr { return parents[widget] }
-
-	w := &window{surface: 0x100}
-	root := &view{win: w, widget: 0x101}
-	mid := &view{win: w, widget: 0x102, parent: root}
-	leaf := &view{win: w, widget: 0x103, parent: mid}
-	dying := &view{win: w, widget: 0x104, dying: true} // detached Go parent, still parented in GTK
-	parents[root.widget] = w.surface
-	parents[mid.widget] = root.widget
-	parents[leaf.widget] = mid.widget
-	parents[dying.widget] = mid.widget
-	setWidget(w.surface, widgetRef{w: w})
-	setWidget(root.widget, widgetRef{w: w, v: root})
-	setWidget(mid.widget, widgetRef{w: w, v: mid})
-	setWidget(leaf.widget, widgetRef{w: w, v: leaf})
-	setWidget(dying.widget, widgetRef{w: w, v: dying})
-	t.Cleanup(func() {
-		forgetWidget(w.surface)
-		forgetWidget(root.widget)
-		forgetWidget(mid.widget)
-		forgetWidget(leaf.widget)
-		forgetWidget(dying.widget)
-	})
-
-	w.deferAllocate = 1
-	w.queueAllocate(mid.widget)
-	w.queueAllocate(w.surface)
-	if len(allocCalls) != 0 {
-		t.Fatalf("gtk_widget_queue_allocate called %d times during resize drain, want 0", len(allocCalls))
-	}
-	if len(drawCalls) != 2 || drawCalls[0] != mid.widget || drawCalls[1] != w.surface {
-		t.Fatalf("gtk_widget_queue_draw calls = %v, want [%x %x]", drawCalls, mid.widget, w.surface)
-	}
-	if !mid.allocNeeded || mid.childAllocNeeded {
-		t.Errorf("mid flags = (alloc=%v, child=%v), want (true, false)", mid.allocNeeded, mid.childAllocNeeded)
-	}
-	if root.allocNeeded || !root.childAllocNeeded {
-		t.Errorf("root flags = (alloc=%v, child=%v), want (false, true)", root.allocNeeded, root.childAllocNeeded)
-	}
-	if leaf.allocNeeded || leaf.childAllocNeeded {
-		t.Errorf("leaf flags = (alloc=%v, child=%v), want (false, false)", leaf.allocNeeded, leaf.childAllocNeeded)
-	}
-
-	// Detached retiring views still bubble through their GTK parent widget.
-	root.childAllocNeeded, mid.allocNeeded, mid.childAllocNeeded = false, false, false
-	w.queueAllocate(dying.widget)
-	if len(allocCalls) != 0 {
-		t.Fatalf("gtk_widget_queue_allocate called %d times for retiring view, want 0", len(allocCalls))
-	}
-	if !dying.allocNeeded || !mid.childAllocNeeded || !root.childAllocNeeded {
-		t.Errorf("retiring view flags = (dying=%v, midChild=%v, rootChild=%v), want all true",
-			dying.allocNeeded, mid.childAllocNeeded, root.childAllocNeeded)
-	}
-
-	w.deferAllocate = 0
-	w.queueAllocate(mid.widget)
-	if len(allocCalls) != 1 || allocCalls[0] != mid.widget {
-		t.Fatalf("gtk_widget_queue_allocate calls outside resize drain = %v, want [%x]", allocCalls, mid.widget)
-	}
-}
-
-// TestSurfaceAllocationPlacesNestedChildrenWithoutRequeueing verifies that
-// resizing a surface synchronously allocates both resized row children and
-// descendants inside an unchanged-size container within the same size_allocate
-// pass, without calling gtk_widget_queue_allocate back into GTK.
-func TestSurfaceAllocationPlacesNestedChildrenWithoutRequeueing(t *testing.T) {
+// TestSurfaceResizePlacesNestedChildrenInFixedContainer verifies that resizing
+// a window asynchronously lays out and places both resized row children and
+// descendants inside an unchanged-size container once the idle commit applies.
+func TestSurfaceResizePlacesNestedChildrenInFixedContainer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
@@ -333,6 +278,7 @@ func TestSurfaceAllocationPlacesNestedChildrenWithoutRequeueing(t *testing.T) {
 		}}
 	}
 	w := startTestWindow(t, app, Options{Width: 300, Height: 160})
+	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
 	waitPixels(t, w, "the initial nested resize layout", func(p pixels) bool {
 		return isColor(p.at(p.width-12, p.height/2), green) && isColor(p.at(90, 30), yellow)
 	})
@@ -344,55 +290,44 @@ func TestSurfaceAllocationPlacesNestedChildrenWithoutRequeueing(t *testing.T) {
 		}
 		return nil
 	}
-	w.onLoop(t, func() {
-		defer lengthenResizeWait()()
-		origQueueAlloc := gtkWidgetQueueAllocate
-		var queued int
-		gtkWidgetQueueAllocate = func(widget uintptr) {
-			queued++
-			origQueueAlloc(widget)
-		}
-		defer func() { gtkWidgetQueueAllocate = origQueueAlloc }()
-
-		for _, size := range []driver.Size{{Width: 360, Height: 180}, {Width: 240, Height: 150}, {Width: 320, Height: 170}} {
-			queued = 0
-			gtkWidgetAllocate(w.surface, int32(size.Width), int32(size.Height), -1, 0)
-			if queued != 0 {
-				t.Errorf("size %v: gtk_widget_queue_allocate called %d times during size_allocate, want 0", size, queued)
-			}
-			if w.deferAllocate != 0 || w.allocating != 0 {
-				t.Errorf("size %v: lingering allocation state deferAllocate=%d allocating=%d", size, w.deferAllocate, w.allocating)
-			}
-			for _, v := range w.views {
-				if v != nil && (v.allocNeeded || v.childAllocNeeded) {
-					t.Errorf("size %v: view %d (%q) left dirty (alloc=%v, child=%v)", size, v.id, v.props.TestID, v.allocNeeded, v.childAllocNeeded)
+	for _, size := range []driver.Size{{Width: 360, Height: 180}, {Width: 240, Height: 150}, {Width: 320, Height: 170}} {
+		wantStripX := float32(size.Width - strip)
+		wantNestedX := float32(min(max(size.Width-220, 0), left-20))
+		resizeTestWindow(t, w, size)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var ready bool
+			w.onLoop(t, func() {
+				stripView := viewByTestID("strip")
+				nestedView := viewByTestID("nested")
+				if stripView == nil || nestedView == nil {
+					return
 				}
+				var sb, nb grapheneRect
+				if gtkWidgetComputeBounds(stripView.widget, w.surface, &sb) == 0 ||
+					gtkWidgetComputeBounds(nestedView.widget, w.surface, &nb) == 0 {
+					return
+				}
+				ready = sb.x == wantStripX && sb.w == strip && sb.h == float32(size.Height) &&
+					nb.x == wantNestedX && nb.y == 20 && nb.w == 20 && nb.h == 20
+			})
+			if ready {
+				break
 			}
-
-			stripView := viewByTestID("strip")
-			nestedView := viewByTestID("nested")
-			if stripView == nil || nestedView == nil {
-				t.Fatalf("missing test views: strip=%v nested=%v", stripView, nestedView)
+			if time.Now().After(deadline) {
+				t.Fatalf("size %v: nested/strip native bounds did not settle", size)
 			}
-			var sb, nb grapheneRect
-			if gtkWidgetComputeBounds(stripView.widget, w.surface, &sb) == 0 {
-				t.Fatalf("size %v: could not compute native bounds for strip", size)
+			time.Sleep(10 * time.Millisecond)
+		}
+		w.onLoop(t, func() {
+			if w.allocating != 0 {
+				t.Errorf("size %v: lingering allocating=%d", size, w.allocating)
 			}
-			wantStripX := float32(size.Width - strip)
-			if sb.x != wantStripX || sb.w != strip || sb.h != float32(size.Height) {
-				t.Errorf("size %v: strip native bounds = (%v,%v %vx%v), want (%v,0 %vx%v)", size, sb.x, sb.y, sb.w, sb.h, wantStripX, strip, size.Height)
-			}
-			if gtkWidgetComputeBounds(nestedView.widget, w.surface, &nb) == 0 {
-				t.Fatalf("size %v: could not compute native bounds for nested", size)
-			}
-			wantNestedX := float32(min(max(size.Width-220, 0), left-20))
-			if nb.x != wantNestedX || nb.y != 20 || nb.w != 20 || nb.h != 20 {
-				t.Errorf("size %v: nested native bounds = (%v,%v %vx%v), want (%v,20 20x20)", size, nb.x, nb.y, nb.w, nb.h, wantNestedX)
-			}
-
 			width, height := int32(size.Width), int32(size.Height)
 			surface := cairoImageSurfaceCreate(0, width, height)
+			defer cairoSurfaceDestroy(surface)
 			cr := cairoCreate(surface)
+			defer cairoDestroy(cr)
 			snap := gtkSnapshotNew()
 			viewSnapshotCallback(w.surface, snap)
 			if node := gtkSnapshotFreeToNode(snap); node != 0 {
@@ -404,13 +339,11 @@ func TestSurfaceAllocationPlacesNestedChildrenWithoutRequeueing(t *testing.T) {
 			data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[:stride*int(height)]
 			p := pixels{data: data, stride: stride, width: int(width), height: int(height)}
 			if !isColor(p.at(p.width-12, p.height/2), green) || !isColor(p.at(p.width-strip-10, p.height/2), blue) {
-				t.Errorf("size %v: snapshot before allocation returned did not place the right-edge green strip", size)
+				t.Errorf("size %v: snapshot did not place the right-edge green strip", size)
 			}
 			if !isColor(p.at(int(wantNestedX)+10, 30), yellow) {
-				t.Errorf("size %v: snapshot before allocation returned did not place the nested child at x=%v", size, wantNestedX)
+				t.Errorf("size %v: snapshot did not place the nested child at x=%v", size, wantNestedX)
 			}
-			cairoDestroy(cr)
-			cairoSurfaceDestroy(surface)
-		}
-	})
+		})
+	}
 }

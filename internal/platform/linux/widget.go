@@ -293,7 +293,6 @@ func (w *window) dropScrollContent(v *view) {
 	v.scrollContentSplit = 0
 	v.scrollContentPlaced = false
 	v.scrollContentAllocNeeded = false
-	v.scrollContentChildAllocNeeded = false
 }
 
 // dropWidget takes v's widget out of the tree and releases it.
@@ -403,7 +402,6 @@ func (w *window) teardownScrollContent(v *view) {
 	v.scrollContentSplit = 0
 	v.scrollContentPlaced = false
 	v.scrollContentAllocNeeded = false
-	v.scrollContentChildAllocNeeded = false
 	// Reconcile GTK sibling order in case a child that triggered teardown
 	// (such as a non-trailing sticky or blending view) was inserted into
 	// v.widget after sc while belonging earlier in v.children.
@@ -586,79 +584,10 @@ func firstNative(p *view) uintptr {
 	return 0
 }
 
-// queueAllocate schedules widget for layout. Outside a synchronous resize
-// drain it calls gtk_widget_queue_allocate. Inside allocateSurface's resize
-// drain it avoids calling gtk_widget_queue_allocate during GTK's size_allocate
-// pass (which leaves alloc_needed_on_child set on ancestors and re-queues
-// layout on the frame clock), instead marking the Go view tree for immediate
-// synchronous allocation in the current pass and queuing a redraw.
+// queueAllocate schedules widget for layout.
 func (w *window) queueAllocate(widget uintptr) {
-	if widget == 0 {
-		return
-	}
-	if w.deferAllocate == 0 {
+	if widget != 0 {
 		gtkWidgetQueueAllocate(widget)
-		return
-	}
-	if r, ok := lookupWidget(widget); ok && r.w == w {
-		gtkWidgetQueueDraw(widget)
-		if r.v != nil {
-			if r.scrollContent {
-				r.v.scrollContentAllocNeeded = true
-				w.markChildAllocNeeded(r.v)
-			} else {
-				w.markAllocNeeded(r.v)
-			}
-		}
-		return
-	}
-	gtkWidgetQueueAllocate(widget)
-}
-
-func (w *window) markChildAllocNeeded(v *view) {
-	for cur := v; cur != nil; {
-		if cur.childAllocNeeded {
-			break
-		}
-		cur.childAllocNeeded = true
-		p := cur.parent
-		if p == nil && cur.widget != 0 && gtkWidgetGetParent != nil {
-			if pw := gtkWidgetGetParent(cur.widget); pw != 0 {
-				if r, ok := lookupWidget(pw); ok && r.w == w {
-					if r.scrollContent && r.v != nil {
-						r.v.scrollContentChildAllocNeeded = true
-					}
-					p = r.v
-				}
-			}
-		} else if p != nil && p.scrollContent != 0 && cur.widget != 0 && gtkWidgetGetParent != nil && gtkWidgetGetParent(cur.widget) == p.scrollContent {
-			p.scrollContentChildAllocNeeded = true
-		}
-		cur = p
-	}
-}
-
-func (w *window) markAllocNeeded(v *view) {
-	v.allocNeeded = true
-	for cur := v; cur != nil; {
-		p := cur.parent
-		if p == nil && cur.widget != 0 && gtkWidgetGetParent != nil {
-			if pw := gtkWidgetGetParent(cur.widget); pw != 0 {
-				if r, ok := lookupWidget(pw); ok && r.w == w {
-					if r.scrollContent && r.v != nil {
-						r.v.scrollContentChildAllocNeeded = true
-					}
-					p = r.v
-				}
-			}
-		} else if p != nil && p.scrollContent != 0 && cur.widget != 0 && gtkWidgetGetParent != nil && gtkWidgetGetParent(cur.widget) == p.scrollContent {
-			p.scrollContentChildAllocNeeded = true
-		}
-		if p == nil || p.childAllocNeeded {
-			break
-		}
-		p.childAllocNeeded = true
-		cur = p
 	}
 }
 
@@ -795,7 +724,7 @@ func (w *window) allocateSurface(width, height int32) {
 	if size.Width != w.lastWidth || size.Height != w.lastHeight {
 		w.lastWidth, w.lastHeight = size.Width, size.Height
 		if w.engine != nil {
-			w.resizeDuringAllocate(size)
+			w.resize(size)
 		}
 	}
 	if root := w.view(w.root); root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
@@ -806,37 +735,15 @@ func (w *window) allocateSurface(width, height int32) {
 	}
 }
 
-func (w *window) resizeDuringAllocate(size driver.Size) {
-	w.deferAllocate++
-	defer func() { w.deferAllocate-- }()
-	w.resize(size)
-}
-
-// resizeWait bounds how long GTK's allocation waits for the engine, as the macOS and Windows resize paths do. It is a variable so tests on loaded runners can lengthen it on the main thread.
-var resizeWait = 16 * time.Millisecond
-
-// resize reports the new size and applies its layout before GTK snapshots the surface, when the engine commits within resizeWait. Mount queues batches without waiting for the GTK thread; the completion channel means the batch is ready to drain here. After a timeout, further allocations report their sizes without waiting again until that commit arrives.
+// resize reports the surface's new size to the engine without blocking GTK's
+// size_allocate pass, matching NSH's Surface::resized. The engine coalesces
+// rapid size changes asynchronously and the idle apply callback mounts the
+// commit on the next frame.
 func (w *window) resize(size driver.Size) {
-	if w.resized != nil {
-		select {
-		case <-w.resized:
-			w.resized = nil
-		default:
-		}
-	}
 	if w.isTextClosed() {
 		return
 	}
-	done := w.engine.ResizeAndWait(size, driver.Geometry{})
-	if w.resized != nil || w.applying {
-		return
-	}
-	switch pangoDispatcher.waitForEngine(engineWaitResize, &w.textGate, done, resizeWait) {
-	case waitCompleted:
-		w.applyBatches()
-	case waitTimedOut:
-		w.resized = done
-	}
+	w.engine.Resize(size, driver.Geometry{})
 }
 
 // allocateView places v's children at their frames less v's scroll
@@ -855,7 +762,6 @@ func (w *window) allocateView(v *view) {
 	}
 	v.placed = true
 	v.allocNeeded = false
-	v.childAllocNeeded = false
 	ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
 	if v.scrollContent != 0 {
 		w.allocateScrollLayer(v, ox, oy)
@@ -951,12 +857,8 @@ func (w *window) allocateScrollLayer(v *view, ox, oy float32) {
 	v.scrollContentPlaced = false
 	gtkWidgetGetPreferredSize(v.scrollContent, nil, nil)
 	gtkWidgetAllocate(v.scrollContent, cw, ch, -1, t)
-	if !v.scrollContentPlaced {
-		if v.scrollContentAllocNeeded {
-			w.allocateScrollContent(v)
-		} else if v.scrollContentChildAllocNeeded {
-			w.allocateDirtyScrollContentChildren(v)
-		}
+	if !v.scrollContentPlaced && v.scrollContentAllocNeeded {
+		w.allocateScrollContent(v)
 	}
 }
 
@@ -975,7 +877,6 @@ func (w *window) allocateScrollContent(v *view) {
 	}
 	v.scrollContentPlaced = true
 	v.scrollContentAllocNeeded = false
-	v.scrollContentChildAllocNeeded = false
 	if v.dyingChildren == 0 {
 		limit := min(v.scrollContentSplit, len(v.children))
 		for i := range limit {
@@ -1052,37 +953,8 @@ func (w *window) placeWith(v *view, ox, oy float32, applyParentZoom bool) {
 	gtkWidgetAllocate(v.widget, width, height, -1, t)
 	v.allocated = width > 0 || height > 0
 	v.allocOrigin = f.Origin
-	if !v.placed {
-		if v.allocNeeded {
-			w.allocateView(v)
-		} else if v.childAllocNeeded {
-			w.allocateDirtyChildren(v)
-		}
-	}
-}
-
-// allocateDirtyChildren descends through a view whose own allocation did not
-// change, synchronously placing descendants marked during a resize drain in
-// allocateSurface.
-func (w *window) allocateDirtyChildren(v *view) {
-	v.childAllocNeeded = false
-	ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
-	if v.scrollContent != 0 && (v.scrollContentAllocNeeded || v.scrollContentChildAllocNeeded) {
-		w.allocateScrollLayer(v, ox, oy)
-	}
-	for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
-		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && (r.v.allocNeeded || r.v.childAllocNeeded) {
-			w.place(r.v, ox, oy)
-		}
-	}
-}
-
-func (w *window) allocateDirtyScrollContentChildren(v *view) {
-	v.scrollContentChildAllocNeeded = false
-	for c := gtkWidgetGetFirstChild(v.scrollContent); c != 0; c = gtkWidgetGetNextSibling(c) {
-		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && (r.v.allocNeeded || r.v.childAllocNeeded) {
-			w.placeInScrollContent(r.v)
-		}
+	if !v.placed && v.allocNeeded {
+		w.allocateView(v)
 	}
 }
 

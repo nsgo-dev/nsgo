@@ -270,11 +270,9 @@ type window struct {
 	applying bool
 	// reapply says a drain was asked for while applying: what it would have taken waits for the applying one, as the queue wakes once per drain.
 	reapply bool
-	// allocating counts the surface's size allocations in progress, which drain mount batches as they resize (resize).
+	// allocating counts the surface's size allocations in progress so requestDestroy defers tearing down the surface until GTK returns.
 	allocating int
-	// deferAllocate counts synchronous resize drains inside allocateSurface: while positive, queueAllocate marks the Go view tree for immediate placement in the same size_allocate pass instead of calling gtk_widget_queue_allocate on widgets GTK is allocating.
-	deferAllocate int
-	// destroyPending is a WindowDestroy applied during an allocation, which the main loop carries out once GTK has returned from it (requestDestroy).
+	// destroyPending is a WindowDestroy requested during an allocation, which the main loop carries out once GTK has returned from it (requestDestroy).
 	destroyPending bool
 	// releasing guards releaseSurface against re-entry when closeTasks drains a pending destroy.
 	releasing bool
@@ -410,20 +408,18 @@ type window struct {
 	wlParentWaiters   []func(string)
 	// previewRequests counts QuickLook's requests and closes, so one waiting for its parent opens only while it is the latest.
 	previewRequests uint64
-	// resized is a commit the main thread stopped waiting for during a busy allocation. The next allocation observes its completion before waiting for the newer size.
-	resized       <-chan struct{}
-	started       bool
-	handle        uintptr
-	windowed      bool
-	textGate      textWaitGate
-	fontExtents   fontExtentCache
-	measureMap    [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
-	extents       map[fontKey]driver.FontExtent // cached font metrics
-	capHeights    map[fontKey]driver.Points     // and capital heights
-	lineMetrics   map[fontKey]lineMetrics       // and decoration lines
-	fontDescs     map[uintptr]string            // windowless PangoFont -> absolute description string
-	pressConsumed bool
-	pressedDown   bool
+	started         bool
+	handle          uintptr
+	windowed        bool
+	textGate        textWaitGate
+	fontExtents     fontExtentCache
+	measureMap      [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
+	extents         map[fontKey]driver.FontExtent // cached font metrics
+	capHeights      map[fontKey]driver.Points     // and capital heights
+	lineMetrics     map[fontKey]lineMetrics       // and decoration lines
+	fontDescs       map[uintptr]string            // windowless PangoFont -> absolute description string
+	pressConsumed   bool
+	pressedDown     bool
 	// pressFrom is the press target (pressTarget) under the last press, which its release clicks only over that view.
 	pressFrom *view
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
@@ -1313,7 +1309,7 @@ func (w *window) schedulePresent() {
 	}
 }
 
-// applyBatches applies every mount batch currently queued for the window. A resize may call this from GTK's allocation callback while it waits for the engine's matching commit, so keep the drain re-entrancy safe.
+// applyBatches applies every mount batch currently queued for the window, keeping the drain re-entrancy safe if applying a batch triggers another wakeup.
 func (w *window) applyBatches() {
 	if w.applying {
 		w.reapply = true
@@ -1519,7 +1515,7 @@ func (w *window) destroy() {
 	w.releaseSurface()
 }
 
-// requestDestroy carries out WindowDestroy: at once, or, while GTK allocates the surface and a resize drains its batches, from the main loop after the allocation returns, as destroying the window would free the surface under GTK's own call. A destroy already pending is not posted again, and one whose window went first (stop) finds no handle to run on.
+// requestDestroy carries out WindowDestroy: at once, or, while GTK allocates the surface, from the main loop after the allocation returns, as destroying the window would free the surface under GTK's own call. A destroy already pending is not posted again, and one whose window went first (stop) finds no handle to run on.
 func (w *window) requestDestroy() {
 	if w.allocating == 0 {
 		w.destroy()

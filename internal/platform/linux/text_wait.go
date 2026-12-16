@@ -91,20 +91,17 @@ type engineWaitKind uint8
 
 const (
 	engineWaitInvalid engineWaitKind = iota
-	engineWaitResize
 	engineWaitKeyDown
 	engineWaitFlush
 	engineWaitShutdown
 )
 
 func (k engineWaitKind) allowed() bool {
-	return k >= engineWaitResize && k <= engineWaitShutdown
+	return k >= engineWaitKeyDown && k <= engineWaitShutdown
 }
 
 func (k engineWaitKind) String() string {
 	switch k {
-	case engineWaitResize:
-		return "resize"
 	case engineWaitKeyDown:
 		return "keydown"
 	case engineWaitFlush:

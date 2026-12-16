@@ -39,7 +39,7 @@ func TestTextWaitAllowlistAndReentrancyGuards(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() {
 		_, runErr := d.run(&gate, textOpMeasure, 2*time.Second, func() {
-			if res := d.waitForEngine(engineWaitResize, &gate, done, time.Second); res != waitRejected {
+			if res := d.waitForEngine(engineWaitFlush, &gate, done, time.Second); res != waitRejected {
 				errCh <- fmt.Errorf("reentrant waitForEngine = %v, want waitRejected", res)
 				return
 			}
@@ -159,8 +159,8 @@ func TestTextWaitShutdownOrderingDrainsOnQuitThenUnblocks(t *testing.T) {
 	}
 
 	never := make(chan struct{})
-	if res := d.waitForEngine(engineWaitResize, &gate, never, 5*time.Second); res != waitClosed {
-		t.Fatalf("waitForEngine(resize) after gate.Close = %v, want waitClosed", res)
+	if res := d.waitForEngine(engineWaitFlush, &gate, never, 5*time.Second); res != waitClosed {
+		t.Fatalf("waitForEngine(flush) after gate.Close = %v, want waitClosed", res)
 	}
 	neverBool := make(chan bool)
 	if consumed, res := d.waitForEngineBool(engineWaitKeyDown, &gate, neverBool, 5*time.Second); consumed || res != waitClosed {
@@ -173,7 +173,7 @@ func TestTextWaitShutdownOrderingDrainsOnQuitThenUnblocks(t *testing.T) {
 
 // TestTextWaitConcurrentStressNoDeadlock exercises the full bidirectional
 // GTK<->engine wait contract under -race: concurrent text layout, caret queries,
-// dynamic font registration, deferred releases, synchronous resize & keyDown
+// dynamic font registration, deferred releases, synchronous flush & keyDown
 // waits with injected timeouts, and repeated window shutdowns.
 func TestTextWaitConcurrentStressNoDeadlock(t *testing.T) {
 	const cycles = 4
@@ -209,7 +209,7 @@ func TestTextWaitConcurrentStressNoDeadlock(t *testing.T) {
 			pangoOps      atomic.Int64
 		)
 
-		// Simulated engine goroutine handling resize, keyDown, and shutdown while
+		// Simulated engine goroutine handling flush, keyDown, and shutdown while
 		// issuing Direction 1 Pango/Fontconfig requests back to the GTK main thread.
 		go func() {
 			defer close(engineExited)
@@ -227,7 +227,7 @@ func TestTextWaitConcurrentStressNoDeadlock(t *testing.T) {
 						time.Sleep(12 * time.Millisecond)
 					}
 					switch msg.kind {
-					case "resize":
+					case "flush":
 						_, _ = d.run(&gate, textOpLayout, 250*time.Millisecond, func() {
 							pangoOps.Add(1)
 						})
@@ -300,7 +300,7 @@ func TestTextWaitConcurrentStressNoDeadlock(t *testing.T) {
 			})
 		}
 
-		// Simulated GTK main thread running idle drains, synchronous resize waits,
+		// Simulated GTK main thread running idle drains, synchronous flush waits,
 		// synchronous keyDown waits (including slow/timed-out ones), and finally
 		// ordered engine shutdown + gate.Close.
 		mainDone := make(chan error, 1)
@@ -317,10 +317,10 @@ func TestTextWaitConcurrentStressNoDeadlock(t *testing.T) {
 				if step%2 == 0 {
 					done := make(chan struct{})
 					select {
-					case engineCh <- engineMsg{kind: "resize", slow: step%6 == 0, done: done}:
-						res := d.waitForEngine(engineWaitResize, &gate, done, 5*time.Millisecond)
+					case engineCh <- engineMsg{kind: "flush", slow: step%6 == 0, done: done}:
+						res := d.waitForEngine(engineWaitFlush, &gate, done, 5*time.Millisecond)
 						if res == waitRejected {
-							mainDone <- fmt.Errorf("cycle %d step %d: resize unexpectedly rejected", cycle, step)
+							mainDone <- fmt.Errorf("cycle %d step %d: flush unexpectedly rejected", cycle, step)
 							return
 						}
 					default:
@@ -642,9 +642,9 @@ func TestTextWaitBatchCancellationCloseAndDiscard(t *testing.T) {
 		}
 	}()
 	onMain.Store(true)
-	waitRes := d.waitForEngine(engineWaitResize, &gate3, engineDone, 2*time.Second)
+	waitRes := d.waitForEngine(engineWaitFlush, &gate3, engineDone, 2*time.Second)
 	onMain.Store(false)
 	if waitRes != waitCompleted {
-		t.Fatalf("waitForEngine(resize) with batch = %v, want waitCompleted", waitRes)
+		t.Fatalf("waitForEngine(flush) with batch = %v, want waitCompleted", waitRes)
 	}
 }
