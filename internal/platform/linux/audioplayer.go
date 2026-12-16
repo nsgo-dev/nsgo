@@ -284,6 +284,8 @@ func (p *linuxPlayer) openFile(source string) {
 	var gerr uintptr
 	filterDesc := "audioconvert ! capsfilter name=mono caps=\"" + monoCapsString(p.audio.mono) + "\" ! audioconvert"
 	if filter := gstParseBin(cstr(filterDesc), 1, &gerr); filter != 0 {
+		// playbin consumes a floating reference, so own one before setting audio-filter.
+		gObjectRefSink(filter)
 		p.monoFilter = gstBinGetByName(filter, cstr("mono"))
 		gObjectSetPtr(pipeline, cstr("audio-filter"), filter, 0)
 		gstObjectUnref(filter)
