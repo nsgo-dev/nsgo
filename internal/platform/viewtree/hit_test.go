@@ -78,6 +78,52 @@ func TestViewsAtUsesFrontmostPointerPath(t *testing.T) {
 	}
 }
 
+func TestViewAtReturnsInnermostMatchOnFrontmostPath(t *testing.T) {
+	back, front := &testNode{}, &testNode{}
+	root := &testNode{children: []*testNode{back, front}}
+	p := driver.Point{X: 10, Y: 10}
+	notRoot := func(v *testNode) bool { return v != root }
+
+	if got := ViewAt(root, p, notRoot); got != front {
+		t.Fatalf("ViewAt = %p, want the front view %p over the back one", got, front)
+	}
+	if got := ViewAt(root, p, func(v *testNode) bool { return v == back }); got != nil {
+		t.Fatalf("ViewAt = %p, want nil: an unmatched front view takes the pointer", got)
+	}
+	if got := ViewAt(root, p, func(v *testNode) bool { return v == root || v == back }); got != root {
+		t.Fatalf("ViewAt = %p, want root %p, the match on the path to the unmatched front view", got, root)
+	}
+
+	front.events = driver.PointerEventsNone
+	if got := ViewAt(root, p, notRoot); got != back {
+		t.Fatalf("ViewAt through pointer-events none = %p, want back %p", got, back)
+	}
+	front.events = 0
+	front.transparent = true
+	if got := ViewAt(root, p, notRoot); got != back {
+		t.Fatalf("ViewAt through a transparent view = %p, want back %p", got, back)
+	}
+	front.transparent = false
+	front.hidden = true
+	if got := ViewAt(root, p, notRoot); got != back {
+		t.Fatalf("ViewAt through a hidden view = %p, want back %p", got, back)
+	}
+	front.hidden = false
+
+	inner := &testNode{}
+	child := &testNode{children: []*testNode{inner}}
+	front.children = []*testNode{child}
+	if got := ViewAt(root, p, notRoot); got != inner {
+		t.Fatalf("ViewAt = %p, want the innermost match %p", got, inner)
+	}
+	if got := ViewAt(root, p, func(v *testNode) bool { return v == front || v == back }); got != front {
+		t.Fatalf("ViewAt = %p, want front %p, the innermost match on the path", got, front)
+	}
+	if got := ViewAt(root, driver.Point{X: 150, Y: 150}, notRoot); got != nil {
+		t.Fatalf("ViewAt outside every view = %p, want nil", got)
+	}
+}
+
 func TestBarAtUsesLocalCoordinatesAndRespectsOcclusion(t *testing.T) {
 	back := &testNode{
 		origin: driver.Point{X: 20, Y: 40},
