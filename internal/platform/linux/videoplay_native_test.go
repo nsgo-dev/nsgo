@@ -423,13 +423,17 @@ func TestVideoPrerollStallReportsLoadError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var setSource func(string)
+	// The root runs on the window's loop, which may build it after startTestWindow returns, so the setter comes back through a channel rather than a variable the test reads.
+	setters := make(chan func(string), 1)
 	loads := make(chan core.VideoInfo, 4)
 	failures := make(chan error, 4)
 	pauses := make(chan core.VideoPauseReason, 4)
 	w := startTestWindow(t, func(cx *core.Scope) core.Node {
 		src := core.NewSignal(cx, "")
-		setSource = func(s string) { cx.Post(func() { src.Set(s) }) }
+		select {
+		case setters <- func(s string) { cx.Post(func() { src.Set(s) }) }:
+		default:
+		}
 		return core.Video{
 			SourceFunc: src.Get,
 			Muted:      true,
@@ -439,6 +443,12 @@ func TestVideoPrerollStallReportsLoadError(t *testing.T) {
 			OnError:    func(err error) { failures <- err },
 		}
 	}, Options{Width: 300, Height: 240})
+	var setSource func(string)
+	select {
+	case setSource = <-setters:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the window did not build its root")
+	}
 
 	var hasGST, hasHTTP bool
 	w.onLoop(t, func() {

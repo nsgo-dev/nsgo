@@ -114,9 +114,16 @@ func testMovingGeometry(t *testing.T, layout, late bool) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("native transition probe did not reach the graph")
 	}
-	final := make(chan devtools.Node, 1)
-	surface.Post(func() { final <- read() })
-	last := <-final
+	// The transition ends on the platform's clock, which on a busy runner can still be running when Settle returns, so sample the end too.
+	var last devtools.Node
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(15 * time.Millisecond) {
+		final := make(chan devtools.Node, 1)
+		surface.Post(func() { final <- read() })
+		last = <-final
+		if math.Abs(float64(last.Bounds[0]-70)) <= 1 || time.Now().After(end) {
+			break
+		}
+	}
 	if math.Abs(float64(last.Bounds[0]-70)) > 1 {
 		t.Fatalf("final native bounds = %v, want x=70", last.Bounds)
 	}
