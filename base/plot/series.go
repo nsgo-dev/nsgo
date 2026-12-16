@@ -127,12 +127,7 @@ func newSeries(cx *core.Scope, plot *plotState, x, y, low func() []float64, scal
 		}
 		return e
 	}, func(a, b edges) bool { return slices.Equal(a.top, b.top) && slices.Equal(a.bottom, b.bottom) })
-	// An unkeyed series of a different length has no matching rows. Show
-	// it immediately, even if the previous move is still running.
-	jump := func(from, to valuePose) bool {
-		return to.keys == nil && len(from.rows) != len(to.rows)
-	}
-	moves := watchMoves(cx, plot, false, jump, func() (valuePose, bool) {
+	moves := newValueMoves(cx, plot, func() (valuePose, bool) {
 		values := ys()
 		var lows []float64
 		if low != nil {

@@ -27,8 +27,8 @@ type moveState[P any] struct {
 // platform's frame clock. A change while a move runs moves on from where
 // the mark is drawn then: the move stops, the platform tells how far it
 // had gone, and the next one starts from the pose drawn there. The changes
-// of one turn make one move, and a pose laid out in points for a new size
-// shows at once.
+// of one batch make one move in the same flush as the scales, and a pose
+// laid out in points for a new size shows at once.
 type moves[P pose[P]] struct {
 	cx       *core.Scope
 	shown    *core.Signal[moveState[P]]
@@ -39,6 +39,12 @@ type moves[P pose[P]] struct {
 // its poses are laid out for the plot's size, so a new size moves nothing.
 func newMoves[P pose[P]](cx *core.Scope, plot *plotState, sized bool, read func() (P, bool)) *moves[P] {
 	return watchMoves(cx, plot, sized, nil, read)
+}
+
+// newValueMoves follows a valuePose, showing an unmatched pose at once so
+// an unkeyed row-count change does not start an empty move.
+func newValueMoves(cx *core.Scope, plot *plotState, read func() (valuePose, bool)) *moves[valuePose] {
+	return watchMoves(cx, plot, false, valuePose.unmatched, read)
 }
 
 // watchMoves applies a batch's pose in the same flush as the scales. A
@@ -69,12 +75,18 @@ func watchMoves[P pose[P]](cx *core.Scope, plot *plotState, sized bool, jump fun
 			if now.has {
 				m.shown.Set(moveState[P]{})
 			}
+			if now.moving {
+				m.progress.Set(1)
+			}
 			return
 		}
 		to := next.to
 		timing := plot.updateTiming()
 		if !now.has || timing == nil || resized || jump != nil && jump(now.to, to) {
 			m.shown.Set(moveState[P]{to: to, has: true})
+			if now.moving {
+				m.progress.Set(1)
+			}
 			return
 		}
 		if !now.moving {
@@ -147,13 +159,22 @@ func (p valuePose) same(o valuePose) bool {
 	return true
 }
 
+// unmatched reports whether no rows of p can match to's rows: unkeyed poses
+// with different row counts, or a switch between keyed and unkeyed rows.
+func (p valuePose) unmatched(to valuePose) bool {
+	if p.keys == nil && to.keys == nil {
+		return len(p.rows) != len(to.rows)
+	}
+	return p.keys == nil || to.keys == nil
+}
+
 // match is the row of p that row of to moves from, -1 for none: the row
 // of its key, or of its index where rows have no keys and as many rows.
 func (p valuePose) match(to valuePose) func(row int) int {
-	if to.keys == nil || p.keys == nil {
-		if to.keys != nil || p.keys != nil || len(p.rows) != len(to.rows) {
-			return func(int) int { return -1 }
-		}
+	if p.unmatched(to) {
+		return func(int) int { return -1 }
+	}
+	if to.keys == nil {
 		return func(row int) int { return row }
 	}
 	at := make(map[float64]int, len(p.keys))

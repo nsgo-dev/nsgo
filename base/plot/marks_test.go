@@ -427,6 +427,113 @@ func TestSeriesCommitWithScales(t *testing.T) {
 	}
 }
 
+// Repeated unkeyed appends to Bar and Rule with Motion.Update must settle on
+// the first commit in sync with the new scales, never entering an empty move
+// whose in-flight state delays the next append.
+func TestBarAndRuleAppendCommitWithScales(t *testing.T) {
+	var posts []func()
+	root := core.NewRoot(core.RootOptions{
+		CheckCommits: true,
+		Post:         func(fn func()) { posts = append(posts, fn) },
+		Report:       func(err error) { t.Error(err) },
+	})
+	t.Cleanup(root.Dispose)
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	values := core.NewSignalFunc(root, []float64{10, 20}, nil)
+	top := core.NewSignal(root, 100.0)
+	tree.Mount(func(cx *core.Scope) core.Node {
+		return frame(plot.Plot{
+			Count:  func() int { return len(values.Get()) },
+			XScale: func() plot.Scale { return plot.BandScale(plot.Band{}) },
+			YScale: func() plot.Scale { return plot.LinearScale(0, top.Get()) },
+			Motion: plot.Motion{Update: &core.TimingConfig{Duration: 200 * time.Millisecond}},
+			Children: []core.Node{
+				plot.Bar{Value: values.Get},
+				plot.Rule{Value: values.Get},
+			},
+		}, "plot")
+	})
+	tree.Resize(core.Size{Width: 240, Height: 140}, core.Geometry{})
+	anim := driver.NewAnimator(tree.Dispatch)
+	commit := func() *driver.MountBatch {
+		t.Helper()
+		b := tree.Commit()
+		if b == nil {
+			t.Fatal("missing plot commit")
+		}
+		for _, item := range b.Items {
+			switch item.Kind {
+			case driver.ItemCanvas:
+				anim.BindCanvas(item.ID, item.Drawing.Slots)
+			case driver.ItemAnimation:
+				anim.Apply(item.Animation())
+			}
+		}
+		return b
+	}
+	commit()
+	for len(posts) > 0 {
+		fn := posts[0]
+		posts = posts[1:]
+		fn()
+		commit()
+	}
+	check := func(b *driver.MountBatch, wantRows int, wantBarY, wantBarH, wantRuleY float32) {
+		t.Helper()
+		var barRects, ruleLines []driver.DrawOp
+		for _, item := range b.Items {
+			if item.Kind != driver.ItemCanvas {
+				continue
+			}
+			for _, op := range anim.CanvasOps(item.ID, item.Drawing) {
+				switch op.Kind {
+				case driver.DrawRect:
+					barRects = append(barRects, op)
+				case driver.DrawLineTo:
+					ruleLines = append(ruleLines, op)
+				}
+			}
+		}
+		if len(barRects) != wantRows {
+			t.Fatalf("bar count = %d, want %d", len(barRects), wantRows)
+		}
+		lastBar := barRects[wantRows-1]
+		if math.Abs(float64(lastBar.Y-wantBarY)) > 0.001 || math.Abs(float64(lastBar.H-wantBarH)) > 0.001 {
+			t.Errorf("last bar = (y=%g, h=%g), want (%g, %g)", lastBar.Y, lastBar.H, wantBarY, wantBarH)
+		}
+		if len(ruleLines) != wantRows {
+			t.Fatalf("rule count = %d, want %d", len(ruleLines), wantRows)
+		}
+		lastRule := ruleLines[wantRows-1]
+		if math.Abs(float64(lastRule.Y-wantRuleY)) > 0.001 {
+			t.Errorf("last rule y = %g, want %g", lastRule.Y, wantRuleY)
+		}
+	}
+
+	// First append: yTween starts gliding from [0, 100] to [0, 200], so at t=0
+	// Bar draws value 100 at the gliding scale (y=0, h=100) while Rule traces
+	// raw target coordinates (y=50) inside yTween's transform. Neither starts
+	// an empty update move from 0 height.
+	root.Batch(func() {
+		top.Set(200)
+		values.Set([]float64{10, 20, 100})
+	})
+	check(commit(), 3, 0, 100, 50)
+
+	// Immediate second append within the update duration: both marks must
+	// commit all 4 rows in the same batch instead of waiting on progress.Read.
+	root.Batch(func() {
+		top.Set(400)
+		values.Set([]float64{10, 20, 100, 150})
+	})
+	b := commit()
+	check(b, 4, -50, 150, 62.5)
+	// Once yTween finishes gliding to [0, 400], the 4th bar sits at y=62.5, h=37.5.
+	anim.Step(0)
+	anim.Step(time.Second)
+	check(b, 4, 62.5, 37.5, 62.5)
+}
+
 func TestDomainsGlideWithUpdate(t *testing.T) {
 	var top *core.Signal[float64]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -792,6 +899,74 @@ func TestTreemapUpdateInterruptAddRemoveWithLabels(t *testing.T) {
 	}
 	if !app.Exists("text:beta") || app.Exists("text:delta") {
 		t.Errorf("labels did not settle after interrupt:\n%s", app.Dump())
+	}
+}
+
+func TestTreemapResizeDuringUpdateResetsLabelOpacity(t *testing.T) {
+	type state struct {
+		ids    []string
+		parent []string
+		values []float64
+		labels []string
+	}
+	initial := state{
+		ids:    []string{"g", "a", "b", "c"},
+		parent: []string{"", "g", "g", ""},
+		values: []float64{0, 3, 2, 5},
+		labels: []string{"", "alpha", "beta", "gamma"},
+	}
+	next := state{
+		ids:    []string{"g", "a", "b", "c", "d"},
+		parent: []string{"", "g", "g", "", ""},
+		values: []float64{0, 4, 2, 3, 5},
+		labels: []string{"", "alpha", "beta", "gamma", "delta"},
+	}
+	var cur *core.Signal[state]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cur = core.NewSignalFunc(cx, initial, nil)
+		return plot.Plot{
+			TestID:     "plot",
+			Style:      core.Style{FlexGrow: 1},
+			Count:      func() int { return len(cur.Get().ids) },
+			Motion:     plot.Motion{Update: &core.TimingConfig{Duration: 200 * time.Millisecond}},
+			ColorScale: func() plot.ColorScale { return plot.OrdinalColors([]string{"g"}, core.RGB(0x336699)) },
+			Children: []core.Node{plot.Treemap{TestID: "tree",
+				ID:           func() []string { return cur.Get().ids },
+				Parent:       func() []string { return cur.Get().parent },
+				Value:        func() []float64 { return cur.Get().values },
+				Color:        strs("g", "g", "g", "g", "g"),
+				PaddingInner: []core.Points{2}, PaddingTop: []core.Points{16},
+				GroupStyle: core.Style{Fill: core.PaintColor(core.RGB(0x222222))},
+				Label:      func() []string { return cur.Get().labels },
+				GroupLabel: strs("gee", "", "", "", ""),
+			}},
+		}
+	}, desktop, nsgotest.Size(300, 180))
+	labelOpacity := func(text string) float32 {
+		t.Helper()
+		for v := app.Find("text:" + text); v != nil; v = v.Parent {
+			if v.Animated.Has(nsgotest.PropOpacity) {
+				return v.Animated.Opacity
+			}
+		}
+		t.Fatalf("label %q has no animated opacity binding", text)
+		return 0
+	}
+	cur.Set(next)
+	app.Settle()
+	app.Advance(100 * time.Millisecond)
+	if op := labelOpacity("delta"); op <= 0 || op >= 1 {
+		t.Fatalf("mid-move opacity of added label = %v, want (0, 1)", op)
+	}
+	// Resizing interrupts the in-flight update and settles immediately: the
+	// added label's progress-bound opacity must reset to 1, not stay dimmed.
+	app.Resize(400, 240)
+	if op := labelOpacity("delta"); math.Abs(float64(op-1)) > 1e-3 {
+		t.Errorf("opacity of added label after resize = %v, want 1", op)
+	}
+	app.Advance(time.Second)
+	if op := labelOpacity("delta"); math.Abs(float64(op-1)) > 1e-3 {
+		t.Errorf("opacity of added label after settling = %v, want 1", op)
 	}
 }
 

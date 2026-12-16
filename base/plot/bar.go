@@ -295,7 +295,7 @@ func (b Bar) Render(cx *core.Scope) core.Node {
 	}), along)
 	addEntry(cx, plot.bars, entry)
 	// Its rows' ends and their stacks' bases, which Motion.Update moves.
-	moves := newMoves(cx, plot, false, func() (valuePose, bool) {
+	moves := newValueMoves(cx, plot, func() (valuePose, bool) {
 		place, ok := layout.Get().of(key)
 		if !ok {
 			return valuePose{}, false

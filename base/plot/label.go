@@ -53,7 +53,7 @@ func (l Label) Render(cx *core.Scope) core.Node {
 		return view
 	}
 	// The texts' points, which Motion.Update moves.
-	moves := newMoves(cx, plot, false, func() (valuePose, bool) {
+	moves := newValueMoves(cx, plot, func() (valuePose, bool) {
 		all := l.Texts()
 		p := valuePose{rows: make([][]float64, len(all))}
 		for i, t := range all {

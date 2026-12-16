@@ -134,7 +134,7 @@ func (r Rule) Render(cx *core.Scope) core.Node {
 		return e
 	}), along)
 	// Its rows' ends, which Motion.Update moves.
-	moves := newMoves(cx, plot, false, func() (valuePose, bool) {
+	moves := newValueMoves(cx, plot, func() (valuePose, bool) {
 		all := spans.Get()
 		rows := make([][]float64, len(all))
 		for row, s := range all {
