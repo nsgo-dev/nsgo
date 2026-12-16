@@ -43,6 +43,47 @@ func TestTouchesReachTheViewsAroundTheFinger(t *testing.T) {
 	}
 }
 
+func TestElementResponderPropReportsTouchResponder(t *testing.T) {
+	var el *Element
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		el = NewElementOf(cx, ElementView)
+		el.SetProps(PropTestID("view"), PropResponder(&Responder{Claims: []TouchClaim{{}}}))
+		return el
+	})
+	h.commit()
+	if !h.find("view").props.TouchResponder {
+		t.Error("a responder with claims set by its prop is not reported")
+	}
+	el.SetProps(PropResponder(nil))
+	h.commit()
+	if h.find("view").props.TouchResponder {
+		t.Error("the responder is still reported once its prop is cleared")
+	}
+}
+
+func TestViewPropsReportTouchResponders(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			View{TestID: "responder", Responder: &Responder{Claims: []TouchClaim{{}}}},
+			View{TestID: "observer", OnTouch: func(TouchEvent) {}},
+			View{TestID: "empty", Responder: &Responder{}},
+		}}
+	})
+	h.commit()
+	for _, tc := range []struct {
+		id   string
+		want bool
+	}{
+		{"responder", true},
+		{"observer", false},
+		{"empty", false},
+	} {
+		if got := h.find(tc.id).props.TouchResponder; got != tc.want {
+			t.Errorf("%s TouchResponder = %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
+
 func TestTheResponderIsNegotiatedAsReactNativeDoes(t *testing.T) {
 	var log []string
 	responder := func(name string, claims []TouchClaim) *Responder {

@@ -1459,6 +1459,9 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return 0
 		}
 		n.ownExtra().responder = r
+		if claims := r != nil && len(r.Claims) > 0; n.props.TouchResponder != claims {
+			n.ownProps().TouchResponder = claims
+		}
 		if r == nil && t.touches.responder == n {
 			t.releaseResponder()
 		}
