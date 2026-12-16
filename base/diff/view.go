@@ -317,8 +317,11 @@ type dv struct {
 	font         core.Font
 	charW, lh    float32
 	// sepH is the height of separators and file headers.
-	sepH   float32
-	widest int
+	sepH float32
+	// widest is the widest line's columns; wide is the columns of each
+	// character past ASCII measured so far.
+	widest float32
+	wide   map[rune]float32
 	// maxNum is the widest line number the numbers show, read once when the
 	// text changes.
 	maxNum   int
@@ -614,11 +617,13 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	v.inl = map[[2]int][2][][2]int{}
 	v.widest = 0
-	for _, l := range oldLines {
-		v.widest = max(v.widest, columns(l))
-	}
-	for _, l := range newLines {
-		v.widest = max(v.widest, columns(l))
+	if !v.p.SoftWrap {
+		for _, l := range oldLines {
+			v.widest = max(v.widest, v.lineColumns(l))
+		}
+		for _, l := range newLines {
+			v.widest = max(v.widest, v.lineColumns(l))
+		}
 	}
 	v.build()
 	v.highlight()
@@ -652,6 +657,42 @@ func columns(l string) int {
 		}
 	}
 	return n
+}
+
+// lineColumns is a line's width in the font's columns: ASCII's one each
+// and tabs four, and what the font gives a character past ASCII, such as
+// about two for a Chinese one.
+func (v *dv) lineColumns(l string) float32 {
+	l = strings.TrimSuffix(l, "\n")
+	if len(l) == utf8.RuneCountInString(l) {
+		return float32(columns(l))
+	}
+	n := float32(0)
+	for _, r := range l {
+		n += v.runeColumns(r)
+	}
+	return n
+}
+
+// runeColumns is the columns r takes in the font, measured once for each
+// character past ASCII.
+func (v *dv) runeColumns(r rune) float32 {
+	switch {
+	case r == '\t':
+		return 4
+	case r < utf8.RuneSelf:
+		return 1
+	}
+	if c, ok := v.wide[r]; ok {
+		return c
+	}
+	var c float32
+	v.cx.Untrack(func() { c = v.cx.MeasureText(string(r), v.font).Width / v.charW })
+	if v.wide == nil {
+		v.wide = map[rune]float32{}
+	}
+	v.wide[r] = c
+	return c
 }
 
 // context is the unchanged lines shown around a change.
@@ -1192,7 +1233,7 @@ func (v *dv) textWidth() float32 {
 	if v.p.SoftWrap {
 		return room
 	}
-	return max(float32(v.widest)*v.charW+16, room)
+	return max(v.widest*v.charW+16, room)
 }
 
 // followWidth wraps the lines at the text's width with SoftWrap.

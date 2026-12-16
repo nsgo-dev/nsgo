@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Rows are not of one height: a row is its lines (one, or with SoftWrap
@@ -79,37 +80,38 @@ func (v *dv) lineCount(r row) int {
 
 // wrapped is where line's wrapped lines start, in bytes.
 func (v *dv) wrapped(isOld bool, line int) []int {
-	return wrapStarts(strings.TrimSuffix(v.lineText(isOld, line), "\n"), v.wrapCols)
+	return wrapStarts(strings.TrimSuffix(v.lineText(isOld, line), "\n"), v.wrapCols, v.runeColumns)
 }
 
-// wrapStarts is where text's wrapped lines start at cols columns a line
-// (tabs four): each broken after its last white space that fits, else at
-// the edge, white space hanging past it.
-func wrapStarts(text string, cols int) []int {
+// wrapStarts is where text's wrapped lines start at cols columns a line,
+// each character as many columns as width says: each broken after its last
+// white space that fits, else at the edge, white space hanging past it.
+func wrapStarts(text string, cols int, width func(rune) float32) []int {
 	starts := []int{0}
 	if cols <= 0 {
 		return starts
 	}
-	col, lastSpace := 0, -1
+	limit := float32(cols)
+	col, lastSpace := float32(0), -1
 	start := 0
 	for i, r := range text {
-		w := 1
-		if r == '\t' {
-			w = 4
-		}
+		w := width(r)
 		if unicode.IsSpace(r) {
 			col += w
-			lastSpace = i + len(string(r))
+			lastSpace = i + utf8.RuneLen(r)
 			continue
 		}
-		if col+w > cols && i > start {
+		for col+w > limit && i > start {
 			cut := i
 			if lastSpace > start {
 				cut = lastSpace
 			}
 			starts = append(starts, cut)
 			start, lastSpace = cut, -1
-			col = columns(text[cut:i])
+			col = 0
+			for _, r := range text[cut:i] {
+				col += width(r)
+			}
 		}
 		col += w
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -363,11 +364,60 @@ func TestDiffViewWrapsDeletedLines(t *testing.T) {
 }
 
 func TestWrapStartsBreakAfterSpaces(t *testing.T) {
-	if got := wrapStarts("aaa bbb ccc", 5); !slices.Equal(got, []int{0, 4, 8}) {
+	one := func(rune) float32 { return 1 }
+	if got := wrapStarts("aaa bbb ccc", 5, one); !slices.Equal(got, []int{0, 4, 8}) {
 		t.Errorf("starts %v", got)
 	}
-	if got := wrapStarts("abcdefghij", 4); !slices.Equal(got, []int{0, 4, 8}) {
+	if got := wrapStarts("abcdefghij", 4, one); !slices.Equal(got, []int{0, 4, 8}) {
 		t.Errorf("hard breaks %v", got)
+	}
+	// A character two columns wide takes two of a line's columns, and a tab four.
+	two := func(r rune) float32 {
+		if r == '\t' {
+			return 4
+		}
+		if r < utf8.RuneSelf {
+			return 1
+		}
+		return 2
+	}
+	if got := wrapStarts("一二三四五六", 4, two); !slices.Equal(got, []int{0, 6, 12}) {
+		t.Errorf("wide breaks %v", got)
+	}
+	// Leading short white space before a run ending in a wide character still
+	// hard-breaks when the run after the space overflows the limit.
+	if got := wrapStarts(" bcde一", 5, two); !slices.Equal(got, []int{0, 1, 5}) {
+		t.Errorf("leading space + wide %v, want [0 1 5]", got)
+	}
+	if got := wrapStarts(" bcde😀", 5, two); !slices.Equal(got, []int{0, 1, 5}) {
+		t.Errorf("leading space + emoji %v, want [0 1 5]", got)
+	}
+	if got := wrapStarts(" bcde😀fghi", 5, two); !slices.Equal(got, []int{0, 1, 5, 12}) {
+		t.Errorf("leading space + emoji run %v, want [0 1 5 12]", got)
+	}
+	// Tabs count as four columns alongside wide characters.
+	if got := wrapStarts("\t一二三", 5, two); !slices.Equal(got, []int{0, 1, 7}) {
+		t.Errorf("tab + wide %v, want [0 1 7]", got)
+	}
+	if got := wrapStarts("a\t一", 6, two); !slices.Equal(got, []int{0, 2}) {
+		t.Errorf("ascii + tab + wide %v, want [0 2]", got)
+	}
+	// Empty lines keep a single start at 0.
+	if got := wrapStarts("", 5, two); !slices.Equal(got, []int{0}) {
+		t.Errorf("empty %v, want [0]", got)
+	}
+	if got := wrapStarts("", 0, two); !slices.Equal(got, []int{0}) {
+		t.Errorf("empty zero cols %v, want [0]", got)
+	}
+	// A width narrower than a single wide character puts one rune per line.
+	if got := wrapStarts("一二三", 1, two); !slices.Equal(got, []int{0, 3, 6}) {
+		t.Errorf("narrow wide %v, want [0 3 6]", got)
+	}
+	if got := wrapStarts(" 一二", 1, two); !slices.Equal(got, []int{0, 1, 4}) {
+		t.Errorf("narrow leading space + wide %v, want [0 1 4]", got)
+	}
+	if got := wrapStarts("😀😃", 1, two); !slices.Equal(got, []int{0, 4}) {
+		t.Errorf("narrow emoji %v, want [0 4]", got)
 	}
 }
 
@@ -1151,5 +1201,95 @@ func TestPatchPreservesTrailingSpaceInFileNames(t *testing.T) {
 	app.Find("text:spaced")
 	if app.Exists("text:plain") {
 		t.Error("the collapsed file's lines are still visible")
+	}
+}
+
+// A line of wide characters, such as Chinese, fits its side: without
+// SoftWrap the text is as wide as the line the font lays out, and with it
+// every wrapped line fits the room the side leaves.
+func TestDiffViewFitsWideCharacters(t *testing.T) {
+	engine := nsgotest.PlatformTextEngine()
+	if engine == nil {
+		t.Skip("no windowless native text engine")
+	}
+	line := strings.Repeat("在克隆和打开仓库，可按类型筛选，换菜单中列出 `/project` 的内容。", 6)
+	tabLine := "\t" + strings.Repeat("宽字符测试", 20)
+	for _, unified := range []bool{true, false} {
+		mode := "split"
+		if unified {
+			mode = "unified"
+		}
+		for _, wrap := range []bool{false, true} {
+			name := mode + "/unwrapped"
+			if wrap {
+				name = mode + "/wrapped"
+			}
+			t.Run(name, func(t *testing.T) {
+				ref := &Ref{}
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return DiffView{Ref: ref, OldValue: func() string { return "a\n" }, NewValue: func() string { return line + "\n" + tabLine + "\n" },
+						SoftWrap: wrap, Unified: unified, Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)}}
+				}, nsgotest.TextEngine(engine))
+				app.Settle()
+				v := ref.v
+				var room, widest, full, tabFull float32
+				var starts, tabStarts []int
+				var widths, tabWidths []float32
+				app.Post(func() {
+					// The text's padding is 4 and 8 points.
+					room = v.textWidth() - 12
+					widest = v.widest
+					full = v.widthOf(line)
+					tabFull = v.widthOf(tabLine)
+					if wrap {
+						starts = v.wrapped(false, 0)
+						for k, a := range starts {
+							b := len(line)
+							if k+1 < len(starts) {
+								b = starts[k+1]
+							}
+							widths = append(widths, v.widthOf(line[a:b]))
+						}
+						tabStarts = v.wrapped(false, 1)
+						for k, a := range tabStarts {
+							b := len(tabLine)
+							if k+1 < len(tabStarts) {
+								b = tabStarts[k+1]
+							}
+							tabWidths = append(tabWidths, v.widthOf(tabLine[a:b]))
+						}
+					}
+				})
+				app.Settle()
+				if !wrap {
+					if full > room {
+						t.Errorf("unwrapped text room %v, want at least the line's %v", room, full)
+					}
+					if tabFull > room {
+						t.Errorf("unwrapped text room %v, want at least the tab line's %v", room, tabFull)
+					}
+					return
+				}
+				if widest != 0 {
+					t.Errorf("SoftWrap widest = %v, want 0 (unmeasured)", widest)
+				}
+				if len(starts) < 2 {
+					t.Fatalf("wrapped into %d lines, want several", len(starts))
+				}
+				for k, w := range widths {
+					if w > room {
+						t.Errorf("wrapped line %d is %v wide, past the room %v", k, w, room)
+					}
+				}
+				if len(tabStarts) < 2 {
+					t.Fatalf("tab line wrapped into %d lines, want several", len(tabStarts))
+				}
+				for k, w := range tabWidths {
+					if w > room {
+						t.Errorf("wrapped tab line %d is %v wide, past the room %v", k, w, room)
+					}
+				}
+			})
+		}
 	}
 }
