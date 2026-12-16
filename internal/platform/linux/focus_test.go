@@ -9,11 +9,12 @@ import (
 )
 
 func TestKeepsFocusOnPressNoFocus(t *testing.T) {
-	root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 200}}}
+	root := &view{id: 1, kind: driver.KindView, style: driver.ViewStyle{Opacity: 1}, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 200}}}
 	noFocusRow := &view{
 		id:     2,
 		kind:   driver.KindView,
 		parent: root,
+		style:  driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 120, Height: 30}},
 		props:  driver.ViewProps{NoFocus: true},
 		events: 1 << driver.EventPressDown,
@@ -22,6 +23,7 @@ func TestKeepsFocusOnPressNoFocus(t *testing.T) {
 		id:     3,
 		kind:   driver.KindView,
 		parent: root,
+		style:  driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 50}, Size: driver.Size{Width: 120, Height: 30}},
 		events: 1 << driver.EventPress,
 	}
