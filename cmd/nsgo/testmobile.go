@@ -281,8 +281,48 @@ func (s simulatorTest) run(ctx context.Context, args, env []string, out io.Write
 		}
 		return -1, errors.New("the simulator app ended before the test host started: TestMain must call nsgotest.Main")
 	}
+	if ended && started {
+		// The host started and ended with no exit mark: the app was killed or crashed, which the simulator's own log explains.
+		s.explainEnd(ctx, out)
+	}
 	// A fast app may report its result before simctl fails to attach, and a crashed one leaves no exit mark whatever simctl's status.
 	return code, readErr
+}
+
+// explainEnd writes what the simulator's log says about the app ending: RunningBoard, FrontBoard and the crash reporter log who ended an app and why, such as a watchdog, a suspension or a crash, which the app's own output never shows.
+func (s simulatorTest) explainEnd(ctx context.Context, out io.Writer) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	logs, err := exec.CommandContext(ctx, "xcrun", "simctl", "spawn", s.udid, "log", "show", "--style", "compact", "--last", "5m",
+		"--predicate", `eventMessage CONTAINS "`+s.id+`"`).Output()
+	if err != nil {
+		fmt.Fprintf(out, "reading the simulator's log about %s: %v\n", s.id, err)
+		return
+	}
+	lines := endLines(string(logs), 40)
+	if len(lines) == 0 {
+		fmt.Fprintf(out, "the simulator's log has nothing about how %s ended\n", s.id)
+		return
+	}
+	fmt.Fprintf(out, "the simulator's log about how %s ended:\n", s.id)
+	for _, line := range lines {
+		fmt.Fprintf(out, "    %s\n", line)
+	}
+}
+
+// endLines picks the last n lines of a simulator log that tell how a process ended.
+func endLines(log string, n int) []string {
+	var lines []string
+	for line := range strings.SplitSeq(log, "\n") {
+		lower := strings.ToLower(line)
+		for _, word := range []string{"terminat", "kill", "jetsam", "watchdog", "crash", "exit", "reason", "suspend"} {
+			if strings.Contains(lower, word) {
+				lines = append(lines, strings.TrimSpace(line))
+				break
+			}
+		}
+	}
+	return lines[max(len(lines)-n, 0):]
 }
 
 // iosDeviceCleanupTimeout bounds how long uninstalling the test build from an iPhone may take during cleanup.

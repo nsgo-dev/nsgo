@@ -792,3 +792,23 @@ esac
 		t.Errorf("adb calls missing exec-out screenshot fetch:\n%s", calls)
 	}
 }
+
+// endLines keeps the simulator log lines that tell how an app ended, the last ones when there are many, and none of the rest.
+func TestEndLinesKeepsHowTheAppEnded(t *testing.T) {
+	log := strings.Join([]string{
+		"2026-12-16 06:10:01.1 Df runningboardd[123]: [app<dev.nsgo.ios.nsgotest>:456] Now flagged as pending exit for reason: scene-update watchdog",
+		"2026-12-16 06:10:01.2 Df SpringBoard[77]: dev.nsgo.ios.nsgotest became visible",
+		"2026-12-16 06:10:01.3 E  runningboardd[123]: Terminating with reason <RBSTerminateContext| code:0x8BADF00D>",
+		"2026-12-16 06:10:01.4 Df ReportCrash[88]: Saved crash report for dev.nsgo.ios.nsgotest",
+	}, "\n")
+	got := endLines(log, 40)
+	if len(got) != 3 || !strings.Contains(got[0], "pending exit") || !strings.Contains(got[1], "0x8BADF00D") || !strings.Contains(got[2], "crash report") {
+		t.Fatalf("endLines = %q, want the exit, termination and crash lines", got)
+	}
+	if got := endLines(log, 2); len(got) != 2 || !strings.Contains(got[1], "crash report") {
+		t.Fatalf("endLines(2) = %q, want the last two", got)
+	}
+	if got := endLines("became visible\nlaunched", 40); len(got) != 0 {
+		t.Fatalf("endLines of a log with no end = %q, want none", got)
+	}
+}
