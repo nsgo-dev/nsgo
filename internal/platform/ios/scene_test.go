@@ -182,7 +182,7 @@ func TestSceneDisconnectsWhileTheOtherRuns(t *testing.T) {
 	// The press counts on from the state the scene's tree kept.
 	app.WaitUntil(sceneWait, func() bool { return a.counts() == [3]int32{1, 2, 0} })
 
-	if err := ios.CloseSceneForTest(again, sceneWait); err != nil {
+	if err := ios.CloseSceneForTest(again, first, sceneWait); err != nil {
 		t.Fatal(err)
 	}
 	if scenes := ios.ScenesForTest(); len(scenes) != 1 || scenes[0].View != first.View {

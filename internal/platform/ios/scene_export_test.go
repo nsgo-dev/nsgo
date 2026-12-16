@@ -205,8 +205,10 @@ func ActivateSceneForTest(sc SceneForTest, wait time.Duration) error {
 	})
 }
 
-// CloseSceneForTest asks UIKit to destroy sc's session, as the user closing one of the app's windows does, and waits up to wait for UIKit to disconnect it and the backend to let its surface go.
-func CloseSceneForTest(sc SceneForTest, wait time.Duration) error {
+// CloseSceneForTest asks UIKit to destroy sc's session, as the user closing one of the app's windows does, brings keep to the front, and waits up to wait for UIKit to disconnect sc, the backend to let its surface go and keep to be active.
+//
+// iPadOS sends the whole app to the background when one of two scenes side by side closes. keep is asked for as soon as UIKit disconnects sc, before the backend lets its surface go: waiting for that first let the app drop to a background role, where the rest of a test ran from under a second to over 30 seconds, and RunningBoard sometimes killed the app or let a test time out (#4765).
+func CloseSceneForTest(sc, keep SceneForTest, wait time.Duration) error {
 	var surface *surface
 	onMainSync(func() {
 		if v := views[sc.View]; v != nil {
@@ -219,24 +221,44 @@ func CloseSceneForTest(sc SceneForTest, wait time.Duration) error {
 		app.Send(sel("requestSceneSessionDestruction:options:errorHandler:"), sc.Scene.Send(sel("session")), objc.ID(0), handler)
 		handler.Release()
 	})
-	return waitScenes(wait, "the scene stayed", func(scs []SceneForTest) bool {
-		if slices.ContainsFunc(scs, func(o SceneForTest) bool { return o.Scene == sc.Scene }) {
-			return false
-		}
+	if err := waitScenes(wait, "the scene stayed", func(scs []SceneForTest) bool {
+		return !slices.ContainsFunc(scs, func(o SceneForTest) bool { return o.Scene == sc.Scene })
+	}); err != nil {
+		return err
+	}
+	var session objc.ID
+	onMainSync(func() { session = keep.Scene.Send(sel("session")) })
+	if err := requestScene(session); err != nil {
+		return err
+	}
+	if err := waitScenes(wait, "the closed scene's surface stayed", func([]SceneForTest) bool {
 		var gone bool
 		onMainSync(func() { gone = surface == nil || surface == runner || !slices.Contains(scenes, surface) })
 		return gone
+	}); err != nil {
+		return err
+	}
+	return waitScenes(wait, "the kept scene did not come to the front", func([]SceneForTest) bool {
+		var active bool
+		onMainSync(func() { active = objc.Send[int](keep.Scene, sel("activationState")) == 0 })
+		return active
 	})
 }
 
-// CloseOtherScenesForTest closes every scene but the one the engine's first tree shows, as a test leaves the app for the next, which iPadOS would otherwise connect the sessions of again.
+// CloseOtherScenesForTest closes every scene but the one the engine's first tree shows, keeping that one in front, as a test leaves the app for the next, which iPadOS would otherwise connect the sessions of again.
 func CloseOtherScenesForTest(wait time.Duration) error {
 	first := runnerScene()
+	var keep SceneForTest
+	for _, sc := range ScenesForTest() {
+		if sc.Scene == first {
+			keep = sc
+		}
+	}
 	for _, sc := range ScenesForTest() {
 		if sc.Scene == first {
 			continue
 		}
-		if err := CloseSceneForTest(sc, wait); err != nil {
+		if err := CloseSceneForTest(sc, keep, wait); err != nil {
 			return err
 		}
 	}
