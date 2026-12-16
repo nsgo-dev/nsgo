@@ -15,7 +15,6 @@ import (
 	_ "embed"
 	"encoding/binary"
 	"io"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -559,14 +558,14 @@ func parseShortcodeTable(raw string) map[string]shortcodeTarget {
 			continue
 		}
 		baseStr, skinStr, hasSkin := strings.Cut(rest, "\t")
-		baseIdx, err := strconv.Atoi(baseStr)
-		if err != nil || baseIdx < 0 || baseIdx > math.MaxInt32 {
+		baseIdx, err := strconv.ParseInt(baseStr, 10, 32)
+		if err != nil || baseIdx < 0 {
 			continue
 		}
-		skinIdx := -1
+		skinIdx := int64(-1)
 		if hasSkin {
-			skinIdx, err = strconv.Atoi(skinStr)
-			if err != nil || skinIdx < -1 || skinIdx > math.MaxInt32 {
+			skinIdx, err = strconv.ParseInt(skinStr, 10, 32)
+			if err != nil || skinIdx < -1 {
 				continue
 			}
 		}
