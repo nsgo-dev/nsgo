@@ -38,13 +38,23 @@ type Terminal struct {
 	// be promised (see probe.go).
 	imageLimit                           uint64
 	mediumFile, mediumTemp, mediumShared bool
-	// scan is the probe observer's state across Writes.
+	// scan is the VT stream observer's state across Writes (see probe.go).
 	scan          int
 	scanCtrl      []byte
 	scanAbandoned bool
 	// activeProbe is non-nil only while feeding the byte that ends a
 	// handled a=q probe, so rewriteProbeReply rewrites only its reply.
 	activeProbe *probeDecision
+	// CSI and OSC 22 observer state for effective mouse shape tracking.
+	csiState      uint8
+	csiParam      int
+	csiHasParam   bool
+	csiMouseMode  bool
+	oscState      uint8
+	oscLen        uint8
+	oscBuf        [64]byte
+	mouseTracking bool
+	mouseShape    int
 }
 
 // ClipboardRead is a program's request to read the clipboard.
@@ -228,7 +238,7 @@ func NewTerminal(cols, rows int, effects Effects) (*Terminal, error) {
 	if !Loaded() {
 		return nil, errors.New("libghostty-vt is not loaded")
 	}
-	t := &Terminal{effects: effects}
+	t := &Terminal{effects: effects, mouseShape: MouseShapeText}
 	if err := result(call(fnTerminalNew, 0, uintptr(unsafe.Pointer(&t.h)), uintptr(clamp16(cols)), uintptr(clamp16(rows)))); err != nil {
 		return nil, err
 	}
@@ -330,8 +340,9 @@ func (t *Terminal) Cursor() (x, y int) {
 func (t *Terminal) Reset() {
 	t.modeVersion++
 	t.promptInput = false
-	t.resetProbes()
+	t.resetScan()
 	call(fnTerminalReset, t.h)
+	t.resetMouseShape()
 }
 
 // SetColors sets the default colors, which programs may change: the
@@ -431,6 +442,9 @@ func (t *Terminal) SetMode(m Mode, v bool) {
 	t.modeVersion++
 	c := modeConfig{mode: uint16(m), value: v}
 	t.set(optMode, unsafe.Pointer(&c))
+	if isMouseTrackingParam(int(m)) {
+		t.syncMouseTracking()
+	}
 }
 
 // SetModeDefault sets a mode, and the value a reset restores.
@@ -438,6 +452,9 @@ func (t *Terminal) SetModeDefault(m Mode, v bool) {
 	t.modeVersion++
 	c := modeConfig{mode: uint16(m), value: v}
 	t.set(optModeDefault, unsafe.Pointer(&c))
+	if isMouseTrackingParam(int(m)) {
+		t.syncMouseTracking()
+	}
 }
 
 // MouseTracking reports whether a program asked for mouse events.
@@ -484,14 +501,14 @@ const (
 	MouseShapeZoomOut
 )
 
-// MouseShape returns the pointer shape a program asked for (OSC 22), a
-// GhosttyMouseShape.
+// MouseShape returns the effective pointer shape (a GhosttyMouseShape):
+// MouseShapeText initially, MouseShapeDefault while mouse tracking is active,
+// or an explicit OSC 22 shape set by the program.
 func (t *Terminal) MouseShape() int {
-	var v int32
-	if t.get(dataMouseShape, unsafe.Pointer(&v)) != nil {
+	if t.h == 0 {
 		return MouseShapeText
 	}
-	return int(v)
+	return t.mouseShape
 }
 
 // TermColors are a terminal's colors; a color neither a program set nor a

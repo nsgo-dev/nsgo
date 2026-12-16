@@ -394,3 +394,96 @@ func TestViewAppliesOSC22MouseShape(t *testing.T) {
 		t.Fatalf("hitView remounted during OSC 22 updates: id=%d, want %d", got, id)
 	}
 }
+
+func TestViewMouseTrackingDefaultCursor(t *testing.T) {
+	app, term, _, ref := mouseApp(t, nil)
+	const screen = "id:terminal-screen"
+	waitCursor := func(want core.Cursor) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool {
+			return app.CursorAt(screen).Cursor == want
+		})
+	}
+
+	id := app.Find(screen).ID
+	waitCursor(core.CursorText)
+
+	// Pi's fullscreen sequence switches the pointer to the default arrow, and
+	// its disable sequence restores the text I-beam.
+	term.Feed([]byte("\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1004h\x1b[?1006h"))
+	waitCursor(core.CursorDefault)
+	term.Feed([]byte("\x1b[?1006l\x1b[?1004l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1049l"))
+	waitCursor(core.CursorText)
+
+	// Single mouse modes (?1000 and ?9) and overlapping modes keep CursorDefault
+	// until the last mouse tracking mode is disabled.
+	term.Feed([]byte("\x1b[?9h"))
+	waitCursor(core.CursorDefault)
+	term.Feed([]byte("\x1b[?9l"))
+	waitCursor(core.CursorText)
+
+	term.Feed([]byte("\x1b[?1000h\x1b[?1002h"))
+	waitCursor(core.CursorDefault)
+	term.Feed([]byte("\x1b[?1002l"))
+	app.Settle()
+	if got := app.CursorAt(screen).Cursor; got != core.CursorDefault {
+		t.Fatalf("disabling ?1002 while ?1000 stays active: cursor=%v, want %v", got, core.CursorDefault)
+	}
+	term.Feed([]byte("\x1b[?1000l"))
+	waitCursor(core.CursorText)
+
+	// Explicit OSC 22 shapes override while tracking is active, and an empty
+	// OSC 22 reset restores CursorDefault while tracking vs CursorText off.
+	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	waitCursor(core.CursorDefault)
+	term.Feed([]byte("\x1b]22;pointer\x1b\\"))
+	waitCursor(core.CursorPointer)
+	term.Feed([]byte("\x1b]22;wait\x1b\\"))
+	waitCursor(core.CursorWait)
+	term.Feed([]byte("\x1b]22;text\x1b\\"))
+	waitCursor(core.CursorText)
+	term.Feed([]byte("\x1b]22;\x1b\\"))
+	waitCursor(core.CursorDefault)
+
+	// Hovered links keep CursorPointer precedence over mouse tracking's
+	// CursorDefault and restore the effective shape on unhover or leave.
+	term.Feed([]byte("\x1b[Hhttps://example.com plain"))
+	app.Settle()
+	mods := core.Modifiers{Control: true, Platform: true}
+	move := func(col, row int, held core.Modifiers) {
+		p := mouseAt(app, ref, col, row)
+		app.Post(func() { ref.v.mouseMove(core.MouseEvent{Position: p, Modifiers: held}) })
+		app.Settle()
+	}
+
+	move(2, 0, core.Modifiers{})
+	if got := app.CursorAt(screen).Cursor; got != core.CursorDefault {
+		t.Fatalf("plain hover over link while tracking: cursor=%v, want %v", got, core.CursorDefault)
+	}
+	move(2, 0, mods)
+	waitCursor(core.CursorPointer)
+	move(22, 0, mods)
+	waitCursor(core.CursorDefault)
+
+	// Disabling mouse tracking while armed on a link takes effect upon leaving.
+	move(2, 0, mods)
+	waitCursor(core.CursorPointer)
+	term.Feed([]byte("\x1b[?1006l\x1b[?1000l"))
+	app.Settle()
+	if got := app.CursorAt(screen).Cursor; got != core.CursorPointer {
+		t.Fatalf("armed link after disabling tracking: cursor=%v, want %v", got, core.CursorPointer)
+	}
+	app.Post(func() { ref.v.mouseLeave(core.MouseEvent{}) })
+	app.Settle()
+	waitCursor(core.CursorText)
+
+	// Empty OSC 22 reset with tracking off restores CursorText.
+	term.Feed([]byte("\x1b]22;wait\x1b\\"))
+	waitCursor(core.CursorWait)
+	term.Feed([]byte("\x1b]22;\x1b\\"))
+	waitCursor(core.CursorText)
+
+	if got := app.Find(screen).ID; got != id {
+		t.Fatalf("hitView remounted during mouse tracking cursor updates: id=%d, want %d", got, id)
+	}
+}

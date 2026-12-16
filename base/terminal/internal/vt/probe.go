@@ -57,20 +57,44 @@ const (
 
 const maxProbeControl = 4096
 
-func (t *Terminal) resetProbes() {
+const (
+	csiStart uint8 = iota
+	csiPrivate
+	csiIgnore
+)
+
+const (
+	oscStart uint8 = iota
+	osc2
+	osc22
+	osc22Payload
+	osc22Overflow
+	oscIgnore
+)
+
+type scanEvent uint8
+
+const (
+	scanNone scanEvent = iota
+	scanProbeEnd
+	scanMouseMode
+	scanReset
+	scanOSC22
+)
+
+func (t *Terminal) resetScan() {
 	t.scan, t.scanCtrl, t.scanAbandoned, t.activeProbe = scanGround, nil, false, nil
+	t.csiState, t.csiParam, t.csiHasParam, t.csiMouseMode = csiStart, 0, false, false
+	t.oscState, t.oscLen = oscStart, 0
 }
 
-// writeVT feeds p to libghostty-vt while observing Kitty graphics a=q
-// probes. When a handled probe ends (at the ESC or 8-bit ST byte that
-// triggers Ghostty's apc_end), bytes before it are fed with activeProbe
-// nil, then that single byte is fed with activeProbe set so only that
-// probe's reply can be rewritten. It never modifies p.
+// writeVT feeds p to libghostty-vt while observing Kitty graphics a=q probes,
+// mouse tracking mode transitions, RIS resets, and OSC 22 pointer shapes.
+// When a handled probe ends (at the ESC or 8-bit ST byte that triggers
+// Ghostty's apc_end), bytes before it are fed with activeProbe nil, then that
+// single byte is fed with activeProbe set so only that probe's reply can be
+// rewritten. It never modifies p.
 func (t *Terminal) writeVT(p []byte) {
-	if t.effects.WritePTY == nil {
-		t.vtWrite(p)
-		return
-	}
 	flushed := 0
 	for i := 0; i < len(p); {
 		if t.scan == scanGround {
@@ -82,12 +106,29 @@ func (t *Terminal) writeVT(p []byte) {
 			t.scan = scanEsc
 			continue
 		}
-		if d, ok := t.observe(p[i]); ok {
-			if i > flushed {
-				t.vtWrite(p[flushed:i])
+		ev, d := t.observe(p[i])
+		switch ev {
+		case scanProbeEnd:
+			if t.effects.WritePTY != nil {
+				if i > flushed {
+					t.vtWrite(p[flushed:i])
+				}
+				t.writeProbeEnd(p[i:i+1], d)
+				flushed = i + 1
 			}
-			t.writeProbeEnd(p[i:i+1], d)
+		case scanMouseMode:
+			t.vtWrite(p[flushed : i+1])
 			flushed = i + 1
+			t.syncMouseTracking()
+		case scanReset:
+			t.vtWrite(p[flushed : i+1])
+			flushed = i + 1
+			t.resetMouseShape()
+		case scanOSC22:
+			before := t.rawMouseShape()
+			t.vtWrite(p[flushed : i+1])
+			flushed = i + 1
+			t.applyOSC22(before)
 		}
 		i++
 	}
@@ -106,7 +147,7 @@ func (t *Terminal) writeProbeEnd(b []byte, d probeDecision) {
 	t.vtWrite(b)
 }
 
-func (t *Terminal) observe(b byte) (probeDecision, bool) {
+func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 	abort := b == 0x18 || b == 0x1a // CAN, SUB end a sequence
 	switch t.scan {
 	case scanGround:
@@ -114,7 +155,11 @@ func (t *Terminal) observe(b byte) (probeDecision, bool) {
 			t.scan = scanEsc
 		}
 	case scanEsc:
-		t.scan = afterEsc(b)
+		if b == 'c' {
+			t.scan = scanGround
+			return scanReset, probeDecision{}
+		}
+		t.enterEsc(b)
 	case scanEscIntermediate:
 		switch {
 		case abort:
@@ -132,13 +177,36 @@ func (t *Terminal) observe(b byte) (probeDecision, bool) {
 			t.scan = scanEsc
 		case b >= 0x40 && b <= 0x7e:
 			t.scan = scanGround
+			if t.csiState == csiPrivate && (b == 'h' || b == 'l' || b == 'r') {
+				if t.csiHasParam && isMouseTrackingParam(t.csiParam) {
+					t.csiMouseMode = true
+				}
+				if b == 'r' && !t.csiHasParam {
+					t.csiMouseMode = true
+				}
+				if t.csiMouseMode {
+					return scanMouseMode, probeDecision{}
+				}
+			}
+		default:
+			t.observeCSIByte(b)
 		}
 	case scanOSC:
 		switch {
-		case abort, b == 0x07, b == 0x9c:
+		case abort:
 			t.scan = scanGround
+		case b == 0x07:
+			t.scan = scanGround
+			if t.oscState == osc22Payload {
+				return scanOSC22, probeDecision{}
+			}
 		case b == 0x1b:
 			t.scan = scanEsc
+			if t.oscState == osc22Payload {
+				return scanOSC22, probeDecision{}
+			}
+		default:
+			t.observeOSCByte(b)
 		}
 	case scanString:
 		switch {
@@ -171,7 +239,9 @@ func (t *Terminal) observe(b byte) (probeDecision, bool) {
 				t.scan = scanGround
 			}
 			if !t.scanAbandoned {
-				return t.decideProbe(t.scanCtrl)
+				if d, ok := t.decideProbe(t.scanCtrl); ok {
+					return scanProbeEnd, d
+				}
 			}
 		case t.scanAbandoned:
 			// Beyond the cap: tracked no further, but the sequence
@@ -192,30 +262,94 @@ func (t *Terminal) observe(b byte) (probeDecision, bool) {
 				t.scan = scanGround
 			}
 			if !t.scanAbandoned {
-				return t.decideProbe(t.scanCtrl)
+				if d, ok := t.decideProbe(t.scanCtrl); ok {
+					return scanProbeEnd, d
+				}
 			}
 		}
 	}
-	return probeDecision{}, false
+	return scanNone, probeDecision{}
 }
 
-// afterEsc is the state the byte after an ESC in ground state starts.
-func afterEsc(b byte) int {
+// enterEsc updates the scanner for the byte after an ESC in ground state.
+func (t *Terminal) enterEsc(b byte) {
 	switch {
 	case b == '[':
-		return scanCSI
+		t.scan = scanCSI
+		t.csiState, t.csiParam, t.csiHasParam, t.csiMouseMode = csiStart, 0, false, false
 	case b == ']':
-		return scanOSC
+		t.scan = scanOSC
+		t.oscState, t.oscLen = oscStart, 0
 	case b == 'P', b == 'X', b == '^':
-		return scanString
+		t.scan = scanString
 	case b == '_':
-		return scanAPC
+		t.scan = scanAPC
 	case b == 0x1b:
-		return scanEsc
+		t.scan = scanEsc
 	case b >= 0x20 && b <= 0x2f:
-		return scanEscIntermediate
+		t.scan = scanEscIntermediate
 	default:
-		return scanGround
+		t.scan = scanGround
+	}
+}
+
+func (t *Terminal) observeCSIByte(b byte) {
+	if b < 0x20 {
+		return
+	}
+	switch t.csiState {
+	case csiStart:
+		if b == '?' {
+			t.csiState = csiPrivate
+		} else {
+			t.csiState = csiIgnore
+		}
+	case csiPrivate:
+		switch {
+		case b >= '0' && b <= '9':
+			t.csiHasParam = true
+			if t.csiParam < 10000 {
+				t.csiParam = t.csiParam*10 + int(b-'0')
+			}
+		case b == ';':
+			if t.csiHasParam && isMouseTrackingParam(t.csiParam) {
+				t.csiMouseMode = true
+			}
+			t.csiParam, t.csiHasParam = 0, false
+		default:
+			t.csiState = csiIgnore
+		}
+	}
+}
+
+func (t *Terminal) observeOSCByte(b byte) {
+	switch t.oscState {
+	case oscStart:
+		if b == '2' {
+			t.oscState = osc2
+		} else {
+			t.oscState = oscIgnore
+		}
+	case osc2:
+		if b == '2' {
+			t.oscState = osc22
+		} else {
+			t.oscState = oscIgnore
+		}
+	case osc22:
+		if b == ';' {
+			t.oscState = osc22Payload
+			t.oscLen = 0
+		} else {
+			t.oscState = oscIgnore
+		}
+	case osc22Payload:
+		if int(t.oscLen) < len(t.oscBuf) {
+			t.oscBuf[t.oscLen] = b
+			t.oscLen++
+		} else {
+			t.oscState = osc22Overflow
+		}
 	}
 }
 

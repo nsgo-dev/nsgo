@@ -865,3 +865,152 @@ func TestMouseShape(t *testing.T) {
 		t.Fatalf("freed terminal MouseShape() = %d, want %d (text)", got, MouseShapeText)
 	}
 }
+
+func TestMouseShapeNamesMatchLibrary(t *testing.T) {
+	loadLib(t)
+	term, err := NewTerminal(20, 4, Effects{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Free()
+
+	for name, want := range mouseShapeNames {
+		// Pick a different sentinel shape before each lookup so rawMouseShape
+		// must actually change to match.
+		sentinel := "zoom-out"
+		if want == MouseShapeZoomOut {
+			sentinel = "zoom-in"
+		}
+		term.Write([]byte("\x1b]22;" + sentinel + "\x1b\\"))
+		term.Write([]byte("\x1b]22;" + name + "\x1b\\"))
+		if got := term.rawMouseShape(); got != want {
+			t.Errorf("libghostty-vt OSC 22 %q = %d, want %d", name, got, want)
+		}
+		if got := term.MouseShape(); got != want {
+			t.Errorf("Terminal.MouseShape() for OSC 22 %q = %d, want %d", name, got, want)
+		}
+	}
+}
+
+func TestMouseShapeTrackingTransitions(t *testing.T) {
+	loadLib(t)
+	term, err := NewTerminal(20, 4, Effects{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Free()
+
+	assertShape := func(label string, want int) {
+		t.Helper()
+		if got := term.MouseShape(); got != want {
+			t.Fatalf("%s: MouseShape() = %d, want %d (tracking=%v)", label, got, want, term.MouseTracking())
+		}
+	}
+
+	assertShape("initial", MouseShapeText)
+
+	// Pi's fullscreen sequence enables mouse tracking without OSC 22.
+	term.Write([]byte("\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1004h\x1b[?1006h"))
+	assertShape("pi enable", MouseShapeDefault)
+	term.Write([]byte("\x1b[?1006l\x1b[?1004l\x1b[?1003l\x1b[?1002l\x1b[?1000l"))
+	assertShape("pi disable", MouseShapeText)
+	term.Write([]byte("\x1b[?1049l"))
+	assertShape("leave alt screen", MouseShapeText)
+
+	// Each individual mouse tracking mode transitions text -> default -> text.
+	for _, mode := range []string{"9", "1000", "1002", "1003"} {
+		term.Write([]byte("\x1b[?" + mode + "h"))
+		assertShape("enable ?"+mode, MouseShapeDefault)
+		term.Write([]byte("\x1b[?" + mode + "l"))
+		assertShape("disable ?"+mode, MouseShapeText)
+	}
+
+	// Overlapping modes keep default until the last tracking mode is disabled.
+	term.Write([]byte("\x1b[?1049;1000;1002h"))
+	assertShape("multi-param enable", MouseShapeDefault)
+	term.Write([]byte("\x1b[?1002l"))
+	assertShape("partial disable leaves 1000 active", MouseShapeDefault)
+	term.Write([]byte("\x1b[?1000l"))
+	assertShape("final disable", MouseShapeText)
+
+	// Explicit OSC 22 shapes override while tracking is active, including
+	// explicit "text" and X11 aliases, while unknown names preserve current.
+	term.Write([]byte("\x1b[?1000h"))
+	assertShape("tracking on", MouseShapeDefault)
+	term.Write([]byte("\x1b]22;not-a-shape\x1b\\"))
+	assertShape("unknown OSC 22 while tracking", MouseShapeDefault)
+	term.Write([]byte("\x1b]22;text\x1b\\"))
+	assertShape("explicit text while tracking", MouseShapeText)
+	term.Write([]byte("\x1b]22;\x1b\\"))
+	assertShape("empty OSC 22 reset while tracking (ST)", MouseShapeDefault)
+	term.Write([]byte("\x1b]22;xterm\x1b\\"))
+	assertShape("explicit xterm alias while tracking", MouseShapeText)
+	term.Write([]byte("\x1b]22;\a"))
+	assertShape("empty OSC 22 reset while tracking (BEL)", MouseShapeDefault)
+	term.Write([]byte("\x1b]22;wait\x1b\\"))
+	assertShape("explicit wait while tracking", MouseShapeWait)
+	// Enabling or disabling another tracking mode while tracking remains on
+	// keeps the explicit OSC 22 shape.
+	term.Write([]byte("\x1b[?1002h"))
+	assertShape("extra mode while tracking stays on", MouseShapeWait)
+	term.Write([]byte("\x1b[?1002l"))
+	assertShape("disabling extra mode while 1000 stays on", MouseShapeWait)
+	// Aborted or malformed OSC 22 preserves current shape.
+	term.Write([]byte("\x1b]22;pointer\x18"))
+	assertShape("CAN-aborted OSC 22", MouseShapeWait)
+	term.Write([]byte("\x1b]22\x1b\\"))
+	assertShape("missing semicolon OSC 22", MouseShapeWait)
+	// Disabling the last tracking mode resets explicit shape back to text.
+	term.Write([]byte("\x1b[?1000l"))
+	assertShape("disable last tracking clears explicit wait", MouseShapeText)
+
+	// Explicit OSC 22 before tracking is replaced when tracking turns on.
+	term.Write([]byte("\x1b]22;pointer\x1b\\"))
+	assertShape("explicit pointer without tracking", MouseShapePointer)
+	term.Write([]byte("\x1b[?1000h"))
+	assertShape("enable tracking after explicit pointer", MouseShapeDefault)
+	term.Write([]byte("\x1b[?1000l"))
+	assertShape("disable tracking", MouseShapeText)
+
+	// Single-Write combinations process mode transitions and OSC 22 in order.
+	term.Write([]byte("\x1b[?1000h\x1b]22;text\x1b\\"))
+	assertShape("single write enable + explicit text", MouseShapeText)
+	term.Write([]byte("\x1b]22;pointer\x1b\\\x1b]22;\x1b\\"))
+	assertShape("single write pointer + empty reset while tracking", MouseShapeDefault)
+	term.Write([]byte("\x1b[?1000l\x1b]22;pointer\x1b\\\x1b[?1000h\x1b[?1000l"))
+	assertShape("single write pointer + on + off", MouseShapeText)
+	term.Write([]byte("\x1b]22;pointer\x1b[?1000h"))
+	assertShape("OSC 22 terminated by ESC starting CSI", MouseShapeDefault)
+	term.Write([]byte("\x1bc"))
+	assertShape("RIS resets tracking and shape", MouseShapeText)
+
+	// Byte-by-byte writes across boundaries behave identically.
+	for _, seq := range []struct {
+		label string
+		data  string
+		want  int
+	}{
+		{"split enable", "\x1b[?1000h", MouseShapeDefault},
+		{"split explicit text", "\x1b]22;text\x1b\\", MouseShapeText},
+		{"split empty reset", "\x1b]22;\x1b\\", MouseShapeDefault},
+		{"split disable", "\x1b[?1000l", MouseShapeText},
+	} {
+		for i := range len(seq.data) {
+			term.Write([]byte(seq.data[i : i+1]))
+		}
+		assertShape(seq.label, seq.want)
+	}
+
+	// XTSAVE/XTRESTORE, SetMode, and Reset synchronize mouse shape as well.
+	term.Write([]byte("\x1b[?1000h\x1b[?1000s\x1b[?1000l"))
+	assertShape("after save and disable", MouseShapeText)
+	term.Write([]byte("\x1b[?1000r"))
+	assertShape("after XTRESTORE", MouseShapeDefault)
+	term.Reset()
+	assertShape("after Reset()", MouseShapeText)
+
+	term.SetMode(1000, true)
+	assertShape("SetMode(1000, true)", MouseShapeDefault)
+	term.SetMode(1000, false)
+	assertShape("SetMode(1000, false)", MouseShapeText)
+}

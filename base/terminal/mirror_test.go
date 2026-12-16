@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 // mirrored is a terminal and another showing its Mirror's frames.
@@ -774,6 +776,78 @@ func TestMirrorDoesNotMirrorInBandResize(t *testing.T) {
 	if before != "" {
 		t.Fatalf("mirrored terminal wrote %q on resize, want empty", before)
 	}
+}
+
+func TestMirrorMouseTrackingCursorParity(t *testing.T) {
+	loadLib(t)
+	x := newMirrored(t, 40, 8, Options{})
+
+	srcRef, dstRef := &Ref{}, &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Display: core.DisplayFlex, Direction: core.Row, Width: core.Pct(100), Height: core.Pct(100)},
+			Children: []core.Node{
+				View{Terminal: x.src, Ref: srcRef, TestID: "src", Cols: 40, Rows: 8,
+					Style: core.Style{Width: core.Pct(50), Height: core.Pct(100)}},
+				View{Terminal: x.dst, Ref: dstRef, TestID: "dst", Cols: 40, Rows: 8,
+					Style: core.Style{Width: core.Pct(50), Height: core.Pct(100)}},
+			},
+		}
+	}, nsgotest.Size(800, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.WaitUntil(5*time.Second, func() bool {
+		return len(app.Query("id:src-screen")) == 1 && len(app.Query("id:dst-screen")) == 1
+	})
+
+	step := func(label, seq string, wantShape int, wantCursor core.Cursor) {
+		t.Helper()
+		x.feed(label, seq)
+		x.src.mu.Lock()
+		srcShape := x.src.term.MouseShape()
+		x.src.mu.Unlock()
+		x.dst.mu.Lock()
+		dstShape := x.dst.term.MouseShape()
+		x.dst.mu.Unlock()
+		if srcShape != wantShape || dstShape != wantShape {
+			t.Fatalf("%s: src shape=%d, dst shape=%d, want %d", label, srcShape, dstShape, wantShape)
+		}
+		app.WaitUntil(5*time.Second, func() bool {
+			return app.CursorAt("id:src-screen").Cursor == wantCursor &&
+				app.CursorAt("id:dst-screen").Cursor == wantCursor
+		})
+	}
+
+	step("initial", "", vt.MouseShapeText, core.CursorText)
+	step("pi fullscreen enable", "\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1004h\x1b[?1006h", vt.MouseShapeDefault, core.CursorDefault)
+	step("explicit pointer while tracking", "\x1b]22;pointer\x1b\\", vt.MouseShapePointer, core.CursorPointer)
+	step("explicit text while tracking", "\x1b]22;text\x1b\\", vt.MouseShapeText, core.CursorText)
+	step("empty OSC 22 reset while tracking", "\x1b]22;\x1b\\", vt.MouseShapeDefault, core.CursorDefault)
+	step("pi fullscreen disable", "\x1b[?1006l\x1b[?1004l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1049l", vt.MouseShapeText, core.CursorText)
+	step("single mode ?9h", "\x1b[?9h", vt.MouseShapeDefault, core.CursorDefault)
+	step("single mode ?9l", "\x1b[?9l", vt.MouseShapeText, core.CursorText)
+	step("explicit wait off tracking", "\x1b]22;wait\x1b\\", vt.MouseShapeWait, core.CursorWait)
+	step("empty OSC 22 reset off tracking", "\x1b]22;\x1b\\", vt.MouseShapeText, core.CursorText)
+
+	// Disabling one mouse tracking mode while another stays enabled keeps
+	// CursorDefault on both the source and mirrored views, and disabling the
+	// last mode restores CursorText on both.
+	x.src.Feed([]byte("\x1b[?1000h\x1b[?1002h\x1b[?1002l"))
+	if f, _ := x.m.Frame(); len(f) > 0 {
+		x.dst.Feed(f)
+	}
+	x.src.mu.Lock()
+	srcShape := x.src.term.MouseShape()
+	x.src.mu.Unlock()
+	x.dst.mu.Lock()
+	dstShape := x.dst.term.MouseShape()
+	x.dst.mu.Unlock()
+	if srcShape != vt.MouseShapeDefault || dstShape != vt.MouseShapeDefault {
+		t.Fatalf("partial disable: src shape=%d, dst shape=%d, want %d", srcShape, dstShape, vt.MouseShapeDefault)
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.CursorAt("id:src-screen").Cursor == core.CursorDefault &&
+			app.CursorAt("id:dst-screen").Cursor == core.CursorDefault
+	})
+	step("final disable restores text", "\x1b[?1000l", vt.MouseShapeText, core.CursorText)
 }
 
 // pipe is a Conn that reads nothing until closed and keeps what it is sent.
