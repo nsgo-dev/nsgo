@@ -247,6 +247,12 @@ func (d *Device) SupportsRayQuery() bool {
 	return d != nil && d.features.RayQuery
 }
 
+// SupportsHardwareRayQuery reports whether dedicated hardware traces ray
+// queries on the active device rather than shader cores; implies SupportsRayQuery.
+func (d *Device) SupportsHardwareRayQuery() bool {
+	return d != nil && d.features.RayQuery && d.features.RayQueryHardware
+}
+
 func validateAccelBuildFlags(flags AccelBuildFlags) error {
 	if flags&^accelBuildFlagsMask != 0 {
 		return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("unknown acceleration structure build flags 0x%x", uint32(flags))}

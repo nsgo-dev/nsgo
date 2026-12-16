@@ -27,6 +27,9 @@ func TestAccelScopeCleanupOnUnmount(t *testing.T) {
 						if !dev.SupportsRayQuery() {
 							t.Fatal("headless gpu.View should support RayQuery")
 						}
+						if dev.SupportsHardwareRayQuery() || dev.Features().RayQueryHardware {
+							t.Fatal("headless gpu.View should report RayQueryHardware false")
+						}
 						vb, err := dev.CreateBuffer(cx, gpu.BufferDesc{
 							Usage: gpu.UsageVertex,
 							Data:  packFloat32s(0, 0, 0, 1, 0, 0, 0, 1, 0),

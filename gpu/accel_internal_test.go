@@ -27,10 +27,18 @@ func accelPackUint16s(vals ...uint16) []byte {
 }
 
 func TestAccelCapabilitiesAndLimits(t *testing.T) {
+	var nilDev *Device
+	if nilDev.SupportsRayQuery() || nilDev.SupportsHardwareRayQuery() {
+		t.Fatal("nil device should report SupportsRayQuery and SupportsHardwareRayQuery false")
+	}
+
 	sr := NewSoftwareRenderer(8, 8, FormatUndefined)
 	dev := sr.Device()
 	if !dev.Features().RayQuery || !dev.SupportsRayQuery() {
 		t.Fatal("software device should report Features.RayQuery and SupportsRayQuery true")
+	}
+	if dev.Features().RayQueryHardware || dev.SupportsHardwareRayQuery() {
+		t.Fatal("software device should report Features.RayQueryHardware and SupportsHardwareRayQuery false")
 	}
 	lim := dev.Limits()
 	if lim.MaxBLASGeometries == 0 || lim.MaxBLASTriangles == 0 || lim.MaxTLASInstances == 0 {
@@ -43,11 +51,27 @@ func TestAccelCapabilitiesAndLimits(t *testing.T) {
 		t.Fatalf("default limits without RayQuery should have zero AS limits, got %+v", defLim)
 	}
 
+	// Hardware ray-query flag implies RayQuery.
+	if f := featuresFromDriver(driver.GPUFeatures{RayQuery: true, RayQueryHardware: true}); !f.RayQuery || !f.RayQueryHardware {
+		t.Fatalf("featuresFromDriver with RayQuery+RayQueryHardware = %+v, want both true", f)
+	}
+	if f := featuresFromDriver(driver.GPUFeatures{RayQueryHardware: true}); f.RayQuery || f.RayQueryHardware {
+		t.Fatalf("featuresFromDriver with RayQueryHardware alone = %+v, want both false", f)
+	}
+	hwSim := NewSoftwareRendererWithFeatures(8, 8, FormatUndefined, Features{RayQuery: true, RayQueryHardware: true}).Device()
+	if !hwSim.SupportsRayQuery() || !hwSim.SupportsHardwareRayQuery() {
+		t.Fatal("device with RayQuery and RayQueryHardware should report SupportsHardwareRayQuery true")
+	}
+	inconsistent := NewSoftwareRendererWithFeatures(8, 8, FormatUndefined, Features{RayQueryHardware: true}).Device()
+	if inconsistent.SupportsRayQuery() || inconsistent.SupportsHardwareRayQuery() {
+		t.Fatal("device without RayQuery should report SupportsHardwareRayQuery false even if RayQueryHardware is set")
+	}
+
 	// Feature-disabled device reports false and rejects acceleration structure ops with ErrUnsupported.
 	srNoRT := NewSoftwareRendererWithFeatures(8, 8, FormatUndefined, Features{Compute: true, StorageBuffers: true})
 	noRT := srNoRT.Device()
-	if noRT.Features().RayQuery || noRT.SupportsRayQuery() {
-		t.Fatal("device without RayQuery feature should report SupportsRayQuery false")
+	if noRT.Features().RayQuery || noRT.SupportsRayQuery() || noRT.Features().RayQueryHardware || noRT.SupportsHardwareRayQuery() {
+		t.Fatal("device without RayQuery feature should report RayQuery and RayQueryHardware false")
 	}
 	vb, err := noRT.CreateBuffer(nil, BufferDesc{Usage: UsageVertex, Data: accelPackFloat32s(0, 0, 0, 1, 0, 0, 0, 1, 0)})
 	if err != nil {

@@ -403,6 +403,24 @@ func compareRayHits(t *testing.T, name string, got, want []queryHit, ints []uint
 	}
 }
 
+func TestRayQueryHardwareFlag(t *testing.T) {
+	ct, ok := hardwareTarget(t, 1, 1)
+	if !ok {
+		t.Skip("no hardware GPU that runs compute")
+	}
+	caps := ct.dev.Capabilities()
+	t.Logf("host GPU %q (%s): RayQuery=%v RayQueryHardware=%v", caps.Adapter.Description, caps.Adapter.API, caps.Features.RayQuery, caps.Features.RayQueryHardware)
+	if caps.Features.RayQuery != ct.dev.SupportsRayQuery() {
+		t.Fatalf("Features.RayQuery (%v) != SupportsRayQuery() (%v)", caps.Features.RayQuery, ct.dev.SupportsRayQuery())
+	}
+	if caps.Features.RayQueryHardware != ct.dev.SupportsHardwareRayQuery() {
+		t.Fatalf("Features.RayQueryHardware (%v) != SupportsHardwareRayQuery() (%v)", caps.Features.RayQueryHardware, ct.dev.SupportsHardwareRayQuery())
+	}
+	if caps.Features.RayQueryHardware && !caps.Features.RayQuery {
+		t.Fatal("Features.RayQueryHardware is true while Features.RayQuery is false")
+	}
+}
+
 func TestRayQueryUnsupportedDevice(t *testing.T) {
 	ct, ok := hardwareTarget(t, 1, 1)
 	if !ok {
@@ -413,6 +431,9 @@ func TestRayQueryUnsupportedDevice(t *testing.T) {
 	}
 	if ct.dev.Capabilities().Features.RayQuery {
 		t.Fatal("Features.RayQuery is true where SupportsRayQuery is false")
+	}
+	if ct.dev.SupportsHardwareRayQuery() || ct.dev.Capabilities().Features.RayQueryHardware {
+		t.Fatal("RayQueryHardware is true where SupportsRayQuery is false")
 	}
 	_, err := ct.dev.CreateTLAS(nil, gpu.TLASDesc{MaxInstances: 1})
 	if !errors.Is(err, gpu.ErrUnsupported) {

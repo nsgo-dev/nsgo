@@ -491,6 +491,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		RayQuery:               metalSupportsRayQuery(dev),
+		RayQueryHardware:       metalSupportsHardwareRayQuery(dev),
 	}
 	if ev.Features.RayQuery {
 		ev.Limits.MaxBLASGeometries = 1 << 16
@@ -992,6 +993,7 @@ const (
 	mtlPixelFormatDepth32FloatStencil = 260
 
 	mtlGPUFamilyApple2 = 1002
+	mtlGPUFamilyApple9 = 1009
 	mtlGPUFamilyMac2   = 2002
 
 	mtlTextureType2D            = 2

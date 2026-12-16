@@ -1213,3 +1213,25 @@ fn fs_main() -> @location(0) vec4<f32> {
 		t.Fatalf("pixel RGBA = %v, want [%d %d 0 255]", px, wantFlat, wantItems)
 	}
 }
+
+func TestMetalRayQueryHardwareFlag(t *testing.T) {
+	if metalSupportsRayQuery(0) {
+		t.Fatal("metalSupportsRayQuery(0) = true, want false")
+	}
+	if metalSupportsHardwareRayQuery(0) {
+		t.Fatal("metalSupportsHardwareRayQuery(0) = true, want false")
+	}
+	h, err := newGPUHeadless(driver.GPUViewConfig{}, 8, 8, func(*driver.GPUEvent) {})
+	if err != nil {
+		t.Skipf("Metal headless GPU unavailable: %v", err)
+	}
+	defer h.Release()
+	ready := h.Ready()
+	if ready.Kind != driver.GPUEventDeviceReady {
+		t.Fatalf("ready event = %+v, want DeviceReady", ready)
+	}
+	t.Logf("Metal device %q: RayQuery=%v RayQueryHardware=%v", ready.Adapter.Description, ready.Features.RayQuery, ready.Features.RayQueryHardware)
+	if ready.Features.RayQueryHardware && !ready.Features.RayQuery {
+		t.Fatal("Metal reported RayQueryHardware=true without RayQuery=true")
+	}
+}

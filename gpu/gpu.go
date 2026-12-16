@@ -976,6 +976,8 @@ type Features struct {
 	Texture3D bool
 	// RayQuery reports support for acceleration structures (BLAS/TLAS) and ray queries (Device.SupportsRayQuery).
 	RayQuery bool
+	// RayQueryHardware reports that dedicated hardware traces ray queries, rather than shader cores; implies RayQuery (Device.SupportsHardwareRayQuery).
+	RayQueryHardware bool
 }
 
 // AdapterInfo identifies the active GPU adapter where the platform exposes it.
@@ -1046,6 +1048,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		ImportIOSurface:        f.ImportIOSurface,
 		Texture3D:              f.Texture3D,
 		RayQuery:               f.RayQuery,
+		RayQueryHardware:       f.RayQuery && f.RayQueryHardware,
 	}
 }
 

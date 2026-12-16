@@ -70,6 +70,15 @@ func metalSupportsRayQuery(dev objc.ID) bool {
 	return cls != 0 && objc.Send[bool](cls, sel("instancesRespondToSelector:"), sel("setInstanceDescriptorType:"))
 }
 
+// metalSupportsHardwareRayQuery reports whether dev traces ray queries on dedicated ray-tracing hardware: Apple GPUs from Apple9 (A17 Pro, M3) on, gated on metalSupportsRayQuery.
+func metalSupportsHardwareRayQuery(dev objc.ID) bool {
+	if !metalSupportsRayQuery(dev) {
+		return false
+	}
+	return objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) &&
+		objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyApple9))
+}
+
 func (r *gpuRender) accelResourceOp(op *driver.GPUResourceOp) {
 	if r.accels == nil {
 		r.accels = map[driver.GPUID]*gpuAccel{}
