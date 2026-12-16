@@ -253,6 +253,7 @@ const (
 	decorBinding       uint32 = 33
 	decorDescriptorSet uint32 = 34
 	decorOffset        uint32 = 35
+	decorNoContraction uint32 = 42
 )
 
 // SPIR-V compute BuiltIn values.

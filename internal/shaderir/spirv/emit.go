@@ -190,6 +190,15 @@ func (fe *funcEmitter) writeTo(dst *[]uint32, fnTypeID uint32) {
 
 func (fe *funcEmitter) emit(op uint16, operands ...uint32) {
 	emitOp(&fe.bodyInstrs, op, operands...)
+	if fe.b.preciseMath && len(operands) >= 2 {
+		switch op {
+		case opFAdd, opFSub, opFMul, opFDiv,
+			opVectorTimesScalar, opMatrixTimesScalar,
+			opVectorTimesMatrix, opMatrixTimesVector, opMatrixTimesMatrix,
+			opDot:
+			fe.b.addDecorate(operands[1], decorNoContraction)
+		}
+	}
 }
 
 func (fe *funcEmitter) startBlock(labelID uint32) {

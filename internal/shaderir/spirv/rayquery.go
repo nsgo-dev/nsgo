@@ -66,8 +66,104 @@ func (fe *funcEmitter) emitRayQueryInitialize(qArg, asArg, descArg *shaderir.Exp
 	dir := fe.b.allocID()
 	fe.emit(opCompositeExtract, vec3T, dir, descID, 5)
 
+	// Vulkan / SPV_KHR_ray_query forbids combining mutually exclusive opacity
+	// flags (OpaqueKHR=0x01, NoOpaqueKHR=0x02, CullOpaqueKHR=0x40,
+	// CullNoOpaqueKHR=0x80) or both face-cull flags (0x10 | 0x20). Sanitize
+	// them branchlessly to match NSGo's software BVH and Metal semantics
+	// (internal/shaderir/msl/rayquery.go) while staying VUID-compliant.
+	flags, cullMask = fe.sanitizeRayFlags(flags, cullMask)
+
 	fe.emit(opRayQueryInitializeKHR, qPtr, asID, flags, cullMask, origin, tMin, dir, tMax)
 	return nil
+}
+
+func (fe *funcEmitter) sanitizeRayFlags(flags, cullMask uint32) (uint32, uint32) {
+	u32T := fe.b.uintType()
+	boolT := fe.b.boolType()
+	zero := fe.b.constU32(0)
+
+	hasBit := func(val, mask uint32) uint32 {
+		andID := fe.b.allocID()
+		fe.emit(opBitwiseAnd, u32T, andID, val, fe.b.constU32(mask))
+		neqID := fe.b.allocID()
+		fe.emit(opINotEqual, boolT, neqID, andID, zero)
+		return neqID
+	}
+
+	hasForceOpaque := hasBit(flags, 0x01)
+	hasForceNoOpaque := hasBit(flags, 0x02)
+	hasCullOpaque := hasBit(flags, 0x40)
+	hasCullNoOpaque := hasBit(flags, 0x80)
+	hasCullBack := hasBit(flags, 0x10)
+	hasCullFront := hasBit(flags, 0x20)
+
+	// Zero cullMask when contradictory opacity or face-cull combinations cull all triangles:
+	// - ForceOpaque + CullOpaque
+	// - !ForceOpaque + ForceNoOpaque + CullNoOpaque
+	// - !ForceOpaque + !ForceNoOpaque + CullOpaque + CullNoOpaque
+	// - CullBack + CullFront
+	notForceOpaque := fe.b.allocID()
+	fe.emit(opLogicalNot, boolT, notForceOpaque, hasForceOpaque)
+	notForceNoOpaque := fe.b.allocID()
+	fe.emit(opLogicalNot, boolT, notForceNoOpaque, hasForceNoOpaque)
+
+	cull1 := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, cull1, hasForceOpaque, hasCullOpaque)
+
+	noOpAndCullNoOp := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, noOpAndCullNoOp, hasForceNoOpaque, hasCullNoOpaque)
+	cull2 := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, cull2, notForceOpaque, noOpAndCullNoOp)
+
+	neitherForce := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, neitherForce, notForceOpaque, notForceNoOpaque)
+	bothCullOp := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, bothCullOp, hasCullOpaque, hasCullNoOpaque)
+	cull3 := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, cull3, neitherForce, bothCullOp)
+
+	cull4 := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, cull4, hasCullBack, hasCullFront)
+
+	or12 := fe.b.allocID()
+	fe.emit(opLogicalOr, boolT, or12, cull1, cull2)
+	or34 := fe.b.allocID()
+	fe.emit(opLogicalOr, boolT, or34, cull3, cull4)
+	cullAll := fe.b.allocID()
+	fe.emit(opLogicalOr, boolT, cullAll, or12, or34)
+
+	outMask := fe.b.allocID()
+	fe.emit(opSelect, u32T, outMask, cullAll, zero, cullMask)
+
+	// Strip lower-precedence conflicting bits from flags so at most one of
+	// {0x01, 0x02, 0x40, 0x80} and at most one of {0x10, 0x20} remains set.
+	// If ForceOpaque (0x01): clear 0x02|0x40|0x80 (0xC2).
+	cleared1 := fe.b.allocID()
+	fe.emit(opBitwiseAnd, u32T, cleared1, flags, fe.b.constU32(^uint32(0xC2)))
+	f1 := fe.b.allocID()
+	fe.emit(opSelect, u32T, f1, hasForceOpaque, cleared1, flags)
+
+	// Else if ForceNoOpaque (0x02): clear 0x40|0x80 (0xC0).
+	cleared2 := fe.b.allocID()
+	fe.emit(opBitwiseAnd, u32T, cleared2, f1, fe.b.constU32(^uint32(0xC0)))
+	useClear2 := fe.b.allocID()
+	fe.emit(opLogicalAnd, boolT, useClear2, notForceOpaque, hasForceNoOpaque)
+	f2 := fe.b.allocID()
+	fe.emit(opSelect, u32T, f2, useClear2, cleared2, f1)
+
+	// Else if CullOpaque && CullNoOpaque: clear 0x80.
+	cleared3 := fe.b.allocID()
+	fe.emit(opBitwiseAnd, u32T, cleared3, f2, fe.b.constU32(^uint32(0x80)))
+	f3 := fe.b.allocID()
+	fe.emit(opSelect, u32T, f3, cull3, cleared3, f2)
+
+	// If CullBack && CullFront: clear 0x20.
+	cleared4 := fe.b.allocID()
+	fe.emit(opBitwiseAnd, u32T, cleared4, f3, fe.b.constU32(^uint32(0x20)))
+	outFlags := fe.b.allocID()
+	fe.emit(opSelect, u32T, outFlags, cull4, cleared4, f3)
+
+	return outFlags, outMask
 }
 
 func (fe *funcEmitter) emitRayQueryProceed(qArg *shaderir.Expr) (uint32, error) {

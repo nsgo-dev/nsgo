@@ -38,8 +38,22 @@ func (m ComputeModule) Bytes() []byte {
 	return out
 }
 
+// CompileOptions configures SPIR-V compute code generation.
+type CompileOptions struct {
+	// PreciseMath annotates floating-point arithmetic instructions with
+	// NoContraction so drivers do not fuse separate multiply/add/sub operations
+	// into contracted FMA instructions.
+	PreciseMath bool
+}
+
 // CompileCompute emits a SPIR-V 1.4 compute shader module from p.
 func CompileCompute(p *shaderir.Program) (ComputeModule, error) {
+	return CompileComputeWithOptions(p, CompileOptions{})
+}
+
+// CompileComputeWithOptions emits a SPIR-V 1.4 compute shader module from p
+// with the given options.
+func CompileComputeWithOptions(p *shaderir.Program, opts CompileOptions) (ComputeModule, error) {
 	if p == nil {
 		return ComputeModule{}, fmt.Errorf("spirv: nil program")
 	}
@@ -63,6 +77,7 @@ func CompileCompute(p *shaderir.Program) (ComputeModule, error) {
 	}
 
 	b := newBuilder(p)
+	b.preciseMath = opts.PreciseMath
 	if err := b.compileCompute(entry, ws); err != nil {
 		return ComputeModule{}, err
 	}
@@ -90,6 +105,7 @@ type bindingVar struct {
 type builder struct {
 	p            *shaderir.Program
 	usesRayQuery bool
+	preciseMath  bool
 	nextID       uint32
 	glslExtID    uint32
 

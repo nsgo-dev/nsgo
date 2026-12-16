@@ -799,3 +799,48 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `
 	compileWGSLCompute(t, src)
 }
+
+func TestComputePreciseMathNoContraction(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<storage, read> inBuf: array<f32>;
+@group(0) @binding(1) var<storage, read_write> outBuf: array<f32>;
+
+@compute @workgroup_size(1)
+fn fma_check(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let a = inBuf[0];
+	let b = inBuf[1];
+	let c = inBuf[2];
+	outBuf[gid.x] = a * b - c;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	fastMod, err := CompileComputeWithOptions(prog.IR, CompileOptions{PreciseMath: false})
+	if err != nil {
+		t.Fatalf("CompileComputeWithOptions(fast): %v", err)
+	}
+	preciseMod, err := CompileComputeWithOptions(prog.IR, CompileOptions{PreciseMath: true})
+	if err != nil {
+		t.Fatalf("CompileComputeWithOptions(precise): %v", err)
+	}
+	fastParsed := validateSPIRV(t, fastMod.Words)
+	preciseParsed := validateSPIRV(t, preciseMod.Words)
+
+	countNoContraction := func(p *parsedSPIRV) int {
+		n := 0
+		for _, ins := range p.insts {
+			if ins.op == opDecorate && len(ins.operands) >= 2 && ins.operands[1] == decorNoContraction {
+				n++
+			}
+		}
+		return n
+	}
+	if got := countNoContraction(fastParsed); got != 0 {
+		t.Errorf("fast mode emitted %d NoContraction decorations, want 0", got)
+	}
+	if got := countNoContraction(preciseParsed); got < 2 {
+		t.Errorf("precise mode emitted %d NoContraction decorations, want >= 2 (FMul and FSub)", got)
+	}
+}
