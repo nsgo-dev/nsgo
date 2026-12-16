@@ -33,14 +33,166 @@ const (
 )
 
 type compileContext struct {
-	structNames      map[string]string
-	structTypes      []shaderir.Type
-	arrayReturnNames map[string]string
-	arrayReturnTypes []shaderir.Type
-	curFunc          *shaderir.Func
+	structNames          map[string]string
+	structTypes          []shaderir.Type
+	arrayReturnNames     map[string]string
+	arrayReturnTypes     []shaderir.Type
+	flatPrivReadHelpers  map[string]string
+	flatPrivWriteHelpers map[string]string
+	flatPrivFuncs        []string
+	curFunc              *shaderir.Func
 
 	// library is set for a fragment library (Fragment), drawn only with front faces.
 	library bool
+}
+
+func (c *compileContext) privateDecls(p *shaderir.Program) []string {
+	var lines []string
+	for i, t := range p.Privates {
+		var leaves []flatPrivLeaf
+		collectFlatPrivLeaves(fmt.Sprintf("P%d", i), t, &leaves)
+		for _, leaf := range leaves {
+			lines = append(lines, fmt.Sprintf("static %s;", c.varDecl(p, &leaf.typ, leaf.name)))
+		}
+	}
+	return lines
+}
+
+func (c *compileContext) flatPrivReadHelper(p *shaderir.Program, ref flatPrivRef) string {
+	if name, ok := c.flatPrivReadHelpers[ref.prefix]; ok {
+		return name
+	}
+	if c.flatPrivReadHelpers == nil {
+		c.flatPrivReadHelpers = map[string]string{}
+	}
+	name := "__read_" + ref.prefix
+	c.flatPrivReadHelpers[ref.prefix] = name
+	typ := c.structName(p, &ref.typ)
+	lines := []string{
+		fmt.Sprintf("%s %s() {", typ, name),
+		fmt.Sprintf("\t%s r = (%s)0;", typ, typ),
+	}
+	for i, field := range ref.typ.Sub {
+		childPrefix := fmt.Sprintf("%s_M%d", ref.prefix, i)
+		if structContainsArray(field) {
+			childFn := c.flatPrivReadHelper(p, flatPrivRef{prefix: childPrefix, typ: field, virtual: true})
+			lines = append(lines, fmt.Sprintf("\tr.M%d = %s();", i, childFn))
+		} else {
+			lines = append(lines, fmt.Sprintf("\tr.M%d = %s;", i, childPrefix))
+		}
+	}
+	lines = append(lines, "\treturn r;", "}", "")
+	c.flatPrivFuncs = append(c.flatPrivFuncs, lines...)
+	return name
+}
+
+func (c *compileContext) flatPrivWriteHelper(p *shaderir.Program, ref flatPrivRef) string {
+	if name, ok := c.flatPrivWriteHelpers[ref.prefix]; ok {
+		return name
+	}
+	if c.flatPrivWriteHelpers == nil {
+		c.flatPrivWriteHelpers = map[string]string{}
+	}
+	name := "__write_" + ref.prefix
+	c.flatPrivWriteHelpers[ref.prefix] = name
+	typ := c.structName(p, &ref.typ)
+	lines := []string{fmt.Sprintf("void %s(%s v) {", name, typ)}
+	for i, field := range ref.typ.Sub {
+		childPrefix := fmt.Sprintf("%s_M%d", ref.prefix, i)
+		if structContainsArray(field) {
+			childFn := c.flatPrivWriteHelper(p, flatPrivRef{prefix: childPrefix, typ: field, virtual: true})
+			lines = append(lines, fmt.Sprintf("\t%s(v.M%d);", childFn, i))
+		} else {
+			lines = append(lines, fmt.Sprintf("\t%s = v.M%d;", childPrefix, i))
+		}
+	}
+	lines = append(lines, "}", "")
+	c.flatPrivFuncs = append(c.flatPrivFuncs, lines...)
+	return name
+}
+
+func (c *compileContext) flatPrivHelperDecls() string {
+	return strings.Join(c.flatPrivFuncs, "\n")
+}
+
+func funcByIndex(p *shaderir.Program, index int) *shaderir.Func {
+	for i := range p.Funcs {
+		if p.Funcs[i].Index == index {
+			return &p.Funcs[i]
+		}
+	}
+	return nil
+}
+
+func (c *compileContext) emitFlatPrivPtrCall(p *shaderir.Program, idt string, lhsExpr *shaderir.Expr, call shaderir.Expr, expr func(*shaderir.Expr) string) ([]string, bool) {
+	if call.Type != shaderir.Call || len(call.Exprs) < 2 || call.Exprs[0].Type != shaderir.FunctionExpr {
+		return nil, false
+	}
+	fn := funcByIndex(p, call.Exprs[0].Index)
+	if fn == nil {
+		return nil, false
+	}
+	type flatArg struct {
+		argIdx int
+		tmp    string
+		ref    flatPrivRef
+	}
+	var fArgs []flatArg
+	for i, a := range call.Exprs[1:] {
+		if i >= len(fn.InParams) || !fn.InParams[i].IsPtr() {
+			continue
+		}
+		if ref, ok := resolveFlatPriv(p, a); ok && ref.virtual {
+			fArgs = append(fArgs, flatArg{
+				argIdx: i,
+				tmp:    fmt.Sprintf("__ptr%d", i),
+				ref:    ref,
+			})
+		}
+	}
+	if len(fArgs) == 0 {
+		return nil, false
+	}
+	overrides := map[int]string{}
+	lines := []string{idt + "{"}
+	for _, fa := range fArgs {
+		lines = append(lines, fmt.Sprintf("%s\t%s = %s();", idt, c.varDecl(p, &fa.ref.typ, fa.tmp), c.flatPrivReadHelper(p, fa.ref)))
+		overrides[fa.argIdx] = fa.tmp
+	}
+	args := make([]string, len(call.Exprs)-1)
+	for i := range call.Exprs[1:] {
+		if tmp, ok := overrides[i]; ok {
+			args[i] = tmp
+		} else {
+			args[i] = expr(&call.Exprs[1+i])
+		}
+	}
+	callStr := fmt.Sprintf("F%d(%s)", fn.Index, strings.Join(args, ", "))
+	var retExpr string
+	if lhsExpr != nil {
+		if fn.Return.Main == shaderir.Array {
+			retName := c.arrayReturnStruct(p, &fn.Return)
+			lines = append(lines, fmt.Sprintf("%s\t%s __ret = %s;", idt, retName, callStr))
+			retExpr = "(__ret).v"
+		} else {
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", idt, c.varDecl(p, &fn.Return, "__ret"), callStr))
+			retExpr = "__ret"
+		}
+	} else {
+		lines = append(lines, fmt.Sprintf("%s\t%s;", idt, callStr))
+	}
+	for _, fa := range fArgs {
+		lines = append(lines, fmt.Sprintf("%s\t%s(%s);", idt, c.flatPrivWriteHelper(p, fa.ref), fa.tmp))
+	}
+	if lhsExpr != nil {
+		if ref, ok := resolveFlatPriv(p, *lhsExpr); ok && ref.virtual {
+			lines = append(lines, fmt.Sprintf("%s\t%s(%s);", idt, c.flatPrivWriteHelper(p, ref), retExpr))
+		} else {
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", idt, expr(lhsExpr), retExpr))
+		}
+	}
+	lines = append(lines, idt+"}")
+	return lines, true
 }
 
 func (c *compileContext) arrayReturnStruct(p *shaderir.Program, t *shaderir.Type) string {
@@ -229,9 +381,8 @@ func Compile(p *shaderir.Program) (vertexShader, pixelShader, vertexPrelude, pix
 
 		if len(p.Privates) > 0 {
 			lines = append(lines, "")
-			for i, t := range p.Privates {
-				lines = append(lines, fmt.Sprintf("static %s;", c.varDecl(p, &t, fmt.Sprintf("P%d", i))))
-			}
+			lines = append(lines, c.privateDecls(p)...)
+			lines = append(lines, "", "{{.FlatPrivHelpers}}")
 		}
 		return lines
 	}
@@ -327,8 +478,10 @@ func Compile(p *shaderir.Program) (vertexShader, pixelShader, vertexPrelude, pix
 	// Struct types are determined after converting the program.
 	shaders := []string{vertexShader, pixelShader}
 	st := c.structDecls(p)
+	fp := c.flatPrivHelperDecls()
 	for i, shader := range shaders {
 		shader = strings.ReplaceAll(shader, "{{.Structs}}", st)
+		shader = strings.ReplaceAll(shader, "{{.FlatPrivHelpers}}", fp)
 
 		nls := regexp.MustCompile(`\n\n+`)
 		shader = nls.ReplaceAllString(shader, "\n\n")
@@ -576,6 +729,12 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 
 	var expr func(e *shaderir.Expr) string
 	expr = func(e *shaderir.Expr) string {
+		if ref, ok := resolveFlatPriv(p, *e); ok {
+			if ref.virtual {
+				return c.flatPrivReadHelper(p, ref) + "()"
+			}
+			return ref.prefix
+		}
 		switch e.Type {
 		case shaderir.NumberExpr:
 			return numberLiteral(e.Const, e.Unsigned)
@@ -694,6 +853,10 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 	for _, s := range block.Stmts {
 		switch s.Type {
 		case shaderir.ExprStmt:
+			if ptrLines, ok := c.emitFlatPrivPtrCall(p, idt, nil, s.Exprs[0], expr); ok {
+				lines = append(lines, ptrLines...)
+				continue
+			}
 			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) > 0 && s.Exprs[0].Exprs[0].Type == shaderir.FunctionExpr {
 				var args []string
 				for i := range s.Exprs[0].Exprs[1:] {
@@ -710,6 +873,22 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 		case shaderir.Assign:
 			lhs := s.Exprs[0]
 			rhs := s.Exprs[1]
+			if ptrLines, ok := c.emitFlatPrivPtrCall(p, idt, &lhs, rhs, expr); ok {
+				lines = append(lines, ptrLines...)
+				continue
+			}
+			if ref, ok := resolveFlatPriv(p, lhs); ok {
+				if ref.virtual {
+					lines = append(lines, fmt.Sprintf("%s%s(%s);", idt, c.flatPrivWriteHelper(p, ref), expr(&rhs)))
+					continue
+				}
+				if !exprContainsCall(&rhs) && ref.typ.Main == shaderir.Array && (len(ref.typ.Sub) == 0 || ref.typ.Sub[0].Main != shaderir.Array) {
+					for i := range ref.typ.Length {
+						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, ref.prefix, i, expr(&rhs)))
+					}
+					continue
+				}
+			}
 			if !exprContainsCall(&rhs) {
 				if lhs.Type == shaderir.LocalVariable {
 					if t := p.LocalVariableType(topBlock, block, lhs.Index).Deref(); t.Main == shaderir.Array && (len(t.Sub) == 0 || t.Sub[0].Main != shaderir.Array) {

@@ -1209,3 +1209,234 @@ fn shade(uv: vec2f) -> vec4f {
 		}
 	})
 }
+
+// TestD3DCompilesPrivateStructArrayInLoop verifies that FXC compiles compute,
+// fragment, and view shaders that dynamically index arrays inside var<private>
+// structs in loops without failing with X3511 (#4735).
+func TestD3DCompilesPrivateStructArrayInLoop(t *testing.T) {
+	if err := d3dCompile.Find(); err != nil {
+		t.Skip(err)
+	}
+
+	t.Run("issue4735_repro", func(t *testing.T) {
+		const src = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	stk.n = 0u;
+	for (var i = 0u; i < u32(input[0]); i++) {
+		push(input[i + 1u]);
+	}
+	var s = 0;
+	for (var i = 0u; i < stk.n; i++) {
+		s += stk.items[i];
+	}
+	output[id.x] = s;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.ComputeSource, out.ComputeEntry, "cs_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("compute: %s\n%s", diag, out.ComputeSource)
+		}
+	})
+
+	t.Run("nested_structs_multiple_arrays_copy_and_ptr", func(t *testing.T) {
+		const src = `
+struct Meta {
+	tag: u32,
+	weight: f32,
+}
+
+struct Stack {
+	items: array<i32, 4>,
+	weights: array<f32, 4>,
+	n: u32,
+}
+
+struct State {
+	meta: Meta,
+	stack: Stack,
+	basis: mat2x3<f32>,
+	extra: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> st: State;
+var<private> backup: State;
+
+fn push_pair(v: i32, w: f32) {
+	if (st.stack.n < 4u) {
+		st.stack.items[st.stack.n] = v;
+		st.stack.weights[st.stack.n] = w;
+		st.stack.n++;
+	}
+}
+
+fn sum_state(v: State) -> i32 {
+	var acc = i32(v.meta.tag + v.extra) + i32(v.basis[0].x);
+	for (var i = 0u; i < v.stack.n; i++) {
+		acc += v.stack.items[i] + i32(v.stack.weights[i]);
+	}
+	return acc;
+}
+
+fn reset_state(p: ptr<private, State>) -> u32 {
+	p.extra = 3u;
+	p.stack.items[0] = 7;
+	p.stack.n = 1u;
+	return p.extra;
+}
+
+fn write_arr(a: ptr<private, array<i32, 4>>, idx: u32, v: i32) {
+	(*a)[idx] = v;
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	var total = 0;
+	for (var pass = 0u; pass < u32(input[0]); pass++) {
+		st = State();
+		st.meta = Meta(pass, 1.0);
+		st.basis[0] = vec3<f32>(1.0, 2.0, 3.0);
+		for (var i = 0u; i < u32(input[1]); i++) {
+			push_pair(input[i + 2u], f32(i));
+			write_arr(&st.stack.items, i & 3u, input[i + 2u]);
+		}
+		backup = st;
+		let r = reset_state(&backup);
+		total += sum_state(st) + sum_state(backup) + i32(r);
+	}
+	output[id.x] = total;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.ComputeSource, out.ComputeEntry, "cs_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("compute: %s\n%s", diag, out.ComputeSource)
+		}
+	})
+
+	t.Run("fragment_and_view_shader", func(t *testing.T) {
+		const pipeSrc = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+@group(0) @binding(0) var<uniform> limit: vec4<f32>;
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	stk.n = 0u;
+	let count = u32(limit.x + pos.x);
+	for (var i = 0u; i < count; i++) {
+		push(i32(i));
+	}
+	var s = 0;
+	for (var i = 0u; i < stk.n; i++) {
+		s += stk.items[i];
+	}
+	return vec4<f32>(f32(s), 0.0, 0.0, 1.0);
+}
+`
+		prog, err := wgsl.CompilePipeline(pipeSrc)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		if _, diag := d3dCompileHLSLRaw(out.PixelSource, out.PixelEntry, "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("pixel: %s\n%s", diag, out.PixelSource)
+		}
+
+		const viewSrc = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+fn tweak(s: ptr<private, Stack>) -> i32 {
+	s.items[0] = s.items[0] + 1;
+	return s.items[0];
+}
+
+fn shade(uv: vec2f) -> vec4f {
+	stk.n = 0u;
+	let count = u32(uv.x * 6.0);
+	for (var i = 0u; i < count; i++) {
+		push(i32(i) + 1);
+	}
+	let first = tweak(&stk);
+	let snap = stk;
+	var acc = first + snap.items[0];
+	for (var i = 0u; i < stk.n; i++) {
+		acc += stk.items[i];
+	}
+	return vec4f(f32(acc), uv.y, 0.0, 1.0);
+}
+`
+		vprog, err := wgsl.Compile(viewSrc)
+		if err != nil {
+			t.Fatalf("wgsl.Compile: %v", err)
+		}
+		_, ps, _, _ := hlsl.Compile(vprog.IR)
+		if _, diag := d3dCompileHLSLRaw(ps, "PSMain", "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("view PSMain: %s\n%s", diag, ps)
+		}
+		frag := hlsl.Fragment(vprog.IR, "ViewFrag", 0, 0) + "\nfloat4 Main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET { return ViewFrag(pos, uv); }\n"
+		if _, diag := d3dCompileHLSLRaw(frag, "Main", "ps_5_0", d3dCompileFlagsDefault); diag != "" {
+			t.Errorf("view Fragment: %s\n%s", diag, frag)
+		}
+	})
+}

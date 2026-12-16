@@ -39,10 +39,8 @@ func Fragment(p *shaderir.Program, name string, cbuffer, texture int) string {
 	for i := 0; i < lib.TextureCount; i++ {
 		lines = append(lines, fmt.Sprintf("Texture2D T%d : register(t%d);", i, texture+i))
 	}
-	for i, t := range lib.Privates {
-		lines = append(lines, fmt.Sprintf("static %s;", c.varDecl(lib, &t, fmt.Sprintf("P%d", i))))
-	}
-	lines = append(lines, "")
+	lines = append(lines, c.privateDecls(lib)...)
+	lines = append(lines, "", "{{.FlatPrivHelpers}}", "")
 	for _, f := range funcs {
 		lines = append(lines, c.function(lib, f, true)...)
 	}
@@ -66,6 +64,7 @@ func Fragment(p *shaderir.Program, name string, cbuffer, texture int) string {
 
 	ls := strings.Join(lines, "\n")
 	ls = strings.ReplaceAll(ls, "{{.Structs}}", c.structDecls(lib))
+	ls = strings.ReplaceAll(ls, "{{.FlatPrivHelpers}}", c.flatPrivHelperDecls())
 	ls = regexp.MustCompile(`\n\n+`).ReplaceAllString(ls, "\n\n")
 	return strings.TrimSpace(ls) + "\n"
 }

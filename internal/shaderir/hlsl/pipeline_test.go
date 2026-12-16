@@ -521,6 +521,7 @@ func TestCompilePipelineHLSLReservedEntryPoints(t *testing.T) {
 		{"StageOut", "nsgo_entry_StageOut"},
 		{"B0", "nsgo_entry_B0"},
 		{"CB0", "nsgo_entry_CB0"},
+		{"P0_M0", "nsgo_entry_P0_M0"},
 		{"_main", "nsgo_entry_main"},
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
@@ -833,6 +834,249 @@ fn shade(uv: vec2f) -> vec4f {
 		frag := hlsl.Fragment(vProg.IR, "Shade", 0, 0)
 		if !strings.Contains(frag, "\treturn (float)0;\n}") || !strings.Contains(frag, "\treturn (float4)0;\n}") {
 			t.Errorf("hlsl.Fragment missing fallback returns:\n%s", frag)
+		}
+	})
+}
+
+func TestHLSLFlattenPrivateStructWithArrays(t *testing.T) {
+	t.Run("issue4735_repro", func(t *testing.T) {
+		const src = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	stk.n = 0u;
+	for (var i = 0u; i < u32(input[0]); i++) {
+		push(input[i + 1u]);
+	}
+	var s = 0;
+	for (var i = 0u; i < stk.n; i++) {
+		s += stk.items[i];
+	}
+	output[id.x] = s;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"static A0 P0_M0;",
+			"static uint P0_M1;",
+			"void __write_P0(S1 v)",
+			"P0_M0 = v.M0;",
+			"P0_M1 = v.M1;",
+			"(P0_M0)[min(P0_M1, 7u)] = l0;",
+			"P0_M1 = (P0_M1 + 1u);",
+		} {
+			if !strings.Contains(out.ComputeSource, want) {
+				t.Errorf("HLSL CS missing %q:\n%s", want, out.ComputeSource)
+			}
+		}
+		for _, forbid := range []string{"static S1 P0;", "(P0).M0", "(P0).M1"} {
+			if strings.Contains(out.ComputeSource, forbid) {
+				t.Errorf("HLSL CS should not contain unflattened %q:\n%s", forbid, out.ComputeSource)
+			}
+		}
+	})
+
+	t.Run("nested_structs_multiple_arrays_copy_pass_return_and_ptr", func(t *testing.T) {
+		const src = `
+struct Meta {
+	tag: u32,
+	weight: f32,
+}
+
+struct Stack {
+	items: array<i32, 4>,
+	weights: array<f32, 4>,
+	n: u32,
+}
+
+struct State {
+	meta: Meta,
+	stack: Stack,
+	extra: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> st: State;
+var<private> backup: State;
+var<private> plain: Meta;
+
+fn make_stack(seed: i32) -> Stack {
+	var s: Stack;
+	s.items[0] = seed;
+	s.weights[0] = 1.0;
+	s.n = 1u;
+	return s;
+}
+
+fn sum_state(v: State) -> i32 {
+	var acc = i32(v.meta.tag + v.extra);
+	for (var i = 0u; i < v.stack.n; i++) {
+		acc += v.stack.items[i] + i32(v.stack.weights[i]);
+	}
+	return acc;
+}
+
+fn clone_state() -> State {
+	return st;
+}
+
+fn reset_state(p: ptr<private, State>) -> u32 {
+	p.extra = 3u;
+	p.stack.items[0] = 7;
+	p.stack.n = 1u;
+	return p.extra;
+}
+
+fn bump_first(a: ptr<private, array<i32, 4>>) {
+	(*a)[0] = (*a)[0] + 1;
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	plain = Meta(2u, 0.5);
+	st.meta = plain;
+	st.stack = make_stack(input[0]);
+	for (var i = 1u; i < u32(input[1]); i++) {
+		if (st.stack.n < 4u) {
+			st.stack.items[st.stack.n] = input[i + 1u];
+			st.stack.weights[st.stack.n] = f32(i);
+			st.stack.n++;
+		}
+	}
+	backup = st;
+	let snap = clone_state();
+	let r = reset_state(&backup);
+	bump_first(&st.stack.items);
+	output[id.x] = sum_state(snap) + sum_state(st) + sum_state(backup) + i32(r);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"static S0 P0_M0;",
+			"static A1 P0_M1_M0;",
+			"static A2 P0_M1_M1;",
+			"static uint P0_M1_M2;",
+			"static uint P0_M2;",
+			"static S0 P2;",
+			"__read_P0_M1()",
+			"__read_P0()",
+			"__write_P0_M1(",
+			"__write_P0(",
+			"__read_P1()",
+			"__write_P1(",
+			"(P0_M1_M0)[min(P0_M1_M2, 3u)] =",
+			"__ptr0 = __read_P1();",
+			"__write_P1(__ptr0);",
+			"(P0_M1_M0);",
+		} {
+			if !strings.Contains(out.ComputeSource, want) {
+				t.Errorf("HLSL CS missing %q:\n%s", want, out.ComputeSource)
+			}
+		}
+		// Nested helpers must precede parent helpers.
+		if iChild, iParent := strings.Index(out.ComputeSource, "__read_P0_M1() {"), strings.Index(out.ComputeSource, "__read_P0() {"); iChild < 0 || iParent < 0 || iChild >= iParent {
+			t.Errorf("__read_P0_M1 must precede __read_P0:\n%s", out.ComputeSource)
+		}
+		if iChild, iParent := strings.Index(out.ComputeSource, "void __write_P0_M1("), strings.Index(out.ComputeSource, "void __write_P0("); iChild < 0 || iParent < 0 || iChild >= iParent {
+			t.Errorf("__write_P0_M1 must precede __write_P0:\n%s", out.ComputeSource)
+		}
+		// Plain struct without arrays must stay unflattened.
+		if strings.Contains(out.ComputeSource, "P2_M0") {
+			t.Errorf("plain struct P2 without arrays should not be flattened:\n%s", out.ComputeSource)
+		}
+	})
+
+	t.Run("view_shader_compile_and_fragment", func(t *testing.T) {
+		const viewSrc = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+fn tweak(s: ptr<private, Stack>) -> i32 {
+	s.items[0] = s.items[0] + 1;
+	return s.items[0];
+}
+
+fn shade(uv: vec2f) -> vec4f {
+	stk.n = 0u;
+	let count = u32(uv.x * 6.0);
+	for (var i = 0u; i < count; i++) {
+		push(i32(i) + 1);
+	}
+	let first = tweak(&stk);
+	let snap = stk;
+	var acc = first + snap.items[0];
+	for (var i = 0u; i < stk.n; i++) {
+		acc += stk.items[i];
+	}
+	return vec4f(f32(acc), uv.y, 0.0, 1.0);
+}
+`
+		vProg, err := wgsl.Compile(viewSrc)
+		if err != nil {
+			t.Fatalf("wgsl.Compile: %v", err)
+		}
+		_, ps, _, _ := hlsl.Compile(vProg.IR)
+		frag := hlsl.Fragment(vProg.IR, "Shade", 0, 0)
+		for name, out := range map[string]string{"hlsl.Compile": ps, "hlsl.Fragment": frag} {
+			for _, want := range []string{
+				"static int P0_M0[8];",
+				"static uint P0_M1;",
+				"__read_P0()",
+				"void __write_P0(",
+				"(P0_M0)[min(P0_M1, 7u)] = l0;",
+				"__ptr0 = __read_P0();",
+				"__write_P0(__ptr0);",
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%s missing %q:\n%s", name, want, out)
+				}
+			}
+			if strings.Contains(out, "static S0 P0;") {
+				t.Errorf("%s should not emit unflattened static S0 P0:\n%s", name, out)
+			}
 		}
 	})
 }

@@ -91,13 +91,36 @@ func isSafeHLSLAsciiIdent(name string) bool {
 }
 
 // isHLSLGeneratedTopLevel matches the file-scope struct/typedef/buffer/helper/
-// global identifiers emitted by pipeWriter (S#, A#, F#, B#, CB#, P#, W#).
+// global identifiers emitted by pipeWriter (S#, A#, F#, B#, CB#, P#, P#_M#, W#).
 func isHLSLGeneratedTopLevel(name string) bool {
+	if len(name) >= 2 && name[0] == 'P' {
+		i := 1
+		for i < len(name) && name[i] >= '0' && name[i] <= '9' {
+			i++
+		}
+		if i == 1 {
+			return false
+		}
+		for i < len(name) {
+			if i+2 >= len(name) || name[i] != '_' || name[i+1] != 'M' {
+				return false
+			}
+			i += 2
+			start := i
+			for i < len(name) && name[i] >= '0' && name[i] <= '9' {
+				i++
+			}
+			if i == start {
+				return false
+			}
+		}
+		return true
+	}
 	rest := ""
 	switch {
 	case strings.HasPrefix(name, "CB"):
 		rest = name[2:]
-	case len(name) >= 2 && (name[0] == 'S' || name[0] == 'A' || name[0] == 'F' || name[0] == 'B' || name[0] == 'P' || name[0] == 'W'):
+	case len(name) >= 2 && (name[0] == 'S' || name[0] == 'A' || name[0] == 'F' || name[0] == 'B' || name[0] == 'W'):
 		rest = name[1:]
 	default:
 		return false

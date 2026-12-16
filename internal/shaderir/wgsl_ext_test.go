@@ -128,7 +128,7 @@ func TestPrivatesAndStructsCodegen(t *testing.T) {
 		if iS0 < 0 || iS1 < 0 || iS0 >= iS1 {
 			t.Errorf("%s: dependency struct S0 must be declared before S1:\n%s", name, out)
 		}
-		for _, want := range []string{"static float P0;", "static S1 P1;", "static S0 P2[2];", "S0 l1 = (S0)0;", "P0 = ((l0).M1).M0;"} {
+		for _, want := range []string{"static float P0;", "static float2 P1_M0;", "static float P1_M1_M0;", "static float P1_M1_M1[2];", "S1 __read_P1()", "F0(__read_P1())", "static S0 P2[2];", "S0 l1 = (S0)0;", "P0 = ((l0).M1).M0;"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s missing %q:\n%s", name, want, out)
 			}

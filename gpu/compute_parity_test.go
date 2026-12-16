@@ -587,6 +587,222 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 	})
 }
 
+// TestComputePrivateStructArrayInLoop verifies the issue #4735 reproducer: an
+// array inside a var<private> struct, written with a dynamic index inside a
+// loop (and nested structs with whole-struct copy/read/pointer calls), compiles
+// and produces identical results across software and hardware compute backends
+// (including FXC on Direct3D 11).
+func TestComputePrivateStructArrayInLoop(t *testing.T) {
+	t.Run("issue4735_repro", func(t *testing.T) {
+		const src = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	stk.n = 0u;
+	for (var i = 0u; i < u32(input[0]); i++) {
+		push(input[i + 1u]);
+	}
+	var s = 0;
+	for (var i = 0u; i < stk.n; i++) {
+		s += stk.items[i];
+	}
+	output[id.x] = s;
+}
+`
+		mod, err := gpu.CompileWGSL(src)
+		if err != nil {
+			t.Fatalf("gpu.CompileWGSL: %v", err)
+		}
+		// Push 10 elements; the stack holds at most 8 (indices 1..8 -> sum 36).
+		input := []uint32{10, 1, 2, 3, 4, 5, 6, 7, 8, 99, 100}
+		want := []uint32{36, 36, 36}
+
+		forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+			dev := ct.dev
+			inBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage,
+				Data:  packUint32s(input...),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer input: %v", err)
+			}
+			outBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage | gpu.UsageCopySrc | gpu.UsageCopyDst,
+				Size:  uint64(len(want) * 4),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer output: %v", err)
+			}
+			layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+				{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeReadOnlyStorageBuffer},
+				{Binding: 1, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroupLayout: %v", err)
+			}
+			group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+				{Binding: 0, Buffer: inBuf},
+				{Binding: 1, Buffer: outBuf},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroup: %v", err)
+			}
+			pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+				Compute: gpu.ShaderStage{Module: mod, EntryPoint: "run"},
+				Layouts: []*gpu.BindGroupLayout{layout},
+			})
+			if err != nil {
+				t.Fatalf("CreateComputePipeline: %v", err)
+			}
+			enc := dev.BeginEncoder()
+			pass := enc.BeginComputePass()
+			pass.SetPipeline(pipe)
+			pass.SetBindGroup(0, group)
+			if err := pass.Dispatch(uint32(len(want)), 1, 1); err != nil {
+				t.Fatalf("Dispatch: %v", err)
+			}
+			pass.End()
+			ct.submit(t, enc)
+
+			if got := ct.readUint32s(t, outBuf, len(want)); !slices.Equal(got, want) {
+				t.Errorf("%s output = %v, want %v", ct.name, got, want)
+			}
+		})
+	})
+
+	t.Run("nested_copy_value_and_ptr", func(t *testing.T) {
+		const src = `
+struct Inner {
+	items: array<i32, 4>,
+	n: u32,
+}
+
+struct Outer {
+	bias: i32,
+	inner: Inner,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> cur: Outer;
+var<private> saved: Outer;
+
+fn push_inner(v: i32) {
+	if (cur.inner.n < 4u) {
+		cur.inner.items[cur.inner.n] = v;
+		cur.inner.n++;
+	}
+}
+
+fn sum_outer(o: Outer) -> i32 {
+	var acc = o.bias;
+	for (var i = 0u; i < o.inner.n; i++) {
+		acc += o.inner.items[i];
+	}
+	return acc;
+}
+
+fn bump_saved(p: ptr<private, Outer>) -> i32 {
+	p.bias = p.bias + 10;
+	p.inner.items[0] = p.inner.items[0] + 100;
+	return p.bias;
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	cur = Outer();
+	cur.bias = i32(id.x) + 1;
+	let count = u32(input[0]);
+	for (var i = 0u; i < count; i++) {
+		push_inner(input[i + 1u] + i32(id.x));
+	}
+	saved = cur;
+	let newBias = bump_saved(&saved);
+	output[id.x] = sum_outer(cur) + sum_outer(saved) + newBias;
+}
+`
+		mod, err := gpu.CompileWGSL(src)
+		if err != nil {
+			t.Fatalf("gpu.CompileWGSL: %v", err)
+		}
+		// count=3, base items=[2, 4, 6]
+		// id.x=0: cur={bias:1, [2,4,6]} sum=13; saved={bias:11, [102,4,6]} sum=123; newBias=11 -> 147
+		// id.x=1: cur={bias:2, [3,5,7]} sum=17; saved={bias:12, [103,5,7]} sum=127; newBias=12 -> 156
+		// id.x=2: cur={bias:3, [4,6,8]} sum=21; saved={bias:13, [104,6,8]} sum=131; newBias=13 -> 165
+		input := []uint32{3, 2, 4, 6}
+		want := []uint32{147, 156, 165}
+
+		forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+			dev := ct.dev
+			inBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage,
+				Data:  packUint32s(input...),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer input: %v", err)
+			}
+			outBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+				Usage: gpu.UsageStorage | gpu.UsageCopySrc | gpu.UsageCopyDst,
+				Size:  uint64(len(want) * 4),
+			})
+			if err != nil {
+				t.Fatalf("CreateBuffer output: %v", err)
+			}
+			layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+				{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeReadOnlyStorageBuffer},
+				{Binding: 1, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroupLayout: %v", err)
+			}
+			group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{
+				{Binding: 0, Buffer: inBuf},
+				{Binding: 1, Buffer: outBuf},
+			})
+			if err != nil {
+				t.Fatalf("CreateBindGroup: %v", err)
+			}
+			pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+				Compute: gpu.ShaderStage{Module: mod, EntryPoint: "run"},
+				Layouts: []*gpu.BindGroupLayout{layout},
+			})
+			if err != nil {
+				t.Fatalf("CreateComputePipeline: %v", err)
+			}
+			enc := dev.BeginEncoder()
+			pass := enc.BeginComputePass()
+			pass.SetPipeline(pipe)
+			pass.SetBindGroup(0, group)
+			if err := pass.Dispatch(uint32(len(want)), 1, 1); err != nil {
+				t.Fatalf("Dispatch: %v", err)
+			}
+			pass.End()
+			ct.submit(t, enc)
+
+			if got := ct.readUint32s(t, outBuf, len(want)); !slices.Equal(got, want) {
+				t.Errorf("%s output = %v, want %v", ct.name, got, want)
+			}
+		})
+	})
+}
+
 // BenchmarkComputeReduce1M sums a million u32 values on each compute device, timing the dispatch through its readback being ready.
 func BenchmarkComputeReduce1M(b *testing.B) {
 	benchmarkComputeTargets(b, func(b *testing.B, ct computeTarget) {

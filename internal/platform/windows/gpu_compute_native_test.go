@@ -992,3 +992,178 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) col: vec4<f32> }
 		}
 	})
 }
+
+// TestD3D11ComputePrivateStructArrayInLoop executes compute kernels that
+// dynamically index arrays inside var<private> structs in loops on Direct3D 11
+// (hardware or WARP) and checks the GPU readback values (#4735).
+func TestD3D11ComputePrivateStructArrayInLoop(t *testing.T) {
+	t.Run("issue4735_repro", func(t *testing.T) {
+		const src = `
+struct Stack {
+	items: array<i32, 8>,
+	n: u32,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> stk: Stack;
+
+fn push(v: i32) {
+	if (stk.n < 8u) {
+		stk.items[stk.n] = v;
+		stk.n++;
+	}
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	stk.n = 0u;
+	for (var i = 0u; i < u32(input[0]); i++) {
+		push(input[i + 1u]);
+	}
+	var s = 0;
+	for (var i = 0u; i < stk.n; i++) {
+		s += stk.items[i];
+	}
+	output[id.x] = s;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newD3DTestRunner(t, 4, 4)
+		inBuf, outBuf, bgl, bg, pipe := r.id(), r.id(), r.id(), r.id(), r.id()
+		input := packU32(10, 1, 2, 3, 4, 5, 6, 7, 8, 99, 100)
+		r.submit(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateBuffer, ID: inBuf, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferStorage, Data: input}},
+				{Kind: driver.GPUOpCreateBuffer, ID: outBuf, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferStorage | driver.GPUBufferCopySrc, Size: 12}},
+				{Kind: driver.GPUOpCreateBindGroupLayout, ID: bgl, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+					Entries: []driver.GPUBindGroupLayoutEntry{
+						{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageRead},
+						{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorage},
+					},
+				}},
+				{Kind: driver.GPUOpCreateBindGroup, ID: bg, BindGroup: &driver.GPUBindGroupDesc{
+					Layout: bgl,
+					Entries: []driver.GPUBindGroupEntry{
+						{Binding: 0, Buffer: inBuf},
+						{Binding: 1, Buffer: outBuf},
+					},
+				}},
+				{Kind: driver.GPUOpCreateComputePipeline, ID: pipe, ComputePipeline: &driver.GPUComputePipelineDesc{
+					Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "run"},
+					Layouts: []driver.GPUID{bgl},
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				IsCompute: true,
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetComputePipeline, ID: pipe},
+					{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: bg},
+					{Kind: driver.GPUCmdDispatch, U0: 3, U1: 1, U2: 1},
+				},
+			}},
+		})
+		if got, want := r.readUint32s(outBuf, 3), []uint32{36, 36, 36}; !slices.Equal(got, want) {
+			t.Fatalf("output = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("nested_copy_value_and_ptr", func(t *testing.T) {
+		const src = `
+struct Inner {
+	items: array<i32, 4>,
+	n: u32,
+}
+
+struct Outer {
+	bias: i32,
+	inner: Inner,
+}
+
+@group(0) @binding(0) var<storage, read> input: array<i32>;
+@group(0) @binding(1) var<storage, read_write> output: array<i32>;
+
+var<private> cur: Outer;
+var<private> saved: Outer;
+
+fn push_inner(v: i32) {
+	if (cur.inner.n < 4u) {
+		cur.inner.items[cur.inner.n] = v;
+		cur.inner.n++;
+	}
+}
+
+fn sum_outer(o: Outer) -> i32 {
+	var acc = o.bias;
+	for (var i = 0u; i < o.inner.n; i++) {
+		acc += o.inner.items[i];
+	}
+	return acc;
+}
+
+fn bump_saved(p: ptr<private, Outer>) -> i32 {
+	p.bias = p.bias + 10;
+	p.inner.items[0] = p.inner.items[0] + 100;
+	return p.bias;
+}
+
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+	cur = Outer();
+	cur.bias = i32(id.x) + 1;
+	let count = u32(input[0]);
+	for (var i = 0u; i < count; i++) {
+		push_inner(input[i + 1u] + i32(id.x));
+	}
+	saved = cur;
+	let newBias = bump_saved(&saved);
+	output[id.x] = sum_outer(cur) + sum_outer(saved) + newBias;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newD3DTestRunner(t, 4, 4)
+		inBuf, outBuf, bgl, bg, pipe := r.id(), r.id(), r.id(), r.id(), r.id()
+		input := packU32(3, 2, 4, 6)
+		r.submit(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateBuffer, ID: inBuf, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferStorage, Data: input}},
+				{Kind: driver.GPUOpCreateBuffer, ID: outBuf, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferStorage | driver.GPUBufferCopySrc, Size: 12}},
+				{Kind: driver.GPUOpCreateBindGroupLayout, ID: bgl, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+					Entries: []driver.GPUBindGroupLayoutEntry{
+						{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageRead},
+						{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorage},
+					},
+				}},
+				{Kind: driver.GPUOpCreateBindGroup, ID: bg, BindGroup: &driver.GPUBindGroupDesc{
+					Layout: bgl,
+					Entries: []driver.GPUBindGroupEntry{
+						{Binding: 0, Buffer: inBuf},
+						{Binding: 1, Buffer: outBuf},
+					},
+				}},
+				{Kind: driver.GPUOpCreateComputePipeline, ID: pipe, ComputePipeline: &driver.GPUComputePipelineDesc{
+					Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "run"},
+					Layouts: []driver.GPUID{bgl},
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				IsCompute: true,
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetComputePipeline, ID: pipe},
+					{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: bg},
+					{Kind: driver.GPUCmdDispatch, U0: 3, U1: 1, U2: 1},
+				},
+			}},
+		})
+		if got, want := r.readUint32s(outBuf, 3), []uint32{147, 156, 165}; !slices.Equal(got, want) {
+			t.Fatalf("output = %v, want %v", got, want)
+		}
+	})
+}

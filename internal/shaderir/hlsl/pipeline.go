@@ -51,15 +51,17 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 	}
 	w := &pipeWriter{
-		p:                p,
-		valueNames:       map[string]string{},
-		arrayReturnNames: map[string]string{},
-		needStructCtor:   map[string]bool{},
-		bindingReg:       make([]uint32, len(p.Bindings)),
-		usesDimStorage:   map[string]bool{},
-		lenHelpers:       map[int]bool{},
-		storageHelpers:   map[storageHelperKey]string{},
-		rawBindings:      rawBindings,
+		p:                    p,
+		valueNames:           map[string]string{},
+		arrayReturnNames:     map[string]string{},
+		needStructCtor:       map[string]bool{},
+		bindingReg:           make([]uint32, len(p.Bindings)),
+		usesDimStorage:       map[string]bool{},
+		lenHelpers:           map[int]bool{},
+		storageHelpers:       map[storageHelperKey]string{},
+		rawBindings:          rawBindings,
+		flatPrivReadHelpers:  map[string]string{},
+		flatPrivWriteHelpers: map[string]string{},
 	}
 	var bReg, tReg, uReg, sReg uint32
 	for i, b := range p.Bindings {
@@ -90,8 +92,12 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 		w.typeStr(elem)
 	}
-	for _, pv := range p.Privates {
-		w.typeStr(pv)
+	for i, pv := range p.Privates {
+		var leaves []flatPrivLeaf
+		collectFlatPrivLeaves(fmt.Sprintf("P%d", i), pv, &leaves)
+		for _, leaf := range leaves {
+			w.typeStr(leaf.typ)
+		}
 	}
 
 	vEntry, pEntry, cEntry := resolveEntryNames(p)
@@ -212,7 +218,15 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	}
 	header = append(header, w.storageFuncs...)
 	for i, pv := range p.Privates {
-		header = append(header, fmt.Sprintf("static %s;", w.declVar(pv, fmt.Sprintf("P%d", i))))
+		var leaves []flatPrivLeaf
+		collectFlatPrivLeaves(fmt.Sprintf("P%d", i), pv, &leaves)
+		for _, leaf := range leaves {
+			header = append(header, fmt.Sprintf("static %s;", w.declVar(leaf.typ, leaf.name)))
+		}
+	}
+	if len(w.flatPrivFuncs) > 0 {
+		header = append(header, "")
+		header = append(header, w.flatPrivFuncs...)
 	}
 	header = append(header, "")
 	var wgDecls []string
@@ -297,26 +311,92 @@ func hlslCbufferFieldSizeBytes(t shaderir.Type) int {
 }
 
 type pipeWriter struct {
-	p                   *shaderir.Program
-	valueNames          map[string]string
-	valueTypes          []shaderir.Type
-	arrayReturnNames    map[string]string
-	arrayReturnTypes    []shaderir.Type
-	needStructCtor      map[string]bool
-	bindingReg          []uint32
-	regs                []RegisterBinding
-	usesNumWorkgroups   bool
-	usesDim2Helper      bool
-	usesDim2ArrayHelper bool
-	usesDimCubeHelper   bool
-	usesDim3Helper      bool
-	usesDim2MSHelper    bool
-	usesDimStorage      map[string]bool
-	lenHelpers          map[int]bool
-	rawBindings         []bool
-	storageHelpers      map[storageHelperKey]string
-	storageFuncs        []string
-	storageErr          error
+	p                    *shaderir.Program
+	valueNames           map[string]string
+	valueTypes           []shaderir.Type
+	arrayReturnNames     map[string]string
+	arrayReturnTypes     []shaderir.Type
+	needStructCtor       map[string]bool
+	bindingReg           []uint32
+	regs                 []RegisterBinding
+	usesNumWorkgroups    bool
+	usesDim2Helper       bool
+	usesDim2ArrayHelper  bool
+	usesDimCubeHelper    bool
+	usesDim3Helper       bool
+	usesDim2MSHelper     bool
+	usesDimStorage       map[string]bool
+	lenHelpers           map[int]bool
+	rawBindings          []bool
+	storageHelpers       map[storageHelperKey]string
+	storageFuncs         []string
+	storageErr           error
+	flatPrivReadHelpers  map[string]string
+	flatPrivWriteHelpers map[string]string
+	flatPrivFuncs        []string
+}
+
+func (w *pipeWriter) flatPrivReadHelper(ref flatPrivRef) string {
+	if name, ok := w.flatPrivReadHelpers[ref.prefix]; ok {
+		return name
+	}
+	name := "__read_" + ref.prefix
+	w.flatPrivReadHelpers[ref.prefix] = name
+	typ := w.typeStr(ref.typ)
+	lines := []string{
+		fmt.Sprintf("%s %s() {", typ, name),
+		fmt.Sprintf("\t%s r = (%s)0;", typ, typ),
+	}
+	for i, field := range ref.typ.Sub {
+		childPrefix := fmt.Sprintf("%s_M%d", ref.prefix, i)
+		if structContainsArray(field) {
+			childFn := w.flatPrivReadHelper(flatPrivRef{prefix: childPrefix, typ: field, virtual: true})
+			lines = append(lines, fmt.Sprintf("\tr.M%d = %s();", i, childFn))
+		} else {
+			lines = append(lines, fmt.Sprintf("\tr.M%d = %s;", i, childPrefix))
+		}
+	}
+	lines = append(lines, "\treturn r;", "}", "")
+	w.flatPrivFuncs = append(w.flatPrivFuncs, lines...)
+	return name
+}
+
+func (w *pipeWriter) flatPrivWriteHelper(ref flatPrivRef) string {
+	if name, ok := w.flatPrivWriteHelpers[ref.prefix]; ok {
+		return name
+	}
+	name := "__write_" + ref.prefix
+	w.flatPrivWriteHelpers[ref.prefix] = name
+	typ := w.typeStr(ref.typ)
+	lines := []string{fmt.Sprintf("void %s(%s v) {", name, typ)}
+	for i, field := range ref.typ.Sub {
+		childPrefix := fmt.Sprintf("%s_M%d", ref.prefix, i)
+		if structContainsArray(field) {
+			childFn := w.flatPrivWriteHelper(flatPrivRef{prefix: childPrefix, typ: field, virtual: true})
+			lines = append(lines, fmt.Sprintf("\t%s(v.M%d);", childFn, i))
+		} else {
+			lines = append(lines, fmt.Sprintf("\t%s = v.M%d;", childPrefix, i))
+		}
+	}
+	lines = append(lines, "}", "")
+	w.flatPrivFuncs = append(w.flatPrivFuncs, lines...)
+	return name
+}
+
+func (w *pipeWriter) emitFlatPrivAssign(indent string, lhs, rhs shaderir.Expr, env *blockEnv) ([]string, bool) {
+	ref, ok := resolveFlatPriv(w.p, lhs)
+	if !ok || !ref.virtual {
+		return nil, false
+	}
+	return []string{fmt.Sprintf("%s%s(%s);", indent, w.flatPrivWriteHelper(ref), w.emitExpr(rhs, env))}, true
+}
+
+func (w *pipeWriter) emitFlatPrivAssignExpr(indent string, lhs shaderir.Expr, rhsExpr string) ([]string, bool) {
+	ref, ok := resolveFlatPriv(w.p, lhs)
+	if !ok || !ref.virtual {
+		return nil, false
+	}
+	return []string{fmt.Sprintf("%s%s(%s);", indent, w.flatPrivWriteHelper(ref), rhsExpr)}, true
 }
 
 func computeWorkgroupHelpers(p *shaderir.Program) map[int]bool {
@@ -814,10 +894,10 @@ func (w *pipeWriter) funcByIndex(idx int) *shaderir.Func {
 	return nil
 }
 
-// emitMatrixPtrCall lowers a helper call that passes a matrix column (m[col])
-// to an inout vector parameter via copy-in/copy-out temporaries, because HLSL
-// reads WGSL matrix columns through transpose(m)[col], which is not an lvalue.
-func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, call shaderir.Expr, env *blockEnv) ([]string, bool) {
+// emitPtrCopyCall lowers a helper call that passes a non-lvalue inout
+// argument — either a matrix column (m[col], read through transpose(m)[col])
+// or a flattened var<private> struct — via copy-in/copy-out temporaries.
+func (w *pipeWriter) emitPtrCopyCall(indent string, lhsExpr *shaderir.Expr, call shaderir.Expr, env *blockEnv) ([]string, bool) {
 	if call.Type != shaderir.Call || len(call.Exprs) < 2 || call.Exprs[0].Type != shaderir.FunctionExpr {
 		return nil, false
 	}
@@ -825,18 +905,29 @@ func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 	if fn == nil {
 		return nil, false
 	}
-	type matArg struct {
-		argIdx   int
-		matExpr  string
-		colExpr  string
-		colConst bool
-		colVar   string
-		rows     int
-		tmp      string
+	type ptrArg struct {
+		argIdx     int
+		tmp        string
+		isFlatPriv bool
+		flatRef    flatPrivRef
+		matExpr    string
+		colExpr    string
+		colConst   bool
+		colVar     string
+		rows       int
 	}
-	var mArgs []matArg
+	var pArgs []ptrArg
 	for i, a := range call.Exprs[1:] {
 		if i >= len(fn.InParams) || !fn.InParams[i].IsPtr() {
+			continue
+		}
+		if ref, ok := resolveFlatPriv(w.p, a); ok && ref.virtual {
+			pArgs = append(pArgs, ptrArg{
+				argIdx:     i,
+				tmp:        fmt.Sprintf("__ptr%d", i),
+				isFlatPriv: true,
+				flatRef:    ref,
+			})
 			continue
 		}
 		if a.Type == shaderir.Index && len(a.Exprs) >= 2 {
@@ -846,29 +937,33 @@ func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 				if a.Exprs[1].Type != shaderir.NumberExpr {
 					colVar = fmt.Sprintf("__ci%d", i)
 				}
-				mArgs = append(mArgs, matArg{
+				pArgs = append(pArgs, ptrArg{
 					argIdx:   i,
+					tmp:      fmt.Sprintf("__ptr%d", i),
 					matExpr:  w.emitExpr(a.Exprs[0], env),
 					colExpr:  colStr,
 					colConst: a.Exprs[1].Type == shaderir.NumberExpr,
 					colVar:   colVar,
 					rows:     matT.MatrixRows(),
-					tmp:      fmt.Sprintf("__ptr%d", i),
 				})
 			}
 		}
 	}
-	if len(mArgs) == 0 {
+	if len(pArgs) == 0 {
 		return nil, false
 	}
 	overrides := map[int]string{}
 	lines := []string{indent + "{"}
-	for _, ma := range mArgs {
-		if !ma.colConst {
-			lines = append(lines, fmt.Sprintf("%s\tuint %s = uint(%s);", indent, ma.colVar, ma.colExpr))
+	for _, pa := range pArgs {
+		if pa.isFlatPriv {
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s();", indent, w.declVar(pa.flatRef.typ, pa.tmp), w.flatPrivReadHelper(pa.flatRef)))
+		} else {
+			if !pa.colConst {
+				lines = append(lines, fmt.Sprintf("%s\tuint %s = uint(%s);", indent, pa.colVar, pa.colExpr))
+			}
+			lines = append(lines, fmt.Sprintf("%s\tfloat%d %s = transpose(%s)[%s];", indent, pa.rows, pa.tmp, pa.matExpr, pa.colVar))
 		}
-		lines = append(lines, fmt.Sprintf("%s\tfloat%d %s = transpose(%s)[%s];", indent, ma.rows, ma.tmp, ma.matExpr, ma.colVar))
-		overrides[ma.argIdx] = ma.tmp
+		overrides[pa.argIdx] = pa.tmp
 	}
 	args := make([]string, len(call.Exprs)-1)
 	for i, a := range call.Exprs[1:] {
@@ -879,22 +974,38 @@ func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 		}
 	}
 	callStr := fmt.Sprintf("F%d(%s)", fn.Index, strings.Join(args, ", "))
+	var retExpr string
 	if lhsExpr != nil {
 		if fn.Return.Main == shaderir.Array {
-			callStr = fmt.Sprintf("(%s).v", callStr)
-		}
-		if storeLines, ok := w.emitStorageAssignExpr(indent+"\t", *lhsExpr, callStr, env); ok {
-			lines = append(lines, storeLines...)
+			retName := w.arrayReturnStruct(fn.Return)
+			lines = append(lines, fmt.Sprintf("%s\t%s __ret = %s;", indent, retName, callStr))
+			retExpr = "(__ret).v"
 		} else {
-			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", indent, w.emitExpr(*lhsExpr, env), callStr))
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", indent, w.declVar(fn.Return, "__ret"), callStr))
+			retExpr = "__ret"
 		}
 	} else {
 		lines = append(lines, fmt.Sprintf("%s\t%s;", indent, callStr))
 	}
 	const comps = "xyzw"
-	for _, ma := range mArgs {
-		for r := range ma.rows {
-			lines = append(lines, fmt.Sprintf("%s\t(%s)[%d][%s] = %s.%c;", indent, ma.matExpr, r, ma.colVar, ma.tmp, comps[r]))
+	for _, pa := range pArgs {
+		if pa.isFlatPriv {
+			lines = append(lines, fmt.Sprintf("%s\t%s(%s);", indent, w.flatPrivWriteHelper(pa.flatRef), pa.tmp))
+		} else {
+			for r := range pa.rows {
+				lines = append(lines, fmt.Sprintf("%s\t(%s)[%d][%s] = %s.%c;", indent, pa.matExpr, r, pa.colVar, pa.tmp, comps[r]))
+			}
+		}
+	}
+	if lhsExpr != nil {
+		if storeLines, ok := w.emitStorageAssignExpr(indent+"\t", *lhsExpr, retExpr, env); ok {
+			lines = append(lines, storeLines...)
+		} else if flatLines, ok := w.emitFlatPrivAssignExpr(indent+"\t", *lhsExpr, retExpr); ok {
+			lines = append(lines, flatLines...)
+		} else if matLines, ok := w.emitMatrixAssignExpr(indent+"\t", *lhsExpr, retExpr, env); ok {
+			lines = append(lines, matLines...)
+		} else {
+			lines = append(lines, fmt.Sprintf("%s\t%s = %s;", indent, w.emitExpr(*lhsExpr, env), retExpr))
 		}
 	}
 	lines = append(lines, indent+"}")
@@ -902,13 +1013,16 @@ func (w *pipeWriter) emitMatrixPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 }
 
 func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env *blockEnv) ([]string, bool) {
+	return w.emitMatrixAssignExpr(indent, lhs, w.emitExpr(rhs, env), env)
+}
+
+func (w *pipeWriter) emitMatrixAssignExpr(indent string, lhs shaderir.Expr, rhsExpr string, env *blockEnv) ([]string, bool) {
 	// m[col] = vec
 	if lhs.Type == shaderir.Index && len(lhs.Exprs) >= 2 {
 		if matT := shaderir.TypeOf(&lhs.Exprs[0], env); matT.IsMatrix() {
 			rows := matT.MatrixRows()
 			matExpr := w.emitExpr(lhs.Exprs[0], env)
 			colExpr := w.emitExpr(lhs.Exprs[1], env)
-			rhsExpr := w.emitExpr(rhs, env)
 			lines := []string{
 				indent + "{",
 				fmt.Sprintf("%s\tfloat%d __col = %s;", indent, rows, rhsExpr),
@@ -928,7 +1042,7 @@ func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env
 		// m[col][row] = scalar
 		if base := lhs.Exprs[0]; base.Type == shaderir.Index && len(base.Exprs) >= 2 {
 			if shaderir.TypeOf(&base.Exprs[0], env).IsMatrix() {
-				return []string{fmt.Sprintf("%s(%s)[%s][%s] = %s;", indent, w.emitExpr(base.Exprs[0], env), w.emitExpr(lhs.Exprs[1], env), w.emitExpr(base.Exprs[1], env), w.emitExpr(rhs, env))}, true
+				return []string{fmt.Sprintf("%s(%s)[%s][%s] = %s;", indent, w.emitExpr(base.Exprs[0], env), w.emitExpr(lhs.Exprs[1], env), w.emitExpr(base.Exprs[1], env), rhsExpr)}, true
 			}
 		}
 	}
@@ -938,7 +1052,7 @@ func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env
 			if shaderir.TypeOf(&base.Exprs[0], env).IsMatrix() {
 				row := strings.IndexByte("xyzw", lhs.Exprs[1].Swizzling[0])
 				if row >= 0 {
-					return []string{fmt.Sprintf("%s(%s)[%d][%s] = %s;", indent, w.emitExpr(base.Exprs[0], env), row, w.emitExpr(base.Exprs[1], env), w.emitExpr(rhs, env))}, true
+					return []string{fmt.Sprintf("%s(%s)[%d][%s] = %s;", indent, w.emitExpr(base.Exprs[0], env), row, w.emitExpr(base.Exprs[1], env), rhsExpr)}, true
 				}
 			}
 		}
@@ -971,8 +1085,8 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				lines = append(lines, w.emitAtomicStmt(indent, "", s.Exprs[0], env)...)
 				break
 			}
-			if matCallLines, ok := w.emitMatrixPtrCall(indent, nil, s.Exprs[0], env); ok {
-				lines = append(lines, matCallLines...)
+			if ptrCallLines, ok := w.emitPtrCopyCall(indent, nil, s.Exprs[0], env); ok {
+				lines = append(lines, ptrCallLines...)
 				break
 			}
 			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) > 0 && s.Exprs[0].Exprs[0].Type == shaderir.FunctionExpr {
@@ -998,12 +1112,16 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 				lines = append(lines, w.emitAtomicStmt(indent, w.emitExpr(s.Exprs[0], env), s.Exprs[1], env)...)
 				break
 			}
-			if matCallLines, ok := w.emitMatrixPtrCall(indent, &s.Exprs[0], s.Exprs[1], env); ok {
-				lines = append(lines, matCallLines...)
+			if ptrCallLines, ok := w.emitPtrCopyCall(indent, &s.Exprs[0], s.Exprs[1], env); ok {
+				lines = append(lines, ptrCallLines...)
 				break
 			}
 			if storeLines, ok := w.emitStorageAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {
 				lines = append(lines, storeLines...)
+				break
+			}
+			if flatLines, ok := w.emitFlatPrivAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {
+				lines = append(lines, flatLines...)
 				break
 			}
 			if matLines, ok := w.emitMatrixAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {
@@ -1087,6 +1205,12 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 	if ref, ok := w.storageRef(e, env); ok {
 		return w.storageLoad(ref)
+	}
+	if ref, ok := resolveFlatPriv(w.p, e); ok {
+		if ref.virtual {
+			return w.flatPrivReadHelper(ref) + "()"
+		}
+		return ref.prefix
 	}
 	switch e.Type {
 	case shaderir.NumberExpr:
