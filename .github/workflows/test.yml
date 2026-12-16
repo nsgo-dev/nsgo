@@ -778,25 +778,11 @@ jobs:
         env:
           # The gallery packages its icon with Icon Composer, which this Xcode has, as do the steps below it that build an app.
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-        # Pull requests run only the 24 macOS-specific gallery tests; Gallery (web) covers the
-        # shared gallery behavior on every pull request, and the merge queue, manual and release
-        # runs keep the full suite. The subset, audited from the 153 gallery cases, covers what
-        # only macOS's AppKit, window, menu, focus and native backend paths check:
-        #   windows, menus, focus: TestNarrowDesktop, TestTabShellBlursHiddenInput,
-        #     TestSettingsMenuItem, TestApplicationMenu, TestNativePopupMenu,
-        #     TestPopupCleanupDoesNotTakeTheNextAppsInput
-        #   AppKit controls, WebView: TestSystemSwitch, TestWebInput, TestWebEvaluate
-        #   native text engine: TestARegisteredFontMeasures, TestSpanBackgroundBand,
-        #     TestSelectingInAScrollViewKeepsItsPlace, TestSelectingReportsTheText,
-        #     TestRichEditorFocusesConfinedDocument, TestRichEditorTakesTyping
-        #   native video, shaders, pixels, input: TestFinishedVideoWaitsForReplay,
-        #     TestTargetStepsSettleWhileVideoProgressTicks, TestShaderEffects,
-        #     TestDialogStyleUpdatesOpenSurface, TestStickyEndInsetsOnThePlatform,
-        #     TestControlsOnThePlatform, TestPointersFollowNestedTransforms,
-        #     TestPointersFollowTransformsAfterScrollAndStyleChanges, TestTerminal
+        # Pull requests run only the gallery tests examples/gallery/testdata/pr-macos.txt lists, the cases only macOS checks; Gallery (web) runs the shared ones on every pull request, and the merge queue, the daily full test and releases run them all.
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            go tool nsgo test -target macos -junit "$RUNNER_TEMP/gallery.xml" -screenshots gallery-screenshots -run '^(TestNarrowDesktop|TestTabShellBlursHiddenInput|TestSettingsMenuItem|TestApplicationMenu|TestNativePopupMenu|TestPopupCleanupDoesNotTakeTheNextAppsInput|TestSystemSwitch|TestWebInput|TestWebEvaluate|TestControlsOnThePlatform|TestDialogStyleUpdatesOpenSurface|TestShaderEffects|TestStickyEndInsetsOnThePlatform|TestPointersFollowNestedTransforms|TestPointersFollowTransformsAfterScrollAndStyleChanges|TestTerminal|TestARegisteredFontMeasures|TestSpanBackgroundBand|TestSelectingInAScrollViewKeepsItsPlace|TestSelectingReportsTheText|TestFinishedVideoWaitsForReplay|TestTargetStepsSettleWhileVideoProgressTicks|TestRichEditorFocusesConfinedDocument|TestRichEditorTakesTyping)$' ./examples/gallery
+            run="^($(grep -v '^#' examples/gallery/testdata/pr-macos.txt | grep . | paste -sd'|' -))\$"
+            go tool nsgo test -target macos -junit "$RUNNER_TEMP/gallery.xml" -screenshots gallery-screenshots -run "$run" ./examples/gallery
           else
             go tool nsgo test -target macos -junit "$RUNNER_TEMP/gallery.xml" -screenshots gallery-screenshots ./examples/gallery
           fi
