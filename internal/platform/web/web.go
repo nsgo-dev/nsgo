@@ -551,6 +551,9 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		Environment:       s.env,
 		NetworkWatcher:    networkWatcher{},
 		Appearance:        opts.Appearance,
+		// Chrome can hang when a scope cleanup removes an iframe while
+		// the HTML-in-Canvas stage is still in the document.
+		BeforeDispose: s.teardownGlass,
 	}
 	if opts.Storage == "indexeddb" {
 		s.indexedStorage = newIndexedStorage(opts.ID)
@@ -574,6 +577,11 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		}
 	} else {
 		eopts.UseTest(test.options, &test.pin)
+		if eopts.TestCleanup != nil {
+			// Register before engine.Start so the remaining DOM listeners and
+			// frame callbacks are released after the engine stops, before Go exits.
+			eopts.TestCleanup(s.close)
+		}
 		s.envPin = eopts.Pin
 		// The page's size, which the test sets, is the surface's.
 		eopts.Size = s.size()

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func glassTestSurface(t *testing.T, w, h driver.Points, ratio float32) *surface {
@@ -448,6 +450,46 @@ func TestGlassUnsafeAncestorFallsBackWithoutHang(t *testing.T) {
 	}
 	if !v4.glassActive {
 		t.Fatal("safe sibling glass view should remain shader-active")
+	}
+}
+
+func TestGlassTeardownBeforeIframeCleanup(t *testing.T) {
+	if !htmlInCanvasSupported() {
+		t.Skip("browser does not support HTML-in-Canvas")
+	}
+	doc := js.Global().Get("document")
+	frame := doc.Call("createElement", "iframe")
+	frame.Set("hidden", true)
+	const stage = `canvas.nsgo-glass-stage[content="drawable"]`
+	var root js.Value
+	if !t.Run("app", func(t *testing.T) {
+		s := open(func(cx *core.Scope) core.Node {
+			doc.Get("body").Call("appendChild", frame)
+			cx.Cleanup(func() {
+				if doc.Call("querySelector", stage).Truthy() {
+					// Fail before remove can hang the renderer.
+					t.Error("glass stage still mounted during app cleanup")
+					return
+				}
+				frame.Call("remove")
+			})
+			return core.View{Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(100), Height: core.Pt(60), GlassEffect: core.GlassRegular}},
+			}}
+		}, Options{}, &testOpen{options: testhost.Options{Cleanup: t.Cleanup}})
+		waitGlassPaint(t, s, 0)
+		root = s.root.el
+		if !frame.Get("isConnected").Bool() || !doc.Call("querySelector", stage).Truthy() {
+			t.Fatal("expected a mounted iframe and glass stage before shutdown")
+		}
+	}) {
+		return
+	}
+	if frame.Get("isConnected").Bool() {
+		t.Error("app cleanup did not remove the iframe")
+	}
+	if root.Get("isConnected").Bool() {
+		t.Error("test surface left the app in the document")
 	}
 }
 

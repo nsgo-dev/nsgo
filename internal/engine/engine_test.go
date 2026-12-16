@@ -170,10 +170,10 @@ func TestCloseRunsTheQuitHandlersFirst(t *testing.T) {
 		})
 		cx.Cleanup(func() { order = append(order, "disposed") })
 		return core.View{}
-	}, Options{})
+	}, Options{BeforeDispose: func() { order = append(order, "before disposal") }})
 	<-p.mounted
 	e.Close()
-	if !slices.Equal(order, []string{"first", "saved", "disposed"}) {
+	if !slices.Equal(order, []string{"first", "saved", "before disposal", "disposed"}) {
 		t.Errorf("quitting ran %v", order)
 	}
 }

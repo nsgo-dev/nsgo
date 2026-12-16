@@ -345,6 +345,9 @@ type Options struct {
 	// main thread: a platform whose scheduler would put it on slower
 	// cores raises its priority here.
 	Thread func()
+	// BeforeDispose runs on the engine goroutine after the last commit,
+	// before the app's scope cleanups, including when a fault aborts the graph.
+	BeforeDispose func()
 	// Observe sees each batch of every surface before the platform does, Event each event the platform reports, and FrameRate each preferred frame rate change, with the surface's number (0 for the first), as a test host follows the app; Pin turns each environment the platform reports into the app's. None may block.
 	Observe func(surface uint32, b *driver.MountBatch)
 	// AllViews keeps view pacing and culling off, as Observe does, for a platform's own native tests.
@@ -779,6 +782,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		}
 		if fault != nil {
 			if root != nil {
+				if opts.BeforeDispose != nil {
+					faultCleanup(opts.BeforeDispose)
+				}
 				faultCleanup(root.Abort)
 			}
 			for _, s := range surfaces {
@@ -1101,6 +1107,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			close(e.quitted)
 		case shutdownHidden:
 			close(e.quitted)
+		}
+		if fn := opts.BeforeDispose; fn != nil {
+			opts.BeforeDispose = nil // A panic during disposal must not run it again.
+			fn()
 		}
 		root.Dispose()
 	}

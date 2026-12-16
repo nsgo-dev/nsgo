@@ -76,8 +76,11 @@ func runEngineFault(t *testing.T, mode string) {
 	if mode == "thread" {
 		opts.Thread = func() { panic("injected thread fault") }
 	}
+	var prepared, cleaned bool
+	opts.BeforeDispose = func() { prepared = true }
 	e := Start(p, func(cx *core.Scope) core.Node {
 		failedScope, signal = cx, core.NewSignal(cx, "before")
+		cx.Cleanup(func() { cleaned = prepared })
 		work = cx.Context()
 		if opts.Windows != nil {
 			cx.OpenWindow(WindowOptions{}, func(*core.Scope) core.Node { return core.Text{Content: "second surface"} })
@@ -129,6 +132,9 @@ func runEngineFault(t *testing.T, mode string) {
 	}
 	if reported == nil || !strings.Contains(string(reported.Stack), "engine.(*Engine).run") {
 		t.Fatalf("OnError did not receive the internal panic and engine stack: %v", reported)
+	}
+	if failedScope != nil && !cleaned {
+		t.Fatal("app cleanup did not run after the platform prepared for disposal")
 	}
 	if !surfaceDestroyed(&p.recorder) {
 		t.Fatal("failed engine's surface survived")
