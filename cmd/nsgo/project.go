@@ -115,6 +115,9 @@ type project struct {
 	// testBinary builds the package's tests with the nsgotest tag in
 	// place of the app, for nsgo test -target.
 	testBinary bool
+	// isolatedTestHost suppresses production localized appName overrides in
+	// Apple InfoPlist.strings when building an isolated macOS test host bundle.
+	isolatedTestHost bool
 	// bare records that the directory has no nsgo.yaml: a library, or a
 	// module's root, that nsgo test and nsgo check take as a tree of
 	// packages.

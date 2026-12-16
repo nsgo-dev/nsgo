@@ -79,9 +79,12 @@ func writeAppleNames(p *project, resources string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	n, err := p.appNames()
-	if err != nil {
-		return "", err
+	var n *appNames
+	if !p.isolatedTestHost {
+		n, err = p.appNames()
+		if err != nil {
+			return "", err
+		}
 	}
 	info, err := p.appleInfoStrings()
 	if err != nil {

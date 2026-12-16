@@ -867,7 +867,11 @@ func sweepTargetBuilds(base string, now time.Time) {
 				continue
 			}
 		}
-		os.RemoveAll(filepath.Join(base, e.Name()))
+		path := filepath.Join(base, e.Name())
+		if runtime.GOOS == "darwin" && filepath.Base(base) == "macos" {
+			unregisterStaleMacTestBundles(path)
+		}
+		os.RemoveAll(path)
 	}
 }
 
@@ -988,13 +992,18 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		if runtime.GOOS != "darwin" {
 			return targetRunner{}, fmt.Errorf("the macos target runs on a Mac")
 		}
-		app, err := buildMacApp(ctx, p, dir, runtime.GOARCH)
+		test := macTestProject(p, opts.offscreen)
+		app, err := buildMacApp(ctx, test, dir, runtime.GOARCH)
 		if err != nil {
 			return targetRunner{}, err
 		}
-		_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
+		_, skippedProfile, skippedAdHoc := test.macEntitlements("-")
 		warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
-		return local(filepath.Join(app, "Contents", "MacOS", p.Name)), nil
+		runner := local(filepath.Join(app, "Contents", "MacOS", test.Name))
+		runner.close = func() {
+			unregisterMacTestBundle(app)
+		}
+		return runner, nil
 	case "windows":
 		if runtime.GOOS != "windows" {
 			return targetRunner{}, fmt.Errorf("the windows target runs on Windows")
