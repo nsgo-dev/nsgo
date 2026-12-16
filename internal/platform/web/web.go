@@ -381,11 +381,13 @@ type view struct {
 	// panActivation decides when a drag on the view becomes its pan.
 	panActivation driver.PanActivation
 	listeners     listeners
-	// A text's selection props, and whether a view is a selection area.
-	selectable driver.Selectable
-	selColor   driver.Color
-	area       bool
-	disabled   bool
+	// A text's selection props, and whether a view is a selection area or
+	// claims touches as the touch responder.
+	selectable     driver.Selectable
+	selColor       driver.Color
+	area           bool
+	touchResponder bool
+	disabled       bool
 	// props are the view's last props; grouped hides its children from
 	// screen readers, and a11yFocus keeps it focusable for them.
 	props     *driver.ViewProps
@@ -2712,7 +2714,7 @@ func (v *view) feelCSSWith(c cssText, s *surface) cssText {
 	if v.kind != driver.KindInput {
 		c.add("touch-action", v.touchAction())
 		switch {
-		case v.pressable() || v.hasGestures() || !v.area && v.events.Has(driver.EventTouch):
+		case v.touchResponder || v.pressable() || v.hasGestures() || !v.area && v.events.Has(driver.EventTouch):
 			c.add("user-select", "none")
 			c.add("-webkit-user-select", "none")
 			c.add("-webkit-touch-callout", "none")
@@ -3249,6 +3251,7 @@ func (s *surface) listenModifiers(ls *listeners) {
 	ls.on(s.doc, "keydown", changed)
 	ls.on(s.doc, "keyup", changed)
 	ls.on(s.doc, "selectionchange", func(js.Value) { s.selectionChanged() })
+	ls.on(s.doc, "selectstart", s.selectStart)
 	ls.on(s.host, "mousedown", func(e js.Value) {
 		s.mouseButtonDown(e)
 		s.pressAux(e)

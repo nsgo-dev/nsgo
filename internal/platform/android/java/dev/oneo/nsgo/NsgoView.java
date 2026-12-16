@@ -4444,7 +4444,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             // A link gives the entire TextNode a press handler. A tap still
             // reaches it, while selectTouch cancels it once selection starts.
             boolean textCanSelect = u instanceof TextNode text && text.selectable != Protocol.SELECTABLE_OFF;
-            boolean keeps = n.embedded != null || n.has(Protocol.EVENT_LONG_PRESS) || n.has(Protocol.EVENT_PRESS_DOWN)
+            boolean keeps = n.embedded != null || n.touchResponder || n.has(Protocol.EVENT_LONG_PRESS) || n.has(Protocol.EVENT_PRESS_DOWN)
                     || n.has(Protocol.EVENT_PAN) || (!textCanSelect && n.has(Protocol.EVENT_PRESS));
             if (keeps) {
                 if (area == null) taken = true;
@@ -9131,6 +9131,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         n.labelPress = Protocol.flag(labelFlags, 1);
         n.wheelNotchesOnly = Protocol.flag(labelFlags, 2);
         boolean continuesText = Protocol.flag(labelFlags, 3);
+        n.touchResponder = Protocol.flag(labelFlags, 4);
         n.labelFor = in.readInt();
         n.labelledBy = new int[in.readInt()];
         for (int i = 0; i < n.labelledBy.length; i++) n.labelledBy[i] = in.readInt();
@@ -10644,7 +10645,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 for (int i = 0; i < nodes.size(); i++) {
                     Node o = nodes.valueAt(i);
                     if (o != n && (o.has(Protocol.EVENT_PRESS) || o.has(Protocol.EVENT_LONG_PRESS)
-                            || o.has(Protocol.EVENT_PRESS_DOWN) || o.followsGestures()) && under(o.view, rawX, rawY)) {
+                            || o.has(Protocol.EVENT_PRESS_DOWN) || o.followsGestures() || o.touchResponder) && under(o.view, rawX, rawY)) {
                         return true;
                     }
                 }
@@ -10819,6 +10820,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean fresh;
         /** Whether the node is a selection area (driver.ViewProps.SelectionArea). */
         boolean selectionArea;
+        /** Whether the node claims touches as a touch responder (driver.ViewProps.TouchResponder). */
+        boolean touchResponder;
         /** The ripple's flags, color and radius, as ripple() takes them. */
         int rippleFlags, rippleColor;
         float rippleRadius;

@@ -5147,11 +5147,11 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 // it is in an area, or selectable on its own, with no pressable or pan
 // ancestor between.
 func (v *view) selects() bool {
-	if v.kind != driver.KindText || v.selectable == driver.SelectableOff || v.events.Has(driver.EventPan) || v.dragsFiles() {
+	if v.kind != driver.KindText || v.selectable == driver.SelectableOff || v.viewProps().TouchResponder || v.events.Has(driver.EventPan) || v.dragsFiles() {
 		return false
 	}
 	for n := v.up; n != nil; n = n.up {
-		if n.events.Has(driver.EventPan) || n.pressable() || n.dragsFiles() {
+		if n.viewProps().TouchResponder || n.events.Has(driver.EventPan) || n.pressable() || n.dragsFiles() {
 			return false
 		}
 		if n.area {
