@@ -138,7 +138,11 @@ func main() {
 		os.Exit(code)
 	}
 	if len(os.Args) < 2 {
-		usage()
+		if !interactiveWelcome() {
+			usage()
+		}
+		welcome(stderrWidth(), toolVersion(), regularFile("nsgo.yaml"))
+		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
 	defer stop()

@@ -39,6 +39,8 @@ go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
 
 Each installs the latest release, and `nsgo version` prints it. Nightly prereleases and `main` commits are in [Releases](contributing.md#releases).
 
+Run `nsgo` in a terminal to see how to create your first app. In a directory with `nsgo.yaml`, it shows how to run, test and package the app. Use `nsgo help` for all commands and installed extensions.
+
 In GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) installs the prebuilt `nsgo`, and `version: go.mod` picks the release the module pins:
 
 ```yaml

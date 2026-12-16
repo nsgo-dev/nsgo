@@ -4,6 +4,8 @@
 
 ## Output
 
+With no arguments in an interactive terminal, `nsgo` prints a welcome screen on stderr and exits successfully. It checks for `nsgo.yaml` in the working directory without loading it, so even an invalid project can see the commands. With redirected streams or `TERM=dumb`, it keeps the full usage and exit code 2 of `nsgo help`.
+
 Command flags go before the directory or file. `parseCommand` rejects misplaced flags with an example and extra paths before loading or changing a project; commands that take no path reject positional arguments too. `nsgo test` lets through the flags `go test` shares with it (`-run`, `-timeout`, `-bench`, `-trace`), which are go test's after the path. Unlike NSH's clap parser, NSGo keeps Go's flags-before-path convention and diagnoses the mistake rather than changing how existing arguments parse.
 
 Every command prints one line per step and the details only when a step fails, as NSH's CLI does (`nsh/crates/nsh-cli/src/ui.rs`, `nsh/docs/dev/tooling.md` "Output"): `✓` a step that finished, `→` where to find something, `•` what a device or server did, `warn` and `error` for problems. The tool's lines are indented two spaces, so the app's own lines stand apart. On a terminal a step that takes a while shows a spinner in its line with what it does at the moment (`stage`: running plugin tsx, compiling Go, signing…), and colors are used unless `NO_COLOR` is set; redirected, a step prints its label as it begins (`vetting for android_arm64…`) and its result line when it ends, without a spinner or redraws, so a CI or agent log names the step a slow, failed or interrupted run was on. All of it is stderr.

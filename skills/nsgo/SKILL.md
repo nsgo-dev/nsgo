@@ -21,6 +21,8 @@ Bind translated control words with their `…Func` fields to keep focus and inpu
 
 ## Create and run
 
+In a terminal, `nsgo` shows starter commands or, beside `nsgo.yaml`, commands for that app. Use `nsgo help` for the full command and extension list.
+
 ```sh
 nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, .gitignore, go.mod pinning this nsgo; -template server-todolist for a to-do list with a gin + GORM + Postgres server deployed apart, -template notes for an offline notes app kept on the device; -template tabs for a phone app's tab bar with a page stack per tab and settings kept across launches; -template fetch for a GitHub search over net/http with loading, empty, error and retry states and tests that never touch the network; -template desktop for a sidebar, detail pane, application menu and second window; NSGo's module templates at this nsgo's version
 cd hello
