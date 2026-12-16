@@ -113,6 +113,14 @@ func (p *project) updates() bool { return p.updatesOn() && p.channel() == channe
 // legacyAppcasts reports whether a direct release writes the appcasts the versions before NSGo's own updater read (updates.legacy_appcasts, on by default).
 func (p *project) legacyAppcasts() bool { return p.updates() && p.Config.UpdatesLegacyAppcasts() }
 
+// sparkleKeyPlist is the Info.plist entry that keeps a direct macOS app reachable from v0.6, Sparkle's SUPublicEDKey, while the legacy appcasts are on: Sparkle refuses to install a bundle that drops the EdDSA key the running one has, as it supports rotating the key but not removing it, so every v0.6 copy would download the update and never install it. Nothing in NSGo reads it.
+func (p *project) sparkleKeyPlist() string {
+	if !p.legacyAppcasts() || p.updatesPublic == nil {
+		return ""
+	}
+	return "\t<key>SUPublicEDKey</key><string>" + base64.StdEncoding.EncodeToString(p.updatesPublic) + "</string>"
+}
+
 // updatesAutomatic reports whether the app checks on its own.
 func (p *project) updatesAutomatic() bool { return p.Config.UpdatesAutomatic() }
 

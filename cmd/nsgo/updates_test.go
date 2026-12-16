@@ -219,7 +219,7 @@ func TestUpdateBuildSettings(t *testing.T) {
 	}
 	// Development builds never update.
 	p.devClient = true
-	if p.updateLdflags(nil) != nil || p.legacyAppcasts() {
+	if p.updateLdflags(nil) != nil || p.legacyAppcasts() || p.sparkleKeyPlist() != "" {
 		t.Error("a development build updates")
 	}
 }
@@ -549,10 +549,17 @@ func TestLegacyAppcasts(t *testing.T) {
 	if item, err := parseAppcast(data); err != nil || item.Version != "1.2.0" || item.Download != "https://example.com/downloads/hello-1.2.0-macos-universal.dmg" || item.Signature == "" {
 		t.Errorf("v0.6 reads the appcast as %+v, %v", item, err)
 	}
+	// v0.6's Sparkle installs only a bundle that keeps its EdDSA key.
+	if got, want := p.sparkleKeyPlist(), "<key>SUPublicEDKey</key><string>"+base64.StdEncoding.EncodeToString(p.updatesPublic)+"</string>"; len(p.updatesPublic) != ed25519.PublicKeySize || !strings.Contains(got, want) {
+		t.Errorf("Info.plist gets %q, want %q", got, want)
+	}
 
 	p, key := updatingProject(t, ", feed: https://example.com/downloads/, legacy_appcasts: false")
 	if p.legacyAppcasts() || !p.updates() {
 		t.Fatal("legacy_appcasts: false still writes appcasts")
+	}
+	if got := p.sparkleKeyPlist(); got != "" {
+		t.Errorf("legacy_appcasts: false still keeps Sparkle's key: %q", got)
 	}
 	t.Setenv("NSGO_UPDATES_KEY", key.String())
 	writeFiles(t, p.releaseDir(), map[string]string{"appcast-macos_universal.xml": "<rss/>", "appcast-macos_universal.xml.sha256": "stale"})

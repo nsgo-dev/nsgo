@@ -1747,7 +1747,7 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := p.writeFileTypeIcons(resources); err != nil {
 		return "", err
 	}
-	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false)
+	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false) + "\n" + p.sparkleKeyPlist()
 	if game := p.gamePlist(true, false); game != "" {
 		extra += "\n" + game
 	}
