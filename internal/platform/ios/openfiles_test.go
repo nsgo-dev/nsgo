@@ -332,55 +332,58 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 	// UIKit main run loop while FrontBoard transitions scenes and while lsd's
 	// completion callback dispatches back to the main queue, causing deadlocks
 	// on slower runners (#4397).
-	openDone := make(chan struct{})
-	go func() {
-		defer close(openDone)
-		apple.WithPool(func() {
-			controller.Send(action)
-		})
-	}()
-	var (
-		application string
-		gotSent     bool
-		returned    bool
-	)
-	defer func() {
-		if !returned {
-			return
-		}
-		onMainSync(func() {
-			controller.Send(sel("setDelegate:"), objc.ID(0))
-			docSendMu.Lock()
-			delete(docSendChannels, delegate)
-			docSendMu.Unlock()
-			delegate.Send(selRelease)
-			controller.Send(selRelease)
-		})
-	}()
-	timer := time.NewTimer(90 * time.Second)
-	defer timer.Stop()
-	for !gotSent || !returned {
-		select {
-		case appID := <-sent:
-			application = appID
-			gotSent = true
-			sent = nil
-		case <-openDone:
-			returned = true
-			openDone = nil
-		case <-timer.C:
-			switch {
-			case !returned && !gotSent:
-				t.Fatal("UIKit's openDocumentWithDefaultApplication did not finish")
-			case !gotSent:
-				t.Fatal("UIKit did not finish sending the file")
-			default:
-				t.Fatalf("UIKit sent the file to %q, but openDocumentWithDefaultApplication did not return", application)
+	// Handing the document over brings the receiver to the front and sends this app to the background, where iOS suspends it within seconds unless it holds a background task. On a slow simulator the handoff outlasts that, the suspended test never returns and the run ends with no exit code (#4397), so the wait runs in one, as an app finishing work after it leaves the screen would.
+	withBackgroundTask("nsgo document handoff test", func() {
+		openDone := make(chan struct{})
+		go func() {
+			defer close(openDone)
+			apple.WithPool(func() {
+				controller.Send(action)
+			})
+		}()
+		var (
+			application string
+			gotSent     bool
+			returned    bool
+		)
+		defer func() {
+			if !returned {
+				return
+			}
+			onMainSync(func() {
+				controller.Send(sel("setDelegate:"), objc.ID(0))
+				docSendMu.Lock()
+				delete(docSendChannels, delegate)
+				docSendMu.Unlock()
+				delegate.Send(selRelease)
+				controller.Send(selRelease)
+			})
+		}()
+		timer := time.NewTimer(90 * time.Second)
+		defer timer.Stop()
+		for !gotSent || !returned {
+			select {
+			case appID := <-sent:
+				application = appID
+				gotSent = true
+				sent = nil
+			case <-openDone:
+				returned = true
+				openDone = nil
+			case <-timer.C:
+				switch {
+				case !returned && !gotSent:
+					t.Fatal("UIKit's openDocumentWithDefaultApplication did not finish")
+				case !gotSent:
+					t.Fatal("UIKit did not finish sending the file")
+				default:
+					t.Fatalf("UIKit sent the file to %q, but openDocumentWithDefaultApplication did not return", application)
+				}
 			}
 		}
-	}
-	if application != "dev.nsgo.documents1385" {
-		t.Fatalf("UIKit sent the file to %q", application)
-	}
-	t.Logf("UIKit completed sending %s to %s", name, application)
+		if application != "dev.nsgo.documents1385" {
+			t.Fatalf("UIKit sent the file to %q", application)
+		}
+		t.Logf("UIKit completed sending %s to %s", name, application)
+	})
 }
