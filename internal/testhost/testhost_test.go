@@ -136,3 +136,25 @@ func TestPinCameraPreview(t *testing.T) {
 		t.Errorf("pinned: preview %v, cameras %+v", got.CameraPreview, got.Cameras)
 	}
 }
+
+func TestWheelSteps(t *testing.T) {
+	cases := []struct {
+		delta, unit driver.Points
+		want        int32
+	}{
+		{0, 40, 0},
+		{120, 0, 0},
+		{120, 40, 3},
+		{-120, 40, -3},
+		{40, 40, 1},
+		{10, 40, 1},
+		{-10, 40, -1},
+		{120, 99, 1},
+		{-200, 99, -2},
+	}
+	for _, tc := range cases {
+		if got := WheelSteps(tc.delta, tc.unit); got != tc.want {
+			t.Errorf("WheelSteps(%v, %v) = %d, want %d", tc.delta, tc.unit, got, tc.want)
+		}
+	}
+}

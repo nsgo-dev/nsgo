@@ -156,6 +156,35 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return t.do(with(t.page(at), "op", "scroll", "dx", delta.X, "dy", delta.Y))
 }
 
+// Wheel dispatches a discrete line-unit browser WheelEvent (DOM_DELTA_LINE) at at.
+func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	if delta.X == 0 && delta.Y == 0 {
+		return nil
+	}
+	r := t.s.host.Call("getBoundingClientRect")
+	x := r.Get("left").Float() + float64(at.X)
+	y := r.Get("top").Float() + float64(at.Y)
+	target := js.Global().Get("document").Call("elementFromPoint", x, y)
+	if !target.Truthy() {
+		target = t.s.host
+	}
+	ev := js.Global().Get("WheelEvent").New("wheel", map[string]any{
+		"bubbles":    true,
+		"cancelable": true,
+		"clientX":    x,
+		"clientY":    y,
+		"deltaX":     float64(testhost.WheelSteps(delta.X, wheelNotch)),
+		"deltaY":     float64(testhost.WheelSteps(delta.Y, wheelNotch)),
+		"deltaMode":  1, // WheelEvent.DOM_DELTA_LINE
+		"ctrlKey":    mods.Control,
+		"shiftKey":   mods.Shift,
+		"altKey":     mods.Alt,
+		"metaKey":    mods.Platform,
+	})
+	target.Call("dispatchEvent", ev)
+	return nil
+}
+
 func (t *testSurface) Hover(at driver.Point) error {
 	return t.do(with(t.page(at), "op", "hover"))
 }

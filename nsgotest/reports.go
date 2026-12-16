@@ -143,6 +143,19 @@ func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) 
 	a.t.Helper()
 	a.step("wheel(%s, %v)", selector, delta)
 	v := a.gestureView(selector, driver.EventWheel)
+	if a.target != nil {
+		page := a.target.reveal(v)
+		// The surface takes the scroll-offset delta, opposite to content movement, matching Scroll.
+		offset := driver.Point{X: -delta.X, Y: -delta.Y}
+		if err := a.target.surface.Wheel(page, offset, mods); errors.Is(err, testhost.ErrNoMouse) {
+			a.t.Skipf("nsgotest: %s: %v", a.stepName, err)
+			return
+		} else {
+			a.target.check(err)
+		}
+		a.done()
+		return
+	}
 	at, _ := v.center()
 	a.dispatch(driver.Event{Kind: driver.EventWheel, ID: v.ID, Phase: driver.GestureChanged, Point: at, Delta: delta, Modifiers: mods})
 }

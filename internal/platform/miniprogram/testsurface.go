@@ -336,6 +336,10 @@ func (t *liveSurface) Answer(id uint32, index int) error {
 	return err
 }
 
+func (t *liveSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
+	return testhost.ErrNoMouse
+}
+
 func (t *liveSurface) ChooseMenu(uint32) error     { return testhost.ErrNoMenu }
 func (t *liveSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
 func (t *liveSurface) ChoosePopup(uint32) error    { return testhost.ErrNoMenu }

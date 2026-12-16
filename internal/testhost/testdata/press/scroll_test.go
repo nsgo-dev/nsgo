@@ -30,6 +30,95 @@ func TestTouchpadScrollUsesPointDistances(t *testing.T) {
 	}
 }
 
+// A mouse wheel step must reach OnWheel with Precise == false on desktop and web targets, and skip on targets without a mouse.
+func TestMouseWheelDeliversNonPreciseEvent(t *testing.T) {
+	var events []core.WheelEvent
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.All(20)},
+			Children: []core.Node{
+				core.View{
+					TestID: "stage",
+					Style:  core.Style{Width: core.Pt(200), Height: core.Pt(120)},
+					OnWheel: func(e core.WheelEvent) {
+						events = append(events, e)
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(300, 240))
+
+	app.Wheel("id:stage", core.Point{Y: -120}, core.Modifiers{})
+	if len(events) == 0 {
+		t.Fatal("vertical wheel down delivered no events")
+	}
+	var sumY core.Points
+	for _, e := range events {
+		if e.Touchpad {
+			t.Fatalf("vertical wheel down reported Touchpad=true: %+v", e)
+		}
+		if e.Phase != core.GestureChanged {
+			t.Fatalf("vertical wheel down phase = %v, want GestureChanged", e.Phase)
+		}
+		if math.Abs(float64(e.Position.X-100)) > 2 || math.Abs(float64(e.Position.Y-60)) > 2 {
+			t.Fatalf("vertical wheel down position = %v, want ~{100 60}", e.Position)
+		}
+		sumY += e.Delta.Y
+	}
+	if sumY >= 0 {
+		t.Fatalf("vertical wheel down delta Y = %v, want < 0", sumY)
+	}
+
+	events = nil
+	app.Wheel("id:stage", core.Point{Y: 120}, core.Modifiers{})
+	if len(events) == 0 {
+		t.Fatal("vertical wheel up delivered no events")
+	}
+	sumY = 0
+	for _, e := range events {
+		if e.Touchpad {
+			t.Fatalf("vertical wheel up reported Touchpad=true: %+v", e)
+		}
+		sumY += e.Delta.Y
+	}
+	if sumY <= 0 {
+		t.Fatalf("vertical wheel up delta Y = %v, want > 0", sumY)
+	}
+
+	events = nil
+	app.Wheel("id:stage", core.Point{X: -120}, core.Modifiers{})
+	if len(events) == 0 {
+		t.Fatal("horizontal wheel delivered no events")
+	}
+	var sumX core.Points
+	for _, e := range events {
+		if e.Touchpad {
+			t.Fatalf("horizontal wheel reported Touchpad=true: %+v", e)
+		}
+		sumX += e.Delta.X
+	}
+	if sumX >= 0 {
+		t.Fatalf("horizontal wheel delta X = %v, want < 0", sumX)
+	}
+
+	events = nil
+	app.Wheel("id:stage", core.Point{Y: -120}, core.Modifiers{Control: true})
+	if len(events) == 0 {
+		t.Fatal("Control+wheel delivered no events")
+	}
+	for _, e := range events {
+		if e.Touchpad {
+			t.Fatalf("Control+wheel reported Touchpad=true: %+v", e)
+		}
+		if !e.Modifiers.Control {
+			t.Fatalf("Control+wheel missing Control modifier: %+v", e)
+		}
+		if e.Delta.Y >= 0 {
+			t.Fatalf("Control+wheel delta Y = %v, want < 0", e.Delta.Y)
+		}
+	}
+}
+
 func TestScrollIntoViewPageAndPress(t *testing.T) {
 	var pressed int
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {

@@ -1219,7 +1219,7 @@ func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 			AccessibilityActions:  []core.AccessibilityAction{{Name: "delete", Label: "Delete"}},
 			OnPress:               func(core.PressEvent) {},
 			OnAccessibilityAction: func(string) {},
-			OnWheel:               func(core.WheelEvent) {},
+			OnRotation:            func(core.GestureEvent) {},
 		}
 	}
 
@@ -1239,9 +1239,9 @@ func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 			want: `accessibilityAction(id:box, "delete")`,
 		},
 		{
-			name: "wheel_as_first_step",
-			act:  func(a *App) { a.Wheel("id:box", driver.Point{Y: 20}, driver.Modifiers{}) },
-			want: `wheel(id:box, {0 20})`,
+			name: "rotate_as_first_step",
+			act:  func(a *App) { a.Rotate("id:box", 0.5) },
+			want: `rotate(id:box, [0.5])`,
 		},
 		{
 			name: "headerBack_as_first_step",
@@ -1271,6 +1271,94 @@ func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 			}
 		})
 	}
+}
+
+type wheelRecordingSurface struct {
+	noSurface
+	err  error
+	at   driver.Point
+	d    driver.Point
+	mods driver.Modifiers
+	n    int
+}
+
+func (s *wheelRecordingSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	s.at, s.d, s.mods = at, delta, mods
+	s.n++
+	return s.err
+}
+
+func TestTargetWheelRoutesToSurfaceAndSkipsWithoutMouse(t *testing.T) {
+	var headlessEvents []core.WheelEvent
+	root := func(*core.Scope) core.Node {
+		return core.View{
+			TestID: "stage",
+			Style:  core.Style{Width: core.Pt(100), Height: core.Pt(60)},
+			OnWheel: func(e core.WheelEvent) {
+				headlessEvents = append(headlessEvents, e)
+			},
+		}
+	}
+
+	t.Run("headless_unchanged", func(t *testing.T) {
+		headlessEvents = nil
+		a := Start(t, root, Size(240, 200))
+		wantMods := driver.Modifiers{Control: true}
+		a.Wheel("id:stage", driver.Point{X: 15, Y: -120}, wantMods)
+		if len(headlessEvents) != 1 {
+			t.Fatalf("headless events = %d, want 1", len(headlessEvents))
+		}
+		ev := headlessEvents[0]
+		if ev.Touchpad || ev.Phase != core.GestureChanged || ev.Delta != (core.Point{X: 15, Y: -120}) || ev.Modifiers != wantMods {
+			t.Fatalf("headless wheel = %+v", ev)
+		}
+	})
+
+	t.Run("routes_to_surface", func(t *testing.T) {
+		a := Start(t, root, Size(240, 200))
+		surf := &wheelRecordingSurface{}
+		a.target = &target{a: a, surface: surf}
+		defer func() { a.target = nil }()
+		wantMods := driver.Modifiers{Shift: true}
+		a.Wheel("id:stage", driver.Point{X: 40, Y: -120}, wantMods)
+		if surf.n != 1 {
+			t.Fatalf("Wheel calls = %d, want 1", surf.n)
+		}
+		if surf.at != (driver.Point{X: 50, Y: 30}) {
+			t.Fatalf("Wheel at = %v, want {50 30}", surf.at)
+		}
+		if surf.d != (driver.Point{X: -40, Y: 120}) {
+			t.Fatalf("Wheel delta = %v, want {-40 120}", surf.d)
+		}
+		if surf.mods != wantMods {
+			t.Fatalf("Wheel mods = %+v, want %+v", surf.mods, wantMods)
+		}
+	})
+
+	t.Run("skips_without_mouse", func(t *testing.T) {
+		a := Start(t, root, Size(240, 200))
+		capTB := &skipCaptureTB{TB: t}
+		a.t = capTB
+		a.target = &target{a: a, surface: &wheelRecordingSurface{err: testhost.ErrNoMouse}}
+		defer func() {
+			a.target = nil
+			a.t = t
+		}()
+		continued := false
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.Wheel("id:stage", driver.Point{Y: -120}, driver.Modifiers{})
+			continued = true
+		}()
+		<-done
+		if continued {
+			t.Fatal("Wheel continued after ErrNoMouse")
+		}
+		if !strings.Contains(capTB.skipped, "wheel(id:stage, {0 -120})") || !strings.Contains(capTB.skipped, "mouse") {
+			t.Fatalf("skip message = %q, want step name and missing mouse device", capTB.skipped)
+		}
+	})
 }
 
 type diagnosticSurface struct {

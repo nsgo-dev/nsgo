@@ -595,6 +595,52 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return nil
 }
 
+// Wheel sends a discrete line-unit mouse wheel event at at with no scroll phase.
+func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	if delta.X == 0 && delta.Y == 0 {
+		return nil
+	}
+	t.follow()
+	loadCG()
+	const line = 1 // kCGScrollEventUnitLine
+	linesX := testhost.WheelSteps(-delta.X, wheelLine)
+	linesY := testhost.WheelSteps(-delta.Y, wheelLine)
+	var flags uint64
+	if mods.Shift {
+		flags |= flagShift
+	}
+	if mods.Control {
+		flags |= flagControl
+	}
+	if mods.Alt {
+		flags |= flagOption
+	}
+	if mods.Platform {
+		flags |= flagCommand
+	}
+	onMainSync(func() {
+		if t.s.closed {
+			return
+		}
+		if t.s.testPointer != nil {
+			*t.s.testPointer = t.windowPoint(at)
+		}
+		t.s.commitPending()
+		ev := cgEventCreateScrollWheelEvent2(0, line, 2, linesY, linesX, 0)
+		defer apple.Release(ev)
+		if flags != 0 {
+			cgEventSetFlags(ev, flags)
+		}
+		cgEventSetLocation(ev, t.screenPoint(at))
+		ns := objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), ev)
+		rememberTestInput(ns)
+		if hit := t.hit(at); hit != 0 {
+			hit.Send(sel("scrollWheel:"), ns)
+		}
+	})
+	return nil
+}
+
 // screenPoint is p in the global display coordinates CGEvents use: from
 // the main screen's top left.
 func (t *testSurface) screenPoint(p driver.Point) apple.CGPoint {

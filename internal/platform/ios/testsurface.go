@@ -907,6 +907,11 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return t.scrollDevice(w, at, delta)
 }
 
+// Wheel implements testhost.Surface: iOS and tvOS test hosts have no mouse wheel.
+func (t *testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
+	return testhost.ErrNoMouse
+}
+
 // scrollDevice moves the innermost UIScrollView under at that can scroll toward
 // delta, or dispatches EventWheel to the innermost view listening for wheel
 // input if it sits inside any enclosing scroll view.

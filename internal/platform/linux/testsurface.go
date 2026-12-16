@@ -324,6 +324,34 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return nil
 }
 
+// Wheel sends a discrete wheel-unit scroll event at at without a touchpad gesture.
+func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	if delta.X == 0 && delta.Y == 0 {
+		return nil
+	}
+	var state uint32
+	if mods.Control {
+		state |= gdkControl
+	}
+	if mods.Alt {
+		state |= gdkAlt
+	}
+	if mods.Shift {
+		state |= gdkShift
+	}
+	if mods.Platform {
+		state |= gdkSuper
+	}
+	dx := float64(testhost.WheelSteps(delta.X, wheelNotch))
+	dy := float64(testhost.WheelSteps(delta.Y, wheelNotch))
+	t.scripted(func() {
+		t.w.lastPointer = at
+		t.w.shieldScroll.reset()
+		t.w.wheelEventKnown(state, at, dx, dy, false, true)
+	})
+	return nil
+}
+
 func (t *testSurface) Hover(at driver.Point) error {
 	t.scripted(func() {
 		if at.X < 0 || at.Y < 0 {

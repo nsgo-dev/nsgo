@@ -3845,6 +3845,9 @@ func pressedButton() driver.MouseButton {
 // modifier keys held, for an event of kind.
 func (v *view) pointer(kind driver.EventKind, event objc.ID) driver.Event {
 	loc := eventLocation(event)
+	if event.Send(selWindow) == 0 && v.surface != nil && v.surface.window != 0 {
+		loc = objc.Send[apple.CGPoint](v.surface.window, sel("convertPointFromScreen:"), loc)
+	}
 	p := v.windowPoint(loc)
 	return driver.Event{Kind: kind, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: v.page(loc),
 		Modifiers: apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))}

@@ -7,6 +7,7 @@ package testhost
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -130,6 +131,10 @@ type Surface interface {
 	// Scroll scrolls the content under at by delta, as a wheel, a
 	// trackpad or a drag that rests before it lifts does.
 	Scroll(at driver.Point, delta driver.Point) error
+	// Wheel turns a discrete mouse wheel over at by delta in points (the
+	// scroll-offset change, opposite to content movement, matching Scroll),
+	// with mods held; ErrNoMouse on targets without a mouse.
+	Wheel(at, delta driver.Point, mods driver.Modifiers) error
 	// Hover moves the mouse to at; a point outside the surface leaves it.
 	Hover(at driver.Point) error
 	// Type types text into the focused field, a key at a time.
@@ -313,6 +318,10 @@ var host Host
 // native menus: a phone's, or the web's.
 var ErrNoMenu = errors.New("the platform shows no native menus")
 
+// ErrNoMouse is a wheel step's answer on a platform without a mouse,
+// such as a phone, a watch or a TV.
+var ErrNoMouse = errors.New("the platform has no mouse wheel")
+
 // ErrNoTray is a tray step's answer where the machine has no tray host
 // available for the test, such as Linux without a D-Bus session bus.
 var ErrNoTray = errors.New("no tray host is available on this machine")
@@ -335,6 +344,28 @@ func RequireInputMethod() bool {
 // ErrSurfaceClosed is a screenshot's answer when its surface closed
 // before or while it was taken.
 var ErrSurfaceClosed = errors.New("the surface is closed")
+
+// WheelSteps converts a point delta into discrete mouse wheel steps of unit
+// points, keeping a non-zero delta at least one step in its sign.
+func WheelSteps(delta, unit driver.Points) int32 {
+	if delta == 0 || unit <= 0 {
+		return 0
+	}
+	v := math.Round(float64(delta) / float64(unit))
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if v < math.MinInt32 {
+		return math.MinInt32
+	}
+	if n := int32(v); n != 0 {
+		return n
+	}
+	if delta > 0 {
+		return 1
+	}
+	return -1
+}
 
 // Register makes h the test host; a backend's init calls it.
 func Register(h Host) { host = h }

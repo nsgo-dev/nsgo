@@ -305,6 +305,9 @@ func TestLiveSurfaceAlertsMenusAndScreenshot(t *testing.T) {
 	if !errors.Is(s.Compose("a"), testhost.ErrNoInputMethod) || !errors.Is(s.Commit("a"), testhost.ErrNoInputMethod) {
 		t.Fatal("IME did not report ErrNoInputMethod")
 	}
+	if !errors.Is(s.Wheel(driver.Point{X: 10, Y: 10}, driver.Point{Y: 40}, driver.Modifiers{}), testhost.ErrNoMouse) {
+		t.Fatal("Wheel did not report ErrNoMouse")
+	}
 
 	// Screenshot produces a valid PNG matching the viewport with view 2's red fill.
 	raw, err := s.Screenshot()

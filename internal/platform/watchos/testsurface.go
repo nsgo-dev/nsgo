@@ -561,6 +561,10 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	return err
 }
 
+func (t *testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
+	return testhost.ErrNoMouse
+}
+
 func (t *testSurface) ChooseMenu(uint32) error     { return testhost.ErrNoMenu }
 func (t *testSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
 func (t *testSurface) ChoosePopup(uint32) error    { return testhost.ErrNoMenu }

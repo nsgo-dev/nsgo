@@ -137,6 +137,11 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return t.do(map[string]any{"op": "scroll", "x": at.X, "y": at.Y, "dx": delta.X, "dy": delta.Y})
 }
 
+// Wheel implements testhost.Surface: Android test hosts have no mouse wheel.
+func (t *testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
+	return testhost.ErrNoMouse
+}
+
 func (t *testSurface) Hover(driver.Point) error { return nil }
 
 func (t *testSurface) Type(text string) error {

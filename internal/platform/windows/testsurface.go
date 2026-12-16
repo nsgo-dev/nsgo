@@ -426,6 +426,67 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	return nil
 }
 
+// wheelDeltaUnits converts a point delta into signed Win32 wheel units as a
+// non-zero multiple of WHEEL_DELTA (120) so wndProc treats it as a discrete
+// mouse wheel rather than a precision touchpad.
+func wheelDeltaUnits(delta, step driver.Points) int16 {
+	notches := testhost.WheelSteps(delta, step)
+	const maxNotches = 32760 / 120
+	if notches > maxNotches {
+		notches = maxNotches
+	} else if notches < -maxNotches {
+		notches = -maxNotches
+	}
+	return int16(notches * 120)
+}
+
+// Wheel sends discrete WM_MOUSEWHEEL / WM_MOUSEHWHEEL messages at at in notch
+// units (multiples of 120), with mods held in the thread's keyboard state.
+func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	if delta.X == 0 && delta.Y == 0 {
+		return nil
+	}
+	var keys uintptr
+	if mods.Shift {
+		keys |= wheelMKShift
+	}
+	if mods.Control {
+		keys |= wheelMKControl
+	}
+	t.scripted(func() {
+		var saved [256]byte
+		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+		state := saved
+		for _, key := range []uintptr{vkControl, vkShift, vkMenu, vkLWin, vkRWin, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5} {
+			state[key] &^= 0x80
+		}
+		for _, key := range []struct {
+			code uintptr
+			held bool
+		}{{vkControl, mods.Control}, {vkShift, mods.Shift}, {vkMenu, mods.Alt}, {vkLWin, mods.Platform}} {
+			if key.held {
+				state[key.code] |= 0x80
+			}
+		}
+		hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
+		defer hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+		pt := point{t.w.px(at.X), t.w.px(at.Y)}
+		clientToScreen.Call(t.w.hwnd, uintptr(unsafe.Pointer(&pt)))
+		lParam := uintptr(uint32(uint16(pt.Y))<<16 | uint32(uint16(pt.X)))
+		if delta.Y != 0 {
+			winDelta := wheelDeltaUnits(-delta.Y, wheelStep(false))
+			wParam := uintptr(uint32(uint16(winDelta))<<16) | keys
+			hostSendMessage.Call(t.w.hwnd, wmMouseWheel, wParam, lParam)
+		}
+		if delta.X != 0 {
+			winDelta := wheelDeltaUnits(delta.X, wheelStep(true))
+			wParam := uintptr(uint32(uint16(winDelta))<<16) | keys
+			hostSendMessage.Call(t.w.hwnd, wmMouseHWheel, wParam, lParam)
+		}
+	})
+	return nil
+}
+
 func (t *testSurface) Hover(at driver.Point) error {
 	if at.X < 0 || at.Y < 0 {
 		t.scripted(func() {

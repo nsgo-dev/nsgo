@@ -142,6 +142,9 @@ func (t *testSurface) Drag(path []driver.Point) error {
 func (t *testSurface) Scroll(at, delta driver.Point) error {
 	return t.onLoop(func() { t.w.tree.wheel(at, delta) })
 }
+func (*testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
+	return testhost.ErrNoMouse
+}
 func (t *testSurface) Hover(at driver.Point) error {
 	return t.onLoop(func() { t.w.tree.hover(at, driver.Modifiers{}) })
 }

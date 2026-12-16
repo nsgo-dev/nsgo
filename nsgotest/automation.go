@@ -1114,6 +1114,7 @@ func (noSurface) Press(driver.Point, time.Duration, driver.Modifiers) error { re
 func (noSurface) RightClick(driver.Point) error                             { return errNoWindow }
 func (noSurface) Drag([]driver.Point) error                                 { return errNoWindow }
 func (noSurface) Scroll(driver.Point, driver.Point) error                   { return errNoWindow }
+func (noSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error  { return errNoWindow }
 func (noSurface) Hover(driver.Point) error                                  { return errNoWindow }
 func (noSurface) Type(string) error                                         { return errNoWindow }
 func (noSurface) Compose(string) error                                      { return errNoWindow }
