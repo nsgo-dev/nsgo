@@ -65,7 +65,7 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 			index--
 			start = end + 1
 		}
-	case "AXStringForRange", "AXBoundsForRange":
+	case "AXStringForRange", "AXAttributedStringForRange", "AXBoundsForRange":
 		if arg == 0 {
 			return 0
 		}
@@ -77,6 +77,10 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 		}
 		if name == "AXStringForRange" {
 			return text.Send(sel("substringWithRange:"), r)
+		}
+		if name == "AXAttributedStringForRange" {
+			s := text.Send(sel("substringWithRange:"), r)
+			return objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(sel("initWithString:"), s).Send(sel("autorelease"))
 		}
 		if v.up == nil || v.up.native == 0 {
 			return 0

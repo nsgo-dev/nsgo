@@ -437,6 +437,13 @@ func (v *view) setProps(p *driver.ViewProps) {
 		}
 		if now == nil || before == nil || now.Selection != before.Selection {
 			axPost()(v.accessElement(), apple.NSString("AXSelectedTextChanged"), 0)
+			// VoiceOver can keep the typing field's insertion point after the document selection changes.
+			if now != nil && before != nil && now.Selection.Start < now.Selection.End && v.input.focused && !p.ElementsHidden && objc.Send[bool](v.input.field.Send(selWindow), sel("isKeyWindow")) {
+				selected, _ := documentAttribute(now, "AXSelectedText")
+				if text := apple.GoString(selected); text != "" {
+					announce(text)
+				}
+			}
 		}
 	}
 	if v.propsSet && p.Invalid != old.Invalid {
@@ -586,7 +593,7 @@ func editorAccessMethods(cell bool) []objc.MethodDef {
 				if names == 0 {
 					names = nsArray(nil)
 				}
-				for _, name := range []string{"AXStringForRange", "AXBoundsForRange", "AXRangeForLine", "AXLineForIndex"} {
+				for _, name := range []string{"AXStringForRange", "AXAttributedStringForRange", "AXBoundsForRange", "AXRangeForLine", "AXLineForIndex"} {
 					names = axAddAttr(names, name)
 				}
 			}

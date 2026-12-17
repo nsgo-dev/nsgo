@@ -105,6 +105,10 @@ func TestInputAccessibilityLabel(t *testing.T) {
 				if got := objc.Send[apple.NSRange](selected, sel("rangeValue")); got.Location != 3 || got.Length != 6 {
 					t.Errorf("selection %+v", got)
 				}
+				attributed := field.Send(sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXAttributedStringForRange"), selected)
+				if attributed == 0 || apple.GoString(attributed.Send(sel("string"))) != "@Alice" {
+					t.Error("attributed selection does not match the document selection")
+				}
 				rangeText := field.Send(sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXStringForRange"), axDocumentRange(10, 13))
 				if got := apple.GoString(rangeText); got != "now" {
 					t.Errorf("second line %q", got)
@@ -145,6 +149,53 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			delete(views, v.input.host)
 			v.native.Send(selRelease)
 			window.Send(selRelease)
+		}
+	})
+}
+
+func TestDocumentSelectionAnnouncement(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		window := objc.ID(multilineGeometryWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		defer window.Send(selRelease)
+		s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+		v := s.create(driver.KindInput, 1)
+		s.views[v.id] = v
+		defer s.delete(v, false)
+		v.configure(&driver.InputConfig{})
+		window.Send(sel("contentView")).Send(selAddSubview, v.native)
+
+		var spoken []string
+		original := axPost
+		post := original()
+		axPost = func() func(element, name, info objc.ID) {
+			return func(element, name, info objc.ID) {
+				if info != 0 {
+					if msg := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
+						spoken = append(spoken, apple.GoString(msg))
+					}
+				}
+				post(element, name, info)
+			}
+		}
+		defer func() { axPost = original }()
+		show := func(start, end int, hidden bool) {
+			doc := &driver.AccessibilityDocument{Text: "🚲 @Alice\nnow", Selection: driver.TextRange{Start: start, End: end}}
+			v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Document: doc, ElementsHidden: hidden})
+		}
+		show(0, 0, false)
+		show(0, 2, false) // Unfocused.
+		v.input.focused = true
+		show(3, 9, false)
+		show(3, 9, false) // Same selection after a layout pass.
+		show(9, 9, false)
+		show(0, 2, true)
+		show(10, 13, false)
+		v.input.focused = false
+		if !slices.Equal(spoken, []string{"@Alice", "now"}) {
+			t.Errorf("selection announcements %q", spoken)
 		}
 	})
 }
