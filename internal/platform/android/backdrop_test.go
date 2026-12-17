@@ -117,7 +117,7 @@ func TestBackdropMathJava(t *testing.T) {
 	bits := func(f float32) string { return fmt.Sprintf("%x", math.Float32bits(f)) }
 	for _, s := range specs {
 		w.float(s.density)
-		writeBackdrop(&w, s.filters)
+		writeBackdrop(&w, &driver.ViewStyle{Effects: &driver.Effects{BackdropFilters: s.filters}})
 		m, color, blur, _ := driver.SplitFilters(s.filters)
 		line := fmt.Sprintf("spec %v %s %v", blur > 0 || color, bits(float32(blur)*s.density), color)
 		if color {
@@ -129,6 +129,13 @@ func TestBackdropMathJava(t *testing.T) {
 			}
 		}
 		want = append(want, line)
+	}
+	// The same record must preserve fallback filters on Android 12 and select glass on 13, even without a blur.
+	fallback := &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 8}, {Kind: driver.FilterSaturate, Amount: 2}}}
+	for range 2 {
+		writeBackdrop(&w, &driver.ViewStyle{Glass: driver.GlassRegular, GlassInteractive: true, Effects: fallback})
+		writeBackdrop(&w, &driver.ViewStyle{Glass: driver.GlassClear})
+		writeBackdrop(&w, &driver.ViewStyle{GlassInteractive: true})
 	}
 	w.u32(uint32(len(pads)))
 	for _, p := range pads {
@@ -173,6 +180,7 @@ func TestBackdropDrawContainerAcyclic(t *testing.T) {
 		filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "BackdropMath.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "Backdrop.java"),
+		filepath.Join("java", "dev", "oneo", "nsgo", "Glass.java"),
 	}
 	args = append(args, "java/dev/oneo/nsgo/FrameVisibility.java", "java/dev/oneo/nsgo/BoundedLayout.java")
 	if err := filepath.WalkDir(filepath.Join("testdata", "backdrop"), func(path string, entry fs.DirEntry, err error) error {

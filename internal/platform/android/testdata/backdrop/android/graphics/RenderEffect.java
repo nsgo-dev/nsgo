@@ -1,6 +1,10 @@
 package android.graphics;
 
 public class RenderEffect {
+    public static RenderEffect createRuntimeShaderEffect(RuntimeShader shader, String input) {
+        shader.check(input);
+        return new RenderEffect();
+    }
     public final float blurX, blurY;
 
     public RenderEffect() {

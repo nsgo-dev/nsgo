@@ -70,9 +70,36 @@ public final class BackdropCycleCheck {
         testCoverPreservesBleedingContainerBackground();
         testUnclippedContainerDoesNotSkipEarlierSiblings();
         testClippedBackdropChildren();
+        testGlassInChildCoordinates();
         testCoverAccountsForScrollOffset();
         testOffScreenUnclippedViewGroupChild();
         System.out.println("ok");
+    }
+
+    private static void testGlassInChildCoordinates() {
+        TestHost host = new TestHost();
+        Container group = new Container("group", 0, 0, 300, 240, host);
+        View glass = new View("glass", 30, 20, 180, 80);
+        group.addView(new View("source", 0, 0, 300, 240));
+        group.addView(glass);
+        host.ancestors.add(group);
+        BackdropMath.Spec spec = new BackdropMath.Spec(null, 36f, 1, true, 3f);
+        host.specs.put(glass, spec);
+        class Capture extends Canvas {
+            int panes;
+            @Override public void drawRenderNode(RenderNode node) {
+                if (node.renderEffect != null) {
+                    if (node.right != 180 || node.bottom != 80 || node.children.size() != 1) throw new AssertionError("glass must sample a padded blur at the child's resolution");
+                    panes++;
+                }
+                super.drawRenderNode(node);
+            }
+        }
+        Capture canvas = new Capture();
+        group.draw(canvas);
+        spec.press = 1;
+        group.draw(canvas);
+        if (canvas.panes != 2) throw new AssertionError("expected glass before and during a press");
     }
 
     private static void testClippedBackdropChildren() {

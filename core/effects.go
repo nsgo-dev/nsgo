@@ -43,7 +43,7 @@ type (
 	BlendMode = driver.BlendMode
 	// BackdropMaterial is the system material iOS draws a backdrop blur with. macOS draws its closest material for one other than BackdropUltraThin, the zero value, and blurs by the radius for that.
 	BackdropMaterial = driver.BackdropMaterial
-	// GlassEffect is Apple's Liquid Glass.
+	// GlassEffect selects regular or clear glass over a view's backdrop.
 	GlassEffect = driver.GlassEffect
 	// Keyframes are a keyframe animation's steps.
 	Keyframes = driver.Keyframes

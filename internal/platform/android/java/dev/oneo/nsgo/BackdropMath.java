@@ -11,10 +11,21 @@ final class BackdropMath {
     static final class Spec {
         final float[] colorMatrix;
         final float blur;
+        final int glass;
+        final float density;
+        final boolean interactive;
+        float press, pressX, pressY;
 
         Spec(float[] colorMatrix, float blur) {
+            this(colorMatrix, blur, 0, false, 1f);
+        }
+
+        Spec(float[] colorMatrix, float blur, int glass, boolean interactive, float density) {
             this.colorMatrix = colorMatrix;
             this.blur = blur;
+            this.glass = glass;
+            this.density = density;
+            this.interactive = interactive;
         }
 
         boolean active() {
@@ -22,18 +33,23 @@ final class BackdropMath {
         }
 
         boolean sameAs(Spec o) {
-            return o != null && blur == o.blur && java.util.Arrays.equals(colorMatrix, o.colorMatrix);
+            return o != null && glass == o.glass && interactive == o.interactive && blur == o.blur && java.util.Arrays.equals(colorMatrix, o.colorMatrix);
         }
     }
 
     /** Reads one view's filters as backdrop.go's writeBackdrop writes them, scaling the blur from points by density. */
-    static Spec read(DataInputStream in, float density) throws IOException {
+    static Spec read(DataInputStream in, float density, int api) throws IOException {
         float[] matrix = null;
-        if (Protocol.flag(in.readUnsignedByte(), 0)) {
+        int flags = in.readUnsignedByte();
+        if (Protocol.flag(flags, 0)) {
             matrix = new float[20];
             for (int i = 0; i < 20; i++) matrix[i] = in.readFloat();
         }
         float blur = Math.max(0f, in.readFloat() * density);
+        int glass = (flags >> 1) & 3;
+        if (api >= 33 && glass != 0) {
+            return new Spec(null, (glass == 1 ? 12f : 2f) * density, glass, Protocol.flag(flags, 3), density);
+        }
         return new Spec(matrix, blur);
     }
 

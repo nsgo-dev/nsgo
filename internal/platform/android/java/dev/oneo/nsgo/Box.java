@@ -209,6 +209,10 @@ final class Box extends GradientDrawable {
         return path;
     }
 
+    float[] glassCorners(int width, int height) {
+        return Shape.fit(corners(), width, height);
+    }
+
     /** Each corner's radius: top left, top right, bottom right, bottom left. */
     private float[] corners() {
         if (look.corners != null) return look.corners;

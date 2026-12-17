@@ -402,7 +402,6 @@ final class Backdrop {
                                 RenderEffect effect = createEffect(spec.blur * sx, spec.blur * sy, spec.colorMatrix);
                                 if (effect != null) {
                                     childBlur = State.newBlur(bw, bh);
-                                    childBlur.setAlpha(child.getAlpha());
                                     RenderNode blurred = scaled ? State.newBlur(sw, sh) : childBlur;
                                     blurred.setRenderEffect(effect);
                                     RecordingCanvas bc = blurred.beginRecording();
@@ -416,11 +415,23 @@ final class Backdrop {
                                         oc.drawRenderNode(blurred);
                                         childBlur.endRecording();
                                     }
+                                    if (spec.glass != 0) {
+                                        RenderNode pane = State.newBlur(child.getWidth(), child.getHeight());
+                                        pane.setRenderEffect(Glass.effect(child, host.backdropBox(child), spec));
+                                        RecordingCanvas surface = pane.beginRecording();
+                                        surface.concat(parentToChild);
+                                        surface.translate(blurLeft, blurTop);
+                                        surface.drawRenderNode(childBlur);
+                                        pane.endRecording();
+                                        childBlur = pane;
+                                    }
+                                    childBlur.setAlpha(child.getAlpha());
                                 }
                             }
                         }
                     }
 
+                    Matrix sampleTransform = childBlur != null && spec.glass == 0 ? parentToChild : null;
                     // If child holds nested backdrop descendants, pass accumulated down.
                     if (needsDesc) {
                         if (childToParent == null) {
@@ -439,7 +450,7 @@ final class Backdrop {
                                 RecordingCanvas wbc = withBlur.beginRecording();
                                 wbc.drawRenderNode(accumulated);
                                 drawClippedBlur(wbc, child, host.backdropBox(child),
-                                        childToParent, parentToChild, childBlur, blurLeft, blurTop,
+                                        childToParent, sampleTransform, childBlur, blurLeft, blurTop,
                                         state.tempPath, state.tempBounds);
                                 withBlur.endRecording();
                                 forChild = withBlur;
@@ -455,7 +466,7 @@ final class Backdrop {
                         int childClip = Box.children(cs, container);
                         if (childBlur != null) {
                             drawClippedBlur(cs, child, host.backdropBox(child),
-                                    childToParent, parentToChild, childBlur, blurLeft, blurTop,
+                                    childToParent, sampleTransform, childBlur, blurLeft, blurTop,
                                     state.tempPath, state.tempBounds);
                         }
                         cs.enableZ();
@@ -485,7 +496,7 @@ final class Backdrop {
                         children = Box.children(canvas, container);
                         if (childBlur != null) {
                             drawClippedBlur(canvas, child, host.backdropBox(child),
-                                    childToParent, parentToChild, childBlur, blurLeft, blurTop,
+                                    childToParent, sampleTransform, childBlur, blurLeft, blurTop,
                                     state.tempPath, state.tempBounds);
                         }
                         canvas.enableZ();
@@ -611,8 +622,11 @@ final class Backdrop {
             } else {
                 canvas.clipRect(0, 0, child.getWidth(), child.getHeight());
             }
-            canvas.concat(parentToChild);
-            canvas.translate(blurLeft, blurTop);
+            // Glass has already sampled the padded backdrop in the child's own coordinates.
+            if (parentToChild != null) {
+                canvas.concat(parentToChild);
+                canvas.translate(blurLeft, blurTop);
+            }
             canvas.drawRenderNode(blurNode);
             canvas.restoreToCount(save);
         }

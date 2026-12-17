@@ -191,6 +191,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final ArrayList<Node> outside = new ArrayList<>();
     /** Mounted nodes with backdrop filters and the containers above them, which draw what is behind those nodes for them to blur, on the UI thread. */
     private final HashSet<Node> backdropNodes = new HashSet<>();
+    private Node heldGlass;
+    private ValueAnimator glassPress;
     private final HashSet<ViewGroup> backdropAncestors = new HashSet<>();
     private final Object backdropState = Backdrop.createState();
     private final Backdrop.Host backdropHost = new Backdrop.Host() {
@@ -650,6 +652,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void setBackdrop(Node n, BackdropMath.Spec spec) {
         if (spec != null && !spec.active()) spec = null;
         if (spec == null ? n.backdrop == null : spec.sameAs(n.backdrop)) return;
+        if (heldGlass == n) releaseGlass(false);
         n.backdrop = spec;
         boolean had = backdropNodes.contains(n);
         if (spec != null) backdropNodes.add(n);
@@ -987,6 +990,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override
     protected void onDetachedFromWindow() {
+        releaseGlass(false);
         hardwareKeys.cancel();
         if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
@@ -3957,6 +3961,63 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return handled || mouseHandled;
     }
 
+    /** Follow the innermost interactive pane without taking the touch from a button or scroller inside it. */
+    private void touchGlass(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            releaseGlass(false);
+            for (Node n = touchHit(this, e.getX(), e.getY()); n != null; n = n.up) {
+                if (n.backdrop == null || !n.backdrop.interactive) continue;
+                float[] p = touchPoint(n.view, e.getX(), e.getY());
+                if (p == null) return;
+                n.backdrop.pressX = p[0];
+                n.backdrop.pressY = p[1];
+                heldGlass = n;
+                animateGlass(n, 1f);
+                return;
+            }
+        } else if (heldGlass != null) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                View v = heldGlass.view;
+                float[] p = touchPoint(v, e.getX(), e.getY());
+                if (p != null && p[0] >= 0 && p[1] >= 0 && p[0] < v.getWidth() && p[1] < v.getHeight()) {
+                    heldGlass.backdrop.pressX = p[0];
+                    heldGlass.backdrop.pressY = p[1];
+                    redrawBackdrops(v.getParent());
+                    return;
+                }
+            }
+            if (action != MotionEvent.ACTION_POINTER_DOWN) releaseGlass(true);
+        }
+    }
+
+    private void animateGlass(Node n, float target) {
+        BackdropMath.Spec spec = n.backdrop;
+        glassPress = ValueAnimator.ofFloat(spec.press, target);
+        glassPress.setDuration(target == 0 ? 180 : 90);
+        glassPress.addUpdateListener(a -> {
+            spec.press = (float) a.getAnimatedValue();
+            redrawBackdrops(n.view.getParent());
+        });
+        glassPress.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (glassPress == a) glassPress = null;
+            }
+        });
+        glassPress.start();
+    }
+
+    private void releaseGlass(boolean animate) {
+        if (glassPress != null) {
+            glassPress.end();
+            glassPress = null;
+        }
+        if (heldGlass == null) return;
+        if (animate) animateGlass(heldGlass, 0f);
+        else heldGlass.backdrop.press = 0;
+        heldGlass = null;
+    }
+
     /**
      * Sees each touch before the views below: a touch starting reports
      * presses outside overlays and collects the gesture views under it as
@@ -3972,6 +4033,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             keyMatcher.reset();
         }
         boolean mouseHandled = mouse.touch(e);
+        if (Build.VERSION.SDK_INT >= 33 && !backdropNodes.isEmpty()) touchGlass(e);
         if (selectTouch(e)) return true;
         touches(e);
         boolean handoffCancelSuper = false;
@@ -3997,7 +4059,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // While a node listens, the surface keeps the fingers though no
         // view took the down: a responder that claims on a move, as a
         // toast's swipe, hears the moves only then.
-        return handled || touching || mouseHandled;
+        return handled || touching || mouseHandled || heldGlass != null;
     }
 
     /**
@@ -4227,6 +4289,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** A scroll view took the touches: the nodes hear them cancelled. */
     private void touchesTaken() {
+        if (heldGlass != null) releaseGlass(true);
         if (!touching || blockingNative) return;
         touching = false;
         event(Protocol.EVENT_TOUCH, 0, 0, 0, 0, "", 0, 0, 0, 4, 0, 0, 0, null, android.os.SystemClock.uptimeMillis(), 0,
@@ -4463,7 +4526,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (in.available() >= 4) {
                 for (int i = 0, count = in.readInt(); i < count; i++) {
                     Node n = nodes.get(in.readInt());
-                    BackdropMath.Spec spec = BackdropMath.read(in, density);
+                    BackdropMath.Spec spec = BackdropMath.read(in, density, Build.VERSION.SDK_INT);
                     if (n != null) setBackdrop(n, spec);
                 }
             }
@@ -4687,6 +4750,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     wheelScroll.cancel(n.id);
                 }
                 byView.remove(n.view);
+                if (heldGlass == n) releaseGlass(false);
                 releaseBackdrops(n);
                 if (backdropNodes.remove(n) || !backdropAncestors.isEmpty()) updateBackdropAncestors();
                 engine.text.hide(surface, n.laid);

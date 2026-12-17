@@ -270,8 +270,7 @@ const (
 	BackdropChrome
 )
 
-// GlassEffect is Apple's Liquid Glass, drawn in place of the backdrop
-// blur where the system has it (iOS and macOS 26).
+// GlassEffect selects the glass material drawn in place of backdrop filters on supported platforms.
 type GlassEffect uint8
 
 const (

@@ -35,19 +35,25 @@ func writeBackdropFooter(w *writer, b *driver.MountBatch) {
 		if it.Kind != driver.ItemViewStyle {
 			continue
 		}
-		var filters []driver.Filter
-		if it.ViewStyle != nil && it.ViewStyle.Effects != nil {
-			filters = it.ViewStyle.Effects.BackdropFilters
-		}
 		w.u32(uint32(it.ID))
-		writeBackdrop(w, filters)
+		writeBackdrop(w, it.ViewStyle)
 	}
 }
 
-// writeBackdrop writes a view's backdrop filters as BackdropMath.read reads them: whether there is a color matrix and its 20 floats, rows with offsets from 0 to 1, then the widest blur in points. Drop shadows are left out, as CSS's backdrop-filter draws none.
-func writeBackdrop(w *writer, filters []driver.Filter) {
+// writeBackdrop keeps the fallback matrix and blur in their old positions. Runtimes predating glass read only bit zero of the flags.
+func writeBackdrop(w *writer, style *driver.ViewStyle) {
+	var filters []driver.Filter
+	var glass driver.GlassEffect
+	var interactive bool
+	if style != nil {
+		glass = style.Glass
+		interactive = style.GlassInteractive && glass != driver.GlassNone
+		if style.Effects != nil {
+			filters = style.Effects.BackdropFilters
+		}
+	}
 	m, color, blur, _ := driver.SplitFilters(filters)
-	w.flags(color)
+	w.flags(color, glass == driver.GlassRegular, glass == driver.GlassClear, interactive)
 	if color {
 		w.floats(m[:]...)
 	}
