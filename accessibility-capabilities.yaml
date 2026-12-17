@@ -321,7 +321,7 @@ targets:
         - internal/driver/canvas_node_test.go
         - internal/platform/windows/logic_test.go
         - internal/platform/windows/com_pinning_test.go
-        - internal/platform/windows/active_descendant_test.go
+        - internal/platform/windows/active_descendant_logic_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go

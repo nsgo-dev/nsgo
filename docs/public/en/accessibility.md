@@ -68,7 +68,7 @@ core.Input{
 - Targets mounted later resolve automatically without refocusing the control.
 - Unmounted, hidden, detached, duplicate, self, cross-surface, cross-confinement, and recycled `core.List` row references are cleared automatically.
 - `base.Combobox`, `base.Select`, `base.Command`, `base.SuggestList` (via `core.Suggest`), and `base.TokenInput` wire their popup listbox and highlighted option automatically while keeping keyboard focus in the input.
-- Web maps them to `aria-activedescendant` and `aria-controls`; Linux GTK 4 exposes `active-descendant` and `controls` relations; macOS exposes `AXActiveElement` and `AXLinkedUIElements` and announces active-descendant changes; Windows UIA exposes `ControllerFor` and raises active-descendant announcements; iOS, tvOS, and Android announce active-descendant changes without moving focus (UIKit and Android `AccessibilityNodeInfo` have no native `controls` relation API). In `nsgotest`, inspect them with `App.ActiveDescendant` and `App.Controls`.
+- Web maps them to `aria-activedescendant` and `aria-controls`; Linux GTK 4 exposes `active-descendant` and `controls` relations; macOS exposes `AXActiveElement` and `AXLinkedUIElements` and announces active-descendant changes; Windows UIA exposes `ControllerFor` and raises active-descendant announcements; iOS and tvOS announce active-descendant changes without moving focus. Android does the same when the runtime reports `CAP_ACTIVE_DESCENDANT`. Older Android runtimes ignore both refs. UIKit and Android `AccessibilityNodeInfo` have no native `controls` relation API. In `nsgotest`, inspect them with `App.ActiveDescendant` and `App.Controls`.
 
 ## Actions
 
