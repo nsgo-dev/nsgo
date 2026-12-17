@@ -16,13 +16,14 @@ func TestClipKeepsOuterDecoration(t *testing.T) {
 		t.Skip("checks Android's native view drawing")
 	}
 	type sample struct{ kind, corners string }
+	kinds := []string{"view", "view-backdrop", "view-ripple", "view-foreground-ripple", "canvas", "image", "text", "input", "web", "scroll"}
 	var selected *core.Signal[sample]
 	var ratio float32
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ratio = cx.Env().PixelRatio()
 		selected = core.NewSignal(cx, sample{"view", "round"})
 		var children []core.Node
-		for _, kind := range []string{"view", "view-ripple", "view-foreground-ripple", "canvas", "image", "text", "input", "web", "scroll"} {
+		for _, kind := range kinds {
 			children = append(children, clipDecorationNode(kind, func() core.Style {
 				current := selected.Get()
 				style := core.Style{Position: core.Absolute, Left: core.Pt(80), Top: core.Pt(80),
@@ -44,7 +45,7 @@ func TestClipKeepsOuterDecoration(t *testing.T) {
 		}
 		return core.View{Style: core.Style{FlexGrow: 1, Background: core.RGB(0xffffff)}, Children: children}
 	})
-	for _, kind := range []string{"view", "view-ripple", "view-foreground-ripple", "canvas", "image", "text", "input", "web", "scroll"} {
+	for _, kind := range kinds {
 		for _, corners := range []string{"round", "shaped", "continuous"} {
 			t.Run(kind+"/"+corners, func(t *testing.T) {
 				app.Post(func() { selected.Set(sample{kind, corners}) })
@@ -91,6 +92,10 @@ func TestClipKeepsOuterDecoration(t *testing.T) {
 func clipDecorationNode(kind string, style func() core.Style) core.Node {
 	child := core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(140), Background: core.RGB(0xffff00)}}
 	switch kind {
+	case "view-backdrop":
+		// A filtered child makes Android 12+ draw the overflowing sibling through the hardware backdrop path.
+		blur := core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(24), Top: core.Pt(24), Width: core.Pt(40), Height: core.Pt(40), BackdropFilters: []core.Filter{core.Blur(10)}}}
+		return core.View{TestID: "clipped-" + kind, StyleFunc: style, Children: []core.Node{child, blur}}
 	case "canvas":
 		return core.Canvas{TestID: "clipped-" + kind, StyleFunc: style, Draw: func(d *core.Drawing, _ core.Size) {
 			d.SetFillColor(core.RGB(0xffff00)).FillRect(-40, -40, 200, 160)

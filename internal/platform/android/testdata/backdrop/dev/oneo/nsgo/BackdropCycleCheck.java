@@ -69,9 +69,48 @@ public final class BackdropCycleCheck {
         testMovedStaleStateAndNoLoop();
         testCoverPreservesBleedingContainerBackground();
         testUnclippedContainerDoesNotSkipEarlierSiblings();
+        testClippedBackdropChildren();
         testCoverAccountsForScrollOffset();
         testOffScreenUnclippedViewGroupChild();
         System.out.println("ok");
+    }
+
+    private static void testClippedBackdropChildren() {
+        TestHost host = new TestHost();
+        Container group = new Container("group", 0, 0, 100, 100, host);
+        group.clipChildren = false;
+        View source = new View("source", 0, -30, 100, 80);
+        View blur = new View("blur", 0, 0, 100, 100);
+        View header = new View("header", 0, -20, 100, 40);
+        group.addView(source);
+        group.addView(blur);
+        group.addView(header);
+        host.specs.put(blur, new BackdropMath.Spec(null, 10f));
+        host.ancestors.add(group);
+        Box.clipping.add(group);
+        class Capture extends Canvas {
+            int depth;
+            boolean sawHeader, sawSource;
+            @Override public int save() { return depth++; }
+            @Override public void restoreToCount(int n) { depth = n; }
+            @Override public void drawRenderNode(RenderNode node) {
+                if (node.children.contains(source.displayList)) {
+                    sawSource = true;
+                    if (depth == 0) throw new AssertionError("recorded source outside the body clip");
+                }
+                if (node == header.displayList) {
+                    sawHeader = true;
+                    if (depth != 2) throw new AssertionError("overflowing header outside the padding clip");
+                }
+                super.drawRenderNode(node);
+            }
+        }
+        Capture canvas = new Capture();
+        group.draw(canvas);
+        if (!canvas.sawSource || !canvas.sawHeader || canvas.depth != 0) {
+            throw new AssertionError("the backdrop must draw both siblings and restore the ancestor clip");
+        }
+        Box.reset();
     }
 
     /**

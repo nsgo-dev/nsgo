@@ -294,6 +294,8 @@ final class Backdrop {
             }
             if (first > 0) state.cover = container.getChildAt(order[first]);
 
+            // This path bypasses both View.draw and dispatchDraw. Keep the outer decoration on the destination and clip each child recording inside the border.
+            int body = Box.begin(canvas, container);
             state.drawing = true;
             try {
                 RectF accumBounds = new RectF(0, 0, w, h);
@@ -316,7 +318,8 @@ final class Backdrop {
                 RenderNode accumulated = null;
                 RenderNode openSeg = State.newSegment(w, h);
                 RecordingCanvas rc = openSeg.beginRecording();
-                if (first == 0 || Box.bleeds(container)) drawBackground(container, rc);
+                if (first == 0 || body >= 0 || Box.bleeds(container)) drawBackground(container, rc);
+                int children = Box.children(rc, container);
                 rc.enableZ();
 
                 for (int oi = first; oi < count; oi++) {
@@ -343,6 +346,7 @@ final class Backdrop {
 
                     // Flush the open segment before this backdrop child or ancestor.
                     rc.disableZ();
+                    if (children >= 0) rc.restoreToCount(children);
                     openSeg.endRecording();
                     canvas.drawRenderNode(openSeg);
                     if (accumulated == null && inherited == null) {
@@ -448,6 +452,7 @@ final class Backdrop {
                     if (oi < lastNeed) {
                         RenderNode childSeg = State.newSegment(w, h);
                         RecordingCanvas cs = childSeg.beginRecording();
+                        int childClip = Box.children(cs, container);
                         if (childBlur != null) {
                             drawClippedBlur(cs, child, host.backdropBox(child),
                                     childToParent, parentToChild, childBlur, blurLeft, blurTop,
@@ -460,6 +465,7 @@ final class Backdrop {
                             if (needsDesc) host.setInherited(child, null);
                         }
                         cs.disableZ();
+                        if (childClip >= 0) cs.restoreToCount(childClip);
                         childSeg.endRecording();
                         canvas.drawRenderNode(childSeg);
 
@@ -472,8 +478,11 @@ final class Backdrop {
 
                         openSeg = State.newSegment(w, h);
                         rc = openSeg.beginRecording();
+                        children = Box.children(rc, container);
                         rc.enableZ();
                     } else {
+                        // The final backdrop and all remaining siblings draw directly to the destination.
+                        children = Box.children(canvas, container);
                         if (childBlur != null) {
                             drawClippedBlur(canvas, child, host.backdropBox(child),
                                     childToParent, parentToChild, childBlur, blurLeft, blurTop,
@@ -493,12 +502,16 @@ final class Backdrop {
 
                 if (openSeg != null) {
                     rc.disableZ();
+                    if (children >= 0) rc.restoreToCount(children);
                     openSeg.endRecording();
                     canvas.drawRenderNode(openSeg);
+                } else if (children >= 0) {
+                    canvas.restoreToCount(children);
                 }
                 cb.superOnDrawForeground(canvas);
             } finally {
                 state.drawing = false;
+                Box.end(canvas, container, body);
             }
         }
 

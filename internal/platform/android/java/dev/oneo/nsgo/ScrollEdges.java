@@ -42,7 +42,7 @@ final class ScrollEdges extends FrameLayout {
     Backdrop.Host backdropHost;
     final Object backdropState = Backdrop.createState();
     private final Backdrop.Callbacks backdropCallbacks = new Backdrop.Callbacks() {
-        @Override public void superDraw(Canvas canvas) { ScrollEdges.super.draw(canvas); }
+        @Override public void superDraw(Canvas canvas) { drawDecorated(canvas); }
         @Override public boolean drawChild(Canvas canvas, View child, long drawingTime) {
             return ScrollEdges.this.drawChild(canvas, child, drawingTime);
         }
@@ -57,6 +57,14 @@ final class ScrollEdges extends FrameLayout {
 
     @Override
     public void draw(Canvas canvas) {
+        if (!hasEdges && backdropHost != null && backdropHost.hasBackdropDescendant(this)) {
+            Backdrop.drawContainer(this, canvas, backdropHost, backdropCallbacks, backdropState);
+            return;
+        }
+        drawDecorated(canvas);
+    }
+
+    private void drawDecorated(Canvas canvas) {
         // Box keeps the outer shadows and outline outside the content clip.
         int save = Box.begin(canvas, this);
         drawContent(canvas);
@@ -64,12 +72,8 @@ final class ScrollEdges extends FrameLayout {
     }
 
     private void drawContent(Canvas canvas) {
-        if (backdropHost == null || !backdropHost.hasBackdropDescendant(this)) {
+        if (!hasEdges || backdropHost == null || !backdropHost.hasBackdropDescendant(this)) {
             super.draw(canvas);
-            return;
-        }
-        if (!hasEdges) {
-            Backdrop.drawContainer(this, canvas, backdropHost, backdropCallbacks, backdropState);
             return;
         }
         // The edges record the scroller in dispatchDraw, so it draws there, and a backdrop filter inside it blurs what this view and its ancestors drew.
