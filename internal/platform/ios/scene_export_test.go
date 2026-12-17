@@ -207,28 +207,51 @@ func ActivateSceneForTest(sc SceneForTest, wait time.Duration) error {
 
 // CloseSceneForTest asks UIKit to destroy sc's session, as the user closing one of the app's windows does, brings keep to the front, and waits up to wait for UIKit to disconnect sc, the backend to let its surface go and keep to be active.
 //
-// iPadOS sends the whole app to the background when one of two scenes side by side closes. keep is asked for as soon as UIKit disconnects sc, before the backend lets its surface go: waiting for that first let the app drop to a background role, where the rest of a test ran from under a second to over 30 seconds, and RunningBoard sometimes killed the app or let a test time out (#4765).
+// Closing one of two side-by-side scenes can send the entire app to the background. Wake the test on UIKit's disconnect notification so it can request the kept scene without waiting for the next 50 ms poll or for surface teardown (#4765).
 func CloseSceneForTest(sc, keep SceneForTest, wait time.Duration) error {
 	var surface *surface
+	var session objc.ID
+	var stop func()
+	disconnected := make(chan error, 1)
+	finish := func(err error) {
+		select {
+		case disconnected <- err:
+		default:
+		}
+	}
 	onMainSync(func() {
 		if v := views[sc.View]; v != nil {
 			surface = v.surface
 		}
+		session = keep.Scene.Send(sel("session"))
+		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		stop = apple.Observe(center, apple.Global(uikitPath, "UISceneDidDisconnectNotification"), func(note objc.ID) {
+			if note.Send(sel("object")) == sc.Scene {
+				finish(nil)
+			}
+		})
 		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
 		handler := objcblock.New(func(_ objc.Block, err objc.ID) {
-			fmt.Printf("closing a scene failed: %s\n", apple.GoString(err.Send(sel("localizedDescription"))))
+			finish(fmt.Errorf("closing a scene failed: %s", apple.GoString(err.Send(sel("localizedDescription")))))
 		})
 		app.Send(sel("requestSceneSessionDestruction:options:errorHandler:"), sc.Scene.Send(sel("session")), objc.ID(0), handler)
 		handler.Release()
 	})
+	defer onMainSync(stop)
+	select {
+	case err := <-disconnected:
+		if err != nil {
+			return err
+		}
+	case <-time.After(wait):
+		return fmt.Errorf("the scene did not disconnect within %v", wait)
+	}
+	if err := requestScene(session); err != nil {
+		return err
+	}
 	if err := waitScenes(wait, "the scene stayed", func(scs []SceneForTest) bool {
 		return !slices.ContainsFunc(scs, func(o SceneForTest) bool { return o.Scene == sc.Scene })
 	}); err != nil {
-		return err
-	}
-	var session objc.ID
-	onMainSync(func() { session = keep.Scene.Send(sel("session")) })
-	if err := requestScene(session); err != nil {
 		return err
 	}
 	if err := waitScenes(wait, "the closed scene's surface stayed", func([]SceneForTest) bool {
