@@ -34,8 +34,14 @@ func TestInputAnswerAppliesBeforePaint(t *testing.T) {
 			},
 		}
 	}
-	w := startTestWindow(t, app, Options{Title: title + "|0", Width: 200, Height: 120})
+	w := startTestWindow(t, app, Options{Title: title, Width: 200, Height: 120})
 	waitForTitle(t, w, title+"|0")
+	// GTK can set the title before the first mount presents the window. Wait only for setup, never between input and before-paint.
+	waitFrameCondition(t, "input surface did not acquire a frame clock", func() bool {
+		var ready bool
+		w.onLoop(t, func() { ready = gtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetFrameClock(w.surface) != 0 })
+		return ready
+	})
 
 	var got, clock uintptr
 	var handler uint64
@@ -44,8 +50,7 @@ func TestInputAnswerAppliesBeforePaint(t *testing.T) {
 		motionCallback(0, 50, 40, w.handle)
 		w.noteInput(0)
 		handler = w.answer.handler
-		// The frame clock's before-paint runs before GTK paints, without the
-		// main loop turning between the input and its answer.
+		// The frame clock's before-paint runs before GTK paints, without the main loop turning between the input and its answer.
 		inputBeforePaintCallback(clock, w.handle)
 		got = gtkWindowGetTitle(w.win)
 	})
