@@ -66,13 +66,13 @@ func TestSelectionScrollTarget(t *testing.T) {
 	})
 	t.Run("insets and horizontal axis", func(t *testing.T) {
 		w, sc, text := selectionScrollFixture()
-		sc.scroll.Behavior.ContentInset.Top = 12
+		sc.scrollConfig().Behavior.ContentInset.Top = 12
 		sc.offset.Y = 0
 		if v, to := w.selectionScrollTarget(text, driver.Point{X: 100, Y: 0}, frameInterval); v != sc || to.Y != -12 {
 			t.Fatalf("inset clamp = %p %v, want -12", v, to)
 		}
-		sc.scroll.Horizontal = true
-		sc.scroll.Behavior.ContentInset = driver.Edges{}
+		sc.scrollConfig().Horizontal = true
+		sc.scrollConfig().Behavior.ContentInset = driver.Edges{}
 		sc.size, sc.offset = driver.Size{Width: 800, Height: 120}, driver.Point{X: 200}
 		for _, x := range []driver.Points{0, 240} {
 			v, to := w.selectionScrollTarget(text, driver.Point{X: x, Y: 90}, frameInterval)
@@ -86,9 +86,9 @@ func TestSelectionScrollTarget(t *testing.T) {
 			w, sc, text := selectionScrollFixture()
 			switch state {
 			case "disabled":
-				sc.scroll.Behavior.NoScroll = true
+				sc.scrollConfig().Behavior.NoScroll = true
 			case "hidden":
-				sc.parent.style.Hidden = true
+				sc.parent.ownStyle().Hidden = true
 			case "deleted":
 				text.deleted = true
 			case "detached":
@@ -131,7 +131,7 @@ func TestSelectionScrollNestedPort(t *testing.T) {
 
 func TestSelectionScrollClippedPort(t *testing.T) {
 	w, sc, text := selectionScrollFixture()
-	clip := &view{id: 4, parent: w.views[1], style: driver.ViewStyle{Clip: true, BorderWidth: 4},
+	clip := &view{id: 4, parent: w.views[1], style: &driver.ViewStyle{Clip: true, BorderWidth: 4},
 		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 40}, Size: driver.Size{Width: 160, Height: 100}}}
 	w.views[1].children = []*view{clip}
 	clip.children, sc.parent = []*view{sc}, clip

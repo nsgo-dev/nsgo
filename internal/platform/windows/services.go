@@ -507,7 +507,7 @@ func viewAt(v *view, p driver.Point, match func(*view) bool) *view {
 }
 
 func (v *view) PointerVisibility() (hidden, transparent bool) {
-	return v.style.Hidden, v.style.Opacity <= 0
+	return v.viewStyle().Hidden, v.viewStyle().Opacity <= 0
 }
 
 func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {
@@ -525,7 +525,7 @@ func (v *view) ScrollbarContains(local driver.Point) bool {
 		local.Y -= driver.Points(box.top)
 		return !in.config.HideIndicator && in.bar().Contains(local)
 	}
-	return v.kind == driver.KindScroll && !v.scroll.HideIndicator && !v.scroll.Behavior.NoScroll && v.bar().Contains(local)
+	return v.kind == driver.KindScroll && !v.scrollConfig().HideIndicator && !v.scrollConfig().Behavior.NoScroll && v.bar().Contains(local)
 }
 
 func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children bool) {
@@ -534,8 +534,8 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 		return local, false, false
 	}
 	size := frameOf(v).Size
-	self, children = driver.ReachView(size, &v.props, v.overflow, v.transformedKids, local)
-	if self && v.image.HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
+	self, children = driver.ReachView(size, v.viewProps(), v.overflow, v.transformedKids, local)
+	if self && v.imageConfig().HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
 		self = v.window.imageHit(v, size, local)
 	}
 	return local, self, children

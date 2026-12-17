@@ -321,7 +321,7 @@ func (w *window) inOverlayPopup(v *view) bool {
 		return false
 	}
 	for p := v; p != nil; p = p.parent {
-		if p.props.BeyondWindow && w.popupOf(p) != nil {
+		if p.viewProps().BeyondWindow && w.popupOf(p) != nil {
 			return true
 		}
 	}

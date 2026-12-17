@@ -49,7 +49,7 @@ func TestEditorsFollowTheUIFont(t *testing.T) {
 			for _, v := range w.entries {
 				if v.provider != 0 {
 					p := providerString(v.provider)
-					out[v.props.TestID] = goString(p)
+					out[v.ownProps().TestID] = goString(p)
 					gFree(p)
 				}
 			}

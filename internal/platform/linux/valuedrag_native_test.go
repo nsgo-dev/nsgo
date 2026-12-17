@@ -333,7 +333,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 			var srcV, sameV, accV, rejV *view
 			for _, v := range w1.views {
 				if v != nil {
-					switch v.props.TestID {
+					switch v.viewProps().TestID {
 					case "drag-source":
 						srcV = v
 					case "same-surface-target":
@@ -343,7 +343,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 			}
 			for _, v := range win2.views {
 				if v != nil {
-					switch v.props.TestID {
+					switch v.viewProps().TestID {
 					case "accept-target":
 						accV = v
 					case "reject-target":
@@ -470,7 +470,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 			found := false
 			w1.onLoop(t, func() {
 				for _, v := range w1.views {
-					if v != nil && v.props.TestID == "drag-source" {
+					if v != nil && v.viewProps().TestID == "drag-source" {
 						found = true
 						break
 					}
@@ -919,7 +919,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 				var srcV, sameV, accV, rejV *view
 				for _, v := range w1.views {
 					if v != nil {
-						switch v.props.TestID {
+						switch v.viewProps().TestID {
 						case "drag-source":
 							srcV = v
 						case "same-surface-target":
@@ -929,7 +929,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 				}
 				for _, v := range win2.views {
 					if v != nil {
-						switch v.props.TestID {
+						switch v.viewProps().TestID {
 						case "accept-target":
 							accV = v
 						case "reject-target":
@@ -1102,7 +1102,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 			found := false
 			w1.onLoop(t, func() {
 				for _, v := range w1.views {
-					if v != nil && v.props.TestID == "drag-source" {
+					if v != nil && v.viewProps().TestID == "drag-source" {
 						found = true
 						break
 					}

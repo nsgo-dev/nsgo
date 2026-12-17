@@ -341,7 +341,7 @@ func (w *window) updateAccess(v *view) bool {
 	if v.widget == 0 {
 		return false
 	}
-	p := &v.props
+	p := v.viewProps()
 	label := p.Label
 	if label == "" && v.kind == driver.KindText {
 		label = v.plain
@@ -380,7 +380,7 @@ func (w *window) updateAccess(v *view) bool {
 	if p.Expandable {
 		n.states[4] = bit(p.Expanded)
 	}
-	n.states[5] = bit(p.ElementsHidden || v.style.Hidden)
+	n.states[5] = bit(p.ElementsHidden || v.viewStyle().Hidden)
 	n.states[6] = bit(p.Busy)
 	n.states[7] = bit(p.Invalid)
 	if n == old {
@@ -517,9 +517,9 @@ func (w *window) updateEditorPlaceholder(v *view) {
 	if v.textView == 0 {
 		return
 	}
-	switch v.editorPlaceholder.update(v.input.Placeholder) {
+	switch v.editorPlaceholder.update(v.inputConfig().Placeholder) {
 	case editorPlaceholderSet:
-		setAccessibleString(v.textView, editorPlaceholderProperty, v.input.Placeholder)
+		setAccessibleString(v.textView, editorPlaceholderProperty, v.inputConfig().Placeholder)
 	case editorPlaceholderReset:
 		setAccessibleString(v.textView, editorPlaceholderProperty, "")
 	}
@@ -559,7 +559,7 @@ func (w *window) updateLabelRelation(v *view) {
 	if v.deleted || v.widget == 0 {
 		return
 	}
-	w.setAccessibleListRelation(v.widget, enumValue("relation", "labelled-by"), v.props.LabelledBy)
+	w.setAccessibleListRelation(v.widget, enumValue("relation", "labelled-by"), v.viewProps().LabelledBy)
 	w.updateActiveAndControlsRelations(v)
 }
 
@@ -614,12 +614,12 @@ func (w *window) updateActiveAndControlsRelations(v *view) {
 		return
 	}
 	relControls := enumValue("relation", "controls")
-	w.setAccessibleListRelation(v.widget, relControls, v.props.Controls)
-	w.setActiveDescendantRelation(v.widget, v.props.ActiveDescendant)
+	w.setAccessibleListRelation(v.widget, relControls, v.viewProps().Controls)
+	w.setActiveDescendantRelation(v.widget, v.viewProps().ActiveDescendant)
 	if v.kind == driver.KindInput {
 		if editor := w.inputFocusWidget(v); editor != 0 && editor != v.widget {
-			w.setAccessibleListRelation(editor, relControls, v.props.Controls)
-			w.setActiveDescendantRelation(editor, v.props.ActiveDescendant)
+			w.setAccessibleListRelation(editor, relControls, v.viewProps().Controls)
+			w.setActiveDescendantRelation(editor, v.viewProps().ActiveDescendant)
 		}
 	}
 }
@@ -645,13 +645,13 @@ func (w *window) accessChanged(v *view) {
 		return
 	}
 	for p := v; p != nil; p = p.parent {
-		if p.props.LiveRegion != driver.LiveRegionNone {
+		if p.viewProps().LiveRegion != driver.LiveRegionNone {
 			text := v.access.label
-			if p.props.Role == driver.RoleStatus {
+			if p.viewProps().Role == driver.RoleStatus {
 				// A status reads its whole text, as ARIA's status is atomic.
 				text = statusText(p)
 			}
-			w.announce(text, p.props.LiveRegion == driver.LiveRegionAssertive)
+			w.announce(text, p.viewProps().LiveRegion == driver.LiveRegionAssertive)
 			return
 		}
 	}
@@ -663,15 +663,15 @@ func statusText(v *view) string {
 	var walk func(*view)
 	walk = func(n *view) {
 		switch {
-		case n.props.Label != "":
-			parts = append(parts, n.props.Label)
+		case n.viewProps().Label != "":
+			parts = append(parts, n.viewProps().Label)
 		case n.kind == driver.KindText:
 			if n.plain != "" {
 				parts = append(parts, n.plain)
 			}
 		default:
 			for _, c := range n.children {
-				if !c.props.ElementsHidden && !c.style.Hidden && !c.deleted {
+				if !c.viewProps().ElementsHidden && !c.viewStyle().Hidden && !c.deleted {
 					walk(c)
 				}
 			}
@@ -758,18 +758,18 @@ func rangeSetCurrentValueCallback(widget uintptr, value float64) int32 {
 	}
 	if r, ok := lookupWidget(widget); ok && r.w != nil && r.v != nil && !r.scrollContent && !r.v.deleted {
 		v := r.v
-		if v.props.Disabled || !v.events.Has(driver.EventAccessibilityAction) {
+		if v.viewProps().Disabled || !v.events.Has(driver.EventAccessibilityAction) {
 			return 0
 		}
 		var action string
-		if value > float64(v.props.Value.Now) {
+		if value > float64(v.viewProps().Value.Now) {
 			action = driver.ActionIncrement
-		} else if value < float64(v.props.Value.Now) {
+		} else if value < float64(v.viewProps().Value.Now) {
 			action = driver.ActionDecrement
 		} else {
 			return 1
 		}
-		if !v.props.HasAction(action) {
+		if !v.viewProps().HasAction(action) {
 			return 0
 		}
 		r.w.engine.Dispatch(driver.Event{
@@ -865,7 +865,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 			cp.bounds = n.Bounds
 			cp.node = n
 			gtkWidgetSetFocusable(cp.widget, focusable)
-			part := &view{widget: cp.widget, props: vp, access: cp.access}
+			part := &view{widget: cp.widget, props: &vp, access: cp.access}
 			w.updateAccess(part)
 			cp.access = part.access
 			setCanvasPartWidget(cp.widget, partRef{w: w, v: v, node: n})
@@ -881,7 +881,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 		if focusable != 0 {
 			gtkWidgetSetFocusable(c, 1)
 		}
-		part := &view{widget: c, props: vp}
+		part := &view{widget: c, props: &vp}
 		w.updateAccess(part)
 		setCanvasPartWidget(c, partRef{w: w, v: v, node: n})
 		nextParts[i] = canvasPart{widget: c, bounds: n.Bounds, node: n, access: part.access}

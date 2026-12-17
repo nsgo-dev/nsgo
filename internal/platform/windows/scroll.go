@@ -22,7 +22,7 @@ type zoomAnim struct {
 
 // zoomScale returns v's active scroll zoom scale, 1 when v does not zoom.
 func (v *view) zoomScale() float64 {
-	if !v.scroll.Zooms() || v.zoom <= 0 {
+	if !v.scrollConfig().Zooms() || v.zoom <= 0 {
 		return 1
 	}
 	return v.zoom
@@ -30,7 +30,7 @@ func (v *view) zoomScale() float64 {
 
 // zoomValue returns the zoom reported on scroll events: 0 when v does not zoom.
 func (v *view) zoomValue() float32 {
-	if v.scroll.Zooms() {
+	if v.scrollConfig().Zooms() {
 		return float32(v.zoomScale())
 	}
 	return 0
@@ -38,10 +38,10 @@ func (v *view) zoomValue() float32 {
 
 // clampOffset clamps offset to v's content limits, accounting for scroll zoom and any active refresh room.
 func (v *view) clampOffset(offset driver.Point, refreshing bool) driver.Point {
-	if v.scroll.Zooms() {
-		return scrollbar.ClampZoomOffset(&v.scroll, v.frame.Size, v.size, offset, v.zoomScale())
+	if v.scrollConfig().Zooms() {
+		return scrollbar.ClampZoomOffset(v.scrollConfig(), v.frame.Size, v.size, offset, v.zoomScale())
 	}
-	return scrollbar.ClampRefreshing(&v.scroll, v.frame.Size, v.size, offset, refreshing)
+	return scrollbar.ClampRefreshing(v.scrollConfig(), v.frame.Size, v.size, offset, refreshing)
 }
 
 // contentPoint maps a point p in v's viewport into v's unzoomed content space.
@@ -58,7 +58,7 @@ func (v *view) contentPoint(p driver.Point) driver.Point {
 
 // configureScrollZoom updates v's zoom state after v.scroll changed from old.
 func (w *window) configureScrollZoom(v *view, old *driver.ScrollConfig) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	if !c.Zooms() {
 		v.zooming = nil
 		if v.zoom != 0 && v.zoom != 1 {
@@ -87,11 +87,11 @@ func (w *window) configureScrollZoom(v *view, old *driver.ScrollConfig) {
 
 // zoomTo zooms scroll view v to r.Scale, keeping content point r.Center (or the current viewport center) in the middle of the viewport.
 func (w *window) zoomTo(v *view, r *driver.ZoomRequest, animated bool) {
-	if r == nil || !v.scroll.Zooms() {
+	if r == nil || !v.scrollConfig().Zooms() {
 		return
 	}
 	w.interruptScroll(v)
-	target := scrollbar.LimitZoom(&v.scroll, float64(r.Scale), false)
+	target := scrollbar.LimitZoom(v.scrollConfig(), float64(r.Scale), false)
 	focus := driver.Point{X: v.frame.Size.Width / 2, Y: v.frame.Size.Height / 2}
 	z := v.zoomScale()
 	center := scrollbar.ContentAt(v.offset, focus, z)
@@ -99,13 +99,13 @@ func (w *window) zoomTo(v *view, r *driver.ZoomRequest, animated bool) {
 		center = *r.Center
 	}
 	if !animated || w.motionReduced() {
-		at := scrollbar.ClampZoomOffset(&v.scroll, v.frame.Size, v.size, scrollbar.OffsetFor(center, focus, target), target)
+		at := scrollbar.ClampZoomOffset(v.scrollConfig(), v.frame.Size, v.size, scrollbar.OffsetFor(center, focus, target), target)
 		v.zoom = target
 		w.moveOffset(v, at)
 		w.restScroll(v)
 		return
 	}
-	ease, at, ok := scrollbar.NewZoomEase(&v.scroll, v.frame.Size, v.size, v.offset, z, center, focus, target)
+	ease, at, ok := scrollbar.NewZoomEase(v.scrollConfig(), v.frame.Size, v.size, v.offset, z, center, focus, target)
 	if !ok {
 		v.zoom = target
 		w.moveOffset(v, at)
@@ -124,7 +124,7 @@ func (w *window) wheelZoom(p driver.Point, delta int16) bool {
 	}
 	under := scrollsAt(root, p, nil)
 	for _, v := range slices.Backward(under) {
-		if !v.scroll.Zooms() || v.scroll.NoPinchZoom {
+		if !v.scrollConfig().Zooms() || v.scrollConfig().NoPinchZoom {
 			continue
 		}
 		w.interruptScroll(v)
@@ -132,8 +132,8 @@ func (w *window) wheelZoom(p driver.Point, delta int16) bool {
 		z := v.zoomScale()
 		center := scrollbar.ContentAt(v.offset, focus, z)
 		// Positive wheel delta (away from user) zooms in, a notch by the default three lines whatever the user set.
-		next := scrollbar.LimitZoom(&v.scroll, scrollbar.WheelZoom(z, -float64(delta)/120*float64(3*wheelLine)), false)
-		at := scrollbar.ClampZoomOffset(&v.scroll, v.frame.Size, v.size, scrollbar.OffsetFor(center, focus, next), next)
+		next := scrollbar.LimitZoom(v.scrollConfig(), scrollbar.WheelZoom(z, -float64(delta)/120*float64(3*wheelLine)), false)
+		at := scrollbar.ClampZoomOffset(v.scrollConfig(), v.frame.Size, v.size, scrollbar.OffsetFor(center, focus, next), next)
 		if next != z || at != v.offset {
 			v.zoom = next
 			w.moveOffset(v, at)
@@ -232,7 +232,7 @@ func (w *window) settle(v *view, velocity float32) {
 		Event: func(kind driver.EventKind) { w.scrollEvent(v, kind) },
 		Rest:  func() { w.restScroll(v) },
 	}
-	host.Settle(&v.scroll, v.frame.Size, v.size, v.offset, velocity, w.motionReduced())
+	host.Settle(v.scrollConfig(), v.frame.Size, v.size, v.offset, velocity, w.motionReduced())
 }
 
 // releaseBar ends dragging the scroll bar: a snapping view settles.
@@ -254,7 +254,7 @@ func (w *window) releaseBar() {
 // and the pointer leaves it, as macOS's does: IndicatorHold at full, then
 // IndicatorFade to nothing. A held thumb stays until it is let go.
 func (w *window) showBar(v *view) {
-	if v == nil || v.deleted || v.scroll.HideIndicator || (v.field != nil && v.field.config.HideIndicator) {
+	if v == nil || v.deleted || v.scrollConfig().HideIndicator || (v.field != nil && v.field.config.HideIndicator) {
 		return
 	}
 	if _, _, ok := v.bar().Indicator(); !ok {
@@ -296,17 +296,17 @@ func (w *window) scrollBy(v *view, d driver.Point) {
 		drag = &b.drag
 	}
 	if v.wheeling != nil {
-		scrollbar.RebaseOffset(&v.scroll, v.offset, d, v.wheeling, nil)
+		scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.wheeling, nil)
 	}
-	by := scrollbar.Along(&v.scroll, d)
+	by := scrollbar.Along(v.scrollConfig(), d)
 	if t := w.touching; t != nil {
 		t.Shift(v, by)
 	}
 	if m := v.glide; m != nil {
 		m.Shift(by)
-		m.Fit(&v.scroll, v.frame.Size, v.size, v.refreshing, time.Now())
+		m.Fit(v.scrollConfig(), v.frame.Size, v.size, v.refreshing, time.Now())
 	}
-	w.moveOffset(v, scrollbar.RebaseOffset(&v.scroll, v.offset, d, v.scrolling, drag))
+	w.moveOffset(v, scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.scrolling, drag))
 }
 
 // scrollMoveShowsIndicator reports whether an offset move continues a wheel turn, momentum or snap. App-owned ScrollTo, ScrollBy, reveal, inset and animated moves leave the indicator alone.
@@ -322,7 +322,7 @@ func (w *window) setSticky(v *view, cells []driver.StickyCell) {
 }
 
 func (w *window) pinSticky(v *view) {
-	v.sticky.Pin(v.offset, v.scroll.Horizontal, w.animator, w.placeSticky)
+	v.sticky.Pin(v.offset, v.scrollConfig().Horizontal, w.animator, w.placeSticky)
 }
 
 func (w *window) placeSticky(id driver.NodeID, shift driver.Point) {

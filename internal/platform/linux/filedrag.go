@@ -20,7 +20,7 @@ type fileDragOut struct {
 }
 
 // dragsFiles reports whether a drag on v carries files out of the app now.
-func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, &v.props) }
+func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, v.viewProps()) }
 
 // setupFileDrag adds the surface's drag source, which prepares a drag only from
 // a view offering files.
@@ -42,7 +42,7 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 		return 0
 	}
 	var files []uintptr
-	for _, path := range v.props.DragFileList() {
+	for _, path := range v.viewProps().DragFileList() {
 		files = append(files, gFileNewForPath(cstr(path)))
 	}
 	defer func() {
@@ -56,7 +56,7 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 	content := gdkContentProviderNewForValue(&value)
 	gValueUnset(&value)
 	actions := uint32(gdkActionCopy | gdkActionLink)
-	if v.props.DragFilesMove {
+	if v.viewProps().DragFilesMove {
 		actions |= gdkActionMove
 	}
 	gtkDragSourceSetActions(source, actions)

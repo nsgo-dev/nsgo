@@ -67,7 +67,7 @@ func (w *window) setViewPass(v *view, pass bool) {
 		gtkWidgetInsertBefore(c, nw, 0)
 		gObjectUnref(c)
 	}
-	gtkWidgetSetChildVisible(nw, boolInt(!v.style.Hidden))
+	gtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden))
 	if parent != 0 {
 		w.unparentWidget(old)
 	}
@@ -81,7 +81,7 @@ func (w *window) setViewPass(v *view, pass bool) {
 	}
 	// Reapply what the old widget carried: accessibility, cursor and focus.
 	v.access = accessState{}
-	if v.props.LabelledBy != nil || v.props.ActiveDescendant != 0 || v.props.Controls != nil {
+	if v.viewProps().LabelledBy != nil || v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
 		w.updateLabelRelation(v)
 	}
 	v.cursorSet, v.cursorKey = false, ""

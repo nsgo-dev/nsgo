@@ -276,7 +276,7 @@ func TestTouchDragsScrollAndPullsToRefresh(t *testing.T) {
 	}
 	time.Sleep(500 * time.Millisecond)
 	w.onLoop(t, func() { rest = scroll.offset })
-	if want := -scroll.scroll.Behavior.RefreshInset(); rest.Y != want {
+	if want := -scroll.scrollConfig().Behavior.RefreshInset(); rest.Y != want {
 		t.Errorf("refreshing, the view rests at %v, want %v", rest.Y, want)
 	}
 	root.Post(func() { refreshing.Set(false) })

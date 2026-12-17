@@ -1544,7 +1544,7 @@ func (wv *webView) restyle() {
 // paintBackground puts the view's background behind the page until it
 // paints, when the view has an opaque one.
 func (wv *webView) paintBackground() {
-	bg := wv.v.style.Background
+	bg := wv.v.viewStyle().Background
 	if wv.controller == nil || bg&0xff != 0xff {
 		return
 	}

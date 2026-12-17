@@ -18,30 +18,30 @@ func TestValueDropDestinationModalCoordinatesAndActions(t *testing.T) {
 		id:    1,
 		kind:  driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 300}},
-		style: visible,
+		style: new(visible),
 	}
 	behind := &view{
 		id:     2,
 		kind:   driver.KindView,
 		parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 380, Height: 280}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true},
 	}
 	modal := &view{
 		id:     3,
 		kind:   driver.KindModal,
 		parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 100, Y: 50}, Size: driver.Size{Width: 200, Height: 160}},
-		style:  visible,
+		style:  new(visible),
 	}
 	target := &view{
 		id:     4,
 		kind:   driver.KindView,
 		parent: modal,
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 100, Height: 60}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove},
 	}
 	modal.children = []*view{target}
 	root.children = []*view{behind, modal}

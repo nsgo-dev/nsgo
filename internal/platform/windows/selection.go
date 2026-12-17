@@ -31,16 +31,16 @@ func (w *window) areaAt(p driver.Point) (area *view, onLink bool) {
 		case v.kind == driver.KindInput || v.kind == driver.KindWeb || v.kind == driver.KindNative:
 			return textselect.Keeps
 		case v.linkText():
-			if v.props.Selectable == driver.SelectableOn {
+			if v.viewProps().Selectable == driver.SelectableOn {
 				return textselect.SelectableText
 			}
 			return textselect.Passes
 		case v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
 			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) || v.dragsFiles():
 			return textselect.Keeps
-		case v.props.SelectionArea:
+		case v.viewProps().SelectionArea:
 			return textselect.Area
-		case v.kind == driver.KindText && v.props.Selectable == driver.SelectableOn:
+		case v.kind == driver.KindText && v.viewProps().Selectable == driver.SelectableOn:
 			return textselect.SelectableText
 		}
 		return textselect.Passes
@@ -72,7 +72,7 @@ func (v *view) linkAt(p driver.Point) bool {
 // it is in an area, or selectable on its own, with no pressable or pan
 // ancestor between.
 func (v *view) selects() bool {
-	if v.kind != driver.KindText || v.props.Selectable == driver.SelectableOff ||
+	if v.kind != driver.KindText || v.viewProps().Selectable == driver.SelectableOff ||
 		v.events.Has(driver.EventPan) || v.dragsFiles() {
 		return false
 	}
@@ -82,11 +82,11 @@ func (v *view) selects() bool {
 			n.events.Has(driver.EventPressDown) || n.events.Has(driver.EventPan) || n.dragsFiles() {
 			return false
 		}
-		if n.props.SelectionArea {
+		if n.viewProps().SelectionArea {
 			return true
 		}
 	}
-	return v.props.Selectable == driver.SelectableOn
+	return v.viewProps().Selectable == driver.SelectableOn
 }
 
 // listSelection finds the area's texts again, in document order, with
@@ -96,11 +96,11 @@ func (w *window) listSelection() {
 	sl.Texts = sl.Texts[:0]
 	var walk func(v *view)
 	walk = func(v *view) {
-		if v.style.Hidden {
+		if v.viewStyle().Hidden {
 			return
 		}
 		if v.kind == driver.KindText {
-			if l, ok := v.text.(driver.TextHitTester); ok && v.props.Selectable != driver.SelectableOff {
+			if l, ok := v.text.(driver.TextHitTester); ok && v.viewProps().Selectable != driver.SelectableOff {
 				b, _ := w.surfaceBounds(v)
 				box := v.content
 				box.Origin.X += b.Origin.X
@@ -294,7 +294,7 @@ func (p *painter) drawSelection(v *view, x, y float32) {
 	if !ok || v.selEnd <= v.selStart {
 		return
 	}
-	c := v.props.SelectionColor
+	c := v.viewProps().SelectionColor
 	if c == 0 {
 		c = windowsSelectionColor(driver.Pinned(p.w.env, p.w.envPin).AccentColor)
 	}

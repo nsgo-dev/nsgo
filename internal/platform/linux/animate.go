@@ -35,7 +35,7 @@ type transition struct {
 func (w *window) styleOf(v *view) *driver.ViewStyle { return v.shownStyle() }
 
 func (v *view) shownStyle() *driver.ViewStyle {
-	s := &v.style
+	s := v.viewStyle()
 	if v.transition != nil {
 		s = &v.transition.shown
 	}
@@ -57,14 +57,14 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	if canTransition {
 		from = *w.styleOf(v)
 	}
-	if !s.Animation.Equal(v.style.Animation) || !styled {
+	if !s.Animation.Equal(v.viewStyle().Animation) || !styled {
 		v.keyframeStart = time.Now()
 		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)
 		}
 	}
-	cursorChanged := !v.cursorSet || v.style.Cursor != s.Cursor || v.style.CursorImage != s.CursorImage
-	v.style, v.styled, v.transition = *s, true, nil
+	cursorChanged := !v.cursorSet || v.viewStyle().Cursor != s.Cursor || v.viewStyle().CursorImage != s.CursorImage
+	v.style, v.styled, v.transition = s, true, nil
 	if cursorChanged {
 		w.setCursor(v)
 	}
@@ -167,7 +167,7 @@ func (w *window) showAnimated() {
 			copy := vals
 			v.animated = &copy
 		}
-		inv, scaleChanged := classifyAnimatedInvalidation(prev, vals, v.style.BackfaceHidden)
+		inv, scaleChanged := classifyAnimatedInvalidation(prev, vals, v.viewStyle().BackfaceHidden)
 		w.invalidate(v, inv)
 		if scaleChanged {
 			w.redrawCanvasesUnder(v)
@@ -310,7 +310,7 @@ func (w *window) step(v *view, now time.Time) bool {
 			keep = true
 		}
 	}
-	if a := v.style.Animation; a.Active() && !w.motionReduced() {
+	if a := v.viewStyle().Animation; a.Active() && !w.motionReduced() {
 		switch w.keyframeDraw(v) {
 		case keyframeReallocate:
 			w.moved(v)
@@ -326,7 +326,7 @@ func (w *window) step(v *view, now time.Time) bool {
 		w.moved(v)
 	}
 	if m := v.wheeling; m != nil {
-		if v.scroll.Behavior.NoScroll {
+		if v.scrollConfig().Behavior.NoScroll {
 			w.interruptScroll(v)
 		} else {
 			at, done := scrollbar.WheelOffset(m, now)
@@ -370,7 +370,7 @@ func (w *window) step(v *view, now time.Time) bool {
 	}
 	if zm := v.zooming; zm != nil {
 		x := min(float64(now.Sub(zm.start))/float64(scrollbar.Animation), 1)
-		at, z := zm.ease.Step(&v.scroll, v.frame.Size, v.size, scrollbar.EaseOut(x))
+		at, z := zm.ease.Step(v.scrollConfig(), v.frame.Size, v.size, scrollbar.EaseOut(x))
 		v.zoom = z
 		w.moveOffset(v, at)
 		if x >= 1 {

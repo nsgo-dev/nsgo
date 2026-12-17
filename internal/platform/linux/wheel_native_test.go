@@ -88,7 +88,7 @@ func TestWheelAndPinchPositionNative(t *testing.T) {
 		var ready bool
 		w.onLoop(t, func() {
 			for _, v := range w.views {
-				if v != nil && !v.deleted && v.props.TestID == "scaled-wheel" && v.frame.Size.Width > 0 {
+				if v != nil && !v.deleted && v.viewProps().TestID == "scaled-wheel" && v.frame.Size.Width > 0 {
 					ready = true
 					break
 				}

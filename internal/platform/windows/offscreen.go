@@ -199,7 +199,7 @@ func (p *painter) drawOffscreenImage(v *view, s *imageSlot, r rectF) {
 		nat = s.src.Size
 	}
 	box := driver.Size{Width: driver.Points(r.right - r.left), Height: driver.Points(r.bottom - r.top)}
-	fitted := v.image.ResizeMode.Fit(nat, box, v.image.Position)
+	fitted := v.imageConfig().ResizeMode.Fit(nat, box, v.imageConfig().Position)
 	d := rectF{
 		left:   r.left + float32(fitted.Origin.X),
 		top:    r.top + float32(fitted.Origin.Y),
@@ -210,6 +210,6 @@ func (p *painter) drawOffscreenImage(v *view, s *imageSlot, r rectF) {
 		return
 	}
 	src := rectF{0, 0, float32(e.points.Width), float32(e.points.Height)}
-	p.dc.callF(rtDrawBitmap, 0b100, e.bitmap.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), imageInterpolation(v.image.Sampling),
+	p.dc.callF(rtDrawBitmap, 0b100, e.bitmap.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), imageInterpolation(v.imageConfig().Sampling),
 		uintptr(unsafe.Pointer(&src)))
 }

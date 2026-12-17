@@ -357,7 +357,7 @@ func TestStartSpeakingReadsTheFocusedField(t *testing.T) {
 	waitForTitle(t, w, title)
 	field := func(id string) *view {
 		for _, v := range w.entries {
-			if v.props.TestID == id {
+			if v.viewProps().TestID == id {
 				return v
 			}
 		}
@@ -559,7 +559,7 @@ func TestEditingRolesFallBackToOnSelect(t *testing.T) {
 	var field *view
 	w.onLoop(t, func() {
 		for _, v := range w.entries {
-			if v.props.TestID == "field" {
+			if v.viewProps().TestID == "field" {
 				field = v
 				w.focusEntry(v)
 			}

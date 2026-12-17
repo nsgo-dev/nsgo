@@ -50,7 +50,7 @@ func TestImageDrawsItsPixels(t *testing.T) {
 		pix[i+2], pix[i+3] = 0xff, 0xff // red and opaque, in premultiplied BGRA
 	}
 	v := &view{
-		image:  driver.ImageConfig{ResizeMode: driver.Stretch},
+		image:  &driver.ImageConfig{ResizeMode: driver.Stretch},
 		source: imageSlot{pic: &picture{width: 4, height: 4, pix: pix}},
 	}
 	p := &painter{w: &window{}, cr: cr}
@@ -822,7 +822,7 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 	t.Cleanup(lUnder.Release)
 	vUnder := &view{kind: driver.KindText, frame: driver.Bounds{Size: driver.Size{Width: lUnder.width, Height: lUnder.height}},
 		content: driver.Bounds{Size: driver.Size{Width: lUnder.width, Height: lUnder.height}},
-		style:   driver.ViewStyle{Opacity: 1}, text: lUnder}
+		style:   &driver.ViewStyle{Opacity: 1}, text: lUnder}
 	data, stride := render(vUnder, 120, 80, 10, 10)
 	boxBottom := 10 + int(lUnder.height)
 	if !hasPixel(data, stride, 10, boxBottom+4, 10+int(lUnder.width), 78, func(b, g, r, a byte) bool {
@@ -842,7 +842,7 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 	t.Cleanup(lWavy.Release)
 	vWavy := &view{kind: driver.KindText, frame: driver.Bounds{Size: driver.Size{Width: lWavy.width, Height: lWavy.height}},
 		content: driver.Bounds{Size: driver.Size{Width: lWavy.width, Height: lWavy.height}},
-		style:   driver.ViewStyle{Opacity: 1}, text: lWavy}
+		style:   &driver.ViewStyle{Opacity: 1}, text: lWavy}
 	dataWavy, strideWavy := render(vWavy, 120, 80, 10, 10)
 	if !hasPixel(dataWavy, strideWavy, 10, 10+int(lWavy.height)+4, 10+int(lWavy.width), 78, func(b, g, r, a byte) bool {
 		return a > 0x80 && b > 0xb0 && r < 0x40 && g < 0x40
@@ -863,7 +863,7 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 	t.Cleanup(lShadow.Release)
 	vShadow := &view{kind: driver.KindText, frame: driver.Bounds{Size: driver.Size{Width: lShadow.width, Height: lShadow.height}},
 		content: driver.Bounds{Size: driver.Size{Width: lShadow.width, Height: lShadow.height}},
-		style:   driver.ViewStyle{Opacity: 1}, text: lShadow}
+		style:   &driver.ViewStyle{Opacity: 1}, text: lShadow}
 	dataShadow, strideShadow := render(vShadow, 140, 80, 10, 10)
 	if !hasPixel(dataShadow, strideShadow, 10, 10+int(lShadow.height)+4, 138, 78, func(b, g, r, a byte) bool {
 		return a > 0x40 && g > 0x60 && r < 0x40 && b < 0x40
@@ -883,7 +883,7 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 
 	// 5. OverflowHidden clips the overflowing underline and shadow.
 	vClipped := *vUnder
-	vClipped.style.Clip = true
+	vClipped.ownStyle().Clip = true
 	dataClipped, strideClipped := render(&vClipped, 120, 80, 10, 10)
 	if hasPixel(dataClipped, strideClipped, 0, boxBottom+2, 120, 80, func(b, g, r, a byte) bool { return a > 0 }) {
 		t.Error("OverflowHidden text drew pixels past its box")

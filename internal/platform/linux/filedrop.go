@@ -95,7 +95,7 @@ func (w *window) dropDestination(at driver.Point) *view {
 	}
 	for v := hit(scope, at, func(*view) bool { return true }); v != nil; v = v.parent {
 		if v.events.Has(driver.EventFileDrop) {
-			if v.props.Disabled {
+			if v.viewProps().Disabled {
 				return nil
 			}
 			return v
@@ -112,7 +112,7 @@ func topModal(root *view) *view {
 	scope := root
 	var find func(v *view)
 	find = func(v *view) {
-		if v.style.Hidden || v.style.Opacity <= 0 {
+		if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
 			return
 		}
 		if v.kind == driver.KindModal {

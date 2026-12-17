@@ -24,11 +24,11 @@ func TestCursorAtTakesASpansCursorAheadOfItsText(t *testing.T) {
 	defer l.Release()
 
 	shown := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: shown, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(shown), frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}}}
 	content := driver.Bounds{Origin: driver.Point{X: 2, Y: 3}, Size: size}
-	text := &view{id: 2, kind: driver.KindText, parent: root, style: shown, text: l, content: content, spans: at.Spans,
+	text := &view{id: 2, kind: driver.KindText, parent: root, style: new(shown), text: l, content: content, spans: at.Spans,
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 20}, Size: driver.Size{Width: size.Width + 4, Height: size.Height + 6}}}
-	text.style.Cursor = driver.CursorHelp
+	text.ownStyle().Cursor = driver.CursorHelp
 	root.children = []*view{text}
 	w.root, w.views = 1, []*view{nil, root, text}
 
@@ -75,15 +75,15 @@ func TestVideoControlBarKeepsArrowCursor(t *testing.T) {
 	w := testWindow()
 	shown := driver.ViewStyle{Opacity: 1}
 	frame := driver.Bounds{Size: driver.Size{Width: 320, Height: 180}}
-	root := &view{id: 1, kind: driver.KindView, style: shown, frame: frame}
+	root := &view{id: 1, kind: driver.KindView, style: new(shown), frame: frame}
 	wv := &webView{
 		portal: &portal{},
 		at:     &placement{m: identity},
 		cursor: systemCursor(driver.CursorPointer),
 	}
-	web := &view{id: 2, kind: driver.KindWeb, parent: root, style: shown, frame: frame, web: wv}
+	web := &view{id: 2, kind: driver.KindWeb, parent: root, style: new(shown), frame: frame, web: wv}
 	vd := &video{config: driver.VideoConfig{Controls: true}}
-	vid := &view{id: 3, kind: driver.KindVideo, parent: root, style: shown, frame: frame, video: vd}
+	vid := &view{id: 3, kind: driver.KindVideo, parent: root, style: new(shown), frame: frame, video: vd}
 	root.children = []*view{web, vid}
 	w.root, w.views = 1, []*view{nil, root, web, vid}
 
@@ -102,7 +102,7 @@ func TestVideoControlBarKeepsArrowCursor(t *testing.T) {
 
 	// While fullscreen, the video overlay covers the whole window and keeps
 	// the arrow cursor even over an underlying web view or cursor-styled view.
-	root.style.Cursor = driver.CursorHelp
+	root.ownStyle().Cursor = driver.CursorHelp
 	w.fullscreenVideo = vd
 	if w.hostedCursorAt(x, y) {
 		t.Fatalf("hostedCursorAt(%d, %d) = true during fullscreen video, want false", x, y)
@@ -130,12 +130,12 @@ func TestCursorAtShowsIBeamOnlyOverSelectableGlyphs(t *testing.T) {
 	defer l.Release()
 
 	shown := driver.ViewStyle{Opacity: 1}
-	area := &view{id: 1, kind: driver.KindView, props: driver.ViewProps{SelectionArea: true}, style: shown,
+	area := &view{id: 1, kind: driver.KindView, props: &driver.ViewProps{SelectionArea: true}, style: new(shown),
 		frame: driver.Bounds{Size: driver.Size{Width: 500, Height: 200}}}
 	content := driver.Bounds{Origin: driver.Point{X: 2, Y: 3}, Size: size}
-	text := &view{id: 2, kind: driver.KindText, parent: area, events: 1 << driver.EventPress, style: shown, text: l, content: content, spans: at.Spans,
+	text := &view{id: 2, kind: driver.KindText, parent: area, events: 1 << driver.EventPress, style: new(shown), text: l, content: content, spans: at.Spans,
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 20}, Size: driver.Size{Width: size.Width + 120, Height: size.Height + 6}}}
-	attach := &view{id: 3, kind: driver.KindView, parent: text, style: shown,
+	attach := &view{id: 3, kind: driver.KindView, parent: text, style: new(shown),
 		frame: driver.Bounds{Origin: driver.Point{X: 2, Y: 3}, Size: driver.Size{Width: 10, Height: size.Height}}}
 	text.children = []*view{attach}
 	area.children = []*view{text}

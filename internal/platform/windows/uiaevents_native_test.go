@@ -205,7 +205,7 @@ func TestUIAPropertyChangedEvents(t *testing.T) {
 
 	byTestID := func(w *window, id string) *view {
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.props.TestID == id {
+			if v != nil && !v.deleted && v.viewProps().TestID == id {
 				return v
 			}
 		}

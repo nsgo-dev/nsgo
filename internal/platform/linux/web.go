@@ -480,7 +480,7 @@ func (w *window) webBackground(v *view) {
 		return
 	}
 	bg := wv.background
-	if c := v.style.Background; c&0xff == 0xff {
+	if c := v.viewStyle().Background; c&0xff == 0xff {
 		bg = [4]float32{float32(c>>24) / 255, float32(c>>16&0xff) / 255, float32(c>>8&0xff) / 255, 1}
 	}
 	webkitWebViewSetBackgroundColor(wv.widget, &bg)

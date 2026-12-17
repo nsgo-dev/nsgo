@@ -198,8 +198,8 @@ func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
 // source changed, to load once the batch is applied and the view's
 // events are known.
 func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
-	stillChanged := v.image.Still != c.Still
-	v.image = *c
+	stillChanged := v.imageConfig().Still != c.Still
+	v.image = c
 	changed := false
 	switch {
 	case sameSource(v.source.src, c.Source) && (!stillChanged || c.Source.Pixels != nil || c.Source.Offscreen != nil || c.Source.Compressed != nil):
@@ -433,7 +433,7 @@ func decodeImageFileRequest(ctx context.Context, lf imageload.LocalFile, request
 // and v does not tint it, until it ends, v goes or s changes.
 func (w *window) play(v *view, s *imageSlot) {
 	pic := s.pic
-	if pic == nil || !pic.animated() || s.playing || s.ended || visible(v.style.TintColor) {
+	if pic == nil || !pic.animated() || s.playing || s.ended || visible(v.viewStyle().TintColor) {
 		return
 	}
 	s.frame, s.start, s.playing = 0, time.Now(), true
@@ -445,7 +445,7 @@ func (w *window) play(v *view, s *imageSlot) {
 			s.stopPlaying() // the source covers it
 			return false
 		}
-		if visible(v.style.TintColor) {
+		if visible(v.viewStyle().TintColor) {
 			// Tinted, it shows its first frame until the tint goes.
 			s.frame = 0
 			s.stopPlaying()
@@ -567,7 +567,7 @@ func tintInto(dst, src []byte, tint driver.Color) {
 // fadeIn fades s, v's source that just loaded, in over the placeholder
 // for the view's fade duration, on the frame clock.
 func (w *window) fadeIn(v *view, s *imageSlot) {
-	fade := v.image.FadeDuration
+	fade := v.imageConfig().FadeDuration
 	if fade <= 0 {
 		return
 	}
@@ -620,7 +620,7 @@ func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
 		return false
 	}
 	pix := s.pic.frames[s.shownFrame(style.TintColor)].Pix
-	return float32(pix[(y*s.pic.width+x)*4+3])/255 >= v.image.HitTestAlpha
+	return float32(pix[(y*s.pic.width+x)*4+3])/255 >= v.imageConfig().HitTestAlpha
 }
 
 // drawImage paints v in r (points): its placeholder until the source
@@ -685,8 +685,8 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 		return
 	}
 	p.w.refitPicture(v, s)
-	interpolation := imageInterpolation(v.image.Sampling)
-	blur := max(float32(v.image.BlurRadius), 0)
+	interpolation := imageInterpolation(v.imageConfig().Sampling)
+	blur := max(float32(v.imageConfig().BlurRadius), 0)
 	if blur <= 0 {
 		p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), interpolation, 0)
 		return
@@ -742,7 +742,7 @@ func (s *imageSlot) blurOf(dc *comObject) *comObject {
 // pixels.
 func (w *window) fit(v *view, s *imageSlot, r rectF) rectF {
 	box := driver.Size{Width: driver.Points(r.right - r.left), Height: driver.Points(r.bottom - r.top)}
-	b := v.image.ResizeMode.Fit(natural(s), box, v.image.Position)
+	b := v.imageConfig().ResizeMode.Fit(natural(s), box, v.imageConfig().Position)
 	scale := max(w.scale, 1e-6)
 	snap := func(at float32, x driver.Points) float32 {
 		return float32(math.Round((float64(at)+float64(x))*scale) / scale)

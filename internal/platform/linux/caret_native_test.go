@@ -53,7 +53,7 @@ func TestCaretBlinksOnTheNamedEditor(t *testing.T) {
 			if v.kind != driver.KindInput {
 				continue
 			}
-			if v.input.Multiline {
+			if v.inputConfig().Multiline {
 				multi = v
 			} else {
 				single = v
@@ -69,7 +69,7 @@ func TestCaretBlinksOnTheNamedEditor(t *testing.T) {
 				if v.kind != driver.KindInput {
 					continue
 				}
-				if v.input.Multiline {
+				if v.inputConfig().Multiline {
 					multi = v
 				} else {
 					single = v

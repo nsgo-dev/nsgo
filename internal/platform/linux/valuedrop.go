@@ -41,7 +41,7 @@ const valueDropReadChunk = 64 << 10
 // setValueDropProps updates the window's value-drop target count and clears
 // any active hover if v stopped accepting value drops or became disabled.
 func (w *window) setValueDropProps(v *view, hadAccept bool) {
-	hasAccept := v.props.AcceptsValueDrop
+	hasAccept := v.viewProps().AcceptsValueDrop
 	switch {
 	case !hadAccept && hasAccept:
 		w.valueDrop.views++
@@ -49,7 +49,7 @@ func (w *window) setValueDropProps(v *view, hadAccept bool) {
 		w.valueDrop.views--
 	}
 	if w.valueDrop.over == v {
-		if _, ok := driver.MatchesValueDrop(&v.props, w.valueDrop.valueType, w.valueDrop.actions); !ok || v.props.Disabled {
+		if _, ok := driver.MatchesValueDrop(v.viewProps(), w.valueDrop.valueType, w.valueDrop.actions); !ok || v.viewProps().Disabled {
 			w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 		}
 	}
@@ -67,9 +67,9 @@ func (w *window) forgetValueDestination(v *view) {
 		w.valueDrop.actions = 0
 		w.valueDrop.operation = driver.DragOperationNone
 	}
-	if v.props.AcceptsValueDrop {
+	if v.viewProps().AcceptsValueDrop {
 		w.valueDrop.views--
-		v.props.AcceptsValueDrop = false
+		v.ownProps().AcceptsValueDrop = false
 	}
 }
 
@@ -146,8 +146,8 @@ func (w *window) valueDropDestination(at driver.Point, valueType string, offered
 		page = scope.surfacePoint(at)
 	}
 	for v := hit(scope, hitPt, func(*view) bool { return true }); v != nil; v = v.parent {
-		if act, ok := driver.MatchesValueDrop(&v.props, valueType, offered); ok {
-			if v.props.Disabled {
+		if act, ok := driver.MatchesValueDrop(v.viewProps(), valueType, offered); ok {
+			if v.viewProps().Disabled {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
 			return v, act, v.surfacePoint(at), page
@@ -350,7 +350,7 @@ func (w *window) readValueDropChunk(drop, stream uintptr, v *view, valueType str
 		if n == 0 {
 			gBytesUnref(b)
 			closePasteStream(stream)
-			if !w.closing.Load() && !v.deleted && driver.AcceptsValueDrop(&v.props, valueType) {
+			if !w.closing.Load() && !v.deleted && driver.AcceptsValueDrop(v.viewProps(), valueType) {
 				w.deliverValueDrop(v, 0, valueType, buf, offered, op, local, page)
 				gdkDropFinish(drop, gdkAct)
 			} else {

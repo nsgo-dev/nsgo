@@ -14,13 +14,13 @@ import (
 // NsgoView's focus vfunc declines GTK's directional traversal so mapping a
 // window does not focus a button or field on the app's behalf.
 func (v *view) focusKind() driver.ViewKind { return v.kind }
-func (v *view) focusHidden() bool          { return v.style.Hidden }
+func (v *view) focusHidden() bool          { return v.viewStyle().Hidden }
 func (v *view) focusDeleted() bool         { return v.deleted }
 func (v *view) focusChildren() []*view     { return v.children }
 func (v *view) focusParent() *view         { return v.parent }
-func (v *view) focusIsScope() bool         { return v.props.FocusScope }
+func (v *view) focusIsScope() bool         { return v.viewProps().FocusScope }
 func (v *view) focusStopSelf() bool {
-	return viewCanFocusStop(v.kind, &v.props, v.events, v.input.Disabled)
+	return viewCanFocusStop(v.kind, v.viewProps(), v.events, v.inputConfig().Disabled)
 }
 
 func (w *window) focusScope() *view {
@@ -47,7 +47,7 @@ func (w *window) focusableIn(v, scope *view) bool {
 	}
 	inside := false
 	for p := v; p != nil; p = p.parent {
-		if p.style.Hidden {
+		if p.viewStyle().Hidden {
 			return false
 		}
 		inside = inside || p == scope
@@ -155,7 +155,7 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 			if p.deleted {
 				return false, false, false
 			}
-			if p.style.Hidden {
+			if p.viewStyle().Hidden {
 				parentHidden = true
 			}
 			if p == scope {
@@ -184,7 +184,7 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 			set(v, false, false)
 			continue
 		}
-		stop := !hidden && !v.style.Hidden && (inside || v == scope) && v.focusStopSelf()
+		stop := !hidden && !v.viewStyle().Hidden && (inside || v == scope) && v.focusStopSelf()
 		viewFocus, editorFocus := widgetFocusableTargets(v.kind, stop)
 		set(v, viewFocus, editorFocus)
 	}
@@ -319,14 +319,14 @@ func (w *window) tab(back bool) bool {
 	var stops []tabStop
 	var walk func(*view)
 	walk = func(v *view) {
-		if v.deleted || v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
+		if v.deleted || v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
 		if w.focusableIn(v, modalScope) {
 			stops = append(stops, tabStop{view: v})
 		}
 		// Canvas parts have GTK widgets but are not children in the view tree.
-		if !v.props.Disabled {
+		if !v.viewProps().Disabled {
 			for i := range v.parts {
 				if v.parts[i].node.EffectiveActions() != 0 {
 					stops = append(stops, tabStop{v, &v.parts[i]})

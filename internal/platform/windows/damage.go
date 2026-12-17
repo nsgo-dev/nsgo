@@ -249,8 +249,8 @@ func (m *measuring) recordBackdrop(v *view, s *driver.ViewStyle, world matrix, s
 	hasBackdrop := s.Effects != nil && len(s.Effects.BackdropFilters) > 0
 	hasEdges := false
 	if v.kind == driver.KindScroll {
-		for side := range v.scroll.Edges {
-			if v.scroll.Edges[side].Band() > 0 {
+		for side := range v.scrollConfig().Edges {
+			if v.scrollConfig().Edges[side].Band() > 0 {
 				hasEdges = true
 				break
 			}
@@ -288,8 +288,8 @@ func (m *measuring) recordBackdrop(v *view, s *driver.ViewStyle, world matrix, s
 		}
 	}
 	if hasEdges && !inner.empty() {
-		for side := range v.scroll.Edges {
-			e := &v.scroll.Edges[side]
+		for side := range v.scrollConfig().Edges {
+			e := &v.scrollConfig().Edges[side]
 			band := e.Band()
 			if band <= 0 {
 				continue
@@ -329,7 +329,7 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 	}
 	all = all || v.queued
 	v.queued, v.below = false, false
-	if v.props.BeyondWindow && m.w.popupOf(v) != nil {
+	if v.viewProps().BeyondWindow && m.w.popupOf(v) != nil {
 		// Its popup draws it: nothing of the window.
 		v.area, v.tree, v.filtered = noArea, noArea, false
 		m.dropBackdrop(v)

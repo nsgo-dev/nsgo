@@ -21,9 +21,9 @@ func (w *window) focusableIn(v, scope *view) bool {
 		return false
 	}
 	if v.field != nil {
-		return !v.props.Disabled && v.field.focusable()
+		return !v.viewProps().Disabled && v.field.focusable()
 	}
-	return v.props.FocusStop(v.events)
+	return v.viewProps().FocusStop(v.events)
 }
 
 // focusView handles Ref.Focus and accessibility focus for either kind of stop, without moving to an invalid target or through a modal.
@@ -60,14 +60,14 @@ func (w *window) blurControl() {
 func (w *window) checkControlFocus() {
 	v := w.controlFocus
 	switch {
-	case v != nil && (v.deleted || !w.shown(v) || !v.props.FocusStop(v.events)):
+	case v != nil && (v.deleted || !w.shown(v) || !v.viewProps().FocusStop(v.events)):
 		w.blurControl()
 	case v != nil && !isAncestor(w.focusScope(), v):
 		w.blurControl()
 		w.restoreControl = v
 	case w.focusedView() == nil && w.restoreControl != nil:
 		r := w.restoreControl
-		if r.deleted || !w.shown(r) || !r.props.FocusStop(r.events) {
+		if r.deleted || !w.shown(r) || !r.viewProps().FocusStop(r.events) {
 			w.restoreControl = nil
 		} else if w.focusableView(r) {
 			w.focusView(r)
@@ -81,7 +81,7 @@ func (w *window) focusKeyUse() driver.KeyUse {
 		return driver.KeyUseText
 	}
 	if v := w.controlFocus; v != nil && !v.deleted {
-		return driver.FocusKeyUse(v.kind, v.props.Role, v.events.Pressable())
+		return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.events.Pressable())
 	}
 	return 0
 }

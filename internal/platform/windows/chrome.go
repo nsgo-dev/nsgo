@@ -1103,7 +1103,7 @@ func (w *window) windowDragAt(p driver.Point) bool {
 		return false
 	}
 	for v := pick(root, p); v != nil; v = v.parent {
-		switch v.props.WindowDrag {
+		switch v.viewProps().WindowDrag {
 		case driver.WindowDragOn:
 			return true
 		case driver.WindowDragOff:

@@ -49,7 +49,7 @@ func (w *window) pressDown(at driver.Point) {
 	w.pressEvent(driver.EventPressDown)
 	if v.events.Has(driver.EventLongPress) {
 		delay := longPressDelay
-		if d := v.props.DelayLongPress; d > 0 {
+		if d := v.viewProps().DelayLongPress; d > 0 {
 			delay = d
 		}
 		setTimer.Call(w.hwnd, longPressTimer, uintptr(delay.Milliseconds()), 0)

@@ -98,7 +98,7 @@ func (w *window) touchMove(at driver.Point) bool {
 func (w *window) touchHost() scrollbar.TouchHost[*view] {
 	return scrollbar.TouchHost[*view]{
 		State: func(v *view) scrollbar.TouchView {
-			return scrollbar.TouchView{Config: &v.scroll, Offset: v.offset, Frame: v.frame.Size,
+			return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size,
 				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
 		},
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
@@ -128,7 +128,7 @@ func (w *window) touchUp() bool {
 	if t.Taken == nil || t.Taken.deleted {
 		return t.Braked
 	}
-	v, c := t.Taken, &t.Taken.scroll
+	v, c := t.Taken, t.Taken.scrollConfig()
 	if t.Drag.Refreshes(c, v.refreshing) {
 		v.refreshing = true
 		w.scrollEvent(v, driver.EventRefresh)
@@ -172,7 +172,7 @@ func (w *window) stepGlide(v *view, now time.Time, momentum bool) bool {
 	}
 	at, done := m.At(now)
 	offset := v.offset
-	scrollbar.SetAlong(&v.scroll, &offset, at)
+	scrollbar.SetAlong(v.scrollConfig(), &offset, at)
 	w.moveOffset(v, offset)
 	if momentum {
 		// A glide can outlast the indicator's fade; it shows until the glide ends, as the wheel's and a snap's moves keep it.
@@ -192,13 +192,13 @@ func (w *window) stepGlide(v *view, now time.Time, momentum bool) bool {
 // spin turns the spinner of v on the frame clock while it refreshes with
 // it in view.
 func (w *window) spin(v *view) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	if !v.refreshing || c.Behavior.RefreshIndicator > 0 || v.spinning {
 		return
 	}
 	v.spinning = true
 	w.onFrame(func(time.Time) bool {
-		if v.deleted || !v.refreshing || scrollbar.Pulled(&v.scroll, v.offset) <= 0 {
+		if v.deleted || !v.refreshing || scrollbar.Pulled(v.scrollConfig(), v.offset) <= 0 {
 			v.spinning = false
 			w.redrawView(v)
 			return false
@@ -211,7 +211,7 @@ func (w *window) spin(v *view) {
 // refreshChanged follows the app's Refreshing: room shows above the top
 // while it refreshes and goes as it ends.
 func (w *window) refreshChanged(v *view) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	on := c.Refreshing && !c.Horizontal
 	if on == v.refreshing {
 		return
@@ -231,7 +231,7 @@ func (w *window) refreshChanged(v *view) {
 
 // glideTo eases v to along its axis.
 func (w *window) glideTo(v *view, to driver.Points) {
-	m := scrollbar.Release(&v.scroll, v.frame.Size, v.size, v.offset, 0, to, to, time.Now())
+	m := scrollbar.Release(v.scrollConfig(), v.frame.Size, v.size, v.offset, 0, to, to, time.Now())
 	if m.Moves() {
 		w.glide(v, &m, false)
 	}
@@ -241,7 +241,7 @@ func (w *window) glideTo(v *view, to driver.Points) {
 // above v's content: spokes that show as the pull grows and turn while v
 // refreshes. world places v.
 func (p *painter) drawSpinner(v *view, world matrix) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	if !c.Refreshable || c.Horizontal || c.Behavior.RefreshIndicator > 0 {
 		return
 	}

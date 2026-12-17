@@ -181,7 +181,7 @@ func (w *window) match(v, old *view, lb *layoutBatch) {
 	}
 	lb.matched[v] = true
 	w.redrawView(old)
-	old.style.Hidden = true
+	old.ownStyle().Hidden = true
 	v.moving = &moving{motion: driver.StartLayoutMotion(from, v.frame, *lb.anim.Update, w.clockAt(lb.now))}
 	w.animate(v)
 }
@@ -227,7 +227,7 @@ func (w *window) baseStyle(v *view) *driver.ViewStyle {
 	if v.transition != nil {
 		return &v.transition.shown
 	}
-	return &v.style
+	return v.viewStyle()
 }
 
 // styleOf returns the style v shows now: mid transition, or its own,
@@ -235,7 +235,7 @@ func (w *window) baseStyle(v *view) *driver.ViewStyle {
 func (w *window) styleOf(v *view) *driver.ViewStyle { return v.shownStyle() }
 
 func (v *view) shownStyle() *driver.ViewStyle {
-	s := &v.style
+	s := v.viewStyle()
 	if v.transition != nil {
 		s = &v.transition.shown
 	}
@@ -293,13 +293,13 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	// The first style shows at once, unless the view was created by an
 	// earlier batch: then it changes from the default style.
 	styled := v.styled || v.born != w.batch
-	if !s.Animation.Equal(v.style.Animation) || !styled {
+	if !s.Animation.Equal(v.viewStyle().Animation) || !styled {
 		v.keyframeStart = time.Now()
 		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)
 		}
 	}
-	v.style, v.styled, v.transition = *s, true, nil
+	v.style, v.styled, v.transition = s, true, nil
 	t := s.Transition
 	if !styled || t.Duration <= 0 || w.motionReduced() {
 		return
@@ -574,7 +574,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 		}
 		if sc := v.wheeling; sc != nil && !v.deleted {
 			at, done := scrollbar.WheelOffset(sc, now)
-			if v.scroll.Behavior.NoScroll {
+			if v.scrollConfig().Behavior.NoScroll {
 				w.interruptScroll(v)
 			} else {
 				w.scrollTo(v, at)
@@ -585,7 +585,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 		}
 		if zm := v.zooming; zm != nil && !v.deleted {
 			x := min(float64(now.Sub(zm.start))/float64(scrollbar.Animation), 1)
-			at, z := zm.ease.Step(&v.scroll, v.frame.Size, v.size, scrollbar.EaseOut(x))
+			at, z := zm.ease.Step(v.scrollConfig(), v.frame.Size, v.size, scrollbar.EaseOut(x))
 			v.zoom = z
 			w.moveOffset(v, at)
 			if x >= 1 {
@@ -595,7 +595,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 		}
 		_, keyframed := v.keyframe()
 		if keyframed {
-			_, keyframed = v.style.Animation.At(now.Sub(v.keyframeStart))
+			_, keyframed = v.viewStyle().Animation.At(now.Sub(v.keyframeStart))
 		}
 		if v.transition != nil || v.scrolling != nil || v.wheeling != nil || v.zooming != nil || v.moving != nil || v.fading != nil || keyframed {
 			live = append(live, v)
@@ -621,7 +621,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 // keyframe returns the step of v's keyframe animation now, and whether
 // one runs.
 func (v *view) keyframe() (driver.Keyframe, bool) {
-	a := v.style.Animation
+	a := v.viewStyle().Animation
 	if !a.Active() || (v.window != nil && v.window.motionReduced()) {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}

@@ -98,8 +98,8 @@ func (w *window) paintedRects() []cairoRectInt {
 	var out []cairoRectInt
 	var walk func(v *view, clip grapheneRect, clipped bool)
 	walk = func(v *view, clip grapheneRect, clipped bool) {
-		pe := v.props.PointerEvents
-		if v.style.Hidden || v.style.Opacity <= 0 || v.widget == 0 || pe == driver.PointerEventsNone {
+		pe := v.viewProps().PointerEvents
+		if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 || v.widget == 0 || pe == driver.PointerEventsNone {
 			return
 		}
 		var b grapheneRect
@@ -109,7 +109,7 @@ func (w *window) paintedRects() []cairoRectInt {
 		if clipped {
 			b = intersectRect(b, clip)
 		}
-		if pe != driver.PointerEventsBoxNone && b.w > 0 && b.h > 0 && driver.Painted(v.kind, &v.style, v.events, v.props.WindowDrag) {
+		if pe != driver.PointerEventsBoxNone && b.w > 0 && b.h > 0 && driver.Painted(v.kind, v.viewStyle(), v.events, v.viewProps().WindowDrag) {
 			x0, y0 := math.Floor(float64(b.x)+sx), math.Floor(float64(b.y)+sy)
 			x1, y1 := math.Ceil(float64(b.x+b.w)+sx), math.Ceil(float64(b.y+b.h)+sy)
 			out = append(out, cairoRectInt{int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)})
@@ -117,7 +117,7 @@ func (w *window) paintedRects() []cairoRectInt {
 		if pe == driver.PointerEventsBoxOnly {
 			return
 		}
-		if v.kind == driver.KindScroll || v.style.Clip {
+		if v.kind == driver.KindScroll || v.viewStyle().Clip {
 			clip, clipped = b, true
 		}
 		for _, c := range v.children {

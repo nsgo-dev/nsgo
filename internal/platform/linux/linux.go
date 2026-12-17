@@ -1977,7 +1977,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemAccessibilityLabel:
 			if v := w.view(it.ID); v != nil {
-				v.props.Label = it.Value
+				v.ownProps().Label = it.Value
 				w.accessChanged(v)
 			}
 			continue
@@ -2022,7 +2022,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				p.children = slices.Insert(p.children, at, v)
 				v.parent = p
 				w.keyframeChanged(v)
-				if v.style.BlendMode != driver.BlendNormal {
+				if v.viewStyle().BlendMode != driver.BlendNormal {
 					p.blendingChildren++
 				}
 				if w.insertWidget(p, v, before, at) {
@@ -2046,7 +2046,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			v.detach()
 			w.unparentWidget(v.widget)
 			v.allocated = false
-			if oldParent != nil && oldParent.kind == driver.KindScroll && (len(oldParent.sticky) > 0 || v.style.BlendMode != driver.BlendNormal || oldParent.scrollContent == 0) {
+			if oldParent != nil && oldParent.kind == driver.KindScroll && (len(oldParent.sticky) > 0 || v.viewStyle().BlendMode != driver.BlendNormal || oldParent.scrollContent == 0) {
 				queueScrollSync(oldParent)
 			}
 			removed = append(removed, v)
@@ -2058,7 +2058,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.animator.Forget(v.id)
 			isModal := v.kind == driver.KindModal
 			oldParent := v.parent
-			hadBlend := v.style.BlendMode != driver.BlendNormal
+			hadBlend := v.viewStyle().BlendMode != driver.BlendNormal
 			id := v.id
 			if deletedIDs == nil {
 				deletedIDs = make(map[driver.NodeID]bool)
@@ -2105,12 +2105,12 @@ func (w *window) apply(b *driver.MountBatch) {
 				rescroll = append(rescroll, v)
 			}
 		case driver.ItemViewStyle:
-			oldStyle := v.style
+			oldStyle := v.viewStyle()
 			hadTransition := v.transition != nil
 			w.setStyle(v, it.ViewStyle)
-			if (oldStyle.BlendMode != driver.BlendNormal) != (v.style.BlendMode != driver.BlendNormal) {
+			if (oldStyle.BlendMode != driver.BlendNormal) != (v.viewStyle().BlendMode != driver.BlendNormal) {
 				if p := v.parent; p != nil {
-					if v.style.BlendMode != driver.BlendNormal {
+					if v.viewStyle().BlendMode != driver.BlendNormal {
 						p.blendingChildren++
 					} else {
 						p.blendingChildren--
@@ -2120,10 +2120,10 @@ func (w *window) apply(b *driver.MountBatch) {
 					}
 				}
 			}
-			if v.kind == driver.KindScroll && (oldStyle.ChildPerspective != v.style.ChildPerspective || hadTransition != (v.transition != nil)) {
+			if v.kind == driver.KindScroll && (oldStyle.ChildPerspective != v.viewStyle().ChildPerspective || hadTransition != (v.transition != nil)) {
 				queueScrollSync(v)
 			}
-			if v.style.Hidden != oldStyle.Hidden {
+			if v.viewStyle().Hidden != oldStyle.Hidden {
 				w.accessChanged(v)
 				w.showWidget(v)
 				if v.kind == driver.KindModal || w.modalCount > 0 {
@@ -2133,34 +2133,34 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 				pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 			}
-			inv, allocSelf := classifyStyleInvalidation(&oldStyle, &v.style, hadTransition, v.transition != nil)
+			inv, allocSelf := classifyStyleInvalidation(oldStyle, v.viewStyle(), hadTransition, v.transition != nil)
 			w.invalidate(v, inv)
 			if allocSelf && v.widget != 0 {
 				w.queueAllocate(v.widget)
 			}
-			if v.style.Transform.RasterScale() != oldStyle.Transform.RasterScale() {
+			if v.viewStyle().Transform.RasterScale() != oldStyle.Transform.RasterScale() {
 				w.redrawCanvasesUnder(v)
 			}
-			if v.style.Cursor != oldStyle.Cursor || v.style.CursorImage != oldStyle.CursorImage {
+			if v.viewStyle().Cursor != oldStyle.Cursor || v.viewStyle().CursorImage != oldStyle.CursorImage {
 				cursorDirty = true
 			}
-			if v.style.Opacity != oldStyle.Opacity || v.style.Transform != oldStyle.Transform ||
-				v.style.Origin != oldStyle.Origin || v.style.OriginZ != oldStyle.OriginZ {
+			if v.viewStyle().Opacity != oldStyle.Opacity || v.viewStyle().Transform != oldStyle.Transform ||
+				v.viewStyle().Origin != oldStyle.Origin || v.viewStyle().OriginZ != oldStyle.OriginZ {
 				pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 			}
-			if v.style.Background != oldStyle.Background {
+			if v.viewStyle().Background != oldStyle.Background {
 				inputRegionDirty = true
 				if v.id == w.root && w.surface != 0 {
 					gtkWidgetQueueDraw(w.surface)
 				}
 			}
-			if v.entry != 0 && v.style != oldStyle {
+			if v.entry != 0 && v.viewStyle() != oldStyle {
 				w.styleEntry(v)
 			}
-			if wh := webViews.Load(); wh != nil && v.style.Background != oldStyle.Background {
+			if wh := webViews.Load(); wh != nil && v.viewStyle().Background != oldStyle.Background {
 				wh.background(w, v)
 			}
-			if v.kind == driver.KindImage && v.style.TintColor != oldStyle.TintColor {
+			if v.kind == driver.KindImage && v.viewStyle().TintColor != oldStyle.TintColor {
 				w.playImage(v) // again once it is no longer tinted
 			}
 		case driver.ItemText:
@@ -2212,24 +2212,24 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
 				oldStop := v.focusStopSelf()
-				oldPE := v.props.PointerEvents
-				oldDrag := v.props.WindowDrag
-				oldSel := v.props.Selectable
-				oldArea := v.props.SelectionArea
-				oldAcceptsValue := v.props.AcceptsValueDrop
-				if v.props.LabelledBy != it.ViewProps.LabelledBy ||
-					v.props.ActiveDescendant != it.ViewProps.ActiveDescendant ||
-					v.props.Controls != it.ViewProps.Controls {
+				oldPE := v.viewProps().PointerEvents
+				oldDrag := v.viewProps().WindowDrag
+				oldSel := v.viewProps().Selectable
+				oldArea := v.viewProps().SelectionArea
+				oldAcceptsValue := v.viewProps().AcceptsValueDrop
+				if v.viewProps().LabelledBy != it.ViewProps.LabelledBy ||
+					v.viewProps().ActiveDescendant != it.ViewProps.ActiveDescendant ||
+					v.viewProps().Controls != it.ViewProps.Controls {
 					labels = append(labels, v)
 				}
-				v.props = *it.ViewProps
+				v.props = it.ViewProps
 				w.keyframeChanged(v)
-				if v.props.Disabled && w.drop.over == v {
+				if v.viewProps().Disabled && w.drop.over == v {
 					w.setDropOver(nil)
 				}
 				w.setValueDropProps(v, oldAcceptsValue)
-				if v.props.PointerEvents != oldPE {
-					w.setViewPass(v, v.props.PointerEvents == driver.PointerEventsBoxNone)
+				if v.viewProps().PointerEvents != oldPE {
+					w.setViewPass(v, v.viewProps().PointerEvents == driver.PointerEventsBoxNone)
 					w.syncCanTarget(v)
 					pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 				}
@@ -2237,25 +2237,25 @@ func (w *window) apply(b *driver.MountBatch) {
 				if v.focusStopSelf() != oldStop {
 					focusSingles = append(focusSingles, v)
 				}
-				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
+				if v.viewProps().Selectable != oldSel || v.viewProps().SelectionArea != oldArea {
 					cursorDirty = true
 				}
-				if v.props.WindowDrag != oldDrag {
+				if v.viewProps().WindowDrag != oldDrag {
 					inputRegionDirty = true
 				}
 			}
 		case driver.ItemScrollConfig:
-			oldCfg := v.scroll
-			old, inset := scrollbar.RestInset(&v.scroll, v.refreshing), scrollbar.RestInset(it.Scroll(), v.refreshing)
+			oldCfg := v.scrollConfig()
+			old, inset := scrollbar.RestInset(v.scrollConfig(), v.refreshing), scrollbar.RestInset(it.Scroll(), v.refreshing)
 			to := v.offset
 			if old != inset {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
-			v.scroll = *it.Scroll()
-			if v.scroll.VirtualTotal != oldCfg.VirtualTotal || v.scroll.VirtualOrigin != oldCfg.VirtualOrigin {
+			v.scroll = it.Scroll()
+			if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin {
 				w.changed(v)
 			}
-			w.configureScrollZoom(v, &oldCfg)
+			w.configureScrollZoom(v, oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
 			}
@@ -2385,17 +2385,17 @@ func (w *window) apply(b *driver.MountBatch) {
 			if v == nil || v.deleted {
 				continue
 			}
-			stale := v.props.ActiveDescendant != 0 && deletedIDs[v.props.ActiveDescendant]
-			if !stale && v.props.Controls != nil {
-				for _, cid := range *v.props.Controls {
+			stale := v.viewProps().ActiveDescendant != 0 && deletedIDs[v.viewProps().ActiveDescendant]
+			if !stale && v.viewProps().Controls != nil {
+				for _, cid := range *v.viewProps().Controls {
 					if deletedIDs[cid] {
 						stale = true
 						break
 					}
 				}
 			}
-			if !stale && v.props.LabelledBy != nil {
-				for _, lid := range *v.props.LabelledBy {
+			if !stale && v.viewProps().LabelledBy != nil {
+				for _, lid := range *v.viewProps().LabelledBy {
 					if deletedIDs[lid] {
 						stale = true
 						break
@@ -2428,7 +2428,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			// A glide stops or bounces at the content's new edges.
 			if m := v.glide; m != nil {
-				m.Fit(&v.scroll, v.frame.Size, v.size, v.refreshing, time.Now())
+				m.Fit(v.scrollConfig(), v.frame.Size, v.size, v.refreshing, time.Now())
 			}
 		}
 	}
@@ -2500,7 +2500,7 @@ func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
 	}
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
-	v := &view{win: w, id: id, kind: kind, style: driver.DefaultViewStyle, born: w.batch}
+	v := &view{win: w, id: id, kind: kind, style: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: w.batch}
 	v.widget = w.newViewWidget(v, false)
 	w.views[id] = v
 	if kind == driver.KindModal {
@@ -2766,7 +2766,7 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 	if w.animator.Scroll(v.id, offset) {
 		w.showAnimated()
 	}
-	if w.animator.Pulls(v.id) && w.animator.Pull(v.id, scrollbar.Pulled(&v.scroll, offset)) {
+	if w.animator.Pulls(v.id) && w.animator.Pull(v.id, scrollbar.Pulled(v.scrollConfig(), offset)) {
 		w.showAnimated()
 	}
 	w.pinSticky(v)
@@ -2820,18 +2820,18 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 		return
 	}
 	for _, v := range slices.Backward(under) {
-		if v.scroll.Behavior.NoScroll {
+		if v.scrollConfig().Behavior.NoScroll {
 			continue
 		}
 		offset := v.offset
 		d := v.wheelDelta(dx, dy, eased)
-		if v.scroll.Zooms() {
+		if v.scrollConfig().Zooms() {
 			if dx == 0 && dy == 0 {
 				continue
 			}
 			offset.X += d.X
 			offset.Y += d.Y
-		} else if v.scroll.Horizontal {
+		} else if v.scrollConfig().Horizontal {
 			if dx == 0 {
 				continue
 			}
@@ -2896,25 +2896,25 @@ func wheelSideways(under []*view, dy float64) bool {
 	}
 	sideways := false
 	for _, v := range under {
-		if v.scroll.Behavior.NoScroll {
+		if v.scrollConfig().Behavior.NoScroll {
 			continue
 		}
-		if v.scroll.Zooms() {
-			ylo, yhi := scrollbar.ZoomAxisLimits(&v.scroll, v.frame.Size, v.size, v.zoomScale(), false)
+		if v.scrollConfig().Zooms() {
+			ylo, yhi := scrollbar.ZoomAxisLimits(v.scrollConfig(), v.frame.Size, v.size, v.zoomScale(), false)
 			if yhi > ylo {
 				return false
 			}
 			continue
 		}
-		if !v.scroll.Horizontal {
-			lo, hi := scrollbar.Limits(&v.scroll, v.frame.Size, v.size, false)
+		if !v.scrollConfig().Horizontal {
+			lo, hi := scrollbar.Limits(v.scrollConfig(), v.frame.Size, v.size, false)
 			if hi > lo {
 				return false
 			}
 			continue
 		}
 		d := v.wheelDelta(dy, 0, true)
-		base, _ := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, d, false)
+		base, _ := scrollbar.WheelBase(v.scrollConfig(), v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, d, false)
 		to := base
 		to.X += d.X
 		if v.clampOffset(to, false) != base {
@@ -2927,8 +2927,8 @@ func wheelSideways(under []*view, dy float64) bool {
 // background is the color behind v: its own or its nearest ancestor's.
 func background(v *view) driver.Color {
 	for ; v != nil; v = v.parent {
-		if v.style.Background&0xff != 0 {
-			return v.style.Background
+		if v.viewStyle().Background&0xff != 0 {
+			return v.viewStyle().Background
 		}
 	}
 	return driver.RGB(0xffffff)

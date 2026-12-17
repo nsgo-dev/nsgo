@@ -63,9 +63,9 @@ func TestUIATextDocumentAndSelection(t *testing.T) {
 		}
 	}
 	check("🚲 tea", driver.TextRange{Start: 3, End: 6})
-	v.props.Document = &driver.AccessibilityDocument{Text: "🚲 @Alice\ncoffee", Selection: driver.TextRange{Start: 3, End: 9}}
-	check(v.props.Document.Text, v.props.Document.Selection)
-	r := newTextRange(el, v.props.Document.Selection)
+	v.ownProps().Document = &driver.AccessibilityDocument{Text: "🚲 @Alice\ncoffee", Selection: driver.TextRange{Start: 3, End: 9}}
+	check(v.viewProps().Document.Text, v.viewProps().Document.Selection)
+	r := newTextRange(el, v.viewProps().Document.Selection)
 	defer uiaTextRelease(r)
 	v.field.config.Masked = true
 	if el.pattern(iidTextProvider) != nil {

@@ -235,30 +235,30 @@ func TestWinValueDropDestinationModalDisabledAndActions(t *testing.T) {
 		id:    1,
 		kind:  driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 300}},
-		style: visible,
+		style: new(visible),
 	}
 	behind := &view{
 		id:     2,
 		kind:   driver.KindView,
 		parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 380, Height: 280}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true},
 	}
 	modal := &view{
 		id:     3,
 		kind:   driver.KindModal,
 		parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 100, Y: 50}, Size: driver.Size{Width: 200, Height: 160}},
-		style:  visible,
+		style:  new(visible),
 	}
 	acceptingParent := &view{
 		id:     4,
 		kind:   driver.KindView,
 		parent: modal,
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 160, Height: 100}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove},
 	}
 	otherTypes := []string{"other.type"}
 	mismatchedChild := &view{
@@ -266,16 +266,16 @@ func TestWinValueDropDestinationModalDisabledAndActions(t *testing.T) {
 		kind:   driver.KindView,
 		parent: acceptingParent,
 		frame:  driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 80, Height: 50}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true, DropValueTypes: &otherTypes},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true, DropValueTypes: &otherTypes},
 	}
 	disabledChild := &view{
 		id:     6,
 		kind:   driver.KindView,
 		parent: acceptingParent,
 		frame:  driver.Bounds{Origin: driver.Point{X: 80, Y: 0}, Size: driver.Size{Width: 80, Height: 50}},
-		style:  visible,
-		props:  driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove, Disabled: true},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true, DropValueActions: driver.DragActionMove, Disabled: true},
 	}
 	acceptingParent.children = []*view{mismatchedChild, disabledChild}
 	modal.children = []*view{acceptingParent}
@@ -325,7 +325,7 @@ func TestWinDropRegistrationCoexistenceAndValueDropLookup(t *testing.T) {
 	callRevokeDragDrop = func(_ uintptr) uintptr { return sOK }
 
 	fileV := &view{id: 1, events: 1 << driver.EventFileDrop}
-	valV := &view{id: 2, props: driver.ViewProps{AcceptsValueDrop: true}}
+	valV := &view{id: 2, props: &driver.ViewProps{AcceptsValueDrop: true}}
 	w := &window{hwnd: 1, scale: 1}
 
 	// Registering only a value-drop view activates IDropTarget.
@@ -346,7 +346,7 @@ func TestWinDropRegistrationCoexistenceAndValueDropLookup(t *testing.T) {
 	}
 
 	// Removing the last value-drop view revokes IDropTarget cleanly.
-	valV.props.AcceptsValueDrop = false
+	valV.ownProps().AcceptsValueDrop = false
 	w.valueDropProps(valV)
 	w.updateDrop()
 	if w.drop != nil {

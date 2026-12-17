@@ -99,7 +99,7 @@ func (w *window) paintedAt(p driver.Point) bool {
 		return false
 	}
 	for v := pick(root, p); v != nil; v = v.parent {
-		if driver.Painted(v.kind, &v.style, v.events, v.props.WindowDrag) {
+		if driver.Painted(v.kind, v.viewStyle(), v.events, v.viewProps().WindowDrag) {
 			return true
 		}
 	}

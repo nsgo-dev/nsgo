@@ -138,7 +138,7 @@ func TestImageNearestSampling(t *testing.T) {
 	const width, height = 320, 180
 	w := &window{scale: canvastest.Scale}
 	frame := canvastest.Checkerboard(width, height)
-	v := &view{image: driver.ImageConfig{ResizeMode: driver.Stretch}}
+	v := &view{image: &driver.ImageConfig{ResizeMode: driver.Stretch}}
 	v.source.showPixels(driver.ImageSource{Pixels: frame})
 	t.Cleanup(func() { v.source.reset(driver.ImageSource{}) })
 	draw := func() *image.RGBA {
@@ -149,7 +149,7 @@ func TestImageNearestSampling(t *testing.T) {
 	if _, differs := canvastest.SamplingDifference(draw(), image.Point{}, frame, canvastest.Scale, 0); !differs {
 		t.Error("smooth draw matches the nearest-neighbor reference")
 	}
-	v.image.Sampling = driver.ImageSamplingNearest
+	v.imageConfig().Sampling = driver.ImageSamplingNearest
 	img := draw()
 	if p, differs := canvastest.SamplingDifference(img, image.Point{}, frame, canvastest.Scale, 0); differs {
 		t.Errorf("nearest Image differs at %v: %v", p, img.At(p.X, p.Y))
@@ -385,9 +385,9 @@ func TestStyleTransformAndScrollZoomAreSharp(t *testing.T) {
 		t.Run("style-transform-"+name, func(t *testing.T) {
 			w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
 			canvas := &view{id: 2, kind: driver.KindCanvas, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
-				style: driver.ViewStyle{Opacity: 1}, drawing: makeLine(mix)}
+				style: &driver.ViewStyle{Opacity: 1}, drawing: makeLine(mix)}
 			holder := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
-				style:    driver.ViewStyle{Opacity: 1, Origin: driver.Point{X: -50, Y: -50}, Transform: driver.Transform{Scale: 3}},
+				style:    &driver.ViewStyle{Opacity: 1, Origin: driver.Point{X: -50, Y: -50}, Transform: driver.Transform{Scale: 3}},
 				children: []*view{canvas}}
 			canvas.parent = holder
 			defer canvas.canvasCache.release()
@@ -399,11 +399,11 @@ func TestStyleTransformAndScrollZoomAreSharp(t *testing.T) {
 		t.Run("scroll-zoom-"+name, func(t *testing.T) {
 			w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
 			canvas := &view{id: 2, kind: driver.KindCanvas, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
-				style: driver.ViewStyle{Opacity: 1}, drawing: makeLine(mix)}
+				style: &driver.ViewStyle{Opacity: 1}, drawing: makeLine(mix)}
 			scroll := &view{id: 1, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}},
 				size:   driver.Size{Width: 100, Height: 100},
-				scroll: driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 3},
-				zoom:   3, style: driver.ViewStyle{Opacity: 1}, children: []*view{canvas}}
+				scroll: &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 3},
+				zoom:   3, style: &driver.ViewStyle{Opacity: 1}, children: []*view{canvas}}
 			canvas.parent = scroll
 			defer canvas.canvasCache.release()
 			img := drawImage(t, g, 300, 300, func(p *painter) {

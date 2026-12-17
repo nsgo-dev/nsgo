@@ -50,11 +50,11 @@ func TestStoppedWheelSettlesViewsTheTurnLeaves(t *testing.T) {
 	w := &window{ticking: true, animator: driver.NewAnimator(func(driver.Event) {})}
 	paging := driver.ScrollConfig{Behavior: driver.ScrollBehavior{Paging: true}}
 	outer := &view{
-		scroll: paging, frame: driver.Bounds{Size: driver.Size{Height: 100}}, size: driver.Size{Height: 500},
+		scroll: new(paging), frame: driver.Bounds{Size: driver.Size{Height: 100}}, size: driver.Size{Height: 500},
 		offset: driver.Point{Y: 130}, wheeling: &scrollbar.OffsetAnimation{From: driver.Point{Y: 100}, To: driver.Point{Y: 200}},
 	}
 	inner := &view{
-		scroll: paging, frame: driver.Bounds{Size: driver.Size{Height: 100}}, size: driver.Size{Height: 500},
+		scroll: new(paging), frame: driver.Bounds{Size: driver.Size{Height: 100}}, size: driver.Size{Height: 500},
 		offset: driver.Point{Y: 130}, wheeling: &scrollbar.OffsetAnimation{From: driver.Point{Y: 100}, To: driver.Point{Y: 200}},
 	}
 	w.wheelTurned(outer, 48)

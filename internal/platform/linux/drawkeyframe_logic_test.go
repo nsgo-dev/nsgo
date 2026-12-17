@@ -22,11 +22,11 @@ func TestDrawKeyframe(t *testing.T) {
 		return &view{
 			widget: 1,
 			kind:   driver.KindView,
-			style: func() driver.ViewStyle {
+			style: new(func() driver.ViewStyle {
 				s := driver.DefaultViewStyle
 				s.Animation, s.Background, s.CornerRadius = spin, driver.RGB(0x3366ff), 6
 				return s
-			}(),
+			}()),
 		}
 	}
 	if !leaf().drawKeyframe() {
@@ -39,26 +39,26 @@ func TestDrawKeyframe(t *testing.T) {
 		make func() *view
 	}{
 		{"text leaf", func() *view { v := leaf(); v.kind = driver.KindText; return v }},
-		{"opacity", func() *view { v := leaf(); v.style.Opacity = 0.5; return v }},
-		{"effects", func() *view { v := leaf(); v.style.Effects = &driver.Effects{}; return v }},
+		{"opacity", func() *view { v := leaf(); v.ownStyle().Opacity = 0.5; return v }},
+		{"effects", func() *view { v := leaf(); v.ownStyle().Effects = &driver.Effects{}; return v }},
 		{"inset box shadow", func() *view {
 			v := leaf()
-			v.style.Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4, Inset: true}}}
+			v.ownStyle().Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4, Inset: true}}}
 			return v
 		}},
 
-		{"clip", func() *view { v := leaf(); v.style.Clip = true; return v }},
-		{"backface hidden", func() *view { v := leaf(); v.style.BackfaceHidden = true; return v }},
-		{"blend", func() *view { v := leaf(); v.style.BlendMode = driver.BlendMultiply; return v }},
+		{"clip", func() *view { v := leaf(); v.ownStyle().Clip = true; return v }},
+		{"backface hidden", func() *view { v := leaf(); v.ownStyle().BackfaceHidden = true; return v }},
+		{"blend", func() *view { v := leaf(); v.ownStyle().BlendMode = driver.BlendMultiply; return v }},
 		{"box-none child", func() *view {
 			v := leaf()
-			v.props.PointerEvents = driver.PointerEventsNone
+			v.ownProps().PointerEvents = driver.PointerEventsNone
 			v.children = []*view{{}}
 			return v
 		}},
 		{"box-none events", func() *view {
 			v := leaf()
-			v.props.PointerEvents = driver.PointerEventsNone
+			v.ownProps().PointerEvents = driver.PointerEventsNone
 			v.events = 1 << driver.EventPress
 			return v
 		}},
@@ -72,7 +72,7 @@ func TestDrawKeyframe(t *testing.T) {
 		name string
 		make func() *view
 	}{
-		{"no animation", func() *view { v := leaf(); v.style.Animation = driver.KeyframeAnimation{}; return v }},
+		{"no animation", func() *view { v := leaf(); v.ownStyle().Animation = driver.KeyframeAnimation{}; return v }},
 		{"child", func() *view { v := leaf(); v.children = []*view{{}}; return v }},
 		{"events", func() *view { v := leaf(); v.events = 1 << driver.EventPress; return v }},
 		{"hosted editor", func() *view { v := leaf(); v.entry = 1; return v }},
@@ -81,7 +81,7 @@ func TestDrawKeyframe(t *testing.T) {
 		{"hosted native", func() *view { v := leaf(); v.native = &component{}; return v }},
 		{"static transform", func() *view {
 			v := leaf()
-			v.style.Transform = driver.Transform{Scale: 2}
+			v.ownStyle().Transform = driver.Transform{Scale: 2}
 			return v
 		}},
 		{"animated transform", func() *view {
@@ -92,24 +92,24 @@ func TestDrawKeyframe(t *testing.T) {
 		{"transition", func() *view { v := leaf(); v.transition = &transition{}; return v }},
 		{"shadow", func() *view {
 			v := leaf()
-			v.style.ShadowColor = driver.RGB(0)
-			v.style.ShadowRadius = 8
+			v.ownStyle().ShadowColor = driver.RGB(0)
+			v.ownStyle().ShadowRadius = 8
 			return v
 		}},
 		{"outer box shadow", func() *view {
 			v := leaf()
-			v.style.Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
+			v.ownStyle().Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
 			return v
 		}},
-		{"continuous corners", func() *view { v := leaf(); v.style.ContinuousCorners = true; return v }},
+		{"continuous corners", func() *view { v := leaf(); v.ownStyle().ContinuousCorners = true; return v }},
 		{"zoomed scroll parent", func() *view {
 			v := leaf()
-			v.parent = &view{kind: driver.KindScroll, zoom: 2, scroll: driver.ScrollConfig{MinZoomScale: 1, MaxZoomScale: 2}}
+			v.parent = &view{kind: driver.KindScroll, zoom: 2, scroll: &driver.ScrollConfig{MinZoomScale: 1, MaxZoomScale: 2}}
 			return v
 		}},
 		{"perspective parent", func() *view {
 			v := leaf()
-			v.parent = &view{style: driver.ViewStyle{ChildPerspective: 500}}
+			v.parent = &view{style: &driver.ViewStyle{ChildPerspective: 500}}
 			return v
 		}},
 	}
@@ -126,8 +126,8 @@ func TestDrawKeyframe(t *testing.T) {
 // placement, and a style change that stops the draw puts it back.
 func TestPlacementLeavesOutDrawnKeyframe(t *testing.T) {
 	v := &view{widget: 1, kind: driver.KindView}
-	v.style = driver.DefaultViewStyle
-	v.style.Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin}
+	v.style = new(driver.DefaultViewStyle)
+	v.ownStyle().Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin}
 	v.frame = driver.Bounds{Origin: driver.Point{X: 5, Y: 7}, Size: driver.Size{Width: 24, Height: 24}}
 	v.keyframeStart = time.Now().Add(-250 * time.Millisecond) // a quarter turn of the 1 s spin
 	base := driver.Translate3D(5, 7, 0)
@@ -137,7 +137,7 @@ func TestPlacementLeavesOutDrawnKeyframe(t *testing.T) {
 	if v.placement(0, 0) == base {
 		t.Fatal("hit-testing placement lost the keyframe")
 	}
-	v.style.Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
+	v.ownStyle().Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
 	if v.placedMatrix(0, 0) == base {
 		t.Fatal("placedMatrix kept out the keyframe of a view with an outer shadow")
 	}
@@ -150,8 +150,8 @@ func TestPlacementLeavesOutDrawnKeyframe(t *testing.T) {
 func TestKeyframeDrawFlipReallocatesOnce(t *testing.T) {
 	w := &window{}
 	v := &view{widget: 1, kind: driver.KindView}
-	v.style = driver.DefaultViewStyle
-	v.style.Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin}
+	v.style = new(driver.DefaultViewStyle)
+	v.ownStyle().Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin}
 	if got := w.keyframeDraw(v); got != keyframeReallocate || !v.keyframeDrawn {
 		t.Fatalf("starting to draw the keyframe: %v, drawn=%v", got, v.keyframeDrawn)
 	}
@@ -188,14 +188,14 @@ func TestKeyframeDrawFlipReallocatesOnce(t *testing.T) {
 func TestFiniteKeyframeEndsApplied(t *testing.T) {
 	w := &window{}
 	v := &view{widget: 1, kind: driver.KindView, win: w}
-	v.style = driver.DefaultViewStyle
-	v.style.Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin, Iterations: 1}
+	v.style = new(driver.DefaultViewStyle)
+	v.ownStyle().Animation = driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin, Iterations: 1}
 	v.frame = driver.Bounds{Origin: driver.Point{X: 5, Y: 7}, Size: driver.Size{Width: 24, Height: 24}}
 	v.keyframeStart = time.Now().Add(-5 * time.Second)
-	if _, running := v.style.Animation.At(5 * time.Second); running {
+	if _, running := v.viewStyle().Animation.At(5 * time.Second); running {
 		t.Fatal("a one-iteration animation still runs after its cycle")
 	}
-	if !v.style.Animation.Active() {
+	if !v.viewStyle().Animation.Active() {
 		t.Fatal("Active() should stay true: it names the keyframes, not the run")
 	}
 	if !v.drawKeyframe() {
@@ -206,7 +206,7 @@ func TestFiniteKeyframeEndsApplied(t *testing.T) {
 	}
 	// The animation is over and v is never stepped again: a style change that
 	// adds an outer shadow must flip the flag and allocate its parent once.
-	v.style.Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
+	v.ownStyle().Effects = &driver.Effects{Shadows: []driver.BoxShadow{{Color: driver.RGB(0), Blur: 4}}}
 	if v.drawKeyframe() {
 		t.Fatal("a view with an outer shadow should not draw its keyframe in the snapshot")
 	}
@@ -217,11 +217,11 @@ func TestFiniteKeyframeEndsApplied(t *testing.T) {
 		t.Fatal("the parent was not allocated again after the flip")
 	}
 	// A style that drops the animation clears the draw too.
-	v.style.Effects = nil
+	v.ownStyle().Effects = nil
 	if !v.drawKeyframe() {
 		t.Fatal("removing the shadow should restore the draw")
 	}
-	v.style.Animation = driver.KeyframeAnimation{}
+	v.ownStyle().Animation = driver.KeyframeAnimation{}
 	if v.drawKeyframe() {
 		t.Fatal("a view without a keyframe animation should not draw one")
 	}

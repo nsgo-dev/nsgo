@@ -489,7 +489,7 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		w := &window{}
 		v := &view{widget: 1}
 		for i := range 64 {
-			v.props = driver.ViewProps{
+			v.props = &driver.ViewProps{
 				Role:            driver.RoleCheckbox,
 				Label:           fmt.Sprintf("item-%d", i),
 				Description:     fmt.Sprintf("help-%d", i),

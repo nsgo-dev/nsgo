@@ -181,7 +181,7 @@ func contentAt(v *view) driver.Point {
 // deletes, shows, with lb's Update rather than appearing, and hides old
 // at once (driver.ItemMatch).
 func (w *window) match(v, old *view, lb *layoutBatch) {
-	if lb == nil || lb.anim.Update == nil || old == nil || v.parent == nil || old.parent == nil || old.style.Hidden {
+	if lb == nil || lb.anim.Update == nil || old == nil || v.parent == nil || old.parent == nil || old.viewStyle().Hidden {
 		return
 	}
 	was, in := contentAt(old.parent), contentAt(v.parent)
@@ -190,7 +190,7 @@ func (w *window) match(v, old *view, lb *layoutBatch) {
 	if l := v.layout; l != nil && l.fade != nil && !l.out {
 		l.fade, l.shownPart = nil, 1
 	}
-	old.style.Hidden = true
+	old.ownStyle().Hidden = true
 	w.showWidget(old)
 	w.moved(old)
 	l := w.layoutOf(v)

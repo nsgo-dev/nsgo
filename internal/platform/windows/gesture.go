@@ -148,7 +148,7 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 	if v == nil {
 		return
 	}
-	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.props.PanActivation}
+	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.viewProps().PanActivation}
 	setCapture.Call(w.hwnd)
 }
 

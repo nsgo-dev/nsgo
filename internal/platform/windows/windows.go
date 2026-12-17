@@ -263,9 +263,9 @@ type view struct {
 	parent    *view
 	children  []*view
 	frame     driver.Bounds
-	style     driver.ViewStyle
+	style     *driver.ViewStyle
 	events    driver.EventMask
-	props     driver.ViewProps
+	props     *driver.ViewProps
 	overflow  driver.Bounds // where its children reach outside it (ItemOverflow)
 	deleted   bool
 	presented bool
@@ -289,7 +289,7 @@ type view struct {
 	keyframeStart time.Time
 
 	// A scroll view's configuration, content size, offset and zoom scale.
-	scroll  driver.ScrollConfig
+	scroll  *driver.ScrollConfig
 	size    driver.Size
 	offset  driver.Point
 	zoom    float64
@@ -319,7 +319,7 @@ type view struct {
 	field *textInput
 
 	// An image view's configuration, source and placeholder.
-	image               driver.ImageConfig
+	image               *driver.ImageConfig
 	source, placeholder imageSlot
 
 	// A canvas's drawing, and the command lists it plays into.
@@ -372,6 +372,61 @@ type view struct {
 	// through effects.
 	world matrix
 	seen  rectF
+}
+
+// The zero configurations a view without its own shows.
+var (
+	zeroScrollConfig driver.ScrollConfig
+	zeroImageConfig  driver.ImageConfig
+)
+
+// viewStyle is v's style; nil stands for the zero style.
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+// viewProps are v's props; nil stands for no props.
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
+// scrollConfig and imageConfig are a scroll view's and an image view's
+// configurations, shared with the batch that set them; nil, for other
+// views and before one is set, stands for the zero configuration.
+func (v *view) scrollConfig() *driver.ScrollConfig {
+	if v.scroll == nil {
+		return &zeroScrollConfig
+	}
+	return v.scroll
+}
+
+func (v *view) imageConfig() *driver.ImageConfig {
+	if v.image == nil {
+		return &zeroImageConfig
+	}
+	return v.image
+}
+
+// ownStyle gives v a style of its own to change in place: v.style is
+// shared with the batch that set it, or driver.DefaultViewStyle.
+func (v *view) ownStyle() *driver.ViewStyle {
+	s := *v.viewStyle()
+	v.style = &s
+	return v.viewStyle()
+}
+
+// ownProps gives v props of their own to change in place: v.props are
+// shared with the batch that set them, or driver.ZeroViewProps.
+func (v *view) ownProps() *driver.ViewProps {
+	p := *v.viewProps()
+	v.props = &p
+	return v.viewProps()
 }
 
 // detach takes v out of its parent's children.
@@ -2074,7 +2129,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemAccessibilityLabel:
 			if v := w.view(it.ID); v != nil {
 				held := w.uiaHeld(v)
-				v.props.Label = it.Value
+				v.ownProps().Label = it.Value
 				w.uiaChanged(held)
 				w.accessChanged(v, true)
 			}
@@ -2168,12 +2223,12 @@ func (w *window) apply(b *driver.MountBatch) {
 				gpuResized = append(gpuResized, v)
 			}
 		case driver.ItemViewStyle:
-			if v.style.Hidden != it.ViewStyle.Hidden || v.style.Clip != it.ViewStyle.Clip ||
-				v.style.Transform != it.ViewStyle.Transform || v.style.Origin != it.ViewStyle.Origin ||
-				v.style.ChildPerspective != it.ViewStyle.ChildPerspective || v.style.Opacity != it.ViewStyle.Opacity {
+			if v.viewStyle().Hidden != it.ViewStyle.Hidden || v.viewStyle().Clip != it.ViewStyle.Clip ||
+				v.viewStyle().Transform != it.ViewStyle.Transform || v.viewStyle().Origin != it.ViewStyle.Origin ||
+				v.viewStyle().ChildPerspective != it.ViewStyle.ChildPerspective || v.viewStyle().Opacity != it.ViewStyle.Opacity {
 				hoverDirty = true
 			}
-			if v.style.Cursor != it.ViewStyle.Cursor || !v.style.CursorImage.Equal(it.ViewStyle.CursorImage) || v.style.Hidden != it.ViewStyle.Hidden {
+			if v.viewStyle().Cursor != it.ViewStyle.Cursor || !v.viewStyle().CursorImage.Equal(it.ViewStyle.CursorImage) || v.viewStyle().Hidden != it.ViewStyle.Hidden {
 				recursor = true
 			}
 			w.setStyle(v, it.ViewStyle)
@@ -2229,38 +2284,38 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.dropEvents(v)
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
-				oldSel, oldArea := v.props.Selectable, v.props.SelectionArea
-				oldActive := v.props.ActiveDescendant
+				oldSel, oldArea := v.viewProps().Selectable, v.viewProps().SelectionArea
+				oldActive := v.viewProps().ActiveDescendant
 				held := w.uiaHeld(v)
-				oldDocument := v.props.Document
-				v.props = *it.ViewProps
-				if oldDocument != v.props.Document {
+				oldDocument := v.viewProps().Document
+				v.props = it.ViewProps
+				if oldDocument != v.viewProps().Document {
 					w.uiaDocumentChanged(v, oldDocument)
 				}
-				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
+				if v.viewProps().Selectable != oldSel || v.viewProps().SelectionArea != oldArea {
 					recursor = true
 				}
-				if v.props.ActiveDescendant != oldActive && v.props.ActiveDescendant != 0 {
+				if v.viewProps().ActiveDescendant != oldActive && v.viewProps().ActiveDescendant != 0 {
 					activeChanged = append(activeChanged, v)
 				}
 				w.uiaChanged(held)
 				w.valueDropProps(v)
 			}
 		case driver.ItemScrollConfig:
-			oldCfg := v.scroll
-			old, inset := scrollbar.RestInset(&v.scroll, v.refreshing), scrollbar.RestInset(it.Scroll(), v.refreshing)
+			oldCfg := v.scrollConfig()
+			old, inset := scrollbar.RestInset(v.scrollConfig(), v.refreshing), scrollbar.RestInset(it.Scroll(), v.refreshing)
 			to := v.offset
 			if old != inset {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
-			v.scroll = *it.Scroll()
-			if v.scroll.HideIndicator {
+			v.scroll = it.Scroll()
+			if v.scrollConfig().HideIndicator {
 				v.barAlpha = 0
 				w.redrawView(v)
-			} else if v.scroll.VirtualTotal != oldCfg.VirtualTotal || v.scroll.VirtualOrigin != oldCfg.VirtualOrigin {
+			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin {
 				w.redrawView(v)
 			}
-			w.configureScrollZoom(v, &oldCfg)
+			w.configureScrollZoom(v, oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
 			}
@@ -2383,7 +2438,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			// A glide stops or bounces at the content's new edges.
 			if m := v.glide; m != nil {
-				m.Fit(&v.scroll, v.frame.Size, v.size, v.refreshing, time.Now())
+				m.Fit(v.scrollConfig(), v.frame.Size, v.size, v.refreshing, time.Now())
 			}
 		}
 	}
@@ -2478,7 +2533,7 @@ func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
 	}
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
-	v := &view{window: w, id: id, kind: kind, style: driver.DefaultViewStyle, born: w.batch}
+	v := &view{window: w, id: id, kind: kind, style: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: w.batch}
 	if kind == driver.KindInput {
 		v.field = newTextInput(w, v)
 	}
@@ -2612,7 +2667,7 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 	if w.animator.Scroll(v.id, offset) {
 		w.animatedChanged()
 	}
-	if w.animator.Pulls(v.id) && w.animator.Pull(v.id, scrollbar.Pulled(&v.scroll, offset)) {
+	if w.animator.Pulls(v.id) && w.animator.Pull(v.id, scrollbar.Pulled(v.scrollConfig(), offset)) {
 		w.animatedChanged()
 	}
 	w.pinSticky(v)
@@ -2727,7 +2782,7 @@ func (w *window) applyWheelScroll(v *view, to driver.Point) {
 
 func (v *view) scrollCandidate() scrollCandidate {
 	return scrollCandidate{
-		scroll:  v.scroll,
+		scroll:  *v.scrollConfig(),
 		frame:   v.frame.Size,
 		content: v.size,
 		offset:  v.offset,
@@ -2869,8 +2924,8 @@ func (v *view) bar() scrollbar.Bar {
 	if v.kind == driver.KindInput && v.field != nil && v.field.multiline() {
 		return v.field.bar()
 	}
-	b := scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scroll.Behavior.ContentInset, VirtualTotal: v.scroll.VirtualTotal, VirtualOrigin: v.scroll.VirtualOrigin}
+	b := scrollbar.Bar{Horizontal: v.scrollConfig().Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
+		Inset: v.scrollConfig().Behavior.ContentInset, VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
 	if v.window != nil && v.window.barDrag != nil && v.window.barDrag.v == v && v.window.barDrag.virtual {
 		b.VirtualAt, b.HasVirtualAt = v.window.barDrag.virtualAt, true
 	}
@@ -2901,7 +2956,7 @@ func (w *window) hoverBars(at driver.Point) {
 	}
 	// The pointer over a view keeps its bar up, as its move does.
 	for _, v := range under {
-		if !v.scroll.Behavior.NoScroll {
+		if !v.scrollConfig().Behavior.NoScroll {
 			w.showBar(v)
 		}
 	}
@@ -2912,7 +2967,7 @@ func (w *window) showsBar(v *view) bool {
 	if v.field != nil && v.field.config.HideIndicator {
 		return false
 	}
-	return !v.scroll.HideIndicator && v.barAlpha > 0
+	return !v.scrollConfig().HideIndicator && v.barAlpha > 0
 }
 
 // pressBar starts dragging the scroll bar under at, if there is one.
@@ -2975,7 +3030,7 @@ func scrollsAt(v *view, p driver.Point, out []*view) []*view {
 	return viewtree.ScrollsAt(v, p,
 		func(n *view) bool { return n.kind == driver.KindScroll },
 		func(n *view) (*view, bool) {
-			tid := n.props.ScrollTarget
+			tid := n.viewProps().ScrollTarget
 			if tid == 0 {
 				return nil, false
 			}
@@ -3115,8 +3170,8 @@ func (w *window) reportModality(message uint32, wParam uintptr) {
 // background is the color behind v: its own or its nearest ancestor's.
 func background(v *view) driver.Color {
 	for ; v != nil; v = v.parent {
-		if v.style.Background&0xff != 0 {
-			return v.style.Background
+		if v.viewStyle().Background&0xff != 0 {
+			return v.viewStyle().Background
 		}
 	}
 	return driver.RGB(0xffffff)
@@ -3129,8 +3184,8 @@ func background(v *view) driver.Color {
 func (w *window) edgeColor() driver.Color {
 	c := driver.RGB(0xffffff)
 	for v := w.view(w.root); v != nil; {
-		if v.style.Background&0xff == 0xff {
-			c = v.style.Background
+		if v.viewStyle().Background&0xff == 0xff {
+			c = v.viewStyle().Background
 		}
 		var top *view
 		for _, k := range v.children {
@@ -3152,7 +3207,7 @@ func (w *window) pressOutside(x, y int32) {
 		}
 		hidden := false
 		for p := v; p != nil; p = p.parent {
-			if p.style.Hidden {
+			if p.viewStyle().Hidden {
 				hidden = true
 				break
 			}

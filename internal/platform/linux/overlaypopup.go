@@ -206,7 +206,7 @@ func (w *window) syncPopups() {
 }
 
 // showsBeyond reports whether the core placed v for a popup of its own.
-func showsBeyond(v *view) bool { return v.props.BeyondWindow && !v.style.Hidden }
+func showsBeyond(v *view) bool { return v.viewProps().BeyondWindow && !v.viewStyle().Hidden }
 
 // popupOf returns the popup showing overlay v, nil while it shows in the
 // window.
@@ -333,7 +333,7 @@ func (w *window) presentPopups() {
 func (p *overlayPopup) place() {
 	v := p.v
 	f := v.frame
-	mx, my := popupMargin(&v.style)
+	mx, my := popupMargin(v.viewStyle())
 	marginChanged := mx != p.marginX || my != p.marginY
 	p.marginX, p.marginY = mx, my
 	offX, offY := mx-float32(f.Origin.X), my-float32(f.Origin.Y)
@@ -350,7 +350,7 @@ func (p *overlayPopup) place() {
 			gtkWidgetQueueResize(p.painter)
 		}
 	}
-	box, side := v.props.OverlayAnchor, v.props.OverlaySide
+	box, side := v.viewProps().OverlayAnchor, v.viewProps().OverlaySide
 	reapply, appliedSide := p.planPlacement(box, side, f.Size, marginChanged)
 	if !reapply {
 		return
@@ -660,7 +660,7 @@ func (p *overlayPopup) placed(surface uintptr) {
 	// The shadow lets the pointer through: only the frame takes it.
 	r := cairoRectInt{int32(math.Round(px + float64(painterAt.x+p.marginX))), int32(math.Round(py + float64(painterAt.y+p.marginY))),
 		int32(math.Ceil(float64(f.Size.Width))), int32(math.Ceil(float64(f.Size.Height)))}
-	if p.v.props.PointerEvents == driver.PointerEventsNone {
+	if p.v.viewProps().PointerEvents == driver.PointerEventsNone {
 		r.width, r.height = 0, 0
 	}
 	h := p.handle
@@ -736,7 +736,7 @@ func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
 // it, and reports whether it did.
 func (w *window) shareTopmost(v *view, c, snap uintptr) bool {
 	r, ok := lookupWidget(c)
-	if !ok || r.v == nil || r.scrollContent || !r.v.props.Topmost {
+	if !ok || r.v == nil || r.scrollContent || !r.v.viewProps().Topmost {
 		return false
 	}
 	at := slices.Index(v.children, r.v)

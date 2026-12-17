@@ -31,7 +31,7 @@ func (w *window) boundsOf(t *testing.T, testID string) driver.Bounds {
 	found := false
 	w.onLoop(t, func() {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == testID {
+			if v != nil && v.viewProps().TestID == testID {
 				b, _ = w.surfaceBounds(v)
 				found = true
 			}
@@ -287,7 +287,7 @@ func TestNativeComponentFillsItsView(t *testing.T) {
 	var unknownHosts bool
 	w.onLoop(t, func() {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == "unknown" {
+			if v != nil && v.viewProps().TestID == "unknown" {
 				unknownHosts = v.native == nil || v.native.comp != nil || v.native.child != 0
 			}
 		}
@@ -451,7 +451,7 @@ func TestLayoutAnimationMovesShowsAndRetiresViews(t *testing.T) {
 	w.pressView(t, "move")
 	waitMidLayout(t, w, "the box half way", func(v *view) bool {
 		x := v.shownFrame().Origin.X
-		return v.props.TestID == "box" && v.layout.move != nil && x > 20 && x < 60
+		return v.viewProps().TestID == "box" && v.layout.move != nil && x > 20 && x < 60
 	}, func(p pixels) bool {
 		x := firstX(p, 10, 0xff0000)
 		return x > 15 && x < 65

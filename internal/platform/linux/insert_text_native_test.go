@@ -190,7 +190,7 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 
 	findField := func(id string) *view {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == id && v.entry != 0 {
+			if v != nil && v.viewProps().TestID == id && v.entry != 0 {
 				return v
 			}
 		}
@@ -496,7 +496,7 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 		w.onLoop(t, func() {
 			n := 0
 			for _, v := range w.views {
-				if v != nil && (v.props.TestID == "single" || v.props.TestID == "multi") && v.entry != 0 {
+				if v != nil && (v.viewProps().TestID == "single" || v.viewProps().TestID == "multi") && v.entry != 0 {
 					n++
 				}
 			}
@@ -520,7 +520,7 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 			w.onLoop(t, func() {
 				var v *view
 				for _, cand := range w.views {
-					if cand != nil && cand.props.TestID == tc.id && cand.entry != 0 {
+					if cand != nil && cand.viewProps().TestID == tc.id && cand.entry != 0 {
 						v = cand
 						break
 					}

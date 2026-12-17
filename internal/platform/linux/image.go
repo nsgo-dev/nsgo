@@ -192,8 +192,8 @@ func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
 // setImage applies an image view's configuration and reports whether a
 // source changed, to load once the batch is applied.
 func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
-	stillChanged := v.image.Still != c.Still
-	v.image = *c
+	stillChanged := v.imageConfig().Still != c.Still
+	v.image = c
 	changed := false
 	switch {
 	case sameSource(v.source.src, c.Source) && (!stillChanged || c.Source.Pixels != nil || c.Source.Offscreen != nil || c.Source.Compressed != nil):
@@ -320,7 +320,7 @@ func (w *window) showLoaded(v *view, s *imageSlot, pic *picture, report, fade bo
 		}
 		w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Size: size})
 		w.report(v, driver.Event{Kind: driver.EventLoadEnd, ID: v.id})
-		if d := v.image.FadeDuration; fade && d > 0 {
+		if d := v.imageConfig().FadeDuration; fade && d > 0 {
 			s.fadeAt, s.fade = time.Now(), d
 			w.fading = append(w.fading, v)
 			w.startClock()
@@ -334,9 +334,9 @@ func (w *window) showLoaded(v *view, s *imageSlot, pic *picture, report, fade bo
 // no larger than it shows, unless it samples nearest, which shows every
 // pixel.
 func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
-	r := decodeRequest{mode: v.image.ResizeMode, ratio: float64(w.displayScale()),
-		natural: s.src.Size, density: density(s.src.URI), limit: v.image.MaxPixels, still: v.image.Still}
-	if v.image.Sampling != driver.ImageSamplingNearest {
+	r := decodeRequest{mode: v.imageConfig().ResizeMode, ratio: float64(w.displayScale()),
+		natural: s.src.Size, density: density(s.src.URI), limit: v.imageConfig().MaxPixels, still: v.imageConfig().Still}
+	if v.imageConfig().Sampling != driver.ImageSamplingNearest {
 		r.view = v.frame.Size
 	}
 	return r
@@ -788,7 +788,7 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 		return
 	}
 	w.refitPicture(v, s)
-	blur := max(float64(v.image.BlurRadius), 0)
+	blur := max(float64(v.imageConfig().BlurRadius), 0)
 	if blur > 0 {
 		x0, y0 := max(dst.x, box.x), max(dst.y, box.y)
 		x1, y1 := min(dst.x+dst.w, box.x+box.w), min(dst.y+dst.h, box.y+box.h)
@@ -806,13 +806,13 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 		// A tint is the picture's alpha filled with the tint's color, which
 		// GSK masks on the GPU from the same texture.
 		gtkSnapshotPushMask(snap, maskAlpha)
-		appendPicture(snap, tex, &bounds, v.image.Sampling)
+		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
 		gtkSnapshotPop(snap)
 		color := rgba(tint | 0xff)
 		gtkSnapshotAppendColor(snap, &color, &bounds)
 		gtkSnapshotPop(snap)
 	} else {
-		appendPicture(snap, tex, &bounds, v.image.Sampling)
+		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
 	}
 	if blur > 0 {
 		gtkSnapshotPop(snap)
@@ -921,7 +921,7 @@ func (p *painter) drawImage(v *view, tint driver.Color, r rect) {
 	cairoSave(p.cr)
 	cairoRectangle(p.cr, r.x, r.y, r.w, r.h)
 	cairoClip(p.cr)
-	paintPicture(p.cr, s, surf, p.w.fit(v, s, r), v.image.Sampling)
+	paintPicture(p.cr, s, surf, p.w.fit(v, s, r), v.imageConfig().Sampling)
 	cairoRestore(p.cr)
 }
 
@@ -950,7 +950,7 @@ func setPictureSource(cr, surf uintptr, sampling driver.ImageSampling) {
 // fit returns where s's picture goes in r: core's fit of its natural
 // size, by v's resize mode and position.
 func (w *window) fit(v *view, s *imageSlot, r rect) rect {
-	b := v.image.ResizeMode.Fit(natural(s), driver.Size{Width: driver.Points(r.w), Height: driver.Points(r.h)}, v.image.Position)
+	b := v.imageConfig().ResizeMode.Fit(natural(s), driver.Size{Width: driver.Points(r.w), Height: driver.Points(r.h)}, v.imageConfig().Position)
 	return rect{x: r.x + float64(b.Origin.X), y: r.y + float64(b.Origin.Y),
 		w: float64(b.Size.Width), h: float64(b.Size.Height)}
 }

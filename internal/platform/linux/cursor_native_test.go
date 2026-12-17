@@ -67,7 +67,7 @@ func TestSpanCursorFollowsThePointer(t *testing.T) {
 					a, _ = l.CaretRect(driver.Caret{Offset: 2})
 					b, _ = l.CaretRect(driver.Caret{Offset: 12})
 				}
-			case v.props.TestID == "switch":
+			case v.viewProps().TestID == "switch":
 				button, _ = w.surfaceBounds(v)
 			}
 		}
@@ -143,7 +143,7 @@ func TestTitleBarHiddenResizeEdgeCursor(t *testing.T) {
 		w.onLoop(t, func() {
 			sw, sh = gtkWidgetGetWidth(w.surface), gtkWidgetGetHeight(w.surface)
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "edge" && v.widget != 0 {
+				if v != nil && v.viewProps().TestID == "edge" && v.widget != 0 {
 					edge = v
 				}
 			}

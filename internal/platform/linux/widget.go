@@ -325,7 +325,7 @@ func (w *window) unparentWidget(widget uintptr) {
 
 // scrollLayerEligibility returns the current scroll-layer eligibility flags for v.
 func (w *window) scrollLayerEligibility(v *view) scrollLayerEligibility {
-	hasPersp := v.style.ChildPerspective > 0
+	hasPersp := v.viewStyle().ChildPerspective > 0
 	if !hasPersp && v.transition != nil {
 		hasPersp = v.transition.shown.ChildPerspective > 0 || v.transition.from.ChildPerspective > 0 || v.transition.to.ChildPerspective > 0
 	}
@@ -528,7 +528,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 			return false
 		}
 		if p.scrollContent != 0 {
-			if at <= p.scrollContentSplit && v.style.BlendMode == driver.BlendNormal && !isStickyCellID(p.sticky, v.id) {
+			if at <= p.scrollContentSplit && v.viewStyle().BlendMode == driver.BlendNormal && !isStickyCellID(p.sticky, v.id) {
 				beforeInLayer := before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.scrollContent
 				if beforeInLayer || at == p.scrollContentSplit {
 					var next uintptr
@@ -625,7 +625,7 @@ func (w *window) reposition(v *view) {
 	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
-	if v.style.BackfaceHidden || v.fx != nil {
+	if v.viewStyle().BackfaceHidden || v.fx != nil {
 		gtkWidgetQueueDraw(v.widget)
 	}
 }
@@ -657,7 +657,7 @@ func (w *window) invalidate(v *view, inv viewInvalidation) {
 // hidden.
 func (w *window) showWidget(v *view) {
 	if v.widget != 0 {
-		gtkWidgetSetChildVisible(v.widget, boolInt(!v.style.Hidden))
+		gtkWidgetSetChildVisible(v.widget, boolInt(!v.viewStyle().Hidden))
 		w.syncCanTarget(v)
 	}
 }
@@ -671,7 +671,7 @@ func (w *window) syncCanTarget(v *view) {
 	if v.widget == 0 || gtkWidgetSetCanTarget == nil {
 		return
 	}
-	target := !(v.style.Hidden || v.deleted || v.props.PointerEvents == driver.PointerEventsNone)
+	target := !(v.viewStyle().Hidden || v.deleted || v.viewProps().PointerEvents == driver.PointerEventsNone)
 	gtkWidgetSetCanTarget(v.widget, boolInt(target))
 }
 
@@ -824,11 +824,11 @@ func (w *window) allocateView(v *view) {
 				allocateNative(c, sh.effectArea(w, v))
 			}
 		case c == v.entry && v.textView != 0:
-			b := editorBounds(&v.input)
+			b := editorBounds(v.inputConfig())
 			allocateNative(c, b)
 			w.settleInputScroll(v, b)
 		case c == v.entry, c == v.hint:
-			allocateNative(c, v.input.Content)
+			allocateNative(c, v.inputConfig().Content)
 		case v.hosted() != nil && c == v.hosted().child:
 			b := driver.Bounds{Size: v.shownFrame().Size}
 			if v.web != nil {
@@ -919,7 +919,7 @@ func (w *window) placeInScrollContent(v *view) {
 }
 
 func (w *window) placeWith(v *view, ox, oy float32, applyParentZoom bool) {
-	if v.style.Hidden {
+	if v.viewStyle().Hidden {
 		return
 	}
 	f := v.shownFrame()

@@ -83,7 +83,7 @@ func (w *window) touchMove(at driver.Point) bool {
 func (w *window) touchHost() scrollbar.TouchHost[*view] {
 	return scrollbar.TouchHost[*view]{
 		State: func(v *view) scrollbar.TouchView {
-			return scrollbar.TouchView{Config: &v.scroll, Offset: v.offset, Frame: v.frame.Size,
+			return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size,
 				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil || v.wheeling != nil, Refreshing: v.refreshing}
 		},
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
@@ -112,7 +112,7 @@ func (w *window) touchUp() bool {
 	if t.Taken == nil || t.Taken.deleted {
 		return t.Braked
 	}
-	v, c := t.Taken, &t.Taken.scroll
+	v, c := t.Taken, t.Taken.scrollConfig()
 	if t.Drag.Refreshes(c, v.refreshing) {
 		v.refreshing = true
 		w.scrollEvent(v, driver.EventRefresh)
@@ -138,11 +138,11 @@ func (w *window) touchUp() bool {
 func (w *window) stepGlide(v *view, now time.Time) bool {
 	m := v.glide
 	if m == nil {
-		return v.refreshing && v.scroll.Behavior.RefreshIndicator == 0 && scrollbar.Pulled(&v.scroll, v.offset) > 0
+		return v.refreshing && v.scrollConfig().Behavior.RefreshIndicator == 0 && scrollbar.Pulled(v.scrollConfig(), v.offset) > 0
 	}
 	at, done := m.At(now)
 	offset := v.offset
-	scrollbar.SetAlong(&v.scroll, &offset, at)
+	scrollbar.SetAlong(v.scrollConfig(), &offset, at)
 	w.moveOffset(v, offset)
 	if done {
 		if v.glide == w.wheelMotion {
@@ -158,7 +158,7 @@ func (w *window) stepGlide(v *view, now time.Time) bool {
 // refreshChanged follows the app's Refreshing: room shows above the top
 // while it refreshes and goes as it ends.
 func (w *window) refreshChanged(v *view) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	on := c.Refreshing && !c.Horizontal
 	if on == v.refreshing {
 		return
@@ -177,7 +177,7 @@ func (w *window) refreshChanged(v *view) {
 // glideTo eases v to along its axis.
 func (w *window) glideTo(v *view, to driver.Points) {
 	lo, hi := to, to
-	m := scrollbar.Release(&v.scroll, v.frame.Size, v.size, v.offset, 0, lo, hi, time.Now())
+	m := scrollbar.Release(v.scrollConfig(), v.frame.Size, v.size, v.offset, 0, lo, hi, time.Now())
 	if !m.Moves() {
 		return
 	}
@@ -189,7 +189,7 @@ func (w *window) glideTo(v *view, to driver.Points) {
 // pulled above v's content: an arc that grows with the pull and turns
 // while v refreshes.
 func snapshotSpinner(v *view, snap uintptr, now time.Time) {
-	c := &v.scroll
+	c := v.scrollConfig()
 	if !c.Refreshable || c.Horizontal || c.Behavior.RefreshIndicator > 0 {
 		return
 	}

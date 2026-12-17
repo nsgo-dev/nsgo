@@ -234,20 +234,20 @@ fn shade(uv: vec2f) -> vec4f {
 	// 1. ShaderEffect over red left half and blue right half with overflow and its own green background: sample_backdrop reads red/blue behind it (not green), so swapping R<->B outputs blue on the left and red on the right, including inside the overflow band.
 	pix, pitch := renderTree(40, 20, func(w *window) *view {
 		root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 40, Height: 20}},
-			style: driver.ViewStyle{Opacity: 1}}
+			style: &driver.ViewStyle{Opacity: 1}}
 		leftBG := &view{id: 2, kind: driver.KindView, parent: root,
 			frame: driver.Bounds{Size: driver.Size{Width: 20, Height: 20}},
-			style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
+			style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
 		rightBG := &view{id: 3, kind: driver.KindView, parent: root,
 			frame: driver.Bounds{Origin: driver.Point{X: 20}, Size: driver.Size{Width: 20, Height: 20}},
-			style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x0000ff)}}
+			style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x0000ff)}}
 		fxView := &view{id: 4, kind: driver.KindView, parent: root,
 			frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 4}, Size: driver.Size{Width: 20, Height: 12}},
-			style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
+			style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
 		// Later sibling after fxView must not leak into fxView's backdrop.
 		after := &view{id: 5, kind: driver.KindView, parent: root,
 			frame: driver.Bounds{Origin: driver.Point{X: 36, Y: 0}, Size: driver.Size{Width: 4, Height: 20}},
-			style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
+			style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
 		root.children = []*view{leftBG, rightBG, fxView, after}
 		w.root = root.id
 		w.views = []*view{nil, root, leftBG, rightBG, fxView, after}
@@ -282,9 +282,9 @@ fn shade(uv: vec2f) -> vec4f {
 	// 2. ScreenEffect on root reading sample_backdrop reads transparent (nothing behind root).
 	rootPix, rootPitch := renderTree(16, 16, func(w *window) *view {
 		root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 16, Height: 16}},
-			style: driver.ViewStyle{Opacity: 1}}
+			style: &driver.ViewStyle{Opacity: 1}}
 		screen := &view{id: 2, kind: driver.KindView, parent: root,
-			style: driver.ViewStyle{Opacity: 1}}
+			style: &driver.ViewStyle{Opacity: 1}}
 		root.children = []*view{screen}
 		w.root = root.id
 		w.views = []*view{nil, root, screen}
@@ -382,14 +382,14 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	runScreen := func(sh *driver.Shader) ([]byte, int) {
 		return renderTree(20, 10, func(w *window) *view {
 			root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 20, Height: 10}},
-				style: driver.ViewStyle{Opacity: 1}}
+				style: &driver.ViewStyle{Opacity: 1}}
 			left := &view{id: 2, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}},
-				style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
+				style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
 			right := &view{id: 3, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Origin: driver.Point{X: 10}, Size: driver.Size{Width: 10, Height: 10}},
-				style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
-			screen := &view{id: 4, kind: driver.KindView, parent: root, style: driver.ViewStyle{Opacity: 1}}
+				style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
+			screen := &view{id: 4, kind: driver.KindView, parent: root, style: &driver.ViewStyle{Opacity: 1}}
 			root.children = []*view{left, right, screen}
 			w.root = root.id
 			w.views = []*view{nil, root, left, right, screen}

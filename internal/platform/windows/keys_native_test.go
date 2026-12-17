@@ -48,11 +48,11 @@ func TestKeysComeUpAsTheWindowLosesTheKeyboard(t *testing.T) {
 			t.Fatal("reading the keys held did not ask for every key")
 		}
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.props.TestID == "pad" {
+			if v != nil && !v.deleted && v.viewProps().TestID == "pad" {
 				w.focusView(v)
 			}
 		}
-		if v := w.focusedView(); v == nil || v.props.TestID != "pad" {
+		if v := w.focusedView(); v == nil || v.viewProps().TestID != "pad" {
 			t.Fatal("the pad did not take the focus")
 		}
 	})

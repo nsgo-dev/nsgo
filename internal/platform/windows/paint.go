@@ -956,7 +956,7 @@ func (w *window) place(v *view, parent matrix, x, y, perspective driver.Points, 
 // with filters or turned out of its plane is drawn through effects.
 func (p *painter) draw(v *view, parent matrix, x, y driver.Points) {
 	// An overlay shown past the window is its popup's to draw.
-	if v.props.BeyondWindow && v != p.popup && p.w.popupOf(v) != nil {
+	if v.viewProps().BeyondWindow && v != p.popup && p.w.popupOf(v) != nil {
 		return
 	}
 	if p.skips(v) {

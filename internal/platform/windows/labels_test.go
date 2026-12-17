@@ -11,8 +11,8 @@ import (
 
 func TestNativeLabeledByProvider(t *testing.T) {
 	ids := []driver.NodeID{1}
-	label := &view{id: 1, kind: driver.KindText, props: driver.ViewProps{Role: driver.RoleText, LabelPress: true, NoFocus: true}, events: 1 << driver.EventPress}
-	field := &view{id: 2, props: driver.ViewProps{Role: driver.RoleTextField, Label: "Email", LabelledBy: &ids}}
+	label := &view{id: 1, kind: driver.KindText, props: &driver.ViewProps{Role: driver.RoleText, LabelPress: true, NoFocus: true}, events: 1 << driver.EventPress}
+	field := &view{id: 2, props: &driver.ViewProps{Role: driver.RoleTextField, Label: "Email", LabelledBy: &ids}}
 	w := &window{views: []*view{nil, label, field}}
 	provider := w.element(2, 0)
 	var value variant
@@ -27,7 +27,7 @@ func TestNativeLabeledByProvider(t *testing.T) {
 	if s := w.element(1, 0).spec(label); s.control != ctText || s.focusable {
 		t.Fatalf("label semantics = %+v", s)
 	}
-	field.props.LabelledBy = nil
+	field.ownProps().LabelledBy = nil
 	uiaGetPropertyValue(&provider.simple, propLabeledBy, &value)
 	if value.vt != vtEmpty {
 		t.Fatal("removed relationship remained")

@@ -48,7 +48,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 		w.onLoop(t, func() {
 			composited = popupsEnabled(w.surface)
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "menu" {
+				if v != nil && v.viewProps().TestID == "menu" {
 					menu = v
 				}
 			}
@@ -66,7 +66,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 	}
 	if !composited {
 		w.onLoop(t, func() {
-			if menu.props.BeyondWindow || len(w.overlayPopups) != 0 {
+			if menu.viewProps().BeyondWindow || len(w.overlayPopups) != 0 {
 				t.Error("without a compositor the menu went past the window")
 			}
 		})
@@ -76,7 +76,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 	// trigger, where it was asked, unless the screen had no room there.
 	var frame, box driver.Bounds
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		w.onLoop(t, func() { frame, box = menu.frame, menu.props.OverlayAnchor })
+		w.onLoop(t, func() { frame, box = menu.frame, menu.viewProps().OverlayAnchor })
 		if frame.Origin == (driver.Point{X: 20, Y: 180}) {
 			break
 		}
@@ -255,7 +255,7 @@ func TestOverlayPopupFlippedShadowMenuResizeStaysOnFlippedSide(t *testing.T) {
 		w.onLoop(t, func() {
 			composited = popupsEnabled(w.surface)
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "ctx-menu" {
+				if v != nil && v.viewProps().TestID == "ctx-menu" {
 					menu = v
 				}
 			}
@@ -300,8 +300,8 @@ func TestOverlayPopupFlippedShadowMenuResizeStaysOnFlippedSide(t *testing.T) {
 
 	// Verify OverlaySide sent to Linux stays at the requested Bottom even if flipped.
 	w.onLoop(t, func() {
-		if menu.props.OverlaySide != driver.OverlaySideBottom {
-			t.Fatalf("OverlaySide = %d, want requested Bottom(%d)", menu.props.OverlaySide, driver.OverlaySideBottom)
+		if menu.viewProps().OverlaySide != driver.OverlaySideBottom {
+			t.Fatalf("OverlaySide = %d, want requested Bottom(%d)", menu.viewProps().OverlaySide, driver.OverlaySideBottom)
 		}
 	})
 
@@ -429,7 +429,7 @@ func TestOverlayPopupUnflippedShadowMenuStaysBelowAnchor(t *testing.T) {
 		w.onLoop(t, func() {
 			composited = popupsEnabled(w.surface)
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "below-menu" {
+				if v != nil && v.viewProps().TestID == "below-menu" {
 					menu = v
 				}
 			}

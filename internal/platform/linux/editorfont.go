@@ -87,9 +87,9 @@ func (w *window) alignBuffer(v *view, text string, start, end *textIter) {
 	}
 
 	// Match allocateNative's whole-pixel width and the text view's margins.
-	p := v.input.Padding
-	width := math.Ceil(float64(editorBounds(&v.input).Size.Width)) - math.Round(float64(p.Left)) - math.Round(float64(p.Right))
-	s := textSource{text: text, style: v.input.Style, ui: uiFontFamily()}
+	p := v.inputConfig().Padding
+	width := math.Ceil(float64(editorBounds(v.inputConfig()).Size.Width)) - math.Round(float64(p.Left)) - math.Round(float64(p.Right))
+	s := textSource{text: text, style: v.inputConfig().Style, ui: uiFontFamily()}
 	layout := newLayout(w.measureContext(s.style.RTL), &s, driver.Points(width))
 	defer gObjectUnref(layout)
 	pangoLayoutSetWrap(layout, pangoWrapWordChar)

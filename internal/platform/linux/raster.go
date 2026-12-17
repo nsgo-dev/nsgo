@@ -298,7 +298,7 @@ func (w *window) canvasRasterScale(v *view, width, height float64) float64 {
 		if step := driver.RasterStep(s); step > 1 {
 			zoom = min(zoom*step, 4)
 		}
-		if cur.parent != nil && cur.parent.kind == driver.KindScroll && cur.parent.scroll.Zooms() {
+		if cur.parent != nil && cur.parent.kind == driver.KindScroll && cur.parent.scrollConfig().Zooms() {
 			if step := driver.RasterStep(float32(cur.parent.zoomScale())); step > 1 {
 				zoom = min(zoom*step, 4)
 			}
@@ -714,7 +714,7 @@ func (w *window) inSight(v *view) bool {
 
 // clips reports whether v clips its children, as snapshotView does.
 func clips(v *view) bool {
-	return v.style.Clip || v.kind == driver.KindScroll || v.kind == driver.KindImage || v.kind == driver.KindInput
+	return v.viewStyle().Clip || v.kind == driver.KindScroll || v.kind == driver.KindImage || v.kind == driver.KindInput
 }
 
 // watchRevealClock connects cbRevealLayout after GTK's frame clock layout

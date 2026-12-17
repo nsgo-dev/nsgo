@@ -31,12 +31,12 @@ type view struct {
 	frame       driver.Bounds
 	allocNeeded bool
 	placed      bool
-	style       driver.ViewStyle
+	style       *driver.ViewStyle
 	cursor      driver.Cursor // the cursor set on widget
 	cursorKey   string
 	cursorSet   bool
 	events      driver.EventMask
-	props       driver.ViewProps
+	props       *driver.ViewProps
 	overflow    driver.Bounds // where its children reach outside it (ItemOverflow)
 	deleted     bool
 	allocated   bool         // true once place allocated v.widget with a non-empty size
@@ -70,7 +70,7 @@ type view struct {
 	editorFocusable bool
 
 	// A scroll view's configuration, content size, offset and zoom scale.
-	scroll  driver.ScrollConfig
+	scroll  *driver.ScrollConfig
 	size    driver.Size
 	offset  driver.Point
 	zoom    float64
@@ -94,7 +94,7 @@ type view struct {
 	editorPlaceholder                   editorPlaceholderState
 	provider                            uintptr // the editor's CSS, for the display
 	editorNum                           uint64  // names the editor's widgets for its CSS (editorName)
-	input                               driver.InputConfig
+	input                               *driver.InputConfig
 	fs                                  field.State
 	preedit                             preeditState
 	// setting is the window setting the text, not the user; clipping an
@@ -107,7 +107,7 @@ type view struct {
 	inputScrollReported bool
 
 	// An image view's configuration, source and placeholder.
-	image               driver.ImageConfig
+	image               *driver.ImageConfig
 	source, placeholder imageSlot
 
 	// A canvas's drawing, and what of it must be drawn again.
@@ -185,14 +185,14 @@ func (v *view) ownsChildWidget(widget uintptr) bool {
 // hasOwnTransform reports whether placing v requires a general matrix transform
 // beyond its parent's scroll zoom (which a scroll content layer applies once).
 func (v *view) hasOwnTransform() bool {
-	return v.hasOwnExtraTransform() || v.style.Animation.Active()
+	return v.hasOwnExtraTransform() || v.viewStyle().Animation.Active()
 }
 
 // hasOwnExtraTransform reports whether v has a transform of its own besides
 // its keyframe animation: a style transform, a running transition, animated
 // transform values, a layout animation's scale or the parent's perspective.
 func (v *view) hasOwnExtraTransform() bool {
-	if v.transition != nil || v.style.Transform != (driver.Transform{}) {
+	if v.transition != nil || v.viewStyle().Transform != (driver.Transform{}) {
 		return true
 	}
 	if v.animated != nil && v.animated.Set&driver.AnimatedTransformMask != 0 {
@@ -202,7 +202,7 @@ func (v *view) hasOwnExtraTransform() bool {
 		return true
 	}
 	if p := v.parent; p != nil {
-		if p.style.ChildPerspective > 0 || (p.transition != nil && p.transition.shown.ChildPerspective > 0) {
+		if p.viewStyle().ChildPerspective > 0 || (p.transition != nil && p.transition.shown.ChildPerspective > 0) {
 			return true
 		}
 	}
@@ -221,6 +221,70 @@ func (v *view) hasTransform() bool {
 	return false
 }
 
+// The zero configurations a view without its own shows.
+var (
+	zeroScrollConfig driver.ScrollConfig
+	zeroInputConfig  driver.InputConfig
+	zeroImageConfig  driver.ImageConfig
+)
+
+// viewStyle is v's style; nil stands for the zero style.
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+// viewProps are v's props; nil stands for no props.
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
+// scrollConfig, inputConfig and imageConfig are a scroll view's, an
+// input's and an image view's configurations, shared with the batch that
+// set them; nil, for other views and before one is set, stands for the
+// zero configuration.
+func (v *view) scrollConfig() *driver.ScrollConfig {
+	if v.scroll == nil {
+		return &zeroScrollConfig
+	}
+	return v.scroll
+}
+
+func (v *view) inputConfig() *driver.InputConfig {
+	if v.input == nil {
+		return &zeroInputConfig
+	}
+	return v.input
+}
+
+func (v *view) imageConfig() *driver.ImageConfig {
+	if v.image == nil {
+		return &zeroImageConfig
+	}
+	return v.image
+}
+
+// ownStyle gives v a style of its own to change in place: v.style is
+// shared with the batch that set it, or driver.DefaultViewStyle.
+func (v *view) ownStyle() *driver.ViewStyle {
+	s := *v.viewStyle()
+	v.style = &s
+	return v.viewStyle()
+}
+
+// ownProps gives v props of their own to change in place: v.props are
+// shared with the batch that set them, or driver.ZeroViewProps.
+func (v *view) ownProps() *driver.ViewProps {
+	p := *v.viewProps()
+	v.props = &p
+	return v.viewProps()
+}
+
 // detach takes v out of its parent's children.
 func (v *view) detach() {
 	if p := v.parent; p != nil {
@@ -229,7 +293,7 @@ func (v *view) detach() {
 			if p.scrollContent != 0 && i < p.scrollContentSplit {
 				p.scrollContentSplit--
 			}
-			if v.style.BlendMode != driver.BlendNormal {
+			if v.viewStyle().BlendMode != driver.BlendNormal {
 				p.blendingChildren--
 			}
 			if p.win != nil {
@@ -318,7 +382,7 @@ func hit(v *view, p driver.Point, match func(*view) bool) *view {
 }
 
 func (v *view) PointerVisibility() (hidden, transparent bool) {
-	return v.style.Hidden, v.style.Opacity <= 0
+	return v.viewStyle().Hidden, v.viewStyle().Opacity <= 0
 }
 
 func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {
@@ -326,7 +390,7 @@ func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {
 }
 
 func (v *view) ScrollbarContains(local driver.Point) bool {
-	return v.kind == driver.KindScroll && !v.scroll.HideIndicator && !v.scroll.Behavior.NoScroll && v.bar().Contains(local)
+	return v.kind == driver.KindScroll && !v.scrollConfig().HideIndicator && !v.scrollConfig().Behavior.NoScroll && v.bar().Contains(local)
 }
 
 func (v *view) PointerModal() bool {
@@ -338,7 +402,7 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 	if math.IsInf(float64(local.X), 0) || math.IsInf(float64(local.Y), 0) {
 		return local, false, false
 	}
-	self, children = driver.ReachView(v.shownFrame().Size, &v.props, v.overflow, v.transformedKids, local)
+	self, children = driver.ReachView(v.shownFrame().Size, v.viewProps(), v.overflow, v.transformedKids, local)
 	return local, self, children
 }
 
@@ -350,7 +414,7 @@ func scrollsAt(v *view, p driver.Point, out []*view) []*view {
 	return viewtree.ScrollsAt(v, p,
 		func(n *view) bool { return n.kind == driver.KindScroll },
 		func(n *view) (*view, bool) {
-			tid := n.props.ScrollTarget
+			tid := n.viewProps().ScrollTarget
 			if tid == 0 {
 				return nil, false
 			}
@@ -587,8 +651,8 @@ type barDrag struct {
 
 // bar returns a scroll view's scroll bar.
 func (v *view) bar() scrollbar.Bar {
-	b := scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.win != nil && v.win.dir == gtkTextDirRTL, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scroll.Behavior.ContentInset, VirtualTotal: v.scroll.VirtualTotal, VirtualOrigin: v.scroll.VirtualOrigin}
+	b := scrollbar.Bar{Horizontal: v.scrollConfig().Horizontal, RTL: v.win != nil && v.win.dir == gtkTextDirRTL, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
+		Inset: v.scrollConfig().Behavior.ContentInset, VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
 	if v.win != nil && v.win.barDrag != nil && v.win.barDrag.v == v && v.win.barDrag.virtual {
 		b.VirtualAt, b.HasVirtualAt = v.win.barDrag.virtualAt, true
 	}
@@ -610,7 +674,7 @@ func (w *window) hoverBars(at driver.Point) {
 // showsBar reports whether v's scroll bar shows: while the pointer is
 // over v or drags the bar.
 func (w *window) showsBar(v *view) bool {
-	return !v.scroll.HideIndicator && (w.barDrag != nil && w.barDrag.v == v || slices.Contains(w.bars, v))
+	return !v.scrollConfig().HideIndicator && (w.barDrag != nil && w.barDrag.v == v || slices.Contains(w.bars, v))
 }
 
 // pressBar starts dragging the scroll bar under at, if there is one.
@@ -697,7 +761,7 @@ func (w *window) pressOutside(at driver.Point) {
 		}
 		hidden := false
 		for p := v; p != nil; p = p.parent {
-			if p.style.Hidden {
+			if p.viewStyle().Hidden {
 				hidden = true
 				break
 			}
@@ -729,15 +793,15 @@ func (w *window) setCursor(v *view) {
 	if v.widget == 0 || w.cursorEdge == v {
 		return
 	}
-	cursor := v.style.Cursor
+	cursor := v.viewStyle().Cursor
 	var customCur uintptr
 	var customKey string
-	if v.style.CursorImage != nil {
+	if v.viewStyle().CursorImage != nil {
 		if getCur, ok := linuxCustomCursor.Get(); ok {
-			customCur, customKey = getCur(w, v.style.CursorImage, cursor)
+			customCur, customKey = getCur(w, v.viewStyle().CursorImage, cursor)
 		}
 		if customCur == 0 {
-			cursor = v.style.CursorImage.EffectiveFallback(cursor)
+			cursor = v.viewStyle().CursorImage.EffectiveFallback(cursor)
 		}
 	}
 	if v.cursorSet && v.cursorKey == customKey && (customKey != "" || v.cursor == cursor) {

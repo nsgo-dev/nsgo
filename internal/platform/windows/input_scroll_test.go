@@ -22,7 +22,7 @@ func TestInputScrollbarHitUsesPaddingBox(t *testing.T) {
 			w := &window{rtl: rtl}
 			v := &view{kind: driver.KindInput, window: w,
 				frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 200}},
-				style: driver.ViewStyle{Opacity: 1}}
+				style: &driver.ViewStyle{Opacity: 1}}
 			in := &textInput{w: w, v: v,
 				config: driver.InputConfig{Multiline: true,
 					Padding: driver.Edges{Top: 18, Right: 20, Bottom: 20, Left: 12},
@@ -106,7 +106,7 @@ func TestInputScrollToReportsOnceWithoutFlashingBar(t *testing.T) {
 		kind:   driver.KindInput,
 		window: w,
 		frame:  driver.Bounds{Size: driver.Size{Width: 200, Height: 100}},
-		style:  driver.ViewStyle{Opacity: 1},
+		style:  &driver.ViewStyle{Opacity: 1},
 		events: 1 << driver.EventScroll,
 	}
 	in := &textInput{

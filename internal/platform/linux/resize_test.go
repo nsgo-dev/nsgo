@@ -284,7 +284,7 @@ func TestSurfaceResizePlacesNestedChildrenInFixedContainer(t *testing.T) {
 	})
 	viewByTestID := func(id string) *view {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == id {
+			if v != nil && v.viewProps().TestID == id {
 				return v
 			}
 		}

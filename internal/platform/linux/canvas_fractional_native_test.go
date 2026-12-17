@@ -156,7 +156,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 				id:    1,
 				kind:  driver.KindView,
 				frame: driver.Bounds{Size: driver.Size{Width: sceneW, Height: sceneH}},
-				style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)},
+				style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)},
 			}
 			layout := layoutText(t, w, &driver.AttributedText{
 				Text:  sample,
@@ -170,7 +170,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 				parent:  root,
 				frame:   driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: sceneW, Height: canvasY}},
 				content: driver.Bounds{Size: driver.Size{Width: sceneW, Height: canvasY}},
-				style:   driver.ViewStyle{Opacity: 1},
+				style:   &driver.ViewStyle{Opacity: 1},
 				text:    layout,
 			}
 
@@ -186,7 +186,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 				kind:   driver.KindCanvas,
 				parent: root,
 				frame:  driver.Bounds{Origin: driver.Point{X: 0, Y: canvasY}, Size: driver.Size{Width: sceneW, Height: canvasH}},
-				style:  driver.ViewStyle{Opacity: 1},
+				style:  &driver.ViewStyle{Opacity: 1},
 			}
 			w.views = []*view{nil, root, textView, canvasView}
 			w.setCanvas(canvasView, d)
@@ -211,7 +211,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 
 			gtkSnapshotSave(snap)
 			gtkSnapshotTranslate(snap, &graphenePoint{float32(textView.frame.Origin.X), float32(textView.frame.Origin.Y)})
-			w.snapshotContent(textView, &textView.style, snap)
+			w.snapshotContent(textView, textView.viewStyle(), snap)
 			gtkSnapshotRestore(snap)
 
 			gtkSnapshotSave(snap)
@@ -278,7 +278,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 			id:    1,
 			kind:  driver.KindView,
 			frame: driver.Bounds{Size: driver.Size{Width: sceneW, Height: sceneH}},
-			style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)},
+			style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)},
 		}
 		d := driver.NewDrawing(nil)
 		d.SetFillColor(driver.RGB(0xffffff)).FillRect(0, 0, cw, ch)
@@ -291,7 +291,7 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 			kind:   driver.KindCanvas,
 			parent: root,
 			frame:  driver.Bounds{Origin: driver.Point{X: ox, Y: oy}, Size: driver.Size{Width: cw, Height: ch}},
-			style:  driver.ViewStyle{Opacity: 1},
+			style:  &driver.ViewStyle{Opacity: 1},
 		}
 		w.views = []*view{nil, root, canvasView}
 		w.setCanvas(canvasView, d)

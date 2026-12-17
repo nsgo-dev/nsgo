@@ -117,7 +117,7 @@ func TestActiveDescendantAndControlsReachATSPI(t *testing.T) {
 	setPhase(true, 1)
 	waitForTitle(t, w, "active-a11y|true|1")
 	w.onLoop(t, func() {
-		if w.focus == nil || w.focus.props.TestID != "search" {
+		if w.focus == nil || w.focus.viewProps().TestID != "search" {
 			t.Fatalf("focus moved away from search input: %+v", w.focus)
 		}
 	})

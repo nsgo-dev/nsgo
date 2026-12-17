@@ -14,14 +14,14 @@ func (in *textInput) uiaDocument() driver.AccessibilityDocument {
 	if in.masked() {
 		return driver.AccessibilityDocument{}
 	}
-	if in.v != nil && in.v.props.Document != nil {
-		return *in.v.props.Document
+	if in.v != nil && in.v.viewProps().Document != nil {
+		return *in.v.viewProps().Document
 	}
 	return driver.AccessibilityDocument{Text: in.model.text, Selection: in.selectionUnits()}
 }
 
 func (in *textInput) uiaSelectionMoved() {
-	if in.w == nil || in.v == nil || in.v.props.Document != nil || in.masked() || in.w.uia == nil {
+	if in.w == nil || in.v == nil || in.v.viewProps().Document != nil || in.masked() || in.w.uia == nil {
 		return
 	}
 	if e := in.w.uia[uiaKey(in.v.id, 0)]; e != nil && uiaListening() {
@@ -33,7 +33,7 @@ func (in *textInput) uiaSelectionMoved() {
 }
 
 func (w *window) uiaDocumentChanged(v *view, old *driver.AccessibilityDocument) {
-	d := v.props.Document
+	d := v.viewProps().Document
 	e := w.uia[uiaKey(v.id, 0)]
 	if d == nil || e == nil || v.field == nil || v.field.masked() || !uiaListening() {
 		return
@@ -185,7 +185,7 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 		return uiaElementGone
 	}
 	box := r.el.screenBounds()
-	if doc := in.v.props.Document; doc != nil && in.v.parent != nil {
+	if doc := in.v.viewProps().Document; doc != nil && in.v.parent != nil {
 		box = r.el.w.element(in.v.parent.id, 0).screenBounds()
 		if r.span == doc.Selection && doc.SelectionBounds.Size.Height > 0 {
 			b := doc.SelectionBounds
@@ -222,7 +222,7 @@ func uiaTextSelect(r *uiaTextRange) uintptr {
 	if in == nil {
 		return uiaElementGone
 	}
-	if in.v.props.Document != nil {
+	if in.v.viewProps().Document != nil {
 		return eNotImpl
 	}
 	in.selectRange(r.span)

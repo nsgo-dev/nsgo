@@ -363,7 +363,7 @@ func pushFilters(snap uintptr, filters []driver.Filter) int {
 // keyframe returns the step of v's keyframe animation now, and whether
 // one runs.
 func (v *view) keyframe() (driver.Keyframe, bool) {
-	a := v.style.Animation
+	a := v.viewStyle().Animation
 	if !a.Active() || (v.win != nil && v.win.motionReduced()) {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}
@@ -390,7 +390,7 @@ func (v *view) drawKeyframe() bool {
 	// after a finite animation's last iteration: At then returns its last
 	// frame with running false, and the matrix still applies. So a resting
 	// keyframe still draws in the snapshot until a style change drops it.
-	if !v.style.Animation.Active() || (v.win != nil && v.win.motionReduced()) {
+	if !v.viewStyle().Animation.Active() || (v.win != nil && v.win.motionReduced()) {
 		return false
 	}
 	if v.hasOwnExtraTransform() {
@@ -409,7 +409,7 @@ func (v *view) drawKeyframe() bool {
 		// The scroll view's zoom is in the allocation's matrix.
 		return false
 	}
-	s := &v.style
+	s := v.viewStyle()
 	if s.ContinuousCorners {
 		// A continuous-corner path is not built for a draw-time transform,
 		// as NSH refuses it.
@@ -428,7 +428,7 @@ func (v *view) drawKeyframe() bool {
 			}
 		}
 	}
-	if v.props.PointerEvents != driver.PointerEventsNone && (len(v.children) > 0 || v.events != 0) {
+	if v.viewProps().PointerEvents != driver.PointerEventsNone && (len(v.children) > 0 || v.events != 0) {
 		// As NSH: with pointer events, the view's box and what it holds must
 		// stay where GTK places and picks them; a box-none view's children
 		// and events are hit-tested by placement, which draws here.

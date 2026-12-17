@@ -527,7 +527,7 @@ func (w *window) dropTargetAt(p driver.Point) *view {
 	scope := w.focusScope()
 	for v := pick(root, p); v != nil; v = v.parent {
 		if v.events.Has(driver.EventFileDrop) {
-			if v.props.Disabled {
+			if v.viewProps().Disabled {
 				return nil
 			}
 			if isAncestor(scope, v) {
@@ -566,8 +566,8 @@ func (w *window) valueDropDestination(at driver.Point, valueType string, offered
 		page = scope.surfacePoint(at)
 	}
 	for v := pick(scope, hitPt); v != nil; v = v.parent {
-		if act, ok := driver.MatchesValueDrop(&v.props, valueType, offered); ok {
-			if v.props.Disabled {
+		if act, ok := driver.MatchesValueDrop(v.viewProps(), valueType, offered); ok {
+			if v.viewProps().Disabled {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
 			return v, act, v.surfacePoint(at), page
@@ -598,7 +598,7 @@ func (w *window) dropEvents(v *view) {
 // valueDropProps tracks views accepting value drops and leaves a hovered
 // target if it stopped accepting the active drag or became disabled.
 func (w *window) valueDropProps(v *view) {
-	if v.props.AcceptsValueDrop {
+	if v.viewProps().AcceptsValueDrop {
 		if w.valueDrops == nil {
 			w.valueDrops = map[*view]bool{}
 		}
@@ -607,7 +607,7 @@ func (w *window) valueDropProps(v *view) {
 		delete(w.valueDrops, v)
 	}
 	if t := w.drop; t != nil && t.valueTarget == v {
-		if _, ok := driver.MatchesValueDrop(&v.props, t.activeValueType(), t.valueActions); !ok || v.props.Disabled {
+		if _, ok := driver.MatchesValueDrop(v.viewProps(), t.activeValueType(), t.valueActions); !ok || v.viewProps().Disabled {
 			t.setValueTarget(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 		}
 	}

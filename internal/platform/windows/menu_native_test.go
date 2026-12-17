@@ -190,12 +190,12 @@ func TestConsumedAltChordKeepsMenusClosed(t *testing.T) {
 				onMain(t, hwnd, func(w *window) {
 					w.applyBatches()
 					for _, v := range w.views {
-						if v != nil && !v.deleted && v.props.TestID == "recorder" {
+						if v != nil && !v.deleted && v.viewProps().TestID == "recorder" {
 							w.focusView(v)
 						}
 					}
 					v := w.focusedView()
-					focused = v != nil && v.props.TestID == "recorder"
+					focused = v != nil && v.viewProps().TestID == "recorder"
 				})
 				if !focused {
 					if time.Now().After(deadline) {

@@ -445,12 +445,12 @@ func groups(p *driver.ViewProps, pressable bool) bool {
 }
 
 func takesPresses(v *view) bool {
-	return !v.props.LabelPress && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress))
+	return !v.viewProps().LabelPress && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress))
 }
 
 // isElement reports whether v is an element of its own.
 func isElement(v *view) bool {
-	p := &v.props
+	p := v.viewProps()
 	switch {
 	case p.Accessible == driver.AccessibleNo:
 		return false
@@ -466,7 +466,7 @@ func isElement(v *view) bool {
 
 // hidesSubtree reports whether v and what is inside are no elements.
 func hidesSubtree(v *view) bool {
-	return v.props.ElementsHidden || v.style.Hidden || v.deleted
+	return v.viewProps().ElementsHidden || v.viewStyle().Hidden || v.deleted
 }
 
 // spec returns what element e of view v exposes.
@@ -515,7 +515,7 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 		}
 		return s
 	}
-	p := &v.props
+	p := v.viewProps()
 	s := uiaSpec{name: p.Label, help: p.Hint, description: p.Description, invalid: p.Invalid, automationID: p.TestID, enabled: !p.Disabled, toggle: -1, live: p.LiveRegion}
 	if p.Role == driver.RoleSearchField {
 		// UIA has no search control type: an edit says what it is, as browsers name ARIA's searchbox, in the language the app shows. A status bar's own type is the system's, in its language.
@@ -594,9 +594,9 @@ func groupedText(v *view) string {
 			}
 			if k.kind == driver.KindText && k.plain != "" {
 				parts = append(parts, k.plain)
-			} else if k.props.Label != "" && !takesPresses(k) {
-				parts = append(parts, k.props.Label)
-			} else if !takesPresses(k) && k.props.Role == driver.RoleNone {
+			} else if k.viewProps().Label != "" && !takesPresses(k) {
+				parts = append(parts, k.viewProps().Label)
+			} else if !takesPresses(k) && k.viewProps().Role == driver.RoleNone {
 				walk(k)
 			}
 		}
@@ -662,7 +662,7 @@ func (e *uiaElement) children() []*uiaElement {
 	for i := range v.canvasNodes() {
 		out = append(out, w.element(v.id, i+1))
 	}
-	grouping := e.id != 0 && groups(&v.props, takesPresses(v))
+	grouping := e.id != 0 && groups(v.viewProps(), takesPresses(v))
 	var walk func(c *view)
 	walk = func(c *view) {
 		for _, k := range c.children {
@@ -670,7 +670,7 @@ func (e *uiaElement) children() []*uiaElement {
 				continue
 			}
 			plain := k.kind == driver.KindText || k.kind == driver.KindImage
-			if isElement(k) && !(grouping && plain && k.props.Role == driver.RoleNone && !takesPresses(k)) {
+			if isElement(k) && !(grouping && plain && k.viewProps().Role == driver.RoleNone && !takesPresses(k)) {
 				out = append(out, w.element(k.id, 0))
 				continue
 			}
@@ -754,8 +754,8 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	case propTextPatternAvailable:
 		out.setBool(e.part == 0 && v.field != nil && !v.field.masked())
 	case propLabeledBy:
-		if e.part == 0 && v.props.LabelledBy != nil {
-			for _, id := range *v.props.LabelledBy {
+		if e.part == 0 && v.viewProps().LabelledBy != nil {
+			for _, id := range *v.viewProps().LabelledBy {
 				if label := e.w.view(id); label != nil && !label.deleted {
 					provider := &e.w.element(id, 0).simple
 					uiaAddRef(provider)
@@ -767,7 +767,7 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	case propControllerFor:
 		if e.part == 0 {
 			var targets []*uiaElement
-			for _, tid := range v.props.ControlsList() {
+			for _, tid := range v.viewProps().ControlsList() {
 				if target := e.w.view(tid); target != nil && !target.deleted {
 					targets = append(targets, e.w.element(tid, 0))
 				}
@@ -998,7 +998,7 @@ func (w *window) fromPoint(x, y float64) *uiaElement {
 			}
 			for p := el.parent(); p != nil && p.id != 0; p = p.parent() {
 				// A grouped text names its group, which is the element.
-				if pv, ok := p.alive(); ok && pv != nil && groups(&pv.props, takesPresses(pv)) && (v.kind == driver.KindText || v.kind == driver.KindImage) {
+				if pv, ok := p.alive(); ok && pv != nil && groups(pv.viewProps(), takesPresses(pv)) && (v.kind == driver.KindText || v.kind == driver.KindImage) {
 					el = p
 				}
 				break
@@ -1068,7 +1068,7 @@ func (e *uiaElement) activate() uintptr {
 		return sOK
 	}
 	switch {
-	case v.props.HasAction(driver.ActionActivate) && v.events.Has(driver.EventAccessibilityAction):
+	case v.viewProps().HasAction(driver.ActionActivate) && v.events.Has(driver.EventAccessibilityAction):
 		w.engine.Dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.id, Text: driver.ActionActivate})
 	case v.events.Has(driver.EventPress):
 		w.engine.Dispatch(driver.Event{Kind: driver.EventPress, ID: v.id, Index: -1})
@@ -1142,7 +1142,7 @@ func (e *uiaElement) setRange(value float64) uintptr {
 		}
 		return sOK
 	}
-	if v.props.HasAction(action) && v.events.Has(driver.EventAccessibilityAction) {
+	if v.viewProps().HasAction(action) && v.events.Has(driver.EventAccessibilityAction) {
 		e.w.engine.Dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.id, Text: action})
 	}
 	return sOK
@@ -1161,7 +1161,7 @@ func uiaReadOnly(i *uiaIface, out *int32) uintptr {
 		}
 		return sOK
 	}
-	if v.field != nil && v.field.config.Readonly || v.field == nil && !v.props.HasAction(driver.ActionIncrement) {
+	if v.field != nil && v.field.config.Readonly || v.field == nil && !v.viewProps().HasAction(driver.ActionIncrement) {
 		*out = 1
 	}
 	return sOK
@@ -1175,7 +1175,7 @@ func (e *uiaElement) expandAction(name string) uintptr {
 	if !ok || v == nil {
 		return uiaElementGone
 	}
-	if e.part == 0 && v.props.HasAction(name) && v.events.Has(driver.EventAccessibilityAction) {
+	if e.part == 0 && v.viewProps().HasAction(name) && v.events.Has(driver.EventAccessibilityAction) {
 		e.w.engine.Dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.id, Text: name})
 		return sOK
 	}
@@ -1303,7 +1303,7 @@ func uiaSetFieldValue(i *uiaIface, text *uint16) uintptr {
 		return uiaElementGone
 	}
 	in := v.field
-	if v.props.Document != nil {
+	if v.viewProps().Document != nil {
 		return eNotImpl
 	}
 	in.selectAll()
@@ -1339,7 +1339,7 @@ func (w *window) accessChanged(v *view, text bool) {
 	}
 	if text {
 		for p := v; p != nil; p = p.parent {
-			if p.props.LiveRegion != driver.LiveRegionNone || p.props.Role == driver.RoleAlert {
+			if p.viewProps().LiveRegion != driver.LiveRegionNone || p.viewProps().Role == driver.RoleAlert {
 				e := w.element(p.id, 0)
 				uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventLiveRegionChange)
 				return
@@ -1367,7 +1367,7 @@ func (w *window) uiaHeld(v *view) []uiaShown {
 	}
 	for c := v; c.parent != nil; c = c.parent {
 		// groupedText reads no deeper than a view that is a control or has a label of its own.
-		if c != v && (c.props.Role != driver.RoleNone || c.props.Label != "" || takesPresses(c)) || hidesSubtree(c) {
+		if c != v && (c.viewProps().Role != driver.RoleNone || c.viewProps().Label != "" || takesPresses(c)) || hidesSubtree(c) {
 			break
 		}
 		if e := w.uia[uiaKey(c.parent.id, 0)]; e != nil {
@@ -1467,7 +1467,7 @@ func (w *window) uiaChanged(held []uiaShown) {
 
 // uiaValueChanged tells clients field in's text changed, by the user or the app; a masked field's text is not read, and the text before is not kept.
 func (w *window) uiaValueChanged(in *textInput) {
-	if in.masked() || w.uia == nil || in.v == nil || in.v.props.Document != nil || !uiaListening() {
+	if in.masked() || w.uia == nil || in.v == nil || in.v.viewProps().Document != nil || !uiaListening() {
 		return
 	}
 	if e := w.uia[uiaKey(in.v.id, 0)]; e != nil {
@@ -1571,10 +1571,10 @@ var uiaNotifyHook func(provider *uiaElement, text, activity string)
 // provider with NotificationProcessing_MostRecent so rapid arrowing speaks the
 // latest option without moving keyboard focus or changing committed selection.
 func (w *window) uiaAnnounceActiveDescendant(v *view, batchAnnounced map[string]bool) {
-	if v == nil || v.deleted || v.props.ActiveDescendant == 0 {
+	if v == nil || v.deleted || v.viewProps().ActiveDescendant == 0 {
 		return
 	}
-	target := w.view(v.props.ActiveDescendant)
+	target := w.view(v.viewProps().ActiveDescendant)
 	if target == nil || target.deleted {
 		return
 	}

@@ -27,15 +27,15 @@ func TestCanvasArgumentsQueueWhatTheyChange(t *testing.T) {
 	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
 	w.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimCreateValue, Node: 1, Value: 60}})
 	root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)}}
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xffffff)}}
 	// A box whose canvas lies outside it: its own paint is its corner.
 	holder := &view{id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Size: driver.Size{Width: 12, Height: 12}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc), ShadowColor: driver.RGBA(0, 0.4),
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc), ShadowColor: driver.RGBA(0, 0.4),
 			ShadowRadius: 3}}
 	canvas := &view{id: 3, kind: driver.KindCanvas, parent: holder,
 		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: driver.Points(ring.Width),
-			Height: driver.Points(ring.Height)}}, style: driver.ViewStyle{Opacity: 1}}
+			Height: driver.Points(ring.Height)}}, style: &driver.ViewStyle{Opacity: 1}}
 	root.children, holder.children = []*view{holder}, []*view{canvas}
 	w.root, w.views = root.id, []*view{nil, root, holder, canvas}
 	canvas.drawing = ring.Drawing
@@ -118,7 +118,7 @@ func TestPartialFrameWithNoAreasDrawsNothing(t *testing.T) {
 	const width, height = 40, 30
 	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
 	root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
 	w.root, w.views = root.id, []*view{nil, root}
 	m := measuring{w: w}
 	m.visit(root, identity, 0, 0, rectF{0, 0, width, height}, true, false)
@@ -179,19 +179,19 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	// Translucent pill spanning the bar.
 	pill := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 8, Y: 8}, Size: driver.Size{Width: 224, Height: 64}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0x1e3a5f, 0.5), CornerRadius: 12},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0x1e3a5f, 0.5), CornerRadius: 12},
 	}
 	// Distant view with FilterDropShadow on the left.
 	leftShadow := &view{
 		id: 3, kind: driver.KindView, parent: pill,
 		frame: driver.Bounds{Origin: driver.Point{X: 12, Y: 16}, Size: driver.Size{Width: 32, Height: 24}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity: 1, Background: driver.RGB(0x22aa55), CornerRadius: 6,
 			Effects: &driver.Effects{Filters: []driver.Filter{
 				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
@@ -204,7 +204,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	midShadow := &view{
 		id: 4, kind: driver.KindView, parent: pill,
 		frame: driver.Bounds{Origin: driver.Point{X: 90, Y: 16}, Size: driver.Size{Width: 28, Height: 24}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity: 1, Background: driver.RGBA(0xcc8822, 0.7), CornerRadius: 6,
 			Effects: &driver.Effects{Filters: []driver.Filter{
 				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
@@ -218,7 +218,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	mover := &view{
 		id: 5, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 184, Y: 2}, Size: driver.Size{Width: 20, Height: 20}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0xee3333, 0.5), CornerRadius: 4},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0xee3333, 0.5), CornerRadius: 4},
 	}
 	pill.children = []*view{leftShadow, midShadow}
 	root.children = []*view{pill, mover}
@@ -283,7 +283,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	// must skip leftShadow and never build up alpha.
 	area := pixels(mover.tree, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)})
 	for i := range 4 {
-		mover.style.Background = driver.RGBA(0xee3333, 0.5)
+		mover.ownStyle().Background = driver.RGBA(0xee3333, 0.5)
 		got := render(persist, []rect{area}, func(p *painter) {
 			if !p.skips(leftShadow) {
 				t.Errorf("repeat %d: distant FilterDropShadow view was not skipped", i)
@@ -301,7 +301,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	oldMover := mover.tree
 	oldMid := midShadow.tree
 	mover.frame.Origin = driver.Point{X: 210, Y: 54}
-	midShadow.style.Background = driver.RGBA(0x33aaee, 0.65)
+	midShadow.ownStyle().Background = driver.RGBA(0x33aaee, 0.65)
 	measure()
 	multi := merged([]rect{
 		pixels(oldMover, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)}),
@@ -334,7 +334,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 
 	// Step 3: hide mover completely; its last position must clear back to alpha 0.
 	lastMover := mover.tree
-	mover.style.Hidden = true
+	mover.ownStyle().Hidden = true
 	measure()
 	hideArea := pixels(lastMover, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)})
 	got = render(persist, []rect{hideArea}, func(p *painter) {
@@ -412,13 +412,13 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			root := &view{
 				id: 1, kind: driver.KindView,
 				frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-				style: driver.ViewStyle{Opacity: 1},
+				style: &driver.ViewStyle{Opacity: 1},
 			}
 			// Colorful gradient wallpaper spanning both bright and dark tones.
 			wallpaper := &view{
 				id: 2, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-				style: driver.ViewStyle{
+				style: &driver.ViewStyle{
 					Opacity: 1,
 					Effects: &driver.Effects{
 						Gradients: []driver.GradientPaint{{
@@ -436,7 +436,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			card1 := &view{
 				id: 3, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 160}},
-				style: driver.ViewStyle{
+				style: &driver.ViewStyle{
 					Opacity:      1,
 					Glass:        driver.GlassRegular,
 					Background:   tc.bg,
@@ -447,12 +447,12 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			metric := &view{
 				id: 4, kind: driver.KindView, parent: card1,
 				frame: driver.Bounds{Origin: driver.Point{X: 24, Y: 24}, Size: driver.Size{Width: 48, Height: 22}},
-				style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0x2266cc, 0.85), CornerRadius: 4},
+				style: &driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0x2266cc, 0.85), CornerRadius: 4},
 			}
 			ring := &view{
 				id: 5, kind: driver.KindCanvas, parent: card1,
 				frame:   driver.Bounds{Origin: driver.Point{X: 110, Y: 24}, Size: driver.Size{Width: 40, Height: 36}},
-				style:   driver.ViewStyle{Opacity: 1},
+				style:   &driver.ViewStyle{Opacity: 1},
 				drawing: makeRingDrawing(0.4, driver.RGB(0x22aa66)),
 			}
 			defer func() { ring.drawing.Release() }()
@@ -460,7 +460,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			card2 := &view{
 				id: 6, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 20}, Size: driver.Size{Width: 160, Height: 160}},
-				style: driver.ViewStyle{
+				style: &driver.ViewStyle{
 					Opacity:      1,
 					Glass:        driver.GlassRegular,
 					Background:   tc.bg,
@@ -472,7 +472,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			badge := &view{
 				id: 7, kind: driver.KindView, parent: root,
 				frame: driver.Bounds{Origin: driver.Point{X: 480, Y: 160}, Size: driver.Size{Width: 24, Height: 24}},
-				style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0xdd4444, 0.7), CornerRadius: 6},
+				style: &driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0xdd4444, 0.7), CornerRadius: 6},
 			}
 			card1.children = []*view{metric, ring}
 			root.children = []*view{wallpaper, card1, card2, badge}
@@ -543,7 +543,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 			}
 
 			// Frame 1: first update draws whole into buffer 1 (lastWhole == true).
-			metric.style.Background = driver.RGBA(0x3377dd, 0.85)
+			metric.ownStyle().Background = driver.RGBA(0x3377dd, 0.85)
 			w.redrawView(metric)
 			_, _, changedAll, drawAll := w.frameDamage(client, false)
 			if changedAll || !drawAll {
@@ -567,7 +567,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 				multiRect := step == 4
 				if step%2 == 0 {
 					metric.frame.Size.Width = widths[step]
-					metric.style.Background = colors[step]
+					metric.ownStyle().Background = colors[step]
 					w.redrawView(metric)
 				} else {
 					ring.drawing.Release()
@@ -575,7 +575,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 					w.redrawView(ring)
 				}
 				if multiRect {
-					badge.style.Background = colors[step]
+					badge.ownStyle().Background = colors[step]
 					w.redrawView(badge)
 				}
 				_, drawn, changedAll, drawAll := w.frameDamage(client, false)
@@ -637,19 +637,19 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x11111b)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x11111b)},
 	}
 	// Distant pulsing badge outside the dialog so partial frames exercise
 	// multi-rect damage (len(drawn) >= 2).
 	badge := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 4, Y: 4}, Size: driver.Size{Width: 10, Height: 10}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x3388ff)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x3388ff)},
 	}
 	dialog := &view{
 		id: 3, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 520, Height: 240}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity:           1,
 			Clip:              true,
 			CornerRadius:      16,
@@ -670,12 +670,12 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 	tabBar := &view{
 		id: 4, kind: driver.KindView, parent: dialog,
 		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 12}, Size: driver.Size{Width: 488, Height: 28}},
-		style: driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
+		style: &driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
 	}
 	searchBox := &view{
 		id: 5, kind: driver.KindView, parent: dialog,
 		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 48}, Size: driver.Size{Width: 488, Height: 34}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity:      1,
 			CornerRadius: 8,
 			Background:   driver.RGB(0x161622),
@@ -689,20 +689,20 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 	icon := &view{
 		id: 6, kind: driver.KindCanvas, parent: searchBox,
 		frame:   driver.Bounds{Origin: driver.Point{X: 11, Y: 10}, Size: driver.Size{Width: 14, Height: 14}},
-		style:   driver.ViewStyle{Opacity: 1},
+		style:   &driver.ViewStyle{Opacity: 1},
 		drawing: iconDrawing,
 	}
 	inputView := &view{
 		id: 7, kind: driver.KindInput, parent: searchBox,
 		frame: driver.Bounds{Origin: driver.Point{X: 32, Y: 7}, Size: driver.Size{Width: 444, Height: 20}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	// Translucent active pill that sits below searchBox initially, then shifts up
 	// into searchBox's old position when searchBox unmounts.
 	activePill := &view{
 		id: 8, kind: driver.KindView, parent: dialog,
 		frame: driver.Bounds{Origin: driver.Point{X: 12, Y: 104}, Size: driver.Size{Width: 158, Height: 28}},
-		style: driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
+		style: &driver.ViewStyle{Opacity: 1, CornerRadius: 7, Background: driver.RGBA(0xcdd6f4, 0.115)},
 	}
 	searchBox.children = []*view{icon, inputView}
 	dialog.children = []*view{tabBar, searchBox, activePill}
@@ -753,7 +753,7 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 		t.Fatal("frame 0 was not whole")
 	}
 	render(buffers[0], nil)
-	badge.style.Background = driver.RGB(0x44aa66)
+	badge.ownStyle().Background = driver.RGB(0x44aa66)
 	w.redrawView(badge)
 	_, _, changedAll, drawAll := w.frameDamage(client, false)
 	if changedAll || !drawAll {
@@ -771,7 +771,7 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 	w.destroy(inputView)
 	w.redrawView(activePill)
 	activePill.frame.Origin.Y = 66
-	badge.style.Background = driver.RGB(0xdd6633)
+	badge.ownStyle().Background = driver.RGB(0xdd6633)
 	w.redrawView(badge)
 
 	_, drawn, changedAll, drawAll := w.frameDamage(client, false)
@@ -787,7 +787,7 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 
 	// Frame 3: another small update in buffer 1 must also carry frame 2's damage
 	// cleanly and leave zero stale searchBox pixels in buffer 1.
-	badge.style.Background = driver.RGB(0x3388ff)
+	badge.ownStyle().Background = driver.RGB(0x3388ff)
 	w.redrawView(badge)
 	_, drawn, changedAll, drawAll = w.frameDamage(client, false)
 	if changedAll || drawAll {

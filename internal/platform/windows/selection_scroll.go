@@ -63,10 +63,10 @@ func (w *window) autoScrollSelection(p driver.Point) {
 // one leaves an outer scroll view a chance to move at its own edge.
 func (w *window) selectionScrollTarget(source *view, p driver.Point, dt time.Duration) (*view, driver.Point) {
 	for v := source; v != nil; v = v.parent {
-		if v.deleted || v.style.Hidden {
+		if v.deleted || v.viewStyle().Hidden {
 			return nil, driver.Point{}
 		}
-		if v.kind != driver.KindScroll || v.scroll.Behavior.NoScroll {
+		if v.kind != driver.KindScroll || v.scrollConfig().Behavior.NoScroll {
 			continue
 		}
 		port, ok := w.selectionScrollPort(v)
@@ -75,10 +75,10 @@ func (w *window) selectionScrollTarget(source *view, p driver.Point, dt time.Dur
 		}
 		to := v.offset
 		seconds := float32(dt.Seconds())
-		if v.scroll.Horizontal || v.scroll.Zooms() {
+		if v.scrollConfig().Horizontal || v.scrollConfig().Zooms() {
 			to.X += driver.Points(selectionEdgeSpeed(float32(p.X)-port.left, port.right-port.left) * seconds)
 		}
-		if !v.scroll.Horizontal || v.scroll.Zooms() {
+		if !v.scrollConfig().Horizontal || v.scrollConfig().Zooms() {
 			to.Y += driver.Points(selectionEdgeSpeed(float32(p.Y)-port.top, port.bottom-port.top) * seconds)
 		}
 		if to == v.offset {
@@ -101,14 +101,14 @@ func (w *window) selectionScrollPort(v *view) (rectF, bool) {
 	}
 	r := rectF{float32(b.Origin.X), float32(b.Origin.Y), float32(b.Origin.X + b.Size.Width), float32(b.Origin.Y + b.Size.Height)}
 	for a := v; a != nil; a = a.parent {
-		if a.deleted || a.style.Hidden {
+		if a.deleted || a.viewStyle().Hidden {
 			return rectF{}, false
 		}
-		if a != v && a.parent != nil && a.kind != driver.KindScroll && !a.style.Clip {
+		if a != v && a.parent != nil && a.kind != driver.KindScroll && !a.viewStyle().Clip {
 			continue
 		}
 		b, _ := w.surfaceBounds(a)
-		x, y, width, height, _ := a.style.ClipBox(b.Size)
+		x, y, width, height, _ := a.viewStyle().ClipBox(b.Size)
 		left, top := float32(b.Origin.X)+float32(x), float32(b.Origin.Y)+float32(y)
 		r = r.intersect(rectF{left, top, left + float32(width), top + float32(height)})
 	}

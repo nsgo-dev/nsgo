@@ -24,8 +24,8 @@ func (p *painter) drawEdges(v *view, world matrix) {
 		}
 	}()
 	size := frameOf(v).Size
-	for side := range v.scroll.Edges {
-		e := &v.scroll.Edges[side]
+	for side := range v.scrollConfig().Edges {
+		e := &v.scrollConfig().Edges[side]
 		band := e.Band()
 		if band <= 0 {
 			continue

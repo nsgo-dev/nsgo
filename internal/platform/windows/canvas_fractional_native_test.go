@@ -87,14 +87,14 @@ func TestCanvasOffscreenSharpUnderFractionalScale(t *testing.T) {
 		id:      2,
 		kind:    driver.KindCanvas,
 		frame:   driver.Bounds{Origin: driver.Point{X: ox, Y: oy}, Size: driver.Size{Width: cw, Height: ch}},
-		style:   driver.ViewStyle{Opacity: 1},
+		style:   &driver.ViewStyle{Opacity: 1},
 		drawing: d,
 	}
 	root := &view{
 		id:       1,
 		kind:     driver.KindView,
 		frame:    driver.Bounds{Size: driver.Size{Width: 160, Height: 120}},
-		style:    driver.ViewStyle{Opacity: 1},
+		style:    &driver.ViewStyle{Opacity: 1},
 		children: []*view{canvas},
 	}
 	canvas.parent = root

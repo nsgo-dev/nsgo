@@ -1072,8 +1072,8 @@ func reHostTxGetSysColor(h *richEditHost, nIndex uintptr) uintptr {
 	if h.in != nil {
 		switch idx {
 		case sysColorWindow:
-			if h.in.v != nil && visible(h.in.v.style.Background) && uint32(h.in.v.style.Background&0xff) == 255 {
-				return uintptr(colorToColorRef(h.in.v.style.Background))
+			if h.in.v != nil && visible(h.in.v.viewStyle().Background) && uint32(h.in.v.viewStyle().Background&0xff) == 255 {
+				return uintptr(colorToColorRef(h.in.v.viewStyle().Background))
 			}
 		case sysColorWindowText:
 			return uintptr(colorToColorRef(h.in.config.Style.Color))

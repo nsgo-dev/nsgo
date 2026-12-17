@@ -197,7 +197,7 @@ func editorName(v *view) string { return fmt.Sprintf("nsgo-input-%d", v.editorNu
 // draws its box, and the input's text style, caret, selection and
 // placeholder colors. A text view's placeholder label takes the text style too.
 func entryStyle(v *view) string {
-	in := &v.input
+	in := v.inputConfig()
 	f := in.Style.Font
 	name := "#" + editorName(v)
 	all := name + ", " + name + " *, " + name + "-hint"
@@ -271,7 +271,7 @@ func editorBounds(in *driver.InputConfig) driver.Bounds {
 // it on the first configuration and again when it becomes or stops being
 // multiline.
 func (w *window) configure(v *view, in *driver.InputConfig) {
-	if v.kind == driver.KindInput && v.entry != 0 && w.focus == v && !v.input.Readonly && !v.input.Disabled &&
+	if v.kind == driver.KindInput && v.entry != 0 && w.focus == v && !v.inputConfig().Readonly && !v.inputConfig().Disabled &&
 		(in.Disabled || in.Readonly || in.Multiline != (v.textView != 0)) {
 		// Commit any active preedit while the old config still allows edits,
 		// before turning disabled/read-only or rebuilding the editor.
@@ -281,7 +281,7 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		}
 		w.finishPreedit(v)
 	}
-	v.input = *in
+	v.input = in
 	v.fs.Config = *in
 	if v.kind != driver.KindInput {
 		return
@@ -512,7 +512,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 	gtkWidgetInsertBefore(v.entry, v.widget, firstView)
 	w.entries[v.entry] = v
 	v.editorFocusable = w.inputFocusWidget(v) != 0
-	if v.props.ActiveDescendant != 0 || v.props.Controls != nil {
+	if v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
 		w.updateActiveAndControlsRelations(v)
 	}
 	if v.provider == 0 {
@@ -584,7 +584,7 @@ func setWidgetLanguage(widget uintptr, language, text string, label bool) {
 
 // applyBufferStyle updates language, word breaks and baselines after edits and reflow.
 func (w *window) applyBufferStyle(v *view, text string) {
-	lang := v.input.Style.Font.Language
+	lang := v.inputConfig().Style.Font.Language
 	var start, end textIter
 	gtkTextBufferGetBounds(v.buffer, &start, &end)
 	w.alignBuffer(v, text, &start, &end)
@@ -703,7 +703,7 @@ func (w *window) updateHint(v *view) {
 }
 
 func (v *view) showHint(text string) {
-	gtkWidgetSetVisible(v.hint, boolInt(shouldShowHint(v.input.Placeholder, text, v.preedit.Active())))
+	gtkWidgetSetVisible(v.hint, boolInt(shouldShowHint(v.inputConfig().Placeholder, text, v.preedit.Active())))
 }
 
 // setValue sets an input's text unless the user edited it after edit
@@ -771,7 +771,7 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 // MaxLength, Readonly and Disabled rules, preserving GTK undo history and
 // reporting one EventChangeText without firing EventKeyPress or EventPaste.
 func (w *window) insertText(v *view, text string) {
-	if v.entry == 0 || v.input.Readonly || v.input.Disabled {
+	if v.entry == 0 || v.inputConfig().Readonly || v.inputConfig().Disabled {
 		return
 	}
 	if v.preedit.Active() {
@@ -784,7 +784,7 @@ func (w *window) insertText(v *view, text string) {
 	current := w.editorText(v)
 	sChar, eChar := w.selection(v)
 	sel := driver.TextRange{Start: unitsOf(current, sChar), End: unitsOf(current, eChar)}
-	edit, ok := driver.ApplyInsert(current, sel, text, v.input)
+	edit, ok := driver.ApplyInsert(current, sel, text, *v.inputConfig())
 	if !ok {
 		return
 	}
@@ -992,7 +992,7 @@ func (w *window) editorHasFocus(v *view, editor uintptr) bool {
 // commitEditorText inserts text over any selection or at the caret through
 // GTK's editing APIs so MaxLength, SingleLine and EventChangeText run normally.
 func (w *window) commitEditorText(v *view, text string) {
-	if text == "" || v.entry == 0 || v.input.Readonly || v.input.Disabled {
+	if text == "" || v.entry == 0 || v.inputConfig().Readonly || v.inputConfig().Disabled {
 		return
 	}
 	if v.textView != 0 {

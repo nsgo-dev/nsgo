@@ -80,7 +80,7 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 				if v == nil {
 					continue
 				}
-				switch v.props.TestID {
+				switch v.viewProps().TestID {
 				case "below":
 					below = v.widget
 				case "none":
@@ -166,10 +166,10 @@ func TestPickPassesThroughASiblingBoxNoneLayer(t *testing.T) {
 			}
 			field, layer = nil, nil
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "field" {
+				if v != nil && v.viewProps().TestID == "field" {
 					field = v
 				}
-				if v != nil && v.props.TestID == "layer" {
+				if v != nil && v.viewProps().TestID == "layer" {
 					layer = v
 				}
 			}
@@ -282,13 +282,13 @@ func TestBoxNoneSwitchRemakesWidget(t *testing.T) {
 		w.onLoop(t, func() {
 			field, layer, badge = nil, nil, nil
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "field" {
+				if v != nil && v.viewProps().TestID == "field" {
 					field = v
 				}
-				if v != nil && v.props.TestID == "layer" {
+				if v != nil && v.viewProps().TestID == "layer" {
 					layer = v
 				}
-				if v != nil && v.props.TestID == "badge" {
+				if v != nil && v.viewProps().TestID == "badge" {
 					badge = v
 				}
 			}

@@ -10,15 +10,15 @@ import (
 )
 
 func TestNativeControllerForAndActiveDescendant(t *testing.T) {
-	listbox := &view{id: 1, props: driver.ViewProps{Role: driver.RoleListbox, Label: "Suggestions"}}
-	status := &view{id: 2, props: driver.ViewProps{Role: driver.RoleStatus, Label: "2 results"}}
-	opt0 := &view{id: 3, props: driver.ViewProps{Role: driver.RoleOption, Label: "Alpha"}}
-	opt1 := &view{id: 4, props: driver.ViewProps{Role: driver.RoleOption, Label: "Alpine"}}
+	listbox := &view{id: 1, props: &driver.ViewProps{Role: driver.RoleListbox, Label: "Suggestions"}}
+	status := &view{id: 2, props: &driver.ViewProps{Role: driver.RoleStatus, Label: "2 results"}}
+	opt0 := &view{id: 3, props: &driver.ViewProps{Role: driver.RoleOption, Label: "Alpha"}}
+	opt1 := &view{id: 4, props: &driver.ViewProps{Role: driver.RoleOption, Label: "Alpine"}}
 	controls := []driver.NodeID{listbox.id, status.id}
 	field := &view{
 		id:   5,
 		kind: driver.KindInput,
-		props: driver.ViewProps{
+		props: &driver.ViewProps{
 			Role:             driver.RoleCombobox,
 			Label:            "Search",
 			ActiveDescendant: opt0.id,
@@ -81,7 +81,7 @@ func TestNativeControllerForAndActiveDescendant(t *testing.T) {
 	}
 
 	// Switch active descendant to opt1.
-	field.props.ActiveDescendant = opt1.id
+	field.ownProps().ActiveDescendant = opt1.id
 	w.uiaAnnounceActiveDescendant(field, nil)
 	if len(notified) != 2 || notified[1].id != opt1.id || notified[1].text != "Alpine" {
 		t.Fatalf("second active notification = %+v", notified)
@@ -109,8 +109,8 @@ func TestNativeControllerForAndActiveDescendant(t *testing.T) {
 	safeArrayUnaccessData.Call(arr)
 	safeArrayDestroy.Call(arr)
 
-	field.props.Controls = nil
-	field.props.ActiveDescendant = 0
+	field.ownProps().Controls = nil
+	field.ownProps().ActiveDescendant = 0
 	value = variant{}
 	uiaGetPropertyValue(&provider.simple, propControllerFor, &value)
 	if value.vt != vtEmpty {

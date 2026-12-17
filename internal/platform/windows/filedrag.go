@@ -31,7 +31,7 @@ const (
 )
 
 // dragsFiles reports whether a drag on v carries files out of the app now.
-func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, &v.props) }
+func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, v.viewProps()) }
 
 // dragFilesOut drags v's files out of the app until the drag ends, then tells v what the destination did. The mouse button is down: SHDoDragDrop follows it from here, running its own message loop.
 func (w *window) dragFilesOut(v *view) {
@@ -41,7 +41,7 @@ func (w *window) dragFilesOut(v *view) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.id, Index: op})
 		}
 	}()
-	data := shellDataObject(v.props.DragFileList())
+	data := shellDataObject(v.viewProps().DragFileList())
 	if data == nil {
 		return
 	}
@@ -51,7 +51,7 @@ func (w *window) dragFilesOut(v *view) {
 		return
 	}
 	allowed := uint32(dropEffectCopy | dropEffectLink)
-	if v.props.DragFilesMove {
+	if v.viewProps().DragFilesMove {
 		allowed |= dropEffectMove
 	}
 	var effect uint32

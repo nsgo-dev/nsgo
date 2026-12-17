@@ -118,7 +118,7 @@ func (w *window) syncPopups() {
 }
 
 // showsBeyond reports whether the core placed v for a popup of its own.
-func showsBeyond(v *view) bool { return v.props.BeyondWindow && !v.style.Hidden }
+func showsBeyond(v *view) bool { return v.viewProps().BeyondWindow && !v.viewStyle().Hidden }
 
 // showsPopups reports whether the window shows its overlays past it: a
 // shown window or panel of its own.
@@ -149,7 +149,7 @@ func (w *window) inPopup(v *view) bool {
 		return false
 	}
 	for ; v != nil; v = v.parent {
-		if v.props.BeyondWindow && w.popupOf(v) != nil {
+		if v.viewProps().BeyondWindow && w.popupOf(v) != nil {
 			return true
 		}
 	}
@@ -280,7 +280,7 @@ func drawnExtent(w *window, v *view) rectF {
 		return r
 	}
 	for _, c := range v.children {
-		if c == nil || c.style.Hidden {
+		if c == nil || c.viewStyle().Hidden {
 			continue
 		}
 		f := frameOf(c)
@@ -454,7 +454,7 @@ func (p *overlayPopup) takesPointer(at point) bool {
 	if !f.Contains(pt) {
 		return false
 	}
-	switch p.v.props.PointerEvents {
+	switch p.v.viewProps().PointerEvents {
 	case driver.PointerEventsNone:
 		return false
 	case driver.PointerEventsBoxNone:

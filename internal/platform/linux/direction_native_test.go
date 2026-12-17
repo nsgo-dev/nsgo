@@ -116,7 +116,7 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 	}
 	findView := func(testID string) *view {
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.props.TestID == testID {
+			if v != nil && !v.deleted && v.viewProps().TestID == testID {
 				return v
 			}
 		}
@@ -137,8 +137,8 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 				return false
 			}
 			sv, mv, sc := findView("single"), findView("multi"), findView("scroller")
-			return sv != nil && sv.entry != 0 && sv.input.Style.RTL == rtl &&
-				mv != nil && mv.textView != 0 && mv.hint != 0 && mv.input.Style.RTL == rtl &&
+			return sv != nil && sv.entry != 0 && sv.inputConfig().Style.RTL == rtl &&
+				mv != nil && mv.textView != 0 && mv.hint != 0 && mv.inputConfig().Style.RTL == rtl &&
 				sc != nil && sc.frame.Size.Width > 0
 		})
 		w.onLoop(t, func() {
@@ -289,7 +289,7 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 			var field, area *view
 			for _, v := range ew.views {
 				if v != nil && !v.deleted {
-					switch v.props.TestID {
+					switch v.viewProps().TestID {
 					case "emb-field":
 						field = v
 					case "emb-area":
@@ -297,8 +297,8 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 					}
 				}
 			}
-			ready = field != nil && field.entry != 0 && field.input.Style.RTL &&
-				area != nil && area.textView != 0 && area.input.Style.RTL
+			ready = field != nil && field.entry != 0 && field.inputConfig().Style.RTL &&
+				area != nil && area.textView != 0 && area.inputConfig().Style.RTL
 		})
 		if ready {
 			break
@@ -327,7 +327,7 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 			if v == nil || v.deleted {
 				continue
 			}
-			if v.props.TestID == "emb-field" {
+			if v.viewProps().TestID == "emb-field" {
 				if got := gtkWidgetGetDirection(v.entry); got != gtkTextDirRTL {
 					t.Errorf("embedded GtkEntry direction = %d, want %d", got, gtkTextDirRTL)
 				}
@@ -337,7 +337,7 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 					}
 				}
 			}
-			if v.props.TestID == "emb-area" {
+			if v.viewProps().TestID == "emb-area" {
 				if got := gtkWidgetGetDirection(v.textView); got != gtkTextDirRTL {
 					t.Errorf("embedded GtkTextView direction = %d, want %d", got, gtkTextDirRTL)
 				}

@@ -30,7 +30,7 @@ func (w *window) speakMenu(start bool) {
 		return
 	}
 	v := w.focusedEntry()
-	if v == nil || v.input.Masked && !v.input.Multiline {
+	if v == nil || v.inputConfig().Masked && !v.inputConfig().Multiline {
 		return
 	}
 	s, e := w.selection(v)

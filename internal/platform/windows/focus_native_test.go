@@ -59,7 +59,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	waitForTitle(t, hwnd, title+"|button|0", 5*time.Second)
 	onMain(t, hwnd, func(w *window) {
 		v := w.focusedView()
-		if v == nil || v.props.TestID != "button" || w.focusedField() != nil {
+		if v == nil || v.viewProps().TestID != "button" || w.focusedField() != nil {
 			t.Error("Ref.Focus did not move the surface's keyboard focus to the button")
 		}
 		// The keymap has Return before the focused button: a binding that yields it to the button leaves it, one that does not takes it.
@@ -81,7 +81,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	})
 	waitForTitle(t, hwnd, title+"|button|2", 5*time.Second)
 	onMain(t, hwnd, func(w *window) {
-		if v := w.focusedView(); v == nil || v.style.Background != driver.RGB(0x123456) {
+		if v := w.focusedView(); v == nil || v.viewStyle().Background != driver.RGB(0x123456) {
 			t.Error("the focused button did not receive its focus-visible style")
 		}
 		key(w, "mod+p")
@@ -93,7 +93,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	waitForTitle(t, hwnd, title+"|explicit|2", 5*time.Second)
 	onMain(t, hwnd, func(w *window) {
 		v := w.focusedView()
-		if v == nil || v.props.TestID != "explicit" || !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "field" {
+		if v == nil || v.viewProps().TestID != "explicit" || !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "field" {
 			t.Error("Tab did not wrap from the explicit stop to the input")
 		}
 		if !w.tab(true) || w.focusedView() != v {

@@ -113,7 +113,7 @@ func TestRasterCanvasSharpUnderStyleTransformAndScrollZoom(t *testing.T) {
 	check := func(t *testing.T, parent *view, wantZoom int) {
 		t.Helper()
 		w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: canvastest.Scale}}
-		canvas := &view{id: 2, kind: driver.KindCanvas, parent: parent, style: driver.ViewStyle{Opacity: 1}}
+		canvas := &view{id: 2, kind: driver.KindCanvas, parent: parent, style: &driver.ViewStyle{Opacity: 1}}
 		w.views = []*view{nil, parent, canvas}
 		w.setCanvas(canvas, d)
 		scale := w.canvasRasterScale(canvas, 100, 100)
@@ -143,12 +143,12 @@ func TestRasterCanvasSharpUnderStyleTransformAndScrollZoom(t *testing.T) {
 	}
 
 	t.Run("style-transform", func(t *testing.T) {
-		holder := &view{id: 1, kind: driver.KindView, style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 3}}}
+		holder := &view{id: 1, kind: driver.KindView, style: &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 3}}}
 		check(t, holder, 3)
 	})
 	t.Run("scroll-zoom", func(t *testing.T) {
-		scroll := &view{id: 1, kind: driver.KindScroll, scroll: driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 3},
-			zoom: 3, style: driver.ViewStyle{Opacity: 1}}
+		scroll := &view{id: 1, kind: driver.KindScroll, scroll: &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 3},
+			zoom: 3, style: &driver.ViewStyle{Opacity: 1}}
 		check(t, scroll, 3)
 	})
 }
@@ -163,8 +163,8 @@ func TestStaticCanvasRasterSharedAcrossViews(t *testing.T) {
 	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2}}
 	defer w.releaseRasterCache()
 
-	v1 := &view{id: 1, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
-	v2 := &view{id: 2, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
+	v1 := &view{id: 1, kind: driver.KindCanvas, style: &driver.ViewStyle{Opacity: 1}}
+	v2 := &view{id: 2, kind: driver.KindCanvas, style: &driver.ViewStyle{Opacity: 1}}
 	w.views = []*view{nil, v1, v2}
 	w.setCanvas(v1, d)
 	w.setCanvas(v2, d)
@@ -213,7 +213,7 @@ func TestPooledDrawingNotCachedAcrossReset(t *testing.T) {
 	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2}}
 	defer w.releaseRasterCache()
 
-	v := &view{id: 1, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
+	v := &view{id: 1, kind: driver.KindCanvas, style: &driver.ViewStyle{Opacity: 1}}
 	w.views = []*view{nil, v}
 	w.setCanvas(v, d)
 	w.rasterize(v, 48, 48, 2)

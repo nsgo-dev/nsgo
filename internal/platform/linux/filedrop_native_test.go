@@ -273,7 +273,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 			_, xid, _ = w.x11Window()
 			var hasOuter bool
 			for _, v := range w.views {
-				if v != nil && !v.deleted && v.props.TestID == "outer" && v.frame.Size.Width > 0 {
+				if v != nil && !v.deleted && v.viewProps().TestID == "outer" && v.frame.Size.Width > 0 {
 					hasOuter = true
 					break
 				}
@@ -559,7 +559,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 		w.onLoop(t, func() {
 			if root := w.view(w.root); root != nil && topModal(root) != root {
 				for _, v := range w.views {
-					if v != nil && !v.deleted && v.props.TestID == "modalZone" && v.frame.Size.Width > 0 {
+					if v != nil && !v.deleted && v.viewProps().TestID == "modalZone" && v.frame.Size.Width > 0 {
 						hasModal = true
 						break
 					}

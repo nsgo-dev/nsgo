@@ -205,7 +205,7 @@ func TestImageFitModes(t *testing.T) {
 	s := &imageSlot{src: driver.ImageSource{}, pic: &picture{width: 400, height: 200}}
 	r := rect{x: 5, w: 100, h: 100}
 	fit := func(mode driver.ResizeMode, pos driver.ObjectPosition, s *imageSlot) rect {
-		return w.fit(&view{image: driver.ImageConfig{ResizeMode: mode, Position: pos}}, s, r)
+		return w.fit(&view{image: &driver.ImageConfig{ResizeMode: mode, Position: pos}}, s, r)
 	}
 	if dst := fit(driver.Stretch, driver.ObjectPosition{}, s); dst != r {
 		t.Fatalf("stretch = %+v", dst)
@@ -262,7 +262,7 @@ func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != above {
 		t.Fatalf("hit = %p, want the later child %p", got, above)
 	}
-	above.style.Hidden = true
+	above.ownStyle().Hidden = true
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != below {
 		t.Fatalf("hidden child = %p, want %p", got, below)
 	}
@@ -280,9 +280,9 @@ func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
 
 func TestScrollsAtReturnsTheScrollViewsAroundAPoint(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
-	inner := &view{id: 3, kind: driver.KindScroll, style: visible, frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 50, Height: 50}}}
-	outer := &view{id: 2, kind: driver.KindScroll, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{inner}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{outer}}
+	inner := &view{id: 3, kind: driver.KindScroll, style: new(visible), frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 50, Height: 50}}}
+	outer := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{inner}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{outer}}
 	got := scrollsAt(root, driver.Point{X: 30, Y: 30}, nil)
 	if len(got) != 2 || got[0] != outer || got[1] != inner {
 		t.Fatalf("scrollsAt = %v", got)
@@ -299,22 +299,22 @@ func TestScrollsAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
 	area := driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}
 	at := driver.Point{X: 30, Y: 30}
-	scroll := &view{id: 2, kind: driver.KindScroll, style: visible, frame: area}
-	body := &view{id: 3, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
-	overlay := &view{id: 4, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: area, children: []*view{scroll, body, overlay}}
+	scroll := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: area}
+	body := &view{id: 3, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
+	overlay := &view{id: 4, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: area, children: []*view{scroll, body, overlay}}
 	if got := scrollsAt(root, at, nil); len(got) != 1 || got[0] != scroll {
 		t.Fatalf("scrollsAt through views that take no pointer = %v, want the scroll view", got)
 	}
 	// A view that takes the pointer keeps the wheel from what it covers.
-	overlay.props.PointerEvents = driver.PointerEventsAuto
+	overlay.ownProps().PointerEvents = driver.PointerEventsAuto
 	if got := scrollsAt(root, at, nil); len(got) != 0 {
 		t.Fatalf("scrollsAt under a view that takes the pointer = %v", got)
 	}
 	// Naming the scroll view as ScrollTarget hands scrolls over the overlay to it.
-	overlay.props.ScrollTarget = scroll.id
+	overlay.ownProps().ScrollTarget = scroll.id
 	if got := scrollsAt(root, at, nil); len(got) != 1 || got[0] != scroll {
 		t.Fatalf("scrollsAt with ScrollTarget = %v, want [%v]", got, scroll)
 	}
@@ -325,27 +325,27 @@ func TestScrollsAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 func TestBarAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
 	area := driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}
-	scroll := &view{id: 2, kind: driver.KindScroll, style: visible, frame: area,
+	scroll := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: area,
 		size: driver.Size{Width: 100, Height: 300}}
-	body := &view{id: 3, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
-	overlay := &view{id: 4, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: area, children: []*view{scroll, body, overlay}}
+	body := &view{id: 3, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
+	overlay := &view{id: 4, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: area, children: []*view{scroll, body, overlay}}
 	at := driver.Point{X: 95, Y: 40}
 	if got, local := barAt(root, at); got != scroll || local != at {
 		t.Fatalf("barAt = %v at %v, want the scroll view at %v", got, local, at)
 	}
-	overlay.props.PointerEvents = driver.PointerEventsAuto
+	overlay.ownProps().PointerEvents = driver.PointerEventsAuto
 	if got, _ := barAt(root, at); got != nil {
 		t.Fatalf("barAt under a view that takes the pointer = %v", got)
 	}
 }
 
 func TestBackgroundIsTheNearestOpaqueAncestor(t *testing.T) {
-	root := &view{id: 1, style: driver.ViewStyle{Background: driver.RGB(0x112233)}}
+	root := &view{id: 1, style: &driver.ViewStyle{Background: driver.RGB(0x112233)}}
 	clear := &view{id: 2, parent: root}
-	colored := &view{id: 3, parent: clear, style: driver.ViewStyle{Background: driver.RGB(0x445566)}}
+	colored := &view{id: 3, parent: clear, style: &driver.ViewStyle{Background: driver.RGB(0x445566)}}
 	if got := background(colored); got != driver.RGB(0x445566) {
 		t.Fatalf("background = %08x", got)
 	}
@@ -454,7 +454,7 @@ func TestMenuHelpers(t *testing.T) {
 }
 
 func TestEntryStyleCarriesTheTextStyle(t *testing.T) {
-	v := &view{id: 4, editorNum: 4, input: driver.InputConfig{Style: driver.TextStyle{
+	v := &view{id: 4, editorNum: 4, input: &driver.InputConfig{Style: driver.TextStyle{
 		Font:  driver.Font{Family: "Noto Sans", Size: 15, Weight: driver.FontWeightBold, Italic: true},
 		Color: driver.RGB(0x123456), Align: driver.TextAlignEnd, LetterSpacing: 2.5,
 	}, PlaceholderColor: driver.RGB(0xff0000), SelectionColor: driver.RGB(0x00ff00)}}
@@ -469,14 +469,14 @@ func TestEntryStyleCarriesTheTextStyle(t *testing.T) {
 
 // TestEntryStyleCarriesTheLineHeight checks that a text view and its placeholder take the line height and the font, and that a field's one line does not (#310).
 func TestEntryStyleCarriesTheLineHeight(t *testing.T) {
-	v := &view{id: 4, editorNum: 4, input: driver.InputConfig{Multiline: true, Style: driver.TextStyle{Font: driver.Font{Size: 15}, LineHeight: 25.5}}}
+	v := &view{id: 4, editorNum: 4, input: &driver.InputConfig{Multiline: true, Style: driver.TextStyle{Font: driver.Font{Size: 15}, LineHeight: 25.5}}}
 	css := entryStyle(v)
 	for _, want := range []string{"#nsgo-input-4-hint { padding", "#nsgo-input-4-hint { font-size: 15.000px", "#nsgo-input-4-hint { line-height: 25.500px; }"} {
 		if !strings.Contains(css, want) {
 			t.Errorf("CSS lacks %q:\n%s", want, css)
 		}
 	}
-	v.input.Multiline = false
+	v.inputConfig().Multiline = false
 	if css := entryStyle(v); strings.Contains(css, "line-height") {
 		t.Errorf("a field's CSS sets a line height:\n%s", css)
 	}
@@ -544,15 +544,15 @@ func TestAStatusReadsItsWholeText(t *testing.T) {
 	text := func(s string) *view { return &view{kind: driver.KindText, plain: s} }
 	changed := text("3")
 	hidden := text("hidden")
-	hidden.style.Hidden = true
-	status := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleStatus}, children: []*view{
+	hidden.ownStyle().Hidden = true
+	status := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleStatus}, children: []*view{
 		text("Saved"), {kind: driver.KindView, children: []*view{changed, text("files")}},
-		{kind: driver.KindImage, props: driver.ViewProps{Label: "done"}}, hidden,
+		{kind: driver.KindImage, props: &driver.ViewProps{Label: "done"}}, hidden,
 	}}
 	if got := statusText(status); got != "Saved 3 files done" {
 		t.Errorf("a status reads %q", got)
 	}
-	status.props.Label = "Saving"
+	status.ownProps().Label = "Saving"
 	if got := statusText(status); got != "Saving" {
 		t.Errorf("a labelled status reads %q", got)
 	}
@@ -835,7 +835,7 @@ func TestWindowResizeInputPrecedence(t *testing.T) {
 	scroll := &view{
 		id:    1,
 		kind:  driver.KindScroll,
-		style: visible,
+		style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 800, Height: 600}},
 		size:  driver.Size{Width: 800, Height: 2000},
 	}
@@ -843,14 +843,14 @@ func TestWindowResizeInputPrecedence(t *testing.T) {
 		id:     2,
 		kind:   driver.KindInput,
 		parent: scroll,
-		style:  visible,
+		style:  new(visible),
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 40}},
 	}
 	popover := &view{
 		id:     3,
 		kind:   driver.KindView,
 		parent: scroll,
-		style:  visible,
+		style:  new(visible),
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 100}, Size: driver.Size{Width: 200, Height: 100}},
 		events: 1<<driver.EventPressOutside | 1<<driver.EventTouch | 1<<driver.EventMouseDown,
 	}
@@ -1008,7 +1008,7 @@ func TestResizeEdgeCursorPrecedence(t *testing.T) {
 		id:     1,
 		widget: 101,
 		kind:   driver.KindView,
-		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorCrosshair},
+		style:  &driver.ViewStyle{Opacity: 1, Cursor: driver.CursorCrosshair},
 		frame:  driver.Bounds{Size: driver.Size{Width: 800, Height: 600}},
 	}
 	child := &view{
@@ -1016,7 +1016,7 @@ func TestResizeEdgeCursorPrecedence(t *testing.T) {
 		widget: 102,
 		kind:   driver.KindView,
 		parent: root,
-		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorPointer},
+		style:  &driver.ViewStyle{Opacity: 1, Cursor: driver.CursorPointer},
 		frame:  driver.Bounds{Origin: driver.Point{X: 400, Y: 0}, Size: driver.Size{Width: 400, Height: 300}},
 	}
 	text := &view{
@@ -1024,7 +1024,7 @@ func TestResizeEdgeCursorPrecedence(t *testing.T) {
 		widget: 103,
 		kind:   driver.KindText,
 		parent: root,
-		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorHelp},
+		style:  &driver.ViewStyle{Opacity: 1, Cursor: driver.CursorHelp},
 		frame:  driver.Bounds{Origin: driver.Point{X: 400, Y: 300}, Size: driver.Size{Width: 400, Height: 300}},
 		text:   &textLayout{text: "link", layout: 1},
 		spans:  []driver.TextSpan{{Start: 0, End: 4, Cursor: driver.CursorGrab}},
@@ -1154,8 +1154,8 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		id:     1,
 		widget: 101,
 		kind:   driver.KindView,
-		props:  driver.ViewProps{SelectionArea: true},
-		style:  driver.ViewStyle{Opacity: 1},
+		props:  &driver.ViewProps{SelectionArea: true},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
 	}
 	text := &view{
@@ -1164,7 +1164,7 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		kind:   driver.KindText,
 		parent: area,
 		events: 1 << driver.EventPress,
-		style:  driver.ViewStyle{Opacity: 1},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 300, Height: 30}},
 		text:   &textLayout{text: "plain link", layout: 1},
 		spans: []driver.TextSpan{
@@ -1177,7 +1177,7 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		widget: 103,
 		kind:   driver.KindView,
 		parent: text,
-		style:  driver.ViewStyle{Opacity: 1},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 5}, Size: driver.Size{Width: 20, Height: 20}},
 	}
 	text.children = []*view{attach}
@@ -1187,7 +1187,7 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		kind:   driver.KindView,
 		parent: area,
 		events: 1 << driver.EventPress,
-		style:  driver.ViewStyle{Opacity: 1},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 60}, Size: driver.Size{Width: 120, Height: 30}},
 	}
 	btnText := &view{
@@ -1195,8 +1195,8 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		widget: 105,
 		kind:   driver.KindText,
 		parent: button,
-		props:  driver.ViewProps{Selectable: driver.SelectableOn},
-		style:  driver.ViewStyle{Opacity: 1},
+		props:  &driver.ViewProps{Selectable: driver.SelectableOn},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Size: driver.Size{Width: 120, Height: 30}},
 		text:   &textLayout{text: "Copy", layout: 1},
 	}
@@ -1206,8 +1206,8 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		widget: 106,
 		kind:   driver.KindText,
 		parent: area,
-		props:  driver.ViewProps{Selectable: driver.SelectableOff},
-		style:  driver.ViewStyle{Opacity: 1},
+		props:  &driver.ViewProps{Selectable: driver.SelectableOff},
+		style:  &driver.ViewStyle{Opacity: 1},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 100}, Size: driver.Size{Width: 200, Height: 30}},
 		text:   &textLayout{text: "plain", layout: 1},
 	}
@@ -1251,14 +1251,14 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 	}
 
 	// 5. Explicit Cursor on the text itself wins over automatic I-beam.
-	text.style.Cursor = driver.CursorHelp
+	text.ownStyle().Cursor = driver.CursorHelp
 	w.setCursor(text)
 	w.lastPointer = driver.Point{X: 45, Y: 25}
 	w.updatePointerCursor()
 	if cursors[text.widget] != "help" || w.cursorText != nil {
 		t.Fatalf("explicit text cursor: text=%q cursorText=%v, want help", cursors[text.widget], w.cursorText)
 	}
-	text.style.Cursor = driver.CursorAuto
+	text.ownStyle().Cursor = driver.CursorAuto
 	w.setCursor(text)
 
 	// 6. Text inside a pressable button stays default arrow even with SelectableOn.
@@ -1351,8 +1351,8 @@ func TestTextPressUsesDrawnGlyphs(t *testing.T) {
 		id:      1,
 		kind:    driver.KindText,
 		events:  1<<driver.EventPress | 1<<driver.EventLongPress,
-		props:   driver.ViewProps{DelayLongPress: time.Millisecond},
-		style:   driver.ViewStyle{Opacity: 1},
+		props:   &driver.ViewProps{DelayLongPress: time.Millisecond},
+		style:   &driver.ViewStyle{Opacity: 1},
 		content: driver.Bounds{Origin: driver.Point{X: 20}, Size: driver.Size{Width: 300, Height: 20}},
 		frame:   driver.Bounds{Size: driver.Size{Width: 340, Height: 20}},
 		text:    &textLayout{text: content, layout: 1},
@@ -1474,10 +1474,10 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	scroll := &view{
 		id:     2,
-		style:  visible,
+		style:  new(visible),
 		kind:   driver.KindScroll,
 		parent: root,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
@@ -1487,7 +1487,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	}
 	child := &view{
 		id:     3,
-		style:  visible,
+		style:  new(visible),
 		kind:   driver.KindView,
 		parent: scroll,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 2000}},
@@ -1515,7 +1515,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	at := driver.Point{X: 100, Y: 200}
 
 	// 1. Touch down stopping a glide (and touchpad wheelMotion) presses nothing when it lifts.
-	m := scrollbar.Release(&scroll.scroll, scroll.frame.Size, scroll.size, driver.Point{Y: 100}, 1.2, 0, 1600, time.Now())
+	m := scrollbar.Release(scroll.scrollConfig(), scroll.frame.Size, scroll.size, driver.Point{Y: 100}, 1.2, 0, 1600, time.Now())
 	scroll.offset = driver.Point{Y: 100}
 	scroll.glide = &m
 	w.wheelMotion = &m
@@ -1630,7 +1630,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	}
 
 	// 6. NoScroll leaves touches alone.
-	scroll.scroll.Behavior.NoScroll = true
+	scroll.scrollConfig().Behavior.NoScroll = true
 	scroll.glide = &m
 	events = nil
 	w.pointerDown(at, 1, touchDevice, 0, 1)
@@ -1666,10 +1666,10 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	scroll := &view{
 		id:     2,
-		style:  visible,
+		style:  new(visible),
 		kind:   driver.KindScroll,
 		parent: root,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
@@ -1796,7 +1796,7 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 	}
 
 	// 5. Shift swaps axes so vertical touchpad flicks glide a horizontal scroll view.
-	scroll.scroll.Horizontal = true
+	scroll.scrollConfig().Horizontal = true
 	scroll.size = driver.Size{Width: 10000, Height: 400}
 	scroll.offset = driver.Point{}
 	w.shieldScrollEvent(gdkShift, at, 0, 16, true, true, false, 5000, now)
@@ -1825,10 +1825,10 @@ func TestShieldedTouchpadScrollOnWheelAndCleanup(t *testing.T) {
 	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	taker := &view{
 		id:     2,
-		style:  visible,
+		style:  new(visible),
 		kind:   driver.KindView,
 		parent: root,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
@@ -1886,16 +1886,16 @@ func TestShieldedTouchpadScrollOnWheelAndCleanup(t *testing.T) {
 
 func TestBackdropPath(t *testing.T) {
 	root := &view{id: 1, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 300}},
-		style: driver.ViewStyle{Opacity: 1}}
+		style: &driver.ViewStyle{Opacity: 1}}
 	scroll := &view{id: 2, parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 200, Height: 150}},
 		offset: driver.Point{X: 5.4, Y: 10.6}, // rounds to (5, 11) as allocateView does
-		style:  driver.ViewStyle{Opacity: 1}}
+		style:  &driver.ViewStyle{Opacity: 1}}
 	host := &view{id: 3, parent: scroll,
 		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 50}, Size: driver.Size{Width: 80, Height: 60}},
-		style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 2}}}
+		style: &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 2}}}
 	detached := &view{id: 4, frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}},
-		style: driver.ViewStyle{Opacity: 1}}
+		style: &driver.ViewStyle{Opacity: 1}}
 
 	if _, _, ok := backdropPath(nil, host); ok {
 		t.Error("backdropPath(nil, host) succeeded")
@@ -1930,7 +1930,7 @@ func TestBackdropPath(t *testing.T) {
 	// A layout scale animation starting from zero is clamped by layoutScale so picking can invert it, and the backdrop path still maps through it.
 	collapsed := &view{id: 6, parent: root,
 		frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}},
-		style: driver.ViewStyle{Opacity: 1}}
+		style: &driver.ViewStyle{Opacity: 1}}
 	collapsed.layout = &layoutAnim{fade: &driver.LayoutTransition{Property: driver.LayoutScale}, shownPart: 0}
 	if _, _, ok := backdropPath(root, collapsed); !ok {
 		t.Error("backdropPath through a collapsed layout scale failed")
@@ -2000,13 +2000,13 @@ func TestAccessibilityLevelAndSpinButton(t *testing.T) {
 	}
 
 	w := &window{}
-	v := &view{widget: 1, props: driver.ViewProps{Role: driver.RoleHeader, Level: 3}}
+	v := &view{widget: 1, props: &driver.ViewProps{Role: driver.RoleHeader, Level: 3}}
 	w.updateAccess(v)
-	v.props.Level = 2
+	v.ownProps().Level = 2
 	w.updateAccess(v)
-	v.props.Level = 2
+	v.ownProps().Level = 2
 	w.updateAccess(v)
-	v.props.Level = 0
+	v.ownProps().Level = 0
 	w.updateAccess(v)
 	want := []int32{3, 2, 0}
 	if len(ops) != len(want) {
@@ -2022,16 +2022,16 @@ func TestAccessibilityLevelAndSpinButton(t *testing.T) {
 func TestScrollZoomAndHitTesting(t *testing.T) {
 	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{ReduceMotion: true}}
 	child := &view{id: 2, kind: driver.KindView, frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 40, Height: 40}},
-		style: driver.ViewStyle{Opacity: 1}}
+		style: &driver.ViewStyle{Opacity: 1}}
 	scroll := &view{id: 1, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}},
-		size: driver.Size{Width: 200, Height: 200}, style: driver.ViewStyle{Opacity: 1}, children: []*view{child}}
+		size: driver.Size{Width: 200, Height: 200}, style: &driver.ViewStyle{Opacity: 1}, children: []*view{child}}
 	child.parent = scroll
 	w.views = []*view{nil, scroll, child}
 	w.root = 1
 
-	old := scroll.scroll
-	scroll.scroll = driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}
-	w.configureScrollZoom(scroll, &old)
+	old := scroll.scrollConfig()
+	scroll.scroll = &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}
+	w.configureScrollZoom(scroll, old)
 	if scroll.zoomScale() != 2 || scroll.zoomValue() != 2 {
 		t.Fatalf("initial zoom = %v / %v, want 2", scroll.zoomScale(), scroll.zoomValue())
 	}
@@ -2056,23 +2056,23 @@ func TestScrollZoomAndHitTesting(t *testing.T) {
 
 func TestCanvasRasterScaleFollowsStyleAndScrollZoom(t *testing.T) {
 	w := &window{env: driver.Environment{PixelRatio: 2}}
-	scroll := &view{kind: driver.KindScroll, scroll: driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}, zoom: 2}
-	holder := &view{kind: driver.KindView, parent: scroll, style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 1.5}}}
-	canvas := &view{kind: driver.KindCanvas, parent: holder, style: driver.ViewStyle{Opacity: 1}}
+	scroll := &view{kind: driver.KindScroll, scroll: &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}, zoom: 2}
+	holder := &view{kind: driver.KindView, parent: scroll, style: &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Scale: 1.5}}}
+	canvas := &view{kind: driver.KindCanvas, parent: holder, style: &driver.ViewStyle{Opacity: 1}}
 
 	// Scroll zoom 2x * style transform 1.5x = 3x * pixelRatio 2 = 6.
 	if got := w.canvasRasterScale(canvas, 100, 100); got != 6 {
 		t.Fatalf("combined canvasRasterScale = %v, want 6", got)
 	}
 	// Step rounding: style scale 2.2 rounds up to step 2.5 (no scroll zoom).
-	scroll.scroll = driver.ScrollConfig{}
+	scroll.scroll = &driver.ScrollConfig{}
 	scroll.zoom = 1
-	holder.style.Transform.Scale = 2.2
+	holder.ownStyle().Transform.Scale = 2.2
 	if got := w.canvasRasterScale(canvas, 100, 100); got != 5 {
 		t.Fatalf("stepped canvasRasterScale = %v, want 5", got)
 	}
 	// Cap at 4x (8 px/pt at ratio 2).
-	holder.style.Transform.Scale = 8
+	holder.ownStyle().Transform.Scale = 8
 	if got := w.canvasRasterScale(canvas, 100, 100); got != 8 {
 		t.Fatalf("capped canvasRasterScale = %v, want 8", got)
 	}
@@ -2088,10 +2088,10 @@ func TestPinnedMotionWinsOverTheMachines(t *testing.T) {
 		w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{ReduceMotion: true}, ticking: true,
 			envPin: func(env driver.Environment) driver.Environment { env.ReduceMotion = pinned; return env }}
 		scroll := &view{id: 1, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}},
-			size: driver.Size{Width: 400, Height: 400}, style: driver.ViewStyle{Opacity: 1}}
+			size: driver.Size{Width: 400, Height: 400}, style: &driver.ViewStyle{Opacity: 1}}
 		w.views = []*view{nil, scroll}
 		w.root = 1
-		scroll.scroll = driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 1}
+		scroll.scroll = &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 1}
 		w.zoomTo(scroll, &driver.ZoomRequest{Scale: 3}, true)
 		if animated := scroll.zooming != nil; animated == pinned {
 			t.Errorf("pinned ReduceMotion %v: animated zoom %v", pinned, animated)
@@ -2125,8 +2125,8 @@ func TestScrollByCarriesAGlide(t *testing.T) {
 				w.wheeled = scroll
 				w.wheelGlide(0, float32(c.velocity))
 			} else {
-				lo, hi := scrollbar.Limits(&scroll.scroll, scroll.frame.Size, scroll.size, false)
-				m := scrollbar.Release(&scroll.scroll, scroll.frame.Size, scroll.size, scroll.offset, float32(c.velocity), lo, hi, start)
+				lo, hi := scrollbar.Limits(scroll.scrollConfig(), scroll.frame.Size, scroll.size, false)
+				m := scrollbar.Release(scroll.scrollConfig(), scroll.frame.Size, scroll.size, scroll.offset, float32(c.velocity), lo, hi, start)
 				scroll.glide = &m
 			}
 			if scroll.glide == nil {
@@ -2238,7 +2238,7 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	w, outer := scrollByWindow(eng)
 	visible := driver.ViewStyle{Opacity: 1}
 	inner := &view{
-		id: 3, kind: driver.KindScroll, style: visible, parent: outer,
+		id: 3, kind: driver.KindScroll, style: new(visible), parent: outer,
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
 		size:  driver.Size{Width: 300, Height: 150},
 	}
@@ -2273,8 +2273,8 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	// is taken by inner and must stop outer's downward ease while leaving an
 	// orthogonal horizontal inner scroll untouched.
 	horiz := &view{
-		id: 4, kind: driver.KindScroll, style: visible, parent: inner,
-		scroll: driver.ScrollConfig{Horizontal: true},
+		id: 4, kind: driver.KindScroll, style: new(visible), parent: inner,
+		scroll: &driver.ScrollConfig{Horizontal: true},
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 200}},
 		size:   driver.Size{Width: 600, Height: 200},
 	}
@@ -2307,7 +2307,7 @@ func TestWheelStaysOnItsViewAsAnotherComesUnder(t *testing.T) {
 	w, page := scrollByWindow(eng)
 	at := driver.Point{X: 150, Y: 50}
 	block := &view{
-		id: 3, kind: driver.KindScroll, style: driver.ViewStyle{Opacity: 1}, parent: page,
+		id: 3, kind: driver.KindScroll, style: &driver.ViewStyle{Opacity: 1}, parent: page,
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
 		size:  driver.Size{Width: 300, Height: 400},
 	}
@@ -2348,9 +2348,9 @@ func TestWheelStaysOnItsViewAsAnotherComesUnder(t *testing.T) {
 // points of content.
 func scrollByWindow(eng *engine.Engine) (*window, *view) {
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	scroll := &view{
-		id: 2, kind: driver.KindScroll, style: visible, parent: root,
+		id: 2, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 6000},
 	}
@@ -2364,24 +2364,24 @@ func scrollByWindow(eng *engine.Engine) (*window, *view) {
 
 func TestOverlayPopupBlocksClickThroughAndFindsPopupInput(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
 	behindBtn := &view{
-		id: 2, kind: driver.KindView, parent: root, style: visible,
+		id: 2, kind: driver.KindView, parent: root, style: new(visible),
 		events: 1 << driver.EventPress,
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 200}},
 	}
 	popup := &view{
-		id: 3, kind: driver.KindView, parent: root, style: visible,
-		props:  driver.ViewProps{BeyondWindow: true},
+		id: 3, kind: driver.KindView, parent: root, style: new(visible),
+		props:  &driver.ViewProps{BeyondWindow: true},
 		events: 1 << driver.EventPressOutside,
 		frame:  driver.Bounds{Origin: driver.Point{X: 50, Y: 50}, Size: driver.Size{Width: 160, Height: 160}},
 	}
 	input := &view{
-		id: 4, kind: driver.KindInput, parent: popup, style: visible,
+		id: 4, kind: driver.KindInput, parent: popup, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 120, Height: 30}},
 	}
 	clearBtn := &view{
-		id: 5, kind: driver.KindView, parent: popup, style: visible,
+		id: 5, kind: driver.KindView, parent: popup, style: new(visible),
 		events: 1 << driver.EventPress,
 		frame:  driver.Bounds{Origin: driver.Point{X: 110, Y: 15}, Size: driver.Size{Width: 20, Height: 20}},
 	}
@@ -2482,30 +2482,30 @@ func TestPressOutsideGoesOnToViewUnderPointer(t *testing.T) {
 
 	visible := driver.ViewStyle{Opacity: 1}
 	root := &view{
-		id: 1, kind: driver.KindView, style: visible,
+		id: 1, kind: driver.KindView, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}},
 	}
 	target := &view{
-		id: 2, kind: driver.KindView, parent: root, style: visible,
+		id: 2, kind: driver.KindView, parent: root, style: new(visible),
 		events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventMouseDown | 1<<driver.EventContextMenu,
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 100, Height: 40}},
 	}
 	popup := &view{
-		id: 3, kind: driver.KindView, parent: root, style: visible,
+		id: 3, kind: driver.KindView, parent: root, style: new(visible),
 		events: 1 << driver.EventPressOutside,
 		frame:  driver.Bounds{Origin: driver.Point{X: 200, Y: 200}, Size: driver.Size{Width: 120, Height: 120}},
 	}
 	layer := &view{
-		id: 4, kind: driver.KindView, parent: root, style: driver.ViewStyle{Opacity: 1, Hidden: true},
+		id: 4, kind: driver.KindView, parent: root, style: &driver.ViewStyle{Opacity: 1, Hidden: true},
 		frame: driver.Bounds{Origin: driver.Point{X: 200, Y: 0}, Size: driver.Size{Width: 100, Height: 100}},
 	}
 	hiddenPopup := &view{
-		id: 5, kind: driver.KindView, parent: layer, style: visible,
+		id: 5, kind: driver.KindView, parent: layer, style: new(visible),
 		events: 1 << driver.EventPressOutside,
 		frame:  driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
 	}
 	deletedPopup := &view{
-		id: 6, kind: driver.KindView, parent: root, style: visible, deleted: true,
+		id: 6, kind: driver.KindView, parent: root, style: new(visible), deleted: true,
 		events: 1 << driver.EventPressOutside,
 		frame:  driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: driver.Size{Width: 100, Height: 100}},
 	}
@@ -2570,17 +2570,17 @@ func TestScrollbarDragSuppressesHoverAndMouseMove(t *testing.T) {
 
 	visible := driver.ViewStyle{Opacity: 1}
 	scroll := &view{
-		id: 1, kind: driver.KindScroll, style: visible,
+		id: 1, kind: driver.KindScroll, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 200}},
 		size:  driver.Size{Width: 300, Height: 1000},
 	}
 	row1 := &view{
-		id: 2, kind: driver.KindView, parent: scroll, style: visible,
+		id: 2, kind: driver.KindView, parent: scroll, style: new(visible),
 		events: 1<<driver.EventMouseEnter | 1<<driver.EventMouseLeave | 1<<driver.EventMouseMove,
 		frame:  driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 300, Height: 80}},
 	}
 	row2 := &view{
-		id: 3, kind: driver.KindView, parent: scroll, style: visible,
+		id: 3, kind: driver.KindView, parent: scroll, style: new(visible),
 		events: 1<<driver.EventMouseEnter | 1<<driver.EventMouseLeave | 1<<driver.EventMouseMove,
 		frame:  driver.Bounds{Origin: driver.Point{X: 0, Y: 80}, Size: driver.Size{Width: 300, Height: 80}},
 	}
@@ -2633,18 +2633,18 @@ func TestFrontmostSiblingAbsorbsMouseDownAndPress(t *testing.T) {
 
 	visible := driver.ViewStyle{Opacity: 1}
 	root := &view{
-		id: 1, kind: driver.KindView, style: visible,
+		id: 1, kind: driver.KindView, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}},
 	}
 	behindRow := &view{
-		id: 2, kind: driver.KindView, parent: root, style: visible,
+		id: 2, kind: driver.KindView, parent: root, style: new(visible),
 		events: 1<<driver.EventMouseDown | 1<<driver.EventPressDown | 1<<driver.EventPress | 1<<driver.EventContextMenu,
 		frame:  driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 400, Height: 100}},
 	}
 	// Custom scrollbar sibling (like base.Scrollbar) sits above the scroll content
 	// with EventTouch (Responder) and no EventMouseDown or EventPress.
 	customScrollbar := &view{
-		id: 3, kind: driver.KindView, parent: root, style: visible,
+		id: 3, kind: driver.KindView, parent: root, style: new(visible),
 		events: 1 << driver.EventTouch,
 		frame:  driver.Bounds{Origin: driver.Point{X: 384, Y: 0}, Size: driver.Size{Width: 16, Height: 400}},
 	}
@@ -2680,8 +2680,8 @@ func TestFrontmostSiblingAbsorbsMouseDownAndPress(t *testing.T) {
 
 func TestCaptureOverlaySkipsMutationsDuringBackdropAndTrayWalk(t *testing.T) {
 	root := &view{id: 1, kind: driver.KindView}
-	popupView := &view{id: 2, kind: driver.KindView, parent: root, widget: 0x100, props: driver.ViewProps{BeyondWindow: true}}
-	topmostView := &view{id: 3, kind: driver.KindView, parent: root, widget: 0x200, props: driver.ViewProps{Topmost: true}}
+	popupView := &view{id: 2, kind: driver.KindView, parent: root, widget: 0x100, props: &driver.ViewProps{BeyondWindow: true}}
+	topmostView := &view{id: 3, kind: driver.KindView, parent: root, widget: 0x200, props: &driver.ViewProps{Topmost: true}}
 	root.children = []*view{popupView, topmostView}
 
 	const sentinelNode = uintptr(0xdead)
@@ -2737,8 +2737,8 @@ func TestWheelTurnsSidewaysRow(t *testing.T) {
 	w, list := scrollByWindow(eng)
 	visible := driver.ViewStyle{Opacity: 1}
 	row := &view{
-		id: 3, kind: driver.KindScroll, style: visible, parent: list,
-		scroll: driver.ScrollConfig{Horizontal: true},
+		id: 3, kind: driver.KindScroll, style: new(visible), parent: list,
+		scroll: &driver.ScrollConfig{Horizontal: true},
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
 		size:   driver.Size{Width: 900, Height: 100},
 	}
@@ -2787,14 +2787,14 @@ func TestWheelLatchLifecycle(t *testing.T) {
 	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
 	t.Cleanup(eng.Close)
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 600, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 600, Height: 400}}}
 	left := &view{
-		id: 2, kind: driver.KindScroll, style: visible, parent: root,
+		id: 2, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 1200},
 	}
 	right := &view{
-		id: 3, kind: driver.KindScroll, style: visible, parent: root,
+		id: 3, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 1200},
 	}
@@ -2860,7 +2860,7 @@ func TestWheelLatchLifecycle(t *testing.T) {
 	// 4. An OnWheel child sliding under the pointer does not steal an active
 	// touchpad gesture on right, while Ctrl+wheel still reaches OnWheel.
 	onWheel := &view{
-		id: 4, kind: driver.KindView, style: visible, parent: right,
+		id: 4, kind: driver.KindView, style: new(visible), parent: right,
 		events: 1 << driver.EventWheel,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
 	}

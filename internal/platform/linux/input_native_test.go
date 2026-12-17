@@ -138,7 +138,7 @@ func TestTextViewTakesTheLineHeight(t *testing.T) {
 	}
 	w.onLoop(t, func() {
 		for _, v := range views {
-			if v.input.Placeholder != "" {
+			if v.inputConfig().Placeholder != "" {
 				var lo, nat, b1, b2 int32
 				measure(v.hint, 1, 300, &lo, &nat, &b1, &b2)
 				if nat != 26 {
@@ -424,7 +424,7 @@ func TestKeysComeUpWhereTheyWentDown(t *testing.T) {
 			t.Fatal("reading the keys held did not ask for every key")
 		}
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == "pad" {
+			if v != nil && v.viewProps().TestID == "pad" {
 				w.setControlFocus(v)
 			}
 		}

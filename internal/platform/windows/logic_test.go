@@ -208,7 +208,7 @@ func TestImageFitModes(t *testing.T) {
 	s := &imageSlot{src: driver.ImageSource{}, pic: &picture{width: 400, height: 200}}
 	r := rectF{5, 0, 105, 100}
 	fit := func(mode driver.ResizeMode, pos driver.ObjectPosition, s *imageSlot) rectF {
-		return w.fit(&view{image: driver.ImageConfig{ResizeMode: mode, Position: pos}}, s, r)
+		return w.fit(&view{image: &driver.ImageConfig{ResizeMode: mode, Position: pos}}, s, r)
 	}
 	if dst := fit(driver.Stretch, driver.ObjectPosition{}, s); dst != r {
 		t.Fatalf("stretch = %+v", dst)
@@ -279,7 +279,7 @@ func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != above {
 		t.Fatalf("hit = %p, want the later child %p", got, above)
 	}
-	above.style.Hidden = true
+	above.ownStyle().Hidden = true
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != below {
 		t.Fatalf("hidden child = %p, want %p", got, below)
 	}
@@ -298,9 +298,9 @@ func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
 
 func TestScrollsAtReturnsTheScrollViewsAroundAPoint(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
-	inner := &view{id: 3, kind: driver.KindScroll, style: visible, frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 50, Height: 50}}}
-	outer := &view{id: 2, kind: driver.KindScroll, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{inner}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{outer}}
+	inner := &view{id: 3, kind: driver.KindScroll, style: new(visible), frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 50, Height: 50}}}
+	outer := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{inner}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{outer}}
 	got := scrollsAt(root, driver.Point{X: 30, Y: 30}, nil)
 	if len(got) != 2 || got[0] != outer || got[1] != inner {
 		t.Fatalf("scrollsAt = %v", got)
@@ -317,17 +317,17 @@ func TestScrollsAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
 	area := driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}
 	at := driver.Point{X: 30, Y: 30}
-	scroll := &view{id: 2, kind: driver.KindScroll, style: visible, frame: area}
-	body := &view{id: 3, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
-	overlay := &view{id: 4, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: area, children: []*view{scroll, body, overlay}}
+	scroll := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: area}
+	body := &view{id: 3, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
+	overlay := &view{id: 4, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: area, children: []*view{scroll, body, overlay}}
 	if got := scrollsAt(root, at, nil); len(got) != 1 || got[0] != scroll {
 		t.Fatalf("scrollsAt through views that take no pointer = %v, want the scroll view", got)
 	}
 	// A view that takes the pointer keeps the wheel from what it covers.
-	overlay.props.PointerEvents = driver.PointerEventsAuto
+	overlay.ownProps().PointerEvents = driver.PointerEventsAuto
 	if got := scrollsAt(root, at, nil); len(got) != 0 {
 		t.Fatalf("scrollsAt under a view that takes the pointer = %v", got)
 	}
@@ -338,18 +338,18 @@ func TestScrollsAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 func TestBarAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
 	area := driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}
-	scroll := &view{id: 2, kind: driver.KindScroll, style: visible, frame: area,
+	scroll := &view{id: 2, kind: driver.KindScroll, style: new(visible), frame: area,
 		size: driver.Size{Width: 100, Height: 300}}
-	body := &view{id: 3, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
-	overlay := &view{id: 4, kind: driver.KindView, style: visible, frame: area,
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: area, children: []*view{scroll, body, overlay}}
+	body := &view{id: 3, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsNone}}
+	overlay := &view{id: 4, kind: driver.KindView, style: new(visible), frame: area,
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: area, children: []*view{scroll, body, overlay}}
 	at := driver.Point{X: 95, Y: 40}
 	if got, local := barAt(root, at); got != scroll || local != at {
 		t.Fatalf("barAt = %v at %v, want the scroll view at %v", got, local, at)
 	}
-	overlay.props.PointerEvents = driver.PointerEventsAuto
+	overlay.ownProps().PointerEvents = driver.PointerEventsAuto
 	if got, _ := barAt(root, at); got != nil {
 		t.Fatalf("barAt under a view that takes the pointer = %v", got)
 	}
@@ -361,9 +361,9 @@ func TestBarAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 // vertical wheel too.
 func TestWheelTurnsTheViewsAlongItsAxis(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
-	vertical := &view{id: 2, kind: driver.KindScroll, style: visible,
+	vertical := &view{id: 2, kind: driver.KindScroll, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, size: driver.Size{Width: 100, Height: 300}}
-	horizontal := &view{id: 3, kind: driver.KindScroll, style: visible, scroll: driver.ScrollConfig{Horizontal: true},
+	horizontal := &view{id: 3, kind: driver.KindScroll, style: new(visible), scroll: &driver.ScrollConfig{Horizontal: true},
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 80, Height: 80}},
 		size:  driver.Size{Width: 300, Height: 80}}
 	under := []*view{vertical, horizontal}
@@ -385,9 +385,9 @@ func TestWheelTurnsTheViewsAlongItsAxis(t *testing.T) {
 }
 
 func TestBackgroundIsTheNearestOpaqueAncestor(t *testing.T) {
-	root := &view{id: 1, style: driver.ViewStyle{Background: driver.RGB(0x112233)}}
+	root := &view{id: 1, style: &driver.ViewStyle{Background: driver.RGB(0x112233)}}
 	clear := &view{id: 2, parent: root}
-	colored := &view{id: 3, parent: clear, style: driver.ViewStyle{Background: driver.RGB(0x445566)}}
+	colored := &view{id: 3, parent: clear, style: &driver.ViewStyle{Background: driver.RGB(0x445566)}}
 	if got := background(colored); got != driver.RGB(0x445566) {
 		t.Fatalf("background = %08x", got)
 	}
@@ -1128,7 +1128,7 @@ func TestFocusFollowsModalsAndTab(t *testing.T) {
 	w := &window{root: 1}
 	visible := driver.ViewStyle{Opacity: 1}
 	mk := func(id driver.NodeID, kind driver.ViewKind, parent *view) *view {
-		v := &view{id: id, kind: kind, style: visible, parent: parent}
+		v := &view{id: id, kind: kind, style: new(visible), parent: parent}
 		if kind == driver.KindInput {
 			v.field = newTextInput(w, v)
 		}
@@ -1161,7 +1161,7 @@ func TestFocusFollowsModalsAndTab(t *testing.T) {
 	}
 	w.setFocus(nil)
 	w.restore = b.field
-	modal.style.Hidden = true
+	modal.ownStyle().Hidden = true
 	w.checkFocus()
 	if w.focus != b.field {
 		t.Fatal("the field did not get the focus back after the modal")
@@ -1172,7 +1172,7 @@ func TestTabFocusScope(t *testing.T) {
 	w := &window{root: 1}
 	visible := driver.ViewStyle{Opacity: 1}
 	mk := func(id driver.NodeID, kind driver.ViewKind, parent *view, scope bool) *view {
-		v := &view{id: id, kind: kind, style: visible, parent: parent, props: driver.ViewProps{FocusScope: scope}}
+		v := &view{id: id, kind: kind, style: new(visible), parent: parent, props: &driver.ViewProps{FocusScope: scope}}
 		if kind == driver.KindInput {
 			v.field = newTextInput(w, v)
 		}
@@ -1205,18 +1205,18 @@ func TestTabFocusScope(t *testing.T) {
 	}
 
 	// Empty FocusScope consumes Tab without escaping.
-	i1.props.Disabled, i2.props.Disabled = true, true
+	i1.viewProps().Disabled, i2.ownProps().Disabled = true, true
 	if !w.tab(false) || w.focus != i2.field {
 		t.Fatalf("empty FocusScope did not consume Tab (focus=%v)", w.focusedView())
 	}
-	i1.props.Disabled, i2.props.Disabled = false, false
+	i1.viewProps().Disabled, i2.ownProps().Disabled = false, false
 
 	// Hidden ancestor above inner scope falls back to root instead of trapping or using outer.
-	mid.style.Hidden = true
+	mid.ownStyle().Hidden = true
 	if !w.tab(false) || w.focus != hud.field {
 		t.Fatalf("hidden ancestor above inner scope focused %v, want hud", w.focusedView())
 	}
-	mid.style.Hidden = false
+	mid.ownStyle().Hidden = false
 
 	// Inside outer scope: wraps between o1, i1, i2, o2 without escaping to hud.
 	w.setFocus(o2.field)
@@ -1310,14 +1310,14 @@ func TestUIASiblingWalkReusesFlattenedOrder(t *testing.T) {
 		w.create(id, driver.KindView)
 		v := w.view(id)
 		if id == 1 {
-			v.props.Label = "List"
+			v.ownProps().Label = "List"
 			continue
 		}
 		p := w.view(2)
 		if id == 2 {
 			p = w.view(1) // A transparent wrapper around the rows.
 		} else {
-			v.props.Role = driver.RoleOption
+			v.ownProps().Role = driver.RoleOption
 		}
 		p.children = append(p.children, v)
 		v.parent = p
@@ -1681,14 +1681,14 @@ func TestFileFilterNamesTheTypes(t *testing.T) {
 func TestStatusAndSearchFieldElements(t *testing.T) {
 	e := &uiaElement{}
 	text := func(s string) *view {
-		return &view{kind: driver.KindText, plain: s, props: driver.ViewProps{Role: driver.RoleText}}
+		return &view{kind: driver.KindText, plain: s, props: &driver.ViewProps{Role: driver.RoleText}}
 	}
-	status := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleStatus, LiveRegion: driver.LiveRegionPolite},
+	status := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleStatus, LiveRegion: driver.LiveRegionPolite},
 		children: []*view{text("3"), text("files saved")}}
 	if s := e.spec(status); s.control != ctStatusBar || s.name != "3 files saved" || s.localizedType != "" || s.live != driver.LiveRegionPolite {
 		t.Errorf("a status is control %d named %q, type %q, live %d", s.control, s.name, s.localizedType, s.live)
 	}
-	search := &view{kind: driver.KindInput, props: driver.ViewProps{Role: driver.RoleSearchField, Label: "Find"}}
+	search := &view{kind: driver.KindInput, props: &driver.ViewProps{Role: driver.RoleSearchField, Label: "Find"}}
 	if s := e.spec(search); s.control != ctEdit || s.name != "Find" || s.localizedType != "search box" {
 		t.Errorf("a search field is control %d named %q, type %q", s.control, s.name, s.localizedType)
 	}
@@ -1697,7 +1697,7 @@ func TestStatusAndSearchFieldElements(t *testing.T) {
 	if s := chinese.spec(search); s.control != ctEdit || s.localizedType != "搜索框" {
 		t.Errorf("in Chinese, a search field is control %d, type %q", s.control, s.localizedType)
 	}
-	field := &view{kind: driver.KindInput, props: driver.ViewProps{Role: driver.RoleTextField, Label: "Name"}}
+	field := &view{kind: driver.KindInput, props: &driver.ViewProps{Role: driver.RoleTextField, Label: "Name"}}
 	if s := e.spec(field); s.control != ctEdit || s.localizedType != "" {
 		t.Errorf("a text field is control %d, type %q", s.control, s.localizedType)
 	}
@@ -1705,11 +1705,11 @@ func TestStatusAndSearchFieldElements(t *testing.T) {
 
 func TestMultiSelectableExposesSelectionProviderState(t *testing.T) {
 	e := &uiaElement{}
-	grid := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleGrid, MultiSelectable: true}}
+	grid := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleGrid, MultiSelectable: true}}
 	if s := e.spec(grid); !s.multiselectable || s.selectable {
 		t.Fatalf("multi-select grid spec = %+v, want provider without item pattern", s)
 	}
-	single := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleGrid}}
+	single := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleGrid}}
 	if s := e.spec(single); s.multiselectable {
 		t.Fatalf("single-select grid spec = %+v, want no selection provider", s)
 	}
@@ -1718,12 +1718,12 @@ func TestMultiSelectableExposesSelectionProviderState(t *testing.T) {
 func TestSelectionItemsKeepTheirPatternWhenUnselected(t *testing.T) {
 	e := &uiaElement{}
 	for _, selected := range []bool{false, true} {
-		row := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleRow, SelectionItem: true, Selected: selected}}
+		row := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleRow, SelectionItem: true, Selected: selected}}
 		if s := e.spec(row); !s.selectable || s.selected != selected {
 			t.Errorf("selection item selected=%v has selectable=%v selected=%v", selected, s.selectable, s.selected)
 		}
 	}
-	row := &view{kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleRow}}
+	row := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleRow}}
 	if s := e.spec(row); s.selectable {
 		t.Error("a row without selection support exposed SelectionItem")
 	}
@@ -1872,22 +1872,22 @@ func TestTextInkBoundsAndDamageExtent(t *testing.T) {
 	// measuring.visit still clips it against a clipping ancestor.
 	bounds := rectF{0, 0, 64, 22}
 	v := &view{kind: driver.KindText, frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 64, Height: 22}},
-		content: box, text: shadowed, style: driver.ViewStyle{Opacity: 1}}
-	ext := viewExtent(v, &v.style, bounds)
+		content: box, text: shadowed, style: &driver.ViewStyle{Opacity: 1}}
+	ext := viewExtent(v, v.viewStyle(), bounds)
 	if ext.right < sg.right+1 || ext.bottom < sg.bottom+1 {
 		t.Fatalf("unclipped viewExtent = %+v, want at least %+v", ext, sg)
 	}
-	v.style.Clip = true
-	clipExt := viewExtent(v, &v.style, bounds)
-	if clipExt != extent(&v.style, bounds) {
-		t.Fatalf("clipped viewExtent = %+v, want %+v", clipExt, extent(&v.style, bounds))
+	v.ownStyle().Clip = true
+	clipExt := viewExtent(v, v.viewStyle(), bounds)
+	if clipExt != extent(v.viewStyle(), bounds) {
+		t.Fatalf("clipped viewExtent = %+v, want %+v", clipExt, extent(v.viewStyle(), bounds))
 	}
 
 	// An ancestor with Clip intersects the text's measured damage area.
-	v.style.Clip = false
+	v.ownStyle().Clip = false
 	v.queued = true
 	parent := &view{kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 90, Height: 45}},
-		style: driver.ViewStyle{Opacity: 1, Clip: true}, children: []*view{v}}
+		style: &driver.ViewStyle{Opacity: 1, Clip: true}, children: []*view{v}}
 	v.parent = parent
 	w := &window{animator: driver.NewAnimator(nil)}
 	m := measuring{w: w}
@@ -1895,7 +1895,7 @@ func TestTextInkBoundsAndDamageExtent(t *testing.T) {
 	if v.area.right > 90 || v.area.bottom > 45 {
 		t.Fatalf("ancestor-clipped area = %+v, want within 90x45", v.area)
 	}
-	parent.style.Clip = false
+	parent.ownStyle().Clip = false
 	m.visit(parent, identity, 0, 0, rectF{0, 0, 200, 200}, true, false)
 	if v.area.right <= 20+64 || v.area.bottom <= 20+22 {
 		t.Fatalf("unclipped area = %+v, want past view box (84, 42)", v.area)
@@ -1924,11 +1924,11 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 
 	// Hit testing passes through views with zero opacity, the zero ViewStyle's.
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	scroll := &view{
 		id:     2,
 		kind:   driver.KindScroll,
-		style:  visible,
+		style:  new(visible),
 		parent: root,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
 		size:   driver.Size{Width: 300, Height: 2000},
@@ -1955,7 +1955,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	at := driver.Point{X: 100, Y: 200}
 
 	// 1. Touch down stopping a glide claims the touch until lift without starting a drag or emitting scroll end.
-	m := scrollbar.Release(&scroll.scroll, scroll.frame.Size, scroll.size, driver.Point{Y: 100}, 1.2, 0, 1600, time.Now())
+	m := scrollbar.Release(scroll.scrollConfig(), scroll.frame.Size, scroll.size, driver.Point{Y: 100}, 1.2, 0, 1600, time.Now())
 	scroll.offset = driver.Point{Y: 100}
 	scroll.glide = &m
 	events = nil
@@ -2059,7 +2059,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	}
 
 	// 6. NoScroll leaves touches alone even if a motion were present.
-	scroll.scroll.Behavior.NoScroll = true
+	scroll.scrollConfig().Behavior.NoScroll = true
 	scroll.glide = &m
 	if w.touchDown(6, at) {
 		t.Fatal("touchDown on NoScroll view returned true; want false")
@@ -2258,19 +2258,19 @@ func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}}
 	outerScroll := &view{
-		id: 2, kind: driver.KindScroll, parent: root, style: visible,
+		id: 2, kind: driver.KindScroll, parent: root, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}},
 		size:  driver.Size{Width: 300, Height: 1000},
 	}
 	wheelView := &view{
-		id: 3, kind: driver.KindView, parent: outerScroll, style: visible,
+		id: 3, kind: driver.KindView, parent: outerScroll, style: new(visible),
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 200, Height: 160}},
 		events: 1 << driver.EventWheel,
 	}
 	innerScroll := &view{
-		id: 4, kind: driver.KindScroll, parent: wheelView, style: visible,
+		id: 4, kind: driver.KindScroll, parent: wheelView, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 80, Height: 80}},
 		size:  driver.Size{Width: 80, Height: 400},
 	}
@@ -2367,20 +2367,20 @@ func TestPreciseScrollMovesNativeScrollViewsByExactPoints(t *testing.T) {
 	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
 	outerV := &view{
-		id: 2, kind: driver.KindScroll, parent: root, style: visible,
+		id: 2, kind: driver.KindScroll, parent: root, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}},
 		size:  driver.Size{Width: 400, Height: 1000},
 	}
 	innerV := &view{
-		id: 3, kind: driver.KindScroll, parent: outerV, style: visible,
+		id: 3, kind: driver.KindScroll, parent: outerV, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 150, Height: 100}},
 		size:  driver.Size{Width: 150, Height: 150}, // max scroll 50
 	}
 	innerH := &view{
-		id: 4, kind: driver.KindScroll, parent: outerV, style: visible,
-		scroll: driver.ScrollConfig{Horizontal: true},
+		id: 4, kind: driver.KindScroll, parent: outerV, style: new(visible),
+		scroll: &driver.ScrollConfig{Horizontal: true},
 		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 150}, Size: driver.Size{Width: 200, Height: 100}},
 		size:   driver.Size{Width: 600, Height: 100},
 	}
@@ -2438,12 +2438,12 @@ func TestPreciseScrollMovesNativeScrollViewsByExactPoints(t *testing.T) {
 }
 
 func TestAccessibilityLevelAndSpinButton(t *testing.T) {
-	heading := &view{id: 1, kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleHeader, Label: "Section", Level: 3}}
-	unlevelled := &view{id: 2, kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleHeader, Label: "Title"}}
-	deepHeading := &view{id: 3, kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleHeader, Label: "Deep", Level: 12}}
-	treeItem := &view{id: 4, kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleTreeItem, Label: "Child", Level: 2}}
-	plain := &view{id: 5, kind: driver.KindView, props: driver.ViewProps{Role: driver.RoleTreeItem, Label: "Plain"}}
-	spin := &view{id: 6, kind: driver.KindInput, field: &textInput{}, props: driver.ViewProps{Role: driver.RoleSpinButton, Label: "Count"}}
+	heading := &view{id: 1, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleHeader, Label: "Section", Level: 3}}
+	unlevelled := &view{id: 2, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleHeader, Label: "Title"}}
+	deepHeading := &view{id: 3, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleHeader, Label: "Deep", Level: 12}}
+	treeItem := &view{id: 4, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleTreeItem, Label: "Child", Level: 2}}
+	plain := &view{id: 5, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleTreeItem, Label: "Plain"}}
+	spin := &view{id: 6, kind: driver.KindInput, field: &textInput{}, props: &driver.ViewProps{Role: driver.RoleSpinButton, Label: "Count"}}
 	w := &window{views: []*view{nil, heading, unlevelled, deepHeading, treeItem, plain, spin}}
 
 	prop := func(id driver.NodeID, propID uintptr) variant {
@@ -2492,16 +2492,16 @@ func TestScrollZoomAndHitTesting(t *testing.T) {
 	t.Cleanup(eng.Close)
 	w := &window{engine: eng, animator: driver.NewAnimator(nil), env: driver.Environment{ReduceMotion: true}}
 	child := &view{id: 2, kind: driver.KindView, frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 40, Height: 40}},
-		style: driver.ViewStyle{Opacity: 1}}
+		style: &driver.ViewStyle{Opacity: 1}}
 	scroll := &view{id: 1, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}},
-		size: driver.Size{Width: 200, Height: 200}, style: driver.ViewStyle{Opacity: 1}, children: []*view{child}}
+		size: driver.Size{Width: 200, Height: 200}, style: &driver.ViewStyle{Opacity: 1}, children: []*view{child}}
 	child.parent = scroll
 	w.views = []*view{nil, scroll, child}
 	w.root = 1
 
-	old := scroll.scroll
-	scroll.scroll = driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}
-	w.configureScrollZoom(scroll, &old)
+	old := scroll.scrollConfig()
+	scroll.scroll = &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 2}
+	w.configureScrollZoom(scroll, old)
 	if scroll.zoomScale() != 2 || scroll.zoomValue() != 2 {
 		t.Fatalf("initial zoom = %v / %v, want 2", scroll.zoomScale(), scroll.zoomValue())
 	}
@@ -2558,10 +2558,10 @@ func TestPinnedMotionWinsOverTheMachines(t *testing.T) {
 		w := &window{engine: eng, animator: driver.NewAnimator(nil), env: driver.Environment{ReduceMotion: true}, ticking: true,
 			envPin: func(env driver.Environment) driver.Environment { env.ReduceMotion = pinned; return env }}
 		scroll := &view{id: 1, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}},
-			size: driver.Size{Width: 400, Height: 400}, style: driver.ViewStyle{Opacity: 1}}
+			size: driver.Size{Width: 400, Height: 400}, style: &driver.ViewStyle{Opacity: 1}}
 		w.views = []*view{nil, scroll}
 		w.root = 1
-		scroll.scroll = driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 1}
+		scroll.scroll = &driver.ScrollConfig{MinZoomScale: 0.5, MaxZoomScale: 4, ZoomScale: 1}
 		w.zoomTo(scroll, &driver.ZoomRequest{Scale: 3}, true)
 		if animated := scroll.zooming != nil; animated == pinned {
 			t.Errorf("pinned ReduceMotion %v: animated zoom %v", pinned, animated)
@@ -2585,37 +2585,37 @@ func TestVideoAlphaRefusedNamesCodec(t *testing.T) {
 // cover the point.
 func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible,
+	root := &view{id: 1, kind: driver.KindView, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 640}}}
-	titleBar := &view{id: 2, kind: driver.KindView, parent: root, style: visible,
+	titleBar := &view{id: 2, kind: driver.KindView, parent: root, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 40}},
-		props: driver.ViewProps{WindowDrag: driver.WindowDragOn}}
-	controls := &view{id: 3, kind: driver.KindView, parent: titleBar, style: visible,
+		props: &driver.ViewProps{WindowDrag: driver.WindowDragOn}}
+	controls := &view{id: 3, kind: driver.KindView, parent: titleBar, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 6, Y: 6}, Size: driver.Size{Width: 66, Height: 28}},
-		props: driver.ViewProps{WindowDrag: driver.WindowDragOff}}
-	button := &view{id: 4, kind: driver.KindView, parent: titleBar, style: visible,
+		props: &driver.ViewProps{WindowDrag: driver.WindowDragOff}}
+	button := &view{id: 4, kind: driver.KindView, parent: titleBar, style: new(visible),
 		frame:  driver.Bounds{Origin: driver.Point{X: 80, Y: 6}, Size: driver.Size{Width: 32, Height: 28}},
 		events: 1 << driver.EventPress}
-	title := &view{id: 5, kind: driver.KindText, parent: titleBar, style: visible,
+	title := &view{id: 5, kind: driver.KindText, parent: titleBar, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 140, Y: 12}, Size: driver.Size{Width: 120, Height: 16}}}
 	titleBar.children = []*view{controls, button, title}
 
 	// Sibling body below the title bar whose descendant carries a Transform,
 	// setting transformedKids so ReachView searches its children for any point.
-	body := &view{id: 6, kind: driver.KindView, parent: root, style: visible,
+	body := &view{id: 6, kind: driver.KindView, parent: root, style: new(visible),
 		frame:           driver.Bounds{Origin: driver.Point{X: 0, Y: 40}, Size: driver.Size{Width: 1000, Height: 600}},
 		transformedKids: true}
 	toolbar := &view{id: 7, kind: driver.KindView, parent: body,
-		style: driver.ViewStyle{Opacity: 0, Transform: driver.Transform{TranslateY: 6}},
+		style: &driver.ViewStyle{Opacity: 0, Transform: driver.Transform{TranslateY: 6}},
 		frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 540}, Size: driver.Size{Width: 400, Height: 44}}}
 	body.children = []*view{toolbar}
 
 	// Pass-through box-none and fully transparent siblings covering the window.
-	boxNone := &view{id: 8, kind: driver.KindView, parent: root, style: visible,
+	boxNone := &view{id: 8, kind: driver.KindView, parent: root, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 640}},
-		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+		props: &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
 	invisible := &view{id: 9, kind: driver.KindView, parent: root,
-		style: driver.ViewStyle{Opacity: 0},
+		style: &driver.ViewStyle{Opacity: 0},
 		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 40}}}
 
 	root.children = []*view{titleBar, body, boxNone, invisible}
@@ -2640,7 +2640,7 @@ func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
 	// A transformed interactive child that actually lands over the title bar
 	// takes the pointer ahead of the title bar.
 	floating := &view{id: 10, kind: driver.KindView, parent: body,
-		style:  driver.ViewStyle{Opacity: 1, Transform: driver.Transform{TranslateY: -40}},
+		style:  &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{TranslateY: -40}},
 		frame:  driver.Bounds{Origin: driver.Point{X: 350, Y: 10}, Size: driver.Size{Width: 100, Height: 30}},
 		events: 1 << driver.EventPress}
 	body.children = append(body.children, floating)
@@ -2670,8 +2670,8 @@ func TestScrollByCarriesAGlide(t *testing.T) {
 			w, scroll := scrollByWindow(eng)
 			scroll.offset.Y = c.offset
 			start := time.Now()
-			lo, hi := scrollbar.Limits(&scroll.scroll, scroll.frame.Size, scroll.size, false)
-			m := scrollbar.Release(&scroll.scroll, scroll.frame.Size, scroll.size, scroll.offset, float32(c.velocity), lo, hi, start)
+			lo, hi := scrollbar.Limits(scroll.scrollConfig(), scroll.frame.Size, scroll.size, false)
+			m := scrollbar.Release(scroll.scrollConfig(), scroll.frame.Size, scroll.size, scroll.offset, float32(c.velocity), lo, hi, start)
 			scroll.glide = &m
 			end := start.Add(10 * time.Second)
 			want := c.want
@@ -2729,9 +2729,9 @@ func TestScrollByCarriesAFingerDrag(t *testing.T) {
 // points of content.
 func scrollByWindow(eng *engine.Engine) (*window, *view) {
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	scroll := &view{
-		id: 2, kind: driver.KindScroll, style: visible, parent: root,
+		id: 2, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 6000},
 	}
@@ -2749,12 +2749,12 @@ func TestFilteredViewsSkipOutsidePartialAreas(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 60}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	shadowed := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 10}, Size: driver.Size{Width: 40, Height: 20}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity: 1,
 			Effects: &driver.Effects{Filters: []driver.Filter{
 				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
@@ -2766,7 +2766,7 @@ func TestFilteredViewsSkipOutsidePartialAreas(t *testing.T) {
 	shadowChild := &view{
 		id: 3, kind: driver.KindCanvas, parent: shadowed,
 		frame: driver.Bounds{Origin: driver.Point{X: 4, Y: 4}, Size: driver.Size{Width: 16, Height: 12}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	shadowed.children = []*view{shadowChild}
 
@@ -2774,7 +2774,7 @@ func TestFilteredViewsSkipOutsidePartialAreas(t *testing.T) {
 	edgeShadow := &view{
 		id: 4, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: -12, Y: 10}, Size: driver.Size{Width: 8, Height: 16}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity: 1,
 			Effects: &driver.Effects{Filters: []driver.Filter{
 				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
@@ -2788,14 +2788,14 @@ func TestFilteredViewsSkipOutsidePartialAreas(t *testing.T) {
 	icon := &view{
 		id: 5, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 360, Y: 12}, Size: driver.Size{Width: 16, Height: 16}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 
 	// View with a 3D perspective transform must still report unknown bounds.
 	turned := &view{
 		id: 6, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 200, Y: 10}, Size: driver.Size{Width: 20, Height: 20}},
-		style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Perspective: 200, RotateY: 30}},
+		style: &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Perspective: 200, RotateY: 30}},
 	}
 
 	root.children = []*view{shadowed, edgeShadow, icon}
@@ -2919,27 +2919,27 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: 800, Height: 300}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	card1 := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+		style: &driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
 	}
 	child1 := &view{
 		id: 3, kind: driver.KindView, parent: card1,
 		frame: driver.Bounds{Origin: driver.Point{X: 30, Y: 30}, Size: driver.Size{Width: 40, Height: 20}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc)},
 	}
 	card2 := &view{
 		id: 4, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 460, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+		style: &driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
 	}
 	blurCard := &view{
 		id: 5, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 200}, Size: driver.Size{Width: 160, Height: 60}},
-		style: driver.ViewStyle{
+		style: &driver.ViewStyle{
 			Opacity:    1,
 			Background: driver.RGBA(0xffffff, 0.25),
 			Effects: &driver.Effects{
@@ -2950,7 +2950,7 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	blurChild := &view{
 		id: 6, kind: driver.KindView, parent: blurCard,
 		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 24, Height: 16}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	card1.children = []*view{child1}
 	blurCard.children = []*view{blurChild}
@@ -3022,7 +3022,7 @@ func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
 	}
 
 	// Hiding card2 removes it from w.damage.backdrops.
-	card2.style.Hidden = true
+	card2.ownStyle().Hidden = true
 	w.redrawView(card2)
 	_, _, _, _ = w.frameDamage(client, false)
 	if _, ok := w.damage.backdrops[card2]; ok {
@@ -3035,12 +3035,12 @@ func TestDamageInvalidateForcesTwoWholeFrames(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 300}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x181825)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x181825)},
 	}
 	child := &view{
 		id: 2, kind: driver.KindView, parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 80, Height: 30}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x161622)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x161622)},
 	}
 	root.children = []*view{child}
 	w := &window{

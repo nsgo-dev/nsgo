@@ -1863,7 +1863,7 @@ func TestLaterViewsCoverHostedNatives(t *testing.T) {
 	w.onLoop(t, func() {
 		picked = gtkWidgetPick(w.surface, 105, 60, gtkPickDefault)
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == "cover" {
+			if v != nil && v.viewProps().TestID == "cover" {
 				cover = v.widget
 			}
 		}
@@ -2231,8 +2231,8 @@ func TestHoverFollowsThePointer(t *testing.T) {
 	background := func() (c driver.Color) {
 		w.onLoop(t, func() {
 			for _, v := range w.views {
-				if v != nil && v.props.TestID == "target" {
-					c = v.style.Background
+				if v != nil && v.viewProps().TestID == "target" {
+					c = v.viewStyle().Background
 				}
 			}
 		})

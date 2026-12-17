@@ -10,10 +10,10 @@ import (
 )
 
 func TestPointerHitsFollowCurrentTransforms(t *testing.T) {
-	root := &view{style: driver.DefaultViewStyle, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
-	parent := &view{parent: root, style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Rotate: 90, Scale: 2}},
+	root := &view{style: new(driver.DefaultViewStyle), frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
+	parent := &view{parent: root, style: &driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Rotate: 90, Scale: 2}},
 		frame: driver.Bounds{Origin: driver.Point{X: 100, Y: 100}, Size: driver.Size{Width: 40, Height: 40}}}
-	child := &view{id: 3, parent: parent, style: driver.DefaultViewStyle,
+	child := &view{id: 3, parent: parent, style: new(driver.DefaultViewStyle),
 		frame: driver.Bounds{Origin: driver.Point{X: 5, Y: 5}, Size: driver.Size{Width: 20, Height: 20}}}
 	root.children, parent.children = []*view{parent}, []*view{child}
 	// The core flags the views whose children may be drawn transformed.
@@ -42,11 +42,11 @@ func TestPointerHitsFollowCurrentTransforms(t *testing.T) {
 		t.Error("child outside its unflagged parent takes pointer")
 	}
 	parent.transformedKids = true
-	parent.props.PointerEvents = driver.PointerEventsBoxNone
+	parent.ownProps().PointerEvents = driver.PointerEventsBoxNone
 	if got := hit(root, at, match); got != child {
 		t.Error("box-none parent hides transformed child")
 	}
-	parent.props.PointerEvents = driver.PointerEventsBoxOnly
+	parent.ownProps().PointerEvents = driver.PointerEventsBoxOnly
 	if got := hit(root, at, match); got != nil {
 		t.Error("box-only parent exposes child")
 	}

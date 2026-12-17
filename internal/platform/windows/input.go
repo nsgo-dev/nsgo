@@ -1160,11 +1160,11 @@ func (w *window) tab(back bool) bool {
 	if cur := w.focusedView(); cur != nil && !cur.deleted && isAncestor(modalScope, cur) {
 		var found *view
 		for p := cur; p != nil; p = p.parent {
-			if p.deleted || p.style.Hidden {
+			if p.deleted || p.viewStyle().Hidden {
 				found = nil
 				break
 			}
-			if found == nil && p.props.FocusScope {
+			if found == nil && p.viewProps().FocusScope {
 				found = p
 			}
 			if p == modalScope {
@@ -1178,7 +1178,7 @@ func (w *window) tab(back bool) bool {
 	var stops []*view
 	var collect func(v *view)
 	collect = func(v *view) {
-		if v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
+		if v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
 		if w.focusableIn(v, modalScope) {
@@ -1221,7 +1221,7 @@ func (w *window) focusScope() *view {
 	scope := root
 	var find func(v *view)
 	find = func(v *view) {
-		if v.style.Hidden || v.style.Opacity <= 0 {
+		if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
 			return
 		}
 		if v.kind == driver.KindModal {
@@ -1239,7 +1239,7 @@ func (w *window) focusScope() *view {
 // hidden.
 func (w *window) shown(v *view) bool {
 	for ; v != nil; v = v.parent {
-		if v.style.Hidden {
+		if v.viewStyle().Hidden {
 			return false
 		}
 		if v.id == w.root && v == w.view(w.root) {
@@ -1286,7 +1286,7 @@ func (w *window) revealView(v *view) {
 	for p := v.parent; p != nil; p = p.parent {
 		if p.kind == driver.KindScroll {
 			off := p.offset
-			if p.scroll.Horizontal {
+			if p.scrollConfig().Horizontal {
 				off.X = revealAxis(off.X, p.frame.Size.Width, b.Origin.X, b.Size.Width)
 			} else {
 				off.Y = revealAxis(off.Y, p.frame.Size.Height, b.Origin.Y, b.Size.Height)

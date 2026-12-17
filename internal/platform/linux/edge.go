@@ -9,8 +9,8 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 // the background it scrolls over instead of blurring: toward a soft
 // edge's side, and evenly under a hard edge's bars, with the hairline.
 func snapshotEdges(v *view, snap uintptr) {
-	for side := range v.scroll.Edges {
-		e := &v.scroll.Edges[side]
+	for side := range v.scrollConfig().Edges {
+		e := &v.scrollConfig().Edges[side]
 		band := e.Band()
 		if band <= 0 {
 			continue

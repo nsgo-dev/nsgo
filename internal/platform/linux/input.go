@@ -135,7 +135,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		// focus an enabled KindInput inside the popup itself on primary click,
 		// and never let a native widget behind the popup in w.surface swallow
 		// the popup's press.
-		if target := popupInputTarget(p.v, at); target != nil && button == 1 && !target.input.Disabled {
+		if target := popupInputTarget(p.v, at); target != nil && button == 1 && !target.inputConfig().Disabled {
 			w.lastPointer = at
 			w.engine.InputModality(driver.ModalityPointer)
 			w.pressOutside(at)
@@ -303,7 +303,7 @@ func (w *window) keepsFocusOnPress(at driver.Point) bool {
 		return v.kind == driver.KindInput || v.kind == driver.KindWeb ||
 			m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
 	})
-	return v != nil && v.props.NoFocus
+	return v != nil && v.viewProps().NoFocus
 }
 
 // pressEdge reports kind, a press going down or up at at, to the innermost
@@ -559,7 +559,7 @@ func (w *window) startLongPress(at driver.Point) {
 		return
 	}
 	delay := longPressDelay
-	if d := v.props.DelayLongPress; d > 0 {
+	if d := v.viewProps().DelayLongPress; d > 0 {
 		delay = d
 	}
 	seq, ev := w.longPress, w.down
@@ -1006,7 +1006,7 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 		w.dragOut.from = v // the surface's drag source takes it past GTK's drag threshold
 		return
 	}
-	w.panning = &pan{v: v, start: p, pointer: pointer, last: p, lastTime: time.Now(), activation: v.props.PanActivation}
+	w.panning = &pan{v: v, start: p, pointer: pointer, last: p, lastTime: time.Now(), activation: v.viewProps().PanActivation}
 }
 
 // reportGesture moves the animated values bound to a pan, pinch or
@@ -1260,8 +1260,8 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 	if root == nil || button != 1 {
 		return false
 	}
-	drag := viewAt(root, at, func(v *view) bool { return v.props.WindowDrag != driver.WindowDragInherit })
-	if drag == nil || drag.props.WindowDrag != driver.WindowDragOn {
+	drag := viewAt(root, at, func(v *view) bool { return v.viewProps().WindowDrag != driver.WindowDragInherit })
+	if drag == nil || drag.viewProps().WindowDrag != driver.WindowDragOn {
 		return false
 	}
 	if control := viewAt(root, at, func(v *view) bool {
@@ -1662,7 +1662,7 @@ func (w *window) shortcut(keyval, state uint32, repeat bool) bool {
 	if editing {
 		focus = driver.KeyUseText
 	} else if v := w.controlFocus; v != nil && !v.deleted {
-		focus = driver.FocusKeyUse(v.kind, v.props.Role, v.events.Pressable())
+		focus = driver.FocusKeyUse(v.kind, v.viewProps().Role, v.events.Pressable())
 	}
 	if id, consumed := w.keyMatcher.Match(names, focus, repeat, time.Now()); consumed {
 		if id != 0 {

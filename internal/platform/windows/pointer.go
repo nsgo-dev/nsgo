@@ -41,7 +41,7 @@ const (
 // pick returns the innermost view at p, in the coordinates of v's
 // parent's content, drawn on top there; nil when p is outside v.
 func pick(v *view, p driver.Point) *view {
-	if v.style.Hidden || v.style.Opacity <= 0 {
+	if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
 		return nil
 	}
 	self, children := v.reach(p)
@@ -406,10 +406,10 @@ func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, 
 				}
 			}
 		}
-		if v.style.CursorImage != nil {
-			return v.style.Cursor, v.style.CursorImage, true
+		if v.viewStyle().CursorImage != nil {
+			return v.viewStyle().Cursor, v.viewStyle().CursorImage, true
 		}
-		if c := v.style.Cursor; c != driver.CursorAuto {
+		if c := v.viewStyle().Cursor; c != driver.CursorAuto {
 			return c, nil, true
 		}
 		presses := v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) || v.events.Has(driver.EventPressDown)

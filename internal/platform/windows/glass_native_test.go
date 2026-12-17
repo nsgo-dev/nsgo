@@ -85,7 +85,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 				root := &view{
 					id: 1, kind: driver.KindView,
 					frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-					style: driver.ViewStyle{Opacity: 1},
+					style: &driver.ViewStyle{Opacity: 1},
 				}
 				card := &view{
 					id: 3, kind: driver.KindView,
@@ -93,7 +93,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 						Origin: driver.Point{X: driver.Points(cardX), Y: 0},
 						Size:   driver.Size{Width: 200, Height: 160},
 					},
-					style: driver.ViewStyle{
+					style: &driver.ViewStyle{
 						Opacity:      1,
 						Clip:         true,
 						CornerRadius: 16,
@@ -104,7 +104,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 				glass := &view{
 					id: 4, kind: driver.KindView, parent: card,
 					frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 160}},
-					style: driver.ViewStyle{
+					style: &driver.ViewStyle{
 						Opacity:      1,
 						Glass:        driver.GlassRegular,
 						CornerRadius: 16,
@@ -116,7 +116,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 					header := &view{
 						id: 5, kind: driver.KindView, parent: root,
 						frame: driver.Bounds{Size: driver.Size{Width: width, Height: 40}},
-						style: driver.ViewStyle{Opacity: 1, Background: headerColor},
+						style: &driver.ViewStyle{Opacity: 1, Background: headerColor},
 					}
 					root.children = append(root.children, header)
 					views = append(views, header)
@@ -128,7 +128,7 @@ func TestGlassClippedNotGray(t *testing.T) {
 							Origin: driver.Point{X: 20, Y: 40},
 							Size:   driver.Size{Width: 260, Height: 200},
 						},
-						style:  driver.ViewStyle{Opacity: 1},
+						style:  &driver.ViewStyle{Opacity: 1},
 						offset: driver.Point{Y: driver.Points(scrollY)},
 					}
 					card.parent = scroll
@@ -276,29 +276,29 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 	root := &view{
 		id: 1, kind: driver.KindView,
 		frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
-		style: driver.ViewStyle{Opacity: 1},
+		style: &driver.ViewStyle{Opacity: 1},
 	}
 	scroll := &view{
 		id: 2, kind: driver.KindScroll, parent: root,
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 40}, Size: driver.Size{Width: 260, Height: 200}},
-		style:  driver.ViewStyle{Opacity: 1},
+		style:  &driver.ViewStyle{Opacity: 1},
 		offset: driver.Point{Y: 150},
 	}
 	card := &view{
 		id: 3, kind: driver.KindView, parent: scroll,
 		frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 160}},
-		style: driver.ViewStyle{Opacity: 1, Clip: true, CornerRadius: 16, Background: driver.RGB(0xf05010)},
+		style: &driver.ViewStyle{Opacity: 1, Clip: true, CornerRadius: 16, Background: driver.RGB(0xf05010)},
 	}
 	glass := &view{
 		id: 4, kind: driver.KindView, parent: card,
 		frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 160}},
-		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, CornerRadius: 16},
+		style: &driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, CornerRadius: 16},
 	}
 	defer func() { glass.glass.release() }()
 	dot := &view{
 		id: 5, kind: driver.KindView, parent: glass,
 		frame: driver.Bounds{Origin: driver.Point{X: 80, Y: 152}, Size: driver.Size{Width: 24, Height: 6}},
-		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc)},
+		style: &driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc)},
 	}
 	glass.children = []*view{dot}
 	card.children = []*view{glass}
@@ -338,13 +338,13 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 	if glass.glass == nil {
 		t.Skip("Direct3D Liquid Glass shaders unavailable")
 	}
-	dot.style.Background = driver.RGB(0x22aa66)
+	dot.ownStyle().Background = driver.RGB(0x22aa66)
 	w.redrawView(dot)
 	_, _, _, _ = w.frameDamage(client, false)
 	render(buffers[1], nil)
 
 	// Frame 2: partial redraw of dot inside scroll-clipped glass.
-	dot.style.Background = driver.RGB(0x8833cc)
+	dot.ownStyle().Background = driver.RGB(0x8833cc)
 	w.redrawView(dot)
 	_, drawn, changedAll, drawAll := w.frameDamage(client, false)
 	if changedAll || drawAll {

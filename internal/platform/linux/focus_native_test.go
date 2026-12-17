@@ -93,7 +93,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	var button *view
 	w.onLoop(t, func() {
 		button = w.focusedView()
-		if button == nil || button.props.TestID != "button" || gtkWindowGetFocus(w.toplevel()) != button.widget {
+		if button == nil || button.viewProps().TestID != "button" || gtkWindowGetFocus(w.toplevel()) != button.widget {
 			t.Error("Ref.Focus did not grab the button's GTK widget")
 		}
 		// A click on empty space or on a view that is no stop leaves a focused control focused, in GTK too, and Return still presses it.
@@ -127,8 +127,8 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	})
 	waitForTitle(t, w, title+"|button|3")
 	w.onLoop(t, func() {
-		if button.style.Background != driver.RGB(0x123456) {
-			t.Errorf("focus-visible background = %#x", button.style.Background)
+		if button.viewStyle().Background != driver.RGB(0x123456) {
+			t.Errorf("focus-visible background = %#x", button.viewStyle().Background)
 		}
 	})
 	key("mod+p")
@@ -139,17 +139,17 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	waitForTitle(t, w, title+"|explicit|3")
 	w.onLoop(t, func() {
 		v := w.focusedView()
-		if v == nil || v.props.TestID != "explicit" || gtkWindowGetFocus(w.toplevel()) != v.widget {
+		if v == nil || v.viewProps().TestID != "explicit" || gtkWindowGetFocus(w.toplevel()) != v.widget {
 			t.Error("Ref.Focus did not focus the explicit stop")
 		}
-		if !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "field" {
+		if !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "field" {
 			t.Error("Tab did not wrap to the input")
 		}
 		if !w.tab(true) || w.focusedView() != v {
 			t.Error("Shift+Tab did not return to the explicit stop")
 		}
 		// A click outside a focused field still blurs it.
-		if !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "field" {
+		if !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "field" {
 			t.Error("Tab did not focus the input")
 			return
 		}
@@ -195,7 +195,7 @@ func TestEmbeddedClickKeepsControlFocus(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); button == nil; time.Sleep(10 * time.Millisecond) {
 		host.onLoop(t, func() {
 			for _, v := range embedded.w.views {
-				if v != nil && v.props.TestID == "button" && v.widget != 0 {
+				if v != nil && v.viewProps().TestID == "button" && v.widget != 0 {
 					button = v
 				}
 			}
@@ -335,7 +335,7 @@ func (w *window) focusedID(t *testing.T) string {
 		if v == nil {
 			return
 		}
-		id = v.props.TestID
+		id = v.viewProps().TestID
 		// A field's focus is on the text widget inside its editor.
 		for f := gtkWindowGetFocus(w.toplevel()); f != v.widget; f = gtkWidgetGetParent(f) {
 			if f == 0 {
@@ -353,7 +353,7 @@ func (w *window) coveredIDs(t *testing.T) []string {
 	var ids []string
 	w.onLoop(t, func() {
 		for _, v := range w.covered {
-			ids = append(ids, v.props.TestID)
+			ids = append(ids, v.viewProps().TestID)
 		}
 	})
 	return ids
@@ -551,7 +551,7 @@ func TestTabTraversesCanvasParts(t *testing.T) {
 					t.Errorf("GTK focus is not on %q", got)
 				}
 			} else if v := w.focusedView(); v != nil {
-				got = v.props.TestID
+				got = v.viewProps().TestID
 			}
 			if got != want {
 				t.Errorf("Tab backwards=%t focused %q, want %q", back, got, want)
@@ -602,7 +602,7 @@ func TestTabStopsStayFocusableWithoutInitialMapFocus(t *testing.T) {
 
 	viewByID := func(id string) *view {
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.props.TestID == id {
+			if v != nil && !v.deleted && v.viewProps().TestID == id {
 				return v
 			}
 		}
@@ -647,20 +647,20 @@ func TestTabStopsStayFocusableWithoutInitialMapFocus(t *testing.T) {
 		}
 
 		// Tabbing across stops keeps every stop focusable after focus moves on.
-		if !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "field" {
+		if !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "field" {
 			t.Error("first Tab did not focus field")
 		}
 		checkFocusable("field focused", "button", true)
 		checkFocusable("field focused", "explicit", true)
 
-		if !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "button" {
+		if !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "button" {
 			t.Error("second Tab did not focus button")
 		}
 		checkFocusable("button focused", "field", true)
 		checkFocusable("button focused", "button", true)
 		checkFocusable("button focused", "explicit", true)
 
-		if !w.tab(false) || w.focusedView() == nil || w.focusedView().props.TestID != "explicit" {
+		if !w.tab(false) || w.focusedView() == nil || w.focusedView().viewProps().TestID != "explicit" {
 			t.Error("third Tab did not focus explicit")
 		}
 		checkFocusable("explicit focused", "button", true)

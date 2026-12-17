@@ -117,7 +117,7 @@ func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 
 	findField := func(w *window, testID string) *textInput {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == testID && v.field != nil {
+			if v != nil && v.viewProps().TestID == testID && v.field != nil {
 				return v.field
 			}
 		}
@@ -264,7 +264,7 @@ func TestRichEditMultiInputFocusAndIMEHandoff(t *testing.T) {
 
 	findField := func(w *window, testID string) *textInput {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == testID && v.field != nil {
+			if v != nil && v.viewProps().TestID == testID && v.field != nil {
 				return v.field
 			}
 		}
@@ -496,7 +496,7 @@ func TestRichEditNormalizedValueDoesNotReportEdits(t *testing.T) {
 
 	findField := func(w *window, testID string) *textInput {
 		for _, v := range w.views {
-			if v != nil && v.props.TestID == testID && v.field != nil {
+			if v != nil && v.viewProps().TestID == testID && v.field != nil {
 				return v.field
 			}
 		}

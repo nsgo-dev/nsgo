@@ -239,9 +239,9 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 
 	v := &view{
 		id:    2,
-		style: shadowStyle,
+		style: new(shadowStyle),
 		frame: driver.Bounds{Origin: driver.Point{X: 1100, Y: 614}, Size: driver.Size{Width: 220, Height: 300}},
-		props: driver.ViewProps{
+		props: &driver.ViewProps{
 			BeyondWindow:  true,
 			OverlayAnchor: driver.Bounds{Origin: driver.Point{X: 1100, Y: 610}, Size: driver.Size{Width: 220, Height: 4}},
 			OverlaySide:   driver.OverlaySideBottom,
@@ -279,7 +279,7 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 
 	// 3. Same-anchor resize to 320x380 keeps appliedSide=Top and unslid ox=-39, oy=+45.
 	v.frame = driver.Bounds{Origin: driver.Point{X: 1052, Y: 230}, Size: driver.Size{Width: 320, Height: 380}}
-	v.props.OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1100, Y: 610}, Size: driver.Size{Width: 320, Height: 4}}
+	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1100, Y: 610}, Size: driver.Size{Width: 320, Height: 4}}
 	p.place()
 	if p.appliedSide != driver.OverlaySideTop {
 		t.Fatalf("same-anchor resize reset appliedSide to %d, want Top(%d)", p.appliedSide, driver.OverlaySideTop)
@@ -299,7 +299,7 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	// 5. Same-anchor AlignEnd resize shifts box.X by -dw and still keeps appliedSide=Top.
 	calls = nil
 	v.frame = driver.Bounds{Origin: driver.Point{X: 1002, Y: 230}, Size: driver.Size{Width: 370, Height: 380}}
-	v.props.OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1050, Y: 610}, Size: driver.Size{Width: 370, Height: 4}}
+	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1050, Y: 610}, Size: driver.Size{Width: 370, Height: 4}}
 	p.place()
 	if p.appliedSide != driver.OverlaySideTop {
 		t.Fatalf("AlignEnd same-anchor resize reset appliedSide to %d, want Top", p.appliedSide)
@@ -310,7 +310,7 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 
 	// 6. Margin change triggers re-placement and painter redraw while keeping appliedSide=Top.
 	calls, draws = nil, 0
-	v.style = driver.ViewStyle{}
+	v.style = &driver.ViewStyle{}
 	p.place()
 	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != -12 || calls[0].oy != 12 {
 		t.Fatalf("margin change placement = %+v, want pos=Top(2) ox=-12 oy=+12", calls)
@@ -322,7 +322,7 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	// 7. Moving to a different anchor resets appliedSide back to requested Bottom.
 	calls = nil
 	v.frame = driver.Bounds{Origin: driver.Point{X: 200, Y: 104}, Size: driver.Size{Width: 370, Height: 380}}
-	v.props.OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 200, Y: 100}, Size: driver.Size{Width: 370, Height: 4}}
+	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 200, Y: 100}, Size: driver.Size{Width: 370, Height: 4}}
 	p.place()
 	if p.appliedSide != driver.OverlaySideBottom {
 		t.Fatalf("moved anchor kept appliedSide=%d, want Bottom(%d)", p.appliedSide, driver.OverlaySideBottom)

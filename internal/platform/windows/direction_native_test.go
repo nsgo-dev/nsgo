@@ -90,7 +90,7 @@ func TestDirectionMirrorsNativeControls(t *testing.T) {
 
 	findView := func(w *window, testID string) *view {
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.props.TestID == testID {
+			if v != nil && !v.deleted && v.viewProps().TestID == testID {
 				return v
 			}
 		}
