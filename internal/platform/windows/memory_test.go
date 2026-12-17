@@ -43,3 +43,17 @@ func TestViewSharesBatchConfigs(t *testing.T) {
 		t.Fatal("a view changed the shared default style or props")
 	}
 }
+
+// ownScroll and ownImage give v a configuration of its own for a test to
+// change in place, as ownStyle does its style.
+func (v *view) ownScroll() *driver.ScrollConfig {
+	c := *v.scrollConfig()
+	v.scroll = &c
+	return v.scroll
+}
+
+func (v *view) ownImage() *driver.ImageConfig {
+	c := *v.imageConfig()
+	v.image = &c
+	return v.image
+}

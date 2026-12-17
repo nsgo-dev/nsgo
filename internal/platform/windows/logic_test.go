@@ -2059,7 +2059,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	}
 
 	// 6. NoScroll leaves touches alone even if a motion were present.
-	scroll.scrollConfig().Behavior.NoScroll = true
+	scroll.ownScroll().Behavior.NoScroll = true
 	scroll.glide = &m
 	if w.touchDown(6, at) {
 		t.Fatal("touchDown on NoScroll view returned true; want false")

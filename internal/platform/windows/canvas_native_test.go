@@ -149,7 +149,7 @@ func TestImageNearestSampling(t *testing.T) {
 	if _, differs := canvastest.SamplingDifference(draw(), image.Point{}, frame, canvastest.Scale, 0); !differs {
 		t.Error("smooth draw matches the nearest-neighbor reference")
 	}
-	v.imageConfig().Sampling = driver.ImageSamplingNearest
+	v.ownImage().Sampling = driver.ImageSamplingNearest
 	img := draw()
 	if p, differs := canvastest.SamplingDifference(img, image.Point{}, frame, canvastest.Scale, 0); differs {
 		t.Errorf("nearest Image differs at %v: %v", p, img.At(p.X, p.Y))

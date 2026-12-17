@@ -66,13 +66,13 @@ func TestSelectionScrollTarget(t *testing.T) {
 	})
 	t.Run("insets and horizontal axis", func(t *testing.T) {
 		w, sc, text := selectionScrollFixture()
-		sc.scrollConfig().Behavior.ContentInset.Top = 12
+		sc.ownScroll().Behavior.ContentInset.Top = 12
 		sc.offset.Y = 0
 		if v, to := w.selectionScrollTarget(text, driver.Point{X: 100, Y: 0}, frameInterval); v != sc || to.Y != -12 {
 			t.Fatalf("inset clamp = %p %v, want -12", v, to)
 		}
-		sc.scrollConfig().Horizontal = true
-		sc.scrollConfig().Behavior.ContentInset = driver.Edges{}
+		sc.ownScroll().Horizontal = true
+		sc.ownScroll().Behavior.ContentInset = driver.Edges{}
 		sc.size, sc.offset = driver.Size{Width: 800, Height: 120}, driver.Point{X: 200}
 		for _, x := range []driver.Points{0, 240} {
 			v, to := w.selectionScrollTarget(text, driver.Point{X: x, Y: 90}, frameInterval)
@@ -86,7 +86,7 @@ func TestSelectionScrollTarget(t *testing.T) {
 			w, sc, text := selectionScrollFixture()
 			switch state {
 			case "disabled":
-				sc.scrollConfig().Behavior.NoScroll = true
+				sc.ownScroll().Behavior.NoScroll = true
 			case "hidden":
 				sc.parent.ownStyle().Hidden = true
 			case "deleted":

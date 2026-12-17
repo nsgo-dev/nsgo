@@ -476,7 +476,7 @@ func TestEntryStyleCarriesTheLineHeight(t *testing.T) {
 			t.Errorf("CSS lacks %q:\n%s", want, css)
 		}
 	}
-	v.inputConfig().Multiline = false
+	v.ownInput().Multiline = false
 	if css := entryStyle(v); strings.Contains(css, "line-height") {
 		t.Errorf("a field's CSS sets a line height:\n%s", css)
 	}
@@ -1630,7 +1630,7 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	}
 
 	// 6. NoScroll leaves touches alone.
-	scroll.scrollConfig().Behavior.NoScroll = true
+	scroll.ownScroll().Behavior.NoScroll = true
 	scroll.glide = &m
 	events = nil
 	w.pointerDown(at, 1, touchDevice, 0, 1)
@@ -1796,7 +1796,7 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 	}
 
 	// 5. Shift swaps axes so vertical touchpad flicks glide a horizontal scroll view.
-	scroll.scrollConfig().Horizontal = true
+	scroll.ownScroll().Horizontal = true
 	scroll.size = driver.Size{Width: 10000, Height: 400}
 	scroll.offset = driver.Point{}
 	w.shieldScrollEvent(gdkShift, at, 0, 16, true, true, false, 5000, now)

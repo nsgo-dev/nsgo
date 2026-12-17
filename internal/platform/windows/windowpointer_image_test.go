@@ -72,7 +72,7 @@ func TestPaintedWindowImageAlpha(t *testing.T) {
 		t.Errorf("ordinary window hit %v, want the image view", got)
 	}
 	w.pointerMode = driver.WindowPointerPainted
-	imageView.imageConfig().HitTestAlpha = 0
+	imageView.ownImage().HitTestAlpha = 0
 	if !w.paintedAt(transparent) {
 		t.Error("zero threshold let the pointer through the image view")
 	}
