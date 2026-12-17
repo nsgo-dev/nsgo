@@ -154,7 +154,11 @@ public final class BackgroundRefreshService extends JobService {
         Run run = null;
         synchronized (BackgroundRefreshService.class) {
             for (Run r : runs.values()) {
-                if (r.params == params) run = r;
+                // The stop has a fresh JobParameters. A previous run may still be winding down during its grace period.
+                if (r.service == this && !r.stopped && r.params.getJobId() == params.getJobId()) {
+                    run = r;
+                    break;
+                }
             }
         }
         if (run == null) return false;

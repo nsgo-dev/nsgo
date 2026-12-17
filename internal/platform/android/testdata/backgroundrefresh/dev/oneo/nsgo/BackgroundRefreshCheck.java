@@ -114,9 +114,14 @@ public final class BackgroundRefreshCheck {
         // The system's stop ends the engine after the grace, unless a view took it over.
         service = new BackgroundRefreshService();
         engine = start(service);
-        JobParameters stopping = lastParams;
-        service.onStopJob(stopping);
+        // Android delivers the stop in a separate parcel, even when the job ID is unchanged.
+        int writes = engine.written.size();
+        service.onStopJob(new JobParameters(BackgroundRefreshService.PROCESSING_JOB_ID));
+        expect(engine.written.size() == writes, "stopping processing also stopped refresh");
+        service.onStopJob(new JobParameters(lastParams.getJobId()));
         expect(engine.written.get(engine.written.size() - 1).contains("\"stop\""), "no stop reached the app");
+        service.onStopJob(new JobParameters(lastParams.getJobId()));
+        expect(engine.written.size() == writes + 1, "the stopped run received another stop");
         Handler.drain();
         expect(!engine.isAlive() && service.finished.isEmpty(), "a stopped run's engine lived on, or the stopped job finished");
         service = new BackgroundRefreshService();
