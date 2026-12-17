@@ -16,6 +16,43 @@ import (
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
+// TestNativeUnderlineClearsDescenders compares native ink on one baseline. The plain copy preserves the bottom of each descender even if the underline paints over the decorated glyphs.
+func TestNativeUnderlineClearsDescenders(t *testing.T) {
+	if target := nsgotest.Target(); target == "" || target == "web" {
+		t.Skip("checks native text decoration pixels")
+	}
+	var ratio float32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ratio = cx.Env().PixelRatio()
+		return core.View{Style: core.Style{FlexGrow: 1, Background: core.RGB(0xffffff), Padding: core.All(16)}, Children: []core.Node{
+			core.Text{TestID: "sample", Style: core.Style{FontSize: 30, LineHeight: 56, WhiteSpace: core.WhiteSpaceNoWrap, Color: core.RGB(0x0000ff)}, Spans: []core.Span{
+				{Content: "gjpqy  "},
+				{Content: "gjpqy", Style: core.Style{TextDecoration: core.TextDecorationUnderline, TextDecorationColor: core.RGB(0xff0000)}},
+			}},
+		}}
+	}, nsgotest.Size(300, 128))
+	app.Settle()
+	box := app.Find("id:sample").Bounds()
+	img := app.Capture()
+	pixel := func(p core.Points) int { return int(float32(p)*ratio + 0.5) }
+	sample := image.Rect(pixel(box.Origin.X), pixel(box.Origin.Y), pixel(box.Origin.X+box.Size.Width), pixel(box.Origin.Y+box.Size.Height)).Add(img.Bounds().Min).Intersect(img.Bounds())
+	bottom, top := sample.Min.Y-1, sample.Max.Y
+	for y := sample.Min.Y; y < sample.Max.Y; y++ {
+		for x := sample.Min.X; x < sample.Max.X; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if b > 0xc000 && r < 0x8000 && g < 0x8000 {
+				bottom = y
+			}
+			if r > 0xc000 && b < 0x9000 && g < 0x9000 {
+				top = min(top, y)
+			}
+		}
+	}
+	if bottom < sample.Min.Y || top == sample.Max.Y || top <= bottom {
+		t.Fatalf("sample %v at scale %g: blue glyphs end at row %d, red underline starts at row %d", sample, ratio, bottom, top)
+	}
+}
+
 func TestMacOSTestSurfaceKeepsRequestedSize(t *testing.T) {
 	if nsgotest.Target() != "macos" {
 		t.Skip("checks the macOS test host's geometry")
