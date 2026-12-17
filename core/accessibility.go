@@ -313,7 +313,7 @@ func (tn *textNode) attachmentLabels() []string {
 			w.appendText(&b)
 			label = b.String()
 		}
-		for next := tn.nextViewAttachment(len(labels)); len(labels) < next; {
+		for next := nextViewAttachment(tn.text.Attachments, len(labels)); len(labels) < next; {
 			labels = append(labels, "")
 		}
 		labels = append(labels, label)

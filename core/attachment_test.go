@@ -232,8 +232,9 @@ func TestSpanBaselineShift(t *testing.T) {
 }
 
 func TestSpanPaddingAndAttachmentOffsets(t *testing.T) {
+	var ref Ref
 	h := newHost(t, Size{Width: 300, Height: 200}, func(*Scope) Node {
-		return Text{TestID: "text", Spans: []Span{
+		return Text{TestID: "text", Ref: &ref, Spans: []Span{
 			{Content: "A"},
 			{Content: "😀x", Style: Style{Padding: Edges{Left: 7, Right: 9}}},
 			{Content: "icon", Attachment: View{TestID: "box", Style: Style{Width: Pt(20), Height: Pt(12)}}},
@@ -246,7 +247,7 @@ func TestSpanPaddingAndAttachmentOffsets(t *testing.T) {
 	if got, want := at.Text, "A\ufffc\u2060😀x\u2060\ufffc\ufffc\u2060z"; got != want {
 		t.Fatalf("layout = %q, want %q", got, want)
 	}
-	if len(at.Attachments) != 3 || at.Attachments[0].Size.Width != 7 || at.Attachments[1].Size.Width != 9 || tn.nextViewAttachment(0) != 2 {
+	if len(at.Attachments) != 3 || at.Attachments[0].Size.Width != 7 || at.Attachments[1].Size.Width != 9 || nextViewAttachment(at.Attachments, 0) != 2 {
 		t.Fatalf("attachments = %+v", at.Attachments)
 	}
 	if got := driver.CopiedText(at.Text, at.Spans, 0, len(at.Text)); got != "A😀xicon\u2060z" {
@@ -261,6 +262,18 @@ func TestSpanPaddingAndAttachmentOffsets(t *testing.T) {
 	}
 	if got := driver.ShownText(at.Text, at.Spans, []string{"", "", "star"}); got != "A😀x star \u2060z" {
 		t.Errorf("spoken = %q", got)
+	}
+	// The x follows a surrogate pair and ends just before the trailing padding.
+	start, startOK := ref.TextCaretBox(3, false)
+	end, endOK := ref.TextCaretBox(4, true)
+	boxes := ref.TextRangeBoxes(3, 4)
+	if !startOK || !endOK || len(boxes) != 1 || boxes[0].Origin.X != start.Origin.X || boxes[0].Origin.X+boxes[0].Size.Width != end.Origin.X {
+		t.Fatalf("x range = %+v, carets = %+v and %+v", boxes, start, end)
+	}
+	p := start.Origin
+	p.Y += start.Size.Height / 2
+	if offset, _, ok := ref.TextCaretAt(p); !ok || offset != 3 {
+		t.Errorf("caret before x = %d, ok = %t", offset, ok)
 	}
 	for i, want := range []int{0, 1, 1, 1, 2, 3, 4, 4, 4, 5, 6, 7} {
 		if got := tn.paddingOffset(i, false, false); got != want {

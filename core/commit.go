@@ -1150,7 +1150,7 @@ func (t *Tree) placeAttachments(n *node, l driver.TextLayout) {
 		if w == nil {
 			continue
 		}
-		i = n.text.nextViewAttachment(i)
+		i = nextViewAttachment(n.text.text.Attachments, i)
 		var b Bounds
 		ok := false
 		if al != nil {

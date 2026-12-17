@@ -1133,21 +1133,6 @@ newFittedAttachmentNode node.layoutStyle
 setSelectionBlock zeroExtra
 
 text -> reconciler
-Ref.TextCaretAt Ref
-Ref.TextCaretAt textNode.layout
-Ref.TextCaretAt textNode.shownBox
-Ref.TextCaretBox Ref
-Ref.TextCaretBox textNode.layout
-Ref.TextCaretBox textNode.shownBox
-Ref.TextRangeBoxes Ref
-Ref.TextRangeBoxes textNode.layout
-Ref.TextRangeBoxes textNode.shownBox
-Ref.laidOut Ref
-Ref.laidOut Ref.n
-Ref.laidOut node.deleted
-Ref.laidOut node.text
-Ref.laidOut textNode
-Ref.laidOut textNode.layout
 Scope.wordBreaker Tree.text
 SelectedText Ref
 Tree.applyLayoutBatch Tree

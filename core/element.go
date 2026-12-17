@@ -788,6 +788,90 @@ func (n *node) layoutContentBox() Bounds {
 	}
 }
 
+// paddingOffset maps a UTF-16 caret between the app's text and the engine's text. The two extra code units at each padded edge collapse to the same logical caret. Its affinity chooses which side of the edge it belongs to.
+func (tn *textNode) paddingOffset(offset int, toLayout, upstream bool) int {
+	if len(tn.text.Attachments) == tn.attachments {
+		return offset
+	}
+	text := tn.text.Text
+	last, units, removed := 0, 0, 0
+	for _, sp := range tn.text.Spans {
+		if !sp.Padded {
+			continue
+		}
+		start, end := sp.ContentRange(text)
+		for _, edge := range [][2]int{{sp.Start, start}, {end, sp.End}} {
+			if edge[0] == edge[1] {
+				continue
+			}
+			units += driver.UTF16Units(text[last:], edge[0]-last)
+			last = edge[0]
+			if toLayout {
+				if offset < units || offset == units && upstream {
+					return offset
+				}
+				offset += 2
+			} else {
+				if offset <= units {
+					return offset - removed
+				}
+				if offset < units+2 {
+					return units - removed
+				}
+				removed += 2
+			}
+		}
+	}
+	return offset - removed
+}
+
+// TextCaretAt returns the nearest caret's UTF-16 offset for a point in the text's frame after the last commit. Upstream places it at the end of a wrapped line. The last result is false before layout.
+func (r *Ref) TextCaretAt(p Point) (offset int, upstream, ok bool) {
+	tn := r.laidOut()
+	if tn == nil {
+		return 0, false, false
+	}
+	c := driver.HitTest(tn.layout, Point{X: p.X - tn.shownBox.Origin.X, Y: p.Y - tn.shownBox.Origin.Y})
+	return tn.paddingOffset(c.Offset, false, false), c.Affinity == driver.Upstream, true
+}
+
+// TextCaretBox returns the caret's box at a UTF-16 offset in the text's frame. It has no width and is as tall as its line. Upstream takes the earlier line when the offset belongs to both.
+func (r *Ref) TextCaretBox(offset int, upstream bool) (Bounds, bool) {
+	tn := r.laidOut()
+	if tn == nil {
+		return Bounds{}, false
+	}
+	affinity := driver.Downstream
+	if upstream {
+		affinity = driver.Upstream
+	}
+	b, ok := driver.CaretRect(tn.layout, driver.Caret{Offset: tn.paddingOffset(offset, true, upstream), Affinity: affinity})
+	b.Origin.X += tn.shownBox.Origin.X
+	b.Origin.Y += tn.shownBox.Origin.Y
+	return b, ok
+}
+
+// TextRangeBoxes returns the line-high boxes of the UTF-16 range from start to end, in the text's frame.
+func (r *Ref) TextRangeBoxes(start, end int) []Bounds {
+	tn := r.laidOut()
+	if tn == nil {
+		return nil
+	}
+	boxes := driver.RangeRects(tn.layout, tn.paddingOffset(start, true, false), tn.paddingOffset(end, true, true), nil)
+	for i := range boxes {
+		boxes[i].Origin.X += tn.shownBox.Origin.X
+		boxes[i].Origin.Y += tn.shownBox.Origin.Y
+	}
+	return boxes
+}
+
+func (r *Ref) laidOut() *textNode {
+	if r == nil || r.n == nil || r.n.deleted || r.n.text == nil || r.n.text.layout == nil {
+		return nil
+	}
+	return r.n.text
+}
+
 // Frame returns the element's frame in its parent after the last commit,
 // as OnLayout receives it, and false while it is not mounted.
 func (r *Ref) Frame() (Bounds, bool) {
