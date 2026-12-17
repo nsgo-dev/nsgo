@@ -122,6 +122,15 @@ window.addEventListener('message',()=>window.nsgo.postMessage('step:'+(++counter
 	app.Post(input.Blur)
 	app.Post(func() { web.PostMessage("step") })
 	app.WaitFor("text:step:42", 5*time.Second)
+	// Press the same switch on either side of the capture sequence. These are independent clicks, and the second must see the state retained through reparenting.
+	pressSwitch := func(want int32) {
+		t.Helper()
+		app.Post(func() { selected.Set(sample{kind: "native", corners: "round", plain: true}) })
+		app.Settle()
+		app.Press("id:clip-native")
+		app.WaitUntil(5*time.Second, func() bool { return changed.Load() >= want })
+	}
+	pressSwitch(1)
 	near := func(got, want uint32) bool { return got+3 >= want && got <= want+3 }
 	// An iPhone's capture leaves out a video's picture, which shows on its screen.
 	videoCaptured := nsgotest.Target() != "ios"
@@ -173,13 +182,7 @@ window.addEventListener('message',()=>window.nsgo.postMessage('step:'+(++counter
 			})
 		}
 	}
-	app.Post(func() { selected.Set(sample{kind: "native", corners: "round", plain: true}) })
-	app.Settle()
-	// The switch reports each change from AppKit after the press returns, so wait for both before reading them.
-	for want := range int32(2) {
-		app.Press("id:clip-native")
-		app.WaitUntil(5*time.Second, func() bool { return changed.Load() > want })
-	}
+	pressSwitch(2)
 	if got := videoLoads.Load(); got != 2 {
 		t.Errorf("videos loaded %d times, want one load per retained player", got)
 	}
