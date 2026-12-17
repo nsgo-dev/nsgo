@@ -1723,6 +1723,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		lb = &layoutBatch{Animation: b.LayoutAnimation, Created: map[driver.NodeID]bool{}, Deleted: map[objc.ID]bool{}}
 	}
 	s.coverScreens(b.Items)
+	var transitions map[*view]uint32
 	for i := range b.Items {
 		it := &b.Items[i]
 		switch it.Kind {
@@ -2108,6 +2109,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScreen:
 			s.configureScreen(v, it.Screen())
+			if it.Count != 0 {
+				if transitions == nil {
+					transitions = make(map[*view]uint32)
+				}
+				transitions[v] = it.Count
+			}
 		case driver.ItemViewStyle:
 			prev := v.viewStyle()
 			if v.bar != nil && it.ViewStyle.Hidden != prev.Hidden {
@@ -2370,6 +2377,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.directTree(root.native)
 	}
 	s.slideStacks()
+	for page, request := range transitions {
+		if sl := s.slides[s.stackOf(page)]; sl != nil && !sl.swipe {
+			sl.request = request
+		} else {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: request, Finished: true})
+		}
+	}
 	s.finish()
 	for _, ac := range activeChanged {
 		if int(ac.v.id) < len(s.views) && s.views[ac.v.id] == ac.v {

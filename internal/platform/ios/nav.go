@@ -1184,6 +1184,7 @@ type slide struct {
 	// swipe follows the finger; popped says it let the top screen go.
 	swipe, popped bool
 	ended         bool
+	request       uint32
 	// fade crossfades the top screen in or out instead of moving it
 	// (ScreenFade).
 	fade bool
@@ -1357,10 +1358,10 @@ func (s *surface) slideScreens(c stackChange, now *view) bool {
 		from, to = 0, 1
 		anim = screenAnimation(c.was)
 	}
-	if anim == driver.ScreenNone {
+	if anim == driver.ScreenNone || s.motionReduced() {
 		return false
 	}
-	sl.fade = anim == driver.ScreenFade
+	sl.fade = anim == driver.ScreenFade || anim == driver.ScreenShared
 	if s.slideWidth(sl) == 0 {
 		return false
 	}
@@ -1517,6 +1518,9 @@ func (s *surface) endSlide(sl *slide) {
 		}
 	}
 	dropGone(sl.gone)
+	if sl.request != 0 {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: sl.request, Finished: true})
+	}
 	if !sl.swipe {
 		// The screen it covered hides as the core has it.
 		for _, v := range []*view{sl.top, sl.below} {

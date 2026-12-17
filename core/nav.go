@@ -26,6 +26,9 @@ type screenNode struct {
 	// peek lays the screen out under the top one while a back gesture
 	// may uncover it (EventBackStarted, until it pops or is cancelled).
 	peek bool
+	// A successful interactive pop already moved the pages.
+	gesturePopped     bool
+	transitionRequest uint32
 
 	// native is set where the platform draws the header.
 	native                      bool
@@ -606,11 +609,12 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 // emitScreen sends screen n's header config when it changed.
 func (t *Tree) emitScreen(n *node) {
 	sn, c := n.screen, t.screenConfig(n)
-	if sn.sentOK && c.Equal(sn.sent) {
+	if sn.sentOK && c.Equal(sn.sent) && sn.transitionRequest == 0 {
 		return
 	}
 	sn.sent, sn.sentOK = c, true
-	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScreen, ID: n.id, Payload: &c})
+	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScreen, ID: n.id, Count: sn.transitionRequest, Payload: &c})
+	sn.transitionRequest = 0
 }
 
 func headerID(n *node) NodeID {
@@ -871,6 +875,13 @@ func (t *Tree) pop(n *node) bool {
 		return true
 	}
 	top.screen.popped = true
+	if t.backPage == top {
+		t.backPage = nil
+		top.screen.gesturePopped = true
+		if s.OnTransitionEnd != nil {
+			t.within(top.owner, func() { s.OnTransitionEnd(ScreenTransitionEvent{Closing: true}) })
+		}
+	}
 	t.showTop(n)
 	if s.OnDismiss != nil {
 		t.within(top.owner, s.OnDismiss)

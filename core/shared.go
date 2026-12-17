@@ -1140,6 +1140,7 @@ const (
 	ScreenSlide   = driver.ScreenSlide
 	ScreenFade    = driver.ScreenFade
 	ScreenNone    = driver.ScreenNone
+	ScreenShared  = driver.ScreenShared
 	ModalSlide    = driver.ModalSlide
 	ModalFade     = driver.ModalFade
 	ModalNone     = driver.ModalNone

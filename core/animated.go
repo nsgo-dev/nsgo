@@ -595,11 +595,19 @@ func (t *Tree) emitAnimation() {
 // viewAnimation is what a view has bound.
 type viewAnimation struct {
 	sent [driver.PropCount]uint32
+	page *AnimatedStyle
 }
 
 // bindAnimated sends the changes to n's bound properties.
 func (t *Tree) bindAnimated(n *node) {
 	want := n.style.Animated.nodes()
+	if n.anim != nil && n.anim.page != nil {
+		for p, id := range n.anim.page.nodes() {
+			if id != 0 && want[p] == 0 {
+				want[p] = id
+			}
+		}
+	}
 	if n.anim == nil {
 		if want == ([driver.PropCount]uint32{}) {
 			return

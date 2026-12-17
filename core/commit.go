@@ -483,6 +483,7 @@ func (t *Tree) commitRound() {
 	t.checkPointerLock()
 	t.makeCommanded()
 	t.batchLayoutTexts(t.view)
+	t.emitPageMotions()
 	t.emit(t.view)
 	t.syncPaced()
 	t.emitMoves()

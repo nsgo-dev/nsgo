@@ -172,9 +172,7 @@ const (
 	// ItemAccessibilityFocus moves the screen reader's focus to ID, or to
 	// the CanvasNode whose ID matches Value when Value is non-empty.
 	ItemAccessibilityFocus
-	// ItemScreen configures a screen's system header (Screen) on the
-	// platforms that report header heights, before the screen is
-	// inserted and when it changes.
+	// ItemScreen configures a screen's system header (Screen) before insertion and when it changes. On iOS a nonzero Count requests EventAnimation when the native transition to this screen ends.
 	ItemScreen
 	// ItemOverflow gives the area ID's children cover outside its bounds by their layout frames (Frame, in its own coordinates), or zero Bounds when they stay inside, for platforms to look for a touch's target there; see Reach. Transformed says a child, or one of theirs, has been drawn transformed and may show anywhere, so a hit test looks in the children wherever the point is; see ReachView. Sent only when either changes.
 	ItemOverflow
@@ -2032,6 +2030,7 @@ const (
 	ScreenSlide
 	ScreenFade
 	ScreenNone
+	ScreenShared
 )
 
 // ModalAnimation is how a modal appears.

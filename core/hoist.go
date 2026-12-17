@@ -1347,6 +1347,7 @@ func (t *Tree) backPreview(ev driver.Event) (moving, uncovered, scrim driver.Nod
 	if s := top.screen.screen; s.NoPopOnBack || s.NoPopOnSwipe {
 		return 0, 0, 0
 	}
+	t.beginPageGesture(top)
 	t.peek(stack, screens[len(screens)-2])
 	return top.id, 0, 0
 }

@@ -27,6 +27,10 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 
 On iOS and Android, the system draws the header, its back button and its transition. Elsewhere `ui` draws it.
 
+Set `Animation: core.ScreenShared` on the page you push to fade it in and move matching views between pages. Give a thumbnail and its detail view the same `core.View.MatchID`, unique within each page. The same pair moves back on pop. Each stack matches its own content, excluding overlays and nested stacks. A page's `TransitionShader` takes precedence.
+
+`OnTransitionStart`, `OnTransitionEnd` and `OnGestureCancel` take a `core.ScreenTransitionEvent`. Its `Closing` field is true when the page leaves. A cancelled back gesture sends `OnGestureCancel` in place of `OnTransitionEnd`. A change without animation reports start and end together.
+
 - A page's own `Header` replaces the title, such as with a custom bar.
 - `Search` (`*core.HeaderSearch`, on `base.NavPage` or `ui.NavHeader`) hosts a native search field in the header: `UISearchController` under the navigation bar on iOS (collapsing while scrolling when `HideWhenScrolling` is set), `NSSearchToolbarItem` in the window's toolbar on macOS, an expandable `SearchView` in Android's top app bar, and an inline `core.RoleSearchField` search bar in `ui.NavHeader` elsewhere. Set `TextFunc`/`OnChange`, `PlaceholderFunc`, `OnSubmit`, `OnCancel`, and optional `Scopes`/`SelectedScopeFunc`/`OnScopeChange`. Headless `nsgotest` tests find the field via `role:searchbox` (`core.RoleSearchField`), type into it, submit, cancel, and switch scopes.
 - `HeaderLargeTitle` shows a large title that collapses as the page scrolls.

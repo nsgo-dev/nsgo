@@ -103,6 +103,8 @@ type Tree struct {
 	pictured     []*node
 	shaderStarts []NodeID
 	navTops      map[*node]*node
+	pageMotions  map[*node]*pageMotion
+	backPage     *node
 	lists        []*node
 	scrolls      []*node
 	cull         cullState
@@ -1712,6 +1714,12 @@ func (t *Tree) discard(n *node) {
 	}
 	delete(t.sticky, n)
 	delete(t.navTops, n)
+	if m := t.pageMotions[n]; m != nil {
+		t.endPageMotion(n, m, false)
+	}
+	if t.backPage == n {
+		t.backPage = nil
+	}
 	delete(t.suspended, n)
 	delete(t.devScrolls, n)
 	delete(t.classParents, n)
@@ -3238,6 +3246,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		default:
 			t.back()
 		}
+		t.cancelPageGesture()
 		t.peek(nil, nil)
 		// The browser took an entry back for it, which a back the app
 		// refused gets again.
@@ -3245,6 +3254,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		t.changed = true
 		return
 	case driver.EventBackCancelled:
+		t.cancelPageGesture()
 		t.previewing, t.previewed = nil, 0
 		t.cancelBackProgress()
 		t.peek(nil, nil)

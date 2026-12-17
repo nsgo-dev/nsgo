@@ -423,6 +423,9 @@ func (t *Tree) runTransition(cx *Scope, n *node, d time.Duration, backward bool)
 		}
 		fx.running, fx.run = false, nil
 		t.updateFx(n)
+		if m := t.pageMotions[n]; m != nil && m.shader {
+			t.endPageMotion(n, m, true)
+		}
 	})
 	t.updateFx(n)
 	if slices.Contains(t.shaderStarts, n.id) {
@@ -486,8 +489,7 @@ func (t *Tree) dispatchFx(n *node, ev driver.Event) bool {
 	return true
 }
 
-// navigate runs the shader of the page that comes onto stack n or leaves
-// it, as its top screen changes.
+// navigate starts the entering or leaving page's transition when the stack changes its top screen.
 func (t *Tree) navigate(n *node, top *node) {
 	if t.navTops == nil {
 		t.navTops = map[*node]*node{}
@@ -508,11 +510,15 @@ func (t *Tree) navigate(n *node, top *node) {
 		}
 	}
 	pushed = pushed && !last.screen.popped && !last.deleted
-	if pushed {
-		t.navShader(n, top.screen.screen.TransitionShader, false)
-	} else {
-		t.navShader(n, last.screen.screen.TransitionShader, true)
+	page := top
+	if !pushed {
+		page = last
 	}
+	if m := t.pageMotions[n]; m != nil {
+		t.endPageMotion(n, m, true)
+	}
+	shader := t.navShader(n, page.screen.screen.TransitionShader, !pushed)
+	t.beginPageMotion(n, last, top, page, !pushed, shader)
 }
 
 // emitFx sends n's shader when it changed.
