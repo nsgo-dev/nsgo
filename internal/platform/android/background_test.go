@@ -67,15 +67,13 @@ func TestBackgroundRefreshCommandsAndRuns(t *testing.T) {
 		t.Fatal("another test owns background refresh")
 	}
 	defer disconnect()
-	stopped := make(chan struct{})
+	defer b.close()
+	notified := make(chan bool, 1)
 	driver.SetBackgroundRefresh(func(ctx context.Context, h *driver.BackgroundRefreshHost) error {
 		shown, err := h.Notify(ctx, driver.Notification{ID: "cluster:prod", Title: "prod", At: time.UnixMilli(1_900_000_000_000),
 			Actions: []driver.NotificationAction{{ID: "open", Title: "Open"}}})
-		if err != nil || !shown {
-			return errors.New("not shown")
-		}
+		notified <- err == nil && shown
 		<-ctx.Done()
-		close(stopped)
 		return ctx.Err()
 	})
 	defer driver.SetBackgroundRefresh(nil)
@@ -86,10 +84,23 @@ func TestBackgroundRefreshCommandsAndRuns(t *testing.T) {
 		t.Fatalf("notify sent %+v", c)
 	}
 	b.report([]byte(`{"op":"notified","seq":` + jsonNumber(c.Seq) + `,"shown":true}`))
+	// Wait for Notify to consume the buffered reply before cancellation can win its select.
+	select {
+	case shown := <-notified:
+		if !shown {
+			t.Fatal("Notify did not report a shown notification")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not receive the notification reply")
+	}
 	b.report([]byte(`{"op":"stop","run":7}`))
-	<-stopped
-	if c := <-commands; c.Op != "done" || c.Run != 7 || c.OK {
-		t.Errorf("a stopped run ended with %+v", c)
+	select {
+	case c := <-commands:
+		if c.Op != "done" || c.Run != 7 || c.OK {
+			t.Errorf("a stopped run ended with %+v", c)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopped run did not finish")
 	}
 }
 
