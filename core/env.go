@@ -2,7 +2,6 @@ package core
 
 import (
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -299,14 +298,13 @@ func newEnv(cx *Scope, app *Env) *Env {
 		}
 		return ""
 	})
-	// The app lays out in the direction of the language it shows, else of
-	// the locale it forces, else as the system does.
 	e.fontScale = NewMemo(cx, func() float32 {
 		if scale := e.forcedFontScale.Get(); scale > 0 {
 			return scale
 		}
 		return e.systemFontScale.Get()
 	})
+	// The app lays out in the direction of the language it shows, else of the locale it forces, else as the system does.
 	e.rtl = NewMemo(cx, func() bool {
 		if lang := e.language.Get(); lang != "" {
 			return rightToLeft(lang)
@@ -1153,25 +1151,6 @@ func (cx *Scope) SetLocale(locale string) {
 	cx.Env().forced.Set(locale)
 	if t := cx.tree(); t != nil {
 		t.changed = true
-	}
-}
-
-// SetFontScale sets the app's text size multiplier across windows. A positive, finite scale replaces the system or host scale. Zero restores it. Sizes outside text and text that opts out of scaling stay unchanged.
-func (cx *Scope) SetFontScale(scale float32) {
-	if !(scale >= 0 && scale <= math.MaxFloat32) {
-		return
-	}
-	override := cx.Env().forcedFontScale
-	if override.GetUntracked() == scale {
-		return
-	}
-	override.Set(scale)
-	// Static text reads the scale during commit without subscribing to the signal.
-	if t := cx.rt.tree; t != nil {
-		t.markAll()
-	}
-	for _, t := range cx.rt.surfaces {
-		t.markAll()
 	}
 }
 

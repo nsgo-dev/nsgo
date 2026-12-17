@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1623,6 +1624,25 @@ func (cx *Scope) androidAsk(kind driver.ItemKind, done func(bool)) {
 		return
 	}
 	t.request(cx, driver.MountItem{Kind: kind}, func(ev driver.Event) { answer(ev.Finished) })
+}
+
+// SetFontScale sets the app's text size multiplier across windows. A positive, finite scale replaces the system or host scale. Zero restores it. Sizes outside text and text that opts out of scaling stay unchanged.
+func (cx *Scope) SetFontScale(scale float32) {
+	if !(scale >= 0 && scale <= math.MaxFloat32) {
+		return
+	}
+	override := cx.Env().forcedFontScale
+	if override.GetUntracked() == scale {
+		return
+	}
+	override.Set(scale)
+	// Static text reads the scale during commit without subscribing to the signal.
+	if t := cx.rt.tree; t != nil {
+		t.markAll()
+	}
+	for _, t := range cx.rt.surfaces {
+		t.markAll()
+	}
 }
 
 // SetAppearance shows the app light or dark whatever the system's
