@@ -278,7 +278,7 @@ targets:
       real_screen_reader:
         screen_reader: TalkBack (Android)
         status: pending
-        notes: Wire encoding/action decoding and shared contract tests pass, and prebuilt classes.dex contains baseline CanvasNode accessibility (with #4113/#4150 Java updates awaiting the next classes.dex rebuild); manual TalkBack verification on Android hardware/emulator remains open (#3821).
+        notes: The bundled classes.dex includes CanvasNode focus and hover reconciliation, state change events and live-region updates. TalkBack verification on a device or emulator remains open (#3821).
 
   windows:
     assistive_technology: Narrator / NVDA / JAWS (Win32 UI Automation)
