@@ -119,6 +119,16 @@ search.Open()
 
 Set `ClipboardTextSerializer` on a `base/richeditor` plugin to choose the plain text for Copy and Cut. For a source editor that stores each line in a paragraph, return `slice.Content.TextBetween(0, slice.Content.Size, "\n", "")` to preserve line breaks and blank lines.
 
+For find and replace, add `richeditor.Search(richeditor.SearchOptions{MatchClass: "bg-amber-300/50", ActiveMatchClass: "bg-amber-400"})` to `SessionConfig.Plugins`. The classes highlight matches without changing the document. Matches cross formatting changes but stop at inline objects and paragraph boundaries.
+
+```go
+q := richeditor.SearchQuery{Text: "cedar", Replace: "pine", WholeWord: true}
+editor.Dispatch(richeditor.SetSearchState(editor.State().Tr(), q, nil))
+editor.Run(richeditor.FindNext)
+```
+
+`FindNext` and `FindPrev` wrap. `ReplaceCurrent` replaces an exactly selected match. `ReplaceAll` takes one undo step. Pass a `*richeditor.SearchRange` instead of `nil` to search part of the document. An empty query clears the highlights. Search ignores case unless `CaseSensitive` is set. With `Regexp`, Go's regular expression syntax and replacement captures such as `$1` apply. Read `Matches` and `Err` from `richeditor.SearchStateOf(editor.State())`.
+
 Call `Ref.RevealPosition(pos, center)` on a `base/richeditor.Ref` to scroll a document position into view once layout settles—vertically centered when `center` is true, or at the nearest edge otherwise—without changing selection, focus, undo history or active composition.
 
 For a custom text control, `Ref.OpenEditMenu` opens the system's edit menu over a focused `core.Input`, and `Input.OnCaretDrag` receives `core.CaretDrag` offsets from a software keyboard's trackpad gesture (such as iOS's spacebar drag).

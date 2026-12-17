@@ -55,6 +55,32 @@ func TestViewShowsBlocksAndMarks(t *testing.T) {
 	app.Find(`text:"1."`)
 }
 
+func TestViewSearchHighlightsFollowSelection(t *testing.T) {
+	s, err := richeditor.NewSession(richeditor.SessionConfig{
+		Extensions: richeditor.StarterKit(richeditor.StarterOptions{}),
+		Markdown:   "One and **one**",
+		Plugins:    []*richeditor.Plugin{richeditor.Search(richeditor.SearchOptions{MatchClass: "text-[#224488]", ActiveMatchClass: "text-[#cc4400]"})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, view(s), desktop())
+	app.Post(func() {
+		s.Dispatch(richeditor.SetSearchState(s.State().Tr(), richeditor.SearchQuery{Text: "one"}, nil))
+		s.Run(richeditor.FindNext)
+	})
+	app.Settle()
+	active, other := core.RGB(0xcc4400), core.RGB(0x224488)
+	if got := app.SpanStyle("text:one").Color; got != other {
+		t.Fatalf("inactive match color %v", got)
+	}
+	app.Post(func() { s.Run(richeditor.FindNext) })
+	app.Settle()
+	if got := app.SpanStyle("text:one").Color; got != active {
+		t.Fatalf("selected match color %v", got)
+	}
+}
+
 func TestViewTypesAndMoves(t *testing.T) {
 	s := session(t, "")
 	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())

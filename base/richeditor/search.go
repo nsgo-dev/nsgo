@@ -1,0 +1,266 @@
+package richeditor
+
+import (
+	"cmp"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// SearchOptions gives the inline classes of a match and the selected match. ActiveMatchClass defaults to MatchClass.
+type SearchOptions struct {
+	MatchClass, ActiveMatchClass string
+}
+
+// SearchQuery matches literal text unless Regexp is set. In regexp mode Replace expands captures as in regexp.ExpandString.
+type SearchQuery struct {
+	Text, Replace                    string
+	CaseSensitive, WholeWord, Regexp bool
+}
+
+// SearchRange is a half-open range of document positions, in UTF-16 units.
+type SearchRange struct{ From, To int }
+
+// SearchState is the search plugin's read-only field. Matches are non-overlapping and in document order. Err reports an invalid regular expression.
+type SearchState struct {
+	Query   SearchQuery
+	Range   *SearchRange
+	Matches []SearchRange
+	Err     error
+
+	re       *regexp.Regexp
+	captures []searchCapture
+}
+
+type searchCapture struct {
+	text    string
+	indices []int
+}
+
+type searchMeta struct{}
+
+// SetSearchState sets the query on tr. A nil scope searches the whole document. An empty query clears the highlights.
+func SetSearchState(tr *Transaction, q SearchQuery, scope *SearchRange) *Transaction {
+	if scope != nil {
+		copyRange := *scope
+		scope = &copyRange
+	}
+	return tr.SetMeta(searchMeta{}, &SearchState{Query: q, Range: scope})
+}
+
+// SearchStateOf returns nil when the search plugin is absent.
+func SearchStateOf(s *State) *SearchState {
+	st, _ := s.PluginState("search").(*SearchState)
+	return st
+}
+
+// Search highlights matches across adjacent text nodes, stopping at inline leaves and block boundaries. Add the plugin to SessionConfig.Plugins.
+func Search(o SearchOptions) *Plugin {
+	return &Plugin{
+		Key:  "search",
+		Init: func(*State) any { return &SearchState{} },
+		Apply: func(tr *Transaction, value any, _, next *State) any {
+			prev := value.(*SearchState)
+			change, _ := tr.Meta(searchMeta{}).(*SearchState)
+			if change == nil && (!tr.DocChanged() || prev.Query.Text == "" && prev.Range == nil) {
+				return prev
+			}
+			var st SearchState
+			if change != nil {
+				st = *change
+				if q := st.Query; q.Text != "" {
+					expr := q.Text
+					if !q.Regexp {
+						expr = regexp.QuoteMeta(expr)
+					}
+					if !q.CaseSensitive {
+						expr = "(?i)" + expr
+					}
+					st.re, st.Err = regexp.Compile("(?m)" + expr)
+				}
+			} else {
+				st.Query, st.re, st.Err = prev.Query, prev.re, prev.Err
+				if r := prev.Range; r != nil {
+					st.Range = &SearchRange{tr.Mapping.Map(r.From, -1), tr.Mapping.Map(r.To, 1)}
+				}
+			}
+			if st.re != nil {
+				st.scan(next.Doc)
+			}
+			return &st
+		},
+		Decorations: func(s *State) []Decoration {
+			st := SearchStateOf(s)
+			if st == nil || len(st.Matches) == 0 {
+				return nil
+			}
+			out := make([]Decoration, 0, len(st.Matches))
+			for _, m := range st.Matches {
+				class := o.MatchClass
+				if m.From == s.Selection.From() && m.To == s.Selection.To() {
+					class = cmp.Or(o.ActiveMatchClass, class)
+				}
+				if class != "" && m.From < m.To {
+					out = append(out, Decoration{From: m.From, To: m.To, Class: class})
+				}
+			}
+			return out
+		},
+	}
+}
+
+func (st *SearchState) scan(doc *Node) {
+	doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
+		if !n.IsTextblock() {
+			return true
+		}
+		var text strings.Builder
+		start := pos + 1
+		for _, child := range n.Content.Content {
+			if child.IsText() {
+				text.WriteString(child.Text)
+				continue
+			}
+			st.scanRun(text.String(), start)
+			start += utf16Len(text.String()) + child.NodeSize()
+			text.Reset()
+		}
+		st.scanRun(text.String(), start)
+		return false
+	})
+}
+
+func wordBoundary(text string, at int) bool {
+	word := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) }
+	a, _ := utf8.DecodeLastRuneInString(text[:at])
+	b, _ := utf8.DecodeRuneInString(text[at:])
+	return !word(a) || !word(b)
+}
+
+func (st *SearchState) scanRun(text string, start int) {
+	if text == "" {
+		return
+	}
+	// Start the scan inside the scope so an earlier match cannot hide one overlapping the boundary. Keep the surrounding text for whole-word checks.
+	left, right := 0, len(text)
+	if r := st.Range; r != nil {
+		if r.To < start || r.From > r.To || r.From > start+utf16Len(text) {
+			return
+		}
+		left, right = byteAt(text, r.From-start), byteAt(text, r.To-start)
+		start += utf16Len(text[:left])
+	}
+	run := text[left:right]
+	// Advance through each byte once to translate regexp offsets to document positions.
+	prev := 0
+	for _, m := range st.re.FindAllStringSubmatchIndex(run, -1) {
+		from := start + utf16Len(run[prev:m[0]])
+		to := from + utf16Len(run[m[0]:m[1]])
+		start, prev = to, m[1]
+		if scope := st.Range; scope != nil && (from < scope.From || to > scope.To) {
+			continue
+		}
+		if st.Query.WholeWord && (!wordBoundary(text, left+m[0]) || !wordBoundary(text, left+m[1])) {
+			continue
+		}
+		st.Matches = append(st.Matches, SearchRange{from, to})
+		if st.Query.Regexp {
+			st.captures = append(st.captures, searchCapture{run, m})
+		}
+	}
+}
+
+// FindNext and FindPrev select the next or previous match, wrapping at the ends.
+var (
+	FindNext = findMatch(false)
+	FindPrev = findMatch(true)
+)
+
+func findMatch(backward bool) Command {
+	return func(s *State, dispatch func(*Transaction)) bool {
+		st := SearchStateOf(s)
+		if st == nil || len(st.Matches) == 0 {
+			return false
+		}
+		n := len(st.Matches)
+		var i int
+		if backward {
+			i = sort.Search(n, func(i int) bool {
+				m := st.Matches[i]
+				return m.To > s.Selection.From() || m.From == s.Selection.From()
+			}) - 1
+			if i < 0 {
+				i = n - 1
+			}
+		} else {
+			i = sort.Search(n, func(i int) bool {
+				m := st.Matches[i]
+				return m.From >= s.Selection.To() && m.To > s.Selection.To()
+			})
+			if i == n {
+				i = 0
+			}
+		}
+		if dispatch != nil {
+			m := st.Matches[i]
+			dispatch(s.Tr().SetSelection(TextSelectionAt(s.Doc, m.From, m.To)).ScrollIntoView())
+		}
+		return true
+	}
+}
+
+// ReplaceCurrent changes only an exact selected match and selects its replacement. ReplaceAll changes every match in one undo step.
+var (
+	ReplaceCurrent = replaceMatches(false)
+	ReplaceAll     = replaceMatches(true)
+)
+
+func replaceMatches(all bool) Command {
+	return func(s *State, dispatch func(*Transaction)) bool {
+		st := SearchStateOf(s)
+		if st == nil || len(st.Matches) == 0 {
+			return false
+		}
+		lo, hi := 0, len(st.Matches)
+		if !all {
+			lo = sort.Search(hi, func(i int) bool { return st.Matches[i].From >= s.Selection.From() })
+			if lo == hi || st.Matches[lo] != (SearchRange{s.Selection.From(), s.Selection.To()}) {
+				return false
+			}
+			hi = lo + 1
+		}
+		if dispatch == nil {
+			return true
+		}
+		tr := CloseHistory(s.Tr())
+		// Later edits leave every earlier position valid, including a match split by formatting marks.
+		for i := hi - 1; i >= lo; i-- {
+			m := st.Matches[i]
+			replacement := st.Query.Replace
+			if st.Query.Regexp {
+				c := st.captures[i]
+				replacement = string(st.re.ExpandString(nil, replacement, c.text, c.indices))
+			}
+			if replacement == "" {
+				tr.Delete(m.From, m.To)
+			} else {
+				start := s.Doc.Resolve(m.From)
+				marks := start.MarksAcross(s.Doc.Resolve(m.To))
+				if m.From == m.To {
+					marks = start.MarksHere()
+				}
+				tr.ReplaceWith(m.From, m.To, s.Schema.Text(replacement, marks...))
+			}
+			if tr.Err != nil {
+				return false
+			}
+			if !all {
+				tr.SetSelection(TextSelectionAt(tr.Doc, m.From, m.From+utf16Len(replacement))).ScrollIntoView()
+			}
+		}
+		dispatch(tr)
+		return true
+	}
+}
