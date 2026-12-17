@@ -15,10 +15,19 @@ public class ViewGroup extends View {
     public void addView(View child) {
         children.add(child);
         child.parent = this;
+        onViewAdded(child);
     }
 
+    public void onViewAdded(View child) {}
+    public void onViewRemoved(View child) {}
+    public void onDescendantInvalidated(View child, View target) {}
+    public void setClipChildren(boolean value) { clipChildren = value; }
+
     public void removeAllViews() {
-        for (View child : children) child.parent = null;
+        for (View child : children) {
+            child.parent = null;
+            onViewRemoved(child);
+        }
         children.clear();
     }
 

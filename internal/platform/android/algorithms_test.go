@@ -18,6 +18,9 @@ func runJavaAlgorithm(t *testing.T, fixture, class string, input []byte, sources
 	args := []string{"-encoding", "UTF-8", "-d", classes}
 	for _, source := range sources {
 		args = append(args, filepath.Join("java", "dev", "oneo", "nsgo", source+".java"))
+		if source == "TextNode" {
+			args = append(args, filepath.Join("testdata", "textbase", "BoundedLayout.java"))
+		}
 	}
 	if err := filepath.WalkDir(filepath.Join("testdata", fixture), func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".java") {

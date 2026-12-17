@@ -47,6 +47,23 @@ import java.util.Map;
  * they change. Named parts are virtual views for assistive technology.
  */
 class CanvasNode extends View {
+    private FrameVisibility deferred;
+
+    private void requestPatch() {
+        if (deferred == null) {
+            deferred = new FrameVisibility(this, visible -> {
+                if (!visible) return;
+                deferred.stop();
+                super.invalidate();
+            });
+        }
+        if (deferred.inWindow()) {
+            deferred.stop();
+            super.invalidate();
+        } else {
+            deferred.watch();
+        }
+    }
     /** An image canvases draw, decoded once as a Bitmap or uploaded as a GPU-compressed texture, with its pixels a point. */
     static final class Picture {
         final Bitmap bitmap;
@@ -326,7 +343,7 @@ class CanvasNode extends View {
         if (fullRedraw || backing == null || drawnOps == null || drawnOps.length != ops.length) {
             backingDirty = true;
             pendingClip = null;
-            super.invalidate();
+            requestPatch();
             return;
         }
         if (backingDirty) {
@@ -340,7 +357,7 @@ class CanvasNode extends View {
             backingDirty = true;
             fullRedraw = true;
             pendingClip = null;
-            super.invalidate();
+            requestPatch();
             return;
         }
         CanvasDamage.Result dmg = CanvasDamage.scan(drawnOps, ops);
@@ -348,7 +365,7 @@ class CanvasNode extends View {
             backingDirty = true;
             fullRedraw = true;
             pendingClip = null;
-            super.invalidate();
+            requestPatch();
             return;
         }
         if (dmg.empty) {
@@ -370,7 +387,7 @@ class CanvasNode extends View {
         pendingClipW = bw;
         pendingClipH = bh;
         backingDirty = true;
-        super.invalidate();
+        requestPatch();
     }
 
     @Override

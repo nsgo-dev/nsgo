@@ -22,6 +22,24 @@ public class View {
     public Drawable background;
     public boolean clipToOutline;
     public ViewGroup parent;
+    public boolean attached = true, onScreen = true;
+    public final ViewTreeObserver tree = new ViewTreeObserver();
+    public OnAttachStateChangeListener attachment;
+
+    public interface OnAttachStateChangeListener {
+        void onViewAttachedToWindow(View v);
+        void onViewDetachedFromWindow(View v);
+    }
+    public void addOnAttachStateChangeListener(OnAttachStateChangeListener listener) { attachment = listener; }
+    public void removeOnAttachStateChangeListener(OnAttachStateChangeListener listener) { if (attachment == listener) attachment = null; }
+    public boolean isAttachedToWindow() { return attached; }
+    public int getWindowVisibility() { return attached ? VISIBLE : GONE; }
+    public boolean getGlobalVisibleRect(android.graphics.Rect rect) { return onScreen; }
+    public ViewTreeObserver getViewTreeObserver() { return tree; }
+    public float getTranslationZ() { return z; }
+    public float getElevation() { return 0; }
+    public int getLayerType() { return LAYER_TYPE_NONE; }
+    public static final int LAYER_TYPE_NONE = 0;
 
     public View(String tag, int left, int top, int width, int height) {
         this.tag = tag;

@@ -174,6 +174,7 @@ func TestBackdropDrawContainerAcyclic(t *testing.T) {
 		filepath.Join("java", "dev", "oneo", "nsgo", "BackdropMath.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "Backdrop.java"),
 	}
+	args = append(args, "java/dev/oneo/nsgo/FrameVisibility.java", "java/dev/oneo/nsgo/BoundedLayout.java")
 	if err := filepath.WalkDir(filepath.Join("testdata", "backdrop"), func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".java") {
 			args = append(args, path)
@@ -191,5 +192,8 @@ func TestBackdropDrawContainerAcyclic(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(out)); got != "ok" {
 		t.Fatalf("BackdropCycleCheck output = %q, want %q", got, "ok")
+	}
+	if out, err := exec.CommandContext(t.Context(), java, "-cp", classes, "dev.oneo.nsgo.FrameCostCheck").CombinedOutput(); err != nil {
+		t.Fatalf("FrameCostCheck: %v\n%s", err, out)
 	}
 }

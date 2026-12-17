@@ -14,10 +14,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 
 /** The engine's text, split by surface. No entry retains a view or its context. */
 final class TextCache {
     private static final int MAX_BATCH_OPS = 256;
+    private static final ForkJoinPool shapers = new ForkJoinPool(Math.min(4, Runtime.getRuntime().availableProcessors()));
     private final ConcurrentHashMap<Integer, Surface> surfaces = new ConcurrentHashMap<>();
     private ByteArrayOutputStream replyBytes = new ByteArrayOutputStream(256);
     private DataOutputStream replyOut = new DataOutputStream(replyBytes);
@@ -96,14 +100,43 @@ final class TextCache {
             throw new IOException("invalid text batch count " + count);
         }
         out.writeInt(count);
-        for (int i = 0; i < count; i++) {
-            int opKind = in.readUnsignedByte();
-            int opLen = in.readInt();
-            if (opLen < 0 || opLen > in.available()) {
-                throw new IOException("invalid text batch op length " + opLen);
+        // A page starts with independent prepares. Publish their results in wire order on the reader, including repeated IDs, before any dependent operation runs.
+        List<Future<Runnable>> pending = new ArrayList<>();
+        if (count >= 4) {
+            while (pending.size() < count) {
+                in.mark(1);
+                if (in.readUnsignedByte() != Protocol.TEXT_PREPARE) {
+                    in.reset();
+                    break;
+                }
+                byte[] data = readOp(in);
+                pending.add(shapers.submit(() -> {
+                    DataInputStream body = input(data);
+                    return prepare(body.readInt(), body, data);
+                }));
             }
-            byte[] opPayload = new byte[opLen];
-            in.readFully(opPayload);
+        }
+        for (Future<Runnable> task : pending) {
+            out.writeByte(Protocol.TEXT_PREPARE);
+            try {
+                task.get().run();
+                out.writeBoolean(false);
+                out.writeInt(0);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                subReplyBytes.reset();
+                Protocol.writeString(subReplyOut, cause.getClass().getSimpleName() + ": " + cause.getMessage());
+                out.writeBoolean(true);
+                out.writeInt(subReplyBytes.size());
+                subReplyBytes.writeTo(out);
+            }
+        }
+        for (int i = pending.size(); i < count; i++) {
+            int opKind = in.readUnsignedByte();
+            byte[] opPayload = readOp(in);
             ByteArrayOutputStream subBytes = subReplyBytes;
             subBytes.reset();
             DataOutputStream subOut = subReplyOut;
@@ -123,6 +156,14 @@ final class TextCache {
         if (in.available() != 0) {
             throw new IOException("trailing bytes in text batch");
         }
+    }
+
+    private static byte[] readOp(DataInputStream in) throws IOException {
+        int len = in.readInt();
+        if (len < 0 || len > in.available()) throw new IOException("invalid text batch op length " + len);
+        byte[] data = new byte[len];
+        in.readFully(data);
+        return data;
     }
 
     void release(byte[] payload) throws IOException {
@@ -162,7 +203,7 @@ final class TextCache {
         int id = in.readInt();
         switch (kind) {
             case Protocol.TEXT_PREPARE:
-                prepare(id, in, payload);
+                prepare(id, in, payload).run();
                 break;
             case Protocol.TEXT_MEASURE: {
                 Prepared text = surface(trailingSurface(in, Float.BYTES)).text(id);
@@ -207,7 +248,7 @@ final class TextCache {
         }
     }
 
-    private void prepare(int id, DataInputStream in, byte[] payload) throws IOException {
+    private Runnable prepare(int id, DataInputStream in, byte[] payload) throws IOException {
         boolean scoped = hasPrepareSurface(in);
         int surface = 0;
         if (scoped) {
@@ -238,8 +279,8 @@ final class TextCache {
             if (in.available() > suffix) spans.get(i).hidden = Protocol.flag(in.readUnsignedByte(), 0);
         }
         if (in.available() != suffix) throw new IOException("invalid text prepare surface");
-        owner.prepared.put(id, new Prepared(
-                new Text.Prepared(text, style, maxLines, ellipsize, shadow, spans, attachments), density, !scoped));
+        Prepared prepared = new Prepared(new Text.Prepared(text, style, maxLines, ellipsize, shadow, spans, attachments), density, !scoped);
+        return () -> owner.prepared.put(id, prepared);
     }
 
     /** PREPARE has a variable body. The base style's spare flag identifies its optional suffix. */

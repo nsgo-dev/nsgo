@@ -481,6 +481,44 @@ func TestAndroidTextCommitBudgetSlowAndDroppedRepliesFullRecovery(t *testing.T) 
 	}
 }
 
+func TestAndroidTextPageBatches(t *testing.T) {
+	rt := newFakeJavaTextRuntime()
+	s := newTestAndroidSurface(rt, true)
+	defer s.textRPC.close()
+	measures := make([]driver.TextMeasureRequest, 33)
+	layouts := make([]driver.TextLayoutRequest, len(measures))
+	for i := range measures {
+		p := s.prepare(0, &driver.AttributedText{Text: fmt.Sprint(i), Style: driver.TextStyle{Font: driver.Font{Size: 16}}})
+		defer p.Release()
+		measures[i] = driver.TextMeasureRequest{Prepared: p, MaxWidth: driver.Auto}
+		layouts[i] = driver.TextLayoutRequest{Prepared: p, Size: driver.Size{Width: 100, Height: 24}}
+	}
+	sizes, done := s.MeasureBatch(measures)
+	if done != len(measures) {
+		t.Fatalf("measured %d of %d texts", done, len(measures))
+	}
+	for i, size := range sizes {
+		if size.Width != driver.Points(len(fmt.Sprint(i))*10) || size.Height != 24 {
+			t.Fatalf("text %d measured %v", i, size)
+		}
+	}
+	if _, done = s.MeasureBatch(measures); done != len(measures) {
+		t.Fatal("cached measurements incomplete")
+	}
+	if w, batches, _ := rt.counts(); w != 2 || batches != 2 {
+		t.Fatalf("got %d writes, %d batches, want two batches including a cached repeat", w, batches)
+	}
+	for i, layout := range s.LayoutBatch(layouts) {
+		if layout == nil || !layout.(*textLayout).native {
+			t.Fatalf("missing native layout %d", i)
+		}
+		layout.Release()
+	}
+	if _, batches, _ := rt.counts(); batches != 4 {
+		t.Fatalf("got %d batches after layout, want four", batches)
+	}
+}
+
 func TestAndroidTextStaleCacheEntryRecoversAndPermanentEOFShortCircuits(t *testing.T) {
 	rt := newFakeJavaTextRuntime()
 	s := newTestAndroidSurface(rt, true)

@@ -31,6 +31,7 @@ class ImageNode extends FrameLayout {
     private static final int DEFAULT_FADE = 300;
 
     private final ImageView placeholder, source;
+    private FrameVisibility animated;
     /** The request whose bitmaps the node shows. */
     int request;
     boolean nearest;
@@ -52,6 +53,20 @@ class ImageNode extends FrameLayout {
     private static final class Sharp {
         Drawable image;
         float scale, radius;
+        boolean held;
+
+        // Resume only playback that was deferred or stopped off screen. A finite animation that finished on screen stays finished.
+        void visible(boolean visible) {
+            if (!(image instanceof AnimatedImageDrawable)) return;
+            AnimatedImageDrawable drawable = (AnimatedImageDrawable) image;
+            if (visible && held) {
+                held = false;
+                drawable.start();
+            } else if (!visible && drawable.isRunning()) {
+                held = true;
+                drawable.stop();
+            }
+        }
     }
 
     ImageNode(Context context) {
@@ -251,12 +266,24 @@ class ImageNode extends FrameLayout {
     private void show(ImageView view, Drawable image) {
         Drawable old = view.getDrawable();
         if (old instanceof AnimatedImageDrawable && old != image) ((AnimatedImageDrawable) old).stop();
-        (view == placeholder ? placeholderSharp : sourceSharp).image = image;
-        (view == placeholder ? placeholderSharp : sourceSharp).radius = 0;
+        Sharp sharp = view == placeholder ? placeholderSharp : sourceSharp;
+        sharp.image = image;
+        sharp.radius = 0;
+        sharp.held = image instanceof AnimatedImageDrawable;
         if (nearest) setSampling(image);
         view.setImageDrawable(image);
         fit(view);
-        if (image instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) image).start();
+        if (image instanceof AnimatedImageDrawable) {
+            if (animated == null) animated = new FrameVisibility(this, visible -> {
+                sourceSharp.visible(visible);
+                placeholderSharp.visible(visible);
+            });
+            animated.watch();
+            sharp.visible(animated.inWindow());
+        } else if (animated != null && !(source.getDrawable() instanceof AnimatedImageDrawable)
+                && !(placeholder.getDrawable() instanceof AnimatedImageDrawable)) {
+            animated.stop();
+        }
     }
 
     /** A decoded image: a drawable and its size in pixels. */

@@ -40,9 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Text the engine prepares, measures and lays out on the reader thread, all
- * with StaticLayout; the UI thread only draws the final layouts. Lengths
- * here are pixels.
+ * Page batches prepare independent texts on workers. The reader publishes, measures and lays them out with StaticLayout, and the UI thread only draws the final layouts. Lengths here are pixels.
  */
 final class Text {
     /** A face of the app's fonts. */

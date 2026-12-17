@@ -34,6 +34,14 @@ final class Keyframes {
         return k;
     }
 
+    /** A translated or resized view can return under its own motion. Only suspend it when the containing viewport is also hidden. */
+    boolean movesBounds() {
+        for (float[] step : steps) {
+            if (step[2] != 1f || step[3] != 0f || step[4] != 0f || step[5] != 0f) return true;
+        }
+        return false;
+    }
+
     /** The look l shows at fraction x of a cycle on a view width by height pixels, over its own. */
     Look apply(Look l, float x, int width, int height) {
         for (int i = 1; i < steps.length; i++) {

@@ -69,6 +69,24 @@ public final class TextCacheCheck {
         prepBody[2] = 0;
         prepBody[3] = 99;
 
+        ByteArrayOutputStream page = new ByteArrayOutputStream();
+        DataOutputStream pageOut = new DataOutputStream(page);
+        pageOut.writeLong(76);
+        pageOut.writeByte(Protocol.TEXT_BATCH);
+        pageOut.writeInt(5);
+        for (int i = 0; i < 4; i++) {
+            prepBody[3] = (byte) (96 + i);
+            writeBatchOp(pageOut, Protocol.TEXT_PREPARE, i == 1 ? new byte[0] : prepBody);
+        }
+        writeBatchOp(pageOut, Protocol.TEXT_MEASURE, new byte[]{0, 0, 0, 99, 65, (byte) 160, 0, 0});
+        DataInputStream ready = reply(cache.request(page.toByteArray()), 76, Protocol.TEXT_BATCH);
+        check(ready.readInt() == 5, "page count");
+        for (int i = 0; i < 4; i++) {
+            check(ready.readUnsignedByte() == Protocol.TEXT_PREPARE && ready.readBoolean() == (i == 1), "page prepare order and failure isolation");
+            ready.skipBytes(ready.readInt());
+        }
+        check(ready.readUnsignedByte() == Protocol.TEXT_MEASURE && !ready.readBoolean() && ready.readInt() == 8 && ready.readFloat() == 20, "measure before publication");
+
         ByteArrayOutputStream measureOk = new ByteArrayOutputStream();
         DataOutputStream mo = new DataOutputStream(measureOk);
         mo.writeInt(99);

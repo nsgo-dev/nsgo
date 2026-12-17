@@ -16,7 +16,6 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.FrameLayout;
 
 /**
  * A text node: it draws the StaticLayout the engine laid out, where the
@@ -24,7 +23,7 @@ import android.widget.FrameLayout;
  * children, drawn over the text where the engine placed them, and take
  * their own touches.
  */
-class TextNode extends FrameLayout {
+class TextNode extends BoundedLayout {
     private static final PorterDuffXfermode TINT_MODE = new PorterDuffXfermode(PorterDuff.Mode.SRC_IN);
 
     private StaticLayout layout;
@@ -63,6 +62,7 @@ class TextNode extends FrameLayout {
     TextNode(Context context) {
         super(context);
         setWillNotDraw(false);
+        // Inline attachments may overflow until the first layout establishes every child's bounds.
         setClipChildren(false);
         setClipToPadding(false);
     }
@@ -115,6 +115,7 @@ class TextNode extends FrameLayout {
         this.clipLines = clipLines;
         this.shadow = shadow != null && (shadow.color >>> 24) != 0 ? shadow : null;
         overflows = overflowsBox();
+        if (overflows != hadOverflow) reportInk();
         this.backingDirty = true;
         if (layout == null) releaseBacking();
         invalidate();
@@ -127,7 +128,12 @@ class TextNode extends FrameLayout {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         overflows = overflowsBox();
+        reportInk();
         backingDirty = true;
+    }
+
+    @Override boolean containsInk() {
+        return !overflows && super.containsInk();
     }
 
     StaticLayout layout() {

@@ -1787,7 +1787,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Node n = nodes.valueAt(i);
             if (engine != null) engine.text.hide(surface, n.laid);
             if (n.animator != null) n.animator.cancel();
-            if (n.keyframer != null) n.keyframer.cancel();
+            stopKeyframes(n);
             if (n.web != null) n.web.destroy();
             if (n.video != null) n.video.destroy();
             if (n.gpu != null) n.gpu.destroy();
@@ -4246,7 +4246,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 && x < (n.area[0] + n.area[2]) * density && y < (n.area[1] + n.area[3]) * density;
         if (view instanceof ViewGroup && (n == null || n.pointerEvents != Protocol.POINTER_EVENTS_BOX_ONLY)) {
             ViewGroup group = (ViewGroup) view;
-            if (inside || area || !group.getClipChildren() && !Box.clips(view)) {
+            if (inside || area || (group instanceof BoundedLayout || !group.getClipChildren()) && !Box.clips(view)) {
                 for (int i = group.getChildCount() - 1; i >= 0; i--) {
                     View child = group.getChildAt(i);
                     float[] p = intoChild(group, child, x, y);
@@ -4346,7 +4346,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (self && Mouse.follows(n.events)) out.add(n.id);
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            boolean clips = group.getClipChildren() || view.getClipToOutline();
+            boolean clips = (group instanceof BoundedLayout ? Box.clips(view) : group.getClipChildren()) || view.getClipToOutline();
             if (Mouse.reachChildren(n != null, pe, clips, x, y, view.getWidth(), view.getHeight())) {
                 for (int i = group.getChildCount() - 1; i >= 0; i--) {
                     View child = group.getChildAt(i);
@@ -4378,7 +4378,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 && x < location[0] + view.getWidth() && y < location[1] + view.getHeight()) {
             return true;
         }
-        if (!(view instanceof ViewGroup) || Box.clips(view) || ((ViewGroup) view).getClipChildren()) {
+        if (!(view instanceof ViewGroup) || Box.clips(view) || !(view instanceof BoundedLayout) && ((ViewGroup) view).getClipChildren()) {
             return false;
         }
         ViewGroup group = (ViewGroup) view;
@@ -4702,7 +4702,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     accessoryShown = null;
                 }
                 if (n.animator != null) n.animator.cancel();
-                if (n.keyframer != null) n.keyframer.cancel();
+                stopKeyframes(n);
                 if (n.field != null) n.field.closeEditMenu();
                 if (n.web != null) n.web.destroy();
                 if (n.holder != null) {
@@ -7744,7 +7744,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             n.background = new Box();
             view.setBackground(n.background);
         }
+        boolean clipped = n.background.clip;
         n.background.clip = Protocol.flag(flags, 0);
+        if (n.view instanceof BoundedLayout && clipped != n.background.clip) {
+            ((BoundedLayout) n.view).recheckChildren();
+            ((BoundedLayout) n.view).reportInk();
+        }
         if (n.animator != null) n.animator.cancel(); // n.shown is where it stopped
         runKeyframes(n, keyframes);
         boolean fresh = n.fresh;
@@ -7842,12 +7847,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    private static void stopKeyframes(Node n) {
+        if (n.keyframeVisibility != null) n.keyframeVisibility.stop();
+        n.keyframeVisibility = null;
+        if (n.keyframer != null) n.keyframer.cancel();
+        n.keyframer = null;
+    }
+
     /** Runs keyframes over n's look, or stops what ran when they change. */
     private void runKeyframes(Node n, Keyframes keyframes) {
         if (reduceMotion()) keyframes = new Keyframes();
         if (keyframes.equals(n.keyframes)) return;
-        if (n.keyframer != null) n.keyframer.cancel();
-        n.keyframer = null;
+        stopKeyframes(n);
         n.keyframes = keyframes.steps.length > 0 ? keyframes : null;
         if (n.keyframes == null) return;
         ValueAnimator a = ValueAnimator.ofFloat(0, 1);
@@ -7858,6 +7869,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         a.addUpdateListener(v -> paint(n));
         n.keyframer = a;
         a.start();
+        if (keyframes.iterations <= 0) {
+            n.keyframeVisibility = new FrameVisibility(n.view, keyframes.movesBounds(), visible -> {
+                if (visible) a.resume();
+                else a.pause();
+            });
+            n.keyframeVisibility.watch();
+        }
     }
 
     private void input(Node n, DataInputStream in) throws IOException {
@@ -8373,8 +8391,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         Group(Context context) {
             super(context);
-            setClipChildren(false);
             setClipToPadding(false);
+        }
+
+        @Override boolean containsInk() {
+            return effect == null && super.containsInk();
         }
 
         @Override
@@ -8436,7 +8457,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 boolean slop = c.slop != null && x >= -c.slop[3] * density && y >= -c.slop[0] * density
                         && x < child.getWidth() + c.slop[1] * density && y < child.getHeight() + c.slop[2] * density;
                 // Overflow: Hidden clips the body, leaving getClipChildren false.
-                boolean area = child instanceof ViewGroup && !((ViewGroup) child).getClipChildren() && !Box.clips(child)
+                boolean area = child instanceof ViewGroup && (child instanceof BoundedLayout || !((ViewGroup) child).getClipChildren()) && !Box.clips(child)
                         || c.area != null && x >= c.area[0] * density && y >= c.area[1] * density
                         && x < (c.area[0] + c.area[2]) * density && y < (c.area[1] + c.area[3]) * density;
                 if (!slop && !area) continue;
@@ -9577,7 +9598,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /** A styled container whose outer decoration stays outside its content clip. */
-    private static class DecoratedGroup extends FrameLayout {
+    private static class DecoratedGroup extends BoundedLayout {
         DecoratedGroup(Context context) {
             super(context);
         }
@@ -9599,6 +9620,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** A modal's layer: it takes the touches its children leave, so none reach the views it covers. */
     private final class Layer extends DecoratedGroup {
+        @Override boolean boundsChildren() { return false; }
+
         final Object backdropState = Backdrop.createState();
         private final Backdrop.Callbacks backdropCallbacks = new Backdrop.Callbacks() {
             @Override public void superDraw(Canvas canvas) { Layer.super.draw(canvas); }
@@ -9671,6 +9694,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         /** The keyframe animation running over the look, and what it runs. */
         Keyframes keyframes;
         ValueAnimator keyframer;
+        FrameVisibility keyframeVisibility;
         /** The node the view went into, whose perspective its turns are seen in. */
         Node up;
         /** A modal's animation, -1 for other nodes, and whether it was presented. */
