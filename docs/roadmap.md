@@ -140,7 +140,7 @@ The [core contract](architecture/services.md#now-playing) runs on macOS ([#1084]
 
 | Item | Reference | Done when |
 | --- | --- | --- |
-| Background refresh & processing checked on devices | [#740](https://github.com/nsgo-dev/nsgo/issues/740) | A run the debugger's `_simulateLaunchForTaskWithIdentifier:` starts on an iPhone with the app suspended and not running (for both `.refresh` and `.processing`), a watchOS `WKApplicationRefreshBackgroundTask` run, and one `adb shell cmd jobscheduler run -f` starts on an Android phone with the app's process ended and with its view showing, show a notification and update a widget, with the next run scheduled; a Mac app runs its activity while hidden; a run whose time runs out ends its context |
+| Extended background task checks on devices | [#740](https://github.com/nsgo-dev/nsgo/issues/740) | Check both `.refresh` and `.processing` from a cold launch on iPhone, `WKApplicationRefreshBackgroundTask` on Apple Watch, and `JobScheduler` on an Android phone both after process death and with a view open. Verify notification delivery, widget updates, rescheduling and cancellation on expiration. Check that a hidden Mac app runs its activity. |
 
 ## Spotlight indexing and app shortcuts
 
