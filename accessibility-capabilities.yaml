@@ -245,7 +245,7 @@ targets:
         notes: Maps click, long-click, scroll forward/backward, expand, collapse, set-progress, and stable-ID custom AccessibilityAction entries (no escape/magicTap on Android).
       live_regions_and_announcements:
         status: supported
-        notes: Maps native ACCESSIBILITY_LIVE_REGION_POLITE / ASSERTIVE, ItemAnnounce, and active-descendant TalkBack announcements (negotiated via CAP_ACTIVE_DESCENDANT, awaiting the next classes.dex rebuild); Android AccessibilityNodeInfo has no native controls or active-descendant relation API.
+        notes: Maps ACCESSIBILITY_LIVE_REGION_POLITE / ASSERTIVE and ItemAnnounce. The bundled runtime advertises CAP_ACTIVE_DESCENDANT for TalkBack announcements when the active option changes. Android AccessibilityNodeInfo has no native controls or active-descendant relation API.
     canvas_node:
       overall: supported
       focus_traversal: supported
