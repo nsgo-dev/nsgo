@@ -112,7 +112,7 @@ func TestAndroidBackgroundRefresh(t *testing.T) {
 		t.Fatalf("refresh PID %q, want a new Go process after %s", second, first)
 	}
 	run(append([]string{"shell", "cmd", "jobscheduler", "timeout"}, job...)...)
-	if got := read("stopped"); got != context.Canceled.Error() {
+	if got := read("stopped"); got != second+" "+context.Canceled.Error() {
 		t.Fatalf("stopped refresh context: %q", got)
 	}
 	t.Logf("JobScheduler started Go PID %s after PID %s exited and cancelled its context", second, first)
