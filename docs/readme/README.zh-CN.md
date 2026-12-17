@@ -13,6 +13,7 @@
   <a href="https://github.com/nsgo-dev/nsgo/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/nsgo-dev/nsgo"></a>
   <a href="https://pkg.go.dev/github.com/nsgo-dev/nsgo"><img alt="Go 文档" src="https://pkg.go.dev/badge/github.com/nsgo-dev/nsgo.svg"></a>
   <a href="../../LICENSE"><img alt="许可证" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="https://getmac.io"><img alt="构建由 GetMac 提供" src="https://getmac.io/badge.svg"></a>
 </p>
 
 <p align="center">
