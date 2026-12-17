@@ -68,8 +68,7 @@ func TestTree(t *testing.T) {
 	})
 }
 
-// TestTreeChevronReuse turns a chevron only as its item expands: a cell
-// reused for an expanded item shows its chevron turned at once.
+// TestTreeChevronReuse checks that only a change in the same item's expansion state turns its chevron.
 func TestTreeChevronReuse(t *testing.T) {
 	headless(t)
 	kids := map[any][]any{"a": {"a/x"}, "a/x": {"f"}, "b": {"b1", "b2"}}
@@ -95,6 +94,12 @@ func TestTreeChevronReuse(t *testing.T) {
 	chevron := func() *nsgotest.View { return app.Find("label:a/x >> role:button Expand") }
 	if s := chevron().Style; s.Transform.Rotate != 90 || s.Transition.Duration != 0 {
 		t.Fatalf("a reused cell's chevron turns %v for %v, want 90 at once", s.Transform.Rotate, s.Transition.Duration)
+	}
+	dark := desktopEnv
+	dark.Dark = true
+	app.SetEnvironment(dark)
+	if s := chevron().Style; s.Transform.Rotate != 90 || s.Transition.Duration != 0 {
+		t.Fatalf("restyling a chevron turns %v for %v, want 90 at once", s.Transform.Rotate, s.Transition.Duration)
 	}
 	app.Press("label:a/x >> role:button Expand")
 	if d := chevron().Style.Transition.Duration; d != quick.Duration {
