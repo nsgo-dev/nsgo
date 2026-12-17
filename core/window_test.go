@@ -101,6 +101,32 @@ func newPlatformMain(t *testing.T, app func(cx *Scope) Node) *windows {
 	return w
 }
 
+func TestFontScaleAcrossWindows(t *testing.T) {
+	var second *Scope
+	w := newPlatformMain(t, func(cx *Scope) Node {
+		cx.OpenWindow(WindowOptions{Width: 200, Height: 100}, func(other *Scope) Node {
+			second = other
+			return Text{Content: "Second", Style: Style{FontSize: 12}}
+		})
+		return Text{Content: "Main", Style: Style{FontSize: 12}}
+	})
+	if second == nil || len(w.app.Surfaces()) != 1 {
+		t.Fatal("the secondary window did not open")
+	}
+	ids := []uint32{0, w.app.Surfaces()[0].ID()}
+	for _, id := range ids {
+		w.take(id, driver.ItemText)
+	}
+	second.SetFontScale(1.5)
+	w.commit()
+	for _, id := range ids {
+		items := w.take(id, driver.ItemText)
+		if len(items) != 1 || items[0].Text.Style.Font.Size != 18 {
+			t.Errorf("surface %d did not re-emit scaled text", id)
+		}
+	}
+}
+
 func TestPlatformMainControlsTheFirstSurface(t *testing.T) {
 	var main *Window
 	var cx *Scope

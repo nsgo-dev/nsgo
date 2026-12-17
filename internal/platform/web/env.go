@@ -28,7 +28,7 @@ type watch struct {
 	displayFrameFn   js.Func
 	tzTimer          js.Value
 	tzTick           js.Func
-	// settings are what Intl says of settingsFor's hours and weeks.
+	// settings are what Intl says of settingsFor's dates, hours and weeks.
 	settingsFor string
 	settings    driver.LocaleSettings
 	// battery is the page's battery once getBattery resolves; known says whether it did.
@@ -67,6 +67,9 @@ func (s *surface) watchStart(page bool) {
 	w.pointerFine = g.Call("matchMedia", "(pointer: fine)")
 	w.pointerCoarse = g.Call("matchMedia", "(pointer: coarse)")
 	w.probe = s.doc.Call("createElement", "div")
+	if css := g.Get("CSS"); css.Truthy() && css.Get("supports").Type() == js.TypeFunction && css.Call("supports", "color", "AccentColor").Bool() {
+		setStyle(w.probe, map[string]string{"color": "AccentColor", "color-scheme": "light dark"})
+	}
 	setStyle(w.probe, map[string]string{
 		"position": "fixed", "left": "0", "top": "0", "visibility": "hidden", "pointer-events": "none",
 		"box-sizing": "content-box", "width": "1rem", "height": "0",
@@ -503,6 +506,10 @@ func (s *surface) environment() driver.Environment {
 	case !s.doc.Call("hasFocus").Bool():
 		env.Lifecycle = driver.LifecycleInactive
 	}
+	// Check the inline declaration first. An unsupported system color would otherwise resolve to inherited text.
+	if w.probe.Get("style").Get("color").String() != "" {
+		env.AccentColor, _ = driver.ParseColor(css.Get("color").String())
+	}
 	if lang := g.Get("navigator").Get("language"); lang.Type() == js.TypeString {
 		env.Locale = lang.String()
 		primary, _, _ := strings.Cut(strings.ToLower(env.Locale), "-")
@@ -576,9 +583,7 @@ func simulate(env *driver.Environment, os driver.OS) {
 	}
 }
 
-// localeSettings is what the browser's Intl says of locale's hours and
-// weeks, read once per locale: its hour cycle, which some browsers take
-// from the system's 24-hour time, and its first day of the week.
+// localeSettings reads Intl's short date, hour cycle and first day of the week once per locale.
 func (s *surface) localeSettings(locale string) driver.LocaleSettings {
 	if s.watch.settingsFor == locale {
 		return s.watch.settings
@@ -586,6 +591,7 @@ func (s *surface) localeSettings(locale string) driver.LocaleSettings {
 	var out driver.LocaleSettings
 	intl := js.Global().Get("Intl")
 	if intl.Truthy() {
+		out.ShortDatePattern = shortDatePattern(intl, locale)
 		opts := intl.Get("DateTimeFormat").New(locale, map[string]any{"hour": "numeric"}).Call("resolvedOptions")
 		if hc := opts.Get("hourCycle"); hc.Type() == js.TypeString {
 			out.HourCycle = hc.String()
@@ -605,6 +611,42 @@ func (s *surface) localeSettings(locale string) driver.LocaleSettings {
 	}
 	s.watch.settingsFor, s.watch.settings = locale, out
 	return out
+}
+
+// A single-digit month and day distinguish zero-padded fields. Use Latin digits to count widths independently of the user's numbering system.
+func shortDatePattern(intl js.Value, locale string) string {
+	f := intl.Get("DateTimeFormat").New(locale, map[string]any{"dateStyle": "short", "numberingSystem": "latn"})
+	if f.Get("formatToParts").Type() != js.TypeFunction {
+		return ""
+	}
+	parts := f.Call("formatToParts", js.Global().Get("Date").New(2001, 0, 2))
+	var out strings.Builder
+	for i := 0; i < parts.Length(); i++ {
+		part := parts.Index(i)
+		v := part.Get("value").String()
+		switch part.Get("type").String() {
+		case "year":
+			if len(v) == 2 {
+				out.WriteString("yy")
+			} else {
+				out.WriteString("y")
+			}
+		case "month":
+			out.WriteString(strings.Repeat("M", min(2, len(v))))
+		case "day":
+			out.WriteString(strings.Repeat("d", min(2, len(v))))
+		case "era":
+			out.WriteString("G")
+		case "literal":
+			if strings.ContainsAny(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'") {
+				v = "'" + strings.ReplaceAll(v, "'", "''") + "'"
+			}
+			out.WriteString(v)
+		default:
+			return ""
+		}
+	}
+	return out.String()
 }
 
 // webWideColor reports whether the browser reports a P3 display gamut and its

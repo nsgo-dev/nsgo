@@ -10,18 +10,19 @@ func TestRegionalOf(t *testing.T) {
 		locale string
 		want   Regional
 	}{
-		{"en-US", Regional{7, "h12", "us", "fahrenheit"}},
-		{"en-GB", Regional{1, "h23", "uk", "celsius"}},
-		{"de-DE", Regional{1, "h23", "metric", "celsius"}},
-		{"ar-EG", Regional{6, "h12", "metric", "celsius"}},
-		{"en-US-u-fw-mon-hc-h23-ms-metric-mu-celsius", Regional{1, "h23", "metric", "celsius"}},
-		{"de-DE-u-mu-fahrenhe", Regional{1, "h23", "metric", "fahrenheit"}},
-		{"zh", Regional{1, "h23", "metric", "celsius"}},
-		{"zh-TW", Regional{7, "h12", "metric", "celsius"}},
-		{"is", Regional{7, "h23", "metric", "celsius"}},
-		{"ar-AE", Regional{1, "h12", "metric", "celsius"}},
-		{"dv", Regional{5, "h12", "metric", "celsius"}},
+		{"en-US", Regional{7, "h12", "us", "fahrenheit", ""}},
+		{"en-GB", Regional{1, "h23", "uk", "celsius", ""}},
+		{"de-DE", Regional{1, "h23", "metric", "celsius", ""}},
+		{"ar-EG", Regional{6, "h12", "metric", "celsius", ""}},
+		{"en-US-u-fw-mon-hc-h23-ms-metric-mu-celsius", Regional{1, "h23", "metric", "celsius", ""}},
+		{"de-DE-u-mu-fahrenhe", Regional{1, "h23", "metric", "fahrenheit", ""}},
+		{"zh", Regional{1, "h23", "metric", "celsius", ""}},
+		{"zh-TW", Regional{7, "h12", "metric", "celsius", ""}},
+		{"is", Regional{7, "h23", "metric", "celsius", ""}},
+		{"ar-AE", Regional{1, "h12", "metric", "celsius", ""}},
+		{"dv", Regional{5, "h12", "metric", "celsius", ""}},
 	} {
+		c.want.ShortDatePattern = Pattern(c.locale, DateOptions{Date: ShortStyle})
 		if got := RegionalOf(c.locale); got != c.want {
 			t.Errorf("RegionalOf(%q) = %+v, want %+v", c.locale, got, c.want)
 		}

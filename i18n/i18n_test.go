@@ -94,34 +94,38 @@ func TestPluralNonFinite(t *testing.T) {
 
 func TestRegional(t *testing.T) {
 	for _, c := range []struct {
-		name     string
-		locale   string
-		settings core.LocaleSettings
-		want     i18n.RegionalSettings
+		name         string
+		locale       string
+		formatLocale string
+		settings     core.LocaleSettings
+		want         i18n.RegionalSettings
 	}{
 		{
-			name:     "preserves script on zh-Hant-TW with US region",
-			locale:   "zh-Hant-TW",
-			settings: core.LocaleSettings{Region: "US"},
-			want:     i18n.RegionalSettings{FirstDayOfWeek: 7, HourCycle: "h12", MeasurementSystem: "us", TemperatureUnit: "fahrenheit"},
+			name:         "preserves script on zh-Hant-TW with US region",
+			locale:       "zh-Hant-TW",
+			formatLocale: "zh-Hant-US",
+			settings:     core.LocaleSettings{Region: "US"},
+			want:         i18n.RegionalSettings{FirstDayOfWeek: 7, HourCycle: "h12", MeasurementSystem: "us", TemperatureUnit: "fahrenheit"},
 		},
 		{
-			name:     "handles underscore locale en_US with GB region",
-			locale:   "en_US",
-			settings: core.LocaleSettings{Region: "GB"},
-			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
+			name:         "handles underscore locale en_US with GB region",
+			locale:       "en_US",
+			formatLocale: "en-GB",
+			settings:     core.LocaleSettings{Region: "GB"},
+			want:         i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
 		},
 		{
 			name:     "preserves unicode extensions when replacing region",
 			locale:   "en-US-u-fw-mon-mu-celsius",
-			settings: core.LocaleSettings{Region: "US"},
+			settings: core.LocaleSettings{Region: "US", ShortDatePattern: "y.MM.dd"},
 			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h12", MeasurementSystem: "us", TemperatureUnit: "celsius"},
 		},
 		{
-			name:     "malformed locale falls back to und with region",
-			locale:   "not a tag!",
-			settings: core.LocaleSettings{Region: "GB"},
-			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
+			name:         "malformed locale falls back to und with region",
+			locale:       "not a tag!",
+			formatLocale: "und-GB",
+			settings:     core.LocaleSettings{Region: "GB"},
+			want:         i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -130,6 +134,10 @@ func TestRegional(t *testing.T) {
 				got = i18n.Regional(cx)
 				return core.View{}
 			}, nsgotest.Environment(core.Environment{Locale: c.locale, LocaleSettings: c.settings}))
+			c.want.ShortDatePattern = c.settings.ShortDatePattern
+			if c.formatLocale != "" {
+				c.want.ShortDatePattern = i18n.DatePattern(c.formatLocale, i18n.DateOptions{Date: i18n.ShortStyle})
+			}
 			if got != c.want {
 				t.Errorf("Regional(locale=%q, settings=%+v) = %+v, want %+v", c.locale, c.settings, got, c.want)
 			}

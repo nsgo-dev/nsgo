@@ -1103,11 +1103,13 @@ func TestEnvProbeAppliesPinAndUpdatesRaw(t *testing.T) {
 	}
 }
 
-// A phone draws text at the size the app wrote, as every device does, and only the user's text size setting scales it.
+// A phone draws text at the size the app wrote until the system, host or app sets a multiplier.
 func TestPhoneDrawsTextAtItsAuthoredSize(t *testing.T) {
 	p := &recorder{}
+	var scope *core.Scope
 	var seenFontScales []float32
 	e := Start(p, func(cx *core.Scope) core.Node {
+		scope = cx
 		cx.Effect(func() {
 			seenFontScales = append(seenFontScales, cx.Env().FontScale())
 		})
@@ -1141,6 +1143,21 @@ func TestPhoneDrawsTextAtItsAuthoredSize(t *testing.T) {
 	}
 	if len(seenFontScales) != 2 || seenFontScales[0] != 1 || seenFontScales[1] != 2 {
 		t.Fatalf("FontScale = %v, want [1 2]", seenFontScales)
+	}
+	scope.Post(func() { scope.SetFontScale(1.5) })
+	e.Sync()
+	e.SetHostEnvironment(HostEnvironment{FontScale: 3})
+	e.Sync()
+	if got := lastFontSize(); got != 19.5 {
+		t.Fatalf("app text size = %v, want 19.5 despite host update", got)
+	}
+	scope.Post(func() { scope.SetFontScale(0) })
+	e.Sync()
+	if got := lastFontSize(); got != 39 {
+		t.Fatalf("restored text size = %v, want host size 39", got)
+	}
+	if !slices.Equal(seenFontScales, []float32{1, 2, 1.5, 3}) {
+		t.Fatalf("FontScale = %v", seenFontScales)
 	}
 }
 

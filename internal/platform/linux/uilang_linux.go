@@ -18,6 +18,7 @@ var (
 	gSetenv      func(*byte, *byte, int32) int32
 	gUnsetenv    func(*byte)
 	cSetlocale   func(int32, *byte) uintptr
+	nlLanginfo   func(int32) uintptr
 	nlMsgCatCntr uintptr
 
 	// Saved process state before the first forced language is applied.
@@ -67,6 +68,9 @@ func initUILang() {
 			purego.RegisterFunc(&cSetlocale, sym)
 		}
 		nlMsgCatCntr = lookupLibc("_nl_msg_cat_cntr")
+		if sym := lookupLibc("nl_langinfo"); sym != 0 {
+			purego.RegisterFunc(&nlLanginfo, sym)
+		}
 	})
 }
 

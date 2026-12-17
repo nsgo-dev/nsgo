@@ -2390,12 +2390,29 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
             // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT.
             d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT);
-            // The system's dynamic colors end the environment.
             DynamicColors.write(getContext(), d);
+            Protocol.writeString(d, first.shortDatePattern(formatLocale));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
         return bytes.toByteArray();
+    }
+
+    // Insets change far more often than regional preferences. Keep the pattern until the locale or host override changes.
+    private java.util.Locale dateLocale;
+    private boolean dateFromHost;
+    private String datePattern;
+
+    private String shortDatePattern(java.util.Locale locale) {
+        boolean fromHost = hostLocale != null;
+        if (datePattern == null || !locale.equals(dateLocale) || fromHost != dateFromHost) {
+            java.text.DateFormat date = fromHost ? java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale)
+                    : android.text.format.DateFormat.getDateFormat(getContext());
+            datePattern = date instanceof java.text.SimpleDateFormat ? ((java.text.SimpleDateFormat) date).toPattern() : "";
+            dateLocale = locale;
+            dateFromHost = fromHost;
+        }
+        return datePattern;
     }
 
     /** Reports the surface's interface orientation using UIKit's UIInterfaceOrientation convention, or 0 on TV / without a display. */

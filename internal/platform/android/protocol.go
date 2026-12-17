@@ -650,8 +650,22 @@ func readEnvironment(r *reader) driver.Environment {
 	env.WideColor = sixth&capWideColor != 0
 	env.Purchases = purchasesSupported(third, sixth)
 	readSeventhCapabilities(r)
-	env.DynamicColors = readDynamicColors(r)
+	readEnvironmentAppearance(r, &env)
 	return env
+}
+
+// Both environment messages and resizes carry this optional tail. Older runtimes stop after the palette or an earlier capability byte.
+func readEnvironmentAppearance(r *reader, env *driver.Environment) {
+	env.DynamicColors = readDynamicColors(r)
+	if colors := env.DynamicColors; colors != nil {
+		env.AccentColor = colors.Light.Primary
+		if env.Dark {
+			env.AccentColor = colors.Dark.Primary
+		}
+	}
+	if len(r.buf) >= 4 {
+		env.LocaleSettings.ShortDatePattern = r.str()
+	}
 }
 
 // The third capability byte's bits, kept in sync with Protocol.java's CAP_* constants.

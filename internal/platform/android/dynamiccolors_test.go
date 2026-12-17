@@ -175,8 +175,8 @@ func TestDynamicColorsJavaMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_FOLDER_WRITE[^)]*\);\s*(//[^\n]*\n\s*)*DynamicColors\.write\(getContext\(\), d\);\s*\}`).Match(view) {
-		t.Fatal("NsgoView.java does not end the environment with DynamicColors.write after the seventh capability byte")
+	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_FOLDER_WRITE[^)]*\);\s*DynamicColors\.write\(getContext\(\), d\);\s*Protocol\.writeString\(d, first\.shortDatePattern\(formatLocale\)\);`).Match(view) {
+		t.Fatal("NsgoView.java must write dynamic colors then the short date after the seventh capability byte")
 	}
 }
 
@@ -195,7 +195,7 @@ func snake(name string) string {
 	return b.String()
 }
 
-// The dynamic colors end the environment, after the seventh capability byte; a runtime that ends before them reports none.
+// Dynamic colors and the short date follow the seventh capability byte. Earlier runtimes report neither.
 func TestReadEnvironmentDynamicColors(t *testing.T) {
 	payload := func(tail ...byte) []byte {
 		var w writer
@@ -231,5 +231,15 @@ func TestReadEnvironmentDynamicColors(t *testing.T) {
 	env := readEnvironment(&r)
 	if env.DynamicColors == nil || env.DynamicColors.Light.Primary != driver.RGB(0x203040) || env.DynamicColors.Dark.OutlineVariant != driver.RGB(0x203040+2*schemeRoles-1) {
 		t.Fatalf("dynamic colors %+v", env.DynamicColors)
+	}
+	if env.AccentColor != env.DynamicColors.Light.Primary || env.LocaleSettings.ShortDatePattern != "" {
+		t.Fatal("incorrect accent or date pattern for an older runtime")
+	}
+	roles.str("dd.MM.y")
+	r = reader{roles.buf}
+	env = driver.Environment{Dark: true}
+	readEnvironmentAppearance(&r, &env)
+	if env.AccentColor != driver.RGB(0x203040+schemeRoles) || env.LocaleSettings.ShortDatePattern != "dd.MM.y" || len(r.buf) != 0 {
+		t.Fatalf("dark accent = %v, date = %q, remaining bytes = %d", env.AccentColor, env.LocaleSettings.ShortDatePattern, len(r.buf))
 	}
 }

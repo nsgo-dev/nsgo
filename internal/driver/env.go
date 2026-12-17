@@ -668,17 +668,12 @@ func (e VerticalBarEdge) String() string {
 	return "unspecified"
 }
 
-// LocaleSettings are the regional preferences the user set, in Intl's
-// names: FirstDayOfWeek 1 for Monday to 7 for Sunday (ISO 8601),
-// HourCycle "h11", "h12", "h23" or "h24", MeasurementSystem "metric",
-// "us" or "uk", TemperatureUnit "celsius" or "fahrenheit"; zero where
-// the platform does not say, which Region decides, else the locale's
-// region (i18n.Regional). Region is the region whose formats the user
-// chose apart from the language, such as Linux's LC_TIME, an ISO 3166
-// code.
+// LocaleSettings holds the user's regional preferences. FirstDayOfWeek runs from 1 for Monday to 7 for Sunday (ISO 8601), HourCycle is "h11", "h12", "h23" or "h24", MeasurementSystem is "metric", "us" or "uk", and TemperatureUnit is "celsius" or "fahrenheit". Region is the ISO 3166 region whose formats the user chose apart from the language, such as Linux's LC_TIME. i18n.Regional fills missing preferences from the locale.
 type LocaleSettings struct {
-	FirstDayOfWeek    int
-	HourCycle         string
+	FirstDayOfWeek int
+	HourCycle      string
+	// ShortDatePattern is the user's short date in Unicode date pattern notation, such as "M/d/yy".
+	ShortDatePattern  string
 	MeasurementSystem string
 	TemperatureUnit   string
 	Region            string

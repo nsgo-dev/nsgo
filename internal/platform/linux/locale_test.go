@@ -4,6 +4,21 @@ package linux
 
 import "testing"
 
+func TestPOSIXDatePattern(t *testing.T) {
+	for in, want := range map[string]string{
+		"%Y-%m-%d":   "y-MM-dd",
+		"%m/%d/%y":   "MM/dd/yy",
+		"%-d.%-m.%Y": "d.M.y",
+		"%Y年%m月%d日":  "y年MM月dd日",
+		"%d de %B":   "dd' de 'MMMM",
+		"%x":         "",
+	} {
+		if got := posixDatePattern(in); got != want {
+			t.Errorf("posixDatePattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The session's POSIX categories give the region of its formats and its
 // measurement system, apart from the language.
 func TestLocaleSettingsFollowThePOSIXCategories(t *testing.T) {

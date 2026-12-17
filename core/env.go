@@ -2,6 +2,7 @@ package core
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -76,7 +77,8 @@ type Env struct {
 	notificationIcon, notificationImage            *Signal[bool]
 	transparent, taskbar                           *Signal[bool]
 	excludeCapture                                 *Signal[bool]
-	fontScale, ratio                               *Signal[float32]
+	systemFontScale, forcedFontScale, ratio        *Signal[float32]
+	fontScale                                      *Memo[float32]
 	// locale and systemRTL are the platform's or the host's; forced is
 	// the locale Scope.SetLocale forces.
 	locale, forced *Signal[string]
@@ -230,7 +232,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		transparent:               f(),
 		taskbar:                   f(),
 		excludeCapture:            f(),
-		fontScale:                 NewSignal(cx, float32(1)),
+		systemFontScale:           NewSignal(cx, float32(1)),
 		ratio:                     NewSignal(cx, float32(1)),
 		locale:                    NewSignal(cx, ""),
 		forced:                    NewSignal(cx, ""),
@@ -271,10 +273,12 @@ func newEnv(cx *Scope, app *Env) *Env {
 	}
 	if app != nil {
 		e.forced, e.appearance, e.tokens = app.forced, app.appearance, app.tokens
+		e.forcedFontScale = app.forcedFontScale
 		e.network = app.network
 		e.systemWakes = app.systemWakes
 	} else {
 		e.network = newNetworkState(cx)
+		e.forcedFontScale = NewSignal(cx, float32(0))
 		e.systemWakes = NewSignal(cx, 0)
 	}
 	e.shown = NewMemoFunc(cx, func() Geometry {
@@ -297,6 +301,12 @@ func newEnv(cx *Scope, app *Env) *Env {
 	})
 	// The app lays out in the direction of the language it shows, else of
 	// the locale it forces, else as the system does.
+	e.fontScale = NewMemo(cx, func() float32 {
+		if scale := e.forcedFontScale.Get(); scale > 0 {
+			return scale
+		}
+		return e.systemFontScale.Get()
+	})
 	e.rtl = NewMemo(cx, func() bool {
 		if lang := e.language.Get(); lang != "" {
 			return rightToLeft(lang)
@@ -404,7 +414,7 @@ func (e *Env) set(v Environment) {
 	e.transparent.Set(v.CanMakeWindowsTransparent)
 	e.taskbar.Set(v.CanSkipTaskbar)
 	e.excludeCapture.Set(v.CanExcludeFromCapture)
-	e.fontScale.Set(v.FontScale)
+	e.systemFontScale.Set(v.FontScale)
 	e.ratio.Set(v.PixelRatio)
 	e.locale.Set(v.Locale)
 	e.settings.Set(v.LocaleSettings)
@@ -741,7 +751,7 @@ func sameDynamicColors(a, b *DynamicColors) bool {
 // AppearanceSystem.
 func (e *Env) Appearance() Appearance { return e.appearance.Get() }
 
-// FontScale returns the user's text size multiplier.
+// FontScale returns the app's text size multiplier, following its host or the system unless SetFontScale overrides it.
 func (e *Env) FontScale() float32 { return e.fontScale.Get() }
 
 // ReduceMotion reports whether the user asked for less motion.
@@ -1038,9 +1048,7 @@ func (e *Env) Locale() string {
 	return e.locale.Get()
 }
 
-// LocaleSettings returns how the user reads weeks, times and measures,
-// apart from the language, where the platform says: zero where it does
-// not. Package i18n's Regional fills them in from the locale's region.
+// LocaleSettings reports the user's preferences for weeks, dates, times and measures. i18n.Regional fills missing values from the locale.
 func (e *Env) LocaleSettings() LocaleSettings { return e.settings.Get() }
 
 // Displays returns the reported displays in screen coordinates. Frame is the
@@ -1145,6 +1153,25 @@ func (cx *Scope) SetLocale(locale string) {
 	cx.Env().forced.Set(locale)
 	if t := cx.tree(); t != nil {
 		t.changed = true
+	}
+}
+
+// SetFontScale sets the app's text size multiplier across windows. A positive, finite scale replaces the system or host scale. Zero restores it. Sizes outside text and text that opts out of scaling stay unchanged.
+func (cx *Scope) SetFontScale(scale float32) {
+	if !(scale >= 0 && scale <= math.MaxFloat32) {
+		return
+	}
+	override := cx.Env().forcedFontScale
+	if override.GetUntracked() == scale {
+		return
+	}
+	override.Set(scale)
+	// Static text reads the scale during commit without subscribing to the signal.
+	if t := cx.rt.tree; t != nil {
+		t.markAll()
+	}
+	for _, t := range cx.rt.surfaces {
+		t.markAll()
 	}
 }
 

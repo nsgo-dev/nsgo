@@ -28,6 +28,8 @@ func TestRegionalFollowsTheUser(t *testing.T) {
 		{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "metric", TemperatureUnit: "celsius"},
 	}
 	for i := range want {
+		locale := []string{"en-US", "en-US", "en-DE"}[i]
+		want[i].ShortDatePattern = i18n.DatePattern(locale, i18n.DateOptions{Date: i18n.ShortStyle})
 		if got[i] != want[i] {
 			t.Errorf("environment %d: %+v, want %+v", i, got[i], want[i])
 		}

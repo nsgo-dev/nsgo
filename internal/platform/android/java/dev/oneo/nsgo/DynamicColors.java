@@ -5,7 +5,7 @@ import android.os.Build;
 import java.io.DataOutputStream;
 import java.io.IOException;
 
-/** The system's dynamic colors, Material You's, which end the environment (core.Env.DynamicColors). */
+/** The system's Material You palette (core.Env.DynamicColors). */
 final class DynamicColors {
     private DynamicColors() {}
 

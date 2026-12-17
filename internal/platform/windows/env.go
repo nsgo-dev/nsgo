@@ -126,6 +126,7 @@ const (
 	localeIReadingLayout      = 0x0070
 	localeIFirstDayOfWeek     = 0x100C // 0 Monday to 6 Sunday
 	localeSTimeFormat         = 0x1003
+	localeSShortDate          = 0x001F
 	localeIMeasure            = 0x000D // 0 metric, 1 U.S.
 	localeReturnNumber        = 0x20000000
 	localeNameMaxLength       = 85
@@ -767,9 +768,7 @@ func userLocale() string {
 	return name
 }
 
-// localeSettings reads the regional format with the user's changes:
-// the first day of the week, the time format's hour letter and the
-// measurement system.
+// localeSettings reads the user's first weekday, short date, hour cycle and measurement system.
 func localeSettings() driver.LocaleSettings {
 	var s driver.LocaleSettings
 	number := func(kind uintptr) (uint32, bool) {
@@ -781,6 +780,9 @@ func localeSettings() driver.LocaleSettings {
 		s.FirstDayOfWeek = int(first) + 1
 	}
 	var buf [80]uint16
+	if r, _, _ := getLocaleInfoEx.Call(0, localeSShortDate, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r != 0 {
+		s.ShortDatePattern = windowsDatePattern(syscall.UTF16ToString(buf[:]))
+	}
 	if r, _, _ := getLocaleInfoEx.Call(0, localeSTimeFormat, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r != 0 {
 		// The hours' letter, outside quoted text.
 		quoted := false
@@ -803,6 +805,33 @@ func localeSettings() driver.LocaleSettings {
 		s.MeasurementSystem = map[uint32]string{0: "metric", 1: "us"}[m]
 	}
 	return s
+}
+
+// Windows uses ddd and dddd for weekdays, g for the era and yyyy for a full year. Quoted text is literal in both formats.
+func windowsDatePattern(picture string) string {
+	var out strings.Builder
+	quoted := false
+	for len(picture) > 0 {
+		c := picture[0]
+		n := 1
+		for n < len(picture) && picture[n] == c {
+			n++
+		}
+		part := picture[:n]
+		picture = picture[n:]
+		switch {
+		case c == '\'' && n%2 == 1:
+			quoted = !quoted
+		case !quoted && c == 'd' && n >= 3:
+			part = strings.Repeat("E", min(n, 4))
+		case !quoted && c == 'y' && n != 2:
+			part = "y"
+		case !quoted && c == 'g':
+			part = "G"
+		}
+		out.WriteString(part)
+	}
+	return out.String()
 }
 
 // rightToLeft reports whether locale's script reads right to left.

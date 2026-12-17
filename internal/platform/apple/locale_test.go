@@ -12,6 +12,9 @@ import (
 // The system's regional settings read as Intl names them.
 func TestLocaleSettingsReadTheSystems(t *testing.T) {
 	s := LocaleSettings()
+	if s.ShortDatePattern == "" {
+		t.Error("missing short date pattern")
+	}
 	if s.FirstDayOfWeek < 1 || s.FirstDayOfWeek > 7 {
 		t.Errorf("first day of the week %d", s.FirstDayOfWeek)
 	}

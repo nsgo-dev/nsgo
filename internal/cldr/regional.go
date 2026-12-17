@@ -10,6 +10,8 @@ type Regional struct {
 	HourCycle         string
 	MeasurementSystem string
 	TemperatureUnit   string
+	// ShortDatePattern is the locale's Unicode short date pattern.
+	ShortDatePattern string
 }
 
 // RegionalOf is locale's regional preferences: what its Unicode extension
@@ -19,7 +21,8 @@ func RegionalOf(locale string) Regional {
 	t, _ := ParseTag(locale)
 	region := t.CanonicalRegion()
 	r := Regional{FirstDayOfWeek: firstDayOf(region), HourCycle: cycleOf(hourLetter(dataAt(find(locale)))),
-		MeasurementSystem: measurementOf(region), TemperatureUnit: temperatureOf(region)}
+		MeasurementSystem: measurementOf(region), TemperatureUnit: temperatureOf(region),
+		ShortDatePattern: Pattern(locale, DateOptions{Date: ShortStyle})}
 	if fw := weekdays[t.TypeForKey("fw")]; fw > 0 {
 		r.FirstDayOfWeek = fw
 	}

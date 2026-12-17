@@ -877,9 +877,7 @@ func sessionLocale() string {
 	return strings.ReplaceAll(locale, "_", "-")
 }
 
-// localeSettings is what the session sets apart from the language: the
-// region of LC_TIME's formats, LC_MEASUREMENT's system, and GNOME's
-// clock-format over the hours.
+// localeSettings reads the LC_TIME region and short date, LC_MEASUREMENT system and GNOME clock preferences.
 func localeSettings() driver.LocaleSettings {
 	region := func(category string) string {
 		for _, key := range []string{"LC_ALL", category, "LANG"} {
@@ -895,6 +893,11 @@ func localeSettings() driver.LocaleSettings {
 		return ""
 	}
 	s := driver.LocaleSettings{Region: region("LC_TIME")}
+	initUILang()
+	if nlLanginfo != nil {
+		const dateFormat = 2<<16 | 41 // D_FMT from Linux langinfo.h
+		s.ShortDatePattern = posixDatePattern(goString(nlLanginfo(dateFormat)))
+	}
 	switch region("LC_MEASUREMENT") {
 	case "":
 	case "US", "LR", "MM":
@@ -911,6 +914,58 @@ func localeSettings() driver.LocaleSettings {
 		s.HourCycle = "h12"
 	}
 	return s
+}
+
+// posixDatePattern converts LC_TIME's numeric short dates. Unknown directives leave i18n.Regional to use the locale's CLDR pattern.
+func posixDatePattern(format string) string {
+	var out strings.Builder
+	for len(format) != 0 {
+		literal, rest, field := strings.Cut(format, "%")
+		if strings.ContainsAny(literal, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'") {
+			out.WriteString("'" + strings.ReplaceAll(literal, "'", "''") + "'")
+		} else {
+			out.WriteString(literal)
+		}
+		if !field {
+			break
+		}
+		plain := strings.HasPrefix(rest, "-")
+		rest = strings.TrimPrefix(rest, "-")
+		if rest == "" {
+			return ""
+		}
+		switch rest[0] {
+		case 'Y':
+			out.WriteString("y")
+		case 'y':
+			out.WriteString("yy")
+		case 'm', 'd':
+			c := byte('M')
+			if rest[0] == 'd' {
+				c = 'd'
+			}
+			out.WriteByte(c)
+			if !plain {
+				out.WriteByte(c)
+			}
+		case 'e':
+			out.WriteString("d")
+		case 'b':
+			out.WriteString("MMM")
+		case 'B':
+			out.WriteString("MMMM")
+		case 'F':
+			out.WriteString("y-MM-dd")
+		case 'D':
+			out.WriteString("MM/dd/yy")
+		case '%':
+			out.WriteByte('%')
+		default:
+			return ""
+		}
+		format = rest[1:]
+	}
+	return out.String()
 }
 
 var (

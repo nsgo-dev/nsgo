@@ -368,10 +368,7 @@ func localeTag(lang, region string) string {
 	return strings.Join(out, "-")
 }
 
-// LocaleSettings returns the regional preferences the user set in
-// Language & Region: the first day of the week (NSCalendar's), the hours
-// of NSDateFormatter's format for the j template, which 24-hour time
-// changes, and NSLocale's measurement system.
+// LocaleSettings reads the user's calendar, short date, hour cycle and measurement preferences from Language & Region.
 func LocaleSettings() driver.LocaleSettings {
 	var s driver.LocaleSettings
 	locale := objc.ID(Class("NSLocale")).Send(sel("currentLocale"))
@@ -379,6 +376,10 @@ func LocaleSettings() driver.LocaleSettings {
 	if first := objc.Send[int](objc.ID(Class("NSCalendar")).Send(sel("currentCalendar")), sel("firstWeekday")); first >= 1 && first <= 7 {
 		s.FirstDayOfWeek = (first+5)%7 + 1
 	}
+	formatter := objc.ID(Class("NSDateFormatter")).Send(sel("new"))
+	formatter.Send(sel("setDateStyle:"), uint(1)) // NSDateFormatterShortStyle
+	s.ShortDatePattern = GoString(formatter.Send(sel("dateFormat")))
+	formatter.Send(sel("release"))
 	format := GoString(objc.ID(Class("NSDateFormatter")).Send(sel("dateFormatFromTemplate:options:locale:"), NSString("j"), uint(0), locale))
 	for _, r := range format {
 		if c := map[rune]string{'H': "h23", 'h': "h12", 'K': "h11", 'k': "h24"}[r]; c != "" {

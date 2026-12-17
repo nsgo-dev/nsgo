@@ -1159,6 +1159,22 @@ func (s *surface) environmentLazy() driver.Environment {
 	return s.buildEnvironment(true)
 }
 
+func tintAccent(view, traits objc.ID) driver.Color {
+	tint := view.Send(sel("tintColor"))
+	if tint == 0 {
+		return 0
+	}
+	if objc.Send[bool](tint, sel("respondsToSelector:"), sel("resolvedColorWithTraitCollection:")) {
+		tint = tint.Send(sel("resolvedColorWithTraitCollection:"), traits)
+	}
+	var r, g, b, a float64
+	if !objc.Send[bool](tint, sel("getRed:green:blue:alpha:"), &r, &g, &b, &a) || a <= 0 {
+		return 0
+	}
+	channel := func(c float64) uint32 { return uint32(max(0, min(1, c))*255 + 0.5) }
+	return driver.RGB(channel(r)<<16 | channel(g)<<8 | channel(b))
+}
+
 func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	in := objc.Send[edgeInsets](s.native, sel("safeAreaInsets"))
 	traits := s.native.Send(sel("traitCollection"))
@@ -1256,6 +1272,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		KeyboardHeight:            s.keyboard,
 		KeyboardDuration:          s.keyboardDuration,
 		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
+		AccentColor:               tintAccent(s.native, traits),
 		FontScale:                 float32(objc.Send[float64](body, sel("pointSize")) / 17),
 		ReduceMotion:              uiReduceMotion(),
 		IncreaseContrast:          uiDarkerColors(),

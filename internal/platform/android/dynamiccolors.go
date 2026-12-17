@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// What follows the seventh capability byte, ending the environment, as DynamicColors.java writes it (Protocol.DYNAMIC_COLORS_*).
+// What follows the seventh capability byte, as DynamicColors.java writes it (Protocol.DYNAMIC_COLORS_*).
 const (
 	dynamicColorsNone = iota
 	// dynamicColorsRoles is Material 3's roles, in driver.ColorScheme's order, in light then dark: Android 14 and later name them.
@@ -21,7 +21,7 @@ const schemeRoles = 25
 // paletteShades are the shades of a tonal palette, android.R.color.system_accent1_0 to _1000: shade s is Material's tone 100 - s/10.
 var paletteShades = [...]int{0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000}
 
-// readDynamicColors reads the dynamic colors that end the environment, nil where the device has none or the runtime wrote none.
+// readDynamicColors returns nil where the device has no palette or the runtime wrote none.
 func readDynamicColors(r *reader) *driver.DynamicColors {
 	if len(r.buf) == 0 {
 		return nil

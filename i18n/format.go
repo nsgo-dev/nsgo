@@ -191,10 +191,7 @@ type DayPeriod = cldr.DayPeriod
 // they start.
 func DayPeriods(lang string, w NameWidth) []DayPeriod { return cldr.DayPeriods(lang, w) }
 
-// RegionalSettings are how weeks, times and measures read, in Intl's
-// names: FirstDayOfWeek 1 for Monday to 7 for Sunday, HourCycle "h11",
-// "h12", "h23" or "h24", MeasurementSystem "metric", "us" or "uk",
-// TemperatureUnit "celsius" or "fahrenheit".
+// RegionalSettings holds FirstDayOfWeek (Monday 1 to Sunday 7), HourCycle ("h11", "h12", "h23" or "h24"), ShortDatePattern (a Unicode date pattern), MeasurementSystem ("metric", "us" or "uk") and TemperatureUnit ("celsius" or "fahrenheit").
 type RegionalSettings = cldr.Regional
 
 // RegionalOf returns how lang's region reads weeks, times and measures,
@@ -225,6 +222,9 @@ func Regional(cx *core.Scope) RegionalSettings {
 	}
 	if s.HourCycle != "" {
 		r.HourCycle = s.HourCycle
+	}
+	if s.ShortDatePattern != "" {
+		r.ShortDatePattern = s.ShortDatePattern
 	}
 	if s.MeasurementSystem != "" {
 		r.MeasurementSystem = s.MeasurementSystem
