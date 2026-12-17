@@ -194,3 +194,73 @@ func TestWebImageStillFreezesAnimatedGIF(t *testing.T) {
 		t.Fatalf("Still: false background-image = %q, want url(...)", bg)
 	}
 }
+
+// Passes that draw more copies of pixels than the bounds hold keep them all, making none anew, as Apple's canvases do (#2743); older copies go down to the bounds.
+func TestWebCanvasFramesKeepTwoPasses(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("run with nsgo test -target web")
+	}
+	s := &surface{doc: doc, animator: driver.NewAnimator(nil)}
+	// endPass returns to the browser, which ends the pass in the microtask queued before this one.
+	returned := make(chan struct{}, 1)
+	onReturn := js.FuncOf(func(js.Value, []js.Value) any {
+		returned <- struct{}{}
+		return nil
+	})
+	defer onReturn.Release()
+	endPass := func() {
+		t.Helper()
+		js.Global().Call("queueMicrotask", onReturn)
+		<-returned
+		if s.canvasFramePassPosted {
+			t.Fatal("the pass did not end on returning to the browser")
+		}
+	}
+	draw := func(p *goimage.RGBA) *canvasImage {
+		return s.canvasFrame(driver.ImageSource{Pixels: p})
+	}
+	// A stream, a new copy each pass, keeps a few.
+	for range maxCanvasFrames + 2 {
+		draw(goimage.NewRGBA(goimage.Rect(0, 0, 1, 1)))
+		endPass()
+	}
+	if len(s.canvasFrames) != maxCanvasFrames {
+		t.Fatalf("kept %d frames, want %d", len(s.canvasFrames), maxCanvasFrames)
+	}
+	frames := make([]*goimage.RGBA, 3*maxCanvasFrames)
+	images := make([]*canvasImage, len(frames))
+	for i := range frames {
+		frames[i] = goimage.NewRGBA(goimage.Rect(0, 0, 2, 2))
+	}
+	for pass := range 3 {
+		for i, p := range frames {
+			im := draw(p)
+			if pass == 0 {
+				images[i] = im
+			} else if im != images[i] {
+				t.Fatalf("pass %d made copy %d anew", pass, i)
+			}
+		}
+		endPass()
+	}
+	// A pass that draws them no more lets them go, down to the bounds.
+	draw(goimage.NewRGBA(goimage.Rect(0, 0, 1, 1)))
+	endPass()
+	if len(s.canvasFrames) != maxCanvasFrames {
+		t.Fatalf("kept %d frames after they were drawn no more, want %d", len(s.canvasFrames), maxCanvasFrames)
+	}
+	// Frames over half the pixel budget each keep the last pass's while a pass draws, and only the latest once it ends.
+	for range 3 {
+		draw(goimage.NewRGBA(goimage.Rect(0, 0, 2048, 2049)))
+		endPass()
+	}
+	draw(goimage.NewRGBA(goimage.Rect(0, 0, 2048, 2049)))
+	if len(s.canvasFrames) != 2 || s.canvasFramePixels != 2*2048*2049 {
+		t.Fatalf("kept %d frames of %d pixels, want those of the last two passes", len(s.canvasFrames), s.canvasFramePixels)
+	}
+	endPass()
+	if len(s.canvasFrames) != 1 || s.canvasFramePixels != 2048*2049 {
+		t.Fatalf("kept %d frames of %d pixels, want the latest alone", len(s.canvasFrames), s.canvasFramePixels)
+	}
+}

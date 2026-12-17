@@ -419,3 +419,66 @@ func TestCanvasFrameCacheHitZeroAllocs(t *testing.T) {
 	}
 	assertOrder(1, 3, 0, 2)
 }
+
+// Paints that draw more copies of pixels than the bounds hold keep them all, making none anew, as Apple's canvases do (#2743); older copies go down to the bounds.
+func TestCanvasFramesKeepTwoPasses(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 1}}
+	defer w.closeCanvasImages()
+	draw := func(p *image.RGBA) *imageSlot {
+		t.Helper()
+		s := w.canvasImage(driver.ImageSource{Pixels: p}, &view{deleted: true})
+		if s == nil || s.pic == nil {
+			t.Fatal("pixel frame did not draw")
+		}
+		return s
+	}
+	// A stream, a new copy each pass, keeps a few.
+	for range maxCanvasFrames + 2 {
+		draw(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+		w.runTasks()
+	}
+	if len(w.canvasFrames) != maxCanvasFrames {
+		t.Fatalf("kept %d frames, want %d", len(w.canvasFrames), maxCanvasFrames)
+	}
+	frames := make([]*image.RGBA, 3*maxCanvasFrames)
+	slots := make([]*imageSlot, len(frames))
+	for i := range frames {
+		frames[i] = image.NewRGBA(image.Rect(0, 0, 2, 2))
+	}
+	for pass := range 3 {
+		for i, p := range frames {
+			s := draw(p)
+			if pass == 0 {
+				slots[i] = s
+			} else if s != slots[i] {
+				t.Fatalf("pass %d made copy %d anew", pass, i)
+			}
+		}
+		w.runTasks()
+	}
+	// A pass that draws them no more lets them go, down to the bounds.
+	draw(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	w.runTasks()
+	if len(w.canvasFrames) != maxCanvasFrames {
+		t.Fatalf("kept %d frames after they were drawn no more, want %d", len(w.canvasFrames), maxCanvasFrames)
+	}
+	if slots[0].pic != nil {
+		t.Fatal("a released frame kept its picture")
+	}
+	// Frames over half the pixel budget each keep the last pass's while a pass draws, and only the latest once it ends.
+	for range 3 {
+		draw(image.NewRGBA(image.Rect(0, 0, 2048, 2049)))
+		w.runTasks()
+	}
+	draw(image.NewRGBA(image.Rect(0, 0, 2048, 2049)))
+	if len(w.canvasFrames) != 2 || w.canvasFramePixels != 2*2048*2049 {
+		t.Fatalf("kept %d frames of %d pixels, want those of the last two passes", len(w.canvasFrames), w.canvasFramePixels)
+	}
+	w.runTasks()
+	if len(w.canvasFrames) != 1 || w.canvasFramePixels != 2048*2049 {
+		t.Fatalf("kept %d frames of %d pixels, want the latest alone", len(w.canvasFrames), w.canvasFramePixels)
+	}
+}

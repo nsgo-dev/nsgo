@@ -217,6 +217,9 @@ type surface struct {
 	// canvasFrames are the canvases of the pixels canvases drew last (canvasFrame).
 	canvasFrames      []canvasFrame
 	canvasFramePixels int // the pixels of canvasFrames together
+	// canvasFrameUse counts the frames drawn; canvasFramePass is its value when the last pass of drawing ended and canvasFrameLastPass when the pass before it ended; canvasFramePassPosted says an endCanvasFramePass is queued.
+	canvasFrameUse, canvasFramePass, canvasFrameLastPass uint64
+	canvasFramePassPosted                                bool
 	// offscreen caches offscreen <canvas> elements for OffscreenCanvas images by ID.
 	offscreen          map[uint64]*offscreenEntry
 	offscreenRendering map[uint64]bool

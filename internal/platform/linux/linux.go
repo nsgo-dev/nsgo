@@ -342,8 +342,9 @@ type window struct {
 	canvasImageUse      uint64
 	canvasImageLimit    int64
 	canvasImageLimitSet bool
-	// canvasPass is canvasImageUse when the last frame ended: images used since then are the current frame's, which eviction keeps; canvasPassPosted says an endCanvasPass is posted.
+	// canvasPass is canvasImageUse when the last frame ended: images used since then are the current frame's, which eviction keeps; canvasLastPass is its value when the frame before ended, and pixel frames used since then stay (canvasFrame); canvasPassPosted says an endCanvasPass is posted.
 	canvasPass       uint64
+	canvasLastPass   uint64
 	canvasPassPosted bool
 	canvasClosed     bool
 	// canvasFrames are the pictures of the pixels canvases drew last (canvasFrame).

@@ -1209,16 +1209,16 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 	if w.canvasClosed {
 		return nil
 	}
-	if src.Pixels != nil {
-		return w.canvasFrame(src)
-	}
-	key := src.Key()
 	w.canvasImageUse++
 	if !w.canvasPassPosted {
 		// The paint under way ends before the main thread runs posted work.
 		w.canvasPassPosted = true
 		w.post(w.endCanvasPass)
 	}
+	if src.Pixels != nil {
+		return w.canvasFrame(src)
+	}
+	key := src.Key()
 	if s := w.canvasImages[key]; s != nil {
 		s.used = w.canvasImageUse
 		return s
@@ -1423,7 +1423,8 @@ func (w *window) evictCanvasImages(reserve int) {
 // endCanvasPass ends the paint that drew the images used so far: they may be evicted from now on.
 func (w *window) endCanvasPass() {
 	w.canvasPassPosted = false
-	w.canvasPass = w.canvasImageUse
+	w.canvasLastPass, w.canvasPass = w.canvasPass, w.canvasImageUse
+	w.trimCanvasFrames(0, 0)
 }
 
 func (w *window) closeCanvasImages() {
@@ -1442,7 +1443,7 @@ func (w *window) closeCanvasImages() {
 	clear(w.canvasKept)
 }
 
-// maxCanvasFrames and maxCanvasFramePixels bound the pictures a window keeps of the pixels its canvases draw, by count and by their pixels together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again.
+// maxCanvasFrames and maxCanvasFramePixels bound the pictures a window keeps of the pixels its canvases draw, but for those the last two paints drew, by count and by their pixels together (8 Mi, four 1920x1080 frames): a stream's older versions are never drawn again. The bounds do not cap what the last two paints drew, so a window whose canvases draw more than they hold in a paint keeps two paints of its copies.
 const (
 	maxCanvasFrames      = 8
 	maxCanvasFramePixels = 1 << 23
@@ -1450,25 +1451,32 @@ const (
 
 func pixelCount(p *image.RGBA) int { return p.Rect.Dx() * p.Rect.Dy() }
 
-// canvasFrame returns the slot of src's pixels, made at once. The window keeps the latest few, by the core's copy, the most recently drawn last: a canvas that draws again at the same versions makes none anew, and the rest go, as each version is a copy of its own.
+// canvasFrame returns the slot of src's pixels, made at once. The window keeps those the last two paints drew, and of older ones the latest few, by the core's copy, the most recently drawn last: a canvas that draws again at the same versions makes none anew however many it draws, and the rest go, as each version is a copy of its own.
 func (w *window) canvasFrame(src driver.ImageSource) *imageSlot {
 	for i, s := range w.canvasFrames {
 		if s.src.Pixels == src.Pixels && s.src.ColorSpace == src.ColorSpace {
+			s.used = w.canvasImageUse
 			copy(w.canvasFrames[i:], w.canvasFrames[i+1:])
 			w.canvasFrames[len(w.canvasFrames)-1] = s
 			return s
 		}
 	}
-	s := &imageSlot{}
+	s := &imageSlot{used: w.canvasImageUse}
 	s.showPixels(src)
-	for len(w.canvasFrames) > 0 && (len(w.canvasFrames) >= maxCanvasFrames || w.canvasFramePixels+pixelCount(src.Pixels) > maxCanvasFramePixels) {
+	w.trimCanvasFrames(1, pixelCount(src.Pixels))
+	w.canvasFramePixels += pixelCount(src.Pixels)
+	w.canvasFrames = append(w.canvasFrames, s)
+	return s
+}
+
+// trimCanvasFrames releases the least recently drawn frames until frames more of pixels more fit the bounds, keeping those the last two paints drew: releasing one would make it again at the next paint, every paint, for canvases that draw more than the bounds hold (#2743).
+func (w *window) trimCanvasFrames(frames, pixels int) {
+	for len(w.canvasFrames) > 0 && w.canvasFrames[0].used <= w.canvasLastPass &&
+		(len(w.canvasFrames)+frames > maxCanvasFrames || w.canvasFramePixels+pixels > maxCanvasFramePixels) {
 		w.canvasFramePixels -= pixelCount(w.canvasFrames[0].src.Pixels)
 		w.canvasFrames[0].reset(driver.ImageSource{})
 		w.canvasFrames = slices.Delete(w.canvasFrames, 0, 1)
 	}
-	w.canvasFramePixels += pixelCount(src.Pixels)
-	w.canvasFrames = append(w.canvasFrames, s)
-	return s
 }
 
 var clsidFlood = parseGUID("61c23c20-ae69-4d8e-94cf-50078df638f2")
