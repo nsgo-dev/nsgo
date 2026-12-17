@@ -35,6 +35,7 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A canvas node: it plays the latest drawing the engine recorded, as
@@ -110,7 +111,8 @@ class CanvasNode extends View {
     private CanvasPart[] parts = new CanvasPart[0];
     Presser presser;
     ActionListener actionListener;
-    String[] spoken;
+    // The first drawing can arrive before the vocabulary, and a language change need not redraw it.
+    private final Supplier<String[]> spoken;
     boolean handlesActions;
     private int hovered = -1;
     private int focusedPart = -1;
@@ -135,8 +137,9 @@ class CanvasNode extends View {
     private final Rect backingDst = new Rect();
     private final Paint backingPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-    CanvasNode(Context context) {
+    CanvasNode(Context context, Supplier<String[]> spoken) {
         super(context);
+        this.spoken = spoken;
     }
 
     float rasterScale() {
@@ -306,7 +309,7 @@ class CanvasNode extends View {
 
     private Accessibility.Description describe(CanvasPart p) {
         return Accessibility.describe(p.role, false, null, p.checked == 2, p.checked == 3, false, p.busy,
-                p.expanded != 0, p.expanded == 2, 0, p.valueText, spoken);
+                p.expanded != 0, p.expanded == 2, 0, p.valueText, spoken.get());
     }
 
     /** Sends TYPE_VIEW_CLICKED for the node ACTION_CLICK activated, if it is still there. */
@@ -542,7 +545,7 @@ class CanvasNode extends View {
                 // A canvas is an image until it has nodes, and then a group of them, as on Apple's targets.
                 if (parts.length > 0) {
                     info.setClassName("android.view.ViewGroup");
-                    String group = Accessibility.spokenWord(spoken, Protocol.SPOKEN_GROUP);
+                    String group = Accessibility.spokenWord(spoken.get(), Protocol.SPOKEN_GROUP);
                     if (group != null) info.getExtras().putCharSequence("AccessibilityNodeInfo.roleDescription", group);
                 }
                 for (int i = 0; i < parts.length; i++) info.addChild(CanvasNode.this, i);

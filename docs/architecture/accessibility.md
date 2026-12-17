@@ -159,6 +159,7 @@ Check all six criteria on each target below:
 #### 3. Android — TalkBack (`AccessibilityNodeProvider`)
 
 - Enable TalkBack on a physical Android device or API 35 emulator (prebuilt `classes.dex` includes `CanvasNode` accessibility since 0.6.0).
+- On a cold launch, before changing any control, focus "Audio channels" and verify TalkBack announces "partially checked". A redraw can hide a missing initial state description.
 - Swipe right/left and explore-by-touch over the canvas to verify virtual child bounds (`boundsInScreen`) and hover routing (`dispatchHoverEvent`).
 - On `"Master volume"`, swipe up/down, or pick the "adjust slider" reading control and swipe up/down, to adjust and hear the updated value. Both send `ACTION_SCROLL_FORWARD` / `ACTION_SCROLL_BACKWARD`, not `ACTION_SET_PROGRESS`; the volume keys change the device volume, not the slider.
 - TalkBack speaks a node's `Hint` inline, right after its label, role and state (`"50%. Master volume. Slider. Swipe up or down to change volume"`), not after a pause.

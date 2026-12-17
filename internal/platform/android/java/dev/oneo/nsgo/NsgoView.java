@@ -5093,7 +5093,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 boolean nearest = in.readUnsignedByte() != 0;
                 String[] keys = new String[in.readInt()];
                 for (int i = 0; i < keys.length; i++) keys[i] = Protocol.readString(in);
-                n.canvas.spoken = spoken;
                 n.canvas.handlesActions = n.has(Protocol.EVENT_ACCESSIBILITY_ACTION);
                 n.canvas.setPixels(keys, frames);
                 n.canvas.setResolution(resolution, !nearest);
@@ -7578,7 +7577,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         super.draw(canvas);
                         Box.end(canvas, this, save);
                     }
-                } : kind == Protocol.KIND_CANVAS ? new CanvasNode(context) {
+                } : kind == Protocol.KIND_CANVAS ? new CanvasNode(context, () -> spoken) {
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
@@ -7599,7 +7598,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             CanvasNode cn = (CanvasNode) view;
             cn.presser = this::pressAtScreen;
             cn.pictures = canvasImages;
-            cn.spoken = spoken;
             cn.actionListener = (nodeID, action, val, hasVal) -> {
                 if (!n.has(Protocol.EVENT_ACCESSIBILITY_ACTION)) return false;
                 event(Protocol.EVENT_ACCESSIBILITY_ACTION, n.id, 0, 0, 0, action, 0, 0, 0, 0, 0, 0, val, null,
