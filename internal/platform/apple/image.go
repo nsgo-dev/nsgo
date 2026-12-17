@@ -43,6 +43,7 @@ var (
 	cgImageCreate                              func(w, h, bits, pixelBits, row int, space uintptr, info uint32, provider, decode uintptr, interpolate bool, intent int32) uintptr
 	srgb                                       uintptr
 	cgExtendedLinearSRGB                       uintptr
+	cgExtendedSRGB                             uintptr
 	cgITUR2100PQ                               uintptr
 	cgITUR2100HLG                              uintptr
 	cgDisplayP3                                uintptr
@@ -137,6 +138,7 @@ func ensureHDRColorSpaces() {
 			return 0
 		}
 		cgExtendedLinearSRGB = loadColorSpace("kCGColorSpaceExtendedLinearSRGB")
+		cgExtendedSRGB = loadColorSpace("kCGColorSpaceExtendedSRGB")
 		cgITUR2100PQ = loadColorSpace("kCGColorSpaceITUR_2100_PQ")
 		cgITUR2100HLG = loadColorSpace("kCGColorSpaceITUR_2100_HLG")
 		cgDisplayP3 = loadColorSpace("kCGColorSpaceDisplayP3")

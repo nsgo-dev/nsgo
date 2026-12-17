@@ -2465,11 +2465,16 @@ func (s *surface) finish() {
 }
 
 // startImages starts the image loads a batch or a frame's layout asked
-// for, at the views' new sizes.
+// for, at the views' new sizes, decoded into the screen's space so Core
+// Animation commits them without converting them on the main thread.
 func (s *surface) startImages() {
+	space := apple.TouchScreenSpace(s.env.WideColor)
 	s.images = apple.StartImages(s.images, float64(s.env.PixelRatio), func(v *view) bool {
 		return s.views[v.id] == v
-	}, func(v *view, scale float64) { v.image.Start(scale) })
+	}, func(v *view, scale float64) {
+		v.image.SetScreenSpace(space)
+		v.image.Start(scale)
+	})
 }
 
 func (v *view) viewStyle() *driver.ViewStyle {

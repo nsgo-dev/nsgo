@@ -16,6 +16,7 @@ type imageView interface {
 	Configure(*driver.ImageConfig)
 	SetStyle(*driver.ViewStyle)
 	Layout(apple.CGSize)
+	SetScreenSpace(uintptr)
 	Start(ratio float64)
 	Close()
 }
