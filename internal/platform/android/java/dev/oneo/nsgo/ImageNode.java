@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageDecoder;
@@ -17,7 +18,13 @@ import android.os.Build;
 import android.util.DisplayMetrics;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * An image node: its placeholder under its source, each an ImageView
@@ -293,42 +300,101 @@ class ImageNode extends FrameLayout {
     }
 
     /**
+     * An image's encoded bytes, or the local file or APK asset Java reads
+     * them from, which IMAGE and CANVAS_IMAGE name in their place so the
+     * bytes never cross the pipe (Protocol.IMAGE_FROM_FILE, IMAGE_FROM_ASSET).
+     */
+    static final class Encoded {
+        /** The bytes, or null for a file or an asset. */
+        final byte[] bytes;
+        private final String name;
+        private final AssetManager assets;
+
+        private Encoded(byte[] bytes, String name, AssetManager assets) {
+            this.bytes = bytes;
+            this.name = name;
+            this.assets = assets;
+        }
+
+        /** What a message's payload is by from, its IMAGE_FROM_* bits. */
+        static Encoded of(Context context, int from, byte[] data) {
+            if (from == Protocol.IMAGE_FROM_FILE) return new Encoded(null, new String(data, StandardCharsets.UTF_8), null);
+            if (from == Protocol.IMAGE_FROM_ASSET) return new Encoded(null, new String(data, StandardCharsets.UTF_8), context.getAssets());
+            return new Encoded(data, null, null);
+        }
+
+        private InputStream open() throws IOException {
+            return assets != null ? assets.open(name) : new FileInputStream(name);
+        }
+
+        /** Up to n leading bytes, all of them for bytes. */
+        byte[] head(int n) throws IOException {
+            if (bytes != null) return bytes;
+            try (InputStream in = open()) {
+                byte[] head = new byte[n];
+                int read = 0;
+                for (int k; read < n && (k = in.read(head, read, n - read)) >= 0; ) read += k;
+                return Arrays.copyOf(head, read);
+            }
+        }
+
+        ImageDecoder.Source source() {
+            if (bytes != null) return ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+            if (assets != null) return ImageDecoder.createSource(assets, name);
+            return ImageDecoder.createSource(new File(name));
+        }
+
+        /** Decodes with BitmapFactory: null, filling options' bounds when it asks only for them, or when it is no image. */
+        Bitmap decode(BitmapFactory.Options options) throws IOException {
+            if (bytes != null) return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            if (assets == null) return BitmapFactory.decodeFile(name, options);
+            try (InputStream in = assets.open(name)) {
+                return BitmapFactory.decodeStream(in, null, options);
+            }
+        }
+    }
+
+    /**
      * Decodes an image off the UI thread as decode does, using ImageDecoder
      * for GIF and WebP when still is false so animated ones come as an
      * AnimatedImageDrawable, sampled down while they stay at least width by
      * height pixels. When still is true, only frame 0 is decoded as a static
-     * BitmapDrawable. Null when data is no image.
+     * BitmapDrawable. Null when data is no image or cannot be read.
      */
-    static Decoded decodeDrawable(Context context, byte[] data, float scale, int width, int height, boolean still) {
+    static Decoded decodeDrawable(Context context, Encoded data, float scale, int width, int height, boolean still) {
         Decoded d = new Decoded();
-        if (!still && animatable(data)) {
-            try {
-                Drawable drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(data)),
-                        (decoder, info, src) -> {
-                            d.width = info.getSize().getWidth();
-                            d.height = info.getSize().getHeight();
-                            int sample = 1;
-                            while (d.width / (sample * 2) >= Math.max(width, 1)
-                                    && d.height / (sample * 2) >= Math.max(height, 1)) {
-                                sample *= 2;
-                            }
-                            decoder.setTargetSampleSize(sample);
-                        });
-                if (drawable instanceof AnimatedImageDrawable) {
-                    d.drawable = drawable;
-                    return d;
+        try {
+            if (!still && animatable(data.head(12))) {
+                try {
+                    Drawable drawable = ImageDecoder.decodeDrawable(data.source(),
+                            (decoder, info, src) -> {
+                                d.width = info.getSize().getWidth();
+                                d.height = info.getSize().getHeight();
+                                int sample = 1;
+                                while (d.width / (sample * 2) >= Math.max(width, 1)
+                                        && d.height / (sample * 2) >= Math.max(height, 1)) {
+                                    sample *= 2;
+                                }
+                                decoder.setTargetSampleSize(sample);
+                            });
+                    if (drawable instanceof AnimatedImageDrawable) {
+                        d.drawable = drawable;
+                        return d;
+                    }
+                } catch (Exception e) {
+                    // Leave it to BitmapFactory.
                 }
-            } catch (Exception e) {
-                // Leave it to BitmapFactory.
             }
+            int[] size = new int[2];
+            Bitmap bitmap = decode(data, scale, width, height, size);
+            if (bitmap == null) return null;
+            d.drawable = new BitmapDrawable(context.getResources(), bitmap);
+            d.width = size[0];
+            d.height = size[1];
+            return d;
+        } catch (IOException e) {
+            return null;
         }
-        int[] size = new int[2];
-        Bitmap bitmap = decode(data, scale, width, height, size);
-        if (bitmap == null) return null;
-        d.drawable = new BitmapDrawable(context.getResources(), bitmap);
-        d.width = size[0];
-        d.height = size[1];
-        return d;
     }
 
     /** Whether data is a GIF or a WebP, which may be animated. */
@@ -345,10 +411,10 @@ class ImageNode extends FrameLayout {
      * Its density makes a point of the drawable scale of its pixels, as
      * "@2x" files declare. Null when data is no image.
      */
-    static Bitmap decode(byte[] data, float scale, int width, int height, int[] size) {
+    static Bitmap decode(Encoded data, float scale, int width, int height, int[] size) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        data.decode(options);
         if (options.outWidth <= 0 || options.outHeight <= 0) return null;
         size[0] = options.outWidth;
         size[1] = options.outHeight;
@@ -359,7 +425,7 @@ class ImageNode extends FrameLayout {
         }
         options.inJustDecodeBounds = false;
         options.inSampleSize = sample;
-        Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        Bitmap bitmap = data.decode(options);
         if (bitmap != null) bitmap.setDensity(Math.max(1, Math.round(DisplayMetrics.DENSITY_DEFAULT * scale / sample)));
         return bitmap;
     }

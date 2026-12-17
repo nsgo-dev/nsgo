@@ -10,10 +10,12 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"runtime"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
@@ -231,12 +233,79 @@ func jsonValue(v any) string {
 }
 
 // decodedImage is what Java gets for an image's bytes: those to decode,
-// their pixels per point and the size EventLoad reports, zero for the
-// decoded bitmap's own.
+// or the name of the file or asset it reads them from (from), their
+// pixels per point and the size EventLoad reports, zero for the decoded
+// bitmap's own.
 type decodedImage struct {
 	data  []byte
+	from  byte
 	scale float32
 	size  driver.Size
+}
+
+// assetsInAPK says asset: sources live in the APK, which Java opens
+// through AssetManager, rather than in ResourceRoot; peekAsset reads an
+// asset's head there. Tests replace them.
+var (
+	assetsInAPK = runtime.GOOS == "android"
+	peekAsset   = imageload.PeekAPKAsset
+)
+
+// imageFileHead is how much of a local file Go reads to tell a raster
+// image, which Java decodes from the file, from SVG and KTX2, which Go
+// prepares from the bytes.
+const imageFileHead = 512
+
+// localImage resolves src to a raster file Java decodes itself when the
+// runtime reads files (capImageFile), keeping the encoded bytes out of
+// Go's heap and the pipe, as Apple, Linux and Windows decode them from
+// disk: a verified local file (imageload.ResolveLocalFile, with its access
+// checks) or an asset in the APK. ok is false for an older runtime and
+// for sources Go loads, such as remote or inline ones, SVG and KTX2; err
+// is a source that fails its checks or cannot be read.
+func (s *surface) localImage(ctx context.Context, src driver.ImageSource) (img decodedImage, ok bool, err error) {
+	if !s.imageFileCap.Load() {
+		return decodedImage{}, false, nil
+	}
+	name, from, ok, err := localImageSource(ctx, src)
+	if !ok || err != nil {
+		return decodedImage{}, false, err
+	}
+	return decodedImage{data: []byte(name), from: from, scale: imageScale(src.URI)}, true, nil
+}
+
+// localImageSource is localImage's resolution: the file's absolute path
+// with imageFromFile, or the asset's name with imageFromAsset.
+func localImageSource(ctx context.Context, src driver.ImageSource) (name string, from byte, ok bool, err error) {
+	if src.URI == "" || len(src.Data) > 0 || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil {
+		return "", 0, false, nil
+	}
+	head := make([]byte, imageFileHead)
+	if assetsInAPK && driver.HasSchemePrefix(src.URI, "asset") {
+		if name, err = driver.ParseAssetURI(src.URI); err != nil {
+			return "", 0, false, err
+		}
+		if err = ctx.Err(); err != nil {
+			return "", 0, false, err
+		}
+		if head, err = peekAsset(name, head); err != nil {
+			return "", 0, false, err
+		}
+		from = imageFromAsset
+	} else {
+		lf, local, err := imageload.ResolveLocalFile(ctx, src)
+		if !local || err != nil {
+			return "", 0, false, err
+		}
+		if head, err = lf.PeekHeader(head); err != nil {
+			return "", 0, false, err
+		}
+		name, from = lf.Path, imageFromFile
+	}
+	if len(head) == 0 || driver.IsKTX2(head) || imageload.MaybeSVGHeader(head) {
+		return "", 0, false, nil
+	}
+	return name, from, true, nil
 }
 
 // prepareImage passes bitmaps through for Java's decoders, which decode

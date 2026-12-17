@@ -335,6 +335,7 @@ type surface struct {
 	panScrollHandoffCap atomic.Bool
 	activeDescendantCap atomic.Bool
 	imageStillCap       atomic.Bool
+	imageFileCap        atomic.Bool
 	deviceCredentialCap atomic.Bool
 	headerSearchCap     atomic.Bool
 	purchasesCap        atomic.Bool
@@ -842,6 +843,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.panScrollHandoffCap.Store(seventh&capPanScrollHandoff != 0)
 			s.activeDescendantCap.Store(seventh&capActiveDescendant != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
+			s.imageFileCap.Store(seventh&capImageFile != 0)
 			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
 			s.headerSearchCap.Store(sixth&capHeaderSearch != 0)
 			env.WideColor = sixth&capWideColor != 0
@@ -2441,14 +2443,21 @@ func isEmpty(src driver.ImageSource) bool {
 }
 
 // load fetches l's placeholder and source side by side and hands their
-// bytes to Java, which decodes them and reports EventLoad, or EventError
-// for bytes that are no image.
+// bytes, or the local file or asset Java reads them from (localImage), to
+// Java, which decodes them and reports EventLoad, or EventError for bytes
+// that are no image.
 func (s *surface) load(l imageLoad) {
 	if !isEmpty(l.placeholder) {
 		go func() {
 			if l.placeholder.Compressed != nil {
 				if pngBytes, err := decodeCompressedToPNG(l.placeholder.Compressed); err == nil && l.ctx.Err() == nil {
 					s.sendImage(l, imagePlaceholder, decodedImage{data: pngBytes, scale: 1})
+				}
+				return
+			}
+			if img, ok, err := s.localImage(l.ctx, l.placeholder); ok || err != nil {
+				if err == nil && l.ctx.Err() == nil {
+					s.sendImage(l, imagePlaceholder, img)
 				}
 				return
 			}
@@ -2474,6 +2483,19 @@ func (s *surface) load(l imageLoad) {
 			return
 		}
 		if err := s.sendImage(l, imageSource, decodedImage{data: pngBytes, scale: 1}); err != nil {
+			s.report(l, driver.Event{Kind: driver.EventError, Text: err.Error()})
+			s.report(l, driver.Event{Kind: driver.EventLoadEnd})
+		}
+		return
+	}
+	if img, ok, err := s.localImage(l.ctx, l.source); ok || err != nil {
+		if l.ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			err = s.sendImage(l, imageSource, img)
+		}
+		if err != nil {
 			s.report(l, driver.Event{Kind: driver.EventError, Text: err.Error()})
 			s.report(l, driver.Event{Kind: driver.EventLoadEnd})
 		}
@@ -2519,7 +2541,7 @@ func (s *surface) sendImage(l imageLoad, part byte, img decodedImage) error {
 		w.u32(l.surface)
 		w.u32(uint32(l.id))
 		w.u32(l.request)
-		w.byte(part)
+		w.byte(part | img.from)
 		w.float(img.scale)
 		w.points(img.size.Width) // 0: the bitmap's own pixels
 		w.points(img.size.Height)
@@ -3278,6 +3300,8 @@ func (s *surface) canvasRequest(r *reader) {
 			if err == nil {
 				img = decodedImage{data: payload, scale: 1}
 			}
+		} else if local, ok, lerr := s.localImage(ctx, src); ok || lerr != nil {
+			img, err = local, lerr
 		} else {
 			var data []byte
 			data, err = imageload.Load(ctx, src, nil)
@@ -3316,12 +3340,23 @@ func (s *surface) sendCanvasImage(surface uint32, key string, request uint32, im
 		w.u32(surface)
 		w.str(key)
 		w.u32(request)
-		w.flags(unavailable)
+		w.byte(canvasImageFlags(unavailable, img.from))
 		w.float(img.scale)
 		w.u32(uint32(len(img.data)))
 	}); err != nil {
 		logging.Errorf("nsgo: canvas: image %s: %v", key, err)
 	}
+}
+
+// canvasImageFlags is msgCanvasImage's flags byte: bit 0 for an obsolete
+// source, and imageFromFile or imageFromAsset, which only a runtime with
+// capImageFile is sent, for a name in place of the bytes.
+func canvasImageFlags(unavailable bool, from byte) byte {
+	var b byte
+	if unavailable {
+		b = 1
+	}
+	return b | from
 }
 
 // writeDecor writes what a view style draws past React Native's styles,

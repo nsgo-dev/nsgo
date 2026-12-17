@@ -38,7 +38,7 @@ func TestImageStillCapabilityBitAndJavaSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(imgSrc), "if (!still && animatable(data))") {
+	if !strings.Contains(string(imgSrc), "if (!still && animatable(data.head(12)))") {
 		t.Fatal("ImageNode.java does not gate animated ImageDecoder decoding on !still")
 	}
 }

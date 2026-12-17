@@ -482,6 +482,8 @@ final class Protocol {
     static final int CAP_PAN_SCROLL_HANDOFF = 4;
     /** The environment's seventh capability byte's bit for a runtime that reads ViewProps.ActiveDescendant and ViewProps.Controls after PanScrollHandoff and announces active-descendant changes without moving keyboard focus (capActiveDescendant in protocol.go). */
     static final int CAP_ACTIVE_DESCENDANT = 8;
+    /** The environment's seventh capability byte's bit for a runtime that reads a local file's path or an APK asset's name in place of an image's bytes, marked by IMAGE_FROM_FILE or IMAGE_FROM_ASSET on IMAGE's part byte and CANVAS_IMAGE's flags, and decodes it itself (capImageFile in protocol.go). */
+    static final int CAP_IMAGE_FILE = 16;
     /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
     static final int DYNAMIC_COLORS_NONE = 0;
     static final int DYNAMIC_COLORS_ROLES = 1;
@@ -761,6 +763,9 @@ final class Protocol {
     // The parts of an image request an IMAGE message carries.
     static final int IMAGE_PLACEHOLDER = 0;
     static final int IMAGE_SOURCE = 1;
+    /** Where an IMAGE's or a CANVAS_IMAGE's payload comes from, OR'd onto IMAGE's part and in CANVAS_IMAGE's flags (imageFrom* in android.go): a local file's absolute path, or an asset's name for AssetManager; neither, the image's bytes. */
+    static final int IMAGE_FROM_FILE = 0x10;
+    static final int IMAGE_FROM_ASSET = 0x20;
 
     // Authentication commands and reply phases, as driver/auth.go defines them.
     static final int AUTH_START = 0;

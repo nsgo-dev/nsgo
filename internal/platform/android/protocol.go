@@ -870,7 +870,16 @@ const capPanScrollHandoff = 4
 // capActiveDescendant is the seventh capability byte's bit for a runtime that reads ViewProps.ActiveDescendant and ViewProps.Controls after PanScrollHandoff and announces active-descendant changes without moving keyboard focus (Protocol.CAP_ACTIVE_DESCENDANT).
 const capActiveDescendant = 8
 
-// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant.
+// capImageFile is the seventh capability byte's bit for a runtime that reads a verified local file's path or an APK asset's name in place of an image's bytes, marked by imageFromFile or imageFromAsset on msgImage's part byte and on msgCanvasImage's flags, and decodes it itself (Protocol.CAP_IMAGE_FILE). One built before it is sent the bytes.
+const capImageFile = 16
+
+// Where a msgImage's or msgCanvasImage's payload comes from, which a runtime with capImageFile reads: OR'd onto msgImage's part byte, and as bits of msgCanvasImage's flags. Neither set: the image's bytes.
+const (
+	imageFromFile  = 0x10 // a verified local file's absolute path
+	imageFromAsset = 0x20 // an asset's name in the APK, which Java opens through AssetManager
+)
+
+// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant, capImageFile.
 func readSeventhCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

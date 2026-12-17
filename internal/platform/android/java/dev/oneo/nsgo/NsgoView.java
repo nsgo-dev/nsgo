@@ -2394,8 +2394,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT.
-            d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT);
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE.
+            d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT
+                    | Protocol.CAP_IMAGE_FILE);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
         } catch (IOException impossible) {
@@ -3031,10 +3032,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void canvasImage(DataInputStream in) throws IOException {
         String key = Protocol.readString(in);
         int generation = in.readInt();
-        boolean unavailable = in.readBoolean();
+        int flags = in.readUnsignedByte();
+        boolean unavailable = (flags & 1) != 0;
         float scale = in.readFloat();
         byte[] data = new byte[in.readInt()];
         in.readFully(data);
+        ImageNode.Encoded encoded = ImageNode.Encoded.of(getContext(), flags & (Protocol.IMAGE_FROM_FILE | Protocol.IMAGE_FROM_ASSET), data);
         if (unavailable) {
             if (canvasImages.unavailable(key, generation)) redrawCanvases();
             return;
@@ -3044,14 +3047,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (!canvasImages.wants(key, generation)) return null;
             CanvasNode.Picture picture = null;
             try {
-                if (CompressedCanvasBlitter.isEnvelope(data)) {
+                if (encoded.bytes != null && CompressedCanvasBlitter.isEnvelope(data)) {
                     CompressedCanvasBlitter.Texture tex = CompressedCanvasBlitter.upload(data);
                     if (tex != null) picture = new CanvasNode.Picture(tex, scale);
                 } else if (data.length != 0) {
-                    android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                    android.graphics.Bitmap bitmap = encoded.decode(null);
                     if (bitmap != null) picture = new CanvasNode.Picture(bitmap, scale);
                 }
-            } catch (RuntimeException | OutOfMemoryError e) {
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 Log.w(TAG, "canvas: image " + key + ": " + e);
             }
             final CanvasNode.Picture ready = picture;
@@ -3095,12 +3098,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void image(DataInputStream in) throws IOException {
-        int id = in.readInt(), request = in.readInt(), part = in.readUnsignedByte();
+        int id = in.readInt(), request = in.readInt(), flags = in.readUnsignedByte();
+        int from = flags & (Protocol.IMAGE_FROM_FILE | Protocol.IMAGE_FROM_ASSET), part = flags & ~from;
         float scale = in.readFloat();
         // The size EventLoad reports, as an SVG's in points; 0 for the bitmap's pixels.
         float reportWidth = in.readFloat(), reportHeight = in.readFloat();
         byte[] data = new byte[in.readInt()];
         in.readFully(data);
+        ImageNode.Encoded encoded = ImageNode.Encoded.of(getContext(), from, data);
         ui.post(() -> {
             Node n = nodes.get(id);
             if (n == null || n.image == null || n.image.request != request || decoder.isShutdown()) return;
@@ -3112,7 +3117,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             int width = nearest ? Integer.MAX_VALUE : (lp != null && lp.width > 0 ? lp.width : screen.widthPixels);
             int height = nearest ? Integer.MAX_VALUE : (lp != null && lp.height > 0 ? lp.height : screen.heightPixels);
             decoder.execute(() -> {
-                ImageNode.Decoded image = ImageNode.decodeDrawable(getContext(), data, scale, width, height, still);
+                ImageNode.Decoded image = ImageNode.decodeDrawable(getContext(), encoded, scale, width, height, still);
                 ui.post(() -> {
                     if (nodes.get(id) != n || n.image.request != request) return;
                     if (part == Protocol.IMAGE_PLACEHOLDER) {

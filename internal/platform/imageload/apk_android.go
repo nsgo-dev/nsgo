@@ -3,6 +3,7 @@
 package imageload
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,32 @@ var apk struct {
 // readAPKAsset reads path from the assets of the APK the app runs from,
 // where packaging puts its resources.
 func readAPKAsset(path string) ([]byte, error) {
+	f, err := openAPKAsset(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// PeekAPKAsset reads up to len(buf) leading bytes of path in the APK's
+// assets into buf, for sniffing an asset whose whole the Java runtime
+// reads itself.
+func PeekAPKAsset(path string, buf []byte) ([]byte, error) {
+	f, err := openAPKAsset(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
+// openAPKAsset opens path in the assets of the APK the app runs from.
+func openAPKAsset(path string) (io.ReadCloser, error) {
 	if !driver.ValidAssetPath(path) {
 		return nil, fmt.Errorf("imageload: invalid asset path %q", path)
 	}
@@ -39,10 +66,5 @@ func readAPKAsset(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := r.Open("assets/" + path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(f)
+	return r.Open("assets/" + path)
 }
