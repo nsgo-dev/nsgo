@@ -430,6 +430,15 @@ func (v *view) setProps(p *driver.ViewProps) {
 		apple.Msg(v.native, selSetAppearance, uintptr(nsAppearance(p.Appearance)))
 	}
 	v.updateAccessibility()
+	if v.propsSet && p.Document != old.Document && v.input != nil && !v.input.masked && v.input.field != 0 {
+		now, before := p.Document, old.Document
+		if now == nil || before == nil || now.Text != before.Text {
+			axPost()(v.accessElement(), apple.NSString("AXValueChanged"), 0)
+		}
+		if now == nil || before == nil || now.Selection != before.Selection {
+			axPost()(v.accessElement(), apple.NSString("AXSelectedTextChanged"), 0)
+		}
+	}
 	if v.propsSet && p.Invalid != old.Invalid {
 		if el := v.invalidElement(); el != 0 {
 			axPost()(el, apple.NSString(axInvalidStatusChanged), 0)
@@ -565,6 +574,30 @@ func editorAccessMethods(cell bool) []objc.MethodDef {
 			}
 			return apple.SendSuper[objc.ID](self, cmd)
 		}},
+		{Cmd: sel("accessibilityValue"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
+			if v := owner(self); v != nil && v.editorDocument() != nil {
+				return apple.NSString(v.editorDocument().Text)
+			}
+			return apple.SendSuper[objc.ID](self, cmd)
+		}},
+		{Cmd: sel("accessibilityParameterizedAttributeNames"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
+			names := apple.SendSuper[objc.ID](self, cmd)
+			if v := owner(self); v != nil && v.editorDocument() != nil {
+				if names == 0 {
+					names = nsArray(nil)
+				}
+				for _, name := range []string{"AXStringForRange", "AXBoundsForRange", "AXRangeForLine", "AXLineForIndex"} {
+					names = axAddAttr(names, name)
+				}
+			}
+			return names
+		}},
+		{Cmd: sel("accessibilityAttributeValue:forParameter:"), Fn: func(self objc.ID, cmd objc.SEL, name, arg objc.ID) objc.ID {
+			if v := owner(self); v != nil && v.editorDocument() != nil {
+				return v.editorParameter(apple.GoString(name), arg)
+			}
+			return apple.SendSuper[objc.ID](self, cmd, name, arg)
+		}},
 		{Cmd: sel("accessibilityAttributeValue:"), Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID {
 			if v := owner(self); v != nil {
 				if value, ok := v.editorAttribute(apple.GoString(name)); ok {
@@ -576,6 +609,10 @@ func editorAccessMethods(cell bool) []objc.MethodDef {
 		{Cmd: sel("accessibilityIsAttributeSettable:"), Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) bool {
 			if v := owner(self); v != nil {
 				switch apple.GoString(name) {
+				case "AXValue", "AXSelectedText", "AXSelectedTextRange", "AXSelectedTextRanges":
+					if v.editorDocument() != nil {
+						return false
+					}
 				case axAttrInvalid, axAttrActiveElement, axAttrLinkedUIElements:
 					return false
 				}
@@ -587,6 +624,11 @@ func editorAccessMethods(cell bool) []objc.MethodDef {
 			v := owner(self)
 			if v == nil || names == 0 {
 				return names
+			}
+			if v.editorDocument() != nil {
+				for _, name := range []string{"AXValue", "AXSelectedText", "AXSelectedTextRange", "AXSelectedTextRanges", "AXNumberOfCharacters", "AXVisibleCharacterRange", "AXInsertionPointLineNumber"} {
+					names = axAddAttr(names, name)
+				}
 			}
 			for _, name := range []string{"AXSubrole", "AXDescription", "AXIdentifier", "AXExpanded", "AXValueDescription", "AXPlaceholderValue", "AXTitleUIElement", axAttrInvalid} {
 				if _, ok := v.editorAttribute(name); !ok {
@@ -634,6 +676,11 @@ func editorAccessMethods(cell bool) []objc.MethodDef {
 
 // editorAttribute is what the editor of v, an input whose view is no element, answers for an attribute, or false for what its class answers.
 func (v *view) editorAttribute(name string) (objc.ID, bool) {
+	if d := v.editorDocument(); d != nil {
+		if value, ok := documentAttribute(d, name); ok {
+			return value, true
+		}
+	}
 	p := v.viewProps()
 	combobox := p.Role == driver.RoleCombobox
 	role, subrole := "", ""

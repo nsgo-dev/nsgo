@@ -92,6 +92,25 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			if got := axAttr(field, "AXPlaceholderValue"); got != "Search messages" {
 				t.Errorf("%s: AXPlaceholderValue = %q", c.name, got)
 			}
+			if c.name == "field" {
+				doc := driver.AccessibilityDocument{Text: "🚲 @Alice\nnow", Selection: driver.TextRange{Start: 3, End: 9}}
+				v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Search", TestID: "search", Document: &doc})
+				if got := axAttr(field, "AXSelectedText"); got != "@Alice" {
+					t.Errorf("selected text %q", got)
+				}
+				if got := axAttr(field, "AXValue"); got != doc.Text {
+					t.Errorf("document value %q", got)
+				}
+				selected := field.Send(sel("accessibilityAttributeValue:"), apple.NSString("AXSelectedTextRange"))
+				if got := objc.Send[apple.NSRange](selected, sel("rangeValue")); got.Location != 3 || got.Length != 6 {
+					t.Errorf("selection %+v", got)
+				}
+				rangeText := field.Send(sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXStringForRange"), axDocumentRange(10, 13))
+				if got := apple.GoString(rangeText); got != "now" {
+					t.Errorf("second line %q", got)
+				}
+				v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Search", TestID: "search"})
+			}
 			if !slices.Contains(axAttrNames(field), "AXPlaceholderValue") {
 				t.Errorf("%s: native attributes lack AXPlaceholderValue", c.name)
 			}

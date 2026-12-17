@@ -10,6 +10,13 @@ type TextRange struct {
 	Start, End int
 }
 
+// AccessibilityDocument lets a custom editor use a native input for typing while reporting its displayed document to assistive technology. Selection is in UTF-16 units of Text. SelectionBounds is relative to the field's parent.
+type AccessibilityDocument struct {
+	Text            string
+	Selection       TextRange
+	SelectionBounds Bounds
+}
+
 // CompositionClause is a part of an input method's composition that the
 // input method styles on its own, as Windows' TSF display attributes say:
 // the dotted line under what is still being typed, the bold one under the

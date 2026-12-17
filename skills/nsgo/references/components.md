@@ -41,6 +41,7 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 - Set `tabBarBackground`, `tabBarIdle`, `tabBarSelected` and `tabBarIndicator` as Android `mobile.TabBar` palette roles. A custom palette uses `Accent` for selected content by default.
 - Set `mobile.TabBarItem.Badge` to a `mobile.TabBadge` with `Text` or `Dot`. Update it through `ItemsFunc`, or give `ui.ShellTab.Badge` a getter. Assert a native item with `nsgotest.View.TabBadge(index)`.
 
+- For a custom editor using a hidden input, supply `core.Input.AccessibilityDocument` on macOS and Windows. The rich editor supplies it automatically.
 - To customize the text a rich editor copies or cuts, set `ClipboardTextSerializer` on its plugin. [Rich text editing](https://nsgo.dev/docs/text.md#rich-text-editing).
 - For rich text search, install `richeditor.Search` with highlight classes, dispatch `SetSearchState`, then run `FindNext`, `FindPrev`, `ReplaceCurrent` or `ReplaceAll`. [Rich text editing](https://nsgo.dev/docs/text.md#rich-text-editing).
 - For a marker band behind wrapped text, give a `core.Span` a `Background` and `BackgroundInsetTop`, such as `core.Pct(62)` ([text](https://nsgo.dev/docs/text.md#runs-and-links)).

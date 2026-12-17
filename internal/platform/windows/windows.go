@@ -2232,7 +2232,11 @@ func (w *window) apply(b *driver.MountBatch) {
 				oldSel, oldArea := v.props.Selectable, v.props.SelectionArea
 				oldActive := v.props.ActiveDescendant
 				held := w.uiaHeld(v)
+				oldDocument := v.props.Document
 				v.props = *it.ViewProps
+				if oldDocument != v.props.Document {
+					w.uiaDocumentChanged(v, oldDocument)
+				}
 				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
 					recursor = true
 				}

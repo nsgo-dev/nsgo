@@ -1421,6 +1421,8 @@ type ViewProps struct {
 	Position AccessibilityPosition
 	// Value is a range's or a textual element's value.
 	Value AccessibilityValue
+	// Document is the displayed text and selection of an editor backed by an input.
+	Document *AccessibilityDocument
 	// Accessible makes the view one element, or none.
 	Accessible Accessible
 	// ElementsHidden hides the view and its subtree from assistive

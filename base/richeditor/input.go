@@ -36,7 +36,7 @@ type pressState struct {
 // methods, as the code Editor's.
 func (v *rv) sinkView() core.Node {
 	clear := core.RGBA(0xffffff, 0)
-	return core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, Value: v.sink.Get, HideCaret: true,
+	field := core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, Value: v.sink.Get, HideCaret: true,
 		PasteBehavior: core.PasteReport, SubmitBehavior: core.SubmitBehaviorSubmit,
 		ReadonlyFunc: func() bool { v.rev.Get(); return !v.s.Editable() },
 		OnPaste:      v.pasted, OnEditAction: v.editAction, OnTextCommand: v.textCommand, OnChange: v.sinkChanged,
@@ -88,6 +88,13 @@ func (v *rv) sinkView() core.Node {
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(max(y, 0)), Width: core.Pt(1), Height: core.Pt(core.Points(max(r.Height, 1))),
 				Color: clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
 		}}
+	if v.access != nil {
+		field.AccessibilityDocument = v.accessibleDocument
+		if field.Label == "" {
+			field.Label = v.p.Placeholder
+		}
+	}
+	return field
 }
 
 func (v *rv) pasted(p core.PasteEvent) {

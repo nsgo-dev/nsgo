@@ -263,9 +263,10 @@ type piece struct {
 
 // rv is a View's controller.
 type rv struct {
-	p  View
-	cx *core.Scope
-	s  *Session
+	access *spokenDocument
+	p      View
+	cx     *core.Scope
+	s      *Session
 	// looks are the parts' styles.
 	looks *core.Memo[*Styles]
 	root  *block
@@ -361,6 +362,9 @@ func (p View) Render(cx *core.Scope) core.Node {
 		touch:     touchState{rev: core.NewSignal(cx, 0)},
 		tableDrag: core.NewSignal(cx, tableDragState{}), blockDrag: core.NewSignal(cx, blockDragState{target: -1}), hovered: core.NewSignal(cx, ""), tableList: core.NewSignalFunc(cx, []*block(nil), slices.Equal[[]*block])}
 	v.looks = core.NewMemoFunc(cx, parseStyles(p), func(a, b *Styles) bool { return false })
+	if os := core.Untracked(cx, cx.Env().OS); os == core.OSMacOS || os == core.OSWindows {
+		v.access = &spokenDocument{}
+	}
 	v.root = v.newBlock(s.State().Doc, nil)
 	v.sync(s.State())
 	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
@@ -387,9 +391,14 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}
 		})
 	})
+	role, label := core.RoleGroup, p.Label
+	if v.access != nil {
+		// Only the focused field speaks the document.
+		role, label = core.RoleNone, ""
+	}
 	return core.View{
 		Class: p.Class, Style: core.Style{Overflow: core.Hidden}.Merge(p.Style), StyleFunc: p.StyleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
-		Role: core.RoleGroup, Label: p.Label,
+		Role: role, Label: label,
 		Children: []core.Node{
 			v.sinkView(),
 			// A tap in the editor's text is the editor's: its own scroll view keeps the software keyboard the editor shows, which the default would put away and the editor bring back.
@@ -1405,6 +1414,9 @@ func (v *rv) contentBox() core.Node {
 			return core.Style{Position: core.Relative, MinHeight: core.Pt(v.viewport.Get().Height), Cursor: core.CursorText}.Merge(v.looks.Get().Content)
 		},
 		OnLayout: func(core.Bounds) { v.geo.Update(func(i int) int { return i + 1 }) },
+	}
+	if v.access != nil {
+		box.AccessibilityElementsHidden = func() bool { return true }
 	}
 	if desktop {
 		box.OnPressDown = func(e core.PressEvent) { v.pressDown(e.Position, e.Clicks, e.Modifiers) }

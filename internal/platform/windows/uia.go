@@ -58,6 +58,8 @@ var (
 	iidSelectionItemProvider               = parseGUID("2acad808-b2d4-452d-a407-91ff1ad167b2")
 	iidSelectionProvider                   = parseGUID("fb8b03af-3bdf-48d4-bd36-1a65793be168")
 	iidValueProvider                       = parseGUID("c7935180-6fb3-4201-b174-7df73adbf64a")
+	iidTextProvider                        = parseGUID("3589c92c-63f3-4367-99bb-ada653b77cf2")
+	iidTextRangeProvider                   = parseGUID("5347ad7b-c355-46f8-aff5-909033582f63")
 )
 
 const (
@@ -75,13 +77,17 @@ const (
 	vtUnknown = 13
 	vtArray   = 0x2000
 
-	patternInvoke         = 10000
-	patternValue          = 10002
-	patternRangeValue     = 10003
-	patternExpandCollapse = 10005
-	patternSelectionItem  = 10010
-	patternSelection      = 10001
-	patternToggle         = 10015
+	patternInvoke             = 10000
+	patternValue              = 10002
+	patternRangeValue         = 10003
+	patternExpandCollapse     = 10005
+	patternSelectionItem      = 10010
+	patternSelection          = 10001
+	patternToggle             = 10015
+	patternText               = 10014
+	propTextPatternAvailable  = 30040
+	eventTextSelectionChanged = 20014
+	eventTextChanged          = 20015
 
 	propRuntimeID             = 30000
 	propBoundingRectangle     = 30001
@@ -188,7 +194,7 @@ type uiaIface struct {
 // uiaElement is one provider: the window and the view, or a canvas's
 // part of it (part 1 is the first), or the root (no view).
 type uiaElement struct {
-	simple, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value uiaIface
+	simple, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value, text uiaIface
 
 	refs         atomic.Int32
 	disconnected atomic.Bool
@@ -250,7 +256,7 @@ func (w *window) element(id driver.NodeID, part int) *uiaElement {
 		vtbl *[16]uintptr
 	}{{&e.simple, &uiaSimpleVtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl},
 		{&e.invoke, &uiaInvokeVtbl}, {&e.toggle, &uiaToggleVtbl}, {&e.rangeValue, &uiaRangeVtbl},
-		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}} {
+		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}, {&e.text, &uiaTextVtbl}} {
 		f.i.vtbl, f.i.el = f.vtbl, e
 	}
 	w.uia[k] = e
@@ -348,6 +354,8 @@ func (e *uiaElement) pattern(iid guid) *uiaIface {
 		return &e.selection
 	case iid == iidSelectionProvider && s.multiselectable:
 		return &e.selectionProvider
+	case iid == iidTextProvider && e.part == 0 && v.field != nil && !v.field.masked():
+		return &e.text
 	case iid == iidValueProvider && ((v.field != nil && e.part == 0) || (e.part > 0 && s.valueText != "")):
 		return &e.value
 	}
@@ -356,6 +364,8 @@ func (e *uiaElement) pattern(iid guid) *uiaIface {
 
 func patternIID(id uintptr) (guid, bool) {
 	switch id {
+	case patternText:
+		return iidTextProvider, true
 	case patternInvoke:
 		return iidInvokeProvider, true
 	case patternToggle:
@@ -741,6 +751,8 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	}
 	s := e.spec(v)
 	switch id {
+	case propTextPatternAvailable:
+		out.setBool(e.part == 0 && v.field != nil && !v.field.masked())
 	case propLabeledBy:
 		if e.part == 0 && v.props.LabelledBy != nil {
 			for _, id := range *v.props.LabelledBy {
@@ -1280,7 +1292,7 @@ func uiaFieldValue(i *uiaIface, out *uintptr) uintptr {
 	if v.field.masked() {
 		return sOK // assistive technology must not read it
 	}
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(v.field.model.text))))
+	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(v.field.uiaDocument().Text))))
 	*out = b
 	return sOK
 }
@@ -1291,6 +1303,9 @@ func uiaSetFieldValue(i *uiaIface, text *uint16) uintptr {
 		return uiaElementGone
 	}
 	in := v.field
+	if v.props.Document != nil {
+		return eNotImpl
+	}
 	in.selectAll()
 	in.insert(syscall.UTF16ToString(unsafe.Slice(text, wcslen(text))))
 	return sOK
@@ -1452,11 +1467,12 @@ func (w *window) uiaChanged(held []uiaShown) {
 
 // uiaValueChanged tells clients field in's text changed, by the user or the app; a masked field's text is not read, and the text before is not kept.
 func (w *window) uiaValueChanged(in *textInput) {
-	if in.masked() || w.uia == nil || in.v == nil || !uiaListening() {
+	if in.masked() || w.uia == nil || in.v == nil || in.v.props.Document != nil || !uiaListening() {
 		return
 	}
 	if e := w.uia[uiaKey(in.v.id, 0)]; e != nil {
 		e.raiseString(propValueValue, "", in.model.text)
+		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextChanged)
 	}
 }
 
