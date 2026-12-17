@@ -18,7 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-// A local file's image view and canvas image reach Java as the file's path, and an APK asset's view as the asset's name (assets/imagefile.png, 5 by 7 pixels), which Java decodes itself: the views report the images' pixels, the canvas draws them, and their bytes never enter imageload's cache.
+// A local file's image view and canvas image reach Java as the file's path, and an APK asset's view as the asset's name (resources/imagefile.png, 5 by 7 pixels), which Java decodes itself: the views report the images' pixels, the canvas draws them, and their bytes never enter imageload's cache.
 func TestImageFileDecodesInJava(t *testing.T) {
 	const w, h = 37, 23
 	blue := image.NewRGBA(image.Rect(0, 0, w, h))
