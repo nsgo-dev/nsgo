@@ -110,8 +110,19 @@ func loadPulse() error {
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopFree, lib, "pa_threaded_mainloop_free")
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopStart, lib, "pa_threaded_mainloop_start")
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopStop, lib, "pa_threaded_mainloop_stop")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopLock, lib, "pa_threaded_mainloop_lock")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopUnlock, lib, "pa_threaded_mainloop_unlock")
+		var rawLock, rawUnlock func(m uintptr)
+		purego.RegisterLibFunc(&rawLock, lib, "pa_threaded_mainloop_lock")
+		purego.RegisterLibFunc(&rawUnlock, lib, "pa_threaded_mainloop_unlock")
+		// pa_threaded_mainloop_lock acquires a POSIX pthread_mutex_t owned by the
+		// calling OS thread; pin the goroutine until mainloopUnlock releases it.
+		pulseLib.ops.mainloopLock = func(ml uintptr) {
+			runtime.LockOSThread()
+			rawLock(ml)
+		}
+		pulseLib.ops.mainloopUnlock = func(ml uintptr) {
+			rawUnlock(ml)
+			runtime.UnlockOSThread()
+		}
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopWait, lib, "pa_threaded_mainloop_wait")
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopSignal, lib, "pa_threaded_mainloop_signal")
 		purego.RegisterLibFunc(&pulseLib.ops.mainloopGetAPI, lib, "pa_threaded_mainloop_get_api")

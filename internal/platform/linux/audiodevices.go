@@ -145,12 +145,13 @@ func loadPulseAudio() bool {
 			purego.RegisterLibFunc(fn, lib, sym)
 			return true
 		}
+		var rawLock, rawUnlock func(m uintptr)
 		ok := reg(&pulseAudio.mainloopNew, "pa_threaded_mainloop_new") &&
 			reg(&pulseAudio.mainloopFree, "pa_threaded_mainloop_free") &&
 			reg(&pulseAudio.mainloopStart, "pa_threaded_mainloop_start") &&
 			reg(&pulseAudio.mainloopStop, "pa_threaded_mainloop_stop") &&
-			reg(&pulseAudio.mainloopLock, "pa_threaded_mainloop_lock") &&
-			reg(&pulseAudio.mainloopUnlock, "pa_threaded_mainloop_unlock") &&
+			reg(&rawLock, "pa_threaded_mainloop_lock") &&
+			reg(&rawUnlock, "pa_threaded_mainloop_unlock") &&
 			reg(&pulseAudio.mainloopWait, "pa_threaded_mainloop_wait") &&
 			reg(&pulseAudio.mainloopSignal, "pa_threaded_mainloop_signal") &&
 			reg(&pulseAudio.mainloopGetAPI, "pa_threaded_mainloop_get_api") &&
@@ -178,6 +179,16 @@ func loadPulseAudio() bool {
 			reg(&pulseAudio.streamFlush, "pa_stream_flush")
 		if !ok {
 			return
+		}
+		// pa_threaded_mainloop_lock acquires a POSIX pthread_mutex_t owned by the
+		// calling OS thread; pin the goroutine until mainloopUnlock releases it.
+		pulseAudio.mainloopLock = func(ml uintptr) {
+			runtime.LockOSThread()
+			rawLock(ml)
+		}
+		pulseAudio.mainloopUnlock = func(ml uintptr) {
+			rawUnlock(ml)
+			runtime.UnlockOSThread()
 		}
 		pulseAudio.notifyCB = purego.NewCallback(func(_, ml uintptr) {
 			pulseAudio.mainloopSignal(ml, 0)

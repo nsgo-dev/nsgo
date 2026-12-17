@@ -173,12 +173,13 @@ func loadPulseVoice() bool {
 			return
 		}
 		o := &pulseVoice.ops
+		var rawLock, rawUnlock func(m uintptr)
 		ok := regSym(lib, &o.mainloopNew, "pa_threaded_mainloop_new") &&
 			regSym(lib, &o.mainloopFree, "pa_threaded_mainloop_free") &&
 			regSym(lib, &o.mainloopStart, "pa_threaded_mainloop_start") &&
 			regSym(lib, &o.mainloopStop, "pa_threaded_mainloop_stop") &&
-			regSym(lib, &o.mainloopLock, "pa_threaded_mainloop_lock") &&
-			regSym(lib, &o.mainloopUnlock, "pa_threaded_mainloop_unlock") &&
+			regSym(lib, &rawLock, "pa_threaded_mainloop_lock") &&
+			regSym(lib, &rawUnlock, "pa_threaded_mainloop_unlock") &&
 			regSym(lib, &o.mainloopWait, "pa_threaded_mainloop_wait") &&
 			regSym(lib, &o.mainloopSignal, "pa_threaded_mainloop_signal") &&
 			regSym(lib, &o.mainloopGetAPI, "pa_threaded_mainloop_get_api") &&
@@ -210,6 +211,16 @@ func loadPulseVoice() bool {
 			regSym(lib, &o.streamCork, "pa_stream_cork")
 		if !ok {
 			return
+		}
+		// pa_threaded_mainloop_lock acquires a POSIX pthread_mutex_t owned by the
+		// calling OS thread; pin the goroutine until mainloopUnlock releases it.
+		o.mainloopLock = func(ml uintptr) {
+			runtime.LockOSThread()
+			rawLock(ml)
+		}
+		o.mainloopUnlock = func(ml uintptr) {
+			rawUnlock(ml)
+			runtime.UnlockOSThread()
 		}
 		o.notifyCB = purego.NewCallback(func(_, ml uintptr) {
 			pulseVoice.ops.mainloopSignal(ml, 0)
