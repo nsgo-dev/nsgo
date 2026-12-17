@@ -154,7 +154,8 @@ func TestRelease(t *testing.T) {
 	}
 }
 
-// A release emits one flat level of Keep a Changelog headings with Breaking: bullets hoisted into ### Breaking.
+// A release emits one flat level of Keep a Changelog headings with Breaking: bullets hoisted into ### Breaking,
+// and overwrites any previously released section in CHANGELOG.md.
 func TestReleaseFlatSectionsAndBreaking(t *testing.T) {
 	root := repo(t, sample, map[string]string{
 		"a.md": "### Fixed\n- Fix a.\n\n### Security\n- Escape a.\n\n### Changed\n- Breaking: Rename `A` to `B`.\n- Improve `C`.\n",
@@ -193,10 +194,40 @@ func TestReleaseFlatSectionsAndBreaking(t *testing.T) {
 ### Security
 
 - Escape a.
+`
+	if got := read(t, filepath.Join(root, changelogFile)); got != want {
+		t.Errorf("changelog:\n%s\nwant:\n%s", got, want)
+	}
+}
 
-## [0.2.0] - 2026-11-19
+func TestReleaseOverwritesPreviousSection(t *testing.T) {
+	prev := `# Changelog
 
-- Add something released.
+## [0.7.0] - 2026-12-17
+
+Summary of the previous release.
+
+### Highlights
+
+- Previous highlight.
+
+### Added
+
+- Add old feature.
+`
+	root := repo(t, prev, map[string]string{"next.md": "### Fixed\n- Fix next bug.\n"})
+	if err := run(root, []string{"release", "-no-runtime", "-date", "2027-01-10", "0.8.0"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	want := `# Changelog
+
+## [0.8.0] - 2027-01-10
+
+### Highlights
+
+### Fixed
+
+- Fix next bug.
 `
 	if got := read(t, filepath.Join(root, changelogFile)); got != want {
 		t.Errorf("changelog:\n%s\nwant:\n%s", got, want)
@@ -208,8 +239,9 @@ func TestReleaseDefaultsToToday(t *testing.T) {
 	if err := run(root, []string{"release", "-no-runtime", "0.3.0-rc.1"}, time.Date(2026, 12, 2, 23, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(root, changelogFile)); !strings.Contains(got, "\n## [0.3.0-rc.1] - 2026-12-02\n\n### Highlights\n\n### Fixed\n\n- Fix one.\n") {
-		t.Errorf("changelog:\n%s", got)
+	want := "# Changelog\n\n## [0.3.0-rc.1] - 2026-12-02\n\n### Highlights\n\n### Fixed\n\n- Fix one.\n"
+	if got := read(t, filepath.Join(root, changelogFile)); got != want {
+		t.Errorf("changelog:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -297,7 +329,7 @@ func TestRepositoryFragments(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, fragmentDir, readme)); err != nil {
 		t.Error(err)
 	}
-	if _, _, err := splitChangelog(read(t, filepath.Join(root, changelogFile))); err != nil {
+	if err := validateChangelog(read(t, filepath.Join(root, changelogFile))); err != nil {
 		t.Error(err)
 	}
 }

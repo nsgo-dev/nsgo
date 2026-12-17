@@ -3,7 +3,7 @@
 //	go run ./tools/changelog check
 //	go run ./tools/changelog release [-date YYYY-MM-DD] [-no-runtime] X.Y.Z
 //
-// check validates the fragments; release folds them into a flat `## [X.Y.Z] - YYYY-MM-DD` section under `# Changelog` and deletes them, once every release nsgo names for a command (commandReleases in cmd/nsgo/delegate.go) is a tag or this release, and after replacing a stale Android runtime with one the android-runtime.yml workflow builds on main (runtime.go), unless -no-runtime.
+// check validates the fragments; release rewrites CHANGELOG.md with a flat `## [X.Y.Z] - YYYY-MM-DD` section under `# Changelog` (replacing any previous release section) and deletes them, once every release nsgo names for a command (commandReleases in cmd/nsgo/delegate.go) is a tag or this release, and after replacing a stale Android runtime with one the android-runtime.yml workflow builds on main (runtime.go), unless -no-runtime.
 package main
 
 import (
@@ -230,28 +230,22 @@ func readFragments(root string) ([]fragment, error) {
 	return frags, errors.Join(errs...)
 }
 
-// splitChangelog validates that CHANGELOG.md starts with "# Changelog" and has no "## [Unreleased]" heading,
-// returning the header text before the first "## " section and the remaining text from that section onward.
-func splitChangelog(text string) (head, tail string, err error) {
-	lines := strings.SplitAfter(text, "\n")
+// validateChangelog checks that CHANGELOG.md has a "# Changelog" heading and no "## [Unreleased]" heading.
+func validateChangelog(text string) error {
 	hasTitle := false
-	firstRelease := len(lines)
-	for i, l := range lines {
-		trimmed := strings.TrimRight(l, " \t\r\n")
+	for l := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimRight(l, " \t\r")
 		if trimmed == changelogHeading {
 			hasTitle = true
 		}
 		if unreleasedRE.MatchString(trimmed) {
-			return "", "", fmt.Errorf("%s must not have a ## [Unreleased] heading; record unreleased changes in %s/", changelogFile, fragmentDir)
-		}
-		if firstRelease == len(lines) && strings.HasPrefix(l, "## ") {
-			firstRelease = i
+			return fmt.Errorf("%s must not have a ## [Unreleased] heading; record unreleased changes in %s/", changelogFile, fragmentDir)
 		}
 	}
 	if !hasTitle {
-		return "", "", fmt.Errorf("%s has no %q heading", changelogFile, changelogHeading)
+		return fmt.Errorf("%s has no %q heading", changelogFile, changelogHeading)
 	}
-	return strings.TrimRight(strings.Join(lines[:firstRelease], ""), " \t\r\n"), strings.Join(lines[firstRelease:], ""), nil
+	return nil
 }
 
 // removeFragments deletes the fragments a changelog now holds.
@@ -293,7 +287,8 @@ func releaseNotes(frags []fragment) (notes []string, bullets int) {
 	return notes, bullets
 }
 
-// cut inserts a new "## [version] - date" section under "# Changelog" built from frags.
+// cut rewrites CHANGELOG.md with "# Changelog" and a new "## [version] - date" section built from frags,
+// replacing any previously released section.
 func cut(text, version, date string, frags []fragment) (string, error) {
 	if !versionRE.MatchString(version) {
 		return "", fmt.Errorf("version %q is not X.Y.Z or X.Y.Z-suffix", version)
@@ -308,8 +303,7 @@ func cut(text, version, date string, frags []fragment) (string, error) {
 			return "", fmt.Errorf("%s already has a %s section", changelogFile, heading)
 		}
 	}
-	head, tail, err := splitChangelog(text)
-	if err != nil {
+	if err := validateChangelog(text); err != nil {
 		return "", err
 	}
 	notes, n := releaseNotes(frags)
@@ -317,14 +311,10 @@ func cut(text, version, date string, frags []fragment) (string, error) {
 		return "", fmt.Errorf("%s has no fragments: nothing to release", fragmentDir)
 	}
 	var b strings.Builder
-	b.WriteString(head)
+	b.WriteString(changelogHeading)
 	b.WriteString("\n\n")
 	b.WriteString(heading + " - " + date + "\n\n")
 	b.WriteString(strings.Join(notes, "\n") + "\n")
-	if tail != "" {
-		b.WriteString("\n")
-		b.WriteString(tail)
-	}
 	return b.String(), nil
 }
 
