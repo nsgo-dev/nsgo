@@ -1,0 +1,116 @@
+package core
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestViewDragNativeHandoff(t *testing.T) {
+	drops, entered, leaves := 0, 0, 0
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			View{TestID: "from", Style: Style{Height: Pt(60)}, DragValue: 42},
+			View{Style: Style{Height: Pt(100)}, OnDragEnter: func(DragEvent) { entered++ }, OnDragLeave: func(DragEvent) { leaves++ }, OnDrop: func(e DragEvent) {
+				if e.Value != 42 {
+					t.Errorf("got %v", e.Value)
+				}
+				drops++
+			}},
+		}}
+	})
+	h.commit()
+	n := h.find("from")
+	if !n.events().Has(driver.EventViewDrag) {
+		t.Fatal("native source was not registered")
+	}
+	start, end := Point{X: 20, Y: 20}, Point{X: 20, Y: 90}
+	send := func(phase GesturePhase, at Point) {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventViewDrag, ID: n.id, Phase: phase, Point: at})
+	}
+	h.tree.Dispatch(finger(GestureBegan, start, 0))
+	h.tree.Dispatch(finger(GestureChanged, end, 10))
+	send(GestureBegan, end)
+	h.tree.Dispatch(finger(GestureCancelled, end, 20))
+	send(GestureChanged, end)
+	send(GestureEnded, end)
+	send(GestureCancelled, end)
+	send(GestureBegan, start)
+	send(GestureChanged, end)
+	send(GestureCancelled, end)
+	send(GestureEnded, end)
+	if entered != 2 || drops != 1 || leaves != 1 || h.tree.drag != nil {
+		t.Fatalf("entered=%d, drops=%d, leaves=%d", entered, drops, leaves)
+	}
+}
+
+func TestViewDragEventsAndStyles(t *testing.T) {
+	var events []string
+	var received DragEvent
+	checks := 0
+	h := newHost(t, Size{Width: 200, Height: 240}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			View{TestID: "source", Class: "data-dragging:opacity-50", Style: Style{Height: Pt(60)}, DragValue: []int{3, 5}, DragPreview: Text{TestID: "preview", Content: "Film"}},
+			View{TestID: "dest", Class: "data-drag-over:opacity-25", Style: Style{Height: Pt(80)},
+				CanDrop:     func(v any) bool { checks++; return slices.Equal(v.([]int), []int{3, 5}) },
+				OnDragEnter: func(DragEvent) { events = append(events, "enter") },
+				OnDragOver:  func(DragEvent) { events = append(events, "over") },
+				OnDragLeave: func(DragEvent) { events = append(events, "leave") },
+				OnDrop:      func(e DragEvent) { events = append(events, "drop"); received = e }},
+			View{Style: Style{Height: Pt(60)}, CanDrop: func(any) bool { return false }, OnDrop: func(DragEvent) { t.Fatal("rejected drop") }},
+		}}
+	})
+	h.commit()
+	h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+	h.tree.Dispatch(finger(GestureChanged, Point{X: 20, Y: 80}, 10))
+	h.commit()
+	if h.find("preview") == nil || h.find("source").style.Opacity.Value() != 0.5 || h.find("dest").style.Opacity.Value() != 0.25 {
+		t.Fatal("missing preview or data variant")
+	}
+	h.tree.Dispatch(finger(GestureChanged, Point{X: 20, Y: 160}, 20))
+	h.tree.Dispatch(finger(GestureChanged, Point{X: 20, Y: 90}, 30))
+	h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 90}, 40))
+	h.commit()
+	if checks != 1 || !slices.Equal(events, []string{"enter", "over", "leave", "enter", "over", "drop"}) {
+		t.Fatalf("checks %d, events %v", checks, events)
+	}
+	if !slices.Equal(received.Value.([]int), []int{3, 5}) || received.Position != (Point{X: 20, Y: 30}) || received.Size != (Size{Width: 200, Height: 80}) {
+		t.Fatalf("drop = %+v", received)
+	}
+	if h.tree.drag != nil || h.find("source").style.Opacity.Value() != 1 || h.find("dest").style.Opacity.Value() != 1 {
+		t.Fatal("drag states after drop")
+	}
+}
+
+func TestViewDragHeldEdgeAndCancel(t *testing.T) {
+	left := 0
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			View{Style: Style{Height: Pt(50)}, DragValue: "film"},
+			Scroll{TestID: "scroll", Style: Style{Height: Pt(150)}, Children: []Node{
+				View{Style: Style{Height: Pt(500)}, OnDragLeave: func(DragEvent) { left++ }, OnDrop: func(DragEvent) { t.Fatal("drop on cancel") }},
+			}},
+		}}
+	})
+	h.commit()
+	h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+	h.tree.Dispatch(finger(GestureChanged, Point{X: 20, Y: 195}, 10))
+	h.commit()
+	scroll := h.find("scroll")
+	for i := range 3 {
+		h.tree.root.RunFrameAt(time.Unix(10, int64(i)*16000000))
+		h.commit()
+	}
+	if scroll.scroll.Offset.Y <= 0 {
+		t.Fatal("held drag did not scroll")
+	}
+	h.tree.Dispatch(finger(GestureCancelled, Point{X: 20, Y: 195}, 70))
+	h.commit()
+	before := scroll.scroll.Offset
+	h.tree.root.RunFrame()
+	if left != 1 || h.tree.drag != nil || scroll.scroll.Offset != before {
+		t.Fatalf("cancelled drag left=%d offset=%v", left, scroll.scroll.Offset)
+	}
+}

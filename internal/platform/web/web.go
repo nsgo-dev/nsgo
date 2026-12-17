@@ -3008,6 +3008,9 @@ func (v *view) pressable() bool {
 }
 
 func (s *surface) setEvents(v *view, m driver.EventMask) {
+	if m.Has(driver.EventViewDrag) != v.events.Has(driver.EventViewDrag) {
+		v.el.Set("draggable", m.Has(driver.EventViewDrag))
+	}
 	v.events = m
 	if v.input != nil {
 		v.input.fs.Events = m
@@ -3662,6 +3665,7 @@ func (s *surface) listen() {
 	s.listenTouches(ls)
 	s.listenFocus(ls)
 	s.listenFiles(ls)
+	s.listenViewDrags(ls)
 	// Captured, so shortcuts come before what has focus.
 	ls.add(s.doc, "keydown", true, func(e js.Value) {
 		if !s.watch.hardwareKeyboard && isHardwareKeyDown(e.Get("key").String(), e.Get("code").String(), e.Get("isComposing").Bool(), s.env.KeyboardHeight) {

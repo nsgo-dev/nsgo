@@ -987,6 +987,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelViewDragLift();
+        activeViewDrag = null;
         hardwareKeys.cancel();
         if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
@@ -4172,6 +4174,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void touches(MotionEvent e) {
         int action = e.getActionMasked();
+        if (pendingViewDrag != null && (action != MotionEvent.ACTION_MOVE
+                || Math.hypot(e.getX() - viewDragX, e.getY() - viewDragY) > ViewConfiguration.get(getContext()).getScaledTouchSlop())) {
+            cancelViewDragLift();
+        }
         if (action == MotionEvent.ACTION_DOWN) {
             touching = listensTouches();
             touchViews.clear();
@@ -4214,6 +4220,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 targets.append("\nt ").append(e.getPointerId(i)).append(' ').append(n == null ? 0 : n.id);
                 for (; n != null; n = n.up) {
                     if (n.has(Protocol.EVENT_TOUCH)) touchViews.add(n);
+                    if (action == MotionEvent.ACTION_DOWN && pendingViewDrag == null && n.has(Protocol.EVENT_VIEW_DRAG)) {
+                        pendingViewDrag = n;
+                        viewDragX = e.getX();
+                        viewDragY = e.getY();
+                        postDelayed(liftViewDrag, ViewConfiguration.getLongPressTimeout());
+                    }
                 }
             }
         }
@@ -4232,6 +4244,51 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         event(Protocol.EVENT_TOUCH, 0, 0, 0, 0, "", 0, 0, 0, 4, 0, 0, 0, null, android.os.SystemClock.uptimeMillis(), 0,
                 false, touchGeometry(fingers.replaceAll(" [01](;|$)", " 1$1"), ""), false);
         touchViews.clear();
+    }
+
+    // Keep the Go value on its surface. The drag carries only this activity's node as local state, with a transparent shadow underneath the core's preview.
+    private Node pendingViewDrag, activeViewDrag;
+    private float viewDragX, viewDragY;
+    private final Runnable liftViewDrag = () -> {
+        Node source = pendingViewDrag;
+        pendingViewDrag = null;
+        if (source == null || !source.view.isAttachedToWindow() || !source.has(Protocol.EVENT_VIEW_DRAG)
+                || Build.VERSION.SDK_INT < 24) return;
+        View.DragShadowBuilder shadow = new View.DragShadowBuilder() {
+            @Override public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point anchor) {
+                size.set(1, 1);
+                anchor.set(0, 0);
+            }
+            @Override public void onDrawShadow(android.graphics.Canvas canvas) {}
+        };
+        activeViewDrag = source;
+        if (!source.view.startDragAndDrop(ClipData.newPlainText("", ""), shadow, source, 0)) {
+            activeViewDrag = null;
+        }
+    };
+
+    private void cancelViewDragLift() {
+        if (pendingViewDrag != null) {
+            removeCallbacks(liftViewDrag);
+            pendingViewDrag = null;
+        }
+    }
+
+    @Override public boolean dispatchDragEvent(android.view.DragEvent e) {
+        if (activeViewDrag == null || e.getLocalState() != activeViewDrag) return super.dispatchDragEvent(e);
+        int phase;
+        switch (e.getAction()) {
+            case android.view.DragEvent.ACTION_DRAG_STARTED: phase = 1; break;
+            case android.view.DragEvent.ACTION_DRAG_LOCATION: phase = 2; break;
+            case android.view.DragEvent.ACTION_DROP: phase = 3; break;
+            case android.view.DragEvent.ACTION_DRAG_ENDED: phase = 4; break;
+            default: return true;
+        }
+        float x = phase == 1 ? viewDragX : e.getX();
+        float y = phase == 1 ? viewDragY : e.getY();
+        event(Protocol.EVENT_VIEW_DRAG, activeViewDrag.id, 0, x / density, y / density, "", 0, 0, 0, phase, 0, 0, 0, null);
+        if (phase >= 3) activeViewDrag = null;
+        return true;
     }
 
     /** Native hit testing, including ancestor transforms, clipping and NSGo's pointer policy. */

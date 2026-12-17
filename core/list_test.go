@@ -13,6 +13,25 @@ import (
 // rowText is the text of row i in these tests.
 func rowText(i int) string { return fmt.Sprintf("<%d>", i) }
 
+func TestViewDragListScrollsAtHeldEdge(t *testing.T) {
+	dropped := -1
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{TestID: "source", Style: core.Style{Height: core.Pt(50)}, DragValue: 42},
+			core.List{TestID: "list", Style: core.Style{Height: core.Pt(200)}, Count: func() int { return 100 }, EstimatedSize: 40, Row: func(cx *core.Scope, r core.ListRow) core.Node {
+				return core.View{Style: core.Style{Height: core.Pt(40)}, OnDrop: func(core.DragEvent) { dropped = r.Index() }}
+			}},
+		}}
+	}, nsgotest.Size(200, 250))
+	f := app.Touch("id:source", core.Point{X: 20, Y: 20})
+	f.Move(core.Point{X: 20, Y: 245})
+	app.Advance(200 * time.Millisecond)
+	f.Lift()
+	if offset := app.Find("id:list").Offset.Y; offset <= 0 || dropped < 5 {
+		t.Fatalf("offset %v, dropped on row %d", offset, dropped)
+	}
+}
+
 // rows is a Row func of texts h(i) tall.
 func rows(h func(i int) core.Points) func(*core.Scope, core.ListRow) core.Node {
 	return func(cx *core.Scope, r core.ListRow) core.Node {

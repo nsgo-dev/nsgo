@@ -31,20 +31,25 @@ func HitTest(p Point, refs ...*Ref) []PointerHit {
 	if tree == nil || tree.view == nil || len(nodes) == 0 {
 		return nil
 	}
-	id, _ := hitWith(tree.view, p, func(*node) bool { return true })
-	leaf := tree.node(id)
-	for n := leaf; n != nil; n = n.nativeParent() {
-		if n.labelProps().Disabled {
-			return nil
-		}
-	}
 	var hits []PointerHit
-	for n := leaf; n != nil; n = n.nativeParent() {
+	for n := tree.hitLeaf(p); n != nil; n = n.nativeParent() {
 		if r := nodes[n]; r != nil {
 			hits = append(hits, PointerHit{Ref: r, Position: n.surfacePoint(p)})
 		}
 	}
 	return hits
+}
+
+// hitLeaf keeps a disabled foreground view from passing a drag through to a sibling behind it.
+func (t *Tree) hitLeaf(p Point) *node {
+	id, _ := hitWith(t.view, p, func(*node) bool { return true })
+	leaf := t.node(id)
+	for n := leaf; n != nil; n = n.nativeParent() {
+		if n.labelProps().Disabled {
+			return nil
+		}
+	}
+	return leaf
 }
 
 // HitTest reports whether p, in surface points, reaches the element or one of

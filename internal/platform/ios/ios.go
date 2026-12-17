@@ -45,12 +45,13 @@ const longPressDelay = 500 * time.Millisecond
 
 // view is the Go side of one native view.
 type view struct {
-	surface *surface
-	id      driver.NodeID
-	kind    driver.ViewKind
-	native  objc.ID
-	layer   objc.ID // cached backing layer of native
-	events  driver.EventMask
+	surface  *surface
+	id       driver.NodeID
+	kind     driver.ViewKind
+	native   objc.ID
+	layer    objc.ID // cached backing layer of native
+	events   driver.EventMask
+	viewDrag objc.ID
 	// contentLayer draws a text's or a canvas's content;
 	// selectionLayer highlights selected text ranges behind contentLayer;
 	// bgLayers draw inline span backgrounds behind selectionLayer.
@@ -183,6 +184,7 @@ type view struct {
 }
 
 type surface struct {
+	viewDrop bool
 	// shareWake schedules the App Group inbox when the containing app activates.
 	shareWake func()
 
@@ -2293,6 +2295,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.updateOwnSelection()
 		case driver.ItemEvents:
 			v.events = it.Events
+			v.setViewDrag(it.Events.Has(driver.EventViewDrag))
 			if v.input != nil {
 				v.input.fs.Events = it.Events
 			}

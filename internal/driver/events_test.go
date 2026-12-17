@@ -23,6 +23,7 @@ func TestEventMaskDistinctPreviouslySharedKinds(t *testing.T) {
 		EventVideoPause,
 		EventVideoPlay,
 		EventFirstFrame,
+		EventViewDrag,
 		EventWebOpenWindow,
 		EventEnd,
 		EventDragFilesEnd,

@@ -548,6 +548,59 @@ func (s *surface) listenFiles(ls *listeners) {
 	})
 }
 
+// Only the source surface can receive the value. DataTransfer holds a marker for browsers that require an item and the core draws the preview.
+func (s *surface) listenViewDrags(ls *listeners) {
+	var source *view
+	report := func(e js.Value, phase driver.GesturePhase) {
+		at := s.hostPagePoint(e.Get("clientX").Float(), e.Get("clientY").Float())
+		s.send(source, driver.Event{Kind: driver.EventViewDrag, Point: at, Phase: phase})
+	}
+	ls.on(s.host, "dragstart", func(e js.Value) {
+		for el := e.Get("target"); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+			v := s.viewOf(el)
+			if v == nil || !v.events.Has(driver.EventViewDrag) || v.disabled {
+				continue
+			}
+			dt := e.Get("dataTransfer")
+			if !dt.Truthy() {
+				return
+			}
+			dt.Call("clearData")
+			dt.Call("setData", "application/x-nsgo-view", "1")
+			dt.Set("effectAllowed", "move")
+			blank := js.Global().Get("document").Call("createElement", "canvas")
+			blank.Set("width", 1)
+			blank.Set("height", 1)
+			dt.Call("setDragImage", blank, 0, 0)
+			source = v
+			report(e, driver.GestureBegan)
+			return
+		}
+	})
+	ls.on(s.host, "dragover", func(e js.Value) {
+		if source == nil {
+			return
+		}
+		e.Call("preventDefault")
+		e.Get("dataTransfer").Set("dropEffect", "move")
+		report(e, driver.GestureChanged)
+	})
+	ls.on(s.host, "drop", func(e js.Value) {
+		if source == nil {
+			return
+		}
+		e.Call("preventDefault")
+		report(e, driver.GestureEnded)
+		source = nil
+	})
+	ls.on(s.host, "dragend", func(e js.Value) {
+		if source != nil {
+			report(e, driver.GestureCancelled)
+			source = nil
+		}
+	})
+}
+
 func hasFiles(e js.Value) bool {
 	dt := e.Get("dataTransfer")
 	if !dt.Truthy() {

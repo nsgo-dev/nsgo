@@ -96,6 +96,7 @@ const (
 	EventProgress              = driver.EventProgress
 	EventLoad                  = driver.EventLoad
 	EventFirstFrame            = driver.EventFirstFrame
+	EventViewDrag              = driver.EventViewDrag
 	EventError                 = driver.EventError
 	EventLoadEnd               = driver.EventLoadEnd
 	EventPressOutside          = driver.EventPressOutside

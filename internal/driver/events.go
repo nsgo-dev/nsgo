@@ -151,6 +151,8 @@ const (
 	// EventFirstFrame reports that video ID's first video frame is ready to
 	// display, once per source after EventLoad.
 	EventFirstFrame
+	// EventViewDrag marks an in-window drag source. A native drag interaction reports its source ID, gesture Phase and surface Point. The value never leaves the engine.
+	EventViewDrag
 
 	// eventMaskEnd is one past the last view-subscribable EventKind; it
 	// must stay <= 64 so every maskable kind has its own bit in EventMask.

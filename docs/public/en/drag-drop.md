@@ -7,6 +7,28 @@ order: 29
 
 ## Within the app
 
+Set `DragValue` on a source and `OnDrop` on a destination in the same window. The value stays in Go and can be any non-nil value.
+
+```go
+core.View{Children: []core.Node{
+	core.View{
+		Class: "data-dragging:opacity-50", DragValue: "film-42",
+		DragPreview: core.Text{Content: "Film"},
+		Children: []core.Node{core.Text{Content: "Film"}},
+	},
+	core.View{
+		Class: "data-drag-over:bg-emerald-200",
+		CanDrop: func(v any) bool { _, ok := v.(string); return ok },
+		OnDrop: func(e core.DragEvent) { addToPlaylist(e.Value.(string)) },
+		Children: []core.Node{core.Text{Content: "Playlist"}},
+	},
+}}
+```
+
+`CanDrop` runs once per candidate per drag. The innermost accepting target receives `OnDragEnter` and `OnDragOver`, then `OnDragLeave` or `OnDrop`. Each event includes the view's `Size` and the pointer's local `Position`. The source label supplies the default preview. Hold near the edge of a scroll view or list to scroll it. The source uses its responder for pointer drags, so keep custom responders on a separate view.
+
+## Scoped drags
+
 `base/dragdrop` connects a `Source` and a `Target` inside one `Area`:
 
 ```go
