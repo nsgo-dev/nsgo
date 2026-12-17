@@ -691,6 +691,9 @@ func Reach(frame Bounds, props *ViewProps, area Bounds, p Point) (self, children
 	return self, children
 }
 
+// ViewDragExit in EventViewDrag.Index marks a GestureChanged outside the source surface. A later change inside resumes the same session.
+const ViewDragExit = 1
+
 // GesturePhase is where a gesture is in its course.
 type GesturePhase uint8
 

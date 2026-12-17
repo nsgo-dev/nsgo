@@ -63,7 +63,7 @@ var unsupportedEvents = map[string]string{
 	"pointers, gestures and drops": `EventMouseDown EventMouseEnter EventMouseLeave EventMouseMove EventMouseUp
 		EventPan EventPinch EventRotation EventWheel EventVirtualScroll EventPressOutside
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
-		EventValueDragEnter EventValueDragMove EventValueDragLeave EventValueDrop EventDragSessionEnd
+		EventViewDrag EventValueDragEnter EventValueDragMove EventValueDragLeave EventValueDrop EventDragSessionEnd
 		EventPointerDelta EventPointerUnlocked`,
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange
 		EventCaretMove EventAccessibilityAction EventTextCommand

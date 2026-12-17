@@ -34,6 +34,7 @@ type viewDrag struct {
 	stop           func()
 	last           time.Time
 	native         bool
+	outside        bool
 }
 
 func (v *viewDrop) partData() []string {
@@ -155,6 +156,16 @@ func (t *Tree) nativeViewDrag(ev driver.Event) {
 		t.finishViewDrag(false)
 		return
 	}
+	if ev.Phase == GestureChanged && ev.Index == driver.ViewDragExit {
+		d.outside = true
+		n.drop.show.Set(nil)
+		t.leaveViewDrag(d, false)
+		return
+	}
+	if d.outside {
+		d.outside = false
+		n.drop.show.Set(d)
+	}
 	moved := ev.Point != d.at
 	d.at = ev.Point
 	d.point.Set(d.at)
@@ -182,8 +193,10 @@ func (t *Tree) beginViewDrag(n *node, at Point) {
 			t.finishViewDrag(false)
 			return
 		}
-		moved := t.dragScroll(d.at, min(elapsed, time.Second/30))
-		t.moveViewDrag(d, moved)
+		if !d.outside {
+			moved := t.dragScroll(d.at, min(elapsed, time.Second/30))
+			t.moveViewDrag(d, moved)
+		}
 		if t.drag == d {
 			d.stop = n.owner.RequestAnimationFrame(tick)
 		}

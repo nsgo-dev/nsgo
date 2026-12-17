@@ -1692,8 +1692,13 @@ func (t *Tree) discard(n *node) {
 		return
 	}
 	n.deleted = true
-	if d := t.drag; d != nil && d.source == n {
-		t.finishViewDrag(false)
+	if d := t.drag; d != nil {
+		delete(d.checked, n)
+		if d.source == n {
+			t.finishViewDrag(false)
+		} else if d.target == n {
+			d.target = nil
+		}
 	}
 	if len(t.tooltips) > 0 || len(t.described) > 0 {
 		t.tooltipsDirty = true

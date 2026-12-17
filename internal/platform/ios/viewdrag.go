@@ -97,6 +97,11 @@ func viewDragMethods() []objc.MethodDef {
 			}
 			return objc.ID(apple.Class("UIDropProposal")).Send(selAlloc).Send(sel("initWithDropOperation:"), operation).Send(sel("autorelease"))
 		}},
+		{Cmd: sel("dropInteraction:sessionDidExit:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) {
+			if v := localDragSource(interaction, session); v != nil {
+				v.report(driver.Event{Kind: driver.EventViewDrag, Phase: driver.GestureChanged, Index: driver.ViewDragExit})
+			}
+		}},
 		{Cmd: sel("dropInteraction:performDrop:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) {
 			if v := localDragSource(interaction, session); v != nil {
 				v.reportViewDrag(session, driver.GestureEnded)

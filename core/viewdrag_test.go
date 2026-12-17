@@ -35,13 +35,22 @@ func TestViewDragNativeHandoff(t *testing.T) {
 	send(GestureBegan, end)
 	h.tree.Dispatch(finger(GestureCancelled, end, 20))
 	send(GestureChanged, end)
+	h.tree.Dispatch(driver.Event{Kind: driver.EventViewDrag, ID: n.id, Phase: GestureChanged, Index: driver.ViewDragExit})
+	h.tree.root.RunFrame()
+	if d := h.tree.drag; d == nil || d.target != nil || n.drop.show.GetUntracked() != nil || leaves != 1 {
+		t.Fatal("leaving the surface must hide the preview and release the target without cancelling")
+	}
+	send(GestureChanged, end)
+	if n.drop.show.GetUntracked() == nil {
+		t.Fatal("reentering the surface did not restore the preview")
+	}
 	send(GestureEnded, end)
 	send(GestureCancelled, end)
 	send(GestureBegan, start)
 	send(GestureChanged, end)
 	send(GestureCancelled, end)
 	send(GestureEnded, end)
-	if entered != 2 || drops != 1 || leaves != 1 || h.tree.drag != nil {
+	if entered != 3 || drops != 1 || leaves != 2 || h.tree.drag != nil {
 		t.Fatalf("entered=%d, drops=%d, leaves=%d", entered, drops, leaves)
 	}
 }
@@ -88,7 +97,7 @@ func TestViewDragHeldEdgeAndCancel(t *testing.T) {
 	left := 0
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
 		return View{Children: []Node{
-			View{Style: Style{Height: Pt(50)}, DragValue: "film"},
+			View{TestID: "tile", Style: Style{Height: Pt(50)}, DragValue: "film"},
 			Scroll{TestID: "scroll", Style: Style{Height: Pt(150)}, Children: []Node{
 				View{Style: Style{Height: Pt(500)}, OnDragLeave: func(DragEvent) { left++ }, OnDrop: func(DragEvent) { t.Fatal("drop on cancel") }},
 			}},
@@ -113,4 +122,12 @@ func TestViewDragHeldEdgeAndCancel(t *testing.T) {
 	if left != 1 || h.tree.drag != nil || scroll.scroll.Offset != before {
 		t.Fatalf("cancelled drag left=%d offset=%v", left, scroll.scroll.Offset)
 	}
+	id := h.find("tile").id
+	h.tree.Dispatch(driver.Event{Kind: driver.EventViewDrag, ID: id, Phase: GestureBegan, Point: Point{X: 20, Y: 195}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventViewDrag, ID: id, Phase: GestureChanged, Index: driver.ViewDragExit})
+	h.tree.root.RunFrameAt(time.Unix(11, 0))
+	if left != 2 || scroll.scroll.Offset != before {
+		t.Fatalf("outside drag left=%d offset=%v", left, scroll.scroll.Offset)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventViewDrag, ID: id, Phase: GestureCancelled})
 }

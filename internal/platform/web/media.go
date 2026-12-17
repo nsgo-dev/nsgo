@@ -568,7 +568,7 @@ func (s *surface) listenViewDrags(ls *listeners) {
 			dt.Call("clearData")
 			dt.Call("setData", "application/x-nsgo-view", "1")
 			dt.Set("effectAllowed", "move")
-			blank := js.Global().Get("document").Call("createElement", "canvas")
+			blank := s.doc.Call("createElement", "canvas")
 			blank.Set("width", 1)
 			blank.Set("height", 1)
 			dt.Call("setDragImage", blank, 0, 0)
@@ -584,6 +584,14 @@ func (s *surface) listenViewDrags(ls *listeners) {
 		e.Call("preventDefault")
 		e.Get("dataTransfer").Set("dropEffect", "move")
 		report(e, driver.GestureChanged)
+	})
+	ls.on(s.host, "dragleave", func(e js.Value) {
+		if source == nil {
+			return
+		}
+		if rel := e.Get("relatedTarget"); !rel.Truthy() || !s.host.Call("contains", rel).Bool() {
+			s.send(source, driver.Event{Kind: driver.EventViewDrag, Phase: driver.GestureChanged, Index: driver.ViewDragExit})
+		}
 	})
 	ls.on(s.host, "drop", func(e js.Value) {
 		if source == nil {

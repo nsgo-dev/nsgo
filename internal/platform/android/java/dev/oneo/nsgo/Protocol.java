@@ -1012,6 +1012,7 @@ final class Protocol {
     /** A video's first frame is ready to display, once per source after EVENT_LOAD. */
     static final int EVENT_FIRST_FRAME = 53;
     static final int EVENT_VIEW_DRAG = 54;
+    static final int VIEW_DRAG_EXIT = 1;
 
     // Non-mask event kinds (>= 64), as in internal/driver/events.go.
     static final int EVENT_BACK = 64;

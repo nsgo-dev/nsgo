@@ -80,6 +80,50 @@ func TestDocumentHeadingsAndLinksKeepTheAppLayout(t *testing.T) {
 	}
 }
 
+func TestViewDragNativeLinkLeavesAndReenters(t *testing.T) {
+	var cx *core.Scope
+	var href *core.Signal[string]
+	entered, left, dropped := 0, 0, 0
+	_, mount := documentFixture(t, func(scope *core.Scope) core.Node {
+		cx = scope
+		href = core.NewSignal(cx, "/film")
+		return core.View{Children: []core.Node{
+			core.View{TestID: "source", Role: core.RoleLink, Web: core.WebViewProps{HrefFunc: href.Get}, Style: core.Style{Height: core.Pt(50)}, DragValue: 42},
+			core.View{TestID: "dest", Style: core.Style{Height: core.Pt(80)}, OnDragEnter: func(core.DragEvent) { entered++ }, OnDragLeave: func(core.DragEvent) { left++ }, OnDrop: func(e core.DragEvent) {
+				if e.Value == 42 {
+					dropped++
+				}
+			}},
+		}}
+	})
+	find := func(id string) js.Value { return mount.Call("querySelector", "[data-testid="+id+"]") }
+	documentWait(t, func() bool { return find("source").Truthy() && find("dest").Truthy() })
+	link, target := find("source"), find("dest")
+	cx.Post(func() { href.Set("/next") })
+	documentWait(t, func() bool { return link.Call("getAttribute", "href").String() == "/next" })
+	if !link.Get("draggable").Bool() {
+		t.Fatal("link update disabled the explicit drag source")
+	}
+	transfer := js.Global().Get("DataTransfer").New()
+	drag := func(el js.Value, name string) {
+		box := el.Call("getBoundingClientRect")
+		ev := js.Global().Get("DragEvent").New(name, map[string]any{"bubbles": true, "cancelable": true, "dataTransfer": transfer, "clientX": box.Get("left").Float() + 10, "clientY": box.Get("top").Float() + 10})
+		el.Call("dispatchEvent", ev)
+	}
+	drag(link, "dragstart")
+	drag(target, "dragover")
+	documentWait(t, func() bool { return entered == 1 })
+	drag(target, "dragleave")
+	documentWait(t, func() bool { return left == 1 })
+	drag(target, "dragover")
+	drag(target, "drop")
+	drag(link, "dragend")
+	documentWait(t, func() bool { return dropped == 1 })
+	if entered != 2 || left != 1 {
+		t.Fatalf("enters=%d leaves=%d", entered, left)
+	}
+}
+
 func TestDocumentLinksKeepBrowserAlternativeClicks(t *testing.T) {
 	var cx *core.Scope
 	var disabled *core.Signal[bool]
