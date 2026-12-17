@@ -86,8 +86,9 @@ func TestSurfaceWindowDestroyExitsLoopAndStopsFrameTimer(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		defer scr.Fini()
-		done <- w.loop(nil)
+		err := w.loop(nil)
+		scr.Fini()
+		done <- err
 	}()
 
 	destroyBatch := &driver.MountBatch{Items: []driver.MountItem{{
