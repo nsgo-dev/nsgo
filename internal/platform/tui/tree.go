@@ -123,7 +123,14 @@ func detach(v *view) {
 
 func (t *tree) apply(b *driver.MountBatch) {
 	t.root = b.Root
+	var detached driver.DetachBatch[view]
+	compact := func(p *view) {
+		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
+	}
 	for _, it := range b.Items {
+		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
+			detached.Flush(compact)
+		}
 		v := t.views[it.ID]
 		switch it.Kind {
 		case driver.ItemCreate:
@@ -238,7 +245,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 					v.parent.children = slices.Insert(v.parent.children, at, v)
 				}
 			case driver.ItemRemove:
-				detach(v)
+				detached.Detach(&v.parent)
 			case driver.ItemDelete:
 				if t.focus == v {
 					t.setFocus(nil)
@@ -249,7 +256,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 				if t.hovered == v {
 					t.hovered = nil
 				}
-				detach(v)
+				detached.Detach(&v.parent)
 				if v.text != nil && v.text.Layout != nil {
 					v.text.Layout.Release()
 				}
@@ -316,6 +323,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 			}
 		}
 	}
+	detached.Flush(compact)
 	if t.focus != nil && !enabled(t.focus) {
 		t.setFocus(nil)
 	}

@@ -17,6 +17,34 @@ import (
 // are reused after a Delete.
 type NodeID uint32
 
+// DetachBatch coalesces consecutive ItemRemove and ItemDelete operations on slice-backed view trees. The zero value is ready to use.
+type DetachBatch[V any] struct {
+	parents map[*V]struct{}
+}
+
+// Detach clears a child's parent immediately, saving the parent for a single pass over its children.
+func (b *DetachBatch[V]) Detach(parent **V) {
+	if *parent == nil {
+		return
+	}
+	if b.parents == nil {
+		b.parents = make(map[*V]struct{})
+	}
+	b.parents[*parent] = struct{}{}
+	*parent = nil
+}
+
+// Flush compacts each affected parent once, before another operation reads the order or reattaches a view.
+func (b *DetachBatch[V]) Flush(compact func(*V)) {
+	if len(b.parents) == 0 {
+		return
+	}
+	for parent := range b.parents {
+		compact(parent)
+	}
+	clear(b.parents)
+}
+
 // ViewKind is the kind of native view a node mounts.
 type ViewKind uint8
 

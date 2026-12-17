@@ -1,10 +1,68 @@
 package tui
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+func removalRows(n int) (*tree, *driver.MountBatch) {
+	tr := newTree(nil)
+	root := &view{id: 1}
+	tr.views[1] = root
+	batch := &driver.MountBatch{Root: 1}
+	for id := driver.NodeID(2); id < driver.NodeID(n+2); id++ {
+		row := &view{id: id, parent: root}
+		tr.views[id] = row
+		root.children = append(root.children, row)
+		if id%4 == 0 {
+			continue
+		}
+		kind := driver.ItemDelete
+		if id%4 == 1 {
+			kind = driver.ItemRemove
+		}
+		batch.Items = append(batch.Items, driver.MountItem{Kind: kind, ID: id})
+	}
+	return tr, batch
+}
+
+func TestBulkDetachKeepsRowOrderAndReinsertions(t *testing.T) {
+	tr, batch := removalRows(4096)
+	tr.focus, tr.pressed, tr.hovered = tr.views[2], tr.views[2], tr.views[3]
+	batch.Items = append(batch.Items,
+		driver.MountItem{Kind: driver.ItemInsert, ID: 5, Parent: 1, Before: 8},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 2, Parent: 1, Before: 4},
+		driver.MountItem{Kind: driver.ItemDelete, ID: 4})
+	tr.apply(batch)
+	root := tr.views[1]
+	if tr.focus != nil || tr.pressed != nil || tr.hovered != nil || tr.views[3] != nil || tr.views[9].parent != nil {
+		t.Fatal("deleted rows kept state or removed rows stayed attached")
+	}
+	if len(root.children) != 1025 || root.children[0] != tr.views[2] || root.children[1] != tr.views[5] {
+		t.Fatal("missing or duplicated rows after reinsertion")
+	}
+	for i, row := range root.children[2:] {
+		if row != tr.views[driver.NodeID(8+4*i)] || row.parent != root {
+			t.Fatalf("unexpected row at %d: %d", i+2, row.id)
+		}
+	}
+}
+
+func BenchmarkBulkDetach(b *testing.B) {
+	for _, n := range []int{1024, 4096, 16384} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for range b.N {
+				b.StopTimer()
+				tr, batch := removalRows(n)
+				b.StartTimer()
+				tr.apply(batch)
+			}
+		})
+	}
+}
 
 func fixture() (tr *tree, events *[]driver.Event) {
 	events = &[]driver.Event{}

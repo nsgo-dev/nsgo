@@ -603,6 +603,34 @@ func (e *uiaElement) language() string {
 	return e.w.language
 }
 
+type uiaChildList struct {
+	order []*uiaElement
+	index map[*uiaElement]int
+}
+
+// navigationChildren indexes the flattened order once per parent between mount batches. UIA callbacks during a mount can observe intermediate trees, so never cache those.
+func (e *uiaElement) navigationChildren() uiaChildList {
+	w := e.w
+	if list, ok := w.uiaChildren[e]; ok {
+		return list
+	}
+	list := uiaChildList{order: e.children()}
+	if len(list.order) == 0 {
+		return list
+	}
+	list.index = make(map[*uiaElement]int, len(list.order))
+	for i, child := range list.order {
+		list.index[child] = i
+	}
+	if !w.uiaMounting && !w.destroying {
+		if w.uiaChildren == nil {
+			w.uiaChildren = make(map[*uiaElement]uiaChildList)
+		}
+		w.uiaChildren[e] = list
+	}
+	return list
+}
+
 // children returns the elements inside element e: its view's, flattened, and a canvas's parts.
 func (e *uiaElement) children() []*uiaElement {
 	v, ok := e.alive()
@@ -841,7 +869,7 @@ func uiaNavigate(i *uiaIface, dir uintptr, out *unsafe.Pointer) uintptr {
 	case navParent:
 		to = e.parent()
 	case navFirst, navLast:
-		if kids := e.children(); len(kids) > 0 {
+		if kids := e.navigationChildren().order; len(kids) > 0 {
 			to = kids[0]
 			if dir == navLast {
 				to = kids[len(kids)-1]
@@ -849,15 +877,12 @@ func uiaNavigate(i *uiaIface, dir uintptr, out *unsafe.Pointer) uintptr {
 		}
 	case navNext, navPrevious:
 		if p := e.parent(); p != nil {
-			kids := p.children()
-			for k, c := range kids {
-				if c != e {
-					continue
-				}
-				if dir == navNext && k+1 < len(kids) {
-					to = kids[k+1]
+			kids := p.navigationChildren()
+			if k, ok := kids.index[e]; ok {
+				if dir == navNext && k+1 < len(kids.order) {
+					to = kids.order[k+1]
 				} else if dir == navPrevious && k > 0 {
-					to = kids[k-1]
+					to = kids.order[k-1]
 				}
 			}
 		}
@@ -1606,6 +1631,7 @@ func (w *window) forgetParts(id driver.NodeID, from, to int) {
 // the root provider (key 0), and clears w.uia. Providers with outstanding COM
 // references remain pinned in uiaElements until uiaRelease drops their count to 0.
 func (w *window) forgetUIA() {
+	w.uiaChildren = nil
 	if len(w.uia) == 0 {
 		return
 	}

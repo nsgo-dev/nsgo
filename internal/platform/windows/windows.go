@@ -681,6 +681,8 @@ type window struct {
 	blockNative bool
 	// uia are the UI Automation elements made for the views (uia.go).
 	uia                map[uint64]*uiaElement
+	uiaChildren        map[*uiaElement]uiaChildList
+	uiaMounting        bool
 	inactive, blinking bool
 	surrogate          uint16
 	// The last press, for counting double and triple clicks.
@@ -1733,8 +1735,18 @@ func (w *window) apply(b *driver.MountBatch) {
 		focus bool
 	}
 	var focus []focusChange
+	w.uiaChildren = nil
+	w.uiaMounting = true
+	var detached driver.DetachBatch[view]
+	compact := func(p *view) {
+		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
+		// An exit animation records the departing view's current sibling index.
+		if it.Kind != driver.ItemRemove && (it.Kind != driver.ItemDelete || lb != nil && lb.anim.Delete != nil) {
+			detached.Flush(compact)
+		}
 		switch it.Kind {
 		case driver.ItemCreate:
 			structure = true
@@ -2129,7 +2141,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 			}
 		case driver.ItemRemove:
-			v.detach()
+			detached.Detach(&v.parent)
 		case driver.ItemDelete:
 			w.animator.Forget(v.id)
 			w.forgetElements(v)
@@ -2137,6 +2149,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			isModal := v.kind == driver.KindModal
 			id := v.id
 			if !w.leave(v, lb) {
+				detached.Detach(&v.parent)
 				w.destroy(v)
 				if isModal && w.engine != nil {
 					w.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
@@ -2347,11 +2360,13 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.zoomTo(v, it.Zoom(), it.Animated)
 		}
 	}
+	detached.Flush(compact)
 	if w.root != b.Root {
 		hoverDirty = true
 		w.redrawAll()
 	}
 	w.root = b.Root
+	w.uiaMounting = false
 	w.appear(lb)
 	// Bindings change with the batch's views.
 	w.animatedChanged()

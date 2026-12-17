@@ -1260,6 +1260,118 @@ func TestPictureFramesFollowTheirDelaysAndLoops(t *testing.T) {
 	}
 }
 
+func TestBulkDetachInterleavesParentsAndReusesIDs(t *testing.T) {
+	w := &window{animator: driver.NewAnimator(func(driver.Event) {})}
+	b := &driver.MountBatch{Root: 1}
+	for id := driver.NodeID(1); id <= 4098; id++ {
+		w.create(id, driver.KindView)
+		if id <= 2 {
+			continue
+		}
+		p, v := w.view(1+id%2), w.view(id)
+		p.children = append(p.children, v)
+		v.parent = p
+		switch id % 4 {
+		case 0:
+			b.Items = append(b.Items, driver.MountItem{Kind: driver.ItemRemove, ID: id})
+		case 1:
+			b.Items = append(b.Items, driver.MountItem{Kind: driver.ItemDelete, ID: id})
+		}
+	}
+	old := w.view(5)
+	b.Items = append(b.Items,
+		driver.MountItem{Kind: driver.ItemInsert, ID: 4, Parent: 2, Before: 7},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 5, View: driver.KindView},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 5, Parent: 1, Before: 6},
+		driver.MountItem{Kind: driver.ItemDelete, ID: 3})
+	w.apply(b)
+	left, right := w.view(1), w.view(2)
+	if !old.deleted || old.parent != nil || old == w.view(5) || w.view(8).parent != nil || w.view(9) != nil {
+		t.Fatal("deleted, reused or detached row kept an old link")
+	}
+	if len(left.children) != 1025 || left.children[0] != w.view(5) || len(right.children) != 1024 || right.children[0] != w.view(4) {
+		t.Fatal("unexpected row count or order after insertions")
+	}
+	for i, row := range left.children[1:] {
+		if row.parent != left || row.id != driver.NodeID(6+i*4) {
+			t.Fatalf("unexpected left row %d at %d", row.id, i+1)
+		}
+	}
+	for i, row := range right.children[1:] {
+		if row.parent != right || row.id != driver.NodeID(7+i*4) {
+			t.Fatalf("unexpected right row %d at %d", row.id, i+1)
+		}
+	}
+}
+
+func TestUIASiblingWalkReusesFlattenedOrder(t *testing.T) {
+	w := &window{animator: driver.NewAnimator(func(driver.Event) {}), root: 1}
+	for id := driver.NodeID(1); id <= 2050; id++ {
+		w.create(id, driver.KindView)
+		v := w.view(id)
+		if id == 1 {
+			v.props.Label = "List"
+			continue
+		}
+		p := w.view(2)
+		if id == 2 {
+			p = w.view(1) // A transparent wrapper around the rows.
+		} else {
+			v.props.Role = driver.RoleOption
+		}
+		p.children = append(p.children, v)
+		v.parent = p
+	}
+	step := func(from *uiaElement, dir uintptr) *uiaElement {
+		t.Helper()
+		var out unsafe.Pointer
+		if hr := uiaNavigate(&from.fragment, dir, &out); hr != sOK {
+			t.Fatalf("Navigate(%d, %d) failed: %#x", from.id, dir, hr)
+		}
+		if out == nil {
+			return nil
+		}
+		next := (*uiaIface)(out).el
+		next.release()
+		return next
+	}
+	list := w.element(1, 0)
+	e := step(list, navFirst)
+	order := w.uiaChildren[list].order
+	if len(order) != 2048 {
+		t.Fatalf("indexed %d rows, want 2048", len(order))
+	}
+	for id := driver.NodeID(3); id <= 2050; id++ {
+		if e != w.element(id, 0) {
+			t.Fatalf("expected row %d", id)
+		}
+		e = step(e, navNext)
+	}
+	if e != nil {
+		t.Fatal("last row has a successor")
+	}
+	e = step(list, navLast)
+	for id := driver.NodeID(2050); id >= 3; id-- {
+		if e != w.element(id, 0) {
+			t.Fatalf("expected row %d walking backwards", id)
+		}
+		e = step(e, navPrevious)
+	}
+	if e != nil {
+		t.Fatal("first row has a predecessor")
+	}
+	if &w.uiaChildren[list].order[0] != &order[0] {
+		t.Fatal("walking the list rebuilt its sibling order")
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemViewProps, ID: 3, ViewProps: &driver.ViewProps{ElementsHidden: true}},
+		{Kind: driver.ItemInsert, Parent: 2, ID: 6, Before: 4},
+	}})
+	if step(list, navFirst) != w.element(6, 0) || step(w.element(6, 0), navNext) != w.element(4, 0) {
+		t.Fatal("hidden or reordered rows kept stale sibling positions")
+	}
+}
+
 // TestLayoutAnimationKeepsRemovedViewsDrawnApartFromTheirIDs applies
 // batches without a window: a Delete animation keeps a removed subtree
 // drawn under its parent while its IDs serve new views, an Update moves

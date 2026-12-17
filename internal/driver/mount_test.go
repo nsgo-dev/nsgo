@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+func TestDetachBatchCompactsEachParentOnce(t *testing.T) {
+	type row struct{ parent *row }
+	var batch DetachBatch[row]
+	var roots [3]row
+	for i := range 12000 {
+		child := row{parent: &roots[i%len(roots)]}
+		batch.Detach(&child.parent)
+		if child.parent != nil {
+			t.Fatal("child retained a detached parent")
+		}
+	}
+	visits := map[*row]int{}
+	batch.Flush(func(p *row) { visits[p]++ })
+	batch.Flush(func(*row) { t.Fatal("empty flush revisited a parent") })
+	for i := range roots {
+		if visits[&roots[i]] != 1 {
+			t.Errorf("parent %d compacted %d times", i, visits[&roots[i]])
+		}
+	}
+}
+
 // TestImageSourceKeyNamesDataByItsBytes keys inline data by its bytes, not its address: a collected buffer's address can come back in a new buffer of the same length, whose other bytes must not name the cached image of the old ones (#738).
 func TestImageSourceKeyNamesDataByItsBytes(t *testing.T) {
 	data := []byte{1, 2, 3}
