@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 // TestTree expands and collapses branches from the chevrons and the
@@ -65,4 +66,38 @@ func TestTree(t *testing.T) {
 		app.Press(`text:"docs"`)
 		app.Find("label:guide.md")
 	})
+}
+
+// TestTreeChevronReuse turns a chevron only as its item expands: a cell
+// reused for an expanded item shows its chevron turned at once.
+func TestTreeChevronReuse(t *testing.T) {
+	headless(t)
+	kids := map[any][]any{"a": {"a/x"}, "a/x": {"f"}, "b": {"b1", "b2"}}
+	var open *core.Signal[[]string]
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		open = core.NewSignalFunc(cx, []string{"a/x", "b"}, slices.Equal)
+		return Tree{Roots: func() []any { return []any{"a", "b"} },
+			Children: func(k any) []any { return kids[k] }, ToggleLabel: "Expand",
+			Expanded: func(k any) bool { return slices.Contains(open.Get(), k.(string)) },
+			OnExpand: func(k any, on bool) {
+				next := slices.DeleteFunc(slices.Clone(open.Get()), func(s string) bool { return s == k })
+				if on {
+					next = append(next, k.(string))
+				}
+				open.Set(next)
+			},
+			RowLabel: func(k any) string { return k.(string) },
+			Style:    core.Style{Height: core.Pt(300)}}
+	})
+	app.Press("label:b >> role:button Expand")
+	app.WaitForGone("label:b1", 0)
+	app.Press("label:a >> role:button Expand")
+	chevron := func() *nsgotest.View { return app.Find("label:a/x >> role:button Expand") }
+	if s := chevron().Style; s.Transform.Rotate != 90 || s.Transition.Duration != 0 {
+		t.Fatalf("a reused cell's chevron turns %v for %v, want 90 at once", s.Transform.Rotate, s.Transition.Duration)
+	}
+	app.Press("label:a/x >> role:button Expand")
+	if d := chevron().Style.Transition.Duration; d != quick.Duration {
+		t.Fatalf("a chevron turns for %v as its item collapses, want %v", d, quick.Duration)
+	}
 }

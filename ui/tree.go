@@ -150,6 +150,7 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 		key := func() any { return byID[r.Entry().ID] }
 		item := TreeItem{Row: r.Row, Key: key, Depth: func() int { return r.Entry().Depth },
 			Branch: func() bool { return r.Entry().Folder }, Expanded: r.Expanded}
+		turn, shown := !ReduceMotion(cx), ""
 		chevron := base.Button{Label: tr.ToggleLabel, NoFocus: true, Expanded: item.Expanded,
 			AccessibilityElementsHidden: func() bool { return !item.Branch() },
 			OnPress:                     func(core.PressEvent) { r.Toggle() },
@@ -163,12 +164,16 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 				if item.Expanded() {
 					s.Transform = core.Transform{Rotate: 90}
 				}
+				// Only its item's expanding turns the chevron: a cell the
+				// list reuses for another item shows that item's at once.
+				id := r.Entry().ID
+				if turn && id == shown {
+					s.Transition = core.Transition{Duration: quick.Duration, Easing: core.EaseOut, Properties: core.TransitionTransform}
+				}
+				shown = id
 				return s
 			},
 			Children: []core.Node{Icon(lucide.ChevronRight, iconSize-3, Inherited)}}
-		if !ReduceMotion(cx) {
-			chevron.Style.Transition = core.Transition{Duration: quick.Duration, Easing: core.EaseOut, Properties: core.TransitionTransform}
-		}
 		content := []core.Node{chevron}
 		if tr.Row != nil {
 			content = append(content, tr.Row(cx, item))
