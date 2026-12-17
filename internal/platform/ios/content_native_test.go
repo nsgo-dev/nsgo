@@ -170,3 +170,94 @@ func TestAdaptiveCanvasDrawsAsynchronously(t *testing.T) {
 		}
 	})
 }
+
+func TestHiddenScreenReleasesItsContentsAndDrawsAgain(t *testing.T) {
+	onMainSync(func() {
+		host := objc.ID(apple.Class("UIView")).Send(selNew)
+		defer host.Send(selRelease)
+		s := &surface{native: host, animator: driver.NewAnimator(nil), accessories: map[driver.NodeID]*view{}}
+		s.env.PixelRatio = 3
+		s.EnableCanvas()
+
+		root := s.create(driver.KindView, 1)
+		screen := s.create(driver.KindView, 2)
+		v := s.create(driver.KindCanvas, 3)
+		s.views, s.root = []*view{nil, root, screen, v}, 1
+		defer s.delete(root, false)
+		defer s.delete(screen, false)
+		defer s.delete(v, false)
+		screen.up, v.up = root, screen
+		root.children().Send(selAddSubview, screen.native)
+		screen.children().Send(selAddSubview, v.native)
+		root.frame.Size = driver.Size{Width: 40, Height: 40}
+		screen.frame.Size = driver.Size{Width: 40, Height: 40}
+		v.frame.Size = driver.Size{Width: 20, Height: 20}
+
+		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 20, 20))
+		layer := v.contentLayer
+		if layer == 0 {
+			t.Fatal("visible canvas has no contentLayer")
+		}
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("visible canvas did not draw")
+		}
+
+		// Its screen hides, as a covered screen of a stack does.
+		screen.style = &driver.ViewStyle{Hidden: true}
+		s.revisit()
+		if layer.Send(sel("contents")) != 0 {
+			t.Fatal("canvas on a hidden screen kept its backing store")
+		}
+		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 10, 10))
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) != 0 {
+			t.Fatal("a new drawing redrew a canvas on a hidden screen")
+		}
+
+		// The screen shows again.
+		screen.style = nil
+		s.revisit()
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("canvas did not redraw once its screen showed")
+		}
+	})
+}
+
+func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
+	onMainSync(func() {
+		host := objc.ID(apple.Class("UIView")).Send(selNew)
+		defer host.Send(selRelease)
+		s := &surface{native: host, animator: driver.NewAnimator(nil), accessories: map[driver.NodeID]*view{}}
+		s.env.PixelRatio = 3
+		s.EnableCanvas()
+
+		scroll := s.create(driver.KindScroll, 1)
+		v := s.create(driver.KindCanvas, 2)
+		s.views, s.root = []*view{nil, scroll, v}, 1
+		defer s.delete(scroll, false)
+		defer s.delete(v, false)
+		v.up = scroll
+		scroll.children().Send(selAddSubview, v.native)
+		scroll.frame.Size = driver.Size{Width: 40, Height: 40}
+		scroll.sc.config.MinZoomScale = 0.5
+		scroll.sc.config.MaxZoomScale = 2
+		scroll.sc.at.Y = 50
+		v.frame = driver.Bounds{Origin: driver.Point{Y: 50}, Size: driver.Size{Width: 20, Height: 20}}
+
+		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 20, 20))
+		layer := v.contentLayer
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("visible canvas did not draw")
+		}
+
+		// Zooming out can bring it back beyond its unscaled bounds.
+		scroll.sc.at.Y = 0
+		s.revisit()
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("canvas in a zoomable scroll view lost its backing store")
+		}
+	})
+}
