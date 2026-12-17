@@ -21,6 +21,17 @@ func TestAndroidBackgroundRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sdk, err := d.output(ctx, "shell", "getprop", "ro.build.version.sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := strconv.Atoi(strings.TrimSpace(sdk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api < 33 {
+		t.Skip("cmd activity stop-app requires Android 13")
+	}
 	arch, err := d.goarch(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -73,10 +84,9 @@ func TestAndroidBackgroundRefresh(t *testing.T) {
 	if _, err := strconv.Atoi(first); err != nil {
 		t.Fatalf("scheduling failed: %s", first)
 	}
-	// A force-stop would also cancel the app's scheduled jobs. Let Android kill the background app, and check both the activity host and its Go child have exited.
-	run("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+	// Android's Task Manager stop removes the activity and its process but keeps scheduled jobs. A force-stop would cancel them too.
+	run("shell", "cmd", "activity", "stop-app", p.ID)
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(500 * time.Millisecond) {
-		run("shell", "am", "kill", p.ID)
 		alive, err := d.running(ctx, p.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -91,14 +101,6 @@ func TestAndroidBackgroundRefresh(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the foreground app did not exit (host running: %v, Go PID: %s)", alive, first)
 		}
-	}
-	sdk, err := d.output(ctx, "shell", "getprop", "ro.build.version.sdk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	api, err := strconv.Atoi(strings.TrimSpace(sdk))
-	if err != nil {
-		t.Fatal(err)
 	}
 	job := []string{p.ID, "1853056882"}
 	if api >= 34 {
