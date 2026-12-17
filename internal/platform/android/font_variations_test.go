@@ -37,6 +37,7 @@ func TestWriteStyleEncodesAxesAndFeaturesWithBackwardsCompat(t *testing.T) {
 	// Styled with Axes and Features (overriding Variant's tnum to 0).
 	var rich writer
 	writeStyle(&rich, &driver.TextStyle{
+		BaselineShift: -3.5,
 		Font: driver.Font{
 			Family:   "Inter",
 			Size:     18,
@@ -65,6 +66,9 @@ func TestWriteStyleEncodesAxesAndFeaturesWithBackwardsCompat(t *testing.T) {
 	}
 	if got, want := rr.str(), `'smcp' 1, 'ss01' 1, 'tnum' 0, 'zero' 1`; got != want {
 		t.Errorf("features = %q, want %q", got, want)
+	}
+	if rflags&(1<<7) == 0 || rr.points() != -3.5 {
+		t.Fatal("missing baseline shift after axes and features")
 	}
 	if len(rr.buf) != 0 {
 		t.Fatalf("rich style left %d unread bytes", len(rr.buf))

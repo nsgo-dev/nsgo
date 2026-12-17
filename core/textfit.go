@@ -28,6 +28,7 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 			measure := func(scale float32) []driver.TextAttachment {
 				trees = nil
 				at := append([]driver.TextAttachment(nil), tn.text.Attachments...)
+				i := 0
 				for _, span := range tn.spans {
 					if span.attach == nil {
 						continue
@@ -35,10 +36,11 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 					f := newFittedAttachmentNode(span.attach, scale)
 					layout.Compute(f, layout.Size[layout.AvailableSpace]{Width: layout.Definite(attachmentSpace), Height: layout.Definite(attachmentSpace)})
 					layout.Round(f, t.ratio)
-					i := len(trees)
+					i = tn.nextViewAttachment(i)
 					trees = append(trees, f)
 					at[i].Size = f.size()
 					at[i].Descent = f.descent(at[i].Align)
+					i++
 				}
 				return at
 			}

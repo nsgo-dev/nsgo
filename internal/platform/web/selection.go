@@ -267,6 +267,7 @@ func (s *surface) copySelection(e js.Value) {
 		// The selected nodes, hidden spans left out and each attachment's placeholder replaced by its copy text.
 		frag := part.Call("cloneContents")
 		hidden := frag.Call("querySelectorAll", "[data-hidden]")
+		copied = copied || hidden.Length() > 0
 		for j := range hidden.Length() {
 			hidden.Index(j).Call("remove")
 		}

@@ -468,6 +468,7 @@ final class Text {
         final float letterSpacing;
         final int align;
         final boolean italic, underline, lineThrough;
+        final int baselineShift;
         /** The paragraphs' base direction is right to left. */
         final boolean rtl;
         /** The OpenType features of Font.Variant and Font.Features, as Paint takes them, or null. */
@@ -506,6 +507,7 @@ final class Text {
             } else {
                 features = features(variant);
             }
+            baselineShift = Protocol.flag(flags, 7) ? Math.round(in.readFloat() * density) : 0;
         }
 
         /** Reads how the decoration is drawn, which PREPARE sends after the text's parts. */
@@ -516,14 +518,9 @@ final class Text {
             underlineOffset = in.readFloat() * density;
         }
 
-        /**
-         * Whether TextNode draws the decoration, which a paint draws only
-         * solid, in the text's color and where the font puts it.
-         */
+        /** TextNode positions underlines below descending glyphs and draws styled strikes. */
         boolean drawsDecoration() {
-            return (underline || lineThrough)
-                    && (decorationStyle > Protocol.DECORATION_SOLID || (decorationColor >>> 24) != 0 || thickness > 0
-                            || underline && !Float.isNaN(underlineOffset));
+            return underline || lineThrough && (decorationStyle > Protocol.DECORATION_SOLID || (decorationColor >>> 24) != 0 || thickness > 0);
         }
 
         Typeface typeface() {
@@ -548,6 +545,7 @@ final class Text {
             paint.setTextSize(size);
             paint.setTypeface(typeface);
             paint.setLetterSpacing(letterSpacingEm());
+            paint.baselineShift = -baselineShift;
             paint.setFontFeatureSettings(features);
             if (Build.VERSION.SDK_INT >= 26) paint.setFontVariationSettings(variations);
             if (locale != null) paint.setTextLocale(locale);
@@ -582,9 +580,16 @@ final class Text {
             if (this.thickness > 0) thickness = this.thickness;
             thickness = Math.max(thickness, 1);
             // The app's offset is the line's top; Decoration's is its middle.
-            if (!Float.isNaN(underlineOffset)) under = underlineOffset + thickness / 2;
+            if (!Float.isNaN(underlineOffset)) {
+                under = underlineOffset + thickness / 2;
+            } else if (underline) {
+                Rect ink = new Rect();
+                measure.getTextBounds("gjpqy", 0, 5, ink);
+                float extra = decorationStyle == Protocol.DECORATION_WAVY || decorationStyle == Protocol.DECORATION_DOUBLE ? thickness : 0;
+                if (ink.bottom > 0) under = Math.max(under, ink.bottom + 1.5f * thickness + extra);
+            }
             int color = (decorationColor >>> 24) != 0 ? decorationColor : this.color;
-            return new Decoration(underline, lineThrough, decorationStyle, color, under, strike, thickness);
+            return new Decoration(underline, lineThrough, decorationStyle, color, under - baselineShift, strike - baselineShift, thickness);
         }
 
         /** The horizontal gravity of a text field. */
@@ -718,6 +723,10 @@ final class Text {
                 for (Span span : spans) {
                     int start = offsets.index(span.start), end = offsets.index(span.end);
                     if (start >= end) continue;
+                    if (span.style.baselineShift != 0) {
+                        span.style.applyMetrics(measure, span.style.typeface());
+                        spanned.setSpan(new Shift(measure), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                     if (span.hidden) {
                         spanned.setSpan(new Hidden(span.style), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         continue;
@@ -731,8 +740,8 @@ final class Text {
                         measure.setTextSize(span.style.size);
                         measure.getFontMetrics(font);
                         float height = font.descent - font.ascent;
-                        float top = font.ascent + span.top.resolve(height);
-                        float bottom = font.descent - span.bottom.resolve(height);
+                        float top = font.ascent + span.top.resolve(height) - span.style.baselineShift;
+                        float bottom = font.descent - span.bottom.resolve(height) - span.style.baselineShift;
                         if (bottom > top) {
                             spanned.setSpan(new Background(span.background, span.radius, top, bottom),
                                     start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -844,6 +853,25 @@ final class Text {
                 }
             }
             return b.build();
+        }
+    }
+
+    /** Extend the line after the paragraph's fixed line height has been applied. */
+    private static final class Shift implements LineHeightSpan {
+        final int ascent, descent;
+
+        Shift(TextPaint paint) {
+            Paint.FontMetricsInt fm = paint.getFontMetricsInt();
+            ascent = fm.ascent + paint.baselineShift;
+            descent = fm.descent + paint.baselineShift;
+        }
+
+        @Override
+        public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int lineHeight, Paint.FontMetricsInt fm) {
+            fm.ascent = Math.min(fm.ascent, ascent);
+            fm.descent = Math.max(fm.descent, descent);
+            fm.top = Math.min(fm.top, fm.ascent);
+            fm.bottom = Math.max(fm.bottom, fm.descent);
         }
     }
 

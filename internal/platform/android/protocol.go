@@ -384,13 +384,16 @@ func writeStyle(w *writer, t *driver.TextStyle, prepareSurface bool) {
 	hasFeatures := len(t.Font.Features) > 0
 	w.flags(t.Font.Italic,
 		t.Decoration&driver.TextDecorationUnderline != 0,
-		t.Decoration&driver.TextDecorationLineThrough != 0, t.RTL, prepareSurface, hasAxes, hasFeatures)
+		t.Decoration&driver.TextDecorationLineThrough != 0, t.RTL, prepareSurface, hasAxes, hasFeatures, t.BaselineShift != 0)
 	w.byte(byte(t.Font.Variant))
 	if hasAxes {
 		w.str(variations)
 	}
 	if hasFeatures {
 		w.str(driver.FontAndroidFeatureSettings(t.Font))
+	}
+	if t.BaselineShift != 0 {
+		w.points(t.BaselineShift)
 	}
 }
 

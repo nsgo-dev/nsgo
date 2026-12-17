@@ -32,11 +32,30 @@ func writeTextCopies(w *writer, text *driver.TextContent) {
 	for _, span := range text.Spans {
 		if span.Hidden || span.Copy != "" {
 			count++
+		} else if span.Padded {
+			a, b := span.ContentRange(text.Text)
+			if span.Start < a {
+				count++
+			}
+			if b < span.End {
+				count++
+			}
 		}
 	}
 	w.u32(uint32(count))
 	for _, span := range text.Spans {
 		if !span.Hidden && span.Copy == "" {
+			if span.Padded {
+				a, b := span.ContentRange(text.Text)
+				for _, edge := range [][2]int{{span.Start, a}, {b, span.End}} {
+					if edge[1] > edge[0] {
+						w.u32(uint32(driver.UTF16Units(text.Text, edge[0])))
+						w.u32(uint32(driver.UTF16Units(text.Text, edge[1])))
+						w.flags(true)
+						w.str("")
+					}
+				}
+			}
 			continue
 		}
 		w.u32(uint32(driver.UTF16Units(text.Text, span.Start)))

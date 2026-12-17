@@ -43,6 +43,7 @@ type TextStyleKey struct {
 	Color               Color
 	LineHeight          Points
 	LetterSpacing       Points
+	BaselineShift       Points
 	Align               TextAlign
 	RTL                 bool
 	Decoration          TextDecoration
@@ -370,6 +371,7 @@ func TextStyleKeyOf(s TextStyle) TextStyleKey {
 		Color:               s.Color,
 		LineHeight:          s.LineHeight,
 		LetterSpacing:       s.LetterSpacing,
+		BaselineShift:       s.BaselineShift,
 		Align:               s.Align,
 		RTL:                 s.RTL,
 		Decoration:          s.Decoration,
@@ -384,7 +386,7 @@ func TextStyleKeyOf(s TextStyle) TextStyleKey {
 // Equal reports whether a and b are identical resolved text styles.
 func (a TextStyle) Equal(b TextStyle) bool {
 	return a.Font.Equal(b.Font) && a.Color == b.Color && a.LineHeight == b.LineHeight &&
-		a.LetterSpacing == b.LetterSpacing && a.Align == b.Align && a.RTL == b.RTL &&
+		a.LetterSpacing == b.LetterSpacing && a.BaselineShift == b.BaselineShift && a.Align == b.Align && a.RTL == b.RTL &&
 		a.Decoration == b.Decoration && a.DecorationStyle == b.DecorationStyle &&
 		a.DecorationColor == b.DecorationColor && a.DecorationThickness == b.DecorationThickness &&
 		a.UnderlineOffset == b.UnderlineOffset && a.Transform == b.Transform

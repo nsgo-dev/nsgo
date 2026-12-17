@@ -12,9 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// What CoreText draws besides glyphs: attachments' placeholders sized by
-// run delegates, span backgrounds, strikethrough and wavy underlines,
-// which CoreText has no attribute for.
+// Run delegates size inline attachments. NSGo draws span backgrounds and decorations from the positioned CoreText lines.
 
 var (
 	ctRunDelegateCreate     func(callbacks *runDelegateCallbacks, refCon uintptr) uintptr
@@ -99,8 +97,7 @@ func fontExtent(st driver.TextStyle) driver.FontExtent {
 	}
 }
 
-// decoration is a UTF-16 range drawn on: a span's background box, a
-// strikethrough, or an underline CoreText cannot draw.
+// decoration is a span background, strikethrough or underline over a UTF-16 range.
 type decoration struct {
 	start, end int
 	color      driver.Color
@@ -120,7 +117,7 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 		style      driver.TextStyle
 		background driver.TextBackground
 	}
-	hasHidden := t.HasHidden()
+
 	var runs []run
 	at := 0
 	for _, sp := range t.Spans {
@@ -140,7 +137,7 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 	for _, r := range runs {
 		start, end := min(max(r.start, 0), len(t.Text)), min(max(r.end, 0), len(t.Text))
 		strike := r.style.Decoration&driver.TextDecorationLineThrough != 0
-		under := r.style.Decoration&driver.TextDecorationUnderline != 0 && (hasHidden || drawsUnderline(r.style))
+		under := r.style.Decoration&driver.TextDecorationUnderline != 0
 		if end <= start || (!strike && !under && r.background.Color == 0) {
 			continue
 		}
@@ -149,6 +146,8 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 			ascent: ctFontGetAscent(f), descent: ctFontGetDescent(f)}
 		if r.background.Color != 0 {
 			bg := d
+			bg.ascent += float64(r.style.BaselineShift)
+			bg.descent -= float64(r.style.BaselineShift)
 			bg.background = r.background
 			out = append(out, bg)
 		}
@@ -162,32 +161,17 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 			d.thickness = float64(t)
 		}
 		if strike {
-			d.offset = ctFontGetXHeight(f) / 2
+			d.offset = ctFontGetXHeight(f)/2 + float64(r.style.BaselineShift)
 			out = append(out, d)
 		}
 		if under {
-			// offset is the line's middle above the baseline: the font's
-			// underline position, which a wave hangs below, or the app's
-			// offset of its top below the baseline.
-			switch off, ok := r.style.UnderlineOffset.Points(); {
-			case ok:
-				d.offset = -float64(off) - d.thickness/2
-			case r.style.DecorationStyle == driver.DecorationWavy:
-				d.offset = ctFontGetUnderlinePos(f) - d.thickness
-			default:
-				d.offset = ctFontGetUnderlinePos(f)
-			}
+			top := r.style.UnderlineTop(-ctFontGetUnderlinePos(f)-d.thickness/2, d.thickness, d.descent)
+			d.offset = float64(r.style.BaselineShift) - top - d.thickness/2
 			out = append(out, d)
 		}
 		Release(f)
 	}
 	return out
-}
-
-// drawsUnderline reports whether st's underline is drawn here rather
-// than by CoreText, which has no wavy line, thickness or offset.
-func drawsUnderline(st driver.TextStyle) bool {
-	return st.DecorationStyle == driver.DecorationWavy || st.DecorationThickness > 0 || !st.UnderlineOffset.IsAuto()
 }
 
 // box is a decoration placed in a text's box: from its top left.
@@ -408,7 +392,7 @@ func drawLines(ctx uintptr, lines []box, at CGRect) {
 		case driver.DecorationDotted, driver.DecorationDashed:
 			dash := [2]float64{t, t}
 			if b.style == driver.DecorationDashed {
-				dash = [2]float64{3 * t, 2 * t}
+				dash[0], dash[1] = driver.DecorationDashes(x1-x0, t)
 			}
 			cgContextSetLineDash(ctx, 0, &dash[0], 2)
 			cgContextMoveToPoint(ctx, x0, y)

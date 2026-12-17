@@ -280,6 +280,67 @@ func TestLimitedTextAlignsEllipsis(t *testing.T) {
 	}
 }
 
+func TestUnderlineClearsDescenders(t *testing.T) {
+	st := driver.TextStyle{Font: driver.Font{Size: 28}, LineHeight: 40, Color: driver.RGB(0), Decoration: driver.TextDecorationUnderline, DecorationColor: driver.RGB(0xff0000)}
+	img, _ := render(t, &driver.AttributedText{Text: "gjpqy", Style: st}, driver.Size{Width: 180, Height: 52})
+	last, first := -1, img.Rect.Max.Y
+	for y := 0; y < img.Rect.Max.Y; y++ {
+		d, r := inked(img, image.Rect(0, y, img.Rect.Max.X, y+1))
+		if r > 0 {
+			first = min(first, y)
+		} else if d > 0 {
+			last = y
+		}
+	}
+	if first == img.Rect.Max.Y || last < 0 || first <= last+1 {
+		t.Fatalf("ink ends at %d, underline starts at %d", last, first)
+	}
+}
+
+func TestShiftedGlyphBaseline(t *testing.T) {
+	st := driver.TextStyle{Font: driver.Font{Size: 24}, LineHeight: 42, Color: driver.RGB(0)}
+	raised := st
+	raised.BaselineShift = 7
+	text := "XX"
+	img, _ := render(t, &driver.AttributedText{Text: text, Style: st, Spans: []driver.TextSpan{{Start: 1, End: 2, Style: raised}}}, driver.Size{Width: 120, Height: 64})
+	top := func(x0, x1 int) int {
+		for y := range 64 {
+			if d, _ := inked(img, image.Rect(x0, y, x1, y+1)); d > 0 {
+				return y
+			}
+		}
+		return 64
+	}
+	if got := top(0, 10) - top(21, 31); got < 6 || got > 8 {
+		t.Errorf("raised glyph moved %d pixels", got)
+	}
+}
+
+func TestPaddingWrapsWithText(t *testing.T) {
+	const left = "\ufffc\u2060"
+	const right = "\u2060\ufffc"
+	const prefix = "WW "
+	const text = prefix + left + "X" + right
+	st := driver.TextStyle{Font: driver.Font{Size: 20}, Color: driver.RGB(0)}
+	p := TextEngine{}.Prepare(&driver.AttributedText{
+		Text: text, Style: st, Spans: []driver.TextSpan{{Start: len(prefix), End: len(text), Padded: true, Style: st}},
+		Attachments: []driver.TextAttachment{
+			{Offset: len(prefix), Size: driver.Size{Width: 8}, Spacer: true},
+			{Offset: len(text) - len(string(driver.AttachmentRune)), Size: driver.Size{Width: 9}, Spacer: true},
+		},
+	})
+	defer p.Release()
+	width := p.Measure(driver.Auto).Width
+	for _, cut := range []driver.Points{4, 18} {
+		l := p.Layout(driver.Size{Width: width - cut, Height: 120}).(*Layout)
+		lines := l.TextLines()
+		l.Release()
+		if len(lines) != 2 || lines[1].Start != len(prefix) || lines[1].End != len(text) {
+			t.Errorf("cut %v separated text from its spacers: %+v", cut, lines)
+		}
+	}
+}
+
 func TestTextDecorationsAndShadow(t *testing.T) {
 	red := driver.RGB(0xff0000)
 	at := driver.AttributedText{Text: "Wavy", Style: driver.TextStyle{Font: driver.Font{Size: 20, Weight: 400}, Color: driver.RGB(0x000000),

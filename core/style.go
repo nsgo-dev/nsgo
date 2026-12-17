@@ -167,9 +167,10 @@ type Style struct {
 	// ObjectPosition places an image in its view once ResizeMode has
 	// sized it; centered when unset.
 	ObjectPosition ObjectPosition
-	// VerticalAlign places an attachment in its text's line, set on the
-	// span or on the attachment's view.
+	// VerticalAlign places an attachment in its line or moves a text span to a subscript or superscript baseline.
 	VerticalAlign VerticalAlign
+	// BaselineShift raises a span by a length in points or a percentage of its line height. Negative values lower it. An explicit length takes precedence over VerticalAlignSub and VerticalAlignSuper.
+	BaselineShift Length
 	// Transform is CSS's translate, rotate and scale, each set on its own
 	// by Merge, and the fixed functions of its transform property.
 	Transform Transform
@@ -242,9 +243,7 @@ type Style struct {
 	// color when 0.
 	TextDecorationStyle TextDecorationStyle
 	TextDecorationColor Color
-	// TextDecorationThickness is how thick the decoration's lines are,
-	// and TextUnderlineOffset how far below the baseline an underline's
-	// top is; percentages are of the font size, and auto is the font's.
+	// TextDecorationThickness sets the stroke width. TextUnderlineOffset positions its top below the baseline. Percentages use the font size. By default native underlines clear descenders.
 	TextDecorationThickness Length
 	TextUnderlineOffset     Length
 	// TextTransform changes the case of the characters, as written in the
@@ -1032,6 +1031,7 @@ func (s Style) Merge(o Style) Style {
 	}
 	set(&s.ObjectPosition, o.ObjectPosition)
 	set(&s.VerticalAlign, o.VerticalAlign)
+	set(&s.BaselineShift, o.BaselineShift)
 	s.Transform, s.Transforms = mergeTransforms(s.Transform, s.Transforms, o.Transform, o.Transforms)
 	set(&s.TransformOrigin, o.TransformOrigin)
 	set(&s.TransformOriginZ, o.TransformOriginZ)

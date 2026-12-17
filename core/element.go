@@ -431,7 +431,7 @@ type Span struct {
 	Class       string
 	Content     string
 	ContentFunc func() string
-	// Style's text fields merge over the Text's. Background and CornerRadius draw a box behind the span's characters on each line, and BackgroundInsetTop and BackgroundInsetBottom inset that box vertically. Cursor overrides the containing Text's cursor over these characters when it is not Auto. Opacity fades the span's characters, their decorations and background, as a reply's new words fade in, without laying the text out again. Hover merges over the rest while the mouse is on the span's characters, on whichever of its lines.
+	// Style's text fields merge over the Text's. Padding.Left and Padding.Right stay with the first and last characters as they wrap. VerticalAlignSub, VerticalAlignSuper and BaselineShift move the text off its parent's baseline. Background and CornerRadius draw a box behind the span's characters on each line, and BackgroundInsetTop and BackgroundInsetBottom inset that box vertically. Cursor overrides the containing Text's cursor over these characters when it is not Auto. Opacity fades the span's characters, their decorations and background, as a reply's new words fade in, without laying the text out again. Hover merges over the rest while the mouse is on the span's characters, on whichever of its lines.
 	Style     Style
 	StyleFunc func() Style
 	// OnPress and OnLongPress take the presses on the span's characters,

@@ -848,7 +848,7 @@ func fontStyle(t driver.TextStyle) map[string]string {
 	}
 	return map[string]string{
 		"font-family": family, "font-size": webstyle.Px(t.Font.Size), "font-weight": fmt.Sprint(t.Font.Weight),
-		"font-style": italic, "line-height": lineHeight, "letter-spacing": webstyle.Px(t.LetterSpacing),
+		"vertical-align": webstyle.Px(t.BaselineShift), "font-style": italic, "line-height": lineHeight, "letter-spacing": webstyle.Px(t.LetterSpacing),
 		"color": webstyle.Color(t.Color), "text-align": align, "text-decoration-line": decoration,
 		"text-decoration-style": webstyle.DecorationStyles[t.DecorationStyle], "text-decoration-color": decorationColor,
 		"text-decoration-thickness": thickness, "text-underline-offset": offset,
@@ -1281,8 +1281,23 @@ func (r *richText) appendText(doc, el js.Value, start, end int) {
 		if a.Offset < start || a.Offset >= end {
 			continue
 		}
-		if a.Offset > start {
-			el.Call("append", r.text[start:a.Offset])
+		before := a.Offset
+		leading := a.Spacer && a.Offset == start
+		if a.Spacer && !leading {
+			before -= len(driver.PaddingGlue)
+		}
+		if before > start {
+			el.Call("append", r.text[start:before])
+		}
+		glue := func() {
+			g := doc.Call("createElement", "span")
+			g.Call("setAttribute", "data-hidden", "")
+			g.Call("setAttribute", "aria-hidden", "true")
+			g.Call("append", driver.PaddingGlue)
+			el.Call("appendChild", g)
+		}
+		if a.Spacer && !leading {
+			glue()
 		}
 		align := verticalAligns[a.Align]
 		if align == "" {
@@ -1309,6 +1324,10 @@ func (r *richText) appendText(doc, el js.Value, start, end int) {
 		})
 		el.Call("appendChild", ph)
 		start = a.Offset + len(string(driver.AttachmentRune))
+		if leading {
+			glue()
+			start += len(driver.PaddingGlue)
+		}
 	}
 	if start < end {
 		el.Call("append", r.text[start:end])

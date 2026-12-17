@@ -370,7 +370,7 @@ var (
 	pangoAttrLineHeightAbsoluteNew     func(int32) uintptr
 	pangoAttrUnderlineNew              func(int32) uintptr
 	pangoAttrStrikethroughNew          func(int32) uintptr
-	pangoAttrUnderlineColorNew         func(uint16, uint16, uint16) uintptr
+	pangoAttrRiseNew                   func(int32) uintptr
 	pangoAttrStrikethroughColorNew     func(uint16, uint16, uint16) uintptr
 	pangoAttrShapeNew                  func(*pangoRectangle, *pangoRectangle) uintptr
 	pangoAttrFontFeaturesNew           func(*byte) uintptr
@@ -828,7 +828,7 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoAttrLineHeightAbsoluteNew, pangoLib, "pango_attr_line_height_new_absolute")
 	bindSyscall(&pangoAttrUnderlineNew, pangoLib, "pango_attr_underline_new")
 	bindSyscall(&pangoAttrStrikethroughNew, pangoLib, "pango_attr_strikethrough_new")
-	bindSyscall(&pangoAttrUnderlineColorNew, pangoLib, "pango_attr_underline_color_new")
+	bindSyscall(&pangoAttrRiseNew, pangoLib, "pango_attr_rise_new")
 	bindSyscall(&pangoAttrStrikethroughColorNew, pangoLib, "pango_attr_strikethrough_color_new")
 	purego.RegisterLibFunc(&pangoAttrShapeNew, pangoLib, "pango_attr_shape_new")
 	bindSyscall(&pangoAttrFontFeaturesNew, pangoLib, "pango_attr_font_features_new")

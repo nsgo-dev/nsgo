@@ -5,6 +5,38 @@ import (
 	"testing"
 )
 
+func TestDecorationDashes(t *testing.T) {
+	for _, w := range []float64{1, 5, 6, 7, 8, 9, 10, 12, 13, 17, 139, 140, 250.5} {
+		d, g := DecorationDashes(w, 1)
+		if w <= 6 {
+			if d != w || g != 0 {
+				t.Errorf("width %v: expected a solid stroke, got %v + %v", w, d, g)
+			}
+			continue
+		}
+		if d != 3 || g <= 0 {
+			t.Fatalf("width %v: dash=%v gap=%v", w, d, g)
+		}
+		n := int((w+g)/(d+g) + 0.5)
+		if diff := float64(n)*d + float64(n-1)*g - w; diff < -1e-7 || diff > 1e-7 {
+			t.Errorf("width %v ended %v points off", w, diff)
+		}
+	}
+}
+func TestUnderlineTop(t *testing.T) {
+	style := TextStyle{}
+	if got := style.UnderlineTop(1, 1, 4); got != 5 {
+		t.Errorf("top=%v, want 5", got)
+	}
+	if got := style.UnderlineTop(8, 1, 4); got != 8 {
+		t.Errorf("low underline moved up to %v", got)
+	}
+	style.UnderlineOffset = Pt(-1)
+	if got := style.UnderlineTop(1, 2, 5); got != -1 {
+		t.Errorf("explicit offset moved to %v", got)
+	}
+}
+
 func TestTextBackgroundVerticalBounds(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

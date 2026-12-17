@@ -213,6 +213,70 @@ func TestAttachmentsCutOffHide(t *testing.T) {
 	}
 }
 
+func TestSpanBaselineShift(t *testing.T) {
+	h := newHost(t, Size{Width: 300, Height: 200}, func(*Scope) Node {
+		return Text{TestID: "text", Style: Style{FontSize: 21, LineHeight: 30}, Spans: []Span{
+			{Content: "x", Class: "align-sub"},
+			{Content: "2", Class: "align-super"},
+			{Content: "z", Style: Style{BaselineShift: Pt(-3)}},
+			{Content: "$", Style: Style{BaselineShift: Pct(20)}},
+			{Content: "!", Style: Style{BaselineShift: Pt(0), VerticalAlign: VerticalAlignSuper}},
+		}}
+	})
+	h.commit()
+	for i, want := range []Points{-5, 8, -3, 6, 0} {
+		if got := h.find("text").text.text.Spans[i].Style.BaselineShift; got != want {
+			t.Errorf("span %d shift %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestSpanPaddingAndAttachmentOffsets(t *testing.T) {
+	h := newHost(t, Size{Width: 300, Height: 200}, func(*Scope) Node {
+		return Text{TestID: "text", Spans: []Span{
+			{Content: "A"},
+			{Content: "😀x", Style: Style{Padding: Edges{Left: 7, Right: 9}}},
+			{Content: "icon", Attachment: View{TestID: "box", Style: Style{Width: Pt(20), Height: Pt(12)}}},
+			{Content: "\u2060z"},
+		}}
+	})
+	h.commit()
+	tn := h.find("text").text
+	at := &tn.text
+	if got, want := at.Text, "A\ufffc\u2060😀x\u2060\ufffc\ufffc\u2060z"; got != want {
+		t.Fatalf("layout = %q, want %q", got, want)
+	}
+	if len(at.Attachments) != 3 || at.Attachments[0].Size.Width != 7 || at.Attachments[1].Size.Width != 9 || tn.nextViewAttachment(0) != 2 {
+		t.Fatalf("attachments = %+v", at.Attachments)
+	}
+	if got := driver.CopiedText(at.Text, at.Spans, 0, len(at.Text)); got != "A😀xicon\u2060z" {
+		t.Errorf("copy = %q", got)
+	}
+	lines := tn.unpadLines([]TextLine{{End: at.Spans[1].End}, {Start: at.Spans[1].End, End: len(at.Text)}})
+	if lines[0].Text != "A😀x" || lines[1].Text != "\ufffc\u2060z" || lines[1].Start != len("A😀x") {
+		t.Errorf("reported lines include synthetic characters: %+v", lines)
+	}
+	if got := driver.VisibleText(at.Text, at.Spans); got != "A😀x\ufffc\u2060z" {
+		t.Errorf("visible = %q", got)
+	}
+	if got := driver.ShownText(at.Text, at.Spans, []string{"", "", "star"}); got != "A😀x star \u2060z" {
+		t.Errorf("spoken = %q", got)
+	}
+	for i, want := range []int{0, 1, 1, 1, 2, 3, 4, 4, 4, 5, 6, 7} {
+		if got := tn.paddingOffset(i, false, false); got != want {
+			t.Errorf("logical offset at %d = %d, want %d", i, got, want)
+		}
+	}
+	for i := 0; i <= 7; i++ {
+		for _, up := range []bool{false, true} {
+			layout := tn.paddingOffset(i, true, up)
+			if got := tn.paddingOffset(layout, false, false); got != i {
+				t.Errorf("round trip %d -> %d -> %d", i, layout, got)
+			}
+		}
+	}
+}
+
 func TestSpanBackgrounds(t *testing.T) {
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
 		return Text{TestID: "text", Spans: []Span{

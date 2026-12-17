@@ -848,6 +848,7 @@ func (pt *preparedText) stack(lines []lineMetrics) []lineBox {
 	var start uint32
 	var top, dwTop float32
 	k := 0 // the next attachment
+	run := 0
 	for i, l := range lines {
 		b := lineBox{start: start, end: start + l.length, trailing: l.trailingWhitespace, newline: l.newline,
 			top: top, height: l.height, baseline: top + l.baseline, dwTop: dwTop, dwHeight: l.height}
@@ -858,8 +859,25 @@ func (pt *preparedText) stack(lines []lineMetrics) []lineBox {
 				below = max(below, pt.attachments[k].below)
 			}
 			b.height, b.baseline = above+below, top+above
-			b.shift = b.baseline - (dwTop + l.baseline)
 		}
+		for run < len(pt.runs) && pt.runs[run].end <= start {
+			run++
+		}
+		for _, r := range pt.runs[run:] {
+			if r.start >= b.end {
+				break
+			}
+			shift := float32(r.style.BaselineShift)
+			if shift == 0 {
+				continue
+			}
+			m := metricsOf(r.style.Font)
+			size := float32(r.style.Font.Size)
+			above := max(b.baseline-top, m.ascent*size+shift)
+			below := max(top+b.height-b.baseline, m.descent*size-shift)
+			b.height, b.baseline = above+below, top+above
+		}
+		b.shift = b.baseline - (dwTop + l.baseline)
 		boxes[i] = b
 		start, top, dwTop = b.end, top+b.height, dwTop+l.height
 	}
@@ -1087,8 +1105,9 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 			l.hidden = append(l.hidden, textRange{r.start, r.end - r.start})
 			continue
 		}
-		if visible(r.style.Color) && r.style.Color != l.color {
-			l.colors = append(l.colors, colorRange{r.start, r.end - r.start, r.style.Color})
+		// A distinct effect splits a shifted run even when its color matches its neighbors.
+		if r.style.BaselineShift != 0 || visible(r.style.Color) && r.style.Color != l.color {
+			l.colors = append(l.colors, colorRange{r.start, r.end - r.start, r.style.Color, float32(r.style.BaselineShift)})
 		}
 		bg := visible(r.bg.Color)
 		deco := r.style.Decoration & (driver.TextDecorationUnderline | driver.TextDecorationLineThrough)
@@ -1107,7 +1126,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 				if x0, x1 := inkWidth(layout, max(r.start, b.start), min(r.end, b.end-b.trailing-b.newline)); x1 > x0 {
 					top, bottom := r.bg.VerticalBounds(driver.Points((m.ascent + m.descent) * size))
 					if bottom > top {
-						y := b.baseline - m.ascent*size
+						y := b.baseline - m.ascent*size - float32(r.style.BaselineShift)
 						box := rectF{x0, y + float32(top), x1, y + float32(bottom)}
 						radius := max(0, min(float32(r.bg.Radius), (box.bottom-box.top)/2))
 						l.backgrounds = append(l.backgrounds, backgroundBox{box, r.bg.Color, radius})
@@ -1121,29 +1140,25 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 			if x1 <= x0 {
 				continue
 			}
-			line := func(position, thickness float32) {
+			line := func(position, thickness float32, under bool) {
 				t := max(thickness*size, thin)
 				if dt := float32(r.style.DecorationThickness); dt > 0 {
 					t = dt
 				}
-				y := b.baseline - position*size
+				y := b.baseline - float32(r.style.BaselineShift)
+				if under {
+					top := r.style.UnderlineTop(float64(-position*size-t/2), float64(t), float64(m.descent*size))
+					y += float32(top) + t/2
+				} else {
+					y -= position * size
+				}
 				l.decorations = append(l.decorations, decoration{rectF{x0, y - t/2, x1, y + t/2}, lineColor, r.style.DecorationStyle})
 			}
 			if deco&driver.TextDecorationUnderline != 0 {
-				position := m.underline
-				if off, ok := r.style.UnderlineOffset.Points(); ok {
-					// The app's offset puts the line's top that far below
-					// the baseline.
-					t := max(m.underlineThickness*size, thin)
-					if dt := float32(r.style.DecorationThickness); dt > 0 {
-						t = dt
-					}
-					position = -(float32(off) + t/2) / size
-				}
-				line(position, m.underlineThickness)
+				line(m.underline, m.underlineThickness, true)
 			}
 			if deco&driver.TextDecorationLineThrough != 0 {
-				line(m.strike, m.strikeThickness)
+				line(m.strike, m.strikeThickness, false)
 			}
 		}
 	}
@@ -1171,6 +1186,7 @@ func (pt *preparedText) Release() {
 type colorRange struct {
 	start, length uint32
 	color         driver.Color
+	shift         float32
 }
 
 // backgroundBox is a span's background on one line, in the text's points.
@@ -1200,7 +1216,8 @@ func (d decoration) draw(p *painter, x, y float32) {
 	case driver.DecorationDotted, driver.DecorationDashed:
 		on, step := t, 2*t
 		if d.style == driver.DecorationDashed {
-			on, step = 3*t, 5*t
+			dash, gap := driver.DecorationDashes(float64(r.right-r.left), float64(t))
+			on, step = float32(dash), float32(dash+gap)
 		}
 		for a := r.left; a < r.right; a += step {
 			p.fillRect(rectF{a, r.top, min(a+on, r.right), r.bottom}, d.color)
@@ -1252,6 +1269,7 @@ type textLayout struct {
 	lines       []lineBox
 	groups      []lineGroup
 	colors      []colorRange
+	shifts      map[*comObject]float32
 	hidden      []textRange
 	hasHidden   bool
 	backgrounds []backgroundBox
@@ -1356,11 +1374,18 @@ func (l *textLayout) effects(p *painter) {
 		releaseAll(&l.brushes[i])
 	}
 	l.brushes = l.brushes[:0]
+	clear(l.shifts)
 	for _, c := range l.colors {
 		col := colorOf(c.color)
 		var brush *comObject
 		p.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
 		l.brushes = append(l.brushes, brush)
+		if c.shift != 0 && brush != nil {
+			if l.shifts == nil {
+				l.shifts = make(map[*comObject]float32)
+			}
+			l.shifts[brush] = c.shift
+		}
 		l.layout.callRange(layoutSetDrawingEffect, 0, c.start, c.length, brush.ptr())
 	}
 	l.generation = gfxGeneration
@@ -1445,8 +1470,8 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 			first, last := l.lines[g.from], l.lines[g.to-1]
 			p.pushClipRect(rectF{-unbounded, y + first.top, unbounded, y + last.top + last.height})
 		}
-		if l.hasHidden {
-			ctx := textDrawContext{dc: p.dc, defaultBrush: p.solid(l.color), scale: float32(p.scale), colorFont: true}
+		if l.hasHidden || len(l.shifts) != 0 {
+			ctx := textDrawContext{shifts: l.shifts, dc: p.dc, defaultBrush: p.solid(l.color), scale: float32(p.scale), colorFont: true}
 			l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(x), f32(y+g.shift))
 			runtime.KeepAlive(&ctx)
 		} else if len(l.groups) == 1 && l.drawEmojiAtlas(p, x, y+g.shift) {
@@ -1489,8 +1514,8 @@ func (l *textLayout) drawShadow(p *painter, x, y float32) {
 		bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
 		if brush != nil {
 			for _, g := range l.groups {
-				if l.hasHidden {
-					ctx := textDrawContext{dc: bake, defaultBrush: brush, scale: float32(p.scale), shadow: true}
+				if l.hasHidden || len(l.shifts) != 0 {
+					ctx := textDrawContext{shifts: l.shifts, dc: bake, defaultBrush: brush, scale: float32(p.scale), shadow: true}
 					l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(0), f32(g.shift))
 					runtime.KeepAlive(&ctx)
 				} else {

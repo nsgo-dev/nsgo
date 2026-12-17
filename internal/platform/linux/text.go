@@ -33,10 +33,6 @@ const (
 	pangoStyleNormal  = 0
 	pangoStyleOblique = 1
 	pangoStyleItalic  = 2
-
-	pangoUnderlineSingle = 1
-	pangoUnderlineDouble = 2
-	pangoUnderlineError  = 4 // wavy
 )
 
 // textSource is what a text is laid out from: plain data, so the engine
@@ -610,6 +606,9 @@ func addStyle(list uintptr, text string, start, end int, s driver.TextStyle, ui 
 	if s.LetterSpacing != 0 {
 		add(pangoAttrLetterSpacingNew(int32(s.LetterSpacing * pangoScale)))
 	}
+	if s.BaselineShift != 0 {
+		add(pangoAttrRiseNew(toPango(s.BaselineShift)))
+	}
 	if s.LineHeight > 0 {
 		from := start
 		for _, h := range append(holes, [2]int{end, end}) {
@@ -622,21 +621,7 @@ func addStyle(list uintptr, text string, start, end int, s driver.TextStyle, ui 
 			from = max(from, h[1])
 		}
 	}
-	// Pango draws no dotted or dashed lines, no thickness and no offset,
-	// and strikes through solid: placeDecorations draws those lines (and every visible line when the text has hidden spans).
-	if !skipDecorations && s.Decoration&driver.TextDecorationUnderline != 0 && !drawsUnderline(s) {
-		line := int32(pangoUnderlineSingle)
-		switch s.DecorationStyle {
-		case driver.DecorationDouble:
-			line = pangoUnderlineDouble
-		case driver.DecorationWavy:
-			line = pangoUnderlineError
-		}
-		add(pangoAttrUnderlineNew(line))
-		if s.DecorationColor != 0 {
-			add(pangoAttrUnderlineColorNew(rgb16(s.DecorationColor)))
-		}
-	}
+	// placeDecorations owns underlines so their top clears descenders, plus strikes that need custom paint.
 	if !skipDecorations && s.Decoration&driver.TextDecorationLineThrough != 0 && !drawsStrike(s) {
 		add(pangoAttrStrikethroughNew(1))
 		if s.DecorationColor != 0 {
@@ -645,13 +630,7 @@ func addStyle(list uintptr, text string, start, end int, s driver.TextStyle, ui 
 	}
 }
 
-// drawsUnderline and drawsStrike report whether s's underline or
-// strikethrough is drawn by placeDecorations rather than by Pango.
-func drawsUnderline(s driver.TextStyle) bool {
-	return s.DecorationStyle == driver.DecorationDotted || s.DecorationStyle == driver.DecorationDashed ||
-		s.DecorationThickness > 0 || !s.UnderlineOffset.IsAuto()
-}
-
+// drawsStrike reports whether placeDecorations draws a custom strikethrough.
 func drawsStrike(s driver.TextStyle) bool {
 	return s.DecorationStyle > driver.DecorationSolid || s.DecorationThickness > 0
 }
@@ -947,12 +926,10 @@ func (w *window) LayoutBatch(reqs []driver.TextLayoutRequest) []driver.TextLayou
 	return out
 }
 
-// pangoDecorated reports whether Pango itself draws any underline or
-// strikethrough on s (rather than placeDecorations).
+// pangoDecorated reports whether Pango draws a strikethrough.
 func (s *textSource) pangoDecorated() bool {
 	has := func(st driver.TextStyle) bool {
-		return st.Decoration&driver.TextDecorationUnderline != 0 && !drawsUnderline(st) ||
-			st.Decoration&driver.TextDecorationLineThrough != 0 && !drawsStrike(st)
+		return st.Decoration&driver.TextDecorationLineThrough != 0 && !drawsStrike(st)
 	}
 	if has(s.style) {
 		return true
@@ -1265,7 +1242,7 @@ func (p *preparedText) placeBackgrounds(l *textLayout) {
 				if x1 <= x0 {
 					continue
 				}
-				l.under = append(l.under, rect{x: float64(x0), y: float64(baseline - font.Ascent + top),
+				l.under = append(l.under, rect{x: float64(x0), y: float64(baseline - sp.Style.BaselineShift - font.Ascent + top),
 					w: float64(x1 - x0), h: h, r: max(0, min(float64(bg.Radius), h/2))})
 				l.underColors = append(l.underColors, bg.Color)
 			}
@@ -1310,8 +1287,7 @@ type decorationLine struct {
 	style      driver.TextDecorationStyle
 }
 
-// placeDecorations puts the underlines and strikethroughs Pango cannot
-// draw on each line their runs reach, and every visible span's lines when the text has hidden spans.
+// placeDecorations draws underlines and custom strikethroughs, including all visible strokes in text with hidden spans.
 func (p *preparedText) placeDecorations(l *textLayout) {
 	type run struct {
 		start, end int
@@ -1335,7 +1311,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 	}
 	runs = slices.DeleteFunc(runs, func(r run) bool {
 		d := r.style.Decoration
-		return !(d&driver.TextDecorationUnderline != 0 && (hasHidden || drawsUnderline(r.style)) ||
+		return !(d&driver.TextDecorationUnderline != 0 ||
 			d&driver.TextDecorationLineThrough != 0 && (hasHidden || drawsStrike(r.style)))
 	})
 	if len(runs) == 0 || p.text == "" {
@@ -1369,17 +1345,17 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 				}
 				return float64(max(font, 1))
 			}
-			if st.Decoration&driver.TextDecorationUnderline != 0 && (hasHidden || drawsUnderline(st)) {
-				top := baseline - float64(m.underline)
-				if off, ok := st.UnderlineOffset.Points(); ok {
-					top = baseline + float64(off)
-				}
-				placed = append(placed, decorationLine{y: top, t: thick(m.underlineThickness), color: color, style: st.DecorationStyle})
+			runBaseline := baseline - float64(st.BaselineShift)
+			if st.Decoration&driver.TextDecorationUnderline != 0 {
+				t := thick(m.underlineThickness)
+				descent := p.w.fontExtentLocked(st.Font, p.ui).Descent
+				top := runBaseline + st.UnderlineTop(-float64(m.underline), t, float64(descent))
+				placed = append(placed, decorationLine{y: top, t: t, color: color, style: st.DecorationStyle})
 			}
 			if st.Decoration&driver.TextDecorationLineThrough != 0 && (hasHidden || drawsStrike(st)) {
 				t := thick(m.strikeThickness)
 				// The font's line stays centered where it was.
-				top := baseline - float64(m.strike) + float64(max(m.strikeThickness, 1))/2 - t/2
+				top := runBaseline - float64(m.strike) + float64(max(m.strikeThickness, 1))/2 - t/2
 				placed = append(placed, decorationLine{y: top, t: t, color: color, style: st.DecorationStyle})
 			}
 			var ranges uintptr
@@ -1479,7 +1455,7 @@ func (d decorationLine) draw(cr uintptr, x, y float64) {
 	case driver.DecorationDotted, driver.DecorationDashed:
 		dash := [2]float64{t, t}
 		if d.style == driver.DecorationDashed {
-			dash = [2]float64{3 * t, 2 * t}
+			dash[0], dash[1] = driver.DecorationDashes(d.w, t)
 		}
 		cairoSetLineWidth(cr, t)
 		cairoSetDash(cr, &dash[0], 2, 0)

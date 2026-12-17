@@ -855,11 +855,29 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 						sp.style = sp.style.Merge(*sp.style.Hover)
 					}
 					own := sp.style.inherit(inherited)
-					b.WriteString(own.TextTransform.Apply(sp.content))
+					text := own.TextTransform.Apply(sp.content)
+					pad := func(width Points) {
+						at.Attachments = append(at.Attachments, driver.TextAttachment{Offset: b.Len(), Size: Size{Width: width}, Spacer: true})
+						b.WriteRune(driver.AttachmentRune)
+					}
+					left, right := sp.style.Padding.Left, sp.style.Padding.Right
+					if ts.RTL {
+						left, right = right, left
+					}
+					if text != "" && left > 0 {
+						pad(left)
+						b.WriteString(driver.PaddingGlue)
+					}
+					b.WriteString(text)
+					if text != "" && right > 0 {
+						b.WriteString(driver.PaddingGlue)
+						pad(right)
+					}
 					spanStyle := scaleText(own.textStyle(), scale)
+					spanStyle.BaselineShift = spanBaselineShift(sp.style, ts.Font.Size, spanStyle)
 					spanStyle.RTL = ts.RTL
 					spanStyle.Align = sidedAlign(spanStyle.Align, ts.RTL)
-					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Cursor: sp.style.Cursor, Link: sp.press != nil,
+					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil,
 						Background: driver.TextBackground{
 							Color: sp.style.resolveBackground(spanStyle.Color), Radius: sp.style.CornerRadius,
 							Top: sp.style.BackgroundInsetTop, Bottom: sp.style.BackgroundInsetBottom,
@@ -1132,6 +1150,7 @@ func (t *Tree) placeAttachments(n *node, l driver.TextLayout) {
 		if w == nil {
 			continue
 		}
+		i = n.text.nextViewAttachment(i)
 		var b Bounds
 		ok := false
 		if al != nil {
@@ -1582,6 +1601,47 @@ func makeTextContent(text *driver.AttributedText, prepared driver.PreparedText, 
 	}
 }
 
+// unpadLines maps the engine's byte ranges to the spans supplied by the app, counting real attachments and hidden text. The layout may reuse its slice.
+func (tn *textNode) unpadLines(lines []TextLine) []TextLine {
+	if len(tn.text.Attachments) == tn.attachments {
+		return lines
+	}
+	text := tn.text.Text
+	var content strings.Builder
+	at := 0
+	var pads []int
+	for _, sp := range tn.text.Spans {
+		if !sp.Padded {
+			continue
+		}
+		a, b := sp.ContentRange(text)
+		for _, edge := range [][2]int{{sp.Start, a}, {b, sp.End}} {
+			if edge[0] < edge[1] {
+				pads = append(pads, edge[0])
+				content.WriteString(text[at:edge[0]])
+				at = edge[1]
+			}
+		}
+	}
+	content.WriteString(text[at:])
+	source := content.String()
+	lines = slices.Clone(lines)
+	const pad = len(string(driver.AttachmentRune)) + len(driver.PaddingGlue)
+	logical := func(offset int) int {
+		n, _ := slices.BinarySearch(pads, offset)
+		if n > 0 {
+			offset = max(offset, pads[n-1]+pad)
+		}
+		return min(max(offset-n*pad, 0), len(source))
+	}
+	for i, l := range lines {
+		a, b := logical(l.Start), logical(l.End)
+		lines[i].Start, lines[i].End = a, b
+		lines[i].Text = source[a:max(a, b)]
+	}
+	return lines
+}
+
 // emitText sends the text's layout and reports its lines after the commit.
 func (t *Tree) emitText(n *node) {
 	tn := n.text
@@ -1603,6 +1663,7 @@ func (t *Tree) emitText(n *node) {
 				a, b := min(max(lines[i].Start, 0), len(text.Text)), min(max(lines[i].End, 0), len(text.Text))
 				lines[i].Text = text.Text[a:max(a, b)]
 			}
+			lines = tn.unpadLines(lines)
 			report := tn.lines
 			t.after(n, func() { report(lines) })
 		}
@@ -1668,7 +1729,28 @@ func fitStyle(ts driver.TextStyle, scale float32) driver.TextStyle {
 	ts.Font.Size *= s
 	ts.LineHeight *= s
 	ts.LetterSpacing *= s
+	ts.BaselineShift *= s
 	return ts
+}
+
+func spanBaselineShift(style Style, parent Points, run driver.TextStyle) Points {
+	if value, ok := style.BaselineShift.Points(); ok {
+		return value
+	}
+	if pct, ok := style.BaselineShift.Percent(); ok {
+		height := run.LineHeight
+		if height == 0 {
+			height = 1.2 * run.Font.Size
+		}
+		return height * Points(pct) / 100
+	}
+	switch style.VerticalAlign {
+	case VerticalAlignSub:
+		return -Points(int(parent/5) + 1)
+	case VerticalAlignSuper:
+		return Points(int(parent/3) + 1)
+	}
+	return 0
 }
 
 func (n *node) viewStyle() driver.ViewStyle {

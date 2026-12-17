@@ -264,7 +264,7 @@ func sameStyle(a, b *Style) bool {
 		a.ShadowColor != b.ShadowColor || a.ShadowOffset != b.ShadowOffset || a.ShadowRadius != b.ShadowRadius ||
 		a.BackdropMaterial != b.BackdropMaterial || a.GlassEffect != b.GlassEffect || a.GlassInteractive != b.GlassInteractive ||
 		a.BlendMode != b.BlendMode || a.TintColor != b.TintColor || a.Cursor != b.Cursor ||
-		a.ObjectPosition != b.ObjectPosition || a.VerticalAlign != b.VerticalAlign ||
+		a.ObjectPosition != b.ObjectPosition || a.VerticalAlign != b.VerticalAlign || a.BaselineShift != b.BaselineShift ||
 		a.Transform != b.Transform || a.TransformOrigin != b.TransformOrigin || a.TransformOriginZ != b.TransformOriginZ ||
 		a.Perspective != b.Perspective || a.BackfaceHidden != b.BackfaceHidden ||
 		a.Transition != b.Transition || !a.Animation.Equal(b.Animation) ||
@@ -468,6 +468,7 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.Cursor)
 	maphash.WriteComparable(h, s.ObjectPosition)
 	maphash.WriteComparable(h, s.VerticalAlign)
+	maphash.WriteComparable(h, s.BaselineShift)
 	maphash.WriteComparable(h, s.Transform)
 	maphash.WriteComparable(h, s.TransformOrigin)
 	maphash.WriteComparable(h, s.TransformOriginZ)

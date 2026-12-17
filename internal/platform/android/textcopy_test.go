@@ -23,6 +23,7 @@ func TestSelectionCopiesAttachmentsAndHiddenSpans(t *testing.T) {
 		{text, nil}, // A later text with no metadata must omit bare placeholders.
 		{"\uFFFC", []driver.TextSpan{{Start: 0, End: 3, Copy: "$z$"}}},
 		{"ordinary text", nil},
+		{"a\ufffc\u2060b\u2060\ufffcc", []driver.TextSpan{{Start: 1, End: 14, Padded: true}}},
 	}
 	var wire writer
 	wire.u32(uint32(len(tests)))

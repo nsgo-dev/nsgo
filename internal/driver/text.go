@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -42,6 +43,8 @@ type TextSpan struct {
 	Link bool
 	// Hidden hides the span in place, as CSS's visibility: hidden on an inline element: its characters lay out as visible ones, but each engine skips its glyphs, decoration lines and shadow as it draws, they take no press, and copies and screen readers leave them out. It changes no line.
 	Hidden bool
+	// Padded marks a span whose leading or trailing attachment is a spacer joined to its text.
+	Padded bool
 	// Background is drawn behind the span's characters: a box per line between the font's ascent and descent, behind the selection and glyphs.
 	Background TextBackground
 	// Copy is what a copy takes in place of the attachment the span styles, as a formula copies as its TeX; empty leaves the attachment out. Screen readers read the attachment's label instead (ShownText).
@@ -189,17 +192,45 @@ func VisibleText(text string, spans []TextSpan) string {
 	return b.String()
 }
 
+// PaddingGlue prevents a line break between a width-only attachment and its text.
+const PaddingGlue = "\u2060"
+
+// ContentRange excludes padding and its joiners, preserving literal word joiners in the content.
+func (sp TextSpan) ContentRange(text string) (start, end int) {
+	start, end = sp.Start, sp.End
+	if sp.Padded {
+		const left = string(AttachmentRune) + PaddingGlue
+		const right = PaddingGlue + string(AttachmentRune)
+		if strings.HasPrefix(text[start:end], left) {
+			start += len(left)
+		}
+		if strings.HasSuffix(text[start:end], right) {
+			end -= len(right)
+		}
+	}
+	return
+}
+
 // eachShown calls f with each piece of text's bytes from to to outside its hidden spans, in order, with its offset in text.
 func eachShown(text string, spans []TextSpan, from, to int, f func(s string, start int)) {
 	at := from
+	skip := func(a, b int) {
+		if a >= to || b <= at || b <= a {
+			return
+		}
+		if a > at {
+			f(text[at:a], at)
+		}
+		at = b
+	}
 	for _, sp := range spans {
-		if !sp.Hidden || sp.End <= at || sp.Start >= to {
-			continue
+		if sp.Hidden {
+			skip(sp.Start, sp.End)
+		} else if sp.Padded {
+			start, end := sp.ContentRange(text)
+			skip(sp.Start, start)
+			skip(end, sp.End)
 		}
-		if sp.Start > at {
-			f(text[at:sp.Start], at)
-		}
-		at = max(at, sp.End)
 	}
 	if at < to {
 		f(text[at:to], at)
@@ -249,6 +280,8 @@ const AttachmentRune = '\uFFFC'
 type TextAttachment struct {
 	// Offset is the byte offset of its AttachmentRune.
 	Offset int
+	// Spacer marks horizontal padding. It takes width but places no child view.
+	Spacer bool
 	Size   Size
 	Align  VerticalAlign
 	// Descent is how far an attachment aligned to the baseline reaches below it: the height of its own baseline above its bottom, as a formula's. 0 puts its bottom on the baseline; other aligns ignore it.
@@ -332,9 +365,45 @@ func (a *AttributedText) Equal(b *AttributedText) bool {
 // Equal reports whether a and b describe the same styled text span.
 func (a TextSpan) Equal(b TextSpan) bool {
 	return a.Start == b.Start && a.End == b.End && a.Style.Equal(b.Style) &&
-		a.Cursor == b.Cursor && a.Link == b.Link && a.Hidden == b.Hidden &&
+		a.Cursor == b.Cursor && a.Link == b.Link && a.Hidden == b.Hidden && a.Padded == b.Padded &&
 		a.Background == b.Background && a.Copy == b.Copy &&
 		ClipboardItemEqual(a.CopyItem, b.CopyItem)
+}
+
+// UnderlineTop returns the top edge below the baseline in the same units as the font metrics. An explicit offset always wins. Otherwise leave a stroke of space below descending glyphs, including the upper stroke of double lines and the peaks of waves.
+func (s TextStyle) UnderlineTop(fontTop, thickness, descent float64) float64 {
+	if off, ok := s.UnderlineOffset.Points(); ok {
+		return float64(off)
+	}
+	if descent <= 0 {
+		return fontTop
+	}
+	clearance := max(thickness, 1)
+	switch s.DecorationStyle {
+	case DecorationDouble:
+		clearance += thickness
+	case DecorationWavy:
+		clearance += max(1.5*thickness, 2)
+	}
+	return max(fontTop, descent+clearance)
+}
+
+// DecorationDashes fits complete three-stroke dashes to both ends by varying the gap as little as possible. Short lines use a single solid stroke.
+func DecorationDashes(width, thickness float64) (dash, gap float64) {
+	dash = 3 * thickness
+	if !(dash > 0 && width > 2*dash) {
+		return max(width, 0), 0
+	}
+	ideal := 2 * thickness
+	n := math.Floor((width + ideal) / (dash + ideal))
+	narrow := (width - (n+1)*dash) / n
+	if n > 1 {
+		wide := (width - n*dash) / (n - 1)
+		if narrow <= 0 || math.Abs(wide-ideal) < math.Abs(narrow-ideal) {
+			return dash, wide
+		}
+	}
+	return dash, narrow
 }
 
 // TextStyle is resolved text style: nothing in it is unset.
@@ -344,6 +413,8 @@ type TextStyle struct {
 	// LineHeight is the height of a line; 0 is the font's.
 	LineHeight    Points
 	LetterSpacing Points
+	// BaselineShift in points raises a span from its line's baseline.
+	BaselineShift Points
 	// Align places lines; TextAlignStart is the left, or the right when
 	// RTL.
 	Align TextAlign

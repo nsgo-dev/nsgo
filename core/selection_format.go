@@ -321,7 +321,14 @@ func inferredInlinesFromText(tn *textNode) []SelectionInline {
 			emitPlain(text[at:start])
 		}
 		if end > start {
-			emitStyled(text[start:end], sp)
+			a, b := sp.ContentRange(text)
+			if a > start {
+				out = append(out, SelectionInline{Kind: SelectionInlineSkip, UTF16Len: 2})
+			}
+			emitStyled(text[max(start, a):min(end, b)], sp)
+			if b < end {
+				out = append(out, SelectionInline{Kind: SelectionInlineSkip, UTF16Len: 2})
+			}
 			at = end
 		}
 	}

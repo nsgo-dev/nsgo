@@ -53,6 +53,9 @@ const (
 	// surrounding font's ascent and descent box, (ascent - descent) / 2
 	// above the baseline.
 	VerticalAlignCenter
+	// VerticalAlignSub and VerticalAlignSuper lower and raise styled text relative to its parent font.
+	VerticalAlignSub
+	VerticalAlignSuper
 )
 
 // TextDecoration draws lines on text; the values combine.

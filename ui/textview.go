@@ -91,8 +91,8 @@ func TextViewStyles(cx *core.Scope) textview.Styles {
 		// A search's matches, the selected one stronger, as a browser's find marks them.
 		textview.PartSearch:         {Background: c.Warn.Faded(0.3)},
 		textview.PartSearchSelected: {Background: c.Warn.Faded(0.7)},
-		textview.PartSuperscript:    {FontSize: TypeCaption.FontSize},
-		textview.PartSubscript:      {FontSize: TypeCaption.FontSize},
+		textview.PartSuperscript:    {FontSize: TypeCaption.FontSize, VerticalAlign: core.VerticalAlignSuper},
+		textview.PartSubscript:      {FontSize: TypeCaption.FontSize, VerticalAlign: core.VerticalAlignSub},
 		textview.PartSmall:          {FontSize: TypeCaption.FontSize},
 		textview.PartLink:           {Color: c.Accent, TextDecoration: core.TextDecorationUnderline, TextDecorationColor: c.Accent.Faded(0.4)},
 		textview.PartImage:          {CornerRadius: RadiusControl},
@@ -118,6 +118,6 @@ func TextViewStyles(cx *core.Scope) textview.Styles {
 			BorderColors: core.EdgeColors{Top: c.Line}, Color: c.Muted}),
 		textview.PartFootnote:          {Direction: core.Row, Gap: 8},
 		textview.PartFootnoteLabel:     {Color: c.Muted},
-		textview.PartFootnoteReference: {Color: c.Accent, FontSize: TypeCaption.FontSize},
+		textview.PartFootnoteReference: {Color: c.Accent, FontSize: TypeCaption.FontSize, VerticalAlign: core.VerticalAlignSuper},
 	}
 }

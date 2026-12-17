@@ -77,14 +77,14 @@ var (
 	cgContextSetShadowWithColor   func(ctx uintptr, offset CGSize, blur float64, color uintptr)
 	cgContextClipToRect           func(ctx uintptr, r CGRect)
 
-	attrFont, attrColor, attrKern, attrUnderline, attrParagraph uintptr
-	attrTraits, attrWeight, attrSymbolic, attrUnderlineColor    uintptr
-	attrFeatureSettings, attrFeatureTag, attrFeatureValue       uintptr
-	attrVariation                                               uintptr
-	attrCascadeList, attrFamilyName, attrWidth, attrLanguage    uintptr
-	attrMatrix                                                  uintptr
-	attrHidden, attrTruncToken, hiddenAttrVal                   uintptr
-	syntheticObliqueData                                        uintptr
+	attrFont, attrColor, attrKern, attrBaseline, attrParagraph uintptr
+	attrTraits, attrWeight, attrSymbolic                       uintptr
+	attrFeatureSettings, attrFeatureTag, attrFeatureValue      uintptr
+	attrVariation                                              uintptr
+	attrCascadeList, attrFamilyName, attrWidth, attrLanguage   uintptr
+	attrMatrix                                                 uintptr
+	attrHidden, attrTruncToken, hiddenAttrVal                  uintptr
+	syntheticObliqueData                                       uintptr
 
 	ctFontDescriptorCreateWithAttrs func(attrs uintptr) uintptr
 	ctFontDescriptorCopyAttr        func(desc, attr uintptr) uintptr
@@ -160,12 +160,12 @@ func loadText(cf, cg uintptr) {
 	attrFont = constant(ct, "kCTFontAttributeName")
 	attrColor = constant(ct, "kCTForegroundColorAttributeName")
 	attrKern = constant(ct, "kCTKernAttributeName")
-	attrUnderline = constant(ct, "kCTUnderlineStyleAttributeName")
+	attrBaseline = constant(ct, "kCTBaselineOffsetAttributeName")
 	attrParagraph = constant(ct, "kCTParagraphStyleAttributeName")
 	attrTraits = constant(ct, "kCTFontTraitsAttribute")
 	attrWeight = constant(ct, "kCTFontWeightTrait")
 	attrSymbolic = constant(ct, "kCTFontSymbolicTrait")
-	attrUnderlineColor = constant(ct, "kCTUnderlineColorAttributeName")
+
 	attrFeatureSettings = constant(ct, "kCTFontFeatureSettingsAttribute")
 	attrVariation = constant(ct, "kCTFontVariationAttribute")
 	attrCascadeList = constant(ct, "kCTFontCascadeListAttribute")
@@ -550,14 +550,6 @@ const (
 	specMinLineHeight        = 9
 )
 
-// CoreText's underline styles and patterns.
-const (
-	underlineSingle = 0x01
-	underlineDouble = 0x09
-	underlineDot    = 0x0100
-	underlineDash   = 0x0200
-)
-
 // LanguageAttr is CoreText's kCTLanguageAttributeName, which selects language-specific Han glyph forms, fallback fonts and line breaking.
 func LanguageAttr() objc.ID { return objc.ID(attrLanguage) }
 
@@ -578,41 +570,24 @@ func KernStorage(storage objc.ID, n uint, spacing driver.Points) {
 	}
 }
 
-// runAttributes returns a new dictionary of what st sets per character:
-// font, color, letter spacing and underline, plus extra keys and values.
-// An underline CoreText cannot draw is drawn from the lines instead. The caller releases
-// it.
-func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline, noLanguage, noFontLanguage bool) uintptr {
+// runAttributes returns a new dictionary of font, color, spacing and baseline attributes plus the supplied pairs. Decorations follow the laid-out lines. The caller releases it.
+func runAttributes(st driver.TextStyle, keys, values []uintptr, noLanguage, noFontLanguage bool) uintptr {
 	f := st.Font
 	if noFontLanguage {
 		f.Language = ""
 	}
 	font := Font(f)
 	color := CGColor(st.Color)
-	var line int32
-	if !noUnderline && st.Decoration&driver.TextDecorationUnderline != 0 && !drawsUnderline(st) {
-		switch st.DecorationStyle {
-		case driver.DecorationDouble:
-			line = underlineDouble
-		case driver.DecorationDotted:
-			line = underlineSingle | underlineDot
-		case driver.DecorationDashed:
-			line = underlineSingle | underlineDash
-		default:
-			line = underlineSingle
-		}
-	}
-	underline := int32Number(line)
-	owned := []uintptr{font, color, underline}
-	keys = append(keys, attrFont, attrColor, attrUnderline)
-	values = append(values, font, color, underline)
+	owned := []uintptr{font, color}
+	keys = append(keys, attrFont, attrColor)
+	values = append(values, font, color)
 	if !noLanguage && st.Font.Language != "" {
 		lang := CFString(driver.KeepAllLanguage(st.Font.Language))
 		keys, values, owned = append(keys, attrLanguage), append(values, lang), append(owned, lang)
 	}
-	if line != 0 && st.DecorationColor != 0 {
-		c := CGColor(st.DecorationColor)
-		keys, values, owned = append(keys, attrUnderlineColor), append(values, c), append(owned, c)
+	if st.BaselineShift != 0 {
+		shift := float64Number(float64(st.BaselineShift))
+		keys, values, owned = append(keys, attrBaseline), append(values, shift), append(owned, shift)
 	}
 	// A kern of 0 would turn the font's own kerning off.
 	if st.LetterSpacing != 0 {
@@ -717,9 +692,9 @@ type attrsKey struct {
 	withAttachments bool
 	paragraph       bool
 	hidden          bool
-	noUnderline     bool
-	noLanguage      bool
-	noFontLanguage  bool
+
+	noLanguage     bool
+	noFontLanguage bool
 }
 
 // attrsCacheLimit bounds the cache. A screen has a handful of styles.
@@ -761,10 +736,7 @@ func attributes(k attrsKey, st driver.TextStyle) uintptr {
 	return attrsCache.put(k, d)
 }
 
-// buildAttributes returns a new dictionary of k's attributes: the font,
-// colour, letter spacing and underline from runAttributes, plus, for a
-// whole text, the paragraph style its alignment and line height ask for.
-// The caller releases it.
+// buildAttributes adds the paragraph style to a whole text's attributes. The caller releases the dictionary.
 func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 	var keys, values, owned []uintptr
 	if k.paragraph {
@@ -799,7 +771,7 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 	if k.hidden {
 		keys, values = append(keys, attrHidden), append(values, hiddenAttrVal)
 	}
-	attrs := runAttributes(st, keys, values, k.noUnderline || k.hidden, k.noLanguage, k.noFontLanguage)
+	attrs := runAttributes(st, keys, values, k.noLanguage, k.noFontLanguage)
 	for _, ref := range owned {
 		Release(ref)
 	}
@@ -846,14 +818,26 @@ func needsLanguageAttr(text, lang string) bool {
 	}
 }
 
+// Intrinsically taller inline runs and attachments must be able to grow a fixed-height line.
+func canGrow(t *driver.AttributedText) bool {
+	if len(t.Attachments) > 0 {
+		return true
+	}
+	for _, sp := range t.Spans {
+		if sp.Style.BaselineShift != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // attributed returns a new CFAttributedString of laid, t's text as
 // utf16Offsets lays it out, its spans styled over its style. The caller
 // releases it.
 func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []driver.FontExtent) uintptr {
-	hasHidden := t.HasHidden()
 	emojiOnly := len(t.Spans) == 0 && len(t.Attachments) == 0 && t.Style.Font.Family == "" && driver.IsEmojiOnly(laid)
 	noLang := emojiOnly || !needsLanguageAttr(laid, t.Style.Font.Language)
-	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: len(t.Attachments) > 0, paragraph: true, noUnderline: hasHidden, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
+	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
@@ -870,7 +854,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		}
 		sub := t.Text[start:end]
 		spEmoji := sp.Style.Font.Family == "" && driver.IsEmojiOnly(sub)
-		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noUnderline: hasHidden, noLanguage: spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language), noFontLanguage: spEmoji}, sp.Style)
+		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noLanguage: spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language), noFontLanguage: spEmoji}, sp.Style)
 		r := cfRange{Location: toUTF16[start], Length: toUTF16[end] - toUTF16[start]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
@@ -884,7 +868,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		d := runDelegate(extent{above: float64(above), below: float64(below), width: float64(at.Size.Width)})
 		st := placeholderStyle(t, at.Offset)
 		st.Color = 0
-		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, true, false)
+		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, false)
 		r := cfRange{Location: toUTF16[at.Offset], Length: toUTF16[at.Offset+len(string(driver.AttachmentRune))] - toUTF16[at.Offset]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
@@ -940,7 +924,7 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	strut := fontStrut(t.Style.Font)
 	if t.Style.LineHeight > 0 {
 		strut.minLineHeight = float64(t.Style.LineHeight)
-		if len(t.Attachments) == 0 {
+		if !canGrow(t) {
 			strut.maxLineHeight = float64(t.Style.LineHeight)
 		}
 	}
@@ -1301,7 +1285,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 		case driver.EllipsizeMiddle:
 			kind = truncateMiddle
 		}
-		token := ellipsisToken(rest, p.style, p.hasHidden)
+		token := ellipsisToken(rest, p.style)
 		l.truncated = ctLineCreateTruncatedLine(line, float64(size.Width), kind, token)
 		l.ellipsized = l.truncated != 0
 		Release(token)
@@ -1331,12 +1315,12 @@ const (
 )
 
 // ellipsisToken returns a line of "…" in the attributes str starts with, falling back to base when str starts in a hidden span.
-func ellipsisToken(str uintptr, base driver.TextStyle, noUnderline bool) uintptr {
+func ellipsisToken(str uintptr, base driver.TextStyle) uintptr {
 	text := CFString("…")
 	defer Release(text)
 	attrs := cfAttributedStringAttrsAt(str, 0, nil)
 	if cfDictionaryGetValue(attrs, attrHidden) != 0 {
-		a := attributes(attrsKey{st: driver.TextStyleKeyOf(base), noUnderline: noUnderline}, base)
+		a := attributes(attrsKey{st: driver.TextStyleKeyOf(base)}, base)
 		defer Release(a)
 		attrs = a
 	}

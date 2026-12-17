@@ -35,6 +35,7 @@ type textRange struct{ start, length uint32 }
 
 // textDrawContext is passed as clientDrawingContext to IDWriteTextLayout::Draw.
 type textDrawContext struct {
+	shifts       map[*comObject]float32
 	dc           *comObject
 	defaultBrush *comObject
 	layerBrush   *comObject
@@ -121,6 +122,7 @@ func textDrawGlyphRunWords(r *textRenderer, ctx *textDrawContext, xBits, yBits, 
 		return sOK
 	}
 	x, y := math.Float32frombits(uint32(xBits)), math.Float32frombits(uint32(yBits))
+	y -= ctx.shifts[effect]
 	brush := ctx.defaultBrush
 	if !ctx.shadow && effect != nil {
 		brush = effect

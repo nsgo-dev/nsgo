@@ -517,7 +517,19 @@ class TextNode extends FrameLayout {
                 boolean dotted = d.style == Protocol.DECORATION_DOTTED;
                 linePaint.setStyle(Paint.Style.STROKE);
                 linePaint.setStrokeWidth(t);
-                linePaint.setPathEffect(new DashPathEffect(dotted ? new float[] {t, t} : new float[] {3 * t, 2 * t}, 0));
+                if (dotted) {
+                    linePaint.setPathEffect(new DashPathEffect(new float[] {t, t}, 0));
+                } else if (x2 - x1 > 6 * t) {
+                    // Match driver.DecorationDashes, ending each line on a whole dash.
+                    float width = x2 - x1, dash = 3 * t, gap = 2 * t;
+                    int n = (int) ((width + gap) / (dash + gap));
+                    float wide = n > 1 ? (width - n * dash) / (n - 1) : Float.POSITIVE_INFINITY;
+                    float narrow = (width - (n + 1) * dash) / n;
+                    float spacing = narrow <= 0 || Math.abs(wide - gap) < Math.abs(narrow - gap) ? wide : narrow;
+                    linePaint.setPathEffect(new DashPathEffect(new float[] {dash, spacing}, 0));
+                } else {
+                    linePaint.setPathEffect(null);
+                }
                 canvas.drawLine(x1, y, x2, y, linePaint);
                 break;
             }
