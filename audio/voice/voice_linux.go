@@ -49,6 +49,8 @@ const (
 	gstStateReady   = 2
 	gstStatePaused  = 3
 	gstStatePlaying = 4
+
+	gstMessageError = 1 << 1
 )
 
 type paSampleSpec struct {
@@ -252,10 +254,13 @@ var gstVoice struct {
 	once           sync.Once
 	ok             bool
 	hasWebRTC3A    bool
+	hasPulse       bool
 	initCheck      func(argc, argv, gerr uintptr) int32
 	findFactory    func(name *byte) uintptr
 	parseLaunch    func(desc *byte, gerr *uintptr) uintptr
 	binGetByName   func(bin uintptr, name *byte) uintptr
+	elemGetBus     func(elem uintptr) uintptr
+	busPopFiltered func(bus uintptr, types uint32) uintptr
 	setState       func(elem uintptr, state int32) int32
 	getState       func(elem uintptr, state, pending *int32, timeout uint64) int32
 	objectUnref    func(obj uintptr)
@@ -288,6 +293,8 @@ func loadGstVoice() bool {
 			regSym(gstLib, &gstVoice.findFactory, "gst_element_factory_find") &&
 			regSym(gstLib, &gstVoice.parseLaunch, "gst_parse_launch") &&
 			regSym(gstLib, &gstVoice.binGetByName, "gst_bin_get_by_name") &&
+			regSym(gstLib, &gstVoice.elemGetBus, "gst_element_get_bus") &&
+			regSym(gstLib, &gstVoice.busPopFiltered, "gst_bus_pop_filtered") &&
 			regSym(gstLib, &gstVoice.setState, "gst_element_set_state") &&
 			regSym(gstLib, &gstVoice.getState, "gst_element_get_state") &&
 			regSym(gstLib, &gstVoice.objectUnref, "gst_object_unref") &&
@@ -316,6 +323,16 @@ func loadGstVoice() bool {
 			gstVoice.objectUnref(probe)
 		}
 		gstVoice.hasWebRTC3A = dsp != 0 && probe != 0
+
+		psrc := gstVoice.findFactory(cstr("pulsesrc"))
+		psink := gstVoice.findFactory(cstr("pulsesink"))
+		if psrc != 0 {
+			gstVoice.objectUnref(psrc)
+		}
+		if psink != 0 {
+			gstVoice.objectUnref(psink)
+		}
+		gstVoice.hasPulse = psrc != 0 && psink != 0
 	})
 	return gstVoice.ok
 }
@@ -426,6 +443,7 @@ type gstVoiceSession struct {
 	onRouteChange func(driver.AudioRouteChange)
 
 	pipeline uintptr
+	bus      uintptr
 	appsrc   uintptr
 	appsink  uintptr
 
@@ -442,23 +460,46 @@ func quoteGstProp(s string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
 }
 
-func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func(driver.AudioRouteChange)) (voiceBackend, error) {
+func gstWebRTCRate(rate int) int {
+	switch {
+	case rate >= 40000:
+		return 48000
+	case rate >= 24000:
+		return 32000
+	case rate >= 12000:
+		return 16000
+	default:
+		return 8000
+	}
+}
+
+func gstVoicePipelineDesc(cfg Config, hasPulse bool) string {
 	req := cfg.requestedProcessing()
 	srcElem := "autoaudiosrc"
 	if cfg.InputDevice != "" {
-		srcElem = "pulsesrc device=" + quoteGstProp(cfg.InputDevice)
+		srcElem = "pulsesrc buffer-time=40000 latency-time=10000 device=" + quoteGstProp(cfg.InputDevice)
+	} else if hasPulse {
+		srcElem = "pulsesrc buffer-time=40000 latency-time=10000"
 	}
 	sinkElem := "autoaudiosink"
 	if cfg.OutputDevice != "" {
-		sinkElem = "pulsesink device=" + quoteGstProp(cfg.OutputDevice)
+		sinkElem = "pulsesink buffer-time=40000 latency-time=10000 device=" + quoteGstProp(cfg.OutputDevice)
+	} else if hasPulse {
+		sinkElem = "pulsesink buffer-time=40000 latency-time=10000"
 	}
-	caps := fmt.Sprintf("audio/x-raw,format=F32LE,layout=interleaved,rate=%d,channels=%d", cfg.SampleRate, cfg.Channels)
-	desc := fmt.Sprintf(
-		`appsrc name=nsgo_src is-live=true format=time do-timestamp=true caps="%s" ! audioconvert ! audioresample ! webrtcechoprobe name=nsgo_probe ! audioconvert ! audioresample ! %s  %s ! audioconvert ! audioresample ! webrtcdsp probe=nsgo_probe echo-cancel=%t noise-suppression=%t gain-control=%t ! audioconvert ! audioresample ! %s ! appsink name=nsgo_sink emit-signals=false sync=false max-buffers=8 drop=true`,
-		caps, sinkElem, srcElem,
+	appCaps := fmt.Sprintf("audio/x-raw,format=F32LE,layout=interleaved,rate=%d,channels=%d", cfg.SampleRate, cfg.Channels)
+	dspCaps := fmt.Sprintf("audio/x-raw,format=S16LE,layout=interleaved,rate=%d,channels=%d", gstWebRTCRate(cfg.SampleRate), cfg.Channels)
+	return fmt.Sprintf(
+		`appsrc name=nsgo_src is-live=true format=time do-timestamp=true caps="%s" ! audioconvert ! audioresample ! %s ! webrtcechoprobe name=nsgo_probe ! audioconvert ! audioresample ! %s  %s ! audioconvert ! audioresample ! %s ! webrtcdsp probe=nsgo_probe echo-cancel=%t noise-suppression=%t noise-suppression-level=high gain-control=%t ! audioconvert ! audioresample ! %s ! appsink name=nsgo_sink emit-signals=false sync=false max-buffers=8 drop=true`,
+		appCaps, dspCaps, sinkElem, srcElem, dspCaps,
 		req.EchoCancellation, req.NoiseSuppression, req.AutoGainControl,
-		caps,
+		appCaps,
 	)
+}
+
+func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func(driver.AudioRouteChange)) (voiceBackend, error) {
+	req := cfg.requestedProcessing()
+	desc := gstVoicePipelineDesc(cfg, gstVoice.hasPulse)
 
 	var gerr uintptr
 	pipe := gstVoice.parseLaunch(cstr(desc), &gerr)
@@ -475,7 +516,11 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 	}
 	appsrc := gstVoice.binGetByName(pipe, cstr("nsgo_src"))
 	appsink := gstVoice.binGetByName(pipe, cstr("nsgo_sink"))
+	bus := gstVoice.elemGetBus(pipe)
 	if appsrc == 0 || appsink == 0 {
+		if bus != 0 {
+			gstVoice.objectUnref(bus)
+		}
 		if appsrc != 0 {
 			gstVoice.objectUnref(appsrc)
 		}
@@ -488,6 +533,9 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 	}
 
 	if gstVoice.setState(pipe, gstStateReady) == 0 {
+		if bus != 0 {
+			gstVoice.objectUnref(bus)
+		}
 		gstVoice.objectUnref(appsrc)
 		gstVoice.objectUnref(appsink)
 		gstVoice.setState(pipe, gstStateNull)
@@ -501,6 +549,7 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 		onInterrupt:   onInterrupt,
 		onRouteChange: onRouteChange,
 		pipeline:      pipe,
+		bus:           bus,
 		appsrc:        appsrc,
 		appsink:       appsink,
 		fmt: Format{
@@ -586,6 +635,15 @@ func (s *gstVoiceSession) captureLoop(stopCh <-chan struct{}) {
 		}
 		sample := gstVoice.appSinkTryPull(s.appsink, pullTimeout)
 		if sample == 0 {
+			if s.bus != 0 {
+				if msg := gstVoice.busPopFiltered(s.bus, gstMessageError); msg != 0 {
+					gstVoice.miniObjUnref(msg)
+					if s.onInterrupt != nil {
+						go s.onInterrupt(fmt.Errorf("%w: GStreamer voice pipeline error", ErrUnavailable))
+					}
+					return
+				}
+			}
 			continue
 		}
 		buf := gstVoice.sampleGetBuf(sample)
@@ -646,12 +704,15 @@ func (s *gstVoiceSession) Close() {
 		}
 	}
 	s.wg.Wait()
-	pipe, src, sink := s.pipeline, s.appsrc, s.appsink
-	s.pipeline, s.appsrc, s.appsink = 0, 0, 0
+	pipe, bus, src, sink := s.pipeline, s.bus, s.appsrc, s.appsink
+	s.pipeline, s.bus, s.appsrc, s.appsink = 0, 0, 0, 0
 	s.mu.Unlock()
 
 	if pipe != 0 {
 		gstVoice.setState(pipe, gstStateNull)
+	}
+	if bus != 0 {
+		gstVoice.objectUnref(bus)
 	}
 	if src != 0 {
 		gstVoice.objectUnref(src)
