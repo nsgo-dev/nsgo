@@ -516,6 +516,56 @@ func TestCoveredFocusIsForgottenWhenItGoes(t *testing.T) {
 	}
 }
 
+func TestTabTraversesCanvasParts(t *testing.T) {
+	const title = "nsgo-canvas-tab"
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		cx.SetTitle(title + "-ready")
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "field", Style: core.Style{Height: core.Pt(30)}},
+			core.Canvas{Style: core.Style{Width: core.Pt(160), Height: core.Pt(120)}, Draw: func(d *core.Drawing, _ core.Size) {
+				for i, part := range []core.CanvasNode{
+					{ID: "volume", Role: core.RoleAdjustable},
+					{ID: "disabled", Role: core.RoleButton, Disabled: true},
+					{ID: "status", Role: core.RoleStatus},
+					{ID: "mute", Role: core.RoleCheckbox},
+				} {
+					part.Bounds = core.Bounds{Origin: core.Point{Y: core.Points(i * 30)}, Size: core.Size{Width: 140, Height: 28}}
+					d.Node(part)
+				}
+			}},
+			core.View{TestID: "after", Focusable: func() bool { return true }, Style: core.Style{Height: core.Pt(30)}},
+		}}
+	}, Options{Title: title, Width: 220, Height: 220})
+	waitForTitle(t, w, title+"-ready")
+	w.onLoop(t, func() {
+		step := func(back bool, want string) {
+			t.Helper()
+			if !w.tab(back) {
+				t.Errorf("Tab backwards=%t was not handled", back)
+				return
+			}
+			got := ""
+			if _, p := w.focusedCanvasPart(); p != nil {
+				got = p.node.NodeID()
+				if gtkWindowGetFocus(w.toplevel()) != p.widget {
+					t.Errorf("GTK focus is not on %q", got)
+				}
+			} else if v := w.focusedView(); v != nil {
+				got = v.props.TestID
+			}
+			if got != want {
+				t.Errorf("Tab backwards=%t focused %q, want %q", back, got, want)
+			}
+		}
+		for _, id := range []string{"field", "volume", "mute", "after", "field"} {
+			step(false, id)
+		}
+		for _, id := range []string{"after", "mute", "volume", "field"} {
+			step(true, id)
+		}
+	})
+}
+
 func TestTabStopsStayFocusableWithoutInitialMapFocus(t *testing.T) {
 	const title = "nsgo-focusable-stops"
 	var root *core.Scope

@@ -307,15 +307,31 @@ func (w *window) checkFocus() {
 
 func (w *window) tab(back bool) bool {
 	modalScope := w.focusScope()
-	scope := tabFocusScope(modalScope, w.focusedView())
-	var stops []*view
+	type tabStop struct {
+		view *view
+		part *canvasPart
+	}
+	current := tabStop{view: w.focusedView()}
+	if canvas, part := w.focusedCanvasPart(); part != nil {
+		current = tabStop{canvas, part}
+	}
+	scope := tabFocusScope(modalScope, current.view)
+	var stops []tabStop
 	var walk func(*view)
 	walk = func(v *view) {
-		if v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
+		if v.deleted || v.style.Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
 		if w.focusableIn(v, modalScope) {
-			stops = append(stops, v)
+			stops = append(stops, tabStop{view: v})
+		}
+		// Canvas parts have GTK widgets but are not children in the view tree.
+		if !v.props.Disabled {
+			for i := range v.parts {
+				if v.parts[i].node.EffectiveActions() != 0 {
+					stops = append(stops, tabStop{v, &v.parts[i]})
+				}
+			}
 		}
 		for _, c := range v.children {
 			walk(c)
@@ -331,14 +347,21 @@ func (w *window) tab(back bool) bool {
 	if back {
 		next = len(stops) - 1
 	}
-	if i := slices.Index(stops, w.focusedView()); i >= 0 {
+	if i := slices.Index(stops, current); i >= 0 {
 		if back {
 			next = (i + len(stops) - 1) % len(stops)
 		} else {
 			next = (i + 1) % len(stops)
 		}
 	}
-	stop := stops[next]
+	// Keyboard traversal supersedes any earlier programmatic accessibility focus.
+	w.focusedPartCanvas, w.focusedPartID = nil, ""
+	if part := stops[next].part; part != nil {
+		w.setControlFocus(nil)
+		gtkWidgetGrabFocus(part.widget)
+		return true
+	}
+	stop := stops[next].view
 	if stop.entry != 0 && stop.textView == 0 {
 		w.setControlFocus(nil)
 		w.setEditorFocusable(stop, true)
