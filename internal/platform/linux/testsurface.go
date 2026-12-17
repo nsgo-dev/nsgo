@@ -244,7 +244,7 @@ func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
 		var scrollView *view
 		under := scrollsAt(root, at, nil)
 		for _, u := range slices.Backward(under) {
-			if u.scroll.Zooms() && !u.scroll.NoPinchZoom {
+			if u.scrollConfig().Zooms() && !u.scrollConfig().NoPinchZoom {
 				scrollView = u
 				break
 			}
@@ -257,8 +257,8 @@ func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
 			for _, scale := range scales {
 				z := scrollView.zoomScale()
 				center := scrollbar.ContentAt(scrollView.offset, focus, z)
-				next := scrollbar.LimitZoom(&scrollView.scroll, base*float64(scale), false)
-				to := scrollbar.ClampZoomOffset(&scrollView.scroll, scrollView.frame.Size, scrollView.size, scrollbar.OffsetFor(center, focus, next), next)
+				next := scrollbar.LimitZoom(scrollView.scrollConfig(), base*float64(scale), false)
+				to := scrollbar.ClampZoomOffset(scrollView.scrollConfig(), scrollView.frame.Size, scrollView.size, scrollbar.OffsetFor(center, focus, next), next)
 				if next != z || to != scrollView.offset {
 					scrollView.zoom = next
 					w.moveOffset(scrollView, to)
