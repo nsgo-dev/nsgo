@@ -18,7 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-// A local file's image view and canvas image reach Java as the file's path, which it decodes itself: the view reports the file's pixels, the canvas draws them, and their bytes never enter imageload's cache.
+// A local file's image view and canvas image reach Java as the file's path, and an APK asset's view as the asset's name (assets/imagefile.png, 5 by 7 pixels), which Java decodes itself: the views report the images' pixels, the canvas draws them, and their bytes never enter imageload's cache.
 func TestImageFileDecodesInJava(t *testing.T) {
 	const w, h = 37, 23
 	blue := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -37,13 +37,15 @@ func TestImageFileDecodesInJava(t *testing.T) {
 	}
 	src := core.ImageSource{URI: "file://" + path}
 	imageload.Trim()
-	var loaded atomic.Pointer[core.Size]
+	var loaded, assetLoaded atomic.Pointer[core.Size]
 	var failed atomic.Pointer[string]
+	fail := func(err error) { message := err.Error(); failed.Store(&message) }
 	window, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{
 			core.Image{Source: src, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)},
-				OnLoad:  func(px core.Size) { loaded.Store(&px) },
-				OnError: func(err error) { message := err.Error(); failed.Store(&message) }},
+				OnLoad: func(px core.Size) { loaded.Store(&px) }, OnError: fail},
+			core.Image{Source: core.ImageSource{URI: "asset:imagefile.png"}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+				OnLoad: func(px core.Size) { assetLoaded.Store(&px) }, OnError: fail},
 			core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: func(d *core.Drawing, size core.Size) {
 				d.DrawImageIn(src, 0, 0, float32(size.Width), float32(size.Height))
 			}},
@@ -57,16 +59,19 @@ func TestImageFileDecodesInJava(t *testing.T) {
 	if !s.s.imageFileCap.Load() {
 		t.Fatal("the runtime does not advertise capImageFile")
 	}
-	for deadline := time.Now().Add(5 * time.Second); loaded.Load() == nil; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); loaded.Load() == nil || assetLoaded.Load() == nil; time.Sleep(10 * time.Millisecond) {
 		if m := failed.Load(); m != nil {
 			t.Fatalf("OnError: %s", *m)
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the image view did not load")
+			t.Fatal("the image views did not load")
 		}
 	}
 	if got := *loaded.Load(); got.Width != w || got.Height != h {
-		t.Fatalf("OnLoad = %v, want %dx%d", got, w, h)
+		t.Fatalf("the file's OnLoad = %v, want %dx%d", got, w, h)
+	}
+	if got := *assetLoaded.Load(); got.Width != 5 || got.Height != 7 {
+		t.Fatalf("the asset's OnLoad = %v, want 5x7", got)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		data, err := s.Screenshot()
