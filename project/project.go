@@ -817,6 +817,8 @@ type WindowsConfig struct {
 	UninstallerIcon string `yaml:"uninstaller_icon"`
 	// BeforeUninstall are the arguments the uninstaller runs the installed app with before it removes anything, such as [--restore].
 	BeforeUninstall []string `yaml:"before_uninstall"`
+	// RemoveOnUninstall lists files and directories to remove under %APPDATA%\<id>, relative to that directory and separated by slashes.
+	RemoveOnUninstall []string `yaml:"remove_on_uninstall"`
 	// Portable has a direct build also release the app's executable alone, which a copy run where the user put it updates itself from (windows.portable).
 	Portable           bool               `yaml:"portable"`
 	DeviceCapabilities []string           `yaml:"device_capabilities"`
@@ -1220,7 +1222,7 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("nsgo.yaml: single_instance is %q; use strict or leave it out", c.SingleInstance)
 	}
-	if err := c.validateBeforeUninstall(); err != nil {
+	if err := c.validateWindowsUninstall(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAppLinks(); err != nil {

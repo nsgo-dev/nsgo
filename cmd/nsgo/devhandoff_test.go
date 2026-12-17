@@ -456,6 +456,7 @@ func TestWindowsDevStageAssetAndGoFastPaths(t *testing.T) {
 	if mode != "full" {
 		t.Fatalf("build 1 mode = %q, want full", mode)
 	}
+	checkWindowsAppManifest(t, filepath.Join(dir1, p.Name+".exe"))
 	exe1Bytes, err := os.ReadFile(filepath.Join(dir1, p.Name+".exe"))
 	if err != nil {
 		t.Fatal(err)

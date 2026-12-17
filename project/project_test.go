@@ -36,6 +36,24 @@ func TestLoadMissingFile(t *testing.T) {
 	}
 }
 
+func TestWindowsRemoveOnUninstall(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nwindows:\n  remove_on_uninstall: [engine, cache/pages]\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Windows.RemoveOnUninstall; !slices.Equal(got, []string{"engine", "cache/pages"}) {
+		t.Fatalf("remove_on_uninstall = %q", got)
+	}
+	for _, name := range []string{"", ".", "..", "../other", "/other", "a/../b", "a//b", "a/", "a/./b", `a\b`, "C:/other", "a:b", "*.db", "a?", "foo./bar", "foo /bar", "NUL.txt", "a/com1"} {
+		writeYAML(t, dir, "name: App\nwindows:\n  remove_on_uninstall: ['"+name+"']\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "windows.remove_on_uninstall") {
+			t.Errorf("remove_on_uninstall %q returned %v", name, err)
+		}
+	}
+}
+
 func TestLoadWebStorage(t *testing.T) {
 	dir := t.TempDir()
 	for _, storage := range []string{"localstorage", "indexeddb", "invalid"} {

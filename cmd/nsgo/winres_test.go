@@ -154,7 +154,7 @@ func TestWindowsVersionResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, res := decodeResources(t, f, 0)
-	want := []resourceKey{{rtIcon, 1, langEnUS}, {rtGroupIcon, iconGroupID, langEnUS}, {rtVersion, 1, langUserDefault}, {rtVersion, 1, 0x0407}, {rtVersion, 1, 0x0409}}
+	want := []resourceKey{{rtIcon, 1, langEnUS}, {rtGroupIcon, iconGroupID, langEnUS}, {rtVersion, 1, langUserDefault}, {rtVersion, 1, 0x0407}, {rtVersion, 1, 0x0409}, {24, 1, 0}}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("resources %v, want %v", keys, want)
 	}
@@ -190,7 +190,7 @@ func TestWindowsVersionResource(t *testing.T) {
 		}
 	}
 
-	// Without an icon the object holds the version alone; with neither it is refused.
+	// Without an icon the object still holds the version and manifest.
 	syso, err = windowsResource("arm64", nil, nil, testVersion())
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestWindowsVersionResource(t *testing.T) {
 	if keys, _ := decodeResources(t, f, 0); !slices.Equal(keys, want[2:]) {
 		t.Errorf("without an icon: resources %v", keys)
 	}
-	if _, err := windowsResource("amd64", nil, nil, nil); err == nil {
+	if _, err := windowsResourceWithManifest("amd64", nil, nil, nil, "", nil); err == nil {
 		t.Error("an object with no resources was written")
 	}
 }
@@ -376,8 +376,28 @@ func TestWindowsResourceIsolation(t *testing.T) {
 	}
 }
 
+func checkWindowsAppManifest(t *testing.T, exe string) {
+	t.Helper()
+	app, err := pe.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if app.Section(".rsrc") == nil {
+		t.Fatal("missing Windows resource table")
+	}
+	_, res := decodeResources(t, app, app.Section(".rsrc").VirtualAddress)
+	manifest := res[resourceKey{24, 1, 0}]
+	for _, want := range []string{`name="Microsoft.Windows.Common-Controls" version="6.0.0.0"`, `<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>`} {
+		if !bytes.Contains(manifest, []byte(want)) {
+			t.Errorf("%s manifest lacks %s", filepath.Base(exe), want)
+		}
+	}
+}
+
 func checkWindowsObject(t *testing.T, exe string, object []byte) {
 	t.Helper()
+	checkWindowsAppManifest(t, exe)
 	app, err := pe.Open(exe)
 	if err != nil {
 		t.Fatal(err)
@@ -475,7 +495,7 @@ func TestBuildWindowsCommandResources(t *testing.T) {
 	}
 	defer f.Close()
 	keys, res := decodeResources(t, f, f.Section(".rsrc").VirtualAddress)
-	if len(keys) != 3 || keys[0] != (resourceKey{rtVersion, 1, langUserDefault}) {
+	if len(keys) != 4 || keys[0] != (resourceKey{rtVersion, 1, langUserDefault}) || keys[3] != (resourceKey{24, 1, 0}) {
 		t.Fatalf("resources %v", keys)
 	}
 	source := versionStrings(t, decodeVersion(t, res[keys[0]]))

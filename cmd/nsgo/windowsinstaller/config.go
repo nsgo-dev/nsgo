@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 )
 
@@ -14,6 +15,7 @@ type Manifest struct {
 	ARM64, Command, Uninstall         bool
 	Files, Dirs                       []string
 	BeforeUninstall                   []string // arguments the uninstaller runs Exe with before removing anything
+	RemoveOnUninstall                 []string // relative to the application's roaming data directory
 	FileTypes                         []FileType
 	URLSchemes                        []string
 	Names                             []Name
@@ -45,6 +47,21 @@ func ValidPath(name string) bool {
 func (m Manifest) Validate() error {
 	if m.ID == "" || strings.ContainsAny(m.ID, "\\/\x00") || m.Name == "" || strings.ContainsRune(m.Name, 0) || !ValidPath(m.Exe) || strings.Contains(m.Exe, "/") {
 		return errors.New("invalid installer identity or executable")
+	}
+	if len(m.RemoveOnUninstall) != 0 {
+		for _, name := range append([]string{m.ID}, m.RemoveOnUninstall...) {
+			if !ValidPath(name) || strings.ContainsAny(name, "*?\"<>|\r\n") {
+				return fmt.Errorf("invalid uninstall data path %q", name)
+			}
+			if _, err := filepath.Localize(name); err != nil {
+				return fmt.Errorf("invalid uninstall data path %q: %w", name, err)
+			}
+			for part := range strings.SplitSeq(name, "/") {
+				if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+					return fmt.Errorf("invalid uninstall data path %q", name)
+				}
+			}
+		}
 	}
 	seen := map[string]bool{}
 	for _, name := range m.Files {

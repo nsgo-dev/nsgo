@@ -21,6 +21,7 @@ func TestWindowsInstallerSignedPayload(t *testing.T) {
 	writeTestCertificate(t, certificate, key)
 	dir := t.TempDir()
 	p := &project{Dir: dir, Name: "App", ID: "dev.nsgo.installersigned", Version: "1.2.0", Release: true}
+	p.Windows.RemoveOnUninstall = []string{"engine", "cache/pages"}
 	p.Sign.Certificate = certificate
 	p.Sign.TimestampURL = "none"
 	writeFiles(t, dir, map[string]string{"App.exe": "synthetic app payload", "resources/data.txt": "data"})
@@ -64,6 +65,9 @@ func TestWindowsInstallerSignedPayload(t *testing.T) {
 		}
 		if !authenticode.Signed(data) {
 			t.Fatal("embedded uninstaller is unsigned")
+		}
+		if !bytes.Contains(data, []byte(`"RemoveOnUninstall":["engine","cache/pages"]`)) {
+			t.Fatal("embedded uninstaller lacks the configured data paths")
 		}
 		verifyInstallerPE(t, data)
 	}

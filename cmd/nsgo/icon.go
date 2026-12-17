@@ -985,7 +985,7 @@ func windowsAppObject(ctx context.Context, p *project, goarch string) ([]byte, e
 	own, err := windowsAppResources(p.Dir, goarch)
 	if err != nil || own != "" {
 		if own != "" {
-			warnIn(ctx, "%s holds the executable's resources, so they leave out the icon and version nsgo.yaml gives", own)
+			warnIn(ctx, "%s holds the executable's resources, so nsgo leaves the manifest, icon and version to that file", own)
 		}
 		return nil, err
 	}

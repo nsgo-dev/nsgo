@@ -14,6 +14,99 @@ import (
 func testManifest() Manifest {
 	return Manifest{ID: "dev.nsgo.installer.test", Name: "Test App", Exe: "App.exe", Files: []string{"App.exe", "resources/日本語.txt"}, Dirs: []string{"resources"}}
 }
+
+func TestRemoveAppData(t *testing.T) {
+	base := t.TempDir()
+	m := testManifest()
+	dir := filepath.Join(base, m.ID)
+	for _, name := range []string{"engine/state.db", "cache/pages/index", "cache/preferences", "profile.json", "keep"} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeAppData("", m); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeAppData(base, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "profile.json")); err != nil {
+		t.Fatal("default uninstall removed data", err)
+	}
+	m.RemoveOnUninstall = []string{"engine", "cache/pages", "profile.json", "missing/file"}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeAppData("", m); err == nil {
+		t.Fatal("missing APPDATA fell back to the working directory")
+	}
+	for range 2 {
+		if err := removeAppData(base, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range m.RemoveOnUninstall {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s still present: %v", name, err)
+		}
+	}
+	for _, name := range []string{"cache/preferences", "keep"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != "data" {
+			t.Errorf("%s changed: %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestRemoveAppDataLinks(t *testing.T) {
+	base := t.TempDir()
+	m := testManifest()
+	dir := filepath.Join(base, m.ID)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(dir, "keep")
+	if err := os.WriteFile(victim, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(m.ID, filepath.Join(base, "other.app")); err != nil {
+		t.Skipf("symlink not available: %v", err)
+	}
+	if err := os.Symlink(".", filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	m.RemoveOnUninstall = []string{"alias/keep"}
+	if err := removeAppData(base, m); err == nil {
+		t.Fatal("followed an intermediate link")
+	}
+	m.ID = "other.app"
+	m.RemoveOnUninstall = []string{"keep"}
+	if err := removeAppData(base, m); err == nil {
+		t.Fatal("followed the app directory link")
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidUninstallDataPaths(t *testing.T) {
+	m := testManifest()
+	for _, name := range []string{".", "..", "../sibling", "/other", "a/../b", "C:/data", `a\b`, "a:b", "*", "a./b", "a /b"} {
+		m.RemoveOnUninstall = []string{name}
+		if err := m.Validate(); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	m.ID = ".."
+	m.RemoveOnUninstall = []string{"keep"}
+	if err := m.Validate(); err == nil {
+		t.Error("accepted unsafe application ID")
+	}
+}
+
 func testArchive(t *testing.T, names []string) (*zip.Reader, []byte) {
 	t.Helper()
 	var data bytes.Buffer

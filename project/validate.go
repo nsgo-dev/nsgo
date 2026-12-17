@@ -679,10 +679,24 @@ func (c *Config) validateURLSchemes() error {
 	return nil
 }
 
-func (c *Config) validateBeforeUninstall() error {
+func (c *Config) validateWindowsUninstall() error {
 	for i, arg := range c.Windows.BeforeUninstall {
 		if strings.TrimSpace(arg) == "" || strings.ContainsRune(arg, 0) {
 			return fmt.Errorf("windows.before_uninstall entry %d is blank; list the arguments the uninstaller runs the app with, such as [--restore]", i+1)
+		}
+	}
+	for i, name := range c.Windows.RemoveOnUninstall {
+		if !fs.ValidPath(name) || strings.ContainsAny(name, "\\:*?\"<>|\x00\r\n") {
+			return fmt.Errorf("windows.remove_on_uninstall entry %d must be a relative path under the app's data directory, such as cache/pages", i+1)
+		}
+		for part := range strings.SplitSeq(name, "/") {
+			stem, _, _ := strings.Cut(part, ".")
+			stem = strings.ToUpper(strings.TrimRight(stem, " "))
+			device := slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}, stem)
+			port := len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '1' && stem[3] <= '9'
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || device || port {
+				return fmt.Errorf("windows.remove_on_uninstall entry %d contains an invalid Windows name %q", i+1, part)
+			}
 		}
 	}
 	return nil

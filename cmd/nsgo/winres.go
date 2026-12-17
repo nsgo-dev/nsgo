@@ -44,9 +44,19 @@ type windowsVersionTable struct {
 	Name     string
 }
 
-// windowsResource writes a COFF object with a .rsrc section holding an icon group of PNG images, when there are images, and the version resource, when there is one, which go build links into a Windows executable. Both share the one object, as the linker takes .rsrc from one object alone.
+// App and dev builds opt in before any window is created. The installer has a separate asInvoker manifest.
+const windowsAppManifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+</windowsSettings></application>
+</assembly>`
+
+// windowsResource writes the manifest, icon and version in one COFF object, as the linker takes .rsrc from one object alone.
 func windowsResource(goarch string, images [][]byte, sizes []int, version *windowsVersion) ([]byte, error) {
-	return windowsResourceWithManifest(goarch, images, sizes, version, "", nil)
+	return windowsResourceWithManifest(goarch, images, sizes, version, windowsAppManifest, nil)
 }
 
 // windowsIconEntry preserves an ICO's dimensions, palette and bit depth. App PNG icons use the default 32-bit entries; installer ICOs may still hold DIBs.
@@ -68,7 +78,7 @@ func windowsResourceWithManifest(goarch string, images [][]byte, sizes []int, ve
 		return nil, fmt.Errorf("no Windows resources for %s", goarch)
 	}
 	if len(images) == 0 && version == nil && manifest == "" {
-		return nil, errors.New("a Windows resource object needs an icon or a version")
+		return nil, errors.New("a Windows resource object needs an icon, a version or a manifest")
 	}
 
 	// The resource tree has three levels: type, ID and language, each sorted by number, as the loader searches them. Every directory comes first, then the data entries, then the data.

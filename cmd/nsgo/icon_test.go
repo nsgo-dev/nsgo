@@ -314,9 +314,9 @@ func TestIconResource(t *testing.T) {
 		if sec == nil {
 			t.Fatalf("%s: no .rsrc section", arch)
 		}
-		// Two icons and the group, each with a data entry to relocate.
-		if len(sec.Relocs) != 3 {
-			t.Errorf("%s: %d relocations, want 3", arch, len(sec.Relocs))
+		// Two icons, their group and the manifest each have a data entry to relocate.
+		if len(sec.Relocs) != 4 {
+			t.Errorf("%s: %d relocations, want 4", arch, len(sec.Relocs))
 		}
 		data, err := sec.Data()
 		if err != nil {

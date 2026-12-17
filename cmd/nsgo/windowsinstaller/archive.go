@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -160,6 +161,61 @@ func Extract(destination string, m Manifest, archive *zip.Reader, progress func(
 		}
 	}
 	return nil
+}
+
+// removeAppData removes only the entries the registered installation opted into. Upgrades and stale uninstallers never call it.
+func removeAppData(appData string, m Manifest) error {
+	if len(m.RemoveOnUninstall) == 0 {
+		return nil
+	}
+	if !filepath.IsAbs(appData) {
+		return fmt.Errorf("missing or relative APPDATA")
+	}
+	root, err := os.OpenRoot(appData)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range m.RemoveOnUninstall {
+		if err := removeDataPath(root, m.ID+"/"+name); err != nil {
+			return fmt.Errorf("removing app data %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// Open each parent as a new root. A link must never redirect a deletion into a sibling app or another part of the same app's data.
+func removeDataPath(root *os.Root, name string) error {
+	dir, rest, nested := strings.Cut(name, "/")
+	if !nested {
+		return root.RemoveAll(dir)
+	}
+	info, err := root.Lstat(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%q is not a data directory", dir)
+	}
+	child, err := root.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer child.Close()
+	opened, err := child.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return fmt.Errorf("data directory %q changed during uninstall", dir)
+	}
+	return removeDataPath(child, rest)
 }
 
 // RemoveDroppedFiles removes files recorded in previous that current does not list, and any directories left empty by them, never recursively and never touching unlisted files.
