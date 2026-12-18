@@ -14,11 +14,17 @@ import (
 // storeAssetPacks stages the checked bytes in a private directory before
 // the Android signer or Apple's packager can open them by path.
 func (p *project) storeAssetPacks(stageDir string) ([]apk.AssetPack, error) {
+	return p.copyAssetPacks(func(pack string) string { return filepath.Join(stageDir, pack) })
+}
+
+// copyAssetPacks copies each pack's checked files below the directory dir names for the pack.
+func (p *project) copyAssetPacks(dir func(pack string) string) ([]apk.AssetPack, error) {
 	var packs []apk.AssetPack
 	for _, cfg := range p.Mobile.AssetPacks {
 		pack := apk.AssetPack{Name: cfg.Name, Delivery: cfg.Delivery}
+		root := dir(pack.Name)
 		err := p.walkResourceDir(cfg.Dir, false, nil, func(rel, name string, file *os.File, info fs.FileInfo, allowed bool) error {
-			out := filepath.Join(stageDir, pack.Name, filepath.FromSlash(rel))
+			out := filepath.Join(root, filepath.FromSlash(rel))
 			if err := copyPackResource(out, name, file, resourceMode(info), allowed); err != nil {
 				return err
 			}
@@ -95,4 +101,35 @@ func (p *project) inAssetPack(path string) bool {
 		}
 	}
 	return false
+}
+
+// gradleAssetPacks is the directory beside an embedded app's AAR that holds a Gradle asset-pack module for each of its packs.
+const gradleAssetPacks = "asset-packs"
+
+// writeGradleAssetPacks writes dir/asset-packs/<pack>, a Gradle asset-pack module of each pack, for a host app's build to list in its assetPacks, as the AAR cannot carry them. The files sit where the App Bundle puts them (apk.AssetPack), so the runtime reads them alike.
+func (p *project) writeGradleAssetPacks(dir string) error {
+	root := filepath.Join(dir, gradleAssetPacks)
+	if err := os.RemoveAll(root); err != nil {
+		return err
+	}
+	if len(p.Mobile.AssetPacks) == 0 {
+		return nil
+	}
+	assets := func(pack string) string {
+		return filepath.Join(root, pack, "src", "main", "assets", "nsgo_asset_packs", pack)
+	}
+	packs, err := p.copyAssetPacks(assets)
+	if err != nil {
+		return err
+	}
+	for _, pack := range packs {
+		if err := os.WriteFile(filepath.Join(assets(pack.Name), "_nsgo_pack"), []byte(pack.Delivery), 0o644); err != nil {
+			return err
+		}
+		gradle := fmt.Sprintf("plugins {\n    id 'com.android.asset-pack'\n}\n\nassetPack {\n    packName = %q\n    dynamicDelivery {\n        deliveryType = %q\n    }\n}\n", pack.Name, pack.Delivery)
+		if err := os.WriteFile(filepath.Join(root, pack.Name, "build.gradle"), []byte(gradle), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

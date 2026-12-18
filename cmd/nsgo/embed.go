@@ -587,7 +587,8 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
 // buildAndroidAAR writes <dir>/<name>.aar for a host app's Gradle build:
 // the Java runtime's classes as a jar, the app's executable for goarch as
 // libnsgo.so, its resources as assets, and its widgets' receivers,
-// provider classes and res/ sources.
+// provider classes and res/ sources; its asset packs go beside it as
+// Gradle modules (writeGradleAssetPacks).
 func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error {
 	tmp, err := os.MkdirTemp("", "nsgo-aar-")
 	if err != nil {
@@ -612,7 +613,10 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 		return err
 	}
 	defer f.Close()
-	return writeAndroidAAR(f, p, androidruntime.ClassesJar, libraries, abi, app, ghostty)
+	if err := writeAndroidAAR(f, p, androidruntime.ClassesJar, libraries, abi, app, ghostty); err != nil {
+		return err
+	}
+	return p.writeGradleAssetPacks(dir)
 }
 
 // writeAndroidAAR writes the AAR of buildAndroidAAR with runtimeJar as the Java runtime's classes, the app's executable app for abi and the Ghostty library, if any.

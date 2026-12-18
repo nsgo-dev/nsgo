@@ -1484,6 +1484,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                     ioPool.execute(() -> readAssetFromContext(appContext, engine, id, path));
                                     return true;
                                 }
+                                case Protocol.EXT_ASSET_PACKS:
+                                    AssetPacks.handle(appContext, message, engine::write);
+                                    return true;
                                 case Protocol.EXT_AGE_SIGNALS:
                                     AgeSignals.handle(appContext, Arrays.copyOfRange(payload, 1, payload.length),
                                             report -> engine.write(Protocol.AGE_SIGNALS_REPLY, report));
@@ -2185,6 +2188,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
+            case Protocol.EXT_ASSET_PACKS:
+                AssetPacks.handle(getContext(), message, this::write);
+                break;
             case Protocol.EXT_VIDEO_FRAME:
                 // The request follows the kind byte.
                 VideoFrame.handle(Arrays.copyOfRange(payload, 1, payload.length), reply -> write(Protocol.VIDEO_FRAME_REPLY, reply));

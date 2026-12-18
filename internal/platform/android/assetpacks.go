@@ -43,8 +43,33 @@ func androidAssetPackReady(ctx context.Context, name string) (bool, error) {
 	return true, f.Close()
 }
 
-// Installed split APKs sit beside base.apk in the package directory.
+// openAndroidAssetPackFile opens a file of an install-time pack, from the split APKs installed beside base.apk, or of a fast-follow pack Play downloaded (playPacks).
 func openAndroidAssetPackFile(name, path string) (io.ReadCloser, error) {
+	f, err := openSplitAssetPackFile(name, path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return f, err
+	}
+	return playPacks.open(name, path)
+}
+
+// watchAssetPacks asks a runtime that negotiated featAssetPacks to report the packs Play downloaded, and lets packs not yet ready ask it to fetch them.
+func (s *surface) watchAssetPacks() {
+	if s.protocolFeatures.Load()&featAssetPacks == 0 {
+		return
+	}
+	if s.sendExtended(extAssetPacks, func(w *writer) { w.byte(assetPacksWatch) }) != nil {
+		return
+	}
+	playPacks.connect(func(name string) {
+		_ = s.sendExtended(extAssetPacks, func(w *writer) {
+			w.byte(assetPacksFetch)
+			w.str(name)
+		})
+	})
+}
+
+// Installed split APKs sit beside base.apk in the package directory.
+func openSplitAssetPackFile(name, path string) (io.ReadCloser, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err

@@ -126,3 +126,47 @@ func TestMobileAssetPackCopiesLargeFilesIntact(t *testing.T) {
 		t.Fatalf("staged file differs from source (%d of %d bytes): %v", len(staged), len(data), err)
 	}
 }
+
+// TestGradleAssetPacks writes an embedded app's packs as Gradle asset-pack modules, with the files where the App Bundle puts them, and drops modules of packs since removed.
+func TestGradleAssetPacks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "large", "voices", "en"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"nsgo.yaml":                 "name: Test\nmobile:\n  asset_packs:\n  - {name: voices, dir: large/voices, delivery: fast-follow}\n",
+		"large/voices/en/hello.ogg": "ogg",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	stale := filepath.Join(out, gradleAssetPacks, "levels", "build.gradle")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.writeGradleAssetPacks(out); err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(out, gradleAssetPacks, "voices")
+	for name, want := range map[string]string{
+		"src/main/assets/nsgo_asset_packs/voices/en/hello.ogg": "ogg",
+		"src/main/assets/nsgo_asset_packs/voices/_nsgo_pack":   "fast-follow",
+		"build.gradle": "plugins {\n    id 'com.android.asset-pack'\n}\n\nassetPack {\n    packName = \"voices\"\n    dynamicDelivery {\n        deliveryType = \"fast-follow\"\n    }\n}\n",
+	} {
+		if data, err := os.ReadFile(filepath.Join(module, filepath.FromSlash(name))); err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v; want %q", name, data, err, want)
+		}
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("a removed pack's module stayed: %v", err)
+	}
+}

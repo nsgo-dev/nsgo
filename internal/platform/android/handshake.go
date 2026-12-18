@@ -39,6 +39,8 @@ const (
 	featInsertText uint64 = 1 << 10
 	// featEditCommand marks a runtime that reads ITEM_EDIT_COMMAND in mount batches and gives the context menus of inputs that ask for them to the app (InputField.editCommand).
 	featEditCommand uint64 = 1 << 11
+	// featAssetPacks marks a runtime that reads extAssetPacks and reports the packs Play's Asset Delivery SDK downloaded in msgAssetPacks.
+	featAssetPacks uint64 = 1 << 12
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -51,7 +53,8 @@ const (
 		featAppShortcuts |
 		featVideoFrames |
 		featInsertText |
-		featEditCommand
+		featEditCommand |
+		featAssetPacks
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -178,8 +181,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text or edit-command extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command or asset-pack extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated
