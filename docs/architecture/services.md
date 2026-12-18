@@ -410,7 +410,7 @@ cx.Effect(func() {
 })
 ```
 
-Actions show as buttons where `Env.CanNotificationActions` says so: Apple's notification categories, Android's notification actions with `RemoteInput`, Windows toasts' `<actions>` and `<input>`, the freedesktop server's `actions` with KDE Plasma's `inline-reply`, and Chromium's worker notifications, which have no reply field. Choosing one reaches `OnNotificationAction` without bringing the app to the front.
+Actions show as buttons where `Env.CanNotificationActions` says so: Apple's notification categories, Android's notification actions with `RemoteInput`, Windows toasts' `<actions>` and `<input>`, the freedesktop server's `actions` with KDE Plasma's `inline-reply`, and Chromium's worker notifications, which have no reply field. Choosing one reaches `OnNotificationAction` without bringing the app to the front. `internal/testhost/testdata/notificationactions` checks them on devices: a signed-in Windows 11 session accepted the buttons and a reply with the app in front, behind another window and after it ended, which the choice started anew (2026-12-18); the other platforms are open in [#4924](https://github.com/nsgo-dev/nsgo/issues/4924).
 
 `nsgotest` keeps the notifications shown, the badge and the permission (`NotificationPermission`, `NotificationAnswer`), and `PressNotification` presses one. Where its environment says `ScheduledNotifications`, `PendingNotifications` keeps the scheduled ones, each `At` its next time, which `Advance` and `FastForward` show as the clock's wall time reaches it.
 
