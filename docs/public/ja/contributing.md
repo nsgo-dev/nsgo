@@ -67,7 +67,7 @@ NSGo には 3 つのチャンネルがあります。
 
 メンテナは 3 段階でリリースします。
 
-1. `chore/release-X.Y.Z` ブランチで `go run ./tools/changelog release X.Y.Z` を実行します。変更履歴にバージョンを付け、Android ランタイムの Java が変わっていれば [Android ランタイムのワークフロー](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)で `classes.dex` と `classes.jar` をビルドし直します。
+1. `chore/release-X.Y.Z` ブランチで `go run ./tools/changelog release X.Y.Z` を実行します。変更履歴にバージョンを付け、Android ランタイムの Java が変わっていれば [Android ランタイムのワークフロー](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)で `classes.dex` と `classes.jar` をビルドし直します。最後に、今回のリリースの修正のうち前回のリリース以降に書かれたコードを直したものの数と、新たに開かれた `regression` issue の数を表示します。`go run ./tools/changelog metrics vA vB` で任意の 2 つのタグについて再計算できます。
 2. そのプルリクエストをマージします。
 3. `gh workflow run release.yml -f version=X.Y.Z` を実行します。すべてのチェックが通ってから `main` にタグを付け、[Releases](https://github.com/nsgo-dev/nsgo/releases) にノートを公開します。
 

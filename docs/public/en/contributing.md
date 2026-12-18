@@ -67,7 +67,7 @@ Releases are cut on demand. To ask for one for a library, link the work and name
 
 A maintainer releases in three steps:
 
-1. On a `chore/release-X.Y.Z` branch, run `go run ./tools/changelog release X.Y.Z`. It versions the changelog and, if the Android runtime's Java changed, rebuilds `classes.dex` and `classes.jar` through the [Android runtime workflow](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. On a `chore/release-X.Y.Z` branch, run `go run ./tools/changelog release X.Y.Z`. It versions the changelog and, if the Android runtime's Java changed, rebuilds `classes.dex` and `classes.jar` through the [Android runtime workflow](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). It ends by printing how many of the release's fixes repaired code written since the previous release, and how many `regression` issues were opened; `go run ./tools/changelog metrics vA vB` reruns them for any two tags.
 2. Merge that pull request.
 3. Run `gh workflow run release.yml -f version=X.Y.Z`. It tags `main` only once every check passes, and publishes the notes on [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

@@ -67,7 +67,7 @@ NSGo 有三个发布渠道：
 
 维护者分三步发布：
 
-1. 在 `chore/release-X.Y.Z` 分支上运行 `go run ./tools/changelog release X.Y.Z`。它为更新日志标上版本；如果 Android 运行时的 Java 有变化，还会通过 [Android 运行时工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)重新构建 `classes.dex` 和 `classes.jar`。
+1. 在 `chore/release-X.Y.Z` 分支上运行 `go run ./tools/changelog release X.Y.Z`。它为更新日志标上版本；如果 Android 运行时的 Java 有变化，还会通过 [Android 运行时工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)重新构建 `classes.dex` 和 `classes.jar`。最后它会打印本次发布中有多少修复改的是上次发布以来写下的代码，以及新开了多少 `regression` issue；`go run ./tools/changelog metrics vA vB` 可对任意两个标签重新计算。
 2. 合并这个拉取请求。
 3. 运行 `gh workflow run release.yml -f version=X.Y.Z`。它只在所有检查通过后才给 `main` 打标签，并在 [Releases](https://github.com/nsgo-dev/nsgo/releases) 上发布更新说明。
 

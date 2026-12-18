@@ -67,7 +67,7 @@ Rilis dibuat sesuai permintaan. Untuk meminta rilis bagi sebuah pustaka, tautkan
 
 Maintainer merilis dalam tiga langkah:
 
-1. Di branch `chore/release-X.Y.Z`, jalankan `go run ./tools/changelog release X.Y.Z`. Ia memberi versi pada changelog dan, bila Java runtime Android berubah, mem-build ulang `classes.dex` dan `classes.jar` lewat [workflow runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. Di branch `chore/release-X.Y.Z`, jalankan `go run ./tools/changelog release X.Y.Z`. Ia memberi versi pada changelog dan, bila Java runtime Android berubah, mem-build ulang `classes.dex` dan `classes.jar` lewat [workflow runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). Terakhir, perintah ini mencetak berapa banyak perbaikan dalam rilis yang memperbaiki kode yang ditulis sejak rilis sebelumnya, dan berapa banyak issue `regression` yang dibuka; `go run ./tools/changelog metrics vA vB` menghitungnya ulang untuk dua tag mana pun.
 2. Gabungkan pull request itu.
 3. Jalankan `gh workflow run release.yml -f version=X.Y.Z`. Ia hanya memberi tag pada `main` setelah setiap pemeriksaan lolos, dan menerbitkan catatannya di [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

@@ -67,7 +67,7 @@ Les versions sont publiées à la demande. Pour en demander une pour une bibliot
 
 Un mainteneur publie en trois étapes :
 
-1. Sur une branche `chore/release-X.Y.Z`, lancez `go run ./tools/changelog release X.Y.Z`. Il versionne le changelog et, si le Java du runtime Android a changé, recompile `classes.dex` et `classes.jar` via le [workflow du runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. Sur une branche `chore/release-X.Y.Z`, lancez `go run ./tools/changelog release X.Y.Z`. Il versionne le changelog et, si le Java du runtime Android a changé, recompile `classes.dex` et `classes.jar` via le [workflow du runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). Il affiche enfin combien de correctifs de la version réparent du code écrit depuis la version précédente, et combien de tickets `regression` ont été ouverts ; `go run ./tools/changelog metrics vA vB` les recalcule pour deux tags quelconques.
 2. Fusionnez cette pull request.
 3. Lancez `gh workflow run release.yml -f version=X.Y.Z`. Il n'étiquette `main` qu'une fois toutes les vérifications passées, et publie les notes sur [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

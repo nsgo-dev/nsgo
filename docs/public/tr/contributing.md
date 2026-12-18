@@ -67,7 +67,7 @@ Sürümler isteğe bağlı çıkarılır. Bir kitaplık için istemek üzere iş
 
 Bir bakımcı üç adımda yayınlar:
 
-1. Bir `chore/release-X.Y.Z` dalında `go run ./tools/changelog release X.Y.Z` çalıştırın. Değişiklik günlüğüne sürüm verir ve Android çalışma zamanının Java'sı değiştiyse `classes.dex` ve `classes.jar`'ı [Android çalışma zamanı iş akışıyla](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml) yeniden derler.
+1. Bir `chore/release-X.Y.Z` dalında `go run ./tools/changelog release X.Y.Z` çalıştırın. Değişiklik günlüğüne sürüm verir ve Android çalışma zamanının Java'sı değiştiyse `classes.dex` ve `classes.jar`'ı [Android çalışma zamanı iş akışıyla](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml) yeniden derler. Son olarak sürümdeki düzeltmelerin kaçının önceki sürümden beri yazılan kodu onardığını ve kaç `regression` issue'sunun açıldığını yazdırır; `go run ./tools/changelog metrics vA vB` bunu herhangi iki etiket için yeniden hesaplar.
 2. O pull request'i birleştirin.
 3. `gh workflow run release.yml -f version=X.Y.Z` çalıştırın. `main`'i yalnızca her denetim geçtiğinde etiketler ve notları [Releases](https://github.com/nsgo-dev/nsgo/releases) üzerinde yayınlar.
 

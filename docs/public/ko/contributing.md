@@ -67,7 +67,7 @@ NSGo에는 채널이 셋 있습니다.
 
 메인테이너는 세 단계로 릴리스합니다.
 
-1. `chore/release-X.Y.Z` 브랜치에서 `go run ./tools/changelog release X.Y.Z`를 실행합니다. 변경 기록에 버전을 붙이고, Android 런타임의 Java가 바뀌었으면 [Android 런타임 워크플로](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)로 `classes.dex`와 `classes.jar`를 다시 빌드합니다.
+1. `chore/release-X.Y.Z` 브랜치에서 `go run ./tools/changelog release X.Y.Z`를 실행합니다. 변경 기록에 버전을 붙이고, Android 런타임의 Java가 바뀌었으면 [Android 런타임 워크플로](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)로 `classes.dex`와 `classes.jar`를 다시 빌드합니다. 마지막으로 이번 릴리스의 수정 중 이전 릴리스 이후에 작성된 코드를 고친 수와 새로 열린 `regression` 이슈 수를 출력합니다. `go run ./tools/changelog metrics vA vB`로 임의의 두 태그에 대해 다시 계산할 수 있습니다.
 2. 그 풀 리퀘스트를 병합합니다.
 3. `gh workflow run release.yml -f version=X.Y.Z`를 실행합니다. 모든 검사가 통과해야 `main`에 태그하고 [Releases](https://github.com/nsgo-dev/nsgo/releases)에 노트를 게시합니다.
 

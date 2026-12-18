@@ -128,7 +128,7 @@ nsgo
     ├── toolplugin                       The contract between the nsgo tool and its plugins
     ├── targets                          Build target names and group expansion
     ├── cmd/nsgo                         The nsgo tool
-    ├── tools/changelog                  Folds changelog.d into CHANGELOG.md for a release
+    ├── tools/changelog                  Folds changelog.d into CHANGELOG.md for a release and measures its fixes
     ├── tools/lucidegen                  Generates icons/lucide
     └── tools/libghostty                 Builds libghostty-vt and its themes
 ```

@@ -42,6 +42,12 @@ body:
     validations:
       required: true
   - type: input
+    id: introduced
+    attributes:
+      label: Introduced in / 引入版本
+      description: If it worked before, the first version or pull request where it broke; triagers then add the `regression` label. / 若以前正常，填写最早出问题的版本或 PR；维护者据此添加 `regression` 标签。
+      placeholder: v0.6.0 worked, v0.7.0 broke (#1234)
+  - type: input
     id: host
     attributes:
       label: Development machine / 开发环境

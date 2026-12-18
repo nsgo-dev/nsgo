@@ -2,8 +2,9 @@
 //
 //	go run ./tools/changelog check
 //	go run ./tools/changelog release [-date YYYY-MM-DD] [-no-runtime] X.Y.Z
+//	go run ./tools/changelog metrics [BASE [TIP]]
 //
-// check validates the fragments; release rewrites CHANGELOG.md with a flat `## [X.Y.Z] - YYYY-MM-DD` section under `# Changelog` (replacing any previous release section) and deletes them, once every release nsgo names for a command (commandReleases in cmd/nsgo/delegate.go) is a tag or this release, and after replacing a stale Android runtime with one the android-runtime.yml workflow builds on main (runtime.go), unless -no-runtime.
+// check validates the fragments; release rewrites CHANGELOG.md with a flat `## [X.Y.Z] - YYYY-MM-DD` section under `# Changelog` (replacing any previous release section) and deletes them, once every release nsgo names for a command (commandReleases in cmd/nsgo/delegate.go) is a tag or this release, and after replacing a stale Android runtime with one the android-runtime.yml workflow builds on main (runtime.go), unless -no-runtime, then prints the metrics of the fixes since the previous release; metrics prints them for BASE..TIP, the previous release before TIP and HEAD by default (metrics.go).
 package main
 
 import (
@@ -63,7 +64,7 @@ func main() {
 }
 
 func usage() error {
-	return errors.New("usage: changelog check | release [-date YYYY-MM-DD] [-no-runtime] X.Y.Z")
+	return errors.New("usage: changelog check | release [-date YYYY-MM-DD] [-no-runtime] X.Y.Z | metrics [BASE [TIP]]")
 }
 
 func run(root string, args []string, now time.Time) error {
@@ -96,6 +97,24 @@ func run(root string, args []string, now time.Time) error {
 			rt = newRebuild()
 		}
 		return release(root, fs.Arg(0), *date, rt)
+	case "metrics":
+		if len(rest) > 2 {
+			return usage()
+		}
+		tip := "HEAD"
+		if len(rest) == 2 {
+			tip = rest[1]
+		}
+		var base string
+		if len(rest) > 0 {
+			base = rest[0]
+		} else {
+			var err error
+			if base, err = previousRelease(root, tip); err != nil {
+				return err
+			}
+		}
+		return metrics(root, base, tip, os.Stdout)
 	}
 	return usage()
 }
@@ -349,6 +368,14 @@ func release(root, version, date string, rt *rebuild) error {
 		return err
 	}
 	fmt.Printf("collected %d fragments and wrote the %s section of %s; edit for clarity, write highlights and migration notes if needed, then merge and run release.yml with %s\n", len(frags), version, changelogFile, version)
+	// The metrics inform the release's notes but never stop it.
+	base, err := previousRelease(root, "HEAD")
+	if err == nil {
+		err = metrics(root, base, "HEAD", os.Stdout)
+	}
+	if err != nil {
+		fmt.Printf("release metrics skipped: %v\n", err)
+	}
 	return nil
 }
 

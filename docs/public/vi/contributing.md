@@ -67,7 +67,7 @@ Bản phát hành được tạo theo yêu cầu. Để xin một bản cho thư
 
 Người bảo trì phát hành theo ba bước:
 
-1. Trên nhánh `chore/release-X.Y.Z`, chạy `go run ./tools/changelog release X.Y.Z`. Nó gắn phiên bản cho changelog và, nếu Java của runtime Android thay đổi, build lại `classes.dex` và `classes.jar` qua [workflow runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. Trên nhánh `chore/release-X.Y.Z`, chạy `go run ./tools/changelog release X.Y.Z`. Nó gắn phiên bản cho changelog và, nếu Java của runtime Android thay đổi, build lại `classes.dex` và `classes.jar` qua [workflow runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). Cuối cùng, lệnh in ra số bản sửa lỗi của bản phát hành đã sửa mã viết từ bản phát hành trước, và số issue `regression` đã mở; `go run ./tools/changelog metrics vA vB` tính lại cho hai tag bất kỳ.
 2. Merge pull request đó.
 3. Chạy `gh workflow run release.yml -f version=X.Y.Z`. Nó chỉ gắn tag cho `main` khi mọi kiểm tra đều qua, và đăng ghi chú lên [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

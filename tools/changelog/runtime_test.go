@@ -81,6 +81,8 @@ func buildRuntimeTemplate() (string, error) {
 }
 
 func TestMain(m *testing.M) {
+	// No test reaches GitHub: the regressions a release reports are counted by a fake (metrics_test.go).
+	regressionsOpened = func(time.Time, time.Time) (int, error) { return 0, errors.New("not counted in tests") }
 	code := m.Run()
 	if runtimeTemplateDir != "" {
 		os.RemoveAll(runtimeTemplateDir)

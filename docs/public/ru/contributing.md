@@ -67,7 +67,7 @@ NSGo выходит по трём каналам:
 
 Сопровождающий выпускает в три шага:
 
-1. В ветке `chore/release-X.Y.Z` запустите `go run ./tools/changelog release X.Y.Z`. Он проставляет версию в changelog и, если менялся Java-код Android-рантайма, пересобирает `classes.dex` и `classes.jar` через [workflow Android-рантайма](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. В ветке `chore/release-X.Y.Z` запустите `go run ./tools/changelog release X.Y.Z`. Он проставляет версию в changelog и, если менялся Java-код Android-рантайма, пересобирает `classes.dex` и `classes.jar` через [workflow Android-рантайма](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). В конце она выводит, сколько исправлений релиза чинили код, написанный после предыдущего релиза, и сколько открыто issue с меткой `regression`; `go run ./tools/changelog metrics vA vB` пересчитывает это для любых двух тегов.
 2. Слейте этот pull request.
 3. Запустите `gh workflow run release.yml -f version=X.Y.Z`. Он ставит тег на `main` только после прохождения всех проверок и публикует примечания на странице [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

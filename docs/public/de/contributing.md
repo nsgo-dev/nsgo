@@ -67,7 +67,7 @@ Releases werden nach Bedarf erstellt. Um eines für eine Bibliothek anzufragen, 
 
 Ein Maintainer veröffentlicht in drei Schritten:
 
-1. Auf einem Branch `chore/release-X.Y.Z` führe `go run ./tools/changelog release X.Y.Z` aus. Es versioniert das Changelog und baut, wenn sich das Java der Android-Laufzeit geändert hat, `classes.dex` und `classes.jar` über den [Workflow der Android-Laufzeit](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml) neu.
+1. Auf einem Branch `chore/release-X.Y.Z` führe `go run ./tools/changelog release X.Y.Z` aus. Es versioniert das Changelog und baut, wenn sich das Java der Android-Laufzeit geändert hat, `classes.dex` und `classes.jar` über den [Workflow der Android-Laufzeit](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml) neu. Zum Schluss gibt es aus, wie viele Fixes des Releases Code reparierten, der seit dem vorherigen Release geschrieben wurde, und wie viele `regression`-Issues eröffnet wurden; `go run ./tools/changelog metrics vA vB` berechnet das für zwei beliebige Tags neu.
 2. Führe diesen Pull Request zusammen.
 3. Führe `gh workflow run release.yml -f version=X.Y.Z` aus. Es taggt `main` erst, wenn jede Prüfung besteht, und veröffentlicht die Hinweise unter [Releases](https://github.com/nsgo-dev/nsgo/releases).
 

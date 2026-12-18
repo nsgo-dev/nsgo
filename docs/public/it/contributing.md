@@ -67,7 +67,7 @@ Le release si fanno su richiesta. Per chiederne una per una libreria, collega il
 
 Un manutentore pubblica in tre passi:
 
-1. Su un branch `chore/release-X.Y.Z`, esegui `go run ./tools/changelog release X.Y.Z`. Versiona il changelog e, se il Java del runtime Android è cambiato, ricompila `classes.dex` e `classes.jar` tramite il [workflow del runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+1. Su un branch `chore/release-X.Y.Z`, esegui `go run ./tools/changelog release X.Y.Z`. Versiona il changelog e, se il Java del runtime Android è cambiato, ricompila `classes.dex` e `classes.jar` tramite il [workflow del runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml). Alla fine mostra quante correzioni della release hanno riparato codice scritto dopo la release precedente e quante issue `regression` sono state aperte; `go run ./tools/changelog metrics vA vB` le ricalcola per due tag qualsiasi.
 2. Unisci quella pull request.
 3. Esegui `gh workflow run release.yml -f version=X.Y.Z`. Mette il tag su `main` solo quando ogni verifica passa, e pubblica le note su [Releases](https://github.com/nsgo-dev/nsgo/releases).
 
