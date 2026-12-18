@@ -194,16 +194,13 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 				return true
 			}
 			from, to := driver.UTF16Offset(v.value, min(v.selection.Start, v.selection.End)), driver.UTF16Offset(v.value, max(v.selection.Start, v.selection.End))
-			t.clipboard.Take(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: v.value[from:to]})
-			// The user's copy, which an expiry of the app's leaves.
-			t.clipboard.Written = 0
+			t.copyText(v.value[from:to])
 			if name == "x" {
 				t.replace(v, "")
 			}
 			return true
 		case "v":
-			ev, _, _ := t.clipboard.Take(&driver.MountItem{Kind: driver.ItemReadClipboard})
-			t.pasteText(v, ev.Text)
+			t.pasteFromClipboard(v)
 			return true
 		}
 	}

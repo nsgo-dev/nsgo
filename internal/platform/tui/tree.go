@@ -103,6 +103,9 @@ type tree struct {
 	quit                    func()
 	title                   func(string)
 	clipboard               driver.MemoryClipboard
+	system                  systemClipboard
+	clipboardWaits          []func()
+	clipboardRound          int
 }
 
 func newTree(send func(driver.Event)) *tree {
@@ -211,9 +214,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 		case driver.ItemDismissKeyboard:
 			t.setFocus(nil)
 		case driver.ItemSetClipboard, driver.ItemClearClipboard, driver.ItemReadClipboard, driver.ItemSetClipboardImage:
-			if ev, answer, _ := t.clipboard.Take(&it); answer {
-				t.emit(ev)
-			}
+			t.takeClipboard(&it)
 		case driver.ItemNotificationPermission, driver.ItemShowNotification:
 			t.emit(driver.NoNotification(&it))
 		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:

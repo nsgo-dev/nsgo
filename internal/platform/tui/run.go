@@ -143,11 +143,37 @@ func Run(app engine.App, o Options) error {
 func runScreen(screen tcell.Screen, app engine.App, title string, opts engine.Options, signals <-chan os.Signal) error {
 	defer screen.Fini()
 	w := newSurface(screen)
+	w.bridgeClipboard()
 	screen.SetTitle(safeText(title))
 	w.start(app, opts)
 	defer w.tree.close()
 	defer w.engine.Close()
 	return w.loop(signals)
+}
+
+// bridgeClipboard joins the app's clipboard to the user's terminal's, so
+// copies reach other apps and reads see theirs where the terminal answers.
+// Tests keep the process's copy alone, as other hosts' tests do.
+func (w *surface) bridgeClipboard() {
+	screen := w.screen
+	w.tree.system = systemClipboard{
+		write: func(text string) { screen.SetClipboard([]byte(text)) },
+		read: func() bool {
+			if !screen.HasClipboard() {
+				return false
+			}
+			screen.GetClipboard()
+			round := w.tree.clipboardRound
+			time.AfterFunc(clipboardWait, func() {
+				w.post(func() {
+					if w.tree.clipboardRound == round {
+						w.tree.clipboardAnswer("", false)
+					}
+				})
+			})
+			return true
+		},
+	}
 }
 
 func (w *surface) stop() {
@@ -423,6 +449,8 @@ func (w *surface) event(ev tcell.Event) error {
 			w.screen.EnablePaste()
 			w.screen.EnableFocus()
 		}
+	case *tcell.EventClipboard:
+		w.tree.clipboardAnswer(string(ev.Data()), true)
 	case *tcell.EventPaste:
 		w.pasting = ev.Start()
 		if ev.End() {
