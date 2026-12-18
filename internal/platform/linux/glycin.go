@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,7 +42,8 @@ var (
 	glyLoaderNewForBytes            func(bytes uintptr) uintptr
 	glyLoaderSetAcceptedFormats     func(loader uintptr, formats uint32)
 	glyLoaderLoad                   func(loader uintptr, err *uintptr) uintptr
-	glyLoaderGetMimeTypes           func() uintptr
+	glyLoaderGetMimeTypesAsync      func(cancellable, callback, data uintptr)
+	glyLoaderGetMimeTypesFinish     func(res uintptr, err *uintptr) uintptr
 	glyImageGetWidth                func(image uintptr) uint32
 	glyImageGetHeight               func(image uintptr) uint32
 	glyImageGetSpecificFrame        func(image, request uintptr, err *uintptr) uintptr
@@ -69,19 +71,18 @@ var (
 	glyGErrorFree      func(err uintptr)
 	glyGObjectUnref    func(object uintptr)
 	glyGFileNewForPath func(path *byte) uintptr
-	nativeBytesOnce    sync.Once
-	glycinOnce         sync.Once
-	glycinMimes        map[string]bool
-	glycinOff          string // why glycin is not used, for NativeRuntime
-	glycinLoaded       bool   // libglycin-2 is bound
-	glycinNoMoreFrame  uint32 // the quark of GlyLoaderError
 
-	// The formats glycin reads are listed once, on GTK's thread while its
-	// loop runs (probeGlycinMimes).
-	glycinProbeMu     sync.Mutex
-	glycinProbed      atomic.Bool
-	glycinProbePosted atomic.Bool
-	glycinProbeDone   = make(chan struct{})
+	glyGMainContextNew               func() uintptr
+	glyGMainContextUnref             func(ctx uintptr)
+	glyGMainContextPushThreadDefault func(ctx uintptr)
+	glyGMainContextPopThreadDefault  func(ctx uintptr)
+	glyGMainContextIteration         func(ctx uintptr, mayBlock bool) bool
+
+	nativeBytesOnce   sync.Once
+	glycinOnce        sync.Once
+	glycinMimes       map[string]bool
+	glycinOff         string // why glycin is not used, for NativeRuntime
+	glycinNoMoreFrame uint32 // the quark of GlyLoaderError
 )
 
 const (
@@ -97,16 +98,11 @@ const (
 // glycinAvailable loads glycin once and reports whether it has loaders.
 func glycinAvailable() bool {
 	glycinOnce.Do(loadGlycin)
-	if !glycinLoaded {
-		return false
-	}
-	if !glycinProbed.Load() && !probeGlycinMimes() {
-		return false
-	}
 	return glycinMimes != nil
 }
 
-// loadGlycin binds libglycin-2, or says in glycinOff why glycin is off.
+// loadGlycin binds libglycin-2 and lists the formats its loaders read, or
+// says in glycinOff why glycin is off.
 func loadGlycin() {
 	if os.Getenv("NSGO_GLYCIN") == "0" {
 		glycinOff = "NSGO_GLYCIN=0"
@@ -127,11 +123,24 @@ func loadGlycin() {
 		glycinOff = "libgio-2.0 not found"
 		return
 	}
+	if !bindGlycin(lib, gio) {
+		glycinOff = "libglycin-2 lacks a function this backend calls"
+		return
+	}
+	mimes := listGlycinMimes()
+	if len(mimes) == 0 {
+		glycinOff = "no glycin loaders found"
+		return
+	}
+	glycinMimes = mimes
+}
+
+// bindGlycin binds the functions this backend calls, and reports whether
+// lib has them all: a glycin without one is not one this backend reads.
+func bindGlycin(lib, gio uintptr) (ok bool) {
 	defer func() {
-		// A glycin without one of the functions below is not one
-		// this backend reads.
 		if recover() != nil {
-			glycinOff = "libglycin-2 lacks a function this backend calls"
+			ok = false
 		}
 	}()
 	reg := purego.RegisterLibFunc
@@ -139,7 +148,8 @@ func loadGlycin() {
 	reg(&glyLoaderNewForBytes, lib, "gly_loader_new_for_bytes")
 	reg(&glyLoaderSetAcceptedFormats, lib, "gly_loader_set_accepted_memory_formats")
 	reg(&glyLoaderLoad, lib, "gly_loader_load")
-	reg(&glyLoaderGetMimeTypes, lib, "gly_loader_get_mime_types")
+	reg(&glyLoaderGetMimeTypesAsync, lib, "gly_loader_get_mime_types_async")
+	reg(&glyLoaderGetMimeTypesFinish, lib, "gly_loader_get_mime_types_finish")
 	reg(&glyImageGetWidth, lib, "gly_image_get_width")
 	reg(&glyImageGetHeight, lib, "gly_image_get_height")
 	reg(&glyImageGetSpecificFrame, lib, "gly_image_get_specific_frame")
@@ -155,48 +165,39 @@ func loadGlycin() {
 	reg(&glyLoaderErrorQuark, lib, "gly_loader_error_quark")
 	reg(&glyGStrfreev, glibLib, "g_strfreev")
 	reg(&glyGErrorFree, glibLib, "g_error_free")
+	reg(&glyGMainContextNew, glibLib, "g_main_context_new")
+	reg(&glyGMainContextUnref, glibLib, "g_main_context_unref")
+	reg(&glyGMainContextPushThreadDefault, glibLib, "g_main_context_push_thread_default")
+	reg(&glyGMainContextPopThreadDefault, glibLib, "g_main_context_pop_thread_default")
+	reg(&glyGMainContextIteration, glibLib, "g_main_context_iteration")
 	reg(&glyGObjectUnref, gobjectLib, "g_object_unref")
 	reg(&glyGFileNewForPath, gio, "g_file_new_for_path")
 	glycinNoMoreFrame = glyLoaderErrorQuark()
-	glycinLoaded = true
+	return true
 }
 
-// glycinProbeWait is how long a decode waits for GTK's thread to list
-// glycin's formats before it decodes without glycin this once.
-const glycinProbeWait = 5 * time.Second
-
-// probeGlycinMimes lists the formats glycin's loaders read, once, and
-// reports whether they are listed. gly_loader_get_mime_types runs a
-// future on GLib's default main context (MainContext::default().block_on),
-// which GTK's thread iterates: from another thread, GTK's thread could
-// poll that future, which glib-rs then aborts the process for ("Value
-// accessed from different thread"), or the other thread could dispatch
-// GTK's sources. So while GTK's loop runs, the list is made on its thread.
-func probeGlycinMimes() bool {
-	if gtkThreadID.Load() == 0 || onGtkThread() {
-		listGlycinMimes()
-		return true
-	}
-	if glycinProbePosted.CompareAndSwap(false, true) {
-		postLoopCall(listGlycinMimes)
-	}
-	select {
-	case <-glycinProbeDone:
-		return true
-	case <-time.After(glycinProbeWait):
-		return false
-	}
-}
-
-// listGlycinMimes fills glycinMimes, on GTK's thread or before its loop runs.
-func listGlycinMimes() {
-	glycinProbeMu.Lock()
-	defer glycinProbeMu.Unlock()
-	if glycinProbed.Load() {
-		return
+// listGlycinMimes returns the formats glycin's loaders read. It asks
+// asynchronously and waits on a main context of its own, pushed as this
+// thread's default: gly_loader_get_mime_types blocks on GLib's global
+// default main context instead, which GTK's thread iterates, so GTK's
+// thread could poll its future, which glib-rs aborts the process for
+// ("Value accessed from different thread"), and this thread could
+// dispatch GTK's sources.
+func listGlycinMimes() map[string]bool {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	ctx := glyGMainContextNew()
+	defer glyGMainContextUnref(ctx)
+	glyGMainContextPushThreadDefault(ctx)
+	defer glyGMainContextPopThreadDefault(ctx)
+	glycinMimesCB.once.Do(func() { glycinMimesCB.fn = purego.NewCallback(glycinMimesReady) })
+	glycinMimesCB.done, glycinMimesCB.strv = false, 0
+	glyLoaderGetMimeTypesAsync(0, glycinMimesCB.fn, 0)
+	for !glycinMimesCB.done {
+		glyGMainContextIteration(ctx, true)
 	}
 	mimes := map[string]bool{}
-	if strv := glyLoaderGetMimeTypes(); strv != 0 {
+	if strv := glycinMimesCB.strv; strv != 0 {
 		for p := strv; ; p += unsafe.Sizeof(uintptr(0)) {
 			s := *(*uintptr)(cPointer(p))
 			if s == 0 {
@@ -206,13 +207,26 @@ func listGlycinMimes() {
 		}
 		glyGStrfreev(strv)
 	}
-	if len(mimes) > 0 {
-		glycinMimes = mimes
-	} else {
-		glycinOff = "no glycin loaders found"
+	return mimes
+}
+
+// glycinMimesCB holds the callback of gly_loader_get_mime_types_async and
+// what it gave, which listGlycinMimes reads on the thread that iterates
+// its context, the one the callback runs on.
+var glycinMimesCB struct {
+	once sync.Once
+	fn   uintptr
+	done bool
+	strv uintptr
+}
+
+func glycinMimesReady(_, res, _ uintptr) {
+	var gerr uintptr
+	glycinMimesCB.strv = glyLoaderGetMimeTypesFinish(res, &gerr)
+	if gerr != 0 {
+		glyGErrorFree(gerr)
 	}
-	glycinProbed.Store(true)
-	close(glycinProbeDone)
+	glycinMimesCB.done = true
 }
 
 // glycinReads reports whether glycin decodes images of format, which
