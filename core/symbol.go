@@ -7,8 +7,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// Symbol is an SF Symbol an Icon shows natively on macOS, iOS, iPadOS and
-// tvOS, in place of its SVG:
+// Symbol is an SF Symbol an Icon shows natively on macOS, iOS, iPadOS,
+// tvOS and watchOS, in place of its SVG:
 //
 //	core.Icon{SVGFunc: lucide.Heart, Symbol: &core.Symbol{Name: "heart.fill"}, Label: "Like"}
 //

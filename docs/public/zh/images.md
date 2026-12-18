@@ -84,7 +84,7 @@ core.Icon{SVGFunc: lucide.Search, Style: core.Style{FontSize: 20}, Label: "搜�
 
 ### SF Symbols
 
-`Icon.Symbol` 在 macOS、iOS、iPadOS 和 tvOS 上原生显示 SF Symbol。在其他平台、Web 上，以及系统没有这个符号时，图标绘制它的 SVG；SVG 以 `SVGFunc` 传入时，Apple 平台从不解析它：
+`Icon.Symbol` 在 macOS、iOS、iPadOS、tvOS 和 watchOS 上原生显示 SF Symbol。在其他平台、Web 上，以及系统没有这个符号时，图标绘制它的 SVG；SVG 以 `SVGFunc` 传入时，Apple 平台从不解析它：
 
 ```go
 core.Icon{

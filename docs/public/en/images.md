@@ -103,7 +103,7 @@ core.Icon{SVGFunc: lucide.Search, Style: core.Style{FontSize: 20}, Label: "Searc
 
 ### SF Symbols
 
-`Icon.Symbol` shows an SF Symbol natively on macOS, iOS, iPadOS and tvOS. Everywhere else, on the web, and where the system lacks the symbol, the icon draws its SVG, which Apple targets never parse when it is passed as `SVGFunc`:
+`Icon.Symbol` shows an SF Symbol natively on macOS, iOS, iPadOS, tvOS and watchOS. Everywhere else, on the web, and where the system lacks the symbol, the icon draws its SVG, which Apple targets never parse when it is passed as `SVGFunc`:
 
 ```go
 core.Icon{

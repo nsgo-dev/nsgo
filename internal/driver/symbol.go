@@ -1,8 +1,8 @@
 package driver
 
-// SymbolComponent is the native component macOS and iOS (with iPadOS and
-// tvOS) register for core.Icon's Symbol: an NSImageView or UIImageView
-// showing an SF Symbol. Its one prop, "symbol", is a SymbolConfig the
+// SymbolComponent is the native component that shows core.Icon's Symbol:
+// an NSImageView on macOS, a UIImageView on iOS (with iPadOS and tvOS),
+// and the host's SwiftUI Image(systemName:) on watchOS. Its one prop, "symbol", is a SymbolConfig the
 // core has resolved; a changed Name replaces the symbol with the system's
 // content transition. Its command "play" plays the SymbolEffect it carries
 // once. A platform that registers it implements Symbols, which the core
