@@ -120,6 +120,6 @@ go tool nsgo test                   # 运行所有包的测试
 
 ## 许可证
 
-本项目以 [Apache License 2.0](../../LICENSE) 授权。NSGo 是 NSH 的移植，[NOTICE](../../NOTICE) 记录了移植所需的署名。
+本项目以 [Apache License 2.0](../../LICENSE) 授权。NSGo 是 NSH 的移植，[NOTICE](../../NOTICE) 记录了移植所需的署名。NSGo 名称和标志是 ONEO 的商标，不在许可证范围内，使用方式见 [TRADEMARKS.md](../../TRADEMARKS.md)。
 
 除非你明确声明，否则你提交给 NSGo 的任何贡献，按 Apache-2.0 许可证的定义，均以 Apache-2.0 授权，不附加任何额外条款或条件。

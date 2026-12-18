@@ -120,6 +120,6 @@ Fragen, Ideen und alles, was Sie mit NSGo bauen, sind in der Telegram-Gruppe [@n
 
 ## Lizenz
 
-Lizenziert unter der [Apache License, Version 2.0](../../LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](../../NOTICE) hält die Namensnennung fest, die diese Portierung schuldet.
+Lizenziert unter der [Apache License, Version 2.0](../../LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](../../NOTICE) hält die Namensnennung fest, die diese Portierung schuldet. Name und Logo von NSGo sind Marken von ONEO, die die Lizenz nicht abdeckt; [TRADEMARKS.md](../../TRADEMARKS.md) beschreibt, wie Sie sie verwenden dürfen.
 
 Sofern Sie nicht ausdrücklich etwas anderes angeben, wird jeder Beitrag, den Sie absichtlich zur Aufnahme in NSGo einreichen, wie in der Apache-2.0-Lizenz definiert, unter Apache-2.0 lizenziert, ohne zusätzliche Bedingungen.

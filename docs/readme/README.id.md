@@ -120,6 +120,6 @@ Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di grup Telegram 
 
 ## Lisensi
 
-Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.
+Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut. Nama dan logo NSGo adalah merek dagang ONEO yang tidak dicakup lisensi; [TRADEMARKS.md](../../TRADEMARKS.md) menjelaskan cara Anda boleh menggunakannya.
 
 Kecuali Anda menyatakan sebaliknya secara eksplisit, setiap kontribusi yang Anda kirimkan dengan sengaja untuk disertakan dalam NSGo, sebagaimana didefinisikan dalam lisensi Apache-2.0, akan dilisensikan di bawah Apache-2.0, tanpa syarat atau ketentuan tambahan apa pun.

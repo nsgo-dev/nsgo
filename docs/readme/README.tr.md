@@ -120,6 +120,6 @@ Sorularınız, fikirleriniz ve NSGo ile yaptıklarınız Telegram grubu [@nsgo_d
 
 ## Lisans
 
-[Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir.
+[Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir. NSGo adı ve logosu, lisansın kapsamadığı ONEO markalarıdır; bunları nasıl kullanabileceğiniz [TRADEMARKS.md](../../TRADEMARKS.md) dosyasında açıklanır.
 
 Aksi açıkça belirtilmedikçe, Apache-2.0 lisansında tanımlandığı şekilde NSGo'ya dahil edilmek üzere tarafınızdan bilerek gönderilen her katkı, ek şart veya koşul olmaksızın Apache-2.0 kapsamında lisanslanır.

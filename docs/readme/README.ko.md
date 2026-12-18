@@ -120,6 +120,6 @@ go tool nsgo test                   # 모든 패키지의 테스트 실행
 
 ## 라이선스
 
-[Apache License, Version 2.0](../../LICENSE)에 따라 라이선스가 부여됩니다. NSGo는 NSH의 포트이며, [NOTICE](../../NOTICE)에 이 포트에 따른 저작자 표시가 기록되어 있습니다.
+[Apache License, Version 2.0](../../LICENSE)에 따라 라이선스가 부여됩니다. NSGo는 NSH의 포트이며, [NOTICE](../../NOTICE)에 이 포트에 따른 저작자 표시가 기록되어 있습니다. NSGo 이름과 로고는 라이선스가 다루지 않는 ONEO의 상표이며, 사용 방법은 [TRADEMARKS.md](../../TRADEMARKS.md)에 있습니다.
 
 명시적으로 달리 밝히지 않는 한, Apache-2.0 라이선스에 정의된 대로 귀하가 NSGo에 포함되도록 의도적으로 제출한 모든 기여는 추가 조건 없이 Apache-2.0에 따라 라이선스가 부여됩니다.

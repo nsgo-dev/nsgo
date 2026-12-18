@@ -120,6 +120,6 @@ Perguntas, ideias e o que você constrói com NSGo são bem-vindos no grupo no T
 
 ## Licença
 
-Licenciado sob a [Apache License, Version 2.0](../../LICENSE). O NSGo é um port do NSH, e o [NOTICE](../../NOTICE) registra a atribuição que esse port deve.
+Licenciado sob a [Apache License, Version 2.0](../../LICENSE). O NSGo é um port do NSH, e o [NOTICE](../../NOTICE) registra a atribuição que esse port deve. O nome e o logotipo do NSGo são marcas de ONEO que a licença não cobre; o [TRADEMARKS.md](../../TRADEMARKS.md) explica como usá-los.
 
 Salvo declaração explícita em contrário, qualquer contribuição enviada intencionalmente por você para inclusão no NSGo, conforme definido na licença Apache-2.0, será licenciada sob a Apache-2.0, sem quaisquer termos ou condições adicionais.

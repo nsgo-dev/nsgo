@@ -120,6 +120,6 @@ go tool nsgo test                   # すべてのパッケージのテストを
 
 ## ライセンス
 
-[Apache License, Version 2.0](../../LICENSE) のもとでライセンスされています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](../../NOTICE) に記載しています。
+[Apache License, Version 2.0](../../LICENSE) のもとでライセンスされています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](../../NOTICE) に記載しています。NSGo の名称とロゴは ONEO の商標でありライセンスの対象外です。使い方は [TRADEMARKS.md](../../TRADEMARKS.md) を参照してください。
 
 明示的に別段の定めをしない限り、あなたが NSGo に含めることを意図して提出したコントリビューションは、Apache-2.0 ライセンスの定義に従い、追加の条項や条件なしに Apache-2.0 のもとでライセンスされるものとします。

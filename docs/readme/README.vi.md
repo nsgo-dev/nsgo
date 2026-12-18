@@ -120,6 +120,6 @@ Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều đư
 
 ## Giấy phép
 
-Phát hành theo [Apache License, Version 2.0](../../LICENSE). NSGo là bản port của NSH, và [NOTICE](../../NOTICE) ghi nhận phần ghi công mà bản port này cần có.
+Phát hành theo [Apache License, Version 2.0](../../LICENSE). NSGo là bản port của NSH, và [NOTICE](../../NOTICE) ghi nhận phần ghi công mà bản port này cần có. Tên và logo NSGo là nhãn hiệu của ONEO, không thuộc phạm vi giấy phép; [TRADEMARKS.md](../../TRADEMARKS.md) cho biết cách bạn được dùng chúng.
 
 Trừ khi bạn nêu rõ khác đi, mọi đóng góp bạn chủ ý gửi để đưa vào NSGo, theo định nghĩa của giấy phép Apache-2.0, sẽ được cấp phép theo Apache-2.0, không kèm bất kỳ điều khoản hay điều kiện bổ sung nào.
