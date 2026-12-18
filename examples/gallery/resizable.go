@@ -23,8 +23,8 @@ func pane(cx *core.Scope, title, detail string, size func() string) core.Node {
 // resizableDemo is base's ResizablePanelGroup and ResizablePanel in an
 // editor's frame, a sidebar beside an editor over a console, each handle
 // dragged within the panels' ranges; the console can be hidden and comes
-// back at its size. The drags run on the platform; the sizes are the
-// app's.
+// back at its size. The drags run on the platform; the sizes the
+// panels want are the knobs', which a double click on a line restores.
 func resizableDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
@@ -36,8 +36,17 @@ func resizableDemo(cx *core.Scope) core.Node {
 	sidebarValue, consoleValue := core.NewSignal(cx, float64(start)), core.NewSignal(cx, 140.0)
 	sidebar := func() core.Points { return core.Points(sidebarValue.Get()) }
 	consoleSize := func() core.Points { return core.Points(consoleValue.Get()) }
-	setSidebar := func(p core.Points) { sidebarValue.Set(float64(p)) }
-	setConsole := func(p core.Points) { consoleValue.Set(float64(p)) }
+	// The sizes they are laid out at.
+	sidebarNow, consoleNow := core.NewSignal(cx, core.Points(0)), core.NewSignal(cx, core.Points(0))
+	measure := func(s *core.Signal[core.Points], vertical bool) func(core.Bounds) {
+		return func(b core.Bounds) {
+			if vertical {
+				s.Set(b.Size.Height)
+			} else {
+				s.Set(b.Size.Width)
+			}
+		}
+	}
 	shown := core.NewSignal(cx, true)
 	return stagePage(cx,
 		core.View{StyleFunc: func() core.Style {
@@ -47,14 +56,14 @@ func resizableDemo(cx *core.Scope) core.Node {
 			base.ResizablePanelGroup{TestID: "panels", HandleStyleFunc: ui.HandleLine(cx), HandleThumbStyle: ui.HandleThumb(cx), HandleThumbStyleFunc: ui.HandleThumbColor(cx), HandleLabel: tr.ResizableResizeTheSidebar(),
 				Style: core.Style{FlexGrow: 1},
 				Panels: []base.ResizablePanel{
-					{Size: sidebar, MinSize: 120, MaxSize: 360, OnResize: setSidebar, StyleFunc: ui.Filled(colors.Raised),
-						Children: []core.Node{pane(cx, tr.ResizableFiles(), tr.Resizable120To360Pt(), func() string { return tr.ResizableSidebarPt(fmt.Sprintf("%.0f", sidebar())) })}},
+					{Size: sidebar, MinSize: 120, MaxSize: 360, OnLayout: measure(sidebarNow, false), StyleFunc: ui.Filled(colors.Raised),
+						Children: []core.Node{pane(cx, tr.ResizableFiles(), tr.Resizable120To360Pt(), func() string { return tr.ResizableSidebarPt(fmt.Sprintf("%.0f", sidebarNow.Get())) })}},
 					{MinSize: 160, Children: []core.Node{base.ResizablePanelGroup{Axis: base.Vertical, HandleStyleFunc: ui.HandleLine(cx), HandleThumbStyle: ui.HandleThumb(cx), HandleThumbStyleFunc: ui.HandleThumbColor(cx),
 						HandleLabel: tr.ResizableResizeTheConsole(), Style: core.Style{FlexGrow: 1},
 						Panels: []base.ResizablePanel{
 							{MinSize: 80, Children: []core.Node{pane(cx, tr.ResizableEditor(), tr.ResizableTakesTheRoomTheOthers(), nil)}},
-							{Size: consoleSize, MinSize: 60, Visible: shown.Get, OnResize: setConsole, StyleFunc: ui.Filled(colors.Raised),
-								Children: []core.Node{pane(cx, tr.ResizableConsole(), tr.ResizableHiddenItKeepsItsSize(), func() string { return tr.ResizableConsolePt(fmt.Sprintf("%.0f", consoleSize())) })}},
+							{Size: consoleSize, MinSize: 60, Visible: shown.Get, OnLayout: measure(consoleNow, true), StyleFunc: ui.Filled(colors.Raised),
+								Children: []core.Node{pane(cx, tr.ResizableConsole(), tr.ResizableHiddenItKeepsItsSize(), func() string { return tr.ResizableConsolePt(fmt.Sprintf("%.0f", consoleNow.Get())) })}},
 						}}}},
 				}},
 		}},

@@ -357,3 +357,62 @@ func TestResizablePanelGroupReportsDragProgress(t *testing.T) {
 		t.Errorf("cancel drags = %+v, want began then GestureCancelled at [300 160 140]", drags)
 	}
 }
+
+func TestResizableDoubleClickRestoresTheTwoPanelsBesideTheHandle(t *testing.T) {
+	var reports [][]core.Points
+	var bSizes []core.Points
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			OnResize: func(sizes []core.Points) { reports = append(reports, sizes) },
+			Panels: []base.ResizablePanel{
+				{TestID: "a", Size: func() core.Points { return 100 }},
+				{TestID: "b", Size: func() core.Points { return 200 }, OnResize: func(size core.Points) { bSizes = append(bSizes, size) }},
+				{TestID: "c"},
+			}}
+	}, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	app.Pan("id:group-handle-1", core.Point{X: 50})
+	app.Pan("id:group-handle-0", core.Point{X: 20})
+	if a, b, c := width("a"), width("b"), width("c"); a != 120 || b != 230 || c != 250 {
+		t.Fatalf("after the drags: %v %v %v, want 120 230 250", a, b, c)
+	}
+	reports, bSizes = nil, nil
+
+	app.DoublePress("id:group-handle-1")
+	app.Settle()
+	if a, b, c := width("a"), width("b"), width("c"); a != 120 || b != 200 || c != 280 {
+		t.Errorf("after a double click: %v %v %v, want a kept at 120, b back at 200 and c the rest", a, b, c)
+	}
+	if len(reports) != 1 || !slices.Equal(reports[0], []core.Points{120, 200, 280}) || !slices.Equal(bSizes, []core.Points{200}) {
+		t.Errorf("reports %v, b's %v, want the restored sizes once", reports, bSizes)
+	}
+
+	// Restored panels have nothing more to restore.
+	app.DoublePress("id:group-handle-1")
+	app.Settle()
+	if len(reports) != 1 {
+		t.Errorf("a second double click reported %v", reports[1:])
+	}
+}
+
+func TestResizableDoubleClickSharesTheRoomBetweenUnsizedPanels(t *testing.T) {
+	var reports [][]core.Points
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Axis: base.Vertical, Style: core.Style{Width: core.Pt(100), Height: core.Pt(400)},
+			OnResize: func(sizes []core.Points) { reports = append(reports, sizes) },
+			Panels:   []base.ResizablePanel{{TestID: "a"}, {TestID: "b"}}}
+	}, nsgotest.Size(400, 600))
+	height := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Height }
+	app.Pan("id:group-handle-0", core.Point{Y: -60})
+	if a, b := height("a"), height("b"); a != 140 || b != 260 {
+		t.Fatalf("after the drag: %v %v, want 140 260", a, b)
+	}
+	app.DoublePress("id:group-handle-0")
+	app.Settle()
+	if a, b := height("a"), height("b"); a != 200 || b != 200 {
+		t.Errorf("after a double click: %v %v, want the room shared", a, b)
+	}
+	if len(reports) != 2 || !slices.Equal(reports[1], []core.Points{200, 200}) {
+		t.Errorf("reports %v", reports)
+	}
+}

@@ -55,15 +55,18 @@ const (
 // the resize cursor and the adjustable role, whose drag resizes the
 // panel before it, taking from the panels after it, nearest first, as
 // far as their minimums let it, and Escape during the drag puts the
-// panels back. Screen readers move it 10 points a step.
+// panels back. Screen readers move it 10 points a step. A double click or
+// tap on it restores the two panels beside it: they forget the sizes the
+// user dragged them to and take their Size again, or share the room.
 // The band is a group (Style.Group "resize-handle"), so the app's
 // HandleStyle and HandleThumbStyle follow its hover and press with a
 // GroupStyle.
 type ResizablePanelGroup struct {
 	Axis   Axis
 	Panels []ResizablePanel
-	// OnResize receives every visible panel's size after a drag or a
-	// screen reader's step changed them, never after the group resized.
+	// OnResize receives every visible panel's size after a drag, a
+	// screen reader's step or a double click on a handle changed them,
+	// never after the group resized.
 	OnResize func(sizes []core.Points)
 	// OnDrag follows a handle drag as it moves, with every visible panel's
 	// live sizes. It ends with GestureEnded on release (after OnResize,
@@ -157,7 +160,8 @@ type ResizablePanel struct {
 	// Visible hides the panel while it returns false; it comes back at
 	// the size it wanted.
 	Visible func() bool
-	// OnResize receives its size after a drag or a step changed it.
+	// OnResize receives its size after a drag, a step or a double click
+	// on a handle beside it changed it.
 	OnResize  func(size core.Points)
 	Class     string
 	Style     core.Style
@@ -354,6 +358,54 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		dragging.Set(false)
 		emitDrag(h, core.GestureCancelled, orig.sizes)
 	}
+	// A double click or tap on a handle forgets what the user dragged the
+	// two panels beside it to, so they take their Size again or share the
+	// room, as NSH's does, and reports their sizes once they are laid out.
+	var resetFrom *resizeState
+	resetPosted := false
+	reset := func(h int) {
+		vis := shown.GetUntracked()
+		if disabled() || drag != nil || h < 0 || h+1 >= len(vis) {
+			return
+		}
+		pair := vis[h : h+2]
+		changed := false
+		for _, i := range pair {
+			u := user[i].GetUntracked()
+			if isNaN(u) {
+				continue
+			}
+			if f := g.Panels[i].Size; f == nil || core.Untracked(cx, f) != u {
+				changed = true
+			}
+		}
+		if !changed {
+			return
+		}
+		resetFrom = start()
+		cx.Batch(func() {
+			for _, i := range pair {
+				user[i].Set(core.Points(math.NaN()))
+			}
+		})
+	}
+	// laidOut reports a reset once the panels it moved are laid out.
+	laidOut := func() {
+		if resetFrom == nil || resetPosted {
+			return
+		}
+		resetPosted = true
+		cx.Post(func() {
+			from := resetFrom
+			resetFrom, resetPosted = nil, false
+			if from == nil || drag != nil {
+				return
+			}
+			if to := start(); len(to.sizes) == len(from.sizes) {
+				report(from, to)
+			}
+		})
+	}
 	cx.Cleanup(func() {
 		if drag != nil {
 			orig, h := drag, dragHandle
@@ -379,6 +431,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 					return
 				}
 				drag, moved, dragHandle = start(), nil, h
+				resetFrom = nil
 				dragging.Set(true)
 			case core.GestureEnded:
 				if drag == nil {
@@ -468,7 +521,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		return handleBandNode(handleBandSpec{horizontal: horizontal, thickness: parts.HandleBand, line: parts.Of(g.HandleClass, g.HandleStyle, g.HandleStyleFunc),
 			thumb: parts.Of(g.HandleThumbClass, g.HandleThumbStyle, g.HandleThumbStyleFunc), label: g.HandleLabel, testID: testID,
 			disabled: g.Disabled, onPan: pan, onStep: step, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
-			state: state, content: content})
+			onDoublePress: func() { reset(at()) }, state: state, content: content})
 	}
 
 	children := make([]core.Node, 0, 2*n+1)
@@ -487,6 +540,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				} else {
 					measured[i] = b.Size.Height
 				}
+				laidOut()
 				if p.OnLayout != nil {
 					p.OnLayout(b)
 				}
