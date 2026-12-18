@@ -5,8 +5,10 @@ package linux
 import (
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
+
+	"github.com/ebitengine/purego"
 )
 
 // TestGlycinListsItsFormatsWhileGTKsLoopRuns lists glycin's formats from
@@ -15,22 +17,24 @@ import (
 // process from glib-rs ("Value accessed from different thread").
 func TestGlycinListsItsFormatsWhileGTKsLoopRuns(t *testing.T) {
 	needGlycin(t)
-	stop, stopped := make(chan struct{}), make(chan struct{})
+	var wakeup func(ctx uintptr)
+	purego.RegisterLibFunc(&wakeup, glibLib, "g_main_context_wakeup")
+	var stop atomic.Bool
+	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				glyGMainContextIteration(0, false)
-				time.Sleep(100 * time.Microsecond)
-			}
+		// It blocks in poll owning the context, as GTK's loop does.
+		for !stop.Load() {
+			glyGMainContextIteration(0, true)
 		}
 	}()
-	defer func() { close(stop); <-stopped }()
+	defer func() {
+		stop.Store(true)
+		wakeup(0)
+		<-stopped
+	}()
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
