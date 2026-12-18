@@ -114,19 +114,32 @@ func checkAtlas(t *testing.T, smoothing bool, source func(cx *core.Scope) func()
 		return image.Pt(b.Min.X+int(x*float64(b.Dx())/float64(size.Width)),
 			b.Min.Y+int(y*float64(b.Dy())/float64(size.Height)))
 	}
+	// The marker at (120, 16) is white in the DrawAtlas frame and black in the DrawImageFrom one.
+	marker := func(img image.Image, white bool) bool {
+		p := point(img, 120, 16)
+		r, g, b, _ := img.At(p.X, p.Y).RGBA()
+		if white {
+			return min(r, g, b)>>8 >= 230
+		}
+		return max(r, g, b)>>8 < 30
+	}
 	var want, got image.Image
 	app.WaitUntil(5*time.Second, func() bool {
-		want = app.Capture()
-		p := point(want, 16, 16)
-		r, g, b, _ := want.At(p.X, p.Y).RGBA()
+		img := app.Capture()
+		p := point(img, 16, 16)
+		r, g, b, _ := img.At(p.X, p.Y).RGBA()
 		return r>>8 >= 150 && g>>8 < 100 && b>>8 < 100
 	})
 	app.Post(func() { useAtlas.Set(true) })
 	app.WaitUntil(5*time.Second, func() bool {
 		got = app.Capture()
-		p := point(got, 120, 16)
-		r, g, b, _ := got.At(p.X, p.Y).RGBA()
-		return min(r, g, b)>>8 >= 230
+		return marker(got, true)
+	})
+	// The reference is the DrawImageFrom frame drawn after the atlas one: on a Display P3 Mac the window's first frames come back dithered by a few levels, which only the first capture would show.
+	app.Post(func() { useAtlas.Set(false) })
+	app.WaitUntil(5*time.Second, func() bool {
+		want = app.Capture()
+		return marker(want, false)
 	})
 	p := point(got, 16, 80)
 	r, g, b, _ := got.At(p.X, p.Y).RGBA()
