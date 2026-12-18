@@ -103,11 +103,26 @@ func signFeed(args []string, stdout io.Writer) error {
 			name, nameBuild = n, newest
 		}
 	}
+	// Every manifest that names its app must name the same one, which the feed names.
+	app, appFrom := "", ""
+	sameApp := func(f *updatemanifest.File, path string) error {
+		if f.App == "" {
+			return nil
+		}
+		if app != "" && f.App != app {
+			return fmt.Errorf("%s is the manifest of %s, and %s of %s", path, f.App, appFrom, app)
+		}
+		app, appFrom = f.App, path
+		return nil
+	}
 	if base != nil {
 		if feed, err = feedReleases(base, *out, "", dir, dir, trusted); err != nil {
 			return err
 		}
 		pickName(base.Name, feed)
+		if err := sameApp(base, *out); err != nil {
+			return err
+		}
 	}
 	var added []updatemanifest.Release
 	for _, arg := range fs.Args() {
@@ -135,9 +150,12 @@ func signFeed(args []string, stdout io.Writer) error {
 		}
 		added = append(added, releases...)
 		pickName(f.Name, releases)
+		if err := sameApp(f, in.path); err != nil {
+			return err
+		}
 	}
 
-	m := updatemanifest.Manifest{Name: name, Releases: updatemanifest.Merge(feed, *keep, added...)}
+	m := updatemanifest.Manifest{Name: name, App: app, Releases: updatemanifest.Merge(feed, *keep, added...)}
 	body, err := m.Marshal()
 	if err != nil {
 		return err

@@ -298,7 +298,7 @@ func (p *project) releaseManifest() (updatemanifest.Manifest, error) {
 	if err != nil {
 		return updatemanifest.Manifest{}, err
 	}
-	return updatemanifest.Manifest{Name: name, Releases: []updatemanifest.Release{{
+	return updatemanifest.Manifest{Name: name, App: p.ID, Releases: []updatemanifest.Release{{
 		Version: p.Version, Build: p.BundleVersion(), Published: time.Now().UTC().Truncate(time.Second),
 		Page: p.releasePage(), Channel: p.releaseChannel, PhasedRollout: p.phasedRollout.Truncate(time.Second),
 		Targets: map[string][]updatemanifest.Package{},
@@ -446,6 +446,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("sign updates", flag.ContinueOnError)
 	out := fs.String("o", updatemanifest.FileName, "the manifest `file` to write, beside the packages it lists; one already there is the base the arguments change")
 	name := fs.String("name", "", "the app's `name` as users see it")
+	app := fs.String("app", "", "the app's `ID`, nsgo.yaml's id, which the app checks the manifest names (default: the base manifest's)")
 	version := fs.String("version", "", "the release's `version`, as users see it")
 	build := fs.String("build-number", "", "the release's build `number`, which orders releases (default: the version)")
 	page := fs.String("page", "", "the release's page, an https `URL`")
@@ -491,15 +492,15 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if m.Targets == nil {
 		m.Targets = map[string][]updatemanifest.Package{}
 	}
-	appName := ""
+	appName, appID := "", ""
 	if base != nil {
-		appName = base.Name
+		appName, appID = base.Name, base.App
 	}
 	listed := map[string]bool{}
 	for _, arg := range fs.Args() {
 		match := packageArg.FindStringSubmatch(arg)
 		if match == nil {
-			if err := mergeManifest(&m, &appName, dir, arg, base == nil); err != nil {
+			if err := mergeManifest(&m, &appName, &appID, dir, arg, base == nil); err != nil {
 				return err
 			}
 			continue
@@ -533,6 +534,9 @@ func signUpdates(args []string, stdout io.Writer) error {
 
 	if set["name"] {
 		appName = *name
+	}
+	if set["app"] {
+		appID = *app
 	}
 	if set["version"] {
 		m.Version = *version
@@ -581,7 +585,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if err := checkPackages(dir, &m); err != nil {
 		return err
 	}
-	manifest := updatemanifest.Manifest{Name: appName, Releases: []updatemanifest.Release{m}}
+	manifest := updatemanifest.Manifest{Name: appName, App: appID, Releases: []updatemanifest.Release{m}}
 	body, err := manifest.Marshal()
 	if err != nil {
 		return err
@@ -649,10 +653,8 @@ func writeManifestFile(path string, data []byte) error {
 	return os.WriteFile(sidecar, []byte(hex.EncodeToString(sum[:])+"  "+filepath.Base(path)+"\n"), 0o644)
 }
 
-// mergeManifest merges the targets of the manifest at path into m, whose
-// release it must be; first, it gives m its release, and name the app's
-// name if it has none.
-func mergeManifest(m *updatemanifest.Release, name *string, dir, path string, first bool) error {
+// mergeManifest merges the targets of the manifest at path into m, whose release it must be, of the same app as app names; first, it gives m its release, name the app's name if it has none and app its ID if it has none.
+func mergeManifest(m *updatemanifest.Release, name, app *string, dir, path string, first bool) error {
 	f, err := readManifest(path)
 	if err != nil {
 		return err
@@ -666,6 +668,12 @@ func mergeManifest(m *updatemanifest.Release, name *string, dir, path string, fi
 	}
 	if *name == "" {
 		*name = f.Name
+	}
+	if f.App != "" && *app != "" && f.App != *app {
+		return fmt.Errorf("%s is the manifest of %s, not %s", path, f.App, *app)
+	}
+	if *app == "" {
+		*app = f.App
 	}
 	if first && m.Version == "" {
 		targets := m.Targets

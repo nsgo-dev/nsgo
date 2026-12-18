@@ -143,6 +143,24 @@ func TestSignFeed(t *testing.T) {
 		t.Errorf("name after merging older feed = %q, %v", f.Name, err)
 	}
 
+	// The feed names the app its manifests name, and refuses one of another app.
+	appRelease := func(sub, app string) string {
+		t.Helper()
+		out := filepath.Join(dir, sub, updatemanifest.FileName)
+		writeFiles(t, filepath.Dir(out), map[string]string{"app.deb": sub})
+		if err := signUpdates([]string{"-o", out, "-app", app, "-version", "3.0.0", "-build-number", "30", "-published", "2026-12-15T10:00:00Z", "linux_x64=" + filepath.Join(filepath.Dir(out), "app.deb")}, new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	hello, otherApp := appRelease("hello-app", "dev.example.hello"), appRelease("other-app", "dev.example.other")
+	appFeed := filepath.Join(dir, "app-feed.yaml")
+	run("", "-o", appFeed, hello+"="+download+"v3.0.0/"+updatemanifest.FileName, inPlace+"="+download+"v1.5.0/"+updatemanifest.FileName)
+	if f, err := readManifest(appFeed); err != nil || f.App != "dev.example.hello" {
+		t.Errorf("the feed's app: %+v, %v", f, err)
+	}
+	run("dev.example.other", "-o", appFeed, otherApp+"="+download+"other/"+updatemanifest.FileName)
+
 	// nsgo sign updates leaves a feed to nsgo sign feed.
 	if err := signUpdates([]string{"-o", next, "-version", "1.3.0"}, new(bytes.Buffer)); err == nil || !strings.Contains(err.Error(), "nsgo sign feed") {
 		t.Errorf("sign updates of a feed: %v", err)

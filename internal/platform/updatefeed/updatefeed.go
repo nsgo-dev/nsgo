@@ -55,7 +55,7 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		Get: func(ctx context.Context, url string) ([]byte, error) {
 			return updatedownload.Get(ctx, url, updatemanifest.MaxSize)
 		},
-		Keys: keys, Accepted: maps.Clone(r.Accepted),
+		Keys: keys, App: c.ID, Accepted: maps.Clone(r.Accepted),
 	}
 	q := updatemanifest.Query{Target: c.Target, Build: c.CurrentBuild(), Channels: updatemanifest.Channels(c.Channels).Allowed(r.Channel), Now: now()}
 	if r.Phased {

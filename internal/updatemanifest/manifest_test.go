@@ -15,7 +15,7 @@ import (
 )
 
 func sampleManifest() Manifest {
-	return Manifest{Name: "Hello World", Releases: []Release{sampleRelease()}}
+	return Manifest{Name: "Hello World", App: "dev.example.hello", Releases: []Release{sampleRelease()}}
 }
 
 func sampleRelease() Release {
@@ -41,6 +41,7 @@ func sampleRelease() Release {
 
 const sampleYAML = `format: 1
 name: "Hello World"
+app: dev.example.hello
 version: "1.2.0"
 build: "12"
 published: "2026-12-15T10:00:00Z"
@@ -108,6 +109,7 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 	var doc struct {
 		Format        int            `yaml:"format"`
 		Name          string         `yaml:"name"`
+		App           string         `yaml:"app"`
 		Version       string         `yaml:"version"`
 		Build         string         `yaml:"build"`
 		Published     string         `yaml:"published"`
@@ -134,7 +136,7 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := m.Releases[0]
-	if doc.Format != Format || doc.Name != m.Name || doc.Version != r.Version || doc.Build != r.Build || doc.Published != "2026-12-15T10:00:00Z" ||
+	if doc.Format != Format || doc.Name != m.Name || doc.App != m.App || doc.Version != r.Version || doc.Build != r.Build || doc.Published != "2026-12-15T10:00:00Z" ||
 		doc.Page != r.Page || doc.Channel != r.Channel || doc.PhasedRollout != 86400 || doc.Notes != r.Notes[""].Text || len(doc.Targets) != 2 {
 		t.Fatalf("YAML read %+v", doc)
 	}

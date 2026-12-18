@@ -55,7 +55,9 @@ func signedApp(t *testing.T, dir, id, marker string) string {
 }
 
 // marked reports whether bundle holds the file marker signedApp made.
-func marked(bundle, marker string) bool { return has(filepath.Join(bundle, "Contents", "Resources", marker)) }
+func marked(bundle, marker string) bool {
+	return has(filepath.Join(bundle, "Contents", "Resources", marker))
+}
 
 // startApply starts this test binary as the helper, handing it req through a pipe as startHelper does.
 func startApply(t *testing.T, req request) *exec.Cmd {

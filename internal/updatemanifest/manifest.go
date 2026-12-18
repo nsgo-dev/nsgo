@@ -66,6 +66,8 @@ func (k Kind) System() string { return kindSystems[k] }
 type Manifest struct {
 	// Name is the app's name as users see it; "" for none.
 	Name string
+	// App is the app's identifier, nsgo.yaml's id, such as dev.example.hello: a reader that knows its own refuses the manifest of another app, which a key that signs several apps' manifests would otherwise verify (Reader.App). "" names none, as manifests made before it did.
+	App string
 	// Releases are the releases it lists, in the order it lists them.
 	Releases []Release
 }
@@ -205,6 +207,9 @@ func (m *Manifest) Marshal() ([]byte, error) {
 	if m.Name != "" {
 		w.value("", "name", m.Name)
 	}
+	if m.App != "" {
+		w.value("", "app", m.App)
+	}
 	if len(m.Releases) == 1 {
 		m.Releases[0].write(&w, "", "")
 	} else {
@@ -269,7 +274,7 @@ func (f NotesFile) write(w *writer, indent string) {
 
 // validate checks what Marshal writes, as Parse would read it.
 func (m *Manifest) validate() error {
-	if !utf8.ValidString(m.Name) {
+	if !utf8.ValidString(m.Name) || !utf8.ValidString(m.App) {
 		return errors.New("text that is not UTF-8")
 	}
 	if len(m.Releases) == 0 {
@@ -434,6 +439,7 @@ func Parse(data []byte) (*File, error) {
 	}
 	m := &f.Manifest
 	m.Name = d.str(root, "name", false)
+	m.App = d.str(root, "app", false)
 	if list := root.get("releases"); list != nil {
 		for _, key := range releaseKeys {
 			if root.get(key) != nil {

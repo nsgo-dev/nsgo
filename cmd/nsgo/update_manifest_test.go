@@ -90,7 +90,7 @@ func TestWriteUpdateManifest(t *testing.T) {
 	if err := f.Verify(p.updatesKey); err != nil {
 		t.Fatal(err)
 	}
-	if f.Name != "Hello" || f.Version != "1.2.0" || f.Build != "12" || f.Page != "https://github.com/example/hello/releases/tag/v1.2.0" || f.Notes[""].Text != "Faster `sync`:\n\n- A dark theme" || time.Since(f.Published) > time.Minute {
+	if f.Name != "Hello" || f.App != "dev.example.hello" || f.Version != "1.2.0" || f.Build != "12" || f.Page != "https://github.com/example/hello/releases/tag/v1.2.0" || f.Notes[""].Text != "Faster `sync`:\n\n- A dark theme" || time.Since(f.Published) > time.Minute {
 		t.Errorf("manifest %+v", *f.Release)
 	}
 	// Short notes stay in the manifest; long ones go into a file beside it, a release asset the manifest pins.
@@ -348,6 +348,18 @@ func TestSignUpdates(t *testing.T) {
 		t.Fatalf("merged %+v", f.Manifest)
 	}
 	run("not 2.0.0", "-o", merged, out)
+
+	// The app's ID, once given, stays, and manifests of another app do not merge.
+	run("", "-o", filepath.Join(dir, "linux.yaml"), "-app", "dev.example.hello")
+	if f := readRelease(t, filepath.Join(dir, "linux.yaml")); f.App != "dev.example.hello" {
+		t.Errorf("app %q", f.App)
+	}
+	run("", "-o", filepath.Join(dir, "linux.yaml"), "-version", "2.0.0")
+	if f := readRelease(t, filepath.Join(dir, "linux.yaml")); f.App != "dev.example.hello" {
+		t.Errorf("app %q after a change", f.App)
+	}
+	run("", "-o", filepath.Join(dir, "windows.yaml"), "-app", "dev.example.other")
+	run("dev.example.other", "-o", filepath.Join(dir, "both.yaml"), filepath.Join(dir, "linux.yaml"), filepath.Join(dir, "windows.yaml"))
 }
 
 // windows.portable releases the app's executable alone beside the setup: the manifest lists it as a portable executable after the setup, while the legacy appcast, which WinSparkle reads, lists the setup alone, and preflight checks both.

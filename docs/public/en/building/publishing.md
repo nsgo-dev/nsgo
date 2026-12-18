@@ -91,7 +91,7 @@ Pass the build's `-phased-rollout` to check the interval. Use `-phased-rollout 0
 `nsgo sign updates` writes and signs `nsgo-update.yaml` for packages `nsgo build` did not make, such as a Nix build's, with the keys in `NSGO_UPDATES_KEY`:
 
 ```sh
-nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
+nsgo sign updates -o dist/nsgo-update.yaml -app dev.example.hello -version 1.2.0 -build-number 12 \
   linux_x64=dist/hello.deb windows_x64:exe=dist/hello.exe
 ```
 
@@ -99,6 +99,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - The file name gives each package's kind; name it after the target when it does not: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` or `apk`.
 - A manifest already at `-o` is the base: a listed target replaces its packages, and another manifest given as an argument adds its targets, as machines that built different targets need.
 - `NSGO_UPDATES_KEY` may hold several secret keys separated by spaces, and each signs. Running the command again with another key adds its signature, for rotating keys or moving to a hybrid one.
+- `-app` names the app's `id`, which `nsgo build` writes on its own: the app refuses a manifest naming another app, so one key can sign several apps' releases. Manifests of different apps neither merge nor join one feed.
 
 ### Feeds of several release channels
 

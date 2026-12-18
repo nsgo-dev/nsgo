@@ -186,6 +186,9 @@ type Found struct {
 // OriginSource names the origin among a check's sources, where a mirror goes by its prefix.
 const OriginSource = "origin"
 
+// ErrOtherApp says a source served a manifest, signed by a trusted key, of an app other than the running one, as a key that signs several apps' manifests would verify.
+var ErrOtherApp = errors.New("the manifest is another app's")
+
 // ErrReplayed says a source served a manifest older than one accepted before from the same URL, as a mirror or a cache replaying an old manifest would.
 var ErrReplayed = errors.New("the manifest is older than one accepted before")
 
@@ -198,6 +201,8 @@ type Reader struct {
 	Source string
 	Get    Getter
 	Keys   []updatekey.PublicKey
+	// App is the running app's identifier (Manifest.App): a manifest naming another app is passed over (ErrOtherApp); "" takes any.
+	App string
 	// Accepted maps each manifest's URL to the newest build accepted from it on the installation's channels and target. Find passes over a source that serves one whose newest build, of any channel, is older (ErrReplayed), and records the newest build of each manifest it accepts that the query takes, whatever its rollout; nil starts empty.
 	Accepted map[string]string
 }
@@ -327,6 +332,9 @@ func (r *Reader) readFrom(ctx context.Context, source, u string, left int) (*Fil
 	}
 	if err := f.Verify(r.Keys...); err != nil {
 		return nil, err
+	}
+	if f.App != "" && r.App != "" && f.App != r.App {
+		return nil, fmt.Errorf("%w: %s names %s, not %s", ErrOtherApp, source, f.App, r.App)
 	}
 	newest := f.Newest()
 	if before := r.Accepted[u]; before != "" && appcast.Compare(newest, before) < 0 {
