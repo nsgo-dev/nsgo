@@ -154,6 +154,7 @@ func init() {
 				{"Shader", m.DemoShader, m.DemoShaderDetail, lucide.Sparkles, shaderDemo},
 				{"WebView", m.DemoWebView, m.DemoWebViewDetail, lucide.Globe, webViewDemo},
 				{"Video", m.DemoVideo, m.DemoVideoDetail, lucide.Film, videoDemo},
+				{"Audio", m.DemoAudio, m.DemoAudioDetail, lucide.Volume2, audioDemo},
 				{"Overlay", m.DemoOverlay, m.DemoOverlayDetail, lucide.Layers, cardsDemo(overlayCard)},
 			}},
 			{"Styling", m.GroupStyling, []demo{
