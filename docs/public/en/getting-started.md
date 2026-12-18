@@ -134,6 +134,15 @@ go tool nsgo test
 
 Add libraries with `nsgo add <module>` rather than `go get`: it shows the change first and keeps NSGo on its releases ([Adding libraries](libraries.md#adding-libraries)).
 
+To upgrade NSGo, update `go.mod` and let `go fix` follow renamed APIs:
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+A release that renames or moves an API keeps the old name until the next minor release, and `go fix` rewrites your code to the new one, so upgrade one minor release at a time (`@v0.8`, then `@v0.9`). Make the changes its [release notes](https://github.com/nsgo-dev/nsgo/releases) list under Breaking first: `go fix` needs code that builds.
+
 ### Templates from Go modules
 
 Any Go module can publish templates:

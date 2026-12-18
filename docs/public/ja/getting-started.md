@@ -134,6 +134,15 @@ go tool nsgo test
 
 ライブラリは `go get` ではなく `nsgo add <module>` で追加します。変更内容を先に表示し、NSGo を正式リリースに保ちます（[ライブラリの追加](libraries.md#ライブラリの追加)）。
 
+NSGo を更新するときは、`go.mod` を上げてから `go fix` で名前の変わった API に追従します。
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+API の名前やパッケージを変えたリリースは、次のマイナーリリースまで古い名前を残し、`go fix` がコードを新しい名前に書き換えます。そのため、マイナーリリースは一つずつ上げてください（`@v0.8`、次に `@v0.9`）。[リリースノート](https://github.com/nsgo-dev/nsgo/releases)の Breaking にある変更は先に直します。`go fix` はビルドできるコードにしか働きません。
+
 ### Go モジュールのテンプレート
 
 どの Go モジュールでもテンプレートを公開できます。

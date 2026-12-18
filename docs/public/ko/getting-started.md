@@ -134,6 +134,15 @@ go tool nsgo test
 
 라이브러리는 `go get` 대신 `nsgo add <module>`로 추가합니다. 변경 내용을 먼저 보여 주고 NSGo를 정식 릴리스로 유지합니다([라이브러리 추가](libraries.md#라이브러리-추가)).
 
+NSGo를 업그레이드할 때는 `go.mod`를 올린 뒤 `go fix`로 이름이 바뀐 API를 따라갑니다.
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+API의 이름이나 패키지를 바꾼 릴리스는 다음 마이너 릴리스까지 옛 이름을 남겨 두고, `go fix`가 코드를 새 이름으로 고칩니다. 그러니 마이너 릴리스는 하나씩 올리세요(`@v0.8`, 그다음 `@v0.9`). [릴리스 노트](https://github.com/nsgo-dev/nsgo/releases)의 Breaking에 있는 변경은 먼저 고치세요. `go fix`는 빌드되는 코드에서만 동작합니다.
+
 ### Go 모듈의 템플릿
 
 어떤 Go 모듈이든 템플릿을 게시할 수 있습니다.

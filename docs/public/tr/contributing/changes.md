@@ -35,4 +35,4 @@ Bir bot pull request'i bu bloktan `local-ci-pass`, `local-ci-fail` veya `local-c
 - Bilgileri değişen belgeyi güncelleyin: NSGo'nun nasıl çalıştığı için `docs/architecture/`, uygulamaların onu nasıl kullandığı için `docs/public/` ([Belgeler ve web sitesi](docs.md)).
 - `README.md` ve `docs/readme/README.zh-CN.md`'yi eşdeğer tutun.
 - Kullanıcıların görebildiklerini `(#12 by @you)` gibi tek bir satır olarak, `changelog.d/` içinde kendine ait bir dosyada, `### Fixed` gibi başlığının altında kaydedin ([biçim](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
-- Uygulamaları kodlarını düzenlemeye zorlayan değişiklikleri, nasıl güncelleneceğini söyleyerek `### Breaking` altına koyun.
+- Uygulamaları kodlarını düzenlemeye zorlayan değişiklikleri, nasıl güncelleneceğini söyleyerek `### Breaking` altına koyun. Salt yeniden adlandırma ya da taşıma ise eski adı bir küçük sürüm boyunca `//go:fix inline` ve `Deprecated:` ile işaretli bir yönlendirme bildirimi olarak tutar ve `### Deprecated` altına yazılır ([yeniden adlandırma ve taşıma](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md#renames-and-moves)).

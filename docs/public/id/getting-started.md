@@ -132,6 +132,15 @@ go tool nsgo test
 
 Tambahkan pustaka dengan `nsgo add <module>` alih-alih `go get`: ia menampilkan perubahan lebih dulu dan menjaga NSGo di rilisnya ([Menambah pustaka](libraries.md#menambah-pustaka)).
 
+Untuk memperbarui NSGo, naikkan `go.mod` lalu biarkan `go fix` mengikuti API yang berganti nama:
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+Rilis yang mengganti nama atau memindahkan API mempertahankan nama lama sampai rilis minor berikutnya, dan `go fix` menulis ulang kode Anda ke nama baru, jadi naikkan satu rilis minor setiap kali (`@v0.8`, lalu `@v0.9`). Kerjakan dulu perubahan yang tercantum di bawah Breaking pada [catatan rilis](https://github.com/nsgo-dev/nsgo/releases): `go fix` butuh kode yang bisa dibangun.
+
 ### Template dari modul Go
 
 Modul Go apa pun dapat menerbitkan template:

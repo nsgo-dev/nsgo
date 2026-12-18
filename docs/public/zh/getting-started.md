@@ -132,6 +132,15 @@ go tool nsgo test
 
 添加库时用 `nsgo add <模块>` 代替 `go get`：它会先列出改动，并让 NSGo 保持在正式版本上（[添加库](libraries.md#添加库)）。
 
+升级 NSGo 时，先更新 `go.mod`，再让 `go fix` 跟上改了名的 API：
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+某个版本给 API 改名或换包时，旧名字会保留到下一个次版本，`go fix` 会把代码改成新名字，所以每次只升一个次版本（先 `@v0.8`，再 `@v0.9`）。先按[发布说明](https://github.com/nsgo-dev/nsgo/releases)里 Breaking 下列出的改动修改代码：`go fix` 只处理能编译的代码。
+
 ### 来自 Go 模块的模板
 
 任何 Go 模块都可以发布模板：

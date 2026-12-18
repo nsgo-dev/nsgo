@@ -134,6 +134,15 @@ go tool nsgo test
 
 Añade bibliotecas con `nsgo add <module>` en lugar de `go get`: muestra el cambio primero y mantiene NSGo en sus versiones publicadas ([Añadir bibliotecas](libraries.md#añadir-bibliotecas)).
 
+Para actualizar NSGo, sube `go.mod` y deja que `go fix` siga las API renombradas:
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+Una versión que renombra o mueve una API conserva el nombre antiguo hasta la siguiente versión menor, y `go fix` reescribe tu código con el nuevo, así que actualiza de una versión menor en una (`@v0.8` y luego `@v0.9`). Haz primero los cambios que sus [notas de la versión](https://github.com/nsgo-dev/nsgo/releases) listan bajo Breaking: `go fix` necesita código que compile.
+
 ### Plantillas desde módulos Go
 
 Cualquier módulo Go puede publicar plantillas:

@@ -35,4 +35,4 @@ go tool nsgo test    # every package's tests
 - 事実が変わったドキュメントを更新します。NSGo のしくみは `docs/architecture/`、アプリの使い方は `docs/public/` です（[ドキュメントとサイト](docs.md)）。
 - `README.md` と `docs/readme/README.zh-CN.md` の内容を揃えます。
 - ユーザーに見える変更は `(#12 by @you)` のように 1 行で、`changelog.d/` の独立したファイルに `### Fixed` などの見出しの下に書きます（[形式](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)）。
-- アプリにコードの変更を求めるものは `### Breaking` の下に、更新の仕方とともに書きます。
+- アプリにコードの変更を求めるものは `### Breaking` の下に、更新の仕方とともに書きます。単なる名前の変更や移動は、`//go:fix inline` と `Deprecated:` を付けた転送宣言として古い名前を一つのマイナーリリースだけ残し、`### Deprecated` に書きます（[名前の変更と移動](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md#renames-and-moves)）。

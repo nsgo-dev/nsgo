@@ -35,4 +35,4 @@ go tool nsgo test    # every package's tests
 - Обновляйте документ, факты которого меняются: `docs/architecture/` — как устроен NSGo, `docs/public/` — как его используют приложения ([Документация и сайт](docs.md)).
 - Держите `README.md` и `docs/readme/README.zh-CN.md` равнозначными.
 - Записывайте видимое пользователям одной строкой, например `(#12 by @you)`, в отдельном файле в `changelog.d/` под своим заголовком, например `### Fixed` ([формат](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
-- Изменения, вынуждающие приложения править код, кладите под `### Breaking` с описанием, как обновиться.
+- Изменения, вынуждающие приложения править код, кладите под `### Breaking` с описанием, как обновиться. Простое переименование или перенос вместо этого сохраняет старое имя на один минорный релиз как перенаправляющее объявление с `//go:fix inline` и `Deprecated:`, записанное под `### Deprecated` ([переименования и переносы](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md#renames-and-moves)).

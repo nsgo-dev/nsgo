@@ -132,6 +132,15 @@ go tool nsgo test
 
 Kitaplıkları `go get` yerine `nsgo add <module>` ile ekleyin: önce değişikliği gösterir ve NSGo'yu yayınlanmış sürümlerinde tutar ([Kitaplık eklemek](libraries.md#kitaplık-eklemek)).
 
+NSGo'yu yükseltmek için `go.mod`'u güncelleyin, ardından `go fix`'in yeniden adlandırılan API'leri izlemesine izin verin:
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+Bir API'yi yeniden adlandıran ya da taşıyan sürüm, eski adı bir sonraki küçük sürüme kadar korur ve `go fix` kodunuzu yeni ada göre yeniden yazar; bu yüzden küçük sürümleri birer birer yükseltin (`@v0.8`, sonra `@v0.9`). Önce [sürüm notlarının](https://github.com/nsgo-dev/nsgo/releases) Breaking altında listelediği değişiklikleri yapın: `go fix` derlenen kod ister.
+
 ### Go modüllerinden şablonlar
 
 Herhangi bir Go modülü şablon yayınlayabilir:

@@ -132,6 +132,15 @@ go tool nsgo test
 
 新增程式庫時用 `nsgo add <模組>` 代替 `go get`：它會先列出變更，並讓 NSGo 保持在正式版本上（[新增程式庫](libraries.md#新增程式庫)）。
 
+升級 NSGo 時，先更新 `go.mod`，再讓 `go fix` 跟上改了名的 API：
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+某個版本為 API 改名或換套件時，舊名稱會保留到下一個次版本，`go fix` 會把程式碼改成新名稱，所以每次只升一個次版本（先 `@v0.8`，再 `@v0.9`）。先依[發布說明](https://github.com/nsgo-dev/nsgo/releases)中 Breaking 下列出的變更修改程式碼：`go fix` 只處理能編譯的程式碼。
+
 ### 來自 Go 模組的模板
 
 任何 Go 模組都可以發佈模板：

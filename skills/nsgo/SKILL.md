@@ -12,8 +12,11 @@ NSGo is early and changes quickly, with no stable API yet. Use the latest versio
 ```sh
 go get github.com/nsgo-dev/nsgo@latest
 go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo@latest
+go fix ./...      # after an upgrade, once the module builds: rewrites calls of renamed or moved APIs
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo   # the source, docs/public/en and examples/
 ```
+
+A release that renames or moves an API keeps the old name, marked `Deprecated:`, until the next minor release, so upgrade one minor release at a time, fix what its release notes list under Breaking, then run `go fix ./...`. [Upgrading](https://nsgo.dev/docs/getting-started.md#the-projects-nsgo)
 
 The docs are at <https://nsgo.dev/docs/>; <https://nsgo.dev/llms.txt> lists every page as Markdown, and <https://nsgo.dev/llms-full.txt> holds them all. In the module directory, `examples/gallery` demonstrates every component, and `examples/hello` is the smallest app; copy their structure rather than inventing one. What is missing is in `docs/roadmap.md`: check it before assuming a feature exists on a target.
 

@@ -35,4 +35,4 @@ Một bot gắn nhãn pull request là `local-ci-pass`, `local-ci-fail` hoặc `
 - Cập nhật tài liệu có thông tin thay đổi: `docs/architecture/` cho cách NSGo hoạt động, `docs/public/` cho cách ứng dụng dùng nó ([Tài liệu và trang web](docs.md)).
 - Giữ `README.md` và `docs/readme/README.zh-CN.md` tương đương.
 - Ghi những gì người dùng thấy thành một dòng, như `(#12 by @you)`, trong một tệp riêng ở `changelog.d/` dưới tiêu đề của nó, như `### Fixed` ([định dạng](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
-- Đặt các thay đổi buộc ứng dụng phải sửa mã dưới `### Breaking`, kèm cách cập nhật.
+- Đặt các thay đổi buộc ứng dụng phải sửa mã dưới `### Breaking`, kèm cách cập nhật. Việc chỉ đổi tên hoặc chuyển chỗ thì giữ tên cũ thêm một bản phụ dưới dạng khai báo chuyển tiếp có `//go:fix inline` và `Deprecated:`, ghi dưới `### Deprecated` ([đổi tên và chuyển chỗ](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md#renames-and-moves)).

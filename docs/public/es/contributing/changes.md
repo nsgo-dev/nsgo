@@ -35,4 +35,4 @@ Un bot etiqueta la pull request como `local-ci-pass`, `local-ci-fail` o `local-c
 - Actualiza el documento cuyos hechos cambian: `docs/architecture/` para cómo funciona NSGo, `docs/public/` para cómo lo usan las apps ([Documentación y sitio web](docs.md)).
 - Mantén equivalentes `README.md` y `docs/readme/README.zh-CN.md`.
 - Anota lo que los usuarios pueden ver en una línea, como `(#12 by @you)`, en un archivo propio en `changelog.d/` bajo su encabezado, como `### Fixed` ([formato](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
-- Pon bajo `### Breaking` los cambios que obligan a las apps a editar su código, diciendo cómo actualizar.
+- Pon bajo `### Breaking` los cambios que obligan a las apps a editar su código, diciendo cómo actualizar. Un simple cambio de nombre o de paquete conserva el nombre antiguo durante una versión menor como declaración de reenvío marcada con `//go:fix inline` y `Deprecated:`, listada bajo `### Deprecated` ([renombrar y mover](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md#renames-and-moves)).

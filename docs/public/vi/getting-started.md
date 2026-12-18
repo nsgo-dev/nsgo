@@ -132,6 +132,15 @@ go tool nsgo test
 
 Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó hiện thay đổi trước và giữ NSGo trên các bản phát hành ([Thêm thư viện](libraries.md#thêm-thư-viện)).
 
+Để nâng cấp NSGo, cập nhật `go.mod` rồi để `go fix` theo các API đã đổi tên:
+
+```sh
+go get github.com/nsgo-dev/nsgo@latest
+go fix ./...
+```
+
+Bản phát hành đổi tên hoặc chuyển chỗ một API sẽ giữ tên cũ đến bản phụ (minor) kế tiếp, và `go fix` viết lại mã của bạn sang tên mới, nên hãy nâng từng bản phụ một (`@v0.8`, rồi `@v0.9`). Hãy làm trước các thay đổi mà [ghi chú phát hành](https://github.com/nsgo-dev/nsgo/releases) liệt kê dưới Breaking: `go fix` cần mã biên dịch được.
+
 ### Mẫu từ module Go
 
 Bất kỳ module Go nào cũng có thể phát hành mẫu:
