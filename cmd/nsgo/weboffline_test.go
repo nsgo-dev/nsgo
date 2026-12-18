@@ -901,8 +901,18 @@ let offline = false;
 let tamperedV2Chunk = false;
 const fetchLog = [];
 
+// Bun's Request drops the integrity option, which browsers and Node keep, so the worker gets one that keeps it.
+class SRIRequest extends Request {
+  #integrity;
+  constructor(input, init = {}) {
+    super(input, init);
+    this.#integrity = init.integrity ?? (input instanceof Request ? input.integrity : "") ?? "";
+  }
+  get integrity() { return this.#integrity; }
+}
+
 async function sriFetch(input, init) {
-  const req = input instanceof Request ? input : new Request(input, init);
+  const req = input instanceof SRIRequest && !init ? input : new SRIRequest(input, init);
   fetchLog.push({ url: req.url, integrity: req.integrity || "" });
   if (offline) throw new TypeError("network offline");
   if (!networkFiles.has(req.url)) return new Response("not found", { status: 404 });
@@ -929,7 +939,7 @@ function loadWorker(filename) {
     caches,
     fetch: sriFetch,
     URL,
-    Request,
+    Request: SRIRequest,
     Response,
     Headers,
   };
