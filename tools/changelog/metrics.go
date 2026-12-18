@@ -151,9 +151,10 @@ func measure(root, base, tip string) (releaseMetrics, error) {
 }
 
 // blameFix blames, at the fix's parent, the source lines the fix changed or deleted, crediting each to the range when its commit is one of the range's.
+// The diff pins its prefixes and color, as a maintainer's diff.noprefix, diff.srcPrefix or color.diff would otherwise hide every file from the parser and report no in-cycle fixes.
 func blameFix(root string, f *fixBlame, inRange map[string]string) error {
 	parent := f.sha + "^"
-	diff, err := git(root, "-c", "core.quotePath=false", "diff", "-U0", "--no-renames", "--no-ext-diff", parent, f.sha)
+	diff, err := git(root, "-c", "core.quotePath=false", "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", parent, f.sha)
 	if err != nil {
 		return err
 	}

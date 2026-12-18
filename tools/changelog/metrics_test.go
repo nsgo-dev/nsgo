@@ -58,6 +58,17 @@ func TestMeasure(t *testing.T) {
 	if m != want {
 		t.Errorf("measure = %+v, want %+v", m, want)
 	}
+	// A maintainer's diff configuration must not change what the diff parser sees.
+	for _, kv := range [][2]string{{"diff.noprefix", "true"}, {"diff.srcPrefix", "x/"}, {"color.diff", "always"}} {
+		cmd := exec.Command("git", "config", kv[0], kv[1])
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git config %s: %v\n%s", kv[0], err, out)
+		}
+		if m, err := measure(root, "v0.1.0", "HEAD"); err != nil || m != want {
+			t.Errorf("with %s=%s: measure = %+v, %v, want %+v", kv[0], kv[1], m, err, want)
+		}
+	}
 }
 
 // The metrics command defaults to the newest release before the tip, skipping nightlies, and counts the regressions opened between the two.
