@@ -52,6 +52,19 @@ func TestGoFixInlineProblems(t *testing.T) {
 		{"statement call", "// Deprecated: Use Close.\n//\n//go:fix inline\nfunc Stop(x int) { Close(x) }", 0},
 		{"method", "// Deprecated: Use Send.\n//\n//go:fix inline\nfunc (t *T) Write(b []byte) bool { return t.Send(b) }", 0},
 		{"moved function", "// Deprecated: Use updater.SetChannel.\n//\n//go:fix inline\nfunc SetChannel(s string) { updater.SetChannel(s) }", 0},
+		{"receiver as argument", "// Deprecated: Use Use.\n//\n//go:fix inline\nfunc (t *T) Put(b []byte) bool { return Use(t, b) }", 0},
+		{"variadic", "// Deprecated: Use Join.\n//\n//go:fix inline\nfunc Cat(sep string, s ...string) string { return Join(sep, s...) }", 0},
+		{"generic", "// Deprecated: Use Map.\n//\n//go:fix inline\nfunc Apply[T any](v []T, f func(T) T) []T { return Map[T](v, f) }", 0},
+		{"parameter twice", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc Old(x int) int { return New(x, x) }", 1},
+		{"parameter dropped", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc Old(x, y int) int { return New(x) }", 1},
+		{"parameters reordered", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc Old(x, y int) int { return New(y, x) }", 1},
+		{"parameter in expression", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc Old(x int) int { return New(x + 1) }", 1},
+		{"parameter as callee", "// Deprecated: Use Do.\n//\n//go:fix inline\nfunc Old(x T) { x.Do() }", 1},
+		{"blank parameter", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc Old(_ int) int { return New() }", 1},
+		{"unnamed receiver", "// Deprecated: Use New.\n//\n//go:fix inline\nfunc (T) Old() int { return New() }", 1},
+		{"receiver twice", "// Deprecated: Use Send.\n//\n//go:fix inline\nfunc (t *T) Write() bool { return t.Send(t) }", 1},
+		{"variadic not spread", "// Deprecated: Use Join.\n//\n//go:fix inline\nfunc Cat(s ...string) string { return Join(s) }", 1},
+		{"spread without variadic", "// Deprecated: Use Join.\n//\n//go:fix inline\nfunc Cat(s []string) string { return Join(s...) }", 1},
 		{"constant", "// Deprecated: Use ButtonDanger.\n//\n//go:fix inline\nconst Danger = ButtonDanger", 0},
 		{"constant group", "// Deprecated: Use the Button names.\n//\n//go:fix inline\nconst (\n\tDanger = ButtonDanger\n\tPrimary = ui.ButtonPrimary\n)", 0},
 		{"alias", "// Deprecated: Use Composition.\n//\n//go:fix inline\ntype Preedit = Composition", 0},
@@ -79,7 +92,7 @@ func TestGoFixInlineProblems(t *testing.T) {
 	}
 }
 
-// goFixInlineProblems lists the exported //go:fix inline declarations in f that lack a Deprecated: paragraph or that go fix would not inline: it inlines a function only when the call reduces to its body without a function literal, which a body of one call always does, a constant only when it names another, and a type only when it is an alias.
+// goFixInlineProblems lists the exported //go:fix inline declarations in f that lack a Deprecated: paragraph or that go fix would not inline: it inlines a function at every call only when the call reduces to its body without a binding or a function literal, which a body of one call that passes its receiver and parameters on once each, in order, as bare names guarantees (go fix leaves Old(f()) alone when Old's body is New(x, x)), a constant only when it names another, and a type only when it is an alias.
 func goFixInlineProblems(fset *token.FileSet, f *ast.File) []string {
 	var problems []string
 	report := func(pos token.Pos, format string, args ...any) {
@@ -94,8 +107,8 @@ func goFixInlineProblems(fset *token.FileSet, f *ast.File) []string {
 			if !hasDeprecated(decl.Doc) {
 				report(decl.Pos(), "//go:fix inline func %s has no Deprecated: paragraph naming its replacement", decl.Name.Name)
 			}
-			if !forwardsOneCall(decl.Body) {
-				report(decl.Pos(), "//go:fix inline func %s must be one call of its replacement, which go fix inlines; a longer body breaks directly", decl.Name.Name)
+			if !forwardsOneCall(decl) {
+				report(decl.Pos(), "//go:fix inline func %s must be one call of its replacement passing its receiver and parameters once each, in order, which go fix inlines at every call; any other body leaves some callers to break", decl.Name.Name)
 			}
 		case *ast.GenDecl:
 			group := hasGoFixInline(decl.Doc)
@@ -149,22 +162,91 @@ func hasDeprecated(doc *ast.CommentGroup) bool {
 	return false
 }
 
-func forwardsOneCall(body *ast.BlockStmt) bool {
+// forwardsOneCall reports whether decl's body is one call whose operands are exactly its receiver and parameters, each a bare name used once and in order, with a variadic parameter passed on as x...: go fix leaves a call whose arguments would need a binding, such as Old(f()) when Old uses x twice, drops it or reorders it.
+func forwardsOneCall(decl *ast.FuncDecl) bool {
+	body := decl.Body
 	if body == nil || len(body.List) != 1 {
 		return false
 	}
+	var call *ast.CallExpr
 	switch s := body.List[0].(type) {
 	case *ast.ExprStmt:
-		_, ok := s.X.(*ast.CallExpr)
-		return ok
+		call, _ = s.X.(*ast.CallExpr)
 	case *ast.ReturnStmt:
-		if len(s.Results) != 1 {
+		if len(s.Results) == 1 {
+			call, _ = s.Results[0].(*ast.CallExpr)
+		}
+	}
+	if call == nil {
+		return false
+	}
+	var names []string
+	if decl.Recv != nil {
+		names = fieldNames(decl.Recv)
+		if names == nil {
 			return false
 		}
-		_, ok := s.Results[0].(*ast.CallExpr)
-		return ok
 	}
-	return false
+	params := fieldNames(decl.Type.Params)
+	if params == nil {
+		return false
+	}
+	names = append(names, params...)
+	operands := call.Args
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && decl.Recv != nil {
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == names[0] {
+			operands = append([]ast.Expr{sel.X}, call.Args...)
+		}
+	}
+	if len(operands) != len(names) {
+		return false
+	}
+	for i, op := range operands {
+		if id, ok := op.(*ast.Ident); !ok || id.Name != names[i] {
+			return false
+		}
+	}
+	variadic := false
+	if fields := decl.Type.Params.List; len(fields) > 0 {
+		_, variadic = fields[len(fields)-1].Type.(*ast.Ellipsis)
+	}
+	if variadic != call.Ellipsis.IsValid() {
+		return false
+	}
+	uses := map[string]int{}
+	ast.Inspect(call, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			ast.Inspect(n.X, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					uses[id.Name]++
+				}
+				return true
+			})
+			return false
+		case *ast.Ident:
+			uses[n.Name]++
+		}
+		return true
+	})
+	return !slices.ContainsFunc(names, func(name string) bool { return uses[name] != 1 })
+}
+
+// fieldNames lists fields' names in order, or nil when one is unnamed or blank, as a forwarder would then drop an argument; an empty list gives an empty, non-nil slice.
+func fieldNames(fields *ast.FieldList) []string {
+	names := []string{}
+	for _, f := range fields.List {
+		if len(f.Names) == 0 {
+			return nil
+		}
+		for _, n := range f.Names {
+			if n.Name == "_" {
+				return nil
+			}
+			names = append(names, n.Name)
+		}
+	}
+	return names
 }
 
 func isName(e ast.Expr) bool {
