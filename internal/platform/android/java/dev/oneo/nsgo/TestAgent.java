@@ -12,9 +12,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.view.ActionMode;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
 import android.view.View;
@@ -387,6 +390,39 @@ final class TestAgent {
                 view.testReply(id, "", new JSONObject().put("Start", field.getSelectionStart()).put("End", field.getSelectionEnd()).toString());
                 return;
             }
+            case "edit-menu": {
+                // The visible items of the floating edit menu a text field opened (InputField.openEditMenu), by name.
+                JSONArray items = new JSONArray();
+                ActionMode mode = editMenu(activity().getWindow().getDecorView());
+                if (mode != null) {
+                    Menu menu = mode.getMenu();
+                    for (int i = 0; i < menu.size(); i++) {
+                        MenuItem item = menu.getItem(i);
+                        String name = editMenuItemName(item.getItemId());
+                        if (item.isVisible() && name != null) items.put(name);
+                    }
+                }
+                view.testReply(id, "", items.toString());
+                return;
+            }
+            case "edit-menu-choose": {
+                ActionMode mode = editMenu(activity().getWindow().getDecorView());
+                if (mode == null) throw new IllegalStateException("no edit menu is open");
+                Menu menu = mode.getMenu();
+                MenuItem chosen = null;
+                for (int i = 0; i < menu.size(); i++) {
+                    MenuItem item = menu.getItem(i);
+                    if (op.getString("item").equals(editMenuItemName(item.getItemId()))) chosen = item;
+                }
+                if (chosen == null || !chosen.isVisible()) throw new IllegalStateException("the edit menu does not offer " + op.getString("item"));
+                view.inputGate.enterScripted();
+                try {
+                    menu.performIdentifierAction(chosen.getItemId(), 0);
+                } finally {
+                    view.inputGate.leaveScripted();
+                }
+                break;
+            }
             case "copy-selection": {
                 Selection selected = (Selection) field(view, "selection");
                 if (selected == null || selected.isEmpty()) throw new IllegalStateException("no native text selection");
@@ -573,6 +609,31 @@ final class TestAgent {
                 throw new IllegalArgumentException("unknown step " + op);
         }
         view.testReply(id, "", "");
+    }
+
+    /** Returns the edit menu a text field under v has open, or null. */
+    private static ActionMode editMenu(View v) throws Exception {
+        if (v instanceof InputField) {
+            ActionMode mode = (ActionMode) field(v, "editMenu");
+            if (mode != null) return mode;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ActionMode mode = editMenu(group.getChildAt(i));
+                if (mode != null) return mode;
+            }
+        }
+        return null;
+    }
+
+    /** Names an edit menu item as tests ask for it. */
+    private static String editMenuItemName(int itemId) {
+        if (itemId == android.R.id.cut) return "cut";
+        if (itemId == android.R.id.copy) return "copy";
+        if (itemId == android.R.id.paste) return "paste";
+        if (itemId == android.R.id.selectAll) return "selectAll";
+        return null;
     }
 
     /** Reads owner's field name, declared on its class or a superclass, as NsgoView subclasses its node views to draw their decoration. */

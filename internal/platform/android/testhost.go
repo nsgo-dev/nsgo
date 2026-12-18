@@ -24,6 +24,8 @@ func init() { testhost.Register(&host{}) }
 type host struct {
 	s    *surface
 	test *testOpen
+	// live is the surface Open last returned, for native tests that ask the test agent what nsgotest's steps cannot.
+	live *testSurface
 }
 
 func (h *host) Main(run func() int) {
@@ -51,6 +53,7 @@ func (h *host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (tes
 		return nil, errors.New("the runtime did not start")
 	}
 	t := newTestSurface(h.s, h.test)
+	h.live = t
 	h.s.startEngine(app, size, h.test.geometry, Options{}, h.test)
 	return t, nil
 }
