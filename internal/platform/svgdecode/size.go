@@ -94,8 +94,8 @@ func webpHeaderSize(data []byte) (driver.Size, error) {
 		if len(data) < 30 {
 			return driver.Size{}, errUnsupportedSize
 		}
-		w := 1 + uint32(data[24]) | uint32(data[25])<<8 | uint32(data[26])<<16
-		h := 1 + uint32(data[27]) | uint32(data[28])<<8 | uint32(data[29])<<16
+		w := 1 + (uint32(data[24]) | uint32(data[25])<<8 | uint32(data[26])<<16)
+		h := 1 + (uint32(data[27]) | uint32(data[28])<<8 | uint32(data[29])<<16)
 		return driver.Size{Width: driver.Points(w), Height: driver.Points(h)}, nil
 	case "VP8 ":
 		if len(data) < 30 || data[23] != 0x9d || data[24] != 0x01 || data[25] != 0x2a {
