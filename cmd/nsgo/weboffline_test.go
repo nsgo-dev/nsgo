@@ -116,8 +116,14 @@ func main() {
 	if plainApp.Wasm != newApp.Wasm || plainApp.Loader != newApp.Loader {
 		t.Fatal("enabling offline delivery changed the app module or loader")
 	}
-	if _, err := os.Stat(filepath.Join(plainDir, offlineWorkerName)); !os.IsNotExist(err) {
-		t.Fatalf("a default build has a service worker: %v", err)
+	// A default build's worker only shows notifications with buttons: it caches nothing, and the page registers it only as it enables notifications.
+	if worker, err := os.ReadFile(filepath.Join(plainDir, offlineWorkerName)); err != nil || strings.Contains(string(worker), `addEventListener("fetch"`) {
+		t.Fatalf("a default build's service worker serves fetches: %v", err)
+	}
+	if mounts, _ := filepath.Glob(filepath.Join(plainDir, "mount.*.js")); len(mounts) != 1 {
+		t.Fatalf("mount modules %v", mounts)
+	} else if mount, err := os.ReadFile(mounts[0]); err != nil || strings.Contains(string(mount), "serviceWorker") {
+		t.Fatalf("a default build's page registers a service worker as it mounts: %v", err)
 	}
 	plainPage, err := os.ReadFile(filepath.Join(plainDir, "index.html"))
 	if err != nil {
