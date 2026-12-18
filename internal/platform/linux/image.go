@@ -494,7 +494,8 @@ func decodeImageGo(data []byte, r decodeRequest) (*picture, error) {
 }
 
 // decodeImageFile decodes a verified regular local image file directly with
-// glycin via GFile when glycin reads its format, keeping both encoded file
+// glycin via GFile when glycin reads its format, or from one read of it into
+// GLib memory when it is on a network volume, keeping both encoded file
 // bytes and decoded pixels off Go's heap. SVG, KTX2, unsupported formats, or
 // environments without glycin fall back cleanly to reading the file without
 // retaining it in imageload's LRU cache.
@@ -517,7 +518,16 @@ func decodeImageFile(ctx context.Context, lf imageload.LocalFile, r decodeReques
 	}
 	format := imagedecode.Sniff(head)
 	if glycinReads(format) {
-		pic, err := glycinDecodeFile(lf.Path, r)
+		var pic *picture
+		var err error
+		if imageload.OnNetworkVolume(lf.Path) {
+			pic, err = glycinDecodeNetworkFile(ctx, lf, r, progress)
+			if err != nil && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		} else {
+			pic, err = glycinDecodeFile(lf.Path, r)
+		}
 		if err == nil {
 			if pic.frames != nil {
 				pic.plays = imagedecode.PlaysFile(lf.Path)

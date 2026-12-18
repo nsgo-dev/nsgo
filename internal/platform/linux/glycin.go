@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // Glycin, GNOME's image loading library, decodes images where the system
@@ -61,6 +63,8 @@ var (
 	glyGBytesUnref     func(bytes uintptr)
 	glyGBytesGetData   func(bytes uintptr, size *uintptr) uintptr
 	glyGMalloc         func(size uintptr) uintptr
+	glyGTryMalloc      func(size uintptr) uintptr
+	glyGFree           func(mem uintptr)
 	glyGStrfreev       func(strv uintptr)
 	glyGErrorFree      func(err uintptr)
 	glyGObjectUnref    func(object uintptr)
@@ -253,6 +257,37 @@ func glycinDecodeFile(path string, r decodeRequest) (*picture, error) {
 	}
 	defer glyGObjectUnref(file)
 	loader := glyLoaderNew(file)
+	if loader == 0 {
+		return nil, errors.New("glycin: cannot make a loader")
+	}
+	defer glyGObjectUnref(loader)
+	return glycinDecodeLoader(loader, r)
+}
+
+// glycinDecodeNetworkFile decodes lf, a file on a network volume, from one
+// plain read of it into GLib memory (imageload.ReadNative), as glycin's GFile
+// would read it piece by piece.
+func glycinDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, r decodeRequest, progress imageload.Progress) (*picture, error) {
+	if !glycinAvailable() {
+		return nil, errors.New("glycin: unavailable")
+	}
+	var mem uintptr
+	n, err := imageload.ReadNative(ctx, lf, func(size int) []byte {
+		mem = glyGTryMalloc(uintptr(size))
+		if mem == 0 {
+			return nil
+		}
+		return unsafe.Slice((*byte)(cPointer(mem)), size)
+	}, progress)
+	if err != nil {
+		if mem != 0 {
+			glyGFree(mem)
+		}
+		return nil, err
+	}
+	in := glyGBytesNewTake(mem, uintptr(n))
+	defer glyGBytesUnref(in)
+	loader := glyLoaderNewForBytes(in)
 	if loader == 0 {
 		return nil, errors.New("glycin: cannot make a loader")
 	}
@@ -507,5 +542,7 @@ func bindNativeBytes() {
 		reg(&glyGBytesUnref, glibLib, "g_bytes_unref")
 		reg(&glyGBytesGetData, glibLib, "g_bytes_get_data")
 		reg(&glyGMalloc, glibLib, "g_malloc")
+		reg(&glyGTryMalloc, glibLib, "g_try_malloc")
+		reg(&glyGFree, glibLib, "g_free")
 	})
 }

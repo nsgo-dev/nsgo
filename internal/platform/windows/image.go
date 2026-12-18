@@ -408,7 +408,7 @@ func decodeImageFileRequest(ctx context.Context, lf imageload.LocalFile, request
 		}
 	}
 	if tryWIC {
-		pic, werr := wicDecodeFileRequest(ctx, lf.Path, request)
+		pic, werr := wicDecodeFileRequest(ctx, lf, request, progress)
 		if werr == nil {
 			if progress != nil && lf.Size > 0 {
 				progress(lf.Size, lf.Size)

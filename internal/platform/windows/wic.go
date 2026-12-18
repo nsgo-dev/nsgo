@@ -17,10 +17,12 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // Windows Imaging Component (WIC) decodes local raster image files directly
-// from their filesystem path into native CoTaskMemAlloc buffers of
+// from their filesystem path, or from one read of a network volume's file
+// into native memory, into native CoTaskMemAlloc buffers of
 // premultiplied BGRA (GUID_WICPixelFormat32bppPBGRA), keeping both encoded
 // file bytes and decoded pixels off Go's heap. Multi-frame animations, SVG,
 // KTX2 and any format WIC rejects fall back cleanly to imagedecode.
@@ -92,15 +94,21 @@ func wicDisabled() bool {
 // the file has more than one frame, it returns errWICFallback so callers can
 // handle animation delays, disposal and loop counts.
 func wicDecodeFile(path string, still bool) (*picture, error) {
-	return wicDecodeFileRequest(context.Background(), path, imageDecodeRequest{still: still})
+	return wicDecodeFileRequest(context.Background(), imageload.LocalFile{Path: path}, imageDecodeRequest{still: still}, nil)
 }
 
-func wicDecodeFileRequest(ctx context.Context, path string, request imageDecodeRequest) (*picture, error) {
-	if path == "" || wicDisabled() {
+// wicDecodeFileRequest decodes lf as wicDecodeFile does, from one read of it
+// into native memory when it is on a network volume (imageload.ReadNative),
+// as CreateDecoderFromFilename would read it piece by piece.
+func wicDecodeFileRequest(ctx context.Context, lf imageload.LocalFile, request imageDecodeRequest, progress imageload.Progress) (*picture, error) {
+	if lf.Path == "" || wicDisabled() {
 		return nil, errWICFallback
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if lf.Size > 0 && imageload.OnNetworkVolume(lf.Path) {
+		return wicDecodeNetworkFile(ctx, lf, request, progress)
 	}
 	factory, closeFactory, err := openWICFactory()
 	if err != nil {
@@ -114,7 +122,7 @@ func wicDecodeFileRequest(ctx context.Context, path string, request imageDecodeR
 	var decoder *comObject
 	if hr := factory.call(
 		wicFactoryCreateDecoderFromFilename,
-		uintptr(unsafe.Pointer(wide(path))),
+		uintptr(unsafe.Pointer(wide(lf.Path))),
 		0,
 		genericRead,
 		wicDecodeMetadataCacheOnDemand,
@@ -123,7 +131,45 @@ func wicDecodeFileRequest(ctx context.Context, path string, request imageDecodeR
 		return nil, hresultError("wic: CreateDecoderFromFilename", hr)
 	}
 	defer decoder.release()
+	return decodeWICFile(ctx, factory, decoder, request)
+}
 
+// wicDecodeNetworkFile decodes lf, a file on a network volume, from one plain
+// read of it into CoTaskMemAlloc memory.
+func wicDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, request imageDecodeRequest, progress imageload.Progress) (*picture, error) {
+	factory, closeFactory, err := openWICFactory()
+	if err != nil {
+		return nil, err
+	}
+	defer closeFactory()
+	var mem uintptr
+	n, err := imageload.ReadNative(ctx, lf, func(size int) []byte {
+		if uint64(size) > uint64(^uint32(0)) {
+			return nil
+		}
+		mem, _, _ = coTaskMemAlloc.Call(uintptr(size))
+		if mem == 0 {
+			return nil
+		}
+		return unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), size)
+	}, progress)
+	if mem != 0 {
+		defer coTaskMemFree.Call(mem)
+	}
+	if err != nil {
+		return nil, err
+	}
+	decoder, closeDecoder, err := openWICMemoryDecoder(factory, mem, n)
+	if err != nil {
+		return nil, err
+	}
+	defer closeDecoder()
+	return decodeWICFile(ctx, factory, decoder, request)
+}
+
+// decodeWICFile decodes a file's still frame, or leaves an animation to
+// imagedecode.
+func decodeWICFile(ctx context.Context, factory, decoder *comObject, request imageDecodeRequest) (*picture, error) {
 	var count uint32
 	if hr := decoder.call(wicDecoderGetFrameCount, uintptr(unsafe.Pointer(&count))); failed(hr) {
 		return nil, hresultError("wic: GetFrameCount", hr)
@@ -272,20 +318,35 @@ func openWICDecoder(factory *comObject, data []byte) (*comObject, func(), error)
 	if len(data) == 0 || uint64(len(data)) > uint64(^uint32(0)) {
 		return nil, nil, imagedecode.ErrFormat
 	}
+	var pinner runtime.Pinner
+	pinner.Pin(&data[0])
+	decoder, closeDecoder, err := openWICMemoryDecoder(factory, uintptr(unsafe.Pointer(&data[0])), len(data))
+	if err != nil {
+		pinner.Unpin()
+		return nil, nil, err
+	}
+	return decoder, func() {
+		closeDecoder()
+		pinner.Unpin()
+		runtime.KeepAlive(data)
+	}, nil
+}
+
+// openWICMemoryDecoder decodes the n bytes at mem, which must outlive close.
+func openWICMemoryDecoder(factory *comObject, mem uintptr, n int) (*comObject, func(), error) {
+	if mem == 0 || n <= 0 || uint64(n) > uint64(^uint32(0)) {
+		return nil, nil, imagedecode.ErrFormat
+	}
 	var stream *comObject
 	if hr := factory.call(wicCreateStream, uintptr(unsafe.Pointer(&stream))); failed(hr) || stream == nil {
 		return nil, nil, hresultError("windows: create image stream", hr)
 	}
-	var pinner runtime.Pinner
-	pinner.Pin(&data[0])
 	var decoder *comObject
 	closeDecoder := func() {
 		decoder.release()
 		stream.release()
-		pinner.Unpin()
-		runtime.KeepAlive(data)
 	}
-	if hr := stream.call(wicStreamFromMemory, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); failed(hr) {
+	if hr := stream.call(wicStreamFromMemory, mem, uintptr(n)); failed(hr) {
 		closeDecoder()
 		return nil, nil, hresultError("windows: open image stream", hr)
 	}
