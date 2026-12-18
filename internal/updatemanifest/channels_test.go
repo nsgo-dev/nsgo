@@ -375,11 +375,17 @@ func TestReader(t *testing.T) {
 		if found, err := r.Find(ctx, q); found != nil || !errors.Is(err, ErrReplayed) || r.Accepted[key0] != "12" {
 			t.Errorf("a combined feed's replay: %+v, %v, accepted %v", found, err, r.Accepted)
 		}
-		// A manifest listing nothing for the installation is refused once a build was accepted.
-		s.files["https://m1.example/"+feed.URL] = signed(t, key, release("beta", "20", 0, "linux_x64"))
-		if found, err := r.Find(ctx, q); found != nil || !errors.Is(err, ErrReplayed) {
-			t.Errorf("another channel's manifest after an accepted build: %+v, %v", found, err)
+		// A manifest listing nothing for the installation, as a release that leaves its target out, offers nothing newer and records nothing.
+		s.files["https://m1.example/"+feed.URL] = signed(t, key, release("beta", "20", 0, "linux_x64"), release("", "21", 0, "windows_x64"))
+		if found, err := r.Find(ctx, q); found != nil || err != nil || r.Accepted[key0] != "12" {
+			t.Errorf("a manifest listing nothing for the installation: %+v, %v, accepted %v", found, err, r.Accepted)
 		}
+		// Served by a mirror to withhold a release, the origin's newer one replaces it.
+		s.files[feed.URL] = signed(t, key, release("", "13", 2, "linux_x64"))
+		if found, err := r.Find(ctx, q); err != nil || found == nil || found.Build != "13" || r.Source != OriginSource {
+			t.Errorf("a withholding mirror: %+v, %v, from %q", found, err, r.Source)
+		}
+		delete(s.files, feed.URL)
 
 		// A record of the beta's channels is its own, so moving to the default stream in the same feed is not a replay.
 		s.files[feed.URL] = signed(t, key, release("", "12", 2, "linux_x64"), release("beta", "15", 2, "linux_x64"))

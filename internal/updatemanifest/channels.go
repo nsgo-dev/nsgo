@@ -204,7 +204,7 @@ type Reader struct {
 	Keys   []updatekey.PublicKey
 	// App is the running app's identifier (Manifest.App): a manifest naming another app is passed over (ErrOtherApp); "" takes any.
 	App string
-	// Accepted records the newest build accepted from each manifest on the installation's channels and target, whatever its rollout, keyed by the manifest's URL and the channels the query takes, so moving to other channels starts a record of its own. Find passes over a source that serves one whose newest build on those channels and target is older, or lists none (ErrReplayed). A record kept under the URL alone, as builds before this one kept the newest build of any channel, is measured against the manifest's newest build of any channel until a record of the query's channels replaces it. nil starts empty.
+	// Accepted records the newest build accepted from each manifest on the installation's channels and target, whatever its rollout, keyed by the manifest's URL and the channels the query takes, so moving to other channels starts a record of its own. Find passes over a source that serves one whose newest build on those channels and target is older (ErrReplayed); one that lists none offers nothing newer. A record kept under the URL alone, as builds before this one kept the newest build of any channel, is measured against the manifest's newest build of any channel until a record of the query's channels replaces it. nil starts empty.
 	Accepted map[string]string
 }
 
@@ -316,7 +316,7 @@ func (r *Reader) crossCheck(ctx context.Context, u string, q *Query) *File {
 	return f
 }
 
-// readFrom reads source, one of left sources still to try for the manifest at u, within its share of ctx's deadline, and refuses a manifest whose newest build on q's channels and target is older than accepted before from u on them, or which lists none.
+// readFrom reads source, one of left sources still to try for the manifest at u, within its share of ctx's deadline, and refuses a manifest whose newest build on q's channels and target is older than accepted before from u on them. One that lists none has nothing newer, as a release that leaves the target out has none, and a mirror that serves one to withhold a release is caught by the origin's check.
 func (r *Reader) readFrom(ctx context.Context, source, u string, q *Query, left int) (*File, error) {
 	if deadline, ok := ctx.Deadline(); ok && left > 1 {
 		var cancel context.CancelFunc
@@ -338,8 +338,8 @@ func (r *Reader) readFrom(ctx context.Context, source, u string, q *Query, left 
 		return nil, fmt.Errorf("%w: %s names %s, not %s", ErrOtherApp, source, f.App, r.App)
 	}
 	if before := r.Accepted[q.acceptedKey(u)]; before != "" {
-		if newest := q.newest(&f.Manifest); newest == "" || appcast.Compare(newest, before) < 0 {
-			return nil, fmt.Errorf("%w: %s lists build %q on the installation's channels, and build %s was accepted before", ErrReplayed, source, newest, before)
+		if newest := q.newest(&f.Manifest); newest != "" && appcast.Compare(newest, before) < 0 {
+			return nil, fmt.Errorf("%w: %s lists build %s on the installation's channels, and build %s was accepted before", ErrReplayed, source, newest, before)
 		}
 	} else if before := r.Accepted[u]; before != "" {
 		if newest := f.Newest(); appcast.Compare(newest, before) < 0 {
