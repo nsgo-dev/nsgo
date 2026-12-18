@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"os"
@@ -85,18 +86,17 @@ func bundleAssetEntries(appID string, packs []AssetPack) ([]bundleEntry, error) 
 	return entries, nil
 }
 
-func (e bundleEntry) copyTo(w io.Writer) error {
+// copyTo copies the entry to w and returns its length.
+func (e bundleEntry) copyTo(w io.Writer) (int64, error) {
 	if e.source == "" {
-		_, err := io.Copy(w, bytes.NewReader(e.Data))
-		return err
+		return io.Copy(w, bytes.NewReader(e.Data))
 	}
 	f, err := os.Open(e.source)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
-	_, err = io.Copy(w, f)
-	return err
+	return io.Copy(w, f)
 }
 
 func writeBundleArchive(w io.Writer, files []File, packs []bundleEntry, key *Key) error {
@@ -106,27 +106,38 @@ func writeBundleArchive(w io.Writer, files []File, packs []bundleEntry, key *Key
 	}
 	entries = append(entries, packs...)
 	digests := make([]jarDigest, 0, len(entries))
+	sums := make([]uint32, 0, len(entries))
+	sizes := make([]int64, 0, len(entries))
 	for _, e := range entries {
-		hash := sha256.New()
-		if err := e.copyTo(hash); err != nil {
+		hash, crc := sha256.New(), crc32.NewIEEE()
+		n, err := e.copyTo(io.MultiWriter(hash, crc))
+		if err != nil {
 			return err
 		}
 		digests = append(digests, jarDigest{e.Name, [sha256.Size]byte(hash.Sum(nil))})
+		sums = append(sums, crc.Sum32())
+		sizes = append(sizes, n)
 	}
 	signature, err := signJar(digests, key)
 	if err != nil {
 		return err
 	}
 	z := zip.NewWriter(w)
-	add := func(f File) (io.Writer, error) {
-		method := uint16(zip.Deflate)
-		if f.Stored {
-			method = zip.Store
+	// A stored entry carries its CRC and sizes in its local header, as
+	// Java's ZipInputStream, which jarsigner verifies with, refuses one
+	// followed by a data descriptor, which CreateHeader would write.
+	add := func(f File, crc uint32, size int64) (io.Writer, error) {
+		if !f.Stored {
+			return z.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Deflate, ModifiedDate: dosDate})
 		}
-		return z.CreateHeader(&zip.FileHeader{Name: f.Name, Method: method, ModifiedDate: dosDate})
+		return z.CreateRaw(&zip.FileHeader{
+			Name: f.Name, Method: zip.Store, ModifiedDate: dosDate,
+			CreatorVersion: 20, ReaderVersion: 20,
+			CRC32: crc, CompressedSize64: uint64(size), UncompressedSize64: uint64(size),
+		})
 	}
 	for _, f := range signature {
-		dst, err := add(f)
+		dst, err := add(f, 0, 0)
 		if err != nil {
 			return err
 		}
@@ -135,12 +146,12 @@ func writeBundleArchive(w io.Writer, files []File, packs []bundleEntry, key *Key
 		}
 	}
 	for i, e := range entries {
-		dst, err := add(e.File)
+		dst, err := add(e.File, sums[i], sizes[i])
 		if err != nil {
 			return err
 		}
 		hash := sha256.New()
-		if err := e.copyTo(io.MultiWriter(dst, hash)); err != nil {
+		if _, err := e.copyTo(io.MultiWriter(dst, hash)); err != nil {
 			return err
 		}
 		if !bytes.Equal(hash.Sum(nil), digests[i].sum[:]) {

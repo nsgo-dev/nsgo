@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/binary"
 	"io"
 	"os"
 	"os/exec"
@@ -271,5 +272,56 @@ func TestBundleManifestLibraries(t *testing.T) {
 	}
 	if !bytes.Contains(pb, []byte("uses-library")) || !bytes.Contains(pb, []byte("androidx.window.extensions")) {
 		t.Error("the bundle's manifest lacks the library")
+	}
+}
+
+// Stored entries, such as the launcher icon, carry their CRC and sizes in
+// their local headers with no data descriptor after them: Java's
+// ZipInputStream, which jarsigner and so Play's upload check read a
+// bundle with, refuses a stored entry followed by one.
+func TestWriteBundleStoredEntriesHaveNoDataDescriptor(t *testing.T) {
+	key := testAPKKey(t)
+	var buf bytes.Buffer
+	err := WriteBundle(&buf, androidruntime.Manifest, Manifest{
+		Package: "dev.oneo.nsgo.test", Label: "Test", VersionName: "1.0.0", VersionCode: 1,
+		Icon: []byte("\x89PNG icon"),
+	}, []File{{Name: "assets/b.png", Data: []byte("\x89PNG asset"), Stored: true}}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := 0
+	for _, f := range r.File {
+		if f.Method != zip.Store {
+			continue
+		}
+		stored++
+		if f.Flags&0x8 != 0 {
+			t.Errorf("%s is stored with a data descriptor", f.Name)
+		}
+		data, err := f.DataOffset()
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := buf.Bytes()[data-30-int64(len(f.Name)):]
+		if binary.LittleEndian.Uint32(local) != 0x04034b50 {
+			t.Fatalf("%s has no local header just before its data", f.Name)
+		}
+		if crc, size := binary.LittleEndian.Uint32(local[14:]), binary.LittleEndian.Uint32(local[22:]); crc != f.CRC32 || uint64(size) != f.UncompressedSize64 {
+			t.Errorf("%s's local header has CRC %08x and size %d; want %08x and %d", f.Name, crc, size, f.CRC32, f.UncompressedSize64)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(rc); err != nil {
+			t.Errorf("%s: %v", f.Name, err)
+		}
+	}
+	if stored != 2 {
+		t.Errorf("%d stored entries; want the icon and the asset", stored)
 	}
 }
