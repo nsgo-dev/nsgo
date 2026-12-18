@@ -12,7 +12,7 @@ import (
 )
 
 // TestCanvasGeometricTextMovesSmoothly draws geometric-precision text in a
-// row of cells, each a quarter pixel further right and down than the last,
+// grid of cells, each a quarter pixel further right and down than the last,
 // filled, and stroked in the row below, and checks on the screen that its
 // ink follows evenly on both axes and its fill stays on its stroke, where
 // glyphs snapped to the pixel grid would jump.
@@ -21,7 +21,7 @@ func TestCanvasGeometricTextMovesSmoothly(t *testing.T) {
 		t.Skip("run with nsgo test -target")
 	}
 	const (
-		cols, frames = 9, 9
+		cols, frames = 3, 9 // three columns keep the grid, 120 × 192 pt, on a phone emulator's narrow screen
 		cellW, cellH = 40, 32
 		step         = 0.25 // in pixels
 	)
