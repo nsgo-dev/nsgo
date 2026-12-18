@@ -626,5 +626,11 @@ func TestTransformZeroScalePreserved(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: matrix = %v, want %v", tc.css, got, tc.want)
 		}
+		// Android draws the flattened form, where a zero scale field would read as unset; a view collapsed along x is invisible whatever its y scale.
+		sx, sy := (&Style{Transforms: steps}).frameTransform(size).InPlane().Scales()
+		wx, wy := tc.want[0], tc.want[5]
+		if math.Abs(float64(sx)-wx) > 1e-3 || wx != 0 && math.Abs(float64(sy)-wy) > 1e-3 {
+			t.Errorf("%s: in-plane scales = %v, %v, want %v, %v", tc.css, sx, sy, wx, wy)
+		}
 	}
 }

@@ -150,8 +150,13 @@ func (t Transform) InPlane() Transform {
 	if sx == 0 {
 		return Transform{TranslateX: Points(m[12]), TranslateY: Points(m[13]), ScaleX: 1e-6, ScaleY: 1e-6}
 	}
+	// A zero field means unset, so a collapsed y axis keeps a tiny scale rather than reading as 1.
+	sy := float32((m[0]*m[5] - m[1]*m[4]) / sx)
+	if sy == 0 {
+		sy = 1e-6
+	}
 	return Transform{TranslateX: Points(m[12]), TranslateY: Points(m[13]), ScaleX: float32(sx),
-		ScaleY: float32((m[0]*m[5] - m[1]*m[4]) / sx), Rotate: float32(math.Atan2(m[1], m[0]) * 180 / math.Pi)}
+		ScaleY: sy, Rotate: float32(math.Atan2(m[1], m[0]) * 180 / math.Pi)}
 }
 
 // Scales returns the x and y scale factors.
