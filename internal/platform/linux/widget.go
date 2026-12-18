@@ -226,6 +226,7 @@ func viewSnapshotCallback(widget, snapshot uintptr) {
 	if !ok || r.w.closing.Load() {
 		return
 	}
+	r.w.perfPaint()
 	if r.v == nil {
 		r.w.snapshotSurface(snapshot)
 		return

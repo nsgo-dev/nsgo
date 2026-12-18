@@ -18,13 +18,15 @@ import (
 // callback on the surface's frame clock runs at every refresh and closes
 // the frame (Vsync); the main thread's work is the batches applied, the
 // animation ticks, standalone GTK-thread Pango text operations, and each
-// frame's layout and paint (from the frame clock's layout signal to its
-// after-paint one).
+// frame's layout and paint: from the frame clock's layout signal, or the
+// first NsgoView snapshot of a frame that only paints and so emits no
+// layout, to its after-paint signal.
 
 var (
 	gtkWidgetGetFrameClock      func(widget uintptr) uintptr
 	gdkFrameClockGetRefreshInfo func(clock uintptr, base int64, interval, presentation *int64)
 	cbPerfTick, cbPerfLayout    uintptr
+	cbPerfBeforePaint           uintptr
 	cbPerfPainted               uintptr
 	perfBound                   bool
 )
@@ -39,6 +41,7 @@ func bindPerf() {
 	reg(&gdkFrameClockGetRefreshInfo, gtkLib, "gdk_frame_clock_get_refresh_info")
 	cbPerfTick = newCallback(perfTickCallback)
 	cbPerfLayout = newCallback(perfLayoutCallback)
+	cbPerfBeforePaint = newCallback(perfBeforePaintCallback)
 	cbPerfPainted = newCallback(perfPaintedCallback)
 }
 
@@ -180,6 +183,7 @@ func perfTickCallback(widget, clock, data uintptr) int32 {
 	h := w.hud
 	if h.clock != clock {
 		h.clock = clock
+		gSignalConnect(clock, "before-paint", cbPerfBeforePaint, w.handle)
 		gSignalConnect(clock, "layout", cbPerfLayout, w.handle)
 		gSignalConnect(clock, "after-paint", cbPerfPainted, w.handle)
 	}
@@ -187,6 +191,20 @@ func perfTickCallback(widget, clock, data uintptr) int32 {
 	gdkFrameClockGetRefreshInfo(clock, gdkFrameClockGetFrameTime(clock), &interval, &presentation)
 	h.monitor.Vsync(time.Now(), time.Duration(interval)*time.Microsecond)
 	return 1
+}
+
+func perfBeforePaintCallback(clock, data uintptr) {
+	if w := windowOf(data); w != nil && w.hud != nil && w.hud.owner == w {
+		w.hud.tracker().beforePaint()
+	}
+}
+
+// perfPaint starts the span of a frame that only paints, from the surface's
+// first NsgoView snapshot of the frame.
+func (w *window) perfPaint() {
+	if h := w.hud; h != nil && h.owner == w {
+		h.tracker().beginPaint()
+	}
 }
 
 func perfLayoutCallback(clock, data uintptr) {

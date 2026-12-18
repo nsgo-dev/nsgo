@@ -643,3 +643,55 @@ func BenchmarkBuildTextDirectVsLayout(b *testing.B) {
 		}
 	})
 }
+
+// TestPerfCountsPaintOnlyFrames redraws a window's views every frame
+// without laying them out, as a view that only changes color does, so the
+// frame clock emits no layout signal: the performance monitor still records
+// each frame's snapshot and render (#4994).
+func TestPerfCountsPaintOnlyFrames(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	app := func(cx *core.Scope) core.Node {
+		var cells []core.Node
+		for i := range 40 {
+			cells = append(cells, core.View{Style: core.Style{Width: driver.Pt(30), Height: driver.Pt(30),
+				Background: driver.RGB(uint32(0x101010 * (i%15 + 1)))}})
+		}
+		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Direction: core.Row, Wrap: core.Wrap,
+			Background: driver.RGB(0xffffff)}, Children: cells}
+	}
+	w := startTestWindow(t, app, Options{Title: "paint-only", Width: 320, Height: 200, Perf: true})
+	if w.hud == nil {
+		t.Fatal("the window started no performance monitor")
+	}
+	m := w.hud.monitor
+	// Let the mount's frames pass, then count only what follows.
+	time.Sleep(300 * time.Millisecond)
+	w.onLoop(t, func() { m.Mark("paint-only") })
+	var frames []time.Duration
+	for deadline := time.Now().Add(5 * time.Second); len(frames) < 10; time.Sleep(15 * time.Millisecond) {
+		// Not onLoop, whose batch application would mark the frame's work.
+		if !runOnThread(postLoopCall, 10*time.Second, "panic on the GTK thread", func() {
+			for _, v := range w.views {
+				if v != nil && v.widget != 0 {
+					gtkWidgetQueueDraw(v.widget)
+				}
+			}
+		}) {
+			t.Fatal("the GTK thread did not run the step")
+		}
+		frames = m.Snapshot().Frames
+		if time.Now().After(deadline) {
+			t.Fatalf("the monitor recorded %d of the redrawn frames, want 10", len(frames))
+		}
+	}
+	for i, d := range frames {
+		if d <= 0 {
+			t.Errorf("frame %d cost %v", i, d)
+		}
+	}
+}

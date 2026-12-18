@@ -690,3 +690,51 @@ func TestTextPerfBatchAttributionAndTiming(t *testing.T) {
 		t.Fatalf("surface B frames = %v, want [8ms]", snapB.Frames)
 	}
 }
+
+// TestPerfPaintOnlyFrameCounts checks that a frame that only paints, whose
+// frame clock emits no layout signal, records its work from its first
+// NsgoView snapshot to after-paint, and that a snapshot outside the frame
+// clock's paint starts nothing.
+func TestPerfPaintOnlyFrameCounts(t *testing.T) {
+	const period = time.Second / 60
+	clock := newFakePerfClock()
+	monitor, pw := newWarmedMonitor(clock)
+
+	pw.beforePaint()
+	clock.advance(2 * time.Millisecond)
+	pw.beginPaint()
+	clock.advance(5 * time.Millisecond)
+	pw.beginPaint() // a later view of the same frame
+	clock.advance(2 * time.Millisecond)
+	pw.endLayout()
+	clock.advance(period)
+	monitor.Vsync(clock.now(), period)
+	if snap := monitor.Snapshot(); len(snap.Frames) != 1 || snap.Frames[0] != 7*time.Millisecond {
+		t.Fatalf("paint-only frame = %v, want [7ms]", snap.Frames)
+	}
+
+	// A frame with layout keeps its span from the layout signal.
+	pw.beforePaint()
+	pw.beginLayout()
+	clock.advance(3 * time.Millisecond)
+	pw.beginPaint()
+	clock.advance(4 * time.Millisecond)
+	pw.endLayout()
+	clock.advance(period)
+	monitor.Vsync(clock.now(), period)
+	if snap := monitor.Snapshot(); len(snap.Frames) != 2 || snap.Frames[1] != 7*time.Millisecond {
+		t.Fatalf("laid-out frame = %v, want second frame 7ms", snap.Frames)
+	}
+
+	// A snapshot between frames, or after a reset, starts no span.
+	pw.beginPaint()
+	if pw.enclosed() {
+		t.Fatal("a snapshot outside the frame clock's paint started a span")
+	}
+	pw.beforePaint()
+	pw.resetLayout()
+	pw.beginPaint()
+	if pw.enclosed() {
+		t.Fatal("a snapshot after resetLayout started a span")
+	}
+}

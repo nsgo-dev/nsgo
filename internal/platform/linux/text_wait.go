@@ -146,7 +146,13 @@ type perfWork struct {
 	monitor         *engine.PerfMonitor
 	now             func() time.Time
 	activeIntervals int
-	laidOut         time.Time
+	// laidOut is when the frame's span started: the frame clock's layout
+	// signal, or the first NsgoView snapshot of a frame that only paints,
+	// which emits no layout. painting is set from before-paint to
+	// after-paint, so a snapshot outside the frame clock's paint, such as an
+	// offscreen one, starts no span.
+	laidOut  time.Time
+	painting bool
 }
 
 func (p *perfWork) clockNow() time.Time {
@@ -188,9 +194,29 @@ func (p *perfWork) beginLayout() {
 	p.laidOut = p.clockNow()
 }
 
+// beforePaint marks the frame clock's frame as begun (its before-paint).
+func (p *perfWork) beforePaint() {
+	if p != nil {
+		p.painting = true
+	}
+}
+
+// beginPaint starts the span of a frame that only paints at its first
+// NsgoView snapshot, unless its layout signal started it already.
+func (p *perfWork) beginPaint() {
+	if p == nil || p.monitor == nil || !p.painting || !p.laidOut.IsZero() {
+		return
+	}
+	p.laidOut = p.clockNow()
+}
+
 // endLayout closes an active layout-to-after-paint span and records its work.
 func (p *perfWork) endLayout() {
-	if p == nil || p.monitor == nil || p.laidOut.IsZero() {
+	if p == nil {
+		return
+	}
+	p.painting = false
+	if p.monitor == nil || p.laidOut.IsZero() {
 		return
 	}
 	cost := p.clockNow().Sub(p.laidOut)
@@ -205,6 +231,7 @@ func (p *perfWork) resetLayout() {
 		return
 	}
 	p.laidOut = time.Time{}
+	p.painting = false
 }
 
 // textTimingFrame tracks the currently executing standalone text task on the
