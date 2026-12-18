@@ -239,7 +239,7 @@ func TestFindReadsThroughMirrors(t *testing.T) {
 		n[1].Size != 7 || n[1].SHA256 != strings.Repeat("05", 32) || !slices.Equal(n[1].Sources, []string{m2 + notes, m1 + notes, notes}) {
 		t.Errorf("notes %+v", n)
 	}
-	if got.Source != m2 || got.Accepted[manifestURL] != "11" {
+	if got.Source != m2 || !maps.Equal(got.Accepted, map[string]string{manifestURL + " ": "11"}) {
 		t.Errorf("served by %q, accepted %v", got.Source, got.Accepted)
 	}
 
@@ -291,6 +291,37 @@ func TestFindRefusesAReplayedManifest(t *testing.T) {
 	// What was accepted is not changed by the request's map.
 	if r.Accepted[manifestURL] != "12" {
 		t.Errorf("the request's map changed: %v", r.Accepted)
+	}
+}
+
+// A manifest naming another app, as a key that signs several apps' manifests verifies, offers nothing; one naming this app, or none, is taken.
+func TestFindRefusesAnotherAppsManifest(t *testing.T) {
+	key, _ := updatekey.Generate(updatekey.Ed25519)
+	of := func(app string) []byte {
+		t.Helper()
+		m := updatemanifest.Manifest{Name: "Hello", App: app, Releases: []updatemanifest.Release{linuxRelease("", "11", 0)}}
+		body, err := m.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := updatemanifest.Sign(body, nil, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	s := serve(t, map[string][]byte{manifestURL: of("dev.example.other")})
+	c := config(key, "android_arm64")
+	c.ID = "dev.example.hello"
+	got := Find(context.Background(), c, driver.UpdateRequest{}, Android)
+	if got.Version != "" || !strings.Contains(got.Err, "another app's") || len(got.Accepted) != 0 {
+		t.Errorf("another app's: %+v", got)
+	}
+	for _, app := range []string{"dev.example.hello", ""} {
+		s.files[manifestURL] = of(app)
+		if got := Find(context.Background(), c, driver.UpdateRequest{}, Android); got.Err != "" || got.Version != "11.0" {
+			t.Errorf("app %q: %+v", app, got)
+		}
 	}
 }
 

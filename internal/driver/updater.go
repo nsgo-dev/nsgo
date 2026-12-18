@@ -121,7 +121,7 @@ type UpdatePreference struct {
 
 // UpdateRequest narrows the releases an ItemCheckForUpdates may offer, for a backend that reads the release manifest itself (Linux, Windows and Android): Channel is the release channel the user opted into, "" for the default stream only, and Phased applies phased rollouts to the installation RolloutID identifies, as a background check does and a manual one does not.
 //
-// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, nil for the build's own (UpdaterState.Mirrors); Source is the one that served the last check, a mirror's prefix or "origin", tried first; and Accepted maps each manifest's URL to the newest build it listed when last accepted, so an older one is refused. The answer carries the new Source and Accepted for the updater to keep.
+// Mirrors are the https URL prefixes the manifest and its packages are read through before their origin, nil for the build's own (UpdaterState.Mirrors); Source is the one that served the last check, a mirror's prefix or "origin", tried first; and Accepted holds the newest build each manifest listed on the installation's channels when last accepted, keyed by its URL and those channels (updatemanifest.Reader.Accepted), so an older one is refused. The answer carries the new Source and Accepted for the updater to keep.
 type UpdateRequest struct {
 	Channel   string
 	Phased    bool

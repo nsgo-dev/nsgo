@@ -360,6 +360,12 @@ func TestSignUpdates(t *testing.T) {
 	}
 	run("", "-o", filepath.Join(dir, "windows.yaml"), "-app", "dev.example.other")
 	run("dev.example.other", "-o", filepath.Join(dir, "both.yaml"), filepath.Join(dir, "linux.yaml"), filepath.Join(dir, "windows.yaml"))
+	// -app names the app the merged manifests must be of, and does not relabel a base of another app.
+	run("dev.example.other, not dev.example.hello", "-o", filepath.Join(dir, "hello.yaml"), "-app", "dev.example.hello", filepath.Join(dir, "windows.yaml"))
+	run("dev.example.other, not dev.example.hello", "-o", filepath.Join(dir, "windows.yaml"), "-app", "dev.example.hello")
+	if f := readRelease(t, filepath.Join(dir, "windows.yaml")); f.App != "dev.example.other" {
+		t.Errorf("app %q after a refused -app", f.App)
+	}
 }
 
 // windows.portable releases the app's executable alone beside the setup: the manifest lists it as a portable executable after the setup, while the legacy appcast, which WinSparkle reads, lists the setup alone, and preflight checks both.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/appcast"
@@ -203,7 +204,7 @@ type Reader struct {
 	Keys   []updatekey.PublicKey
 	// App is the running app's identifier (Manifest.App): a manifest naming another app is passed over (ErrOtherApp); "" takes any.
 	App string
-	// Accepted maps each manifest's URL to the newest build accepted from it on the installation's channels and target. Find passes over a source that serves one whose newest build, of any channel, is older (ErrReplayed), and records the newest build of each manifest it accepts that the query takes, whatever its rollout; nil starts empty.
+	// Accepted records the newest build accepted from each manifest on the installation's channels and target, whatever its rollout, keyed by the manifest's URL and the channels the query takes, so moving to other channels starts a record of its own. Find passes over a source that serves one whose newest build on those channels and target is older, or lists none (ErrReplayed). A record kept under the URL alone, as builds before this one kept the newest build of any channel, is measured against the manifest's newest build of any channel until a record of the query's channels replaces it. nil starts empty.
 	Accepted map[string]string
 }
 
@@ -280,12 +281,12 @@ func Find(ctx context.Context, feed Feed, mirrors []string, get Getter, keys []u
 // OriginCheck bounds how long a check waits for the origin's manifest after a mirror served one: a mirror is not trusted to be current, so the origin is still asked, and its manifest is taken instead when it lists a newer build; an origin that cannot be reached in that time leaves the mirror's.
 const OriginCheck = 5 * time.Second
 
-// read reads the manifest at u from the first of r's sources that serves one signed by r's keys and no older than accepted before, and the prefix that served it. When a mirror served, the origin is asked as well, within OriginCheck, and served instead when its manifest lists a newer build, so a mirror replaying a signed manifest cannot keep an installation from a release its origin lists.
+// read reads the manifest at u from the first of r's sources that serves one signed by r's keys and no older than accepted before, and the prefix that served it. When a mirror served, the origin is asked as well, within OriginCheck, and served instead when its manifest lists a newer build on q's channels and target, so a mirror replaying a signed manifest cannot keep an installation from a release its origin lists.
 func (r *Reader) read(ctx context.Context, u string, q *Query) (*File, string, error) {
 	prefixes := r.Prefixes()
 	var errs []error
 	for i, prefix := range prefixes {
-		f, err := r.readFrom(ctx, prefix+u, u, len(prefixes)-i)
+		f, err := r.readFrom(ctx, prefix+u, u, q, len(prefixes)-i)
 		if err != nil {
 			errs = append(errs, err)
 			if ctx.Err() != nil {
@@ -294,7 +295,7 @@ func (r *Reader) read(ctx context.Context, u string, q *Query) (*File, string, e
 			continue
 		}
 		if prefix != "" && !slices.Contains(prefixes[:i], "") {
-			if origin := r.crossCheck(ctx, u); origin != nil && appcast.Compare(origin.Newest(), f.Newest()) > 0 {
+			if origin := r.crossCheck(ctx, u, q); origin != nil && appcast.Compare(q.newest(&origin.Manifest), q.newest(&f.Manifest)) > 0 {
 				f, prefix = origin, ""
 			}
 		}
@@ -305,18 +306,18 @@ func (r *Reader) read(ctx context.Context, u string, q *Query) (*File, string, e
 }
 
 // crossCheck reads the manifest at u from its origin within OriginCheck, nil when the origin does not serve one that verifies and is no older than accepted before.
-func (r *Reader) crossCheck(ctx context.Context, u string) *File {
+func (r *Reader) crossCheck(ctx context.Context, u string, q *Query) *File {
 	ctx, cancel := context.WithTimeout(ctx, OriginCheck)
 	defer cancel()
-	f, err := r.readFrom(ctx, u, u, 1)
+	f, err := r.readFrom(ctx, u, u, q, 1)
 	if err != nil {
 		return nil
 	}
 	return f
 }
 
-// readFrom reads source, one of left sources still to try for the manifest at u, within its share of ctx's deadline, and refuses a manifest listing an older newest build than accepted before from u.
-func (r *Reader) readFrom(ctx context.Context, source, u string, left int) (*File, error) {
+// readFrom reads source, one of left sources still to try for the manifest at u, within its share of ctx's deadline, and refuses a manifest whose newest build on q's channels and target is older than accepted before from u on them, or which lists none.
+func (r *Reader) readFrom(ctx context.Context, source, u string, q *Query, left int) (*File, error) {
 	if deadline, ok := ctx.Deadline(); ok && left > 1 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left))
@@ -336,32 +337,53 @@ func (r *Reader) readFrom(ctx context.Context, source, u string, left int) (*Fil
 	if f.App != "" && r.App != "" && f.App != r.App {
 		return nil, fmt.Errorf("%w: %s names %s, not %s", ErrOtherApp, source, f.App, r.App)
 	}
-	newest := f.Newest()
-	if before := r.Accepted[u]; before != "" && appcast.Compare(newest, before) < 0 {
-		return nil, fmt.Errorf("%w: %s lists build %s, and build %s was accepted before", ErrReplayed, source, newest, before)
+	if before := r.Accepted[q.acceptedKey(u)]; before != "" {
+		if newest := q.newest(&f.Manifest); newest == "" || appcast.Compare(newest, before) < 0 {
+			return nil, fmt.Errorf("%w: %s lists build %q on the installation's channels, and build %s was accepted before", ErrReplayed, source, newest, before)
+		}
+	} else if before := r.Accepted[u]; before != "" {
+		if newest := f.Newest(); appcast.Compare(newest, before) < 0 {
+			return nil, fmt.Errorf("%w: %s lists build %s, and build %s was accepted before", ErrReplayed, source, newest, before)
+		}
 	}
 	return f, nil
 }
 
-// accept records the newest build f lists among the releases q takes on its channels and target, whatever their rollout, as accepted from u, unless an earlier one was newer. Only those count: a manifest of other channels or targets, served at u, says nothing about what u serves the installation, so it cannot make u's own manifest look like a replay.
+// accept records the newest build f lists on q's channels and target, whatever its rollout, as accepted from u on them, unless an earlier one was newer, and drops the record of any channel kept under u alone, which it replaces. Only those releases count, as only they are measured: a manifest of other channels or targets, served at u, says nothing about what u serves the installation, so it cannot make u's own manifest look like a replay, and a replay cannot hide behind a newer build of a channel the installation does not take.
 func (r *Reader) accept(u string, f *File, q *Query) {
-	newest := ""
-	for i := range f.Releases {
-		rel := &f.Releases[i]
-		if q.lists(rel) && (newest == "" || appcast.Compare(rel.Build, newest) > 0) {
-			newest = rel.Build
-		}
-	}
+	newest := q.newest(&f.Manifest)
 	if newest == "" {
-		return
-	}
-	if before := r.Accepted[u]; before != "" && appcast.Compare(newest, before) <= 0 {
 		return
 	}
 	if r.Accepted == nil {
 		r.Accepted = map[string]string{}
 	}
-	r.Accepted[u] = newest
+	delete(r.Accepted, u)
+	key := q.acceptedKey(u)
+	if before := r.Accepted[key]; before == "" || appcast.Compare(newest, before) > 0 {
+		r.Accepted[key] = newest
+	}
+}
+
+// acceptedKey is the key of what was accepted from the manifest at u on q's channels (Reader.Accepted): u, a space, then the channels, separated by commas, which no URL or channel name holds.
+func (q *Query) acceptedKey(u string) string {
+	channels := q.Channels
+	if channels == nil {
+		channels = []string{""}
+	}
+	return u + " " + strings.Join(channels, ",")
+}
+
+// newest is the newest build m lists on q's channels and target, whatever its rollout, "" for none.
+func (q *Query) newest(m *Manifest) string {
+	newest := ""
+	for i := range m.Releases {
+		rel := &m.Releases[i]
+		if q.lists(rel) && (newest == "" || appcast.Compare(rel.Build, newest) > 0) {
+			newest = rel.Build
+		}
+	}
+	return newest
 }
 
 // Newest is the newest build the manifest lists, "" for none.

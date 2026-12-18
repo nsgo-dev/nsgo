@@ -496,6 +496,13 @@ func signUpdates(args []string, stdout io.Writer) error {
 	if base != nil {
 		appName, appID = base.Name, base.App
 	}
+	// The app's ID is resolved before merging, so a merged manifest of another app is refused against it, as is a base that names another.
+	if set["app"] {
+		if appID != "" && appID != *app {
+			return fmt.Errorf("%s is the manifest of %s, not %s", *out, appID, *app)
+		}
+		appID = *app
+	}
 	listed := map[string]bool{}
 	for _, arg := range fs.Args() {
 		match := packageArg.FindStringSubmatch(arg)
@@ -534,9 +541,6 @@ func signUpdates(args []string, stdout io.Writer) error {
 
 	if set["name"] {
 		appName = *name
-	}
-	if set["app"] {
-		appID = *app
 	}
 	if set["version"] {
 		m.Version = *version

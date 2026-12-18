@@ -440,7 +440,7 @@ func (rt *runtime) installOnQuit(reply func(bool)) {
 
 // UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only.
 //
-// Where the backend reads the release manifest itself (Linux, Windows and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
+// Where the backend reads the release manifest itself (Linux, Windows and Android), Mirrors are the https URL prefixes it reads the manifest and packages through before their origin, nil for nsgo.yaml's updates.mirrors; Source is the source that served the last check, tried first, and Accepted the newest build each manifest listed on the installation's channels when last accepted, so an older one is refused, both as the last UpdateCheck carried them.
 type UpdateRequest struct {
 	Background bool
 	Channel    string
