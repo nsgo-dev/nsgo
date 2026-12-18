@@ -1088,8 +1088,8 @@ jobs:
         run: go tool nsgo test -run '^TestRichEditResumesTypingAfterReadonly$' ./internal/platform/windows
       - name: Test rich editor input across paragraphs
         run: go tool nsgo test -target windows ./internal/testhost/testdata/richeditor
-      - name: Check DirectWrite underline pixels
-        run: go tool nsgo test -target windows -run '^TestNativeUnderlineClearsDescenders$' ./internal/testhost/testdata/capture
+      - name: Check DirectWrite underline and nearest sampling pixels
+        run: go tool nsgo test -target windows -run '^(TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling)$' ./internal/testhost/testdata/capture
       - name: Test native clipboard representations and files
         run: go tool nsgo test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
       - name: Test native dev window frame and full screen
