@@ -115,6 +115,14 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	lineHeight := max(cellHeight, driver.Points(math.Ceil(float64(p.text.Style.LineHeight/cellHeight)))*cellHeight)
 	row, x, first, start, startUnits := 0, 0, 0, 0, 0
 	finish := func(end, endUnits int) {
+		if order := visualOrder(p.text.Text, l.glyphs[first:], p.text.Style.RTL); order != nil {
+			at := driver.Points(0)
+			for _, i := range order {
+				g := &l.glyphs[first+i]
+				g.x = at
+				at += driver.Points(g.width) * cellWidth
+			}
+		}
 		left := driver.Points(0)
 		lineWidth := driver.Points(x) * cellWidth
 		if !width.IsAuto() {

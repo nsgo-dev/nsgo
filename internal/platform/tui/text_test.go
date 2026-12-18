@@ -107,3 +107,34 @@ func TestCellTextHeadAndMiddleEllipsis(t *testing.T) {
 		}
 	}
 }
+
+func TestCellTextBidirectionalOrder(t *testing.T) {
+	shown := func(l *textLayout) string {
+		cells := map[driver.Points]string{}
+		var last driver.Points
+		for _, g := range l.glyphs {
+			cells[g.x] = g.text
+			last = max(last, g.x)
+		}
+		var s string
+		for x := driver.Points(0); x <= last; x += cellWidth {
+			s += cells[x]
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		in, want string
+		rtl      bool
+	}{
+		{"abc", "abc", false},
+		{"ab אבג cd", "ab גבא cd", false},
+		{"אבג 123 דה", "הד 123 גבא", false},
+		{"שלום abc", "abc םולש", false},
+		{"abc", "abc", true},
+	} {
+		l := (textEngine{}).Prepare(&driver.AttributedText{Text: tc.in, Style: driver.TextStyle{RTL: tc.rtl}}).Layout(driver.Size{Width: driver.Auto}).(*textLayout)
+		if got := shown(l); got != tc.want {
+			t.Errorf("%q (rtl %v) shows %q, want %q", tc.in, tc.rtl, got, tc.want)
+		}
+	}
+}
