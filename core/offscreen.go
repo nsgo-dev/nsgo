@@ -246,8 +246,6 @@ func (o *OffscreenImage) Release() {
 	}
 }
 
-// copyDrawingFrames returns d with any Pixels image sources copied once
-// per (buffer, version), reusing entries from prev for unchanged frames.
 // drawingFramesStale reports whether d draws pixels that prev holds no copy of, which copyDrawingFrames would copy.
 func drawingFramesStale(d *Drawing, prev map[pixelKey]*image.RGBA) bool {
 	stale := func(img ImageSource) bool {
@@ -265,6 +263,7 @@ func drawingFramesStale(d *Drawing, prev map[pixelKey]*image.RGBA) bool {
 	})
 }
 
+// copyDrawingFrames returns d with any Pixels image sources copied once per (buffer, version), reusing entries from prev for unchanged frames.
 func copyDrawingFrames(d *Drawing, prev map[pixelKey]*image.RGBA) (*Drawing, map[pixelKey]*image.RGBA) {
 	hasImgPixels := slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil })
 	hasShaderPixels := d.Shaded() && slices.ContainsFunc(d.Ops, func(op driver.DrawOp) bool {

@@ -97,10 +97,15 @@ func (f *pixelFrame) stale(src ImageSource) bool {
 	return f.from != src.Pixels || f.version != src.Version || f.copy == nil
 }
 
-// holdPixels reports whether a view whose next item needs a new copy of an app's pixels (stale) holds that item back instead: while the surface is in the background, hidden, minimized or covered, which shows none of them (#107). The view keeps what the platform holds, and once the surface shows again every view is emitted again, so each sends its latest version.
-func (t *Tree) holdPixels(stale bool) bool {
+// holdPixels reports whether n, whose next item needs a new copy of an app's pixels (stale), holds that item back instead: while the surface is in the background, hidden, minimized or covered, which shows none of them (#107). The view keeps what the platform holds, and once the surface shows again every view is emitted again, so each sends its latest version. A view inside a PictureInPicture never holds, as iOS keeps drawing that tree into the system window while the app is in the background.
+func (t *Tree) holdPixels(n *node, stale bool) bool {
 	if !stale || t.reported.Lifecycle != LifecycleBackground {
 		return false
+	}
+	for p := n; p != nil; p = p.parent {
+		if p.pip != nil {
+			return false
+		}
 	}
 	t.pixelsHeld = true
 	return true

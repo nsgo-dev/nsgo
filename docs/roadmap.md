@@ -21,6 +21,7 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
 | Notification pictures checked | [#4346](https://github.com/nsgo-dev/nsgo/issues/4346) | A notification's `Icon` shows in the app icon's place and its `Image` large (immediate and scheduled) on a Mac, an iPhone, a watchOS device/simulator, an Android phone (once `classes.dex` is rebuilt with `CAP_NOTIFICATION_IMAGE`), a signed-in Windows session and a browser, and its `Icon` on GNOME/KDE Plasma; so far the model, staging/encoding and unit tests ran, and every target vetted |
+| Pixel buffers in QQ, Douyin and Alipay | [#4964](https://github.com/nsgo-dev/nsgo/issues/4964), [Pixel buffers](architecture/images.md#pixel-buffers) | Give their image views a canvas binding, as WeChat has, and check that one shows each version of a buffer rewritten each frame |
 
 ## From 0.6.0 to 0.9.0
 

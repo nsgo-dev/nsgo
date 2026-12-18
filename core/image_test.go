@@ -891,3 +891,40 @@ func TestBackgroundSurfacesHoldPixelCopies(t *testing.T) {
 		t.Fatal("the latest version was sent twice")
 	}
 }
+
+func TestPictureInPictureSendsPixelCopiesInTheBackground(t *testing.T) {
+	frame := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	fillPixels(frame, 10)
+	var version *Signal[uint64]
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		version = NewSignal(cx, uint64(1))
+		src := func() ImageSource { return ImageSource{Pixels: frame, Version: version.Get()} }
+		return View{Children: []Node{
+			Image{TestID: "inline", SourceFunc: src},
+			PictureInPicture{Children: []Node{Image{TestID: "pip", SourceFunc: src}}},
+		}}
+	})
+	h.tree.SetEnvironment(Environment{OS: OSIOS})
+	h.commit()
+	env := h.tree.reported
+	env.Lifecycle = LifecycleBackground
+	h.tree.SetEnvironment(env)
+	h.commit()
+	// iOS keeps drawing a PictureInPicture's tree into the system window while the app is in the background.
+	for v := uint64(2); v <= 3; v++ {
+		fillPixels(frame, byte(10*v))
+		version.Set(v)
+		images := 0
+		for _, it := range h.commit().Items {
+			if it.Kind == driver.ItemImage {
+				images++
+				if px := it.Payload.(*driver.ImageConfig).Source.Pixels; px == nil || px.Pix[0] != byte(10*v) {
+					t.Fatalf("version %d in the background sent %v, want its copy", v, px)
+				}
+			}
+		}
+		if images != 1 {
+			t.Fatalf("version %d in the background sent %d images, want only the PictureInPicture's", v, images)
+		}
+	}
+}
