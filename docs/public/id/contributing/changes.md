@@ -30,6 +30,8 @@ Tambahkan tes untuk yang Anda ubah, dan jalankan [galeri](../contributing.md#gal
 
 Bot memberi label pull request `local-ci-pass`, `local-ci-fail`, atau `local-ci-skipped` dari blok itu. Pemeriksaan wajib tetap yang menentukan penggabungan.
 
+`fix` yang mengubah kode tanpa mengubah tes (berkas `_test.go`, fixture `testdata`, atau `internal/moduletest`) diberi label `needs-regression-test` sampai menambahkan tes, atau sampai deskripsinya memuat baris yang diawali `No test:` beserta alasannya, misalnya bug yang hanya muncul di perangkat nyata, metode input, atau saat perangkat GPU hilang. Label ini tidak pernah memblokir penggabungan.
+
 ## Dokumentasi dan changelog
 
 - Perbarui dokumen yang faktanya berubah: `docs/architecture/` untuk cara kerja NSGo, `docs/public/` untuk cara aplikasi memakainya ([Dokumentasi dan situs web](docs.md)).

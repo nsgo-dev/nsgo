@@ -30,6 +30,8 @@ Ajoutez un test pour ce que vous changez, et lancez la [galerie](../contributing
 
 Un bot étiquette la pull request `local-ci-pass`, `local-ci-fail` ou `local-ci-skipped` d'après ce bloc. Les vérifications requises décident toujours de la fusion.
 
+Un `fix` qui modifie du code sans modifier de test (un fichier `_test.go`, une fixture `testdata` ou `internal/moduletest`) reçoit l'étiquette `needs-regression-test` jusqu'à ce qu'il en ajoute un, ou que sa description contienne une ligne commençant par `No test:` qui dit pourquoi, comme un bug que seuls un vrai appareil, une méthode de saisie ou la perte du périphérique GPU montrent. L'étiquette ne bloque jamais la fusion.
+
 ## Documentation et changelog
 
 - Mettez à jour le document dont les faits changent : `docs/architecture/` pour le fonctionnement de NSGo, `docs/public/` pour son usage par les applications ([Documentation et site web](docs.md)).

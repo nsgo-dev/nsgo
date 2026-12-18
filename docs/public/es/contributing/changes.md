@@ -30,6 +30,8 @@ Añade una prueba de lo que cambias y ejecuta la [galería](../contributing.md#l
 
 Un bot etiqueta la pull request como `local-ci-pass`, `local-ci-fail` o `local-ci-skipped` según ese bloque. Las comprobaciones obligatorias deciden igualmente la fusión.
 
+Un `fix` que cambia código sin cambiar una prueba (un archivo `_test.go`, un fixture en `testdata` o `internal/moduletest`) recibe la etiqueta `needs-regression-test` hasta que añade una, o hasta que su descripción tiene una línea que empieza por `No test:` y dice por qué, como un fallo que solo muestran un dispositivo real, un método de entrada o la pérdida del dispositivo GPU. La etiqueta nunca bloquea la fusión.
+
 ## Documentación y changelog
 
 - Actualiza el documento cuyos hechos cambian: `docs/architecture/` para cómo funciona NSGo, `docs/public/` para cómo lo usan las apps ([Documentación y sitio web](docs.md)).

@@ -36,5 +36,6 @@
 ## Checklist
 
 - [ ] The title is a Conventional Commit, such as `fix(linux): keep the caret after a paste`; a squash merge uses it as the commit subject.
+- [ ] A `fix` adds a test that fails without it, or the body has a line starting `No test:` that says why, such as a bug only a real device, an input method or GPU device loss shows; otherwise it is labelled `needs-regression-test`.
 - [ ] Docs whose facts change are updated, and a capability users can see has a line in a [`changelog.d/`](../changelog.d/README.md) fragment, not in `CHANGELOG.md`.
 - [ ] New third-party code, assets and dependencies name their source and license.

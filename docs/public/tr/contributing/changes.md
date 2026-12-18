@@ -30,6 +30,8 @@ Değiştirdiğiniz şey için bir test ekleyin ve dokunduğunuz platformlarda [g
 
 Bir bot pull request'i bu bloktan `local-ci-pass`, `local-ci-fail` veya `local-ci-skipped` olarak etiketler. Birleştirmeye yine zorunlu denetimler karar verir.
 
+Bir test değiştirmeden (bir `_test.go` dosyası, bir `testdata` fikstürü ya da `internal/moduletest`) kod değiştiren bir `fix`, test ekleyene ya da açıklamasında nedenini söyleyen ve `No test:` ile başlayan bir satır olana kadar `needs-regression-test` etiketini alır; yalnızca gerçek bir cihazın, bir giriş yönteminin ya da GPU cihaz kaybının gösterdiği bir hata buna örnektir. Etiket birleştirmeyi asla engellemez.
+
 ## Belgeler ve değişiklik günlüğü
 
 - Bilgileri değişen belgeyi güncelleyin: NSGo'nun nasıl çalıştığı için `docs/architecture/`, uygulamaların onu nasıl kullandığı için `docs/public/` ([Belgeler ve web sitesi](docs.md)).

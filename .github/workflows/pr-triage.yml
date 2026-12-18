@@ -1,8 +1,8 @@
 name: Pull request triage
 
-# Path labels, a Conventional Commit title check, a size label, a local CI label and a warning about the Android runtime's binaries for every pull request, forks included, in two jobs, so each push or edit takes few of the runners the organization's repositories share.
+# Path labels, a Conventional Commit title check, a size label, a local CI label, a label for fixes without a regression test and a warning about the Android runtime's binaries for every pull request, forks included, in two jobs, so each push or edit takes few of the runners the organization's repositories share.
 #
-# pull_request_target runs with a write token so that fork pull requests can be labelled, and in exchange it must never check out or run the pull request's code. No job here checks anything out: the labeler reads .github/labeler.yml from the base branch through the API, the title reaches its script only through the environment, never through ${{ }} interpolation, and the local CI step reads the body and the binaries step the changed files through the API.
+# pull_request_target runs with a write token so that fork pull requests can be labelled, and in exchange it must never check out or run the pull request's code. No job here checks anything out: the labeler reads .github/labeler.yml from the base branch through the API, the title reaches its script only through the environment, never through ${{ }} interpolation, and the local CI step reads the body, the regression test step the title, body and changed files, and the binaries step the changed files through the API.
 #
 # The title check is a required status check, so it also has to report on the merge queue's merge_group event. A merge group has no pull request title to read; the title was already checked on the pull request, and editing it there re-runs the check, so the job passes without doing anything there, and the labels job does not run at all.
 
@@ -198,6 +198,86 @@ jobs:
               return;
             }
             const text = [commentMarker, note].join('\n\n');
+            if (previous) {
+              if (previous.body !== text) await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body: text });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+            }
+      - name: Label fixes without a regression test
+        # Bots' pull requests are exempt, as from the local CI declaration.
+        if: github.event.pull_request.user.type != 'Bot'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            // A fix that changes code without a test can come back unnoticed, as many in-cycle fixes of fixes did; the label asks a maintainer to look for a test, never blocks the merge, and goes away once the pull request adds one or says why it cannot.
+            const name = 'needs-regression-test';
+            const color = 'fbca04';
+            const description = 'A fix that changes code without changing a test or giving a No test: reason';
+            const commentMarker = '<!-- pr-triage:regression-test -->';
+            const fixTitle = /^fix(\([^()\s]+\))?!?: /;
+            // Tests are _test.go files (and the templates' _test.go.tmpl), anything under a testdata directory, such as the Android emulator's Java checks, and the module-wide tests in internal/moduletest.
+            const isTest = (path) => /_test\.go(\.tmpl)?$/.test(path) || /(^|\/)testdata\//.test(path) || path.startsWith('internal/moduletest/');
+            // Code is what a test could cover: Go, the Android runtime's Java, the web, HarmonyOS and Apple hosts, assembly and headers, and the app templates; generated Go follows its generator, and workflows, docs and assets have no tests to add.
+            const code = /\.(go|java|js|mjs|ets|swift|s|h|rs)$|\.go\.tmpl$/;
+            const isCode = (path) => code.test(path) && !isTest(path) && !/_gen\.go$/.test(path) && !path.startsWith('.github/');
+
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            const issue_number = pull_number;
+
+            // Read the live title and body, as the local CI step explains; the title reaches this script only through the API, never through expression interpolation.
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pr.state !== 'open') return;
+
+            // The template's comments mention the exemption, so they never count as one.
+            const body = (pr.body || '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
+            const reason = /^[ \t]*(?:[-*][ \t]+)?No test:[ \t]*\S/im.test(body);
+
+            let wanted = false;
+            let changedCode = [];
+            if (fixTitle.test(pr.title) && !reason) {
+              const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
+              // A removed test is not a regression test, but a removed line of code is still a change to code.
+              const addsTest = files.some((f) => f.status !== 'removed' && isTest(f.filename));
+              changedCode = files.map((f) => f.filename).filter(isCode);
+              wanted = !addsTest && changedCode.length > 0;
+            }
+            core.info(`regression test: ${wanted ? 'missing' : 'not needed'} (fix title: ${fixTitle.test(pr.title)}, No test: ${reason}, ${changedCode.length} code file(s))`);
+
+            const live = await github.paginate(github.rest.issues.listLabelsOnIssue, { owner, repo, issue_number, per_page: 100 });
+            const has = live.some((l) => l.name === name);
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const previous = comments.find((c) => c.user.type === 'Bot' && c.body.includes(commentMarker));
+
+            if (!wanted) {
+              if (has) await github.rest.issues.removeLabel({ owner, repo, issue_number, name });
+              if (previous) await github.rest.issues.deleteComment({ owner, repo, comment_id: previous.id });
+              return;
+            }
+
+            // A fork cannot create labels in this repository, so the job does it the first time; a concurrent run may have just created it.
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              try {
+                await github.rest.issues.createLabel({ owner, repo, name, color, description });
+              } catch (createError) {
+                if (createError.status !== 422) throw createError;
+              }
+            }
+            if (!has) await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [name] });
+
+            const shown = changedCode.slice(0, 10).map((f) => `- \`${f}\``);
+            if (changedCode.length > shown.length) shown.push(`- and ${changedCode.length - shown.length} more`);
+            const text = [
+              commentMarker,
+              'This `fix` changes code without changing a test, so a maintainer checks whether the bug can come back unnoticed before merging it:',
+              '',
+              ...shown,
+              '',
+              'Add a test that fails without the fix: a `_test.go` file, a `testdata` fixture or a check in `internal/moduletest`. When only a real device, an input method or GPU device loss can show the bug, add a line to the body that starts with `No test:` and says why. This label and comment update on their own; they never block the merge.',
+            ].join('\n');
             if (previous) {
               if (previous.body !== text) await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body: text });
             } else {

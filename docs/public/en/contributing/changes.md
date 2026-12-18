@@ -30,6 +30,8 @@ Add a test for what you change, and run the [gallery](../contributing.md#the-gal
 
 A bot labels the pull request `local-ci-pass`, `local-ci-fail` or `local-ci-skipped` from that block. Required checks still decide the merge.
 
+A `fix` that changes code without changing a test (a `_test.go` file, a `testdata` fixture or `internal/moduletest`) is labelled `needs-regression-test` until it adds one, or until its body has a line starting `No test:` that says why, such as a bug only a real device, an input method or GPU device loss shows. The label never blocks the merge.
+
 ## Docs and the changelog
 
 - Update the document whose facts change: `docs/architecture/` for how NSGo works, `docs/public/` for how apps use it ([Docs and the website](docs.md)).

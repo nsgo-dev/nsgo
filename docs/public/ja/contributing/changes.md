@@ -30,6 +30,8 @@ go tool nsgo test    # every package's tests
 
 ボットがそのブロックから `local-ci-pass`、`local-ci-fail`、`local-ci-skipped` のラベルを付けます。マージを決めるのは必須のチェックです。
 
+コードを変えてもテスト（`_test.go` ファイル、`testdata` のフィクスチャ、`internal/moduletest`）を変えない `fix` には、テストを足すか、本文に理由を書いた `No test:` で始まる行を加えるまで `needs-regression-test` のラベルが付きます。実機、入力メソッド、GPU のデバイスロストでしか再現しない不具合などが理由になります。このラベルはマージを止めません。
+
 ## ドキュメントと変更履歴
 
 - 事実が変わったドキュメントを更新します。NSGo のしくみは `docs/architecture/`、アプリの使い方は `docs/public/` です（[ドキュメントとサイト](docs.md)）。

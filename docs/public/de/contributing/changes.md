@@ -30,6 +30,8 @@ Füge einen Test für deine Änderung hinzu und führe die [Galerie](../contribu
 
 Ein Bot versieht den Pull Request anhand dieses Blocks mit `local-ci-pass`, `local-ci-fail` oder `local-ci-skipped`. Über das Zusammenführen entscheiden weiterhin die Pflichtprüfungen.
 
+Ein `fix`, der Code ändert, ohne einen Test zu ändern (eine `_test.go`-Datei, ein `testdata`-Fixture oder `internal/moduletest`), erhält das Label `needs-regression-test`, bis er einen hinzufügt oder sein Text eine Zeile enthält, die mit `No test:` beginnt und den Grund nennt, etwa einen Fehler, den nur ein echtes Gerät, eine Eingabemethode oder ein GPU-Geräteverlust zeigt. Das Label blockiert das Zusammenführen nie.
+
 ## Dokumentation und Changelog
 
 - Aktualisiere das Dokument, dessen Fakten sich ändern: `docs/architecture/` dafür, wie NSGo funktioniert, `docs/public/` dafür, wie Apps es nutzen ([Dokumentation und Website](docs.md)).

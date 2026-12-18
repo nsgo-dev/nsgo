@@ -30,6 +30,8 @@ Adicione um teste para o que você muda e execute a [galeria](../contributing.md
 
 Um bot rotula o pull request como `local-ci-pass`, `local-ci-fail` ou `local-ci-skipped` a partir desse bloco. As verificações obrigatórias continuam decidindo o merge.
 
+Um `fix` que muda código sem mudar um teste (um arquivo `_test.go`, uma fixture em `testdata` ou `internal/moduletest`) recebe o rótulo `needs-regression-test` até adicionar um, ou até a descrição ter uma linha começando com `No test:` que diga por quê, como um bug que só um dispositivo real, um método de entrada ou a perda do dispositivo GPU mostram. O rótulo nunca bloqueia o merge.
+
 ## Documentação e changelog
 
 - Atualize o documento cujos fatos mudam: `docs/architecture/` para como o NSGo funciona, `docs/public/` para como os apps o usam ([Documentação e site](docs.md)).

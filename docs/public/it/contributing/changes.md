@@ -30,6 +30,8 @@ Aggiungi un test per ciò che modifichi, ed esegui la [galleria](../contributing
 
 Un bot etichetta la pull request come `local-ci-pass`, `local-ci-fail` o `local-ci-skipped` in base a quel blocco. Le verifiche obbligatorie decidono comunque l'unione.
 
+Un `fix` che modifica il codice senza modificare un test (un file `_test.go`, una fixture in `testdata` o `internal/moduletest`) riceve l'etichetta `needs-regression-test` finché non ne aggiunge uno, o finché la descrizione non ha una riga che inizia con `No test:` e spiega perché, come un bug che mostrano solo un dispositivo reale, un metodo di input o la perdita del dispositivo GPU. L'etichetta non blocca mai l'unione.
+
 ## Documentazione e changelog
 
 - Aggiorna il documento i cui fatti cambiano: `docs/architecture/` per come funziona NSGo, `docs/public/` per come lo usano le app ([Documentazione e sito](docs.md)).

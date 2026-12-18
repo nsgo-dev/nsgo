@@ -30,6 +30,8 @@ go tool nsgo test    # every package's tests
 
 봇이 그 블록으로 `local-ci-pass`, `local-ci-fail`, `local-ci-skipped` 레이블을 답니다. 병합은 필수 검사가 결정합니다.
 
+테스트(`_test.go` 파일, `testdata` 픽스처, `internal/moduletest`)를 바꾸지 않고 코드를 바꾸는 `fix`에는 테스트를 추가하거나, 본문에 이유를 적은 `No test:`로 시작하는 줄을 넣을 때까지 `needs-regression-test` 레이블이 붙습니다. 실기기, 입력기, GPU 장치 손실에서만 드러나는 버그가 그런 이유입니다. 이 레이블은 병합을 막지 않습니다.
+
 ## 문서와 변경 기록
 
 - 사실이 바뀐 문서를 업데이트하세요. NSGo의 작동 방식은 `docs/architecture/`, 앱의 사용법은 `docs/public/`입니다([문서와 웹사이트](docs.md)).

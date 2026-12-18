@@ -30,6 +30,8 @@ go tool nsgo test    # 執行所有包的測試
 
 機器人會根據這個塊給拉取請求打上 `local-ci-pass`、`local-ci-fail` 或 `local-ci-skipped` 標籤。是否合併仍由必需的檢查決定。
 
+標題為 `fix` 的拉取請求如果改了程式碼卻沒有改測試（`_test.go` 檔案、`testdata` 夾具或 `internal/moduletest`），會被打上 `needs-regression-test` 標籤，直到補上測試，或內文裡有一行以 `No test:` 開頭並說明原因，例如只有真機、輸入法或 GPU 裝置遺失才能重現的問題。這個標籤不會阻止合併。
+
 ## 文件與更新日誌
 
 - 更新事實發生變化的文件：NSGo 的工作原理在 `docs/architecture/`，應用程式的用法在 `docs/public/`（[文件與網站](docs.md)）。

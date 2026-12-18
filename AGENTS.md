@@ -68,6 +68,7 @@ Every workflow runs on its own. The organization's repositories share 20 runners
 - Give each command's exit code as `→ N`, on one line or as a nested list; a `pass` with a non-zero exit code is not a valid block.
 - `pr-triage.yml` labels every pull request except a bot's from that block: `local-ci-pass`, `local-ci-fail`, or `local-ci-skipped` when the block declares the checks skipped or is missing, incomplete or names another commit. A maintainer audits a `local-ci-fail` or `local-ci-skipped` pull request before merging it, and a bot comment lists what makes a block invalid.
 - The declaration is a promise, not evidence: required checks still decide the merge, and a local run covers the host only, never the browser or other-OS jobs, nor the emulator and simulators the merge queue runs.
+- A `fix` adds a test that fails without it: a `_test.go` file, a `testdata` fixture or a check in `internal/moduletest`. When only a real device, an input method or GPU device loss can show the bug, give a line in the body starting `No test:` with the reason; otherwise `pr-triage.yml` labels it `needs-regression-test` for a maintainer, without blocking the merge.
 
 ## Documentation
 
