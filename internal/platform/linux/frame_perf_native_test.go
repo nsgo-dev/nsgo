@@ -695,3 +695,54 @@ func TestPerfCountsPaintOnlyFrames(t *testing.T) {
 		}
 	}
 }
+
+// TestPerfCountsABatchWithItsPaint applies main-thread work that changes
+// what shows, as a batch does, once every few refreshes: the frame that
+// paints it closes with it, so the monitor records one frame for each,
+// rather than the work in one frame and its paint in the next (#4994).
+func TestPerfCountsABatchWithItsPaint(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	app := func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Background: driver.RGB(0xffffff)}}
+	}
+	w := startTestWindow(t, app, Options{Title: "batch-paint", Width: 320, Height: 200, Perf: true})
+	if w.hud == nil {
+		t.Fatal("the window started no performance monitor")
+	}
+	m := w.hud.monitor
+	time.Sleep(300 * time.Millisecond)
+	w.onLoop(t, func() { m.Mark("batch-paint") })
+	const steps = 20
+	for range steps {
+		// Not onLoop, whose batch application would time work of its own.
+		if !runOnThread(postLoopCall, 10*time.Second, "panic on the GTK thread", func() {
+			done := w.measuring(true)
+			for start := time.Now(); time.Since(start) < time.Millisecond; {
+			}
+			gtkWidgetQueueDraw(w.surface)
+			done()
+		}) {
+			t.Fatal("the GTK thread did not run the step")
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	frames := m.Snapshot().Frames
+	// The panel's own redraws, twice a second, add a frame or two more.
+	if len(frames) < steps-2 || len(frames) > steps+4 {
+		t.Fatalf("the monitor recorded %d frames for %d batches: %v", len(frames), steps, frames)
+	}
+	short := 0
+	for _, d := range frames {
+		if d < time.Millisecond {
+			short++
+		}
+	}
+	if short > 4 {
+		t.Errorf("%d of %d frames cost less than the batch they painted: %v", short, len(frames), frames)
+	}
+}
