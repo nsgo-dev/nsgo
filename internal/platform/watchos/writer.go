@@ -136,3 +136,14 @@ func (w *writer) playSymbol(id driver.NodeID, effect driver.SymbolEffect) {
 	w.op(opPlaySymbol, id)
 	w.byte(byte(effect))
 }
+
+// symbolPlay is the effect a SymbolComponent's command plays once: "play"
+// with a SymbolEffect, but the scales, which only hold through the config.
+func symbolPlay(name string, data any) (driver.SymbolEffect, bool) {
+	effect, ok := data.(driver.SymbolEffect)
+	if name != "play" || !ok || effect == driver.SymbolNoEffect || effect == driver.SymbolScaleUp ||
+		effect == driver.SymbolScaleDown || effect > driver.SymbolScaleDown {
+		return 0, false
+	}
+	return effect, true
+}

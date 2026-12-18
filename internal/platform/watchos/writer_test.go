@@ -221,3 +221,24 @@ func TestWatchSymbolWireFormat(t *testing.T) {
 		t.Fatalf("consumed %d bytes of %d", at, len(w.buf))
 	}
 }
+
+func TestWatchSymbolPlay(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		data any
+		ok   bool
+	}{
+		{"play", driver.SymbolBounce, true},
+		{"play", driver.SymbolWiggle, true},
+		{"play", driver.SymbolPulse, true},
+		{"play", driver.SymbolNoEffect, false},
+		{"play", driver.SymbolScaleUp, false},
+		{"play", driver.SymbolScaleDown, false},
+		{"play", "bounce", false},
+		{"stop", driver.SymbolBounce, false},
+	} {
+		if effect, ok := symbolPlay(c.name, c.data); ok != c.ok || ok && effect != c.data {
+			t.Errorf("symbolPlay(%q, %v) = %v, %v", c.name, c.data, effect, ok)
+		}
+	}
+}

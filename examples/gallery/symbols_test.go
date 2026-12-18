@@ -89,7 +89,7 @@ func TestSymbolInlineOnTheBaseline(t *testing.T) {
 	}, nsgotest.Size(400, 200))
 	symbol := app.Find("id:symbol")
 	switch nsgotest.Target() {
-	case "macos", "ios_simulator", "tvos_simulator":
+	case "macos", "ios_simulator", "tvos_simulator", "watchos_simulator":
 		if symbol.Component != driver.SymbolComponent {
 			t.Fatalf("the inline symbol mounted %q, want the native symbol", symbol.Component)
 		}
@@ -121,4 +121,32 @@ func TestSymbolInlineOnTheBaseline(t *testing.T) {
 	if h := boxes[3].Size.Height; descent <= 0 || descent >= h/2 {
 		t.Fatalf("the inline symbol %v sits %v below the baseline (SVG %v)", boxes[3], descent, boxes[1])
 	}
+}
+
+// TestWatchIconPage shows the Icon page's symbols natively on an Apple
+// Watch, through the host's SwiftUI Image(systemName:), plays a one-shot
+// effect and replaces a name.
+func TestWatchIconPage(t *testing.T) {
+	app := startWatch(t, Root)
+	// The index culls what is far below the screen: scroll near the entry.
+	app.Scroll("id:nav-Text", 160)
+	app.ScrollIntoView("id:nav-Icon")
+	app.Press("id:nav-Icon")
+	for _, id := range []string{"symbol", "symbol-Palette", "symbol-Multicolor"} {
+		if v := app.Find("id:" + id); v.Component != driver.SymbolComponent {
+			t.Fatalf("%s mounted %q, want the native symbol", id, v.Component)
+		}
+	}
+	app.Press("id:play-Bounce")
+	app.Press("id:next-name")
+	v := app.Find("id:symbol")
+	if c, _ := v.NativeProps["symbol"].(driver.SymbolConfig); c.Name != "star.fill" || len(v.NativeCommands) != 1 {
+		t.Fatalf("the symbol shows %q after the name changed, having run %v", c.Name, v.NativeCommands)
+	}
+	app.Screenshot("watch-icon-page")
+	app.ScrollIntoView("id:symbol-inline")
+	if v := app.Find("id:symbol-Rotate"); v.Component != driver.SymbolComponent {
+		t.Fatalf("the rotating symbol mounted %q, want the native symbol", v.Component)
+	}
+	app.Screenshot("watch-icon-page-effects")
 }

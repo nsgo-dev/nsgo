@@ -58,8 +58,8 @@ type view struct {
 	field     *field.State
 	value     string
 	shown     *apple.Layout
-	// symbol is set on a driver.SymbolComponent's view.
-	symbol bool
+	// symbol is what a driver.SymbolComponent's view shows.
+	symbol *driver.SymbolConfig
 }
 
 func viewOf(n *watchNode) *view {

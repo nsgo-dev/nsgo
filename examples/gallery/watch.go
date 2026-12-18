@@ -14,7 +14,7 @@ import (
 // watchPages are the demos a watch shows, by name, each a page of its own.
 var watchPages = map[string]func(cx *core.Scope) core.Node{
 	"Button": watchButtons, "Checkbox": watchToggles, "Slider": watchSlider, "Badge": watchBadges, "Avatar": watchAvatars,
-	"Progress": watchProgress, "Toast": watchToast, "Dialog": watchDialog, "Text": watchText,
+	"Progress": watchProgress, "Toast": watchToast, "Dialog": watchDialog, "Text": watchText, "Icon": watchIcon,
 }
 
 // watchDemos are the demos a watch shows, in the index's order.
@@ -110,6 +110,54 @@ func watchButtons(cx *core.Scope) core.Node {
 		watchSection(cx, "Button", buttons...),
 		watchSection(cx, "IconButton", watchWrap(icons...)),
 		watchSection(cx, "ToggleButton", watchWrap(ui.ToggleButton{Text: tr.LibBold(), Label: tr.LibBold(), On: bold.Get, OnChange: bold.Set})),
+	)
+}
+
+// watchIcon is the Icon page's symbols, which the watch shows natively.
+func watchIcon(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	colors := ui.ColorsOf(cx)
+	name := core.NewSignal(cx, 0)
+	var ref core.Ref
+	symbol := func(id string, size core.Points, icon core.Icon) core.Node {
+		icon.TestID, icon.Style = "symbol-"+id, core.Style{FontSize: size}
+		return icon
+	}
+	playground := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
+		StyleFunc: ui.Colored(colors.Text), Children: []core.Node{
+			core.Icon{TestID: "symbol", Ref: &ref, Style: core.Style{FontSize: 40},
+				LabelFunc: func() string { return symbolNames[name.Get()].name },
+				SVGFunc:   func() *core.SVG { return symbolNames[name.Get()].svg() },
+				SymbolFunc: func() *core.Symbol {
+					return &core.Symbol{Name: symbolNames[name.Get()].name, Mode: core.SymbolHierarchical, Colors: []core.Color{colors.Accent()}}
+				}},
+			core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+				ui.Button{Text: "Bounce", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "play-Bounce",
+					OnPress: func() { ref.PlaySymbolEffect(core.SymbolBounce) }},
+				ui.Button{Text: "Name", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "next-name",
+					OnPress: func() { name.Set((name.GetUntracked() + 1) % len(symbolNames)) }},
+			}},
+		}}
+	return watchScroll("demo-scroll",
+		watchSection(cx, "Symbol", playground),
+		watchSection(cx, "Mode", core.View{StyleFunc: ui.Colored(colors.Text), Children: []core.Node{watchWrap(
+			symbol("Palette", 28, core.Icon{SVGFunc: lucide.Heart, SymbolFunc: func() *core.Symbol {
+				return &core.Symbol{Name: "heart.fill", Mode: core.SymbolPalette, Colors: []core.Color{colors.Danger()}}
+			}}),
+			symbol("Hierarchical", 28, core.Icon{SVGFunc: lucide.Bell, SymbolFunc: func() *core.Symbol {
+				return &core.Symbol{Name: "bell.badge.fill", Mode: core.SymbolHierarchical, Colors: []core.Color{colors.Accent()}}
+			}}),
+			symbol("Multicolor", 28, core.Icon{SVGFunc: lucide.Sun, Symbol: &core.Symbol{Name: "sun.max.fill", Mode: core.SymbolMulticolor}}),
+		)}}),
+		watchSection(cx, "Effect", core.View{StyleFunc: ui.Colored(colors.Text), Children: []core.Node{watchWrap(
+			symbol("Value 0.5", 28, core.Icon{SVGFunc: lucide.Volume2, Symbol: &core.Symbol{Name: "speaker.wave.3.fill", Variable: true, Value: 0.5}}),
+			symbol("Pulse", 28, core.Icon{SVGFunc: lucide.Star, Symbol: &core.Symbol{Name: "star.fill", Effect: core.SymbolPulse}}),
+			symbol("Rotate", 28, core.Icon{SVGFunc: lucide.RefreshCw, Symbol: &core.Symbol{Name: "arrow.clockwise", Effect: core.SymbolRotate}}),
+		)}}),
+		core.Text{TestID: "symbol-inline", Style: core.Style{FontSize: 15}, StyleFunc: ui.Colored(colors.Text), Spans: []core.Span{
+			{Content: tr.IconSymbolInText() + " "},
+			{Attachment: core.Icon{SVGFunc: lucide.CircleCheck, Symbol: &core.Symbol{Name: "checkmark.circle.fill", Mode: core.SymbolHierarchical}}},
+		}},
 	)
 }
 

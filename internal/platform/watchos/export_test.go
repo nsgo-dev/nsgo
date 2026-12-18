@@ -72,3 +72,28 @@ func SendTextForTest(testID, text string, submit bool) bool {
 	})
 	return found
 }
+
+// MeasureSymbolForTest measures c as the core does before it mounts a
+// native symbol.
+func MeasureSymbolForTest(c driver.SymbolConfig) (driver.SymbolMetrics, bool) {
+	var sf surface
+	return sf.MeasureSymbol(c)
+}
+
+// SymbolForTest returns the SF Symbol the view with testID last sent the
+// host, read on the main thread.
+func SymbolForTest(testID string) (driver.SymbolConfig, bool) {
+	var (
+		c  driver.SymbolConfig
+		ok bool
+	)
+	onMainSync(func() {
+		for _, n := range s.views {
+			if v := viewOf(n); v != nil && !v.deleted && v.props.TestID == testID && v.symbol != nil {
+				c, ok = *v.symbol, true
+				return
+			}
+		}
+	})
+	return c, ok
+}

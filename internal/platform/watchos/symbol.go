@@ -41,18 +41,14 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 	if !ok {
 		return
 	}
-	v.symbol = true
+	v.symbol = &config
 	m, _ := s.MeasureSymbol(config)
 	s.w.symbol(v.hostID, config, m.Size)
 }
 
-// nativeCommand runs a SymbolComponent's "play", which plays a one-shot
-// effect; the scales only hold, through the config.
+// nativeCommand runs a SymbolComponent's "play".
 func (s *surface) nativeCommand(v *view, name string, data any) {
-	effect, ok := data.(driver.SymbolEffect)
-	if !v.symbol || name != "play" || !ok || effect == driver.SymbolNoEffect ||
-		effect == driver.SymbolScaleUp || effect == driver.SymbolScaleDown {
-		return
+	if effect, ok := symbolPlay(name, data); ok && v.symbol != nil {
+		s.w.playSymbol(v.hostID, effect)
 	}
-	s.w.playSymbol(v.hostID, effect)
 }
