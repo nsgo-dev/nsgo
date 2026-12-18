@@ -26,11 +26,23 @@ import (
 
 var updateSubsystemRefs = flag.Bool("update", false, "rewrite testdata/subsystem_refs.txt from the current core sources")
 
+func findGoBinary(t *testing.T) string {
+	t.Helper()
+	if gobin, err := exec.LookPath("go"); err == nil {
+		return gobin
+	}
+	if root := goruntime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	t.Fatal("go command not found on PATH and runtime.GOROOT() is empty")
+	return ""
+}
+
 // Use go list for both file selection and imports. A host's GOFLAGS (in
 // particular the tags nsgo test sets) must not change the reference graph.
 func loadCoreSources(t *testing.T, fset *gotoken.FileSet) ([]*ast.File, types.Importer) {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(goruntime.GOROOT(), "bin", "go"), "list", "-tags=nsgocheck", "-deps", "-export", "-json=ImportPath,Export,GoFiles,DepOnly", ".")
+	cmd := exec.Command(findGoBinary(t), "list", "-tags=nsgocheck", "-deps", "-export", "-json=ImportPath,Export,GoFiles,DepOnly", ".")
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -451,5 +463,13 @@ runtime audioState
 runtime.tick audioState.play
 ` {
 		t.Fatalf("regenerated baseline:\n%s", got)
+	}
+}
+
+func TestFindGoBinary(t *testing.T) {
+	t.Setenv("GOROOT", "")
+	gobin := findGoBinary(t)
+	if gobin == "" {
+		t.Fatal("findGoBinary returned empty path")
 	}
 }
