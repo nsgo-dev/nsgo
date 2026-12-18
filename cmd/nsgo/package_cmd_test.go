@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/windowsinstaller"
 )
 
@@ -225,4 +226,95 @@ func TestPackageCommandValidation(t *testing.T) {
 			t.Fatalf("got err %v, want SOURCE_DATE_EPOCH error", err)
 		}
 	})
+}
+
+// readPayload returns the files an installer's payload holds by name.
+func readPayload(t *testing.T, setup string) map[string][]byte {
+	t.Helper()
+	zr, closer, err := windowsinstaller.OpenPayload(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer.Close()
+	files := map[string][]byte{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Name] = data
+	}
+	return files
+}
+
+// With signing configured, nsgo package signs the app's programs as nsgo build does, in a copy that leaves -from untouched, and an installer written into -from stays out of the next one's payload.
+func TestPackageCommandSignsPrograms(t *testing.T) {
+	image := buildTestPE(t)
+	appDir, fromDir := writePackageFixture(t)
+	writeFiles(t, fromDir, map[string]string{
+		"crychic.exe":    string(image),
+		"lib/native.dll": string(image),
+	})
+	cert := filepath.Join(t.TempDir(), "release.p12")
+	writeTestCertificate(t, cert, testWindowsKey(t))
+	config := filepath.Join(appDir, "nsgo.yaml")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, []byte("sign:\n  certificate: "+cert+"\n  timestamp_url: none\n")...)
+	if err := os.WriteFile(config, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := filepath.Join(fromDir, "dist", "crychic-setup.exe")
+	run := func() {
+		t.Helper()
+		_, err := packageCommand(t.Context(), appDir, &packageOptions{target: "windows_x64", from: fromDir, exe: "crychic.exe", out: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	run()
+
+	setup, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !authenticode.Signed(setup) {
+		t.Error("the setup program is unsigned")
+	}
+	payload := readPayload(t, out)
+	for _, name := range []string{"crychic.exe", "lib/native.dll", "Uninstall.exe"} {
+		if !authenticode.Signed(payload[name]) {
+			t.Errorf("payload %s is unsigned", name)
+		}
+	}
+	for name := range payload {
+		if strings.HasPrefix(name, "dist/") {
+			t.Errorf("payload holds the previous installer %s", name)
+		}
+	}
+	// The setup embeds its manifest's JSON, which lists the directories it creates.
+	if !bytes.Contains(setup, []byte(`"lib"`)) {
+		t.Fatal("the setup's manifest does not list -from's lib directory")
+	}
+	if bytes.Contains(setup, []byte(`"dist"`)) {
+		t.Error("the setup creates the directory that held only the previous installer")
+	}
+	for _, name := range []string{"crychic.exe", "lib/native.dll"} {
+		data, err := os.ReadFile(filepath.Join(fromDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(data, image) {
+			t.Errorf("-from's %s was changed", name)
+		}
+	}
 }

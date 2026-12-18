@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -64,6 +65,9 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 			return "", err
 		}
 	}
+	if err := p.checkSigningWindows([]string{target}); err != nil {
+		return "", err
+	}
 	d, err := windowsInstallerPlan(ctx, p, fromDir, arch)
 	if err != nil {
 		return "", err
@@ -82,17 +86,82 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 	if err != nil {
 		return "", err
 	}
-	setup, err := buildGoWindowsInstallerTo(ctx, p, fromDir, arch, d, outPath)
+	// An installer written into -from stays out of its payload, so packaging again does not bundle the previous setup.
+	if rel, err := filepath.Rel(fromDir, outPath); err == nil && filepath.IsLocal(rel) {
+		win := func(name string) string { return strings.ReplaceAll(name, "/", `\`) }
+		d.Files = slices.DeleteFunc(d.Files, func(name string) bool { return strings.EqualFold(name, win(rel)) })
+		// So do the directories that held only it.
+		for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+			prefix := strings.ToLower(win(dir)) + `\`
+			inside := func(name string) bool { return strings.HasPrefix(strings.ToLower(name), prefix) }
+			if slices.ContainsFunc(d.Files, inside) || slices.ContainsFunc(d.Dirs, inside) {
+				break
+			}
+			d.Dirs = slices.DeleteFunc(d.Dirs, func(name string) bool { return strings.EqualFold(name, win(dir)) })
+		}
+	}
+	payloadDir := fromDir
+	signer := windowsSignerOf(p)
+	if signer != nil {
+		// nsgo build signs the app's programs before the installer takes them; here they are signed in a staged copy, leaving -from as it was.
+		staged, err := os.MkdirTemp("", "nsgo-package-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(staged)
+		if err := stagePackageFiles(fromDir, staged, d); err != nil {
+			return "", err
+		}
+		if err := signer.signWindowsPackage(ctx, p, staged); err != nil {
+			return "", err
+		}
+		payloadDir = staged
+	}
+	setup, err := buildGoWindowsInstallerTo(ctx, p, payloadDir, arch, d, outPath)
 	if err != nil {
 		return "", err
 	}
-	if signer := windowsSignerOf(p); signer != nil {
-		if err := signer.load(p); err != nil {
-			return "", err
-		}
+	if signer != nil {
 		if err := signer.signFile(ctx, setup, true); err != nil {
 			return "", err
 		}
+		detailIn(ctx, "signed %s", filepath.Base(setup))
 	}
 	return setup, nil
+}
+
+// stagePackageFiles copies the directories and files the installer plan d lists from src to dst, keeping their modes and modification times, and leaves each file writable so it can be signed.
+func stagePackageFiles(src, dst string, d *windowsInstallerData) error {
+	path := func(root, name string) string {
+		return filepath.Join(root, filepath.FromSlash(strings.ReplaceAll(name, `\`, "/")))
+	}
+	for _, name := range d.Dirs {
+		if err := os.MkdirAll(path(dst, name), 0o755); err != nil {
+			return err
+		}
+	}
+	for _, name := range d.Files {
+		from, to := path(src, name), path(dst, name)
+		info, err := os.Stat(from)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("installer payload %s is not a regular file", name)
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(to, data, info.Mode().Perm()|0o200); err != nil {
+			return err
+		}
+		if err := os.Chtimes(to, info.ModTime(), info.ModTime()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
