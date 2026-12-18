@@ -211,6 +211,9 @@ type surface struct {
 	meshCanvas js.Value
 	// slicedCanvases are the canvases past the bitmap budget whose visible part is drawn and updated as scrolling or panning moves them.
 	slicedCanvases map[*view]bool
+	// canvasRasters are static drawings' pixels that canvases showing them
+	// copy instead of playing them (canvas.go).
+	canvasRasters *driver.RasterCache[canvasRasterKey, js.Value]
 	// canvasFrames are the canvases of the pixels canvases drew last (canvasFrame).
 	canvasFrames      []canvasFrame
 	canvasFramePixels int // the pixels of canvasFrames together
@@ -1924,6 +1927,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemTrimMemory:
+			s.canvasRasters.Clear()
 			if fn, ok := webImageTrim.Get(); ok {
 				fn(s)
 			}
@@ -3479,6 +3483,7 @@ func (s *surface) closeResources() {
 	s.transitions = nil
 	s.layoutMotions = nil
 	s.slicedCanvases = nil
+	s.canvasRasters.Clear()
 	s.stickyBound = nil
 	for _, group := range s.ghosts {
 		for _, v := range group {

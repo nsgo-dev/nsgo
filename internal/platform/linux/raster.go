@@ -3,7 +3,6 @@
 package linux
 
 import (
-	"container/list"
 	"math"
 	"unsafe"
 
@@ -74,13 +73,6 @@ const maxStretched = 4096
 // canvas wider or taller is not drawn.
 const maxRaster = 32767
 
-// Bounds for the per-window static canvas raster cache.
-const (
-	maxCachedRasters      = 256
-	maxCachedRasterPixels = 16 * 1024 * 1024
-	maxCachedRasterEntry  = maxCachedRasterPixels / 4
-)
-
 // canvasRaster is a canvas's pixels.
 type canvasRaster struct {
 	refs    int
@@ -102,61 +94,29 @@ type canvasRasterKey struct {
 	scale   float64
 }
 
-type canvasRasterEntry struct {
-	key    canvasRasterKey
-	raster *canvasRaster
-	pixels int
-}
-
-// canvasRasterCache retains recently rasterized static drawings so repeated
+// canvasRasterCache keeps recently rasterized static drawings so repeated
 // instances and remounted virtual-list rows reuse GPU textures without
-// re-running Cairo on the main thread.
+// running Cairo again on the main thread.
 type canvasRasterCache struct {
-	order   list.List
-	entries map[canvasRasterKey]*list.Element
-	pixels  int
+	*driver.RasterCache[canvasRasterKey, *canvasRaster]
 	fontGen uint64
-}
-
-// cacheableStaticDrawing reports whether d is an immutable static drawing
-// whose raster can safely be shared across views and remounts by pointer
-// identity. Pooled drawings may be reset in place once released, and drawings
-// with bound slots, view paints, or mutable offscreen sources are not static.
-func cacheableStaticDrawing(d *driver.Drawing) bool {
-	if d == nil || d.Pooled() || len(d.Slots) > 0 || len(d.ViewPaints) > 0 {
-		return false
-	}
-	for i := range d.Images {
-		if d.Images[i].Offscreen != nil {
-			return false
-		}
-	}
-	return true
 }
 
 func (w *window) cachedRaster(d *driver.Drawing, pw, ph int, scale float64) *canvasRaster {
 	rc := w.rasterCache
-	if rc == nil || !cacheableStaticDrawing(d) {
+	if rc == nil || !d.Shareable() {
 		return nil
 	}
 	if rc.fontGen != fontGeneration.Load() {
 		w.releaseRasterCache()
 		return nil
 	}
-	el, ok := rc.entries[canvasRasterKey{drawing: d, pw: pw, ph: ph, scale: scale}]
-	if !ok {
-		return nil
-	}
-	rc.order.MoveToFront(el)
-	return el.Value.(*canvasRasterEntry).raster
+	r, _ := rc.Get(canvasRasterKey{drawing: d, pw: pw, ph: ph, scale: scale})
+	return r
 }
 
 func (w *window) cacheRaster(d *driver.Drawing, r *canvasRaster) {
-	if !cacheableStaticDrawing(d) || r == nil || r.pw <= 0 || r.ph <= 0 {
-		return
-	}
-	pixels := r.pw * r.ph
-	if pixels > maxCachedRasterEntry {
+	if !d.Shareable() || r == nil || r.pw <= 0 || r.ph <= 0 {
 		return
 	}
 	gen := fontGeneration.Load()
@@ -164,46 +124,22 @@ func (w *window) cacheRaster(d *driver.Drawing, r *canvasRaster) {
 		w.releaseRasterCache()
 	}
 	if w.rasterCache == nil {
-		w.rasterCache = &canvasRasterCache{
-			entries: make(map[canvasRasterKey]*list.Element),
-			fontGen: gen,
-		}
+		w.rasterCache = &canvasRasterCache{driver.NewRasterCache[canvasRasterKey]((*canvasRaster).release), gen}
 	}
-	rc := w.rasterCache
 	key := canvasRasterKey{drawing: d, pw: r.pw, ph: r.ph, scale: r.scale}
-	if el, ok := rc.entries[key]; ok {
-		ent := el.Value.(*canvasRasterEntry)
-		if ent.raster != r {
-			ent.raster.release()
-			ent.raster = r.retain()
-		}
-		rc.order.MoveToFront(el)
+	if kept, ok := w.rasterCache.Get(key); ok && kept == r {
 		return
 	}
-	el := rc.order.PushFront(&canvasRasterEntry{key: key, raster: r.retain(), pixels: pixels})
-	rc.entries[key] = el
-	rc.pixels += pixels
-	for rc.order.Len() > maxCachedRasters || rc.pixels > maxCachedRasterPixels {
-		back := rc.order.Back()
-		if back == nil {
-			break
-		}
-		ent := rc.order.Remove(back).(*canvasRasterEntry)
-		delete(rc.entries, ent.key)
-		rc.pixels -= ent.pixels
-		ent.raster.release()
+	if !w.rasterCache.Put(key, r.retain(), r.pw*r.ph) {
+		r.release()
 	}
 }
 
 func (w *window) releaseRasterCache() {
-	rc := w.rasterCache
-	if rc == nil {
-		return
+	if w.rasterCache != nil {
+		w.rasterCache.Clear()
+		w.rasterCache = nil
 	}
-	for el := rc.order.Front(); el != nil; el = el.Next() {
-		el.Value.(*canvasRasterEntry).raster.release()
-	}
-	w.rasterCache = nil
 }
 
 // canvasDraw is what of a canvas must be drawn again.
@@ -542,7 +478,7 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 	cairoDestroy(cr)
 	cairoSurfaceFlush(r.surface)
 	r.texture(x0, y0, x1, y1)
-	if c.whole && cacheableStaticDrawing(v.drawing) && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
+	if c.whole && v.drawing.Shareable() && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
 		w.cacheRaster(v.drawing, r)
 	}
 }

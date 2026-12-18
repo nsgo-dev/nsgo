@@ -36,6 +36,7 @@ func (s *surface) listenCanvasRecovery(ls *listeners) {
 // replay makes its pixel images and offscreen drawings anew.
 func (s *surface) restoreCanvases() {
 	s.canvasFrames, s.canvasFramePixels = nil, 0
+	s.canvasRasters.Clear()
 	for _, e := range s.offscreen {
 		e.version = 0
 	}

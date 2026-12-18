@@ -221,6 +221,7 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	c := op.newCanvasPlayer(v, v.drawing, identity, width, height)
 	c.off, c.pixelScale = off, scale
 	c.playAll(ops)
+	p.waited = p.waited || c.waited
 	for len(op.pushed) > 0 {
 		op.pop()
 	}
@@ -1285,6 +1286,7 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 					v.canvasCache.release()
 				}
 			}
+			w.canvasLists.Clear()
 			w.redrawAll()
 			if _, unkeptBytes := w.unkeptCanvasStats(); unkeptBytes > w.canvasImageBytesLimit() {
 				w.evictCanvasImages(0)

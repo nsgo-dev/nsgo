@@ -272,8 +272,9 @@ func (c *CanvasPaint) Set(d *driver.Drawing) {
 	c.Policy.Set(d)
 }
 
-// Paint plays d's ops into ctx (using a cached static CGLayer when stable) and
-// updates layer's drawsAsynchronously flag according to paint frequency.
+// Paint plays d's ops into ctx (drawing a static drawing's shared raster,
+// or a cached CGLayer of its static part when stable) and updates layer's
+// drawsAsynchronously flag according to paint frequency.
 func (c *CanvasPaint) Paint(
 	ctx uintptr,
 	layer objc.ID,
@@ -283,10 +284,11 @@ func (c *CanvasPaint) Paint(
 	host CanvasHost,
 ) {
 	c.Policy.RecordPaint(time.Now())
+	shared := c.Policy.Split.At == 0 && !c.Policy.Async && sharedCanvas(ctx, d, ops, w, h, scale, host)
 	if kept := c.staticLayer(ctx, d, ops, w, h, scale, host); kept != nil {
 		kept.Draw(ctx, w, h)
 		PlayOver(ctx, d, ops, c.Policy.Split, host)
-	} else {
+	} else if !shared {
 		Play(ctx, d, ops, host)
 	}
 	if async, changed := c.Policy.NextAsync(); changed {

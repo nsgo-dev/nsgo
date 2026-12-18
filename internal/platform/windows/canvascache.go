@@ -22,6 +22,12 @@ import (
 //
 // Lists are played on a context of their own (gfx.record), so the frame's
 // layers stay pushed while they are made.
+//
+// A shareable static drawing (driver.Drawing.Shareable) is recorded once
+// for all the views of a window that show it at one size and scale, and
+// again only once the cache lets it go: the window keeps its list, or the
+// bitmap of a drawing below the screen's density, in canvasLists, which
+// image loads, memory trims and lost devices empty.
 
 // canvasCache is a canvas's lists.
 type canvasCache struct {
@@ -96,6 +102,77 @@ func (c *canvasCache) argsChanged() {
 
 func (c *canvasCache) release() { releaseAll(&c.head, &c.tail, &c.low) }
 
+// canvasListKey names what a window shares of a static drawing: its list
+// at width × height points recorded at scale, or with low its bitmap of
+// width × height pixels at scale.
+type canvasListKey struct {
+	drawing              *driver.Drawing
+	width, height, scale float32
+	low                  bool
+	// background is what DrawClear paints where the drawing has no
+	// bitmap of its own (canvasPlayer.clear).
+	background driver.Color
+}
+
+// sharesCanvas reports whether c's drawing is recorded once for every view
+// of the window that shows it: a shareable drawing played whole, at the
+// pixels of no frame.
+func (c *canvasCache) sharesCanvas() bool {
+	return c.split.At == 0 && !c.shaded && c.drawing.Shareable()
+}
+
+// canvasListKey is what v's drawing is shared as, with c's settings.
+func (w *window) canvasListKey(v *view, width, height, scale float32, low bool) canvasListKey {
+	k := canvasListKey{drawing: v.drawing, width: width, height: height, scale: scale, low: low}
+	for i := range v.drawing.Ops {
+		if v.drawing.Ops[i].Kind == driver.DrawClear {
+			k.background = background(v)
+			break
+		}
+	}
+	return k
+}
+
+// sharedCanvas returns a reference of the caller's own to what the window
+// keeps for k, or nil.
+func (w *window) sharedCanvas(k canvasListKey) *comObject {
+	if w.canvasListsGen != gfxGeneration {
+		w.canvasLists.Clear()
+		w.canvasListsGen = gfxGeneration
+	}
+	o, ok := w.canvasLists.Get(k)
+	if !ok {
+		return nil
+	}
+	o.addRef()
+	return o
+}
+
+// shareCanvas keeps o, which covers pixels pixels, for k, with a reference
+// of the window's own.
+func (w *window) shareCanvas(k canvasListKey, o *comObject, pixels int) {
+	if o == nil {
+		return
+	}
+	if w.canvasListsGen != gfxGeneration {
+		w.canvasLists.Clear()
+		w.canvasListsGen = gfxGeneration
+	}
+	if w.canvasLists == nil {
+		w.canvasLists = driver.NewRasterCache[canvasListKey]((*comObject).release)
+	}
+	o.addRef()
+	if !w.canvasLists.Put(k, o, pixels) {
+		o.release()
+	}
+}
+
+// canvasPixelCount is how many pixels width × height points cover at
+// scale.
+func canvasPixelCount(width, height, scale float32) int {
+	return int(math.Ceil(float64(width*scale))) * int(math.Ceil(float64(height*scale)))
+}
+
 // offscreenScale is the pixels per point an offscreen canvas bitmap draws at under world transform world: baseScale times driver.RasterStep of world's stretch, bounded to 4096 × 4096 pixels and a 16384-pixel side.
 func offscreenScale(width, height, baseScale float32, world matrix) float32 {
 	if baseScale <= 0 {
@@ -137,14 +214,23 @@ func (p *painter) canvas(v *view, width, height float32) {
 		return
 	}
 	if c.head == nil {
-		if c.split.At > 0 {
-			c.head = p.recordCanvas(v, ops[:c.split.At], driver.CanvasSplit{}, width, height, scale)
-		} else {
-			c.head = p.recordCanvas(v, ops, driver.CanvasSplit{}, width, height, scale)
+		switch {
+		case c.split.At > 0:
+			c.head, _ = p.recordCanvas(v, ops[:c.split.At], driver.CanvasSplit{}, width, height, scale)
+		case c.sharesCanvas():
+			key := p.w.canvasListKey(v, width, height, scale, false)
+			if c.head = p.w.sharedCanvas(key); c.head == nil {
+				var waited bool
+				if c.head, waited = p.recordCanvas(v, ops, driver.CanvasSplit{}, width, height, scale); !waited {
+					p.w.shareCanvas(key, c.head, canvasPixelCount(width, height, scale))
+				}
+			}
+		default:
+			c.head, _ = p.recordCanvas(v, ops, driver.CanvasSplit{}, width, height, scale)
 		}
 	}
 	if c.split.At > 0 && c.tail == nil {
-		c.tail = p.recordCanvas(v, ops, c.split, width, height, scale)
+		c.tail, _ = p.recordCanvas(v, ops, c.split, width, height, scale)
 	}
 	if c.head == nil || c.split.At > 0 && c.tail == nil {
 		p.playCanvas(v, ops, width, height)
@@ -183,12 +269,12 @@ func (p *painter) playCanvas(v *view, ops []driver.DrawOp, width, height float32
 }
 
 // recordCanvas plays ops into a new command list on the recording
-// context, leaving out what split skips; nil when it cannot.
-func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.CanvasSplit, width, height, scale float32) *comObject {
+// context, leaving out what split skips; nil when it cannot. waited
+// reports an image the list misses as it is still loading.
+func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.CanvasSplit, width, height, scale float32) (list *comObject, waited bool) {
 	rec := p.g.record
-	var list *comObject
 	if failed(rec.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
-		return nil
+		return nil, false
 	}
 	rec.call(dcSetTarget, list.ptr())
 	rec.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
@@ -208,6 +294,7 @@ func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.Canvas
 		c := r.newCanvasPlayer(v, v.drawing, identity, width, height)
 		c.split = split
 		c.playAll(ops)
+		r.waited = r.waited || c.waited
 	}
 	for len(r.pushed) > 0 {
 		r.pop()
@@ -216,9 +303,9 @@ func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.Canvas
 	rec.call(dcSetTarget, 0)
 	if failed(hr) || failed(list.call(commandListClose)) {
 		list.release()
-		return nil
+		return nil, false
 	}
-	return list
+	return list, r.waited
 }
 
 // lowCanvas draws v's drawing below the screen's density: played into a
@@ -238,6 +325,12 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 	if c.scale != scale || c.generation != gfxGeneration || c.lowW != pw || c.lowH != ph {
 		c.release()
 		c.scale, c.generation, c.lowW, c.lowH = scale, gfxGeneration, pw, ph
+	}
+	shared := c.sharesCanvas()
+	var key canvasListKey
+	if c.low == nil && shared {
+		key = p.w.canvasListKey(v, float32(pw), float32(ph), scale, true)
+		c.low = p.w.sharedCanvas(key)
 	}
 	if c.low == nil || c.shaded {
 		if c.low == nil {
@@ -278,6 +371,8 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 		if waited {
 			// Played again once the image loads, which redraws the canvas.
 			defer releaseAll(&c.low)
+		} else if shared {
+			p.w.shareCanvas(key, c.low, int(pw)*int(ph))
 		}
 	}
 	mode := uintptr(d2dInterpolationLinear)

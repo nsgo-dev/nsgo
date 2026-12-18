@@ -219,16 +219,32 @@ func (s *surface) paint(v *view) {
 	v.inner.Set("height", ph)
 	if pw > 0 && ph > 0 {
 		ctx := canvas2d.Context2D(v.inner, canvasContextSpace(v.canvasWide))
-		// Bracket the full play with save/restore so the context returns to its defaults before any subsequent partial replay.
-		ctx.Call("save")
-		ctx.Call("setTransform", ratio, 0, 0, ratio, -tile.x*ratio, -tile.y*ratio)
-		p := s.canvasPlayer(v, ctx, ratio, w, h, tile)
 		ops := s.animator.CanvasOps(v.id, v.drawing)
-		for i := range ops {
-			p.Play(&ops[i])
+		key := canvasRasterKey{drawing: v.drawing, pw: pw, ph: ph, ratio: ratio, wide: v.canvasWide}
+		shared := !sliced && v.drawing.Shareable() && !v.drawing.Shaded()
+		if shared && s.canvasRasters == nil {
+			s.canvasRasters = driver.NewRasterCache[canvasRasterKey](releaseCanvasRaster)
 		}
-		for range p.Depth() + 1 {
-			ctx.Call("restore")
+		if kept, ok := s.canvasRasters.Get(key); shared && ok {
+			ctx.Call("drawImage", kept, 0, 0)
+		} else {
+			// Bracket the full play with save/restore so the context returns to its defaults before any subsequent partial replay.
+			ctx.Call("save")
+			ctx.Call("setTransform", ratio, 0, 0, ratio, -tile.x*ratio, -tile.y*ratio)
+			p := s.canvasPlayer(v, ctx, ratio, w, h, tile)
+			waited := false
+			if shared {
+				watchWaits(p, &waited)
+			}
+			for i := range ops {
+				p.Play(&ops[i])
+			}
+			for range p.Depth() + 1 {
+				ctx.Call("restore")
+			}
+			if shared && !waited && s.canvasRasters.Seen(key) {
+				s.keepCanvasRaster(key, v.inner)
+			}
 		}
 		v.canvasLast = append(v.canvasLast[:0], ops...)
 	} else {
@@ -238,6 +254,59 @@ func (s *surface) paint(v *view) {
 	s.svgImages.endPass()
 	s.setCanvasExact(v)
 	s.requestGlassPaint()
+}
+
+// A shareable static drawing (driver.Drawing.Shareable) that a second
+// canvas shows, or a canvas that shows it again after a remount, at the
+// same pixels has its pixels kept in a detached <canvas> of the surface's
+// (canvasRasters), which canvases showing it copy rather than play it.
+// Memory trims, lost contexts and fonts that load let them go.
+
+// canvasRasterKey names a static drawing's pixels: pw × ph at ratio
+// pixels per point, in Display P3 when wide.
+type canvasRasterKey struct {
+	drawing *driver.Drawing
+	pw, ph  int
+	ratio   float64
+	wide    bool
+}
+
+// keepCanvasRaster keeps a copy of the pixels of src, a <canvas> that
+// played what key names.
+func (s *surface) keepCanvasRaster(key canvasRasterKey, src js.Value) {
+	if key.pw*key.ph > driver.MaxCachedRasterEntry {
+		return
+	}
+	kept := s.scratchCanvas(key.pw, key.ph)
+	canvas2d.Context2D(kept, canvasContextSpace(key.wide)).Call("drawImage", src, 0, 0)
+	if !s.canvasRasters.Put(key, kept, key.pw*key.ph) {
+		releaseCanvasRaster(kept)
+	}
+}
+
+// releaseCanvasRaster lets a kept <canvas>'s pixels go.
+func releaseCanvasRaster(c js.Value) {
+	c.Set("width", 0)
+	c.Set("height", 0)
+}
+
+// watchWaits has p set *waited once it draws an image that is still
+// loading.
+func watchWaits(p *canvas2d.Player, waited *bool) {
+	if img := p.Image; img != nil {
+		p.Image = func(src driver.ImageSource, readable bool) (js.Value, float64, bool) {
+			v, density, ok := img(src, readable)
+			*waited = *waited || !ok
+			return v, density, ok
+		}
+	}
+	if tex := p.Texture; tex != nil {
+		p.Texture = func(src driver.ImageSource) canvasmesh.Texture {
+			t := tex(src)
+			*waited = *waited || len(t.Pix) == 0
+			return t
+		}
+	}
 }
 
 // canvasPlayer returns a player of v's drawing, of w by h points, into

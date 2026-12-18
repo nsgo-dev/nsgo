@@ -1999,6 +1999,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemTrimMemory:
 			apple.TrimImageCache()
+			apple.TrimCanvasRasters()
 			if trim, ok := canvasImageTrim.Get(); ok {
 				trim()
 			}

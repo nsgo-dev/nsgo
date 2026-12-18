@@ -622,6 +622,10 @@ type window struct {
 	// count from epoch.
 	animator *driver.Animator
 	epoch    time.Time
+	// canvasLists share static canvases' recordings across views and
+	// remounts (canvascache.go), made for gfx generation canvasListsGen.
+	canvasLists    *driver.RasterCache[canvasListKey, *comObject]
+	canvasListsGen uint64
 	// canvasImages are the images canvases draw, by ImageSource.Key.
 	canvasImages        map[string]*imageSlot
 	canvasKept          map[string]int
@@ -2097,6 +2101,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemTrimMemory:
 			imageload.Trim()
+			w.canvasLists.Clear()
 			if fn, ok := winCanvasTrim.Get(); ok {
 				fn(w)
 			}
@@ -4109,6 +4114,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 		fn(w)
 	}
 	w.freeMenuBitmaps()
+	w.canvasLists.Clear()
 	if fn, ok := winCanvasClose.Get(); ok {
 		fn(w)
 	}

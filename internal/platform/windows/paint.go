@@ -155,6 +155,9 @@ type painter struct {
 	set    bool
 	brush  *comObject
 	pushed []pushed
+	// waited is set once a canvas played into an offscreen bitmap drew an
+	// image that is still loading (canvasOffscreen).
+	waited bool
 	// alpha is the opacity of what is drawn now: its views', multiplied.
 	alpha float32
 	// composed are the web views reached in this pass, in paint order,
