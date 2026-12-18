@@ -191,9 +191,11 @@ func testUpgrade(t *testing.T, legacy string, alg updatekey.Algorithm, channel s
 	if err := os.WriteFile(appImage, []byte("Hello 1.0.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// v0.6.0's LinuxPackageFormat reads a Windows path's drive letter as a URL scheme, so on a Windows host it finds no AppImage to replace; real Linux paths have none.
+	v060Replaces := runtime.GOOS != "windows"
 	for _, target := range upgradeTargets {
 		replace := ""
-		if strings.HasPrefix(target, "linux_") {
+		if strings.HasPrefix(target, "linux_") && v060Replaces {
 			replace = appImage
 		}
 		a := v060Check(t, legacy, roots, feed, oldKey, target, channel, replace)
@@ -205,7 +207,7 @@ func testUpgrade(t *testing.T, legacy string, alg updatekey.Algorithm, channel s
 			t.Errorf("v0.6.0 on %s downloaded %d bytes of %s, %v", target, len(got), name, err)
 		}
 	}
-	if got, _ := os.ReadFile(appImage); !bytes.Equal(got, packages[p.releaseName("linux_x64", ".AppImage")]) {
+	if got, _ := os.ReadFile(appImage); v060Replaces && !bytes.Equal(got, packages[p.releaseName("linux_x64", ".AppImage")]) {
 		t.Fatalf("v0.6.0 left the AppImage holding %q", got)
 	}
 	// v0.6.0 installs nothing another key signed.
