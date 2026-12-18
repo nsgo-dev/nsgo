@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strings"
@@ -95,6 +96,14 @@ type view struct {
 	transformed        bool
 	sticky             []driver.StickyCell
 	presented          bool
+	// An image view's source, its pixels once decoded and its load; a
+	// canvas's drawing and its dots once played.
+	image    *driver.ImageConfig
+	pixels   *pixels
+	loading  context.CancelFunc
+	imageGen int
+	drawing  *driver.Drawing
+	dots     *dots
 }
 
 type tree struct {
@@ -118,6 +127,9 @@ type tree struct {
 	// locale the app's language, for a bare alert's dismissal.
 	width, height int
 	locale        string
+	// post runs a function on the tree's goroutine, for loads that end
+	// off it; nil leaves images unloaded.
+	post func(func())
 }
 
 func newTree(send func(driver.Event)) *tree {
@@ -287,9 +299,26 @@ func (t *tree) apply(b *driver.MountBatch) {
 				if v.text != nil && v.text.Layout != nil {
 					v.text.Layout.Release()
 				}
+				t.stopImage(v)
+				v.drawing.Release()
+				v.drawing = nil
 				delete(t.views, it.ID)
 			case driver.ItemFrame:
+				if v.frame.Size != it.Frame.Size {
+					v.dots = nil
+				}
 				v.frame = it.Frame
+			case driver.ItemImage:
+				var cfg *driver.ImageConfig
+				if it.Image() != nil {
+					c := *it.Image()
+					cfg = &c
+				}
+				t.setImage(v, cfg)
+			case driver.ItemCanvas:
+				v.drawing.Release()
+				v.drawing, v.dots = it.Drawing, nil
+				v.drawing.Retain()
 			case driver.ItemViewStyle:
 				if it.ViewStyle != nil {
 					v.style = *it.ViewStyle
@@ -369,6 +398,8 @@ func (t *tree) close() {
 		if v.text != nil && v.text.Layout != nil {
 			v.text.Layout.Release()
 		}
+		t.stopImage(v)
+		v.drawing.Release()
 	}
 	clear(t.views)
 }
@@ -504,7 +535,16 @@ func (t *tree) render(width, height int) *grid {
 						g.put(x, y, b, 1, driver.TextStyle{Color: v.style.BorderColor})
 					}
 				}
+				if v.kind == driver.KindCanvas || v.kind == driver.KindImage {
+					t.drawContent(g, v, x, y, q)
+				}
 			}
+		}
+		if v.kind == driver.KindCanvas && v.dots != nil {
+			drawCanvasTexts(g, v, matrix, clips)
+		}
+		if hosted(v) {
+			drawAlternative(g, v, matrix, clips)
 		}
 		if v.style.Clip || v.kind == driver.KindScroll {
 			// Inside the border, as CSS clips overflow to the padding box.

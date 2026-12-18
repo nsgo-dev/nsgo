@@ -99,6 +99,7 @@ func newSurface(screen tcell.Screen) *surface {
 		}
 	})
 	w.tree.quit = w.stop
+	w.tree.post = w.post
 	w.tree.locale = terminalEnvironment().Locale
 	if screen != nil {
 		w.width, w.height = screen.Size()
