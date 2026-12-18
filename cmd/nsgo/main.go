@@ -123,6 +123,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -150,315 +151,41 @@ func main() {
 	var err error
 	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
 	case "dev":
-		fs := flag.NewFlagSet("dev", flag.ExitOnError)
-		f := bindDevFlags(fs)
-		preview := fs.String("preview", "", "preview an importable Go component package from this `directory`")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		if *preview != "" {
-			err = devPreview(ctx, f, *preview, fs.Arg(0))
-			break
-		}
-		var p *project
-		if p, err = load(fs.Arg(0)); err == nil {
-			if err = f.apply(p); err == nil {
-				err = dev(ctx, p, f.options())
-			}
-		}
+		err = runDevCommand(ctx, args)
 	case "mcp":
-		fs := flag.NewFlagSet("mcp", flag.ExitOnError)
-		f := bindDevFlags(fs)
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		var p *project
-		if p, err = load(fs.Arg(0)); err == nil {
-			if err = f.apply(p); err == nil {
-				err = serveMCP(ctx, p, args)
-			}
-		}
+		err = runMCPCommand(ctx, args)
 	case "init":
-		fs := flag.NewFlagSet("init", flag.ExitOnError)
-		name := fs.String("name", "", "the app's name (default: the directory's)")
-		module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
-		kind := fs.String("template", "go", templateFlagUsage())
-		list := fs.Bool("list", false, "list available templates")
-		if err = parseCommand(fs, args, 2); err != nil {
-			break
-		}
-		if *list {
-			if fs.NArg() > 0 || *name != "" || *module != "" {
-				err = errors.New("init: -list takes only -template")
-				break
-			}
-			err = listInitTemplates(ctx, os.Stdout, *kind)
-			break
-		}
-		// One argument is the directory; two are the template and the directory.
-		dir := fs.Arg(0)
-		if fs.NArg() == 2 {
-			templateSet := false
-			fs.Visit(func(f *flag.Flag) { templateSet = templateSet || f.Name == "template" })
-			if templateSet {
-				err = errors.New("init: name the template as the first argument or with -template, not both")
-				break
-			}
-			*kind, dir = fs.Arg(0), fs.Arg(1)
-		}
-		if dir == "" {
-			dir = "."
-		}
-		err = initApp(ctx, dir, *name, *module, *kind)
+		err = runInitCommand(ctx, args)
 	case "build":
-		fs := flag.NewFlagSet("build", flag.ExitOnError)
-		f := bindBuildFlags(fs)
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		var p *project
-		if p, err = load(fs.Arg(0)); err == nil {
-			if err = f.apply(p); err == nil {
-				err = buildAll(ctx, p)
-			}
-		}
+		err = runBuildCommand(ctx, args)
 	case "fetch":
-		fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-		target := fs.String("target", "", "list pinned packaging downloads for these comma-separated `targets`")
-		if err = parseCommand(fs, args, 0); err == nil {
-			err = listPackagingPins(os.Stdout, *target)
-		}
+		err = runFetchCommand(ctx, args)
 	case "test":
-		o := testOptions{}
-		fs := testFlagSet(&o)
-		if err = parseCommand(fs, args, -1); err != nil {
-			break
-		}
-		paths, forwarded := splitTestArgs(fs.Args())
-		o.args = forwarded
-		// A headless run takes Go package patterns relative to cwd, so a shard
-		// of the suite names exactly the packages it tests; a -target run, an
-		// app directory, another Go module's directory, or a plugin's entry,
-		// such as a TSX app's App.tsx, loads that directory or entry whole.
-		dir := ""
-		switch {
-		case len(paths) == 0:
-		case len(paths) == 1 && (o.target != "" || testsOwnDir(paths[0])):
-			dir = paths[0]
-		default:
-			o.patterns = paths
-		}
-		var p *project
-		if p, err = loadForTest(dir, os.Stdin); err == nil {
-			err = runTests(ctx, p, o)
-		}
+		err = runTestCommand(ctx, args)
 	case "check":
-		fs := flag.NewFlagSet("check", flag.ExitOnError)
-		target := fs.String("target", "", "vet for these comma-separated `targets` instead of the host (all for available Go/Xcode targets; a bare OS such as windows vets both its architectures)")
-		jobs := fs.Int("jobs", 0, "vet up to `n` targets at once, splitting the CPUs' compile workers among them (default: half the CPUs)")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		var p *project
-		if p, err = loadOrDir(treeOf(fs.Arg(0))); err == nil {
-			err = check(ctx, p, *target, *jobs)
-		}
+		err = runCheckCommand(ctx, args)
 	case "i18n":
-		fs := flag.NewFlagSet("i18n", flag.ExitOnError)
-		source := fs.String("source", "", "the `language` a library's catalogs are written in (default: as their code says, else en)")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		dir := fs.Arg(0)
-		if dir == "" {
-			dir = "."
-		}
-		if _, statErr := os.Stat(filepath.Join(dir, "nsgo.yaml")); statErr == nil {
-			var p *project
-			if p, err = load(dir); err == nil {
-				err = p.prepareCatalogs(ctx, false, ".")
-			}
-		} else {
-			err = generateCatalog(ctx, dir, *source)
-		}
+		err = runI18nCommand(ctx, args)
 	case "licenses":
-		fs := flag.NewFlagSet("licenses", flag.ExitOnError)
-		var o licensesOptions
-		fs.StringVar(&o.target, "target", "", "collect notices for this `target`, as build names it (default: the desktop target GOOS and GOARCH name)")
-		fs.StringVar(&o.out, "o", "", "write the notices text to this `file` (default: standard output, unless -overlay is given)")
-		fs.StringVar(&o.overlayDir, "overlay", "", "write zz_nsgo_notices.go and overlay.json into this `directory`, outside the app package, for go build -overlay")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		dir := fs.Arg(0)
-		if dir == "" {
-			dir = "."
-		}
-		err = licensesCommand(ctx, dir, o, os.Stdout)
+		err = runLicensesCommand(ctx, args)
 	case "shader":
-		fs := flag.NewFlagSet("shader", flag.ExitOnError)
-		kind := fs.String("kind", "auto", "shader kind: auto, kage, wgsl, gpu-wgsl, or gpu-kage")
-		out := fs.String("o", "", "output `.nsgoir` file (single input only; default replaces extension with .nsgoir)")
-		if err = parseCommand(fs, args, -1); err != nil {
-			break
-		}
-		err = compileShaderCommand(*kind, *out, fs.Args())
+		err = runShaderCommand(ctx, args)
 	case "add":
-		fs := flag.NewFlagSet("add", flag.ExitOnError)
-		var o addOptions
-		fs.BoolVar(&o.dryRun, "dry-run", false, "print the plan and write nothing")
-		fs.BoolVar(&o.yes, "y", false, "apply the plan without asking")
-		fs.BoolVar(&o.list, "list", false, "list libraries and components from NSGo's index and configured registries, filtered by optional @registry or words")
-		fs.BoolVar(&o.diff, "diff", false, "print every copied component file in full")
-		fs.StringVar(&o.dir, "dir", "", "destination `directory` for the copied component, ending in its package name")
-		tests := fs.Bool("tests", true, "copy a component's _test.go files and testdata/")
-		if err = fs.Parse(args); err != nil {
-			break
-		}
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "tests" {
-				o.testsSet = true
-			}
-		})
-		o.skipTests = !*tests
-		var ask func(context.Context) (bool, error)
-		if stdinIsTerminal() {
-			ask = askToApply
-		}
-		err = addModules(ctx, o, fs.Args(), os.Stdout, ask)
-		// An interrupt fails add, which says what it left of go.mod and go.sum, rather than ending quietly with status 0 as the other commands do: the status tells a script whether the files were written.
-		if err != nil && ctx.Err() != nil {
-			report(err)
-			os.Exit(130)
-		}
+		err = runAddCommand(ctx, args)
 	case "diff":
-		fs := flag.NewFlagSet("diff", flag.ExitOnError)
-		var o diffOptions
-		fs.BoolVar(&o.stat, "stat", false, "print changed lines per file")
-		fs.BoolVar(&o.exitCode, "exit-code", false, "exit with status 1 when there are differences")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		var changed bool
-		changed, err = diffCommand(ctx, o, fs.Arg(0), os.Stdout, os.Stderr)
-		if err == nil && o.exitCode && changed {
-			os.Exit(1)
-		}
+		err = runDiffCommand(ctx, args)
 	case "remove":
-		fs := flag.NewFlagSet("remove", flag.ExitOnError)
-		var o removeOptions
-		fs.BoolVar(&o.dryRun, "dry-run", false, "print the plan and write nothing")
-		fs.BoolVar(&o.yes, "y", false, "apply the plan without asking")
-		if err = fs.Parse(args); err != nil {
-			break
-		}
-		var ask func(context.Context) (bool, error)
-		if stdinIsTerminal() {
-			ask = askToApplyRemove
-		}
-		err = removeModules(ctx, o, fs.Args(), os.Stdout, ask)
-		// An interrupt fails remove, which says what it left of go.mod and go.sum, rather than ending quietly with status 0 as the other commands do: the status tells a script whether the files were written.
-		if err != nil && ctx.Err() != nil {
-			report(err)
-			os.Exit(130)
-		}
+		err = runRemoveCommand(ctx, args)
 	case "version":
-		fs := flag.NewFlagSet("version", flag.ExitOnError)
-		if err = parseCommand(fs, args, 0); err != nil {
-			break
-		}
-		printVersion(ctx)
+		err = runVersionCommand(ctx, args)
 	case "doctor":
-		fs := flag.NewFlagSet("doctor", flag.ExitOnError)
-		if err = parseCommand(fs, args, 0); err != nil {
-			break
-		}
-		err = doctor(ctx)
+		err = runDoctorCommand(ctx, args)
 	case "keygen":
-		fs := flag.NewFlagSet("keygen", flag.ExitOnError)
-		hybrid := fs.Bool("hybrid", false, "print a hybrid ML-DSA-65 and Ed25519 key pair, whose update manifests verify only when both signatures do")
-		if err = parseCommand(fs, args, 0); err != nil {
-			break
-		}
-		err = keygen(*hybrid)
+		err = runKeygenCommand(ctx, args)
 	case "sign":
-		if len(args) > 0 && args[0] == "updates" {
-			err = signUpdates(args[1:], os.Stdout)
-			break
-		}
-		if len(args) > 0 && args[0] == "feed" {
-			err = signFeed(args[1:], os.Stdout)
-			break
-		}
-		err = runSignCommand(ctx, args)
+		err = runSign(ctx, args)
 	case "publish":
-		if len(args) > 0 && args[0] == "itch" {
-			err = publishItch(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "miniprogram" {
-			err = publishMiniProgram(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "games" {
-			err = publishGamesCommand(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "review" {
-			err = publishAppStoreReview(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "reviews" {
-			err = publishReviews(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "vitals" {
-			err = publishVitalsCommand(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "status" {
-			err = publishStatus(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "appstore" {
-			err = publishAppStore(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "agreements" {
-			err = publishAgreements(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "preflight" {
-			err = publishPreflight(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "promote" {
-			err = publishPlayPromoteCmd(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "reports" {
-			err = publishReports(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "apple" {
-			err = publishAppleWeb(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "sandbox" {
-			err = publishSandbox(ctx, args[1:])
-			break
-		}
-		if len(args) > 0 && args[0] == "release" {
-			err = publishRelease(ctx, args[1:])
-			break
-		}
-		var code int
-		code, err = runStorePublish(ctx, args, os.Stdout)
-		if err != nil && ctx.Err() == nil {
-			report(err)
-			os.Exit(code)
-		}
-		return
+		err = runPublishCommand(ctx, args)
 	default:
 		var code int
 		var found bool
@@ -478,6 +205,326 @@ func main() {
 			os.Exit(ec.code)
 		}
 		os.Exit(1)
+	}
+}
+
+func runDevCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("dev", flag.ExitOnError)
+	f := bindDevFlags(fs)
+	preview := fs.String("preview", "", "preview an importable Go component package from this `directory`")
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	if *preview != "" {
+		return devPreview(ctx, f, *preview, fs.Arg(0))
+	}
+	p, err := load(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := f.apply(p); err != nil {
+		return err
+	}
+	return dev(ctx, p, f.options())
+}
+
+func runMCPCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	f := bindDevFlags(fs)
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	p, err := load(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := f.apply(p); err != nil {
+		return err
+	}
+	return serveMCP(ctx, p, args)
+}
+
+func runInitCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("init", flag.ExitOnError)
+	name := fs.String("name", "", "the app's name (default: the directory's)")
+	module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
+	kind := fs.String("template", "go", templateFlagUsage())
+	list := fs.Bool("list", false, "list available templates")
+	if err := parseCommand(fs, args, 2); err != nil {
+		return err
+	}
+	if *list {
+		if fs.NArg() > 0 || *name != "" || *module != "" {
+			return errors.New("init: -list takes only -template")
+		}
+		return listInitTemplates(ctx, os.Stdout, *kind)
+	}
+	// One argument is the directory; two are the template and the directory.
+	dir := fs.Arg(0)
+	if fs.NArg() == 2 {
+		templateSet := false
+		fs.Visit(func(f *flag.Flag) { templateSet = templateSet || f.Name == "template" })
+		if templateSet {
+			return errors.New("init: name the template as the first argument or with -template, not both")
+		}
+		*kind, dir = fs.Arg(0), fs.Arg(1)
+	}
+	if dir == "" {
+		dir = "."
+	}
+	return initApp(ctx, dir, *name, *module, *kind)
+}
+
+func runBuildCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("build", flag.ExitOnError)
+	f := bindBuildFlags(fs)
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	p, err := load(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := f.apply(p); err != nil {
+		return err
+	}
+	return buildAll(ctx, p)
+}
+
+func runFetchCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
+	target := fs.String("target", "", "list pinned packaging downloads for these comma-separated `targets`")
+	if err := parseCommand(fs, args, 0); err != nil {
+		return err
+	}
+	return listPackagingPins(os.Stdout, *target)
+}
+
+func runTestCommand(ctx context.Context, args []string) error {
+	o := testOptions{}
+	fs := testFlagSet(&o)
+	if err := parseCommand(fs, args, -1); err != nil {
+		return err
+	}
+	paths, forwarded := splitTestArgs(fs.Args())
+	o.args = forwarded
+	// A headless run takes Go package patterns relative to cwd, so a shard
+	// of the suite names exactly the packages it tests; a -target run, an
+	// app directory, another Go module's directory, or a plugin's entry,
+	// such as a TSX app's App.tsx, loads that directory or entry whole.
+	dir := ""
+	switch {
+	case len(paths) == 0:
+	case len(paths) == 1 && (o.target != "" || testsOwnDir(paths[0])):
+		dir = paths[0]
+	default:
+		o.patterns = paths
+	}
+	p, err := loadForTest(dir, os.Stdin)
+	if err != nil {
+		return err
+	}
+	return runTests(ctx, p, o)
+}
+
+func runCheckCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	target := fs.String("target", "", "vet for these comma-separated `targets` instead of the host (all for available Go/Xcode targets; a bare OS such as windows vets both its architectures)")
+	jobs := fs.Int("jobs", 0, "vet up to `n` targets at once, splitting the CPUs' compile workers among them (default: half the CPUs)")
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	p, err := loadOrDir(treeOf(fs.Arg(0)))
+	if err != nil {
+		return err
+	}
+	return check(ctx, p, *target, *jobs)
+}
+
+func runI18nCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("i18n", flag.ExitOnError)
+	source := fs.String("source", "", "the `language` a library's catalogs are written in (default: as their code says, else en)")
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "nsgo.yaml")); statErr == nil {
+		p, err := load(dir)
+		if err != nil {
+			return err
+		}
+		return p.prepareCatalogs(ctx, false, ".")
+	}
+	return generateCatalog(ctx, dir, *source)
+}
+
+func runLicensesCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("licenses", flag.ExitOnError)
+	var o licensesOptions
+	fs.StringVar(&o.target, "target", "", "collect notices for this `target`, as build names it (default: the desktop target GOOS and GOARCH name)")
+	fs.StringVar(&o.out, "o", "", "write the notices text to this `file` (default: standard output, unless -overlay is given)")
+	fs.StringVar(&o.overlayDir, "overlay", "", "write zz_nsgo_notices.go and overlay.json into this `directory`, outside the app package, for go build -overlay")
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	return licensesCommand(ctx, dir, o, os.Stdout)
+}
+
+func runShaderCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("shader", flag.ExitOnError)
+	kind := fs.String("kind", "auto", "shader kind: auto, kage, wgsl, gpu-wgsl, or gpu-kage")
+	out := fs.String("o", "", "output `.nsgoir` file (single input only; default replaces extension with .nsgoir)")
+	if err := parseCommand(fs, args, -1); err != nil {
+		return err
+	}
+	return compileShaderCommand(*kind, *out, fs.Args())
+}
+
+func runAddCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("add", flag.ExitOnError)
+	var o addOptions
+	fs.BoolVar(&o.dryRun, "dry-run", false, "print the plan and write nothing")
+	fs.BoolVar(&o.yes, "y", false, "apply the plan without asking")
+	fs.BoolVar(&o.list, "list", false, "list libraries and components from NSGo's index and configured registries, filtered by optional @registry or words")
+	fs.BoolVar(&o.diff, "diff", false, "print every copied component file in full")
+	fs.StringVar(&o.dir, "dir", "", "destination `directory` for the copied component, ending in its package name")
+	tests := fs.Bool("tests", true, "copy a component's _test.go files and testdata/")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "tests" {
+			o.testsSet = true
+		}
+	})
+	o.skipTests = !*tests
+	var ask func(context.Context) (bool, error)
+	if stdinIsTerminal() {
+		ask = askToApply
+	}
+	err := addModules(ctx, o, fs.Args(), os.Stdout, ask)
+	exitOnInterrupt(ctx, err)
+	return err
+}
+
+func runDiffCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ExitOnError)
+	var o diffOptions
+	fs.BoolVar(&o.stat, "stat", false, "print changed lines per file")
+	fs.BoolVar(&o.exitCode, "exit-code", false, "exit with status 1 when there are differences")
+	if err := parseCommand(fs, args, 1); err != nil {
+		return err
+	}
+	changed, err := diffCommand(ctx, o, fs.Arg(0), os.Stdout, os.Stderr)
+	if err == nil && o.exitCode && changed {
+		os.Exit(1)
+	}
+	return err
+}
+
+func runRemoveCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("remove", flag.ExitOnError)
+	var o removeOptions
+	fs.BoolVar(&o.dryRun, "dry-run", false, "print the plan and write nothing")
+	fs.BoolVar(&o.yes, "y", false, "apply the plan without asking")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var ask func(context.Context) (bool, error)
+	if stdinIsTerminal() {
+		ask = askToApplyRemove
+	}
+	err := removeModules(ctx, o, fs.Args(), os.Stdout, ask)
+	exitOnInterrupt(ctx, err)
+	return err
+}
+
+func runVersionCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("version", flag.ExitOnError)
+	if err := parseCommand(fs, args, 0); err != nil {
+		return err
+	}
+	printVersion(ctx)
+	return nil
+}
+
+func runDoctorCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	if err := parseCommand(fs, args, 0); err != nil {
+		return err
+	}
+	return doctor(ctx)
+}
+
+func runKeygenCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
+	hybrid := fs.Bool("hybrid", false, "print a hybrid ML-DSA-65 and Ed25519 key pair, whose update manifests verify only when both signatures do")
+	if err := parseCommand(fs, args, 0); err != nil {
+		return err
+	}
+	return keygen(*hybrid)
+}
+
+// signSubcommands maps sign's named subcommands to the functions that write an update manifest or feed to standard output.
+var signSubcommands = map[string]func([]string, io.Writer) error{
+	"updates": signUpdates,
+	"feed":    signFeed,
+}
+
+func runSign(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		if run, ok := signSubcommands[args[0]]; ok {
+			return run(args[1:], os.Stdout)
+		}
+	}
+	return runSignCommand(ctx, args)
+}
+
+// publishSubcommands maps publish's named subcommands to the functions that run them; any other argument goes to runStorePublish.
+var publishSubcommands = map[string]func(context.Context, []string) error{
+	"itch":        publishItch,
+	"miniprogram": publishMiniProgram,
+	"games":       publishGamesCommand,
+	"review":      publishAppStoreReview,
+	"reviews":     publishReviews,
+	"vitals":      publishVitalsCommand,
+	"status":      publishStatus,
+	"appstore":    publishAppStore,
+	"agreements":  publishAgreements,
+	"preflight":   publishPreflight,
+	"promote":     publishPlayPromoteCmd,
+	"reports":     publishReports,
+	"apple":       publishAppleWeb,
+	"sandbox":     publishSandbox,
+	"release":     publishRelease,
+}
+
+func runPublishCommand(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		if run, ok := publishSubcommands[args[0]]; ok {
+			return run(ctx, args[1:])
+		}
+	}
+	code, err := runStorePublish(ctx, args, os.Stdout)
+	if err != nil && ctx.Err() == nil {
+		report(err)
+		os.Exit(code)
+	}
+	return nil
+}
+
+// exitOnInterrupt reports an interrupted add or remove and exits 130. Its status tells a script whether go.mod and go.sum may have changed.
+func exitOnInterrupt(ctx context.Context, err error) {
+	if err != nil && ctx.Err() != nil {
+		report(err)
+		os.Exit(130)
 	}
 }
 
