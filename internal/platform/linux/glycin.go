@@ -73,7 +73,15 @@ var (
 	glycinOnce         sync.Once
 	glycinMimes        map[string]bool
 	glycinOff          string // why glycin is not used, for NativeRuntime
+	glycinLoaded       bool   // libglycin-2 is bound
 	glycinNoMoreFrame  uint32 // the quark of GlyLoaderError
+
+	// The formats glycin reads are listed once, on GTK's thread while its
+	// loop runs (probeGlycinMimes).
+	glycinProbeMu     sync.Mutex
+	glycinProbed      atomic.Bool
+	glycinProbePosted atomic.Bool
+	glycinProbeDone   = make(chan struct{})
 )
 
 const (
@@ -88,76 +96,123 @@ const (
 
 // glycinAvailable loads glycin once and reports whether it has loaders.
 func glycinAvailable() bool {
-	glycinOnce.Do(func() {
-		if os.Getenv("NSGO_GLYCIN") == "0" {
-			glycinOff = "NSGO_GLYCIN=0"
-			return
-		}
-		if err := openCanvasLibs(); err != nil {
-			glycinOff = err.Error()
-			return
-		}
-		bindNativeBytes()
-		lib, err := loadSharedLib("glycin", "libglycin-2.so.0", "libglycin-2.so")
-		if err != nil {
-			glycinOff = "libglycin-2 not found"
-			return
-		}
-		gio, err := loadSharedLib("GIO", "libgio-2.0.so.0", "libgio-2.0.so")
-		if err != nil {
-			glycinOff = "libgio-2.0 not found"
-			return
-		}
-		defer func() {
-			// A glycin without one of the functions below is not one
-			// this backend reads.
-			if recover() != nil {
-				glycinMimes = nil
-				glycinOff = "libglycin-2 lacks a function this backend calls"
-			}
-		}()
-		reg := purego.RegisterLibFunc
-		reg(&glyLoaderNew, lib, "gly_loader_new")
-		reg(&glyLoaderNewForBytes, lib, "gly_loader_new_for_bytes")
-		reg(&glyLoaderSetAcceptedFormats, lib, "gly_loader_set_accepted_memory_formats")
-		reg(&glyLoaderLoad, lib, "gly_loader_load")
-		reg(&glyLoaderGetMimeTypes, lib, "gly_loader_get_mime_types")
-		reg(&glyImageGetWidth, lib, "gly_image_get_width")
-		reg(&glyImageGetHeight, lib, "gly_image_get_height")
-		reg(&glyImageGetSpecificFrame, lib, "gly_image_get_specific_frame")
-		reg(&glyFrameRequestNew, lib, "gly_frame_request_new")
-		reg(&glyFrameRequestSetScale, lib, "gly_frame_request_set_scale")
-		reg(&glyFrameRequestSetLoopAnimation, lib, "gly_frame_request_set_loop_animation")
-		reg(&glyFrameGetWidth, lib, "gly_frame_get_width")
-		reg(&glyFrameGetHeight, lib, "gly_frame_get_height")
-		reg(&glyFrameGetStride, lib, "gly_frame_get_stride")
-		reg(&glyFrameGetMemoryFormat, lib, "gly_frame_get_memory_format")
-		reg(&glyFrameGetDelay, lib, "gly_frame_get_delay")
-		reg(&glyFrameGetBufBytes, lib, "gly_frame_get_buf_bytes")
-		reg(&glyLoaderErrorQuark, lib, "gly_loader_error_quark")
-		reg(&glyGStrfreev, glibLib, "g_strfreev")
-		reg(&glyGErrorFree, glibLib, "g_error_free")
-		reg(&glyGObjectUnref, gobjectLib, "g_object_unref")
-		reg(&glyGFileNewForPath, gio, "g_file_new_for_path")
-		glycinNoMoreFrame = glyLoaderErrorQuark()
-		mimes := map[string]bool{}
-		if strv := glyLoaderGetMimeTypes(); strv != 0 {
-			for p := strv; ; p += unsafe.Sizeof(uintptr(0)) {
-				s := *(*uintptr)(cPointer(p))
-				if s == 0 {
-					break
-				}
-				mimes[goString(s)] = true
-			}
-			glyGStrfreev(strv)
-		}
-		if len(mimes) > 0 {
-			glycinMimes = mimes
-		} else {
-			glycinOff = "no glycin loaders found"
-		}
-	})
+	glycinOnce.Do(loadGlycin)
+	if !glycinLoaded {
+		return false
+	}
+	if !glycinProbed.Load() && !probeGlycinMimes() {
+		return false
+	}
 	return glycinMimes != nil
+}
+
+// loadGlycin binds libglycin-2, or says in glycinOff why glycin is off.
+func loadGlycin() {
+	if os.Getenv("NSGO_GLYCIN") == "0" {
+		glycinOff = "NSGO_GLYCIN=0"
+		return
+	}
+	if err := openCanvasLibs(); err != nil {
+		glycinOff = err.Error()
+		return
+	}
+	bindNativeBytes()
+	lib, err := loadSharedLib("glycin", "libglycin-2.so.0", "libglycin-2.so")
+	if err != nil {
+		glycinOff = "libglycin-2 not found"
+		return
+	}
+	gio, err := loadSharedLib("GIO", "libgio-2.0.so.0", "libgio-2.0.so")
+	if err != nil {
+		glycinOff = "libgio-2.0 not found"
+		return
+	}
+	defer func() {
+		// A glycin without one of the functions below is not one
+		// this backend reads.
+		if recover() != nil {
+			glycinOff = "libglycin-2 lacks a function this backend calls"
+		}
+	}()
+	reg := purego.RegisterLibFunc
+	reg(&glyLoaderNew, lib, "gly_loader_new")
+	reg(&glyLoaderNewForBytes, lib, "gly_loader_new_for_bytes")
+	reg(&glyLoaderSetAcceptedFormats, lib, "gly_loader_set_accepted_memory_formats")
+	reg(&glyLoaderLoad, lib, "gly_loader_load")
+	reg(&glyLoaderGetMimeTypes, lib, "gly_loader_get_mime_types")
+	reg(&glyImageGetWidth, lib, "gly_image_get_width")
+	reg(&glyImageGetHeight, lib, "gly_image_get_height")
+	reg(&glyImageGetSpecificFrame, lib, "gly_image_get_specific_frame")
+	reg(&glyFrameRequestNew, lib, "gly_frame_request_new")
+	reg(&glyFrameRequestSetScale, lib, "gly_frame_request_set_scale")
+	reg(&glyFrameRequestSetLoopAnimation, lib, "gly_frame_request_set_loop_animation")
+	reg(&glyFrameGetWidth, lib, "gly_frame_get_width")
+	reg(&glyFrameGetHeight, lib, "gly_frame_get_height")
+	reg(&glyFrameGetStride, lib, "gly_frame_get_stride")
+	reg(&glyFrameGetMemoryFormat, lib, "gly_frame_get_memory_format")
+	reg(&glyFrameGetDelay, lib, "gly_frame_get_delay")
+	reg(&glyFrameGetBufBytes, lib, "gly_frame_get_buf_bytes")
+	reg(&glyLoaderErrorQuark, lib, "gly_loader_error_quark")
+	reg(&glyGStrfreev, glibLib, "g_strfreev")
+	reg(&glyGErrorFree, glibLib, "g_error_free")
+	reg(&glyGObjectUnref, gobjectLib, "g_object_unref")
+	reg(&glyGFileNewForPath, gio, "g_file_new_for_path")
+	glycinNoMoreFrame = glyLoaderErrorQuark()
+	glycinLoaded = true
+}
+
+// glycinProbeWait is how long a decode waits for GTK's thread to list
+// glycin's formats before it decodes without glycin this once.
+const glycinProbeWait = 5 * time.Second
+
+// probeGlycinMimes lists the formats glycin's loaders read, once, and
+// reports whether they are listed. gly_loader_get_mime_types runs a
+// future on GLib's default main context (MainContext::default().block_on),
+// which GTK's thread iterates: from another thread, GTK's thread could
+// poll that future, which glib-rs then aborts the process for ("Value
+// accessed from different thread"), or the other thread could dispatch
+// GTK's sources. So while GTK's loop runs, the list is made on its thread.
+func probeGlycinMimes() bool {
+	if gtkThreadID.Load() == 0 || onGtkThread() {
+		listGlycinMimes()
+		return true
+	}
+	if glycinProbePosted.CompareAndSwap(false, true) {
+		postLoopCall(listGlycinMimes)
+	}
+	select {
+	case <-glycinProbeDone:
+		return true
+	case <-time.After(glycinProbeWait):
+		return false
+	}
+}
+
+// listGlycinMimes fills glycinMimes, on GTK's thread or before its loop runs.
+func listGlycinMimes() {
+	glycinProbeMu.Lock()
+	defer glycinProbeMu.Unlock()
+	if glycinProbed.Load() {
+		return
+	}
+	mimes := map[string]bool{}
+	if strv := glyLoaderGetMimeTypes(); strv != 0 {
+		for p := strv; ; p += unsafe.Sizeof(uintptr(0)) {
+			s := *(*uintptr)(cPointer(p))
+			if s == 0 {
+				break
+			}
+			mimes[goString(s)] = true
+		}
+		glyGStrfreev(strv)
+	}
+	if len(mimes) > 0 {
+		glycinMimes = mimes
+	} else {
+		glycinOff = "no glycin loaders found"
+	}
+	glycinProbed.Store(true)
+	close(glycinProbeDone)
 }
 
 // glycinReads reports whether glycin decodes images of format, which
