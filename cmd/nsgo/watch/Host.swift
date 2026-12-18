@@ -583,7 +583,9 @@ struct Symbol: Equatable {
 
 	// An SF Symbol's (opSymbol), and how many times each one-shot effect
 	// played (opPlaySymbol), indexed by its driver.SymbolEffect number.
+	// symbolRenamed tells whether the last animated change gave it a new name, which plays the replace transition rather than the automatic one.
 	var symbol: Symbol?
+	var symbolRenamed = false
 	var symbolPlays = [Int](repeating: 0, count: 7)
 
 	var a11yElement: Bool { a11yFlags & 1 != 0 }
@@ -819,10 +821,12 @@ struct Alert: Identifiable {
 					let sym = try Symbol(name: name, mode: mode, colors: colors, size: r.f64(), weight: r.u32(), scale: r.u8(),
 						variable: r.u8() != 0, value: r.f64(), effect: r.u8(), natural: CGSize(width: r.f64(), height: r.f64()))
 					guard let n = nodes[id], n.symbol != sym else { continue }
-					// A new name replaces the symbol with the system's transition, and
-					// a new variable value moves to it.
+					// A new name replaces the symbol with the system's replace transition, and a new variable value moves to it with the automatic one, as apple.SymbolView does.
 					if let old = n.symbol, old.name != sym.name || old.value != sym.value || old.variable != sym.variable {
-						withAnimation { n.symbol = sym }
+						withAnimation {
+							n.symbolRenamed = old.name != sym.name
+							n.symbol = sym
+						}
 					} else {
 						n.symbol = sym
 					}
@@ -1009,7 +1013,7 @@ struct NodeView: View {
 			if let symbol = node.symbol {
 				ZStack(alignment: .topLeading) {
 					look
-					SymbolNode(symbol: symbol, plays: node.symbolPlays, size: node.frame.size)
+					SymbolNode(symbol: symbol, renamed: node.symbolRenamed, plays: node.symbolPlays, size: node.frame.size)
 				}
 				.frame(width: node.frame.width, height: node.frame.height, alignment: .topLeading)
 			} else if node.children.isEmpty {
@@ -1110,6 +1114,7 @@ struct Drawn: View {
 /// node's box as an image view fits its image.
 struct SymbolNode: View {
 	let symbol: Symbol
+	let renamed: Bool
 	let plays: [Int]
 	let size: CGSize
 
@@ -1119,7 +1124,7 @@ struct SymbolNode: View {
 		painted
 			.font(.system(size: symbol.size, weight: symbol.fontWeight))
 			.imageScale(symbol.imageScale)
-			.contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+			.contentTransition(renamed ? ContentTransition.symbolEffect(.replace.magic(fallback: .replace)) : ContentTransition.symbolEffect(.automatic))
 			.modifier(SymbolEffects(effect: symbol.effect, plays: plays))
 			.frame(width: natural.width > 0 ? natural.width : nil, height: natural.height > 0 ? natural.height : nil)
 			.scaleEffect(fit)
@@ -1154,7 +1159,7 @@ struct SymbolEffects: ViewModifier {
 	func body(content: Content) -> some View {
 		content
 			.symbolEffect(.pulse, isActive: effect == 1)
-			.symbolEffect(.variableColor.iterative, isActive: effect == 2)
+			.symbolEffect(.variableColor, isActive: effect == 2)
 			.symbolEffect(.breathe, isActive: effect == 3)
 			.symbolEffect(.rotate, isActive: effect == 4)
 			.symbolEffect(.bounce, options: .repeat(.periodic), isActive: effect == 5)
@@ -1162,7 +1167,7 @@ struct SymbolEffects: ViewModifier {
 			.symbolEffect(.scale.up, isActive: effect == 7)
 			.symbolEffect(.scale.down, isActive: effect == 8)
 			.symbolEffect(.pulse, options: .nonRepeating, value: plays[1])
-			.symbolEffect(.variableColor.iterative, options: .nonRepeating, value: plays[2])
+			.symbolEffect(.variableColor, options: .nonRepeating, value: plays[2])
 			.symbolEffect(.breathe, options: .nonRepeating, value: plays[3])
 			.symbolEffect(.rotate, options: .nonRepeating, value: plays[4])
 			.symbolEffect(.bounce, options: .nonRepeating, value: plays[5])

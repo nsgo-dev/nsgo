@@ -161,6 +161,24 @@ func TestWatchHostUsageDescriptionGuards(t *testing.T) {
 	}
 }
 
+// TestWatchHostSymbolLikeAppleSymbolView checks that the watch host animates SF Symbols as apple.SymbolView does: the plain variable color effect, which is not iterative, and the magic replace transition only on a new name, with the automatic one on a new value.
+func TestWatchHostSymbolLikeAppleSymbolView(t *testing.T) {
+	src := string(watchHost)
+	if strings.Contains(src, ".variableColor.iterative") {
+		t.Error("watch/Host.swift plays an iterative variable color effect; apple.SymbolView plays the plain one")
+	}
+	for _, want := range []string{
+		".symbolEffect(.variableColor, isActive: effect == 2)",
+		".symbolEffect(.variableColor, options: .nonRepeating, value: plays[2])",
+		"n.symbolRenamed = old.name != sym.name",
+		"renamed ? ContentTransition.symbolEffect(.replace.magic(fallback: .replace)) : ContentTransition.symbolEffect(.automatic)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("watch/Host.swift is missing %s", want)
+		}
+	}
+}
+
 // TestWatchHostReaderAndStoreApply extracts Reader and Store verbatim from
 // watch/Host.swift, compiles them with swiftc on macOS, and runs regression
 // checks for:
