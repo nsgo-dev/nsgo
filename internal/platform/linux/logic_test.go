@@ -2261,7 +2261,9 @@ func TestWheelNotchesPassOnAtTheEdge(t *testing.T) {
 	}
 
 	// A horizontal turn switches axes at once, and a reversed vertical turn
-	// moves the inner view up, leaving the horizontal one where it went.
+	// moves the inner view up, leaving the horizontal one where it went. The
+	// outer view goes back to its top, so the inner one is under the pointer.
+	outer.offset.Y = 0
 	horiz := &view{
 		id: 4, kind: driver.KindScroll, style: new(visible), parent: inner,
 		scroll: &driver.ScrollConfig{Horizontal: true},
@@ -2276,8 +2278,8 @@ func TestWheelNotchesPassOnAtTheEdge(t *testing.T) {
 		t.Fatalf("horizontal view at %v, want %v", horiz.offset.X, hstep)
 	}
 	w.wheel(at, 0, -1, true)
-	if inner.offset.Y != 50-innerStep || outer.offset.Y != outerStep || horiz.offset.X != hstep {
-		t.Fatalf("inner at %v, outer at %v, horizontal at %v; want %v, %v, %v", inner.offset.Y, outer.offset.Y, horiz.offset.X, 50-innerStep, outerStep, hstep)
+	if inner.offset.Y != 50-innerStep || outer.offset.Y != 0 || horiz.offset.X != hstep {
+		t.Fatalf("inner at %v, outer at %v, horizontal at %v; want %v, 0, %v", inner.offset.Y, outer.offset.Y, horiz.offset.X, 50-innerStep, hstep)
 	}
 }
 
@@ -2319,7 +2321,9 @@ func TestWheelStaysOnItsViewAsAnotherComesUnder(t *testing.T) {
 		t.Fatalf("block at %v, page at %v; want the page moved 10 from %v", block.offset.Y, page.offset.Y, from)
 	}
 
-	// Fingers landing again begin a scroll the block takes.
+	// Fingers landing again begin a scroll the block takes, the page back
+	// at its top so the block is under the pointer.
+	page.offset.Y = 0
 	w.wheelBegin()
 	w.wheel(at, 0, 10, false)
 	if block.offset.Y != 10 {
