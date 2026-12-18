@@ -52,7 +52,19 @@ ui.Field{DefaultValue: "Untitled", Style: core.Style{FontSize: 24, FontWeight: u
 
 ## Focus and events
 
-`Ref` focuses and blurs the field, moves its selection (`SetSelection`) and replaces the selection or inserts at the caret as one edit (`InsertText`). `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` and `OnSelectionChange` follow what the user does.
+`Ref` focuses and blurs the field, moves its selection (`SetSelection`) replaces the selection or inserts at the caret as one edit (`InsertText`), and runs the edit menu's actions (`Cut`, `Copy`, `Paste`, `SelectAll`, `Undo`, `Redo`). `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` and `OnSelectionChange` follow what the user does.
+
+The field shows the platform's edit menu. Put it in a `ui.ContextMenu`'s `Trigger`, or set `OnContextMenu`, to show your own instead. Selection stays native. `Ref.EditActions` says what the platform's menu would have offered when it opened:
+
+```go
+field := &core.Ref{}
+ui.ContextMenu{Trigger: ui.Input{Ref: field}, Children: []core.Node{
+	ui.MenuItem{Text: "Cut", OnSelect: field.Cut,
+		Disabled: func() bool { return field.EditActions()&core.EditCut == 0 }},
+	ui.MenuItem{Text: "Paste", OnSelect: field.Paste,
+		Disabled: func() bool { return field.EditActions()&core.EditPaste == 0 }},
+}}
+```
 
 ```go
 email := &core.Ref{}

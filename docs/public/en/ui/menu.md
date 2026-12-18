@@ -48,6 +48,8 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
+A text field in the trigger opens these items in place of the platform's edit menu ([Input](input.md#focus-and-events)).
+
 ## Keyboard
 
 Escape or a press outside closes a menu. Arrow keys move through items, Right opens a submenu, and Return chooses.
