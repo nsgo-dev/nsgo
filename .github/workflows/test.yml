@@ -318,6 +318,12 @@ jobs:
           GSK_RENDERER: cairo
           GTK_A11Y: none
         run: xvfb-run -a dbus-run-session -- go tool nsgo test -run '^TestLinuxAutomationEndToEnd$' ./cmd/nsgo -- -count=1
+      - name: Test upgrading from v0.6.0's updater
+        # The merge queue, a manual run and a release run it: it builds v0.6.0's updater from that release's module, which a pull request need not download.
+        if: github.event_name != 'pull_request'
+        env:
+          NSGO_TEST_UPGRADE: '1'
+        run: go tool nsgo test -run '^TestUpgradeFromV060$' ./cmd/nsgo -- -count=1
       - name: Test terminal cells and input under a PTY
         env:
           TERM: xterm-256color
@@ -793,6 +799,12 @@ jobs:
             gpu-screenshots
             terminal-actions-screenshots
           if-no-files-found: warn
+      - name: Test upgrading from v0.6.0's updater
+        # The merge queue, a manual run and a release run it: it builds v0.6.0's updater from that release's module, which a pull request need not download.
+        if: github.event_name != 'pull_request'
+        env:
+          NSGO_TEST_UPGRADE: '1'
+        run: go tool nsgo test -run '^TestUpgradeFromV060$' ./cmd/nsgo -- -count=1
       - name: Test terminal cells and input under a PTY
         env:
           TERM: xterm-256color
@@ -1116,6 +1128,12 @@ jobs:
         run: go tool nsgo test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
       - name: Test reading WinSparkle's saved preferences
         run: go tool nsgo test -run '^TestReadLegacyPreferences$' ./internal/platform/windows -- -count=1
+      - name: Test upgrading from v0.6.0's updater
+        # The merge queue, a manual run and a release run it: it builds v0.6.0's updater from that release's module, which a pull request need not download.
+        if: github.event_name != 'pull_request'
+        env:
+          NSGO_TEST_UPGRADE: '1'
+        run: go tool nsgo test -run '^TestUpgradeFromV060$' ./cmd/nsgo -- -count=1
       - name: Test native file preview rendering and keyboard forwarding
         run: go tool nsgo test -run '^(TestRegisteredTextPreviewHandler|TestPreviewFrameCOM|TestNativePreviewSelectionAndClose)$' ./internal/platform/windows -- -count=1 -timeout=90s
       - name: Test Windows DevTools presentation bounds
