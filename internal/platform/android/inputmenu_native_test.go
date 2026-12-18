@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// A double tap selecting a word in an input with OnContextMenu keeps
+// A long press selecting a word in an input with OnContextMenu keeps
 // Android's selection, but the app's menu replaces the floating toolbar,
 // and Ref's edit actions run in the field.
 func TestInputContextMenuReplacesTheFloatingToolbar(t *testing.T) {
@@ -27,10 +28,11 @@ func TestInputContextMenuReplacesTheFloatingToolbar(t *testing.T) {
 				OnContextMenu:     func(core.ContextMenuEvent) { menus = append(menus, ref.EditActions()) }},
 		}}
 	})
-	app.DoublePress("own")
+	// The word starts the field: a finger past its end would place the caret.
+	app.LongPressAt("id:own", driver.Point{X: 30, Y: 24})
 	app.WaitUntil(wait, func() bool { return len(menus) > 0 })
 	if selected != (core.TextRange{Start: 0, End: 9}) {
-		t.Errorf("the double tap selected %v, want the word", selected)
+		t.Errorf("the long press selected %v, want the word", selected)
 	}
 	if got := menus[len(menus)-1]; got&(core.EditCut|core.EditCopy|core.EditSelectAll) != core.EditCut|core.EditCopy|core.EditSelectAll {
 		t.Errorf("the menu offered %b, want Cut, Copy and Select All", got)

@@ -426,7 +426,8 @@ func (a *App) half(selector string, kind driver.EventKind) {
 
 // LongPress holds a finger on what selector names, or the nearest view
 // around it that hears long presses, presses or touches or selects text
-// (a selection area, or a selectable text), for its
+// (a selection area, or a selectable text), or on a target an input, whose
+// platform selects a word under the finger, for its
 // DelayLongPress (500 ms by default) of the clock's time, as a long
 // press does: PressDown, LongPress, then PressUp, and no Press.
 func (a *App) LongPress(selector string) {
@@ -436,7 +437,8 @@ func (a *App) LongPress(selector string) {
 	v := a.pick(selector, "pressable view", func(m *View) (*View, bool) {
 		t := m.upTo(func(v *View) bool {
 			return v.Events.Has(driver.EventLongPress) || pressable(v) || v.Events.Has(driver.EventTouch) ||
-				v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn
+				v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn ||
+				v.Kind == KindInput && a.target != nil
 		})
 		match = m
 		return t, t != nil && !m.disabled(t)
@@ -487,12 +489,14 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	page := m.pagePoint(at)
 	v := a.viewAt(page, func(v *View) bool {
 		return v.Events.Has(driver.EventLongPress) || pressable(v) || v.Events.Has(driver.EventTouch) ||
-			v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn
+			v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn ||
+			v.Kind == KindInput && a.target != nil
 	})
 	if v == nil {
 		v = m.upTo(func(v *View) bool {
 			return v.Events.Has(driver.EventLongPress) || pressable(v) || v.Events.Has(driver.EventTouch) ||
-				v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn
+				v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn ||
+				v.Kind == KindInput && a.target != nil
 		})
 	}
 	if v == nil || m.disabled(v) {
