@@ -211,6 +211,13 @@ func (in *textInput) canUndo() bool {
 	return in.model.canUndo()
 }
 
+func (in *textInput) canRedo() bool {
+	if in.re != nil {
+		return in.re.canRedo()
+	}
+	return len(in.model.redos) > 0
+}
+
 func (in *textInput) selectAll() {
 	if in.re != nil {
 		in.re.suppressNotify++
@@ -2578,13 +2585,11 @@ func (w *window) paste(in *textInput) {
 
 // --- The context menu ----------------------------------------------------------
 
-// fieldMenu shows Windows' edit menu for in at client pixel x, y: the
-// field takes the focus, keeping its selection, and each item is the
-// field's own key.
-func (w *window) fieldMenu(in *textInput, x, y int32) {
-	if w.focusedField() != in {
-		w.setFocus(in)
-	}
+// fieldEdits is the edit actions in can take as its menu offers them:
+// Cut and Copy with a selection, Paste with something on the clipboard
+// it takes, Undo and Redo as its history has them, and Select All with
+// text not all selected yet.
+func (w *window) fieldEdits(in *textInput) driver.EditAction {
 	if in.re != nil {
 		in.syncFromRichEdit()
 		in.reportRichEditText()
@@ -2603,6 +2608,47 @@ func (w *window) fieldMenu(in *textInput, x, y int32) {
 		}
 		clip = hdrop | dib | html
 	}
+	var acts driver.EditAction
+	set := func(a driver.EditAction, on bool) {
+		if on {
+			acts |= a
+		}
+	}
+	set(driver.EditUndo, editable && in.canUndo())
+	set(driver.EditRedo, editable && in.canRedo())
+	set(driver.EditCut, editable && selected && !masked)
+	set(driver.EditCopy, selected && !masked)
+	set(driver.EditPaste, editable && clip != 0)
+	set(driver.EditSelectAll, m.text != "" && !(s == 0 && e == len(m.text)))
+	return acts
+}
+
+// editKeys are the field's own keys for each edit action, which its menu
+// and ItemEditCommand press.
+var editKeys = map[driver.EditAction]uintptr{driver.EditUndo: 'Z', driver.EditRedo: 'Y', driver.EditCut: 'X',
+	driver.EditCopy: 'C', driver.EditPaste: 'V', driver.EditSelectAll: 'A'}
+
+// editCommand is ItemEditCommand: in takes the focus, keeping its
+// selection, as its menu gives it, and presses the action's key.
+func (w *window) editCommand(in *textInput, act driver.EditAction) {
+	if !in.focusable() || w.fieldEdits(in)&act == 0 {
+		return
+	}
+	if w.focusedField() != in {
+		w.setFocus(in)
+	}
+	w.editKey(editKeys[act], true, false, false)
+}
+
+// fieldMenu shows Windows' edit menu for in at client pixel x, y: the
+// field takes the focus, keeping its selection, and each item is the
+// field's own key.
+func (w *window) fieldMenu(in *textInput, x, y int32) {
+	if w.focusedField() != in {
+		w.setFocus(in)
+	}
+	acts := w.fieldEdits(in)
+	editable, selected := in.editable(), in.model.hasSelection()
 	type item struct {
 		label   string
 		enabled bool
@@ -2611,14 +2657,14 @@ func (w *window) fieldMenu(in *textInput, x, y int32) {
 	}
 	msgs := locales.In(w.language)
 	items := []item{
-		{msgs.Undo() + "\tCtrl+Z", editable && in.canUndo(), 'Z', true},
+		{msgs.Undo() + "\tCtrl+Z", acts&driver.EditUndo != 0, 'Z', true},
 		{},
-		{msgs.Cut() + "\tCtrl+X", editable && selected && !masked, 'X', true},
-		{msgs.Copy() + "\tCtrl+C", selected && !masked, 'C', true},
-		{msgs.Paste() + "\tCtrl+V", editable && clip != 0, 'V', true},
+		{msgs.Cut() + "\tCtrl+X", acts&driver.EditCut != 0, 'X', true},
+		{msgs.Copy() + "\tCtrl+C", acts&driver.EditCopy != 0, 'C', true},
+		{msgs.Paste() + "\tCtrl+V", acts&driver.EditPaste != 0, 'V', true},
 		{msgs.Delete() + "\tDel", editable && selected, vkDelete, false},
 		{},
-		{msgs.SelectAll() + "\tCtrl+A", m.text != "" && !(s == 0 && e == len(m.text)), 'A', true},
+		{msgs.SelectAll() + "\tCtrl+A", acts&driver.EditSelectAll != 0, 'A', true},
 	}
 	menu, _, _ := createPopupMenu.Call()
 	if menu == 0 {
@@ -2646,10 +2692,13 @@ func (w *window) fieldMenu(in *textInput, x, y int32) {
 
 // fieldContextMenu shows the edit menu of the field at client point at,
 // or of the focused field at its caret when at is nil (the menu key or
-// Shift+F10), and reports whether there was a field.
+// Shift+F10), and reports whether there was a field. A field that asks
+// for the menu takes the focus and has it reported instead, with the edit
+// actions it can take.
 func (w *window) fieldContextMenu(at *driver.Point) bool {
 	var in *textInput
 	var x, y int32
+	var page driver.Point
 	if at != nil {
 		root := w.view(w.root)
 		if root == nil {
@@ -2658,18 +2707,18 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 		// The innermost view listening to the menu keeps it; a field takes
 		// it otherwise.
 		for v := pick(root, *at); v != nil; v = v.parent {
-			if v.events.Has(driver.EventContextMenu) {
-				return false
-			}
 			if v.field != nil {
 				in = v.field
 				break
+			}
+			if v.events.Has(driver.EventContextMenu) {
+				return false
 			}
 		}
 		if in == nil || !in.focusable() {
 			return false
 		}
-		x, y = w.px(at.X), w.px(at.Y)
+		x, y, page = w.px(at.X), w.px(at.Y), *at
 	} else {
 		if in = w.focusedField(); in == nil {
 			return false
@@ -2679,6 +2728,15 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 		c := in.config.Content.Origin
 		gx, gy := world.apply(float64(cx)+float64(c.X), float64(cy+h)+float64(c.Y))
 		x, y = int32(math.Round(gx*w.scale)), int32(math.Round(gy*w.scale))
+		page = driver.Point{X: driver.Points(gx), Y: driver.Points(gy)}
+	}
+	if v := in.v; v != nil && v.events.Has(driver.EventContextMenu) {
+		if w.focusedField() != in {
+			w.setFocus(in)
+		}
+		w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Point: v.surfacePoint(page), Page: page,
+			Modifiers: modifiers(), Count: uint32(w.fieldEdits(in))})
+		return true
 	}
 	w.fieldMenu(in, x, y)
 	return true
