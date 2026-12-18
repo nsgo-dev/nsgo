@@ -26,6 +26,32 @@ While NSGo is on `v0.x.y`, keeping the API clean and concise takes priority over
 - **Downgrading** a `stable` package to `experimental` or removing a `stable` package is a breaking change and requires a `Breaking:` entry.
 - **Promoting** an `experimental` package to `stable` is a compatible change: change its tier in `api-stability.yaml`, remove its `Experimental:` package doc marker, and record the promotion under `### Changed` in `changelog.d/`.
 
+### Renames and moves
+
+A break that only renames or moves a symbol keeps the old name for one minor release as a forwarding declaration that `go fix` inlines, so apps migrate with one command (decided by the user, 2026-12-18):
+
+```go
+// Deprecated: Use Frame.
+//
+//go:fix inline
+func Bounds(v View) Rect { return Frame(v) }
+
+// Deprecated: Use ButtonDanger.
+//
+//go:fix inline
+const Danger = ButtonDanger
+
+// Deprecated: Use Composition.
+//
+//go:fix inline
+type Preedit = Composition
+```
+
+- **What qualifies**: a function or method whose body is a single call of its replacement with the same parameters and results, a constant that names another constant, and a type alias. The old declaration must keep compiling the code that used it, since `go fix` only rewrites packages that build.
+- **What breaks directly**: struct fields (`//go:fix inline` cannot forward them), changed parameters, results or types, behavior changes, removals without a replacement, and moves into a package that imports the old one, as `updater` imports `core`. A wrapper that needs more than one statement does not qualify either: `go fix` declines to inline it.
+- **Changelog**: the release that renames records it under `### Deprecated`, naming the replacement and `go fix`, with no `Breaking:` entry, since the old name still compiles. The next minor release removes the forwarding declaration and records that under `### Removed` with a `Breaking:` prefix, which `tools/apidiff check` requires.
+- **Checks**: `internal/moduletest/gofix_test.go` requires every exported `//go:fix inline` declaration in a public package to carry a `Deprecated:` paragraph and to have a shape `go fix` inlines: a function whose body is one call, a constant naming another, or a type alias.
+
 ### Post-1.0 (`v1.0.0` and later)
 
 Once NSGo tags `v1.0.0`, Stable packages follow strict Semantic Versioning 2.0.0 and Go module import compatibility:
@@ -36,7 +62,7 @@ Once NSGo tags `v1.0.0`, Stable packages follow strict Semantic Versioning 2.0.0
 
 ## Deprecation policy
 
-When a Stable symbol is superseded (for post-1.0 releases, or whenever a gradual transition helps pre-1.0 adopters):
+When a Stable symbol is superseded (for post-1.0 releases, for pre-1.0 [renames and moves](#renames-and-moves), or whenever a gradual transition helps pre-1.0 adopters):
 
 1. **Doc comment marker**: add a paragraph starting with `Deprecated:` to the symbol's Go doc comment naming the replacement and, when known, the target removal version:
 
