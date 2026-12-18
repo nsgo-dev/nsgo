@@ -57,7 +57,7 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 	if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 _-]*$`).MatchString(name) {
 		return fmt.Errorf("init: %q is not an app name; use letters, digits, spaces, - and _", name)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "nsgo.yaml")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, manifestFileName)); err == nil {
 		return fmt.Errorf("init: %s already has an nsgo.yaml", rel(dir))
 	}
 	id := "dev.nsgo." + strings.ToLower(regexp.MustCompile(`[^A-Za-z0-9]+`).ReplaceAllString(name, ""))
@@ -81,7 +81,7 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	files := map[string]*template.Template{"nsgo.yaml": initYAML, "app.go": initApp_, "app_test.go": initTest, ".gitignore": initIgnore}
+	files := map[string]*template.Template{manifestFileName: initYAML, "app.go": initApp_, "app_test.go": initTest, ".gitignore": initIgnore}
 	if newModule {
 		files["go.mod"] = initMod
 	}

@@ -40,6 +40,9 @@ type (
 	devServiceConfig = projectcfg.DevService
 )
 
+// manifestFileName is the app configuration file's name in the app's directory.
+const manifestFileName = "nsgo.yaml"
+
 // project is an app's nsgo.yaml configuration beside the tool's run-time state.
 type project struct {
 	projectcfg.Config `yaml:",inline"`

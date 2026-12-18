@@ -753,7 +753,7 @@ func inferAppCreatePlatformFromProject(p *project) string {
 	// project.Load populates Build.Targets with macos_<arch> when nsgo.yaml omits
 	// build.targets. Only infer from build.targets when nsgo.yaml declared them.
 	if p.Dir != "" {
-		raw, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml"))
+		raw, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName))
 		if err == nil {
 			var probe struct {
 				Build struct {

@@ -1549,7 +1549,7 @@ func resolveDeepestExistingDir(dir string) string {
 func checkAncestorsOutsideProject(dir string) error {
 	cur := filepath.Clean(dir)
 	for {
-		if _, err := os.Stat(filepath.Join(cur, "nsgo.yaml")); err == nil {
+		if _, err := os.Stat(filepath.Join(cur, manifestFileName)); err == nil {
 			return fmt.Errorf("refusing to write private key inside an NSGo project (%s); choose a path outside the project", cur)
 		}
 		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {

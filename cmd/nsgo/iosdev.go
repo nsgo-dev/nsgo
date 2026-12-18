@@ -23,7 +23,7 @@ var errIOSSimulatorFullBuild = errors.New("full iOS simulator bundle build requi
 func iosSimulatorInputs(p *project) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "app %q %q %q %q\n", p.Name, p.ID, p.Version, p.BundleVersion())
-	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName)); err == nil {
 		fmt.Fprintf(&b, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
 	paths := []string{p.resourceRoot()}

@@ -253,7 +253,7 @@ func moduleTemplateNames(src fs.FS) ([]string, bool, error) {
 }
 
 func isTemplateDir(src fs.FS, dir string) bool {
-	return hasTemplateEntry(src, dir, "nsgo.yaml") && hasTemplateEntry(src, dir, "main.go")
+	return hasTemplateEntry(src, dir, manifestFileName) && hasTemplateEntry(src, dir, "main.go")
 }
 
 func hasTemplateEntry(src fs.FS, dir, base string) bool {
@@ -356,7 +356,7 @@ func moduleTemplateFiles(src fs.FS, data initData, writeModule bool) ([]moduleTe
 			}
 			var marked bool
 			target, marked = strings.CutSuffix(name, ".tmpl")
-			if marked || target == "nsgo.yaml" || target == "main.go" {
+			if marked || target == manifestFileName || target == "main.go" {
 				var err error
 				file.content, err = renderInitTemplate(src, name, data)
 				if err != nil {
@@ -379,7 +379,7 @@ func moduleTemplateFiles(src fs.FS, data initData, writeModule bool) ([]moduleTe
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range []string{"nsgo.yaml", "main.go"} {
+	for _, name := range []string{manifestFileName, "main.go"} {
 		if !seen[name] {
 			return nil, fmt.Errorf("missing %s", name)
 		}

@@ -78,7 +78,7 @@ func desktopConfigInputs(p *project, system string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "meta %q %q %q %q %t %t %d %t\n",
 		system, p.Name, p.ID, p.Version, p.Release, p.devDebug, len(p.Commands), p.windowsCommandLine())
-	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName)); err == nil {
 		fmt.Fprintf(&b, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
 	var paths []string

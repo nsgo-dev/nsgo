@@ -82,7 +82,7 @@ func devPreview(ctx context.Context, flags *devFlags, path, explicitProject stri
 // the component belongs to an app. A module can preview a library on its own.
 func previewProjectDir(dir, module string) string {
 	for at := dir; ; at = filepath.Dir(at) {
-		if _, err := os.Stat(filepath.Join(at, "nsgo.yaml")); err == nil {
+		if _, err := os.Stat(filepath.Join(at, manifestFileName)); err == nil {
 			return at
 		}
 		if at == module {

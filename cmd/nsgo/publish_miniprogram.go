@@ -232,7 +232,7 @@ func locateMiniPublish(t miniPublishTarget, path string) (string, *project, erro
 	if path == "" {
 		path = "."
 	}
-	if regularFile(filepath.Join(path, "project.config.json")) && !regularFile(filepath.Join(path, "nsgo.yaml")) {
+	if regularFile(filepath.Join(path, "project.config.json")) && !regularFile(filepath.Join(path, manifestFileName)) {
 		abs, err := filepath.Abs(path)
 		return abs, nil, err
 	}

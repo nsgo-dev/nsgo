@@ -370,7 +370,7 @@ var refusedExactNames = map[string]string{
 	"go.sum":            "go.sum is not allowed in a component",
 	"go.work":           "go.work is not allowed in a component",
 	"go.work.sum":       "go.work.sum is not allowed in a component",
-	"nsgo.yaml":         "nsgo.yaml is not allowed in a component",
+	manifestFileName:    "nsgo.yaml is not allowed in a component",
 	"nsgo-module.yaml":  "nsgo-module.yaml is not allowed in a component",
 	"nsgo-natives.yaml": "nsgo-natives.yaml is not allowed in a component",
 	"nsgo-copy.yaml":    "nsgo-copy.yaml is reserved for nsgo add and not allowed in a component",

@@ -1297,7 +1297,7 @@ func devProjectMeta(p *project) string {
 	fmt.Fprintf(&b, "%q\x00%q\x00%q\x00%q\x00%q\x00%q\x00%t\x00%t\x00%t\x00%t\x00",
 		p.Dir, p.Dev.Target, p.I18n.Dir, p.I18n.Source, p.I18n.Coverage,
 		strings.Join(p.Build.Tags, ","), p.Release, p.devDebug, p.devAutomation, hasCatalogs(p.I18n.Dir))
-	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName)); err == nil {
 		sum := sha256.Sum256(data)
 		b.WriteString(hex.EncodeToString(sum[:]))
 	}

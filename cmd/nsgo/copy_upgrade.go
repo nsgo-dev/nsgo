@@ -484,7 +484,7 @@ func (p *addPlan) ensureMovedModuleSums(ctx context.Context, scratchDir string, 
 // hostVetTags returns build tags for host vetting in p.m.dir if nsgo.yaml
 // exists and configures build.tags (merged with GOFLAGS).
 func (p *addPlan) hostVetTags(ctx context.Context) []string {
-	if _, err := os.Stat(filepath.Join(p.m.dir, "nsgo.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(p.m.dir, manifestFileName)); err != nil {
 		return nil
 	}
 	proj, err := load(p.m.dir)

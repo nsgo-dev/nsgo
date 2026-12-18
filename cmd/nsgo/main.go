@@ -142,7 +142,7 @@ func main() {
 		if !interactiveWelcome() {
 			usage()
 		}
-		welcome(stderrWidth(), toolVersion(), regularFile("nsgo.yaml"))
+		welcome(stderrWidth(), toolVersion(), regularFile(manifestFileName))
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
@@ -351,7 +351,7 @@ func runI18nCommand(ctx context.Context, args []string) error {
 	if dir == "" {
 		dir = "."
 	}
-	if _, statErr := os.Stat(filepath.Join(dir, "nsgo.yaml")); statErr == nil {
+	if _, statErr := os.Stat(filepath.Join(dir, manifestFileName)); statErr == nil {
 		p, err := load(dir)
 		if err != nil {
 			return err

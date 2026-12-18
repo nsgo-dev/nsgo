@@ -180,7 +180,7 @@ func (s *androidHostDev) close() {
 func androidHostInputs(p *project) string {
 	var files strings.Builder
 	fmt.Fprintf(&files, "app %q %q %q %q\n", p.Name, p.ID, p.Version, p.BundleVersion())
-	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName)); err == nil {
 		fmt.Fprintf(&files, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
 	add := func(path string) {

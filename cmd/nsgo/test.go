@@ -696,7 +696,7 @@ func testsOwnDirIn(cwd, path string) bool {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(cwd, dir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "nsgo.yaml")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, manifestFileName)); err == nil {
 		return true
 	}
 	fi, err := os.Stat(dir)

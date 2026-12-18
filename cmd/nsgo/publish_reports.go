@@ -254,7 +254,7 @@ func resolveReportProjectContext(dir, listingsFlag string) (appID, bundleID, pla
 		if err != nil {
 			return "", "", "", err
 		}
-	} else if _, statErr := os.Stat("nsgo.yaml"); statErr == nil {
+	} else if _, statErr := os.Stat(manifestFileName); statErr == nil {
 		p, err = load(".")
 		if err != nil {
 			return "", "", "", err
