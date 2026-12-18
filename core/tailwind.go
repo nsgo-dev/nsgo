@@ -1074,7 +1074,7 @@ func (c *classCond) matches(env *classEnv) bool {
 	return c.dark.holds(env.dark) && c.rtl.holds(env.rtl) && c.reduceMotion.holds(env.reduce) && c.increaseContrast.holds(env.contrast) &&
 		c.landscape.holds(w.Width > w.Height) && (c.minWidth == 0 || w.Width >= c.minWidth) &&
 		(c.maxWidth == 0 || w.Width < c.maxWidth) && (c.platform == "" || c.platform == env.os) &&
-		c.matchesPointer(env.pointer) && (c.position == 0 || env.position&c.position != 0)
+		c.matchesPointer(env.pointer) && env.position&c.position == c.position
 }
 
 func (c *classCond) matchesPointer(p Pointer) bool {

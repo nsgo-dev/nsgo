@@ -605,6 +605,33 @@ func TestGroups(t *testing.T) {
 	want(t, "last:", s.Opacity, Alpha(0.25))
 }
 
+func TestStackedPositionalVariantsRequireAllBits(t *testing.T) {
+	firstOnly := twEnv()
+	firstOnly.position = positionFirst | positionOdd
+	lastOdd := twEnv()
+	lastOdd.position = positionLast | positionOdd
+	lastEven := twEnv()
+	lastEven.position = positionLast | positionEven
+	middleEven := twEnv()
+	middleEven.position = positionEven
+	soleChild := twEnv()
+	soleChild.position = positionFirst | positionLast | positionOnly | positionOdd
+
+	// first:last: applies only when both first and last hold.
+	want(t, "first:last on first-only", styled(t, "first:last:opacity-25", firstOnly).Opacity, Opacity{})
+	want(t, "first:last on last-only", styled(t, "first:last:opacity-25", lastOdd).Opacity, Opacity{})
+	want(t, "first:last on sole child", styled(t, "first:last:opacity-25", soleChild).Opacity, Alpha(0.25))
+
+	// last:even: applies only when both last and even hold.
+	want(t, "last:even on middle even", styled(t, "last:even:opacity-50", middleEven).Opacity, Opacity{})
+	want(t, "last:even on last odd", styled(t, "last:even:opacity-50", lastOdd).Opacity, Opacity{})
+	want(t, "last:even on last even", styled(t, "last:even:opacity-50", lastEven).Opacity, Alpha(0.5))
+
+	// Contradictory odd:even: matches no child.
+	want(t, "odd:even on odd", styled(t, "odd:even:opacity-75", firstOnly).Opacity, Opacity{})
+	want(t, "odd:even on even", styled(t, "odd:even:opacity-75", middleEven).Opacity, Opacity{})
+}
+
 func TestUnknownUtilitiesAndVariantsAreReported(t *testing.T) {
 	want(t, "unknown", strings.Join(unknownOf(defaultTailwindTheme(), "p-4 bg-nope-500 flexx hover:wat antialiased"), " "),
 		"bg-nope-500 flexx hover:wat")
