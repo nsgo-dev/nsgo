@@ -85,9 +85,9 @@ func percent(n, of int) string {
 	return strconv.Itoa((n*100+of/2)/of) + "%"
 }
 
-// previousRelease is the newest X.Y.Z tag, pre-releases such as nightlies excluded, reachable from rev.
+// previousRelease is the newest X.Y.Z tag, pre-releases such as nightlies excluded, reachable from rev's parent, so a release tag on rev itself is never its own base.
 func previousRelease(root, rev string) (string, error) {
-	out, err := git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--exclude", "v*-*", rev)
+	out, err := git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--exclude", "v*-*", rev+"^")
 	if err != nil {
 		return "", fmt.Errorf("no release tag before %s: %w", rev, err)
 	}
@@ -98,7 +98,7 @@ func previousRelease(root, rev string) (string, error) {
 func measure(root, base, tip string) (releaseMetrics, error) {
 	m := releaseMetrics{base: base, tip: tip}
 	// Every commit of the range, merged branches' included, so an origin's subject is known wherever blame finds it.
-	all, err := git(root, "log", "--format=%H %s", base+".."+tip)
+	all, err := git(root, "log", "--no-show-signature", "--format=%H %s", base+".."+tip)
 	if err != nil {
 		return m, err
 	}
@@ -107,7 +107,7 @@ func measure(root, base, tip string) (releaseMetrics, error) {
 		sha, subject, _ := strings.Cut(strings.TrimRight(line, "\n"), " ")
 		subjects[sha] = subject
 	}
-	first, err := git(root, "log", "--first-parent", "--reverse", "--format=%H %s", base+".."+tip)
+	first, err := git(root, "log", "--no-show-signature", "--first-parent", "--reverse", "--format=%H %s", base+".."+tip)
 	if err != nil {
 		return m, err
 	}
@@ -218,7 +218,7 @@ func countsAsSource(path string) bool {
 
 // commitTime is when rev was committed.
 func commitTime(root, rev string) (time.Time, error) {
-	out, err := git(root, "log", "-1", "--format=%cI", rev)
+	out, err := git(root, "log", "--no-show-signature", "-1", "--format=%cI", rev)
 	if err != nil {
 		return time.Time{}, err
 	}

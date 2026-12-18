@@ -78,6 +78,13 @@ func TestMetricsCommand(t *testing.T) {
 	if err != nil || base != "v0.1.0" {
 		t.Fatalf("previous release %q, %v, want v0.1.0", base, err)
 	}
+	// Right after a release is tagged on the tip, the default base is still the release before it.
+	if out, err := exec.Command("git", "-C", root, "-c", "tag.gpgsign=false", "tag", "v0.2.0").CombinedOutput(); err != nil {
+		t.Fatalf("tag: %v: %s", err, out)
+	}
+	if got, err := previousRelease(root, "v0.2.0"); err != nil || got != "v0.1.0" {
+		t.Fatalf("previous release of a tagged tip %q, %v, want v0.1.0", got, err)
+	}
 	var since, until time.Time
 	regressionsOpened = func(s, u time.Time) (int, error) { since, until = s, u; return 3, nil }
 	defer func() {
