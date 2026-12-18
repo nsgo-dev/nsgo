@@ -189,7 +189,13 @@ public class EditText extends View {
 
     public boolean onKeyDown(int keyCode, KeyEvent event) { return false; }
     public boolean onKeyUp(int keyCode, KeyEvent event) { return false; }
-    public boolean onTextContextMenuItem(int id) { return false; }
+    public boolean onTextContextMenuItem(int id) {
+        if (id == android.R.id.selectAll) {
+            setSelection(0, getText().length());
+            return true;
+        }
+        return false;
+    }
 
     public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
         return new BaseInputConnection(this);

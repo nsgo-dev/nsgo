@@ -57,6 +57,13 @@ final class InputField extends EditText {
 
         /** The user chose Cut, Copy or Select all from the touch edit menu. */
         void editAction(int action);
+
+        /**
+         * The field's context menu, in place of the system's, at (x, y) in
+         * points in the field's parent, with the edit actions (Protocol.EDIT_*)
+         * it can take.
+         */
+        void contextMenu(float x, float y, int edits);
     }
 
     /** core.SubmitBehavior's codes, as InputConfig.Submit resolves them. */
@@ -69,6 +76,8 @@ final class InputField extends EditText {
     private String known = "";
     private boolean multiline;
     private boolean readonly, disabled;
+    /** Whether the field hides its characters, which it does not copy. */
+    private boolean masked;
     private int maxLength;
     private InputFilter.LengthFilter lengthFilter;
     private int submit = BLUR_AND_SUBMIT;
@@ -294,6 +303,106 @@ final class InputField extends EditText {
         }
     }
 
+    /** Whether the app takes the field's context menus (EVENT_CONTEXT_MENU). */
+    private boolean appMenu() {
+        return listener != null && listener.has(Protocol.EVENT_CONTEXT_MENU);
+    }
+
+    /**
+     * The edit actions (Protocol.EDIT_*) the field can take, as the system's
+     * menu offers them: Cut and Copy with a selection, Paste with a clip,
+     * checked without reading it, Undo and Redo whenever it is editable, as
+     * TextView does not say what its history holds, and Select all with text.
+     */
+    int edits() {
+        boolean editable = !readonly && !disabled && isEnabled();
+        int a = getSelectionStart(), b = getSelectionEnd();
+        boolean selected = a >= 0 && b >= 0 && a != b && !masked;
+        int edits = 0;
+        if (selected) edits |= Protocol.EDIT_COPY;
+        if (selected && editable) edits |= Protocol.EDIT_CUT;
+        if (editable) {
+            ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()) edits |= Protocol.EDIT_PASTE;
+            edits |= Protocol.EDIT_UNDO | Protocol.EDIT_REDO;
+        }
+        Editable text = getText();
+        if (text != null && text.length() > 0) edits |= Protocol.EDIT_SELECT_ALL;
+        return edits;
+    }
+
+    /** ItemEditCommand: runs action (one Protocol.EDIT_*) as the system's menu would; Paste through the field's own paste. */
+    void editCommand(int action) {
+        if ((edits() & action) == 0) return;
+        switch (action) {
+            case Protocol.EDIT_CUT: onTextContextMenuItem(android.R.id.cut); break;
+            case Protocol.EDIT_COPY: onTextContextMenuItem(android.R.id.copy); break;
+            case Protocol.EDIT_PASTE: onTextContextMenuItem(android.R.id.paste); break;
+            case Protocol.EDIT_SELECT_ALL: onTextContextMenuItem(android.R.id.selectAll); break;
+            case Protocol.EDIT_UNDO: onTextContextMenuItem(android.R.id.undo); break;
+            case Protocol.EDIT_REDO: onTextContextMenuItem(android.R.id.redo); break;
+            default: break;
+        }
+    }
+
+    /** Reports the context menu at (x, y) in pixels in the field, or above the selection when x is NaN. */
+    private void reportMenu(float x, float y) {
+        float density = getResources().getDisplayMetrics().density;
+        if (Float.isNaN(x)) {
+            android.text.Layout l = getLayout();
+            int at = Math.max(Math.min(getSelectionStart(), getSelectionEnd()), 0);
+            x = 0;
+            y = 0;
+            if (l != null) {
+                int line = l.getLineForOffset(at);
+                x = l.getPrimaryHorizontal(at) + getTotalPaddingLeft() - getScrollX();
+                y = l.getLineTop(line) + getTotalPaddingTop() - getScrollY();
+            }
+        }
+        x += getLeft();
+        y += getTop();
+        if (host != null) {
+            x += host.getLeft() - host.getScrollX();
+            y += host.getTop() - host.getScrollY();
+        }
+        listener.contextMenu(x / density, y / density, edits());
+    }
+
+    /**
+     * The floating toolbar the system opens as a long press or a tap selects
+     * or places the caret: the app's menu replaces it when it asks, while
+     * the selection and its handles stay the system's, as the field is
+     * editable.
+     */
+    @Override
+    public ActionMode startActionMode(ActionMode.Callback callback, int type) {
+        if (type == ActionMode.TYPE_FLOATING && appMenu()) {
+            reportMenu(Float.NaN, Float.NaN);
+            return null;
+        }
+        return super.startActionMode(callback, type);
+    }
+
+    /** A mouse's secondary click, at (x, y) in the field's pixels. */
+    @Override
+    public boolean showContextMenu(float x, float y) {
+        if (appMenu()) {
+            reportMenu(x, y);
+            return true;
+        }
+        return super.showContextMenu(x, y);
+    }
+
+    /** The menu key, or a context menu asked for without a point. */
+    @Override
+    public boolean showContextMenu() {
+        if (appMenu()) {
+            reportMenu(Float.NaN, Float.NaN);
+            return true;
+        }
+        return super.showContextMenu();
+    }
+
     @Override
     public boolean onTextContextMenuItem(int id) {
         if ((id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && listener != null
@@ -466,6 +575,7 @@ final class InputField extends EditText {
         applyMaxLength(maxLength, lineModeChanged);
         this.readonly = readonly;
         this.disabled = disabled;
+        this.masked = masked && !multiline;
         // Without a key listener the field takes no input but still selects.
         if (readonly) setKeyListener(null);
         setEnabled(!disabled);

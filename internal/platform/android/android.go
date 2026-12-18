@@ -2091,6 +2091,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	notifyImgFn, notifyImgEnabled := andNotificationImage.Get()
 	notifyImgExt := notifyImgEnabled && s.notificationImageCap.Load()
 	insertTextCap := s.protocolFeatures.Load()&featInsertText != 0
+	editCommandCap := s.protocolFeatures.Load()&featEditCommand != 0
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
@@ -2100,6 +2101,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemTrimMemory ||
 			it.Kind == driver.ItemClearTextSelection ||
 			it.Kind == driver.ItemInsertText && !insertTextCap ||
+			it.Kind == driver.ItemEditCommand && !editCommandCap ||
 			it.Kind == driver.ItemImageInfo || it.Kind == driver.ItemImageCacheLimit ||
 			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
 			it.Kind == driver.ItemShowNotification && notifyImgExt && hasNotificationImages(it.Notification()) ||
@@ -2874,6 +2876,8 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 			w.u32(uint32(max(it.Selection.End, 0)))
 		case driver.ItemInsertText:
 			w.str(it.Value)
+		case driver.ItemEditCommand:
+			w.u32(it.Count)
 		case driver.ItemEditMenu:
 			w.bounds(it.Frame)
 			w.u32(it.Count)

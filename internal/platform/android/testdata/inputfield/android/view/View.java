@@ -29,7 +29,11 @@ public class View {
     public Context getContext() { return context; }
     public View getRootView() { return this; }
     public void getLocationOnScreen(int[] out) { out[0] = 0; out[1] = 0; }
-    public ActionMode startActionMode(ActionMode.Callback callback, int type) { return null; }
+    /** How many action modes and context menus the system opened, for checks. */
+    public int systemMenus;
+    public ActionMode startActionMode(ActionMode.Callback callback, int type) { systemMenus++; return null; }
+    public boolean showContextMenu(float x, float y) { systemMenus++; return true; }
+    public boolean showContextMenu() { systemMenus++; return true; }
     protected void onDetachedFromWindow() {}
     public Resources getResources() { return resources; }
     public void setBackground(Drawable bg) {}

@@ -3685,6 +3685,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return new float[] {(e.getRawX() - at[0]) / density, (e.getRawY() - at[1]) / density};
     }
 
+    /** Where point (x, y), in points in v, is in the root view v is in, the modal around it or this surface, in points. */
+    private float[] pageOf(View v, float x, float y) {
+        View root = this;
+        for (View p = v; p != null && p != this; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+            if (p instanceof Layer) {
+                root = p;
+                break;
+            }
+        }
+        int[] rootAt = new int[2], at = new int[2];
+        root.getLocationOnScreen(rootAt);
+        v.getLocationOnScreen(at);
+        return new float[] {(at[0] - rootAt[0]) / density + x, (at[1] - rootAt[1]) / density + y};
+    }
+
     /** Where surface pixel point (x, y) is in the root view v is in, the modal around it or this surface, in points. */
     private float[] pageAt(View v, float x, float y) {
         for (View p = v; p != null && p != this; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
@@ -4958,6 +4973,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_INSERT_TEXT: {
                 String text = Protocol.readString(in);
                 if (n != null && n.field != null) n.field.insertText(text);
+                break;
+            }
+            case Protocol.ITEM_EDIT_COMMAND: {
+                int action = in.readInt();
+                if (n != null && n.field != null) n.field.editCommand(action);
                 break;
             }
             case Protocol.ITEM_EDIT_MENU: {
@@ -7838,6 +7858,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 event(Protocol.EVENT_EDIT_ACTION, n.id, action, 0, 0, "");
             }
 
+            @Override public void contextMenu(float x, float y, int edits) {
+                if (!n.has(Protocol.EVENT_CONTEXT_MENU)) return;
+                float[] page = pageOf(n.view, x, y);
+                event(Protocol.EVENT_CONTEXT_MENU, n.id, edits, x, y, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "",
+                        false, page[0], page[1], 0);
+            }
+
             @Override public void blur() {
                 if (n.field.hasFocus()) {
                     blurInput(n.field);
@@ -8261,7 +8288,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 wheel(n, e);
                 return true;
             }
-            if (!n.has(Protocol.EVENT_CONTEXT_MENU) || e.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
+            // A field reports its own, with its edit actions (InputField.showContextMenu).
+            if (!n.has(Protocol.EVENT_CONTEXT_MENU) || n.field != null || e.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
                     || e.getActionButton() != MotionEvent.BUTTON_SECONDARY) {
                 return false;
             }

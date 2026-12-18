@@ -48,3 +48,35 @@ func TestInsertTextProtocolMatchesDriver(t *testing.T) {
 		t.Fatal("NsgoView.java does not handle Protocol.ITEM_INSERT_TEXT")
 	}
 }
+
+// TestEditCommandProtocolMatchesDriver verifies that Protocol.java's
+// ITEM_EDIT_COMMAND and EDIT_* constants match the driver's and that
+// NsgoView.java dispatches it to InputField.editCommand.
+func TestEditCommandProtocolMatchesDriver(t *testing.T) {
+	testhost.RequireSource(t)
+	protoBytes, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{
+		"ITEM_EDIT_COMMAND": int(driver.ItemEditCommand),
+		"EDIT_CUT":          int(driver.EditCut), "EDIT_COPY": int(driver.EditCopy), "EDIT_PASTE": int(driver.EditPaste),
+		"EDIT_SELECT_ALL": int(driver.EditSelectAll), "EDIT_UNDO": int(driver.EditUndo), "EDIT_REDO": int(driver.EditRedo),
+	} {
+		m := regexp.MustCompile(`static final int ` + name + ` = (\d+);`).FindSubmatch(protoBytes)
+		if m == nil {
+			t.Errorf("Protocol.java missing %s", name)
+			continue
+		}
+		if got, _ := strconv.Atoi(string(m[1])); got != want {
+			t.Errorf("Protocol.java %s = %d, want %d", name, got, want)
+		}
+	}
+	viewBytes, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "NsgoView.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(viewBytes), "case Protocol.ITEM_EDIT_COMMAND:") {
+		t.Fatal("NsgoView.java does not handle Protocol.ITEM_EDIT_COMMAND")
+	}
+}

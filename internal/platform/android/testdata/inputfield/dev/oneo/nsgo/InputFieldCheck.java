@@ -28,6 +28,7 @@ public final class InputFieldCheck {
         final InputConnection ic;
         boolean trackSelection;
         boolean trackKeys;
+        boolean appMenu;
 
         Fixture(boolean notifyWatcherOnClear) {
             field = new InputField(new Context(), new InputField.Listener() {
@@ -38,7 +39,8 @@ public final class InputFieldCheck {
                             || kind == Protocol.EVENT_KEY_PRESS
                             || kind == Protocol.EVENT_PASTE
                             || kind == Protocol.EVENT_FOCUS
-                            || kind == Protocol.EVENT_BLUR;
+                            || kind == Protocol.EVENT_BLUR
+                            || kind == Protocol.EVENT_CONTEXT_MENU && appMenu;
                 }
 
                 @Override public void send(int kind, long count, int index, String text, boolean finished) {
@@ -62,6 +64,9 @@ public final class InputFieldCheck {
                 @Override public void paste(String text, String data) {}
                 @Override public void scroll(float x, float y, float maxY) {}
                 @Override public void editAction(int action) {}
+                @Override public void contextMenu(float x, float y, int edits) {
+                    events.add("menu:" + edits);
+                }
             });
             field.notifyWatcherOnClearComposing = notifyWatcherOnClear;
             field.setOnFocusChangeListener((v, focused) -> events.add(focused ? "focus" : "blur"));
@@ -596,6 +601,33 @@ public final class InputFieldCheck {
             f.field.insertText("Ada");
             expectText("insertText-unfocused", f.field, "Hello Ada");
             expect("insertText-unfocused-events", f.events, "change:Hello Ada", "sel:9..9");
+        }
+
+        // 20. The app's context menu replaces the system's floating toolbar and context menu while it asks, with the edit actions the field can take.
+        {
+            Fixture f = new Fixture(false);
+            f.configure(false, 0, false, false);
+            f.field.setValue("Hello world", 0);
+            f.field.select(6, 11);
+            f.events.clear();
+            f.field.startActionMode(null, android.view.ActionMode.TYPE_FLOATING);
+            f.field.showContextMenu(1, 2);
+            if (f.field.systemMenus != 2) throw new AssertionError("system menus without the app's = " + f.field.systemMenus);
+            f.appMenu = true;
+            f.field.startActionMode(null, android.view.ActionMode.TYPE_FLOATING);
+            f.field.showContextMenu(1, 2);
+            f.field.showContextMenu();
+            if (f.field.systemMenus != 2) throw new AssertionError("system menus with the app's = " + f.field.systemMenus);
+            int edits = Protocol.EDIT_CUT | Protocol.EDIT_COPY | Protocol.EDIT_UNDO | Protocol.EDIT_REDO | Protocol.EDIT_SELECT_ALL;
+            expect("app-menu", f.events, "menu:" + edits, "menu:" + edits, "menu:" + edits);
+            f.field.editCommand(Protocol.EDIT_SELECT_ALL);
+            if (f.field.getSelectionStart() != 0 || f.field.getSelectionEnd() != 11) {
+                throw new AssertionError("Select all selected " + f.field.getSelectionStart() + ".." + f.field.getSelectionEnd());
+            }
+            f.configure(false, 0, true, false);
+            f.events.clear();
+            f.field.showContextMenu();
+            expect("readonly-menu", f.events, "menu:" + (Protocol.EDIT_COPY | Protocol.EDIT_SELECT_ALL));
         }
     }
 }

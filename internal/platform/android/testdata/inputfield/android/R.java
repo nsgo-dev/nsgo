@@ -7,6 +7,8 @@ public final class R {
         public static final int cut = 3;
         public static final int copy = 4;
         public static final int selectAll = 5;
+        public static final int undo = 6;
+        public static final int redo = 7;
     }
 
     public static final class string {
