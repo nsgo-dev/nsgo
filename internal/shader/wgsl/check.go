@@ -1500,7 +1500,7 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 			return false
 		}
 		v, ok := c.tryConstant(u.rhs)
-		if !ok || v.c == nil || constant.Sign(v.c) == 0 {
+		if !ok || v.c == nil || !isNumeric(v.t.k) || (v.c.Kind() != constant.Int && v.c.Kind() != constant.Float) || constant.Sign(v.c) == 0 {
 			return false
 		}
 		delta = v.c

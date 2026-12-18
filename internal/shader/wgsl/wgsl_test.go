@@ -118,6 +118,8 @@ func TestErrors(t *testing.T) {
 		{"@group(0) @binding(3) var t: texture_2d<f32>;\nfn shade(uv: vec2f) -> vec4f { return vec4f(1.0); }", "1:1: a shader declares no resources"},
 		{"struct Uniforms { m: mat4x4f }\nfn shade(uv: vec2f) -> vec4f { return vec4f(1.0); }", "1:19: a uniform is f32"},
 		{"struct Uniforms { a: array<vec4f, 300> }\nfn shade(uv: vec2f) -> vec4f { return vec4f(1.0); }", "1:8: the uniforms take 4800 bytes, more than 4096"},
+		{"fn shade(uv: vec2f) -> vec4f {\n\tfor (var i = 0; i < 10; i += true) {}\n\treturn vec4f(0.0);\n}", "operands are a i32 and a bool"},
+		{"fn shade(uv: vec2f) -> vec4f {\n\tfor (var i = 0; i < 10; i -= false) {}\n\treturn vec4f(0.0);\n}", "operands are a i32 and a bool"},
 		{"fn shade(uv: vec2f) -> vec4f {\n  let x = 1;\n  x = 2;\n  return vec4f(1.0);\n}", "3:3: the value cannot be assigned"},
 		{"fn shade(uv: vec2f) -> vec4f {\n  if (uv.x > 0.5) { return vec4f(1.0); }\n}", "1:4: shade does not return a value on every path"},
 		{"fn a(x: f32) -> f32 { return b(x); }\nfn b(x: f32) -> f32 { return a(x); }\nfn shade(uv: vec2f) -> vec4f { return vec4f(a(uv.x)); }", "calls itself"},
