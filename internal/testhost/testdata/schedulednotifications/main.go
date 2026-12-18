@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	phase := flag.String("phase", os.Getenv("NSGO_NOTIFICATION_PHASE"), "prepare, schedule, inspect or clear")
+	phase := flag.String("phase", os.Getenv("NSGO_NOTIFICATION_PHASE"), "show, schedule, inspect or clear")
 	flag.Parse()
 	nsgo.Run(func(cx *core.Scope) core.Node {
 		write := func(name, text string) {
@@ -56,7 +56,21 @@ func main() {
 				cx.ShowNotification(core.Notification{ID: "cancel1356", Title: "NSGo 1356 cancelled", At: now.Add(time.Minute), Silent: true}, func(ok bool) { cx.CloseNotification("cancel1356"); done(ok) })
 			})
 		}
+		show := func() {
+			cx.RequestNotificationPermission(func(p core.NotificationPermission) {
+				if p != core.NotificationsGranted {
+					write("show", "permission: "+p.String())
+					return
+				}
+				cx.ShowNotification(core.Notification{ID: "show1332", Title: "NSGo 1332 shown", Body: "Task fixture: press me", Silent: true}, func(ok bool) {
+					write("show", fmt.Sprintf("shown: %t\n%s", ok, time.Now().Format(time.RFC3339Nano)))
+				})
+				cx.SetBadge(3)
+			})
+		}
 		switch *phase {
+		case "show":
+			show()
 		case "schedule":
 			schedule()
 		case "inspect":
@@ -67,8 +81,9 @@ func main() {
 		}
 		return core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
 			core.Text{Content: "NSGo 1356 scheduled notification fixture"},
+			ui.Button{Text: "Show a notification and badge", OnPress: show},
 			ui.Button{Text: "Schedule owned notifications", OnPress: schedule},
-			ui.Button{Text: "Clear owned notifications", OnPress: func() { cx.CloseNotifications() }},
+			ui.Button{Text: "Clear owned notifications", OnPress: func() { cx.CloseNotifications(); cx.SetBadge(0) }},
 		}}
 	})
 }
