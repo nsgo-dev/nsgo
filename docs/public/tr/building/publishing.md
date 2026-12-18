@@ -176,7 +176,7 @@ Linux'ta uygulama açılırken kopyasının nereden geldiğine bakar ve varsayı
 | Kopya | Varsayılan |
 | --- | --- |
 | Kullanıcının yazabildiği bir klasördeki AppImage | Kendini değiştirir |
-| `nsgo build`'in `direct` için yaptığı `.deb` veya Arch paketi | Sonrakini dpkg veya pacman ile kurar |
+| `nsgo build`'in `direct` için yaptığı `.deb` veya Arch paketi | Sonrakini apt (yoksa dpkg) veya pacman ile kurar, parolayı soracak bir polkit aracısı yoksa sayfayı sunar |
 | Hiçbir şeyin kurmadığı bir yürütülebilir dosya ya da salt okunur bir AppImage | Sürüm sayfasını önerir |
 | Diğer her paket: bir dağıtımın, bir PPA'nın ya da AUR'un, rpm, Nix, Guix, Homebrew, Flatpak veya Snap | Kendi paket yöneticisine bırakır |
 

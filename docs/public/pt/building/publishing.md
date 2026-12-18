@@ -176,7 +176,7 @@ No Linux, o app verifica ao iniciar de onde veio sua cópia e, por padrão, só 
 | Cópia | Por padrão |
 | --- | --- |
 | Um AppImage numa pasta em que o usuário pode escrever | Substitui a si mesmo |
-| Um pacote `.deb` ou do Arch que o `nsgo build` fez para `direct` | Instala o próximo pelo dpkg ou pacman |
+| Um pacote `.deb` ou do Arch que o `nsgo build` fez para `direct` | Instala o próximo pelo apt (senão dpkg) ou pacman, ou oferece a página onde nenhum agente do polkit pode pedir a senha |
 | Um executável que nada instalou, ou um AppImage somente leitura | Oferece a página da versão |
 | Qualquer outro pacote: de uma distribuição, de um PPA ou do AUR, rpm, Nix, Guix, Homebrew, Flatpak ou Snap | Deixa com o seu gerenciador de pacotes |
 

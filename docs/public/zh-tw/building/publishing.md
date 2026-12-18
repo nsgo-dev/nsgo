@@ -177,7 +177,7 @@ Linux、Windows、macOS 和 Android 先透過 `updates.mirrors` 讀取 `nsgo-upd
 | 副本 | 預設 |
 | --- | --- |
 | 位於使用者可寫入資料夾中的 AppImage | 取代自身 |
-| `nsgo build` 為 `direct` 建置的 `.deb` 或 Arch 套件 | 透過 dpkg 或 pacman 安裝新版本 |
+| `nsgo build` 為 `direct` 建置的 `.deb` 或 Arch 套件 | 透過 apt（沒有時用 dpkg）或 pacman 安裝新版本；沒有 polkit 代理程式詢問密碼時改為提供頁面 |
 | 不由任何套件管理員安裝的執行檔，或唯讀的 AppImage | 提供發佈頁面 |
 | 其他任何套件：發行版、PPA 或 AUR 建置的套件，rpm、Nix、Guix、Homebrew、Flatpak 或 Snap | 交給它的套件管理員 |
 

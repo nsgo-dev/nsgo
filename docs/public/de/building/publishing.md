@@ -176,7 +176,7 @@ Unter Linux prüft die App beim Start, woher ihre Kopie stammt, und aktualisiert
 | Kopie | Standard |
 | --- | --- |
 | Ein AppImage in einem Ordner, in den der Nutzer schreiben kann | Ersetzt sich selbst |
-| Ein `.deb`- oder Arch-Paket, das `nsgo build` für `direct` gebaut hat | Installiert das nächste über dpkg oder pacman |
+| Ein `.deb`- oder Arch-Paket, das `nsgo build` für `direct` gebaut hat | Installiert das nächste über apt (sonst dpkg) oder pacman, oder bietet die Seite an, wo kein polkit-Agent nach dem Passwort fragen kann |
 | Eine ausführbare Datei, die nichts installiert hat, oder ein schreibgeschütztes AppImage | Bietet die Release-Seite an |
 | Jedes andere Paket: das einer Distribution, eines PPA oder des AUR, rpm, Nix, Guix, Homebrew, Flatpak oder Snap | Überlässt es seinem Paketmanager |
 

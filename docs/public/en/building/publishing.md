@@ -178,7 +178,7 @@ On Linux the app looks at where its copy came from as it starts, and by default 
 | Copy | By default |
 | --- | --- |
 | An AppImage in a folder the user can write | Replaces itself |
-| A `.deb` or Arch package `nsgo build` made for `direct` | Installs the next one through dpkg or pacman |
+| A `.deb` or Arch package `nsgo build` made for `direct` | Installs the next one through apt (else dpkg) or pacman, or offers the page where no polkit agent can ask for the password |
 | An executable nothing installed, or a read-only AppImage | Offers the release's page |
 | Any other package: a distribution's, a PPA's or the AUR's, rpm, Nix, Guix, Homebrew, Flatpak or Snap | Leaves it to its package manager |
 

@@ -176,7 +176,7 @@ Di Linux, aplikasi memeriksa saat mulai dari mana salinannya berasal, dan secara
 | Salinan | Bawaan |
 | --- | --- |
 | AppImage di folder yang dapat ditulisi pengguna | Mengganti dirinya sendiri |
-| Paket `.deb` atau Arch yang dibuat `nsgo build` untuk `direct` | Memasang versi berikutnya lewat dpkg atau pacman |
+| Paket `.deb` atau Arch yang dibuat `nsgo build` untuk `direct` | Memasang versi berikutnya lewat apt (jika tidak ada, dpkg) atau pacman, atau menawarkan halamannya bila tak ada agen polkit yang bisa meminta kata sandi |
 | Berkas eksekusi yang tidak dipasang apa pun, atau AppImage hanya-baca | Menawarkan halaman rilis |
 | Paket lainnya: milik distribusi, PPA, atau AUR, rpm, Nix, Guix, Homebrew, Flatpak, atau Snap | Menyerahkannya ke pengelola paketnya |
 

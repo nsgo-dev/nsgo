@@ -176,7 +176,7 @@ Linux에서 앱은 시작할 때 사본이 어디서 왔는지 살펴보고, 기
 | 사본 | 기본 동작 |
 | --- | --- |
 | 사용자가 쓸 수 있는 폴더의 AppImage | 스스로를 교체합니다 |
-| `nsgo build`가 `direct`용으로 만든 `.deb` 또는 Arch 패키지 | dpkg 또는 pacman으로 다음 버전을 설치합니다 |
+| `nsgo build`가 `direct`용으로 만든 `.deb` 또는 Arch 패키지 | apt(없으면 dpkg) 또는 pacman으로 다음 버전을 설치하고, 암호를 물을 polkit 에이전트가 없으면 페이지를 안내합니다 |
 | 어떤 패키지 관리자도 설치하지 않은 실행 파일, 또는 읽기 전용 AppImage | 릴리스 페이지를 안내합니다 |
 | 그 밖의 패키지: 배포판, PPA, AUR이 빌드한 패키지, rpm, Nix, Guix, Homebrew, Flatpak, Snap | 해당 패키지 관리자에게 맡깁니다 |
 

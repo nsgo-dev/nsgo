@@ -176,7 +176,7 @@ Trên Linux, khi khởi động ứng dụng xem bản của nó đến từ đ�
 | Bản | Mặc định |
 | --- | --- |
 | AppImage trong thư mục người dùng ghi được | Tự thay thế |
-| Gói `.deb` hoặc Arch do `nsgo build` tạo cho `direct` | Cài bản tiếp theo qua dpkg hoặc pacman |
+| Gói `.deb` hoặc Arch do `nsgo build` tạo cho `direct` | Cài bản tiếp theo qua apt (nếu không có thì dpkg) hoặc pacman, hoặc đưa ra trang khi không có tác tử polkit nào hỏi mật khẩu |
 | Tệp thực thi không do gì cài đặt, hoặc AppImage chỉ đọc | Đưa ra trang phát hành |
 | Mọi gói khác: của bản phân phối, PPA hay AUR, rpm, Nix, Guix, Homebrew, Flatpak hoặc Snap | Để trình quản lý gói của nó lo |
 
