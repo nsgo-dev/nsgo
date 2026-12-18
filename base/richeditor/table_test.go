@@ -78,6 +78,23 @@ func abcd(s *Schema) *Node {
 		trow(s, tcell(s, "g"), tcell(s, "h"), tcell(s, "i"))))
 }
 
+func TestEmptyTableColumnWidths(t *testing.T) {
+	s := tableSchema(t)
+	doc, err := ParseHTML(s, "<table></table>")
+	if err != nil {
+		t.Fatalf("ParseHTML: %v", err)
+	}
+	tbl := doc.Child(0)
+	m := TableMapOf(tbl)
+	if m.Width != 0 || m.Height != 0 {
+		t.Fatalf("TableMapOf(empty) = (%d, %d), want (0, 0)", m.Width, m.Height)
+	}
+	widths := ColumnWidths(tbl)
+	if len(widths) != 0 {
+		t.Fatalf("ColumnWidths(empty) = %v, want empty", widths)
+	}
+}
+
 // cellPos is the position before row and col's cell of the first table.
 func cellPos(doc *Node, row, col int) int {
 	m := TableMapOf(doc.Child(0))

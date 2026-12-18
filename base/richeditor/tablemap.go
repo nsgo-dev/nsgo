@@ -139,7 +139,7 @@ func TableMapOf(table *Node) *TableMap {
 }
 
 func findWidth(table *Node) int {
-	width := -1
+	width := 0
 	hasRowSpan := false
 	for row := range table.ChildCount() {
 		rowNode := table.Child(row)
