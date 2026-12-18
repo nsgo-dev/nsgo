@@ -191,6 +191,9 @@ func viewDisposeCallback(object uintptr) {
 }
 
 func viewSizeAllocateCallback(widget uintptr, width, height, baseline int32) {
+	if p := vfuncObserver; p != nil {
+		defer p.exit(p.enter(), false)
+	}
 	r, ok := lookupWidget(widget)
 	if !ok || r.w.closing.Load() {
 		return
@@ -216,6 +219,9 @@ func viewFocusCallback(widget uintptr, direction int32) int32 {
 }
 
 func viewSnapshotCallback(widget, snapshot uintptr) {
+	if p := vfuncObserver; p != nil {
+		defer p.exit(p.enter(), true)
+	}
 	r, ok := lookupWidget(widget)
 	if !ok || r.w.closing.Load() {
 		return

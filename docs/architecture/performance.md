@@ -144,6 +144,17 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
 
   While ticking, NSGo's Go threads took 28% and llvmpipe's 19%, against NSH's GTK thread 22%, its engine 8% and llvmpipe's 19%. A Go profile of the Animations page found 11% of a core on Go's threads, mostly in GTK's calls, the rest of the process drawing in llvmpipe.
 
+  On the same machine (2026-12-19, the median of 3 runs with `-fps` and `NSGO_GTK_VFUNC_PERF=1`, which logs `vfuncPerf`'s counts of the `NsgoView` `size_allocate` and `snapshot` callbacks), GTK's crossings into Go are not where a frame goes. Main thread is from the frame clock's `layout`, or a paint-only frame's first callback, to `after-paint`. Go is the callbacks' bodies less the callbacks nested in them, the GTK calls they make included. Dispatch is the callbacks times purego's cost of a crossing beyond a C callback's, 316–322 ns, timed through GLib calling a no-op of `size_allocate`'s signature (#4922):
+
+  | Scenario | Frames/s | Main thread a frame | Callbacks a frame: `size_allocate`, `snapshot` | Go a frame | Dispatch a frame |
+  | --- | --- | --- | --- | --- | --- |
+  | DataTable ticking | 31 | 7.05 ms | 0, 86 | 0.62 ms (9%) | 28 µs (0.4%) |
+  | DataTable scrolling | 61 | 8.91 ms | 4, 66 | 0.52 ms (6%) | 22 µs (0.3%) |
+  | NavStack slides | 58 | 5.30 ms | 3, 18 | 0.19 ms (4%) | 6 µs (0.1%) |
+  | Animations | 62 | 4.02 ms | 2, 32 | 0.30 ms (7%) | 11 µs (0.3%) |
+
+  Fewer `NsgoView`s a frame would save at most that dispatch, under 1.5 ms of a core a second; the rest of the main thread's frame is GTK laying out and rendering in llvmpipe.
+
   Measure what a user does: a touchpad's scroll (`Input.synthesizeScrollGesture` over CDP on the web, `App.Scroll` on a target, whose gesture moves 20 points a frame), ticking, at the size users run, and read whether the cells keep up as well as what a frame costs. A wheel's notches scroll by the page's own steps (`wheel.go`), as NSH's do, and a touchpad's scroll is the browser's. Run one measurement at a time, interleaved with NSH's, and check that nothing else runs: a single run moves by a fifth, and a headless browser left behind took 70% of a core and moved every reading.
 - A web image view streaming a 960×540 RGBA buffer keeps its canvas and puts each new frame into it. In a release build at 60 Hz on an M4 Pro (macOS 27.2), the animation callback's p50/p95 fell from 10.8/11.9 ms to 1.3/1.4 ms in Chrome 158 and from 9/10 ms to 3/4 ms in Safari 27.2. The app alternated two colors by rewriting the buffer once per callback. Sampling the canvas on 120 consecutive refreshes in each browser found the expected color in every new version. On an AMD Ryzen 9 3900X with Ubuntu 26.04.1, headless Firefox 160 at 60 Hz matched all 120 consecutive versions without a blank frame. Its animation callback p50/p95 fell from 14/17 ms to 2/3 ms (#1099).
 - A Pixel 3 XL on Android 12 sent 120 consecutive 960×540 RGBA shader updates in 2,073,651-byte pipe messages each (#1115). Timed on the Go side during the shader frame test, encoding took 0.80 ms at p50 and 2.04 ms at p95. The pipe write took 4.84 ms at p50 and 7.04 ms at p95. The measurements cover encoding and the write to the runtime's reader. The Java dispatch and GL upload follow them.

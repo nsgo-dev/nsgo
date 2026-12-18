@@ -90,6 +90,7 @@ func (w *window) startPerf() *engine.PerfMonitor {
 	h := &hud{monitor: m, work: perfWork{monitor: m}, done: make(chan struct{}), owner: w}
 	w.hud = h
 	w.textGate.setPerfWork(&h.work)
+	startVfuncPerf()
 	gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
 	go func() {
 		ticker := time.NewTicker(engine.PerfInterval)
@@ -163,6 +164,7 @@ func (h *hud) update() {
 		return
 	}
 	h.snapshot = h.monitor.Snapshot()
+	logVfuncPerf()
 	h.text = h.snapshot.Readings()
 	h.dropNode()
 	gtkWidgetQueueDraw(h.owner.surface)
@@ -190,12 +192,18 @@ func perfTickCallback(widget, clock, data uintptr) int32 {
 func perfLayoutCallback(clock, data uintptr) {
 	if w := windowOf(data); w != nil && w.hud != nil && w.hud.owner == w {
 		w.hud.tracker().beginLayout()
+		if p := vfuncObserver; p != nil {
+			p.beginFrame()
+		}
 	}
 }
 
 func perfPaintedCallback(clock, data uintptr) {
 	if w := windowOf(data); w != nil && w.hud != nil && w.hud.owner == w {
 		w.hud.tracker().endLayout()
+		if p := vfuncObserver; p != nil {
+			p.endFrame()
+		}
 	}
 }
 
