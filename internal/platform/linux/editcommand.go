@@ -1,0 +1,140 @@
+//go:build linux && !android
+
+package linux
+
+import (
+	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+var (
+	gtkTextBufferGetCanRedo func(uintptr) int32
+	gdkMenuKey              uint32 = 0xff67
+)
+
+func bindEditCommands() {
+	purego.RegisterLibFunc(&gtkTextBufferGetCanRedo, gtkLib, "gtk_text_buffer_get_can_redo")
+}
+
+// editorWidget is the widget of v's editor that holds GTK's editing
+// actions: the text view, or the entry's GtkText.
+func editorWidget(v *view) uintptr {
+	if v.textView != 0 {
+		return v.textView
+	}
+	if v.entry == 0 {
+		return 0
+	}
+	if text := gtkEditableGetDelegate(v.entry); text != 0 {
+		return text
+	}
+	return v.entry
+}
+
+// inputEdits is the edit actions v's editor can take, which its
+// EventContextMenu reports: Cut and Copy with a selection, Paste with text
+// on the clipboard, Undo and Redo as a text view's buffer has them, or
+// whenever a one-line entry is editable, as GtkText does not say what its
+// history holds, and Select All with text.
+func (w *window) inputEdits(v *view) driver.EditAction {
+	widget := editorWidget(v)
+	if widget == 0 {
+		return 0
+	}
+	c := v.inputConfig()
+	editable := !c.Readonly && !c.Disabled
+	var acts driver.EditAction
+	set := func(a driver.EditAction, on bool) {
+		if on {
+			acts |= a
+		}
+	}
+	start, end := w.selection(v)
+	set(driver.EditCopy, start != end && !c.Masked)
+	set(driver.EditCut, start != end && !c.Masked && editable)
+	if clip := gtkWidgetGetClipboard(widget); editable && clip != 0 {
+		formats := gdkClipboardGetFormats(clip)
+		set(driver.EditPaste, formats != 0 && gdkContentFormatsContainGtype(formats, gTypeString))
+	}
+	if v.buffer != 0 {
+		set(driver.EditUndo, editable && gtkTextBufferGetCanUndo(v.buffer) != 0)
+		set(driver.EditRedo, editable && gtkTextBufferGetCanRedo(v.buffer) != 0)
+	} else {
+		set(driver.EditUndo|driver.EditRedo, editable)
+	}
+	set(driver.EditSelectAll, w.editorText(v) != "")
+	return acts
+}
+
+// editActions are GTK's actions for each edit action, which GtkText and
+// GtkTextView both install; Paste goes through paste-clipboard, which
+// reports it (pasteClipboardCallback).
+var editActions = map[driver.EditAction]string{
+	driver.EditCut: "clipboard.cut", driver.EditCopy: "clipboard.copy", driver.EditPaste: "clipboard.paste",
+	driver.EditSelectAll: "selection.select-all", driver.EditUndo: "text.undo", driver.EditRedo: "text.redo",
+}
+
+// editCommand is ItemEditCommand: v's editor runs act's GTK action.
+func (w *window) editCommand(v *view, act driver.EditAction) {
+	widget := editorWidget(v)
+	name := editActions[act]
+	if widget == 0 || name == "" || w.inputEdits(v)&act == 0 {
+		return
+	}
+	if act == driver.EditSelectAll && v.textView == 0 {
+		gtkEditableSelectRegion(v.entry, 0, -1)
+		return
+	}
+	gtkWidgetActivateAction(widget, cstr(name), 0)
+}
+
+// inputMenuAt reports the secondary click at the input under at, in place
+// of GTK's menu, when the input asks for its menus; the field takes the
+// focus first, as it would for GTK's menu.
+func (w *window) inputMenuAt(at driver.Point, mods driver.Modifiers) bool {
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	v := hit(root, at, func(*view) bool { return true })
+	if v == nil || v.kind != driver.KindInput || !v.events.Has(driver.EventContextMenu) || v.entry == 0 {
+		return false
+	}
+	if w.focus != v {
+		w.focusEntry(v)
+	}
+	w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Point: v.surfacePoint(at), Page: at,
+		Modifiers: mods, Count: uint32(w.inputEdits(v))})
+	return true
+}
+
+// inputMenuKey reports the menu key or Shift+F10 in the focused input at
+// its caret, in place of GTK's menu, when the input asks for its menus.
+func (w *window) inputMenuKey(keyval, state uint32) bool {
+	v := w.focus
+	if v == nil || v.entry == 0 || !v.events.Has(driver.EventContextMenu) {
+		return false
+	}
+	other := uint32(gdkControl | gdkAlt | gdkSuper | gdkMeta)
+	if !(keyval == gdkMenuKey && state&(other|gdkShift) == 0 || keyval == gdkF10 && state&gdkShift != 0 && state&other == 0) {
+		return false
+	}
+	var page driver.Point
+	var caret graphenePoint
+	if v.textView != 0 {
+		var strong, weak gdkRectangle
+		gtkTextViewGetCursorLocations(v.textView, 0, &strong, &weak)
+		var x, y int32
+		gtkTextViewBufferToWindowCoords(v.textView, 1, strong.x, strong.y+strong.h, &x, &y)
+		gtkWidgetComputePoint(v.textView, w.surface, &graphenePoint{float32(x), float32(y)}, &caret)
+	} else if text := gtkEditableGetDelegate(v.entry); text != 0 {
+		var strong, weak grapheneRect
+		gtkTextComputeCursorExtents(text, uintptr(gtkEditableGetPosition(v.entry)), &strong, &weak)
+		gtkWidgetComputePoint(text, w.surface, &graphenePoint{strong.x, strong.y + strong.h}, &caret)
+	}
+	page = driver.Point{X: driver.Points(caret.x), Y: driver.Points(caret.y)}
+	w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Point: v.surfacePoint(page), Page: page,
+		Modifiers: modifiers(state), Count: uint32(w.inputEdits(v))})
+	return true
+}

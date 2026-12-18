@@ -858,6 +858,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		w.engine.InputModality(driver.ModalityKeyboard)
 		w.blinkCaret(w.focus)
 	}
+	if w.inputMenuKey(keyval, state) {
+		return 1
+	}
 	if w.keyDown(keycode, keyval, state, repeat) {
 		// Alt released after a key it took does not toggle the menu bar.
 		w.chrome.altAlone = false
@@ -1965,6 +1968,11 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 				w.mouseButtonUp(btn, at, mods)
 			}
 		}
+	}
+	if typ == gdkButtonPress && !fromPopup && gdkButtonEventGetButton(event) == 3 && !isTouch(gdkEventGetDevice(event)) &&
+		w.inputMenuAt(at, modifiers(gdkEventGetModifierState(event))) {
+		// An input that asks for its menu takes the click from GtkText's and GtkTextView's own.
+		return true
 	}
 	if w.shielding {
 		// The press went to the app; its moves and release follow.

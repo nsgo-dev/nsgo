@@ -2194,6 +2194,12 @@ func (w *window) apply(b *driver.MountBatch) {
 				selections = make(map[*view]bool)
 			}
 			selections[v] = true
+		case driver.ItemEditCommand:
+			w.editCommand(v, driver.EditAction(it.Count))
+			if selections == nil {
+				selections = make(map[*view]bool)
+			}
+			selections[v] = true
 		case driver.ItemEvents:
 			oldEvents := v.events
 			oldStop := v.focusStopSelf()
