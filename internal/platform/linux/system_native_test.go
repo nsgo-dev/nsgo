@@ -344,6 +344,8 @@ func TestFileDialogsReachGTK(t *testing.T) {
 	// Create the temp directories before startTestWindow so t.Cleanup (LIFO) closes the GTK window and stops its main loop before removing folders that GTK's file chooser monitors may still be watching.
 	dir := t.TempDir()
 	exportDir := t.TempDir()
+	// A save with no start folder opens GTK's working directory. The package's, hundreds of files, loads slowly enough on a busy runner to hold the path bar's walk past the settling wait (#4886), so the dialogs start in an empty one.
+	t.Chdir(t.TempDir())
 	scopes := make(chan *core.Scope, 1)
 	status := make(chan string, 16)
 	app := func(c *core.Scope) core.Node {
