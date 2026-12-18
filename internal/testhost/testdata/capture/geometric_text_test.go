@@ -104,3 +104,95 @@ func checkGeometricText(img image.Image, origin core.Point, scale float32, cols,
 	}
 	return failed
 }
+
+// TestCanvasGeometricTextKeepsPaints fills and strokes geometric-precision text with a gradient red above the middle of its capitals and blue below, and fills an emoji, and checks on the screen that the gradient stays where it was set and the emoji keeps its colors, which outlines of each glyph run drawn in a space of its own lose. It runs on Windows, whose geometric-precision text fills as outlines.
+func TestCanvasGeometricTextKeepsPaints(t *testing.T) {
+	if nsgotest.Target() != "windows" {
+		t.Skip("run with nsgo test -target windows")
+	}
+	const (
+		w, h  = 240, 100
+		split = 35 // where the gradient turns from red to blue
+	)
+	font := core.Font{Size: 32}
+	var scale float32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scale = cx.Env().PixelRatio()
+		return core.View{Style: core.Style{Background: core.RGB(0xffffff), Width: core.Pct(100), Height: core.Pct(100)},
+			Children: []core.Node{core.Canvas{
+				TestID: "text",
+				Style:  core.Style{Width: core.Pt(w), Height: core.Pt(h)},
+				Draw: func(d *core.Drawing, _ core.Size) {
+					d.SetFillColor(core.RGB(0xffffff)).FillRect(0, 0, w, h)
+					d.SetTextRendering(core.TextRenderingGeometricPrecision)
+					gradient := core.CanvasLinear(0, split-20, 0, split+20,
+						core.GradientStop{Offset: 0, Color: core.RGB(0xff0000)}, core.GradientStop{Offset: 0.5, Color: core.RGB(0xff0000)},
+						core.GradientStop{Offset: 0.5, Color: core.RGB(0x0000ff)}, core.GradientStop{Offset: 1, Color: core.RGB(0x0000ff)})
+					d.SetFillGradient(gradient).FillText("HH", 8, split+11, font)
+					d.SetStrokeGradient(gradient).SetLineWidth(2).StrokeText("HH", w/2+8, split+11, font)
+					d.SetFillColor(core.RGB(0)).FillText("\U0001F600", 8, 90, core.Font{Size: 28})
+				},
+			}}}
+	}, nsgotest.Size(w, h))
+	app.Settle()
+	origin := app.Find("id:text").Bounds().Origin
+	var failed []string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		failed = checkGeometricPaints(app.Capture(), origin, scale, w, split)
+		if len(failed) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	for _, f := range failed {
+		t.Error(f)
+	}
+}
+
+// checkGeometricPaints reports where img's gradient text is not mostly red above split and blue below it, in the fill's half of the canvas and the stroke's, and whether its emoji, below split+20, drew no color.
+func checkGeometricPaints(img image.Image, origin core.Point, scale float32, w, split int) []string {
+	s := float64(scale)
+	px := func(x, y float64) (int, int) {
+		return int(math.Round((float64(origin.X) + x) * s)), int(math.Round((float64(origin.Y) + y) * s))
+	}
+	// count returns the pixels in the box from x0, y0 to x1, y1, in points, that are mostly red, mostly blue, and of any strong color.
+	count := func(x0, y0, x1, y1 float64) (red, blue, colored int) {
+		ax, ay := px(x0, y0)
+		bx, by := px(x1, y1)
+		for y := ay; y < by; y++ {
+			for x := ax; x < bx; x++ {
+				r, g, b, _ := img.At(x, y).RGBA()
+				r, g, b = r>>8, g>>8, b>>8
+				switch {
+				case r > b+80 && r > g+80:
+					red++
+				case b > r+80 && b > g+80:
+					blue++
+				}
+				if max(r, g, b)-min(r, g, b) > 80 {
+					colored++
+				}
+			}
+		}
+		return red, blue, colored
+	}
+	var failed []string
+	for i, name := range []string{"fill", "stroke"} {
+		x0 := float64(i * w / 2)
+		x1 := x0 + float64(w/2)
+		red, blue, _ := count(x0, 0, x1, float64(split-1))
+		if red == 0 || blue > red/10 {
+			failed = append(failed, fmt.Sprintf("the %s above the gradient's split drew %d red and %d blue pixels, want red", name, red, blue))
+		}
+		red, blue, _ = count(x0, float64(split+1), x1, float64(split+20))
+		if blue == 0 || red > blue/10 {
+			failed = append(failed, fmt.Sprintf("the %s below the gradient's split drew %d red and %d blue pixels, want blue", name, red, blue))
+		}
+	}
+	if _, _, colored := count(0, float64(split+20), float64(w/2), float64(split+65)); colored == 0 {
+		failed = append(failed, "the emoji drew no color")
+	}
+	return failed
+}

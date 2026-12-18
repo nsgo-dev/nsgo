@@ -64,6 +64,7 @@ const (
 
 	// ID2D1Factory, ID2D1Factory1
 	d2dFactoryCreateRoundedRectangleGeometry = 6
+	d2dFactoryCreateTransformedGeometry      = 9
 	d2dFactoryCreatePathGeometry             = 10
 	d2dFactoryCreateStrokeStyle              = 11
 	d2dFactoryCreateDevice                   = 17

@@ -1026,9 +1026,7 @@ func (c *canvasPlayer) clear(op *driver.DrawOp) {
 	p.dc.call(dcSetPrimitiveBlend, 0)
 }
 
-// text draws op's text with its baseline at its point, moved by its
-// alignment, in the drawing's transform: filled by DirectWrite in the
-// fill paint, or stroked as the outlines of its glyphs.
+// text draws op's text with its baseline at its point, moved by its alignment, in the drawing's transform: filled by DirectWrite in the fill paint, or stroked, and filled with geometric precision, as the outlines of its glyphs.
 func (c *canvasPlayer) text(op *driver.DrawOp) {
 	if op.Text == "" {
 		return
@@ -1044,7 +1042,20 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	x, y := op.X+op.X1, op.Y+op.Y1-line.baseline
 	at := translation(float64(x), float64(y)).then(c.st.ctm)
 	fill := op.Kind == driver.DrawFillText
-	if fill && op.TextRendering != driver.TextRenderingGeometricPrecision {
+	var runs []*comObject
+	color := false
+	outlined := !fill || op.TextRendering == driver.TextRenderingGeometricPrecision
+	if outlined {
+		// Stroked glyphs, and geometric-precision filled ones, are their outlines: a window's ClearType and DirectWrite's rendering modes put glyphs on whole or half pixels even with D2D1_DRAW_TEXT_OPTIONS_NO_SNAP.
+		runs, color = glyphOutlines(c.p.g.factory, layout, line.baseline)
+		defer func() {
+			for _, r := range runs {
+				r.release()
+			}
+		}()
+	}
+	if fill && (!outlined || color) {
+		// Outlines lose color glyphs' layers, so text with them is filled by DirectWrite.
 		b := c.brush(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)))
 		if b == nil {
 			return
@@ -1056,15 +1067,6 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 		})
 		return
 	}
-	// Stroked glyphs, and geometric-precision filled ones, are their
-	// outlines: a window's ClearType and DirectWrite's rendering modes put
-	// glyphs on whole or half pixels even with D2D1_DRAW_TEXT_OPTIONS_NO_SNAP.
-	runs := glyphOutlines(c.p.g.factory, layout, line.baseline)
-	defer func() {
-		for _, r := range runs {
-			r.geometry.release()
-		}
-	}()
 	paint, grad := c.st.stroke, c.st.strokeGrad
 	if fill {
 		paint, grad = c.st.fill, c.st.fillGrad
@@ -1076,12 +1078,12 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	defer b.release()
 	style := c.strokeStyle()
 	c.paint(func(dc *comObject, base matrix) {
+		c.setTransform(dc, at.then(base))
 		for _, r := range runs {
-			c.setTransform(dc, translation(float64(r.x), float64(r.y)).then(at).then(base))
 			if fill {
-				dc.call(rtFillGeometry, r.geometry.ptr(), b.ptr(), 0)
+				dc.call(rtFillGeometry, r.ptr(), b.ptr(), 0)
 			} else {
-				dc.callF(rtDrawGeometry, 0b100, r.geometry.ptr(), b.ptr(), f32(max(c.st.width, 0)), style.ptr())
+				dc.callF(rtDrawGeometry, 0b100, r.ptr(), b.ptr(), f32(max(c.st.width, 0)), style.ptr())
 			}
 		}
 	})
