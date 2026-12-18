@@ -697,7 +697,7 @@ func (e *webEnvironment) finish(env *comObject, err error) {
 }
 
 // initCOM makes the main thread a single-threaded apartment, as WebView2
-// and Media Foundation's media engine need.
+// needs.
 func initCOM() error {
 	const coinitApartmentThreaded = 2
 	if hr, _, _ := coInitializeEx.Call(0, coinitApartmentThreaded); hr == rpcEChangedMode {

@@ -6,7 +6,7 @@ package windows
 //
 // The engine decodes on the window's Direct3D device, shared through a DXGI device manager; Direct3D's multithread protection is on, since Media Foundation's threads use the device too. While a video plays, a frame client of the window (onFrame) asks the engine for a new frame at every display frame (OnVideoStreamTick) and copies it into a texture Direct2D draws as a bitmap (TransferVideoFrame): the picture is ordinary view content, clipped, transformed and covered like any other.
 //
-// The engine reports to a notify object on its own threads; each notification is posted to the main thread and finds its video again by node ID, with the serial of the source it was opened for, so a late notification of a replaced source is dropped.
+// Every call of the engine runs on a thread of its own in the multithreaded apartment, never on the window's (mediaengine.go, #4862). The engine reports to a notify object on its own threads; each notification is posted to the main thread and finds its video again by node ID, with the serial of the source it was opened for, so a late notification of a replaced source is dropped.
 //
 // Events follow core's Video: EventLoadStart when a source opens, EventLoad with its duration and size once its metadata is known, EventProgress every ProgressInterval while playing, EventBuffer, EventEnd (not for a repeating video: the engine loops without ending), EventError. Controls draws a control bar of the window's own (play and pause, a scrubber, the time, mute and fullscreen) that drives the engine directly, as the platforms' controls do.
 //
@@ -124,7 +124,7 @@ type texture2DDesc struct {
 type video struct {
 	w      *window
 	v      *view
-	engine *comObject // IMFMediaEngine
+	engine *mediaEngine
 	// serial names the source opened: notifications for another are
 	// stale.
 	serial uint64
@@ -148,10 +148,18 @@ type video struct {
 	// the engine directly, and configure keeps it unless the app changes
 	// Muted itself.
 	muted bool
+	// shown is what the control bar draws, sampled from the engine outside painting, so a paint never waits for the engine's thread.
+	shown videoShown
 	// enteredFullScreen records whether entering video fullscreen put the
 	// window into fullscreen, so leaving it restores an app-owned
 	// fullscreen window untouched.
 	enteredFullScreen bool
+}
+
+// videoShown is a sample of the engine's state: whether it plays, and the position and duration in seconds, 0 when unknown.
+type videoShown struct {
+	playing        bool
+	time, duration float64
 }
 
 // videoFrame is a frame in a texture shared with Direct2D.
@@ -225,7 +233,7 @@ func (vd *video) configure(c *driver.VideoConfig) {
 			vd.pump()
 		}
 	}
-	vd.w.redrawAll()
+	vd.redraw()
 }
 
 // open opens the source, or nothing.
@@ -256,9 +264,19 @@ func (vd *video) open() {
 		return
 	}
 	vd.report(driver.Event{Kind: driver.EventLoadStart})
-	bstr, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(location))))
-	hr := engine.call(meSetSource, bstr)
-	sysFreeString.Call(bstr)
+	engine.onStuck = func() {
+		vd.w.post(func() {
+			if vd.engine == engine {
+				vd.engineStuck()
+			}
+		})
+	}
+	hr := mediaEngineHung
+	engine.do(func(o *comObject) {
+		bstr, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(location))))
+		hr = o.call(meSetSource, bstr)
+		sysFreeString.Call(bstr)
+	})
 	if failed(hr) {
 		vd.failed = true
 		vd.report(driver.Event{Kind: driver.EventError, Text: source + ": " + hresultError("cannot open it", hr).Error()})
@@ -297,17 +315,21 @@ func alphaRefused(c videoalpha.Codec) string {
 func (vd *video) stop() {
 	videoSerials++
 	vd.serial = videoSerials
-	if e := vd.engine; e != nil {
-		e.call(mePause)
-		e.call(meShutdown)
-		e.release()
-		vd.engine = nil
-	}
+	vd.engine.close()
+	vd.engine = nil
 	vd.loaded, vd.failed, vd.buffering, vd.controlPause = false, false, false, false
 	vd.firstFrameReady, vd.firstFrame = false, false
 	vd.playback = videoplay.State{}
 	vd.natural = [2]uint32{}
 	vd.wantFrame, vd.progressAt = time.Time{}, time.Time{}
+}
+
+// engineStuck gives up an engine that stopped answering (#4862): the video fails, and the window goes on.
+func (vd *video) engineStuck() {
+	vd.stop()
+	vd.failed = true
+	vd.report(driver.Event{Kind: driver.EventError, Text: vd.config.Source + ": Media Foundation stopped responding"})
+	vd.redraw()
 }
 
 // close lets the video go with its view.
@@ -370,10 +392,10 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 			return
 		}
 		vd.loaded = true
-		e.call(meGetNativeVideoSize, uintptr(unsafe.Pointer(&vd.natural[0])), uintptr(unsafe.Pointer(&vd.natural[1])))
+		vd.natural[0], vd.natural[1] = e.nativeSize()
 		duration := finite(e.getDouble(meGetDuration))
 		// Playing asked for before the source was ready.
-		if vd.playing && uint32(e.call(meIsPaused)) != 0 {
+		if vd.playing && e.isTrue(meIsPaused) {
 			e.call(mePlay)
 		}
 		vd.setBuffering(false)
@@ -402,11 +424,10 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		}
 	case mediaFirstFrame:
 		vd.wantFrame = time.Now().Add(videoFrameWait)
-		var pts int64
-		if uint32(e.call(meOnVideoStreamTick, uintptr(unsafe.Pointer(&pts)))) == 0 && vd.transfer() {
+		if e.streamTick() && vd.transfer() {
 			vd.wantFrame = time.Time{}
 			vd.markFirstFrame()
-			vd.w.redrawAll()
+			vd.redraw()
 		} else {
 			vd.pump()
 		}
@@ -416,14 +437,14 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 	case mediaPause:
 		vd.playbackChanged()
 		vd.progress()
-		vd.w.redrawAll()
+		vd.redraw()
 	case mediaEnded:
 		if !vd.config.Repeat {
 			vd.playback.Ended(false, seconds(finite(e.getDouble(meGetCurrentTime))))
 			vd.playing = false
 			vd.report(driver.Event{Kind: driver.EventEnd})
 		}
-		vd.w.redrawAll()
+		vd.redraw()
 	case mediaError:
 		if vd.failed {
 			return
@@ -439,7 +460,7 @@ func (vd *video) playbackChanged() {
 	if vd.engine == nil || vd.failed {
 		return
 	}
-	if uint32(vd.engine.call(meIsEnded)) != 0 {
+	if vd.engine.isTrue(meIsEnded) {
 		vd.controlPause = false
 		vd.playback.Ended(vd.config.Repeat, seconds(finite(vd.engine.getDouble(meGetCurrentTime))))
 		vd.playing = false
@@ -490,14 +511,14 @@ func (vd *video) tick(now time.Time) bool {
 	if e == nil {
 		return false
 	}
-	var pts int64
-	// S_FALSE, no new frame, is a success code too.
-	if fresh := uint32(e.call(meOnVideoStreamTick, uintptr(unsafe.Pointer(&pts)))) == 0; fresh && vd.transfer() {
+	fresh := e.streamTick() && vd.transfer()
+	vd.sample()
+	if fresh {
 		vd.wantFrame = time.Time{}
 		vd.markFirstFrame()
 		vd.w.redrawAll()
 	}
-	playing := uint32(e.call(meIsPaused)) == 0 && uint32(e.call(meIsEnded)) == 0
+	playing := vd.shown.playing
 	if playing && vd.loaded && now.Sub(vd.progressAt) >= vd.config.ProgressInterval {
 		vd.progressAt = now
 		vd.progress()
@@ -512,8 +533,7 @@ func (vd *video) tick(now time.Time) bool {
 // transfer copies the engine's current frame into the texture, made again
 // for a new size or devices.
 func (vd *video) transfer() bool {
-	var w, h uint32
-	vd.engine.call(meGetNativeVideoSize, uintptr(unsafe.Pointer(&w)), uintptr(unsafe.Pointer(&h)))
+	w, h := vd.engine.nativeSize()
 	if w == 0 || h == 0 {
 		return false
 	}
@@ -531,10 +551,17 @@ func (vd *video) transfer() bool {
 			return false
 		}
 	}
-	r := rect{0, 0, int32(w), int32(h)}
-	black := uint32(0xff000000) // MFARGB: blue, green, red, alpha
-	if failed(vd.engine.call(meTransferVideoFrame, vd.frame.texture.ptr(), 0, uintptr(unsafe.Pointer(&r)),
-		uintptr(unsafe.Pointer(&black)))) {
+	// The engine's thread holds the texture, as the call may outlive the wait.
+	texture := vd.frame.texture
+	texture.addRef()
+	hr := mediaEngineHung
+	vd.engine.do(func(o *comObject) {
+		r := rect{0, 0, int32(w), int32(h)}
+		black := uint32(0xff000000) // MFARGB: blue, green, red, alpha
+		hr = o.call(meTransferVideoFrame, texture.ptr(), 0, uintptr(unsafe.Pointer(&r)), uintptr(unsafe.Pointer(&black)))
+		texture.release()
+	})
+	if failed(hr) {
 		return false
 	}
 	vd.frame.filled = true
@@ -557,6 +584,26 @@ func (vd *video) emitFirstFrame() {
 	vd.report(driver.Event{Kind: driver.EventFirstFrame})
 }
 
+// sample takes the state the control bar draws from the engine.
+func (vd *video) sample() {
+	var paused, ended uintptr
+	var t, d float64
+	if !vd.engine.do(func(o *comObject) {
+		paused, ended = o.call(meIsPaused), o.call(meIsEnded)
+		t, d = o.getDouble(meGetCurrentTime), o.getDouble(meGetDuration)
+	}) {
+		vd.shown = videoShown{}
+		return
+	}
+	vd.shown = videoShown{playing: uint32(paused) == 0 && uint32(ended) == 0, time: finite(t), duration: finite(d)}
+}
+
+// redraw samples the engine and paints the window again.
+func (vd *video) redraw() {
+	vd.sample()
+	vd.w.redrawAll()
+}
+
 // times returns the position and duration in seconds, 0 when unknown.
 func (vd *video) times() (t, d float64) {
 	if vd.engine == nil {
@@ -568,7 +615,7 @@ func (vd *video) times() (t, d float64) {
 // playingNow reports whether the engine plays now.
 func (vd *video) playingNow() bool {
 	e := vd.engine
-	return e != nil && uint32(e.call(meIsPaused)) == 0 && uint32(e.call(meIsEnded)) == 0
+	return e != nil && !e.stuck && !e.isTrue(meIsPaused) && !e.isTrue(meIsEnded)
 }
 
 // barAt reports whether x, y in the view's points of a width by height
@@ -614,7 +661,7 @@ func (vd *video) press(x, y, width, height float32) {
 		}
 		vd.setFullscreen(false)
 	}
-	vd.w.redrawAll()
+	vd.redraw()
 }
 
 // togglePlay plays a paused or ended video and pauses a playing one.
@@ -625,7 +672,7 @@ func (vd *video) togglePlay() {
 			e.call(mePause)
 		} else {
 			vd.controlPause = false
-			if uint32(e.call(meIsEnded)) != 0 {
+			if e.isTrue(meIsEnded) {
 				vd.seekTo(0, true)
 			}
 			e.call(mePlay)
@@ -637,13 +684,13 @@ func (vd *video) togglePlay() {
 func (vd *video) drag(x, width float32) {
 	if vd.scrubbing {
 		vd.scrub(x, width)
-		vd.w.redrawAll()
+		vd.redraw()
 	}
 }
 
 func (vd *video) released() {
 	vd.scrubbing = false
-	vd.w.redrawAll()
+	vd.redraw()
 }
 
 // scrub seeks to the fraction of the duration x falls at on the track.
@@ -683,7 +730,7 @@ func (vd *video) setFullscreen(on bool) {
 		}
 	}
 	vd.w.refreshCursor()
-	vd.w.redrawAll()
+	vd.redraw()
 }
 
 // videoFit returns where a picture of natural size goes in a box of size,
@@ -734,7 +781,7 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 	pcx, pr := float32(videoplay.BarPad+videoplay.PlaySize/2), float32(videoplay.PlaySize/2)
 	disc := ellipse{pointF{pcx, rowMid}, pr, pr}
 	p.dc.call(rtFillEllipse, uintptr(unsafe.Pointer(&disc)), p.solid(driver.Color(0xffffff40)).ptr())
-	if vd.playingNow() {
+	if vd.shown.playing {
 		for _, dx := range []float32{-4.5, 1} {
 			p.fillRounded(rectF{pcx + dx, rowMid - 7, pcx + dx + 3.5, rowMid + 7}, 1, white)
 		}
@@ -744,7 +791,7 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 	}
 
 	// The time, beside the play button on the left as the browsers put it.
-	t, d := vd.times()
+	t, d := vd.shown.time, vd.shown.duration
 	if videoplay.ShowTime(w) {
 		if format := videoTimeFormat(); format != nil {
 			text := utf16.Encode([]rune(clock(t) + " / " + clock(d)))
@@ -958,11 +1005,8 @@ func deviceManager(g *gfx) (*comObject, error) {
 
 // newMediaEngine makes a media engine reporting to w for video id, source
 // serial.
-func newMediaEngine(w *window, id driver.NodeID, serial uint64) (*comObject, error) {
+func newMediaEngine(w *window, id driver.NodeID, serial uint64) (*mediaEngine, error) {
 	if err := mfStarted(); err != nil {
-		return nil, err
-	}
-	if err := initCOM(); err != nil {
 		return nil, err
 	}
 	g, err := devices()
@@ -990,7 +1034,7 @@ func newMediaEngine(w *window, id driver.NodeID, serial uint64) (*comObject, err
 	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineDXGIManager)), manager.ptr())
 	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
 	attributes.call(attributesSetUINT32, uintptr(unsafe.Pointer(&mfMediaEngineOutputFormat)), dxgiFormatBGRA)
-	return createMediaEngine(0, attributes)
+	return newMediaEngineOn(0, attributes, mediaCallWait)
 }
 
 func createMediaEngine(flags uintptr, attributes *comObject) (*comObject, error) {

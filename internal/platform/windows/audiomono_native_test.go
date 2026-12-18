@@ -235,14 +235,11 @@ func TestWindowsMediaEngineTakesTheMonoTransform(t *testing.T) {
 	}
 	defer attributes.release()
 	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
-	media, err := createMediaEngine(mfMediaAudioOnly, attributes)
+	media, err := newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
 	if err != nil {
 		t.Skip(err)
 	}
-	defer func() {
-		media.call(meShutdown)
-		media.release()
-	}()
+	defer media.close()
 	p := &winAudioPlayer{a: &windowAudio{mono: true}, media: media}
 	p.insertDownmix()
 	if p.downmix == nil {

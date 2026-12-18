@@ -3,7 +3,11 @@
 package windows
 
 import (
+	"bufio"
 	_ "embed"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -71,7 +75,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		default:
 		}
 		var ended bool
-		onMain(t, hwnd, func(*window) { ended = vd.engine != nil && uint32(vd.engine.call(meIsEnded)) != 0 })
+		onMain(t, hwnd, func(*window) { ended = vd.engine.isTrue(meIsEnded) })
 		return ended
 	}
 	event := func(want string) {
@@ -184,6 +188,55 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		default:
 		}
 		t.Fatalf("missing play callback")
+	}
+}
+
+// TestVideoSurvivesADroppedStream plays a video from a server that drops the connection mid-stream and then goes away, as a restarting server does: the window must keep answering (#4862).
+func TestVideoSurvivesADroppedStream(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	served := make(chan struct{}, 1)
+	go func() {
+		// The first request gets half the clip, then the connection and the listener die; later ones find nothing listening.
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+			fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: %d\r\nAccept-Ranges: bytes\r\n\r\n", len(videoControlsClip))
+			conn.Write(videoControlsClip[:len(videoControlsClip)/2])
+			signal(served)
+			time.Sleep(500 * time.Millisecond)
+		}
+		if tc, ok := conn.(*net.TCPConn); ok {
+			tc.SetLinger(0) // a reset, as a killed server's
+		}
+		conn.Close()
+		ln.Close()
+	}()
+	failures := make(chan struct{}, 1)
+	hwnd := startApp(t, "nsgo-video-dropped-4862", func(cx *core.Scope) core.Node {
+		return core.Video{Source: "http://" + ln.Addr().String() + "/clip.mp4", Muted: true, Controls: true,
+			Style: core.Style{Width: core.Pt(320), Height: core.Pt(240)}, OnError: func(error) { signal(failures) }}
+	}, 320, 240)
+	select {
+	case <-served:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the video did not ask for its source")
+	}
+	// The window answers throughout, while the engine fails and retries.
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		onMain(t, hwnd, func(w *window) { w.redrawAll() })
+		time.Sleep(100 * time.Millisecond)
+	}
+	select {
+	case <-failures:
+	default:
+		t.Log("the video reported no error")
 	}
 }
 
