@@ -85,7 +85,7 @@ A release names generated assets by their content. The browser therefore downloa
 
 | Files | `Cache-Control` |
 | --- | --- |
-| `index.html`, `nsgo.json`, `manifest.webmanifest`, and `nsgo-sw.js` when `web.offline` is on | `no-cache` |
+| `index.html`, `nsgo.json`, `manifest.webmanifest` and `nsgo-sw.js` | `no-cache` |
 | Fixed-path public files | `no-cache` |
 | Generated files with a content hash | `public, max-age=31536000, immutable` |
 

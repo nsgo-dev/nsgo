@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-ボタンは Apple プラットフォーム、Android、Windows、一部の Linux デスクトップで使えます。同じ選択肢をアプリ内にも用意してください。テストでは `app.PressNotification` と `app.ChooseNotificationAction` で操作します。
+ボタンは Apple プラットフォーム、Android、Windows、一部の Linux デスクトップと Chromium 系ブラウザ（返信欄なし）で使えます。同じ選択肢をアプリ内にも用意してください。テストでは `app.PressNotification` と `app.ChooseNotificationAction` で操作します。
 
 ## バッジ
 

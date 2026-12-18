@@ -2369,6 +2369,8 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if err := writeOfflineWorker(dir, append(precached, "index.html"), runtimeCached); err != nil {
 			return err
 		}
+	} else if err := writeNotificationWorker(dir); err != nil {
+		return err
 	}
 	if p.testBinary {
 		return nil

@@ -449,6 +449,7 @@ func (s *surface) environment() driver.Environment {
 		ScheduledNotifications: g.Get("Notification").Truthy(),
 		NotificationIcon:       g.Get("Notification").Truthy(),
 		NotificationImage:      notificationImageAvailable(g),
+		NotificationActions:    notificationActionsAvailable(g, s.worker.url),
 		// Browsers on touch screens open the camera for an input's capture.
 		Camera:   w.pointerCoarse.Get("matches").Bool(),
 		ScanCode: scanCodeAvailable(),

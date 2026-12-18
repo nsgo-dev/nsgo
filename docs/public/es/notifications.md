@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Los botones funcionan en plataformas Apple, Android, Windows y algunos escritorios Linux; ofrece las mismas opciones dentro de la app también. Las pruebas pulsan con `app.PressNotification` y `app.ChooseNotificationAction`.
+Los botones funcionan en plataformas Apple, Android, Windows, algunos escritorios Linux y los navegadores Chromium, sin campo de respuesta; ofrece las mismas opciones dentro de la app también. Las pruebas pulsan con `app.PressNotification` y `app.ChooseNotificationAction`.
 
 ## Distintivo
 

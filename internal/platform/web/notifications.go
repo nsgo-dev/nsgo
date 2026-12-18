@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// System notifications through the page's Notification API, and the badge of an installed web app's icon through navigator.setAppBadge. A page whose browser has no Notification, or shows them only from a service worker, as Chrome on Android, answers unavailable or fails to show. Scheduled notifications are kept in memory while the page runs, because browsers have no standard background schedule API.
+// System notifications through the page's Notification API, those with actions through the app's service worker (notifications_worker.go), and the badge of an installed web app's icon through navigator.setAppBadge. A page whose browser has no Notification, or shows them only from a service worker, as Chrome on Android, answers unavailable or fails to show. Scheduled notifications are kept in memory while the page runs, because browsers have no standard background schedule API.
 
 // shownNotifications are the notifications the page shows, by ID, which
 // one of the same ID and CloseNotification close.
@@ -114,6 +114,9 @@ func (s *surface) showWebNotification(n driver.Notification) bool {
 	if notificationImageAvailable(js.Global()) {
 		addPicture("image", n.Image)
 	}
+	if len(n.Actions) > 0 && s.worker.reg.Truthy() {
+		return s.showWorkerNotification(n, opts, objectURLs)
+	}
 	shown := func() (note js.Value, ok bool) {
 		// The constructor throws where only a service worker shows them.
 		defer func() { ok = recover() == nil }()
@@ -140,6 +143,7 @@ func (s *surface) showWebNotification(n driver.Notification) bool {
 }
 
 func (s *surface) closeWebNotifications(id string) {
+	s.closeWorkerNotifications(id)
 	if id == "" {
 		for id := range shownNotifications {
 			endNotification(id)
@@ -153,6 +157,7 @@ func (s *surface) closeNotifications() {
 	if s.notifications != nil {
 		s.notifications.Stop()
 	}
+	s.stopNotificationWorker()
 }
 
 func (s *surface) notify(it *driver.MountItem) {

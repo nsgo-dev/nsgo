@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Tombol berfungsi di platform Apple, Android, Windows, dan sebagian desktop Linux; tawarkan pilihan yang sama di dalam aplikasi juga. Tes menekan dengan `app.PressNotification` dan `app.ChooseNotificationAction`.
+Tombol berfungsi di platform Apple, Android, Windows, sebagian desktop Linux, dan peramban Chromium, tanpa kolom balasan; tawarkan pilihan yang sama di dalam aplikasi juga. Tes menekan dengan `app.PressNotification` dan `app.ChooseNotificationAction`.
 
 ## Badge
 

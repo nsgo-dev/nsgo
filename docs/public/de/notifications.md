@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Buttons funktionieren auf Apple-Plattformen, Android, Windows und einigen Linux-Desktops; biete dieselben Wahlmöglichkeiten auch in der App an. Tests drücken mit `app.PressNotification` und `app.ChooseNotificationAction`.
+Buttons funktionieren auf Apple-Plattformen, Android, Windows, einigen Linux-Desktops und Chromium-Browsern, dort ohne Antwortfeld; biete dieselben Wahlmöglichkeiten auch in der App an. Tests drücken mit `app.PressNotification` und `app.ChooseNotificationAction`.
 
 ## Badge
 

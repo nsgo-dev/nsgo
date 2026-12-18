@@ -118,6 +118,7 @@ type surface struct {
 	motion        motionService
 	location      locationService
 	notifications *webNotificationScheduler
+	worker        notificationWorker
 	doc           js.Value
 	host          js.Value
 
@@ -543,6 +544,9 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	host.Call("appendChild", s.parked)
 	s.listen()
 	s.whole = opts.Mount == ""
+	if opts.Mount == "" && opts.Host == "" && test == nil {
+		s.worker.url = js.Global().Get("URL").New(notificationWorkerName, doc.Get("baseURI")).Get("href").String()
+	}
 	s.simulate = opts.OS
 	s.listenHistory(&s.listeners, opts.Mount == "" && test == nil)
 	s.watchStart(opts.Mount == "")

@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-I pulsanti funzionano sulle piattaforme Apple, Android, Windows e alcuni desktop Linux; offri le stesse scelte anche dentro l'app. I test premono con `app.PressNotification` e `app.ChooseNotificationAction`.
+I pulsanti funzionano sulle piattaforme Apple, Android, Windows, alcuni desktop Linux e i browser Chromium, senza campo di risposta; offri le stesse scelte anche dentro l'app. I test premono con `app.PressNotification` e `app.ChooseNotificationAction`.
 
 ## Badge
 

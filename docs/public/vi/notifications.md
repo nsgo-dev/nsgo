@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Nút hoạt động trên nền tảng Apple, Android, Windows và một số desktop Linux; hãy cung cấp cùng lựa chọn ngay trong ứng dụng. Kiểm thử nhấn bằng `app.PressNotification` và `app.ChooseNotificationAction`.
+Nút hoạt động trên nền tảng Apple, Android, Windows, một số desktop Linux và trình duyệt Chromium (không có ô trả lời); hãy cung cấp cùng lựa chọn ngay trong ứng dụng. Kiểm thử nhấn bằng `app.PressNotification` và `app.ChooseNotificationAction`.
 
 ## Huy hiệu
 

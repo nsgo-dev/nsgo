@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Кнопки работают на платформах Apple, Android, Windows и некоторых окружениях Linux; предлагайте те же варианты и внутри приложения. Тесты нажимают через `app.PressNotification` и `app.ChooseNotificationAction`.
+Кнопки работают на платформах Apple, Android, Windows, некоторых окружениях Linux и в браузерах Chromium, без поля ответа; предлагайте те же варианты и внутри приложения. Тесты нажимают через `app.PressNotification` и `app.ChooseNotificationAction`.
 
 ## Бейдж
 

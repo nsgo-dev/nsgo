@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "執行 `make test`�
 }}, nil)
 ```
 
-按鈕支援 Apple 平台、Android、Windows 和部分 Linux 桌面；請在應用程式內也提供同樣的選擇。測試用 `app.PressNotification` 和 `app.ChooseNotificationAction` 操作。
+按鈕支援 Apple 平台、Android、Windows、部分 Linux 桌面和 Chromium 系瀏覽器（沒有回覆欄）；請在應用程式內也提供同樣的選擇。測試用 `app.PressNotification` 和 `app.ChooseNotificationAction` 操作。
 
 ## 角標
 

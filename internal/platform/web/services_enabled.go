@@ -151,9 +151,12 @@ func (*surface) EnableCamera() {
 }
 
 // EnableNotifications implements driver.NotificationEnabler.
-func (*surface) EnableNotifications() {
+func (s *surface) EnableNotifications() {
 	webNotifications.Enable((*surface).notify)
 	webNotificationsClose.Enable((*surface).closeNotifications)
+	if s != nil {
+		s.startNotificationWorker()
+	}
 }
 
 // EnableCapture implements driver.CaptureEnabler.

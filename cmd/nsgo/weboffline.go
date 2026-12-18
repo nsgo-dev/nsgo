@@ -19,6 +19,19 @@ const offlineWorkerName = "nsgo-sw.js"
 //go:embed web/offline.js
 var offlineWorker []byte
 
+// notificationWorker is the part of nsgo-sw.js that shows notifications with
+// buttons and hears their clicks, in every build, offline or not.
+//
+//go:embed web/notifications.js
+var notificationWorker []byte
+
+// writeNotificationWorker writes nsgo-sw.js for a build that is not offline:
+// only its notifications, which the app registers as it first needs them.
+func writeNotificationWorker(dir string) error {
+	source := append([]byte("// Written by nsgo.\n"), notificationWorker...)
+	return os.WriteFile(filepath.Join(dir, offlineWorkerName), source, 0o644)
+}
+
 type offlineFile struct {
 	URL       string `json:"url"`
 	Integrity string `json:"integrity"`
@@ -67,8 +80,11 @@ func writeOfflineWorker(dir string, precacheNames, runtimeNames []string) error 
 	hash.Write([]byte{'\n'})
 	hash.Write(runtimeData)
 	hash.Write(offlineWorker)
+	hash.Write(notificationWorker)
 	source := fmt.Appendf(nil, "// Written by nsgo.\nconst version = %q;\nconst files = %s;\nconst runtime = %s;\n", hex.EncodeToString(hash.Sum(nil)), filesData, runtimeData)
 	source = append(source, offlineWorker...)
+	source = append(source, '\n')
+	source = append(source, notificationWorker...)
 	return os.WriteFile(filepath.Join(dir, offlineWorkerName), source, 0o644)
 }
 

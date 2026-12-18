@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-Düğmeler Apple platformlarında, Android'de, Windows'ta ve bazı Linux masaüstlerinde çalışır; aynı seçimleri uygulamanın içinde de sunun. Testler `app.PressNotification` ve `app.ChooseNotificationAction` ile basar.
+Düğmeler Apple platformlarında, Android'de, Windows'ta, bazı Linux masaüstlerinde ve yanıt alanı olmadan Chromium tarayıcılarında çalışır; aynı seçimleri uygulamanın içinde de sunun. Testler `app.PressNotification` ve `app.ChooseNotificationAction` ile basar.
 
 ## Rozet
 

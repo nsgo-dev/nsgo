@@ -87,7 +87,7 @@ cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", 
 }}, nil)
 ```
 
-버튼은 Apple 플랫폼, Android, Windows, 일부 Linux 데스크톱에서 동작합니다. 같은 선택을 앱 안에도 두세요. 테스트는 `app.PressNotification`과 `app.ChooseNotificationAction`으로 조작합니다.
+버튼은 Apple 플랫폼, Android, Windows, 일부 Linux 데스크톱과 Chromium 브라우저(답장 입력란 없음)에서 동작합니다. 같은 선택을 앱 안에도 두세요. 테스트는 `app.PressNotification`과 `app.ChooseNotificationAction`으로 조작합니다.
 
 ## 배지
 
