@@ -190,19 +190,17 @@ final class Look {
      * scale, then rotate, then translate around the center, as core's do,
      * and touches follow them. Only properties that changed since the last
      * apply on bg are written, so transform-only frames avoid invalidating
-     * the background drawable or resetting RenderEffects.
+     * the background drawable or resetting RenderEffects. fading tells
+     * whether the view's opacity is moving, such as in a transition.
      */
-    void apply(View view, Box bg) {
-        if (!bg.sameLook(this)) {
-            bg.decorate(this);
-            // A view fading with an overlapping render is drawn through a
-            // layer of its bounds, which cuts off the shadows and outline it
-            // draws outside them: fade each of its draws instead.
-            boolean flat = bg.drawsOutside();
-            if (flat != bg.flattened) {
-                bg.flattened = flat;
-                view.forceHasOverlappingRendering(!flat && view.hasOverlappingRendering());
-            }
+    void apply(View view, Box bg, boolean fading) {
+        if (!bg.sameLook(this)) bg.decorate(this);
+        // A view below full opacity with an overlapping render is drawn through a layer of its bounds, which cuts off the shadows and outline it draws outside them. While its opacity moves, fade each of its draws instead; at a steady opacity keep the layer, which fades the view and its children as one, as other platforms do.
+        boolean flat = fading && bg.drawsOutside();
+        if (flat != bg.flattened) {
+            bg.flattened = flat;
+            view.forceHasOverlappingRendering(!flat && view.hasOverlappingRendering());
+            view.invalidate();
         }
         Look prev = bg.applied();
         boolean away = backfaceHidden && Math.cos(Math.toRadians(rotationX)) * Math.cos(Math.toRadians(rotationY)) < 0;
@@ -397,7 +395,7 @@ final class Look {
         return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
-    private static boolean has(int mask, int property) {
+    static boolean has(int mask, int property) {
         return mask == 0 || (mask & property) != 0;
     }
 

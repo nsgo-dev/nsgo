@@ -101,7 +101,7 @@ final class Box extends GradientDrawable {
                 && (box.look.background >>> 24) == 0xff && !box.look.rounded();
     }
 
-    /** Whether Look.apply has the view fade each draw rather than through a layer, for its outer shadows or outline. */
+    /** Whether Look.apply has the view fade each draw rather than through a layer, for its outer shadows or outline while its opacity moves. */
     boolean flattened;
 
     /** Whether the box itself draws outside the view's bounds: an outer shadow or an outline. */

@@ -239,32 +239,39 @@ public final class BoxCheck {
         check(draws.get(1).color == 0xff7f7fff, "animated border rim color: " + Integer.toHexString(draws.get(1).color));
     }
 
-    /** A view that draws shadows outside its bounds fades each draw, as a layer of its bounds would cut them off. */
+    /** A view that draws outside its bounds fades each draw while its opacity moves, as a layer of its bounds would cut that off, and through the layer at a steady opacity. */
     private static void checkFadeKeepsOuterShadows() {
         View v = new View();
         Box box = new Box();
         v.background = box;
         Look plain = new Look();
         plain.background = 0xffffffff;
-        plain.apply(v, box);
-        check(v.forcedOverlapping == null, "a view without outer shadows keeps its overlapping rendering");
+        plain.opacity = 0.5f;
+        plain.apply(v, box, true);
+        check(v.forcedOverlapping == null, "a fading view without outer shadows keeps its overlapping rendering");
         Look shadowed = plain.copy();
         Look.Shadow sh = new Look.Shadow();
         sh.color = 0x40000000;
         sh.blur = 6f;
         shadowed.shadows = new Look.Shadow[] {sh};
-        shadowed.opacity = 0.5f;
-        shadowed.apply(v, box);
+        shadowed.apply(v, box, false);
+        check(v.forcedOverlapping == null, "a view with outer shadows at a steady opacity keeps its overlapping rendering");
+        shadowed.apply(v, box, true);
         check(Boolean.FALSE.equals(v.forcedOverlapping), "a fading view with outer shadows must not render through a layer");
-        plain.apply(v, box);
+        check(v.invalidations == 1, "changing the overlapping rendering must redraw the view, got " + v.invalidations);
+        shadowed.apply(v, box, true);
+        check(v.invalidations == 1, "a fade's later frames must not redraw the view, got " + v.invalidations);
+        shadowed.apply(v, box, false);
+        check(v.getHasOverlappingRendering(), "a settled fade restores the view's overlapping rendering");
+        shadowed.apply(v, box, true);
+        plain.apply(v, box, true);
         check(v.getHasOverlappingRendering(), "dropping the outer shadows restores the view's overlapping rendering");
         Look outlined = plain.copy();
         outlined.outline = new Look.Outline();
         outlined.outline.width = 2f;
         outlined.outline.offset = 2f;
         outlined.outline.color = 0xff0000ff;
-        outlined.opacity = 0.5f;
-        outlined.apply(v, box);
+        outlined.apply(v, box, true);
         check(Boolean.FALSE.equals(v.forcedOverlapping), "a fading view with an outline must not render through a layer");
     }
 

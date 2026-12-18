@@ -42,4 +42,6 @@ public class View {
     public boolean hasOverlappingRendering() { return true; }
     public boolean getHasOverlappingRendering() { return forcedOverlapping != null ? forcedOverlapping : hasOverlappingRendering(); }
     public void forceHasOverlappingRendering(boolean overlapping) { forcedOverlapping = overlapping; }
+    public int invalidations;
+    public void invalidate() { invalidations++; }
 }

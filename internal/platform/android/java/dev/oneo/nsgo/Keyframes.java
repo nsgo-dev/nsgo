@@ -42,6 +42,14 @@ final class Keyframes {
         return false;
     }
 
+    /** Whether the steps move the opacity. */
+    boolean fades() {
+        for (float[] step : steps) {
+            if (step[1] != steps[0][1]) return true;
+        }
+        return false;
+    }
+
     /** The look l shows at fraction x of a cycle on a view width by height pixels, over its own. */
     Look apply(Look l, float x, int width, int height) {
         for (int i = 1; i < steps.length; i++) {

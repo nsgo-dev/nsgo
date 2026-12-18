@@ -159,7 +159,7 @@ public final class BoxPerfCheck {
         vals.translateY = 10f;
 
         base.animatedInto(scratch, vals, 2f);
-        scratch.apply(view, box);
+        scratch.apply(view, box, false);
         check(box.invalidateCount == 1, "first apply must decorate once, got " + box.invalidateCount);
         check(view.translationY == 20f, "first translateY = " + view.translationY);
         int firstEffects = view.renderEffectCalls;
@@ -169,7 +169,7 @@ public final class BoxPerfCheck {
         for (int i = 1; i <= 200; i++) {
             vals.translateY = 10f + i * 4f;
             base.animatedInto(scratch, vals, 2f);
-            scratch.apply(view, box);
+            scratch.apply(view, box, false);
         }
         check(box.invalidateCount == 1, "transform-only scroll invalidated Box " + box.invalidateCount + " times");
         check(view.renderEffectCalls == firstEffects, "transform-only scroll re-ran RenderEffect");
@@ -181,7 +181,7 @@ public final class BoxPerfCheck {
         vals.set |= 1 << Animator.PROP_BACKGROUND;
         vals.background = 0x112233ff;
         base.animatedInto(scratch, vals, 2f);
-        scratch.apply(view, box);
+        scratch.apply(view, box, false);
         check(box.invalidateCount == 2, "background change must re-decorate, got " + box.invalidateCount);
     }
 
