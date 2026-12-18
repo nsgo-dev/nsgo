@@ -620,6 +620,12 @@ public final class InputFieldCheck {
             if (f.field.systemMenus != 2) throw new AssertionError("system menus with the app's = " + f.field.systemMenus);
             int edits = Protocol.EDIT_CUT | Protocol.EDIT_COPY | Protocol.EDIT_UNDO | Protocol.EDIT_REDO | Protocol.EDIT_SELECT_ALL;
             expect("app-menu", f.events, "menu:" + edits, "menu:" + edits, "menu:" + edits);
+            // A long click's menu stays the system's, so TextView goes on to select the word.
+            f.events.clear();
+            f.field.performLongClick();
+            f.field.performLongClick(1, 2);
+            if (f.field.systemMenus != 4) throw new AssertionError("system menus of long clicks = " + f.field.systemMenus);
+            expect("long-click", f.events);
             f.field.editCommand(Protocol.EDIT_SELECT_ALL);
             if (f.field.getSelectionStart() != 0 || f.field.getSelectionEnd() != 11) {
                 throw new AssertionError("Select all selected " + f.field.getSelectionStart() + ".." + f.field.getSelectionEnd());

@@ -34,6 +34,8 @@ public class View {
     public ActionMode startActionMode(ActionMode.Callback callback, int type) { systemMenus++; return null; }
     public boolean showContextMenu(float x, float y) { systemMenus++; return true; }
     public boolean showContextMenu() { systemMenus++; return true; }
+    public boolean performLongClick() { return showContextMenu(); }
+    public boolean performLongClick(float x, float y) { return showContextMenu(x, y); }
     protected void onDetachedFromWindow() {}
     public Resources getResources() { return resources; }
     public void setBackground(Drawable bg) {}

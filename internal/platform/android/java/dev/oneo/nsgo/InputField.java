@@ -383,10 +383,37 @@ final class InputField extends EditText {
         return super.startActionMode(callback, type);
     }
 
+    /**
+     * A long click asks for a context menu before TextView selects the word
+     * under it, which it skips when one shows: the app's menu waits for the
+     * selection's toolbar (startActionMode).
+     */
+    private boolean longClicking;
+
+    @Override
+    public boolean performLongClick() {
+        longClicking = true;
+        try {
+            return super.performLongClick();
+        } finally {
+            longClicking = false;
+        }
+    }
+
+    @Override
+    public boolean performLongClick(float x, float y) {
+        longClicking = true;
+        try {
+            return super.performLongClick(x, y);
+        } finally {
+            longClicking = false;
+        }
+    }
+
     /** A mouse's secondary click, at (x, y) in the field's pixels. */
     @Override
     public boolean showContextMenu(float x, float y) {
-        if (appMenu()) {
+        if (appMenu() && !longClicking) {
             reportMenu(x, y);
             return true;
         }
@@ -396,7 +423,7 @@ final class InputField extends EditText {
     /** The menu key, or a context menu asked for without a point. */
     @Override
     public boolean showContextMenu() {
-        if (appMenu()) {
+        if (appMenu() && !longClicking) {
             reportMenu(Float.NaN, Float.NaN);
             return true;
         }
