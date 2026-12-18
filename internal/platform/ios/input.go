@@ -58,7 +58,7 @@ var classField, classTextView objc.Class
 
 // inputMethods are the delegate methods of an input's view.
 func inputMethods() []objc.MethodDef {
-	return []objc.MethodDef{
+	return append([]objc.MethodDef{
 		{Cmd: sel("layoutSubviews"), Fn: inputLayout},
 		{Cmd: selChanged, Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputAt(self).changed() }},
 		{Cmd: sel("textFieldShouldReturn:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) bool {
@@ -79,7 +79,7 @@ func inputMethods() []objc.MethodDef {
 		{Cmd: sel("textField:shouldChangeCharactersInRange:replacementString:"), Fn: inputShouldChange},
 		{Cmd: sel("textView:shouldChangeTextInRange:replacementText:"), Fn: inputShouldChange},
 		{Cmd: sel("scrollViewDidScroll:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputAt(self).didScroll() }},
-	}
+	}, editMenuMethods()...)
 }
 
 // registerInput registers the editor classes.

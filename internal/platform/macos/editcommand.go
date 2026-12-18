@@ -93,11 +93,11 @@ func (in *input) edits() driver.EditAction {
 }
 
 var (
-	selUndoManager = sel("undoManager")
-	selCanUndo     = sel("canUndo")
-	selCanRedo     = sel("canRedo")
-	selPasteboardTypes       = sel("types")
-	editSelectors   = map[driver.EditAction]objc.SEL{driver.EditCut: sel("cut:"), driver.EditCopy: sel("copy:"),
+	selUndoManager     = sel("undoManager")
+	selCanUndo         = sel("canUndo")
+	selCanRedo         = sel("canRedo")
+	selPasteboardTypes = sel("types")
+	editSelectors      = map[driver.EditAction]objc.SEL{driver.EditCut: sel("cut:"), driver.EditCopy: sel("copy:"),
 		driver.EditPaste: sel("paste:"), driver.EditSelectAll: sel("selectAll:")}
 )
 
