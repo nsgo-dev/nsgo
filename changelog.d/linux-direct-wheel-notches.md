@@ -1,6 +1,6 @@
 ### Added
 
-- Add `View.WheelNotchesOnly` so `OnWheel` takes mouse wheel notches and leaves touchpad scrolls native. (#4945)
+- Add `core.View.WheelNotchesOnly` so `OnWheel` takes mouse wheel notches and leaves touchpad scrolls native. (#4945)
 
 ### Fixed
 

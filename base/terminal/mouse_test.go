@@ -260,25 +260,28 @@ func TestTerminalNativeMouseAndTouchpad(t *testing.T) {
 	app.Screenshot("terminal-mouse/native")
 }
 
-// TestScrollbackWheelStepsLinesByMultiplier turns a mouse wheel over the main
-// screen's scrollback: each notch moves it Ghostty's three lines, or as many
-// as MouseScrollMultiplier.Discrete says, on macOS's line and Linux's notch,
-// while a touchpad's scrolls stay with the native scroll layer.
+// TestScrollbackWheelStepsLinesByMultiplier turns a mouse wheel over the main screen's scrollback: each notch moves it Ghostty's three lines, or as many as MouseScrollMultiplier.Discrete says, on macOS's line and the notch of Linux, Windows, Android and browsers, a web build running as another OS included, while a touchpad's scrolls stay with the native scroll layer.
 func TestScrollbackWheelStepsLinesByMultiplier(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("models discrete wheel notches")
 	}
 	for _, tc := range []struct {
-		name     string
-		os       core.OS
-		notch    core.Points
-		discrete float64
-		want     int
+		name      string
+		os        core.OS
+		simulated bool
+		notch     core.Points
+		discrete  float64
+		want      int
 	}{
-		{"macOS default", core.OSMacOS, 40, 0, 3},
-		{"macOS one", core.OSMacOS, 40, 1, 1},
-		{"Linux default", core.OSLinux, 99, 0, 3},
-		{"Linux five", core.OSLinux, 99, 5, 5},
+		{"macOS default", core.OSMacOS, false, 40, 0, 3},
+		{"macOS one", core.OSMacOS, false, 40, 1, 1},
+		{"Linux default", core.OSLinux, false, 99, 0, 3},
+		{"Linux five", core.OSLinux, false, 99, 5, 5},
+		{"Windows default", core.OSWindows, false, 99, 0, 3},
+		{"Android default", core.OSAndroid, false, 99, 0, 3},
+		{"web default", core.OSWeb, false, 100, 0, 3},
+		{"web two", core.OSWeb, false, 100, 2, 2},
+		{"web as macOS", core.OSMacOS, true, 100, 0, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			term, err := New(Options{Conn: newRecordingConn()})
@@ -293,7 +296,7 @@ func TestScrollbackWheelStepsLinesByMultiplier(t *testing.T) {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				return View{Terminal: term, Ref: ref, TestID: "terminal", MouseScrollMultiplier: MouseScrollMultiplier{Discrete: tc.discrete},
 					Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
-			}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: tc.os, Idiom: core.IdiomDesktop}))
+			}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: tc.os, Simulated: tc.simulated, Idiom: core.IdiomDesktop}))
 			term.Feed([]byte(strings.Repeat("line\r\n", 200)))
 			app.WaitUntil(5*time.Second, func() bool { return ref.v != nil && ref.v.rows > 0 && ref.v.content.GetUntracked() > 400 })
 			app.Settle()

@@ -58,9 +58,14 @@ func runWheelScrollJava(t *testing.T, writeOps func(w *writer) int) []javaWheelE
 }
 
 func writeWheelScrollOp(w *writer, nodeID uint32, touchpad bool, h, v, x, y, pageX, pageY float32, mods byte, timeMs uint64) {
+	writeWheelScrollOpOver(w, nodeID, touchpad, false, h, v, x, y, pageX, pageY, mods, timeMs)
+}
+
+// writeWheelScrollOpOver writes a scroll over a node whose OnWheel may take only a wheel's notches (View.WheelNotchesOnly).
+func writeWheelScrollOpOver(w *writer, nodeID uint32, touchpad, notchesOnly bool, h, v, x, y, pageX, pageY float32, mods byte, timeMs uint64) {
 	w.byte(1) // OP_SCROLL
 	w.u32(nodeID)
-	w.flags(touchpad)
+	w.flags(touchpad, notchesOnly)
 	w.floats(h, v, x, y, pageX, pageY)
 	w.byte(mods)
 	w.u64(timeMs)
@@ -150,6 +155,50 @@ func TestWheelScrollJavaMouseAndTouchpadMomentum(t *testing.T) {
 	// 4. Cancelled node emitted only Began + Changed, no Ended.
 	if events[9].nodeID != 11 || events[9].phase != driver.GestureBegan || events[10].phase != driver.GestureChanged {
 		t.Errorf("cancelled touchpad events = %+v, %+v", events[9], events[10])
+	}
+}
+
+// TestWheelScrollJavaNotchesOnlyLeavesTouchpads checks that a node whose OnWheel takes only a wheel's notches gets a mouse wheel's notches but none of a touchpad's scrolls, which go on to the scroll views around it, as driver.TakesWheel decides on the other targets.
+func TestWheelScrollJavaNotchesOnlyLeavesTouchpads(t *testing.T) {
+	events := runWheelScrollJava(t, func(w *writer) int {
+		writeWheelScrollOpOver(w, 5, true, true, 0, 12, 10, 10, 10, 10, 0, 1000)
+		writeWheelScrollOpOver(w, 5, true, true, 0, 12, 10, 10, 10, 10, 0, 1016)
+		writeWheelEndOp(w)
+		writeWheelScrollOpOver(w, 5, false, true, 0, -1, 10, 10, 10, 10, 0, 2000)
+		return 4
+	})
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want only the notch's: %+v", len(events), events)
+	}
+	if e := events[0]; e.nodeID != 5 || e.phase != driver.GestureChanged || e.touchpad || e.dy != -99 {
+		t.Errorf("notch event = %+v, want node 5 GestureChanged touchpad=false dy=-99", e)
+	}
+}
+
+// TestViewPropsCarryWheelNotchesOnly checks that WheelNotchesOnly sets bit 2 of the byte NsgoView.props reads Invalid and LabelPress from, and nothing else.
+func TestViewPropsCarryWheelNotchesOnly(t *testing.T) {
+	var off, on writer
+	writeViewProps(&off, &driver.ViewProps{TestID: "screen"})
+	writeViewProps(&on, &driver.ViewProps{TestID: "screen", WheelNotchesOnly: true})
+	if len(off.buf) != len(on.buf) {
+		t.Fatalf("WheelNotchesOnly changed the props' length from %d to %d", len(off.buf), len(on.buf))
+	}
+	diff := -1
+	for i := range off.buf {
+		if off.buf[i] != on.buf[i] {
+			if diff >= 0 {
+				t.Fatalf("WheelNotchesOnly changed bytes %d and %d", diff, i)
+			}
+			diff = i
+		}
+	}
+	if diff < 0 || on.buf[diff]^off.buf[diff] != 1<<2 {
+		t.Fatalf("WheelNotchesOnly changed byte %d by %#x, want bit 2", diff, on.buf[max(diff, 0)]^off.buf[max(diff, 0)])
+	}
+	var invalid writer
+	writeViewProps(&invalid, &driver.ViewProps{TestID: "screen", Invalid: true})
+	if invalid.buf[diff]^off.buf[diff] != 1 {
+		t.Fatalf("WheelNotchesOnly's byte %d is not Invalid's", diff)
 	}
 }
 

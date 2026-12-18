@@ -46,15 +46,18 @@ final class WheelScroll {
         return activeNode;
     }
 
-    /** Processes one ACTION_SCROLL event over nodeId at timeMs. */
-    void scroll(int nodeId, boolean touchpad, float hscroll, float vscroll,
+    /**
+     * Processes one ACTION_SCROLL event over nodeId at timeMs and reports whether the node took it. A node whose OnWheel takes only a wheel's notches (View.WheelNotchesOnly) leaves a touchpad's scrolls to the scroll views around it, as driver.TakesWheel does on the other targets.
+     */
+    boolean scroll(int nodeId, boolean touchpad, boolean notchesOnly, float hscroll, float vscroll,
             float x, float y, float pageX, float pageY, int mods, long timeMs) {
+        if (touchpad && notchesOnly) return false;
         if (!touchpad) {
             if (activeNode != 0) end(false);
             // Positive axes show what is above or right, as a wheel turned away or tilted right does.
             float dx = -hscroll * NOTCH, dy = vscroll * NOTCH;
             sink.emit(nodeId, Protocol.GESTURE_CHANGED, x, y, pageX, pageY, dx, dy, 0, 0, false, mods);
-            return;
+            return true;
         }
         float dx = -hscroll, dy = vscroll;
         if (activeNode != 0 && activeNode != nodeId) {
@@ -78,6 +81,7 @@ final class WheelScroll {
         lastMods = mods;
         sink.emit(nodeId, began ? Protocol.GESTURE_BEGAN : Protocol.GESTURE_CHANGED,
                 x, y, pageX, pageY, dx, dy, 0, 0, true, mods);
+        return true;
     }
 
     /** Ends an active touchpad gesture after the idle timeout, reporting its release velocity. */

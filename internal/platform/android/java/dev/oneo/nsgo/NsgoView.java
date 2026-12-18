@@ -8362,8 +8362,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // generic motions.
         view.setOnGenericMotionListener(n.has(Protocol.EVENT_CONTEXT_MENU) || n.has(Protocol.EVENT_WHEEL) ? (v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_SCROLL && n.has(Protocol.EVENT_WHEEL)) {
-                wheel(n, e);
-                return true;
+                // One the node leaves goes on to the scroll views around it.
+                return wheel(n, e);
             }
             // A field reports its own, with its edit actions (InputField.showContextMenu).
             if (!n.has(Protocol.EVENT_CONTEXT_MENU) || n.field != null || e.getActionMasked() != MotionEvent.ACTION_BUTTON_PRESS
@@ -8428,6 +8428,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int labelFlags = in.readUnsignedByte();
         n.invalid = Protocol.flag(labelFlags, 0);
         n.labelPress = Protocol.flag(labelFlags, 1);
+        n.wheelNotchesOnly = Protocol.flag(labelFlags, 2);
         n.labelFor = in.readInt();
         n.labelledBy = new int[in.readInt()];
         for (int i = 0; i < n.labelledBy.length; i++) n.labelledBy[i] = in.readInt();
@@ -9710,20 +9711,24 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * a notch moves the content about 100 points, three lines of 33, as
      * browsers scroll; a touchpad's scroll moves it by its axes' points and
      * ends with its release velocity after fingers lift so views glide on.
+     * Reports whether n took it.
      */
-    private void wheel(Node n, MotionEvent e) {
+    private boolean wheel(Node n, MotionEvent e) {
         boolean touchpad = e.isFromSource(InputDevice.SOURCE_TOUCHPAD);
         int[] root = new int[2];
         getLocationOnScreen(root);
         float pageX = (e.getRawX() - root[0]) / density, pageY = (e.getRawY() - root[1]) / density;
-        wheelScroll.scroll(n.id, touchpad,
+        if (!wheelScroll.scroll(n.id, touchpad, n.wheelNotchesOnly,
                 e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL),
                 e.getX() / density, e.getY() / density, pageX, pageY,
-                modifiers(e.getMetaState()), e.getEventTime());
+                modifiers(e.getMetaState()), e.getEventTime())) {
+            return false;
+        }
         ui.removeCallbacks(wheelEnd);
         if (touchpad) {
             ui.postDelayed(wheelEnd, WheelScroll.IDLE_MS);
         }
+        return true;
     }
 
     private void emitWheel(int nodeId, int phase, float x, float y, float pageX, float pageY,
@@ -10012,6 +10017,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int role, level;
         boolean disabled, selected, checked, mixed, focusable, noFocus, pressed, busy;
         boolean invalid, labelPress;
+        /** OnWheel takes only a wheel's notches (View.WheelNotchesOnly). */
+        boolean wheelNotchesOnly;
         int labelFor;
         int activeDescendant;
         int scrollTarget;

@@ -304,7 +304,13 @@ func (v *view) wheel(e core.WheelEvent) {
 	xUnit, yUnit := float64(v.cellW), float64(v.cellH)
 	mult := mouseMultiplier(v.p.MouseScrollMultiplier.Precision, 1)
 	if !e.Touchpad {
-		unit := wheelNotch(v.cx.Env().OS())
+		env := v.cx.Env()
+		os := env.OS()
+		if env.Simulated() {
+			// A web build running as another OS, or a mini program, scrolls as its browser does.
+			os = core.OSWeb
+		}
+		unit := wheelNotch(os)
 		xUnit, yUnit, mult = unit, unit, mouseMultiplier(v.p.MouseScrollMultiplier.Discrete, 3)
 	}
 	// Delta moves the content, so a positive one scrolls up or left: the steps count the other way, down and right.
@@ -358,14 +364,15 @@ func (v *view) wheel(e core.WheelEvent) {
 	t.redraw()
 }
 
-// wheelNotch is how far a mouse wheel's notch moves content on os: a line
-// of AppKit's 40 points on macOS, which Ghostty's multiplier counts, and a
-// notch of three 33-point lines elsewhere, where Ghostty counts notches.
+// wheelNotch is how far a mouse wheel's notch moves content on os: a line of UIKit's and AppKit's 40 points on Apple's systems, which Ghostty's multiplier counts, and elsewhere a notch, which Ghostty counts: browsers' 100 points, and three 33-point lines on Windows, Linux and Android.
 func wheelNotch(os core.OS) float64 {
-	if os == core.OSWindows || os == core.OSLinux {
-		return 99
+	switch os {
+	case core.OSMacOS, core.OSIOS:
+		return 40
+	case core.OSWeb:
+		return 100
 	}
-	return 40
+	return 99
 }
 
 func wheelSteps(pending *float64, delta float64) int {
