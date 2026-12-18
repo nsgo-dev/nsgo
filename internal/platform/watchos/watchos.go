@@ -58,6 +58,8 @@ type view struct {
 	field     *field.State
 	value     string
 	shown     *apple.Layout
+	// symbol is set on a driver.SymbolComponent's view.
+	symbol bool
 }
 
 func viewOf(n *watchNode) *view {
@@ -612,6 +614,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.animator.BindCanvas(v.id, it.Drawing.Slots)
 			s.touched(v)
 			s.redraw[v.watchNode] = true
+		case driver.ItemNative:
+			s.configureNative(v, it.Native())
+		case driver.ItemNativeCommand:
+			s.nativeCommand(v, it.Value, it.Data())
 		case driver.ItemImage:
 			v.image.Configure(it.Image())
 			s.touched(v)
@@ -693,8 +699,9 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	case driver.KindInput:
 		v.field = &field.State{ID: id, Dispatch: func(e driver.Event) { s.engine.Dispatch(e) }}
 	case driver.KindWeb, driver.KindVideo, driver.KindNative, driver.KindShader:
-		// watchOS has no web views, players the app places, components or
-		// Metal: they show as empty boxes.
+		// watchOS has no web views, players the app places, components
+		// but SF Symbols (configureNative) or Metal: they show as empty
+		// boxes.
 	}
 	return v
 }

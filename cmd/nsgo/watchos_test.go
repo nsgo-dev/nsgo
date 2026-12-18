@@ -528,6 +528,35 @@ do {
 	store.presentNextAlert()
 	check(store.alert?.id == 42, "alert 42 should present after dismissing 40 and 41, got \(String(describing: store.alert?.id))")
 }
+
+// 9. opSymbol sets a node's symbol with its colors and natural size,
+//    opPlaySymbol counts a one-shot effect's plays, and a corrupt color
+//    count fails cleanly without desyncing what follows.
+do {
+	let store = Store()
+	var w = Writer()
+	w.op(.create, 3); w.u8(10) // driver.KindNative
+	w.op(.symbol, 3); w.str("heart.fill"); w.u8(2); w.u32(2); w.u32(0xff0000ff); w.u32(0x00ff0080)
+	w.f64(17); w.u32(700); w.u8(2); w.u8(1); w.f64(0.5); w.u8(1); w.f64(21); w.f64(18.5)
+	w.op(.playSymbol, 3); w.u8(5)
+	w.op(.playSymbol, 3); w.u8(5)
+	w.op(.playSymbol, 3); w.u8(200) // no such effect
+	w.op(.symbol, 999); w.str("star"); w.u8(0); w.u32(0); w.f64(10); w.u32(400); w.u8(0); w.u8(0); w.f64(0); w.u8(0); w.f64(0); w.f64(0)
+	w.op(.crown); w.u8(2)
+	apply(store, w.buf)
+
+	guard let n = store.nodes[3], let sym = n.symbol else { fail("node 3 has no symbol") }
+	check(sym.name == "heart.fill" && sym.mode == 2 && sym.colors == [0xff0000ff, 0x00ff0080], "symbol = \(sym)")
+	check(sym.size == 17 && sym.weight == 700 && sym.fontWeight == .bold && sym.imageScale == .large, "symbol size = \(sym)")
+	check(sym.variable && sym.value == 0.5 && sym.effect == 1 && sym.natural == CGSize(width: 21, height: 18.5), "symbol rest = \(sym)")
+	check(n.symbolPlays[5] == 2 && n.symbolPlays.reduce(0, +) == 2, "plays = \(n.symbolPlays)")
+	check(store.crownMode == 2, "trailing crownMode after opSymbol = \(store.crownMode)")
+
+	var bad = Writer()
+	bad.op(.symbol, 3); bad.str("x"); bad.u8(0); bad.u32(UInt32.max)
+	apply(store, bad.buf)
+	check(store.nodes[3]?.symbol?.name == "heart.fill", "corrupt opSymbol color count must not mutate")
+}
 `
 
 	dir := t.TempDir()

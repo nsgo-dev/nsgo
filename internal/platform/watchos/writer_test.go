@@ -3,6 +3,7 @@ package watchos
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -136,5 +137,87 @@ func TestWatchAlertWireFormatAndLargeActionCount(t *testing.T) {
 				t.Fatalf("consumed %d bytes of %d", at, len(w.buf))
 			}
 		})
+	}
+}
+
+func readTestF64(t *testing.T, buf []byte, at *int) float64 {
+	t.Helper()
+	if *at+8 > len(buf) {
+		t.Fatalf("truncated f64 at %d (len %d)", *at, len(buf))
+	}
+	v := math.Float64frombits(binary.LittleEndian.Uint64(buf[*at : *at+8]))
+	*at += 8
+	return v
+}
+
+// TestWatchSymbolWireFormat pins opSymbol and opPlaySymbol to what
+// Host.swift's Store.apply reads, the effects and modes by driver's
+// numbers, which its Symbol and SymbolEffects switch on.
+func TestWatchSymbolWireFormat(t *testing.T) {
+	if driver.SymbolPalette != 2 || driver.SymbolMulticolor != 3 || driver.SymbolScaleLarge != 2 ||
+		driver.SymbolBounce != 5 || driver.SymbolWiggle != 6 || driver.SymbolScaleDown != 8 {
+		t.Fatal("driver's symbol numbers moved: update Host.swift's Symbol and SymbolEffects")
+	}
+	c := driver.SymbolConfig{Name: "speaker.wave.3.fill", Mode: driver.SymbolPalette,
+		Colors: []driver.Color{driver.RGB(0xff0000), driver.RGB(0x00ff00)}, Size: 17, Weight: driver.FontWeightBold,
+		Scale: driver.SymbolScaleLarge, Variable: true, Value: 0.5, Effect: driver.SymbolPulse}
+	var w writer
+	w.symbol(9, c, driver.Size{Width: 21, Height: 18.5})
+	w.playSymbol(9, driver.SymbolBounce)
+	w.crown(crownModeDetent)
+
+	at := 0
+	if op := readTestU8(t, w.buf, &at); op != opSymbol {
+		t.Fatalf("op = %d, want opSymbol (%d)", op, opSymbol)
+	}
+	if id := readTestU32(t, w.buf, &at); id != 9 {
+		t.Fatalf("id = %d, want 9", id)
+	}
+	if name := readTestStr(t, w.buf, &at); name != c.Name {
+		t.Fatalf("name = %q", name)
+	}
+	if mode := readTestU8(t, w.buf, &at); mode != 2 {
+		t.Fatalf("mode = %d, want palette (2)", mode)
+	}
+	if n := readTestU32(t, w.buf, &at); n != 2 {
+		t.Fatalf("%d colors, want 2", n)
+	}
+	for i, want := range []uint32{0xff0000ff, 0x00ff00ff} {
+		if got := readTestU32(t, w.buf, &at); got != want {
+			t.Fatalf("color %d = %#x, want %#x", i, got, want)
+		}
+	}
+	if size := readTestF64(t, w.buf, &at); size != 17 {
+		t.Fatalf("size = %v", size)
+	}
+	if weight := readTestU32(t, w.buf, &at); weight != 700 {
+		t.Fatalf("weight = %d, want 700", weight)
+	}
+	if scale := readTestU8(t, w.buf, &at); scale != 2 {
+		t.Fatalf("scale = %d, want large (2)", scale)
+	}
+	if variable := readTestU8(t, w.buf, &at); variable != 1 {
+		t.Fatalf("variable = %d", variable)
+	}
+	if value := readTestF64(t, w.buf, &at); value != 0.5 {
+		t.Fatalf("value = %v", value)
+	}
+	if effect := readTestU8(t, w.buf, &at); effect != 1 {
+		t.Fatalf("effect = %d, want pulse (1)", effect)
+	}
+	if nw, nh := readTestF64(t, w.buf, &at), readTestF64(t, w.buf, &at); nw != 21 || nh != 18.5 {
+		t.Fatalf("natural = %vx%v", nw, nh)
+	}
+	if op := readTestU8(t, w.buf, &at); op != opPlaySymbol {
+		t.Fatalf("op = %d, want opPlaySymbol (%d)", op, opPlaySymbol)
+	}
+	if id, effect := readTestU32(t, w.buf, &at), readTestU8(t, w.buf, &at); id != 9 || effect != 5 {
+		t.Fatalf("play = %d %d, want 9 bounce (5)", id, effect)
+	}
+	if op := readTestU8(t, w.buf, &at); op != opCrown {
+		t.Fatalf("trailing op = %d, want opCrown", op)
+	}
+	if readTestU8(t, w.buf, &at); at != len(w.buf) {
+		t.Fatalf("consumed %d bytes of %d", at, len(w.buf))
 	}
 }

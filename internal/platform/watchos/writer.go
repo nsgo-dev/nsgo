@@ -33,6 +33,8 @@ const (
 	opStickyCells
 	opRetire
 	opCrown
+	opSymbol
+	opPlaySymbol
 )
 
 // writer writes ops as the host's Reader reads them: little-endian
@@ -104,4 +106,33 @@ func (w *writer) alert(a *driver.AlertConfig) {
 		}
 		w.byte(role)
 	}
+}
+
+// symbol encodes opSymbol for host node id, the SF Symbol c shows at its
+// natural size (the image UIKit measured): name (str), mode (u8), colors
+// (u32 count, each 0xRRGGBBAA u32), point size (f64), weight (u32),
+// scale (u8), variable (flag), value (f64), effect (u8) and the natural
+// width and height (f64), matching Host.swift's Store.apply(.symbol). The
+// mode, scale and effect are driver's numbers.
+func (w *writer) symbol(id driver.NodeID, c driver.SymbolConfig, natural driver.Size) {
+	w.op(opSymbol, id)
+	w.str(c.Name)
+	w.byte(byte(c.Mode))
+	w.u32(uint32(len(c.Colors)))
+	for _, col := range c.Colors {
+		w.u32(uint32(col))
+	}
+	w.f64(float64(c.Size))
+	w.u32(uint32(c.Weight))
+	w.byte(byte(c.Scale))
+	w.flag(c.Variable)
+	w.f64(c.Value)
+	w.byte(byte(c.Effect))
+	w.f64(float64(natural.Width), float64(natural.Height))
+}
+
+// playSymbol encodes opPlaySymbol: host node id plays effect (u8) once.
+func (w *writer) playSymbol(id driver.NodeID, effect driver.SymbolEffect) {
+	w.op(opPlaySymbol, id)
+	w.byte(byte(effect))
 }

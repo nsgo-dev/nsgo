@@ -476,6 +476,51 @@ struct StickyCell: Equatable {
 	}
 }
 
+/// Symbol is the SF Symbol core.Icon's Symbol shows: driver.SymbolConfig
+/// with the size UIKit measured its image at.
+struct Symbol: Equatable {
+	let name: String
+	/// mode, scale and effect are driver's numbers.
+	let mode: UInt8
+	/// colors are 0xRRGGBBAA, at least one.
+	let colors: [UInt32]
+	let size: Double
+	let weight: UInt32
+	let scale: UInt8
+	let variable: Bool
+	let value: Double
+	let effect: UInt8
+	let natural: CGSize
+
+	var fontWeight: Font.Weight {
+		switch weight {
+		case ..<150: .ultraLight
+		case ..<250: .thin
+		case ..<350: .light
+		case ..<450: .regular
+		case ..<550: .medium
+		case ..<650: .semibold
+		case ..<750: .bold
+		case ..<850: .heavy
+		default: .black
+		}
+	}
+
+	var imageScale: Image.Scale {
+		switch scale {
+		case 1: .small
+		case 2: .large
+		default: .medium
+		}
+	}
+
+	func color(_ i: Int) -> Color {
+		let v = colors.isEmpty ? 0x000000ff : colors[min(i, colors.count - 1)]
+		return Color(.sRGB, red: Double(v >> 24 & 0xff) / 255, green: Double(v >> 16 & 0xff) / 255,
+			blue: Double(v >> 8 & 0xff) / 255, opacity: Double(v & 0xff) / 255)
+	}
+}
+
 /// Node is one view the engine mounted.
 @Observable final class Node: Identifiable {
 	let id: UInt32
@@ -535,6 +580,11 @@ struct StickyCell: Equatable {
 	var a11yLabel = ""
 	var a11yHint = ""
 	var a11yValue = ""
+
+	// An SF Symbol's (opSymbol), and how many times each one-shot effect
+	// played (opPlaySymbol), indexed by its driver.SymbolEffect number.
+	var symbol: Symbol?
+	var symbolPlays = [Int](repeating: 0, count: 7)
 
 	var a11yElement: Bool { a11yFlags & 1 != 0 }
 	var a11yHidden: Bool { a11yFlags & 2 != 0 }
@@ -599,7 +649,7 @@ struct Alert: Identifiable {
 	/// The ops Go writes, as watchos.go's op constants number them.
 	enum Op: UInt8 {
 		case create = 1, insert, remove, delete, frame, look, ink, redraw, scroll, scrollTo, input, focus, blur,
-			alert, root, lock, dismiss, cull, access, authSession, permission, stickyCells, retire, crown
+			alert, root, lock, dismiss, cull, access, authSession, permission, stickyCells, retire, crown, symbol, playSymbol
 	}
 
 	func apply(_ r: Reader) {
@@ -760,6 +810,25 @@ struct Alert: Identifiable {
 				case .crown:
 					let mode = try r.u8()
 					if crownMode != mode { crownMode = mode }
+				case .symbol:
+					let id = try r.u32(), name = try r.string(), mode = try r.u8()
+					guard let count = Int(exactly: try r.u32()), count <= r.remaining / 4 else { return }
+					var colors: [UInt32] = []
+					colors.reserveCapacity(count)
+					for _ in 0..<count { colors.append(try r.u32()) }
+					let sym = try Symbol(name: name, mode: mode, colors: colors, size: r.f64(), weight: r.u32(), scale: r.u8(),
+						variable: r.u8() != 0, value: r.f64(), effect: r.u8(), natural: CGSize(width: r.f64(), height: r.f64()))
+					guard let n = nodes[id], n.symbol != sym else { continue }
+					// A new name replaces the symbol with the system's transition, and
+					// a new variable value moves to it.
+					if let old = n.symbol, old.name != sym.name || old.value != sym.value || old.variable != sym.variable {
+						withAnimation { n.symbol = sym }
+					} else {
+						n.symbol = sym
+					}
+				case .playSymbol:
+					let id = try r.u32(), effect = Int(try r.u8())
+					if let n = nodes[id], effect < n.symbolPlays.count { n.symbolPlays[effect] += 1 }
 				}
 			}
 		} catch {
@@ -937,7 +1006,13 @@ struct NodeView: View {
 			}
 			.frame(width: node.frame.width, height: node.frame.height, alignment: .topLeading)
 		default:
-			if node.children.isEmpty {
+			if let symbol = node.symbol {
+				ZStack(alignment: .topLeading) {
+					look
+					SymbolNode(symbol: symbol, plays: node.symbolPlays, size: node.frame.size)
+				}
+				.frame(width: node.frame.width, height: node.frame.height, alignment: .topLeading)
+			} else if node.children.isEmpty {
 				look.frame(width: node.frame.width, height: node.frame.height, alignment: .topLeading)
 			} else {
 				ZStack(alignment: .topLeading) {
@@ -1028,6 +1103,70 @@ struct Drawn: View {
 				bridge?.draw(id, Unmanaged.passUnretained(cg).toOpaque(), size.width, size.height)
 			}
 		}
+	}
+}
+
+/// SymbolNode shows a Symbol as Image(systemName:), scaled to fit the
+/// node's box as an image view fits its image.
+struct SymbolNode: View {
+	let symbol: Symbol
+	let plays: [Int]
+	let size: CGSize
+
+	var body: some View {
+		let natural = symbol.natural
+		let fit = natural.width > 0 && natural.height > 0 ? min(size.width / natural.width, size.height / natural.height) : 1
+		painted
+			.font(.system(size: symbol.size, weight: symbol.fontWeight))
+			.imageScale(symbol.imageScale)
+			.contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+			.modifier(SymbolEffects(effect: symbol.effect, plays: plays))
+			.frame(width: natural.width > 0 ? natural.width : nil, height: natural.height > 0 ? natural.height : nil)
+			.scaleEffect(fit)
+			.frame(width: size.width, height: size.height)
+			.allowsHitTesting(false)
+			.accessibilityHidden(true)
+	}
+
+	@ViewBuilder var painted: some View {
+		let image = Image(systemName: symbol.name, variableValue: symbol.variable ? symbol.value : nil)
+		switch symbol.mode {
+		case 1:
+			image.symbolRenderingMode(.hierarchical).foregroundStyle(symbol.color(0))
+		case 2:
+			image.symbolRenderingMode(.palette).foregroundStyle(symbol.color(0), symbol.color(1), symbol.color(2))
+		case 3:
+			image.symbolRenderingMode(.multicolor).foregroundStyle(symbol.color(0))
+		default:
+			image.symbolRenderingMode(.monochrome).foregroundStyle(symbol.color(0))
+		}
+	}
+}
+
+/// SymbolEffects plays a Symbol's indefinite effect while it is set, and
+/// each one-shot effect as its count of plays grows, by driver's
+/// numbers: pulse 1, variable color 2, breathe 3, rotate 4, bounce 5,
+/// wiggle 6, scale up 7 and down 8. watchOS 26, the floor, has them all.
+struct SymbolEffects: ViewModifier {
+	let effect: UInt8
+	let plays: [Int]
+
+	func body(content: Content) -> some View {
+		content
+			.symbolEffect(.pulse, isActive: effect == 1)
+			.symbolEffect(.variableColor.iterative, isActive: effect == 2)
+			.symbolEffect(.breathe, isActive: effect == 3)
+			.symbolEffect(.rotate, isActive: effect == 4)
+			.symbolEffect(.bounce, options: .repeat(.periodic), isActive: effect == 5)
+			.symbolEffect(.wiggle, options: .repeat(.periodic), isActive: effect == 6)
+			.symbolEffect(.scale.up, isActive: effect == 7)
+			.symbolEffect(.scale.down, isActive: effect == 8)
+			.symbolEffect(.pulse, options: .nonRepeating, value: plays[1])
+			.symbolEffect(.variableColor.iterative, options: .nonRepeating, value: plays[2])
+			.symbolEffect(.breathe, options: .nonRepeating, value: plays[3])
+			.symbolEffect(.rotate, options: .nonRepeating, value: plays[4])
+			.symbolEffect(.bounce, options: .nonRepeating, value: plays[5])
+			.symbolEffect(.wiggle, options: .nonRepeating, value: plays[6])
 	}
 }
 
