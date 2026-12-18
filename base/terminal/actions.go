@@ -197,7 +197,7 @@ func (v *view) withContextMenu(children []core.Node) []core.Node {
 		PopupClass: p.MenuClass, PopupStyle: p.MenuStyle, PopupStyleFunc: p.MenuStyleFunc,
 		Children: []core.Node{
 			item("copy", func() string { return m().Copy() }, CopyToClipboard, func() bool { return !v.selected.Get() }),
-			item("paste", func() string { return m().Paste() }, PasteFromClipboard, func() bool { return v.t == nil }),
+			item("paste", func() string { return m().Paste() }, PasteFromClipboard, func() bool { return v.t == nil || p.ReadOnly }),
 			item("select-all", func() string { return m().SelectAll() }, SelectAll, func() bool { return v.t == nil }),
 			item("clear", func() string { return m().Clear() }, ClearScreen, func() bool {
 				v.rev.Get()

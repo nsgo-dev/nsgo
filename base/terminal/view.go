@@ -83,6 +83,10 @@ type View struct {
 	// sequences on Apple platforms instead of typing composed or accented
 	// characters. False preserves the default macOS text-input behavior.
 	OptionAsMeta bool
+	// ReadOnly shows the program's output without sending it the user's
+	// keys, text, pastes, mouse or focus: the view still selects, copies,
+	// searches, scrolls and opens links, and takes no software keyboard.
+	ReadOnly bool
 	// Cols and Rows, when positive, override the grid size derived from the
 	// view's pixel bounds and apply to the backing PTY. Either axis may be set
 	// independently; zero sizes that axis automatically to fit the view.
@@ -384,8 +388,12 @@ func (v *view) layout(d *core.Drawing, size core.Size) core.TextMetrics {
 	if p := v.p.Padding; p != (Padding{}) {
 		v.padX, v.padY = max(float32(p.X), 0), max(float32(p.Y), 0)
 	}
-	v.cols = max(int((float32(size.Width)-2*v.padX)/v.cellW), 1)
-	v.rows = max(int((float32(size.Height)-2*v.padY)/v.cellH), 1)
+	// A box with no room for one cell, such as a hidden tab's or a dock's
+	// before its first layout, is no size to fit: the grid stays as it is,
+	// so hiding the view never shrinks the program's screen to one cell.
+	if w, h := float32(size.Width)-2*v.padX, float32(size.Height)-2*v.padY; w >= v.cellW && h >= v.cellH {
+		v.cols, v.rows = int(w/v.cellW), int(h/v.cellH)
+	}
 	if explicit := v.gridSize.Get(); explicit != ([2]int{}) {
 		if explicit[0] > 0 {
 			v.cols = explicit[0]
@@ -427,7 +435,9 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	}
 	themeDropped := t.useTheme(th)
 	t.lang = i18n.Language(cx)
-	t.viewResize(gridSize{v.cols, v.rows, int(v.cellW * v.ratio), int(v.cellH * v.ratio)})
+	if v.cols > 0 && v.rows > 0 {
+		t.viewResize(gridSize{v.cols, v.rows, int(v.cellW * v.ratio), int(v.cellH * v.ratio)})
+	}
 	// A synchronized update shows when it ends, or after a second.
 	if t.held && time.Since(t.heldSince) > time.Second {
 		t.term.SetMode(vt.ModeSyncOutput, false)
@@ -480,7 +490,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 		t.notifyInputDropped()
 	}
 
-	if cols, rows := v.cols, v.rows; v.p.OnSizeChange != nil && [2]int{cols, rows} != v.reported {
+	if cols, rows := v.cols, v.rows; v.p.OnSizeChange != nil && cols > 0 && rows > 0 && [2]int{cols, rows} != v.reported {
 		v.reported = [2]int{cols, rows}
 		cx.Post(func() { v.p.OnSizeChange(cols, rows) })
 	}
@@ -1215,7 +1225,7 @@ func (v *view) flushSink() {
 // its key, for programs that ask for keys (the Kitty keyboard protocol),
 // and more as text.
 func (v *view) typed(text string) {
-	if text == "" || v.t == nil {
+	if text == "" || v.t == nil || v.p.ReadOnly {
 		return
 	}
 	r, size := utf8.DecodeRuneInString(text)
@@ -1264,7 +1274,7 @@ func (v *view) key(name string) {
 // to the bottom and clearing the selection as Ghostty does.
 func (v *view) send(k vt.KeyEvent, optionAsAlt bool) {
 	t := v.t
-	if t == nil {
+	if t == nil || v.p.ReadOnly {
 		return
 	}
 	t.mu.Lock()
@@ -1301,7 +1311,7 @@ func (v *view) send(k vt.KeyEvent, optionAsAlt bool) {
 // focusReport tells a program that asked (mode 1004) of the focus.
 func (v *view) focusReport(gained bool) {
 	t := v.t
-	if t == nil {
+	if t == nil || v.p.ReadOnly {
 		return
 	}
 	var dropped bool
@@ -1341,6 +1351,10 @@ func (v *view) bindKeys(cx *core.Scope) {
 		cx.OnKeyWith(name, opts, fn)
 	}
 	sendKey := func(name string) { bind(name, func() { v.key(name) }) }
+	if v.p.ReadOnly {
+		// Keys reach no program: the sink takes them as it would any.
+		sendKey = func(string) {}
+	}
 	for _, k := range namedKeys {
 		for m := range 8 {
 			name := k
@@ -1498,7 +1512,10 @@ func (v *view) cellAt(p core.Point) (col, row int, px, py float64) {
 }
 
 func (v *view) pressDown(e core.PressEvent) {
-	v.sinkRef.Focus()
+	// A read-only view takes the keys for copying, but no software keyboard.
+	if !v.p.ReadOnly || core.Untracked(v.cx, v.cx.Env().Desktop) {
+		v.sinkRef.Focus()
+	}
 	enabled := v.mouseEnabled()
 	t := v.t
 	if t == nil {
@@ -1521,7 +1538,7 @@ func (v *view) pressDown(e core.PressEvent) {
 	if enabled && t.term.MouseTracking() && !e.Modifiers.Shift {
 		return
 	}
-	if e.Modifiers.Alt && !e.Modifiers.Control && !e.Modifiers.Platform && !e.Modifiers.Shift {
+	if e.Modifiers.Alt && !e.Modifiers.Control && !e.Modifiers.Platform && !e.Modifiers.Shift && !v.p.ReadOnly {
 		if _, _, inside := v.promptCell(e.Position); inside {
 			if _, ok := t.promptDistance(col, row); ok {
 				v.promptPress, v.promptPressed = gridCell{col, row}, true

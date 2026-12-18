@@ -235,7 +235,7 @@ func (h *clipboardHost) offer(c *clipboardContents) {
 // pasted retains the trusted Input paste event's own snapshot. PNG data already supplied by the native input needs no second read of the system clipboard.
 func (v *view) pasted(p core.PasteEvent) {
 	h := v.clipboard
-	if h == nil || !h.live() {
+	if h == nil || !h.live() || v.p.ReadOnly {
 		return
 	}
 	c := &clipboardContents{data: make(map[string][]byte)}

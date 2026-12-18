@@ -22,7 +22,7 @@ func mouseMultiplier(value, fallback float64) float64 {
 }
 
 func (v *view) mouseEnabled() bool {
-	return v.p.MouseReporting == nil || v.p.MouseReporting()
+	return !v.p.ReadOnly && (v.p.MouseReporting == nil || v.p.MouseReporting())
 }
 
 type wheelTarget uint8
@@ -45,7 +45,7 @@ func (v *view) wheelTarget(enabled bool) wheelTarget {
 		}
 		return wheelScrollback
 	}
-	if t.term.AltScreen() && t.term.Mode(vt.ModeAltScroll) {
+	if t.term.AltScreen() && t.term.Mode(vt.ModeAltScroll) && !v.p.ReadOnly {
 		return wheelArrows
 	}
 	return wheelScrollback

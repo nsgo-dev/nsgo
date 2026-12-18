@@ -122,7 +122,7 @@ func (v *view) keyBar() core.Node {
 		names = DefaultKeyBar
 	}
 	return core.Show{When: func() bool {
-		return !p.NoKeyBar && v.focused.Get() && !v.cx.Env().Desktop()
+		return !p.NoKeyBar && !p.ReadOnly && v.focused.Get() && !v.cx.Env().Desktop()
 	}, Then: func(cx *core.Scope) core.Node {
 		m := locales.For(cx)
 		var keys []core.Node
@@ -284,7 +284,7 @@ func (v *view) ensureGesture() bool {
 
 // paste offers the clipboard snapshot to Kitty programs, or pastes text.
 func (v *view) paste() {
-	if v.clipboard != nil {
+	if v.clipboard != nil && !v.p.ReadOnly {
 		v.clipboard.pasteClipboard()
 	}
 }
