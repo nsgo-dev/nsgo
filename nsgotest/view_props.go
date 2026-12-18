@@ -74,6 +74,9 @@ type ViewProps struct {
 	// PanScrollHandoff: the view's pan shares a drag with the scroll view
 	// inside it where the drag starts, on iOS and Android (core.View.PanScrollHandoff).
 	PanScrollHandoff bool
+	// WheelNotchesOnly: OnWheel takes only a mouse wheel's notches
+	// (core.View.WheelNotchesOnly).
+	WheelNotchesOnly bool
 	// SelectionArea is a view's, Selectable and SelectionColor a text's.
 	SelectionArea    bool
 	Selectable       core.Selectable
@@ -197,6 +200,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		WindowDrag:       p.WindowDrag,
 		PanActivation:    p.PanActivation,
 		PanScrollHandoff: p.PanScrollHandoff,
+		WheelNotchesOnly: p.WheelNotchesOnly,
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
 		SelectionColor:   p.SelectionColor,
@@ -253,6 +257,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		WindowDrag:       p.WindowDrag,
 		PanActivation:    p.PanActivation,
 		PanScrollHandoff: p.PanScrollHandoff,
+		WheelNotchesOnly: p.WheelNotchesOnly,
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
 		SelectionColor:   p.SelectionColor,

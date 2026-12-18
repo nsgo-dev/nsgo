@@ -137,8 +137,6 @@ type view struct {
 	// parent once.
 	keyframeDrawn bool
 	scrolling     *scrollbar.OffsetAnimation
-	// wheeling is a mouse wheel's eased movement of a scroll view (wheelEase).
-	wheeling *scrollbar.OffsetAnimation
 	// animated holds the values the animator binds over the style, nil
 	// while none are bound.
 	animated *driver.AnimatedValues

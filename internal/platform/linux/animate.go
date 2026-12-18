@@ -325,20 +325,7 @@ func (w *window) step(v *view, now time.Time) bool {
 		// keyframe again, with one allocation of its parent.
 		w.moved(v)
 	}
-	if m := v.wheeling; m != nil {
-		if v.scrollConfig().Behavior.NoScroll {
-			w.interruptScroll(v)
-		} else {
-			at, done := scrollbar.WheelOffset(m, now)
-			if done {
-				v.wheeling = nil
-			}
-			w.scrollTo(v, at)
-		}
-	}
-	if v.wheeling != nil {
-		keep = true // the wheel settles once its eased movement ends
-	} else if velocity, ok := v.wheel.Settled(now); ok {
+	if velocity, ok := v.wheel.Settled(now); ok {
 		w.settle(v, velocity)
 	} else if v.wheel.Turning() && v.scrolling == nil {
 		keep = true

@@ -281,14 +281,15 @@ func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 		if v.kind == driver.KindScroll {
 			return false
 		}
-		if !v.events.Has(driver.EventWheel) {
+		precise := e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch
+		if !driver.TakesWheel(v.events, v.viewProps(), precise) {
 			continue
 		}
 		e.Call("preventDefault")
 		ev := s.pointer(v, driver.EventWheel, e)
 		ev.Phase = driver.GestureChanged
 		ev.Delta = driver.Point{X: driver.Points(-dx), Y: driver.Points(-dy)}
-		ev.Precise = e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch
+		ev.Precise = precise
 		s.send(v, ev)
 		return true
 	}

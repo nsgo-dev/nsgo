@@ -102,7 +102,7 @@ type hitState struct {
 	cursor core.Cursor
 }
 
-// hitView keeps its native identity while mouse modes and pointer shapes change. Only a program that needs wheel input installs OnWheel, so the main screen's scrollback retains the platform's native scrolling and inertia.
+// hitView keeps its native identity while mouse modes and pointer shapes change. The main screen's scrollback takes only a mouse wheel's notches, stepping lines by MouseScrollMultiplier as Ghostty does, so a touchpad's scrolls keep the platform's native scrolling and inertia.
 func (v *view) hitView() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		state := core.NewMemo(cx, func() hitState {
@@ -136,9 +136,8 @@ func (v *view) hitView() core.Node {
 				OnMouseDown: v.mouseDown, OnMouseUp: v.mouseUp,
 				OnMouseMove: v.mouseMove, OnMouseLeave: v.mouseLeave,
 				OnLongPress: v.longPress, DelayLongPress: 200 * time.Millisecond}
-			if st.wheel != wheelScrollback {
-				props.OnWheel = v.wheel
-			}
+			props.OnWheel = v.wheel
+			props.WheelNotchesOnly = st.wheel == wheelScrollback
 			if st.wheel == wheelMouse {
 				// A program's right click must not also open an app menu.
 				props.OnContextMenu = func(core.ContextMenuEvent) {}
@@ -299,24 +298,26 @@ func (v *view) wheel(e core.WheelEvent) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	mode := v.wheelTarget(enabled)
-	if mode == wheelScrollback {
-		return
-	}
 	if e.Phase == core.GestureBegan {
 		v.wheelX, v.wheelY = 0, 0
 	}
 	xUnit, yUnit := float64(v.cellW), float64(v.cellH)
 	mult := mouseMultiplier(v.p.MouseScrollMultiplier.Precision, 1)
 	if !e.Touchpad {
-		unit := 40.0
-		if os := v.cx.Env().OS(); os == core.OSWindows || os == core.OSLinux {
-			unit = 33
-		}
+		unit := wheelNotch(v.cx.Env().OS())
 		xUnit, yUnit, mult = unit, unit, mouseMultiplier(v.p.MouseScrollMultiplier.Discrete, 3)
 	}
 	// Delta moves the content, so a positive one scrolls up or left: the steps count the other way, down and right.
 	x := wheelSteps(&v.wheelX, -float64(e.Delta.X)/max(xUnit, 1)*mult)
 	y := wheelSteps(&v.wheelY, -float64(e.Delta.Y)/max(yUnit, 1)*mult)
+	if mode == wheelScrollback {
+		// The view's scroll layer follows the viewport as it redraws.
+		if y != 0 {
+			t.term.ScrollBy(y)
+			t.redraw()
+		}
+		return
+	}
 	t.term.SetSelection(nil)
 	if mode == wheelMouse {
 		for range abs(y) {
@@ -355,6 +356,16 @@ func (v *view) wheel(e core.WheelEvent) {
 		}
 	}
 	t.redraw()
+}
+
+// wheelNotch is how far a mouse wheel's notch moves content on os: a line
+// of AppKit's 40 points on macOS, which Ghostty's multiplier counts, and a
+// notch of three 33-point lines elsewhere, where Ghostty counts notches.
+func wheelNotch(os core.OS) float64 {
+	if os == core.OSWindows || os == core.OSLinux {
+		return 99
+	}
+	return 40
 }
 
 func wheelSteps(pending *float64, delta float64) int {

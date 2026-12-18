@@ -205,6 +205,9 @@ func wheelShouldBegin(self objc.ID, _ objc.SEL, r objc.ID) bool {
 	if v == nil || (r != v.scrolls && r != v.notches) {
 		return true
 	}
+	if r == v.scrolls && !driver.TakesWheel(v.events, v.viewProps(), true) {
+		return false
+	}
 	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
 	hit := self.Send(sel("hitTest:withEvent:"), at, objc.ID(0))
 	scrollClass := apple.Class("UIScrollView")

@@ -505,7 +505,7 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 			if v.sc != nil {
 				break
 			}
-			if v.events.Has(driver.EventWheel) {
+			if driver.TakesWheel(v.events, v.viewProps(), phase != 0 || momentum != 0) {
 				w.taker = v
 				break
 			}

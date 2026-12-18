@@ -105,7 +105,7 @@ type View struct {
 	MenuItemLeading   func(cx *core.Scope, action Action) core.Node
 	// MouseReporting allows programs to capture the mouse when they request it; nil means true. Turning it off leaves selection and scrolling to the view. Shift also bypasses mouse capture for selection.
 	MouseReporting func() bool
-	// MouseScrollMultiplier scales wheel reports and alternate-screen arrow keys, separately for touchpads and discrete wheels. It does not change the platform's ordinary scrollback scrolling.
+	// MouseScrollMultiplier scales wheel reports and alternate-screen arrow keys, separately for touchpads and discrete wheels, and the scrollback lines a wheel's notch moves (Discrete). A touchpad scrolls the scrollback natively.
 	MouseScrollMultiplier MouseScrollMultiplier
 	// Class is Tailwind CSS classes, as core.View's, under Style.
 	Class string

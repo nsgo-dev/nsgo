@@ -13,7 +13,7 @@ import (
 // Scroll behavior: content insets widen the offsets, NoScroll keeps the
 // wheel and the bar out, and snapping views settle on a snap point once
 // the wheel rests or the bar is let go, as NSH's desktops do. A mouse
-// wheel's turns ease to where they add up (wheelEase). A touchpad
+// wheel's notches move the view directly, as GTK's do. A touchpad
 // glides on as its fingers lift (wheelGlide), as a finger's drag does
 // (touchscroll.go). Zooming scroll views (MaxZoomScale > MinZoomScale) scale their content around the origin, respond to ItemZoomTo, Ctrl+wheel and two-finger pinches, and pan along both axes.
 
@@ -165,9 +165,8 @@ func (w *window) scrollEvent(v *view, kind driver.EventKind) {
 	}
 }
 
-// interruptScroll stops v's wheel ease, pending wheel settle, snap, zoom animation or glide before an app command, touch or scrollbar drag takes over.
+// interruptScroll stops v's pending wheel settle, snap, zoom animation or glide before an app command, touch or scrollbar drag takes over.
 func (w *window) interruptScroll(v *view) {
-	v.wheeling = nil
 	v.wheel = scrollbar.Wheel{}
 	w.interruptScrollAnimation(v)
 }
@@ -189,68 +188,6 @@ func (w *window) interruptScrollAnimation(v *view) {
 	host.Interrupt()
 }
 
-// stopWheelScrolls stops the wheel's eased movement of views in under at their
-// displayed offsets. Each view other than target settles where it stopped.
-func (w *window) stopWheelScrolls(under []*view, target *view) {
-	for _, v := range under {
-		if v.wheeling != nil {
-			w.interruptScroll(v)
-			if v != target {
-				w.settle(v, 0)
-			}
-		}
-	}
-}
-
-// wheelEase moves the innermost of under that can move by a mouse wheel's
-// (dx, dy) points there over a moment. Turns while it moves add to where
-// it is going, so fast turns keep their distance and pass on to an outer
-// view once that destination reaches an edge, the views it passed still
-// going where they were; a reversed turn moves on from where the view
-// shows, and a reversed view the turn does not move stops there and
-// settles as the wheel rests.
-func (w *window) wheelEase(under []*view, dx, dy float64, horiz bool, now time.Time) {
-	var reversed []*view
-	var target *view
-	var targetBase, targetTo driver.Point
-	for _, v := range slices.Backward(under) {
-		if v.scrollConfig().Behavior.NoScroll {
-			continue
-		}
-		delta := v.wheelDelta(dx, dy, true)
-		base, back := scrollbar.WheelBase(v.scrollConfig(), v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, delta, false)
-		if back {
-			reversed = append(reversed, v)
-		}
-		if target != nil {
-			continue
-		}
-		to := base
-		switch {
-		case v.scrollConfig().Zooms():
-			to.X += delta.X
-			to.Y += delta.Y
-		case v.scrollConfig().Horizontal:
-			to.X += delta.X
-		default:
-			to.Y += delta.Y
-		}
-		if to = v.clampOffset(to, false); to != base {
-			target, targetBase, targetTo = v, base, to
-		}
-	}
-	w.stopWheelScrolls(reversed, target)
-	if target == nil {
-		return
-	}
-	w.interruptScrollAnimation(target) // the wheel takes over
-	target.wheeling = &scrollbar.OffsetAnimation{From: target.offset, To: targetTo, Start: now}
-	w.wheeled = target
-	w.wheelLast = now
-	w.wheelHoriz = horiz
-	w.wheelTurned(target, targetTo.X-targetBase.X+targetTo.Y-targetBase.Y)
-}
-
 // wheelDelta is how far a wheel turn of dx and dy moves v: notches scale
 // by v's viewport along each axis, touchpad points pass through.
 func (v *view) wheelDelta(dx, dy float64, notches bool) driver.Point {
@@ -263,7 +200,7 @@ func (v *view) wheelDelta(dx, dy float64, notches bool) driver.Point {
 }
 
 // wheelTurned follows a wheel turn that moved snapping view v by d; the
-// frame clock settles it once the wheel rests and its eased movement ends.
+// frame clock settles it once the wheel rests.
 func (w *window) wheelTurned(v *view, d driver.Points) {
 	v.wheel.Turn(time.Now(), d)
 	w.animate(v)
@@ -344,15 +281,12 @@ func (w *window) releaseBar() {
 }
 
 // scrollBy moves v's offset by d unclamped, carrying a finger's drag, a
-// glide, a snap, the wheel's eased movement or a bar drag in flight along: the core keeps the visible
+// glide, a snap or a bar drag in flight along: the core keeps the visible
 // content in place as rows above it change size.
 func (w *window) scrollBy(v *view, d driver.Point) {
 	var drag *scrollbar.Drag
 	if b := w.barDrag; b != nil && b.v == v {
 		drag = &b.drag
-	}
-	if v.wheeling != nil {
-		scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.wheeling, nil)
 	}
 	by := scrollbar.Along(v.scrollConfig(), d)
 	w.touching.Shift(v, by)

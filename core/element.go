@@ -169,6 +169,11 @@ type View struct {
 	// Scroll. A scroll view inside the view takes its own first. Turns
 	// with Control held stay pinches where the platform makes them one.
 	OnWheel func(WheelEvent)
+	// WheelNotchesOnly gives OnWheel only a mouse wheel's notches: a
+	// touchpad's scrolls pass on to the scroll views around the view,
+	// keeping their native feel and glide, as a terminal's scrollback
+	// steps lines for a wheel but follows the fingers. Not yet on Android.
+	WheelNotchesOnly bool
 	// PanValues are animated values a drag on the view moves on the
 	// platform's main thread, by its translation from where they were as
 	// it began, with no engine work per move. They need no OnPan.

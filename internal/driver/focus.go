@@ -14,3 +14,10 @@ func (p *ViewProps) FocusStop(events EventMask) bool {
 func (e *Environment) FocusesViews() bool {
 	return e.OS == OSMacOS || e.OS == OSWindows || e.OS == OSLinux || e.OS == OSWeb || e.OS == OSIOS || e.OS == OSAndroid
 }
+
+// TakesWheel reports whether a view following events with props takes a
+// wheel's scroll, precise for a touchpad's: a WheelNotchesOnly view leaves
+// those to the scroll views around it.
+func TakesWheel(events EventMask, props *ViewProps, precise bool) bool {
+	return events.Has(EventWheel) && !(precise && props.WheelNotchesOnly)
+}

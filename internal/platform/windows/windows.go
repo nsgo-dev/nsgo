@@ -2686,9 +2686,11 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 	w.reportScroll(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.clampOffset(offset, false), Value: v.zoomValue(), Count: v.applied})
 }
 
-// wheelTarget returns the innermost view with OnWheel under p unless a scroll view lies inside it.
-func wheelTarget(root *view, p driver.Point) *view {
-	under, _ := viewsAt(root, p, func(v *view) bool { return v.kind == driver.KindScroll || v.events.Has(driver.EventWheel) }, nil)
+// wheelTarget returns the innermost view with OnWheel under p unless a scroll view lies inside it, passing over views that take only notches when precise.
+func wheelTarget(root *view, p driver.Point, precise bool) *view {
+	under, _ := viewsAt(root, p, func(v *view) bool {
+		return v.kind == driver.KindScroll || driver.TakesWheel(v.events, v.viewProps(), precise)
+	}, nil)
 	if len(under) == 0 {
 		return nil
 	}
@@ -2708,11 +2710,11 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 	if root == nil {
 		return false
 	}
-	v := wheelTarget(root, p)
+	evDelta, precise, mods := wheelEventValues(delta, tilt, wParam, modifiers())
+	v := wheelTarget(root, p, precise)
 	if v == nil {
 		return false
 	}
-	evDelta, precise, mods := wheelEventValues(delta, tilt, wParam, modifiers())
 	ev := driver.Event{Kind: driver.EventWheel, ID: v.id, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
 		Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
 	w.engine.Dispatch(ev)
@@ -2844,7 +2846,7 @@ func (w *window) beginPreciseScroll(at driver.Point) preciseScroll {
 	if root == nil {
 		return preciseScroll{}
 	}
-	if v := wheelTarget(root, at); v != nil {
+	if v := wheelTarget(root, at, true); v != nil {
 		w.engine.Dispatch(preciseWheelEvent(v.id, driver.GestureBegan, v.surfacePoint(at), at, driver.Point{}, modifiers()))
 		return preciseScroll{wheel: v}
 	}

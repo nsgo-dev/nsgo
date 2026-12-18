@@ -750,7 +750,9 @@ func (w *window) wheelTaken(state uint32, p driver.Point, dx, dy float64, touchp
 				return false
 			}
 		}
-		under, _ := viewsAt(root, p, func(v *view) bool { return v.kind == driver.KindScroll || v.events.Has(driver.EventWheel) }, nil)
+		under, _ := viewsAt(root, p, func(v *view) bool {
+			return v.kind == driver.KindScroll || driver.TakesWheel(v.events, v.viewProps(), touchpad)
+		}, nil)
 		if len(under) == 0 || under[len(under)-1].kind == driver.KindScroll {
 			return false
 		}

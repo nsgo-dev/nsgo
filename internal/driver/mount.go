@@ -1450,6 +1450,10 @@ type ViewProps struct {
 	// PanScrollHandoff: the view's pan shares a drag with the scroll view
 	// inside it where the drag starts, on iOS and Android (View.PanScrollHandoff).
 	PanScrollHandoff bool
+	// WheelNotchesOnly: the view's OnWheel takes only a mouse wheel's
+	// notches, leaving a touchpad's scrolls to the scroll views around it
+	// (View.WheelNotchesOnly).
+	WheelNotchesOnly bool
 	// ScrollTarget, when non-zero, names the scroll view that scrolls starting
 	// on this view go to (View.ScrollTarget).
 	ScrollTarget NodeID
