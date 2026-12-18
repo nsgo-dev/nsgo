@@ -35,7 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Full-duplex voice I/O engine for package audio/voice (voice_android.go).
+ * Full-duplex voice I/O engine for package audio/voice (voice_androidruntime.go).
  *
  * Owns one synchronized AudioRecord (VOICE_COMMUNICATION) and AudioTrack
  * (USAGE_VOICE_COMMUNICATION) pair with platform AcousticEchoCanceler,

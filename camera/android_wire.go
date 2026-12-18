@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Android binary wire protocol shared between camera_android.go and
+// Android binary wire protocol shared between camera_androidruntime.go and
 // internal/platform/android/java/dev/oneo/nsgo/CameraStream.java.
 // Kept in a portable file so codec round-trips are unit-tested on every OS.
 const (

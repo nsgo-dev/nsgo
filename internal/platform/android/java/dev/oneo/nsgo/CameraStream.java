@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Real-time Camera2 + ImageReader frame streaming for package camera (camera_android.go).
+ * Real-time Camera2 + ImageReader frame streaming for package camera (camera_androidruntime.go).
  *
  * Streams raw NV12 or I420 frames from Camera2's YUV_420_888 ImageReader over
  * Protocol.CAMERA_REPORT with bounded credit-based flow control and a

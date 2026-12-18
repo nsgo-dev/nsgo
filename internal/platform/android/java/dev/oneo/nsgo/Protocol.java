@@ -318,7 +318,7 @@ final class Protocol {
     static final int EXT_CAMERA = 26;
     /** Shows or schedules a notification carrying an optional encoded image (notifications.go, Notifications), gated on CAP_NOTIFICATION_IMAGE. */
     static final int EXT_NOTIFICATION = 27;
-    /** Full-duplex voice I/O control and playback PCM frames for package audio/voice (voice_android.go, VoiceSession), answered by VOICE_REPORT. */
+    /** Full-duplex voice I/O control and playback PCM frames for package audio/voice (voice_androidruntime.go, VoiceSession), answered by VOICE_REPORT. */
     static final int EXT_VOICE = 28;
     /** Asks for a video frame for core.ExtractVideoFrame (VideoFrame): request ID, position in milliseconds, maximum edge and path, answered by VIDEO_FRAME_REPLY. */
     static final int EXT_VIDEO_FRAME = 29;
@@ -613,7 +613,7 @@ final class Protocol {
     static final int APP_SHORTCUTS_REPLY = 51;
     /** Binary camera device list, start status, raw frame or stream end for package camera (CameraStream, camera.go). */
     static final int CAMERA_REPORT = 52;
-    /** Full-duplex voice I/O reports and captured PCM frames from VoiceSession (voice_android.go). */
+    /** Full-duplex voice I/O reports and captured PCM frames from VoiceSession (voice_androidruntime.go). */
     static final int VOICE_REPORT = 53;
     /** Answers EXT_VIDEO_FRAME: request ID, error ("" for none), display width and height, length in milliseconds, then the frame's PNG (VideoFrame, videoframe.go). */
     static final int VIDEO_FRAME_REPLY = 54;
