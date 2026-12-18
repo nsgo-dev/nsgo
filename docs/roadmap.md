@@ -48,6 +48,7 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 | Rich editor's menu on a right click | #4697 | A right click in a `RichEditor` opens the edit menu |
 | Component props | #3538, #2873, #2354 | `base.Select` reports its search query and lets the app own it, `base.Tabs` takes an orientation that picks its arrow keys, and the system alert takes a text field |
 | System menus from buttons on phones | #1736, #2549, #5257 | A button opens the system's menu on iOS and Android, as `Scope.PopupMenu` does on the desktops, and an iOS menu that opens upward keeps its item order |
+| SF Symbols on watchOS and in text | [#4937](https://github.com/nsgo-dev/nsgo/issues/4937), [icons](architecture/icons.md#sf-symbols) | The watch host shows `driver.SymbolConfig` as SwiftUI's `Image(systemName:)` with its effects, and a symbol sits inside a line of text as a text attachment; both draw the SVG now |
 | Styles | #3774, #2894, #4145 | `core.Style` takes a first-line text indent and a rounded inset clip path that transitions, and `Blur` filters transition |
 | Input methods | #2600, #4481 | The app can end an active input-method composition |
 | Clipboard writes | #2753 | `SetClipboard` reports whether its write reached the system, as `WriteClipboardItems` does |

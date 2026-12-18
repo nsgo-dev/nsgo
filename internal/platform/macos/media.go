@@ -27,6 +27,9 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		if factory == nil && c.Component == driver.CameraPreviewComponent {
 			factory = newCameraPreview
 		}
+		if factory == nil && c.Component == driver.SymbolComponent {
+			factory = newSymbol
+		}
 		if factory == nil {
 			if s.unknown == nil {
 				s.unknown = map[string]bool{}

@@ -148,6 +148,7 @@ func init() {
 			{"Primitives", m.GroupPrimitives, []demo{
 				{"Text", m.DemoText, m.DemoTextDetail, lucide.Type, textDemo},
 				{"Images", m.DemoImages, m.DemoImagesDetail, lucide.Image, imagesDemo},
+				{"Icon", m.DemoIcon, m.DemoIconDetail, lucide.Star, cardsDemo(iconPlayground, symbolPlayground, symbolPairsCard)},
 				{"Scroll", m.DemoScroll, m.DemoScrollDetail, lucide.ScrollText, scrollingDemo},
 				{"Lists", m.DemoLists, m.DemoListsDetail, lucide.List, listsDemo},
 				{"Canvas", m.DemoCanvas, m.DemoCanvasDetail, lucide.PenTool, canvasDemo},

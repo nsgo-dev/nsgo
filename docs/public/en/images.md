@@ -96,10 +96,29 @@ A web view's `Ref.Snapshot(core.WebSnapshot{FullPage: true}, done)` renders its 
 `core.Icon` draws an SVG in the current text color, as tall as the font size:
 
 ```go
-core.Icon{SVG: lucide.Search, Style: core.Style{FontSize: 20}, Label: "Search"}
+core.Icon{SVGFunc: lucide.Search, Style: core.Style{FontSize: 20}, Label: "Search"}
 ```
 
 `icons/lucide` has every Lucide icon, such as `lucide.ArrowUpRight`. An icon is hidden from screen readers unless `Label` names it.
+
+### SF Symbols
+
+`Icon.Symbol` shows an SF Symbol natively on macOS, iOS, iPadOS and tvOS. Everywhere else, on the web, and where the system lacks the symbol, the icon draws its SVG, which Apple targets never parse when it is passed as `SVGFunc`:
+
+```go
+core.Icon{
+	SVGFunc: lucide.Heart,
+	Symbol: &core.Symbol{
+		Name:   "heart.fill",
+		Mode:   core.SymbolPalette, // or SymbolHierarchical, SymbolMulticolor
+		Colors: []core.Color{red, pink},
+		Effect: core.SymbolPulse, // plays while it is set
+	},
+	Label: "Like",
+}
+```
+
+The symbol takes the font size, weight and text color it inherits, so it sizes and aligns as a character of its text does; `Weight` and `Scale` change its stroke and size, and `Variable` with `Value` fills a variable symbol's layers. `ref.PlaySymbolEffect(core.SymbolBounce)` plays an effect once, and a new `Name` from `SymbolFunc` replaces the symbol with the system's transition. SF Symbols may appear only in apps for Apple platforms, so the SVG is other artwork, such as Lucide's.
 
 ## The styled image
 

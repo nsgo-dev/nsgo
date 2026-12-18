@@ -330,7 +330,8 @@ type runtime struct {
 	textFieldCache   parse.Cache[textFields, *textFields]
 	iconDrawings     parse.Cache[iconDrawingKey, *driver.Drawing]
 	textIconDrawings parse.Cache[textIconDrawingKey, *driver.Drawing]
-	tokenSets        uint64 // the host token sets given so far, which number them
+	symbolNames      map[string]bool // whether the system has each SF Symbol asked for
+	tokenSets        uint64          // the host token sets given so far, which number them
 
 	owner        *Scope       // the owner of what running code creates
 	observer     *computation // the computation reads subscribe

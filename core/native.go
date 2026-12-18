@@ -57,6 +57,7 @@ type nativeNode struct {
 	size      Size                   // what the component asked for
 	event     func(name string, data any)
 	onError   func(error)
+	symbol    *symbolNode // an Icon's SF Symbol
 }
 
 func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {

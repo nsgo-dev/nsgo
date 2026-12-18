@@ -340,7 +340,7 @@ func (p *classSelectorPart) matches(t *Tree, n *node) bool {
 		match := false
 		switch p.tag {
 		case "svg":
-			match = n.icon != nil
+			match = n.icon != nil || n.native != nil && n.native.symbol != nil
 		case "canvas":
 			match = n.kind == driver.KindCanvas && n.icon == nil
 		case "div", "view":
@@ -360,7 +360,7 @@ func (p *classSelectorPart) matches(t *Tree, n *node) bool {
 		case "webview":
 			match = n.kind == driver.KindWeb
 		case "native":
-			match = n.native != nil
+			match = n.native != nil && n.native.symbol == nil
 		}
 		if !match {
 			return false

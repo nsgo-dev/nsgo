@@ -73,10 +73,29 @@ core.Image{ResizeMode: core.Contain, SourceFunc: func() core.ImageSource {
 `core.Icon` 用當前文字顏色繪製 SVG，高度等於字號：
 
 ```go
-core.Icon{SVG: lucide.Search, Style: core.Style{FontSize: 20}, Label: "搜尋"}
+core.Icon{SVGFunc: lucide.Search, Style: core.Style{FontSize: 20}, Label: "搜尋"}
 ```
 
 `icons/lucide` 提供全部 Lucide 圖示，比如 `lucide.ArrowUpRight`。除非用 `Label` 命名，圖示對螢幕閱讀器是隱藏的。
+
+### SF Symbols
+
+`Icon.Symbol` 在 macOS、iOS、iPadOS 和 tvOS 上原生顯示 SF Symbol。在其他平台、Web 上，以及系統沒有這個符號時，圖示繪製它的 SVG；SVG 以 `SVGFunc` 傳入時，Apple 平台從不解析它：
+
+```go
+core.Icon{
+	SVGFunc: lucide.Heart,
+	Symbol: &core.Symbol{
+		Name:   "heart.fill",
+		Mode:   core.SymbolPalette, // 或 SymbolHierarchical、SymbolMulticolor
+		Colors: []core.Color{red, pink},
+		Effect: core.SymbolPulse, // 設定期間持續播放
+	},
+	Label: "喜歡",
+}
+```
+
+符號沿用繼承的字號、字重和文字顏色，像所在文字裡的一個字元那樣決定大小和對齊；`Weight` 和 `Scale` 改變筆畫和大小，`Variable` 加 `Value` 填滿可變符號的圖層。`ref.PlaySymbolEffect(core.SymbolBounce)` 播放一次效果，`SymbolFunc` 給出新的 `Name` 時以系統的轉場替換符號。SF Symbols 只能出現在 Apple 平台的應用程式裡，所以 SVG 要用其他圖稿，比如 Lucide 的。
 
 ## 帶樣式的圖片
 

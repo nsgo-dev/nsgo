@@ -768,6 +768,9 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		if in.color.GetUntracked() != ts.Color {
 			t.within(n.owner, func() { in.color.Set(ts.Color) })
 		}
+	case n.native != nil && n.native.symbol != nil:
+		// A symbol stands for a character of its text.
+		t.inheritSymbol(n, t.scaled(inherited.textStyle()))
 	case n.canvas != nil:
 		t.resolvePaint(n, &inherited)
 		if em := n.canvas.em; em != nil {
@@ -1044,6 +1047,14 @@ func (t *Tree) baselineDescent(w *node, align VerticalAlign) Points {
 	c := w
 	if kids := w.flatChildren(); len(kids) == 1 {
 		c = kids[0]
+	}
+	if c.native != nil && c.native.symbol != nil {
+		l := c.roundedLayout()
+		descent := c.native.symbol.descentAt(Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)})
+		if c != w {
+			return max(Points(w.roundedLayout().Size.Height)-Points(l.Location.Y)-Points(l.Size.Height)+descent, 0)
+		}
+		return descent
 	}
 	if c.canvas == nil || c.canvas.em == nil {
 		if baseline, ok := t.firstTextBaseline(w); ok {

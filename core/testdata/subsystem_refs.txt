@@ -1262,6 +1262,7 @@ attachNode.shownSize attachNode.size
 fittedAttachmentNode node
 fittedAttachmentNode.Measure nodeExtra.canvas
 fittedAttachmentNode.Measure nodeExtra.icon
+fittedAttachmentNode.Measure nodeExtra.native
 fittedAttachmentNode.apply Tree
 fittedAttachmentNode.apply Tree.mark
 fittedAttachmentNode.apply node.frame
@@ -1272,6 +1273,7 @@ fittedAttachmentNode.apply nodeExtra.canvas
 fittedAttachmentNode.apply textNode.box
 fittedAttachmentNode.apply textNode.dropTextLayout
 fittedAttachmentNode.descent nodeExtra.canvas
+fittedAttachmentNode.descent nodeExtra.native
 fittedAttachmentNode.firstBaseline firstLineBaseline
 fittedAttachmentNode.firstBaseline node.style
 fittedAttachmentNode.firstBaseline node.text
@@ -1306,12 +1308,16 @@ fittedAttachmentNode.Measure emNode.measure
 fittedAttachmentNode.Measure emNode.naturalSize
 fittedAttachmentNode.Measure iconNode.documentSize
 fittedAttachmentNode.Measure iconNode.naturalSize
+fittedAttachmentNode.Measure nativeNode.size
+fittedAttachmentNode.Measure nativeNode.symbol
 fittedAttachmentNode.apply canvasNode.effect
 fittedAttachmentNode.apply canvasNode.em
 fittedAttachmentNode.apply emNode.fitFontSize
 fittedAttachmentNode.apply emNode.fontSize
 fittedAttachmentNode.descent canvasNode.em
 fittedAttachmentNode.descent emNode.descentAt
+fittedAttachmentNode.descent nativeNode.symbol
+fittedAttachmentNode.descent symbolNode.descentAt
 
 layout -> lifecycle
 ParseEnvLength EnvInset
@@ -2229,6 +2235,7 @@ Tree.setClasses Tree.queuePeerSiblings
 auditToggle Canvas
 auditToggle Canvas.Draw
 auditToggle Canvas.Style
+classSelectorPart.matches nativeNode.symbol
 node.Measure EmBox.Ascent
 node.Measure EmBox.Descent
 node.Measure EmBox.Width
@@ -2325,6 +2332,8 @@ Tree.applyElementProp imageNode.config
 Tree.applyElementProp naturalOf
 Tree.baselineDescent canvasNode.em
 Tree.baselineDescent emNode.descentAt
+Tree.baselineDescent nativeNode.symbol
+Tree.baselineDescent symbolNode.descentAt
 Tree.childrenChanged Tree.queuePeerParent
 Tree.commit Tree.Graph
 Tree.commit Tree.emitOrientation
@@ -2393,6 +2402,7 @@ Tree.mount devState.component
 Tree.mountDevOverlay devSurface
 Tree.mountModal Tree.navShader
 Tree.pressLabel nativeNode.component
+Tree.resolveNode Tree.inheritSymbol
 Tree.resolveNode Tree.resolvePaint
 Tree.resolveNode Tree.setInputFontDeps
 Tree.resolveNode Tree.setTextFontDeps
@@ -2401,6 +2411,7 @@ Tree.resolveNode canvasNode.measureFont
 Tree.resolveNode emNode.fontSize
 Tree.resolveNode iconNode.color
 Tree.resolveNode iconNode.fontSize
+Tree.resolveNode nativeNode.symbol
 Tree.restyle Tree.queuePeerSiblings
 Tree.restyleGroup Tree.queuePeerSiblings
 Tree.setImage alphaThreshold

@@ -18,20 +18,28 @@ import (
 //
 // An icon is a decoration assistive technology does not see unless Label
 // names it.
+//
+// Symbol shows an SF Symbol natively on macOS, iOS, iPadOS and tvOS, the
+// SVG staying the icon's elsewhere and where the system lacks the symbol.
 type Icon struct {
 	// Class is Tailwind CSS classes, as View's: size-6 sizes it and
 	// text-* colors it.
-	Class     string
-	SVG       *SVG
-	SVGFunc   func() *SVG
-	Style     Style
-	StyleFunc func() Style
-	OnPress   func(PressEvent)
-	OnLayout  func(Bounds)
-	Ref       *Ref
-	Label     string
-	LabelFunc func() string
-	TestID    string
+	Class   string
+	SVG     *SVG
+	SVGFunc func() *SVG
+	// Symbol is the SF Symbol Apple targets show; SymbolFunc, when set,
+	// replaces it, again when what it reads changes, and a nil one shows
+	// the SVG.
+	Symbol     *Symbol
+	SymbolFunc func() *Symbol
+	Style      Style
+	StyleFunc  func() Style
+	OnPress    func(PressEvent)
+	OnLayout   func(Bounds)
+	Ref        *Ref
+	Label      string
+	LabelFunc  func() string
+	TestID     string
 	// documentSize measures it at its document's size (SVGView).
 	documentSize bool
 }
@@ -49,6 +57,12 @@ func enableIconMount() {
 }
 
 func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
+	if i.Symbol != nil || i.SymbolFunc != nil {
+		if p := t.symbols(); p != nil && !i.documentSize {
+			t.mountSymbolIcon(cx, parent, i, p)
+			return
+		}
+	}
 	if fn := iconMountHook.Load(); fn != nil {
 		(*fn)(t, cx, parent, i)
 		return

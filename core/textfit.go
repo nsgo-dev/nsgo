@@ -150,6 +150,10 @@ func (f *fittedAttachmentNode) Measure(known layout.Size[layout.Opt], available 
 		natural = n.icon.naturalSize()
 		natural.Width *= Points(f.scale)
 		natural.Height *= Points(f.scale)
+	case n.native != nil && n.native.symbol != nil:
+		natural = n.native.size
+		natural.Width *= Points(f.scale)
+		natural.Height *= Points(f.scale)
 	default:
 		return n.Measure(known, available)
 	}
@@ -164,6 +168,13 @@ func (f *fittedAttachmentNode) descent(align VerticalAlign) Points {
 	c := f
 	if len(f.children) == 1 {
 		c = f.children[0]
+	}
+	if sn := c.n.native; sn != nil && sn.symbol != nil {
+		descent := sn.symbol.descentAt(c.size())
+		if c != f {
+			return max(f.size().Height-Points(c.state.Rounded.Location.Y)-c.size().Height+descent, 0)
+		}
+		return descent
 	}
 	if c.n.canvas == nil || c.n.canvas.em == nil {
 		if baseline, ok := f.firstBaseline(); ok {
