@@ -253,6 +253,8 @@ Views are named with [test selectors](testing.md#a-test). Only tools on this mac
 
 While `-automation` runs, the app makes every view, so a `find` reaches any row of a long list, below a scroll view's fold too. A plain `nsgo dev` run makes only the views near the fold.
 
+On the web, the browser `-automation` starts has fake microphones and cameras and allows them without asking, as the test browser does.
+
 ### Record a test
 
 An agent can turn what it did into a test: `record` on the first screen, take the steps, then `export` to a `_test.go` file. `nsgo test` replays it without the agent:
