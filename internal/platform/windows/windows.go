@@ -3442,6 +3442,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if !clientCaptionButton(w.chrome.pressed) {
 			w.setHover(0)
 		}
+		if w.pointerOnDragArea() {
+			// Gone onto a drag area, whose non-client moves keep the hover.
+			w.tracking = false
+			return 0
+		}
 		w.mouseLeft()
 		return 0
 	case wmSetCursor:
@@ -3850,6 +3855,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return w.ncActivate(wParam, lParam)
 		}
 	case wmNCMouseMove, wmNCMouseHover, wmNCMouseLeave, wmNCLButtonDown, wmNCLButtonUp, wmNCLButtonDblClk:
+		if !w.embedded && w.engine != nil {
+			w.ncPointer(message, wParam, lParam)
+		}
 		if !w.embedded && w.ncMouse(message, wParam) {
 			return 0
 		}

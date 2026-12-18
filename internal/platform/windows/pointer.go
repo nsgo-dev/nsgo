@@ -268,9 +268,80 @@ func (w *window) panelHoverPoint() (point, bool) {
 			return point{}, false
 		}
 	}
-	// A window drag area is non-client to Windows even inside client pixels.
-	hit := uintptr(uint32(uint16(at.X)) | uint32(uint16(at.Y))<<16)
-	return client, w.hwnd != 0 && w.ncHitTest(hit) == htClient
+	// A window drag area is non-client to Windows even inside client
+	// pixels, but its views are under the pointer all the same (#4978).
+	hit := w.ncHitTest(screenParam(at))
+	return client, hit == htClient || hit == htCaption
+}
+
+func screenParam(at point) uintptr {
+	return uintptr(uint32(uint16(at.X)) | uint32(uint16(at.Y))<<16)
+}
+
+// dragAreaAt reports the client pixel of screen point at when a view that
+// drags the window lies there: Windows calls it the caption and sends its
+// moves as non-client ones, yet its views follow hovers as any others.
+func (w *window) dragAreaAt(at point) (point, bool) {
+	client := at
+	var bounds rect
+	if ok, _, _ := screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return point{}, false
+	}
+	if ok, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&bounds))); ok == 0 ||
+		client.X < bounds.Left || client.X >= bounds.Right || client.Y < bounds.Top || client.Y >= bounds.Bottom {
+		return point{}, false
+	}
+	return client, w.ncHitTest(screenParam(at)) == htCaption
+}
+
+// pointerOnDragArea reports whether the pointer, which a leave message
+// says left the client or the non-client area, rests on a drag area.
+func (w *window) pointerOnDragArea() bool {
+	at, ok := w.pointerScreenPosition()
+	if !ok || w.opts.test == nil && windowAtScreenPoint(at) != w.hwnd {
+		return false
+	}
+	_, ok = w.dragAreaAt(at)
+	return ok
+}
+
+// ncPointer follows the pointer over a drag area, which Windows reports
+// in non-client messages, so the hover the client's moves gave stays
+// (#4978).
+func (w *window) ncPointer(message uint32, wParam, lParam uintptr) {
+	switch message {
+	case wmNCMouseMove:
+		if wParam == htCaption {
+			at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
+			if client, ok := w.dragAreaAt(at); ok {
+				w.pointer, w.pointerIn = w.point(client.X, client.Y), true
+				w.hoverViews()
+				w.hoverBars(w.pointer)
+				return
+			}
+		}
+		if w.pointerIn {
+			w.mouseLeft()
+		}
+	case wmNCMouseLeave:
+		// Gone into the client, whose moves follow, or out of the window.
+		if w.pointerIn && !w.overClient() {
+			w.mouseLeft()
+		}
+	}
+}
+
+// overClient reports whether the pointer is over the window's client
+// area or a drag area in it.
+func (w *window) overClient() bool {
+	at, ok := w.pointerScreenPosition()
+	if !ok || w.opts.test == nil && windowAtScreenPoint(at) != w.hwnd {
+		return false
+	}
+	if _, ok := w.dragAreaAt(at); ok {
+		return true
+	}
+	return w.ncHitTest(screenParam(at)) == htClient
 }
 
 // mouseLeft follows the mouse out of the client area.

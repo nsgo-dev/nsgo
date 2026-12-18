@@ -1737,6 +1737,52 @@ func TestHoverFollowsThePointer(t *testing.T) {
 	waitForText(t, hwnd, title+"|2|2", done)
 }
 
+// TestHoverFollowsThePointerOverDragAreas moves the mouse onto a view
+// that drags the window, where Windows sends only non-client moves: the
+// view hears the pointer enter, and leave once it leaves (#4978).
+func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	title := "nsgo-native-drag-hover"
+	app := func(cx *core.Scope) core.Node {
+		in, out := core.NewSignal(cx, 0), core.NewSignal(cx, 0)
+		cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%d|%d", title, in.Get(), out.Get())) })
+		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10),
+			Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+				Style:        core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
+				OnMouseEnter: func(core.MouseEvent) { in.Update(func(n int) int { return n + 1 }) },
+				OnMouseLeave: func(core.MouseEvent) { out.Update(func(n int) int { return n + 1 }) }},
+		}}
+	}
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer close(done)
+		Run(app, Options{Title: title + "|0|0", Width: 360, Height: 240})
+	}()
+	hwnd := waitForWindow(t, title+"|0|0", done)
+	if hwnd == 0 {
+		return
+	}
+	t.Cleanup(func() {
+		postMessageW.Call(hwnd, wmClose, 0, 0)
+		<-done
+	})
+	var at point
+	onMain(t, hwnd, func(w *window) {
+		at = point{w.px(60), w.px(50)}
+		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+		if got := w.ncHitTest(screenParam(at)); got != htCaption {
+			t.Errorf("ncHitTest(drag area) = %d, want %d (HTCAPTION)", got, htCaption)
+		}
+	})
+	postMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
+	postMessageW.Call(hwnd, wmNCMouseLeave, 0, 0)
+	waitForText(t, hwnd, title+"|1|1", done)
+}
+
 // TestStickyListRowsStayPinned turns the wheel over a list whose first
 // row sticks: the row stays at the top, moved natively from its frame.
 func TestStickyListRowsStayPinned(t *testing.T) {
