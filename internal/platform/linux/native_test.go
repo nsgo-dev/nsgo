@@ -2144,6 +2144,66 @@ func TestAReleaseClicksOnlyWhereThePressWentDown(t *testing.T) {
 	waitForTitle(t, w, "release| a")
 }
 
+// TestAReleaseAfterADropdownClosesOnPressDownClicksNothing opens a dropdown
+// over a view that takes presses, whose row closes it as the press goes
+// down: the release at the same point, over the view the dropdown exposed,
+// clicks nothing, as on the other desktops.
+func TestAReleaseAfterADropdownClosesOnPressDownClicksNothing(t *testing.T) {
+	app := func(cx *core.Scope) core.Node {
+		log := core.NewSignal(cx, "")
+		open := core.NewSignal(cx, true)
+		cx.Effect(func() { cx.SetTitle("dropdown|" + log.Get()) })
+		say := func(name string) { log.Update(func(s string) string { return s + " " + name }) }
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: driver.Pt(300), Height: driver.Pt(200), Background: driver.RGB(0xffffff)},
+			Children: []core.Node{
+				core.View{Ref: &trigger, OnPress: func(core.PressEvent) { say("trigger") },
+					Style: core.Style{Position: core.Absolute, Left: driver.Pt(20), Top: driver.Pt(10), Width: driver.Pt(120), Height: driver.Pt(30)}},
+				core.View{OnPress: func(core.PressEvent) { say("under") }, OnPressDown: func(core.PressEvent) { say("under-down") },
+					Style: core.Style{Position: core.Absolute, Left: driver.Pt(20), Top: driver.Pt(60), Width: driver.Pt(120), Height: driver.Pt(60)}},
+				core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+					return core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "dropdown",
+						Style: core.Style{Width: driver.Pt(120), Height: driver.Pt(100), Background: driver.RGB(0x2244aa)},
+						Children: []core.Node{
+							// The row takes presses too, so the press's target is the row, which is gone when the release comes.
+							core.View{OnPressDown: func(core.PressEvent) { say("row"); open.Set(false) }, OnPress: func(core.PressEvent) { say("row-click") },
+								Style: core.Style{Position: core.Absolute, Top: driver.Pt(40), Width: driver.Pt(120), Height: driver.Pt(30)}},
+						}}
+				}},
+			}}
+	}
+	w := startTestWindow(t, app, Options{Title: "dropdown|start", Width: 300, Height: 200})
+	waitForTitle(t, w, "dropdown|")
+	dropdown := func() (open bool) {
+		w.onLoop(t, func() {
+			for _, v := range w.views {
+				if v != nil && v.viewProps().TestID == "dropdown" {
+					open = true
+				}
+			}
+		})
+		return open
+	}
+	for deadline := time.Now().Add(5 * time.Second); !dropdown(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the dropdown did not open")
+		}
+	}
+	// The row, 40 points into the dropdown below the trigger, covers the view below.
+	at := driver.Point{X: 80, Y: 95}
+	w.onLoop(t, func() { w.pointerDown(at, 1, 0, 0, 1) })
+	waitForTitle(t, w, "dropdown| row")
+	for deadline := time.Now().Add(5 * time.Second); dropdown(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the dropdown stayed open after its row's press went down")
+		}
+	}
+	w.onLoop(t, func() { w.pointerUp(at) })
+	// A press on the exposed view afterwards is its own, and shows the release before it reached nothing.
+	w.onLoop(t, func() { w.pointerDown(at, 1, 0, 0, 1); w.pointerUp(at) })
+	waitForTitle(t, w, "dropdown| row under-down under")
+}
+
 // responderApp is a view that takes the touches as they start and logs
 // its responder's events in the title.
 func responderApp(title string) func(*core.Scope) core.Node {
