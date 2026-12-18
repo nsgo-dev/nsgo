@@ -237,8 +237,8 @@ jobs:
             let changedCode = [];
             if (fixTitle.test(pr.title) && !reason) {
               const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
-              // A removed test is not a regression test, but a removed line of code is still a change to code.
-              const addsTest = files.some((f) => f.status !== 'removed' && isTest(f.filename));
+              // A removed test, or one only renamed or trimmed, adds no regression test, but a removed line of code is still a change to code.
+              const addsTest = files.some((f) => f.status !== 'removed' && f.additions > 0 && isTest(f.filename));
               changedCode = files.map((f) => f.filename).filter(isCode);
               wanted = !addsTest && changedCode.length > 0;
             }
