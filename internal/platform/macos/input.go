@@ -158,6 +158,7 @@ func registerInput() {
 		{Cmd: sel("didAddSubview:"), Fn: inheritLayoutDirection},
 	}
 	registerPaste()
+	fieldMethods = append(fieldMethods, contextMenuMethods(inputOf)...)
 	delegate := []*objc.Protocol{objc.GetProtocol("NSTextFieldDelegate")}
 	classField = register("NsgoField", apple.Class("NSTextField"), delegate, fieldMethods)
 	classSecureField = register("NsgoSecureField", apple.Class("NSSecureTextField"), delegate, fieldMethods)
@@ -233,7 +234,7 @@ func registerInput() {
 			}},
 			{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
 			{Cmd: selInputDidScroll, Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).didScroll() }},
-		}))
+		}, contextMenuMethods(inputOf)))
 }
 
 // editorCursor keeps a text view from setting the cursor, which is the

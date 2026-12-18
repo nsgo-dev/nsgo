@@ -26,11 +26,11 @@ func pasteEditorMethods() []objc.MethodDef {
 			apple.Super(self, cmd, sender)
 		}
 	}
-	return []objc.MethodDef{
+	return append([]objc.MethodDef{
 		{Cmd: sel("paste:"), Fn: paste},
 		{Cmd: sel("pasteAsPlainText:"), Fn: paste},
 		{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
-	}
+	}, contextMenuMethods(pasteInput)...)
 }
 
 func registerPaste() {
