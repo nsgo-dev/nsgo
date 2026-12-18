@@ -15,7 +15,7 @@ const red, blue driver.Color = 0xff0000ff, 0x0000ffff
 
 func TestCellCanvasDots(t *testing.T) {
 	d := driver.NewDrawing(nil).SetFillColor(red).FillRect(0, 0, 8, 16)
-	g := playCanvas(d, driver.Size{Width: 32, Height: 32})
+	g := playCanvas(d, d.Ops, driver.Size{Width: 32, Height: 32})
 	if s, c, ok := g.braille(0, 0); !ok || s != "⣿" || c != red {
 		t.Fatalf("filled cell: %q %x %v", s, c, ok)
 	}
@@ -26,7 +26,7 @@ func TestCellCanvasDots(t *testing.T) {
 	// A stroke is one dot wide; the cell takes its last painted dot's color.
 	d = driver.NewDrawing(nil).SetStrokeColor(red).BeginPath().MoveTo(2, 2).LineTo(30, 2).Stroke().
 		SetStrokeColor(blue).BeginPath().MoveTo(2, 2).LineTo(2, 30).Stroke()
-	g = playCanvas(d, driver.Size{Width: 32, Height: 32})
+	g = playCanvas(d, d.Ops, driver.Size{Width: 32, Height: 32})
 	if s, c, _ := g.braille(0, 0); s != "⡏" || c != blue {
 		t.Fatalf("corner cell: %q %x", s, c)
 	}
@@ -36,17 +36,18 @@ func TestCellCanvasDots(t *testing.T) {
 
 	// Transforms, even-odd fills and clips.
 	d = driver.NewDrawing(nil).Translate(8, 0).SetFillColor(red).BeginPath().Rect(0, 0, 16, 16).Rect(4, 4, 8, 8).FillEvenOdd()
-	g = playCanvas(d, driver.Size{Width: 32, Height: 16})
+	g = playCanvas(d, d.Ops, driver.Size{Width: 32, Height: 16})
 	if g.on[0] || !g.on[2] || g.on[1*g.w+3] {
 		t.Fatalf("translated even-odd ring:\n%s", dotRows(g))
 	}
 	d = driver.NewDrawing(nil).BeginPath().Rect(0, 0, 8, 8).Clip().SetFillColor(red).FillRect(0, 0, 32, 32)
-	g = playCanvas(d, driver.Size{Width: 32, Height: 32})
+	g = playCanvas(d, d.Ops, driver.Size{Width: 32, Height: 32})
 	if !g.on[0] || g.on[2] || g.on[2*g.w] {
 		t.Fatalf("clipped fill:\n%s", dotRows(g))
 	}
 	// A nearly transparent paint draws nothing.
-	g = playCanvas(driver.NewDrawing(nil).SetFillColor(0xff000010).FillRect(0, 0, 32, 32), driver.Size{Width: 32, Height: 32})
+	d = driver.NewDrawing(nil).SetFillColor(0xff000010).FillRect(0, 0, 32, 32)
+	g = playCanvas(d, d.Ops, driver.Size{Width: 32, Height: 32})
 	if g.on[0] {
 		t.Fatal("a transparent fill drew")
 	}

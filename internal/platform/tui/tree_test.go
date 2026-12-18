@@ -277,7 +277,7 @@ func TestCellRenderWideClippingAndReordering(t *testing.T) {
 	}
 }
 
-func TestCellAnimationReadsReportZero(t *testing.T) {
+func TestCellAnimationReadsReportValues(t *testing.T) {
 	tr, events := fixture()
 	*events = nil
 	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{
@@ -294,8 +294,8 @@ func TestCellAnimationReadsReportZero(t *testing.T) {
 	}
 	for i, wantID := range []uint32{7, 8} {
 		ev := (*events)[i]
-		if ev.Kind != driver.EventAnimation || ev.Count != wantID || ev.Value != 0 || !ev.Finished {
-			t.Fatalf("event[%d] = %+v, want finished zero EventAnimation for ID %d", i, ev, wantID)
+		if want := []float32{100, 40}[i]; ev.Kind != driver.EventAnimation || ev.Count != wantID || ev.Value != want {
+			t.Fatalf("event[%d] = %+v, want EventAnimation %v for ID %d", i, ev, want, wantID)
 		}
 	}
 }

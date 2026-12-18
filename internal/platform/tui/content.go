@@ -116,7 +116,7 @@ func (t *tree) drawContent(g *grid, v *view, x, y int, q driver.Point) {
 	switch v.kind {
 	case driver.KindCanvas:
 		if v.dots == nil {
-			v.dots = playCanvas(v.drawing, v.frame.Size)
+			v.dots = playCanvas(v.drawing, t.animator.CanvasOps(v.id, v.drawing), v.frame.Size)
 		}
 		col, row := int(math.Floor(float64(q.X/cellWidth))), int(math.Floor(float64(q.Y/cellHeight)))
 		if s, c, ok := v.dots.braille(col, row); ok {

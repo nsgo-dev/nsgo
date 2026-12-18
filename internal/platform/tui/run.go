@@ -54,6 +54,11 @@ type surface struct {
 	pasting       bool
 	paste         strings.Builder
 	held          map[string]driver.NodeID
+	// epoch is when the surface started, for the animations' clock;
+	// ticking says a frame for them is due, and animating that they run.
+	epoch     time.Time
+	ticking   bool
+	animating atomic.Bool
 }
 
 func terminalEnvironment() driver.Environment {
@@ -92,7 +97,7 @@ func openScreen() (tcell.Screen, error) {
 }
 
 func newSurface(screen tcell.Screen) *surface {
-	w := &surface{screen: screen, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	w := &surface{screen: screen, wake: make(chan struct{}, 1), done: make(chan struct{}), epoch: time.Now()}
 	w.tree = newTree(func(ev driver.Event) {
 		if w.engine != nil {
 			w.engine.Dispatch(ev)
@@ -361,7 +366,28 @@ func termColor(c driver.Color) color.Color {
 	return color.NewRGBColor(int32(c>>24), int32(c>>16&255), int32(c>>8&255))
 }
 
+// tick asks for the next frame of the animations, a display frame on.
+func (w *surface) tick() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.ticking {
+		return
+	}
+	w.ticking = true
+	time.AfterFunc(time.Second/60, func() {
+		w.mu.Lock()
+		w.ticking = false
+		w.mu.Unlock()
+		w.notify()
+	})
+}
+
 func (w *surface) paint() {
+	running := w.tree.step(time.Since(w.epoch))
+	w.animating.Store(running)
+	if running {
+		w.tick()
+	}
 	g := w.tree.render(w.width, w.height)
 	if w.screen != nil {
 		for y := range g.height {

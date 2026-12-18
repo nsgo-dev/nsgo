@@ -235,7 +235,9 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 	}
 	return err
 }
-func (t *testSurface) Animating() bool { return t.w.batches.Len() > 0 || t.w.frame.Load() }
+func (t *testSurface) Animating() bool {
+	return t.w.batches.Len() > 0 || t.w.frame.Load() || t.w.animating.Load()
+}
 func (t *testSurface) Resize(size driver.Size) error {
 	if size.Width <= 0 || size.Height <= 0 {
 		return fmt.Errorf("terminal surface size must be positive")

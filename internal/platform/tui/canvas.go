@@ -67,8 +67,9 @@ func paintColor(c driver.Color, alpha float32) (driver.Color, bool) {
 	return c | 255, true
 }
 
-// playCanvas plays d onto a grid of dots for a view of size.
-func playCanvas(d *driver.Drawing, size driver.Size) *dots {
+// playCanvas plays ops, d's with its animated arguments in place, onto a
+// grid of dots for a view of size.
+func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots {
 	g := &dots{w: max(int(math.Ceil(float64(size.Width)/dotSize)), 1), h: max(int(math.Ceil(float64(size.Height)/dotSize)), 1)}
 	g.on, g.color, g.seq = make([]bool, g.w*g.h), make([]driver.Color, g.w*g.h), make([]int, g.w*g.h)
 	if d == nil {
@@ -142,8 +143,8 @@ func playCanvas(d *driver.Drawing, size driver.Size) *dots {
 		order++
 		g.on[i], g.color[i], g.seq[i] = true, c, order
 	}
-	for i := range d.Ops {
-		op := &d.Ops[i]
+	for i := range ops {
+		op := &ops[i]
 		x, y := float64(op.X), float64(op.Y)
 		switch op.Kind {
 		case driver.DrawSave:

@@ -130,10 +130,14 @@ type tree struct {
 	// post runs a function on the tree's goroutine, for loads that end
 	// off it; nil leaves images unloaded.
 	post func(func())
+	// animator plays the app's native animations, which step draws.
+	animator *driver.Animator
 }
 
 func newTree(send func(driver.Event)) *tree {
-	return &tree{views: map[driver.NodeID]*view{}, send: send, width: 80, height: 24, locale: "en"}
+	t := &tree{views: map[driver.NodeID]*view{}, send: send, width: 80, height: 24, locale: "en"}
+	t.animator = driver.NewAnimator(t.emit)
+	return t
 }
 func (t *tree) emit(e driver.Event) {
 	if t.send != nil {
@@ -249,13 +253,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
 			t.emit(driver.NoBiometric(&it))
 		case driver.ItemAnimation:
-			// The terminal backend does not apply animated transforms, so
-			// every bound node evaluates to 0 in its layout coordinates.
-			for _, op := range it.Animation() {
-				if op.Kind == driver.AnimRead {
-					t.emit(driver.Event{Kind: driver.EventAnimation, Count: op.ID, Finished: true})
-				}
-			}
+			t.animator.Apply(it.Animation())
 		default:
 			if v == nil {
 				continue
@@ -302,6 +300,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 				t.stopImage(v)
 				v.drawing.Release()
 				v.drawing = nil
+				t.animator.Forget(v.id)
 				delete(t.views, it.ID)
 			case driver.ItemFrame:
 				if v.frame.Size != it.Frame.Size {
@@ -319,6 +318,11 @@ func (t *tree) apply(b *driver.MountBatch) {
 				v.drawing.Release()
 				v.drawing, v.dots = it.Drawing, nil
 				v.drawing.Retain()
+				var slots []driver.DrawSlot
+				if v.drawing != nil {
+					slots = v.drawing.Slots
+				}
+				t.animator.BindCanvas(v.id, slots)
 			case driver.ItemViewStyle:
 				if it.ViewStyle != nil {
 					v.style = *it.ViewStyle
@@ -449,12 +453,16 @@ func (t *tree) hit(p driver.Point, match func(*view) bool) *view {
 		if !visible(v) {
 			return nil
 		}
-		local, ok := driver.IntoView(v.frame, v.style.Matrix(v.frame.Size), p)
+		st := t.styleOf(v)
+		if st.Opacity < .03 {
+			return nil
+		}
+		local, ok := driver.IntoView(v.frame, st.Matrix(v.frame.Size), p)
 		if !ok {
 			return nil
 		}
 		self, children := driver.ReachView(v.frame.Size, &v.props, v.overflow, v.transformed, local)
-		if (v.style.Clip || v.kind == driver.KindScroll) && !(driver.Bounds{Size: v.frame.Size}).Contains(local) {
+		if (st.Clip || v.kind == driver.KindScroll) && !(driver.Bounds{Size: v.frame.Size}).Contains(local) {
 			children = false
 		}
 		if children {
@@ -493,10 +501,11 @@ func (t *tree) render(width, height int) *grid {
 	t.width, t.height = g.width, g.height
 	var draw func(*view, driver.Matrix3D, []clip)
 	draw = func(v *view, parent driver.Matrix3D, clips []clip) {
-		if !visible(v) {
+		st := t.styleOf(v)
+		if !visible(v) || st.Hidden || st.Opacity < .03 {
 			return
 		}
-		matrix := parent.Mul(driver.Translate3D(float64(v.frame.Origin.X), float64(v.frame.Origin.Y), 0)).Mul(v.style.Matrix(v.frame.Size))
+		matrix := parent.Mul(driver.Translate3D(float64(v.frame.Origin.X), float64(v.frame.Origin.Y), 0)).Mul(st.Matrix(v.frame.Size))
 		for y := range g.height {
 			for x := range g.width {
 				p := driver.Point{X: (driver.Points(x) + 0.5) * cellWidth, Y: (driver.Points(y) + 0.5) * cellHeight}
@@ -507,14 +516,14 @@ func (t *tree) render(width, height int) *grid {
 				if !ok || !(driver.Bounds{Size: v.frame.Size}).Contains(q) {
 					continue
 				}
-				if v.style.Background&255 != 0 {
+				if st.Background&255 != 0 {
 					g.put(x, y, " ", 1, driver.TextStyle{})
 					c := g.at(x, y)
-					c.bg = v.style.Background.Over(c.bg)
+					c.bg = st.Background.Over(c.bg)
 					c.text = " "
 					c.width = 1
 				}
-				if v.style.BorderWidth > 0 && v.style.BorderColor&255 != 0 {
+				if st.BorderWidth > 0 && st.BorderColor&255 != 0 {
 					left, right, top, bottom := q.X < cellWidth, q.X >= v.frame.Size.Width-cellWidth, q.Y < cellHeight, q.Y >= v.frame.Size.Height-cellHeight
 					b := ""
 					switch {
@@ -532,7 +541,7 @@ func (t *tree) render(width, height int) *grid {
 						b = "│"
 					}
 					if b != "" {
-						g.put(x, y, b, 1, driver.TextStyle{Color: v.style.BorderColor})
+						g.put(x, y, b, 1, driver.TextStyle{Color: st.BorderColor})
 					}
 				}
 				if v.kind == driver.KindCanvas || v.kind == driver.KindImage {
@@ -546,9 +555,9 @@ func (t *tree) render(width, height int) *grid {
 		if hosted(v) {
 			drawAlternative(g, v, matrix, clips)
 		}
-		if v.style.Clip || v.kind == driver.KindScroll {
+		if st.Clip || v.kind == driver.KindScroll {
 			// Inside the border, as CSS clips overflow to the padding box.
-			x, y, w, h, _ := v.style.ClipBox(v.frame.Size)
+			x, y, w, h, _ := st.ClipBox(v.frame.Size)
 			box := driver.Bounds{Origin: driver.Point{X: driver.Points(x), Y: driver.Points(y)}, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 			clips = append(slices.Clip(clips), clip{matrix, box})
 		}
@@ -579,8 +588,12 @@ func (t *tree) render(width, height int) *grid {
 				}
 			}
 		}
+		animColor, animated := t.textColor(v)
 		if layout != nil {
 			for _, glyph := range layout.glyphs {
+				if animated && v.kind == driver.KindText {
+					glyph.style.Color = animColor
+				}
 				if glyph.hidden {
 					continue
 				}
