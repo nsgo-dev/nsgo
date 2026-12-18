@@ -142,7 +142,7 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 			variations := driver.FontAndroidVariationSettings(op.Font)
 			hasAxes := variations != ""
 			hasFeatures := len(op.Font.Features) > 0
-			w.flags(op.Font.Italic, hasAxes, hasFeatures)
+			w.flags(op.Font.Italic, hasAxes, hasFeatures, op.TextRendering == driver.TextRenderingGeometricPrecision)
 			w.byte(byte(op.Font.Variant))
 			if hasAxes {
 				w.str(variations)

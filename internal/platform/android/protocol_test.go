@@ -1312,3 +1312,26 @@ func TestWriteAlertEmptyActionsSuppliesLocalizedDismissal(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteDrawingMarksGeometricText checks that a canvas text op tells CanvasNode its glyphs are geometric-precision (bit 8 of its font flags), which it shears off the axes so Skia keeps them off the pixel grid.
+func TestWriteDrawingMarksGeometricText(t *testing.T) {
+	for _, r := range []driver.TextRendering{driver.TextRenderingAuto, driver.TextRenderingGeometricPrecision} {
+		var w writer
+		writeDrawing(&w, &driver.Drawing{
+			Ops: []driver.DrawOp{{Kind: driver.DrawFillText, Text: "Hg", Font: driver.Font{Size: 18, Weight: 400}, TextRendering: r}},
+		})
+		rd := reader{w.buf}
+		_ = rd.u32() // op bytes length
+		_ = rd.byte()
+		_ = rd.str()                // text
+		_ = rd.float()              // x
+		_ = rd.float()              // y
+		_ = rd.str()                // family
+		_ = rd.float()              // size
+		_, _ = rd.byte(), rd.byte() // weight
+		flags := rd.byte()
+		if got, want := flags&8 != 0, r == driver.TextRenderingGeometricPrecision; got != want {
+			t.Errorf("text rendering %v: geometric flag = %v, want %v", r, got, want)
+		}
+	}
+}

@@ -827,6 +827,8 @@ class CanvasNode extends View {
             PorterDuff.Mode.DARKEN, PorterDuff.Mode.LIGHTEN};
 
     private static final class Player {
+        /** Four times the 1/4096 under which Skia counts a transform axis-aligned (shearText). */
+        private static final float TEXT_SHEAR = 1f / 1024f;
         private final Canvas canvas;
         private final float width, height;
         private final float scaleX, scaleY;
@@ -1290,6 +1292,7 @@ class CanvasNode extends View {
             boolean italic = (flags & 1) != 0;
             boolean hasAxes = (flags & 2) != 0;
             boolean hasFeatures = (flags & 4) != 0;
+            boolean geometric = (flags & 8) != 0;
             int variant = b.get() & 0xff;
             String variations = hasAxes ? string(b) : null;
             if (variations != null && variations.isEmpty()) variations = null;
@@ -1312,8 +1315,27 @@ class CanvasNode extends View {
             if (Build.VERSION.SDK_INT >= 26) paint.setFontVariationSettings(variations);
             canvas.save();
             canvas.concat(state.ctm);
+            if (geometric) shearText(text, x);
             draw(() -> canvas.drawText(text, x, y, paint), true);
             canvas.restore();
+        }
+
+        /**
+         * Shears a geometric-precision text's y by its x around its middle,
+         * TEXT_SHEAR in device space: Skia rounds the baseline of glyphs
+         * under a transform it counts axis-aligned, skewed under 1/4096,
+         * even with subpixel text, as the web backend's shearText says.
+         */
+        private void shearText(String text, float x) {
+            float[] v = new float[9];
+            canvas.getMatrix().getValues(v);
+            float scale = (float) Math.sqrt(Math.abs(v[Matrix.MSCALE_X] * v[Matrix.MSCALE_Y] - v[Matrix.MSKEW_X] * v[Matrix.MSKEW_Y]));
+            if (!(scale > 0f)) return;
+            float e = TEXT_SHEAR / scale;
+            float mid = x + paint.measureText(text) / 2f;
+            Matrix shear = new Matrix();
+            shear.setValues(new float[] {1f, 0f, 0f, e, 1f, -e * mid, 0f, 0f, 1f});
+            canvas.concat(shear);
         }
 
         private void image(ByteBuffer b) {
