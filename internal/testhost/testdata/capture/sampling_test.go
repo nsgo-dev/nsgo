@@ -26,9 +26,9 @@ func TestCanvasAtlasSampling(t *testing.T) {
 // checkImageSampling draws the sampling squares with draw on a canvas and, with images, checks the Image views and offscreen sources too.
 func checkImageSampling(t *testing.T, draw func(*core.Drawing, core.ImageSource, float32), images bool) {
 	switch nsgotest.Target() {
-	case "macos", "ios_simulator", "android", "linux", "web":
+	case "macos", "ios_simulator", "android", "windows", "linux", "web":
 	default:
-		t.Skip("checks the composited capture on macOS, iOS simulator, Android, Linux and web")
+		t.Skip("checks the composited capture on macOS, iOS simulator, Android, Windows, Linux and web")
 	}
 	src := canvastest.Checkerboard(16, 16)
 	frame := canvastest.Checkerboard(320, 180)
