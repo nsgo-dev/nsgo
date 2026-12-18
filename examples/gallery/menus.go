@@ -271,6 +271,29 @@ func menusDemo(cx *core.Scope) core.Node {
 		}}
 	}
 
+	// An input in a ContextMenu opens the app's menu in place of the platform's, whose edit items run through its Ref.
+	fieldMenu := func(cx *core.Scope) core.Node {
+		tr := locales.For(cx)
+		ref := new(core.Ref)
+		text := core.NewSignal(cx, tr.MenusTheFieldText())
+		cannot := func(a core.EditAction) func() bool { return func() bool { return ref.EditActions()&a == 0 } }
+		return Card{Title: tr.MenusInATextField(), Description: Hint(cx, tr.MenusHoldAFingerInThe(), tr.MenusRightClickTheField()), Children: []core.Node{
+			ui.ContextMenu{OnOpenChange: changed(tr.MenusInATextField()),
+				Trigger: ui.Input{TestID: "menu-field", Ref: ref, Label: tr.MenusInATextField(), Value: text.Get, OnChange: text.Set},
+				Children: []core.Node{
+					ui.MenuItem{Text: tr.MenusUndo(), Disabled: cannot(core.EditUndo), OnSelect: ref.Undo},
+					ui.MenuItem{Text: tr.MenusRedo(), Disabled: cannot(core.EditRedo), OnSelect: ref.Redo},
+					ui.MenuSeparator{},
+					ui.MenuItem{Text: tr.MenusCut(), Disabled: cannot(core.EditCut), OnSelect: ref.Cut},
+					ui.MenuItem{Text: tr.MenusCopy(), Disabled: cannot(core.EditCopy), OnSelect: ref.Copy},
+					ui.MenuItem{Text: tr.MenusPaste(), Disabled: cannot(core.EditPaste), OnSelect: ref.Paste},
+					ui.MenuItem{Text: tr.MenusSelectAll(), Disabled: cannot(core.EditSelectAll), OnSelect: ref.SelectAll},
+					ui.MenuSeparator{},
+					ui.MenuItem{Text: tr.MenusClear(), Variant: ui.MenuItemDanger, Disabled: func() bool { return text.Get() == "" }, OnSelect: func() { text.Set("") }},
+				}},
+		}}
+	}
+
 	longList := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
 		zone := core.NewSignal(cx, "UTC+8 Hong Kong")
@@ -377,5 +400,5 @@ func menusDemo(cx *core.Scope) core.Node {
 		}}
 	}
 
-	return demoPage(cx, pageProps{}, menuPlayground, contextMenuCard, menuBar, rows, longList, commands, native, appMenu, eventsCard)
+	return demoPage(cx, pageProps{}, menuPlayground, contextMenuCard, menuBar, rows, fieldMenu, longList, commands, native, appMenu, eventsCard)
 }
