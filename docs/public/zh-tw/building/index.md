@@ -48,7 +48,7 @@ Web 建置包含預壓縮的 `.wasm.br` 和 `.wasm.gz`；怎樣提供它們見[�
 
 ## 終端機
 
-`nsgo dev -target tui` 在終端機中執行應用程式，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目標）建置命令列可執行檔案。一個字元格是 8×16 點。文字、邊框、捲動、焦點和編輯可用；畫布、圖片、媒體和動畫暫不支援。`dev` 佔用終端機時，日誌寫入 `.nsgo/tui.log`。見 `examples/tui`。
+`nsgo dev -target tui` 在終端機中執行應用程式，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目標）建置命令列可執行檔案。一個字元格是 8×16 點。文字、邊框、捲動、焦點、編輯、動畫、提示框和右鍵選單可用；畫布用點字點繪製，圖片用半格方塊繪製，影片、網頁視圖和原生元件保留位置並顯示其無障礙標籤。`dev` 佔用終端機時，日誌寫入 `.nsgo/tui.log`。見 `examples/tui`。
 
 ## 許可證宣告
 

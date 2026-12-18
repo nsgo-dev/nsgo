@@ -48,7 +48,7 @@ In GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) with `fe
 
 ## Terminal
 
-`nsgo dev -target tui` runs the app in a terminal, and `nsgo build -target tui_macos_arm64` (or another `tui_` target) builds a console executable. A cell is 8 by 16 points. Text, borders, scrolling, focus and editing work; canvases, images, media and animation do not yet. While `dev` owns the terminal, logs go to `.nsgo/tui.log`. See `examples/tui`.
+`nsgo dev -target tui` runs the app in a terminal, and `nsgo build -target tui_macos_arm64` (or another `tui_` target) builds a console executable. A cell is 8 by 16 points. Text, borders, scrolling, focus, editing, animations, alerts and context menus work; canvases draw in braille dots and images in half blocks, while videos, web views and native components keep their box and show their accessibility label. While `dev` owns the terminal, logs go to `.nsgo/tui.log`. See `examples/tui`.
 
 ## License notices
 

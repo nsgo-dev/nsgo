@@ -48,7 +48,7 @@ GitHub Actions'ta `fetch: linux_x64,macos_arm64,windows_x64` ile [setup-nsgo](ht
 
 ## Terminal
 
-`nsgo dev -target tui` uygulamayı bir terminalde çalıştırır ve `nsgo build -target tui_macos_arm64` (veya başka bir `tui_` hedefi) bir konsol yürütülebilir dosyası derler. Bir hücre 8'e 16 noktadır. Metin, kenarlıklar, kaydırma, odak ve düzenleme çalışır; tuvaller, görseller, medya ve animasyon henüz çalışmaz. `dev` terminali kullanırken günlükler `.nsgo/tui.log`'a gider. `examples/tui` bölümüne bakın.
+`nsgo dev -target tui` uygulamayı bir terminalde çalıştırır ve `nsgo build -target tui_macos_arm64` (veya başka bir `tui_` hedefi) bir konsol yürütülebilir dosyası derler. Bir hücre 8'e 16 noktadır. Metin, kenarlıklar, kaydırma, odak, düzenleme, animasyonlar, uyarılar ve bağlam menüleri çalışır; tuvaller braille noktalarıyla, görseller yarım bloklarla çizilir; videolar, web görünümleri ve yerel bileşenler kutularını korur ve erişilebilirlik etiketlerini gösterir. `dev` terminali kullanırken günlükler `.nsgo/tui.log`'a gider. `examples/tui` bölümüne bakın.
 
 ## Lisans bildirimleri
 

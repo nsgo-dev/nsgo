@@ -48,7 +48,7 @@ Web 构建包含预压缩的 `.wasm.br` 和 `.wasm.gz`；怎样提供它们见[�
 
 ## 终端
 
-`nsgo dev -target tui` 在终端中运行应用，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目标）构建命令行可执行文件。一个字符格是 8×16 点。文本、边框、滚动、焦点和编辑可用；画布、图片、媒体和动画暂不支持。`dev` 占用终端时，日志写入 `.nsgo/tui.log`。见 `examples/tui`。
+`nsgo dev -target tui` 在终端中运行应用，`nsgo build -target tui_macos_arm64`（或其他 `tui_` 目标）构建命令行可执行文件。一个字符格是 8×16 点。文本、边框、滚动、焦点、编辑、动画、提示框和右键菜单可用；画布用盲文点绘制，图片用半格方块绘制，视频、网页视图和原生组件保留位置并显示其无障碍标签。`dev` 占用终端时，日志写入 `.nsgo/tui.log`。见 `examples/tui`。
 
 ## 许可证声明
 

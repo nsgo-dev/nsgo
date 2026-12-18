@@ -48,7 +48,7 @@ In GitHub Actions lädt [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) mit
 
 ## Terminal
 
-`nsgo dev -target tui` führt die App in einem Terminal aus, und `nsgo build -target tui_macos_arm64` (oder ein anderes `tui_`-Ziel) baut eine Konsolenanwendung. Eine Zelle ist 8 mal 16 Punkte groß. Text, Rahmen, Scrollen, Fokus und Bearbeiten funktionieren; Leinwände, Bilder, Medien und Animation noch nicht. Solange `dev` das Terminal belegt, gehen Logs nach `.nsgo/tui.log`. Siehe `examples/tui`.
+`nsgo dev -target tui` führt die App in einem Terminal aus, und `nsgo build -target tui_macos_arm64` (oder ein anderes `tui_`-Ziel) baut eine Konsolenanwendung. Eine Zelle ist 8 mal 16 Punkte groß. Text, Rahmen, Scrollen, Fokus, Bearbeiten, Animationen, Hinweisdialoge und Kontextmenüs funktionieren; Leinwände zeichnen in Braillepunkten und Bilder in Halbblöcken, während Videos, Webansichten und native Komponenten ihren Platz behalten und ihre Bedienungshilfen-Beschriftung zeigen. Solange `dev` das Terminal belegt, gehen Logs nach `.nsgo/tui.log`. Siehe `examples/tui`.
 
 ## Lizenzhinweise
 

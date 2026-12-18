@@ -48,7 +48,7 @@ Di GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) dengan `
 
 ## Terminal
 
-`nsgo dev -target tui` menjalankan aplikasi di terminal, dan `nsgo build -target tui_macos_arm64` (atau target `tui_` lain) mem-build executable konsol. Satu sel berukuran 8 kali 16 poin. Teks, garis tepi, gulir, fokus, dan pengeditan berfungsi; kanvas, gambar, media, dan animasi belum. Selama `dev` memakai terminal, log masuk ke `.nsgo/tui.log`. Lihat `examples/tui`.
+`nsgo dev -target tui` menjalankan aplikasi di terminal, dan `nsgo build -target tui_macos_arm64` (atau target `tui_` lain) mem-build executable konsol. Satu sel berukuran 8 kali 16 poin. Teks, garis tepi, gulir, fokus, pengeditan, animasi, peringatan, dan menu konteks berfungsi; kanvas digambar dengan titik braille dan gambar dengan setengah blok, sedangkan video, tampilan web, dan komponen native tetap menempati kotaknya dan menampilkan label aksesibilitasnya. Selama `dev` memakai terminal, log masuk ke `.nsgo/tui.log`. Lihat `examples/tui`.
 
 ## Pemberitahuan lisensi
 

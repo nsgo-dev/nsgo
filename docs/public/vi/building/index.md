@@ -48,7 +48,7 @@ Trong GitHub Actions, [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) với
 
 ## Terminal
 
-`nsgo dev -target tui` chạy ứng dụng trong terminal, và `nsgo build -target tui_macos_arm64` (hoặc target `tui_` khác) build tệp thực thi console. Một ô là 8 x 16 point. Văn bản, viền, cuộn, focus và chỉnh sửa hoạt động; canvas, ảnh, đa phương tiện và hoạt ảnh thì chưa. Khi `dev` chiếm terminal, log được ghi vào `.nsgo/tui.log`. Xem `examples/tui`.
+`nsgo dev -target tui` chạy ứng dụng trong terminal, và `nsgo build -target tui_macos_arm64` (hoặc target `tui_` khác) build tệp thực thi console. Một ô là 8 x 16 point. Văn bản, viền, cuộn, focus, chỉnh sửa, hoạt ảnh, hộp cảnh báo và menu ngữ cảnh hoạt động; canvas được vẽ bằng chấm braille và ảnh bằng nửa khối, còn video, web view và thành phần native giữ nguyên ô của chúng và hiện nhãn trợ năng. Khi `dev` chiếm terminal, log được ghi vào `.nsgo/tui.log`. Xem `examples/tui`.
 
 ## Ghi chú giấy phép
 

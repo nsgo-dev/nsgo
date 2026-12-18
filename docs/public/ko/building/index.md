@@ -47,7 +47,7 @@ GitHub Actions에서는 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo)에 
 
 ## 터미널
 
-`nsgo dev -target tui`는 터미널에서 앱을 실행하고, `nsgo build -target tui_macos_arm64`(또는 다른 `tui_` 타깃)는 콘솔 실행 파일을 만듭니다. 셀 하나는 8×16포인트입니다. 텍스트, 테두리, 스크롤, 포커스, 편집은 되지만 캔버스, 이미지, 미디어, 애니메이션은 아직입니다. `dev`가 터미널을 쓰는 동안 로그는 `.nsgo/tui.log`로 갑니다. `examples/tui`를 보세요.
+`nsgo dev -target tui`는 터미널에서 앱을 실행하고, `nsgo build -target tui_macos_arm64`(또는 다른 `tui_` 타깃)는 콘솔 실행 파일을 만듭니다. 셀 하나는 8×16포인트입니다. 텍스트, 테두리, 스크롤, 포커스, 편집, 애니메이션, 알림, 컨텍스트 메뉴가 됩니다. 캔버스는 점자 점으로, 이미지는 반 블록으로 그리고, 동영상, 웹 뷰, 네이티브 컴포넌트는 자리를 지키며 접근성 레이블을 보여 줍니다. `dev`가 터미널을 쓰는 동안 로그는 `.nsgo/tui.log`로 갑니다. `examples/tui`를 보세요.
 
 ## 라이선스 고지
 
