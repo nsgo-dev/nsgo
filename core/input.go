@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/layout"
 )
 
-// EditAction is an editing action of an input's touch edit menu (Ref.OpenEditMenu, Input.OnEditAction).
+// EditAction is an editing action of an input's edit menus (Ref.OpenEditMenu, Input.OnEditAction), and a set of them (Ref.EditActions).
 type EditAction = driver.EditAction
 
 const (
@@ -20,7 +20,19 @@ const (
 	EditPaste = driver.EditPaste
 	// EditSelectAll selects the whole document or field.
 	EditSelectAll = driver.EditSelectAll
+	// EditUndo undoes the field's last edit.
+	EditUndo = driver.EditUndo
+	// EditRedo redoes the edit EditUndo undid.
+	EditRedo = driver.EditRedo
 )
+
+// inputContextMenuKey is the context menu ProvideInputContextMenu gives the inputs below it.
+var inputContextMenuKey = NewKey[func(ContextMenuEvent)]("input context menu", nil)
+
+// ProvideInputContextMenu gives every Input rendered below cx without an OnContextMenu of its own fn as one, as base.ContextMenu does for its trigger, so their context menus open the app's menu instead of the platform's.
+func ProvideInputContextMenu(cx *Scope, fn func(ContextMenuEvent)) {
+	inputContextMenuKey.Provide(cx, fn)
+}
 
 // Composition is an input method's composition in a text field.
 type Composition struct {
@@ -62,6 +74,40 @@ func (r *Ref) InsertText(text string) {
 	}
 	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemInsertText, ID: r.n.id, Value: text})
 	r.t.changed = true
+}
+
+// Cut cuts the selection of the element, a text input, as the platform's own edit menu would. Like Copy, Paste, SelectAll, Undo and Redo, it is for an app's own context menu (Input.OnContextMenu), and does nothing when the input cannot take it (Ref.EditActions).
+func (r *Ref) Cut() { r.edit(EditCut) }
+
+// Copy copies the selection of the element, a text input.
+func (r *Ref) Copy() { r.edit(EditCopy) }
+
+// Paste pastes the clipboard into the element, a text input, through the input's own paste, so OnPaste and PasteBehavior apply.
+func (r *Ref) Paste() { r.edit(EditPaste) }
+
+// SelectAll selects all the text of the element, a text input.
+func (r *Ref) SelectAll() { r.edit(EditSelectAll) }
+
+// Undo undoes the last edit in the element, a text input, from the input's own history.
+func (r *Ref) Undo() { r.edit(EditUndo) }
+
+// Redo redoes the edit Undo undid in the element, a text input.
+func (r *Ref) Redo() { r.edit(EditRedo) }
+
+func (r *Ref) edit(a EditAction) {
+	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil {
+		return
+	}
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemEditCommand, ID: r.n.id, Count: uint32(a)})
+	r.t.changed = true
+}
+
+// EditActions is the set of edit actions the element, a text input, could take as it last asked for its context menu (Input.OnContextMenu): EditCut and EditCopy with a selection, EditPaste with text on the clipboard, EditUndo and EditRedo as its history has them, and EditSelectAll with text, none on a readonly input's Cut, Paste, Undo and Redo. It is 0 before the first.
+func (r *Ref) EditActions() EditAction {
+	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil {
+		return 0
+	}
+	return r.n.input.edits
 }
 
 // OpenEditMenu opens the platform's touch edit menu on the element, a focused text input, anchored clear of bounds in the surface's points and offering actions (a bitmask of EditCut, EditCopy, EditPaste and EditSelectAll). On iOS and Android, choosing Cut, Copy or Select All runs Input.OnEditAction, and choosing Paste runs Input.OnPaste. Passing 0 closes any edit menu open on the input.

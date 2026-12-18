@@ -621,6 +621,7 @@ var viewItemNames = map[driver.ItemKind]string{
 	driver.ItemSelection:          "ItemSelection",
 	driver.ItemInsertText:         "ItemInsertText",
 	driver.ItemEditMenu:           "ItemEditMenu",
+	driver.ItemEditCommand:        "ItemEditCommand",
 	driver.ItemScrollBy:           "ItemScrollBy",
 	driver.ItemStickyCells:        "ItemStickyCells",
 	driver.ItemAccessibilityLabel: "ItemAccessibilityLabel",
@@ -815,6 +816,10 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemInsertText:
 			if a.target == nil {
 				a.insertText(v, it.Value)
+			}
+		case driver.ItemEditCommand:
+			if a.target == nil {
+				a.editCommand(v, core.EditAction(it.Count))
 			}
 		case driver.ItemEditMenu:
 			if it.Count == 0 {
@@ -2258,6 +2263,64 @@ func (a *App) insertText(v *View, text string) {
 	if (changed || v.Selection != prevSel) && v.Focused && v.Events.Has(driver.EventCaretMove) && !a.noCaretMoves {
 		at, size := v.caret()
 		a.post(driver.Event{Kind: driver.EventCaretMove, ID: v.ID, Point: at, Size: size})
+	}
+}
+
+// inputEdits is the edit actions field v can take, as its EventContextMenu
+// reports them headless: Cut and Copy with a selection, Paste with text on
+// the test's clipboard and Select All with text. Headless fields keep no
+// history to undo.
+func (a *App) inputEdits(v *View) core.EditAction {
+	var acts core.EditAction
+	editable := !v.Input.Readonly && !v.Input.Disabled
+	if v.Selection.Start != v.Selection.End && !v.Input.Masked {
+		acts |= core.EditCopy
+		if editable {
+			acts |= core.EditCut
+		}
+	}
+	if editable && a.Clipboard != "" {
+		acts |= core.EditPaste
+	}
+	if v.Text != "" {
+		acts |= core.EditSelectAll
+	}
+	return acts
+}
+
+// editCommand is ItemEditCommand in headless mode: Cut and Copy move the
+// selection to the test's clipboard, Paste reports it as the user's paste
+// would, Select All selects the text; Undo and Redo do nothing, as
+// headless fields keep no history.
+func (a *App) editCommand(v *View, act core.EditAction) {
+	if v == nil || v.Kind != KindInput || a.inputEdits(v)&act == 0 {
+		return
+	}
+	r := v.Selection
+	start, end := driver.UTF16Offset(v.Text, min(r.Start, r.End)), driver.UTF16Offset(v.Text, max(r.Start, r.End))
+	switch act {
+	case core.EditCut, core.EditCopy:
+		a.Clipboard = v.Text[start:end]
+		a.ClipboardChangeCount++
+		if act == core.EditCut {
+			a.insertText(v, "")
+		}
+	case core.EditPaste:
+		p := driver.PasteEvent{Text: a.Clipboard}
+		if v.Events.Has(driver.EventPaste) {
+			a.post(driver.Event{Kind: driver.EventPaste, ID: v.ID, Data: &p})
+		}
+		if v.Input.PasteBehavior == driver.PasteInsert {
+			a.insertText(v, p.Text)
+		}
+	case core.EditSelectAll:
+		all := driver.TextRange{Start: 0, End: driver.UTF16Len(v.Text)}
+		if all != v.Selection {
+			v.Selection = all
+			if v.Events.Has(driver.EventSelectionChange) {
+				a.post(driver.Event{Kind: driver.EventSelectionChange, ID: v.ID, Index: all.Start, Count: uint32(all.End)})
+			}
+		}
 	}
 }
 

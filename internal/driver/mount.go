@@ -485,9 +485,14 @@ const (
 	// ItemCancelDrag cancels the active desktop drag session identified by
 	// DragSession (*DragSessionConfig, SessionID).
 	ItemCancelDrag
+	// ItemEditCommand runs the EditAction in Count on text field ID as its
+	// own edit menu would: cut, copy, paste through the field's own paste
+	// (EventPaste), select all, undo or redo. A field that cannot run it,
+	// such as Cut in a readonly one, does nothing.
+	ItemEditCommand
 )
 
-// EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).
+// EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
 type EditAction uint32
 
 const (
@@ -499,6 +504,10 @@ const (
 	EditPaste
 	// EditSelectAll selects the whole document or field.
 	EditSelectAll
+	// EditUndo undoes the field's last edit.
+	EditUndo
+	// EditRedo redoes the edit EditUndo undid.
+	EditRedo
 )
 
 // PageHead is the merged metadata of the visible web.Head components. An unset field restores the page's original value; a set empty one clears it.

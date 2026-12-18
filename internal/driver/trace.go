@@ -151,6 +151,7 @@ var itemNames = map[ItemKind]string{
 	ItemTrimMemory:      "trim-memory",
 	ItemStartDrag:       "start-drag",
 	ItemCancelDrag:      "cancel-drag",
+	ItemEditCommand:     "edit-command",
 }
 
 // TraceLine is the item as traces print it: its kind, its view and what

@@ -416,6 +416,9 @@ func (a *App) half(selector string, kind driver.EventKind) {
 	ev.Kind = kind
 	if kind == driver.EventContextMenu {
 		ev.Count = 0
+		if v.Kind == KindInput {
+			ev.Count = uint32(a.inputEdits(v))
+		}
 	}
 	a.send(v, ev)
 	a.done()

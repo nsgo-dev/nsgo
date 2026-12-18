@@ -55,7 +55,13 @@ const (
 	EventPressOutside
 	// EventContextMenu is a secondary click (right click, control click)
 	// on ID at Point in the view's coordinates and Page in its root
-	// view's, with the Modifiers held.
+	// view's, with the Modifiers held. On a text field whose mask has it,
+	// it replaces the platform's own menu: the secondary click, the menu
+	// key, and the touch edit menu a long press or a tap on the selection
+	// opens; Count is then the EditAction bits the field can run as it
+	// reports it (Cut and Copy with a selection, Paste with text on the
+	// clipboard, Undo and Redo as its history has them, Select All with
+	// text).
 	EventContextMenu
 	// EventPan follows an active pan: its phase (Phase), translation
 	// (Point), velocity (Velocity) and initiating device (PointerKind).

@@ -244,6 +244,7 @@ var itemSpecs = [256]itemSpec{
 	ItemWatchPointer:       {DomainInput, payloadNone},
 	ItemStartDrag:          {DomainInput, payloadDragSessionConfig},
 	ItemCancelDrag:         {DomainInput, payloadDragSessionConfig},
+	ItemEditCommand:        {DomainInput, payloadNone},
 
 	// Surface domain: windows, surfaces, trays, menus, modals, screens, navigation, chrome, lifecycle.
 	ItemOpenSurface:             {DomainSurface, payloadSurfaceConfig},

@@ -986,6 +986,8 @@ type inputNode struct {
 	caret       func(CaretEvent)
 	paste       func(PasteEvent)
 	editAction  func(EditAction)
+	// edits are the edit actions the field could take as it last asked for its context menu (Ref.EditActions).
+	edits       EditAction
 	textCommand func(string)
 	caretDrag   func(CaretDrag)
 	// measured is what a multiline field is measured with: its value, or
@@ -2987,7 +2989,11 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	t.setClasses(n, v.Class)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	focus, blur := t.inputSourced(v)
-	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, focus: focus, blur: blur, action: v.OnAccessibilityAction})
+	menu := v.OnContextMenu
+	if menu == nil {
+		menu = inputContextMenuKey.Use(cx)
+	}
+	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, focus: focus, blur: blur, contextMenu: menu, action: v.OnAccessibilityAction})
 	n.setProps(driver.ViewProps{Role: cmpOr(v.Role, RoleTextField), Label: v.Label, Description: v.AccessibilityDescription, TestID: v.TestID})
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
@@ -3728,6 +3734,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			})
 		}
 	case driver.EventContextMenu:
+		if in := n.input; in != nil {
+			in.edits = EditAction(ev.Count)
+		}
 		if h.contextMenu != nil && !n.labelProps().Disabled {
 			t.within(n.owner, func() { h.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
 		}

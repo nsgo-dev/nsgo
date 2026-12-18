@@ -8,7 +8,9 @@ import (
 // ContextMenu opens a menu of MenuItems about its trigger, at the pointer
 // or as a sheet as Presentation says: a secondary click opens it, and on
 // touch screens a finger resting 400 ms on the trigger, while the
-// trigger's own presses and the scroll views around it go on.
+// trigger's own presses and the scroll views around it go on. Text inputs
+// in the trigger open it in place of the platform's menu, as their
+// OnContextMenu would (core.ProvideInputContextMenu).
 type ContextMenu struct {
 	Open         func() bool
 	OnOpenChange func(open bool, reason Reason)
@@ -93,7 +95,13 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 					endHold()
 				}
 			},
-			Children: []core.Node{m.Trigger}},
+			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+				// The inputs in the trigger open this menu in place of the platform's.
+				if !m.Disabled {
+					core.ProvideInputContextMenu(cx, func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) })
+				}
+				return m.Trigger
+			})}},
 		menuSurface(cx, st, nil, point, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
 			presentation: m.Presentation,
 			offset:       m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),

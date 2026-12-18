@@ -1902,3 +1902,49 @@ func TestBottomSheetDismissesKeyboardOnClose(t *testing.T) {
 		app.WaitForGone("id:sheet", time.Second)
 	})
 }
+
+// An input in a ContextMenu's trigger opens its menu in place of the platform's, whose items run the input's edit actions through its Ref.
+func TestContextMenuTakesItsInputsMenus(t *testing.T) {
+	var ref core.Ref
+	var text string
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		item := core.Style{Height: core.Pt(20)}
+		return base.ContextMenu{TestID: "area", Trigger: base.Input{TestID: "field", Ref: &ref, OnChange: func(s string) { text = s }},
+			PopupStyle: core.Style{Width: core.Pt(80)},
+			Children: []core.Node{
+				base.MenuItem{Label: "Cut", TestID: "cut", Style: item, Disabled: func() bool { return ref.EditActions()&core.EditCut == 0 }, OnSelect: ref.Cut},
+				base.MenuItem{Label: "Paste", TestID: "paste", Style: item, OnSelect: ref.Paste},
+			}}
+	})
+	if !app.Find("id:field").Events.Has(nsgotest.EventContextMenu) {
+		t.Fatal("the input keeps the platform's menu inside a ContextMenu")
+	}
+	app.Type("id:field", "Hello world")
+	app.Select("id:field", 6, 11)
+	app.RightClick("id:field")
+	if got := ref.EditActions(); got&(core.EditCut|core.EditCopy|core.EditSelectAll) != core.EditCut|core.EditCopy|core.EditSelectAll || got&core.EditPaste != 0 {
+		t.Fatalf("EditActions = %b, want Cut, Copy and Select All", got)
+	}
+	app.Press("id:cut")
+	if text != "Hello " || app.Clipboard != "world" {
+		t.Fatalf("after Cut the field holds %q and the clipboard %q", text, app.Clipboard)
+	}
+	app.RightClick("id:field")
+	if ref.EditActions()&core.EditPaste == 0 {
+		t.Fatal("Paste is not offered with text on the clipboard")
+	}
+	app.Press("id:paste")
+	if text != "Hello world" {
+		t.Fatalf("after Paste the field holds %q", text)
+	}
+}
+
+// Without a menu of the app's, an input keeps the platform's.
+func TestInputsKeepThePlatformsMenu(t *testing.T) {
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		return core.View{OnContextMenu: func(core.ContextMenuEvent) {}, Children: []core.Node{base.Input{TestID: "field"}}}
+	})
+	if app.Find("id:field").Events.Has(nsgotest.EventContextMenu) {
+		t.Fatal("an input asks for its context menus with no OnContextMenu")
+	}
+}

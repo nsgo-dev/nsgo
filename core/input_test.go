@@ -475,3 +475,90 @@ func TestInputCompositionBoxFollowsSignal(t *testing.T) {
 		t.Fatalf("cleared CompositionBox = %+v (ok=%v), want zero", got, ok)
 	}
 }
+
+func TestInputContextMenuReplacesThePlatformsOnlyWhenSet(t *testing.T) {
+	var menus []ContextMenuEvent
+	var ref Ref
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			Input{TestID: "plain"},
+			Input{TestID: "own", Ref: &ref, OnContextMenu: func(e ContextMenuEvent) { menus = append(menus, e) }},
+			Func(func(cx *Scope) Node {
+				ProvideInputContextMenu(cx, func(ContextMenuEvent) { menus = append(menus, ContextMenuEvent{}) })
+				return Input{TestID: "provided"}
+			}),
+		}}
+	})
+	h.commit()
+	if h.find("plain").events().Has(driver.EventContextMenu) {
+		t.Fatal("an input without OnContextMenu asks for context menus, replacing the platform's")
+	}
+	for _, id := range []string{"own", "provided"} {
+		if !h.find(id).events().Has(driver.EventContextMenu) {
+			t.Fatalf("%s: the input does not ask for context menus", id)
+		}
+	}
+	if got := ref.EditActions(); got != 0 {
+		t.Fatalf("EditActions before a menu = %b, want 0", got)
+	}
+	own := h.find("own")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: own.id, Point: Point{X: 3, Y: 4}, Page: Point{X: 3, Y: 34},
+		Count: uint32(EditCopy | EditPaste | EditUndo)})
+	if len(menus) != 1 || menus[0] != (ContextMenuEvent{Position: Point{X: 3, Y: 4}, PagePosition: Point{X: 3, Y: 34}}) {
+		t.Fatalf("menus = %+v", menus)
+	}
+	if got := ref.EditActions(); got != EditCopy|EditPaste|EditUndo {
+		t.Fatalf("EditActions = %b, want Copy, Paste and Undo", got)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: h.find("provided").id})
+	if len(menus) != 2 {
+		t.Fatalf("the provided menu did not open: %+v", menus)
+	}
+}
+
+func TestInputEditCommands(t *testing.T) {
+	var ref, viewRef Ref
+	var show *Signal[bool]
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		show = NewSignal(cx, true)
+		return View{Ref: &viewRef, Children: []Node{
+			Show{When: show.Get, Then: func(*Scope) Node { return Input{Ref: &ref, TestID: "field"} }},
+		}}
+	})
+	h.commit()
+	field := h.find("field")
+	ref.Cut()
+	ref.Copy()
+	ref.Paste()
+	ref.SelectAll()
+	ref.Undo()
+	ref.Redo()
+	b := h.commit()
+	want := []EditAction{EditCut, EditCopy, EditPaste, EditSelectAll, EditUndo, EditRedo}
+	if len(b.Items) != len(want) {
+		t.Fatalf("items = %+v", b.Items)
+	}
+	for i, it := range b.Items {
+		if it.Kind != driver.ItemEditCommand || it.ID != field.id || EditAction(it.Count) != want[i] {
+			t.Fatalf("item %d = %+v, want ItemEditCommand %b", i, it, want[i])
+		}
+	}
+
+	var nilRef *Ref
+	viewRef.Copy()
+	nilRef.Paste()
+	if nilRef.EditActions() != 0 || viewRef.EditActions() != 0 {
+		t.Fatal("a ref to no input reports edit actions")
+	}
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("unexpected items from non-input/nil refs: %+v", b.Items)
+	}
+
+	ref.Undo()
+	show.Set(false)
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemEditCommand {
+			t.Fatalf("unmounted input still emitted ItemEditCommand: %+v", it)
+		}
+	}
+}
