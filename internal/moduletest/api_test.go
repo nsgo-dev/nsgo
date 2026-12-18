@@ -260,12 +260,12 @@ core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
 base.AlertDialog.Title base.AlertDialog.Description base.ColorChoice.Text base.ColorMenuParts.Label
 base.CommandEntry.Label base.CommandEntry.Description base.CommandEntry.ShortcutLabel
-base.CommandItem.Label base.CommandItem.Description
+base.CommandItem.Label base.CommandItem.Description base.LinkHint.Title
 base.SelectEntry.Title base.SelectGroup.Title base.SelectItem.Title
 base.SuggestItem.Label base.SuggestItem.Detail
 base.TimeFieldSegmentEntry.Label base.InlineToken.Label base.TokenRun.Text base.TreeEntry.Label base.TreeItem.Label
 
-ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
+ui.LinkHint.Title ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
 `)
 
 // textFuncExceptions records existing component, part-config, and static

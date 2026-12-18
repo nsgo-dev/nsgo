@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
@@ -94,6 +95,10 @@ type View struct {
 	// its gap.
 	BubbleMenuPlacement core.Placement
 	BubbleMenuOffset    core.Points
+	// LinkHint, when set, draws the hint of where a link goes that shows
+	// above the link mark's text while the pointer rests on it, on
+	// desktops, until it leaves, presses or scrolls.
+	LinkHint func(base.LinkHint) core.Node
 	// OnChange receives the revision after a change of the document,
 	// and OnSelectionChange after a move of the selection: read them from
 	// the session.
@@ -292,6 +297,8 @@ type rv struct {
 	selectedNode *block
 	// buildTextCount counts buildText invocations (for tests).
 	buildTextCount int
+	// link is the hint of the link under the pointer.
+	link linkHover
 	// rev counts states; geo the layouts they took.
 	rev, geo        *core.Signal[int]
 	focused         *core.Signal[bool]
@@ -407,11 +414,13 @@ func (p View) Render(cx *core.Scope) core.Node {
 				OnScroll: func(e core.ScrollEvent) {
 					if !e.Stale {
 						v.scrollY.Set(e.Offset.Y)
+						v.link.hide()
 					}
 				},
 				OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
 				Children: []core.Node{v.contentBox()}},
 			v.bubbleMenu(),
+			v.linkHint(),
 			core.Show{When: func() bool { return v.focused.Get() && v.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
 				v.keys(cx)
 				return core.Group{}
@@ -1422,7 +1431,18 @@ func (v *rv) contentBox() core.Node {
 		box.AccessibilityElementsHidden = func() bool { return true }
 	}
 	if desktop {
-		box.OnPressDown = func(e core.PressEvent) { v.pressDown(e.Position, e.Clicks, e.Modifiers) }
+		box.OnPressDown = func(e core.PressEvent) { v.link.hide(); v.pressDown(e.Position, e.Clicks, e.Modifiers) }
+		if v.p.LinkHint != nil {
+			box.OnMouseMove = func(e core.MouseEvent) {
+				if e.PressedButton != core.MouseButtonNone {
+					// A drag selects: no hint over it.
+					v.link.leave()
+					return
+				}
+				v.hoverLink(e.Position)
+			}
+			box.OnMouseLeave = func(core.MouseEvent) { v.link.leave() }
+		}
 		box.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}},
 			OnMove:      func(e core.ResponderEvent) { v.dragMove(e.Position) },
 			OnRelease:   func(core.ResponderEvent) { v.dragEnd() },

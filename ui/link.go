@@ -6,18 +6,23 @@ import (
 )
 
 // Link is text in the accent that goes somewhere when pressed, underlined
-// under the pointer: base.Link's opening, by the system or by OnOpen.
+// under the pointer: base.Link's opening, by the system or by OnOpen. As
+// the pointer rests on it, its hint (LinkHint) shows where it goes, under
+// its Title, if any.
 type Link struct {
-	Text     string
-	Href     string
-	OpenWith base.LinkOpenWith
+	Text      string
+	Href      string
+	Title     string
+	TitleFunc func() string
+	OpenWith  base.LinkOpenWith
 	// LinkSchemes are additional URL schemes LinkOpenSystem opens beyond
 	// http, https, mailto, tel, and the app's url_schemes.
 	LinkSchemes []string
 	Disabled    func() bool
 	// OnOpen hears it open its Href, before OnPress.
-	OnOpen  func(href string)
-	OnPress func()
+	OnOpen func(href string)
+	// OnPress hears the press, with the modifier keys held.
+	OnPress func(core.PressEvent)
 	// Label is what assistive technology reads, Text when empty.
 	Label  string
 	TestID string
@@ -32,12 +37,7 @@ func (l Link) Render(cx *core.Scope) core.Node {
 	if l.Label != "" {
 		label = l.Label
 	}
-	return base.Link{Href: l.Href, OpenWith: l.OpenWith, LinkSchemes: l.LinkSchemes, Disabled: l.Disabled, OnOpen: l.OnOpen, Label: label, TestID: l.TestID,
-		OnPress: func(core.PressEvent) {
-			if l.OnPress != nil {
-				l.OnPress()
-			}
-		},
+	return base.Link{Href: l.Href, Title: l.Title, TitleFunc: l.TitleFunc, LinkHint: linkHint, OpenWith: l.OpenWith, LinkSchemes: l.LinkSchemes, Disabled: l.Disabled, OnOpen: l.OnOpen, OnPress: l.OnPress, Label: label, TestID: l.TestID,
 		Style: core.Style{Group: "link", AlignSelf: core.AlignStart, CornerRadius: RadiusSmall, Disabled: Dimmed()}.Merge(l.Style),
 		StyleFunc: func() core.Style {
 			s := core.Style{FocusVisible: FocusRing(cx, 2)}

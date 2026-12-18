@@ -43,7 +43,7 @@ func TestLink(t *testing.T) {
 		var log []string
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
 			return Link{Text: "Docs", Href: "/docs", OpenWith: base.LinkOpenApp, TestID: "docs",
-				OnOpen: func(href string) { log = append(log, href) }, OnPress: func() { log = append(log, "press") }}
+				OnOpen: func(href string) { log = append(log, href) }, OnPress: func(core.PressEvent) { log = append(log, "press") }}
 		})
 		app.Press("docs")
 		if len(log) != 2 || log[0] != "/docs" || log[1] != "press" || app.Find("docs").Props.Role != core.RoleLink {

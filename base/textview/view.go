@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview/locales"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -98,6 +99,9 @@ type TextView struct {
 	// SpoilerTooltip, when set, is the tooltip of a hidden spoiler that
 	// gives a reason.
 	SpoilerTooltip func(reason string) core.Node
+	// LinkHint, when set, draws the hint of where a link goes that shows
+	// while the pointer rests on the link or an image in it.
+	LinkHint func(base.LinkHint) core.Node
 	// RenderCodeBlock shows a code block in place of the default: the code
 	// in a horizontal scroll view.
 	RenderCodeBlock func(cx *core.Scope, code CodeBlock) core.Node
@@ -282,7 +286,12 @@ type CodeActionEvent struct {
 
 // LinkPressEvent is a press on a link: its URL, "#<anchor>" for a
 // heading of the document, "#footnote-<label>" for a footnote.
-type LinkPressEvent struct{ URL string }
+type LinkPressEvent struct {
+	URL string
+	// Modifiers are the modifier keys held as the press began: none from
+	// the keyboard or assistive technology.
+	Modifiers core.Modifiers
+}
 
 // copiedFor is how long the copy action reports itself done.
 const copiedFor = 1600 * time.Millisecond
@@ -534,7 +543,7 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 		if images, ok := onlyImages(b.Content); ok {
 			nodes := make([]core.Node, len(images))
 			for i, im := range images {
-				nodes[i] = r.image(cx, im.image, im.url)
+				nodes[i] = r.image(cx, im.image, im.url, im.title)
 			}
 			return after(core.Group(nodes))
 		}
@@ -1521,6 +1530,7 @@ type inlineContext struct {
 	style    func() core.Style
 	class    string
 	link     func(core.PressEvent)
+	tip      core.Node // the link's hint
 	trail    string
 	spoilers *spoilers
 }
@@ -1707,7 +1717,7 @@ func (r *renderer) spans(out []core.Span, content []Inline, c inlineContext, kee
 	for _, in := range content {
 		switch in := in.(type) {
 		case Text:
-			out = append(out, core.Span{Content: in.Text, Class: class, StyleFunc: style, OnPress: link})
+			out = append(out, core.Span{Content: in.Text, Class: class, StyleFunc: style, OnPress: link, Tooltip: c.tip})
 		case Strong:
 			out = r.spans(out, in.Content, c.in(r, PartStrong), keep)
 		case Emphasis:
@@ -1755,10 +1765,10 @@ func (r *renderer) spans(out []core.Span, content []Inline, c inlineContext, kee
 			out = r.spans(out, in.Content, c.in(r, PartSmall), keep)
 		case Code:
 			code := c.in(r, PartCode)
-			out = append(out, core.Span{Content: in.Code, Class: code.class, StyleFunc: code.style, OnPress: link})
+			out = append(out, core.Span{Content: in.Code, Class: code.class, StyleFunc: code.style, OnPress: link, Tooltip: c.tip})
 		case Keyboard:
 			kbd := c.in(r, PartKeyboard)
-			out = append(out, core.Span{Content: in.Text, Class: kbd.class, StyleFunc: kbd.style, OnPress: link})
+			out = append(out, core.Span{Content: in.Text, Class: kbd.class, StyleFunc: kbd.style, OnPress: link, Tooltip: c.tip})
 		case Math:
 			if render := r.math(); render != nil {
 				out = append(out, core.Span{Content: "$" + in.TeX + "$", Attachment: keep.node(c.trail, in, func() core.Node {
@@ -1766,15 +1776,16 @@ func (r *renderer) spans(out []core.Span, content []Inline, c inlineContext, kee
 				})})
 			} else {
 				math := c.in(r, PartMath)
-				out = append(out, core.Span{Content: in.TeX, Class: math.class, StyleFunc: math.style, OnPress: link})
+				out = append(out, core.Span{Content: in.TeX, Class: math.class, StyleFunc: math.style, OnPress: link, Tooltip: c.tip})
 			}
 		case Link:
 			linked := c.in(r, PartLink)
 			linked.link = r.press(in.URL)
+			linked.tip = r.linkHint(in.URL, in.Title)
 			linked.trail += "\x00" + in.URL + "\x00"
 			out = r.spans(out, in.Content, linked, keep)
 		case Image:
-			out = append(out, core.Span{Attachment: keep.node(c.trail, in, func() core.Node { return r.inlineImage(in, style, link) })})
+			out = append(out, core.Span{Attachment: keep.node(c.trail, in, func() core.Node { return r.inlineImage(in, style, link, c.tip) })})
 		case Break:
 			out = append(out, core.Span{Content: "\n", Class: class, StyleFunc: style})
 		case FootnoteReference:
@@ -1806,7 +1817,7 @@ func (r *renderer) spans(out []core.Span, content []Inline, c inlineContext, kee
 				var b strings.Builder
 				in.write(&b)
 				custom := c.in(r, PartCustom)
-				out = append(out, core.Span{Content: b.String(), Class: custom.class, StyleFunc: custom.style, OnPress: link})
+				out = append(out, core.Span{Content: b.String(), Class: custom.class, StyleFunc: custom.style, OnPress: link, Tooltip: c.tip})
 			}
 		}
 	}
@@ -1908,9 +1919,9 @@ func (r *renderer) press(link string) func(core.PressEvent) {
 	if r.tv.OnLinkPress == nil && !open {
 		return nil
 	}
-	return func(core.PressEvent) {
+	return func(e core.PressEvent) {
 		if r.tv.OnLinkPress != nil {
-			r.tv.OnLinkPress(LinkPressEvent{URL: link})
+			r.tv.OnLinkPress(LinkPressEvent{URL: link, Modifiers: e.Modifiers})
 		}
 		if open {
 			r.cx.OpenURL(link, nil)
@@ -1928,8 +1939,8 @@ func (r *renderer) imagePress(im Image) func(core.PressEvent) {
 }
 
 type linkedImage struct {
-	image Image
-	url   string
+	image      Image
+	url, title string
 }
 
 // onlyImages returns a paragraph's images when it holds nothing else
@@ -1948,7 +1959,7 @@ func onlyImages(content []Inline) ([]linkedImage, bool) {
 			if !ok {
 				return nil, false
 			}
-			out = append(out, linkedImage{image: im, url: in.URL})
+			out = append(out, linkedImage{image: im, url: in.URL, title: in.Title})
 		default:
 			return nil, false
 		}
@@ -1958,17 +1969,17 @@ func onlyImages(content []Inline) ([]linkedImage, bool) {
 
 // inlineImage shows an image in a line of text styled style: the size it
 // asks for, else three quarters of a line tall at its natural aspect.
-func (r *renderer) inlineImage(im Image, style func() core.Style, link func(core.PressEvent)) core.Node {
+func (r *renderer) inlineImage(im Image, style func() core.Style, link func(core.PressEvent), tip core.Node) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		press := link
 		if press == nil {
 			press = r.imagePress(im)
 		}
 		if r.tv.RenderImage != nil {
-			return r.renderedImage(cx, im, press, true)
+			return r.renderedImage(cx, im, press, tip, true)
 		}
 		natural := core.NewSignal(cx, core.Size{})
-		return core.Image{
+		return withTooltip(tip, core.Style{}, core.Image{
 			Source:  core.Src(im.Src),
 			Label:   im.Alt,
 			OnLoad:  natural.Set,
@@ -1992,22 +2003,23 @@ func (r *renderer) inlineImage(im Image, style func() core.Style, link func(core
 				}
 				return s
 			},
-		}
+		})
 	})
 }
 
 // image shows an image as a block: the size it asks for, else its
 // natural size once loaded, at most the text's width.
-func (r *renderer) image(cx *core.Scope, im Image, url string) core.Node {
+func (r *renderer) image(cx *core.Scope, im Image, url, title string) core.Node {
 	press := r.imagePress(im)
+	var tip core.Node
 	if url != "" {
-		press = r.press(url)
+		press, tip = r.press(url), r.linkHint(url, title)
 	}
 	if r.tv.RenderImage != nil {
-		return r.renderedImage(cx, im, press, false)
+		return r.renderedImage(cx, im, press, tip, false)
 	}
 	natural := core.NewSignal(cx, core.Size{})
-	return core.Image{
+	return withTooltip(tip, core.Style{AlignSelf: core.AlignStart, MaxWidth: core.Pct(100)}, core.Image{
 		Source: core.Src(im.Src),
 		Label:  im.Alt,
 		OnLoad: natural.Set,
@@ -2023,7 +2035,28 @@ func (r *renderer) image(cx *core.Scope, im Image, url string) core.Node {
 		},
 		Class:   r.class(PartImage),
 		OnPress: press,
+	})
+}
+
+// linkHint is the hint of a link to url titled title, drawn by LinkHint,
+// or nil without it.
+func (r *renderer) linkHint(url, title string) core.Node {
+	if r.tv.LinkHint == nil {
+		return nil
 	}
+	if h, ok := base.LinkHintOf(url, title); ok {
+		return r.tv.LinkHint(h)
+	}
+	return nil
+}
+
+// withTooltip is n with tip as its tooltip, in a view styled style, or n
+// alone without one.
+func withTooltip(tip core.Node, style core.Style, n core.Node) core.Node {
+	if tip == nil {
+		return n
+	}
+	return core.View{Style: style, Tooltip: tip, Children: []core.Node{n}}
 }
 
 // alertTitle says a's title in the language the app shows under cx.
@@ -2058,10 +2091,10 @@ func (r *renderer) selectable(t core.Text) core.Text {
 // child starts rather than stretches: an attachment is measured in a
 // content-sized space much larger than the line, which is not the image's
 // size. As a block it stretches across the text.
-func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent), inline bool) core.Node {
+func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent), tip core.Node, inline bool) core.Node {
 	var style core.Style
 	if inline {
 		style.AlignItems = core.AlignStart
 	}
-	return core.View{Label: im.Alt, Role: core.RoleImage, OnPress: press, Style: style, Children: []core.Node{r.tv.RenderImage(cx, im)}}
+	return core.View{Label: im.Alt, Role: core.RoleImage, OnPress: press, Tooltip: tip, Style: style, Children: []core.Node{r.tv.RenderImage(cx, im)}}
 }

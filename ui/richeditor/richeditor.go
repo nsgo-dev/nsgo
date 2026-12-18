@@ -7,6 +7,7 @@ package richeditor
 import (
 	"maps"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/richeditor"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -14,13 +15,17 @@ import (
 
 // View is richeditor.View in ui's look: reading text on the theme's
 // colors, the accent for the caret and links, tables on hairlines with a
-// recessed header, and images shown. The app's Styles or StylesFunc merge over
+// recessed header, images shown, and ui.LinkHint over links unless the app's
+// LinkHint draws it. The app's Styles or StylesFunc merge over
 // ui's, part by part, and its NodeViews over the images'.
 type View richeditor.View
 
 // Render implements core.Node.
 func (v View) Render(cx *core.Scope) core.Node {
 	out := richeditor.View(v)
+	if out.LinkHint == nil {
+		out.LinkHint = func(h base.LinkHint) core.Node { return ui.LinkHint(h) }
+	}
 	out.NodeViews = maps.Clone(v.NodeViews)
 	if out.NodeViews == nil {
 		out.NodeViews = map[string]richeditor.NodeView{}

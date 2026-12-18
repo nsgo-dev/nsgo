@@ -61,7 +61,7 @@ ui.Button{Text: "发送给 " + agent, Shortcut: "mod+enter", Variant: ui.ButtonP
 
 ## 链接
 
-`ui.Link{Text: "Docs", Href: "/docs"}` 是强调色的链接。
+`ui.Link{Text: "Docs", Href: "/docs"}` 是强调色的链接。指针停在上面时会显示它指向哪里：主机完整显示，过长的路径从中间省略，设了 `Title` 时标题显示在上方。`OnPress` 收到这次按下，其 `Modifiers` 可区分 Command 点按和普通点按。
 
 ## 无障碍
 

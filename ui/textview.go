@@ -5,13 +5,16 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// TextView is textview.TextView in ui's type and colors: its headings, quotes and alerts, lists, code, tables and links. The app's StyleOf merges over ui's styles, and its Styles over both, as they do in base. Code is colored by the app's Highlighter, such as highlight.New's. What plugins draw in blocks, typeset display formulas and diagrams, sits on the code's background with its padding inside the scroll, so the scroll bar runs along the block's edge as a code block's does.
+// TextView is textview.TextView in ui's type and colors: its headings, quotes and alerts, lists, code, tables and links, whose hint is LinkHint unless the app's LinkHint draws it. The app's StyleOf merges over ui's styles, and its Styles over both, as they do in base. Code is colored by the app's Highlighter, such as highlight.New's. What plugins draw in blocks, typeset display formulas and diagrams, sits on the code's background with its padding inside the scroll, so the scroll bar runs along the block's edge as a code block's does.
 type TextView textview.TextView
 
 // Render implements core.Node.
 func (v TextView) Render(cx *core.Scope) core.Node {
 	styles := Themed(cx, func() textview.Styles { return TextViewStyles(cx) })
 	out := textview.TextView(v)
+	if out.LinkHint == nil {
+		out.LinkHint = linkHint
+	}
 	app := v.StyleOf
 	out.StyleOf = func(p textview.Part) core.Style {
 		s := styles()[p]

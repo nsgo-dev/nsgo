@@ -61,7 +61,7 @@ ui.Button{Text: "Send to " + agent, Shortcut: "mod+enter", Variant: ui.ButtonPri
 
 ## Links
 
-`ui.Link{Text: "Docs", Href: "/docs"}` is a link in the accent color.
+`ui.Link{Text: "Docs", Href: "/docs"}` is a link in the accent color. Resting the pointer on it shows where it goes, its host whole and a long path shortened, under its `Title` when set. `OnPress` gets the press, whose `Modifiers` tell a Command-click from a plain one.
 
 ## Accessibility
 

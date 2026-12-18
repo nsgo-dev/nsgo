@@ -20,9 +20,17 @@ const (
 type Link struct {
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
-	// Href is where it goes, a URL or a path of the app's, never shown.
+	// Href is where it goes, a URL or a path of the app's, shown only by
+	// LinkHint.
 	Href     string
 	HrefFunc func() string
+	// Title, when set, is shown above where it goes in its hint.
+	Title     string
+	TitleFunc func() string
+	// LinkHint, when set, draws the hint of where it goes that shows while
+	// the pointer rests on it, or the keyboard's focus is on it, as its
+	// Tooltip; Tooltip, when set, shows in its place.
+	LinkHint func(LinkHint) core.Node
 	// OpenWith says who opens Href on a press; OnOpen hears it either way.
 	OpenWith LinkOpenWith
 	// LinkSchemes are additional URL schemes LinkOpenSystem opens beyond
@@ -56,7 +64,21 @@ func (l Link) Render(cx *core.Scope) core.Node {
 		}
 		return l.Href
 	}
-	v := core.View{Class: l.Class, Style: l.Style, StyleFunc: l.StyleFunc, Role: core.RoleLink, Label: l.Label, Hint: l.Hint, TestID: l.TestID, OnLayout: l.OnLayout, Tooltip: l.Tooltip,
+	tip := l.Tooltip
+	if tip == nil {
+		tip = linkHintTooltip(l.LinkHint, func() string {
+			if l.HrefFunc != nil {
+				return l.HrefFunc()
+			}
+			return l.Href
+		}, func() string {
+			if l.TitleFunc != nil {
+				return l.TitleFunc()
+			}
+			return l.Title
+		})
+	}
+	v := core.View{Class: l.Class, Style: l.Style, StyleFunc: l.StyleFunc, Role: core.RoleLink, Label: l.Label, Hint: l.Hint, TestID: l.TestID, OnLayout: l.OnLayout, Tooltip: tip,
 		Web:     core.WebViewProps{Href: l.Href, HrefFunc: l.HrefFunc},
 		HitSlop: l.HitSlop, HitSlopFunc: l.HitSlopFunc, Disabled: l.Disabled, Invalid: l.Invalid, Children: l.Children,
 		OnPress: func(e core.PressEvent) {
