@@ -124,7 +124,14 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
 
   An 8-second `sample` of NSGo's Animations page found AppKit's window layout pass in 1 of 3,718 main-thread samples; most of its frames go to reading each animated layer's bounds and anchor point through purego functions that return structs (`apple.layerTransform`).
 
-  Windows waits for a signed-in session, as SSH has no desktop to draw in, and the iOS simulator and headless Chrome for a quiet machine and NSH's web build.
+  Against NSH 0.10.0's prebuilt release (2026-12-18), three rounds interleaved, NSH's steps an `nsh test --target` file of the same scenarios, with no monitor running. The process CPU was read every second between the marks: with `Get-Process` in the signed-in session on Windows, and from `/proc` inside the emulator for Android, where NSGo's is the sum of its Java and Go processes. Medians of each round:
+
+  | Where | NSGo | NSH 0.10.0 |
+  | --- | --- | --- |
+  | Windows 11 VM (Ryzen 9 6900HX, Basic Display Adapter, 1280×800): ticking; scrolling; the stack | 12–25%; 34–36%; 5–11% | 19–25%; 35–38%; 14–17% |
+  | Android emulator (x86-64, Android 15, 2 cores): ticking; scrolling | 52–54%, of which Go 16–18%; 84–85%, of which Go 15% | 74–80%; 82–85% |
+
+  The scroll's 36,000 points took NSGo 53 s on Windows against NSH's 58–59 s, and 59 s on the emulator against NSH's 53–55 s, so there NSGo spends about a tenth more CPU in all. NSGo's desktop stack pops to its index with To the index, NSH's backs out five times; per second the slides cost NSGo less either way. The iOS simulator and headless Chrome wait for a quiet machine and NSH's web build.
 
   Measure what a user does: a touchpad's scroll (`Input.synthesizeScrollGesture` over CDP on the web, `App.Scroll` on a target, whose gesture moves 20 points a frame), ticking, at the size users run, and read whether the cells keep up as well as what a frame costs. A wheel's notches scroll by the page's own steps (`wheel.go`), as NSH's do, and a touchpad's scroll is the browser's. Run one measurement at a time, interleaved with NSH's, and check that nothing else runs: a single run moves by a fifth, and a headless browser left behind took 70% of a core and moved every reading.
 - A web image view streaming a 960×540 RGBA buffer keeps its canvas and puts each new frame into it. In a release build at 60 Hz on an M4 Pro (macOS 27.2), the animation callback's p50/p95 fell from 10.8/11.9 ms to 1.3/1.4 ms in Chrome 158 and from 9/10 ms to 3/4 ms in Safari 27.2. The app alternated two colors by rewriting the buffer once per callback. Sampling the canvas on 120 consecutive refreshes in each browser found the expected color in every new version. On an AMD Ryzen 9 3900X with Ubuntu 26.04.1, headless Firefox 160 at 60 Hz matched all 120 consecutive versions without a blank frame. Its animation callback p50/p95 fell from 14/17 ms to 2/3 ms (#1099).
