@@ -219,8 +219,14 @@ func transformFields(steps []TransformStep, size Size) (Transform, bool) {
 		case TransformSkewY:
 			t.SkewY = st.Value
 		case TransformScaleX:
+			if st.Value == 0 {
+				return Transform{}, false
+			}
 			t.ScaleX = st.Value
 		case TransformScaleY:
+			if st.Value == 0 {
+				return Transform{}, false
+			}
 			t.ScaleY = st.Value
 		}
 	}

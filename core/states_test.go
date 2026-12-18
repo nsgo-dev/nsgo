@@ -605,3 +605,26 @@ func TestCurrentColorInAStyle(t *testing.T) {
 		t.Errorf("a shadow without a color = %+v, want DeferredColor=CurrentColor", sh[0])
 	}
 }
+
+func TestTransformZeroScalePreserved(t *testing.T) {
+	size := Size{Width: 40, Height: 20}
+	cases := []struct {
+		css  string
+		want driver.Matrix3D
+	}{
+		{"scale(0)", driver.Matrix3D{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},
+		{"scaleX(0)", driver.Matrix3D{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},
+		{"scaleY(0)", driver.Matrix3D{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}},
+		{"translateX(10px) scale(0)", driver.Matrix3D{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0, 1}},
+	}
+	for _, tc := range cases {
+		steps, err := ParseTransform(tc.css)
+		if err != nil {
+			t.Fatalf("ParseTransform(%q): %v", tc.css, err)
+		}
+		got := (&Style{Transforms: steps}).frameTransform(size).Matrix(Point{})
+		if got != tc.want {
+			t.Errorf("%s: matrix = %v, want %v", tc.css, got, tc.want)
+		}
+	}
+}
