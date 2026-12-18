@@ -1970,11 +1970,7 @@ func (t *Tree) childrenChanged(n *node) {
 	if n == nil {
 		return
 	}
-	if n.hasFlag(flagHasTooltip) {
-		t.tooltipsDirty = true
-	} else {
-		t.noteTooltipChange(n)
-	}
+	t.noteTooltipChange(n)
 	n.invalidateFlat()
 	if n.flags&flagChildrenQueued != 0 && n.childrenDirty && n.layoutDirty && len(t.relationSources) == 0 &&
 		(!t.peerStyled || n.flags&flagPeerQueued != 0) && n.flags&flagClassKidsQueued != 0 {
@@ -2155,8 +2151,10 @@ func (t *Tree) discard(n *node) {
 		}
 	}
 	t.invalidateBackPlacesFor(n)
-	if len(t.tooltips) > 0 || len(t.described) > 0 {
+	if n.tip != nil || n.tooltipDescription != "" || n.hasFlag(flagHasTooltip) {
 		t.tooltipsDirty = true
+	} else {
+		t.noteTooltipChange(n)
 	}
 	t.setPaletteSub(n, nil, false, false)
 	if n.kind == 0 {

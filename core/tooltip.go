@@ -28,7 +28,7 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 	t.markTooltipAncestors(n)
 	if h, ok := tip.(HintTooltip); ok {
 		hint, change := h.Hint(cx, anchor)
-		n.ownExtra().tip = &tooltipHooks{content: content, show: func() { change(HintHover) }, hide: func() { change(HintLeave) },
+		n.ownExtra().tip = &tooltipHooks{content: content, textDirty: true, show: func() { change(HintHover) }, hide: func() { change(HintLeave) },
 			focus: func(on bool) {
 				if on {
 					change(HintFocus)
@@ -48,7 +48,7 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 		}
 		hovered.Set(false)
 	}
-	n.ownExtra().tip = &tooltipHooks{content: content, show: func() {
+	n.ownExtra().tip = &tooltipHooks{content: content, textDirty: true, show: func() {
 		if cx.Env().Desktop() && stop == nil {
 			stop = cx.AfterFunc(tooltipDelay, func() { stop = nil; hovered.Set(true) })
 		}
@@ -137,6 +137,8 @@ type tooltipHooks struct {
 	content    *node
 	show, hide func()
 	focus      func(on bool)
+	textDirty  bool
+	cachedText string
 }
 
 // clearTooltip removes n's mounted tooltip, disposing its scope if it owns one.
@@ -255,17 +257,23 @@ func (t *Tree) markTooltipAncestors(n *node) {
 // noteTooltipChange marks tooltip descriptions dirty when a change to n may
 // affect a tooltip's text, targets, visibility, or trigger label.
 func (t *Tree) noteTooltipChange(n *node) {
-	if n == nil || len(t.tooltips) == 0 || t.tooltipsDirty {
+	if n == nil || len(t.tooltips) == 0 {
 		return
 	}
-	if n.hasFlag(flagHasTooltip) {
+	if !t.tooltipsDirty && n.hasFlag(flagHasTooltip) {
 		if !n.created || n.hoist != nil || n.sent.props == nil || n.props.ElementsHidden != n.sent.props.ElementsHidden {
 			t.tooltipsDirty = true
-			return
 		}
 	}
 	for p := n; p != nil; p = p.parent {
-		if p.tooltipOwner != nil || p.tip != nil {
+		if p.tooltipOwner != nil {
+			if tip := p.tooltipOwner.tip; tip != nil {
+				tip.textDirty = true
+			}
+			t.tooltipsDirty = true
+			return
+		}
+		if p.tip != nil {
 			t.tooltipsDirty = true
 			return
 		}
@@ -292,7 +300,12 @@ func (t *Tree) updateTooltipDescriptions() {
 		if !t.labelMounted(anchor) || !labelVisible(anchor) {
 			continue
 		}
-		if text := tooltipText(anchor.tip.content); text != "" {
+		tip := anchor.tip
+		if tip.textDirty || t.fullRound {
+			tip.cachedText = tooltipText(tip.content)
+			tip.textDirty = false
+		}
+		if text := tip.cachedText; text != "" {
 			for _, target := range tooltipTargets(anchor) {
 				next[target] = text
 			}
@@ -309,12 +322,13 @@ func (t *Tree) updateTooltipDescriptions() {
 	clear(t.described)
 	t.described = t.described[:0]
 	for n, text := range next {
-		if text != n.tooltipDescription {
+		changed := text != n.tooltipDescription
+		if changed {
 			n.ownExtra().tooltipDescription = text
 			t.touch(n)
 		}
 		// The tooltip can stay unchanged while the trigger's visible name changes to or from the same words.
-		if n.sentProps().Description != n.sent.props.Description {
+		if (changed || n.dirty || t.fullRound) && n.sentProps().Description != n.sent.props.Description {
 			t.touch(n)
 		}
 		t.described = append(t.described, n)
