@@ -607,6 +607,9 @@ func readMarkedRun(lines io.Reader, token string, out io.Writer, ended func() er
 			io.WriteString(out, line+"\n")
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return -1, err
+	}
 	return -1, ended()
 }
 

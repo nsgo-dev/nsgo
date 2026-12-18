@@ -861,7 +861,7 @@ func reportTests(opts testOptions, runs ...testCommand) error {
 		if opts.failfast {
 			r.stop = proc.kill
 		}
-		r.read(stdout)
+		waitErr = cmp.Or(waitErr, r.read(stdout))
 		err = proc.wait()
 		waitErr = cmp.Or(waitErr, err)
 		if r.stopped || runCtx.Err() != nil {
@@ -879,7 +879,7 @@ func reportTests(opts testOptions, runs ...testCommand) error {
 	return waitErr
 }
 
-func (r *testRun) read(in io.Reader) {
+func (r *testRun) read(in io.Reader) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -895,7 +895,7 @@ func (r *testRun) read(in io.Reader) {
 		if r.stopped {
 			_, _ = io.Copy(io.Discard, in)
 			r.builds = nil
-			return
+			return nil
 		}
 	}
 	for path, build := range r.builds {
@@ -916,6 +916,7 @@ func (r *testRun) read(in io.Reader) {
 		r.unbuilt[name] = true
 	}
 	r.builds = nil
+	return sc.Err()
 }
 
 func (r *testRun) event(ev testEvent) {

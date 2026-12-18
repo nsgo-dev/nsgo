@@ -118,6 +118,9 @@ func localReply(cx *core.Scope, provider, prompt string, text func(chunk string)
 				})
 			}
 		}
+		if err := lines.Err(); err != nil && failure == "" {
+			failure = err.Error()
+		}
 		err := cmd.Wait()
 		switch {
 		case failure != "":

@@ -119,6 +119,9 @@ func fakeApp(ctx context.Context, t *testing.T, h *automationHub, answer func(au
 			body, _ := json.Marshal(answer(r))
 			postOut(t, h, h.srv.token, `{"type":"automation","surface":0,"data":`+string(body)+`}`)
 		}
+		if err := sc.Err(); err != nil && ctx.Err() == nil {
+			t.Errorf("read automation events: %v", err)
+		}
 	}()
 	return connected
 }

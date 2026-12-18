@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -26,8 +27,8 @@ func events(t *testing.T, url string) <-chan string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { resp.Body.Close() })
 	out := make(chan string, 16)
+	done := make(chan error, 1)
 	go func() {
 		sc := bufio.NewScanner(resp.Body)
 		for sc.Scan() {
@@ -35,7 +36,21 @@ func events(t *testing.T, url string) <-chan string {
 				out <- data
 			}
 		}
+		done <- sc.Err()
 	}()
+	t.Cleanup(func() {
+		select {
+		case err := <-done:
+			// The server closing the stream at the end of the test truncates it.
+			if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Errorf("read events: %v", err)
+			}
+			return
+		default:
+		}
+		// The test stopped reading while the stream stayed open; the close ends the scan.
+		resp.Body.Close()
+	})
 	return out
 }
 

@@ -533,6 +533,9 @@ func TestDevServerStateHandoffAndOverlapReady(t *testing.T) {
 			break
 		}
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("read /_nsgo/events: %v", err)
+	}
 	handoffDone := make(chan struct{})
 	go func() {
 		srv.prepareHandoff(t.Context(), 2*time.Second)
@@ -544,6 +547,9 @@ func TestDevServerStateHandoffAndOverlapReady(t *testing.T) {
 			handoffID = id
 			break
 		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("read /_nsgo/events: %v", err)
 	}
 	if handoffID == "" {
 		t.Fatal("did not receive handoff event on /_nsgo/events")

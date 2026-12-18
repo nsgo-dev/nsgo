@@ -840,3 +840,18 @@ func TestEndLinesKeepsHowTheAppEnded(t *testing.T) {
 		t.Fatalf("endLines of a log with no end = %q, want none", got)
 	}
 }
+
+// errorReader fails every Read with err, like a broken pipe.
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
+
+// A read error is reported instead of ended's error, which describes a stream that reached EOF.
+func TestReadMarkedRunReturnsScanError(t *testing.T) {
+	ended := errors.New("ended")
+	readErr := errors.New("broken pipe")
+	lines := io.MultiReader(strings.NewReader("nsgo-test-start t1\n=== RUN TestA\n"), errorReader{readErr})
+	if _, err := readMarkedRun(lines, "t1", io.Discard, func() error { return ended }, nil); !errors.Is(err, readErr) {
+		t.Errorf("err %v, want %v", err, readErr)
+	}
+}

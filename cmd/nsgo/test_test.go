@@ -1803,3 +1803,11 @@ func TestSaveScreenshotsCopiesAFileSavedOnTheTarget(t *testing.T) {
 		t.Fatalf("failed copy: %v", err)
 	}
 }
+
+// testRun.read returns the reader's error instead of treating it as the end of the stream.
+func TestTestRunReadReturnsScanError(t *testing.T) {
+	readErr := errors.New("broken pipe")
+	if err := (&testRun{}).read(errorReader{readErr}); !errors.Is(err, readErr) {
+		t.Errorf("read = %v, want %v", err, readErr)
+	}
+}
