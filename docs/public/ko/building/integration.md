@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS는 문서를 임시 파일로 복사합니다. 남기려면 `cx.DataDir()`로 옮기세요.
 - `desktop.AddRecentFile`은 최근 항목과 점프 목록에 더합니다.
 - `desktop.SetDockMenu`는 Dock이나 작업 표시줄 아이콘에 동작을 둡니다.
+- `desktop.SetAppIcon`은 실행 중인 앱의 아이콘을 Dock이나 창의 작업 표시줄 버튼에서 바꾸고, `nil`은 패키지의 아이콘으로 되돌립니다. 앱이 끝날 때까지만 유지되니 실행할 때 다시 설정하세요. Linux에서는 `desktop.CanSetAppIcon`이 false입니다.
 
 ## 링크
 

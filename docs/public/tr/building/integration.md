@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS belgeleri geçici dosyalara kopyalar; saklamak için onları `cx.DataDir()`'a taşıyın.
 - `desktop.AddRecentFile`, Son Kullanılanlar'a ve Jump List'e ekler.
 - `desktop.SetDockMenu`, uygulamanın Dock veya görev çubuğu simgesinde eylemler ayarlar.
+- `desktop.SetAppIcon`, çalışan uygulamanın Dock'taki veya pencerelerinin görev çubuğu düğmelerindeki simgesini değiştirir, `nil` paketteki simgeyi geri getirir; değişiklik uygulama kapanana kadar sürer, bu yüzden açılışta yeniden ayarlayın; Linux'ta `desktop.CanSetAppIcon` false'tur.
 
 ## Bağlantılar
 

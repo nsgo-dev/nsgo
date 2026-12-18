@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS sao chép tài liệu vào tệp tạm; chuyển chúng vào `cx.DataDir()` để giữ lại.
 - `desktop.AddRecentFile` thêm vào Mở gần đây và Jump List.
 - `desktop.SetDockMenu` đặt hành động trên icon ứng dụng ở Dock hoặc thanh tác vụ.
+- `desktop.SetAppIcon` đổi icon của ứng dụng đang chạy trên Dock hoặc trên nút thanh tác vụ của các cửa sổ, và `nil` khôi phục icon trong gói; thay đổi chỉ kéo dài đến khi ứng dụng thoát, nên hãy đặt lại khi khởi động, và trên Linux `desktop.CanSetAppIcon` là false.
 
 ## Liên kết
 

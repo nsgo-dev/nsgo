@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS копирует документы во временные файлы; переместите их в `cx.DataDir()`, чтобы сохранить.
 - `desktop.AddRecentFile` добавляет в «Недавние» и в Jump List.
 - `desktop.SetDockMenu` задаёт действия на значке приложения в Dock или на панели задач.
+- `desktop.SetAppIcon` меняет значок запущенного приложения в Dock или на кнопках его окон на панели задач, а `nil` возвращает значок из пакета; замена действует до выхода, поэтому задавайте её при запуске, а в Linux `desktop.CanSetAppIcon` равно false.
 
 ## Ссылки
 

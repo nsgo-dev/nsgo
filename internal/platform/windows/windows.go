@@ -972,6 +972,9 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	// A hidden root is no window the app shows: the main window the app opens takes it.
 	w.maximizeFirst = opts.Maximized && !opts.Hidden && !fullScreen && !opts.Constraints.NoMaximize
 	windows[hwnd] = w
+	if runningIcon.big != 0 {
+		showRunningIcon(hwnd)
+	}
 	hearTaskbarButton(hwnd)
 	beginToastActivation(w)
 	undo = append(undo, func() { endToastActivation(w) })
@@ -1412,6 +1415,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		setWindowPos.Call(hwnd, 0, 0, 0, uintptr(child.px(opts.Width)), uintptr(child.px(opts.Height)), swpNoActivate|swpNoZOrder)
 	}
 	windows[hwnd] = child
+	if runningIcon.big != 0 {
+		showRunningIcon(hwnd)
+	}
 	child.setPointerEvents(cfg.PointerEvents)
 	// Before it first shows, so no frame of it is ever captured.
 	if cfg.ExcludeFromCapture && child.canExcludeFromCapture() {
@@ -2037,6 +2043,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemDock:
 			// Windows has no Dock policy.
+			continue
+		case driver.ItemAppIcon:
+			data, _ := it.Data().([]byte)
+			setAppIcon(data)
 			continue
 		case driver.ItemRequestReview:
 			// Windows has no in-app store review prompt.

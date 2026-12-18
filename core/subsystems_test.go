@@ -249,6 +249,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"access.go":             subServices,
 	"agerange.go":           subServices,
 	"appclip.go":            subServices,
+	"appicon.go":            subServices,
 	"applesignin.go":        subServices,
 	"appurl.go":             subServices,
 	"assetpacks.go":         subServices,

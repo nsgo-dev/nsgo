@@ -297,6 +297,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CanMakeWindowsTransparent: w.canTransparent && !w.embedded && w.kind == driver.SurfaceWindow,
 		CanSkipTaskbar:            w.kind == driver.SurfaceWindow && !w.embedded && !(w.primary && w.opts.Hidden),
 		CanExcludeFromCapture:     w.canExcludeFromCapture(),
+		// Every window's icon is the app's (appicon.go); a host's view leaves the host's alone.
+		CanSetAppIcon: !w.embedded,
 
 		// The foreground window says which app is in front to every app.
 		CanReadFrontmostApp: true,

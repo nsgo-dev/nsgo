@@ -754,6 +754,7 @@ domains:
       - ItemTray
       - ItemTrayMenu
       - ItemDock
+      - ItemAppIcon
       - ItemDockMenu
       - ItemSetLaunchAtLogin
       - ItemLaunchAtLogin
@@ -763,7 +764,7 @@ domains:
     targets:
       macos:
         status: supported
-        notes: Full multi-window, panels, application/popup/dock/tray menus, NSStatusItem tray icons, Dock visibility, SMAppService launch at login, Dock task progress, and quit negotiation.
+        notes: Full multi-window, panels, application/popup/dock/tray menus, NSStatusItem tray icons, Dock visibility, the running Dock icon, SMAppService launch at login, Dock task progress, and quit negotiation.
       ios:
         status: unsupported
         notes: iOS manages scenes at the OS level and has no desktop window frames, menu bar, tray icons, or app-initiated quit.
@@ -782,10 +783,10 @@ domains:
         fallback: Unsupported desktop chrome items are safe no-ops; overlay permission denial ends the overlay with EventWindowEnded.
       windows:
         status: supported
-        notes: Full multi-window, panels, window/popup/tray menus, notification-area tray icons, taskbar progress, launch at login, and quit negotiation; Dock visibility/menu are macOS-only no-ops and workspace assignment is unavailable on Windows.
+        notes: Full multi-window, panels, window/popup/tray menus, notification-area tray icons, taskbar progress, the running app icon on every window, launch at login, and quit negotiation; Dock visibility/menu are macOS-only no-ops and workspace assignment is unavailable on Windows.
       linux:
         status: partial
-        notes: Full GTK 4 multi-window, menus, StatusNotifier tray icons, autostart launch at login, LauncherEntry task progress, and quit negotiation; Wayland disallows arbitrary window placement, stacking levels, workspaces, and capture exclusion.
+        notes: Full GTK 4 multi-window, menus, StatusNotifier tray icons, autostart launch at login, LauncherEntry task progress, and quit negotiation; the running app icon cannot change (Env.CanSetAppIcon is false), and Wayland disallows arbitrary window placement, stacking levels, workspaces, and capture exclusion.
         fallback: Env.WindowCapabilities, Env.CanPlaceWindows, Env.CanSetWindowLevel, Env.CanSetWindowWorkspaces, and Env.CanExcludeFromCapture report exact X11/Wayland session support.
       web:
         status: partial

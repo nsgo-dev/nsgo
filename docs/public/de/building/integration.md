@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS kopiert Dokumente in temporäre Dateien; verschiebe sie nach `cx.DataDir()`, um sie zu behalten.
 - `desktop.AddRecentFile` fügt zu Zuletzt geöffnet und der Jump List hinzu.
 - `desktop.SetDockMenu` setzt Aktionen auf dem Dock- oder Taskleisten-Icon der App.
+- `desktop.SetAppIcon` ändert das Icon der laufenden App im Dock oder auf den Taskleisten-Schaltflächen ihrer Fenster, `nil` stellt das mitgelieferte wieder her; es gilt bis zum Beenden, also beim Start erneut setzen, und unter Linux ist `desktop.CanSetAppIcon` false.
 
 ## Links
 

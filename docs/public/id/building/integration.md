@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS menyalin dokumen ke file sementara; pindahkan ke `cx.DataDir()` untuk menyimpannya.
 - `desktop.AddRecentFile` menambahkan ke Buka Terbaru dan Jump List.
 - `desktop.SetDockMenu` mengatur aksi pada ikon aplikasi di Dock atau taskbar.
+- `desktop.SetAppIcon` mengganti ikon aplikasi yang berjalan di Dock atau di tombol taskbar jendelanya, dan `nil` mengembalikan ikon paket; perubahan bertahan sampai aplikasi keluar, jadi atur lagi saat mulai, dan di Linux `desktop.CanSetAppIcon` bernilai false.
 
 ## Tautan
 

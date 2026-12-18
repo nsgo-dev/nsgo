@@ -266,6 +266,7 @@ var itemSpecs = [256]itemSpec{
 	ItemTray:                    {DomainSurface, payloadTrayConfig},
 	ItemTrayMenu:                {DomainSurface, payloadTrayMenu},
 	ItemDock:                    {DomainSurface, payloadNone},
+	ItemAppIcon:                 {DomainSurface, payloadBytes},
 	ItemTaskProgress:            {DomainSurface, payloadTaskProgress},
 	ItemPictureInPicture:        {DomainSurface, payloadPictureInPictureConfig},
 	ItemPictureInPictureCommand: {DomainSurface, payloadNone},
@@ -1142,6 +1143,14 @@ func NewUpdateCheckItem(count uint32, background bool, req *UpdateRequest) Mount
 // a platform updater preference.
 func NewUpdatePreferenceItem(pref *UpdatePreference) MountItem {
 	return MountItem{Kind: ItemCheckForUpdates, Payload: pref}
+}
+
+// NewAppIconItem builds an ItemAppIcon mount item: the PNG image, or empty for the packaged icon.
+func NewAppIconItem(image []byte) MountItem {
+	if image == nil {
+		image = []byte{}
+	}
+	return MountItem{Kind: ItemAppIcon, Payload: image}
 }
 
 // NewSetClipboardImageItem builds an ItemSetClipboardImage mount item.

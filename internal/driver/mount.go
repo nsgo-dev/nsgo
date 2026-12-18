@@ -490,6 +490,8 @@ const (
 	// (EventPaste), select all, undo or redo. A field that cannot run it,
 	// such as Cut in a readonly one, does nothing.
 	ItemEditCommand
+	// ItemAppIcon shows the PNG Data ([]byte) as the running app's icon, or the packaged icon again when it is empty, without changing the app's files. Core sends it only where Environment.CanSetAppIcon is set, with an image it decoded.
+	ItemAppIcon
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.

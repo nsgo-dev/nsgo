@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS は書類を一時ファイルにコピーします。残すには `cx.DataDir()` に移してください。
 - `desktop.AddRecentFile` は「最近使った項目」とジャンプリストに加えます。
 - `desktop.SetDockMenu` は Dock かタスクバーのアイコンに操作を設定します。
+- `desktop.SetAppIcon` は実行中のアプリのアイコンを Dock やウィンドウのタスクバーボタンで差し替え、`nil` でパッケージのアイコンに戻します。アプリの終了までしか続かないので起動時に設定し直してください。Linux では `desktop.CanSetAppIcon` が false です。
 
 ## リンク
 

@@ -273,6 +273,8 @@ func validSampleFor(k ItemKind) MountItem {
 		return NewViewPropsItem(1, &ZeroViewProps)
 	case ItemCanvas:
 		return NewCanvasItem(1, &Drawing{})
+	case ItemAppIcon:
+		return NewAppIconItem([]byte{0x89, 0x50})
 	}
 	switch itemSpecs[k].payload {
 	case payloadNone:

@@ -16,7 +16,9 @@ var (
 	classTaskProgressBar  objc.Class
 	dockProgressContainer objc.ID
 	dockProgressBar       objc.ID
-	dockProgressState     driver.TaskProgress
+	// dockProgressIcon is the image view of the app's icon under the bar, which setAppIcon changes.
+	dockProgressIcon  objc.ID
+	dockProgressState driver.TaskProgress
 	// dockProgressCall is the call of the progress the Dock tile shows, whichever surface sent it.
 	dockProgressCall uint64
 )
@@ -42,7 +44,7 @@ func setDockProgress(progress driver.TaskProgress) {
 		if dockProgressContainer != 0 {
 			tile.Send(sel("setContentView:"), objc.ID(0))
 			dockProgressContainer.Send(selRelease)
-			dockProgressContainer, dockProgressBar = 0, 0
+			dockProgressContainer, dockProgressBar, dockProgressIcon = 0, 0, 0
 			tile.Send(sel("display"))
 		}
 		return
@@ -64,7 +66,7 @@ func setDockProgress(progress driver.TaskProgress) {
 	icon.Send(selRelease)
 	bar := objc.ID(classTaskProgressBar).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(8, 4, size.Width-16, 8))
 	dockProgressState = progress
-	dockProgressContainer, dockProgressBar = container, bar
+	dockProgressContainer, dockProgressBar, dockProgressIcon = container, bar, icon
 	container.Send(selAddSubview, bar)
 	bar.Send(selRelease)
 	tile.Send(sel("setContentView:"), container)

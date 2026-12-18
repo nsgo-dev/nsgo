@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS copia los documentos a archivos temporales; muévelos a `cx.DataDir()` para conservarlos.
 - `desktop.AddRecentFile` los añade a Abrir recientes y a la Jump List.
 - `desktop.SetDockMenu` pone acciones en el icono de la app en el Dock o la barra de tareas.
+- `desktop.SetAppIcon` cambia el icono de la app en ejecución en el Dock o en los botones de la barra de tareas de sus ventanas, y `nil` restaura el del paquete; dura hasta que la app se cierra, así que vuelve a ponerlo al iniciar, y `desktop.CanSetAppIcon` es false en Linux.
 
 ## Enlaces
 

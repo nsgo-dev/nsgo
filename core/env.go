@@ -74,7 +74,7 @@ type Env struct {
 	notificationReply                              *Signal[bool]
 	notificationSound                              *Signal[bool]
 	notificationIcon, notificationImage            *Signal[bool]
-	transparent, taskbar                           *Signal[bool]
+	transparent, taskbar, appIcon                  *Signal[bool]
 	excludeCapture                                 *Signal[bool]
 	systemFontScale, forcedFontScale, ratio        *Signal[float32]
 	fontScale                                      *Memo[float32]
@@ -230,6 +230,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		notificationImage:         f(),
 		transparent:               f(),
 		taskbar:                   f(),
+		appIcon:                   f(),
 		excludeCapture:            f(),
 		systemFontScale:           NewSignal(cx, float32(1)),
 		ratio:                     NewSignal(cx, float32(1)),
@@ -411,6 +412,7 @@ func (e *Env) set(v Environment) {
 	e.miniAPIs.Set(v.MiniProgramAPIs)
 	e.transparent.Set(v.CanMakeWindowsTransparent)
 	e.taskbar.Set(v.CanSkipTaskbar)
+	e.appIcon.Set(v.CanSetAppIcon)
 	e.excludeCapture.Set(v.CanExcludeFromCapture)
 	e.systemFontScale.Set(v.FontScale)
 	e.ratio.Set(v.PixelRatio)
@@ -976,6 +978,9 @@ func (e *Env) CanMakeWindowsTransparent() bool { return e.transparent.Get() }
 
 // CanSkipTaskbar reports whether WindowOptions.SkipTaskbar and SetSkipTaskbar keep the scope's desktop window off the taskbar: the core's part of desktop.CanSkipTaskbar, which apps use.
 func (e *Env) CanSkipTaskbar() bool { return e.taskbar.Get() }
+
+// CanSetAppIcon reports whether Scope.SetAppIcon changes the running app's icon: the core's part of desktop.CanSetAppIcon, which apps use.
+func (e *Env) CanSetAppIcon() bool { return e.appIcon.Get() }
 
 // CanExcludeWindowsFromCapture reports whether WindowOptions.ExcludeFromCapture, PanelOptions.ExcludeFromCapture and SetWindowExcludedFromCapture keep the scope's desktop window or panel out of screenshots, screen recordings and screen sharing: the core's part of desktop.CanExcludeWindowsFromCapture, which apps use.
 func (e *Env) CanExcludeWindowsFromCapture() bool { return e.excludeCapture.Get() }

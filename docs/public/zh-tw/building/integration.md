@@ -41,6 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS 會把文件複製成臨時檔案；要保留請移到 `cx.DataDir()`。
 - `desktop.AddRecentFile` 加入"最近開啟"和跳轉清單。
 - `desktop.SetDockMenu` 設定程式塢或工作列圖示上的操作。
+- `desktop.SetAppIcon` 在執行時更換程式塢或視窗工作列按鈕上的 App 圖示，傳 `nil` 恢復打包的圖示；更換只維持到 App 結束，要保留就在啟動時再設一次，Linux 上 `desktop.CanSetAppIcon` 為 false。
 
 ## 連結
 

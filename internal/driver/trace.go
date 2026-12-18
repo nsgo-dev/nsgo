@@ -152,6 +152,7 @@ var itemNames = map[ItemKind]string{
 	ItemStartDrag:       "start-drag",
 	ItemCancelDrag:      "cancel-drag",
 	ItemEditCommand:     "edit-command",
+	ItemAppIcon:         "app-icon",
 }
 
 // TraceLine is the item as traces print it: its kind, its view and what

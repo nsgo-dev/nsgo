@@ -45,6 +45,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - iOS 会把文档复制成临时文件；要保留请移到 `cx.DataDir()`。
 - `desktop.AddRecentFile` 加入"最近打开"和跳转列表。若应用以文件夹作为项目单位，请在 `file_types` 中声明 `folders: true`，让 macOS 在"最近打开"与程序坞菜单中保留文件夹（`LSHandlerRank: Alternate`，不会抢占访达默认打开方式）并在 Linux 的桌面条目中加入 `inode/directory`；Linux 的 `GtkRecentManager` 本身支持记录文件夹，而 Windows 跳转列表仅对注册了文件夹关联的应用显示文件夹。
 - `desktop.SetDockMenu` 设置程序坞或任务栏图标上的操作。
+- `desktop.SetAppIcon` 在运行时更换程序坞或窗口任务栏按钮上的应用图标，传 `nil` 恢复打包的图标；更换只到应用退出为止，要保留就在启动时再设一次，Linux 上 `desktop.CanSetAppIcon` 为 false。
 
 ## 链接
 
