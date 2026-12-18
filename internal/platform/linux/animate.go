@@ -71,7 +71,7 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 			delete(w.hiddenKeyframes, v)
 		}
 	}
-	cursorChanged := !v.cursorSet || v.viewStyle().Cursor != s.Cursor || v.viewStyle().CursorImage != s.CursorImage
+	cursorChanged := v.viewStyle().Cursor != s.Cursor || v.viewStyle().CursorImage != s.CursorImage
 	v.style, v.styled, v.transition = s, true, nil
 	if cursorChanged {
 		w.setCursor(v)

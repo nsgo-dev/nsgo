@@ -43,7 +43,7 @@ func viewPassContainsCallback(widget uintptr, x, y float64) int32 {
 }
 
 // setViewPass makes v's widget an NsgoPassView when pass, or NsgoView
-// otherwise, when pointer-events changes to or from box-none. The old
+// otherwise (syncPickTarget). The old
 // widget's children move to the new one in order, and GTK allocates it
 // and places its children again on the next frame. The caller syncs
 // whether it can be a target.
@@ -79,14 +79,12 @@ func (w *window) setViewPass(v *view, pass bool) {
 	if v.scrollContent != 0 {
 		v.scrollContentAllocNeeded = true
 	}
-	// Reapply what the old widget carried: accessibility, cursor and focus.
+	// Reapply what the old widget carried: accessibility and focus.
 	v.access = accessState{}
 	if v.viewProps().LabelledBy != nil || v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
 		w.updateLabelRelation(v)
 	}
-	v.cursorSet, v.cursorKey = false, ""
 	v.focusable, v.editorFocusable = false, false
-	w.setCursor(v)
 	w.syncFocusable(nil)
 	if w.focus == v && v.entry != 0 {
 		w.focusEntry(v)

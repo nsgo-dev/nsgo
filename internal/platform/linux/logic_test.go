@@ -1080,59 +1080,71 @@ func TestResizeEdgeCursorPrecedence(t *testing.T) {
 	w.setCursor(child)
 	w.setCursor(text)
 
+	// Views' widgets never carry a cursor: the surface shows the one under
+	// the pointer, as GTK's picking stops at the surface.
+	viewCursors := func() bool {
+		for _, v := range []*view{root, child, text} {
+			if _, ok := cursors[v.widget]; ok {
+				return true
+			}
+		}
+		return false
+	}
+
 	// 1. Inside child: shows child's cursor.
 	w.lastPointer = driver.Point{X: 600, Y: 150}
 	w.updatePointerCursor()
-	if cursors[w.surface] != "pointer" || cursors[child.widget] != "pointer" || w.cursorEdge != nil {
-		t.Fatalf("inside child: surface=%q child=%q cursorEdge=%v", cursors[w.surface], cursors[child.widget], w.cursorEdge)
+	if cursors[w.surface] != "pointer" {
+		t.Fatalf("inside child: surface=%q", cursors[w.surface])
 	}
 
-	// 2. East edge over child: both surface and child widget get the resize cursor.
+	// 2. East edge over child: the surface shows the resize cursor.
 	w.lastPointer = driver.Point{X: 798, Y: 150}
 	w.updatePointerCursor()
-	if cursors[w.surface] != "e-resize" || cursors[child.widget] != "e-resize" || w.cursorEdge != child {
-		t.Fatalf("east edge over child: surface=%q child=%q cursorEdge=%v", cursors[w.surface], cursors[child.widget], w.cursorEdge)
+	if cursors[w.surface] != "e-resize" {
+		t.Fatalf("east edge over child: surface=%q", cursors[w.surface])
 	}
 
-	// 3. setCursor on the overridden child does not clobber the active resize cursor.
+	// 3. A view's cursor changing does not clobber the active resize cursor.
 	w.setCursor(child)
-	if cursors[child.widget] != "e-resize" {
-		t.Fatalf("setCursor clobbered resize cursor: got %q, want e-resize", cursors[child.widget])
+	w.updatePointerCursor()
+	if cursors[w.surface] != "e-resize" {
+		t.Fatalf("setCursor clobbered resize cursor: got %q, want e-resize", cursors[w.surface])
 	}
 
-	// 4. Move off edge onto text span: child widget restored, text shows span cursor.
+	// 4. Move off edge onto text span: the span cursor wins over the text's style.
 	w.lastPointer = driver.Point{X: 600, Y: 450}
 	w.updatePointerCursor()
-	if w.cursorEdge != nil || cursors[child.widget] != "pointer" {
-		t.Fatalf("after leaving child edge: child=%q cursorEdge=%v", cursors[child.widget], w.cursorEdge)
-	}
-	if w.cursorText != text || cursors[text.widget] != "grab" || cursors[w.surface] != "help" {
-		t.Fatalf("on text span: surface=%q text=%q cursorText=%v", cursors[w.surface], cursors[text.widget], w.cursorText)
+	if w.cursorText != text || cursors[w.surface] != "grab" {
+		t.Fatalf("on text span: surface=%q cursorText=%v", cursors[w.surface], w.cursorText)
 	}
 
 	// 5. Move onto east edge over text span: resize cursor wins and span cursor is suppressed.
 	w.lastPointer = driver.Point{X: 798, Y: 450}
 	w.updatePointerCursor()
-	if w.cursorText != nil || w.cursorEdge != text || cursors[w.surface] != "e-resize" || cursors[text.widget] != "e-resize" {
-		t.Fatalf("east edge over text span: surface=%q text=%q cursorText=%v cursorEdge=%v", cursors[w.surface], cursors[text.widget], w.cursorText, w.cursorEdge)
+	if w.cursorText != nil || cursors[w.surface] != "e-resize" {
+		t.Fatalf("east edge over text span: surface=%q cursorText=%v", cursors[w.surface], w.cursorText)
 	}
 
-	// 6. Maximizing while resting on the edge restores the view and span cursors.
+	// 6. Maximizing while resting on the edge restores the span cursor.
 	maximized = 1
 	w.updatePointerCursor()
-	if w.cursorEdge != nil || w.cursorText != text || cursors[w.surface] != "help" || cursors[text.widget] != "grab" {
-		t.Fatalf("maximized on edge: surface=%q text=%q cursorText=%v cursorEdge=%v", cursors[w.surface], cursors[text.widget], w.cursorText, w.cursorEdge)
+	if w.cursorText != text || cursors[w.surface] != "grab" {
+		t.Fatalf("maximized on edge: surface=%q cursorText=%v", cursors[w.surface], w.cursorText)
 	}
 
-	// 7. Unmaximize back to resize cursor, then leave the window: text widget restores its style cursor.
+	// 7. Unmaximize back to resize cursor, then leave the window.
 	maximized = 0
 	w.updatePointerCursor()
-	if cursors[text.widget] != "e-resize" || w.cursorEdge != text {
-		t.Fatalf("unmaximized on edge: text=%q cursorEdge=%v", cursors[text.widget], w.cursorEdge)
+	if cursors[w.surface] != "e-resize" {
+		t.Fatalf("unmaximized on edge: surface=%q", cursors[w.surface])
 	}
 	leaveCallback(0, h)
-	if w.cursorEdge != nil || w.cursorText != nil || cursors[text.widget] != "help" {
-		t.Fatalf("after leave: text=%q cursorEdge=%v cursorText=%v", cursors[text.widget], w.cursorEdge, w.cursorText)
+	if w.cursorText != nil {
+		t.Fatalf("after leave: cursorText=%v", w.cursorText)
+	}
+	if viewCursors() {
+		t.Fatalf("a view's widget got a cursor: %v", cursors)
 	}
 }
 
@@ -1257,29 +1269,29 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 	// 1. Over plain glyphs of selectable text: shows I-beam.
 	w.lastPointer = driver.Point{X: 45, Y: 25}
 	w.updatePointerCursor()
-	if cursors[text.widget] != "text" || w.cursorText != text {
-		t.Fatalf("over plain glyphs: text=%q cursorText=%v, want text", cursors[text.widget], w.cursorText)
+	if cursors[w.surface] != "text" || w.cursorText != text {
+		t.Fatalf("over plain glyphs: surface=%q cursorText=%v, want text", cursors[w.surface], w.cursorText)
 	}
 
 	// 2. Over trailing blank space inside the same text box: restores default arrow.
 	w.lastPointer = driver.Point{X: 200, Y: 25}
 	w.updatePointerCursor()
-	if cursors[text.widget] != "" || w.cursorText != nil {
-		t.Fatalf("over trailing blank space: text=%q cursorText=%v, want empty", cursors[text.widget], w.cursorText)
+	if cursors[w.surface] != "" || w.cursorText != nil {
+		t.Fatalf("over trailing blank space: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
 	}
 
 	// 3. Over link span glyphs: span cursor wins over I-beam.
 	w.lastPointer = driver.Point{X: 80, Y: 25}
 	w.updatePointerCursor()
-	if cursors[text.widget] != "pointer" || w.cursorText != text {
-		t.Fatalf("over link glyphs: text=%q cursorText=%v, want pointer", cursors[text.widget], w.cursorText)
+	if cursors[w.surface] != "pointer" || w.cursorText != text {
+		t.Fatalf("over link glyphs: surface=%q cursorText=%v, want pointer", cursors[w.surface], w.cursorText)
 	}
 
 	// 4. Over inline attachment child inside text: does not leak I-beam.
 	w.lastPointer = driver.Point{X: 25, Y: 20}
 	w.updatePointerCursor()
-	if cursors[text.widget] != "" || w.cursorText != nil {
-		t.Fatalf("over inline attachment: text=%q cursorText=%v, want empty", cursors[text.widget], w.cursorText)
+	if cursors[w.surface] != "" || w.cursorText != nil {
+		t.Fatalf("over inline attachment: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
 	}
 
 	// 5. Explicit Cursor on the text itself wins over automatic I-beam.
@@ -1287,8 +1299,8 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 	w.setCursor(text)
 	w.lastPointer = driver.Point{X: 45, Y: 25}
 	w.updatePointerCursor()
-	if cursors[text.widget] != "help" || w.cursorText != nil {
-		t.Fatalf("explicit text cursor: text=%q cursorText=%v, want help", cursors[text.widget], w.cursorText)
+	if cursors[w.surface] != "help" || w.cursorText != nil {
+		t.Fatalf("explicit text cursor: surface=%q cursorText=%v, want help", cursors[w.surface], w.cursorText)
 	}
 	text.ownStyle().Cursor = driver.CursorAuto
 	w.setCursor(text)
@@ -1296,15 +1308,15 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 	// 6. Text inside a pressable button stays default arrow even with SelectableOn.
 	w.lastPointer = driver.Point{X: 30, Y: 75}
 	w.updatePointerCursor()
-	if cursors[btnText.widget] != "" || w.cursorText != nil {
-		t.Fatalf("text in pressable button: btnText=%q cursorText=%v, want empty", cursors[btnText.widget], w.cursorText)
+	if cursors[w.surface] != "" || w.cursorText != nil {
+		t.Fatalf("text in pressable button: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
 	}
 
 	// 7. SelectableOff text inside SelectionArea stays default arrow.
 	w.lastPointer = driver.Point{X: 30, Y: 115}
 	w.updatePointerCursor()
-	if cursors[nonSel.widget] != "" || w.cursorText != nil {
-		t.Fatalf("SelectableOff text: nonSel=%q cursorText=%v, want empty", cursors[nonSel.widget], w.cursorText)
+	if cursors[w.surface] != "" || w.cursorText != nil {
+		t.Fatalf("SelectableOff text: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
 	}
 
 	// 8. areaAt marks onLink only over link glyphs, not plain text, trailing space, or attachments.
@@ -3110,6 +3122,46 @@ func TestAccessibilityOrientation(t *testing.T) {
 	w.updateAccess(v)
 	if got, want := strings.Join(ops, " "), "1 0 reset"; got != want {
 		t.Fatalf("orientation ops = %q, want %q", got, want)
+	}
+}
+
+// TestBulkDetachReleasesNativeTargets checks that views holding native
+// widgets leave none counted on their old ancestors, which GTK's picking
+// would go on entering, however a batch takes them out.
+func TestBulkDetachReleasesNativeTargets(t *testing.T) {
+	w := &window{root: 1, animator: driver.NewAnimator(func(driver.Event) {})}
+	w.views = make([]*view, 7)
+	add := func(id driver.NodeID, parent *view) *view {
+		v := &view{win: w, id: id, kind: driver.KindView, style: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, parent: parent}
+		if parent != nil {
+			parent.children = append(parent.children, v)
+		}
+		w.views[id] = v
+		return v
+	}
+	root := add(1, nil)
+	box := add(2, root)
+	plain, removed, deleted, kept := add(3, box), add(4, box), add(5, box), add(6, box)
+	for _, v := range []*view{removed, deleted, kept} {
+		w.setNativeTarget(v, true)
+	}
+	if root.pickNatives != 3 || box.pickNatives != 3 || plain.pickNatives != 0 {
+		t.Fatalf("natives counted: root=%d box=%d plain=%d, want 3, 3, 0", root.pickNatives, box.pickNatives, plain.pickNatives)
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemRemove, ID: 3},
+		{Kind: driver.ItemRemove, ID: 4},
+		{Kind: driver.ItemDelete, ID: 5},
+	}})
+	if root.pickNatives != 1 || box.pickNatives != 1 || removed.pickNatives != 1 {
+		t.Fatalf("after taking two out: root=%d box=%d removed=%d, want 1 each", root.pickNatives, box.pickNatives, removed.pickNatives)
+	}
+	if !slices.Equal(box.children, []*view{kept}) {
+		t.Fatalf("box keeps %d children, want the one left", len(box.children))
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemInsert, ID: 4, Parent: 1}}})
+	if root.pickNatives != 2 || box.pickNatives != 1 {
+		t.Fatalf("after moving one to the root: root=%d box=%d, want 2, 1", root.pickNatives, box.pickNatives)
 	}
 }
 

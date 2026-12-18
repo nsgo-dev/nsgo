@@ -29,7 +29,7 @@ var widgetCursorName = func() func(uintptr) string {
 	}
 }()
 
-// TestSpanCursorFollowsThePointer moves the pointer over a text whose second span names a cursor, changes that cursor under the still pointer and leaves, as GTK's motion controller reports it, and checks the cursor the text's widget shows.
+// TestSpanCursorFollowsThePointer moves the pointer over a text whose second span names a cursor, and changes that cursor under the still pointer, as GTK's motion controller reports it, and checks the cursor the surface shows: views' widgets carry none.
 func TestSpanCursorFollowsThePointer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -83,14 +83,14 @@ func TestSpanCursorFollowsThePointer(t *testing.T) {
 		var got string
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			w.onLoop(t, func() { got = widgetCursorName(text.widget) })
+			w.onLoop(t, func() { got = widgetCursorName(w.surface) })
 			if got == want || time.Now().After(deadline) {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
 		if got != want {
-			t.Fatalf("the text's widget shows %q, want %q", got, want)
+			t.Fatalf("the surface shows %q, want %q", got, want)
 		}
 	}
 	move := func(x, y float64) { w.onLoop(t, func() { motionCallback(0, x, y, w.handle) }) }
@@ -110,14 +110,17 @@ func TestSpanCursorFollowsThePointer(t *testing.T) {
 	w.onLoop(t, func() { w.press(driver.Point{X: button.Origin.X + 20, Y: button.Origin.Y + 20}) })
 	waitForTitle(t, w, fmt.Sprintf("%s|%d", title, driver.CursorCrosshair))
 	shows("crosshair")
-
-	w.onLoop(t, func() { leaveCallback(0, w.handle) })
-	shows("help")
+	var own string
+	w.onLoop(t, func() { own = widgetCursorName(text.widget) })
+	if own != "" {
+		t.Fatalf("the text's widget shows %q, want none", own)
+	}
 }
 
 // TestTitleBarHiddenResizeEdgeCursor checks that a hidden-title-bar window's
-// resize cursor overrides a child view's widget cursor at the window edge and
-// updates when fixed constraints or title-bar state change under a still pointer.
+// resize cursor overrides a child view's cursor at the window edge and
+// updates when fixed constraints or title-bar state change under a still
+// pointer, all on the surface: views' widgets carry none.
 func TestTitleBarHiddenResizeEdgeCursor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -171,13 +174,13 @@ func TestTitleBarHiddenResizeEdgeCursor(t *testing.T) {
 	move := func(x, y float64) { w.onLoop(t, func() { motionCallback(0, x, y, w.handle) }) }
 
 	move(2, 120)
-	shows("w-resize", "w-resize")
+	shows("w-resize", "")
 
 	move(120, 120)
-	shows("pointer", "pointer")
+	shows("pointer", "")
 
 	move(2, 120)
-	shows("w-resize", "w-resize")
+	shows("w-resize", "")
 
 	w.onLoop(t, func() {
 		w.setConstraints(driver.WindowConstraints{
@@ -187,25 +190,19 @@ func TestTitleBarHiddenResizeEdgeCursor(t *testing.T) {
 			MaxHeight: driver.Points(sh),
 		})
 	})
-	shows("pointer", "pointer")
+	shows("pointer", "")
 
 	w.onLoop(t, func() { w.setConstraints(driver.WindowConstraints{}) })
-	shows("w-resize", "w-resize")
+	shows("w-resize", "")
 
 	w.onLoop(t, func() {
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarDefault})
 	})
-	shows("pointer", "pointer")
+	shows("pointer", "")
 
 	w.onLoop(t, func() {
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarHidden})
 	})
-	shows("w-resize", "w-resize")
+	shows("w-resize", "")
 
-	w.onLoop(t, func() { leaveCallback(0, w.handle) })
-	var gotChild string
-	w.onLoop(t, func() { gotChild = widgetCursorName(edge.widget) })
-	if gotChild != "pointer" {
-		t.Fatalf("child cursor after leave = %q, want pointer", gotChild)
-	}
 }

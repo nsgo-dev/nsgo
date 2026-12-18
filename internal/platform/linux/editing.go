@@ -527,6 +527,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 	// Hosted in the input's widget underneath any overlay children such as a Scrollbar host.
 	gtkWidgetInsertBefore(v.entry, v.widget, firstView)
 	w.entries[v.entry] = v
+	w.setNativeTarget(v, true)
 	v.editorFocusable = w.inputFocusWidget(v) != 0
 	if v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
 		w.updateActiveAndControlsRelations(v)
@@ -549,6 +550,7 @@ func (w *window) dropEditor(v *view) {
 		w.stopCaretBlink()
 	}
 	v.preedit.Reset()
+	w.setNativeTarget(v, false)
 	for k, e := range w.entries {
 		if e == v {
 			delete(w.entries, k)

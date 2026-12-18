@@ -456,14 +456,7 @@ func leaveCallback(controller uintptr, data uintptr) {
 	if w.caption.pressed == caption.None {
 		w.setCaptionHover(caption.None)
 	}
-	if old := w.cursorEdge; old != nil {
-		w.cursorEdge = nil
-		w.setCursor(old)
-	}
-	if old := w.cursorText; old != nil {
-		w.cursorText = nil
-		w.setCursor(old)
-	}
+	w.cursorText = nil
 	w.hoverViews()
 	if w.barDrag == nil {
 		w.hoverBars(driver.Point{X: -1, Y: -1})

@@ -19,28 +19,27 @@ import (
 // view is the main thread's copy of one mounted view, drawn by its
 // widget.
 type view struct {
-	win         *window
-	widget      uintptr // NsgoView, or NsgoPassView for a box-none view
-	passWidget  bool    // widget is NsgoPassView
-	role        int32   // GtkAccessibleRole the widget was made with
-	roleSet     bool
-	id          driver.NodeID
-	kind        driver.ViewKind
-	parent      *view
-	children    []*view
-	frame       driver.Bounds
-	allocNeeded bool
-	placed      bool
-	style       *driver.ViewStyle
-	cursor      driver.Cursor // the cursor set on widget
-	cursorKey   string
-	cursorSet   bool
-	events      driver.EventMask
-	props       *driver.ViewProps
-	overflow    driver.Bounds // where its children reach outside it (ItemOverflow)
-	deleted     bool
-	allocated   bool         // true once place allocated v.widget with a non-empty size
-	allocOrigin driver.Point // shownFrame().Origin when place last allocated v.widget
+	win          *window
+	widget       uintptr // NsgoView, or NsgoPassView for a box-none view
+	passWidget   bool    // widget is NsgoPassView
+	role         int32   // GtkAccessibleRole the widget was made with
+	roleSet      bool
+	id           driver.NodeID
+	kind         driver.ViewKind
+	parent       *view
+	children     []*view
+	frame        driver.Bounds
+	allocNeeded  bool
+	placed       bool
+	style        *driver.ViewStyle
+	pickNatives  int32 // native targets v and its subtree hold (canTarget)
+	nativeTarget bool  // v holds a native widget that takes its own pointer events
+	events       driver.EventMask
+	props        *driver.ViewProps
+	overflow     driver.Bounds // where its children reach outside it (ItemOverflow)
+	deleted      bool
+	allocated    bool         // true once place allocated v.widget with a non-empty size
+	allocOrigin  driver.Point // shownFrame().Origin when place last allocated v.widget
 	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
 	transformedKids bool
 
@@ -300,6 +299,9 @@ func (v *view) detach() {
 				p.win.keyframeChanged(p)
 			}
 		}
+		if v.pickNatives > 0 && v.win != nil {
+			v.win.addPickNatives(p, -v.pickNatives)
+		}
 		v.parent = nil
 		if v.win != nil {
 			v.win.keyframeChanged(v)
@@ -503,109 +505,41 @@ func (w *window) onBarThumb(root *view, p driver.Point) bool {
 }
 
 // updatePointerCursor shows the resize-edge cursor, scroll-bar thumb arrow,
-// view cursor, text-span cursor, or selectable-text I-beam under the pointer,
-// restoring a widget's own cursor as the pointer leaves an edge, thumb, span,
-// or glyph: GTK shows the cursor of the deepest picked widget.
+// text-span cursor, selectable-text I-beam or view cursor under the pointer on the surface.
+// Views' widgets carry no cursor of their own: GTK shows the cursor of the
+// deepest picked widget or its nearest ancestor that sets one, and GTK's
+// picking reaches only native widgets, which keep their own (canTarget).
 func (w *window) updatePointerCursor() {
-	if !w.pointerIn && w.cursorText == nil && w.cursorEdge == nil && w.barDrag == nil {
+	if !w.pointerIn && w.barDrag == nil {
 		return
 	}
 	root := w.view(w.root)
-	overrideCursor := ""
-	if w.barDrag != nil {
-		overrideCursor = driver.CursorDefault.Name()
-	} else if w.pointerIn {
-		if _, edgeCursor, ok := w.resizeEdge(w.lastPointer); ok {
-			overrideCursor = edgeCursor
-		} else if w.onBarThumb(root, w.lastPointer) {
-			overrideCursor = driver.CursorDefault.Name()
-		}
-	}
-	if overrideCursor != "" {
-		key := "override:" + overrideCursor
-		if !w.surfaceCursorSet || w.surfaceCursorKey != key {
-			gtkWidgetSetCursorFromName(w.surface, cstr(overrideCursor))
-			w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
-		}
-		var target *view
-		if root != nil {
-			if v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil && v.widget != 0 {
-				target = v
-			}
-		}
-		if old := w.cursorText; old != nil {
-			w.cursorText = nil
-			if old != target {
-				w.setCursor(old)
-			}
-		}
-		if old := w.cursorEdge; old != nil && old != target {
-			w.cursorEdge = nil
-			w.setCursor(old)
-		}
-		if target != nil {
-			if !target.cursorSet || target.cursorKey != key {
-				gtkWidgetSetCursorFromName(target.widget, cstr(overrideCursor))
-				target.cursor, target.cursorKey, target.cursorSet = driver.CursorAuto, key, true
-			}
-			w.cursorEdge = target
-		}
+	if name := w.overrideCursor(root); name != "" {
+		w.cursorText = nil
+		w.setSurfaceCursorName("override:"+name, name)
 		return
 	}
-	if old := w.cursorEdge; old != nil {
-		w.cursorEdge = nil
-		w.setCursor(old)
-	}
+	cursor := driver.CursorAuto
+	var custom *driver.CustomCursor
 	var text *view
-	if w.pointerIn {
-		cursor := driver.CursorAuto
-		var custom *driver.CustomCursor
-		if root != nil {
-			top := hit(root, w.lastPointer, func(*view) bool { return true })
-			if top != nil && top.kind == driver.KindText {
-				text = top
-			}
-			for v := top; v != nil; v = v.parent {
-				st := v.shownStyle()
-				if st.CursorImage != nil {
-					cursor, custom = st.Cursor, st.CursorImage
-					break
-				}
-				if c := st.Cursor; c != driver.CursorAuto {
-					cursor = c
-					break
-				}
-			}
+	if root != nil {
+		top := hit(root, w.lastPointer, func(*view) bool { return true })
+		if top != nil && top.kind == driver.KindText {
+			text = top
 		}
-		if w.surface != 0 {
-			var customCur uintptr
-			var customKey string
-			if custom != nil {
-				if getCur, ok := linuxCustomCursor.Get(); ok {
-					customCur, customKey = getCur(w, custom, cursor)
-				}
-				if customCur == 0 {
-					cursor = custom.EffectiveFallback(cursor)
-				}
+		for v := top; v != nil; v = v.parent {
+			st := v.shownStyle()
+			if st.CursorImage != nil {
+				cursor, custom = st.Cursor, st.CursorImage
+				break
 			}
-			switch {
-			case w.surfaceCursorSet && customKey != "" && customKey == w.surfaceCursorKey:
-				// Already showing this custom cursor.
-			case customCur != 0:
-				gtkWidgetSetCursor(w.surface, customCur)
-				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, customKey, true
-			case w.surfaceCursorSet && w.surfaceCursorKey == "" && cursor == w.surfaceCursor:
-				// GTK makes a new cursor for every name it is given.
-			case cursor == driver.CursorAuto:
-				gtkWidgetSetCursorFromName(w.surface, nil)
-				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
-			default:
-				gtkWidgetSetCursorFromName(w.surface, cstr(cursor.Name()))
-				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
+			if c := st.Cursor; c != driver.CursorAuto {
+				cursor = c
+				break
 			}
 		}
 	}
-	c, ok := driver.CursorAuto, false
+	w.cursorText = nil
 	// A text whose spans name no cursor and that does not select keeps its layout untouched: glyphAt would make one it has not drawn.
 	if text != nil {
 		hasSpanCursor := driver.HasSpanCursor(text.spans)
@@ -616,6 +550,7 @@ func (w *window) updatePointerCursor() {
 				if _, shown := w.surfaceBounds(text); shown {
 					local := text.surfacePoint(w.lastPointer)
 					idx := l.glyphAt(local.X-text.content.Origin.X, local.Y-text.content.Origin.Y)
+					c, ok := driver.CursorAuto, false
 					if hasSpanCursor {
 						c, ok = driver.SpanCursor(text.spans, idx)
 					}
@@ -623,21 +558,68 @@ func (w *window) updatePointerCursor() {
 					if !ok && canSelect && idx >= 0 && !(presses && driver.PressesAt(text.spans, idx)) {
 						c, ok = driver.CursorText, true
 					}
+					if ok {
+						cursor, custom = c, nil
+						w.cursorText = text
+					}
 				}
 			}
 		}
 	}
-	if old := w.cursorText; old != nil && (old != text || !ok) {
-		w.cursorText = nil
-		w.setCursor(old)
+	if w.surface == 0 {
+		return
 	}
-	if ok && text.widget != 0 && (text.cursor != c || text.cursorKey != "" || !text.cursorSet) {
-		text.cursor, text.cursorKey, text.cursorSet = c, "", true
-		gtkWidgetSetCursorFromName(text.widget, cstr(c.Name()))
+	var customCur uintptr
+	var customKey string
+	if custom != nil {
+		if getCur, ok := linuxCustomCursor.Get(); ok {
+			customCur, customKey = getCur(w, custom, cursor)
+		}
+		if customCur == 0 {
+			cursor = custom.EffectiveFallback(cursor)
+		}
 	}
-	if ok {
-		w.cursorText = text
+	switch {
+	case w.surfaceCursorSet && customKey != "" && customKey == w.surfaceCursorKey:
+		// Already showing this custom cursor.
+	case customCur != 0:
+		gtkWidgetSetCursor(w.surface, customCur)
+		w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, customKey, true
+	case w.surfaceCursorSet && w.surfaceCursorKey == "" && cursor == w.surfaceCursor:
+		// GTK makes a new cursor for every name it is given.
+	case cursor == driver.CursorAuto:
+		gtkWidgetSetCursorFromName(w.surface, nil)
+		w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
+	default:
+		gtkWidgetSetCursorFromName(w.surface, cstr(cursor.Name()))
+		w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
 	}
+}
+
+// overrideCursor names the cursor that wins over the views' under the
+// pointer: the arrow on a scroll bar's thumb, also while a drag of it is
+// past the window, and a resize edge's own. It is "" elsewhere.
+func (w *window) overrideCursor(root *view) string {
+	if w.barDrag != nil {
+		return driver.CursorDefault.Name()
+	}
+	if _, edge, ok := w.resizeEdge(w.lastPointer); ok {
+		return edge
+	}
+	if w.onBarThumb(root, w.lastPointer) {
+		return driver.CursorDefault.Name()
+	}
+	return ""
+}
+
+// setSurfaceCursorName shows the cursor name on the surface under key,
+// unless it already does.
+func (w *window) setSurfaceCursorName(key, name string) {
+	if w.surface == 0 || w.surfaceCursorSet && w.surfaceCursorKey == key {
+		return
+	}
+	gtkWidgetSetCursorFromName(w.surface, cstr(name))
+	w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
 }
 
 // touch reports the views' fingers, when ok.
@@ -876,35 +858,10 @@ func (w *window) contextMenu(at driver.Point) {
 	}
 }
 
-// setCursor shows the cursor v's style names, or lets its parent's show.
+// setCursor notes that v's cursor changed, for the surface to show at the
+// end of the batch if v is under the pointer (updatePointerCursor).
 func (w *window) setCursor(v *view) {
-	if v.widget == 0 || w.cursorEdge == v {
-		return
-	}
-	cursor := v.viewStyle().Cursor
-	var customCur uintptr
-	var customKey string
-	if v.viewStyle().CursorImage != nil {
-		if getCur, ok := linuxCustomCursor.Get(); ok {
-			customCur, customKey = getCur(w, v.viewStyle().CursorImage, cursor)
-		}
-		if customCur == 0 {
-			cursor = v.viewStyle().CursorImage.EffectiveFallback(cursor)
-		}
-	}
-	if v.cursorSet && v.cursorKey == customKey && (customKey != "" || v.cursor == cursor) {
-		return
-	}
-	v.cursor, v.cursorKey, v.cursorSet = cursor, customKey, true
-	if customCur != 0 {
-		gtkWidgetSetCursor(v.widget, customCur)
-		return
-	}
-	if cursor != driver.CursorAuto {
-		gtkWidgetSetCursorFromName(v.widget, cstr(cursor.Name()))
-		return
-	}
-	gtkWidgetSetCursorFromName(v.widget, nil)
+	w.cursorStale = true
 }
 
 // treeChildren returns v's children in the tree's order, which Tab

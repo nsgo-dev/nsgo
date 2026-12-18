@@ -280,6 +280,9 @@ func (w *window) newViewWidget(v *view, pass bool) uintptr {
 func (w *window) newScrollContentWidget(v *view) uintptr {
 	widget := newAccessibleWidget(viewPassType, -1)
 	gObjectRefSink(widget)
+	if gtkWidgetSetCanTarget != nil {
+		gtkWidgetSetCanTarget(widget, boolInt(v.canTarget()))
+	}
 	setWidget(widget, widgetRef{w: w, v: v, scrollContent: true})
 	if w.embedded && w.dir != 0 {
 		gtkWidgetSetDirection(widget, w.dir)
@@ -677,17 +680,70 @@ func (w *window) showWidget(v *view) {
 	}
 }
 
-// syncCanTarget tells GTK that a hidden, deleted or pointer-events:none
-// view and its subtree take no pointer, so plain views keep GTK's own C
-// contains and no callback crosses into Go for each view. A box-none view
-// stays targetable so GTK reaches its children, and its NsgoPassView
-// contains returns false so the pick passes through the view itself.
+// canTarget reports whether GTK's picking must enter v: only views that are
+// or hold a native widget taking its own pointer events (an editor, a page,
+// a video's controls or a native component). The surface hit tests every
+// other view itself, so GTK's pick, which visits every targetable widget
+// and computes its CSS style, stops at the surface or at the chain leading
+// to a native widget. That also keeps GTK's pointer target, and with it its
+// crossing events and hover state flags, from changing as views scroll
+// under a still pointer.
+func (v *view) canTarget() bool {
+	return v.pickNatives > 0 && !(v.viewStyle().Hidden || v.deleted || v.viewProps().PointerEvents == driver.PointerEventsNone)
+}
+
+// syncCanTarget sets whether GTK's picking enters v's widget (canTarget).
+// A box-none view on the way to a native widget stays targetable, and its
+// NsgoPassView contains returns false so the pick passes through it.
 func (w *window) syncCanTarget(v *view) {
 	if v.widget == 0 || gtkWidgetSetCanTarget == nil {
 		return
 	}
-	target := !(v.viewStyle().Hidden || v.deleted || v.viewProps().PointerEvents == driver.PointerEventsNone)
-	gtkWidgetSetCanTarget(v.widget, boolInt(target))
+	target := boolInt(v.canTarget())
+	gtkWidgetSetCanTarget(v.widget, target)
+	if v.scrollContent != 0 {
+		gtkWidgetSetCanTarget(v.scrollContent, target)
+	}
+}
+
+// setNativeTarget records whether v itself holds a native widget that takes
+// its own pointer events, making v and its ancestors targets for GTK's
+// picking while it does.
+func (w *window) setNativeTarget(v *view, on bool) {
+	if v.nativeTarget == on {
+		return
+	}
+	v.nativeTarget = on
+	if on {
+		w.addPickNatives(v, 1)
+	} else {
+		w.addPickNatives(v, -1)
+	}
+}
+
+// addPickNatives adds n to the count of native targets v and its ancestors
+// hold, syncing each whose count starts or stops being zero.
+func (w *window) addPickNatives(v *view, n int32) {
+	if n == 0 {
+		return
+	}
+	for p := v; p != nil; p = p.parent {
+		had := p.pickNatives > 0
+		p.pickNatives += n
+		if had != (p.pickNatives > 0) {
+			w.syncPickTarget(p)
+		}
+	}
+}
+
+// syncPickTarget syncs how GTK's picking treats v: whether it enters v's
+// widget, whether v's widget is an NsgoPassView, and whether it clips the
+// pick to v. Only a box-none view GTK's picking enters needs an
+// NsgoPassView, so the others never swap their widget for one.
+func (w *window) syncPickTarget(v *view) {
+	w.setViewPass(v, v.viewProps().PointerEvents == driver.PointerEventsBoxNone && v.pickNatives > 0)
+	w.syncCanTarget(v)
+	w.syncPickClip(v)
 }
 
 // syncPickClip makes GTK's pick skip the children of a view that clips them

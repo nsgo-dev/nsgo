@@ -48,6 +48,7 @@ func (w *window) host(v *view, h *hosted, child uintptr, target bool) {
 	if child != 0 {
 		gtkWidgetSetCanTarget(child, boolInt(target))
 	}
+	w.setNativeTarget(v, child != 0 && target)
 }
 
 // hostUnder makes child v's hosted widget beneath v's app children so HUD overlays render above it.
@@ -64,6 +65,7 @@ func (w *window) hostUnder(v *view, h *hosted, child uintptr, target bool) {
 		gtkWidgetSetCanTarget(child, boolInt(target))
 		w.queueAllocate(v.widget)
 	}
+	w.setNativeTarget(v, child != 0 && target)
 }
 
 // setHostedChild replaces what v shows of its own.
@@ -99,6 +101,7 @@ func (w *window) unhost(v *view, h *hosted) {
 	}
 	h.signals = nil
 	w.setHostedChild(v, h, 0)
+	w.setNativeTarget(v, false)
 }
 
 // nativeOf returns the live view that one of its native objects, p,
