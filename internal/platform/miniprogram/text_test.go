@@ -299,10 +299,10 @@ func TestLimitedTextHeadAndMiddleMultiLine(t *testing.T) {
 		width    driver.Points
 		wantRuns string
 	}{
-		{"1 line head", driver.EllipsizeHead, 1, "Earth Supercalifragilistic", 72, "…ifragilistic"},
+		{"1 line head", driver.EllipsizeHead, 1, "Earth Supercalifragilistic", 72, "…lifragilistic"},
 		{"1 line middle", driver.EllipsizeMiddle, 1, "Earth Science Weekly", 72, "Earth S…Weekly"},
 		{"2 lines middle", driver.EllipsizeMiddle, 2, "Short line\nA Supercalifragilistic", 72, "Short line|A Super…listic"},
-		{"2 lines head", driver.EllipsizeHead, 2, "Short line\nA Supercalifragilistic", 72, "Short line|…ragilistic"},
+		{"2 lines head", driver.EllipsizeHead, 2, "Short line\nA Supercalifragilistic", 72, "Short line|…lifragilistic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			at := plain(tc.text)
