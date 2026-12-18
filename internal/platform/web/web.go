@@ -2278,6 +2278,10 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if v.input != nil {
 				s.insertInput(v, it.Value)
 			}
+		case driver.ItemEditCommand:
+			if v.input != nil {
+				s.editCommand(v, driver.EditAction(it.Count))
+			}
 		case driver.ItemEvents:
 			s.setEvents(v, it.Events)
 		case driver.ItemAccessibilityLabel:
@@ -4030,7 +4034,8 @@ func editing(el js.Value) bool {
 }
 
 // contextMenu reports a secondary click to the nearest view asking for
-// it, instead of the browser's menu; a text field keeps its own.
+// it, instead of the browser's menu; a text field keeps its own unless it
+// asks for it, with the edit actions it can take.
 func (s *surface) contextMenu(e js.Value) {
 	for el := e.Get("target"); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
 		v := s.viewOf(el)
@@ -4038,6 +4043,12 @@ func (s *surface) contextMenu(e js.Value) {
 		case v == nil:
 			continue
 		case v.kind == driver.KindInput:
+			if v.events.Has(driver.EventContextMenu) {
+				e.Call("preventDefault")
+				ev := s.pointer(v, driver.EventContextMenu, e)
+				ev.Count = uint32(s.inputEdits(v))
+				s.send(v, ev)
+			}
 			return
 		case v.events.Has(driver.EventContextMenu):
 			e.Call("preventDefault")
