@@ -296,7 +296,7 @@ budgets:
   - profile: android-device-60hz
     workload: datatable-scroll
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md: Pixel 10 Pro target ~3 ms median / 7 ms p90 commit; real-device capture open."
+    historical_note: "Pixel 10 Pro target ~3 ms median / 7 ms p90 commit; real-device capture open in #4919."
     frame_time_ms: { p50: 5.5, p95: 11.0, p99: 15.5 }
     frame_interval_ms: { p50: 17.0, p95: 18.5, p99: 22.0, jitter_p95: 2.0 }
     dropped_frames_pct: 1.5
@@ -327,7 +327,7 @@ budgets:
   - profile: android-device-120hz
     workload: datatable-scroll
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md: Pixel 10 Pro 120 Hz target; real-device FrameTimeline capture open."
+    historical_note: "Pixel 10 Pro 120 Hz target; real-device FrameTimeline capture open in #4919."
     frame_time_ms: { p50: 3.5, p95: 7.0, p99: 10.0 }
     frame_interval_ms: { p50: 8.6, p95: 9.8, p99: 16.7, jitter_p95: 1.5 }
     dropped_frames_pct: 2.0
