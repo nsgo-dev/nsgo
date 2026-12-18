@@ -150,6 +150,24 @@ func TestLinuxInstallCommandHardenedScriptExecution(t *testing.T) {
 				t.Fatalf("isolated staging directory %q was not cleaned up: %v", filepath.Dir(installedArg), err)
 			}
 
+			if tc.mgrs[0] == "apt-get" {
+				// apt-get refusing the dependencies fails the update rather than retrying with dpkg, which would leave it unconfigured.
+				if err := os.Remove(logFile); err != nil {
+					t.Fatal(err)
+				}
+				writeFakeScript(t, bin, "apt-get", "exit 100")
+				if err := runElevated(); err == nil {
+					t.Fatal("apt-get failed but the update succeeded")
+				}
+				if _, err := os.Stat(logFile); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("dpkg ran after apt-get failed")
+				}
+				writeFakeScript(t, bin, "apt-get", `printf '%s\n' "apt-get" "$@" >> '`+logFile+`'`)
+				if err := os.WriteFile(logFile, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			// TOCTOU swap: replacing the staged file after download fails closed before dpkg/pacman runs.
 			if err := os.Remove(logFile); err != nil {
 				t.Fatal(err)
