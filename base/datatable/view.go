@@ -129,7 +129,17 @@ func (t *dataTable) below() core.Style {
 func (t *dataTable) hitLayer() core.Node {
 	p := t.p
 	behavior := core.ScrollBehavior{NoBounces: p.NoBounce}
-	pressed := func(e core.PressEvent) { t.press(t.hitAt(e.Position), e.Clicks, e.Modifiers) }
+	pressed := func(e core.PressEvent) {
+		// A drag that selected a range ends in a press, which keeps the
+		// keyboard and does not select again.
+		if t.cellDrag.moved {
+			t.cellDrag.moved = false
+			t.focusRef.Focus()
+			t.focused.Set(true)
+			return
+		}
+		t.press(t.hitAt(e.Position), e.Clicks, e.Modifiers)
+	}
 	box := core.View{
 		// The hit layer handles pointer presses but is neither an accessibility element nor a Tab stop; keyboard focus belongs to the named grid.
 		ImportantForAccessibility: core.ImportantNo,
@@ -137,10 +147,14 @@ func (t *dataTable) hitLayer() core.Node {
 		StyleFunc: func() core.Style {
 			return core.Style{MinWidth: core.Pct(100), Width: px(t.windowContentWidth()), Height: px(t.sizes.Get().y.windowExtent())}
 		},
-		OnPress: pressed,
+		OnPress:     pressed,
+		OnMouseDown: t.cellDragDown,
+		OnMouseUp:   func(core.MouseButtonEvent) { t.cellDrag.on = false },
 		OnMouseMove: func(e core.MouseEvent) {
 			if e.PressedButton == core.MouseButtonNone {
 				t.hoverAt(e.Position)
+			} else {
+				t.cellDragMove(e)
 			}
 		},
 		OnMouseLeave:  func(core.MouseEvent) { t.leave() },
@@ -859,7 +873,7 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 			return flags{}
 		}
 		sel := t.st.sel
-		return flags{selected: t.rowSelected(r) || sel == tableSel{kind: selCell, row: r, col: d},
+		return flags{selected: t.rowSelected(r) || t.cellMarked(sel, r, d),
 			columnSelected: sel == tableSel{kind: selColumn, col: d},
 			active:         t.st.active && t.st.activeRow == r && t.st.activeCol == d}
 	})
@@ -911,7 +925,7 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 			t.dataRev.Get()
 			sel := t.st.sel
 			return Cell{Row: r, Column: d, Key: t.column(d).Key, Text: text(), Tooltip: tooltip(),
-				Selected: t.rowSelected(r) || sel == tableSel{kind: selCell, row: r, col: d}}
+				Selected: t.rowSelected(r) || t.cellMarked(sel, r, d)}
 		})}}
 	}
 	var tip core.Node

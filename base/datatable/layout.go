@@ -367,11 +367,13 @@ func (c *tableColumns) moveTo(from, to int) bool {
 	return true
 }
 
-// tableSel is a table's selection: nothing, a row, a column (a def) or a
-// cell.
+// tableSel is a table's selection: nothing, a row, a column (a def), a
+// cell, or a range of cells between the corners r0, c0 (its start) and
+// r1, c1 (its end), whose active cell row, col lies inside it.
 type tableSel struct {
-	kind     selKind
-	row, col int
+	kind           selKind
+	row, col       int
+	r0, c0, r1, c1 int
 }
 
 type selKind uint8
@@ -381,10 +383,36 @@ const (
 	selRow
 	selColumn
 	selCell
+	selRange
 )
 
-func (s tableSel) rowOf() (int, bool) { return s.row, s.kind == selRow || s.kind == selCell }
-func (s tableSel) colOf() (int, bool) { return s.col, s.kind == selColumn || s.kind == selCell }
+func (s tableSel) rowOf() (int, bool) {
+	return s.row, s.kind == selRow || s.kind == selCell || s.kind == selRange
+}
+
+func (s tableSel) colOf() (int, bool) {
+	return s.col, s.kind == selColumn || s.kind == selCell || s.kind == selRange
+}
+
+// cellRange is a range from the cell r0, c0 to r1, c1 with its start
+// active, or that cell when the corners meet.
+func cellRange(r0, c0, r1, c1 int) tableSel {
+	if r0 == r1 && c0 == c1 {
+		return tableSel{kind: selCell, row: r0, col: c0}
+	}
+	return tableSel{kind: selRange, row: r0, col: c0, r0: r0, c0: c0, r1: r1, c1: c1}
+}
+
+// corners are a cell's or a range's start and end.
+func (s tableSel) corners() (r0, c0, r1, c1 int, ok bool) {
+	switch s.kind {
+	case selCell:
+		return s.row, s.col, s.row, s.col, true
+	case selRange:
+		return s.r0, s.c0, s.r1, s.c1, true
+	}
+	return 0, 0, 0, 0, false
+}
 
 // selectable is what a table selects.
 type selectable struct{ rows, columns, cells bool }
@@ -395,20 +423,34 @@ func (s tableSel) fits(a selectable) bool {
 		return a.rows
 	case selColumn:
 		return a.columns
-	case selCell:
+	case selCell, selRange:
 		return a.cells
 	}
 	return true
 }
 
-// clampSel is s if the table selects its kind and has its row and column.
+// clampSel is s if the table selects its kind and has its rows and
+// columns.
 func clampSel(s tableSel, a selectable, rows, columns int) tableSel {
 	r, hasRow := s.rowOf()
 	c, hasCol := s.colOf()
 	if !s.fits(a) || hasRow && r >= rows || hasCol && c >= columns {
 		return tableSel{}
 	}
+	if s.kind == selRange && (max(s.r0, s.r1) >= rows || max(s.c0, s.c1) >= columns || min(s.r0, s.r1, s.c0, s.c1) < 0) {
+		return tableSel{}
+	}
 	return s
+}
+
+// rangeHas reports whether the range s holds the cell row, def, its
+// columns those shown between its corners' (displayOf).
+func (s tableSel) rangeHas(row, def int, displayOf func(int) int) bool {
+	if s.kind != selRange || row < min(s.r0, s.r1) || row > max(s.r0, s.r1) {
+		return false
+	}
+	d, d0, d1 := displayOf(def), displayOf(s.c0), displayOf(s.c1)
+	return d >= min(d0, d1) && d <= max(d0, d1)
 }
 
 // rowSpan is a non-empty half-open range of selected rows [start, end).
@@ -750,7 +792,7 @@ func (n tableNav) stepCell(from tableSel, m tableMove) (tableSel, bool) {
 	}
 	row, at := -1, -1
 	switch from.kind {
-	case selCell:
+	case selCell, selRange:
 		row, at = min(from.row, n.rows-1), slices.Index(n.columns, from.col)
 	case selRow:
 		row = min(from.row, n.rows-1)
@@ -766,6 +808,23 @@ func (n tableNav) stepCell(from tableSel, m tableMove) (tableSel, bool) {
 	}
 	to, ok := n.vertical(row, m)
 	return tableSel{kind: selCell, row: to, col: n.columns[max(at, 0)]}, ok
+}
+
+// extend is the selection after Shift with m from a cell or a range, as a
+// spreadsheet's: the range's end moves as m alone moves a cell, without
+// wrapping, and its start stays, active; an end back at the start is that
+// cell again. False when from is neither, or cells do not select.
+func (n tableNav) extend(from tableSel, m tableMove) (tableSel, bool) {
+	r0, c0, r1, c1, ok := from.corners()
+	if !n.sel.cells || !ok {
+		return tableSel{}, false
+	}
+	n.wrap = false
+	end, ok := n.stepCell(tableSel{kind: selCell, row: r1, col: c1}, m)
+	if !ok {
+		return tableSel{}, false
+	}
+	return cellRange(r0, c0, end.row, end.col), true
 }
 
 // vertical is where row (-1 for none) goes.

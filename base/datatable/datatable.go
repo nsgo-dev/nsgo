@@ -117,13 +117,33 @@ type Sort struct {
 
 // Selection is what a DataTable selects: a row, a column (its
 // index in Columns), or both for a cell; -1 for neither. NoTableSelection
-// selects nothing.
-type Selection struct{ Row, Column int }
+// selects nothing. A Range whose corners differ selects the rectangle of
+// cells between them, and Row and Column are then its active cell, which
+// keys move from: its start, unless the app names another inside it.
+type Selection struct {
+	Row, Column int
+	Range       CellRange
+}
+
+// CellRange is a rectangle of cells from its start to its end corner, both
+// in it, by row and by column index in Columns; the columns in it are
+// those shown between the corners' columns. The zero value, whose corners
+// meet, is no range.
+type CellRange struct {
+	StartRow, StartColumn, EndRow, EndColumn int
+}
 
 // NoTableSelection selects nothing.
-var NoTableSelection = Selection{-1, -1}
+var NoTableSelection = Selection{Row: -1, Column: -1}
 
 func (s Selection) sel() tableSel {
+	if r := s.Range; r.StartRow != r.EndRow || r.StartColumn != r.EndColumn {
+		out := cellRange(r.StartRow, r.StartColumn, r.EndRow, r.EndColumn)
+		if s.Row >= 0 && s.Column >= 0 {
+			out.row, out.col = s.Row, s.Column
+		}
+		return out
+	}
 	switch {
 	case s.Row >= 0 && s.Column >= 0:
 		return tableSel{kind: selCell, row: s.Row, col: s.Column}
@@ -142,6 +162,9 @@ func (s tableSel) public() Selection {
 	}
 	if c, ok := s.colOf(); ok {
 		out.Column = c
+	}
+	if s.kind == selRange {
+		out.Range = CellRange{StartRow: s.r0, StartColumn: s.c0, EndRow: s.r1, EndColumn: s.c1}
 	}
 	return out
 }
@@ -281,6 +304,11 @@ type DataTable struct {
 	NoRowSelect, NoColumnSelect bool
 	CellSelect                  func() bool
 	NoSelectOnModifierPress     bool
+	// CellRangeSelect, while cells select, makes a mouse drag across
+	// cells, a press with Shift and Shift with the arrows, Page Up/Down,
+	// Home and End select a rectangle of cells (Selection.Range): Shift
+	// moves the range's end and keeps its start.
+	CellRangeSelect bool
 	// MultiSelect makes row selection hold several rows, unless NoRowSelect; cells and columns do not select then, and NoSelectOnModifierPress has no effect. SelectedRows is the app's selected rows when set; otherwise the table keeps them. A plain press or arrow key selects one row, a press with the command key (Control off Apple's keys) toggles one, and a press with Shift selects the range from the anchor, the row last pressed or reached without Shift. Shifted arrows, Page Up/Down and Home/End extend that range, only while the table has the keyboard. Escape clears the rows, and with none selected gives up the keyboard. Selection and Ref.Selection then name only the keyboard's row, and OnSelectionChange does not run: OnSelectedRowsChange reports the rows.
 	MultiSelect  bool
 	SelectedRows func() []int
@@ -472,7 +500,7 @@ func (r *Ref) Dump(start, end int) Dump {
 	return r.t.dump(start, end)
 }
 
-// Copy puts the selection's text on the clipboard: a row's cells with tabs between, a column's with line breaks, a cell's text; in MultiSelect mode the selected rows', one per line.
+// Copy puts the selection's text on the clipboard: a row's cells with tabs between, a column's with line breaks, a cell's text, a range's rows one per line; in MultiSelect mode the selected rows', one per line.
 func (r *Ref) Copy() {
 	if r.t != nil {
 		r.t.copySelection()
@@ -544,6 +572,15 @@ type tableDrag struct {
 	moving   bool
 }
 
+// tableCellDrag is a mouse drag across cells: on while its button is
+// down, from the range's start, at its end, and moved once the end left
+// the start, so the press the drag ends in does not select again.
+type tableCellDrag struct {
+	on, moved bool
+	r0, c0    int
+	r1, c1    int
+}
+
 // tableGeo is what layout and the windows need, read at one moment.
 type tableGeo struct {
 	// fixed and right are the widths of the columns fixed at the left and
@@ -568,6 +605,8 @@ type dataTable struct {
 	focused            *core.Signal[bool]
 	focusRef           *core.Ref
 	drag               *core.Signal[tableDrag]
+	// cellDrag is a mouse drag selecting a range of cells.
+	cellDrag tableCellDrag
 	// tip is the cell whose tooltip shows, tipAt the cell under the pointer it waits on and tipStop that wait.
 	tip     *core.Signal[tableHit]
 	tipAt   tableHit
@@ -669,6 +708,13 @@ func (t *dataTable) syncColumns() {
 					st.sel.col = k
 				}
 			}
+			if st.sel.kind == selRange {
+				if c0, c1 := kept(st.sel.c0), kept(st.sel.c1); c0 < 0 || c1 < 0 {
+					st.sel = tableSel{}
+				} else {
+					st.sel.c0, st.sel.c1 = c0, c1
+				}
+			}
 			st.defs = defs
 			st.toned = make([]bool, len(defs))
 			for i, c := range defs {
@@ -687,7 +733,7 @@ func (t *dataTable) syncSelection() {
 		t.cx.Effect(func() {
 			given := t.p.Selection()
 			t.cx.Untrack(func() {
-				t.st.sel = given.sel()
+				t.st.sel = t.keepActive(given.sel())
 				t.bumpData()
 			})
 		})
@@ -696,7 +742,7 @@ func (t *dataTable) syncSelection() {
 		rows := t.rowCount()
 		t.layoutRev.Get()
 		t.cx.Untrack(func() {
-			next := clampSel(t.st.sel, t.selectable(), rows, t.st.columns.len())
+			next := t.keepActive(clampSel(t.st.sel, t.selectable(), rows, t.st.columns.len()))
 			if next != t.st.sel {
 				t.st.sel = next
 				t.bumpData()
@@ -729,6 +775,43 @@ func (t *dataTable) syncSelection() {
 			})
 		})
 	}
+}
+
+// keepActive moves a range's active cell to its start when it lies
+// outside the range.
+func (t *dataTable) keepActive(s tableSel) tableSel {
+	c := t.st.columns
+	if s.kind != selRange || !c.hasDef(s.c0) || !c.hasDef(s.c1) {
+		return s
+	}
+	if !c.hasDef(s.col) || !s.rangeHas(s.row, s.col, c.displayOf) {
+		s.row, s.col = s.r0, s.c0
+	}
+	return s
+}
+
+// cellMarked reports whether s selects the cell row, def: it is the cell,
+// or in the range (tracking the columns' order).
+func (t *dataTable) cellMarked(s tableSel, row, def int) bool {
+	switch s.kind {
+	case selCell:
+		return s.row == row && s.col == def
+	case selRange:
+		t.layoutRev.Get()
+		c := t.st.columns
+		return c.hasDef(def) && c.hasDef(s.c0) && c.hasDef(s.c1) && s.rangeHas(row, def, c.displayOf)
+	}
+	return false
+}
+
+// rangeColumns are the defs a range holds, in display order.
+func (t *dataTable) rangeColumns(s tableSel) []int {
+	c := t.st.columns
+	if !c.hasDef(s.c0) || !c.hasDef(s.c1) {
+		return nil
+	}
+	d0, d1 := c.displayOf(s.c0), c.displayOf(s.c1)
+	return c.order[min(d0, d1) : max(d0, d1)+1]
 }
 
 // selectable is what the table selects (tracked).
@@ -1070,7 +1153,7 @@ func (t *dataTable) selectPublic(s Selection, report bool) {
 		}
 		t.setSelectedRows(selected, report)
 	}
-	t.setSelection(clampSel(s.sel(), t.selectable(), rows, t.st.columns.len()), report)
+	t.setSelection(t.keepActive(clampSel(s.sel(), t.selectable(), rows, t.st.columns.len())), report)
 	t.revealSelection()
 }
 
@@ -1086,19 +1169,92 @@ func (t *dataTable) selectableColumns() []int {
 
 func (t *dataTable) untrackedGeo() tableGeo { return core.Untracked(t.cx, t.geo) }
 
+// nav is what a key moves the selection to now.
+func (t *dataTable) nav() tableNav {
+	g := t.untrackedGeo()
+	return tableNav{sel: core.Untracked(t.cx, t.selectable), rows: core.Untracked(t.cx, t.rowCount), columns: t.selectableColumns(),
+		page: max(int(g.y.viewport/float64(g.rowHeight)), 1), wrap: !t.p.NoLoopSelection}
+}
+
 // keyMove moves the selection by a key.
 func (t *dataTable) keyMove(m tableMove) {
 	if t.multiRows() {
 		t.keyMoveRows(m, false)
 		return
 	}
-	g := t.untrackedGeo()
-	nav := tableNav{sel: t.selectable(), rows: core.Untracked(t.cx, t.rowCount), columns: t.selectableColumns(),
-		page: max(int(g.y.viewport/float64(g.rowHeight)), 1), wrap: !t.p.NoLoopSelection}
-	if next, ok := nav.step(t.st.sel, m); ok {
+	if next, ok := t.nav().step(t.st.sel, m); ok {
 		t.setSelection(next, true)
 		t.revealSelection()
 	}
+}
+
+// keyExtend moves the end of the cell range by a key with Shift, keeping
+// its start, or moves as the key alone does without a cell or a range
+// selected.
+func (t *dataTable) keyExtend(m tableMove) {
+	next, ok := t.nav().extend(t.st.sel, m)
+	if !ok {
+		t.keyMove(m)
+		return
+	}
+	t.setSelection(next, true)
+	// The moving end is the one kept in view.
+	_, _, r1, c1, _ := next.corners()
+	t.revealRow(r1)
+	t.revealColumn(c1)
+}
+
+// extendTo is the range from the selection's start (a cell's, or a
+// range's) to the cell row, def; that cell alone with neither selected.
+func (t *dataTable) extendTo(row, def int) tableSel {
+	if r0, c0, _, _, ok := t.st.sel.corners(); ok {
+		return cellRange(r0, c0, row, def)
+	}
+	return tableSel{kind: selCell, row: row, col: def}
+}
+
+// rangeDrags reports whether a mouse drag selects a range now.
+func (t *dataTable) rangeDrags() bool {
+	return t.p.CellRangeSelect && core.Untracked(t.cx, t.cellSelect)
+}
+
+// cellDragDown starts a drag selecting cells at a mouse button going
+// down on a selectable cell; with Shift it extends the selection's range.
+func (t *dataTable) cellDragDown(e core.MouseButtonEvent) {
+	t.cellDrag = tableCellDrag{}
+	if e.Button != core.MouseButtonLeft || !t.rangeDrags() || t.secondary(e.Modifiers) || !t.selectsOn(e.Modifiers) {
+		return
+	}
+	h := t.hitAt(e.Position)
+	if h.row < 0 || h.col < 0 || h.lead || !t.colSelectable(h.col) {
+		return
+	}
+	r0, c0 := h.row, h.col
+	if e.Modifiers.Shift {
+		if sr, sc, _, _, ok := t.st.sel.corners(); ok {
+			r0, c0 = sr, sc
+		}
+	}
+	t.cellDrag = tableCellDrag{on: true, r0: r0, c0: c0, r1: h.row, c1: h.col}
+}
+
+// cellDragMove moves a drag's end to the selectable cell under the mouse.
+func (t *dataTable) cellDragMove(e core.MouseEvent) {
+	d := &t.cellDrag
+	if !d.on || e.PressedButton != core.MouseButtonLeft {
+		return
+	}
+	h := t.hitAt(e.Position)
+	if h.row < 0 || h.col < 0 || h.lead || !t.colSelectable(h.col) || h.row == d.r1 && h.col == d.c1 {
+		return
+	}
+	d.r1, d.c1, d.moved = h.row, h.col, true
+	t.hideTip()
+	t.focusRef.Focus()
+	t.focused.Set(true)
+	t.st.active = false
+	t.setSelection(cellRange(d.r0, d.c0, d.r1, d.c1), true)
+	t.bumpData()
 }
 
 func (t *dataTable) keyMoveRows(m tableMove, extend bool) {
@@ -1143,6 +1299,15 @@ func (t *dataTable) keys(cx *core.Scope) {
 		{"pagedown", movePageDown, true}, {"home", moveFirst, true}, {"end", moveLast, true}}
 	for _, k := range moves {
 		cx.OnKeyWith(k.key, core.KeyOptions{When: core.KeyNotEditing, Repeat: k.repeat}, func() { t.keyMove(k.m) })
+	}
+	if t.p.CellRangeSelect && !t.multiRows() {
+		for _, k := range []struct {
+			key string
+			m   tableMove
+		}{{"shift+up", moveUp}, {"shift+down", moveDown}, {"shift+left", moveLeft}, {"shift+right", moveRight},
+			{"shift+pageup", movePageUp}, {"shift+pagedown", movePageDown}, {"shift+home", moveFirst}, {"shift+end", moveLast}} {
+			cx.OnKeyWith(k.key, core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, func() { t.keyExtend(k.m) })
+		}
 	}
 	if t.multiRows() {
 		for _, k := range []struct {
@@ -1321,6 +1486,8 @@ func (t *dataTable) press(h tableHit, clicks int, mods core.Modifiers) {
 	ok := false
 	switch {
 	case col >= 0 && a.cells && !t.colSelectable(col):
+	case col >= 0 && a.cells && t.p.CellRangeSelect && mods.Shift && !t.secondary(mods) && t.selectsOn(mods):
+		next, ok = t.extendTo(h.row, col), true
 	case col >= 0 && a.cells:
 		again := t.st.sel == tableSel{kind: selCell, row: h.row, col: col}
 		if !t.rowHeaderShown() && a.rows && again && clicks != 2 && t.selectsOn(mods) {
@@ -1611,7 +1778,8 @@ func (t *dataTable) dump(start, end int) Dump {
 }
 
 // selectionText is the selection's text: a row's cells with tabs, a
-// column's with line breaks, a cell's.
+// column's with line breaks, a cell's, a range's rows with line breaks
+// and their cells with tabs.
 func (t *dataTable) selectionText() (string, bool) {
 	s := t.st.sel
 	hasMulti := t.multiRows() && t.st.selectedRows.len() > 0
@@ -1644,6 +1812,20 @@ func (t *dataTable) selectionText() (string, bool) {
 			}
 		case s.kind == selCell:
 			b.WriteString(t.cellText(s.row, s.col))
+		case s.kind == selRange:
+			cols := t.rangeColumns(s)
+			nRows, nCols := copyLimit(max(s.r0, s.r1)-min(s.r0, s.r1)+1, len(cols))
+			for i := range nRows {
+				if i > 0 {
+					b.WriteByte('\n')
+				}
+				for j, def := range cols[:nCols] {
+					if j > 0 {
+						b.WriteByte('\t')
+					}
+					b.WriteString(t.cellText(min(s.r0, s.r1)+i, def))
+				}
+			}
 		case s.kind == selRow:
 			_, nCols := copyLimit(1, len(t.st.columns.order))
 			for i, def := range t.st.columns.order[:nCols] {

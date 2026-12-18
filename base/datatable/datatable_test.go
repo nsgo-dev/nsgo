@@ -993,3 +993,131 @@ func TestDataTableMultiSelectResizeAppendAndShrink(t *testing.T) {
 		t.Fatalf("after shrinking rows: len=%d, want 50000", len(got))
 	}
 }
+
+// cellSelected reports whether the cell showing text is selected to
+// accessibility.
+func cellSelected(t *testing.T, app *nsgotest.App, text string) bool {
+	t.Helper()
+	v := app.Find("text:" + text)
+	for v != nil && v.Props.Role != core.RoleCell {
+		v = v.Parent
+	}
+	if v == nil {
+		t.Fatalf("no cell shows %s", text)
+	}
+	return v.Props.Selected
+}
+
+// TestDataTableSelectsCellRanges selects a rectangle of cells with Shift
+// and a press, Shift and the arrows and a mouse drag, marks each of its
+// cells, copies them and collapses it with a plain arrow; the app's range
+// shows, with its active cell kept inside it.
+func TestDataTableSelectsCellRanges(t *testing.T) {
+	var (
+		ref     datatable.Ref
+		changes []datatable.Selection
+	)
+	given := datatable.NoTableSelection
+	var app *nsgotest.App
+	var setGiven func(datatable.Selection)
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sel := core.NewSignal(cx, given)
+		setGiven = sel.Set
+		return datatable.DataTable{
+			TestID:          "table",
+			Ref:             &ref,
+			CellSelect:      func() bool { return true },
+			CellRangeSelect: true,
+			Selection:       sel.Get,
+			Columns: func() []datatable.Column {
+				return []datatable.Column{{Key: "a", Title: "A"}, {Key: "b", Title: "B"}, {Key: "c", Title: "C"}, {Key: "d", Title: "D"}}
+			},
+			RowCount:          func() int { return 6 },
+			Text:              func(row, col int) string { return fmt.Sprintf("%c%d", 'a'+col, row) },
+			Style:             core.Style{Width: core.Pt(500), Height: core.Pt(300)},
+			OnSelectionChange: func(s datatable.Selection) { changes = append(changes, s) },
+		}
+	}, nsgotest.Size(500, 300), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	last := func() datatable.Selection {
+		t.Helper()
+		if len(changes) == 0 {
+			t.Fatal("no selection change")
+		}
+		return changes[len(changes)-1]
+	}
+	rng := func(r0, c0, r1, c1 int) datatable.Selection {
+		return datatable.Selection{Row: r0, Column: c0, Range: datatable.CellRange{StartRow: r0, StartColumn: c0, EndRow: r1, EndColumn: c1}}
+	}
+	app.Press("text:b1")
+	app.PressWith("text:c3", driver.Modifiers{Shift: true})
+	if got := last(); got != rng(1, 1, 3, 2) {
+		t.Fatalf("Shift-press selected %+v, want b1 to c3", got)
+	}
+	for _, c := range []string{"b1", "c1", "b2", "c3"} {
+		if !cellSelected(t, app, c) {
+			t.Errorf("%s is not selected in the range", c)
+		}
+	}
+	for _, c := range []string{"a1", "d1", "b0", "b4"} {
+		if cellSelected(t, app, c) {
+			t.Errorf("%s outside the range is selected", c)
+		}
+	}
+	app.Key("mod+c")
+	if want := "b1\tc1\nb2\tc2\nb3\tc3"; app.Clipboard != want {
+		t.Errorf("copied %q, want %q", app.Clipboard, want)
+	}
+	app.Key("shift+right")
+	app.Key("shift+up")
+	if got := ref.Selection(); got != rng(1, 1, 2, 3) {
+		t.Fatalf("Shift with arrows selected %+v, want b1 to d2", got)
+	}
+	// Back over its start, the range becomes the start's cell.
+	app.Key("shift+up")
+	app.Key("shift+left")
+	app.Key("shift+left")
+	if got := ref.Selection(); got != (datatable.Selection{Row: 1, Column: 1}) {
+		t.Fatalf("selection %+v, want the cell b1", got)
+	}
+	// A plain arrow leaves a range for a cell next to its active one.
+	app.Key("shift+down")
+	app.Key("down")
+	if got := ref.Selection(); got != (datatable.Selection{Row: 2, Column: 1}) {
+		t.Fatalf("a plain arrow selected %+v, want b2", got)
+	}
+	// A mouse drag selects from the cell it starts on to the one under it,
+	// and the press it ends in keeps the range.
+	app.MouseDown("text:a0", driver.MouseButtonLeft)
+	app.Hover("text:a1")
+	app.Hover("text:b2")
+	app.MouseUp("text:b2", driver.MouseButtonLeft)
+	app.PressAt("id:data-table-hit", driver.Point{X: 220, Y: 80})
+	if got := last(); got != rng(0, 0, 2, 1) {
+		t.Fatalf("a drag selected %+v, want a0 to b2", got)
+	}
+	if !cellSelected(t, app, "a2") || cellSelected(t, app, "c2") {
+		t.Error("the dragged range marks the wrong cells")
+	}
+	app.Key("mod+c")
+	if want := "a0\tb0\na1\tb1\na2\tb2"; app.Clipboard != want {
+		t.Errorf("copied %q, want %q", app.Clipboard, want)
+	}
+	// The app's range shows; an active cell outside it is its start.
+	n := len(changes)
+	setGiven(datatable.Selection{Row: 5, Column: 0, Range: datatable.CellRange{StartRow: 4, StartColumn: 3, EndRow: 3, EndColumn: 2}})
+	app.Settle()
+	if got := ref.Selection(); got != (datatable.Selection{Row: 4, Column: 3, Range: datatable.CellRange{StartRow: 4, StartColumn: 3, EndRow: 3, EndColumn: 2}}) {
+		t.Fatalf("the app's range is %+v", got)
+	}
+	if !cellSelected(t, app, "c3") || !cellSelected(t, app, "d4") || cellSelected(t, app, "b3") {
+		t.Error("the app's range marks the wrong cells")
+	}
+	if len(changes) != n {
+		t.Error("the app's selection was reported back")
+	}
+	ref.Select(rng(0, 3, 0, 0))
+	app.Key("mod+c")
+	if want := "a0\tb0\tc0\td0"; app.Clipboard != want {
+		t.Errorf("copied %q, want %q", app.Clipboard, want)
+	}
+}

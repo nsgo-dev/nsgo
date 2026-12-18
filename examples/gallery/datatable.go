@@ -370,10 +370,11 @@ func dataTableDemo(cx *core.Scope) core.Node {
 				return ""
 			},
 			RowHeight: 28, FontSize: 13, NoRowHeader: true,
-			Stripe:     stripe.Get,
-			CellSelect: func() bool { return mode.Get() == "cell" },
-			Sort:       sort.Get,
-			StylesFunc: tableStyles(cx),
+			Stripe:          stripe.Get,
+			CellSelect:      func() bool { return mode.Get() == "cell" },
+			CellRangeSelect: true,
+			Sort:            sort.Get,
+			StylesFunc:      tableStyles(cx),
 			StyleFunc: func() core.Style {
 				return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: 8, BorderWidth: 1,
 					BorderColor: colors.Border(), Background: colors.Background(), Color: colors.Text()}

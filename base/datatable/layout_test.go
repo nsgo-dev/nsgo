@@ -167,6 +167,50 @@ func TestTableNav(t *testing.T) {
 	check(cells, tableSel{kind: selCell, row: 3, col: 0}, moveDown, tableSel{kind: selCell, row: 4, col: 0})
 }
 
+// Shift moves a range's end as the key alone moves a cell, never wrapping,
+// and an end back at the start is that cell again.
+func TestTableNavExtendsCellRanges(t *testing.T) {
+	cells := tableNav{sel: selectable{cells: true}, rows: 5, columns: []int{2, 0, 1}, page: 2, wrap: true}
+	check := func(from tableSel, m tableMove, want tableSel) {
+		t.Helper()
+		if got, ok := cells.extend(from, m); !ok || got != want {
+			t.Errorf("extend(%v, %v) = %v, %v, want %v", from, m, got, ok, want)
+		}
+	}
+	cell := func(r, c int) tableSel { return tableSel{kind: selCell, row: r, col: c} }
+	check(cell(1, 0), moveDown, cellRange(1, 0, 2, 0))
+	check(cellRange(1, 0, 2, 0), moveRight, cellRange(1, 0, 2, 1))
+	// Back over the start, the range turns the other way.
+	check(cellRange(1, 0, 1, 1), moveLeft, cell(1, 0))
+	check(cell(1, 0), moveLeft, cellRange(1, 0, 1, 2))
+	// The end stops at the edges.
+	check(cellRange(1, 0, 4, 1), moveDown, cellRange(1, 0, 4, 1))
+	check(cellRange(1, 0, 1, 2), moveLeft, cellRange(1, 0, 1, 2))
+	check(cell(1, 0), movePageDown, cellRange(1, 0, 3, 0))
+	check(cell(1, 0), moveLast, cellRange(1, 0, 1, 1))
+	if got := cellRange(1, 0, 3, 1); got.row != 1 || got.col != 0 {
+		t.Errorf("a range's active cell is %d, %d, want its start", got.row, got.col)
+	}
+	// Without a cell or a range, or where cells do not select, Shift moves as
+	// the key alone does.
+	if _, ok := cells.extend(tableSel{kind: selRow, row: 1}, moveDown); ok {
+		t.Error("extended a row")
+	}
+	rows := tableNav{sel: selectable{rows: true}, rows: 5, columns: []int{0}}
+	if _, ok := rows.extend(cell(1, 0), moveDown); ok {
+		t.Error("extended where cells do not select")
+	}
+	// A range in the display order [2 0 1] from column 2 to 0 holds 2 and 0.
+	display := func(def int) int { return slices.Index([]int{2, 0, 1}, def) }
+	r := cellRange(1, 2, 3, 0)
+	if !r.rangeHas(2, 2, display) || !r.rangeHas(3, 0, display) || r.rangeHas(2, 1, display) || r.rangeHas(4, 0, display) {
+		t.Error("the range holds the wrong cells")
+	}
+	if clampSel(cellRange(1, 0, 6, 1), selectable{cells: true}, 5, 3) != (tableSel{}) {
+		t.Error("kept a range past the last row")
+	}
+}
+
 func TestRowWindowStaysWhileItCovers(t *testing.T) {
 	w := window.New(4, 16)
 	for _, c := range [][5]int{{100, 140, 1000, 80, 200}, {110, 150, 1000, 80, 200}, {141, 181, 1000, 121, 241},
