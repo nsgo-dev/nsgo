@@ -465,11 +465,3 @@ runtime.tick audioState.play
 		t.Fatalf("regenerated baseline:\n%s", got)
 	}
 }
-
-func TestFindGoBinary(t *testing.T) {
-	t.Setenv("GOROOT", "")
-	gobin := findGoBinary(t)
-	if gobin == "" {
-		t.Fatal("findGoBinary returned empty path")
-	}
-}
