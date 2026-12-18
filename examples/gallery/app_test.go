@@ -659,7 +659,8 @@ func TestFieldMenu(t *testing.T) {
 	app := startDesktop(t)
 	open(app, "Menu")
 	app.Select("id:menu-field", 0, 7)
-	app.RightClick("id:menu-field")
+	// On the selected word: a click past it would move the caret there.
+	app.RightClickAt("id:menu-field", driver.Point{X: 16, Y: 12})
 	if app.Enabled("role:menuitem Undo") {
 		t.Error("Undo is offered with nothing to undo")
 	}

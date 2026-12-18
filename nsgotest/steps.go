@@ -545,6 +545,39 @@ func (a *App) RightClick(selector string) {
 	a.half(selector, driver.EventContextMenu)
 }
 
+// RightClickAt sends a secondary click at a point in the view selector
+// matches, in its coordinates, to the view there that listens or the one
+// around it, as RightClick does: in a field, a platform keeps the
+// selection only when the click lands on it.
+func (a *App) RightClickAt(selector string, at driver.Point) {
+	a.t.Helper()
+	a.step("rightClickAt(%s, %v, %v)", selector, at.X, at.Y)
+	hears := func(v *View) bool { return v.Events.Has(driver.EventContextMenu) }
+	m := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
+	page := m.pagePoint(at)
+	v := a.viewAt(page, hears)
+	if v == nil {
+		v = m.upTo(hears)
+	}
+	if v == nil {
+		a.failWithDumpf("nsgotest: nothing hears a right click at %v in %q", at, selector)
+	}
+	if a.target != nil {
+		a.target.rightClick(page)
+		a.done()
+		return
+	}
+	a.inputBy(driver.ModalityPointer)
+	ev := a.pressEvent(v, page)
+	ev.Kind = driver.EventContextMenu
+	ev.Count = 0
+	if v.Kind == KindInput {
+		ev.Count = uint32(a.inputEdits(v))
+	}
+	a.send(v, ev)
+	a.done()
+}
+
 // inputStep starts a step on the field selector names, the match or the
 // first field in it, and focuses it as a tap would; a field the user
 // cannot edit fails the step.
