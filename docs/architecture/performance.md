@@ -133,6 +133,17 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
 
   The scroll's 36,000 points took NSGo 53 s on Windows against NSH's 58–59 s, and 59 s on the emulator against NSH's 53–55 s, so there NSGo spends about a tenth more CPU in all. NSGo's desktop stack pops to its index with To the index, NSH's backs out five times; per second the slides cost NSGo less either way. The iOS simulator and headless Chrome wait for a quiet machine and NSH's web build.
 
+  Against NSH 0.10.0's release build (2026-12-18), on Ubuntu 26.04 with 4 cores of a Ryzen 9 6900HX and no GPU, so GTK 4.22 draws with Mesa's llvmpipe: a hidden 1200×800 window of a headless sway at 60 Hz, NSH's steps run by `nsh test --target linux --release`, and the app process' CPU read every second between the marks, the median of 3 alternating runs. NSH waits up to 2 s for its app to settle after each scroll, so the scroll compares core-seconds, and the two Animations pages show different demos:
+
+  | Where | NSGo | NSH 0.10.0 |
+  | --- | --- | --- |
+  | Ticking: process CPU; items a commit | 51%; 28 | 49%; 34 |
+  | Scrolling: length; process CPU; core-seconds | 31 s; 120%; 37 | 53 s; 97%; 51 |
+  | The stack: length; process CPU; core-seconds; items a commit | 8.5 s; 73%; 6.2; 127 | 12.2 s; 100%; 12.2; 91 |
+  | The Animations page: process CPU; items a commit | 49%; no commits | 42%; 16 |
+
+  While ticking, NSGo's Go threads took 28% and llvmpipe's 19%, against NSH's GTK thread 22%, its engine 8% and llvmpipe's 19%. A Go profile of the Animations page found 11% of a core on Go's threads, mostly in GTK's calls, the rest of the process drawing in llvmpipe.
+
   Measure what a user does: a touchpad's scroll (`Input.synthesizeScrollGesture` over CDP on the web, `App.Scroll` on a target, whose gesture moves 20 points a frame), ticking, at the size users run, and read whether the cells keep up as well as what a frame costs. A wheel's notches scroll by the page's own steps (`wheel.go`), as NSH's do, and a touchpad's scroll is the browser's. Run one measurement at a time, interleaved with NSH's, and check that nothing else runs: a single run moves by a fifth, and a headless browser left behind took 70% of a core and moved every reading.
 - A web image view streaming a 960×540 RGBA buffer keeps its canvas and puts each new frame into it. In a release build at 60 Hz on an M4 Pro (macOS 27.2), the animation callback's p50/p95 fell from 10.8/11.9 ms to 1.3/1.4 ms in Chrome 158 and from 9/10 ms to 3/4 ms in Safari 27.2. The app alternated two colors by rewriting the buffer once per callback. Sampling the canvas on 120 consecutive refreshes in each browser found the expected color in every new version. On an AMD Ryzen 9 3900X with Ubuntu 26.04.1, headless Firefox 160 at 60 Hz matched all 120 consecutive versions without a blank frame. Its animation callback p50/p95 fell from 14/17 ms to 2/3 ms (#1099).
 - A Pixel 3 XL on Android 12 sent 120 consecutive 960×540 RGBA shader updates in 2,073,651-byte pipe messages each (#1115). Timed on the Go side during the shader frame test, encoding took 0.80 ms at p50 and 2.04 ms at p95. The pipe write took 4.84 ms at p50 and 7.04 ms at p95. The measurements cover encoding and the write to the runtime's reader. The Java dispatch and GL upload follow them.
@@ -309,7 +320,7 @@ Every budget entry specifies ceilings across:
 - **Subsystem breakdown** (CPU % of one core in `cpu_pct`, per-frame wall time in `stage_time_ms`): `engine` (Go app + core commit), `ipc` (batch hop latency + Android pipe/text round trips), `native_render` (GTK snapshot/paint, Win32/D2D, or Android Java UI thread), `gpu`, and `go_gc`.
 - **Memory, GC, and commit size**: `rss_mb`, `gc` (`pause_p95_ms`, `pause_p99_ms`, `cycles_per_sec`), and `commit` (`items_mean`, `items_p95`, `bytes_mean`).
 
-Entries carry `baseline_status: pending_hardware_capture` until a paired physical-hardware run on HEAD populates them; historical readings cited from `docs/roadmap.md` stay informational and are not treated as current HEAD baselines.
+Entries carry `baseline_status: pending_hardware_capture` until a paired physical-hardware run on HEAD populates them; historical readings cited from `docs/roadmap.md` and the rows above stay informational and are not treated as current HEAD baselines.
 
 ### Capturing traces and verifying budgets
 
