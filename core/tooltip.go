@@ -24,7 +24,6 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 	content.ownExtra().tooltipOwner = n
 	content.ownProps().ElementsHidden = true
 	t.tooltips = append(t.tooltips, n)
-	t.tooltipsDirty = true
 	t.markTooltipAncestors(n)
 	if h, ok := tip.(HintTooltip); ok {
 		hint, change := h.Hint(cx, anchor)
@@ -36,6 +35,7 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 					change(HintBlur)
 				}
 			}}
+		t.queueDirtyTooltip(n)
 		t.mount(cx, content, hint)
 		return
 	}
@@ -53,6 +53,7 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 			stop = cx.AfterFunc(tooltipDelay, func() { stop = nil; hovered.Set(true) })
 		}
 	}, hide: hide, focus: focused.Set}
+	t.queueDirtyTooltip(n)
 	t.mount(cx, content, Group{
 		Overlay{Anchor: anchor, Placement: PlaceTop, Offset: 4, Margin: 4, PointerEvents: PointerEventsNone,
 			StyleFunc: func() Style {
@@ -138,7 +139,9 @@ type tooltipHooks struct {
 	show, hide func()
 	focus      func(on bool)
 	textDirty  bool
+	dirty      bool
 	cachedText string
+	targets    []*node
 }
 
 // clearTooltip removes n's mounted tooltip, disposing its scope if it owns one.
@@ -254,42 +257,135 @@ func (t *Tree) markTooltipAncestors(n *node) {
 	}
 }
 
+func (t *Tree) queueDirtyTooltip(anchor *node) {
+	if anchor == nil || anchor.tip == nil || t.tooltipsDirty || anchor.tip.dirty {
+		return
+	}
+	anchor.tip.dirty = true
+	t.dirtyTooltips = append(t.dirtyTooltips, anchor)
+}
+
 // noteTooltipChange marks tooltip descriptions dirty when a change to n may
 // affect a tooltip's text, targets, visibility, or trigger label.
 func (t *Tree) noteTooltipChange(n *node) {
 	if n == nil || len(t.tooltips) == 0 {
 		return
 	}
-	if !t.tooltipsDirty && n.hasFlag(flagHasTooltip) {
-		if !n.created || n.hoist != nil || n.sent.props == nil || n.props.ElementsHidden != n.sent.props.ElementsHidden {
-			t.tooltipsDirty = true
-		}
-	}
 	for p := n; p != nil; p = p.parent {
 		if p.tooltipOwner != nil {
 			if tip := p.tooltipOwner.tip; tip != nil {
 				tip.textDirty = true
 			}
-			t.tooltipsDirty = true
+			t.queueDirtyTooltip(p.tooltipOwner)
 			return
 		}
 		if p.tip != nil {
-			t.tooltipsDirty = true
+			t.queueDirtyTooltip(p)
 			return
+		}
+	}
+	if !t.tooltipsDirty && n.hasFlag(flagHasTooltip) {
+		if !n.created || n.hoist != nil || n.sent.props == nil || n.props.ElementsHidden != n.sent.props.ElementsHidden {
+			t.tooltipsDirty = true
 		}
 	}
 }
 
 // updateTooltipDescriptions runs after text and visible labels resolve. Keep the app's description separate from this projection, so changes, removal and nested tooltips restore the control's own description.
 func (t *Tree) updateTooltipDescriptions() {
-	if len(t.tooltips) == 0 && len(t.described) == 0 {
+	if len(t.tooltips) == 0 && len(t.described) == 0 && len(t.dirtyTooltips) == 0 {
 		t.tooltipsDirty = false
 		return
 	}
 	if !t.tooltipsDirty && !t.fullRound {
-		return
+		if len(t.dirtyTooltips) == 0 {
+			return
+		}
+		// Fast incremental path: only recompute anchors queued in dirtyTooltips.
+		// If any dirty anchor is nested inside another tooltip anchor, fall back
+		// to a full sweep so inner/outer target precedence stays exact.
+		for _, anchor := range t.dirtyTooltips {
+			for p := anchor.parent; p != nil; p = p.parent {
+				if p.tip != nil {
+					t.tooltipsDirty = true
+					break
+				}
+			}
+			if t.tooltipsDirty {
+				break
+			}
+		}
+		if !t.tooltipsDirty {
+			for _, anchor := range t.dirtyTooltips {
+				tip := anchor.tip
+				if tip == nil {
+					continue
+				}
+				tip.dirty = false
+				oldTargets := tip.targets
+				tip.targets = nil
+				var newTargets []*node
+				var text string
+				if !anchor.deleted && t.labelMounted(anchor) && labelVisible(anchor) {
+					if tip.textDirty {
+						tip.cachedText = tooltipText(tip.content)
+						tip.textDirty = false
+					}
+					text = tip.cachedText
+					if text != "" {
+						newTargets = tooltipTargets(anchor)
+						tip.targets = newTargets
+					}
+				}
+				for _, old := range oldTargets {
+					if old.deleted || old.tooltipDescription == "" {
+						continue
+					}
+					if !slices.Contains(newTargets, old) {
+						old.nodeExtra.tooltipDescription = ""
+						t.touch(old)
+					}
+				}
+				for _, n := range newTargets {
+					wasEmpty := n.tooltipDescription == ""
+					changed := text != n.tooltipDescription
+					if changed {
+						n.ownExtra().tooltipDescription = text
+						if wasEmpty {
+							t.described = append(t.described, n)
+						}
+						t.touch(n)
+					}
+					if (changed || n.dirty) && n.sentProps().Description != n.sent.props.Description {
+						t.touch(n)
+					}
+				}
+			}
+			clear(t.dirtyTooltips)
+			t.dirtyTooltips = t.dirtyTooltips[:0]
+			if len(t.tooltips) > 128 {
+				live := t.tooltips[:0]
+				for _, a := range t.tooltips {
+					if !a.deleted {
+						live = append(live, a)
+					}
+				}
+				if len(live) < len(t.tooltips) {
+					clear(t.tooltips[len(live):])
+					t.tooltips = live
+				}
+			}
+			return
+		}
 	}
 	t.tooltipsDirty = false
+	for _, anchor := range t.dirtyTooltips {
+		if anchor.tip != nil {
+			anchor.tip.dirty = false
+		}
+	}
+	clear(t.dirtyTooltips)
+	t.dirtyTooltips = t.dirtyTooltips[:0]
 	live := t.tooltips[:0]
 	next := make(map[*node]string)
 	for _, anchor := range t.tooltips {
@@ -297,16 +393,20 @@ func (t *Tree) updateTooltipDescriptions() {
 			continue
 		}
 		live = append(live, anchor)
+		tip := anchor.tip
+		tip.dirty = false
+		tip.targets = nil
 		if !t.labelMounted(anchor) || !labelVisible(anchor) {
 			continue
 		}
-		tip := anchor.tip
 		if tip.textDirty || t.fullRound {
 			tip.cachedText = tooltipText(tip.content)
 			tip.textDirty = false
 		}
 		if text := tip.cachedText; text != "" {
-			for _, target := range tooltipTargets(anchor) {
+			targets := tooltipTargets(anchor)
+			tip.targets = targets
+			for _, target := range targets {
 				next[target] = text
 			}
 		}
