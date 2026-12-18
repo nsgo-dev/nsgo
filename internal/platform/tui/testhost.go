@@ -190,12 +190,51 @@ func (t *testSurface) Key(key string) error {
 	})
 }
 func (t *testSurface) Back() error { return t.Key("Escape") }
-func (*testSurface) Answer(uint32, int) error {
-	return fmt.Errorf("terminal backend has no system alerts; use an application dialog")
+func (t *testSurface) Answer(id uint32, index int) error {
+	var err error
+	if e := t.onLoop(func() {
+		if a := t.w.tree.alerts; len(a) == 0 || a[0].cfg.ID != id {
+			err = fmt.Errorf("terminal alert %d is not shown", id)
+			return
+		}
+		t.w.tree.answerAlert(index)
+	}); e != nil {
+		return e
+	}
+	return err
 }
 func (*testSurface) ChooseMenu(uint32) error     { return testhost.ErrNoMenu }
 func (*testSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
-func (*testSurface) ChoosePopup(uint32) error    { return testhost.ErrNoMenu }
+func (t *testSurface) ChoosePopup(id uint32) error {
+	var err error
+	if e := t.onLoop(func() {
+		if t.w.tree.menu == nil {
+			err = testhost.ErrNoMenu
+			return
+		}
+		var find func([]driver.MenuEntry) (driver.MenuEntry, bool)
+		find = func(items []driver.MenuEntry) (driver.MenuEntry, bool) {
+			for _, e := range items {
+				if e.ID == id && !e.Separator && len(e.Items) == 0 {
+					return e, true
+				}
+				if found, ok := find(e.Items); ok {
+					return found, true
+				}
+			}
+			return driver.MenuEntry{}, false
+		}
+		e, ok := find(t.w.tree.menu.levels[0].items)
+		if !ok || e.Disabled {
+			err = fmt.Errorf("terminal menu has no enabled item %d", id)
+			return
+		}
+		t.w.tree.chooseMenu(e)
+	}); e != nil {
+		return e
+	}
+	return err
+}
 func (t *testSurface) Animating() bool           { return t.w.batches.Len() > 0 || t.w.frame.Load() }
 func (t *testSurface) Resize(size driver.Size) error {
 	if size.Width <= 0 || size.Height <= 0 {
@@ -203,6 +242,7 @@ func (t *testSurface) Resize(size driver.Size) error {
 	}
 	return t.onLoop(func() {
 		t.w.width, t.w.height = max(int(size.Width/cellWidth), 1), max(int(size.Height/cellHeight), 1)
+		t.w.tree.width, t.w.tree.height = t.w.width, t.w.height
 		t.w.previous = nil
 		t.w.engine.Resize(size, driver.Geometry{})
 	})
@@ -252,6 +292,9 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 		for x := range g.width {
 			c := g.at(x, y)
 			bg := pixelColor(c.bg, imagecolor.RGBA{A: 255})
+			if c.reverse {
+				bg = pixelColor(c.fg, imagecolor.RGBA{R: 230, G: 230, B: 230, A: 255})
+			}
 			draw.Draw(img, image.Rect(x*8, y*16, (x+1)*8, (y+1)*16), image.NewUniform(bg), image.Point{}, draw.Src)
 		}
 	}
@@ -261,7 +304,14 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 			if c.width == 0 {
 				continue
 			}
-			d := font.Drawer{Dst: img, Src: image.NewUniform(pixelColor(c.fg, imagecolor.RGBA{R: 230, G: 230, B: 230, A: 255})), Face: face, Dot: fixed.P(x*8, y*16+13)}
+			fg := pixelColor(c.fg, imagecolor.RGBA{R: 230, G: 230, B: 230, A: 255})
+			if c.reverse {
+				fg = pixelColor(c.bg, imagecolor.RGBA{A: 255})
+			}
+			if c.dim {
+				fg.R, fg.G, fg.B = fg.R/2, fg.G/2, fg.B/2
+			}
+			d := font.Drawer{Dst: img, Src: image.NewUniform(fg), Face: face, Dot: fixed.P(x*8, y*16+13)}
 			d.DrawString(c.text)
 		}
 	}

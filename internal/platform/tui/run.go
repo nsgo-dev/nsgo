@@ -99,6 +99,7 @@ func newSurface(screen tcell.Screen) *surface {
 		}
 	})
 	w.tree.quit = w.stop
+	w.tree.locale = terminalEnvironment().Locale
 	if screen != nil {
 		w.width, w.height = screen.Size()
 		w.tree.title = screen.SetTitle
@@ -113,6 +114,7 @@ func (w *surface) start(app engine.App, o engine.Options) {
 		o.Size = driver.Size{Width: driver.Points(w.width) * cellWidth, Height: driver.Points(w.height) * cellHeight}
 	}
 	w.width, w.height = max(int(o.Size.Width/cellWidth), 1), max(int(o.Size.Height/cellHeight), 1)
+	w.tree.width, w.tree.height = w.width, w.height
 	w.engine = engine.Start(w, app, o)
 	w.engine.SetFrameWindow(true, true)
 }
@@ -370,7 +372,7 @@ func (w *surface) paint() {
 				if old := w.previous; old != nil && old.width == g.width && old.height == g.height && *old.at(x, y) == *c {
 					continue
 				}
-				style := tcell.StyleDefault.Foreground(termColor(c.fg)).Background(termColor(c.bg)).Bold(c.bold).Italic(c.italic).StrikeThrough(c.strike).Underline(c.underline)
+				style := tcell.StyleDefault.Foreground(termColor(c.fg)).Background(termColor(c.bg)).Bold(c.bold).Italic(c.italic).StrikeThrough(c.strike).Underline(c.underline).Reverse(c.reverse).Dim(c.dim)
 				w.screen.Put(x, y, c.text, style)
 			}
 		}
@@ -423,6 +425,7 @@ func (w *surface) event(ev tcell.Event) error {
 			return nil
 		}
 		w.width, w.height = ev.Size()
+		w.tree.width, w.tree.height = w.width, w.height
 		w.previous = nil
 		w.screen.Sync()
 		if w.engine != nil {
@@ -485,6 +488,11 @@ func (w *surface) event(ev tcell.Event) error {
 		}
 		if !ev.Pressed() {
 			w.reportKey(name, mods, false, false)
+			return nil
+		}
+		if w.tree.overlay() {
+			// An alert or a menu takes every key from the app.
+			w.tree.key(name, text, mods, ev.Repeat() > 1)
 			return nil
 		}
 		consumed := w.reportKey(name, mods, true, ev.Repeat() > 1)

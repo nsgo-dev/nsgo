@@ -12,7 +12,10 @@ type cell struct {
 	text                            string
 	fg, bg                          driver.Color
 	bold, italic, underline, strike bool
-	width                           int // zero is the continuation of a wide character
+	// reverse and dim are the terminal's own marks: a focused or chosen
+	// row, and lines and disabled items.
+	reverse, dim bool
+	width        int // zero is the continuation of a wide character
 }
 
 type grid struct {
@@ -59,6 +62,7 @@ func (g *grid) put(x, y int, text string, width int, style driver.TextStyle) {
 	}
 	c := g.at(x, y)
 	c.text, c.width, c.fg = text, width, style.Color
+	c.reverse, c.dim = false, false
 	c.bold, c.italic = style.Font.Weight >= driver.FontWeightSemibold, style.Font.Italic
 	c.underline = style.Decoration&driver.TextDecorationUnderline != 0
 	c.strike = style.Decoration&driver.TextDecorationLineThrough != 0
@@ -108,10 +112,16 @@ type tree struct {
 	clipboardWaits          []func()
 	clipboardRound          int
 	covers                  []cover
+	alerts                  []*alert
+	menu                    *popup
+	// width and height are the screen's in cells, as it last drew;
+	// locale the app's language, for a bare alert's dismissal.
+	width, height int
+	locale        string
 }
 
 func newTree(send func(driver.Event)) *tree {
-	return &tree{views: map[driver.NodeID]*view{}, send: send}
+	return &tree{views: map[driver.NodeID]*view{}, send: send, width: 80, height: 24, locale: "en"}
 }
 func (t *tree) emit(e driver.Event) {
 	if t.send != nil {
@@ -160,7 +170,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemAlert:
 			if it.Alert() != nil {
-				t.emit(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: -1})
+				t.alerts = append(t.alerts, newAlert(*it.Alert(), t.locale))
 			}
 		case driver.ItemCapture:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoCapture})
@@ -204,7 +214,10 @@ func (t *tree) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemWebCookies:
 			t.emit(driver.NoWebCookies(&it))
-		case driver.ItemPopupMenu, driver.ItemTrayMenu:
+		case driver.ItemPopupMenu:
+			t.openPopup(it.Count, it.Menu(), it.Point)
+		case driver.ItemTrayMenu:
+			// A terminal has no tray to show it at.
 			t.emit(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 		case driver.ItemCheckForUpdates:
 			if it.Count != 0 {
@@ -446,6 +459,7 @@ func inside(clips []clip, p driver.Point) bool {
 
 func (t *tree) render(width, height int) *grid {
 	g := newGrid(width, height)
+	t.width, t.height = g.width, g.height
 	var draw func(*view, driver.Matrix3D, []clip)
 	draw = func(v *view, parent driver.Matrix3D, clips []clip) {
 		if !visible(v) {
@@ -565,5 +579,6 @@ func (t *tree) render(width, height int) *grid {
 		}
 	}
 	draw(t.views[t.root], driver.Identity3D, nil)
+	t.drawOverlays(g)
 	return g
 }

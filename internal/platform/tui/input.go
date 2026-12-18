@@ -102,6 +102,10 @@ func (t *tree) tab(back bool) {
 }
 
 func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
+	if t.overlay() {
+		t.overlayKey(name, text, mods)
+		return true
+	}
 	v := t.focus
 	use := driver.KeyUse(0)
 	if v != nil && enabled(v) {
@@ -298,6 +302,10 @@ func (t *tree) local(v *view, p driver.Point) driver.Point {
 
 func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 	t.keyMatcher.Reset()
+	if t.overlay() {
+		t.overlayPointer(p, true, false)
+		return
+	}
 	v := t.hit(p, func(v *view) bool {
 		return enabled(v) && (v.kind == driver.KindInput || v.events.Has(driver.EventPress) || v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPressUp))
 	})
@@ -323,6 +331,11 @@ func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 }
 
 func (t *tree) mouseUp(p driver.Point, mods driver.Modifiers) {
+	if t.overlay() {
+		t.pressed = nil
+		t.overlayPointer(p, false, true)
+		return
+	}
 	v := t.pressed
 	t.pressed = nil
 	if v == nil || !enabled(v) {
@@ -335,6 +348,10 @@ func (t *tree) mouseUp(p driver.Point, mods driver.Modifiers) {
 }
 
 func (t *tree) hover(p driver.Point, mods driver.Modifiers) {
+	if t.overlay() {
+		t.overlayPointer(p, false, false)
+		return
+	}
 	v := t.hit(p, func(v *view) bool {
 		return v.events.Has(driver.EventMouseEnter) || v.events.Has(driver.EventMouseLeave) || v.events.Has(driver.EventMouseMove)
 	})
@@ -353,6 +370,9 @@ func (t *tree) hover(p driver.Point, mods driver.Modifiers) {
 }
 
 func (t *tree) wheel(p, delta driver.Point) {
+	if t.overlay() {
+		return
+	}
 	v := t.hit(p, func(v *view) bool { return v.kind == driver.KindScroll && !v.scroll.Behavior.NoScroll })
 	if v != nil {
 		t.scrollTo(v, driver.Point{X: v.offset.X + delta.X, Y: v.offset.Y + delta.Y})
@@ -361,6 +381,10 @@ func (t *tree) wheel(p, delta driver.Point) {
 }
 
 func (t *tree) contextMenu(p driver.Point, mods driver.Modifiers) {
+	if t.overlay() {
+		t.overlayPointer(p, true, false)
+		return
+	}
 	if v := t.hit(p, func(v *view) bool { return enabled(v) && v.events.Has(driver.EventContextMenu) }); v != nil {
 		t.emit(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods})
 	}
