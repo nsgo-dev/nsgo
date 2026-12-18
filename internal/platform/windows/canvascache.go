@@ -197,6 +197,11 @@ func (p *painter) canvas(v *view, width, height float32) {
 	if c.drawing != v.drawing {
 		c.setDrawing(v.drawing)
 	}
+	if c.last == nil && len(v.drawing.Slots) > 0 {
+		// What this frame shows, for the damage of the first change of
+		// its bound arguments, which would draw the canvas whole without.
+		c.last, c.spare = append(c.spare[:0], p.w.animator.CanvasOps(v.id, v.drawing)...), nil
+	}
 	if v.drawing.ResolutionScale() < 1 && p.lowCanvas(v, width, height) {
 		return
 	}
