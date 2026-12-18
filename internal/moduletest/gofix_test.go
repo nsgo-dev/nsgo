@@ -65,6 +65,12 @@ func TestGoFixInlineProblems(t *testing.T) {
 		{"receiver twice", "// Deprecated: Use Send.\n//\n//go:fix inline\nfunc (t *T) Write() bool { return t.Send(t) }", 1},
 		{"variadic not spread", "// Deprecated: Use Join.\n//\n//go:fix inline\nfunc Cat(s ...string) string { return Join(s) }", 1},
 		{"spread without variadic", "// Deprecated: Use Join.\n//\n//go:fix inline\nfunc Cat(s []string) string { return Join(s...) }", 1},
+		{"unexported function", "// Deprecated: Use Frame.\n//\n//go:fix inline\nfunc Bounds(v int) int { return frame(v) }", 1},
+		{"unexported method", "// Deprecated: Use Send.\n//\n//go:fix inline\nfunc (t *T) Write(b []byte) bool { return t.send(b) }", 1},
+		{"unexported moved function", "// Deprecated: Use updater.SetChannel.\n//\n//go:fix inline\nfunc SetChannel(s string) { updater.setChannel(s) }", 1},
+		{"unexported generic", "// Deprecated: Use Map.\n//\n//go:fix inline\nfunc Apply[T any](v []T) []T { return apply[T](v) }", 1},
+		{"unexported constant", "// Deprecated: Use ButtonDanger.\n//\n//go:fix inline\nconst Danger = buttonDanger", 1},
+		{"unexported alias", "// Deprecated: Use Composition.\n//\n//go:fix inline\ntype Preedit = composition", 1},
 		{"constant", "// Deprecated: Use ButtonDanger.\n//\n//go:fix inline\nconst Danger = ButtonDanger", 0},
 		{"constant group", "// Deprecated: Use the Button names.\n//\n//go:fix inline\nconst (\n\tDanger = ButtonDanger\n\tPrimary = ui.ButtonPrimary\n)", 0},
 		{"alias", "// Deprecated: Use Composition.\n//\n//go:fix inline\ntype Preedit = Composition", 0},
@@ -109,6 +115,8 @@ func goFixInlineProblems(fset *token.FileSet, f *ast.File) []string {
 			}
 			if !forwardsOneCall(decl) {
 				report(decl.Pos(), "//go:fix inline func %s must be one call of its replacement passing its receiver and parameters once each, in order, which go fix inlines at every call; any other body leaves some callers to break", decl.Name.Name)
+			} else if !namesExported(callee(decl)) {
+				report(decl.Pos(), "//go:fix inline func %s must call an exported replacement, as go fix does not inline a body naming an unexported identifier into another package", decl.Name.Name)
 			}
 		case *ast.GenDecl:
 			group := hasGoFixInline(decl.Doc)
@@ -126,8 +134,8 @@ func goFixInlineProblems(fset *token.FileSet, f *ast.File) []string {
 						report(spec.Pos(), "//go:fix inline var %s: go fix inlines only functions, constants and type aliases", name)
 						continue
 					}
-					if len(spec.Values) != len(spec.Names) || slices.ContainsFunc(spec.Values, func(v ast.Expr) bool { return !isName(v) }) {
-						report(spec.Pos(), "//go:fix inline const %s must name another constant", name)
+					if len(spec.Values) != len(spec.Names) || slices.ContainsFunc(spec.Values, func(v ast.Expr) bool { return !isName(v) || !namesExported(v) }) {
+						report(spec.Pos(), "//go:fix inline const %s must name another exported constant", name)
 					}
 				case *ast.TypeSpec:
 					if !group && !hasGoFixInline(spec.Doc) || !spec.Name.IsExported() {
@@ -138,6 +146,8 @@ func goFixInlineProblems(fset *token.FileSet, f *ast.File) []string {
 					}
 					if !spec.Assign.IsValid() {
 						report(spec.Pos(), "//go:fix inline type %s must be an alias (type %s = ...)", spec.Name.Name, spec.Name.Name)
+					} else if !namesExported(spec.Type) {
+						report(spec.Pos(), "//go:fix inline type %s must alias an exported type", spec.Name.Name)
 					}
 				}
 			}
@@ -247,6 +257,32 @@ func fieldNames(fields *ast.FieldList) []string {
 		}
 	}
 	return names
+}
+
+// callee returns the function a forwarder's single call names, which forwardsOneCall has checked is there.
+func callee(decl *ast.FuncDecl) ast.Expr {
+	switch s := decl.Body.List[0].(type) {
+	case *ast.ExprStmt:
+		return s.X.(*ast.CallExpr).Fun
+	case *ast.ReturnStmt:
+		return s.Results[0].(*ast.CallExpr).Fun
+	}
+	return nil
+}
+
+// namesExported reports whether e, a name, a qualified name, a method selector or an instantiation of one, ends in an exported identifier; any other expression passes, as the shape checks judge it.
+func namesExported(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.IndexExpr:
+		return namesExported(x.X)
+	case *ast.IndexListExpr:
+		return namesExported(x.X)
+	case *ast.Ident:
+		return x.IsExported()
+	case *ast.SelectorExpr:
+		return x.Sel.IsExported()
+	}
+	return true
 }
 
 func isName(e ast.Expr) bool {
