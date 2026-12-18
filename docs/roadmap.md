@@ -21,7 +21,6 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
 | Notification pictures checked | [#4346](https://github.com/nsgo-dev/nsgo/issues/4346) | A notification's `Icon` shows in the app icon's place and its `Image` large (immediate and scheduled) on a Mac, an iPhone, a watchOS device/simulator, an Android phone (once `classes.dex` is rebuilt with `CAP_NOTIFICATION_IMAGE`), a signed-in Windows session and a browser, and its `Icon` on GNOME/KDE Plasma; so far the model, staging/encoding and unit tests ran, and every target vetted |
-| Store asset packs | [#1232](https://github.com/nsgo-dev/nsgo/issues/1232) | Read Play fast-follow packs through the Play Asset Delivery SDK and verify an iOS app downloads and opens an Apple-hosted pack on a signed device |
 
 ## From 0.6.0 to 0.9.0
 

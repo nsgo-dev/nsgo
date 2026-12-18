@@ -24,6 +24,18 @@
     public *** build();
 }
 -keep class com.google.android.play.core.common.PlayCoreDialogWrapperActivity { *; }
+# AssetPacks.java reflects these Asset Delivery entry points.
+-keep class com.google.android.play.core.assetpacks.AssetPackManagerFactory {
+    public static *** getInstance(android.content.Context);
+}
+-keep interface com.google.android.play.core.assetpacks.AssetPackManager {
+    public *** getPackLocations();
+    public void registerListener(com.google.android.play.core.assetpacks.AssetPackStateUpdateListener);
+    public *** fetch(java.util.List);
+}
+-keep class com.google.android.play.core.assetpacks.AssetPackLocation { public *; }
+-keep class com.google.android.play.core.assetpacks.AssetPackState { public int status(); }
+-keep interface com.google.android.play.core.assetpacks.AssetPackStateUpdateListener { *; }
 -keep class com.google.android.gms.tasks.Task { public *; }
 -keep interface com.google.android.gms.tasks.OnCompleteListener { *; }
 # Parcel instantiates these fields by name when values cross a Binder call.

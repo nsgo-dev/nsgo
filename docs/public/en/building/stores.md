@@ -825,6 +825,7 @@ mobile:
 
 - `install-time` arrives with the app; `fast-follow` right after.
 - Read them from a goroutine with `mobile.AssetPackReady` and `mobile.OpenAssetPackFile`.
+- On Android, Play stores `fast-follow` packs where only its Asset Delivery SDK finds them, so only an app in a Gradle host reads them ([embedding](../embedding.md#android)); `install-time` packs read everywhere.
 - iOS needs Xcode 26, an App Group and `sign.asset_packs_profile`; upload the `.aar` files with the IPA ([Apple's guide](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)).
 
 ## Steam depots
