@@ -48,6 +48,8 @@ type winAudioPlayer struct {
 	interval            time.Duration
 	// loopStart is where a loop starts over once the first pass ends.
 	loopStart time.Duration
+	// downmix is the engine's audio effect that mixes it down to mono while the surface's output is.
+	downmix *monoTransform
 }
 
 func (p *winAudioPlayer) apply(r *driver.AudioRequest) {
@@ -157,6 +159,7 @@ func (p *winAudioPlayer) open(uri string, data []byte, serial uint64) {
 	p.media = media
 	media.call(meSetPreload, mePreloadAuto)
 	p.applySettings()
+	p.insertDownmix()
 	if err := setAudioSource(media, uri, data); err != nil {
 		p.fail(p.sourceError(), err.Error())
 	}
@@ -187,6 +190,28 @@ func (p *winAudioPlayer) makeEngine(serial uint64) (*comObject, error) {
 		return nil, hresultError("cannot observe the audio player", hr)
 	}
 	return createMediaEngine(mfMediaAudioOnly, attributes)
+}
+
+// insertDownmix gives the engine the effect that mixes it down to mono, before the source loads, as the engine applies effects as it loads one. The effect is optional, so a format it cannot pass still plays, in stereo.
+func (p *winAudioPlayer) insertDownmix() {
+	ext := p.media.query(&iidMediaEngineEx)
+	if ext == nil {
+		return
+	}
+	defer ext.release()
+	t := newMonoTransform(p.a.mono)
+	if failed(ext.call(meInsertAudioEffect, t.ptr(), 1)) {
+		t.release()
+		return
+	}
+	p.downmix = t
+}
+
+// setMono mixes the player down to mono, or not, from its next buffer.
+func (p *winAudioPlayer) setMono(on bool) {
+	if p.downmix != nil {
+		p.downmix.mono.Store(on)
+	}
 }
 
 func setAudioSource(media *comObject, uri string, data []byte) error {
@@ -421,6 +446,10 @@ func (p *winAudioPlayer) close() {
 		p.media.call(meShutdown)
 		p.media.release()
 		p.media = nil
+	}
+	if p.downmix != nil {
+		p.downmix.release()
+		p.downmix = nil
 	}
 	p.opened, p.playing, p.playSent, p.wanted = false, false, false, false
 	p.buffering, p.seeking = false, false

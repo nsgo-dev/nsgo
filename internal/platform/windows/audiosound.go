@@ -278,6 +278,9 @@ func (a *windowAudio) setMono(on bool) {
 		return
 	}
 	a.mono = on
+	for _, p := range a.players {
+		p.setMono(on)
+	}
 	if a.output == nil {
 		return
 	}
