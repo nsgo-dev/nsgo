@@ -525,6 +525,7 @@ func (t *Tree) mountModal(cx *Scope, parent *node, m Modal) {
 	t.hoist(n, &hoistNode{modal: &spec, reported: NewSignal[*modalSize](cx, nil), owners: owners})
 	// What it covers leaves the keymap (keyActive).
 	t.keysChanged = true
+	t.backPlaces = nil
 	t.setClasses(n, m.Class)
 	t.bindStyle(cx, n, m.Style, m.StyleFunc)
 	role := m.Role
@@ -600,6 +601,7 @@ func (t *Tree) placeHoisted(host *node) {
 		// hides it only through the core; so does a sheet swiped away.
 		if hidden := hiddenIn(n) || n.hoist.dismissed; hidden != n.hidden {
 			n.hidden = hidden
+			t.backPlaces = nil
 			if n.kind == driver.KindModal {
 				t.keysChanged = true
 			}

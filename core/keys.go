@@ -653,8 +653,10 @@ func (cx *Scope) OnBackPressWith(fn func() bool, opts BackOptions) {
 	}
 	b := &backHandler{owner: owner, within: confinement(owner), fn: fn, preview: opts.Preview, previewed: opts.Previewed, onProgress: opts.OnProgress, takes: opts.Takes}
 	t.backs = append(t.backs, b)
+	t.backPlaces = nil
 	b.owner.addCleanup(func() {
 		t.backs = slices.DeleteFunc(t.backs, func(o *backHandler) bool { return o == b })
+		t.backPlaces = nil
 		if t.previewing == b {
 			t.previewing, t.previewed = nil, 0
 		}
@@ -824,6 +826,8 @@ func (t *Tree) keyPlaces() *keyPlaces {
 func (t *Tree) markKeyPlaces() (round uint64, mark func(*Scope)) {
 	t.keyMarks++
 	round = t.keyMarks
+	// The marks tell which scopes backPlaces reads (invalidateBackPlacesFor).
+	t.backPlaces = nil
 	return round, func(s *Scope) { s.keyMark = round }
 }
 

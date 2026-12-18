@@ -485,6 +485,9 @@ func (t *Tree) flushCommands() {
 func (t *Tree) commitRound() {
 	t.changed = false
 	t.fullRound, t.full = t.full, false
+	if t.fullRound {
+		t.backPlaces = nil
+	}
 	env := t.root.Env()
 	if scale := env.fontScale.GetUntracked(); scale != t.fontScale {
 		t.fontScale = scale
@@ -703,7 +706,8 @@ func (t *Tree) commitRound() {
 	t.emitAnimation()
 	t.lap(phaseMount)
 	if t.keysChanged {
-		t.keysChanged = false
+		// What shows the keymap's owners shows the back handlers' too.
+		t.keysChanged, t.backPlaces = false, nil
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Payload: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse})
 		t.followHome()
 	}

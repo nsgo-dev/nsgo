@@ -277,6 +277,7 @@ func (t *Tree) place(c, p, at *node) {
 		}
 	}
 	t.detach(c)
+	t.backPlaces = nil
 	i := -1
 	if at != nil {
 		i = slices.Index(p.children, at)
@@ -309,6 +310,7 @@ func (t *Tree) place(c, p, at *node) {
 // detach takes n out of its parent's children.
 func (t *Tree) detach(n *node) {
 	if p := n.parent; p != nil {
+		t.backPlaces = nil
 		if kids := p.children; len(kids) > 0 {
 			switch {
 			case kids[0] == n:
