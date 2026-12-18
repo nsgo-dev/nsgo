@@ -2469,7 +2469,7 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 				if !ok {
 					break
 				}
-				d.WriteTexture(tex, TextureCopy{Texture: tex, MipLevel: uint32(i)}, lv.Data, DataLayout{BytesPerRow: lv.BytesPerRow})
+				d.WriteTexture(tex, TextureCopy{Texture: tex, MipLevel: uint32(i)}, slices.Clone(lv.Data), DataLayout{BytesPerRow: lv.BytesPerRow})
 			}
 			return tex, nil
 		}
@@ -3996,7 +3996,9 @@ func (d *Device) WriteBuffer(buf *Buffer, offset uint64, data []byte) {
 	})
 }
 
-// WriteTexture copies raw texel bytes into dst according to layout. The written width is BytesPerRow / bytes-per-texel (clamped to the mip edge), and the row count follows the data length and RowsPerImage, on every backend.
+// WriteTexture writes raw texel bytes into dst according to layout. The written width is BytesPerRow / bytes-per-texel (clamped to the mip edge), and the row count follows the data length and RowsPerImage, on every backend.
+//
+// The device takes data over without copying it, so a caller streaming frames pays no copy beyond what the backend needs to reach the GPU: the caller must not modify data afterwards. To keep reusing a buffer, pass slices.Clone(data), or use WriteTextureRegion, which copies.
 func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout DataLayout) {
 	if !d.alive() || tex == nil || !tex.Valid() || tex.dev != d || tex.external || len(data) == 0 {
 		return
@@ -4012,7 +4014,7 @@ func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout
 	d.enqueueOp(driver.GPUResourceOp{
 		Kind: driver.GPUOpWriteTexture,
 		ID:   tex.id,
-		Data: slices.Clone(data),
+		Data: data,
 		TextureDst: driver.GPUTextureCopy{
 			Texture:    tex.id,
 			MipLevel:   dst.MipLevel,
@@ -4029,7 +4031,7 @@ func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout
 	})
 }
 
-// WriteTextureRegion copies raw texel bytes into a specific mip level, array layer (or cubemap face), and optional sub-rectangle (or 3D sub-box for Dim3D) of dst.Texture. Width, Height, and Depth default to the rest of the mip level from the origin. The source rows (layout.BytesPerRow apart, slices layout.RowsPerImage rows apart, starting at layout.Offset) are repacked into tight rows of the sub-region width, so only the sub-region is written on every backend. Compressed formats are forwarded to WriteTexture unchanged.
+// WriteTextureRegion copies raw texel bytes into a specific mip level, array layer (or cubemap face), and optional sub-rectangle (or 3D sub-box for Dim3D) of dst.Texture. Width, Height, and Depth default to the rest of the mip level from the origin. The source rows (layout.BytesPerRow apart, slices layout.RowsPerImage rows apart, starting at layout.Offset) are repacked into tight rows of the sub-region width, so only the sub-region is written on every backend. The repacking copies data once, so the caller may reuse it at once; compressed formats are copied once and forwarded to WriteTexture.
 func (d *Device) WriteTextureRegion(dst TextureWrite, data []byte, layout DataLayout) {
 	tex := dst.Texture
 	if !d.alive() || tex == nil || !tex.Valid() || tex.dev != d || len(data) == 0 {
@@ -4041,7 +4043,7 @@ func (d *Device) WriteTextureRegion(dst TextureWrite, data []byte, layout DataLa
 	copyDst := TextureCopy{Texture: tex, MipLevel: dst.MipLevel, ArrayLayer: dst.ArrayLayer, OriginX: dst.OriginX, OriginY: dst.OriginY, OriginZ: dst.OriginZ}
 	bpp := driver.GPUTextureFormat(tex.desc.Format).BytesPerPixel()
 	if bpp == 0 {
-		d.WriteTexture(tex, copyDst, data, layout)
+		d.WriteTexture(tex, copyDst, slices.Clone(data), layout)
 		return
 	}
 	mw, mh := MipSize(tex.desc.Width, tex.desc.Height, dst.MipLevel)

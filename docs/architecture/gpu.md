@@ -111,10 +111,12 @@ func (d *Device) CreateBindGroupLayout(cx *core.Scope, entries []BindGroupLayout
 func (d *Device) CreateBindGroup(cx *core.Scope, layout *BindGroupLayout, entries []BindGroupEntry) (*BindGroup, error)
 func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, error)
 
-// WriteBuffer and WriteTexture copy data before returning so callers may reuse
-// Go slices immediately on the engine goroutine.
+// WriteBuffer and WriteTextureRegion copy data before returning so callers may
+// reuse Go slices immediately; WriteTexture takes data over without copying,
+// so streaming video pays no copy beyond the backend's (#4870).
 func (d *Device) WriteBuffer(buf *Buffer, offset uint64, data []byte)
 func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout DataLayout)
+func (d *Device) WriteTextureRegion(dst TextureWrite, data []byte, layout DataLayout)
 func (d *Device) WriteTextureRGBA(tex *Texture, mipLevel, arrayLayer uint32, img *image.RGBA)
 
 // Frame recording and submission (zero UI view-tree commits).
