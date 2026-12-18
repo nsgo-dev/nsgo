@@ -307,7 +307,7 @@ func (v *view) wheel(e core.WheelEvent) {
 		env := v.cx.Env()
 		os := env.OS()
 		if env.Simulated() {
-			// A web build running as another OS, or a mini program, scrolls as its browser does.
+			// Only a web build running as another OS sends wheel events while simulated, and they are its browser's; mini programs and the TUI send none.
 			os = core.OSWeb
 		}
 		unit := wheelNotch(os)

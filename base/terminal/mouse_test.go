@@ -16,6 +16,11 @@ import (
 
 func mouseApp(t *testing.T, preference func(*core.Scope) func() bool) (*nsgotest.App, *Terminal, *recordingConn, *Ref) {
 	t.Helper()
+	return mouseAppIn(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, preference)
+}
+
+func mouseAppIn(t *testing.T, env core.Environment, preference func(*core.Scope) func() bool) (*nsgotest.App, *Terminal, *recordingConn, *Ref) {
+	t.Helper()
 	conn := newRecordingConn()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -33,7 +38,7 @@ func mouseApp(t *testing.T, preference func(*core.Scope) func() bool) (*nsgotest
 		}
 		return View{Terminal: term, Ref: ref, TestID: "terminal", MouseReporting: enabled,
 			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
-	}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	}, nsgotest.Size(640, 320), nsgotest.Environment(env))
 	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:terminal-screen")) == 1 && ref.v.cols > 0 })
 	return app, term, conn, ref
 }
@@ -137,32 +142,49 @@ func TestViewReportsRequestedMouseEvents(t *testing.T) {
 	mouseInput(t, app, term, conn, "")
 }
 
+// TestViewWheelReportsAndAlternateScreenKeys turns a mouse wheel notch while a program asks for wheel reports or alternate-screen cursor keys: each notch sends Ghostty's three, on macOS's line and the notch of Linux, Windows, Android and browsers, a web build running as another OS included.
 func TestViewWheelReportsAndAlternateScreenKeys(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("model discrete-wheel reports; real touchpad covered by TestTerminalNativeMouseAndTouchpad")
 	}
-	app, term, conn, _ := mouseApp(t, nil)
-	id := app.Find("id:terminal-screen").ID
-	mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: -40}, core.Modifiers{})
-	// Wheel's point is the content's center; only the button/count matter here, while the mouse test checks exact cell conversion.
-	const marker = "\x00wheel-barrier\x00"
-	term.Send([]byte(marker))
-	var got string
-	app.WaitUntil(5*time.Second, func() bool { got += conn.take(); return strings.Contains(got, marker) })
-	if strings.Count(got, "\x1b[<65;") != 3 {
-		t.Fatalf("wheel reports = %q, want three down reports", got)
-	}
-	mouseMode(app, term, "\x1b[?1000l\x1b[?1049h\x1b[?1007h\x1b[?1h", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: 40}, core.Modifiers{})
-	mouseInput(t, app, term, conn, strings.Repeat("\x1bOA", 3))
-	mouseMode(app, term, "\x1b[?1l", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: -40}, core.Modifiers{})
-	mouseInput(t, app, term, conn, strings.Repeat("\x1b[B", 3))
-	mouseMode(app, term, "\x1b[?1007l", false)
-	mouseInput(t, app, term, conn, "")
-	if got := app.Find("id:terminal-screen"); got.ID != id || wheelCaptured(got) {
-		t.Fatalf("normal scrolling remounted the hit layer or kept interception: %+v", got)
+	for _, tc := range []struct {
+		name      string
+		os        core.OS
+		simulated bool
+		notch     core.Points
+	}{
+		{"macOS", core.OSMacOS, false, 40},
+		{"Linux", core.OSLinux, false, 99},
+		{"Windows", core.OSWindows, false, 99},
+		{"Android", core.OSAndroid, false, 99},
+		{"web", core.OSWeb, false, 100},
+		{"web as macOS", core.OSMacOS, true, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, term, conn, _ := mouseAppIn(t, core.Environment{OS: tc.os, Simulated: tc.simulated, Idiom: core.IdiomDesktop}, nil)
+			id := app.Find("id:terminal-screen").ID
+			mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
+			app.Wheel("id:terminal-screen", core.Point{Y: -tc.notch}, core.Modifiers{})
+			// Wheel's point is the content's center; only the button/count matter here, while the mouse test checks exact cell conversion.
+			const marker = "\x00wheel-barrier\x00"
+			term.Send([]byte(marker))
+			var got string
+			app.WaitUntil(5*time.Second, func() bool { got += conn.take(); return strings.Contains(got, marker) })
+			if strings.Count(got, "\x1b[<65;") != 3 {
+				t.Fatalf("wheel reports = %q, want three down reports", got)
+			}
+			mouseMode(app, term, "\x1b[?1000l\x1b[?1049h\x1b[?1007h\x1b[?1h", true)
+			app.Wheel("id:terminal-screen", core.Point{Y: tc.notch}, core.Modifiers{})
+			mouseInput(t, app, term, conn, strings.Repeat("\x1bOA", 3))
+			mouseMode(app, term, "\x1b[?1l", true)
+			app.Wheel("id:terminal-screen", core.Point{Y: -tc.notch}, core.Modifiers{})
+			mouseInput(t, app, term, conn, strings.Repeat("\x1b[B", 3))
+			mouseMode(app, term, "\x1b[?1007l", false)
+			mouseInput(t, app, term, conn, "")
+			if got := app.Find("id:terminal-screen"); got.ID != id || wheelCaptured(got) {
+				t.Fatalf("normal scrolling remounted the hit layer or kept interception: %+v", got)
+			}
+		})
 	}
 }
 
