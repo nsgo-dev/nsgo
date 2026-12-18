@@ -142,7 +142,7 @@ func (w *window) answerBeforePaint(clock uintptr) {
 		eng.Sync()
 		close(done)
 	}()
-	switch pangoDispatcher.waitForEngine(engineWaitFlush, &w.textGate, done, answerBudget(clock, w.ticking)) {
+	switch pangoDispatcher.waitForEngine(engineWaitFlush, &w.textGate, done, inputAnswerBudget(clock, w.ticking)) {
 	case waitCompleted:
 		w.applyBatches()
 	case waitTimedOut:
@@ -158,6 +158,10 @@ func (w *window) answerBeforePaint(clock uintptr) {
 		}
 	}
 }
+
+// inputAnswerBudget is answerBudget, which a test lengthens to check that the
+// answer lands before paint however slowly a starved machine runs the engine.
+var inputAnswerBudget = answerBudget
 
 // answerBudget is how long a frame with refresh interval refresh_us waits
 // for the engine's answer to input, as NSH's answer_budget_for: tight while

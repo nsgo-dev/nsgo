@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -13,10 +14,15 @@ import (
 // TestInputAnswerAppliesBeforePaint makes input whose commit lands a little
 // after GDK started its frame apply inside that frame's before-paint, as
 // NSH's answer_before_paint does, instead of waiting a whole refresh.
+//
+// The frame waits a few milliseconds at most, which a loaded runner's engine can miss (#4903), so the test lifts that bound and its handler takes longer than any frame's budget: what it checks is that the frame applies the answer, not how fast the machine is.
 func TestInputAnswerAppliesBeforePaint(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
+	budget := inputAnswerBudget
+	inputAnswerBudget = func(uintptr, bool) time.Duration { return 10 * time.Second }
+	t.Cleanup(func() { inputAnswerBudget = budget })
 	title := "nsgo-answer-" + t.Name()
 	app := func(cx *core.Scope) core.Node {
 		entered := core.NewSignal(cx, 0)
@@ -28,6 +34,7 @@ func TestInputAnswerAppliesBeforePaint(t *testing.T) {
 					TestID: "hover",
 					Style:  core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
 					OnMouseEnter: func(core.MouseEvent) {
+						time.Sleep(2 * idleAnswerMax)
 						entered.Update(func(n int) int { return n + 1 })
 					},
 				},
