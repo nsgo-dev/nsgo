@@ -123,6 +123,7 @@ Target: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos
 - `-env KEY=VALUE` meneruskan variabel ke tes, bahkan di ponsel.
 - `nsgotest.Measure()` berjalan pada jam nyata, untuk mengukur kecepatan; `app.Mark` melabeli hasil ukur dan `nsgotest.ProcessMemory()` membaca memori.
 - Di dalam tampilan web, `page.SendInput(core.WebClick(...))` mengirim klik dan tombol nyata; `Env.CanSendWebInput` memberi tahu apa yang didukung platform.
+- Di web, peramban uji punya mikrofon dan kamera palsu dan mengizinkannya tanpa bertanya.
 
 Taruh flag NSGo sebelum direktori: `nsgo test -target web ./app`.
 

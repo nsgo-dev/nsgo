@@ -91,7 +91,9 @@ func browserArgs(goos, profile string) []string {
 		// no input device and would measure as a touch screen.
 		"--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
 		// Keep WebGL and WebGPU on SwiftShader where there is no GPU, as on CI runners: Chrome 159 no longer falls back to it on its own and reports neither API.
-		"--enable-unsafe-swiftshader"}
+		"--enable-unsafe-swiftshader",
+		// Fake microphones and cameras, whose prompts the browser answers itself, as a headless one has no one to ask: pages capture what their frames allow.
+		"--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"}
 	if goos == "darwin" {
 		// Chrome's code-signature clone persists unless the browser exits cleanly.
 		args = append(args, "--disable-features=MacAppCodeSignClone")

@@ -22,7 +22,7 @@ tvOS e i miniprogrammi non hanno viste web: lì `cx.Env().HasWebView()` è false
 
 ### Permessi e limiti
 
-- **Fotocamera e microfono**: imposta `Media` su `core.WebCamera`, `core.WebMicrophone` o entrambi, e dichiara i permessi in `nsgo.yaml` ([permessi](permissions.md)).
+- **Fotocamera e microfono**: imposta `Media` su `core.WebCamera`, `core.WebMicrophone` o entrambi, e dichiara i permessi in `nsgo.yaml` ([permessi](permissions.md)). Sul web può acquisire solo una pagina di un altro sito, non l’HTML, che si carica senza origine.
 - **Cosa può caricare una pagina**: `Subresources` limita script, immagini e richieste, come `&core.WebSubresources{Schemes: []string{"data"}}` per HTML che non hai scritto tu.
 - **Popup**: `OnOpenWindow` riceve le richieste di nuove finestre; apri l'URL tu stesso o ignorala.
 - **Download**: `OnDownload` salva i file nella cartella dati dell'app; senza, i download vengono annullati.

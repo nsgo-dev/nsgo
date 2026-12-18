@@ -22,7 +22,7 @@ tvOS とミニプログラムには Web ビューがありません。そこで�
 
 ### 権限と制限
 
-- **カメラとマイク**：`Media` を `core.WebCamera`、`core.WebMicrophone` またはその両方にし、`nsgo.yaml` で権限を宣言します（[権限](permissions.md)）。
+- **カメラとマイク**：`Media` を `core.WebCamera`、`core.WebMicrophone` またはその両方にし、`nsgo.yaml` で権限を宣言します（[権限](permissions.md)）。Web では別サイトのページだけが取り込めます。HTML はオリジンなしで読み込まれるため取り込めません。
 - **ページが読み込めるもの**：`Subresources` はスクリプト、画像、リクエストを制限します。自分で書いていない HTML には `&core.WebSubresources{Schemes: []string{"data"}}` など。
 - **ポップアップ**：`OnOpenWindow` が新しいウィンドウの要求を受け取ります。URL を自分で開くか無視します。
 - **ダウンロード**：`OnDownload` はアプリのデータフォルダにファイルを保存します。なければダウンロードは取り消されます。

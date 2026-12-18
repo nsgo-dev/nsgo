@@ -123,6 +123,7 @@ macOS에서는 기본적으로 테스트 창이 표시됩니다. `nsgo test -tar
 - `-env KEY=VALUE`는 휴대폰에서도 테스트에 환경 변수를 넘깁니다.
 - `nsgotest.Measure()`는 속도를 재기 위해 실제 시계로 실행하고, `app.Mark`는 측정값에 이름을 붙이고, `nsgotest.ProcessMemory()`는 메모리를 읽습니다.
 - 웹 뷰 안에서는 `page.SendInput(core.WebClick(...))`이 실제 클릭과 키를 보냅니다. `Env.CanSendWebInput`으로 지원 여부를 압니다.
+- 웹에서는 테스트 브라우저에 가짜 마이크와 카메라가 있으며 묻지 않고 허용합니다.
 
 NSGo의 플래그는 디렉터리 앞에 둡니다: `nsgo test -target web ./app`.
 

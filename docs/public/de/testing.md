@@ -123,6 +123,7 @@ Ziele: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_
 - `-env KEY=VALUE` reicht eine Variable an die Tests weiter, auch auf einem Telefon.
 - `nsgotest.Measure()` läuft auf der echten Uhr, um Geschwindigkeit zu messen; `app.Mark` beschriftet Messwerte und `nsgotest.ProcessMemory()` liest den Speicher.
 - In einer Webansicht sendet `page.SendInput(core.WebClick(...))` echte Klicks und Tasten; `Env.CanSendWebInput` sagt, was die Plattform unterstützt.
+- Im Web hat der Testbrowser simulierte Mikrofone und Kameras und erlaubt sie ohne Nachfrage.
 
 Setze die Flags von NSGo vor das Verzeichnis: `nsgo test -target web ./app`.
 

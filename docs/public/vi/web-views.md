@@ -22,7 +22,7 @@ tvOS và mini program không có web view: ở đó `cx.Env().HasWebView()` là 
 
 ### Quyền và giới hạn
 
-- **Camera và micro**: đặt `Media` thành `core.WebCamera`, `core.WebMicrophone` hoặc cả hai, và khai báo quyền trong `nsgo.yaml` ([quyền](permissions.md)).
+- **Camera và micro**: đặt `Media` thành `core.WebCamera`, `core.WebMicrophone` hoặc cả hai, và khai báo quyền trong `nsgo.yaml` ([quyền](permissions.md)). Trên web chỉ trang của trang web khác mới ghi được, không phải HTML, vốn tải mà không có nguồn gốc.
 - **Trang được tải gì**: `Subresources` hạn chế script, ảnh và yêu cầu, như `&core.WebSubresources{Schemes: []string{"data"}}` cho HTML không do bạn viết.
 - **Popup**: `OnOpenWindow` nhận yêu cầu mở cửa sổ mới; tự mở URL hoặc bỏ qua.
 - **Tải xuống**: `OnDownload` lưu tệp vào thư mục dữ liệu của ứng dụng; thiếu nó, việc tải xuống bị hủy.

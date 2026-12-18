@@ -123,6 +123,7 @@ macOS では既定でテストウィンドウが表示されます。`nsgo test 
 - `-env KEY=VALUE` はスマートフォンでもテストに環境変数を渡します。
 - `nsgotest.Measure()` は速度を測るために実際の時計で動かし、`app.Mark` は計測値に名前を付け、`nsgotest.ProcessMemory()` はメモリを読みます。
 - Web ビューの中では `page.SendInput(core.WebClick(...))` が本物のクリックとキーを送ります。`Env.CanSendWebInput` で対応状況がわかります。
+- Web では、テスト用ブラウザーに偽のマイクとカメラがあり、確認なしで許可します。
 
 NSGo のフラグはディレクトリの前に置きます：`nsgo test -target web ./app`。
 

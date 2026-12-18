@@ -123,6 +123,7 @@ Hedefler: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tv
 - `-env KEY=VALUE` testlere bir değişken geçirir, telefonda bile.
 - `nsgotest.Measure()` hız ölçmek için gerçek saatte çalışır; `app.Mark` ölçümleri etiketler ve `nsgotest.ProcessMemory()` belleği okur.
 - Bir web görünümünde `page.SendInput(core.WebClick(...))` gerçek tıklamalar ve tuşlar gönderir; `Env.CanSendWebInput` platformun neyi desteklediğini söyler.
+- Web’de test tarayıcısında sahte mikrofonlar ve kameralar vardır ve sormadan izin verir.
 
 NSGo bayraklarını dizinden önce koyun: `nsgo test -target web ./app`.
 

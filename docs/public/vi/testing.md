@@ -123,6 +123,7 @@ Target: `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos
 - `-env KEY=VALUE` truyền biến cho bài kiểm thử, kể cả trên điện thoại.
 - `nsgotest.Measure()` chạy trên đồng hồ thật, để đo tốc độ; `app.Mark` gắn nhãn số đo và `nsgotest.ProcessMemory()` đọc bộ nhớ.
 - Trong web view, `page.SendInput(core.WebClick(...))` gửi nhấp chuột và phím thật; `Env.CanSendWebInput` cho biết nền tảng hỗ trợ gì.
+- Trên web, trình duyệt kiểm thử có micro và camera giả và cho phép chúng mà không hỏi.
 
 Đặt cờ của NSGo trước thư mục: `nsgo test -target web ./app`.
 

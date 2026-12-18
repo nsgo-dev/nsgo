@@ -124,6 +124,7 @@ macOS 默认显示测试窗口。用 `nsgo test -target macos -offscreen` 可以
 - `-env KEY=VALUE` 向测试传递环境变量，手机上也可以。
 - `nsgotest.Measure()` 使用真实时钟以测量性能；`app.Mark` 标注读数，`nsgotest.ProcessMemory()` 读取内存。
 - 在网页视图中，`page.SendInput(core.WebClick(...))` 发送真实的点击和按键；`Env.CanSendWebInput` 说明平台支持哪些。
+- 在 Web 上，测试浏览器有假的麦克风和摄像头，并且不询问就允许。
 
 NSGo 的参数要放在目录之前：`nsgo test -target web ./app`。
 

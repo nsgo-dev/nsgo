@@ -145,6 +145,11 @@ func TestBrowserLaunchArgs(t *testing.T) {
 		if !slices.Contains(args, "--enable-unsafe-swiftshader") {
 			t.Errorf("%s arguments missing --enable-unsafe-swiftshader: %v", goos, args)
 		}
+		for _, fake := range []string{"--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"} {
+			if !slices.Contains(args, fake) {
+				t.Errorf("%s arguments missing %s: %v", goos, fake, args)
+			}
+		}
 		if got := slices.Contains(args, clone); got != (goos == "darwin") {
 			t.Errorf("%s arguments include %s: %v", goos, clone, got)
 		}

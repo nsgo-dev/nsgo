@@ -28,7 +28,7 @@ Check `cx.Env().HasIsolatedWebDataStore()` and `cx.Env().WebViewCapabilities()` 
 
 ### Permissions and limits
 
-- **Camera and microphone**: set `Media` to `core.WebCamera`, `core.WebMicrophone` or both, and declare the permissions in `nsgo.yaml` ([permissions](permissions.md)).
+- **Camera and microphone**: set `Media` to `core.WebCamera`, `core.WebMicrophone` or both, and declare the permissions in `nsgo.yaml` ([permissions](permissions.md)). On the web only a page of another site can capture, not HTML, which loads without an origin.
 - **What a page may load**: `Subresources` restricts scripts, images and requests, such as `&core.WebSubresources{Schemes: []string{"data"}}` for HTML you did not write. On targets where `WebViewCapabilities().RestrictSubresources` is false, external URL sources (and HTML on HarmonyOS) fail closed with `core.ErrWebRestrictionUnsupported`.
 - **Popups**: `OnOpenWindow` receives new-window requests; open the URL yourself or ignore it.
 - **Downloads**: `OnDownload` saves files into the app's data folder; without it, downloads are cancelled.
