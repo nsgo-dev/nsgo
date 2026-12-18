@@ -1,3 +1,5 @@
+//go:build darwin && !ios && !nsgo_noupdates
+
 package main
 
 import (
