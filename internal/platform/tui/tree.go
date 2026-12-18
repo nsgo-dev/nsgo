@@ -501,6 +501,9 @@ func (t *tree) render(width, height int) *grid {
 	t.width, t.height = g.width, g.height
 	var draw func(*view, driver.Matrix3D, []clip)
 	draw = func(v *view, parent driver.Matrix3D, clips []clip) {
+		if v == nil {
+			return
+		}
 		st := t.styleOf(v)
 		if !visible(v) || st.Hidden || st.Opacity < .03 {
 			return

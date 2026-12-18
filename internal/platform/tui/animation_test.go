@@ -65,3 +65,13 @@ func TestCellAnimatedTextColor(t *testing.T) {
 		t.Fatalf("animated text color: %+v", c)
 	}
 }
+
+// The screen draws, and takes the pointer, before the app's first mount.
+func TestCellEmptyTreeDrawsAndHits(t *testing.T) {
+	tr := newTree(nil)
+	if g := tr.render(10, 4); g.at(0, 0).text != " " {
+		t.Fatal("an empty tree drew")
+	}
+	tr.mouseDown(cellPoint(1, 1), driver.Modifiers{})
+	tr.wheel(cellPoint(1, 1), driver.Point{Y: 16})
+}
