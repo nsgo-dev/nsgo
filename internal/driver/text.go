@@ -327,8 +327,11 @@ func (a TextAttachment) Extent(font FontExtent) (above, below Points) {
 func (t *AttributedText) CutToFit(fits func(*AttributedText) bool) AttributedText {
 	head := t.Ellipsize == EllipsizeHead
 	cut := func(k int) AttributedText {
+		if head {
+			return t.Cut(true, 0, k)
+		}
 		front := (k + 1) / 2
-		return t.Cut(head, front, k-front)
+		return t.Cut(false, front, k-front)
 	}
 	lo, hi := 0, utf8.RuneCountInString(t.Text)-1
 	for lo < hi {

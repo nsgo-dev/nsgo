@@ -84,6 +84,29 @@ func (p *preparedText) Measure(width driver.Points) driver.Size   { return p.lay
 func (p *preparedText) Layout(size driver.Size) driver.TextLayout { return p.layout(size.Width) }
 
 func (p *preparedText) layout(width driver.Points) *textLayout {
+	l, truncated := p.lay(width)
+	if !truncated || p.text.Ellipsize != driver.EllipsizeHead && p.text.Ellipsize != driver.EllipsizeMiddle {
+		return l
+	}
+	// The cell engine cuts a head or middle as other engines without
+	// their own do: the most characters whose cut still fits its line.
+	fits := func(t *driver.AttributedText) bool {
+		cut, truncated := (textEngine{}).Prepare(t).(*preparedText).lay(width)
+		return !truncated && len(cut.lines) == 1
+	}
+	var cut driver.AttributedText
+	if p.text.MaxLines <= 1 {
+		cut = p.text.CutToFit(fits)
+	} else {
+		cut = p.text.CutRest(l.lines[p.text.MaxLines-1].Start, fits)
+	}
+	l, _ = (textEngine{}).Prepare(&cut).(*preparedText).lay(width)
+	return l
+}
+
+// lay lays the text out in cells, ending a tail it cuts with an ellipsis,
+// and reports whether its line limit cut it.
+func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	l := &textLayout{}
 	columns := math.MaxInt
 	if !width.IsAuto() {
@@ -155,7 +178,7 @@ func (p *preparedText) layout(width driver.Points) *textLayout {
 	}
 	if p.text.MaxLines == 0 || row < p.text.MaxLines {
 		finish(len(p.text.Text), driver.UTF16Len(p.text.Text))
-	} else if truncated && p.text.Ellipsize != driver.EllipsizeClip && len(l.glyphs) > 0 {
+	} else if truncated && (p.text.Ellipsize == 0 || p.text.Ellipsize == driver.EllipsizeTail) && len(l.glyphs) > 0 {
 		last := &l.glyphs[len(l.glyphs)-1]
 		line := &l.lines[len(l.lines)-1]
 		caret := &l.CaretLayout[len(l.CaretLayout)-1]
@@ -179,5 +202,5 @@ func (p *preparedText) layout(width driver.Points) *textLayout {
 			l.size.Width = max(l.size.Width, line.Bounds.Size.Width)
 		}
 	}
-	return l
+	return l, truncated
 }

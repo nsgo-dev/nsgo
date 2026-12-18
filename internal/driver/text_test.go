@@ -3,6 +3,7 @@ package driver
 import (
 	"slices"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestDecorationDashes(t *testing.T) {
@@ -142,6 +143,22 @@ func TestKeepAllWordRanges(t *testing.T) {
 	} {
 		if got := words(tc.text); !slices.Equal(got, tc.want) {
 			t.Errorf("KeepAllWordRanges(%q) = %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestCutToFitKeepsWhatFits(t *testing.T) {
+	fits := func(t *AttributedText) bool { return utf8.RuneCountInString(t.Text) <= 6 }
+	for _, tc := range []struct {
+		mode EllipsizeMode
+		want string
+	}{
+		{EllipsizeHead, "…fghij"},
+		{EllipsizeMiddle, "abc…ij"},
+	} {
+		text := AttributedText{Text: "abcdefghij", MaxLines: 1, Ellipsize: tc.mode}
+		if got := text.CutToFit(fits).Text; got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.mode, got, tc.want)
 		}
 	}
 }

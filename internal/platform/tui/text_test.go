@@ -79,3 +79,31 @@ func TestCellTextEllipsisAfterHardBreak(t *testing.T) {
 		t.Fatalf("hard-break ellipsis: %q %+v", text, l.size)
 	}
 }
+
+func TestCellTextHeadAndMiddleEllipsis(t *testing.T) {
+	text := func(l *textLayout) (s string) {
+		for _, g := range l.glyphs {
+			s += g.text
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		mode     driver.EllipsizeMode
+		in       string
+		maxLines int
+		want     string
+	}{
+		{driver.EllipsizeHead, "abcdefghij", 1, "…fghij"},
+		{driver.EllipsizeMiddle, "abcdefghij", 1, "abc…ij"},
+		{driver.EllipsizeTail, "abcdefghij", 1, "abcde…"},
+		{driver.EllipsizeHead, "abcdefghijklmnop", 2, "abcdef…lmnop"},
+		{driver.EllipsizeMiddle, "abcdefghijklmnop", 2, "abcdefghi…op"},
+		{driver.EllipsizeHead, "abc", 1, "abc"},
+	} {
+		w := 6 * cellWidth
+		l := (textEngine{}).Prepare(&driver.AttributedText{Text: tc.in, MaxLines: tc.maxLines, Ellipsize: tc.mode}).Layout(driver.Size{Width: w}).(*textLayout)
+		if got := text(l); got != tc.want || len(l.lines) > tc.maxLines {
+			t.Errorf("%v %q in %d lines = %q (%d lines), want %q", tc.mode, tc.in, tc.maxLines, got, len(l.lines), tc.want)
+		}
+	}
+}
