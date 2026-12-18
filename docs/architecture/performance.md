@@ -50,7 +50,7 @@ A backend calls `RecordWork` around its main-thread work, `Vsync` from its frame
 | --- | --- | --- |
 | macOS, iOS | The display link, at its period | Batches, ticks and input |
 | Windows | Each `DwmFlush`, at DWM's composition rate (`DwmGetCompositionTimingInfo`) | Batches, ticks and drawing a frame, less `Present`, which waits for the display |
-| Linux | A tick callback of the surface's frame clock, at its refresh interval | Batches, ticks, standalone GTK-thread Pango text operations, and each frame from the clock's `layout` signal, or a frame's first `NsgoView` snapshot when it only paints and emits no `layout`, to `after-paint` |
+| Linux | The frame clock's `after-paint`, kept at every refresh by a tick callback | Batches, ticks, standalone GTK-thread Pango text operations, and each frame from the clock's `layout` signal, or a frame's first `NsgoView` snapshot when it only paints and emits no `layout`, to `after-paint` |
 | Android | The primary view's Choreographer callback, while its window is visible | Batch application and animation steps, reported to the Go process |
 | Web | Each `requestAnimationFrame` callback, from its `DOMHighResTimeStamp`, at the lower quartile of the last 16 gaps between them, so a missed refresh does not halve the rate; a frame only the monitor asked for closes its frame and runs none of the tick's work | Batches, animations, transitions, scrolls, input and shaders |
 
@@ -154,6 +154,15 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
   | Animations | 62 | 4.02 ms | 2, 32 | 0.30 ms (7%) | 11 µs (0.3%) |
 
   Fewer `NsgoView`s a frame would save at most that dispatch, under 1.5 ms of a core a second; the rest of the main thread's frame is GTK laying out and rendering in llvmpipe.
+
+  The Linux monitor's main thread a frame on the same machine with `-fps` (2026-12-19, the median of 3 runs), before and after it counted frames that only repaint, which emit no `layout`, and closed each frame at `after-paint` with the paint that shows its batches rather than at the frame clock's tick before them (#4994). It now reads the frames above plus the batches applied before each, and the Hyprland rows above read scrolling, which lays out every frame and reads the same either way:
+
+  | Scenario | Before | After |
+  | --- | --- | --- |
+  | DataTable ticking | 30 fps, 0.83 ms | 31 fps, 7.61 ms |
+  | DataTable scrolling | 62 fps, 9.22 ms | 62 fps, 9.30 ms |
+  | NavStack slides | 60 fps, 5.18 ms | 59 fps, 5.64 ms |
+  | Animations | 61 fps, 3.84 ms | 61 fps, 3.87 ms |
 
   Measure what a user does: a touchpad's scroll (`Input.synthesizeScrollGesture` over CDP on the web, `App.Scroll` on a target, whose gesture moves 20 points a frame), ticking, at the size users run, and read whether the cells keep up as well as what a frame costs. A wheel's notches scroll by the page's own steps (`wheel.go`), as NSH's do, and a touchpad's scroll is the browser's. Run one measurement at a time, interleaved with NSH's, and check that nothing else runs: a single run moves by a fifth, and a headless browser left behind took 70% of a core and moved every reading.
 - A web image view streaming a 960×540 RGBA buffer keeps its canvas and puts each new frame into it. In a release build at 60 Hz on an M4 Pro (macOS 27.2), the animation callback's p50/p95 fell from 10.8/11.9 ms to 1.3/1.4 ms in Chrome 158 and from 9/10 ms to 3/4 ms in Safari 27.2. The app alternated two colors by rewriting the buffer once per callback. Sampling the canvas on 120 consecutive refreshes in each browser found the expected color in every new version. On an AMD Ryzen 9 3900X with Ubuntu 26.04.1, headless Firefox 160 at 60 Hz matched all 120 consecutive versions without a blank frame. Its animation callback p50/p95 fell from 14/17 ms to 2/3 ms (#1099).
