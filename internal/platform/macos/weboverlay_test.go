@@ -510,6 +510,18 @@ window.nsgo.postMessage('ready');
 			done <- result{err: err}
 			return
 		}
+		// The real pointer may rest over the window when it opens and hover the uncovered half; park it on the overlay so step 1 starts with nothing hovered.
+		onMainSync(func() {
+			pt, _, _ := placePointer(75, 100)
+			surf.pick(pt, true, true)
+		})
+		time.Sleep(150 * time.Millisecond)
+		if _, ok := hasPrefix("right:mouseenter:"); ok {
+			if _, err := waitMsg("right:mouseleave:"); err != nil {
+				done <- result{err: fmt.Errorf("parking the pointer on the overlay: %w", err)}
+				return
+			}
+		}
 		popMsgs()
 
 		// 1. Covered by overlay from the start: WKWebView's own tracking area must take no hover events and must not override the overlay's cursor.
