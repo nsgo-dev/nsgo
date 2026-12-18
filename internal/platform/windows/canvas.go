@@ -1043,31 +1043,33 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	layout.call(layoutGetLineMetrics, uintptr(unsafe.Pointer(&line)), 1, uintptr(unsafe.Pointer(&count)))
 	x, y := op.X+op.X1, op.Y+op.Y1-line.baseline
 	at := translation(float64(x), float64(y)).then(c.st.ctm)
-	if op.Kind == driver.DrawFillText {
+	fill := op.Kind == driver.DrawFillText
+	if fill && op.TextRendering != driver.TextRenderingGeometricPrecision {
 		b := c.brush(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)))
 		if b == nil {
 			return
 		}
 		defer b.release()
-		options := uintptr(d2dDrawTextEnableColorFont)
-		if op.TextRendering == driver.TextRenderingGeometricPrecision {
-			// The layout measures naturally already; this leaves its
-			// baseline off the pixel grid, where its outline is.
-			options |= d2dDrawTextNoSnap
-		}
 		c.paint(func(dc *comObject, base matrix) {
 			c.setTransform(dc, at.then(base))
-			dc.callPoint(rtDrawTextLayout, 0, 0, layout.ptr(), b.ptr(), options)
+			dc.callPoint(rtDrawTextLayout, 0, 0, layout.ptr(), b.ptr(), d2dDrawTextEnableColorFont)
 		})
 		return
 	}
+	// Stroked glyphs, and geometric-precision filled ones, are their
+	// outlines: a window's ClearType and DirectWrite's rendering modes put
+	// glyphs on whole or half pixels even with D2D1_DRAW_TEXT_OPTIONS_NO_SNAP.
 	runs := glyphOutlines(c.p.g.factory, layout, line.baseline)
 	defer func() {
 		for _, r := range runs {
 			r.geometry.release()
 		}
 	}()
-	b := c.brush(c.st.stroke, c.st.strokeGrad, translation(-float64(x), -float64(y)))
+	paint, grad := c.st.stroke, c.st.strokeGrad
+	if fill {
+		paint, grad = c.st.fill, c.st.fillGrad
+	}
+	b := c.brush(paint, grad, translation(-float64(x), -float64(y)))
 	if b == nil || len(runs) == 0 {
 		return
 	}
@@ -1076,7 +1078,11 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	c.paint(func(dc *comObject, base matrix) {
 		for _, r := range runs {
 			c.setTransform(dc, translation(float64(r.x), float64(r.y)).then(at).then(base))
-			dc.callF(rtDrawGeometry, 0b100, r.geometry.ptr(), b.ptr(), f32(max(c.st.width, 0)), style.ptr())
+			if fill {
+				dc.call(rtFillGeometry, r.geometry.ptr(), b.ptr(), 0)
+			} else {
+				dc.callF(rtDrawGeometry, 0b100, r.geometry.ptr(), b.ptr(), f32(max(c.st.width, 0)), style.ptr())
+			}
 		}
 	})
 }

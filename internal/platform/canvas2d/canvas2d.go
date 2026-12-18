@@ -415,6 +415,35 @@ func (p *Player) tintedImage(img js.Value, w, h int, tint driver.Color, cs drive
 	return scratch
 }
 
+// textShear is the shear shearText gives the device transform: four
+// times the 1/4096 under which Skia counts a transform axis-aligned and
+// rounds glyphs to whole pixels down, as Chrome does even with
+// textRendering set, while the ends of a run 500 pixels wide move under
+// a quarter pixel off its baseline.
+const textShear = 1.0 / 1024
+
+// shearText shears the context's y by x around the middle of text drawn
+// at x, so that browsers place its glyphs at fractional pixels on both
+// axes: Safari has no textRendering, Chrome's still rounds the baseline,
+// and mini programs' canvases may ignore it, but none snaps glyphs under
+// a transform that turns the baseline.
+func shearText(ctx js.Value, text string, x float64) {
+	scale := 1.0
+	if ctx.Get("getTransform").Type() == js.TypeFunction {
+		m := ctx.Call("getTransform")
+		scale = math.Sqrt(math.Abs(m.Get("a").Float()*m.Get("d").Float() - m.Get("b").Float()*m.Get("c").Float()))
+	}
+	if scale == 0 || math.IsNaN(scale) {
+		return
+	}
+	mid := x
+	if m := ctx.Call("measureText", text); m.Get("actualBoundingBoxRight").Type() == js.TypeNumber {
+		mid += (m.Get("actualBoundingBoxRight").Float() - m.Get("actualBoundingBoxLeft").Float()) / 2
+	}
+	e := textShear / scale
+	ctx.Call("transform", 1, e, 0, 1, 0, -e*mid)
+}
+
 // drawText draws op's text at x, y with ctx's method. A canvas has no
 // font-variant-numeric, so tabular figures are drawn one by one, each
 // centered in the widest figure's advance, which is the width a font's
@@ -429,7 +458,12 @@ func hasTabularNums(f driver.Font) bool {
 func drawText(ctx js.Value, method string, op *driver.DrawOp, x, y float64) {
 	if op.TextRendering == driver.TextRenderingGeometricPrecision {
 		ctx.Set("textRendering", "geometricPrecision")
-		defer ctx.Set("textRendering", "auto")
+		ctx.Call("save")
+		shearText(ctx, op.Text, x)
+		defer func() {
+			ctx.Call("restore")
+			ctx.Set("textRendering", "auto")
+		}()
 	}
 	if !hasTabularNums(op.Font) || !strings.ContainsAny(op.Text, "0123456789") {
 		ctx.Call(method, op.Text, x, y)
