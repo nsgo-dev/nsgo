@@ -86,18 +86,32 @@ func TestLinuxInstallCommandHardenedScriptExecution(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell test")
 	}
+	// The script sees only the package managers each case puts beside the tools it copies with, so a system's own apt-get stays out of it.
+	tools := t.TempDir()
+	for _, name := range []string{"mktemp", "head", "rm", "sha256sum", "shasum"} {
+		if path, err := exec.LookPath(name); err == nil {
+			if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for _, tc := range []struct {
 		name     string
 		filename string
-		mgr      string
+		mgrs     []string
+		args     []string
 	}{
-		{"deb", "staged.deb", "dpkg"},
-		{"arch-gz", "staged.pkg.tar.gz", "pacman"},
+		// apt-get installs the dependencies a new release adds, which dpkg leaves unresolved, half-configuring the package.
+		{"deb with apt", "staged.deb", []string{"apt-get", "dpkg"}, []string{"apt-get", "install", "--yes", "--no-remove", "-o", "DPkg::Lock::Timeout=120"}},
+		{"deb with dpkg alone", "staged.deb", []string{"dpkg"}, []string{"dpkg", "--install"}},
+		{"arch-gz", "staged.pkg.tar.gz", []string{"pacman"}, []string{"pacman", "--upgrade", "--noconfirm"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
 			logFile := filepath.Join(t.TempDir(), "mgr.log")
-			writeFakeScript(t, bin, tc.mgr, `printf '%s\n' "$@" >> '`+logFile+`'`)
+			for _, mgr := range tc.mgrs {
+				writeFakeScript(t, bin, mgr, `printf '%s\n' "`+mgr+`" "$@" >> '`+logFile+`'`)
+			}
 
 			stageDir := t.TempDir()
 			pkgPath := filepath.Join(stageDir, tc.filename)
@@ -112,7 +126,7 @@ func TestLinuxInstallCommandHardenedScriptExecution(t *testing.T) {
 			runElevated := func() error {
 				// Execute the /bin/sh command that pkexec would run after elevation.
 				cmd := exec.Command(args[1], args[2:]...)
-				cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+				cmd.Env = append(os.Environ(), "PATH="+bin+":"+tools)
 				return cmd.Run()
 			}
 
@@ -126,6 +140,9 @@ func TestLinuxInstallCommandHardenedScriptExecution(t *testing.T) {
 			}
 			lines := strings.Split(strings.TrimSpace(string(logged)), "\n")
 			installedArg := lines[len(lines)-1]
+			if got := lines[:len(lines)-1]; !slices.Equal(got, tc.args) {
+				t.Fatalf("installed with %q, want %q", got, tc.args)
+			}
 			if installedArg == pkgPath || !strings.HasPrefix(installedArg, "/tmp/nsgo-updater-") {
 				t.Fatalf("package manager received %q, want isolated root-staged copy", installedArg)
 			}

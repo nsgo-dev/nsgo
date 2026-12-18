@@ -214,16 +214,17 @@ func TestResolveLinuxAsksThePolicy(t *testing.T) {
 		store   string
 		offers  string
 	}{
-		{"marked deb, default", map[string]string{"dpkg-query": dpkgMarkedScript}, defaultPolicy, driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".deb"},
+		{"marked deb, default", map[string]string{"dpkg-query": dpkgMarkedScript, "pkexec": ""}, defaultPolicy, driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".deb"},
 		{"repackaged deb, default", map[string]string{"dpkg-query": dpkgPlainScript}, defaultPolicy, driver.UpdateActionNone, driver.UpdateManagedStore, "dpkg", ""},
 		{"rpm, default", map[string]string{"rpm": "echo hello"}, defaultPolicy, driver.UpdateActionNone, driver.UpdateManagedStore, "rpm", ""},
 		{"unowned, default", nil, defaultPolicy, driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
 		{"unknown, default", map[string]string{"dpkg-query": "exit 2"}, defaultPolicy, driver.UpdateActionNone, driver.UpdateManagedChannel, "", ""},
-		{"repackaged deb, the app installs packages", map[string]string{"dpkg-query": dpkgPlainScript}, choose(driver.UpdateActionPackage), driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".deb"},
-		{"AUR rebuild, the app installs packages", map[string]string{"pacman": pacmanOwnsScript + "\n" + pacmanInfoScript}, choose(driver.UpdateActionPackage), driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".pkg.tar.zst"},
+		{"marked deb without pkexec", map[string]string{"dpkg-query": dpkgMarkedScript}, defaultPolicy, driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
+		{"repackaged deb, the app installs packages", map[string]string{"dpkg-query": dpkgPlainScript, "pkexec": ""}, choose(driver.UpdateActionPackage), driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".deb"},
+		{"AUR rebuild, the app installs packages", map[string]string{"pacman": pacmanOwnsScript + "\n" + pacmanInfoScript, "pkexec": ""}, choose(driver.UpdateActionPackage), driver.UpdateActionPackage, driver.UpdateManagedSelf, "", ".pkg.tar.zst"},
 		{"marked deb, the app offers its page", map[string]string{"dpkg-query": dpkgMarkedScript}, choose(driver.UpdateActionPage), driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
 		{"marked deb, the app leaves it to dpkg", map[string]string{"dpkg-query": dpkgMarkedScript}, choose(driver.UpdateActionNone), driver.UpdateActionNone, driver.UpdateManagedStore, "dpkg", ""},
-		{"rpm cannot take a package", map[string]string{"rpm": "echo hello"}, choose(driver.UpdateActionPackage), driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
+		{"rpm cannot take a package", map[string]string{"rpm": "echo hello", "pkexec": ""}, choose(driver.UpdateActionPackage), driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
 		{"a binary cannot be replaced", nil, choose(driver.UpdateActionReplace), driver.UpdateActionPage, driver.UpdateManagedPage, "", ""},
 		{"unowned, the app declines", nil, choose(driver.UpdateActionNone), driver.UpdateActionNone, driver.UpdateManagedChannel, "", ""},
 	} {

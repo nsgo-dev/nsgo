@@ -66,6 +66,14 @@ func TestResolveUpdatesFindsWhereTheCopyCameFrom(t *testing.T) {
 	}
 }
 
+// useElevation has elevationReady answer err.
+func useElevation(t *testing.T, err error) {
+	t.Helper()
+	old := elevationReady
+	elevationReady = func() error { return err }
+	t.Cleanup(func() { elevationReady = old })
+}
+
 // useConfig has the backend update as an app whose policy chose action for origin.
 func useConfig(t *testing.T, version string, origin driver.UpdateOrigin, action driver.UpdateAction) {
 	t.Helper()
@@ -433,6 +441,7 @@ func TestInstallUpdateRunsHardenedPkexecFailsClosedOnSwapAndReplacesAppImage(t *
 	// Fake pkexec executes the elevated command directly so the real hardening script runs.
 	fakeCommand(t, bin, "pkexec", `exec "$@"`)
 	fakeCommand(t, bin, "dpkg", `echo "dpkg $@" >> '`+mgrLog+`'`)
+	fakeCommand(t, bin, "apt-get", `echo "apt-get $@" >> '`+mgrLog+`'`)
 	fakeCommand(t, bin, "pacman", `
 if [ "$1" = --query ] && [ "$2" = --owns ]; then
   printf '%s is owned by hello 1.1.0-1\n' "$3"
@@ -444,6 +453,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("APPIMAGE", "")
 	t.Setenv("APPDIR", "")
+	useElevation(t, nil)
 
 	install := func(path string) error {
 		errs := make(chan error, 1)
@@ -478,7 +488,7 @@ echo "pacman $@" >> '`+mgrLog+`'
 	}
 
 	gotLog, _ := os.ReadFile(mgrLog)
-	if !strings.Contains(string(gotLog), "dpkg --install /tmp/nsgo-updater-") ||
+	if !strings.Contains(string(gotLog), "apt-get install --yes --no-remove -o DPkg::Lock::Timeout=120 /tmp/nsgo-updater-") ||
 		!strings.Contains(string(gotLog), "pacman --upgrade --noconfirm /tmp/nsgo-updater-") {
 		t.Fatalf("expected isolated root-staged installs, got:\n%s", gotLog)
 	}

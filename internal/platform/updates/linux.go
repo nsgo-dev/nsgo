@@ -59,9 +59,12 @@ func LinuxPackageFormat(nameOrURL string) LinuxPackageKind {
 // LinuxInstallCommand returns the privileged package-manager command for a
 // verified Debian or Arch package staged at pkgPath. The elevated command
 // copies at most expectedSize+1 bytes into a root-owned 0700 directory,
-// verifies its SHA-256 digest against expectedSHA256, and only then invokes
-// dpkg or pacman on the root-owned copy so a file swap during polkit
-// authentication fails closed.
+// verifies its SHA-256 digest against expectedSHA256, and only then installs
+// the root-owned copy, so a file swap during polkit authentication fails
+// closed: a Debian package through apt-get where the system has it, which
+// installs the dependencies a new release adds from the system's
+// repositories or refuses before dpkg unpacks anything, else dpkg; an Arch
+// package through pacman, which resolves them itself.
 func LinuxInstallCommand(pkgPath, expectedSHA256 string, expectedSize int64) ([]string, error) {
 	if pkgPath == "" || !filepath.IsAbs(pkgPath) || strings.ContainsRune(pkgPath, 0) {
 		return nil, fmt.Errorf("updater: invalid Linux package path %q", pkgPath)
@@ -77,7 +80,11 @@ func LinuxInstallCommand(pkgPath, expectedSHA256 string, expectedSize int64) ([]
 	switch LinuxPackageFormat(pkgPath) {
 	case LinuxPackageDeb:
 		ext = ".deb"
-		installCmd = `dpkg --install "$pkg"`
+		installCmd = `if command -v apt-get >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-remove -o DPkg::Lock::Timeout=120 "$pkg"
+else
+  dpkg --install "$pkg"
+fi`
 	case LinuxPackageArch:
 		if strings.HasSuffix(filepath.Base(pkgPath), ".pkg.tar.zst") {
 			ext = ".pkg.tar.zst"

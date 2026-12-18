@@ -19,7 +19,7 @@ import (
 // linuxProbeTimeout bounds all the package manager queries ResolveLinux makes as the app starts; one that runs out reports the copy as unknown.
 const linuxProbeTimeout = 2 * time.Second
 
-// ResolveLinux finds out, once as the app starts and before the first view, where the running copy came from and how it updates: exe is its executable, appImage the AppImage it runs from, if any, and sandbox the Flatpak or Snap it runs in. A build that checks for updates asks the package managers too, then decide, the app's update policy, whose action it keeps in c.Action, taking the release's page for one the copy cannot take (driver.UpdateOrigin.Can), and turns into c's Store, PageOnly or Declined. Any other build reports only what the path tells, and names its sandbox or store as Store.
+// ResolveLinux finds out, once as the app starts and before the first view, where the running copy came from and how it updates: exe is its executable, appImage the AppImage it runs from, if any, and sandbox the Flatpak or Snap it runs in. A build that checks for updates asks the package managers too, then decide, the app's update policy, whose action it keeps in c.Action, taking the release's page for one the copy cannot take (driver.UpdateOrigin.Can) or a package where pkexec, which installs it, is not on PATH, and turns into c's Store, PageOnly or Declined. Any other build reports only what the path tells, and names its sandbox or store as Store.
 func ResolveLinux(c Config, exe, appImage, sandbox string, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
 	in, known := linuxOriginOf(exe, appImage, sandbox)
 	if !c.Checks(false) {
@@ -34,7 +34,16 @@ func ResolveLinux(c Config, exe, appImage, sandbox string, decide func(driver.Up
 		in = ProbeLinuxOrigin(ctx, exe)
 		cancel()
 	}
-	return c.Decide(in, decide)
+	return c.Decide(in, func(in driver.UpdateOrigin) driver.UpdateAction {
+		a := decide(in)
+		if a == driver.UpdateActionPackage && in.Kind == driver.UpdateOriginPackage {
+			// dpkg and pacman install through pkexec, so a system without it offers the page instead.
+			if _, err := exec.LookPath("pkexec"); err != nil {
+				return driver.UpdateActionPage
+			}
+		}
+		return a
+	})
 }
 
 // linuxManager is a package manager ProbeLinuxOrigin asks: owner reports the package owning a file, or owned false where none does, and marked whether that package carries the direct-release marker, nil for a manager NSGo builds no packages for.

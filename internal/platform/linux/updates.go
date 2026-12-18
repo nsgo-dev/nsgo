@@ -33,7 +33,8 @@ func (w *window) installPackage(id uint32, path string) {
 // AppImage while re-verifying SHA-256. Unverified paths, and packages the
 // update policy did not choose for this copy (updates.LinuxOffers), fail
 // closed, so pkexec never runs for a copy the policy left to its package
-// manager.
+// manager, and a session where pkexec could not ask for administrator
+// rights (elevationReady) fails before pkexec runs, saying why.
 func installUpdate(path string, done func(error)) {
 	c := updateConfig
 	go func() {
@@ -54,6 +55,10 @@ func installUpdate(path string, done func(error)) {
 		}
 		args, err := updates.LinuxInstallCommand(path, verified.SHA256, verified.Size)
 		if err != nil {
+			done(err)
+			return
+		}
+		if err := elevationReady(); err != nil {
 			done(err)
 			return
 		}
@@ -108,7 +113,7 @@ func configureUpdates(c updates.Config) updates.Config {
 	return c
 }
 
-// checkForUpdates reads the release manifest off the main thread and selects the package the update policy chose for this installation, or falls back to the release's page.
+// checkForUpdates reads the release manifest off the main thread and selects the package the update policy chose for this installation, or falls back to the release's page, as it does for a package pkexec could not get administrator rights to install (elevationReady).
 func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	c := updateConfig
 	if c.ManifestKey != "" && !c.PageOnly {
@@ -116,6 +121,15 @@ func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 		updatedownload.Enable()
 	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {
+		c := elevatedConfig(c)
 		return updatefeed.Find(ctx, c, r, updatefeed.Linux(c))
 	}, w.engine.Dispatch)
+}
+
+// elevatedConfig is c offering the release's page instead of a package pkexec could not get administrator rights to install (elevationReady), as for a check, since an agent the session lacked as the app started may run since.
+func elevatedConfig(c updates.Config) updates.Config {
+	if c.Action == driver.UpdateActionPackage && !c.PageOnly && elevationReady() != nil {
+		c.PageOnly = true
+	}
+	return c
 }
