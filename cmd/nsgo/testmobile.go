@@ -224,22 +224,38 @@ func (s simulatorTest) run(ctx context.Context, args, env []string, out io.Write
 	launchTimer := time.AfterFunc(launchTimeout, func() { cancel(errSimulatorLaunchTimeout) })
 	defer launchTimer.Stop()
 	var testTimer *time.Timer
-	cmd := exec.CommandContext(runCtx, "xcrun", append([]string{"simctl", "launch", "--console-pty",
-		"--terminate-running-process", s.udid, s.id}, args...)...)
+	// The app writes its output to a file rather than through simctl's console, whose bridge can stop forwarding as the app exits, before it has passed on what is still in the pty: a passing run then loses its output and exit mark (#4959).
+	dir, err := simulatorRunDir()
+	if err != nil {
+		return -1, err
+	}
+	defer os.RemoveAll(dir)
+	output := filepath.Join(dir, "output")
+	if err := os.WriteFile(output, nil, 0o644); err != nil {
+		return -1, err
+	}
+	cmd := exec.CommandContext(runCtx, "xcrun", append([]string{"simctl", "launch", "--terminate-running-process",
+		"--stdout=" + output, "--stderr=" + output, s.udid, s.id}, args...)...)
 	cmd.Env = os.Environ()
 	for _, kv := range env {
 		cmd.Env = append(cmd.Env, "SIMCTL_CHILD_"+kv)
 	}
 	cmd.Env = append(cmd.Env, "SIMCTL_CHILD_NSGO_TEST_RUN="+token)
-	logs, err := cmd.StdoutPipe()
-	if err != nil {
-		return -1, err
+	launched, launchErr := cmd.CombinedOutput()
+	pid := 0
+	if launchErr == nil {
+		pid = launchedPID(launched, s.id)
+		if pid == 0 {
+			launchErr = fmt.Errorf("simctl printed no process ID: %q", strings.TrimSpace(string(launched)))
+		}
 	}
+	follow, stopFollowing := context.WithCancel(runCtx)
+	defer stopFollowing()
+	logs := followOutput(follow, output, func() bool {
+		// simctl returns once the app has launched; without its process ID, or when the launch failed, the file holds all the app wrote.
+		return pid > 0 && processAlive(pid)
+	})
 	defer logs.Close()
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		return -1, err
-	}
 	var captured bytes.Buffer
 	ended := false
 	code, readErr := readMarkedRun(io.TeeReader(logs, &captured), token, out, func() error {
@@ -251,18 +267,15 @@ func (s simulatorTest) run(ctx context.Context, args, env []string, out io.Write
 			testTimer = time.AfterFunc(s.timeout, func() { cancel(errSimulatorTestTimeout) })
 		}
 	})
+	stopFollowing()
 	launchTimer.Stop()
 	if testTimer != nil {
 		testTimer.Stop()
 	}
-	if !ended {
-		// The host's result is final. CoreSimulator can keep its console bridge alive afterwards; it must not consume the test's deadline.
-		cmd.Process.Kill()
-	}
-	waitErr := cmd.Wait()
 	started := bytes.Contains(captured.Bytes(), []byte("nsgo-test-start "+token))
 	if readErr != nil && !started {
 		// readMarkedRun passes on only the run's own output; before the host started, the launcher's diagnostics are all there is.
+		out.Write(launched)
 		out.Write(captured.Bytes())
 	}
 	if ended && runCtx.Err() != nil {
@@ -275,9 +288,13 @@ func (s simulatorTest) run(ctx context.Context, args, env []string, out io.Write
 		}
 		return -1, testContextError(ctx, s.timeout)
 	}
+	// A fast app may report its result before simctl reports a failure.
+	if readErr == nil {
+		return code, nil
+	}
 	if ended && !started {
-		if waitErr != nil {
-			return -1, fmt.Errorf("launch simulator app: %w", waitErr)
+		if launchErr != nil {
+			return -1, fmt.Errorf("launch simulator app: %w", launchErr)
 		}
 		return -1, errors.New("the simulator app ended before the test host started: TestMain must call nsgotest.Main")
 	}
@@ -285,8 +302,72 @@ func (s simulatorTest) run(ctx context.Context, args, env []string, out io.Write
 		// The host started and ended with no exit mark: the app was killed or crashed, which the simulator's own log explains.
 		s.explainEnd(ctx, out)
 	}
-	// A fast app may report its result before simctl fails to attach, and a crashed one leaves no exit mark whatever simctl's status.
 	return code, readErr
+}
+
+// simulatorRunDir makes a directory for a simulator app's output. The simulator's processes are the Mac's and open its files, but it maps /tmp and /var, where os.TempDir lies, into the device's own data, so the directory is in the user's cache instead.
+func simulatorRunDir() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	parent := filepath.Join(cache, "nsgo", "simulator-runs")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(parent, "run-")
+}
+
+// launchedPID reads the process ID simctl launch prints for the app it launched, as "<id>: <pid>", or 0.
+func launchedPID(out []byte, id string) int {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), id+": "); ok {
+			if pid, err := strconv.Atoi(rest); err == nil && pid > 0 {
+				return pid
+			}
+		}
+	}
+	return 0
+}
+
+// followOutput streams the file at path as it grows, as tail -f does, until ctx ends or alive reports the writer gone and the file holds nothing more.
+func followOutput(ctx context.Context, path string, alive func() bool) io.ReadCloser {
+	r, w := io.Pipe()
+	go func() {
+		f, err := os.Open(path)
+		if err != nil {
+			w.CloseWithError(err)
+			return
+		}
+		defer f.Close()
+		buf := make([]byte, 64<<10)
+		for {
+			// Check before reading, so that what the writer wrote before it ended is read before the stream ends.
+			gone := !alive()
+			n, err := f.Read(buf)
+			if n > 0 {
+				if _, err := w.Write(buf[:n]); err != nil {
+					return
+				}
+				continue
+			}
+			if err != nil && err != io.EOF {
+				w.CloseWithError(err)
+				return
+			}
+			if gone {
+				w.Close()
+				return
+			}
+			select {
+			case <-ctx.Done():
+				w.Close()
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}()
+	return r
 }
 
 // explainEnd writes what the simulator's log says about the app ending: RunningBoard, FrontBoard and the crash reporter log who ended an app and why, such as a watchdog, a suspension or a crash, which the app's own output never shows.

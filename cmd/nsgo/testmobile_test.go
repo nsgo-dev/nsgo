@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,50 +129,77 @@ func TestReadAndroidTimeoutResultReportsDumpedErrorMark(t *testing.T) {
 	}
 }
 
-// Exercise the launcher process itself: simctl can fail after a fast app has already reported its result, or exit either way after the app has crashed.
+// simulatorXcrun fakes xcrun for simulatorTest.run: simctl launch starts app, a shell script, in the background with its output in the file simctl's --stdout names, prints its process ID as simctl does, then runs launcher; simctl terminate stops the app.
+func simulatorXcrun(t *testing.T, app, launcher string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "app.sh")
+	if err := os.WriteFile(script, []byte(app), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(dir, "pid")
+	checkXcrun(t, `case "$2" in
+terminate) [ -f '`+pidFile+`' ] && kill "$(cat '`+pidFile+`')" 2>/dev/null; exit 0;;
+launch) ;;
+*) exit 0;;
+esac
+for arg; do case "$arg" in --stdout=*) out="${arg#--stdout=}";; esac; done
+[ -n "$out" ] || { echo 'the console drops the output of an app that exits at once' >&2; exit 0; }
+/bin/sh '`+script+`' >> "$out" 2>&1 &
+echo $! > '`+pidFile+`'
+echo "dev.nsgo.test: $!"
+`+launcher)
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				if p, err := os.FindProcess(pid); err == nil {
+					p.Kill()
+				}
+			}
+		}
+	})
+}
+
+// Exercise the launcher process itself: an app's output and exit mark come from the file simctl connects its output to, never the console, which can drop a fast app's output (#4959); a crashed app leaves no exit mark whatever simctl's status.
 func TestSimulatorTestReadsTheAppsExitCode(t *testing.T) {
+	const pass = `printf 'nsgo-test-start %s\n--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$NSGO_TEST_RUN" "$NSGO_TEST_RUN"
+`
 	for _, tc := range []struct {
-		name, body, output string
-		wantCode           int
-		wantError          string
+		name, app, launcher, output string
+		wantCode                    int
+		wantError                   string
 	}{
-		{name: "fast app before launch failure", body: `printf 'nsgo-test-start %s\n--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$SIMCTL_CHILD_NSGO_TEST_RUN" "$SIMCTL_CHILD_NSGO_TEST_RUN"
-echo 'The process did launch, but has since exited or crashed' >&2
-exit 3
-`, output: "--- PASS: TestFast", wantCode: 0},
-		{name: "failed app with successful launcher", body: `printf 'nsgo-test-start %s\n--- FAIL: TestFast (0.00s)\nnsgo-test-exit %s 7\n' "$SIMCTL_CHILD_NSGO_TEST_RUN" "$SIMCTL_CHILD_NSGO_TEST_RUN"
+		{name: "fast app", app: pass, output: "--- PASS: TestFast", wantCode: 0},
+		{name: "fast app before launch failure", app: pass, launcher: "sleep 1\necho 'The process did launch, but has since exited or crashed' >&2\nexit 3\n", output: "--- PASS: TestFast", wantCode: 0},
+		{name: "failed app", app: `printf 'nsgo-test-start %s\n--- FAIL: TestFast (0.00s)\nnsgo-test-exit %s 7\n' "$NSGO_TEST_RUN" "$NSGO_TEST_RUN"
 `, output: "--- FAIL: TestFast", wantCode: 7},
-		{name: "crashed app with successful launcher", body: `printf 'nsgo-test-start %s\n=== RUN   TestCrash\n' "$SIMCTL_CHILD_NSGO_TEST_RUN"
-echo 'panic: simulator crash fixture' >&2
-`, output: "panic: simulator crash fixture", wantCode: -1, wantError: "without its exit code"},
-		{name: "crashed app with failing launcher", body: `printf 'nsgo-test-start %s\n=== RUN   TestCrash\n' "$SIMCTL_CHILD_NSGO_TEST_RUN"
+		{name: "crashed app", app: `printf 'nsgo-test-start %s\n=== RUN   TestCrash\n' "$NSGO_TEST_RUN"
 echo 'panic: simulator crash fixture' >&2
 exit 2
 `, output: "panic: simulator crash fixture", wantCode: -1, wantError: "without its exit code"},
-		{name: "launch failure", body: "echo 'Simulator device failed to launch' >&2\nexit 4\n", output: "failed to launch", wantCode: -1, wantError: "launch simulator app"},
-		{name: "host never started", body: "echo 'ok without a host'\n", output: "ok without a host", wantCode: -1, wantError: "nsgotest.Main"},
-		{name: "completed app with lingering launcher", body: `printf 'nsgo-test-start %s\n--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$SIMCTL_CHILD_NSGO_TEST_RUN" "$SIMCTL_CHILD_NSGO_TEST_RUN"
-exec sleep 30
-`, output: "--- PASS: TestFast", wantCode: 0},
-		{name: "runtime error with lingering launcher", body: `printf 'nsgo-test-error %s runtime fixture failure\n' "$SIMCTL_CHILD_NSGO_TEST_RUN"
+		{name: "launch failure", app: "exit 0\n", launcher: "echo 'Simulator device failed to launch' >&2\nexit 4\n", output: "failed to launch", wantCode: -1, wantError: "launch simulator app"},
+		{name: "host never started", app: "echo 'ok without a host'\n", output: "ok without a host", wantCode: -1, wantError: "nsgotest.Main"},
+		{name: "completed app that lingers", app: pass + "exec sleep 30\n", output: "--- PASS: TestFast", wantCode: 0},
+		{name: "runtime error in an app that lingers", app: `printf 'nsgo-test-error %s runtime fixture failure\n' "$NSGO_TEST_RUN"
 exec sleep 30
 `, wantCode: -1, wantError: "runtime fixture failure"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkXcrun(t, "case \"$2\" in terminate) exit 0;; esac\n"+tc.body)
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			// The fake app reads the variables simctl passes on without their prefix.
+			simulatorXcrun(t, "NSGO_TEST_RUN=$SIMCTL_CHILD_NSGO_TEST_RUN\n"+tc.app, tc.launcher)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			var output strings.Builder
-			code, err := (simulatorTest{udid: "simulator", id: "dev.nsgo.test", timeout: 2 * time.Second}).run(ctx, []string{"-test.run=^TestFast$"}, nil, &output)
+			code, err := (simulatorTest{udid: "simulator", id: "dev.nsgo.test", timeout: 5 * time.Second}).run(ctx, []string{"-test.run=^TestFast$"}, nil, &output)
 			if code != tc.wantCode || tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
 				t.Fatalf("code=%d err=%v, want code=%d error=%q; output:\n%s", code, err, tc.wantCode, tc.wantError, output.String())
 			}
 			if !strings.Contains(output.String(), tc.output) {
 				t.Fatalf("output lost %q: %s", tc.output, output.String())
 			}
-			// A lingering launcher must end with the marked result, not hold the run until the test's deadline.
+			// A lingering app must end with the marked result, not hold the run until the test's deadline.
 			if ctx.Err() != nil {
-				t.Fatal("the run waited for the launcher until its deadline")
+				t.Fatal("the run waited for the app until its deadline")
 			}
 		})
 	}
@@ -215,9 +243,9 @@ exit 2
 
 // The launch and the test have deadlines of their own (#647): the launch's ends at the host's start mark, and -timeout counts from there, so a slow launch does not fail a fast test and a long test is not cut off by the launch's limit.
 func TestSimulatorTestDeadlines(t *testing.T) {
-	const marks = `printf 'nsgo-test-start %s\n' "$SIMCTL_CHILD_NSGO_TEST_RUN"
+	const marks = `printf 'nsgo-test-start %s\n' "$NSGO_TEST_RUN"
 `
-	const pass = `printf -- '--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$SIMCTL_CHILD_NSGO_TEST_RUN"
+	const pass = `printf -- '--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$NSGO_TEST_RUN"
 `
 	for _, tc := range []struct {
 		name, body              string
@@ -238,7 +266,7 @@ func TestSimulatorTestDeadlines(t *testing.T) {
 			timeout: 10 * time.Second, launchTimeout: time.Second, wantCode: -1, wantError: "launch simulator app: the test host did not start within 1s", wantNotError: "took over", output: "waiting for SpringBoard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkXcrun(t, "case \"$2\" in terminate) exit 0;; esac\n"+tc.body)
+			simulatorXcrun(t, "NSGO_TEST_RUN=$SIMCTL_CHILD_NSGO_TEST_RUN\n"+tc.body, "")
 			// Only a guard against a hung run: the runner owns the deadlines, as runTargetTests leaves them to it.
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()

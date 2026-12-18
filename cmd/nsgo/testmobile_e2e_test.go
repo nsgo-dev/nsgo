@@ -63,6 +63,37 @@ func TestSimulatorProcessResults(t *testing.T) {
 	}
 }
 
+// A test that ends at once must keep its output and exit code on every launch: simctl's console could stop forwarding as the app exited, losing both from a passing run (#4959).
+func TestSimulatorFastRunsKeepTheirResults(t *testing.T) {
+	if runtime.GOOS != "darwin" || os.Getenv("NSGO_SIMULATOR_E2E") != "1" {
+		t.Skip("set NSGO_SIMULATOR_E2E=1 to run tests in an iPhone simulator")
+	}
+	p, err := loadForTest(filepath.Join("..", "..", "testdata", "simulator"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const runs = 20
+	report := filepath.Join(t.TempDir(), "junit.xml")
+	output := captureStderr(t, func() {
+		err = runTests(t.Context(), p, testOptions{target: "ios_simulator", device: os.Getenv("NSGO_SIMULATOR_DEVICE"),
+			run: "^TestFast$", timeout: 30 * time.Second, junit: report, args: []string{fmt.Sprintf("-count=%d", runs)}})
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	data, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suites junitSuites
+	if err := xml.Unmarshal(data, &suites); err != nil {
+		t.Fatal(err)
+	}
+	if suites.Tests != runs || suites.Failures != 0 {
+		t.Fatalf("test results: %s\n%s", data, output)
+	}
+}
+
 // TestIOSSimulatorDevEndToEnd launches both versions of a signed simulator
 // app and checks that a Go-only rebuild leaves the installed bundle in place.
 func TestIOSSimulatorDevEndToEnd(t *testing.T) {
