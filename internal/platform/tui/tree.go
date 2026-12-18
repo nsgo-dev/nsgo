@@ -90,6 +90,7 @@ type view struct {
 	overflow           driver.Bounds
 	transformed        bool
 	sticky             []driver.StickyCell
+	presented          bool
 }
 
 type tree struct {
@@ -106,6 +107,7 @@ type tree struct {
 	system                  systemClipboard
 	clipboardWaits          []func()
 	clipboardRound          int
+	covers                  []cover
 }
 
 func newTree(send func(driver.Event)) *tree {
@@ -127,6 +129,8 @@ func detach(v *view) {
 func (t *tree) apply(b *driver.MountBatch) {
 	t.root = b.Root
 	var detached driver.DetachBatch[view]
+	var presented []*view
+	var dismissed []cover
 	compact := func(p *view) {
 		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
 	}
@@ -245,6 +249,11 @@ func (t *tree) apply(b *driver.MountBatch) {
 					}
 					v.parent.children = slices.Insert(v.parent.children, at, v)
 				}
+				if v.kind == driver.KindModal && !v.presented {
+					v.presented = true
+					t.covers = append(t.covers, cover{modal: v, focus: t.focus})
+					presented = append(presented, v)
+				}
 			case driver.ItemRemove:
 				detached.Detach(&v.parent)
 			case driver.ItemDelete:
@@ -256,6 +265,10 @@ func (t *tree) apply(b *driver.MountBatch) {
 				}
 				if t.hovered == v {
 					t.hovered = nil
+				}
+				if i := slices.IndexFunc(t.covers, func(c cover) bool { return c.modal == v }); i >= 0 {
+					dismissed = append(dismissed, t.covers[i])
+					t.covers = slices.Delete(t.covers, i, i+1)
 				}
 				detached.Detach(&v.parent)
 				if v.text != nil && v.text.Layout != nil {
@@ -328,6 +341,14 @@ func (t *tree) apply(b *driver.MountBatch) {
 	if t.focus != nil && !enabled(t.focus) {
 		t.setFocus(nil)
 	}
+	for _, c := range dismissed {
+		t.dismiss(c)
+	}
+	for _, m := range presented {
+		if t.views[m.id] == m {
+			t.present(m)
+		}
+	}
 }
 
 func (t *tree) close() {
@@ -374,6 +395,11 @@ func (t *tree) setFocus(v *view) {
 }
 
 func (t *tree) hit(p driver.Point, match func(*view) bool) *view {
+	// Nothing behind the newest modal takes the pointer.
+	if top := t.topModal(); top != nil {
+		inner := match
+		match = func(v *view) bool { return within(v, top) && inner(v) }
+	}
 	var visit func(*view, driver.Point) *view
 	visit = func(v *view, p driver.Point) *view {
 		if !visible(v) {
