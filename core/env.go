@@ -941,7 +941,7 @@ func (e *Env) CanScheduleNotifications() bool {
 	return e.scheduled.Get()
 }
 
-// CanNotificationActions reports whether a Notification's Actions show as its buttons: on macOS, iOS and watchOS in an app bundle, Android, Windows, and Linux where the notification server lists "actions" in its capabilities. Elsewhere (tvOS, the web and mini programs) a notification shows without them.
+// CanNotificationActions reports whether a Notification's Actions show as its buttons: on macOS, iOS and watchOS in an app bundle, Android, Windows, Linux where the notification server lists "actions" in its capabilities, and browsers whose service workers' notifications take actions, as Chromium's do, in an app that is the whole page. Elsewhere (tvOS, other browsers and mini programs) a notification shows without them.
 func (e *Env) CanNotificationActions() bool {
 	e.resolve(driver.EnvLazyNotifications)
 	return e.notificationActions.Get()
