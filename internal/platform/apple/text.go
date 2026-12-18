@@ -66,6 +66,8 @@ var (
 	ctRunGetStringRange           func(run uintptr) cfRange
 	ctRunGetStringIndices         func(run uintptr, r cfRange, buffer *int)
 	ctRunGetPositions             func(run uintptr, r cfRange, buffer *CGPoint)
+	ctRunGetGlyphs                func(run uintptr, r cfRange, buffer *uint16)
+	ctFontCreatePathForGlyph      func(font uintptr, glyph uint16, m *affine) uintptr
 	ctRunGetAdvances              func(run uintptr, r cfRange, buffer *CGSize)
 	ctRunGetStatus                func(run uintptr) uint32
 	ctRunGetAttributes            func(run uintptr) uintptr
@@ -158,6 +160,8 @@ func loadText(cf, cg uintptr) {
 	reg(&ctRunGetStringRange, ct, "CTRunGetStringRange")
 	reg(&ctRunGetStringIndices, ct, "CTRunGetStringIndices")
 	reg(&ctRunGetPositions, ct, "CTRunGetPositions")
+	reg(&ctRunGetGlyphs, ct, "CTRunGetGlyphs")
+	reg(&ctFontCreatePathForGlyph, ct, "CTFontCreatePathForGlyph")
 	reg(&ctRunGetAdvances, ct, "CTRunGetAdvances")
 	reg(&ctRunGetStatus, ct, "CTRunGetStatus")
 	registerSyscall(&ctRunGetAttributes, ct, "CTRunGetAttributes")
@@ -205,6 +209,10 @@ func loadText(cf, cg uintptr) {
 var weights = [...]float64{-0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62}
 
 const ctFontItalicTrait uint32 = 1 << 0
+
+// ctFontColorGlyphsTrait is kCTFontTraitColorGlyphs: the font's glyphs are
+// pictures, such as emoji, not outlines.
+const ctFontColorGlyphsTrait uint32 = 1 << 13
 
 // syntheticObliqueMatrix shears upright glyphs right by 14 degrees
 // (CSS Fonts 4's default oblique angle, matching WebKit/Skia) when a font

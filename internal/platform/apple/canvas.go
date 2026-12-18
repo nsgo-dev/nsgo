@@ -699,6 +699,53 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { cgContextEndTransparency(p.ctx) })
 }
 
+// fillGlyphOutlines fills the glyphs of line, whose origin is x, y, as
+// their outlines in color, which the path rasterizer covers as it covers
+// the outlines StrokeText draws: at small sizes on 1x screens, Core
+// Graphics' glyph masks move unevenly by up to a tenth of a pixel down, off
+// their stroke. A run in a font of color glyphs, such as emoji, draws as
+// glyphs. The path being built survives the fill.
+func (p *player) fillGlyphOutlines(line uintptr, x, y float64, color driver.Color) {
+	var kept uintptr
+	if !cgContextIsPathEmpty(p.ctx) {
+		kept = cgContextCopyPath(p.ctx)
+		cgContextBeginPath(p.ctx)
+	}
+	p.color(cgContextSetFillColor, color)
+	runs := ctLineGetGlyphRuns(line)
+	var glyphs []uint16
+	var at []CGPoint
+	for i := range cfArrayGetCount(runs) {
+		run := cfArrayGetValueAtIndex(runs, i)
+		n := ctRunGetGlyphCount(run)
+		if n == 0 {
+			continue
+		}
+		glyphs, at = slices.Grow(glyphs[:0], n)[:n], slices.Grow(at[:0], n)[:n]
+		ctRunGetGlyphs(run, cfRange{}, &glyphs[0])
+		ctRunGetPositions(run, cfRange{}, &at[0])
+		font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
+		if font == 0 || ctFontGetSymbolicTraits(font)&ctFontColorGlyphsTrait != 0 {
+			ctRunDraw(run, p.ctx, 0, 0)
+			continue
+		}
+		for j := range n {
+			// Glyphs stand upright in a context whose y axis points down.
+			// A blank glyph, such as a space's, has no outline.
+			m := affine{A: 1, D: -1, X: x + at[j].X, Y: y - at[j].Y}
+			if path := ctFontCreatePathForGlyph(font, glyphs[j], &m); path != 0 {
+				cgContextAddPath(p.ctx, path)
+				cgPathRelease(path)
+			}
+		}
+		cgContextFillPath(p.ctx)
+	}
+	if kept != 0 {
+		cgContextAddPath(p.ctx, kept)
+		Release(kept)
+	}
+}
+
 // fillPaint returns the paint of a fill or stroke in color or g.
 func fillPaint(color driver.Color, g *driver.CanvasGradient) paint {
 	switch {
@@ -880,7 +927,11 @@ func (p *player) text(op *driver.DrawOp) {
 			cgContextSaveGState(p.ctx)
 			cgContextSetAllowsFontSubpixelQuantization(p.ctx, 0)
 			cgContextSetShouldSubpixelQuantizeFonts(p.ctx, 0)
-			ctLineDraw(line, p.ctx)
+			if stroke {
+				ctLineDraw(line, p.ctx)
+			} else {
+				p.fillGlyphOutlines(line, float64(op.X+op.X1), float64(op.Y+op.Y1), color)
+			}
 			cgContextRestoreGState(p.ctx)
 		} else {
 			ctLineDraw(line, p.ctx)
