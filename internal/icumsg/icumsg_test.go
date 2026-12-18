@@ -51,3 +51,31 @@ func TestConstantText(t *testing.T) {
 		t.Fatal("ConstantText returned ok=true for parameterized message")
 	}
 }
+
+func TestArgsPercentSkeleton(t *testing.T) {
+	for _, tc := range []struct {
+		msg         string
+		wantPercent bool
+	}{
+		{"{rate, number, percent}", true},
+		{"{rate, number, ::percent}", true},
+		{"{rate, number, ::percent .0}", true},
+		{"{rate, number, ::percent group-off .00}", true},
+		{"{rate, number, ::.00}", false},
+		{"{rate, number, ::integer}", false},
+		{"{rate, number, ::group-off .0#}", false},
+	} {
+		parts, err := Parse(tc.msg)
+		if err != nil {
+			t.Fatalf("Parse(%q) failed: %v", tc.msg, err)
+		}
+		_, uses := Args(parts)
+		got := uses["rate"]
+		if got&UseNumber == 0 {
+			t.Errorf("%q: missing UseNumber in %v", tc.msg, got)
+		}
+		if (got&UsePercent != 0) != tc.wantPercent {
+			t.Errorf("%q: UsePercent = %v, want %v (uses=%v)", tc.msg, got&UsePercent != 0, tc.wantPercent, got)
+		}
+	}
+}

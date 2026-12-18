@@ -356,6 +356,22 @@ const (
 	UseDate                       // {name, date} or {name, time}
 )
 
+func isPercentStyle(style string) bool {
+	if style == "percent" {
+		return true
+	}
+	skel, ok := strings.CutPrefix(style, "::")
+	if !ok {
+		return false
+	}
+	for stem := range strings.FieldsSeq(skel) {
+		if stem == "percent" {
+			return true
+		}
+	}
+	return false
+}
+
 // Args returns the message's arguments in the order they first appear,
 // with how it uses each.
 func Args(parts []Part) ([]string, map[string]ArgUse) {
@@ -374,7 +390,7 @@ func Args(parts []Part) ([]string, map[string]ArgUse) {
 			case Arg:
 				if part.Kind == "date" || part.Kind == "time" {
 					add(part.Name, UseDate)
-				} else if part.Style == "percent" {
+				} else if part.Kind == "number" && isPercentStyle(part.Style) {
 					add(part.Name, UseNumber|UsePercent)
 				} else if part.Kind == "number" {
 					add(part.Name, UseNumber)
