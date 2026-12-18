@@ -16,6 +16,7 @@ The graph adopts SolidJS 2.0's reactive model: signals, lazy memos, render effec
 - Repeated reads of one source deduplicate in O(1) via `lastObs` and `lastRun` (`runSeq`), while back-indices keep removal O(1).
 - A `renderEffect` whose first run reads no sources and creates no children, cleanups, timers, context values, `Catch`, `Context`, work observer or parking unlinks and disposes itself immediately.
 - `NewMemo` and `NewMemoFunc` are lazy: they start `dirty` and compute on first `Get` or `GetUntracked` rather than at creation.
+- `NewLinkedSignal` follows NSH's `linked_signal`: a memo of the function that counts its runs, and a memo of the value that returns what `Set` stored while the run it was stored under is still the latest. The run memo has no equality, so a source change replaces a set value even when the function returns the same one.
 - On an upstream write (or unpark), an unobserved memo with no children, cleanups or timers auto-sleeps (`canSleep`), unlinking its sources until read again; `subscribers.notify` sweeps backward if removal mutates the slice mid-pass.
 - For observed graphs, writes mark downstream nodes for checking through memos; what follows a fast signal such as a scroll offset and rarely changes is set by an effect into its own signal (`DataTable`'s windows).
 - `Watch` and `WatchFunc` run a two-phase effect: a tracked memo computes and deduplicates the value, and a user-effect runs `apply` untracked in a per-run child scope (cleanups run before the next `apply` or on disposal), skipping `apply` while `compute` suspends.

@@ -92,6 +92,17 @@ total := core.NewMemo(cx, func() int { return price.Get() * qty.Get() })
 core.Text{ContentFunc: func() string { return fmt.Sprintf("Total: $%d", total.Get()) }}
 ```
 
+`core.NewLinkedSignal` (`core.NewLinkedSignalFunc` with a custom equality function) is a memo you can also set: it follows its function, a `Set` or `Update` holds until the function's sources change, and then the function's value replaces it. Use it for a value seeded from another that the user edits, instead of an effect copying one signal into another:
+
+```go
+// The selection resets to the first item whenever the list changes.
+selected := core.NewLinkedSignal(cx, func() string { return items.Get()[0] })
+
+core.Text{ContentFunc: selected.Get}
+
+// In a row's OnPress: selected.Set(item)
+```
+
 Use `core.Watch` (`core.WatchFunc` with a custom equality function) for side effects driven by reactive state. Its `compute` function runs tracked and deduplicates its result; whenever the result changes, `apply` runs untracked after render bindings settle, with its own cleanup scope that runs before the next `apply` and when `stop` or the enclosing scope is disposed. While `compute` is suspended on a pending async read, `apply` is skipped until it resolves:
 
 ```go
