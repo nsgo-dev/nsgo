@@ -1,6 +1,8 @@
 package base
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/base/internal/sheet"
 	"github.com/nsgo-dev/nsgo/core"
@@ -18,6 +20,17 @@ import (
 // keyboard, subtracts the keyboard height from its bottom safe-area
 // inset, caps its maximum height to the remaining height below the top
 // safe area, and calls Scope.DismissKeyboard when closing.
+//
+// A bottom sheet given Detents rests at one of those heights, as tall as
+// the largest and lower for a smaller one: a drag moves it between them,
+// following the finger and above the largest with resistance, and a
+// release springs it to the nearest, or on to the next one a flick points
+// to; past the smallest it closes when CloseOnSwipe allows. While the
+// software keyboard is up it rests at the largest. Its detents resolve
+// against the layer it is presented in, the viewport on the web.
+//
+// Once it starts to close, presses on its backdrop, Escape and back do
+// nothing more.
 type Sheet struct {
 	Open         func() bool
 	DefaultOpen  bool
@@ -33,6 +46,28 @@ type Sheet struct {
 	NoCloseOnEscape        bool
 	NoCloseOnBackdropPress bool
 	CloseOnSwipe           bool
+	// Detents are the heights a bottom sheet rests at; none: as tall as
+	// its content.
+	Detents []SheetDetent
+	// Detent is the detent it rests at, controlled: set it in
+	// OnDetentChange. Without it the sheet keeps its own, from
+	// DefaultDetent. One not among Detents, as the zero value, is the
+	// smallest.
+	Detent         func() SheetDetent
+	DefaultDetent  SheetDetent
+	OnDetentChange func(SheetDetent)
+	// Grabber shows a handle at the top of the panel, before Children:
+	// a press moves the sheet to its next larger detent (after the
+	// largest, the smallest), and screen readers adjust it, named by
+	// GrabberLabel. It looks like nothing: style it, or put a look in
+	// GrabberContent.
+	Grabber          bool
+	GrabberClass     string
+	GrabberStyle     core.Style
+	GrabberStyleFunc func() core.Style
+	GrabberContent   []core.Node
+	GrabberLabel     string
+	GrabberLabelFunc func() string
 	// BackdropStyle styles the backdrop, which fades with the panel: give
 	// it a translucent background.
 	BackdropClass     string
@@ -77,14 +112,109 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	}
 	m := sheet.NewMotion(cx, st.open, side)
 	st.lifecycle(cx, m.There)
-	return sheet.Layer{Motion: m, Side: side, Starting: parts.Of(s.StartingClass, s.StartingStyle, nil), Ending: parts.Of(s.EndingClass, s.EndingStyle, nil), Backdrop: parts.Of(s.BackdropClass, s.BackdropStyle, s.BackdropStyleFunc),
-		BackdropPress: func() { st.cancel(ReasonBackdropPress, s.NoCloseOnBackdropPress) },
+	// Once it closes, it is in the tree only for its motion out: the
+	// user's attempts to close it again are nothing.
+	cancel := func(r Reason, keep bool) {
+		if core.Untracked(cx, st.open) {
+			st.cancel(r, keep)
+		}
+	}
+	l := sheet.Layer{Motion: m, Side: side, Starting: parts.Of(s.StartingClass, s.StartingStyle, nil), Ending: parts.Of(s.EndingClass, s.EndingStyle, nil), Backdrop: parts.Of(s.BackdropClass, s.BackdropStyle, s.BackdropStyleFunc),
+		BackdropPress: func() { cancel(ReasonBackdropPress, s.NoCloseOnBackdropPress) },
 		Panel:         parts.Of(s.PopupClass, s.PopupStyle, s.PopupStyleFunc),
 		Swipe:         s.CloseOnSwipe && side == core.PlaceBottom,
-		Swiped:        func() { st.cancel(ReasonSwipe, false) },
-		Cancel:        func() { st.cancel(ReasonCancel, s.NoCloseOnEscape) },
+		Swiped:        func() { cancel(ReasonSwipe, false) },
+		Cancel:        func() { cancel(ReasonCancel, s.NoCloseOnEscape) },
 		Confirm:       st.confirm(s.OnConfirm),
 		Role:          role, Label: s.Label, LabelFunc: s.LabelFunc, AccessibilityDescription: s.AccessibilityDescription,
 		AccessibilityDescriptionFunc: s.AccessibilityDescriptionFunc, TestID: s.TestID, Content: s.Children,
-		Layer: parts.Of(s.Class, s.Style, s.StyleFunc)}.Node()
+		Layer: parts.Of(s.Class, s.Style, s.StyleFunc)}
+	if s.Grabber {
+		l.Grabber = &sheet.Grabber{Part: parts.Of(s.GrabberClass, s.GrabberStyle, s.GrabberStyleFunc), Content: s.GrabberContent,
+			Label: s.GrabberLabel, LabelFunc: s.GrabberLabelFunc}
+	}
+	if len(s.Detents) > 0 {
+		s.detents(cx, &l)
+	}
+	return l.Node()
+}
+
+// detents gives l the sheet's detents and keeps the one it rests at.
+func (s Sheet) detents(cx *core.Scope, l *sheet.Layer) {
+	list := slices.Clone(s.Detents)
+	detent := s.Detent
+	var own *core.Signal[SheetDetent]
+	if detent == nil {
+		own = core.NewSignal(cx, s.DefaultDetent)
+		detent = own.Get
+	}
+	l.Detents = func(screen, room core.Points) []core.Points {
+		h := make([]core.Points, len(list))
+		for i, d := range list {
+			h[i] = d.height(screen, room)
+		}
+		return h
+	}
+	l.Detent = func() int { return slices.Index(list, detent()) }
+	l.DetentChange = func(i int) {
+		next := list[i]
+		if s.OnDetentChange != nil {
+			s.OnDetentChange(next)
+		}
+		if own != nil {
+			own.Set(next)
+		}
+	}
+}
+
+// SheetDetent is a height a bottom Sheet rests at: DetentMedium,
+// DetentLarge, DetentHeight or DetentFraction. Its zero value is none.
+type SheetDetent struct {
+	kind  detentKind
+	value float64
+}
+
+type detentKind uint8
+
+const (
+	_ detentKind = iota
+	detentMedium
+	detentLarge
+	detentHeight
+	detentFraction
+)
+
+var (
+	// DetentMedium is half the viewport's height, as UIKit's medium
+	// detent.
+	DetentMedium = SheetDetent{kind: detentMedium}
+	// DetentLarge is all the room below the top safe area.
+	DetentLarge = SheetDetent{kind: detentLarge}
+)
+
+// DetentHeight is a detent h points tall.
+func DetentHeight(h core.Points) SheetDetent {
+	return SheetDetent{kind: detentHeight, value: float64(h)}
+}
+
+// DetentFraction is a detent of the share f (0 to 1) of the room below
+// the top safe area.
+func DetentFraction(f float64) SheetDetent { return SheetDetent{kind: detentFraction, value: f} }
+
+// height is the detent's in a viewport screen tall with room below its
+// top safe area, within that room.
+func (d SheetDetent) height(screen, room core.Points) core.Points {
+	room = max(room, 0)
+	var h core.Points
+	switch d.kind {
+	case detentMedium:
+		h = screen / 2
+	case detentLarge:
+		h = room
+	case detentHeight:
+		h = core.Points(d.value)
+	case detentFraction:
+		h = room * core.Points(min(max(d.value, 0), 1))
+	}
+	return min(max(h, 0), room)
 }

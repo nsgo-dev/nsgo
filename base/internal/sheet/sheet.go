@@ -3,6 +3,7 @@
 package sheet
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
@@ -37,10 +38,15 @@ type Motion struct {
 	// how far a finger pulled the panel down, in points.
 	fade, drag   *core.AnimatedValue
 	awayX, awayY *core.AnimatedValue
-	// x and y are the panel's translation.
-	x, y core.AnimatedNode
-	away [2]float64
-	side core.Placement
+	// x and y are the panel's translation; remaining is how far out it
+	// still is, 1 at its edge and 0 in.
+	x, y, remaining core.AnimatedNode
+	away            [2]float64
+	// rest is where drag rests while it is in: 0, or how far below its
+	// top a sheet with detents stands; cameTo is the rest its last motion
+	// in went to.
+	rest, cameTo float64
+	side         core.Placement
 	// entering: shown, waiting for the panel's size to come in from.
 	entering bool
 	// generation tells a motion's end from an older one's.
@@ -57,6 +63,7 @@ func NewMotion(cx *core.Scope, open func() bool, side core.Placement) *Motion {
 	// The finger pulls the panel down, never up.
 	down := core.Interpolate(m.drag, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1},
 		ExtrapolateRight: core.ExtrapolateExtend})
+	m.remaining = remaining
 	m.x = core.Mul(m.awayX, remaining)
 	m.y = core.Add(core.Mul(m.awayY, remaining), down)
 	cx.Effect(func() {
@@ -141,8 +148,9 @@ func (m *Motion) laidOut(size core.Size) {
 // to opaque; it is settled once there.
 func (m *Motion) comeIn() {
 	gen := m.next()
+	m.cameTo = m.rest
 	if m.reduced() {
-		m.drag.Set(0)
+		m.drag.Set(m.rest)
 		m.fade.Set(1)
 		m.settled.Set(true)
 		return
@@ -153,7 +161,7 @@ func (m *Motion) comeIn() {
 			m.settled.Set(true)
 		}
 	}
-	m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, 0, in), core.Timing(m.fade, 1, in)),
+	m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, m.rest, in), core.Timing(m.fade, 1, in)),
 		func(bool) { there() })
 	m.cx.AfterFunc(sheetIn, there)
 }
@@ -263,6 +271,19 @@ type Layer struct {
 	AccessibilityDescriptionFunc func() string
 	TestID                       string
 	Content                      []core.Node
+	// Detents, when set on a bottom sheet, are the heights it rests at,
+	// in the app's order, in a viewport screen tall with room below the
+	// insets at its top: the panel is as tall as the largest and stands lower
+	// for a smaller one, and a drag moves it between them. None: as tall
+	// as its content.
+	Detents func(screen, room core.Points) []core.Points
+	// Detent is the index of the detent it rests at, tracked; one out of
+	// range is the smallest. DetentChange hears the user move it to
+	// another.
+	Detent       func() int
+	DetentChange func(i int)
+	// Grabber, when set, is a handle at the top of the panel.
+	Grabber *Grabber
 	// PanelRef, when set, attaches to the sheet's panel view.
 	PanelRef *core.Ref
 	// Layer styles the overlay holding the backdrop and the panel.
@@ -289,17 +310,57 @@ func (l Layer) Node() core.Node {
 				return in
 			})
 		}
+		var d *detents
+		if bottom && l.Detents != nil {
+			d = &detents{cx: cx, l: l, m: m, viewport: core.NewSignal[core.Points](cx, 0), laid: core.NewSignal[core.Points](cx, 0)}
+			d.follow()
+		}
 		// The backdrop fades with the panel and with a drag away.
 		extent := core.NewAnimatedValue(cx, 1)
-		down := core.Interpolate(m.drag, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1},
-			ExtrapolateRight: core.ExtrapolateExtend})
-		opacity := core.Interpolate(core.Sub(m.fade, core.Div(down, extent)),
-			core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1}})
+		var opacity, translateY core.AnimatedNode
+		if d == nil {
+			down := core.Interpolate(m.drag, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1},
+				ExtrapolateRight: core.ExtrapolateExtend})
+			opacity = core.Interpolate(core.Sub(m.fade, core.Div(down, extent)),
+				core.Interpolation{Input: []float64{0, 1}, Output: []float64{0, 1}})
+			translateY = m.y
+		} else {
+			// Where a drag stops, and where and over how far the backdrop
+			// fades below the lowest detent.
+			shape := core.Untracked(cx, d.shape)
+			var values [3]*core.AnimatedValue
+			for i, v := range shape {
+				values[i] = core.NewAnimatedValue(cx, v)
+			}
+			cx.Effect(func() {
+				next := d.shape()
+				for i, v := range next {
+					if v != shape[i] {
+						values[i].Set(v)
+					}
+				}
+				shape = next
+			})
+			opacity, translateY = d.opacity(values[1], values[2]), d.translateY(values[0])
+		}
 		var height core.Points = 1
 		backdrop := core.View{Class: l.Backdrop.Class,
 			Style:     parts.Fill.Merge(l.Backdrop.Style).Merge(core.Style{Animated: &core.AnimatedStyle{Opacity: opacity}}),
 			StyleFunc: l.Backdrop.Fn, NoFocus: true,
 			OnPress: func(core.PressEvent) { l.BackdropPress() }}
+		if d != nil {
+			// It covers the layer the sheet is presented in: the detents'
+			// viewport.
+			backdrop.OnLayout = func(b core.Bounds) {
+				if b.Size.Height != d.viewport.GetUntracked() {
+					d.viewport.Set(b.Size.Height)
+				}
+			}
+		}
+		content := l.Content
+		if l.Grabber != nil {
+			content = append([]core.Node{grabber(l.Grabber, d)}, content...)
+		}
 		// The panel takes Starting until its motion in settles and Ending once it closes, reading them as the motion goes, as the Show's content is built once.
 		var wasKB core.Points = -1
 		panelFn := func() core.Style {
@@ -316,6 +377,11 @@ func (l Layer) Node() core.Node {
 					if p.part.Fn != nil {
 						s = s.Merge(p.part.Fn())
 					}
+				}
+			}
+			if d != nil && l.Panel.Style.Height == (core.Length{}) && s.Height == (core.Length{}) {
+				if h, ok := d.largest(); ok {
+					s.Height = core.Pt(h)
 				}
 			}
 			if bottom {
@@ -348,18 +414,40 @@ func (l Layer) Node() core.Node {
 			Ref:   l.PanelRef,
 			Class: l.Panel.Class, ClassFunc: panelClassFn,
 			Style: panelPlace(l.Side).Merge(l.Panel.Style).Merge(core.Style{Animated: &core.AnimatedStyle{
-				TranslateX: m.x, TranslateY: m.y}}),
+				TranslateX: m.x, TranslateY: translateY}}),
 			StyleFunc: panelFn, Role: l.Role, Label: l.Label, LabelFunc: l.LabelFunc, AccessibilityDescription: l.AccessibilityDescription,
-			AccessibilityDescriptionFunc: l.AccessibilityDescriptionFunc, TestID: l.TestID, Children: l.Content,
+			AccessibilityDescriptionFunc: l.AccessibilityDescriptionFunc, TestID: l.TestID, Children: content,
 			// Its blank space takes presses, which would reach the backdrop.
 			OnPress: func(core.PressEvent) {}, NoFocus: true,
 			OnLayout: func(b core.Bounds) {
 				height = max(b.Size.Height, 1)
 				extent.Set(float64(height))
+				if d != nil {
+					if b.Size.Height != d.laid.GetUntracked() {
+						d.laid.Set(b.Size.Height)
+					}
+					m.rest = core.Untracked(cx, d.target)
+				}
 				m.laidOut(b.Size)
 			},
 		}
-		if l.Swipe {
+		if d != nil && (l.Swipe || len(slices.Compact(slices.Sorted(slices.Values(core.Untracked(cx, d.heights))))) >= 2) {
+			panel.PanValues = core.AnimatedXY{Y: m.drag}
+			panel.PanActivation = core.PanActivation{ActiveOffsetY: 8, FailOffsetX: 12}
+			panel.PanScrollHandoff = true
+			panel.OnPan = func(e core.PanEvent) {
+				switch e.Phase {
+				case core.GestureBegan:
+					d.grab()
+					// The keyboard would cover the panel the finger moves.
+					if env.KeyboardHeight() > 0 {
+						cx.DismissKeyboard()
+					}
+				case core.GestureEnded, core.GestureCancelled:
+					d.release(e)
+				}
+			}
+		} else if d == nil && l.Swipe {
 			panel.PanValues = core.AnimatedXY{Y: m.drag}
 			panel.PanActivation = core.PanActivation{ActiveOffsetY: 8, FailOffsetX: 12}
 			// On iOS and Android a scroll view inside at its top hands the drag on.
