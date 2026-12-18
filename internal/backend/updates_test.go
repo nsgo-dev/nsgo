@@ -220,7 +220,8 @@ func TestRuntimeConfigurationFindsTheRunningTargetsPackage(t *testing.T) {
 	if len(got.Releases) != 2 || got.Releases[1].Version != "1.1.0" || got.Releases[1].Notes[0].Text != "- 1.1.0" {
 		t.Errorf("releases since 1.0.0 %+v", got.Releases)
 	}
-	if len(asked) != 1 || asked[0] != "https://mirror.example/"+feed {
+	// The mirror serves, and the origin is asked after it in case its manifest is newer.
+	if !slices.Equal(asked, []string{"https://mirror.example/" + feed, feed}) {
 		t.Errorf("asked %q", asked)
 	}
 }
