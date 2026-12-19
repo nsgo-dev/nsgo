@@ -419,3 +419,100 @@ func TestApplyQueuedDuringThumbDrag(t *testing.T) {
 		s.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimStop, ID: 1}})
 	})
 }
+
+// TestSurfaceCommitLifecycle verifies that macOS's surface implements
+// BeginCommit/EndCommit so engine commits run inside a drained autorelease pool.
+func TestSurfaceCommitLifecycle(t *testing.T) {
+	type commitLifecycle interface {
+		BeginCommit()
+		EndCommit()
+	}
+	s := &surface{}
+	var _ commitLifecycle = s
+	s.BeginCommit()
+	s.BeginCommit()
+	s.EndCommit()
+	s.EndCommit()
+}
+
+type spyImageView struct {
+	bounds        apple.CGSize
+	layoutCalls   int
+	startCalls    int
+	boundsAtStart []apple.CGSize
+}
+
+func (iv *spyImageView) Configure(*driver.ImageConfig) {}
+func (iv *spyImageView) SetStyle(*driver.ViewStyle)    {}
+func (iv *spyImageView) Layout(size apple.CGSize) {
+	iv.bounds = size
+	iv.layoutCalls++
+}
+func (iv *spyImageView) SetScreenSpace(uintptr) {}
+func (iv *spyImageView) Start(float64) {
+	iv.startCalls++
+	iv.boundsAtStart = append(iv.boundsAtStart, iv.bounds)
+}
+func (iv *spyImageView) HitTest(driver.Point) (bool, bool) { return false, false }
+func (iv *spyImageView) Close()                            {}
+
+// TestStartImagesRunsAfterStepMotions verifies that surface.apply runs
+// stepMotions before startImages so image views placed by a layout animation
+// already have their placed bounds when Start runs.
+func TestStartImagesRunsAfterStepMotions(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		s := newSurface(Options{}, false)
+		s.env.PixelRatio = 2
+
+		root := objc.ID(apple.Class("NSView")).Send(selNew)
+		child := objc.ID(apple.Class("NSView")).Send(selNew)
+		root.Send(selAddSubview, child)
+
+		spy := &spyImageView{}
+		vRoot := &view{surface: s, id: 1, native: root, content: root}
+		vImg := &view{surface: s, id: 2, native: child, content: child, kind: driver.KindImage, image: spy, framed: true, frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}}}
+		s.views = []*view{nil, vRoot, vImg}
+		s.root = 1
+		s.native.Send(selAddSubview, root)
+		defer func() {
+			s.stopTicking()
+			s.views = nil
+			root.Send(selRemoveFromSuperview)
+			child.Send(selRemoveFromSuperview)
+			child.Send(selRelease)
+			root.Send(selRelease)
+			s.destroy()
+		}()
+
+		// Apply a batch with a layout animation updating vImg's frame and image.
+		// setFrame queues a motion instead of placing immediately; stepMotions
+		// must place vImg before startImages invokes Start.
+		batch := &driver.MountBatch{
+			Root: 1,
+			LayoutAnimation: &driver.LayoutAnimation{
+				Update: &driver.LayoutTransition{
+					Duration: 200 * time.Millisecond,
+				},
+			},
+			Items: []driver.MountItem{
+				{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Size: driver.Size{Width: 48, Height: 48}}},
+				{Kind: driver.ItemImage, ID: 2, Payload: &driver.ImageConfig{Source: driver.ImageSource{Data: []byte{1, 2, 3}}}},
+			},
+		}
+		s.apply(batch)
+
+		if spy.layoutCalls == 0 {
+			t.Fatal("stepMotions did not call image.Layout during animated batch")
+		}
+		if spy.startCalls == 0 {
+			t.Fatal("startImages did not call image.Start during animated batch")
+		}
+		if got := spy.boundsAtStart[0]; got.Width <= 0 || got.Height <= 0 {
+			t.Fatalf("image.Start ran before stepMotions placed bounds: boundsAtStart=%+v", spy.boundsAtStart)
+		}
+	})
+}

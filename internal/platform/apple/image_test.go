@@ -314,10 +314,32 @@ func TestMakeDecodedKey(t *testing.T) {
 	src := driver.ImageSource{URI: "asset:/photo.jpg", Version: 1}
 
 	if _, ok := makeDecodedKey(driver.ImageSource{}, baseReq); ok {
-		t.Fatal("empty URI should not produce a cache key")
+		t.Fatal("empty URI and Data should not produce a cache key")
 	}
-	if _, ok := makeDecodedKey(driver.ImageSource{URI: "a.png", Data: []byte{1}}, baseReq); ok {
-		t.Fatal("inline Data source should not produce a cache key")
+	dataA1, ok := makeDecodedKey(driver.ImageSource{Data: []byte("same-icon-bytes")}, baseReq)
+	if !ok {
+		t.Fatal("inline Data source should produce a cache key")
+	}
+	dataA2, ok := makeDecodedKey(driver.ImageSource{Data: []byte("same-icon-bytes")}, baseReq)
+	if !ok || dataA1 != dataA2 {
+		t.Fatalf("identical Data slices produced different cache keys: %+v vs %+v", dataA1, dataA2)
+	}
+	dataB, ok := makeDecodedKey(driver.ImageSource{Data: []byte("other-icon-bytes")}, baseReq)
+	if !ok || dataA1 == dataB {
+		t.Fatalf("distinct Data slices collided in decoded cache: %+v vs %+v", dataA1, dataB)
+	}
+	spaceReq := baseReq
+	spaceReq.space = srgb
+	dataSpace, ok := makeDecodedKey(driver.ImageSource{Data: []byte("same-icon-bytes")}, spaceReq)
+	if !ok || dataA1 == dataSpace {
+		t.Fatalf("distinct color spaces collided in decoded cache: %+v vs %+v", dataA1, dataSpace)
+	}
+	small14 := request{mode: driver.Contain, view: CGSize{Width: 14, Height: 14}, ratio: 2}
+	small24 := request{mode: driver.Contain, view: CGSize{Width: 24, Height: 24}, ratio: 2}
+	k14, _ := makeDecodedKey(driver.ImageSource{Data: []byte("same-icon-bytes")}, small14)
+	k24, _ := makeDecodedKey(driver.ImageSource{Data: []byte("same-icon-bytes")}, small24)
+	if k14 == k24 {
+		t.Fatalf("14pt@2x and 24pt@2x icons must not share one cache bucket: %+v vs %+v", k14, k24)
 	}
 	if _, ok := makeDecodedKey(driver.ImageSource{URI: "a.png", Pixels: image.NewRGBA(image.Rect(0, 0, 1, 1))}, baseReq); ok {
 		t.Fatal("Pixels source should not produce a cache key")
@@ -1484,5 +1506,281 @@ func TestInSpaceGuardsAndScreenSpaceLifecycle(t *testing.T) {
 	iv.SetScreenSpace(cgDisplayP3)
 	if iv.space != 0 {
 		t.Fatalf("iv.space after Close + SetScreenSpace = %x, want 0", iv.space)
+	}
+}
+
+func makePNGBytes(t *testing.T, w, h int, sixteenBit bool) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if sixteenBit {
+		img := image.NewNRGBA64(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				img.SetNRGBA64(x, y, color.NRGBA64{
+					R: uint16((x * 257) & 0xffff),
+					G: uint16((y * 257) & 0xffff),
+					B: 0x8000,
+					A: 0xffff,
+				})
+			}
+		}
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatalf("png.Encode 16-bit: %v", err)
+		}
+		return buf.Bytes()
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 0x80, A: 0xff})
+		}
+	}
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// TestImageViewZeroBoundsDeferral verifies that Start defers decoding when the
+// view has {0, 0} bounds and MaxPixels == 0 (avoiding a full-resolution decode
+// under DisplayNone or before layout), starts at the sized dimensions once
+// Layout arrives, and still honors explicit MaxPixels > 0 at {0, 0} bounds.
+func TestImageViewZeroBoundsDeferral(t *testing.T) {
+	savedLimit := decodedCache.limit
+	decodedCache.clear()
+	t.Cleanup(func() {
+		decodedCache.setLimit(savedLimit)
+		decodedCache.clear()
+	})
+
+	pngData := makePNGBytes(t, 512, 512, false)
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+
+	var events []driver.EventKind
+	iv.Dispatch = func(ev driver.Event) { events = append(events, ev.Kind) }
+
+	// Zero bounds + MaxPixels == 0: Start must defer instead of decoding at 512x512.
+	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain})
+	iv.Start(2)
+	time.Sleep(25 * time.Millisecond)
+	runMain()
+	if !iv.pending {
+		t.Fatal("Start at {0, 0} bounds with MaxPixels == 0 cleared pending instead of deferring")
+	}
+	if iv.cancel != nil || iv.image != 0 || len(events) != 0 {
+		t.Fatalf("Start at {0, 0} bounds started decode: cancel=%v image=%#x events=%v", iv.cancel != nil, iv.image, events)
+	}
+
+	// Once Layout provides non-zero bounds, Start decodes at the view's pixel size (48x48).
+	iv.Layout(CGSize{Width: 24, Height: 24})
+	iv.Start(2)
+	deadline := time.Now().Add(5 * time.Second)
+	for iv.image == 0 {
+		runMain()
+		if iv.image == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for deferred decode after Layout")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if gotW := cgImageGetWidth(iv.image); gotW != 48 {
+		t.Fatalf("decoded width after Layout(24x24 @2x) = %d, want 48", gotW)
+	}
+
+	// Explicit MaxPixels > 0 still decodes immediately even at {0, 0} bounds, capped to MaxPixels.
+	ivCap := NewImageView(host)
+	defer ivCap.Close()
+	capLoaded := false
+	ivCap.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			capLoaded = true
+		}
+	}
+	ivCap.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain, MaxPixels: 64})
+	ivCap.Start(2)
+	deadline = time.Now().Add(5 * time.Second)
+	for !capLoaded {
+		runMain()
+		if !capLoaded {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for MaxPixels-capped decode at {0, 0} bounds")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if gotW := cgImageGetWidth(ivCap.image); gotW != 64 {
+		t.Fatalf("MaxPixels=64 decode at {0, 0} bounds width = %d, want 64", gotW)
+	}
+}
+
+// TestImageViewInitialLoadOutgrownRedecode verifies that when Layout resizes
+// an ImageView while its initial (!quiet) fetch is in flight, landing that
+// initial fetch detects iv.bounds != r.view && iv.outgrown() and triggers a
+// quiet redecode at the new size (both growing and shrinking).
+func TestImageViewInitialLoadOutgrownRedecode(t *testing.T) {
+	savedLimit := decodedCache.limit
+	decodedCache.clear()
+	t.Cleanup(func() {
+		decodedCache.setLimit(savedLimit)
+		decodedCache.clear()
+	})
+
+	pngData := makePNGBytes(t, 512, 512, false)
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+
+	waitForWidth := func(t *testing.T, iv *ImageView, want int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			runMain()
+			if iv.image != 0 && cgImageGetWidth(iv.image) == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				got := 0
+				if iv.image != 0 {
+					got = cgImageGetWidth(iv.image)
+				}
+				t.Fatalf("decoded width = %d, want %d", got, want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	// Case 1: Initial load starts at 24x24, view grows to 200x200 before initial fetch lands.
+	ivGrow := NewImageView(host)
+	defer ivGrow.Close()
+	ivGrow.Dispatch = func(driver.Event) {}
+	ivGrow.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain})
+	ivGrow.Layout(CGSize{Width: 24, Height: 24})
+	ivGrow.Start(1)
+	// Resize before runMain() delivers the initial fetch completion.
+	ivGrow.Layout(CGSize{Width: 200, Height: 200})
+	waitForWidth(t, ivGrow, 200)
+
+	// Case 2: Initial load starts with MaxPixels=256 at {0, 0}, view settles at 24x24 before initial fetch lands.
+	ivShrink := NewImageView(host)
+	defer ivShrink.Close()
+	ivShrink.Dispatch = func(driver.Event) {}
+	ivShrink.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain, MaxPixels: 256})
+	ivShrink.Start(1)
+	ivShrink.Layout(CGSize{Width: 24, Height: 24})
+	waitForWidth(t, ivShrink, 24)
+}
+
+// TestImageViewDataSourceCacheDeduplication verifies that multiple ImageViews
+// displaying the same in-memory Data source (including a 16-bit RGBA PNG icon)
+// decode down to the view's pixel size and share a single CGImageRef, both when
+// mounted simultaneously on a cold cache and when mounted later on a warm cache.
+func TestImageViewDataSourceCacheDeduplication(t *testing.T) {
+	savedLimit := decodedCache.limit
+	SetImageCacheLimit(driver.DefaultImageCacheLimit)
+	decodedCache.clear()
+	t.Cleanup(func() {
+		decodedCache.clear()
+		SetImageCacheLimit(savedLimit)
+	})
+
+	png16 := makePNGBytes(t, 512, 512, true)
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+
+	const count = 6
+	views := make([]*ImageView, count)
+	loaded := make([]bool, count)
+	for i := range count {
+		iv := NewImageView(host)
+		defer iv.Close()
+		idx := i
+		iv.Dispatch = func(ev driver.Event) {
+			if ev.Kind == driver.EventLoadEnd {
+				loaded[idx] = true
+			}
+		}
+		// Give each view its own copy of the slice to prove deduplication keys on content hash.
+		buf := append([]byte(nil), png16...)
+		iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: buf}, ResizeMode: driver.Contain})
+		iv.Layout(CGSize{Width: 24, Height: 24})
+		views[i] = iv
+	}
+	// Start all views concurrently before pumping runMain (cold-start burst).
+	for _, iv := range views {
+		iv.Start(2)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		runMain()
+		all := true
+		for _, ok := range loaded {
+			if !ok {
+				all = false
+				break
+			}
+		}
+		if all {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for concurrent Data ImageViews to load")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	first := views[0].image
+	if first == 0 {
+		t.Fatal("views[0].image = 0")
+	}
+	if w := cgImageGetWidth(first); w != 48 {
+		t.Fatalf("decoded icon width = %d, want 48", w)
+	}
+	for i := 1; i < count; i++ {
+		if views[i].image != first {
+			t.Fatalf("concurrent view %d got distinct CGImage %#x, want shared %#x", i, views[i].image, first)
+		}
+	}
+
+	// Subsequent view hits decodedCache synchronously and shares the exact same CGImageRef.
+	ivWarm := NewImageView(host)
+	defer ivWarm.Close()
+	ivWarm.Dispatch = func(driver.Event) {}
+	ivWarm.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: append([]byte(nil), png16...)}, ResizeMode: driver.Contain})
+	ivWarm.Layout(CGSize{Width: 24, Height: 24})
+	ivWarm.Start(2)
+	if ivWarm.image != first {
+		t.Fatalf("warm cache hit returned CGImage %#x, want shared %#x", ivWarm.image, first)
+	}
+
+	// A smaller icon size (14pt@2x = 28px) uses its own bucket and decodes at 28x28.
+	ivSmall := NewImageView(host)
+	defer ivSmall.Close()
+	smallLoaded := false
+	ivSmall.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			smallLoaded = true
+		}
+	}
+	ivSmall.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: append([]byte(nil), png16...)}, ResizeMode: driver.Contain})
+	ivSmall.Layout(CGSize{Width: 14, Height: 14})
+	ivSmall.Start(2)
+	deadline = time.Now().Add(5 * time.Second)
+	for !smallLoaded {
+		runMain()
+		if !smallLoaded {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for 14pt@2x icon decode")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if w := cgImageGetWidth(ivSmall.image); w != 28 {
+		t.Fatalf("14pt@2x icon decoded width = %d, want 28", w)
+	}
+	if ivSmall.image == first {
+		t.Fatal("14pt@2x icon unexpectedly shared the 24pt@2x CGImage")
 	}
 }

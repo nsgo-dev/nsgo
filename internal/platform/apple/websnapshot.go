@@ -63,8 +63,15 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 		}
 		cg = Retain(cg)
 		go func() {
-			defer Release(cg)
-			done(PNGImage(cg))
+			var (
+				data []byte
+				err  error
+			)
+			WithPool(func() {
+				defer Release(cg)
+				data, err = PNGImage(cg)
+			})
+			done(data, err)
 		}()
 	})
 	defer answer.Release()
@@ -78,7 +85,16 @@ func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
 			return
 		}
 		data := Bytes(pdf)
-		go func() { done(rasterizePDF(data, scale)) }()
+		go func() {
+			var (
+				pngData []byte
+				err     error
+			)
+			WithPool(func() {
+				pngData, err = rasterizePDF(data, scale)
+			})
+			done(pngData, err)
+		}()
 	})
 	defer answer.Release()
 	w.web.Send(sel("createPDFWithConfiguration:completionHandler:"), objc.ID(0), answer)

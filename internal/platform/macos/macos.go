@@ -243,6 +243,9 @@ type view struct {
 }
 
 type surface struct {
+	// commitPool drains Objective-C autoreleased objects created on the engine
+	// goroutine during each commit (BeginCommit/EndCommit).
+	commitPool apple.CommitPool
 	// gpuLayers are the GPU views' layers by view, which the engine goroutine submits frames to.
 	gpuLayers    sync.Map
 	sensors      apple.Sensors
@@ -2844,6 +2847,13 @@ func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
 	return engine.BarrierCapabilities{Applied: true, Presented: true}
 }
 
+// BeginCommit locks the engine goroutine to its OS thread and opens an
+// Objective-C autorelease pool for CoreText and Foundation work during the commit.
+func (s *surface) BeginCommit() { s.commitPool.Begin() }
+
+// EndCommit drains the commit's autorelease pool and unlocks the OS thread.
+func (s *surface) EndCommit() { s.commitPool.End() }
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
 	s.MountCommit(0, b)
@@ -3629,6 +3639,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			})
 		}
 	}
+	// Start image loads after stepMotions so animated views already have their
+	// placed bounds before decoding begins.
+	s.startImages()
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
 	}
@@ -3653,10 +3666,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 }
 
-// finish starts what a batch asked for once its frames are set: image
-// loads at the views' sizes and modals' entrances.
+// finish starts modal entrances once a batch's frames are set.
 func (s *surface) finish() {
-	s.startImages()
 	for _, v := range s.presenting {
 		if s.views[v.id] == v && v.native.Send(selSuperview) != 0 {
 			id := v.id

@@ -67,67 +67,75 @@ func NSData(b []byte) objc.ID {
 // Encode decodes data upright, scales it so its longer side has at most
 // maxPixels (0: its size) and encodes it as a PNG, or as a JPEG of
 // quality when jpeg. It returns the bytes and their size in pixels.
-func Encode(data []byte, maxPixels int, jpeg bool, quality float32) ([]byte, driver.Size, error) {
-	ensureImageIO()
-	encodeOnce.Do(loadEncode)
+func Encode(data []byte, maxPixels int, jpeg bool, quality float32) (encoded []byte, outSize driver.Size, err error) {
 	if len(data) == 0 {
 		return nil, driver.Size{}, errors.New("apple: empty image data")
 	}
-	cfData := cfDataCreate(0, &data[0], len(data))
-	defer Release(cfData)
-	src := cgImageSourceCreateWithData(cfData, 0)
-	if src == 0 {
-		return nil, driver.Size{}, errors.New("apple: unsupported image data")
-	}
-	defer Release(src)
-	keys := []uintptr{keyAlways, keyUpright}
-	values := []uintptr{cfTrue, cfTrue}
-	if maxPixels <= 0 {
-		// The thumbnail is as large as the image only when asked to be.
-		if size, err := cgImageSize(data); err == nil {
-			maxPixels = int(max(size.Width, size.Height))
+	WithPool(func() {
+		ensureImageIO()
+		encodeOnce.Do(loadEncode)
+		cfData := cfDataCreate(0, &data[0], len(data))
+		defer Release(cfData)
+		src := cgImageSourceCreateWithData(cfData, 0)
+		if src == 0 {
+			err = errors.New("apple: unsupported image data")
+			return
 		}
-	}
-	if maxPixels > 0 {
-		n := float64Number(float64(maxPixels))
-		defer Release(n)
-		keys, values = append(keys, keyMax), append(values, n)
-	}
-	opts := dictionary(keys, values)
-	defer Release(opts)
-	img := cgImageSourceCreateThumbnail(src, 0, opts)
-	if img == 0 {
-		return nil, driver.Size{}, errors.New("apple: cannot decode the image")
-	}
-	defer Release(img)
-	out := cfDataCreateMutable(0, 0)
-	defer Release(out)
-	uti := utiPNG
-	if jpeg {
-		uti = utiJPEG
-	}
-	dest := cgImageDestinationCreate(out, uti, 1, 0)
-	if dest == 0 {
-		return nil, driver.Size{}, errors.New("apple: cannot encode the image")
-	}
-	defer Release(dest)
-	var props uintptr
-	if jpeg {
-		q := float64Number(float64(quality))
-		defer Release(q)
-		props = dictionary([]uintptr{keyLossyQuality}, []uintptr{q})
-		defer Release(props)
-	}
-	cgImageDestinationAddImage(dest, img, props)
-	if !cgImageDestinationFinalize(dest) {
-		return nil, driver.Size{}, errors.New("apple: cannot encode the image")
-	}
-	n := cfDataGetLength(out)
-	b := make([]byte, n)
-	if n > 0 {
-		copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
-	}
-	return b, driver.Size{Width: driver.Points(cgImageGetWidth(img)), Height: driver.Points(cgImageGetHeight(img))}, nil
+		defer Release(src)
+		keys := []uintptr{keyAlways, keyUpright}
+		values := []uintptr{cfTrue, cfTrue}
+		if maxPixels <= 0 {
+			// The thumbnail is as large as the image only when asked to be.
+			if size, serr := cgImageSourceSize(src); serr == nil {
+				maxPixels = int(max(size.Width, size.Height))
+			}
+		}
+		if maxPixels > 0 {
+			n := float64Number(float64(maxPixels))
+			defer Release(n)
+			keys, values = append(keys, keyMax), append(values, n)
+		}
+		opts := dictionary(keys, values)
+		defer Release(opts)
+		img := cgImageSourceCreateThumbnail(src, 0, opts)
+		if img == 0 {
+			err = errors.New("apple: cannot decode the image")
+			return
+		}
+		defer Release(img)
+		out := cfDataCreateMutable(0, 0)
+		defer Release(out)
+		uti := utiPNG
+		if jpeg {
+			uti = utiJPEG
+		}
+		dest := cgImageDestinationCreate(out, uti, 1, 0)
+		if dest == 0 {
+			err = errors.New("apple: cannot encode the image")
+			return
+		}
+		defer Release(dest)
+		var props uintptr
+		if jpeg {
+			q := float64Number(float64(quality))
+			defer Release(q)
+			props = dictionary([]uintptr{keyLossyQuality}, []uintptr{q})
+			defer Release(props)
+		}
+		cgImageDestinationAddImage(dest, img, props)
+		if !cgImageDestinationFinalize(dest) {
+			err = errors.New("apple: cannot encode the image")
+			return
+		}
+		n := cfDataGetLength(out)
+		b := make([]byte, n)
+		if n > 0 {
+			copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
+		}
+		encoded = b
+		outSize = driver.Size{Width: driver.Points(cgImageGetWidth(img)), Height: driver.Points(cgImageGetHeight(img))}
+	})
+	return encoded, outSize, err
 }
 
 // PNG returns data as a PNG and its size in pixels: itself when it is
@@ -146,32 +154,38 @@ func ImageSize(image uintptr) (width, height int) {
 }
 
 // PNGImage encodes an already composited CGImage as a PNG. The caller keeps ownership of image; this function does not retain or release it.
-func PNGImage(image uintptr) ([]byte, error) {
-	encodeOnce.Do(loadEncode)
+func PNGImage(image uintptr) (b []byte, err error) {
 	if image == 0 {
 		return nil, errors.New("apple: empty image")
 	}
-	out := cfDataCreateMutable(0, 0)
-	if out == 0 {
-		return nil, errors.New("apple: cannot create image data")
-	}
-	defer Release(out)
-	dest := cgImageDestinationCreate(out, utiPNG, 1, 0)
-	if dest == 0 {
-		return nil, errors.New("apple: cannot encode the image")
-	}
-	defer Release(dest)
-	cgImageDestinationAddImage(dest, image, 0)
-	if !cgImageDestinationFinalize(dest) {
-		return nil, errors.New("apple: cannot encode the image")
-	}
-	n := cfDataGetLength(out)
-	if n == 0 {
-		return nil, errors.New("apple: cannot encode the image")
-	}
-	b := make([]byte, n)
-	copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
-	return b, nil
+	WithPool(func() {
+		encodeOnce.Do(loadEncode)
+		out := cfDataCreateMutable(0, 0)
+		if out == 0 {
+			err = errors.New("apple: cannot create image data")
+			return
+		}
+		defer Release(out)
+		dest := cgImageDestinationCreate(out, utiPNG, 1, 0)
+		if dest == 0 {
+			err = errors.New("apple: cannot encode the image")
+			return
+		}
+		defer Release(dest)
+		cgImageDestinationAddImage(dest, image, 0)
+		if !cgImageDestinationFinalize(dest) {
+			err = errors.New("apple: cannot encode the image")
+			return
+		}
+		n := cfDataGetLength(out)
+		if n == 0 {
+			err = errors.New("apple: cannot encode the image")
+			return
+		}
+		b = make([]byte, n)
+		copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
+	})
+	return b, err
 }
 
 // PreparePicked returns f as r asks for it: its type and size as it

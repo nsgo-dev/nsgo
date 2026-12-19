@@ -1391,10 +1391,12 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 					comp, err = driver.ParseKTX2(data)
 				}
 			} else {
-				d, err = decodeFile(ctx, lf, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)}, nil)
-				if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
-					d.image = retagColorSpace(d.image, src.ColorSpace)
-				}
+				WithPool(func() {
+					d, err = decodeFile(ctx, lf, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)}, nil)
+					if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+						d.image = retagColorSpace(d.image, src.ColorSpace)
+					}
+				})
 			}
 		} else if err == nil {
 			var data []byte
@@ -1406,16 +1408,20 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 				}
 			}
 			if err == nil && comp == nil {
-				d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
-				if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
-					d.image = retagColorSpace(d.image, src.ColorSpace)
-				}
+				WithPool(func() {
+					d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
+					if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+						d.image = retagColorSpace(d.image, src.ColorSpace)
+					}
+				})
 			}
 		}
 		var compLoaded *loadedImage
 		if err == nil && comp != nil {
-			compLoaded = &loadedImage{}
-			err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
+			WithPool(func() {
+				compLoaded = &loadedImage{}
+				err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
+			})
 		}
 		OnMain(func() {
 			cancel()

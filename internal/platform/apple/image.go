@@ -28,6 +28,7 @@ var (
 	cfNumberGetValue                           func(num uintptr, kind int, value unsafe.Pointer) bool
 	cgImageGetWidth                            func(uintptr) int
 	cgImageGetHeight                           func(uintptr) int
+	cgImageGetBytesPerRow                      func(uintptr) int
 	cgImageGetAlphaInfo                        func(uintptr) uint32
 	cgImageGetColorSpace                       func(uintptr) uintptr
 	cgImageCreateCopyWithColorSpace            func(image, space uintptr) uintptr
@@ -77,6 +78,7 @@ func loadImage(cf, cg uintptr) {
 	reg(&cfNumberGetValue, cf, "CFNumberGetValue")
 	reg(&cgImageGetWidth, cg, "CGImageGetWidth")
 	reg(&cgImageGetHeight, cg, "CGImageGetHeight")
+	reg(&cgImageGetBytesPerRow, cg, "CGImageGetBytesPerRow")
 	reg(&cgImageGetAlphaInfo, cg, "CGImageGetAlphaInfo")
 	reg(&cgImageGetColorSpace, cg, "CGImageGetColorSpace")
 	reg(&cgImageCreateCopyWithColorSpace, cg, "CGImageCreateCopyWithColorSpace")
@@ -338,7 +340,7 @@ func cfFileURL(path string) uintptr {
 
 // decode decodes data upright and at once, at the size r shows it, in
 // one of imagedecode's slots; it returns ctx's error if ctx ends first.
-func decode(ctx context.Context, data []byte, r request) (decoded, error) {
+func decode(ctx context.Context, data []byte, r request) (d decoded, err error) {
 	if len(data) == 0 {
 		return decoded{}, errors.New("apple: empty image data")
 	}
@@ -347,32 +349,39 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 		return decoded{}, err
 	}
 	defer done()
-	if svgdecode.Sniff(data) {
-		return decodeSVG(data, r)
-	}
-	if driver.IsKTX2(data) {
-		comp, err := driver.ParseKTX2(data)
-		if err != nil {
-			return decoded{}, err
+	WithPool(func() {
+		if svgdecode.Sniff(data) {
+			d, err = decodeSVG(data, r)
+			return
 		}
-		return decodeCompressed(comp, r)
-	}
-	ensureImageIO()
-	cfData := cfDataCreate(0, &data[0], len(data))
-	defer Release(cfData)
-	src := cgImageSourceCreateWithData(cfData, 0)
-	if src == 0 {
-		return decoded{}, errors.New("apple: unsupported image data")
-	}
-	defer Release(src)
-	return decodeImageSource(src, r)
+		if driver.IsKTX2(data) {
+			comp, perr := driver.ParseKTX2(data)
+			if perr != nil {
+				err = perr
+				return
+			}
+			d, err = decodeCompressed(comp, r)
+			return
+		}
+		ensureImageIO()
+		cfData := cfDataCreate(0, &data[0], len(data))
+		defer Release(cfData)
+		src := cgImageSourceCreateWithData(cfData, 0)
+		if src == 0 {
+			err = errors.New("apple: unsupported image data")
+			return
+		}
+		defer Release(src)
+		d, err = decodeImageSource(src, r)
+	})
+	return d, err
 }
 
 // decodeFile decodes a verified regular local image file directly through
 // ImageIO's CGImageSourceCreateWithURL so neither encoded file bytes nor
 // decoded pixels enter Go's heap. SVG and KTX2 files are sniffed from a small
 // leading header and fall back to reading bytes without caching in imageload.
-func decodeFile(ctx context.Context, lf imageload.LocalFile, r request, progress imageload.Progress) (decoded, error) {
+func decodeFile(ctx context.Context, lf imageload.LocalFile, r request, progress imageload.Progress) (d decoded, err error) {
 	if lf.Size == 0 {
 		return decoded{}, errors.New("apple: empty image data")
 	}
@@ -389,62 +398,77 @@ func decodeFile(ctx context.Context, lf imageload.LocalFile, r request, progress
 	if len(head) == 0 {
 		return decoded{}, errors.New("apple: empty image data")
 	}
-	if svgdecode.Sniff(head) {
-		data, err := lf.Read(ctx, progress)
-		if err != nil {
-			return decoded{}, err
-		}
-		return decodeSVG(data, r)
-	}
-	if driver.IsKTX2(head) {
-		data, err := lf.Read(ctx, progress)
-		if err != nil {
-			return decoded{}, err
-		}
-		comp, err := driver.ParseKTX2(data)
-		if err != nil {
-			return decoded{}, err
-		}
-		return decodeCompressed(comp, r)
-	}
-	ensureImageIO()
-	if onNetworkVolume(lf.Path) {
-		img, err := decodeNetworkFile(ctx, lf, r, progress)
-		if err != nil && imageload.MaybeSVGHeader(head) {
-			if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
-				return decodeSVG(data, r)
+	WithPool(func() {
+		if svgdecode.Sniff(head) {
+			data, rerr := lf.Read(ctx, progress)
+			if rerr != nil {
+				err = rerr
+				return
 			}
+			d, err = decodeSVG(data, r)
+			return
 		}
-		return img, err
-	}
-	cfURL := cfFileURL(lf.Path)
-	if cfURL == 0 {
-		return decoded{}, errors.New("apple: invalid image file path")
-	}
-	defer Release(cfURL)
-	src := cgImageSourceCreateWithURL(cfURL, 0)
-	if src != 0 {
-		defer Release(src)
-		img, err := decodeImageSource(src, r)
-		if err == nil {
-			if progress != nil && lf.Size > 0 {
-				progress(lf.Size, lf.Size)
+		if driver.IsKTX2(head) {
+			data, rerr := lf.Read(ctx, progress)
+			if rerr != nil {
+				err = rerr
+				return
 			}
-			return img, nil
+			comp, perr := driver.ParseKTX2(data)
+			if perr != nil {
+				err = perr
+				return
+			}
+			d, err = decodeCompressed(comp, r)
+			return
+		}
+		ensureImageIO()
+		if onNetworkVolume(lf.Path) {
+			img, nerr := decodeNetworkFile(ctx, lf, r, progress)
+			if nerr != nil && imageload.MaybeSVGHeader(head) {
+				if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
+					d, err = decodeSVG(data, r)
+					return
+				}
+			}
+			d, err = img, nerr
+			return
+		}
+		cfURL := cfFileURL(lf.Path)
+		if cfURL == 0 {
+			err = errors.New("apple: invalid image file path")
+			return
+		}
+		defer Release(cfURL)
+		src := cgImageSourceCreateWithURL(cfURL, 0)
+		if src != 0 {
+			defer Release(src)
+			img, derr := decodeImageSource(src, r)
+			if derr == nil {
+				if progress != nil && lf.Size > 0 {
+					progress(lf.Size, lf.Size)
+				}
+				d = img
+				return
+			}
+			if imageload.MaybeSVGHeader(head) {
+				if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
+					d, err = decodeSVG(data, r)
+					return
+				}
+			}
+			err = derr
+			return
 		}
 		if imageload.MaybeSVGHeader(head) {
 			if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
-				return decodeSVG(data, r)
+				d, err = decodeSVG(data, r)
+				return
 			}
 		}
-		return decoded{}, err
-	}
-	if imageload.MaybeSVGHeader(head) {
-		if data, rerr := lf.Read(ctx, progress); rerr == nil && svgdecode.Sniff(data) {
-			return decodeSVG(data, r)
-		}
-	}
-	return decoded{}, errors.New("apple: unsupported image data")
+		err = errors.New("apple: unsupported image data")
+	})
+	return d, err
 }
 
 func decodeImageSource(src uintptr, r request) (decoded, error) {
@@ -510,10 +534,10 @@ func LoadStillImage(ctx context.Context, src driver.ImageSource) (uintptr, CGSiz
 	r := request{scale: uriScale(src.URI), ratio: 1, still: true}
 	var img decoded
 	if src.Pixels != nil {
-		img = pixelsImage(src, r)
+		WithPool(func() { img = pixelsImage(src, r) })
 	} else if src.Compressed != nil {
 		var err error
-		img, err = decodeCompressed(src.Compressed, r)
+		WithPool(func() { img, err = decodeCompressed(src.Compressed, r) })
 		if err != nil {
 			return 0, CGSize{}
 		}
@@ -579,27 +603,32 @@ type StillRGBA struct {
 
 // DecodeStillRGBA decodes data into a premultiplied sRGB RGBA bitmap, using
 // svgdecode for SVG and CoreGraphics for raster formats.
-func DecodeStillRGBA(data []byte, cover int, scale float32) (*StillRGBA, error) {
+func DecodeStillRGBA(data []byte, cover int, scale float32) (res *StillRGBA, err error) {
 	if len(data) == 0 {
 		return nil, errors.New("apple: empty image data")
 	}
 	if svgdecode.Sniff(data) {
-		pix, w, h, size, err := svgdecode.Decode(data, cover, scale)
-		if err != nil {
-			return nil, err
+		pix, w, h, size, serr := svgdecode.Decode(data, cover, scale)
+		if serr != nil {
+			return nil, serr
 		}
 		return &StillRGBA{Pix: pix, Width: w, Height: h, Size: size, IsSVG: true}, nil
 	}
-	r := request{scale: 1, ratio: 1, still: true}
-	d, err := decode(context.Background(), data, r)
-	if err != nil {
-		return nil, err
-	}
-	if d.image == 0 {
-		return nil, errors.New("apple: cannot decode the image")
-	}
-	defer Release(d.image)
-	return copyStillRGBA(d.image)
+	WithPool(func() {
+		r := request{scale: 1, ratio: 1, still: true}
+		d, derr := decode(context.Background(), data, r)
+		if derr != nil {
+			err = derr
+			return
+		}
+		if d.image == 0 {
+			err = errors.New("apple: cannot decode the image")
+			return
+		}
+		defer Release(d.image)
+		res, err = copyStillRGBA(d.image)
+	})
+	return res, err
 }
 
 func copyStillRGBA(img uintptr) (*StillRGBA, error) {
@@ -747,7 +776,7 @@ func imageSize(data []byte) (driver.Size, error) {
 
 // imageSizeFile reads a local file's dimensions directly through ImageIO via
 // CGImageSourceCreateWithURL, falling back to byte reads for SVG and KTX2.
-func imageSizeFile(lf imageload.LocalFile) (driver.Size, error) {
+func imageSizeFile(lf imageload.LocalFile) (sz driver.Size, err error) {
 	if lf.Size == 0 {
 		return driver.Size{}, errors.New("apple: empty image data")
 	}
@@ -765,44 +794,56 @@ func imageSizeFile(lf imageload.LocalFile) (driver.Size, error) {
 	if driver.IsKTX2(head) {
 		return driver.KTX2Size(head)
 	}
-	ensureImageIO()
-	cfURL := cfFileURL(lf.Path)
-	if cfURL == 0 {
-		return driver.Size{}, errors.New("apple: invalid image file path")
-	}
-	defer Release(cfURL)
-	src := cgImageSourceCreateWithURL(cfURL, 0)
-	if src != 0 {
-		defer Release(src)
-		sz, err := cgImageSourceSize(src)
-		if err == nil {
-			return sz, nil
+	WithPool(func() {
+		ensureImageIO()
+		cfURL := cfFileURL(lf.Path)
+		if cfURL == 0 {
+			err = errors.New("apple: invalid image file path")
+			return
+		}
+		defer Release(cfURL)
+		src := cgImageSourceCreateWithURL(cfURL, 0)
+		if src != 0 {
+			defer Release(src)
+			s, serr := cgImageSourceSize(src)
+			if serr == nil {
+				sz = s
+				return
+			}
+			if imageload.MaybeSVGHeader(head) {
+				err = imageload.ErrFallback
+				return
+			}
+			err = serr
+			return
 		}
 		if imageload.MaybeSVGHeader(head) {
-			return driver.Size{}, imageload.ErrFallback
+			err = imageload.ErrFallback
+			return
 		}
-		return driver.Size{}, err
-	}
-	if imageload.MaybeSVGHeader(head) {
-		return driver.Size{}, imageload.ErrFallback
-	}
-	return driver.Size{}, errors.New("apple: unsupported image data")
+		err = errors.New("apple: unsupported image data")
+	})
+	return sz, err
 }
 
 // cgImageSize returns the pixel dimensions of raster image bytes via ImageIO.
-func cgImageSize(data []byte) (driver.Size, error) {
+func cgImageSize(data []byte) (sz driver.Size, err error) {
 	if len(data) == 0 {
 		return driver.Size{}, errors.New("apple: empty image data")
 	}
-	ensureImageIO()
-	cfData := cfDataCreate(0, &data[0], len(data))
-	defer Release(cfData)
-	src := cgImageSourceCreateWithData(cfData, 0)
-	if src == 0 {
-		return driver.Size{}, errors.New("apple: unsupported image data")
-	}
-	defer Release(src)
-	return cgImageSourceSize(src)
+	WithPool(func() {
+		ensureImageIO()
+		cfData := cfDataCreate(0, &data[0], len(data))
+		defer Release(cfData)
+		src := cgImageSourceCreateWithData(cfData, 0)
+		if src == 0 {
+			err = errors.New("apple: unsupported image data")
+			return
+		}
+		defer Release(src)
+		sz, err = cgImageSourceSize(src)
+	})
+	return sz, err
 }
 
 func cgImageSourceSize(src uintptr) (driver.Size, error) {
@@ -1070,6 +1111,22 @@ func (iv *ImageView) Start(ratio float64) {
 		ratio = 1
 	}
 	iv.ratio = ratio
+	if src := iv.config.Source; hasSource(src) && src.Pixels == nil && src.Offscreen == nil && src.Compressed == nil &&
+		iv.config.MaxPixels <= 0 && (iv.bounds.Width <= 0 || iv.bounds.Height <= 0) {
+		// Defer decoding until Layout provides non-zero bounds (e.g. while
+		// DisplayNone or before a layout motion places the view). Starting at
+		// {0, 0} makes pointsPerPixel return 0 and decodes at full resolution.
+		if iv.cancel != nil {
+			iv.cancel()
+			iv.cancel = nil
+		}
+		if !iv.quiet {
+			iv.load++
+			iv.redecoding = false
+			iv.show(decoded{}, false, 0)
+		}
+		return
+	}
 	iv.pending = false
 	if iv.cancel != nil {
 		iv.cancel()
@@ -1171,7 +1228,7 @@ func (iv *ImageView) Start(ratio float64) {
 // releases r.space, which its caller retained.
 func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r request, source, quiet, alpha bool) {
 	if r.space != 0 {
-		defer Release(r.space)
+		defer WithPool(func() { Release(r.space) })
 	}
 	var progress imageload.Progress
 	if !quiet {
@@ -1206,25 +1263,23 @@ func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r
 			}
 		}
 		if ctx.Err() != nil {
-			img.release()
+			WithPool(func() { img.release() })
 			return
 		}
 		if err == nil {
-			if len(img.frames) == 0 {
-				img.image = inSpace(img.image, r.space)
-			}
-			if source {
-				if key, ok := makeDecodedKey(src, r); ok {
-					if isLocal {
-						decodedCache.putFile(key, img, lf)
-					} else {
-						decodedCache.put(key, img)
+			WithPool(func() {
+				if len(img.frames) == 0 {
+					img.image = inSpace(img.image, r.space)
+				}
+				if source {
+					if key, ok := makeDecodedKey(src, r); ok {
+						img = decodedCache.share(key, img, lf, isLocal)
 					}
 				}
-			}
-			if alpha {
-				img.prepareAlpha()
-			}
+				if alpha {
+					img.prepareAlpha()
+				}
+			})
 		}
 	}
 	OnMain(func() {
@@ -1254,6 +1309,11 @@ func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r
 			iv.show(img, true, iv.config.FadeDuration)
 			iv.Dispatch(driver.Event{Kind: driver.EventLoad, Size: driver.Size{Width: driver.Points(img.width), Height: driver.Points(img.height)}})
 			iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
+			// The view may have changed size while the initial load decoded.
+			if !iv.closed && iv.load == n && iv.bounds != r.view && iv.outgrown() {
+				iv.pending, iv.quiet = true, true
+				iv.Start(iv.ratio)
+			}
 		}
 	})
 }

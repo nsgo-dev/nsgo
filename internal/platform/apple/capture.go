@@ -14,27 +14,32 @@ func IntersectRects(a, b CGRect) CGRect {
 }
 
 // CroppedPNG encodes a region of an already composited CGImage in sRGB.
-func CroppedPNG(image uintptr, region CGRect) ([]byte, error) {
+func CroppedPNG(image uintptr, region CGRect) (data []byte, err error) {
 	if image == 0 {
 		return nil, errors.New("apple: capture produced no image")
 	}
-	w, h := ImageSize(image)
-	region = IntersectRects(region, Rect(0, 0, float64(w), float64(h)))
-	crop := cgImageCreateWithImageInRect(image, region)
-	defer Release(crop)
-	if crop == 0 {
-		return nil, errors.New("apple: capture has no pixels in its bounds")
-	}
-	w, h = ImageSize(crop)
-	bitmapsLoaded.Do(loadBitmaps)
-	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), srgb, premultipliedFirst|byteOrder32Little)
-	if ctx == 0 {
-		return nil, errors.New("apple: cannot make an sRGB capture")
-	}
-	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), crop)
-	bitmap := cgBitmapContextCreateImage(ctx)
-	defer Release(bitmap)
-	return PNGImage(bitmap)
+	WithPool(func() {
+		w, h := ImageSize(image)
+		region = IntersectRects(region, Rect(0, 0, float64(w), float64(h)))
+		crop := cgImageCreateWithImageInRect(image, region)
+		defer Release(crop)
+		if crop == 0 {
+			err = errors.New("apple: capture has no pixels in its bounds")
+			return
+		}
+		w, h = ImageSize(crop)
+		bitmapsLoaded.Do(loadBitmaps)
+		const premultipliedFirst, byteOrder32Little = 2, 2 << 12
+		ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), srgb, premultipliedFirst|byteOrder32Little)
+		if ctx == 0 {
+			err = errors.New("apple: cannot make an sRGB capture")
+			return
+		}
+		defer Release(ctx)
+		cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), crop)
+		bitmap := cgBitmapContextCreateImage(ctx)
+		defer Release(bitmap)
+		data, err = PNGImage(bitmap)
+	})
+	return data, err
 }

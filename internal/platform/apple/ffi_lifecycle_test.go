@@ -296,3 +296,159 @@ func TestFFIObjCBlockCallbackLifecycleUnderGC(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestCommitPoolOSThreadAffinityAndDrain verifies that CommitPool locks the
+// calling goroutine to one OS thread from Begin until End, supports nesting,
+// ignores extra End calls, and drains autoreleased objects on End.
+func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
+	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY)
+	if err != nil {
+		t.Fatalf("dlopen libSystem: %v", err)
+	}
+	var pthreadSelf func() uintptr
+	purego.RegisterLibFunc(&pthreadSelf, lib, "pthread_self")
+
+	var cp CommitPool
+	// Extra End on an empty pool is a safe no-op.
+	cp.End()
+
+	// Lock the test goroutine inside an outer pool so we can inspect the
+	// thread's autorelease pool stack pointer before and after CommitPool.
+	done := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		outer := poolPush()
+		defer poolPop(outer)
+
+		probe := func() uintptr {
+			p := poolPush()
+			poolPop(p)
+			return p
+		}
+		before := probe()
+
+		for range 16 {
+			cp.Begin()
+			tid1 := pthreadSelf()
+			ack := make(chan struct{})
+			go func() { close(ack) }()
+			<-ack
+			runtime.Gosched()
+			_ = NSString("commit-pool-outer")
+
+			// Nested Begin/End stays on the same OS thread and drains its own scope.
+			cp.Begin()
+			tid2 := pthreadSelf()
+			_ = NSString("commit-pool-inner")
+			cp.End()
+
+			tid3 := pthreadSelf()
+			cp.End()
+			if tid1 != tid2 || tid1 != tid3 {
+				done <- fmt.Errorf("CommitPool migrated OS threads: %#x -> %#x -> %#x", tid1, tid2, tid3)
+				return
+			}
+		}
+
+		if after := probe(); after != before {
+			done <- fmt.Errorf("CommitPool leaked autoreleased objects into outer pool: stack %#x -> %#x", before, after)
+			return
+		}
+		done <- nil
+	}()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool verifies that
+// off-main-thread CoreText (CJK text with kCTLanguageAttributeName, one-line
+// and multi-line framesetter, lazy Layout.laid, caret/line queries) and
+// CFStringTokenizer calls drain their own autorelease pools and leave zero
+// autoreleased objects in the calling OS thread's pool.
+func TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		outer := poolPush()
+		defer poolPop(outer)
+
+		probe := func() uintptr {
+			p := poolPush()
+			poolPop(p)
+			return p
+		}
+
+		// Positive control: verify our stack probe detects an unwrapped
+		// autoreleased object on this OS thread.
+		ctrl := poolPush()
+		cBefore := probe()
+		_ = NSString("positive-control-autorelease")
+		cAfter := probe()
+		poolPop(ctrl)
+		if cAfter == cBefore {
+			done <- fmt.Errorf("autorelease pool probe failed to detect unwrapped NSString: before=%#x after=%#x", cBefore, cAfter)
+			return
+		}
+
+		// Warm up one-time font/attribute caches so the loop checks steady-state
+		// CoreText and CFStringTokenizer calls.
+		eng := TextEngine{}
+		sample := &driver.AttributedText{
+			Text: "你好世界，这是一段测试中英文混排 CoreText 自动换行与分词的文本。Hello World!",
+			Style: driver.TextStyle{
+				Font: driver.Font{
+					Size:     14,
+					Language: "zh-CN",
+				},
+				Color: driver.RGB(0x111111),
+			},
+		}
+		warm := eng.Prepare(sample)
+		warm.Measure(120)
+		warm.Release()
+		_, _ = WordRange(sample.Text, 2)
+		_ = NextWord(sample.Text, 0, 1)
+
+		before := probe()
+
+		for i := range 50 {
+			// Fresh text each iteration to prevent any text-level caching.
+			at := &driver.AttributedText{
+				Text: fmt.Sprintf("第%d条：日本語と中文と한국어の混排テスト、CoreText フレームレイアウト検証 %d", i, i),
+				Style: driver.TextStyle{
+					Font: driver.Font{
+						Size:     driver.Points(13 + (i % 3)),
+						Language: "zh-CN",
+					},
+					Color: driver.RGB(0x222222),
+				},
+			}
+			prep := eng.Prepare(at)
+			sz := prep.Measure(140)
+			lay := prep.Layout(sz).(*Layout)
+			// Trigger lazy Layout.laid(), TextLines(), HitTest(), and IndexAt().
+			_ = lay.TextLines()
+			_ = lay.HitTest(driver.Point{X: 10, Y: 10})
+			_ = lay.IndexAt(CGPoint{X: 10, Y: 10}, Rect(0, 0, float64(sz.Width), float64(sz.Height)))
+			lay.Release()
+			prep.Release()
+
+			// Exercise CFStringTokenizer off the main thread.
+			_, _ = WordRange(at.Text, 3)
+			_ = NextWord(at.Text, 0, 1)
+		}
+
+		if after := probe(); after != before {
+			done <- fmt.Errorf("off-main-thread CoreText/CFStringTokenizer leaked autoreleased objects: pool stack %#x -> %#x", before, after)
+			return
+		}
+		done <- nil
+	}()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

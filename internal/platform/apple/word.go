@@ -54,60 +54,65 @@ func (TextEngine) NextWord(text string, offset int, dir int) int {
 // cfTokenAt and cfEachToken report no tokens for a segment CoreFoundation
 // cannot hold (invalid UTF-8 makes no CFString), which WordRangeWith and
 // NextWordWith then split by UAX #29.
-func cfTokenAt(segment string, localUTF16 int) (int, int, bool) {
+func cfTokenAt(segment string, localUTF16 int) (start, end int, ok bool) {
 	if segment == "" {
 		return 0, 0, false
 	}
-	str := CFString(segment)
-	if str == 0 {
-		return 0, 0, false
-	}
-	defer Release(str)
-	n := cfStringGetLength(str)
-	if localUTF16 < 0 || localUTF16 >= n {
-		return 0, 0, false
-	}
-	tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
-	if tok == 0 {
-		return 0, 0, false
-	}
-	defer Release(tok)
-	cfStringTokenizerGoToIndex(tok, localUTF16)
-	r := cfStringTokenizerCurrentRange(tok)
-	if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
-		return 0, 0, false
-	}
-	return r.Location, r.Location + r.Length, true
+	WithPool(func() {
+		str := CFString(segment)
+		if str == 0 {
+			return
+		}
+		defer Release(str)
+		n := cfStringGetLength(str)
+		if localUTF16 < 0 || localUTF16 >= n {
+			return
+		}
+		tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
+		if tok == 0 {
+			return
+		}
+		defer Release(tok)
+		cfStringTokenizerGoToIndex(tok, localUTF16)
+		r := cfStringTokenizerCurrentRange(tok)
+		if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
+			return
+		}
+		start, end, ok = r.Location, r.Location+r.Length, true
+	})
+	return start, end, ok
 }
 
 func cfEachToken(segment string, yield func(start, end int) bool) bool {
 	if segment == "" {
 		return false
 	}
-	str := CFString(segment)
-	if str == 0 {
-		return false
-	}
-	defer Release(str)
-	n := cfStringGetLength(str)
-	if n <= 0 {
-		return false
-	}
-	tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
-	if tok == 0 {
-		return false
-	}
-	defer Release(tok)
 	seen := false
-	for cfStringTokenizerAdvance(tok) != 0 {
-		r := cfStringTokenizerCurrentRange(tok)
-		if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
-			break
+	WithPool(func() {
+		str := CFString(segment)
+		if str == 0 {
+			return
 		}
-		seen = true
-		if !yield(r.Location, r.Location+r.Length) {
-			break
+		defer Release(str)
+		n := cfStringGetLength(str)
+		if n <= 0 {
+			return
 		}
-	}
+		tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
+		if tok == 0 {
+			return
+		}
+		defer Release(tok)
+		for cfStringTokenizerAdvance(tok) != 0 {
+			r := cfStringTokenizerCurrentRange(tok)
+			if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
+				break
+			}
+			seen = true
+			if !yield(r.Location, r.Location+r.Length) {
+				break
+			}
+		}
+	})
 	return seen
 }

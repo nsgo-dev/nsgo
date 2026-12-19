@@ -186,7 +186,10 @@ type view struct {
 }
 
 type surface struct {
-	viewDrop bool
+	// commitPool drains Objective-C autoreleased objects created on the engine
+	// goroutine during each commit (BeginCommit/EndCommit).
+	commitPool apple.CommitPool
+	viewDrop   bool
 	// shareWake schedules the App Group inbox when the containing app activates.
 	shareWake func()
 
@@ -1670,6 +1673,13 @@ func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
 	return engine.BarrierCapabilities{Applied: true, Presented: true}
 }
 
+// BeginCommit locks the engine goroutine to its OS thread and opens an
+// Objective-C autorelease pool for CoreText and Foundation work during the commit.
+func (s *surface) BeginCommit() { s.commitPool.Begin() }
+
+// EndCommit drains the commit's autorelease pool and unlocks the OS thread.
+func (s *surface) EndCommit() { s.commitPool.End() }
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
 	s.MountCommit(0, b)
@@ -2454,6 +2464,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.revisit()
 		s.applyAnimated()
 	})
+	// Start image loads after stepMotions so animated views already have their
+	// placed bounds before decoding begins.
+	s.startImages()
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
 	}
@@ -2464,10 +2477,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 }
 
-// finish starts what a batch asked for once its frames are set: image
-// loads at the views' sizes and modals' entrances.
+// finish updates modals and starts their entrances once a batch's frames are set.
 func (s *surface) finish() {
-	s.startImages()
 	s.updateModals()
 	if v := s.focused; !onTV() && v != nil && !v.focusable() {
 		v.native.Send(selResign)

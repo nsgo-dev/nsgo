@@ -278,13 +278,15 @@ func fontStrut(f driver.Font) strutSpec {
 	if ok {
 		return s
 	}
-	ref := Font(f)
-	s = strutSpec{
-		ascent:  ctFontGetAscent(ref),
-		descent: ctFontGetDescent(ref),
-		leading: ctFontGetLeading(ref),
-	}
-	Release(ref)
+	WithPool(func() {
+		ref := Font(f)
+		s = strutSpec{
+			ascent:  ctFontGetAscent(ref),
+			descent: ctFontGetDescent(ref),
+			leading: ctFontGetLeading(ref),
+		}
+		Release(ref)
+	})
 	fontStrutCache.Lock()
 	if fontStrutCache.entries == nil || len(fontStrutCache.entries) >= fontCacheLimit {
 		fontStrutCache.entries = make(map[fontKey]strutSpec, fontCacheLimit)
@@ -305,7 +307,10 @@ func Font(f driver.Font) uintptr {
 	if ref := fontCache.get(k); ref != 0 {
 		return ref
 	}
-	font := buildFont(f)
+	var font uintptr
+	WithPool(func() {
+		font = buildFont(f)
+	})
 	if font == 0 {
 		return 0
 	}
@@ -923,49 +928,52 @@ func (TextEngine) RegisterFont(data []byte) error { return RegisterFont(data) }
 
 // Prepare implements core.TextEngine. It is safe off the main thread.
 func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
-	plainASCII := isASCIILine(t.Text)
-	var laid string
-	var toUTF16, toUTF8, pads []int
-	var decos []decoration
-	var fonts []driver.FontExtent
-	if len(t.Attachments) > 0 {
-		fonts = make([]driver.FontExtent, len(t.Attachments))
-		for i, at := range t.Attachments {
-			fonts[i] = fontExtent(placeholderStyle(t, at.Offset))
+	var p *prepared
+	WithPool(func() {
+		plainASCII := isASCIILine(t.Text)
+		var laid string
+		var toUTF16, toUTF8, pads []int
+		var decos []decoration
+		var fonts []driver.FontExtent
+		if len(t.Attachments) > 0 {
+			fonts = make([]driver.FontExtent, len(t.Attachments))
+			for i, at := range t.Attachments {
+				fonts[i] = fontExtent(placeholderStyle(t, at.Offset))
+			}
 		}
-	}
-	if plainASCII && len(t.Spans) == 0 && len(t.Attachments) == 0 {
-		laid = t.Text
-		if t.Style.Decoration != 0 {
-			_, toUTF16, toUTF8, _ = utf16Offsets(t.Text)
+		if plainASCII && len(t.Spans) == 0 && len(t.Attachments) == 0 {
+			laid = t.Text
+			if t.Style.Decoration != 0 {
+				_, toUTF16, toUTF8, _ = utf16Offsets(t.Text)
+				decos = decorations(t, toUTF16)
+			}
+		} else {
+			laid, toUTF16, toUTF8, pads = utf16Offsets(t.Text)
 			decos = decorations(t, toUTF16)
 		}
-	} else {
-		laid, toUTF16, toUTF8, pads = utf16Offsets(t.Text)
-		decos = decorations(t, toUTF16)
-	}
-	str := attributed(t, laid, toUTF16, fonts)
-	utf16Len := cfAttributedStringLength(str)
-	strut := fontStrut(t.Style.Font)
-	if t.Style.LineHeight > 0 {
-		strut.minLineHeight = float64(t.Style.LineHeight)
-		if !canGrow(t) {
-			strut.maxLineHeight = float64(t.Style.LineHeight)
-		}
-	}
-	p := &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
-		shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
-		toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
-	p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0
-	if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
-		p.flush = flushOf(t.Style)
-	}
-	if len(laid) == 0 {
-		p.emptyHeight = strut.ascent + strut.descent + strut.leading
+		str := attributed(t, laid, toUTF16, fonts)
+		utf16Len := cfAttributedStringLength(str)
+		strut := fontStrut(t.Style.Font)
 		if t.Style.LineHeight > 0 {
-			p.emptyHeight = float64(t.Style.LineHeight)
+			strut.minLineHeight = float64(t.Style.LineHeight)
+			if !canGrow(t) {
+				strut.maxLineHeight = float64(t.Style.LineHeight)
+			}
 		}
-	}
+		p = &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
+			shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
+			toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
+		p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0
+		if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
+			p.flush = flushOf(t.Style)
+		}
+		if len(laid) == 0 {
+			p.emptyHeight = strut.ascent + strut.descent + strut.leading
+			if t.Style.LineHeight > 0 {
+				p.emptyHeight = float64(t.Style.LineHeight)
+			}
+		}
+	})
 	return p
 }
 
@@ -1169,7 +1177,10 @@ func (p *prepared) Measure(maxWidth driver.Points) driver.Size {
 	if size, ok := p.measured[k]; ok {
 		return size
 	}
-	size := p.measure(maxWidth)
+	var size driver.Size
+	WithPool(func() {
+		size = p.measure(maxWidth)
+	})
 	if !p.m0Set {
 		p.m0Key, p.m0Size, p.m0Set = k, size, true
 		return size
@@ -1281,12 +1292,15 @@ func rectPath(size CGSize) uintptr {
 
 // Layout implements core.PreparedText: the CTFrame the main thread draws.
 func (p *prepared) Layout(size driver.Size) driver.TextLayout {
-	l := p.layout(size)
-	if len(p.decos) > 0 || len(p.atts) > 0 {
-		p.ensureOffsets()
-		l.toUTF8 = p.toUTF8
-		l.place(p.decos, p.atts, p.fonts, p.toUTF16)
-	}
+	var l *Layout
+	WithPool(func() {
+		l = p.layout(size)
+		if len(p.decos) > 0 || len(p.atts) > 0 {
+			p.ensureOffsets()
+			l.toUTF8 = p.toUTF8
+			l.place(p.decos, p.atts, p.fonts, p.toUTF16)
+		}
+	})
 	return l
 }
 
@@ -1454,12 +1468,14 @@ type Layout struct {
 func (l *Layout) laid() uintptr {
 	if l.str != 0 {
 		l.made.Do(func() {
-			fs := createFramesetter(l.str, l.utf16Len)
-			defer Release(fs)
-			path := rectPath(l.box)
-			defer cgPathRelease(path)
-			l.frame = ctFramesetterCreateFrame(fs, 0, 0, path, 0)
-			l.prepareFrame()
+			WithPool(func() {
+				fs := createFramesetter(l.str, l.utf16Len)
+				defer Release(fs)
+				path := rectPath(l.box)
+				defer cgPathRelease(path)
+				l.frame = ctFramesetterCreateFrame(fs, 0, 0, path, 0)
+				l.prepareFrame()
+			})
 		})
 	}
 	return l.frame
@@ -1504,44 +1520,47 @@ func (l *Layout) caretLines() driver.CaretLayout {
 		// An empty text: one empty line, as high as the box.
 		return driver.CaretLayout{{Box: driver.Bounds{Size: driver.Size{Height: driver.Points(l.height)}}}}
 	}
-	lines, baselines, bases, metrics := l.placedMetrics()
-	units := l.utf16Units()
-	out := make(driver.CaretLayout, 0, len(lines))
-	for i, line := range lines {
-		width := ctLineGetTypographicBounds(line, nil, nil, nil)
-		if line == l.truncated && l.clip > 0 {
-			width = min(width, l.clip)
-		}
-		m := metrics[i]
-		r := ctLineGetStringRange(line)
-		from, to := r.Location+bases[i], r.Location+r.Length+bases[i]
-		origin := baselines[i]
-		cl := driver.CaretLine{Start: from, End: min(to, units),
-			Box: driver.Bounds{Origin: driver.Point{X: driver.Points(origin.X), Y: driver.Points(origin.Y - m.ascent)},
-				Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
-		runs := ctLineGetGlyphRuns(line)
-		for k := range cfArrayGetCount(runs) {
-			cl.Clusters = runClusters(cfArrayGetValueAtIndex(runs, k), r, bases[i], origin.X, cl.Clusters)
-		}
-		// Logical order, each run's last character reaching to the next
-		// run's first, without the line's break.
-		slices.SortFunc(cl.Clusters, func(a, b driver.CaretCluster) int { return a.Start - b.Start })
-		for k := 1; k < len(cl.Clusters); k++ {
-			cl.Clusters[k-1].End = min(cl.Clusters[k-1].End, cl.Clusters[k].Start)
-		}
-		for n := len(cl.Clusters); n > 0 && l.breaksAt(cl.Clusters[n-1].Start); n-- {
-			cl.Clusters = cl.Clusters[:n-1]
-		}
-		if l.pads != nil {
-			cl.Start, cl.End = textOffset(l.pads, cl.Start), textOffset(l.pads, cl.End)
-			for k := range cl.Clusters {
-				c := &cl.Clusters[k]
-				c.Start, c.End = textOffset(l.pads, c.Start), textOffset(l.pads, c.End)
+	var out driver.CaretLayout
+	WithPool(func() {
+		lines, baselines, bases, metrics := l.placedMetrics()
+		units := l.utf16Units()
+		out = make(driver.CaretLayout, 0, len(lines))
+		for i, line := range lines {
+			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			if line == l.truncated && l.clip > 0 {
+				width = min(width, l.clip)
 			}
+			m := metrics[i]
+			r := ctLineGetStringRange(line)
+			from, to := r.Location+bases[i], r.Location+r.Length+bases[i]
+			origin := baselines[i]
+			cl := driver.CaretLine{Start: from, End: min(to, units),
+				Box: driver.Bounds{Origin: driver.Point{X: driver.Points(origin.X), Y: driver.Points(origin.Y - m.ascent)},
+					Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
+			runs := ctLineGetGlyphRuns(line)
+			for k := range cfArrayGetCount(runs) {
+				cl.Clusters = runClusters(cfArrayGetValueAtIndex(runs, k), r, bases[i], origin.X, cl.Clusters)
+			}
+			// Logical order, each run's last character reaching to the next
+			// run's first, without the line's break.
+			slices.SortFunc(cl.Clusters, func(a, b driver.CaretCluster) int { return a.Start - b.Start })
+			for k := 1; k < len(cl.Clusters); k++ {
+				cl.Clusters[k-1].End = min(cl.Clusters[k-1].End, cl.Clusters[k].Start)
+			}
+			for n := len(cl.Clusters); n > 0 && l.breaksAt(cl.Clusters[n-1].Start); n-- {
+				cl.Clusters = cl.Clusters[:n-1]
+			}
+			if l.pads != nil {
+				cl.Start, cl.End = textOffset(l.pads, cl.Start), textOffset(l.pads, cl.End)
+				for k := range cl.Clusters {
+					c := &cl.Clusters[k]
+					c.Start, c.End = textOffset(l.pads, c.Start), textOffset(l.pads, c.End)
+				}
+			}
+			cl.RTL = len(cl.Clusters) > 0 && cl.Clusters[0].RTL
+			out = append(out, cl)
 		}
-		cl.RTL = len(cl.Clusters) > 0 && cl.Clusters[0].RTL
-		out = append(out, cl)
-	}
+	})
 	return out
 }
 
@@ -1647,32 +1666,35 @@ func (l *Layout) TextLines() []driver.TextLine {
 	if l == nil || l.empty() {
 		return nil
 	}
-	lines, baselines, bases, metrics := l.placedMetrics()
-	out := make([]driver.TextLine, 0, len(lines))
-	for i, line := range lines {
-		width := ctLineGetTypographicBounds(line, nil, nil, nil)
-		if line == l.truncated && l.clip > 0 {
-			width = min(width, l.clip)
-		}
-		m := metrics[i]
-		r := ctLineGetStringRange(line)
-		start, end := r.Location+bases[i], r.Location+r.Length+bases[i]
-		if line == l.truncated {
-			end = l.utf16Units() // the rest, which the line stands for
-		}
-		tl := driver.TextLine{Ascender: driver.Points(m.ascent), Descender: driver.Points(m.descent),
-			Bounds: driver.Bounds{Origin: driver.Point{X: driver.Points(baselines[i].X), Y: driver.Points(baselines[i].Y - m.ascent - m.leading/2)},
-				Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
-		if n := l.utf16Units(); n >= 0 {
-			tl.Start, tl.End = l.byteAt(min(max(start, 0), n)), l.byteAt(min(max(end, 0), n))
-		}
-		if runs := ctLineGetGlyphRuns(line); cfArrayGetCount(runs) > 0 {
-			if font := cfDictionaryGetValue(ctRunGetAttributes(cfArrayGetValueAtIndex(runs, 0)), attrFont); font != 0 {
-				tl.CapHeight, tl.XHeight = driver.Points(ctFontGetCapHeight(font)), driver.Points(ctFontGetXHeight(font))
+	var out []driver.TextLine
+	WithPool(func() {
+		lines, baselines, bases, metrics := l.placedMetrics()
+		out = make([]driver.TextLine, 0, len(lines))
+		for i, line := range lines {
+			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			if line == l.truncated && l.clip > 0 {
+				width = min(width, l.clip)
 			}
+			m := metrics[i]
+			r := ctLineGetStringRange(line)
+			start, end := r.Location+bases[i], r.Location+r.Length+bases[i]
+			if line == l.truncated {
+				end = l.utf16Units() // the rest, which the line stands for
+			}
+			tl := driver.TextLine{Ascender: driver.Points(m.ascent), Descender: driver.Points(m.descent),
+				Bounds: driver.Bounds{Origin: driver.Point{X: driver.Points(baselines[i].X), Y: driver.Points(baselines[i].Y - m.ascent - m.leading/2)},
+					Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
+			if n := l.utf16Units(); n >= 0 {
+				tl.Start, tl.End = l.byteAt(min(max(start, 0), n)), l.byteAt(min(max(end, 0), n))
+			}
+			if runs := ctLineGetGlyphRuns(line); cfArrayGetCount(runs) > 0 {
+				if font := cfDictionaryGetValue(ctRunGetAttributes(cfArrayGetValueAtIndex(runs, 0)), attrFont); font != 0 {
+					tl.CapHeight, tl.XHeight = driver.Points(ctFontGetCapHeight(font)), driver.Points(ctFontGetXHeight(font))
+				}
+			}
+			out = append(out, tl)
 		}
-		out = append(out, tl)
-	}
+	})
 	return out
 }
 
@@ -1682,32 +1704,36 @@ func (l *Layout) IndexAt(p CGPoint, box CGRect) int {
 	if l == nil || l.empty() {
 		return -1
 	}
-	x, y := p.X-box.Origin.X, p.Y-box.Origin.Y // from the box's top left
-	lines, baselines, bases, metrics := l.placedMetrics()
-	for i, line := range lines {
-		width := ctLineGetTypographicBounds(line, nil, nil, nil)
-		m := metrics[i]
-		o := baselines[i]
-		if y < o.Y-m.ascent-m.leading/2 || y > o.Y+m.descent+m.leading/2 {
-			continue
+	res := -1
+	WithPool(func() {
+		x, y := p.X-box.Origin.X, p.Y-box.Origin.Y // from the box's top left
+		lines, baselines, bases, metrics := l.placedMetrics()
+		for i, line := range lines {
+			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			m := metrics[i]
+			o := baselines[i]
+			if y < o.Y-m.ascent-m.leading/2 || y > o.Y+m.descent+m.leading/2 {
+				continue
+			}
+			lx := x - o.X
+			if lx < 0 || lx > width {
+				return
+			}
+			r := ctLineGetStringRange(line)
+			idx := ctLineIndexForPosition(line, CGPoint{X: lx})
+			// The index is the caret's: step back when it is past the point.
+			if idx > r.Location && ctLineOffsetForIndex(line, idx, nil) > lx {
+				idx--
+			}
+			idx = min(max(idx, r.Location), r.Location+r.Length-1) + bases[i]
+			if idx < 0 || idx >= l.utf16Units() {
+				return
+			}
+			res = l.byteAt(idx)
+			return
 		}
-		lx := x - o.X
-		if lx < 0 || lx > width {
-			return -1
-		}
-		r := ctLineGetStringRange(line)
-		idx := ctLineIndexForPosition(line, CGPoint{X: lx})
-		// The index is the caret's: step back when it is past the point.
-		if idx > r.Location && ctLineOffsetForIndex(line, idx, nil) > lx {
-			idx--
-		}
-		idx = min(max(idx, r.Location), r.Location+r.Length-1) + bases[i]
-		if idx < 0 || idx >= l.utf16Units() {
-			return -1
-		}
-		return l.byteAt(idx)
-	}
-	return -1
+	})
+	return res
 }
 
 // utf16Units returns the number of UTF-16 code units in l's laid text.

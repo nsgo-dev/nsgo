@@ -4,6 +4,7 @@ package apple
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"math"
 	"os"
 	"sync"
@@ -17,6 +18,8 @@ const decodedCacheMaxEntries = 256
 type decodedCacheKey struct {
 	uri      string
 	headers  string
+	dataHash [32]byte
+	hasData  bool
 	version  uint64
 	mode     driver.ResizeMode
 	sampling driver.ImageSampling
@@ -25,6 +28,8 @@ type decodedCacheKey struct {
 	viewW    int
 	viewH    int
 	ratio    int
+	scale    int
+	space    uintptr
 }
 
 type decodedCacheEntry struct {
@@ -58,31 +63,58 @@ func newDecodedImageCache(limit int64) *decodedImageCache {
 
 var decodedCache = newDecodedImageCache(driver.DefaultImageCacheLimit)
 
+// bucketPixels rounds points*ratio up to a step that stays within redecode's
+// [0.75, 1.25] tolerance band across all sizes, so views of different icon
+// sizes (e.g. 14 pt vs 24 pt) neither share a blurry decode nor redecode-loop.
 func bucketPixels(points, ratio float64) int {
 	px := points * max(ratio, 1)
 	if px <= 0 {
 		return 0
 	}
-	return int(math.Ceil(px/64.0)) * 64
+	var step float64
+	switch {
+	case px <= 16:
+		return int(math.Ceil(px))
+	case px <= 32:
+		step = 4
+	case px <= 64:
+		step = 8
+	case px <= 128:
+		step = 16
+	case px <= 256:
+		step = 32
+	default:
+		step = 64
+	}
+	return int(math.Ceil(px/step)) * int(step)
 }
 
 func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
-	if src.URI == "" || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil || len(src.Data) > 0 || driver.ImageSourceCheck(src) != nil {
+	if (src.URI == "" && len(src.Data) == 0) || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil || driver.ImageSourceCheck(src) != nil {
 		return decodedCacheKey{}, false
 	}
 	if r.blur > 0 {
 		return decodedCacheKey{}, false
 	}
-	var hdrKey string
-	if driver.HasSchemePrefix(src.URI, "http") || driver.HasSchemePrefix(src.URI, "https") {
-		hdrKey = driver.ImageHeadersKey(src.Headers)
+	scale := r.scale
+	if scale <= 0 {
+		scale = 1
 	}
 	key := decodedCacheKey{
-		uri:      src.URI,
-		headers:  hdrKey,
 		version:  src.Version,
 		sampling: r.sampling,
 		still:    r.still,
+		scale:    int(math.Round(scale * 100)),
+		space:    r.space,
+	}
+	if len(src.Data) > 0 {
+		key.hasData = true
+		key.dataHash = sha256.Sum256(src.Data)
+	} else {
+		key.uri = src.URI
+		if driver.HasSchemePrefix(src.URI, "http") || driver.HasSchemePrefix(src.URI, "https") {
+			key.headers = driver.ImageHeadersKey(src.Headers)
+		}
 	}
 	if r.sampling == driver.ImageSamplingNearest {
 		return key, true
@@ -147,15 +179,84 @@ func (c *decodedImageCache) putFile(key decodedCacheKey, d decoded, lf imageload
 	c.putWithFile(key, d, lf.Path, lf.Size, lf.ModTime)
 }
 
+func decodedBytes(img uintptr) int64 {
+	w, h := cgImageGetWidth(img), cgImageGetHeight(img)
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	sz := int64(w) * int64(h) * 4
+	if cgImageGetBytesPerRow != nil {
+		if bpr := int64(cgImageGetBytesPerRow(img)); bpr > 0 {
+			if actual := bpr * int64(h); actual > sz {
+				sz = actual
+			}
+		}
+	}
+	return sz
+}
+
+// share caches d under key or, when a matching entry was already cached by a
+// concurrent decode, releases d and returns a retained reference to the cached
+// CGImage so views loading the same asset simultaneously share one backing store.
+func (c *decodedImageCache) share(key decodedCacheKey, d decoded, lf imageload.LocalFile, isLocal bool) decoded {
+	if d.image == 0 || len(d.frames) > 1 {
+		return d
+	}
+	sz := decodedBytes(d.image)
+	if sz <= 0 {
+		return d
+	}
+	var filePath string
+	var fileSize, modTime int64
+	if isLocal {
+		filePath, fileSize, modTime = lf.Path, lf.Size, lf.ModTime
+	}
+	c.mu.Lock()
+	if c.limit == 0 || sz > c.limit/4 {
+		c.mu.Unlock()
+		return d
+	}
+	if old, ok := c.entries[key]; ok && old.img.image != 0 {
+		if !isLocal || (old.filePath == filePath && old.fileSize == fileSize && old.modTime == modTime) {
+			c.order.MoveToFront(old.elem)
+			shared := old.img
+			shared.image = Retain(old.img.image)
+			shared.alpha = nil
+			c.mu.Unlock()
+			d.release()
+			return shared
+		}
+		c.removeLocked(old)
+	}
+	stored := d
+	stored.image = Retain(d.image)
+	stored.frames = nil
+	stored.delays = nil
+	stored.alpha = nil
+	e := &decodedCacheEntry{
+		key:      key,
+		img:      stored,
+		bytes:    sz,
+		filePath: filePath,
+		fileSize: fileSize,
+		modTime:  modTime,
+	}
+	e.elem = c.order.PushFront(e)
+	c.entries[key] = e
+	c.bytes += sz
+	c.evictLocked()
+	c.mu.Unlock()
+	return d
+}
+
 func (c *decodedImageCache) putWithFile(key decodedCacheKey, d decoded, filePath string, fileSize, modTime int64) {
 	if d.image == 0 || len(d.frames) > 1 {
 		return
 	}
-	w, h := cgImageGetWidth(d.image), cgImageGetHeight(d.image)
-	if w <= 0 || h <= 0 {
+	sz := decodedBytes(d.image)
+	if sz <= 0 {
 		return
 	}
-	sz := int64(w) * int64(h) * 4
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.limit == 0 || sz > c.limit/4 {

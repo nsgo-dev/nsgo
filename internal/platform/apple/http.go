@@ -226,29 +226,31 @@ func session() objc.ID {
 					}},
 			})
 		urlSession.delegate = objc.ID(class).Send(sel("new"))
-		config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
-		config.Send(sel("setURLCache:"), objc.ID(0))
-		config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
-		config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
-		config.Send(sel("setHTTPShouldSetCookies:"), false)
-		config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
-		config.Send(sel("setTimeoutIntervalForResource:"), float64(imageload.HTTPResourceTimeout.Seconds()))
-		urlSession.id = objc.ID(Class("NSURLSession")).Send(
-			sel("sessionWithConfiguration:delegate:delegateQueue:"),
-			config, urlSession.delegate, objc.ID(0),
-		).Send(sel("retain"))
-		fileSession.Do(func() {
-			// The same configuration, but a fetch to a file is bounded only by URLSession's default week, as updatedownload stops one that stalls.
+		withPool(func() {
 			config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
 			config.Send(sel("setURLCache:"), objc.ID(0))
-			config.Send(sel("setRequestCachePolicy:"), uint(1))
+			config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
 			config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
 			config.Send(sel("setHTTPShouldSetCookies:"), false)
 			config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
-			fileSession.id = objc.ID(Class("NSURLSession")).Send(
+			config.Send(sel("setTimeoutIntervalForResource:"), float64(imageload.HTTPResourceTimeout.Seconds()))
+			urlSession.id = objc.ID(Class("NSURLSession")).Send(
 				sel("sessionWithConfiguration:delegate:delegateQueue:"),
 				config, urlSession.delegate, objc.ID(0),
 			).Send(sel("retain"))
+			fileSession.Do(func() {
+				// The same configuration, but a fetch to a file is bounded only by URLSession's default week, as updatedownload stops one that stalls.
+				config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
+				config.Send(sel("setURLCache:"), objc.ID(0))
+				config.Send(sel("setRequestCachePolicy:"), uint(1))
+				config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
+				config.Send(sel("setHTTPShouldSetCookies:"), false)
+				config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
+				fileSession.id = objc.ID(Class("NSURLSession")).Send(
+					sel("sessionWithConfiguration:delegate:delegateQueue:"),
+					config, urlSession.delegate, objc.ID(0),
+				).Send(sel("retain"))
+			})
 		})
 	})
 	return urlSession.id

@@ -32,12 +32,12 @@ func TestApplePoolPushPopRequireLockedOSThread(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", path, err)
 		}
-		checkScope := func(scopeName string, body *ast.BlockStmt) {
+		checkScope := func(scopeName string, recvType string, body *ast.BlockStmt) {
 			if body == nil {
 				return
 			}
-			var lockPos token.Pos
-			var poolCalls []token.Pos
+			var lockPos, unlockPos token.Pos
+			var pushCalls, popCalls []token.Pos
 			ast.Inspect(body, func(n ast.Node) bool {
 				if _, isLit := n.(*ast.FuncLit); isLit {
 					// Nested closures have their own goroutine/call context and are checked separately.
@@ -49,22 +49,41 @@ func TestApplePoolPushPopRequireLockedOSThread(t *testing.T) {
 				}
 				switch fn := call.Fun.(type) {
 				case *ast.Ident:
-					if fn.Name == "poolPush" || fn.Name == "poolPop" {
-						poolCalls = append(poolCalls, call.Pos())
+					if fn.Name == "poolPush" {
+						pushCalls = append(pushCalls, call.Pos())
+					} else if fn.Name == "poolPop" {
+						popCalls = append(popCalls, call.Pos())
 					}
 				case *ast.SelectorExpr:
-					if pkg, ok := fn.X.(*ast.Ident); ok && pkg.Name == "runtime" && fn.Sel.Name == "LockOSThread" {
-						if !lockPos.IsValid() {
+					if pkg, ok := fn.X.(*ast.Ident); ok && pkg.Name == "runtime" {
+						if fn.Sel.Name == "LockOSThread" && !lockPos.IsValid() {
 							lockPos = call.Pos()
+						} else if fn.Sel.Name == "UnlockOSThread" && !unlockPos.IsValid() {
+							unlockPos = call.Pos()
 						}
 					}
 				}
 				return true
 			})
+			poolCalls := append(pushCalls, popCalls...)
 			if len(poolCalls) == 0 {
 				return
 			}
 			checkedCalls += len(poolCalls)
+			// (*CommitPool).End pairs with (*CommitPool).Begin, which locked the OS thread before pushing.
+			if recvType == "CommitPool" && scopeName == "End" && len(pushCalls) == 0 {
+				if !unlockPos.IsValid() {
+					t.Errorf("%s (%s): calls poolPop without runtime.UnlockOSThread", fset.Position(popCalls[0]), scopeName)
+					return
+				}
+				for _, p := range popCalls {
+					if p > unlockPos {
+						t.Errorf("%s (%s): calls poolPop after runtime.UnlockOSThread at %s",
+							fset.Position(p), scopeName, fset.Position(unlockPos))
+					}
+				}
+				return
+			}
 			if !lockPos.IsValid() {
 				t.Errorf("%s (%s): calls poolPush/poolPop without runtime.LockOSThread in the same function; use WithPool instead",
 					fset.Position(poolCalls[0]), scopeName)
@@ -78,12 +97,26 @@ func TestApplePoolPushPopRequireLockedOSThread(t *testing.T) {
 			}
 		}
 
+		recvTypeName := func(fn *ast.FuncDecl) string {
+			if fn.Recv == nil || len(fn.Recv.List) == 0 {
+				return ""
+			}
+			t := fn.Recv.List[0].Type
+			if star, ok := t.(*ast.StarExpr); ok {
+				t = star.X
+			}
+			if id, ok := t.(*ast.Ident); ok {
+				return id.Name
+			}
+			return ""
+		}
+
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch fn := n.(type) {
 			case *ast.FuncDecl:
-				checkScope(fn.Name.Name, fn.Body)
+				checkScope(fn.Name.Name, recvTypeName(fn), fn.Body)
 			case *ast.FuncLit:
-				checkScope("func literal", fn.Body)
+				checkScope("func literal", "", fn.Body)
 			}
 			return true
 		})

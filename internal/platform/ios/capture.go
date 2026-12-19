@@ -59,8 +59,14 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			return
 		}
 		go func() {
-			defer apple.Release(img)
-			data, err := apple.PNGImage(img)
+			var (
+				data []byte
+				err  error
+			)
+			apple.WithPool(func() {
+				defer apple.Release(img)
+				data, err = apple.PNGImage(img)
+			})
 			answer(data, err)
 		}()
 	})

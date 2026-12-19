@@ -33,25 +33,29 @@ func (renderCanvasEnabler) EnableCanvasVertices() { EnableCanvasVertices() }
 
 // RenderDrawing plays a recording into owned RGBA pixels without a window.
 // Its synchronous image resolver has no access to the view caches or main queue.
-func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
-	driver.MaybeEnableCanvasImages(renderCanvasEnabler{})
-	driver.MaybeEnableCanvasVertices(renderCanvasEnabler{})
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	r := &drawingRenderer{ctx: ctx, images: map[renderImageKey]*loadedImage{}, visiting: map[*driver.OffscreenCanvas]bool{}}
-	defer r.release()
-	bitmap, width, height, err := r.bitmap(d, size, scale)
-	if err != nil {
-		return nil, err
-	}
-	defer Release(bitmap)
-	pixels := cgOffscreenBitmapData(bitmap)
-	if pixels == nil {
-		return nil, errors.New("apple: bitmap has no pixels")
-	}
-	out := image.NewRGBA(image.Rect(0, 0, width, height))
-	copy(out.Pix, unsafe.Slice((*byte)(pixels), len(out.Pix)))
-	return out, nil
+func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (out *image.RGBA, err error) {
+	WithPool(func() {
+		driver.MaybeEnableCanvasImages(renderCanvasEnabler{})
+		driver.MaybeEnableCanvasVertices(renderCanvasEnabler{})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		r := &drawingRenderer{ctx: ctx, images: map[renderImageKey]*loadedImage{}, visiting: map[*driver.OffscreenCanvas]bool{}}
+		defer r.release()
+		bitmap, width, height, berr := r.bitmap(d, size, scale)
+		if berr != nil {
+			err = berr
+			return
+		}
+		defer Release(bitmap)
+		pixels := cgOffscreenBitmapData(bitmap)
+		if pixels == nil {
+			err = errors.New("apple: bitmap has no pixels")
+			return
+		}
+		out = image.NewRGBA(image.Rect(0, 0, width, height))
+		copy(out.Pix, unsafe.Slice((*byte)(pixels), len(out.Pix)))
+	})
+	return out, err
 }
 
 type drawingRenderer struct {

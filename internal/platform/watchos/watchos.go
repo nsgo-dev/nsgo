@@ -70,6 +70,7 @@ func viewOf(n *watchNode) *view {
 }
 
 type surface struct {
+	commitPool apple.CommitPool
 	watchTree
 	sensors apple.Sensors
 	auths   authSessions
@@ -328,6 +329,13 @@ func (s *surface) EnableCanvas() {
 		watchRenderDrawing.Store(&fn)
 	}
 }
+
+// BeginCommit locks the engine goroutine to its OS thread and opens an
+// Objective-C autorelease pool for CoreText and Foundation work during the commit.
+func (s *surface) BeginCommit() { s.commitPool.Begin() }
+
+// EndCommit drains the commit's autorelease pool and unlocks the OS thread.
+func (s *surface) EndCommit() { s.commitPool.End() }
 
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {

@@ -126,17 +126,27 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 				fallback(errors.New("macos: window capture is unavailable"))
 				return
 			}
-			// A window number and IncludingWindow keep every other app out.
-			const includingWindow, ignoreFrame, bestResolution = 1 << 3, 1 << 0, 1 << 3
-			rect := apple.Rect(region.Origin.X, regionTop, region.Size.Width, region.Size.Height)
-			img := captureLegacyWindow(rect, includingWindow, uint32(number), ignoreFrame|bestResolution)
+			var (
+				img  uintptr
+				data []byte
+				err  error
+			)
+			apple.WithPool(func() {
+				// A window number and IncludingWindow keep every other app out.
+				const includingWindow, ignoreFrame, bestResolution = 1 << 3, 1 << 0, 1 << 3
+				rect := apple.Rect(region.Origin.X, regionTop, region.Size.Width, region.Size.Height)
+				img = captureLegacyWindow(rect, includingWindow, uint32(number), ignoreFrame|bestResolution)
+				if img == 0 {
+					return
+				}
+				defer apple.Release(img)
+				w, h := apple.ImageSize(img)
+				data, err = apple.CroppedPNG(img, apple.Rect(0, 0, float64(w), float64(h)))
+			})
 			if img == 0 {
 				fallback(errors.New("macos: the window produced no screenshot"))
 				return
 			}
-			defer apple.Release(img)
-			w, h := apple.ImageSize(img)
-			data, err := apple.CroppedPNG(img, apple.Rect(0, 0, float64(w), float64(h)))
 			answer(data, err)
 		}()
 	})
@@ -192,8 +202,14 @@ func (s *surface) captureLayer(localRegion apple.CGRect, scale float64, answer f
 		math.Ceil(localRegion.Size.Height*scale),
 	)
 	go func() {
-		defer apple.Release(img)
-		data, err := apple.CroppedPNG(img, crop)
+		var (
+			data []byte
+			err  error
+		)
+		apple.WithPool(func() {
+			defer apple.Release(img)
+			data, err = apple.CroppedPNG(img, crop)
+		})
 		answer(data, err)
 	}()
 }
@@ -247,8 +263,14 @@ func captureSCWindow(manager, window objc.ID, frame, region apple.CGRect, scale 
 		}
 		apple.Retain(img)
 		go func() {
-			defer apple.Release(img)
-			data, err := apple.CroppedPNG(img, crop)
+			var (
+				data []byte
+				err  error
+			)
+			apple.WithPool(func() {
+				defer apple.Release(img)
+				data, err = apple.CroppedPNG(img, crop)
+			})
 			answer(data, err)
 		}()
 	})
