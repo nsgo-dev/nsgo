@@ -77,6 +77,8 @@ core.Text{Spans: []core.Span{
 
 Text follows the user's text size unless `NoFontScaling` is set; `MaxFontSizeMultiplier` caps it.
 
+`FontSmoothing: core.FontSmoothingAntialiased`, or the `antialiased` class, draws lighter grayscale-antialiased glyphs on macOS and the web, as CSS's `-webkit-font-smoothing: antialiased`; text inherits it, and `FontSmoothingAuto` (`subpixel-antialiased`) restores the platform's rendering.
+
 ## Selection
 
 `SelectableOn` lets the user select and copy a text. A `View` with `Selectable` selects its texts together, like a web page. `OnTextSelection` reports the selection as text, Markdown and HTML, with `Bounds`, the box of its lines, and `FocusBounds`, the caret where the user's drag ended, both in the view: move them into the surface with the view's `Ref.Bounds` to anchor an `Overlay` beside the selection. `cx.ClearTextSelection` clears any active selectable-text highlight and cancels a selection drag in progress.
@@ -136,7 +138,7 @@ editor.Run(richeditor.FindNext)
 
 `FindNext` and `FindPrev` wrap, and the `NoWrap` forms stop at the ends. `ReplaceNext` replaces the selected match and selects the next one, or selects the next match when none is selected; `ReplaceNextNoWrap` does not wrap. `ReplaceCurrent` replaces an exactly selected match and keeps its replacement selected. `ReplaceAll` takes one undo step. Run the same commands by name with `Session.RunNamed`: `setSearchState` takes a `query` (a `SearchQuery` or an object with `search`, `replace`, `caseSensitive`, `wholeWord`, `regexp` and `literal`) and an optional `range` (a `SearchRange`, a pointer to one, or an object with `from` and `to`), beside `findNext`, `findNextNoWrap`, `findPrev`, `findPrevNoWrap`, `replaceNext`, `replaceNextNoWrap`, `replaceCurrent` and `replaceAll`. Pass a `*richeditor.SearchRange` instead of `nil` to search part of the document. An empty query clears the highlights. Search ignores case unless `CaseSensitive` is set. Unless `Literal` is set, `\n`, `\r`, `\t` and `\\` in a plain query and in `Replace` are those characters. A plain query reads `\r\n` and `\r` as `\n`. With `Regexp`, Go's regular expression syntax applies. `Replace` expands `$&` (the match) and `$$` always; only `$1`..`$9` take capture groups with `Regexp`, not Go's `${name}` or `$10`. Read `Matches` and `Err` from `richeditor.SearchStateOf(editor.State())`, and call `q.Err()` or `q.Valid()` on a query.
 
-Call `Ref.RevealPosition(pos, center)` on a `base/richeditor.Ref` to scroll a document position into view once layout settles—vertically centered when `center` is true, or at the nearest edge otherwise—without changing selection, focus, undo history or active composition.
+Call `Ref.RevealPosition(pos, center)` on a `base/richeditor.Ref` to scroll a document position into view once layout settles—vertically centered when `center` is true, or at the nearest edge otherwise—without changing selection, focus, undo history or active composition. `View.ScrollMargin` keeps what it and the selection reveal that far clear of the viewport's top and bottom, such as below a header floating over the editor.
 
 For a custom text control, `Ref.OpenEditMenu` opens the system's edit menu over a focused `core.Input`, and `Input.OnCaretDrag` receives `core.CaretDrag` offsets from a software keyboard's trackpad gesture (such as iOS's spacebar drag).
 

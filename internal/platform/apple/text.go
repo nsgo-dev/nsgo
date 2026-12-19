@@ -31,6 +31,7 @@ var (
 	cgContextTranslateCTM         func(ctx uintptr, x, y float64)
 	cgContextScaleCTM             func(ctx uintptr, x, y float64)
 	cgContextSetTextPosition      func(ctx uintptr, x, y float64)
+	cgContextSetShouldSmoothFonts func(ctx uintptr, smooth bool)
 	ctFontCreateUIFont            func(kind uint32, size float64, lang uintptr) uintptr
 	ctFontCreateWithName          func(name uintptr, size float64, matrix uintptr) uintptr
 	ctFontCopyFontDescriptor      func(font uintptr) uintptr
@@ -86,6 +87,7 @@ var (
 	attrCascadeList, attrFamilyName, attrWidth, attrLanguage   uintptr
 	attrMatrix                                                 uintptr
 	attrHidden, attrTruncToken, hiddenAttrVal                  uintptr
+	attrAntialiased                                            uintptr
 	syntheticObliqueData                                       uintptr
 
 	ctFontDescriptorCreateWithAttrs func(attrs uintptr) uintptr
@@ -123,6 +125,7 @@ func loadText(cf, cg uintptr) {
 	reg(&cgContextTranslateCTM, cg, "CGContextTranslateCTM")
 	reg(&cgContextScaleCTM, cg, "CGContextScaleCTM")
 	reg(&cgContextSetTextPosition, cg, "CGContextSetTextPosition")
+	reg(&cgContextSetShouldSmoothFonts, cg, "CGContextSetShouldSmoothFonts")
 	reg(&ctFontCreateUIFont, ct, "CTFontCreateUIFontForLanguage")
 	reg(&ctFontCreateWithName, ct, "CTFontCreateWithName")
 	reg(&ctFontCopyFontDescriptor, ct, "CTFontCopyFontDescriptor")
@@ -191,6 +194,7 @@ func loadText(cf, cg uintptr) {
 	attrFeatureTag = constant(ct, "kCTFontOpenTypeFeatureTag")
 	attrFeatureValue = constant(ct, "kCTFontOpenTypeFeatureValue")
 	attrHidden = CFString("NSGoHidden")
+	attrAntialiased = CFString("NSGoAntialiased")
 	attrTruncToken = CFString("NSGoTruncToken")
 	hiddenAttrVal = int32Number(1)
 	unboundedOption := optionalConstant(ct, "kCTTypesetterOptionAllowUnboundedLayout")
@@ -806,6 +810,9 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 	if k.hidden {
 		keys, values = append(keys, attrHidden), append(values, hiddenAttrVal)
 	}
+	if st.Antialiased {
+		keys, values = append(keys, attrAntialiased), append(values, hiddenAttrVal)
+	}
 	attrs := runAttributes(st, keys, values, k.noLanguage, k.noFontLanguage)
 	for _, ref := range owned {
 		Release(ref)
@@ -967,7 +974,7 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 			}
 		}
 		p = &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
-			shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
+			shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), antialiased: antialiased(t), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
 			toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
 		p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0 && t.Style.Indent <= 0
 		if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
@@ -1038,6 +1045,7 @@ type prepared struct {
 	shadow      driver.TextShadow
 	strut       strutSpec
 	hasHidden   bool
+	antialiased bool
 	plainASCII  bool
 	emptyHeight float64
 	text        string
@@ -1345,7 +1353,7 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 }
 
 func (p *prepared) layout(size driver.Size) *Layout {
-	l := &Layout{utf16Len: p.utf16Len, height: float64(size.Height), text: p.text, toUTF8: p.toUTF8, pads: p.pads, shadow: p.shadow, strut: p.strut, hasHidden: p.hasHidden}
+	l := &Layout{utf16Len: p.utf16Len, height: float64(size.Height), text: p.text, toUTF8: p.toUTF8, pads: p.pads, shadow: p.shadow, strut: p.strut, hasHidden: p.hasHidden, antialiased: p.antialiased}
 	if p.emptyHeight > 0 {
 		return l
 	}
@@ -1500,6 +1508,10 @@ type Layout struct {
 	// shadow is drawn behind the glyphs and their lines.
 	shadow    driver.TextShadow
 	hasHidden bool
+	// antialiased is set when a span draws its glyphs without font
+	// smoothing (driver.TextStyle.Antialiased), which drawRuns does run
+	// by run.
+	antialiased bool
 
 	text   string
 	toUTF8 []int
@@ -1860,7 +1872,7 @@ func (l *Layout) DrawDirect(ctx uintptr, layerHeight, originX, originY float64, 
 	if l == nil || ctx == 0 || l.empty() {
 		return true
 	}
-	if l.shadow.Color != 0 || len(l.over) > 0 || l.hasHidden ||
+	if l.shadow.Color != 0 || len(l.over) > 0 || l.hasHidden || l.antialiased ||
 		l.frame != 0 || l.str != 0 || l.shown != 1 || l.clip > 0 || l.truncated == 0 {
 		return false
 	}
@@ -1943,8 +1955,8 @@ func (l *Layout) drawGlyphs(ctx uintptr, viewHeight float64, box CGRect) {
 	// CoreText draws bottom-up; flip the view's top-down coordinates.
 	cgContextTranslateCTM(ctx, 0, viewHeight)
 	cgContextScaleCTM(ctx, 1, -1)
-	if l.hasHidden {
-		l.drawVisibleRuns(ctx, viewHeight, box)
+	if l.hasHidden || l.antialiased {
+		l.drawRuns(ctx, viewHeight, box)
 		return
 	}
 	if frame := l.laid(); frame != 0 {
@@ -1980,8 +1992,22 @@ func (l *Layout) drawGlyphs(ctx uintptr, viewHeight float64, box CGRect) {
 	}
 }
 
-// drawVisibleRuns draws l line by line and run by run, skipping runs marked hidden so their glyphs, color emoji and shadow are never drawn.
-func (l *Layout) drawVisibleRuns(ctx uintptr, viewHeight float64, box CGRect) {
+// antialiased reports whether t or a span of it draws its glyphs without
+// font smoothing.
+func antialiased(t *driver.AttributedText) bool {
+	if t.Style.Antialiased {
+		return true
+	}
+	for _, sp := range t.Spans {
+		if sp.Style.Antialiased {
+			return true
+		}
+	}
+	return false
+}
+
+// drawRuns draws l line by line and run by run, skipping runs marked hidden so their glyphs, color emoji and shadow are never drawn, and drawing those marked antialiased without the font smoothing that darkens their stems, as Safari draws -webkit-font-smoothing: antialiased. Only the glyphs: decoration lines keep the context's smoothing.
+func (l *Layout) drawRuns(ctx uintptr, viewHeight float64, box CGRect) {
 	lines, baselines, _ := l.placed()
 	top := viewHeight - box.Origin.Y
 	for i, line := range lines {
@@ -1993,11 +2019,20 @@ func (l *Layout) drawVisibleRuns(ctx uintptr, viewHeight float64, box CGRect) {
 		runs := ctLineGetGlyphRuns(line)
 		for k := range cfArrayGetCount(runs) {
 			run := cfArrayGetValueAtIndex(runs, k)
-			if cfDictionaryGetValue(ctRunGetAttributes(run), attrHidden) != 0 {
+			attrs := ctRunGetAttributes(run)
+			if cfDictionaryGetValue(attrs, attrHidden) != 0 {
 				continue
+			}
+			plain := cfDictionaryGetValue(attrs, attrAntialiased) != 0
+			if plain {
+				cgContextSaveGState(ctx)
+				cgContextSetShouldSmoothFonts(ctx, false)
 			}
 			cgContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
 			ctRunDraw(run, ctx, 0, 0)
+			if plain {
+				cgContextRestoreGState(ctx)
+			}
 		}
 		if line == l.truncated && l.clip > 0 {
 			cgContextRestoreGState(ctx)

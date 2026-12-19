@@ -859,7 +859,7 @@ func colorOnly(u string, placeholder bool) bool {
 // every native view already is: accepted, doing nothing.
 func ignoredUtility(u string) bool {
 	switch u {
-	case "antialiased", "subpixel-antialiased", "isolation-auto", "appearance-none", "appearance-auto",
+	case "isolation-auto", "appearance-none", "appearance-auto",
 		"will-change-auto", "will-change-scroll", "will-change-contents", "will-change-transform", "box-border":
 		return true
 	}

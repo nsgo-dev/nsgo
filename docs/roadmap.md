@@ -34,7 +34,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 | Item | NSH reference | Done when |
 | --- | --- | --- |
 | Pens on HarmonyOS and mini programs | #2142, #3355 | HarmonyOS's touches name a pen and carry its pressure and tilt from the touch object's source tool, pressure and tilt, and mini programs' carry `force` as pressure; both report every touch as a finger at the default pressure now |
-| More props | #4748, #4053, #4731, #4472, #3510 | Classes turn font smoothing on (`antialiased` is a no-op now), a `Shader` renders its frames at fewer pixels, the `RichEditor` keeps a revealed selection a margin clear of overlays, `base.Calendar` shows a month the app picks while it has no value, and `base.OtpInput` takes letters as well as digits |
 
 ## From 0.9.0 to 0.10.0
 

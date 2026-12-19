@@ -861,6 +861,11 @@ func fontStyle(t driver.TextStyle) map[string]string {
 			features = f
 		}
 	}
+	// An explicit auto also overrides smoothing a host page sets.
+	smoothing, mozSmoothing := "auto", "auto"
+	if t.Antialiased {
+		smoothing, mozSmoothing = "antialiased", "grayscale"
+	}
 	return map[string]string{
 		"font-family": family, "font-size": webstyle.Px(t.Font.Size), "font-weight": fmt.Sprint(t.Font.Weight),
 		"vertical-align": webstyle.Px(t.BaselineShift), "font-style": italic, "line-height": lineHeight, "letter-spacing": webstyle.Px(t.LetterSpacing),
@@ -870,6 +875,7 @@ func fontStyle(t driver.TextStyle) map[string]string {
 		"font-variant-caps": caps, "font-variant-numeric": numeric,
 		"font-variation-settings": variations, "font-feature-settings": features,
 		"direction": direction, "word-break": wordBreak, "text-indent": indent,
+		"-webkit-font-smoothing": smoothing, "-moz-osx-font-smoothing": mozSmoothing,
 	}
 }
 

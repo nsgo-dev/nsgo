@@ -140,6 +140,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` draws the frames at a share of the view's pixels a side, from above 0 to 1, stretched over the box: a soft background, such as a gradient or clouds, looks the same at half the pixels for a quarter of the GPU's work.
 - A canvas can shade too: `d.DrawShader` shades a rectangle, and `d.SetShader` shades the images drawn after it, such as glyphs from a distance-field atlas:
 
 ```go

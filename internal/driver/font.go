@@ -53,6 +53,7 @@ type TextStyleKey struct {
 	DecorationThickness Points
 	UnderlineOffset     Length
 	Transform           uint8
+	Antialiased         bool
 }
 
 // ValidFontTag reports whether tag is a valid four-character ASCII OpenType tag.
@@ -382,6 +383,7 @@ func TextStyleKeyOf(s TextStyle) TextStyleKey {
 		DecorationThickness: s.DecorationThickness,
 		UnderlineOffset:     s.UnderlineOffset,
 		Transform:           s.Transform,
+		Antialiased:         s.Antialiased,
 	}
 }
 
@@ -391,5 +393,5 @@ func (a TextStyle) Equal(b TextStyle) bool {
 		a.LetterSpacing == b.LetterSpacing && a.BaselineShift == b.BaselineShift && a.Align == b.Align && a.Indent == b.Indent && a.RTL == b.RTL &&
 		a.Decoration == b.Decoration && a.DecorationStyle == b.DecorationStyle &&
 		a.DecorationColor == b.DecorationColor && a.DecorationThickness == b.DecorationThickness &&
-		a.UnderlineOffset == b.UnderlineOffset && a.Transform == b.Transform
+		a.UnderlineOffset == b.UnderlineOffset && a.Transform == b.Transform && a.Antialiased == b.Antialiased
 }

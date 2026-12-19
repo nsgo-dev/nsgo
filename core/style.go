@@ -257,6 +257,11 @@ type Style struct {
 	// TextTransform changes the case of the characters, as written in the
 	// text it is set on.
 	TextTransform TextTransform
+	// FontSmoothing is how glyph edges are drawn, which text inherits:
+	// FontSmoothingAntialiased draws lighter grayscale-antialiased glyphs
+	// on macOS and the web, as CSS's -webkit-font-smoothing: antialiased,
+	// and FontSmoothingAuto resets an inherited one to the platform's.
+	FontSmoothing FontSmoothing
 	// TextShadowColor, TextShadowOffset and TextShadowRadius draw a shadow
 	// behind a text's glyphs, the text's own style's for its whole block.
 	// An offset or radius without a color is black at a third of opacity.
@@ -814,6 +819,18 @@ func (a TextAlignVertical) fraction() Points {
 	return 0
 }
 
+// FontSmoothing is how glyph edges are drawn; the zero value inherits.
+type FontSmoothing uint8
+
+const (
+	// FontSmoothingAuto draws glyphs as the platform does.
+	FontSmoothingAuto FontSmoothing = iota + 1
+	// FontSmoothingAntialiased draws them with grayscale antialiasing,
+	// without the smoothing that darkens their stems on macOS: lighter,
+	// most of all light text on a dark background.
+	FontSmoothingAntialiased
+)
+
 // TextTransform changes the case of text as it is laid out.
 type TextTransform uint8
 
@@ -1189,6 +1206,7 @@ func (s *Style) mergeText(o Style) {
 	setMap(&s.FontAxes, o.FontAxes)
 	setMap(&s.FontFeatures, o.FontFeatures)
 	set(&s.TextTransform, o.TextTransform)
+	set(&s.FontSmoothing, o.FontSmoothing)
 	if hasDeferred {
 		mergeColorField(&s.TextShadowColor, &dc.TextShadowColor, o.TextShadowColor, odc.TextShadowColor)
 	} else {
@@ -1272,6 +1290,7 @@ type textFields struct {
 	FontAxes                         string
 	FontFeatures                     string
 	TextTransform                    TextTransform
+	FontSmoothing                    FontSmoothing
 	TextShadowColor                  Color
 	TextShadowColorDeferred          DeferredColor
 	TextShadowOffset                 Point
@@ -1332,6 +1351,7 @@ func (s *Style) inherit(parent textFields) textFields {
 		t.FontFeatures = driver.EncodeFontFeatures(s.FontFeatures)
 	}
 	set(&t.TextTransform, s.TextTransform)
+	set(&t.FontSmoothing, s.FontSmoothing)
 	mergeColorField(&t.TextShadowColor, &t.TextShadowColorDeferred, s.TextShadowColor, dc.TextShadowColor)
 	set(&t.TextShadowOffset, s.TextShadowOffset)
 	set(&t.TextShadowRadius, s.TextShadowRadius)
@@ -1428,6 +1448,7 @@ func (s *textFields) textStyle() driver.TextStyle {
 		Align:         s.TextAlign,
 		Indent:        max(s.TextIndent, 0),
 		Decoration:    s.TextDecoration &^ TextDecorationNone,
+		Antialiased:   s.FontSmoothing == FontSmoothingAntialiased,
 	}
 	if t.Decoration != 0 {
 		if s.TextDecorationStyle > DecorationSolid {

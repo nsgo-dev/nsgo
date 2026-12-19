@@ -1416,3 +1416,55 @@ func TestUTF16OffsetsValidAndInvalidUTF8(t *testing.T) {
 		})
 	}
 }
+
+// TestAntialiasedTextDrawsWithoutFontSmoothing draws a text into a context
+// that smooths fonts: an antialiased text leaves out the smoothing that
+// darkens the stems, so it inks less, and an antialiased span only its own
+// glyphs.
+func TestAntialiasedTextDrawsWithoutFontSmoothing(t *testing.T) {
+	initCGBitmap()
+	var allows func(ctx uintptr, allow bool)
+	purego.RegisterLibFunc(&allows, load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"), "CGContextSetAllowsFontSmoothing")
+	const w, h = 420, 40
+	ink := func(text *driver.AttributedText) (left, right int) {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			img.Pix[i] = 0xff
+		}
+		const premultipliedLast = 1
+		ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), w, h, 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
+		defer Release(ctx)
+		allows(ctx, true)
+		cgContextSetShouldSmoothFonts(ctx, true)
+		p := TextEngine{}.Prepare(text)
+		defer p.Release()
+		draw(t, ctx, img, p, driver.Size{Width: w, Height: h})
+		for y := range h {
+			for x := range w {
+				if x < w/2 {
+					left += 255 - int(img.RGBAAt(x, y).R)
+				} else {
+					right += 255 - int(img.RGBAAt(x, y).R)
+				}
+			}
+		}
+		return left, right
+	}
+	const half, gap = "Hamburgefonstiv", "                "
+	style := driver.TextStyle{Font: driver.Font{Size: 20, Weight: driver.FontWeightNormal}, Color: 0x000000ff, Align: driver.TextAlignStart}
+	plain := style
+	plain.Antialiased = true
+	l, r := ink(&driver.AttributedText{Text: half + gap + half, Style: style})
+	pl, pr := ink(&driver.AttributedText{Text: half + gap + half, Style: plain})
+	if pl >= l || pr >= r {
+		t.Fatalf("antialiased ink %d, %d, want less than the smoothed %d, %d", pl, pr, l, r)
+	}
+	// A span's own: the smoothed half draws as it does alone.
+	start := len(half + gap)
+	ml, mr := ink(&driver.AttributedText{Text: half + gap + half, Style: style,
+		Spans: []driver.TextSpan{{Start: 0, End: start, Style: style}, {Start: start, End: 2*start - 1, Style: plain}}})
+	if ml != l || mr >= r {
+		t.Errorf("a half antialiased text inks %d, %d, want %d and less than %d", ml, mr, l, r)
+	}
+}

@@ -49,3 +49,14 @@ func TestFontStyleEmitsVariationAndFeatureSettings(t *testing.T) {
 		t.Error("canvasFont should decline styles with Axes or Features so the DOM measures them")
 	}
 }
+
+func TestFontStyleSetsFontSmoothing(t *testing.T) {
+	style := driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}}
+	if css := fontStyle(style); css["-webkit-font-smoothing"] != "auto" || css["-moz-osx-font-smoothing"] != "auto" {
+		t.Errorf("default smoothing = %q, %q, want auto", css["-webkit-font-smoothing"], css["-moz-osx-font-smoothing"])
+	}
+	style.Antialiased = true
+	if css := fontStyle(style); css["-webkit-font-smoothing"] != "antialiased" || css["-moz-osx-font-smoothing"] != "grayscale" {
+		t.Errorf("antialiased smoothing = %q, %q, want antialiased, grayscale", css["-webkit-font-smoothing"], css["-moz-osx-font-smoothing"])
+	}
+}

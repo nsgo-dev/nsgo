@@ -463,6 +463,11 @@ type TextStyle struct {
 	// Transform is the core's TextTransform, which it applied to the
 	// text already: platforms draw the text as given, tests read it.
 	Transform uint8
+	// Antialiased draws the glyphs with grayscale antialiasing, without
+	// the font smoothing that darkens their stems, as CSS's
+	// -webkit-font-smoothing: antialiased; platforms without such
+	// smoothing draw them as they do.
+	Antialiased bool
 }
 
 // EllipsizeMode is where a text cut by its line limit loses the rest.
