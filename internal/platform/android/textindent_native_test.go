@@ -11,8 +11,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-// TestTextIndentsEachParagraphOnDevice checks that StaticLayout indents the first line of every paragraph and that the measured width makes room for it.
-func TestTextIndentsEachParagraphOnDevice(t *testing.T) {
+// TestTextRPCIndentsEachParagraphOnDevice checks that StaticLayout indents the first line of every paragraph and that the measured width makes room for it.
+func TestTextRPCIndentsEachParagraphOnDevice(t *testing.T) {
 	live, err := testhost.Current().Open(func(*core.Scope) core.Node { return core.View{} }, testhost.Options{})
 	if err != nil {
 		t.Fatal(err)
