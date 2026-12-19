@@ -225,6 +225,14 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 - Drags resize on a state made from the panels' laid out sizes as they start; `OnDrag` follows each move with `ResizeDrag` (`GestureBegan`, `GestureChanged`, `GestureEnded` or `GestureCancelled`), while only their end (when sizes changed) or a screen reader's 10-point step reports `OnResize`. Escape or system cancellation puts back what each panel wanted as it started and reports `GestureCancelled`. A press on a `ResizeHandle`'s band, which no pan took, is a drag that did not move, as NSH's handle reports one from the pointer going down: two in a row fit a `DataTable`'s column, and reach `ResizeHandle.OnDoublePress`, which NSH lacks, for an app to restore a default size.
 - Each handle follows the pointer's progression itself (`ResizeHandleState`): hover makes it hovered, a touch going down pressed, its native pan dragging, the pan's or touch's end idle, since a drag leaves the band within a point. `RenderHandle` renders inside the line in a `Dynamic` of that state, so a drag draws it three times, and `ResizeHandle` reports it with `OnStateChange`.
 
+## Split views
+
+`SplitView` follows NSH's `SplitView` outside iOS: a sidebar, an optional content column and the detail, each the app's `Nav` stack, which `ColumnVisibility` (all, double column, detail only) shows and hides.
+
+- The columns are two `ResizablePanelGroup`s, the sidebar beside one splitting the content and the detail, so the sidebar's handle takes from the detail and keeps the content column, as NSH's left dock and center do. `SplitColumnWidth` normalizes as NSH's: bounds that are not positive and finite are unset, `Min` shrinks to `Max`, `Ideal` clamps, and an unset `Min` is the smaller of `PanelMinSize` and `Ideal`.
+- NSH collapses to one column by the window's size class, below 600 points; NSGo changes nothing by device, so the window's width below the app's `CompactWidth` does. Hidden columns stay mounted with `Display: None`, so each stack keeps its pages, and the shown one fills the view whatever its bounds.
+- Goal: on iOS, NSH's columns are a `UISplitViewController`'s, whose sidebar floats in Liquid Glass and collapses into one navigation stack; NSGo's are the same resizable columns on every target so far.
+
 ## Dock
 
 `dock.Area` ports NSH's dock in layers: the layout data (`dock/layout.go`: `dock.Node` trees, normalization to a fixpoint, edits, the app's layouts installed with their IDs repaired), `gpui-base`'s persisted format (`dock/state.go`, `DockLayout`'s JSON) and the component (`dock.go`).

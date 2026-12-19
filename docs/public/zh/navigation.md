@@ -79,6 +79,21 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 }, Children: []core.Node{confirmShip}}
 ```
 
+## 分栏
+
+`base.SplitView` 并排显示侧栏、可选的内容栏和详情栏，每栏各有自己的导航栈。用户可在你设定的范围内拖动调整栏宽。`Visibility` 决定显示哪些栏：`base.AllColumns`、`base.DoubleColumn`（不含侧栏）或 `base.DetailOnly`。窗口窄于 `CompactWidth` 时，只有它显示的第一栏铺满视图，各栏的导航栈都保留页面。
+
+```go
+return base.SplitView{
+	Sidebar:      folders.Stack(core.Style{FlexGrow: 1}, folderPage),
+	Detail:       messages.Stack(core.Style{FlexGrow: 1}, messagePage),
+	Visibility:   visibility.Get, // 窄窗口下设为 base.DetailOnly 以打开邮件
+	CompactWidth: 600,
+	SidebarWidth: base.SplitColumnWidth{Min: 180, Ideal: 240, Max: 320},
+	HandleStyle:  core.Style{Background: core.RGB(0xdddddd)},
+}
+```
+
 ## 标签
 
 - `ui.Tabs` 是分段控件或标签列表。
