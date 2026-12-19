@@ -627,7 +627,7 @@ final class Protocol {
     static final int VOICE_REPORT = 53;
     /** Answers EXT_VIDEO_FRAME: request ID, error ("" for none), display width and height, length in milliseconds, then the frame's PNG (VideoFrame, videoframe.go). */
     static final int VIDEO_FRAME_REPLY = 54;
-    /** Lists Play's downloaded asset packs: a count, then each pack's name and assets directory (AssetPacks, assetpacks_play.go). */
+    /** Lists Play's downloaded asset packs: a count, then each pack's name and assets directory, then the name of the pack whose download Play failed or canceled, or an empty string (AssetPacks, assetpacks_play.go). */
     static final int ASSET_PACKS = 55;
 
     // MemoryPressure levels, matching driver.MemoryPressure.

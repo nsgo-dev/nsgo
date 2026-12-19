@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// TestPlayAssetPacks reads a fast-follow pack from the directory the runtime reports, asks Play once per report for a pack it has not downloaded, and forgets packs a later report leaves out.
+// TestPlayAssetPacks reads a fast-follow pack from the directory the runtime reports, asks Play once for a pack it has not downloaded until Play ends that download without it, and forgets packs a later report leaves out.
 func TestPlayAssetPacks(t *testing.T) {
 	var p playAssetPacks
 	assets := t.TempDir()
@@ -23,14 +23,16 @@ func TestPlayAssetPacks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pack, "en", "hello.ogg"), []byte("ogg"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	report := func(pairs ...string) []byte {
+	ended := func(name string, pairs ...string) []byte {
 		var w writer
 		w.u32(uint32(len(pairs) / 2))
 		for _, s := range pairs {
 			w.str(s)
 		}
+		w.str(name)
 		return w.buf
 	}
+	report := func(pairs ...string) []byte { return ended("", pairs...) }
 
 	if _, err := p.open("voices", "en/hello.ogg"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("before a report: %v", err)
@@ -66,13 +68,18 @@ func TestPlayAssetPacks(t *testing.T) {
 		t.Fatalf("fetched %q, want each pack not downloaded once", fetched)
 	}
 
-	// A report, such as the one the runtime sends again when Play stops a download, lets a pack still missing be asked for again.
-	p.report(report("voices", assets))
+	// A report about other packs leaves a fetch in flight alone; one naming the pack whose download Play failed or canceled lets it be asked for again, once.
+	p.report(report("voices", assets, "music", assets))
+	p.open("levels", "a")
+	if !slices.Equal(fetched, []string{"relative", "levels"}) {
+		t.Fatalf("fetched %q, want a fetch in flight not asked for again", fetched)
+	}
+	p.report(ended("levels", "voices", assets))
 	for range 2 {
 		p.open("levels", "a")
 	}
 	if !slices.Equal(fetched, []string{"relative", "levels", "levels"}) {
-		t.Fatalf("fetched %q, want a pack still missing after a report asked for again once", fetched)
+		t.Fatalf("fetched %q, want a pack whose download ended asked for again once", fetched)
 	}
 
 	p.report(report())

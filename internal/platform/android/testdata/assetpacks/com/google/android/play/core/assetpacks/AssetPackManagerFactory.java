@@ -23,8 +23,8 @@ public final class AssetPackManagerFactory {
         public Map<String, AssetPackLocation> getPackLocations() { return new TreeMap<>(locations); }
         public void registerListener(AssetPackStateUpdateListener listener) { listeners.add(listener); }
         public Object fetch(List<String> packs) { fetched.addAll(packs); return null; }
-        public void update(int status) {
-            for (AssetPackStateUpdateListener l : listeners) l.onStateUpdate(new AssetPackState(status));
+        public void update(String name, int status) {
+            for (AssetPackStateUpdateListener l : listeners) l.onStateUpdate(new AssetPackState(name, status));
         }
     }
 }

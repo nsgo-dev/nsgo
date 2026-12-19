@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /** Drives AssetPacks against a stub of Play's Asset Delivery SDK, printing ok. */
 public final class AssetPacksCheck {
@@ -28,6 +29,8 @@ public final class AssetPacksCheck {
             for (int n = in.readInt(); n > 0; n--) {
                 s.append(Protocol.readString(in)).append('=').append(Protocol.readString(in)).append(';');
             }
+            String ended = Protocol.readString(in);
+            if (!ended.isEmpty()) s.append('!').append(ended);
             if (in.available() != 0) throw new AssertionError("trailing bytes");
             reports.add(s.toString());
         } catch (IOException e) {
@@ -55,7 +58,7 @@ public final class AssetPacksCheck {
         AssetPacks.setLoader(c -> null);
         AssetPacks.handle(context, op(Protocol.ASSET_PACKS_WATCH, null), AssetPacksCheck::write);
         AssetPacks.handle(context, op(Protocol.ASSET_PACKS_FETCH, "voices"), AssetPacksCheck::write);
-        AssetPacks.report(false);
+        AssetPacks.report(null);
         expect();
 
         AssetPackManagerFactory.Fake play = AssetPackManagerFactory.manager;
@@ -66,17 +69,19 @@ public final class AssetPacksCheck {
         expect("voices=/data/voices/assets;");
         if (play.listeners.size() != 1) throw new AssertionError("listeners " + play.listeners.size());
 
-        play.update(2); // DOWNLOADING
+        play.update("music", 2); // DOWNLOADING
         play.locations.put("music", new AssetPackLocation(AssetPacks.STORAGE_FILES, "/data/music/assets"));
-        play.update(AssetPacks.COMPLETED);
-        play.update(AssetPacks.COMPLETED); // the same packs again
+        play.update("music", AssetPacks.COMPLETED);
+        play.update("music", AssetPacks.COMPLETED); // the same packs again
         expect("voices=/data/voices/assets;", "music=/data/music/assets;voices=/data/voices/assets;");
 
-        // A download Play stops sends the same packs again, so the process may ask for the pack again.
-        play.update(5); // FAILED
-        play.update(7); // WAITING_FOR_WIFI
+        // A download Play fails or cancels sends the same packs again with the pack's name, so the process may ask for it again; one that waits for Wi-Fi or the user sends nothing, as Play resumes it or asking again cannot.
+        play.update("maps", AssetPacks.FAILED);
+        play.update("maps", 7); // WAITING_FOR_WIFI
+        play.update("maps", 9); // REQUIRES_USER_CONFIRMATION
+        play.update("maps", AssetPacks.CANCELED);
         String both = "music=/data/music/assets;voices=/data/voices/assets;";
-        expect("voices=/data/voices/assets;", both, both, both);
+        expect("voices=/data/voices/assets;", both, both + "!maps", both + "!maps");
         reports.subList(2, 4).clear();
 
         AssetPacks.handle(context, op(Protocol.ASSET_PACKS_FETCH, "maps"), AssetPacksCheck::write);
@@ -109,7 +114,7 @@ public final class AssetPacksCheck {
                 }
                 return snapshot;
             }
-            public void listen(Runnable done, Runnable stopped) { completed[0] = done; }
+            public void listen(Runnable done, Consumer<String> ended) { completed[0] = done; }
             public void fetch(String name) {}
         });
         reports.clear();

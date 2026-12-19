@@ -13,14 +13,14 @@ type playAssetPacks struct {
 	mu sync.Mutex
 	// dirs are the assets directories of the downloaded packs, by name, as the runtime last listed them.
 	dirs map[string]string
-	// fetch asks the runtime to fetch a pack, or is nil while none negotiated featAssetPacks; asked are the packs it was asked for since the last report, once each: the runtime reports again when Play stops or pauses a download, so a failed fetch is asked for again.
+	// fetch asks the runtime to fetch a pack, or is nil while none negotiated featAssetPacks; asked are the packs it was asked for, once each until a report lists the pack or names it as one whose download Play failed or canceled, so only a fetch that ended without the pack is asked for again.
 	fetch func(name string)
 	asked map[string]bool
 }
 
 var playPacks playAssetPacks
 
-// report replaces the downloaded packs with a msgAssetPacks payload, a count, then each pack's name and assets directory, and lets the packs it leaves out be asked for again.
+// report replaces the downloaded packs with a msgAssetPacks payload, a count, then each pack's name and assets directory, then the name of the pack whose download ended without it, or an empty string; that pack, and the packs listed, may be asked for again once they are missing.
 func (p *playAssetPacks) report(payload []byte) {
 	r := reader{buf: payload}
 	n := int(r.u32())
@@ -31,9 +31,13 @@ func (p *playAssetPacks) report(payload []byte) {
 			dirs[name] = dir
 		}
 	}
+	ended := r.str()
 	p.mu.Lock()
 	p.dirs = dirs
-	clear(p.asked)
+	delete(p.asked, ended)
+	for name := range dirs {
+		delete(p.asked, name)
+	}
 	p.mu.Unlock()
 }
 
@@ -44,7 +48,7 @@ func (p *playAssetPacks) connect(fetch func(name string)) {
 	p.mu.Unlock()
 }
 
-// open opens a file of a downloaded pack, or answers fs.ErrNotExist; a name that is neither a directory listed nor downloaded yet asks Play to fetch the pack, once until the next report.
+// open opens a file of a downloaded pack, or answers fs.ErrNotExist; a name that is neither a directory listed nor downloaded yet asks Play to fetch the pack, once until that fetch ends.
 func (p *playAssetPacks) open(name, path string) (io.ReadCloser, error) {
 	p.mu.Lock()
 	dir, ok := p.dirs[name]
