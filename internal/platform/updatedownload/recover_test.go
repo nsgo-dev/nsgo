@@ -130,6 +130,9 @@ func TestDownloadRetriesForAsLongAsItGetsFurther(t *testing.T) {
 func TestDownloadStopsRetryingWhenCancelled(t *testing.T) {
 	saveHTTPGlobals(t)
 	RetryWait = time.Hour
+	was := Quiet
+	Quiet = 2 * time.Hour
+	t.Cleanup(func() { Quiet = was })
 	u := updateFixture(t, pkgURL, []byte("package"))
 	s := &sourceServer{serve: map[string]serveFunc{pkgURL: status(503)}}
 	s.install(t)
