@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"math"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -2414,8 +2415,13 @@ func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 func TestTouchpadTurnsFollowTheirFirstAnswer(t *testing.T) {
 	var take atomic.Bool
 	var asked atomic.Int32
-	eng, wheelID := startWheelEngineWith(t, engine.Options{}, func(core.WheelEvent) bool {
+	var mu sync.Mutex
+	var heard []float64
+	eng, wheelID := startWheelEngineWith(t, engine.Options{}, func(ev core.WheelEvent) bool {
 		asked.Add(1)
+		mu.Lock()
+		heard = append(heard, float64(ev.Delta.Y))
+		mu.Unlock()
 		return take.Load()
 	})
 	visible := driver.ViewStyle{Opacity: 1}
@@ -2436,8 +2442,16 @@ func TestTouchpadTurnsFollowTheirFirstAnswer(t *testing.T) {
 		t.Fatal("the rest of a touchpad scroll its view took went past it")
 	}
 	eng.Sync()
-	if n := asked.Load(); n != 3 {
-		t.Fatalf("OnWheel heard %d turns, want 3", n)
+	// The engine adds up the unasked turns it has not handled yet, so OnWheel hears them as one or two events: what they add up to is what it must hear.
+	mu.Lock()
+	var sum float64
+	for _, d := range heard {
+		sum += d
+	}
+	want := heard[0] * 75 / 30
+	mu.Unlock()
+	if math.Abs(sum-want) > 1e-3 {
+		t.Fatalf("OnWheel heard turns of %v in all, want %v: the scroll's three", sum, want)
 	}
 
 	asked.Store(0)

@@ -449,12 +449,14 @@ func TestWheelDeclinedByOnWheelScrollsTheViewAround(t *testing.T) {
 func TestTouchpadScrollFollowsItsFirstAnswer(t *testing.T) {
 	var mu sync.Mutex
 	var heard int
+	var deltas []float64
 	take := true
 	s, mount := mountTestApp(t, "nsgo-wheel-latch-test", 400, 400, func(*core.Scope) core.Node {
-		return core.View{TestID: "pans", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}, OnWheel: func(core.WheelEvent) bool {
+		return core.View{TestID: "pans", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}, OnWheel: func(ev core.WheelEvent) bool {
 			mu.Lock()
 			defer mu.Unlock()
 			heard++
+			deltas = append(deltas, float64(ev.Delta.Y))
 			return take
 		}}
 	})
@@ -475,18 +477,24 @@ func TestTouchpadScrollFollowsItsFirstAnswer(t *testing.T) {
 	if !turn(10) || !turn(5) {
 		t.Fatal("the rest of a touchpad scroll its view took went past it")
 	}
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// The engine adds up the unasked events it has not handled yet, so OnWheel hears them as one or two: what they add up to is what it must hear.
+	sum := func() (got, want float64) {
 		mu.Lock()
-		n := heard
-		mu.Unlock()
-		if n >= 3 {
+		defer mu.Unlock()
+		for _, d := range deltas {
+			got += d
+		}
+		return got, deltas[0] * 25 / 10
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if got, want := sum(); math.Abs(got-want) <= 1e-3 {
 			break
 		}
 	}
-	mu.Lock()
-	if heard != 3 {
-		t.Errorf("OnWheel heard %d events, want 3", heard)
+	if got, want := sum(); math.Abs(got-want) > 1e-3 {
+		t.Errorf("OnWheel heard events of %v in all, want %v: the scroll's three", got, want)
 	}
+	mu.Lock()
 	heard = 0
 	mu.Unlock()
 
