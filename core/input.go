@@ -34,6 +34,11 @@ func ProvideInputContextMenu(cx *Scope, fn func(ContextMenuEvent)) {
 	inputContextMenuKey.Provide(cx, fn)
 }
 
+// InputContextMenu returns the context menu ProvideInputContextMenu gives the inputs below cx, or nil: a view that edits text of its own, such as base/richeditor's editor, opens it in place of its own menu.
+func InputContextMenu(cx *Scope) func(ContextMenuEvent) {
+	return inputContextMenuKey.Use(cx)
+}
+
 // Composition is an input method's composition in a text field.
 type Composition struct {
 	// Composing is false once the composition ended.

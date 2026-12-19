@@ -190,3 +190,15 @@ ratingValue:
 listResults:
   message: "{n, plural, =0 {No results} one {# result} other {# results}}"
   description: What screen readers hear of how many items of a combobox match what was typed.
+editCut:
+  message: "Cut"
+  description: Cut the selection, from an editor's context menu.
+editCopy:
+  message: "Copy"
+  description: Copy the selection, from an editor's context menu.
+editPaste:
+  message: "Paste"
+  description: Paste at the selection, from an editor's context menu.
+editSelectAll:
+  message: "Select All"
+  description: Select the whole document, from an editor's context menu.

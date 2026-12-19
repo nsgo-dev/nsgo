@@ -154,6 +154,16 @@ func menuActions(hasSelection, editable, allSelected bool) core.EditAction {
 	return actions
 }
 
+// allSelected reports whether st's selection covers the whole document, or the document is empty: Select All has nothing left to select.
+func allSelected(st *State) bool {
+	doc, sel := st.Doc, st.Selection
+	all := NewAllSelection(doc)
+	emptyDoc := doc.ChildCount() == 1 && doc.FirstChild().IsTextblock() && doc.FirstChild().Content.Size == 0
+	return emptyDoc ||
+		(sel.From() == all.From() && sel.To() == all.To()) ||
+		(sel.From() <= SelectionAtStart(doc).From() && sel.To() >= SelectionAtEnd(doc).To())
+}
+
 func (v *rv) bumpTouch() {
 	v.touch.rev.Update(func(n int) int { return n + 1 })
 }
@@ -562,14 +572,7 @@ func (v *rv) visibleSelectionBox() (Rect2, bool) {
 // openEditMenu opens the platform's touch edit menu on the sink clear of the selection (including handle knobs when handles show) or at the caret.
 func (v *rv) openEditMenu() {
 	st := v.s.State()
-	doc := st.Doc
 	sel := st.Selection
-	all := NewAllSelection(doc)
-	emptyDoc := doc.ChildCount() == 1 && doc.FirstChild().IsTextblock() && doc.FirstChild().Content.Size == 0
-	allSelected := emptyDoc ||
-		(sel.From() == all.From() && sel.To() == all.To()) ||
-		(sel.From() <= SelectionAtStart(doc).From() && sel.To() >= SelectionAtEnd(doc).To())
-
 	hasSelection := !sel.Empty()
 	var menu editMenuState
 	var bounds Rect2
@@ -588,7 +591,7 @@ func (v *rv) openEditMenu() {
 	if !ok || !have {
 		return
 	}
-	actions := menuActions(hasSelection, v.s.Editable(), allSelected)
+	actions := menuActions(hasSelection, v.s.Editable(), allSelected(st))
 	if actions == 0 {
 		v.closeEditMenu()
 		return

@@ -1443,6 +1443,17 @@ func (v *rv) contentBox() core.Node {
 			}
 			box.OnMouseLeave = func(core.MouseEvent) { v.link.leave() }
 		}
+		// A right click opens the edit menu where the platform shows context menus of its own; the browser keeps its own.
+		env := v.cx.Env()
+		native := !env.Simulated()
+		switch core.Untracked(v.cx, env.OS) {
+		case core.OSMacOS, core.OSWindows, core.OSLinux:
+		default:
+			native = false
+		}
+		if app := core.InputContextMenu(v.cx); app != nil || native {
+			box.OnContextMenu = v.contextMenu(app)
+		}
 		box.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}},
 			OnMove:      func(e core.ResponderEvent) { v.dragMove(e.Position) },
 			OnRelease:   func(core.ResponderEvent) { v.dragEnd() },
