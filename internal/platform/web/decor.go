@@ -75,6 +75,9 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, glassActive, d
 			c.add("-webkit-backdrop-filter", f)
 		}
 	}
+	if e != nil && e.ClipPath != nil {
+		c.add("clip-path", webstyle.ClipPath(e.ClipPath))
+	}
 	if e != nil && e.Mask != nil {
 		m := webstyle.Gradient(e.Mask, size)
 		c.add("mask-image", m)

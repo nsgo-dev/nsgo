@@ -109,3 +109,31 @@ func TestTransitionForAndAnimatedInline(t *testing.T) {
 		}
 	}
 }
+
+func TestClipPathIsAnInsetShape(t *testing.T) {
+	for _, c := range []struct {
+		p    *driver.ClipPath
+		want string
+	}{
+		{nil, ""},
+		{&driver.ClipPath{Insets: driver.Edges{Top: 10, Left: 4}}, "inset(10px 0px 0px 4px)"},
+		{&driver.ClipPath{Fractions: driver.Edges{Right: 0.25}, Radii: driver.Corners{TopLeft: 8, BottomRight: 2}}, "inset(0px 25% 0px 0px round 8px 0px 2px 0px)"},
+		{&driver.ClipPath{Insets: driver.Edges{Bottom: 5}, Fractions: driver.Edges{Bottom: 0.5}}, "inset(0px 0px calc(5px + 50%) 0px)"},
+	} {
+		if got := ClipPath(c.p); got != c.want {
+			t.Errorf("ClipPath(%+v) = %q, want %q", c.p, got, c.want)
+		}
+	}
+}
+
+func TestTransitionMovesFiltersAndClipPaths(t *testing.T) {
+	all := Transition(driver.Transition{Duration: 200 * time.Millisecond})
+	for _, name := range []string{"filter 200ms", "clip-path 200ms"} {
+		if !strings.Contains(all, name) {
+			t.Errorf("transition %q lacks %q", all, name)
+		}
+	}
+	if got := Transition(driver.Transition{Duration: 200 * time.Millisecond, Properties: driver.TransitionOpacity}); strings.Contains(got, "filter") {
+		t.Errorf("an opacity transition %q moves the filter", got)
+	}
+}
