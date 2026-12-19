@@ -240,6 +240,9 @@ func (t *Tree) relationCondition(n *node, cond *classCond) bool {
 	env.position = n.position()
 	env.has = func(s *classSelector) bool { return s.has(t, n) }
 	env.peer = func(p classPeer) bool { return t.matchesPeer(n, p) }
+	if cond.hasContainer {
+		env.container = func(name string) (Points, bool) { return t.containerWidth(n, name) }
+	}
 	if !cond.matches(&env) || env.position&cond.position != cond.position {
 		return false
 	}

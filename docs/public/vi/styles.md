@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` theo signal.
 - Biến thể trạng thái hoạt động: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - Biến thể môi trường: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- Truy vấn vùng chứa: `@container` biến một view thành vùng chứa, và `@md:`, `@max-md:` và `@[480px]:` theo chiều rộng của nó thay vì của cửa sổ.
 - Selector tùy ý như `[&_svg]:size-4` và `has-[>svg]:px-3` khớp với phần tử NSGo.
 - Vai trò trong bảng màu dùng được như màu: `bg-accent`, `text-text-muted/70`.
 

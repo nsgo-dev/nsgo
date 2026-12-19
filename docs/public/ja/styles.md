@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` はシグナルに従います。
 - 状態のバリアント：`hover:`、`checked:`、`group-hover:`、`peer-checked:`、`aria-checked:`、`data-open:`。
 - 環境のバリアント：`dark:`、`rtl:`、`pointer-fine:`、`pointer-coarse:`。
+- コンテナクエリ：`@container` でビューがコンテナになり、`@md:`、`@max-md:`、`@[480px]:` はウィンドウではなくその幅に従います。
 - `[&_svg]:size-4` や `has-[>svg]:px-3` などの任意セレクタは NSGo の要素に一致します。
 - パレットのロールを色として使えます：`bg-accent`、`text-text-muted/70`。
 

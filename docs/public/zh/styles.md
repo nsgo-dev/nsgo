@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` 跟随 signal。
 - 支持状态变体：`hover:`、`checked:`、`group-hover:`、`peer-checked:`、`aria-checked:`、`data-open:`。
 - 环境变体：`dark:`、`rtl:`、`pointer-fine:`、`pointer-coarse:`。
+- 容器查询：`@container` 让视图成为容器，`@md:`、`@max-md:` 和 `@[480px]:` 跟随它的宽度而不是窗口的。
 - `[&_svg]:size-4`、`has-[>svg]:px-3` 等任意选择器匹配 NSGo 的元素。
 - 调色板角色可以当颜色用：`bg-accent`、`text-text-muted/70`。
 

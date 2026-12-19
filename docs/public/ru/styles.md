@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` следует сигналам.
 - Варианты состояний работают: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - Варианты окружения: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- Контейнерные запросы: `@container` делает представление контейнером, а `@md:`, `@max-md:` и `@[480px]:` следуют его ширине, а не ширине окна.
 - Произвольные селекторы вроде `[&_svg]:size-4` и `has-[>svg]:px-3` находят элементы NSGo.
 - Роли палитры работают как цвета: `bg-accent`, `text-text-muted/70`.
 

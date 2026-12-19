@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc`는 시그널을 따릅니다.
 - 상태 변형: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - 환경 변형: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- 컨테이너 쿼리: `@container`는 뷰를 컨테이너로 만들고, `@md:`, `@max-md:`, `@[480px]:`는 창이 아니라 그 너비를 따릅니다.
 - `[&_svg]:size-4`, `has-[>svg]:px-3` 같은 임의 선택자는 NSGo 요소에 일치합니다.
 - 팔레트 역할을 색으로 쓸 수 있습니다: `bg-accent`, `text-text-muted/70`.
 

@@ -75,6 +75,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 	}
 	t.resetPace()
+	t.beginContainers()
 	rounds := 0
 	hadDeletes := false
 	for round := 0; t.changed && round < maxRounds; round++ {
@@ -389,7 +390,7 @@ func (t *Tree) commitRound() {
 	if !t.fastTextsOverflow && !t.fullRound && !t.remounting && !t.checking &&
 		!t.cull.dirty && len(t.cull.scrolled) == 0 && len(t.placeholderAsks) == 0 &&
 		len(t.fastTexts) > 0 && len(t.stacks) == 0 && len(t.canvases) == 0 &&
-		len(t.deleted) == 0 && len(t.commands) == 0 && len(t.classParents) == 0 &&
+		len(t.deleted) == 0 && len(t.commands) == 0 && len(t.classParents) == 0 && len(t.containerReaders) == 0 &&
 		len(t.peerParents) == 0 && len(t.anchoredScrolls) == 0 &&
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
 		len(t.scrollTargets) == 0 &&
@@ -418,6 +419,7 @@ func (t *Tree) commitRound() {
 	t.stacks = live
 	t.updatePeerStyles()
 	t.updateClassKids()
+	t.updateContainerReaders()
 	t.resolve(t.view, textFields{Language: lang}, false)
 	if t.updateLabels() {
 		t.tooltipsDirty = true
@@ -427,6 +429,7 @@ func (t *Tree) commitRound() {
 		t.anchorScrolls()
 	}
 	t.timeLayout()
+	t.layoutContainers(lang)
 	// Lists fill their windows from the layout, which may need another.
 	for range 4 {
 		if t.updateListsFn == nil || !t.updateListsFn() {
@@ -434,12 +437,14 @@ func (t *Tree) commitRound() {
 		}
 		t.updatePeerStyles()
 		t.updateClassKids()
+		t.updateContainerReaders()
 		t.resolve(t.view, textFields{Language: lang}, false)
 		if t.updateLabels() {
 			t.tooltipsDirty = true
 			t.resolve(t.view, textFields{Language: lang}, false)
 		}
 		t.timeLayout()
+		t.layoutContainers(lang)
 	}
 	if t.updateListsFn != nil && t.updateLabels() {
 		t.tooltipsDirty = true

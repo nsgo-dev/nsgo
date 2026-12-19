@@ -116,6 +116,11 @@ type classCond struct {
 	has                                                  []*classSelector
 	position                                             uint8
 	placeholder, selection                               bool
+	// container is the @container a query reads ("" the nearest), when
+	// hasContainer; containerMin and containerMax are its widths (0: none).
+	container                  string
+	hasContainer               bool
+	containerMin, containerMax Points
 }
 
 // classGroup is a group-* variant: the states of the nearest group named
@@ -204,6 +209,10 @@ const (
 	rankContrastMore  = 50
 	rankMax           = 51
 	rankMin           = 52
+	// Container queries, which Tailwind registers after the breakpoints:
+	// @max-* widest first, then @* and @min-* narrowest first.
+	rankContainerMax  = 53
+	rankContainerMin  = 54
 	rankPortrait      = 60
 	rankLandscape     = 61
 	rankLTR           = 62
@@ -591,6 +600,11 @@ type classList struct {
 	relationScope uint8
 	// watch is the states the rules read of the view itself once matched, reach those they read of the views their selectors reach.
 	watch, reach uint16
+	// containers are the containers the view is: "" for `@container`,
+	// side for `@container/side`.
+	containers []string
+	// container is set when rules read an ancestor container's width.
+	container bool
 }
 
 // classEnv is what a node's classes are resolved for.
@@ -613,6 +627,10 @@ type classEnv struct {
 	// peer matches a preceding sibling; nil when resolving outside a tree.
 	peer func(classPeer) bool
 	has  func(*classSelector) bool
+	// container returns the content width of the nearest ancestor
+	// container named name ("" any), false without one; nil outside a
+	// tree.
+	container func(name string) (Points, bool)
 }
 
 // classSource is a class string, its subtree's themes and the host token set over them.
@@ -733,6 +751,14 @@ func (t *tailwindTheme) parseToken(l *classList, token string) bool {
 			l.groups = append(l.groups, name)
 			return true
 		}
+		if utility == "@container" {
+			l.containers = append(l.containers, "")
+			return true
+		}
+		if name, ok := strings.CutPrefix(utility, "@container/"); ok && name != "" {
+			l.containers = append(l.containers, name)
+			return true
+		}
 	}
 	var cond classCond
 	var rank classRank
@@ -813,6 +839,7 @@ func (t *tailwindTheme) parseToken(l *classList, token string) bool {
 	l.env = l.env || env || cond.dark != either || cond.landscape != either || cond.rtl != either ||
 		cond.reduceMotion != either || cond.increaseContrast != either || cond.minWidth != 0 || cond.maxWidth != 0 || cond.platform != "" || cond.pointer != 0
 	l.positional = l.positional || cond.position != 0
+	l.container = l.container || cond.hasContainer || slices.ContainsFunc(relations, func(r classRelation) bool { return r.condition.hasContainer })
 	l.peerDependent = l.peerDependent || len(cond.peers) > 0
 	l.spacing = l.spacing || strings.HasPrefix(strings.TrimPrefix(utility, "-"), "space-")
 	return true
@@ -972,6 +999,9 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 		c.group.states |= b.bit
 		return classKey{order: rankGroup, value: int64(b.order), name: name}, true
 	}
+	if query, ok := strings.CutPrefix(v, "@"); ok {
+		return t.containerVariant(query, c)
+	}
 	// Breakpoints: md:, max-md:, min-[600px]:, max-[600px]:.
 	name, isMax := strings.CutPrefix(v, "max-")
 	if !isMax {
@@ -1004,6 +1034,53 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 	}
 	c.minWidth = max(c.minWidth, width)
 	return classKey{order: rankMin, value: thousandths}, true
+}
+
+// containerVariant applies a container query without its @ (md, max-md,
+// min-[480px], [480px], each with an optional /name), which holds against
+// the content width of the nearest ancestor @container of that name.
+func (t *tailwindTheme) containerVariant(query string, c *classCond) (classKey, bool) {
+	// The name follows the last / outside the brackets: @[30rem]/main.
+	name := ""
+	if i := strings.LastIndexByte(query, '/'); i >= 0 && !strings.Contains(query[i:], "]") {
+		query, name = query[:i], query[i+1:]
+		if name == "" || strings.ContainsAny(name, "[]") {
+			return classKey{}, false
+		}
+	}
+	// One container a rule: @md/a:@max-lg/b: cannot hold at once.
+	if c.hasContainer && c.container != name {
+		return classKey{}, false
+	}
+	size, isMax := strings.CutPrefix(query, "max-")
+	if !isMax {
+		size = strings.TrimPrefix(query, "min-")
+	}
+	var width Points
+	named := int64(0)
+	if a, ok := arbitrary(size); ok {
+		w, ok := t.length(a)
+		if !ok {
+			return classKey{}, false
+		}
+		width = w
+	} else {
+		w, ok := t.containers[size]
+		if !ok {
+			return classKey{}, false
+		}
+		width, named = w, 1<<40
+	}
+	c.container, c.hasContainer = name, true
+	thousandths := int64(width * 1000)
+	if isMax {
+		if c.containerMax == 0 || width < c.containerMax {
+			c.containerMax = width
+		}
+		return classKey{order: rankContainerMax, value: named - thousandths, name: name}, true
+	}
+	c.containerMin = max(c.containerMin, width)
+	return classKey{order: rankContainerMin, value: thousandths, name: name}, true
 }
 
 // dataVariant reads data-<name>: Tailwind's boolean form, of lower case
@@ -1067,6 +1144,16 @@ func (c *classCond) matches(env *classEnv) bool {
 	}
 	for _, s := range c.has {
 		if env.has == nil || !env.has(s) {
+			return false
+		}
+	}
+	if c.hasContainer {
+		// As CSS: without such a container the query does not hold.
+		if env.container == nil {
+			return false
+		}
+		w, ok := env.container(c.container)
+		if !ok || c.containerMin != 0 && w < c.containerMin || c.containerMax != 0 && w >= c.containerMax {
 			return false
 		}
 	}

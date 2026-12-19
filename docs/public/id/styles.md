@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` mengikuti sinyal.
 - Varian state berfungsi: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - Varian lingkungan: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- Kueri kontainer: `@container` menjadikan view sebuah kontainer, dan `@md:`, `@max-md:` serta `@[480px]:` mengikuti lebarnya, bukan lebar jendela.
 - Selektor bebas seperti `[&_svg]:size-4` dan `has-[>svg]:px-3` cocok dengan elemen NSGo.
 - Peran palet bisa dipakai sebagai warna: `bg-accent`, `text-text-muted/70`.
 

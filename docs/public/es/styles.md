@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` sigue a señales.
 - Variantes de estado: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - Variantes de entorno: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- Consultas de contenedor: `@container` convierte una vista en contenedor, y `@md:`, `@max-md:` y `@[480px]:` siguen su ancho en lugar del de la ventana.
 - Selectores arbitrarios como `[&_svg]:size-4` y `has-[>svg]:px-3` coinciden con elementos de NSGo.
 - Los roles de la paleta sirven como colores: `bg-accent`, `text-text-muted/70`.
 

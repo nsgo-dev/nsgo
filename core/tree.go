@@ -263,7 +263,12 @@ type Tree struct {
 	peerStyled      bool
 	peerParents     map[*node]struct{}
 	refreshingPeers bool
-	peerScan        *peerWalk
+	// containers are the @container views, with the width their readers
+	// were resolved at (containers.go); containerReaders the views whose
+	// container queries resolve again before the next layout.
+	containers       map[*node]*classContainer
+	containerReaders map[*node]struct{}
+	peerScan         *peerWalk
 	// Relational classes coalesce updates within their source's scope.
 	relationSources     map[*node]*node
 	relationRoots       map[*node]struct{}
@@ -1743,6 +1748,8 @@ func (t *Tree) discard(n *node) {
 	delete(t.devScrolls, n)
 	delete(t.classParents, n)
 	delete(t.peerParents, n)
+	delete(t.containerReaders, n)
+	delete(t.containers, n)
 	delete(t.relationRoots, n)
 	t.clearNodeFontDeps(n)
 	if _, ok := t.relationSources[n]; ok {

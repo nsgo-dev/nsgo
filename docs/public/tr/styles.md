@@ -63,6 +63,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - `ClassFunc` sinyalleri izler.
 - Durum varyantları çalışır: `hover:`, `checked:`, `group-hover:`, `peer-checked:`, `aria-checked:`, `data-open:`.
 - Ortam varyantları: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
+- Kapsayıcı sorguları: `@container` bir görünümü kapsayıcı yapar; `@md:`, `@max-md:` ve `@[480px]:` pencerenin değil onun genişliğini izler.
 - `[&_svg]:size-4` ve `has-[>svg]:px-3` gibi rastgele seçiciler NSGo öğeleriyle eşleşir.
 - Palet rolleri renk olarak kullanılabilir: `bg-accent`, `text-text-muted/70`.
 

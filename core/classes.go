@@ -147,9 +147,10 @@ func (t *Tree) setClasses(n *node, class string) {
 		return
 	}
 	t.rt.reportUnknown(l)
+	t.trackContainers(n, l)
 	old := n.cls
 	wasRelated := old != nil && old.related
-	if !l.positional && !l.peerDependent && !l.relational && !wasRelated {
+	if !l.positional && !l.peerDependent && !l.relational && !l.container && !wasRelated {
 		n.cls = t.resolveSharedClasses(l, &env)
 		n.flags |= flagClassShared
 		if len(l.peers) > 0 {
@@ -352,6 +353,9 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 	}
 	if c.list.spacing {
 		t.queueClassKids(n)
+	}
+	if c.list.container {
+		env.container = func(name string) (Points, bool) { return t.containerWidth(n, name) }
 	}
 	if c.related {
 		t.resolveRelationClasses(n)
