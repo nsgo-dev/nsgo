@@ -1,6 +1,6 @@
 ---
 title: 导航
-description: 导航栈、标题栏、模态框、菜单和标签栏。
+description: 导航栈、标题栏、模态框、菜单、分栏和标签栏。
 group: 核心概念
 order: 27
 ---
