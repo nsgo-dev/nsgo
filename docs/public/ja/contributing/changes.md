@@ -11,7 +11,7 @@ order: 112
 
 ## すべてのバックエンド
 
-あるバックエンドの変更は、たいていほかにも必要です。すべてのターゲットで行うか、[ロードマップ](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)に足りない点を記録してください。
+あるバックエンドの変更は、たいていほかにも必要です。すべてのターゲットで行うか、足りない点の [issue](https://github.com/nsgo-dev/nsgo/issues/new) をプラットフォームのラベル付きで作成してください。
 
 ## チェック
 

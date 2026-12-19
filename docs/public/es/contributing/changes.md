@@ -11,7 +11,7 @@ Abre una issue o discusión para cualquier cosa mayor que un arreglo, para acord
 
 ## Todos los backends
 
-Un cambio en un backend suele corresponder también a los demás. Hazlo en todos los objetivos o anota la carencia en la [hoja de ruta](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Un cambio en un backend suele corresponder también a los demás. Hazlo en todos los objetivos o abre una [issue](https://github.com/nsgo-dev/nsgo/issues/new) para la carencia, con la etiqueta de su plataforma.
 
 ## Comprobaciones
 

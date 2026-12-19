@@ -11,7 +11,7 @@ order: 112
 
 ## 모든 백엔드
 
-한 백엔드의 변경은 대개 다른 백엔드에도 필요합니다. 모든 타깃에서 하거나 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 빈틈을 기록하세요.
+한 백엔드의 변경은 대개 다른 백엔드에도 필요합니다. 모든 타깃에서 하거나 빈틈에 대한 [이슈](https://github.com/nsgo-dev/nsgo/issues/new)를 플랫폼 라벨을 붙여 여세요.
 
 ## 검사
 

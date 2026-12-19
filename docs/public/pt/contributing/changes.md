@@ -11,7 +11,7 @@ Abra uma issue ou discussão para qualquer coisa maior que uma correção, para 
 
 ## Todos os backends
 
-Uma mudança em um backend costuma valer para os outros. Faça-a em todos os alvos, ou registre a lacuna no [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Uma mudança em um backend costuma valer para os outros. Faça-a em todos os alvos, ou abra uma [issue](https://github.com/nsgo-dev/nsgo/issues/new) para a lacuna, com o rótulo da sua plataforma.
 
 ## Verificações
 

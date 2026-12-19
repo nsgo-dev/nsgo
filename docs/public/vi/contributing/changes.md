@@ -11,7 +11,7 @@ Mở issue hoặc thảo luận cho mọi thứ lớn hơn một bản sửa l�
 
 ## Mọi backend
 
-Thay đổi ở một backend thường cũng thuộc về các backend khác. Hãy làm nó trên mọi target, hoặc ghi lại khoảng trống vào [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Thay đổi ở một backend thường cũng thuộc về các backend khác. Hãy làm nó trên mọi target, hoặc mở một [issue](https://github.com/nsgo-dev/nsgo/issues/new) cho khoảng trống, gắn nhãn nền tảng của nó.
 
 ## Kiểm tra
 

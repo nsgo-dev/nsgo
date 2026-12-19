@@ -11,7 +11,7 @@ Open an issue or discussion for anything bigger than a fix, to agree on the desi
 
 ## Every backend
 
-A change in one backend usually belongs in the others. Make it on every target, or record the gap in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+A change in one backend usually belongs in the others. Make it on every target, or open an [issue](https://github.com/nsgo-dev/nsgo/issues/new) for the gap, labelled with its platform.
 
 ## Checks
 

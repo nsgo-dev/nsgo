@@ -11,7 +11,7 @@ order: 112
 
 ## Jedes Backend
 
-Eine Änderung in einem Backend gehört meist auch in die anderen. Mache sie auf jedem Ziel oder halte die Lücke in der [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) fest.
+Eine Änderung in einem Backend gehört meist auch in die anderen. Mache sie auf jedem Ziel oder eröffne ein [Issue](https://github.com/nsgo-dev/nsgo/issues/new) für die Lücke, mit dem Label ihrer Plattform.
 
 ## Prüfungen
 

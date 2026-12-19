@@ -4,7 +4,7 @@
 
 ## Targets
 
-<!-- Tick what this changes. A change one backend needs usually belongs in the others: make it there, or record the gap in docs/roadmap.md. -->
+<!-- Tick what this changes. A change one backend needs usually belongs in the others: make it there, or open an issue for the gap labelled with its platform. -->
 
 - [ ] Shared code (`core`, `base`, `ui`, the `nsgo` tool)
 - [ ] macOS

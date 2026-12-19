@@ -11,7 +11,7 @@ Ouvrez une issue ou une discussion pour tout ce qui dépasse un correctif, afin 
 
 ## Chaque backend
 
-Un changement dans un backend a généralement sa place dans les autres. Faites-le sur chaque cible, ou notez le manque dans la [feuille de route](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Un changement dans un backend a généralement sa place dans les autres. Faites-le sur chaque cible, ou ouvrez une [issue](https://github.com/nsgo-dev/nsgo/issues/new) pour le manque, avec le libellé de sa plateforme.
 
 ## Vérifications
 

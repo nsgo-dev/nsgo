@@ -11,7 +11,7 @@ Bir düzeltmeden büyük her şey için önce tasarımda anlaşmak üzere bir is
 
 ## Her arka uç
 
-Bir arka uçtaki değişiklik genellikle diğerlerine de aittir. Onu her hedefte yapın veya eksikliği [yol haritasına](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) kaydedin.
+Bir arka uçtaki değişiklik genellikle diğerlerine de aittir. Onu her hedefte yapın veya eksiklik için platformunun etiketiyle bir [issue](https://github.com/nsgo-dev/nsgo/issues/new) açın.
 
 ## Denetimler
 

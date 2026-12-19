@@ -11,7 +11,7 @@ Buka issue atau diskusi untuk apa pun yang lebih besar dari perbaikan, agar desa
 
 ## Setiap backend
 
-Perubahan di satu backend biasanya juga berlaku di backend lain. Lakukan di setiap target, atau catat kekurangannya di [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Perubahan di satu backend biasanya juga berlaku di backend lain. Lakukan di setiap target, atau buka [issue](https://github.com/nsgo-dev/nsgo/issues/new) untuk kekurangannya, dengan label platformnya.
 
 ## Pemeriksaan
 

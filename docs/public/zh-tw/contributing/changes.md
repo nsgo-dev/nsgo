@@ -11,7 +11,7 @@ order: 112
 
 ## 每個後端
 
-一個後端的變更通常也屬於其他後端。請在每個目標上完成，或在[路線圖](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中記錄缺口。
+一個後端的變更通常也屬於其他後端。請在每個目標上完成，或為缺口開一個 [issue](https://github.com/nsgo-dev/nsgo/issues/new)，並加上對應平台的標籤。
 
 ## 檢查
 

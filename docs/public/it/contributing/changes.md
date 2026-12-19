@@ -11,7 +11,7 @@ Apri una issue o una discussione per qualsiasi cosa più grande di una correzion
 
 ## Ogni backend
 
-Una modifica in un backend di solito vale anche per gli altri. Falla su ogni target, o annota la mancanza nella [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Una modifica in un backend di solito vale anche per gli altri. Falla su ogni target, o apri una [issue](https://github.com/nsgo-dev/nsgo/issues/new) per la mancanza, con l'etichetta della sua piattaforma.
 
 ## Verifiche
 
