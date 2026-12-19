@@ -137,3 +137,22 @@ func TestTransitionMovesFiltersAndClipPaths(t *testing.T) {
 		t.Errorf("an opacity transition %q moves the filter", got)
 	}
 }
+
+// TestViewTransitionMovesOnlyALoneBlur checks that CSS moves a view's filters only when they are one blur or none, and changes other lists at once.
+func TestViewTransitionMovesOnlyALoneBlur(t *testing.T) {
+	all := driver.Transition{Duration: 200 * time.Millisecond}
+	for _, tc := range []struct {
+		filters []driver.Filter
+		moves   bool
+	}{
+		{nil, true},
+		{[]driver.Filter{{Kind: driver.FilterBlur, Amount: 4}}, true},
+		{[]driver.Filter{{Kind: driver.FilterBrightness, Amount: 2}}, false},
+		{[]driver.Filter{{Kind: driver.FilterBlur, Amount: 4}, {Kind: driver.FilterGrayscale, Amount: 1}}, false},
+	} {
+		got := Transition(ViewTransition(&driver.ViewStyle{Transition: all, Effects: &driver.Effects{Filters: tc.filters}}))
+		if strings.Contains(got, "filter") != tc.moves || !strings.Contains(got, "clip-path") || !strings.Contains(got, "opacity") {
+			t.Errorf("filters %v: transition %q, want filter moving %t beside the rest", tc.filters, got, tc.moves)
+		}
+	}
+}

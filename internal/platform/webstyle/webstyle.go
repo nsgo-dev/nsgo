@@ -100,6 +100,24 @@ func Transition(t driver.Transition) string {
 	return TransitionFor(t, 0)
 }
 
+// ViewTransition is vs's transition without its filters unless they
+// are one Blur or none, as driver.MixFilters moves them, since CSS would
+// also move other lists whose functions match.
+func ViewTransition(vs *driver.ViewStyle) driver.Transition {
+	t := vs.Transition
+	var filters []driver.Filter
+	if vs.Effects != nil {
+		filters = vs.Effects.Filters
+	}
+	if _, ok := driver.LoneBlur(filters); !ok {
+		if t.Properties == 0 {
+			t.Properties = driver.TransitionDrawn
+		}
+		t.Properties &^= driver.TransitionFilter
+	}
+	return t
+}
+
 // cssPropBound reports whether CSS property name is driven by bound (AnimatedValues.Set).
 func cssPropBound(name string, bound uint16) bool {
 	switch name {

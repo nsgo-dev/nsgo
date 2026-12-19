@@ -36,7 +36,7 @@ func viewCSS(v *view, parent *view) string {
 	c.add("background-color", webstyle.Fill(vs.Background))
 	c.add("opacity", webstyle.Opacity(vs.Opacity))
 	c.add("transform", webstyle.Transform(vs.Transform))
-	if t := webstyle.Transition(vs.Transition); t != "" {
+	if t := webstyle.Transition(webstyle.ViewTransition(vs)); t != "" {
 		c.add("transition", t)
 	}
 	c.add("border-radius", webstyle.Radius(vs))

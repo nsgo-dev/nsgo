@@ -2549,7 +2549,7 @@ func viewCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.Vie
 	}
 	c.add("opacity", webstyle.Opacity(vs.Opacity))
 	c.add("transform", webstyle.Transform(vs.Transform))
-	c.add("transition", webstyle.Transition(vs.Transition))
+	c.add("transition", webstyle.Transition(webstyle.ViewTransition(vs)))
 	decorCSS(c, vs, size, glassActive, dark)
 	border, colors := driver.All(vs.BorderWidth), driver.AllColors(vs.BorderColor)
 	if vs.Borders != (driver.Edges{}) {
