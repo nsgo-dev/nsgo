@@ -32,7 +32,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 | Item | NSH reference | Done when |
 | --- | --- | --- |
 | Update downloads that recover | #2800, #3190 | Linux's and Android's direct downloads (`internal/platform/updatedownload`) retry transient failures, time out a stalled body and fetch a patch from the previous version; they resume with HTTP Range already, as NSH's #2489 does |
-| Editor snippets and scrolling | #3790, #3171 | A `base/editor` completion expands a snippet and Tab walks its placeholders, and `Editor` reports its scrolling; `CompletionItem` inserts plain text now |
 | Rich editor's menu on a right click | #4697 | A right click in a `RichEditor` opens the edit menu |
 | Component props | #3538, #2873, #2354 | `base.Select` reports its search query and lets the app own it, `base.Tabs` takes an orientation that picks its arrow keys, and the system alert takes a text field |
 | System menus from buttons on phones | #1736, #2549, #5257 | A button opens the system's menu on iOS and Android, as `Scope.PopupMenu` does on the desktops, and an iOS menu that opens upward keeps its item order |

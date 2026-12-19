@@ -188,10 +188,10 @@ func lspArray(item string) []*lspSymbol {
 }
 
 var lspSnippets = []editor.CompletionItem{
-	{Label: "forof", Kind: "snippet", Detail: "for … of loop", InsertText: "for (const item of items) {\n  \n}", Documentation: "Loops over the elements of an array."},
-	{Label: "log", Kind: "snippet", Detail: "console.log()", InsertText: "console.log();", Documentation: "Prints to the console."},
-	{Label: "fn", Kind: "snippet", Detail: "function declaration", InsertText: "function name() {\n  \n}", Documentation: "Declares a function."},
-	{Label: "iife", Kind: "snippet", Detail: "immediately invoked function", InsertText: "(() => {\n  \n})();", Documentation: "Runs a function in place."},
+	{Label: "forof", Kind: editor.CompletionSnippet, Detail: "for … of loop", InsertText: "for (const ${1:item} of ${2:items}) {\n  $0\n}", Documentation: "Loops over the elements of an array."},
+	{Label: "log", Kind: editor.CompletionSnippet, Detail: "console.log()", InsertText: "console.log($1);", Documentation: "Prints to the console."},
+	{Label: "fn", Kind: editor.CompletionSnippet, Detail: "function declaration", InsertText: "function ${1:name}($2) {\n  $0\n}", Documentation: "Declares a function."},
+	{Label: "iife", Kind: editor.CompletionSnippet, Detail: "immediately invoked function", InsertText: "(() => {\n  $0\n})();", Documentation: "Runs a function in place."},
 }
 
 func identChar(c byte) bool {

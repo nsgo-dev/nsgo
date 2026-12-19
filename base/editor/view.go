@@ -109,6 +109,15 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 				e.keys(cx)
 				return core.Group{}
 			}},
+			// Tab and Shift+Tab walk a snippet's placeholders and Escape
+			// ends the walk, over the editor's keys; the list and an inline
+			// completion shown since win over them.
+			core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" && e.snipOn.Get() }, Then: func(cx *core.Scope) core.Node {
+				cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(false) })
+				cx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(true) })
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, e.endSnippet)
+				return core.Group{}
+			}},
 			// Tab takes an inline completion and Escape drops it, over the
 			// editor's keys.
 			core.Show{When: func() bool { return e.focused.Get() && e.inline.Get() != "" }, Then: func(cx *core.Scope) core.Node {
@@ -992,6 +1001,7 @@ func (e *ed) sinkView() core.Node {
 		OnBlur: func() {
 			e.focused.Set(false)
 			e.endCompletion()
+			e.endSnippet()
 			if e.p.OnBlur != nil {
 				e.p.OnBlur()
 			}

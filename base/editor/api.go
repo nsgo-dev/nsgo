@@ -287,6 +287,13 @@ type CompletionItem struct {
 // Protocol names its kinds: method, function, variable, class, keyword...
 type CompletionKind string
 
+// CompletionSnippet is the kind of an item whose InsertText is an LSP
+// snippet ($1, ${2:default}, $0...): accepting it at the primary caret
+// fills in the defaults and selects the first placeholder; Tab and
+// Shift+Tab walk them, and Tab past the last, Escape, the focus leaving
+// or an edit outside them ends the walk.
+const CompletionSnippet CompletionKind = "snippet"
+
 // CompletionTrigger is what asked for completions.
 type CompletionTrigger uint8
 
@@ -593,6 +600,12 @@ type Editor struct {
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
+	// OnScroll reports the text's scrolling as a core.Scroll's OnScroll
+	// does, once laid out and whenever the offset, the content's size or
+	// the viewport's changes: for a separator or a fade at an edge the
+	// text scrolls under. The content's width is the viewport's plus how
+	// far the lines outgrow it, none while they wrap.
+	OnScroll func(core.ScrollEvent)
 
 	OnSelectionChange   func([]Selection)
 	OnSearchChange      func(SearchResult)

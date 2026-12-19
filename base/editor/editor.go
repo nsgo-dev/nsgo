@@ -135,7 +135,11 @@ type ed struct {
 	uniform     bool
 	comp        completion
 	compSel     int
-	nextID      int
+	// snip is the snippet whose placeholders Tab walks, and snipOn says
+	// there is one, for its keys.
+	snip   *snippetWalk
+	snipOn *core.Signal[bool]
+	nextID int
 	// nextInline numbers the inline completion requests apart.
 	nextInline int
 	// The pending definition request and the hover.
@@ -183,7 +187,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		viewport: core.NewSignal(cx, core.Size{}), focused: core.NewSignal(cx, false),
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""),
 		link: core.NewSignalFunc(cx, span{}, func(a, b span) bool { return a == b }), hasLink: core.NewSignal(cx, false),
-		inline:  core.NewSignal(cx, ""),
+		inline: core.NewSignal(cx, ""), snipOn: core.NewSignal(cx, false),
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
 		searchComplete: true}
 	cx.Cleanup(e.cancelSearch)
@@ -255,6 +259,32 @@ func (e *ed) setLanguage(name string, notify bool) {
 
 // follow keeps the editor following its props.
 func (e *ed) follow() {
+	if e.p.OnScroll != nil {
+		var last core.ScrollEvent
+		e.cx.Effect(func() {
+			e.textRev.Get()
+			vp := e.viewport.Get()
+			x, y := e.scrollX.Get(), e.scrollY.Get()
+			if vp.Width <= 0 || vp.Height <= 0 {
+				return
+			}
+			var ev core.ScrollEvent
+			e.cx.Untrack(func() {
+				ev = core.ScrollEvent{Offset: core.Point{X: x, Y: y}, Size: vp, ZoomScale: 1,
+					ContentSize: core.Size{Width: vp.Width, Height: core.Points(e.contentHeight())}}
+				if e.p.SoftWrap {
+					// Wrapped lines do not scroll sideways.
+					ev.Offset.X = 0
+				} else {
+					ev.ContentSize.Width += core.Points(max(e.gutterWidth()+e.boxWidth()-float32(vp.Width), 0))
+				}
+			})
+			if ev != last {
+				last = ev
+				e.p.OnScroll(ev)
+			}
+		})
+	}
 	if e.p.LanguageFunc != nil {
 		e.cx.Effect(func() {
 			name := e.p.LanguageFunc()
@@ -398,6 +428,9 @@ func (e *ed) changed(changes []change, report bool) {
 	}
 	e.selHist, e.selAt, e.grown = nil, 0, nil
 	e.recordSelections()
+	if e.snip != nil && !e.snip.apply(changes) {
+		e.endSnippet()
+	}
 	e.hideInline()
 	prevMarks := len(e.marks)
 	e.dropDeletedInlays(changes)
@@ -1953,14 +1986,24 @@ func (e *ed) accept(item CompletionItem) {
 	}
 	prefix := e.st.r().slice(start, h)
 	var edits []edit
-	for _, sel := range e.st.sels {
-		c := sel.head
-		from := pos{c.line, c.col - len(prefix)}
-		if from.col >= 0 && e.st.r().slice(from, c) == prefix {
-			edits = append(edits, edit{from: from, to: c, text: text})
+	var snip *snippet
+	if item.Kind == CompletionSnippet {
+		// A snippet goes in at the primary caret only.
+		parsed := parseSnippet(text)
+		snip = &parsed
+		edits = []edit{{from: minPos(start, h), to: maxPos(start, h), text: parsed.text}}
+	} else {
+		for _, sel := range e.st.sels {
+			c := sel.head
+			from := pos{c.line, c.col - len(prefix)}
+			if from.col >= 0 && e.st.r().slice(from, c) == prefix {
+				edits = append(edits, edit{from: from, to: c, text: text})
+			}
 		}
 	}
 	e.endCompletion()
+	// A new acceptance replaces the walk the last one left.
+	e.endSnippet()
 	e.edit(func() []change {
 		before := slices.Clone(e.st.sels)
 		e.st.buf.open = false
@@ -1974,8 +2017,75 @@ func (e *ed) accept(item CompletionItem) {
 		e.st.buf.record(changes, before, slices.Clone(e.st.sels), kindOther)
 		return changes
 	})
+	if snip != nil {
+		e.startSnippet(minPos(start, h), *snip)
+	}
 	if e.p.OnCompletionAccept != nil {
 		e.p.OnCompletionAccept(CompletionAcceptEvent{Item: item})
+	}
+}
+
+// startSnippet walks the placeholders of s, inserted at at: the first
+// stop is selected.
+func (e *ed) startSnippet(at pos, s snippet) {
+	if e.p.ReadOnly {
+		return
+	}
+	var stops [][]span
+	for _, stop := range s.stops() {
+		ranges := make([]span, len(stop))
+		for i, r := range stop {
+			ranges[i] = span{posIn(at, s.text, r[0]), posIn(at, s.text, r[1])}
+		}
+		stops = append(stops, ranges)
+	}
+	if len(stops) == 0 {
+		return
+	}
+	e.snip = &snippetWalk{stops: stops, implicitFinal: !s.hasFinal()}
+	e.snipOn.Set(true)
+	e.selectStop()
+}
+
+// snippetTab takes the selections to the next stop, or with back the one
+// before; Tab past the last ends the walk.
+func (e *ed) snippetTab(back bool) {
+	w := e.snip
+	if w == nil {
+		return
+	}
+	switch {
+	case back && w.at == 0:
+		return
+	case back:
+		w.at--
+	case w.at+1 >= len(w.stops):
+		e.endSnippet()
+		return
+	default:
+		w.at++
+	}
+	e.selectStop()
+}
+
+// selectStop selects every placeholder of the stop the walk is on, so
+// typing replaces them all.
+func (e *ed) selectStop() {
+	stop := e.snip.stops[e.snip.at]
+	sels := make([]selection, len(stop))
+	for i, r := range stop {
+		sels[i] = selection{anchor: r.from, head: r.to, goal: -1}
+	}
+	e.st.buf.open = false
+	e.st.setSels(sels)
+	e.moved()
+}
+
+// endSnippet stops walking the snippet's placeholders.
+func (e *ed) endSnippet() {
+	if e.snip != nil {
+		e.snip = nil
+		e.snipOn.Set(false)
 	}
 }
 
