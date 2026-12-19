@@ -218,41 +218,53 @@ func windowAtScreenPoint(at point) uintptr {
 // repickPanelHover tracks the view that moved under a still pointer.
 // Only hover state follows the frame; this sends no mouse move or drag.
 func (w *window) repickPanelHover() {
-	if w.engine == nil || w.hwnd == 0 || lockedPointer.owner == w || w.popupTracking || w.alert != nil || w.scanner != nil || w.fullscreenVideo != nil {
+	if w.engine == nil || w.hwnd == 0 || w.pointerTaken() {
 		return
 	}
-	at, ok := w.panelHoverPoint()
-	if !ok {
+	at, hit := w.panelHoverPoint()
+	if hit != htClient && hit != htCaption {
 		if w.pointerIn {
 			w.mouseLeft()
 		}
 		return
 	}
-	if w.opts.test != nil {
+	switch {
+	case w.opts.test != nil:
 		w.pointer, w.pointerIn = w.point(at.X, at.Y), true
 		w.hoverViews()
-	} else {
+	case hit == htCaption:
+		// A client leave armed over a drag area would come at once; the non-client one comes when the pointer leaves it.
+		w.trackNonClientLeave()
+		w.pointer, w.pointerIn = w.point(at.X, at.Y), true
+		w.hoverViews()
+	default:
 		w.pointerMoved(at.X, at.Y)
 	}
 	w.hoverBars(w.pointer)
 }
 
-func (w *window) panelHoverPoint() (point, bool) {
+// pointerTaken reports whether something other than the views takes the pointer's moves, as the client's moves are taken: a locked pointer, a popup menu's loop, an alert, a code scanner or a fullscreen video.
+func (w *window) pointerTaken() bool {
+	return lockedPointer.owner == w || w.popupTracking || w.alert != nil || w.scanner != nil || w.fullscreenVideo != nil
+}
+
+// panelHoverPoint reports the client pixel under the pointer and what Windows calls it there: htClient, htCaption over a drag area, or 0 when the window does not hold the pointer.
+func (w *window) panelHoverPoint() (point, uintptr) {
 	if w.pointerMode == driver.WindowPointerNone || !w.panelFrameVisible() {
-		return point{}, false
+		return point{}, 0
 	}
 	at, ok := w.pointerScreenPosition()
 	if !ok {
-		return point{}, false
+		return point{}, 0
 	}
 	client := at
 	var bounds rect
 	if ok, _, _ := screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
-		return point{}, false
+		return point{}, 0
 	}
 	if ok, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&bounds))); ok == 0 ||
 		client.X < bounds.Left || client.X >= bounds.Right || client.Y < bounds.Top || client.Y >= bounds.Bottom {
-		return point{}, false
+		return point{}, 0
 	}
 	if w.canPassUnpainted() {
 		// The pass-through timer may still describe the previous frame.
@@ -260,18 +272,17 @@ func (w *window) panelHoverPoint() (point, bool) {
 	}
 	ex, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlExStyle)
 	if ex&(wsExLayered|wsExTransparent) == wsExLayered|wsExTransparent {
-		return point{}, false
+		return point{}, 0
 	}
 	if w.opts.test == nil {
 		capture, _, _ := getCapture.Call()
 		if capture != 0 && capture != w.hwnd || windowAtScreenPoint(at) != w.hwnd {
-			return point{}, false
+			return point{}, 0
 		}
 	}
 	// A window drag area is non-client to Windows even inside client
 	// pixels, but its views are under the pointer all the same (#4978).
-	hit := w.ncHitTest(screenParam(at))
-	return client, hit == htClient || hit == htCaption
+	return client, w.ncHitTest(screenParam(at))
 }
 
 func screenParam(at point) uintptr {
@@ -311,11 +322,15 @@ func (w *window) pointerOnDragArea() bool {
 func (w *window) ncPointer(message uint32, wParam, lParam uintptr) {
 	switch message {
 	case wmNCMouseMove:
+		if w.pointerTaken() {
+			return
+		}
 		if wParam == htCaption {
 			at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
 			if client, ok := w.dragAreaAt(at); ok {
 				w.pointer, w.pointerIn = w.point(client.X, client.Y), true
 				w.hoverViews()
+				w.mouseMoved()
 				w.hoverBars(w.pointer)
 				return
 			}

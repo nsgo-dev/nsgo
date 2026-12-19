@@ -954,6 +954,17 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 	return false
 }
 
+// trackNonClientLeave asks to hear when the pointer leaves the non-client area, once until it does.
+func (w *window) trackNonClientLeave() {
+	if w.chrome.tracking {
+		return
+	}
+	w.chrome.tracking = true
+	t := trackMouse{Flags: tmeLeave | tmeNonClient, Track: w.hwnd}
+	t.Size = uint32(unsafe.Sizeof(t))
+	trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+}
+
 // ncMouse handles the non-client mouse messages over the caption
 // buttons, reporting whether it took the message.
 func (w *window) ncMouse(message uint32, wParam uintptr) bool {
@@ -961,12 +972,7 @@ func (w *window) ncMouse(message uint32, wParam uintptr) bool {
 	code := uint32(wParam)
 	switch message {
 	case wmNCMouseMove:
-		if !c.tracking {
-			c.tracking = true
-			t := trackMouse{Flags: tmeLeave | tmeNonClient, Track: w.hwnd}
-			t.Size = uint32(unsafe.Sizeof(t))
-			trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
-		}
+		w.trackNonClientLeave()
 		if isButton(code) && w.hidden() {
 			w.setHover(code)
 			return true

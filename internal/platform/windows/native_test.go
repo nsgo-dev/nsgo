@@ -1737,22 +1737,21 @@ func TestHoverFollowsThePointer(t *testing.T) {
 	waitForText(t, hwnd, title+"|2|2", done)
 }
 
-// TestHoverFollowsThePointerOverDragAreas moves the mouse onto a view
-// that drags the window, where Windows sends only non-client moves: the
-// view hears the pointer enter, and leave once it leaves (#4978).
+// TestHoverFollowsThePointerOverDragAreas moves the mouse onto a view that drags the window, where Windows sends only non-client moves: the view hears the pointer enter and move, and leave once it leaves, while a popup menu's loop keeps the moves from it (#4978). The moves are sent on the window's thread in one go, so the real cursor's own leave messages cannot come between them.
 func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
 	title := "nsgo-native-drag-hover"
 	app := func(cx *core.Scope) core.Node {
-		in, out := core.NewSignal(cx, 0), core.NewSignal(cx, 0)
-		cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%d|%d", title, in.Get(), out.Get())) })
+		in, out, moves := core.NewSignal(cx, 0), core.NewSignal(cx, 0), core.NewSignal(cx, 0)
+		cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%d|%d|%d", title, in.Get(), out.Get(), moves.Get())) })
 		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10),
 			Background: driver.RGB(0xffffff)}, Children: []core.Node{
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:        core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
 				OnMouseEnter: func(core.MouseEvent) { in.Update(func(n int) int { return n + 1 }) },
+				OnMouseMove:  func(core.MouseEvent) { moves.Update(func(n int) int { return n + 1 }) },
 				OnMouseLeave: func(core.MouseEvent) { out.Update(func(n int) int { return n + 1 }) }},
 		}}
 	}
@@ -1760,9 +1759,9 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 	go func() {
 		runtime.LockOSThread()
 		defer close(done)
-		Run(app, Options{Title: title + "|0|0", Width: 360, Height: 240})
+		Run(app, Options{Title: title + "|0|0|0", Width: 360, Height: 240})
 	}()
-	hwnd := waitForWindow(t, title+"|0|0", done)
+	hwnd := waitForWindow(t, title+"|0|0|0", done)
 	if hwnd == 0 {
 		return
 	}
@@ -1770,17 +1769,29 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 		postMessageW.Call(hwnd, wmClose, 0, 0)
 		<-done
 	})
-	var at point
 	onMain(t, hwnd, func(w *window) {
-		at = point{w.px(60), w.px(50)}
+		at, near := point{w.px(60), w.px(50)}, point{w.px(70), w.px(55)}
 		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&near)))
 		if got := w.ncHitTest(screenParam(at)); got != htCaption {
 			t.Errorf("ncHitTest(drag area) = %d, want %d (HTCAPTION)", got, htCaption)
 		}
+		w.popupTracking = true
+		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
+		w.popupTracking = false
+		if w.pointerIn {
+			t.Error("a non-client move during a popup menu's loop reached the views")
+		}
+		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
+		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(near))
+		if w.tracking {
+			t.Error("a non-client move over a drag area armed the client's leave")
+		}
+		var frame rect
+		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+		sendMessageW.Call(hwnd, wmNCMouseMove, htTop, screenParam(point{at.X, frame.Top}))
 	})
-	postMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
-	postMessageW.Call(hwnd, wmNCMouseLeave, 0, 0)
-	waitForText(t, hwnd, title+"|1|1", done)
+	waitForText(t, hwnd, title+"|1|1|2", done)
 }
 
 // TestStickyListRowsStayPinned turns the wheel over a list whose first
