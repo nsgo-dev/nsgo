@@ -300,7 +300,7 @@ func TestDataTableHeaderHitTestOnPhone(t *testing.T) {
 	}
 	var hitTest func(n *hitNode, p driver.Point) []*hitNode
 	hitTest = func(n *hitNode, p driver.Point) []*hitNode {
-		own, kids := driver.ReachView(n.frame.Size, &n.props, driver.Bounds{}, false, p)
+		own, kids := driver.ReachView(n.frame.Size, &n.props, driver.Bounds{}, false, nil, p)
 		if !own && !kids {
 			return nil
 		}

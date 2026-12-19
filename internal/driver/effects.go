@@ -297,12 +297,15 @@ type Effects struct {
 	// Mask, when set, is drawn as much as its alpha says, backdrop
 	// included.
 	Mask *GradientPaint
+	// ClipPath, when set, cuts the view, what it holds and where the
+	// pointer reaches it to a rounded rectangle inside its border box.
+	ClipPath *ClipPath
 }
 
 // Empty reports whether e has nothing to draw.
 func (e *Effects) Empty() bool {
 	return e == nil || len(e.Shadows) == 0 && len(e.Gradients) == 0 && len(e.Filters) == 0 &&
-		len(e.BackdropFilters) == 0 && e.Mask == nil
+		len(e.BackdropFilters) == 0 && e.Mask == nil && e.ClipPath == nil
 }
 
 // Equal reports whether e and o draw the same.
@@ -316,6 +319,7 @@ func (e *Effects) Equal(o *Effects) bool {
 	return slices.EqualFunc(e.Shadows, o.Shadows, BoxShadow.Equal) &&
 		slices.EqualFunc(e.Filters, o.Filters, Filter.Equal) &&
 		slices.EqualFunc(e.BackdropFilters, o.BackdropFilters, Filter.Equal) && e.Mask.Equal(o.Mask) &&
+		e.ClipPath.Equal(o.ClipPath) &&
 		slices.EqualFunc(e.Gradients, o.Gradients, func(a, b GradientPaint) bool { return a.Equal(&b) })
 }
 

@@ -461,7 +461,7 @@ func (t *tree) hit(p driver.Point, match func(*view) bool) *view {
 		if !ok {
 			return nil
 		}
-		self, children := driver.ReachView(v.frame.Size, &v.props, v.overflow, v.transformed, local)
+		self, children := driver.ReachView(v.frame.Size, &v.props, v.overflow, v.transformed, st.ClipPath(), local)
 		if (st.Clip || v.kind == driver.KindScroll) && !(driver.Bounds{Size: v.frame.Size}).Contains(local) {
 			children = false
 		}

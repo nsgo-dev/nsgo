@@ -38,8 +38,11 @@ func ImagePixelAt(fit Bounds, p Point, width, height int) (x, y int, ok bool) {
 	return min(x, width-1), min(y, height-1), true
 }
 
-// ReachView is Reach for p in a view's viewport, its transform already undone, with the area and transformed flag ItemOverflow gave the view. A view whose children may be transformed has its children searched at any point, since a child or its animation can draw anywhere; the others keep the search to their bounds and layout area, so a hit test skips untransformed subtrees the point cannot reach. Hit slop extends only the view itself, in its own coordinates.
-func ReachView(size Size, props *ViewProps, area Bounds, transformed bool, p Point) (self, children bool) {
+// ReachView is Reach for p in a view's viewport, its transform already undone, with the area and transformed flag ItemOverflow gave the view. A view whose children may be transformed has its children searched at any point, since a child or its animation can draw anywhere; the others keep the search to their bounds and layout area, so a hit test skips untransformed subtrees the point cannot reach. Hit slop extends only the view itself, in its own coordinates. A point outside the view's clip path, when it has one, reaches neither the view nor its children.
+func ReachView(size Size, props *ViewProps, area Bounds, transformed bool, clip *ClipPath, p Point) (self, children bool) {
+	if clip != nil && !clip.Contains(size, p) {
+		return false, false
+	}
 	self, children = Reach(Bounds{Size: size}, props, area, p)
 	if transformed && !children && (props == nil || props.PointerEvents == PointerEventsAuto || props.PointerEvents == PointerEventsBoxNone) {
 		children = true

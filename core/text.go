@@ -174,6 +174,9 @@ func (l *ApproxLayout) Attachment(i int) (Bounds, bool) {
 }
 
 func (a approxText) charWidth() Points { return a.t.Style.Font.Size*0.6 + a.t.Style.LetterSpacing }
+
+// indent is how far each paragraph's first line starts in.
+func (a approxText) indent() Points { return max(a.t.Style.Indent, 0) }
 func (a approxText) lineHeight() Points {
 	if h := a.t.Style.LineHeight; h > 0 {
 		return h
@@ -214,6 +217,9 @@ type approxLine struct {
 	width          Points
 	ascent, height Points
 	atts           []approxAtt
+	// indent is where the line starts: the text's indent on a
+	// paragraph's first line, which width counts in.
+	indent Points
 }
 
 type approxAtt struct {
@@ -348,6 +354,7 @@ func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine 
 	started := false
 	contiguous := false
 	start := 0 // the paragraph's byte offset
+	indent := a.indent()
 	flush := func() {
 		line.ascent = baseAscent
 		below := baseDescent
@@ -391,6 +398,7 @@ func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine 
 		started = true
 	}
 	for para := range strings.SplitSeq(a.t.Text, "\n") {
+		line.width, line.indent = indent, indent
 		for i := 0; i < len(para); {
 			if para[i] == ' ' {
 				i++
@@ -410,11 +418,13 @@ func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine 
 			if started && line.width+cw+ww > maxWidth+0.01 {
 				flush()
 			}
+			// A word that does not fit after the indent breaks as one wider than the line does.
+			limit := maxWidth - line.width
 			// A word wider than the line breaks between its characters.
-			if ww > maxWidth+0.01 {
+			if ww > limit+0.01 {
 				runes := utf8.RuneCountInString(word)
-				for runes > 1 && a.wordExceedsWidth(word, at, maxWidth+0.01) {
-					fit, chunk := a.chunk(word, at, maxWidth+0.01)
+				for runes > 1 && a.wordExceedsWidth(word, at, limit+0.01) {
+					fit, chunk := a.chunk(word, at, limit+0.01)
 					if fit >= len(word) {
 						break
 					}
@@ -422,6 +432,7 @@ func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine 
 					flush()
 					word, at = word[fit:], at+fit
 					runes -= chunk
+					limit = maxWidth
 				}
 			}
 			place(word, at)
@@ -484,12 +495,13 @@ func (a *approxText) singleLine(maxWidth Points) (approxLine, bool) {
 		}
 	}
 	cw := a.charWidth()
-	w := Points(runes) * cw
+	indent := a.indent()
+	w := indent + Points(runes)*cw
 	if !maxWidth.IsAuto() && cw > 0 && w > maxWidth+0.01 {
 		return approxLine{}, false
 	}
 	_, baseAscent, baseDescent := a.fontMetrics()
-	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: baseAscent, height: baseAscent + baseDescent}, true
+	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: baseAscent, height: baseAscent + baseDescent, indent: indent}, true
 }
 
 func (a *approxText) measureLines(maxWidth Points) Size {
@@ -501,6 +513,7 @@ func (a *approxText) measureLines(maxWidth Points) Size {
 	var lineW, lineAscent, lineBelow Points
 	started := false
 	start := 0
+	indent := a.indent()
 	flush := func() bool {
 		ascent := max(baseAscent, lineAscent)
 		below := max(baseDescent, lineBelow)
@@ -534,6 +547,7 @@ func (a *approxText) measureLines(maxWidth Points) Size {
 		started = true
 	}
 	for para := range strings.SplitSeq(a.t.Text, "\n") {
+		lineW = indent
 		for i := 0; i < len(para); {
 			if para[i] == ' ' {
 				i++
@@ -555,10 +569,11 @@ func (a *approxText) measureLines(maxWidth Points) Size {
 					return total
 				}
 			}
-			if ww > maxWidth+0.01 {
+			limit := maxWidth - lineW
+			if ww > limit+0.01 {
 				runes := utf8.RuneCountInString(word)
-				for runes > 1 && a.wordExceedsWidth(word, at, maxWidth+0.01) {
-					fit, chunk := a.chunk(word, at, maxWidth+0.01)
+				for runes > 1 && a.wordExceedsWidth(word, at, limit+0.01) {
+					fit, chunk := a.chunk(word, at, limit+0.01)
 					if fit >= len(word) {
 						break
 					}
@@ -568,6 +583,7 @@ func (a *approxText) measureLines(maxWidth Points) Size {
 					}
 					word, at = word[fit:], at+fit
 					runes -= chunk
+					limit = maxWidth
 				}
 			}
 			place(word, at)
@@ -600,7 +616,7 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 		l.lineTextBuf[0] = line.text
 		l.Lines = l.lineTextBuf[:1]
 		l.lineBoxBuf[0] = TextLine{Start: line.start, End: line.end,
-			Bounds:   Bounds{Origin: Point{X: 0, Y: 0}, Size: Size{Width: line.width, Height: line.height}},
+			Bounds:   Bounds{Origin: Point{X: line.indent, Y: 0}, Size: Size{Width: line.width - line.indent, Height: line.height}},
 			Ascender: line.ascent, Descender: line.height - line.ascent, CapHeight: fs * 0.7, XHeight: fs / 2}
 		l.lines = l.lineBoxBuf[:1]
 		return l
@@ -642,7 +658,7 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 	for _, line := range lines {
 		l.Lines = append(l.Lines, line.text)
 		l.lines = append(l.lines, TextLine{Start: line.start, End: line.end,
-			Bounds:   Bounds{Origin: Point{X: 0, Y: y}, Size: Size{Width: line.width, Height: line.height}},
+			Bounds:   Bounds{Origin: Point{X: line.indent, Y: y}, Size: Size{Width: line.width - line.indent, Height: line.height}},
 			Ascender: line.ascent, Descender: line.height - line.ascent, CapHeight: fs * 0.7, XHeight: fs / 2})
 		for _, at := range line.atts {
 			att := a.t.Attachments[at.index]
@@ -688,7 +704,7 @@ func buildApproxCarets(text string, cw Points, atts []driver.TextAttachment, lin
 			// spaces were skipped; its clusters count from start.
 			cl.Start = 0
 		}
-		x, unit, space := Points(0), start, false
+		x, unit, space := line.indent, start, false
 		for k, r := range text[line.start:line.end] {
 			w := cw
 			if r == '\u2060' {

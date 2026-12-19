@@ -784,11 +784,18 @@ func (tn *textNode) minContent() Points {
 		}
 	}
 	base := driver.AttributedText{Style: tn.text.Style}
+	// Words are measured without the indent, which the first word of each
+	// paragraph adds.
+	indent := tn.text.Style.Indent
+	base.Style.Indent = 0
 	var seenPlain map[string]struct{}
 	var seenStyled map[uint64]struct{}
 	var seed maphash.Seed
 	spanIdx, attIdx := 0, 0
+	prevEnd := -1
 	for _, r := range breakWords(tn.text.Text) {
+		first := indent > 0 && (prevEnd < 0 || strings.Contains(tn.text.Text[prevEnd:r.start], "\n"))
+		prevEnd = r.end
 		// Measure the word as it lies in the text: its spans and
 		// attachments decide its width, not the base style alone.
 		// MaxLines, Ellipsize and Shadow do not affect a single
@@ -822,8 +829,11 @@ func (tn *textNode) minContent() Points {
 		} else {
 			at = tn.text.Slice(r.start, r.end)
 			at.MaxLines, at.Ellipsize, at.Shadow, at.Origin = 0, 0, driver.TextShadow{}, nil
+			at.Style.Indent = 0
 		}
-		if len(at.Spans) == 0 && len(at.Attachments) == 0 {
+		// A paragraph's first word is measured each time, as its indent
+		// sets it apart from the same word elsewhere.
+		if !first && len(at.Spans) == 0 && len(at.Attachments) == 0 {
 			if seenPlain == nil {
 				seenPlain = map[string]struct{}{}
 			}
@@ -831,7 +841,7 @@ func (tn *textNode) minContent() Points {
 				continue
 			}
 			seenPlain[at.Text] = struct{}{}
-		} else if tn.measures == nil {
+		} else if !first && tn.measures == nil {
 			if seenStyled == nil {
 				seed = maphash.MakeSeed()
 				seenStyled = map[uint64]struct{}{}
@@ -849,6 +859,9 @@ func (tn *textNode) minContent() Points {
 			p := tn.engine.Prepare(&at)
 			w = p.Measure(Auto).Width
 			p.Release()
+		}
+		if first {
+			w += indent
 		}
 		if w > 0 {
 			tn.minWidth = max(tn.minWidth, ceil(w, tn.ratio))
@@ -4170,7 +4183,7 @@ func hitWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
 	if !mapped {
 		return 0, Point{}
 	}
-	self, inside := driver.ReachView(n.frame.Size, n.props, n.sent.overflow, n.sent.transformed, local)
+	self, inside := driver.ReachView(n.frame.Size, n.props, n.sent.overflow, n.sent.transformed, n.sent.viewStyle.ClipPath(), local)
 	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !inside ||
 		(n.attach != nil && n.attach.cut) {
 		return 0, Point{}

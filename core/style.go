@@ -151,6 +151,10 @@ type Style struct {
 	// Mask draws the node, backdrop included, as much as the gradient's
 	// alpha says.
 	Mask *Gradient
+	// ClipPath cuts the node, what it holds, its shadows and outline and
+	// where the pointer reaches it to a rounded rectangle inside its
+	// border box, as CSS's clip-path: inset() does.
+	ClipPath *ClipInset
 	// BlendMode mixes the node's pixels with what is drawn behind it.
 	BlendMode BlendMode
 	// TintColor recolors an image's opaque pixels.
@@ -237,7 +241,11 @@ type Style struct {
 	LetterSpacing   Points
 	LetterSpacingEm float32
 	TextAlign       TextAlign
-	TextDecoration  TextDecoration
+	// TextIndent starts the first line of every paragraph, the text's
+	// first line and each line after a newline, this far in from its
+	// leading edge, as CSS's text-indent does; 0 or less is none.
+	TextIndent     Points
+	TextDecoration TextDecoration
 	// TextDecorationStyle draws the decoration's lines solid, double,
 	// dotted, dashed or wavy; TextDecorationColor colors them, the text's
 	// color when 0.
@@ -1011,6 +1019,7 @@ func (s Style) Merge(o Style) Style {
 	set(&s.GlassEffect, o.GlassEffect)
 	set(&s.GlassInteractive, o.GlassInteractive)
 	set(&s.Mask, o.Mask)
+	set(&s.ClipPath, o.ClipPath)
 	set(&s.BlendMode, o.BlendMode)
 	if s.DeferredColors == nil && o.DeferredColors == nil {
 		set(&s.TintColor, o.TintColor)
@@ -1166,6 +1175,7 @@ func (s *Style) mergeText(o Style) {
 		s.LetterSpacing, s.LetterSpacingEm = o.LetterSpacing, o.LetterSpacingEm
 	}
 	set(&s.TextAlign, o.TextAlign)
+	set(&s.TextIndent, o.TextIndent)
 	set(&s.TextDecoration, o.TextDecoration)
 	set(&s.TextDecorationStyle, o.TextDecorationStyle)
 	if hasDeferred {
@@ -1247,6 +1257,7 @@ type textFields struct {
 	FontStyle                   FontStyle
 	LineHeight, LetterSpacing   Points
 	TextAlign                   TextAlign
+	TextIndent                  Points
 	TextDecoration              TextDecoration
 	SelectionColor              Color
 	SelectionColorDeferred      DeferredColor
@@ -1307,6 +1318,7 @@ func (s *Style) inherit(parent textFields) textFields {
 		t.LetterSpacing, t.LetterSpacingEm = s.LetterSpacing, s.LetterSpacingEm
 	}
 	set(&t.TextAlign, s.TextAlign)
+	set(&t.TextIndent, s.TextIndent)
 	set(&t.TextDecoration, s.TextDecoration)
 	set(&t.TextDecorationStyle, s.TextDecorationStyle)
 	mergeColorField(&t.TextDecorationColor, &t.TextDecorationColorDeferred, s.TextDecorationColor, dc.TextDecorationColor)
@@ -1414,6 +1426,7 @@ func (s *textFields) textStyle() driver.TextStyle {
 		LineHeight:    s.LineHeight,
 		LetterSpacing: s.LetterSpacing,
 		Align:         s.TextAlign,
+		Indent:        max(s.TextIndent, 0),
 		Decoration:    s.TextDecoration &^ TextDecorationNone,
 	}
 	if t.Decoration != 0 {
@@ -1573,7 +1586,7 @@ func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
 		v.Origin = Point{X: at.X - size.Width/2, Y: at.Y - size.Height/2}
 	}
 	v.OriginZ = s.TransformOriginZ
-	if s.Shadows != nil || s.Gradients != nil || s.Filters != nil || s.BackdropFilters != nil || s.Mask != nil {
+	if s.Shadows != nil || s.Gradients != nil || s.Filters != nil || s.BackdropFilters != nil || s.Mask != nil || s.ClipPath != nil {
 		v.Effects = s.effects(size, color)
 	}
 	return v
@@ -1607,7 +1620,7 @@ func mirroredOr[T any](left, right, none T, keep Sides) (l, r T) {
 // effects resolves the effects s draws on a view of size, nil when it
 // draws none.
 func (s *Style) effects(size Size, color Color) *driver.Effects {
-	if s.Shadows == nil && s.Gradients == nil && s.Filters == nil && s.BackdropFilters == nil && s.Mask == nil {
+	if s.Shadows == nil && s.Gradients == nil && s.Filters == nil && s.BackdropFilters == nil && s.Mask == nil && s.ClipPath == nil {
 		return nil
 	}
 	e := &driver.Effects{}
@@ -1646,6 +1659,9 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 		if p, ok := g.Paint(size); ok {
 			e.Mask = &p
 		}
+	}
+	if s.ClipPath != nil {
+		e.ClipPath = s.ClipPath.resolve()
 	}
 	if e.Empty() {
 		return nil
