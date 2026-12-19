@@ -346,6 +346,14 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		gtkTextViewSetJustification(tv, justify)
 		gtkLabelSetText(v.hint, cstr(in.Placeholder))
 		gtkLabelSetXalign(v.hint, x)
+		// The placeholder wraps over the lines the box shows and ends the last in an ellipsis, rather than showing the top of a line cut by the box.
+		lineH := float32(in.Style.LineHeight)
+		if lineH <= 0 {
+			e := w.fontExtent(in.Style.Font, uiFontFamily())
+			lineH = float32(e.Ascent + e.Descent)
+		}
+		gtkLabelSetLines(v.hint, hintLines(float32(in.Content.Size.Height), lineH))
+		gtkLabelSetEllipsize(v.hint, pangoEllipsizeEnd)
 		setWidgetAttributes(v.hint, in, in.Placeholder, w.runRises(in, in.Placeholder, textViewWidth(in)), true)
 		text := w.editorText(v)
 		w.applyBufferStyle(v, text)

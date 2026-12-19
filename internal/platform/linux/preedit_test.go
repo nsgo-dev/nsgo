@@ -299,3 +299,21 @@ func TestMultilinePlaceholderHiddenDuringPreedit(t *testing.T) {
 		t.Fatal("placeholder must stay hidden when buffer has committed text")
 	}
 }
+
+func TestHintLinesFitTheBox(t *testing.T) {
+	for _, c := range []struct {
+		height, lineHeight float32
+		want               int32
+	}{
+		{20, 20, 1},   // one-line composer: the second line ellipsizes, not peeks
+		{39.6, 20, 2}, // whole lines in fractional points
+		{30, 20, 1},   // half a line more is no line
+		{10, 20, 1},   // shorter than a line still shows one
+		{100, 0, 1},   // unknown line height
+		{100.2, 20, 5},
+	} {
+		if got := hintLines(c.height, c.lineHeight); got != c.want {
+			t.Errorf("hintLines(%v, %v) = %d, want %d", c.height, c.lineHeight, got, c.want)
+		}
+	}
+}

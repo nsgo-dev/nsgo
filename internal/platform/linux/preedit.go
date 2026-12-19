@@ -92,3 +92,14 @@ func (p *preeditState) Reset() { *p = preeditState{} }
 func shouldShowHint(placeholder, text string, preeditActive bool) bool {
 	return placeholder != "" && text == "" && !preeditActive
 }
+
+// hintLines is how many lines of a multiline text view's placeholder fit in
+// its content box height, each lineHeight tall: at least one, so a box
+// shorter than a line still shows the first, ellipsized.
+func hintLines(height, lineHeight float32) int32 {
+	if lineHeight <= 0 {
+		return 1
+	}
+	// A box sized to whole lines in fractional points still holds them all.
+	return max(1, int32((height+0.5)/lineHeight))
+}
