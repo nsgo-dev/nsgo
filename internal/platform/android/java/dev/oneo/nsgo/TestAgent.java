@@ -62,11 +62,14 @@ final class TestAgent {
         final AlertDialog dialog;
         final int[] buttons;
         final int[] items;
+        /** The alert's text field, null without one. */
+        final android.widget.EditText field;
 
-        Alert(AlertDialog dialog, int[] buttons, int[] items) {
+        Alert(AlertDialog dialog, int[] buttons, int[] items, android.widget.EditText field) {
             this.dialog = dialog;
             this.buttons = buttons;
             this.items = items;
+            this.field = field;
         }
     }
 
@@ -462,6 +465,11 @@ final class TestAgent {
                 int alert = op.getInt("id");
                 view.inputGate.enterScripted();
                 try {
+                    if (op.has("text")) {
+                        Alert a = view.alerts.get(alert);
+                        if (a == null || a.field == null) throw new IllegalStateException("alert " + alert + " shows no text field");
+                        a.field.setText(op.getString("text"));
+                    }
                     answer(alert, op.getInt("index"));
                 } finally {
                     view.inputGate.leaveScripted();

@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"syscall/js"
@@ -19,9 +20,11 @@ type alert struct {
 	cancelable bool
 	layer      js.Value
 	buttons    []js.Value
-	order      []int    // the action of each button
-	restore    js.Value // what had focus before
-	listeners  listeners
+	// input is its text field, undefined without one.
+	input     js.Value
+	order     []int    // the action of each button
+	restore   js.Value // what had focus before
+	listeners listeners
 }
 
 // showAlert draws c over the page and its app, which keep running.
@@ -71,6 +74,16 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 	text("message", c.Message, map[string]string{
 		"font-size": "14px", "line-height": "1.4", "color": muted, "white-space": "pre-wrap",
 	})
+	if in := c.Input; in != nil && !c.Sheet {
+		a.input = add("input", box, map[string]string{
+			"font": "inherit", "font-size": "14px", "padding": "6px 8px", "margin-top": "4px", "border-radius": "6px",
+			"border": "1px solid " + line, "background": panel, "color": ink, "box-sizing": "border-box", "width": "100%",
+		})
+		a.input.Set("type", "text")
+		a.input.Set("value", in.Value)
+		a.input.Set("placeholder", in.Placeholder)
+		a.input.Call("setAttribute", "aria-label", cmp.Or(in.Placeholder, c.Title))
+	}
 	row := add("div", box, map[string]string{
 		"display": "flex", "flex-direction": direction, "flex-wrap": "wrap", "justify-content": justify,
 		"gap": "8px", "margin-top": "12px",
@@ -131,10 +144,13 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		// The cancel button, else the first.
 		focus = max(-2-focus, 0)
 	}
+	if a.input.Truthy() {
+		s.alertField(a, c, actions)
+	}
 	// Presses stay in the alert, and so does focus, which Tab cycles
 	// through its buttons.
 	a.listeners.on(a.layer, "mousedown", func(e js.Value) {
-		if e.Get("target").Get("tagName").String() != "BUTTON" {
+		if tag := e.Get("target").Get("tagName").String(); tag != "BUTTON" && tag != "INPUT" {
 			e.Call("preventDefault")
 		}
 	})
@@ -152,12 +168,26 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		if e.Get("shiftKey").Bool() {
 			step = -1
 		}
-		i := slices.IndexFunc(a.buttons, func(b js.Value) bool { return b.Equal(s.doc.Get("activeElement")) })
-		n := len(a.buttons)
-		a.buttons[((i+step)%n+n)%n].Call("focus")
+		stops := a.buttons
+		if a.input.Truthy() {
+			stops = append([]js.Value{a.input}, stops...)
+		}
+		i := slices.IndexFunc(stops, func(b js.Value) bool { return b.Equal(s.doc.Get("activeElement")) })
+		n := len(stops)
+		stops[((i+step)%n+n)%n].Call("focus")
 	})
 	s.alerts = append(s.alerts, a)
-	a.buttons[focus].Call("focus")
+	if a.input.Truthy() {
+		a.input.Call("focus")
+		if c.Input.SelectAll {
+			a.input.Call("select")
+		} else {
+			n := a.input.Get("value").Get("length").Int()
+			a.input.Call("setSelectionRange", n, n)
+		}
+	} else {
+		a.buttons[focus].Call("focus")
+	}
 	if !s.motionReduced() {
 		animate(a.layer, map[string]any{"opacity": 0}, 150, "ease-out")
 	}
@@ -175,7 +205,43 @@ func (s *surface) answer(a *alert, index int) {
 	if r := a.restore; r.Truthy() && r.Get("isConnected").Bool() {
 		r.Call("focus", map[string]any{"preventScroll": true})
 	}
-	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: a.id, Index: index})
+	text := ""
+	if a.input.Truthy() {
+		text = a.input.Get("value").String()
+	}
+	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: a.id, Index: index, Text: text})
+}
+
+// alertField has Return in a's field choose its last default action, and
+// a required field keep every action but the cancel ones disabled while
+// it is empty.
+func (s *surface) alertField(a *alert, c *driver.AlertConfig, actions []driver.AlertAction) {
+	enter := -1
+	for at, i := range a.order {
+		if actions[i].Role == driver.AlertDefault {
+			enter = at
+		}
+	}
+	enable := func() {
+		if !c.Input.Required {
+			return
+		}
+		empty := a.input.Get("value").String() == ""
+		for at, i := range a.order {
+			if actions[i].Role != driver.AlertCancel {
+				a.buttons[at].Set("disabled", empty)
+			}
+		}
+	}
+	enable()
+	a.listeners.on(a.input, "input", func(js.Value) { enable() })
+	a.listeners.on(a.input, "keydown", func(e js.Value) {
+		if e.Get("key").String() != "Enter" || e.Get("isComposing").Bool() || enter < 0 || a.buttons[enter].Get("disabled").Bool() {
+			return
+		}
+		e.Call("preventDefault")
+		a.buttons[enter].Call("click")
+	})
 }
 
 func (s *surface) closeAlerts() {

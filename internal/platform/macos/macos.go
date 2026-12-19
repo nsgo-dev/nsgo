@@ -2755,12 +2755,18 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		hidden.Send(sel("setKeyEquivalent:"), apple.NSString("\x1b"))
 		hidden.Send(sel("setHidden:"), true)
 	}
+	field, placeCaret, stopField := alertField(alert, a, order)
 	if s.directed {
 		alert.Send(sel("layout"))
 		s.directTree(alert.Send(sel("window")).Send(sel("contentView")))
 	}
 	id := a.ID
 	answer := func(response int) {
+		text := ""
+		if field != 0 {
+			text = apple.GoString(field.Send(sel("stringValue")))
+			stopField()
+		}
 		const firstButton = 1000
 		index := response - firstButton
 		if index < 0 || index >= len(order) {
@@ -2769,7 +2775,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 			index = order[index]
 		}
 		if !s.closed {
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index})
+			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text})
 		}
 		if s.alerts != nil {
 			delete(s.alerts, id)
@@ -2789,6 +2795,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 				return
 			}
 			activateApp()
+			placeCaret()
 			response := objc.Send[int](alert, sel("runModal"))
 			alert.Send(selWindow).Send(sel("orderOut:"), objc.ID(0))
 			answer(response)
@@ -2798,6 +2805,61 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	done := objcblock.New(func(_ objc.Block, response int) { answer(response) })
 	alert.Send(sel("beginSheetModalForWindow:completionHandler:"), window, done)
 	done.Release()
+	placeCaret()
+}
+
+// alertField gives alert a's text field, as its accessory view, focused
+// as it shows; order is the action of each of its buttons. placeCaret,
+// called as the alert shows, puts the caret at the end unless the text is
+// to be selected, and stop ends the field's watch of its text, which keeps
+// the actions disabled while a required field is empty.
+func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.ID, placeCaret, stop func()) {
+	in := a.Input
+	placeCaret, stop = func() {}, func() {}
+	if in == nil || a.Sheet {
+		return 0, placeCaret, stop
+	}
+	field = objc.ID(apple.Class("NSTextField")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 260, 24))
+	field.Send(sel("setStringValue:"), apple.NSString(in.Value))
+	if in.Placeholder != "" {
+		field.Send(sel("setPlaceholderString:"), apple.NSString(in.Placeholder))
+	}
+	alert.Send(sel("setAccessoryView:"), field)
+	field.Send(selRelease)
+	alert.Send(sel("window")).Send(sel("setInitialFirstResponder:"), field)
+	// AppKit selects a field's text as it takes the focus: without
+	// SelectAll the caret goes to the end once the alert shows, on the
+	// main queue, which runs inside the modal loop too.
+	if !in.SelectAll {
+		placeCaret = func() {
+			apple.OnMain(func() {
+				if editor := field.Send(sel("currentEditor")); editor != 0 {
+					n := objc.Send[uint](editor.Send(sel("string")), sel("length"))
+					editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: n})
+				}
+			})
+		}
+	}
+	if !in.Required {
+		return field, placeCaret, stop
+	}
+	buttons := alert.Send(sel("buttons"))
+	enable := func() {
+		on := objc.Send[uint](field.Send(sel("stringValue")), sel("length")) > 0
+		for b, i := range order {
+			if a.Actions[i].Role != driver.AlertCancel {
+				buttons.Send(sel("objectAtIndex:"), uint(b)).Send(sel("setEnabled:"), on)
+			}
+		}
+	}
+	enable()
+	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	stop = apple.Observe(center, apple.Global(appKitPath, "NSControlTextDidChangeNotification"), func(note objc.ID) {
+		if note.Send(sel("object")) == field {
+			enable()
+		}
+	})
+	return field, placeCaret, stop
 }
 
 // pasteboardText is NSPasteboardTypeString.

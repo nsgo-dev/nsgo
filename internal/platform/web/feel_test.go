@@ -105,3 +105,33 @@ func TestPinnedMotionWinsOverTheBrowsers(t *testing.T) {
 		}
 	}
 }
+
+// An alert's field starts with its value selected, and a required one
+// keeps every action but cancel disabled while it is empty. Run in a
+// browser: nsgo test -target web.
+func TestAlertFieldRequiresText(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	s := &surface{doc: doc}
+	s.env.ReduceMotion = true
+	s.showAlert(&driver.AlertConfig{ID: 1, Title: "Rename", Input: &driver.AlertInput{Value: "Trip", SelectAll: true, Required: true},
+		Actions: []driver.AlertAction{{Label: "Cancel", Role: driver.AlertCancel}, {Label: "Save"}}})
+	a := s.alerts[0]
+	defer a.layer.Call("remove")
+	if !a.input.Equal(doc.Get("activeElement")) || a.input.Get("selectionStart").Int() != 0 || a.input.Get("selectionEnd").Int() != 4 {
+		t.Fatal("the field did not take the focus with its text selected")
+	}
+	disabled := func() (cancel, save bool) {
+		return a.buttons[0].Get("disabled").Bool(), a.buttons[1].Get("disabled").Bool()
+	}
+	if c, sv := disabled(); c || sv {
+		t.Fatalf("with text, cancel disabled %v and save %v", c, sv)
+	}
+	a.input.Set("value", "")
+	a.input.Call("dispatchEvent", js.Global().Get("Event").New("input"))
+	if c, sv := disabled(); c || !sv {
+		t.Fatalf("empty, cancel disabled %v and save %v, want only save", c, sv)
+	}
+}

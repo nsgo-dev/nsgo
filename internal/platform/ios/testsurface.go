@@ -1505,6 +1505,31 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return err
 }
 
+// AnswerInput implements testhost.AlertInputSurface: it puts text in the alert's field, as typing would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	var err error
+	scriptedMainSync(func() {
+		shown, ok := t.s.alerts[id]
+		if !ok {
+			err = fmt.Errorf("no alert %d shows", id)
+			return
+		}
+		fields := shown.ctrl.Send(sel("textFields"))
+		if fields == 0 || objc.Send[uint](fields, sel("count")) == 0 {
+			err = fmt.Errorf("alert %d shows no text field", id)
+			return
+		}
+		f := fields.Send(sel("firstObject"))
+		f.Send(sel("setText:"), apple.NSString(text))
+		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center.Send(sel("postNotificationName:object:"), apple.Global(uikitPath, "UITextFieldTextDidChangeNotification"), f)
+	})
+	if err != nil {
+		return err
+	}
+	return t.Answer(id, index)
+}
+
 // Answer taps the alert's button with the action's title on simulators, or
 // dismisses the alert controller and dispatches the action on physical devices.
 func (t *testSurface) Answer(id uint32, index int) error {
@@ -1525,7 +1550,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			if shown.ctrl != 0 {
 				shown.ctrl.Send(sel("dismissViewControllerAnimated:completion:"), false, objc.ID(0))
 			}
-			t.s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: dispatchIdx})
+			t.s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: dispatchIdx, Text: alertText(shown.ctrl)})
 		})
 		return err
 	}

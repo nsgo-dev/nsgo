@@ -515,7 +515,7 @@ func writeDirection(w *writer, it *driver.MountItem) {
 	w.str(forcedLanguage(it))
 }
 
-// writeAlert writes ItemAlert as NsgoView.alert reads it. When Actions is
+// writeAlert writes ItemAlert as NsgoView.alert reads it, with its text field after the flags when bit 1 of the last says so. When Actions is
 // empty (for example from a direct driver.AlertConfig that bypassed
 // core.ShowAlert), it supplies a localized dismissal action in lang and marks
 // the alert cancelable so Android never presents a buttonless modal dialog.
@@ -535,7 +535,38 @@ func writeAlert(w *writer, a *driver.AlertConfig, lang string) {
 		w.byte(byte(act.Role))
 	}
 	w.flags(a.Sheet)
-	w.flags(cancelable)
+	in := a.Input
+	if a.Sheet {
+		in = nil
+	}
+	w.flags(cancelable, in != nil)
+	if in != nil {
+		w.str(in.Value)
+		w.str(in.Placeholder)
+		w.flags(in.SelectAll, in.Required)
+	}
+}
+
+// withoutAlertInputs is b with its alerts' text fields left out, for a runtime without capAlertInput; b itself when it has none.
+func withoutAlertInputs(b *driver.MountBatch) *driver.MountBatch {
+	var out *driver.MountBatch
+	for i, it := range b.Items {
+		if it.Kind != driver.ItemAlert || it.Alert() == nil || it.Alert().Input == nil {
+			continue
+		}
+		if out == nil {
+			c := *b
+			c.Items = slices.Clone(b.Items)
+			out = &c
+		}
+		a := *it.Alert()
+		a.Input = nil
+		out.Items[i].Payload = &a
+	}
+	if out == nil {
+		return b
+	}
+	return out
 }
 
 // writePermission writes ItemPermission as NsgoView.apply reads it: the request's count, its command (PermissionCheck, ...) and the permission's key.
@@ -874,13 +905,16 @@ const capActiveDescendant = 8
 // capImageFile is the seventh capability byte's bit for a runtime that reads a verified local file's path or an APK asset's name in place of an image's bytes, marked by imageFromFile or imageFromAsset on msgImage's part byte and on msgCanvasImage's flags, and decodes it itself (Protocol.CAP_IMAGE_FILE). One built before it is sent the bytes.
 const capImageFile = 16
 
+// capAlertInput is the seventh capability byte's bit for a runtime that reads bit 1 of ItemAlert's last flags byte and the text field that follows it, and answers with its text (Protocol.CAP_ALERT_INPUT). One built before it would misread the rest of the batch, so Go sends it alerts without their fields (withoutAlertInputs).
+const capAlertInput = 32
+
 // Where a msgImage's or msgCanvasImage's payload comes from, which a runtime with capImageFile reads: OR'd onto msgImage's part byte, and as bits of msgCanvasImage's flags. Neither set: the image's bytes.
 const (
 	imageFromFile  = 0x10 // a verified local file's absolute path
 	imageFromAsset = 0x20 // an asset's name in the APK, which Java opens through AssetManager
 )
 
-// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant, capImageFile.
+// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant, capImageFile, capAlertInput.
 func readSeventhCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

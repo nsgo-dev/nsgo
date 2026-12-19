@@ -340,6 +340,8 @@ type surface struct {
 	activeDescendantCap atomic.Bool
 	imageStillCap       atomic.Bool
 	imageFileCap        atomic.Bool
+	// alertInputCap is set once the runtime's environment says it reads an alert's text field (capAlertInput).
+	alertInputCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
 	headerSearchCap     atomic.Bool
 	purchasesCap        atomic.Bool
@@ -848,6 +850,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.activeDescendantCap.Store(seventh&capActiveDescendant != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
 			s.imageFileCap.Store(seventh&capImageFile != 0)
+			s.alertInputCap.Store(seventh&capAlertInput != 0)
 			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
 			s.headerSearchCap.Store(sixth&capHeaderSearch != 0)
 			env.WideColor = sixth&capWideColor != 0
@@ -2228,9 +2231,13 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		if sh := shaders.Load(); sh != nil {
 			shaderItems, pending = sh.track(s, v, batch)
 		}
+		sent := batch
+		if !s.alertInputCap.Load() {
+			sent = withoutAlertInputs(batch)
+		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchFull(w, batch, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err

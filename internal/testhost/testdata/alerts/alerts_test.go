@@ -204,3 +204,32 @@ func TestClosedSecondaryWindowAlertDoesNotCollide(t *testing.T) {
 		t.Fatalf("callbacks main=%v second=%v, want main=true second=false", mainCalled, secondCalled)
 	}
 }
+
+// TestAlertTextField types into an alert's field where the platform shows
+// one and reads the text back as the alert closes.
+func TestAlertTextField(t *testing.T) {
+	switch nsgotest.Target() {
+	case "", "macos", "web", "android", "ios_simulator":
+	default:
+		t.Skip("the platform's alert shows no text field")
+	}
+	var got []string
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return ui.Button{Text: "Rename", TestID: "rename", OnPress: func() {
+			input := &core.AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true}
+			cx.ShowAlert(core.AlertConfig{Title: "Rename", Input: input,
+				Actions: []core.AlertAction{{Label: "Cancel", Role: core.AlertCancel}, {Label: "Save"}}},
+				func(i int) { got = append(got, input.Value) })
+		}}
+	}, desktopOpts()...)
+	a.Press("id:rename")
+	if alerts := a.Alerts(); len(alerts) != 1 || alerts[0].Input == nil {
+		t.Fatalf("alerts %+v, want one with a field", alerts)
+	}
+	a.AnswerInput("Holiday", 1)
+	a.Press("id:rename")
+	a.Answer(0)
+	if !slices.Equal(got, []string{"Holiday", "Trip"}) {
+		t.Fatalf("the field held %q, want the typed text, then the starting text", got)
+	}
+}

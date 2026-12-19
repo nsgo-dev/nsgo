@@ -257,6 +257,22 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	return fmt.Errorf("no alert %d shows", id)
 }
 
+// AnswerInput implements testhost.AlertInputSurface: it puts text in the field of alert id, as typing would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	for _, a := range t.s.alerts {
+		if a.id != id {
+			continue
+		}
+		if !a.input.Truthy() {
+			return fmt.Errorf("alert %d shows no text field", id)
+		}
+		a.input.Set("value", text)
+		a.input.Call("dispatchEvent", js.Global().Get("Event").New("input", map[string]any{"bubbles": true}))
+		return t.Answer(id, index)
+	}
+	return fmt.Errorf("no alert %d shows", id)
+}
+
 func (t *testSurface) Screenshot() ([]byte, error) {
 	data, err := t.ask(map[string]any{"op": "screenshot"})
 	if err != nil {

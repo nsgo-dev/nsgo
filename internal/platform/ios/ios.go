@@ -1529,20 +1529,39 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		apple.NSString(a.Title), apple.NSString(a.Message), style)
 	s.directTree(ctrl.Send(sel("view")))
 	id := a.ID
-	add := func(label string, style, index int) {
+	field := a.Input != nil && !a.Sheet
+	if field {
+		in := *a.Input
+		configure := objcblock.New(func(_ objc.Block, f objc.ID) {
+			f.Send(sel("setText:"), apple.NSString(in.Value))
+			if in.Placeholder != "" {
+				f.Send(sel("setPlaceholder:"), apple.NSString(in.Placeholder))
+			}
+		})
+		ctrl.Send(sel("addTextFieldWithConfigurationHandler:"), configure)
+		configure.Release()
+	}
+	stopField := func() {}
+	add := func(label string, style, index int) objc.ID {
 		handler := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			if s.alerts != nil {
 				delete(s.alerts, id)
 			}
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index})
+			stopField()
+			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: alertText(ctrl)})
 		})
 		action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
 			apple.NSString(label), style, handler)
 		handler.Release()
 		ctrl.Send(sel("addAction:"), action)
+		return action
 	}
 	const actionDefault, actionCancel, actionDestructive = 0, 1, 2
 	cancel := false
+	// needText are the actions a required field's text enables, and
+	// preferred the one Return chooses: the last default one.
+	var needText []objc.ID
+	var preferred objc.ID
 	for i, act := range a.Actions {
 		style := actionDefault
 		switch act.Role {
@@ -1554,7 +1573,34 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		case driver.AlertDestructive:
 			style = actionDestructive
 		}
-		add(act.Label, style, i)
+		action := add(act.Label, style, i)
+		if act.Role != driver.AlertCancel {
+			needText = append(needText, action)
+		}
+		if act.Role == driver.AlertDefault {
+			preferred = action
+		}
+	}
+	if field {
+		if preferred != 0 {
+			ctrl.Send(sel("setPreferredAction:"), preferred)
+		}
+		if a.Input.Required {
+			f := ctrl.Send(sel("textFields")).Send(sel("firstObject"))
+			enable := func() {
+				on := objc.Send[uint](f.Send(sel("text")), sel("length")) > 0
+				for _, action := range needText {
+					action.Send(sel("setEnabled:"), on)
+				}
+			}
+			enable()
+			center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+			stopField = apple.Observe(center, apple.Global(uikitPath, "UITextFieldTextDidChangeNotification"), func(note objc.ID) {
+				if note.Send(sel("object")) == f {
+					enable()
+				}
+			})
+		}
 	}
 	if len(a.Actions) == 0 {
 		add(locales.In(s.language).Ok(), actionCancel, -1)
@@ -1584,7 +1630,31 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	if s.alerts != nil {
 		s.alerts[id] = shownAlert{ctrl, a.Actions}
 	}
-	top.Send(sel("presentViewController:animated:completion:"), ctrl, true, objc.ID(0))
+	if !field || !a.Input.SelectAll {
+		top.Send(sel("presentViewController:animated:completion:"), ctrl, true, objc.ID(0))
+		return
+	}
+	// The field takes the focus as the alert shows; then its text is
+	// selected, so typing replaces it.
+	shown := objcblock.New(func(_ objc.Block) {
+		if f := ctrl.Send(sel("textFields")).Send(sel("firstObject")); f != 0 {
+			f.Send(sel("selectAll:"), objc.ID(0))
+		}
+	})
+	top.Send(sel("presentViewController:animated:completion:"), ctrl, true, shown)
+	shown.Release()
+}
+
+// alertText is the text in the field of alert controller ctrl, "" without one.
+func alertText(ctrl objc.ID) string {
+	if ctrl == 0 {
+		return ""
+	}
+	fields := ctrl.Send(sel("textFields"))
+	if fields == 0 || objc.Send[uint](fields, sel("count")) == 0 {
+		return ""
+	}
+	return apple.GoString(fields.Send(sel("firstObject")).Send(sel("text")))
 }
 
 // pressOutside reports a touch going down to each view listening for

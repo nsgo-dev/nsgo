@@ -226,6 +226,11 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	return t.do(map[string]any{"op": "answer", "id": id, "index": index})
 }
 
+// AnswerInput implements testhost.AlertInputSurface: it puts text in the alert's field, as typing would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	return t.do(map[string]any{"op": "answer", "id": id, "index": index, "text": text})
+}
+
 func (t *testSurface) Screenshot() ([]byte, error) {
 	data, err := t.ask(map[string]any{"op": "screenshot"})
 	if err != nil {

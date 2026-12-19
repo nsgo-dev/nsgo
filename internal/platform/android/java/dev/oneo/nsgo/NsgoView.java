@@ -2439,9 +2439,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE.
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE, Protocol.CAP_ALERT_INPUT.
             d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT
-                    | Protocol.CAP_IMAGE_FILE);
+                    | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
         } catch (IOException impossible) {
@@ -7623,13 +7623,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             roles[i] = in.readUnsignedByte();
             if (cancel < 0 && roles[i] == Protocol.ALERT_CANCEL) cancel = i;
         }
-        boolean sheet = in.readUnsignedByte() != 0, cancelable = in.readUnsignedByte() != 0;
+        boolean sheet = in.readUnsignedByte() != 0;
+        int flags = in.readUnsignedByte();
+        boolean cancelable = (flags & 1) != 0;
+        // Bit 1: a text field follows (Protocol.CAP_ALERT_INPUT).
+        EditText field = null;
+        boolean selectAll = false, required = false;
+        if ((flags & 2) != 0) {
+            String value = Protocol.readString(in), placeholder = Protocol.readString(in);
+            int fieldFlags = in.readUnsignedByte();
+            selectAll = (fieldFlags & 1) != 0;
+            required = (fieldFlags & 2) != 0;
+            field = new EditText(getContext());
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            field.setText(value);
+            if (!placeholder.isEmpty()) field.setHint(placeholder);
+            field.setContentDescription(placeholder.isEmpty() ? title : placeholder);
+        }
+        EditText input = field;
         boolean[] answered = {false};
         IntConsumer answer = index -> {
             if (answered[0]) return;
             answered[0] = true;
             alerts.remove(id);
-            event(Protocol.EVENT_ALERT, 0, id, 0, 0, "", 0, 0, index);
+            event(Protocol.EVENT_ALERT, 0, id, 0, 0, input == null ? "" : input.getText().toString(), 0, 0, index);
         };
         AlertDialog.Builder b = new AlertDialog.Builder(getContext(), dark()
                 ? android.R.style.Theme_DeviceDefault_Dialog_Alert
@@ -7666,17 +7685,64 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int dismissed = cancel;
         b.setCancelable(sheet || cancelable || cancel >= 0);
         b.setOnCancelListener(d -> answer.accept(dismissed));
+        if (input != null) {
+            // The field, inset as the dialog's message is.
+            android.widget.FrameLayout frame = new android.widget.FrameLayout(getContext());
+            int inset = Math.round(20 * getResources().getDisplayMetrics().density);
+            frame.setPadding(inset, 0, inset, 0);
+            frame.addView(input);
+            b.setView(frame);
+        }
         AlertDialog dialog = b.create();
+        if (input != null && dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
         if (direction >= 0 && dialog.getWindow() != null) dialog.getWindow().getDecorView().setLayoutDirection(direction);
         // An overlay has no activity to show a dialog in, nor the first view while its overlays keep the app without one: their alerts show over other apps.
         if (activity() == null && dialog.getWindow() != null) {
             dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         }
         dialog.show();
-        if (agent != null) alerts.put(id, new TestAgent.Alert(dialog, buttons, listIndices(count, sheet, roles)));
+        if (agent != null) alerts.put(id, new TestAgent.Alert(dialog, buttons, listIndices(count, sheet, roles), input));
         for (int i = 0; buttons != null && i < count; i++) {
             if (roles[i] == Protocol.ALERT_DESTRUCTIVE) dialog.getButton(buttons[i]).setTextColor(DESTRUCTIVE);
         }
+        if (input != null) alertField(dialog, input, buttons, roles, selectAll, required);
+    }
+
+    /**
+     * Focuses an alert's text field, its text selected or the caret at its
+     * end; Return chooses the last default action, and a required field
+     * keeps every action but the cancel ones disabled while it is empty.
+     */
+    private static void alertField(AlertDialog dialog, EditText field, int[] buttons, int[] roles, boolean selectAll,
+            boolean required) {
+        field.requestFocus();
+        if (selectAll) field.selectAll();
+        else field.setSelection(field.length());
+        int enter = -1;
+        for (int i = 0; buttons != null && i < roles.length; i++) {
+            if (roles[i] == Protocol.ALERT_DEFAULT) enter = i;
+        }
+        android.widget.Button chosen = enter >= 0 ? dialog.getButton(buttons[enter]) : null;
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (chosen == null || !chosen.isEnabled()) return false;
+            chosen.performClick();
+            return true;
+        });
+        if (!required || buttons == null) return;
+        Runnable enable = () -> {
+            boolean on = field.length() > 0;
+            for (int i = 0; i < roles.length; i++) {
+                if (roles[i] != Protocol.ALERT_CANCEL) dialog.getButton(buttons[i]).setEnabled(on);
+            }
+        };
+        enable.run();
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { enable.run(); }
+        });
     }
 
     /** The action of each item of an alert shown as a list. */

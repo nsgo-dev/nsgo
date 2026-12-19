@@ -1226,6 +1226,35 @@ func (t *testSurface) Answer(id uint32, index int) error {
 	return err
 }
 
+// AnswerInput implements testhost.AlertInputSurface: it types text into the field of alert id in place of its own, as the user would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	t.follow()
+	var err error
+	onMainSync(func() {
+		var field objc.ID
+		for _, s := range []*surface{t.s, t.own} {
+			if s == nil || s.closed {
+				continue
+			}
+			if shown, ok := s.alerts[id]; ok {
+				field = shown.alert.Send(sel("accessoryView"))
+				break
+			}
+		}
+		if field == 0 {
+			err = fmt.Errorf("alert %d shows no text field", id)
+			return
+		}
+		field.Send(sel("setStringValue:"), apple.NSString(text))
+		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center.Send(sel("postNotificationName:object:"), apple.Global(appKitPath, "NSControlTextDidChangeNotification"), field)
+	})
+	if err != nil {
+		return err
+	}
+	return t.Answer(id, index)
+}
+
 // compositedAttempt captures the surface's window and any native popup it is
 // tracking, clipped to the view's bounds. WindowServer keeps the Core
 // Animation effects (shadows, rings, masks, filters, presentation layers) that
