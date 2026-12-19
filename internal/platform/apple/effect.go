@@ -96,6 +96,19 @@ func (fx *Effect) Navigating() bool {
 // Invalidate marks the pictures for capture on the next draw.
 func (fx *Effect) Invalidate() { fx.stale = true }
 
+// Trim lets go of the content and backdrop pictures' bitmaps and textures,
+// which the next draw takes again, as the app goes to the background. A
+// running transition keeps its sides, and a capture waiting for its
+// transition is kept.
+func (fx *Effect) Trim() {
+	if fx.shader != nil && fx.shader.Role.Transitions() && fx.shader.Running {
+		return
+	}
+	fx.pics[0].Release()
+	fx.pics[1].Release()
+	fx.stale = true
+}
+
 // NewChildContainer moves the host's managed children into a native view.
 // A layer-backed AppKit container asks for a layer at creation.
 func NewChildContainer(host, class objc.ID, layerBacked bool, child func(objc.ID) bool) objc.ID {

@@ -104,6 +104,14 @@ func (effects *Effects[V]) Invalidate() {
 	}
 }
 
+// Trim lets go of the installed effects' pictures until their next draw
+// (Effect.Trim).
+func (effects *Effects[V]) Trim() {
+	for v := range effects.active {
+		effects.Get(v).Trim()
+	}
+}
+
 // End releases an effect and any capture it retained before installation.
 func (effects *Effects[V]) End(v V) {
 	if fx := effects.Get(v); fx != nil {

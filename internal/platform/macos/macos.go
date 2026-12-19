@@ -1890,6 +1890,37 @@ func (s *surface) refresh() {
 			s.placeDockedPanel()
 		}
 	}
+	syncBackgroundTrim()
+}
+
+// backgroundTrim latches the trim of caches kept only to draw faster while
+// every surface is in the background.
+var backgroundTrim apple.BackgroundTrim
+
+// syncBackgroundTrim trims those caches once every live surface reports
+// itself in the background (the app hidden, or its windows minimized,
+// closed or covered), once per stay there.
+func syncBackgroundTrim() {
+	background := false
+	for s := range surfaces {
+		if s.closed || s.engine == nil {
+			continue
+		}
+		if s.env.Lifecycle != driver.LifecycleBackground {
+			background = false
+			break
+		}
+		background = true
+	}
+	backgroundTrim.Sync(background, func() {
+		for s := range surfaces {
+			if !s.closed {
+				s.effects.Trim()
+			}
+		}
+		trim, _ := canvasImageTrim.Get()
+		apple.TrimBackgroundCaches(trim)
+	})
 }
 
 // requestRefresh refreshes the surface on the main queue's next turn, once however many requests arrive before then. Notifications that can come in storms request it rather than refresh at once: a display's change of parameters, profile or backing scale, and a camera coming or going.

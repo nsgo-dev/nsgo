@@ -223,6 +223,36 @@ func (c *decodedImageCache) clear() {
 	c.bytes = 0
 }
 
+// TrimBackgroundCaches lets go of the shared caches kept only to draw faster
+// as the app goes to the background, once its surfaces have let go of their
+// own (Effects.Trim): the decoded CGImages and static drawings' rasters,
+// then canvasImages' unkept images (nil when the app draws none).
+// imageload's encoded bytes stay, as memory pressure alone drops them. Main
+// thread only.
+func TrimBackgroundCaches(canvasImages func()) {
+	decodedCache.clear()
+	TrimCanvasRasters()
+	if canvasImages != nil {
+		canvasImages()
+	}
+}
+
+// BackgroundTrim lets go of caches kept only to draw faster once the app
+// goes to the background, and again only after it has shown since.
+type BackgroundTrim struct{ trimmed bool }
+
+// Sync records whether the app is in the background and calls trim as it
+// gets there, reporting whether it did.
+func (b *BackgroundTrim) Sync(background bool, trim func()) bool {
+	if was := b.trimmed; was || !background {
+		b.trimmed = background
+		return false
+	}
+	b.trimmed = true
+	trim()
+	return true
+}
+
 // TrimImageCache drops unkept entries from imageload's encoded byte cache and
 // clears Apple's decoded CGImage view cache without changing their budgets.
 func TrimImageCache() {

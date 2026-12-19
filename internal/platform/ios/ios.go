@@ -1334,6 +1334,24 @@ var lifecycleNote = map[string]driver.Lifecycle{
 	"UIApplicationWillEnterForegroundNotification": driver.LifecycleInactive,
 }
 
+// backgroundTrimPosted says the shared caches' background trim waits on
+// the main queue, after every surface's observer has trimmed its own.
+var backgroundTrimPosted bool
+
+// trimBackgroundSoon lets go of the shared caches kept only to draw faster
+// once every surface has seen the app enter the background.
+func trimBackgroundSoon() {
+	if backgroundTrimPosted {
+		return
+	}
+	backgroundTrimPosted = true
+	apple.OnMain(func() {
+		backgroundTrimPosted = false
+		trim, _ := canvasImageTrim.Get()
+		apple.TrimBackgroundCaches(trim)
+	})
+}
+
 // lifecycleNow is the state the last notification moved to, 255 before
 // one.
 var lifecycleNow driver.Lifecycle = 255
@@ -1416,6 +1434,10 @@ func (s *surface) observe() {
 			// Players pause as the app leaves the foreground, as NSH's do.
 			if state == driver.LifecycleBackground && s.audio != nil {
 				s.audio.PausePlayers()
+			}
+			if state == driver.LifecycleBackground {
+				s.effects.Trim()
+				trimBackgroundSoon()
 			}
 			if state == driver.LifecycleBackground {
 				s.wakePictureInPictures()
