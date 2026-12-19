@@ -438,14 +438,14 @@ type TextStyle struct {
 	LetterSpacing Points
 	// BaselineShift in points raises a span from its line's baseline.
 	BaselineShift Points
-	// Align places lines; TextAlignStart is the left, or the right when
-	// RTL.
-	Align TextAlign
 	// Indent starts the first line of every paragraph, the text's first
 	// line and each line after a newline, this far in from its leading
 	// edge, and that line breaks at the width left; 0 or less is none.
 	// Engines read the text's own Style's, not its spans'.
 	Indent Points
+	// Align places lines; TextAlignStart is the left, or the right when
+	// RTL.
+	Align TextAlign
 	// RTL makes the paragraphs' base direction right to left, for the
 	// order of mixed-direction runs and where lines start.
 	RTL        bool
