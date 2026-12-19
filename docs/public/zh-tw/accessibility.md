@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "蘋果，每公斤 12 元", Children: []core
 
 - `AccessibilityElementsHidden` 隱藏裝飾，比如箭頭。
 - `AccessibilityValue` 給出值，比如滑桿的數字。
+- `AccessibilityOrientation` 說明控制項的方向，比如垂直的滑桿；`base.Slider` 會設定它。
 - `Checked`、`Selected`、`Expanded`、`Busy` 和 `Invalid` 報告控制項的狀態。
 
 ## 可見標籤

@@ -164,6 +164,17 @@ const (
 	LiveRegionAssertive
 )
 
+// AccessibilityOrientation is the axis an element runs along for screen
+// readers (aria-orientation): a slider's track. The zero value reports
+// none.
+type AccessibilityOrientation uint8
+
+const (
+	AccessibilityOrientationNone AccessibilityOrientation = iota
+	AccessibilityHorizontal
+	AccessibilityVertical
+)
+
 // HasAction reports whether p offers the action named name.
 func (p *ViewProps) HasAction(name string) bool {
 	for _, a := range p.ActionList() {

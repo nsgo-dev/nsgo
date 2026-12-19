@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` cache la décoration, comme un chevron.
 - `AccessibilityValue` donne une valeur, comme le nombre d'un curseur.
+- `AccessibilityOrientation` indique le sens d'un contrôle, comme un curseur vertical ; `base.Slider` la définit.
 - `Checked`, `Selected`, `Expanded`, `Busy` et `Invalid` rapportent l'état d'un contrôle.
 
 ## Étiquettes visibles

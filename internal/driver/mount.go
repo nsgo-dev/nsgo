@@ -1444,6 +1444,8 @@ type ViewProps struct {
 	// technology.
 	ElementsHidden bool
 	LiveRegion     LiveRegion
+	// Orientation is the axis the element runs along, as a slider's.
+	Orientation AccessibilityOrientation
 	// Actions are the actions offered to assistive technology, reported
 	// with EventAccessibilityAction. The list is shared and never changed,
 	// so ViewProps stay comparable; read it with ActionList.

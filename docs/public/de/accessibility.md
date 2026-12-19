@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` verbirgt Dekoration, etwa einen Chevron.
 - `AccessibilityValue` gibt einen Wert, etwa die Zahl eines Schiebereglers.
+- `AccessibilityOrientation` sagt, in welche Richtung ein Steuerelement läuft, etwa ein senkrechter Schieberegler; `base.Slider` setzt sie.
 - `Checked`, `Selected`, `Expanded`, `Busy` und `Invalid` melden den Zustand eines Steuerelements.
 
 ## Sichtbare Labels

@@ -289,6 +289,9 @@ type (
 	LineCap = driver.LineCap
 	// LineJoin joins stroke segments.
 	LineJoin = driver.LineJoin
+	// AccessibilityOrientation is the axis an element runs along for screen
+	// readers (aria-orientation), as a slider's track.
+	AccessibilityOrientation = driver.AccessibilityOrientation
 	// LiveRegion says how screen readers announce changes of a view's label and
 	// text (accessibilityLiveRegion).
 	LiveRegion = driver.LiveRegion
@@ -966,6 +969,12 @@ const (
 	KeyboardTapsNever   = driver.KeyboardTapsNever
 	KeyboardTapsAlways  = driver.KeyboardTapsAlways
 	KeyboardTapsHandled = driver.KeyboardTapsHandled
+)
+
+const (
+	AccessibilityOrientationNone = driver.AccessibilityOrientationNone
+	AccessibilityHorizontal      = driver.AccessibilityHorizontal
+	AccessibilityVertical        = driver.AccessibilityVertical
 )
 
 const (

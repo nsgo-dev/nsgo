@@ -858,6 +858,12 @@ func (v *view) updateAccessibility() {
 		apple.Msg(native, selSetAccessibilityExpanded, boolArg(p.Expanded))
 		v.axExpandedSet, v.axExpanded = true, p.Expanded
 	}
+	if !v.axSet || p.Orientation != v.axOrientation {
+		// NSAccessibilityOrientation: unknown 0, vertical 1, horizontal 2.
+		orientation := [...]uintptr{driver.AccessibilityHorizontal: 2, driver.AccessibilityVertical: 1}[p.Orientation]
+		apple.Msg(native, sel("setAccessibilityOrientation:"), orientation)
+		v.axOrientation = p.Orientation
+	}
 	val := p.Value
 	switch {
 	case val.IsRange() || p.Role == driver.RoleAdjustable || p.Role == driver.RoleProgressBar:

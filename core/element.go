@@ -306,6 +306,12 @@ type View struct {
 	AccessibilityElementsHidden func() bool
 	// LiveRegion has screen readers announce changes of the label and text inside the view; a RoleStatus view is a polite one when 0, and reads its whole text.
 	LiveRegion LiveRegion
+	// AccessibilityOrientation is the axis the element runs along for
+	// screen readers, as a vertical slider's: AXOrientation on macOS,
+	// UI Automation's Orientation on Windows, GTK's orientation property
+	// on Linux and aria-orientation on the web and mini programs. iOS,
+	// Android and HarmonyOS have none to report.
+	AccessibilityOrientation AccessibilityOrientation
 	// Tooltip shows above the view, 4 points away, once the pointer has
 	// rested on it for half a second on desktops, until the pointer leaves
 	// or presses; it never takes the pointer. The keyboard moving the

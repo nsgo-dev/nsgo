@@ -229,3 +229,26 @@ func TestSliderFractionalMaximumAndContinuousText(t *testing.T) {
 		}
 	})
 }
+
+// TestSliderThumbsReportTheAxis gives each thumb, a range's start too,
+// the slider's axis as its orientation for screen readers.
+func TestSliderThumbsReportTheAxis(t *testing.T) {
+	for _, c := range []struct {
+		axis base.Axis
+		want core.AccessibilityOrientation
+	}{
+		{base.Horizontal, core.AccessibilityHorizontal},
+		{base.Vertical, core.AccessibilityVertical},
+	} {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			s := slider(base.Slider{Axis: c.axis, DefaultValue: base.RangeValue(20, 60)})
+			s.StartThumbTestID = "start"
+			return s
+		}, sliderDesktop)
+		for _, id := range []string{"id:thumb", "id:start"} {
+			if got := app.Find(id).Props.Orientation; got != c.want {
+				t.Errorf("axis %v: %s reports %v, want %v", c.axis, id, got, c.want)
+			}
+		}
+	}
+}

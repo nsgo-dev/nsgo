@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` menyembunyikan dekorasi, seperti chevron.
 - `AccessibilityValue` memberi nilai, seperti angka slider.
+- `AccessibilityOrientation` menyebut arah sebuah kontrol, seperti slider vertikal; `base.Slider` mengaturnya.
 - `Checked`, `Selected`, `Expanded`, `Busy`, dan `Invalid` melaporkan state kontrol.
 
 ## Label yang terlihat

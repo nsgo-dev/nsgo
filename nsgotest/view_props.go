@@ -62,6 +62,8 @@ type ViewProps struct {
 	// technology.
 	ElementsHidden bool
 	LiveRegion     core.LiveRegion
+	// Orientation is the axis the element runs along, as a slider's.
+	Orientation core.AccessibilityOrientation
 	// Actions are the actions offered to assistive technology, reported
 	// with EventAccessibilityAction. The model owns a copy; a pointer
 	// keeps ViewProps comparable. Read it with ActionList.
@@ -195,6 +197,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
 		LiveRegion:       p.LiveRegion,
+		Orientation:      p.Orientation,
 		Actions:          actions,
 		TestID:           p.TestID,
 		WindowDrag:       p.WindowDrag,
@@ -252,6 +255,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
 		LiveRegion:       p.LiveRegion,
+		Orientation:      p.Orientation,
 		Actions:          p.Actions,
 		TestID:           p.TestID,
 		WindowDrag:       p.WindowDrag,

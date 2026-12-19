@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` ẩn phần trang trí, như mũi tên.
 - `AccessibilityValue` cho một giá trị, như số của thanh trượt.
+- `AccessibilityOrientation` cho biết hướng của một điều khiển, như thanh trượt dọc; `base.Slider` tự đặt nó.
 - `Checked`, `Selected`, `Expanded`, `Busy` và `Invalid` báo trạng thái của điều khiển.
 
 ## Nhãn hiển thị

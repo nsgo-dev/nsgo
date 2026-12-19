@@ -125,6 +125,7 @@ var accEnums struct {
 	propValueMin    int32
 	propValueMax    int32
 	propValueNow    int32
+	propOrientation int32
 	states          [8]int32
 	tristate        [3]int32
 }
@@ -142,6 +143,7 @@ func initAccessEnums() {
 	accEnums.propValueMin = enumValue("property", "value-min")
 	accEnums.propValueMax = enumValue("property", "value-max")
 	accEnums.propValueNow = enumValue("property", "value-now")
+	accEnums.propOrientation = enumValue("property", "orientation")
 	for i, nick := range [...]string{"disabled", "selected", "checked", "pressed", "expanded", "hidden", "busy", "invalid"} {
 		accEnums.states[i] = enumValue("state", nick)
 	}
@@ -328,6 +330,7 @@ type accessState struct {
 	level                         int
 	position                      driver.AccessibilityPosition
 	multiSelectable               bool
+	orientation                   driver.AccessibilityOrientation
 	min, max, now                 float32
 	ranged                        bool
 	states                        [8]int8 // disabled, selected, checked, pressed, expanded, hidden, busy, invalid: -1 unset, 0, 1, 2 mixed
@@ -347,7 +350,7 @@ func (w *window) updateAccess(v *view) bool {
 		label = v.plain
 	}
 	old := v.access
-	n := accessState{label: label, description: p.HelpText(), valueText: p.Value.Text, level: max(p.Level, 0), position: p.Position, multiSelectable: p.MultiSelectable, set: true, testID: p.TestID}
+	n := accessState{label: label, description: p.HelpText(), valueText: p.Value.Text, level: max(p.Level, 0), position: p.Position, multiSelectable: p.MultiSelectable, orientation: p.Orientation, set: true, testID: p.TestID}
 	if p.Value.IsRange() {
 		n.ranged, n.min, n.max, n.now = true, p.Value.Min, p.Value.Max, p.Value.Now
 	}
@@ -422,6 +425,21 @@ func (w *window) updateAccess(v *view) bool {
 				var val gValue
 				gValueInit(&val, gTypeBoolean)
 				gValueSetBoolean(&val, 1)
+				gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
+				gValueUnset(&val)
+			} else {
+				gtkAccessibleResetProperty(acc, prop)
+			}
+		}
+	}
+	if n.orientation != old.orientation {
+		// GTK_ACCESSIBLE_PROPERTY_ORIENTATION takes a GtkOrientation,
+		// horizontal 0 and vertical 1, which GTK collects as an int.
+		if prop := accEnums.propOrientation; prop >= 0 {
+			if n.orientation != driver.AccessibilityOrientationNone {
+				var val gValue
+				gValueInit(&val, gTypeInt)
+				gValueSetInt(&val, int32(n.orientation)-1)
 				gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
 				gValueUnset(&val)
 			} else {

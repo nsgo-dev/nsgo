@@ -857,3 +857,27 @@ func accessibilityFollowsChangedProps(t *testing.T) {
 		t.Error("a view showing its elements again is still hidden")
 	}
 }
+
+// TestAccessibilityOrientation checks that a view's orientation reaches the
+// accessibilityOrientation VoiceOver reads, and that clearing it leaves it
+// unknown.
+func TestAccessibilityOrientation(t *testing.T) { onMain(func() { accessibilityOrientation(t) }) }
+
+func accessibilityOrientation(t *testing.T) {
+	loadAppKit()
+	v := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	views[v.native] = v
+	defer func() {
+		delete(views, v.native)
+		v.native.Send(selRelease)
+	}()
+	for _, c := range []struct {
+		o    driver.AccessibilityOrientation
+		want int
+	}{{driver.AccessibilityVertical, 1}, {driver.AccessibilityHorizontal, 2}, {driver.AccessibilityOrientationNone, 0}} {
+		v.setProps(&driver.ViewProps{Role: driver.RoleAdjustable, Label: "Volume", Orientation: c.o})
+		if got := objc.Send[int](v.native, sel("accessibilityOrientation")); got != c.want {
+			t.Errorf("orientation %d: accessibilityOrientation = %d, want %d", c.o, got, c.want)
+		}
+	}
+}

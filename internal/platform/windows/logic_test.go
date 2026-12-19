@@ -3258,3 +3258,21 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 		t.Fatal("toggling Still on pixel source unexpectedly triggered reload")
 	}
 }
+
+// TestAccessibilityOrientation reports a view's orientation as UIA's
+// Orientation property, OrientationType_None without one.
+func TestAccessibilityOrientation(t *testing.T) {
+	vertical := &view{id: 1, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleAdjustable, Label: "Volume", Orientation: driver.AccessibilityVertical}}
+	horizontal := &view{id: 2, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleAdjustable, Label: "Pan", Orientation: driver.AccessibilityHorizontal}}
+	none := &view{id: 3, kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleAdjustable, Label: "Speed"}}
+	w := &window{views: []*view{nil, vertical, horizontal, none}}
+	for id, want := range map[driver.NodeID]int32{1: 2, 2: 1, 3: 0} {
+		var out variant
+		if code := uiaGetPropertyValue(&w.element(id, 0).simple, propOrientation, &out); code != sOK {
+			t.Fatalf("node %d: %x", id, code)
+		}
+		if out.vt != vtI4 || int32(out.val) != want {
+			t.Errorf("node %d Orientation = %+v, want %d", id, out, want)
+		}
+	}
+}

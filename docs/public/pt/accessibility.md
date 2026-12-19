@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` oculta decoração, como uma seta.
 - `AccessibilityValue` dá um valor, como o número de um controle deslizante.
+- `AccessibilityOrientation` diz a direção de um controle, como um controle deslizante vertical; `base.Slider` a define.
 - `Checked`, `Selected`, `Expanded`, `Busy` e `Invalid` informam o estado de um controle.
 
 ## Rótulos visíveis

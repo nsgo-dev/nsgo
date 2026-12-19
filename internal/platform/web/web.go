@@ -2809,6 +2809,8 @@ var colorSchemes = [...]string{driver.AppearanceLight: "light", driver.Appearanc
 
 var liveRegions = [...]string{driver.LiveRegionPolite: "polite", driver.LiveRegionAssertive: "assertive"}
 
+var orientations = [...]string{driver.AccessibilityHorizontal: "horizontal", driver.AccessibilityVertical: "vertical"}
+
 // actionKeys are the keys that perform a focused view's standard actions,
 // as ARIA's sliders and dialogs take them.
 var actionKeys = map[string]string{
@@ -2920,6 +2922,7 @@ func setViewProps(v *view, p *driver.ViewProps) {
 	setAttr(el, "aria-valuenow", now)
 	setAttr(el, "aria-valuetext", p.Value.Text)
 	setAttr(el, "aria-live", liveRegions[p.LiveRegion])
+	setAttr(el, "aria-orientation", orientations[p.Orientation])
 	atomic := ""
 	if p.Role == driver.RoleStatus {
 		atomic = "true"

@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/gif"
 	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -2912,5 +2913,59 @@ func TestWheelLatchLifecycle(t *testing.T) {
 	w.wheel(atRight, 0, -1, true) // at top edge: cannot move
 	if w.wheeled != nil || !w.wheelLast.IsZero() {
 		t.Fatalf("no-op turn after expiry left wheeled=%v last=%v, want nil/zero", w.wheeled, w.wheelLast)
+	}
+}
+
+// TestAccessibilityOrientation gives GTK a view's orientation as a
+// GtkOrientation, and resets it when the view has none.
+func TestAccessibilityOrientation(t *testing.T) {
+	const orientationProp = int32(43)
+	prevEnums := enums
+	prevInit, prevUnset, prevSetInt := gValueInit, gValueUnset, gValueSetInt
+	prevSetBool, prevSetStr := gValueSetBoolean, gValueSetString
+	prevUpdateProp, prevResetProp := gtkAccessibleUpdatePropertyValue, gtkAccessibleResetProperty
+	prevUpdateState, prevResetState := gtkAccessibleUpdateStateValue, gtkAccessibleResetState
+	t.Cleanup(func() {
+		enums = prevEnums
+		gValueInit, gValueUnset, gValueSetInt = prevInit, prevUnset, prevSetInt
+		gValueSetBoolean, gValueSetString = prevSetBool, prevSetStr
+		gtkAccessibleUpdatePropertyValue, gtkAccessibleResetProperty = prevUpdateProp, prevResetProp
+		gtkAccessibleUpdateStateValue, gtkAccessibleResetState = prevUpdateState, prevResetState
+	})
+	enums = map[string]map[string]int32{
+		"property": {"label": 1, "description": 2, "value-text": 3, "orientation": orientationProp},
+		"state":    {"disabled": -1, "selected": -1, "checked": -1, "pressed": -1, "expanded": -1, "hidden": -1, "busy": -1, "invalid": -1},
+	}
+	var lastType uintptr
+	gValueInit = func(_ *gValue, typ uintptr) { lastType = typ }
+	gValueUnset = func(*gValue) {}
+	gValueSetInt = func(v *gValue, n int32) { v.data[0] = uint64(uint32(n)) }
+	gValueSetBoolean = func(v *gValue, n int32) { v.data[0] = uint64(uint32(n)) }
+	gValueSetString = func(*gValue, *byte) {}
+	gtkAccessibleUpdateStateValue = func(uintptr, int32, *int32, *gValue) {}
+	gtkAccessibleResetState = func(uintptr, int32) {}
+	var ops []string
+	gtkAccessibleUpdatePropertyValue = func(_ uintptr, _ int32, prop *int32, val *gValue) {
+		if *prop == orientationProp {
+			if lastType != gTypeInt {
+				t.Errorf("orientation GType = %d, want gTypeInt (%d)", lastType, gTypeInt)
+			}
+			ops = append(ops, strconv.Itoa(int(int32(val.data[0]))))
+		}
+	}
+	gtkAccessibleResetProperty = func(_ uintptr, prop int32) {
+		if prop == orientationProp {
+			ops = append(ops, "reset")
+		}
+	}
+	w := &window{}
+	v := &view{widget: 1, props: &driver.ViewProps{Role: driver.RoleAdjustable, Orientation: driver.AccessibilityVertical}}
+	w.updateAccess(v)
+	v.ownProps().Orientation = driver.AccessibilityHorizontal
+	w.updateAccess(v)
+	v.ownProps().Orientation = driver.AccessibilityOrientationNone
+	w.updateAccess(v)
+	if got, want := strings.Join(ops, " "), "1 0 reset"; got != want {
+		t.Fatalf("orientation ops = %q, want %q", got, want)
 	}
 }

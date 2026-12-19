@@ -80,6 +80,7 @@ type Slider struct {
 	// bottom of a vertical one; Inverted puts min at the other end, the
 	// end of a horizontal track or the top of a vertical one, and the
 	// arrow keys along the track follow. Both are read as it is made.
+	// Each thumb reports the axis to screen readers as its orientation.
 	Axis     Axis
 	Inverted bool
 	Disabled func() bool
@@ -369,7 +370,11 @@ func (c *sliderCtl) thumb(start bool, focused *core.Signal[int]) core.Node {
 			c.nudge(start, func(r numberRange, v float64) float64 { return r.stepBy(v, by) })
 		}
 	}
-	return core.View{Class: s.ThumbClass, Style: base.Merge(s.ThumbStyle), Disabled: s.Disabled, Invalid: s.Invalid, Role: core.RoleAdjustable, Label: label, LabelFunc: labelFunc, LabelledBy: s.LabelledBy, TestID: id, Ref: ref, Accessible: true,
+	orientation := core.AccessibilityHorizontal
+	if s.Axis == Vertical {
+		orientation = core.AccessibilityVertical
+	}
+	return core.View{Class: s.ThumbClass, Style: base.Merge(s.ThumbStyle), Disabled: s.Disabled, Invalid: s.Invalid, Role: core.RoleAdjustable, Label: label, LabelFunc: labelFunc, LabelledBy: s.LabelledBy, TestID: id, Ref: ref, Accessible: true, AccessibilityOrientation: orientation,
 		StyleFunc: func() core.Style {
 			var look core.Style
 			if s.ThumbStyleFunc != nil {

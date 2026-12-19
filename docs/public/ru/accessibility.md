@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` скрывает украшения, например шеврон.
 - `AccessibilityValue` задаёт значение, например число ползунка.
+- `AccessibilityOrientation` сообщает направление элемента, например вертикального ползунка; `base.Slider` задаёт её сам.
 - `Checked`, `Selected`, `Expanded`, `Busy` и `Invalid` сообщают состояние элемента.
 
 ## Видимые подписи

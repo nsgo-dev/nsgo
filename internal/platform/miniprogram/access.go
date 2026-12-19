@@ -55,6 +55,11 @@ var ariaLiveRegions = [...]string{
 	driver.LiveRegionAssertive: "assertive",
 }
 
+var ariaOrientations = [...]string{
+	driver.AccessibilityHorizontal: "horizontal",
+	driver.AccessibilityVertical:   "vertical",
+}
+
 // accessJSON encodes v's accessibility attributes for the render layer's ax
 // field, or nil when all attributes are empty/default.
 func accessJSON(kind driver.ViewKind, p *driver.ViewProps) []byte {
@@ -134,6 +139,9 @@ func accessJSON(kind driver.ViewKind, p *driver.ViewProps) []byte {
 	}
 	if live != "" {
 		o.str("lr", live)
+	}
+	if int(p.Orientation) < len(ariaOrientations) && ariaOrientations[p.Orientation] != "" {
+		o.str("or", ariaOrientations[p.Orientation])
 	}
 	if len(o.b) == 0 {
 		return nil

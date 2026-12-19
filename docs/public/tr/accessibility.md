@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` köşeli ok gibi süslemeleri gizler.
 - `AccessibilityValue`, bir kaydırıcının sayısı gibi bir değer verir.
+- `AccessibilityOrientation`, dikey bir kaydırıcı gibi bir denetimin yönünü söyler; `base.Slider` bunu ayarlar.
 - `Checked`, `Selected`, `Expanded`, `Busy` ve `Invalid` bir denetimin durumunu bildirir.
 
 ## Görünür etiketler

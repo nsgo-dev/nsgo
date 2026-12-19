@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden`은 화살표 같은 장식을 숨깁니다.
 - `AccessibilityValue`는 슬라이더의 숫자 같은 값을 전합니다.
+- `AccessibilityOrientation`은 세로 슬라이더처럼 컨트롤의 방향을 전합니다. `base.Slider`가 설정합니다.
 - `Checked`, `Selected`, `Expanded`, `Busy`, `Invalid`는 컨트롤의 상태를 전합니다.
 
 ## 보이는 레이블

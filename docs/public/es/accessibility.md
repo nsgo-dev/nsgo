@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` oculta la decoración, como un chevrón.
 - `AccessibilityValue` da un valor, como el número de un deslizador.
+- `AccessibilityOrientation` dice en qué dirección va un control, como un deslizador vertical; `base.Slider` la fija.
 - `Checked`, `Selected`, `Expanded`, `Busy` e `Invalid` informan del estado de un control.
 
 ## Etiquetas visibles

@@ -140,6 +140,7 @@
   aria-busy="{{node.ax && node.ax.bs ? 'true' : ''}}"
   aria-level="{{node.ax ? node.ax.lv : ''}}"
   aria-live="{{node.ax ? node.ax.lr : ''}}"
+  aria-orientation="{{node.ax ? node.ax.or : ''}}"
   catchtap="{{node.p ? 'onTap' : ''}}"
   catchlongpress="{{node.lp ? 'onLongPress' : ''}}"
   mut-bind:touchstart="{{node.io ? 'onPressIn' : ''}}"

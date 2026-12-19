@@ -35,6 +35,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 
 - `AccessibilityElementsHidden` はシェブロンなどの装飾を隠します。
 - `AccessibilityValue` はスライダーの数値などの値を伝えます。
+- `AccessibilityOrientation` は縦のスライダーのように、コントロールの向きを伝えます。`base.Slider` が設定します。
 - `Checked`、`Selected`、`Expanded`、`Busy`、`Invalid` はコントロールの状態を伝えます。
 
 ## 見えるラベル

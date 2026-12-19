@@ -135,3 +135,28 @@ func TestAccessibilityHiddenAndNonAccessibleNodes(t *testing.T) {
 		t.Fatalf("grouped node ax = %v", p4)
 	}
 }
+
+// TestAccessibilityOrientation sends a view's orientation for its
+// aria-orientation, and nothing without one.
+func TestAccessibilityOrientation(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{Role: driver.RoleAdjustable, Orientation: driver.AccessibilityVertical}},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{Role: driver.RoleAdjustable}},
+	}})
+	axOps := h.ops("ax")
+	if len(axOps) != 2 {
+		t.Fatalf("ax ops = %v, want 2", axOps)
+	}
+	for i, want := range []any{"vertical", nil} {
+		var op []any
+		if err := json.Unmarshal([]byte(axOps[i]), &op); err != nil {
+			t.Fatal(err)
+		}
+		if got := op[1].(map[string]any)["or"]; got != want {
+			t.Errorf("op %d: or = %v, want %v", i, got, want)
+		}
+	}
+}
