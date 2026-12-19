@@ -57,6 +57,40 @@ list:
 		}
 	})
 
+	t.Run("mapping_on_the_item_line", func(t *testing.T) {
+		doc := `- context: Editor && !read_only
+  bindings:
+    mod+k: editor::Rename
+    "mod+]": [editor::Indent, {levels: 1}]
+- bindings: {f3: null}
+-   a: 1
+    b: x
+- plain
+`
+		got, err := YAML([]byte(doc))
+		if err != nil {
+			t.Fatalf("YAML: %v", err)
+		}
+		list := got.([]any)
+		if len(list) != 4 {
+			t.Fatalf("list = %#v, want 4 items", list)
+		}
+		first := list[0].(map[string]any)
+		bindings := first["bindings"].(map[string]any)
+		if first["context"] != "Editor && !read_only" || bindings["mod+k"] != "editor::Rename" || len(bindings["mod+]"].([]any)) != 2 {
+			t.Errorf("first = %#v", first)
+		}
+		if second := list[1].(map[string]any)["bindings"].(map[string]any); len(second) != 1 || second["f3"] != nil {
+			t.Errorf("second = %#v", list[1])
+		}
+		if third := list[2].(map[string]any); third["a"] != 1 || third["b"] != "x" {
+			t.Errorf("third = %#v", third)
+		}
+		if list[3] != "plain" {
+			t.Errorf("fourth = %#v", list[3])
+		}
+	})
+
 	t.Run("json_escapes", func(t *testing.T) {
 		got, err := YAML([]byte(`{"a": "hi\n\"there\"\u0021\uD83D\uDE00", "": "empty-key"}`))
 		if err != nil {

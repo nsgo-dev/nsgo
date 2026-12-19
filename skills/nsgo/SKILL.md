@@ -257,6 +257,8 @@ Declare `url_schemes` for private app URLs and `app_links` for explicit HTTPS DN
 
 Use `core.KeyOptions{FocusWithin: ref}` for a shortcut that takes precedence only while the referenced view or a descendant has keyboard focus. `When` and other eligibility rules still apply; among ordinary bindings the newest eligible match wins. [Keyboard](https://nsgo.dev/docs/keyboard.md)
 
+For shortcuts a user may rebind, bind keys to named actions (`namespace::Name`) with `cx.Keymap().Bind(context, key, core.Action{Name: …})`, handle them with `cx.OnAction`, mark views with `View.KeyContext`, load the user's YAML keymap with `Keymap.Load` and label an action's keys with `Keymap.Keys` and `cx.KeyLabel`. [Actions and keymaps](https://nsgo.dev/docs/keyboard.md#actions-and-keymaps)
+
 ## Web documents
 
 Use `web.Head` (`github.com/nsgo-dev/nsgo/web`) for a page's title and description. It follows the visible owner's lifetime and renders no layout node. `RoleHeader` and `AccessibilityLevel` give views and texts semantic headings; `base.Link` and `ui.Link` publish browser addresses with native middle-click behavior. Custom links use `core.View.Web` with `core.WebViewProps.Href` or `HrefFunc`. Keep the app's styles and pointer behavior. [Publishing on the web](https://nsgo.dev/docs/web.md) covers metadata inheritance, confined content and CDN loading.

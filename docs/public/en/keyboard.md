@@ -24,6 +24,35 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 - `core.NormalizeShortcut(key, apple)` compares spellings by resolving `mod` and normalizing aliases; pass `cx.Env().AppleKeys()` for the current keyboard.
 - The application menu's edit items act on the focused field.
 
+## Actions and keymaps
+
+A shortcut can name the command it runs instead: an action, `namespace::Name` (`editor::Rename`). The app's keymap binds keys to actions, and code handles the action, not the key, so a user's keymap file rebinds it:
+
+```go
+keymap := cx.Keymap()
+keymap.Bind("", "mod+k", core.Action{Name: "workspace::Search"})
+keymap.Bind("Editor && !read_only", "mod+shift+r", core.Action{Name: "editor::Rename"})
+cx.OnAction("editor::Rename", func(e core.ActionEvent) { rename() })
+
+return core.View{KeyContext: "Editor", Children: []core.Node{editor}}
+```
+
+- `View.KeyContext` turns its names and `key=value` pairs (`"Editor mode=single_line"`) on while the focus is in the view. A binding's context is a predicate over one of them: a name, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses; `""` binds at the root.
+- The innermost context around the focus that binds a key decides what it runs, the newest binding there, then the root's. A context's key fires over a focused field too; a root key yields to the focused control, as `OnKey`'s does.
+- `OnAction` handlers live with their owner and rest while it is hidden, as `OnKey`'s do; the newest of an action's handlers runs.
+- `keymap.Load(file)` loads a user's YAML keymap over the app's bindings: the same key in the same context rebinds it, `null` unbinds it, and a file it refuses (`core.ErrKeymap`) changes nothing.
+
+```yaml
+- bindings:
+    mod+p: workspace::Search
+- context: Editor
+  bindings:
+    "mod+]": [editor::Indent, {levels: 1}]
+    mod+shift+r: null
+```
+
+- `keymap.Keys("editor::Rename", "Editor")` lists the keys that run an action at the root or in the contexts given, innermost first, for `cx.KeyLabel` to show; `keymap.Empty()` reports a keymap with no bindings at all.
+
 ## Recording a shortcut
 
 A `Focusable` view's `OnKeyDown` hears each key first; returning `true` keeps it from the app's bindings. `KeyEvent.Shortcut()` writes the press as `OnKey` takes it:

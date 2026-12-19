@@ -203,6 +203,8 @@ type keyBinding struct {
 	// home is, for an app-wide binding (KeyOptions.AllSurfaces) given to a surface other than the one it was bound in, that surface, and nil for a binding of this surface's own. Such a foreign binding comes before this surface's own bindings, follows whether its owner shows in its home surface, and rests while a modal shows in this one unless overModals (keyActive).
 	home *Tree
 	fn   func()
+	// action is the OnAction handler the binding is one key of, nil for OnKey's: it takes part only while its key runs the handler's action where the focus is (actionKey).
+	action *actionHandler
 }
 
 // globalKey is a binding made with KeyOptions.AllSurfaces: the binding it gives each surface's tree, the trees opened since included (newTree).
@@ -526,7 +528,7 @@ func (t *Tree) confinedMay(o *Scope, kind confinedRefusal, what string) bool {
 // focusKeys reports whether a binding's part in the keymap follows the focus.
 func (t *Tree) focusKeys() bool {
 	return slices.ContainsFunc(t.keys, func(b *keyBinding) bool {
-		return b.within != nil || b.focusWithin != nil || b.yieldsToMenu
+		return b.within != nil || b.focusWithin != nil || b.yieldsToMenu || b.action != nil
 	})
 }
 
@@ -682,7 +684,14 @@ func (t *Tree) keymap() []driver.KeyBinding {
 		if b.focusWithin != nil {
 			firstLocal = min(firstLocal, i)
 		} else if t.keyActive(b, places) {
-			out = append(out, b.KeyBinding)
+			kb := b.KeyBinding
+			if b.action != nil {
+				if _, inContext := t.actionKey(b); inContext {
+					// A key context's binding fires where its context is, over the focused control.
+					kb.InText, kb.Yields = true, 0
+				}
+			}
+			out = append(out, kb)
 		}
 	}
 	for _, b := range t.keys[firstLocal:] {
@@ -703,6 +712,11 @@ func (t *Tree) keyActive(b *keyBinding, places *keyPlaces) bool {
 	if r := b.focusWithin; r != nil {
 		f := t.effectiveFocus()
 		if r.t != t || !r.placed() || f == nil || f.deleted || f.hidden || !r.HoldsFocus() {
+			return false
+		}
+	}
+	if b.action != nil {
+		if runs, _ := t.actionKey(b); !runs {
 			return false
 		}
 	}

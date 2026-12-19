@@ -147,7 +147,7 @@ var exempt = map[string][]string{
 	"Access itself, Confine, and what ProvideHost, ProvideStorage and ProvideSecrets scope to the owner": {"ProvideAccess", "CheckAccess",
 		"ProvideHost", "HasHost", "HostParams", "OnHostEvent", "ProvideStorage", "Storage", "ProvideSecrets", "Confine"},
 	"the view the code shows and the user's input to it, which no capability holds": {"StartAnimation", "AnimateLayout",
-		"MeasureText", "WordRange", "NextWord", "NewOffscreenImage", "SetPreferredFrameRate", "RequestAnimationFrame", "RunFrame", "RunFrameAt", "Animate", "Tween", "PlayHaptic", "PlayHapticPattern", "DeferSystemGestures", "OnKey", "OnKeyWith", "OnKeySequence", "OnKeySequenceWith", "OnBackPress", "OnBackPressWith",
+		"MeasureText", "WordRange", "NextWord", "NewOffscreenImage", "SetPreferredFrameRate", "RequestAnimationFrame", "RunFrame", "RunFrameAt", "Animate", "Tween", "PlayHaptic", "PlayHapticPattern", "DeferSystemGestures", "OnKey", "OnKeyWith", "Keymap", "OnAction", "OnKeySequence", "OnKeySequenceWith", "OnBackPress", "OnBackPressWith",
 		"SetTitle", "DismissKeyboard", "ClearTextSelection", "Announce", "SetScrollbars", "WatchScroll", "PopupMenu", "ShowAlert", "RegisterFont",
 		"CanStartDrag", "StartDrag",
 		"SetTheme", "SetSubtreeAppearance", "SetAppearance", "SetLocale", "SetFontScale", "SelectInputSource", "RestoreInputSource",

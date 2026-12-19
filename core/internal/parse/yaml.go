@@ -13,12 +13,13 @@ import (
 	"unicode/utf8"
 )
 
-// YAML reads the YAML a theme or a Tailwind file writes (or JSON)
-// into plain Go values: map[string]any, []any, string, int, float64,
-// bool, or nil. It reads block and flow mappings and sequences, quoted and
-// plain scalars, and comments. It does not read a mapping or sequence on
-// the same line as its '-', a block scalar, or a plain scalar over lines,
-// and reads anchors, aliases and tags as plain strings.
+// YAML reads the YAML a theme, a Tailwind file or a keymap writes (or
+// JSON) into plain Go values: map[string]any, []any, string, int, float64,
+// bool, or nil. It reads block and flow mappings and sequences, a block
+// mapping starting on its '-' line ("- context: Editor"), quoted and plain
+// scalars, and comments. It does not read a block sequence on the same line
+// as its '-', a block scalar, or a plain scalar over lines, and reads
+// anchors, aliases and tags as plain strings.
 // It avoids go.yaml.in/yaml/v3 (whose init pulls regexp into every app)
 // and has no package initializer, so apps that never call ParseTheme or
 // ParseTailwind link none of it.
@@ -411,8 +412,21 @@ func (p *yamlParser) parseBlockSeq(indent int) ([]any, error) {
 			p.pos -= ind
 			break
 		}
+		dash := p.pos
 		p.pos++ // skip '-'
 		p.skipSpaces()
+		if !p.eof() && p.peek() != '{' && p.peek() != '[' && p.looksLikeBlockMappingLine() {
+			// A mapping that starts on the item's line: read it as the block mapping it would be with the '-' a space, indented to its first key.
+			col := p.column()
+			p.src = p.src[:dash] + " " + p.src[dash+1:]
+			p.pos -= col
+			val, err := p.parseBlockMap(col)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, val)
+			continue
+		}
 		if p.eof() || p.src[p.pos] == '\n' || p.src[p.pos] == '\r' || p.src[p.pos] == '#' {
 			p.skipInlineCommentAndNewline()
 			val, err := p.parseValue(indent)

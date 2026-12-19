@@ -469,6 +469,9 @@ type runtime struct {
 	keyed        map[string]*Window
 	// globalKeys are the bindings made with KeyOptions.AllSurfaces, which every tree opened takes.
 	globalKeys []*globalKey
+	// keymap is the app's action keymap (Scope.Keymap), made by the first use; actions are the OnAction handlers of every tree.
+	keymap  *Keymap
+	actions []*actionHandler
 	// menuBar is the tree that set the application menu last, whose menu macOS's menu bar shows (menuHasKey).
 	menuBar *Tree
 	// menuShown is the tree whose application menu the platform was sent last (keepShownMenu).

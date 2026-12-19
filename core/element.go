@@ -129,6 +129,8 @@ type View struct {
 	OnKeyUp func(KeyEvent)
 	// OnFocusIn and OnFocusOut hear the keyboard focus come to the view or a view inside it from elsewhere, and leave them: a move inside the view is neither, as CSS's :focus-within sees it. A view that stays hears OnFocusOut as the focused view inside it leaves the tree.
 	OnFocusIn, OnFocusOut func()
+	// KeyContext turns key contexts on while the keyboard focus is on the view or a view inside it, for the keymap's bindings (Scope.Keymap): names and key=value pairs separated by spaces, such as "Editor mode=single_line read_only". Of the views around the focus, the innermost with a context that binds a key decides what it runs.
+	KeyContext string
 	// PointerEvents says which of the view and its children take
 	// touches and the pointer.
 	PointerEvents PointerEvents

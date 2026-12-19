@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/layout"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // The shadow tree has one node per native view and one per region. A
@@ -391,9 +392,10 @@ type nodeExtra struct {
 
 	responder    *Responder // a view's part in the touch responder
 	drop         *viewDrop
-	follow       *following // what its frame follows (View.Follow)
-	scrollTarget *Ref       // scroll view this view hands scrolls to (View.ScrollTarget)
-	match        string     // View.MatchID
+	follow       *following  // what its frame follows (View.Follow)
+	scrollTarget *Ref        // scroll view this view hands scrolls to (View.ScrollTarget)
+	match        string      // View.MatchID
+	keyContext   *keyContext // View.KeyContext
 	// tip is the tooltip's: what shows it as the pointer comes onto the
 	// view or the keyboard's focus into it, and hides it.
 	tip *tooltipHooks
@@ -2699,6 +2701,15 @@ func (t *Tree) setViewParts(n *node, v View) {
 	}
 	if v.MatchID != "" || n.nodeExtra != &zeroExtra {
 		n.ownExtra().match = v.MatchID
+	}
+	if v.KeyContext != "" {
+		if c, err := parseKeyContext(v.KeyContext); err != nil {
+			logging.Warnf("%v", err)
+		} else {
+			n.ownExtra().keyContext = c
+		}
+	} else if n.nodeExtra != &zeroExtra {
+		n.ownExtra().keyContext = nil
 	}
 	var dropValueTypes *[]string
 	if v.Desktop.OnValueDrop != nil && len(v.Desktop.DropValueTypes) > 0 {

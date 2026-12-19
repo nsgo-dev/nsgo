@@ -19,6 +19,35 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 - `cx.KeyLabel` 按平台的方式写出快捷键，比如 `⌘K` 或 `Ctrl+K`。
 - 应用菜单中的编辑项作用于聚焦的文本框。
 
+## 动作与按键映射
+
+快捷键也可以只说出它要执行的命令：动作，写作 `namespace::Name`（`editor::Rename`）。应用的按键映射把按键绑定到动作，代码处理的是动作而不是按键，所以用户的按键映射文件能重新绑定它：
+
+```go
+keymap := cx.Keymap()
+keymap.Bind("", "mod+k", core.Action{Name: "workspace::Search"})
+keymap.Bind("Editor && !read_only", "mod+shift+r", core.Action{Name: "editor::Rename"})
+cx.OnAction("editor::Rename", func(e core.ActionEvent) { rename() })
+
+return core.View{KeyContext: "Editor", Children: []core.Node{editor}}
+```
+
+- 焦点在视图里时，`View.KeyContext` 打开它的名字和 `key=value`（`"Editor mode=single_line"`）。绑定的上下文是针对其中一个的条件：名字、`key == value`、`key != value`、`!`、`&&`、`||` 和括号；`""` 绑定在根上。
+- 焦点外层最内的、绑定了该按键的上下文决定它执行什么（其中最新的绑定），其次是根上的绑定。上下文里的按键在聚焦的文本框里也会触发；根上的按键像 `OnKey` 一样让给聚焦的控件。
+- `OnAction` 处理函数随所属作用域存在，隐藏时暂停，和 `OnKey` 一样；同一动作有多个处理函数时执行最新的。
+- `keymap.Load(file)` 把用户的 YAML 按键映射加载到应用的绑定之上：同一上下文里的同一按键会被重新绑定，`null` 解除绑定；被拒绝的文件（`core.ErrKeymap`）不改变任何绑定。
+
+```yaml
+- bindings:
+    mod+p: workspace::Search
+- context: Editor
+  bindings:
+    "mod+]": [editor::Indent, {levels: 1}]
+    mod+shift+r: null
+```
+
+- `keymap.Keys("editor::Rename", "Editor")` 按从内到外给出的上下文（不给则在根上）列出执行该动作的按键，供 `cx.KeyLabel` 显示；`keymap.Empty()` 表示映射里没有任何绑定。
+
 ## 录制快捷键
 
 `Focusable` 视图的 `OnKeyDown` 最先收到每个按键；返回 `true` 就不会交给应用的快捷键。`KeyEvent.Shortcut()` 按 `OnKey` 接受的格式写出按键：

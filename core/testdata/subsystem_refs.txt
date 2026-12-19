@@ -580,8 +580,10 @@ placeholderParent.settlePlaceholders node.deleted
 placeholderSizer Tree
 rowPlaceholder Tree
 runtime DragSessionID
+runtime Keymap
 runtime Node
 runtime Tree
+runtime actionHandler
 runtime globalKey
 wrapBuild Node
 wrapsBuilt Node
