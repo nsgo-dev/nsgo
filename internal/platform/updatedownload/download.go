@@ -149,12 +149,10 @@ func (e permanentError) Unwrap() error { return e.error }
 
 // transient reports whether retrying may mend err.
 func transient(err error) bool {
-	var p permanentError
-	if errors.As(err, &p) || errors.Is(err, errTooLarge) {
+	if _, ok := errors.AsType[permanentError](err); ok || errors.Is(err, errTooLarge) {
 		return false
 	}
-	var s statusError
-	if errors.As(err, &s) {
+	if s, ok := errors.AsType[statusError](err); ok {
 		return s == 408 || s == 425 || s == 429 || s >= 500
 	}
 	return true
