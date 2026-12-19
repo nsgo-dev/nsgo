@@ -576,7 +576,7 @@ func TestAndroidSessionAutomationOverADB(t *testing.T) {
 			if tc.failOn != "" {
 				return
 			}
-			wantStart := "-s EMU123 shell am start -S -n dev.example.demo/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps true"
+			wantStart := "-s EMU123 shell am start -S --activity-clear-task -n dev.example.demo/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps true"
 			if tc.automation {
 				wantStart += " --ez nsgo.automation true"
 			}
