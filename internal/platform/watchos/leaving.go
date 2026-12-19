@@ -826,10 +826,11 @@ func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match f
 		return nil
 	}
 	area, transformed := n.overflow, n.transformedKids
-	if n.shownStyle().Clip || n.kind == driver.KindScroll {
+	shown := n.shownStyle()
+	if shown.Clip || n.kind == driver.KindScroll {
 		area, transformed = driver.Bounds{}, false
 	}
-	self, children := driver.ReachView(f.Size, &n.props, area, transformed, local)
+	self, children := driver.ReachView(f.Size, &n.props, area, transformed, shown.ClipPath(), local)
 	if children {
 		local.X += n.offset.X
 		local.Y += n.offset.Y

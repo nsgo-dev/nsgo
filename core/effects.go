@@ -56,6 +56,8 @@ type (
 	// GradientPaint is a gradient resolved against a box, what platforms
 	// draw.
 	GradientPaint = driver.GradientPaint
+	// ClipPath is a ClipInset as platforms clip to it, in Effects.
+	ClipPath = driver.ClipPath
 	// ColorMatrix is a 4×5 color matrix in rows, as SVG's feColorMatrix.
 	ColorMatrix = driver.ColorMatrix
 	// Matrix3D is a 4×4 transform, stored column by column as CSS's
@@ -259,4 +261,32 @@ func Sepia(f float32) Filter { return Filter{Kind: FilterSepia, Amount: f} }
 // than its box's: offset, blur radius and color.
 func DropShadow(offset Point, blur Points, c Color) Filter {
 	return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: offset, Blur: blur, Color: c}}
+}
+
+// ClipInset is CSS's clip-path inset() shape: the border box with each
+// edge moved Top, Right, Bottom or Left in, by points or a percentage of
+// the box's height (top and bottom) or width (left and right), out when
+// negative, and its corners rounded by Radii, which shrink to fit as a
+// border's do. The edges stay where their names say right to left.
+type ClipInset struct {
+	Top, Right, Bottom, Left Length
+	Radii                    Corners
+}
+
+// resolve returns the inset as the platforms clip to it.
+func (c *ClipInset) resolve() *driver.ClipPath {
+	var p driver.ClipPath
+	edge := func(l Length, inset, fraction *Points) {
+		if v, ok := l.Points(); ok {
+			*inset = v
+		} else if v, ok := l.Percent(); ok {
+			*fraction = Points(v / 100)
+		}
+	}
+	edge(c.Top, &p.Insets.Top, &p.Fractions.Top)
+	edge(c.Right, &p.Insets.Right, &p.Fractions.Right)
+	edge(c.Bottom, &p.Insets.Bottom, &p.Fractions.Bottom)
+	edge(c.Left, &p.Insets.Left, &p.Fractions.Left)
+	p.Radii = c.Radii
+	return &p
 }

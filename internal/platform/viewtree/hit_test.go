@@ -23,7 +23,7 @@ func (v *testNode) PointerModal() bool              { return v.modal }
 func (v *testNode) PointerReach(p driver.Point) (driver.Point, bool, bool) {
 	local := driver.Point{X: p.X - v.origin.X, Y: p.Y - v.origin.Y}
 	size := driver.Size{Width: 100, Height: 100}
-	self, children := driver.ReachView(size, &driver.ViewProps{PointerEvents: v.events}, driver.Bounds{}, false, local)
+	self, children := driver.ReachView(size, &driver.ViewProps{PointerEvents: v.events}, driver.Bounds{}, false, nil, local)
 	return local, self, children
 }
 

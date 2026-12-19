@@ -275,7 +275,7 @@ func sameStyle(a, b *Style) bool {
 		a.FontSize != b.FontSize || a.FontWeight != b.FontWeight || a.FontStyle != b.FontStyle ||
 		a.FontVariant != b.FontVariant || a.LineHeight != b.LineHeight || a.LineHeightMultiple != b.LineHeightMultiple ||
 		a.LineHeightEm != b.LineHeightEm || a.LetterSpacing != b.LetterSpacing || a.LetterSpacingEm != b.LetterSpacingEm ||
-		a.TextAlign != b.TextAlign || a.TextDecoration != b.TextDecoration || a.TextDecorationStyle != b.TextDecorationStyle ||
+		a.TextAlign != b.TextAlign || a.TextIndent != b.TextIndent || a.TextDecoration != b.TextDecoration || a.TextDecorationStyle != b.TextDecorationStyle ||
 		a.TextDecorationColor != b.TextDecorationColor || a.TextDecorationThickness != b.TextDecorationThickness ||
 		a.TextUnderlineOffset != b.TextUnderlineOffset || a.TextTransform != b.TextTransform ||
 		a.TextShadowColor != b.TextShadowColor || a.TextShadowOffset != b.TextShadowOffset || a.TextShadowRadius != b.TextShadowRadius ||
@@ -296,6 +296,9 @@ func sameStyle(a, b *Style) bool {
 		(a.StrokeDash == nil) != (b.StrokeDash == nil) || !slices.Equal(a.StrokeDash, b.StrokeDash) ||
 		(a.FontAxes == nil) != (b.FontAxes == nil) || !maps.Equal(a.FontAxes, b.FontAxes) ||
 		(a.FontFeatures == nil) != (b.FontFeatures == nil) || !maps.Equal(a.FontFeatures, b.FontFeatures) {
+		return false
+	}
+	if (a.ClipPath == nil) != (b.ClipPath == nil) || a.ClipPath != nil && *a.ClipPath != *b.ClipPath {
 		return false
 	}
 	if a.Mask != b.Mask {
@@ -494,6 +497,7 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.LetterSpacing)
 	maphash.WriteComparable(h, s.LetterSpacingEm)
 	maphash.WriteComparable(h, s.TextAlign)
+	maphash.WriteComparable(h, s.TextIndent)
 	maphash.WriteComparable(h, s.TextDecoration)
 	maphash.WriteComparable(h, s.TextDecorationStyle)
 	maphash.WriteComparable(h, s.TextDecorationColor)
@@ -565,6 +569,10 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	if s.Mask != nil {
 		h.WriteByte(2)
 		writeGradientHash(h, s.Mask)
+	}
+	if s.ClipPath != nil {
+		h.WriteByte(7)
+		maphash.WriteComparable(h, *s.ClipPath)
 	}
 	if s.Transforms != nil {
 		maphash.WriteComparable(h, len(s.Transforms)+1)

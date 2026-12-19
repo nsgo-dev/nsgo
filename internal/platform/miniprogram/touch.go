@@ -356,7 +356,7 @@ func (m *mounter) hitView(v *view, p driver.Point) *view {
 	} else if !transformed {
 		transformed = m.hasTransformedDescendant(v)
 	}
-	self, children := driver.ReachView(f.Size, &v.props, area, transformed, local)
+	self, children := driver.ReachView(f.Size, &v.props, area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if v.kind == driver.KindScroll {
