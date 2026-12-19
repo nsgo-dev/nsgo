@@ -27,6 +27,7 @@ build:
 
 - `build.tags`: 모든 빌드, 테스트, 검사에 쓰는 Go 빌드 태그.
 - `build.release_tags`: `nsgo build -release`와 스토어 빌드에 더하는 태그.
+- `build.cgo`: C 라이브러리나 바인딩이 필요로 할 때 cgo(`CGO_ENABLED=1`)를 켭니다. `true`는 cgo를 지원하는 모든 네이티브 타깃에서 켜고(`web` 같은 WebAssembly 타깃은 그대로 둡니다), `false`(기본값)는 `CGO_ENABLED=0`을 유지하며, `[macos]`나 `[macos_arm64, linux_x64]`처럼 네이티브 타깃과 그룹의 목록을 쓸 수도 있습니다. cgo를 쓰는 macOS 빌드는 Xcode의 `clang`을, `android_arm64`는 Android NDK(`ANDROID_NDK_HOME`)를, Windows와 Linux는 호스트나 설정한 `CC`/`CXX`/`CGO_*` 툴체인을 사용합니다.
 - `build.ldflags`: `-X main.releaseDate=2026-11-17` 같은 자신의 링커 플래그. 명령줄의 `-ldflags`는 여기에 더해집니다.
 
 `-h`는 모든 명령줄 플래그를 보여 줍니다. 모든 빌드는 NSGo의 [실행 시 플래그](../debugging.md#모든-빌드의-플래그)도 받습니다.
@@ -107,6 +108,7 @@ build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
   release_tags: [release]  # additional Go build tags for release builds
+  # cgo: false          # true for all native targets, or a list of native targets/groups such as [macos, linux_x64]
   # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building

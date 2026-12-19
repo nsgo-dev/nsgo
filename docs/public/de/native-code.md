@@ -24,7 +24,7 @@ Eine Go-Bibliothek, die nur reine Go-Pakete nutzt, baut für jedes Ziel; bevorzu
 
 ## Plattformcode
 
-Lege den Code jeder Plattform in Dateien, die ihre Build-Tags auswählen, etwa `cast_darwin.go` und `cast_windows.go`, hinter einer Go-API. App-Code kann kein cgo nutzen.
+Lege den Code jeder Plattform in Dateien, die ihre Build-Tags auswählen, etwa `cast_darwin.go` und `cast_windows.go`, hinter einer Go-API. App-Code wird standardmäßig ohne cgo gebaut; braucht eine C-Bibliothek oder ein Binding es, aktiviere es pro Ziel mit [`build.cgo`](building/configuration.md#flags-tags-und-linker-flags) in `nsgo.yaml`.
 
 APIs nur für den Hauptthread kommen in eine native Komponente: Registriere sie mit `nsgo.Run(root, nsgo.Component(name, factory))` und zeige sie mit `core.Native`. `Props` erreichen `SetProp`, `Ref.Command` erreicht `Command`, und `NativeContext.Emit` erreicht `OnEvent`. Die [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) der Galerie bauen auf jeder Plattform einen Schieberegler.
 

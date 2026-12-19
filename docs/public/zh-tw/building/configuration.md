@@ -27,6 +27,7 @@ build:
 
 - `build.tags`：每次建置、測試和檢查都使用的 Go 建置標籤。
 - `build.release_tags`：`nsgo build -release` 和商店建置額外使用的標籤。
+- `build.cgo`：在 C 函式庫或原生繫結確實需要時按目標啟用 cgo（`CGO_ENABLED=1`）。設為 `true` 會為所有支援 cgo 的原生目標啟用（不影響 `web` 等 WebAssembly 目標），設為 `false` 或省略則保持預設的 `CGO_ENABLED=0`，也可寫成目標或目標群組清單（如 `[macos]` 或 `[macos_arm64, linux_x64]`）。啟用後 macOS 使用 Xcode 的 `clang`，`android_arm64` 需要 Android NDK（`ANDROID_NDK_HOME`），Windows/Linux 使用本機或已設定的 `CC`/`CXX`/`CGO_*` 工具鏈。
 - `build.ldflags`：你的連結器參數，比如 `-X main.releaseDate=2026-11-17`。命令列上的 `-ldflags` 會追加到其後。
 
 `-h` 列出所有命令列參數。每個建置也接受 NSGo 的[執行時參數](../debugging.md#所有建置都接受的參數)。
@@ -105,6 +106,7 @@ build:
   output: dist
   tags: []              # 應用每次構建、測試和檢查都使用的 Go 構建標籤，例如 timetzdata
   release_tags: [release]  # 釋出構建額外使用的 Go 構建標籤
+  # cgo: false          # true 為所有原生目標啟用 cgo，或列出目標/目標群組，例如 [macos, linux_x64]
   ldflags: []           # 應用自己的連結器引數，例如 -X main.releaseDate=2026-11-17
   open: false           # true 時構建後開啟輸出目錄
   installers: true      # false 時不生成磁碟映像、Windows 安裝程式和 Linux 軟體包

@@ -24,7 +24,7 @@ Yalnızca saf Go paketleri kullanan bir Go kitaplığı her hedef için derlenir
 
 ## Platform kodu
 
-Her platformun kodunu, derleme etiketlerinin seçtiği `cast_darwin.go` ve `cast_windows.go` gibi dosyalara, tek bir Go API'sinin arkasına koyun. Uygulama kodu cgo kullanamaz.
+Her platformun kodunu, derleme etiketlerinin seçtiği `cast_darwin.go` ve `cast_windows.go` gibi dosyalara, tek bir Go API'sinin arkasına koyun. Uygulama kodu varsayılan olarak cgo olmadan derlenir; bir C kitaplığı ya da bağlaması gerektiriyorsa `nsgo.yaml` içindeki [`build.cgo`](building/configuration.md#bayraklar-etiketler-ve-bağlayıcı-bayrakları) ile hedef başına açın.
 
 Yalnızca ana iş parçacığına ait API'ler yerel bir bileşene gider: onu `nsgo.Run(root, nsgo.Component(name, factory))` ile kaydedin ve `core.Native` ile gösterin. `Props` `SetProp`'a, `Ref.Command` `Command`'a ve `NativeContext.Emit` `OnEvent`'e ulaşır. Galerinin [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) dosyaları her platformda bir kaydırıcı oluşturur.
 

@@ -27,6 +27,7 @@ Il solo nome di un sistema indica tutte le sue architetture: `windows` è `windo
 
 - `build.tags`: build tag Go per ogni build, test e verifica.
 - `build.release_tags`: tag aggiuntivi per `nsgo build -release` e le build per gli store.
+- `build.cgo`: attiva cgo (`CGO_ENABLED=1`) quando una libreria o un binding C lo richiede. `true` lo attiva per tutti i target nativi che supportano cgo (senza toccare i target WebAssembly come `web`), `false` (predefinito) mantiene `CGO_ENABLED=0`, oppure una lista di target nativi e gruppi come `[macos]` o `[macos_arm64, linux_x64]`. Con cgo, macOS usa il `clang` di Xcode, `android_arm64` l'NDK di Android (`ANDROID_NDK_HOME`), e Windows e Linux la toolchain dell'host o i `CC`/`CXX`/`CGO_*` configurati.
 - `build.ldflags`: le tue opzioni del linker, come `-X main.releaseDate=2026-11-17`. `-ldflags` da riga di comando si aggiunge a esse.
 
 `-h` elenca tutte le opzioni da riga di comando. Ogni build accetta anche le [opzioni di runtime](../debugging.md#opzioni-di-ogni-build) di NSGo.
@@ -107,6 +108,7 @@ build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
   release_tags: [release]  # additional Go build tags for release builds
+  # cgo: false          # true for all native targets, or a list of native targets/groups such as [macos, linux_x64]
   # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building

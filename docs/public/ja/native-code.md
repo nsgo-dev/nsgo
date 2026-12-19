@@ -24,7 +24,7 @@ order: 58
 
 ## プラットフォームのコード
 
-各プラットフォームのコードは、`cast_darwin.go` や `cast_windows.go` のようにビルドタグで選ばれるファイルに置き、1 つの Go API の裏に隠します。アプリのコードでは cgo を使えません。
+各プラットフォームのコードは、`cast_darwin.go` や `cast_windows.go` のようにビルドタグで選ばれるファイルに置き、1 つの Go API の裏に隠します。アプリのコードは既定で cgo なしでビルドされます。C ライブラリやバインディングが必要なときは、`nsgo.yaml` の [`build.cgo`](building/configuration.md#フラグタグリンカフラグ) でターゲットごとに有効にします。
 
 メインスレッド専用の API はネイティブコンポーネントに入れます。`nsgo.Run(root, nsgo.Component(name, factory))` で登録し、`core.Native` で表示します。`Props` は `SetProp` に、`Ref.Command` は `Command` に、`NativeContext.Emit` は `OnEvent` に届きます。ギャラリーの [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) は各プラットフォームで同じスライダーを作っています。
 

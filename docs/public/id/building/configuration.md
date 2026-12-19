@@ -27,6 +27,7 @@ Nama sistem saja berarti semua arsitekturnya: `windows` adalah `windows_arm64` d
 
 - `build.tags`: build tag Go untuk setiap build, tes, dan pemeriksaan.
 - `build.release_tags`: tag tambahan untuk `nsgo build -release` dan build toko.
+- `build.cgo`: mengaktifkan cgo (`CGO_ENABLED=1`) bila library atau binding C membutuhkannya. `true` mengaktifkannya untuk semua target native yang mendukung cgo (target WebAssembly seperti `web` tidak tersentuh), `false` (bawaan) mempertahankan `CGO_ENABLED=0`, atau daftar target native dan grup seperti `[macos]` atau `[macos_arm64, linux_x64]`. Dengan cgo, macOS memakai `clang` dari Xcode, `android_arm64` memakai Android NDK (`ANDROID_NDK_HOME`), dan Windows serta Linux memakai toolchain host atau `CC`/`CXX`/`CGO_*` yang diatur.
 - `build.ldflags`: flag linker Anda, seperti `-X main.releaseDate=2026-11-17`. `-ldflags` di baris perintah ditambahkan ke sana.
 
 `-h` mendaftar setiap flag baris perintah. Setiap build juga menerima [flag runtime](../debugging.md#flag-setiap-build) NSGo.
@@ -107,6 +108,7 @@ build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
   release_tags: [release]  # additional Go build tags for release builds
+  # cgo: false          # true for all native targets, or a list of native targets/groups such as [macos, linux_x64]
   # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building

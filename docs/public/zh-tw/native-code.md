@@ -24,7 +24,7 @@ order: 58
 
 ## 平台程式碼
 
-把各平台的程式碼放在由建置標籤選擇的檔案中，比如 `cast_darwin.go` 和 `cast_windows.go`，對外提供同一個 Go API。應用程式碼不能使用 cgo。
+把各平台的程式碼放在由建置標籤選擇的檔案中，比如 `cast_darwin.go` 和 `cast_windows.go`，對外提供同一個 Go API。應用程式碼預設不啟用 cgo；如 C 函式庫或原生繫結確實需要，可在 `nsgo.yaml` 中用 [`build.cgo`](building/configuration.md#參數標籤與連結器參數) 按目標啟用。
 
 只能在主執行緒呼叫的 API 放進原生元件：用 `nsgo.Run(root, nsgo.Component(name, factory))` 註冊，用 `core.Native` 顯示。`Props` 傳給 `SetProp`，`Ref.Command` 傳給 `Command`，`NativeContext.Emit` 傳給 `OnEvent`。線上體驗的 [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) 在每個平台上實現了同一個滑桿。
 

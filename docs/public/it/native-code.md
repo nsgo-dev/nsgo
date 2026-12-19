@@ -24,7 +24,7 @@ Una libreria Go che usa solo package Go puri si compila per ogni target, quindi 
 
 ## Codice di piattaforma
 
-Metti il codice di ogni piattaforma in file selezionati dai suoi build tag, come `cast_darwin.go` e `cast_windows.go`, dietro un'unica API Go. Il codice dell'app non può usare cgo.
+Metti il codice di ogni piattaforma in file selezionati dai suoi build tag, come `cast_darwin.go` e `cast_windows.go`, dietro un'unica API Go. Il codice dell'app si compila senza cgo per impostazione predefinita; se una libreria o un binding C lo richiede, attivalo per target con [`build.cgo`](building/configuration.md#opzioni-tag-e-opzioni-del-linker) in `nsgo.yaml`.
 
 Le API solo per il thread principale vanno in un componente nativo: registralo con `nsgo.Run(root, nsgo.Component(name, factory))` e mostralo con `core.Native`. Le `Props` arrivano a `SetProp`, `Ref.Command` a `Command`, e `NativeContext.Emit` a `OnEvent`. I [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) della galleria costruiscono un cursore su ogni piattaforma.
 

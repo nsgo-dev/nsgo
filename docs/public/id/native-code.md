@@ -24,7 +24,7 @@ Pustaka Go yang hanya memakai paket Go murni bisa di-build untuk setiap target, 
 
 ## Kode platform
 
-Taruh kode setiap platform di file yang dipilih build tag-nya, seperti `cast_darwin.go` dan `cast_windows.go`, di balik satu API Go. Kode aplikasi tidak bisa memakai cgo.
+Taruh kode setiap platform di file yang dipilih build tag-nya, seperti `cast_darwin.go` dan `cast_windows.go`, di balik satu API Go. Kode aplikasi di-build tanpa cgo secara bawaan; bila library atau binding C membutuhkannya, aktifkan per target dengan [`build.cgo`](building/configuration.md#flag-tag-dan-flag-linker) di `nsgo.yaml`.
 
 API khusus thread utama masuk ke komponen native: daftarkan dengan `nsgo.Run(root, nsgo.Component(name, factory))` dan tampilkan dengan `core.Native`. `Props` sampai ke `SetProp`, `Ref.Command` sampai ke `Command`, dan `NativeContext.Emit` sampai ke `OnEvent`. File [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) di galeri membangun slider di setiap platform.
 

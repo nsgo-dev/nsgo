@@ -24,7 +24,7 @@ Thư viện Go chỉ dùng package Go thuần build được cho mọi target, n
 
 ## Mã nền tảng
 
-Đặt mã của từng nền tảng vào tệp mà build tag của nó chọn, như `cast_darwin.go` và `cast_windows.go`, sau một API Go. Mã ứng dụng không dùng được cgo.
+Đặt mã của từng nền tảng vào tệp mà build tag của nó chọn, như `cast_darwin.go` và `cast_windows.go`, sau một API Go. Mã ứng dụng mặc định được build không có cgo; khi một thư viện hoặc binding C cần đến, hãy bật theo từng mục tiêu bằng [`build.cgo`](building/configuration.md#cờ-tag-và-cờ-linker) trong `nsgo.yaml`.
 
 API chỉ chạy trên luồng chính đặt trong một thành phần native: đăng ký bằng `nsgo.Run(root, nsgo.Component(name, factory))` và hiển thị bằng `core.Native`. `Props` tới `SetProp`, `Ref.Command` tới `Command`, và `NativeContext.Emit` tới `OnEvent`. Các tệp [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) của gallery dựng một thanh trượt trên mỗi nền tảng.
 

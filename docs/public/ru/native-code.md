@@ -24,7 +24,7 @@ order: 58
 
 ## Платформенный код
 
-Кладите код каждой платформы в файлы, которые выбирают её теги сборки, например `cast_darwin.go` и `cast_windows.go`, за одним API на Go. Код приложения не может использовать cgo.
+Кладите код каждой платформы в файлы, которые выбирают её теги сборки, например `cast_darwin.go` и `cast_windows.go`, за одним API на Go. По умолчанию код приложения собирается без cgo; если он нужен C-библиотеке или привязке, включите его для нужных целей через [`build.cgo`](building/configuration.md#флаги-теги-и-флаги-линковщика) в `nsgo.yaml`.
 
 API только для главного потока помещайте в нативный компонент: зарегистрируйте его через `nsgo.Run(root, nsgo.Component(name, factory))` и показывайте через `core.Native`. `Props` попадают в `SetProp`, `Ref.Command` — в `Command`, а `NativeContext.Emit` — в `OnEvent`. Файлы [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) галереи строят ползунок на каждой платформе.
 

@@ -24,7 +24,7 @@ Une bibliothèque Go qui n'utilise que des packages Go purs se compile pour chaq
 
 ## Code de plateforme
 
-Placez le code de chaque plateforme dans des fichiers que sélectionnent ses tags de compilation, comme `cast_darwin.go` et `cast_windows.go`, derrière une seule API Go. Le code d'application ne peut pas utiliser cgo.
+Placez le code de chaque plateforme dans des fichiers que sélectionnent ses tags de compilation, comme `cast_darwin.go` et `cast_windows.go`, derrière une seule API Go. Le code d'application se compile sans cgo par défaut ; si une bibliothèque ou un binding C l'exige, activez-le par cible avec [`build.cgo`](building/configuration.md#options-tags-et-options-de-léditeur-de-liens) dans `nsgo.yaml`.
 
 Les API réservées au thread principal vont dans un composant natif : enregistrez-le avec `nsgo.Run(root, nsgo.Component(name, factory))` et affichez-le avec `core.Native`. Les `Props` arrivent à `SetProp`, `Ref.Command` à `Command`, et `NativeContext.Emit` à `OnEvent`. Les [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) de la galerie construisent un curseur sur chaque plateforme.
 

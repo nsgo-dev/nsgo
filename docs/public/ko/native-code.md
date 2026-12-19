@@ -24,7 +24,7 @@ order: 58
 
 ## 플랫폼 코드
 
-각 플랫폼의 코드는 `cast_darwin.go`, `cast_windows.go`처럼 빌드 태그가 고르는 파일에 두고, 하나의 Go API 뒤에 감춥니다. 앱 코드는 cgo를 쓸 수 없습니다.
+각 플랫폼의 코드는 `cast_darwin.go`, `cast_windows.go`처럼 빌드 태그가 고르는 파일에 두고, 하나의 Go API 뒤에 감춥니다. 앱 코드는 기본적으로 cgo 없이 빌드됩니다. C 라이브러리나 바인딩이 필요하면 `nsgo.yaml`의 [`build.cgo`](building/configuration.md#플래그-태그-링커-플래그)로 타깃별로 켭니다.
 
 메인 스레드 전용 API는 네이티브 컴포넌트에 넣습니다. `nsgo.Run(root, nsgo.Component(name, factory))`로 등록하고 `core.Native`로 보여 줍니다. `Props`는 `SetProp`으로, `Ref.Command`는 `Command`로, `NativeContext.Emit`은 `OnEvent`로 갑니다. 갤러리의 [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery)는 플랫폼마다 같은 슬라이더를 만듭니다.
 
