@@ -47,3 +47,21 @@ type EditMenu struct {
 	Bounds  core.Bounds
 	Actions core.EditAction
 }
+
+// openViewMenu opens the menu of v or the view around it that has one (View.Menu), as iOS's button over that view takes the tap, its press reaching none of the app's views, and reports whether one opened. iOS reports no closing, so ClosePopup sends none.
+func (a *App) openViewMenu(v *View) bool {
+	for ; v != nil; v = v.Parent {
+		if len(v.menu) == 0 {
+			continue
+		}
+		if a.popupID != 0 {
+			a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+		}
+		b := v.surfaceFrame()
+		a.popupMenu, a.PopupMenu = v.menu, v.Menu
+		a.PopupAt, a.popupID, a.popupTree = core.Point{X: b.Origin.X, Y: b.Origin.Y + b.Size.Height}, 0, a.tree
+		a.Settle()
+		return true
+	}
+	return false
+}

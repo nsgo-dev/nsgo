@@ -190,12 +190,14 @@ type Tree struct {
 	historyAgain bool
 	alertID      uint32
 	menuActions  map[uint32]menuAction
-	menu         []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
-	menuShown    []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
-	popup        popupMenu
-	menuID       uint32
-	menuGen      uint32
-	rtl          bool // the layout direction the nodes were mapped for
+	// viewMenuActions are the items of the views' own menus (IOSViewProps.Menu), by ID.
+	viewMenuActions map[uint32]menuAction
+	menu            []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
+	menuShown       []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
+	popup           popupMenu
+	menuID          uint32
+	menuGen         uint32
+	rtl             bool // the layout direction the nodes were mapped for
 	// directionSent records that the platform has the direction and
 	// language, the language it was told last and whether the app forced it.
 	directionSent bool
@@ -409,6 +411,8 @@ type nodeExtra struct {
 	tooltipDescription string
 
 	labels *labelRelations
+	// viewMenu is the system's menu a tap on the view opens (IOSViewProps.Menu).
+	viewMenu *viewMenu
 	// cellRecycle counts how many times a core.List cell wrapper has been spared or recycled,
 	// so active-descendant references never linger onto a cell reused for another row.
 	cellRecycle uint64
@@ -2668,6 +2672,9 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	}
 	if v.Tooltip != nil {
 		t.mountTooltip(cx, n, v.Tooltip)
+	}
+	if menu := v.IOS.Menu; menu != nil {
+		t.bindViewMenu(cx, n, menu)
 	}
 }
 

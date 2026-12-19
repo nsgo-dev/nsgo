@@ -2102,6 +2102,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	notifyImgExt := notifyImgEnabled && s.notificationImageCap.Load()
 	insertTextCap := s.protocolFeatures.Load()&featInsertText != 0
 	editCommandCap := s.protocolFeatures.Load()&featEditCommand != 0
+	popupMenuCap := s.protocolFeatures.Load()&featPopupMenu != 0
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
@@ -2112,6 +2113,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemClearTextSelection ||
 			it.Kind == driver.ItemInsertText && !insertTextCap ||
 			it.Kind == driver.ItemEditCommand && !editCommandCap ||
+			it.Kind == driver.ItemPopupMenu && !popupMenuCap ||
 			it.Kind == driver.ItemImageInfo || it.Kind == driver.ItemImageCacheLimit ||
 			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
 			it.Kind == driver.ItemShowNotification && notifyImgExt && hasNotificationImages(it.Notification()) ||
@@ -2132,6 +2134,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 				}
 			case driver.ItemRenderDrawing:
 				s.dispatchTo(v.id, driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
+			case driver.ItemPopupMenu:
+				if !popupMenuCap {
+					// A runtime built before Android's popup menus shows none.
+					s.dispatchTo(v.id, driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+				}
 			case driver.ItemDiskSpace:
 				if fn, ok := andDiskSpaces.Get(); ok {
 					fn(s, v.id, it.Count, it.Value)
@@ -2805,7 +2812,7 @@ func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant b
 	return defaultsVal[idx]
 }
 
-// encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
+// encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled, the desktop-only ItemMenu and the iOS-only ItemViewMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	encodeWith(w, b, first, false, false, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
 }
@@ -2895,6 +2902,11 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 		case driver.ItemEditMenu:
 			w.bounds(it.Frame)
 			w.u32(it.Count)
+		case driver.ItemPopupMenu:
+			w.u32(it.Count)
+			w.points(it.Point.X)
+			w.points(it.Point.Y)
+			writeMenuEntries(w, it.Menu())
 		case driver.ItemScrollBy:
 			w.points(it.Point.X)
 			w.points(it.Point.Y)

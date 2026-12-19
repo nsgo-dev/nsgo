@@ -1263,7 +1263,20 @@ func TestPopupMenu(t *testing.T) {
 		t.Fatalf("log = %q", log)
 	}
 
-	// Phones have no context menus: closed runs at once.
+	// Android shows its popup menu.
+	h.tree.SetEnvironment(Environment{OS: OSAndroid, Idiom: IdiomPhone})
+	h.commit()
+	cx.PopupMenu([]MenuItem{{Label: "A", OnSelect: func() { log = append(log, "android") }}}, Point{X: 4, Y: 8}, nil)
+	if it := command(h.commit(), driver.ItemPopupMenu); it == nil || it.Point != (Point{X: 4, Y: 8}) || len(it.Menu()) != 1 {
+		t.Fatalf("Android popup = %+v", it)
+	} else {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: it.Menu()[0].ID})
+	}
+	if log[len(log)-1] != "android" {
+		t.Fatalf("log = %q", log)
+	}
+
+	// iOS opens menus from views only (IOSViewProps.Menu): closed runs at once.
 	h.tree.SetEnvironment(Environment{OS: OSIOS, Idiom: IdiomPhone})
 	h.commit()
 	cx.PopupMenu([]MenuItem{{Label: "A"}}, Point{}, func() { log = append(log, "phone") })
@@ -1277,6 +1290,64 @@ func TestPopupMenu(t *testing.T) {
 	cx.PopupMenu([]MenuItem{{Label: "A"}}, Point{}, func() { log = append(log, "simulated") })
 	if command(h.commit(), driver.ItemPopupMenu) != nil || log[len(log)-1] != "simulated" {
 		t.Fatalf("log = %q", log)
+	}
+}
+
+func TestViewMenu(t *testing.T) {
+	mount := func(os OS) (*host, *Signal[[]MenuItem], *[]string) {
+		h := newHost(t, Size{Width: 100, Height: 100}, nil)
+		h.tree.SetEnvironment(Environment{OS: os, Idiom: IdiomPhone})
+		var items *Signal[[]MenuItem]
+		log := &[]string{}
+		item := func(label string) MenuItem {
+			return MenuItem{Label: label, OnSelect: func() { *log = append(*log, label) }}
+		}
+		h.tree.Mount(func(cx *Scope) Node {
+			items = NewSignalFunc(cx, []MenuItem{item("First"), {Separator: true}, item("Second")}, func(a, b []MenuItem) bool { return false })
+			return View{Children: []Node{View{TestID: "button", IOS: IOSViewProps{Menu: items.Get}}}}
+		})
+		return h, items, log
+	}
+
+	h, items, log := mount(OSIOS)
+	first := command(h.commit(), driver.ItemViewMenu)
+	if first == nil || first.ID == 0 || len(first.Menu()) != 3 || first.Menu()[0].Label != "First" ||
+		!first.Menu()[1].Separator || first.Menu()[2].Label != "Second" {
+		t.Fatalf("view menu = %+v", first)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: first.Menu()[2].ID})
+	if !slices.Equal(*log, []string{"Second"}) {
+		t.Fatalf("log = %q", *log)
+	}
+
+	// The menu follows its items, and an item gone runs no more.
+	items.Set([]MenuItem{{Label: "Third", OnSelect: func() { *log = append(*log, "Third") }}})
+	next := command(h.commit(), driver.ItemViewMenu)
+	if next == nil || next.ID != first.ID || len(next.Menu()) != 1 || next.Menu()[0].Label != "Third" {
+		t.Fatalf("changed view menu = %+v", next)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: first.Menu()[0].ID})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: next.Menu()[0].ID})
+	if !slices.Equal(*log, []string{"Second", "Third"}) {
+		t.Fatalf("log = %q", *log)
+	}
+
+	// A remounted view gets its menu again.
+	h.tree.Remount()
+	if again := command(h.commit(), driver.ItemViewMenu); again == nil || again.ID != first.ID || len(again.Menu()) != 1 {
+		t.Fatalf("remounted view menu = %+v", again)
+	}
+
+	// No items take the menu away.
+	items.Set(nil)
+	if gone := command(h.commit(), driver.ItemViewMenu); gone == nil || gone.ID != first.ID || len(gone.Menu()) != 0 {
+		t.Fatalf("emptied view menu = %+v", gone)
+	}
+
+	// Other platforms open no menu from a view.
+	h, _, _ = mount(OSAndroid)
+	if it := command(h.commit(), driver.ItemViewMenu); it != nil {
+		t.Fatalf("Android view menu = %+v", it)
 	}
 }
 

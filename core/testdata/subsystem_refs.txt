@@ -2310,6 +2310,7 @@ node.Measure nativeNode.size
 node.resizeMode resolveMode
 
 reconciler -> services
+IOSViewProps MenuItem
 Image.mountIn Tree.mountImage
 Modal TransitionShader
 Motion.Exit Scope.OnExit
@@ -2455,6 +2456,8 @@ Tree.emitParts videoNode.loadError
 Tree.emitParts videoNode.refused
 Tree.emitParts videoNode.refusedAudio
 Tree.emitParts videoNode.sent
+Tree.emitParts viewMenu.dirty
+Tree.emitParts viewMenu.entries
 Tree.emitParts webNode.config
 Tree.emitParts webNode.sent
 Tree.forgetNativeParts canvasNode.fresh
@@ -2468,6 +2471,7 @@ Tree.inputSourced Tree.selectInputSource
 Tree.mount devState.component
 Tree.mountDevOverlay devSurface
 Tree.mountModal Tree.navShader
+Tree.mountView Tree.bindViewMenu
 Tree.pressLabel nativeNode.component
 Tree.resolveNode Tree.inheritSymbol
 Tree.resolveNode Tree.resolvePaint
@@ -2525,5 +2529,6 @@ nodeExtra nativeNode
 nodeExtra pixelFrame
 nodeExtra shaderNode
 nodeExtra videoNode
+nodeExtra viewMenu
 nodeExtra webNode
 replacingTwins Uniforms

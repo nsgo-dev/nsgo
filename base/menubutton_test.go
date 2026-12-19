@@ -1,0 +1,76 @@
+package base
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+func menuButtonApp(log *[]string, disabled func() bool) func(*core.Scope) core.Node {
+	item := func(label string) core.MenuItem {
+		return core.MenuItem{Label: label, OnSelect: func() { *log = append(*log, label) }}
+	}
+	return func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{
+			MenuButton{
+				TestID: "sort", Label: "Sort", Disabled: disabled,
+				Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+				Items: func() []core.MenuItem {
+					return []core.MenuItem{item("Name"), item("Date"), {Separator: true}, item("Size")}
+				},
+				OnClose: func() { *log = append(*log, "closed") },
+			},
+		}}
+	}
+}
+
+func TestMenuButtonOpensThePopupMenuBelowIt(t *testing.T) {
+	for _, os := range []core.OS{core.OSMacOS, core.OSAndroid} {
+		var log []string
+		app := nsgotest.Start(t, menuButtonApp(&log, nil), nsgotest.Environment(core.Environment{OS: os}))
+		app.Press("id:sort")
+		if len(app.PopupMenu) != 4 || app.PopupMenu[0].Label != "Name" || app.PopupMenu[3].Label != "Size" {
+			t.Fatalf("%v: menu = %+v", os, app.PopupMenu)
+		}
+		if app.PopupAt != (core.Point{X: 10, Y: 40}) {
+			t.Errorf("%v: the menu opens at %v, want the button's bottom-left corner", os, app.PopupAt)
+		}
+		if b := app.Find("id:sort"); len(b.Menu) != 0 {
+			t.Errorf("%v: the view has a menu of its own: %+v", os, b.Menu)
+		}
+		app.ChoosePopup("Date")
+		if !slices.Equal(log, []string{"Date", "closed"}) {
+			t.Errorf("%v: log = %q", os, log)
+		}
+	}
+}
+
+func TestMenuButtonOnIOSGivesItsViewTheMenu(t *testing.T) {
+	var log []string
+	app := nsgotest.Start(t, menuButtonApp(&log, nil), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
+	b := app.Find("id:sort")
+	if len(b.Menu) != 4 || b.Menu[0].Label != "Name" || !b.Menu[2].Separator || b.Menu[3].Label != "Size" {
+		t.Fatalf("view menu = %+v", b.Menu)
+	}
+	// iOS's button over the view opens it: the app's press opens no popup of its own.
+	app.Press("id:sort")
+	if len(app.PopupMenu) != 4 || app.PopupAt != (core.Point{X: 10, Y: 40}) {
+		t.Fatalf("menu = %+v at %v", app.PopupMenu, app.PopupAt)
+	}
+	app.ChoosePopup("Size")
+	if !slices.Equal(log, []string{"Size"}) {
+		t.Errorf("log = %q", log)
+	}
+}
+
+func TestMenuButtonDisabledOpensNothing(t *testing.T) {
+	for _, os := range []core.OS{core.OSIOS, core.OSMacOS} {
+		var log []string
+		app := nsgotest.Start(t, menuButtonApp(&log, func() bool { return true }), nsgotest.Environment(core.Environment{OS: os}))
+		if b := app.Find("id:sort"); len(b.Menu) != 0 || !b.Props.Disabled {
+			t.Fatalf("%v: disabled button = %+v, menu %+v", os, b.Props, b.Menu)
+		}
+	}
+}

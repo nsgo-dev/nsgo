@@ -869,14 +869,14 @@ type popupMenu struct {
 	closed  func()
 }
 
-// PopupMenu is the core's part of desktop.PopupMenu, which apps use. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
+// PopupMenu is the core's part of desktop.PopupMenu and base.MenuButton, which apps use: macOS, Windows, Linux and Android show it. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
 func (cx *Scope) PopupMenu(items []MenuItem, at Point, closed func()) {
 	t := cx.tree()
 	if t == nil {
 		return
 	}
 	owner := cx.current()
-	if os := cx.Env().hostUntracked(); os != OSMacOS && os != OSWindows && os != OSLinux ||
+	if os := cx.Env().hostUntracked(); os != OSMacOS && os != OSWindows && os != OSLinux && os != OSAndroid ||
 		!t.confinedMay(owner, refusedPresent, askedToPresent) {
 		if closed != nil {
 			t.within(owner, closed)
@@ -911,6 +911,72 @@ func (t *Tree) popupClosed(id uint32, user bool) {
 		}
 		t.within(owner, p.closed)
 	}
+}
+
+// viewMenu is what IOSViewProps.Menu gives a view: the entries sent and its actions' IDs in Tree.viewMenuActions.
+type viewMenu struct {
+	entries []driver.MenuEntry
+	ids     []uint32
+	dirty   bool
+}
+
+// bindViewMenu sends the items menu returns as n's own menu (ItemViewMenu) on iOS, the only platform that opens one from a view. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
+func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem) {
+	if cx.Env().hostUntracked() != OSIOS || confinement(n.owner) != nil {
+		return
+	}
+	m := &viewMenu{}
+	n.ownExtra().viewMenu = m
+	forget := func() {
+		for _, id := range m.ids {
+			delete(t.viewMenuActions, id)
+		}
+		m.ids = m.ids[:0]
+	}
+	cx.renderEffect(func() {
+		items := menu()
+		forget()
+		actions := map[uint32]menuAction{}
+		entries := t.viewMenuEntries(items, n.owner, actions)
+		if len(entries) == 0 && len(m.entries) == 0 {
+			return
+		}
+		if t.viewMenuActions == nil && len(actions) > 0 {
+			t.viewMenuActions = map[uint32]menuAction{}
+		}
+		for id, a := range actions {
+			t.viewMenuActions[id] = a
+			m.ids = append(m.ids, id)
+		}
+		m.entries = entries
+		if n.created {
+			m.dirty = true
+			t.touch(n)
+		}
+	})
+	cx.Cleanup(forget)
+}
+
+// viewMenuEntries is menuEntries for a view's menu, which shows no icons or shortcuts: leaving them out keeps the desktops' menu icons out of apps that never show a menu.
+func (t *Tree) viewMenuEntries(items []MenuItem, owner *Scope, actions map[uint32]menuAction) []driver.MenuEntry {
+	out := make([]driver.MenuEntry, 0, len(items))
+	for _, it := range items {
+		e := driver.MenuEntry{Label: it.Label, Role: it.Role, Disabled: it.Disabled,
+			Checkable: it.Checkable || it.Checked || it.Radio, Checked: it.Checked, Radio: it.Radio, Separator: it.Separator}
+		if e.Label == "" {
+			e.Label = it.Role.Label()
+		}
+		if len(it.Items) > 0 {
+			e.Items = t.viewMenuEntries(it.Items, owner, actions)
+		}
+		if it.OnSelect != nil {
+			t.menuID++
+			e.ID = t.menuID
+			actions[e.ID] = menuAction{owner, it.OnSelect}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (t *Tree) menuEntries(items []MenuItem, owner *Scope, actions map[uint32]menuAction) []driver.MenuEntry {
@@ -954,6 +1020,9 @@ func (t *Tree) chooseMenu(id uint32) {
 	a, ok := t.menuActions[id]
 	if !ok {
 		a, ok = t.popup.actions[id]
+	}
+	if !ok {
+		a, ok = t.viewMenuActions[id]
 	}
 	if ok && !a.owner.Disposed() {
 		// Choosing it is the user's input on its owner's views (mayMoveFocus).

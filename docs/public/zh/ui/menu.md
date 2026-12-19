@@ -48,6 +48,19 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
+## 系统菜单
+
+`base.MenuButton` 从它的内容打开系统自己的菜单：iOS 上是 UIKit 的菜单，Android 上是弹出菜单，macOS、Windows 和 Linux 上是右键菜单。它和 `desktop.PopupMenu` 一样接受 `core.MenuItem`，无论菜单朝哪边打开，都按给定顺序排列。Web 不显示系统菜单，在那里请用 `ui.Menu`。
+
+```go
+base.MenuButton{Label: "排序", Children: []core.Node{sortLabel}, Items: func() []core.MenuItem {
+	return []core.MenuItem{
+		{Label: "名称", Checked: sort.Get() == "name", OnSelect: func() { sort.Set("name") }},
+		{Label: "日期", Checked: sort.Get() == "date", OnSelect: func() { sort.Set("date") }},
+	}
+}}
+```
+
 ## 键盘
 
 按 Esc 或点击外部关闭菜单。方向键在菜单项间移动，右方向键打开子菜单，回车选择。

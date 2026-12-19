@@ -62,6 +62,9 @@ type Button struct {
 	// Desktop holds the props only desktops have, as a core.View's.
 	Desktop  core.DesktopViewProps
 	Children []core.Node
+
+	// iosMenu is MenuButton's menu, its view's IOS.Menu.
+	iosMenu func() []core.MenuItem
 }
 
 // Render implements core.Node.
@@ -106,6 +109,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
 		TestID:                      b.TestID, OnLayout: b.OnLayout,
+		IOS: core.IOSViewProps{Menu: b.iosMenu},
 	}, nil)
 	if b.AutoFocus && !b.NoFocus && ref != nil {
 		cx.Post(func() {

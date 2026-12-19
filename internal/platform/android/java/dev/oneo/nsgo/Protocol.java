@@ -353,9 +353,12 @@ final class Protocol {
     static final long FEAT_EDIT_COMMAND = 1L << 11;
     /** Reads EXT_ASSET_PACKS and reports Play's downloaded asset packs in ASSET_PACKS (featAssetPacks in handshake.go). */
     static final long FEAT_ASSET_PACKS = 1L << 12;
+    /** Reads ITEM_POPUP_MENU's fields, shows the popup menu and reports EVENT_MENU and EVENT_MENU_CLOSED (featPopupMenu in handshake.go). */
+    static final long FEAT_POPUP_MENU = 1L << 13;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
-            | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS;
+            | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
+            | FEAT_POPUP_MENU;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1051,6 +1054,7 @@ final class Protocol {
     static final int EVENT_SCREEN_INSETS = 78;
     static final int EVENT_OPEN_URL = 79;
     static final int EVENT_PICK = 80;
+    static final int EVENT_MENU_CLOSED = 81;
     static final int EVENT_FILES = 82;
     static final int EVENT_SPEECH = 90;
     static final int EVENT_INPUT_MODALITY = 92;

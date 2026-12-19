@@ -40,7 +40,7 @@ var unsupportedItems = map[string]string{
 		ItemWindow ItemHotKeys ItemQuitResponse ItemDockMenu ItemRecentFile
 		ItemQuickLook ItemCursorPoint ItemIdleTime ItemPointerLock ItemWatchPointer
 		ItemStartDrag ItemCancelDrag`,
-	"Apple only":         `ItemAppleCredentialState ItemSignInWithApple ItemAppClipOverlay`,
+	"Apple only":         `ItemAppleCredentialState ItemSignInWithApple ItemAppClipOverlay ItemViewMenu`,
 	"Android wire only":  `ItemSaveFilePreflight ItemSavePhoto`,
 	"mini programs only": `ItemMiniProgramSignIn`,
 	"web only":           `ItemPageHead`,

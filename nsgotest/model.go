@@ -39,6 +39,9 @@ type View struct {
 	Ellipsize  driver.EllipsizeMode
 	// Hovered says the mouse is over the view, as Hover left it.
 	Hovered bool
+	// Menu is the system's menu a tap on the view opens on iOS (core.IOSViewProps.Menu): Press opens it as PopupMenu, and ChoosePopup chooses from it.
+	Menu    []MenuItem
+	menu    []driver.MenuEntry
 	Input   InputConfig
 	Content driver.Size  // a scroll view's content
 	Offset  driver.Point // and its offset
@@ -821,6 +824,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			if a.target == nil {
 				a.editCommand(v, core.EditAction(it.Count))
 			}
+		case driver.ItemViewMenu:
+			v.menu = it.Menu()
+			v.Menu = menuItems(v.menu)
 		case driver.ItemEditMenu:
 			if it.Count == 0 {
 				if a.EditMenu != nil && a.EditMenu.Input == v {

@@ -243,6 +243,9 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: !checked})
 		return
 	}
+	if a.openViewMenu(v) {
+		return
+	}
 	a.countClick(v)
 	a.inputBy(driver.ModalityPointer)
 	a.keyMatcher.Reset()

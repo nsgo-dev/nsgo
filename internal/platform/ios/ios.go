@@ -68,6 +68,8 @@ type view struct {
 	oversizedText        bool
 	// up is the view the batches inserted v in, nil while v is out of the tree.
 	up *view
+	// menuButton is the clear button over v's content that opens its menu (ItemViewMenu), 0 when it has none.
+	menuButton objc.ID
 	// transformed is set once the layer has drawn a transform or keyframes,
 	// and stays set while a transition back to identity may still play.
 	transformed bool
@@ -2207,6 +2209,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.presenting = append(s.presenting, v)
 				s.updateOrientations()
 			}
+			if p := s.views[it.Parent]; p.menuButton != 0 {
+				// The menu button stays over the content it opens the menu from.
+				parent.Send(sel("bringSubviewToFront:"), p.menuButton)
+			}
 			if p := s.views[it.Parent]; p.bar != nil {
 				// The header stays over the screen's content.
 				parent.Send(sel("bringSubviewToFront:"), p.bar.bar)
@@ -2466,6 +2472,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if v.input != nil {
 				v.input.editCommand(driver.EditAction(it.Count))
 			}
+		case driver.ItemViewMenu:
+			if !onTV() {
+				v.setMenu(it.Menu())
+			}
 		case driver.ItemEditMenu:
 			if v.input != nil && !onTV() {
 				if it.Count == 0 {
@@ -2661,6 +2671,7 @@ func (s *surface) delete(v *view, kept bool) {
 	if v.input != nil {
 		v.input.closeEditMenu()
 	}
+	v.dropMenu()
 	if v.tsel != nil {
 		v.resignText()
 		v.tsel = nil

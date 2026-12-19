@@ -740,7 +740,7 @@ domains:
         fallback: Unsupported items are gated by Env or answer with clean unavailable errors.
 
   desktop_windows_and_menus:
-    summary: Multi-window and panel management, window state/placement/capture-exclusion commands, application/popup/dock/tray menus, tray icons, Dock visibility, launch at login, task progress, and quit negotiation.
+    summary: Multi-window and panel management, window state/placement/capture-exclusion commands, application/popup/dock/tray/view menus, tray icons, Dock visibility, launch at login, task progress, and quit negotiation.
     contract: >
       Desktop targets (macOS, Windows, Linux) manage multi-window surfaces,
       menus, trays, and quit negotiation with Env.WindowCapabilities reporting
@@ -751,6 +751,7 @@ domains:
       - ItemWindow
       - ItemMenu
       - ItemPopupMenu
+      - ItemViewMenu
       - ItemTray
       - ItemTrayMenu
       - ItemDock
@@ -766,9 +767,9 @@ domains:
         status: supported
         notes: Full multi-window, panels, application/popup/dock/tray menus, NSStatusItem tray icons, Dock visibility, the running Dock icon, SMAppService launch at login, Dock task progress, and quit negotiation.
       ios:
-        status: unsupported
-        notes: iOS manages scenes at the OS level and has no desktop window frames, menu bar, tray icons, or app-initiated quit.
-        fallback: Desktop window/menu/tray/quit items are safe no-ops and Env.WindowCapabilities is zero.
+        status: partial
+        notes: Shows a view's own menu (ItemViewMenu, base.MenuButton) as a UIMenu from a button over the view, in its items' order; iOS manages scenes at the OS level and has no desktop window frames, menu bar, popup menus at a point, tray icons, or app-initiated quit.
+        fallback: Desktop window/menu/tray/quit items are safe no-ops, PopupMenu answers closed at once, and Env.WindowCapabilities is zero.
       tvos:
         status: unsupported
         notes: tvOS is a single-surface living-room OS with no desktop windows, menus, or tray icons.
@@ -779,7 +780,7 @@ domains:
         fallback: Desktop window/menu/tray/quit items are safe no-ops and Env.WindowCapabilities is zero.
       android:
         status: partial
-        notes: Supports ItemQuit (finishing the Activity) and system overlay surfaces (with SYSTEM_ALERT_WINDOW); desktop menu bars, tray icons, Dock, and launch-at-login are absent.
+        notes: Supports ItemQuit (finishing the Activity), ItemPopupMenu (android.widget.PopupMenu, with a runtime that negotiates featPopupMenu) and system overlay surfaces (with SYSTEM_ALERT_WINDOW); desktop menu bars, tray icons, Dock, and launch-at-login are absent.
         fallback: Unsupported desktop chrome items are safe no-ops; overlay permission denial ends the overlay with EventWindowEnded.
       windows:
         status: supported

@@ -498,6 +498,9 @@ func accessibilityActivate(self objc.ID, _ objc.SEL) bool {
 	switch {
 	case v == nil:
 		return false
+	case v.menuButton != 0:
+		// UIKit taps the activation point in its place, which the menu button takes and opens its menu.
+		return false
 	case v.action(driver.ActionActivate):
 		return true
 	case !v.events.Has(driver.EventPress):

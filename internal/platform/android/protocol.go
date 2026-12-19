@@ -569,6 +569,17 @@ func withoutAlertInputs(b *driver.MountBatch) *driver.MountBatch {
 	return out
 }
 
+// writeMenuEntries writes a menu as NsgoView.readMenu reads it: the count, then each entry's ID, label, flags (disabled, checkable, checked, radio, separator) and its own entries.
+func writeMenuEntries(w *writer, entries []driver.MenuEntry) {
+	w.u32(uint32(len(entries)))
+	for _, e := range entries {
+		w.u32(e.ID)
+		w.str(e.Label)
+		w.flags(e.Disabled, e.Checkable, e.Checked, e.Radio, e.Separator)
+		writeMenuEntries(w, e.Items)
+	}
+}
+
 // writePermission writes ItemPermission as NsgoView.apply reads it: the request's count, its command (PermissionCheck, ...) and the permission's key.
 func writePermission(w *writer, count uint32, r *driver.PermissionRequest) {
 	w.u32(count)

@@ -5520,7 +5520,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_POPUP_MENU:
-                // Desktops' only; Go writes no fields.
+                popupMenu(in);
                 break;
             case Protocol.ITEM_ANNOUNCE: {
                 String text = Protocol.readString(in);
@@ -7611,6 +7611,111 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Shows an alert without waiting for it and answers with the index of
      * the action chosen, or, when dismissed, of the cancel action or -1.
      */
+    /** An entry of a menu ITEM_POPUP_MENU shows, as writeMenuEntries writes it. */
+    private static final class MenuEntry {
+        int id;
+        String label;
+        boolean disabled, checkable, checked, separator;
+        MenuEntry[] items;
+    }
+
+    private static MenuEntry[] readMenu(DataInputStream in) throws IOException {
+        MenuEntry[] out = new MenuEntry[in.readInt()];
+        for (int i = 0; i < out.length; i++) {
+            MenuEntry e = new MenuEntry();
+            e.id = in.readInt();
+            e.label = Protocol.readString(in);
+            int flags = in.readUnsignedByte();
+            e.disabled = Protocol.flag(flags, 0);
+            e.checkable = Protocol.flag(flags, 1);
+            e.checked = Protocol.flag(flags, 2);
+            e.separator = Protocol.flag(flags, 4);
+            e.items = readMenu(in);
+            out[i] = e;
+        }
+        return out;
+    }
+
+    /** The popup menu ITEM_POPUP_MENU shows, the view it drops from, and the Count it answers EVENT_MENU_CLOSED with. */
+    private android.widget.PopupMenu popup;
+    private View popupAnchor;
+
+    /** Shows ITEM_POPUP_MENU: Android's popup menu dropping from a point of the surface, in points, reporting the item chosen with EVENT_MENU and its closing with EVENT_MENU_CLOSED. The menu before it closes first. */
+    private void popupMenu(DataInputStream in) throws IOException {
+        int id = in.readInt();
+        float x = in.readFloat(), y = in.readFloat();
+        MenuEntry[] entries = readMenu(in);
+        closePopupMenu();
+        View anchor = new View(getContext());
+        anchor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        anchor.setClickable(false);
+        anchor.setFocusable(false);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT);
+        anchor.setTranslationX(x * density);
+        anchor.setTranslationY(y * density - 1);
+        addView(anchor, lp);
+        android.content.Context themed = new android.view.ContextThemeWrapper(getContext(), dark()
+                ? android.R.style.Theme_DeviceDefault : android.R.style.Theme_DeviceDefault_Light);
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(themed, anchor, Gravity.NO_GRAVITY);
+        fillMenu(menu.getMenu(), entries, false, new int[] {0});
+        if (Build.VERSION.SDK_INT >= 28) menu.getMenu().setGroupDividerEnabled(true);
+        menu.setOnMenuItemClickListener(item -> {
+            if (!item.hasSubMenu() && item.getItemId() != 0) {
+                event(Protocol.EVENT_MENU, 0, item.getItemId() & 0xffffffffL, 0, 0, "", 0, 0, 0);
+            }
+            return true;
+        });
+        menu.setOnDismissListener(m -> {
+            if (anchor.getParent() == this) removeView(anchor);
+            if (popup == m) {
+                popup = null;
+                popupAnchor = null;
+            }
+            event(Protocol.EVENT_MENU_CLOSED, 0, id & 0xffffffffL, 0, 0, "", 0, 0, 0);
+        });
+        popup = menu;
+        popupAnchor = anchor;
+        // The anchor is laid out before the menu measures where to drop from it.
+        anchor.post(() -> {
+            if (popup == menu) menu.show();
+        });
+    }
+
+    /** Closes the popup menu showing, which reports its closing, or one not shown yet, which reports none: the core counts a replaced menu closed. */
+    private void closePopupMenu() {
+        android.widget.PopupMenu menu = popup;
+        View anchor = popupAnchor;
+        popup = null;
+        popupAnchor = null;
+        if (menu != null) menu.dismiss();
+        if (anchor != null && anchor.getParent() == this) removeView(anchor);
+    }
+
+    /** Adds entries to menu: a separator starts a group with a divider, an entry with entries a submenu, which Android nests only once, so a deeper one's entries join its submenu as a group. */
+    private static void fillMenu(android.view.Menu menu, MenuEntry[] entries, boolean sub, int[] group) {
+        for (MenuEntry e : entries) {
+            if (e.separator) {
+                group[0]++;
+                continue;
+            }
+            if (e.items.length > 0) {
+                if (sub) {
+                    group[0]++;
+                    fillMenu(menu, e.items, true, group);
+                    group[0]++;
+                } else {
+                    android.view.SubMenu s = menu.addSubMenu(group[0], 0, android.view.Menu.NONE, e.label);
+                    s.getItem().setEnabled(!e.disabled);
+                    fillMenu(s, e.items, true, new int[] {0});
+                }
+                continue;
+            }
+            android.view.MenuItem item = menu.add(group[0], e.id, android.view.Menu.NONE, e.label);
+            item.setEnabled(!e.disabled && e.id != 0);
+            if (e.checkable) item.setCheckable(true).setChecked(e.checked);
+        }
+    }
+
     private void alert(DataInputStream in) throws IOException {
         int id = in.readInt();
         String title = Protocol.readString(in), message = Protocol.readString(in);

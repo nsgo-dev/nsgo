@@ -50,6 +50,19 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 
 A text field in the trigger opens these items in place of the platform's edit menu ([Input](input.md#focus-and-events)).
 
+## System menus
+
+`base.MenuButton` opens the system's own menu from its content: UIKit's menu on iOS, the popup menu on Android and the context menu on macOS, Windows and Linux. It takes `core.MenuItem`s, as `desktop.PopupMenu` does, and lists them in their order wherever the menu opens. The web shows none, so give it a `ui.Menu` there.
+
+```go
+base.MenuButton{Label: "Sort", Children: []core.Node{sortLabel}, Items: func() []core.MenuItem {
+	return []core.MenuItem{
+		{Label: "Name", Checked: sort.Get() == "name", OnSelect: func() { sort.Set("name") }},
+		{Label: "Date", Checked: sort.Get() == "date", OnSelect: func() { sort.Set("date") }},
+	}
+}}
+```
+
 ## Keyboard
 
 Escape or a press outside closes a menu. Arrow keys move through items, Right opens a submenu, and Return chooses.

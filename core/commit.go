@@ -1406,6 +1406,10 @@ func (t *Tree) emitParts(n *node) bool {
 		n.sent.events = ev
 		add(driver.MountItem{Kind: driver.ItemEvents, ID: n.id, Events: ev})
 	}
+	if m := n.viewMenu; m != nil && (m.dirty || first && len(m.entries) > 0) {
+		m.dirty = false
+		add(driver.NewViewMenuItem(n.id, m.entries))
+	}
 	switch {
 	case n.pip != nil:
 		if p := n.pip; pictureInPicturePlatform(t.root) && (first || p.config != p.sent) {

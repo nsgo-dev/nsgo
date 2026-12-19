@@ -1,0 +1,64 @@
+package base
+
+import "github.com/nsgo-dev/nsgo/core"
+
+// MenuButton is a button whose press opens the system's menu of Items
+// below it, the system drawing, placing and animating it: UIMenu on iOS,
+// from a button over the content that takes its taps
+// (core.IOSViewProps.Menu), listed top to bottom in the items' order even
+// when it opens upward; the popup menu on Android and the context menu on
+// macOS, Windows and Linux (core.Scope.PopupMenu), from the button's
+// bottom-left corner. The web and other targets show no system menu, so
+// a press there opens nothing: give them a Menu. Its look is the style and
+// children the app gives it.
+type MenuButton struct {
+	// Items are the menu's, in order: OnSelect runs once one is chosen.
+	// Read when the menu opens, and on iOS tracked, so the menu follows
+	// what they read.
+	Items func() []core.MenuItem
+	// OnClose runs once the menu closes, after the OnSelect of an item
+	// chosen, on Android and the desktops; iOS does not report it.
+	OnClose func()
+	// Disabled stops presses and is reported to assistive technology.
+	Disabled func() bool
+	Ref      *core.Ref
+	// Class is Tailwind CSS classes under Style, as core.View's.
+	Class     string
+	Style     core.Style
+	StyleFunc func() core.Style
+	Label     string
+	LabelFunc func() string
+	// Hint says what the menu is for, for assistive technology.
+	Hint     string
+	HintFunc func() string
+	TestID   string
+	Children []core.Node
+}
+
+// Render implements core.Node.
+func (m MenuButton) Render(cx *core.Scope) core.Node {
+	ref := m.Ref
+	if ref == nil {
+		ref = &core.Ref{}
+	}
+	items := func() []core.MenuItem {
+		if m.Items == nil || m.Disabled != nil && m.Disabled() {
+			return nil
+		}
+		return m.Items()
+	}
+	open := func(core.PressEvent) {
+		list := core.Untracked(cx, items)
+		box, ok := ref.Bounds()
+		if len(list) == 0 || !ok {
+			return
+		}
+		cx.PopupMenu(list, core.Point{X: box.Origin.X, Y: box.Origin.Y + box.Size.Height}, m.OnClose)
+	}
+	return Button{
+		Ref: ref, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc,
+		OnPress: open, Disabled: m.Disabled,
+		Label: m.Label, LabelFunc: m.LabelFunc, Hint: m.Hint, HintFunc: m.HintFunc, TestID: m.TestID,
+		Children: m.Children, iosMenu: items,
+	}.Render(cx)
+}

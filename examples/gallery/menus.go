@@ -359,6 +359,13 @@ func menusDemo(cx *core.Scope) core.Node {
 				OnPress:       func(e core.PressEvent) { show(e.PagePosition) },
 				OnContextMenu: func(e core.ContextMenuEvent) { show(e.PagePosition) },
 				Children:      []core.Node{ui.Text(Hint(cx, tr.MenusPressHere(), tr.MenusRightClickOrPressHere()), 13, ui.Regular, colors.Muted)}},
+			base.MenuButton{TestID: "menu-button", Label: tr.MenusShowTheNativeMenu(), Items: items,
+				StyleFunc: func() core.Style {
+					return core.Style{AlignSelf: core.AlignStart, Height: core.Pt(32), Padding: core.Symmetric(0, 12), CornerRadius: ui.RadiusInset,
+						Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(), JustifyContent: core.JustifyCenter,
+						Active: &core.Style{Background: colors.Pressed()}}
+				},
+				Children: []core.Node{ui.Text(tr.MenusShowTheNativeMenu(), 13, ui.Regular, colors.Text)}},
 			Caption{LabelFunc: chosen.Get},
 		}}
 	}

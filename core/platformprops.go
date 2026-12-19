@@ -10,6 +10,8 @@ import "strings"
 type IOSViewProps struct {
 	// BackdropMaterial is the system material iOS draws the view's backdrop blur with. macOS draws its closest material for one other than BackdropUltraThin, and blurs by the radius for that; in a transparent window or panel, that material frosts the desktop and the windows behind it, even over the app's own drawing there, within the view's corner radius, every corner rounded by the top-left one.
 	BackdropMaterial BackdropMaterial
+	// Menu is the core's part of base.MenuButton, which apps use: the items of the system's menu a tap on the view opens, a UIMenu from a button that covers the view and takes its taps, listed top to bottom in their order wherever the menu opens. Read tracked, so the menu follows what it reads; none takes the menu away. Other platforms ignore it.
+	Menu func() []MenuItem
 }
 
 // AndroidViewProps are a View's props only Android has.

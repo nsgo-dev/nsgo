@@ -57,7 +57,8 @@ func SetDockMenu(cx *core.Scope, items []MenuItem) { cx.SetDockMenu(items) }
 // corner at at, in the points of the root view, as a press's or
 // OnContextMenu's PagePosition. closed, when not nil, runs once it closes,
 // after the OnSelect of an item chosen. A menu shown before closes first.
-// Desktops show it; elsewhere closed runs at once.
+// Desktops show it, and Android its popup menu dropping from at, as
+// base.MenuButton opens it there; elsewhere closed runs at once.
 func PopupMenu(cx *core.Scope, items []MenuItem, at core.Point, closed func()) {
 	cx.PopupMenu(items, at, closed)
 }
