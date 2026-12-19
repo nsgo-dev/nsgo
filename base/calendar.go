@@ -216,6 +216,10 @@ type CalendarConfig struct {
 	// DisabledMatcher says which days take no press, following what it
 	// reads.
 	DisabledMatcher func(day time.Time) bool
+	// DefaultMonth is a day in the month shown first while there is no
+	// value, today's when zero. It is read once, as a DefaultValue: a
+	// value's month comes first, and the header turns the months after.
+	DefaultMonth time.Time
 	// YearRange is the years to pick from, the end excluded, 50 years
 	// each way from today when zero.
 	YearRange [2]int
@@ -286,8 +290,11 @@ func newCalendarGrid(cx *core.Scope, config CalendarConfig, value func() DateVal
 	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	start := core.Untracked(cx, value)
 	page := today
-	if start.IsSet() {
+	switch {
+	case start.IsSet():
 		page = start.Start
+	case !config.DefaultMonth.IsZero():
+		page = config.DefaultMonth
 	}
 	g := &calendarGrid{cx: cx, config: config, shown: core.NewSignal(cx, start), view: core.NewSignal(cx, calendarDays),
 		page: core.NewSignal(cx, monthOf(page)), yearPage: core.NewSignal(cx, 0), today: today,

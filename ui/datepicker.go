@@ -32,8 +32,11 @@ type DatePicker struct {
 	FirstDayOfWeek int
 	// DisabledMatcher says which days take no press.
 	DisabledMatcher func(day time.Time) bool
-	DateFormat      string
-	Placeholder     string
+	// DefaultMonth is a day in the month shown first while there is no
+	// value, today's when zero.
+	DefaultMonth time.Time
+	DateFormat   string
+	Placeholder  string
 	// Cleanable shows a button in the field while a date is chosen.
 	Cleanable    bool
 	Disabled     func() bool
@@ -90,7 +93,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 	root, field := pickerStyle(d.Style)
 	b := base.DatePicker{Value: value, Range: d.Range, Open: open, Disabled: d.Disabled, Presentation: present, TimePrecision: d.TimePrecision, HourCycle: d.HourCycle,
 		DefaultTime: d.DefaultTime, Presets: d.Presets, Cleanable: d.Cleanable,
-		CalendarConfig: calendarConfig(cx, d.NumberOfMonths, d.FirstDayOfWeek, d.DisabledMatcher),
+		CalendarConfig: calendarConfig(cx, d.NumberOfMonths, d.FirstDayOfWeek, d.DisabledMatcher, d.DefaultMonth),
 		CalendarStyle:  calendarStyle(d.NumberOfMonths),
 		OnOpenChange: func(v bool, r base.Reason) {
 			ownOpen.Set(v)

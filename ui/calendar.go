@@ -25,8 +25,11 @@ type Calendar struct {
 	FirstDayOfWeek int
 	// DisabledMatcher says which days take no press.
 	DisabledMatcher func(day time.Time) bool
-	OnChange        func(value base.DateValue)
-	TestID          string
+	// DefaultMonth is a day in the month shown first while there is no
+	// value, today's when zero.
+	DefaultMonth time.Time
+	OnChange     func(value base.DateValue)
+	TestID       string
 	// Style merges over the calendar's.
 	Style core.Style
 }
@@ -47,13 +50,13 @@ func calendarStyle(months int) core.Style {
 }
 
 // calendarConfig is a calendar's parts in ui's look.
-func calendarConfig(cx *core.Scope, months, firstDay int, disabled func(time.Time) bool) base.CalendarConfig {
+func calendarConfig(cx *core.Scope, months, firstDay int, disabled func(time.Time) bool, month time.Time) base.CalendarConfig {
 	colors := ColorsOf(cx)
 	cell := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: RadiusControl - 2, Disabled: Dimmed()}
 	strong := func() core.Style {
 		return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -1)}
 	}
-	return base.CalendarConfig{NumberOfMonths: months, FirstDayOfWeek: firstDay, DisabledMatcher: disabled,
+	return base.CalendarConfig{NumberOfMonths: months, FirstDayOfWeek: firstDay, DisabledMatcher: disabled, DefaultMonth: month,
 		PreviousLabel: locales.CalendarPrevious(cx), NextLabel: locales.CalendarNext(cx),
 		HeaderStyle: core.Style{Height: core.Pt(32), Margin: core.Edges{Bottom: 8}},
 		BodyStyle:   core.Style{Height: core.Pt(calendarBodyHeight), Gap: calendarGap},
@@ -115,6 +118,6 @@ func calendarItem(cx *core.Scope, e base.CalendarEntry, titled bool) core.Node {
 // Render implements core.Node.
 func (c Calendar) Render(cx *core.Scope) core.Node {
 	return base.Calendar{Value: c.Value, DefaultValue: c.DefaultValue, Range: c.Range, OnChange: c.OnChange, TestID: c.TestID,
-		CalendarConfig: calendarConfig(cx, c.NumberOfMonths, c.FirstDayOfWeek, c.DisabledMatcher),
+		CalendarConfig: calendarConfig(cx, c.NumberOfMonths, c.FirstDayOfWeek, c.DisabledMatcher, c.DefaultMonth),
 		Style:          core.Style{AlignSelf: core.AlignStart}.Merge(calendarStyle(c.NumberOfMonths)).Merge(c.Style)}
 }

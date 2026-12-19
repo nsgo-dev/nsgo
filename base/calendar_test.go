@@ -175,3 +175,27 @@ func TestCalendarStopSkipsDisabledToday(t *testing.T) {
 		t.Fatalf("stop = %v, want the first enabled day %v", got, want)
 	}
 }
+
+func TestCalendarOpensOnTheDefaultMonth(t *testing.T) {
+	today := date(2026, 1, 15)
+	for _, c := range []struct {
+		value DateValue
+		month time.Time
+		want  time.Time
+	}{
+		{DateValue{}, time.Time{}, date(2026, 1, 1)},
+		{DateValue{}, date(2026, 9, 20), date(2026, 9, 1)},
+		{DateValue{Start: date(2025, 3, 4)}, date(2026, 9, 20), date(2025, 3, 1)},
+	} {
+		var g *calendarGrid
+		var cx *core.Scope
+		nsgotest.Start(t, func(s *core.Scope) core.Node {
+			cx = s
+			g = newCalendarGrid(s, CalendarConfig{DefaultMonth: c.month}, func() DateValue { return c.value })
+			return core.View{}
+		}, nsgotest.WallTime(today))
+		if got := core.Untracked(cx, g.page.Get); got != c.want {
+			t.Errorf("value %v, DefaultMonth %v: page = %v, want %v", c.value.Start, c.month, got, c.want)
+		}
+	}
+}
