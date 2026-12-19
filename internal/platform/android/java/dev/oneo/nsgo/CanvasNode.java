@@ -21,6 +21,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
+import android.icu.lang.UCharacter;
+import android.icu.lang.UProperty;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.MotionEvent;
@@ -107,6 +109,12 @@ class CanvasNode extends View {
 
     private byte[] ops;
     private int[] offsets = new int[0];
+    /**
+     * Whether the drawing has geometric-precision text, drawn as outlines,
+     * which the backing bitmap rasterizes on the CPU: the GPU's path
+     * renderer moves small outlines by up to a pixel as they move by a quarter.
+     */
+    private boolean geometricText;
     private boolean[] colors = new boolean[0];
     private CanvasPart[] parts = new CanvasPart[0];
     Presser presser;
@@ -148,17 +156,22 @@ class CanvasNode extends View {
 
     private boolean usesBacking(int w, int h, float eff) {
         if (eff != 1f) return true;
-        return offsets.length > 0
+        return retains()
                 && w <= RasterScale.MAX_SIDE
                 && h <= RasterScale.MAX_SIDE
                 && (long) w * h <= RasterScale.MAX_PIXELS;
+    }
+
+    /** Reports whether the drawing keeps a backing bitmap even at the view's own pixels. */
+    private boolean retains() {
+        return offsets.length > 0 || geometricText;
     }
 
     void setRasterScale(float scale) {
         float next = scale > 1f ? scale : 1f;
         if (next == rasterScale) return;
         rasterScale = next;
-        if (rasterScale <= 1f && resolution >= 1f && offsets.length == 0) releaseBacking();
+        if (rasterScale <= 1f && resolution >= 1f && !retains()) releaseBacking();
         invalidate();
     }
 
@@ -169,7 +182,7 @@ class CanvasNode extends View {
         resolution = next;
         this.smooth = smooth;
         backingPaint.setFilterBitmap(smooth || next >= 1f);
-        if (rasterScale <= 1f && resolution >= 1f && offsets.length == 0) releaseBacking();
+        if (rasterScale <= 1f && resolution >= 1f && !retains()) releaseBacking();
         invalidate();
     }
 
@@ -247,12 +260,13 @@ class CanvasNode extends View {
         pixels = next;
     }
 
-    void setOps(byte[] ops, int[] offsets, boolean[] colors, CanvasPart[] parts) {
+    void setOps(byte[] ops, int[] offsets, boolean[] colors, CanvasPart[] parts, boolean geometricText) {
         this.ops = ops;
         this.offsets = offsets;
+        this.geometricText = geometricText;
         this.colors = colors;
         drawnOps = null;
-        if (ops == null || ops.length == 0 || (rasterScale <= 1f && resolution >= 1f && offsets.length == 0)) {
+        if (ops == null || ops.length == 0 || (rasterScale <= 1f && resolution >= 1f && !retains())) {
             releaseBacking();
         }
         CanvasPart[] prev = this.parts;
@@ -1315,9 +1329,37 @@ class CanvasNode extends View {
             if (Build.VERSION.SDK_INT >= 26) paint.setFontVariationSettings(variations);
             canvas.save();
             canvas.concat(state.ctm);
-            if (geometric) shearText(text, x);
-            draw(() -> canvas.drawText(text, x, y, paint), true);
+            if (geometric && !colorGlyphs(text)) {
+                // Skia places glyphs at quarter pixels across, while their
+                // unhinted outlines, filled or stroked, go where they are
+                // on the backing bitmap (geometricText).
+                paint.setHinting(Paint.HINTING_OFF);
+                Path outline = new Path();
+                paint.getTextPath(text, 0, text.length(), x, y, outline);
+                draw(() -> canvas.drawPath(outline, paint), true);
+            } else {
+                if (geometric) shearText(text, x);
+                draw(() -> canvas.drawText(text, x, y, paint), true);
+            }
             canvas.restore();
+        }
+
+        /**
+         * Reports whether text may draw color glyphs, such as emoji, which
+         * have no outlines to fill, so its geometric-precision run still
+         * draws as glyphs.
+         */
+        private static boolean colorGlyphs(String text) {
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                // ASCII's digits, # and * draw as emoji only when U+FE0F, which this finds, follows.
+                if (cp > 0x7F && (UCharacter.hasBinaryProperty(cp, UProperty.EMOJI)
+                        || UCharacter.hasBinaryProperty(cp, UProperty.EMOJI_COMPONENT))) {
+                    return true;
+                }
+                i += Character.charCount(cp);
+            }
+            return false;
         }
 
         /**

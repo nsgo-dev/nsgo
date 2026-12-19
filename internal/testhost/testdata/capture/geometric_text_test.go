@@ -105,10 +105,10 @@ func checkGeometricText(img image.Image, origin core.Point, scale float32, cols,
 	return failed
 }
 
-// TestCanvasGeometricTextKeepsPaints fills and strokes geometric-precision text with a gradient red above the middle of its capitals and blue below, and fills an emoji, and checks on the screen that the gradient stays where it was set and the emoji keeps its colors, which outlines of each glyph run drawn in a space of its own lose. It runs on Windows, whose geometric-precision text fills as outlines.
+// TestCanvasGeometricTextKeepsPaints fills and strokes geometric-precision text with a gradient red above the middle of its capitals and blue below, and fills an emoji, and checks on the screen that the gradient stays where it was set and the emoji keeps its colors, which outlines of each glyph run drawn in a space of its own lose. It runs on Windows and Android, whose geometric-precision text fills as outlines.
 func TestCanvasGeometricTextKeepsPaints(t *testing.T) {
-	if nsgotest.Target() != "windows" {
-		t.Skip("run with nsgo test -target windows")
+	if target := nsgotest.Target(); target != "windows" && target != "android" {
+		t.Skip("run with nsgo test -target windows or android")
 	}
 	const (
 		w, h  = 240, 100

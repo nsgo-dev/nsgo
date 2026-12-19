@@ -5188,13 +5188,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                             expanded, checked, live, actions);
                 }
                 float resolution = in.readFloat();
-                boolean nearest = in.readUnsignedByte() != 0;
+                int rasterFlags = in.readUnsignedByte();
+                boolean nearest = Protocol.flag(rasterFlags, 0);
                 String[] keys = new String[in.readInt()];
                 for (int i = 0; i < keys.length; i++) keys[i] = Protocol.readString(in);
                 n.canvas.handlesActions = n.has(Protocol.EVENT_ACCESSIBILITY_ACTION);
                 n.canvas.setPixels(keys, frames);
                 n.canvas.setResolution(resolution, !nearest);
-                n.canvas.setOps(ops, offsets, colors, parts);
+                n.canvas.setOps(ops, offsets, colors, parts, Protocol.flag(rasterFlags, 1));
                 animator.bindCanvas(n.id, nodes);
                 applyAnimated();
                 break;

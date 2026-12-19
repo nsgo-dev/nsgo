@@ -1313,7 +1313,7 @@ func TestWriteAlertEmptyActionsSuppliesLocalizedDismissal(t *testing.T) {
 	}
 }
 
-// TestWriteDrawingMarksGeometricText checks that a canvas text op tells CanvasNode its glyphs are geometric-precision (bit 8 of its font flags), which it shears off the axes so Skia keeps them off the pixel grid.
+// TestWriteDrawingMarksGeometricText checks that a canvas text op tells CanvasNode its glyphs are geometric-precision (bit 8 of its font flags), which it draws as outlines, and that the drawing asks for the CPU rasterizer (bit 2 of its trailing flags), as the GPU's path renderer moves small outlines unevenly.
 func TestWriteDrawingMarksGeometricText(t *testing.T) {
 	for _, r := range []driver.TextRendering{driver.TextRenderingAuto, driver.TextRenderingGeometricPrecision} {
 		var w writer
@@ -1332,6 +1332,10 @@ func TestWriteDrawingMarksGeometricText(t *testing.T) {
 		flags := rd.byte()
 		if got, want := flags&8 != 0, r == driver.TextRenderingGeometricPrecision; got != want {
 			t.Errorf("text rendering %v: geometric flag = %v, want %v", r, got, want)
+		}
+		trailer := w.buf[len(w.buf)-1]
+		if got, want := trailer&2 != 0, r == driver.TextRenderingGeometricPrecision; got != want {
+			t.Errorf("text rendering %v: drawing's CPU raster flag = %v, want %v", r, got, want)
 		}
 	}
 }

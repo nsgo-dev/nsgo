@@ -29,6 +29,8 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 		}
 	}
 	var i int
+	// geometric is whether a text op places its glyphs with geometric precision.
+	var geometric bool
 	// arg writes an argument, noting where it is when a node drives it.
 	arg := func(a driver.DrawArg, v float32) {
 		if n, ok := bound[[2]int{i, int(a)}]; ok {
@@ -142,7 +144,9 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 			variations := driver.FontAndroidVariationSettings(op.Font)
 			hasAxes := variations != ""
 			hasFeatures := len(op.Font.Features) > 0
-			w.flags(op.Font.Italic, hasAxes, hasFeatures, op.TextRendering == driver.TextRenderingGeometricPrecision)
+			precise := op.TextRendering == driver.TextRenderingGeometricPrecision
+			geometric = geometric || precise
+			w.flags(op.Font.Italic, hasAxes, hasFeatures, precise)
 			w.byte(byte(op.Font.Variant))
 			if hasAxes {
 				w.str(variations)
@@ -221,9 +225,11 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 		w.byte(byte(n.Live))
 		w.byte(byte(n.EffectiveActions()))
 	}
-	// The resolution scale and whether its pixels stretch to the nearest.
+	// The resolution scale, whether its pixels stretch to the nearest, and
+	// whether it has geometric-precision text, which CanvasNode rasterizes
+	// on the CPU, as the GPU's path renderer moves small outlines unevenly.
 	w.float(float32(d.ResolutionScale()))
-	w.flags(!d.Smooth())
+	w.flags(!d.Smooth(), geometric)
 }
 
 // writeAtlas supplies one image key followed by the sprite records.
