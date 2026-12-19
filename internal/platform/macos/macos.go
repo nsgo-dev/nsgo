@@ -2827,6 +2827,24 @@ func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.I
 	alert.Send(sel("setAccessoryView:"), field)
 	field.Send(selRelease)
 	alert.Send(sel("window")).Send(sel("setInitialFirstResponder:"), field)
+	// Return chooses the last default action, as on the other platforms.
+	buttons := alert.Send(sel("buttons"))
+	enter := -1
+	for b, i := range order {
+		if a.Actions[i].Role == driver.AlertDefault {
+			enter = b
+		}
+	}
+	if enter >= 0 {
+		for b := range order {
+			button := buttons.Send(sel("objectAtIndex:"), uint(b))
+			if b == enter {
+				button.Send(sel("setKeyEquivalent:"), apple.NSString("\r"))
+			} else if apple.GoString(button.Send(sel("keyEquivalent"))) == "\r" {
+				button.Send(sel("setKeyEquivalent:"), apple.NSString(""))
+			}
+		}
+	}
 	// AppKit selects a field's text as it takes the focus: without
 	// SelectAll the caret goes to the end once the alert shows, on the
 	// main queue, which runs inside the modal loop too.
@@ -2843,7 +2861,6 @@ func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.I
 	if !in.Required {
 		return field, placeCaret, stop
 	}
-	buttons := alert.Send(sel("buttons"))
 	enable := func() {
 		on := objc.Send[uint](field.Send(sel("stringValue")), sel("length")) > 0
 		for b, i := range order {
