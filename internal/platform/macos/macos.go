@@ -176,6 +176,9 @@ type view struct {
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	transformTr *driver.StyleTransition
+	// effectTr steps a filter or clip path transition on the frame
+	// clock, which Core Animation has no transition for.
+	effectTr *driver.StyleTransition
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
@@ -3463,11 +3466,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 				// A rounded text's layer takes its exact frame (sizeContent).
 				v.sizeContent()
 			}
-			if apple.UsesFilters(it.ViewStyle) {
+			// A blur going to none still draws through its transition.
+			if apple.UsesFilters(it.ViewStyle) || apple.UsesFilters(prev) {
 				v.native.Send(sel("setLayerUsesCoreImageFilters:"), true)
 			}
 			v.setBackdrop(it.ViewStyle)
 			v.updateTransformTransition(*prev)
+			v.updateEffectTransition(*prev)
 			v.restyleWith(true)
 			if it.ViewStyle.Hidden != prev.Hidden {
 				v.setNativeHidden(it.ViewStyle.Hidden)

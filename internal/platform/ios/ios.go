@@ -171,6 +171,9 @@ type view struct {
 	animated    driver.AnimatedValues
 	bound       uint16
 	transformTr *driver.StyleTransition
+	// effectTr steps a filter or clip path transition on the frame
+	// clock, which Core Animation has no transition for.
+	effectTr *driver.StyleTransition
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
@@ -2257,6 +2260,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.style = it.ViewStyle
 			v.setBackdrop(it.ViewStyle)
 			v.updateTransformTransition(*prev)
+			v.updateEffectTransition(*prev)
 			v.restyleWith(true)
 			if v.layout != nil {
 				// A rounded text's layer takes its exact frame (sizeContent).
