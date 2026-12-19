@@ -184,7 +184,9 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 		defer pb.Send(sel("releaseGlobally"))
 
 		var w pasteboardWrite
-		w.setClipboard(pb, "s3cret", true)
+		if err := w.setClipboard(pb, "s3cret", true); err != nil {
+			t.Errorf("the sensitive write failed: %v", err)
+		}
 		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "s3cret" {
 			t.Errorf("text = %q", got)
 		}
@@ -205,7 +207,9 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 			t.Errorf("the expiry cleared a later copy: %q", got)
 		}
 
-		w.setClipboard(pb, "plain", false)
+		if err := w.setClipboard(pb, "plain", false); err != nil {
+			t.Errorf("the plain write failed: %v", err)
+		}
 		if availableType(pb, []string{pasteboardConcealed}) != "" {
 			t.Error("a plain write is marked concealed")
 		}

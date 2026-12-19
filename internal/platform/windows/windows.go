@@ -1857,7 +1857,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.blockNative = it.ID != 0
 			continue
 		case driver.ItemSetClipboard:
-			w.writeClipboardText(it.Value, it.On)
+			err := w.writeClipboardText(it.Value, it.On)
+			if it.Count != 0 {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
+			}
 			continue
 		case driver.ItemClearClipboard:
 			w.clearClipboard(it.Value)

@@ -60,6 +60,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.Pin = func(env driver.Environment) driver.Environment {
 		env = pin.Apply(env)
 		env.ClipboardItems = true
+		env.ClipboardWriteResult = true
 		return env
 	}
 	o.Storage = t.Storage

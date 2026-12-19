@@ -1775,7 +1775,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSetClipboard:
-			s.setClipboard(it.Value)
+			s.answerSetClipboard(it)
 			continue
 		case driver.ItemClearTextSelection:
 			s.clearSelection()

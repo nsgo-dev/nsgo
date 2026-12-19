@@ -42,6 +42,7 @@ type Env struct {
 	hapticPatterns                                 *Signal[bool]
 	clipboardItems                                 *Signal[bool]
 	clipboardFiles                                 *Signal[bool]
+	clipboardWriteResult                           *Signal[bool]
 	nowPlaying                                     *Signal[bool]
 	camera                                         *Signal[bool]
 	scanCode                                       *Signal[bool]
@@ -189,6 +190,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		speech:                    f(),
 		clipboardItems:            f(),
 		clipboardFiles:            f(),
+		clipboardWriteResult:      f(),
 		audio:                     f(),
 		audioSchedule:             f(),
 		hapticPatterns:            f(),
@@ -383,6 +385,7 @@ func (e *Env) set(v Environment) {
 	e.switchControl.Set(v.SwitchControl)
 	e.clipboardItems.Set(v.ClipboardItems)
 	e.clipboardFiles.Set(v.ClipboardFiles)
+	e.clipboardWriteResult.Set(v.ClipboardWriteResult)
 	e.gamepads.Set(v.Gamepads)
 	e.canSendInput.Set(v.CanSendInput)
 	e.webInputFeatures.Set(v.WebInputFeatures)

@@ -284,3 +284,16 @@ func TestClipboardNonPositiveExpireDoesNotClear(t *testing.T) {
 		}
 	}
 }
+
+func TestClipboardWriteIsReportedWritten(t *testing.T) {
+	var heard []core.ClipboardWrite
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Role: core.RoleButton, Label: "copy", TestID: "copy", OnPress: func(core.PressEvent) {
+			cx.SetClipboard("copied", core.ClipboardOptions{Done: func(w core.ClipboardWrite) { heard = append(heard, w) }})
+		}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+	})
+	app.Press("id:copy")
+	if app.Clipboard != "copied" || !reflect.DeepEqual(heard, []core.ClipboardWrite{core.ClipboardWritten}) {
+		t.Fatalf("clipboard %q, heard %v, want the text written", app.Clipboard, heard)
+	}
+}

@@ -433,9 +433,11 @@ func (s *surface) environment() driver.Environment {
 		KeyCodeNames:        s.keyCodeNames,
 		ScreenColor:         js.Global().Get("EyeDropper").Truthy(),
 		Speech:              speechAvailable(),
-		Speak:               speakAvailable(),
-		Gamepads:            nav.Get("getGamepads").Type() == js.TypeFunction,
-		Audio:               webAudioAvailable(),
+		// The async Clipboard API's promise and the copy command's result say whether a write happened.
+		ClipboardWriteResult: true,
+		Speak:                speakAvailable(),
+		Gamepads:             nav.Get("getGamepads").Type() == js.TypeFunction,
+		Audio:                webAudioAvailable(),
 		// AudioBufferSourceNode.start(when) schedules on the output context's clock.
 		AudioSchedule:         webAudioAvailable(),
 		CanLockPointer:        webCanLockPointer(s.doc),

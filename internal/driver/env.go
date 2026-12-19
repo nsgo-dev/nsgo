@@ -103,6 +103,8 @@ type Environment struct {
 	ClipboardItems bool
 	// ClipboardFiles says ItemSetClipboardFiles puts files on the clipboard here.
 	ClipboardFiles bool
+	// ClipboardWriteResult says an ItemSetClipboard with a nonzero Count is answered by an EventClipboard carrying a ClipboardResult, whose Err says whether the system took the text.
+	ClipboardWriteResult bool
 	// NowPlaying reports ItemNowPlaying support on this platform.
 	NowPlaying bool
 	// Camera says ItemTakePhoto shows a camera here.
@@ -554,6 +556,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.HapticPatterns == other.HapticPatterns &&
 		e.ClipboardItems == other.ClipboardItems &&
 		e.ClipboardFiles == other.ClipboardFiles &&
+		e.ClipboardWriteResult == other.ClipboardWriteResult &&
 		e.NowPlaying == other.NowPlaying &&
 		e.Camera == other.Camera &&
 		e.ScanCode == other.ScanCode &&

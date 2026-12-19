@@ -4,6 +4,7 @@ package windows
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 	"syscall"
@@ -102,19 +103,20 @@ func sensitiveClipboardItem(text string) driver.ClipboardItem {
 	}}
 }
 
-// writeClipboardText answers an ItemSetClipboard, sensitive or not. Only a write that happened is recorded: one that failed, as when another app holds the clipboard open, forgets the last, so an expiry never empties what the clipboard holds instead.
-func (w *window) writeClipboardText(text string, sensitive bool) {
+// writeClipboardText answers an ItemSetClipboard, sensitive or not, and fails when the text did not reach the clipboard. Only a write that happened is recorded: one that failed, as when another app holds the clipboard open, forgets the last, so an expiry never empties what the clipboard holds instead.
+func (w *window) writeClipboardText(text string, sensitive bool) error {
 	clipboardWrite.text = ""
 	if !sensitive {
 		if !w.setClipboard(text) {
-			return
+			return errors.New("the clipboard refused the text")
 		}
 	} else if err := w.writeClipboardItems([]driver.ClipboardItem{sensitiveClipboardItem(text)}); err != nil {
 		// A secret is never written without its formats, which would put it in the history.
 		logging.Errorf("nsgo: sensitive clipboard text: %v", err)
-		return
+		return err
 	}
 	clipboardWrite.text, clipboardWrite.count = text, clipboardChangeCount()
+	return nil
 }
 
 // clearClipboard answers an ItemClearClipboard: it empties the clipboard if nothing changed it since writeClipboardText put text there.

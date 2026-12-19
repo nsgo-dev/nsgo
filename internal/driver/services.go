@@ -1036,6 +1036,9 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 		c.Sensitive = it.On
 		c.ChangeCount++
 		c.Written = c.ChangeCount
+		if it.Count != 0 {
+			return Event{Kind: EventClipboard, Count: it.Count, Data: ClipboardResult{}}, true, true
+		}
 	case ItemClearClipboard:
 		// What was copied since, the same text included, stays.
 		if it.Value != "" && c.Text == it.Value && c.Written != 0 && c.Written == c.ChangeCount {

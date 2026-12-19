@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -102,6 +103,50 @@ func TestClipboardReads(t *testing.T) {
 	read(&driver.ClipboardImage{Err: "no decoder"})
 	if ok || err == nil || !strings.Contains(err.Error(), "no decoder") {
 		t.Fatalf("an unreadable image = %v %v", ok, err)
+	}
+}
+
+func TestSetClipboardReportsItsWrite(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	var heard []ClipboardWrite
+	done := ClipboardOptions{Done: func(w ClipboardWrite) { heard = append(heard, w) }}
+
+	// A platform that does not say is heard at once, and the write goes as a command.
+	cx.SetClipboard("a", done)
+	if it := command(h.commit(), driver.ItemSetClipboard); it == nil || it.Value != "a" || it.Count != 0 {
+		t.Fatalf("write without results = %+v", it)
+	}
+	if !slices.Equal(heard, []ClipboardWrite{ClipboardRequested}) {
+		t.Fatalf("heard %v, want requested", heard)
+	}
+
+	// One that says answers each write in its own event, once.
+	h.tree.SetEnvironment(Environment{ClipboardWriteResult: true})
+	heard = nil
+	cx.SetClipboard("b", done)
+	first := command(h.commit(), driver.ItemSetClipboard)
+	cx.SetClipboard("c", done)
+	second := command(h.commit(), driver.ItemSetClipboard)
+	if first == nil || second == nil || first.Count == 0 || second.Count == first.Count || len(heard) != 0 {
+		t.Fatalf("writes = %+v %+v, heard %v", first, second, heard)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: second.Count, Data: driver.ClipboardResult{Err: errors.New("refused")}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: first.Count, Data: driver.ClipboardResult{}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: first.Count, Data: driver.ClipboardResult{}})
+	if !slices.Equal(heard, []ClipboardWrite{ClipboardFailed, ClipboardWritten}) {
+		t.Fatalf("heard %v, want failed then written", heard)
+	}
+
+	// Without Done the write asks for nothing.
+	cx.SetClipboard("d")
+	if it := command(h.commit(), driver.ItemSetClipboard); it == nil || it.Count != 0 {
+		t.Fatalf("write without Done = %+v", it)
+	}
+
+	if got := fmt.Sprint(ClipboardRequested, ClipboardWritten, ClipboardFailed); got != "requested written failed" {
+		t.Fatalf("names = %q", got)
 	}
 }
 

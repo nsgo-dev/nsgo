@@ -3,6 +3,7 @@
 package web
 
 import (
+	"errors"
 	"syscall/js"
 	"time"
 
@@ -29,12 +30,34 @@ func then(promise js.Value, done, fail func(js.Value)) {
 	promise.Call("then", ok, bad)
 }
 
-func (s *surface) setClipboard(text string) {
-	if c := js.Global().Get("navigator").Get("clipboard"); c.Truthy() {
-		then(c.Call("writeText", text), func(js.Value) {}, func(js.Value) { s.copyByCommand(text) })
+// setClipboard puts text on the clipboard through the async Clipboard API, falling back to the copy command where the page may not use it, and calls done, when set, with whether one of them took the text.
+func (s *surface) setClipboard(text string, done func(error)) {
+	if done == nil {
+		done = func(error) {}
+	}
+	byCommand := func() {
+		if !s.copyByCommand(text) {
+			done(errors.New("the browser refused the copy"))
+			return
+		}
+		done(nil)
+	}
+	if c := js.Global().Get("navigator").Get("clipboard"); c.Truthy() && c.Get("writeText").Truthy() {
+		then(c.Call("writeText", text), func(js.Value) { done(nil) }, func(js.Value) { byCommand() })
 		return
 	}
-	s.copyByCommand(text)
+	byCommand()
+}
+
+// answerSetClipboard answers an ItemSetClipboard, reporting its outcome when the item asks.
+func (s *surface) answerSetClipboard(it *driver.MountItem) {
+	var done func(error)
+	if count := it.Count; count != 0 {
+		done = func(err error) {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: count, Data: driver.ClipboardResult{Err: err}})
+		}
+	}
+	s.setClipboard(it.Value, done)
 }
 
 // clearClipboard answers an ItemClearClipboard as far as a page can: browsers have no expiry and let a page read the clipboard only with the user's leave, so it reads only where the clipboard-read permission is already granted, never asking for it, and empties the clipboard if it still holds text. Elsewhere, Safari's and Firefox's among them, the text stays.
@@ -58,19 +81,21 @@ func (s *surface) clearClipboard(text string) {
 }
 
 // copyByCommand copies text through a selected text area, for pages
-// without the Clipboard API, such as ones served over plain http.
-func (s *surface) copyByCommand(text string) {
+// without the Clipboard API, such as ones served over plain http, and
+// reports whether the browser ran the copy.
+func (s *surface) copyByCommand(text string) bool {
 	focus := s.doc.Get("activeElement")
 	area := s.doc.Call("createElement", "textarea")
 	area.Set("value", text)
 	setStyle(area, map[string]string{"position": "fixed", "left": "-10000px", "top": "0", "opacity": "0"})
 	s.doc.Get("body").Call("appendChild", area)
 	area.Call("select")
-	s.doc.Call("execCommand", "copy")
+	copied := s.doc.Call("execCommand", "copy").Truthy()
 	area.Call("remove")
 	if focus.Truthy() {
 		focus.Call("focus", map[string]any{"preventScroll": true})
 	}
+	return copied
 }
 
 // readClipboard answers an ItemReadClipboard. The page reads the text,

@@ -101,9 +101,10 @@ func writeClipboardItems(pb objc.ID, items []driver.ClipboardItem) error {
 	return nil
 }
 
-func setClipboardText(pb objc.ID, text string) {
+// setClipboardText replaces the pasteboard's contents with text and reports whether the pasteboard took it.
+func setClipboardText(pb objc.ID, text string) bool {
 	pb.Send(sel("clearContents"))
-	pb.Send(sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+	return objc.Send[bool](pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 }
 
 // The types nspasteboard.org defines for what clipboard managers should hide (concealed) and not record (transient), which 1Password and most managers follow.
@@ -124,18 +125,23 @@ type pasteboardWrite struct {
 // generalWrite is the general pasteboard's, on the main thread, shared by every window as the pasteboard is.
 var generalWrite pasteboardWrite
 
-// setClipboard answers an ItemSetClipboard: the text, and for a sensitive one the concealed and transient markers, kept on this Mac.
-func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) {
+// setClipboard answers an ItemSetClipboard: the text, and for a sensitive one the concealed and transient markers, kept on this Mac. It fails when the pasteboard refuses the text.
+func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) error {
+	var ok bool
 	if !sensitive {
-		setClipboardText(pb, text)
+		ok = setClipboardText(pb, text)
 	} else {
 		pb.Send(sel("prepareForNewContentsWithOptions:"), uint(nsPasteboardContentsCurrentHostOnly))
-		pb.Send(sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+		ok = objc.Send[bool](pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 		empty := objc.ID(apple.Class("NSData")).Send(sel("data"))
 		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardConcealed))
 		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardTransient))
 	}
 	*w = pasteboardWrite{text: text, count: pasteboardChangeCount(pb)}
+	if !ok {
+		return errors.New("the pasteboard refused the text")
+	}
+	return nil
 }
 
 // clearClipboard answers an ItemClearClipboard: it empties the pasteboard if nothing changed it since setClipboard put text there.
