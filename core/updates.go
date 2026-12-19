@@ -232,12 +232,7 @@ func InstallUpdate(cx *Scope, path string, done func(error)) {
 	})
 }
 
-// updateDownloadStallTimeout cancels DownloadUpdateInBackground's download
-// when no bytes arrive for this duration. A slow download that keeps making
-// progress is never cancelled. It backs up the platform's downloader, which
-// reconnects a stalled source and retries transient failures itself
-// (updatedownload.SourceStall, Retries) for less than this. Tests may
-// override it.
+// updateDownloadStallTimeout cancels DownloadUpdateInBackground's download when no bytes arrive for this duration. A slow download that keeps making progress is never cancelled. It backs up the platform's downloader, which reconnects a stalled source and retries transient failures itself (updatedownload.SourceStall, Retries) until updatedownload.Quiet passes without a byte, for a patch and then the whole package less than this together. Tests may override it.
 var (
 	updateDownloadStallMu      sync.RWMutex
 	updateDownloadStallTimeout = 10 * time.Minute

@@ -601,3 +601,20 @@ func TestPatchBaseIsTheAppImageTheUpdateReplaces(t *testing.T) {
 		t.Errorf("dpkg's copy has base %q", got)
 	}
 }
+
+// The downloader's hooks are set once, as the updates are configured, rather than by each check while a download in the background may read them.
+func TestConfigureUpdatesSetsTheDownloaderHooks(t *testing.T) {
+	wasVerify, wasBase, wasDownload := updatedownload.VerifyPackage, updatedownload.PatchBase, driver.UpdateDownload
+	t.Cleanup(func() {
+		updatedownload.VerifyPackage, updatedownload.PatchBase, driver.UpdateDownload = wasVerify, wasBase, wasDownload
+	})
+	updatedownload.VerifyPackage, updatedownload.PatchBase, driver.UpdateDownload = nil, nil, nil
+	configureUpdates(updates.Config{ManifestKey: "key", PageOnly: true})
+	if updatedownload.PatchBase != nil || driver.UpdateDownload != nil {
+		t.Fatal("a copy that only shows the release's page set the downloader")
+	}
+	configureUpdates(updates.Config{ManifestKey: "key"})
+	if updatedownload.VerifyPackage == nil || updatedownload.PatchBase == nil || driver.UpdateDownload == nil {
+		t.Fatal("configureUpdates left the downloader unset")
+	}
+}

@@ -115,20 +115,21 @@ func verifyLinuxDownloadedPackage(f *os.File, update driver.Update) error {
 	return updates.VerifyLinuxPackage(f, kind, expect)
 }
 
-// configureUpdates readies the HTTP client the release manifest and packages are read with, unless the app hands the updater its own (updater/updatehttp), once ResolveUpdates has found out how the copy updates.
+// configureUpdates readies the HTTP client the release manifest and packages are read with, unless the app hands the updater its own (updater/updatehttp), and the package downloader, once ResolveUpdates has found out how the copy updates.
 func configureUpdates(c updates.Config) updates.Config {
 	enableHTTP()
+	// Set once, before any check, as a download running in the background reads them.
+	if c.ManifestKey != "" && !c.PageOnly {
+		updatedownload.VerifyPackage = verifyLinuxDownloadedPackage
+		updatedownload.PatchBase = linuxPatchBase
+		updatedownload.Enable()
+	}
 	return c
 }
 
 // checkForUpdates reads the release manifest off the main thread and selects the package the update policy chose for this installation, or falls back to the release's page, as it does for a package pkexec could not get administrator rights to install (elevationReady).
 func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	c := updateConfig
-	if c.ManifestKey != "" && !c.PageOnly {
-		updatedownload.VerifyPackage = verifyLinuxDownloadedPackage
-		updatedownload.PatchBase = linuxPatchBase
-		updatedownload.Enable()
-	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {
 		c := elevatedConfig(c)
 		return updatefeed.Find(ctx, c, r, updatefeed.Linux(c))

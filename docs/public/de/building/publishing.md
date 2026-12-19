@@ -97,7 +97,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Lege die Pakete in den Ordner des Manifests: Es nennt sie über relative Pfade, sodass ein Spiegel des Ordners alles bereitstellt.
 - Der Dateiname bestimmt die Art jedes Pakets; wo er das nicht tut, nenne sie hinter dem Ziel: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` oder `apk`.
 - Ein Manifest, das schon unter `-o` liegt, ist die Grundlage: Ein angegebenes Ziel ersetzt dessen Pakete, und ein weiteres Manifest als Argument fügt seine Ziele hinzu, wie es Rechner brauchen, die verschiedene Ziele gebaut haben.
-- `-patch-from previous/nsgo-update.yaml` nennt das Manifest einer früheren Version neben deren Paketen: Für jedes AppImage, jede portable ausführbare Datei und jedes APK schreibt es einen Patch vom Paket jener Version neben das neue (`PAKET.from-VERSION.patch`) und listet ihn auf. Laden Sie die Patches mit den Paketen hoch: Eine aus jenem Paket installierte Kopie lädt nur den Patch, jede andere das ganze Paket.
+- `-patch-from previous/nsgo-update.yaml` nennt das Manifest einer früheren Version neben deren Paketen: Für jedes AppImage, jede portable ausführbare Datei und jedes APK schreibt es einen Patch vom Paket jener Version neben das neue (`PAKET.from-VERSION.patch`) und listet ihn auf. Lade die Patches mit den Paketen hoch: Eine aus jenem Paket installierte Kopie lädt nur den Patch, jede andere das ganze Paket.
 - `NSGO_UPDATES_KEY` kann mehrere geheime Schlüssel durch Leerzeichen getrennt enthalten, und jeder signiert. Läuft der Befehl erneut mit einem anderen Schlüssel, kommt dessen Signatur hinzu, um Schlüssel zu wechseln oder auf einen hybriden umzusteigen.
 
 ### Feeds mehrerer Release-Kanäle

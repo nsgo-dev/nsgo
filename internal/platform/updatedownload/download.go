@@ -115,11 +115,14 @@ func (m partMeta) compatibleWith(h imageload.Header) bool {
 	return true
 }
 
-// SourceStall is how long a source may take to send StallBytes before Download leaves it for the next one, or, the last one, reconnects to the first again, so that one sending a byte now and then is left as one sending nothing is.
+// SourceStall is how long a source may take to send StallBytes before Download leaves it for the next one, or, the last one, reconnects to the first again, so that one sending a byte now and then is left as one sending nothing is. The last source, once it has answered a Range request with the whole file, which a reconnection would start again, needs to send only a byte in each.
 var SourceStall = 30 * time.Second
 
 // StallBytes is how many bytes a source must send in each SourceStall.
 const StallBytes = 64 << 10
+
+// Quiet is how long Download goes on trying the package's sources, or a patch's, once no byte has arrived: a patch's and then the package's take less than core's own stall timeout, 10 minutes, together.
+var Quiet = 4 * time.Minute
 
 var (
 	// Retries is how many more rounds over the sources Download makes after one that failed transiently, as a reset connection, a stall or an answer of 408, 425, 429 or 5xx does; a round that adds to the partial download starts the count again.
@@ -158,23 +161,7 @@ func transient(err error) bool {
 	return true
 }
 
-// Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP
-// redirects) to a partial file in dir from each of its sources in turn
-// (update.Sources, else update.Download), until one serves it. A source that
-// fails, answers with an error or stalls for SourceStall leaves what it sent
-// for the next to resume with HTTP Range, and a source resumes its own bytes
-// with If-Range too; the final SHA-256 decides, so a mismatch discards the
-// file and starts again from the same source. A round over the sources that
-// failed transiently is retried Retries times, waiting RetryWait and twice as
-// long each time, resuming what the partial file holds. When the installed
-// copy is an earlier version's package (PatchBase) that one of update.Patches
-// makes the new one from, it downloads that patch instead and applies it,
-// falling back to the whole package on any failure. It verifies size,
-// SHA-256 and any platform package metadata directly from the staged file
-// before atomically renaming it to an unpredictable filename in dir.
-// Unverified, rejected, or empty files are removed; non-empty partial files
-// from interrupted transfers are retained in caller-supplied directories so
-// retries resume instead of starting from zero.
+// Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP redirects) to a partial file in dir from each of its sources in turn (update.Sources, else update.Download), until one serves it. A source that fails, answers with an error or stalls for SourceStall leaves what it sent for the next to resume with HTTP Range, and a source resumes its own bytes with If-Range too; the final SHA-256 decides, so a mismatch discards the file and starts again from the same source. A round over the sources that failed transiently is retried Retries times, waiting RetryWait and twice as long each time, resuming what the partial file holds, until Quiet passes without a byte. When the installed copy is an earlier version's package (PatchBase) that one of update.Patches makes the new one from, it downloads that patch instead and applies it, falling back to the whole package on any failure. It verifies size, SHA-256 and any platform package metadata directly from the staged file before atomically renaming it to an unpredictable filename in dir. Unverified, rejected, or empty files are removed; non-empty partial files from interrupted transfers are retained in caller-supplied directories so retries resume instead of starting from zero.
 func Download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress)) (string, error) {
 	if update.Version == "" || update.Download == "" {
 		return "", errors.New("updater: update has no downloadable package")
@@ -283,12 +270,41 @@ func fetch(ctx context.Context, update driver.Update, urls []*url.URL, dir, part
 		removePart(partName, metaName)
 		existing = 0
 	}
+	// lastByte is when a byte last arrived, which Quiet counts from.
+	var mu sync.Mutex
+	lastByte, lastLoaded := time.Now(), int64(-1)
+	heard := func(loaded, total int64) {
+		mu.Lock()
+		if loaded != lastLoaded {
+			lastByte, lastLoaded = time.Now(), loaded
+		}
+		mu.Unlock()
+		report(loaded, total)
+	}
+	quiet := func() time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		return time.Since(lastByte)
+	}
+	// wholeOnly holds the sources that answered a Range request with the whole file.
+	wholeOnly := map[*url.URL]bool{}
 	best, left, wait := existing, Retries, RetryWait
 	for {
 		var errs []error
 		retry := false
-		for _, source := range urls {
-			verified, err := downloadFrom(ctx, source, dir, partName, metaName, update, pkg, report)
+		for i, source := range urls {
+			if len(errs) > 0 && quiet() >= Quiet {
+				break
+			}
+			minBytes := int64(StallBytes)
+			if i == len(urls)-1 && wholeOnly[source] {
+				minBytes = 1
+			}
+			ignoredRange := false
+			verified, err := downloadFrom(ctx, source, dir, partName, metaName, update, pkg, minBytes, &ignoredRange, heard)
+			if ignoredRange {
+				wholeOnly[source] = true
+			}
 			if err == nil {
 				return verified, nil
 			}
@@ -302,7 +318,7 @@ func fetch(ctx context.Context, update driver.Update, urls []*url.URL, dir, part
 		if n := readPartSize(partName); n > best {
 			best, left, wait = n, Retries, RetryWait
 		}
-		if !retry || left <= 0 {
+		if !retry || left <= 0 || quiet()+wait >= Quiet {
 			return Verified{}, errors.Join(errs...)
 		}
 		left--
@@ -421,10 +437,10 @@ func downloadPatched(ctx context.Context, update, patch driver.Update, basePath,
 	return dst, nil
 }
 
-// downloadFrom reads the rest of the file at partName from source and verifies it, as a package when pkg says so. A source that sends less than StallBytes in a SourceStall is left with errStalled, and one that sends more bytes than the file has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole file.
-func downloadFrom(ctx context.Context, source *url.URL, dir, partName, metaName string, update driver.Update, pkg bool, report imageload.Progress) (Verified, error) {
+// downloadFrom reads the rest of the file at partName from source and verifies it, as a package when pkg says so, noting in ignoredRange a source that answers a Range request with the whole file. A source that sends less than minBytes in a SourceStall is left with errStalled, and one that sends more bytes than the file has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole file.
+func downloadFrom(ctx context.Context, source *url.URL, dir, partName, metaName string, update driver.Update, pkg bool, minBytes int64, ignoredRange *bool, report imageload.Progress) (Verified, error) {
 	parent := ctx
-	ctx, report, stop := stallGuard(ctx, report)
+	ctx, report, stop := stallGuard(ctx, minBytes, report)
 	defer stop()
 	stalled := func(err error) error {
 		if parent.Err() == nil && errors.Is(context.Cause(ctx), errStalled) {
@@ -437,7 +453,7 @@ func downloadFrom(ctx context.Context, source *url.URL, dir, partName, metaName 
 		removePart(partName, metaName)
 		existing = 0
 	}
-	resumed, err := fetchToFile(ctx, source, dir, partName, metaName, existing, update.Size, report)
+	resumed, err := fetchToFile(ctx, source, dir, partName, metaName, existing, update.Size, ignoredRange, report)
 	if errors.Is(err, errTooLarge) {
 		removePart(partName, metaName)
 	}
@@ -464,17 +480,17 @@ func downloadFrom(ctx context.Context, source *url.URL, dir, partName, metaName 
 	return verified, nil
 }
 
-// stallGuard cancels ctx's child with errStalled once report has not counted StallBytes more in a SourceStall.
-func stallGuard(ctx context.Context, report imageload.Progress) (context.Context, imageload.Progress, func()) {
+// stallGuard cancels ctx's child with errStalled once report has not counted minBytes more in a SourceStall.
+func stallGuard(ctx context.Context, minBytes int64, report imageload.Progress) (context.Context, imageload.Progress, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	stalled := fmt.Errorf("%w: it sent less than %d bytes in %v", errStalled, StallBytes, SourceStall)
+	stalled := fmt.Errorf("%w: it sent less than %d bytes in %v", errStalled, minBytes, SourceStall)
 	timer := time.AfterFunc(SourceStall, func() { cancel(stalled) })
 	var mu sync.Mutex
 	mark := int64(0)
 	guarded := func(loaded, total int64) {
 		mu.Lock()
 		// A count that falls back is a new answer, which counts from its own start.
-		if loaded < mark || loaded-mark >= StallBytes {
+		if loaded < mark || loaded-mark >= minBytes {
 			mark = loaded
 			timer.Reset(SourceStall)
 		}
@@ -633,7 +649,7 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 	return resp, wroteToFile, nil
 }
 
-func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName string, existing, expectedTotal int64, report imageload.Progress) (bool, error) {
+func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName string, existing, expectedTotal int64, ignoredRange *bool, report imageload.Progress) (bool, error) {
 	if existing <= 0 {
 		return fetchFullToFile(ctx, startURL, partName, metaName, expectedTotal, report)
 	}
@@ -682,6 +698,9 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 
 	// A source that ignores Range answers with the whole package, so an answer may carry as many bytes as the package has, but no more.
 	resp, wroteToFile, err := doFetch(ctx, startURL, headers, chunkName, expectedTotal, resumeReport)
+	if resp != nil && resp.Status == 200 {
+		*ignoredRange = true
+	}
 	if err != nil {
 		if errors.Is(err, errTooLarge) {
 			return false, fmt.Errorf("updater: download: %w", err)

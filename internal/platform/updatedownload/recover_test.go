@@ -179,6 +179,68 @@ func TestDownloadReconnectsAStalledLastSource(t *testing.T) {
 	}
 }
 
+// Retrying stops once Quiet passes without a byte, however many retries are left, so core's stall timeout does not end a download that would fall back to the whole package.
+func TestDownloadStopsRetryingOnceQuiet(t *testing.T) {
+	saveHTTPGlobals(t)
+	was := Quiet
+	Quiet = 50 * time.Millisecond
+	t.Cleanup(func() { Quiet = was })
+	RetryWait = 30 * time.Millisecond
+	u := updateFixture(t, pkgURL, []byte("package"))
+	s := &sourceServer{serve: map[string]serveFunc{pkgURL: status(503)}}
+	s.install(t)
+	if _, err := Download(context.Background(), u, privateStagingDir(t), nil); err == nil {
+		t.Fatal("downloaded")
+	}
+	// The second round ends 30ms in, and the 60ms wait before a third would pass Quiet.
+	if len(s.asked) != 2 {
+		t.Errorf("asked %d times, want 2", len(s.asked))
+	}
+}
+
+// The last source, once it has answered a Range request with the whole package, which a reconnection would start again, may send a byte at a time.
+func TestDownloadFinishesFromASlowLastSourceWithoutRange(t *testing.T) {
+	saveHTTPGlobals(t)
+	was := SourceStall
+	SourceStall = 50 * time.Millisecond
+	t.Cleanup(func() { SourceStall = was })
+	body := bytes.Repeat([]byte("slow package "), 64)
+	u := updateFixture(t, pkgURL, body)
+	stall := func(ctx context.Context, _ imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+		progress(100, int64(len(body)))
+		if err := os.WriteFile(dst, body[:100], 0o600); err != nil {
+			return nil, err
+		}
+		<-ctx.Done()
+		return &imageload.Response{Status: 200}, ctx.Err()
+	}
+	trickle := func(ctx context.Context, _ imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+		for i := range 10 {
+			select {
+			case <-ctx.Done():
+				return &imageload.Response{Status: 200}, ctx.Err()
+			case <-time.After(20 * time.Millisecond):
+			}
+			progress(int64(i+1), int64(len(body)))
+		}
+		return &imageload.Response{Status: 200}, os.WriteFile(dst, body, 0o600)
+	}
+	// The first answer stalls, the second ignores Range and stalls, and the third ignores it and sends a byte every 20ms, longer than SourceStall in all.
+	s := &sourceServer{serve: map[string]serveFunc{pkgURL: inTurn(stall, stall, trickle)}}
+	s.install(t)
+	path, err := Download(context.Background(), u, privateStagingDir(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ForgetVerified(path)
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, body) {
+		t.Fatal("the staged package is not the package")
+	}
+	if len(s.asked) != 3 {
+		t.Errorf("asked %d times, want 3", len(s.asked))
+	}
+}
+
 const patchURL = "https://example.com/releases/hello-1.0-to-2.0-linux-x64.AppImage.patch"
 
 // patchFixture is an installed copy at base, the previous version's package, and the next version's, with a patch between them.
