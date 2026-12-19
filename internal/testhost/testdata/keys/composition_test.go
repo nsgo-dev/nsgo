@@ -23,6 +23,8 @@ func TestInputCommitComposition(t *testing.T) {
 			TestID: "field",
 			Ref:    &ref,
 			Value:  val.Get,
+			// A phone capitalizes the first letter of an empty field.
+			AutoCapitalize: core.AutoCapitalizeNone,
 			OnChange: func(s string) {
 				changes = append(changes, s)
 				val.Set(s)
