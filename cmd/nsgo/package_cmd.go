@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,7 +88,7 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		return "", err
 	}
 	// An installer written into -from stays out of its payload, so packaging again does not bundle the previous setup.
-	if rel, err := filepath.Rel(fromDir, outPath); err == nil && filepath.IsLocal(rel) {
+	if rel, ok := pathInside(fromDir, outPath); ok {
 		win := func(name string) string { return strings.ReplaceAll(name, "/", `\`) }
 		d.Files = slices.DeleteFunc(d.Files, func(name string) bool { return strings.EqualFold(name, win(rel)) })
 		// So do the directories that held only it.
@@ -109,10 +110,8 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 			return "", err
 		}
 		defer os.RemoveAll(staged)
-		if err := stagePackageFiles(fromDir, staged, d); err != nil {
-			return "", err
-		}
-		if err := signer.signWindowsPackage(ctx, p, staged); err != nil {
+		sign := func() error { return signer.signWindowsPackage(ctx, p, staged) }
+		if err := stagePackageFiles(fromDir, staged, d, sign); err != nil {
 			return "", err
 		}
 		payloadDir = staged
@@ -130,8 +129,25 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 	return setup, nil
 }
 
-// stagePackageFiles copies the directories and files the installer plan d lists from src to dst, keeping their modes and modification times, and leaves each file writable so it can be signed.
-func stagePackageFiles(src, dst string, d *windowsInstallerData) error {
+// pathInside returns path relative to root when path lies inside it. It compares directories as files rather than spellings, so a path that names root in another case on a case-insensitive file system, or through a link, still counts.
+func pathInside(root, path string) (string, bool) {
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return "", false
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, rootInfo) {
+			rel, err := filepath.Rel(dir, path)
+			return rel, err == nil && filepath.IsLocal(rel)
+		}
+		if filepath.Dir(dir) == dir {
+			return "", false
+		}
+	}
+}
+
+// stagePackageFiles copies the directories and files the installer plan d lists from src to dst, runs sign on the copy while each file is writable, then gives each file its source's mode and modification time again, so the payload differs from an unsigned one only by the signatures.
+func stagePackageFiles(src, dst string, d *windowsInstallerData, sign func() error) error {
 	path := func(root, name string) string {
 		return filepath.Join(root, filepath.FromSlash(strings.ReplaceAll(name, `\`, "/")))
 	}
@@ -140,7 +156,8 @@ func stagePackageFiles(src, dst string, d *windowsInstallerData) error {
 			return err
 		}
 	}
-	for _, name := range d.Files {
+	infos := make([]os.FileInfo, len(d.Files))
+	for i, name := range d.Files {
 		from, to := path(src, name), path(dst, name)
 		info, err := os.Stat(from)
 		if err != nil {
@@ -149,19 +166,43 @@ func stagePackageFiles(src, dst string, d *windowsInstallerData) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("installer payload %s is not a regular file", name)
 		}
+		infos[i] = info
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return err
 		}
-		data, err := os.ReadFile(from)
-		if err != nil {
+		if err := copyFile(from, to, info.Mode().Perm()|0o200); err != nil {
 			return err
 		}
-		if err := os.WriteFile(to, data, info.Mode().Perm()|0o200); err != nil {
+	}
+	if err := sign(); err != nil {
+		return err
+	}
+	for i, name := range d.Files {
+		to := path(dst, name)
+		if err := os.Chmod(to, infos[i].Mode().Perm()); err != nil {
 			return err
 		}
-		if err := os.Chtimes(to, info.ModTime(), info.ModTime()); err != nil {
+		if err := os.Chtimes(to, infos[i].ModTime(), infos[i].ModTime()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyFile streams src into a new file dst created with perm.
+func copyFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }

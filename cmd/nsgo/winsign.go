@@ -201,7 +201,11 @@ func (s *windowsSigner) signWindowsResources(ctx context.Context, dir string, na
 		if err := s.signFile(ctx, path, true); err != nil {
 			return err
 		}
-		detailIn(ctx, "signed %s", rel(path))
+		name, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		detailIn(ctx, "signed %s", name)
 		return nil
 	})
 }

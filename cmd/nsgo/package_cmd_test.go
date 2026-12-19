@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +273,20 @@ func TestPackageCommandSignsPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Setenv("SOURCE_DATE_EPOCH", "")
+	if runtime.GOOS != "windows" {
+		// A read-only program, as a Nix store holds, keeps its mode though signing has to write it.
+		if err := os.Chmod(filepath.Join(fromDir, "crychic.exe"), 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modified := time.Date(2025, 5, 6, 7, 8, 10, 0, time.UTC)
+	for _, name := range []string{"crychic.exe", "lib/native.dll"} {
+		if err := os.Chtimes(filepath.Join(fromDir, name), modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	out := filepath.Join(fromDir, "dist", "crychic-setup.exe")
 	run := func() {
 		t.Helper()
@@ -301,12 +316,26 @@ func TestPackageCommandSignsPrograms(t *testing.T) {
 			t.Errorf("payload holds the previous installer %s", name)
 		}
 	}
-	// The setup embeds its manifest's JSON, which lists the directories it creates.
-	if !bytes.Contains(setup, []byte(`"lib"`)) {
-		t.Fatal("the setup's manifest does not list -from's lib directory")
+	// The setup embeds its manifest's JSON, whose Dirs lists the directories it creates: lib, without the dist that held only the previous installer.
+	if !bytes.Contains(setup, []byte(`"Dirs":["lib"]`)) {
+		t.Error("the setup's manifest does not list exactly -from's lib directory")
 	}
-	if bytes.Contains(setup, []byte(`"dist"`)) {
-		t.Error("the setup creates the directory that held only the previous installer")
+	zr, closer, err := windowsinstaller.OpenPayload(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer.Close()
+	for _, f := range zr.File {
+		if f.Name == "Uninstall.exe" {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(fromDir, filepath.FromSlash(f.Name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Modified.Unix() != info.ModTime().Unix() || f.Mode() != info.Mode() {
+			t.Errorf("payload %s has time %v and mode %v, want -from's %v and %v", f.Name, f.Modified, f.Mode(), info.ModTime(), info.Mode())
+		}
 	}
 	for _, name := range []string{"crychic.exe", "lib/native.dll"} {
 		data, err := os.ReadFile(filepath.Join(fromDir, name))
