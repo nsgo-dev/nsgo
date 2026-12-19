@@ -179,4 +179,19 @@ func TestF11TogglesTheWindowItWentTo(t *testing.T) {
 			t.Error("the menu's full screen item did not bring the first window back")
 		}
 	})
+	// An item of the app's own with F11, its OnSelect replacing the role's action or for another command, takes the key from the window.
+	for name, ref := range map[string]menuRef{
+		"a full screen item with OnSelect": {id: 7, role: driver.MenuToggleFullScreen},
+		"another command's item":           {id: 8},
+		"another role's item":              {role: driver.MenuZoom},
+	} {
+		onMain(t, first, func(w *window) {
+			keys := w.chrome.keys
+			w.chrome.keys = map[string]menuRef{"f11": ref}
+			defer func() { w.chrome.keys = keys }()
+			if w.fullScreenKey(vkF11, 1) || w.chrome.fullScreen {
+				t.Errorf("%s: the window took F11", name)
+			}
+		})
+	}
 }

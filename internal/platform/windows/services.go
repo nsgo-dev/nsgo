@@ -305,9 +305,12 @@ func heldName(vk uintptr) (name string, modifier bool) {
 	return "", false
 }
 
-// fullScreenKey toggles full screen on F11 alone, the window's own shortcut before the app's views and keymap, in a window of the app's own that can go full screen now (canGoFullScreen), reporting whether it took the key; an auto-repeat is taken without toggling again. Elsewhere F11 goes on to the app.
+// fullScreenKey toggles full screen on F11 alone, the window's own shortcut before the app's views and keymap, in a window of the app's own that can go full screen now (canGoFullScreen), reporting whether it took the key; an auto-repeat is taken without toggling again. Elsewhere F11 goes on to the app, and so it does when one of the app's menu items has F11 as its shortcut: one with OnSelect, which replaces the full screen role's action, or one for another command (menuShortcut).
 func (w *window) fullScreenKey(vk, lParam uintptr) bool {
 	if vk != vkF11 || keyDown(vkControl) || keyMessageAlt(lParam) || keyDown(vkShift) || keyDown(vkLWin) || keyDown(vkRWin) || !w.canGoFullScreen() {
+		return false
+	}
+	if ref, ok := w.chrome.keys["f11"]; ok && (ref.id != 0 || ref.role != driver.MenuToggleFullScreen) {
 		return false
 	}
 	if !repeated(lParam) {

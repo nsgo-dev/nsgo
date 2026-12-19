@@ -473,8 +473,7 @@ type (
 	// WindowConstraints limit a window's size and what the user may do
 	// to it.
 	WindowConstraints = driver.WindowConstraints
-	// WindowControls is how a hidden title bar shows the system's window
-	// controls: hidden, or macOS's traffic lights moved.
+	// WindowControls is how a hidden title bar shows the system's window controls: hidden, or macOS's traffic lights or Windows' caption buttons moved.
 	WindowControls = driver.WindowControls
 	// WindowControlsStyle chooses the appearance of the caption buttons NSGo draws on Windows and Linux.
 	WindowControlsStyle = driver.WindowControlsStyle

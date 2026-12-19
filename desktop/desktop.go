@@ -29,9 +29,7 @@ type (
 	WindowConstraints = core.WindowConstraints
 	// MenuBarMode says when Windows and Linux show the menu bar.
 	MenuBarMode = core.MenuBarMode
-	// WindowControls is how a hidden title bar shows the system's window
-	// controls: hidden for the app to draw its own, or macOS's traffic
-	// lights moved.
+	// WindowControls is how a hidden title bar shows the system's window controls: hidden for the app to draw its own, or macOS's traffic lights or Windows' caption buttons moved.
 	WindowControls = core.WindowControls
 	// WindowControlsStyle chooses the look of the caption buttons NSGo draws on Windows and Linux.
 	WindowControlsStyle = core.WindowControlsStyle
@@ -144,9 +142,7 @@ func SetTitleBar(cx *core.Scope, style TitleBarStyle, height core.Points) {
 // TitleBar returns what a hidden title bar covers: Top is its height, Left and Right the widths the system's window controls take at its ends. It is zero while the system draws the title bar, in a transparent window, in full screen and off desktops. A window opened with a hidden title bar (WindowOptions.TitleBar, nsgo.WindowTitleBar) reads the bar's height on top as its content mounts, and the platform's area, the controls' widths and its own height for 0 included, from the first frame it shows; one hidden with SetTitleBar reads it once the platform applies it.
 func TitleBar(cx *core.Scope) core.Edges { return cx.Env().TitleBar() }
 
-// SetWindowControls hides the system's window controls in a hidden
-// title bar, or moves macOS's traffic lights or Windows' caption buttons
-// in it, from any time on:
+// SetWindowControls hides the system's window controls in a hidden title bar, or moves macOS's traffic lights or Windows' caption buttons in it, from any time on:
 //
 //	desktop.SetWindowControls(cx, desktop.WindowControls{TrafficLights: core.Point{X: 20, Y: 18}})
 //
