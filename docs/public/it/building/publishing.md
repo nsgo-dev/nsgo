@@ -97,6 +97,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Tieni i pacchetti nella cartella del manifesto: li elenca con percorsi relativi, quindi un mirror della cartella serve tutto.
 - Il nome del file indica il tipo di ogni pacchetto; se non basta, scrivilo dopo la destinazione: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` o `apk`.
 - Un manifesto già presente in `-o` fa da base: una destinazione indicata ne sostituisce i pacchetti, e un altro manifesto passato come argomento aggiunge le sue destinazioni, come serve a macchine che hanno compilato destinazioni diverse.
+- `-patch-from previous/nsgo-update.yaml` indica il manifesto di una versione precedente, accanto ai suoi pacchetti: per ogni AppImage, eseguibile portatile e APK scrive una patch dal pacchetto di quella versione accanto al nuovo (`PACCHETTO.from-VERSIONE.patch`) e la elenca. Carica le patch con i pacchetti: una copia installata da quel pacchetto scarica solo la patch, ogni altra il pacchetto intero.
 - `NSGO_UPDATES_KEY` può contenere più chiavi segrete separate da spazi, e ognuna firma. Eseguire di nuovo il comando con un’altra chiave aggiunge la sua firma, per ruotare le chiavi o passare a una ibrida.
 
 ### Feed di più canali di rilascio

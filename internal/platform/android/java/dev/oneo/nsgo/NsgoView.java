@@ -13,6 +13,7 @@ import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.ColorStateList;
@@ -1636,6 +1637,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         builder.environment().put("NSGO_CACHE_DIR", context.getCacheDir().getAbsolutePath());
         String installer = installer(context);
         if (installer != null) builder.environment().put("NSGO_INSTALLER", installer);
+        // The installed APK, which an update's patch from its version applies to; none for an app installed from split APKs, which are no APK a release lists.
+        ApplicationInfo info = context.getApplicationInfo();
+        if (info.sourceDir != null && (info.splitSourceDirs == null || info.splitSourceDirs.length == 0)) {
+            builder.environment().put("NSGO_APK", info.sourceDir);
+        }
         String installChannel = InstallChannel.read(context);
         if (installChannel != null) builder.environment().put("NSGO_INSTALL_CHANNEL", installChannel);
         // Pass the Java host's launch time before Go can enter main.

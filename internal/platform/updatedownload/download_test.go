@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -26,6 +27,9 @@ func saveHTTPGlobals(t *testing.T) {
 	wasFile := imageload.HTTPToFile
 	wasFileNoRedir := imageload.HTTPToFileNoRedirect
 	wasVerify := VerifyPackage
+	wasBase, wasRetries, wasWait := PatchBase, Retries, RetryWait
+	// Retries wait a moment, so the tests of failures stay quick.
+	RetryWait = time.Millisecond
 	restoreLoopback := imageload.AllowLoopbackHTTPForTest(false)
 	imageload.HTTP = nil
 	imageload.HTTPNoRedirect = nil
@@ -38,6 +42,7 @@ func saveHTTPGlobals(t *testing.T) {
 		imageload.HTTPToFile = wasFile
 		imageload.HTTPToFileNoRedirect = wasFileNoRedir
 		VerifyPackage = wasVerify
+		PatchBase, Retries, RetryWait = wasBase, wasRetries, wasWait
 		restoreLoopback()
 	})
 }
@@ -685,9 +690,7 @@ func TestDownloadResumesFromPartialWithRangeAndFallbacks(t *testing.T) {
 
 		u := updateFixture(t, srv.URL+"/app-2.0.AppImage", body)
 		dir := privateStagingDir(t)
-		if _, err := Download(context.Background(), u, dir, nil); err == nil {
-			t.Fatal("first interrupted attempt unexpectedly succeeded")
-		}
+		// The interrupted transfer is retried at once, resuming what it sent.
 		path, err := Download(context.Background(), u, dir, nil)
 		if err != nil {
 			t.Fatalf("resumed download failed: %v", err)

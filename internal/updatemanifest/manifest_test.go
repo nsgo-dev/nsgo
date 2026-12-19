@@ -33,7 +33,9 @@ func sampleRelease() Release {
 			"macos_universal": {{URL: "hello-1.2.0-macos-universal.dmg", Size: 9, SHA256: strings.Repeat("ab", 32), Kind: DMG}},
 			"linux_x64": {
 				{URL: "hello_1.2.0_amd64.deb", Size: 3, SHA256: strings.Repeat("01", 32), Kind: Deb},
-				{URL: "https://mirror.example.com/hello-1.2.0-linux-x64.AppImage", Size: 4, SHA256: strings.Repeat("02", 32), Kind: AppImage},
+				{URL: "https://mirror.example.com/hello-1.2.0-linux-x64.AppImage", Size: 4, SHA256: strings.Repeat("02", 32), Kind: AppImage, Patches: []Patch{
+					{URL: "hello-1.1.0-to-1.2.0-linux-x64.AppImage.patch", Size: 2, SHA256: strings.Repeat("03", 32), BaseSize: 5, BaseSHA256: strings.Repeat("04", 32)},
+				}},
 			},
 		},
 	}
@@ -72,6 +74,12 @@ targets:
       size: 4
       sha256: "0202020202020202020202020202020202020202020202020202020202020202"
       kind: appimage
+      patches:
+        - url: hello-1.1.0-to-1.2.0-linux-x64.AppImage.patch
+          size: 2
+          sha256: "0303030303030303030303030303030303030303030303030303030303030303"
+          base_size: 5
+          base_sha256: "0404040404040404040404040404040404040404040404040404040404040404"
   macos_universal:
     - url: hello-1.2.0-macos-universal.dmg
       size: 9
@@ -119,10 +127,17 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 		Notes         string         `yaml:"notes"`
 		Localized     map[string]any `yaml:"localized_notes"`
 		Targets       map[string][]struct {
-			URL    string `yaml:"url"`
-			Size   int64  `yaml:"size"`
-			SHA256 string `yaml:"sha256"`
-			Kind   string `yaml:"kind"`
+			URL     string `yaml:"url"`
+			Size    int64  `yaml:"size"`
+			SHA256  string `yaml:"sha256"`
+			Kind    string `yaml:"kind"`
+			Patches []struct {
+				URL        string `yaml:"url"`
+				Size       int64  `yaml:"size"`
+				SHA256     string `yaml:"sha256"`
+				BaseSize   int64  `yaml:"base_size"`
+				BaseSHA256 string `yaml:"base_sha256"`
+			} `yaml:"patches"`
 		} `yaml:"targets"`
 		Signatures []struct {
 			Algorithm string `yaml:"algorithm"`
@@ -147,8 +162,14 @@ func TestYAMLReadsTheManifest(t *testing.T) {
 	for target, pkgs := range r.Targets {
 		for i, pkg := range pkgs {
 			got := doc.Targets[target][i]
-			if got.URL != pkg.URL || got.Size != pkg.Size || got.SHA256 != pkg.SHA256 || got.Kind != string(pkg.Kind) {
+			if got.URL != pkg.URL || got.Size != pkg.Size || got.SHA256 != pkg.SHA256 || got.Kind != string(pkg.Kind) || len(got.Patches) != len(pkg.Patches) {
 				t.Errorf("%s: YAML read %+v, want %+v", target, got, pkg)
+				continue
+			}
+			for j, p := range pkg.Patches {
+				if g := got.Patches[j]; g.URL != p.URL || g.Size != p.Size || g.SHA256 != p.SHA256 || g.BaseSize != p.BaseSize || g.BaseSHA256 != p.BaseSHA256 {
+					t.Errorf("%s: YAML read patch %+v, want %+v", target, g, p)
+				}
 			}
 		}
 	}
@@ -265,6 +286,13 @@ func TestParseRejects(t *testing.T) {
 		{"url: hello_1.2.0_amd64.deb", "url: \"file:///a.deb\""},
 		{"  linux_x64:", "  linux:"},
 		{"0101010101", "0X01010101"},
+		{"url: hello-1.1.0-to-1.2.0-linux-x64.AppImage.patch", "url: ../a.patch"},
+		{"size: 2", "size: 0"},
+		{"base_size: 5", "base_size: 0"},
+		{"base_sha256: \"" + strings.Repeat("04", 32), "base_sha256: \"" + strings.Repeat("02", 32)},
+		{"base_sha256: \"0404040404040404040404040404040404040404040404040404040404040404\"", "base_sha256: \"04\""},
+		{"          base_sha256", "          other: 1"},
+		{"      patches:\n", "      patches: 1\n"},
 		{"targets:\n", "other: 1\ntargets:\n"},
 	} {
 		data := strings.Replace(good, tc.old, tc.new, 1)
@@ -361,6 +389,12 @@ releases:
           size: 4
           sha256: "0202020202020202020202020202020202020202020202020202020202020202"
           kind: appimage
+          patches:
+            - url: hello-1.1.0-to-1.2.0-linux-x64.AppImage.patch
+              size: 2
+              sha256: "0303030303030303030303030303030303030303030303030303030303030303"
+              base_size: 5
+              base_sha256: "0404040404040404040404040404040404040404040404040404040404040404"
       macos_universal:
         - url: hello-1.2.0-macos-universal.dmg
           size: 9

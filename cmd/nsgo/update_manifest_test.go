@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"io"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
+	"github.com/nsgo-dev/nsgo/internal/updatepatch"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
@@ -411,4 +414,77 @@ func TestWindowsPortableRelease(t *testing.T) {
 	if _, err := releaseWindowsPortable(p, pkg, "x64"); err == nil || !strings.Contains(err.Error(), "assets") || !strings.Contains(err.Error(), p.Name+".com") {
 		t.Errorf("a package with resources: %v", err)
 	}
+}
+
+// -patch-from lists, beside each AppImage, portable executable and APK, a patch from an earlier release's package of the same target and kind, which makes the package from it, and a feed keeps it.
+func TestSignUpdatesPatchesFromAnEarlierRelease(t *testing.T) {
+	old := t.TempDir()
+	dir := t.TempDir()
+	r := rand.New(rand.NewPCG(1, 1))
+	oldImage := make([]byte, 64<<10)
+	for i := range oldImage {
+		oldImage[i] = byte(r.Uint32())
+	}
+	newImage := append(slices.Clone(oldImage), "and what 2.0 adds"...)
+	writeFiles(t, old, map[string]string{"hello.AppImage": string(oldImage), "hello.deb": "deb 1", "hello.apk": "apk 1"})
+	writeFiles(t, dir, map[string]string{"hello.AppImage": string(newImage), "hello.deb": "deb 2", "hello.apk": "apk 2"})
+	key, _ := updatekey.Generate(updatekey.Ed25519)
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	run := func(want string, args ...string) {
+		t.Helper()
+		err := signUpdates(args, io.Discard)
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(err.Error(), want))) {
+			t.Fatalf("%v: got %v, want %q", args, err, want)
+		}
+	}
+	oldManifest := filepath.Join(old, updatemanifest.FileName)
+	run("", "-o", oldManifest, "-app", "dev.example.hello", "-version", "1.0", "linux_x64="+filepath.Join(old, "hello.deb"), "linux_x64="+filepath.Join(old, "hello.AppImage"), "android_arm64="+filepath.Join(old, "hello.apk"))
+	out := filepath.Join(dir, updatemanifest.FileName)
+	run("", "-o", out, "-app", "dev.example.hello", "-version", "2.0", "linux_x64="+filepath.Join(dir, "hello.deb"), "linux_x64="+filepath.Join(dir, "hello.AppImage"), "android_arm64="+filepath.Join(dir, "hello.apk"))
+	// The packages are listed already, so -patch-from alone adds the patches; given again, it replaces them.
+	run("", "-o", out, "-patch-from", oldManifest)
+	run("", "-o", out, "-patch-from", oldManifest)
+	f := readRelease(t, out)
+	if err := f.Verify(key.Public()); err != nil {
+		t.Fatal(err)
+	}
+	linux := f.Targets["linux_x64"]
+	if len(linux) != 2 || len(linux[0].Patches) != 0 || len(linux[1].Patches) != 1 || len(f.Targets["android_arm64"][0].Patches) != 1 {
+		t.Fatalf("targets %+v", f.Targets)
+	}
+	p := linux[1].Patches[0]
+	if p.URL != "hello.AppImage.from-1.0.patch" || p.BaseSize != int64(len(oldImage)) {
+		t.Errorf("patch %+v", p)
+	}
+	patch, err := os.ReadFile(filepath.Join(dir, p.URL))
+	if err != nil || int64(len(patch)) != p.Size || len(patch) > len(newImage)/4 {
+		t.Fatalf("patch of %d bytes: %v", len(patch), err)
+	}
+	var made bytes.Buffer
+	if _, err := updatepatch.Apply(bytes.NewReader(oldImage), int64(len(oldImage)), bytes.NewReader(patch), &made); err != nil || !bytes.Equal(made.Bytes(), newImage) {
+		t.Fatalf("the patch made %d bytes: %v", made.Len(), err)
+	}
+
+	// A feed of the release keeps its patches, at the URL the release is served from.
+	feed := filepath.Join(t.TempDir(), "feed.yaml")
+	if err := signFeed([]string{"-o", feed, out + "=https://example.com/v2.0/" + updatemanifest.FileName}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	ff, err := readManifest(feed)
+	if err != nil || ff == nil {
+		t.Fatalf("feed: %v", err)
+	}
+	if got := ff.Releases[0].Targets["linux_x64"][1].Patches; len(got) != 1 || got[0].URL != "https://example.com/v2.0/hello.AppImage.from-1.0.patch" {
+		t.Errorf("feed patches %+v", got)
+	}
+
+	// A patch that changed since it was listed is refused, as a package is.
+	writeFiles(t, dir, map[string]string{p.URL: "other"})
+	run("size or SHA-256", "-o", out)
+	// So is an earlier package that is not what its manifest lists, and the manifest of another app.
+	writeFiles(t, old, map[string]string{"hello.apk": "apk 3"})
+	run("differs from its manifest's", "-o", out, "-patch-from", oldManifest)
+	other := filepath.Join(old, "other.yaml")
+	run("", "-o", other, "-app", "dev.example.other", "-version", "1.0", "linux_x64="+filepath.Join(old, "hello.deb"))
+	run("not dev.example.hello", "-o", out, "-patch-from", other)
 }

@@ -97,6 +97,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Paketleri bildirimin klasöründe tutun: onları göreli yollarla listeler, böylece klasörün bir yansısı her şeyi sunar.
 - Her paketin türü dosya adından anlaşılır; anlaşılmazsa hedeften sonra yazın: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` ya da `apk`.
 - `-o` konumunda zaten bulunan bildirim temel alınır: belirtilen hedef paketlerini değiştirir, argüman olarak verilen başka bir bildirim kendi hedeflerini ekler; farklı hedefleri derleyen makineler bunu gerektirir.
+- `-patch-from previous/nsgo-update.yaml`, paketlerinin yanında duran önceki bir sürümün bildirimini belirtir: her AppImage, taşınabilir yürütülebilir dosya ve APK için o sürümün paketinden bir yamayı yenisinin yanına yazar (`PAKET.from-SÜRÜM.patch`) ve listeler. Yamaları paketlerle birlikte yükleyin: o paketten kurulan kopya yalnızca yamayı, diğer kopyalar paketin tamamını indirir.
 - `NSGO_UPDATES_KEY` boşluklarla ayrılmış birden çok gizli anahtar içerebilir ve her biri imzalar. Komutu başka bir anahtarla yeniden çalıştırmak onun imzasını ekler; anahtar değiştirmek ya da hibrit bir anahtara geçmek için kullanılır.
 
 ### Birden çok yayın kanalının akışları

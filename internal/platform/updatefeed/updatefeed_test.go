@@ -61,7 +61,9 @@ func linuxRelease(channel, build string, days int) updatemanifest.Release {
 				{URL: "hello-" + build + "-linux-x64.pkg.tar.zst", Size: 4, SHA256: strings.Repeat("02", 32), Kind: updatemanifest.Pacman},
 				{URL: "https://cdn.example/hello-" + build + "-linux-x64.AppImage", Size: 5, SHA256: strings.Repeat("03", 32), Kind: updatemanifest.AppImage},
 			},
-			"android_arm64": {{URL: "hello-" + build + ".apk", Size: 6, SHA256: strings.Repeat("04", 32), Kind: updatemanifest.APK}},
+			"android_arm64": {{URL: "hello-" + build + ".apk", Size: 6, SHA256: strings.Repeat("04", 32), Kind: updatemanifest.APK, Patches: []updatemanifest.Patch{
+				{URL: "hello-" + build + ".apk.from-10.0.patch", Size: 2, SHA256: strings.Repeat("06", 32), BaseSize: 6, BaseSHA256: strings.Repeat("07", 32)},
+			}}},
 		},
 	}
 }
@@ -234,6 +236,12 @@ func TestFindReadsThroughMirrors(t *testing.T) {
 	}
 	if want := []string{m2 + pkg, m1 + pkg, pkg}; got.Download != pkg || !slices.Equal(got.Sources, want) {
 		t.Errorf("package %q from %q, want %q", got.Download, got.Sources, want)
+	}
+	// So do its patches.
+	patch := "https://example.com/releases/latest/download/hello-11.apk.from-10.0.patch"
+	if p := got.Patches; len(p) != 1 || p[0].URL != patch || !slices.Equal(p[0].Sources, []string{m2 + patch, m1 + patch, patch}) ||
+		p[0].Size != 2 || p[0].SHA256 != strings.Repeat("06", 32) || p[0].BaseSize != 6 || p[0].BaseSHA256 != strings.Repeat("07", 32) {
+		t.Errorf("patches %+v", p)
 	}
 	// A release's notes file, beside the manifest, reads from the same sources in the same order.
 	notes := "https://example.com/releases/latest/download/notes-11.zh-Hans.md"

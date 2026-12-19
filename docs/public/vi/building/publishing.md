@@ -97,6 +97,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Để các gói trong thư mục của manifest: manifest liệt kê chúng bằng đường dẫn tương đối, nên bản mirror của thư mục sẽ phục vụ tất cả.
 - Tên tệp cho biết loại của từng gói; nếu không, hãy ghi loại sau đích: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` hoặc `apk`.
 - Manifest đã có ở `-o` là nền: đích được liệt kê sẽ thay các gói của nó, và manifest khác truyền làm đối số sẽ thêm các đích của nó, như các máy build những đích khác nhau cần.
+- `-patch-from previous/nsgo-update.yaml` chỉ tới manifest của một bản phát hành trước, nằm cạnh các gói của nó: với mỗi AppImage, tệp thực thi di động và APK, lệnh ghi một bản vá từ gói của bản đó cạnh gói mới (`GÓI.from-PHIÊNBẢN.patch`) và liệt kê nó. Hãy tải các bản vá lên cùng các gói: bản cài từ gói đó chỉ tải bản vá, các bản khác tải cả gói.
 - `NSGO_UPDATES_KEY` có thể chứa nhiều khóa bí mật cách nhau bằng dấu cách, và mỗi khóa đều ký. Chạy lại lệnh với một khóa khác sẽ thêm chữ ký của khóa đó, để xoay vòng khóa hoặc chuyển sang khóa lai.
 
 ### Nguồn cập nhật của nhiều kênh phát hành

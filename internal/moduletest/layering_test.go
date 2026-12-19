@@ -132,7 +132,7 @@ var layers = []struct {
 	{"internal/platform/textselect", []string{"internal/driver", "internal/platform/icu"}},
 	{"internal/platform/unixinstance", []string{"internal/driver", "internal/engine"}},
 	{"internal/platform/updates", []string{"internal/appcast", "internal/driver", "internal/platform/imageload"}},
-	{"internal/platform/updatedownload", []string{"internal/driver", "internal/platform/imageload"}},
+	{"internal/platform/updatedownload", []string{"internal/driver", "internal/platform/imageload", "internal/updatepatch"}},
 	// Linux's and Android's reader of the release manifest, a package of its own so other targets link neither the manifest's parser nor its keys.
 	{"internal/platform/updatefeed", []string{"internal/driver", "internal/platform/imageload", "internal/platform/updatedownload", "internal/platform/updates", "internal/updatemanifest", "updater/updatekey"}},
 	{"internal/platform/appimage", nil},
@@ -194,6 +194,8 @@ var layers = []struct {
 	{"updater/updatekey", nil},
 	// The update manifest's reader and writer, which the nsgo tool and the apps that verify a manifest share, is the standard library's and the update keys' alone: it links no YAML library.
 	{"internal/updatemanifest", []string{"internal/appcast", "updater/updatekey"}},
+	// Update patches are the standard library's alone, as every app that updates links them.
+	{"internal/updatepatch", nil},
 	// An app that hands the updater its own HTTP client links net/http through this alone.
 	{"updater/updatehttp", []string{"core"}},
 	{"updater", []string{"core", "i18n", "updater/locales"}},
@@ -208,7 +210,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 
@@ -234,7 +236,7 @@ var owned = map[string][]string{
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
 var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
-	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "image/svg", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest"}
+	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "image/svg", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest", "internal/updatepatch"}
 
 // unportable are the packages among portable's that reach the system: the
 // terminal loads libghostty-vt and runs programs, on macOS, Linux and

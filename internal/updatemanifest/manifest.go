@@ -59,6 +59,9 @@ const (
 // kindSystems are the systems each kind installs on.
 var kindSystems = map[Kind]string{DMG: "macos", Zip: "macos", Setup: "windows", Exe: "windows", Deb: "linux", Pacman: "linux", AppImage: "linux", APK: "android"}
 
+// Patchable reports whether a copy installed from a package of the kind is the package itself, which a patch from it applies to (Patch): an AppImage, a portable executable and an APK.
+func (k Kind) Patchable() bool { return k == AppImage || k == Exe || k == APK }
+
 // System is the system the kind installs on, "" for a kind this package does not know, which a reader skips.
 func (k Kind) System() string { return kindSystems[k] }
 
@@ -98,6 +101,17 @@ type Package struct {
 	Size   int64
 	SHA256 string
 	Kind   Kind
+	// Patches make the package from earlier versions' packages of the same kind (updatepatch), for a copy that is one of them, as a running AppImage, a portable executable or Android's APK is.
+	Patches []Patch
+}
+
+// Patch is a binary patch that makes its package from another package, the base: a copy whose file has BaseSize bytes and digest BaseSHA256 downloads it, at URL, a path relative to the manifest or an absolute https URL as a package's is, of Size bytes and digest SHA256, instead of the whole package.
+type Patch struct {
+	URL        string
+	Size       int64
+	SHA256     string
+	BaseSize   int64
+	BaseSHA256 string
 }
 
 // Notes are a release's notes in one language, in Markdown: the manifest carries their Text, or a File beside it holds them, whose size and SHA-256 the signed manifest pins, so that long notes in many languages keep the manifest small and mirrors serve them as they serve the packages.
@@ -262,6 +276,16 @@ func (r *Release) write(w *writer, first, indent string) {
 			w.int(indent+"      ", "size", pkg.Size)
 			w.value(indent+"      ", "sha256", pkg.SHA256)
 			w.value(indent+"      ", "kind", string(pkg.Kind))
+			if len(pkg.Patches) > 0 {
+				w.open(indent+"      ", "patches")
+				for _, p := range pkg.Patches {
+					w.value(indent+"        - ", "url", p.URL)
+					w.int(indent+"          ", "size", p.Size)
+					w.value(indent+"          ", "sha256", p.SHA256)
+					w.int(indent+"          ", "base_size", p.BaseSize)
+					w.value(indent+"          ", "base_sha256", p.BaseSHA256)
+				}
+			}
 		}
 	}
 }
@@ -386,7 +410,38 @@ func (pkg Package) validate() error {
 	if !kindName.MatchString(string(pkg.Kind)) {
 		return fmt.Errorf("%s: kind %q", pkg.URL, pkg.Kind)
 	}
+	for i, p := range pkg.Patches {
+		if err := p.validate(); err != nil {
+			return fmt.Errorf("%s: patch %s: %w", pkg.URL, p.URL, err)
+		}
+		if p.BaseSHA256 == pkg.SHA256 {
+			return fmt.Errorf("%s: patch %s: patches the package itself", pkg.URL, p.URL)
+		}
+		for _, other := range pkg.Patches[:i] {
+			if other.BaseSHA256 == p.BaseSHA256 {
+				return fmt.Errorf("%s: two patches from base %s", pkg.URL, p.BaseSHA256)
+			}
+		}
+	}
 	return nil
+}
+
+func (p Patch) validate() error {
+	if !validURL(p.URL) {
+		return fmt.Errorf("URL %q is neither a relative path nor an https URL", p.URL)
+	}
+	if p.Size <= 0 || p.BaseSize <= 0 {
+		return fmt.Errorf("size %d of a base of %d bytes", p.Size, p.BaseSize)
+	}
+	if !sha256Hex.MatchString(p.SHA256) || !sha256Hex.MatchString(p.BaseSHA256) {
+		return errors.New("a SHA-256 that is not 64 lowercase hex digits")
+	}
+	return nil
+}
+
+// Resolve is the patch's URL against base, the manifest's own.
+func (p Patch) Resolve(base *url.URL) (*url.URL, error) {
+	return Package{URL: p.URL}.Resolve(base)
 }
 
 func httpsURL(s string) bool {
@@ -551,9 +606,22 @@ func (d *decoder) release(n *node) Release {
 					d.fail(item, "%s: expected a package's mapping", target)
 					break
 				}
-				r.Targets[target] = append(r.Targets[target], Package{
+				pkg := Package{
 					URL: d.str(item, "url", true), Size: d.int(item, "size", true), SHA256: d.str(item, "sha256", true), Kind: Kind(d.str(item, "kind", true)),
-				})
+				}
+				if v := item.get("patches"); v != nil {
+					for _, p := range d.sequence(v, "patches") {
+						if p.kind != mappingNode {
+							d.fail(p, "patches: expected a patch's mapping")
+							break
+						}
+						pkg.Patches = append(pkg.Patches, Patch{
+							URL: d.str(p, "url", true), Size: d.int(p, "size", true), SHA256: d.str(p, "sha256", true),
+							BaseSize: d.int(p, "base_size", true), BaseSHA256: d.str(p, "base_sha256", true),
+						})
+					}
+				}
+				r.Targets[target] = append(r.Targets[target], pkg)
 			}
 		}
 	}

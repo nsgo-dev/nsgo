@@ -93,6 +93,13 @@ func Find(ctx context.Context, c updates.Config, r driver.UpdateRequest, match M
 		}
 		u.Download, u.SHA256, u.Size = link, pkg.SHA256, pkg.Size
 		u.Sources = reader.Sources(link)
+		for _, p := range pkg.Patches {
+			ref, err := p.Resolve(base)
+			if err != nil || webURL(ref.String()) == "" {
+				continue
+			}
+			u.Patches = append(u.Patches, driver.UpdatePatch{URL: ref.String(), Sources: reader.Sources(ref.String()), Size: p.Size, SHA256: p.SHA256, BaseSize: p.BaseSize, BaseSHA256: p.BaseSHA256})
+		}
 	}
 	return u
 }

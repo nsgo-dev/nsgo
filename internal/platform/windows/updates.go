@@ -68,9 +68,19 @@ func prepareUpdates(c updates.Config, _ uintptr) {
 		enableHTTP()
 		enableHTTPToFile()
 		if !c.PageOnly {
+			updatedownload.PatchBase = windowsPatchBase
 			updatedownload.Enable()
 		}
 	}
+}
+
+// windowsPatchBase is the portable executable the update replaces, which a patch from its version's executable applies to; "" for a copy the setup installed, whose files are no package.
+func windowsPatchBase(driver.Update) string {
+	c := winUpdateConfig
+	if c.PageOnly || c.Action != driver.UpdateActionReplace || c.Origin.Kind != driver.UpdateOriginPortable {
+		return ""
+	}
+	return c.Origin.Path
 }
 
 func updaterStatus() driver.UpdaterState {

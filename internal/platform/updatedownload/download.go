@@ -14,13 +14,16 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/updatepatch"
 )
 
 // VerifyPackage, when set by the platform backend (Linux), inspects embedded
@@ -112,14 +115,50 @@ func (m partMeta) compatibleWith(h imageload.Header) bool {
 	return true
 }
 
-// SourceStall is how long a source may take to send StallBytes before Download leaves it for the next one, so that one sending a byte now and then is left as one sending nothing is; the last source is left to the caller's context.
+// SourceStall is how long a source may take to send StallBytes before Download leaves it for the next one, or, the last one, reconnects to the first again, so that one sending a byte now and then is left as one sending nothing is.
 var SourceStall = 30 * time.Second
 
-// StallBytes is how many bytes a source other than the last must send in each SourceStall.
+// StallBytes is how many bytes a source must send in each SourceStall.
 const StallBytes = 64 << 10
+
+var (
+	// Retries is how many more rounds over the sources Download makes after one that failed transiently, as a reset connection, a stall or an answer of 408, 425, 429 or 5xx does; a round that adds to the partial download starts the count again.
+	Retries = 4
+	// RetryWait is the wait before the first retry, doubled before each next.
+	RetryWait = 2 * time.Second
+)
+
+// PatchBase, set by the platform backend, is the file of the installed copy when it is an earlier version's package, which update's patches may make the new package from: the running AppImage, the portable executable or Android's installed APK; "" for none.
+var PatchBase func(update driver.Update) string
 
 // errTooLarge is the cause a fetch ends with once a source sends more bytes than the manifest says the package has.
 var errTooLarge = errors.New("updater: the source sent more bytes than the package has")
+
+// errStalled is what a source that sent less than StallBytes in a SourceStall fails with.
+var errStalled = errors.New("updater: the source stalled")
+
+// statusError is an answer other than the one asked for.
+type statusError int
+
+func (s statusError) Error() string { return fmt.Sprintf("updater: download answered %d", int(s)) }
+
+// permanentError is a failure retrying cannot mend: bytes that are not the package, or a redirect the updater refuses.
+type permanentError struct{ error }
+
+func (e permanentError) Unwrap() error { return e.error }
+
+// transient reports whether retrying may mend err.
+func transient(err error) bool {
+	var p permanentError
+	if errors.As(err, &p) || errors.Is(err, errTooLarge) {
+		return false
+	}
+	var s statusError
+	if errors.As(err, &s) {
+		return s == 408 || s == 425 || s == 429 || s >= 500
+	}
+	return true
+}
 
 // Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP
 // redirects) to a partial file in dir from each of its sources in turn
@@ -127,11 +166,16 @@ var errTooLarge = errors.New("updater: the source sent more bytes than the packa
 // fails, answers with an error or stalls for SourceStall leaves what it sent
 // for the next to resume with HTTP Range, and a source resumes its own bytes
 // with If-Range too; the final SHA-256 decides, so a mismatch discards the
-// file and starts again from the same source. It verifies size, SHA-256 and
-// any platform package metadata directly from the staged file before
-// atomically renaming it to an unpredictable filename in dir. Unverified,
-// rejected, or empty files are removed; non-empty partial files from
-// interrupted transfers are retained in caller-supplied directories so
+// file and starts again from the same source. A round over the sources that
+// failed transiently is retried Retries times, waiting RetryWait and twice as
+// long each time, resuming what the partial file holds. When the installed
+// copy is an earlier version's package (PatchBase) that one of update.Patches
+// makes the new one from, it downloads that patch instead and applies it,
+// falling back to the whole package on any failure. It verifies size,
+// SHA-256 and any platform package metadata directly from the staged file
+// before atomically renaming it to an unpredictable filename in dir.
+// Unverified, rejected, or empty files are removed; non-empty partial files
+// from interrupted transfers are retained in caller-supplied directories so
 // retries resume instead of starting from zero.
 func Download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress)) (string, error) {
 	if update.Version == "" || update.Download == "" {
@@ -143,17 +187,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	if _, err := normalizeSHA256(update.SHA256); err != nil {
 		return "", err
 	}
-	sources := update.Sources
-	if len(sources) == 0 {
-		sources = []string{update.Download}
-	}
-	urls := make([]*url.URL, 0, len(sources))
-	for _, source := range sources {
-		u, err := imageload.ParseHTTPSURL(source, false)
-		if err != nil {
-			return "", fmt.Errorf("updater: %w", err)
-		}
-		urls = append(urls, u)
+	urls, err := sourceURLs(update.Sources, update.Download)
+	if err != nil {
+		return "", err
 	}
 	if driver.UpdateHTTP() == nil && imageload.HTTPToFileNoRedirect == nil && imageload.HTTPToFile == nil && imageload.HTTPNoRedirect == nil && imageload.HTTP == nil {
 		return "", errors.New("updater: no platform HTTP client")
@@ -170,7 +206,15 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	}()
 
 	partBase, partName, metaName := partPaths(dir, update)
-	pruneOtherParts(dir, partBase)
+	keep := []string{partBase}
+	patch, basePath := choosePatch(update)
+	var patchUpdate driver.Update
+	if patch != nil {
+		patchUpdate = driver.Update{Version: update.Version, Download: patch.URL, Sources: patch.Sources, SHA256: patch.SHA256, Size: patch.Size}
+		pb, _, _ := partPaths(dir, patchUpdate)
+		keep = append(keep, pb)
+	}
+	pruneOtherParts(dir, keep...)
 
 	report := func(loaded, total int64) {
 		if total <= 0 {
@@ -181,53 +225,214 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 		}
 	}
 
+	// A partial package left by an earlier download, which fell back to it or had no patch, is resumed rather than patched.
+	if patch != nil && readPartSize(partName) == 0 {
+		dst, err := downloadPatched(ctx, update, patchUpdate, basePath, dir, urls[0].Path, report)
+		if err == nil {
+			committed = true
+			return dst, nil
+		}
+		if ctx.Err() != nil {
+			return "", err
+		}
+		logging.Warnf("nsgo: updates: the patch from the installed copy failed, downloading the whole package: %v", err)
+	}
+
+	verified, err := fetch(ctx, update, urls, dir, partName, metaName, true, report)
+	if err != nil {
+		if createdTempDir || readPartSize(partName) == 0 {
+			removePart(partName, metaName)
+		}
+		return "", err
+	}
+	dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
+	if err != nil {
+		removePart(partName, metaName)
+		return "", err
+	}
+	committed = true
+	return dst, nil
+}
+
+// sourceURLs parses sources, else download alone, as https URLs.
+func sourceURLs(sources []string, download string) ([]*url.URL, error) {
+	if len(sources) == 0 {
+		sources = []string{download}
+	}
+	urls := make([]*url.URL, 0, len(sources))
+	for _, source := range sources {
+		u, err := imageload.ParseHTTPSURL(source, false)
+		if err != nil {
+			return nil, fmt.Errorf("updater: %w", err)
+		}
+		urls = append(urls, u)
+	}
+	return urls, nil
+}
+
+// fetch reads update's file to partName from urls, resuming what it holds, and verifies it, as a package when pkg says so (VerifyPackage): a round over the sources that failed transiently is retried as Retries and RetryWait say.
+func fetch(ctx context.Context, update driver.Update, urls []*url.URL, dir, partName, metaName string, pkg bool, report imageload.Progress) (Verified, error) {
 	existing := readPartSize(partName)
 	if existing > update.Size {
 		removePart(partName, metaName)
 		existing = 0
 	}
 	if existing == update.Size {
-		if verified, err := verifyFile(partName, update); err == nil {
+		if verified, err := verifyFile(partName, update, pkg); err == nil {
 			report(existing, existing)
-			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
-			if err != nil {
-				return "", err
-			}
-			committed = true
-			return dst, nil
+			return verified, nil
 		}
 		removePart(partName, metaName)
+		existing = 0
 	}
-
-	var errs []error
-	for i, source := range urls {
-		verified, err := downloadFrom(ctx, source, i == len(urls)-1, dir, partName, metaName, update, report)
-		if err == nil {
-			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
-			if err != nil {
-				removePart(partName, metaName)
-				return "", err
+	best, left, wait := existing, Retries, RetryWait
+	for {
+		var errs []error
+		retry := false
+		for _, source := range urls {
+			verified, err := downloadFrom(ctx, source, dir, partName, metaName, update, pkg, report)
+			if err == nil {
+				return verified, nil
 			}
-			committed = true
-			return dst, nil
+			errs = append(errs, err)
+			if ctx.Err() != nil {
+				return Verified{}, errors.Join(errs...)
+			}
+			retry = retry || transient(err)
 		}
-		errs = append(errs, err)
-		if ctx.Err() != nil {
-			break
+		// A round that added to the partial download made progress, so the retries start again; one whose bytes a source sent again from the start did not.
+		if n := readPartSize(partName); n > best {
+			best, left, wait = n, Retries, RetryWait
 		}
+		if !retry || left <= 0 {
+			return Verified{}, errors.Join(errs...)
+		}
+		left--
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return Verified{}, errors.Join(append(errs, context.Cause(ctx))...)
+		case <-timer.C:
+		}
+		wait *= 2
 	}
-	if createdTempDir || readPartSize(partName) == 0 {
-		removePart(partName, metaName)
-	}
-	return "", errors.Join(errs...)
 }
 
-// downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends less than StallBytes in a SourceStall is left, and one that sends more bytes than the package has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
-func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName, metaName string, update driver.Update, report imageload.Progress) (Verified, error) {
-	if !last {
-		var stop func()
-		ctx, report, stop = stallGuard(ctx, report)
-		defer stop()
+// choosePatch is the patch of update that makes its package from the installed copy, which PatchBase names, and the copy's path: the one whose base has the copy's size and SHA-256; nil for none.
+func choosePatch(update driver.Update) (*driver.UpdatePatch, string) {
+	if len(update.Patches) == 0 || PatchBase == nil {
+		return nil, ""
+	}
+	path := PatchBase(update)
+	if path == "" {
+		return nil, ""
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ""
+	}
+	var sum string
+	for i, p := range update.Patches {
+		if p.BaseSize != info.Size() {
+			continue
+		}
+		if sum == "" {
+			if sum, err = fileSHA256(path); err != nil {
+				return nil, ""
+			}
+		}
+		if want, err := normalizeSHA256(p.BaseSHA256); err == nil && want == sum {
+			return &update.Patches[i], path
+		}
+	}
+	return nil, ""
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// downloadPatched downloads patch, which makes update's package from the file at basePath, reporting the patch's bytes, applies it, and commits the result as Download does once it verifies as the package.
+func downloadPatched(ctx context.Context, update, patch driver.Update, basePath, dir, urlPath string, report imageload.Progress) (string, error) {
+	if _, err := normalizeSHA256(patch.SHA256); err != nil || patch.Size <= 0 {
+		return "", errors.New("updater: the patch has no size or SHA-256")
+	}
+	urls, err := sourceURLs(patch.Sources, patch.Download)
+	if err != nil {
+		return "", err
+	}
+	_, partName, metaName := partPaths(dir, patch)
+	patchReport := func(loaded, total int64) {
+		if total <= 0 {
+			total = patch.Size
+		}
+		report(loaded, total)
+	}
+	if _, err := fetch(ctx, patch, urls, dir, partName, metaName, false, patchReport); err != nil {
+		return "", err
+	}
+	defer removePart(partName, metaName)
+	base, err := os.Open(basePath)
+	if err != nil {
+		return "", err
+	}
+	defer base.Close()
+	info, err := base.Stat()
+	if err != nil {
+		return "", err
+	}
+	patchFile, err := os.Open(partName)
+	if err != nil {
+		return "", err
+	}
+	defer patchFile.Close()
+	out, err := os.CreateTemp(dir, ".nsgo-update-patched-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	outName := out.Name()
+	_, err = updatepatch.Apply(base, info.Size(), patchFile, out)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(outName)
+		return "", fmt.Errorf("updater: apply the patch: %w", err)
+	}
+	// The installed copy is checked by what the patch makes of it: the package's size, SHA-256 and metadata.
+	verified, err := verifyFile(outName, update, true)
+	if err != nil {
+		_ = os.Remove(outName)
+		return "", err
+	}
+	dst, err := commitVerified(dir, urlPath, outName, "", verified)
+	if err != nil {
+		_ = os.Remove(outName)
+		return "", err
+	}
+	return dst, nil
+}
+
+// downloadFrom reads the rest of the file at partName from source and verifies it, as a package when pkg says so. A source that sends less than StallBytes in a SourceStall is left with errStalled, and one that sends more bytes than the file has is left at once, its bytes removed. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole file.
+func downloadFrom(ctx context.Context, source *url.URL, dir, partName, metaName string, update driver.Update, pkg bool, report imageload.Progress) (Verified, error) {
+	parent := ctx
+	ctx, report, stop := stallGuard(ctx, report)
+	defer stop()
+	stalled := func(err error) error {
+		if parent.Err() == nil && errors.Is(context.Cause(ctx), errStalled) {
+			return fmt.Errorf("%w: %w", context.Cause(ctx), err)
+		}
+		return err
 	}
 	existing := readPartSize(partName)
 	if existing >= update.Size {
@@ -239,32 +444,32 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 		removePart(partName, metaName)
 	}
 	if err != nil {
-		return Verified{}, err
+		return Verified{}, stalled(err)
 	}
-	verified, err := verifyFile(partName, update)
+	verified, err := verifyFile(partName, update, pkg)
 	if err == nil {
 		return verified, nil
 	}
 	removePart(partName, metaName)
 	if !resumed {
-		return Verified{}, err
+		return Verified{}, permanentError{err}
 	}
-	// Resumed bytes failed verification, as bytes another source or another version of the file sent would: read the whole package again.
+	// Resumed bytes failed verification, as bytes another source or another version of the file sent would: read the whole file again.
 	if _, err := fetchFullToFile(ctx, source, partName, metaName, update.Size, report); err != nil {
-		return Verified{}, err
+		return Verified{}, stalled(err)
 	}
-	verified, err = verifyFile(partName, update)
+	verified, err = verifyFile(partName, update, pkg)
 	if err != nil {
 		removePart(partName, metaName)
-		return Verified{}, err
+		return Verified{}, permanentError{err}
 	}
 	return verified, nil
 }
 
-// stallGuard cancels ctx's child once report has not counted StallBytes more in a SourceStall.
+// stallGuard cancels ctx's child with errStalled once report has not counted StallBytes more in a SourceStall.
 func stallGuard(ctx context.Context, report imageload.Progress) (context.Context, imageload.Progress, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	stalled := fmt.Errorf("updater: the source sent less than %d bytes in %v", StallBytes, SourceStall)
+	stalled := fmt.Errorf("%w: it sent less than %d bytes in %v", errStalled, StallBytes, SourceStall)
 	timer := time.AfterFunc(SourceStall, func() { cancel(stalled) })
 	var mu sync.Mutex
 	mark := int64(0)
@@ -308,19 +513,20 @@ func partPaths(dir string, update driver.Update) (base, partPath, metaPath strin
 	return base, filepath.Join(dir, base+".part"), filepath.Join(dir, base+".meta")
 }
 
-func pruneOtherParts(dir, keepBase string) {
+func pruneOtherParts(dir string, keepBases ...string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	keepPart := keepBase + ".part"
-	keepMeta := keepBase + ".meta"
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, ".nsgo-update-") {
 			continue
 		}
-		if name == keepPart || name == keepMeta {
+		if base, ok := strings.CutSuffix(name, ".part"); ok && slices.Contains(keepBases, base) {
+			continue
+		}
+		if base, ok := strings.CutSuffix(name, ".meta"); ok && slices.Contains(keepBases, base) {
 			continue
 		}
 		if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".meta") || strings.HasSuffix(name, ".tmp") {
@@ -392,6 +598,7 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 		}
 	}()
 	var lastResp *imageload.Response
+	transportFailed := false
 	resp, _, err = imageload.FollowHTTPSRedirects(ctx, startURL, func(ctx context.Context, cur *url.URL) (*imageload.Response, error) {
 		wroteToFile = false
 		lastResp = nil
@@ -415,9 +622,14 @@ func doFetch(ctx context.Context, startURL *url.URL, headers imageload.Header, d
 		if r != nil {
 			lastResp = r
 		}
+		transportFailed = e != nil
 		return r, e
 	})
 	if err != nil {
+		if !transportFailed && ctx.Err() == nil {
+			// The transport answered, and the updater refused where it led, as a redirect to http.
+			err = permanentError{err}
+		}
 		return lastResp, wroteToFile, err
 	}
 	return resp, wroteToFile, nil
@@ -554,7 +766,7 @@ func fetchToFile(ctx context.Context, startURL *url.URL, dir, partName, metaName
 		if resp.Status == 404 || resp.Status == 410 {
 			removePart(partName, metaName)
 		}
-		return false, fmt.Errorf("updater: download answered %d", resp.Status)
+		return false, statusError(resp.Status)
 	}
 }
 
@@ -577,7 +789,7 @@ func fetchFullToFile(ctx context.Context, startURL *url.URL, partName, metaName 
 	}
 	if resp.Status != 200 {
 		removePart(partName, metaName)
-		return false, fmt.Errorf("updater: download answered %d", resp.Status)
+		return false, statusError(resp.Status)
 	}
 	if !wroteToFile {
 		if err := os.WriteFile(partName, resp.Body, 0o600); err != nil {
@@ -700,8 +912,8 @@ func normalizeSHA256(digest string) (string, error) {
 	return digest, nil
 }
 
-// verifyFile checks the file at path against the size and SHA-256 the verified release manifest lists for update, then the platform's package metadata (VerifyPackage).
-func verifyFile(path string, update driver.Update) (Verified, error) {
+// verifyFile checks the file at path against the size and SHA-256 the verified release manifest lists for update, then, for a package (pkg), the platform's package metadata (VerifyPackage).
+func verifyFile(path string, update driver.Update, pkg bool) (Verified, error) {
 	want, err := normalizeSHA256(update.SHA256)
 	if err != nil {
 		return Verified{}, err
@@ -730,7 +942,7 @@ func verifyFile(path string, update driver.Update) (Verified, error) {
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		return Verified{}, fmt.Errorf("updater: SHA-256 mismatch: got %s, want %s", got, want)
 	}
-	if VerifyPackage != nil {
+	if pkg && VerifyPackage != nil {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return Verified{}, fmt.Errorf("updater: rewind verified download: %w", err)
 		}

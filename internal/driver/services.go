@@ -28,14 +28,26 @@ type Update struct {
 	Sources  []string
 	SHA256   string
 	Size     int64
-	Managed  UpdateManaged
-	Store    string
+	// Patches make the package from earlier versions' packages, for a copy that is one of them (updatepatch).
+	Patches []UpdatePatch
+	Managed UpdateManaged
+	Store   string
 	// Source and Accepted are what the updater keeps for the next check (UpdateRequest).
 	Source   string
 	Accepted map[string]string
 	// Releases lists, where the platform's feed says, the releases since the running one, newest first: Version's own first, then those it supersedes.
 	Releases []UpdateRelease
 	Err      string
+}
+
+// UpdatePatch is a patch that makes an update's package from the package whose size and SHA-256 are BaseSize and BaseSHA256: its URL at its origin, the Sources it is read from, in order, and its own size and SHA-256, which the verified manifest lists.
+type UpdatePatch struct {
+	URL        string
+	Sources    []string
+	Size       int64
+	SHA256     string
+	BaseSize   int64
+	BaseSHA256 string
 }
 
 // UpdateDownloadProgress reports bytes received by a platform update

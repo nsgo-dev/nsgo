@@ -97,6 +97,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -version 1.2.0 -build-number 12 \
 - Simpan paket di folder manifes: manifes mencantumkannya dengan path relatif, sehingga mirror folder itu menyajikan semuanya.
 - Nama berkas menentukan jenis tiap paket; jika tidak, tulis jenisnya setelah target: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` atau `apk`.
 - Manifes yang sudah ada di `-o` menjadi dasar: target yang dicantumkan mengganti paketnya, dan manifes lain yang diberikan sebagai argumen menambahkan targetnya, seperti yang dibutuhkan mesin yang mem-build target berbeda.
+- `-patch-from previous/nsgo-update.yaml` menunjuk manifes rilis sebelumnya, di samping paketnya: untuk setiap AppImage, executable portabel, dan APK, ia menulis patch dari paket rilis itu di samping paket yang baru (`PAKET.from-VERSI.patch`) dan mencantumkannya. Unggah patch bersama paketnya: salinan yang dipasang dari paket itu hanya mengunduh patch, salinan lain mengunduh paket utuh.
 - `NSGO_UPDATES_KEY` boleh berisi beberapa kunci rahasia yang dipisahkan spasi, dan masing-masing menandatangani. Menjalankan perintah lagi dengan kunci lain menambahkan tanda tangannya, untuk mengganti kunci atau beralih ke kunci hibrida.
 
 ### Feed untuk beberapa kanal rilis

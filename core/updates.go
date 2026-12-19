@@ -36,6 +36,8 @@ type UpdateCheck struct {
 	Sources  []string
 	SHA256   string
 	Size     int64
+	// Patches make the package from earlier versions' packages, which a download applies to the installed copy when it is one of them.
+	Patches []UpdatePatch
 	// Source and Accepted are what package updater keeps for its next check (UpdateRequest).
 	Source   string
 	Accepted map[string]string
@@ -52,6 +54,9 @@ type UpdateRelease struct {
 	Page                    string
 	Notes                   []UpdateNotes
 }
+
+// UpdatePatch is a patch that makes an update's package from an earlier version's.
+type UpdatePatch = driver.UpdatePatch
 
 // UpdateNotes is the core's part of updater.Notes: a release's notes in one language, Text or a file at URL the release manifest pins (LoadUpdateNotes).
 type UpdateNotes = driver.UpdateNotes
@@ -205,7 +210,7 @@ func DownloadUpdate(ctx context.Context, update UpdateCheck, dir string, progres
 		return "", errors.New("core: update download is unavailable")
 	}
 	d := driver.Update{App: update.App, Current: update.Current, Version: update.Version, URL: update.URL,
-		Download: update.Download, Sources: update.Sources, SHA256: update.SHA256, Size: update.Size}
+		Download: update.Download, Sources: update.Sources, SHA256: update.SHA256, Size: update.Size, Patches: update.Patches}
 	path, err := driver.UpdateDownload(ctx, d, dir, func(p driver.UpdateDownloadProgress) {
 		if progress != nil {
 			progress(UpdateDownloadProgress(p))
@@ -229,10 +234,13 @@ func InstallUpdate(cx *Scope, path string, done func(error)) {
 
 // updateDownloadStallTimeout cancels DownloadUpdateInBackground's download
 // when no bytes arrive for this duration. A slow download that keeps making
-// progress is never cancelled. Tests may override it.
+// progress is never cancelled. It backs up the platform's downloader, which
+// reconnects a stalled source and retries transient failures itself
+// (updatedownload.SourceStall, Retries) for less than this. Tests may
+// override it.
 var (
 	updateDownloadStallMu      sync.RWMutex
-	updateDownloadStallTimeout = 60 * time.Second
+	updateDownloadStallTimeout = 10 * time.Minute
 )
 
 func getUpdateDownloadStallTimeout() time.Duration {
@@ -240,7 +248,7 @@ func getUpdateDownloadStallTimeout() time.Duration {
 	d := updateDownloadStallTimeout
 	updateDownloadStallMu.RUnlock()
 	if d <= 0 {
-		return 60 * time.Second
+		return 10 * time.Minute
 	}
 	return d
 }
@@ -464,7 +472,7 @@ func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 			c.Restart = u.Restart
 			c.Managed, c.Store = UpdaterManaged(u.Managed), u.Store
 			c.App, c.Current, c.Version, c.URL = u.App, u.Current, u.Version, u.URL
-			c.Download, c.Sources, c.SHA256, c.Size = u.Download, u.Sources, u.SHA256, u.Size
+			c.Download, c.Sources, c.SHA256, c.Size, c.Patches = u.Download, u.Sources, u.SHA256, u.Size, u.Patches
 			c.Source, c.Accepted = u.Source, u.Accepted
 			c.Releases = updateReleases(u)
 			if u.Err != "" {

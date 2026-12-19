@@ -98,6 +98,7 @@ nsgo sign updates -o dist/nsgo-update.yaml -app dev.example.hello -version 1.2.0
 - Keep the packages in the manifest's folder: it lists them by relative paths, so a mirror of the folder serves everything.
 - The file name gives each package's kind; name it after the target when it does not: `dmg`, `zip`, `setup`, `exe`, `deb`, `pacman`, `appimage` or `apk`.
 - A manifest already at `-o` is the base: a listed target replaces its packages, and another manifest given as an argument adds its targets, as machines that built different targets need.
+- `-patch-from previous/nsgo-update.yaml` names an earlier release's manifest, beside its packages: for each AppImage, portable executable and APK it writes a patch from that release's package beside this one's (`PACKAGE.from-VERSION.patch`) and lists it. Upload the patches with the packages: a copy installed from that package downloads only the patch, and any other copy the whole package.
 - `NSGO_UPDATES_KEY` may hold several secret keys separated by spaces, and each signs. Running the command again with another key adds its signature, for rotating keys or moving to a hybrid one.
 - `-app` names the app's `id`, which `nsgo build` writes on its own: the app refuses a manifest naming another app, so one key can sign several apps' releases. Manifests of different apps neither merge nor join one feed.
 

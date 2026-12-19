@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/updatemanifest"
+	"github.com/nsgo-dev/nsgo/internal/updatepatch"
 )
 
 // On the direct channel, nsgo build also writes nsgo-update.yaml into the
@@ -228,6 +230,21 @@ func checkPackages(dir string, r *updatemanifest.Release) error {
 			}
 			if got.Size != pkg.Size || got.SHA256 != pkg.SHA256 {
 				return fmt.Errorf("%s: %s: size or SHA-256 differs from %s", target, pkg.URL, updatemanifest.FileName)
+			}
+		}
+		for _, pkg := range r.Targets[target] {
+			for _, p := range pkg.Patches {
+				path, err := localPackage(dir, p.URL)
+				if err != nil || path == "" {
+					continue
+				}
+				got, err := manifestPackage(path, p.URL, "")
+				if err != nil {
+					return fmt.Errorf("%s: %w", target, err)
+				}
+				if got.Size != p.Size || got.SHA256 != p.SHA256 {
+					return fmt.Errorf("%s: %s: size or SHA-256 differs from %s", target, p.URL, updatemanifest.FileName)
+				}
 			}
 		}
 	}
@@ -454,6 +471,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	rollout := fs.Duration("phased-rollout", 0, "roll out in seven groups one `interval` apart, such as 24h, for automatic checks (0 for everyone at once)")
 	notes := stringListFlag(fs, "release-notes", "a Markdown `file` of the release's notes, or LANG=FILE of its notes in LANG, a BCP 47 tag such as zh-Hans; repeat for more languages, and give the default notes, which other languages show, as FILE")
 	published := fs.String("published", "", "when the release was made, an RFC 3339 `time` (default: the base manifest's, else now)")
+	patchFrom := stringListFlag(fs, "patch-from", "an earlier release's `manifest`, beside its packages: list a patch from each of its AppImages, portable executables and APKs to this release's package of the same target and kind, written beside that package; repeatable")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: nsgo sign updates [flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]\n\nWrites and signs the update manifest of a release with NSGO_UPDATES_KEY's secret keys, separated by spaces.\nTARGET=PACKAGE lists a package of the target, such as linux_x64=app.deb; KIND is one of dmg, zip, setup, exe, deb, pacman, appimage or apk (default: by the file's name, a .exe being a setup).\nMANIFEST merges the targets of another manifest.\n\n")
 		fs.PrintDefaults()
@@ -586,6 +604,11 @@ func signUpdates(args []string, stdout io.Writer) error {
 			return err
 		}
 	}
+	for _, from := range *patchFrom {
+		if err := addPatches(&m, dir, from, appID); err != nil {
+			return err
+		}
+	}
 	if err := checkPackages(dir, &m); err != nil {
 		return err
 	}
@@ -612,6 +635,101 @@ func signUpdates(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "Signed %s %s (build %s) for %s with %s\n", *out, m.Version, m.Build, strings.Join(slices.Sorted(maps.Keys(m.Targets)), ", "), strings.Join(by, ", "))
 	return err
+}
+
+// addPatches lists in m, the release whose manifest is in dir, a patch from each package of the release the manifest at from lists, beside its packages, to m's package of the same target and kind, for the kinds whose installed copy is the package (updatemanifest.Kind.Patchable). It writes each patch beside m's package as PACKAGE.from-VERSION.patch, replacing one from the same package.
+func addPatches(m *updatemanifest.Release, dir, from, app string) error {
+	f, err := readManifest(from)
+	if err != nil {
+		return err
+	}
+	if f == nil {
+		return fmt.Errorf("-patch-from %s: no such manifest", from)
+	}
+	prev, err := onlyRelease(from, f)
+	if err != nil {
+		return err
+	}
+	if f.App != "" && app != "" && f.App != app {
+		return fmt.Errorf("-patch-from %s is the manifest of %s, not %s", from, f.App, app)
+	}
+	if prev.Version == m.Version && prev.Build == m.Build {
+		return fmt.Errorf("-patch-from %s is the manifest of this release", from)
+	}
+	fromDir, err := filepath.Abs(filepath.Dir(from))
+	if err != nil {
+		return err
+	}
+	for _, target := range slices.Sorted(maps.Keys(m.Targets)) {
+		pkgs := slices.Clone(m.Targets[target])
+		for i := range pkgs {
+			pkg := &pkgs[i]
+			if !pkg.Kind.Patchable() {
+				continue
+			}
+			j := slices.IndexFunc(prev.Targets[target], func(p updatemanifest.Package) bool { return p.Kind == pkg.Kind })
+			if j < 0 {
+				continue
+			}
+			old := prev.Targets[target][j]
+			if old.SHA256 == pkg.SHA256 {
+				continue
+			}
+			oldPath, err := localPackage(fromDir, old.URL)
+			if err != nil {
+				return err
+			}
+			if oldPath == "" {
+				return fmt.Errorf("-patch-from %s: %s: %s is not beside the manifest; download it there", from, target, old.URL)
+			}
+			newPath, err := localPackage(dir, pkg.URL)
+			if err != nil {
+				return err
+			}
+			if newPath == "" {
+				return fmt.Errorf("%s: %s is not beside the manifest, so a patch to it cannot be made", target, pkg.URL)
+			}
+			patch, err := writePatch(oldPath, newPath, old, *pkg, prev.Version)
+			if err != nil {
+				return fmt.Errorf("%s: %w", target, err)
+			}
+			if patch.URL, err = relativeRef(dir, patch.URL); err != nil {
+				return err
+			}
+			pkg.Patches = slices.DeleteFunc(slices.Clone(pkg.Patches), func(p updatemanifest.Patch) bool { return p.BaseSHA256 == patch.BaseSHA256 })
+			pkg.Patches = append(pkg.Patches, patch)
+		}
+		m.Targets[target] = pkgs
+	}
+	return nil
+}
+
+// writePatch writes the patch from the package at oldPath, as old lists it, to the one at newPath, as pkg lists it, beside newPath, and describes it by its path.
+func writePatch(oldPath, newPath string, old, pkg updatemanifest.Package, oldVersion string) (updatemanifest.Patch, error) {
+	base, err := os.ReadFile(oldPath)
+	if err != nil {
+		return updatemanifest.Patch{}, err
+	}
+	if sum := sha256.Sum256(base); int64(len(base)) != old.Size || hex.EncodeToString(sum[:]) != old.SHA256 {
+		return updatemanifest.Patch{}, fmt.Errorf("%s: size or SHA-256 differs from its manifest's", oldPath)
+	}
+	result, err := os.ReadFile(newPath)
+	if err != nil {
+		return updatemanifest.Patch{}, err
+	}
+	if sum := sha256.Sum256(result); int64(len(result)) != pkg.Size || hex.EncodeToString(sum[:]) != pkg.SHA256 {
+		return updatemanifest.Patch{}, fmt.Errorf("%s: size or SHA-256 differs from the manifest's", newPath)
+	}
+	var b bytes.Buffer
+	if err := updatepatch.Make(base, result, &b); err != nil {
+		return updatemanifest.Patch{}, err
+	}
+	path := newPath + ".from-" + fileSafe(oldVersion) + ".patch"
+	if err := writeFile(path, b.Bytes()); err != nil {
+		return updatemanifest.Patch{}, err
+	}
+	sum := sha256.Sum256(b.Bytes())
+	return updatemanifest.Patch{URL: path, Size: int64(b.Len()), SHA256: hex.EncodeToString(sum[:]), BaseSize: old.Size, BaseSHA256: old.SHA256}, nil
 }
 
 // moveNotes is notes, which a manifest in from lists, as one in dir lists
@@ -707,6 +825,18 @@ func mergeManifest(m *updatemanifest.Release, name, app *string, dir, path strin
 			if file != "" {
 				if pkg.URL, err = relativeRef(dir, file); err != nil {
 					return err
+				}
+			}
+			pkg.Patches = slices.Clone(pkg.Patches)
+			for i, p := range pkg.Patches {
+				file, err := localPackage(from, p.URL)
+				if err != nil {
+					return err
+				}
+				if file != "" {
+					if pkg.Patches[i].URL, err = relativeRef(dir, file); err != nil {
+						return err
+					}
 				}
 			}
 			moved = append(moved, pkg)

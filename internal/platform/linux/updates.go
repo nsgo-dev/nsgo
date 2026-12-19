@@ -66,6 +66,14 @@ func installUpdate(path string, done func(error)) {
 	}()
 }
 
+// linuxPatchBase is the running AppImage when the update replaces it, which a patch from its version's package applies to; "" for a package dpkg or pacman installs, as the installed files are no package.
+func linuxPatchBase(update driver.Update) string {
+	if updates.LinuxPackageFormat(update.Download) != updates.LinuxPackageAppImage || !updates.LinuxOffers(updateConfig, update.Download) {
+		return ""
+	}
+	return updateConfig.Origin.Path
+}
+
 // verifyLinuxDownloadedPackage checks embedded Debian, Arch, or AppImage
 // metadata from the digest-verified open file descriptor before the
 // download is committed, preventing downgrade and cross-package swap attacks.
@@ -118,6 +126,7 @@ func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	c := updateConfig
 	if c.ManifestKey != "" && !c.PageOnly {
 		updatedownload.VerifyPackage = verifyLinuxDownloadedPackage
+		updatedownload.PatchBase = linuxPatchBase
 		updatedownload.Enable()
 	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {

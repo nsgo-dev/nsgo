@@ -32,7 +32,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 | Item | NSH reference | Done when |
 | --- | --- | --- |
 | Pens on HarmonyOS and mini programs | #2142, #3355 | HarmonyOS's touches name a pen and carry its pressure and tilt from the touch object's source tool, pressure and tilt, and mini programs' carry `force` as pressure; both report every touch as a finger at the default pressure now |
-| Update downloads that recover | #2800, #3190 | Linux's and Android's direct downloads (`internal/platform/updatedownload`) retry transient failures, time out a stalled body and fetch a patch from the previous version; they resume with HTTP Range already, as NSH's #2489 does |
 | Component props | #3538, #2873, #2354 | `base.Select` reports its search query and lets the app own it, `base.Tabs` takes an orientation that picks its arrow keys, and the system alert takes a text field |
 | System menus from buttons on phones | #1736, #2549, #5257 | A button opens the system's menu on iOS and Android, as `Scope.PopupMenu` does on the desktops, and an iOS menu that opens upward keeps its item order |
 | Styles | #3774, #2894, #4145 | `core.Style` takes a first-line text indent and a rounded inset clip path that transitions, and `Blur` filters transition |

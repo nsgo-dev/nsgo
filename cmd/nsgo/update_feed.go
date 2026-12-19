@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/appcast"
@@ -240,6 +241,11 @@ func feedReleases(f *updatemanifest.File, path, base, from, dir string, trusted 
 				if pkgs[i].URL, err = place(target, pkg.URL, pkg.Size, pkg.SHA256); err != nil {
 					return nil, err
 				}
+				for j, p := range pkg.Patches {
+					if pkgs[i].Patches[j].URL, err = place(target, p.URL, p.Size, p.SHA256); err != nil {
+						return nil, err
+					}
+				}
 			}
 		}
 		// The notes files of the releases a feed keeps move with them, so a client several releases behind reads each one's notes.
@@ -263,6 +269,9 @@ func cloneTargets(targets map[string][]updatemanifest.Package) map[string][]upda
 	clone := make(map[string][]updatemanifest.Package, len(targets))
 	for target, pkgs := range targets {
 		clone[target] = append([]updatemanifest.Package(nil), pkgs...)
+		for i := range clone[target] {
+			clone[target][i].Patches = slices.Clone(clone[target][i].Patches)
+		}
 	}
 	return clone
 }
