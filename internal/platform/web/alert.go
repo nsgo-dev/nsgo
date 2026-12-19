@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"syscall/js"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -168,9 +169,15 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		if e.Get("shiftKey").Bool() {
 			step = -1
 		}
-		stops := a.buttons
+		// A disabled button takes no focus, as a required field's actions while it is empty.
+		var stops []js.Value
 		if a.input.Truthy() {
-			stops = append([]js.Value{a.input}, stops...)
+			stops = append(stops, a.input)
+		}
+		for _, b := range a.buttons {
+			if !b.Get("disabled").Bool() {
+				stops = append(stops, b)
+			}
 		}
 		i := slices.IndexFunc(stops, func(b js.Value) bool { return b.Equal(s.doc.Get("activeElement")) })
 		n := len(stops)
@@ -182,7 +189,8 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		if c.Input.SelectAll {
 			a.input.Call("select")
 		} else {
-			n := a.input.Get("value").Get("length").Int()
+			// The caret after the text, counted in UTF-16 units as the DOM counts them: a JavaScript string has no properties to Get from Go.
+			n := len(utf16.Encode([]rune(a.input.Get("value").String())))
 			a.input.Call("setSelectionRange", n, n)
 		}
 	} else {
@@ -209,7 +217,7 @@ func (s *surface) answer(a *alert, index int) {
 	if a.input.Truthy() {
 		text = a.input.Get("value").String()
 	}
-	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: a.id, Index: index, Text: text})
+	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: a.id, Index: index, Text: text, Finished: a.input.Truthy()})
 }
 
 // alertField has Return in a's field choose its last default action, and

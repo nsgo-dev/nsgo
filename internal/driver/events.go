@@ -189,7 +189,7 @@ const (
 	// EventBackCancelled says the back gesture EventBackStarted announced
 	// was given up.
 	EventBackCancelled
-	// EventAlert answers ItemAlert Count with the button at Index, or -1.
+	// EventAlert answers ItemAlert Count with the button at Index, or -1, and, when Finished, the text its field (AlertConfig.Input) held in Text: Finished is false where the platform showed no field.
 	EventAlert
 	// EventClipboard answers ItemReadClipboard Count with what it read:
 	// the Text, the image in Data (a *ClipboardImage, nil for none), the

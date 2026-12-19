@@ -124,9 +124,29 @@ func TestShowAlertSendsItsFieldAndWritesBackTheText(t *testing.T) {
 	if sent == in || *sent != (AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true}) {
 		t.Fatalf("the platform got %+v (shared %v), want a copy of the app's field", *sent, sent == in)
 	}
-	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1, Text: "Holiday"})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1, Text: "Holiday", Finished: true})
 	if got != "Holiday" || sent.Value != "Trip" {
 		t.Fatalf("done read %q and the platform's copy holds %q, want Holiday and Trip", got, sent.Value)
+	}
+}
+
+func TestShowAlertKeepsTheStartingTextWhereNoFieldShowed(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+
+	in := &AlertInput{Value: "Trip", Required: true}
+	got := "unset"
+	cx.ShowAlert(AlertConfig{Title: "Rename", Input: in, Actions: []AlertAction{{Label: "Cancel", Role: AlertCancel}, {Label: "Save"}}},
+		func(int) { got = in.Value })
+	it := command(h.commit(), driver.ItemAlert)
+	if it == nil || it.Alert() == nil {
+		t.Fatal("ShowAlert emitted no ItemAlert")
+	}
+	// A platform without the field answers without its text, as Windows does.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1})
+	if got != "Trip" {
+		t.Fatalf("done read %q, want the starting Trip", got)
 	}
 }
 

@@ -134,4 +134,31 @@ func TestAlertFieldRequiresText(t *testing.T) {
 	if c, sv := disabled(); c || !sv {
 		t.Fatalf("empty, cancel disabled %v and save %v, want only save", c, sv)
 	}
+	tab := func() {
+		a.layer.Call("dispatchEvent", js.Global().Get("KeyboardEvent").New("keydown", map[string]any{"key": "Tab", "bubbles": true}))
+	}
+	tab()
+	if !a.buttons[0].Equal(doc.Get("activeElement")) {
+		t.Fatal("Tab from the field did not reach cancel")
+	}
+	tab()
+	if !a.input.Equal(doc.Get("activeElement")) {
+		t.Fatal("Tab from cancel did not pass the disabled save back to the field")
+	}
+}
+
+func TestAlertFieldPutsTheCaretAfterItsText(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	s := &surface{doc: doc}
+	s.env.ReduceMotion = true
+	s.showAlert(&driver.AlertConfig{ID: 1, Title: "Rename", Input: &driver.AlertInput{Value: "Tr\U0001F600p"},
+		Actions: []driver.AlertAction{{Label: "Save"}}})
+	a := s.alerts[0]
+	defer a.layer.Call("remove")
+	if start, end := a.input.Get("selectionStart").Int(), a.input.Get("selectionEnd").Int(); start != 5 || end != 5 {
+		t.Fatalf("the caret is at %d to %d, want 5 after the text", start, end)
+	}
 }

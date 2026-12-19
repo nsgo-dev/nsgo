@@ -246,3 +246,36 @@ func TestTabsSegmentedDarkIndicator(t *testing.T) {
 		t.Fatalf("dark segmented indicator effects = %+v, want softer shadow", darkThumb.Effects)
 	}
 }
+
+// TestTabsTakeOnlyLeftAndRight moves through the tabs with Left and Right, which run in a row, and leaves Up and Down to the page.
+func TestTabsTakeOnlyLeftAndRight(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		selected := core.NewSignal(cx, 0)
+		return Tabs[int]{Label: "tabs", Value: selected.Get, OnChange: selected.Set,
+			Options: []Option[int]{{Value: 0, Label: "One", TestID: "t0"}, {Value: 1, Label: "Two", TestID: "t1"}}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	focus := func() string {
+		for _, id := range []string{"t0", "t1"} {
+			if app.Find("id:" + id).Focused {
+				return id
+			}
+		}
+		return ""
+	}
+	app.Key("Tab")
+	if got := focus(); got != "t0" {
+		t.Fatalf("Tab focused %q, want t0", got)
+	}
+	app.Key("down")
+	if got := focus(); got != "t0" {
+		t.Fatalf("Down moved the focus to %q, want it left on t0", got)
+	}
+	app.Key("right")
+	if got := focus(); got != "t1" {
+		t.Fatalf("Right focused %q, want t1", got)
+	}
+	app.Key("up")
+	if got := focus(); got != "t1" {
+		t.Fatalf("Up moved the focus to %q, want it left on t1", got)
+	}
+}

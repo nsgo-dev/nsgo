@@ -7750,12 +7750,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (answered[0]) return;
             answered[0] = true;
             alerts.remove(id);
-            event(Protocol.EVENT_ALERT, 0, id, 0, 0, input == null ? "" : input.getText().toString(), 0, 0, index);
+            // finished says the text is the field's, which the app's Input.Value takes.
+            event(Protocol.EVENT_ALERT, 0, id, 0, 0, input == null ? "" : input.getText().toString(), 0, 0, index, 0, 0,
+                    0, 0, null, 0, 0, false, "", input != null);
         };
         AlertDialog.Builder b = new AlertDialog.Builder(getContext(), dark()
                 ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                 : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
         int[] buttons = count <= 3 && !sheet ? buttons(count, cancel) : null;
+        android.widget.ArrayAdapter<String> list = null;
         if (buttons == null) {
             // A message hides a list, so the title takes it.
             String heading = title.isEmpty() || message.isEmpty() ? title + message : title + "\n\n" + message;
@@ -7768,7 +7771,25 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             String[] items = new String[n];
             for (int i = 0; i < n; i++) items[i] = labels[indices[i]];
-            b.setItems(items, (d, which) -> answer.accept(indices[which]));
+            if (field != null && required) {
+                // A required field disables the rows of every action but the cancel ones while it is empty, as it does buttons.
+                EditText typed = field;
+                list = new android.widget.ArrayAdapter<String>(b.getContext(), android.R.layout.select_dialog_item,
+                        android.R.id.text1, items) {
+                    @Override public boolean areAllItemsEnabled() { return false; }
+                    @Override public boolean isEnabled(int position) {
+                        return typed.length() > 0 || roles[indices[position]] == Protocol.ALERT_CANCEL;
+                    }
+                    @Override public View getView(int position, View convert, android.view.ViewGroup parent) {
+                        View row = super.getView(position, convert, parent);
+                        row.setEnabled(isEnabled(position));
+                        return row;
+                    }
+                };
+                b.setAdapter(list, (d, which) -> answer.accept(indices[which]));
+            } else {
+                b.setItems(items, (d, which) -> answer.accept(indices[which]));
+            }
         } else {
             if (!title.isEmpty()) b.setTitle(title);
             if (!message.isEmpty()) b.setMessage(message);
@@ -7809,31 +7830,39 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         for (int i = 0; buttons != null && i < count; i++) {
             if (roles[i] == Protocol.ALERT_DESTRUCTIVE) dialog.getButton(buttons[i]).setTextColor(DESTRUCTIVE);
         }
-        if (input != null) alertField(dialog, input, buttons, roles, selectAll, required);
+        if (input != null) alertField(dialog, input, buttons, list, roles, selectAll, required, answer);
     }
 
     /**
-     * Focuses an alert's text field, its text selected or the caret at its
-     * end; Return chooses the last default action, and a required field
-     * keeps every action but the cancel ones disabled while it is empty.
+     * Focuses an alert's text field, its text selected or the caret at its end; Return chooses the last default action, and a required field keeps every action but the cancel ones disabled while it is empty, the buttons or, for more than three actions, the rows of list, null when not required.
      */
-    private static void alertField(AlertDialog dialog, EditText field, int[] buttons, int[] roles, boolean selectAll,
-            boolean required) {
+    private static void alertField(AlertDialog dialog, EditText field, int[] buttons,
+            android.widget.ArrayAdapter<String> list, int[] roles, boolean selectAll, boolean required,
+            IntConsumer answer) {
         field.requestFocus();
         if (selectAll) field.selectAll();
         else field.setSelection(field.length());
         int enter = -1;
-        for (int i = 0; buttons != null && i < roles.length; i++) {
+        for (int i = 0; i < roles.length; i++) {
             if (roles[i] == Protocol.ALERT_DEFAULT) enter = i;
         }
-        android.widget.Button chosen = enter >= 0 ? dialog.getButton(buttons[enter]) : null;
+        int chosen = enter;
         field.setOnEditorActionListener((v, action, event) -> {
-            if (chosen == null || !chosen.isEnabled()) return false;
-            chosen.performClick();
+            if (chosen < 0 || required && field.length() == 0) return false;
+            if (buttons != null) {
+                dialog.getButton(buttons[chosen]).performClick();
+            } else {
+                answer.accept(chosen);
+                dialog.dismiss();
+            }
             return true;
         });
-        if (!required || buttons == null) return;
+        if (!required) return;
         Runnable enable = () -> {
+            if (list != null) {
+                list.notifyDataSetChanged();
+                return;
+            }
             boolean on = field.length() > 0;
             for (int i = 0; i < roles.length; i++) {
                 if (roles[i] != Protocol.ALERT_CANCEL) dialog.getButton(buttons[i]).setEnabled(on);

@@ -1550,7 +1550,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			if shown.ctrl != 0 {
 				shown.ctrl.Send(sel("dismissViewControllerAnimated:completion:"), false, objc.ID(0))
 			}
-			t.s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: dispatchIdx, Text: alertText(shown.ctrl)})
+			t.s.engine.Dispatch(alertAnswer(shown.ctrl, id, dispatchIdx))
 		})
 		return err
 	}

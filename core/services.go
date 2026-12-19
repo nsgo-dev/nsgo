@@ -37,7 +37,7 @@ func alertDismissLabel(lang string) string {
 	return driver.AlertDismissLabel(lang)
 }
 
-// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. With a.Input, it sets a.Input.Value to the text the user left in the field before done; an action sheet with a field panics. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
+// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. With a.Input, it sets a.Input.Value to the text the user left in the field before done, and leaves it as it was where the platform shows no field; an action sheet with a field panics. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
 func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 	t := cx.tree()
 	if t == nil {
@@ -80,9 +80,8 @@ type alertWait struct {
 	input     *AlertInput
 }
 
-// answerAlert answers alert id with the action at index, or -1, and the
-// text its field held.
-func (t *Tree) answerAlert(id uint32, index int, text string) {
+// answerAlert answers alert id with the action at index, or -1, and the text its field held when the platform showed the field (shown).
+func (t *Tree) answerAlert(id uint32, index int, text string, shown bool) {
 	w, ok := t.alerts[id]
 	if !ok {
 		return
@@ -91,7 +90,7 @@ func (t *Tree) answerAlert(id uint32, index int, text string) {
 	if w.synthetic {
 		index = -1
 	}
-	if w.input != nil {
+	if w.input != nil && shown {
 		w.input.Value = text
 	}
 	owner := w.owner

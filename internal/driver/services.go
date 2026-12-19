@@ -105,10 +105,7 @@ type AlertConfig struct {
 	// Cancelable lets Escape, back and a press outside close it without
 	// an action, answered with -1.
 	Cancelable bool
-	// Input is a text field in an alert, never an action sheet, focused as
-	// it shows: the system's own on macOS, iOS, Android and the web, whose
-	// EventAlert carries its text in Text; elsewhere the alert shows
-	// without it, answered with no text.
+	// Input is a text field in an alert, never an action sheet, focused as it shows: the system's own on macOS, iOS, tvOS, Android and the web, whose EventAlert carries its text in Text, with Finished; elsewhere the alert shows without it, answered without Finished, and Value stays as it was.
 	Input *AlertInput
 	// ID numbers the alert; the engine sets it.
 	ID uint32

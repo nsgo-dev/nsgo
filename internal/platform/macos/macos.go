@@ -2775,7 +2775,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 			index = order[index]
 		}
 		if !s.closed {
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text})
+			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text, Finished: field != 0})
 		}
 		if s.alerts != nil {
 			delete(s.alerts, id)

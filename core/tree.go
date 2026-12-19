@@ -3373,7 +3373,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		return
 	case driver.EventAlert:
-		t.answerAlert(ev.Count, ev.Index, ev.Text)
+		t.answerAlert(ev.Count, ev.Index, ev.Text, ev.Finished)
 		return
 	case driver.EventUpdate:
 		if state, ok := ev.Data.(*driver.UpdaterState); ok && state != nil {

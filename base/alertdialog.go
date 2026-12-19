@@ -18,10 +18,7 @@ type AlertDialog struct {
 	// CloseOnBackdropPress a press outside; both are off for an alert and
 	// on for an action sheet when unset.
 	CloseOnEscape, CloseOnBackdropPress core.Toggle
-	// Input is a text field in an alert, never an action sheet, whose
-	// Value holds the text the user left there when done runs. macOS,
-	// iOS, Android and the web show the system's own; elsewhere the alert
-	// shows without it and Value ends empty.
+	// Input is a text field in an alert, never an action sheet, whose Value holds the text the user left there when done runs. macOS, iOS, tvOS, Android and the web show the system's own; elsewhere the alert shows without it and Value keeps the text it started with.
 	Input *core.AlertInput
 }
 

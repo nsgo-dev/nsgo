@@ -1550,7 +1550,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 				delete(s.alerts, id)
 			}
 			stopField()
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: alertText(ctrl)})
+			s.engine.Dispatch(alertAnswer(ctrl, id, index))
 		})
 		action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
 			apple.NSString(label), style, handler)
@@ -1647,16 +1647,18 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	shown.Release()
 }
 
-// alertText is the text in the field of alert controller ctrl, "" without one.
-func alertText(ctrl objc.ID) string {
+// alertAnswer is the EventAlert answering alert id of controller ctrl with the action at index, carrying the text in its field, if it has one.
+func alertAnswer(ctrl objc.ID, id uint32, index int) driver.Event {
+	ev := driver.Event{Kind: driver.EventAlert, Count: id, Index: index}
 	if ctrl == 0 {
-		return ""
+		return ev
 	}
 	fields := ctrl.Send(sel("textFields"))
 	if fields == 0 || objc.Send[uint](fields, sel("count")) == 0 {
-		return ""
+		return ev
 	}
-	return apple.GoString(fields.Send(sel("firstObject")).Send(sel("text")))
+	ev.Text, ev.Finished = apple.GoString(fields.Send(sel("firstObject")).Send(sel("text"))), true
+	return ev
 }
 
 // pressOutside reports a touch going down to each view listening for

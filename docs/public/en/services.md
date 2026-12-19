@@ -24,7 +24,7 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
-`Input` adds a text field to an alert, never an action sheet: macOS, iOS, Android and the web show the system's own, focused, and elsewhere the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there. `SelectAll` selects the starting text, and `Required` disables every action but the cancel ones while the field is empty. A test types into it with `App.AnswerInput`:
+`Input` adds a text field to an alert, never an action sheet: macOS, iOS, tvOS, Android and the web show the system's own, focused, and elsewhere the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there, or the text it started with where no field showed. `SelectAll` selects the starting text, and `Required` disables every action but the cancel ones while the field is empty. A test types into it with `App.AnswerInput`:
 
 ```go
 name := &core.AlertInput{Value: "Trip", SelectAll: true, Required: true}

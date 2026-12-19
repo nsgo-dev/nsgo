@@ -217,7 +217,8 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 				return s
 			}, Children: children, LabelFunc: label, TestID: o.TestID}
 	})}
-	return base.Tabs{Style: list, StyleFunc: func() core.Style {
+	// The tabs always run in a row, so Up and Down stay the page's.
+	return base.Tabs{Axis: new(base.Horizontal), Style: list, StyleFunc: func() core.Style {
 		style := core.Style{}
 		if t.Equal {
 			style.GridTemplateColumns = core.GridTracks(fmt.Sprintf("repeat(%d, minmax(0, 1fr))", max(1, len(options()))))
