@@ -231,7 +231,7 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 
 - The columns are two `ResizablePanelGroup`s, the sidebar beside one splitting the content and the detail, so the sidebar's handle takes from the detail and keeps the content column, as NSH's left dock and center do. `SplitColumnWidth` normalizes as NSH's: bounds that are not positive and finite are unset, `Min` shrinks to `Max`, `Ideal` clamps, and an unset `Min` is the smaller of `PanelMinSize` and `Ideal`.
 - NSH collapses to one column by the window's size class, below 600 points; NSGo changes nothing by device, so the window's width below the app's `CompactWidth` does. Hidden columns stay mounted with `Display: None`, so each stack keeps its pages, and the shown one fills the view whatever its bounds.
-- Goal: on iOS, NSH's columns are a `UISplitViewController`'s, whose sidebar floats in Liquid Glass and collapses into one navigation stack; NSGo's are the same resizable columns on every target so far.
+- Goal: on iOS, NSH's columns are a `UISplitViewController`'s, whose sidebar floats in Liquid Glass and collapses into one navigation stack; NSGo's are the same resizable columns on every target so far ([#5041](https://github.com/nsgo-dev/nsgo/issues/5041), with a styled `ui` form and a gallery demo).
 
 ## Dock
 
