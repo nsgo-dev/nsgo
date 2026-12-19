@@ -668,8 +668,46 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	if spaced := p.spacedWidth(limit); spaced > w {
 		w = spaced
 	}
+	if indented := p.indentedWidth(limit); indented > w {
+		w = indented
+	}
 	p.lastLimit, p.lastW, p.lastH, p.hasMeasured = limit, w, h, true
 	return pangoMeasuredSize(w, h, width, limit)
+}
+
+// indentedWidth returns, in Pango units, the width the measuring layout's lines take with the indent Pango gives the first line of each paragraph, which it leaves out of the layout's size but counts when it breaks lines. It is no wider than limit.
+func (p *preparedText) indentedWidth(limit int32) int32 {
+	if !(p.style.Indent > 0) {
+		return 0
+	}
+	indent := int32(math.Round(float64(p.style.Indent) * pangoScale))
+	iter := pangoLayoutGetIter(p.layout)
+	defer pangoLayoutIterFree(iter)
+	var need int32
+	for {
+		line := pangoLayoutIterGetLine(iter)
+		from := min(int(*(*int32)(unsafe.Add(cPointer(line), 8))), len(p.text))
+		var ink, logical pangoRectangle
+		pangoLayoutIterGetLineExtents(iter, &ink, &logical)
+		width := logical.Width
+		if startsParagraph(p.text, from) {
+			width += indent
+		}
+		need = max(need, width)
+		if pangoLayoutIterNextLine(iter) == 0 {
+			break
+		}
+	}
+	return pangoSpacedWidth(need, limit)
+}
+
+// startsParagraph says whether the byte at i of text opens a paragraph, as Pango breaks them.
+func startsParagraph(text string, i int) bool {
+	if i <= 0 {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(text[:i])
+	return r == '\n' || r == '\r' || r == '\u2029'
 }
 
 // spacedWidth returns, in Pango units, the width at which the measuring layout breaks its lines as it has at limit: Pango leaves the letter spacing before a line's first cluster and after its last out of the line's width, but counts it when it breaks lines, so a text laid out again at its measured width would break once more (#489). It is no wider than limit, at which the lines already fit.
