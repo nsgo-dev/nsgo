@@ -542,6 +542,8 @@ func TestFrameworkAttributeIDs(t *testing.T) {
 		"drawable":                    0x01010199,
 		"networkSecurityConfig":       0x01010527,
 		"usesCleartextTraffic":        0x010104ec,
+		"allowBackup":                 0x01010280,
+		"dataExtractionRules":         0x0101063e,
 		"enabled":                     0x0101000e,
 		"shortcutId":                  0x01010528,
 		"shortcutShortLabel":          0x01010529,
