@@ -169,10 +169,10 @@ func baseNumberInputForm(cx *core.Scope, value, step *core.Signal[float64], disa
 	}}
 }
 
-func baseOtpInputForm(cx *core.Scope, last *core.Signal[string], masked, disabled *core.Signal[bool]) Form {
+func baseOtpInputForm(cx *core.Scope, last *core.Signal[string], masked, disabled, letters *core.Signal[bool]) Form {
 	tr := locales.For(cx)
 	return Form{Name: "base.OtpInput", Stage: func() core.Node {
-		return base.OtpInput{Length: 6, Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set,
+		return base.OtpInput{Length: 6, Validation: otpValidation(letters.Get()), Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set,
 			Style: core.Style{Direction: core.Row, Gap: 4}, GroupStyle: core.Style{Direction: core.Row, Gap: 4},
 			CellStyle: core.Style{Width: core.Pt(32), Height: core.Pt(36), FontSize: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, BorderWidth: 1}, CellStyleFunc: bareField(cx)}
 	}}

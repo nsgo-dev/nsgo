@@ -12,6 +12,8 @@ import (
 // them, with the system's code autofill.
 type OtpInput struct {
 	Length int
+	// Validation is what the cells take: digits by default.
+	Validation base.OtpInputValidation
 	// Value makes the code controlled; DefaultValue starts its own.
 	Value        func() string
 	DefaultValue string
@@ -62,7 +64,7 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 		text.LineHeight = lineHeight
 	}
 	caretHeight := cmp.Or(o.CaretHeight, max(lineHeight-2, 1))
-	return base.OtpInput{Length: o.Length, Value: o.Value, DefaultValue: o.DefaultValue, Masked: o.Masked, Disabled: o.Disabled, Groups: o.Groups,
+	return base.OtpInput{Length: o.Length, Validation: o.Validation, Value: o.Value, DefaultValue: o.DefaultValue, Masked: o.Masked, Disabled: o.Disabled, Groups: o.Groups,
 		OnChange: o.OnChange, OnComplete: o.OnComplete, Label: o.Label, LabelFunc: o.LabelFunc, Ref: o.Ref, TestID: o.TestID,
 		Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 12}.Merge(o.Style),
 		GroupStyle: core.Style{Direction: core.Row, Gap: 6},

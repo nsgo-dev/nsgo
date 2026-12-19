@@ -459,7 +459,7 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 			edit((*segmentEditor).clearSegment)
 		}
 		for _, r := range inserted {
-			if d, ok := otpDigit(r); ok {
+			if d, ok := otpChar(r, OtpInputNumeric); ok {
 				edit(func(e *segmentEditor) bool { return e.inputDigit(int(d - '0')) })
 			} else if pm, ok := c.periods.period(r); ok {
 				edit(func(e *segmentEditor) bool { return e.inputPeriod(pm) })

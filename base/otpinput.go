@@ -21,7 +21,8 @@ const (
 )
 
 // OtpInput is a fixed number of digits entered into cells, a code from a
-// text message. One native field, transparent and over the cells, owns the
+// text message, or of letters and digits, a code from an email
+// (OtpInputAlphanumeric). One native field, transparent and over the cells, owns the
 // keyboard: typing, input methods, paste, the system's code autofill and
 // what assistive technology knows; the cells only show the code, so the
 // caret stays at the end and nothing is edited in the middle. The code is
@@ -32,6 +33,8 @@ type OtpInput struct {
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	Length  int
+	// Validation is what the cells take: digits by default.
+	Validation OtpInputValidation
 	// Value makes the code controlled, shown as it is; DefaultValue starts
 	// its own.
 	Value        func() string
@@ -71,6 +74,17 @@ type OtpInput struct {
 	Tooltip  core.Node
 }
 
+// OtpInputValidation is what an OtpInput takes.
+type OtpInputValidation uint8
+
+const (
+	// OtpInputNumeric takes digits, with the number pad.
+	OtpInputNumeric OtpInputValidation = iota
+	// OtpInputAlphanumeric takes ASCII letters and digits, with the full
+	// keyboard: letters upper-cased, as codes compare without case.
+	OtpInputAlphanumeric
+)
+
 // OtpInputRef is an OtpInput's ref.
 type OtpInputRef struct{ field *core.Ref }
 
@@ -81,13 +95,21 @@ func (r *OtpInputRef) Focus() {
 	}
 }
 
-// otpDigit is c as an ASCII digit: itself, or a full-width digit's.
-func otpDigit(c rune) (rune, bool) {
+// otpChar is c as a character v takes: an ASCII digit, or with
+// OtpInputAlphanumeric an upper-case ASCII letter, from itself or its
+// full-width form, as an East Asian input method types it.
+func otpChar(c rune, v OtpInputValidation) (rune, bool) {
+	if c >= '０' && c <= 'ｚ' {
+		c = c - '０' + '0'
+	}
 	switch {
 	case c >= '0' && c <= '9':
 		return c, true
-	case c >= '０' && c <= '９':
-		return c - '０' + '0', true
+	case v != OtpInputAlphanumeric:
+	case c >= 'A' && c <= 'Z':
+		return c, true
+	case c >= 'a' && c <= 'z':
+		return c - 'a' + 'A', true
 	}
 	return 0, false
 }
@@ -104,13 +126,13 @@ func otpDiff(before, after string) (int, string) {
 }
 
 // otpEdit is the code after an edit of shown that removed deleted
-// characters at its end and inserted inserted: its digits appended while
-// the code is shorter than length, or, length of them at once, a paste or
+// characters at its end and inserted inserted: the characters v takes
+// appended while the code is shorter than length, or, length of them at once, a paste or
 // an autofill, the code replaced by the first length.
-func otpEdit(shown string, deleted int, inserted string, length int) string {
+func otpEdit(shown string, deleted int, inserted string, length int, v OtpInputValidation) string {
 	var digits []rune
 	for _, c := range inserted {
-		if d, ok := otpDigit(c); ok {
+		if d, ok := otpChar(c, v); ok {
 			digits = append(digits, d)
 		}
 	}
@@ -180,7 +202,7 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 	changed := func(text string) {
 		before := field.GetUntracked()
 		deleted, inserted := otpDiff(before, text)
-		next := otpEdit(typed, deleted, inserted, o.Length)
+		next := otpEdit(typed, deleted, inserted, o.Length, o.Validation)
 		if next != typed {
 			typed = next
 			if len(echoes) == otpEchoes {
@@ -265,8 +287,12 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 			AccessibilityElementsHidden: func() bool { return true },
 			PartStates:                  func() core.PartStates { return core.PartStates{Disabled: disabled(), Invalid: is(o.Invalid)} }})
 	}
+	keyboard, capitalize := core.KeyboardNumber, core.AutoCapitalizeNone
+	if o.Validation == OtpInputAlphanumeric {
+		keyboard, capitalize = core.KeyboardDefault, core.AutoCapitalizeCharacters
+	}
 	input := core.Input{Ref: ref, Label: o.Label, LabelFunc: o.LabelFunc, Value: field.Get, Masked: o.Masked, Disabled: o.Disabled, Invalid: o.Invalid, HideCaret: true,
-		KeyboardType: core.KeyboardNumber, AutoComplete: core.AutoCompleteOneTimeCode, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
+		KeyboardType: keyboard, AutoComplete: core.AutoCompleteOneTimeCode, NoAutoCorrect: true, AutoCapitalize: capitalize,
 		Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Padding: core.All(0),
 			BorderWidth: 0, Background: core.Transparent, Color: core.Transparent, SelectionColor: core.Transparent},
 		OnChange: changed,

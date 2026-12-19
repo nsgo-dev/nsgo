@@ -54,8 +54,17 @@ func TestOtpEdits(t *testing.T) {
 		{"12", 1, "", 4, "1"}, {"12", 0, "３", 4, "123"}, {"1234", 0, "5", 4, "1234"}, {"12", 0, "a", 4, "12"}, {"", 1, "", 4, ""},
 		{"12", 0, "987-654", 6, "987654"}, {"123456", 0, "9876543", 6, "987654"}, {"12", 0, "3-4", 6, "1234"}, {"1234", 0, "5678", 6, "123456"},
 	} {
-		if got := otpEdit(c.shown, c.deleted, c.inserted, c.length); got != c.want {
+		if got := otpEdit(c.shown, c.deleted, c.inserted, c.length, OtpInputNumeric); got != c.want {
 			t.Errorf("otpEdit(%q, %d, %q, %d) = %q, want %q", c.shown, c.deleted, c.inserted, c.length, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		shown, inserted, want string
+	}{
+		{"", "ab12cd34", "AB12CD34"}, {"AB", "ｃ１", "ABC1"}, {"A", "-é 字b", "AB"}, {"AB12", "xy9876zw", "XY9876ZW"},
+	} {
+		if got := otpEdit(c.shown, 0, c.inserted, 8, OtpInputAlphanumeric); got != c.want {
+			t.Errorf("alphanumeric otpEdit(%q, %q) = %q, want %q", c.shown, c.inserted, got, c.want)
 		}
 	}
 	for _, c := range []struct {

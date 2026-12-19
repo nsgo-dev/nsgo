@@ -127,10 +127,19 @@ func paginationCard(cx *core.Scope) core.Node {
 func otpInputCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
-	masked, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "OtpInput", Adapt: adaptTouch, Event: last.Get, Base: baseOtpInputForm(cx, last, masked, disabled), Stage: func() core.Node {
-		return ui.OtpInput{Length: 6, Groups: 2, Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set}
-	}, BaseKnobs: []core.Node{boolKnob("Masked", masked), boolKnob("Disabled", disabled)}}
+	masked, disabled, letters := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "OtpInput", Adapt: adaptTouch, Event: last.Get, Base: baseOtpInputForm(cx, last, masked, disabled, letters), Stage: func() core.Node {
+		return ui.OtpInput{Length: 6, Groups: 2, Validation: otpValidation(letters.Get()), Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set}
+	}, BaseKnobs: []core.Node{boolKnob("Alphanumeric", letters), boolKnob("Masked", masked), boolKnob("Disabled", disabled)}}
+}
+
+// otpValidation is the OtpInput knob's validation: letters and digits when
+// letters is set.
+func otpValidation(letters bool) base.OtpInputValidation {
+	if letters {
+		return base.OtpInputAlphanumeric
+	}
+	return base.OtpInputNumeric
 }
 
 func holdPlayground(cx *core.Scope) core.Node {
