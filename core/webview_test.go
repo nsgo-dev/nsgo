@@ -835,3 +835,110 @@ func TestWebProcessGoneValueFailureEndsEvaluates(t *testing.T) {
 		t.Fatalf("OnError got %#v, want *WebError wrapping ErrWebProcessGone", gotErr)
 	}
 }
+
+// sentWeb is the WebConfig b mounts, nil for none.
+func sentWeb(b *driver.MountBatch) *driver.WebConfig {
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemWeb {
+			return it.Web()
+		}
+	}
+	return nil
+}
+
+// TestAllowNavigationHoldsOneView holds one web view of an app without Access to its AllowNavigation, leaving out the patterns that do not read, while a view beside it stays unrestricted.
+func TestAllowNavigationHoldsOneView(t *testing.T) {
+	var held, free *driver.WebConfig
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			WebView{Source: WebSrc("https://ok.com/"), AllowNavigation: []string{"OK.com.", "*.cdn.com", "a.com/path", "", "*", "x*.com"}, TestID: "held"},
+			WebView{Source: WebSrc("https://ok.com/"), TestID: "free"},
+		}}
+	})
+	b := h.commit()
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemWeb {
+			switch h.tree.nodes[it.ID].props.TestID {
+			case "held":
+				held = it.Web()
+			case "free":
+				free = it.Web()
+			}
+		}
+	}
+	if held == nil || !held.Restricted || held.Hosts != "ok.com *.cdn.com *" || held.Schemes != "about blob data" || held.Source.Src != "https://ok.com/" {
+		t.Fatalf("the narrowed view is sent %+v", held)
+	}
+	if free == nil || free.Restricted || free.Hosts != "" {
+		t.Fatalf("the view beside it is sent %+v", free)
+	}
+}
+
+// TestAllowNavigationNarrowsTheScope intersects AllowNavigation with the scope's WebHosts, refuses a source and a Ref.Load the scope allows but AllowNavigation leaves out, once each, and lets an empty list refuse every web page.
+func TestAllowNavigationNarrowsTheScope(t *testing.T) {
+	var ref Ref
+	var failures []error
+	var src *Signal[string]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		src = NewSignal(cx, "https://a.com/")
+		cx.ProvideAccess(hostsAccess{hosts: []string{"*.example.com", "a.com", "b.com"}})
+		return WebView{Ref: &ref, SourceFunc: func() WebSource { return WebSrc(src.Get()) },
+			AllowNavigation: []string{"api.example.com", "b.com", "evil.io"},
+			OnError:         func(err error) { failures = append(failures, err) }}
+	})
+	web := sentWeb(h.commit())
+	if web == nil || !web.Restricted || web.Hosts != "api.example.com b.com" || web.Source.Src != "about:blank" {
+		t.Fatalf("the narrowed view is sent %+v", web)
+	}
+	if web.SourceNavigable("https://a.com/") || web.Navigable("https://evil.io/") || !web.Navigable("https://api.example.com/x") {
+		t.Fatalf("the narrowed hosts %q allow the wrong pages", web.Hosts)
+	}
+	h.drain()
+	h.commit()
+	h.drain()
+	if len(failures) != 1 {
+		t.Fatalf("OnError heard %v, want the refused source once", failures)
+	}
+	if webErr, ok := errors.AsType[*WebError](failures[0]); !ok || webErr.URL != "https://a.com/" {
+		t.Fatalf("refusal %#v", failures[0])
+	}
+	if coded, ok := errors.AsType[*Error](failures[0]); !ok || coded.Code != CodeAccessDenied {
+		t.Fatalf("refusal %v does not wrap AccessDenied", failures[0])
+	}
+
+	src.Set("https://b.com/")
+	if web := sentWeb(h.commit()); web == nil || web.Source.Src != "https://b.com/" {
+		t.Fatalf("an allowed source is sent %+v", web)
+	}
+	ref.Load(WebSrc("https://a.com/next"))
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("a narrowed-out load sent %v", b.Items)
+	}
+	h.drain()
+	if len(failures) != 2 || failures[1].(*WebError).URL != "https://a.com/next" {
+		t.Fatalf("OnError heard %v, want the refused load", failures)
+	}
+	ref.Load(WebSrc("https://api.example.com/"))
+	if b := h.commit(); len(b.Items) != 1 || b.Items[0].WebCommand != driver.WebLoad {
+		t.Fatalf("an allowed load sent %v", b.Items)
+	}
+}
+
+// TestEmptyAllowNavigationRefusesEveryWebPage refuses every http and https page with an empty AllowNavigation and still loads the app's HTML.
+func TestEmptyAllowNavigationRefusesEveryWebPage(t *testing.T) {
+	var ref Ref
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		return WebView{Ref: &ref, Source: WebHTML("<p>", ""), AllowNavigation: []string{}}
+	})
+	web := sentWeb(h.commit())
+	if web == nil || !web.Restricted || web.Hosts != "" || web.Source.HTML != "<p>" {
+		t.Fatalf("the view is sent %+v", web)
+	}
+	if web.Navigable("https://example.com/") {
+		t.Fatal("an empty AllowNavigation lets a page navigate to a web page")
+	}
+	ref.Load(WebSrc("https://example.com/"))
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("a web page loaded: %v", b.Items)
+	}
+}

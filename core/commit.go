@@ -1498,6 +1498,7 @@ func (t *Tree) emitParts(n *node) bool {
 		if t.rt.restricted {
 			t.restrictWeb(n, &c)
 		}
+		t.narrowWeb(n, &c)
 		c.Source = driver.ResolveWebSource(c.Source)
 		blocked := t.enforceWebCapabilities(n, &c)
 		if first && blocked {

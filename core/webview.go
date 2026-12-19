@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,6 +71,8 @@ type WebView struct {
 	Media WebMedia
 	// Subresources, when set, are the only subresources the pages may load, refused by the platform as they start: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames, whatever page the view shows. The top-level page is not one; Access holds where it goes. An empty WebSubresources lets a page load nothing; nil keeps the platform's own behavior. It is read when the native view is first made, as Incognito is. Platforms differ in what they hold to it: Windows and Android always load data: and blob: URLs, which WebView2 and Android WebView raise no request for, and Android WebSockets (docs/architecture/native-views.md#subresources).
 	Subresources *WebSubresources
+	// AllowNavigation, when not nil, narrows for this view alone the hosts its pages may show and navigate to at the top level, the source and Ref.Load included: patterns as Access.WebHosts writes them ("*", "*.example.com" or a host), which the platform holds the view to as it holds a scope's, intersected with what the scope's Access grants, never widening it. An empty list refuses every http and https page; a pattern that does not read is dropped with a warning. Without an Access the view is held as a scope's would be with every page scheme allowed: about:, blob: and data: pages and the schemes the app serves load, and file: pages, which no host names, do not. It is read as the view is made.
+	AllowNavigation []string
 	// PreserveState opts into checkpointing and restoring non-sensitive navigation history across native view detach and reattach on Android (such as Activity recreation). Ignored when Incognito is true; form inputs and private page data are never persisted, and a failed restore falls back to loading Source. Defaults to false.
 	PreserveState bool
 	// Class is Tailwind CSS classes, as View's.
@@ -176,6 +179,68 @@ type webNode struct {
 	retiredEvals []string
 	// held is the button Ref.SendInput's last WebDown pressed and no WebUp has released.
 	held MouseButton
+	// hosts are AllowNavigation's patterns, nil when it is not set.
+	hosts []string
+}
+
+// navigationHosts are the hosts a page of wn's may navigate to under a, space-separated: a's WebHosts, narrowed by AllowNavigation.
+func (wn *webNode) navigationHosts(a Access) string {
+	hosts := a.WebHosts()
+	if wn.hosts != nil {
+		hosts = driver.IntersectHosts(hosts, wn.hosts)
+	}
+	return strings.Join(hosts, " ")
+}
+
+// narrowedOut reports whether AllowNavigation keeps wn from loading src: an http or https URL of a host hosts, space-separated, leave out.
+func (wn *webNode) narrowedOut(hosts, src string) bool {
+	if wn.hosts == nil {
+		return false
+	}
+	u, err := url.Parse(src)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return !driver.AllowsHost(strings.Fields(hosts), u.Hostname())
+	}
+	return false
+}
+
+// narrowWeb empties c's source when AllowNavigation leaves out its host, as an Access refusing it would, reporting OnError once for each source refused.
+func (t *Tree) narrowWeb(n *node, c *driver.WebConfig) {
+	wn := n.web
+	src := c.Source.Src
+	if !wn.narrowedOut(c.Hosts, src) {
+		return
+	}
+	c.Source.Src = ""
+	if t.checking || wn.refused == src {
+		return
+	}
+	wn.refused = src
+	t.reportWebError(n, narrowedError(src))
+}
+
+// narrowedError is the OnError of a load AllowNavigation refuses, which wraps AccessDenied.
+func narrowedError(src string) *WebError {
+	return &WebError{URL: src, Message: fmt.Sprintf("nsgo: WebView.AllowNavigation leaves out %q", src), Err: AccessDenied(AccessWebView, src)}
+}
+
+// allowNavigation is patterns, as AllowNavigation writes them, in lower case and without the ones that do not read, never nil.
+func allowNavigation(patterns []string) []string {
+	out := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		host := strings.ToLower(strings.TrimSuffix(p, "."))
+		rest := strings.TrimPrefix(host, "*.")
+		if host != "*" && (rest == "" || strings.ContainsAny(rest, "* \t\n\r/\\@?#")) {
+			logging.Warnf("nsgo: WebView.AllowNavigation: %q is no host pattern, such as example.com or *.example.com", p)
+			continue
+		}
+		out = append(out, host)
+	}
+	return out
 }
 
 // cloneSubresources copies p, so the app changing its slices later changes nothing the platform holds.
@@ -216,6 +281,11 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
 		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom, download: w.OnDownload,
 		origins: messageOrigins(w.MessageOrigins),
+	}
+	if w.AllowNavigation != nil {
+		wn := n.web
+		wn.hosts = allowNavigation(w.AllowNavigation)
+		wn.config.Restricted, wn.config.Hosts, wn.config.Schemes = true, strings.Join(wn.hosts, " "), strings.Join(driver.PageSchemes, " ")
 	}
 	if w.OnDownload != nil && cx.rt.dataDir != "" {
 		n.web.config.DownloadDir = filepath.Join(cx.rt.dataDir, "downloads")
@@ -302,7 +372,7 @@ func (t *Tree) restrictWeb(n *node, c *driver.WebConfig) {
 			c.Source.BaseURL = canon
 		}
 	}
-	c.Restricted, c.Hosts, c.Schemes, c.DownloadDir = true, strings.Join(a.WebHosts(), " "), strings.Join(webSchemes(a), " "), ""
+	c.Restricted, c.Hosts, c.Schemes, c.DownloadDir = true, wn.navigationHosts(a), strings.Join(webSchemes(a), " "), ""
 	for _, m := range webMediaNames {
 		if c.Media&m.media != 0 && !a.Allows(AccessRequest{Permission: AccessWebView, Resource: m.name, Method: AccessMedia}) {
 			c.Media &^= m.media
@@ -478,9 +548,13 @@ func (r *Ref) Load(src WebSource) {
 	if r.t.rt.restricted {
 		if a := accessOf(r.n.owner); a != nil {
 			eff.Restricted = true
-			eff.Hosts = strings.Join(a.WebHosts(), " ")
+			eff.Hosts = wn.navigationHosts(a)
 			eff.Schemes = strings.Join(webSchemes(a), " ")
 		}
+	}
+	if wn.narrowedOut(eff.Hosts, src.Src) {
+		r.t.reportWebError(r.n, narrowedError(src.Src))
+		return
 	}
 	if _, webErr := webCapabilityError(r.n.owner.Env(), &eff, src); webErr != nil {
 		r.t.endEvals(r.n, webErr)

@@ -2423,6 +2423,7 @@ Tree.emitParts Tree.emitSeeks
 Tree.emitParts Tree.endEvalsDeferred
 Tree.emitParts Tree.enforceWebCapabilities
 Tree.emitParts Tree.holdPixels
+Tree.emitParts Tree.narrowWeb
 Tree.emitParts Tree.pickScale
 Tree.emitParts Tree.refuseImage
 Tree.emitParts Tree.refuseSource
