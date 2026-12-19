@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -43,6 +44,14 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  */
 public final class NsgoEngine {
     private static final String TAG = "nsgo";
+    /** Serializes standalone and background-refresh engine start/replacement transitions. */
+    static final Object startLock = new Object();
+    /** Active exclusive (standalone or background-refresh) engines keyed by canonical NSGO_DATA_DIR path. */
+    private static final ConcurrentHashMap<String, NsgoEngine> exclusiveByDir = new ConcurrentHashMap<>();
+    /** Time destroy() waits for a child process to exit after SIGTERM before escalating to destroyForcibly(). */
+    static long destroyGraceMs = 1_000;
+    /** Time destroy() waits after destroyForcibly() for the OS to reap the child process. */
+    static long destroyForceMs = 500;
     /** Running engines by lifetime token, so embedded apps never receive one another's actions. */
     private static final ConcurrentHashMap<String, NsgoEngine> liveActions = new ConcurrentHashMap<>();
     private final String liveActionToken = UUID.randomUUID().toString();
@@ -117,6 +126,8 @@ public final class NsgoEngine {
     private ComponentCallbacks2 memoryCallbacks;
     /** The app's data directory, which its process was started with. */
     private File data;
+    /** Canonical data directory key when started via startExclusive; null for embedded engines. */
+    private volatile String exclusiveDirKey;
     /** Identifies this test even if its TestMain never starts the Go host. */
     private String testRun;
 
@@ -290,6 +301,45 @@ public final class NsgoEngine {
     /** Returns the next strictly monotonic 64-bit generation for surfaceId. */
     long nextGeneration(int surfaceId) {
         return surfaceGenerations.computeIfAbsent(surfaceId, k -> new AtomicLong(0)).incrementAndGet();
+    }
+
+    /**
+     * Starts a standalone or background-refresh engine exclusively on its NSGO_DATA_DIR:
+     * any prior exclusive engine on the same directory is destroyed and waited on until
+     * its child process exits before spawning this process. Embedded hosts call start()
+     * directly so they may intentionally run multiple engines concurrently.
+     */
+    void startExclusive(ProcessBuilder builder) throws IOException {
+        String dirKey = normalizeDataDir(builder, application);
+        synchronized (startLock) {
+            NsgoEngine previous = exclusiveByDir.get(dirKey);
+            if (previous != null && previous != this) {
+                previous.destroy();
+                exclusiveByDir.remove(dirKey, previous);
+            }
+            synchronized (this) {
+                if (!canStart()) throw new IllegalStateException(closed ? "engine is destroyed" : "engine has started its process");
+                exclusiveDirKey = dirKey;
+            }
+            try {
+                start(builder);
+            } catch (IOException | RuntimeException e) {
+                exclusiveDirKey = null;
+                throw e;
+            }
+            exclusiveByDir.put(dirKey, this);
+        }
+    }
+
+    private static String normalizeDataDir(ProcessBuilder builder, Context app) {
+        String dir = builder.environment().get("NSGO_DATA_DIR");
+        File file = dir == null || dir.isEmpty() ? app.getFilesDir() : new File(dir);
+        if (file == null) return "";
+        try {
+            return file.getCanonicalPath();
+        } catch (IOException e) {
+            return file.getAbsolutePath();
+        }
     }
 
     /**
@@ -620,7 +670,10 @@ public final class NsgoEngine {
     }
 
     /**
-     * Stops the process and releases the pipe; it is safe to call twice. Attached views hear of it through onProcessEnded once the reader has passed the last message, or at once if no reader runs.
+     * Stops the process, waits (with a bounded timeout, escalating to destroyForcibly())
+     * for it to exit, and releases the pipe; it is safe to call twice. Attached views
+     * hear of it through onProcessEnded once the reader has passed the last message, or
+     * at once if no reader runs.
      */
     public void destroy() {
         List<Listener> idle = null;
@@ -633,41 +686,88 @@ public final class NsgoEngine {
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
+        Process ending;
+        boolean firstClose;
         synchronized (this) {
-            if (closed) return;
-            closed = true;
-            detachedBridge = billingBridge;
-            billingBridge = null;
-            pendingPurchaseUpdates.clear();
-            liveActions.remove(liveActionToken, this);
-            if (socket != null) AndroidHostDev.closeSocket(socket);
-            text.close();
-            stateStore.clearAll();
-            if (out != null) {
-                try {
-                    out.close();
-                } catch (IOException ignored) {
-                    // The process is being destroyed.
+            ending = process;
+            firstClose = !closed;
+            if (firstClose) {
+                closed = true;
+                detachedBridge = billingBridge;
+                billingBridge = null;
+                pendingPurchaseUpdates.clear();
+                liveActions.remove(liveActionToken, this);
+                if (socket != null) AndroidHostDev.closeSocket(socket);
+                text.close();
+                stateStore.clearAll();
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (IOException ignored) {
+                        // The process is being destroyed.
+                    }
+                    out = null;
                 }
-                out = null;
-            }
-            if (process != null) process.destroy();
-            unwatchTimeZone();
-            unwatchMemory();
-            // Without a reader, nothing else tells the views or process handler.
-            if (!readerStarted) {
-                idle = snapshotListeners();
-                surfaces.clear();
-                detachedPrimary = null;
-                logRecipient = null;
-                handler = processHandler;
-                processHandler = null;
+                if (process != null) process.destroy();
+                unwatchTimeZone();
+                unwatchMemory();
+                // Without a reader, nothing else tells the views or process handler.
+                if (!readerStarted) {
+                    idle = snapshotListeners();
+                    surfaces.clear();
+                    detachedPrimary = null;
+                    logRecipient = null;
+                    handler = processHandler;
+                    processHandler = null;
+                }
             }
         }
-        if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
-        if (handler != null) handler.onEngineClosed();
-        if (idle != null) {
-            for (Listener l : idle) l.onProcessEnded(null);
+        if (firstClose) {
+            if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
+            if (handler != null) handler.onEngineClosed();
+            if (idle != null) {
+                for (Listener l : idle) l.onProcessEnded(null);
+            }
+        }
+        if (ending != null) {
+            awaitProcessExit(ending);
+        }
+        String dirKey = exclusiveDirKey;
+        if (dirKey != null) {
+            exclusiveByDir.remove(dirKey, this);
+        }
+    }
+
+    private static void awaitProcessExit(Process ending) {
+        if (!ending.isAlive()) return;
+        long grace = Math.max(0L, destroyGraceMs);
+        if (grace == 0L || !waitForUninterruptibly(ending, grace)) {
+            if (ending.isAlive()) {
+                ending.destroyForcibly();
+                long force = Math.max(0L, destroyForceMs);
+                if (force > 0L) {
+                    waitForUninterruptibly(ending, force);
+                }
+            }
+        }
+    }
+
+    private static boolean waitForUninterruptibly(Process ending, long timeoutMs) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        boolean interrupted = false;
+        try {
+            while (ending.isAlive()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0L) return !ending.isAlive();
+                try {
+                    if (ending.waitFor(remaining, TimeUnit.NANOSECONDS)) return true;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            return true;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -1048,6 +1148,10 @@ public final class NsgoEngine {
                 dispatchLog("nsgo-test-error " + testRun + " " + reason);
             }
         } finally {
+            String dirKey = exclusiveDirKey;
+            if (dirKey != null && !running.isAlive()) {
+                exclusiveByDir.remove(dirKey, this);
+            }
             synchronized (this) {
                 if (surfaces.isEmpty()) logRecipient = null;
             }

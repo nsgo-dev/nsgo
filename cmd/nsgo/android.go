@@ -585,9 +585,9 @@ func androidExtras(flags []string) []string {
 	return extras
 }
 
-// androidStartArgs returns the adb arguments that launch id's activity with opts' engine flags and, under -automation, the automation extra.
+// androidStartArgs returns the adb arguments that launch id's activity cleanly in a cleared task with opts' engine flags and, under -automation, the automation extra.
 func androidStartArgs(id string, opts devOptions) []string {
-	args := append([]string{"shell", "am", "start", "-S", "-n", id + androidComponent}, androidExtras(opts.appFlags())...)
+	args := append([]string{"shell", "am", "start", "-S", "--activity-clear-task", "-n", id + androidComponent}, androidExtras(opts.appFlags())...)
 	if opts.automation {
 		args = append(args, "--ez", androidAutomationExtra, "true")
 	}

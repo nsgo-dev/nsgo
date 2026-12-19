@@ -12,12 +12,13 @@ final class NsgoEngine {
         boolean onProcessMessage(int kind, byte[] payload);
     }
 
+    static final Object startLock = new Object();
     static final List<NsgoEngine> live = new ArrayList<>();
     static int started;
     /** Has every write fail, as a process that ended before its run reached it. */
     static boolean refuseWrites;
     final List<String> written = new ArrayList<>();
-    boolean alive, destroyed, served;
+    boolean alive, destroyed, served, exclusive;
     ProcessHandler processHandler;
 
     NsgoEngine(Context context) {}
@@ -31,6 +32,13 @@ final class NsgoEngine {
             if (e.isAlive()) return e;
         }
         return null;
+    }
+
+    void startExclusive(ProcessBuilder builder) throws IOException {
+        synchronized (startLock) {
+            exclusive = true;
+            start(builder);
+        }
     }
 
     synchronized void start(ProcessBuilder builder) throws IOException {

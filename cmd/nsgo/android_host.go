@@ -146,9 +146,9 @@ func (s *androidHostDev) start(ctx context.Context, p *project) (app, error) {
 	}, wait: wait}, nil
 }
 
-// androidHostStartArgs returns the adb arguments that launch the Android host-dev activity, passing the automation extra when -automation is set.
+// androidHostStartArgs returns the adb arguments that launch the Android host-dev activity in a cleared task, passing the automation extra when -automation is set.
 func androidHostStartArgs(id string, opts devOptions) []string {
-	args := []string{"shell", "am", "start", "-W", "-S", "-n", id + androidComponent}
+	args := []string{"shell", "am", "start", "-W", "-S", "--activity-clear-task", "-n", id + androidComponent}
 	if opts.automation {
 		args = append(args, "--ez", androidAutomationExtra, "true")
 	}

@@ -439,14 +439,16 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 			root.kids = slices.Insert(root.kids, slices.Index(root.kids, app), use)
 		}
 	}
+	launcher := xml.Attr{Name: xml.Name{Space: androidNS, Local: "name"}, Value: "dev.oneo.nsgo.NsgoActivity"}
+	if activity := child(app, "activity"); activity != nil && slices.Contains(activity.attrs, launcher) {
+		// Standalone apps keep a single NsgoActivity task so relaunches, links, shortcuts and shares never stack a second engine.
+		setAttr(activity, androidNS, "launchMode", "singleTask")
+	}
 	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.ShareTypes) > 0 || len(m.Shortcuts) > 0 {
-		launcher := xml.Attr{Name: xml.Name{Space: androidNS, Local: "name"}, Value: "dev.oneo.nsgo.NsgoActivity"}
 		activity := child(app, "activity")
 		if activity == nil || !slices.Contains(activity.attrs, launcher) {
 			return nil, errors.New("manifest: no NsgoActivity for URL schemes, App Links, shortcuts or incoming shares")
 		}
-		// Reuse the running app's task when a link, shortcut or share comes from another app.
-		setAttr(activity, androidNS, "launchMode", "singleTask")
 		for _, scheme := range m.URLSchemes {
 			activity.kids = append(activity.kids, openLinkFilter(scheme))
 		}
