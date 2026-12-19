@@ -159,6 +159,37 @@ func (p *painter) pushClipPadding(s *driver.ViewStyle, b *box) {
 	g.release()
 }
 
+// pushClipPath clips what follows to c on a box of w by h, its rounded
+// rectangle (driver.ClipPath).
+func (p *painter) pushClipPath(c *driver.ClipPath, w, h float32) {
+	r, radii := c.Rect(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+	rect := rectF{float32(r.Origin.X), float32(r.Origin.Y), float32(r.Origin.X + r.Size.Width), float32(r.Origin.Y + r.Size.Height)}
+	switch {
+	case radii == driver.Corners{}:
+		p.pushClipRect(rect)
+		return
+	case radii.Uniform():
+		p.pushClipRounded(rect, float32(radii.TopLeft))
+		return
+	}
+	segs := driver.RoundedRect(nil, float64(r.Origin.X), float64(r.Origin.Y), float64(r.Size.Width), float64(r.Size.Height), radii, false, false)
+	g := p.pathGeometry(d2dFillWinding, func(sink *comObject) { addSegments(sink, segs) })
+	p.pushLayerBounds(1, g, nil, rect)
+	g.release()
+}
+
+// withoutClipPath returns s without its clip path, for a view whose clip
+// path its painter pushed already.
+func withoutClipPath(s *driver.ViewStyle) *driver.ViewStyle {
+	if s.ClipPath() == nil {
+		return s
+	}
+	out, e := *s, *s.Effects
+	e.ClipPath = nil
+	out.Effects = &e
+	return &out
+}
+
 // strokeBox draws a line of width in c along the box inset by inset,
 // dashed as style says.
 func (p *painter) strokeBox(b *box, inset, width float32, c driver.Color, style driver.BorderStyle) {

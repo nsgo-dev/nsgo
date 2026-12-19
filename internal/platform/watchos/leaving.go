@@ -8,8 +8,7 @@ import (
 )
 
 // allProperties are what a style transition with no properties named moves.
-const allProperties = driver.TransitionOpacity | driver.TransitionBackground | driver.TransitionTransform |
-	driver.TransitionBorder | driver.TransitionShadow
+const allProperties = driver.TransitionDrawn
 
 // look is what a node's SwiftUI modifiers show (Host.swift's look op).
 type look struct {

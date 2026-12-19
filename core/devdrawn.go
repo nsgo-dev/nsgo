@@ -16,8 +16,7 @@ const transformProps = uint16(1<<driver.PropTranslateX | 1<<driver.PropTranslate
 
 // allStyleTransitionProps matches the default set of properties animated when
 // Transition.Properties is 0 (everything except TransitionLayout).
-const allStyleTransitionProps = driver.TransitionOpacity | driver.TransitionBackground |
-	driver.TransitionTransform | driver.TransitionBorder | driver.TransitionShadow
+const allStyleTransitionProps = driver.TransitionDrawn
 
 // devDrawn tracks where views actually draw on screen while DevTools or their
 // overlay read bounds: the native animation graph, style transform transitions,

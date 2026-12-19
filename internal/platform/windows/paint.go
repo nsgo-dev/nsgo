@@ -982,14 +982,26 @@ func (p *painter) draw(v *view, parent matrix, x, y driver.Points) {
 		if opacity < 1 {
 			p.pushLayer(opacity, nil)
 		}
+		// A flat view's clip path cuts what its filters draw, as CSS
+		// clips after filtering; one turned out of its plane clips inside.
+		inner := s
+		clip := pl.flat && s.ClipPath() != nil
+		if clip {
+			size := frameOf(v).Size
+			p.pushClipPath(s.ClipPath(), float32(size.Width), float32(size.Height))
+			inner = withoutClipPath(s)
+		}
 		alpha := p.alpha
 		p.alpha *= opacity
 		var list []driver.Filter
 		if pl.filters {
 			list = s.Effects.Filters
 		}
-		p.drawFiltered(world, pl.local, list, func() { p.drawContent(v, s, identity) })
+		p.drawFiltered(world, pl.local, list, func() { p.drawContent(v, inner, identity) })
 		p.alpha = alpha
+		if clip {
+			p.pop()
+		}
 		if opacity < 1 {
 			p.pop()
 		}
@@ -1046,6 +1058,9 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 	e := s.Effects
 	if e == nil {
 		e = &driver.Effects{}
+	}
+	if e.ClipPath != nil {
+		p.pushClipPath(e.ClipPath, width, height)
 	}
 	masked := e.Mask != nil && p.pushMask(e.Mask, width, height)
 	// Glass reads what is behind it, its background included, in place
@@ -1253,6 +1268,9 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 		p.strokeBox(&b, -(float32(o.Offset) + float32(o.Width)/2), float32(o.Width), o.Color, o.Style)
 	}
 	if masked {
+		p.pop()
+	}
+	if e.ClipPath != nil {
 		p.pop()
 	}
 }

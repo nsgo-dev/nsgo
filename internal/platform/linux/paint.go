@@ -67,6 +67,14 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		gtkSnapshotPushOpacity(snap, float64(opacity))
 		pops++
 	}
+	// The clip path cuts what the filters draw, as CSS clips after
+	// filtering.
+	if c := s.ClipPath(); c != nil {
+		r, radii := c.Rect(size)
+		rr := cornersRect(float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height), radii)
+		gtkSnapshotPushRoundedClip(snap, &rr)
+		pops++
+	}
 	e := s.Effects
 	if e == nil {
 		e = &emptyEffects
