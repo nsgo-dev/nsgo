@@ -1,4 +1,4 @@
-//go:build linux && !android && !nsgo_steam
+//go:build linux && !android && !nsgo_steam && !nsgo_noupdates
 
 package linux
 

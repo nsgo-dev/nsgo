@@ -103,6 +103,12 @@ jobs:
         env:
           GOFLAGS: -tags=nsgodev,nsgoandroidhost
         run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64
+      # A release of the none channel builds with nsgo_noupdates (cmd/nsgo/steam.go), which no test binary sets, so only this vets the updater's _none.go files and the tests that leave the tag out.
+      - name: Build and vet the none channel
+        if: github.event_name != 'pull_request'
+        env:
+          GOFLAGS: -tags=nsgo_noupdates
+        run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64,android_arm64
       # An app's go.mod declares the floor, as nsgo init writes it, so an install
       # older than the floor builds by selecting it. This repeats that on the
       # minor below the floor, where a change that only the floor's toolchain
