@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 
@@ -811,12 +812,48 @@ func (pt *preparedText) build() *comObject {
 			t.release()
 		}
 	}
+	// DirectWrite has no first-line indent: the first character of each
+	// paragraph takes it as leading spacing, which DirectWrite breaks,
+	// aligns and hit-tests with, so no offset moves.
+	if indent := float32(pt.style.Indent); indent > 0 {
+		if spacing == nil {
+			spacing = layout.query(&iidDWriteTextLayout1)
+		}
+		if spacing != nil {
+			for _, at := range paragraphStarts(pt.units) {
+				n := uint32(1)
+				if utf16.IsSurrogate(rune(pt.units[at])) && int(at)+1 < len(pt.units) {
+					n = 2
+				}
+				ls := float32(pt.runAt(at).style.LetterSpacing)
+				spacing.callRange(layoutSetCharacterSpacing, 0b111, at, n, f32(indent), f32(ls), f32(0))
+			}
+		}
+	}
 	spacing.release()
 	layout4.release()
 	for i, a := range pt.attachments {
 		layout.callRange(layoutSetInlineObject, 0, a.pos, 1, pt.inlines[i].ptr())
 	}
 	return layout
+}
+
+// paragraphStarts returns the first unit of each paragraph of units
+// that holds a character: the text's start and each unit after a line
+// break.
+func paragraphStarts(units []uint16) []uint32 {
+	var out []uint32
+	start := true
+	for i, u := range units {
+		switch {
+		case u == '\n' || u == '\r' || u == 0x2029:
+			start = true
+		case start:
+			out = append(out, uint32(i))
+			start = false
+		}
+	}
+	return out
 }
 
 // lineMetricsOf returns layout's lines.
@@ -1324,7 +1361,8 @@ func (l *textLayout) orig(u uint32) int {
 // the line's break, its y the line's box.
 func (l *textLayout) caretLines() driver.CaretLayout {
 	out := make(driver.CaretLayout, 0, len(l.lines))
-	for _, b := range l.lines {
+	indent := max(l.style.Indent, 0)
+	for i, b := range l.lines {
 		cl := driver.CaretLine{Start: l.orig(b.start), End: l.orig(b.end),
 			Box: driver.Bounds{Origin: driver.Point{Y: driver.Points(b.top)}, Size: driver.Size{Height: driver.Points(b.height)}}}
 		left, right := spanEdges(l.layout, b.start, b.end-b.trailing-b.newline)
@@ -1342,9 +1380,37 @@ func (l *textLayout) caretLines() driver.CaretLayout {
 			pos = end
 		}
 		cl.RTL = l.style.RTL
+		if indent > 0 && (i == 0 || l.lines[i-1].newline > 0) {
+			unindent(&cl, indent)
+		}
 		out = append(out, cl)
 	}
 	return out
+}
+
+// unindent takes the indent a paragraph's first line opens with, which
+// DirectWrite counts in its first character's box as leading spacing,
+// out of that character and the line, so its caret and selection start
+// past the indent.
+func unindent(cl *driver.CaretLine, indent driver.Points) {
+	for j := range cl.Clusters {
+		c := &cl.Clusters[j]
+		if c.Start != cl.Start || c.Right-c.Left <= indent {
+			continue
+		}
+		if c.RTL {
+			c.Right -= indent
+		} else {
+			c.Left += indent
+		}
+		if cl.Box.Size.Width > indent {
+			cl.Box.Size.Width -= indent
+			if !cl.RTL {
+				cl.Box.Origin.X += indent
+			}
+		}
+		return
+	}
 }
 
 // Attachment implements core.AttachmentLayout.

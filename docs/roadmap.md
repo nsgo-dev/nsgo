@@ -35,7 +35,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 | --- | --- | --- |
 | Pens on HarmonyOS and mini programs | #2142, #3355 | HarmonyOS's touches name a pen and carry its pressure and tilt from the touch object's source tool, pressure and tilt, and mini programs' carry `force` as pressure; both report every touch as a finger at the default pressure now |
 | System menus from buttons on phones | #1736, #2549, #5257 | A button opens the system's menu on iOS and Android, as `Scope.PopupMenu` does on the desktops, and an iOS menu that opens upward keeps its item order |
-| Styles | #3774, #2894, #4145 | `core.Style` takes a first-line text indent and a rounded inset clip path that transitions, and `Blur` filters transition |
 | Input methods | #2600, #4481 | The app can end an active input-method composition |
 | Clipboard writes | #2753 | `SetClipboard` reports whether its write reached the system, as `WriteClipboardItems` does |
 | Windows' full screen and title bar | #4536, #4608 | F11 toggles full screen on the window that got it, and an app's title bar moves the caption buttons by an offset, as `WindowControls.Offset` moves macOS's traffic lights |

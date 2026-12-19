@@ -16,8 +16,7 @@ const transformProps = uint16(1<<driver.PropTranslateX | 1<<driver.PropTranslate
 
 // allStyleTransitionProps matches the default set of properties animated when
 // Transition.Properties is 0 (everything except TransitionLayout).
-const allStyleTransitionProps = driver.TransitionOpacity | driver.TransitionBackground |
-	driver.TransitionTransform | driver.TransitionBorder | driver.TransitionShadow
+const allStyleTransitionProps = driver.TransitionDrawn
 
 // devDrawn tracks where views actually draw on screen while DevTools or their
 // overlay read bounds: the native animation graph, style transform transitions,
@@ -769,7 +768,9 @@ func (t *Tree) hitDrawnWith(n *node, p Point, ok func(*node) bool) (NodeID, Poin
 		return 0, Point{}
 	}
 	clipX, clipY := n.clips()
-	self, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, local)
+	shown := t.drawnStyle(n)
+	clip := shown.ClipPath() // as a transition shows it
+	self, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, clip, local)
 	if inside {
 		if clipX && (local.X < 0 || local.X >= frame.Size.Width) {
 			inside = false

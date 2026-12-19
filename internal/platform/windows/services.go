@@ -538,7 +538,7 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 		return local, false, false
 	}
 	size := frameOf(v).Size
-	self, children = driver.ReachView(size, v.viewProps(), v.overflow, v.transformedKids, local)
+	self, children = driver.ReachView(size, v.viewProps(), v.overflow, v.transformedKids, v.shownStyle().ClipPath(), local)
 	if self && v.imageConfig().HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
 		self = v.window.imageHit(v, size, local)
 	}

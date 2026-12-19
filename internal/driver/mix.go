@@ -83,6 +83,19 @@ func sameStyleProps(a, b ViewStyle, props TransitionProperty) bool {
 			return false
 		}
 	}
+	var ea, eb Effects
+	if a.Effects != nil {
+		ea = *a.Effects
+	}
+	if b.Effects != nil {
+		eb = *b.Effects
+	}
+	if props&TransitionFilter != 0 && !slices.EqualFunc(ea.Filters, eb.Filters, Filter.Equal) {
+		return false
+	}
+	if props&TransitionClipPath != 0 && !ea.ClipPath.Equal(eb.ClipPath) {
+		return false
+	}
 	a.Effects, b.Effects = nil, nil
 	return a == b
 }
@@ -155,6 +168,29 @@ func MixStyles(from, to ViewStyle, t float64, props TransitionProperty) ViewStyl
 					Color: mixColor(f.Color, s.Color, t), Inset: s.Inset}
 			}
 			out.Effects = &e
+		}
+	}
+	if props&(TransitionFilter|TransitionClipPath) != 0 && (from.Effects != nil || to.Effects != nil) {
+		var a, b Effects
+		if from.Effects != nil {
+			a = *from.Effects
+		}
+		if out.Effects != nil {
+			b = *out.Effects
+		}
+		e := b
+		if props&TransitionFilter != 0 {
+			e.Filters = MixFilters(a.Filters, b.Filters, t)
+		}
+		if props&TransitionClipPath != 0 {
+			e.ClipPath = MixClipPaths(a.ClipPath, b.ClipPath, t)
+		}
+		if !slices.EqualFunc(e.Filters, b.Filters, Filter.Equal) || e.ClipPath != b.ClipPath {
+			if e.Empty() {
+				out.Effects = nil
+			} else {
+				out.Effects = &e
+			}
 		}
 	}
 	return out

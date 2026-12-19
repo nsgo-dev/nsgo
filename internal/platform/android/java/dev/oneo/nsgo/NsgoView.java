@@ -4472,7 +4472,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Native hit testing, including ancestor transforms, clipping and NSGo's pointer policy. */
     private Node touchHit(View view, float x, float y) {
-        if (view.getVisibility() != VISIBLE) return null;
+        if (view.getVisibility() != VISIBLE || Box.cutsOut(view, x, y)) return null;
         Node n = byView.get(view);
         if (n != null && n.pointerEvents == Protocol.POINTER_EVENTS_NONE) return null;
         boolean inside = x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
@@ -8218,6 +8218,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             look.dropShadow.blur = in.readFloat() * density;
             look.dropShadow.color = Text.argb(in.readInt());
         }
+        if (in.readUnsignedByte() != 0) {
+            // Insets and radii in pixels, the fractions as they are.
+            float[] c = new float[12];
+            for (int i = 0; i < 12; i++) c[i] = in.readFloat() * (i >= 4 && i < 8 ? 1 : density);
+            look.clipPath = c;
+        }
     }
 
     /** Repaints n once anim ends without being cancelled, after done, so a view whose opacity stopped moving fades through a layer again. */
@@ -8813,6 +8819,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         public boolean dispatchTouchEvent(MotionEvent e) {
             int action = e.getActionMasked();
             if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_NONE) return false;
+            if (action == MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
             if (action == MotionEvent.ACTION_DOWN) routed = route(e);
             if (routed != null) {
                 if (action != MotionEvent.ACTION_DOWN) deliver(routed, e);

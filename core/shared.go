@@ -1166,6 +1166,8 @@ const (
 	TransitionBorder     = driver.TransitionBorder
 	TransitionShadow     = driver.TransitionShadow
 	TransitionLayout     = driver.TransitionLayout
+	TransitionFilter     = driver.TransitionFilter
+	TransitionClipPath   = driver.TransitionClipPath
 )
 
 const (

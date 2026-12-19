@@ -1614,6 +1614,7 @@ Tree.hitDevWith node.sent
 Tree.hitDevWith node.style
 Tree.hitDevWith nodeExtra.attach
 Tree.hitDevWith sent.overflow
+Tree.hitDevWith sent.viewStyle
 Tree.hitDrawnWith Tree
 Tree.hitDrawnWith attachNode.cut
 Tree.hitDrawnWith node

@@ -344,7 +344,9 @@ func (s *surface) applyAnimated() {
 		// A transform transition stepped beside bound transform values ends once none is bound.
 		if v.transformTr != nil && v.animated.Set&driver.AnimatedTransformMask == 0 {
 			v.transformTr = nil
-			delete(s.transitions, v)
+			if v.effectTr == nil {
+				delete(s.transitions, v)
+			}
 		}
 		v.restyle()
 	}, (*view).redraw, func(v *view) {
@@ -366,7 +368,9 @@ func (v *view) updateTransformTransition(prev driver.ViewStyle) {
 	}
 	if !styled || bound&driver.AnimatedTransformMask == 0 || s.motionReduced() {
 		v.transformTr = nil
-		delete(s.transitions, v)
+		if v.effectTr == nil {
+			delete(s.transitions, v)
+		}
 		return
 	}
 	v.transformTr = driver.StartStyleTransition(v.transformTr, prev, *v.viewStyle(), s.clock(), driver.TransitionTransform, v.animated)
@@ -377,14 +381,34 @@ func (v *view) updateTransformTransition(prev driver.ViewStyle) {
 		s.transitions[v] = true
 		s.startTicking()
 	} else {
-		delete(s.transitions, v)
+		if v.effectTr == nil {
+			delete(s.transitions, v)
+		}
 	}
 }
 
-// stepTransitions advances active frame-stepped transform transitions.
+// updateEffectTransition starts, keeps or clears v's frame-stepped filter and clip path transition: Core Animation runs neither as a transition, so each frame draws the blur and clip shape between.
+func (v *view) updateEffectTransition(prev driver.ViewStyle) {
+	s := v.surface
+	styled := v.styled || v.born != s.batch
+	if !styled || s.motionReduced() {
+		v.effectTr = nil
+		return
+	}
+	v.effectTr = driver.StartStyleTransition(v.effectTr, prev, *v.viewStyle(), s.clock(), driver.TransitionFilter|driver.TransitionClipPath, driver.AnimatedValues{})
+	if v.effectTr != nil {
+		if s.transitions == nil {
+			s.transitions = map[*view]bool{}
+		}
+		s.transitions[v] = true
+		s.startTicking()
+	}
+}
+
+// stepTransitions advances active frame-stepped transitions.
 func (s *surface) stepTransitions(now time.Duration) {
 	for v := range s.transitions {
-		if int(v.id) >= len(s.views) || s.views[v.id] != v || v.transformTr == nil {
+		if int(v.id) >= len(s.views) || s.views[v.id] != v || v.transformTr == nil && v.effectTr == nil {
 			delete(s.transitions, v)
 			continue
 		}
@@ -403,7 +427,7 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 	bound := v.animated.Set
 	m := v.surface.motions[v]
 	hasAppear := m != nil && m.Appear != nil
-	if v.transformTr == nil && bound == 0 && !hasAppear && (transition || style.Transition == (driver.Transition{})) {
+	if v.transformTr == nil && v.effectTr == nil && bound == 0 && !hasAppear && (transition || style.Transition == (driver.Transition{})) {
 		if style.Interaction != nil && !v.disabled {
 			patched := style.Interaction.Apply(*style, v.over, v.pressing.Load())
 			v.styleLayer(&patched, 0)
@@ -418,7 +442,19 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 		base, done = v.transformTr.At(now)
 		if done {
 			v.transformTr = nil
-			delete(v.surface.transitions, v)
+			if v.effectTr == nil {
+				delete(v.surface.transitions, v)
+			}
+		}
+	}
+	if v.effectTr != nil {
+		shown, done := v.effectTr.At(now)
+		base.Effects = shown.Effects
+		if done {
+			v.effectTr = nil
+			if v.transformTr == nil {
+				delete(v.surface.transitions, v)
+			}
 		}
 	}
 	if base.Interaction != nil && !v.disabled {

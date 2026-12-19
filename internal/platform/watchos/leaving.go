@@ -8,8 +8,7 @@ import (
 )
 
 // allProperties are what a style transition with no properties named moves.
-const allProperties = driver.TransitionOpacity | driver.TransitionBackground | driver.TransitionTransform |
-	driver.TransitionBorder | driver.TransitionShadow
+const allProperties = driver.TransitionDrawn
 
 // look is what a node's SwiftUI modifiers show (Host.swift's look op).
 type look struct {
@@ -826,10 +825,11 @@ func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match f
 		return nil
 	}
 	area, transformed := n.overflow, n.transformedKids
-	if n.shownStyle().Clip || n.kind == driver.KindScroll {
+	shown := n.shownStyle()
+	if shown.Clip || n.kind == driver.KindScroll {
 		area, transformed = driver.Bounds{}, false
 	}
-	self, children := driver.ReachView(f.Size, &n.props, area, transformed, local)
+	self, children := driver.ReachView(f.Size, &n.props, area, transformed, shown.ClipPath(), local)
 	if children {
 		local.X += n.offset.X
 		local.Y += n.offset.Y

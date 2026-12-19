@@ -19,6 +19,7 @@ import android.text.TextDirectionHeuristic;
 import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.style.LeadingMarginSpan;
 import android.text.style.LineHeightSpan;
 import android.text.style.MetricAffectingSpan;
 import android.text.style.ReplacementSpan;
@@ -701,12 +702,20 @@ final class Text {
         private final boolean attached, justify, keepAll;
         private final TextDirectionHeuristic direction;
         private final Shadow shadow;
+        /** The first line of each paragraph's indent in pixels, 0 for none. */
+        private final int indent;
 
         Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow, List<Span> spans,
-                List<Attachment> attachments) {
+                List<Attachment> attachments, float indent) {
             boolean decorated = spans.isEmpty() && style.drawsDecoration();
-            if (style.lineHeight > 0 || !spans.isEmpty() || !attachments.isEmpty() || decorated) {
+            this.indent = indent > 0 ? Math.round(indent) : 0;
+            if (style.lineHeight > 0 || !spans.isEmpty() || !attachments.isEmpty() || decorated || this.indent > 0) {
                 SpannableString spanned = new SpannableString(text);
+                if (this.indent > 0) {
+                    // StaticLayout indents the first line of every paragraph the span covers, on its leading side.
+                    spanned.setSpan(new LeadingMarginSpan.Standard(this.indent, 0), 0, text.length(),
+                            Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+                }
                 if (style.lineHeight > 0) {
                     spanned.setSpan(new LineHeight(Math.round(style.lineHeight)), 0, text.length(),
                             Spanned.SPAN_INCLUSIVE_INCLUSIVE);
@@ -824,7 +833,7 @@ final class Text {
             // The width came back from points, so allow for rounding below
             // a measured width before wrapping at it.
             int px = Float.isNaN(width)
-                    ? (int) Math.ceil(Layout.getDesiredWidth(text, paint))
+                    ? (int) Math.ceil(Layout.getDesiredWidth(text, paint)) + indent
                     : (int) Math.ceil(width - 0.01f);
             return Math.max(px, 1);
         }

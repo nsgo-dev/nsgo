@@ -232,7 +232,18 @@ const (
 	// when a change to its own style changes its frame. Its children take
 	// their new frames inside it at once.
 	TransitionLayout
+	// TransitionFilter moves a filter that is one Blur, or none, to
+	// another such filter, radius by radius; other filters change at once.
+	TransitionFilter
+	// TransitionClipPath moves a clip path to another edge by edge and
+	// corner by corner; to or from none it changes at once.
+	TransitionClipPath
 )
+
+// TransitionDrawn is every property but TransitionLayout: what a
+// Transition whose Properties is 0 moves.
+const TransitionDrawn = TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder |
+	TransitionShadow | TransitionFilter | TransitionClipPath
 
 // Curve is an easing curve: CSS's cubic Bézier from (0,0) to (1,1)
 // through two control points. Its zero value is linear.

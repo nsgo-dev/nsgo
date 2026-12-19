@@ -400,7 +400,7 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 	if math.IsInf(float64(local.X), 0) || math.IsInf(float64(local.Y), 0) {
 		return local, false, false
 	}
-	self, children = driver.ReachView(v.shownFrame().Size, v.viewProps(), v.overflow, v.transformedKids, local)
+	self, children = driver.ReachView(v.shownFrame().Size, v.viewProps(), v.overflow, v.transformedKids, v.shownStyle().ClipPath(), local)
 	return local, self, children
 }
 

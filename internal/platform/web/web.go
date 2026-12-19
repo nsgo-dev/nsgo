@@ -829,6 +829,11 @@ func fontStyle(t driver.TextStyle) map[string]string {
 	if t.RTL {
 		direction = "rtl"
 	}
+	// each-line starts every paragraph's first line in, not only the text's.
+	indent := "0px"
+	if t.Indent > 0 {
+		indent = webstyle.Px(t.Indent) + " each-line"
+	}
 	caps, numeric := "normal", "normal"
 	if t.Font.Variant&driver.FontSmallCaps != 0 {
 		caps = "small-caps"
@@ -864,7 +869,7 @@ func fontStyle(t driver.TextStyle) map[string]string {
 		"text-decoration-thickness": thickness, "text-underline-offset": offset,
 		"font-variant-caps": caps, "font-variant-numeric": numeric,
 		"font-variation-settings": variations, "font-feature-settings": features,
-		"direction": direction, "word-break": wordBreak,
+		"direction": direction, "word-break": wordBreak, "text-indent": indent,
 	}
 }
 
@@ -1077,6 +1082,7 @@ func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 		// Alignment is the paragraph's.
 		css := fontStyle(sp.Style)
 		delete(css, "text-align")
+		delete(css, "text-indent")
 		if sp.Background.Color != 0 {
 			spanBackground(css, sp.Background)
 		}
@@ -1110,7 +1116,8 @@ func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 	}
 	p := &preparedText{s: s, text: t.Text, language: t.Style.Font.Language, style: style, spans: spans,
 		attachments: t.Attachments, copies: copies, copyItems: copyItems, drawn: drawn, maxLines: t.MaxLines, para: ps}
-	if len(spans) == 0 && len(t.Attachments) == 0 && oneLine(t.Text) {
+	// A canvas measures no indent, so an indented text takes the DOM's.
+	if len(spans) == 0 && len(t.Attachments) == 0 && oneLine(t.Text) && t.Style.Indent <= 0 {
 		p.line = ps.line
 	}
 	if t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle {

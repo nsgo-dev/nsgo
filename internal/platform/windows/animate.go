@@ -25,8 +25,7 @@ const (
 
 	scrollDuration = 300 * time.Millisecond
 
-	allProperties = driver.TransitionOpacity | driver.TransitionBackground | driver.TransitionTransform |
-		driver.TransitionBorder | driver.TransitionShadow
+	allProperties = driver.TransitionDrawn
 )
 
 // transition is a view's style animating from one ViewStyle to the next.

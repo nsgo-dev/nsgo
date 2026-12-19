@@ -313,7 +313,7 @@ func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
 	} else if !transformed {
 		transformed = s.hasTransformedDescendant(n)
 	}
-	self, children := driver.ReachView(f.Size, &n.props, area, transformed, local)
+	self, children := driver.ReachView(f.Size, &n.props, area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if n.kind == driver.KindScroll {

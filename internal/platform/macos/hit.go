@@ -104,7 +104,7 @@ func pickView(v *view, p apple.CGPoint) (*view, apple.CGPoint, bool) {
 	if !mapped {
 		return nil, apple.CGPoint{}, false
 	}
-	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, local)
+	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, v.viewStyle().ClipPath(), local)
 	if own && v.surface != nil && v.surface.pointer.mode == driver.WindowPointerPainted {
 		switch {
 		case v.image != nil:
