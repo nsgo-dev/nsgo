@@ -8,7 +8,7 @@ func allowedPublicDriverType(name string) bool {
 	case
 		"AccessibilityAction", "AccessibilityDocument", "AccessibilityPosition", "AccessibilityValue", "Accessible", "Affinity",
 		"AgeDeclaration", "AgeRange", "AgeSupervision",
-		"UpdateAction", "UpdateNotes", "UpdateOrigin", "UpdateOriginKind",
+		"UpdateAction", "UpdateNotes", "UpdateOrigin", "UpdateOriginKind", "UpdatePatch",
 		"AlertAction", "AlertConfig", "AlertRole", "AndroidEventMapper",
 		"AndroidPropMapper", "AndroidViewProp", "AnimatedArg", "AnimatedProp",
 		"AnimatedPropSetter", "Animation", "AnimationKind",
