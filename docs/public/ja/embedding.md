@@ -108,6 +108,7 @@ engine.destroy();
 
 - `setBackgroundVideoPlaybackEnabled(true)` は、自分の `mediaPlayback` サービスと組み合わせて `core.Video` をバックグラウンドで再生し続けます。
 - Google Play の更新確認には `com.google.android.play:app-update:2.1.0` を加え、そのクラスを残します（[ルール](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
+- `mobile.asset_packs` を使うときは、ビルドが `asset-packs/` に書く各モジュールを Gradle の settings で include し、アプリの `assetPacks` に並べ、`com.google.android.play:asset-delivery` を加えます。これで Play がダウンロードし終えた `fast-follow` パックを読めます（[ストアのアセットパック](building/stores.md#ストアのアセットパック)）。
 - サインインのセッションには、アクティビティにコールバックのスキームを宣言し、そのリンクを `view.openLink` に転送します。
 - アプリの `widgets` は AAR に入り、ホストのビルドがマージするので、プロバイダーは書きません。ウィジェットをタップするとホストのランチャーアクティビティが開き、エントリーのリンクがインテントのデータに入ります。`onCreate` と `onNewIntent` でそれを `view.openLink` に渡します。別のアクティビティを開くには、application の `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` に完全修飾名で指定します。タップでそのアクティビティがタスクの最前面に来て、上にあるアクティビティは閉じます。同梱の Android ランタイムが埋め込みホストのウィジェットより古い NSGo は、警告を出してウィジェットを AAR から外します。
 

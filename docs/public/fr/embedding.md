@@ -108,6 +108,7 @@ engine.destroy();
 
 - `setBackgroundVideoPlaybackEnabled(true)` garde `core.Video` en lecture en arrière-plan, avec votre propre service `mediaPlayback`.
 - Pour vérifier les mises à jour Google Play, ajoutez `com.google.android.play:app-update:2.1.0` et gardez ses classes ([règles](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Pour `mobile.asset_packs`, incluez dans les settings de Gradle chaque module que la compilation écrit dans `asset-packs/`, listez-les dans les `assetPacks` de l'app et ajoutez `com.google.android.play:asset-delivery` pour que les packs `fast-follow` se lisent dès que Play les a téléchargés ([packs de ressources des stores](building/stores.md#packs-de-ressources-des-stores)).
 - Pour les sessions de connexion, déclarez le schéma de callback sur l'activité et transmettez ses liens à `view.openLink`.
 - Les `widgets` de l'application viennent dans l'AAR, que le build de l'hôte fusionne : il n'écrit aucun provider. Un appui sur un widget ouvre l'activité de lancement de l'hôte avec le lien de l'entrée comme données de l'intent ; passez-le à `view.openLink` dans `onCreate` et `onNewIntent`. Pour ouvrir une autre activité, nommez-la, avec son nom complet, dans `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` de l'application ; un appui la ramène en haut de sa tâche en fermant les activités au-dessus. Un NSGo dont le runtime Android fourni précède les widgets dans les hôtes embarqués les laisse hors de l'AAR avec un avertissement.
 

@@ -142,6 +142,7 @@ mobile:
 
 - `install-time` 隨應用程式一起到達；`fast-follow` 緊隨其後。
 - 在 goroutine 中用 `mobile.AssetPackReady` 和 `mobile.OpenAssetPackFile` 讀取。
+- 在 Android 上，Play 把 `fast-follow` 套件放在只有它的 Asset Delivery SDK 才找得到的地方，所以只有 Gradle 宿主裡的應用程式能讀到（[嵌入](../embedding.md#android)）；`install-time` 套件處處可讀。
 - iOS 需要 Xcode 26、App Group 和 `sign.asset_packs_profile`；把 `.aar` 檔案與 IPA 一起上傳（[Apple 的指南](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)）。
 
 ## Steam depot

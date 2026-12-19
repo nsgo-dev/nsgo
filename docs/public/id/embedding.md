@@ -108,6 +108,7 @@ engine.destroy();
 
 - `setBackgroundVideoPlaybackEnabled(true)` menjaga `core.Video` tetap diputar di latar belakang, dengan layanan `mediaPlayback` milik Anda.
 - Untuk pemeriksaan pembaruan Google Play, tambahkan `com.google.android.play:app-update:2.1.0` dan pertahankan kelasnya ([aturan](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Untuk `mobile.asset_packs`, sertakan setiap modul yang ditulis build di `asset-packs/` dalam settings Gradle, daftarkan di `assetPacks` aplikasi, dan tambahkan `com.google.android.play:asset-delivery` agar pack `fast-follow` terbaca begitu Play selesai mengunduhnya ([asset pack toko](building/stores.md#asset-pack-toko)).
 - Untuk sesi masuk, deklarasikan skema callback di activity dan teruskan tautannya ke `view.openLink`.
 - `widgets` aplikasi ikut di AAR, yang digabungkan oleh build host: host tidak menulis provider. Ketukan pada widget membuka activity peluncur host dengan tautan entri sebagai data intent; teruskan ke `view.openLink` di `onCreate` dan `onNewIntent`. Untuk membuka activity lain, sebutkan nama lengkapnya di `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` milik aplikasi; ketukan membawanya ke atas task-nya dan menutup activity di atasnya. NSGo yang runtime Android bawaannya lebih lama dari widget di host tersemat meninggalkannya dari AAR dengan peringatan.
 

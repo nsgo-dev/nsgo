@@ -108,6 +108,7 @@ engine.destroy();
 
 - `setBackgroundVideoPlaybackEnabled(true)` оставляет `core.Video` играть в фоне с вашим собственным сервисом `mediaPlayback`.
 - Для проверки обновлений Google Play добавьте `com.google.android.play:app-update:2.1.0` и сохраните его классы ([правила](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Для `mobile.asset_packs` подключите в settings Gradle каждый модуль, который сборка пишет в `asset-packs/`, перечислите их в `assetPacks` приложения и добавьте `com.google.android.play:asset-delivery`, чтобы пакеты `fast-follow` читались, как только Play их скачает ([пакеты ресурсов в магазинах](building/stores.md#пакеты-ресурсов-в-магазинах)).
 - Для сессий входа объявите схему callback у activity и передавайте её ссылки в `view.openLink`.
 - `widgets` приложения приходят в AAR, который сборка хоста сливает: провайдер писать не нужно. Нажатие на виджет открывает launcher-activity хоста со ссылкой записи в данных intent; передайте её в `view.openLink` в `onCreate` и `onNewIntent`. Чтобы открывалась другая activity, укажите её полное имя в `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` приложения; нажатие поднимает её на вершину задачи и закрывает activity над ней. NSGo, чей встроенный Android-рантайм старше виджетов во встраивающих хостах, оставляет их вне AAR с предупреждением.
 

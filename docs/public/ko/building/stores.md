@@ -142,6 +142,7 @@ mobile:
 
 - `install-time`은 앱과 함께, `fast-follow`는 바로 뒤에 옵니다.
 - 고루틴에서 `mobile.AssetPackReady`와 `mobile.OpenAssetPackFile`로 읽습니다.
+- Android에서 Play는 `fast-follow` 팩을 Asset Delivery SDK만 찾을 수 있는 곳에 두므로, Gradle 호스트 안의 앱만 읽을 수 있습니다([임베딩](../embedding.md#android)). `install-time` 팩은 어디서나 읽힙니다.
 - iOS에는 Xcode 26, App Group, `sign.asset_packs_profile`이 필요하며, `.aar` 파일을 IPA와 함께 올립니다([Apple 안내](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)).
 
 ## Steam 디포

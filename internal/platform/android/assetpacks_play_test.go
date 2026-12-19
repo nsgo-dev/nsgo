@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// TestPlayAssetPacks reads a fast-follow pack from the directory the runtime reports, asks Play once for a pack it has not downloaded, and forgets packs a later report leaves out.
+// TestPlayAssetPacks reads a fast-follow pack from the directory the runtime reports, asks Play once per report for a pack it has not downloaded, and forgets packs a later report leaves out.
 func TestPlayAssetPacks(t *testing.T) {
 	var p playAssetPacks
 	assets := t.TempDir()
@@ -66,11 +66,20 @@ func TestPlayAssetPacks(t *testing.T) {
 		t.Fatalf("fetched %q, want each pack not downloaded once", fetched)
 	}
 
+	// A report, such as the one the runtime sends again when Play stops a download, lets a pack still missing be asked for again.
+	p.report(report("voices", assets))
+	for range 2 {
+		p.open("levels", "a")
+	}
+	if !slices.Equal(fetched, []string{"relative", "levels", "levels"}) {
+		t.Fatalf("fetched %q, want a pack still missing after a report asked for again once", fetched)
+	}
+
 	p.report(report())
 	if _, err := p.open("voices", "en/hello.ogg"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("after the pack left the report: %v", err)
 	}
-	if !slices.Equal(fetched, []string{"relative", "levels", "voices"}) {
+	if !slices.Equal(fetched, []string{"relative", "levels", "levels", "voices"}) {
 		t.Fatalf("fetched %q", fetched)
 	}
 	p.report([]byte{0, 0, 0, 9}) // a count with nothing after it

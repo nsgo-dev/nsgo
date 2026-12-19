@@ -142,6 +142,7 @@ mobile:
 
 - `install-time` llega con la app; `fast-follow` justo después.
 - Léelos desde una goroutine con `mobile.AssetPackReady` y `mobile.OpenAssetPackFile`.
+- En Android, Play guarda los paquetes `fast-follow` donde solo su SDK de Asset Delivery los encuentra, así que solo una app dentro de un host de Gradle los lee ([integración](../embedding.md#android)); los paquetes `install-time` se leen en todas partes.
 - iOS necesita Xcode 26, un App Group y `sign.asset_packs_profile`; sube los archivos `.aar` con la IPA ([guía de Apple](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)).
 
 ## Depots de Steam

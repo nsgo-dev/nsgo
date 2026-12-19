@@ -108,6 +108,7 @@ engine.destroy();
 
 - `setBackgroundVideoPlaybackEnabled(true)` giữ `core.Video` phát ở nền, với dịch vụ `mediaPlayback` của riêng bạn.
 - Để kiểm tra cập nhật của Google Play, thêm `com.google.android.play:app-update:2.1.0` và giữ các lớp của nó ([quy tắc](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Với `mobile.asset_packs`, include từng mô-đun mà bản dựng ghi vào `asset-packs/` trong settings của Gradle, liệt kê chúng trong `assetPacks` của ứng dụng và thêm `com.google.android.play:asset-delivery` để đọc được gói `fast-follow` ngay khi Play tải xong ([gói tài nguyên của cửa hàng](building/stores.md#gói-tài-nguyên-của-cửa-hàng)).
 - Với phiên đăng nhập, khai báo scheme callback trên activity và chuyển tiếp liên kết của nó tới `view.openLink`.
 - `widgets` của ứng dụng nằm trong AAR, được bản build của host gộp vào: host không phải viết provider. Chạm vào widget sẽ mở activity khởi chạy của host với liên kết của mục làm dữ liệu intent; chuyển nó tới `view.openLink` trong `onCreate` và `onNewIntent`. Để mở activity khác, ghi tên đầy đủ của nó trong `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` của application; chạm sẽ đưa activity đó lên đầu task và đóng các activity phía trên. NSGo có runtime Android đi kèm cũ hơn tính năng widget trong host nhúng sẽ bỏ widget khỏi AAR kèm cảnh báo.
 

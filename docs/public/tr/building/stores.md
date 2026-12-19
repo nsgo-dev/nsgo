@@ -142,6 +142,7 @@ mobile:
 
 - `install-time` uygulamayla gelir; `fast-follow` hemen ardından.
 - Onları bir goroutine'den `mobile.AssetPackReady` ve `mobile.OpenAssetPackFile` ile okuyun.
+- Android'de Play `fast-follow` paketlerini yalnızca Asset Delivery SDK'sının bulabildiği bir yere koyar, bu yüzden onları yalnızca bir Gradle ana uygulamasındaki uygulama okur ([gömme](../embedding.md#android)); `install-time` paketleri her yerde okunur.
 - iOS, Xcode 26, bir App Group ve `sign.asset_packs_profile` gerektirir; `.aar` dosyalarını IPA ile birlikte yükleyin ([Apple'ın kılavuzu](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)).
 
 ## Steam depoları
