@@ -768,7 +768,9 @@ func (t *Tree) hitDrawnWith(n *node, p Point, ok func(*node) bool) (NodeID, Poin
 		return 0, Point{}
 	}
 	clipX, clipY := n.clips()
-	self, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, n.sent.viewStyle.ClipPath(), local)
+	shown := t.drawnStyle(n)
+	clip := shown.ClipPath() // as a transition shows it
+	self, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, clip, local)
 	if inside {
 		if clipX && (local.X < 0 || local.X >= frame.Size.Width) {
 			inside = false
