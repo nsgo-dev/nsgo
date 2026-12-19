@@ -278,8 +278,10 @@ final class TextCache {
         for (int i = 0; i < spanCount; i++) {
             if (in.available() > suffix) spans.get(i).hidden = Protocol.flag(in.readUnsignedByte(), 0);
         }
+        // A first-line indent in points comes last, only when the text has one.
+        float indent = in.available() >= suffix + Float.BYTES ? in.readFloat() * density : 0;
         if (in.available() != suffix) throw new IOException("invalid text prepare surface");
-        Prepared prepared = new Prepared(new Text.Prepared(text, style, maxLines, ellipsize, shadow, spans, attachments), density, !scoped);
+        Prepared prepared = new Prepared(new Text.Prepared(text, style, maxLines, ellipsize, shadow, spans, attachments, indent), density, !scoped);
         return () -> owner.prepared.put(id, prepared);
     }
 
