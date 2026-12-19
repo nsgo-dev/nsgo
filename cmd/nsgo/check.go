@@ -812,14 +812,12 @@ func targetSupportsAutomation(name string) bool {
 	return false
 }
 
-// vetEnv is the environment go vets a target's build in, using the default
-// (cgo-disabled) policy for opt-in native targets.
+// vetEnv is the environment go vets a target's build in, using the default (cgo-disabled) policy for opt-in native targets.
 func vetEnv(ctx context.Context, target string) ([]string, error) {
 	return vetEnvFor(ctx, nil, target)
 }
 
-// vetEnvFor is the environment go vets p's build for target in, honoring p's
-// build.cgo setting; the tags its build adds are targetTags'.
+// vetEnvFor is the environment go vets p's build for target in, honoring p's build.cgo setting; the tags its build adds are targetTags'.
 func vetEnvFor(ctx context.Context, p *project, target string) ([]string, error) {
 	os, arch, _ := strings.Cut(target, "_")
 	switch os {

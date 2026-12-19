@@ -8,15 +8,11 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// BuildCgoConfig is nsgo.yaml's build.cgo setting: either a boolean
-// (true enables cgo for every cgo-capable native target, false or omitted
-// keeps CGO_ENABLED=0) or a list of native targets and target groups
-// expanded with targets.Expand.
+// BuildCgoConfig is nsgo.yaml's build.cgo setting: either a boolean (true enables cgo for every cgo-capable native target, false or omitted keeps CGO_ENABLED=0) or a list of native targets and target groups expanded with targets.Expand.
 type BuildCgoConfig struct {
 	// All is true when build.cgo: true was configured.
 	All bool `yaml:"-"`
-	// Targets lists the native targets for which cgo is enabled, expanded
-	// by Config.Validate.
+	// Targets lists the native targets for which cgo is enabled, expanded by Config.Validate.
 	Targets []string `yaml:"-"`
 }
 
@@ -94,10 +90,7 @@ func (c *Config) validateBuildCgo() error {
 	return nil
 }
 
-// CgoEnabled reports whether Go builds for target run with CGO_ENABLED=1.
-// Apple mobile targets and android_x64 always require cgo; WebAssembly targets
-// (web, harmonyos, mini programs and mini games) never support cgo; other
-// native targets opt in through build.cgo.
+// CgoEnabled reports whether Go builds for target run with CGO_ENABLED=1. Apple mobile targets and android_x64 always require cgo; WebAssembly targets (web, harmonyos, mini programs and mini games) never support cgo; other native targets opt in through build.cgo.
 func (c *Config) CgoEnabled(target string) bool {
 	if alwaysCgoTarget(target) {
 		return true

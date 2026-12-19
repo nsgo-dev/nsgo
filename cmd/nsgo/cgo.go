@@ -32,8 +32,7 @@ func cgoEnvValue(enabled bool) string {
 	return "CGO_ENABLED=0"
 }
 
-// quoteToolArg quotes s for Go's CC/CXX environment variables when it contains
-// whitespace or shell-significant quote characters.
+// quoteToolArg quotes s for Go's CC/CXX environment variables when it contains whitespace or shell-significant quote characters.
 func quoteToolArg(s string) string {
 	if !strings.ContainsAny(s, " \t\n'\"\\") {
 		return s
@@ -41,10 +40,7 @@ func quoteToolArg(s string) string {
 	return strconv.Quote(s)
 }
 
-// macOSEnv builds the Go build environment for macos_<arch>. With build.cgo
-// disabled it returns CGO_ENABLED=0; with cgo enabled it configures Xcode's
-// clang/clang++ with -isysroot, -arch and -mmacosx-version-min while
-// preserving user-supplied CC, CXX and CGO_* flags.
+// macOSEnv builds the Go build environment for macos_<arch>. With build.cgo disabled it returns CGO_ENABLED=0; with cgo enabled it configures Xcode's clang/clang++ with -isysroot, -arch and -mmacosx-version-min while preserving user-supplied CC, CXX and CGO_* flags.
 func macOSEnv(ctx context.Context, p *project, arch, minimum string) ([]string, error) {
 	return macOSEnvForTarget(ctx, p, "macos_"+goArchName(arch), arch, minimum)
 }

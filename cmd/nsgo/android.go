@@ -754,9 +754,7 @@ func androidABI(goarch string) (string, error) {
 
 var errNoNDK = errors.New("the x86_64 emulator target needs an Android NDK: install one with sdkmanager \"ndk;27.2.12479018\" and set ANDROID_NDK_HOME; arm64 devices and emulators need none")
 
-// androidClang finds the NDK's clang for one architecture. Go links
-// android/amd64 only with cgo, so the emulator target needs it; arm64
-// builds with Go alone unless build.cgo opts in.
+// androidClang finds the NDK's clang for one architecture. Go links android/amd64 only with cgo, so the emulator target needs it; arm64 builds with Go alone unless build.cgo opts in.
 func androidClang(goarch string) (string, error) {
 	ndk, err := findNDK()
 	if err != nil {
