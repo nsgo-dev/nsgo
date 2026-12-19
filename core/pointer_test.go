@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -111,6 +112,50 @@ func TestOverflowFlagsChildrenTransformedOutOfTheirParent(t *testing.T) {
 	clip.Set(true)
 	if sent, transformed := flag(h.commit()); !sent || transformed {
 		t.Fatalf("clipped parent: ItemOverflow sent %v, transformed %v", sent, transformed)
+	}
+}
+
+func TestOverflowFollowsHeldChildrenThatResize(t *testing.T) {
+	var tall *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		tall = NewSignal(cx, false)
+		rows := make([]Node, 60)
+		for i := range rows {
+			rows[i] = View{TestID: "row " + strconv.Itoa(i), Style: Style{Height: Pt(30), FlexShrink: NoShrink}}
+		}
+		rows[59] = View{TestID: "row 59", StyleFunc: func() Style {
+			if tall.Get() {
+				return Style{Height: Pt(90), FlexShrink: NoShrink}
+			}
+			return Style{Height: Pt(30), FlexShrink: NoShrink}
+		}}
+		// The parent is shorter than its rows, which overflow it down the scroll view.
+		return Scroll{TestID: "scroll", Style: Style{Height: Pt(300)}, Children: []Node{
+			View{TestID: "parent", Style: Style{Height: Pt(30), FlexShrink: NoShrink}, Children: rows},
+		}}
+	})
+	h.commit()
+	h.paced()
+	parent, last := h.find("parent"), h.find("row 59")
+	if last.created {
+		t.Fatal("row 59 far below the viewport has a view, want it culled")
+	}
+	if got := parent.sent.overflow.Size.Height; got != 60*30 {
+		t.Fatalf("parent's overflow height = %v, want %v", got, 60*30)
+	}
+	tall.Set(true)
+	var sent *driver.MountItem
+	b := h.commit()
+	for i, it := range b.Items {
+		if it.Kind == driver.ItemOverflow && it.ID == parent.id {
+			sent = &b.Items[i]
+		}
+	}
+	if last.created {
+		t.Fatal("row 59 got a view when it resized, want it still held")
+	}
+	if sent == nil || sent.Frame.Size.Height != 59*30+90 {
+		t.Fatalf("parent's ItemOverflow after a held row resized = %+v, want height %v", sent, 59*30+90)
 	}
 }
 

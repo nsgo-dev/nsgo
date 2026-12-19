@@ -620,3 +620,69 @@ func TestEachInScrollNonVerticalParentDisablesPlaceholders(t *testing.T) {
 		})
 	}
 }
+
+func TestEachRowsBuiltWhileSettlingKeepTheirNestedEachSizers(t *testing.T) {
+	var rowDir *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		rowDir = NewSignal(cx, false)
+		return Scroll{TestID: "scroll", Style: Style{Height: Pt(300)}, Children: []Node{
+			View{
+				StyleFunc: func() Style {
+					if rowDir.Get() {
+						return Style{Direction: Row, FlexShrink: NoShrink}
+					}
+					return Style{Direction: Column, FlexShrink: NoShrink}
+				},
+				Children: []Node{
+					Each(func() []int { return eachItems(40) }, func(i int) int { return i }, func(cx *Scope, item func() int, _ func() int) Node {
+						outer := strconv.Itoa(item())
+						return View{TestID: "outer " + outer, Style: Style{FlexShrink: NoShrink}, Children: []Node{
+							Each(func() []int { return eachItems(100) }, func(i int) int { return i }, func(cx *Scope, item func() int, _ func() int) Node {
+								return View{TestID: "inner " + outer + " " + strconv.Itoa(item()), Style: Style{Width: Pt(4), Height: Pt(30), FlexShrink: NoShrink}}
+							}),
+						}}
+					}),
+				},
+			},
+		}}
+	})
+	h.commit()
+	h.paced()
+	if h.has("outer 39") {
+		t.Fatal("outer row 39 should start as a placeholder while the parent is a column")
+	}
+	// Switching the parent to a row builds the outer placeholders while the tree settles its sizers, mounting the inner Each of each row built then.
+	rowDir.Set(true)
+	h.commit()
+	h.paced()
+	if !h.has("outer 39") {
+		t.Fatal("outer row 39 was not built after the parent switched to a row")
+	}
+	sized := map[*node]bool{}
+	for _, s := range h.tree.placeholderSizers {
+		if st, ok := s.(*eachState[int, int]); ok {
+			sized[st.region] = true
+		}
+	}
+	var region *node
+	for _, c := range h.find("outer 39").children {
+		if c.kind == 0 {
+			region = c
+		}
+	}
+	if region == nil {
+		t.Fatal("outer row 39 has no inner Each region")
+	}
+	pending := 0
+	for _, c := range region.children {
+		if c.placeholderRow() != nil {
+			pending++
+		}
+	}
+	if pending == 0 {
+		t.Fatal("the inner Each of outer row 39 has no placeholders, want rows past 32 waiting")
+	}
+	if !sized[region] {
+		t.Fatal("the inner Each of outer row 39 lost its placeholder sizer")
+	}
+}

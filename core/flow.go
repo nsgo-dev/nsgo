@@ -203,8 +203,7 @@ type eachState[T any, K comparable] struct {
 	disabled bool
 }
 
-// disablePlaceholders stops creating lazy placeholders for this Each and
-// materializes any placeholders already mounted.
+// disablePlaceholders stops creating lazy placeholders for this Each and materializes any placeholders already mounted.
 func (st *eachState[T, K]) disablePlaceholders(t *Tree) {
 	st.disabled = true
 	if st.pending == 0 || st.region.deleted {
@@ -265,11 +264,7 @@ func (r *eachRow[T, K]) materializeRow(t *Tree) {
 	t.discard(old)
 }
 
-// settlePlaceholders sizes each placeholder as the rows built beside it in
-// the same Each are on average, keeping an estimate within 5% and a point.
-// When the parent layout is not a single-column vertical flow or any built row
-// places direct native children out of flow, placeholders are disabled and
-// materialized immediately.
+// settlePlaceholders sizes each placeholder as the rows built beside it in the same Each are on average, keeping an estimate within 5% and a point. When the parent layout is not a single-column vertical flow or any built row places direct native children out of flow, placeholders are disabled and materialized immediately.
 func (st *eachState[T, K]) settlePlaceholders(t *Tree) bool {
 	if st.region.deleted || st.disabled {
 		return false
@@ -499,9 +494,7 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 	if plainValue(reflect.TypeFor[T]()) {
 		same = func(a, b T) bool { return any(a) == any(b) }
 	}
-	// In a culling scroll view, rows not yet built wait as placeholders
-	// until the cull brings them near the viewport, when the parent lays
-	// flow children out in a single vertical column.
+	// In a culling scroll view, rows not yet built wait as placeholders until the cull brings them near the viewport, when the parent lays flow children out in a single vertical column.
 	var st *eachState[T, K]
 	if t.cullScope(region) != nil && !t.views.off && region.verticalFlowParent() {
 		st = &eachState[T, K]{e: e, owner: owner, region: region, same: same, est: eachPlaceholderHeight}
