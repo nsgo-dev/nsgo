@@ -137,7 +137,7 @@ var PatchBase func(update driver.Update) string
 // errTooLarge is the cause a fetch ends with once a source sends more bytes than the manifest says the package has.
 var errTooLarge = errors.New("updater: the source sent more bytes than the package has")
 
-// errStalled is what a source that sent less than StallBytes in a SourceStall fails with.
+// errStalled is what a source that sent less than it must in a SourceStall (StallBytes, or a byte) fails with.
 var errStalled = errors.New("updater: the source stalled")
 
 // statusError is an answer other than the one asked for.
