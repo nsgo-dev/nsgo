@@ -3645,6 +3645,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 					v.input.editCommand(driver.EditAction(it.Count))
 				}
 			}
+		case driver.ItemCommitComposition:
+			if v.input != nil {
+				if len(focus) > 0 {
+					focus = append(focus, *it)
+					hasDeferredInsert = true
+				} else {
+					v.input.commitComposition()
+				}
+			}
 		case driver.ItemScrollConfig:
 			v.configureScroll(it.Scroll())
 		case driver.ItemScrollContent:
@@ -3682,6 +3691,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			case driver.ItemEditCommand:
 				if v.input != nil {
 					v.input.editCommand(driver.EditAction(it.Count))
+				}
+			case driver.ItemCommitComposition:
+				if v.input != nil {
+					v.input.commitComposition()
 				}
 			}
 		}

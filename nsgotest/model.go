@@ -625,6 +625,7 @@ var viewItemNames = map[driver.ItemKind]string{
 	driver.ItemInsertText:         "ItemInsertText",
 	driver.ItemEditMenu:           "ItemEditMenu",
 	driver.ItemEditCommand:        "ItemEditCommand",
+	driver.ItemCommitComposition:  "ItemCommitComposition",
 	driver.ItemScrollBy:           "ItemScrollBy",
 	driver.ItemStickyCells:        "ItemStickyCells",
 	driver.ItemAccessibilityLabel: "ItemAccessibilityLabel",
@@ -827,6 +828,8 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemViewMenu:
 			v.menu = it.Menu()
 			v.Menu = menuItems(v.menu)
+		case driver.ItemCommitComposition:
+			a.commitComposition(v)
 		case driver.ItemEditMenu:
 			if it.Count == 0 {
 				if a.EditMenu != nil && a.EditMenu.Input == v {
@@ -2231,6 +2234,31 @@ func (a *App) commitComposingOnEnd(v *View) {
 			v.setValue(it.Value)
 			a.syncInputContent(v)
 		}
+	}
+}
+
+// commitComposition is ItemCommitComposition in headless mode: what v
+// composes goes into its text as the user's commit, then the composition
+// ends. A value the app set while it composed replaces what was composed
+// instead, as platforms that keep the composition out of the text do: a
+// commit first would be a newer edit, dropping the value as stale.
+func (a *App) commitComposition(v *View) {
+	if a.target != nil || v == nil || v.Composing == "" {
+		return
+	}
+	if v.held == nil {
+		a.commitComposingOnEnd(v)
+		return
+	}
+	v.Composing = ""
+	if v.Events.Has(driver.EventCompositionChange) {
+		a.post(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
+	}
+	it := v.held
+	v.held = nil
+	if a.edits[v.ID] <= it.Count {
+		v.setValue(it.Value)
+		a.syncInputContent(v)
 	}
 }
 
