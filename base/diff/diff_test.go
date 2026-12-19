@@ -1293,3 +1293,239 @@ func TestDiffViewFitsWideCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffViewWithViewPacingScrollsWithoutBlankGaps(t *testing.T) {
+	var oldBuf, newBuf strings.Builder
+	for i := 1; i <= 200; i++ {
+		if i%5 == 0 {
+			fmt.Fprintf(&oldBuf, "old line %03d with enough text to test wrapping in a narrow diff view column %03d\n", i, i)
+			fmt.Fprintf(&newBuf, "new line %03d with enough text to test wrapping in a narrow diff view column %03d\n", i, i)
+		} else {
+			fmt.Fprintf(&oldBuf, "ctx line %03d unchanged content\n", i)
+			fmt.Fprintf(&newBuf, "ctx line %03d unchanged content\n", i)
+		}
+	}
+	oldText, newText := oldBuf.String(), newBuf.String()
+
+	const (
+		viewW = core.Points(640)
+		viewH = core.Points(840)
+		lineH = core.Points(18)
+	)
+
+	for _, tc := range []struct {
+		name     string
+		unified  bool
+		softWrap bool
+	}{
+		{name: "unified/wrapped", unified: true, softWrap: true},
+		{name: "unified/unwrapped", unified: true, softWrap: false},
+		{name: "split/wrapped", unified: false, softWrap: true},
+		{name: "split/unwrapped", unified: false, softWrap: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := core.NewRoot(core.RootOptions{
+				Post:         func(func()) {},
+				Clock:        core.NewManualClock(time.Unix(0, 0)),
+				RequestFrame: func() {},
+			})
+			defer root.Dispose()
+			tree := core.NewTree(root, core.ApproxTextEngine{})
+			tree.SetViewPacing(true)
+			tree.Resize(core.Size{Width: viewW, Height: viewH}, core.Geometry{})
+
+			ref := &Ref{}
+			tree.Mount(func(cx *core.Scope) core.Node {
+				return DiffView{
+					Ref:        ref,
+					OldValue:   func() string { return oldText },
+					NewValue:   func() string { return newText },
+					Unified:    tc.unified,
+					SoftWrap:   tc.softWrap,
+					ExpandAll:  true,
+					LineHeight: lineH,
+					Style:      core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				}
+			})
+
+			type nativeNode struct {
+				kind     driver.ViewKind
+				parent   driver.NodeID
+				children []driver.NodeID
+				frame    driver.Bounds
+				text     string
+				testID   string
+			}
+			native := map[driver.NodeID]*nativeNode{}
+			var scrollID driver.NodeID
+
+			apply := func(b *driver.MountBatch) {
+				if b == nil {
+					return
+				}
+				for _, it := range b.Items {
+					switch it.Kind {
+					case driver.ItemCreate:
+						native[it.ID] = &nativeNode{kind: it.View}
+					case driver.ItemInsert:
+						if c := native[it.ID]; c != nil {
+							if oldP := native[c.parent]; oldP != nil {
+								if idx := slices.Index(oldP.children, it.ID); idx >= 0 {
+									oldP.children = slices.Delete(oldP.children, idx, idx+1)
+								}
+							}
+							c.parent = it.Parent
+							if p := native[it.Parent]; p != nil {
+								if idx := slices.Index(p.children, it.ID); idx >= 0 {
+									p.children = slices.Delete(p.children, idx, idx+1)
+								}
+								if it.Before != 0 {
+									if bi := slices.Index(p.children, it.Before); bi >= 0 {
+										p.children = slices.Insert(p.children, bi, it.ID)
+									} else {
+										p.children = append(p.children, it.ID)
+									}
+								} else {
+									p.children = append(p.children, it.ID)
+								}
+							}
+						}
+					case driver.ItemRemove:
+						if c := native[it.ID]; c != nil {
+							if p := native[c.parent]; p != nil {
+								if idx := slices.Index(p.children, it.ID); idx >= 0 {
+									p.children = slices.Delete(p.children, idx, idx+1)
+								}
+							}
+							c.parent = 0
+						}
+					case driver.ItemDelete:
+						if c := native[it.ID]; c != nil {
+							if p := native[c.parent]; p != nil {
+								if idx := slices.Index(p.children, it.ID); idx >= 0 {
+									p.children = slices.Delete(p.children, idx, idx+1)
+								}
+							}
+							delete(native, it.ID)
+						}
+					case driver.ItemFrame:
+						if c := native[it.ID]; c != nil {
+							c.frame = it.Frame
+						}
+					case driver.ItemText:
+						if c := native[it.ID]; c != nil && it.Text != nil {
+							c.text = it.Text.Text
+						}
+					case driver.ItemViewProps:
+						if c := native[it.ID]; c != nil && it.ViewProps != nil {
+							c.testID = it.ViewProps.TestID
+							if it.ViewProps.TestID == "diff-scroll" {
+								scrollID = it.ID
+							}
+						}
+					}
+				}
+			}
+
+			commitAll := func() {
+				apply(tree.Commit())
+				for range 128 {
+					if !tree.Pacing() {
+						break
+					}
+					root.RunFrame()
+					apply(tree.Commit())
+				}
+			}
+
+			commitAll()
+			if scrollID == 0 {
+				t.Fatal("diff-scroll native view was not created")
+			}
+			v := ref.v
+			if len(v.rows) < 170 {
+				t.Fatalf("expected >= 170 diff rows, got %d", len(v.rows))
+			}
+
+			sides := []int{-1}
+			if !tc.unified {
+				sides = []int{int(Old), int(New)}
+			}
+
+			checkVisible := func(y core.Points) {
+				t.Helper()
+				tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: scrollID, Point: core.Point{Y: y}})
+				commitAll()
+
+				// Collect all mounted text views reachable from diff-scroll.
+				mountedTexts := map[string]bool{}
+				var walk func(id driver.NodeID)
+				walk = func(id driver.NodeID) {
+					n := native[id]
+					if n == nil {
+						return
+					}
+					if n.kind == driver.KindText {
+						mountedTexts[n.text] = true
+					}
+					for _, cid := range n.children {
+						walk(cid)
+					}
+				}
+				walk(scrollID)
+
+				topY := float32(y)
+				botY := topY + float32(viewH)
+				checked := 0
+				for i, r := range v.rows {
+					if r.kind == rowSeparator || r.kind == rowFile {
+						continue
+					}
+					if v.tops[i+1] <= topY || v.tops[i] >= botY {
+						continue
+					}
+					checked++
+					for _, side := range sides {
+						sd, line := r.pieceSide(side)
+						if line < 0 {
+							continue
+						}
+						numText := strconv.Itoa(v.number(sd, line))
+						if !mountedTexts[numText] {
+							t.Fatalf("at scrollY=%v: visible row %d side %d missing mounted gutter number %q", y, i, side, numText)
+						}
+						full := strings.TrimSuffix(v.lineText(sd == Old, line), "\n")
+						firstSeg := full
+						if tc.softWrap {
+							if starts := v.wrapped(sd == Old, line); len(starts) > 1 {
+								firstSeg = full[:starts[1]]
+							}
+						}
+						if !mountedTexts[firstSeg] {
+							t.Fatalf("at scrollY=%v: visible row %d side %d missing mounted line text %q", y, i, side, firstSeg)
+						}
+					}
+				}
+				if checked < 20 {
+					t.Fatalf("at scrollY=%v: expected at least 20 visible rows checked, got %d", y, checked)
+				}
+			}
+
+			maxScroll := core.Points(max(v.height()-float32(viewH), 0))
+			if maxScroll < 2*viewH {
+				t.Fatalf("expected content taller than 3 viewports, height=%v viewH=%v", v.height(), viewH)
+			}
+
+			// Step down through the entire diff.
+			for y := core.Points(0); y <= maxScroll; y += 140 {
+				checkVisible(y)
+			}
+			checkVisible(maxScroll)
+
+			// Jump directly to distant offsets and back.
+			for _, y := range []core.Points{0, maxScroll / 2, maxScroll, maxScroll / 3, 0} {
+				checkVisible(y)
+			}
+		})
+	}
+}

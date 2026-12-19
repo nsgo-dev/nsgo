@@ -552,6 +552,8 @@ each.mount Tree.placeholderSizers
 each.mount Tree.setChildren
 each.mount Tree.views
 each.mount node
+each.mount node.rowOutOfFlow
+each.mount node.verticalFlowParent
 each.withAfter Group
 each.withAfter Node
 each.wrapBuilt Node
@@ -563,8 +565,13 @@ eachRow.materializeRow Tree.discard
 eachRow.materializeRow Tree.newRegion
 eachRow.materializeRow node.deleted
 eachState node
+eachState.disablePlaceholders Tree
+eachState.disablePlaceholders node.children
+eachState.disablePlaceholders node.deleted
 eachState.settlePlaceholders Tree
 eachState.settlePlaceholders node.deleted
+eachState.settlePlaceholders node.hasOutOfFlowRow
+eachState.settlePlaceholders node.verticalFlowParent
 elementPlaceholder node
 elementPlaceholder.materializeRow Tree
 elementPlaceholder.materializeRow Tree.changed

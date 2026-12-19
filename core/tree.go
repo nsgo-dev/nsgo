@@ -4188,6 +4188,63 @@ func outOfFlow(n *node) {
 	}
 }
 
+// verticalFlowParent reports whether n's layout parent lays flow children out
+// top to bottom in a single column, where height-estimated placeholder rows
+// match the positions real rows take.
+func (n *node) verticalFlowParent() bool {
+	p := n.nativeParent()
+	if p == nil || p.style == nil {
+		return false
+	}
+	if p.scroll != nil && p.scroll.config.Horizontal {
+		return false
+	}
+	s := p.style
+	if s.Display == DisplayGrid {
+		return false
+	}
+	if s.Display == DisplayBlock {
+		return true
+	}
+	if s.Wrap == Wrap || s.Wrap == WrapReverse {
+		return false
+	}
+	d := s.Direction
+	if d == 0 && s.RowByDefault {
+		return false
+	}
+	return d == 0 || d == Column
+}
+
+// rowOutOfFlow reports whether a built row places any direct native child out
+// of normal flow, where vertical in-flow placeholder height estimates cannot
+// match the row's real position.
+func (n *node) rowOutOfFlow() bool {
+	if n == nil || n.deleted {
+		return false
+	}
+	if n.kind != 0 {
+		return n.style != nil && (n.style.Position == Absolute || n.style.Position == Fixed)
+	}
+	for _, k := range n.flatChildren() {
+		if !k.deleted && k.kind != 0 && k.style != nil && (k.style.Position == Absolute || k.style.Position == Fixed) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasOutOfFlowRow reports whether any built row in region n places direct
+// native children out of normal flow.
+func (n *node) hasOutOfFlowRow() bool {
+	for _, c := range n.children {
+		if !c.deleted && c.placeholderRow() == nil && c.rowOutOfFlow() {
+			return true
+		}
+	}
+	return false
+}
+
 // flatChildren returns the views laid out as n's children: its children
 // and those of its regions, without the overlays and modals it hoists.
 func (n *node) flatChildren() []*node {

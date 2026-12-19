@@ -194,12 +194,30 @@ type eachRow[T any, K comparable] struct {
 
 // eachState is a lazy Each mount's placeholders and their size estimate.
 type eachState[T any, K comparable] struct {
-	e       *each[T, K]
-	owner   *Scope
-	region  *node
-	same    func(a, b T) bool
-	est     Points
-	pending int
+	e        *each[T, K]
+	owner    *Scope
+	region   *node
+	same     func(a, b T) bool
+	est      Points
+	pending  int
+	disabled bool
+}
+
+// disablePlaceholders stops creating lazy placeholders for this Each and
+// materializes any placeholders already mounted.
+func (st *eachState[T, K]) disablePlaceholders(t *Tree) {
+	st.disabled = true
+	if st.pending == 0 || st.region.deleted {
+		return
+	}
+	for _, c := range slices.Clone(st.region.children) {
+		if c.deleted {
+			continue
+		}
+		if ph := c.placeholderRow(); ph != nil {
+			ph.materializeRow(t)
+		}
+	}
 }
 
 // dispose releases the row's scope and removes its node.
@@ -249,12 +267,23 @@ func (r *eachRow[T, K]) materializeRow(t *Tree) {
 
 // settlePlaceholders sizes each placeholder as the rows built beside it in
 // the same Each are on average, keeping an estimate within 5% and a point.
+// When the parent layout is not a single-column vertical flow or any built row
+// places direct native children out of flow, placeholders are disabled and
+// materialized immediately.
 func (st *eachState[T, K]) settlePlaceholders(t *Tree) bool {
-	if st.region.deleted {
+	if st.region.deleted || st.disabled {
 		return false
 	}
 	if st.pending == 0 {
+		if !st.region.verticalFlowParent() {
+			st.disabled = true
+			return false
+		}
 		return true
+	}
+	if !st.region.verticalFlowParent() || st.region.hasOutOfFlowRow() {
+		st.disablePlaceholders(t)
+		return false
 	}
 	t.settleParentPlaceholders(st.region, &st.est)
 	return true
@@ -471,9 +500,10 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 		same = func(a, b T) bool { return any(a) == any(b) }
 	}
 	// In a culling scroll view, rows not yet built wait as placeholders
-	// until the cull brings them near the viewport.
+	// until the cull brings them near the viewport, when the parent lays
+	// flow children out in a single vertical column.
 	var st *eachState[T, K]
-	if t.cullScope(region) != nil && !t.views.off {
+	if t.cullScope(region) != nil && !t.views.off && region.verticalFlowParent() {
 		st = &eachState[T, K]{e: e, owner: owner, region: region, same: same, est: eachPlaceholderHeight}
 		t.placeholderSizers = append(t.placeholderSizers, st)
 	}
@@ -513,6 +543,11 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			} else {
 				order = order[:0]
 			}
+			lazy := st != nil && !st.disabled && !t.views.off
+			if lazy && !region.verticalFlowParent() {
+				st.disabled = true
+				lazy = false
+			}
 			unique, pending := 0, 0
 			for i, it := range items {
 				k := e.key(it)
@@ -523,13 +558,17 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 					if r.scope != nil {
 						r.item.Set(it)
 						r.index.Set(i)
+						if lazy && r.node.rowOutOfFlow() {
+							st.disabled = true
+							lazy = false
+						}
 					} else {
 						r.pending, r.at = it, i
 					}
 				} else {
 					dup := exists // already claimed in this generation
 					r = &eachRow[T, K]{gen: gen}
-					if st != nil && !t.views.off && i >= eachEagerRows {
+					if lazy && i >= eachEagerRows {
 						r.st, r.pending, r.at = st, it, i
 						r.node = t.newPlaceholderRow(region, owner, st.est, r)
 					} else {
@@ -539,6 +578,10 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 						r.index = NewSignal(r.scope, i)
 						r.node = t.newRegion(region, r.scope)
 						e.buildRow(t, r)
+						if lazy && r.node.rowOutOfFlow() {
+							st.disabled = true
+							lazy = false
+						}
 					}
 					if dup {
 						nextExtra = append(nextExtra, r)
@@ -570,6 +613,9 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			t.setChildren(region, order)
 			clear(order)
 			order = order[:0]
+			if st != nil && st.disabled && st.pending > 0 {
+				st.disablePlaceholders(t)
+			}
 		})
 	})
 }

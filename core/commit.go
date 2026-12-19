@@ -1251,6 +1251,9 @@ func (t *Tree) emit(n *node) bool {
 	for _, c := range kids {
 		if !c.created && t.holdView(n, c) {
 			held = true
+			if c.dirty {
+				kidsMoved = true
+			}
 			continue
 		}
 		if c.dirty || c.dirtyKids || t.fullRound {
