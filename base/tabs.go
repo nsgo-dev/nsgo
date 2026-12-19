@@ -50,10 +50,16 @@ var tabsIndicator = core.LayoutTransition{Curve: core.LayoutSpring, Response: 28
 // Tabs is the tab list around a set of Tabs, which assistive technology
 // hears as one list and the keyboard focus as one Tab stop: the selected
 // tab, else the first enabled one. Left and Up, Right and Down move to the
-// previous and next enabled tab, around the ends, Home and End to the
-// first and last, and the tab reached reports a press. It holds no value
-// and no content.
+// previous and next enabled tab, around the ends, or only the pair Axis
+// picks, Home and End to the first and last, and the tab reached reports a
+// press. It holds no value and no content.
 type Tabs struct {
+	// Axis is the direction the list runs, which picks the arrow keys that
+	// move between its tabs: Horizontal Left and Right, mirrored right to
+	// left, Vertical Up and Down, leaving the other pair to the page (a
+	// scroll view around the list); nil answers both. It does not lay the
+	// list out: Class and Style do. It is read when the list is made.
+	Axis *Axis
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid   func() bool
 	Class     string
@@ -79,6 +85,9 @@ type Tabs struct {
 // Render implements core.Node.
 func (t Tabs) Render(cx *core.Scope) core.Node {
 	group := newRoving(cx, true)
+	if t.Axis != nil {
+		group.axis, group.hasAxis = *t.Axis, true
+	}
 	children := append(slices.Clip(t.Children), group.keys())
 	if t.IndicatorClass != "" || !reflect.ValueOf(t.IndicatorStyle).IsZero() {
 		children = append([]core.Node{t.indicator(group)}, children...)

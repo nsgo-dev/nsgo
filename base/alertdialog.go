@@ -18,6 +18,11 @@ type AlertDialog struct {
 	// CloseOnBackdropPress a press outside; both are off for an alert and
 	// on for an action sheet when unset.
 	CloseOnEscape, CloseOnBackdropPress core.Toggle
+	// Input is a text field in an alert, never an action sheet, whose
+	// Value holds the text the user left there when done runs. macOS,
+	// iOS, Android and the web show the system's own; elsewhere the alert
+	// shows without it and Value ends empty.
+	Input *core.AlertInput
 }
 
 // AlertPresentation is how an AlertDialog presents itself.
@@ -36,7 +41,7 @@ func ShowAlertDialog(cx *core.Scope, d AlertDialog, done func(label string)) {
 	sheet := d.Presentation == AlertPresentActionSheet
 	on := func(t core.Toggle) bool { return t == core.ToggleOn || t != core.ToggleOff && sheet }
 	c := core.AlertConfig{Title: d.Title, Message: d.Description, Actions: d.Actions, Sheet: sheet,
-		Cancelable: on(d.CloseOnEscape) || on(d.CloseOnBackdropPress)}
+		Cancelable: on(d.CloseOnEscape) || on(d.CloseOnBackdropPress), Input: d.Input}
 	cx.ShowAlert(c, func(i int) {
 		if done == nil {
 			return

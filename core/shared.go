@@ -44,6 +44,10 @@ type (
 	// cancelable, and calls done with -1 when that button is pressed or the
 	// alert is dismissed.
 	AlertConfig = driver.AlertConfig
+	// AlertInput is the text field of an alert (AlertConfig.Input), whose
+	// Value Scope.ShowAlert sets to the text the user left in it before it
+	// calls done.
+	AlertInput = driver.AlertInput
 	// AlertRole says what an alert's button does.
 	AlertRole = driver.AlertRole
 	// Animation is a description of how values move: Timing, Spring and Decay

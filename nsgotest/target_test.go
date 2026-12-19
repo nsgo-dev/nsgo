@@ -1790,7 +1790,7 @@ func TestTargetAlertRoutingAndLifecycle(t *testing.T) {
 	tb := &liveTB{}
 	a.t = tb
 	err := tb.try(func() {
-		tg.answer(2, driver.AlertConfig{ID: 2, Title: "Gone"}, 0)
+		tg.answer(2, driver.AlertConfig{ID: 2, Title: "Gone"}, 0, nil)
 	})
 	if len(calls) != 3 {
 		t.Fatalf("closed surface answer dispatched to another surface: %+v", calls)

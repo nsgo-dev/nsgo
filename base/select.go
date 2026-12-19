@@ -33,6 +33,10 @@ type Select struct {
 	SearchPlaceholderFunc func() string
 	SearchLabel           string
 	SearchLabelFunc       func() string
+	// Query makes the search field's text the app's, nil for the field's
+	// own, which each opening starts at DefaultQuery.
+	Query        func() *string
+	DefaultQuery string
 	// Cleanable shows a button while an item is chosen, which clears the
 	// value and reports nil.
 	Cleanable bool
@@ -91,14 +95,16 @@ type Select struct {
 	RenderItem  func(SelectEntry) core.Node
 	RenderGroup func(SelectGroup) core.Node
 
-	OnChange     func(value *string)
-	OnOpenChange func(open bool, reason Reason)
-	OnOpen       func()
-	OnClose      func()
-	OnCancel     func()
-	Label        string
-	LabelFunc    func() string
-	TestID       string
+	OnChange func(value *string)
+	// OnQueryChange reports what the user typed in the search field.
+	OnQueryChange func(query string)
+	OnOpenChange  func(open bool, reason Reason)
+	OnOpen        func()
+	OnClose       func()
+	OnCancel      func()
+	Label         string
+	LabelFunc     func() string
+	TestID        string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -137,7 +143,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 	}
 	current := core.NewMemoFunc(cx, value, sameValue)
 	searchable := func() bool { return is(s.Searchable) }
-	lb := newListbox(cx, s.Items, searchable, listQuery{})
+	lb := newListbox(cx, s.Items, searchable, listQuery{controlled: s.Query, def: func() string { return s.DefaultQuery }})
 	anchor := s.Ref
 	if anchor == nil {
 		anchor = new(core.Ref)
@@ -246,7 +252,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			choose(next)
 		}
 	})
-	hooks := listHooks{open: st.open, choose: pick, dismiss: dismiss,
+	hooks := listHooks{open: st.open, choose: pick, dismiss: dismiss, queryChanged: s.OnQueryChange,
 		selected: func(v string) bool { c := current.Get(); return c != nil && *c == v },
 		shown: func(shown bool) {
 			if shown {

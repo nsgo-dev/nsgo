@@ -1197,10 +1197,20 @@ func (t *target) alertSurface(id uint32) testhost.Surface {
 	return t.surface
 }
 
-func (t *target) answer(surface uint32, alert driver.AlertConfig, index int) {
+func (t *target) answer(surface uint32, alert driver.AlertConfig, index int, text *string) {
 	s := t.alertSurface(surface)
 	if s == nil {
 		t.check(fmt.Errorf("no alert %d shows: surface %d is closed", alert.ID, surface))
+		return
+	}
+	if text != nil {
+		typing, ok := s.(testhost.AlertInputSurface)
+		if !ok {
+			t.check(fmt.Errorf("alert %d: this target cannot type in an alert's field", alert.ID))
+			return
+		}
+		t.check(typing.AnswerInput(alert.ID, index, *text))
+		t.settle()
 		return
 	}
 	t.check(s.Answer(alert.ID, index))

@@ -105,8 +105,27 @@ type AlertConfig struct {
 	// Cancelable lets Escape, back and a press outside close it without
 	// an action, answered with -1.
 	Cancelable bool
+	// Input is a text field in an alert, never an action sheet, focused as
+	// it shows: the system's own on macOS, iOS, Android and the web, whose
+	// EventAlert carries its text in Text; elsewhere the alert shows
+	// without it, answered with no text.
+	Input *AlertInput
 	// ID numbers the alert; the engine sets it.
 	ID uint32
+}
+
+// AlertInput is the text field of an alert.
+type AlertInput struct {
+	// Value is the text the field starts with; once the alert closes,
+	// core.Scope.ShowAlert writes the text the user left there into it
+	// before it calls done.
+	Value       string
+	Placeholder string
+	// SelectAll selects Value as the field shows, so typing replaces it.
+	SelectAll bool
+	// Required disables every action but the cancel ones while the field
+	// is empty.
+	Required bool
 }
 
 // AlertAction is one button of an alert.

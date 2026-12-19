@@ -37,7 +37,7 @@ func alertDismissLabel(lang string) string {
 	return driver.AlertDismissLabel(lang)
 }
 
-// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
+// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. With a.Input, it sets a.Input.Value to the text the user left in the field before done; an action sheet with a field panics. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
 func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 	t := cx.tree()
 	if t == nil {
@@ -49,6 +49,9 @@ func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 		}
 		return
 	}
+	if a.Input != nil && a.Sheet {
+		panic("core: ShowAlert: an action sheet has no text field")
+	}
 	synthetic := len(a.Actions) == 0
 	if synthetic {
 		a.Actions = []AlertAction{{Label: alertDismissLabel(t.shownLanguage()), Role: AlertDefault}}
@@ -59,7 +62,12 @@ func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 	if t.alerts == nil {
 		t.alerts = map[uint32]alertWait{}
 	}
-	t.alerts[a.ID] = alertWait{owner: cx.current(), done: done, synthetic: synthetic}
+	// The platform gets a copy of the field, and the app's gets its text.
+	input := a.Input
+	if input != nil {
+		a.Input = new(*input)
+	}
+	t.alerts[a.ID] = alertWait{owner: cx.current(), done: done, synthetic: synthetic, input: input}
 	enableService(t, driver.AlertEnabler.EnableAlerts)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAlert, Payload: &a})
 	t.changed = true
@@ -69,9 +77,12 @@ type alertWait struct {
 	owner     *Scope
 	done      func(int)
 	synthetic bool
+	input     *AlertInput
 }
 
-func (t *Tree) answerAlert(id uint32, index int) {
+// answerAlert answers alert id with the action at index, or -1, and the
+// text its field held.
+func (t *Tree) answerAlert(id uint32, index int, text string) {
 	w, ok := t.alerts[id]
 	if !ok {
 		return
@@ -79,6 +90,9 @@ func (t *Tree) answerAlert(id uint32, index int) {
 	delete(t.alerts, id)
 	if w.synthetic {
 		index = -1
+	}
+	if w.input != nil {
+		w.input.Value = text
 	}
 	owner := w.owner
 	if owner.Disposed() {

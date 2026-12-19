@@ -39,6 +39,11 @@ type Select[T comparable] struct {
 	SearchPlaceholderFunc func() string
 	Empty                 string
 	EmptyFunc             func() string
+	// Query, DefaultQuery and OnQueryChange are the search's, as
+	// base.Select's.
+	Query         func() *string
+	DefaultQuery  string
+	OnQueryChange func(query string)
 	// OnClear, when set, shows a button in the field while an option is
 	// chosen, which asks to choose none.
 	OnClear  func()
@@ -185,6 +190,7 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	if s.Searchable {
 		b.Searchable = func() bool { return true }
 		b.SearchPlaceholder, b.SearchPlaceholderFunc, b.SearchField = s.SearchPlaceholder, s.SearchPlaceholderFunc, searchField
+		b.Query, b.DefaultQuery, b.OnQueryChange = s.Query, s.DefaultQuery, s.OnQueryChange
 		b.SearchLabelFunc = func() string {
 			return cmp.Or(textValue(s.SearchPlaceholder, s.SearchPlaceholderFunc), locales.ListSearch(cx))
 		}

@@ -106,3 +106,38 @@ func TestShowAlertEmptyActionsWithoutLookupUsesBuiltInLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestShowAlertSendsItsFieldAndWritesBackTheText(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+
+	in := &AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true}
+	var got string
+	cx.ShowAlert(AlertConfig{Title: "Rename", Input: in, Actions: []AlertAction{{Label: "Cancel", Role: AlertCancel}, {Label: "Save"}}},
+		func(int) { got = in.Value })
+	it := command(h.commit(), driver.ItemAlert)
+	if it == nil || it.Alert() == nil || it.Alert().Input == nil {
+		t.Fatal("ShowAlert sent no field")
+	}
+	sent := it.Alert().Input
+	if sent == in || *sent != (AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true}) {
+		t.Fatalf("the platform got %+v (shared %v), want a copy of the app's field", *sent, sent == in)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1, Text: "Holiday"})
+	if got != "Holiday" || sent.Value != "Trip" {
+		t.Fatalf("done read %q and the platform's copy holds %q, want Holiday and Trip", got, sent.Value)
+	}
+}
+
+func TestShowAlertRefusesAFieldInAnActionSheet(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an action sheet with a field did not panic")
+		}
+	}()
+	cx.ShowAlert(AlertConfig{Sheet: true, Input: &AlertInput{}, Actions: []AlertAction{{Label: "Share"}}}, nil)
+}

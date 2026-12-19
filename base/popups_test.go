@@ -326,6 +326,31 @@ func TestAlertDialogsPresentAsActionSheets(t *testing.T) {
 	}
 }
 
+func TestAlertDialogsAskForText(t *testing.T) {
+	input := &core.AlertInput{Value: "Trip", SelectAll: true}
+	var chosen, name string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.Button{Label: "Rename", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+			base.ShowAlertDialog(cx, base.AlertDialog{Title: "Rename", Input: input,
+				Actions: []core.AlertAction{{Label: "Cancel", Role: core.AlertCancel}, {Label: "Save"}}},
+				func(label string) { chosen, name = label, input.Value })
+		}}
+	})
+	app.Press("label:Rename")
+	if a := app.Alerts(); len(a) != 1 || a[0].Input == nil || a[0].Input.Value != "Trip" || !a[0].Input.SelectAll {
+		t.Fatalf("alerts %+v, want one with the field", a)
+	}
+	app.AnswerInput("Holiday", 1)
+	if chosen != "Save" || name != "Holiday" {
+		t.Fatalf("done got %q with %q, want Save with Holiday", chosen, name)
+	}
+	app.Press("label:Rename")
+	app.Answer(0)
+	if chosen != "Cancel" || name != "Holiday" {
+		t.Fatalf("done got %q with %q, want Cancel with the field's text kept", chosen, name)
+	}
+}
+
 // A press on a dialog's blank space stays in it, off the backdrop under it.
 func TestDialogKeepsPressesOffItsBackdrop(t *testing.T) {
 	var reasons []base.Reason
