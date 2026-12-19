@@ -732,6 +732,8 @@ type AndroidConfig struct {
 	MediaPlayback        bool `yaml:"media_playback"`
 	LoopbackCleartext    bool `yaml:"loopback_cleartext"`
 	UsesCleartextTraffic bool `yaml:"uses_cleartext_traffic"`
+	// AllowBackup set to false keeps the app's data out of Android's backups and device transfers (true when omitted, as Android has it).
+	AllowBackup *bool `yaml:"allow_backup"`
 	// PlayIntegrityProject is the Google Cloud project number used by
 	// attest.IntegrityToken (Google Play Integrity Standard API), written to
 	// AndroidManifest.xml as dev.oneo.nsgo.play_integrity_project.
@@ -740,6 +742,9 @@ type AndroidConfig struct {
 	PlayGames AndroidPlayGamesConfig    `yaml:"play_games"`
 	Channels  map[string]AndroidChannel `yaml:"channels"`
 }
+
+// AllowsBackup reports whether the app's data may leave the device in backups and device transfers (true when allow_backup is omitted).
+func (a AndroidConfig) AllowsBackup() bool { return a.AllowBackup == nil || *a.AllowBackup }
 
 // AndroidPlayGamesConfig is nsgo.yaml's android.play_games section.
 type AndroidPlayGamesConfig struct {

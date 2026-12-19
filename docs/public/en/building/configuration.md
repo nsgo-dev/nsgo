@@ -180,6 +180,7 @@ build:
 # android: { media_playback: true }  # mediaPlayback foreground service for cx.SetNowPlaying and background playback
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
+# android: { allow_backup: false }  # keep the app's data out of Android's backups and device-to-device transfers (android:allowBackup="false" and data extraction rules)
 # android: { play_integrity_project: 123456789012 }  # Google Cloud project number for attest.IntegrityToken (Play Integrity Standard API)
 # android: { play_games: { server_client_id: 1234567890-abc.apps.googleusercontent.com } }  # OAuth 2.0 web client ID for gameservices.IdentityProof on Android
 # android: { channels: { appgallery: { app_id: "100123456" }, xiaomi: { min_sdk: 29, exclude_resources: [play-only/] }, oppo: {}, vivo: {}, taptap: {} } }  # per-store Android APK channels for -android-channel and mobile.InstallChannel

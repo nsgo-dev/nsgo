@@ -280,6 +280,7 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		TargetSDK:               p.Android.TargetSDK,
 		LoopbackCleartext:       p.Android.LoopbackCleartext,
 		Cleartext:               p.Android.UsesCleartextTraffic,
+		NoBackup:                !p.Android.AllowsBackup(),
 		Overlay:                 p.androidOverlay(),
 		Recording:               p.Android.Recording,
 		Motion:                  p.Android.BackgroundMotion,

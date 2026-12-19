@@ -28,7 +28,7 @@ var resourceIDNames = map[uint32]string{
 	0x0101021c: "versionName",
 	0x01010270: "targetSdkVersion",
 	0x01010272: "testOnly",
-	0x01010281: "allowBackup",
+	0x01010280: "allowBackup",
 	0x0101028e: "required",
 	0x010104ea: "extractNativeLibs",
 	0x010104ec: "usesCleartextTraffic",

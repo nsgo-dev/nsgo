@@ -91,6 +91,9 @@ func (m Manifest) xmlResources() []xmlResource {
 	}
 	out = append(out, m.widgetXMLResources()...)
 	out = append(out, m.shortcutsXMLResources()...)
+	if m.dataExtractionRules() {
+		out = append(out, xmlResource{dataExtractionName, dataExtractionFile, dataExtractionConfig})
+	}
 	return out
 }
 
