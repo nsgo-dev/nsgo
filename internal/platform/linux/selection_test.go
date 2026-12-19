@@ -65,3 +65,38 @@ func TestTouchResponderBlocksWindowDrag(t *testing.T) {
 		t.Fatal("beginWindowDrag over touch responder = true, want false")
 	}
 }
+
+// TestPressableParentLetsTextSelect holds a selectable text under a
+// pressable view, as in a dialog's popup, to selecting as on macOS: the
+// press goes on to the pressable view, and the text shows no I-beam.
+func TestPressableParentLetsTextSelect(t *testing.T) {
+	visible := &driver.ViewStyle{Opacity: 1}
+	popup := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
+		style: visible, events: driver.EventMask(1) << driver.EventPress,
+	}
+	text := &view{
+		id: 2, kind: driver.KindText, parent: popup,
+		frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 20}},
+		style: visible, props: &driver.ViewProps{Selectable: driver.SelectableOn},
+	}
+	plain := &view{
+		id: 3, kind: driver.KindText, parent: popup,
+		frame: driver.Bounds{Origin: driver.Point{Y: 40}, Size: driver.Size{Width: 200, Height: 20}},
+		style: visible,
+	}
+	popup.children = []*view{text, plain}
+	w := &window{root: 1, views: []*view{nil, popup, text, plain}}
+
+	area, onPress := w.areaAt(driver.Point{X: 10, Y: 10})
+	if area != text || !onPress {
+		t.Fatalf("areaAt over selectable text = %v, %v; want the text, pressing", area, onPress)
+	}
+	if area, _ := w.areaAt(driver.Point{X: 10, Y: 50}); area != nil {
+		t.Fatalf("areaAt over plain text = %v, want nil", area)
+	}
+	if text.selects() {
+		t.Fatal("text under a pressable view shows the I-beam")
+	}
+}

@@ -126,7 +126,7 @@ func TestAreaAtRespectsKeepsAroundSelectableText(t *testing.T) {
 	}
 }
 
-// TestLinkPressSelectsOnlyPastTheSlop holds a press on a link to pressing it when it does not drag past LinkPressSlop, and to selecting instead once it does.
+// TestLinkPressSelectsOnlyPastTheSlop holds a press on a link to pressing it when it does not drag past PressSlop, and to selecting instead once it does.
 func TestLinkPressSelectsOnlyPastTheSlop(t *testing.T) {
 	const content = "see https://a.b now"
 	s := &Selection{Area: 1, Texts: []Text{{ID: 2, Content: content, Box: driver.Bounds{Size: driver.Size{Width: 190, Height: 20}}, Layout: monospace(len(content))}}}
@@ -134,7 +134,7 @@ func TestLinkPressSelectsOnlyPastTheSlop(t *testing.T) {
 	if selects, ends := s.Drag(driver.Point{X: 65, Y: 10}); selects || ends {
 		t.Fatalf("drag within the slop = %v, %v", selects, ends)
 	}
-	if !s.OnLink || s.Release() {
+	if !s.OnPress || s.Release() {
 		t.Fatal("a release short of the slop did not go on to the link")
 	}
 	s.Press(driver.Point{X: 0, Y: 10}, 1, false, true)
@@ -159,15 +159,15 @@ func TestLinkPressSelectsOnlyPastTheSlop(t *testing.T) {
 func TestLinkMultiClickAndShiftExtendTakePress(t *testing.T) {
 	const content = "see link now"
 	s := &Selection{Area: 1, Texts: []Text{{ID: 2, Content: content, Box: driver.Bounds{Size: driver.Size{Width: 120, Height: 20}}, Layout: monospace(len(content))}}}
-	// Fresh Shift-click with no anchor yet keeps OnLink so Shift+click reaches the link.
+	// Fresh Shift-click with no anchor yet keeps OnPress so Shift+click reaches the link.
 	s.Press(driver.Point{X: 55, Y: 10}, 1, true, true)
-	if !s.OnLink || s.Release() {
+	if !s.OnPress || s.Release() {
 		t.Fatal("fresh Shift-click on a link with no prior selection did not go on to the link")
 	}
 	// Double-click selects the word and takes the press with no drag slop.
 	s.Press(driver.Point{X: 55, Y: 10}, 2, false, true)
-	if s.OnLink {
-		t.Fatal("double-click on a link kept OnLink")
+	if s.OnPress {
+		t.Fatal("double-click on a link kept OnPress")
 	}
 	if got := s.Model.Text(s); got != "link" {
 		t.Fatalf("double-click selected %q, want link", got)
@@ -182,8 +182,8 @@ func TestLinkMultiClickAndShiftExtendTakePress(t *testing.T) {
 	s.Press(driver.Point{X: 0, Y: 10}, 1, false, false)
 	s.Release()
 	s.Press(driver.Point{X: 80, Y: 10}, 1, true, true)
-	if s.OnLink {
-		t.Fatal("Shift-click extending onto a link kept OnLink")
+	if s.OnPress {
+		t.Fatal("Shift-click extending onto a link kept OnPress")
 	}
 	if got := s.Model.Text(s); got != "see link" {
 		t.Fatalf("Shift-click selected %q, want \"see link\"", got)

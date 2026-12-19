@@ -3875,8 +3875,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				w.clearSelection()
 				return 0
 			}
-			if took, onLink := w.selectPress(at, clicks, wParam&mkShift != 0); took || onLink {
-				if onLink {
+			if took, onPress := w.selectPress(at, clicks, wParam&mkShift != 0); took || onPress {
+				if onPress {
 					w.pressDown(at)
 					w.pressFrom = w.pressTarget(at)
 				}

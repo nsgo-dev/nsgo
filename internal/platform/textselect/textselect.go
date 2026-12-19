@@ -31,10 +31,10 @@ type Selection struct {
 	Texts    []Text
 	Model    driver.SelectionModel
 	Dragging bool
-	// OnLink says the press that started the selection is on a text's
-	// link: the press goes on to the link until the drag passes
-	// LinkPressSlop, as on macOS.
-	OnLink    bool
+	// OnPress says the press that started the selection is on a press
+	// target, a text's link or a pressable view: the press goes on to it
+	// until the drag passes PressSlop, as on macOS.
+	OnPress   bool
 	pressedAt driver.Point
 	Told      driver.Bounds
 	ToldText  string
@@ -45,41 +45,41 @@ type Selection struct {
 	toldFocus  driver.SelectedCaret
 }
 
-// LinkPressSlop is how far a press on a link may move, in points, and
-// still press it rather than select.
-const LinkPressSlop = 10
+// PressSlop is how far a press on a press target may move, in points,
+// and still press it rather than select.
+const PressSlop = 10
 
-// Press starts the selection's drag at p, on a link if onLink. When the
-// press itself selects text (a double or triple click, or a Shift-click
-// extending a selection), the selection takes the press rather than the
-// link.
-func (s *Selection) Press(p driver.Point, clicks int, extend, onLink bool) {
+// Press starts the selection's drag at p, on a press target if onPress.
+// When the press itself selects text (a double or triple click, or a
+// Shift-click extending a selection), the selection takes the press rather
+// than the target.
+func (s *Selection) Press(p driver.Point, clicks int, extend, onPress bool) {
 	s.Model.Press(s, p, clicks, extend)
-	s.Dragging, s.OnLink, s.pressedAt = true, onLink && s.Model.IsEmpty(), p
+	s.Dragging, s.OnPress, s.pressedAt = true, onPress && s.Model.IsEmpty(), p
 }
 
-// Drag reports whether a drag to p selects. A drag from a link selects
-// once it passes LinkPressSlop; endsPress reports that moment, when the
-// link's press is no press.
+// Drag reports whether a drag to p selects. A drag from a press target
+// selects once it passes PressSlop; endsPress reports that moment, when
+// the target's press is no press.
 func (s *Selection) Drag(p driver.Point) (selects, endsPress bool) {
 	if !s.Dragging {
 		return false, false
 	}
-	if s.OnLink {
-		if math.Hypot(float64(p.X-s.pressedAt.X), float64(p.Y-s.pressedAt.Y)) <= LinkPressSlop {
+	if s.OnPress {
+		if math.Hypot(float64(p.X-s.pressedAt.X), float64(p.Y-s.pressedAt.Y)) <= PressSlop {
 			return false, false
 		}
-		s.OnLink, endsPress = false, true
+		s.OnPress, endsPress = false, true
 	}
 	s.Model.Drag(s, p)
 	return true, endsPress
 }
 
 // Release ends the selection's drag and reports whether it took the
-// release: a press on a link that never dragged goes on to the link.
+// release: a press on a press target that never dragged goes on to it.
 func (s *Selection) Release() bool {
-	took := s.Dragging && !s.OnLink
-	s.Dragging, s.OnLink = false, false
+	took := s.Dragging && !s.OnPress
+	s.Dragging, s.OnPress = false, false
 	return took
 }
 
@@ -181,8 +181,9 @@ type Taker uint8
 const (
 	// Passes lets the press go on to the views around.
 	Passes Taker = iota
-	// Keeps takes the press itself: a field, a page, a pressable view or
-	// one that follows pans.
+	// Keeps takes the press itself: a field, a page or a view that
+	// follows pans. A pressable view passes: a press on it still selects
+	// once it drags, as on macOS.
 	Keeps
 	// Area is a selection area: a view with SelectionArea.
 	Area
