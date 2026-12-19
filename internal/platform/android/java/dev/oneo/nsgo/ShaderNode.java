@@ -97,6 +97,8 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
     static final int CONTENT = 0, BACKDROP = 1, FROM = 2, TO = 3;
     int role, reads, margin;
     boolean running, backwards, wgsl;
+    /** The share of the view's pixels a side the frames draw at, which the TextureView stretches over it. */
+    private float renderScale = 1;
     private ShaderPicture[] inputs;
     private int requiredPictures, generation;
     private volatile int shownGeneration = -1;
@@ -182,6 +184,11 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         backwards = Protocol.flag(flags, 1);
         wgsl = Protocol.flag(flags, 2);
         margin = Math.round((float) in.readDouble() * density);
+        float scale = (float) in.readDouble();
+        if (scale != renderScale) {
+            renderScale = scale;
+            sizeBuffer(getSurfaceTexture());
+        }
         if ((in.readUnsignedByte() & 1) != 0) {
             String source = Protocol.readString(in);
             int n = in.readInt();
@@ -274,7 +281,7 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         float h = (wgsl ? Math.max(0, getHeight() - 2 * margin) : getHeight()) / density;
         all[0] = w;
         all[1] = h;
-        all[2] = density;
+        all[2] = density * renderScale;
         Bitmap[] bitmaps = new Bitmap[images.length];
         int[] compressedTex = new int[images.length];
         List<CanvasImages<CanvasNode.Picture>.Lease> leases = new ArrayList<>();
@@ -325,8 +332,8 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
             frameLeases = leases;
             frameBitmaps = bitmaps;
             frameCompressedTex = compressedTex;
-            width = getWidth();
-            height = getHeight();
+            width = bufferWidth();
+            height = bufferHeight();
             if (pending) return;
             pending = true;
         }
@@ -566,8 +573,24 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         render();
     }
 
+    private int bufferWidth() {
+        return getWidth() > 0 ? Math.max(1, (int) Math.ceil(getWidth() * renderScale)) : 0;
+    }
+
+    private int bufferHeight() {
+        return getHeight() > 0 ? Math.max(1, (int) Math.ceil(getHeight() * renderScale)) : 0;
+    }
+
+    /** Sizes the texture's buffers at the render scale, as the TextureView sizes them at the view's on each resize. */
+    private void sizeBuffer(SurfaceTexture texture) {
+        if (texture != null && getWidth() > 0 && getHeight() > 0) {
+            texture.setDefaultBufferSize(bufferWidth(), bufferHeight());
+        }
+    }
+
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
+        if (renderScale != 1) sizeBuffer(texture);
         start();
         gl.post(() -> {
             activeTexture = texture;
@@ -586,6 +609,7 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
 
     @Override
     public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {
+        if (renderScale != 1) sizeBuffer(texture);
         draw();
     }
 

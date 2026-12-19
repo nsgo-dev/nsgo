@@ -99,6 +99,7 @@ type shaderView struct {
 	// generation.
 	target, rtv, bitmap *comObject
 	pw, ph              uint32
+	scale               float32
 	generation          uint64
 	dirty               bool
 	lanes               []float64
@@ -235,13 +236,15 @@ func (p *painter) drawShader(v *view, width, height float32) {
 	}
 	g := p.g
 	prog := g.program(sv.shader.Program)
-	pw, ph := uint32(math.Ceil(float64(width*p.scale))), uint32(math.Ceil(float64(height*p.scale)))
+	// A RenderScale draws fewer pixels, which DrawBitmap stretches.
+	scale := float32(sv.shader.Ratio(float64(p.scale)))
+	pw, ph := uint32(math.Ceil(float64(width*scale))), uint32(math.Ceil(float64(height*scale)))
 	if prog == nil || pw == 0 || ph == 0 {
 		return
 	}
-	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.generation != gfxGeneration {
+	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.scale != scale || sv.generation != gfxGeneration {
 		sv.release()
-		if !sv.makeTarget(p, pw, ph) {
+		if !sv.makeTarget(p, pw, ph, scale) {
 			return
 		}
 		sv.dirty = true
@@ -249,16 +252,16 @@ func (p *painter) drawShader(v *view, width, height float32) {
 	if sv.dirty {
 		// What Direct2D recorded so far draws before Direct3D's.
 		p.dc.call(rtFlush, 0, 0)
-		sv.render(p, prog, width, height)
+		sv.render(p, prog, width, height, scale)
 		sv.dirty = false
 	}
 	dst := rectF{0, 0, width, height}
 	p.dc.callF(rtDrawBitmap, 0b100, sv.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
 }
 
-// makeTarget makes the texture the view draws into, pw by ph, and
-// Direct2D's bitmap of it.
-func (sv *shaderView) makeTarget(p *painter, pw, ph uint32) bool {
+// makeTarget makes the texture the view draws into, pw by ph at scale
+// pixels a point, and Direct2D's bitmap of it.
+func (sv *shaderView) makeTarget(p *painter, pw, ph uint32, scale float32) bool {
 	g := p.g
 	desc := texture2DDesc{width: pw, height: ph, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindRenderTarget | d3dBindShaderResource}
@@ -275,25 +278,26 @@ func (sv *shaderView) makeTarget(p *painter, pw, ph uint32) bool {
 		return false
 	}
 	defer surface.release()
-	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * p.scale,
-		dpiY: 96 * p.scale}
+	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
+		dpiY: 96 * scale}
 	if failed(p.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
 		uintptr(unsafe.Pointer(&sv.bitmap)))) {
 		sv.release()
 		return false
 	}
-	sv.pw, sv.ph, sv.generation = pw, ph, gfxGeneration
+	sv.pw, sv.ph, sv.scale, sv.generation = pw, ph, scale, gfxGeneration
 	return true
 }
 
-// render runs prog over the view's texture with its uniforms and images.
-func (sv *shaderView) render(p *painter, prog *d3dProgram, width, height float32) {
+// render runs prog over the view's texture, at scale pixels a point, with
+// its uniforms and images.
+func (sv *shaderView) render(p *painter, prog *d3dProgram, width, height, scale float32) {
 	g, w := p.g, p.w
 	bridge := 3 + 2*prog.textures
 	sv.lanes = append(sv.lanes[:0], make([]float64, bridge+len(sv.shader.Lanes))...)
 	copy(sv.lanes[bridge:], sv.shader.Lanes)
 	w.animator.ShaderLanes(sv.id, sv.lanes[bridge:])
-	sv.lanes[0], sv.lanes[1], sv.lanes[2] = float64(width), float64(height), float64(p.scale)
+	sv.lanes[0], sv.lanes[1], sv.lanes[2] = float64(width), float64(height), float64(scale)
 	var ctx *comObject
 	g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
 	if ctx == nil {

@@ -49,6 +49,19 @@ type Shader struct {
 	// ends it. Backwards takes the first picture as the side the change
 	// goes to, sample_to, as a pop or a dismissal does.
 	Running, Backwards bool
+	// RenderScale is the share of the view's pixels a fill draws its
+	// frames at, which the platform stretches over the view: above 0 and
+	// at most 1, all of them when 0 (Ratio).
+	RenderScale float64
+}
+
+// Ratio is the pixels a point s's frames draw at on a screen of ratio
+// pixels a point: ratio times its RenderScale, kept above 0 and at most 1.
+func (s *Shader) Ratio(ratio float64) float64 {
+	if s != nil && s.RenderScale > 0 && s.RenderScale < 1 {
+		return ratio * s.RenderScale
+	}
+	return ratio
 }
 
 // ShaderNode binds lane Lane of a shader's uniforms to animated node

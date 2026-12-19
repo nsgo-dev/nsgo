@@ -244,6 +244,12 @@ type Shader struct {
 	// set, says so as the graph changes.
 	Paused     bool
 	PausedFunc func() bool
+	// RenderScale draws its frames at that share of the view's pixels a
+	// side, from above 0 to 1, which the platform stretches over the box:
+	// a soft background, such as a gradient or clouds, looks the same at
+	// half the pixels for a quarter of the GPU's work. All of them when 0,
+	// and the children are drawn at full resolution whatever it is.
+	RenderScale float64
 	// Images are what the program's image0At to image3At read, in order, loaded as an Image loads its source. Pixels are copied once per Version as an Image's are, and the platform updates the image's texture in place.
 	Images     []ImageSource
 	ImagesFunc func() []ImageSource
@@ -362,6 +368,9 @@ func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
 		d := s.Program.values(s.Uniforms, u)
 		s.Program.builtins(d, driver.ShaderFill, clock, nil, false, 0)
 		d.Images = t.resolveShaderImages(n, 0, images)
+		if r := s.RenderScale; r > 0 && r < 1 {
+			d.RenderScale = r
+		}
 		if old := sn.sent; old != nil && slices.Equal(old.Lanes, d.Lanes) && slices.Equal(old.Nodes, d.Nodes) &&
 			slices.EqualFunc(old.Images, d.Images, ImageSource.Same) {
 			return

@@ -211,6 +211,7 @@ func writeShader(w *writer, sh *driver.Shader, it shaderItem) {
 	w.byte(byte(sh.Pictures))
 	w.flags(sh.Running, sh.Backwards, sh.Program != nil && sh.Program.WGSL)
 	w.f64(sh.Overflow)
+	w.f64(sh.Ratio(1))
 	w.flags(it.source)
 	if it.source {
 		w.str(p.source)

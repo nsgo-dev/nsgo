@@ -54,6 +54,10 @@ public final class GpuContextLossCheck {
     }
 
     private static byte[] encodeShaderSet(int progId, String source) throws IOException {
+        return encodeShaderSet(progId, source, 1.0);
+    }
+
+    private static byte[] encodeShaderSet(int progId, String source, double renderScale) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(128);
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(progId);
@@ -61,6 +65,7 @@ public final class GpuContextLossCheck {
         out.writeByte(0); // reads
         out.writeByte(0); // flags
         out.writeDouble(0.0); // margin
+        out.writeDouble(renderScale);
         out.writeByte(1); // hasProgram
         Protocol.writeString(out, source);
         out.writeInt(0); // offset count
@@ -206,6 +211,18 @@ public final class GpuContextLossCheck {
         view1.destroy();
         view2.destroy();
         shader.onSurfaceTextureDestroyed(stShader);
+        Handler.drain();
+        check(stShader.bufferWidth == 0, "a shader at its full render scale resized its buffer to " + stShader.bufferWidth);
+
+        // A render scale draws the frames at its share of the view's pixels a side.
+        ShaderNode half = new ShaderNode(ctx, new CanvasImages<>());
+        SurfaceTexture stHalf = new SurfaceTexture();
+        half.set(new DataInputStream(new ByteArrayInputStream(encodeShaderSet(8, "void main() {}", 0.5))));
+        half.onSurfaceTextureAvailable(stHalf, 16, 16);
+        Handler.drain();
+        check(stHalf.bufferWidth == 8 && stHalf.bufferHeight == 8,
+                "half render scale buffer = " + stHalf.bufferWidth + "x" + stHalf.bufferHeight + ", want 8x8");
+        half.onSurfaceTextureDestroyed(stHalf);
         Handler.drain();
     }
 }

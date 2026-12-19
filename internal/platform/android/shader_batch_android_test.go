@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"image"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -184,7 +185,10 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	if flags&(1<<2) != 0 {
 		t.Fatalf("kage shader set WGSL flag bit: %#x", flags)
 	}
-	_ = r.u64()  // overflow
+	_ = r.u64() // overflow
+	if scale := math.Float64frombits(r.u64()); scale != 1 {
+		t.Fatalf("render scale = %v, want 1", scale)
+	}
 	_ = r.byte() // source flag
 	if lanes := r.u32(); lanes != 0 {
 		t.Fatalf("lanes = %d, want 0", lanes)
@@ -212,6 +216,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		Role:    driver.ShaderScreen,
 		Running: true,
 	}
+	wgslSh.RenderScale = 0.5
 	writeShader(&w2, wgslSh, shaderItem{prog: p})
 	r2 := reader{buf: w2.buf}
 	_ = r2.u32()
@@ -219,5 +224,9 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	_ = r2.byte()
 	if wgslFlags := r2.byte(); wgslFlags != (1<<0)|(1<<2) {
 		t.Fatalf("wgsl flags = %#x, want running|wgsl (%#x)", wgslFlags, (1<<0)|(1<<2))
+	}
+	_ = r2.u64()
+	if scale := math.Float64frombits(r2.u64()); scale != 0.5 {
+		t.Fatalf("render scale = %v, want 0.5", scale)
 	}
 }

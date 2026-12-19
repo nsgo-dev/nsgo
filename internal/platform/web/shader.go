@@ -272,6 +272,9 @@ func (s *surface) drawGL(g *glShader, canvas js.Value, id driver.NodeID, w, h fl
 	if ratio <= 0 {
 		ratio = 1
 	}
+	// A RenderScale draws fewer pixels, which the canvas's CSS size
+	// stretches over the box.
+	ratio = g.shader.Ratio(ratio)
 	pw, ph := math.Ceil(w*ratio), math.Ceil(h*ratio)
 	if pw == 0 || ph == 0 {
 		return false

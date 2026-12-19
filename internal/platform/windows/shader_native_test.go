@@ -451,3 +451,70 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		t.Errorf("auxiliary LUT right pixel = %v, want yellow (BGRA)", right)
 	}
 }
+
+// TestShaderRenderScaleDrawsFewerPixels draws a shader at half its view's
+// pixels: its texture is half the size a side, stretched over the view.
+func TestShaderRenderScaleDrawsFewerPixels(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	w := &window{scale: 1, animator: driver.NewAnimator(nil)}
+	ir, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(1, 0, 0, 1)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &view{id: 1}
+	w.setShader(v, &driver.Shader{Program: &driver.ShaderProgram{IR: ir}, RenderScale: 0.5})
+
+	const pw, ph = 8, 4
+	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
+		options: d2dBitmapTarget}
+	var target, readable *comObject
+	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+		t.Fatal("no target bitmap")
+	}
+	defer target.release()
+	props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
+	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+		t.Fatal("no readable bitmap")
+	}
+	defer readable.release()
+	g.dc.call(dcSetTarget, target.ptr())
+	g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
+	g.dc.call(rtBeginDraw)
+	clear := colorF{}
+	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	p := newPainter(w, g)
+	p.setTransform(identity)
+	p.drawShader(v, pw, ph)
+	p.release()
+	if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		t.Fatal(hresultError("EndDraw", hr))
+	}
+	g.dc.call(dcSetTarget, 0)
+	sv := v.shaderView
+	if sv.pw != pw/2 || sv.ph != ph/2 || sv.scale != 0.5 {
+		t.Errorf("texture %dx%d at %v pixels a point, want %dx%d at 0.5", sv.pw, sv.ph, sv.scale, pw/2, ph/2)
+	}
+	sv.release()
+	readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+	var mapped struct {
+		pitch uint32
+		bits  *byte
+	}
+	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+		t.Fatal("cannot map the pixels")
+	}
+	pix := unsafe.Slice(mapped.bits, int(mapped.pitch)*ph)
+	corner := pix[(ph-1)*int(mapped.pitch)+(pw-1)*4:]
+	readable.call(bitmapUnmap)
+	if corner[2] < 250 || corner[3] < 250 {
+		t.Errorf("corner pixel %v, want red: the frame stretched over the view", corner[:4])
+	}
+}

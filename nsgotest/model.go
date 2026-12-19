@@ -935,7 +935,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			if sh := it.Shader(); sh != nil {
 				v.Shader = &Shader{Role: sh.Role, WGSL: sh.Program != nil && sh.Program.WGSL, Lanes: sh.Lanes,
 					Images: slices.Clone(sh.Images), Nodes: sh.Nodes,
-					Pictures: sh.Pictures, Overflow: sh.Overflow, Running: sh.Running, Backwards: sh.Backwards}
+					Pictures: sh.Pictures, Overflow: sh.Overflow, Running: sh.Running, Backwards: sh.Backwards, RenderScale: sh.RenderScale}
 				pass := a.canvasImageUse
 				for _, src := range sh.Images {
 					if !src.Empty() {

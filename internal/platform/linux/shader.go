@@ -4,6 +4,7 @@ package linux
 
 import (
 	"image"
+	"math"
 	"slices"
 	"strconv"
 	"sync"
@@ -49,6 +50,47 @@ type glShaderView struct {
 	pictures [4]*glPicture
 	// pixels are the textures of the images that are pixels, by their place in Images: kept while their size stays and updated in place with each copy the core sends.
 	pixels [4]pixelTexture
+	// small is where a RenderScale below 1 draws, fbo with its texture,
+	// before a linear blit stretches it over the area.
+	small smallTarget
+}
+
+// smallTarget is a framebuffer over a texture of w by h pixels.
+type smallTarget struct {
+	fbo, tex uint32
+	w, h     int32
+}
+
+// bind makes t w by h pixels and binds it to draw into, reporting whether
+// it is complete.
+func (t *smallTarget) bind(w, h int32) bool {
+	if t.fbo == 0 {
+		glGenFramebuffers(1, &t.fbo)
+	}
+	glBindFramebuffer(glFramebuffer, t.fbo)
+	if t.tex == 0 || t.w != w || t.h != h {
+		if t.tex != 0 {
+			glDeleteTextures(1, &t.tex)
+		}
+		t.w, t.h = w, h
+		glGenTextures(1, &t.tex)
+		glBindTexture(glTexture2D, t.tex)
+		glTexImage2D(glTexture2D, 0, glRGBA, w, h, 0, glRGBA, glUnsignedByte, nil)
+		glTexParameteri(glTexture2D, glMinFilter, glNearest)
+		glTexParameteri(glTexture2D, glMagFilter, glNearest)
+		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, t.tex, 0)
+	}
+	return glCheckFramebufferStatus(glFramebuffer) == glFramebufferComplete
+}
+
+func (t *smallTarget) delete() {
+	if t.tex != 0 {
+		glDeleteTextures(1, &t.tex)
+	}
+	if t.fbo != 0 {
+		glDeleteFramebuffers(1, &t.fbo)
+	}
+	*t = smallTarget{}
 }
 
 // pixelTexture is the texture of an image of pixels and the core's copy it holds.
@@ -134,6 +176,11 @@ const (
 	glWrapT          = 0x2803
 	glClampToEdge    = 0x812F
 	glInvalidIndex   = 0xFFFFFFFF
+	glLinear         = 0x2601
+
+	glReadFramebuffer        = 0x8CA8
+	glDrawFramebuffer        = 0x8CA9
+	glDrawFramebufferBinding = 0x8CA6
 )
 
 // loadGL binds the GL functions through libepoxy and GTK's GL area,
@@ -330,6 +377,7 @@ func (g *glShaderView) deleteGL() {
 		glDeleteVertexArrays(1, &g.vao)
 	}
 	g.textures.clear()
+	g.small.delete()
 	for _, pic := range g.pictures {
 		if pic != nil && pic.tex != 0 {
 			glDeleteTextures(1, &pic.tex)
@@ -360,9 +408,26 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		glClear(glColorBuffer)
 		return
 	}
-	scale := float64(max(gtkWidgetGetScaleFactor(g.area), 1))
+	full := float64(max(gtkWidgetGetScaleFactor(g.area), 1))
 	width, height := float64(gtkWidgetGetWidth(g.area)), float64(gtkWidgetGetHeight(g.area))
-	pw, ph := int32(width*scale), int32(height*scale)
+	areaW, areaH := int32(width*full), int32(height*full)
+	// A RenderScale draws fewer pixels into a framebuffer of its own,
+	// which a linear blit stretches over the area's.
+	scale := g.shader.Ratio(full)
+	var area int32
+	if scale != full && loadGPUFuncs() {
+		glGetIntegerv(glDrawFramebufferBinding, &area)
+		if !g.small.bind(max(int32(math.Ceil(width*scale)), 1), max(int32(math.Ceil(height*scale)), 1)) {
+			glBindFramebuffer(glFramebuffer, uint32(area))
+			scale = full
+		}
+	} else {
+		scale = full
+	}
+	pw, ph := areaW, areaH
+	if scale != full {
+		pw, ph = g.small.w, g.small.h
+	}
 	bridge := 3 + 2*g.count
 	g.lanes = append(g.lanes[:0], make([]float64, bridge+len(g.shader.Lanes))...)
 	copy(g.lanes[bridge:], g.shader.Lanes)
@@ -420,6 +485,12 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	glClear(glColorBuffer)
 	glBindVertexArray(g.vao)
 	glDrawArrays(glTriangles, 0, 3)
+	if scale != full {
+		glBindFramebuffer(glReadFramebuffer, g.small.fbo)
+		glBindFramebuffer(glDrawFramebuffer, uint32(area))
+		glBlitFramebuffer(0, 0, pw, ph, 0, 0, areaW, areaH, glColorBuffer, glLinear)
+		glBindFramebuffer(glFramebuffer, uint32(area))
+	}
 	g.textures.endPass(w.isCanvasImageKept)
 }
 

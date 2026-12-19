@@ -227,3 +227,27 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		t.Fatalf("stack pop shader = %+v", stackView.Shader)
 	}
 }
+
+func TestShaderRenderScale(t *testing.T) {
+	prog := core.MustCompileShader(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(pos.x/rectSize().x, 0, 0, 1)
+}
+`)
+	for _, c := range []struct {
+		scale, want float64
+	}{{0, 0}, {0.5, 0.5}, {1, 0}, {2, 0}, {-1, 0}} {
+		app := Start(t, func(*core.Scope) core.Node {
+			return core.Shader{Program: prog, RenderScale: c.scale, TestID: "bg",
+				Style: core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+		})
+		v := app.Find("id:bg")
+		if v == nil || v.Shader == nil {
+			t.Fatal("Shader has no mounted shader")
+		}
+		if v.Shader.RenderScale != c.want {
+			t.Errorf("RenderScale %v sent %v, want %v", c.scale, v.Shader.RenderScale, c.want)
+		}
+	}
+}

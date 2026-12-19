@@ -44,6 +44,9 @@ type ShaderLayer struct {
 	pipe   *metalPipeline
 	w, h   float64 // points
 	scale  float64
+	// drawn is the pixels a point the drawable has: scale, or fewer for
+	// a RenderScale, which the layer's contents gravity stretches.
+	drawn  float64
 	lanes  []float64
 	buf    []byte
 	render *shaderRender
@@ -357,13 +360,14 @@ func NewShaderLayer(scale float64) *ShaderLayer {
 	layer.Send(sel("setContentsScale:"), scale)
 	r := &shaderRender{layer: layer, wake: make(chan struct{}, 1)}
 	go r.loop()
-	return &ShaderLayer{Layer: layer, scale: scale, render: r}
+	return &ShaderLayer{Layer: layer, scale: scale, drawn: scale, render: r}
 }
 
 // Set gives the layer what it draws, compiling its program the first time
 // a view shows it.
 func (l *ShaderLayer) Set(sh *driver.Shader) {
 	l.shader = sh
+	l.size()
 	l.setImages(sh.Images)
 	p := pipelines[sh.Program]
 	if p == nil {
@@ -385,8 +389,19 @@ func (l *ShaderLayer) Resize(w, h, scale float64) {
 		return
 	}
 	l.w, l.h, l.scale = w, h, scale
-	l.Layer.Send(sel("setContentsScale:"), scale)
-	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: math.Ceil(w * scale), Height: math.Ceil(h * scale)})
+	l.drawn = 0
+	l.size()
+}
+
+// size sizes the drawable at the shader's share of scale.
+func (l *ShaderLayer) size() {
+	drawn := l.shader.Ratio(l.scale)
+	if drawn == l.drawn {
+		return
+	}
+	l.drawn = drawn
+	l.Layer.Send(sel("setContentsScale:"), drawn)
+	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: math.Ceil(l.w * drawn), Height: math.Ceil(l.h * drawn)})
 }
 
 // Draw has the render goroutine draw the shader with its uniforms,
@@ -404,7 +419,7 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	if animated != nil {
 		animated(l.lanes[bridge:])
 	}
-	l.lanes[0], l.lanes[1], l.lanes[2] = l.w, l.h, l.scale
+	l.lanes[0], l.lanes[1], l.lanes[2] = l.w, l.h, l.drawn
 	textures := make([]objc.ID, p.textures)
 	for i := range p.textures {
 		if slot := l.shader.PictureSlot(i); slot >= 0 {

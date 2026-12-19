@@ -24,5 +24,6 @@ public class TextureView {
     public void setSurfaceTextureListener(SurfaceTextureListener l) {}
     public int getWidth() { return testWidth; }
     public int getHeight() { return testHeight; }
+    public SurfaceTexture getSurfaceTexture() { return null; }
     public boolean post(Runnable r) { r.run(); return true; }
 }

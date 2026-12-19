@@ -881,7 +881,8 @@ func (sg *screenWebGL) render(v *view, g *glView, w, h float64, textures func(i 
 	if p == nil {
 		return false
 	}
-	ratio := sg.gm.ratio()
+	// A fill's RenderScale draws fewer pixels, which the blit stretches.
+	ratio := sh.Ratio(sg.gm.ratio())
 	pw, ph := int(math.Min(math.Ceil(w*ratio), maxTarget)), int(math.Min(math.Ceil(h*ratio), maxTarget))
 	if pw <= 0 || ph <= 0 {
 		return false

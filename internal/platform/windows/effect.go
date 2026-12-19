@@ -284,15 +284,15 @@ func (p *painter) drawEffect(e, host *view, world matrix) bool {
 		})
 	}
 	sv := fx.sv
-	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.generation != gfxGeneration {
+	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.scale != p.scale || sv.generation != gfxGeneration {
 		sv.release()
-		if !sv.makeTarget(p, pw, ph) {
+		if !sv.makeTarget(p, pw, ph, p.scale) {
 			return false
 		}
 	}
 	sv.pictures = [4]*pictureTex{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
 	p.dc.call(rtFlush, 0, 0)
-	sv.render(p, prog, w, h)
+	sv.render(p, prog, w, h, p.scale)
 	sv.dirty = false
 	p.setTransform(world)
 	dst := rectF{-ov, -ov, w - ov, h - ov}

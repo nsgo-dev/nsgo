@@ -136,3 +136,33 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 	pending()
 }
+
+// TestShaderRenderScaleShrinksTheDrawable sizes a layer for a shader at a
+// render scale: its drawable and the scale lane follow the share of the
+// screen's pixels, and the layer stretches it over its bounds.
+func TestShaderRenderScaleShrinksTheDrawable(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+	l := NewShaderLayer(2)
+	defer l.Release()
+	l.Resize(100, 50, 2)
+	check := func(want CGSize, scale float64) {
+		t.Helper()
+		if got := objc.Send[CGSize](l.Layer, sel("drawableSize")); got != want {
+			t.Errorf("drawable = %v, want %v", got, want)
+		}
+		if got := objc.Send[float64](l.Layer, sel("contentsScale")); got != scale || l.drawn != scale {
+			t.Errorf("contents scale = %v, drawn at %v, want %v", got, l.drawn, scale)
+		}
+	}
+	check(CGSize{Width: 200, Height: 100}, 2)
+	l.shader = &driver.Shader{RenderScale: 0.5}
+	l.size()
+	check(CGSize{Width: 100, Height: 50}, 1)
+	l.Resize(101, 50, 2)
+	check(CGSize{Width: 101, Height: 50}, 1)
+	l.shader = &driver.Shader{}
+	l.size()
+	check(CGSize{Width: 202, Height: 100}, 2)
+}

@@ -19,6 +19,9 @@ type Shader struct {
 	Pictures           Pictures
 	Overflow           float64
 	Running, Backwards bool
+	// RenderScale is the share of the view's pixels the shader draws its
+	// frames at, 0 for all of them.
+	RenderScale float64
 }
 
 type (
