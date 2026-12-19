@@ -269,15 +269,15 @@ type InlineCompletionRequest struct {
 // hides the others.
 type FoldRange struct{ StartLine, EndLine int }
 
-// CompletionItem is an item of the completion list: Label shown, after
-// Kind and before Detail; InsertText (Label when empty) replaces Range
-// (from the query's start to the caret when nil); FilterText and SortText
-// filter and order it; Documentation shows beside the list.
+// CompletionItem is an item of the completion list: Label shown, after Kind and before Detail; InsertText (Label when empty) replaces Range (from the query's start to the caret when nil); FilterText and SortText filter and order it; Documentation shows beside the list.
+//
+// Snippet says InsertText is an LSP snippet ($1, ${2:default}, $0...), as the protocol's insertTextFormat 2 does, whatever the item's Kind: accepting it at the primary caret fills in the defaults and selects the first placeholder. Tab and Shift+Tab walk them; reaching the last, Escape, the focus or the caret leaving the snippet, or an edit in it outside them ends the walk, and edits before or after it carry it along.
 type CompletionItem struct {
 	Label                string
 	Kind                 CompletionKind
 	Detail               string
 	InsertText           string
+	Snippet              bool
 	FilterText, SortText string
 	Documentation        string
 	Range                *Range
@@ -286,13 +286,6 @@ type CompletionItem struct {
 // CompletionKind is what a completion item is, as the Language Server
 // Protocol names its kinds: method, function, variable, class, keyword...
 type CompletionKind string
-
-// CompletionSnippet is the kind of an item whose InsertText is an LSP
-// snippet ($1, ${2:default}, $0...): accepting it at the primary caret
-// fills in the defaults and selects the first placeholder; Tab and
-// Shift+Tab walk them, and Tab past the last, Escape, the focus leaving
-// or an edit outside them ends the walk.
-const CompletionSnippet CompletionKind = "snippet"
 
 // CompletionTrigger is what asked for completions.
 type CompletionTrigger uint8

@@ -274,6 +274,8 @@ func (p *snippetParser) literal(open int) {
 type snippetWalk struct {
 	// stops holds each tab stop's placeholders, selected together.
 	stops [][]span
+	// text is the snippet's text as it stands.
+	text span
 	// at is the stop the selections are on.
 	at int
 	// implicitFinal says the last stop is the text's end, put there
@@ -307,16 +309,23 @@ func (w *snippetWalk) owner(c change) (int, int, bool) {
 	return 0, 0, false
 }
 
-// apply carries the placeholders through changes, applied in order, and
-// reports false when one falls outside them, which ends the walk.
+// holds reports whether sel is within the snippet, where the walk goes on.
+func (w *snippetWalk) holds(sel selection) bool {
+	return !sel.start().less(w.text.from) && !w.text.to.less(sel.end())
+}
+
+// apply carries the placeholders through changes, applied in order, and reports false when one falls in the snippet outside them, which ends the walk. A change wholly before or after the snippet, such as an import an app adds as the item is accepted, moves the placeholders along.
 func (w *snippetWalk) apply(changes []change) bool {
-	if w.implicitFinal && w.at >= w.placeholderStops() {
-		return false
-	}
 	for _, c := range changes {
 		os, oi, ok := w.owner(c)
-		if !ok {
-			return false
+		if ok {
+			w.text = span{c.mapPos(w.text.from, true), c.mapPos(w.text.to, false)}
+		} else {
+			if c.from.less(w.text.to) && w.text.from.less(c.oldEnd) {
+				return false
+			}
+			os = -1
+			w.text = span{c.mapPos(w.text.from, false), c.mapPos(w.text.to, true)}
 		}
 		for s := range w.stops {
 			for i, r := range w.stops[s] {

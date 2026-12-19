@@ -47,7 +47,7 @@ func TestSnippetPlaceholdersFollowEdits(t *testing.T) {
 		{{pos{0, 2}, pos{0, 4}}},
 		{{pos{0, 6}, pos{0, 8}}},
 		{{pos{0, 9}, pos{0, 9}}},
-	}, implicitFinal: true}
+	}, text: span{pos{0, 0}, pos{0, 9}}, implicitFinal: true}
 	// Replacing ab with a longer word moves the later ones.
 	if !w.apply([]change{{from: pos{0, 2}, oldEnd: pos{0, 4}, newEnd: pos{0, 7}, old: "ab", text: "xyz"}}) {
 		t.Fatal("an edit inside $1 ended the walk")
@@ -61,14 +61,16 @@ func TestSnippetPlaceholdersFollowEdits(t *testing.T) {
 	if w.stops[0][0].to != (pos{0, 8}) || w.stops[1][0].from != (pos{0, 10}) {
 		t.Fatalf("stops after typing at $1's end: %v", w.stops)
 	}
-	// An edit outside every placeholder ends the walk.
-	if w.apply([]change{{from: pos{0, 0}, oldEnd: pos{0, 0}, newEnd: pos{0, 1}, text: "_"}}) {
-		t.Fatal("an edit before the snippet kept the walk")
+	// An edit before the snippet moves it along.
+	if !w.apply([]change{{from: pos{0, 0}, oldEnd: pos{0, 0}, newEnd: pos{1, 0}, text: "\n"}}) {
+		t.Fatal("an edit before the snippet ended the walk")
 	}
-	// Once on the implicit final stop, any edit ends it.
-	w = &snippetWalk{stops: [][]span{{{pos{0, 0}, pos{0, 1}}}, {{pos{0, 1}, pos{0, 1}}}}, at: 1, implicitFinal: true}
-	if w.apply([]change{{from: pos{0, 1}, oldEnd: pos{0, 1}, newEnd: pos{0, 2}, text: "x"}}) {
-		t.Fatal("typing at the implicit final stop kept the walk")
+	if w.text != (span{pos{1, 0}, pos{1, 13}}) || w.stops[0][0] != (span{pos{1, 2}, pos{1, 8}}) || w.stops[2][0] != (span{pos{1, 13}, pos{1, 13}}) {
+		t.Fatalf("after an edit before it: text %v, stops %v", w.text, w.stops)
+	}
+	// An edit in the snippet's text outside every placeholder ends the walk.
+	if w.apply([]change{{from: pos{1, 0}, oldEnd: pos{1, 1}, newEnd: pos{1, 0}, old: "f"}}) {
+		t.Fatal("an edit of the snippet's own text kept the walk")
 	}
 }
 

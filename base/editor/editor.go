@@ -543,6 +543,10 @@ func (e *ed) moved() {
 // selMoved follows a move of the selections that leaves the scrolling
 // alone, as a drag's does.
 func (e *ed) selMoved() {
+	if e.snip != nil && !e.snip.holds(e.st.primary()) {
+		// The caret left the snippet: Tab and Escape are the text's again.
+		e.endSnippet()
+	}
 	e.selRev.Update(inc)
 	e.checkCompletion()
 	e.touchSel = nil
@@ -1987,7 +1991,7 @@ func (e *ed) accept(item CompletionItem) {
 	prefix := e.st.r().slice(start, h)
 	var edits []edit
 	var snip *snippet
-	if item.Kind == CompletionSnippet {
+	if item.Snippet {
 		// A snippet goes in at the primary caret only.
 		parsed := parseSnippet(text)
 		snip = &parsed
@@ -2002,8 +2006,10 @@ func (e *ed) accept(item CompletionItem) {
 		}
 	}
 	e.endCompletion()
-	// A new acceptance replaces the walk the last one left.
-	e.endSnippet()
+	if snip != nil {
+		// A new snippet replaces the walk the last one left; a plain item accepted in a placeholder keeps it, as typing does.
+		e.endSnippet()
+	}
 	e.edit(func() []change {
 		before := slices.Clone(e.st.sels)
 		e.st.buf.open = false
@@ -2042,39 +2048,39 @@ func (e *ed) startSnippet(at pos, s snippet) {
 	if len(stops) == 0 {
 		return
 	}
-	e.snip = &snippetWalk{stops: stops, implicitFinal: !s.hasFinal()}
+	e.snip = &snippetWalk{stops: stops, text: span{at, posIn(at, s.text, len(s.text))}, implicitFinal: !s.hasFinal()}
 	e.snipOn.Set(true)
 	e.selectStop()
 }
 
 // snippetTab takes the selections to the next stop, or with back the one
-// before; Tab past the last ends the walk.
+// before.
 func (e *ed) snippetTab(back bool) {
 	w := e.snip
 	if w == nil {
 		return
 	}
-	switch {
-	case back && w.at == 0:
-		return
-	case back:
+	if back {
+		if w.at == 0 {
+			return
+		}
 		w.at--
-	case w.at+1 >= len(w.stops):
-		e.endSnippet()
-		return
-	default:
+	} else {
 		w.at++
 	}
 	e.selectStop()
 }
 
-// selectStop selects every placeholder of the stop the walk is on, so
-// typing replaces them all.
+// selectStop selects every placeholder of the stop the walk is on, so typing replaces them all. Reaching the last stop, $0 or the text's end, ends the walk, as language clients do, so the next Tab indents.
 func (e *ed) selectStop() {
-	stop := e.snip.stops[e.snip.at]
+	w := e.snip
+	stop := w.stops[w.at]
 	sels := make([]selection, len(stop))
 	for i, r := range stop {
 		sels[i] = selection{anchor: r.from, head: r.to, goal: -1}
+	}
+	if w.at == len(w.stops)-1 {
+		e.endSnippet()
 	}
 	e.st.buf.open = false
 	e.st.setSels(sels)

@@ -12,6 +12,11 @@ import (
 
 // snippetEditor shows an empty editor whose completions are items.
 func snippetEditor(t *testing.T, items ...editor.CompletionItem) (*nsgotest.App, *editor.Ref, *string) {
+	return snippetEditorAccepting(t, nil, items...)
+}
+
+// snippetEditorAccepting is snippetEditor calling accept as an item is accepted.
+func snippetEditorAccepting(t *testing.T, accept func(*editor.Ref, editor.CompletionAcceptEvent), items ...editor.CompletionItem) (*nsgotest.App, *editor.Ref, *string) {
 	value := new(string)
 	ref := &editor.Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -29,6 +34,11 @@ func snippetEditor(t *testing.T, items ...editor.CompletionItem) (*nsgotest.App,
 				}
 				ref.PresentCompletions(r.ID, hits, false)
 			},
+			OnCompletionAccept: func(ev editor.CompletionAcceptEvent) {
+				if accept != nil {
+					accept(ref, ev)
+				}
+			},
 			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
 		}
 	})
@@ -38,7 +48,7 @@ func snippetEditor(t *testing.T, items ...editor.CompletionItem) (*nsgotest.App,
 }
 
 func TestSnippetCompletionWalksItsPlaceholders(t *testing.T) {
-	app, ref, value := snippetEditor(t, editor.CompletionItem{Label: "fn", Kind: editor.CompletionSnippet,
+	app, ref, value := snippetEditor(t, editor.CompletionItem{Label: "fn", Kind: "snippet", Snippet: true,
 		InsertText: "func ${1:name}(${2:args}) {\n\t$0\n}"})
 	app.Type("label:Code", "fn")
 	app.Find("role:menuitem")
@@ -67,8 +77,7 @@ func TestSnippetCompletionWalksItsPlaceholders(t *testing.T) {
 	if s := ref.Selections(); len(s) != 1 || s[0].Head != (editor.Position{Line: 1, Column: 1}) || s[0].Anchor != s[0].Head {
 		t.Fatalf("$0 put the caret at %+v", s)
 	}
-	// Tab past $0 ends the walk: the next one indents.
-	app.Key("tab")
+	// Reaching $0 ended the walk: Tab indents.
 	app.Key("tab")
 	if *value != "func run(x) {\n\t    \n}" {
 		t.Fatalf("tab after the walk: %q", *value)
@@ -76,7 +85,7 @@ func TestSnippetCompletionWalksItsPlaceholders(t *testing.T) {
 }
 
 func TestSnippetCompletionEditsLinkedPlaceholdersAndEndsOnEscape(t *testing.T) {
-	app, ref, value := snippetEditor(t, editor.CompletionItem{Label: "swap", Kind: editor.CompletionSnippet,
+	app, ref, value := snippetEditor(t, editor.CompletionItem{Label: "swap", Kind: "snippet", Snippet: true,
 		InsertText: "${1:a}, ${2:b} = ${2:b}, ${1:a}"})
 	app.Type("label:Code", "sw")
 	app.Find("role:menuitem")
@@ -95,6 +104,57 @@ func TestSnippetCompletionEditsLinkedPlaceholdersAndEndsOnEscape(t *testing.T) {
 	app.Key("tab")
 	if *value != "x, y = y    , x" {
 		t.Fatalf("tab after escape did not indent: %q", *value)
+	}
+}
+
+var fnSnippet = editor.CompletionItem{Label: "fn", Kind: "snippet", Snippet: true, InsertText: "fn ${1:name}($2) {\n\t$0\n}"}
+
+func TestSnippetWalkGoesOnThroughAPlainCompletionInAPlaceholder(t *testing.T) {
+	app, _, value := snippetEditor(t, fnSnippet, editor.CompletionItem{Label: "run", Kind: "function"})
+	app.Type("label:Code", "fn")
+	app.Find("role:menuitem")
+	app.Key("enter")
+	app.Type("label:Code", "ru")
+	app.Find("role:menuitem")
+	app.Key("enter")
+	if *value != "fn run() {\n\t\n}" {
+		t.Fatalf("accepted %q", *value)
+	}
+	app.Key("tab")
+	app.Type("label:Code", "x")
+	if *value != "fn run(x) {\n\t\n}" {
+		t.Fatalf("tab after the plain item did not reach $2: %q", *value)
+	}
+}
+
+func TestSnippetWalkEndsAsTheCaretLeavesIt(t *testing.T) {
+	app, ref, value := snippetEditor(t, fnSnippet)
+	app.Type("label:Code", "x fn")
+	app.Find("role:menuitem")
+	app.Key("enter")
+	ref.SetSelections([]editor.Selection{{}})
+	app.Settle()
+	app.Key("tab")
+	if *value != "    x fn name() {\n\t\n}" {
+		t.Fatalf("tab after the caret left the snippet: %q", *value)
+	}
+}
+
+func TestSnippetWalkFollowsAnEditBeforeIt(t *testing.T) {
+	app, ref, value := snippetEditorAccepting(t, func(ref *editor.Ref, _ editor.CompletionAcceptEvent) {
+		// An import, as a language server's additional edits add one.
+		ref.Edit([]editor.Edit{{Text: "import x\n"}})
+	}, fnSnippet)
+	app.Type("label:Code", "fn")
+	app.Find("role:menuitem")
+	app.Key("enter")
+	if got := ref.SelectedText(); got != "name" {
+		t.Fatalf("after the import %q is selected, want name", got)
+	}
+	app.Key("tab")
+	app.Type("label:Code", "a")
+	if *value != "import x\nfn name(a) {\n\t\n}" {
+		t.Fatalf("tab after the import: %q", *value)
 	}
 }
 
