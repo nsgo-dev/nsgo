@@ -774,36 +774,28 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 	v.fs.SetSelection(driver.TextRange{Start: unitsOf(text, start), End: unitsOf(text, end)})
 }
 
-// commitComposition is ItemCommitComposition: GTK resets the editor's input
-// method, as it does when the focus leaves, and what it composed is
-// committed as on a blur. A value the app set during the composition
-// replaces what was composed instead: GTK keeps the preedit out of the text,
-// and a commit would be a newer edit that drops the value as stale.
+// commitComposition is ItemCommitComposition: GTK resets the editor's input method, as it does when the focus leaves, and what it composed is committed as on a blur. A value the app set during the composition replaces what was composed instead, as GTK keeps the preedit out of the text: what an input method commits on the reset anyway, as IBus engines in commit mode, Hangul and GtkIMContextSimple's tentative match do, is not the user's edit.
 func (w *window) commitComposition(v *view) {
 	if v.entry == 0 || !v.preedit.Active() {
 		return
 	}
-	if !v.fs.Holds() {
+	value, ok := v.fs.Replace(func() {
+		// What the reset brings back, a commit or the preedit's end, belongs to a composition that is over.
+		v.preedit.Reset()
+		resetInputMethod(v)
+		v.preedit.Reset()
+	})
+	if !ok {
 		v.preedit.BeginForceFinish()
 		resetInputMethod(v)
 		w.finishPreedit(v)
 		return
 	}
-	// What the reset brings back, a commit or the preedit's end, belongs to
-	// a composition that is over.
-	v.preedit.Reset()
-	resetInputMethod(v)
-	v.preedit.Reset()
-	if value, apply := v.fs.Compose(false, "", nil, w.editorText(v)); apply {
-		w.setText(v, value)
-	}
+	w.setText(v, value)
 	w.updateHint(v)
 }
 
-// resetInputMethod resets the input method context of v's editor (its
-// entry's text, or its text view), which GTK keeps private and hands to the
-// editor's key controller. gtk_text_view_reset_im_context resets only after
-// a key the input method took, not a composition that came without one.
+// resetInputMethod resets the input method context of v's editor (its entry's text, or its text view), which GTK keeps private and hands to the editor's key controller. gtk_text_view_reset_im_context resets only after a key the input method took, not a composition that came without one.
 func resetInputMethod(v *view) {
 	widget := v.textView
 	if widget == 0 {

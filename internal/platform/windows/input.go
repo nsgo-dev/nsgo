@@ -1806,8 +1806,7 @@ func (in *textInput) selectRange(r driver.TextRange) {
 	in.w.invalidate()
 }
 
-// endComposition has the IME complete (cpsComplete) or cancel (cpsCancel)
-// what it composes in the focused field, and ends the composition there.
+// endComposition has the IME complete (cpsComplete) or cancel (cpsCancel) what it composes in the focused field, and ends the composition there.
 func (in *textInput) endComposition(action uintptr) {
 	if !in.focused || !in.isComposing() {
 		return
@@ -1825,17 +1824,13 @@ func (in *textInput) endComposition(action uintptr) {
 	in.compose()
 }
 
-// commitComposition is ItemCommitComposition: the IME commits what it
-// composes, as a blur has it do. A value the app set during the composition
-// replaces what was composed instead, so the IME cancels: Windows keeps the
-// composition out of the text the engine knows, and committing would be a
-// newer edit that drops the value as stale.
+// commitComposition is ItemCommitComposition: the IME commits what it composes, as a blur has it do. A value the app set during the composition replaces what was composed instead, as Windows keeps the composition out of the text the engine knows: the IME cancels, and what TSF's termination commits anyway is not the user's edit.
 func (in *textInput) commitComposition() {
-	if in == nil {
+	if in == nil || !in.focused || !in.isComposing() {
 		return
 	}
-	if in.fs.Holds() {
-		in.endComposition(cpsCancel)
+	if value, ok := in.fs.Replace(func() { in.endComposition(cpsCancel) }); ok {
+		in.setText(value)
 		return
 	}
 	in.endComposition(cpsComplete)

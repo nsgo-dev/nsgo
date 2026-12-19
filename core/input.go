@@ -81,13 +81,7 @@ func (r *Ref) InsertText(text string) {
 	r.t.changed = true
 }
 
-// CommitComposition ends the input method's composition in the element, a
-// text field, as the user's commit would: what it composed stays in the
-// text, reported by OnChange where the platform kept it out, and a Value set
-// during the composition applies now, as at any composition's end. A chat's
-// send button calls it before clearing the field, so the empty value is not
-// held for a composition the user never ends. Nothing happens without a
-// composition.
+// CommitComposition ends the input method's composition in the element, a text field, as the user's commit would: what it composed stays in the text, reported by OnChange where the platform kept it out, and a Value set during the composition applies now, as at any composition's end; where the platform keeps the composition out of the text, as Windows and Linux do, that value replaces what was composed. A chat's send button calls it before clearing the field, so the empty value is not held for a composition the user never ends. Nothing happens without a composition.
 func (r *Ref) CommitComposition() {
 	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil {
 		return

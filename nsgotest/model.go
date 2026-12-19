@@ -2237,16 +2237,12 @@ func (a *App) commitComposingOnEnd(v *View) {
 	}
 }
 
-// commitComposition is ItemCommitComposition in headless mode: what v
-// composes goes into its text as the user's commit, then the composition
-// ends. A value the app set while it composed replaces what was composed
-// instead, as platforms that keep the composition out of the text do: a
-// commit first would be a newer edit, dropping the value as stale.
+// commitComposition is ItemCommitComposition in headless mode: what v composes goes into its text as the user's commit, then the composition ends. A value the app set while it composed replaces what was composed instead, as platforms that keep the composition out of the text do, unless an edit since made it stale, when the composition commits as there.
 func (a *App) commitComposition(v *View) {
 	if a.target != nil || v == nil || v.Composing == "" {
 		return
 	}
-	if v.held == nil {
+	if v.held == nil || a.edits[v.ID] > v.held.Count {
 		a.commitComposingOnEnd(v)
 		return
 	}
@@ -2254,12 +2250,9 @@ func (a *App) commitComposition(v *View) {
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.post(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
 	}
-	it := v.held
+	v.setValue(v.held.Value)
 	v.held = nil
-	if a.edits[v.ID] <= it.Count {
-		v.setValue(it.Value)
-		a.syncInputContent(v)
-	}
+	a.syncInputContent(v)
 }
 
 // insertText is ItemInsertText in headless mode: replaces v's current

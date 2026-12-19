@@ -694,10 +694,7 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.applying = false
 }
 
-// commitComposition is ItemCommitComposition, and what an insert does
-// first: the marked text stays as text (UITextInput's unmarkText), which the
-// engine already knows, and the composition's end applies a value the app
-// set during it.
+// commitComposition is ItemCommitComposition, and what an insert does first: the marked text stays as text (UITextInput's unmarkText), which the engine already knows, and the composition's end applies a value the app set during it.
 func (in *input) commitComposition() {
 	if in == nil || in.field == 0 || in.field.Send(sel("markedTextRange")) == 0 {
 		return

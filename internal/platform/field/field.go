@@ -29,6 +29,7 @@ type State struct {
 	clauses     []driver.CompositionClause
 	held        *held // a value the app set during a composition
 	selection   driver.TextRange
+	replacing   bool // Replace has the input method end the composition
 }
 
 type held struct {
@@ -49,7 +50,7 @@ func (s *State) Known() string { return s.known }
 // Edited reports the user's edit leaving text in the field, unless the
 // engine already knows it holds text. It returns whether it reported.
 func (s *State) Edited(text string) bool {
-	if text == s.known {
+	if text == s.known || s.replacing {
 		return false
 	}
 	s.known = text
@@ -102,10 +103,23 @@ func (s *State) Compose(composing bool, text string, clauses []driver.Compositio
 	return value, apply
 }
 
-// Holds reports whether a value the app set during the composition waits
-// for its end, and is not stale: a backend that keeps the composition out
-// of the text lets it replace what was composed rather than commit first.
+// Holds reports whether a value the app set during the composition waits for its end, and is not stale.
 func (s *State) Holds() bool { return s.held != nil && s.held.count >= s.Count }
+
+// Replace ends the composition with the value the app set during it, for a backend that keeps the composition out of the text: end has the input method end it, and what the input method commits meanwhile, as TSF's termination and some GTK input methods' reset do whatever was asked, is neither reported nor counted, nor are the keys and selection it leaves, since the value replaces it. It returns the value for the backend to set, or false without calling end when no value waits or it is stale (Holds).
+func (s *State) Replace(end func()) (value string, ok bool) {
+	if !s.Holds() {
+		return "", false
+	}
+	h := s.held
+	s.held = nil
+	s.replacing = true
+	end()
+	s.replacing = false
+	s.Compose(false, "", nil, "")
+	s.known = h.text
+	return h.text, true
+}
 
 // Composing reports whether an input method composes in the field.
 func (s *State) Composing() bool { return s.composing }
@@ -113,7 +127,7 @@ func (s *State) Composing() bool { return s.composing }
 // Selected reports the selection the user left, in UTF-16 units, if it
 // moved.
 func (s *State) Selected(r driver.TextRange) {
-	if r == s.selection {
+	if r == s.selection || s.replacing {
 		return
 	}
 	s.selection = r
@@ -138,6 +152,9 @@ func (s *State) Key(key string) {
 // line. ok is false when nothing of a non-empty insert fits, and
 // whole whether kept is insert as it came.
 func (s *State) Insert(current string, replaced int, insert string) (kept string, ok, whole bool) {
+	if s.replacing {
+		return insert, true, true
+	}
 	if insert == "" {
 		if replaced > 0 {
 			s.Key("Backspace")

@@ -60,8 +60,7 @@ type webInput struct {
 	// inserting suppresses the synchronous DOM input event during ItemInsertText
 	// so insertInput reports one change and selection update after any fallback.
 	inserting bool
-	// refocusing is commitComposition taking the focus away and back, which
-	// the app does not hear.
+	// refocusing is commitComposition taking the focus away and back, which the app does not hear.
 	refocusing bool
 }
 
@@ -218,12 +217,7 @@ func (s *surface) selectInput(v *view, r driver.TextRange) {
 	v.inner.Call("setSelectionRange", start, end)
 }
 
-// commitComposition is ItemCommitComposition. What the input method
-// composes is in the field's value already. A value the app set during the
-// composition applies now, as setting a field's value ends its composition;
-// otherwise, as no API ends a composition but leaving the field, where the
-// input method commits it, the field takes the focus back at once, and the
-// app hears neither.
+// commitComposition is ItemCommitComposition. What the input method composes is in the field's value already. A value the app set during the composition applies now, as setting a field's value ends its composition; otherwise, as no API ends a composition but leaving the field, where the input method commits it, the field takes the focus back at once, and the app hears neither.
 func (s *surface) commitComposition(v *view) {
 	in := v.input
 	el := v.inner

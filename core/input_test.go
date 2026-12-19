@@ -369,8 +369,7 @@ func TestInputCommitCompositionCommand(t *testing.T) {
 	h.commit()
 	field := h.find("field")
 
-	// The commit goes before the value the app sets after it, so the
-	// composition's end applies that value.
+	// The commit goes before the value the app sets after it, so the composition's end applies that value.
 	ref.CommitComposition()
 	ref.InsertText("")
 	b := h.commit()

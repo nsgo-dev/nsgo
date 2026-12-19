@@ -8,10 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TestInputCommitComposition ends an input method's composition from the
-// app: what it composed stays, and a value the app set while it composed,
-// such as a chat's cleared field, applies instead of waiting for an end
-// the user never brings.
+// TestInputCommitComposition ends an input method's composition from the app: what it composed stays, and a value the app set while it composed, such as a chat's cleared field, applies instead of waiting for an end the user never brings.
 func TestInputCommitComposition(t *testing.T) {
 	var ref core.Ref
 	var val *core.Signal[string]
@@ -59,8 +56,7 @@ func TestInputCommitComposition(t *testing.T) {
 		t.Fatalf("the field still composes %q", v.Composing)
 	}
 
-	// A send button clears the field while the user composes: the empty
-	// value applies now, and the composition does not come back.
+	// A send button clears the field while the user composes: the empty value applies now, and the composition does not come back.
 	app.Compose("field", "hao")
 	comps = nil
 	app.Post(func() {

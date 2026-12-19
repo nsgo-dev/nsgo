@@ -653,9 +653,7 @@ func (in *input) commitMarked(e objc.ID) {
 	in.compose(false, "")
 }
 
-// commitComposition is ItemCommitComposition: the marked text stays in the
-// text, which the engine already knows, and the input method's session ends,
-// so the end applies a value the app set during the composition.
+// commitComposition is ItemCommitComposition: the marked text stays in the text, which the engine already knows, and the input method's session ends, so the end applies a value the app set during the composition.
 func (in *input) commitComposition() {
 	if in == nil {
 		return

@@ -107,6 +107,37 @@ func TestHoldsAFreshValue(t *testing.T) {
 	}
 }
 
+// TestReplaceIgnoresWhatTheInputMethodCommits checks that a value the app set during a composition replaces it even when the input method commits as it ends, as TSF's termination does after a cancel.
+func TestReplaceIgnoresWhatTheInputMethodCommits(t *testing.T) {
+	s, got := newState(driver.EventCompositionChange, driver.EventKeyPress, driver.EventSelectionChange)
+	s.Edited("ni ")
+	s.Compose(true, "hao", nil, "ni ")
+	s.Value("", 1)
+	*got = nil
+	value, ok := s.Replace(func() {
+		if kept, ok, whole := s.Insert("ni ", 0, "hao"); kept != "hao" || !ok || !whole {
+			t.Errorf("insert during the replace %q %v %v", kept, ok, whole)
+		}
+		s.Edited("ni hao")
+		s.Selected(driver.TextRange{Start: 6, End: 6})
+		s.Compose(false, "", nil, "ni hao")
+	})
+	if !ok || value != "" || s.Count != 1 || s.Known() != "" || s.Composing() || s.Holds() {
+		t.Fatalf("replace %q %v, count %d, known %q, composing %v", value, ok, s.Count, s.Known(), s.Composing())
+	}
+	if len(*got) != 1 || (*got)[0].Kind != driver.EventCompositionChange || !(*got)[0].Finished {
+		t.Fatalf("events %+v, want only the composition's end", *got)
+	}
+	if s.Edited("x"); s.Count != 2 {
+		t.Fatal("an edit after the replace was not counted")
+	}
+	s.Compose(true, "a", nil, "x")
+	s.Value("", 0)
+	if _, ok := s.Replace(func() { t.Error("a stale value ended the composition") }); ok {
+		t.Fatal("replaced with a stale value")
+	}
+}
+
 func TestInsertAndReturn(t *testing.T) {
 	s, got := newState(driver.EventKeyPress, driver.EventSubmitEditing)
 	s.Config.MaxLength = 3
