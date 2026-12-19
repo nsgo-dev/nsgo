@@ -355,6 +355,49 @@ func TestInputInsertTextCommand(t *testing.T) {
 	}
 }
 
+func TestInputCommitCompositionCommand(t *testing.T) {
+	var ref, viewRef Ref
+	var show *Signal[bool]
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		show = NewSignal(cx, true)
+		return View{Ref: &viewRef, Children: []Node{
+			Show{When: show.Get, Then: func(*Scope) Node {
+				return Input{Ref: &ref, TestID: "field"}
+			}},
+		}}
+	})
+	h.commit()
+	field := h.find("field")
+
+	// The commit goes before the value the app sets after it, so the
+	// composition's end applies that value.
+	ref.CommitComposition()
+	ref.InsertText("")
+	b := h.commit()
+	if len(b.Items) != 2 ||
+		b.Items[0].Kind != driver.ItemCommitComposition || b.Items[0].ID != field.id ||
+		b.Items[1].Kind != driver.ItemInsertText {
+		t.Fatalf("items = %+v", b.Items)
+	}
+
+	var emptyRef Ref
+	var nilRef *Ref
+	viewRef.CommitComposition()
+	emptyRef.CommitComposition()
+	nilRef.CommitComposition()
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("unexpected items from non-input/nil refs: %+v", b.Items)
+	}
+
+	ref.CommitComposition()
+	show.Set(false)
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemCommitComposition {
+			t.Fatalf("unmounted input still emitted ItemCommitComposition: %+v", it)
+		}
+	}
+}
+
 func TestInputPlaceholderFollowsItsSignal(t *testing.T) {
 	var text *Signal[string]
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {

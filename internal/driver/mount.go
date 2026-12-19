@@ -494,6 +494,11 @@ const (
 	ItemAppIcon
 	// ItemViewMenu gives view ID the system's menu of Menu, which a tap on the view opens natively, or takes it away when Menu is empty. iOS covers the view with a button whose primary action is a UIMenu of the entries in their order, reporting a chosen one with EventMenu. Core sends it only on iOS.
 	ItemViewMenu
+	// ItemCommitComposition ends the input method's composition in text
+	// field ID as the user's commit would: what it composed stays in the
+	// text, then a value set during the composition applies, as at any
+	// composition's end. Nothing happens without a composition.
+	ItemCommitComposition
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.

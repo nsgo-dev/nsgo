@@ -81,6 +81,21 @@ func (r *Ref) InsertText(text string) {
 	r.t.changed = true
 }
 
+// CommitComposition ends the input method's composition in the element, a
+// text field, as the user's commit would: what it composed stays in the
+// text, reported by OnChange where the platform kept it out, and a Value set
+// during the composition applies now, as at any composition's end. A chat's
+// send button calls it before clearing the field, so the empty value is not
+// held for a composition the user never ends. Nothing happens without a
+// composition.
+func (r *Ref) CommitComposition() {
+	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil {
+		return
+	}
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemCommitComposition, ID: r.n.id})
+	r.t.changed = true
+}
+
 // Cut cuts the selection of the element, a text input, as the platform's own edit menu would. Like Copy, Paste, SelectAll, Undo and Redo, it is for an app's own context menu (Input.OnContextMenu), and does nothing when the input cannot take it (Ref.EditActions).
 func (r *Ref) Cut() { r.edit(EditCut) }
 
