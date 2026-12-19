@@ -9,6 +9,7 @@ import (
 )
 
 func TestRunRefusesToStartWhenStrictInstanceLockHeld(t *testing.T) {
+	waitBriefly(t)
 	dir := t.TempDir()
 	t.Setenv("NSGO_DATA_DIR", dir)
 

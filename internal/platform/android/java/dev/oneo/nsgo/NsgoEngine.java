@@ -304,10 +304,7 @@ public final class NsgoEngine {
     }
 
     /**
-     * Starts a standalone or background-refresh engine exclusively on its NSGO_DATA_DIR:
-     * any prior exclusive engine on the same directory is destroyed and waited on until
-     * its child process exits before spawning this process. Embedded hosts call start()
-     * directly so they may intentionally run multiple engines concurrently.
+     * Starts a standalone or background-refresh engine exclusively on its NSGO_DATA_DIR: any prior exclusive engine on the same directory is destroyed and waited on until its child process exits before spawning this process. Embedded hosts call start() directly so they may intentionally run multiple engines concurrently.
      */
     void startExclusive(ProcessBuilder builder) throws IOException {
         String dirKey = normalizeDataDir(builder, application);
@@ -670,10 +667,7 @@ public final class NsgoEngine {
     }
 
     /**
-     * Stops the process, waits (with a bounded timeout, escalating to destroyForcibly())
-     * for it to exit, and releases the pipe; it is safe to call twice. Attached views
-     * hear of it through onProcessEnded once the reader has passed the last message, or
-     * at once if no reader runs.
+     * Stops the process, waits (with a bounded timeout, escalating to destroyForcibly()) for it to exit, and releases the pipe; it is safe to call twice. Attached views hear of it through onProcessEnded once the reader has passed the last message, or at once if no reader runs.
      */
     public void destroy() {
         List<Listener> idle = null;

@@ -12,9 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Verifies NsgoEngine process exit waiting, destroyForcibly escalation,
- * exclusive per-data-directory serialization for standalone engines, and
- * concurrent embedded engines across separate or shared contexts.
+ * Verifies NsgoEngine process exit waiting, destroyForcibly escalation, exclusive per-data-directory serialization for standalone engines, and concurrent embedded engines across separate or shared contexts.
  */
 public final class EngineLifecycleCheck {
     public static void main(String[] args) throws Exception {

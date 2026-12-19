@@ -11,7 +11,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
+// waitBriefly shortens how long a strict claim retries a held lock, so tests that expect a refusal do not wait out the default.
+func waitBriefly(t *testing.T) {
+	t.Helper()
+	old := strictInstanceWait
+	strictInstanceWait = 100 * time.Millisecond
+	t.Cleanup(func() { strictInstanceWait = old })
+}
+
 func TestClaimStrictInstanceSingleOwner(t *testing.T) {
+	waitBriefly(t)
 	dir1 := t.TempDir()
 	dir2 := t.TempDir()
 
@@ -46,6 +55,7 @@ func TestClaimStrictInstanceSingleOwner(t *testing.T) {
 }
 
 func TestClaimStrictInstanceRefusesWithoutLock(t *testing.T) {
+	waitBriefly(t)
 	if lock, ok := claimStrictInstance(""); ok || lock != nil {
 		lock.Close()
 		t.Fatalf("claimStrictInstance(empty) = (%v, %v), want refused", lock, ok)
@@ -62,7 +72,37 @@ func TestClaimStrictInstanceRefusesWithoutLock(t *testing.T) {
 	}
 }
 
+// TestClaimStrictInstanceWaitsOutHandoff checks that a claim made while the previous process still holds the lock, as when NsgoEngine.startExclusive starts the next process before the system has reaped the forcibly killed one, takes the lock once it is released instead of refusing to start.
+func TestClaimStrictInstanceWaitsOutHandoff(t *testing.T) {
+	old := strictInstanceWait
+	strictInstanceWait = 10 * time.Second
+	t.Cleanup(func() { strictInstanceWait = old })
+	dir := t.TempDir()
+	previous, ok := claimStrictInstance(dir)
+	if !ok {
+		t.Fatalf("claimStrictInstance(%q) refused, want owner", dir)
+	}
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		previous.Close()
+		close(released)
+	}()
+	start := time.Now()
+	next, ok := claimStrictInstance(dir)
+	if !ok {
+		t.Fatalf("claimStrictInstance(%q) refused after %v while the previous owner released its lock", dir, time.Since(start))
+	}
+	next.Close()
+	select {
+	case <-released:
+	default:
+		t.Fatal("claimStrictInstance took the lock before the previous owner released it")
+	}
+}
+
 func TestClaimStrictInstanceAcrossProcesses(t *testing.T) {
+	waitBriefly(t)
 	dir := t.TempDir()
 	readyFile := filepath.Join(dir, "ready")
 
