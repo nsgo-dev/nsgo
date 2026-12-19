@@ -575,6 +575,7 @@ const (
 	// specBaseWritingDirection's values are CTWritingDirection's: left
 	// to right 0, right to left 1.
 	specBaseWritingDirection = 13
+	specFirstLineHeadIndent  = 1
 	specMaxLineHeight        = 8
 	specMinLineHeight        = 9
 )
@@ -785,8 +786,13 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 			align = alignJustified
 		}
 		lineHeight := float64(st.LineHeight)
+		indent := float64(st.Indent)
 		settings := []paragraphSetting{{spec: specAlignment, size: 1, value: unsafe.Pointer(&align)},
 			{spec: specBaseWritingDirection, size: 1, value: unsafe.Pointer(&direction)}}
+		if indent > 0 {
+			// Each paragraph's first line starts in from its leading edge, and the framesetter's suggested size counts it in.
+			settings = append(settings, paragraphSetting{spec: specFirstLineHeadIndent, size: 8, value: unsafe.Pointer(&indent)})
+		}
 		if lineHeight > 0 {
 			settings = append(settings, paragraphSetting{spec: specMinLineHeight, size: 8, value: unsafe.Pointer(&lineHeight)})
 			// A line grows where an attachment reaches past it.
@@ -963,7 +969,7 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 		p = &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
 			shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
 			toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
-		p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0
+		p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0 && t.Style.Indent <= 0
 		if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
 			p.flush = flushOf(t.Style)
 		}
@@ -975,6 +981,21 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 		}
 	})
 	return p
+}
+
+// startsParagraph reports whether UTF-16 offset i of the laid text starts
+// a paragraph: the text's start or just after a line break.
+func (p *prepared) startsParagraph(i int) bool {
+	p.ensureOffsets()
+	if i <= 0 || i >= len(p.toUTF8) {
+		return i <= 0
+	}
+	b := p.toUTF8[i]
+	if b <= 0 || b > len(p.text) {
+		return b <= 0
+	}
+	r, _ := utf8.DecodeLastRuneInString(p.text[:b])
+	return isLineBreak(r)
 }
 
 // ensureOffsets populates the UTF-8/UTF-16 offset tables lazily for plain
@@ -1225,7 +1246,25 @@ func (p *prepared) measure(maxWidth driver.Points) driver.Size {
 		return p.limitedSize(frame, lines, maxWidth)
 	}
 	_, _, _, height, width := stackFrameLines(frame, lines, n, tall, p.strut)
+	width = p.indented(lines, n, width)
 	return driver.Size{Width: withinSlack(width, maxWidth), Height: driver.Points(height)}
+}
+
+// indented returns width, the widest of the first n lines, widened to
+// hold the paragraph indent before each line that starts a paragraph:
+// a line's width leaves it out.
+func (p *prepared) indented(lines uintptr, n int, width float64) float64 {
+	if p.style.Indent <= 0 {
+		return width
+	}
+	for i := range n {
+		line := cfArrayGetValueAtIndex(lines, i)
+		if p.startsParagraph(ctLineGetStringRange(line).Location) {
+			lw := ctLineGetTypographicBounds(line, nil, nil, nil) - ctLineTrailingWhitespace(line)
+			width = max(width, lw+float64(p.style.Indent))
+		}
+	}
+	return width
 }
 
 // wrapSlack is how much wider than its box Layout wraps a text, so that a box sized to a measured width rounding left a hair short still holds the lines measured. Measure wraps a bounded width there too, or a line only the slack fits would measure on two lines and draw on one.
@@ -1263,6 +1302,7 @@ func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) dri
 	for i := range p.maxLines {
 		w = max(w, ctLineGetTypographicBounds(cfArrayGetValueAtIndex(lines, i), nil, nil, nil))
 	}
+	w = p.indented(lines, p.maxLines, w)
 	return driver.Size{Width: driver.Points(w), Height: h}
 }
 
@@ -1352,6 +1392,12 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	r := ctLineGetStringRange(cfArrayGetValueAtIndex(lines, p.maxLines-1))
 	rest := cfAttributedStringSubstr(0, p.str, r.Location, cfAttributedStringLength(p.str)-r.Location)
 	line := ctLineCreateWithAttrString(rest)
+	// A line takes no paragraph indent, so one that starts a paragraph
+	// is cut that much shorter and moved in by it.
+	lead := 0.0
+	if p.style.Indent > 0 && p.startsParagraph(r.Location) {
+		lead = float64(p.style.Indent)
+	}
 	if p.ellipsize == driver.EllipsizeClip {
 		// The rest on one line, cut where the box ends.
 		l.truncated, l.clip = line, float64(size.Width)
@@ -1364,7 +1410,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 			kind = truncateMiddle
 		}
 		token := ellipsisToken(rest, p.style)
-		l.truncated = ctLineCreateTruncatedLine(line, float64(size.Width), kind, token)
+		l.truncated = ctLineCreateTruncatedLine(line, max(float64(size.Width)-lead, 0), kind, token)
 		l.ellipsized = l.truncated != 0
 		Release(token)
 		Release(line)
@@ -1373,7 +1419,11 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	l.shown, l.restStart = p.maxLines, r.Location
 	l.origins, l.metrics, _, _, _ = stackFrameLines(all, lines, p.maxLines, tall, p.strut)
 	if l.truncated != 0 && p.ellipsize != driver.EllipsizeClip {
-		l.origins[p.maxLines-1].X = ctLinePenOffsetForFlush(l.truncated, p.flush, float64(size.Width))
+		x := ctLinePenOffsetForFlush(l.truncated, p.flush, max(float64(size.Width)-lead, 0))
+		if !p.style.RTL {
+			x += lead
+		}
+		l.origins[p.maxLines-1].X = x
 	}
 	l.lines = make([]uintptr, p.maxLines-1)
 	for i := range l.lines {

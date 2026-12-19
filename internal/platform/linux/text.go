@@ -466,6 +466,9 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 		pangoLayoutSetAlignment(l, start)
 	}
 	pangoLayoutSetJustify(l, s.style.Align == driver.TextAlignJustify)
+	// Pango starts each paragraph's first line in by it, except when
+	// centered, as Pango documents.
+	pangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
 	if s.maxLines != 1 && hasKeepAll(s) {
 		pangoLayoutSetWrap(l, pangoWrapWordChar)
 	} else if s.maxLines > 1 {

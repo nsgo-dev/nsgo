@@ -240,6 +240,11 @@ const (
 	TransitionClipPath
 )
 
+// TransitionDrawn is every property but TransitionLayout: what a
+// Transition whose Properties is 0 moves.
+const TransitionDrawn = TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder |
+	TransitionShadow | TransitionFilter | TransitionClipPath
+
 // Curve is an easing curve: CSS's cubic Bézier from (0,0) to (1,1)
 // through two control points. Its zero value is linear.
 type Curve struct{ X1, Y1, X2, Y2 float32 }

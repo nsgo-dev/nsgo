@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 
@@ -811,12 +812,48 @@ func (pt *preparedText) build() *comObject {
 			t.release()
 		}
 	}
+	// DirectWrite has no first-line indent: the first character of each
+	// paragraph takes it as leading spacing, which DirectWrite breaks,
+	// aligns and hit-tests with, so no offset moves.
+	if indent := float32(pt.style.Indent); indent > 0 {
+		if spacing == nil {
+			spacing = layout.query(&iidDWriteTextLayout1)
+		}
+		if spacing != nil {
+			for _, at := range paragraphStarts(pt.units) {
+				n := uint32(1)
+				if utf16.IsSurrogate(rune(pt.units[at])) && int(at)+1 < len(pt.units) {
+					n = 2
+				}
+				ls := float32(pt.runAt(at).style.LetterSpacing)
+				spacing.callRange(layoutSetCharacterSpacing, 0b111, at, n, f32(indent), f32(ls), f32(0))
+			}
+		}
+	}
 	spacing.release()
 	layout4.release()
 	for i, a := range pt.attachments {
 		layout.callRange(layoutSetInlineObject, 0, a.pos, 1, pt.inlines[i].ptr())
 	}
 	return layout
+}
+
+// paragraphStarts returns the first unit of each paragraph of units
+// that holds a character: the text's start and each unit after a line
+// break.
+func paragraphStarts(units []uint16) []uint32 {
+	var out []uint32
+	start := true
+	for i, u := range units {
+		switch {
+		case u == '\n' || u == '\r' || u == 0x2029:
+			start = true
+		case start:
+			out = append(out, uint32(i))
+			start = false
+		}
+	}
+	return out
 }
 
 // lineMetricsOf returns layout's lines.
