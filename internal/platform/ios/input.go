@@ -694,6 +694,22 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.applying = false
 }
 
+// commitComposition is ItemCommitComposition, and what an insert does
+// first: the marked text stays as text (UITextInput's unmarkText), which the
+// engine already knows, and the composition's end applies a value the app
+// set during it.
+func (in *input) commitComposition() {
+	if in == nil || in.field == 0 || in.field.Send(sel("markedTextRange")) == 0 {
+		return
+	}
+	in.applying = true
+	in.field.Send(sel("unmarkText"))
+	in.applying = false
+	in.updatePlaceholder()
+	in.fs.Edited(in.text())
+	in.compose(false, "")
+}
+
 // insertText is ItemInsertText: replaces the current selection (or inserts at
 // a collapsed caret) with text as a single native UITextInput edit obeying
 // single-line, MaxLength, Readonly and Disabled rules.
@@ -702,14 +718,7 @@ func (in *input) insertText(text string) {
 		return
 	}
 	f := in.field
-	if f.Send(sel("markedTextRange")) != 0 {
-		in.applying = true
-		f.Send(sel("unmarkText"))
-		in.applying = false
-		in.updatePlaceholder()
-		in.fs.Edited(in.text())
-		in.compose(false, "")
-	}
+	in.commitComposition()
 	current := in.text()
 	selRange, ok := in.selection()
 	if !ok {

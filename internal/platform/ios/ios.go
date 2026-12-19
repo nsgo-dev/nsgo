@@ -2476,6 +2476,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if !onTV() {
 				v.setMenu(it.Menu())
 			}
+		case driver.ItemCommitComposition:
+			if v.input != nil {
+				v.input.commitComposition()
+			}
 		case driver.ItemEditMenu:
 			if v.input != nil && !onTV() {
 				if it.Count == 0 {

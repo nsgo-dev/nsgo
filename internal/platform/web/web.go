@@ -2282,6 +2282,10 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if v.input != nil {
 				s.editCommand(v, driver.EditAction(it.Count))
 			}
+		case driver.ItemCommitComposition:
+			if v.input != nil {
+				s.commitComposition(v)
+			}
 		case driver.ItemEvents:
 			s.setEvents(v, it.Events)
 		case driver.ItemAccessibilityLabel:

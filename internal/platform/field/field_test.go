@@ -85,6 +85,28 @@ func TestValueHeldDuringComposition(t *testing.T) {
 	}
 }
 
+func TestHoldsAFreshValue(t *testing.T) {
+	s, _ := newState()
+	s.Compose(true, "ni", nil, "")
+	if s.Holds() {
+		t.Fatal("holds with no value set")
+	}
+	s.Value("", 0)
+	if !s.Holds() {
+		t.Fatal("does not hold the value set during the composition")
+	}
+	s.Edited("n")
+	if s.Holds() {
+		t.Fatal("holds a value an edit made stale")
+	}
+	s.Compose(false, "", nil, "n")
+	s.Compose(true, "hao", nil, "n")
+	s.Value("", 1)
+	if v, apply := s.Compose(false, "", nil, "n"); !apply || v != "" || s.Holds() {
+		t.Fatalf("held value %q %v, still holds %v", v, apply, s.Holds())
+	}
+}
+
 func TestInsertAndReturn(t *testing.T) {
 	s, got := newState(driver.EventKeyPress, driver.EventSubmitEditing)
 	s.Config.MaxLength = 3

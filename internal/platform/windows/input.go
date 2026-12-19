@@ -1806,6 +1806,41 @@ func (in *textInput) selectRange(r driver.TextRange) {
 	in.w.invalidate()
 }
 
+// endComposition has the IME complete (cpsComplete) or cancel (cpsCancel)
+// what it composes in the focused field, and ends the composition there.
+func (in *textInput) endComposition(action uintptr) {
+	if !in.focused || !in.isComposing() {
+		return
+	}
+	if in.w != nil {
+		in.w.notifyComposition(action)
+	}
+	if in.re != nil {
+		in.re.terminateTSFComposition()
+		in.applyTSFComposition(true)
+		in.syncFromRichEdit()
+		in.reportRichEditText()
+	}
+	in.model.composition = nil
+	in.compose()
+}
+
+// commitComposition is ItemCommitComposition: the IME commits what it
+// composes, as a blur has it do. A value the app set during the composition
+// replaces what was composed instead, so the IME cancels: Windows keeps the
+// composition out of the text the engine knows, and committing would be a
+// newer edit that drops the value as stale.
+func (in *textInput) commitComposition() {
+	if in == nil {
+		return
+	}
+	if in.fs.Holds() {
+		in.endComposition(cpsCancel)
+		return
+	}
+	in.endComposition(cpsComplete)
+}
+
 // insertText is ItemInsertText: replaces the current selection (or inserts at
 // a collapsed caret) with text as one undoable edit obeying single-line,
 // MaxLength, Readonly and Disabled rules without firing EventKeyPress or
@@ -1814,19 +1849,7 @@ func (in *textInput) insertText(text string) {
 	if in == nil || !in.editable() {
 		return
 	}
-	if in.focused && in.isComposing() {
-		if in.w != nil {
-			in.w.notifyComposition(cpsComplete)
-		}
-		if in.re != nil {
-			in.re.terminateTSFComposition()
-			in.applyTSFComposition(true)
-			in.syncFromRichEdit()
-			in.reportRichEditText()
-		}
-		in.model.composition = nil
-		in.compose()
-	}
+	in.endComposition(cpsComplete)
 	if re := in.ensureRichEdit(); re != nil {
 		in.syncFromRichEdit()
 		sel := in.selectionUnits()

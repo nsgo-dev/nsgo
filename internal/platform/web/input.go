@@ -60,6 +60,9 @@ type webInput struct {
 	// inserting suppresses the synchronous DOM input event during ItemInsertText
 	// so insertInput reports one change and selection update after any fallback.
 	inserting bool
+	// refocusing is commitComposition taking the focus away and back, which
+	// the app does not hear.
+	refocusing bool
 }
 
 // createInput puts an <input> in v's element.
@@ -162,10 +165,16 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		})
 	}
 	on("paste", func(e js.Value) { s.pasted(v, e) })
-	on("focus", func(js.Value) { s.send(v, driver.Event{Kind: driver.EventFocus}) })
+	on("focus", func(js.Value) {
+		if !in.refocusing {
+			s.send(v, driver.Event{Kind: driver.EventFocus})
+		}
+	})
 	on("blur", func(js.Value) {
 		s.compose(v, false, "")
-		s.send(v, driver.Event{Kind: driver.EventBlur})
+		if !in.refocusing {
+			s.send(v, driver.Event{Kind: driver.EventBlur})
+		}
 	})
 }
 
@@ -207,6 +216,28 @@ func (s *surface) selectInput(v *view, r driver.TextRange) {
 	end := min(max(r.End, start), n)
 	v.input.fs.SetSelection(driver.TextRange{Start: start, End: end})
 	v.inner.Call("setSelectionRange", start, end)
+}
+
+// commitComposition is ItemCommitComposition. What the input method
+// composes is in the field's value already. A value the app set during the
+// composition applies now, as setting a field's value ends its composition;
+// otherwise, as no API ends a composition but leaving the field, where the
+// input method commits it, the field takes the focus back at once, and the
+// app hears neither.
+func (s *surface) commitComposition(v *view) {
+	in := v.input
+	el := v.inner
+	if in == nil || el.IsUndefined() || el.IsNull() || !in.fs.Composing() {
+		return
+	}
+	if in.fs.Holds() {
+		s.compose(v, false, "")
+		return
+	}
+	in.refocusing = true
+	defer func() { in.refocusing = false }()
+	el.Call("blur")
+	el.Call("focus", map[string]any{"preventScroll": true})
 }
 
 // insertInput is ItemInsertText: replaces the current selection (or inserts at

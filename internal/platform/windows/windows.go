@@ -2190,7 +2190,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.redrawView(v)
 		}
 		switch it.Kind {
-		case driver.ItemText, driver.ItemInputValue, driver.ItemSelection, driver.ItemInsertText, driver.ItemEditCommand, driver.ItemImage,
+		case driver.ItemText, driver.ItemInputValue, driver.ItemSelection, driver.ItemInsertText, driver.ItemEditCommand, driver.ItemCommitComposition, driver.ItemImage,
 			driver.ItemCanvas, driver.ItemShader, driver.ItemShaderInput, driver.ItemShaderTransition,
 			driver.ItemVideoSeek, driver.ItemOverflow, driver.ItemNativeCommand, driver.ItemWebCommand,
 			driver.ItemViewStyle:
@@ -2299,6 +2299,10 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemEditCommand:
 			if v.field != nil {
 				w.editCommand(v.field, driver.EditAction(it.Count))
+			}
+		case driver.ItemCommitComposition:
+			if v.field != nil {
+				v.field.commitComposition()
 			}
 		case driver.ItemEvents:
 			oldEvents := v.events

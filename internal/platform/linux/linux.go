@@ -2197,6 +2197,8 @@ func (w *window) apply(b *driver.MountBatch) {
 				selections = make(map[*view]bool)
 			}
 			selections[v] = true
+		case driver.ItemCommitComposition:
+			w.commitComposition(v)
 		case driver.ItemEditCommand:
 			w.editCommand(v, driver.EditAction(it.Count))
 			if selections == nil {

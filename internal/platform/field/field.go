@@ -102,6 +102,11 @@ func (s *State) Compose(composing bool, text string, clauses []driver.Compositio
 	return value, apply
 }
 
+// Holds reports whether a value the app set during the composition waits
+// for its end, and is not stale: a backend that keeps the composition out
+// of the text lets it replace what was composed rather than commit first.
+func (s *State) Holds() bool { return s.held != nil && s.held.count >= s.Count }
+
 // Composing reports whether an input method composes in the field.
 func (s *State) Composing() bool { return s.composing }
 

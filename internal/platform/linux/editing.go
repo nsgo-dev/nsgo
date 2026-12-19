@@ -47,6 +47,10 @@ var (
 	gtkTextViewSetLeftMargin        func(uintptr, int32)
 	gtkTextViewSetRightMargin       func(uintptr, int32)
 	gtkTextViewResetImContext       func(uintptr)
+	gtkWidgetObserveControllers     func(uintptr) uintptr
+	gtkEventControllerKeyGetType    func() uintptr
+	gtkEventControllerKeyGetIM      func(uintptr) uintptr
+	gtkIMContextReset               func(uintptr)
 	gtkTextBufferSetText            func(uintptr, *byte, int32)
 	gtkTextBufferGetText            func(uintptr, *textIter, *textIter, int32) uintptr
 	gtkTextBufferGetBounds          func(uintptr, *textIter, *textIter)
@@ -118,6 +122,10 @@ func bindEditing() {
 		{&gtkTextViewSetLeftMargin, "gtk_text_view_set_left_margin"},
 		{&gtkTextViewSetRightMargin, "gtk_text_view_set_right_margin"},
 		{&gtkTextViewResetImContext, "gtk_text_view_reset_im_context"},
+		{&gtkWidgetObserveControllers, "gtk_widget_observe_controllers"},
+		{&gtkEventControllerKeyGetType, "gtk_event_controller_key_get_type"},
+		{&gtkEventControllerKeyGetIM, "gtk_event_controller_key_get_im_context"},
+		{&gtkIMContextReset, "gtk_im_context_reset"},
 		{&gtkTextBufferSetText, "gtk_text_buffer_set_text"},
 		{&gtkTextBufferGetText, "gtk_text_buffer_get_text"},
 		{&gtkTextBufferGetBounds, "gtk_text_buffer_get_bounds"},
@@ -764,6 +772,67 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 	}
 	v.setting = false
 	v.fs.SetSelection(driver.TextRange{Start: unitsOf(text, start), End: unitsOf(text, end)})
+}
+
+// commitComposition is ItemCommitComposition: GTK resets the editor's input
+// method, as it does when the focus leaves, and what it composed is
+// committed as on a blur. A value the app set during the composition
+// replaces what was composed instead: GTK keeps the preedit out of the text,
+// and a commit would be a newer edit that drops the value as stale.
+func (w *window) commitComposition(v *view) {
+	if v.entry == 0 || !v.preedit.Active() {
+		return
+	}
+	if !v.fs.Holds() {
+		v.preedit.BeginForceFinish()
+		resetInputMethod(v)
+		w.finishPreedit(v)
+		return
+	}
+	// What the reset brings back, a commit or the preedit's end, belongs to
+	// a composition that is over.
+	v.preedit.Reset()
+	resetInputMethod(v)
+	v.preedit.Reset()
+	if value, apply := v.fs.Compose(false, "", nil, w.editorText(v)); apply {
+		w.setText(v, value)
+	}
+	w.updateHint(v)
+}
+
+// resetInputMethod resets the input method context of v's editor (its
+// entry's text, or its text view), which GTK keeps private and hands to the
+// editor's key controller. gtk_text_view_reset_im_context resets only after
+// a key the input method took, not a composition that came without one.
+func resetInputMethod(v *view) {
+	widget := v.textView
+	if widget == 0 {
+		widget = gtkEditableGetDelegate(v.entry)
+	}
+	if widget == 0 {
+		return
+	}
+	controllers := gtkWidgetObserveControllers(widget)
+	if controllers == 0 {
+		return
+	}
+	defer gObjectUnref(controllers)
+	key := gtkEventControllerKeyGetType()
+	for i := range gListModelGetNItems(controllers) {
+		c := gListModelGetItem(controllers, i)
+		if c == 0 {
+			continue
+		}
+		var im uintptr
+		if gTypeIsA(c, key) != 0 {
+			im = gtkEventControllerKeyGetIM(c)
+		}
+		gObjectUnref(c)
+		if im != 0 {
+			gtkIMContextReset(im)
+			return
+		}
+	}
 }
 
 // insertText is ItemInsertText: replaces the current selection (or inserts at
