@@ -1737,31 +1737,30 @@ func TestHoverFollowsThePointer(t *testing.T) {
 	waitForText(t, hwnd, title+"|2|2", done)
 }
 
-// TestHoverFollowsThePointerOverDragAreas moves the mouse onto a view that drags the window, where Windows sends only non-client moves: the view hears the pointer enter and move, and leave once it leaves, while a popup menu's loop keeps the moves from it (#4978). The moves are sent on the window's thread in one go, so the real cursor's own leave messages cannot come between them.
+// TestHoverFollowsThePointerOverDragAreas moves the mouse onto a view that drags the window, where Windows sends only non-client moves: the view hears the pointer enter and move, and leave once it leaves, while a popup menu's loop keeps the moves from it (#4978). The window first moves off the real cursor and forgets any hover it gave, and the moves are then sent on the window's thread in one go, so the real cursor's own messages cannot come before or between them.
 func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
 	title := "nsgo-native-drag-hover"
+	var in, out, moves atomic.Int32
 	app := func(cx *core.Scope) core.Node {
-		in, out, moves := core.NewSignal(cx, 0), core.NewSignal(cx, 0), core.NewSignal(cx, 0)
-		cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%d|%d|%d", title, in.Get(), out.Get(), moves.Get())) })
 		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10),
 			Background: driver.RGB(0xffffff)}, Children: []core.Node{
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:        core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
-				OnMouseEnter: func(core.MouseEvent) { in.Update(func(n int) int { return n + 1 }) },
-				OnMouseMove:  func(core.MouseEvent) { moves.Update(func(n int) int { return n + 1 }) },
-				OnMouseLeave: func(core.MouseEvent) { out.Update(func(n int) int { return n + 1 }) }},
+				OnMouseEnter: func(core.MouseEvent) { in.Add(1) },
+				OnMouseMove:  func(core.MouseEvent) { moves.Add(1) },
+				OnMouseLeave: func(core.MouseEvent) { out.Add(1) }},
 		}}
 	}
 	done := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
 		defer close(done)
-		Run(app, Options{Title: title + "|0|0|0", Width: 360, Height: 240})
+		Run(app, Options{Title: title, Width: 360, Height: 240})
 	}()
-	hwnd := waitForWindow(t, title+"|0|0|0", done)
+	hwnd := waitForWindow(t, title, done)
 	if hwnd == 0 {
 		return
 	}
@@ -1769,6 +1768,25 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 		postMessageW.Call(hwnd, wmClose, 0, 0)
 		<-done
 	})
+	onMain(t, hwnd, func(w *window) {
+		var cursor point
+		var frame rect
+		getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
+		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+		if cursor.X >= frame.Left && cursor.X < frame.Right && cursor.Y >= frame.Top && cursor.Y < frame.Bottom {
+			x := cursor.X + 40
+			if width := frame.Right - frame.Left; cursor.X-40-width >= 0 {
+				x = cursor.X - 40 - width
+			}
+			setWindowPos.Call(hwnd, 0, uintptr(x), uintptr(frame.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+		}
+		if w.pointerIn {
+			w.mouseLeft()
+		}
+	})
+	// Let the views hear any leave the reset gave before counting from here.
+	time.Sleep(200 * time.Millisecond)
+	in0, out0, moves0 := in.Load(), out.Load(), moves.Load()
 	onMain(t, hwnd, func(w *window) {
 		at, near := point{w.px(60), w.px(50)}, point{w.px(70), w.px(55)}
 		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
@@ -1791,7 +1809,14 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
 		sendMessageW.Call(hwnd, wmNCMouseMove, htTop, screenParam(point{at.X, frame.Top}))
 	})
-	waitForText(t, hwnd, title+"|1|1|2", done)
+	counts := func() [3]int32 { return [3]int32{in.Load() - in0, out.Load() - out0, moves.Load() - moves0} }
+	want := [3]int32{1, 1, 2}
+	for deadline := time.Now().Add(5 * time.Second); counts() != want && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := counts(); got != want {
+		t.Errorf("the drag area heard %d enters, %d leaves and %d moves, want %d, %d and %d", got[0], got[1], got[2], want[0], want[1], want[2])
+	}
 }
 
 // TestStickyListRowsStayPinned turns the wheel over a list whose first

@@ -248,7 +248,7 @@ func (w *window) pointerTaken() bool {
 	return lockedPointer.owner == w || w.popupTracking || w.alert != nil || w.scanner != nil || w.fullscreenVideo != nil
 }
 
-// panelHoverPoint reports the client pixel under the pointer and what Windows calls it there: htClient, htCaption over a drag area, or 0 when the window does not hold the pointer.
+// panelHoverPoint reports the client pixel under the pointer and what Windows calls it there: htClient, htCaption over a drag area of a window that is not embedded, or 0 when the window does not hold the pointer.
 func (w *window) panelHoverPoint() (point, uintptr) {
 	if w.pointerMode == driver.WindowPointerNone || !w.panelFrameVisible() {
 		return point{}, 0
@@ -280,8 +280,10 @@ func (w *window) panelHoverPoint() (point, uintptr) {
 			return point{}, 0
 		}
 	}
-	// A window drag area is non-client to Windows even inside client
-	// pixels, but its views are under the pointer all the same (#4978).
+	// A window drag area is non-client to Windows even inside client pixels, but its views are under the pointer all the same (#4978). An embedded window leaves the hit test to Windows, which calls all its pixels client.
+	if w.embedded {
+		return client, htClient
+	}
 	return client, w.ncHitTest(screenParam(at))
 }
 

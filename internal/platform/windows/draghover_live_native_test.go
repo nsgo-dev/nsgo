@@ -4,6 +4,7 @@ package windows
 
 import (
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,6 +105,14 @@ func TestDragAreaKeepsHoverUnderAStillPointer(t *testing.T) {
 		}
 		if got, left := enter.Load()-e0, leave.Load()-l0; got != 1 || left != 0 {
 			t.Errorf("%s: the bar heard %d enters and %d leaves under a still pointer, want 1 and 0", at.name, got, left)
+		}
+		if strings.HasPrefix(at.name, "drag area") {
+			// Re-picking over a drag area asks for the non-client leave, as a client one would come at once.
+			onMain(t, top, func(w *window) {
+				if w.tracking || !w.chrome.tracking {
+					t.Errorf("%s: client leave tracked %v, non-client %v after the re-picks, want false and true", at.name, w.tracking, w.chrome.tracking)
+				}
+			})
 		}
 		l1 := leave.Load()
 		move(700, 500)
