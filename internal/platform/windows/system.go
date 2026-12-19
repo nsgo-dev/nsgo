@@ -64,6 +64,7 @@ const (
 	wmEnterMenuLoop = 0x0211
 	wmExitMenuLoop  = 0x0212
 	vkF10           = 0x79
+	vkF11           = 0x7a
 )
 
 // pngFormat is the clipboard format PNG-aware apps share images in.

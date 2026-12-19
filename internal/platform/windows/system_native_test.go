@@ -429,6 +429,22 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 	})
 	cx.Post(func() { cx.SetWindowControls(core.WindowControls{}) })
 	until("showing them again", func(w *window) bool { return w.captionAt(closeButton) == htClose })
+	// An offset moves them in from the right edge, and the area they keep with them.
+	cx.Post(func() { cx.SetWindowControls(core.WindowControls{Offset: core.Point{X: 9, Y: 2}}) })
+	until("moving the caption buttons", func(w *window) bool {
+		return w.titleBarArea() == driver.Edges{Top: 40, Right: captionRight + 9} && w.env.TitleBar.Right == captionRight+9 &&
+			w.captionAt(driver.Point{X: closeButton.X - 9, Y: 20}) == htClose && w.captionAt(driver.Point{X: width - captionMargin - 4, Y: 20}) == 0
+	})
+	cx.Post(func() {
+		cx.SetWindowControls(core.WindowControls{Style: core.WindowControlsSystem, Offset: core.Point{X: 9, Y: 6}})
+	})
+	until("moving the system caption buttons", func(w *window) bool {
+		movedClose := width - 9 - systemCaptionButtonWidth/2
+		return w.titleBarArea() == driver.Edges{Top: 40, Right: 3*systemCaptionButtonWidth + 9} &&
+			w.captionAt(driver.Point{X: movedClose, Y: 7}) == htClose && w.captionAt(driver.Point{X: movedClose, Y: 33}) == htClose &&
+			w.captionAt(driver.Point{X: movedClose, Y: 5}) == 0 && w.captionAt(driver.Point{X: movedClose, Y: 35}) == 0 &&
+			w.captionAt(driver.Point{X: width - 4, Y: 20}) == 0
+	})
 	cx.Post(func() { cx.SetWindowControls(core.WindowControls{Style: core.WindowControlsSystem}) })
 	systemClose := driver.Point{X: width - systemCaptionButtonWidth/2, Y: 20}
 	until("the Windows system caption buttons", func(w *window) bool {

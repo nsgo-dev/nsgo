@@ -726,12 +726,12 @@ func (wv *webView) listenInput() {
 	}))
 }
 
-// acceleratorKey matches a key coming down in the page (keyEventKindKeyDown or keyEventKindSystemKeyDown) against the shortcuts as the message loop matches the window's, and reports whether one took it. A key none takes goes on to the page and WebView2's own accelerators.
+// acceleratorKey matches a key coming down in the page (keyEventKindKeyDown or keyEventKindSystemKeyDown) against F11 and the shortcuts as the message loop matches the window's, and reports whether one took it. A key none takes goes on to the page and WebView2's own accelerators.
 func (wv *webView) acceleratorKey(kind, key uint32, lParam int32) bool {
 	if wv.closed || kind != keyEventKindKeyDown && kind != keyEventKindSystemKeyDown {
 		return false
 	}
-	return wv.w.shortcut(uintptr(key), uintptr(uint32(lParam)))
+	return wv.w.fullScreenKey(uintptr(key), uintptr(uint32(lParam))) || wv.w.shortcut(uintptr(key), uintptr(uint32(lParam)))
 }
 
 // navigation returns the page's state.

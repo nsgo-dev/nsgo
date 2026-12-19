@@ -269,3 +269,52 @@ func TestWindowsDefaultInvariance(t *testing.T) {
 		}
 	}
 }
+
+func TestInsetMovesTheBandInAndDown(t *testing.T) {
+	const width, height = 400, 40
+	system := Layout(driver.WindowControlsSystem, driver.Points(height), points).Inset(9, 6, height)
+	// The band is 6 in from the top and the bottom, 9 in from the right.
+	if b := system.At(width-9-1, 6, width); b != Close {
+		t.Errorf("system: top right of the band is %v, want Close", b)
+	}
+	for _, p := range []driver.Point{{X: width - 9 - 1, Y: 5}, {X: width - 9 - 1, Y: height - 6}, {X: width - 9, Y: 20}} {
+		if b := system.At(p.X, p.Y, width); b != None {
+			t.Errorf("system: %v is %v, want None", p, b)
+		}
+	}
+	if b := system.At(width-9-3*46, 20, width); b != Minimize {
+		t.Errorf("system: left of the band is %v, want Minimize", b)
+	}
+	if got := system.RightInset(); got != 9+3*46 {
+		t.Errorf("system: right inset = %v, want %v", got, 9+3*46)
+	}
+
+	def := Layout(driver.WindowControlsDefault, driver.Points(height), points).Inset(9, 2, height)
+	// The squares keep their size and stay centered in the bar.
+	if def.Top != 4 || def.Height != 32 || def.Width != 32 {
+		t.Errorf("default: top %v, %vx%v, want 4, 32x32", def.Top, def.Width, def.Height)
+	}
+	if b := def.At(width-8-9-1, 20, width); b != Close {
+		t.Errorf("default: %v, want Close", b)
+	}
+	if b := def.At(width-8-1, 20, width); b != None {
+		t.Errorf("default: the old close spot is %v, want None", b)
+	}
+	// A band shorter than the squares makes them shorter.
+	if short := Layout(driver.WindowControlsDefault, driver.Points(height), points).Inset(0, 10, height); short.Top != 10 || short.Height != 20 {
+		t.Errorf("default in a 20-point band: top %v, height %v", short.Top, short.Height)
+	}
+
+	for _, style := range []driver.WindowControlsStyle{driver.WindowControlsDefault, driver.WindowControlsSystem} {
+		g := Layout(style, driver.Points(height), points)
+		if got := g.Inset(0, 0, height); got != g {
+			t.Errorf("style %v: the zero inset changed the layout: %+v, want %+v", style, got, g)
+		}
+		if got := g.Inset(-5, -5, height); got != g {
+			t.Errorf("style %v: a negative inset changed the layout: %+v", style, got)
+		}
+		if got := g.Inset(0, 100, height); got.Height != 0 || got.Top != height/2 {
+			t.Errorf("style %v: an inset past half the bar: top %v, height %v", style, got.Top, got.Height)
+		}
+	}
+}

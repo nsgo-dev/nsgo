@@ -439,7 +439,10 @@ type WindowControls struct {
 	TrafficLights Point
 	// Offset moves the traffic lights this far from where TrafficLights
 	// puts them, so they follow what moves beside them without the app
-	// knowing their size.
+	// knowing their size. On Windows it moves the caption buttons X in
+	// from the right edge and Y down, keeping them Y above the bar's
+	// bottom too, so they stay in its middle: Windows 11's style fills
+	// that band. Negative lengths count as 0 there.
 	Offset Point
 }
 

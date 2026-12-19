@@ -305,9 +305,20 @@ func heldName(vk uintptr) (name string, modifier bool) {
 	return "", false
 }
 
+// fullScreenKey toggles full screen on F11 alone, the window's own shortcut before the app's views and keymap, in a window of the app's own that can go full screen now (canGoFullScreen), reporting whether it took the key; an auto-repeat is taken without toggling again. Elsewhere F11 goes on to the app.
+func (w *window) fullScreenKey(vk, lParam uintptr) bool {
+	if vk != vkF11 || keyDown(vkControl) || keyMessageAlt(lParam) || keyDown(vkShift) || keyDown(vkLWin) || keyDown(vkRWin) || !w.canGoFullScreen() {
+		return false
+	}
+	if !repeated(lParam) {
+		w.toggleFullScreen()
+	}
+	return true
+}
+
 // keyDown offers a key going down to the focused view that hears keys (View.OnKeyDown), before the keymap and the view's own keys, and reports whether it consumed the key. A modifier alone is reported but never consumed: no binding takes one, and the window follows the modifiers through its messages. Where no view that hears keys has the focus and the surface asked for held keys, the down is reported asynchronously with ID 0 and consumes nothing. Either way the window records the key with the view and the name it reported, the first time the key is seen going down, even as an auto-repeat (a key held as the window got the keyboard), so its up reaches the same view (keyUp); a recorded key going down again without repeating lost its up, which it reports first. Keys typed while a text field or a page has the focus are neither reported nor recorded; an input method composing sends VK_PROCESSKEY, which has no name.
 func (w *window) keyDown(vk, lParam uintptr) bool {
-	if w.escapePointer(vk) {
+	if w.escapePointer(vk) || w.fullScreenKey(vk, lParam) {
 		return true
 	}
 	if w.engine == nil {

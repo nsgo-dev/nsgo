@@ -145,7 +145,8 @@ func SetTitleBar(cx *core.Scope, style TitleBarStyle, height core.Points) {
 func TitleBar(cx *core.Scope) core.Edges { return cx.Env().TitleBar() }
 
 // SetWindowControls hides the system's window controls in a hidden
-// title bar, or moves macOS's traffic lights in it, from any time on:
+// title bar, or moves macOS's traffic lights or Windows' caption buttons
+// in it, from any time on:
 //
 //	desktop.SetWindowControls(cx, desktop.WindowControls{TrafficLights: core.Point{X: 20, Y: 18}})
 //

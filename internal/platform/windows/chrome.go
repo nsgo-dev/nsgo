@@ -174,6 +174,8 @@ type chrome struct {
 	// background is the opaque color along the top of the content, which the default title bar blends with, or 0 when the core knows none (WindowSetBackground).
 	background driver.Color
 	controls   driver.WindowControlsStyle
+	// offset moves the caption buttons in from the right edge and down (WindowControls.Offset).
+	offset driver.Point
 	// noButtons is set while the app draws its own caption buttons.
 	noButtons bool
 	hover     uint32 // the caption button under the mouse (HT*), 0 for none
@@ -228,9 +230,14 @@ func (w *window) titleBarArea() driver.Edges {
 	return driver.Edges{Top: w.captionHeight(), Right: w.captionRight()}
 }
 
-// captionRight is how far the caption buttons reach in from the right edge in the window's style.
+// captionRight is how far the caption buttons reach in from the right edge in the window's style, moved in by the app's offset.
 func (w *window) captionRight() driver.Points {
-	return caption.Right(w.chrome.controls)
+	return caption.Right(w.chrome.controls) + max(w.chrome.offset.X, 0)
+}
+
+// captionLayout is the caption buttons in a bar height tall, scale turning NSGo's lengths into the unit of height, moved by the app's offset.
+func captionLayout[T int32 | driver.Points](w *window, height T, scale func(driver.Points) T) caption.Geometry[T] {
+	return caption.Layout(w.chrome.controls, height, scale).Inset(scale(w.chrome.offset.X), scale(w.chrome.offset.Y), height)
 }
 
 // buttons reports whether the caption buttons show: in a hidden title
@@ -432,7 +439,12 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		if c.Controls.Hidden != w.chrome.noButtons || c.Controls.Style != w.chrome.controls {
 			w.chrome.noButtons = c.Controls.Hidden
 			w.chrome.controls = c.Controls.Style
+			w.chrome.offset = c.Controls.Offset
 			w.clearCaptionState()
+			w.chromeChanged()
+		} else if c.Controls.Offset != w.chrome.offset {
+			// A transition moves them each frame: the button under the pointer stays hovered.
+			w.chrome.offset = c.Controls.Offset
 			w.chromeChanged()
 		}
 	case driver.WindowSetMaterial:
@@ -614,6 +626,17 @@ func (w *window) setMaximized(on bool) {
 	}
 }
 
+// canGoFullScreen reports whether F11 and the menu's full screen item act on the window: one of the app's own (CanFullScreen: not a panel, an embedded view or the hidden main window) that shows and is not minimized, or one in full screen that shows, which can always come back.
+func (w *window) canGoFullScreen() bool {
+	if w.hwnd == 0 || w.destroying || w.kind != driver.SurfaceWindow || w.embedded || w.primary && w.opts.Hidden {
+		return false
+	}
+	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 {
+		return false
+	}
+	return w.chrome.fullScreen || !isIconicWindow(w.hwnd)
+}
+
 // toggleFullScreen makes the window a borderless one covering its
 // monitor, or puts it back as it was.
 func (w *window) toggleFullScreen() {
@@ -712,7 +735,7 @@ func (w *window) captionAt(p driver.Point) uint32 {
 	}
 	var client rect
 	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
-	g := caption.Layout(w.chrome.controls, w.captionHeight(), func(p driver.Points) driver.Points { return p })
+	g := captionLayout(w, w.captionHeight(), func(p driver.Points) driver.Points { return p })
 	code := captionCode(g.At(p.X, p.Y, w.point(client.Right, 0).X))
 	if !w.captionEnabled(code) {
 		return 0
@@ -1026,7 +1049,7 @@ func (w *window) ncActivate(wParam, lParam uintptr) uintptr {
 	return r
 }
 
-// drawCaptionButtons draws the caption buttons over the app, with the title bar hidden, at the right of a client area width pixels wide: NSGo's rounded squares in the middle of the bar, or with WindowControlsSystem Windows 11's full-height rectangles flush with the edge and its Segoe Fluent Icons glyphs (drawCaptionSymbol), the close one red under the pointer. It draws in pixels, so the glyphs' lines fall on whole ones.
+// drawCaptionButtons draws the caption buttons over the app, with the title bar hidden, at the right of a client area width pixels wide: NSGo's rounded squares in the middle of the bar, or with WindowControlsSystem Windows 11's full-height rectangles flush with the edge and its Segoe Fluent Icons glyphs (drawCaptionSymbol), the close one red under the pointer, all moved by the app's offset (captionLayout). It draws in pixels, so the glyphs' lines fall on whole ones.
 func (p *painter) drawCaptionButtons(width int32) {
 	w := p.w
 	if !w.buttons() {
@@ -1037,7 +1060,7 @@ func (p *painter) drawCaptionButtons(width int32) {
 	p.setTransform(scaling(1/w.scale, 1/w.scale))
 	c := &w.chrome
 	dark := w.shownDark()
-	g := caption.Layout(c.controls, w.px(w.captionHeight()), w.px)
+	g := captionLayout(w, w.px(w.captionHeight()), w.px)
 	button, buttonHeight, top := g.Width, g.Height, g.Top
 	glyph := w.px(captionGlyphSize)
 	stroke := float32(max(w.px(1), 1))
@@ -1455,6 +1478,9 @@ func (w *window) menuShortcut(key string) bool {
 	if ok && (ref.notInText || ref.role.EditsText()) && w.editing() {
 		return false // the field's or the page's key
 	}
+	if ok && ref.id == 0 && ref.role == driver.MenuToggleFullScreen && !w.canGoFullScreen() {
+		return false // the app's key, in a window that cannot go full screen
+	}
 	if ok {
 		w.chooseMenu(ref)
 	}
@@ -1478,7 +1504,9 @@ func (w *window) chooseMenu(ref menuRef) {
 	case driver.MenuZoom:
 		w.toggleMaximize()
 	case driver.MenuToggleFullScreen:
-		w.toggleFullScreen()
+		if w.canGoFullScreen() {
+			w.toggleFullScreen()
+		}
 	case driver.MenuUndo, driver.MenuRedo, driver.MenuCut, driver.MenuCopy, driver.MenuPaste, driver.MenuPasteAndMatchStyle, driver.MenuDelete, driver.MenuSelectAll:
 		edited = w.menuEdit(ref.role)
 	case driver.MenuStartSpeaking:

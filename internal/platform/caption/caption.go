@@ -166,6 +166,20 @@ func LayoutWith[T int32 | driver.Points](style driver.WindowControlsStyle, heigh
 	return g
 }
 
+// Inset moves g's buttons x in from their edge and keeps them y in from
+// the top and the bottom of a bar height tall, as WindowControls.Offset
+// moves them on Windows: the system style's fill that band, and the
+// default squares stay in its middle, no taller than it. Negative
+// lengths count as 0, and y as at most half the bar.
+func (g Geometry[T]) Inset(x, y, height T) Geometry[T] {
+	x, y = max(x, 0), min(max(y, 0), height/2)
+	band := height - 2*y
+	g.Margin += x
+	g.Height = min(g.Height, band)
+	g.Top = y + (band-g.Height)/2
+	return g
+}
+
 func (g Geometry[T]) placement() Placement {
 	if !g.Placement.Set {
 		return DefaultPlacement()

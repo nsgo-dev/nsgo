@@ -173,7 +173,7 @@ None of these work on most Wayland compositors, phones or the web.
 
 ## Full screen
 
-`desktop.CanFullScreen(cx)` reports whether the surface can enter full screen: true on desktop windows and on the web when `document.fullscreenEnabled` allows it. `desktop.SetFullScreen(cx, true, displayID)` fills a display; `false` leaves full screen. On the web, call it from a press, and register `desktop.OnFullScreenError(cx, fn)` to hear refusals (`desktop.ErrFullScreenNotAllowed`, such as no user activation or an iframe without `allow="fullscreen"`) or unsupported browsers (`desktop.ErrFullScreenUnsupported`). `cx.Env().FullScreen()` follows the state.
+`desktop.CanFullScreen(cx)` reports whether the surface can enter full screen: true on desktop windows and on the web when `document.fullscreenEnabled` allows it. `desktop.SetFullScreen(cx, true, displayID)` fills a display; `false` leaves full screen. On the web, call it from a press, and register `desktop.OnFullScreenError(cx, fn)` to hear refusals (`desktop.ErrFullScreenNotAllowed`, such as no user activation or an iframe without `allow="fullscreen"`) or unsupported browsers (`desktop.ErrFullScreenUnsupported`). `cx.Env().FullScreen()` follows the state. On Windows, F11 toggles full screen in the window that has the keyboard before the app sees the key, except in a panel or a minimized window.
 
 ## Displays
 
