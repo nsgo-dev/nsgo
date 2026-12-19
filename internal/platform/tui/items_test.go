@@ -43,7 +43,7 @@ var unsupportedItems = map[string]string{
 		ItemBadge ItemBlockNative ItemClearTextSelection ItemCloseNotification ItemDirection
 		ItemDock ItemDockMenu ItemEditMenu ItemGPU ItemHaptic ItemHapticPattern
 		ItemHistory ItemHotKeys ItemImageCacheLimit ItemInputSource
-		ItemEditCommand ItemInsertText ItemKeepAwake ItemKeepImage ItemLookUp ItemMatch ItemMenu ItemModal
+		ItemCommitComposition ItemEditCommand ItemInsertText ItemKeepAwake ItemKeepImage ItemLookUp ItemMatch ItemMenu ItemModal
 		ItemNative ItemNativeCommand ItemNowPlaying ItemOpenSurface
 		ItemOrientation ItemPageHead ItemPictureInPicture
 		ItemPictureInPictureCommand ItemPointerLock ItemQuickLook
